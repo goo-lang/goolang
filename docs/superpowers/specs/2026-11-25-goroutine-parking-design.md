@@ -1170,3 +1170,11 @@ commit (project memory "Adding a goolang gate").
 9. The TSan fiber points and gate 6.6.
 10. The full `make verify-core` on gcc-14 and clang 18, and the findings
     baselines on both toolchains.
+
+## 9. Decisions (user, 2026-11-25 14:40)
+
+1. Merge order: the simulator branch (`worktree-sim-scheduler`) merges to `main` FIRST, following its merge notes. Parking builds on its seam (`goo_os_tls()`, `goo_worker_tls_t`) and is tested under seeded schedules.
+2. `sync.Mutex` becomes goroutine-owned (parkable) IN THIS CHANGE, which also removes the cross-goroutine unlock undefined behaviour.
+3. Select: S1 in this change (the blocking select gives its worker back between polls); S2 (full parking select with a node per case) is a later change. Note for S2: after a select wins on one case, its nodes on the other case lists are on a stack frame that is about to end; they must be unlinked under each list lock before the select returns.
+4. `os.ReadLine` (`fgetc` on stdin, `io.c:217`) gets the handoff in this change.
+5. Main blocking while every goroutine is parked stays unreported in this change; a later change reports it.
