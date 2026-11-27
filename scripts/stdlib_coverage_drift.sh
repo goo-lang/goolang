@@ -63,9 +63,16 @@ PY
 }
 
 # The T-4 denominator snapshot (tests/stdlib/api-linux-amd64.txt) must equal
-# $GOROOT/api. Only the pinned Go version can check it: another version
-# prints a note and skips that one step.
-SNAPSHOT_GO=go1.27.4
+# $GOROOT/api. The snapshot names its own Go version in its header line, so
+# the version is read there and not repeated here. Only that Go version can
+# check it. Another version skips the step, unless GOO_PROBE_NO_SKIP=1, when
+# the skew is a FAIL that names both versions.
+SNAPSHOT_REL="tests/stdlib/api-linux-amd64.txt"
+SNAPSHOT_GO="$(sed -nE '1s/^# (go[0-9.]+) .*/\1/p' "$ROOT/$SNAPSHOT_REL")"
+if [ -z "$SNAPSHOT_GO" ]; then
+  echo "stdlib-coverage-drift: FAIL (cannot read the Go version from the header of $SNAPSHOT_REL)"
+  exit 1
+fi
 have_go="$(go version 2>/dev/null | sed -nE 's/^go version (go[0-9.]+).*/\1/p')"
 snap_note=""
 if [ "$have_go" = "$SNAPSHOT_GO" ]; then
@@ -75,6 +82,9 @@ if [ "$have_go" = "$SNAPSHOT_GO" ]; then
     exit 1
   fi
   snap_note=", T-4 snapshot matches \$GOROOT/api"
+elif [ "${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then
+  echo "stdlib-coverage-drift: FAIL (version skew: the snapshot $SNAPSHOT_REL is for ${SNAPSHOT_GO}, but go on PATH is ${have_go:-none}; GOO_PROBE_NO_SKIP forbids a skip)"
+  exit 1
 else
   echo "stdlib-coverage-drift: snapshot check SKIPPED (Go is '${have_go}', snapshot is for ${SNAPSHOT_GO})"
 fi

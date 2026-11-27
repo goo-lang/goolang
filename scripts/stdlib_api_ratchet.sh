@@ -324,6 +324,74 @@ for fault in missing malformed truncated; do
 	fi
 done
 
+# (i) a comment is not a mention. The fault turns every line of the golden
+# fixture that is the sole caller of one counted symbol into a // comment, so
+# that symbol is named only in comments. The symbol must stop counting, and the
+# covered count must fall below the floor.
+D="$TMP/i"
+fresh_copy "$D"
+sole_row=$(python3 "$D/scripts/stdlib-coverage.py" --counts --sole-callers 2>/dev/null |
+	awk -F'\t' '$1=="SOLE" && $4 ~ /^examples\/[^\/]*\.goo$/ {print $2 "\t" $3 "\t" $4; exit}')
+if [ -z "$sole_row" ]; then
+	bad "(i) no golden fixture is the only caller of a counted symbol; cannot build the fault"
+else
+	sole_src=$(printf '%s\n' "$sole_row" | cut -f3)
+	cp "$D/$sole_src" "$TMP/i-before.goo"
+	sed -i 's#^#// #' "$D/$sole_src"
+	if cmp -s "$D/$sole_src" "$TMP/i-before.goo"; then
+		bad "(i) the mutation did not change $sole_src"
+	else
+		expect_red "(i) the only caller of a counted symbol is a comment" "$D" floor
+	fi
+fi
+
+# (j) a string is not a mention. The fixture names bytes.Buffer only inside a
+# string literal and calls Len() on a user type, so bytes.Buffer must not be
+# credited. The control in (f) shows the same check credits a real use.
+D="$TMP/j"
+JWRONG='package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+type L struct{ n int }
+
+func (l L) Len() int { return l.n }
+
+func main() {
+	var l L
+	_ = bytes.MinRead
+	_ = "bytes.Buffer"
+	fmt.Println(l.Len())
+}
+'
+method_copy "$D" "$JWRONG"
+if [ ! -f "$D/examples/zz_cx.goo" ] || cmp -s "$D/examples/zz_cx.goo" "$TMP/f-right/examples/zz_cx.goo"; then
+	bad "(j) the mutation did not change the fixture"
+else
+	got=$(buffer_sole "$D")
+	if [ -n "$got" ]; then
+		bad "(j) a bytes.Buffer name inside a string credited bytes.Buffer ($got)"
+	else
+		echo "self-test ok: (j) bytes.Buffer only in a string -> not credited"
+	fi
+fi
+
+# (k) a goostd package with no table row. The copy gains goostd/newpkg, which
+# exports Foo and is not in tests/stdlib/goostd-packages.txt, so the gate must
+# refuse it under its own tag.
+D="$TMP/k"
+fresh_copy "$D"
+mkdir -p "$D/goostd/newpkg"
+printf 'package newpkg\n\nfunc Foo() {}\n' > "$D/goostd/newpkg/newpkg.go"
+if [ ! -f "$D/goostd/newpkg/newpkg.go" ]; then
+	bad "(k) the mutation did not add goostd/newpkg/newpkg.go"
+else
+	expect_red "(k) goostd/newpkg exports Foo with no table row" "$D" goostd-dir
+fi
+
 if [ "$FAILS" -ne 0 ]; then
 	echo "stdlib-api-ratchet-selftest: FAIL ($FAILS)"
 	exit 1

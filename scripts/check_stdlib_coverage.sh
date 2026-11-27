@@ -123,9 +123,35 @@ for f in "$SHIM_SRC" "$SEED_SRC" "$EXPR_CHECKER"; do
     fi
 done
 
+# --- Unlisted goostd packages (runs before any emission) ------------------
+# A goostd directory that holds a top-level exported identifier is a package.
+# It needs a row in $PKG_TABLE, or it must be a test-only fixture. A package
+# with no row was never checked, and no gate noticed it. The fixture list lives
+# only here. This runs before section 1, so an emitting run writes no rows: the
+# empty emission makes stdlib-coverage.py report the same path. A partial
+# emission would read as a coverage drop instead.
+PKG_TABLE="tests/stdlib/goostd-packages.txt"
+if [ ! -f "$PKG_TABLE" ]; then
+    echo "check-stdlib-coverage: FAIL ($PKG_TABLE not found)"
+    exit 1
+fi
+TEST_ONLY_GOOSTD_DIRS="goostd/cpkg goostd/fwdref goostd/kinds goostd/mypkg goostd/pkgcheck goostd/shapes"
+TABLE_GOOSTD_DIRS="$(awk '$1 !~ /^#/ && NF >= 3 {print $2}' "$PKG_TABLE")"
+for dir in $(find goostd \( -name '*.go' -o -name '*.goo' \) -exec dirname {} + 2>/dev/null | sort -u); do
+    exported="$(find "$dir" -maxdepth 1 \( -name '*.go' -o -name '*.goo' \) \
+        -exec grep -lE -- '^(func|type|const|var) [A-Z]' {} + 2>/dev/null)"
+    [ -z "$exported" ] && continue
+    case " $TEST_ONLY_GOOSTD_DIRS " in *" $dir "*) continue ;; esac
+    if ! printf '%s\n' "$TABLE_GOOSTD_DIRS" | grep -qxF -- "$dir"; then
+        echo "check-stdlib-coverage: FAIL[goostd-dir] $dir exports a symbol, but $PKG_TABLE has no row for it and it is not a test-only fixture"
+        exit 1
+    fi
+done
+
 # --- Golden-wired fixture list (name.goo + sibling name.expected.txt) ----
 GOLDEN_LIST="$(mktemp)"
-trap 'rm -f "$GOLDEN_LIST"' EXIT
+STRIP_ROOT="$(mktemp -d)"
+trap 'rm -rf "$STRIP_ROOT"; rm -f "$GOLDEN_LIST"' EXIT
 for f in "$EXAMPLES_DIR"/*.goo; do
     exp="${f%.goo}.expected.txt"
     [ -f "$exp" ] && printf '%s\n' "$f" >> "$GOLDEN_LIST"
@@ -141,7 +167,7 @@ fi
 # --- Coverage source 2: goostd package test files (`goo test` runs these) --
 GOOSTD_TEST_LIST="$(mktemp)"
 COVERAGE_LIST="$(mktemp)"
-trap 'rm -f "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" "$COVERAGE_LIST"' EXIT
+trap 'rm -rf "$STRIP_ROOT"; rm -f "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" "$COVERAGE_LIST"' EXIT
 find goostd -maxdepth 2 \( -name '*_test.go' -o -name '*_test.goo' \) \
     > "$GOOSTD_TEST_LIST" 2>/dev/null || true
 
@@ -157,6 +183,101 @@ if [ "${goostd_test_count:-0}" -lt "$GOOSTD_TEST_MIN" ]; then
 fi
 
 cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
+
+# --- Comment and literal stripping ----------------------------------------
+# Every match below runs on a STRIPPED copy of each coverage source. Go
+# comments and string, raw-string and rune literals are blanked, and the line
+# structure and columns stay. Before this, a comment or a string that named
+# `sort.Interface` credited the symbol. Import declarations keep their string
+# literals, because the method rule matches `"<import path>"` there.
+STRIP_PY='
+import re, sys
+src = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+lines = src.split("\n")
+keep = set()
+block = False
+for i, ln in enumerate(lines):
+    s = ln.strip()
+    if block:
+        keep.add(i)
+        if s.startswith(")"):
+            block = False
+    elif re.match(r"import\b", s):
+        keep.add(i)
+        block = s.endswith("(")
+
+def blank(seg):
+    return "".join("\n" if ch == "\n" else " " for ch in seg)
+
+QUOTE = chr(39)
+out = []
+i = 0
+line = 0
+n = len(src)
+while i < n:
+    c = src[i]
+    nxt = src[i + 1] if i + 1 < n else ""
+    if c == "\n":
+        out.append(c)
+        line += 1
+        i += 1
+    elif c == "/" and nxt == "/":
+        j = src.find("\n", i)
+        j = n if j < 0 else j
+        out.append(blank(src[i:j]))
+        i = j
+    elif c == "/" and nxt == "*":
+        j = src.find("*/", i + 2)
+        j = n if j < 0 else j + 2
+        seg = src[i:j]
+        out.append(blank(seg))
+        line += seg.count("\n")
+        i = j
+    elif c == "`" or c == "\"" or c == QUOTE:
+        j = i + 1
+        if c == "`":
+            while j < n and src[j] != "`":
+                j += 1
+            j = min(j + 1, n)
+        else:
+            while j < n and src[j] != c and src[j] != "\n":
+                j += 2 if src[j] == "\\" else 1
+            j = min(j + 1, n) if j < n and src[j] == c else min(j, n)
+        seg = src[i:j]
+        if c == "\"" and line in keep:
+            out.append(seg)
+        else:
+            out.append(blank(seg))
+        line += seg.count("\n")
+        i = j
+    else:
+        out.append(c)
+        i += 1
+sys.stdout.write("".join(out))
+'
+
+# mirror_of FILE: write the stripped copy of a repo-relative FILE under
+# STRIP_ROOT, once. A failure is reported on stderr and returns 1, so the
+# caller cannot read an unstripped file.
+mirror_of() {
+    local m="$STRIP_ROOT/$1"
+    [ -f "$m" ] && return 0
+    mkdir -p "$(dirname "$m")" || return 1
+    if ! python3 -I -c "$STRIP_PY" "$1" > "$m"; then
+        rm -f "$m"
+        echo "check-stdlib-coverage: cannot strip comments and literals from $1" >&2
+        return 1
+    fi
+}
+
+while IFS= read -r f; do
+    if ! mirror_of "$f"; then
+        echo "check-stdlib-coverage: FAIL (cannot strip comments and literals from $f)"
+        exit 1
+    fi
+done < "$COVERAGE_LIST"
+MIRROR_LIST="$STRIP_ROOT/.list"
+sed "s#^#$STRIP_ROOT/#" "$COVERAGE_LIST" > "$MIRROR_LIST"
 
 # KNOWN, DOCUMENTED carve-outs: one "symbol:probe-name" pair per line.
 # Each of these symbols is exercised by a REAL functional probe (its own
@@ -184,11 +305,11 @@ cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
 NON_GOLDEN_COVERABLE="os.ReadLine:readline-probe
 lanes.RunFar:far-halo-probe"
 
-# covering_files PATTERN: every coverage source that matches the extended
-# regex. Go/Goo identifiers are [A-Za-z0-9_] only, so pkg/name tokens need no
-# metachar escaping.
+# covering_files PATTERN: every coverage source whose STRIPPED copy matches the
+# extended regex. The output names the real file. Go/Goo identifiers are
+# [A-Za-z0-9_] only, so pkg/name tokens need no metachar escaping.
 covering_files() {
-    xargs grep -lE -- "$1" < "$COVERAGE_LIST" 2>/dev/null
+    xargs grep -lE -- "$1" < "$MIRROR_LIST" 2>/dev/null | sed "s#^$STRIP_ROOT/##"
 }
 
 # A goostd package's OWN test file is IN that package, so it calls the function
@@ -197,8 +318,11 @@ covering_files() {
 # helper named `Index()` mask a genuine coverage gap.
 own_test_files() {
     # $1 = package dir, $2 = bare-name extended-regex pattern
-    find "$1" -maxdepth 1 \( -name '*_test.go' -o -name '*_test.goo' \) \
-        -exec grep -lE -- "$2" {} + 2>/dev/null
+    local f
+    while IFS= read -r f; do
+        mirror_of "$f" || continue
+        grep -qE -- "$2" "$STRIP_ROOT/$f" && printf '%s\n' "$f"
+    done < <(find "$1" -maxdepth 1 \( -name '*_test.go' -o -name '*_test.goo' \) 2>/dev/null)
 }
 
 # method_files IMPORT_PATH PATTERN [OWN_DIR] [TYPE]: the method rule. A file
@@ -215,9 +339,9 @@ method_files() {
         [ -z "$f" ] && continue
         if [ -n "$own" ] && [ "${f#"$own"/}" != "$f" ]; then
             printf '%s\n' "$f"
-        elif ! grep -qF -- "\"$ipath\"" "$f" 2>/dev/null; then
+        elif ! grep -qF -- "\"$ipath\"" "$STRIP_ROOT/$f" 2>/dev/null; then
             continue
-        elif [ -z "$typ" ] || grep -qE -- "\\b${short}\\.${typ}\\b" "$f" 2>/dev/null; then
+        elif [ -z "$typ" ] || grep -qE -- "\\b${short}\\.${typ}\\b" "$STRIP_ROOT/$f" 2>/dev/null; then
             printf '%s\n' "$f"
         fi
     done < <(covering_files "$pattern")
@@ -401,11 +525,6 @@ done <<< "$method_names"
 # not added here.
 # The goostd directory -> Go import path map is ONE file that the python
 # metric also reads. The short package name is the last import-path element.
-PKG_TABLE="tests/stdlib/goostd-packages.txt"
-if [ ! -f "$PKG_TABLE" ]; then
-    echo "check-stdlib-coverage: FAIL ($PKG_TABLE not found)"
-    exit 1
-fi
 GOOSTD_PKG_DIRS="$(awk '$1 !~ /^#/ && NF >= 3 && $2 != "-" {print $1 ":" $2}' "$PKG_TABLE")"
 
 GOOSTD_MIN=50
