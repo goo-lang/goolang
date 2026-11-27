@@ -73,6 +73,14 @@ cc_library(
 )
 
 cc_library(
+    name = "diagnostic_h",
+    hdrs = ["diagnostic.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [":token_h"],
+)
+
+cc_library(
     name = "error_h",
     hdrs = ["errors/error.h"],
     includes = ["."],
@@ -91,6 +99,16 @@ cc_library(
     includes = ["."],
     visibility = ["//visibility:public"],
     deps = [":platform_detect_h"],
+)
+
+# The OS seam (deterministic-simulation task 1). Two implementations, never
+# linked together: src/runtime/goo_os_posix.c and tests/sim/sim_os.c.
+cc_library(
+    name = "goo_os_h",
+    hdrs = ["goo_os.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [":runtime_h"],
 )
 
 cc_library(
@@ -290,6 +308,18 @@ cc_library(
     deps = [
         ":ast_h",
         ":escape_core_h",
+    ],
+)
+
+cc_library(
+    name = "returns_fresh_h",
+    hdrs = ["returns_fresh.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":ast_h",
+        ":local_escape_h",
+        ":param_escape_h",
     ],
 )
 
