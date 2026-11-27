@@ -57,6 +57,8 @@ typedef struct goo_worker_tls {
     goo_tparker_t    parker;
     int              has_token;   /* this worker holds a run token (design 4c) */
     int              slot;        /* this worker's entry in the slot table */
+    void*            altstack;    /* the alternate signal stack this worker mapped, or NULL */
+    size_t           altstack_size; /* the length of that mapping */
 } goo_worker_tls_t;
 goo_worker_tls_t* goo_os_tls(void);
 #endif

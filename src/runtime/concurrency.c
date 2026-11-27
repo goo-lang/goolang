@@ -223,7 +223,8 @@ static void goo_install_segv_handler(void) {
 // the kernel's own record answers "does this thread have one": sigaltstack
 // with a NULL new stack only reads it. (No _Thread_local here: the
 // runtime-seam-probe keeps concurrency.c free of raw TLS.)
-static void goo_install_altstack(void) {
+static void goo_install_altstack(goo_worker_tls_t* tls) {
+    GOO_ASSERT((tls != NULL) && (tls->altstack == NULL));
     stack_t cur;
     if (sigaltstack(NULL, &cur) != 0) {
         goo_panic("runtime: sigaltstack query failed");
@@ -248,6 +249,39 @@ static void goo_install_altstack(void) {
     if (sigaltstack(&ss, NULL) != 0) {
         goo_panic("runtime: sigaltstack failed");
     }
+    // Only the worker that mapped the stack owns it and frees it.
+    tls->altstack = mem;
+    tls->altstack_size = size;
+}
+
+// The reverse of goo_install_altstack, run by a worker before its thread
+// returns. A retiring spare would otherwise leak its mapping, 64 KB for each
+// retire. The kernel's record is read first: in the simulator every worker
+// shares one real thread, so another worker may have replaced the stack, and
+// then this worker must not disable or unmap one that is in use.
+static void goo_release_altstack(goo_worker_tls_t* tls) {
+    GOO_ASSERT(tls != NULL);
+    if (tls->altstack == NULL) {
+        return;
+    }
+    stack_t cur;
+    if (sigaltstack(NULL, &cur) != 0) {
+        goo_panic("runtime: sigaltstack query failed");
+    }
+    if (((cur.ss_flags & SS_DISABLE) == 0) && (cur.ss_sp == tls->altstack)) {
+        stack_t off;
+        off.ss_sp = NULL;
+        off.ss_size = 0;
+        off.ss_flags = SS_DISABLE;
+        if (sigaltstack(&off, NULL) != 0) {
+            goo_panic("runtime: sigaltstack disable failed");
+        }
+    }
+    if (munmap(tls->altstack, tls->altstack_size) != 0) {
+        goo_panic("runtime: munmap of the alternate signal stack failed");
+    }
+    tls->altstack = NULL;
+    tls->altstack_size = 0;
 }
 #endif
 
@@ -1360,12 +1394,17 @@ static void* scheduler_main_loop(void* arg) {
     GOO_ASSERT((tls->slot >= 0) && (tls->slot < GOO_MAX_THREADS));
     
 #ifdef GOO_PLATFORM_UNIX
-    goo_install_altstack();   // H1: before this worker runs any goroutine
+    goo_install_altstack(tls);   // H1: before this worker runs any goroutine
 #endif
     for (;;) {
         goo_thread_t* detach_me = NULL;
         goo_goroutine_t* goroutine = scheduler_get_next_goroutine(tls, &detach_me);
         if (goroutine == NULL) {
+#ifdef GOO_PLATFORM_UNIX
+            // Before the thread returns: no goroutine runs on it any more, so
+            // no signal handler needs the stack (F1 of the Phase B review).
+            goo_release_altstack(tls);
+#endif
             // Shutdown, or a spare that retires: it freed its slot and
             // detaches itself, so goo_scheduler_shutdown does not join it.
             if (detach_me != NULL) {

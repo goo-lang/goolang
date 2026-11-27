@@ -35,6 +35,11 @@
 #   retire GOMAXPROCS=2: after the blocked reads return, the spare threads
 #          retire within 300 ms (Threads: <= GOMAXPROCS + 2), and
 #          goo_scheduler_shutdown returns within 1 s. Exit 0 and the OK line.
+#   retire-cycles GOMAXPROCS=2: 80 cycles of one foreign call and one spare
+#          that retires. VmSize at cycle 80 is at most 1 MB above VmSize at
+#          cycle 10, so a retired spare gives back its 64 KB alternate signal
+#          stack (F1 of the Phase B whole-branch review). The row takes about
+#          11 s, so its timeout is CYCLES_TIMEOUT.
 #
 # TEETH. --self-test:
 #   (a) control: the pipe row on the tracked runtime is GREEN.
@@ -60,8 +65,10 @@
 #       again and waits. The readline-tty row must be RED by its timeout.
 #   (h) mutant DOUBLE_READ (src/runtime/io.c): the stdin lock is removed. The
 #       readline-two row, which repeats up to 300 runs, must be RED.
+#   (i) mutant NO_MUNMAP: the retiring worker does not unmap its alternate
+#       signal stack. The retire-cycles row must be RED with "VmSize grew".
 #   A comment-only control archive through the same mutant pipeline must
-#   pass the pipe, retire, bound-push and bound-holder rows, or a broken pipeline would turn (b) and
+#   pass the pipe, retire, retire-cycles, bound-push and bound-holder rows, or a broken pipeline would turn (b) and
 #   (d) red and read as success.
 set -u
 
@@ -76,6 +83,7 @@ TEST_SRC="tests/concurrency/park_handoff_stress.c"
 READLINE_SRC="examples/park_readline.goo"
 COMPILER_="${COMPILER_PROBE:-bin/goo}"
 ROW_TIMEOUT=20
+CYCLES_TIMEOUT=60   # the retire-cycles row makes 80 cycles of about 150 ms
 DOUBLE_RUNS_MAX=300   # bound for the DOUBLE_READ mutant
 TWO_RUNS_MAX=30   # the readline-two row repeats: a race shows in some runs only
 BOUND_MSG="fatal error: runtime: too many goroutines in blocking calls"
@@ -245,6 +253,7 @@ if [ "${1:-}" = "--self-test" ]; then
     IOCTL_SED='s|^int goo_os_read_line(goo_string_t\* out) {|& /* io control */|'
     NOSTICKY_SED='s|^            g_stdin_eof = 1;|            g_stdin_eof = 0; /* NO_STICKY_EOF mutant */|'
     DOUBLE_SED='s|^    const int lock_rc = pthread_mutex_lock(\&g_stdin_mu);|    const int lock_rc = 0; /* DOUBLE_READ mutant */|; s|^    const int unlock_rc = pthread_mutex_unlock(\&g_stdin_mu);|    const int unlock_rc = 0; /* DOUBLE_READ mutant */|'
+    NOMUNMAP_SED='s|^    if (munmap(tls->altstack, tls->altstack_size) != 0) {|    if (0) { /* NO_MUNMAP mutant */|'
     NOSTOP_SED='s|sched_fatal("fatal error: runtime: too many goroutines in blocking calls");|(void)0; /* NO_STOP mutant */|'
 
     # mutant_bin <label> <sed> <count> <out-binary> [source]: 0 built, 1 not
@@ -264,11 +273,13 @@ if [ "${1:-}" = "--self-test" ]; then
         return 0
     }
 
-    echo "--- control: a comment-only mutant archive, pipe, retire, bound-push and bound-holder -> MUST be GREEN ---"
+    echo "--- control: a comment-only mutant archive, pipe, retire, retire-cycles, bound-push and bound-holder -> MUST be GREEN ---"
     ctl_ok=1
     if mutant_bin control "$CTL_SED" 1 "$WORK/mctl"; then
-        for shape in pipe retire bound-push bound-holder; do
-            if msg="$(judge "$WORK/mctl" "$shape" "$ROW_TIMEOUT")"; then
+        for shape in pipe retire retire-cycles bound-push bound-holder; do
+            tmo="$ROW_TIMEOUT"
+            if [ "$shape" = retire-cycles ]; then tmo="$CYCLES_TIMEOUT"; fi
+            if msg="$(judge "$WORK/mctl" "$shape" "$tmo")"; then
                 echo "    ok: $shape $(cat "$WORK/run.out")"
             else
                 echo "  CONTROL FAILED — the pipeline is broken, not the tree. $msg"; rc=1; ctl_ok=0
@@ -329,6 +340,17 @@ if [ "${1:-}" = "--self-test" ]; then
             rc=1
         fi
 
+        echo "--- (i) NO_MUNMAP: a retired spare keeps its alternate signal stack -> retire-cycles MUST be RED by VmSize ---"
+        if mutant_bin nomunmap "$NOMUNMAP_SED" 1 "$WORK/mnom"; then
+            msg="$(judge "$WORK/mnom" retire-cycles "$CYCLES_TIMEOUT")" && stayed=1 || stayed=0
+            if [ "$stayed" -eq 1 ]; then echo "  NO_MUNMAP STAYED GREEN"; rc=1
+            elif grep -q 'VmSize grew' "$WORK/run.err"; then
+                echo "    ok: $msg ($(grep -m1 '^park_handoff_stress: VmSize' "$WORK/run.err"))"
+            else echo "  NO_MUNMAP RED FOR THE WRONG REASON: $msg"; rc=1; fi
+        else
+            rc=1
+        fi
+
         echo "--- (e) OLD_STOP: the stop count with no holder term -> bound-holder MUST stop (the A4 message, or the stop check) ---"
         if mutant_bin oldstop "$OLDSTOP_SED" 1 "$WORK/mold"; then
             msg="$(judge "$WORK/mold" bound-holder "$ROW_TIMEOUT")" && stayed=1 || stayed=0
@@ -377,7 +399,7 @@ if [ "${1:-}" = "--self-test" ]; then
 
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (control green; the hang fault, the NO_HANDOFF, NO_RETIRE, OLD_STOP, NO_STOP, NO_STICKY_EOF and DOUBLE_READ mutants each turn their row red, and their comment-only control stays green)"
+        echo "$SELF: PASS (control green; the hang fault, the NO_HANDOFF, NO_RETIRE, NO_MUNMAP, OLD_STOP, NO_STOP, NO_STICKY_EOF and DOUBLE_READ mutants each turn their row red, and their comment-only control stays green)"
     else
         echo "$SELF: FAIL (see above)"
     fi
@@ -424,12 +446,14 @@ if ! msg="$(judge_tty build/park_readline_eof 5)"; then
     echo "$PROBE: FAIL ($msg)"; exit 1
 fi
 echo "    ok: readline-tty"
-for shape in pipe bound bound-push bound-holder retire; do
-    if ! msg="$(judge "$BIN" "$shape" "$ROW_TIMEOUT")"; then
+for shape in pipe bound bound-push bound-holder retire retire-cycles; do
+    tmo="$ROW_TIMEOUT"
+    if [ "$shape" = retire-cycles ]; then tmo="$CYCLES_TIMEOUT"; fi
+    if ! msg="$(judge "$BIN" "$shape" "$tmo")"; then
         echo "$PROBE: FAIL ($msg)"
         exit 1
     fi
-    echo "    ok: $shape$( [ "$shape" = retire ] && printf ' (%s)' "$(grep -m1 '^park_handoff_stress: threads' "$WORK/run.err")")"
+    echo "    ok: $shape$( [ "$shape" = retire ] && printf ' (%s)' "$(grep -m1 '^park_handoff_stress: \(threads\|VmSize\)' "$WORK/run.err")")"
 done
-echo "$PROBE: PASS (os.ReadLine at GOMAXPROCS=1 holds no worker and main exits while it waits, and at EOF; pipe at GOMAXPROCS=1 hands the token off; bound and bound-push stop with the A4 message and exit 2; bound-holder does not stop; retire drops to GOMAXPROCS + 2 threads and shuts down within 1 s)"
+echo "$PROBE: PASS (os.ReadLine at GOMAXPROCS=1 holds no worker and main exits while it waits, and at EOF; pipe at GOMAXPROCS=1 hands the token off; bound and bound-push stop with the A4 message and exit 2; bound-holder does not stop; retire drops to GOMAXPROCS + 2 threads and shuts down within 1 s; retire-cycles keeps VmSize within 1 MB over 70 retires)"
 exit 0

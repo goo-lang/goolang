@@ -28,6 +28,11 @@
 //            (three times GOO_SPARE_IDLE_NS) the spares have retired:
 //            "Threads:" in /proc/self/status is at most GOMAXPROCS + 2. Then
 //            goo_scheduler_shutdown must return within 1 s.
+//   retire-cycles GOMAXPROCS=2. One goroutine at a time does a 20 ms foreign
+//            call, and its spare thread retires after each call, 80 times.
+//            VmSize at cycle 80 is at most 1 MB above VmSize at cycle 10.
+//            A retired spare that keeps its 64 KB alternate signal stack
+//            makes VmSize grow by about 4.4 MB in 70 cycles.
 //
 // Exit 0 prints "park_handoff_stress OK <shape>". Exit 1 prints
 // "park_handoff_stress FAIL <shape>: <reason>" on stderr.
@@ -270,6 +275,75 @@ static int run_retire(const char* shape) {
     return ok(shape);
 }
 
+// ----------------------------------------------------------- retire-cycles
+// A spare that retires must give back its alternate signal stack. One cycle:
+// a goroutine does a foreign call, a spare thread starts for it, and the spare
+// retires after GOO_SPARE_IDLE_NS. A leak of 64 KB for each retire shows in
+// VmSize, so the row compares VmSize at cycle 10 and cycle 80.
+enum { CYCLES_WARM = 10, CYCLES_ALL = 80, CYCLES_GROWTH_MAX_KB = 1024 };
+static atomic_int g_cycle_stop;
+static atomic_int g_cycle_done;
+
+static void cycle_spinner(void* arg) {   // stays ready, so a spare is needed
+    (void)arg;
+    while (atomic_load(&g_cycle_stop) == 0) {
+        goo_yield();
+    }
+}
+
+static void cycle_blocker(void* arg) {
+    (void)arg;
+    goo_sched_enter_blocking();
+    goo_platform_sleep_ns(20U * MS);   // a foreign call of 20 ms
+    goo_sched_exit_blocking();
+    atomic_fetch_add(&g_cycle_done, 1);
+}
+
+static long vmsize_kb(void) {
+    FILE* f = fopen("/proc/self/status", "r");
+    if (f == NULL) {
+        return -1;
+    }
+    char line[256];
+    long kb = -1;
+    while (fgets(line, sizeof line, f) != NULL) {
+        if (strncmp(line, "VmSize:", 7) == 0) {
+            kb = strtol(line + 7, NULL, 10);
+            break;
+        }
+    }
+    fclose(f);
+    return kb;
+}
+
+static int run_retire_cycles(const char* shape) {
+    goo_go(cycle_spinner, NULL);
+    goo_platform_sleep_ns(10U * MS);
+    long warm_kb = -1;
+    for (int i = 1; i <= CYCLES_ALL; i++) {
+        goo_go(cycle_blocker, NULL);
+        while (atomic_load(&g_cycle_done) < i) {
+            goo_platform_sleep_ns(1U * MS);
+        }
+        goo_platform_sleep_ns(130U * MS);   // past GOO_SPARE_IDLE_NS: the spare retires
+        if (i == CYCLES_WARM) {
+            warm_kb = vmsize_kb();
+        }
+    }
+    const long end_kb = vmsize_kb();
+    fprintf(stderr, "park_handoff_stress: VmSize %ld kB at cycle %d, %ld kB at cycle %d (growth %ld kB, limit %d kB)\n",
+            warm_kb, CYCLES_WARM, end_kb, CYCLES_ALL, end_kb - warm_kb, CYCLES_GROWTH_MAX_KB);
+    if ((warm_kb < 0) || (end_kb < 0)) {
+        return fail(shape, "cannot read VmSize in /proc/self/status");
+    }
+    if ((end_kb - warm_kb) > CYCLES_GROWTH_MAX_KB) {
+        return fail(shape, "VmSize grew: a retired spare leaks memory");
+    }
+    atomic_store(&g_cycle_stop, 1);
+    goo_scheduler_wait();
+    return ok(shape);
+}
+
 typedef struct {
     const char* name;
     int (*run)(const char* shape);
@@ -281,6 +355,7 @@ static const shape_entry_t SHAPES[] = {
     {"bound-push", run_bound_push},
     {"bound-holder", run_bound_holder},
     {"retire", run_retire},
+    {"retire-cycles", run_retire_cycles},
 };
 
 int main(int argc, char** argv) {
