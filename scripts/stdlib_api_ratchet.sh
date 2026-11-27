@@ -161,6 +161,153 @@ else
 	expect_red "(c) empty fixture tree" "$D" nothing
 fi
 
+# (e) a goostd directory emitted under its directory name, not its Go import
+# path. The one table (PKG_TABLE_REL) carries the import path, so the fault
+# rewrites the math/bits row to `bits`. The gate must refuse an emitted path
+# that is neither in the snapshot nor Goo-only.
+PKG_TABLE_REL="tests/stdlib/goostd-packages.txt"
+D="$TMP/e"
+fresh_copy "$D"
+if [ ! -f "$D/$PKG_TABLE_REL" ]; then
+	bad "(e) $PKG_TABLE_REL does not exist; cannot build the fault"
+else
+	sed -i 's#^math/bits\([[:space:]]\)#bits\1#' "$D/$PKG_TABLE_REL"
+	if cmp -s "$D/$PKG_TABLE_REL" "$ROOT/$PKG_TABLE_REL"; then
+		bad "(e) the mutation did not change $PKG_TABLE_REL"
+	else
+		expect_red "(e) math/bits emitted as the directory name bits" "$D" import-path
+	fi
+fi
+
+# (f) the method rule. A fixture that imports "bytes", reads bytes.MinRead and
+# calls Len() on a user type must NOT credit bytes.Buffer. The copy drops every
+# other file that credits a Buffer method, so the fixture is the only candidate.
+# Control: the same fixture with a real `bytes.Buffer` MUST credit it, so the
+# check can report the opposite result.
+method_copy() {
+	local d=$1 fixture=$2
+	fresh_copy "$d"
+	rm -f "$d"/goostd/bytes/*_test.go "$d"/goostd/bytes/*_test.goo
+	local f
+	for f in $(grep -lE 'bytes\.Buffer' "$d"/examples/*.goo); do
+		rm -f "$f" "${f%.goo}.expected.txt"
+	done
+	printf '%s' "$fixture" > "$d/examples/zz_cx.goo"
+	printf '0\n' > "$d/examples/zz_cx.expected.txt"
+}
+buffer_sole() {
+	python3 "$1/scripts/stdlib-coverage.py" --counts --sole-callers 2>/dev/null |
+		awk -F'\t' '$1=="SOLE" && $2=="bytes" && $3=="Buffer" {print $4}'
+}
+WRONG='package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+type L struct{ n int }
+
+func (l L) Len() int { return l.n }
+
+func main() {
+	var l L
+	_ = bytes.MinRead
+	fmt.Println(l.Len())
+}
+'
+RIGHT='package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+func main() {
+	var b bytes.Buffer
+	fmt.Println(b.Len())
+}
+'
+D="$TMP/f-right"
+method_copy "$D" "$RIGHT"
+got=$(buffer_sole "$D")
+if [ "$got" != "examples/zz_cx.goo" ]; then
+	bad "(f) control: a fixture that uses bytes.Buffer must credit it, got '$got'"
+else
+	echo "self-test ok: (f) control, bytes.Buffer used -> credited"
+fi
+D="$TMP/f-wrong"
+method_copy "$D" "$WRONG"
+if [ ! -f "$D/examples/zz_cx.goo" ] || cmp -s "$D/examples/zz_cx.goo" "$TMP/f-right/examples/zz_cx.goo"; then
+	bad "(f) the mutation did not change the fixture"
+else
+	got=$(buffer_sole "$D")
+	if [ -n "$got" ]; then
+		bad "(f) a same-named method on a user type credited bytes.Buffer ($got)"
+	else
+		echo "self-test ok: (f) Len() on a user type -> bytes.Buffer not credited"
+	fi
+fi
+
+# (g) the snapshot check against a fake Go. The fake go reports one version and
+# a fake GOROOT holds a one-row API, so the fault reads no machine state.
+FAKE="$TMP/fake"
+mkdir -p "$FAKE/bin" "$FAKE/goroot/api"
+printf 'pkg zz, func Foo()\n' > "$FAKE/goroot/api/go1.txt"
+fake_go() {
+	printf '#!/bin/sh\necho "go version go%s linux/amd64"\n' "$1" > "$FAKE/bin/go"
+	chmod +x "$FAKE/bin/go"
+}
+check_snapshot() {
+	local d=$1
+	shift
+	PATH="$FAKE/bin:$PATH" GOROOT="$FAKE/goroot" python3 "$d/scripts/stdlib-coverage.py" --check-snapshot "$@" 2>&1
+}
+D="$TMP/g"
+fresh_copy "$D"
+fake_go 9.9.9
+printf '# go9.9.9 linux-amd64 (go1*.txt, contexts: none, linux-amd64, linux-amd64-cgo)\nzz\tFoo\n' > "$D/tests/stdlib/api-linux-amd64.txt"
+if out=$(check_snapshot "$D"); then
+	echo "self-test ok: (g) control -> matching snapshot passes"
+else
+	bad "(g) control: a snapshot that matches the API must pass: $out"
+fi
+fake_go 8.8.8
+if out=$(check_snapshot "$D"); then
+	bad "(g) a Go version that differs from the snapshot must fail, got: $out"
+else
+	echo "self-test ok: (g) version skew -> refused"
+fi
+if out=$(check_snapshot "$D" --allow-version-skew); then
+	echo "self-test ok: (g) version skew with --allow-version-skew -> accepted"
+else
+	bad "(g) --allow-version-skew must accept a different version: $out"
+fi
+fake_go 9.9.9
+printf '# go9.9.9 linux-amd64 (go1*.txt, contexts: none, linux-amd64, linux-amd64-cgo)\nzz\tFoo\nzz\tBar\n' > "$D/tests/stdlib/api-linux-amd64.txt"
+if out=$(check_snapshot "$D"); then
+	bad "(g) a snapshot row that the API lacks must fail, got: $out"
+else
+	echo "self-test ok: (g) snapshot differs from the API -> refused"
+fi
+
+# (h) the floor file. A missing, a malformed and a truncated floor are each
+# refused for the floor-file reason.
+for fault in missing malformed truncated; do
+	D="$TMP/h-$fault"
+	fresh_copy "$D"
+	case "$fault" in
+	missing) rm -f "$D/$FLOOR_REL" ;;
+	malformed) printf 'linux-amd64 abc application 88\n' > "$D/$FLOOR_REL" ;;
+	truncated) printf 'linux-amd64 88\n' > "$D/$FLOOR_REL" ;;
+	esac
+	if [ -f "$D/$FLOOR_REL" ] && cmp -s "$D/$FLOOR_REL" "$ROOT/$FLOOR_REL"; then
+		bad "(h) the $fault mutation did not change the floor"
+	else
+		expect_red "(h) $fault floor file" "$D" floor-file
+	fi
+done
+
 if [ "$FAILS" -ne 0 ]; then
 	echo "stdlib-api-ratchet-selftest: FAIL ($FAILS)"
 	exit 1
