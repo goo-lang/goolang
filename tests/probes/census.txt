@@ -201,6 +201,7 @@ script release-package-probe
 script repro-build-probe
 script runtime-seam-probe
 script sim-false-deadlock-probe
+script sim-park-probe
 script spin-bootstrap-probe
 script spin-deadlock-model-probe
 script string-literal-header-probe

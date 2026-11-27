@@ -269,6 +269,29 @@ runtime passes every seed under the same model, and the failing seed replays
 byte for byte. Preemption is what opens the window: at ppm 0 the mutant does
 not abort on any seed.
 
+### The park shapes: `sim-park-probe` (goroutine parking, Task B6)
+
+`scripts/sim_park_probe.sh` runs `park_lost_wake_stress` with no argument,
+so one seed runs all 10 shapes of design 6.4 at the sim sizes of that file.
+The gate is `scripts/sim_probe.sh park_lost_wake_stress --seeds 128` with
+`GOMAXPROCS=2`, after it unsets the variable list of
+`sim-false-deadlock-probe` and `GOO_TEST_PARK_DELAY_NS`. The sim build reads
+`GOMAXPROCS` only when it is set. Unset, it keeps 4 workers, so a seed names
+the same run on every machine.
+
+| Run | Seeds | Verdicts | ms/seed | Max steps | Max virtual time | Wall |
+|---|---|---|---|---|---|---|
+| gate, tracked runtime | 1..128 | pass 128 | 38.6 | 45,542 | 1.21 s | 5.2 s |
+| `EARLY_UNLOCK` mutant | 1..128 | abort (exit 134) 128 | | | | |
+
+The mutant row: every seed stops at the `on_cpu` assertion
+(`atomic_load_explicit(&g->on_cpu, memory_order_relaxed) == 0`), and seed 1
+replays byte for byte (1,417 steps). `--self-test` builds the mutant the way
+`sim_probe.sh --self-test` part (a) builds its own, requires the first
+failing seed to replay with the same exit status and an identical trace, and
+requires the tracked runtime through the same pipeline to pass seeds 1..32.
+Measured at the commit that adds the gate (Task B6), on this machine.
+
 ### The other four programs (spec section 9, step 4)
 
 | Program | Seeds | Model | Verdicts | ms/seed | Max steps | Max virtual time | Limits hit |

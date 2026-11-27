@@ -3411,6 +3411,8 @@ VERIFY_ALL_DEPS := \
     park-lost-wake-selftest \
     sim-false-deadlock-probe \
     sim-false-deadlock-selftest \
+    sim-park-probe \
+    sim-park-selftest \
     sim-sched-test \
     sim-entry-test \
     deadlock-poll-probe \
@@ -5847,6 +5849,19 @@ sim-false-deadlock-probe: $(SIM_RUNTIME_LIB)
 	    bash scripts/sim_probe.sh false_deadlock_test --seeds 256
 sim-false-deadlock-selftest: $(SIM_RUNTIME_LIB)
 	@bash scripts/sim_probe.sh --self-test --cc "$(CC)"
+
+# 2026-11-27 (goroutine parking, Task B6, design 6.7): the park shapes of
+# design 6.4 under seeded schedules. build/sim/park_lost_wake_stress runs every
+# shape in one seed, seeds 1..128 at GOMAXPROCS=2, through scripts/sim_probe.sh
+# (replay of every non-pass seed included). Teeth: the self-test builds the
+# EARLY_UNLOCK mutant sim archive (the sed of Task B2) and requires a failing
+# seed in 1..128 with a byte-identical replay, and the tracked runtime through
+# the same pipeline must pass seeds 1..32. tests/sim/README.md has the numbers.
+.PHONY: sim-park-probe sim-park-selftest
+sim-park-probe: $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
+	@bash scripts/sim_park_probe.sh
+sim-park-selftest: $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
+	@bash scripts/sim_park_probe.sh --self-test --cc "$(CC)"
 
 # Vendored SPIN (task 4 of the 2026-09-02 verification tooling plan; Track
 # B's Promela gate over the runtime deadlock detector, tasks 5-7, is not yet

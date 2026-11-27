@@ -67,9 +67,11 @@
 #ifdef GOO_SIM_BUILD
 // Sim sizes. Under the deterministic simulator one seed covers FEWER iterations
 // than production (see the sizing note in tests/concurrency/fanin_stress.c).
-// These sizes are about 1% of production and were NOT measured: Task B6
-// measures the worst seed on the virtual clock and the step limit, and sets
-// the final values.
+// These sizes are about 1% of production. MEASURED by Task B6 (sim-park-probe,
+// every shape in one seed, GOMAXPROCS=2, default model, seeds 1..128): the
+// worst seed took 45,542 steps (4.6% of the default limit of 1,000,000) and
+// 1.21 s of virtual time (12.1% of the default 10 s). Both are well below
+// their limit, so the sizes stay.
 enum { PINGPONG_N = 200, FANIN_V = 100, CLOSE_ROUNDS = 10, SELECT_T = 40, CHAIN_LINKS = 20 };
 #else
 enum { PINGPONG_N = 20000, FANIN_V = 10000, CLOSE_ROUNDS = 500, SELECT_T = 2000, CHAIN_LINKS = 1000 };
@@ -493,7 +495,10 @@ int main(int argc, char** argv) {
     const char* only = argc > 1 ? argv[1] : NULL;
     int ran = 0;
 #ifdef GOO_SIM_BUILD
-    goo_scheduler_init(4);
+    // The simulator gate (sim-park-probe) sets GOMAXPROCS=2, as the native
+    // gate's middle row does. Unset, the sim build keeps 4 workers and does
+    // not read the CPU count, so a seed names the same run on every machine.
+    goo_scheduler_init(getenv("GOMAXPROCS") != NULL ? goo_default_thread_count() : 4);
 #else
     goo_scheduler_init(goo_default_thread_count());
 #endif
