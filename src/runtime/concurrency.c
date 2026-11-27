@@ -641,7 +641,12 @@ static int awake_tokenless_locked(void) {
 static void sched_kick_locked(void) {
     GOO_ASSERT((g_scheduler->nidle >= 0) && (g_scheduler->idle_signals >= 0));
     GOO_ASSERT((g_scheduler->nspare_wait >= 0) && (g_scheduler->spare_signals >= 0));
-    const int ready = (g_scheduler->ready_queue != NULL) ? 1 : 0;
+    int ready = 0;
+    if (g_scheduler->ready_queue != NULL) {
+        ready = 1;
+    }
+    // The head and the tail of the ready queue agree.
+    GOO_ASSERT((ready != 0) == (g_scheduler->ready_tail != NULL));
     int woke = 0;
     if ((ready != 0) && (g_scheduler->nidle > g_scheduler->idle_signals)) {
         g_scheduler->idle_signals++;
