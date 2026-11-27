@@ -10,12 +10,13 @@
 # PARK_LOST_WAKE_TIMEOUT seconds (default 60). A timeout (exit 124) is FAIL,
 # never PASS.
 #
-# Task B5 adds the timer rows, on tests/concurrency/park_timer_test.c: 8
-# shapes (sleepers, short-sleeps, sleep-zero, select-deadline, after,
-# sleeper-not-counted, shutdown, exit-while-sleeping) on the same GOMAXPROCS
-# and park-delay grid. Each must print "park_timer_test OK <shape>".
-# exit-while-sleeping must also end within
-# 1 s (Review Focus 4): main returns while a goroutine sleeps for 10 s.
+# Task B5 adds the timer rows, on tests/concurrency/park_timer_test.c: 9
+# shapes (sleepers, short-sleeps, new-earliest, sleep-zero, select-deadline,
+# after, sleeper-not-counted, shutdown, exit-while-sleeping) on the same
+# GOMAXPROCS and park-delay grid. Each must print "park_timer_test OK <shape>".
+# exit-while-sleeping must also end within 1 s (Review Focus 4): main returns
+# while a goroutine sleeps for 10 s. The shutdown row has a 5 s timeout of its
+# own (SHUTDOWN_TIMEOUT).
 #
 # The gate stops at the FIRST failing row, because a runtime that starves
 # waits the whole timeout on each row (42 rows of 60 s). PARK_LOST_WAKE_ALL=1
@@ -48,6 +49,13 @@
 #       because main sits in goo_scheduler_wait and sees every goroutine parked.
 #   (f) a stand-in that prints the exit-while-sleeping OK line after 1.5 s is
 #       RED with "took": the 1 s bound of Review Focus 4 can fail.
+#   (g) runtime mutant NO_EARLIEST_SIGNAL: a sleeper signals the timer thread
+#       only when the heap was empty, not for each new earliest entry. The
+#       timer row new-earliest at GOMAXPROCS=2 must be RED by value (the 1 ms
+#       sleep waits for the 300 ms deadline).
+#   (h) runtime mutant NO_SHUTDOWN_SIGNAL: timer_shutdown sets stop but does
+#       not signal the timer thread, which waits for ever on an empty heap.
+#       The timer row shutdown must be RED by its 5 s timeout.
 #   A control archive, built through the same pipeline with a sed that only
 #   appends a comment to the goo_sched_park signature line, must be GREEN on
 #   the same rows. Without it a broken pipeline turns the mutants red.
@@ -65,8 +73,11 @@ TIMER_SRC="tests/concurrency/park_timer_test.c"
 PARK_TIMEOUT="${PARK_LOST_WAKE_TIMEOUT:-60}"
 DELAY_ON_NS=50000
 SHAPES="pingpong-unbuf pingpong-cap1 fanin-unbuf fanin-cap1 close-race select-s1 select-unbuf mutex-chain mutex-cross mutex-park"
-TIMER_SHAPES="sleepers short-sleeps sleep-zero select-deadline after sleeper-not-counted shutdown exit-while-sleeping"
+TIMER_SHAPES="sleepers short-sleeps new-earliest sleep-zero select-deadline after sleeper-not-counted shutdown exit-while-sleeping"
 EXIT_BOUND_MS=1000
+# The shutdown row has its own timeout, so that a shutdown that hangs fails in
+# seconds and not at the gate timeout. It sleeps 10 ms and joins three threads.
+SHUTDOWN_TIMEOUT=5
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -89,6 +100,9 @@ now_ms() { echo $(( $(date +%s%N) / 1000000 )); }
 # 0 GREEN, 1 RED. On RED prints the reason.
 judge() {
     local bin="$1" shape="$2" n="$3" delay="$4" t="$5" prefix="${6:-park_lost_wake_stress}" rc t0 took
+    if [ "$shape" = "shutdown" ] && [ "$t" -gt "$SHUTDOWN_TIMEOUT" ]; then
+        t="$SHUTDOWN_TIMEOUT"
+    fi
     t0="$(now_ms)"
     if [ -n "$delay" ]; then
         GOMAXPROCS="$n" GOO_TEST_PARK_DELAY_NS="$delay" timeout "$t" "$bin" "$shape" \
@@ -167,6 +181,8 @@ if [ "${1:-}" = "--self-test" ]; then
     PARK_LINE='^static void goo_sched_park(goo_mutex_t\* lk) {'
     CTL_SED="s|${PARK_LINE}|& /* lost-wake control */|"
     EARLY_SED='s|tls->park_unlock = lk;|goo_mutex_unlock(lk); tls->park_unlock = NULL;|'
+    NOEARLIEST_SED='s|if (timer_heap_push(deadline_ns, self) != 0) {|if ((timer_heap_push(deadline_ns, self) != 0) \&\& (g_timer.len == 1U)) {|'
+    NOSHUTSIG_SED='s|^    goo_cond_signal(g_timer.cond);   // wakes the thread to see stop$|    /* NO_SHUTDOWN_SIGNAL mutant */|'
     LOST_SED='s|waitq_link(q, &node);|goo_mutex_unlock(lk); goo_platform_sleep_ns(1000); goo_mutex_lock(lk); waitq_link(q, \&node);|'
 
     # mutant_bin <label> <sed> <out-binary>: 0 built, 1 not built (reason printed).
@@ -195,12 +211,17 @@ if [ "${1:-}" = "--self-test" ]; then
                 echo "  CONTROL FAILED — the pipeline is broken, not the tree. $msg"; rc=1; ctl_ok=0
             fi
         done
-        if SRC_="$TIMER_SRC" build_with "$WORK/control.a" "$WORK/mctl_t" &&
-            msg="$(judge "$WORK/mctl_t" short-sleeps 2 "$DELAY_ON_NS" "$MUT_TIMEOUT" park_timer_test)"; then
-            echo "    ok: $(cat "$WORK/run.out")"
+        if SRC_="$TIMER_SRC" build_with "$WORK/control.a" "$WORK/mctl_t"; then
+            for shape in short-sleeps new-earliest shutdown; do
+                if msg="$(judge "$WORK/mctl_t" "$shape" 2 "$DELAY_ON_NS" "$MUT_TIMEOUT" park_timer_test)"; then
+                    echo "    ok: $(cat "$WORK/run.out")"
+                else
+                    echo "  CONTROL FAILED on the timer row $shape — the pipeline is broken, not the tree. $msg"
+                    rc=1; ctl_ok=0
+                fi
+            done
         else
-            echo "  CONTROL FAILED on the timer row — the pipeline is broken, not the tree. ${msg:-}"
-            sed 's/^/    /' "$WORK/cc.err"; rc=1; ctl_ok=0
+            echo "  CONTROL FAILED TO LINK the timer program"; sed 's/^/    /' "$WORK/cc.err"; rc=1; ctl_ok=0
         fi
     else
         rc=1; ctl_ok=0
@@ -233,6 +254,36 @@ if [ "${1:-}" = "--self-test" ]; then
             rc=1
         fi
 
+        echo "--- (g) NO_EARLIEST_SIGNAL: no signal for a new earliest entry -> new-earliest MUST be RED by value ---"
+        if mutant_bin noearliest "$NOEARLIEST_SED" "$WORK/mnoe" &&
+            SRC_="$TIMER_SRC" build_with "$WORK/noearliest.a" "$WORK/mnoe_t"; then
+            msg="$(judge "$WORK/mnoe_t" new-earliest 2 "" "$MUT_TIMEOUT" park_timer_test)" && stayed=1 || stayed=0
+            if [ "$stayed" -eq 1 ]; then
+                echo "  NO_EARLIEST_SIGNAL STAYED GREEN on new-earliest"; rc=1
+            elif printf '%s' "$msg" | grep -q 'exit 1' && grep -q 'did not wake the timer thread' "$WORK/run.err"; then
+                echo "    ok: $msg"
+            else
+                echo "  NO_EARLIEST_SIGNAL RED FOR THE WRONG REASON: $msg"; rc=1
+            fi
+        else
+            echo "  NO_EARLIEST_SIGNAL NOT BUILT"; sed 's/^/    /' "$WORK/cc.err"; rc=1
+        fi
+
+        echo "--- (h) NO_SHUTDOWN_SIGNAL: the stop is not signalled -> shutdown MUST time out at $SHUTDOWN_TIMEOUT s ---"
+        if mutant_bin noshutsig "$NOSHUTSIG_SED" "$WORK/mnos" &&
+            SRC_="$TIMER_SRC" build_with "$WORK/noshutsig.a" "$WORK/mnos_t"; then
+            msg="$(judge "$WORK/mnos_t" shutdown 2 "" "$MUT_TIMEOUT" park_timer_test)" && stayed=1 || stayed=0
+            if [ "$stayed" -eq 1 ]; then
+                echo "  NO_SHUTDOWN_SIGNAL STAYED GREEN on shutdown"; rc=1
+            elif printf '%s' "$msg" | grep -q "timed out after $SHUTDOWN_TIMEOUT s"; then
+                echo "    ok: $msg"
+            else
+                echo "  NO_SHUTDOWN_SIGNAL RED FOR THE WRONG REASON: $msg"; rc=1
+            fi
+        else
+            echo "  NO_SHUTDOWN_SIGNAL NOT BUILT"; sed 's/^/    /' "$WORK/cc.err"; rc=1
+        fi
+
         echo "--- (e) LOST_WAKE: a gap between the check and the link -> each row MUST be RED by a lost wake ---"
         if mutant_bin lost "$LOST_SED" "$WORK/mlost"; then
             for shape in $MUT_ROWS; do
@@ -254,7 +305,7 @@ if [ "${1:-}" = "--self-test" ]; then
 
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (control green; the value fault, the hang and the slow exit each turn it red; the EARLY_UNLOCK and LOST_WAKE runtime mutants each turn $MUT_ROWS red, EARLY_UNLOCK also turns the timer row short-sleeps red, and their comment-only control stays green)"
+        echo "$SELF: PASS (control green; the value fault, the hang and the slow exit each turn it red; the EARLY_UNLOCK and LOST_WAKE runtime mutants each turn $MUT_ROWS red, EARLY_UNLOCK also turns the timer row short-sleeps red, NO_EARLIEST_SIGNAL turns new-earliest red, NO_SHUTDOWN_SIGNAL turns shutdown red at its 5 s bound, and their comment-only control stays green)"
     else
         echo "$SELF: FAIL (see above)"
     fi
@@ -302,7 +353,7 @@ run_rows "$BIN" park_lost_wake_stress $SHAPES
 run_rows "$TIMER_BIN" park_timer_test $TIMER_SHAPES
 
 if [ "$fails" -eq 0 ]; then
-    echo "$PROBE: PASS (10 shapes and 8 timer shapes x GOMAXPROCS 1,2,4 x park delay off/on, $rows rows)"
+    echo "$PROBE: PASS (10 shapes and 9 timer shapes x GOMAXPROCS 1,2,4 x park delay off/on, $rows rows)"
     exit 0
 fi
 echo "$PROBE: FAIL ($fails of $rows rows red, see above)"

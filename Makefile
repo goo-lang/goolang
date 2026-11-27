@@ -1553,9 +1553,10 @@ park-scale-selftest: $(RUNTIME_LIB)
 # 2026-11-27 (goroutine parking, Task A5): lost-wake and wake-order shapes.
 # 10 shapes (ping-pong, fan-in, close with parked receivers, select S1 on
 # buffered and on unbuffered channels, three sync.Mutex shapes) and, since Task
-# B5, 8 timer shapes (tests/concurrency/park_timer_test.c: sleepers, short
-# sleeps, zero sleeps, a select deadline, time.After, a sleeper that the
-# detector must not count, a shutdown, exit while a goroutine sleeps) at GOMAXPROCS 1, 2 and 4, with the park-delay hook off
+# B5, 9 timer shapes (tests/concurrency/park_timer_test.c: sleepers, short
+# sleeps, a new earliest deadline, zero sleeps, a select deadline, time.After,
+# a sleeper that the detector must not count, a shutdown, exit while a
+# goroutine sleeps) at GOMAXPROCS 1, 2 and 4, with the park-delay hook off
 # and on. The runtime before parking starved at GOMAXPROCS=1. GREEN since Task
 # B5 (the timer thread and select S1), which wired it into VERIFY_ALL_DEPS.
 park-lost-wake-probe: $(RUNTIME_LIB)
@@ -1565,7 +1566,9 @@ park-lost-wake-probe: $(RUNTIME_LIB)
 # pingpong-unbuf control at GOMAXPROCS=4 stays green. Since Task B2 the
 # EARLY_UNLOCK and LOST_WAKE runtime mutants (scripts/park_mutant.sh) each turn
 # pingpong-unbuf and fanin-unbuf red, EARLY_UNLOCK also turns the timer row
-# short-sleeps red (Task B5), and a comment-only control stays green.
+# short-sleeps red (Task B5), the NO_EARLIEST_SIGNAL and NO_SHUTDOWN_SIGNAL
+# timer mutants turn new-earliest and shutdown red, and a comment-only control
+# stays green.
 park-lost-wake-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh --self-test
 

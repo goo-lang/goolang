@@ -238,6 +238,13 @@ void goo_scheduler_init(int num_threads) {
         num_threads = GOO_MAX_OS_THREADS;
     }
     
+#ifdef GOO_PLATFORM_UNIX
+    // Before g_scheduler is set: goo_sched_sleep_ns reads the timer whenever
+    // g_scheduler is non-NULL, so no thread may see a scheduler with a timer
+    // that is not made yet.
+    timer_init();
+#endif
+
     g_scheduler = goo_alloc(sizeof(goo_scheduler_t));
     memset(g_scheduler, 0, sizeof(goo_scheduler_t));
     
@@ -250,8 +257,6 @@ void goo_scheduler_init(int num_threads) {
     g_park_forever_lock = goo_mutex_new();
     
 #ifdef GOO_PLATFORM_UNIX
-    timer_init();
-
     // H1: one handler for the process, before any worker can run a goroutine.
     static atomic_flag segv_installed = ATOMIC_FLAG_INIT;
     if (!atomic_flag_test_and_set(&segv_installed)) {
@@ -1057,11 +1062,19 @@ static void timer_init(void) {
 
 // Stops and joins the timer thread if it exists. A goroutine that still
 // sleeps stays parked, as every other parked goroutine does at shutdown.
+//
+// PRECONDITION: the goroutines are quiescent. No goroutine may call
+// goo_sched_sleep_ns during or after this call. Two interleavings break it:
+//   - a sleeper locks timer_mu after this function freed it: a use after free.
+//   - a sleeper pushes after the stop: no thread wakes it, and the free below
+//     takes the heap that holds its entry (or its timer_start_locked starts a
+//     new thread on freed state).
+// goo_scheduler_shutdown has no caller in production yet (Task B7 adds one).
 static void timer_shutdown(void) {
     GOO_ASSERT(g_timer.mu != NULL);
     goo_mutex_lock(g_timer.mu);
     g_timer.stop = 1;
-    goo_cond_signal(g_timer.cond);
+    goo_cond_signal(g_timer.cond);   // wakes the thread to see stop
     goo_thread_t* thread = g_timer.thread;
     goo_mutex_unlock(g_timer.mu);
     if (thread != NULL) {

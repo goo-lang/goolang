@@ -736,11 +736,21 @@ int goo_select(goo_select_case_t* cases, size_t num_cases, int64_t timeout_ns) {
         if (timeout_ns == 0) {
             return -1;  // Non-blocking: nothing ready, fire the default.
         }
-        if (timeout_ns > 0 && goo_platform_time_ns() >= deadline) {
-            return -1;  // Timed out.
+        // 0.2 ms between polls, and never past the deadline, so a select with
+        // a timeout returns at its deadline and not up to one pause late.
+        uint64_t pause_ns = 200000U;
+        if (timeout_ns > 0) {
+            uint64_t now_ns = goo_platform_time_ns();
+            if (now_ns >= deadline) {
+                return -1;  // Timed out.
+            }
+            uint64_t left_ns = deadline - now_ns;
+            if (left_ns < pause_ns) {
+                pause_ns = left_ns;
+            }
         }
-
-        goo_sched_sleep_ns(200000);  // 0.2 ms between polls; a goroutine parks.
+        GOO_ASSERT((pause_ns > 0U) && (pause_ns <= 200000U));
+        goo_sched_sleep_ns(pause_ns);  // a goroutine parks; main sleeps
     }
 }
 

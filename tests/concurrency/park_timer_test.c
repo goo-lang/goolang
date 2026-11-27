@@ -13,6 +13,11 @@
 //                        delay on, a park that releases timer_mu before the
 //                        swap lets it wake a goroutine whose context is not
 //                        saved (the self-test's EARLY_UNLOCK row).
+//   new-earliest         goroutine 1 sleeps 300 ms. 20 ms later goroutine 2
+//                        sleeps 1 ms, which is the new earliest deadline. It
+//                        must wake within 100 ms of the start of its sleep:
+//                        the push of a new earliest entry must wake the timer
+//                        thread out of its wait for the 300 ms deadline.
 //   sleep-zero           goo_time_sleep_ns(0), goo_time_sleep_ns(-5) and
 //                        goo_sched_sleep_ns(0) in a goroutine return at once
 //                        (Review Focus 3).
@@ -61,6 +66,8 @@ static void note_bad(const char* why) {
     g_bad_why = why;
     atomic_store(&g_bad, 1);
 }
+
+static void sleeper_300ms(void* arg);
 
 static int finish(const char* shape) {
     if (atomic_load(&g_bad)) {
@@ -114,6 +121,35 @@ static int run_short_sleeps(const char* shape) {
     goo_scheduler_wait();
     if (atomic_load(&g_slept) != SHORT_SLEEPERS) {
         note_bad("not every short sleeper finished");
+    }
+    return finish(shape);
+}
+
+// ------------------------------------------------------------ new-earliest
+static atomic_ullong g_short_took_ns;
+
+static void sleeper_1ms_timed(void* arg) {
+    (void)arg;
+    uint64_t t0 = goo_platform_time_ns();
+    goo_sched_sleep_ns(1U * MS);
+    atomic_store(&g_short_took_ns, goo_platform_time_ns() - t0);
+    atomic_fetch_add(&g_slept, 1);
+}
+
+static int run_new_earliest(const char* shape) {
+    goo_go(sleeper_300ms, NULL);
+    // A thread sleep, not a timer entry: when goroutine 2 pushes, the heap
+    // holds only the 300 ms entry, and the timer thread waits for it.
+    goo_platform_sleep_ns(20U * MS);
+    goo_go(sleeper_1ms_timed, NULL);
+    goo_scheduler_wait();
+    uint64_t took = atomic_load(&g_short_took_ns);
+    if (atomic_load(&g_slept) != 2) {
+        note_bad("not every sleeper finished");
+    } else if (took >= 100U * MS) {
+        fprintf(stderr, "park_timer_test: the 1 ms sleep took %llu ms\n",
+                (unsigned long long)(took / MS));
+        note_bad("a new earliest deadline did not wake the timer thread");
     }
     return finish(shape);
 }
@@ -264,6 +300,7 @@ typedef struct {
 static const shape_entry_t SHAPES[] = {
     {"sleepers", run_sleepers},
     {"short-sleeps", run_short_sleeps},
+    {"new-earliest", run_new_earliest},
     {"sleep-zero", run_sleep_zero},
     {"select-deadline", run_select_deadline},
     {"after", run_after},
