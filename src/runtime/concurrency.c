@@ -79,6 +79,7 @@ static goo_mutex_t* g_park_forever_lock = NULL;
 static void* scheduler_main_loop(void* arg);
 static void goroutine_wrapper(void);
 static goo_goroutine_t* scheduler_get_next_goroutine(void);
+static void sched_kick_locked(void);
 static void scheduler_add_goroutine(goo_goroutine_t* goroutine);
 
 // Resolve the default OS-thread count for lazy scheduler init.
@@ -241,6 +242,7 @@ void goo_scheduler_init(int num_threads) {
     g_scheduler->next_goroutine_id = 1;
     g_scheduler->next_channel_id = 1;
     g_scheduler->scheduler_mutex = goo_mutex_new();
+    g_scheduler->idle_cond = goo_cond_new();
     g_park_forever_lock = goo_mutex_new();
     
 #ifdef GOO_PLATFORM_UNIX
@@ -266,7 +268,12 @@ void goo_scheduler_shutdown(void) {
         return;
     }
     
+    // running changes and idle workers wake under the scheduler mutex, so a
+    // worker that checked `running` under it cannot sleep past this store.
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
     g_scheduler->running = 0;
+    goo_cond_broadcast(g_scheduler->idle_cond);
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
     
 #ifdef GOO_PLATFORM_UNIX
     // Wait for all OS threads to finish
@@ -278,6 +285,7 @@ void goo_scheduler_shutdown(void) {
     
     goo_mutex_free(g_park_forever_lock);
     g_park_forever_lock = NULL;
+    goo_cond_free(g_scheduler->idle_cond);
     goo_mutex_free(g_scheduler->scheduler_mutex);
     goo_free(g_scheduler);
     g_scheduler = NULL;
@@ -532,11 +540,31 @@ static int waitq_unlink(goo_waitq_t* q, goo_waiter_t* node) {
     return 0;
 }
 
+// The one wake rule (design 4c): every push to the ready queue wakes an idle
+// worker if one exists. The caller holds the scheduler mutex, and the push
+// happened under it, so the worker either sees the goroutine before it waits
+// or is on idle_cond already. Signalling a condvar takes no lock.
+static void sched_kick_locked(void) {
+    GOO_ASSERT(g_scheduler->nidle >= 0);
+    if (g_scheduler->nidle > 0) {
+        goo_cond_signal(g_scheduler->idle_cond);
+    }
+}
+
 static void ready_push_locked(goo_goroutine_t* goroutine) {
     GOO_ASSERT(goroutine != NULL);
     GOO_ASSERT(goroutine->next == NULL);
-    goroutine->next = g_scheduler->ready_queue;
-    g_scheduler->ready_queue = goroutine;
+    // FIFO (risk 9): append at the tail, so a goroutine that yields or wakes
+    // waits behind the ones already ready.
+    if (g_scheduler->ready_tail != NULL) {
+        GOO_ASSERT(g_scheduler->ready_queue != NULL);
+        g_scheduler->ready_tail->next = goroutine;
+    } else {
+        GOO_ASSERT(g_scheduler->ready_queue == NULL);
+        g_scheduler->ready_queue = goroutine;
+    }
+    g_scheduler->ready_tail = goroutine;
+    sched_kick_locked();
 }
 
 // The main instant check (design 4d). A thread that is not a goroutine is
@@ -992,11 +1020,10 @@ static void* scheduler_main_loop(void* arg) {
                 scheduler_add_goroutine(requeue);
                 tls->requeue = NULL;
             }
-        } else {
-            // No goroutine ready; idle briefly. (Deadlock detection happens at
-            // channel block points and in goo_scheduler_wait, not here.)
-            goo_platform_sleep_ns(1000000);  // 1ms
         }
+        // A NULL goroutine means shutdown: the idle wait is inside
+        // scheduler_get_next_goroutine. (Deadlock detection happens at channel
+        // block points and in goo_scheduler_wait, not here.)
         
         goo_mutex_lock(g_scheduler->scheduler_mutex);
         g_scheduler->stats.scheduler_cycles++;
@@ -1009,9 +1036,22 @@ static void* scheduler_main_loop(void* arg) {
 static goo_goroutine_t* scheduler_get_next_goroutine(void) {
     goo_mutex_lock(g_scheduler->scheduler_mutex);
     
+    // Idle wait on idle_cond. The check and the wait share the mutex, and a
+    // pusher pushes and kicks under it, so no wake is lost. A spurious wake
+    // loops back to the check.
+    while ((g_scheduler->ready_queue == NULL) && (g_scheduler->running != 0)) {
+        g_scheduler->nidle++;
+        goo_cond_wait(g_scheduler->idle_cond, g_scheduler->scheduler_mutex);
+        g_scheduler->nidle--;
+        GOO_ASSERT(g_scheduler->nidle >= 0);
+    }
+
     goo_goroutine_t* goroutine = g_scheduler->ready_queue;
     if (goroutine) {
         g_scheduler->ready_queue = goroutine->next;
+        if (g_scheduler->ready_queue == NULL) {
+            g_scheduler->ready_tail = NULL;
+        }
         goroutine->next = NULL;
     }
     

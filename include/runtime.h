@@ -940,7 +940,8 @@ typedef struct {
 
 // Scheduler structure (simplified for header)
 struct goo_scheduler {
-    goo_goroutine_t* ready_queue;
+    goo_goroutine_t* ready_queue;   // FIFO: pop at the head, push at ready_tail
+    goo_goroutine_t* ready_tail;
     goo_goroutine_t* current_goroutine;
     
 #ifdef GOO_PLATFORM_UNIX
@@ -952,6 +953,10 @@ struct goo_scheduler {
     int running;
     
     goo_mutex_t* scheduler_mutex;
+    // An idle worker waits here, under scheduler_mutex. nidle counts those
+    // waiters, so a push signals only when one exists (design 4c).
+    goo_cond_t* idle_cond;
+    int nidle;
     uint64_t next_goroutine_id;
     uint64_t next_channel_id;
     
