@@ -561,4 +561,4 @@ Total upper bound at L1: 151 of the 274 L1 failures. 46 more are `unsafe` (rejec
 6. Add a task: triage the 8 corpus programs that pass L2 and fail L3 (they give a wrong result with exit 0). The task reports the cause of each one. A fix that the triage finds becomes its own task.
 7. Task 2 refuses `@` everywhere for now. QPU project 1 can give it a meaning in front of a declaration later.
 8. Task 20: `sort.Slice` on a value of static type `any` stays out of wave 1.
-9. Open for the owner: question 6 (Goo keywords such as `match`, `try`, `catch`, `let`, `enum`, `arena`, `comptime` and `concept` make valid Go identifiers fail).
+9. (Owner, 2026-11-27.) The rule is "all Go is valid Goo, with obvious exceptions, because Goo aims to be better than Go". The reserved Goo keywords (`match`, `try`, `catch`, `let`, `enum`, `arena`, `comptime`, `concept`) are such an exception by design and stay reserved. No task removes them. Add them to the by-design divergences in docs/GO_SPEC_CONFORMANCE.md (with `unsafe`, `recover()` and `init()`). An accidental difference, such as a silent wrong result, `println` on stdout or float formatting, is still a defect to fix.
