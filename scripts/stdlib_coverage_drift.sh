@@ -27,6 +27,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 COMMITTED="$ROOT/docs/stdlib-coverage.json"
 
 if ! command -v go >/dev/null 2>&1; then
+  # A skip reads as a pass. Under GOO_PROBE_NO_SKIP=1 (the Bazel harness) the
+  # absence of Go is the failure.
+  if [ "${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then
+    echo "stdlib-coverage-drift: FAIL (go not found, and GOO_PROBE_NO_SKIP forbids a skip)"
+    exit 1
+  fi
   echo "stdlib-coverage-drift: SKIPPED (no go on PATH; \$GOROOT/api is the denominator source)"
   exit 0
 fi
@@ -56,10 +62,27 @@ for p in sorted(d.get("packages", []), key=lambda x: x["package"]):
 PY
 }
 
+# The T-4 denominator snapshot (tests/stdlib/api-linux-amd64.txt) must equal
+# $GOROOT/api. Only the pinned Go version can check it: another version
+# prints a note and skips that one step.
+SNAPSHOT_GO=go1.27.4
+have_go="$(go version 2>/dev/null | sed -nE 's/^go version (go[0-9.]+).*/\1/p')"
+snap_note=""
+if [ "$have_go" = "$SNAPSHOT_GO" ]; then
+  if ! python3 "$ROOT/scripts/stdlib-coverage.py" --check-snapshot >"$TMP/snap.log" 2>&1; then
+    echo "stdlib-coverage-drift: FAIL (T-4 snapshot differs from \$GOROOT/api)"
+    cat "$TMP/snap.log"
+    exit 1
+  fi
+  snap_note=", T-4 snapshot matches \$GOROOT/api"
+else
+  echo "stdlib-coverage-drift: snapshot check SKIPPED (Go is '${have_go}', snapshot is for ${SNAPSHOT_GO})"
+fi
+
 if diff -u <(reduce "$COMMITTED") <(reduce "$FRESH") > "$TMP/drift.diff"; then
   n=$(python3 -c "import json;print(json.load(open('$COMMITTED'))['overall']['supported_symbols'])")
   p=$(python3 -c "import json;print(json.load(open('$COMMITTED'))['overall']['packages_touched'])")
-  echo "stdlib-coverage-drift: PASS ($n symbols across $p packages, committed report matches the tree)"
+  echo "stdlib-coverage-drift: PASS ($n symbols across $p packages, committed report matches the tree${snap_note})"
   exit 0
 fi
 

@@ -4594,7 +4594,8 @@ stdlib-coverage-drift:
 # symbols that a golden fixture or a goostd test calls never falls below
 # tests/stdlib/api-floor.txt. A package task raises the floor in its commit.
 # Needs python3 and bash only (the denominator is a committed snapshot), and it
-# never skips. The self-test runs four faults in a temporary copy.
+# never skips. The self-test runs its faults in a temporary copy. The goostd
+# directory -> import path map is tests/stdlib/goostd-packages.txt.
 stdlib-api-ratchet:
 	@bash scripts/stdlib_api_ratchet.sh
 
