@@ -1529,6 +1529,21 @@ park-starvation-selftest: $(COMPILER) $(RUNTIME_LIB)
 	@COMPILER_PROBE="$(COMPILER)" CC_PROBE="$(CC)" bash scripts/park_starvation_probe.sh --self-test
 	@CC_PROBE="$(CC)" bash scripts/park_mutant.sh --self-test
 
+# 2026-11-27 (goroutine parking, Task A4): 10,000 goroutines parked at
+# GOMAXPROCS=2 must cost at most GOMAXPROCS + 2 threads. Four shapes at 10,000
+# (a channel each, one buffered channel, one sync.Mutex, one sync.WaitGroup)
+# and one unbuffered shape at 1,000. The unchanged runtime never reaches the
+# peak, so this gate is RED by design.
+# Not in VERIFY_ALL_DEPS until Task B4 turns it GREEN.
+park-scale-probe: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_scale_probe.sh
+
+# Teeth: a sum fault, a thread fault and a hang each turn the gate red, and the
+# one-goroutine control stays green.
+# Not in VERIFY_ALL_DEPS until Task B4 turns park-scale-probe GREEN.
+park-scale-selftest: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_scale_probe.sh --self-test
+
 # 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
 # goo_sched_block_begin's main-thread branch and spawns no goroutine, so
 # nothing in the tree read GOO_DEADLOCK_POLL_STREAK or the `all_asleep`
