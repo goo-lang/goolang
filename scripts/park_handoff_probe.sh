@@ -16,6 +16,13 @@
 #   bound-holder GOMAXPROCS=2: 143 goroutines are in their call, and a
 #          goroutine on the token holder starts one more at the bound. It must
 #          NOT stop: exit 0 and the OK line.
+#   readline-gomaxprocs1 (Task B8): examples/park_readline.goo at GOMAXPROCS=1
+#          with stdin from a FIFO that stays open and empty. Goroutine R
+#          waits in os.ReadLine (fgetc) between enter and exit; goroutine C
+#          counts to 1000. Main must print 1000 and the process must end with
+#          exit 0 while R still waits, within `timeout 3` (Review Focus 4, 5).
+#   readline-eof (Task B8): the same program with stdin from /dev/null: R
+#          takes the EOF path, which also calls the exit. Prints 1000, exit 0.
 #   retire GOMAXPROCS=2: after the blocked reads return, the spare threads
 #          retire within 300 ms (Threads: <= GOMAXPROCS + 2), and
 #          goo_scheduler_shutdown returns within 1 s. Exit 0 and the OK line.
@@ -25,7 +32,9 @@
 #   (b) mutant NO_HANDOFF (scripts/park_mutant.sh): both signature lines,
 #       `void goo_sched_enter_blocking(void) {` and
 #       `void goo_sched_exit_blocking(void) {`, become `{ return;` (count 2).
-#       The pipe row must be RED by its timeout.
+#       The pipe row must be RED by its timeout, and park_readline relinked
+#       with GOO_RUNTIME on that archive must make readline-gomaxprocs1 RED
+#       by its timeout.
 #   (c) a program that sleeps 30 s, with a 2 s timeout, is RED with
 #       "timed out".
 #   (d) mutant NO_RETIRE: a spare never retires. The retire row must be RED
@@ -37,6 +46,10 @@
 #   (f) mutant NO_STOP: the A4 stop is removed. The bound-push row must be
 #       RED: the program reports "did not stop" after 2 s (exit 1), or the
 #       row times out.
+#   (g) mutant NO_POLL (src/runtime/io.c): os.ReadLine calls fgetc with no
+#       poll(2) wait first. glibc's exit() then waits for the stdin lock that
+#       the blocked fgetc holds, so readline-gomaxprocs1 must be RED by its
+#       timeout although main printed 1000.
 #   A comment-only control archive through the same mutant pipeline must
 #   pass the pipe, retire, bound-push and bound-holder rows, or a broken pipeline would turn (b) and
 #   (d) red and read as success.
@@ -50,6 +63,8 @@ CC_="${CC_PROBE:-gcc}"
 CSTD="${CSTD_PROBE:--std=c23}"
 RUNTIME_LIB="${RUNTIME_LIB_PROBE:-lib/libgoo_runtime.a}"
 TEST_SRC="tests/concurrency/park_handoff_stress.c"
+READLINE_SRC="examples/park_readline.goo"
+COMPILER_="${COMPILER_PROBE:-bin/goo}"
 ROW_TIMEOUT=20
 BOUND_MSG="fatal error: runtime: too many goroutines in blocking calls"
 
@@ -59,6 +74,41 @@ trap 'rm -rf "$WORK"' EXIT
 build_with() {  # $1 = runtime archive, $2 = out
     # shellcheck disable=SC2086
     $CC_ $CSTD -D_GNU_SOURCE -Iinclude -I. "$TEST_SRC" "$1" -lpthread -lm -o "$2" 2>"$WORK/cc.err"
+}
+
+# build_readline <runtime archive> <out>: 0 linked.
+build_readline() {
+    GOO_RUNTIME="$1" $COMPILER_ -o "$2" "$READLINE_SRC" >"$WORK/goo.err" 2>&1
+}
+
+# judge_readline <binary> <shape> <timeout>: 0 GREEN, 1 RED. stdin is an open
+# empty FIFO (readline-gomaxprocs1) or /dev/null (readline-eof).
+judge_readline() {
+    local bin="$1" shape="$2" t="$3" rc holder=""
+    if [ "$shape" = "readline-gomaxprocs1" ]; then
+        rm -f "$WORK/fifo"; mkfifo "$WORK/fifo"
+        sleep 30 > "$WORK/fifo" &
+        holder=$!
+        GOMAXPROCS=1 timeout "$t" "$bin" < "$WORK/fifo" >"$WORK/run.out" 2>"$WORK/run.err"
+        rc=$?
+        kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+    else
+        GOMAXPROCS=1 timeout "$t" "$bin" < /dev/null >"$WORK/run.out" 2>"$WORK/run.err"
+        rc=$?
+    fi
+    if [ "$rc" -eq 124 ]; then
+        echo "$shape GOMAXPROCS=1 timed out after $t s"
+        return 1
+    fi
+    if [ "$rc" -ne 0 ]; then
+        echo "$shape GOMAXPROCS=1 exit $rc: $(head -n 1 "$WORK/run.err")"
+        return 1
+    fi
+    if [ "$(cat "$WORK/run.out")" != "1000" ]; then
+        echo "$shape GOMAXPROCS=1 exit 0, but stdout is not 1000: $(head -c 100 "$WORK/run.out")"
+        return 1
+    fi
+    return 0
 }
 
 # judge <binary> <shape> <timeout>: 0 GREEN, 1 RED. On RED prints the reason.
@@ -122,12 +172,14 @@ if [ "${1:-}" = "--self-test" ]; then
     NOHANDOFF_SED='s|^void goo_sched_enter_blocking(void) {|& return;|; s|^void goo_sched_exit_blocking(void) {|& return;|'
     NORETIRE_SED='s|^static int spare_may_retire_locked(void) {|& return 0;|'
     OLDSTOP_SED='s|(g_scheduler->tokens_free == g_scheduler->gomaxprocs) \&\& (on_the_way == 0)|(on_the_way == 0)|'
+    NOPOLL_SED='s|^            stdin_wait_readable(fd);|            (void)fd; /* NO_POLL mutant */|'
     NOSTOP_SED='s|sched_fatal("fatal error: runtime: too many goroutines in blocking calls");|(void)0; /* NO_STOP mutant */|'
 
-    # mutant_bin <label> <sed> <count> <out-binary>: 0 built, 1 not built.
+    # mutant_bin <label> <sed> <count> <out-binary> [source]: 0 built, 1 not
+    # built. The source defaults to src/runtime/concurrency.c.
     mutant_bin() {
-        local label="$1" expr="$2" count="$3" out="$4" st
-        bash scripts/park_mutant.sh src/runtime/concurrency.c "$expr" "$count" "$WORK/$label.a" \
+        local label="$1" expr="$2" count="$3" out="$4" src="${5:-src/runtime/concurrency.c}" st
+        bash scripts/park_mutant.sh "$src" "$expr" "$count" "$WORK/$label.a" \
             >"$WORK/$label.log" 2>&1; st=$?
         if [ "$st" -ne 0 ]; then
             echo "  $label NOT BUILT — park_mutant.sh exited $st"; sed 's/^/    /' "$WORK/$label.log"
@@ -150,6 +202,13 @@ if [ "${1:-}" = "--self-test" ]; then
                 echo "  CONTROL FAILED — the pipeline is broken, not the tree. $msg"; rc=1; ctl_ok=0
             fi
         done
+        if build_readline "$WORK/control.a" "$WORK/mctl_rl" &&
+            msg="$(judge_readline "$WORK/mctl_rl" readline-gomaxprocs1 3)"; then
+            echo "    ok: readline-gomaxprocs1 $(cat "$WORK/run.out")"
+        else
+            echo "  CONTROL FAILED on readline-gomaxprocs1 — the pipeline is broken. ${msg:-}"
+            sed 's/^/    /' "$WORK/goo.err"; rc=1; ctl_ok=0
+        fi
     else
         rc=1; ctl_ok=0
     fi
@@ -161,6 +220,14 @@ if [ "${1:-}" = "--self-test" ]; then
             if [ "$stayed" -eq 1 ]; then echo "  NO_HANDOFF STAYED GREEN"; rc=1
             elif printf '%s' "$msg" | grep -q 'timed out'; then echo "    ok: $msg"
             else echo "  NO_HANDOFF RED FOR THE WRONG REASON: $msg"; rc=1; fi
+            if build_readline "$WORK/nohandoff.a" "$WORK/mnoh_rl"; then
+                msg="$(judge_readline "$WORK/mnoh_rl" readline-gomaxprocs1 3)" && stayed=1 || stayed=0
+                if [ "$stayed" -eq 1 ]; then echo "  NO_HANDOFF STAYED GREEN on readline-gomaxprocs1"; rc=1
+                elif printf '%s' "$msg" | grep -q 'timed out'; then echo "    ok: $msg"
+                else echo "  NO_HANDOFF RED FOR THE WRONG REASON on readline-gomaxprocs1: $msg"; rc=1; fi
+            else
+                echo "  NO_HANDOFF park_readline NOT LINKED"; sed 's/^/    /' "$WORK/goo.err"; rc=1
+            fi
         else
             rc=1
         fi
@@ -189,6 +256,16 @@ if [ "${1:-}" = "--self-test" ]; then
             rc=1
         fi
 
+        echo "--- (g) NO_POLL: os.ReadLine blocks in fgetc with no poll first -> readline-gomaxprocs1 MUST time out ---"
+        if mutant_bin nopoll "$NOPOLL_SED" 1 "$WORK/mnop" src/runtime/io.c && build_readline "$WORK/nopoll.a" "$WORK/mnop_rl"; then
+            msg="$(judge_readline "$WORK/mnop_rl" readline-gomaxprocs1 3)" && stayed=1 || stayed=0
+            if [ "$stayed" -eq 1 ]; then echo "  NO_POLL STAYED GREEN"; rc=1
+            elif printf '%s' "$msg" | grep -q 'timed out'; then echo "    ok: $msg (stdout: $(cat "$WORK/run.out"))"
+            else echo "  NO_POLL RED FOR THE WRONG REASON: $msg"; rc=1; fi
+        else
+            echo "  NO_POLL NOT BUILT"; sed 's/^/    /' "$WORK/goo.err" 2>/dev/null; rc=1
+        fi
+
         echo "--- (f) NO_STOP: the A4 stop is removed -> bound-push MUST be RED (it reports 'did not stop', or times out) ---"
         if mutant_bin nostop "$NOSTOP_SED" 1 "$WORK/mnos"; then
             msg="$(judge "$WORK/mnos" bound-push 10)" && stayed=1 || stayed=0
@@ -203,7 +280,7 @@ if [ "${1:-}" = "--self-test" ]; then
 
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (control green; the hang fault, the NO_HANDOFF, NO_RETIRE, OLD_STOP and NO_STOP mutants each turn their row red, and their comment-only control stays green)"
+        echo "$SELF: PASS (control green; the hang fault, the NO_HANDOFF, NO_RETIRE, OLD_STOP, NO_STOP and NO_POLL mutants each turn their row red, and their comment-only control stays green)"
     else
         echo "$SELF: FAIL (see above)"
     fi
@@ -217,6 +294,19 @@ if ! build_with "$RUNTIME_LIB" "$BIN"; then
     sed 's/^/    /' "$WORK/cc.err"
     exit 1
 fi
+RL_BIN="build/park_readline"
+if ! build_readline "$RUNTIME_LIB" "$RL_BIN"; then
+    echo "$PROBE: FAIL ($READLINE_SRC did not build)"
+    sed 's/^/    /' "$WORK/goo.err"
+    exit 1
+fi
+for shape in readline-gomaxprocs1 readline-eof; do
+    if ! msg="$(judge_readline "$RL_BIN" "$shape" 3)"; then
+        echo "$PROBE: FAIL ($msg)"
+        exit 1
+    fi
+    echo "    ok: $shape"
+done
 for shape in pipe bound bound-push bound-holder retire; do
     if ! msg="$(judge "$BIN" "$shape" "$ROW_TIMEOUT")"; then
         echo "$PROBE: FAIL ($msg)"
@@ -224,5 +314,5 @@ for shape in pipe bound bound-push bound-holder retire; do
     fi
     echo "    ok: $shape$( [ "$shape" = retire ] && printf ' (%s)' "$(grep -m1 '^park_handoff_stress: threads' "$WORK/run.err")")"
 done
-echo "$PROBE: PASS (pipe at GOMAXPROCS=1 hands the token off; bound and bound-push stop with the A4 message and exit 2; bound-holder does not stop; retire drops to GOMAXPROCS + 2 threads and shuts down within 1 s)"
+echo "$PROBE: PASS (os.ReadLine at GOMAXPROCS=1 holds no worker and main exits while it waits, and at EOF; pipe at GOMAXPROCS=1 hands the token off; bound and bound-push stop with the A4 message and exit 2; bound-holder does not stop; retire drops to GOMAXPROCS + 2 threads and shuts down within 1 s)"
 exit 0

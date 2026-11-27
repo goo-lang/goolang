@@ -1577,14 +1577,14 @@ park-lost-wake-selftest: $(RUNTIME_LIB)
 # at GOMAXPROCS=1 does not hold the only worker; 200 blocked reads stop at
 # GOO_MAX_THREADS with exit 2 and the A4 message; the spares retire after the
 # reads return, and goo_scheduler_shutdown returns within 1 s.
-park-handoff-probe: $(RUNTIME_LIB)
-	@CC_PROBE="$(CC)" bash scripts/park_handoff_probe.sh
+park-handoff-probe: $(COMPILER) $(RUNTIME_LIB)
+	@COMPILER_PROBE="$(abspath $(COMPILER))" CC_PROBE="$(CC)" bash scripts/park_handoff_probe.sh
 
 # Teeth: a hang fault, the NO_HANDOFF runtime mutant (enter and exit return at
 # once) and the NO_RETIRE runtime mutant each turn it red, and a comment-only
 # control archive through the same pipeline stays green.
-park-handoff-selftest: $(RUNTIME_LIB)
-	@CC_PROBE="$(CC)" bash scripts/park_handoff_probe.sh --self-test
+park-handoff-selftest: $(COMPILER) $(RUNTIME_LIB)
+	@COMPILER_PROBE="$(abspath $(COMPILER))" CC_PROBE="$(CC)" bash scripts/park_handoff_probe.sh --self-test
 
 # 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
 # the main instant check (sched_main_instant_check) and spawns no goroutine, so
@@ -5040,15 +5040,18 @@ far-world-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./build/far_world near > build/far_world_near.txt
 	@if [ ! -s build/far_world_near.txt ] || grep -vqx "true" build/far_world_near.txt; then \
 	  echo "far-world-probe: FAIL (near mode diverged)"; exit 1; fi
-	@bash scripts/far_world_probe.sh build/far_world
+	@TMPDIR=/tmp bash scripts/far_world_probe.sh build/far_world
 .PHONY: far-world-probe
 
 # Teeth for far-world-probe: a wrong value, a wrong round count and a
 # world disagreement must each turn the gate red, and the control green.
+# Since Task B8 of the goroutine parking plan, a runtime whose enter and exit
+# are no-ops must hang world 2 at GOMAXPROCS=2. TMPDIR=/tmp keeps the ipc://
+# socket paths under the 108-byte sun_path limit in a long worktree path.
 far-world-selftest: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	$(COMPILER) -o build/far_world examples/far_world_probe.goo
-	@bash scripts/far_world_probe.sh --self-test build/far_world
+	@TMPDIR=/tmp COMPILER_PROBE="$(abspath $(COMPILER))" CC_PROBE="$(CC)" bash scripts/far_world_probe.sh --self-test build/far_world
 .PHONY: far-world-selftest
 
 # bin/test_runner was REMOVED on 2026-08-17. Its five unit-test files all

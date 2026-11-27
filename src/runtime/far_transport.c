@@ -136,8 +136,19 @@ static int nng_far_dial(const char* url, int64_t* out_handle, goo_string_t* out_
     return far_open_common("dial", url, out_handle, out_err, 0);
 }
 
+// THE HANDOFF (goroutine parking design 4c, Task B8). Each NNG call sits
+// between one goo_sched_enter_blocking and one goo_sched_exit_blocking, so a
+// goroutine that waits for a peer gives its run token to another thread.
+// far_sock(h) runs BEFORE the enter: it takes and releases far_mu, and no
+// runtime lock may be held across the call. The result is an int from NNG, not
+// errno, so it is safe to read after the exit, which can resume the goroutine
+// on another OS thread. The panic comes after the exit, so the goroutine never
+// leaves the call without its token accounting.
 static void nng_far_send_f64(int64_t h, double v) {
-    int rv = nng_send(far_sock(h), &v, sizeof(v), 0);
+    nng_socket s = far_sock(h);
+    goo_sched_enter_blocking();
+    int rv = nng_send(s, &v, sizeof(v), 0);
+    goo_sched_exit_blocking();
     if (rv != 0) {
         char buf[256];
         snprintf(buf, sizeof(buf), "far: send failed: %s", nng_strerror(rv));
@@ -148,7 +159,10 @@ static void nng_far_send_f64(int64_t h, double v) {
 static int nng_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
     double tmp = 0.0;
     size_t sz = sizeof(tmp);
-    int rv = nng_recv(far_sock(h), &tmp, &sz, 0);
+    nng_socket s = far_sock(h);   // before the enter: it takes far_mu
+    goo_sched_enter_blocking();
+    int rv = nng_recv(s, &tmp, &sz, 0);
+    goo_sched_exit_blocking();
     if (rv == NNG_ECLOSED) {
         *out_err = goo_string_new("far: closed");
         return 0;

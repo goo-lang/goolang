@@ -7,15 +7,35 @@
 #
 # The fixture contract is `<binary> far <rank> <urlBase> <world> [fault rank]`.
 # `fault` is passed ONLY by --self-test.
+#
+# GOROUTINE PARKING (Task B8 of docs/superpowers/plans/2026-11-27-goroutine-
+# parking.md, design 6.2). Each NNG send and receive sits between
+# goo_sched_enter_blocking and goo_sched_exit_blocking, so a rank that waits
+# for a peer does not hold a worker. The gate also runs worlds 1, 2, 4 and 8
+# at GOMAXPROCS=2 and world 2 at GOMAXPROCS=1. Self-test part (d): a runtime
+# whose enter and exit return at once (scripts/park_mutant.sh, relinked with
+# GOO_RUNTIME) must turn world 2 at GOMAXPROCS=2 red by far-probe.sh's 30 s
+# timeout, and a comment-only control archive through the same pipeline must
+# stay green there. Part (d) needs COMPILER_PROBE (the Makefile passes it).
+#
+# far-probe.sh puts its sockets under `mktemp -d`, and sun_path holds 108
+# bytes: keep TMPDIR short (the Makefile recipe sets TMPDIR=/tmp).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
 WORLDS="1 2 4 8"
+PARK_ROWS="2:1 2:2 2:4 2:8 1:2"   # GOMAXPROCS:world
 
 # Run one world. Output goes to the caller; the status is far-probe.sh's.
+# RUN_MAXPROCS, when set, is the GOMAXPROCS of every rank.
 run_world() { # binary world [fault rank]
   local bin="$1" world="$2"
   shift 2
-  bash "$HERE/far-probe.sh" "$bin" "$world" "$world" "$@"
+  if [ -n "${RUN_MAXPROCS:-}" ]; then
+    env GOMAXPROCS="$RUN_MAXPROCS" bash "$HERE/far-probe.sh" "$bin" "$world" "$world" "$@"
+  else
+    bash "$HERE/far-probe.sh" "$bin" "$world" "$world" "$@"
+  fi
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -69,8 +89,51 @@ if [ "${1:-}" = "--self-test" ]; then
   red_case "world 2, rank 1 runs with world 1" 2 world 1 \
     'rank1 stderr: panic: lanes.RunFar: rank out of range' 'rank0 stderr'
 
+  # (d) the handoff (Task B8): enter and exit as no-ops must hang world 2
+  # at GOMAXPROCS=2, and a comment-only archive through the same pipeline
+  # must not.
+  if [ -z "${COMPILER_PROBE:-}" ]; then
+    echo "$SELF: FAIL (COMPILER_PROBE is not set, so part (d) cannot build the fixture)"
+    exit 1
+  fi
+  W="$(mktemp -d)"
+  trap 'rm -f "$OUT"; rm -rf "$W"' EXIT
+  CTL_SED='s|^void goo_sched_enter_blocking(void) {|& /* far-world control */|'
+  NOH_SED='s|^void goo_sched_enter_blocking(void) {|& return;|; s|^void goo_sched_exit_blocking(void) {|& return;|'
+  # park_bin <label> <sed> <count>: builds $W/<label>.bin, 0 on success.
+  park_bin() {
+    local label="$1" expr="$2" count="$3"
+    if ! (cd "$ROOT" && bash scripts/park_mutant.sh src/runtime/concurrency.c "$expr" "$count" "$W/$label.a") > "$W/$label.log" 2>&1; then
+      echo "$SELF: FAIL ($label archive not built)"; sed 's/^/        /' "$W/$label.log"; return 1
+    fi
+    if ! (cd "$ROOT" && GOO_RUNTIME="$W/$label.a" $COMPILER_PROBE -o "$W/$label.bin" examples/far_world_probe.goo) > "$W/$label.cc" 2>&1; then
+      echo "$SELF: FAIL ($label fixture not linked)"; sed 's/^/        /' "$W/$label.cc"; return 1
+    fi
+    return 0
+  }
+  if park_bin control "$CTL_SED" 1; then
+    if RUN_MAXPROCS=2 run_world "$W/control.bin" 2 > "$OUT" 2>&1; then
+      echo "    ok: control archive, world 2 at GOMAXPROCS=2 is GREEN"
+    else
+      echo "$SELF: FAIL (the control archive is red at world 2, GOMAXPROCS=2: the pipeline is broken)"
+      sed 's/^/        /' "$OUT"; bad=1
+    fi
+  else
+    bad=1
+  fi
+  if [ "$bad" -eq 0 ] && park_bin nohandoff "$NOH_SED" 2; then
+    if RUN_MAXPROCS=2 run_world "$W/nohandoff.bin" 2 > "$OUT" 2>&1; then
+      echo "$SELF: FAIL (stayed green with enter and exit as no-ops)"; bad=1
+    elif grep -q 'nonzero exit or 30s timeout' "$OUT" && ! grep -q 'output not all-true' "$OUT"; then
+      echo "    ok: enter and exit as no-ops hang world 2 at GOMAXPROCS=2 (far-probe timeout)"
+    else
+      echo "$SELF: FAIL (the no-handoff runtime went red for the wrong reason)"
+      sed 's/^/        /' "$OUT"; bad=1
+    fi
+  fi
+
   if [ "$bad" -ne 0 ]; then exit 1; fi
-  echo "$SELF: PASS (value fault, rounds fault, world disagreement all RED; control GREEN)"
+  echo "$SELF: PASS (value fault, rounds fault, world disagreement all RED; the no-handoff runtime hangs world 2 at GOMAXPROCS=2; controls GREEN)"
   exit 0
 fi
 
@@ -81,4 +144,11 @@ for w in $WORLDS; do
     exit 1
   fi
 done
-echo "far-world-probe: PASS (worlds $WORLDS, bit-identical to the serial reference)"
+for row in $PARK_ROWS; do
+  n="${row%%:*}"; w="${row##*:}"
+  if ! RUN_MAXPROCS="$n" run_world "$BIN" "$w"; then
+    echo "far-world-probe: FAIL (world $w at GOMAXPROCS=$n)"
+    exit 1
+  fi
+done
+echo "far-world-probe: PASS (worlds $WORLDS, and worlds 1, 2, 4, 8 at GOMAXPROCS=2 and world 2 at GOMAXPROCS=1, bit-identical to the serial reference)"
