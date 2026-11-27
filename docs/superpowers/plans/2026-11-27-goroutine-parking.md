@@ -976,3 +976,17 @@ Each channel loop body becomes one `goo_sched_wait_on(&ch->send_waiters, ch->mut
 7. **The all-on-one-channel shape uses a buffered channel of capacity n (Task A4).** With an unbuffered channel and 10,000 receivers, each send broadcasts to every receiver (Ruling 1), about 10^8 wake-ups. Do you accept that change to spec 6.3?
 8. **A FIFO ready queue can change a golden output (Task B3).** The plan stops and reports in that case. Do you prefer to keep LIFO and drop risk 9's change?
 9. **Project `CLAUDE.md`.** Its "Memory model" and "Key Features" text describe the scheduler (for example the worker-thread block counts). No task edits that file. Do you want a documentation task after B10?
+
+## Controller rulings (2026-11-27)
+
+These answer the questions above. They are binding for every task.
+
+1. Accepted. A Phase A gate stays out of `VERIFY_ALL_DEPS` until the Phase B task that turns it GREEN. That task wires it, with the parity, census and `generated.bzl` edits in the same commit.
+2. Accepted: two condvars (`idle_cond`, `token_cond`) in B7. Condition: B7 updates the `FIX=2` model so that a kick and a token release follow the two-condvar rule, and every A1 mutant row still fails.
+3. Accepted: `goo_waitq_t` (head and tail) replaces `goo_waiter_t**` in B2. It is internal to the runtime.
+4. Accepted: the A1 parameters (`DETECTOR=0` with a blocking main for the liveness and the three negative rows, `W=2` for `LOST_WAKE` and `EARLY_UNLOCK`). Each negative row must fail with its named pan text, or it proves nothing.
+5. Yes to both extra gates (`park-handoff-probe` in B7 and `sim-park-probe` in B6).
+6. Rename: every new gate name ends in `-probe`, so that the census and the generated Bazel targets include it. `park-scale-stress` becomes `park-scale-probe`, `park-lost-wake-stress` becomes `park-lost-wake-probe`, `park-handoff-stress` becomes `park-handoff-probe`, and `runtime-tsan` becomes `runtime-tsan-probe`. Their self-tests are `<name>-selftest`.
+7. Accepted: the all-on-one-channel shape in A4 uses a buffered channel of capacity n. Addition: A4 also keeps an unbuffered all-on-one-channel shape with 1,000 receivers, so that the unbuffered wake path gets stress too.
+8. FIFO in B3, and stop-and-report if any golden output changes.
+9. Yes: a task B11 after B10 updates the scheduler and memory-model text in the project `CLAUDE.md` to match the new runtime.
