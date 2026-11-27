@@ -19,8 +19,8 @@
 #   (c) hang fault: a program that sleeps 30 s, with PARK_TIMEOUT=2, is RED
 #       with "timed out".
 #   (d) exit fault: a fixture whose main ends with panic is RED by exit status.
-#   (e) runtime mutant (scripts/park_mutant.sh): goo_sched_park releases the
-#       lock and spins on its worker. GOMAXPROCS=2 must time out, and a
+#   (e) runtime mutant (scripts/park_mutant.sh): goo_sched_wait_on releases the
+#       lock and spins on its worker BEFORE it links a node. GOMAXPROCS=2 must time out, and a
 #       comment-only control archive built the same way must stay GREEN.
 #   (f), (g) stdout faults: no newline, and an extra line, are RED by stdout.
 set -u
@@ -140,17 +140,22 @@ if [ "${1:-}" = "--self-test" ]; then
         echo "  EXTRA-LINE FAULT RED FOR THE WRONG REASON: ${msg:-build failed}"; sed 's/^/    /' "$WORK/cc.out"; rc=1
     fi
 
-    # (e) The runtime mutant. scripts/park_mutant.sh rewrites the first line of
-    # goo_sched_park so that a goroutine that parks releases the wait-list lock
-    # and then sleeps for ever ON ITS WORKER: the pre-parking behaviour, a
-    # blocked goroutine that holds a thread. At GOMAXPROCS=2 the fixture must
-    # then time out. The control goes through the same pipeline with a sed
-    # that only appends a comment to the same line (count 1, so it also proves
-    # that the line exists), and it must stay GREEN at GOMAXPROCS=2. Without
-    # the control, a broken pipeline turns the mutant red and reads as success.
-    echo "--- (e) runtime mutant: goo_sched_park spins on its worker -> GOMAXPROCS=2 MUST time out ---"
-    PARK_LINE='^static void goo_sched_park(goo_mutex_t\* lk) {'
-    SPIN_SED="s|${PARK_LINE}|static void goo_sched_park(goo_mutex_t* lk) { goo_mutex_unlock(lk); for (;;) { goo_platform_sleep_ns(1000000); }|"
+    # (e) The runtime mutant. scripts/park_mutant.sh rewrites the line in
+    # goo_sched_wait_on that links the wait node, so that a goroutine that is
+    # about to wait releases the wait-list lock and then sleeps for ever ON ITS
+    # WORKER: the pre-parking behaviour, a blocked goroutine that holds a
+    # thread. The spin sits BEFORE the link, on the goroutine path only. No
+    # node and no blocked count exist for a waker to find, so the only way the
+    # gate can go red is the timeout (a spin AFTER the link let a waker find the
+    # node with on_cpu == 1, abort with exit 134, and fail this part by chance).
+    # At GOMAXPROCS=2 the fixture must then time out. The control goes through
+    # the same pipeline with a sed that only appends a comment to the same line
+    # (count 1, so it also proves that the line exists), and it must stay GREEN
+    # at GOMAXPROCS=2. Without the control, a broken pipeline turns the mutant
+    # red and reads as success.
+    echo "--- (e) runtime mutant: goo_sched_wait_on spins on its worker -> GOMAXPROCS=2 MUST time out ---"
+    PARK_LINE='^    waitq_link(q, &node);$'
+    SPIN_SED="s|${PARK_LINE}|    if (self != NULL) { goo_mutex_unlock(lk); for (;;) { goo_platform_sleep_ns(1000000); } } waitq_link(q, \\&node);|"
     CTL_SED="s|${PARK_LINE}|& /* park-starvation control */|"
     bash scripts/park_mutant.sh src/runtime/concurrency.c "$CTL_SED" 1 "$WORK/ctl.a" >"$WORK/e_ctl.log" 2>&1; st=$?
     if [ "$st" -ne 0 ]; then

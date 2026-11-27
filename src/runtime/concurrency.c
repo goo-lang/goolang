@@ -67,8 +67,10 @@ static goo_mutex_t* g_park_forever_lock = NULL;
 // half-saved context); a goroutine that PARKS sets park_unlock to its
 // wait-list lock (the worker releases the lock after the swap, for the same
 // reason: a waker can find the goroutine only through that lock). The worker
-// asserts that exactly one is set. ucontext keeps the same OS thread across
-// the switch, so the goroutine and its worker share these fields.
+// asserts that at most one is set (the EARLY_UNLOCK mutant swaps back with
+// zero dispositions, and the wake-site on_cpu check exists to catch it).
+// ucontext keeps the same OS thread across the switch, so the goroutine and
+// its worker share these fields.
 //
 // This worker-local state lives behind the seam: goo_os_tls() (declared in
 // include/goo_os.h) returns this OS thread's own goo_worker_tls_t.

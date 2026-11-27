@@ -21,10 +21,11 @@
 # TEETH. --self-test links a MUTATED runtime translation unit ahead of the
 # archive, which the linker prefers, so exactly one function changes:
 #
-#   1. goo_sched_wake_waiters returns without unregistering anybody. That is
-#      the pre-2026-09-02 accounting restored — a woken goroutine stays in the
-#      blocked set until it is next scheduled — and it must bring back the
-#      false abort this gate exists to forbid.
+#   1. wake_node_locked pushes the woken goroutine to the ready queue and skips
+#      only its unregistration. That is the pre-2026-09-02 accounting restored
+#      — a woken goroutine stays in the blocked set until it is next
+#      scheduled — and it must bring back the false abort this gate exists to
+#      forbid. The self-test accepts only exit 2 with the deadlock message.
 #   2. The run with GOO_TEST_WAKE_DELAY_NS unset. The window is then
 #      microseconds wide and a green result would prove nothing, so the test
 #      refuses to run and the probe must report that refusal as a failure.
@@ -129,16 +130,20 @@ if [ "${1:-}" = "--self-test" ]; then
     SELF="$PROBE --self-test"
     before_sched="$(sha256sum "$SCHED_SRC" | cut -d' ' -f1)"
 
-    # Mutant 1: the wake site stops unregistering AND stops waking. Since
-    # goroutine parking (Task B2) the wake site is the only path that makes a
-    # parked goroutine ready, so both goroutines stay parked and counted, and
-    # the detector must abort. The mutant keeps its old job: a wake site that
-    # unregisters nobody must turn the probe red.
-    sed 's|^void goo_sched_wake_waiters(goo_waitq_t\* q) {|void goo_sched_wake_waiters(goo_waitq_t* q) { (void)q; return;|' \
-        "$SCHED_SRC" > "$WORK/sched_mutant.c"
-    if [ "$(grep -c '(void)q; return;' "$WORK/sched_mutant.c")" -ne 1 ]; then
-        echo "  SELF-TEST BROKEN — goo_sched_wake_waiters' signature in"
-        echo "  $SCHED_SRC no longer matches, so mutant 1 changes nothing."
+    # Mutant 1: wake_node_locked keeps the push to the ready queue and skips
+    # only the unregistration (counted_blocked = 0 and the blocked_goroutines
+    # decrement). The goroutine is woken and runnable, yet it stays in the
+    # blocked set. With GOO_TEST_WAKE_DELAY_NS set, the worker has popped it
+    # and the ready queue is empty, so the detector sees blocked == live in the
+    # window between the wake and the run. That abort is a FALSE deadlock, the
+    # pre-2026-09-02 accounting restored. The mutant must exit 2 with the
+    # deadlock message, and the self-test refuses every other outcome: a crash
+    # or a GOO_NEVER in sched_block_end would show a different failure.
+    MUT1_SED='/^static void wake_node_locked(/,/^}/{s|^        g->counted_blocked = 0;$|        /* mutant */|;s|^        g_scheduler->deadlock_detector.blocked_goroutines--;$|        /* mutant */|}'
+    sed "$MUT1_SED" "$SCHED_SRC" > "$WORK/sched_mutant.c"
+    if [ "$(diff "$SCHED_SRC" "$WORK/sched_mutant.c" | grep -c '^<')" -ne 2 ]; then
+        echo "  SELF-TEST BROKEN — the unregistration lines of wake_node_locked in"
+        echo "  $SCHED_SRC no longer match, so mutant 1 does not change two lines."
         exit 1
     fi
 
@@ -161,14 +166,20 @@ if [ "${1:-}" = "--self-test" ]; then
         rc=1
     fi
 
-    echo "--- Mutant 1: goo_sched_wake_waiters unregisters nobody -> MUST abort ---"
+    echo "--- Mutant 1: wake_node_locked wakes but does not unregister -> MUST abort with the deadlock message ---"
     if compile_rt "$WORK/sched_mutant.c" "$WORK/m1.o" && build "$WORK/m1.o" "$WORK/m1_bin"; then
-        if judge "$WORK/m1_bin" "mutant 1" "$DELAY_NS"; then
+        GOO_TEST_WAKE_DELAY_NS="$DELAY_NS" timeout "$TIMEOUT" "$WORK/m1_bin" \
+            >"$WORK/m1.out" 2>"$WORK/m1.err"; m1_rc=$?
+        if [ "$m1_rc" -eq 0 ]; then
             echo "  MUTANT 1 STAYED GREEN — the old accounting no longer aborts"
             echo "  this program, so a green run says nothing about the fix."
             rc=1
+        elif [ "$m1_rc" -eq 2 ] && grep -q 'all goroutines are asleep - deadlock!' "$WORK/m1.err"; then
+            echo "    ok: exit 2 with the deadlock message (a false deadlock in the wake window)"
         else
-            echo "    ok: the pre-fix accounting turns the probe red"
+            echo "  MUTANT 1 RED FOR THE WRONG REASON — exit $m1_rc, expected exit 2 with the deadlock message"
+            sed 's/^/    /' "$WORK/m1.err"
+            rc=1
         fi
     else
         echo "  MUTANT 1 FAILED TO BUILD"
