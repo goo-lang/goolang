@@ -1,0 +1,29 @@
+// park_readline_eof: three os.ReadLine calls on a terminal (goroutine parking,
+// Task B8 fix round). The harness types one line, then Ctrl-D. The second call
+// takes the EOF path, and the third call must return EOF at once, with no
+// further input, as Go's bufio.Reader does. Deliberately NOT a golden fixture:
+// park-handoff-probe drives it through a pty.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	l1 := os.ReadLine() catch e {
+		fmt.Println("L1 ERR")
+		return
+	}
+	fmt.Println("L1=" + l1)
+	_ = os.ReadLine() catch e {
+		fmt.Println("E2")
+		_ = os.ReadLine() catch e2 {
+			fmt.Println("E3")
+			return
+		}
+		fmt.Println("E3 DATA")
+		return
+	}
+	fmt.Println("E2 DATA")
+}

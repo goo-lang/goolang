@@ -1,0 +1,37 @@
+// park_readline_two: two goroutines read one stdin pipe with os.ReadLine
+// (goroutine parking, Task B8 fix round). Each reader loops until EOF and sends
+// each line to main. Main prints each line. The harness checks that together
+// the readers receive each line exactly once. Deliberately NOT a golden
+// fixture: park-handoff-probe feeds the pipe.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func reader(out chan string, done chan int) {
+	for {
+		line := os.ReadLine() catch e {
+			break
+		}
+		out <- line
+	}
+	done <- 1
+}
+
+func main() {
+	out := make(chan string)
+	done := make(chan int)
+	go reader(out, done)
+	go reader(out, done)
+	finished := 0
+	for finished < 2 {
+		select {
+		case s := <-out:
+			fmt.Println(s)
+		case <-done:
+			finished = finished + 1
+		}
+	}
+}

@@ -5050,8 +5050,8 @@ far-world-probe: $(COMPILER) $(RUNTIME_LIB)
 # socket paths under the 108-byte sun_path limit in a long worktree path.
 far-world-selftest: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
-	$(COMPILER) -o build/far_world examples/far_world_probe.goo
-	@TMPDIR=/tmp COMPILER_PROBE="$(abspath $(COMPILER))" CC_PROBE="$(CC)" bash scripts/far_world_probe.sh --self-test build/far_world
+	$(COMPILER) -o build/far_world_selftest examples/far_world_probe.goo
+	@TMPDIR=/tmp COMPILER_PROBE="$(abspath $(COMPILER))" CC_PROBE="$(CC)" bash scripts/far_world_probe.sh --self-test build/far_world_selftest
 .PHONY: far-world-selftest
 
 # bin/test_runner was REMOVED on 2026-08-17. Its five unit-test files all

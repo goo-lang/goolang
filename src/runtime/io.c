@@ -29,7 +29,8 @@
 #include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <poll.h>
+#include <pthread.h>
+#include <stdint.h>
 #include "runtime.h"
 
 // Write `data` (NUL-terminated) to `path`, creating/truncating it.
@@ -203,44 +204,55 @@ int goo_os_read_file(const char* path, goo_string_t* out) {
 // the loop-termination signal a cat-like program needs.
 // Returns 1 on success (*out holds the line), 0 at EOF or on a read error
 // (*out holds a message either way).
-// WHY os.ReadLine WAITS WITH poll(2) BEFORE fgetc. glibc's exit() flushes and
-// unbuffers every stdio stream, and it takes the lock of each stream to do so.
-// A thread blocked inside fgetc(stdin) holds the stdin lock, so exit() waits for
-// that read for ever: main returning while a goroutine waits in os.ReadLine
-// would hang the process (Review Focus 4 of the goroutine parking plan).
-// Measured 2026-11-27 with glibc 2.44: a plain C program with one thread in
-// fgetc(stdin) on an empty pipe does not end at exit. So the read waits for
-// input with poll(2), which holds no stdio lock, and calls fgetc only when the
-// stdio buffer has data or the descriptor is ready, so that fgetc does not
-// block. LIMIT: two goroutines that read stdin at the same time can still race
-// for the same data, and the loser then blocks inside fgetc.
-static int stdin_has_buffered_input(void) {
-#if defined(__GLIBC__)
-    // A held lock means that another thread reads stdin now: wait with poll.
-    if (ftrylockfile(stdin) != 0) {
+//
+// WHY os.ReadLine DOES NOT USE stdio (goroutine parking, Task B8 fix round).
+// A thread blocked in fgetc(stdin) holds the stdin lock of the C library, and
+// glibc's exit() takes the lock of every stream, so exit() never returned
+// while a goroutine waited in os.ReadLine. Waiting with poll(2) before fgetc
+// needed glibc's private FILE fields, and it lost a buffered line or blocked
+// after Ctrl-D. So the runtime reads descriptor 0 with read(2) into ONE
+// process-wide buffer that it owns. exit() takes no lock of that buffer, so
+// the exit hang is gone on every C library.
+//
+// THE LOCK. g_stdin_mu protects the buffer, the read position and the sticky
+// end-of-file flag, and it is held for the whole line, so two goroutines never
+// split one line and never get the same line. A goroutine takes it AFTER
+// goo_sched_enter_blocking and drops it BEFORE goo_sched_exit_blocking. So a
+// goroutine that waits for the lock holds no run token, and no token holder
+// ever blocks on this lock.
+//
+// STICKY EOF. After read(2) returns 0, every later call returns EOF at once
+// and does not read again. A terminal after Ctrl-D then behaves as it did with
+// stdio, and as Go's bufio.Reader does. A read error is NOT sticky.
+#define GOO_STDIN_BUFSZ 65536u
+
+static pthread_mutex_t g_stdin_mu = PTHREAD_MUTEX_INITIALIZER;
+static unsigned char g_stdin_buf[GOO_STDIN_BUFSZ];
+static size_t g_stdin_pos;     // next unread byte of g_stdin_buf
+static size_t g_stdin_end;     // end of the valid bytes of g_stdin_buf
+static int g_stdin_eof;        // set once read(2) returned 0, never cleared
+
+// Fills the empty buffer. The caller holds g_stdin_mu. Returns 1 when the
+// buffer has data, 0 at end of file, -1 on a read error (*err holds errno).
+static int stdin_fill_locked(int* err) {
+    if (g_stdin_eof != 0) {
         return 0;
     }
-    int has = 0;
-    if (stdin->_IO_read_ptr < stdin->_IO_read_end) {
-        has = 1;
-    }
-    funlockfile(stdin);
-    return has;
-#else
-    return 1;   // no test of the buffer: a plain fgetc, as before
-#endif
-}
-
-// Waits until the descriptor of stdin is readable, at EOF, or in error. Each
-// of those makes the next fgetc return without a block, and fgetc reports it.
-static void stdin_wait_readable(int fd) {
-    struct pollfd p = { .fd = fd, .events = POLLIN, .revents = 0 };
-    int again = 1;
-    while (again != 0) {
+    for (;;) {
         errno = 0;   // MISRA 22.8
-        int n = poll(&p, 1, -1);
-        if ((n >= 0) || (errno != EINTR)) {   // MISRA 22.9: errno tested here
-            again = 0;
+        const ssize_t n = read(STDIN_FILENO, g_stdin_buf, sizeof g_stdin_buf);
+        if (n > 0) {
+            g_stdin_pos = 0;
+            g_stdin_end = (size_t)n;
+            return 1;
+        }
+        if (n == 0) {
+            g_stdin_eof = 1;
+            return 0;
+        }
+        if (errno != EINTR) {   // MISRA 22.9: errno tested here
+            *err = errno;
+            return -1;
         }
     }
 }
@@ -248,68 +260,68 @@ static void stdin_wait_readable(int fd) {
 int goo_os_read_line(goo_string_t* out) {
     if (!out) return 0;
 
+    // goo_alloc and goo_realloc call malloc and panic on failure, so they
+    // return no NULL and touch no scheduler state. The growth below is safe
+    // inside the blocking section.
     size_t cap = 128, len = 0;
     char* buf = goo_alloc(cap);
-    if (!buf) {
-        *out = goo_os_io_error("os.ReadLine", NULL, ENOMEM);
-        return 0;
-    }
 
-    // THE HANDOFF (goroutine parking design 4c, Task B8): the fgetc loop sits
+    // THE HANDOFF (goroutine parking design 4c, Task B8): the read loop sits
     // between one goo_sched_enter_blocking and one goo_sched_exit_blocking, so
     // a goroutine that waits for input gives its run token to another thread.
-    // The stream state and errno are read BEFORE the exit (plan ruling 14):
-    // the exit can resume the goroutine on another OS thread, whose errno is
-    // not this one. Every path out of the loop, the ENOMEM path included,
-    // reaches the one exit below; the result is built after it.
-    int c;
+    // The failure errno is saved BEFORE the exit (plan ruling 14): the exit
+    // can resume the goroutine on another OS thread, whose errno is not this
+    // one.
     int got_any = 0;
-    int nomem = 0;
-    const int fd = fileno(stdin);
+    int line_done = 0;
+    int failed = 0;
+    int read_errno = 0;
     goo_sched_enter_blocking();
-    for (;;) {
-        if ((fd >= 0) && (stdin_has_buffered_input() == 0)) {
-            stdin_wait_readable(fd);
-        }
-        errno = 0;   // MISRA 22.8: zero before the errno-setting fgetc
-        c = fgetc(stdin);
-        if (c == EOF) {
-            break;
-        }
-        got_any = 1;
-        if (c == '\n') break;
-        if (len + 1 >= cap) {
-            cap *= 2;
-            char* grown = goo_realloc(buf, cap);
-            if (!grown) {
-                nomem = 1;
+    const int lock_rc = pthread_mutex_lock(&g_stdin_mu);
+    GOO_ASSERT(lock_rc == 0);
+    (void)lock_rc;   // GOO_ASSERT_OFF builds drop the assert
+    while (line_done == 0) {
+        if (g_stdin_pos == g_stdin_end) {
+            const int filled = stdin_fill_locked(&read_errno);
+            if (filled == 0) {
                 break;
             }
-            buf = grown;
+            if (filled < 0) {
+                failed = 1;
+                break;
+            }
         }
-        buf[len++] = (char)c;
+        const unsigned char* start = g_stdin_buf + g_stdin_pos;
+        const size_t avail = g_stdin_end - g_stdin_pos;
+        const unsigned char* nl = memchr(start, '\n', avail);
+        const size_t take = (nl != NULL) ? (size_t)(nl - start) : avail;
+        got_any = 1;
+        while (len + take + 1 > cap) {
+            if (cap > SIZE_MAX / 2) {
+                goo_panic("Out of memory");
+            }
+            cap *= 2;
+            buf = goo_realloc(buf, cap);
+        }
+        memcpy(buf + len, start, take);
+        len += take;
+        g_stdin_pos += take;
+        if (nl != NULL) {
+            g_stdin_pos++;   // consume the newline
+            line_done = 1;
+        }
     }
-    int stream_failed = 0;
-    if (ferror(stdin) != 0) {
-        stream_failed = 1;
-    }
-    const int read_errno = errno;   // MISRA 22.9: tested below, on this thread
+    const int unlock_rc = pthread_mutex_unlock(&g_stdin_mu);
+    GOO_ASSERT(unlock_rc == 0);
+    (void)unlock_rc;
     goo_sched_exit_blocking();
-    // ENOMEM comes only after a character was read.
-    GOO_ASSERT((nomem == 0) || (got_any == 1));
-
-    if (nomem != 0) {
-        goo_free(buf);
-        *out = goo_os_io_error("os.ReadLine", NULL, ENOMEM);
-        return 0;
-    }
 
     if (!got_any) {
         // Nothing read at all before hitting EOF/error: the loop-termination
         // signal. Distinguish a genuine stream error from plain EOF so the
         // message isn't a misleading "EOF" when stdin actually failed.
         goo_free(buf);
-        if (stream_failed != 0) {
+        if (failed != 0) {
             *out = goo_os_io_error("os.ReadLine", NULL, read_errno);
         } else {
             static const char* eof_msg = "os.ReadLine: EOF";
@@ -319,7 +331,7 @@ int goo_os_read_line(goo_string_t* out) {
     }
 
     if (len > 0 && buf[len - 1] == '\r') len--; // strip CRLF's \r
-    GOO_ASSERT(len < cap);   // the loop grows buf before it is full, so the NUL fits
+    GOO_ASSERT(len < cap);   // the loop keeps one byte free, so the NUL fits
     buf[len] = '\0';
     out->data = buf;
     out->length = len;
