@@ -89,7 +89,7 @@ if [ "${1:-}" = "--self-test" ]; then
     trap 'rm -rf "$WORK"' EXIT
     rc=0
     before="$(sha256sum "$SRC" | cut -d' ' -f1)"
-    SIG='s|^void goo_sched_wake_waiters(goo_goroutine_t\*\* waiters) {|void goo_sched_wake_waiters(goo_goroutine_t** waiters) { (void)waiters; return;|'
+    SIG='s|^void goo_sched_wake_waiters(goo_waitq_t\* q) {|void goo_sched_wake_waiters(goo_waitq_t* q) { (void)q; return;|'
 
     echo "--- (a) a sed that matches 0 lines MUST exit 2 ---"
     "$0" "$SRC" 's|^THIS LINE DOES NOT EXIST$|x|' 1 "$WORK/a.a" >/dev/null 2>&1; st=$?

@@ -7,7 +7,7 @@
 # "done", print nothing on stderr, and exit 0 within PARK_TIMEOUT seconds.
 # Exit 124 (timeout) is FAIL, never PASS.
 #
-# STATE: RED on the runtime before goroutine parking. Phase A of
+# STATE: GREEN since Task B2 parks goroutines. RED on the runtime before. Phase A of
 # docs/superpowers/plans/2026-11-27-goroutine-parking.md adds it unwired; the
 # Phase B task that parks goroutines turns it GREEN.
 #
@@ -19,7 +19,10 @@
 #   (c) hang fault: a program that sleeps 30 s, with PARK_TIMEOUT=2, is RED
 #       with "timed out".
 #   (d) exit fault: a fixture whose main ends with panic is RED by exit status.
-#   (e) the runtime mutant is added by Task B2 (scripts/park_mutant.sh).
+#   (e) runtime mutant (scripts/park_mutant.sh): goo_sched_park releases the
+#       lock and spins on its worker. GOMAXPROCS=2 must time out, and a
+#       comment-only control archive built the same way must stay GREEN.
+#   (f), (g) stdout faults: no newline, and an extra line, are RED by stdout.
 set -u
 
 PROBE="park-starvation-probe"
@@ -137,12 +140,47 @@ if [ "${1:-}" = "--self-test" ]; then
         echo "  EXTRA-LINE FAULT RED FOR THE WRONG REASON: ${msg:-build failed}"; sed 's/^/    /' "$WORK/cc.out"; rc=1
     fi
 
-    # Task B2 adds part (e): scripts/park_mutant.sh builds a runtime that spins
-    # instead of parking, and the probe must go RED on it.
+    # (e) The runtime mutant. scripts/park_mutant.sh rewrites the first line of
+    # goo_sched_park so that a goroutine that parks releases the wait-list lock
+    # and then sleeps for ever ON ITS WORKER: the pre-parking behaviour, a
+    # blocked goroutine that holds a thread. At GOMAXPROCS=2 the fixture must
+    # then time out. The control goes through the same pipeline with a sed
+    # that only appends a comment to the same line (count 1, so it also proves
+    # that the line exists), and it must stay GREEN at GOMAXPROCS=2. Without
+    # the control, a broken pipeline turns the mutant red and reads as success.
+    echo "--- (e) runtime mutant: goo_sched_park spins on its worker -> GOMAXPROCS=2 MUST time out ---"
+    PARK_LINE='^static void goo_sched_park(goo_mutex_t\* lk) {'
+    SPIN_SED="s|${PARK_LINE}|static void goo_sched_park(goo_mutex_t* lk) { goo_mutex_unlock(lk); for (;;) { goo_platform_sleep_ns(1000000); }|"
+    CTL_SED="s|${PARK_LINE}|& /* park-starvation control */|"
+    bash scripts/park_mutant.sh src/runtime/concurrency.c "$CTL_SED" 1 "$WORK/ctl.a" >"$WORK/e_ctl.log" 2>&1; st=$?
+    if [ "$st" -ne 0 ]; then
+        echo "  CONTROL FAILED — park_mutant.sh exited $st on the control sed"; sed 's/^/    /' "$WORK/e_ctl.log"; rc=1
+    elif ! GOO_RUNTIME="$WORK/ctl.a" compile "$FIXTURE" "$WORK/e_ctl"; then
+        echo "  CONTROL FAILED — the fixture did not build against the control archive"; sed 's/^/    /' "$WORK/cc.out"; rc=1
+    elif ! msg="$(judge "$WORK/e_ctl" 2)"; then
+        echo "  CONTROL FAILED — the harness is broken, not the tree. $msg"; rc=1
+    else
+        echo "    ok: the control archive prints done at GOMAXPROCS=2"
+        bash scripts/park_mutant.sh src/runtime/concurrency.c "$SPIN_SED" 1 "$WORK/spin.a" >"$WORK/e_mut.log" 2>&1; st=$?
+        if [ "$st" -ne 0 ]; then
+            echo "  MUTANT NOT BUILT — park_mutant.sh exited $st"; sed 's/^/    /' "$WORK/e_mut.log"; rc=1
+        elif ! GOO_RUNTIME="$WORK/spin.a" compile "$FIXTURE" "$WORK/e_mut"; then
+            echo "  MUTANT FAILED TO LINK"; sed 's/^/    /' "$WORK/cc.out"; rc=1
+        else
+            msg="$(judge "$WORK/e_mut" 2)" && stayed=1 || stayed=0
+            if [ "$stayed" -eq 1 ]; then
+                echo "  SPIN MUTANT STAYED GREEN — the gate cannot see a goroutine that holds its worker"; rc=1
+            elif printf '%s' "$msg" | grep -q 'timed out'; then
+                echo "    ok: $msg"
+            else
+                echo "  SPIN MUTANT RED FOR THE WRONG REASON: $msg"; rc=1
+            fi
+        fi
+    fi
 
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (control green; value, hang and exit faults each turn it red)"
+        echo "$SELF: PASS (control green; value, hang and exit faults each turn it red; the spin mutant times out at GOMAXPROCS=2)"
     else
         echo "$SELF: FAIL (see above)"
     fi

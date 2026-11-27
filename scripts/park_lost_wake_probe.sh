@@ -26,8 +26,20 @@
 #       reads as success.
 #   (b) the -DPARK_LOST_WAKE_FAULT_SUM build is RED by value.
 #   (c) a program that sleeps 30 s, with a 2 s timeout, is RED with "timed out".
-#   (d), (e) the runtime mutants EARLY_UNLOCK and LOST_WAKE are added by Task B2
-#       (scripts/park_mutant.sh).
+#   (d) runtime mutant EARLY_UNLOCK (scripts/park_mutant.sh): goo_sched_park
+#       releases the wait-list lock BEFORE the swap saves the context, in place
+#       of the worker after it. pingpong-unbuf and fanin-unbuf at GOMAXPROCS=2
+#       with the park delay on must each be RED (an assertion, a crash, a wrong
+#       total or a timeout; never a build failure). The expected failure is
+#       an on_cpu assertion: a waker or a second worker reaches a goroutine
+#       whose context is not saved yet.
+#   (e) runtime mutant LOST_WAKE: a gap between the predicate check and the
+#       link of the node. The same rows must each be RED by a lost wake: a
+#       timeout, or the detector's abort (exit 2, "all goroutines are asleep"),
+#       because main sits in goo_scheduler_wait and sees every goroutine parked.
+#   A control archive, built through the same pipeline with a sed that only
+#   appends a comment to the goo_sched_park signature line, must be GREEN on
+#   the same rows. Without it a broken pipeline turns the mutants red.
 set -u
 
 PROBE="park-lost-wake-probe"
@@ -47,8 +59,13 @@ trap 'rm -rf "$WORK"' EXIT
 
 build() {  # $1 = out, $2... = extra compiler flags
     local out="$1"; shift
+    build_with "$RUNTIME_LIB" "$out" "$@"
+}
+
+build_with() {  # $1 = runtime archive, $2 = out, $3... = extra compiler flags
+    local lib="$1" out="$2"; shift 2
     # shellcheck disable=SC2086
-    $CC_ $CSTD -D_GNU_SOURCE -Iinclude -I. "$@" "$TEST_SRC" "$RUNTIME_LIB" \
+    $CC_ $CSTD -D_GNU_SOURCE -Iinclude -I. "$@" "$TEST_SRC" "$lib" \
         -lpthread -lm -o "$out" 2>"$WORK/cc.err"
 }
 
@@ -115,13 +132,80 @@ if [ "${1:-}" = "--self-test" ]; then
     elif printf '%s' "$msg" | grep -q 'timed out'; then echo "    ok: $msg"
     else echo "  HANG FAULT RED FOR THE WRONG REASON: $msg"; rc=1; fi
 
-    # Task B2 adds parts (d) EARLY_UNLOCK and (e) LOST_WAKE: scripts/park_mutant.sh
-    # builds a runtime that wakes a waiter before its state is ready, and a
-    # runtime that drops a wake, and the probe must go RED on each.
+    MUT_ROWS="pingpong-unbuf fanin-unbuf"
+    MUT_TIMEOUT=30
+    PARK_LINE='^static void goo_sched_park(goo_mutex_t\* lk) {'
+    CTL_SED="s|${PARK_LINE}|& /* lost-wake control */|"
+    EARLY_SED='s|tls->park_unlock = lk;|goo_mutex_unlock(lk); tls->park_unlock = NULL;|'
+    LOST_SED='s|waitq_link(q, &node);|goo_mutex_unlock(lk); goo_platform_sleep_ns(1000); goo_mutex_lock(lk); waitq_link(q, \&node);|'
+
+    # mutant_bin <label> <sed> <out-binary>: 0 built, 1 not built (reason printed).
+    mutant_bin() {
+        local label="$1" expr="$2" out="$3" st
+        bash scripts/park_mutant.sh src/runtime/concurrency.c "$expr" 1 "$WORK/$label.a" \
+            >"$WORK/$label.log" 2>&1; st=$?
+        if [ "$st" -ne 0 ]; then
+            echo "  $label NOT BUILT — park_mutant.sh exited $st"; sed 's/^/    /' "$WORK/$label.log"
+            return 1
+        fi
+        if ! build_with "$WORK/$label.a" "$out"; then
+            echo "  $label FAILED TO LINK"; sed 's/^/    /' "$WORK/cc.err"
+            return 1
+        fi
+        return 0
+    }
+
+    echo "--- control: a comment-only mutant archive, $MUT_ROWS at GOMAXPROCS=2, delay on -> MUST be GREEN ---"
+    ctl_ok=1
+    if mutant_bin control "$CTL_SED" "$WORK/mctl"; then
+        for shape in $MUT_ROWS; do
+            if msg="$(judge "$WORK/mctl" "$shape" 2 "$DELAY_ON_NS" "$MUT_TIMEOUT")"; then
+                echo "    ok: $(cat "$WORK/run.out")"
+            else
+                echo "  CONTROL FAILED — the pipeline is broken, not the tree. $msg"; rc=1; ctl_ok=0
+            fi
+        done
+    else
+        rc=1; ctl_ok=0
+    fi
+
+    if [ "$ctl_ok" -eq 1 ]; then
+        echo "--- (d) EARLY_UNLOCK: the lock goes before the swap -> each row MUST be RED ---"
+        if mutant_bin early "$EARLY_SED" "$WORK/mearly"; then
+            for shape in $MUT_ROWS; do
+                msg="$(judge "$WORK/mearly" "$shape" 2 "$DELAY_ON_NS" "$MUT_TIMEOUT")" && stayed=1 || stayed=0
+                if [ "$stayed" -eq 1 ]; then
+                    echo "  EARLY_UNLOCK STAYED GREEN on $shape"; rc=1
+                else
+                    echo "    ok: $msg"
+                fi
+            done
+        else
+            rc=1
+        fi
+
+        echo "--- (e) LOST_WAKE: a gap between the check and the link -> each row MUST be RED by a lost wake ---"
+        if mutant_bin lost "$LOST_SED" "$WORK/mlost"; then
+            for shape in $MUT_ROWS; do
+                msg="$(judge "$WORK/mlost" "$shape" 2 "$DELAY_ON_NS" "$MUT_TIMEOUT")" && stayed=1 || stayed=0
+                if [ "$stayed" -eq 1 ]; then
+                    echo "  LOST_WAKE STAYED GREEN on $shape"; rc=1
+                elif printf '%s' "$msg" | grep -q 'timed out'; then
+                    echo "    ok: $msg"
+                elif printf '%s' "$msg" | grep -q 'exit 2' && grep -q 'all goroutines are asleep - deadlock!' "$WORK/run.err"; then
+                    echo "    ok: $msg"
+                else
+                    echo "  LOST_WAKE RED FOR THE WRONG REASON on $shape: $msg"; rc=1
+                fi
+            done
+        else
+            rc=1
+        fi
+    fi
 
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (control green; the value fault and the hang each turn it red)"
+        echo "$SELF: PASS (control green; the value fault and the hang each turn it red; the EARLY_UNLOCK and LOST_WAKE runtime mutants each turn $MUT_ROWS red, and their comment-only control stays green)"
     else
         echo "$SELF: FAIL (see above)"
     fi

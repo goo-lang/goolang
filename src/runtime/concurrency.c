@@ -48,6 +48,10 @@
 // Global scheduler instance
 goo_scheduler_t* g_scheduler = NULL;
 
+// The private lock of goo_sched_park_forever. No waker ever takes it, so a
+// goroutine that parks on it stays parked. Made in goo_scheduler_init.
+static goo_mutex_t* g_park_forever_lock = NULL;
+
 // M8c: per-worker scheduler state. Each OS worker thread has its own scheduler
 // return context and "currently running goroutine". These supersede the shared
 // g_scheduler->main_context / ->current_goroutine fields (which are left unused
@@ -55,25 +59,19 @@ goo_scheduler_t* g_scheduler = NULL;
 // the multi-thread corruption (stomped return context / wrong current).
 //
 // The worker decides a goroutine's disposition after the swap WITHOUT
-// dereferencing it, via two mutually-exclusive thread-locals: a goroutine that
-// EXITS sets goo_os_tls()->reap to itself (it is never re-enqueued, so only this worker
-// references it → this worker frees it); a goroutine that YIELDS sets goo_os_tls()->requeue
-// to itself and leaves goo_os_tls()->reap NULL (the worker re-enqueues it below, AFTER the
-// swap has saved its context — never before, or another worker could swap into
-// a half-saved context). Either way the worker must not touch goroutine->* after
-// the swap until the goo_os_tls()->reap/goo_os_tls()->requeue branches run. ucontext keeps the same OS
-// thread across the switch, so the goroutine and its worker share these
-// thread-locals.
+// dereferencing it, via three mutually-exclusive worker-local fields: a
+// goroutine that EXITS sets reap to itself (it is never re-enqueued, so only
+// this worker references it, and this worker frees it); a goroutine that
+// YIELDS sets requeue to itself (the worker re-enqueues it AFTER the swap has
+// saved its context, never before, or another worker could swap into a
+// half-saved context); a goroutine that PARKS sets park_unlock to its
+// wait-list lock (the worker releases the lock after the swap, for the same
+// reason: a waker can find the goroutine only through that lock). The worker
+// asserts that exactly one is set. ucontext keeps the same OS thread across
+// the switch, so the goroutine and its worker share these fields.
 //
-// M8d: a yielding goroutine hands itself here; the scheduler re-enqueues it
-// AFTER swapcontext has saved its context (mirrors goo_os_tls()->reap). Re-enqueuing from
-// inside goo_yield (before the swap) would publish the goroutine to other
-// workers before its context is written → race. Mutually exclusive with goo_os_tls()->reap.
-//
-// This worker-local state now lives behind the seam: goo_os_tls() (declared
-// in include/goo_os.h) returns this OS thread's own goo_worker_tls_t, with
-// fields sched_ctx, current, reap, requeue in place of the four
-// thread-locals this comment used to introduce.
+// This worker-local state lives behind the seam: goo_os_tls() (declared in
+// include/goo_os.h) returns this OS thread's own goo_worker_tls_t.
 
 // Forward declarations
 static void* scheduler_main_loop(void* arg);
@@ -241,6 +239,7 @@ void goo_scheduler_init(int num_threads) {
     g_scheduler->next_goroutine_id = 1;
     g_scheduler->next_channel_id = 1;
     g_scheduler->scheduler_mutex = goo_mutex_new();
+    g_park_forever_lock = goo_mutex_new();
     
 #ifdef GOO_PLATFORM_UNIX
     // H1: one handler for the process, before any worker can run a goroutine.
@@ -275,6 +274,8 @@ void goo_scheduler_shutdown(void) {
     goo_free(g_scheduler->os_threads);
 #endif
     
+    goo_mutex_free(g_park_forever_lock);
+    g_park_forever_lock = NULL;
     goo_mutex_free(g_scheduler->scheduler_mutex);
     goo_free(g_scheduler);
     g_scheduler = NULL;
@@ -293,14 +294,15 @@ void goo_scheduler_wait(void) {
 
     // THE DEADLOCK DETECTOR. `blocked_goroutines` is the size of a SET, and a
     // goroutine leaves that set at the instant its waker decides to wake it
-    // (goo_sched_wake_waiters), never when it is next scheduled. So
+    // (goo_sched_wake_waiters), in the same scheduler-mutex section that
+    // pushes it to the ready queue, never when it is next scheduled. So
     // (blocked_goroutines == num_goroutines) with an empty ready queue means
     // every live goroutine is parked and NO waker has released any of them:
     // nothing in the process can change that state, and it is a real deadlock.
     //
     // WHAT THIS REPLACES, and why the old numbers are gone. Until 2026-09-02 a
-    // goroutine counted as blocked from goo_sched_block_begin until it returned
-    // from goo_cond_wait and ran goo_sched_block_end. That interval is
+    // goroutine counted as blocked from its registration until it returned
+    // from goo_cond_wait and unregistered itself. That interval is
     // scheduler latency, which the OS does not bound, so the equality was
     // transiently true for LIVE programs and the threshold was a bet on how
     // long a wake takes: 3 polls first, then 100 after 3 proved too few under 4
@@ -413,22 +415,21 @@ goo_goroutine_t* goo_go(goo_goroutine_func_t func, void* arg) {
     return goroutine;
 }
 
-void goo_yield(void) {
-    goo_goroutine_t* current = goo_os_tls()->current;
-    if (!g_scheduler || !current) {
-        return;
-    }
-
-    current->state = GOO_GOROUTINE_READY;
-    goo_os_tls()->requeue = current;   // scheduler re-enqueues AFTER the swap saves our context
-
+// The one switch from a running goroutine back to its worker, for a yield
+// and for a park. The caller set exactly one disposition in *tls first. When
+// this returns, the goroutine runs again, maybe on a different worker, so
+// the caller must not use *tls after it.
+static void goroutine_swap_to_worker(goo_goroutine_t* self, goo_worker_tls_t* tls) {
+    GOO_ASSERT(self != NULL);
+    GOO_ASSERT(tls != NULL);
+    GOO_ASSERT(tls->current == self);
 #ifdef GOO_PLATFORM_UNIX
 #ifdef __clang__ // gcc has no "clang diagnostic" pragma
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 #endif
-    if (swapcontext(&current->context, &goo_os_tls()->sched_ctx) == -1) {
-        goo_panic("Failed to yield goroutine");
+    if (swapcontext(&self->context, &tls->sched_ctx) == -1) {
+        goo_panic("Failed to switch from a goroutine to its worker");
     }
 #ifdef __clang__
 #pragma clang diagnostic pop
@@ -436,164 +437,224 @@ void goo_yield(void) {
 #endif
 }
 
+void goo_yield(void) {
+    goo_worker_tls_t* tls = goo_os_tls();
+    goo_goroutine_t* current = tls->current;
+    if (!g_scheduler || !current) {
+        return;
+    }
+
+    current->state = GOO_GOROUTINE_READY;
+    tls->requeue = current;   // scheduler re-enqueues AFTER the swap saves our context
+    goroutine_swap_to_worker(current, tls);
+}
+
 goo_goroutine_t* goo_current_goroutine(void) {
     return goo_os_tls()->current;
 }
 
-// Remove one goroutine from a condvar's waiter list. Both mutexes are held.
-// Returns 1 if it was on the list, 0 if it was not — the caller asserts on 0,
-// because a registered goroutine is always on the list it registered with.
-static int waiter_list_remove(goo_goroutine_t** head, goo_goroutine_t* g) {
-    // MISRA 14.2 (2026-09-03): a `for` loop's own third clause must be the
-    // only place its control expression's operands change. This traversal
-    // rewrites *p (the list link) inside the body, so it is a `while`, not a
-    // `for` -- MISRA 14.2 does not apply to `while`. Same traversal, same
-    // mutation, unchanged behavior.
-    goo_goroutine_t** p = head;
-    while (*p) {
-        if (*p == g) {
-            *p = g->next_waiter;
-            g->next_waiter = NULL;
+// ---------------------------------------------------------------------------
+// THE WAIT PROTOCOL: wait queues, the park, the wake (design 4a and 4b).
+//
+// A waiter checks its predicate, links its node and joins the blocked set, all
+// while it holds the wait-list lock `lk`. A waker changes the predicate and
+// walks the queue while it holds `lk`. A goroutine releases `lk` only through
+// its WORKER, after swapcontext saved its context (the deferred unlock). So a
+// waker that changed the predicate before the check is seen by the check, a
+// waker that changed it after the check finds the node on the queue, and every
+// goroutine that a waker makes ready has a complete saved context.
+//
+// Lock order: wait-list lock, then the timer lock, then the scheduler mutex.
+// ---------------------------------------------------------------------------
+
+// Tail append, so that a wake of the head node (goo_sched_wake_one) is FIFO.
+// The caller holds the lock of *q.
+static void waitq_link(goo_waitq_t* q, goo_waiter_t* node) {
+    GOO_ASSERT(q != NULL);
+    GOO_ASSERT(node != NULL);
+    GOO_ASSERT(node->next == NULL);
+    GOO_ASSERT((q->head == NULL) == (q->tail == NULL));
+    if (q->tail != NULL) {
+        GOO_ASSERT(q->tail->next == NULL);
+        q->tail->next = node;
+    } else {
+        q->head = node;
+    }
+    q->tail = node;
+}
+
+// Removes the head node and clears its link, or returns NULL if *q is empty.
+// The caller holds the lock of *q.
+static goo_waiter_t* waitq_pop(goo_waitq_t* q) {
+    GOO_ASSERT(q != NULL);
+    goo_waiter_t* node = q->head;
+    if (node == NULL) {
+        GOO_ASSERT(q->tail == NULL);
+        return NULL;
+    }
+    q->head = node->next;
+    if (q->head == NULL) {
+        GOO_ASSERT(q->tail == node);
+        q->tail = NULL;
+    }
+    node->next = NULL;
+    return node;
+}
+
+// Removes one node by identity. Returns 1 if the node was on *q, else 0. Only
+// the GOO_NEVER branch of sched_block_end calls it: the waker unlinks every
+// node it wakes, but a node that is still linked when its stack frame ends
+// would leave a dangling link in the queue.
+static int waitq_unlink(goo_waitq_t* q, goo_waiter_t* node) {
+    GOO_ASSERT(q != NULL);
+    GOO_ASSERT(node != NULL);
+    goo_waiter_t* prev = NULL;
+    goo_waiter_t* cur = q->head;
+    // MISRA 14.2: the body moves `cur`, so this is a while and not a for.
+    while (cur != NULL) {
+        if (cur == node) {
+            if (prev != NULL) {
+                prev->next = cur->next;
+            } else {
+                q->head = cur->next;
+            }
+            if (q->tail == cur) {
+                q->tail = prev;
+            }
+            cur->next = NULL;
             return 1;
         }
-        // Every OTHER node on the list is registered: block_begin sets the bit
-        // before it links, and the wake path and block_end clear the bit in the
-        // same scheduler_mutex section that unlinks. block_end clears g's bit
-        // before this call, which is why only the non-g nodes are checked.
-        GOO_ASSERT((*p)->counted_blocked);
-        p = &(*p)->next_waiter;
+        prev = cur;
+        cur = cur->next;
     }
     return 0;
 }
 
-// M9: called by a participant immediately before it blocks on a channel
-// (cond_wait), while holding that channel's mutex. Registers the block and, for
-// the main-thread path, immediately detects deadlocks where no goroutine can
-// ever signal main.
-//
-// 2026-09-02: this is a SET INSERTION, not an increment. `waiters` is the
-// waiter list of the condition variable this goroutine is about to wait on;
-// goo_sched_wake_waiters walks that same list and removes every member before
-// it broadcasts. The membership bit makes the insertion idempotent, which is
-// what lets goo_sched_block_end be an unconditional caller.
-//
-// `waiters` is NULL only for a wait no wake site can ever reach
-// (goo_chan_nil_block). Such a goroutine registers and never leaves the set,
-// which is the truth about it.
-//
-// KNOWN LIMITATION: if main blocks on a channel mid-body WHILE one or more
-// goroutines are themselves all blocked (num_goroutines > 0), that deadlock is
-// NOT detected here (the instant check can't safely decide: another goroutine
-// might be runnable and about to signal). The poll loop would detect it, but
-// main is not in goo_scheduler_wait yet. Go avoids this because main is itself
-// a goroutine; Goo's main is an OS thread, so this gap is structural.
-void goo_sched_block_begin(goo_goroutine_t** waiters) {
-    if (!g_scheduler) {
-        // No scheduler means no goroutines were ever spawned.  If we reach
-        // here, main itself is blocking on a channel with nobody to wake it.
+static void ready_push_locked(goo_goroutine_t* goroutine) {
+    GOO_ASSERT(goroutine != NULL);
+    GOO_ASSERT(goroutine->next == NULL);
+    goroutine->next = g_scheduler->ready_queue;
+    g_scheduler->ready_queue = goroutine;
+}
+
+// The main instant check (design 4d). A thread that is not a goroutine is
+// about to wait. If no goroutine exists and none is ready, nothing can ever
+// wake it, and that is a deadlock. KNOWN LIMITATION, structural: if main waits
+// while every goroutine is itself parked (num_goroutines > 0), this check
+// cannot decide, and main is not in the poll loop of goo_scheduler_wait yet.
+// Go avoids the gap because its main is a goroutine (decision 5: unreported).
+static void sched_main_instant_check(void) {
+    if (g_scheduler == NULL) {
+        // No scheduler means that no goroutine was ever spawned.
         goo_deadlock_abort();
     }
-    goo_goroutine_t* self = goo_current_goroutine();
-
     goo_mutex_lock(g_scheduler->scheduler_mutex);
-    if (self) {
-        // The wait loop unregisters before it re-registers, on the woken path
-        // (the waker cleared the bit) and on the spurious path alike
-        // (goo_sched_block_end cleared it), so the bit is always clear here.
-        // GOO_NEVER keeps the guard under GOO_ASSERT_OFF: a wrong belief
-        // degrades into a no-op rather than a double count.
-        if (!GOO_NEVER(self->counted_blocked)) {
-            self->counted_blocked = 1;
-            if (waiters) {
-                self->next_waiter = *waiters;
-                *waiters = self;
-            }
-            g_scheduler->deadlock_detector.blocked_goroutines++;
-        }
-        GOO_ASSERT(g_scheduler->deadlock_detector.blocked_goroutines > 0);
-        goo_mutex_unlock(g_scheduler->scheduler_mutex);
-        return;
-    }
-
-    // Main-thread path: deadlock iff there is no goroutine that could ever
-    // signal us (none exists and none is runnable). main is never a member of
-    // the set and never joins a waiter list; the broadcast reaches it anyway.
-    int deadlock = (g_scheduler->stats.num_goroutines == 0 &&
-                    g_scheduler->ready_queue == NULL);
+    int deadlock = (g_scheduler->stats.num_goroutines == 0U) &&
+                   (g_scheduler->ready_queue == NULL);
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
-
     if (deadlock) {
         goo_deadlock_abort();
     }
 }
 
-// 2026-09-02: called immediately BEFORE the goo_cond_broadcast that wakes
-// this condition variable, with the channel mutex held. It removes EVERY
-// goroutine on that condvar's waiter list from the blocked set, so the set the
-// waker empties is exactly the set the broadcast wakes.
-//
-// Why every wake is a broadcast. goo_cond_signal gives the caller no way
-// to learn which waiter the OS woke, so a signal site cannot pair itself with
-// "clear the bit of the one waiter this wakes": clear X's bit, the OS wakes Y,
-// and Y runs while still counted. That is the defect this whole change fixes.
-// The three former signal sites in channels.c are broadcasts now. The cost is
-// a thundering herd on a condvar with many waiters; the alternative is a
-// detector that aborts live programs. See tests/models/README.md, "Ruling 1".
-//
-// Why before, and not after, the broadcast. Between the removal and the
-// broadcast a waiter is parked but out of the set, so the count is LOWER than
-// the truth, never higher, and (blocked_goroutines == num_goroutines) cannot
-// hold: that waiter is itself live and uncounted. The window can only PREVENT
-// an abort. The other order gives back the defect at a smaller scale.
-void goo_sched_wake_waiters(goo_goroutine_t** waiters) {
-    if (!g_scheduler || !waiters) {
-        return;
+// The condvar of this OS thread, made at its first wait. Only the owner
+// thread waits on it, so it can pair with a different lock at each wait,
+// which POSIX permits when the waits do not overlap.
+static goo_tparker_t* this_thread_parker(void) {
+    goo_worker_tls_t* tls = goo_os_tls();
+    GOO_ASSERT(tls != NULL);
+    if (tls->parker.cond == NULL) {
+        tls->parker.cond = goo_cond_new();
     }
+    GOO_ASSERT(tls->parker.cond != NULL);
+    return &tls->parker;
+}
 
+// Join the blocked set: a SET INSERTION, with the membership bit. The caller
+// holds its wait-list lock and its node is linked (or, for
+// goo_sched_park_forever, no node exists).
+//
+// RULING 11 of the parking plan. The registration (counted_blocked,
+// blocked_goroutines) and the change to the waiting state are ONE critical
+// section under the scheduler mutex. No reader of the scheduler state can see
+// this goroutine counted and in a running state. From here to the swap the
+// goroutine holds `lk`, so no waker can reach it, and it runs only the park
+// steps. The SPIN model makes the same claim as ONE step (register_self inside
+// park, tests/models/deadlock_detector.pml, FIX == 2).
+static void sched_block_begin(goo_goroutine_t* self) {
+    GOO_ASSERT(self != NULL);
+    // The caller is this goroutine, on its CPU, and it has not set a park
+    // disposition yet: it registers BEFORE it parks, never after.
+    GOO_ASSERT(goo_os_tls()->current == self);
+    GOO_ASSERT(atomic_load_explicit(&self->on_cpu, memory_order_relaxed) == 1);
+    GOO_ASSERT(goo_os_tls()->park_unlock == NULL);
+    GOO_ASSERT((self->state != GOO_GOROUTINE_READY) && (self->state != GOO_GOROUTINE_DONE));
     goo_mutex_lock(g_scheduler->scheduler_mutex);
-    int n = 0;
-    // MISRA 14.2 (2026-09-03): the third clause is empty and the body
-    // advances `w` itself (it must read next_waiter before clearing it, so
-    // the advance cannot move into a for-clause) -- a `while` says the same
-    // thing without a `for` whose control variable moves outside its own
-    // third clause.
-    goo_goroutine_t* w = *waiters;
-    while (w) {
-        goo_goroutine_t* next = w->next_waiter;
-        // The list holds registered goroutines only. This is the local form of
-        // "the list length equals the count of registered goroutines": the
-        // global form would need a registry of every live channel, which the
-        // runtime does not keep.
-        GOO_ASSERT(w->counted_blocked);
-        w->counted_blocked = 0;
-        w->next_waiter = NULL;
-        n++;
-        w = next;
+    // The waker cleared the bit of every earlier wait, so the bit is clear
+    // here. GOO_NEVER keeps the guard under GOO_ASSERT_OFF: a wrong belief
+    // becomes a no-op and not a double count.
+    const int already = GOO_NEVER(self->counted_blocked != 0);
+    if (already == 0) {
+        self->counted_blocked = 1;
+        g_scheduler->deadlock_detector.blocked_goroutines++;
     }
-    *waiters = NULL;
-    GOO_ASSERT(g_scheduler->deadlock_detector.blocked_goroutines >= n);
-    g_scheduler->deadlock_detector.blocked_goroutines -= n;
+    self->state = GOO_GOROUTINE_BLOCKED;
+    // The ruling-11 point: counted and BLOCKED together, in this section.
+    GOO_ASSERT((self->counted_blocked == 1) && (self->state == GOO_GOROUTINE_BLOCKED));
+    GOO_ASSERT(g_scheduler->deadlock_detector.blocked_goroutines > 0);
+    GOO_ASSERT((size_t)g_scheduler->deadlock_detector.blocked_goroutines <=
+               g_scheduler->stats.num_goroutines);
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+}
+
+// The return from a park, with `lk` held again. A park returns only after a
+// waker made this goroutine ready, and that waker cleared the bit and
+// unlinked the node: a parked goroutine has no spurious return (the model's
+// block_end assertion, FIX == 2). GOO_NEVER keeps the unregister, so a wrong
+// belief degrades into a correct count, and the node is unlinked too, because
+// its stack frame ends when the caller returns.
+static void sched_block_end(goo_goroutine_t* self, goo_waitq_t* q, goo_waiter_t* node) {
+    GOO_ASSERT(self != NULL);
+    GOO_ASSERT(q != NULL);
+    GOO_ASSERT(node != NULL);
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    const int stale = GOO_NEVER(self->counted_blocked != 0);
+    if (stale != 0) {
+        self->counted_blocked = 0;
+        int removed = waitq_unlink(q, node);
+        (void)removed;
+        g_scheduler->deadlock_detector.blocked_goroutines--;
+    }
+    // next == NULL and not the tail: the node is on no queue.
+    GOO_ASSERT(node->next == NULL);
+    GOO_ASSERT(q->tail != node);
+    GOO_ASSERT(self->state == GOO_GOROUTINE_RUNNING);
     GOO_ASSERT(g_scheduler->deadlock_detector.blocked_goroutines >= 0);
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
 }
 
-// TEST-ONLY hook. GOO_TEST_WAKE_DELAY_NS, when it is set to a positive integer,
-// makes every goroutine sleep that many nanoseconds at the START of
-// goo_sched_block_end — that is, inside the interval between the wake and the
-// unregister. That interval is scheduler latency, so no test can widen it any
-// other way, and it is the exact interval the detector used to mis-read.
-// tests/concurrency/false_deadlock_test.c holds it open past the poll streak
-// and requires the program to survive. Unset (the only state any gate but that
-// probe runs in) the hook is one relaxed atomic load per wake.
+// TEST-ONLY hooks. Each reads a nanosecond count from the environment once
+// and caches it. A positive value makes the runtime sleep that long at one
+// point; unset (the only state that a gate but its own probe runs in) the
+// cost is one relaxed atomic load.
 //
-// The cached value is read at most once per thread and never written after the
-// first store, so two threads racing here compute the same number from the same
-// environment; getenv is only ever read, never written, by this runtime.
-static uint64_t goo_test_wake_delay_ns(void) {
-    static _Atomic long cached = -1;   // -1 = not read yet
-    long v = atomic_load_explicit(&cached, memory_order_relaxed);
+//   GOO_TEST_WAKE_DELAY_NS  in the worker, after it pops a goroutine and
+//       before it swaps in: the interval between a wake and the run. The
+//       woken goroutine is then out of the blocked set and out of the ready
+//       queue. tests/concurrency/false_deadlock_test.c holds that window open
+//       past the poll streak and requires the program to survive.
+//   GOO_TEST_PARK_DELAY_NS  in goo_sched_park, immediately before
+//       swapcontext, with `lk` held: the interval between the registration
+//       and the save of the context. tests/concurrency/park_lost_wake_stress.c
+//       widens it, so that a park step in the wrong order shows itself.
+//
+// The cache is written at most once with the same value from the same
+// environment, so two threads that race here store the same number; getenv
+// is only ever read, never written, by this runtime.
+static uint64_t goo_test_delay_ns(const char* name, _Atomic long* cached) {
+    long v = atomic_load_explicit(cached, memory_order_relaxed);
     if (v < 0) {
-        const char* s = getenv("GOO_TEST_WAKE_DELAY_NS");
+        const char* s = getenv(name);
         long parsed = 0;
         if (s && *s) {
             // MISRA 22.8/22.9 (2026-09-03): errno must be zeroed before, and
@@ -608,56 +669,174 @@ static uint64_t goo_test_wake_delay_ns(void) {
             }
         }
         v = (parsed > 0) ? parsed : 0;
-        atomic_store_explicit(&cached, v, memory_order_relaxed);
+        atomic_store_explicit(cached, v, memory_order_relaxed);
     }
     return (uint64_t)v;
 }
 
-// M9: called by a goroutine immediately after it wakes from a channel
-// cond_wait, with the channel mutex re-acquired by that cond_wait.
-//
-// 2026-09-02: an IDEMPOTENT UNREGISTER, not a decrement. On the woken path the
-// waker already removed this goroutine, so this is a no-op — and the model
-// proves it with a full search: assert(counted[_pid] == 0) holds on every
-// reachable path with no spurious wakeup.
-//
-// It is NOT dead code, and a plain decrement here would drive the count below
-// zero (that is the model's DOUBLE_DEC mutant, which fails at N = 2 in 139
-// states). It is what stops a SPURIOUS return from goo_cond_wait leaking a
-// set member. POSIX takes a thread off the condvar queue the moment the wait
-// returns, so no later broadcast can reach it; if its predicate has since
-// stopped holding, it leaves the `while` loop and would carry its bit forever,
-// and blocked_goroutines would be one too high for the life of the program.
-// The model cannot show that leak — it has no condvar queue — so the argument
-// is a C-level one; tests/models/README.md, "The leak is a C-level argument",
-// carries it with the line numbers.
-void goo_sched_block_end(goo_goroutine_t** waiters) {
-    uint64_t delay = goo_test_wake_delay_ns();
-    if (delay) {
+static uint64_t goo_test_wake_delay_ns(void) {
+    static _Atomic long cached = -1;   // -1 = not read yet
+    return goo_test_delay_ns("GOO_TEST_WAKE_DELAY_NS", &cached);
+}
+
+static uint64_t goo_test_park_delay_ns(void) {
+    static _Atomic long cached = -1;   // -1 = not read yet
+    return goo_test_delay_ns("GOO_TEST_PARK_DELAY_NS", &cached);
+}
+
+// THE PARK (design 4a, "The park call"). The caller is a goroutine. It holds
+// *lk, and its node is on a queue that *lk guards (or no node exists, for
+// goo_sched_park_forever). Returns when a waker made it ready, WITHOUT *lk.
+// The steps, in this order:
+//   1. state = BLOCKED;
+//   2. the worker-local park_unlock = lk;
+//   3. swapcontext to the worker;
+//   4. the worker, back on its own stack, releases lk and clears park_unlock,
+//      and does not touch the goroutine after that.
+// The signature stays on ONE line: the park-starvation self-test edits it.
+static void goo_sched_park(goo_mutex_t* lk) {
+    goo_worker_tls_t* tls = goo_os_tls();
+    GOO_ASSERT(tls != NULL);
+    GOO_ASSERT(lk != NULL);
+    goo_goroutine_t* self = tls->current;
+    GOO_ASSERT(self != NULL);
+    GOO_ASSERT(atomic_load_explicit(&self->on_cpu, memory_order_relaxed) == 1);
+    // Ruling 11, seen from the park: a counted goroutine is BLOCKED already.
+    GOO_ASSERT((self->counted_blocked == 0) || (self->state == GOO_GOROUTINE_BLOCKED));
+    // No other disposition is set: the worker reads at most one after the swap.
+    GOO_ASSERT((tls->reap == NULL) && (tls->requeue == NULL) && (tls->park_unlock == NULL));
+
+    self->state = GOO_GOROUTINE_BLOCKED;
+    tls->park_unlock = lk;
+    uint64_t delay = goo_test_park_delay_ns();
+    if (delay != 0U) {
         goo_platform_sleep_ns(delay);
     }
-    if (!g_scheduler) return;
-    goo_goroutine_t* self = goo_current_goroutine();
-    if (!self) {
-        return;                                   // main is not counted
-    }
 
-    goo_mutex_lock(g_scheduler->scheduler_mutex);
-    if (self->counted_blocked) {
-        self->counted_blocked = 0;
-        if (waiters) {
-            int removed = waiter_list_remove(waiters, self);
-            GOO_ASSERT(removed);                  // registered => on its list
-            (void)removed;
-        }
-        GOO_ASSERT(g_scheduler->deadlock_detector.blocked_goroutines > 0);
-        g_scheduler->deadlock_detector.blocked_goroutines--;
-    } else {
-        // The waker removed it, and removal unlinks as well as clearing.
-        GOO_ASSERT(self->next_waiter == NULL);
+    goroutine_swap_to_worker(self, tls);
+    // Resumed, maybe on a different worker: `tls` names the OLD worker's state
+    // and must not be used again. The new worker set current before the swap.
+    GOO_ASSERT(goo_os_tls()->current == self);
+    GOO_ASSERT(self->state == GOO_GOROUTINE_RUNNING);
+}
+
+void goo_sched_wait_on(goo_waitq_t* q, goo_mutex_t* lk) {
+    GOO_ASSERT(q != NULL);
+    GOO_ASSERT(lk != NULL);
+    goo_goroutine_t* self = goo_current_goroutine();
+    goo_waiter_t node = { .g = self, .tp = NULL, .next = NULL, .woken = 0 };
+    if (self == NULL) {
+        // A thread waiter is never counted. The instant check runs first.
+        sched_main_instant_check();
+        node.tp = this_thread_parker();
     }
+    waitq_link(q, &node);
+    if (self != NULL) {
+        sched_block_begin(self);
+        goo_sched_park(lk);
+        goo_mutex_lock(lk);
+        sched_block_end(self, q, &node);
+        return;
+    }
+    // The thread parker: the standard condvar loop under lk, so a spurious
+    // return checks `woken` again. The node stays valid: the waker sets
+    // woken under lk, and this thread cannot leave before it has lk again.
+    while (node.woken == 0) {
+        goo_cond_wait(node.tp->cond, lk);
+    }
+    GOO_ASSERT(node.next == NULL);
+    GOO_ASSERT(q->tail != &node);
+}
+
+// One node leaves its queue (the caller unlinked it). The caller holds the
+// wait-list lock and the scheduler mutex.
+static void wake_node_locked(goo_waiter_t* node) {
+    GOO_ASSERT(node != NULL);
+    GOO_ASSERT(node->next == NULL);
+    goo_goroutine_t* g = node->g;
+    goo_tparker_t* tp = node->tp;
+    GOO_ASSERT((g == NULL) != (tp == NULL));   // exactly one waiter kind
+    if (g == NULL) {
+        node->woken = 1;
+        goo_cond_signal(tp->cond);
+        return;
+    }
+    // The waker found the node under lk, and the worker of g released lk only
+    // after the swap saved g's context and cleared on_cpu. So g is parked.
+    // The model makes the same claim (parked_at_wake in wake_all).
+    GOO_ASSERT(atomic_load_explicit(&g->on_cpu, memory_order_relaxed) == 0);
+    GOO_ASSERT(g->state == GOO_GOROUTINE_BLOCKED);
+    // Remove from the set, then wake: the two happen in this one
+    // scheduler-mutex section, so the detector never sees g out of the set
+    // and out of the ready queue.
+    const int counted = GOO_ALWAYS(g->counted_blocked != 0);
+    if (counted != 0) {
+        GOO_ASSERT(g_scheduler->deadlock_detector.blocked_goroutines > 0);
+        g->counted_blocked = 0;
+        g_scheduler->deadlock_detector.blocked_goroutines--;
+    }
+    g->state = GOO_GOROUTINE_READY;
+    ready_push_locked(g);
+    // Do not touch `node` or `g` after this line: the node is on the stack of
+    // g, and g can run now.
+}
+
+// Why every channel wake is a broadcast (ruling 1). The waker removes from
+// the blocked set exactly the waiters it wakes, so the set it empties is the
+// set it wakes. A broadcast also keeps the two predicate classes on
+// send_waiters safe (a free slot, and a consumed value).
+void goo_sched_wake_waiters(goo_waitq_t* q) {
+    GOO_ASSERT(q != NULL);
+    if (q->head == NULL) {
+        return;
+    }
+    // A linked node passed the instant check or belongs to a goroutine, and
+    // both need a scheduler.
+    GOO_ASSERT(g_scheduler != NULL);
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    goo_waiter_t* node = waitq_pop(q);
+    while (node != NULL) {
+        wake_node_locked(node);
+        node = waitq_pop(q);
+    }
+    GOO_ASSERT((q->head == NULL) && (q->tail == NULL));
     GOO_ASSERT(g_scheduler->deadlock_detector.blocked_goroutines >= 0);
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
+}
+
+int goo_sched_wake_one(goo_waitq_t* q) {
+    GOO_ASSERT(q != NULL);
+    if (q->head == NULL) {
+        return 0;
+    }
+    GOO_ASSERT(g_scheduler != NULL);
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    goo_waiter_t* node = waitq_pop(q);
+    GOO_ASSERT(node != NULL);
+    wake_node_locked(node);
+    GOO_ASSERT(g_scheduler->deadlock_detector.blocked_goroutines >= 0);
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+    return 1;
+}
+
+// A wait that no wake site can ever reach (a nil channel). A goroutine joins
+// the blocked set and parks on a private lock, holding no worker: it stays in
+// the set, which is the truth about it. A thread (main) holds only its own
+// thread, so it keeps the instant check and the sleep loop.
+void goo_sched_park_forever(void) {
+    goo_goroutine_t* self = goo_current_goroutine();
+    if (self == NULL) {
+        sched_main_instant_check();
+        for (;;) {
+            goo_platform_sleep_ns(1000000000);  // 1 s; nothing can ever wake this.
+        }
+    }
+    GOO_ASSERT(g_park_forever_lock != NULL);
+    goo_mutex_lock(g_park_forever_lock);
+    sched_block_begin(self);
+    goo_sched_park(g_park_forever_lock);
+    // No wake site can reach a goroutine that has no wait node.
+    goo_panic("runtime: a goroutine that parked for ever was woken");
 }
 
 void goo_goroutine_exit(void) {
@@ -713,18 +892,33 @@ static void* scheduler_main_loop(void* arg) {
         goo_goroutine_t* goroutine = scheduler_get_next_goroutine();
         
         if (goroutine) {
+            // The test hook GOO_TEST_WAKE_DELAY_NS: the window between a wake
+            // and the run of the woken goroutine (see goo_test_delay_ns).
+            uint64_t wake_delay = goo_test_wake_delay_ns();
+            if (wake_delay != 0U) {
+                goo_platform_sleep_ns(wake_delay);
+            }
+
             // One read of the worker state, held across the swap. This loop
             // never changes thread: only this worker swaps back into its own
             // sched_ctx, so the pointer stays this worker's. A goroutine
-            // writes tls->reap or tls->requeue through its own goo_os_tls()
-            // call, and the swap's &tls->sched_ctx argument tells a reader
-            // (and cppcheck, which reported each repeated goo_os_tls()->reap
-            // read as "always false") that the call can change the struct.
+            // writes tls->reap, tls->requeue or tls->park_unlock through its
+            // own goo_os_tls() call, and the swap's &tls->sched_ctx argument
+            // tells a reader (and cppcheck, which reported each repeated
+            // goo_os_tls()->reap read as "always false") that the call can
+            // change the struct.
             goo_worker_tls_t* tls = goo_os_tls();
             GOO_ASSERT(tls != NULL);
+            GOO_ASSERT(tls->current == NULL);
+            GOO_ASSERT((tls->reap == NULL) && (tls->requeue == NULL) && (tls->park_unlock == NULL));
+            // Before each swap-in. A goroutine reaches the ready queue only
+            // READY, and only after its last worker saved its context and
+            // cleared on_cpu. on_cpu == 1 here is a second worker about to
+            // run a context that is not saved yet: the double run (risk 1).
+            GOO_ASSERT(goroutine->state == GOO_GOROUTINE_READY);
+            GOO_ASSERT(atomic_load_explicit(&goroutine->on_cpu, memory_order_relaxed) == 0);
+            atomic_store_explicit(&goroutine->on_cpu, 1, memory_order_relaxed);
             tls->current = goroutine;
-            tls->reap = NULL;                 // cleared each run; the goroutine sets it on exit
-            tls->requeue = NULL;              // cleared each run; the goroutine sets it on yield
             goroutine->state = GOO_GOROUTINE_RUNNING;
 
             goo_mutex_lock(g_scheduler->scheduler_mutex);
@@ -737,7 +931,7 @@ static void* scheduler_main_loop(void* arg) {
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 #endif
             // Return to THIS worker's scheduler context when the goroutine
-            // exits or yields.
+            // exits, yields or parks.
             goroutine->context.uc_link = &tls->sched_ctx;
             if (swapcontext(&tls->sched_ctx, &goroutine->context) == -1) {
                 goo_panic("Failed to switch to goroutine");
@@ -747,23 +941,55 @@ static void* scheduler_main_loop(void* arg) {
 #endif
 #endif
 
-            // Back on this worker's own stack. Reap ONLY via tls->reap, which the
-            // goroutine set (to itself) iff it EXITED; a yielded goroutine set
-            // tls->requeue instead (handled just below) and leaves tls->reap NULL.
+            // Back on this worker's own stack, and the goroutine's context is
+            // saved. The three dispositions are exclusive: reap (it exited),
+            // requeue (it yielded) or park_unlock (it parked). The check is
+            // "at most one" (plan Task B2), so that the EARLY_UNLOCK self-test
+            // mutant, which clears park_unlock itself, is caught by the
+            // on_cpu checks it exists to test and not by this count.
+            goo_goroutine_t* reap = tls->reap;
+            goo_goroutine_t* requeue = tls->requeue;
+            goo_mutex_t* park_lk = tls->park_unlock;
+            int dispositions = 0;
+            if (reap != NULL) {
+                GOO_ASSERT(reap == goroutine);
+                dispositions++;
+            }
+            if (requeue != NULL) {
+                GOO_ASSERT(requeue == goroutine);
+                dispositions++;
+            }
+            if (park_lk != NULL) {
+                dispositions++;
+            }
+            GOO_ASSERT(dispositions <= 1);
+            tls->current = NULL;
+            // In this order: on_cpu, then the deferred unlock, then reap, then
+            // requeue. on_cpu goes to 0 before any other worker can reach the
+            // goroutine: a parked one through the lock released next, a
+            // yielded one through the ready queue below.
+            atomic_store_explicit(&goroutine->on_cpu, 0, memory_order_relaxed);
+            if (park_lk != NULL) {
+                // The deferred unlock (design 4a, step 4). The goroutine locked
+                // park_lk on THIS thread, so this unlock is legal for a POSIX
+                // mutex. After it a waker can make the goroutine ready, and
+                // another worker can run it: do not touch `goroutine` again.
+                goo_mutex_unlock(park_lk);
+                tls->park_unlock = NULL;
+            }
             // A DONE goroutine is never re-enqueued, so tls->reap is ours alone.
-            if (tls->reap) {
-                goo_stack_free(tls->reap);
-                goo_free(tls->reap);
+            if (reap != NULL) {
+                goo_stack_free(reap);
+                goo_free(reap);
                 tls->reap = NULL;
             }
             // A yielded goroutine is published to the ready queue ONLY here —
             // after swapcontext has fully saved its context — so no other worker
             // can swap into a half-saved context.
-            if (tls->requeue) {
-                scheduler_add_goroutine(tls->requeue);
+            if (requeue != NULL) {
+                scheduler_add_goroutine(requeue);
                 tls->requeue = NULL;
             }
-            tls->current = NULL;
         } else {
             // No goroutine ready; idle briefly. (Deadlock detection happens at
             // channel block points and in goo_scheduler_wait, not here.)
@@ -793,9 +1019,6 @@ static goo_goroutine_t* scheduler_get_next_goroutine(void) {
 
 static void scheduler_add_goroutine(goo_goroutine_t* goroutine) {
     goo_mutex_lock(g_scheduler->scheduler_mutex);
-    
-    goroutine->next = g_scheduler->ready_queue;
-    g_scheduler->ready_queue = goroutine;
-    
+    ready_push_locked(goroutine);
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
 }

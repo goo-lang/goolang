@@ -7,7 +7,8 @@
 //
 //   - deadlock-probe (examples/deadlock_probe.goo) blocks MAIN on an empty
 //     channel with no goroutine alive, so it aborts inside
-//     goo_sched_block_begin's main-thread branch. The poll loop never runs.
+//     the main instant check (sched_main_instant_check). The poll loop never
+//     runs.
 //   - false-deadlock-probe requires the absence of an abort, so it proves the
 //     count can stay BELOW num_goroutines. It cannot show the abort fires.
 //
@@ -24,9 +25,9 @@
 // GOO_DEADLOCK_POLL_STREAK and goo_deadlock_abort() runs: exit 2 with Go's
 // message on stderr.
 //
-// WHICH ABORT SITE. main never blocks on a channel, so it never enters
-// goo_sched_block_begin at all; the two goroutines take the `self` branch
-// there, which has no abort. goo_scheduler_wait holds the only abort this
+// WHICH ABORT SITE. main never blocks on a channel, so it never runs the
+// main instant check; the two goroutines take the goroutine path of
+// goo_sched_wait_on, which has no abort. goo_scheduler_wait holds the only abort this
 // program can reach. scripts/deadlock_poll_probe.sh --self-test proves that
 // claim rather than asserting it: with the threshold raised past the timeout
 // the SAME program hangs, which no other abort site would allow.
@@ -44,7 +45,7 @@
 
 static goo_channel_t* g_ch;
 
-// Parks on not_empty for ever: the channel is unbuffered and nothing sends.
+// Parks on recv_waiters for ever: the channel is unbuffered and nothing sends.
 static void parker(void* arg) {
     (void)arg;
     int got = 0;

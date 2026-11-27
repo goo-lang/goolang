@@ -1520,15 +1520,16 @@ false-deadlock-selftest: $(RUNTIME_LIB)
 
 # 2026-11-27 (goroutine parking, Task A3): a blocked goroutine must not hold a
 # worker thread. 8 goroutines wait on 8 channels; at GOMAXPROCS=1 and 2 the
-# unchanged runtime starves and hangs, so this gate is RED by design.
-# Not in VERIFY_ALL_DEPS until Task B2 turns it GREEN.
+# runtime before parking starved and hung. GREEN since Task B2 parks
+# goroutines, and in VERIFY_ALL_DEPS since then.
 park-starvation-probe: $(COMPILER) $(RUNTIME_LIB)
 	@COMPILER_PROBE="$(COMPILER)" CC_PROBE="$(CC)" bash scripts/park_starvation_probe.sh
 
 # Teeth: value, hang and exit faults each turn the gate red, the real fixture at
 # GOMAXPROCS=8 stays green. scripts/park_mutant.sh has its own --self-test and
 # is exercised here too, because probe-teeth-probe scans every scripts/*.sh.
-# Not in VERIFY_ALL_DEPS until Task B2 turns park-starvation-probe GREEN.
+# Part (e) builds a runtime mutant whose goo_sched_park spins on its worker,
+# and requires a timeout at GOMAXPROCS=2.
 park-starvation-selftest: $(COMPILER) $(RUNTIME_LIB)
 	@COMPILER_PROBE="$(COMPILER)" CC_PROBE="$(CC)" bash scripts/park_starvation_probe.sh --self-test
 	@CC_PROBE="$(CC)" bash scripts/park_mutant.sh --self-test
@@ -1552,19 +1553,23 @@ park-scale-selftest: $(RUNTIME_LIB)
 # 7 shapes (ping-pong, fan-in, close with parked receivers, select S1, a
 # sync.Mutex passed along a chain of goroutines) at GOMAXPROCS 1, 2 and 4, with
 # the park-delay hook off and on. The unchanged runtime starves at GOMAXPROCS=1,
-# so this gate is RED by design and stops at the first red row.
-# Not in VERIFY_ALL_DEPS until Task B2 turns it GREEN.
+# so this gate is RED by design and stops at the first red row. Since Task B2
+# the five channel shapes are GREEN; select-s1 waits for Task B5 and
+# mutex-chain for Task B4.
+# Not in VERIFY_ALL_DEPS until Task B5 turns its last shape GREEN.
 park-lost-wake-probe: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh
 
 # Teeth: a value fault and a hang each turn the gate red, and the
-# pingpong-unbuf control at GOMAXPROCS=4 stays green.
-# Not in VERIFY_ALL_DEPS until Task B2 turns park-lost-wake-probe GREEN.
+# pingpong-unbuf control at GOMAXPROCS=4 stays green. Since Task B2 the
+# EARLY_UNLOCK and LOST_WAKE runtime mutants (scripts/park_mutant.sh) each turn
+# pingpong-unbuf and fanin-unbuf red, and a comment-only control stays green.
+# Not in VERIFY_ALL_DEPS until Task B5 turns park-lost-wake-probe GREEN.
 park-lost-wake-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh --self-test
 
 # 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
-# goo_sched_block_begin's main-thread branch and spawns no goroutine, so
+# the main instant check (sched_main_instant_check) and spawns no goroutine, so
 # nothing in the tree read GOO_DEADLOCK_POLL_STREAK or the `all_asleep`
 # conjunction until this gate. Two goroutines park for ever; main polls; the
 # process must leave through goo_deadlock_abort with exit 2.
@@ -3394,6 +3399,8 @@ VERIFY_ALL_DEPS := \
     fanin-stress \
     false-deadlock-probe \
     false-deadlock-selftest \
+    park-starvation-probe \
+    park-starvation-selftest \
     sim-false-deadlock-probe \
     sim-false-deadlock-selftest \
     sim-sched-test \

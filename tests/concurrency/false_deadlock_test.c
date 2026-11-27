@@ -1,8 +1,8 @@
 // false-deadlock-probe: the deadlock detector must NOT abort a live program.
 //
 // WHAT THIS PINS. Before 2026-09-02 a goroutine counted as blocked from
-// goo_sched_block_begin until it returned from pthread_cond_wait AND ran
-// goo_sched_block_end. The interval between the wake and that return is
+// its registration until it returned from pthread_cond_wait AND unregistered
+// itself. The interval between the wake and that return is
 // scheduler latency: the OS owes no bound on it. So for EVERY finite poll
 // threshold there is a live program the detector aborts, which is what the
 // SPIN model in tests/models/ proves (tests/models/README.md, "The C-level
@@ -12,9 +12,9 @@
 //
 // HOW THE WINDOW IS FORCED OPEN, deterministically, on the rendezvous path:
 //
-//   1. The receiver goroutine parks on not_empty      -> blocked = 1 of 2.
+//   1. The receiver goroutine parks on recv_waiters   -> blocked = 1 of 2.
 //   2. The sender sleeps 1 ms, so step 1 always wins the race. It then parks
-//      the value, wakes not_empty, and parks itself on not_full waiting for
+//      the value, wakes recv_waiters, and parks itself on send_waiters waiting for
 //      the value to be consumed        -> blocked = 2 of 2, ready queue empty.
 //   3. main, inside goo_scheduler_wait, now reads
 //      blocked_goroutines == num_goroutines with nothing runnable. Under the
@@ -23,9 +23,12 @@
 //      the receiver before it broadcast, so the count never reaches 2.
 //   4. GOO_TEST_WAKE_DELAY_NS holds step 3 open for as long as the test asks.
 //
-// THE HOOK. goo_sched_block_end sleeps GOO_TEST_WAKE_DELAY_NS nanoseconds
-// before it does anything else, when that variable is set and non-zero. That
-// is exactly the wake-to-unregister interval, made long enough to measure.
+// THE HOOK. Since goroutine parking (Task B2) the worker sleeps
+// GOO_TEST_WAKE_DELAY_NS nanoseconds after it pops a goroutine from the ready
+// queue and before it swaps in, when that variable is set and non-zero. That
+// is the interval between the wake and the run: the woken goroutine is out of
+// the blocked set and out of the ready queue, the window the old accounting
+// mis-read, made long enough to measure.
 // The production build REFUSES to run without it: with no delay the window is
 // microseconds wide and a green result would mean nothing. The simulator build
 // (GOO_SIM_BUILD) runs without it, because seeded preemption opens the window.
@@ -50,7 +53,7 @@
 static goo_channel_t* g_ch;
 static atomic_long g_sum;
 
-// Long enough that the receiver is always parked on not_empty before the
+// Long enough that the receiver is always parked on recv_waiters before the
 // sender parks the value; far shorter than the wake delay, so it never
 // dominates the run.
 //
@@ -65,7 +68,7 @@ static void nap_ms(long ms) {
 static void sender(void* arg) {
     (void)arg;
     for (int i = 1; i <= HANDOVERS; i++) {
-        nap_ms(1);            // let the receiver reach cond_wait first
+        nap_ms(1);            // let the receiver park first
         int v = i;
         goo_chan_send(g_ch, &v);
     }

@@ -35,12 +35,21 @@ void     goo_platform_sleep_ns(uint64_t ns);
 
 /* The per-worker state that concurrency.c kept in four _Thread_local
  * variables. One real thread per worker in production; one coroutine per
- * worker in the simulator, each with its own copy. */
+ * worker in the simulator, each with its own copy (zeroed at spawn).
+ *
+ * reap, requeue and park_unlock are the three EXCLUSIVE dispositions of a
+ * goroutine that swaps back to its worker: it exited, it yielded, or it
+ * parked. park_unlock is the wait-list lock that the WORKER releases after
+ * the swap saved the goroutine's context (the deferred unlock, design 4a).
+ * parker is the condvar on which this OS thread waits when it is not a
+ * goroutine (main, a C test thread); its cond is made at the first wait. */
 typedef struct goo_worker_tls {
     ucontext_t       sched_ctx;
     goo_goroutine_t* current;
     goo_goroutine_t* reap;
     goo_goroutine_t* requeue;
+    goo_mutex_t*     park_unlock;
+    goo_tparker_t    parker;
 } goo_worker_tls_t;
 goo_worker_tls_t* goo_os_tls(void);
 #endif

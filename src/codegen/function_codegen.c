@@ -1952,7 +1952,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         // side effects must synchronize (channels, and sync.WaitGroup once
         // P4.7 lands), as in Go. goo_scheduler_wait stays in the runtime
         // for the C stress tests; the deadlock detector's in-main path
-        // (goo_sched_block_begin) is independent of it and still active.
+        // (sched_main_instant_check) is independent of it and still active.
         //
         // Run any registered defers (LIFO) on the fall-off-the-end exit path.
         codegen_emit_deferred_calls(codegen, checker);

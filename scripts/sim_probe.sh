@@ -394,9 +394,9 @@ self_test() {
     build_program false_deadlock_test "$W/make.log"
     build_program sim_invariant_test "$W/make.log"
 
-    sed 's|^void goo_sched_wake_waiters(goo_goroutine_t\*\* waiters) {|void goo_sched_wake_waiters(goo_goroutine_t** waiters) { (void)waiters; return;|' \
+    sed 's|^void goo_sched_wake_waiters(goo_waitq_t\* q) {|void goo_sched_wake_waiters(goo_waitq_t* q) { (void)q; return;|' \
         "$SCHED_SRC" > "$W/concurrency.c"
-    [ "$(grep -c '(void)waiters; return;' "$W/concurrency.c")" -eq 1 ] || {
+    [ "$(grep -c '(void)q; return;' "$W/concurrency.c")" -eq 1 ] || {
         echo "  SELF-TEST BROKEN -- goo_sched_wake_waiters' signature in $SCHED_SRC no longer matches the sed"
         exit 2; }
     [ "$before_sched" = "$(sha256sum "$SCHED_SRC" | cut -d' ' -f1)" ] || {

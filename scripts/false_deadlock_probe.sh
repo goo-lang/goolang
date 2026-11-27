@@ -129,13 +129,14 @@ if [ "${1:-}" = "--self-test" ]; then
     SELF="$PROBE --self-test"
     before_sched="$(sha256sum "$SCHED_SRC" | cut -d' ' -f1)"
 
-    # Mutant 1: the wake site stops unregistering. Everything else, including
-    # goo_sched_block_end's own unregister, is untouched — so the count is
-    # released when the woken goroutine is next scheduled, which is exactly the
-    # protocol this gate was written against.
-    sed 's|^void goo_sched_wake_waiters(goo_goroutine_t\*\* waiters) {|void goo_sched_wake_waiters(goo_goroutine_t** waiters) { (void)waiters; return;|' \
+    # Mutant 1: the wake site stops unregistering AND stops waking. Since
+    # goroutine parking (Task B2) the wake site is the only path that makes a
+    # parked goroutine ready, so both goroutines stay parked and counted, and
+    # the detector must abort. The mutant keeps its old job: a wake site that
+    # unregisters nobody must turn the probe red.
+    sed 's|^void goo_sched_wake_waiters(goo_waitq_t\* q) {|void goo_sched_wake_waiters(goo_waitq_t* q) { (void)q; return;|' \
         "$SCHED_SRC" > "$WORK/sched_mutant.c"
-    if [ "$(grep -c '(void)waiters; return;' "$WORK/sched_mutant.c")" -ne 1 ]; then
+    if [ "$(grep -c '(void)q; return;' "$WORK/sched_mutant.c")" -ne 1 ]; then
         echo "  SELF-TEST BROKEN — goo_sched_wake_waiters' signature in"
         echo "  $SCHED_SRC no longer matches, so mutant 1 changes nothing."
         exit 1
