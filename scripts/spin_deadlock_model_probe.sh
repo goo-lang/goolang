@@ -282,8 +282,27 @@ run_gate() {
 	r=$?
 	[ "$r" -ne 0 ] && overall=$r
 
+	# FIX=2 with foreign blocking calls and the two-condvar worker pool
+	# (goroutine parking plan, Task B7, ruling 2): goroutine 0 makes two
+	# foreign calls, so tokens go free, spares start, wait and retire.
+	for n in 2 3 4; do
+		for w in 1 2; do
+			fix2_row pass "FIX=2 FOREIGN=2 K=1 N=$n W=$w" "" "-DW=$w -DFOREIGN=2" "$n" 1 1 2
+			r=$?
+			[ "$r" -ne 0 ] && overall=$r
+		done
+	done
+
+	fix2_row pass "FIX=2 FOREIGN=2 DETECTOR=0 N=4 W=1 (liveness)" "" '-DW=1 -DFOREIGN=2' 4 1 0 2
+	r=$?
+	[ "$r" -ne 0 ] && overall=$r
+
+	fix2_row fail "FIX=2 ONE_COND FOREIGN=2 N=2 W=1" "invalid end state" '-DW=1 -DFOREIGN=2 -DONE_COND=1' 2 1 0 2
+	r=$?
+	[ "$r" -ne 0 ] && overall=$r
+
 	if [ "$overall" -eq 0 ]; then
-		echo "$PROBE: PASS ($MODEL_REL, FIX=1 K=1 N=2,3,4 0 errors full search; FIX=0 N=2 K=1 fails rd; FIX=2 K=1 N=2,3,4 W=1,2 0 errors full search; FIX=2 DETECTOR=0 N=4 W=1 live; FIX=2 HOLD_WORKER N=4 W=1, LOST_WAKE N=2 W=2 and WAKE_NO_PUSH N=2 W=1 fail on an invalid end state; FIX=2 EARLY_UNLOCK N=2 W=2 fails parked_at_wake; $SPIN_VERSION)"
+		echo "$PROBE: PASS ($MODEL_REL, FIX=1 K=1 N=2,3,4 0 errors full search; FIX=0 N=2 K=1 fails rd; FIX=2 K=1 N=2,3,4 W=1,2 0 errors full search; FIX=2 DETECTOR=0 N=4 W=1 live; FIX=2 HOLD_WORKER N=4 W=1, LOST_WAKE N=2 W=2 and WAKE_NO_PUSH N=2 W=1 fail on an invalid end state; FIX=2 EARLY_UNLOCK N=2 W=2 fails parked_at_wake; FIX=2 FOREIGN=2 K=1 N=2,3,4 W=1,2 0 errors full search; FIX=2 FOREIGN=2 DETECTOR=0 N=4 W=1 live; FIX=2 ONE_COND FOREIGN=2 N=2 W=1 fails on an invalid end state; $SPIN_VERSION)"
 		return 0
 	fi
 
@@ -296,7 +315,7 @@ run_gate() {
 }
 
 # ---------------------------------------------------------------------------
-# --self-test: four checks, none of which trust the row logic above until
+# --self-test: five checks, none of which trust the row logic above until
 # it has shown it can go red as well as green.
 #
 #   (a) a mutant: MODEL_DEFS='-DDOUBLE_DEC=1' at N=2 K=1 through check_pass,
@@ -318,6 +337,10 @@ run_gate() {
 #       pan reports an invalid end state. A probe that cannot see a FIX=2
 #       mutant through check_pass is blind to every FIX=2 row. As in (a), the
 #       defines must first show in the runner's defs= field.
+#   (e) the worker-pool mutant of Task B7: MODEL_DEFS='-DW=1 -DFOREIGN=2
+#       -DONE_COND=1' at N=2 K=1 DETECTOR=0 through check_pass must return 1.
+#       With one condvar, a kick wakes a spare that has no token, while a
+#       worker with a token sleeps beside a non-empty ready queue.
 # ---------------------------------------------------------------------------
 self_test() {
 	local SELF="$PROBE --self-test"
@@ -367,6 +390,21 @@ self_test() {
 		bad_self=1
 	else
 		echo "    ok: the WAKE_NO_PUSH=1 define reached the runner (defs= shows it), and check_pass returned 1"
+	fi
+
+	# (e) Task B7: the worker-pool mutant must be visible through check_pass
+	# too, or the FOREIGN rows could pass with a kick that the model ignores.
+	echo "  -- (e) FIX=2 mutant MODEL_DEFS='-DW=1 -DFOREIGN=2 -DONE_COND=1' at N=2 K=1 DETECTOR=0, through check_pass"
+	MODEL_DEFS='-DW=1 -DFOREIGN=2 -DONE_COND=1' check_pass "FIX=2 DETECTOR=0 N=2 W=1 FOREIGN=2 (mutant ONE_COND=1)" 2 1 0 2
+	local onecond_rc=$?
+	if ! printf '%s\n' "$ROW_VERDICT_LINE" | grep -q -- "-DONE_COND=1"; then
+		echo "$SELF: FAIL (the runner's defs= field never shows -DONE_COND=1 -- the mutation did not reach it)"
+		bad_self=1
+	elif [ "$onecond_rc" -ne 1 ]; then
+		echo "$SELF: FAIL (MODEL_DEFS='-DW=1 -DFOREIGN=2 -DONE_COND=1' returned $onecond_rc from check_pass, want 1)"
+		bad_self=1
+	else
+		echo "    ok: the ONE_COND=1 define reached the runner (defs= shows it), and check_pass returned 1"
 	fi
 
 	if [ "$bad_self" -ne 0 ]; then

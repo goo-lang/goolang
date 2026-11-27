@@ -89,6 +89,25 @@
  *                   Expected at W < N: invalid end state (DETECTOR=0), the
  *                   measured starvation, by name.
  *
+ * The worker pool under FIX=2 (Task B7, ruling 2 of the parking plan). The
+ * workers are counters, because they are symmetric and every worker step is
+ * one scheduler-mutex section: w_free (a token, awake, no goroutine), w_idle
+ * (a token, asleep on idle_cond), w_spare (no token, asleep on token_cond),
+ * w_spare_up (no token, awake), and tokens_free (tokens that no worker holds).
+ * A goroutine leaves G_READY only on a w_free worker. kick() is the one wake
+ * rule of the C with TWO condvars: after each push, wake an idle worker if one
+ * sleeps; else, if a token is free, wake a spare or start one. It asserts I-H.
+ * The process Pool takes the worker steps: sleep on an empty queue, take a
+ * free token, wait for one, or retire past GOO_SPARE_IDLE_NS.
+ *   FOREIGN    n  goroutine 0 makes n foreign blocking calls
+ *                 (goo_sched_enter_blocking / goo_sched_exit_blocking), one
+ *                 before each of its first n channel operations. Default 0.
+ *   ONE_COND   1  TEETH mutant: idle and spare workers share ONE condvar, and
+ *                 a signal wakes a spare first (POSIX lets it wake any
+ *                 waiter). The spare finds no token and waits again, while
+ *                 a worker with a token sleeps beside a non-empty queue.
+ *                 Needs FOREIGN. Expected: invalid end state (DETECTOR=0).
+ *
  * Under FIX=2 with DETECTOR=0, Main is ONE blocking guard (every goroutine
  * done and the ready queue empty) instead of a poll loop. A polling Main never
  * stops, so a stuck program would be a cycle and never an invalid end state.
@@ -165,6 +184,14 @@
 #define HOLD_WORKER 0
 #endif
 
+#ifndef FOREIGN
+#define FOREIGN 0
+#endif
+
+#ifndef ONE_COND
+#define ONE_COND 0
+#endif
+
 /* A define that the selected protocol does not read would give a row that
  * names a mutant and tests none, so each such pairing is a build failure. */
 #if FIX == 2
@@ -180,9 +207,15 @@
 #if BCAST_ONE
 #error "BCAST_ONE is a FIX=1 mutant: FIX=2 has no cond_broadcast"
 #endif
+#if ONE_COND && !FOREIGN
+#error "ONE_COND needs FOREIGN: without a foreign call no worker waits for a token"
+#endif
 #else
 #if LOST_WAKE || EARLY_UNLOCK || WAKE_NO_PUSH || HOLD_WORKER
 #error "LOST_WAKE, EARLY_UNLOCK, WAKE_NO_PUSH and HOLD_WORKER are FIX=2 mutants"
+#endif
+#if FOREIGN || ONE_COND
+#error "FOREIGN and ONE_COND are FIX=2 parameters"
 #endif
 #endif
 
@@ -233,9 +266,21 @@ bit counted[N];
  * parked_at_wake is scratch for the wake-time assertion, named so that pan
  * prints "assertion violated parked_at_wake"; it is reset to 0 in the same
  * step, so the state vector carries no residue. */
-byte tokens = W;
 bit  linked[N];
 bit  parked_at_wake = 0;
+/* The worker pool (see the header). At init the runtime starts W workers and
+ * each one takes a token, so every token is held and every worker is free.
+ * MAXT is GOO_MAX_THREADS for the model: one spare for each foreign call is
+ * the most that can exist, so the bound is never the reason a row passes. */
+#define MAXT (W + FOREIGN)
+byte tokens_free = 0;
+byte w_free = W;
+byte w_idle = 0;
+byte w_spare = 0;
+byte w_spare_up = 0;
+byte nthreads = W;
+byte nblocking = 0;
+bit  sg_k = 0;          /* scratch for kick(): 1 = a worker was woken or started */
 #endif
 
 /* scratch for the condvar inlines; always reset to 0 so the state vector
@@ -497,6 +542,34 @@ inline cond_wait_park() {
  * waker can find a node only while it holds the channel mutex, and the waiter
  * releases that mutex only in the park step, so every linked waiter must be
  * G_WAITING here. parked_at_wake is that claim. */
+/* sched_kick_locked with the two-condvar rule. The caller holds the
+ * scheduler mutex, after a push to the ready queue or a token release. */
+inline kick() {
+    if
+#if ONE_COND
+    /* TEETH mutant: one condvar for both kinds of waiter, and the signal
+     * reaches a spare first. */
+    :: readyq > 0 && (w_spare > 0 || w_idle > 0) ->
+         if
+         :: w_spare > 0 -> w_spare--; w_spare_up++
+         :: else -> w_idle--; w_free++
+         fi;
+         sg_k = 1
+#else
+    :: readyq > 0 && w_idle > 0 -> w_idle--; w_free++; sg_k = 1
+    :: readyq > 0 && w_idle == 0 && tokens_free > 0 && w_spare > 0 ->
+         w_spare--; w_spare_up++; sg_k = 1
+#endif
+    :: readyq > 0 && w_idle == 0 && w_spare == 0 && tokens_free > 0 && nthreads < MAXT ->
+         nthreads++; w_spare_up++; sg_k = 1
+    :: else -> skip
+    fi;
+    /* I-H: a ready goroutine and a free token mean that a worker was woken
+     * or started, or that the thread bound is reached. */
+    assert(!(readyq > 0 && tokens_free > 0) || sg_k == 1 || nthreads == MAXT);
+    sg_k = 0
+}
+
 inline wake_all(cv) {
     d_step {
         schmx == 0 -> schmx = 1;
@@ -517,6 +590,7 @@ inline wake_all(cv) {
 #if !WAKE_NO_PUSH
                   ; readyq++
 #endif
+                  ; kick()
              :: else -> skip
              fi;
              sg_i++
@@ -558,8 +632,7 @@ inline park() {
     atomic { schmx == 0 -> schmx = 1;
              register_self();
              gstate[_pid] = G_WAITING;
-             assert(tokens < W);
-             tokens++;
+             w_free++;
              schmx = 0 }
 #elif HOLD_WORKER
     /* TEETH mutant: the waiter keeps its token, so it keeps its worker. */
@@ -572,8 +645,7 @@ inline park() {
     atomic { schmx == 0 -> schmx = 1;
              register_self();
              gstate[_pid] = G_WAITING;
-             assert(tokens < W);
-             tokens++;
+             w_free++;          /* the worker, with its token, is free again */
              schmx = 0;
              unlock(chmx) }
 #endif
@@ -584,10 +656,10 @@ inline park() {
  * makes WAKE_NO_PUSH visible: a G_READY goroutine that nobody pushed cannot
  * be popped. prog_exit (exit(2)) lets a waiter leave with no token. */
 inline take_token() {
-    atomic { schmx == 0 && ((readyq > 0 && tokens > 0) || prog_exit) ->
+    atomic { schmx == 0 && ((readyq > 0 && w_free > 0) || prog_exit) ->
              schmx = 1;
              if
-             :: !prog_exit -> readyq--; tokens--
+             :: !prog_exit -> readyq--; w_free--
              :: else -> skip
              fi;
              schmx = 0 };
@@ -640,6 +712,36 @@ inline park_wait(cv) {
     block_end();
     gstate[_pid] = G_RUNNING
 }
+
+/* A foreign blocking call between goo_sched_enter_blocking and
+ * goo_sched_exit_blocking (spec 4c). The enter gives the token back and
+ * kicks; the call itself touches no runtime state; the exit takes a free
+ * token, or requeues the goroutine and makes its thread a spare without a
+ * token. The goroutine holds no lock across the call and is not counted. */
+inline foreign_call() {
+    d_step { schmx == 0 -> schmx = 1;
+             tokens_free++;
+             nblocking++;
+             kick();
+             schmx = 0 };
+    skip;   /* the call */
+    atomic { schmx == 0 -> schmx = 1;
+             assert(nblocking > 0);
+             nblocking--;
+             if
+             :: tokens_free > 0 -> tokens_free--; requeued = 0
+             :: else -> gstate[_pid] = G_READY; readyq++; kick(); w_spare_up++; requeued = 1
+             fi;
+             schmx = 0 };
+    if
+    :: requeued ->
+         requeued = 0;
+         take_token();
+         gstate[_pid] = G_RUNNING
+    :: else -> skip
+    fi
+}
+
 #endif
 
 /* ---- the channel, buffered path (ch->capacity > 0), no close ---- */
@@ -710,6 +812,9 @@ inline do_recv() {
 active [N] proctype Goroutine()
 {
     byte ops = 0;
+#if FIX == 2
+    bit requeued = 0;
+#endif
 
     assert(_pid < N);       /* instrument check: the pid is the goroutine index */
 
@@ -725,6 +830,12 @@ active [N] proctype Goroutine()
 
     do
     :: ops < OPS ->
+#if FIX == 2 && FOREIGN
+         if
+         :: _pid == 0 && ops < FOREIGN -> foreign_call()
+         :: else -> skip
+         fi;
+#endif
          if
          :: (_pid % 2) == 0 -> do_send()
          :: else -> do_recv()
@@ -739,8 +850,7 @@ active [N] proctype Goroutine()
     /* FIX=2: the exit gives the token back in the same section. */
     atomic { schmx == 0 -> schmx = 1;
              nlive--;
-             assert(tokens < W);
-             tokens++;
+             w_free++;
              schmx = 0 };
 #else
     atomic { schmx == 0 -> schmx = 1; nlive--; schmx = 0 };
@@ -802,7 +912,8 @@ active proctype Main()
      * executable transition, and pan reports an invalid end state. At that
      * point every token is back in the pool and nobody is counted. */
     atomic { schmx == 0 && nlive == 0 && readyq == 0 -> skip };
-    assert(nblocked == 0 && tokens == W);
+    assert(nblocked == 0 && nblocking == 0);
+    assert(tokens_free + w_free + w_idle == W);
 #else
     do
     ::  /* one poll. The 0.5 ms sleep is not modelled: time is not in the
@@ -817,7 +928,7 @@ active proctype Main()
             assert(chan_len <= CAP);
             assert(readyq <= N);
 #if FIX == 2
-            assert(tokens <= W);
+            assert(tokens_free <= W);
 #endif
             schmx = 0
         };
@@ -850,3 +961,22 @@ active proctype Main()
 stopped:
     skip
 }
+
+#if FIX == 2
+/* After Main, so that the goroutines keep pids 0..N-1 and Main keeps pid N. */
+/* The worker steps, one scheduler-mutex section each. */
+active proctype Pool()
+{
+end_pool:
+    do
+    :: atomic { schmx == 0 && w_free > 0 && readyq == 0 && !prog_exit ->
+                w_free--; w_idle++ }                 /* idle wait on idle_cond */
+    :: atomic { schmx == 0 && w_spare_up > 0 && tokens_free > 0 ->
+                w_spare_up--; tokens_free--; w_free++ }   /* take a free token */
+    :: atomic { schmx == 0 && w_spare_up > 0 && tokens_free == 0 ->
+                w_spare_up--; w_spare++ }            /* wait on token_cond */
+    :: atomic { schmx == 0 && w_spare > 0 && nthreads > W ->
+                w_spare--; nthreads-- }              /* retire past GOO_SPARE_IDLE_NS */
+    od
+}
+#endif

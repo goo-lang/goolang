@@ -1122,11 +1122,13 @@ Input: `docs/superpowers/specs/2026-11-25-goroutine-parking-design.md`, section
 `nblocked`, the broadcast, and `block_end`'s `assert(counted[_pid] == 0)` — and
 changes the wait and the worker:
 
-1. **A pool of `W` run tokens.** `tokens` starts at `W`. A goroutine must take
-   one to leave `G_READY`: `readyq--` and `tokens--` happen in one
-   scheduler-mutex step whose guard is `readyq > 0 && tokens > 0`. It gives the
-   token back when it parks and when it exits (`nlive--` and `tokens++` in one
-   step). Under `FIX` 0 and 1 every goroutine can run at any time (item 4 of
+1. **A pool of `W` run tokens, held by workers.** Since Task B7 the workers
+   are counters (see "The worker pool and the two condvars"): `w_free` workers
+   hold a token and look for work, and a goroutine must find one to leave
+   `G_READY`: `readyq--` and `w_free--` happen in one scheduler-mutex step
+   whose guard is `readyq > 0 && w_free > 0`. The worker is free again when the
+   goroutine parks and when it exits (`nlive--` and `w_free++` in one step).
+   Before B7 the pool was one counter, `tokens`, with the same guard. Under `FIX` 0 and 1 every goroutine can run at any time (item 4 of
    "What it abstracts away"), and that abstraction hides the starvation that
    parking exists to remove, so `FIX=2` has to model the pool.
 2. **A waiter list.** `linked[i]` is goroutine `i`'s node on the list of
@@ -1151,11 +1153,12 @@ changes the wait and the worker:
    "not waiting".
 6. **Main with the detector off is one blocking guard**,
    `atomic { schmx == 0 && nlive == 0 && readyq == 0 -> skip }`, followed by
-   `assert(nblocked == 0 && tokens == W)`. A polling Main never stops, so a
+   `assert(nblocked == 0 && nblocking == 0)` and
+   `assert(tokens_free + w_free + w_idle == W)` (every token is back). A polling Main never stops, so a
    stuck program is a cycle, and pan reports an invalid end state only when no
    process can move. With a blocking Main a stuck goroutine leaves the system
    with no executable transition. With the detector on, Main polls as before,
-   and the poll also asserts `tokens <= W`.
+   and the poll also asserts `tokens_free <= W`.
 
 Rulings 1 to 3 hold: every wake walks the whole list, the list names each
 waiter, and the abort point is the one `FIX=1` uses.
@@ -1247,6 +1250,55 @@ only token through the gap, so no waker can run in it, and both mutants pass
 `WAKE_NO_PUSH` through `check_pass` and requires a red result, so the probe is
 not blind to a `FIX=2` mutant.
 
+### The worker pool and the two condvars (Task B7, ruling 2)
+
+Ruling 2 of the parking plan accepted two condvars for the worker pool on one
+condition: the model follows the two-condvar rule for a kick and a token
+release, and every mutant row above still fails. So B7 changed the pool:
+
+- **The workers are counters**, because they are symmetric and each worker
+  step is one scheduler-mutex section: `w_free` (a token, awake, no
+  goroutine), `w_idle` (a token, asleep on `idle_cond`), `w_spare` (no token,
+  asleep on `token_cond`), `w_spare_up` (no token, awake), `tokens_free`
+  (tokens that no worker holds), `nthreads` and `nblocking`. The process
+  `Pool` takes the worker steps: sleep on an empty queue, take a free token,
+  wait for one, and retire while `nthreads > W` (the `GOO_SPARE_IDLE_NS`
+  timeout, as a choice).
+- **`kick()` is the one wake rule of the C** after each push in `wake_all` and
+  after the token release of an enter: wake an idle worker if one sleeps;
+  else, if a token is free, wake a spare or start one. It asserts I-H.
+- **`FOREIGN=n`**: goroutine 0 makes n foreign calls. The enter gives the
+  token back and kicks. The exit takes a free token, or requeues the goroutine
+  and makes its thread a spare without a token.
+- **The new tooth, `ONE_COND=1`**: idle and spare workers share one condvar,
+  and the signal reaches a spare first (POSIX lets a signal wake any waiter).
+  At N = 2 W = 1 `FOREIGN=2` `DETECTOR=0` pan reports `invalid end state` (692
+  states). The trail ends with `readyq = 1`, `w_idle = 1`, `w_free = 0`,
+  `tokens_free = 0`: a ready goroutine beside a sleeping worker that holds the
+  only token. That is the defect that plan Question 2 names, and the reason
+  for the second condvar.
+
+Measured 2026-11-27, Spin 6.5.2, `cc (GCC) 16.2.1`, `-O2 -DSAFETY`:
+
+| row | N | W | `DETECTOR` | verdict | states | wall |
+|---|---|---|---|---|---|---|
+| `FOREIGN=2` | 2 | 1 | 1 | PASS | 10849 | 0.08 s |
+| `FOREIGN=2` | 2 | 2 | 1 | PASS | 30269 | 0.09 s |
+| `FOREIGN=2` | 3 | 1 | 1 | PASS | 95795 | 0.10 s |
+| `FOREIGN=2` | 3 | 2 | 1 | PASS | 463128 | 0.22 s |
+| `FOREIGN=2` | 4 | 1 | 1 | PASS | 1281537 | 0.50 s |
+| `FOREIGN=2` | 4 | 2 | 1 | PASS | 8341486 | 3.20 s |
+| `FOREIGN=2` liveness | 4 | 1 | 0 | PASS, 0 invalid end states | 455473 | 0.24 s |
+| `FOREIGN=2 ONE_COND=1` | 2 | 1 | 0 | FAIL, `invalid end state` | 692 | 0.08 s |
+
+The eleven rows of the table above keep their verdicts and their pan text
+with the worker counters. Their state counts moved a little (for example
+N = 4 W = 2: 997696 to 1000904; `EARLY_UNLOCK`: 747 to 896; `LOST_WAKE`: 163
+to 195), because the free workers are now explicit. The `FIX=0` and `FIX=1`
+rows did not move by one state. The whole gate takes 46 s, its self-test 40 s;
+self-test part (e) runs `ONE_COND` through `check_pass` and requires a red
+result.
+
 ### Instrument checks
 
 - The `FIX=0` and `FIX=1` token streams and gate rows did not move (see "One
@@ -1263,10 +1315,12 @@ not blind to a `FIX=2` mutant.
 
 ### What this does NOT say
 
-- **The handoff for foreign blocking calls (spec 4c) is outside the model**:
-  spare threads, `goo_sched_enter_blocking` and `goo_sched_exit_blocking`, the
-  `GOO_MAX_THREADS` bound, and the two condvars (`idle_cond`, `token_cond`) of
-  Task B7. Task B7 must extend this model for its two-condvar rule.
+- **The handoff is in the model since Task B7, with three limits.** The
+  thread bound `GOO_MAX_THREADS` and its A4 stop are not (`MAXT` is `W +
+  FOREIGN`, which no run reaches). The signal counts of the C
+  (`idle_signals`, `spare_signals`) are abstracted: a kick here moves a
+  waiter to awake at once, which is what those counts implement. And the
+  retire timeout is a free choice, not a time.
 - **The timer thread is outside the model**: `time.Sleep`, `time.After`, and
   the select poll under S1. A sleeper is not counted in the C; the model has
   no sleeper.

@@ -70,14 +70,16 @@
 # that succeeds and replays identically keeps no trace, as a pass does.
 #
 # FAULTS are off unless a flag turns one on. --fault-thread-create makes the
-# seam fail one thread create in sixteen with EAGAIN. Its one target is
-# goo_scheduler_init, which asserts that the create returned non-NULL, so the
-# process stops there on SIGABRT -- a planned stop, as in Go, and not a runtime
-# defect. With that flag on, and only then, that exact assertion reads
+# seam fail one thread create in sixteen with EAGAIN. Since Task B7 of the
+# goroutine parking plan, every worker and timer thread starts through one
+# check that prints "fatal error: runtime: failed to create new OS thread"
+# and exits 2 -- a planned stop, as in Go, and not a runtime defect. (Before
+# B7 it was a GOO_ASSERT in goo_scheduler_init that stopped on SIGABRT.) With
+# that flag on, and only then, exit 2 with stderr exactly that one line reads
 # expected-eagain-stop and does not fail the run.
 #
 # PROBE EXIT: 0 every seed passed (or, with --fault-thread-create, stopped at
-# the expected assertion); 1 a seed failed; 14 a replay differed; 2 a tool
+# the expected message); 1 a seed failed; 14 a replay differed; 2 a tool
 # failure (bad usage, a build that failed, a self-test pipeline that broke).
 #
 # TEETH. --self-test proves the probe can go red, three ways:
@@ -121,9 +123,8 @@ SIM_MAIN_OBJ="build/sim/sim_main.o"
 # The flags the Makefile compiles a runtime object with, plus src/runtime for
 # platform.h, because the mutant compiles from a copy outside that directory.
 RT_CFLAGS="-std=c23 -g -D_GNU_SOURCE -I. -Iinclude -Isrc/runtime -include include/xalloc.h -include include/goo_assert.h"
-# The two lines GOO_ASSERT prints when goo_scheduler_init sees a NULL thread.
-EAGAIN_ASSERT_LINE="goo: ASSERT FAILED: g_scheduler->os_threads[i] != NULL"
-EAGAIN_WHERE_RE="^  at src/runtime/concurrency\.c:[0-9]+ in goo_scheduler_init\(\)$"
+# The one line the runtime prints when goo_thread_create returns NULL.
+EAGAIN_STOP_LINE="fatal error: runtime: failed to create new OS thread"
 
 FAULT_SPURIOUS=0
 FAULT_THREAD_CREATE=0
@@ -199,10 +200,10 @@ ambient_label() {
 }
 
 # $1 exit code, $2 err file. Sets VERDICT, with the planned EAGAIN stop named
-# only when its fault is on and its assertion is the one that fired.
+# only when its fault is on and its message is the whole of stderr.
 classify() {
-    if [ "$FAULT_THREAD_CREATE" = 1 ] && [ "$1" -eq 134 ] \
-        && grep -qxF -- "$EAGAIN_ASSERT_LINE" "$2" && grep -qE -- "$EAGAIN_WHERE_RE" "$2"; then
+    if [ "$FAULT_THREAD_CREATE" = 1 ] && [ "$1" -eq 2 ] \
+        && printf '%s\n' "$EAGAIN_STOP_LINE" | cmp -s - "$2"; then
         VERDICT=expected-eagain-stop
         return
     fi

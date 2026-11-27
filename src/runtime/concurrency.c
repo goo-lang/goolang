@@ -43,6 +43,28 @@
 // Maximum number of OS threads in scheduler
 #define GOO_MAX_OS_THREADS 16
 
+// RUN TOKENS AND THE HANDOFF (design 4c). GOO_MAX_OS_THREADS clamps GOMAXPROCS,
+// so it clamps the tokens. GOO_MAX_THREADS bounds all worker threads, spares
+// included: GOO_MAX_OS_THREADS + 2 * FAR_MAX_SOCKETS = 16 + 128. The timer
+// thread is not in that count. A worker without a token that waits longer than
+// GOO_SPARE_IDLE_NS, while more workers exist than tokens, retires.
+#define GOO_MAX_THREADS 144
+#define GOO_SPARE_IDLE_NS 100000000ULL
+
+#ifdef GOO_PLATFORM_UNIX
+// The worker slot table: one entry for each worker thread that exists. The
+// scheduler mutex guards it. The creator of a worker stores the handle while
+// it holds that mutex, so the new thread cannot read its slot first. A spare
+// that retires frees its slot and detaches itself, so goo_scheduler_shutdown
+// joins only the ATTACHED slots.
+enum { GOO_SLOT_FREE = 0, GOO_SLOT_ATTACHED = 1 };
+typedef struct goo_worker_slot {
+    goo_thread_t* handle;
+    int           state;
+} goo_worker_slot_t;
+static goo_worker_slot_t g_worker_slots[GOO_MAX_THREADS];
+#endif
+
 // Structure definitions are now in runtime.h
 
 // Global scheduler instance
@@ -78,8 +100,12 @@ static goo_mutex_t* g_park_forever_lock = NULL;
 // Forward declarations
 static void* scheduler_main_loop(void* arg);
 static void goroutine_wrapper(void);
-static goo_goroutine_t* scheduler_get_next_goroutine(void);
+static goo_goroutine_t* scheduler_get_next_goroutine(goo_worker_tls_t* tls, goo_thread_t** detach_me);
 static void sched_kick_locked(void);
+#ifdef GOO_PLATFORM_UNIX
+static void worker_start_locked(void);
+#endif
+static void sched_fatal(const char* msg) __attribute__((noreturn));
 static void scheduler_add_goroutine(goo_goroutine_t* goroutine);
 #ifdef GOO_PLATFORM_UNIX
 static void timer_init(void);
@@ -254,6 +280,10 @@ void goo_scheduler_init(int num_threads) {
     g_scheduler->next_channel_id = 1;
     g_scheduler->scheduler_mutex = goo_mutex_new();
     g_scheduler->idle_cond = goo_cond_new();
+    g_scheduler->token_cond = goo_cond_new();
+    // Every token is free at first, and each new worker takes one.
+    g_scheduler->gomaxprocs = num_threads;
+    g_scheduler->tokens_free = num_threads;
     g_park_forever_lock = goo_mutex_new();
     
 #ifdef GOO_PLATFORM_UNIX
@@ -263,14 +293,13 @@ void goo_scheduler_init(int num_threads) {
         goo_install_segv_handler();
     }
 
-    // Create OS threads for the scheduler
-    g_scheduler->os_threads = goo_alloc(sizeof(goo_thread_t*) * num_threads);
-
+    // The gomaxprocs workers. Each one takes a token when it starts.
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
     for (int i = 0; i < num_threads; i++) {
-        g_scheduler->os_threads[i] = goo_thread_create(scheduler_main_loop,
-                                                        (void*)(intptr_t)i);
-        GOO_ASSERT(g_scheduler->os_threads[i] != NULL);  // P10 rule 7: the return is checked
+        worker_start_locked();
     }
+    GOO_ASSERT(g_scheduler->nthreads == num_threads);
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
 #endif
 }
 
@@ -286,21 +315,40 @@ void goo_scheduler_shutdown(void) {
     
     // running changes and idle workers wake under the scheduler mutex, so a
     // worker that checked `running` under it cannot sleep past this store.
+    // The ATTACHED workers are collected in the same section. A spare that
+    // retired freed its slot and detached itself, so it is not joined. A
+    // worker that sees running == 0 returns and does not retire.
+#ifdef GOO_PLATFORM_UNIX
+    goo_thread_t* attached[GOO_MAX_THREADS];
+    int nattached = 0;
+#endif
     goo_mutex_lock(g_scheduler->scheduler_mutex);
     g_scheduler->running = 0;
     goo_cond_broadcast(g_scheduler->idle_cond);
+    goo_cond_broadcast(g_scheduler->token_cond);
+#ifdef GOO_PLATFORM_UNIX
+    for (int i = 0; i < GOO_MAX_THREADS; i++) {
+        if (g_worker_slots[i].state == GOO_SLOT_ATTACHED) {
+            GOO_ASSERT(g_worker_slots[i].handle != NULL);
+            attached[nattached] = g_worker_slots[i].handle;
+            nattached++;
+            g_worker_slots[i].handle = NULL;
+            g_worker_slots[i].state = GOO_SLOT_FREE;
+        }
+    }
+    GOO_ASSERT(nattached == g_scheduler->nthreads);
+#endif
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
     
 #ifdef GOO_PLATFORM_UNIX
-    // Wait for all OS threads to finish
-    for (int i = 0; i < g_scheduler->num_threads; i++) {
-        goo_thread_join(g_scheduler->os_threads[i]);
+    for (int i = 0; i < nattached; i++) {
+        goo_thread_join(attached[i]);
     }
-    goo_free(g_scheduler->os_threads);
 #endif
     
     goo_mutex_free(g_park_forever_lock);
     g_park_forever_lock = NULL;
+    goo_cond_free(g_scheduler->token_cond);
     goo_cond_free(g_scheduler->idle_cond);
     goo_mutex_free(g_scheduler->scheduler_mutex);
     goo_free(g_scheduler);
@@ -556,16 +604,94 @@ static int waitq_unlink(goo_waitq_t* q, goo_waiter_t* node) {
     return 0;
 }
 
-// The one wake rule (design 4c): every push to the ready queue wakes an idle
-// worker if one exists. The caller holds the scheduler mutex, and the push
-// happened under it, so the worker either sees the goroutine before it waits
-// or is on idle_cond already. Signalling a condvar takes no lock.
-static void sched_kick_locked(void) {
-    GOO_ASSERT(g_scheduler->nidle >= 0);
-    if (g_scheduler->nidle > 0) {
-        goo_cond_signal(g_scheduler->idle_cond);
-    }
+// Prints msg and ends the process with exit 2. The caller may hold the
+// scheduler mutex: exit takes no runtime lock, and the process is ending.
+static void sched_fatal(const char* msg) {
+    fprintf(stderr, "%s\n", msg);
+    fflush(stderr);
+    exit(2);
 }
+
+// THE ONE WAKE RULE (design 4c, with the two condvars of plan ruling 2). It
+// runs after every push to the ready queue and after every token release, with
+// the scheduler mutex held. Signalling a condvar takes no lock.
+//   - A goroutine is ready and a worker with a token sleeps: wake it.
+//   - Else, a goroutine is ready and a token is free: wake a worker that waits
+//     for a token, or start one. At the thread bound, stop with the A4
+//     message when no thread can take the token: every thread holds a token
+//     or is in a foreign call, and no signalled spare is on its way. Then
+//     only a foreign call that returns could run the goroutine, and anti-goal
+//     A4 forbids that silent wait. (The plan stops only on a kick from an
+//     enter. That left a hang: the last enter at the bound found an empty
+//     ready queue, and the push after it found the bound.)
+// A signal counts in idle_signals or spare_signals until its waiter consumes
+// it, so a kick wakes a waiter that no earlier signal claimed. I-H, asserted
+// at the end: a ready goroutine and a free token mean that a worker was woken
+// or started, or that nthreads is at the bound.
+// Threads that will look for a free token with no signal: awake, no token, not
+// in a foreign call, not in the token_cond wait. Every thread holds a token, is
+// in a foreign call, waits on token_cond, or is one of these.
+static int awake_tokenless_locked(void) {
+    const int holders = g_scheduler->gomaxprocs - g_scheduler->tokens_free;
+    const int n = g_scheduler->nthreads - g_scheduler->nblocking - holders - g_scheduler->nspare_wait;
+    GOO_ASSERT((holders >= 0) && (n >= 0));
+    return n;
+}
+
+static void sched_kick_locked(void) {
+    GOO_ASSERT((g_scheduler->nidle >= 0) && (g_scheduler->idle_signals >= 0));
+    GOO_ASSERT((g_scheduler->nspare_wait >= 0) && (g_scheduler->spare_signals >= 0));
+    const int ready = (g_scheduler->ready_queue != NULL) ? 1 : 0;
+    int woke = 0;
+    if ((ready != 0) && (g_scheduler->nidle > g_scheduler->idle_signals)) {
+        g_scheduler->idle_signals++;
+        goo_cond_signal(g_scheduler->idle_cond);
+        woke = 1;
+    } else if ((ready != 0) && (g_scheduler->tokens_free > 0) && (g_scheduler->running != 0)) {
+        if (g_scheduler->nspare_wait > g_scheduler->spare_signals) {
+            g_scheduler->spare_signals++;
+            goo_cond_signal(g_scheduler->token_cond);
+            woke = 1;
+        } else if (g_scheduler->nthreads < GOO_MAX_THREADS) {
+#ifdef GOO_PLATFORM_UNIX
+            worker_start_locked();
+            woke = 1;
+#endif
+        } else if ((g_scheduler->spare_signals == 0) && (awake_tokenless_locked() == 0)) {
+            sched_fatal("fatal error: runtime: too many goroutines in blocking calls");
+        } else {
+            // At the bound, but a signalled or awake spare takes the token.
+        }
+    } else {
+        // Nothing is ready, or no token is free: no worker could run it.
+    }
+    GOO_ASSERT((ready == 0) || (g_scheduler->tokens_free <= 0) || (woke != 0) ||
+               (g_scheduler->nthreads >= GOO_MAX_THREADS) || (g_scheduler->running == 0));
+}
+
+#ifdef GOO_PLATFORM_UNIX
+// Starts one worker in a free slot. The caller holds the scheduler mutex, and
+// the handle goes into the slot before that mutex is released.
+static void worker_start_locked(void) {
+    GOO_ASSERT(g_scheduler->nthreads < GOO_MAX_THREADS);
+    int slot = -1;
+    for (int i = 0; (i < GOO_MAX_THREADS) && (slot < 0); i++) {
+        if (g_worker_slots[i].state == GOO_SLOT_FREE) {
+            slot = i;
+        }
+    }
+    // Every worker that exists holds a slot, so nthreads < GOO_MAX_THREADS
+    // leaves a free one.
+    GOO_ASSERT(slot >= 0);
+    goo_thread_t* handle = goo_thread_create(scheduler_main_loop, (void*)(intptr_t)slot);
+    if (handle == NULL) {
+        sched_fatal("fatal error: runtime: failed to create new OS thread");
+    }
+    g_worker_slots[slot].handle = handle;
+    g_worker_slots[slot].state = GOO_SLOT_ATTACHED;
+    g_scheduler->nthreads++;
+}
+#endif
 
 static void ready_push_locked(goo_goroutine_t* goroutine) {
     GOO_ASSERT(goroutine != NULL);
@@ -751,6 +877,11 @@ static void goo_sched_park(goo_mutex_t* lk) {
     GOO_ASSERT((self->counted_blocked == 0) || (self->state == GOO_GOROUTINE_BLOCKED));
     // No other disposition is set: the worker reads at most one after the swap.
     GOO_ASSERT((tls->reap == NULL) && (tls->requeue == NULL) && (tls->park_unlock == NULL));
+    // Not between goo_sched_enter_blocking and goo_sched_exit_blocking: a
+    // goroutine parks only on a worker that holds a token. The worker keeps
+    // that token across the park; the worker is free for another goroutine
+    // only after the swap, at the deferred unlock (plan ruling 13).
+    GOO_ASSERT(tls->has_token == 1);
 
     self->state = GOO_GOROUTINE_BLOCKED;
     tls->park_unlock = lk;
@@ -1046,9 +1177,7 @@ static void timer_start_locked(void) {
     }
     g_timer.thread = goo_thread_create(timer_thread_main, NULL);
     if (g_timer.thread == NULL) {
-        fprintf(stderr, "fatal error: runtime: failed to create new OS thread\n");
-        fflush(stderr);
-        exit(2);
+        sched_fatal("fatal error: runtime: failed to create new OS thread");
     }
 }
 
@@ -1116,6 +1245,49 @@ void goo_sched_sleep_ns(uint64_t ns) {
 #endif
 }
 
+// THE HANDOFF (design 4c). EAGER: each call takes the scheduler mutex once.
+// The signatures stay on ONE line: the park-handoff self-test edits them.
+void goo_sched_enter_blocking(void) {
+    goo_worker_tls_t* tls = goo_os_tls();
+    if ((g_scheduler == NULL) || (tls->current == NULL)) {
+        return;   // a thread that is not a goroutine
+    }
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    GOO_ASSERT(tls->has_token == 1);
+    tls->has_token = 0;
+    g_scheduler->tokens_free++;
+    g_scheduler->nblocking++;
+    GOO_ASSERT(g_scheduler->tokens_free <= g_scheduler->gomaxprocs);
+    sched_kick_locked();
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+}
+
+void goo_sched_exit_blocking(void) {
+    goo_worker_tls_t* tls = goo_os_tls();
+    goo_goroutine_t* self = tls->current;
+    if ((g_scheduler == NULL) || (self == NULL)) {
+        return;   // a thread that is not a goroutine
+    }
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    GOO_ASSERT(tls->has_token == 0);
+    GOO_ASSERT(g_scheduler->nblocking > 0);
+    g_scheduler->nblocking--;
+    if (g_scheduler->tokens_free > 0) {
+        g_scheduler->tokens_free--;
+        tls->has_token = 1;
+        goo_mutex_unlock(g_scheduler->scheduler_mutex);
+        return;
+    }
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+    // No token is free. The goroutine waits in the ready queue, as a yield
+    // does, and this thread goes back to its loop as a worker without a token.
+    self->state = GOO_GOROUTINE_READY;
+    tls->requeue = self;
+    goroutine_swap_to_worker(self, tls);
+    // Resumed on a worker that holds a token.
+    GOO_ASSERT(goo_os_tls()->has_token == 1);
+}
+
 void goo_goroutine_exit(void) {
     goo_goroutine_t* current = goo_os_tls()->current;
     if (!g_scheduler || !current) {
@@ -1159,16 +1331,28 @@ static void goroutine_wrapper(void) {
 
 // Scheduler internal functions
 static void* scheduler_main_loop(void* arg) {
-    int thread_id = (int)(intptr_t)arg;
-    (void)thread_id;  // Suppress unused warning
+    goo_worker_tls_t* tls = goo_os_tls();
+    GOO_ASSERT(tls != NULL);
+    tls->slot = (int)(intptr_t)arg;
+    tls->has_token = 0;   // the first pass of the loop takes one
+    GOO_ASSERT((tls->slot >= 0) && (tls->slot < GOO_MAX_THREADS));
     
 #ifdef GOO_PLATFORM_UNIX
     goo_install_altstack();   // H1: before this worker runs any goroutine
 #endif
-    while (g_scheduler->running) {
-        goo_goroutine_t* goroutine = scheduler_get_next_goroutine();
-        
-        if (goroutine) {
+    for (;;) {
+        goo_thread_t* detach_me = NULL;
+        goo_goroutine_t* goroutine = scheduler_get_next_goroutine(tls, &detach_me);
+        if (goroutine == NULL) {
+            // Shutdown, or a spare that retires: it freed its slot and
+            // detaches itself, so goo_scheduler_shutdown does not join it.
+            if (detach_me != NULL) {
+                goo_thread_detach(detach_me);
+            }
+            break;
+        }
+        GOO_ASSERT(tls->has_token == 1);   // a worker runs goroutines only with a token
+        {
             // The test hook GOO_TEST_WAKE_DELAY_NS: the window between a wake
             // and the run of the woken goroutine (see goo_test_delay_ns).
             uint64_t wake_delay = goo_test_wake_delay_ns();
@@ -1176,16 +1360,14 @@ static void* scheduler_main_loop(void* arg) {
                 goo_platform_sleep_ns(wake_delay);
             }
 
-            // One read of the worker state, held across the swap. This loop
-            // never changes thread: only this worker swaps back into its own
-            // sched_ctx, so the pointer stays this worker's. A goroutine
-            // writes tls->reap, tls->requeue or tls->park_unlock through its
-            // own goo_os_tls() call, and the swap's &tls->sched_ctx argument
-            // tells a reader (and cppcheck, which reported each repeated
-            // goo_os_tls()->reap read as "always false") that the call can
-            // change the struct.
-            goo_worker_tls_t* tls = goo_os_tls();
-            GOO_ASSERT(tls != NULL);
+            // One read of the worker state (at the top of this function),
+            // held across the swap. This loop never changes thread: only this
+            // worker swaps back into its own sched_ctx, so the pointer stays
+            // this worker's. A goroutine writes tls->reap, tls->requeue,
+            // tls->park_unlock or tls->has_token through its own goo_os_tls()
+            // call, and the swap's &tls->sched_ctx argument tells a reader
+            // (and cppcheck, which reported each repeated goo_os_tls()->reap
+            // read as "always false") that the call can change the struct.
             GOO_ASSERT(tls->current == NULL);
             GOO_ASSERT((tls->reap == NULL) && (tls->requeue == NULL) && (tls->park_unlock == NULL));
             // Before each swap-in. A goroutine reaches the ready queue only
@@ -1262,13 +1444,15 @@ static void* scheduler_main_loop(void* arg) {
             }
             // A yielded goroutine is published to the ready queue ONLY here —
             // after swapcontext has fully saved its context — so no other worker
-            // can swap into a half-saved context.
+            // can swap into a half-saved context. A goroutine that left
+            // goo_sched_exit_blocking with no token comes here too, and this
+            // worker then has no token.
             if (requeue != NULL) {
                 scheduler_add_goroutine(requeue);
                 tls->requeue = NULL;
             }
         }
-        // A NULL goroutine means shutdown: the idle wait is inside
+        // The idle wait and the token wait are inside
         // scheduler_get_next_goroutine. (Deadlock detection happens at channel
         // block points and in goo_scheduler_wait, not here.)
         
@@ -1280,29 +1464,92 @@ static void* scheduler_main_loop(void* arg) {
     return NULL;
 }
 
-static goo_goroutine_t* scheduler_get_next_goroutine(void) {
-    goo_mutex_lock(g_scheduler->scheduler_mutex);
-    
-    // Idle wait on idle_cond. The check and the wait share the mutex, and a
-    // pusher pushes and kicks under it, so no wake is lost. A spurious wake
-    // loops back to the check.
-    while ((g_scheduler->ready_queue == NULL) && (g_scheduler->running != 0)) {
-        g_scheduler->nidle++;
-        goo_cond_wait(g_scheduler->idle_cond, g_scheduler->scheduler_mutex);
-        g_scheduler->nidle--;
-        GOO_ASSERT(g_scheduler->nidle >= 0);
-    }
+// A worker without a token may retire when more workers exist than tokens.
+// The signature stays on ONE line: the park-handoff self-test edits it.
+static int spare_may_retire_locked(void) {
+    return (g_scheduler->nthreads > g_scheduler->gomaxprocs) ? 1 : 0;
+}
 
-    goo_goroutine_t* goroutine = g_scheduler->ready_queue;
-    if (goroutine) {
-        g_scheduler->ready_queue = goroutine->next;
-        if (g_scheduler->ready_queue == NULL) {
-            g_scheduler->ready_tail = NULL;
+#ifdef GOO_PLATFORM_UNIX
+// The retire of a spare, under the scheduler mutex: the slot is free again,
+// and the caller detaches the returned handle after it releases the mutex.
+static goo_thread_t* worker_retire_locked(const goo_worker_tls_t* tls) {
+    const int slot = tls->slot;
+    GOO_ASSERT((slot >= 0) && (slot < GOO_MAX_THREADS));
+    GOO_ASSERT(g_worker_slots[slot].state == GOO_SLOT_ATTACHED);
+    goo_thread_t* handle = g_worker_slots[slot].handle;
+    GOO_ASSERT(handle != NULL);
+    g_worker_slots[slot].handle = NULL;
+    g_worker_slots[slot].state = GOO_SLOT_FREE;
+    g_scheduler->nthreads--;
+    GOO_ASSERT(g_scheduler->nthreads >= g_scheduler->gomaxprocs);
+    return handle;
+}
+#endif
+
+// The next goroutine for this worker, popped while the worker holds a token.
+// Returns NULL when the worker must stop: at shutdown, or a spare that
+// retires, which sets *detach_me to its own handle. The waits:
+//   - no token: take a free one, or wait on token_cond with a deadline of
+//     GOO_SPARE_IDLE_NS, and retire at the deadline if spare_may_retire_locked;
+//   - a token and an empty ready queue: wait on idle_cond.
+// The check and the wait share the scheduler mutex, and a pusher pushes and
+// kicks under it, so no wake is lost. A spurious wake goes back to the checks.
+static goo_goroutine_t* scheduler_get_next_goroutine(goo_worker_tls_t* tls, goo_thread_t** detach_me) {
+    GOO_ASSERT((tls != NULL) && (detach_me != NULL));
+    goo_mutex_t* mu = g_scheduler->scheduler_mutex;
+    goo_goroutine_t* goroutine = NULL;
+    int spare_waiting = 0;
+    uint64_t spare_deadline_ns = 0;
+    int stop = 0;
+    goo_mutex_lock(mu);
+    while (stop == 0) {
+        if (g_scheduler->running == 0) {
+            stop = 1;
+        } else if (tls->has_token == 0) {
+            const uint64_t now_ns = goo_platform_time_ns();
+            if (g_scheduler->tokens_free > 0) {
+                g_scheduler->tokens_free--;
+                tls->has_token = 1;
+                spare_waiting = 0;
+            } else if ((spare_waiting != 0) && (now_ns >= spare_deadline_ns) &&
+                       (spare_may_retire_locked() != 0)) {
+#ifdef GOO_PLATFORM_UNIX
+                *detach_me = worker_retire_locked(tls);
+#endif
+                stop = 1;
+            } else {
+                if ((spare_waiting == 0) || (now_ns >= spare_deadline_ns)) {
+                    spare_waiting = 1;   // a new wait, or no excess thread yet
+                    spare_deadline_ns = now_ns + GOO_SPARE_IDLE_NS;
+                }
+                g_scheduler->nspare_wait++;
+                (void)goo_cond_timedwait(g_scheduler->token_cond, mu, spare_deadline_ns);
+                g_scheduler->nspare_wait--;
+                if (g_scheduler->spare_signals > 0) {
+                    g_scheduler->spare_signals--;
+                }
+            }
+        } else if (g_scheduler->ready_queue != NULL) {
+            goroutine = g_scheduler->ready_queue;
+            g_scheduler->ready_queue = goroutine->next;
+            if (g_scheduler->ready_queue == NULL) {
+                g_scheduler->ready_tail = NULL;
+            }
+            goroutine->next = NULL;
+            stop = 1;
+        } else {
+            g_scheduler->nidle++;
+            goo_cond_wait(g_scheduler->idle_cond, mu);
+            g_scheduler->nidle--;
+            if (g_scheduler->idle_signals > 0) {
+                g_scheduler->idle_signals--;
+            }
         }
-        goroutine->next = NULL;
     }
-    
-    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+    GOO_ASSERT((g_scheduler->nidle >= 0) && (g_scheduler->nspare_wait >= 0));
+    GOO_ASSERT((goroutine == NULL) || (tls->has_token == 1));
+    goo_mutex_unlock(mu);
     return goroutine;
 }
 

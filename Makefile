@@ -1572,6 +1572,20 @@ park-lost-wake-probe: $(RUNTIME_LIB)
 park-lost-wake-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh --self-test
 
+# 2026-11-27 (goroutine parking, Task B7, design 4c): a goroutine in a foreign
+# blocking call gives its run token to another thread. Three rows: a pipe read
+# at GOMAXPROCS=1 does not hold the only worker; 200 blocked reads stop at
+# GOO_MAX_THREADS with exit 2 and the A4 message; the spares retire after the
+# reads return, and goo_scheduler_shutdown returns within 1 s.
+park-handoff-probe: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_handoff_probe.sh
+
+# Teeth: a hang fault, the NO_HANDOFF runtime mutant (enter and exit return at
+# once) and the NO_RETIRE runtime mutant each turn it red, and a comment-only
+# control archive through the same pipeline stays green.
+park-handoff-selftest: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_handoff_probe.sh --self-test
+
 # 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
 # the main instant check (sched_main_instant_check) and spawns no goroutine, so
 # nothing in the tree read GOO_DEADLOCK_POLL_STREAK or the `all_asleep`
@@ -3409,6 +3423,8 @@ VERIFY_ALL_DEPS := \
     park-scale-selftest \
     park-lost-wake-probe \
     park-lost-wake-selftest \
+    park-handoff-probe \
+    park-handoff-selftest \
     sim-false-deadlock-probe \
     sim-false-deadlock-selftest \
     sim-park-probe \

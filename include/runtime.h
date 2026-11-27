@@ -767,6 +767,13 @@ void goo_sched_park_forever(void) __attribute__((noreturn));
 // it, so it is live. A thread (main, a C test thread) calls
 // goo_platform_sleep_ns. ns == 0 returns at once.
 void goo_sched_sleep_ns(uint64_t ns);
+// A goroutine calls this immediately before a call that can block in the
+// kernel or in a foreign library. A thread that is not a goroutine: no-op.
+void goo_sched_enter_blocking(void);
+// The same goroutine calls this immediately after that call returns.
+void goo_sched_exit_blocking(void);
+// Rules for a caller (design 4c): hold no runtime lock across the call, and do
+// not park between the enter and the exit.
 void goo_deadlock_abort(void) __attribute__((noreturn));
 
 // Channel pattern operations
@@ -952,7 +959,6 @@ struct goo_scheduler {
     goo_goroutine_t* current_goroutine;
     
 #ifdef GOO_PLATFORM_UNIX
-    goo_thread_t** os_threads;
     ucontext_t main_context;
 #endif
     
@@ -960,10 +966,24 @@ struct goo_scheduler {
     int running;
     
     goo_mutex_t* scheduler_mutex;
-    // An idle worker waits here, under scheduler_mutex. nidle counts those
-    // waiters, so a push signals only when one exists (design 4c).
+    // RUN TOKENS (design 4c), all guarded by scheduler_mutex. A worker thread
+    // runs goroutines only while it holds a token. The worker threads are in
+    // the slot table of concurrency.c, which replaces os_threads.
+    int gomaxprocs;    // the number of tokens, fixed at init
+    int tokens_free;   // tokens that no thread holds
+    int nthreads;      // worker threads that exist, spares included (<= GOO_MAX_THREADS)
+    int nblocking;     // goroutines between enter and exit
+    // TWO condvars (plan ruling 2). A worker WITH a token waits for work on
+    // idle_cond; nidle counts those waiters. A worker WITHOUT a token waits
+    // for a token on token_cond; nspare_wait counts those. idle_signals and
+    // spare_signals count the signals sent and not yet consumed, so that a
+    // kick wakes a waiter that no earlier signal claimed.
     goo_cond_t* idle_cond;
     int nidle;
+    int idle_signals;
+    goo_cond_t* token_cond;
+    int nspare_wait;
+    int spare_signals;
     uint64_t next_goroutine_id;
     uint64_t next_channel_id;
     
