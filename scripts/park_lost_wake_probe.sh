@@ -2,9 +2,9 @@
 # park-lost-wake-probe — no wake may be lost, and no wake may reach a waiter
 # too early (design 6.4, Review Focus items 1 and 2 of the parking plan).
 #
-# WHAT IS ASSERTED, on tests/concurrency/park_lost_wake_stress.c: 7 shapes
+# WHAT IS ASSERTED, on tests/concurrency/park_lost_wake_stress.c: 9 shapes
 # (pingpong-unbuf, pingpong-cap1, fanin-unbuf, fanin-cap1, close-race,
-# select-s1, mutex-chain) at GOMAXPROCS 1, 2 and 4, each with
+# select-s1, mutex-chain, mutex-cross, mutex-park) at GOMAXPROCS 1, 2 and 4, each with
 # GOO_TEST_PARK_DELAY_NS unset and set to 50000. Each run must exit 0 and print
 # "park_lost_wake_stress OK <shape>" within PARK_LOST_WAKE_TIMEOUT seconds
 # (default 60). A timeout (exit 124) is FAIL, never PASS. The hook arrives in
@@ -52,7 +52,7 @@ RUNTIME_LIB="${RUNTIME_LIB_PROBE:-lib/libgoo_runtime.a}"
 TEST_SRC="tests/concurrency/park_lost_wake_stress.c"
 PARK_TIMEOUT="${PARK_LOST_WAKE_TIMEOUT:-60}"
 DELAY_ON_NS=50000
-SHAPES="pingpong-unbuf pingpong-cap1 fanin-unbuf fanin-cap1 close-race select-s1 mutex-chain"
+SHAPES="pingpong-unbuf pingpong-cap1 fanin-unbuf fanin-cap1 close-race select-s1 mutex-chain mutex-cross mutex-park"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -239,7 +239,7 @@ for shape in $SHAPES; do
 done
 
 if [ "$fails" -eq 0 ]; then
-    echo "$PROBE: PASS (7 shapes x GOMAXPROCS 1,2,4 x park delay off/on, $rows rows)"
+    echo "$PROBE: PASS (9 shapes x GOMAXPROCS 1,2,4 x park delay off/on, $rows rows)"
     exit 0
 fi
 echo "$PROBE: FAIL ($fails of $rows rows red, see above)"

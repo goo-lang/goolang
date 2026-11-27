@@ -9,8 +9,8 @@
 # threads. Then main releases every goroutine and checks an exact total.
 #
 # STATE: RED on the runtime before goroutine parking ("peak not reached"). Phase
-# A of docs/superpowers/plans/2026-11-27-goroutine-parking.md adds it unwired;
-# the Phase B task that parks goroutines turns it GREEN.
+# A of docs/superpowers/plans/2026-11-27-goroutine-parking.md added it unwired.
+# Task B4 (sync.Mutex and sync.WaitGroup park) turned it GREEN and wired it.
 #
 # A timeout (exit 124) is FAIL, never PASS.
 #
@@ -20,7 +20,13 @@
 #   (b) -DPARK_SCALE_FAULT_SUM build is RED with "sum".
 #   (c) -DPARK_SCALE_FAULT_THREAD build (two extra threads) is RED with "threads".
 #   (d) a program that sleeps 30 s, with a 2 s timeout, is RED with "timed out".
-#   (e) the park-spin runtime mutant is added by Task B4 (scripts/park_mutant.sh).
+#   (e) (Task B4) the park-spin runtime mutant (scripts/park_mutant.sh): a
+#       goroutine that is about to wait releases the wait-list lock and then
+#       sleeps for ever ON ITS WORKER, before it links a node, which is the
+#       behaviour before parking. The mutex shape at n = 100 and GOMAXPROCS=2
+#       must then be RED ("peak not reached" after the 5 s peak wait, or a
+#       timeout). A control archive, built through the same pipeline with a
+#       comment-only sed on the same line, is GREEN on the same row.
 set -u
 
 PROBE="park-scale-probe"
@@ -39,8 +45,13 @@ trap 'rm -rf "$WORK"' EXIT
 
 build() {  # $1 = out, $2... = extra compiler flags
     local out="$1"; shift
+    build_with "$RUNTIME_LIB" "$out" "$@"
+}
+
+build_with() {  # $1 = runtime archive, $2 = out, $3... = extra compiler flags
+    local lib="$1" out="$2"; shift 2
     # shellcheck disable=SC2086
-    $CC_ $CSTD -D_GNU_SOURCE -Iinclude -I. "$@" "$TEST_SRC" "$RUNTIME_LIB" \
+    $CC_ $CSTD -D_GNU_SOURCE -Iinclude -I. "$@" "$TEST_SRC" "$lib" \
         -lpthread -lm -o "$out" 2>"$WORK/cc.err"
 }
 
@@ -109,12 +120,40 @@ if [ "${1:-}" = "--self-test" ]; then
     elif printf '%s' "$msg" | grep -q 'timed out'; then echo "    ok: $msg"
     else echo "  HANG FAULT RED FOR THE WRONG REASON: $msg"; rc=1; fi
 
-    # Task B4 adds part (e): scripts/park_mutant.sh builds a runtime in which a
-    # parked goroutine spins on its worker, and the probe must go RED on it.
+    # (e) The park-spin runtime mutant, the same sed as the park-starvation
+    # self-test: the spin sits BEFORE the link, on the goroutine path only, so
+    # no node and no blocked count exist and only the peak check can see it.
+    PARK_LINE='^    waitq_link(q, &node);$'
+    SPIN_SED="s|${PARK_LINE}|    if (self != NULL) { goo_mutex_unlock(lk); for (;;) { goo_platform_sleep_ns(1000000); } } waitq_link(q, \\&node);|"
+    CTL_SED="s|${PARK_LINE}|& /* park-scale control */|"
+    echo "--- (e) park-spin runtime mutant: mutex 100 at GOMAXPROCS=$GMP -> MUST be RED (peak not reached, or a timeout) ---"
+    if ! bash scripts/park_mutant.sh src/runtime/concurrency.c "$CTL_SED" 1 "$WORK/ctl.a" >"$WORK/e_ctl.log" 2>&1; then
+        echo "  CONTROL FAILED — park_mutant.sh did not build the control archive"; sed 's/^/    /' "$WORK/e_ctl.log"; rc=1
+    elif ! build_with "$WORK/ctl.a" "$WORK/e_ctl"; then
+        echo "  CONTROL FAILED — the program did not link against the control archive"; sed 's/^/    /' "$WORK/cc.err"; rc=1
+    elif ! msg="$(judge "$WORK/e_ctl" mutex 100 60)"; then
+        echo "  CONTROL FAILED — the harness is broken, not the tree. $msg"; rc=1
+    else
+        echo "    ok: the control archive is GREEN on mutex 100: $(cat "$WORK/run.out")"
+        if ! bash scripts/park_mutant.sh src/runtime/concurrency.c "$SPIN_SED" 1 "$WORK/spin.a" >"$WORK/e_mut.log" 2>&1; then
+            echo "  MUTANT NOT BUILT"; sed 's/^/    /' "$WORK/e_mut.log"; rc=1
+        elif ! build_with "$WORK/spin.a" "$WORK/e_mut"; then
+            echo "  MUTANT FAILED TO LINK"; sed 's/^/    /' "$WORK/cc.err"; rc=1
+        else
+            msg="$(judge "$WORK/e_mut" mutex 100 30)" && stayed=1 || stayed=0
+            if [ "$stayed" -eq 1 ]; then
+                echo "  SPIN MUTANT STAYED GREEN — the gate cannot see a goroutine that holds its worker"; rc=1
+            elif printf '%s' "$msg" | grep -q 'peak not reached\|timed out'; then
+                echo "    ok: $msg"
+            else
+                echo "  SPIN MUTANT RED FOR THE WRONG REASON: $msg"; rc=1
+            fi
+        fi
+    fi
 
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (control green; the sum fault, the thread fault and the hang each turn it red)"
+        echo "$SELF: PASS (control green; the sum fault, the thread fault, the hang and the park-spin runtime mutant each turn it red)"
     else
         echo "$SELF: FAIL (see above)"
     fi

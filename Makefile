@@ -1537,15 +1537,16 @@ park-starvation-selftest: $(COMPILER) $(RUNTIME_LIB)
 # 2026-11-27 (goroutine parking, Task A4): 10,000 goroutines parked at
 # GOMAXPROCS=2 must cost at most GOMAXPROCS + 2 threads. Four shapes at 10,000
 # (a channel each, one buffered channel, one sync.Mutex, one sync.WaitGroup)
-# and one unbuffered shape at 1,000. The unchanged runtime never reaches the
-# peak, so this gate is RED by design.
-# Not in VERIFY_ALL_DEPS until Task B4 turns it GREEN.
+# and one unbuffered shape at 1,000. The runtime before parking never reaches
+# the peak. GREEN since Task B4 (sync.Mutex and sync.WaitGroup park), which
+# wired it into VERIFY_ALL_DEPS.
 park-scale-probe: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_scale_probe.sh
 
 # Teeth: a sum fault, a thread fault and a hang each turn the gate red, and the
-# one-goroutine control stays green.
-# Not in VERIFY_ALL_DEPS until Task B4 turns park-scale-probe GREEN.
+# one-goroutine control stays green. Part (e), added by Task B4, builds the
+# park-spin runtime mutant (scripts/park_mutant.sh) and requires it RED on the
+# mutex shape at n = 100.
 park-scale-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_scale_probe.sh --self-test
 
@@ -3401,6 +3402,8 @@ VERIFY_ALL_DEPS := \
     false-deadlock-selftest \
     park-starvation-probe \
     park-starvation-selftest \
+    park-scale-probe \
+    park-scale-selftest \
     sim-false-deadlock-probe \
     sim-false-deadlock-selftest \
     sim-sched-test \

@@ -86,8 +86,9 @@
 #       the build/sim rule's flags (GOO_SIM_BUILD included), must abort
 #       with runtime-deadlock-abort on at least one of seeds 1..256, and the
 #       first such seed must replay byte for byte;
-#   (b) build/sim/sim_invariant_test, which unlocks a sync.Mutex on a thread
-#       that does not own it, must read invariant, detail unlock-not-owner;
+#   (b) build/sim/sim_invariant_test, which unlocks an internal goo_mutex_t on
+#       a thread that does not own it (a sync.Mutex has no owner since Task B4
+#       of the parking plan), must read invariant, detail unlock-not-owner;
 #   (c) a control: the tracked runtime, built through the SAME pipeline as
 #       the mutant, and build/sim/false_deadlock_test from make, must both pass
 #       seeds 1..32. Without it, a broken pipeline turns (a) red and reads as
@@ -447,7 +448,7 @@ self_test() {
         fi
     fi
 
-    echo "--- (b) invariant: a sync.Mutex unlocked by a non-owner, seeds 1..4 -> MUST read invariant ---"
+    echo "--- (b) invariant: an internal goo_mutex_t unlocked by a non-owner, seeds 1..4 -> MUST read invariant ---"
     mkdir -p "$W/inv_trace"
     run_seeds build/sim/sim_invariant_test 1 4 "$W/inv_trace" >"$W/inv.log"
     print_counts

@@ -40,10 +40,20 @@
 #endif
 #include "runtime.h"
 #include <stdio.h>
+#include <string.h>
 
 #define PARKERS 2
 
+// The shape comes from argv[1] (Task B4 of the parking plan, design 6.8):
+//   chan   two goroutines receive on an unbuffered channel with no sender
+//          (the default, and the original shape of this gate)
+//   wg     two goroutines Wait on a WaitGroup with counter 1, and nobody
+//          calls Done. Wait is a counted list wait since Task B4
+//   mutex  main locks a sync.Mutex and never unlocks it, and two goroutines
+//          Lock. Mutex.Lock is a counted list wait since Task B4
 static goo_channel_t* g_ch;
+static void* g_wg_slot;
+static void* g_mx_slot;
 
 // Parks on recv_waiters for ever: the channel is unbuffered and nothing sends.
 static void parker(void* arg) {
@@ -55,12 +65,38 @@ static void parker(void* arg) {
     printf("deadlock_poll_test: a parked goroutine woke with %d\n", got);
 }
 
-int main(void) {
+static void wg_parker(void* arg) {
+    (void)arg;
+    goo_sync_wg_wait(&g_wg_slot);
+    printf("deadlock_poll_test: a goroutine left WaitGroup.Wait\n");
+}
+
+static void mutex_parker(void* arg) {
+    (void)arg;
+    goo_sync_mutex_lock(&g_mx_slot);
+    printf("deadlock_poll_test: a goroutine took the held Mutex\n");
+}
+
+int main(int argc, char** argv) {
+    const char* shape = (argc > 1) ? argv[1] : "chan";
+    void (*body)(void*) = NULL;
     goo_scheduler_init(4);
-    g_ch = goo_make_chan(sizeof(int), 0);   // UNBUFFERED, and no sender exists
+    if (strcmp(shape, "chan") == 0) {
+        g_ch = goo_make_chan(sizeof(int), 0);   // UNBUFFERED, and no sender exists
+        body = parker;
+    } else if (strcmp(shape, "wg") == 0) {
+        goo_sync_wg_add(&g_wg_slot, 1);         // counter 1 and nobody calls Done
+        body = wg_parker;
+    } else if (strcmp(shape, "mutex") == 0) {
+        goo_sync_mutex_lock(&g_mx_slot);        // main holds it for ever
+        body = mutex_parker;
+    } else {
+        fprintf(stderr, "deadlock_poll_test: unknown shape %s\n", shape);
+        return 3;
+    }
 
     for (int i = 0; i < PARKERS; i++) {
-        goo_go(parker, NULL);
+        goo_go(body, NULL);
     }
 
     goo_scheduler_wait();   // the poll loop lives here, and must not return

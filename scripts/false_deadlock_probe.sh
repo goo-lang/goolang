@@ -18,6 +18,11 @@
 # said so. The 2026-09-02 review of task 8 raised it. A probe that has only
 # ever been green has not shown it can report red.
 #
+# ROWS. Task B4 of the parking plan adds the rows wg and mutex (design 6.8):
+# the same wake delay, and a live hand-over through a WaitGroup and through a
+# sync.Mutex that a goroutine unlocks without having locked it. The self-test
+# mutants below still run the chan row.
+#
 # TEETH. --self-test links a MUTATED runtime translation unit ahead of the
 # archive, which the linker prefers, so exactly one function changes:
 #
@@ -77,13 +82,13 @@ build() {  # $1 = extra object or "", $2 = out
 }
 
 # Runs one binary and applies both assertions. Returns 0 green, 1 red.
-judge() {  # $1 = binary, $2 = label, $3 = delay ("" leaves the hook unset)
-    local bin="$1" label="$2" delay="$3" rc
+judge() {  # $1 = binary, $2 = label, $3 = delay ("" leaves the hook unset), $4 = shape (default chan)
+    local bin="$1" label="$2" delay="$3" shape="${4:-chan}" rc
     if [ -n "$delay" ]; then
-        GOO_TEST_WAKE_DELAY_NS="$delay" timeout "$TIMEOUT" "$bin" \
+        GOO_TEST_WAKE_DELAY_NS="$delay" timeout "$TIMEOUT" "$bin" "$shape" \
             >"$WORK/run.out" 2>"$WORK/run.err"
     else
-        env -u GOO_TEST_WAKE_DELAY_NS timeout "$TIMEOUT" "$bin" \
+        env -u GOO_TEST_WAKE_DELAY_NS timeout "$TIMEOUT" "$bin" "$shape" \
             >"$WORK/run.out" 2>"$WORK/run.err"
     fi
     rc=$?
@@ -222,9 +227,16 @@ if ! build "" "$BIN"; then
     exit 1
 fi
 
-if judge "$BIN" "$PROBE" "$DELAY_NS"; then
-    echo "$PROBE: PASS ($BIN against $RUNTIME_LIB, 4 rendezvous handovers, ${DELAY_NS}ns wake delay, exit 0, OK line present)"
+# Rows (Task B4, design 6.8): one for each counted wait site that Task B4 adds.
+fails=0
+for shape in chan wg mutex; do
+    if ! judge "$BIN" "$PROBE row $shape" "$DELAY_NS" "$shape"; then
+        fails=$((fails + 1))
+    fi
+done
+if [ "$fails" -eq 0 ]; then
+    echo "$PROBE: PASS ($BIN against $RUNTIME_LIB, rows chan, wg and mutex, 4 handovers each, ${DELAY_NS}ns wake delay, exit 0, OK line present)"
     exit 0
 fi
-echo "$PROBE: FAIL ($BIN against $RUNTIME_LIB — see the line above)"
+echo "$PROBE: FAIL ($fails of 3 rows red, $BIN against $RUNTIME_LIB — see the lines above)"
 exit 1

@@ -22,6 +22,16 @@
 //                                   through a channel. Goroutine i+1 unlocks
 //                                   it. This is a cross-goroutine unlock,
 //                                   which Go permits (G6). CHAIN_LINKS links
+//   mutex-cross                     Review Focus 2 (Task B4). (a) a goroutine
+//                                   locks a sync.Mutex and main unlocks it.
+//                                   (b) main locks one and a goroutine unlocks
+//                                   it. Each Mutex then locks again at once.
+//   mutex-park                      Ruling 12 (Task B4). G1 locks a sync.Mutex
+//                                   and parks on an unbuffered send. G2 and
+//                                   G3 call Lock, and main receives late. With
+//                                   a sync.Mutex that is an OS mutex, G2 and G3
+//                                   hold both workers at GOMAXPROCS=2, and G1
+//                                   has no worker to run on. The program hangs
 //
 // The worker count comes from GOMAXPROCS (goo_default_thread_count()). The
 // environment variable GOO_TEST_PARK_DELAY_NS widens the park window in the
@@ -36,6 +46,7 @@
 #define _GNU_SOURCE
 #endif
 #include "runtime.h"
+#include "goo_os.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -178,6 +189,47 @@ static void chain_link(void* arg) {
     }
 }
 
+// ------------------------------------------------------------- mutex-cross
+static void* g_xa_slot;             // (a): locked by a goroutine, unlocked by main
+static void* g_xb_slot;             // (b): locked by main, unlocked by a goroutine
+static goo_channel_t* g_xa_token;
+static atomic_long g_cross_done;
+
+static void cross_a_locker(void* arg) {
+    (void)arg;
+    goo_sync_mutex_lock(&g_xa_slot);
+    int token = 1;
+    goo_chan_send(g_xa_token, &token);   // capacity 1: never blocks
+    atomic_fetch_add(&g_cross_done, 1);
+}
+
+static void cross_b_unlocker(void* arg) {
+    (void)arg;
+    goo_sync_mutex_unlock(&g_xb_slot);   // main locked it
+    atomic_fetch_add(&g_cross_done, 1);
+}
+
+// ------------------------------------------------------------- mutex-park
+static void* g_pk_slot;
+static goo_channel_t* g_pk_ch;
+static atomic_long g_pk_done;
+
+static void park_holder(void* arg) {
+    (void)arg;
+    goo_sync_mutex_lock(&g_pk_slot);
+    int v = 7;
+    goo_chan_send(g_pk_ch, &v);          // unbuffered: parks WHILE it holds the Mutex
+    goo_sync_mutex_unlock(&g_pk_slot);
+    atomic_fetch_add(&g_pk_done, 1);
+}
+
+static void park_contender(void* arg) {
+    (void)arg;
+    goo_sync_mutex_lock(&g_pk_slot);
+    goo_sync_mutex_unlock(&g_pk_slot);
+    atomic_fetch_add(&g_pk_done, 1);
+}
+
 // ------------------------------------------------------------------ driver
 static int check(const char* shape, long got, long want) {
 #ifdef PARK_LOST_WAKE_FAULT_SUM
@@ -274,6 +326,44 @@ static int run_mutex_chain(const char* shape) {
     return check(shape, atomic_load(&g_chain_done), CHAIN_LINKS);
 }
 
+static int run_mutex_cross(const char* shape) {
+    atomic_store(&g_cross_done, 0);
+    // (a) a goroutine locks, main unlocks.
+    g_xa_token = goo_make_chan(sizeof(int), 1);
+    goo_go(cross_a_locker, NULL);
+    int token = 0;
+    goo_chan_recv(g_xa_token, &token);
+    goo_sync_mutex_unlock(&g_xa_slot);   // main did not lock it
+    goo_sync_mutex_lock(&g_xa_slot);     // free again: must not wait
+    goo_sync_mutex_unlock(&g_xa_slot);
+    // (b) main locks, a goroutine unlocks.
+    goo_sync_mutex_lock(&g_xb_slot);
+    goo_go(cross_b_unlocker, NULL);
+    goo_scheduler_wait();
+    goo_sync_mutex_lock(&g_xb_slot);     // free again: must not wait
+    goo_sync_mutex_unlock(&g_xb_slot);
+    return check(shape, atomic_load(&g_cross_done), 2);
+}
+
+static int run_mutex_park(const char* shape) {
+    atomic_store(&g_pk_done, 0);
+    g_pk_ch = goo_make_chan(sizeof(int), 0);
+    // Spawn order is the ready-queue order (FIFO): the holder runs first, takes
+    // the Mutex and parks on the send. The two contenders then call Lock.
+    goo_go(park_holder, NULL);
+    goo_go(park_contender, NULL);
+    goo_go(park_contender, NULL);
+    // Main receives late, so the holder is parked while both contenders wait.
+    goo_platform_sleep_ns(50000000);
+    int v = 0;
+    goo_chan_recv(g_pk_ch, &v);
+    goo_scheduler_wait();
+    if (v != 7) {
+        note_bad("mutex-park received the wrong value");
+    }
+    return check(shape, atomic_load(&g_pk_done), 3);
+}
+
 typedef struct {
     const char* name;
     int (*run)(const char* shape);
@@ -292,6 +382,8 @@ static const shape_entry_t SHAPES[] = {
     {"close-race", run_close_race},
     {"select-s1", run_select},
     {"mutex-chain", run_mutex_chain},
+    {"mutex-cross", run_mutex_cross},
+    {"mutex-park", run_mutex_park},
 };
 
 int main(int argc, char** argv) {

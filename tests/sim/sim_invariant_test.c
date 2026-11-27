@@ -4,13 +4,15 @@
  * against sim_main.o and the sim archive.
  *
  * The case is unlock-not-owner, the one violation of tests/sim/sim_os.c that
- * tests/sim/sim_entry_test.c leaves to this file. main locks a sync.Mutex on
- * coroutine 0; a goroutine unlocks it on a worker coroutine. Go allows this,
- * because a Go sync.Mutex has no owner. Goo's does: goo_sync_mutex_lock
- * takes a goo_mutex_t, which is a PTHREAD_MUTEX_DEFAULT in production, and
- * an unlock by a thread that does not own it is undefined behaviour there.
- * So the verdict invariant, detail unlock-not-owner, is the truth about this
- * program, and the driver must read exactly that.
+ * tests/sim/sim_entry_test.c leaves to this file. main locks an INTERNAL
+ * goo_mutex_t (the lock of the runtime, made with goo_mutex_new) on coroutine
+ * 0; a goroutine unlocks it on a worker coroutine. The internal lock is a
+ * PTHREAD_MUTEX_DEFAULT in production, and an unlock by a thread that does not
+ * own it is undefined behaviour there. A Go sync.Mutex has no owner, and since
+ * Task B4 of the parking plan Goo's does not either (goo_gmutex_t, no OS
+ * owner), so this program cannot use goo_sync_mutex_*: the unlock would be
+ * legal. The verdict invariant, detail unlock-not-owner, is the truth about
+ * this program, and the driver must read exactly that.
  *
  * If the check does not fire, the unlock goes through, the goroutine ends,
  * goo_scheduler_wait returns, and main returns MISSED_STATUS, which is no
@@ -25,23 +27,23 @@
 
 enum { WORKERS = 1, MISSED_STATUS = 1 };
 
-/* The Goo-visible sync.Mutex: one opaque pointer, zero value NULL. */
-static void* g_mutex_slot;
+/* An internal runtime lock. It has an OS owner, unlike a sync.Mutex. */
+static goo_mutex_t* g_internal_lock;
 
 /* Runs on a worker coroutine, never on coroutine 0, so it is not the owner. */
 static void unlocker(void* arg) {
     GOO_ASSERT(arg == nullptr);
     GOO_ASSERT(sim_current()->id != 0);
-    goo_sync_mutex_unlock(&g_mutex_slot);
+    goo_mutex_unlock(g_internal_lock);
     fprintf(stderr, "sim_invariant_test: the unlock by a non-owner went through\n");
 }
 
 int main(void) {
     GOO_ASSERT(sim_current()->id == 0);
-    GOO_ASSERT(g_mutex_slot == nullptr);
     goo_scheduler_init(WORKERS);
-    goo_sync_mutex_lock(&g_mutex_slot);
-    GOO_ASSERT(g_mutex_slot != nullptr);
+    g_internal_lock = goo_mutex_new();
+    GOO_ASSERT(g_internal_lock != nullptr);
+    goo_mutex_lock(g_internal_lock);
     goo_go(unlocker, nullptr);
     goo_scheduler_wait();
     fprintf(stderr, "sim_invariant_test: the unlock-not-owner check did not fire\n");

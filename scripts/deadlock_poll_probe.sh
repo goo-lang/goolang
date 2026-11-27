@@ -21,6 +21,14 @@
 # exit 2, Go's message on stderr, and nothing on stdout (a woken goroutine
 # prints there, so silence is the proof that neither parker was released).
 #
+# ROWS (Task B4 of the parking plan, design 6.8). The program takes a shape in
+# argv[1], and each row must exit 2 with the message and an empty stdout:
+#   chan   two goroutines park on an unbuffered channel with no sender
+#   wg     two goroutines Wait on a WaitGroup with counter 1, nobody calls Done
+#   mutex  main holds a sync.Mutex for ever, two goroutines Lock
+# The wg and mutex waits are counted list waits since Task B4, so a real
+# WaitGroup deadlock and a real Mutex deadlock abort with Go's message.
+#
 # TEETH. --self-test links a MUTATED runtime translation unit ahead of the
 # archive, which the linker prefers, so one function changes and nothing else
 # does. Two mutants, each aimed at one assertion:
@@ -30,6 +38,10 @@
 #      and not from another site: no other abort site depends on that constant.
 #   2. goo_deadlock_abort's message text changed. The program still exits 2, so
 #      only the message assertion can see it.
+#
+#   3. (Task B4) the WaitGroup wait is not registered: goo_waitgroup_wait
+#      sleeps in a loop on its worker in place of goo_sched_wait_on. Then the
+#      wg row HANGS (the waiters are not counted), and the timeout reports it.
 #
 # A control build, compiled from the TRACKED sources and linked the same way,
 # must stay green. Without it a broken harness would turn both mutants red and
@@ -77,9 +89,9 @@ build() {  # $1 = extra object or "", $2 = out
 
 # Runs one binary and applies the four assertions. Prints one indented line per
 # assertion that failed. Returns 0 green, 1 red.
-judge() {  # $1 = binary, $2 = label
-    local bin="$1" label="$2" rc
-    timeout "$TIMEOUT" "$bin" >"$WORK/run.out" 2>"$WORK/run.err"
+judge() {  # $1 = binary, $2 = label, $3 = shape (default chan)
+    local bin="$1" label="$2" shape="${3:-chan}" rc
+    timeout "$TIMEOUT" "$bin" "$shape" >"$WORK/run.out" 2>"$WORK/run.err"
     rc=$?
     if [ "$rc" -eq 124 ]; then
         echo "    $label: HANG — goo_scheduler_wait polled for ${TIMEOUT}s and never aborted"
@@ -187,9 +199,46 @@ if [ "${1:-}" = "--self-test" ]; then
         rc=1
     fi
 
+    echo "--- Mutant 3: goo_waitgroup_wait does not register its wait -> the wg row MUST hang ---"
+    WG_SED='s|goo_sched_wait_on(&wg->waiters, wg->mutex);|{ goo_mutex_unlock(wg->mutex); goo_platform_sleep_ns(1000000); goo_mutex_lock(wg->mutex); }|'
+    WG_CTL_SED='s|goo_sched_wait_on(&wg->waiters, wg->mutex);|& /* deadlock-poll control */|'
+    if [ "$(grep -c 'goo_sched_wait_on(&wg->waiters, wg->mutex);' src/runtime/sync.c)" -ne 1 ]; then
+        echo "  SELF-TEST BROKEN — the statement goo_sched_wait_on(&wg->waiters, wg->mutex); no longer"
+        echo "  occurs exactly once in src/runtime/sync.c, so mutant 3 changes nothing."
+        rc=1
+    elif bash scripts/park_mutant.sh src/runtime/sync.c "$WG_CTL_SED" 1 "$WORK/wgctl.a" >"$WORK/m3c.log" 2>&1 \
+         && build "$WORK/wgctl.a" "$WORK/wgctl_bin"; then
+        if judge "$WORK/wgctl_bin" "wg control" wg; then
+            echo "    ok: the comment-only control archive aborts on the wg row"
+            if bash scripts/park_mutant.sh src/runtime/sync.c "$WG_SED" 1 "$WORK/wgmut.a" >"$WORK/m3.log" 2>&1 \
+               && build "$WORK/wgmut.a" "$WORK/m3_bin"; then
+                m3out="$(judge "$WORK/m3_bin" "mutant 3" wg)" && m3st=0 || m3st=1
+                if [ "$m3st" -eq 0 ]; then
+                    echo "  MUTANT 3 STAYED GREEN — the wg row passes with the Wait unregistered,"
+                    echo "  so wg.Wait is not what reaches the abort and this row proves nothing."
+                    rc=1
+                elif printf '%s' "$m3out" | grep -q 'HANG'; then
+                    echo "    ok: an unregistered WaitGroup wait turns the wg row red by a hang"
+                else
+                    echo "  MUTANT 3 RED FOR THE WRONG REASON (a hang was expected)"
+                    rc=1
+                fi
+            else
+                echo "  MUTANT 3 NOT BUILT"; sed 's/^/    /' "$WORK/m3.log" "$WORK/cc.err"
+                rc=1
+            fi
+        else
+            echo "  CONTROL FAILED — the harness is broken, not the tree (wg row)"
+            rc=1
+        fi
+    else
+        echo "  MUTANT 3 CONTROL NOT BUILT"; sed 's/^/    /' "$WORK/m3c.log" "$WORK/cc.err"
+        rc=1
+    fi
+
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (control green on $TEST_SRC; threshold and message mutants each turn it red)"
+        echo "$SELF: PASS (control green on $TEST_SRC; threshold, message and WaitGroup-registration mutants each turn it red)"
     else
         echo "$SELF: FAIL (see above)"
     fi
@@ -207,9 +256,15 @@ if ! build "" "$BIN"; then
     exit 1
 fi
 
-if judge "$BIN" "$PROBE"; then
-    echo "$PROBE: PASS ($BIN against $RUNTIME_LIB, 2 goroutines parked on an unbuffered channel, exit 2, \"$MSG\", stdout empty)"
+fails=0
+for shape in chan wg mutex; do
+    if ! judge "$BIN" "$PROBE row $shape" "$shape"; then
+        fails=$((fails + 1))
+    fi
+done
+if [ "$fails" -eq 0 ]; then
+    echo "$PROBE: PASS ($BIN against $RUNTIME_LIB, rows chan, wg and mutex: 2 goroutines parked for ever, exit 2, \"$MSG\", stdout empty)"
     exit 0
 fi
-echo "$PROBE: FAIL ($BIN against $RUNTIME_LIB — see the line above)"
+echo "$PROBE: FAIL ($fails of 3 rows red, $BIN against $RUNTIME_LIB — see the lines above)"
 exit 1

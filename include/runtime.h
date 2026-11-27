@@ -817,10 +817,12 @@ struct goo_cond {
 };
 
 // Wait group structure
+// The wait queue replaces the condvar: a goroutine that calls Wait parks and
+// holds no worker (design 4b, "sync.WaitGroup"). `mutex` is the wait-list lock.
 struct goo_waitgroup {
     goo_mutex_t* mutex;
-    goo_cond_t* cond;
-    int counter;
+    goo_waitq_t waiters;   // guarded by mutex
+    int counter;           // guarded by mutex
 };
 
 // Goroutine structure (simplified for header)
@@ -970,6 +972,23 @@ void goo_mutex_free(goo_mutex_t* mutex);
 void goo_mutex_lock(goo_mutex_t* mutex);
 void goo_mutex_unlock(goo_mutex_t* mutex);
 int goo_mutex_try_lock(goo_mutex_t* mutex);
+
+// The goroutine-owned sync.Mutex (design 4b and 4e). It has NO OS owner, so any
+// goroutine, or main, can unlock it, which Go permits (G6). `lk` is the internal
+// lock of the runtime and it is held for a short time only. A goroutine that
+// waits for the Mutex parks and holds no worker.
+typedef struct goo_gmutex {
+    goo_mutex_t* lk;        // internal, short hold
+    int          locked;    // guarded by lk
+    goo_waitq_t  waiters;   // guarded by lk
+} goo_gmutex_t;
+
+goo_gmutex_t* goo_gmutex_new(void);
+void          goo_gmutex_free(goo_gmutex_t* m);
+void          goo_gmutex_lock(goo_gmutex_t* m);
+// Panics "sync: unlock of unlocked mutex" on an unlocked Mutex. It releases
+// lk before it panics.
+void          goo_gmutex_unlock(goo_gmutex_t* m);
 
 goo_waitgroup_t* goo_waitgroup_new(void);
 void goo_waitgroup_free(goo_waitgroup_t* wg);
