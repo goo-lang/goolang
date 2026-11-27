@@ -252,6 +252,7 @@ fixedbugs/issue22660.go
 fixedbugs/issue22662.go
 fixedbugs/issue22662b.go
 fixedbugs/issue22683.go
+fixedbugs/issue22881.go
 fixedbugs/issue23188.go
 fixedbugs/issue23305.go
 fixedbugs/issue23522.go

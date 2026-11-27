@@ -836,11 +836,17 @@ ASTNode* struct_lit_empty_new(ASTNode* type_ident) {
 }
 
 ASTNode* qualified_struct_lit_new(ASTNode* selector, ASTNode* inits) {
-    if (!selector || selector->type != AST_SELECTOR_EXPR) {
-        return NULL;
-    }
     SelectorExprNode* sel = (SelectorExprNode*)selector;
-    if (!sel->expr || sel->expr->type != AST_IDENTIFIER) {
+    if (!selector || selector->type != AST_SELECTOR_EXPR || !sel->expr
+        || sel->expr->type != AST_IDENTIFIER) {
+        // Refused: release what the caller handed over. struct_lit_init_keyed
+        // parked each field-name string on node_type; free it before the node.
+        for (ASTNode* a = inits; a; a = a->next) {
+            free((char*)a->node_type);
+            a->node_type = NULL;
+        }
+        ast_node_free(inits);
+        ast_node_free(selector);
         return NULL;
     }
     char* pkg = xstrdup(((IdentifierNode*)sel->expr)->name);

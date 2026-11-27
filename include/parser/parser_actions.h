@@ -218,8 +218,8 @@ ASTNode* array_lit_new(ASTNode* elements, ASTNode* array_type);
 // through struct_literal_new above.
 ASTNode* struct_lit_empty_new(ASTNode* type_ident);
 // Task 11: build `pkg.T{inits}` from a parsed selector_expr. Returns NULL
-// (and frees nothing it was not given) when the operand is not exactly
-// `identifier.identifier`; the grammar then reports the parse error.
+// when the operand is not exactly `identifier.identifier`, after it frees both
+// arguments; the grammar then reports the parse error.
 ASTNode* qualified_struct_lit_new(ASTNode* selector, ASTNode* inits);
 
 // struct_lit_init: keyed form `name: expr`. Stashes the owned field-name

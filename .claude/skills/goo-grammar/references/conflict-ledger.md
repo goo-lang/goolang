@@ -41,20 +41,51 @@ type operand (`pkg.T{…}`, `pkg.T{…,}`, `pkg.T{}`). The action
 `invalid composite literal type` for any other operand. The rejected
 alternative, `identifier DOT identifier LBRACE …`, measured +8.
 
-**The new conflict.** `bison -v` state diff, base b4300a3b vs this commit: 15
-conflicted states before, 16 after. The 15 old states keep their conflict
-counts (state numbers shift by 1 to 6). The one new state holds
+**The new conflict.** `bison -v` state diff, base b4300a3b vs the first Task 11
+commit: 15 conflicted states before, 16 after. The 15 old states keep their
+conflict counts (state numbers shift by 1 to 6). The one new state holds
 `primary_expr: selector_expr •` and the three new `selector_expr • LBRACE`
 items. It conflicts on plain `{`: shift (struct literal, bison default) or
-reduce (the selector ends a condition and `{` opens a body). Counterexample
-`if a.b • { … }` and `match a.b • { … }`.
+reduce (the selector ends a header and `{` opens the body).
 
-**Why no parse changes.** Same argument as family 2. The bridge turns the
-first depth-0 `{` after `if`, `for`, `switch` and `match` into `LBRACE_BODY`,
-so the plain `{` cannot follow a selector in a header. Probes (compiled, run,
-identical output on the base compiler and this one): `if w.v.X == 2 {`,
-`for w.v.X < 4 {`, `switch w.v.X {`, `match m.e {`, `if v := w.v.X; v > 1 {`
-all work. `if v == shapes.Point{} {` is a parse error, as in Go
+**What bison prints.** `bison -Wcounterexamples` prints 3 counterexample pairs
+whose conflict item is `selector_expr • '{'` (one per new arm). All 3 show
+`match`: `'var' identifier '=' 'match' selector_expr • '{' …`. None shows `if`.
+The `if` form (`if a.b • { … }`) is DERIVED, not printed: it is the same state,
+reached from `IF expression block`. Bison prints `IF identifier • '{'` for the
+older identifier conflict (family 2), not for the selector.
+
+**Why no parse changes (corrected 2026-11-27 after review).** The first version
+of this entry said the bridge turns the first depth-0 `{` of a header into
+`LBRACE_BODY`. That is false. The frame ended at the first depth-0 `{`, even
+when that brace opened a func literal body, and `:` in a keyed literal
+(`map[string]int{"a": 1}`) popped the `if` frame as a guard end. The real body
+`{` then stayed a plain LBRACE and shifted as a struct literal after a
+selector: `if m := map[string]int{"a": 1}; w.ok {` and
+`if f := func() int { return 1 }; w.ok {` failed with a syntax error, valid Go
+that compiled before.
+
+`src/parser/lexer_bridge.c` now keeps the header frame open until the body
+brace:
+
+- `func` at a frame's depth sets `func_pending`. The next `{` at that depth
+  opens a func literal body. It is a plain LBRACE, and a `FUNCBODY` frame
+  shields the header frame and counts the body's braces. The closing `}` drops
+  the `FUNCBODY` frame. A `struct {` or `interface {` result type is balanced as
+  a literal brace first.
+- `[` and `map` do not arm `literal_pending` while `func_pending` is set (the
+  result type `func() map[string]int {`).
+- `:` pops an `if` frame only outside literal braces (`m10_lit_depth == 0`).
+
+Remaining paths to a plain `{` after a selector in a header: a header with a
+`struct{…}` or `interface{…}` literal in its init statement (Task 13 owns it; it
+is a syntax error on main too), 64 nested frames, and a composite literal of a
+named type at depth 0 (Go rejects it too). No valid Go program reaches it.
+
+Evidence: golden fixtures `examples/qhdr_{map,iffunc,switchfunc,idcond,forfunc,
+nestedfunc,nestedlit}_probe.goo` (outputs from `go run`) and the review probes
+`h_map`, `e_if`, `e_sw`, `e_ifid`, `e_for`. `if v == shapes.Point{} {` is a
+parse error, as in Go
 (`tests/golden/reject/qualified_complit_header_reject.goo`), and
 `if (shapes.Point{X: 1}).X == 1 {` works.
 
