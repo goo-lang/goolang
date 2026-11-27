@@ -1514,6 +1514,51 @@ false-deadlock-probe: $(RUNTIME_LIB)
 false-deadlock-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/false_deadlock_probe.sh --self-test
 
+# 2026-11-27 (goroutine parking, Task A3): a blocked goroutine must not hold a
+# worker thread. 8 goroutines wait on 8 channels; at GOMAXPROCS=1 and 2 the
+# unchanged runtime starves and hangs, so this gate is RED by design.
+# Not in VERIFY_ALL_DEPS until Task B2 turns it GREEN.
+park-starvation-probe: $(COMPILER) $(RUNTIME_LIB)
+	@COMPILER_PROBE="$(COMPILER)" CC_PROBE="$(CC)" bash scripts/park_starvation_probe.sh
+
+# Teeth: value, hang and exit faults each turn the gate red, the real fixture at
+# GOMAXPROCS=8 stays green. scripts/park_mutant.sh has its own --self-test and
+# is exercised here too, because probe-teeth-probe scans every scripts/*.sh.
+# Not in VERIFY_ALL_DEPS until Task B2 turns park-starvation-probe GREEN.
+park-starvation-selftest: $(COMPILER) $(RUNTIME_LIB)
+	@COMPILER_PROBE="$(COMPILER)" CC_PROBE="$(CC)" bash scripts/park_starvation_probe.sh --self-test
+	@CC_PROBE="$(CC)" bash scripts/park_mutant.sh --self-test
+
+# 2026-11-27 (goroutine parking, Task A4): 10,000 goroutines parked at
+# GOMAXPROCS=2 must cost at most GOMAXPROCS + 2 threads. Four shapes at 10,000
+# (a channel each, one buffered channel, one sync.Mutex, one sync.WaitGroup)
+# and one unbuffered shape at 1,000. The unchanged runtime never reaches the
+# peak, so this gate is RED by design.
+# Not in VERIFY_ALL_DEPS until Task B4 turns it GREEN.
+park-scale-probe: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_scale_probe.sh
+
+# Teeth: a sum fault, a thread fault and a hang each turn the gate red, and the
+# one-goroutine control stays green.
+# Not in VERIFY_ALL_DEPS until Task B4 turns park-scale-probe GREEN.
+park-scale-selftest: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_scale_probe.sh --self-test
+
+# 2026-11-27 (goroutine parking, Task A5): lost-wake and wake-order shapes.
+# 7 shapes (ping-pong, fan-in, close with parked receivers, select S1, a
+# sync.Mutex passed along a chain of goroutines) at GOMAXPROCS 1, 2 and 4, with
+# the park-delay hook off and on. The unchanged runtime starves at GOMAXPROCS=1,
+# so this gate is RED by design and stops at the first red row.
+# Not in VERIFY_ALL_DEPS until Task B2 turns it GREEN.
+park-lost-wake-probe: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh
+
+# Teeth: a value fault and a hang each turn the gate red, and the
+# pingpong-unbuf control at GOMAXPROCS=4 stays green.
+# Not in VERIFY_ALL_DEPS until Task B2 turns park-lost-wake-probe GREEN.
+park-lost-wake-selftest: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh --self-test
+
 # 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
 # goo_sched_block_begin's main-thread branch and spawns no goroutine, so
 # nothing in the tree read GOO_DEADLOCK_POLL_STREAK or the `all_asleep`

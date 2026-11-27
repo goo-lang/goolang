@@ -12,9 +12,9 @@
 
 #include "goo_os.h"         /* goo_worker_tls_t: each coroutine holds its own copy */
 
-#define SIM_THREADS_MAX    17u      /* GOO_MAX_OS_THREADS (16) workers + main */
+#define SIM_THREADS_MAX    18u      /* GOO_MAX_OS_THREADS (16) workers + main + the timer thread (Task B5) */
 #define SIM_STACK_BYTES    262144u
-#define SIM_WAITERS_MAX    17u
+#define SIM_WAITERS_MAX    18u
 /* Live mutexes. The scheduler mutex plus one per channel, and codegen frees
  * no channel, so a program that makes many channels holds many mutexes. The
  * sim build of the heaviest program (fanin_stress) needs about 129; 16,384
@@ -59,7 +59,8 @@ typedef struct sim_thread {
     enum sim_state   state;
     uint32_t         id;
     const void*      wait_on;        /* the cond, mutex, or thread it waits for */
-    uint64_t         wake_at_ns;     /* SIM_SLEEP only */
+    uint64_t         wake_at_ns;     /* SIM_SLEEP, or a wait state with a deadline (sim_block_until); 0 = none */
+    uint32_t         timed_out;      /* set when a clock advance ended a timed block */
     void*          (*func)(void*);
     void*            arg;
     void*            result;
@@ -82,6 +83,11 @@ void      sim_yield_point(const char* what);      /* the scheduling point; every
 void      sim_block(enum sim_state why, const void* on);   /* park the current thread, then switch */
 uint32_t  sim_wake_one(const void* on, enum sim_state why);   /* seed-chosen waiter; returns count woken (0 or 1) */
 uint32_t  sim_wake_all(const void* on, enum sim_state why);
+/* A timed park: like sim_block, with a deadline on the virtual clock.
+ * Returns 1 if the clock reached deadline_ns with no wake, 0 if a
+ * sim_wake_one or sim_wake_all on `on` came first. A deadline at or before
+ * now returns 1 after one scheduling point. */
+uint32_t  sim_block_until(enum sim_state why, const void* on, uint64_t deadline_ns);
 void      sim_sleep_until(uint64_t wake_at_ns);
 uint64_t  sim_now_ns(void);
 uint32_t  sim_random_below(uint32_t n);          /* seeded; n > 0 */

@@ -280,12 +280,20 @@ static bool all_exited(void) {
     return true;
 }
 
+/* A sleeper has a deadline on the clock: a SIM_SLEEP thread, or a thread in
+ * a wait state that sim_block_until gave a deadline. A wake clears the
+ * deadline (make_runnable), so a non-zero wake_at_ns means "still timed". */
+static bool is_timed(const sim_thread_t* t) {
+    if (t->state == SIM_SLEEP) return true;
+    if (t->state == SIM_RUNNABLE || t->state == SIM_EXITED) return false;
+    return t->wake_at_ns != 0;
+}
+
 static bool any_sleeper(void) {
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
     for (uint32_t i = 0; i < g_thread_count; i++) {
-        if (g_threads[i].state == SIM_SLEEP) return true;
+        if (is_timed(&g_threads[i])) return true;
     }
-    GOO_ASSERT(g_thread_count == 0 || g_threads[0].state != SIM_SLEEP);
     return false;
 }
 
@@ -317,7 +325,9 @@ static uint32_t wake_due_sleepers(void) {
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
     uint32_t woken = 0;
     for (uint32_t i = 0; i < g_thread_count; i++) {
-        if (g_threads[i].state == SIM_SLEEP && g_threads[i].wake_at_ns <= g_now_ns) {
+        if (is_timed(&g_threads[i]) && g_threads[i].wake_at_ns <= g_now_ns) {
+            /* a timed wait ending here, not a sleep, is a timeout */
+            if (g_threads[i].state != SIM_SLEEP) g_threads[i].timed_out = 1;
             make_runnable(i);
             woken++;
         }
@@ -330,7 +340,7 @@ static void clock_advance_to_earliest_sleeper(void) {
     uint64_t earliest = UINT64_MAX;
     GOO_ASSERT(any_sleeper());
     for (uint32_t i = 0; i < g_thread_count; i++) {
-        if (g_threads[i].state == SIM_SLEEP && g_threads[i].wake_at_ns < earliest) {
+        if (is_timed(&g_threads[i]) && g_threads[i].wake_at_ns < earliest) {
             earliest = g_threads[i].wake_at_ns;
         }
     }
@@ -537,6 +547,7 @@ uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
     t->id = id;
     t->wait_on = nullptr;
     t->wake_at_ns = 0;
+    t->timed_out = 0;
     t->func = func;
     t->arg = arg;
     t->result = nullptr;
@@ -581,6 +592,28 @@ void sim_block(enum sim_state why, const void* on) {
     sim_yield_point(label);
     GOO_ASSERT(self->state == SIM_RUNNABLE);
     GOO_ASSERT(self->wait_on == nullptr);
+}
+
+uint32_t sim_block_until(enum sim_state why, const void* on, uint64_t deadline_ns) {
+    const char* label = block_label(why);
+    GOO_ASSERT(label != nullptr);
+    GOO_ASSERT(on != nullptr);
+    sim_thread_t* self = sim_current();
+    GOO_ASSERT(self->state == SIM_RUNNABLE);
+    self->timed_out = 0;
+    if (deadline_ns > g_now_ns) {
+        self->state = why;
+        self->wait_on = on;
+        self->wake_at_ns = deadline_ns;
+    } else {
+        self->timed_out = 1;       /* already due: no park, one scheduling point */
+    }
+    sim_yield_point(label);
+    GOO_ASSERT(self->state == SIM_RUNNABLE);
+    GOO_ASSERT(self->wait_on == nullptr);
+    GOO_ASSERT(self->wake_at_ns == 0);
+    if (self->timed_out) GOO_ASSERT(g_now_ns >= deadline_ns);
+    return self->timed_out;
 }
 
 static uint32_t collect_waiters(const void* on, enum sim_state why, uint32_t* out) {

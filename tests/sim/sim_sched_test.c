@@ -107,6 +107,48 @@ static void* sleeper(void* arg) {
     sim_exit_with(SIM_PASS, "spin-sleeper");
 }
 
+/* T10 and T11: thread A blocks on a cond-like object with a deadline 10 ms
+ * ahead. In T10 thread B wakes it after 1 ms. In T11 nobody does. The
+ * children assert the result, so a wrong answer is a child abort. */
+static const uint64_t TIMED_NS = 10ull * 1000 * 1000;
+static const uint64_t WAKER_DELAY_NS = 1ull * 1000 * 1000;
+static int g_timed_obj;
+static volatile uint32_t g_timed_result;
+static volatile uint32_t g_timed_done;
+static uint64_t g_timed_deadline;
+
+static void* timed_blocker(void* arg) {
+    g_timed_deadline = sim_now_ns() + TIMED_NS;
+    uint32_t r = sim_block_until(SIM_WAIT_COND, &g_timed_obj, g_timed_deadline);
+    g_timed_result = r;
+    g_timed_done = 1;
+    return arg;
+}
+
+static void* timed_waker(void* arg) {
+    sim_sleep_until(sim_now_ns() + WAKER_DELAY_NS);
+    (void)sim_wake_all(&g_timed_obj, SIM_WAIT_COND);
+    return arg;
+}
+
+[[noreturn]] static void run_timed(uint64_t seed, const char* dir, bool woken_first) {
+    sim_init(seed, STEP_LIMIT, TIME_LIMIT_NS, 0, dir);
+    g_timed_done = 0;
+    g_timed_result = 99;
+    (void)sim_thread_spawn(timed_blocker, nullptr);
+    if (woken_first) (void)sim_thread_spawn(timed_waker, nullptr);
+    sim_run_until_done();
+    GOO_ASSERT(g_timed_done == 1);
+    if (woken_first) {
+        GOO_ASSERT(g_timed_result == 0);
+        GOO_ASSERT(sim_now_ns() < g_timed_deadline);
+    } else {
+        GOO_ASSERT(g_timed_result == 1);
+        GOO_ASSERT(sim_now_ns() >= g_timed_deadline);
+    }
+    sim_exit_with(SIM_PASS, woken_first ? "timed-woken" : "timed-deadline");
+}
+
 /* T7's child: one coroutine, so every preemption leaves nothing runnable
  * and the clock must jump by exactly that preemption's d. */
 [[noreturn]] static void run_one_yielder(uint64_t seed, const char* dir, uint32_t ppm) {
@@ -214,7 +256,7 @@ static void* progress_yielder(void* arg) {
 
 enum workload {
     WORK_YIELD_10, WORK_YIELD_50, WORK_NESTING, WORK_YIELD_50_PREEMPT, WORK_ONE_YIELDER_PREEMPT,
-    WORK_SPIN_DEFAULT, WORK_SPIN_RARE,
+    WORK_SPIN_DEFAULT, WORK_SPIN_RARE, WORK_TIMED_WOKEN, WORK_TIMED_DEADLINE,
 };
 
 static int run_child(enum workload work, uint64_t seed, const char* dir) {
@@ -235,6 +277,8 @@ static int run_child(enum workload work, uint64_t seed, const char* dir) {
         if (work == WORK_ONE_YIELDER_PREEMPT) run_one_yielder(seed, dir, PREEMPT_PPM_T7);
         if (work == WORK_SPIN_DEFAULT) run_spin_sleeper(seed, dir, SIM_PREEMPT_PPM_DEFAULT);
         if (work == WORK_SPIN_RARE) run_spin_sleeper(seed, dir, SPIN_PPM_RARE);
+        if (work == WORK_TIMED_WOKEN) run_timed(seed, dir, true);
+        if (work == WORK_TIMED_DEADLINE) run_timed(seed, dir, false);
         run_nesting(seed, dir);
     }
     int status = 0;
@@ -645,6 +689,53 @@ static int test_spin_sleeper(void) {
     return 0;
 }
 
+/* T10, a timed block that a wake reaches first returns 0 before the
+ * deadline. The child asserts it; a pass verdict in the trace header proves
+ * the assertions ran. */
+static int test_timed_woken(void) {
+    char dir[256];
+    dir_join(dir, sizeof dir, "t10");
+    if (run_child(WORK_TIMED_WOKEN, 3, dir) != 0) return -1;
+    if (read_trace(dir, 3, g_file_a) < 0) return -1;
+    if (strstr(g_file_a, "verdict=pass") == nullptr) {
+        fprintf(stderr, "sim_sched_test: T10 the verdict is not pass\n");
+        return -1;
+    }
+    printf("sim_sched_test: T10 timed block, woken first: PASS (now_ns=%llu)\n",
+           header_field(g_file_a, "now_ns="));
+    return 0;
+}
+
+/* T11, a timed block that nobody wakes returns 1 at the deadline, and the
+ * run is a pass, not sim-deadlock. T12, the same seed twice gives the same
+ * trace bytes. */
+static int test_timed_deadline(void) {
+    char da[256], db[256];
+    dir_join(da, sizeof da, "t11a");
+    dir_join(db, sizeof db, "t11b");
+    if (run_child(WORK_TIMED_DEADLINE, 3, da) != 0) return -1;
+    if (read_trace(da, 3, g_file_a) < 0) return -1;
+    if (strstr(g_file_a, "verdict=pass") == nullptr) {
+        fprintf(stderr, "sim_sched_test: T11 the verdict is not pass\n");
+        return -1;
+    }
+    if (header_field(g_file_a, "now_ns=") < TIMED_NS) {
+        fprintf(stderr, "sim_sched_test: T11 the clock ends before the deadline\n");
+        return -1;
+    }
+    printf("sim_sched_test: T11 timed block, deadline: PASS (now_ns=%llu)\n",
+           header_field(g_file_a, "now_ns="));
+    if (run_child(WORK_TIMED_DEADLINE, 3, db) != 0) return -1;
+    long na = read_trace(da, 3, g_file_a);
+    long nb = read_trace(db, 3, g_file_b);
+    if (na < 0 || nb < 0 || na != nb || memcmp(g_file_a, g_file_b, (size_t)na) != 0) {
+        fprintf(stderr, "sim_sched_test: T12 the two traces differ (%ld vs %ld bytes)\n", na, nb);
+        return -1;
+    }
+    printf("sim_sched_test: T12 replay: PASS (trace bytes=%ld)\n", na);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 || strlen(argv[1]) >= sizeof g_base_dir - 8) {
         fprintf(stderr, "usage: sim_sched_test <trace-base-dir>\n");
@@ -665,10 +756,12 @@ int main(int argc, char** argv) {
     if (test_preempt_costs_time() != 0) { printf("sim_sched_test: T7 a preemption costs time: FAIL\n"); failed++; }
     if (test_preempt_bounds() != 0) { printf("sim_sched_test: T8 preemption bounds: FAIL\n"); failed++; }
     if (test_spin_sleeper() != 0) { printf("sim_sched_test: T9 a sleeper under a spinner wakes: FAIL\n"); failed++; }
+    if (test_timed_woken() != 0) { printf("sim_sched_test: T10 timed block, woken first: FAIL\n"); failed++; }
+    if (test_timed_deadline() != 0) { printf("sim_sched_test: T11/T12 timed block, deadline and replay: FAIL\n"); failed++; }
     if (failed != 0) {
-        printf("sim_sched_test: %d of 9 FAILED\n", failed);
+        printf("sim_sched_test: %d of 12 FAILED\n", failed);
         return 1;
     }
-    printf("sim_sched_test: 9 of 9 PASS\n");
+    printf("sim_sched_test: 12 of 12 PASS\n");
     return 0;
 }
