@@ -12,6 +12,17 @@
 //            their own pipe. The thread bound GOO_MAX_THREADS (144) is reached,
 //            and the process must stop with exit 2 and the message
 //            "fatal error: runtime: too many goroutines in blocking calls".
+//   bound-push   GOMAXPROCS=2. GOO_MAX_THREADS (144) goroutines each enter
+//            their foreign call (a read() that nobody feeds), so every thread
+//            is in a call and no thread holds a token. Then main starts one
+//            more goroutine. That push must stop the process with exit 2 and
+//            the A4 message: no thread can run the goroutine until a call
+//            returns (design 4c: stop at once, do not wait).
+//   bound-holder GOMAXPROCS=2. 143 goroutines enter their call. Goroutine X
+//            then runs on the last thread, which holds a token, and starts f.
+//            That push is at the bound, but the holder runs f after X, so
+//            the process must NOT stop: f runs, main feeds every pipe, and
+//            the program ends with exit 0.
 //   retire   GOMAXPROCS=2. RETIRE_N goroutines block in read(), then main
 //            writes to every pipe and waits for all of them. After 300 ms
 //            (three times GOO_SPARE_IDLE_NS) the spares have retired:
@@ -31,7 +42,7 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { HANDOFF_BOUND_N = 200, RETIRE_N = 20 };
+enum { HANDOFF_BOUND_N = 200, RETIRE_N = 20, MAX_THREADS = 144 };
 static const uint64_t MS = 1000000U;
 
 static int fail(const char* shape, const char* why) {
@@ -115,6 +126,79 @@ static int run_bound(const char* shape) {
     return fail(shape, "the thread bound was not enforced");
 }
 
+// ------------------------------------------------- bound-push, bound-holder
+static int g_fds[MAX_THREADS][2];
+static atomic_int g_entered;
+static atomic_int g_f_ran;
+
+// Enters the call first, then counts itself, so that main knows each counted
+// goroutine is in its call (or about to block in read()).
+static void entered_reader(void* arg) {
+    int i = (int)(intptr_t)arg;
+    unsigned char b = 0;
+    goo_sched_enter_blocking();
+    atomic_fetch_add(&g_entered, 1);
+    ssize_t n = read(g_fds[i][0], &b, 1);
+    goo_sched_exit_blocking();
+    (void)n;
+}
+
+static int start_readers(const char* shape, int n) {
+    for (int i = 0; i < n; i++) {
+        if (pipe(g_fds[i]) != 0) {
+            return fail(shape, "pipe() failed");
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        goo_go(entered_reader, (void*)(intptr_t)i);
+    }
+    while (atomic_load(&g_entered) < n) {
+        goo_platform_sleep_ns(1U * MS);
+    }
+    goo_platform_sleep_ns(10U * MS);   // each counted reader is in read() by now
+    return 0;
+}
+
+static void push_one(void* arg) {
+    (void)arg;
+    atomic_store(&g_f_ran, 1);
+}
+
+static int run_bound_push(const char* shape) {
+    if (start_readers(shape, MAX_THREADS) != 0) {
+        return 1;
+    }
+    goo_go(push_one, NULL);   // the runtime must stop with exit 2 here
+    goo_platform_sleep_ns(2000U * MS);
+    return fail(shape, "the push at the bound with no token holder did not stop");
+}
+
+static void spawner_x(void* arg) {
+    (void)arg;
+    goo_go(push_one, NULL);   // a push at the bound while this thread holds a token
+}
+
+static int run_bound_holder(const char* shape) {
+    if (start_readers(shape, MAX_THREADS - 1) != 0) {
+        return 1;
+    }
+    goo_go(spawner_x, NULL);
+    for (int k = 0; (k < 5000) && (atomic_load(&g_f_ran) == 0); k++) {
+        goo_platform_sleep_ns(1U * MS);
+    }
+    if (atomic_load(&g_f_ran) == 0) {
+        return fail(shape, "f did not run within 5 s");
+    }
+    for (int i = 0; i < MAX_THREADS - 1; i++) {
+        unsigned char b = 1;
+        if (write(g_fds[i][1], &b, 1) != 1) {
+            return fail(shape, "write() failed");
+        }
+    }
+    goo_scheduler_wait();
+    return ok(shape);
+}
+
 // ------------------------------------------------------------------ retire
 static int g_retire_fds[RETIRE_N][2];
 static atomic_int g_retire_blocking;
@@ -194,6 +278,8 @@ typedef struct {
 static const shape_entry_t SHAPES[] = {
     {"pipe", run_pipe},
     {"bound", run_bound},
+    {"bound-push", run_bound_push},
+    {"bound-holder", run_bound_holder},
     {"retire", run_retire},
 };
 

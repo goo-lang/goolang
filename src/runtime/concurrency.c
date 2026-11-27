@@ -616,18 +616,26 @@ static void sched_fatal(const char* msg) {
 // runs after every push to the ready queue and after every token release, with
 // the scheduler mutex held. Signalling a condvar takes no lock.
 //   - A goroutine is ready and a worker with a token sleeps: wake it.
-//   - Else, a goroutine is ready and a token is free: wake a worker that waits
-//     for a token, or start one. At the thread bound, stop with the A4
-//     message when no thread can take the token: every thread holds a token
-//     or is in a foreign call, and no signalled spare is on its way. Then
-//     only a foreign call that returns could run the goroutine, and anti-goal
-//     A4 forbids that silent wait. (The plan stops only on a kick from an
-//     enter. That left a hang: the last enter at the bound found an empty
-//     ready queue, and the push after it found the bound.)
+//   - Else, a goroutine is ready and a token is free: if threads already on
+//     their way (awake without a token, or a signalled spare) can take every
+//     free token, do nothing; else wake a worker that waits for a token, or
+//     start one. So a burst of pushes against one free token starts one
+//     thread, not one for each push.
+//   - At the thread bound, stop with the A4 message when NO thread can run
+//     the goroutine: no thread holds a token (tokens_free == gomaxprocs), and
+//     no thread is on its way. Every thread is then in a foreign call. The
+//     bound stops AT ONCE: it does not wait for a foreign call to return,
+//     which may never happen (design 4c, "The bound"; anti-goal A4). A token
+//     holder, asleep or running, runs the goroutine later, so it is no stop.
+//     (The plan stopped only on a kick from an enter. That left a hang: the
+//     last enter at the bound found an empty ready queue, and the push after
+//     it found the bound. The first count of b94fda86 had no holder term and
+//     stopped while a holder could run the goroutine.)
 // A signal counts in idle_signals or spare_signals until its waiter consumes
 // it, so a kick wakes a waiter that no earlier signal claimed. I-H, asserted
 // at the end: a ready goroutine and a free token mean that a worker was woken
-// or started, or that nthreads is at the bound.
+// or started, or that threads on their way take every free token, or that
+// nthreads is at the bound.
 // Threads that will look for a free token with no signal: awake, no token, not
 // in a foreign call, not in the token_cond wait. Every thread holds a token, is
 // in a foreign call, waits on token_cond, or is one of these.
@@ -653,7 +661,10 @@ static void sched_kick_locked(void) {
         goo_cond_signal(g_scheduler->idle_cond);
         woke = 1;
     } else if ((ready != 0) && (g_scheduler->tokens_free > 0) && (g_scheduler->running != 0)) {
-        if (g_scheduler->nspare_wait > g_scheduler->spare_signals) {
+        const int on_the_way = awake_tokenless_locked() + g_scheduler->spare_signals;
+        if (on_the_way >= g_scheduler->tokens_free) {
+            woke = 1;   // the threads on their way take every free token
+        } else if (g_scheduler->nspare_wait > g_scheduler->spare_signals) {
             g_scheduler->spare_signals++;
             goo_cond_signal(g_scheduler->token_cond);
             woke = 1;
@@ -662,10 +673,13 @@ static void sched_kick_locked(void) {
             worker_start_locked();
             woke = 1;
 #endif
-        } else if ((g_scheduler->spare_signals == 0) && (awake_tokenless_locked() == 0)) {
+        } else if ((g_scheduler->tokens_free == g_scheduler->gomaxprocs) && (on_the_way == 0)) {
+            // Every thread is in a foreign call: no holder, none awake, and no
+            // spare waits (the branch above signals a waiting spare).
+            GOO_ASSERT(g_scheduler->nblocking == g_scheduler->nthreads);
             sched_fatal("fatal error: runtime: too many goroutines in blocking calls");
         } else {
-            // At the bound, but a signalled or awake spare takes the token.
+            // At the bound, but a token holder runs the goroutine later.
         }
     } else {
         // Nothing is ready, or no token is free: no worker could run it.
@@ -1267,6 +1281,9 @@ void goo_sched_enter_blocking(void) {
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
 }
 
+// The goroutine can RESUME ON ANOTHER OS THREAD: with no free token it waits in
+// the ready queue, and any worker runs it next. So a caller reads errno (and any
+// other per-thread state of the foreign call) BEFORE it calls this function.
 void goo_sched_exit_blocking(void) {
     goo_worker_tls_t* tls = goo_os_tls();
     goo_goroutine_t* self = tls->current;

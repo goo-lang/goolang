@@ -102,11 +102,15 @@
  *   FOREIGN    n  goroutine 0 makes n foreign blocking calls
  *                 (goo_sched_enter_blocking / goo_sched_exit_blocking), one
  *                 before each of its first n channel operations. Default 0.
+ *   FOREIGN_ALL 1 every goroutine, not only goroutine 0, makes the FOREIGN
+ *                 calls. Default 0.
  *   ONE_COND   1  TEETH mutant: idle and spare workers share ONE condvar, and
  *                 a signal wakes a spare first (POSIX lets it wake any
  *                 waiter). The spare finds no token and waits again, while
  *                 a worker with a token sleeps beside a non-empty queue.
- *                 Needs FOREIGN. Expected: invalid end state (DETECTOR=0).
+ *                 Needs FOREIGN. Expected: invalid end state (DETECTOR=0)
+ *                 at N=4 W=1 FOREIGN=2 FOREIGN_ALL=1. (With the burst rule
+ *                 of the kick, goroutine 0 alone no longer reaches it.)
  *
  * Under FIX=2 with DETECTOR=0, Main is ONE blocking guard (every goroutine
  * done and the ready queue empty) instead of a poll loop. A polling Main never
@@ -192,6 +196,10 @@
 #define ONE_COND 0
 #endif
 
+#ifndef FOREIGN_ALL
+#define FOREIGN_ALL 0
+#endif
+
 /* A define that the selected protocol does not read would give a row that
  * names a mutant and tests none, so each such pairing is a build failure. */
 #if FIX == 2
@@ -214,8 +222,8 @@
 #if LOST_WAKE || EARLY_UNLOCK || WAKE_NO_PUSH || HOLD_WORKER
 #error "LOST_WAKE, EARLY_UNLOCK, WAKE_NO_PUSH and HOLD_WORKER are FIX=2 mutants"
 #endif
-#if FOREIGN || ONE_COND
-#error "FOREIGN and ONE_COND are FIX=2 parameters"
+#if FOREIGN || ONE_COND || FOREIGN_ALL
+#error "FOREIGN, FOREIGN_ALL and ONE_COND are FIX=2 parameters"
 #endif
 #endif
 
@@ -557,16 +565,20 @@ inline kick() {
          sg_k = 1
 #else
     :: readyq > 0 && w_idle > 0 -> w_idle--; w_free++; sg_k = 1
-    :: readyq > 0 && w_idle == 0 && tokens_free > 0 && w_spare > 0 ->
+    :: readyq > 0 && w_idle == 0 && tokens_free > w_spare_up && w_spare > 0 ->
          w_spare--; w_spare_up++; sg_k = 1
 #endif
-    :: readyq > 0 && w_idle == 0 && w_spare == 0 && tokens_free > 0 && nthreads < MAXT ->
+    /* A spare that is awake (w_spare_up) takes a free token on its own, so
+     * the C wakes or starts a thread only for tokens that no awake spare
+     * covers (the burst rule of the B7 fix round). */
+    :: readyq > 0 && w_idle == 0 && w_spare == 0 && tokens_free > w_spare_up && nthreads < MAXT ->
          nthreads++; w_spare_up++; sg_k = 1
     :: else -> skip
     fi;
     /* I-H: a ready goroutine and a free token mean that a worker was woken
-     * or started, or that the thread bound is reached. */
-    assert(!(readyq > 0 && tokens_free > 0) || sg_k == 1 || nthreads == MAXT);
+     * or started, or that awake spares take every free token, or that the
+     * thread bound is reached. */
+    assert(!(readyq > 0 && tokens_free > 0) || sg_k == 1 || w_spare_up >= tokens_free || nthreads == MAXT);
     sg_k = 0
 }
 
@@ -832,7 +844,7 @@ active [N] proctype Goroutine()
     :: ops < OPS ->
 #if FIX == 2 && FOREIGN
          if
-         :: _pid == 0 && ops < FOREIGN -> foreign_call()
+         :: (FOREIGN_ALL || _pid == 0) && ops < FOREIGN -> foreign_call()
          :: else -> skip
          fi;
 #endif

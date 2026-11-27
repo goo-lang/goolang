@@ -1270,34 +1270,42 @@ release, and every mutant row above still fails. So B7 changed the pool:
 - **`FOREIGN=n`**: goroutine 0 makes n foreign calls. The enter gives the
   token back and kicks. The exit takes a free token, or requeues the goroutine
   and makes its thread a spare without a token.
+- **The burst rule (B7 fix round).** A kick wakes or starts a thread only for
+  free tokens that no awake spare covers (`tokens_free > w_spare_up`), as the
+  C does with its `on_the_way` count. I-H allows that case.
 - **The new tooth, `ONE_COND=1`**: idle and spare workers share one condvar,
   and the signal reaches a spare first (POSIX lets a signal wake any waiter).
-  At N = 2 W = 1 `FOREIGN=2` `DETECTOR=0` pan reports `invalid end state` (692
-  states). The trail ends with `readyq = 1`, `w_idle = 1`, `w_free = 0`,
-  `tokens_free = 0`: a ready goroutine beside a sleeping worker that holds the
-  only token. That is the defect that plan Question 2 names, and the reason
-  for the second condvar.
+  With the burst rule, goroutine 0 alone no longer reaches the defect, so the
+  row uses `FOREIGN_ALL=1` (every goroutine makes the two foreign calls) at
+  N = 4 W = 1 `DETECTOR=0`. pan reports `invalid end state` (6185 states). The
+  trail ends with `readyq = 1`, `w_idle = 1`, `w_free = 0`, `tokens_free = 0`:
+  a ready goroutine beside a sleeping worker that holds the only token. That
+  is the defect that plan Question 2 names, and the reason for the second
+  condvar. The same row without the mutant passes (2520889 states), so the
+  failure is the mutant's.
 
-Measured 2026-11-27, Spin 6.5.2, `cc (GCC) 16.2.1`, `-O2 -DSAFETY`:
+Measured 2026-11-27, Spin 6.5.2, `cc (GCC) 16.2.1`, `-O2 -DSAFETY`, with the
+burst rule:
 
 | row | N | W | `DETECTOR` | verdict | states | wall |
 |---|---|---|---|---|---|---|
-| `FOREIGN=2` | 2 | 1 | 1 | PASS | 10849 | 0.08 s |
-| `FOREIGN=2` | 2 | 2 | 1 | PASS | 30269 | 0.09 s |
-| `FOREIGN=2` | 3 | 1 | 1 | PASS | 95795 | 0.10 s |
-| `FOREIGN=2` | 3 | 2 | 1 | PASS | 463128 | 0.22 s |
-| `FOREIGN=2` | 4 | 1 | 1 | PASS | 1281537 | 0.50 s |
-| `FOREIGN=2` | 4 | 2 | 1 | PASS | 8341486 | 3.20 s |
-| `FOREIGN=2` liveness | 4 | 1 | 0 | PASS, 0 invalid end states | 455473 | 0.24 s |
-| `FOREIGN=2 ONE_COND=1` | 2 | 1 | 0 | FAIL, `invalid end state` | 692 | 0.08 s |
+| `FOREIGN=2` | 2 | 1 | 1 | PASS | 5834 | 0.08 s |
+| `FOREIGN=2` | 2 | 2 | 1 | PASS | 17348 | 0.08 s |
+| `FOREIGN=2` | 3 | 1 | 1 | PASS | 56138 | 0.09 s |
+| `FOREIGN=2` | 3 | 2 | 1 | PASS | 242239 | 0.15 s |
+| `FOREIGN=2` | 4 | 1 | 1 | PASS | 721331 | 0.31 s |
+| `FOREIGN=2` | 4 | 2 | 1 | PASS | 4149065 | 1.44 s |
+| `FOREIGN=2` liveness | 4 | 1 | 0 | PASS, 0 invalid end states | 256875 | 0.17 s |
+| `FOREIGN=2 FOREIGN_ALL=1`, the control | 4 | 1 | 0 | PASS, 0 invalid end states | 2520889 | 2.57 s |
+| `FOREIGN=2 FOREIGN_ALL=1 ONE_COND=1` | 4 | 1 | 0 | FAIL, `invalid end state` | 6185 | 0.10 s |
 
 The eleven rows of the table above keep their verdicts and their pan text
 with the worker counters. Their state counts moved a little (for example
 N = 4 W = 2: 997696 to 1000904; `EARLY_UNLOCK`: 747 to 896; `LOST_WAKE`: 163
 to 195), because the free workers are now explicit. The `FIX=0` and `FIX=1`
-rows did not move by one state. The whole gate takes 46 s, its self-test 40 s;
-self-test part (e) runs `ONE_COND` through `check_pass` and requires a red
-result.
+rows did not move by one state. The whole gate takes 34 s, its self-test 38 s;
+self-test part (e) runs the `ONE_COND` row through `check_pass` and requires a
+red result.
 
 ### Instrument checks
 
