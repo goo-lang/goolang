@@ -299,6 +299,7 @@ int goo_os_read_line(goo_string_t* out) {
     int failed = 0;
     int read_errno = 0;
     goo_gmutex_t* const lock = stdin_lock();
+    GOO_ASSERT(lock != NULL);
     goo_gmutex_lock(lock);
     goo_sched_enter_blocking();
     while (line_done == 0) {
@@ -332,6 +333,8 @@ int goo_os_read_line(goo_string_t* out) {
             line_done = 1;
         }
     }
+    // The buffer position never passes the end, whatever the loop did.
+    GOO_ASSERT(g_stdin_pos <= g_stdin_end);
     goo_sched_exit_blocking();
     goo_gmutex_unlock(lock);
 
