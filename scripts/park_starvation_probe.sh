@@ -32,6 +32,8 @@ PARK_TIMEOUT="${PARK_TIMEOUT:-10}"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# The exact stdout: one line, with its newline. cmp compares every byte.
+printf 'done\n' >"$WORK/expected"
 
 # judge <binary> <gomaxprocs>: 0 GREEN, 1 RED. Prints the reason on RED.
 judge() {
@@ -46,7 +48,7 @@ judge() {
         echo "FAIL (GOMAXPROCS=$n exit $rc, expected 0)"
         return 1
     fi
-    if [ "$(cat "$WORK/run.out")" != "done" ]; then
+    if ! cmp -s "$WORK/expected" "$WORK/run.out"; then
         echo "FAIL (GOMAXPROCS=$n stdout is not exactly 'done')"
         return 1
     fi
@@ -113,6 +115,26 @@ if [ "${1:-}" = "--self-test" ]; then
         fi
     else
         echo "  EXIT FAULT FAILED TO BUILD"; sed 's/^/    /' "$WORK/cc.out"; rc=1
+    fi
+
+    echo "--- (f) stdout 'done' with no newline -> MUST be RED by stdout ---"
+    sed 's/Println("done")/Print("done")/' "$FIXTURE" >"$WORK/f.goo"
+    if compile "$WORK/f.goo" "$WORK/f" && msg="$(judge "$WORK/f" 8)"; then
+        echo "  NO-NEWLINE FAULT STAYED GREEN"; rc=1
+    elif printf '%s' "${msg:-}" | grep -q 'not exactly'; then
+        echo "    ok: $msg"
+    else
+        echo "  NO-NEWLINE FAULT RED FOR THE WRONG REASON: ${msg:-build failed}"; sed 's/^/    /' "$WORK/cc.out"; rc=1
+    fi
+
+    echo "--- (g) stdout 'done' plus an extra empty line -> MUST be RED by stdout ---"
+    sed 's/Println("done")/Println("done"); Println("")/' "$FIXTURE" >"$WORK/g.goo"
+    if compile "$WORK/g.goo" "$WORK/g" && msg="$(judge "$WORK/g" 8)"; then
+        echo "  EXTRA-LINE FAULT STAYED GREEN"; rc=1
+    elif printf '%s' "${msg:-}" | grep -q 'not exactly'; then
+        echo "    ok: $msg"
+    else
+        echo "  EXTRA-LINE FAULT RED FOR THE WRONG REASON: ${msg:-build failed}"; sed 's/^/    /' "$WORK/cc.out"; rc=1
     fi
 
     # Task B2 adds part (e): scripts/park_mutant.sh builds a runtime that spins

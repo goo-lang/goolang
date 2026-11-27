@@ -101,7 +101,8 @@ if [ "${1:-}" = "--self-test" ]; then
     if build "$WORK/fs" -DPARK_LOST_WAKE_FAULT_SUM; then
         msg="$(judge "$WORK/fs" pingpong-unbuf 4 "" 30)" && stayed=1 || stayed=0
         if [ "$stayed" -eq 1 ]; then echo "  VALUE FAULT STAYED GREEN"; rc=1
-        elif printf '%s' "$msg" | grep -q 'exit 1'; then echo "    ok: $msg"
+        elif printf '%s' "$msg" | grep -q 'exit 1' && grep -q 'sum=' "$WORK/run.err"; then
+            echo "    ok: $msg"
         else echo "  VALUE FAULT RED FOR THE WRONG REASON: $msg"; rc=1; fi
     else
         echo "  VALUE FAULT FAILED TO BUILD"; sed 's/^/    /' "$WORK/cc.err"; rc=1

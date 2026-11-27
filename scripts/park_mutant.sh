@@ -6,17 +6,20 @@
 # Usage: park_mutant.sh <src.c> <sed-expression> <expected-match-count> <out.a>
 #
 #   1. copies lib/libgoo_runtime.a (RUNTIME_LIB_PROBE) to <out.a>;
-#   2. applies the sed expression to a SCRATCH copy of <src.c>. The expression
-#      must be one `s` command: the script adds a `w` flag to count the lines
-#      that it changed;
+#   2. applies the sed expression to a SCRATCH copy of <src.c>. The count of
+#      changed lines comes from `diff` of the original and the copy, so every
+#      command of the expression counts, not only the last one;
 #   3. exits 2 unless that count equals <expected-match-count>. A sed that
 #      matches nothing, or too much, changes nothing that the test meant;
 #   4. compiles the copy with the flags of scripts/false_deadlock_probe.sh
 #      (compiler $CC_PROBE, default gcc, may be two words);
-#   5. replaces the archive member of the same basename (`ar rcs`);
-#   6. checks that the tracked <src.c> did not change (sha256 before/after).
+#   5. exits 2 unless the copied archive already has a member named
+#      <basename>.o, so that `ar rcs` replaces a member and adds none;
+#   6. replaces the archive member of the same basename (`ar rcs`);
+#   7. checks that the tracked <src.c> did not change (sha256 before/after).
 #
-# Exit: 0 built, 1 build or check failure, 2 sed count mismatch or bad usage.
+# Exit: 0 built, 1 build or check failure, 2 sed count mismatch, missing
+# archive member or bad usage.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,15 +42,16 @@ mutate() {  # $1 src, $2 sed, $3 expected count, $4 out archive
     base="$(basename "$src")"
     before="$(sha256sum "$src" | cut -d' ' -f1)"
 
-    sed -n -e "${expr}w $work/matched" "$src" >/dev/null 2>"$work/sed.err" || {
+    sed -e "$expr" "$src" >"$work/$base" 2>"$work/sed.err" || {
         echo "park_mutant: sed expression failed" >&2; cat "$work/sed.err" >&2
         rm -rf "$work"; return 2; }
-    got="$(wc -l <"$work/matched" 2>/dev/null || echo 0)"
+    # Count with diff, not the sed w flag: the w flag covers only the last command.
+    diff "$src" "$work/$base" >"$work/diff" 2>/dev/null
+    got="$(grep -c '^<' "$work/diff")"
     if [ "$got" -ne "$want" ]; then
         echo "park_mutant: sed changed $got line(s), expected $want" >&2
         rm -rf "$work"; return 2
     fi
-    sed -e "$expr" "$src" >"$work/$base"
 
     # shellcheck disable=SC2086
     if ! $CC_ $CSTD $RT_CFLAGS -c "$work/$base" -o "$work/${base%.c}.o" 2>"$work/cc.err"; then
@@ -56,7 +60,16 @@ mutate() {  # $1 src, $2 sed, $3 expected count, $4 out archive
     fi
     out="$(realpath -m "$out")"
     cp "$RUNTIME_LIB" "$out" || { rm -rf "$work"; return 1; }
-    if ! (cd "$work" && ar rcs "$out" "${base%.c}.o") 2>"$work/ar.err"; then
+    member="${base%.c}.o"
+    if ! ar t "$out" >"$work/members" 2>"$work/ar.err"; then
+        echo "park_mutant: ar t failed on $out" >&2; cat "$work/ar.err" >&2
+        rm -rf "$work"; return 1
+    fi
+    if ! grep -qxF "$member" "$work/members"; then
+        echo "park_mutant: archive $RUNTIME_LIB has no member $member" >&2
+        rm -rf "$work"; return 2
+    fi
+    if ! (cd "$work" && ar rcs "$out" "$member") 2>"$work/ar.err"; then
         echo "park_mutant: ar failed" >&2; cat "$work/ar.err" >&2
         rm -rf "$work"; return 1
     fi
@@ -98,9 +111,9 @@ if [ "${1:-}" = "--self-test" ]; then
     echo "--- (c) the tracked source is unchanged ---"
     if [ "$before" = "$(sha256sum "$SRC" | cut -d' ' -f1)" ]; then echo "    ok"; else echo "  FAIL: $SRC changed"; rc=1; fi
 
-    echo "--- (d) control: the identity sed links fanin_stress.c and runs GREEN ---"
-    lines="$(wc -l <"$SRC")"
-    if "$0" "$SRC" 's/^//' "$lines" "$WORK/d.a" >"$WORK/d.log" 2>&1; then
+    echo "--- (d) control: a comment-only sed links fanin_stress.c and runs GREEN ---"
+    blank="$(grep -c '^$' "$SRC")"
+    if "$0" "$SRC" 's|^$|/* park-mutant control */|' "$blank" "$WORK/d.a" >"$WORK/d.log" 2>&1; then
         # shellcheck disable=SC2086
         if $CC_ $CSTD -D_GNU_SOURCE -Iinclude -I. tests/concurrency/fanin_stress.c "$WORK/d.a" \
                 -lpthread -lm -o "$WORK/fanin" 2>"$WORK/d.err" \
@@ -111,12 +124,25 @@ if [ "${1:-}" = "--self-test" ]; then
             sed 's/^/    /' "$WORK/d.err" "$WORK/d.out" 2>/dev/null; rc=1
         fi
     else
-        echo "  CONTROL FAILED — the identity mutant did not build"; sed 's/^/    /' "$WORK/d.log"; rc=1
+        echo "  CONTROL FAILED — the comment-only mutant did not build"; sed 's/^/    /' "$WORK/d.log"; rc=1
+    fi
+
+    echo "--- (e) the two-command sed with count 1 MUST exit 2 ---"
+    "$0" "$SRC" 's/goo_/GOO_/;s|^void GOO_sched_wake_waiters(.*) {$|&|' 1 "$WORK/e.a" >"$WORK/e.log" 2>&1; st=$?
+    if [ "$st" -eq 2 ]; then echo "    ok: exit 2"; else echo "  FAIL: exit $st"; rc=1; fi
+
+    echo "--- (f) a source whose basename is not an archive member MUST exit 2 ---"
+    cp "$SRC" "$WORK/no_such_member.c"
+    "$0" "$WORK/no_such_member.c" "$SIG" 1 "$WORK/f.a" >"$WORK/f.log" 2>&1; st=$?
+    if [ "$st" -eq 2 ] && grep -q 'no_such_member.o' "$WORK/f.log"; then
+        echo "    ok: exit 2, names the member"
+    else
+        echo "  FAIL: exit $st"; sed 's/^/    /' "$WORK/f.log"; rc=1
     fi
 
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (zero-match sed refused; mutant member differs; source untouched; identity control green)"
+        echo "$SELF: PASS (zero-match and two-command seds refused; missing member refused; mutant member differs; source untouched; comment-only control green)"
     else
         echo "$SELF: FAIL (see above)"
     fi
