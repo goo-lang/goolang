@@ -550,3 +550,15 @@ Total upper bound at L1: 151 of the 274 L1 failures. 46 more are `unsafe` (rejec
 6. Goo keywords break valid Go identifiers loudly: `match` (`fixedbugs/issue26411.go`), `try` (`recover.go`), and also `catch`, `let`, `enum`, `arena`, `comptime`, `concept`. That is a superset violation (loud, not silent). Should a later wave make them contextual?
 7. Task 2 rejects `@` everywhere. The QPU project's section 5 will later give `@` a meaning in front of declarations. Confirm that a reject now is the right interim state.
 8. Task 20 option A does not accept `sort.Slice(x, …)` when `x` has static type `any`. Is that gap acceptable for wave 1?
+
+## Controller rulings (2026-11-27)
+
+1. Task 3 (the zero value of `error` and `?T` is nil) runs FIRST, on its own branch, on opus. Before and after, run a full IR differential: `--emit-llvm` over every golden fixture at -O0 and -O2, and explain every changed function. The controller confirmed the defect on main: for a named result, a struct field, a `make([]error, n)` element and a map miss, `== nil` gives false where Go gives true.
+2. Task 5 (`select` on an unbuffered channel) leaves this plan. The goroutine parking plan covers it as Task B5, ruling 10, because the fix needs parked waiters.
+3. Add a task after Task 15: `append(s, x, y)` with two or more elements (QPU design item 30).
+4. Fold `&^=` into Task 6 and `const` specs with several names into Task 9, if the grammar change is the same. If not, they go to wave 2.
+5. Add a task: `print` and `println` write to stderr, as in Go (coord task goolang:D-println-stderr). The superset rule decides this. Update each golden fixture that depends on the old stream, and record the superset change.
+6. Add a task: triage the 8 corpus programs that pass L2 and fail L3 (they give a wrong result with exit 0). The task reports the cause of each one. A fix that the triage finds becomes its own task.
+7. Task 2 refuses `@` everywhere for now. QPU project 1 can give it a meaning in front of a declaration later.
+8. Task 20: `sort.Slice` on a value of static type `any` stays out of wave 1.
+9. Open for the owner: question 6 (Goo keywords such as `match`, `try`, `catch`, `let`, `enum`, `arena`, `comptime` and `concept` make valid Go identifiers fail).
