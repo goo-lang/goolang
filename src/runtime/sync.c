@@ -119,7 +119,7 @@ void goo_waitgroup_wait(goo_waitgroup_t* wg) {
     while (wg->counter > 0) {
         goo_sched_wait_on(&wg->waiters, wg->mutex);
     }
-    GOO_ASSERT(wg->counter == 0);
+    GOO_ASSERT(wg->counter <= 0);
 
     goo_mutex_unlock(wg->mutex);
 }

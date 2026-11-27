@@ -11,10 +11,12 @@
 
 // Go parity: Sleep pauses for at least the duration; a non-positive duration
 // returns immediately rather than underflowing into a multi-century sleep if
-// naively cast to unsigned (goo_platform_sleep_ns takes uint64_t).
+// naively cast to unsigned (goo_sched_sleep_ns takes uint64_t). A goroutine
+// parks on the timer thread and gives its worker back; main sleeps on its own
+// thread (goroutine parking, Task B5).
 void goo_time_sleep_ns(int64_t ns) {
     if (ns <= 0) return;
-    goo_platform_sleep_ns((uint64_t)ns);
+    goo_sched_sleep_ns((uint64_t)ns);
 }
 
 // time.Now().UnixNano(): wall-clock nanoseconds since 1970-01-01, NOT the
@@ -55,7 +57,7 @@ typedef struct {
 static void goo_time_after_worker(void* arg) {
     goo_after_arg_t* a = (goo_after_arg_t*)arg;
     if (a->ns > 0) {
-        goo_platform_sleep_ns((uint64_t)a->ns);
+        goo_sched_sleep_ns((uint64_t)a->ns);   // parks: holds no worker
     }
     // Go sends the time AT firing, not at the call, so read the clock here.
     int64_t fired_at = goo_time_unix_ns();

@@ -81,6 +81,10 @@ static void goroutine_wrapper(void);
 static goo_goroutine_t* scheduler_get_next_goroutine(void);
 static void sched_kick_locked(void);
 static void scheduler_add_goroutine(goo_goroutine_t* goroutine);
+#ifdef GOO_PLATFORM_UNIX
+static void timer_init(void);
+static void timer_shutdown(void);
+#endif
 
 // Resolve the default OS-thread count for lazy scheduler init.
 // Policy (Go-faithful): GOMAXPROCS env if it parses to an integer >= 1 (honored
@@ -246,6 +250,8 @@ void goo_scheduler_init(int num_threads) {
     g_park_forever_lock = goo_mutex_new();
     
 #ifdef GOO_PLATFORM_UNIX
+    timer_init();
+
     // H1: one handler for the process, before any worker can run a goroutine.
     static atomic_flag segv_installed = ATOMIC_FLAG_INIT;
     if (!atomic_flag_test_and_set(&segv_installed)) {
@@ -267,6 +273,11 @@ void goo_scheduler_shutdown(void) {
     if (!g_scheduler) {
         return;
     }
+
+#ifdef GOO_PLATFORM_UNIX
+    // First, so that no timer pushes to a ready queue whose workers stop.
+    timer_shutdown();
+#endif
     
     // running changes and idle workers wake under the scheduler mutex, so a
     // worker that checked `running` under it cannot sleep past this store.
@@ -867,6 +878,229 @@ void goo_sched_park_forever(void) {
     goo_sched_park(g_park_forever_lock);
     // No wake site can reach a goroutine that has no wait node.
     goo_panic("runtime: a goroutine that parked for ever was woken");
+}
+
+// ---------------------------------------------------------------------------
+// THE TIMER (design 4b, "Sleep"). A sleeping goroutine puts {deadline, g} in a
+// binary heap under timer_mu and parks with goo_sched_park(timer_mu), so its
+// WORKER releases timer_mu after the swap saved its context. The timer thread
+// pops an entry only while it holds timer_mu, so it never sees a goroutine
+// whose context is not saved.
+//
+// One OS thread, started at the first sleep. It waits on its own condvar until
+// the earliest deadline (a timed wait on the monotonic clock), and at each
+// expiry it makes the goroutine ready under the scheduler mutex. Lock order:
+// timer_mu, then the scheduler mutex. It never runs a goroutine, and it is
+// not a goroutine: it never changes num_goroutines.
+//
+// A sleeper is NOT in the blocked set (design 4d): the timer will wake it, so
+// it is live, as in Go.
+// ---------------------------------------------------------------------------
+#ifdef GOO_PLATFORM_UNIX
+typedef struct goo_timer_entry {
+    uint64_t         deadline_ns;   // absolute, on the goo_platform_time_ns clock
+    uint64_t         seq;           // equal deadlines wake in the order they slept
+    goo_goroutine_t* g;
+} goo_timer_entry_t;
+
+typedef struct goo_timer_state {
+    goo_mutex_t*       mu;          // timer_mu: guards every field below
+    goo_cond_t*        cond;        // the timer thread waits here
+    goo_timer_entry_t* heap;        // a min-heap on (deadline_ns, seq)
+    size_t             len;
+    size_t             cap;
+    uint64_t           next_seq;
+    goo_thread_t*      thread;      // NULL until the first sleep
+    int                stop;        // goo_scheduler_shutdown sets it
+} goo_timer_state_t;
+
+// goo_scheduler_init makes mu and cond, so the lazy start races nothing.
+static goo_timer_state_t g_timer;
+
+static int timer_before(const goo_timer_entry_t* a, const goo_timer_entry_t* b) {
+    if (a->deadline_ns != b->deadline_ns) {
+        return (a->deadline_ns < b->deadline_ns) ? 1 : 0;
+    }
+    return (a->seq < b->seq) ? 1 : 0;
+}
+
+static void timer_swap(size_t i, size_t j) {
+    goo_timer_entry_t t = g_timer.heap[i];
+    g_timer.heap[i] = g_timer.heap[j];
+    g_timer.heap[j] = t;
+}
+
+// Adds one entry. Returns 1 if it is the new earliest. The caller holds mu.
+static int timer_heap_push(uint64_t deadline_ns, goo_goroutine_t* g) {
+    GOO_ASSERT(g != NULL);
+    GOO_ASSERT(g_timer.len <= g_timer.cap);
+    if (g_timer.len == g_timer.cap) {
+        size_t cap = (g_timer.cap == 0U) ? 64U : (g_timer.cap * 2U);
+        GOO_ASSERT(cap > g_timer.cap);
+        g_timer.heap = goo_realloc(g_timer.heap, cap * sizeof *g_timer.heap);
+        GOO_ASSERT(g_timer.heap != NULL);
+        g_timer.cap = cap;
+    }
+    size_t i = g_timer.len;
+    g_timer.heap[i] = (goo_timer_entry_t){ .deadline_ns = deadline_ns,
+                                           .seq = g_timer.next_seq, .g = g };
+    g_timer.next_seq++;
+    g_timer.len++;
+    while (i > 0U) {
+        size_t parent = (i - 1U) / 2U;
+        if (timer_before(&g_timer.heap[i], &g_timer.heap[parent]) == 0) {
+            break;
+        }
+        timer_swap(i, parent);
+        i = parent;
+    }
+    return (i == 0U) ? 1 : 0;
+}
+
+// Removes and returns the earliest entry. The caller holds mu, and len > 0.
+static goo_timer_entry_t timer_heap_pop(void) {
+    GOO_ASSERT(g_timer.len > 0U);
+    goo_timer_entry_t top = g_timer.heap[0];
+    g_timer.len--;
+    g_timer.heap[0] = g_timer.heap[g_timer.len];
+    size_t i = 0U;
+    for (;;) {
+        size_t l = (2U * i) + 1U;
+        size_t r = l + 1U;
+        size_t m = i;
+        if ((l < g_timer.len) && (timer_before(&g_timer.heap[l], &g_timer.heap[m]) != 0)) {
+            m = l;
+        }
+        if ((r < g_timer.len) && (timer_before(&g_timer.heap[r], &g_timer.heap[m]) != 0)) {
+            m = r;
+        }
+        if (m == i) {
+            break;
+        }
+        timer_swap(i, m);
+        i = m;
+    }
+    GOO_ASSERT((g_timer.len == 0U) || (timer_before(&top, &g_timer.heap[0]) != 0));
+    return top;
+}
+
+// The caller holds mu and the scheduler mutex (in that order).
+static void timer_wake_locked(goo_goroutine_t* g) {
+    GOO_ASSERT(g != NULL);
+    // The sleeper's worker released mu only after the swap saved g's context
+    // and cleared on_cpu, and this thread holds mu. So g is parked.
+    GOO_ASSERT(atomic_load_explicit(&g->on_cpu, memory_order_relaxed) == 0);
+    GOO_ASSERT(g->state == GOO_GOROUTINE_BLOCKED);
+    // A sleeper is never in the blocked set (design 4d).
+    GOO_ASSERT(g->counted_blocked == 0);
+    g->state = GOO_GOROUTINE_READY;
+    ready_push_locked(g);
+}
+
+// Makes every entry due at now_ns ready, in one scheduler-mutex section.
+// The caller holds mu.
+static void timer_expire_locked(uint64_t now_ns) {
+    GOO_ASSERT(g_scheduler != NULL);
+    goo_mutex_lock(g_scheduler->scheduler_mutex);   // lock order: mu, then this
+    size_t woken = 0U;
+    while ((g_timer.len > 0U) && (g_timer.heap[0].deadline_ns <= now_ns)) {
+        goo_timer_entry_t e = timer_heap_pop();
+        timer_wake_locked(e.g);
+        woken++;
+    }
+    GOO_ASSERT(woken > 0U);   // the caller saw the head entry due
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+}
+
+static void* timer_thread_main(void* arg) {
+    (void)arg;
+    goo_mutex_lock(g_timer.mu);
+    while (g_timer.stop == 0) {
+        if (g_timer.len == 0U) {
+            goo_cond_wait(g_timer.cond, g_timer.mu);
+            continue;
+        }
+        uint64_t now_ns = goo_platform_time_ns();
+        uint64_t first_ns = g_timer.heap[0].deadline_ns;
+        if (first_ns > now_ns) {
+            // A timeout, a signal for a new earliest entry, a stop, or a
+            // spurious return: each one goes back to the checks above.
+            (void)goo_cond_timedwait(g_timer.cond, g_timer.mu, first_ns);
+            continue;
+        }
+        timer_expire_locked(now_ns);
+    }
+    goo_mutex_unlock(g_timer.mu);
+    return NULL;
+}
+
+// The lazy start. The caller holds mu, so only one sleeper starts the thread.
+static void timer_start_locked(void) {
+    if (g_timer.thread != NULL) {
+        return;
+    }
+    g_timer.thread = goo_thread_create(timer_thread_main, NULL);
+    if (g_timer.thread == NULL) {
+        fprintf(stderr, "fatal error: runtime: failed to create new OS thread\n");
+        fflush(stderr);
+        exit(2);
+    }
+}
+
+static void timer_init(void) {
+    memset(&g_timer, 0, sizeof g_timer);
+    g_timer.mu = goo_mutex_new();
+    g_timer.cond = goo_cond_new();
+    GOO_ASSERT(g_timer.mu != NULL);
+    GOO_ASSERT(g_timer.cond != NULL);
+}
+
+// Stops and joins the timer thread if it exists. A goroutine that still
+// sleeps stays parked, as every other parked goroutine does at shutdown.
+static void timer_shutdown(void) {
+    GOO_ASSERT(g_timer.mu != NULL);
+    goo_mutex_lock(g_timer.mu);
+    g_timer.stop = 1;
+    goo_cond_signal(g_timer.cond);
+    goo_thread_t* thread = g_timer.thread;
+    goo_mutex_unlock(g_timer.mu);
+    if (thread != NULL) {
+        goo_thread_join(thread);
+    }
+    goo_free(g_timer.heap);
+    goo_cond_free(g_timer.cond);
+    goo_mutex_free(g_timer.mu);
+    memset(&g_timer, 0, sizeof g_timer);
+}
+#endif
+
+void goo_sched_sleep_ns(uint64_t ns) {
+    if (ns == 0U) {
+        return;
+    }
+    goo_goroutine_t* self = goo_current_goroutine();
+    if ((self == NULL) || (g_scheduler == NULL)) {
+        goo_platform_sleep_ns(ns);   // a thread (main): it holds no worker
+        return;
+    }
+#ifdef GOO_PLATFORM_UNIX
+    uint64_t now_ns = goo_platform_time_ns();
+    uint64_t deadline_ns = (ns > (UINT64_MAX - now_ns)) ? UINT64_MAX : (now_ns + ns);
+    GOO_ASSERT(deadline_ns > now_ns);   // ns > 0, and the sum saturates
+    goo_mutex_lock(g_timer.mu);
+    timer_start_locked();
+    if (timer_heap_push(deadline_ns, self) != 0) {
+        goo_cond_signal(g_timer.cond);   // the timer thread waits for a later one
+    }
+    // Not counted: sched_block_begin is NOT called. goo_sched_park marks the
+    // goroutine BLOCKED, and its worker releases timer_mu after the swap.
+    goo_sched_park(g_timer.mu);
+    // Only the timer thread wakes a sleeper, and only at its deadline.
+    GOO_ASSERT(goo_platform_time_ns() >= deadline_ns);
+    GOO_ASSERT(self->counted_blocked == 0);
+#else
+    goo_platform_sleep_ns(ns);
+#endif
 }
 
 void goo_goroutine_exit(void) {

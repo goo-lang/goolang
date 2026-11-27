@@ -189,6 +189,7 @@ script lexer-keyword-probe
 script link-flags-probe
 script misra-r3-2-probe
 script nil-deref-probe
+script park-lost-wake-probe
 script park-scale-probe
 script park-starvation-probe
 script podman-image-probe

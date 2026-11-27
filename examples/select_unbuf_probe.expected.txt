@@ -1,0 +1,6 @@
+select recv 1
+second case 1
+select recv total 5050
+select send
+plain recv got 42
+select send total 5050

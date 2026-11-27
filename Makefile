@@ -1551,21 +1551,21 @@ park-scale-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_scale_probe.sh --self-test
 
 # 2026-11-27 (goroutine parking, Task A5): lost-wake and wake-order shapes.
-# 7 shapes (ping-pong, fan-in, close with parked receivers, select S1, a
-# sync.Mutex passed along a chain of goroutines) at GOMAXPROCS 1, 2 and 4, with
-# the park-delay hook off and on. The unchanged runtime starves at GOMAXPROCS=1,
-# so this gate is RED by design and stops at the first red row. Since Task B2
-# the five channel shapes are GREEN; select-s1 waits for Task B5 and
-# mutex-chain for Task B4.
-# Not in VERIFY_ALL_DEPS until Task B5 turns its last shape GREEN.
+# 10 shapes (ping-pong, fan-in, close with parked receivers, select S1 on
+# buffered and on unbuffered channels, three sync.Mutex shapes) and, since Task
+# B5, 8 timer shapes (tests/concurrency/park_timer_test.c: sleepers, short
+# sleeps, zero sleeps, a select deadline, time.After, a sleeper that the
+# detector must not count, a shutdown, exit while a goroutine sleeps) at GOMAXPROCS 1, 2 and 4, with the park-delay hook off
+# and on. The runtime before parking starved at GOMAXPROCS=1. GREEN since Task
+# B5 (the timer thread and select S1), which wired it into VERIFY_ALL_DEPS.
 park-lost-wake-probe: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh
 
-# Teeth: a value fault and a hang each turn the gate red, and the
+# Teeth: a value fault, a hang and a slow exit each turn the gate red, and the
 # pingpong-unbuf control at GOMAXPROCS=4 stays green. Since Task B2 the
 # EARLY_UNLOCK and LOST_WAKE runtime mutants (scripts/park_mutant.sh) each turn
-# pingpong-unbuf and fanin-unbuf red, and a comment-only control stays green.
-# Not in VERIFY_ALL_DEPS until Task B5 turns park-lost-wake-probe GREEN.
+# pingpong-unbuf and fanin-unbuf red, EARLY_UNLOCK also turns the timer row
+# short-sleeps red (Task B5), and a comment-only control stays green.
 park-lost-wake-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh --self-test
 
@@ -3404,6 +3404,8 @@ VERIFY_ALL_DEPS := \
     park-starvation-selftest \
     park-scale-probe \
     park-scale-selftest \
+    park-lost-wake-probe \
+    park-lost-wake-selftest \
     sim-false-deadlock-probe \
     sim-false-deadlock-selftest \
     sim-sched-test \

@@ -762,6 +762,11 @@ int  goo_sched_wake_one(goo_waitq_t* q);
 // A goroutine: registers with no queue and parks for ever. A thread: the
 // main instant check, then sleeps for ever.
 void goo_sched_park_forever(void) __attribute__((noreturn));
+// A goroutine parks on the timer thread for at least ns nanoseconds and holds
+// no worker while it sleeps. It is NOT in the blocked set: the timer will wake
+// it, so it is live. A thread (main, a C test thread) calls
+// goo_platform_sleep_ns. ns == 0 returns at once.
+void goo_sched_sleep_ns(uint64_t ns);
 void goo_deadlock_abort(void) __attribute__((noreturn));
 
 // Channel pattern operations

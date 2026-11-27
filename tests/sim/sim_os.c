@@ -359,6 +359,29 @@ void goo_cond_wait(goo_cond_t* cond, goo_mutex_t* mutex) {
     GOO_ASSERT(slot->owner == id);
 }
 
+/* goo_cond_wait with a deadline on the virtual clock, over sim_block_until
+ * (Task A2). The spurious-wake fault applies here too, and a spurious return
+ * reports 0, as a POSIX signal does. */
+int goo_cond_timedwait(goo_cond_t* cond, goo_mutex_t* mutex, uint64_t deadline_ns) {
+    GOO_ASSERT(cond != nullptr);
+    GOO_ASSERT(mutex != nullptr);
+    uint32_t id = self_id();
+    sim_mutex_slot_t* slot = slot_of(mutex);
+    if (slot->held == 0) sim_exit_with(SIM_INVARIANT, "wait-without-mutex");
+    if (slot->owner != id) sim_exit_with(SIM_INVARIANT, "wait-without-mutex");
+    slot_release(slot, mutex, id);
+    uint32_t timed_out = 0;
+    if (g_fault_spurious_wake && sim_random_below(8) == 0) {
+        sim_yield_point("spurious");
+    } else {
+        timed_out = sim_block_until(SIM_WAIT_COND, cond, deadline_ns);
+    }
+    goo_mutex_lock(mutex);
+    GOO_ASSERT(slot->owner == id);
+    GOO_ASSERT(timed_out <= 1);
+    return (int)timed_out;
+}
+
 void goo_cond_signal(goo_cond_t* cond) {
     GOO_ASSERT(cond != nullptr);
     (void)self_id();

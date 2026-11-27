@@ -2,14 +2,20 @@
 # park-lost-wake-probe — no wake may be lost, and no wake may reach a waiter
 # too early (design 6.4, Review Focus items 1 and 2 of the parking plan).
 #
-# WHAT IS ASSERTED, on tests/concurrency/park_lost_wake_stress.c: 9 shapes
+# WHAT IS ASSERTED, on tests/concurrency/park_lost_wake_stress.c: 10 shapes
 # (pingpong-unbuf, pingpong-cap1, fanin-unbuf, fanin-cap1, close-race,
-# select-s1, mutex-chain, mutex-cross, mutex-park) at GOMAXPROCS 1, 2 and 4, each with
-# GOO_TEST_PARK_DELAY_NS unset and set to 50000. Each run must exit 0 and print
-# "park_lost_wake_stress OK <shape>" within PARK_LOST_WAKE_TIMEOUT seconds
-# (default 60). A timeout (exit 124) is FAIL, never PASS. The hook arrives in
-# Task B2. The runtime before parking ignores the variable, so the "on" rows
-# repeat the "off" rows until then.
+# select-s1, select-unbuf, mutex-chain, mutex-cross, mutex-park) at GOMAXPROCS
+# 1, 2 and 4, each with GOO_TEST_PARK_DELAY_NS unset and set to 50000. Each run
+# must exit 0 and print "park_lost_wake_stress OK <shape>" within
+# PARK_LOST_WAKE_TIMEOUT seconds (default 60). A timeout (exit 124) is FAIL,
+# never PASS.
+#
+# Task B5 adds the timer rows, on tests/concurrency/park_timer_test.c: 8
+# shapes (sleepers, short-sleeps, sleep-zero, select-deadline, after,
+# sleeper-not-counted, shutdown, exit-while-sleeping) on the same GOMAXPROCS
+# and park-delay grid. Each must print "park_timer_test OK <shape>".
+# exit-while-sleeping must also end within
+# 1 s (Review Focus 4): main returns while a goroutine sleeps for 10 s.
 #
 # The gate stops at the FIRST failing row, because a runtime that starves
 # waits the whole timeout on each row (42 rows of 60 s). PARK_LOST_WAKE_ALL=1
@@ -17,8 +23,9 @@
 #
 # STATE: RED on the runtime before goroutine parking: at GOMAXPROCS=1 the first
 # goroutine that blocks holds the only worker. Phase A of
-# docs/superpowers/plans/2026-11-27-goroutine-parking.md adds it unwired. The
-# Phase B task that parks goroutines (B2) turns it GREEN.
+# docs/superpowers/plans/2026-11-27-goroutine-parking.md adds it unwired. B2
+# parks channel waits, B4 parks sync.Mutex, and B5 parks sleepers and the
+# select poll, which turns the last shapes GREEN and wires the gate.
 #
 # TEETH. --self-test:
 #   (a) control: pingpong-unbuf at GOMAXPROCS=4 is GREEN (two goroutines fit in
@@ -32,11 +39,15 @@
 #       with the park delay on must each be RED (an assertion, a crash, a wrong
 #       total or a timeout; never a build failure). The expected failure is
 #       an on_cpu assertion: a waker or a second worker reaches a goroutine
-#       whose context is not saved yet.
+#       whose context is not saved yet. Since Task B5 the same mutant must
+#       also turn the timer row short-sleeps red: the timer thread then
+#       wakes a sleeper whose context is not saved.
 #   (e) runtime mutant LOST_WAKE: a gap between the predicate check and the
 #       link of the node. The same rows must each be RED by a lost wake: a
 #       timeout, or the detector's abort (exit 2, "all goroutines are asleep"),
 #       because main sits in goo_scheduler_wait and sees every goroutine parked.
+#   (f) a stand-in that prints the exit-while-sleeping OK line after 1.5 s is
+#       RED with "took": the 1 s bound of Review Focus 4 can fail.
 #   A control archive, built through the same pipeline with a sed that only
 #   appends a comment to the goo_sched_park signature line, must be GREEN on
 #   the same rows. Without it a broken pipeline turns the mutants red.
@@ -50,9 +61,12 @@ CC_="${CC_PROBE:-gcc}"
 CSTD="${CSTD_PROBE:--std=c23}"
 RUNTIME_LIB="${RUNTIME_LIB_PROBE:-lib/libgoo_runtime.a}"
 TEST_SRC="tests/concurrency/park_lost_wake_stress.c"
+TIMER_SRC="tests/concurrency/park_timer_test.c"
 PARK_TIMEOUT="${PARK_LOST_WAKE_TIMEOUT:-60}"
 DELAY_ON_NS=50000
-SHAPES="pingpong-unbuf pingpong-cap1 fanin-unbuf fanin-cap1 close-race select-s1 mutex-chain mutex-cross mutex-park"
+SHAPES="pingpong-unbuf pingpong-cap1 fanin-unbuf fanin-cap1 close-race select-s1 select-unbuf mutex-chain mutex-cross mutex-park"
+TIMER_SHAPES="sleepers short-sleeps sleep-zero select-deadline after sleeper-not-counted shutdown exit-while-sleeping"
+EXIT_BOUND_MS=1000
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -65,14 +79,17 @@ build() {  # $1 = out, $2... = extra compiler flags
 build_with() {  # $1 = runtime archive, $2 = out, $3... = extra compiler flags
     local lib="$1" out="$2"; shift 2
     # shellcheck disable=SC2086
-    $CC_ $CSTD -D_GNU_SOURCE -Iinclude -I. "$@" "$TEST_SRC" "$lib" \
+    $CC_ $CSTD -D_GNU_SOURCE -Iinclude -I. "$@" "${SRC_:-$TEST_SRC}" "$lib" \
         -lpthread -lm -o "$out" 2>"$WORK/cc.err"
 }
 
-# judge <binary> <shape> <gomaxprocs> <delay-ns or ""> <timeout>: 0 GREEN, 1 RED.
-# On RED prints the reason.
+now_ms() { echo $(( $(date +%s%N) / 1000000 )); }
+
+# judge <binary> <shape> <gomaxprocs> <delay-ns or ""> <timeout> [<ok prefix>]:
+# 0 GREEN, 1 RED. On RED prints the reason.
 judge() {
-    local bin="$1" shape="$2" n="$3" delay="$4" t="$5" rc
+    local bin="$1" shape="$2" n="$3" delay="$4" t="$5" prefix="${6:-park_lost_wake_stress}" rc t0 took
+    t0="$(now_ms)"
     if [ -n "$delay" ]; then
         GOMAXPROCS="$n" GOO_TEST_PARK_DELAY_NS="$delay" timeout "$t" "$bin" "$shape" \
             >"$WORK/run.out" 2>"$WORK/run.err"
@@ -81,6 +98,7 @@ judge() {
             >"$WORK/run.out" 2>"$WORK/run.err"
     fi
     rc=$?
+    took=$(( $(now_ms) - t0 ))
     if [ "$rc" -eq 124 ]; then
         echo "$shape GOMAXPROCS=$n delay=${delay:-off} timed out after $t s"
         return 1
@@ -89,8 +107,12 @@ judge() {
         echo "$shape GOMAXPROCS=$n delay=${delay:-off} exit $rc: $(head -n 1 "$WORK/run.err")"
         return 1
     fi
-    if ! grep -q "^park_lost_wake_stress OK $shape\$" "$WORK/run.out"; then
+    if ! grep -q "^$prefix OK $shape\$" "$WORK/run.out"; then
         echo "$shape GOMAXPROCS=$n delay=${delay:-off} exit 0 without the OK line"
+        return 1
+    fi
+    if [ "$shape" = "exit-while-sleeping" ] && [ "$took" -ge "$EXIT_BOUND_MS" ]; then
+        echo "$shape GOMAXPROCS=$n delay=${delay:-off} took $took ms, the bound is $EXIT_BOUND_MS ms"
         return 1
     fi
     return 0
@@ -132,6 +154,14 @@ if [ "${1:-}" = "--self-test" ]; then
     elif printf '%s' "$msg" | grep -q 'timed out'; then echo "    ok: $msg"
     else echo "  HANG FAULT RED FOR THE WRONG REASON: $msg"; rc=1; fi
 
+    echo "--- (f) exit bound: the exit-while-sleeping OK line after 1.5 s -> MUST say took ---"
+    printf '#!/bin/sh\nsleep 1.5\necho "park_timer_test OK exit-while-sleeping"\n' >"$WORK/slow.sh"
+    chmod +x "$WORK/slow.sh"
+    msg="$(judge "$WORK/slow.sh" exit-while-sleeping 4 "" 10 park_timer_test)" && stayed=1 || stayed=0
+    if [ "$stayed" -eq 1 ]; then echo "  EXIT BOUND STAYED GREEN"; rc=1
+    elif printf '%s' "$msg" | grep -q 'took'; then echo "    ok: $msg"
+    else echo "  EXIT BOUND RED FOR THE WRONG REASON: $msg"; rc=1; fi
+
     MUT_ROWS="pingpong-unbuf fanin-unbuf"
     MUT_TIMEOUT=30
     PARK_LINE='^static void goo_sched_park(goo_mutex_t\* lk) {'
@@ -165,6 +195,13 @@ if [ "${1:-}" = "--self-test" ]; then
                 echo "  CONTROL FAILED — the pipeline is broken, not the tree. $msg"; rc=1; ctl_ok=0
             fi
         done
+        if SRC_="$TIMER_SRC" build_with "$WORK/control.a" "$WORK/mctl_t" &&
+            msg="$(judge "$WORK/mctl_t" short-sleeps 2 "$DELAY_ON_NS" "$MUT_TIMEOUT" park_timer_test)"; then
+            echo "    ok: $(cat "$WORK/run.out")"
+        else
+            echo "  CONTROL FAILED on the timer row — the pipeline is broken, not the tree. ${msg:-}"
+            sed 's/^/    /' "$WORK/cc.err"; rc=1; ctl_ok=0
+        fi
     else
         rc=1; ctl_ok=0
     fi
@@ -180,6 +217,18 @@ if [ "${1:-}" = "--self-test" ]; then
                     echo "    ok: $msg"
                 fi
             done
+            # The timer path (Task B5): a 1 us sleep is due before the park
+            # ends, so the timer thread reaches a context that is not saved.
+            if SRC_="$TIMER_SRC" build_with "$WORK/early.a" "$WORK/mearly_t"; then
+                msg="$(judge "$WORK/mearly_t" short-sleeps 2 "$DELAY_ON_NS" "$MUT_TIMEOUT" park_timer_test)" && stayed=1 || stayed=0
+                if [ "$stayed" -eq 1 ]; then
+                    echo "  EARLY_UNLOCK STAYED GREEN on the timer row short-sleeps"; rc=1
+                else
+                    echo "    ok: $msg"
+                fi
+            else
+                echo "  EARLY_UNLOCK timer row FAILED TO LINK"; sed 's/^/    /' "$WORK/cc.err"; rc=1
+            fi
         else
             rc=1
         fi
@@ -205,7 +254,7 @@ if [ "${1:-}" = "--self-test" ]; then
 
     echo
     if [ "$rc" -eq 0 ]; then
-        echo "$SELF: PASS (control green; the value fault and the hang each turn it red; the EARLY_UNLOCK and LOST_WAKE runtime mutants each turn $MUT_ROWS red, and their comment-only control stays green)"
+        echo "$SELF: PASS (control green; the value fault, the hang and the slow exit each turn it red; the EARLY_UNLOCK and LOST_WAKE runtime mutants each turn $MUT_ROWS red, EARLY_UNLOCK also turns the timer row short-sleeps red, and their comment-only control stays green)"
     else
         echo "$SELF: FAIL (see above)"
     fi
@@ -219,27 +268,41 @@ if ! build "$BIN"; then
     sed 's/^/    /' "$WORK/cc.err"
     exit 1
 fi
+TIMER_BIN="build/park_timer_test"
+if ! SRC_="$TIMER_SRC" build "$TIMER_BIN"; then
+    echo "$PROBE: FAIL ($TIMER_SRC did not build against $RUNTIME_LIB)"
+    sed 's/^/    /' "$WORK/cc.err"
+    exit 1
+fi
 
 fails=0
 rows=0
-for shape in $SHAPES; do
-    for n in 1 2 4; do
-        for delay in "" "$DELAY_ON_NS"; do
-            rows=$((rows + 1))
-            if ! msg="$(judge "$BIN" "$shape" "$n" "$delay" "$PARK_TIMEOUT")"; then
-                echo "  RED: $msg"
-                fails=$((fails + 1))
-                if [ "${PARK_LOST_WAKE_ALL:-0}" != "1" ]; then
-                    echo "$PROBE: FAIL ($msg)"
-                    exit 1
+# run_rows <binary> <ok prefix> <shapes...>
+run_rows() {
+    local bin="$1" prefix="$2" shape n delay msg; shift 2
+    for shape in "$@"; do
+        for n in 1 2 4; do
+            for delay in "" "$DELAY_ON_NS"; do
+                rows=$((rows + 1))
+                if ! msg="$(judge "$bin" "$shape" "$n" "$delay" "$PARK_TIMEOUT" "$prefix")"; then
+                    echo "  RED: $msg"
+                    fails=$((fails + 1))
+                    if [ "${PARK_LOST_WAKE_ALL:-0}" != "1" ]; then
+                        echo "$PROBE: FAIL ($msg)"
+                        exit 1
+                    fi
                 fi
-            fi
+            done
         done
     done
-done
+}
+# shellcheck disable=SC2086
+run_rows "$BIN" park_lost_wake_stress $SHAPES
+# shellcheck disable=SC2086
+run_rows "$TIMER_BIN" park_timer_test $TIMER_SHAPES
 
 if [ "$fails" -eq 0 ]; then
-    echo "$PROBE: PASS (9 shapes x GOMAXPROCS 1,2,4 x park delay off/on, $rows rows)"
+    echo "$PROBE: PASS (10 shapes and 8 timer shapes x GOMAXPROCS 1,2,4 x park delay off/on, $rows rows)"
     exit 0
 fi
 echo "$PROBE: FAIL ($fails of $rows rows red, see above)"

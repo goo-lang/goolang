@@ -103,7 +103,16 @@ goo_cond_t* goo_cond_new(void) {
     goo_cond_t* cond = goo_alloc(sizeof(goo_cond_t));
     GOO_ASSERT(cond != NULL);
 #ifdef GOO_PLATFORM_UNIX
-    int rc = pthread_cond_init(&cond->cond, NULL);
+    // CLOCK_MONOTONIC on every condvar: goo_cond_timedwait takes a deadline on
+    // goo_platform_time_ns(), which reads that clock.
+    pthread_condattr_t attr;
+    int rc = pthread_condattr_init(&attr);
+    GOO_OS_REQUIRE_ZERO(rc);
+    rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    GOO_OS_REQUIRE_ZERO(rc);
+    rc = pthread_cond_init(&cond->cond, &attr);
+    GOO_OS_REQUIRE_ZERO(rc);
+    rc = pthread_condattr_destroy(&attr);
     GOO_OS_REQUIRE_ZERO(rc);
 #endif
     return cond;
@@ -122,6 +131,35 @@ void goo_cond_wait(goo_cond_t* cond, goo_mutex_t* mutex) {
 #ifdef GOO_PLATFORM_UNIX
     int rc = pthread_cond_wait(&cond->cond, &mutex->mutex);
     GOO_OS_REQUIRE_ZERO(rc);
+#endif
+}
+int goo_cond_timedwait(goo_cond_t* cond, goo_mutex_t* mutex, uint64_t deadline_ns) {
+    GOO_ASSERT(cond != NULL);
+    GOO_ASSERT(mutex != NULL);
+#ifdef GOO_PLATFORM_UNIX
+    const uint64_t sec = deadline_ns / 1000000000ULL;
+    const uint64_t nsec = deadline_ns % 1000000000ULL;
+    GOO_ASSERT(nsec < 1000000000ULL);   // EINVAL otherwise, which reads as a timeout
+    struct timespec ts;
+    ts.tv_sec = (time_t)sec;
+    ts.tv_nsec = (long)nsec;
+    int rc = pthread_cond_timedwait(&cond->cond, &mutex->mutex, &ts);
+    if (rc == 0) {
+        return 0;
+    }
+    // Any other return is ETIMEDOUT or a failure. ETIMEDOUT comes only at or
+    // after the deadline on the condvar's clock, CLOCK_MONOTONIC, which
+    // goo_platform_time_ns also reads. So a nonzero return before the
+    // deadline is a failure, and the check stops the process. The clock
+    // decides, and not the errno macro, because the MISRA lane of the
+    // findings gate cannot resolve ETIMEDOUT (misra-config).
+    if (goo_platform_time_ns() < deadline_ns) {
+        GOO_OS_REQUIRE_ZERO(rc);
+    }
+    return 1;
+#else
+    (void)deadline_ns;
+    return 1;
 #endif
 }
 void goo_cond_signal(goo_cond_t* cond) {

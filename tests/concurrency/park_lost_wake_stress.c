@@ -13,10 +13,21 @@
 //                                   closed result (goo_chan_recv returns 0).
 //                                   CLOSE_ROUNDS rounds
 //   select-s1                       4 goroutines each goo_select over two
-//                                   channels of capacity 1 (goo_select takes
-//                                   buffered data only) with no default
+//                                   channels of capacity 1 (select-unbuf
+//                                   has the unbuffered form) with no default
 //                                   (timeout -1), 2
 //                                   producers feed both channels, exact sum
+//   select-unbuf                    Ruling 10 (Task B5). (a) 4 goroutines
+//                                   each goo_select a RECEIVE over two
+//                                   UNBUFFERED channels, and 2 plain senders
+//                                   feed both. (b) 4 goroutines each
+//                                   goo_select a SEND to one unbuffered
+//                                   channel (and to one that nobody
+//                                   receives), and 2 plain receivers take
+//                                   the values. Exact sums. A select against
+//                                   a select on one unbuffered channel
+//                                   cannot meet until select S2, so no shape
+//                                   tries it
 //   mutex-chain                     goroutine i locks a sync.Mutex (shim calls)
 //                                   and passes the lock to goroutine i+1
 //                                   through a channel. Goroutine i+1 unlocks
@@ -162,6 +173,65 @@ static void sel_consume(void* arg) {
     }
 }
 
+// ------------------------------------------------------------ select-unbuf
+static goo_channel_t* g_su[2];       // (a): select receives, plain sends
+static goo_channel_t* g_su_out;      // (b): select sends, plain receives
+static goo_channel_t* g_su_idle;     // (b): a send case that never meets
+static atomic_long g_su_recv_sum;    // (a)
+static atomic_long g_su_send_sum;    // (b)
+
+static void su_plain_send(void* arg) {
+    long p = (long)(intptr_t)arg;
+    for (int k = 0; k < SELECT_T / 2; k++) {
+        int v = (int)(p * (SELECT_T / 2) + k);
+        goo_chan_send(g_su[k % 2], &v);
+    }
+}
+
+static void su_select_recv(void* arg) {
+    (void)arg;
+    for (int k = 0; k < SELECT_T / SELECT_WORKERS; k++) {
+        int d0 = -1;
+        int d1 = -1;
+        goo_select_case_t cases[2] = {
+            {g_su[0], &d0, 0, 0},
+            {g_su[1], &d1, 0, 0},
+        };
+        int i = goo_select(cases, 2, -1);
+        if (i < 0) {
+            note_bad("select-unbuf: a receive select with no default returned -1");
+            return;
+        }
+        atomic_fetch_add(&g_su_recv_sum, i == 0 ? d0 : d1);
+    }
+}
+
+static void su_select_send(void* arg) {
+    long w = (long)(intptr_t)arg;
+    for (int k = 0; k < SELECT_T / SELECT_WORKERS; k++) {
+        int v = (int)(w * (SELECT_T / SELECT_WORKERS) + k);
+        int unused = -1;
+        goo_select_case_t cases[2] = {
+            {g_su_idle, &unused, 1, 0},
+            {g_su_out, &v, 1, 0},
+        };
+        int i = goo_select(cases, 2, -1);
+        if (i != 1) {
+            note_bad("select-unbuf: a send select did not take the case with a receiver");
+            return;
+        }
+    }
+}
+
+static void su_plain_recv(void* arg) {
+    (void)arg;
+    for (int k = 0; k < SELECT_T / 2; k++) {
+        int v = -1;
+        goo_chan_recv(g_su_out, &v);
+        atomic_fetch_add(&g_su_send_sum, v);
+    }
+}
+
 // ------------------------------------------------------------- mutex-chain
 static void* g_mx_slot;
 static goo_channel_t** g_links;
@@ -296,9 +366,9 @@ static int run_close_race(const char* shape) {
 }
 
 static int run_select(const char* shape) {
-    // Capacity 1, not 0: goo_select receives through goo_chan_try_recv, which
-    // takes only buffered data (or a closed channel), so a select can never
-    // pair with a sender on an unbuffered channel.
+    // Capacity 1: the buffered select path. Before Task B5 goo_chan_try_recv
+    // took only buffered data, so a select could not meet a sender on an
+    // unbuffered channel. select-unbuf covers that path since ruling 10.
     g_sel[0] = goo_make_chan(sizeof(int), 1);
     g_sel[1] = goo_make_chan(sizeof(int), 1);
     atomic_store(&g_sel_sum, 0);
@@ -310,6 +380,38 @@ static int run_select(const char* shape) {
     }
     goo_scheduler_wait();
     return check(shape, atomic_load(&g_sel_sum), (long)SELECT_T * (SELECT_T - 1) / 2);
+}
+
+static int run_select_unbuf(const char* shape) {
+    // (a) a select receive against a plain send.
+    g_su[0] = goo_make_chan(sizeof(int), 0);
+    g_su[1] = goo_make_chan(sizeof(int), 0);
+    atomic_store(&g_su_recv_sum, 0);
+    for (long p = 0; p < 2; p++) {
+        goo_go(su_plain_send, (void*)(intptr_t)p);
+    }
+    for (int w = 0; w < SELECT_WORKERS; w++) {
+        goo_go(su_select_recv, NULL);
+    }
+    goo_scheduler_wait();
+    long want = (long)SELECT_T * (SELECT_T - 1) / 2;
+    if (atomic_load(&g_su_recv_sum) != want) {
+        fprintf(stderr, "park_lost_wake_stress FAIL %s: (a) select recv sum=%ld want=%ld\n",
+                shape, (long)atomic_load(&g_su_recv_sum), want);
+        return 1;
+    }
+    // (b) a select send against a plain receive.
+    g_su_out = goo_make_chan(sizeof(int), 0);
+    g_su_idle = goo_make_chan(sizeof(int), 0);
+    atomic_store(&g_su_send_sum, 0);
+    for (long w = 0; w < SELECT_WORKERS; w++) {
+        goo_go(su_select_send, (void*)(intptr_t)w);
+    }
+    for (int r = 0; r < 2; r++) {
+        goo_go(su_plain_recv, NULL);
+    }
+    goo_scheduler_wait();
+    return check(shape, atomic_load(&g_su_send_sum), want);
 }
 
 static int run_mutex_chain(const char* shape) {
@@ -381,6 +483,7 @@ static const shape_entry_t SHAPES[] = {
     {"fanin-cap1", run_fan_cap1},
     {"close-race", run_close_race},
     {"select-s1", run_select},
+    {"select-unbuf", run_select_unbuf},
     {"mutex-chain", run_mutex_chain},
     {"mutex-cross", run_mutex_cross},
     {"mutex-park", run_mutex_park},

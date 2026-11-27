@@ -22,6 +22,11 @@ void         goo_cond_free(goo_cond_t* cond);
 void         goo_cond_wait(goo_cond_t* cond, goo_mutex_t* mutex);
 void         goo_cond_signal(goo_cond_t* cond);
 void         goo_cond_broadcast(goo_cond_t* cond);
+/* A timed wait (Task B5: the timer thread). deadline_ns is absolute on the
+ * goo_platform_time_ns() clock (CLOCK_MONOTONIC). Returns 1 on a timeout, 0
+ * on a signal or a spurious return. goo_cond_new puts every condvar on the
+ * monotonic clock, so a change of the wall clock moves no deadline. */
+int          goo_cond_timedwait(goo_cond_t* cond, goo_mutex_t* mutex, uint64_t deadline_ns);
 
 /* Threads: names unchanged, definitions move from platform.c. */
 goo_thread_t* goo_thread_create(goo_thread_func_t func, void* arg);
