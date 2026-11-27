@@ -18,7 +18,7 @@
 #          NOT stop: exit 0 and the OK line.
 #   readline-gomaxprocs1 (Task B8): examples/park_readline.goo at GOMAXPROCS=1
 #          with stdin from a FIFO that stays open and empty. Goroutine R
-#          waits in os.ReadLine (fgetc) between enter and exit; goroutine C
+#          waits in os.ReadLine (read(2)) between enter and exit; goroutine C
 #          counts to 1000. Main must print 1000 and the process must end with
 #          exit 0 while R still waits, within `timeout 3` (Review Focus 4, 5).
 #   readline-eof (Task B8): the same program with stdin from /dev/null: R
@@ -29,6 +29,11 @@
 #   readline-two: two goroutines read a pipe of 100 lines. Together they get
 #          each line exactly once. The row repeats 30 runs (a race shows in
 #          some runs only).
+#   readline-many (F2): 300 goroutines call ReadLine on an empty open FIFO at
+#          GOMAXPROCS=1, and then a writer sends 300 lines and closes. Each
+#          goroutine gets exactly one line, and the exit status is 0. A waiter
+#          for the stdin lock parks and holds no OS thread, so the A4 stop at
+#          GOO_MAX_THREADS does not fire.
 #   readline-tty: a pty, "abc", Ctrl-D, then no input. The third ReadLine
 #          call returns EOF at once (sticky EOF). A missing python3 or pty is
 #          a FAIL, never a skip.
@@ -63,7 +68,7 @@
 #   (g) mutant NO_STICKY_EOF (src/runtime/io.c): read(2) returning 0 does not
 #       set the end-of-file flag, so the second os.ReadLine after Ctrl-D reads
 #       again and waits. The readline-tty row must be RED by its timeout.
-#   (h) mutant DOUBLE_READ (src/runtime/io.c): the stdin lock is removed. The
+#   (h) mutant DOUBLE_READ (src/runtime/io.c): the stdin gmutex lock and unlock are removed. The
 #       readline-two row, which repeats up to 300 runs, must be RED.
 #   (i) mutant NO_MUNMAP: the retiring worker does not unmap its alternate
 #       signal stack. The retire-cycles row must be RED with "VmSize grew".
@@ -174,6 +179,29 @@ judge_two_repeat() {
     return 0
 }
 
+# judge_many <binary> <timeout>: 0 GREEN, 1 RED. 300 goroutines call ReadLine
+# on an open empty FIFO at GOMAXPROCS=1. After the readers are parked, a writer
+# sends 300 lines and closes. Each goroutine gets exactly one line: the sorted
+# output is 1..300, and the exit status is 0.
+judge_many() {
+    local bin="$1" t="$2" rc holder
+    rm -f "$WORK/fifo_many"; mkfifo "$WORK/fifo_many"
+    # The writer opens the FIFO first, so the reader's open does not block,
+    # and it waits 1 s for the goroutines to reach their ReadLine call.
+    { sleep 1; seq 1 300; } > "$WORK/fifo_many" &
+    holder=$!
+    GOMAXPROCS=1 timeout "$t" "$bin" < "$WORK/fifo_many" >"$WORK/run.out" 2>"$WORK/run.err"
+    rc=$?
+    kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+    if [ "$rc" -eq 124 ]; then echo "readline-many timed out after $t s"; return 1; fi
+    if [ "$rc" -ne 0 ]; then echo "readline-many exit $rc: $(head -n 1 "$WORK/run.err")"; return 1; fi
+    if ! sort -n "$WORK/run.out" | cmp -s - <(seq 1 300); then
+        echo "readline-many: a line is lost or duplicated ($(wc -l < "$WORK/run.out") lines out)"
+        return 1
+    fi
+    return 0
+}
+
 # judge_tty <binary> <timeout>: 0 GREEN, 1 RED. A pty row. A missing python3 or
 # pty is RED: the row never passes silently.
 judge_tty() {
@@ -252,7 +280,7 @@ if [ "${1:-}" = "--self-test" ]; then
     OLDSTOP_SED='s|(g_scheduler->tokens_free == g_scheduler->gomaxprocs) \&\& (on_the_way == 0)|(on_the_way == 0)|'
     IOCTL_SED='s|^int goo_os_read_line(goo_string_t\* out) {|& /* io control */|'
     NOSTICKY_SED='s|^            g_stdin_eof = 1;|            g_stdin_eof = 0; /* NO_STICKY_EOF mutant */|'
-    DOUBLE_SED='s|^    const int lock_rc = pthread_mutex_lock(\&g_stdin_mu);|    const int lock_rc = 0; /* DOUBLE_READ mutant */|; s|^    const int unlock_rc = pthread_mutex_unlock(\&g_stdin_mu);|    const int unlock_rc = 0; /* DOUBLE_READ mutant */|'
+    DOUBLE_SED='s|^    goo_gmutex_lock(lock);|    (void)lock; /* DOUBLE_READ mutant */|; s|^    goo_gmutex_unlock(lock);|    (void)lock; /* DOUBLE_READ mutant */|'
     NOMUNMAP_SED='s|^    if (munmap(tls->altstack, tls->altstack_size) != 0) {|    if (0) { /* NO_MUNMAP mutant */|'
     NOSTOP_SED='s|sched_fatal("fatal error: runtime: too many goroutines in blocking calls");|(void)0; /* NO_STOP mutant */|'
 
@@ -426,7 +454,7 @@ for shape in readline-gomaxprocs1 readline-eof; do
     fi
     echo "    ok: $shape"
 done
-for row in slow two eof; do
+for row in slow two eof many; do
     if ! build_readline "$RUNTIME_LIB" "build/park_readline_$row" "examples/park_readline_$row.goo"; then
         echo "$PROBE: FAIL (examples/park_readline_$row.goo did not build)"
         sed 's/^/    /' "$WORK/goo.err"
@@ -442,6 +470,10 @@ if ! judge_two_repeat build/park_readline_two "$TWO_RUNS_MAX" >"$WORK/two.msg"; 
     echo "$PROBE: FAIL ($(cat "$WORK/two.msg"), run $TWO_RUNS of $TWO_RUNS_MAX)"; exit 1
 fi
 echo "    ok: readline-two ($TWO_RUNS runs)"
+if ! msg="$(judge_many build/park_readline_many 20)"; then
+    echo "$PROBE: FAIL ($msg)"; exit 1
+fi
+echo "    ok: readline-many"
 if ! msg="$(judge_tty build/park_readline_eof 5)"; then
     echo "$PROBE: FAIL ($msg)"; exit 1
 fi

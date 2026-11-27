@@ -29,7 +29,7 @@
 #include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include "runtime.h"
 
@@ -214,25 +214,47 @@ int goo_os_read_file(const char* path, goo_string_t* out) {
 // process-wide buffer that it owns. exit() takes no lock of that buffer, so
 // the exit hang is gone on every C library.
 //
-// THE LOCK. g_stdin_mu protects the buffer, the read position and the sticky
-// end-of-file flag, and it is held for the whole line, so two goroutines never
-// split one line and never get the same line. A goroutine takes it AFTER
-// goo_sched_enter_blocking and drops it BEFORE goo_sched_exit_blocking. So a
-// goroutine that waits for the lock holds no run token, and no token holder
-// ever blocks on this lock.
+// THE LOCK. The goroutine-owned mutex stdin_lock() protects the buffer, the
+// read position and the sticky end-of-file flag, and it is held for the whole
+// line, so two goroutines never split one line and never get the same line. A
+// goroutine takes it BEFORE goo_sched_enter_blocking and drops it AFTER
+// goo_sched_exit_blocking, so the lock stays held across the foreign call. A
+// goroutine that waits for the lock PARKS: it holds no run token and no OS
+// thread, so 300 waiting readers need one thread, not 300 (F2 of the Phase B
+// review: a raw pthread mutex taken inside the bracket held a thread for each
+// waiter, and the A4 stop fired at 150 readers at GOMAXPROCS=1). A gmutex has
+// no OS owner, so the unlock may run on another OS thread than the lock, and
+// the exit of the bracket can move the goroutine to another thread.
 //
 // STICKY EOF. After read(2) returns 0, every later call returns EOF at once
 // and does not read again. A terminal after Ctrl-D then behaves as it did with
 // stdio, and as Go's bufio.Reader does. A read error is NOT sticky.
 #define GOO_STDIN_BUFSZ 65536u
 
-static pthread_mutex_t g_stdin_mu = PTHREAD_MUTEX_INITIALIZER;
+// Made on first use, by a compare-and-swap, because a gmutex has no static
+// initializer. A thread that loses the race frees its copy.
+static _Atomic(goo_gmutex_t*) g_stdin_lock;
 static unsigned char g_stdin_buf[GOO_STDIN_BUFSZ];
 static size_t g_stdin_pos;     // next unread byte of g_stdin_buf
 static size_t g_stdin_end;     // end of the valid bytes of g_stdin_buf
 static int g_stdin_eof;        // set once read(2) returned 0, never cleared
 
-// Fills the empty buffer. The caller holds g_stdin_mu. Returns 1 when the
+static goo_gmutex_t* stdin_lock(void) {
+    goo_gmutex_t* cur = atomic_load_explicit(&g_stdin_lock, memory_order_acquire);
+    if (cur != NULL) {
+        return cur;
+    }
+    goo_gmutex_t* fresh = goo_gmutex_new();
+    goo_gmutex_t* expected = NULL;
+    if (atomic_compare_exchange_strong_explicit(&g_stdin_lock, &expected, fresh,
+                                                memory_order_acq_rel, memory_order_acquire)) {
+        return fresh;
+    }
+    goo_gmutex_free(fresh);
+    return expected;
+}
+
+// Fills the empty buffer. The caller holds the stdin lock. Returns 1 when the
 // buffer has data, 0 at end of file, -1 on a read error (*err holds errno).
 static int stdin_fill_locked(int* err) {
     if (g_stdin_eof != 0) {
@@ -276,10 +298,9 @@ int goo_os_read_line(goo_string_t* out) {
     int line_done = 0;
     int failed = 0;
     int read_errno = 0;
+    goo_gmutex_t* const lock = stdin_lock();
+    goo_gmutex_lock(lock);
     goo_sched_enter_blocking();
-    const int lock_rc = pthread_mutex_lock(&g_stdin_mu);
-    GOO_ASSERT(lock_rc == 0);
-    (void)lock_rc;   // GOO_ASSERT_OFF builds drop the assert
     while (line_done == 0) {
         if (g_stdin_pos == g_stdin_end) {
             const int filled = stdin_fill_locked(&read_errno);
@@ -311,10 +332,8 @@ int goo_os_read_line(goo_string_t* out) {
             line_done = 1;
         }
     }
-    const int unlock_rc = pthread_mutex_unlock(&g_stdin_mu);
-    GOO_ASSERT(unlock_rc == 0);
-    (void)unlock_rc;
     goo_sched_exit_blocking();
+    goo_gmutex_unlock(lock);
 
     if (!got_any) {
         // Nothing read at all before hitting EOF/error: the loop-termination

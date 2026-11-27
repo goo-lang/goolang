@@ -1,0 +1,28 @@
+// park_readline_many: 300 goroutines each call os.ReadLine once on an open
+// stdin that has no data yet (goroutine parking, F2 of the Phase B review).
+// Each goroutine sends its line to main, and main prints each line. A
+// goroutine that waits for another reader must park and hold no OS thread,
+// so the process stays under the thread bound at GOMAXPROCS=1. Deliberately
+// NOT a golden fixture: park-handoff-probe feeds a FIFO.
+package main
+
+import "fmt"
+import "os"
+
+func reader(out chan string) {
+	line := os.ReadLine() catch e {
+		out <- "ERROR"
+		return
+	}
+	out <- line
+}
+
+func main() {
+	out := make(chan string)
+	for i := 0; i < 300; i++ {
+		go reader(out)
+	}
+	for i := 0; i < 300; i++ {
+		fmt.Println(<-out)
+	}
+}

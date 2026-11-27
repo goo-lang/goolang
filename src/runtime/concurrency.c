@@ -75,10 +75,9 @@ goo_scheduler_t* g_scheduler = NULL;
 static goo_mutex_t* g_park_forever_lock = NULL;
 
 // M8c: per-worker scheduler state. Each OS worker thread has its own scheduler
-// return context and "currently running goroutine". These supersede the shared
-// g_scheduler->main_context / ->current_goroutine fields (which are left unused
-// to avoid a header change). Sharing those single fields across N workers was
-// the multi-thread corruption (stomped return context / wrong current).
+// return context and "currently running goroutine", in goo_worker_tls_t. A
+// single shared pair across N workers was the multi-thread corruption
+// (stomped return context / wrong current), and the shared fields are gone.
 //
 // The worker decides a goroutine's disposition after the swap WITHOUT
 // dereferencing it, via three mutually-exclusive worker-local fields: a
@@ -858,10 +857,14 @@ static void sched_block_end(goo_goroutine_t* self, goo_waitq_t* q, goo_waiter_t*
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
 }
 
-// TEST-ONLY hooks. Each reads a nanosecond count from the environment once
-// and caches it. A positive value makes the runtime sleep that long at one
-// point; unset (the only state that a gate but its own probe runs in) the
-// cost is one relaxed atomic load.
+// TEST HOOKS THAT EVERY PRODUCTION BINARY HONOURS (F3 of the Phase B review).
+// There is no test build mode: the gates link the normal archive and set one
+// of these two variables, so the shipped runtime reads them too. Each hook
+// reads a nanosecond count from the environment once and caches it. A
+// positive value makes the runtime sleep that long at one point, which only
+// slows a program that sets it. Unset, the cost is one relaxed atomic load.
+// An out-of-range or unparsable value counts as unset. No Goo program needs
+// either variable, and a user who sets one only widens a race window.
 //
 //   GOO_TEST_WAKE_DELAY_NS  in the worker, after it pops a goroutine and
 //       before it swaps in: the interval between a wake and the run. The
@@ -1251,7 +1254,8 @@ static void timer_init(void) {
 //   - a sleeper pushes after the stop: no thread wakes it, and the free below
 //     takes the heap that holds its entry (or its timer_start_locked starts a
 //     new thread on freed state).
-// goo_scheduler_shutdown has no caller in production yet (Task B7 adds one).
+// goo_scheduler_shutdown has no caller in production (plan ruling 14). Only
+// the gates call it. Before a production path calls it, it needs a bound.
 static void timer_shutdown(void) {
     GOO_ASSERT(g_timer.mu != NULL);
     goo_mutex_lock(g_timer.mu);
