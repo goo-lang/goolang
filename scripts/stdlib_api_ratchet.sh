@@ -14,6 +14,9 @@
 # measurement produces nothing. A package task raises the floor in the same
 # commit that adds the coverage.
 #
+# An emitted import path that is neither in the API snapshot nor Goo-only fails
+# the gate (FAIL[import-path]): such a path would drop its rows silently.
+#
 # Usage: stdlib_api_ratchet.sh [--self-test]
 # Exit codes are read directly, never through a pipe.
 set -u
@@ -35,6 +38,11 @@ gate() {
 	local root=$1 out rc lin app flin fapp
 	out=$(python3 "$root/scripts/stdlib-coverage.py" --counts 2>&1)
 	rc=$?
+	if [ "$rc" -eq 3 ]; then
+		echo "stdlib-api-ratchet: FAIL[import-path] an emitted import path is neither in the snapshot nor Goo-only"
+		printf '%s\n' "$out" | sed -n '1,20p'
+		return 1
+	fi
 	if [ "$rc" -ne 0 ]; then
 		echo "stdlib-api-ratchet: FAIL[nothing] the measurement exited $rc"
 		printf '%s\n' "$out" | sed -n '1,20p'
@@ -50,13 +58,21 @@ gate() {
 		echo "stdlib-api-ratchet: FAIL[floor-file] $FLOOR_REL is missing"
 		return 1
 	fi
-	read -r _ flin _ fapp < "$root/$FLOOR_REL"
-	case "$flin$fapp" in
-	'' | *[!0-9]*)
+	local k1 k2
+	read -r k1 flin k2 fapp < "$root/$FLOOR_REL"
+	case "$k1 $k2" in
+	'linux-amd64 application') ;;
+	*)
 		echo "stdlib-api-ratchet: FAIL[floor-file] $FLOOR_REL is not 'linux-amd64 <n> application <n>'"
 		return 1
 		;;
 	esac
+	case "$flin" in '' | *[!0-9]*) flin='' ;; esac
+	case "$fapp" in '' | *[!0-9]*) fapp='' ;; esac
+	if [ -z "$flin" ] || [ -z "$fapp" ]; then
+		echo "stdlib-api-ratchet: FAIL[floor-file] $FLOOR_REL is not 'linux-amd64 <n> application <n>'"
+		return 1
+	fi
 	local bad=0
 	if [ "$lin" -lt "$flin" ]; then
 		echo "stdlib-api-ratchet: FAIL[floor] linux-amd64 count $lin is below the floor $flin"

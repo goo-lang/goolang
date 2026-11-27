@@ -30,8 +30,7 @@
 #                                        taken from the enclosing seed_<pkg>_package_exports)
 #   5. Seeded methods                   (type_checker.c: sync_export_method + time_export_method)
 #   6a. goostd exported funcs           (^func [A-Z] in the REAL stdlib source
-#      dirs, listed in GOOSTD_PKG_DIRS below — keep that list and this comment
-#      in step; test-only goostd packages like
+#      dirs, listed in tests/stdlib/goostd-packages.txt; test-only goostd packages like
 #      kinds/shapes/mypkg/pkgcheck/fwdref/cpkg are compiler-test fixtures, not
 #      stdlib, and are intentionally out of scope here.)
 #   6b. goostd exported METHODS         (^func (r T) Name / ^func (r *T) Name in
@@ -60,15 +59,27 @@
 # A METHOD needs no such exception either way: it is always called through a
 # receiver, so `.<Name>(` is the only spelling in every source.
 #
-# METHOD RULE (PR #379 review). A method is called through a receiver of any
-# name, so `.<Name>(` alone matched ANY type's method of that name, in any
-# fixture. A method now counts as covered only in a file that ALSO shows the
+# METHOD RULE (PR #379 and #383 reviews). A method is called through a receiver
+# of any name, so `.<Name>(` alone matched ANY type's method of that name, in
+# any fixture. A method now counts as covered only in a file that ALSO shows the
 # receiver package: the file imports "<import path>", or it is a test file
-# inside that package's own goostd directory. LIMIT: two types of one package
-# that share a method name (bytes.Buffer.Len, strings.Builder.Len) still cover
-# each other, because the rule names the package and not the type, and a file
-# that imports the package but calls a same-named method of a DIFFERENT
-# package's type still counts. A type-aware match needs the type checker.
+# inside that package's own goostd directory. For a goostd method the file must
+# in addition contain `<pkg>.<Type>` (a composite literal, a declaration, a
+# conversion or a type assertion), so a user type that has a method of the same
+# name cannot credit the package's type. LIMITS: two methods of one type that
+# share a name across receivers of the same file still cover each other, and a
+# file that names `<pkg>.<Type>` but calls the method on another value of the
+# same name still counts. A type-aware match needs the type checker.
+#
+# KNOWN, CONSERVATIVE LIMIT: a seeded shim method (sync.Mutex Lock, time.Time
+# methods, testing.T methods) has no goostd receiver type in this script, so
+# the emission carries no type for it and the metric credits nothing for it.
+# The count is an undercount for those types. Undercount beats overclaim.
+#
+# IMPORT PATHS. Each emitted row carries the Go import path (for example
+# unicode/utf8, not the goostd directory utf8). tests/stdlib/goostd-packages.txt
+# is the one map. scripts/stdlib-coverage.py refuses an emitted path that is
+# neither in the API snapshot nor a Goo-only package.
 #
 # --emit-covered FILE writes one tab-separated line per COVERED symbol:
 #     kind  import-path  name  type  sole-caller
@@ -190,16 +201,23 @@ own_test_files() {
         -exec grep -lE -- "$2" {} + 2>/dev/null
 }
 
-# method_files IMPORT_PATH PATTERN [OWN_DIR]: the method rule. A file covers a
-# method only when it also shows the receiver package: an import of
-# "IMPORT_PATH", or a location under OWN_DIR (the package's own tests).
+# method_files IMPORT_PATH PATTERN [OWN_DIR] [TYPE]: the method rule. A file
+# covers a method only when it also shows the receiver package: an import of
+# "IMPORT_PATH", or a location under OWN_DIR (the package's own tests). When
+# TYPE is set (a goostd method), an import is not enough: the file must also
+# name the type as `<pkg>.<TYPE>` (a composite literal, a declaration, a
+# conversion or a type assertion). A user type with a same-named method then
+# cannot credit the package's type.
 method_files() {
-    local ipath="$1" pattern="$2" own="${3:-}" f
+    local ipath="$1" pattern="$2" own="${3:-}" typ="${4:-}" f
+    local short="${ipath##*/}"
     while IFS= read -r f; do
         [ -z "$f" ] && continue
         if [ -n "$own" ] && [ "${f#"$own"/}" != "$f" ]; then
             printf '%s\n' "$f"
-        elif grep -qF -- "\"$ipath\"" "$f" 2>/dev/null; then
+        elif ! grep -qF -- "\"$ipath\"" "$f" 2>/dev/null; then
+            continue
+        elif [ -z "$typ" ] || grep -qE -- "\\b${short}\\.${typ}\\b" "$f" 2>/dev/null; then
             printf '%s\n' "$f"
         fi
     done < <(covering_files "$pattern")
@@ -238,7 +256,7 @@ record() {
     fi
     local files=""
     if [ "$REC_KIND" = method ]; then
-        files="$(method_files "$REC_IPATH" "$pattern" "$own_dir")"
+        files="$(method_files "$REC_IPATH" "$pattern" "$own_dir" "$REC_TYPE")"
     else
         files="$(covering_files "$pattern")"
         if [ -z "$files" ] && [ -n "$own_dir" ]; then
@@ -381,13 +399,21 @@ done <<< "$method_names"
 # goostd/cpkg is a deliberate fixture package (comptime-generic compose
 # probes) outside stdlib scope, same as kinds/shapes/mypkg/pkgcheck/fwdref —
 # not added here.
-GOOSTD_PKG_DIRS="strings:goostd/strings strconv:goostd/strconv utf8:goostd/utf8 bits:goostd/bits lanes:goostd/lanes sort:goostd/sort filepath:goostd/filepath io:goostd/io bytes:goostd/bytes list:goostd/container/list ring:goostd/container/ring encoding:goostd/encoding structs:goostd/structs"
+# The goostd directory -> Go import path map is ONE file that the python
+# metric also reads. The short package name is the last import-path element.
+PKG_TABLE="tests/stdlib/goostd-packages.txt"
+if [ ! -f "$PKG_TABLE" ]; then
+    echo "check-stdlib-coverage: FAIL ($PKG_TABLE not found)"
+    exit 1
+fi
+GOOSTD_PKG_DIRS="$(awk '$1 !~ /^#/ && NF >= 3 && $2 != "-" {print $1 ":" $2}' "$PKG_TABLE")"
 
 GOOSTD_MIN=50
 goostd_total=0
 goostd_method_total=0
 for entry in $GOOSTD_PKG_DIRS; do
-    pkg="${entry%%:*}"
+    ipath="${entry%%:*}"
+    pkg="${ipath##*/}"
     dir="${entry#*:}"
     if [ ! -d "$dir" ]; then
         echo "check-stdlib-coverage: FAIL (goostd package dir moved: $dir not found)"
@@ -396,7 +422,6 @@ for entry in $GOOSTD_PKG_DIRS; do
     # 6a. Bare package-level funcs.
     names="$(find "$dir" -maxdepth 1 -name '*.go' -exec grep -h -oE '^func [A-Z][A-Za-z0-9_]*' {} + \
         | sed -E 's/^func //')"
-    ipath="${dir#goostd/}"
     while IFS= read -r name; do
         [ -z "$name" ] && continue
         goostd_total=$((goostd_total + 1))

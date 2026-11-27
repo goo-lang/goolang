@@ -30,7 +30,8 @@ TWO METRICS.
 Denominator: the `$GOROOT/api/go1*.txt` files (not `next/`, `except.txt`), keeping
 a line that has no build context or the context linux-amd64 or
 linux-amd64-cgo. Go 1.27.4 gives 8,433 symbols, and 3,516 in the application
-subset (the design document says 3,513; the 3 symbols are not accounted for).
+subset. The design document says 3,513. That figure is NOT reproducible: the
+2026-11-27 review recomputed 3,516 from the same files, and this script keeps 3,516.
 tests/stdlib/api-linux-amd64.txt is a committed snapshot of that denominator,
 so the gate runs where there is no Go (CI).
 
@@ -38,7 +39,9 @@ Run: python3 scripts/stdlib-coverage.py                     (needs `go`; writes 
      python3 scripts/stdlib-coverage.py --write-snapshot    (also rewrites the snapshot)
      python3 scripts/stdlib-coverage.py --counts            (snapshot only, no Go, no write)
      python3 scripts/stdlib-coverage.py --counts --sole-callers
-     python3 scripts/stdlib-coverage.py --check-snapshot    (needs the same Go version)
+     python3 scripts/stdlib-coverage.py --check-snapshot    (needs the same Go version; a
+                                                             different version exits 1 unless
+                                                             --allow-version-skew is given)
 """
 
 import json
@@ -57,30 +60,34 @@ GOOSTD = REPO / "goostd"
 OUT = Path(os.environ["GOO_STDLIB_COVERAGE_OUT"]) if os.environ.get(
     "GOO_STDLIB_COVERAGE_OUT") else REPO / "docs" / "stdlib-coverage.json"
 
-# goostd/<dir> -> real Go import path. Test-only packages are excluded.
-GOOSTD_DIRMAP = {
-    "bits": "math/bits",
-    "strconv": "strconv",
-    "strings": "strings",
-    "utf8": "unicode/utf8",
-    # Added 2026-08-17. These four were vendored and made importable, and the
-    # verify-core gate (scripts/check_stdlib_coverage.sh, GOOSTD_PKG_DIRS) has
-    # asserted they resolve for some time — but this tracker was never told, so
-    # it reported "8/173 packages touched" while the gate knew about 9 dirs.
-    # Two instruments measuring the same tree must not disagree.
-    "bytes": "bytes",
-    "io": "io",
-    "sort": "sort",
-    "filepath": "path/filepath",
-    # Nested goostd directories: the key is the path below goostd/.
-    "container/list": "container/list",
-    "container/ring": "container/ring",
-    "encoding": "encoding",
-    "structs": "structs",
-}
-# NOT mapped, deliberately: lanes/ is Goo-specific (no Go counterpart), and
-# cpkg, fwdref, kinds, mypkg, pkgcheck, shapes are test fixtures for the
-# resolver, not stdlib packages.
+PKG_TABLE = REPO / "tests" / "stdlib" / "goostd-packages.txt"
+
+
+def load_pkg_table():
+    """The one goostd dir -> import path map (shared with check_stdlib_coverage.sh).
+
+    Returns (dirmap, goo_only): dirmap is {dir below goostd/: import path} for
+    kind `go`, goo_only is the set of Goo-only import paths. Test-only goostd
+    directories (cpkg, fwdref, kinds, mypkg, pkgcheck, shapes) are not listed.
+    """
+    if not PKG_TABLE.is_file():
+        sys.exit(f"error: {PKG_TABLE} not found")
+    dirmap, goo_only = {}, set()
+    for raw in PKG_TABLE.read_text().splitlines():
+        f = raw.split()
+        if not f or f[0].startswith("#"):
+            continue
+        if len(f) != 3 or f[2] not in ("go", "goo-only"):
+            sys.exit(f"error: {PKG_TABLE.name}: bad row '{raw}'")
+        ipath, d, kind = f
+        if kind == "goo-only":
+            goo_only.add(ipath)
+        elif d.startswith("goostd/"):
+            dirmap[d[len("goostd/"):]] = ipath
+    return dirmap, goo_only
+
+
+GOOSTD_DIRMAP, GOO_ONLY = load_pkg_table()
 
 # Symbols served by the hardcoded C shim (stdlib_package_lookup). Audited by
 # hand against the shim implementation — keep conservative. `fmt.Print` is
@@ -228,8 +235,16 @@ def snapshot_text(canonical, version):
         "".join(f"{p}\t{n}\n" for p, n in rows)
 
 
-def emitted_coverage():
+EXIT_IMPORT_PATH = 3   # the gate reads this status as FAIL[import-path]
+
+
+def emitted_coverage(canonical):
     """Run check_stdlib_coverage.sh and return its emission lines.
+
+    Every emitted import path must be in the API snapshot or be Goo-only
+    (tests/stdlib/goostd-packages.txt). A path that is neither (for example a
+    goostd directory name such as `bits`) would drop its rows silently, so it
+    is a hard error.
 
     The script's exit status is NOT read: it is 1 when some shim symbol has no
     caller, which is the smoke gate's business. What this metric needs is the
@@ -245,6 +260,11 @@ def emitted_coverage():
         tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
         sys.exit("error: check_stdlib_coverage.sh covered nothing (measurement produced nothing): "
                  + " | ".join(tail))
+    bad = sorted({r[1] for r in rows if len(r) > 1 and r[1] not in canonical and r[1] not in GOO_ONLY})
+    if bad:
+        print("error: emitted import path is not in the API snapshot and is not Goo-only: "
+              + ", ".join(bad), file=sys.stderr)
+        sys.exit(EXIT_IMPORT_PATH)
     return rows
 
 
@@ -291,19 +311,22 @@ def print_counts(canonical, covered, sole_callers=False):
 
 def cmd_counts(sole_callers):
     canonical = load_snapshot()
-    covered = covered_symbols(canonical, emitted_coverage())
+    covered = covered_symbols(canonical, emitted_coverage(canonical))
     got, _ = print_counts(canonical, covered, sole_callers)
     if got["linux-amd64"] == 0:
         sys.exit("error: no linux/amd64 API symbol is covered (measurement produced nothing)")
 
 
-def cmd_check_snapshot():
+def cmd_check_snapshot(allow_skew):
     root = goroot()
     version = go_version(root)
     head = SNAPSHOT.read_text().splitlines()[0] if SNAPSHOT.is_file() else ""
     if not head.startswith(f"# {version} "):
-        print(f"snapshot check skipped: snapshot is for '{head[2:].split(' ')[0]}', Go is {version}")
-        return
+        msg = f"snapshot is for '{head[2:].split(' ')[0]}', Go is {version}"
+        if allow_skew:
+            print(f"snapshot check skipped ({msg}; --allow-version-skew)")
+            return
+        sys.exit(f"error: {msg}; the check cannot run. Use the matching Go, or pass --allow-version-skew")
     want = snapshot_text(build_canonical(root / "api"), version)
     if SNAPSHOT.read_text() != want:
         sys.exit(f"error: {SNAPSHOT.relative_to(REPO)} differs from $GOROOT/api; "
@@ -317,7 +340,7 @@ def main():
         cmd_counts("--sole-callers" in args)
         return
     if "--check-snapshot" in args:
-        cmd_check_snapshot()
+        cmd_check_snapshot("--allow-version-skew" in args)
         return
     root = goroot()
     api_dir = root / "api"
@@ -329,7 +352,7 @@ def main():
     if "--write-snapshot" in args:
         SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
         SNAPSHOT.write_text(snapshot_text(canonical, go_version(root)))
-    covered = covered_symbols(canonical, emitted_coverage())
+    covered = covered_symbols(canonical, emitted_coverage(canonical))
     got, total = count_lines(canonical, covered)
 
     packages = []
