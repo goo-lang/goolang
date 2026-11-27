@@ -1544,6 +1544,21 @@ park-scale-probe: $(RUNTIME_LIB)
 park-scale-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/park_scale_probe.sh --self-test
 
+# 2026-11-27 (goroutine parking, Task A5): lost-wake and wake-order shapes.
+# 7 shapes (ping-pong, fan-in, close with parked receivers, select S1, a
+# sync.Mutex passed along a chain of goroutines) at GOMAXPROCS 1, 2 and 4, with
+# the park-delay hook off and on. The unchanged runtime starves at GOMAXPROCS=1,
+# so this gate is RED by design and stops at the first red row.
+# Not in VERIFY_ALL_DEPS until Task B2 turns it GREEN.
+park-lost-wake-probe: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh
+
+# Teeth: a value fault and a hang each turn the gate red, and the
+# pingpong-unbuf control at GOMAXPROCS=4 stays green.
+# Not in VERIFY_ALL_DEPS until Task B2 turns park-lost-wake-probe GREEN.
+park-lost-wake-selftest: $(RUNTIME_LIB)
+	@CC_PROBE="$(CC)" bash scripts/park_lost_wake_probe.sh --self-test
+
 # 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
 # goo_sched_block_begin's main-thread branch and spawns no goroutine, so
 # nothing in the tree read GOO_DEADLOCK_POLL_STREAK or the `all_asleep`
