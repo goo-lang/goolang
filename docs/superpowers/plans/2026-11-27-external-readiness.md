@@ -631,3 +631,5 @@ Controller answers to the planner's questions:
 11. On macOS, the plain `ubuntu:24.04` image.
 12. The release workflow runs `verify-core` again through `workflow_call`.
 13. One block of install commands is enough for v0.1.0. An `install.sh` comes with `goop` later.
+
+**Ruling (owner, 2026-11-27 18:35).** The live-hardware teleport row (ibm_marrakesh, 91.02%, 932/1024) is VOID: the submitted QASM omitted the final measurement and reset of Bob's qubit, because `--emit-qasm3` skipped `if qir.MeasureReset(bob) { ... }` (fixed in PR #373, which changed tests/quantum_emit/qir_teleport_probe.qasm). PR-4 marks the row void with that reason and the PR number, and does not delete it. PR-4 also emits each other live row's circuit with the fixed emitter and compares it with the QASM that was submitted (or with the reference before #373, if the submitted file is not kept); a row whose circuit differs gets the same label. No new live job runs without fresh approval.
