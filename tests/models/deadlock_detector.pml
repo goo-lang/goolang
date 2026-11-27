@@ -1,6 +1,6 @@
 /*
  * deadlock_detector.pml — a Promela model of the Goo runtime's deadlock
- * detector. ONE file, TWO protocols, selected by FIX:
+ * detector. ONE file, THREE protocols, selected by FIX:
  *
  *   FIX = 0   the detector AS IT IS TODAY (2026-09-02, branch
  *             build/bazel-phase4-probes). Task 5 proved it aborts a live
@@ -16,7 +16,24 @@
  *             say WHICH waiter the OS woke, so no signal site can pair itself
  *             with the removal of one named waiter. See do_send.
  *
- * The two protocols live in one file on purpose: a second file would drift.
+ *   FIX = 2   PARKING with a pool of W run tokens (goroutine parking design,
+ *             docs/superpowers/specs/2026-11-25-goroutine-parking-design.md,
+ *             section 4d). A goroutine that waits gives its worker back: in ONE
+ *             atomic step it joins the blocked set, sets G_WAITING, returns
+ *             its run token and releases the channel mutex (the C saves its
+ *             context and the WORKER unlocks the wait-list lock afterwards;
+ *             the model has no context, so these are one step; register_self
+ *             says why the registration is in the step too). The waker walks a waiter
+ *             LIST under the scheduler mutex, and for each waiter it clears
+ *             the blocked-set bit, decrements the count, sets G_READY and
+ *             pushes it to the ready queue, all in one step. A goroutine needs
+ *             a token to leave G_READY, and returns it when it parks or exits.
+ *             G_SIGNALLED is never used: the C has no state the detector
+ *             cannot see.
+ *
+ * The protocols live in one file on purpose: a second file would drift. Every
+ * FIX=2 line sits inside an #if FIX == 2 (or #elif), so the FIX=0 and FIX=1
+ * token streams, and therefore their state vectors, do not change.
  *
  * Modelled C code
  * ---------------
@@ -39,7 +56,11 @@
  *   N          goroutines, 2..4          (default 2)
  *   K          asleep_streak threshold   (default 3; the C code uses 100)
  *   DETECTOR   1 = detector on, 0 = detector never aborts (positive control)
- *   FIX        0 = the protocol as it is, 1 = the corrected protocol
+ *   FIX        0 = the protocol as it is, 1 = the corrected protocol,
+ *              2 = parking with a token pool
+ *   W          FIX=2 only, and REQUIRED there: run tokens, 1..N (GOMAXPROCS).
+ *              No default on purpose: a missing W is a build failure, which
+ *              the runner reports as INCONCLUSIVE, never a silent default.
  *   CAP        channel buffer capacity   (default 1)
  *   OPS        channel operations per goroutine (default 2)
  *
@@ -50,6 +71,29 @@
  *   BCAST_ONE  1  a broadcast decrements by ONE however many waiters it woke,
  *                 instead of by the number woken. FIX=1 only.
  *
+ * Teeth for FIX=2. Each is ONE change to the FIX=2 protocol and each must make
+ * pan report an error. FIX=2 only; each one is refused under FIX 0 or 1.
+ *   LOST_WAKE    1  after the predicate check the waiter unlocks and relocks
+ *                   the channel mutex, then links and parks without a second
+ *                   check. A waker in the gap finds nobody. Needs W >= 2: at
+ *                   W=1 the waiter holds the only token, so no waker can run in
+ *                   the gap. Expected: invalid end state (DETECTOR=0).
+ *   EARLY_UNLOCK 1  the channel mutex is released one step BEFORE the park
+ *                   step (register, G_WAITING, token). Needs W >= 2, for the same
+ *                   reason. Expected: assertion violated parked_at_wake.
+ *   WAKE_NO_PUSH 1  wake_all leaves out readyq++. The woken goroutine is
+ *                   G_READY but in no ready queue. Expected: invalid end state
+ *                   (DETECTOR=0).
+ *   HOLD_WORKER  1  park keeps the token and the resume takes none: the waiter
+ *                   holds its worker, which is the runtime before parking.
+ *                   Expected at W < N: invalid end state (DETECTOR=0), the
+ *                   measured starvation, by name.
+ *
+ * Under FIX=2 with DETECTOR=0, Main is ONE blocking guard (every goroutine
+ * done and the ready queue empty) instead of a poll loop. A polling Main never
+ * stops, so a stuck program would be a cycle and never an invalid end state.
+ * A blocking Main turns a stuck program into pan's "invalid end state".
+ *
  * Spurious wakeups.
  *   SPURIOUS   1  pthread_cond_wait may return with no signal, which POSIX
  *                 permits. Every wait in channels.c sits inside a while loop
@@ -59,6 +103,8 @@
  *                 set. This is the amendment a spurious wakeup needs; with
  *                 SPURIOUS=0 it is dead code, and the SPURIOUS=0 runs prove
  *                 that with assert(counted[_pid] == 0) inside block_end.
+ *   SPURIOUS is refused under FIX=2: a park has no spurious return, because
+ *   only a waker sets G_READY.
  *
  * Goroutine i sends when i is even and receives when i is odd.
  */
@@ -103,6 +149,43 @@
 #define OPS 2
 #endif
 
+#ifndef LOST_WAKE
+#define LOST_WAKE 0
+#endif
+
+#ifndef EARLY_UNLOCK
+#define EARLY_UNLOCK 0
+#endif
+
+#ifndef WAKE_NO_PUSH
+#define WAKE_NO_PUSH 0
+#endif
+
+#ifndef HOLD_WORKER
+#define HOLD_WORKER 0
+#endif
+
+/* A define that the selected protocol does not read would give a row that
+ * names a mutant and tests none, so each such pairing is a build failure. */
+#if FIX == 2
+#ifndef W
+#error "FIX=2 needs W, the number of run tokens: pass -DW=<1..N>"
+#endif
+#if W < 1 || W > N
+#error "FIX=2 needs 1 <= W <= N"
+#endif
+#if SPURIOUS
+#error "SPURIOUS is refused under FIX=2: a park has no spurious return"
+#endif
+#if BCAST_ONE
+#error "BCAST_ONE is a FIX=1 mutant: FIX=2 has no cond_broadcast"
+#endif
+#else
+#if LOST_WAKE || EARLY_UNLOCK || WAKE_NO_PUSH || HOLD_WORKER
+#error "LOST_WAKE, EARLY_UNLOCK, WAKE_NO_PUSH and HOLD_WORKER are FIX=2 mutants"
+#endif
+#endif
+
 /* Goroutine states. G_SIGNALLED has no counterpart in the C code: it is the
  * pthread condvar state "signalled, has not yet reacquired the channel mutex
  * and returned from pthread_cond_wait". The C code cannot see it, and that is
@@ -141,6 +224,18 @@ bit prog_exit = 0;      /* goo_deadlock_abort() -> exit(2) kills every thread */
  * C-level fix", finding 2. This array does not exist under FIX=0, so the
  * FIX=0 state vector is byte for byte the one task 5 measured. */
 bit counted[N];
+#endif
+
+#if FIX == 2
+/* FIX=2 only. tokens is the pool of run tokens (GOMAXPROCS): a goroutine needs
+ * one to leave G_READY. linked[i] is goroutine i's node on the waiter list of
+ * condvar wcv[i]; the waker walks the list, not gstate (ruling 2).
+ * parked_at_wake is scratch for the wake-time assertion, named so that pan
+ * prints "assertion violated parked_at_wake"; it is reset to 0 in the same
+ * step, so the state vector carries no residue. */
+byte tokens = W;
+bit  linked[N];
+bit  parked_at_wake = 0;
 #endif
 
 /* scratch for the condvar inlines; always reset to 0 so the state vector
@@ -392,21 +487,182 @@ inline cond_wait_park() {
     fi
 }
 
+#if FIX == 2
+/* ---- FIX=2: park, wake, and the token pool ---- */
+
+/* goo_sched_wake_waiters (spec 4a, "How a waker makes a goroutine ready").
+ * The caller holds the channel mutex. ONE scheduler-mutex section walks the
+ * whole list (ruling 1: a broadcast) and, for each node, unlinks it, takes the
+ * goroutine out of the blocked set and pushes it to the ready queue. The
+ * waker can find a node only while it holds the channel mutex, and the waiter
+ * releases that mutex only in the park step, so every linked waiter must be
+ * G_WAITING here. parked_at_wake is that claim. */
+inline wake_all(cv) {
+    d_step {
+        schmx == 0 -> schmx = 1;
+        sg_i = 0;
+        do
+        :: sg_i < N ->
+             if
+             :: (linked[sg_i] && wcv[sg_i] == cv) ->
+                  parked_at_wake = (gstate[sg_i] == G_WAITING);
+                  assert(parked_at_wake);
+                  parked_at_wake = 0;
+                  linked[sg_i] = 0;
+                  assert(counted[sg_i] == 1);
+                  assert(nblocked > 0);
+                  counted[sg_i] = 0;
+                  nblocked--;
+                  gstate[sg_i] = G_READY
+#if !WAKE_NO_PUSH
+                  ; readyq++
+#endif
+             :: else -> skip
+             fi;
+             sg_i++
+        :: else -> break
+        od;
+        sg_i = 0;
+        schmx = 0
+    }
+}
+
+/* goo_sched_block_begin under FIX=2, as a part of the park step: join the
+ * blocked set. A goroutine that parks is never still counted, because only a
+ * waker makes it ready and the waker removed it; the assertion says so.
+ *
+ * Why the registration is INSIDE the park step, where the C registers one
+ * scheduler-mutex section earlier (spec 4a: goo_sched_block_begin under lk,
+ * then goo_sched_park). Between those two sections the goroutine holds the
+ * channel mutex, so no waker can run, and only the detector can observe the
+ * state. A split model finds an abort there: the goroutine is counted and
+ * G_RUNNING, so real_deadlock reads it as not waiting. That abort is correct
+ * (the goroutine found its predicate false under the lock and every other
+ * live goroutine is parked), and the README records the check that proves
+ * it. One step closes the window to the detector and changes nothing a waker
+ * can see. */
+inline register_self() {
+    assert(counted[_pid] == 0);
+    counted[_pid] = 1;
+    nblocked++
+}
+
+/* goo_sched_park (spec 4a, "The park call"). The caller holds the channel
+ * mutex and is linked. ONE step: join the blocked set, G_WAITING, the token
+ * back to the pool, the channel mutex released. */
+inline park() {
+#if EARLY_UNLOCK
+    /* TEETH mutant: the mutex goes one step early, so a waker can find the
+     * node while the waiter still runs. */
+    unlock(chmx);
+    atomic { schmx == 0 -> schmx = 1;
+             register_self();
+             gstate[_pid] = G_WAITING;
+             assert(tokens < W);
+             tokens++;
+             schmx = 0 }
+#elif HOLD_WORKER
+    /* TEETH mutant: the waiter keeps its token, so it keeps its worker. */
+    atomic { schmx == 0 -> schmx = 1;
+             register_self();
+             gstate[_pid] = G_WAITING;
+             schmx = 0;
+             unlock(chmx) }
+#else
+    atomic { schmx == 0 -> schmx = 1;
+             register_self();
+             gstate[_pid] = G_WAITING;
+             assert(tokens < W);
+             tokens++;
+             schmx = 0;
+             unlock(chmx) }
+#endif
+}
+
+/* scheduler_get_next_goroutine() with a token pool: pop the ready queue AND
+ * take a token, in one scheduler-mutex section. The readyq > 0 guard is what
+ * makes WAKE_NO_PUSH visible: a G_READY goroutine that nobody pushed cannot
+ * be popped. prog_exit (exit(2)) lets a waiter leave with no token. */
+inline take_token() {
+    atomic { schmx == 0 && ((readyq > 0 && tokens > 0) || prog_exit) ->
+             schmx = 1;
+             if
+             :: !prog_exit -> readyq--; tokens--
+             :: else -> skip
+             fi;
+             schmx = 0 };
+    if
+    :: prog_exit -> goto dead
+    :: else -> skip
+    fi
+}
+
+/* The resume after a park. HOLD_WORKER kept its token, so it only pops. */
+inline resume() {
+#if HOLD_WORKER
+    atomic { schmx == 0 && (readyq > 0 || prog_exit) ->
+             schmx = 1;
+             if
+             :: !prog_exit -> readyq--
+             :: else -> skip
+             fi;
+             schmx = 0 };
+    if
+    :: prog_exit -> goto dead
+    :: else -> skip
+    fi
+#else
+    take_token()
+#endif
+}
+
+/* The wait in goo_chan_send / goo_chan_recv under FIX=2, entered with the
+ * channel mutex held and the predicate just found true. Link under the mutex,
+ * park (which registers, see register_self), wait for a waker (or exit(2)),
+ * take a token, lock the mutex again, then block_end, which asserts that the
+ * waker already removed this goroutine from the blocked set. The caller's
+ * loop re-checks the predicate. */
+inline park_wait(cv) {
+#if LOST_WAKE
+    /* TEETH mutant: a gap between the check and the link. */
+    unlock(chmx);
+    lock(chmx);
+#endif
+    d_step { linked[_pid] = 1; wcv[_pid] = cv };
+    park();
+    (gstate[_pid] == G_READY || prog_exit);
+    if
+    :: prog_exit -> goto dead
+    :: else -> skip
+    fi;
+    resume();
+    lock(chmx);
+    block_end();
+    gstate[_pid] = G_RUNNING
+}
+#endif
+
 /* ---- the channel, buffered path (ch->capacity > 0), no close ---- */
 
 inline do_send() {
     lock(chmx);
     do
     :: chan_len >= CAP ->
+#if FIX == 2
+         park_wait(CV_NOT_FULL)
+#else
          d_step { gstate[_pid] = G_WAITING; wcv[_pid] = CV_NOT_FULL };
          block_begin();
          cond_wait_park();
          block_end();
          gstate[_pid] = G_RUNNING
+#endif
     :: else -> break
     od;
     chan_len++;
-#if FIX
+#if FIX == 2
+    wake_all(CV_NOT_EMPTY);
+#elif FIX
     /* 2026-09-02 review, finding 1. Under FIX=1 this site BROADCASTS, where
      * the C ships a pthread_cond_signal (channels.c:325, and :356 and :543 on
      * the paths this model does not carry).
@@ -429,15 +685,23 @@ inline do_recv() {
     lock(chmx);
     do
     :: chan_len == 0 ->
+#if FIX == 2
+         park_wait(CV_NOT_EMPTY)
+#else
          d_step { gstate[_pid] = G_WAITING; wcv[_pid] = CV_NOT_EMPTY };
          block_begin();
          cond_wait_park();
          block_end();
          gstate[_pid] = G_RUNNING
+#endif
     :: else -> break
     od;
     chan_len--;
+#if FIX == 2
+    wake_all(CV_NOT_FULL);
+#else
     cond_broadcast(CV_NOT_FULL);
+#endif
     unlock(chmx)
 }
 
@@ -451,7 +715,12 @@ active [N] proctype Goroutine()
 
     /* scheduler_get_next_goroutine(): pop under the scheduler mutex, then set
      * the state. Two steps, as in the C. */
+#if FIX == 2
+    /* FIX=2: the pop also takes a run token. */
+    take_token();
+#else
     atomic { schmx == 0 -> schmx = 1; readyq--; schmx = 0 };
+#endif
     gstate[_pid] = G_RUNNING;
 
     do
@@ -466,7 +735,16 @@ active [N] proctype Goroutine()
 
     /* goo_goroutine_exit(): state first, then the counter under the mutex. */
     gstate[_pid] = G_DONE;
+#if FIX == 2
+    /* FIX=2: the exit gives the token back in the same section. */
+    atomic { schmx == 0 -> schmx = 1;
+             nlive--;
+             assert(tokens < W);
+             tokens++;
+             schmx = 0 };
+#else
     atomic { schmx == 0 -> schmx = 1; nlive--; schmx = 0 };
+#endif
 
 dead:
     skip
@@ -518,6 +796,14 @@ active proctype Main()
 
     atomic { schmx == 0 -> schmx = 1; main_in_wait = 1; schmx = 0 };
 
+#if FIX == 2 && !DETECTOR
+    /* FIX=2 with the detector off: ONE blocking guard. Main ends only when
+     * every goroutine is done, so a stuck goroutine leaves the system with no
+     * executable transition, and pan reports an invalid end state. At that
+     * point every token is back in the pool and nobody is counted. */
+    atomic { schmx == 0 && nlive == 0 && readyq == 0 -> skip };
+    assert(nblocked == 0 && tokens == W);
+#else
     do
     ::  /* one poll. The 0.5 ms sleep is not modelled: time is not in the
          * model, so a poll is a step main takes whenever it is scheduled. */
@@ -530,6 +816,9 @@ active proctype Main()
             assert(nblocked <= nlive);
             assert(chan_len <= CAP);
             assert(readyq <= N);
+#if FIX == 2
+            assert(tokens <= W);
+#endif
             schmx = 0
         };
 
@@ -556,6 +845,7 @@ active proctype Main()
         :: else -> skip
         fi
     od;
+#endif
 
 stopped:
     skip

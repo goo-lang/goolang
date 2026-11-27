@@ -5,9 +5,10 @@ vendored SPIN (`scripts/spin_bootstrap.sh` prints the binary path).
 
 Contents:
 
-- `deadlock_detector.pml` — the runtime's deadlock detector. ONE file, TWO
-  protocols, selected by `FIX`: `FIX=0` is the detector as it ships today,
-  `FIX=1` is the corrected protocol.
+- `deadlock_detector.pml` — the runtime's deadlock detector. ONE file, THREE
+  protocols, selected by `FIX`: `FIX=0` is the detector as it shipped before
+  the fix, `FIX=1` is the corrected protocol, and `FIX=2` is goroutine parking
+  with a pool of run tokens.
 - `run_deadlock_model.sh` — build and run that model.
 - `evidence/` — committed counterexample trails and their readable traces.
 
@@ -15,24 +16,36 @@ Contents:
 
 ## `deadlock_detector.pml` — the deadlock detector, as it is and as it should be
 
-### One file, two protocols
+### One file, three protocols
 
-`FIX` selects the protocol. A second file would drift from the first, so both
-live here and share every other line of the model — the goroutines, the
+`FIX` selects the protocol. A second file would drift from the first, so all
+three live here and share every other line of the model — the goroutines, the
 channel, the poll loop, the claim.
 
 | `FIX` | Protocol |
 |---|---|
 | `0` | **As it ships.** `blocked_goroutines++` at `goo_sched_block_begin`, `blocked_goroutines--` at `goo_sched_block_end`. Task 5 proved this aborts a live program for every finite threshold: the interval from `pthread_cond_signal` to the woken goroutine's `goo_sched_block_end` counts that goroutine as blocked, and nothing bounds that interval. |
 | `1` | **Corrected.** The count is the size of a SET of parked goroutines, not a tally of `block_begin` calls. EVERY wake is a broadcast, and the broadcaster removes from the set — under the scheduler mutex, while it still holds the channel mutex — every waiter it wakes. `goo_sched_block_end` no longer touches the count. A woken goroutine is therefore not counted as blocked. |
+| `2` | **Parking** (goroutine parking design, `docs/superpowers/specs/2026-11-25-goroutine-parking-design.md` section 4d). `FIX=1`'s accounting, plus a pool of `W` run tokens. A waiting goroutine gives its worker back: in one step it joins the blocked set, becomes `G_WAITING`, returns its token and releases the channel mutex. The waker walks a waiter list and, for each waiter, takes it out of the set and pushes it to the ready queue in one scheduler-mutex section. See "`FIX=2` — parking" below. |
 
-The claim is the same for both. Only the accounting changes.
+The claim is the same for all three. Only the accounting and the wait change.
 
 `FIX=0` is byte-for-byte task 5's protocol. Every `FIX=1` line sits inside an
 `#if FIX`, including the `counted[N]` array, so the `FIX=0` state vector is the
 one task 5 measured. Two checks hold that: the preprocessed model at `FIX=0` is
 token-identical to the task 5 file, and every `FIX=0` row reproduces task 5's
 state count exactly (below).
+
+Every `FIX=2` line sits inside an `#if FIX == 2` (or an `#elif` after one), so
+`FIX=2` moved neither of the other two. The same two checks hold that, taken
+2026-11-27: `cpp -P` on the file before and after the change gives the same
+token stream for `FIX=0` and `FIX=1` at N = 2, 3, 4, `DETECTOR` = 0, 1, and
+the define sets `{}`, `DOUBLE_DEC=1`, `BCAST_ONE=1` and
+`SPURIOUS=1 END_UNREG=1` (48 sets, all equal; the same comparison of a `FIX=1`
+stream against a `FIX=2` stream reports a difference, so it can). And the four
+gate rows reproduce their verdict lines exactly, wall time aside: 2274, 44866
+and 998166 states for `FIX=1` at `K = 1`, and 519 states for the `FIX=0`
+control.
 
 ### What it models
 
@@ -162,9 +175,10 @@ this for you.
 | `N` | goroutines, 2..4 | 2 |
 | `K` | `asleep_streak` threshold; the C code uses 100 | 3 |
 | `DETECTOR` | 1 detector on, 0 detector never aborts | 1 |
-| `FIX` | 0 the protocol as it ships, 1 the corrected protocol | 0 |
+| `FIX` | 0 the protocol as it ships, 1 the corrected protocol, 2 parking with a token pool | 0 |
 | `CAP` | channel buffer capacity | 1 |
 | `OPS` | channel operations per goroutine | 2 |
+| `W` | `FIX=2` only: run tokens (GOMAXPROCS), 1..N | none: `FIX=2` without it does not build |
 
 Three more parameters exist only to give the `FIX=1` proof teeth, and only
 `FIX=1` reads them. Each is ONE change, so a reader can see which change
@@ -176,6 +190,18 @@ each error is attributable to.
 | `BCAST_ONE` | a broadcast decrements by ONE, not by the number of waiters it woke | 0 |
 | `SPURIOUS` | `pthread_cond_wait` may return with no signal, which POSIX permits | 0 |
 | `END_UNREG` | `block_end` unregisters this goroutine IF it is still registered | 0 |
+
+Four more give the `FIX=2` proof teeth. Only `FIX=2` reads them, and the model
+refuses to build when one is set under `FIX` 0 or 1, so a row cannot name a
+mutant and test none. For the same reason `FIX=2` refuses `SPURIOUS` (a park
+has no spurious return) and `BCAST_ONE` (`FIX=2` has no `cond_broadcast`).
+
+| Name | Meaning | Default |
+|---|---|---|
+| `LOST_WAKE` | the waiter unlocks and relocks the channel mutex after its check, then links and parks | 0 |
+| `EARLY_UNLOCK` | the channel mutex is released one step before the park step | 0 |
+| `WAKE_NO_PUSH` | the waker does not push the woken goroutine to the ready queue | 0 |
+| `HOLD_WORKER` | the park keeps the token and the resume takes none | 0 |
 
 Goroutine `i` sends when `i` is even and receives when `i` is odd. So `N = 2`
 and `N = 4` balance the sends against the receives, and `N = 3` does not: it
@@ -197,6 +223,13 @@ them in `MODEL_DEFS`, which is appended to the define set and printed:
 
 ```
 MODEL_DEFS='-DDOUBLE_DEC=1' ./tests/models/run_deadlock_model.sh 2 1 1 1
+```
+
+`FIX=2` takes `W` the same way, and its mutants with it:
+
+```
+MODEL_DEFS='-DW=2' ./tests/models/run_deadlock_model.sh 4 1 1 2
+MODEL_DEFS='-DW=1 -DHOLD_WORKER=1' ./tests/models/run_deadlock_model.sh 4 1 0 2
 ```
 
 Exit status:
@@ -272,6 +305,31 @@ one: it printed `search_completed=yes`, and the runner refuses to call a
 truncated search a PASS, so a PASS explored everything. A FAIL row did not, and
 cannot: pan stops at the first error by design, and a counterexample is a
 witness rather than a count.
+
+**`FIX=2`, the rows of `spin-deadlock-model-probe`.** Taken 2026-11-27 on
+branch `feat/goroutine-parking`, with Spin Version 6.5.2 (18 September 2025
+build, the `PATH` spin that `scripts/spin_bootstrap.sh` selected) and `cc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)`, `-O2 -DSAFETY`, on
+the same 32-core machine under a load average of about 10. `MODEL_DEFS` holds
+`-DW=<W>` and the mutant, if any.
+
+| row | N | W | `DETECTOR` | verdict | pan text | states | depth | wall |
+|---|---|---|---|---|---|---|---|---|
+| `K=1` | 2 | 1 | 1 | PASS | — | 1230 | 508 | 0.08 s |
+| `K=1` | 2 | 2 | 1 | PASS | — | 2982 | 423 | 0.08 s |
+| `K=1` | 3 | 1 | 1 | PASS | — | 13009 | 732 | 0.08 s |
+| `K=1` | 3 | 2 | 1 | PASS | — | 53879 | 659 | 0.10 s |
+| `K=1` | 4 | 1 | 1 | PASS | — | 177066 | 1219 | 0.13 s |
+| `K=1` | 4 | 2 | 1 | PASS | — | 997696 | 1142 | 0.36 s |
+| liveness | 4 | 1 | 0 | PASS, 0 invalid end states | — | 59053 | 239 | 0.10 s |
+| `HOLD_WORKER=1` | 4 | 1 | 0 | FAIL | `invalid end state` | 17 | 18 | 0.26 s |
+| `LOST_WAKE=1` | 2 | 2 | 0 | FAIL | `invalid end state` | 163 | 68 | 0.26 s |
+| `EARLY_UNLOCK=1` | 2 | 2 | 1 | FAIL | `assertion violated parked_at_wake` | 747 | 279 | 0.12 s |
+| `WAKE_NO_PUSH=1` | 2 | 1 | 0 | FAIL | `invalid end state` | 36 | 40 | 0.09 s |
+
+Every PASS row printed `search_completed=yes`. For a FAIL row the depth is the
+depth of the error. The whole gate, eleven `FIX=2` rows and the four older
+rows, took 19.6 s, its `--self-test` 22.1 s, and
+`make spin-deadlock-model-probe` 48.7 s (40.7 s on a second run).
 
 ## `FIX=0` — the detector as it ships
 
@@ -1050,3 +1108,179 @@ This fix needs `goo_current_goroutine()` and does not need
 Deleting `main_in_wait` at the same time costs nothing and removes a field a
 reader would otherwise assume the detector uses. Neither deletion is required
 for the fix to be correct — both are cleanups the fix makes safe.
+
+## `FIX=2` — parking
+
+Input: `docs/superpowers/specs/2026-11-25-goroutine-parking-design.md`, section
+4d ("Changes to `deadlock_detector.pml`") and 6.5, and Task A1 of
+`docs/superpowers/plans/2026-11-27-goroutine-parking.md`. Nothing under
+`src/runtime/` or `include/` changed to write it.
+
+### What changes
+
+`FIX=2` keeps `FIX=1`'s accounting — the blocked set `counted[]`, its size
+`nblocked`, the broadcast, and `block_end`'s `assert(counted[_pid] == 0)` — and
+changes the wait and the worker:
+
+1. **A pool of `W` run tokens.** `tokens` starts at `W`. A goroutine must take
+   one to leave `G_READY`: `readyq--` and `tokens--` happen in one
+   scheduler-mutex step whose guard is `readyq > 0 && tokens > 0`. It gives the
+   token back when it parks and when it exits (`nlive--` and `tokens++` in one
+   step). Under `FIX` 0 and 1 every goroutine can run at any time (item 4 of
+   "What it abstracts away"), and that abstraction hides the starvation that
+   parking exists to remove, so `FIX=2` has to model the pool.
+2. **A waiter list.** `linked[i]` is goroutine `i`'s node on the list of
+   condvar `wcv[i]`. The waker walks the list, not `gstate` (ruling 2).
+3. **`cond_wait_park` becomes `park`, ONE atomic step.** With the channel mutex
+   held and its node linked, the goroutine joins the blocked set, sets
+   `G_WAITING`, returns its token and releases the channel mutex. In the C,
+   step 4 of spec 4a releases the lock after the context is saved; the model
+   has no context, so "save, give the token, unlock" is one step. The goroutine
+   then waits for `gstate[_pid] == G_READY`, takes a token, locks the channel
+   mutex, runs `block_end`, and becomes `G_RUNNING`. Its loop re-checks the
+   predicate, as the C does.
+4. **`cond_broadcast` becomes `wake_all`.** One `d_step` under the scheduler
+   mutex, for every `i` with `linked[i] && wcv[i] == cv`: assert that `i` is
+   parked (`parked_at_wake`), unlink, `counted[i] = 0`, `nblocked--`,
+   `gstate[i] = G_READY`, `readyq++`. Removal from the set and the push to the
+   ready queue are one section, so the detector never sees a goroutine that is
+   out of the set and also out of the ready queue.
+5. **`G_SIGNALLED` is never used.** The C after the change has no state that
+   the detector cannot see: a woken goroutine is in the ready queue, which the
+   poll reads. `real_deadlock` keeps its text, and `G_READY` already counts as
+   "not waiting".
+6. **Main with the detector off is one blocking guard**,
+   `atomic { schmx == 0 && nlive == 0 && readyq == 0 -> skip }`, followed by
+   `assert(nblocked == 0 && tokens == W)`. A polling Main never stops, so a
+   stuck program is a cycle, and pan reports an invalid end state only when no
+   process can move. With a blocking Main a stuck goroutine leaves the system
+   with no executable transition. With the detector on, Main polls as before,
+   and the poll also asserts `tokens <= W`.
+
+Rulings 1 to 3 hold: every wake walks the whole list, the list names each
+waiter, and the abort point is the one `FIX=1` uses.
+
+### One abstraction `FIX=2` introduces, and why it is safe
+
+The C registers one scheduler-mutex section BEFORE the park: spec 4a has the
+goroutine call `goo_sched_block_begin` under the list lock and then
+`goo_sched_park`. The model registers INSIDE the park step (`register_self`
+in `park`). The plan's first encoding had the two as separate steps, and it
+failed:
+
+```
+$ MODEL_DEFS='-DW=1' ./tests/models/run_deadlock_model.sh 3 1 1 2     # split encoding
+... FAIL ... states=523 ... pan:1: assertion violated rd (at depth 532)
+gstate[0] = 1 (G_RUNNING)  gstate[1] = gstate[2] = 4 (G_DONE)
+linked[0] = 1  counted[0] = 1  chmx = 1  tokens = 0  chan_len = 1
+```
+
+Goroutine 0 is a sender with a full buffer and no receiver left: a genuine
+deadlock, and the abort is CORRECT. But goroutine 0 is between its
+registration and its park step, so it is counted and `G_RUNNING`, and
+`real_deadlock` reads it as not waiting. `W=2` gives the same at 447 states.
+
+In that window the goroutine holds the channel mutex, so no waker can run; only
+the detector's poll can observe the state. The check that the window holds
+nothing but correct aborts: on a scratch copy of the split encoding, count a
+goroutine that is `G_RUNNING`, linked and counted as waiting inside
+`real_deadlock`. Then all six detector rows pass, full search, 0 errors (1286,
+3190, 13568, 56942, 183183 and 1045515 states for N = 2, 3, 4 and W = 1, 2).
+So every abort the split encoding makes outside `real_deadlock` has a
+committed waiter in that window, and nothing else. One step closes the window
+to the detector and changes nothing that a waker can see.
+
+Registration inside the park asserts `counted[_pid] == 0` and then sets the
+bit, where `block_begin` is idempotent. Under `FIX=2` that is a theorem: only a
+waker makes a goroutine ready, and the waker cleared the bit.
+
+### The claim, proved
+
+`FIX=2` at `K = 1`, N = 2, 3, 4, W = 1, 2: full search, 0 errors (the table in
+"Results"). As for `FIX=1`, the load-bearing row is N = 3, where a genuine
+deadlock is reachable. The inverted claim `assert(!rd)` on a scratch copy says
+which rows reach the abort:
+
+| N | W | inverted `assert(!rd)` | reading |
+|---|---|---|---|
+| 2 | 1 | 0 errors, 1230 states | the abort is never reached |
+| 3 | 1 | `assertion violated !(rd)` at depth 531, 521 states | the abort IS reached, and `rd` holds each time |
+| 4 | 1 | 0 errors, 177066 states | the abort is never reached |
+| 2 | 2 | 0 errors, 2982 states | the abort is never reached |
+| 3 | 2 | `assertion violated !(rd)` at depth 453, 446 states | the abort IS reached, and `rd` holds each time |
+| 4 | 2 | 0 errors, 997696 states | the abort is never reached |
+
+The liveness row, `DETECTOR=0` N = 4 W = 1, says that every run completes with
+ONE token: no invalid end state in 59053 states, and pan reports 0 of 12 states
+of `Main` unreached, so the final `assert(nblocked == 0 && tokens == W)` runs.
+The same row passes at N = 2 W = 1 (397 states), N = 2 W = 2 (993) and N = 4
+W = 2 (345049). The guard can report a stuck program: at N = 3, which has a
+genuine deadlock, it fails with `invalid end state` (96 states).
+
+### Teeth. Each mutant is ONE change and each must fail.
+
+| mutant | the one change | N | W | `DETECTOR` | pan output | states |
+|---|---|---|---|---|---|---|
+| `HOLD_WORKER=1` | `park` keeps the token, and the resume takes none | 4 | 1 | 0 | `invalid end state` | 17 |
+| `LOST_WAKE=1` | after the check, `unlock(chmx); lock(chmx)`, then link and park | 2 | 2 | 0 | `invalid end state` | 163 |
+| `EARLY_UNLOCK=1` | `unlock(chmx)` is a separate step before the park step | 2 | 2 | 1 | `assertion violated parked_at_wake` | 747 |
+| `WAKE_NO_PUSH=1` | `wake_all` leaves out `readyq++` | 2 | 1 | 0 | `invalid end state` | 36 |
+
+Each end state shows its own defect:
+
+- `HOLD_WORKER`: goroutine 3 is parked with the only token (`tokens = 0`), and
+  goroutines 0, 1 and 2 are `G_READY` with `readyq = 3`. That is the measured
+  starvation, by name, and the negative control for goal G3. At W = N the same
+  mutant passes (N = 4 W = 4, 885957 states; N = 2 W = 2, 993 states, the same
+  count as without the mutant): with a worker for each goroutine, holding a
+  worker costs nothing, which is why `FIX` 0 and 1 could not show it.
+- `LOST_WAKE`: goroutine 1 is parked on `not_empty` with `chan_len = 1`. The
+  sender ran in the gap, found nobody linked, and finished.
+- `EARLY_UNLOCK`: the waker found a linked node whose goroutine was not
+  `G_WAITING`. That is the wake that the C's deferred unlock prevents.
+- `WAKE_NO_PUSH`: goroutine 1 is `G_READY` with `readyq = 0` and a free token,
+  so nothing can ever run it.
+
+`LOST_WAKE` and `EARLY_UNLOCK` need `W = 2`. At `W = 1` the waiter holds the
+only token through the gap, so no waker can run in it, and both mutants pass
+(453 and 1286 states). `spin-deadlock-model-probe --self-test` part (d) runs
+`WAKE_NO_PUSH` through `check_pass` and requires a red result, so the probe is
+not blind to a `FIX=2` mutant.
+
+### Instrument checks
+
+- The `FIX=0` and `FIX=1` token streams and gate rows did not move (see "One
+  file, three protocols").
+- A missing or out-of-range `W`, `SPURIOUS` or `BCAST_ONE` under `FIX=2`, and
+  any `FIX=2` mutant under `FIX` 0 or 1, stop `spin -a` with an `#error`, and
+  the runner exits 2.
+- Every `FIX=2` probe row checks that each of its `-D` defines shows in the
+  runner's `defs=` field.
+- gcc prints `-Wstringop-overflow` on the `linked[]` store in `wake_all`, the
+  same range-inference warning as the `FIX=1` build. Rebuilt at `-O0`, the
+  liveness row (59053), N = 3 W = 2 (53879) and `EARLY_UNLOCK` (747, same
+  depth) give the same verdicts and state counts.
+
+### What this does NOT say
+
+- **The handoff for foreign blocking calls (spec 4c) is outside the model**:
+  spare threads, `goo_sched_enter_blocking` and `goo_sched_exit_blocking`, the
+  `GOO_MAX_THREADS` bound, and the two condvars (`idle_cond`, `token_cond`) of
+  Task B7. Task B7 must extend this model for its two-condvar rule.
+- **The timer thread is outside the model**: `time.Sleep`, `time.After`, and
+  the select poll under S1. A sleeper is not counted in the C; the model has
+  no sleeper.
+- **Select S2 and the `sync.Mutex` wake-one are outside the model.** Every wake
+  here is a broadcast. Each gets its own rows when it lands.
+- `sync.WaitGroup`, `close`, unbuffered channels, the nil channel and thread
+  waiters (main and the thread parker) are not modelled. Main here is the
+  detector's poll, or under `DETECTOR=0` a guard, never a waiter.
+- The ready queue is a COUNT, not a queue. The model says nothing about FIFO
+  order (Task B3) or about which goroutine a worker pops.
+- The model merges three things the C keeps apart: the registration and the
+  park (see "One abstraction"), and the context save and the worker's unlock.
+  A defect in the C's deferred unlock — the worker unlocks the wrong lock, or
+  unlocks before `swapcontext` returns — is a C-level fault this model cannot
+  see. `EARLY_UNLOCK` shows what such a fault does to the protocol, not that
+  the C is free of it.
+- It says nothing about time, throughput, or how many OS threads the C uses.
