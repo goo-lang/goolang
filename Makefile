@@ -1514,6 +1514,21 @@ false-deadlock-probe: $(RUNTIME_LIB)
 false-deadlock-selftest: $(RUNTIME_LIB)
 	@CC_PROBE="$(CC)" bash scripts/false_deadlock_probe.sh --self-test
 
+# 2026-11-27 (goroutine parking, Task A3): a blocked goroutine must not hold a
+# worker thread. 8 goroutines wait on 8 channels; at GOMAXPROCS=1 and 2 the
+# unchanged runtime starves and hangs, so this gate is RED by design.
+# Not in VERIFY_ALL_DEPS until Task B2 turns it GREEN.
+park-starvation-probe: $(COMPILER) $(RUNTIME_LIB)
+	@COMPILER_PROBE="$(COMPILER)" CC_PROBE="$(CC)" bash scripts/park_starvation_probe.sh
+
+# Teeth: value, hang and exit faults each turn the gate red, the real fixture at
+# GOMAXPROCS=8 stays green. scripts/park_mutant.sh has its own --self-test and
+# is exercised here too, because probe-teeth-probe scans every scripts/*.sh.
+# Not in VERIFY_ALL_DEPS until Task B2 turns park-starvation-probe GREEN.
+park-starvation-selftest: $(COMPILER) $(RUNTIME_LIB)
+	@COMPILER_PROBE="$(COMPILER)" CC_PROBE="$(CC)" bash scripts/park_starvation_probe.sh --self-test
+	@CC_PROBE="$(CC)" bash scripts/park_mutant.sh --self-test
+
 # 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
 # goo_sched_block_begin's main-thread branch and spawns no goroutine, so
 # nothing in the tree read GOO_DEADLOCK_POLL_STREAK or the `all_asleep`
