@@ -35,7 +35,7 @@ covers that class.
 | `sim_sched.c` | coroutines, the seeded pick, the virtual clock, seeded preemption, the trace ring |
 | `sim_os.c` | the seam (`goo_os.h`) over the simulator, plus the invariant checks |
 | `sim_main.c` | process entry: reads the environment, runs the program's `main` as coroutine 0 |
-| `sim_sched_test.c` | scheduler tests T1-T9 (`make sim-sched-test`) |
+| `sim_sched_test.c` | scheduler tests T1-T12 (T10-T12: the timed block `sim_block_until`) (`make sim-sched-test`) |
 | `sim_entry_test.c`, `sim_entry_test.sh` | process-entry facts and the 17 violation cases (`make sim-entry-test`) |
 | `sim_invariant_test.c` | a `sync.Mutex` unlocked on a thread that does not own it; the driver's self-test part (b) |
 | `evidence/` | the scripts and logs behind the numbers below (see `evidence/README.md`) |
@@ -163,13 +163,20 @@ POSIX makes that undefined behaviour. The simulator reports it as
 `invariant`, and that verdict is right: it is a runtime defect, recorded for
 the user outside this plan.
 
+`sim_block_until(why, on, deadline_ns)` is a timed park. The thread holds both
+`wait_on` and a non-zero `wake_at_ns`. A `sim_wake_one` or `sim_wake_all` on
+`on` clears both and the call returns 0. A clock advance to the deadline
+wakes the thread and the call returns 1. A thread in a timed block counts as
+a sleeper, so the clock can advance to its deadline and the run is not a
+`sim-deadlock`.
+
 ## The limits (`sim.h`, compile-time)
 
 | Constant | Value | Verdict when exceeded |
 |---|---|---|
-| `SIM_THREADS_MAX` | 17 (16 workers + main) | `limit-threads` |
+| `SIM_THREADS_MAX` | 18 (16 workers + main + the timer thread of Task B5) | `limit-threads` |
 | `SIM_STACK_BYTES` | 262,144 per coroutine | no verdict of its own |
-| `SIM_WAITERS_MAX` | 17 per wait object | none: a `static_assert` keeps it at least `SIM_THREADS_MAX`, so it cannot fill |
+| `SIM_WAITERS_MAX` | 18 per wait object | none: a `static_assert` keeps it at least `SIM_THREADS_MAX`, so it cannot fill |
 | `SIM_MUTEXES_MAX` | 16,384 LIVE mutexes (64 until Task 7 fix round 1) | `limit-mutexes` |
 | `SIM_QUARANTINE_MAX` | 16,384 mutexes FREED over a run (their storage is kept) | `limit-freed-mutexes` |
 | `SIM_TRACE_ENTRIES` | 65,536 records; older records roll off, the count is kept | none |
