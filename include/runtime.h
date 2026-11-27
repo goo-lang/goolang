@@ -956,11 +956,6 @@ typedef struct {
 struct goo_scheduler {
     goo_goroutine_t* ready_queue;   // FIFO: pop at the head, push at ready_tail
     goo_goroutine_t* ready_tail;
-    goo_goroutine_t* current_goroutine;
-    
-#ifdef GOO_PLATFORM_UNIX
-    ucontext_t main_context;
-#endif
     
     int num_threads;
     int running;

@@ -234,7 +234,8 @@ void goo_thread_join(goo_thread_t* thread) {
     if (!thread) return;
 
 #ifdef GOO_PLATFORM_UNIX
-    pthread_join(thread->handle, NULL);
+    const int join_rc = pthread_join(thread->handle, NULL);
+    GOO_OS_REQUIRE_ZERO(join_rc);
 #elif defined(GOO_PLATFORM_WINDOWS)
     WaitForSingleObject(thread->handle, INFINITE);
     CloseHandle(thread->handle);
@@ -247,7 +248,8 @@ void goo_thread_detach(goo_thread_t* thread) {
     if (!thread) return;
 
 #ifdef GOO_PLATFORM_UNIX
-    pthread_detach(thread->handle);
+    const int detach_rc = pthread_detach(thread->handle);
+    GOO_OS_REQUIRE_ZERO(detach_rc);
 #elif defined(GOO_PLATFORM_WINDOWS)
     CloseHandle(thread->handle);
 #endif

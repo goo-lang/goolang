@@ -1,15 +1,16 @@
 // fanin-stress: N producer goroutines each send once on a shared UNBUFFERED
 // (rendezvous) channel; main receives N values. This is the lost-wakeup
 // shape the 2026-07-10 P3 sub-A review reproduced hanging on main within
-// ~200k iterations: `not_full` is waited on by TWO predicate classes — a
-// sender waiting for the rendezvous slot to free (goo_chan_send's first
-// loop) and a sender waiting for its parked value to be consumed (the
-// second loop) — but the receiver's post-take wakeup was a single
-// pthread_cond_signal, which could wake the already-satisfied second-loop
-// sender instead of the slot-waiter. The slot-waiter then slept forever
-// with main blocked on not_empty (undetectable: the main-blocked-with-
-// blocked-goroutines detector gap). Fixed by broadcasting not_full.
-// Expected GREEN post-fix; a timeout here is the lost-wakeup regressing.
+// ~200k iterations. At that time a channel had two condition variables
+// (not_full and not_empty), and `not_full` was waited on by TWO predicate
+// classes: a sender waiting for the rendezvous slot to free, and a sender
+// waiting for its parked value to be consumed. A single signal could wake
+// the already-satisfied sender, and the slot-waiter then slept forever with
+// main blocked (undetectable at that time). Task B2 of the goroutine parking
+// work removed both condition variables: a channel now keeps two wait queues
+// (send_waiters, recv_waiters) and every wake is a broadcast (Ruling 1), so
+// each waiter re-checks its own predicate. The shape stays as the regression gate for
+// that class of lost wakeup. A timeout here is the lost wakeup regressing.
 #define _GNU_SOURCE
 #include "runtime.h"
 #include <stdio.h>
