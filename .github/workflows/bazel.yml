@@ -20,10 +20,12 @@ jobs:
       # lld and LLVM C API of the LLVM 23.1.5 download (MODULE.bazel), so no
       # llvm-dev and no CC override. The repository cache below keeps that
       # 2 GB archive between runs.
-      # What still comes from the host until the sysroot step (12b):
-      # libstdc++-14-dev and libzstd-dev: bin/goo links -lstdc++ and -lzstd
-      #   for the LLVM archives. The clang driver takes libstdc++ from the
-      #   newest gcc on the runner, so the 14 headers and .so must be there.
+      # THE C LIBRARY, libstdc++, zlib AND zstd ARE NOT INSTALLED HERE
+      # (step 12b). Bazel compiles and links against a pinned Ubuntu 24.04
+      # sysroot (@llvm_sysroot, 14 MiB, in the repository cache) and links
+      # libstdc++, libgcc, zlib and zstd statically. The Make jobs
+      # (tests.yml, nightly.yml and the differential job below) still link
+      # the host libraries, so they keep those packages.
       # gcc-14: the C-fixture probes compile with the host gcc
       #   (--test_env=CC_PROBE, tools/goo_probe.bzl), and gcc-13, the distro
       #   default, rejects -std=c23.
@@ -37,7 +39,7 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 libstdc++-14-dev libzstd-dev zlib1g-dev bison clang valgrind
+            gcc-14 bison clang valgrind
           gcc-14 --version | head -1
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
@@ -86,7 +88,7 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 libstdc++-14-dev libzstd-dev zlib1g-dev bison clang valgrind
+            gcc-14 bison clang valgrind
           gcc-14 --version | head -1
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
@@ -201,14 +203,14 @@ jobs:
       # violation and asserts it is REFUSED, so if the compiler ever becomes
       # gcc here the job goes red on that assertion rather than passing quietly.
       #
-      # libstdc++-14-dev and libzstd-dev: bin/goo links them for the LLVM
-      # archives (see the `bazel test //...` job).
+      # No libstdc++, zlib or zstd package: the sysroot holds them (see the
+      # `bazel test //...` job).
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libstdc++-14-dev libzstd-dev zlib1g-dev bison
+            bison
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
@@ -249,15 +251,15 @@ jobs:
       # libclang_rt.ubsan_standalone.a, libclang_rt.tsan.a). The host gcc
       # cannot link -fsanitize=address, so that config would disarm the matrix.
       #
-      # libstdc++-14-dev and libzstd-dev: bin/goo links them for the LLVM
-      # archives. The probes under test link Goo programs with the host gcc,
-      # which is on the runner image.
+      # No libstdc++, zlib or zstd package: the sysroot holds them. The
+      # probes under test link Goo programs with the host gcc, which is on
+      # the runner image.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libstdc++-14-dev libzstd-dev zlib1g-dev bison clang
+            bison clang
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
