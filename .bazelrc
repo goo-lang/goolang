@@ -32,6 +32,18 @@ build --copt=-std=c23
 # ---------------------------------------------------------------------------
 build --copt=-Wall
 build --copt=-Wextra
+build --copt=-Wpedantic
+build --copt=-Werror
+
+# The Bazel form of `make WERROR=`. A different compiler version can warn where
+# the pinned one does not (see CLAUDE.md, "WERROR"); this drops -Werror and
+# nothing else. It comes after the -Werror line, and gcc takes the last one.
+build:nowerror --copt=-Wno-error
+
+# Make compiles with -g and no -O. Measured with `bazel aquery` on
+# src/lexer/lexer.c: fastbuild adds neither -g nor -O, dbg adds -g and no -O,
+# and opt adds -O2 -g0 -DNDEBUG. Only dbg matches Make.
+build --compilation_mode=dbg
 
 test --test_output=errors
 

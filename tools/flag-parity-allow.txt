@@ -1,0 +1,28 @@
+# Flags that differ between Make and Bazel on src/lexer/lexer.c, and are accepted.
+#
+# One entry on each line: <flag> <reason>. A reason is MANDATORY. An entry with
+# no reason makes tools/flag_parity.sh exit 2, so this file cannot quietly
+# become the place where a warning-flag difference goes to be forgotten.
+# An entry applies to the side that carries the flag, Make or Bazel.
+#
+# Make-only. Make adds the LLVM_CFLAGS set to every object. lexer.c reads none
+# of these macros, and the Bazel targets that include LLVM headers carry them.
+-DLLVM_AVAILABLE=1 LLVM-only macro; lexer.c does not read it
+-D_GLIBCXX_USE_CXX11_ABI=1 LLVM C++ ABI macro; lexer.c is C and does not read it
+-D__STDC_CONSTANT_MACROS LLVM-only macro; lexer.c does not read it
+-D__STDC_FORMAT_MACROS LLVM-only macro; lexer.c does not read it
+-D__STDC_LIMIT_MACROS LLVM-only macro; lexer.c does not read it
+#
+# Bazel-only. The toolchain adds these to every compile. None changes which
+# diagnostics fire, with one exception noted below.
+-D__DATE__="redacted" Bazel hermeticity: fixed value for the build date macro
+-D__TIMESTAMP__="redacted" Bazel hermeticity: fixed value for the file timestamp macro
+-D__TIME__="redacted" Bazel hermeticity: fixed value for the build time macro
+-Wno-builtin-macro-redefined Needed so the three hermetic -D flags above are not warnings
+-U_FORTIFY_SOURCE Bazel toolchain: clears a distro default before the mode sets its own
+-fstack-protector Bazel toolchain hardening; changes code generation, not diagnostics
+-fno-omit-frame-pointer Bazel toolchain default; changes code generation, not diagnostics
+-fPIC Bazel builds position-independent objects for its cc_library targets
+-fno-canonical-system-headers Bazel toolchain: keeps system header paths as written, for cache keys
+-Wunused-but-set-parameter Bazel toolchain warning; already implied by -Wextra under gcc
+-Wno-free-nonheap-object Bazel toolchain suppresses a gcc false positive; no src/ file needs it (checked by the -Werror build)
