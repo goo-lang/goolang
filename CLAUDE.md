@@ -134,6 +134,16 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   Bazel: `WERROR=` becomes `--config=nowerror`. `GOO_VERSION=x` becomes
   `--//src/compiler:version=x`. `NOCACHE=1` adds `--nocache_test_results`.
   CCACHE is not used by Bazel.
+- **Remove a worktree's Bazel output base with the worktree.** Each
+  worktree has its own output base under `~/.cache/bazel` (several GB, and a
+  server that holds memory). Run `bazel clean --expunge` in the worktree
+  BEFORE `git worktree remove`, because the command needs the worktree to find
+  its base. Then run `bazel shutdown` if the server still runs. A worktree
+  removed first leaves the base behind, and Bazel never collects it.
+  `tools/cache_hit_proof.sh` shows that two worktrees share test results
+  through the disk cache: it runs the whole suite in two scratch worktrees and
+  requires every test in the second run to be a cache hit. It is run by hand
+  and in CI, and it is not a `verify-core` gate.
 - **The Make rules use the same LLVM.** The Makefile's default `LLVM_CONFIG`
   is `build/hermetic/llvm-config`, a link to the downloaded `llvm-config`
   that `tools/hermetic_llvm_config.sh` makes (with `build/hermetic/clang`)
