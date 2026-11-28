@@ -27,8 +27,13 @@ ubsan 15 of 15, tsan 14 of 15. The tsan failure is
 buf" in `goo_testing_failnow`). It is not caused by the new toolchain: the
 host clang 23.1.6 (`--config=tsan --config=host_cc
 --repo_env=CC=/usr/bin/clang`, which is what the old config selected) fails
-the same test the same way. src/runtime is built with `-fno-sanitize=all`, so
-the setjmp in testing.c is not seen by tsan while the longjmp is intercepted.
+the same test the same way. The earlier explanation (src/runtime is built with
+`-fno-sanitize=all`, so tsan misses the setjmp) is WRONG: a six-line C program
+with setjmp and longjmp in one fully instrumented file fails the same way, with
+clang 23.1.5 and with Fedora's gcc libtsan, and with `_setjmp`, `sigsetjmp` and
+`__sigsetjmp` alike. The cause is the TSan runtime against this machine's glibc
+2.44, not the repository. CI's glibc 2.39 is not affected by that finding and
+was not re-measured with the downloaded clang.
 
 The record of 2026-08-30 follows. Clang 22.1.8, Bazel 9.2.0, Fedora, x86-64.
 
