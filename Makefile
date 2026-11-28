@@ -6184,9 +6184,12 @@ no-skip-probe:
 	@bash scripts/no_skip_probe.sh --self-test
 	@bash scripts/no_skip_probe.sh
 
-# FLAG PARITY BETWEEN MAKE AND BAZEL. Both compile src/lexer/lexer.c; their
-# normalised flag sets must match, except what tools/flag-parity-allow.txt
-# names with a reason. It needs bazel (aquery), so a missing bazel fails it
+# FLAG PARITY BETWEEN MAKE AND BAZEL, on every C file, in two comparisons of
+# one compiler family each: the legacy Make rules against
+# `bazel aquery --config=host_cc` (gcc and gcc, tools/flag-parity-allow.txt),
+# then host_cc against the default clang toolchain (one build system,
+# tools/flag-parity-toolchain-allow.txt). The normalised flag sets must match,
+# except what those files name with a reason. It needs bazel (aquery), so a missing bazel fails it
 # (exit 2) and never skips. The Bazel counterpart is tagged manual because it
 # cannot run a nested bazel inside a sandbox.
 .PHONY: flag-parity-probe

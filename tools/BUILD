@@ -99,7 +99,8 @@ sh_test(
 
 exports_files(["gen_probe_targets.py", "run_probe.sh"])
 
-# Make-vs-Bazel flag parity on src/lexer/lexer.c. It runs `bazel aquery` and
+# Make-vs-Bazel flag parity on every C file (Make against --config=host_cc,
+# then host_cc against the default toolchain). It runs `bazel aquery` and
 # `make -n`, so it cannot run in the sandbox (a nested bazel contends on the
 # output-base lock). Tagged manual: `bazel test //...` skips it and
 # `make flag-parity-probe` is the gate that runs it.
@@ -108,7 +109,10 @@ sh_test(
     size = "medium",
     srcs = ["flag_parity.sh"],
     args = ["--self-test"],
-    data = ["flag-parity-allow.txt"],
+    data = [
+        "flag-parity-allow.txt",
+        "flag-parity-toolchain-allow.txt",
+    ],
     tags = [
         "external",
         "manual",

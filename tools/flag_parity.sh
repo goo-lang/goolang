@@ -9,6 +9,22 @@
 # warning could break one build and pass the other. The Bazel binary will ship,
 # so a flag difference in any file matters, not in one sample file.
 #
+# TWO COMPARISONS, ONE COMPILER FAMILY EACH (plan step 12a). The shipped build
+# compiles with the downloaded clang 23.1.5; the legacy Make build compiles
+# with gcc. A direct clang-against-gcc comparison differs in ten toolchain
+# flags on every file, and an allowlist that accepts those on every file would
+# also hide a real difference among them. So the gate is a chain:
+#   1. make           against bazel-host_cc   (gcc and gcc)
+#      `make -n -B lexer-legacy` against `bazel aquery --config=host_cc`, with
+#      tools/flag-parity-allow.txt. This is the comparison the gate always
+#      made; host_cc is the old default toolchain.
+#   2. bazel-host_cc  against bazel-default   (gcc and clang, ONE build system)
+#      The copts come from the same .bazelrc and BUILD files in both, so the
+#      only accepted differences are the flags each toolchain adds itself,
+#      listed in tools/flag-parity-toolchain-allow.txt.
+# Together: every flag that the project sets reaches the shipped compile, and
+# Make sets the same ones.
+#
 # Extraction (one "<source>TAB<command>" line for each translation unit):
 #   Make:  `make -n -B lexer-legacy`, the Make compile rules. Since the flip
 #          (plan Task 8) `make lexer` builds through Bazel and prints no gcc
@@ -22,12 +38,13 @@
 #
 # Normalisation drops options that only name a path or only link: -I, -iquote,
 # -isystem, -idirafter, -o, -MF, -MT, -MQ, -c, -MD, -MMD, -MP, -frandom-seed,
-# -l*, -L*, and .o/.a inputs. `-include X` and `-D X` keep their argument. The
+# -l*, -L*, -B*, -resource-dir <dir>, and .o/.a inputs. `-include X` and `-D X` keep their argument. The
 # result is a set, so repetition and order do not count.
 #
 # A source that only one side compiles is a FAILURE, except a `@only` entry.
 #
-# Allowlist: tools/flag-parity-allow.txt. Three line forms:
+# Allowlists: tools/flag-parity-allow.txt (comparison 1) and
+# tools/flag-parity-toolchain-allow.txt (comparison 2). Three line forms:
 #   <flag> <reason>                    applies to every file
 #   <flag> @<glob> <reason>            applies to the src/ files that match
 #   @only <path> <reason>              the file may exist on one side only
@@ -36,8 +53,10 @@
 # entries and fail the gate.
 #
 # Environment (used by --self-test):
-#   FLAG_PARITY_MAKE_PAIRS, FLAG_PARITY_BAZEL_PAIRS   pair files
-#   FLAG_PARITY_ALLOW                                 allowlist file
+#   FLAG_PARITY_MAKE_PAIRS, FLAG_PARITY_BAZEL_PAIRS,
+#   FLAG_PARITY_SHIPPED_PAIRS                         pair files (Make,
+#                                                     host_cc, default)
+#   FLAG_PARITY_ALLOW, FLAG_PARITY_TOOLCHAIN_ALLOW    allowlist files
 #
 # Exit codes: 0 parity, 1 a difference or stale entry, 2 a tool failed (also:
 # zero file pairs compared). Exit status is never read through a pipe.
@@ -48,13 +67,14 @@ export LC_ALL=C
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 root="$(cd "$(dirname "$self")/.." && pwd)"
 ALLOW="${FLAG_PARITY_ALLOW:-$root/tools/flag-parity-allow.txt}"
+TOOLCHAIN_ALLOW="${FLAG_PARITY_TOOLCHAIN_ALLOW:-$root/tools/flag-parity-toolchain-allow.txt}"
 
 PY='
 import fnmatch, json, re, shlex, sys
 
 # Bazel compiles the generated parser from a different directory than Make.
 ALIAS = {"src/parser/gen/parser.tab.c": "src/parser/parser.tab.c"}
-PATH_ARGS = {"-o", "-MF", "-MT", "-MQ", "-iquote", "-isystem", "-idirafter", "-I", "-L", "-l"}
+PATH_ARGS = {"-o", "-MF", "-MT", "-MQ", "-iquote", "-isystem", "-idirafter", "-I", "-L", "-l", "-resource-dir"}
 DROP = {"-c", "-MD", "-MMD", "-MP"}
 
 def norm(cmd):
@@ -71,7 +91,7 @@ def norm(cmd):
         t = toks[i]; i += 1
         if t in PATH_ARGS:
             i += 1; continue
-        if t in DROP or t.endswith((".c", ".o", ".a")) or t.startswith(("-frandom-seed=", "-I", "-L", "-l", "-iquote", "-isystem")):
+        if t in DROP or t.endswith((".c", ".o", ".a")) or t.startswith(("-frandom-seed=", "-I", "-L", "-l", "-iquote", "-isystem", "-B")):
             continue
         if t.startswith("-W") and t not in ("-W", "-Wl,"):
             name = t[5:] if t.startswith("-Wno-") else t[2:]
@@ -124,7 +144,7 @@ def in_scope(scope, src):
         return not fnmatch.fnmatch(src, scope[1:])
     return fnmatch.fnmatch(src, scope)
 
-def compare(mpath, bpath, apath):
+def compare(mpath, bpath, apath, a_name="make", b_name="bazel"):
     try:
         m, b = read_pairs(mpath), read_pairs(bpath)
         flags, only = read_allow(apath)
@@ -137,9 +157,9 @@ def compare(mpath, bpath, apath):
     for s in sorted(set(m) ^ set(b)):
         if s in only:
             used_only.add(s); continue
-        bad.append("%s-only file: %s" % ("make" if s in m else "bazel", s))
+        bad.append("%s-only file: %s" % (a_name if s in m else b_name, s))
     for s in both:
-        for side, flagset in (("make-only", m[s] - b[s]), ("bazel-only", b[s] - m[s])):
+        for side, flagset in ((a_name + "-only", m[s] - b[s]), (b_name + "-only", b[s] - m[s])):
             for f in sorted(flagset):
                 hit = [e for e in flags if e[0] == f and in_scope(e[1], s)]
                 if hit:
@@ -153,9 +173,9 @@ def compare(mpath, bpath, apath):
         if s not in used_only:
             bad.append("stale entry: @only %s (both sides compile it, or neither)" % s)
     if bad:
-        print("flag_parity: FAIL (%d file pairs compared)" % len(both))
+        print("flag_parity: FAIL (%s against %s: %d file pairs compared)" % (a_name, b_name, len(both)))
         print("\n".join(bad)); return 1
-    print("flag_parity: PASS (%d file pairs compared)" % len(both)); return 0
+    print("flag_parity: PASS (%s against %s: %d file pairs compared)" % (a_name, b_name, len(both))); return 0
 
 def pairs_make(text):
     for line in text.splitlines():
@@ -177,7 +197,7 @@ def pairs_bazel(text):
 
 cmd = sys.argv[1]
 if cmd == "compare":
-    sys.exit(compare(*sys.argv[2:5]))
+    sys.exit(compare(*sys.argv[2:7]))
 {"make": pairs_make, "bazel": pairs_bazel}[cmd](sys.stdin.read())
 '
 
@@ -190,10 +210,11 @@ extract_make() {
     printf '%s\n' "$out" | pyrun make
 }
 
+# extract_bazel [bazel flags...]
 extract_bazel() {
     local out
-    out="$(cd "$root" && bazel aquery 'mnemonic("CppCompile", deps(//src/compiler:goo) union deps(//src/runtime:goo_runtime_archive))' --output=jsonproto 2>/dev/null)" || {
-        echo "flag_parity: bazel aquery failed" >&2; return 2; }
+    out="$(cd "$root" && bazel aquery "$@" 'mnemonic("CppCompile", deps(//src/compiler:goo) union deps(//src/runtime:goo_runtime_archive))' --output=jsonproto 2>/dev/null)" || {
+        echo "flag_parity: bazel aquery $* failed" >&2; return 2; }
     printf '%s\n' "$out" | pyrun bazel
 }
 
@@ -261,6 +282,16 @@ trap 'rm -rf "$tmp"' EXIT
 if [ -n "${FLAG_PARITY_MAKE_PAIRS:-}" ]; then cp "$FLAG_PARITY_MAKE_PAIRS" "$tmp/make"; else
     extract_make > "$tmp/make"; [ $? -eq 0 ] || exit 2; fi
 if [ -n "${FLAG_PARITY_BAZEL_PAIRS:-}" ]; then cp "$FLAG_PARITY_BAZEL_PAIRS" "$tmp/bazel"; else
-    extract_bazel > "$tmp/bazel"; [ $? -eq 0 ] || exit 2; fi
-pyrun compare "$tmp/make" "$tmp/bazel" "$ALLOW"
-exit $?
+    extract_bazel --config=host_cc > "$tmp/bazel"; [ $? -eq 0 ] || exit 2; fi
+if [ -n "${FLAG_PARITY_SHIPPED_PAIRS:-}" ]; then cp "$FLAG_PARITY_SHIPPED_PAIRS" "$tmp/shipped"; else
+    extract_bazel > "$tmp/shipped"; [ $? -eq 0 ] || exit 2; fi
+
+# Both comparisons run, so one report shows every difference. The worse
+# status wins: 2 (a tool failed) over 1 (a difference) over 0.
+pyrun compare "$tmp/make" "$tmp/bazel" "$ALLOW" make bazel-host_cc
+rc1=$?
+pyrun compare "$tmp/bazel" "$tmp/shipped" "$TOOLCHAIN_ALLOW" bazel-host_cc bazel-default
+rc2=$?
+if [ "$rc1" -eq 2 ] || [ "$rc2" -eq 2 ]; then exit 2; fi
+if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then exit 1; fi
+exit 0
