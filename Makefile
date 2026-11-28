@@ -7100,7 +7100,7 @@ fpga-equiv-selftest: $(COMPILER)
 # Task 14 of the 2026-09-02 verification tooling plan: keeps
 # build/compile_commands.json a DERIVATION of GOO_OBJS, never a file that
 # drifts from the Makefile. tools/gen_compile_commands.sh does the parsing
-# (a `make -Bn lexer` dry run, filtered to GOO_OBJS); this gate regenerates
+# (a `make -Bn lexer-legacy` dry run, filtered to GOO_OBJS); this gate regenerates
 # it, checks the entry count against $(words $(GOO_OBJS)) and that every
 # entry's file is unique, and checks the derivation twice against itself for
 # self-consistency. build/ is git-ignored, so this is the only thing that

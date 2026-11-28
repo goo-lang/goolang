@@ -7,9 +7,16 @@
 # what --self-test exists to catch: it injects real nondeterminism and asserts
 # this probe reports DIFFER.
 #
-# BOTH artifacts are compared. bin/goo does not depend on the runtime archive
-# (`$(COMPILER): $(GOO_OBJS) $(COMPILER_SRCS)`), so building one proves nothing
-# about the other. The archive is also where `ar` nondeterminism hid.
+# BOTH artifacts are compared. The compiler does not depend on the runtime
+# archive (`$(LEGACY_COMPILER): $(GOO_OBJS) $(COMPILER_SRCS)`), so building one
+# proves nothing about the other. The archive is also where `ar`
+# nondeterminism hid.
+#
+# A BUILD, NOT THE BUILD. The pinned image has no Bazel, so
+# scripts/podman_build.sh builds `make lexer-legacy` in it. Since the flip
+# (plan Task 8) the shipped bin/goo comes from Bazel, so this gate proves that
+# the legacy Make build is reproducible, not the Bazel one. See
+# docs/superpowers/plans/2026-11-27-make-callers-audit.md.
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
