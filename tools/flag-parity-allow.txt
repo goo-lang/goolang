@@ -58,4 +58,3 @@
 -fno-sanitize=all @src/runtime/* runtime is excluded from sanitizer configs on purpose
 
 # ---- One side only ---------------------------------------------------------
-@only src/runtime/far_transport.c Make compiles it with NNG; Bazel adds NNG in plan Task 6 (spec 5.1, D9)
