@@ -85,7 +85,8 @@ COVERAGE_LIBS = -lgcov
 # ---------------------------------------------------------------------------
 # build/hermetic/clang is the compiler of the shipped build, for a Make build
 # that must match it in the compiler as well: `make CC=build/hermetic/clang
-# lexer-legacy` (tools/compiler_differential.sh).
+# BUILDDIR=build/diffclang lexer-legacy`, in a directory with no gcc objects
+# (tools/compiler_differential.sh).
 HERMETIC_LLVM_DIR := $(MAKEFILE_DIR)build/hermetic
 HERMETIC_LLVM_CONFIG := $(HERMETIC_LLVM_DIR)/llvm-config
 HERMETIC_LLVM_VERSION := $(shell sed -n 's/^ *llvm_version = "\([^"]*\)",$$/\1/p' '$(MAKEFILE_DIR)MODULE.bazel' 2>/dev/null)

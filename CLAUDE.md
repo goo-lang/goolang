@@ -136,9 +136,12 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   and `tools/compiler_differential.sh`. The audit of every script that calls
   `make` is docs/superpowers/plans/2026-11-27-make-callers-audit.md. It is
   also the rollback path. For a legacy build that matches the shipped one in
-  the compiler too, use `make CC=build/hermetic/clang lexer-legacy`;
-  `tools/compiler_differential.sh` needs it (with gcc, 5 of 543 fixtures
-  differ in instruction order).
+  the compiler too, use `make CC=build/hermetic/clang
+  BUILDDIR=build/diffclang lexer-legacy` (a build directory with no gcc
+  objects: Make does not rebuild an object when only CC changes), then
+  `MAKE_GOO=build/diffclang/legacy/bin/goo tools/compiler_differential.sh`.
+  The differential needs it: with gcc, 5 of 543 fixtures differ in
+  instruction order.
 - `tools/flag_parity.sh` (`flag-parity-probe`) compares within one compiler
   family: the legacy Make rules against `--config=host_cc` (gcc and gcc), then
   host_cc against the default clang toolchain (one build system, the flags

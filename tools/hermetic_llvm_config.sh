@@ -16,8 +16,9 @@
 # reports a version that is not MODULE.bazel's llvm_version.
 #
 # <dir>/clang is the compiler of the shipped build, for a Make build that must
-# match it in the compiler too: `make CC=build/hermetic/clang lexer-legacy`
-# (tools/compiler_differential.sh says why).
+# match it in the compiler too: `make CC=build/hermetic/clang
+# BUILDDIR=build/diffclang lexer-legacy` (tools/compiler_differential.sh says
+# why, and why the build directory must hold no gcc objects).
 #
 # HOW. `bazel cquery --output=files` gives the path of the file inside the
 # repository, relative to the output base, and fetches the repository first

@@ -11,8 +11,13 @@
 #   - LLVM. The Makefile's default LLVM_CONFIG is the Bazel download
 #     (build/hermetic/llvm-config, plan step 12a). A legacy goo linked against
 #     another LLVM release (CI's host LLVM is 18) emits other IR text.
-#   - The C compiler. Build the Make side with the downloaded clang:
-#       make CC=build/hermetic/clang lexer-legacy
+#   - The C compiler. Build the Make side with the downloaded clang, into a
+#     build directory that holds no gcc objects (Make does not rebuild an
+#     object when only CC changes; measured 2026-11-28, the reused gcc
+#     objects gave the same 5 differences as a gcc build):
+#       make CC=build/hermetic/clang BUILDDIR=build/diffclang lexer-legacy
+#       MAKE_GOO=build/diffclang/legacy/bin/goo tools/compiler_differential.sh
+#     A fresh checkout (the CI job) needs neither BUILDDIR nor MAKE_GOO.
 #     Measured 2026-11-28: a gcc-built legacy goo and the clang-built Bazel goo
 #     differ on 17 of 543 fixtures with one LLVM. Five of them are argument
 #     evaluation order (two LLVMBuildExtractValue calls in one argument list
@@ -145,7 +150,7 @@ if [ "$differ" -eq 0 ] && [ "$failed" -eq 0 ] && [ "$unstable" -eq 0 ]; then
 fi
 printf '  %s\n' "${bad[@]}" | head -40
 if [ "$differ" -ne 0 ]; then
-    echo "  is $MAKE_GOO built by the same compiler and LLVM? (make CC=build/hermetic/clang lexer-legacy)"
+    echo "  is $MAKE_GOO built by the same compiler and LLVM? (make CC=build/hermetic/clang BUILDDIR=build/diffclang lexer-legacy, then MAKE_GOO=build/diffclang/legacy/bin/goo)"
 fi
 echo "compiler_differential: FAIL"
 exit 1

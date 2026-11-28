@@ -112,7 +112,7 @@ links LLVM 23.1.5, as `bin/goo` does, and CC still picks the Make compiler:
 
 | Script | LLVM | C compiler | Note |
 |---|---|---|---|
-| `tools/compiler_differential.sh` | download | must be `build/hermetic/clang` | With gcc, 5 of 543 fixtures differ in instruction order (unsequenced arguments). The CI job builds `make CC=build/hermetic/clang lexer-legacy`. |
+| `tools/compiler_differential.sh` | download | must be `build/hermetic/clang`, in a build directory with no gcc objects | With gcc, 5 of 543 fixtures differ in instruction order (unsequenced arguments). The CI job (a fresh checkout) builds `make CC=build/hermetic/clang lexer-legacy`. |
 | `tools/flag_parity.sh` | download (dry run) | gcc | Compares Make with `--config=host_cc` (gcc and gcc), then host_cc with the default toolchain. |
 | `warning_count_probe.sh`, `gen_compile_commands.sh` (analyser lanes), `assert_corpus.sh` (`make debug`), `coverage_corpus.sh` | download | Make's CC (gcc) | No change to the scripts. |
 | `scripts/podman_build.sh` | the image's newest `/usr/bin/llvm-config-*`, passed explicitly | gcc-14 | The image has no Bazel. Without the explicit value the Makefile would build with LLVM_AVAILABLE=0. Both builds of `repro-build-probe` use the same image. |
