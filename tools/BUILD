@@ -115,3 +115,23 @@ sh_test(
         "no-sandbox",
     ],
 )
+
+# The host fingerprint (spec 6.4, I3). Both tests scrub PATH and read no
+# machine state, so they run in the sandbox. The Make gate of the same name
+# runs them both.
+sh_test(
+    name = "host_fingerprint_selftest",
+    size = "small",
+    srcs = ["host_fingerprint.sh"],
+    args = ["--self-test"],
+)
+
+sh_test(
+    name = "bazel_local_test",
+    size = "small",
+    srcs = ["bazel_local_test.sh"],
+    data = [
+        "bazel_local.sh",
+        "host_fingerprint.sh",
+    ],
+)

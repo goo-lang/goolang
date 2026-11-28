@@ -150,3 +150,31 @@ build:ubsan --linkopt=-fsanitize=undefined
 build:tsan --config=san-base
 build:tsan --copt=-fsanitize=thread
 build:tsan --linkopt=-fsanitize=thread
+
+# ---------------------------------------------------------------------------
+# Host state and the local cache (spec 6.4, I3 and I4; plan Task 7).
+#
+# Flags confirmed with `bazel help build` on Bazel 9.2.0, 2026-11-28:
+#   --incompatible_strict_action_env  default "true". It is already on; the
+#       line below pins it so a Bazel upgrade that flips the default cannot
+#       let the caller's PATH into every action's cache key.
+#   --disk_cache                      a path, no default.
+#   --experimental_disk_cache_gc_max_size  a size in bytes with an optional
+#       K/M/G/T suffix, default "0" (no bound). This is the size-bound flag.
+#       Bazel collects in the background after --experimental_disk_cache_gc_idle_delay.
+#   --max_idle_secs                   default "10800". It is a STARTUP option,
+#       so `common:local --max_idle_secs` would be refused. `startup` lines
+#       cannot be scoped to a config, so the line applies to every invocation.
+#
+# The disk cache is in `common:local` ONLY. A bare `bazel test` must not
+# touch it: a cache entry is sound only when the host fingerprint
+# (tools/host_fingerprint.sh) is part of the key, and only
+# tools/bazel_local.sh puts it there.
+#
+# The 20G bound is a placeholder until Task 10 measures one full output set.
+# Then it becomes twice that figure.
+# ---------------------------------------------------------------------------
+build --incompatible_strict_action_env
+common:local --disk_cache=~/.cache/goolang-bazel-disk
+common:local --experimental_disk_cache_gc_max_size=20G
+startup --max_idle_secs=1800

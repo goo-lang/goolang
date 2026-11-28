@@ -3527,6 +3527,7 @@ VERIFY_ALL_DEPS := \
     archive-determinism-probe \
     no-skip-probe \
     flag-parity-probe \
+    host-fingerprint-selftest \
     repro-build-probe \
     compile-commands-current-probe \
     analyzer-lanes-probe \
@@ -6047,6 +6048,17 @@ no-skip-probe:
 flag-parity-probe:
 	@tools/flag_parity.sh --self-test
 	@tools/flag_parity.sh
+
+# THE HOST FINGERPRINT AND THE BAZEL WRAPPER. host_fingerprint.sh hashes the
+# versions of the host tools that Bazel does not hash, and bazel_local.sh puts
+# that hash into every action and test, so a tool upgraded in place re-runs
+# the gates. Both tests scrub PATH: a tool that appears on the machine must
+# not decide the verdict. Bazel counterparts: //tools:host_fingerprint_selftest
+# and //tools:bazel_local_test.
+.PHONY: host-fingerprint-selftest
+host-fingerprint-selftest:
+	@tools/host_fingerprint.sh --self-test
+	@tools/bazel_local_test.sh
 
 # KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
 # applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
