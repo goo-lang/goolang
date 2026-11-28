@@ -27,6 +27,7 @@ static bool is_nonretaining_builtin(const char* name) {
         || strcmp(name, "uint16") == 0
         || strcmp(name, "uint32") == 0
         || strcmp(name, "uint64") == 0
+        || strcmp(name, "uintptr") == 0
         || strcmp(name, "float32") == 0
         || strcmp(name, "float64") == 0
         || strcmp(name, "byte") == 0

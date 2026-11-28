@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+
+func main() {
+	var p uintptr = 3
+	var q uint64 = uint64(p)
+	var r int = int(p)
+	var s uintptr = uintptr(q) + 4
+	fmt.Println(p)
+	fmt.Println(q)
+	fmt.Println(r)
+	fmt.Println(s)
+	fmt.Println(p + s)
+	fmt.Println(p << 4)
+	fmt.Println(s % p)
+	fmt.Println(p < s)
+	fmt.Println(p == uintptr(r))
+	fmt.Println(uintptr(r) + uintptr(q))
+}

@@ -298,7 +298,7 @@ static int is_builtin_conv_name(const char* name) {
     if (!name) return 0;
     static const char* kinds[] = {
         "int", "int8", "int16", "int32", "int64",
-        "uint", "uint8", "uint16", "uint32", "uint64",
+        "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
         "byte", "rune", "float32", "float64",
     };
     for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {

@@ -2705,6 +2705,7 @@ static Type* builtin_conversion_target(const TypeChecker* checker, const char* n
     if (strcmp(name, "uint16") == 0)  return type_checker_get_builtin(checker, TYPE_UINT16);
     if (strcmp(name, "uint32") == 0)  return type_checker_get_builtin(checker, TYPE_UINT32);
     if (strcmp(name, "uint64") == 0)  return type_checker_get_builtin(checker, TYPE_UINT64);
+    if (strcmp(name, "uintptr") == 0) return type_checker_get_builtin(checker, TYPE_UINT64);
     if (strcmp(name, "byte") == 0)    return type_checker_get_builtin(checker, TYPE_UINT8);
     if (strcmp(name, "float32") == 0) return type_checker_get_builtin(checker, TYPE_FLOAT32);
     if (strcmp(name, "float64") == 0) return type_checker_get_builtin(checker, TYPE_FLOAT64);
@@ -2722,7 +2723,7 @@ static int name_is_builtin_conv_name(const char* name) {
     if (!name) return 0;
     static const char* names[] = {
         "int", "int8", "int16", "int32", "int64",
-        "uint", "uint8", "uint16", "uint32", "uint64",
+        "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
         "byte", "rune", "float32", "float64", "string", "bool",
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
