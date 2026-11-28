@@ -12,8 +12,7 @@
 #
 # --config=host_cc: THE ONE OPT-OUT, for comparison runs only. It selects the
 # host C toolchain (rules_cc's autodetected one, with NO sysroot) and the host
-# llvm-config
-# (@llvm_host, which reads GOO_LLVM_CONFIG or PATH). Nothing that ships uses
+# llvm-config (@llvm_host, which reads GOO_LLVM_CONFIG or PATH). Nothing that ships uses
 # it. tools/flag_parity.sh uses it, because the legacy Make build compiles
 # with gcc and the gate compares flags within one compiler family.
 #   bazel build --config=host_cc //src/compiler:goo
