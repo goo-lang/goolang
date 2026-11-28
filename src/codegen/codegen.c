@@ -70,7 +70,12 @@ static int codegen_configure_wasm_target(CodeGenerator* codegen) {
 
 CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
 #if LLVM_AVAILABLE
-    CodeGenerator* codegen = xmalloc(sizeof(CodeGenerator));
+    // Zeroed, not xmalloc: a field that no line below sets would otherwise
+    // start with whatever the heap held. func_lit_counter is one, and it is
+    // the suffix of every `__goo_lit_<n>` name, so the emitted IR changed from
+    // run to run under a PIE build (measured 2026-11-28 with the clang 23.1.5
+    // build: two runs on examples/main_exit_probe.goo gave two names).
+    CodeGenerator* codegen = xcalloc(1, sizeof(CodeGenerator));
     if (!codegen) return NULL;
     
     // Initialize LLVM core
