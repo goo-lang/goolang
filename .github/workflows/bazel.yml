@@ -62,7 +62,7 @@ jobs:
 
       - name: bazel test //...
         run: |
-          bazel test //... \
+          bazel test //... --config=ci \
             --repo_env=CC=/usr/bin/gcc-14 \
             --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }} \
             --test_output=errors
@@ -203,7 +203,7 @@ jobs:
       # than a declared one fails the build.
       - name: bazel build //... --config=layering
         run: |
-          bazel build //... --config=layering \
+          bazel build //... --config=ci --config=layering \
             --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
 
   sanitizers:
@@ -256,7 +256,7 @@ jobs:
 
       - name: bazel test //... --config=${{ matrix.config }}
         run: |
-          bazel test //... --config=${{ matrix.config }} \
+          bazel test //... --config=ci --config=${{ matrix.config }} \
             --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
 
   differential:
@@ -307,7 +307,7 @@ jobs:
 
           make CC=gcc-14 LLVM_CONFIG="${LLVMCFG:-llvm-config}" bin/goo
 
-          bazel build //src/compiler:goo \
+          bazel build //src/compiler:goo --config=ci \
             --repo_env=CC=/usr/bin/gcc-14 \
             --repo_env=GOO_LLVM_CONFIG="$LLVMCFG"
 
@@ -316,7 +316,7 @@ jobs:
           # The golden suite on a fully Bazel-built toolchain. Asserts
           # the split in tools/golden_bazel_known_fail.txt exactly -- those
           # fixtures reach the far transport and need NNG, which is phase 3c.
-          bazel build //src/runtime:goo_runtime_archive \
+          bazel build //src/runtime:goo_runtime_archive --config=ci \
             --repo_env=CC=/usr/bin/gcc-14 \
             --repo_env=GOO_LLVM_CONFIG="$LLVMCFG"
 

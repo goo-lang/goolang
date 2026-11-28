@@ -178,3 +178,28 @@ build --incompatible_strict_action_env
 common:local --disk_cache=~/.cache/goolang-bazel-disk
 common:local --experimental_disk_cache_gc_max_size=20G
 startup --max_idle_secs=1800
+
+# ---------------------------------------------------------------------------
+# Hardening. Each flag was confirmed on Bazel 9.2.0 (`bazel help build/test`).
+#
+# --sandbox_default_allow_network=false  (default "true"). A sandboxed action
+#     or test gets no network. A test that needs one must say so with the tag
+#     `requires-network`. Do not switch the flag off to get a green suite.
+# --reuse_sandbox_directories            (default "true", so this line is a
+#     pin, not a change). It keeps the sandbox directories between actions.
+# --test_verbose_timeout_warnings        (default "false"). A test that runs
+#     far under its timeout class is named in the output.
+#
+# NOT set: --flaky_test_attempts. A flaky test is fixed, never retried.
+#
+# --lockfile_mode=error is under `common:ci` only. MODULE.bazel.lock is
+# committed, and CI must fail when a build would change it rather than
+# rewrite it. CI selects it with --config=ci.
+# ---------------------------------------------------------------------------
+build --sandbox_default_allow_network=false
+build --reuse_sandbox_directories
+test --test_verbose_timeout_warnings
+common:ci --lockfile_mode=error
+
+# A per-user override file, never committed. It is the LAST line so it wins.
+try-import %workspace%/user.bazelrc
