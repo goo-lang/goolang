@@ -1,0 +1,23 @@
+# symlink-escape-lint baseline: <path><TAB><count>. A count may fall, never rise.
+# Regenerate under LC_ALL=C: LC_ALL=C scripts/symlink_escape_lint.sh --write-baseline
+scripts/alloc_doors_probe.sh	1
+scripts/arc_concat_operand_probe.sh	1
+scripts/arc_map_key_local_probe.sh	1
+scripts/arc_multi_assign_probe.sh	1
+scripts/arc_reassign_probe.sh	1
+scripts/arc_uaf_probe.sh	1
+scripts/arena_rss_probe.sh	1
+scripts/ast_free_leak_probe.sh	1
+scripts/doc_claims_probe.sh	1
+scripts/escape_arm_coverage.sh	1
+scripts/escape_teeth.sh	1
+scripts/goo_assert_probe.sh	2
+scripts/goo_check_probe.sh	1
+scripts/goo_testcase_probe.sh	1
+scripts/no_skip_probe.sh	1
+scripts/proof_cache_shell_probe.sh	1
+scripts/pthread_return_probe.sh	1
+scripts/release_decision_teeth.sh	1
+scripts/release_package_probe.sh	1
+scripts/runtime_seam_probe.sh	1
+scripts/sim_probe.sh	1

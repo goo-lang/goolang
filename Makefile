@@ -3532,6 +3532,7 @@ VERIFY_ALL_DEPS := \
     analyzer-lanes-selftest \
     findings-probe \
     findings-probe-selftest \
+    symlink-escape-lint \
     podman-image-probe
 
 # verify-core = VERIFY_ALL_DEPS minus the heavy-toolchain set. This is the
@@ -6028,6 +6029,16 @@ arc-map-key-local-probe: $(COMPILER) $(RUNTIME_LIB)
 #                                   memory-error check sees that one.
 arc-multi-assign-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_multi_assign_probe.sh
+
+# A script that a Bazel test runs must not resolve a symlink back into the real
+# tree (spec I2): the sandbox hands it symlinks, and realpath, readlink -f,
+# pwd -P and git rev-parse follow them out to files nobody declared. A RATCHET
+# on scripts/symlink-escape-baseline.txt: a count may fall, never rise. It runs
+# a nested `bazel query`, so a missing bazel FAILS the gate (exit 2).
+.PHONY: symlink-escape-lint
+symlink-escape-lint:
+	@bash scripts/symlink_escape_lint.sh --self-test
+	@bash scripts/symlink_escape_lint.sh
 
 # A MISSING TOOL FAILS THE GATE. Runs the --self-test (teeth: a gate that exits
 # 0 without its tool must be reported), then each of the 15 gates that once
