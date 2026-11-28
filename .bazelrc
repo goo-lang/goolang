@@ -5,11 +5,14 @@
 # pinned by sha256 in MODULE.bazel and registered there. bin/goo links the
 # LLVM C API from the same download (//third_party/llvm:llvm_c). No line here
 # selects it; register_toolchains does. CC and the host llvm-config do not
-# change this build. Still from the host until the sysroot step (12b): the C
-# library and headers, libstdc++, libz and libzstd.
+# change this build. The C library, its headers, libstdc++, libz and libzstd
+# come from a pinned Ubuntu 24.04 sysroot (@llvm_sysroot, MODULE.bazel), and
+# libstdc++, libgcc, libz and libzstd are linked statically. The binary needs
+# glibc 2.38 or later at run time.
 #
 # --config=host_cc: THE ONE OPT-OUT, for comparison runs only. It selects the
-# host C toolchain (rules_cc's autodetected one) and the host llvm-config
+# host C toolchain (rules_cc's autodetected one, with NO sysroot) and the host
+# llvm-config
 # (@llvm_host, which reads GOO_LLVM_CONFIG or PATH). Nothing that ships uses
 # it. tools/flag_parity.sh uses it, because the legacy Make build compiles
 # with gcc and the gate compares flags within one compiler family.
