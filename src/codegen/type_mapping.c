@@ -192,8 +192,15 @@ LLVMTypeRef codegen_get_struct_type(CodeGenerator* codegen, const Type* type) {
     // struct would mint distinct `anon`/`anon.1` types keyed on the (differing)
     // Type* pointer and fail the verifier. Anonymous structs cannot be recursive
     // (no name to refer back to), so the opaque-cache cycle break is unneeded.
-    if (!type->data.struct_type.name && type->data.struct_type.field_count > 0) {
+    // This includes the EMPTY anonymous struct `struct{}`: it was once left to
+    // the named path as `anon`/`anon.N`, one per Type*, which failed the
+    // verifier whenever a prototype and a body (or two locals) built it twice.
+    // A USER-named struct is different: the type checker registers one Type*
+    // for it, and type_from_ast returns that same pointer on every lookup, so
+    // the pointer-keyed cache below already gives it one LLVM type.
+    if (!type->data.struct_type.name) {
         size_t fc = type->data.struct_type.field_count;
+        if (fc == 0) return LLVMStructTypeInContext(codegen->context, NULL, 0, 0);
         LLVMTypeRef* fts = malloc(sizeof(LLVMTypeRef) * fc);
         if (!fts) return NULL;
         for (size_t i = 0; i < fc; i++) {
@@ -218,7 +225,8 @@ LLVMTypeRef codegen_get_struct_type(CodeGenerator* codegen, const Type* type) {
 
     // Create an opaque named struct and insert it into the cache BEFORE
     // resolving the body. This breaks potential cycles.
-    const char* name = type->data.struct_type.name ? type->data.struct_type.name : "anon";
+    // An unnamed struct returned above as a literal, so the name is set here.
+    const char* name = type->data.struct_type.name;
     LLVMTypeRef opaque = LLVMStructCreateNamed(codegen->context, name);
     if (!opaque) return NULL;
 
@@ -410,12 +418,18 @@ LLVMTypeRef codegen_get_error_union_type(CodeGenerator* codegen, const Type* typ
 LLVMTypeRef codegen_get_nullable_type(CodeGenerator* codegen, const Type* type) {
     if (!codegen || !type || type->kind != TYPE_NULLABLE) return NULL;
     
-    // Nullable type is represented as { i1, value_type } where i1 indicates if it's null
+    // Nullable type is represented as { i1 has_value, value_type }. The flag
+    // is 1 when a value is present and 0 for nil, so memory that holds only
+    // zero bytes (zeroinitializer, calloc, the runtime's memset on a map
+    // miss or a make()) is nil with no explicit store, which is Go's zero
+    // value for `error`. Read and write the flag only through
+    // codegen_nullable_flag_const / codegen_nullable_has_value /
+    // codegen_check_nullable_null, so the encoding lives in one place.
     LLVMTypeRef base_type = codegen_type_to_llvm(codegen, type->data.nullable.base_type);
     if (!base_type) return NULL;
     
     LLVMTypeRef nullable_types[] = {
-        LLVMInt1TypeInContext(codegen->context),  // is_null flag
+        LLVMInt1TypeInContext(codegen->context),  // has_value flag (0 = nil)
         base_type                                 // actual value
     };
     
@@ -481,9 +495,8 @@ LLVMValueRef codegen_create_nullable_value(CodeGenerator* codegen, LLVMTypeRef n
     // Create an undef value of the nullable type
     LLVMValueRef nullable_val = LLVMGetUndef(nullable_type);
     
-    // Set the is_null flag
-    LLVMValueRef is_null_val = LLVMConstInt(LLVMInt1TypeInContext(codegen->context), is_null ? 1 : 0, 0);
-    nullable_val = LLVMBuildInsertValue(codegen->builder, nullable_val, is_null_val, 0, "");
+    LLVMValueRef flag = codegen_nullable_flag_const(codegen, is_null);
+    nullable_val = LLVMBuildInsertValue(codegen->builder, nullable_val, flag, 0, "");
     
     // Set the value (even if null, we still store something for memory layout consistency)
     if (value) {
@@ -500,11 +513,34 @@ LLVMValueRef codegen_extract_nullable_value(CodeGenerator* codegen, LLVMValueRef
     return LLVMBuildExtractValue(codegen->builder, nullable_value, 1, "value");
 }
 
+LLVMValueRef codegen_nullable_flag_const(CodeGenerator* codegen, int is_nil) {
+    if (!codegen) {
+        return NULL;
+    }
+    return LLVMConstInt(LLVMInt1TypeInContext(codegen->context), is_nil ? 0 : 1, 0);
+}
+
+LLVMValueRef codegen_nullable_has_value(CodeGenerator* codegen, LLVMValueRef nullable_value) {
+    if (!codegen || !nullable_value) {
+        return NULL;
+    }
+    // Field 0 is the flag only in a loaded { i1, T } aggregate. A pointer or a
+    // non-nullable value here would read some other field as the flag and
+    // invert a nil test with no diagnostic, so stop at the anomaly.
+    GOO_ASSERT((LLVMGetTypeKind(LLVMTypeOf(nullable_value)) == LLVMStructTypeKind) &&
+               (LLVMCountStructElementTypes(LLVMTypeOf(nullable_value)) == 2u) &&
+               (LLVMGetTypeKind(LLVMStructGetTypeAtIndex(LLVMTypeOf(nullable_value), 0)) ==
+                LLVMIntegerTypeKind) &&
+               (LLVMGetIntTypeWidth(LLVMStructGetTypeAtIndex(LLVMTypeOf(nullable_value), 0)) == 1u));
+    return LLVMBuildExtractValue(codegen->builder, nullable_value, 0, "has_value");
+}
+
 LLVMValueRef codegen_check_nullable_null(CodeGenerator* codegen, LLVMValueRef nullable_value) {
-    if (!codegen || !nullable_value) return NULL;
-    
-    // Extract the is_null flag (index 0)
-    return LLVMBuildExtractValue(codegen->builder, nullable_value, 0, "is_null");
+    LLVMValueRef has_value = codegen_nullable_has_value(codegen, nullable_value);
+    if (!has_value) {
+        return NULL;
+    }
+    return LLVMBuildNot(codegen->builder, has_value, "is_null");
 }
 
 // Conversion and casting

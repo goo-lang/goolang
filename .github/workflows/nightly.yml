@@ -33,6 +33,11 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
+# Default token is read-only. A job that needs a write sets its own
+# job-level permissions.
+permissions:
+  contents: read
+
 jobs:
   verify-nightly:
     runs-on: ubuntu-24.04
@@ -55,6 +60,7 @@ jobs:
         # and fails the job if podman is absent, and the skip guard below
         # fails the run if a podman gate skipped.
         run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             make gcc-14 bison llvm-dev clang libblocksruntime-dev \
