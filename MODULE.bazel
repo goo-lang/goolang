@@ -10,3 +10,6 @@ bazel_dep(name = "rules_shell", version = "0.6.1")
 
 llvm_ext = use_extension("//third_party/llvm:ext.bzl", "llvm_ext")
 use_repo(llvm_ext, "llvm")
+
+nng_ext = use_extension("//third_party/nng:nng.bzl", "nng_ext")
+use_repo(nng_ext, "nng")

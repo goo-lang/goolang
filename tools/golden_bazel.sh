@@ -8,7 +8,7 @@
 # EXPECTED RESULT: the fixtures that run_golden.sh runs (every examples/*.goo
 # with a sibling .expected.txt) split into a pass group and a fail group. The
 # fail group is the committed list tools/golden_bazel_known_fail.txt, which
-# names each fixture and its reason (all need NNG, phase 3c). The pass count
+# names each fixture and its reason (empty since NNG joined the archive). The pass count
 # is COMPUTED from the tree, so adding a fixture needs no edit here. The check
 # compares the SET of failing names, not only counts, so it turns red when
 #   - a pass-group fixture starts to fail (a regression),
