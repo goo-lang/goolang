@@ -10,9 +10,11 @@
 # so a flag difference in any file matters, not in one sample file.
 #
 # Extraction (one "<source>TAB<command>" line for each translation unit):
-#   Make:  `make -n -B bin/goo lib/libgoo_runtime.a`. A gcc line that names
-#          several src/*.c files (the link line of bin/goo) gives one pair for
-#          each file.
+#   Make:  `make -n -B lexer-legacy`, the Make compile rules. Since the flip
+#          (plan Task 8) `make lexer` builds through Bazel and prints no gcc
+#          line, so the Make side reads the legacy rules, which write only
+#          under build/legacy/. A gcc line that names several src/*.c files
+#          (the link line of the compiler) gives one pair for each file.
 #   Bazel: `bazel aquery` of the CppCompile actions of //src/compiler:goo and
 #          //src/runtime:goo_runtime_archive and their deps, kept when the
 #          source is under src/. External repositories are dropped. A generated
@@ -183,7 +185,7 @@ pyrun() { python3 -I -c "$PY" "$@"; }
 
 extract_make() {
     local out
-    out="$(cd "$root" && make -n -B bin/goo lib/libgoo_runtime.a 2>&1)" || {
+    out="$(cd "$root" && make -n -B lexer-legacy 2>&1)" || {
         echo "flag_parity: make -n failed" >&2; return 2; }
     printf '%s\n' "$out" | pyrun make
 }

@@ -36,12 +36,13 @@ static const Position kNoPos = {0};
 #include "test_discovery.h"
 #include "qir_ownership.h"
 
-// Compiler version. The build can stamp a real one with
-// -DGOO_VERSION='"x.y.z"' (see the Makefile's GOO_VERSION), which is how a
-// release carries its tag. The literal below is the developer-build fallback
-// and MUST stay, so an ordinary `make` needs no version plumbing.
+// Compiler version. Every build passes -DGOO_VERSION="x.y.z", and the value
+// has ONE source: src/compiler/version.bzl, which both the Makefile and Bazel
+// read. There is no fallback literal on purpose. A fallback is a second copy
+// of the version that can drift, and a build that forgot the define would
+// print it without complaint.
 #ifndef GOO_VERSION
-#define GOO_VERSION "0.1.0"
+#error "GOO_VERSION is not defined: build through make or bazel (src/compiler/version.bzl)"
 #endif
 
 // P5.3: invocation surface. LEGACY is the original `goo [options] <file>`

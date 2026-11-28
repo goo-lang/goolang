@@ -135,3 +135,14 @@ sh_test(
         "host_fingerprint.sh",
     ],
 )
+
+# The flip (plan Task 8): `make lexer` installs the Bazel outputs only on a
+# difference. The self-test runs stub makes under a scrubbed PATH and reads no
+# machine state, so it runs in the sandbox. The real check runs `make lexer`
+# and a nested bazel, so only the Make gate `flip-probe` runs it.
+sh_test(
+    name = "flip_probe",
+    size = "small",
+    srcs = ["flip_probe.sh"],
+    args = ["--self-test"],
+)
