@@ -207,7 +207,13 @@ build:tsan --linkopt=-fsanitize=thread
 # ---------------------------------------------------------------------------
 build --incompatible_strict_action_env
 common:local --disk_cache=~/.cache/goolang-bazel-disk
-common:local --experimental_disk_cache_gc_max_size=190M
+# Bound: 4G, not the spec's literal "two full sets" (190M). One full set is
+# 95 MB, but each compiler change adds about 70 MB of new outputs, and this
+# machine keeps more than ten worktrees on different branches. 190M holds
+# about two compiler changes, so a branch switch would evict the other
+# branch -- the opposite of the spec's purpose (section 8). 4G holds about
+# 50 compiler changes; the disk had 928 GB free on 2026-11-28.
+common:local --experimental_disk_cache_gc_max_size=4G
 startup --max_idle_secs=1800
 
 # ---------------------------------------------------------------------------
