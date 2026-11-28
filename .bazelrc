@@ -35,6 +35,11 @@ build --copt=-Wextra
 build --copt=-Wpedantic
 build --copt=-Werror
 
+# The Bazel toolchain passes -Wno-free-nonheap-object ahead of the copts. gcc
+# takes the last one, so this puts the warning back, as in Make. Without it
+# Bazel would be more lenient than Make on this one warning.
+build --copt=-Wfree-nonheap-object
+
 # The Bazel form of `make WERROR=`. A different compiler version can warn where
 # the pinned one does not (see CLAUDE.md, "WERROR"); this drops -Werror and
 # nothing else. It comes after the -Werror line, and gcc takes the last one.

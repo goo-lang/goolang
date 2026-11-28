@@ -1,143 +1,198 @@
 #!/usr/bin/env bash
-# Flag parity between Make and Bazel, measured on src/lexer/lexer.c.
+# Flag parity between Make and Bazel, measured on EVERY C file of the compiler
+# and the runtime archive.
 #
 # Usage:
 #   tools/flag_parity.sh [--self-test]
 #
 # WHY. Make compiles with -Wpedantic -Werror and Bazel once did not, so a
-# warning could break one build and pass the other. This gate extracts the
-# compile command of one file from each build system, normalises both to a set
-# of flags, and fails on any difference that tools/flag-parity-allow.txt does
-# not name.
+# warning could break one build and pass the other. The Bazel binary will ship,
+# so a flag difference in any file matters, not in one sample file.
 #
-# Extraction:
-#   Make:  `make -n -B build/lexer/lexer.o`, the line that compiles lexer.c.
-#   Bazel: `bazel aquery 'mnemonic("CppCompile", //src/lexer:lexer_impl)'`.
+# Extraction (one "<source>TAB<command>" line for each translation unit):
+#   Make:  `make -n -B bin/goo lib/libgoo_runtime.a`. A gcc line that names
+#          several src/*.c files (the link line of bin/goo) gives one pair for
+#          each file.
+#   Bazel: `bazel aquery` of the CppCompile actions of //src/compiler:goo and
+#          //src/runtime:goo_runtime_archive and their deps, kept when the
+#          source is under src/. External repositories are dropped. A generated
+#          source is mapped to its Make path (see ALIAS in the python code).
 #
-# Normalisation drops options that only name a path: -I, -iquote, -isystem,
-# -idirafter, -o, -MF, -MT, -MQ, -c, -MD, -MMD, -MP, -frandom-seed and the
-# source file. `-include X` and `-D X` keep their argument. The result is a
-# sorted set, so repetition and order do not count.
+# Normalisation drops options that only name a path or only link: -I, -iquote,
+# -isystem, -idirafter, -o, -MF, -MT, -MQ, -c, -MD, -MMD, -MP, -frandom-seed,
+# -l*, -L*, and .o/.a inputs. `-include X` and `-D X` keep their argument. The
+# result is a set, so repetition and order do not count.
 #
-# Allowlist: tools/flag-parity-allow.txt. One line for each accepted flag:
-#   <flag><whitespace><reason>
-# A line with no reason is a tool failure (exit 2). A flag in the file applies
-# to the side that carries it, Make or Bazel.
+# A source that only one side compiles is a FAILURE, except a `@only` entry.
 #
-# Environment (used by --self-test, and by a caller that has the commands):
-#   FLAG_PARITY_MAKE_CMD    file that holds the Make compile command
-#   FLAG_PARITY_BAZEL_CMD   file that holds the Bazel compile command
-#   FLAG_PARITY_ALLOW       allowlist file
+# Allowlist: tools/flag-parity-allow.txt. Three line forms:
+#   <flag> <reason>                    applies to every file
+#   <flag> @<glob> <reason>            applies to the src/ files that match
+#   @only <path> <reason>              the file may exist on one side only
+# A line with no reason is a tool failure (exit 2). A scoped entry that allows
+# nothing, and an @only entry for a file that both sides compile, are stale
+# entries and fail the gate.
 #
-# Exit codes: 0 parity, 1 a difference, 2 a tool failed.
-# Exit status is never read through a pipe.
-# comm needs one collation, and python sorts by code point.
-export LC_ALL=C
+# Environment (used by --self-test):
+#   FLAG_PARITY_MAKE_PAIRS, FLAG_PARITY_BAZEL_PAIRS   pair files
+#   FLAG_PARITY_ALLOW                                 allowlist file
+#
+# Exit codes: 0 parity, 1 a difference or stale entry, 2 a tool failed (also:
+# zero file pairs compared). Exit status is never read through a pipe.
 set -uo pipefail
+# Python sorts by code point, and sorted output must agree with it.
+export LC_ALL=C
 
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 root="$(cd "$(dirname "$self")/.." && pwd)"
 ALLOW="${FLAG_PARITY_ALLOW:-$root/tools/flag-parity-allow.txt}"
 
-# Reads one command (backslash-newline continuations allowed) on stdin and
-# prints its sorted, de-duplicated flag set. Exit 2 when no flag is left.
-normalise() {
-    python3 -I -c '
-import re, shlex, sys
-text = re.sub(r"\\\n", " ", sys.stdin.read())
-text = re.sub(r"^.*?\(exec ", "", text, flags=re.S) if "(exec " in text else text
-text = text.strip().rstrip(")")
-toks = shlex.split(text)
-# Drop a ccache wrapper, then the compiler itself.
-if toks and toks[0].endswith("ccache"):
+PY='
+import fnmatch, json, re, shlex, sys
+
+# Bazel compiles the generated parser from a different directory than Make.
+ALIAS = {"src/parser/gen/parser.tab.c": "src/parser/parser.tab.c"}
+PATH_ARGS = {"-o", "-MF", "-MT", "-MQ", "-iquote", "-isystem", "-idirafter", "-I", "-L", "-l"}
+DROP = {"-c", "-MD", "-MMD", "-MP"}
+
+def norm(cmd):
+    toks = shlex.split(cmd)
+    if toks and toks[0].endswith("ccache"):
+        toks = toks[1:]
     toks = toks[1:]
-toks = toks[1:]
-path_args = {"-o", "-MF", "-MT", "-MQ", "-iquote", "-isystem", "-idirafter", "-I"}
-drop = {"-c", "-MD", "-MMD", "-MP"}
-two_arg = {"-include", "-D"}
-out = set()
-i = 0
-while i < len(toks):
-    t = toks[i]
-    i += 1
-    if t in path_args:
-        i += 1
-        continue
-    if t in drop or t.endswith(".c") or t.startswith("-frandom-seed="):
-        continue
-    if t.startswith(("-I", "-iquote", "-isystem")):
-        continue
-    if t in two_arg:
-        out.add(t + (" " if t == "-include" else "") + toks[i])
-        i += 1
-        continue
-    out.add(t)
-if not out:
-    sys.exit(2)
-print("\n".join(sorted(out)))
+    out, i = set(), 0
+    # -Wfoo and -Wno-foo cancel by order, and gcc takes the last. Keep only the
+    # net state, so a toolchain -Wno-foo that a later -Wfoo overrides is not a
+    # difference, and one that is NOT overridden is.
+    warn = {}
+    while i < len(toks):
+        t = toks[i]; i += 1
+        if t in PATH_ARGS:
+            i += 1; continue
+        if t in DROP or t.endswith((".c", ".o", ".a")) or t.startswith(("-frandom-seed=", "-I", "-L", "-l", "-iquote", "-isystem")):
+            continue
+        if t.startswith("-W") and t not in ("-W", "-Wl,"):
+            name = t[5:] if t.startswith("-Wno-") else t[2:]
+            warn[name] = not t.startswith("-Wno-")
+            continue
+        if t == "-include":
+            out.add("-include " + toks[i]); i += 1; continue
+        if t == "-D":
+            out.add("-D" + toks[i]); i += 1; continue
+        out.add(t)
+    out.update(("-W" if on else "-Wno-") + n for n, on in warn.items())
+    return out
+
+def read_pairs(path):
+    d = {}
+    for line in open(path):
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        src, cmd = line.split("\t", 1)
+        d[src] = norm(cmd)
+    return d
+
+def read_allow(path):
+    flags, only = [], {}
+    for n, line in enumerate(open(path), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 3 if line.startswith("@only") else 2)
+        if parts[0] == "@only":
+            if len(parts) < 3:
+                sys.exit("flag_parity: allowlist line %d: @only needs a path and a reason" % n)
+            only[parts[1]] = parts[2]; continue
+        if len(parts) >= 2 and parts[1].startswith("@"):
+            scope = parts[1][1:]; reason = parts[2] if len(parts) > 2 else ""
+        else:
+            scope = None; reason = line[len(parts[0]):].strip()
+        if not reason:
+            sys.stderr.write("flag_parity: allowlist entry \x27%s\x27 has no reason\n" % parts[0])
+            sys.exit(2)
+        flags.append((parts[0], scope))
+    return flags, only
+
+def in_scope(scope, src):
+    # A scope that starts with ! excludes the files it matches.
+    if scope is None:
+        return True
+    if scope.startswith("!"):
+        return not fnmatch.fnmatch(src, scope[1:])
+    return fnmatch.fnmatch(src, scope)
+
+def compare(mpath, bpath, apath):
+    try:
+        m, b = read_pairs(mpath), read_pairs(bpath)
+        flags, only = read_allow(apath)
+    except OSError as e:
+        sys.stderr.write("flag_parity: %s\n" % e); return 2
+    both = sorted(set(m) & set(b))
+    if not both:
+        sys.stderr.write("flag_parity: no file pairs compared\n"); return 2
+    bad, used_flags, used_only = [], set(), set()
+    for s in sorted(set(m) ^ set(b)):
+        if s in only:
+            used_only.add(s); continue
+        bad.append("%s-only file: %s" % ("make" if s in m else "bazel", s))
+    for s in both:
+        for side, flagset in (("make-only", m[s] - b[s]), ("bazel-only", b[s] - m[s])):
+            for f in sorted(flagset):
+                hit = [e for e in flags if e[0] == f and in_scope(e[1], s)]
+                if hit:
+                    used_flags.update(hit)
+                else:
+                    bad.append("%s: %s  %s" % (s, side, f))
+    for e in flags:
+        if e[1] is not None and e not in used_flags:
+            bad.append("stale entry: %s @%s allows nothing" % e)
+    for s in only:
+        if s not in used_only:
+            bad.append("stale entry: @only %s (both sides compile it, or neither)" % s)
+    if bad:
+        print("flag_parity: FAIL (%d file pairs compared)" % len(both))
+        print("\n".join(bad)); return 1
+    print("flag_parity: PASS (%d file pairs compared)" % len(both)); return 0
+
+def pairs_make(text):
+    for line in text.splitlines():
+        if " gcc " not in line or line.lstrip().startswith("bison"):
+            continue
+        for s in dict.fromkeys(t for t in shlex.split(line) if t.endswith(".c") and t.startswith("src/")):
+            print(s + "\t" + line)
+
+def pairs_bazel(text):
+    for a in json.loads(text).get("actions", []):
+        args = a["arguments"]
+        srcs = [t for t in args if t.endswith(".c")]
+        if len(srcs) != 1:
+            sys.exit("flag_parity: action with %d sources" % len(srcs))
+        s = re.sub(r"^bazel-out/[^/]+/bin/", "", srcs[0])
+        if not s.startswith("src/"):
+            continue
+        print(ALIAS.get(s, s) + "\t" + shlex.join(args))
+
+cmd = sys.argv[1]
+if cmd == "compare":
+    sys.exit(compare(*sys.argv[2:5]))
+{"make": pairs_make, "bazel": pairs_bazel}[cmd](sys.stdin.read())
 '
-}
 
-# Prints the allowlisted flags. Exit 2 on an entry with no reason.
-allowed_flags() {
-    [ -r "$ALLOW" ] || { echo "flag_parity: cannot read $ALLOW" >&2; return 2; }
-    local line flag reason
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in ''|'#'*) continue ;; esac
-        flag="${line%%[[:space:]]*}"
-        reason="${line#"$flag"}"
-        reason="${reason#"${reason%%[![:space:]]*}"}"
-        if [ -z "$reason" ]; then
-            echo "flag_parity: allowlist entry '$flag' has no reason" >&2
-            return 2
-        fi
-        printf '%s\n' "$flag"
-    done < "$ALLOW"
-}
-
-# compare <make-cmd-file> <bazel-cmd-file>: prints differences, exit 1 if any.
-compare() {
-    local m b allow rc
-    m="$(normalise < "$1")"; rc=$?
-    [ "$rc" -eq 0 ] || { echo "flag_parity: no flags in Make command ($1)" >&2; return 2; }
-    b="$(normalise < "$2")"; rc=$?
-    [ "$rc" -eq 0 ] || { echo "flag_parity: no flags in Bazel command ($2)" >&2; return 2; }
-    allow="$(allowed_flags)"; rc=$?
-    [ "$rc" -eq 0 ] || return 2
-    local diff_out
-    diff_out="$(
-        comm -23 <(printf '%s\n' "$m") <(printf '%s\n' "$b") | sed 's/^/make-only:  /'
-        comm -13 <(printf '%s\n' "$m") <(printf '%s\n' "$b") | sed 's/^/bazel-only: /'
-    )"
-    local bad="" line flag
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        flag="${line#*: }"
-        flag="${flag# }"
-        if ! printf '%s\n' "$allow" | grep -qxF -- "$flag"; then
-            bad+="$line"$'\n'
-        fi
-    done <<< "$diff_out"
-    if [ -n "$bad" ]; then
-        printf 'flag_parity: FAIL, differences not in %s:\n%s' "$ALLOW" "$bad"
-        return 1
-    fi
-    echo "flag_parity: PASS ($(printf '%s\n' "$m" | wc -l) Make flags, $(printf '%s\n' "$b" | wc -l) Bazel flags)"
-    return 0
-}
+pyrun() { python3 -I -c "$PY" "$@"; }
 
 extract_make() {
     local out
-    out="$(cd "$root" && make -n -B build/lexer/lexer.o 2>&1)" || {
+    out="$(cd "$root" && make -n -B bin/goo lib/libgoo_runtime.a 2>&1)" || {
         echo "flag_parity: make -n failed" >&2; return 2; }
-    printf '%s\n' "$out" | grep -E -- '-c src/lexer/lexer\.c' | head -1
+    printf '%s\n' "$out" | pyrun make
 }
 
 extract_bazel() {
     local out
-    out="$(cd "$root" && bazel aquery 'mnemonic("CppCompile", //src/lexer:lexer_impl)' --output=text 2>/dev/null)" || {
+    out="$(cd "$root" && bazel aquery 'mnemonic("CppCompile", deps(//src/compiler:goo) union deps(//src/runtime:goo_runtime_archive))' --output=jsonproto 2>/dev/null)" || {
         echo "flag_parity: bazel aquery failed" >&2; return 2; }
-    printf '%s\n' "$out" | awk '/Command Line:/{f=1} f{print} f && /\)[[:space:]]*$/{exit}'
+    printf '%s\n' "$out" | pyrun bazel
 }
 
 self_test() {
@@ -145,32 +200,50 @@ self_test() {
     export PATH=/usr/bin:/bin
     local d; d="$(mktemp -d)" || return 2
     trap 'rm -rf "$d"' RETURN
-    local fail=0
-    printf 'gcc -Wall -Wextra -Wpedantic -std=c23 -g -I. -Iinclude -c a.c -o a.o\n' > "$d/m_pedantic"
-    printf '(exec /usr/bin/gcc \\\n -Wall -Wextra -std=c23 -g -iquote . -Iinclude -MF x.d -c a.c -o a.o)\n' > "$d/b_plain"
-    printf 'gcc -Wall -Wextra -Wpedantic -std=c23 -g -I. -c a.c\n' > "$d/m_same"
-    printf '(exec /usr/bin/gcc \\\n -Wall \\\n -Wextra \\\n -Wpedantic \\\n -std=c23 -g -iquote . -c a.c -o b.o)\n' > "$d/b_same"
-    printf '# none\n-Wpedantic\n' > "$d/allow_bare"
-    printf -- '-Wpedantic reason given\n' > "$d/allow_ok"
-    : > "$d/allow_empty"
+    local fail=0 T=$'\t'
+    pair() { printf '%s\t%s\n' "$1" "$2"; }
+    {
+        pair src/a.c 'gcc -Wall -Wpedantic -std=c23 -g -I. -c src/a.c -o a.o'
+        pair src/b.c 'gcc -Wall -Wpedantic -std=c23 -g -c src/b.c -o b.o'
+    } > "$d/m_ok"
+    {
+        pair src/a.c 'gcc -Wall -Wpedantic -std=c23 -g -iquote . -MF x.d -c src/a.c -o a.o'
+        pair src/b.c 'gcc -Wall -Wpedantic -std=c23 -g -c src/b.c -o b.o -lm src/x.o'
+    } > "$d/b_ok"
+    { pair src/a.c 'gcc -Wall -Wpedantic -std=c23 -g -c src/a.c'
+      pair src/b.c 'gcc -Wall -std=c23 -g -c src/b.c'; } > "$d/b_second"
+    { pair src/a.c 'gcc -Wall -Wpedantic -std=c23 -g -c src/a.c'; } > "$d/b_missing"
+    { pair src/a.c 'gcc -Wall -Wpedantic -std=c23 -g -c src/a.c'
+      pair src/b.c 'gcc -Wall -Wpedantic -std=c23 -g -c src/b.c'
+      pair src/c.c 'gcc -Wall -c src/c.c'; } > "$d/b_extra"
     : > "$d/empty"
+    : > "$d/allow_empty"
+    printf -- '-Wpedantic reason given\n' > "$d/allow_flag"
+    printf -- '-Wpedantic @src/b.* only for b\n' > "$d/allow_scoped"
+    printf -- '-Wpedantic @src/zzz/* stale\n' > "$d/allow_stale"
+    printf -- '-Wpedantic\n' > "$d/allow_bare"
+    printf -- '@only src/c.c Bazel-only until later\n' > "$d/allow_only"
 
-    expect() { # name want_rc cmd...
-        local name="$1" want="$2"; shift 2
-        local got; "$@" >"$d/out" 2>&1; got=$?
-        if [ "$got" -ne "$want" ]; then
-            echo "self-test FAIL: $name (want $want, got $got)"; sed 's/^/    /' "$d/out"; fail=1
+    t() { # name want_rc make bazel allow [grep-pattern]
+        local got out; out="$(pyrun compare "$d/$3" "$d/$4" "$d/$5" 2>&1)"; got=$?
+        if [ "$got" -ne "$2" ]; then
+            echo "self-test FAIL: $1 (want $2, got $got)"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1
+        elif [ -n "${6:-}" ] && ! printf '%s\n' "$out" | grep -qF -- "$6"; then
+            echo "self-test FAIL: $1 (output lacks '$6')"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1
         fi
     }
-    ALLOW="$d/allow_empty"
-    expect "-Wpedantic difference fails" 1 compare "$d/m_pedantic" "$d/b_plain"
-    grep -q 'make-only:  -Wpedantic' "$d/out" || { echo "self-test FAIL: difference not named"; fail=1; }
-    expect "identical flags pass" 0 compare "$d/m_same" "$d/b_same"
-    expect "empty extraction exits 2" 2 compare "$d/empty" "$d/b_same"
-    ALLOW="$d/allow_ok"
-    expect "allowlisted difference passes" 0 compare "$d/m_pedantic" "$d/b_plain"
-    ALLOW="$d/allow_bare"
-    expect "bare allowlist entry refused" 2 compare "$d/m_pedantic" "$d/b_plain"
+    t "identical flag sets pass" 0 m_ok b_ok allow_empty "2 file pairs compared"
+    t "difference in the second file fails" 1 m_ok b_second allow_empty "src/b.c: make-only"
+    t "file on one side only fails" 1 m_ok b_missing allow_empty "make-only file: src/b.c"
+    t "bazel-only file fails" 1 m_ok b_extra allow_empty "bazel-only file: src/c.c"
+    t "@only entry allows a one-sided file" 0 m_ok b_extra allow_only
+    t "unscoped entry allows the difference" 0 m_ok b_second allow_flag
+    t "scoped entry allows its own file" 0 m_ok b_second allow_scoped
+    t "scoped entry does not cover another file" 1 m_ok b_missing allow_scoped
+    t "stale scoped entry fails" 1 m_ok b_ok allow_stale "stale entry"
+    t "stale @only entry fails" 1 m_ok b_ok allow_only "stale entry: @only"
+    t "bare entry refused" 2 m_ok b_second allow_bare
+    t "empty extraction exits 2" 2 empty empty allow_empty "no file pairs"
     [ "$fail" -eq 0 ] && echo "flag_parity self-test: PASS"
     return "$fail"
 }
@@ -183,9 +256,9 @@ esac
 
 tmp="$(mktemp -d)" || exit 2
 trap 'rm -rf "$tmp"' EXIT
-if [ -n "${FLAG_PARITY_MAKE_CMD:-}" ]; then cp "$FLAG_PARITY_MAKE_CMD" "$tmp/make"; else
+if [ -n "${FLAG_PARITY_MAKE_PAIRS:-}" ]; then cp "$FLAG_PARITY_MAKE_PAIRS" "$tmp/make"; else
     extract_make > "$tmp/make"; [ $? -eq 0 ] || exit 2; fi
-if [ -n "${FLAG_PARITY_BAZEL_CMD:-}" ]; then cp "$FLAG_PARITY_BAZEL_CMD" "$tmp/bazel"; else
+if [ -n "${FLAG_PARITY_BAZEL_PAIRS:-}" ]; then cp "$FLAG_PARITY_BAZEL_PAIRS" "$tmp/bazel"; else
     extract_bazel > "$tmp/bazel"; [ $? -eq 0 ] || exit 2; fi
-compare "$tmp/make" "$tmp/bazel"
+pyrun compare "$tmp/make" "$tmp/bazel" "$ALLOW"
 exit $?
