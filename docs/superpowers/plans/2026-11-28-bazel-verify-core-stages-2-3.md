@@ -4,7 +4,7 @@
 
 **Goal:** Move every verify-core gate that can run in a sandbox into `bazel test //:verify_core`, so that a push re-runs only the gates whose declared inputs changed, and a compiler change completes `make verify-core` in under 5 minutes with a warm cache.
 
-**Architecture:** One gate family per PR. Each family PR adds Bazel targets, proves verdict parity with an executed red/green check (`tools/family_parity.sh`), moves the family from the Make half of `make verify-core` to the Bazel half, then deletes the Make recipes. The slow families get a structural change, not only a target: the analyser lanes become per-file actions, the whole-corpus runs are sharded, and fixture gates split into a compile action and a run test (D10). Stage 3 leaves `make verify-core` as `bazel test //:verify_core --config=local` plus a short, allowlisted Make set.
+**Architecture:** One gate family per PR. Each family PR adds Bazel targets, proves verdict parity with an executed red/green check (`tools/family_parity.sh`), moves the family from the Make half of `make verify-core` to the Bazel half, then deletes the Make recipes. The slow families get a structural change, not only a target: the analyser lanes become per-file actions, the whole-corpus runs become one action for each fixture with one aggregating test, and fixture gates split into a compile action and a run test (D10). Stage 3 leaves `make verify-core` as `bazel test //:verify_core --config=local` plus a short, allowlisted Make set.
 
 **Tech Stack:** Bazel 9.2.0, rules_cc 0.2.17, rules_shell 0.6.1, toolchains_llvm 1.13.0 (LLVM 23.1.5, the default toolchain since plan step 12a), the Ubuntu 24.04 sysroot (step 12b), GNU Make, bash, python3.
 
@@ -12,7 +12,7 @@
 
 ## Before this plan
 
-These must be on `main` before Task 1 starts: the stage 0 PRs (A, E, C, D), Tasks 5 to 10 of the stage 0-1 plan, step 12a (the pinned LLVM toolchain), step 12b (the sysroot), and Task 10 (the cache-hit proof) re-run on that toolchain. Task 10's measured disk cache size and hit rate are inputs to Task 12 here.
+Task 1 has no prerequisite and lands first, ahead of everything below (owner, 2026-11-28): it removes the count file that breaks text merges, which a merge queue makes worse. These must be on `main` before Task 2 starts: the stage 0 PRs (A, E, C, D), Tasks 5 to 10 of the stage 0-1 plan, step 12a (the pinned LLVM toolchain), step 12b (the sysroot), and Task 10 (the cache-hit proof) re-run on that toolchain. Task 10's measured disk cache size and hit rate are inputs to Task 12 here.
 
 ## Measured inputs (2026-11-27, one sitting, 32 cores; rows overlap)
 
@@ -99,7 +99,7 @@ Consequence for the order (this plan's call, against spec 6.1's first guess): mo
 - [ ] **Step 1: Write `family_parity.sh --self-test`** with stub `make` and `bazel` on a scrubbed PATH: both green and both red under the control → PASS; Bazel green under the control → FAIL; a crashed producer → FAIL; an empty family → exit 2; a caller of `make <gate>` in a script → FAIL naming the file.
 - [ ] **Step 2: Write `verify_core_split_probe.sh --self-test`:** a gate in both halves fails; a gate in neither fails; an empty list exits 2.
 - [ ] **Step 3: Run both self-tests.** Expected: FAIL.
-- [ ] **Step 4: Implement both scripts, `tools/families.tsv` (all 258 rows, family = the TSV `kind`, red control `-`), `//:verify_core` (empty), and the two-half recipe.** Run both self-tests. Expected: PASS.
+- [ ] **Step 4: Implement both scripts, `tools/families.tsv` (one row for each gate in Task 1's `tools/parity-gates.txt` at the time of the PR, not the 258 rows of the 2026-11-27 TSV: main had 263 Make gates on 2026-11-28; family = the TSV `kind`; a gate that the TSV lacks gets its `kind` from reading its recipe, listed in the PR body; red control `-`), `//:verify_core` (empty), and the two-half recipe.** Run both self-tests. Expected: PASS.
 - [ ] **Step 5: Run `make verify-core`.** Expected: green, with an empty Bazel half.
 - [ ] **Step 6: Commit** `build(gates): split verify-core into a Bazel half and a Make half`.
 - [ ] **Step 7: Migrate the family `fixture probe (golden)`** (47 gates, 45 with a target). Add the 2 missing targets. Write one red control for the family (a fixture whose `.expected.txt` has one byte changed).
@@ -134,6 +134,7 @@ Consequence for the order (this plan's call, against spec 6.1's first guess): mo
 **Interfaces:**
 - Produces: aspect `goo_analysis_aspect` with three output groups, `cppcheck_sarif`, `clang_tidy_sarif`, `gcc_analyzer_sarif`. Each source file of a target gives one output file per lane, named after the source path with `/` replaced by `__` (the key that `analyzer_lanes_probe.sh` uses today). Each action compiles under the no-`-Werror` mode (`build:nowerror`).
 - Produces: a target `//tools/analysis:all_sarif` (a filegroup of the three output groups over `//src/compiler:goo` and `//src/runtime:goo_runtime_archive`), which `findings_probe` and `analyzer_lanes_probe` take as `data`.
+- Flags for each lane (review, 2026-11-28): the compile context of the pinned clang toolchain carries clang-only flags and the sysroot include paths. The aspect does not pass that context to gcc `-fanalyzer` or to cppcheck as is. Each lane gets the flag set of today's Make lane: the include directories and defines from the compilation context, plus the lane's own fixed flags. Step 4 compares each lane's command line for three named files (one in `src/runtime`, one in `src/codegen`, one in `src/types`) with the Make lane's command line, as well as the SARIF.
 - Tool choice (this plan's call): the clang-tidy lane uses the clang-tidy of the pinned LLVM 23.1.5 release, so the workstation and CI run one clang-tidy version. cppcheck and the gcc `-fanalyzer` lane stay host tools; their versions are in the host fingerprint (stage 1 Task 7), and the findings baseline stays keyed by tool versions (`scripts/findings-baseline.<versions>.tsv`).
 
 - [ ] **Step 1: Check that the pinned LLVM distribution contains `bin/clang-tidy`.** If it does not, stop and report; do not download a clang-tidy.
@@ -143,25 +144,31 @@ Consequence for the order (this plan's call, against spec 6.1's first guess): mo
 - [ ] **Step 5: Change `findings_probe.sh` and `analyzer_lanes_probe.sh` to read the SARIF from `data`.** The stale-SARIF rule of stage 1 (Review Focus 4 there) stays: a missing lane output is a FAIL.
 - [ ] **Step 6: Incremental check.** Edit one comment in `src/runtime/channels.c`; rebuild. Expected: exactly one action for each lane re-runs (read the count from `--execution_log_json_file` or the build event output, not from wall time).
 - [ ] **Step 7: Red controls** (a source file with a known cppcheck finding added; a clang-tidy finding added) and **`tools/family_parity.sh 'analyser/lint'`**.
-- [ ] **Step 8: Move the family; commit; delete the Make lane recipes in a second commit.**
+- [ ] **Step 8: Update the other users of the clang-tidy lane in the same PR:** the CI findings job in `.github/workflows/`, and the findings check that the merge scripts run in the `ci` container (today clang-tidy 18, `make findings-probe` with `LLVM_CONFIG=/usr/bin/llvm-config-18`). List each one in the PR body. A findings baseline keyed by the old version stays until no user reads it.
+- [ ] **Step 9: Move the family; commit; delete the Make lane recipes in a second commit.**
 
-### Task 5: The whole-corpus runs, sharded
+### Task 5: The whole-corpus runs, as per-fixture actions
 
 **Why:** 8 gates, 109 s. They depend on `goo`, so a compiler change re-runs them. Each fixture is independent, so Bazel can run them in parallel.
 
 **Files:**
 - Modify: the scripts of the family (`program-dump-probe`, `superset-probe` and the others in the TSV with kind `whole-corpus run`), `tests/probes/BUILD`, `tools/families.tsv`, `Makefile`
 
-**Interfaces:**
-- Produces: each script reads `TEST_TOTAL_SHARDS` and `TEST_SHARD_INDEX`. Fixture `i` (in `LC_ALL=C` sorted order) runs in shard `i % TEST_TOTAL_SHARDS`. The script writes `TEST_SHARD_STATUS_FILE` when it is set. Without these variables (the Make path), it runs all fixtures.
-- Produces: each target has `shard_count` set from a measurement (Step 2), not from `nproc`.
+**Why not test sharding (review, 2026-11-28):** these gates assert totals, not only one verdict for each fixture. `scripts/superset_probe.sh` compares the full ratchet lists `tests/superset/pass-L{1,2,3}.txt` with the current result and fails when the L1 count is zero (line 170). One shard sees only part of the corpus, so it can evaluate neither check, and an empty shard that passes weakens the rule "fail on an empty work list".
 
-- [ ] **Step 1: Write the shard self-test** for each script: with 3 shards over a fixture list of 7, the union of the three shard lists equals the full list and no fixture is in two shards; a shard with zero fixtures still passes and says so; `TEST_TOTAL_SHARDS=0` exits 2.
-- [ ] **Step 2: Measure the wall time of each gate at 1, 4, 8 and 16 shards in one sitting.** Choose the smallest count within 10% of the fastest.
-- [ ] **Step 3: Red controls and `tools/family_parity.sh 'whole-corpus run'`.** A red control must turn exactly the shard that holds the broken fixture red.
+**Interfaces:**
+- Produces: for each gate, one build action for each fixture (a rule or macro in `tools/goo_probe.bzl`) that writes the fixture's result file (verdict, output, exit status). The action does the expensive work (compile, run, dump). Bazel runs the actions in parallel and caches each one by its own inputs.
+- Produces: one test target for each gate that takes every result file as `data` and makes every check of the Make recipe, the totals included: the ratchet comparison, the non-empty work list, the counts. The Make path keeps its current loop.
+- The aggregating test fails if the count of result files differs from the count of fixtures that the gate's own fixture list names (a dropped action must not pass silently).
+
+- [ ] **Step 1: Write the self-test** for each aggregating script: a full set of passing results → PASS; one failing result → FAIL naming the fixture; one result file missing → FAIL naming it; zero results → exit 2; a ratchet regression → FAIL.
+- [ ] **Step 2: Implement the per-fixture actions and the aggregating test for each gate.** Measure the wall time against the Make gate in one sitting.
+- [ ] **Step 3: Red controls and `tools/family_parity.sh 'whole-corpus run'`.** A red control (one broken fixture) must turn the gate's test red and name that fixture.
 - [ ] **Step 4: Run twice at `--local_test_jobs=$(nproc)`; move the family; commit; delete the recipes in a second commit.**
 
 ### Task 6: The compile/run split for fixture gates (spec D10, 6.6)
+
+**Order note (review, 2026-11-28):** this task changes the golden family that Task 2 moved. Accept that second change, or run this task before Task 2 Step 7 if Task 2 has not yet reached that step.
 
 **Files:**
 - Create: `tools/goo_fixture.bzl` (rule `goo_fixture_build`, macro `goo_fixture_test`), `tools/fixture_determinism_probe.sh`
@@ -217,6 +224,7 @@ The families, in this order: `fixture probe (example)` (24), `unit test binary` 
 Family-specific rules:
 - Concurrency families: each target gets `exclusive` or a measured `cpu:N`. Run each family three times in parallel; the verdicts must agree.
 - NNG multi-process families: they use loopback sockets. The stage 1 measurement showed that the sandbox with network off still has `lo`. A target that needs more gets `requires-network` with a reason.
+- Unix-domain socket paths (review, 2026-11-28): `far-shim-probe` builds `ipc://${TMPDIR:-/tmp}/goo_far_shim_probe_$$.sock` (Makefile:4868). Under Bazel, `TMPDIR` is `$TEST_TMPDIR` inside the output base, which is far longer than the 108-byte `sun_path` limit (a 109-character worktree path already broke this gate on 2026-11-08). Each socket gate makes its socket directory with `mktemp -d /tmp/goo.XXXXXX` (a private name, so `fixed-tmp-lint` accepts it), removes it on exit, and fails with a clear message if the full socket path is 100 bytes or more. Its self-test sets a long `TMPDIR` and checks that the gate still passes.
 - Model-check families (`model-check tooling`, `model-check probe`): `spin` is a host tool in the fingerprint.
 - A gate that the spec lists as unable to run in a sandbox (F16, 7 gates) or that builds its own compiler on purpose (stage 1 Task 8's audit: the 6 `lexer-legacy` users) is NOT migrated. It goes into `tools/parity-allowlist.txt` with its reason.
 
