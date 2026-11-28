@@ -36,7 +36,9 @@ if [ "${1:-}" = "--self-test" ]; then
 		local t="$1"
 		mkdir -p "$t/scripts" "$t/src/compiler" "$t/src/codegen" "$t/src/package"
 		cp -r "$ROOT/goostd" "$t/goostd"
-		cp "$ROOT/scripts/check_stdlib_coverage.sh" "$t/scripts/"
+		cp "$ROOT/scripts/check_stdlib_coverage.sh" "$ROOT/scripts/goostd_pkg_dirs.sh" "$t/scripts/"
+		mkdir -p "$t/tests/stdlib"
+		cp "$ROOT/tests/stdlib/goostd-packages.txt" "$t/tests/stdlib/"
 		cp "$ROOT/src/compiler/goo.c" "$t/src/compiler/"
 		cp "$ROOT/src/codegen/codegen.c" "$t/src/codegen/"
 		cp "$ROOT/src/package/import_resolver.c" "$t/src/package/"
@@ -79,6 +81,19 @@ if [ "${1:-}" = "--self-test" ]; then
 		'mkdir -p goostd/container/heap && printf "package heap\nfunc F() int { return 1 }\n" > goostd/container/heap/heap.go && printf "container\t-\tunshipped\tparent only\n" >> goostd/VENDOR.tsv'
 	inject "the unshipped row of cmp deleted" \
 		'sed -i "/^cmp\t-\tunshipped\t/d" goostd/VENDOR.tsv'
+	# An empty ship list must be red for its OWN reason. Every package turns
+	# unclassified when the list is empty, so a bare red proves nothing here.
+	rm -rf "$W/m"; mk_tree "$W/m"
+	printf '# only a comment\nfar - goo-only\n' > "$W/m/tests/stdlib/goostd-packages.txt"
+	if run_on "$W/m" "$W/m.log"; then
+		echo "$SELF: FAIL (stayed green with an empty ship list)"
+		bad_self=1
+	elif ! grep -q 'no stdlib ship list' "$W/m.log"; then
+		echo "$SELF: FAIL (an empty ship list was red for another reason)"
+		bad_self=1
+	else
+		echo "    ok: 'an empty ship list' turns the probe red, for its own reason"
+	fi
 	inject "the shim list changes" \
 		'sed -i "s/\"qir\"};/\"qir\", \"json\"};/" src/compiler/goo.c'
 	inject "a third /proc/self/exe site" \
@@ -99,13 +114,12 @@ bad()  { echo "  FAIL: $*"; fails=$((fails+1)); }
 
 # --- 1. Every goostd package is classified: stdlib, or a declared fixture.
 # goostd/ holds 15 directories and only 9 ship. package_toolchain.sh reads
-# GOOSTD_PKG_DIRS, so a NEW package that nobody adds there is silently absent
+# the ship list (scripts/goostd_pkg_dirs.sh), so a NEW package that nobody adds there is silently absent
 # from every release -- no error, no warning, just missing. The other six say
 # "Fixture" in their own header. A package that is neither is unclassified,
 # and unclassified means nobody has decided whether users get it.
-PKGS="$(sed -n 's/^GOOSTD_PKG_DIRS="\(.*\)"$/\1/p' "$ROOT/scripts/check_stdlib_coverage.sh")"
-if [ -z "$PKGS" ]; then
-	bad "could not read GOOSTD_PKG_DIRS (the stdlib list) from check_stdlib_coverage.sh"
+if ! PKGS="$("$ROOT/scripts/goostd_pkg_dirs.sh" 2>&1)"; then
+	bad "no stdlib ship list: $PKGS"
 else
 	shipped=0; fixture=0; unshipped=0; unclassified=0
 	# A PACKAGE directory is one that directly holds a .go or .goo file.
@@ -140,7 +154,7 @@ else
 		   awk -F'\t' -v p="$rel" '$1==p && $2=="-" && $3=="unshipped" && $4!="" {f=1} END{exit !f}' "$ROOT/goostd/VENDOR.tsv"; then
 			unshipped=$((unshipped+1)); continue
 		fi
-		bad "goostd/$rel is neither in GOOSTD_PKG_DIRS nor self-declared a fixture"
+		bad "goostd/$rel is neither in the ship list nor self-declared a fixture"
 		note "it would be silently absent from every released toolchain"
 		unclassified=$((unclassified+1))
 	done <<< "$PKG_DIRS"

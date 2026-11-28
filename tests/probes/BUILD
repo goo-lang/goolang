@@ -256,6 +256,7 @@ goo_script_probe(
         "//:Makefile",
         "//:probe_scripts",
         "//goostd:files",
+        "//tests/stdlib:tables",
     ],
     needs_compiler = False,
 )
@@ -329,6 +330,7 @@ goo_script_probe(
     data = [
         "//:probe_scripts",
         "//goostd:files",
+        "//tests/stdlib:tables",
     ],
 )
 

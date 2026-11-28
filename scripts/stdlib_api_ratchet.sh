@@ -103,7 +103,8 @@ bad() { echo "self-test FAIL: $*"; FAILS=$((FAILS + 1)); }
 fresh_copy() {
 	local d=$1
 	mkdir -p "$d/scripts" "$d/src/types" "$d/tests"
-	cp "$ROOT"/scripts/stdlib-coverage.py "$ROOT"/scripts/check_stdlib_coverage.sh "$d/scripts/"
+	cp "$ROOT"/scripts/stdlib-coverage.py "$ROOT"/scripts/check_stdlib_coverage.sh \
+		"$ROOT"/scripts/goostd_pkg_dirs.sh "$d/scripts/"
 	cp "$ROOT"/src/types/shim_signatures.c "$ROOT"/src/types/type_checker.c \
 		"$ROOT"/src/types/expression_checker.c "$d/src/types/"
 	cp -R "$ROOT/examples" "$ROOT/goostd" "$d/"
@@ -391,6 +392,113 @@ if [ ! -f "$D/goostd/newpkg/newpkg.go" ]; then
 else
 	expect_red "(k) goostd/newpkg exports Foo with no table row" "$D" goostd-dir
 fi
+
+# --- the ship list and the goostd-dir rule (l)-(p) --------------------------
+# These faults run a script of the copy directly, with a scrubbed PATH, so no
+# tool of this machine decides the verdict. coverage_in DIR runs the coverage
+# check; the helper and package_toolchain.sh run the same way.
+SAFE_PATH="/usr/bin:/bin"
+coverage_in() { env -i PATH="$SAFE_PATH" bash "$1/scripts/check_stdlib_coverage.sh" 2>&1; }
+
+# expect_msg NAME RC OUT PATTERN: a failure (RC not 0) whose output has PATTERN.
+expect_msg() {
+	local name=$1 rc=$2 out=$3 pat=$4
+	if [ "$rc" -eq 0 ]; then
+		bad "$name: passed, expected a failure that names '$pat'"
+	elif ! printf '%s\n' "$out" | grep -q -- "$pat"; then
+		bad "$name: failed for another reason: $(printf '%s\n' "$out" | sed -n 1p)"
+	else
+		echo "self-test ok: $name -> '$pat'"
+	fi
+}
+
+# (l) the helper prints the ship list, and refuses a missing table and an empty
+# list. Control first: the real table must give the name:dir words.
+D="$TMP/l"
+fresh_copy "$D"
+if out=$(env -i PATH="$SAFE_PATH" bash "$D/scripts/goostd_pkg_dirs.sh" 2>&1) &&
+	printf '%s\n' "$out" | tr ' ' '\n' | grep -qx 'strings:goostd/strings' &&
+	! printf '%s\n' "$out" | grep -q 'awk'; then
+	echo "self-test ok: (l) control -> the helper prints name:dir words"
+else
+	bad "(l) control: the helper must print the ship list, got: $out"
+fi
+rm -f "$D/$PKG_TABLE_REL"
+out=$(env -i PATH="$SAFE_PATH" bash "$D/scripts/goostd_pkg_dirs.sh" 2>&1)
+expect_msg "(l) helper, table missing" $? "$out" 'goostd_pkg_dirs'
+printf '# only a comment\nfar - goo-only\n' > "$D/$PKG_TABLE_REL"
+out=$(env -i PATH="$SAFE_PATH" bash "$D/scripts/goostd_pkg_dirs.sh" 2>&1)
+expect_msg "(l) helper, no shipped row" $? "$out" 'empty'
+
+# (m) a caller that gets an empty ship list must fail, not pass vacuously.
+# check_stdlib_coverage.sh: the table keeps no shipped row.
+D="$TMP/m"
+fresh_copy "$D"
+printf '# only a comment\nfar - goo-only\n' > "$D/$PKG_TABLE_REL"
+out=$(coverage_in "$D")
+expect_msg "(m) coverage check, empty ship list" $? "$out" 'goostd_pkg_dirs'
+# package_toolchain.sh: a fake compiler and runtime let it reach the list.
+cp "$ROOT/scripts/package_toolchain.sh" "$D/scripts/"
+printf '#!/bin/sh\necho "Goo Compiler v0.0.0"\n' > "$D/fake_goo"
+chmod +x "$D/fake_goo"
+: > "$D/fake_runtime.a"
+out=$(env -i PATH="$SAFE_PATH" COMPILER="$D/fake_goo" GOO_RUNTIME="$D/fake_runtime.a" \
+	bash "$D/scripts/package_toolchain.sh" --stage "$D/prefix" 2>&1)
+expect_msg "(m) package_toolchain, empty ship list" $? "$out" 'goostd_pkg_dirs'
+if [ -e "$D/prefix/lib/goostd" ]; then
+	bad "(m) package_toolchain staged a stdlib from an empty ship list"
+fi
+
+# (n) an unshipped VENDOR.tsv row accepts a vendored dir, and the dir is not in
+# the ship list. The copy gains goostd/zzvend, which exports Foo.
+D="$TMP/n"
+fresh_copy "$D"
+mkdir -p "$D/goostd/zzvend"
+printf 'package zzvend\n\nfunc Foo() {}\n' > "$D/goostd/zzvend/zzvend.go"
+printf 'zzvend\t-\tpackage\tgo1.27.4\n' >> "$D/goostd/VENDOR.tsv"
+out=$(coverage_in "$D")
+expect_msg "(n) control, a vendored dir with no unshipped row" $? "$out" 'FAIL\[goostd-dir\]'
+printf 'zzvend\t-\tunshipped\tnot decided yet\n' >> "$D/goostd/VENDOR.tsv"
+if out=$(coverage_in "$D"); then
+	echo "self-test ok: (n) an unshipped row accepts goostd/zzvend"
+else
+	bad "(n) an unshipped row must accept goostd/zzvend: $(printf '%s\n' "$out" | sed -n 1p)"
+fi
+if env -i PATH="$SAFE_PATH" bash "$D/scripts/goostd_pkg_dirs.sh" | grep -q 'zzvend'; then
+	bad "(n) an unshipped dir is in the ship list"
+else
+	echo "self-test ok: (n) the unshipped dir is not in the ship list"
+fi
+
+# (o) deleting the unshipped row makes the check fail again. The tree is the
+# real one: cmp has its row, so removing it must give FAIL[goostd-dir].
+D="$TMP/o"
+fresh_copy "$D"
+if ! coverage_in "$D" >/dev/null; then
+	bad "(o) control: the unchanged tree must pass the coverage check"
+else
+	sed -i '/^cmp[[:space:]]-[[:space:]]unshipped[[:space:]]/d' "$D/goostd/VENDOR.tsv"
+	if awk -F'\t' '$1=="cmp" && $3=="unshipped" {f=1} END{exit !f}' "$D/goostd/VENDOR.tsv"; then
+		bad "(o) the mutation did not delete the cmp unshipped row"
+	else
+		out=$(coverage_in "$D")
+		expect_msg "(o) the unshipped row of cmp deleted" $? "$out" 'FAIL\[goostd-dir\] goostd/cmp'
+	fi
+fi
+
+# (p) a row for a parent path only does not accept a nested dir, and a row
+# whose reason is empty or whose kind is not unshipped accepts nothing.
+D="$TMP/p"
+fresh_copy "$D"
+mkdir -p "$D/goostd/container/heap"
+printf 'package heap\n\nfunc Foo() {}\n' > "$D/goostd/container/heap/heap.go"
+printf 'container\t-\tunshipped\tparent only\n' >> "$D/goostd/VENDOR.tsv"
+out=$(coverage_in "$D")
+expect_msg "(p) a parent-only row does not accept container/heap" $? "$out" 'FAIL\[goostd-dir\] goostd/container/heap'
+sed -i '/^container\t/d' "$D/goostd/VENDOR.tsv"
+printf 'container/heap\t-\tunshipped\t\n' >> "$D/goostd/VENDOR.tsv"
+out=$(coverage_in "$D")
+expect_msg "(p) an unshipped row with no reason accepts nothing" $? "$out" 'FAIL\[goostd-dir\] goostd/container/heap'
 
 if [ "$FAILS" -ne 0 ]; then
 	echo "stdlib-api-ratchet-selftest: FAIL ($FAILS)"

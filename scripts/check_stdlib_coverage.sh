@@ -135,6 +135,13 @@ if [ ! -f "$PKG_TABLE" ]; then
     echo "check-stdlib-coverage: FAIL ($PKG_TABLE not found)"
     exit 1
 fi
+# The ship list comes from one helper. It fails on a missing table and on an
+# empty list, and this script stops on that failure, because a check that loops
+# over an empty list passes on nothing.
+if ! GOOSTD_PKG_DIRS="$("$REPO_ROOT/scripts/goostd_pkg_dirs.sh" "$PKG_TABLE")"; then
+    echo "check-stdlib-coverage: FAIL (no stdlib ship list: scripts/goostd_pkg_dirs.sh failed)"
+    exit 1
+fi
 TEST_ONLY_GOOSTD_DIRS="goostd/cpkg goostd/fwdref goostd/kinds goostd/mypkg goostd/pkgcheck goostd/shapes"
 TABLE_GOOSTD_DIRS="$(awk '$1 !~ /^#/ && NF >= 3 {print $2}' "$PKG_TABLE")"
 for dir in $(find goostd \( -name '*.go' -o -name '*.goo' \) -exec dirname {} + 2>/dev/null | sort -u); do
@@ -142,6 +149,16 @@ for dir in $(find goostd \( -name '*.go' -o -name '*.goo' \) -exec dirname {} + 
         -exec grep -lE -- '^(func|type|const|var) [A-Z]' {} + 2>/dev/null)"
     [ -z "$exported" ] && continue
     case " $TEST_ONLY_GOOSTD_DIRS " in *" $dir "*) continue ;; esac
+    # A vendored package that has no ship decision yet carries the ledger row
+    # `<rel> - unshipped <reason>`. The path must match exactly (a row for a
+    # parent path accepts nothing below it), and the reason must not be empty.
+    # This is the rule that scripts/doc_claims_probe.sh uses. Such a package
+    # is not in the ship list and is not counted.
+    rel="${dir#goostd/}"
+    if [ -f goostd/VENDOR.tsv ] && \
+       awk -F'\t' -v p="$rel" '$1==p && $2=="-" && $3=="unshipped" && $4!="" {f=1} END{exit !f}' goostd/VENDOR.tsv; then
+        continue
+    fi
     if ! printf '%s\n' "$TABLE_GOOSTD_DIRS" | grep -qxF -- "$dir"; then
         echo "check-stdlib-coverage: FAIL[goostd-dir] $dir exports a symbol, but $PKG_TABLE has no row for it and it is not a test-only fixture"
         exit 1
@@ -524,8 +541,8 @@ done <<< "$method_names"
 # probes) outside stdlib scope, same as kinds/shapes/mypkg/pkgcheck/fwdref —
 # not added here.
 # The goostd directory -> Go import path map is ONE file that the python
-# metric also reads. The short package name is the last import-path element.
-GOOSTD_PKG_DIRS="$(awk '$1 !~ /^#/ && NF >= 3 && $2 != "-" {print $1 ":" $2}' "$PKG_TABLE")"
+# metric also reads. GOOSTD_PKG_DIRS came from scripts/goostd_pkg_dirs.sh
+# above. The short package name is the last import-path element.
 
 GOOSTD_MIN=50
 goostd_total=0
