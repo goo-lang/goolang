@@ -7,8 +7,13 @@ name: codeql
 # stays small enough to triage. The SARIF goes to code scanning under the
 # category "codeql". This check is NOT in the required set of the main ruleset.
 #
-# CodeQL sees only the files that the traced build compiles, so the build is
-# the same `make lexer` with gcc-14 that CI uses for verify-core.
+# CodeQL sees only the files that the traced build compiles. Since the flip
+# (plan Task 8) `make lexer` is a Bazel build, and since step 12a it ignores
+# CC=gcc-14 and compiles with the downloaded clang inside Bazel's sandbox. So
+# the traced build is `make lexer-legacy`: the same sources, compiled by
+# gcc-14 processes that the tracer starts directly. It takes the runner's
+# llvm-dev through an explicit LLVM_CONFIG, so this job needs no Bazel and no
+# 2 GB LLVM download. The LLVM release does not change which C files compile.
 on:
   pull_request:
   push:
@@ -51,7 +56,10 @@ jobs:
           build-mode: manual
 
       - name: Build under the CodeQL tracer
-        run: make CC=gcc-14 -j"$(nproc)" lexer
+        run: |
+          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$LLVMCFG" ]; then echo "::error::no llvm-config found"; exit 1; fi
+          make CC=gcc-14 LLVM_CONFIG="$LLVMCFG" -j"$(nproc)" lexer-legacy
 
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:

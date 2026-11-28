@@ -22,6 +22,16 @@
 # mode twice, proves that the LEGACY build is reproducible: it measures A
 # build, not THE build. In dev mode, pass `lexer-legacy` yourself. See
 # docs/superpowers/plans/2026-11-27-make-callers-audit.md.
+#
+# THE IMAGE'S OWN LLVM, BY AN EXPLICIT LLVM_CONFIG. Since plan step 12a the
+# Makefile's default LLVM_CONFIG is the Bazel LLVM download
+# (build/hermetic/llvm-config), which the image cannot reach: with no bazel the
+# Makefile prints "LLVM not found" and builds with LLVM_AVAILABLE=0, a
+# compiler with no code generator that is still reproducible. Both modes pass
+# the newest /usr/bin/llvm-config-* of the image, resolved INSIDE the
+# container, and fail when there is none. The two builds that
+# repro-build-probe compares use the same image, so they still compare like
+# with like.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -83,7 +93,9 @@ case "$MODE" in
         mkdir -p /src
         tar -x -C /src || { echo "archive extraction FAILED" >&2; exit 1; }
         cd /src
-        make CCACHE= CC=gcc-14 -j"$(nproc)" lexer-legacy >/tmp/build.log 2>&1 || {
+        cfg="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
+        [ -x "$cfg" ] || { echo "build FAILED: no /usr/bin/llvm-config-* in the image"; exit 1; }
+        make CCACHE= CC=gcc-14 LLVM_CONFIG="$cfg" -j"$(nproc)" lexer-legacy >/tmp/build.log 2>&1 || {
           echo "build FAILED"; tail -40 /tmp/build.log; exit 1; }
         cp build/legacy/bin/goo /out/goo
         cp build/legacy/lib/libgoo_runtime.a /out/libgoo_runtime.a' < "$TAR"
@@ -103,7 +115,10 @@ case "$MODE" in
       --userns=keep-id \
       --env SOURCE_DATE_EPOCH="$(cd "$ROOT" && git log -1 --format=%ct)" \
       ${GOO_VERSION:+--env GOO_VERSION="$GOO_VERSION"} \
-      "$IMAGE" make $MAKEVARS "$@"
+      "$IMAGE" sh -c '
+        cfg="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
+        [ -x "$cfg" ] || { echo "no /usr/bin/llvm-config-* in the image" >&2; exit 1; }
+        exec make LLVM_CONFIG="$cfg" "$@"' make $MAKEVARS "$@"
     ;;
 
   *)
