@@ -201,5 +201,29 @@ build --reuse_sandbox_directories
 test --test_verbose_timeout_warnings
 common:ci --lockfile_mode=error
 
+# ---------------------------------------------------------------------------
+# --config=hermetic: the sandbox sees only what a target declares.
+#
+# The default Linux sandbox bind-mounts the whole host file system read-only
+# and builds a tree of symlinks into the execroot. A test with no `data` can
+# still follow $0 back to the real workspace and read an undeclared file.
+# Measured 2026-11-28 on this workstation: `cat "$(dirname "$(realpath
+# "$0")")/../Makefile"` PASSES under the default sandbox and FAILS under this
+# config. //tests/teeth:symlink_escape pins that, in both directions.
+#
+# Measured mounts: /usr, /bin, /lib64, /etc/alternatives. /lib is not needed.
+# PATH is set because gcc found as /bin/gcc looks for /bin/../libexec.
+#
+# Manual use only. It is NOT in the default run: 16 unit tests and ten probes
+# pass under it, and the rest are unmeasured. CI runs the measured set in the
+# job `bazel test (hermetic sandbox)`, which is not a required check.
+# ---------------------------------------------------------------------------
+build:hermetic --experimental_use_hermetic_linux_sandbox
+build:hermetic --sandbox_add_mount_pair=/usr
+build:hermetic --sandbox_add_mount_pair=/bin
+build:hermetic --sandbox_add_mount_pair=/lib64
+build:hermetic --sandbox_add_mount_pair=/etc/alternatives
+test:hermetic --test_env=PATH=/usr/bin:/usr/local/bin
+
 # A per-user override file, never committed. It is the LAST line so it wins.
 try-import %workspace%/user.bazelrc

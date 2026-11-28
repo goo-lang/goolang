@@ -86,6 +86,85 @@ jobs:
             --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
         run: ./tools/verify_probe_teeth.sh
 
+  # NOT a required check. It runs the measured set under --config=hermetic
+  # (.bazelrc), where the sandbox mounts only /usr, /bin, /lib64 and
+  # /etc/alternatives, so a test cannot reach an undeclared workspace file
+  # through a symlink. The setup steps copy the `bazel test //...` job.
+  hermetic:
+    runs-on: ubuntu-24.04
+    name: bazel test (hermetic sandbox)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison llvm-dev clang valgrind
+          gcc-14 --version | head -1
+
+      - name: Resolve the toolchain paths
+        id: tc
+        run: |
+          test -x /usr/bin/gcc-14 || { echo "::error::gcc-14 missing"; exit 1; }
+          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$LLVMCFG" ]; then
+            LLVMCFG="$(command -v llvm-config || true)"
+          fi
+          if [ -z "$LLVMCFG" ]; then
+            echo "::error::no llvm-config found after installing llvm-dev"
+            exit 1
+          fi
+          echo "Using $LLVMCFG ($($LLVMCFG --version))"
+          echo "llvm_config=$LLVMCFG" >> "$GITHUB_OUTPUT"
+
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+
+      # The sixteen unit tests, ten probes and the teeth target, all measured
+      # green under --config=hermetic on 2026-11-28. The teeth target PASSES
+      # only when three symlink escapes all fail.
+      - name: bazel test --config=hermetic
+        run: |
+          bazel test --config=ci --config=hermetic \
+            --repo_env=CC=/usr/bin/gcc-14 \
+            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }} \
+            --test_output=errors \
+            //tests/unit/... \
+            //tests/probes:arc_reassign_probe \
+            //tests/probes:ast_free_leak_probe \
+            //tests/probes:arc_map_key_local_probe \
+            //tests/probes:exit_code_probe \
+            //tests/probes:goo_test_probe \
+            //tests/probes:file_io_probe \
+            //tests/probes:chan_probe \
+            //tests/probes:map_probe \
+            //tests/probes:link_flags_probe \
+            //tests/probes:array_bounds_probe__arb_oob \
+            //tests/teeth:symlink_escape
+
+      # The other direction. Under the default sandbox the same target must
+      # FAIL, or a PASS above would not show that --config=hermetic closed
+      # anything. Bazel exits 3 when a test fails; any other status means
+      # bazel itself broke.
+      - name: The default sandbox must fail the teeth target
+        run: |
+          set +e
+          bazel test --config=ci \
+            --repo_env=CC=/usr/bin/gcc-14 \
+            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }} \
+            --test_output=errors \
+            //tests/teeth:symlink_escape
+          rc=$?
+          if [ "$rc" -ne 3 ]; then
+            echo "::error::expected exit 3 (test failed) under the default sandbox, got $rc"
+            exit 1
+          fi
+
   parity:
     runs-on: ubuntu-24.04
     name: gate parity (informational until phase 7)
