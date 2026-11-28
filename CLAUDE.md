@@ -86,12 +86,41 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   `make verify-core`, on every machine, CI and the git hooks included. Without
   `bazel` on PATH, `make lexer` fails with one line:
   `bazel_local: bazel not found; install bazelisk`.
-- Make variables that reach Bazel: `CC=gcc-14` becomes
-  `--repo_env=CC=/usr/bin/gcc-14` (a closed map in `tools/bazel_local.sh`:
-  `gcc`, `gcc-14`, `clang`; any other `CC`, for example `clang-18`, is an
-  error that names it, never a silent gcc build). `WERROR=` becomes
-  `--config=nowerror`. `GOO_VERSION=x` becomes `--//src/compiler:version=x`.
-  `NOCACHE=1` adds `--nocache_test_results`. CCACHE is not used by Bazel.
+- **The toolchain is downloaded and pinned (plan step 12a).** Bazel compiles
+  and links with clang and lld from LLVM 23.1.5 (`toolchains_llvm` 1.13.0,
+  the archive pinned by sha256 in `MODULE.bazel` and registered there), and
+  `bin/goo` links the LLVM C API of the SAME download
+  (`//third_party/llvm:llvm_c` selects `@llvm_hermetic`, whose 67 static
+  archives come from the downloaded `llvm-config --link-static --libs` over
+  `third_party/llvm/components.txt`). The default build never runs the host
+  `llvm-config`. Still from the host until the sysroot step (12b): libc and
+  its headers, libstdc++, libz, libzstd.
+- **The first fetch is 2 GB.** `LLVM-23.1.5-Linux-X64.tar.xz` is
+  2,014,093,084 bytes and extracts to about 12 GB in Bazel's shared
+  repository contents cache (`~/.cache/bazel/_bazel_$USER/cache/repos`), one
+  copy for each machine. CI keeps it with setup-bazel `repository-cache: true`.
+- `--config=host_cc` is the ONE opt-out, for comparison runs only: the host
+  gcc toolchain and the host `llvm-config` (`@llvm_host`, which reads
+  `GOO_LLVM_CONFIG` or PATH), with its own output directory
+  (`bazel-out/k8-dbg-host_cc`). `BAZEL_CC=host make lexer` selects it.
+- **`CC` does not reach Bazel.** `CC` is the compiler of the Make rules
+  (`lexer-legacy`, `debug`, the coverage build, the unit tests). When a person
+  sets `CC` for make, `tools/bazel_local.sh` adds no flag and prints one note
+  line. Under `BAZEL_CC=host`, `CC=gcc-14` becomes
+  `--repo_env=CC=/usr/bin/gcc-14` (a closed map: `gcc`, `gcc-14`, `clang`;
+  any other `CC` is an error that names it). Other Make variables that reach
+  Bazel: `WERROR=` becomes `--config=nowerror`. `GOO_VERSION=x` becomes
+  `--//src/compiler:version=x`. `NOCACHE=1` adds `--nocache_test_results`.
+  CCACHE is not used by Bazel.
+- **The Make rules use the same LLVM.** The Makefile's default `LLVM_CONFIG`
+  is `build/hermetic/llvm-config`, a link to the downloaded `llvm-config`
+  that `tools/hermetic_llvm_config.sh` makes (with `build/hermetic/clang`)
+  when the link is missing or reports a version that is not `MODULE.bazel`'s
+  `llvm_version`. `make LLVM_CONFIG=<path>` keeps another LLVM for a
+  comparison run; the podman build and the CodeQL job pass their own.
+- The C-fixture probes under Bazel (`needs_cc` in `tools/goo_probe.bzl`)
+  compile with the HOST gcc of `--test_env=CC_PROBE` (`.bazelrc`:
+  `/usr/bin/gcc`; CI: `/usr/bin/gcc-14`), as the Makefile does.
 - The version has ONE source: `src/compiler/version.bzl`. The Makefile reads
   it, Bazel takes it as the default of `//src/compiler:version`, and
   `src/compiler/goo.c` has no fallback literal. `make GOO_VERSION=0.2.0 lexer`
@@ -106,7 +135,14 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   `tools/gen_compile_commands.sh` (so the analyser lanes), `tools/flag_parity.sh`
   and `tools/compiler_differential.sh`. The audit of every script that calls
   `make` is docs/superpowers/plans/2026-11-27-make-callers-audit.md. It is
-  also the rollback path.
+  also the rollback path. For a legacy build that matches the shipped one in
+  the compiler too, use `make CC=build/hermetic/clang lexer-legacy`;
+  `tools/compiler_differential.sh` needs it (with gcc, 5 of 543 fixtures
+  differ in instruction order).
+- `tools/flag_parity.sh` (`flag-parity-probe`) compares within one compiler
+  family: the legacy Make rules against `--config=host_cc` (gcc and gcc), then
+  host_cc against the default clang toolchain (one build system, the flags
+  each toolchain adds by itself in `tools/flag-parity-toolchain-allow.txt`).
 - `make debug` - a GOO_DEBUG compiler in `build/debug/legacy/bin/goo`; it
   does not touch `bin/goo`.
 - `make test` - `test-cli` CLI discipline suite (25 cases). The in-process
@@ -122,9 +158,8 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   legacy rules lose `-Werror` from CFLAGS, and `make lexer` passes
   `--config=nowerror` to Bazel. CFLAGS also carries `-Wpedantic`. CI and
   `verify-core` use the default. A different compiler version may warn where
-  CI's does not (a newer gcc adds warnings; clang 18, the CI clang, is older
-  and warns more, for example `-Wnewline-eof`): build with `make WERROR=` to
-  drop the flag. Three gates build with `WERROR=` inside them because they
+  CI's does not (a newer gcc adds warnings; a clang warns where gcc does not,
+  for example `-Wnewline-eof`): build with `make WERROR=` to drop the flag. Three gates build with `WERROR=` inside them because they
   count or tolerate warnings: `warning-count-probe`, the mutation-teeth
   scripts (`release_decision_teeth.sh`, `escape_teeth.sh`,
   `escape_arm_coverage.sh`) and the gcc analyser lane
@@ -137,8 +172,8 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   A missing tool FAILS the gate: `verify`, `verify-core` and `verify-nightly`
   export `GOO_PROBE_NO_SKIP=1`, which turns every would-be SKIPPED into a FAIL
   (`no-skip-probe` proves it for the 15 gates that once skipped). Required
-  tools: valgrind, clang, go, cmake, bison, python3, llvm-config, cppcheck,
-  clang-tidy.
+  tools: valgrind, clang, go, cmake, bison, python3, cppcheck, clang-tidy.
+  The `llvm-config` is the downloaded one (no host LLVM is needed).
 - `make verify-nightly` - `verify` minus the CompCert pilot: `verify-core` plus
   the podman reproducible-build gates. Run daily by `.github/workflows/nightly.yml`.
 - `make verify` - `verify-core` plus the CompCert bootstrap pilot
