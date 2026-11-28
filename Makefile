@@ -7027,7 +7027,8 @@ probe-teeth-probe:
 #
 # Neither needs bazel: probe_census.sh calls parity.sh --list-make-gates, which
 # returns before list_bazel_tests. Verified with BAZEL=/nonexistent and with
-# bazel off PATH, both identical. The Makefile stays bazel-free.
+# bazel off PATH, both identical. These two gates stay bazel-free; the
+# Makefile as a whole does not, since `make lexer` builds through Bazel.
 .PHONY: census-current-probe targets-current-probe targets-current-selftest
 census-current-probe:
 	@bash tests/probes/census_current.sh

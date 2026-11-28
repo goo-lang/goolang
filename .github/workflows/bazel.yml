@@ -77,8 +77,9 @@ jobs:
       # skips them, and this script had NO Makefile target and NO workflow --
       # it had never run once. One macro generates ~150 probe targets in this
       # phase; if it cannot fail, all 150 pass while asserting nothing. It
-      # cannot live in the Makefile, because it drives bazel and verify-core
-      # is deliberately bazel-free.
+      # drives a nested bazel with its own flags, so it runs here and not in
+      # verify-core. (verify-core is no longer bazel-free: since the flip,
+      # plan Task 8, `make lexer` builds through Bazel.)
       - name: Prove the probe macros can report a failure
         env:
           BAZEL_EXTRA: >-
