@@ -207,6 +207,13 @@ typedef enum {
     // appended per the M10 convention above (Makefile has no header deps).
     AST_FALLTHROUGH_STMT,
 
+    // Union constraints Task 2: Go type-set syntax (spec §5.1). A TYPE_TERM
+    // is `[~]T`; a TYPE_UNION is `t1 | t2 | ...`. Both appear only in a
+    // function type-parameter constraint and in InterfaceTypeNode.type_elems.
+    // Tail-appended per the M10 convention above.
+    AST_TYPE_TERM,
+    AST_TYPE_UNION,
+
     AST_NODE_COUNT
 } ASTNodeType;
 
@@ -336,8 +343,12 @@ typedef struct {
     // so it is freed via the params chain — do not free it separately.
     struct ASTNode* receiver;
     // Generic type parameters (`func F[T, U any](...)`). NULL for ordinary
-    // functions. Linked list of VarDeclNode: names[] = a type-param group's
-    // names, type = the constraint (Tier A: always `any`). Owned by this node.
+    // functions. Linked list of VarDeclNode, one per name, each owning its
+    // copy of the constraint in `type` (type_param_group_new; one VarDecl
+    // holds the whole group only when the constraint cannot be cloned, so
+    // readers loop over names[]). The constraint is a plain type node for
+    // `[T any]` / `[T Stringer]`, an AST_TYPE_TERM for `[T ~int]` and an
+    // AST_TYPE_UNION for `[T int | string]`. Owned by this node.
     struct ASTNode* type_params;
 } FuncDeclNode;
 
@@ -791,10 +802,32 @@ typedef struct {
 // `interface {}`). `methods` is a next-chained list of FuncDeclNode method
 // SIGNATURES — name + params + return_type, with body == NULL. type_from_ast
 // walks them to build the TYPE_INTERFACE method set.
+//
+// `type_elems` (union constraints Task 2) is a next-chained list of the
+// body's type elements: AST_TYPE_UNION and AST_TYPE_TERM nodes, in source
+// order. A lone identifier never lands here: the parser keeps it in
+// `methods` as an embedded-interface member, and the checker decides
+// whether it names an interface (embedding) or not (a one-term element).
 typedef struct {
     ASTNode base;
     struct ASTNode* methods;
+    struct ASTNode* type_elems;
 } InterfaceTypeNode;
+
+// One term of a type set: `T` (tilde == false) or `~T` (tilde == true).
+// `type` is the term's type node, owned by this node.
+typedef struct {
+    ASTNode base;
+    bool tilde;
+    struct ASTNode* type;
+} TypeTermNode;
+
+// A union of two or more terms: `t1 | t2 | ...`. `terms` is a next-chained
+// list of AST_TYPE_TERM nodes, in source order, owned by this node.
+typedef struct {
+    ASTNode base;
+    struct ASTNode* terms;
+} TypeUnionNode;
 
 // A single enum variant. `fields` is a next-chained list of VarDeclNode
 // (same shape as struct fields), or NULL for a payloadless variant.
@@ -1391,6 +1424,8 @@ ConceptDeclNode* ast_concept_decl_new(const char* name, Position pos);
 VarDeclNode* ast_var_decl_new(Position pos);
 EnumTypeNode* ast_enum_type_new(struct ASTNode* variants, Position pos);
 InterfaceTypeNode* ast_interface_type_new(struct ASTNode* methods, Position pos);
+TypeTermNode* ast_type_term_new(bool tilde, struct ASTNode* type, Position pos);
+TypeUnionNode* ast_type_union_new(struct ASTNode* terms, Position pos);
 EnumVariantNode* ast_enum_variant_new(const char* name, struct ASTNode* fields, Position pos);
 IdentifierNode* ast_identifier_new(const char* name, Position pos);
 LiteralNode* ast_literal_new(TokenType type, const char* value, Position pos);

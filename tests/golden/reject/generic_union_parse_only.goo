@@ -1,0 +1,14 @@
+// Task 2 of the union-constraints plan: the parser accepts type-set
+// constraints and interface type elements, and the checker refuses them
+// with a temporary diagnostic until the type sets exist (Task 4).
+package main
+
+type Number interface {
+	~int | ~float64
+}
+
+func double[T int | float64](x T) T { return x + x }
+
+func id[T ~string](x T) T { return x }
+
+func main() {}

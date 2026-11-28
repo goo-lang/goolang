@@ -37,6 +37,8 @@ static const char* ast_node_type_strings[] = {
     [AST_CONTINUE_LABEL_STMT] = "ContinueLabelStmt",
     [AST_GOTO_STMT] = "GotoStmt",
     [AST_FALLTHROUGH_STMT] = "FallthroughStmt",
+    [AST_TYPE_TERM] = "TypeTerm",
+    [AST_TYPE_UNION] = "TypeUnion",
 
     [AST_IDENTIFIER] = "Identifier",
     [AST_LITERAL] = "Literal",
@@ -241,6 +243,18 @@ static void ast_node_free_one(ASTNode* node) {
             ast_node_free(nullable->base_type);
             break;
         }
+        case AST_TYPE_TERM:
+            ast_node_free(((TypeTermNode*)node)->type);
+            break;
+        case AST_TYPE_UNION:
+            ast_node_free(((TypeUnionNode*)node)->terms);
+            break;
+        case AST_INTERFACE_TYPE:
+            // Only the type elements. The method list was never freed here,
+            // and freeing it now is a separate change with its own aliasing
+            // audit (type_from_ast reads the method nodes).
+            ast_node_free(((InterfaceTypeNode*)node)->type_elems);
+            break;
         case AST_TRY_EXPR: {
             TryExprNode* try_expr = (TryExprNode*)node;
             ast_node_free(try_expr->expr);
@@ -729,6 +743,24 @@ ASTNode* ast_type_clone(const ASTNode* node) {
             c->value_type = ast_type_clone(s->value_type);
             c->error_type = ast_type_clone(s->error_type);
             return (ASTNode*)c;
+        }
+        case AST_TYPE_TERM: {
+            // A grouped type-parameter list `[A, B ~int]` gives each name its
+            // own copy of the constraint (reinterpret-style expansion).
+            const TypeTermNode* s = (const TypeTermNode*)node;
+            ASTNode* inner = ast_type_clone(s->type);
+            if (!inner) return NULL;
+            return (ASTNode*)ast_type_term_new(s->tilde, inner, node->pos);
+        }
+        case AST_TYPE_UNION: {
+            const TypeUnionNode* s = (const TypeUnionNode*)node;
+            ASTNode* terms = NULL;
+            for (const ASTNode* t = s->terms; t; t = t->next) {
+                ASTNode* c = ast_type_clone(t);
+                if (!c) { ast_node_free(terms); return NULL; }
+                if (terms) ast_add_child(terms, c); else terms = c;
+            }
+            return (ASTNode*)ast_type_union_new(terms, node->pos);
         }
         default:
             return NULL;

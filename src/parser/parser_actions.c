@@ -67,6 +67,80 @@ void reinterpret_grouped_names(ASTNode* list) {
     }
 }
 
+ASTNode* type_param_group_new(ASTNode* names, ASTNode* constraint) {
+    size_t count = 0;
+    VarDeclNode* last = NULL;
+    for (ASTNode* n = names; n; n = n->next) { count++; last = (VarDeclNode*)n; }
+    // The func_params path stamped the last name when the whole group
+    // reduced, so restamp it here: a one-name group keeps its old position.
+    last->base.pos = get_current_position();
+
+    // Clone first, so that a failure leaves nothing half-built.
+    ASTNode** types = (ASTNode**)xcalloc(count, sizeof(ASTNode*));
+    bool cloned = true;
+    for (size_t i = 0; i + 1 < count; i++) {
+        types[i] = ast_type_clone(constraint);
+        if (!types[i]) { cloned = false; break; }
+    }
+    if (cloned) {
+        types[count - 1] = constraint;
+        size_t i = 0;
+        for (ASTNode* n = names; n; n = n->next) ((VarDeclNode*)n)->type = types[i++];
+        free(types);
+        return names;
+    }
+
+    // An unclonable constraint (an interface or struct literal): one VarDecl
+    // holds every name and owns the one constraint.
+    for (size_t i = 0; i < count; i++) ast_node_free(types[i]);
+    free(types);
+    char** all = (char**)xmalloc(sizeof(char*) * count);
+    size_t i = 0;
+    for (ASTNode* n = names; n; n = n->next) {
+        VarDeclNode* vd = (VarDeclNode*)n;
+        all[i++] = vd->names[0];
+        vd->names[0] = NULL;   // moved into `all`
+    }
+    VarDeclNode* group = ast_var_decl_new(last->base.pos);
+    group->names = all;
+    group->name_count = count;
+    group->type = constraint;
+    ast_node_free(names);
+    return (ASTNode*)group;
+}
+
+ASTNode* basic_type_from_ident(ASTNode* ident) {
+    IdentifierNode* id = (IdentifierNode*)ident;
+    BasicTypeNode* basic = (BasicTypeNode*)xcalloc(1, sizeof(BasicTypeNode));
+    basic->base.type = AST_BASIC_TYPE;
+    basic->base.pos = ident->pos;
+    basic->name = xstrdup(id->name);
+    basic->package = NULL;
+    ast_node_free(ident);
+    return (ASTNode*)basic;
+}
+
+ASTNode* interface_type_from_members(ASTNode* members, ASTNode* last_elem, Position pos) {
+    ASTNode* methods = NULL;
+    ASTNode* elems = NULL;
+    ASTNode* n = members;
+    while (n) {
+        ASTNode* next = n->next;
+        // Unlink first: ast_add_child appends the node's whole next chain.
+        n->next = NULL;
+        n->tail = NULL;
+        ASTNode** list = (n->type == AST_TYPE_TERM || n->type == AST_TYPE_UNION) ? &elems : &methods;
+        if (*list) ast_add_child(*list, n); else *list = n;
+        n = next;
+    }
+    if (last_elem) {
+        if (elems) ast_add_child(elems, last_elem); else elems = last_elem;
+    }
+    InterfaceTypeNode* iface = ast_interface_type_new(methods, pos);
+    iface->type_elems = elems;
+    return (ASTNode*)iface;
+}
+
 // F4: correct deep-copy of a constant-expression node. Deliberately NOT
 // ast_node_copy(): that helper allocates only sizeof(ASTNode) and then writes
 // derived-struct fields past the allocation (a latent heap overflow), so it

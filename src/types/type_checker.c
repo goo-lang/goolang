@@ -5727,10 +5727,29 @@ static int struct_is_comparable_key(Type* t, const char** why) {
     return 1;
 }
 
+// Union constraints Task 2: TEMPORARY. The parser accepts type-set syntax
+// (`~T`, `t1 | t2`, an interface type element) before the checker can build
+// type sets, so refuse it here, at the first term, rather than let an
+// interface with elements pass as an empty one. Task 4 builds the type sets
+// and deletes this helper and its one call in type_from_ast.
+static bool refuse_type_set(TypeChecker* checker, const ASTNode* node) {
+    const ASTNode* at = NULL;
+    if (node->type == AST_TYPE_TERM || node->type == AST_TYPE_UNION)
+        at = node;
+    else if (node->type == AST_INTERFACE_TYPE)
+        at = ((const InterfaceTypeNode*)node)->type_elems;
+    if (!at) return false;
+    if (at->type == AST_TYPE_UNION && ((const TypeUnionNode*)at)->terms)
+        at = ((const TypeUnionNode*)at)->terms;
+    type_error(checker, at->pos, "type sets are not supported yet");
+    return true;
+}
+
 // Helper function to convert AST type nodes to Type structures
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
-    
+    if (refuse_type_set(checker, type_node)) return NULL;
+
     switch (type_node->type) {
         case AST_IDENTIFIER: {
             // Handle type identifiers (for make_chan, etc.)

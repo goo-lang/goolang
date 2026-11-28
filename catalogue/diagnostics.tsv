@@ -321,6 +321,7 @@ c904ac47	type_checker.c	switch on %s %s-typed value is not supported (v1 limitat
 fae6bbfe	type_checker.c	too many labels in one function (max 64)
 0fab7095	type_checker.c	type constraint must be an interface
 37c6aa28	type_checker.c	type parameter %s is never used in a parameter; cannot be inferred
+e2fe4789	type_checker.c	type sets are not supported yet
 1e3a8e86	type_checker.c	undeclared embedded interface '%s'
 0de1c716	type_checker.c	undefined label '%s'
 08b99946	type_checker.c	used as value

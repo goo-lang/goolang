@@ -1262,6 +1262,23 @@ InterfaceTypeNode* ast_interface_type_new(ASTNode* methods, Position pos) {
     return n;
 }
 
+TypeTermNode* ast_type_term_new(bool tilde, ASTNode* type, Position pos) {
+    TypeTermNode* n = (TypeTermNode*)xcalloc(1, sizeof(TypeTermNode));
+    n->base.type = AST_TYPE_TERM;
+    n->base.pos = pos;
+    n->tilde = tilde;
+    n->type = type;
+    return n;
+}
+
+TypeUnionNode* ast_type_union_new(ASTNode* terms, Position pos) {
+    TypeUnionNode* n = (TypeUnionNode*)xcalloc(1, sizeof(TypeUnionNode));
+    n->base.type = AST_TYPE_UNION;
+    n->base.pos = pos;
+    n->terms = terms;
+    return n;
+}
+
 EnumVariantNode* ast_enum_variant_new(const char* name, ASTNode* fields, Position pos) {
     EnumVariantNode* n = (EnumVariantNode*)xcalloc(1, sizeof(EnumVariantNode));
     if (!n) return NULL;

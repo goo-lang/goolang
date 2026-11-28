@@ -329,6 +329,7 @@ static const char* const ast_kind_names[] = {
     "AST_KEYED_ELEMENT", "AST_FUNC_LIT", "AST_SLICE_CONVERSION", "AST_TYPE_ASSERT",
     "AST_TYPE_SWITCH", "AST_TYPE_CASE", "AST_ARENA_BLOCK", "AST_LABEL_STMT",
     "AST_BREAK_LABEL_STMT", "AST_CONTINUE_LABEL_STMT", "AST_GOTO_STMT", "AST_FALLTHROUGH_STMT",
+    "AST_TYPE_TERM", "AST_TYPE_UNION",
 };
 static_assert(sizeof(ast_kind_names) / sizeof(ast_kind_names[0]) == AST_NODE_COUNT,
               "ast_kind_names must list every ASTNodeType in enum order");
@@ -772,7 +773,15 @@ static void emit_node(JsonW* w, ASTNode* n) {
             begin_node(w, n, "FUNC_TYPE"); emit_list(w, "params", t->params); emit_child(w, "return_type", t->return_type); jw_end_object(w); break;
         }
         case AST_INTERFACE_TYPE: {
-            begin_node(w, n, "INTERFACE_TYPE"); emit_list(w, "methods", ((InterfaceTypeNode*)n)->methods); jw_end_object(w); break;
+            InterfaceTypeNode* t = (InterfaceTypeNode*)n;
+            begin_node(w, n, "INTERFACE_TYPE"); emit_list(w, "methods", t->methods); emit_list(w, "type_elems", t->type_elems); jw_end_object(w); break;
+        }
+        case AST_TYPE_TERM: {
+            TypeTermNode* t = (TypeTermNode*)n;
+            begin_node(w, n, "TYPE_TERM"); emit_bool(w, "tilde", t->tilde); emit_child(w, "term_type", t->type); jw_end_object(w); break;
+        }
+        case AST_TYPE_UNION: {
+            begin_node(w, n, "TYPE_UNION"); emit_list(w, "terms", ((TypeUnionNode*)n)->terms); jw_end_object(w); break;
         }
         case AST_STRUCT_TYPE: {
             StructTypeNode* t = (StructTypeNode*)n;

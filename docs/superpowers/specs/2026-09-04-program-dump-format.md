@@ -265,7 +265,7 @@ unhandled `ASTNodeType` aborts (Invariant 3).
 | `MAP_TYPE` | `key_type` (child), `value_type` (child) |
 | `CHAN_TYPE` | `element_type` (child), `pattern` (str, one of `CHAN_PATTERN_BASIC`/`_PUB`/`_SUB`/`_REQ`/`_REP`/`_PUSH`/`_PULL`), `endpoint` (str or null) |
 | `FUNC_TYPE` | `params` (list), `return_type` (child) |
-| `INTERFACE_TYPE` | `methods` (list) |
+| `INTERFACE_TYPE` | `methods` (list — method signatures and embedded names), `type_elems` (list — the body's `TYPE_UNION` and `TYPE_TERM` elements, in source order; `[]` when the body has none) |
 | `STRUCT_TYPE` | `fields` (list), `is_result_tuple` (bool) |
 | `ENUM_TYPE` | `variants` (list) |
 | `ENUM_VARIANT` | `name` (str), `fields` (list) |
@@ -274,6 +274,14 @@ unhandled `ASTNodeType` aborts (Invariant 3).
 | `UNSAFE_PTR_TYPE` | `element_type` (child) |
 | `ERROR_UNION_TYPE` | `value_type` (child), `error_type` (child, null for a bare `!T`) |
 | `NULLABLE_TYPE` | `base_type` (child) |
+| `TYPE_TERM` | `tilde` (bool — true for `~T`), `term_type` (child — the C field is `type`, renamed in the dump because `"type"` is the typed-stage type id, the same reason `VAR_DECL` writes `decl_type`) |
+| `TYPE_UNION` | `terms` (list of `TYPE_TERM`, two or more, in source order) |
+
+`TYPE_TERM` and `TYPE_UNION` appear only as a type-parameter constraint (the
+`decl_type` of a `type_params` entry) and in an interface's `type_elems`. A
+one-term constraint without `~` (`[T any]`, `[T Stringer]`) stays the plain
+type node. A lone bare identifier in an interface body stays in `methods` as an
+embedded name; the checker decides whether it names an interface.
 
 ### Patterns
 

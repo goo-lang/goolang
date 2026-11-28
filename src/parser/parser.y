@@ -226,7 +226,10 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %type <node> func_type pointer_type reference_type unsafe_ptr_type
 %type <node> struct_type struct_field_list struct_field field_name_tail
 %type <node> enum_type enum_variant_list enum_variant
-%type <node> interface_type interface_method_list interface_member interface_method
+%type <node> interface_type interface_method interface_open_list interface_closed_list
+%type <node> interface_type_elem interface_union interface_lead_term interface_type_lit
+%type <node> func_type_params type_param_group type_param_names
+%type <node> type_constraint type_union type_term qualified_type_name
 %type <node> slice_lit
 %type <node> map_lit map_entry_list map_entry
 %type <node> struct_lit struct_lit_inits struct_lit_init
@@ -469,10 +472,9 @@ func_decl:
         ast_node_free($2);
         $$ = (ASTNode*)func;
     }
-    | FUNC identifier LBRACKET func_params RBRACKET LPAREN RPAREN block {
+    | FUNC identifier LBRACKET func_type_params RBRACKET LPAREN RPAREN block {
         IdentifierNode* ident = (IdentifierNode*)$2;
         FuncDeclNode* func = ast_func_decl_new(ident->name, ident->base.pos);
-        reinterpret_grouped_names($4);
         func->type_params = $4;
         func->body = $8;
         func->params = NULL;
@@ -480,10 +482,9 @@ func_decl:
         ast_node_free($2);
         $$ = (ASTNode*)func;
     }
-    | FUNC identifier LBRACKET func_params RBRACKET LPAREN func_params RPAREN block {
+    | FUNC identifier LBRACKET func_type_params RBRACKET LPAREN func_params RPAREN block {
         IdentifierNode* ident = (IdentifierNode*)$2;
         FuncDeclNode* func = ast_func_decl_new(ident->name, ident->base.pos);
-        reinterpret_grouped_names($4);
         func->type_params = $4;
         reinterpret_grouped_names($7);
         func->params = $7;
@@ -492,10 +493,9 @@ func_decl:
         ast_node_free($2);
         $$ = (ASTNode*)func;
     }
-    | FUNC identifier LBRACKET func_params RBRACKET LPAREN RPAREN func_result block {
+    | FUNC identifier LBRACKET func_type_params RBRACKET LPAREN RPAREN func_result block {
         IdentifierNode* ident = (IdentifierNode*)$2;
         FuncDeclNode* func = ast_func_decl_new(ident->name, ident->base.pos);
-        reinterpret_grouped_names($4);
         func->type_params = $4;
         func->body = $9;
         func->params = NULL;
@@ -503,10 +503,9 @@ func_decl:
         ast_node_free($2);
         $$ = (ASTNode*)func;
     }
-    | FUNC identifier LBRACKET func_params RBRACKET LPAREN func_params RPAREN func_result block {
+    | FUNC identifier LBRACKET func_type_params RBRACKET LPAREN func_params RPAREN func_result block {
         IdentifierNode* ident = (IdentifierNode*)$2;
         FuncDeclNode* func = ast_func_decl_new(ident->name, ident->base.pos);
-        reinterpret_grouped_names($4);
         func->type_params = $4;
         reinterpret_grouped_names($7);
         func->params = $7;
@@ -666,6 +665,70 @@ func_params:
     | func_params COMMA func_param {
         ast_add_child($1, $3);
         $$ = $1;
+    }
+    ;
+
+// Function type parameters (union constraints Task 2, spec §5.1). A group is
+// Go's `IdentifierList Constraint`, so `[A, B any]` and `[K comparable, V any]`
+// parse here and not through func_params: `|` and `~` stay illegal in an
+// ordinary parameter list. type_param_group_new expands a group into one
+// VarDecl per name, the shape the func_params path gave before.
+func_type_params:
+    type_param_group { $$ = $1; }
+    | func_type_params COMMA type_param_group {
+        ast_add_child($1, $3);
+        $$ = $1;
+    }
+    ;
+
+type_param_group:
+    type_param_names type_constraint {
+        $$ = type_param_group_new($1, $2);
+    }
+    ;
+
+// One VarDecl per name, stamped by func_param_new as the func_params path
+// stamped it. type_param_group_new restamps the last name, so a one-name
+// group keeps its old position exactly. An earlier name of a multi-name group
+// (`A` in `[A, B any]`) reduces one token sooner, so its lookahead-offset
+// position moves back by the comma. No checker message reads it.
+type_param_names:
+    identifier { $$ = func_param_new($1, NULL, 0, 0); }
+    | type_param_names COMMA identifier {
+        ast_add_child($1, func_param_new($3, NULL, 0, 0));
+        $$ = $1;
+    }
+    ;
+
+// A one-term constraint without `~` stays the plain type node, so `[T any]`
+// and `[T Stringer]` keep their AST. `~T` is a TYPE_TERM, and `t1 | t2` is a
+// TYPE_UNION. After a complete `type`, BIT_OR selects the union arm and
+// COMMA/RBRACKET end the constraint, so the arms do not compete.
+type_constraint:
+    type { $$ = $1; }
+    | BIT_NOT type {
+        $$ = (ASTNode*)ast_type_term_new(true, $2, POS(@$));
+    }
+    | type_union { $$ = $1; }
+    ;
+
+type_union:
+    type_term BIT_OR type_term {
+        ast_add_child($1, $3);
+        $$ = (ASTNode*)ast_type_union_new($1, POS(@$));
+    }
+    | type_union BIT_OR type_term {
+        ast_add_child(((TypeUnionNode*)$1)->terms, $3);
+        $$ = $1;
+    }
+    ;
+
+type_term:
+    type {
+        $$ = (ASTNode*)ast_type_term_new(false, $1, POS(@$));
+    }
+    | BIT_NOT type {
+        $$ = (ASTNode*)ast_type_term_new(true, $2, POS(@$));
     }
     ;
 
@@ -2429,23 +2492,24 @@ enum_variant:
 // signature with body == NULL; type_from_ast (P4-2) walks them into the
 // TYPE_INTERFACE method set.
 interface_type:
-    INTERFACE LBRACE interface_method_list RBRACE {
-        $$ = (ASTNode*)ast_interface_type_new($3, POS(@$));
-    }
-    | INTERFACE LBRACE RBRACE {
+    INTERFACE LBRACE RBRACE {
         $$ = (ASTNode*)ast_interface_type_new(NULL, POS(@$));
     }
-    ;
-
-interface_method_list:
-    interface_member { $$ = $1; }
-    | interface_method_list interface_member {
-        ast_add_child($1, $2);
-        $$ = $1;
+    | INTERFACE LBRACE interface_open_list RBRACE {
+        $$ = interface_type_from_members($3, NULL, POS(@$));
+    }
+    | INTERFACE LBRACE interface_closed_list RBRACE {
+        $$ = interface_type_from_members($3, NULL, POS(@$));
+    }
+    | INTERFACE LBRACE interface_type_elem RBRACE {
+        $$ = interface_type_from_members(NULL, $3, POS(@$));
+    }
+    | INTERFACE LBRACE interface_closed_list interface_type_elem RBRACE {
+        $$ = interface_type_from_members($3, $4, POS(@$));
     }
     ;
 
-// Wraps an interface_method with an optional trailing ';' — explicit or
+// A method takes an optional trailing ';' — explicit or
 // ASI-inserted (lexer.c asi_ctx, interface-body-scoped ASI mirroring the
 // struct-body pilot). Needed because bare juxtaposition alone is ambiguous
 // after a void method: `Inc()` followed by an identifier is grammatically
@@ -2463,9 +2527,87 @@ interface_method_list:
 // IDENTIFIER lookahead can't distinguish "more list to come" from "trailing
 // terminator" without merging lookahead sets across the two rules) — not
 // adopted.
-interface_member:
+//
+// Union constraints Task 2: a type element (`~int | ~float64`, `[]byte`) may
+// start the body or follow a member that ends in ';', and nowhere else. The
+// two list nonterminals carry that rule: interface_open_list ends in a member
+// with no ';', interface_closed_list ends in ';'. Go needs a ';' between
+// elements too, so no Go program is refused. The rule keeps every type-start
+// token out of the lookahead after an unterminated method, where func_result
+// would otherwise compete for it (workarounds.md §6). A one-line body still
+// takes a final element with no ';' before the '}'.
+interface_open_list:
     interface_method { $$ = $1; }
-    | interface_method SEMICOLON { $$ = $1; }
+    | interface_open_list interface_method {
+        ast_add_child($1, $2);
+        $$ = $1;
+    }
+    | interface_closed_list interface_method {
+        ast_add_child($1, $2);
+        $$ = $1;
+    }
+    ;
+
+interface_closed_list:
+    interface_open_list SEMICOLON { $$ = $1; }
+    | interface_type_elem SEMICOLON { $$ = $1; }
+    | interface_closed_list interface_type_elem SEMICOLON {
+        ast_add_child($1, $2);
+        $$ = $1;
+    }
+    ;
+
+// A type element. A lone identifier is NOT one here: it stays the embedded
+// form in interface_method, and the checker decides what it names. So the
+// first term of a union may be a bare identifier only when BIT_OR follows it.
+interface_type_elem:
+    interface_lead_term { $$ = $1; }
+    | interface_union { $$ = $1; }
+    ;
+
+interface_union:
+    identifier BIT_OR type_term {
+        ASTNode* first = (ASTNode*)ast_type_term_new(false, basic_type_from_ident($1), POS(@1));
+        ast_add_child(first, $3);
+        $$ = (ASTNode*)ast_type_union_new(first, POS(@$));
+    }
+    | interface_lead_term BIT_OR type_term {
+        ast_add_child($1, $3);
+        $$ = (ASTNode*)ast_type_union_new($1, POS(@$));
+    }
+    | interface_union BIT_OR type_term {
+        ast_add_child(((TypeUnionNode*)$1)->terms, $3);
+        $$ = $1;
+    }
+    ;
+
+// A term that may stand alone in an interface body: any type except a bare
+// identifier, with or without `~`.
+interface_lead_term:
+    BIT_NOT type {
+        $$ = (ASTNode*)ast_type_term_new(true, $2, POS(@$));
+    }
+    | interface_type_lit {
+        $$ = (ASTNode*)ast_type_term_new(false, $1, POS(@$));
+    }
+    ;
+
+// The `type` alternatives minus the bare identifier of type_name.
+interface_type_lit:
+    qualified_type_name { $$ = $1; }
+    | array_type { $$ = $1; }
+    | slice_type { $$ = $1; }
+    | map_type { $$ = $1; }
+    | chan_type { $$ = $1; }
+    | func_type { $$ = $1; }
+    | pointer_type { $$ = $1; }
+    | reference_type { $$ = $1; }
+    | unsafe_ptr_type { $$ = $1; }
+    | error_union_type { $$ = $1; }
+    | nullable_type { $$ = $1; }
+    | struct_type { $$ = $1; }
+    | enum_type { $$ = $1; }
+    | interface_type { $$ = $1; }
     ;
 
 // A method signature: `Name`, `Name() ret`, `Name(params)`, `Name(params) ret`.
@@ -2774,12 +2916,18 @@ type_name:
         ast_node_free($1);
         $$ = (ASTNode*)basic;
     }
-    // P4.2/B1: qualified type name `pkg.Type` (var/param/return/field/elem
-    // positions only — NOT composite literals, see the LBRACE_BODY scope
-    // cut in the goo-grammar skill / P4 sub-B design doc rider B4).
-    // Grammar-only: the checker (type_from_ast's AST_BASIC_TYPE arm)
-    // resolves `package` against the imported package's exports scope.
-    | identifier DOT identifier {
+    | qualified_type_name { $$ = $1; }
+    ;
+
+// P4.2/B1: qualified type name `pkg.Type` (var/param/return/field/elem
+// positions only — NOT composite literals, see the LBRACE_BODY scope
+// cut in the goo-grammar skill / P4 sub-B design doc rider B4).
+// Grammar-only: the checker (type_from_ast's AST_BASIC_TYPE arm)
+// resolves `package` against the imported package's exports scope.
+// Its own nonterminal so interface_type_lit can take it without the bare
+// identifier arm (union constraints Task 2).
+qualified_type_name:
+    identifier DOT identifier {
         BasicTypeNode* basic = (BasicTypeNode*)malloc(sizeof(BasicTypeNode));
         basic->base.type = AST_BASIC_TYPE;
         basic->base.pos = POS(@$);

@@ -76,6 +76,26 @@ TokenType bison_token_to_token_type(int bison_token);
 // parameter/result list. Shared by func params and results.
 void reinterpret_grouped_names(ASTNode* list);
 
+// Union constraints Task 2 ------------------------------------------------
+
+// type_param_group: `names` is a next-chained list of one-name VarDeclNodes
+// with no type (func_param_new(ident, NULL, 0, 0)), and `constraint` the
+// group's shared constraint. Fills in each `type`: the last name owns
+// `constraint` and each earlier name owns a clone, the shape
+// reinterpret_grouped_names gave the func_params path. If the constraint
+// cannot be cloned, returns ONE VarDeclNode that holds every name.
+ASTNode* type_param_group_new(ASTNode* names, ASTNode* constraint);
+
+// A BasicTypeNode for a bare identifier (the type_name arm), for the first
+// term of an interface union `int | string`. Frees `ident`.
+ASTNode* basic_type_from_ident(ASTNode* ident);
+
+// interface_type: splits a next-chained member list into the method list
+// (FuncDeclNode signatures and embedded identifiers) and the type_elems list
+// (AST_TYPE_TERM / AST_TYPE_UNION). `last_elem` is a final type element with
+// no trailing ';', or NULL.
+ASTNode* interface_type_from_members(ASTNode* members, ASTNode* last_elem, Position pos);
+
 // F4 grouped-const desugaring -----------------------------------------------
 //   clone_const_value   — correct deep-copy of a const-expr node (NOT
 //                         ast_node_copy, which under-allocates derived
