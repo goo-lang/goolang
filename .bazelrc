@@ -219,6 +219,13 @@ common:ci --lockfile_mode=error
 # job `bazel test (hermetic sandbox)`, which is not a required check.
 # ---------------------------------------------------------------------------
 build:hermetic --experimental_use_hermetic_linux_sandbox
+# Name the strategy. Without it, a host where linux-sandbox cannot start
+# (Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor) runs
+# every action in processwrapper-sandbox, which has no hermetic mode, and
+# Bazel prints no error: PR 398's CI ran the teeth target that way and all
+# three escapes read the real Makefile (2026-11-29). With the strategy named,
+# such a host fails the build instead of passing without the isolation.
+build:hermetic --spawn_strategy=linux-sandbox
 build:hermetic --sandbox_add_mount_pair=/usr
 build:hermetic --sandbox_add_mount_pair=/bin
 build:hermetic --sandbox_add_mount_pair=/lib64
