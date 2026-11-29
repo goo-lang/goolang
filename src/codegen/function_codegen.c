@@ -3243,9 +3243,11 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                 if (type_is_float(ct)) {
                     GOO_ASSERT(LLVMGetTypeKind(lt) == LLVMFloatTypeKind ||
                                LLVMGetTypeKind(lt) == LLVMDoubleTypeKind);
-                    int as_signed = folded <= 9223372036854775807ULL ||
-                                    is_negated_int_const_expr(const_decl->values);
-                    double rv = as_signed ? (double)(int64_t)folded : (double)folded;
+                    double rv = (double)folded;
+                    if (folded <= 9223372036854775807ULL ||
+                        is_negated_int_const_expr(const_decl->values)) {
+                        rv = (double)(int64_t)folded;
+                    }
                     cv = LLVMConstReal(lt, rv);
                 } else {
                     cv = LLVMConstInt(lt, (unsigned long long)(uint64_t)folded,
