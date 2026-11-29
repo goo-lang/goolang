@@ -343,6 +343,12 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
             if (!var || !var->has_const_int_value) {
                 return false;
             }
+            // A float-typed const caches its integer-valued initializer
+            // (`const x float64 = 5`), but `x / 2` is float division
+            // (2.5), never the integer division this folder performs.
+            if (var->type && type_is_float(var->type)) {
+                return false;
+            }
             *out = ci_make(var->const_int_value, var->const_int_sign);
             return true;
         }
