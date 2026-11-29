@@ -4954,7 +4954,9 @@ int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
     if (!checker || !expr || !target || !type_is_integer(target)) return 0;
     if (goo_expr_references_comptime_param(checker, expr)) return 0;
     GooConstInt folded;
-    if (!goo_fold_const_int_signed(checker, expr, &folded)) return 0;
+    if (!goo_fold_const_int_signed(checker, expr, &folded)) {
+        return 0;
+    }
     const uint64_t raw = folded.bits;
 
     int negated, bare_literal;
@@ -4979,7 +4981,9 @@ int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
     }
     // The folded sign is exact, so it beats the AST-shape guess: `3 - 10`
     // and `-7 / 2` are negative though neither is a top-level unary minus.
-    if (folded.sign == GOO_CONST_NEG) negated = 1;
+    if (folded.sign == GOO_CONST_NEG) {
+        negated = 1;
+    }
 
     if (!int_const_fits_expected(raw, target, negated, bare_literal)) {
         type_error(checker, expr->pos, "constant %lld overflows %s",
