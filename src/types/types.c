@@ -949,43 +949,76 @@ int type_is_error_result_tuple(const Type* type) {
            type_is_error(type->data.struct_type.fields[1].type);
 }
 
-// Can a value comparator (`==`) be synthesized for this STRUCT? True iff
-// EVERY declared field is a comparator-safe kind: string, a scalar
-// (integer/uint/bool/char), a float, a pointer, or a nested struct that is
-// itself value-comparable. A slice/map/func/interface field is never
-// comparable in Go; an ARRAY field is Go-comparable in principle but v1's
-// comparator (codegen_get_or_emit_struct_key_eq) has no per-element loop, so
-// it is treated as not-yet-comparable here too — keeping this predicate in
-// exact lockstep with what that comparator can actually lower. Returns 0 for
-// a non-struct.
+// Why can a value of type `t` not be compared with `==`? Returns NULL when
+// `t` is comparable by the value comparator (codegen_get_or_emit_struct_key_eq).
+// Otherwise returns the offending leaf type, and sets `*unsupported` to 1 when
+// Go accepts that type but the v1 comparator cannot lower it (an interface:
+// its dynamic comparison needs the runtime descriptor hop, and a panic on an
+// uncomparable dynamic type). A slice, map or func is never comparable in Go,
+// so `*unsupported` stays 0 for those.
 //
-// Two callers, one truth: (1) the checker's static `==` gate
-// (type_check_comparison_op) rejects a non-comparable struct comparison with
-// a positioned Go-parity diagnostic instead of letting it reach codegen; (2)
-// codegen's per-type equality synthesis (codegen_get_or_emit_type_eq) routes
-// a NON-comparable boxed struct to the runtime uncomparable-panic stub rather
-// than emitting an illegal icmp over an aggregate field. The map-key path has
-// its own sibling predicate (struct_is_comparable_key, type_checker.c) that
-// additionally distinguishes the array-deferral diagnostic; the two agree on
-// the accept/reject boundary for every non-array field.
-int type_struct_fields_comparable(const Type* type) {
-    if (!type || type->kind != TYPE_STRUCT) return 0;
-    for (size_t i = 0; i < type->data.struct_type.field_count; i++) {
-        Type* f = type->data.struct_type.fields[i].type;
-        if (!f) return 0;
-        switch (f->kind) {
-            case TYPE_STRING: case TYPE_BOOL: case TYPE_CHAR:
-            case TYPE_FLOAT32: case TYPE_FLOAT64: case TYPE_POINTER:
-                break;
-            case TYPE_STRUCT:
-                if (!type_struct_fields_comparable(f)) return 0;
-                break;
-            default:
-                if (type_is_integer(f)) break;
-                return 0;  // slice/map/func/interface/array/... not v1-comparable
-        }
+// Comparable kinds: string, bool, char, integers, floats, pointers, channels,
+// an array of a comparable element, and a struct whose fields are all
+// comparable. A BLANK `_` field still has to be comparable (Go checks the
+// field type), although the comparator then skips it.
+static const Type* type_uncomparable_part(const Type* t, int* unsupported) {
+    if (!t) {
+        return t;
     }
-    return 1;
+    switch (t->kind) {
+        case TYPE_STRING: case TYPE_BOOL: case TYPE_CHAR:
+        case TYPE_FLOAT32: case TYPE_FLOAT64:
+        case TYPE_POINTER: case TYPE_CHANNEL:
+            return NULL;
+        case TYPE_ARRAY:
+            return type_uncomparable_part(t->data.array.element_type, unsupported);
+        case TYPE_STRUCT:
+            for (size_t i = 0; i < t->data.struct_type.field_count; i++) {
+                const Type* bad = type_uncomparable_part(t->data.struct_type.fields[i].type, unsupported);
+                if (bad) {
+                    return bad;
+                }
+            }
+            return NULL;
+        case TYPE_INTERFACE:
+            *unsupported = 1;
+            return t;
+        default:
+            return type_is_integer(t) ? NULL : t;
+    }
+}
+
+const Type* type_struct_uncomparable_field(const Type* type, int* unsupported) {
+    int dummy = 0;
+    if (!unsupported) {
+        unsupported = &dummy;
+    }
+    *unsupported = 0;
+    if (!type || type->kind != TYPE_STRUCT) {
+        return type;
+    }
+    return type_uncomparable_part(type, unsupported);
+}
+
+// Can a value comparator (`==`) be synthesized for this STRUCT? True iff
+// type_struct_uncomparable_field finds nothing: every field (nested struct and
+// array element included) is comparator-safe. A slice/map/func/interface
+// field is false. Returns 0 for a non-struct.
+//
+// Callers: (1) codegen's per-type equality synthesis
+// (codegen_get_or_emit_type_eq) routes a NON-comparable boxed struct to the
+// runtime uncomparable-panic stub rather than emitting an illegal icmp over
+// an aggregate field; (2) the switch-tag wall (type_checker.c). The static
+// `==` gate (type_check_comparison_op) calls type_struct_uncomparable_field
+// directly, because it needs the offending type for its message. The map-key
+// path has its own predicate (struct_is_comparable_key, type_checker.c) that
+// still defers an array field.
+int type_struct_fields_comparable(const Type* type) {
+    if (!type || type->kind != TYPE_STRUCT) {
+        return 0;
+    }
+    int unsupported = 0;
+    return type_struct_uncomparable_field(type, &unsupported) == NULL;
 }
 
 // Method name mangling: `func (T) m()` is lowered to an ordinary function
