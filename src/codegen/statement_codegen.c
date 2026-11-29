@@ -3,6 +3,7 @@
 #include "types.h"
 #include "comptime.h"
 #include "value_scope.h"
+#include "goo_assert.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -426,16 +427,25 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             //
             // THE SELF-APPEND GUARD IS NOT OPTIONAL, and it is the SAME
             // predicate, not a second copy. `a, b = append(a, x), y` is not a
-            // rebind: the result keeps a's elements, so releasing what the slot
-            // holds would free elements the result still holds. The replaced
-            // array is not released either -- see the single-assign arm for
-            // why RELEASE_OK cannot prove it unshared. Reimplementing the test here would
+            // rebind: the result keeps a's elements, so a release-before-store
+            // would free elements the new array still holds. Only the replaced
+            // array goes, and only when the append moved it -- the same helper
+            // the single-assign arm calls. Reimplementing the test here would
             // give two rules that must agree while different code maintains
             // them -- the shape that already cost this branch a use-after-free
             // in #284.
-            if (!(t->type == AST_IDENTIFIER && rnodes[i] &&
-                  release_decision_is_self_append(((IdentifierNode*)t)->name,
-                                                  rnodes[i]))) {
+            //
+            // THIS IS PASS 2, so every rvalue is already in hand. In
+            // `a, b = append(a, x), a` the second rvalue holds a's OLD header,
+            // and b keeps it after the free. Condition 7 is what refuses that
+            // shape (b's recorded value names a), so `a` has no approved slot
+            // here and the call below emits nothing. Release-decision row 84.
+            if (t->type == AST_IDENTIFIER && rnodes[i] &&
+                release_decision_is_self_append(((IdentifierNode*)t)->name,
+                                                rnodes[i])) {
+                codegen_arc_release_replaced_buffer(codegen, target->llvm_value, sval,
+                                                    ((IdentifierNode*)t)->name);
+            } else {
                 codegen_arc_release_before_store(codegen, target->llvm_value);
             }
             // Do NOT free `target`: for an identifier it aliases the live
@@ -798,6 +808,16 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     // the leak is a separate follow-up).
     size_t pre_block_vt_size = vscope_enter(codegen);
 
+    // The checker scope needs the same block boundary as the value table.
+    // Codegen mirrors each local into checker->current_scope so a later
+    // type_check_call_expr re-check of `f()` can resolve `f`. Without a
+    // scope of its own, a sibling block's second `f := ...` hit a duplicate
+    // in the shared scope, was dropped, and the re-check resolved `f` to the
+    // FIRST block's variable (wrong result type, then a crash in LLVM).
+    const Scope* block_parent_scope = checker->current_scope;
+    scope_push(checker);
+
+    int ok = 1;
     ASTNode* current = block->statements;
     while (current) {
         // Skip emission once the current block already has a terminator (e.g.
@@ -806,14 +826,17 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
         if (LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
             break;
         if (!codegen_generate_statement(codegen, checker, current)) {
-            return 0;
+            ok = 0;
+            break;
         }
         current = current->next;
     }
 
-    // Restore on the normal-end and early-break paths.
+    // Restore on every exit path, the error path included.
+    scope_pop(checker);
+    GOO_ASSERT(checker->current_scope == block_parent_scope);
     vscope_exit(codegen, pre_block_vt_size);
-    return 1;
+    return ok;
 #endif
 }
 
@@ -1645,7 +1668,39 @@ static int codegen_generate_channel_range_loop(CodeGenerator* codegen, TypeCheck
     return body_ok;
 }
 
+static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
+
+// A for statement opens its own scope in Go: the init clause, the range
+// key/value and the loop variables are visible only inside the loop. The
+// value table is a flat stack, so without this mark/truncate the loop's
+// binding stayed on the table after the loop and a later read of an outer
+// variable of the same name found the loop's slot (`i := 5; for i := range s
+// {}; print(i)` read the loop index).
 int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
+#if !LLVM_AVAILABLE
+    return codegen_generate_for_stmt_impl(codegen, checker, stmt);
+#else
+    size_t pre_for_vt_size = vscope_enter(codegen);
+    // The checker scope needs the same boundary. A three-clause init
+    // (`for f := 0; ...`) lands in checker->current_scope through the
+    // ordinary declaration path, so without this scope the header variable
+    // outlived the loop: a later `f :=` in the enclosing block was refused,
+    // and a re-checked call `f()` resolved to the header variable. The pop
+    // sits after the impl call, so every exit path of the impl, the error
+    // path included, passes through it.
+    const Scope* for_parent_scope = checker->current_scope;
+    scope_push(checker);
+    int ok = codegen_generate_for_stmt_impl(codegen, checker, stmt);
+    scope_pop(checker);
+    GOO_ASSERT(checker->current_scope == for_parent_scope);
+    // The loop only adds bindings, so the table never ends below the mark.
+    GOO_ASSERT(codegen->value_table_size >= pre_for_vt_size);
+    vscope_exit(codegen, pre_for_vt_size);
+    return ok;
+#endif
+}
+
+static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available");
     return 0;
@@ -1745,13 +1800,18 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
         }
 
         // Allocate index var; register it in scope under key_name.
+        // The key is Go's `int` (64-bit): i64, matching TYPE_INT64 in the
+        // checker. The rune value and its width stay i32.
         LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
-        LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i32,
+        LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+        // Invariant: the i64 key slot must match the checker's `int`.
+        GOO_ASSERT(type_checker_get_builtin(checker, TYPE_INT64) != NULL);
+        LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i64t,
                                                      for_stmt->key_name ? for_stmt->key_name : "range_i");
-        LLVMBuildStore(codegen->builder, LLVMConstInt(i32, 0, 0), idx_alloca);
+        LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), idx_alloca);
         if (for_stmt->key_name) {
             ValueInfo* kv = value_info_new(for_stmt->key_name, idx_alloca,
-                                          type_checker_get_builtin(checker, TYPE_INT32));
+                                          type_checker_get_builtin(checker, TYPE_INT64));
             kv->is_lvalue = 1;
             kv->is_initialized = 1;
             vscope_add(codegen, kv);
@@ -1784,7 +1844,7 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
         scope_push(checker);
         if (for_stmt->key_name) {
             Variable* kv = variable_new(for_stmt->key_name,
-                                       type_checker_get_builtin(checker, TYPE_INT32), stmt->pos);
+                                       type_checker_get_builtin(checker, TYPE_INT64), stmt->pos);
             if (kv) { kv->is_initialized = 1; scope_add_variable(checker->current_scope, kv); }
         }
         if (for_stmt->value_name && elem_type) {
@@ -1803,9 +1863,8 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
         LLVMBuildBr(codegen->builder, rcond);
         // cond: i < len  (compare in i64 to match len)
         codegen_set_insert_point(codegen, rcond);
-        LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i32, idx_alloca, "i");
-        LLVMValueRef i64_widened = LLVMBuildSExt(codegen->builder, i_loaded,
-                                                 LLVMInt64TypeInContext(codegen->context), "i64");
+        LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i64t, idx_alloca, "i");
+        LLVMValueRef i64_widened = i_loaded;
         LLVMValueRef cond_v = LLVMBuildICmp(codegen->builder, LLVMIntSLT, i64_widened, len64, "range_cond");
         LLVMBuildCondBr(codegen->builder, cond_v, rbody, rexit);
 
@@ -1859,10 +1918,11 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
         // post: advance the byte index. A string range advances by the decoded
         // rune's byte WIDTH (Go semantics); slices/arrays advance by 1.
         codegen_set_insert_point(codegen, rpost);
-        LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, i32, idx_alloca, "i_inc");
-        LLVMValueRef step = LLVMConstInt(i32, 1, 0);
+        LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, i64t, idx_alloca, "i_inc");
+        LLVMValueRef step = LLVMConstInt(i64t, 1, 0);
         if (is_string_range) {
-            step = LLVMBuildLoad2(codegen->builder, i32, width_alloca, "range_step");
+            LLVMValueRef w32 = LLVMBuildLoad2(codegen->builder, i32, width_alloca, "range_step");
+            step = LLVMBuildSExt(codegen->builder, w32, i64t, "range_step64");
         }
         LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_now, step, "i_next");
         LLVMBuildStore(codegen->builder, i_next, idx_alloca);
@@ -2971,20 +3031,35 @@ static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
 // before the old buffer is freed. A right-hand side that ALIASES the old value
 // instead of copying it -- `s = borrowView(s)` -- is refused by condition 2'
 // and never reaches here.
-void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot) {
-    if (!codegen || !codegen->release_plan) return;   // NULL plan == GOO_ARC_RELEASE=0
-    if (!slot || !codegen->builder) return;
-    FunctionInfo* fi = codegen->current_function_info;
-    if (!fi || fi->arc_release_count == 0) return;
-
-    LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);
-    if (!here || LLVMGetBasicBlockTerminator(here)) return;
-
-    ArcReleaseSite* site = NULL;
-    for (size_t i = 0; i < fi->arc_release_count; i++) {
-        if (fi->arc_release_slots[i].slot == slot) { site = &fi->arc_release_slots[i]; break; }
+// The release site the plan APPROVED for `slot`, or NULL. NULL also when there
+// is no plan (GOO_ARC_RELEASE=0) or the builder sits in a terminated block, so
+// a caller that gets NULL emits nothing. Shared by the two store-time release
+// paths: they must agree on what "approved" means.
+static ArcReleaseSite* arc_approved_site(CodeGenerator* codegen, LLVMValueRef slot) {
+    if (!codegen || !codegen->release_plan || !codegen->builder || !slot) {
+        return NULL;
     }
-    if (!site) return;
+    FunctionInfo* fi = codegen->current_function_info;
+    if (!fi || fi->arc_release_count == 0U) {
+        return NULL;
+    }
+    LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);
+    if (!here || LLVMGetBasicBlockTerminator(here)) {
+        return NULL;
+    }
+    for (size_t i = 0U; i < fi->arc_release_count; i++) {
+        if (fi->arc_release_slots[i].slot == slot) {
+            return &fi->arc_release_slots[i];
+        }
+    }
+    return NULL;
+}
+
+void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot) {
+    ArcReleaseSite* site = arc_approved_site(codegen, slot);
+    if (!site) {
+        return;
+    }
 
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
@@ -2999,6 +3074,107 @@ void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot)
     LLVMTypeRef relw_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), relw_params, 2, 0);
 
     emit_site_release(codegen, site, rel_ty, rel_fn, relw_ty, false);
+}
+
+// Release the array a SELF-APPEND replaced, `L = append(L, ...)`, immediately
+// before the store of the result into L's slot.
+//
+// goo_slice_append never frees the old array (see goo_slice_grow_to in
+// src/runtime/runtime.c): it cannot know who else holds it. THIS is the one
+// place that can, and only for a slot the plan APPROVED. For a self-appended
+// local, RELEASE_OK means:
+//   condition 1  L does not escape: no field, index, pointer, element, return,
+//                global, channel, closure, `go` or `defer` holds its value.
+//   condition 2  L owns its array: every value bound to it is fresh, and each
+//                array a self-append made is fresh too (goo_slice_grow_to).
+//   condition 7  no other NAMED local's bound value mentions L, unless it is a
+//                fresh copy, and no `range` over an expression naming L has
+//                this append in its body (the one unnamed holder that outlives
+//                a statement).
+// So when the append moved L to a new array, nothing but the dead header in
+// L's slot still names the old one. That is exactly the ownership realloc used
+// to transfer, without the realloc.
+//
+// CONDITION 7 USED TO RUN ONLY FOR A REBOUND LOCAL, and a self-append is not a
+// binding. The first version of this function trusted it anyway, and eight
+// shapes freed a live array (PR #376 review, tests/arc_uaf/append_alias_*.goo,
+// release-decision rows 81-88). release_decision.c's decide() now runs it for
+// a self-appended local as well.
+//
+// AN UNAPPROVED SLOT GETS NOTHING, and the old array stays live. That is the
+// fail-closed direction: a leak, never a free under `u := s` or `t := s[1:]`.
+//
+// THE BUFFER ONLY, never the elements. The elements were copied into the new
+// array by value, so the new array owns them now; walking the old one with
+// goo_slice_release_elems would free what L still holds.
+//
+// The compare is the whole test of "did the append grow": with room left, the
+// data pointer is unchanged and nothing was replaced. goo_release is a no-op on
+// NULL and on goo_zerobase, which is what an empty or zero-sized L holds.
+void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
+                                         LLVMValueRef new_value, const char* local) {
+    ArcReleaseSite* site = arc_approved_site(codegen, slot);
+    if (!site || !new_value) {
+        return;
+    }
+
+    // Fail closed on any shape that is not a slice header with its array in
+    // field 0: no release is a leak, a release built on a guess is not.
+    if (site->dtor || site->field != 0 || !site->slot_ty) {
+        return;
+    }
+    if (LLVMGetTypeKind(LLVMTypeOf(new_value)) != LLVMStructTypeKind) {
+        return;
+    }
+
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
+    LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
+    if (!rel_fn) {
+        rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
+    }
+    if (!rel_fn) {
+        return;
+    }
+
+    LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
+    if (!fn) {
+        return;
+    }
+
+    LLVMValueRef old_addr = LLVMBuildStructGEP2(codegen->builder, site->slot_ty, site->slot,
+                                                0, "arc.append.old.addr");
+    if (!old_addr) {
+        return;
+    }
+    LLVMValueRef old_data = LLVMBuildLoad2(codegen->builder, ptr_ty, old_addr, "arc.append.old");
+    LLVMValueRef new_data = LLVMBuildExtractValue(codegen->builder, new_value, 0, "arc.append.new");
+    // Field 0 of a slice header is its array pointer. Anything else here means
+    // the slot classification and the stored value disagree about the shape.
+    GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(new_data)) == LLVMPointerTypeKind);
+    LLVMValueRef moved = LLVMBuildICmp(codegen->builder, LLVMIntNE, old_data, new_data,
+                                       "arc.append.moved");
+
+    LLVMBasicBlockRef rel_bb = LLVMAppendBasicBlockInContext(ctx, fn, "arc.append.release");
+    LLVMBasicBlockRef cont_bb = LLVMAppendBasicBlockInContext(ctx, fn, "arc.append.cont");
+    LLVMBuildCondBr(codegen->builder, moved, rel_bb, cont_bb);
+
+    LLVMPositionBuilderAtEnd(codegen->builder, rel_bb);
+    LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &old_data, 1, "");
+    LLVMBuildBr(codegen->builder, cont_bb);
+
+    LLVMPositionBuilderAtEnd(codegen->builder, cont_bb);
+
+    // Printed only once the call is in the IR, so a fixture's committed
+    // verdict file proves the release was EMITTED, not merely approved: a
+    // RELEASE_OK verdict alone is also what a refused slot shape prints
+    // (tests/arc_uaf/<name>.verdict.txt, scripts/arc_uaf_probe.sh).
+    if (getenv("GOO_ARC_DEBUG")) {
+        const FunctionInfo* fi = codegen->current_function_info;
+        fprintf(stderr, "[arc] %s: releases the array a self-append of %s replaced\n",
+                (fi && fi->name) ? fi->name : "?", local ? local : "?");
+    }
 }
 #else
 void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot) {
@@ -4270,9 +4446,23 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
     }
 
     if (case_count == 0) {
-        codegen_error(codegen, stmt->pos, "Select statement must have at least one case");
-        return 0;
+        // Go: `select {}` blocks forever. goo_select with zero cases and a
+        // negative timeout parks the caller and never returns, so no select
+        // table or case block is built. A default-only select has one slot
+        // (case_count == 1), so it never reaches this branch.
+        LLVMValueRef block_fn = codegen_get_select_function(codegen);
+        LLVMTypeRef bp = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+        LLVMTypeRef bi64 = LLVMInt64TypeInContext(ctx);
+        LLVMTypeRef bparams[] = { bp, bi64, bi64 };
+        LLVMTypeRef bfty = LLVMFunctionType(LLVMInt32TypeInContext(ctx), bparams, 3, 0);
+        LLVMValueRef bargs[] = { LLVMConstNull(bp), LLVMConstInt(bi64, 0, 0),
+                                 LLVMConstInt(bi64, (unsigned long long)(-1LL), 0) };
+        LLVMBuildCall2(codegen->builder, bfty, block_fn, bargs, 3, "select_block_forever");
+        return 1;
     }
+
+    // The empty-select branch above returned, so every path here has a case slot.
+    GOO_ASSERT(case_count > 0);
 
     // Create array of select cases (one slot per case; the default case's slot
     // is marked inactive with a NULL channel so the runtime skips it). All types

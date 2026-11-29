@@ -98,6 +98,18 @@ jobs:
       # The sixteen unit tests, ten probes and the teeth target, all measured
       # green under --config=hermetic on 2026-11-28. The teeth target PASSES
       # only when three symlink escapes all fail.
+      # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor, so
+      # linux-sandbox cannot start on this runner. Before this step, Bazel ran
+      # every action in processwrapper-sandbox, and the teeth target read the
+      # real Makefile through all three escapes (PR 398, 2026-11-29). Allow
+      # the namespaces in this job only, then prove that one can be made.
+      - name: Allow user namespaces for linux-sandbox
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user true \
+            || { echo "::error::unprivileged user namespaces are still blocked"; exit 1; }
       - name: bazel test --config=hermetic
         run: |
           bazel test --config=ci --config=hermetic \

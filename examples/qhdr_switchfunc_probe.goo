@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+type V struct{ X int }
+type W struct {
+	ok bool
+	v  V
+}
+
+func main() {
+	w := W{ok: true}
+	switch f := func() int { return 3 }; w.v.X {
+	case 0:
+		fmt.Println("c", f())
+	default:
+		fmt.Println("d")
+	}
+}

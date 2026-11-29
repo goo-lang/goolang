@@ -1,0 +1,14 @@
+// Go accepts `==` on a struct with an interface field (a run-time compare of
+// the dynamic type and value). Goo v1 has no lowering for it, so it refuses
+// loudly instead of giving a silent wrong result.
+package main
+
+type Holder struct {
+	V any
+}
+
+func main() {
+	a := Holder{V: 1}
+	b := Holder{V: 1}
+	_ = a == b
+}
