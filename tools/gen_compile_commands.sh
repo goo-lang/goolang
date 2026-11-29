@@ -25,7 +25,15 @@
 # This scope choice is the task's own acceptance line: "each src/*.c in
 # GOO_OBJS is in the list one time".
 #
-# WHY `make -Bn lexer`, not a hand-written flag list: -n (--just-print,
+# SINCE THE FLIP (plan Task 8; docs/superpowers/plans/2026-11-27-make-callers-
+# audit.md): `make lexer` builds through Bazel and prints no gcc command, so
+# this script reads `make -Bn lexer-legacy` -- the Make compile rules, whose
+# link line writes $(LEGACY_COMPILER) under build/legacy/. The database
+# therefore describes A build (the legacy rules), not the shipped Bazel
+# build. flag-parity-probe (tools/flag_parity.sh) proves that both builds
+# give every one of these files the same normalised flags.
+#
+# WHY `make -Bn lexer-legacy`, not a hand-written flag list: -n (--just-print,
 # a.k.a. dry run) means make PRINTS every recipe it would run without
 # running a single one -- no compiler invoked, no file written, no bison
 # rerun, no vendored NNG rebuild. That makes this safe to call from
@@ -35,9 +43,8 @@
 # there). -B (--always-make) is what makes -n useful here: without it, `-n`
 # only prints recipes for OUT-OF-DATE targets, so a tree with cached .o
 # files would print nothing at all for a target that "lexer" considers
-# already built. `lexer` is used (not `bin/goo`/`goo`, which name the same
-# recipe) because it is the target CLAUDE.md and this repo's own docs use
-# for "build the compiler".
+# already built. Before the flip this was `lexer`; it is now `lexer-legacy`
+# because `lexer` has no compile lines left to print.
 #
 # WHY GOO_SRCS/GOO_OBJS are read FROM THE MAKEFILE, not hand-copied here: a
 # small print-% rule is injected with `--eval`, and make expands the real
@@ -87,7 +94,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
 OUT="${1:-build/compile_commands.json}"
-MAKE_TARGET="${GEN_CC_MAKE_TARGET:-lexer}"
+MAKE_TARGET="${GEN_CC_MAKE_TARGET:-lexer-legacy}"
 
 # --- 1. GOO_SRCS and GOO_OBJS, as the Makefile computes them today. --------
 # `make --eval` injects a throwaway rule so we can ask make to expand its
@@ -179,11 +186,11 @@ fi
 #         (never hand-copy "bin/goo") to find the one dry-run line that links
 #         it, and hand the raw line to Python step 4, which pulls its .c
 #         files out generically. -----------------------------------------
-compiler_path="$(read_make_var COMPILER)"
+compiler_path="$(read_make_var LEGACY_COMPILER)"
 srcdir_val="$(read_make_var SRCDIR)"
 builddir_val="$(read_make_var BUILDDIR)"
 if [ -z "$compiler_path" ] || [ -z "$srcdir_val" ] || [ -z "$builddir_val" ]; then
-	echo "$TOOL: FAIL (could not read COMPILER/SRCDIR/BUILDDIR from the Makefile)" >&2
+	echo "$TOOL: FAIL (could not read LEGACY_COMPILER/SRCDIR/BUILDDIR from the Makefile)" >&2
 	exit 1
 fi
 
@@ -195,7 +202,7 @@ trap 'rm -f "$pairs_file" "$link_line_file"' EXIT
 # recipe's "-o" targets a $(BUILDDIR)/*.o path instead.
 link_line="$(printf '%s\n' "$DRYRUN" | grep -F -- " -o $compiler_path" | head -1)"
 if [ -z "$link_line" ]; then
-	echo "$TOOL: FAIL (no link line for \$(COMPILER)=$compiler_path in \`make -Bn $MAKE_TARGET\`)" >&2
+	echo "$TOOL: FAIL (no link line for \$(LEGACY_COMPILER)=$compiler_path in \`make -Bn $MAKE_TARGET\`)" >&2
 	exit 1
 fi
 printf '%s\n' "$link_line" >"$link_line_file"

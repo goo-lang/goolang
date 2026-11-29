@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Compare the Bazel-built compiler against the Make-built one on emitted IR.
 #
+# THE MAKE SIDE IS build/legacy/bin/goo. Since the flip (plan Task 8) bin/goo
+# is a copy of the Bazel binary, so comparing it with bazel-bin would compare
+# one build with itself and pass forever. `make lexer-legacy` builds the Make
+# side; see docs/superpowers/plans/2026-11-27-make-callers-audit.md.
+#
 # WHAT THIS IS. A migration-time check, not a permanent gate. It compares two
 # BUILD SYSTEMS, so it cannot be hermetic, and the question it answers stops
 # existing when the Makefile is deleted in phase 7. PHASE 7 DELETES THIS FILE.
@@ -33,17 +38,26 @@ set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-MAKE_GOO="${MAKE_GOO:-bin/goo}"
+MAKE_GOO="${MAKE_GOO:-build/legacy/bin/goo}"
 BAZEL_GOO="${BAZEL_GOO:-bazel-bin/src/compiler/goo}"
 EX_DIR="${EX_DIR:-examples}"
 
 for c in "$MAKE_GOO" "$BAZEL_GOO"; do
     if [ ! -x "$c" ]; then
         echo "compiler_differential: TOOL FAILURE $c is not executable"
-        echo "  build both first: make bin/goo && bazel build //src/compiler:goo"
+        echo "  build both first: make lexer-legacy && bazel build //src/compiler:goo"
         exit 2
     fi
 done
+
+# Two byte-identical binaries are one build compared with itself: every fixture
+# would match and the result would mean nothing. MAKE_GOO=bin/goo is that case
+# since the flip.
+if cmp -s "$MAKE_GOO" "$BAZEL_GOO"; then
+    echo "compiler_differential: TOOL FAILURE $MAKE_GOO and $BAZEL_GOO are the same binary"
+    echo "  the Make side is build/legacy/bin/goo (make lexer-legacy), not bin/goo"
+    exit 2
+fi
 
 # The goostd parent. Pinned identically for both compilers -- see the GOOROOT
 # note above. GOOROOT's contract is the directory CONTAINING goostd/, which is
