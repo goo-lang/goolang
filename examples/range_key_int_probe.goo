@@ -1,0 +1,64 @@
+package main
+
+import "fmt"
+
+func twice(n int) int { return n * 2 }
+
+func main() {
+	// The reported program: the key is captured and returned as int.
+	s := []int{1, 2}
+	for i := range s {
+		j := i
+		f := func() int { return j }
+		fmt.Println(f())
+	}
+
+	arr := [3]int{10, 20, 30}
+	str := "hé"
+	n := 3
+
+	for i := range s {
+		fmt.Println(twice(i))
+		var k int = i
+		fmt.Println(k)
+		fmt.Println(i * n)
+	}
+	for i := range arr {
+		fmt.Println(twice(i))
+		var k int = i
+		fmt.Println(k)
+		fmt.Println(i * n)
+		j := i
+		g := func() int { return j }
+		fmt.Println(g())
+	}
+	for i, r := range str {
+		var r32 int32 = r
+		fmt.Println(r32)
+		fmt.Println(twice(i))
+		var k int = i
+		fmt.Println(k)
+		fmt.Println(i * n)
+		j := i
+		h := func() int { return j }
+		fmt.Println(h())
+	}
+
+	m := map[string]int{"a": 1}
+	for k := range m {
+		var ks string = k
+		fmt.Println(ks)
+	}
+	m8 := map[int8]int{3: 1}
+	for k := range m8 {
+		var k8 int8 = k
+		fmt.Println(k8)
+	}
+	ch := make(chan int, 1)
+	ch <- 7
+	close(ch)
+	for v := range ch {
+		var cv int = v
+		fmt.Println(cv)
+	}
+}
