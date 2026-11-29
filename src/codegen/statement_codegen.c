@@ -1654,7 +1654,28 @@ static int codegen_generate_channel_range_loop(CodeGenerator* codegen, TypeCheck
     return body_ok;
 }
 
+static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
+
+// A for statement opens its own scope in Go: the init clause, the range
+// key/value and the loop variables are visible only inside the loop. The
+// value table is a flat stack, so without this mark/truncate the loop's
+// binding stayed on the table after the loop and a later read of an outer
+// variable of the same name found the loop's slot (`i := 5; for i := range s
+// {}; print(i)` read the loop index).
 int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
+#if !LLVM_AVAILABLE
+    return codegen_generate_for_stmt_impl(codegen, checker, stmt);
+#else
+    size_t pre_for_vt_size = vscope_enter(codegen);
+    int ok = codegen_generate_for_stmt_impl(codegen, checker, stmt);
+    // The loop only adds bindings, so the table never ends below the mark.
+    GOO_ASSERT(codegen->value_table_size >= pre_for_vt_size);
+    vscope_exit(codegen, pre_for_vt_size);
+    return ok;
+#endif
+}
+
+static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available");
     return 0;
