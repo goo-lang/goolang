@@ -1803,6 +1803,8 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
         // checker. The rune value and its width stay i32.
         LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
         LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+        // Invariant: the i64 key slot must match the checker's `int`.
+        GOO_ASSERT(type_checker_get_builtin(checker, TYPE_INT64) != NULL);
         LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i64t,
                                                      for_stmt->key_name ? for_stmt->key_name : "range_i");
         LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), idx_alloca);
