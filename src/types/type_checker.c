@@ -688,7 +688,14 @@ Type* type_checker_lookup_type_param(TypeChecker* checker, const char* name) {
 void type_checker_declare_synthetic(TypeChecker* checker, const char* name, Type* type) {
     if (!checker || !checker->current_scope || !name) return;
 
-    Variable* existing = scope_lookup_variable(checker->current_scope, name);
+    // The deferred call is re-emitted at FUNCTION exit, after every nested
+    // block scope codegen pushed has been popped. Bind the name in the
+    // enclosing function's own scope so it outlives the block that held the
+    // `defer` statement.
+    Scope* home = checker->current_scope;
+    while (home->parent && !home->is_function_boundary) home = home->parent;
+
+    Variable* existing = scope_lookup_variable(home, name);
     if (existing) {
         if (type) existing->type = type;
         existing->is_initialized = 1;
@@ -699,7 +706,7 @@ void type_checker_declare_synthetic(TypeChecker* checker, const char* name, Type
     if (!var) return;
     var->is_builtin = 1;       // synthetic, not user-shadowable
     var->is_initialized = 1;
-    scope_add_variable(checker->current_scope, var);
+    scope_add_variable(home, var);
 }
 
 // Type checking entry points
