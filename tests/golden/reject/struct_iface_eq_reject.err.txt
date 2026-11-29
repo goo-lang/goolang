@@ -1,0 +1,1 @@
+struct containing an interface field is not supported yet

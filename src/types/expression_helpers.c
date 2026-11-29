@@ -762,25 +762,33 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
     }
 
     // struct == struct where the struct is NON-comparable (has a slice/map/
-    // func/interface/array field): Go rejects this statically ("invalid
-    // operation: ... (struct containing []T cannot be compared)"). Without
-    // this arm the generic type_compatible fallback below ACCEPTS it (matching
-    // struct types are compatible) and hands codegen a comparison it can only
-    // lower via the value comparator — which, for a non-comparable struct,
-    // would emit an illegal icmp over an aggregate field (the same defect
-    // class the boxing path now routes to a runtime panic). A COMPARABLE
-    // struct `==` is Go-legal but not yet lowered in v1; it deliberately does
-    // NOT match here and falls through to the existing codegen limitation,
-    // keeping "statically illegal" distinct from "valid but unimplemented".
+    // func field): Go rejects this statically ("invalid operation: a == b
+    // (struct containing []int cannot be compared)"). Without this arm the
+    // generic type_compatible fallback below would ACCEPT it (matching struct
+    // types are compatible) and hand codegen a comparison that has no lowering.
+    // An INTERFACE field is Go-legal but the v1 comparator cannot lower it, so
+    // it gets its own loud wall instead of a silent wrong result. A comparable
+    // struct falls through to the generic arm and codegen's struct comparator.
     if ((op == TOKEN_EQ || op == TOKEN_NE) &&
         left_type->kind == TYPE_STRUCT && right_type->kind == TYPE_STRUCT &&
-        type_equals(left_type, right_type) &&
-        !type_struct_fields_comparable(left_type)) {
-        type_error(checker, pos,
-                  "invalid operation: %s %s %s (struct is not comparable: has a slice/map/func/interface field)",
-                  type_to_string(left_type), op == TOKEN_EQ ? "==" : "!=",
-                  type_to_string(right_type));
-        return NULL;
+        type_equals(left_type, right_type)) {
+        int unsupported = 0;
+        const Type* bad = type_struct_uncomparable_field(left_type, &unsupported);
+        if (bad && unsupported) {
+            type_error(checker, pos,
+                      "invalid operation: %s %s %s (struct containing an interface field is not "
+                      "supported yet: comparing it needs a run-time dynamic compare)",
+                      type_to_string(left_type), op == TOKEN_EQ ? "==" : "!=",
+                      type_to_string(right_type));
+            return NULL;
+        }
+        if (bad) {
+            type_error(checker, pos,
+                      "invalid operation: %s %s %s (struct containing %s cannot be compared)",
+                      type_to_string(left_type), op == TOKEN_EQ ? "==" : "!=",
+                      type_to_string(right_type), type_to_string(bad));
+            return NULL;
+        }
     }
 
     // pointer == pointer / chan == chan, NEITHER operand nil (F2 follow-up
