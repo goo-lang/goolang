@@ -1680,7 +1680,18 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
     return codegen_generate_for_stmt_impl(codegen, checker, stmt);
 #else
     size_t pre_for_vt_size = vscope_enter(codegen);
+    // The checker scope needs the same boundary. A three-clause init
+    // (`for f := 0; ...`) lands in checker->current_scope through the
+    // ordinary declaration path, so without this scope the header variable
+    // outlived the loop: a later `f :=` in the enclosing block was refused,
+    // and a re-checked call `f()` resolved to the header variable. The pop
+    // sits after the impl call, so every exit path of the impl, the error
+    // path included, passes through it.
+    const Scope* for_parent_scope = checker->current_scope;
+    scope_push(checker);
     int ok = codegen_generate_for_stmt_impl(codegen, checker, stmt);
+    scope_pop(checker);
+    GOO_ASSERT(checker->current_scope == for_parent_scope);
     // The loop only adds bindings, so the table never ends below the mark.
     GOO_ASSERT(codegen->value_table_size >= pre_for_vt_size);
     vscope_exit(codegen, pre_for_vt_size);
