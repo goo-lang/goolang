@@ -3,6 +3,7 @@
 #include "types.h"
 #include "comptime.h"
 #include "value_scope.h"
+#include "goo_assert.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -4459,6 +4460,9 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         LLVMBuildCall2(codegen->builder, bfty, block_fn, bargs, 3, "select_block_forever");
         return 1;
     }
+
+    // The empty-select branch above returned, so every path here has a case slot.
+    GOO_ASSERT(case_count > 0);
 
     // Create array of select cases (one slot per case; the default case's slot
     // is marked inactive with a NULL channel so the runtime skips it). All types
