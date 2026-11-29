@@ -962,6 +962,10 @@ int type_is_error(const Type* type);
 int type_is_poison(const Type* type);
 int type_is_error_result_tuple(const Type* type);
 int type_struct_fields_comparable(const Type* type);
+// The first leaf type that stops `==` on `type`, or NULL when comparable.
+// `*unsupported` is set to 1 when Go allows it but the v1 comparator cannot
+// lower it (an interface). `unsupported` may be NULL.
+const Type* type_struct_uncomparable_field(const Type* type, int* unsupported);
 
 // Type checker functions
 TypeChecker* type_checker_new(void);
