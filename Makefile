@@ -202,7 +202,7 @@ TEST_RUNNER = $(BINDIR)/test_runner
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
 .PHONY: diagnostic-test
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-daemon-blocks-probe arc-daemon-blocks-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe
 .PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
 
 all: lexer
@@ -3477,6 +3477,8 @@ VERIFY_ALL_DEPS := \
     arc-release-probe \
     arc-uaf-probe \
     arc-uaf-selftest \
+    arc-daemon-blocks-probe \
+    arc-daemon-blocks-selftest \
     arc-loop-carried-probe \
     arc-concat-operand-probe \
     arena-rss-probe \
@@ -3525,6 +3527,7 @@ VERIFY_ALL_DEPS := \
     program-dump-selftest \
     program-dump-probe \
     archive-determinism-probe \
+    no-skip-probe \
     repro-build-probe \
     compile-commands-current-probe \
     analyzer-lanes-probe \
@@ -3558,6 +3561,13 @@ NIGHTLY_EXCLUDED := v2-bootstrap-pilot
 VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
 
 .PHONY: verify verify-core verify-nightly
+
+# A gate whose tool is missing must FAIL, never print SKIPPED and pass: a gate
+# that tested nothing reads as green. GOO_PROBE_NO_SKIP=1 is the convention
+# every skipping gate honours (scripts/arc_reassign_probe.sh). A target-specific
+# variable reaches the prerequisites, so each gate under these three targets
+# sees it. no-skip-probe proves the 15 gates that once skipped now fail.
+verify verify-core verify-nightly: export GOO_PROBE_NO_SKIP = 1
 
 verify-nightly: $(VERIFY_NIGHTLY_DEPS)
 	@echo ""
@@ -5271,6 +5281,10 @@ vendor-drift-selftest:
 obj-header-tsan:
 	@mkdir -p $(BINDIR)
 	@if ! which clang > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "obj-header-tsan: FAIL (clang not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "obj-header-tsan: SKIPPED (clang not found)"; \
 	  exit 0; \
 	fi
@@ -5933,6 +5947,10 @@ arena-free-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-loop-carried-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arc-loop-carried-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
@@ -6013,6 +6031,14 @@ arc-map-key-local-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-multi-assign-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_multi_assign_probe.sh
 
+# A MISSING TOOL FAILS THE GATE. Runs the --self-test (teeth: a gate that exits
+# 0 without its tool must be reported), then each of the 15 gates that once
+# skipped, with its tool removed from a scrubbed PATH and GOO_PROBE_NO_SKIP=1.
+.PHONY: no-skip-probe
+no-skip-probe:
+	@bash scripts/no_skip_probe.sh --self-test
+	@bash scripts/no_skip_probe.sh
+
 # KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
 # applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
 #
@@ -6025,12 +6051,28 @@ arc-reassign-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-uaf-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_uaf_probe.sh
 
-arc-uaf-selftest:
+# bench/daemon/daemon.goo's blocks in use at exit for 2,000 requests, against a
+# committed budget (the script's BUDGET_BLOCKS). PR #376 moved the figure from
+# 4,003 to 10,003 and no gate noticed. The self-test builds with
+# GOO_ARC_RELEASE=0, which must be reported OVER BUDGET.
+arc-daemon-blocks-probe: $(COMPILER) $(RUNTIME_LIB)
+	@./scripts/arc_daemon_blocks_probe.sh
+
+arc-daemon-blocks-selftest: $(COMPILER) $(RUNTIME_LIB)
+	@./scripts/arc_daemon_blocks_probe.sh --self-test
+
+# The self-test compiles a real fixture to prove a wrong or missing
+# .verdict.txt turns the gate RED, so it needs the compiler too.
+arc-uaf-selftest: $(COMPILER) $(RUNTIME_LIB)
 	@CC="$(CC)" ./scripts/arc_uaf_probe.sh --self-test
 
 arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arc-release-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
@@ -6101,21 +6143,15 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	else \
 	  echo "  append OFF: $$ap_off bytes leaked (expected)"; \
 	fi; \
-	: "PINNED, NOT ZERO, since PR #376: append never frees a replaced array (no" ; \
-	: "rule proves it unshared, see goo_slice_grow_to), so ON leaks exactly the 6" ; \
-	: "arrays xs grows through before its last (1..32 ints, 600 bytes with" ; \
-	: "headers) per call: 2,000 x 600 = 1,200,000. Leaks are not errors here, so" ; \
-	: "rc speaks only for invalid accesses." ; \
-	ap_expect=1200000; \
-	valgrind --leak-check=full --errors-for-leak-kinds=none --error-exitcode=99 ./build/arc_ap_on > /dev/null 2> build/arc_ap_on.vg; \
+	valgrind --leak-check=full --error-exitcode=99 ./build/arc_ap_on > /dev/null 2> build/arc_ap_on.vg; \
 	rc=$$?; \
 	ap_on=$$(grep -oP "definitely lost: \K[0-9,]+" build/arc_ap_on.vg | tr -d ,); \
 	if [ $$rc -ne 0 ] || grep -qE "Invalid read|Invalid write|Invalid free|double free" build/arc_ap_on.vg; then \
 	  echo "  FAIL: self-append release is not valgrind-clean (rc=$$rc)"; tail -30 build/arc_ap_on.vg; fail=1; \
-	elif [ "$${ap_on:-0}" -ne "$$ap_expect" ]; then \
-	  echo "  FAIL: self-append release ON leaked $${ap_on:-0} bytes, expected $$ap_expect (the replaced arrays only)"; fail=1; \
+	elif [ -n "$$ap_on" ] && [ "$$ap_on" -ne 0 ]; then \
+	  echo "  FAIL: self-append release ON still leaked $$ap_on bytes"; fail=1; \
 	else \
-	  echo "  append ON:   valgrind clean, $$ap_on bytes leaked = the replaced arrays only (was $$ap_off)"; \
+	  echo "  append ON:   valgrind clean, 0 bytes leaked (was $$ap_off)"; \
 	fi; \
 	valgrind --leak-check=no --error-exitcode=99 ./build/arc_sub > /dev/null 2> build/arc_sub.vg; \
 	rc=$$?; \
@@ -6295,12 +6331,7 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	else \
 	  echo "  slice elem OFF: $$se_off bytes leaked ($${se_d:-0} direct + $${se_i:-0} indirect)"; \
 	fi; \
-	: "PINNED, NOT ZERO, since PR #376: each call's first parts array (one string" ; \
-	: "header, 32 bytes with the object header) is replaced by the second append" ; \
-	: "and never freed, because no rule proves it unshared. 10,000 x 32 = 320,000," ; \
-	: "all DIRECT. The elements are what this block measures: indirect must be 0." ; \
-	se_expect=320000; \
-	valgrind --leak-check=full --errors-for-leak-kinds=none --error-exitcode=99 ./build/arc_se_on > build/arc_se_on.out 2> build/arc_se_on.vg; \
+	valgrind --leak-check=full --error-exitcode=99 ./build/arc_se_on > build/arc_se_on.out 2> build/arc_se_on.vg; \
 	rc=$$?; \
 	se_d2=$$(grep -oP "definitely lost: \K[0-9,]+" build/arc_se_on.vg | tr -d , ); \
 	se_i2=$$(grep -oP "indirectly lost: \K[0-9,]+" build/arc_se_on.vg | tr -d , ); \
@@ -6308,15 +6339,15 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	: "Access first, then leak, then rc -- see the owned-key block above for why." ; \
 	if grep -qE "Invalid read|Invalid write|Invalid free|double free" build/arc_se_on.vg; then \
 	  echo "  FAIL: the slice released an element it did not own"; tail -30 build/arc_se_on.vg; fail=1; \
-	elif [ "$${se_i2:-0}" -ne 0 ] || [ "$$se_on" -ne "$$se_expect" ]; then \
-	  echo "  FAIL: slice-elem probe leaked $$se_on bytes ($${se_i2:-0} indirect), expected $$se_expect direct — the elements were not reclaimed"; fail=1; \
+	elif [ "$$se_on" -ne 0 ]; then \
+	  echo "  FAIL: slice-elem probe still leaked $$se_on bytes — the elements were not reclaimed"; fail=1; \
 	elif [ $$rc -ne 0 ]; then \
 	  echo "  FAIL: valgrind exited $$rc with no leak and no invalid access — read the log"; \
 	  tail -30 build/arc_se_on.vg; fail=1; \
 	elif ! diff -q build/arc_se_off.out build/arc_se_on.out > /dev/null; then \
 	  echo "  FAIL: slice-elem probe output differs from the GOO_ARC_RELEASE=0 control"; fail=1; \
 	else \
-	  echo "  slice elem ON:  clean, $$se_on bytes = the replaced arrays only, output matches the control (was $$se_off)"; \
+	  echo "  slice elem ON:  clean, 0 bytes, output matches the control (was $$se_off)"; \
 	fi; \
 	$(COMPILER) -o build/arc_be examples/arc_release_borrowed_elem_probe.goo > build/arc_be.cerr 2>&1 \
 	  || { echo "  FAIL (compile, borrowed-elem probe)"; cat build/arc_be.cerr; exit 1; }; \
@@ -6569,6 +6600,10 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 arena-valgrind-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arena-valgrind-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
