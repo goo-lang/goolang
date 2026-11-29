@@ -3528,6 +3528,7 @@ VERIFY_ALL_DEPS := \
     program-dump-probe \
     archive-determinism-probe \
     no-skip-probe \
+    flag-parity-probe \
     repro-build-probe \
     compile-commands-current-probe \
     analyzer-lanes-probe \
@@ -6038,6 +6039,16 @@ arc-multi-assign-probe: $(COMPILER) $(RUNTIME_LIB)
 no-skip-probe:
 	@bash scripts/no_skip_probe.sh --self-test
 	@bash scripts/no_skip_probe.sh
+
+# FLAG PARITY BETWEEN MAKE AND BAZEL. Both compile src/lexer/lexer.c; their
+# normalised flag sets must match, except what tools/flag-parity-allow.txt
+# names with a reason. It needs bazel (aquery), so a missing bazel fails it
+# (exit 2) and never skips. The Bazel counterpart is tagged manual because it
+# cannot run a nested bazel inside a sandbox.
+.PHONY: flag-parity-probe
+flag-parity-probe:
+	@tools/flag_parity.sh --self-test
+	@FLAG_PARITY_CC='$(CC)' tools/flag_parity.sh
 
 # KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
 # applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
