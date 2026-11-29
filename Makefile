@@ -6048,7 +6048,7 @@ no-skip-probe:
 .PHONY: flag-parity-probe
 flag-parity-probe:
 	@tools/flag_parity.sh --self-test
-	@tools/flag_parity.sh
+	@FLAG_PARITY_CC='$(CC)' tools/flag_parity.sh
 
 # KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
 # applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
