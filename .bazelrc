@@ -150,3 +150,93 @@ build:ubsan --linkopt=-fsanitize=undefined
 build:tsan --config=san-base
 build:tsan --copt=-fsanitize=thread
 build:tsan --linkopt=-fsanitize=thread
+
+# ---------------------------------------------------------------------------
+# Host state and the local cache (spec 6.4, I3 and I4; plan Task 7).
+#
+# Flags confirmed with `bazel help build` on Bazel 9.2.0, 2026-11-28:
+#   --incompatible_strict_action_env  default "true". It is already on; the
+#       line below pins it so a Bazel upgrade that flips the default cannot
+#       let the caller's PATH into every action's cache key.
+#   --disk_cache                      a path, no default.
+#   --experimental_disk_cache_gc_max_size  a size in bytes with an optional
+#       K/M/G/T suffix, default "0" (no bound). This is the size-bound flag.
+#       Bazel collects in the background after --experimental_disk_cache_gc_idle_delay.
+#   --max_idle_secs                   default "10800". It is a STARTUP option,
+#       so `common:local --max_idle_secs` would be refused. `startup` lines
+#       cannot be scoped to a config, so the line applies to every invocation.
+#
+# The disk cache is in `common:local` ONLY. A bare `bazel test` must not
+# touch it: a cache entry is sound only when the host fingerprint
+# (tools/host_fingerprint.sh) is part of the key, and only
+# tools/bazel_local.sh puts it there.
+#
+# The 20G bound is a placeholder until Task 10 measures one full output set.
+# Then it becomes twice that figure.
+# ---------------------------------------------------------------------------
+build --incompatible_strict_action_env
+common:local --disk_cache=~/.cache/goolang-bazel-disk
+common:local --experimental_disk_cache_gc_max_size=20G
+startup --max_idle_secs=1800
+
+# ---------------------------------------------------------------------------
+# Hardening. Each flag was confirmed on Bazel 9.2.0 (`bazel help build/test`).
+#
+# --sandbox_default_allow_network=false  (default "true"). A sandboxed action
+#     or test gets no network. A test that needs one must say so with the tag
+#     `requires-network`. Do not switch the flag off to get a green suite.
+# --reuse_sandbox_directories            (default "true", so this line is a
+#     pin, not a change). It keeps the sandbox directories between actions.
+# --test_verbose_timeout_warnings        (default "false"). A test that runs
+#     far under its timeout class is named in the output.
+#
+# NOT set: --flaky_test_attempts. A flaky test is fixed, never retried.
+#
+# --lockfile_mode=error is under `common:ci` only. MODULE.bazel.lock is
+# committed, and CI must fail when a build would change it rather than
+# rewrite it. CI selects it with --config=ci.
+# ---------------------------------------------------------------------------
+build --sandbox_default_allow_network=false
+build --reuse_sandbox_directories
+test --test_verbose_timeout_warnings
+common:ci --lockfile_mode=error
+
+# ---------------------------------------------------------------------------
+# --config=hermetic: the sandbox sees only what a target declares.
+#
+# The default Linux sandbox bind-mounts the whole host file system read-only
+# and builds a tree of symlinks into the execroot. A test with no `data` can
+# still follow $0 back to the real workspace and read an undeclared file.
+# Measured 2026-11-28 on this workstation: `cat "$(dirname "$(realpath
+# "$0")")/../Makefile"` PASSES under the default sandbox and FAILS under this
+# config. //tests/teeth:symlink_escape pins that, in both directions.
+#
+# Measured mounts: /usr, /bin, /lib64, /etc/alternatives. /lib is not needed.
+# PATH is set because gcc found as /bin/gcc looks for /bin/../libexec.
+#
+# Manual use only. It is NOT in the default run: 16 unit tests and ten probes
+# pass under it, and the rest are unmeasured. CI runs the measured set in the
+# job `bazel test (hermetic sandbox)`, which is not a required check.
+# ---------------------------------------------------------------------------
+build:hermetic --experimental_use_hermetic_linux_sandbox
+# Name the strategy. Without it, a host where linux-sandbox cannot start
+# (Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor) runs
+# every action in processwrapper-sandbox, which has no hermetic mode, and
+# Bazel prints no error: PR 398's CI ran the teeth target that way and all
+# three escapes read the real Makefile (2026-11-29). With the strategy named,
+# such a host fails the build instead of passing without the isolation.
+build:hermetic --spawn_strategy=linux-sandbox
+build:hermetic --sandbox_add_mount_pair=/usr
+build:hermetic --sandbox_add_mount_pair=/bin
+build:hermetic --sandbox_add_mount_pair=/lib64
+# Ubuntu 24.04 keeps the dynamic loader under /lib: /lib64/ld-linux-x86-64.so.2
+# is a link to ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2, and /lib is a link
+# to usr/lib. Without this mount that link points to nothing in the sandbox, so
+# no dynamic program starts (PR 398's CI: "generate-xml.sh failed", 0 test
+# processes). Fedora keeps the loader in /usr/lib64, so the workstation passed.
+build:hermetic --sandbox_add_mount_pair=/lib
+build:hermetic --sandbox_add_mount_pair=/etc/alternatives
+test:hermetic --test_env=PATH=/usr/bin:/usr/local/bin
+
+# A per-user override file, never committed. It is the LAST line so it wins.
+try-import %workspace%/user.bazelrc
