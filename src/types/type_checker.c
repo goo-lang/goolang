@@ -4079,10 +4079,11 @@ int type_check_for_stmt(TypeChecker* checker, ASTNode* stmt) {
             return 0;
         }
         Type* elem_type = NULL;
-        // Key type defaults to the int32 index used by slice/array/string
-        // range; TYPE_MAP overrides this below since a map's key is not an
-        // index.
-        Type* key_type = type_checker_get_builtin(checker, TYPE_INT32);
+        // Key type defaults to Go's `int` (TYPE_INT64 here) for the index of
+        // a slice/array/string range; TYPE_MAP overrides this below since a
+        // map's key is not an index. The string VALUE below stays int32
+        // (rune).
+        Type* key_type = type_checker_get_builtin(checker, TYPE_INT64);
         if (range_type->kind == TYPE_SLICE) {
             elem_type = range_type->data.slice.element_type;
         } else if (range_type->kind == TYPE_ARRAY) {
