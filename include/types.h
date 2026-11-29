@@ -379,6 +379,12 @@ typedef struct Variable {
     // no-header-deps convention.
     int has_const_int_value;
     uint64_t const_int_value;
+    // Sign of the cached constant (a GooConstSign value). const_int_value
+    // alone is a 64-bit pattern: -3 and 2^64-3 are the same bits. Division,
+    // remainder, right shift and the float conversion need the real sign,
+    // so the cache keeps it. GOO_CONST_SIGN_UNKNOWN means an intermediate
+    // result left the representable range, so only the bits are valid.
+    int const_int_sign;
     // Function generics Task 4: marks this Variable as a generic function
     // TEMPLATE (its FuncDeclNode has type_params != NULL). Set by
     // declare_function_signature alongside registration. generic_decl is the
@@ -1213,6 +1219,35 @@ Type* type_check_assignment_op(TypeChecker* checker, ASTNode* target, Type* targ
 // type-checking and codegen so masks like `1<<32 - 1` / `1<<64 - 1` evaluate to
 // their true value instead of a width-truncated LLVM shift.
 int goo_fold_const_int(ASTNode* expr, uint64_t* out);
+
+// A folded integer constant with its sign (GOO_CONST_* below). Go untyped integer constants are
+// arbitrary precision, and this representation covers [-2^63, 2^64): the
+// 64-bit pattern `bits` plus a sign that says how to read it.
+//   GOO_CONST_NONNEG  value = bits read as unsigned, in [0, 2^64)
+//   GOO_CONST_NEG     value = bits read as signed, in [-2^63, -1]
+//   GOO_CONST_UNKNOWN an intermediate left [-2^63, 2^64). `bits` still holds
+//                     the 64-bit modular result (what the old folder gave).
+// Zero is always NONNEG.
+#define GOO_CONST_SIGN_UNKNOWN 0
+#define GOO_CONST_NONNEG 1
+#define GOO_CONST_NEG 2
+
+typedef struct {
+    uint64_t bits;
+    int sign;
+} GooConstInt;
+
+// Fold with Go's signed constant semantics (division truncates toward zero,
+// the remainder takes the dividend's sign, >> on a negative value is
+// arithmetic). `checker` may be NULL, which gives the context-free folder.
+// goo_fold_const_int and goo_fold_const_int_ctx return the `bits` of this.
+int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr,
+                              GooConstInt* out);
+
+// Does the folded value need uint64 as its default type (a value above
+// INT64_MAX)? When the sign is UNKNOWN, falls back to the old rule that a
+// negative-rooted expression stays int64.
+int goo_const_int_needs_uint64(const GooConstInt* c, ASTNode* expr);
 
 // Checker-aware sibling of goo_fold_const_int: additionally resolves
 // AST_IDENTIFIER by looking the name up in checker's scope chain and using
