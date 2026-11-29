@@ -1851,7 +1851,7 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
             ptr_arr = range_val->goo_type->data.pointer.pointee_type;
             // A nil pointer ranges len times with the key only, but reading
             // a value through it panics (Go). An empty array reads nothing.
-            if (for_stmt->value_name && ptr_arr->data.array.length > 0) {
+            if (for_stmt->value_name && ptr_arr->data.array.length > 0U) {
                 codegen_emit_nil_check(codegen, raw, for_stmt->range_expr);
             }
         }
