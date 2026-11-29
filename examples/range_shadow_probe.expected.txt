@@ -1,0 +1,12 @@
+range key 5
+range kv 50 60
+range map 70
+range map kv 71 72
+range string 80
+range array 81
+range chan 82
+three clause 90
+block 5
+if init 6
+closure 100 3
+inner 1 3

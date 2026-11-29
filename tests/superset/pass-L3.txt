@@ -134,6 +134,7 @@ fixedbugs/issue50854.go
 fixedbugs/issue51101.go
 fixedbugs/issue52953.go
 fixedbugs/issue53702.go
+fixedbugs/issue5373.go
 fixedbugs/issue54632.go
 fixedbugs/issue54959.go
 fixedbugs/issue5515.go

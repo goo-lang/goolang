@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+type V struct{ X int }
+type W struct {
+	ok bool
+	v  V
+}
+
+func main() {
+	ok := true
+	if f := func() int { return 1 }; ok {
+		fmt.Println("a", f())
+	}
+	if m := map[string]int{"z": 9}; ok {
+		fmt.Println("b", m["z"])
+	}
+}
