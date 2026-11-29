@@ -159,6 +159,7 @@ printf typeswitch-reject-probe
 script alloc-doors-probe
 script analyzer-lanes-probe
 script arc-concat-operand-probe
+script arc-daemon-blocks-probe
 script arc-map-key-local-probe
 script arc-multi-assign-probe
 script arc-reassign-probe
@@ -189,6 +190,7 @@ script lexer-keyword-probe
 script link-flags-probe
 script misra-r3-2-probe
 script nil-deref-probe
+script no-skip-probe
 script podman-image-probe
 script probe-teeth-probe
 script program-dump-probe
@@ -202,5 +204,6 @@ script spin-bootstrap-probe
 script spin-deadlock-model-probe
 script string-literal-header-probe
 script superset-probe
+script vendor-drift-probe
 script warning-count-probe
 script workflow-targets-probe

@@ -82,6 +82,7 @@ goo_cc_library(
     srcs = [
         "concurrency.c",
         "deadlock.c",
+        "float_format.c",
         "goo_os_posix.c",
         "platform.c",
         "runtime.c",
@@ -178,6 +179,23 @@ goo_cc_library(
     visibility = ["//tests/unit/runtime:__pkg__"],
 )
 
+# far_transport.c is the one runtime file that needs NNG. It stays out of
+# RUNTIME_UNITS (and so out of :runtime) because RUNTIME_SRCS excludes it and
+# //tests/unit/runtime:obj_header_test must not need NNG. The archive genrule
+# below names it, and names @nng//:nng, so the archive carries NNG's objects the
+# way the Makefile's `addlib` does.
+goo_cc_library(
+    name = "far_transport",
+    srcs = ["far_transport.c"],
+    copts = NO_SANITIZE_COPTS,
+    visibility = ["//tests/unit/runtime:__pkg__"],
+    deps = [
+        ":core",
+        "//include:runtime_h",
+        "@nng//:nng",
+    ],
+)
+
 # io.c is in the archive and NOT in the Makefile's RUNTIME_SRCS, which is why
 # it sits outside RUNTIME_UNITS and is named separately by the genrule.
 #
@@ -219,20 +237,14 @@ cc_library(
 # MEMBER rather than extracting its objects, producing a nested archive that
 # links nothing.
 #
-# The Makefile's recipe additionally does `addlib` on libnng.a. That is phase
-# 3c, and it is the hard half: addlib copies each member's header VERBATIM, so
-# determinism cannot be imposed at this level and has to be achieved in NNG's
-# own build. That is why the Makefile passes three CMAKE_C_ARCHIVE_* overrides.
-# far_transport.c is DELIBERATELY EXCLUDED from RUNTIME_UNITS and from :io, so
-# the archive is 12 objects and not 13. It includes <nng/nng.h>, and
-# Makefile:179-180 gives it -I$(NNG_BUILD)/include plus a dependency on
-# $(NNG_LIB): it cannot compile without NNG, let alone link. Phase 3c adds it
-# back.
+# The Makefile's recipe additionally does `addlib` on libnng.a, and so does the
+# genrule below, with @nng//:nng in place of libnng.a. far_transport.c is OUT of
+# RUNTIME_UNITS (it needs NNG) and is named by the genrule next to it, so the
+# archive holds the 16 runtime objects of RUNTIME_OBJS plus NNG's 89.
 #
-# Measured 2026-08-25: a 12-object archive built exactly this way passes 486 of
-# 495 golden fixtures, the identical split a 13-object one gives, with the same
-# nine failures -- far_shim_probe and eight lanes_* probes, which are the only
-# fixtures that reach the far transport.
+# Measured 2026-11-28: the global symbol set (nm --defined-only, LC_ALL=C) of
+# this archive equals the Makefile's, and the golden suite passes in full,
+# including far_shim_probe and the eight lanes_* fixtures that reach NNG.
 #
 # :runtime_full is GONE. It was an aggregate with no consumers once the genrule
 # started naming RUNTIME_UNITS directly -- `bazel query rdeps(//..., it)`
@@ -240,7 +252,7 @@ cc_library(
 # obj_header_test.
 genrule(
     name = "goo_runtime_archive",
-    srcs = RUNTIME_UNITS + [":io"],
+    srcs = RUNTIME_UNITS + [":io", ":far_transport", "@nng//:nng"],
     outs = ["libgoo_runtime.a"],
     # A MERGE, not a copy. It used to copy one 12-object archive, which stopped
     # working the moment the package was split: an aggregate cc_library has no
@@ -249,20 +261,26 @@ genrule(
     #
     # `ar rcs out.a in.a` is still wrong for the reason the old comment gave --
     # it adds the input archive as a MEMBER and nests it. So each input is
-    # EXTRACTED first, then one archive is built from the objects.
+    # MERGED with addlib, which keeps same-named members.
     #
     # -D is deterministic mode: zero uid, gid and mtime on every member. Bazel's
     # own archives already have that, and archive-determinism-probe asserts it,
     # so stating it here keeps the property true of the merge as well as of the
-    # inputs. The $$tmp/*.o glob sorts, so member ORDER is deterministic too.
+    # inputs. Member ORDER is the order of srcs, so it is deterministic too.
     cmd = """
 root=$$PWD
-tmp=$$(mktemp -d)
-for f in $(SRCS); do
-  case $$f in *.a) ( cd $$tmp && ar x $$root/$$f ) ;; esac
-done
-ar rcsD $$root/$@ $$tmp/*.o
-rm -rf $$tmp
+# addlib, not `ar x`: libnng.a holds SIX pairs of members with the same name
+# (idhash, options, pair, sockfd, tcp, websocket), and `ar x` extracts the
+# second of a pair over the first, silently dropping a translation unit. The
+# Makefile's recipe uses addlib for the same reason, and addlib keeps both.
+{
+  echo "create $$root/$@"
+  for f in $(SRCS); do
+    case $$f in *.a) echo "addlib $$root/$$f" ;; esac
+  done
+  echo "save"
+  echo "end"
+} | ar -D -M
 """,
     visibility = ["//visibility:public"],
 )

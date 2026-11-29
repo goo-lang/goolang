@@ -90,7 +90,7 @@ PARSER_SRCS = $(SRCDIR)/parser/parser.tab.c $(SRCDIR)/parser/lexer_bridge.c $(SR
 AST_SRCS = $(SRCDIR)/ast/ast.c $(SRCDIR)/ast/ast_constructors.c $(SRCDIR)/ast/json_writer.c
 TYPES_SRCS = $(SRCDIR)/types/types.c $(SRCDIR)/types/type_checker.c $(SRCDIR)/types/tc_context.c $(SRCDIR)/types/expression_checker.c $(SRCDIR)/types/tc_fctx.c $(SRCDIR)/types/embedding.c $(SRCDIR)/types/expression_helpers.c $(SRCDIR)/types/ownership_checker.c $(SRCDIR)/types/escape_core.c $(SRCDIR)/types/param_escape.c $(SRCDIR)/types/nonretaining.c $(SRCDIR)/types/block_escape.c $(SRCDIR)/types/local_escape.c $(SRCDIR)/types/returns_fresh.c $(SRCDIR)/types/release_decision.c $(SRCDIR)/types/terminating_stmt.c $(SRCDIR)/types/shim_signatures.c $(SRCDIR)/types/lane_ownership.c $(SRCDIR)/types/qir_ownership.c
 CODEGEN_SRCS = $(SRCDIR)/codegen/codegen.c $(SRCDIR)/codegen/codegen_context.c $(SRCDIR)/codegen/cfctx.c $(SRCDIR)/codegen/value_scope.c $(SRCDIR)/codegen/type_mapping.c $(SRCDIR)/codegen/function_codegen.c $(SRCDIR)/codegen/statement_codegen.c $(SRCDIR)/codegen/expression_codegen.c $(SRCDIR)/codegen/call_codegen.c $(SRCDIR)/codegen/composite_codegen.c $(SRCDIR)/codegen/lowlevel_codegen.c $(SRCDIR)/codegen/error_union_codegen.c $(SRCDIR)/codegen/nullable_codegen.c $(SRCDIR)/codegen/interface_codegen.c $(SRCDIR)/codegen/runtime_integration.c $(SRCDIR)/codegen/monomorphize.c $(SRCDIR)/codegen/qasm3_codegen.c
-RUNTIME_SRCS = $(SRCDIR)/runtime/runtime.c $(SRCDIR)/runtime/platform.c $(SRCDIR)/runtime/goo_os_posix.c $(SRCDIR)/runtime/concurrency.c $(SRCDIR)/runtime/channels.c $(SRCDIR)/runtime/sync.c $(SRCDIR)/runtime/sync_shim.c $(SRCDIR)/runtime/time_shim.c $(SRCDIR)/runtime/testing.c $(SRCDIR)/runtime/deadlock.c $(SRCDIR)/runtime/arena.c $(SRCDIR)/runtime/defer.c $(SRCDIR)/runtime/qir_sim.c
+RUNTIME_SRCS = $(SRCDIR)/runtime/runtime.c $(SRCDIR)/runtime/float_format.c $(SRCDIR)/runtime/platform.c $(SRCDIR)/runtime/goo_os_posix.c $(SRCDIR)/runtime/concurrency.c $(SRCDIR)/runtime/channels.c $(SRCDIR)/runtime/sync.c $(SRCDIR)/runtime/sync_shim.c $(SRCDIR)/runtime/time_shim.c $(SRCDIR)/runtime/testing.c $(SRCDIR)/runtime/deadlock.c $(SRCDIR)/runtime/arena.c $(SRCDIR)/runtime/defer.c $(SRCDIR)/runtime/qir_sim.c
 ERROR_SRCS = $(SRCDIR)/errors/error.c $(SRCDIR)/errors/diagnostic.c
 # Only import_resolver.c from package/ is part of the compiler. The rest of
 # the directory (IPFS/registry/p2p modules) is compiled by nothing and has
@@ -144,7 +144,7 @@ RUNTIME_LIB = $(LIBDIR)/libgoo_runtime.a
 # the runtime entrypoints. runtime.o's goo_init/goo_exit call into
 # deadlock.o, and concurrency.o calls channels/sync/platform — leaving
 # any of these out fails the link of even a hello-world executable.
-RUNTIME_OBJS = $(BUILDDIR)/runtime/runtime.o $(BUILDDIR)/runtime/platform.o $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/concurrency.o $(BUILDDIR)/runtime/channels.o $(BUILDDIR)/runtime/sync.o $(BUILDDIR)/runtime/sync_shim.o $(BUILDDIR)/runtime/time_shim.o $(BUILDDIR)/runtime/testing.o $(BUILDDIR)/runtime/deadlock.o $(BUILDDIR)/runtime/io.o $(BUILDDIR)/runtime/arena.o $(BUILDDIR)/runtime/defer.o $(BUILDDIR)/runtime/far_transport.o $(BUILDDIR)/runtime/qir_sim.o
+RUNTIME_OBJS = $(BUILDDIR)/runtime/runtime.o $(BUILDDIR)/runtime/float_format.o $(BUILDDIR)/runtime/platform.o $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/concurrency.o $(BUILDDIR)/runtime/channels.o $(BUILDDIR)/runtime/sync.o $(BUILDDIR)/runtime/sync_shim.o $(BUILDDIR)/runtime/time_shim.o $(BUILDDIR)/runtime/testing.o $(BUILDDIR)/runtime/deadlock.o $(BUILDDIR)/runtime/io.o $(BUILDDIR)/runtime/arena.o $(BUILDDIR)/runtime/defer.o $(BUILDDIR)/runtime/far_transport.o $(BUILDDIR)/runtime/qir_sim.o
 
 # M2-B1: vendored NNG (far transport). Pinned tarball, static lib, merged
 # into libgoo_runtime.a below so bin/goo-linked executables need no new
@@ -202,7 +202,7 @@ TEST_RUNNER = $(BINDIR)/test_runner
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
 .PHONY: diagnostic-test
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-daemon-blocks-probe arc-daemon-blocks-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe
 .PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
 
 all: lexer
@@ -3280,6 +3280,8 @@ VERIFY_ALL_DEPS := \
     frontend-diff-selftest \
     diagnostics-drift-selftest \
     diagnostics-drift-probe \
+    vendor-drift-selftest \
+    vendor-drift-probe \
     fpga-equiv-selftest \
     fpga-equiv-probe \
     assert-corpus-selftest \
@@ -3475,6 +3477,8 @@ VERIFY_ALL_DEPS := \
     arc-release-probe \
     arc-uaf-probe \
     arc-uaf-selftest \
+    arc-daemon-blocks-probe \
+    arc-daemon-blocks-selftest \
     arc-loop-carried-probe \
     arc-concat-operand-probe \
     arena-rss-probe \
@@ -3523,6 +3527,7 @@ VERIFY_ALL_DEPS := \
     program-dump-selftest \
     program-dump-probe \
     archive-determinism-probe \
+    no-skip-probe \
     repro-build-probe \
     compile-commands-current-probe \
     analyzer-lanes-probe \
@@ -3556,6 +3561,13 @@ NIGHTLY_EXCLUDED := v2-bootstrap-pilot
 VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
 
 .PHONY: verify verify-core verify-nightly
+
+# A gate whose tool is missing must FAIL, never print SKIPPED and pass: a gate
+# that tested nothing reads as green. GOO_PROBE_NO_SKIP=1 is the convention
+# every skipping gate honours (scripts/arc_reassign_probe.sh). A target-specific
+# variable reaches the prerequisites, so each gate under these three targets
+# sees it. no-skip-probe proves the 15 gates that once skipped now fail.
+verify verify-core verify-nightly: export GOO_PROBE_NO_SKIP = 1
 
 verify-nightly: $(VERIFY_NIGHTLY_DEPS)
 	@echo ""
@@ -4842,7 +4854,7 @@ far-transport-test: $(RUNTIME_LIB)
 far-transport-asan: $(NNG_LIB)
 	@mkdir -p $(BINDIR)
 	clang $(CFLAGS) -g -fsanitize=address -Iinclude -I$(NNG_BUILD)/include \
-	  tests/runtime/far_transport_test.c src/runtime/far_transport.c src/runtime/runtime.c src/runtime/platform.c src/runtime/goo_os_posix.c src/runtime/deadlock.c src/runtime/concurrency.c src/runtime/sync.c \
+	  tests/runtime/far_transport_test.c src/runtime/far_transport.c src/runtime/runtime.c src/runtime/float_format.c src/runtime/platform.c src/runtime/goo_os_posix.c src/runtime/deadlock.c src/runtime/concurrency.c src/runtime/sync.c \
 	  $(NNG_LIB) -o $(BINDIR)/far_transport_asan -lm -lpthread
 	@ASAN_OPTIONS=detect_leaks=0 $(BINDIR)/far_transport_asan && echo "far-transport-asan: PASS"
 .PHONY: far-transport-test far-transport-asan
@@ -5240,6 +5252,17 @@ diagnostics-drift-probe:
 diagnostics-drift-selftest:
 	@bash scripts/diagnostics_drift_probe.sh --self-test
 
+# Vendored Go source must equal its pristine copy plus the ledger
+# goostd/VENDOR.tsv (trusted-stdlib gates T-3 and T-8). CI has no Go toolchain,
+# so the pristine copy is committed under third_party/go1.27.4-src/ and this
+# probe needs only bash and python3. The selftest builds each fault in a copy.
+vendor-drift-probe:
+	@bash scripts/vendor_drift_probe.sh
+
+vendor-drift-selftest:
+	@bash scripts/vendor_drift_probe.sh --self-test
+.PHONY: vendor-drift-probe vendor-drift-selftest
+
 # ARC step 1, race gate. The ordinary build CANNOT see a data race on the
 # reference count: rows 12-14 of obj_header_test caught the non-atomic version
 # only because a lost update happened to be large enough to change a total. A
@@ -5258,12 +5281,16 @@ diagnostics-drift-selftest:
 obj-header-tsan:
 	@mkdir -p $(BINDIR)
 	@if ! which clang > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "obj-header-tsan: FAIL (clang not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "obj-header-tsan: SKIPPED (clang not found)"; \
 	  exit 0; \
 	fi
 	@echo "=== obj-header-tsan: ARC refcount race gate (ThreadSanitizer) ==="
 	@clang $(CFLAGS) -g -fsanitize=thread -Iinclude \
-	  $(TEST_UNIT_DIR)/runtime/obj_header_test.c src/runtime/runtime.c \
+	  $(TEST_UNIT_DIR)/runtime/obj_header_test.c src/runtime/runtime.c src/runtime/float_format.c \
 	  src/runtime/platform.c src/runtime/goo_os_posix.c src/runtime/deadlock.c \
 	  src/runtime/concurrency.c src/runtime/sync.c \
 	  -o $(BINDIR)/obj_header_tsan -lm -lpthread
@@ -5920,6 +5947,10 @@ arena-free-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-loop-carried-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arc-loop-carried-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
@@ -6000,6 +6031,14 @@ arc-map-key-local-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-multi-assign-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_multi_assign_probe.sh
 
+# A MISSING TOOL FAILS THE GATE. Runs the --self-test (teeth: a gate that exits
+# 0 without its tool must be reported), then each of the 15 gates that once
+# skipped, with its tool removed from a scrubbed PATH and GOO_PROBE_NO_SKIP=1.
+.PHONY: no-skip-probe
+no-skip-probe:
+	@bash scripts/no_skip_probe.sh --self-test
+	@bash scripts/no_skip_probe.sh
+
 # KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
 # applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
 #
@@ -6012,12 +6051,28 @@ arc-reassign-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-uaf-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_uaf_probe.sh
 
-arc-uaf-selftest:
+# bench/daemon/daemon.goo's blocks in use at exit for 2,000 requests, against a
+# committed budget (the script's BUDGET_BLOCKS). PR #376 moved the figure from
+# 4,003 to 10,003 and no gate noticed. The self-test builds with
+# GOO_ARC_RELEASE=0, which must be reported OVER BUDGET.
+arc-daemon-blocks-probe: $(COMPILER) $(RUNTIME_LIB)
+	@./scripts/arc_daemon_blocks_probe.sh
+
+arc-daemon-blocks-selftest: $(COMPILER) $(RUNTIME_LIB)
+	@./scripts/arc_daemon_blocks_probe.sh --self-test
+
+# The self-test compiles a real fixture to prove a wrong or missing
+# .verdict.txt turns the gate RED, so it needs the compiler too.
+arc-uaf-selftest: $(COMPILER) $(RUNTIME_LIB)
 	@CC="$(CC)" ./scripts/arc_uaf_probe.sh --self-test
 
 arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arc-release-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
@@ -6545,6 +6600,10 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 arena-valgrind-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arena-valgrind-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
@@ -6956,15 +7015,18 @@ analyzer-lanes-selftest:
 # database over gcc, clang-tidy, cppcheck, the pthread-return-probe ratchet
 # and the gate log those probes print, with a shrink-only gate that
 # generalises docs/misra/tools/gate.py's own (file, rule) tally into
-# (tool, rule, file) result counts across every one of them. Re-runs
-# analyzer-lanes-probe and pthread-return-probe itself (see
-# scripts/findings_probe.sh's own header on why: it must also work
-# standalone, with no Makefile dependency graph to rely on), so this adds
-# roughly another minute on top of analyzer-lanes-probe's own budget.
+# (tool, rule, file) result counts across every one of them. It reads the
+# SARIF that analyzer-lanes-probe wrote, and it runs pthread-return-probe
+# itself. It does not run the three lanes again (task 4 of the 2026-11-27
+# verify-core plan: the lanes took 252 s of the 426 s this gate used to take).
+# build/sarif/lanes.stamp, written by analyzer-lanes-probe, holds a toolchain
+# signature and a hash of every file the lanes read. The script recomputes both
+# and fails with "analyser SARIF is missing or stale" when they differ, so the
+# prerequisite below is what makes the stamp fresh. A standalone
+# `bash scripts/findings_probe.sh` with no lanes run before it needs
+# FINDINGS_RUN_LANES=1.
 # M2: findings-probe and analyzer-lanes-probe both write build/sarif/*. The
-# prerequisite below orders them, so they cannot race under `make -j`. Under
-# verify-core, analyzer-lanes-probe is already a dependency, so make runs it
-# once; the script then runs the lanes once more for its own pipeline.
+# prerequisite orders them, so they cannot race under `make -j`.
 .PHONY: findings-probe findings-probe-selftest
 findings-probe: analyzer-lanes-probe
 	@bash scripts/findings_probe.sh
