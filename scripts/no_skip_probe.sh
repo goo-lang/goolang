@@ -44,7 +44,7 @@ GATE_TABLE="arc-reassign-probe|valgrind|-|make --no-print-directory -s -o bin/go
 arc-map-key-local-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-map-key-local-probe
 arc-multi-assign-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-multi-assign-probe
 arc-uaf-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-uaf-probe
-arc-uaf-selftest|valgrind|-|make --no-print-directory -s arc-uaf-selftest
+arc-uaf-selftest|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-uaf-selftest
 arc-loop-carried-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-loop-carried-probe
 arc-concat-operand-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-concat-operand-probe
 arc-release-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-release-probe

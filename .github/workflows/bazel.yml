@@ -77,8 +77,9 @@ jobs:
       # skips them, and this script had NO Makefile target and NO workflow --
       # it had never run once. One macro generates ~150 probe targets in this
       # phase; if it cannot fail, all 150 pass while asserting nothing. It
-      # cannot live in the Makefile, because it drives bazel and verify-core
-      # is deliberately bazel-free.
+      # drives a nested bazel with its own flags, so it runs here and not in
+      # verify-core. (verify-core is no longer bazel-free: since the flip,
+      # plan Task 8, `make lexer` builds through Bazel.)
       - name: Prove the probe macros can report a failure
         env:
           BAZEL_EXTRA: >-
@@ -396,7 +397,11 @@ jobs:
           if [ -z "$LLVMCFG" ]; then echo "::error::no llvm-config found"; exit 1; fi
           echo "Using $LLVMCFG ($($LLVMCFG --version))"
 
-          make CC=gcc-14 LLVM_CONFIG="${LLVMCFG:-llvm-config}" bin/goo
+          # Since the flip (plan Task 8) bin/goo IS the Bazel build, so the
+          # Make side of the comparison is the legacy build in build/legacy,
+          # which compiler_differential.sh reads. Building bin/goo here left
+          # build/legacy/bin/goo absent (PR 407: "TOOL FAILURE ... not executable").
+          make CC=gcc-14 LLVM_CONFIG="${LLVMCFG:-llvm-config}" lexer-legacy
 
           bazel build //src/compiler:goo --config=ci \
             --repo_env=CC=/usr/bin/gcc-14 \
