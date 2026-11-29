@@ -1,0 +1,56 @@
+package main
+
+import "fmt"
+
+// Sibling-block shadowing probe: each block re-declares a name with a
+// different type, so a name lookup that outlives its block picks the wrong one.
+func main() {
+	// 1: same name, different func-literal RESULT types.
+	{
+		f := func() []int { return []int{1} }
+		fmt.Println(len(f()))
+	}
+	{
+		f := func() map[string]int { return map[string]int{"a": 1} }
+		fmt.Println(len(f()))
+	}
+
+	// 2: same name, same result type.
+	{
+		g := func() int { return 10 }
+		fmt.Println(g())
+	}
+	{
+		g := func() int { return 20 }
+		fmt.Println(g())
+	}
+
+	// 3: same name, different PARAMETER types.
+	{
+		h := func(n int) int { return n + 1 }
+		fmt.Println(h(41))
+	}
+	{
+		h := func(s string) int { return len(s) }
+		fmt.Println(h("abc"))
+	}
+
+	// 4: plain variable, different types.
+	{
+		x := 1
+		fmt.Println(x)
+	}
+	{
+		x := "s"
+		fmt.Println(x)
+	}
+
+	// 5: func literal in an if body and an else body.
+	if len(fmt.Sprint(1)) == 0 {
+		k := func() []int { return []int{1, 2, 3} }
+		fmt.Println(len(k()))
+	} else {
+		k := func() map[string]int { return map[string]int{"a": 1, "b": 2} }
+		fmt.Println(len(k()))
+	}
+}

@@ -1,0 +1,135 @@
+package main
+
+import "fmt"
+
+func rangeKey() {
+	n := 4
+	i := n + 1
+	s := []int{1, 2}
+	for i := range s {
+		_ = i
+	}
+	fmt.Println("range key", i)
+}
+
+func rangeKeyValue() {
+	i := 50
+	v := 60
+	s := []int{7, 8}
+	for i, v := range s {
+		_ = i
+		_ = v
+	}
+	fmt.Println("range kv", i, v)
+}
+
+func rangeMap() {
+	k := 70
+	m := map[int]int{1: 2}
+	for k := range m {
+		_ = k
+	}
+	fmt.Println("range map", k)
+}
+
+func rangeMapKV() {
+	k := 71
+	v := 72
+	m := map[int]int{1: 2}
+	for k, v := range m {
+		_ = k
+		_ = v
+	}
+	fmt.Println("range map kv", k, v)
+}
+
+func rangeString() {
+	i := 80
+	for i := range "abc" {
+		_ = i
+	}
+	fmt.Println("range string", i)
+}
+
+func rangeArray() {
+	i := 81
+	a := [3]int{1, 2, 3}
+	for i := range a {
+		_ = i
+	}
+	fmt.Println("range array", i)
+}
+
+func rangeChan() {
+	v := 82
+	c := make(chan int, 2)
+	c <- 1
+	c <- 2
+	close(c)
+	for v := range c {
+		_ = v
+	}
+	fmt.Println("range chan", v)
+}
+
+func threeClause() {
+	i := 90
+	for i := 0; i < 3; i++ {
+		_ = i
+	}
+	fmt.Println("three clause", i)
+}
+
+func nestedBlock() {
+	i := 5
+	{
+		i := 9
+		_ = i
+	}
+	fmt.Println("block", i)
+}
+
+func ifInit() {
+	i := 6
+	if i := 7; i > 0 {
+		_ = i
+	}
+	fmt.Println("if init", i)
+}
+
+func closureCapture() {
+	i := 100
+	total := 0
+	s := []int{1, 2, 3}
+	for i := range s {
+		j := int(i)
+		f := func() int { return j }
+		total += f()
+	}
+	fmt.Println("closure", i, total)
+}
+
+func innerUse() {
+	i := 1
+	s := []int{10, 20, 30}
+	sum := 0
+	for i := range s {
+		sum += i
+	}
+	fmt.Println("inner", i, sum)
+}
+
+func main() {
+	rangeKey()
+	rangeKeyValue()
+	rangeMap()
+	rangeMapKV()
+	rangeString()
+	rangeArray()
+	rangeChan()
+	threeClause()
+	nestedBlock()
+	ifInit()
+	closureCapture()
+	innerUse()
+}
