@@ -3238,6 +3238,9 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                 // means the value left [-2^63, 2^64): refuse it loudly, never
                 // convert a wrapped pattern.
                 LLVMValueRef cv;
+                // The checker-aware fold may resolve a const identifier, so
+                // the folded type must always be a lowered, non-null type.
+                GOO_ASSERT(ct != NULL && lt != NULL);
                 if (type_is_float(ct)) {
                     GOO_ASSERT(LLVMGetTypeKind(lt) == LLVMFloatTypeKind ||
                                LLVMGetTypeKind(lt) == LLVMDoubleTypeKind);
