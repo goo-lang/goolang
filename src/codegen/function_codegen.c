@@ -3199,7 +3199,7 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
     // Variable required — a local const's is already torn down by codegen time).
     {
         GooConstInt folded_ci;
-        if (goo_fold_const_int_signed(NULL, const_decl->values, &folded_ci)) {
+        if (goo_fold_const_int_signed(checker, const_decl->values, &folded_ci)) {
             const uint64_t folded = folded_ci.bits;
             for (size_t i = 0; i < const_decl->name_count; i++) {
                 const char* const_name = const_decl->names[i];
@@ -3238,6 +3238,9 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                 // means the value left [-2^63, 2^64): refuse it loudly, never
                 // convert a wrapped pattern.
                 LLVMValueRef cv;
+                // The checker-aware fold may resolve a const identifier, so
+                // the folded type must always be a lowered, non-null type.
+                GOO_ASSERT(ct != NULL && lt != NULL);
                 if (type_is_float(ct)) {
                     GOO_ASSERT(LLVMGetTypeKind(lt) == LLVMFloatTypeKind ||
                                LLVMGetTypeKind(lt) == LLVMDoubleTypeKind);
