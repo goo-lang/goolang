@@ -1799,13 +1799,16 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
         }
 
         // Allocate index var; register it in scope under key_name.
+        // The key is Go's `int` (64-bit): i64, matching TYPE_INT64 in the
+        // checker. The rune value and its width stay i32.
         LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
-        LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i32,
+        LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+        LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i64t,
                                                      for_stmt->key_name ? for_stmt->key_name : "range_i");
-        LLVMBuildStore(codegen->builder, LLVMConstInt(i32, 0, 0), idx_alloca);
+        LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), idx_alloca);
         if (for_stmt->key_name) {
             ValueInfo* kv = value_info_new(for_stmt->key_name, idx_alloca,
-                                          type_checker_get_builtin(checker, TYPE_INT32));
+                                          type_checker_get_builtin(checker, TYPE_INT64));
             kv->is_lvalue = 1;
             kv->is_initialized = 1;
             vscope_add(codegen, kv);
@@ -1838,7 +1841,7 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
         scope_push(checker);
         if (for_stmt->key_name) {
             Variable* kv = variable_new(for_stmt->key_name,
-                                       type_checker_get_builtin(checker, TYPE_INT32), stmt->pos);
+                                       type_checker_get_builtin(checker, TYPE_INT64), stmt->pos);
             if (kv) { kv->is_initialized = 1; scope_add_variable(checker->current_scope, kv); }
         }
         if (for_stmt->value_name && elem_type) {
@@ -1857,9 +1860,8 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
         LLVMBuildBr(codegen->builder, rcond);
         // cond: i < len  (compare in i64 to match len)
         codegen_set_insert_point(codegen, rcond);
-        LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i32, idx_alloca, "i");
-        LLVMValueRef i64_widened = LLVMBuildSExt(codegen->builder, i_loaded,
-                                                 LLVMInt64TypeInContext(codegen->context), "i64");
+        LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i64t, idx_alloca, "i");
+        LLVMValueRef i64_widened = i_loaded;
         LLVMValueRef cond_v = LLVMBuildICmp(codegen->builder, LLVMIntSLT, i64_widened, len64, "range_cond");
         LLVMBuildCondBr(codegen->builder, cond_v, rbody, rexit);
 
@@ -1913,10 +1915,11 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
         // post: advance the byte index. A string range advances by the decoded
         // rune's byte WIDTH (Go semantics); slices/arrays advance by 1.
         codegen_set_insert_point(codegen, rpost);
-        LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, i32, idx_alloca, "i_inc");
-        LLVMValueRef step = LLVMConstInt(i32, 1, 0);
+        LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, i64t, idx_alloca, "i_inc");
+        LLVMValueRef step = LLVMConstInt(i64t, 1, 0);
         if (is_string_range) {
-            step = LLVMBuildLoad2(codegen->builder, i32, width_alloca, "range_step");
+            LLVMValueRef w32 = LLVMBuildLoad2(codegen->builder, i32, width_alloca, "range_step");
+            step = LLVMBuildSExt(codegen->builder, w32, i64t, "range_step64");
         }
         LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_now, step, "i_next");
         LLVMBuildStore(codegen->builder, i_next, idx_alloca);
