@@ -243,7 +243,7 @@ unhandled `ASTNodeType` aborts (Invariant 3).
 | `SLICE_LIT` | `elements` (list), `elem_type` (child) — this is the `AST_SLICE_EXPR` enum slot, reused for slice literals |
 | `MAP_LIT` | `map_type` (child), `keys` (list), `values` (list) — this is the `AST_PAREN_EXPR` enum slot, reused for map literals |
 | `SLICE_INDEX_EXPR` | `expr` (child), `low` (child), `high` (child) |
-| `STRUCT_LITERAL` | `type_name` (str), `is_keyed` (bool), `field_names` (list<str>, empty if the literal is positional), `field_values` (list), `field_count` (int) |
+| `STRUCT_LITERAL` | `type_name` (str), `type_package` (str, present only for a qualified literal `pkg.T{...}`), `is_keyed` (bool), `field_names` (list<str>, empty if the literal is positional), `field_values` (list), `field_count` (int) |
 | `ARRAY_LITERAL` | `array_type` (child), `elements` (list) |
 | `KEYED_ELEMENT` | `key` (child), `value` (child) |
 | `FUNC_LIT` | `params` (list), `return_type` (child), `body` (child), `captured_names` (list<str>) |

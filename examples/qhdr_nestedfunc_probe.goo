@@ -1,0 +1,35 @@
+package main
+
+import "fmt"
+
+type V struct{ X int }
+type W struct {
+	ok bool
+	v  V
+}
+
+func main() {
+	w := W{ok: true}
+	if f := func() int {
+		t := 0
+		for i := 0; i < 3; i++ {
+			if i%2 == 0 {
+				t += i
+			}
+		}
+		g := func() int {
+			if t > 1 {
+				return 10
+			}
+			return 20
+		}
+		s := []V{{1}, {2}}
+		switch t {
+		case 2:
+			return g() + s[1].X
+		}
+		return t
+	}; w.ok {
+		fmt.Println("n", f())
+	}
+}
