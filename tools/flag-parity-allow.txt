@@ -1,0 +1,60 @@
+# Differences between Make and Bazel that are accepted. The gate compares every
+# C file of bin/goo and of the runtime archive (see tools/flag_parity.sh).
+#
+# Three line forms. A reason is MANDATORY: a line with none makes the script
+# exit 2, so this file cannot become the place where a warning-flag difference
+# goes to be forgotten.
+#   <flag> <reason>               applies to every file
+#   <flag> @<glob> <reason>       applies to files that match the glob; a glob
+#                                 that starts with ! excludes the files it matches
+#   @only <path> <reason>         the file may be compiled by one side only
+# A scoped entry that allows nothing is STALE, and so is an @only entry for a
+# file that both sides compile. Both fail the gate.
+#
+# An entry applies to the side that carries the flag, Make or Bazel.
+
+# ---- Make-only -------------------------------------------------------------
+# Make adds these LLVM C++ macros to every object. No C file in src/ or
+# include/ reads them (grep, 2026-11-28).
+-D_GLIBCXX_USE_CXX11_ABI=1 LLVM C++ ABI macro; no C file reads it
+-D__STDC_CONSTANT_MACROS LLVM C++ macro; no C file reads it
+-D__STDC_FORMAT_MACROS LLVM C++ macro; no C file reads it
+-D__STDC_LIMIT_MACROS LLVM C++ macro; no C file reads it
+# 19 files read LLVM_AVAILABLE, and include/codegen.h derives it from
+# __has_include(llvm-c/Core.h) when it is not set. Bazel supplies the LLVM
+# headers, so the derived value is 1. tools/compiler_differential.sh proves it:
+# the two compilers emit identical IR for 543 fixtures.
+-DLLVM_AVAILABLE=1 include/codegen.h derives the same value from __has_include
+# Only src/compiler/goo.c reads GOO_VERSION. It carries an #ifndef fallback to
+# "0.1.0", the same value Make passes, and src/compiler/BUILD says why Bazel
+# does not set it. If the Makefile default of GOO_VERSION changes, the two
+# builds report different versions and this entry hides it: change both.
+-DGOO_VERSION="0.1.0" goo.c has the same default (#ifndef fallback); see src/compiler/BUILD
+# Make compiles these three files and links bin/goo in one gcc command, so the
+# link flag -pthread lands in their compile set. Bazel passes it at link time
+# (src/runtime/BUILD linkopts). On glibc it adds only -D_REENTRANT, which
+# nothing here reads.
+-pthread @src/compiler/* Make folds the link into the compile command
+
+# ---- Bazel-only ------------------------------------------------------------
+# Hermetic-build macros that the Bazel toolchain adds to every compile.
+-D__DATE__="redacted" Bazel hermeticity: fixed value for the build date macro
+-D__TIMESTAMP__="redacted" Bazel hermeticity: fixed value for the file timestamp macro
+-D__TIME__="redacted" Bazel hermeticity: fixed value for the build time macro
+-Wno-builtin-macro-redefined Needed so the three hermetic -D flags above are not warnings
+# Toolchain flags that change code generation or paths, not diagnostics.
+-U_FORTIFY_SOURCE Bazel toolchain: clears a distro default before the mode sets its own
+-fstack-protector Bazel toolchain hardening; changes code generation, not diagnostics
+-fno-omit-frame-pointer Bazel toolchain default; changes code generation, not diagnostics
+-fPIC Bazel builds position-independent objects for its cc_library targets
+-fno-canonical-system-headers Bazel toolchain: keeps system header paths as written, for cache keys
+# Already implied by -Wextra under gcc.
+-Wunused-but-set-parameter Bazel toolchain warning; -Wextra already enables it
+# The toolchain passes -Wno-free-nonheap-object and .bazelrc re-enables it
+# AFTER. The script keeps the net state of each warning, so the -Wno- form would
+# fail here if the order were wrong. Make gets the warning from -Wall.
+-Wfree-nonheap-object .bazelrc re-enables what -Wall gives Make
+# src/runtime/BUILD NO_SANITIZE_COPTS. It does nothing without a sanitizer.
+-fno-sanitize=all @src/runtime/* runtime is excluded from sanitizer configs on purpose
+
+# ---- One side only ---------------------------------------------------------
