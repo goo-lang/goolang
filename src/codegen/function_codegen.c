@@ -3232,8 +3232,25 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                                   "Failed to convert type for constant '%s'", const_name);
                     return 0;
                 }
-                LLVMValueRef cv = LLVMConstInt(lt, (unsigned long long)(uint64_t)folded,
-                                               type_is_signed(ct));
+                // A float-typed const folds through the INTEGER folder when its
+                // RHS is a pure integer expression (`const n float64 = 3 / 2`:
+                // Go divides as untyped ints, then converts, so n is 1.0).
+                // LLVMConstInt on a float type builds an invalid `i0` value,
+                // so convert the folded integer to a real constant instead.
+                // A raw pattern past INT64_MAX is a huge positive unless the
+                // RHS is negative-rooted (same convention as above).
+                LLVMValueRef cv;
+                if (type_is_float(ct)) {
+                    GOO_ASSERT(LLVMGetTypeKind(lt) == LLVMFloatTypeKind ||
+                               LLVMGetTypeKind(lt) == LLVMDoubleTypeKind);
+                    int as_signed = folded <= 9223372036854775807ULL ||
+                                    is_negated_int_const_expr(const_decl->values);
+                    double rv = as_signed ? (double)(int64_t)folded : (double)folded;
+                    cv = LLVMConstReal(lt, rv);
+                } else {
+                    cv = LLVMConstInt(lt, (unsigned long long)(uint64_t)folded,
+                                      type_is_signed(ct));
+                }
                 LLVMValueRef g = LLVMAddGlobal(codegen->module, lt, const_name);
                 LLVMSetInitializer(g, cv);
                 LLVMSetGlobalConstant(g, 1);
