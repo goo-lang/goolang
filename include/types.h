@@ -1220,7 +1220,7 @@ Type* type_check_assignment_op(TypeChecker* checker, ASTNode* target, Type* targ
 // their true value instead of a width-truncated LLVM shift.
 int goo_fold_const_int(ASTNode* expr, uint64_t* out);
 
-// A folded integer constant with its sign. Go untyped integer constants are
+// A folded integer constant with its sign (GOO_CONST_* below). Go untyped integer constants are
 // arbitrary precision, and this representation covers [-2^63, 2^64): the
 // 64-bit pattern `bits` plus a sign that says how to read it.
 //   GOO_CONST_NONNEG  value = bits read as unsigned, in [0, 2^64)
@@ -1228,11 +1228,9 @@ int goo_fold_const_int(ASTNode* expr, uint64_t* out);
 //   GOO_CONST_UNKNOWN an intermediate left [-2^63, 2^64). `bits` still holds
 //                     the 64-bit modular result (what the old folder gave).
 // Zero is always NONNEG.
-typedef enum {
-    GOO_CONST_SIGN_UNKNOWN = 0,
-    GOO_CONST_NONNEG = 1,
-    GOO_CONST_NEG = 2
-} GooConstSign;
+#define GOO_CONST_SIGN_UNKNOWN 0
+#define GOO_CONST_NONNEG 1
+#define GOO_CONST_NEG 2
 
 typedef struct {
     uint64_t bits;
