@@ -38,6 +38,7 @@ fixedbugs/bug099.go
 fixedbugs/bug101.go
 fixedbugs/bug114.go
 fixedbugs/bug116.go
+fixedbugs/bug128.go
 fixedbugs/bug141.go
 fixedbugs/bug142.go
 fixedbugs/bug1515.go

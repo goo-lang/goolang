@@ -3,6 +3,7 @@
 #include "types.h"
 #include "comptime.h"
 #include "value_scope.h"
+#include "goo_assert.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -4445,9 +4446,23 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
     }
 
     if (case_count == 0) {
-        codegen_error(codegen, stmt->pos, "Select statement must have at least one case");
-        return 0;
+        // Go: `select {}` blocks forever. goo_select with zero cases and a
+        // negative timeout parks the caller and never returns, so no select
+        // table or case block is built. A default-only select has one slot
+        // (case_count == 1), so it never reaches this branch.
+        LLVMValueRef block_fn = codegen_get_select_function(codegen);
+        LLVMTypeRef bp = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+        LLVMTypeRef bi64 = LLVMInt64TypeInContext(ctx);
+        LLVMTypeRef bparams[] = { bp, bi64, bi64 };
+        LLVMTypeRef bfty = LLVMFunctionType(LLVMInt32TypeInContext(ctx), bparams, 3, 0);
+        LLVMValueRef bargs[] = { LLVMConstNull(bp), LLVMConstInt(bi64, 0, 0),
+                                 LLVMConstInt(bi64, (unsigned long long)(-1LL), 0) };
+        LLVMBuildCall2(codegen->builder, bfty, block_fn, bargs, 3, "select_block_forever");
+        return 1;
     }
+
+    // The empty-select branch above returned, so every path here has a case slot.
+    GOO_ASSERT(case_count > 0);
 
     // Create array of select cases (one slot per case; the default case's slot
     // is marked inactive with a NULL channel so the runtime skips it). All types
