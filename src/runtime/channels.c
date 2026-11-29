@@ -680,6 +680,13 @@ int goo_chan_recv_timeout(goo_channel_t* ch, void* data, uint64_t timeout_ns) {
 // Blocking is implemented by polling, matching the scheduler's existing
 // sleep-based idiom. A condvar-based wakeup is a future optimization (M9).
 int goo_select(goo_select_case_t* cases, size_t num_cases, int64_t timeout_ns) {
+    if (num_cases == 0 && timeout_ns < 0) {
+        // `select {}`: no case can ever become ready, so block forever (Go).
+        // The sleep keeps the worker thread from spinning.
+        for (;;) {
+            goo_platform_sleep_ns(1000000000ULL);
+        }
+    }
     if (!cases || num_cases == 0) {
         return -1;  // Only a default (or nothing) — caller fires the default.
     }
