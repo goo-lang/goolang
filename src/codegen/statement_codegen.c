@@ -807,6 +807,16 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     // the leak is a separate follow-up).
     size_t pre_block_vt_size = vscope_enter(codegen);
 
+    // The checker scope needs the same block boundary as the value table.
+    // Codegen mirrors each local into checker->current_scope so a later
+    // type_check_call_expr re-check of `f()` can resolve `f`. Without a
+    // scope of its own, a sibling block's second `f := ...` hit a duplicate
+    // in the shared scope, was dropped, and the re-check resolved `f` to the
+    // FIRST block's variable (wrong result type, then a crash in LLVM).
+    const Scope* block_parent_scope = checker->current_scope;
+    scope_push(checker);
+
+    int ok = 1;
     ASTNode* current = block->statements;
     while (current) {
         // Skip emission once the current block already has a terminator (e.g.
@@ -815,14 +825,17 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
         if (LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
             break;
         if (!codegen_generate_statement(codegen, checker, current)) {
-            return 0;
+            ok = 0;
+            break;
         }
         current = current->next;
     }
 
-    // Restore on the normal-end and early-break paths.
+    // Restore on every exit path, the error path included.
+    scope_pop(checker);
+    GOO_ASSERT(checker->current_scope == block_parent_scope);
     vscope_exit(codegen, pre_block_vt_size);
-    return 1;
+    return ok;
 #endif
 }
 
@@ -1654,7 +1667,39 @@ static int codegen_generate_channel_range_loop(CodeGenerator* codegen, TypeCheck
     return body_ok;
 }
 
+static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
+
+// A for statement opens its own scope in Go: the init clause, the range
+// key/value and the loop variables are visible only inside the loop. The
+// value table is a flat stack, so without this mark/truncate the loop's
+// binding stayed on the table after the loop and a later read of an outer
+// variable of the same name found the loop's slot (`i := 5; for i := range s
+// {}; print(i)` read the loop index).
 int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
+#if !LLVM_AVAILABLE
+    return codegen_generate_for_stmt_impl(codegen, checker, stmt);
+#else
+    size_t pre_for_vt_size = vscope_enter(codegen);
+    // The checker scope needs the same boundary. A three-clause init
+    // (`for f := 0; ...`) lands in checker->current_scope through the
+    // ordinary declaration path, so without this scope the header variable
+    // outlived the loop: a later `f :=` in the enclosing block was refused,
+    // and a re-checked call `f()` resolved to the header variable. The pop
+    // sits after the impl call, so every exit path of the impl, the error
+    // path included, passes through it.
+    const Scope* for_parent_scope = checker->current_scope;
+    scope_push(checker);
+    int ok = codegen_generate_for_stmt_impl(codegen, checker, stmt);
+    scope_pop(checker);
+    GOO_ASSERT(checker->current_scope == for_parent_scope);
+    // The loop only adds bindings, so the table never ends below the mark.
+    GOO_ASSERT(codegen->value_table_size >= pre_for_vt_size);
+    vscope_exit(codegen, pre_for_vt_size);
+    return ok;
+#endif
+}
+
+static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available");
     return 0;

@@ -1,0 +1,52 @@
+package main
+
+import "fmt"
+
+const n float64 = 3 / 2
+const a float64 = 7 / 2
+const b = 7 / 2.0
+const c float32 = 1 / 3
+const g int = 7 / 2
+
+// Signed constant semantics: division truncates toward zero, the remainder
+// takes the dividend's sign, and >> on a negative value is arithmetic.
+const gi int = -7 / 2
+const mi int = -7 % 3
+const mj int = 7 % -3
+const si int = -8 >> 1
+const sub int = 3 - 10
+const mul int = 2 * -3
+const subf float64 = 3 - 10
+const mulf float64 = 2 * -3
+const negf float64 = -(2 * 3)
+const gf float64 = -7 / 2
+const p float64 = 1 << 63
+const big = 1 << 62
+const mask = 1<<64 - 1
+const negk = -7
+
+func main() {
+	const d float64 = 9 / 4
+	const k = -7 / 2
+	var e float64 = 3 / 2
+	f := float64(3 / 2)
+	z := 4.0
+	x := 1 / z
+	fmt.Println(n)
+	fmt.Println(a)
+	fmt.Println(b)
+	fmt.Println(c)
+	fmt.Println(d)
+	fmt.Println(e)
+	fmt.Println(f)
+	fmt.Println(x)
+	fmt.Println(g)
+	fmt.Println(gi, mi, mj, si)
+	fmt.Println(sub, mul, subf, mulf, negf, gf)
+	fmt.Println(p, big, uint64(mask))
+	fmt.Println(k)
+	var arr2 [-negk / 2]int
+	fmt.Println(len(arr2))
+	var arr [10 / 3]int
+	fmt.Println(len(arr))
+}

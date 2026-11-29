@@ -7,6 +7,7 @@ divide.go
 escape3.go
 fixedbugs/bug000.go
 fixedbugs/bug005.go
+fixedbugs/bug006.go
 fixedbugs/bug008.go
 fixedbugs/bug009.go
 fixedbugs/bug010.go
@@ -35,6 +36,7 @@ fixedbugs/bug093.go
 fixedbugs/bug097.go
 fixedbugs/bug099.go
 fixedbugs/bug101.go
+fixedbugs/bug114.go
 fixedbugs/bug116.go
 fixedbugs/bug141.go
 fixedbugs/bug142.go
@@ -134,6 +136,7 @@ fixedbugs/issue50854.go
 fixedbugs/issue51101.go
 fixedbugs/issue52953.go
 fixedbugs/issue53702.go
+fixedbugs/issue5373.go
 fixedbugs/issue54632.go
 fixedbugs/issue54959.go
 fixedbugs/issue5515.go
@@ -175,6 +178,7 @@ func8.go
 helloworld.go
 if.go
 int_lit.go
+intcvt.go
 mapclear.go
 printbig.go
 stack.go

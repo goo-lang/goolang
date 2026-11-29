@@ -1,0 +1,16 @@
+package main
+
+import "fmt"
+
+type V struct{ X int }
+type W struct {
+	ok bool
+	v  V
+}
+
+func main() {
+	w := W{ok: true}
+	for f := func() int { return 2 }; w.ok; w.ok = false {
+		fmt.Println("b", f())
+	}
+}
