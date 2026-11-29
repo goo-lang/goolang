@@ -813,7 +813,7 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     // scope of its own, a sibling block's second `f := ...` hit a duplicate
     // in the shared scope, was dropped, and the re-check resolved `f` to the
     // FIRST block's variable (wrong result type, then a crash in LLVM).
-    Scope* block_parent_scope = checker->current_scope;
+    const Scope* block_parent_scope = checker->current_scope;
     scope_push(checker);
 
     int ok = 1;
