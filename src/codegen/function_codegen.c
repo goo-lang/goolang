@@ -3199,7 +3199,7 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
     // Variable required — a local const's is already torn down by codegen time).
     {
         GooConstInt folded_ci;
-        if (goo_fold_const_int_signed(NULL, const_decl->values, &folded_ci)) {
+        if (goo_fold_const_int_signed(checker, const_decl->values, &folded_ci)) {
             const uint64_t folded = folded_ci.bits;
             for (size_t i = 0; i < const_decl->name_count; i++) {
                 const char* const_name = const_decl->names[i];
