@@ -283,6 +283,7 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
         // gates fell open AND codegen had no value to materialize.
         copy->has_const_int_value = v->has_const_int_value;
         copy->const_int_value = v->const_int_value;
+        copy->const_int_sign = v->const_int_sign;
         if (!scope_add_variable(exports, copy)) {
             // Duplicate name already present in exports — discard the copy.
             variable_free(copy);
@@ -2134,6 +2135,7 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
                             if (param_decl->is_comptime_param) {
                                 param_var->has_const_int_value = 1;
                                 param_var->const_int_value = 1;
+                                param_var->const_int_sign = GOO_CONST_NONNEG;
                                 param_var->comptime_value = comptime_value_new(COMPTIME_VALUE_INT);
                                 if (param_var->comptime_value) {
                                     param_var->comptime_value->int_value = 1;
@@ -3164,23 +3166,18 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     // later `var v uint64 = m` would wrongly see an int32. Matches the value
     // codegen emits (function_codegen.c folds the same expression).
     if (!const_decl->type) {
-        uint64_t folded;
-        if (goo_fold_const_int(const_decl->values, &folded)) {
+        GooConstInt folded_ci;
+        if (goo_fold_const_int_signed(NULL, const_decl->values, &folded_ci)) {
             // Untyped int const default type is `int` (int64 here); a value past
             // int64's signed range takes uint64. Mirrors function_codegen.c.
-            // The fold is 64-bit MODULAR, so a raw pattern > INT64_MAX is
-            // ambiguous: a huge literal actually written >= 2^63 (MaxUint64)
-            // or a genuinely NEGATIVE constant (`-5` folds to 0xFFFF...FB).
-            // Disambiguate with the negated-shape check, the same convention
-            // int_const_fits_expected's uint64 arm documents: negative-rooted
-            // folds keep the signed default (int64 holding -5), only an
-            // unnegated huge fold takes uint64. Same residual deviation as
-            // there: pure-arithmetic negatives with no top-level minus
-            // (`0 - 5`) still read as huge-positive and take uint64.
-            value_type = (folded <= 9223372036854775807ULL ||
-                          is_negated_int_const_expr(const_decl->values))
-                             ? type_checker_get_builtin(checker, TYPE_INT64)
-                             : type_checker_get_builtin(checker, TYPE_UINT64);
+            // The folded value carries its sign, so a negative constant
+            // (`-5`, `3 - 10`, `-7 / 2`) stays int64 and a value written
+            // >= 2^63 (MaxUint64) takes uint64. Only an UNKNOWN sign (an
+            // intermediate outside [-2^63, 2^64)) falls back to the
+            // negative-rooted shape check.
+            value_type = goo_const_int_needs_uint64(&folded_ci, const_decl->values)
+                             ? type_checker_get_builtin(checker, TYPE_UINT64)
+                             : type_checker_get_builtin(checker, TYPE_INT64);
         }
     }
 
@@ -3220,8 +3217,8 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     // resolve the real length instead of the placeholder-10 fallback. This is
     // independent of (and does not replace) the goo_fold_const_int call
     // above, which only decides int64-vs-uint64 for an untyped const's Type.
-    uint64_t const_int_value = 0;
-    int has_const_int_value = goo_fold_const_int_ctx(checker, const_decl->values, &const_int_value);
+    GooConstInt const_int = { 0, GOO_CONST_SIGN_UNKNOWN };
+    int has_const_int_value = goo_fold_const_int_signed(checker, const_decl->values, &const_int);
 
     // Add constants to scope (treated as immutable variables)
     for (size_t i = 0; i < const_decl->name_count; i++) {
@@ -3234,7 +3231,8 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         var->mutability = MUTABILITY_IMMUTABLE;
         var->is_initialized = 1;
         var->has_const_int_value = has_const_int_value;
-        var->const_int_value = const_int_value;
+        var->const_int_value = const_int.bits;
+        var->const_int_sign = const_int.sign;
         if (comptime_val) {
             // First variable takes ownership of the original copy;
             // subsequent variables get their own copies. The multi-name
@@ -4948,8 +4946,9 @@ int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
                               Type* target) {
     if (!checker || !expr || !target || !type_is_integer(target)) return 0;
     if (goo_expr_references_comptime_param(checker, expr)) return 0;
-    uint64_t raw;
-    if (!goo_fold_const_int_ctx(checker, expr, &raw)) return 0;
+    GooConstInt folded;
+    if (!goo_fold_const_int_signed(checker, expr, &folded)) return 0;
+    const uint64_t raw = folded.bits;
 
     int negated, bare_literal;
     Variable* pkg_const = goo_lookup_pkg_const(checker, expr);
@@ -4971,6 +4970,9 @@ int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
         negated = is_negated_int_const_expr(expr);
         bare_literal = 0;
     }
+    // The folded sign is exact, so it beats the AST-shape guess: `3 - 10`
+    // and `-7 / 2` are negative though neither is a top-level unary minus.
+    if (folded.sign == GOO_CONST_NEG) negated = 1;
 
     if (!int_const_fits_expected(raw, target, negated, bare_literal)) {
         type_error(checker, expr->pos, "constant %lld overflows %s",

@@ -1,86 +1,236 @@
 #include "types.h"
+#include <errno.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 // Helper functions for expression type checking
 
-// Fold an integer constant expression to its low 64 bits and report success.
-// Go's untyped constants have arbitrary precision, but the result is always
-// truncated to the target's ≤64-bit type, so 64-bit modular arithmetic gives the
-// correct answer PROVIDED a shift by ≥64 yields 0 (matching truncation): then
-// `1<<64 - 1` folds as `0 - 1` = all-ones = 2^64-1, exactly Go's uint64 result.
-// (uint64_t, not __int128 — the latter is not accepted by the CompCert ccomp
-// build.) Handles integer literals and the integer binary/unary operators;
-// returns 0 for anything that is not a compile-time integer constant
-// (identifiers, calls, floats) so callers fall back to ordinary codegen.
-// Pure-literal only — const-identifier references are not folded here yet.
-int goo_fold_const_int(ASTNode* expr, uint64_t* out) {
+// ---------------------------------------------------------------------------
+// Integer constant folding with Go's SIGNED constant semantics.
+//
+// A folded value is a GooConstInt: a 64-bit pattern plus a sign (see
+// include/types.h). That covers [-2^63, 2^64), which holds every int64 and
+// every uint64 constant, and keeps the sign that a bare uint64 loses
+// (-3 and 2^64-3 are the same bits). Division, remainder and >> need the
+// sign, so they run on sign-magnitude form: truncation toward zero, the
+// remainder takes the dividend's sign, and >> on a negative value is an
+// arithmetic shift (floor).
+//
+// When an intermediate result leaves [-2^63, 2^64) the sign becomes UNKNOWN
+// and `bits` keeps the 64-bit MODULAR result, which is what the old folder
+// returned. The modular result stays correct for + - * << & | ^, so
+// `1<<64 - 1` still folds to 2^64-1 and callers that only read bits see no
+// change. A value with UNKNOWN sign is never given to / % >> (the fold
+// fails, so codegen falls back to ordinary run-time code) and never to the
+// float conversion (codegen reports an error).
+//
+// Not __int128: the CompCert ccomp build does not accept it.
+// ---------------------------------------------------------------------------
+
+#define CI_SIGN_BIT 0x8000000000000000ULL
+
+static GooConstInt ci_make(uint64_t bits, int sign) {
+    GooConstInt c = { bits, sign };
+    return c;
+}
+
+static int ci_known(GooConstInt a) { return a.sign != GOO_CONST_SIGN_UNKNOWN; }
+static int ci_is_neg(GooConstInt a) { return a.sign == GOO_CONST_NEG; }
+// Magnitude of a known value. A NEG pattern has bit 63 set, so 0 - bits is
+// its exact magnitude, 2^63 for INT64_MIN included.
+static uint64_t ci_mag(GooConstInt a) { return ci_is_neg(a) ? 0 - a.bits : a.bits; }
+
+// Build a result from sign-magnitude. `overflow` or a negative magnitude
+// past 2^63 gives UNKNOWN with the supplied modular bits.
+static GooConstInt ci_pack(int neg, uint64_t mag, int overflow, uint64_t modular) {
+    if (overflow) return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+    if (!neg || mag == 0) return ci_make(mag, GOO_CONST_NONNEG);
+    if (mag <= CI_SIGN_BIT) return ci_make(0 - mag, GOO_CONST_NEG);
+    return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+}
+
+// Finish a bitwise result. `ext` is the value of every bit above bit 63 in
+// infinite two's complement: 1 for a negative value, 0 for a non-negative.
+static GooConstInt ci_from_bits_ext(uint64_t bits, int ext) {
+    if (!ext) return ci_make(bits, GOO_CONST_NONNEG);
+    if (bits & CI_SIGN_BIT) return ci_make(bits, GOO_CONST_NEG);
+    return ci_make(bits, GOO_CONST_SIGN_UNKNOWN);
+}
+
+static GooConstInt ci_addsub(GooConstInt a, GooConstInt b, int is_sub) {
+    uint64_t modular = is_sub ? a.bits - b.bits : a.bits + b.bits;
+    if (!ci_known(a) || !ci_known(b)) return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+    int an = ci_is_neg(a);
+    int bn = ci_is_neg(b) != is_sub;
+    uint64_t am = ci_mag(a), bm = ci_mag(b);
+    if (an == bn) {
+        uint64_t mag = am + bm;
+        return ci_pack(an, mag, mag < am, modular);
+    }
+    if (am >= bm) return ci_pack(an, am - bm, 0, modular);
+    return ci_pack(bn, bm - am, 0, modular);
+}
+
+static GooConstInt ci_mul(GooConstInt a, GooConstInt b) {
+    uint64_t modular = a.bits * b.bits;
+    if (!ci_known(a) || !ci_known(b)) return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+    uint64_t am = ci_mag(a), bm = ci_mag(b);
+    int overflow = am != 0 && bm > UINT64_MAX / am;
+    return ci_pack(ci_is_neg(a) != ci_is_neg(b), am * bm, overflow, modular);
+}
+
+// Division and remainder: a zero divisor, or an operand of unknown sign
+// (whose true value is lost), fails the fold.
+static int ci_divmod(GooConstInt a, GooConstInt b, int is_mod, GooConstInt* out) {
+    if (!ci_known(a) || !ci_known(b)) return 0;
+    uint64_t am = ci_mag(a), bm = ci_mag(b);
+    if (bm == 0) return 0;
+    if (is_mod) {
+        *out = ci_pack(ci_is_neg(a), am % bm, 0, 0);
+    } else {
+        *out = ci_pack(ci_is_neg(a) != ci_is_neg(b), am / bm, 0, 0);
+    }
+    return 1;
+}
+
+// A shift count must be a non-negative constant. A negative one never folds
+// (Go rejects it at compile time and the checker reports it).
+static int ci_shift_count(GooConstInt r) {
+    if (ci_is_neg(r)) return 0;
+    if (!ci_known(r) && (int64_t)r.bits < 0) return 0;
+    return 1;
+}
+
+static GooConstInt ci_lshift(GooConstInt l, GooConstInt r) {
+    uint64_t modular = (r.bits >= 64) ? 0 : (l.bits << r.bits);
+    if (!ci_known(l) || !ci_known(r)) return ci_make(modular, GOO_CONST_SIGN_UNKNOWN);
+    uint64_t lm = ci_mag(l);
+    if (lm == 0) return ci_make(0, GOO_CONST_NONNEG);
+    int overflow = r.bits >= 64 || (r.bits > 0 && (lm >> (64 - r.bits)) != 0);
+    return ci_pack(ci_is_neg(l), overflow ? 0 : lm << r.bits, overflow, modular);
+}
+
+static int ci_rshift(GooConstInt l, GooConstInt r, GooConstInt* out) {
+    if (!ci_known(l) || !ci_known(r)) return 0;
+    uint64_t lm = ci_mag(l);
+    if (!ci_is_neg(l)) {
+        *out = ci_make(r.bits >= 64 ? 0 : lm >> r.bits, GOO_CONST_NONNEG);
+        return 1;
+    }
+    // Arithmetic shift rounds toward minus infinity: -(((m-1) >> r) + 1).
+    uint64_t mag = (r.bits >= 64) ? 1 : ((lm - 1) >> r.bits) + 1;
+    *out = ci_pack(1, mag, 0, 0);
+    return 1;
+}
+
+static int ci_ext(GooConstInt a) { return ci_is_neg(a); }
+
+// Compare two known values; falls back to the old signed-int64 reading of
+// the raw bits when a sign is unknown.
+static int ci_less(GooConstInt a, GooConstInt b) {
+    if (ci_known(a) && ci_known(b)) {
+        int an = ci_is_neg(a), bn = ci_is_neg(b);
+        if (an != bn) return an;
+        uint64_t am = ci_mag(a), bm = ci_mag(b);
+        return an ? am > bm : am < bm;
+    }
+    return (int64_t)a.bits < (int64_t)b.bits;
+}
+
+// Fold with an optional checker. A NULL checker resolves no identifiers or
+// selectors, which is the context-free folder.
+static int ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
     if (!expr || !out) return 0;
     switch (expr->type) {
         case AST_LITERAL: {
             LiteralNode* lit = (LiteralNode*)expr;
             if (lit->literal_type != TOKEN_INT) return 0;
-            *out = strtoull(lit->value, NULL, 0);
+            errno = 0;
+            uint64_t v = strtoull(lit->value, NULL, 0);
+            *out = ci_make(v, errno == ERANGE ? GOO_CONST_SIGN_UNKNOWN
+                                              : GOO_CONST_NONNEG);
+            return 1;
+        }
+        case AST_IDENTIFIER: {
+            Variable* var = checker
+                ? type_checker_lookup_variable(checker, ((IdentifierNode*)expr)->name)
+                : NULL;
+            if (!var || !var->has_const_int_value) return 0;
+            *out = ci_make(var->const_int_value, var->const_int_sign);
+            return 1;
+        }
+        case AST_SELECTOR_EXPR: {
+            Variable* exp = checker ? goo_lookup_pkg_const(checker, expr) : NULL;
+            if (!exp || !exp->has_const_int_value) return 0;
+            *out = ci_make(exp->const_int_value, exp->const_int_sign);
             return 1;
         }
         case AST_UNARY_EXPR: {
             UnaryExprNode* u = (UnaryExprNode*)expr;
-            uint64_t v;
-            if (!goo_fold_const_int(u->operand, &v)) return 0;
+            GooConstInt v;
+            if (!ci_fold(checker, u->operand, &v)) return 0;
             switch (u->operator) {
-                case TOKEN_MINUS:   *out = (uint64_t)(-(int64_t)v); return 1;
-                case TOKEN_PLUS:    *out = v; return 1;
-                case TOKEN_BIT_XOR: *out = ~v; return 1; // ^x complement
-                case TOKEN_BIT_NOT: *out = ~v; return 1; // ~x
-                default: return 0;
+                case TOKEN_MINUS:
+                    *out = ci_known(v)
+                        ? ci_pack(!ci_is_neg(v), ci_mag(v), 0, 0 - v.bits)
+                        : ci_make(0 - v.bits, GOO_CONST_SIGN_UNKNOWN);
+                    return 1;
+                case TOKEN_PLUS:
+                    *out = v;
+                    return 1;
+                case TOKEN_BIT_XOR: // ^x complement
+                case TOKEN_BIT_NOT: // ~x
+                    *out = ci_known(v) ? ci_from_bits_ext(~v.bits, !ci_ext(v))
+                                       : ci_make(~v.bits, GOO_CONST_SIGN_UNKNOWN);
+                    return 1;
+                default:
+                    return 0;
             }
         }
         case AST_BINARY_EXPR: {
             BinaryExprNode* b = (BinaryExprNode*)expr;
-            uint64_t l, r;
-            if (!goo_fold_const_int(b->left, &l) || !goo_fold_const_int(b->right, &r))
+            GooConstInt l, r;
+            if (!ci_fold(checker, b->left, &l) || !ci_fold(checker, b->right, &r))
                 return 0;
+            int known = ci_known(l) && ci_known(r);
+            uint64_t bits;
+            int ext;
             switch (b->operator) {
-                case TOKEN_PLUS:     *out = l + r; return 1;
-                case TOKEN_MINUS:    *out = l - r; return 1;
-                case TOKEN_MULTIPLY: *out = l * r; return 1;
-                case TOKEN_DIVIDE:   if (r == 0) return 0; *out = l / r; return 1;
-                case TOKEN_MODULO:   if (r == 0) return 0; *out = l % r; return 1;
-                // A negative constant shift count must NOT fold (Go rejects it
-                // at compile time; the checker's shift arm reports it) — bail
-                // so no consumer sees a bogus folded value. r >= 64 (checked
-                // on the reinterpreted-unsigned value AFTER the sign check)
-                // still folds to 0, matching Go's arbitrary-precision shift
-                // truncated to 64 bits.
+                case TOKEN_PLUS:     *out = ci_addsub(l, r, 0); return 1;
+                case TOKEN_MINUS:    *out = ci_addsub(l, r, 1); return 1;
+                case TOKEN_MULTIPLY: *out = ci_mul(l, r); return 1;
+                case TOKEN_DIVIDE:   return ci_divmod(l, r, 0, out);
+                case TOKEN_MODULO:   return ci_divmod(l, r, 1, out);
                 case TOKEN_LSHIFT:
-                    if ((int64_t)r < 0) return 0;
-                    *out = (r >= 64) ? 0 : (l << r); return 1;
+                    if (!ci_shift_count(r)) return 0;
+                    *out = ci_lshift(l, r);
+                    return 1;
                 case TOKEN_RSHIFT:
-                    if ((int64_t)r < 0) return 0;
-                    *out = (r >= 64) ? 0 : (l >> r); return 1;
-                case TOKEN_BIT_AND:  *out = l & r; return 1;
-                case TOKEN_AND_NOT:  *out = l & ~r; return 1; // &^ bit-clear
-                case TOKEN_BIT_OR:   *out = l | r; return 1;
-                case TOKEN_BIT_XOR:  *out = l ^ r; return 1;
-                default: return 0;
+                    if (!ci_shift_count(r)) return 0;
+                    return ci_rshift(l, r, out);
+                case TOKEN_BIT_AND:
+                    bits = l.bits & r.bits; ext = ci_ext(l) & ci_ext(r); break;
+                case TOKEN_AND_NOT:  // &^ bit-clear
+                    bits = l.bits & ~r.bits; ext = ci_ext(l) & !ci_ext(r); break;
+                case TOKEN_BIT_OR:
+                    bits = l.bits | r.bits; ext = ci_ext(l) | ci_ext(r); break;
+                case TOKEN_BIT_XOR:
+                    bits = l.bits ^ r.bits; ext = ci_ext(l) ^ ci_ext(r); break;
+                default:
+                    return 0;
             }
+            *out = known ? ci_from_bits_ext(bits, ext)
+                         : ci_make(bits, GOO_CONST_SIGN_UNKNOWN);
+            return 1;
         }
-        // min(a, b, ...) / max(a, b, ...) (Go 1.21): a call to the builtin
-        // — never a user function of the same name (this context-free
-        // folder has no checker to consult for shadowing; see
-        // goo_fold_const_int_ctx's twin arm below for the checker-aware
-        // sibling, which is what every shadow-sensitive caller actually
-        // reaches through) — folds when every argument itself folds.
-        // Comparison reads the folded uint64 as a SIGNED int64: correct
-        // for every value representable in [-2^63, 2^63), which is every
-        // realistic constant; a value >= 2^63 reads as negative here, the
-        // same documented-gap class as this file's other overflow-clamp
-        // deviations (see the task report). Reused unchanged by
-        // goo_fold_const_int_ctx's default case, which delegates here for
-        // any node type it does not special-case itself — so this ONE arm
-        // covers both folders for the pure-literal-argument shape; the ctx
-        // version below exists only to additionally resolve
-        // identifier/selector-const arguments via itself.
+        // min(a, b, ...) / max(a, b, ...) (Go 1.21): a call to the builtin,
+        // never a user function of the same name. With no checker there is
+        // nothing to consult for shadowing, so the context-free fold takes
+        // the call at face value; a checker-aware caller resolves identifier
+        // and selector arguments too. The comparison is exact when every
+        // sign is known and reads the raw bits as signed int64 otherwise
+        // (the old behaviour).
         case AST_CALL_EXPR: {
             CallExprNode* call = (CallExprNode*)expr;
             if (!call->function || call->function->type != AST_IDENTIFIER) return 0;
@@ -88,13 +238,15 @@ int goo_fold_const_int(ASTNode* expr, uint64_t* out) {
             int is_min = strcmp(fname, "min") == 0;
             if (!is_min && strcmp(fname, "max") != 0) return 0;
             if (!call->args) return 0;
-            uint64_t acc;
-            if (!goo_fold_const_int(call->args, &acc)) return 0;
+            GooConstInt acc;
+            if (!ci_fold(checker, call->args, &acc)) return 0;
             for (ASTNode* a = call->args->next; a; a = a->next) {
-                uint64_t v;
-                if (!goo_fold_const_int(a, &v)) return 0;
-                int64_t sa = (int64_t)acc, sv = (int64_t)v;
-                if (is_min ? (sv < sa) : (sv > sa)) acc = v;
+                GooConstInt v;
+                if (!ci_fold(checker, a, &v)) return 0;
+                int take = is_min ? ci_less(v, acc) : ci_less(acc, v);
+                int known = ci_known(acc) && ci_known(v);
+                if (take) acc = v;
+                if (!known) acc.sign = GOO_CONST_SIGN_UNKNOWN;
             }
             *out = acc;
             return 1;
@@ -102,6 +254,30 @@ int goo_fold_const_int(ASTNode* expr, uint64_t* out) {
         default:
             return 0;
     }
+}
+
+int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
+    return ci_fold(checker, expr, out);
+}
+
+// Fold an integer constant expression to its 64-bit pattern and report
+// success (the signed core above, minus the sign). Returns 0 for anything
+// that is not a compile-time integer constant (identifiers, calls, floats)
+// so callers fall back to ordinary codegen. Pure-literal only: const
+// identifiers are not resolved here (see goo_fold_const_int_ctx).
+int goo_fold_const_int(ASTNode* expr, uint64_t* out) {
+    GooConstInt c;
+    if (!out || !ci_fold(NULL, expr, &c)) return 0;
+    *out = c.bits;
+    return 1;
+}
+
+int goo_const_int_needs_uint64(const GooConstInt* c, ASTNode* expr) {
+    if (c->sign == GOO_CONST_NEG) return 0;
+    if (c->bits <= (uint64_t)INT64_MAX) return 0;
+    // An unknown sign is the old ambiguity: only a negative-rooted shape
+    // keeps the signed default.
+    return !(c->sign == GOO_CONST_SIGN_UNKNOWN && is_negated_int_const_expr(expr));
 }
 
 // Comptime value params Task 3 (fix round 2): see the header doc comment.
@@ -203,109 +379,18 @@ Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr) {
 
 // Checker-aware sibling of goo_fold_const_int (see header): additionally
 // resolves AST_IDENTIFIER against checker's scope chain, using the constant's
-// cached integer value (Variable->const_int_value, set by
-// type_check_const_decl when its RHS folds), and recurses through
-// unary/binary operators WITH the same checker context so a const-expression
-// built on a const-identifier (`[N+1]int`) folds too. Arc 12 (p): a
-// `pkg.K` selector resolves through goo_lookup_pkg_const the same way (the
-// export copy carries the const cache — see package_export_filter).
-// Anything else (literals, and anything goo_fold_const_int already
-// rejects) falls through to that context-free folder unchanged.
+// cached integer value and sign (Variable->const_int_value and
+// const_int_sign, set by type_check_const_decl when its RHS folds), and
+// recurses through unary/binary operators WITH the same checker context so a
+// const-expression built on a const-identifier (`[N+1]int`) folds too.
+// Arc 12 (p): a `pkg.K` selector resolves through goo_lookup_pkg_const the
+// same way (the export copy carries the const cache, see
+// package_export_filter).
 int goo_fold_const_int_ctx(TypeChecker* checker, ASTNode* expr, uint64_t* out) {
-    if (!expr || !out) return 0;
-    switch (expr->type) {
-        case AST_IDENTIFIER: {
-            IdentifierNode* id = (IdentifierNode*)expr;
-            Variable* var = checker ? type_checker_lookup_variable(checker, id->name) : NULL;
-            if (var && var->has_const_int_value) {
-                *out = var->const_int_value;
-                return 1;
-            }
-            return 0;
-        }
-        case AST_SELECTOR_EXPR: {
-            Variable* exp = goo_lookup_pkg_const(checker, expr);
-            if (exp && exp->has_const_int_value) {
-                *out = exp->const_int_value;
-                return 1;
-            }
-            return 0;
-        }
-        case AST_UNARY_EXPR: {
-            UnaryExprNode* u = (UnaryExprNode*)expr;
-            uint64_t v;
-            if (!goo_fold_const_int_ctx(checker, u->operand, &v)) return 0;
-            switch (u->operator) {
-                case TOKEN_MINUS:   *out = (uint64_t)(-(int64_t)v); return 1;
-                case TOKEN_PLUS:    *out = v; return 1;
-                case TOKEN_BIT_XOR: *out = ~v; return 1; // ^x complement
-                case TOKEN_BIT_NOT: *out = ~v; return 1; // ~x
-                default: return 0;
-            }
-        }
-        case AST_BINARY_EXPR: {
-            BinaryExprNode* b = (BinaryExprNode*)expr;
-            uint64_t l, r;
-            if (!goo_fold_const_int_ctx(checker, b->left, &l) ||
-                !goo_fold_const_int_ctx(checker, b->right, &r))
-                return 0;
-            switch (b->operator) {
-                case TOKEN_PLUS:     *out = l + r; return 1;
-                case TOKEN_MINUS:    *out = l - r; return 1;
-                case TOKEN_MULTIPLY: *out = l * r; return 1;
-                case TOKEN_DIVIDE:   if (r == 0) return 0; *out = l / r; return 1;
-                case TOKEN_MODULO:   if (r == 0) return 0; *out = l % r; return 1;
-                // A negative constant shift count must NOT fold (Go rejects it
-                // at compile time; the checker's shift arm reports it) — bail
-                // so no consumer sees a bogus folded value. r >= 64 (checked
-                // on the reinterpreted-unsigned value AFTER the sign check)
-                // still folds to 0, matching Go's arbitrary-precision shift
-                // truncated to 64 bits.
-                case TOKEN_LSHIFT:
-                    if ((int64_t)r < 0) return 0;
-                    *out = (r >= 64) ? 0 : (l << r); return 1;
-                case TOKEN_RSHIFT:
-                    if ((int64_t)r < 0) return 0;
-                    *out = (r >= 64) ? 0 : (l >> r); return 1;
-                case TOKEN_BIT_AND:  *out = l & r; return 1;
-                case TOKEN_AND_NOT:  *out = l & ~r; return 1; // &^ bit-clear
-                case TOKEN_BIT_OR:   *out = l | r; return 1;
-                case TOKEN_BIT_XOR:  *out = l ^ r; return 1;
-                default: return 0;
-            }
-        }
-        // min(a, b, ...) / max(a, b, ...) (Go 1.21): checker-aware sibling
-        // of goo_fold_const_int's identical arm — needed as its OWN case
-        // (rather than falling through to the default delegation below)
-        // so an identifier/selector-const ARGUMENT (`min(K, 5)`) resolves
-        // through the checker too; the context-free version's args-loop
-        // can only ever fold pure-literal arguments. See that arm's doc
-        // comment for the shadowing caveat and the signed-int64-of-the-
-        // raw-fold comparison rationale — identical here.
-        case AST_CALL_EXPR: {
-            CallExprNode* call = (CallExprNode*)expr;
-            if (!call->function || call->function->type != AST_IDENTIFIER) return 0;
-            const char* fname = ((IdentifierNode*)call->function)->name;
-            int is_min = strcmp(fname, "min") == 0;
-            if (!is_min && strcmp(fname, "max") != 0) return 0;
-            if (!call->args) return 0;
-            uint64_t acc;
-            if (!goo_fold_const_int_ctx(checker, call->args, &acc)) return 0;
-            for (ASTNode* a = call->args->next; a; a = a->next) {
-                uint64_t v;
-                if (!goo_fold_const_int_ctx(checker, a, &v)) return 0;
-                int64_t sa = (int64_t)acc, sv = (int64_t)v;
-                if (is_min ? (sv < sa) : (sv > sa)) acc = v;
-            }
-            *out = acc;
-            return 1;
-        }
-        default:
-            // AST_LITERAL and anything not special-cased above: delegate to
-            // the context-free folder (handles TOKEN_INT literals; returns 0
-            // for anything else, same as here).
-            return goo_fold_const_int(expr, out);
-    }
+    GooConstInt c;
+    if (!out || !ci_fold(checker, expr, &c)) return 0;
+    *out = c.bits;
+    return 1;
 }
 
 // Fold a compile-time string constant — string literals joined by `+` — into a
