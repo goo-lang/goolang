@@ -67,6 +67,12 @@ def _major(version):
 def _llvm_repo_impl(rctx):
     cfg = _find_llvm_config(rctx)
 
+    # The rule's `environ` covers the PATH string, not what sits at the path
+    # it finds. A llvm-config upgraded in place (same path, new version) would
+    # leave the cached repository, and its headers and libs, stale. Watching
+    # the file re-runs the rule when its content changes (spec 6.4, I3).
+    rctx.watch(cfg)
+
     version = _run(rctx, [cfg, "--version"])
     floor = int(rctx.getenv("GOO_LLVM_MIN_MAJOR", str(_DEFAULT_MIN_MAJOR)))
     if _major(version) < floor:

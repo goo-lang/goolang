@@ -126,4 +126,5 @@ __pycache__/
 /advanced_macro_test
 /derive_macro_test
 /template_macro_test
+/user.bazelrc
 /diagnostic_test

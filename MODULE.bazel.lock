@@ -190,7 +190,7 @@
   "moduleExtensions": {
     "//third_party/llvm:ext.bzl%llvm_ext": {
       "general": {
-        "bzlTransitiveDigest": "bP8hlZcfkvCCOzgD5aSHEmottsq1L/mQjNjWqogfvZU=",
+        "bzlTransitiveDigest": "748Z522qCt55+5ASZiRMpiI/vukW7bAwI9ldaell8LE=",
         "usagesDigest": "n5n349HVE6CyukJy0Kg+SadhR0TDqdpSlA7Yguw/grg=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
