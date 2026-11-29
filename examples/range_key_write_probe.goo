@@ -1,0 +1,141 @@
+package main
+
+import "fmt"
+
+func main() {
+	s := []int{1, 2, 3}
+	c := 0
+	for i := range s {
+		i += 10
+		c++
+		_ = i
+	}
+	fmt.Println(c)
+
+	a := [4]int{}
+	d := 0
+	for i := range a {
+		i = 100
+		d++
+		_ = i
+	}
+	fmt.Println(d)
+
+	n := 0
+	for i := range "héllo" {
+		i += 5
+		n++
+		_ = i
+	}
+	fmt.Println(n)
+
+	// the key of a string range is the byte offset of the rune
+	for i, r := range "héllo" {
+		fmt.Println(i, r)
+		i += 7
+	}
+
+	// a write to the value variable does not change the slice
+	vs := []int{1, 2, 3}
+	for _, v := range vs {
+		v *= 2
+		_ = v
+	}
+	fmt.Println(vs[0], vs[1], vs[2])
+
+	// break and continue after a key write
+	bc := 0
+	for i := range s {
+		i += 50
+		if i == 51 {
+			continue
+		}
+		bc++
+		if i == 52 {
+			break
+		}
+	}
+	fmt.Println(bc)
+	cnt := 0
+	for i := range s {
+		i = 7
+		if i == 7 {
+			cnt++
+			continue
+		}
+	}
+	fmt.Println(cnt)
+
+	// nested ranges, the inner loop writes its own key
+	total := 0
+	for i := range s {
+		for j := range s {
+			j += 100
+			total++
+			_ = j
+		}
+		_ = i
+	}
+	fmt.Println(total)
+
+	// closures that capture a copy of the key
+	var fs []func() int
+	for i := range s {
+		j := i
+		fs = append(fs, func() int { return j })
+		i += 20
+		_ = i
+	}
+	for _, f := range fs {
+		fmt.Println(f())
+	}
+
+	// pointer to array with a key write
+	arr := [3]int{4, 5, 6}
+	p := &arr
+	pc := 0
+	for i := range p {
+		i += 9
+		pc++
+		_ = i
+	}
+	fmt.Println(pc)
+	for i, v := range p {
+		fmt.Println(i, v)
+		i = 99
+	}
+
+	// the key value on each iteration, after the previous write
+	for i := range s {
+		fmt.Println(i)
+		i = 40
+	}
+
+	// map: a write to key or value does not change the walk
+	m := map[int]int{1: 10, 2: 20, 3: 30}
+	mc := 0
+	sum := 0
+	for k, v := range m {
+		k += 1000
+		v += 1
+		mc++
+		sum += v
+		_ = k
+	}
+	fmt.Println(mc, sum, m[1], m[2], m[3])
+
+	// channel: a write to the value does not change the walk
+	ch := make(chan int, 3)
+	ch <- 1
+	ch <- 2
+	ch <- 3
+	close(ch)
+	cc := 0
+	cs := 0
+	for v := range ch {
+		v += 100
+		cc++
+		cs += v
+	}
+	fmt.Println(cc, cs)
+}
