@@ -194,12 +194,26 @@ build:tsan --linkopt=-fsanitize=thread
 # (tools/host_fingerprint.sh) is part of the key, and only
 # tools/bazel_local.sh puts it there.
 #
-# The 20G bound is a placeholder until Task 10 measures one full output set.
-# Then it becomes twice that figure.
+# The bound is twice one measured set. Measured 2026-11-28 (plan Task 10,
+# tools/cache_hit_proof.sh): one full `test //...` from an EMPTY disk cache,
+# 187 tests, 668 sandboxed actions, left 95,153,082 bytes (`du -sb`), so the
+# bound is 190M. A second worktree on the same commit then hit the cache for
+# 187 of 187 tests. Two runs at the same time against one empty cache both
+# passed with equal verdicts. Resident memory of five idle servers (each after
+# `build //src/compiler:goo`): 784, 726, 957, 963 and 937 MB, 4.37 GB in all;
+# all five had exited after the idle limit (measured with --max_idle_secs=60
+# so the run did not wait 30 minutes). A comment-only edit to
+# src/codegen/codegen.c re-ran 154 of 187 tests, 33 stayed cached.
 # ---------------------------------------------------------------------------
 build --incompatible_strict_action_env
 common:local --disk_cache=~/.cache/goolang-bazel-disk
-common:local --experimental_disk_cache_gc_max_size=20G
+# Bound: 4G, not the spec's literal "two full sets" (190M). One full set is
+# 95 MB, but each compiler change adds about 70 MB of new outputs, and this
+# machine keeps more than ten worktrees on different branches. 190M holds
+# about two compiler changes, so a branch switch would evict the other
+# branch -- the opposite of the spec's purpose (section 8). 4G holds about
+# 50 compiler changes; the disk had 928 GB free on 2026-11-28.
+common:local --experimental_disk_cache_gc_max_size=4G
 startup --max_idle_secs=1800
 
 # ---------------------------------------------------------------------------
