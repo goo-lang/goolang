@@ -104,6 +104,11 @@ misra-c2012-17.3
 # preprocessorErrorDirective, stays visible.
 # ---------------------------------------------------------------------------
 misra-c2012-*:*/llvm-c/*
+# The same adopted code: llvm-c/Visibility.h includes llvm/Config/llvm-config.h.
+# With the LLVM 23.1.5 download of plan step 12a, cppcheck reported 27
+# misra-c2012-2.5 findings (unused macros) in that file (measured 2026-11-28).
+# MISRA IDs only, as above.
+misra-c2012-*:*/llvm/Config/*
 
 # ---------------------------------------------------------------------------
 # Not MISRA. Do NOT suppress preprocessorErrorDirective here. cppcheck stops

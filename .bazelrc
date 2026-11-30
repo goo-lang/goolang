@@ -1,25 +1,36 @@
 # ---------------------------------------------------------------------------
 # Compiler
 #
-# GCC, by an ABSOLUTE path, and this is deliberate on both counts.
+# THE DEFAULT IS THE DOWNLOADED TOOLCHAIN: clang and lld from LLVM 23.1.5,
+# pinned by sha256 in MODULE.bazel and registered there. bin/goo links the
+# LLVM C API from the same download (//third_party/llvm:llvm_c). No line here
+# selects it; register_toolchains does. CC and the host llvm-config do not
+# change this build. Still from the host until the sysroot step (12b): the C
+# library and headers, libstdc++, libz and libzstd.
 #
-# Absolute: Fedora puts ccache shims (/usr/lib64/ccache) ahead of gcc on PATH.
-# The shims cannot write to ~/.cache/ccache inside Bazel's read-only sandbox,
-# so every compile fails with "Read-only file system". Bazel keeps its own
-# action cache, so ccache buys nothing here anyway. Verified 2026-08-25.
+# --config=host_cc: THE ONE OPT-OUT, for comparison runs only. It selects the
+# host C toolchain (rules_cc's autodetected one) and the host llvm-config
+# (@llvm_host, which reads GOO_LLVM_CONFIG or PATH). Nothing that ships uses
+# it. tools/flag_parity.sh uses it, because the legacy Make build compiles
+# with gcc and the gate compares flags within one compiler family.
+#   bazel build --config=host_cc //src/compiler:goo
+#   BAZEL_CC=host make lexer          (tools/bazel_local.sh adds the config)
 #
-# GCC rather than clang: orca pins clang, and copying that here would be wrong.
-# Phase 3 compares the Bazel-built compiler against the Make-built one, and the
-# Makefile uses gcc. Pinning clang would change the build system AND the
-# compiler in one step, so any behavioural difference would have two candidate
-# causes and neither could be attributed.
-#
-# Clang is still built and tested, via --config=clang. The sanitizer configs
-# added in phase 6 select it explicitly, because this machine's gcc has a
-# broken libasan (a linker script with no matching .so).
+# GCC, by an ABSOLUTE path. Fedora puts ccache shims (/usr/lib64/ccache) ahead
+# of gcc on PATH. The shims cannot write to ~/.cache/ccache inside Bazel's
+# read-only sandbox, so every compile fails with "Read-only file system".
+# Verified 2026-08-25. A host gcc of another name: add
+# --repo_env=CC=/usr/bin/gcc-14 after the config.
 # ---------------------------------------------------------------------------
-build --repo_env=CC=/usr/bin/gcc
-build:clang --repo_env=CC=/usr/bin/clang
+build:host_cc --extra_toolchains=@local_config_cc_toolchains//:cc-toolchain-k8
+build:host_cc --repo_env=CC=/usr/bin/gcc
+build:host_cc --define=goo_llvm=host
+# Its own output directory (bazel-out/k8-dbg-host_cc). Measured 2026-11-28:
+# with one shared k8-dbg, a default build after a host_cc build read the
+# cached host_cc compile of codegen.c, resolved its discovered headers, and so
+# fetched @llvm_host and ran the host llvm-config. The suffix keeps the two
+# action sets apart, and `bazel info --config=host_cc bazel-bin` names it.
+build:host_cc --platform_suffix=host_cc
 
 # ---------------------------------------------------------------------------
 # Language standard. Matches Makefile:23.
@@ -35,9 +46,10 @@ build --copt=-Wextra
 build --copt=-Wpedantic
 build --copt=-Werror
 
-# The Bazel toolchain passes -Wno-free-nonheap-object ahead of the copts. gcc
-# takes the last one, so this puts the warning back, as in Make. Without it
-# Bazel would be more lenient than Make on this one warning.
+# The host gcc toolchain (--config=host_cc) passes -Wno-free-nonheap-object
+# ahead of the copts. gcc takes the last one, so this puts the warning back, as
+# in Make. Without it that build would be more lenient than Make on this one
+# warning. Clang has the same warning, on by default.
 build --copt=-Wfree-nonheap-object
 
 # The Bazel form of `make WERROR=`. A different compiler version can warn where
@@ -51,6 +63,11 @@ build:nowerror --copt=-Wno-error
 build --compilation_mode=dbg
 
 test --test_output=errors
+
+# The host C compiler for the probes that compile C fixtures (needs_cc in
+# tools/goo_probe.bzl): the compiler the Makefile uses, not Bazel's toolchain.
+# CI passes --test_env=CC_PROBE=/usr/bin/gcc-14 after this line.
+test --test_env=CC_PROBE=/usr/bin/gcc
 
 # ---------------------------------------------------------------------------
 # Header layering.
@@ -68,24 +85,29 @@ test --test_output=errors
 # exit 0 without the feature, exit 1 with it, naming the module.
 #
 # CLANG ONLY, also measured. The gcc toolchain does not declare the feature and
-# Bazel drops the request silently, so the deliberate defect in
-# //testing/layering BUILDS clean under the default config. An exit 0 from
-# --features=layering_check on gcc is not evidence of anything.
+# Bazel drops the request silently: under --config=host_cc the deliberate
+# defect in //testing/layering BUILDS clean. An exit 0 from
+# --features=layering_check on gcc is not evidence of anything. The default
+# toolchain is clang 23.1.5, so this config needs no compiler line of its own;
+# tools/verify_layering.sh proves that the feature still refuses the defect.
 #
 # Scope: only targets with strict_hdrs = True are covered. Every other target
 # still takes //include:headers, which exports all 79 headers and makes the
 # check vacuous for it. tools/verify_layering.sh reports the covered count.
 # ---------------------------------------------------------------------------
-build:layering --config=clang
 build:layering --features=layering_check
 
 # ---------------------------------------------------------------------------
 # Sanitizers. See docs/SANITIZERS.md for the recorded red/green result of each
 # config, and tools/verify_sanitizers.sh for the check that produces it.
 #
-# CLANG, not the gcc this file pins by default. Measured 2026-08-30:
-# /usr/bin/gcc on this machine cannot link -fsanitize=address at all --
-# "cannot find /usr/lib64/libasan.so.8.0.0". Clang has the runtimes.
+# THE DOWNLOADED CLANG, the default toolchain. The LLVM 23.1.5 release holds
+# compiler-rt: lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.asan.a,
+# libclang_rt.ubsan_standalone.a and libclang_rt.tsan.a, among others. Until
+# 2026-11-28 these configs pinned the host /usr/bin/clang, because the host
+# gcc cannot link -fsanitize=address ("cannot find
+# /usr/lib64/libasan.so.8.0.0", measured 2026-08-30). Do not add --config=host_cc
+# to a sanitizer run: that is the gcc toolchain.
 #
 # src/runtime IS EXCLUDED, and the exclusion is load-bearing.
 # An instrumented libgoo_runtime.a would fail the link that a compiled Goo
@@ -108,7 +130,6 @@ build:layering --features=layering_check
 # checkable by reading the BUILD file, and `-fno-sanitize=all` comes after the
 # global flag so it wins.
 # ---------------------------------------------------------------------------
-build:san-base --repo_env=CC=/usr/bin/clang
 build:san-base --copt=-fno-omit-frame-pointer
 build:san-base --copt=-g
 build:san-base --strip=never

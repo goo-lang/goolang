@@ -136,14 +136,20 @@ def goo_script_probe(name, script, data = [], size = "medium", tags = [],
     root. Scripts that touch no compiler pass needs_compiler = False and take
     neither.
 
-    needs_cc = True is a SEPARATE compiler: three gates compile small C
+    needs_cc = True is a SEPARATE compiler: these gates compile small C
     fixtures with the compiler the Makefile would use
-    (`CC_PROBE="$(CC)"`, Makefile:4633). `$(CC)` is a Make variable that only
-    resolves with the cc toolchain attached, and it IS Bazel's own C
-    compiler -- `/usr/bin/gcc` here, `gcc-14` on CI through the same
-    `--repo_env` .github/workflows/bazel.yml already passes. `-std=c23`
-    matches the recipes' `CSTD_PROBE`. `$(CC_FLAGS)` is NOT defined for
-    `sh_test` (measured) and must not be used.
+    (`CC_PROBE="$(CC)"`, Makefile:4633), which is the HOST gcc. The macro
+    sets no CC_PROBE: it comes from `--test_env=CC_PROBE=...`, which .bazelrc
+    sets to /usr/bin/gcc and CI overrides with /usr/bin/gcc-14 (the runner's
+    gcc-13 rejects -std=c23).
+
+    Not Bazel's `$(CC)`, and that is measured (2026-11-28). Since plan step
+    12a the default toolchain is the downloaded clang, and its `$(CC)` is
+    `external/toolchains_llvm++llvm+llvm_toolchain/bin/cc_wrapper.sh`, a path
+    relative to the execroot that does not exist in a test's runfiles: all
+    five needs_cc probes failed with "No such file or directory". And
+    goo_testcase_probe reads gcov notes, which GNU gcov cannot read from
+    clang. `-std=c23` matches the recipes' `CSTD_PROBE`.
 
     args is passed straight through to sh_test. The make gates for
     goo_check and goo_testcase run their script TWICE, the second time with
@@ -180,9 +186,7 @@ def goo_script_probe(name, script, data = [], size = "medium", tags = [],
 
     toolchains = []
     if needs_cc:
-        computed_env["CC_PROBE"] = "$(CC)"
         computed_env["CSTD_PROBE"] = "-std=c23"
-        toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"]
 
     # The caller's own env is layered on last, so a target can name a
     # variable the contract above does not know about (PARSER_TAB_C, for

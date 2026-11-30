@@ -10,16 +10,25 @@ permissions:
 
 jobs:
   test:
-    # ubuntu-24.04, not ubuntu-latest, to match tests.yml. The environment here
-    # deliberately mirrors that workflow: the same distro, the same gcc-14, and
-    # the same "whatever llvm-dev gave us" llvm-config.
+    # ubuntu-24.04, not ubuntu-latest, to match tests.yml.
     runs-on: ubuntu-24.04
     name: bazel test //...
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # gcc-14: the code is -std=c23 and gcc-13, the distro default, rejects it.
-      # llvm-dev: codegen links against the LLVM C API.
+      # THE COMPILER IS NOT INSTALLED HERE. Bazel compiles with the clang,
+      # lld and LLVM C API of the LLVM 23.1.5 download (MODULE.bazel), so no
+      # llvm-dev and no CC override. The repository cache below keeps that
+      # 2 GB archive between runs.
+      # What still comes from the host until the sysroot step (12b):
+      # libstdc++-14-dev and libzstd-dev: bin/goo links -lstdc++ and -lzstd
+      #   for the LLVM archives. The clang driver takes libstdc++ from the
+      #   newest gcc on the runner, so the 14 headers and .so must be there.
+      # gcc-14: the C-fixture probes compile with the host gcc
+      #   (--test_env=CC_PROBE, tools/goo_probe.bzl), and gcc-13, the distro
+      #   default, rejects -std=c23.
+      # bison: the parser is generated in the build.
+      # clang: link_flags_probe links a Goo program with --linker=clang.
       # valgrind: the four arc_* probes (tests/probes/BUILD) need it, and
       # GOO_PROBE_NO_SKIP turns a missing valgrind into a FAIL under Bazel
       # rather than the SKIPPED line make tolerates.
@@ -28,31 +37,8 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison llvm-dev clang valgrind
+            gcc-14 libstdc++-14-dev libzstd-dev zlib1g-dev bison clang valgrind
           gcc-14 --version | head -1
-
-      # The .bazelrc pins /usr/bin/gcc, which is correct on the development
-      # workstation and WRONG here: this runner's /usr/bin/gcc is gcc-13 and
-      # rejects -std=c23. The override below is the whole reason CC is a
-      # --repo_env setting rather than a hard-coded toolchain.
-      #
-      # llvm-dev installs a VERSIONED llvm-config and no unversioned one, so
-      # the path is discovered rather than assumed. Fail loudly here if neither
-      # exists, rather than inside a repository rule.
-      - name: Resolve the toolchain paths
-        id: tc
-        run: |
-          test -x /usr/bin/gcc-14 || { echo "::error::gcc-14 missing"; exit 1; }
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then
-            LLVMCFG="$(command -v llvm-config || true)"
-          fi
-          if [ -z "$LLVMCFG" ]; then
-            echo "::error::no llvm-config found after installing llvm-dev"
-            exit 1
-          fi
-          echo "Using $LLVMCFG ($($LLVMCFG --version))"
-          echo "llvm_config=$LLVMCFG" >> "$GITHUB_OUTPUT"
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
@@ -63,8 +49,7 @@ jobs:
       - name: bazel test //...
         run: |
           bazel test //... --config=ci \
-            --repo_env=CC=/usr/bin/gcc-14 \
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }} \
+            --test_env=CC_PROBE=/usr/bin/gcc-14 \
             --test_output=errors
 
       # Writes a package into the tree, so it is tagged manual and skipped by
@@ -82,9 +67,7 @@ jobs:
       # plan Task 8, `make lexer` builds through Bazel.)
       - name: Prove the probe macros can report a failure
         env:
-          BAZEL_EXTRA: >-
-            --repo_env=CC=/usr/bin/gcc-14
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
+          BAZEL_EXTRA: --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/verify_probe_teeth.sh
 
   # NOT a required check. It runs the measured set under --config=hermetic
@@ -97,28 +80,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # The same packages as the `bazel test //...` job, for the same reasons.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison llvm-dev clang valgrind
+            gcc-14 libstdc++-14-dev libzstd-dev zlib1g-dev bison clang valgrind
           gcc-14 --version | head -1
-
-      - name: Resolve the toolchain paths
-        id: tc
-        run: |
-          test -x /usr/bin/gcc-14 || { echo "::error::gcc-14 missing"; exit 1; }
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then
-            LLVMCFG="$(command -v llvm-config || true)"
-          fi
-          if [ -z "$LLVMCFG" ]; then
-            echo "::error::no llvm-config found after installing llvm-dev"
-            exit 1
-          fi
-          echo "Using $LLVMCFG ($($LLVMCFG --version))"
-          echo "llvm_config=$LLVMCFG" >> "$GITHUB_OUTPUT"
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
@@ -144,8 +113,7 @@ jobs:
       - name: bazel test --config=hermetic
         run: |
           bazel test --config=ci --config=hermetic \
-            --repo_env=CC=/usr/bin/gcc-14 \
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }} \
+            --test_env=CC_PROBE=/usr/bin/gcc-14 \
             --test_output=errors \
             //tests/unit/... \
             //tests/probes:arc_reassign_probe \
@@ -168,8 +136,7 @@ jobs:
         run: |
           set +e
           bazel test --config=ci \
-            --repo_env=CC=/usr/bin/gcc-14 \
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }} \
+            --test_env=CC_PROBE=/usr/bin/gcc-14 \
             --test_output=errors \
             //tests/teeth:symlink_escape
           rc=$?
@@ -234,43 +201,26 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # NO gcc-14 HERE, and that is the whole point of this job.
+      # NO --config=host_cc HERE, and that is the whole point of this job.
       #
-      # layering_check is a CLANG-ONLY feature. The gcc toolchain does not
-      # declare it and Bazel drops --features=layering_check without a word, so
-      # every assertion below would pass while checking nothing. The other jobs
-      # in this workflow override CC to gcc-14 because this runner's
-      # /usr/bin/gcc is gcc-13 and rejects -std=c23. Copying that override into
-      # this job would silently disarm it. Do not.
+      # layering_check is a CLANG-ONLY feature. The default toolchain is the
+      # downloaded clang 23.1.5, which declares it. The host gcc toolchain
+      # (--config=host_cc) does not, and Bazel drops --features=layering_check
+      # without a word, so every assertion below would pass while checking
+      # nothing. Do not add that config or a CC override to this job.
       #
       # The guard is not this comment. verify_layering.sh builds a deliberate
-      # violation and asserts it is REFUSED, so if CC ever becomes gcc here the
-      # job goes red on that assertion rather than passing quietly.
+      # violation and asserts it is REFUSED, so if the compiler ever becomes
+      # gcc here the job goes red on that assertion rather than passing quietly.
+      #
+      # libstdc++-14-dev and libzstd-dev: bin/goo links them for the LLVM
+      # archives (see the `bazel test //...` job).
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bison llvm-dev clang
-
-      # .bazelrc's sanitizer-and-layering configs pin /usr/bin/clang by absolute
-      # path, for the same Fedora ccache reason as the gcc pin. Fail loudly here
-      # rather than inside a compile action if the runner image moves it, and
-      # assert the version: -std=c23 is a global copt and needs clang >= 18.
-      - name: Check the pinned clang
-        id: tc
-        run: |
-          test -x /usr/bin/clang || { echo "::error::/usr/bin/clang missing"; exit 1; }
-          /usr/bin/clang --version
-          major="$(/usr/bin/clang -dumpversion | cut -d. -f1)"
-          if [ "${major:-0}" -lt 18 ]; then
-            echo "::error::clang $major is too old for -std=c23 (need >= 18)"
-            exit 1
-          fi
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then LLVMCFG="$(command -v llvm-config || true)"; fi
-          if [ -z "$LLVMCFG" ]; then echo "::error::no llvm-config found"; exit 1; fi
-          echo "Using $LLVMCFG ($($LLVMCFG --version))"
-          echo "llvm_config=$LLVMCFG" >> "$GITHUB_OUTPUT"
+          sudo apt-get install -y --no-install-recommends \
+            libstdc++-14-dev libzstd-dev zlib1g-dev bison
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
@@ -283,11 +233,9 @@ jobs:
       # with the feature off, plus that reaching for a private target fails
       # analysis. Exit 1 = a gate lost its teeth. Exit 2 = bazel itself failed.
       #
-      # BAZEL_EXTRA carries only the llvm-config path. Putting --repo_env=CC
-      # there would disarm the check; the script says so at the variable.
+      # No BAZEL_EXTRA. Putting --config=host_cc there would disarm the
+      # check; the script says so at the variable.
       - name: Prove both boundary gates can refuse something
-        env:
-          BAZEL_EXTRA: --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
         run: ./tools/verify_layering.sh
 
       # Then the real code. Every goo_cc_library in src/ sets strict_hdrs, so
@@ -295,8 +243,7 @@ jobs:
       # than a declared one fails the build.
       - name: bazel build //... --config=layering
         run: |
-          bazel build //... --config=ci --config=layering \
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
+          bazel build //... --config=ci --config=layering
 
   sanitizers:
     runs-on: ubuntu-24.04
@@ -308,28 +255,21 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # NO gcc-14 HERE, exactly as in the boundaries job. Every sanitizer
-      # config pins clang, because this runner's gcc cannot link -fsanitize=
-      # address. Overriding CC would silently disarm the whole matrix.
+      # NO --config=host_cc HERE, exactly as in the boundaries job. Every
+      # sanitizer config uses the default toolchain, the downloaded clang
+      # 23.1.5, whose release holds compiler-rt (libclang_rt.asan.a,
+      # libclang_rt.ubsan_standalone.a, libclang_rt.tsan.a). The host gcc
+      # cannot link -fsanitize=address, so that config would disarm the matrix.
+      #
+      # libstdc++-14-dev and libzstd-dev: bin/goo links them for the LLVM
+      # archives. The probes under test link Goo programs with the host gcc,
+      # which is on the runner image.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bison llvm-dev clang
-
-      - name: Check the pinned clang and resolve llvm-config
-        id: tc
-        run: |
-          test -x /usr/bin/clang || { echo "::error::/usr/bin/clang missing"; exit 1; }
-          /usr/bin/clang --version
-          major="$(/usr/bin/clang -dumpversion | cut -d. -f1)"
-          if [ "${major:-0}" -lt 18 ]; then
-            echo "::error::clang $major is too old for -std=c23 (need >= 18)"; exit 1
-          fi
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then LLVMCFG="$(command -v llvm-config || true)"; fi
-          if [ -z "$LLVMCFG" ]; then echo "::error::no llvm-config found"; exit 1; fi
-          echo "llvm_config=$LLVMCFG" >> "$GITHUB_OUTPUT"
+          sudo apt-get install -y --no-install-recommends \
+            libstdc++-14-dev libzstd-dev zlib1g-dev bison clang
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
@@ -342,14 +282,11 @@ jobs:
       # leaves the build green without it. Exit 1 = a config lost its teeth,
       # exit 2 = bazel itself failed.
       - name: Verify every sanitizer can report a failure
-        env:
-          BAZEL_EXTRA: --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
         run: ./tools/verify_sanitizers.sh
 
       - name: bazel test //... --config=${{ matrix.config }}
         run: |
-          bazel test //... --config=ci --config=${{ matrix.config }} \
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
+          bazel test //... --config=ci --config=${{ matrix.config }}
 
   differential:
     runs-on: ubuntu-24.04
@@ -360,16 +297,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # bin/goo's link line is `-lm -pthread -ljson-c -lcurl -lz`, so the
-      # make build needs those dev packages. The first version of this job
-      # omitted them and died on "cannot find -ljson-c". tests.yml installs the
-      # same set.
+      # The legacy goo's link line is `-lm -pthread -ljson-c -lcurl -lz` and,
+      # for the static LLVM archives, `-lstdc++ -lzstd`, so the make build
+      # needs those dev packages. The first version of this job omitted them
+      # and died on "cannot find -ljson-c". tests.yml installs the same set.
+      # No llvm-dev: both sides link the LLVM 23.1.5 download.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            make gcc-14 bison llvm-dev clang \
+            make bison libstdc++-14-dev libzstd-dev \
             libjson-c-dev libcurl4-openssl-dev zlib1g-dev
 
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
@@ -380,40 +318,21 @@ jobs:
 
       # Both compilers, then the comparison, in ONE step.
       #
-      # The llvm-config path is resolved into a SHELL variable here rather than
-      # a step output, and that is deliberate. scripts/workflow_targets_probe.sh
-      # parses every `make <target>` a workflow runs and asserts the target
-      # exists; it cannot parse a ${{ }} expression, so
-      # `make ... LLVM_CONFIG="${{ steps.tc.outputs.llvm_config }}" bin/goo`
-      # made it read the expression itself as a target name and fail. The line
-      # would have expanded correctly on the runner, but a gate that cannot
-      # verify a line cannot protect it. tests.yml already uses this shell-var
-      # form; matching it keeps both workflows checkable.
+      # LIKE WITH LIKE. The two sides must differ in the build system only.
+      # The Makefile's default LLVM_CONFIG is the Bazel download
+      # (build/hermetic/llvm-config), and CC=build/hermetic/clang is the clang
+      # of the same download, so the legacy goo has the shipped build's LLVM
+      # AND its compiler. With gcc, five fixtures differ in instruction order
+      # (tools/compiler_differential.sh says why). The Makefile makes both
+      # links when it parses; that asks Bazel where the download is.
       - name: Build both compilers and compare their IR
         run: |
-          test -x /usr/bin/gcc-14 || { echo "::error::gcc-14 missing"; exit 1; }
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then LLVMCFG="$(command -v llvm-config || true)"; fi
-          if [ -z "$LLVMCFG" ]; then echo "::error::no llvm-config found"; exit 1; fi
-          echo "Using $LLVMCFG ($($LLVMCFG --version))"
+          bazel build //src/compiler:goo //src/runtime:goo_runtime_archive --config=ci
 
-          # Since the flip (plan Task 8) bin/goo IS the Bazel build, so the
-          # Make side of the comparison is the legacy build in build/legacy,
-          # which compiler_differential.sh reads. Building bin/goo here left
-          # build/legacy/bin/goo absent (PR 407: "TOOL FAILURE ... not executable").
-          make CC=gcc-14 LLVM_CONFIG="${LLVMCFG:-llvm-config}" lexer-legacy
-
-          bazel build //src/compiler:goo --config=ci \
-            --repo_env=CC=/usr/bin/gcc-14 \
-            --repo_env=GOO_LLVM_CONFIG="$LLVMCFG"
+          make CC=build/hermetic/clang lexer-legacy
 
           ./tools/compiler_differential.sh
 
-          # The golden suite on a fully Bazel-built toolchain. Asserts
-          # the split in tools/golden_bazel_known_fail.txt exactly -- those
-          # fixtures reach the far transport and need NNG, which is phase 3c.
-          bazel build //src/runtime:goo_runtime_archive --config=ci \
-            --repo_env=CC=/usr/bin/gcc-14 \
-            --repo_env=GOO_LLVM_CONFIG="$LLVMCFG"
-
+          # The golden suite on the Bazel-built toolchain. Asserts the split
+          # in tools/golden_bazel_known_fail.txt exactly.
           ./tools/golden_bazel.sh

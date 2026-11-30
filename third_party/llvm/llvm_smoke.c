@@ -1,4 +1,4 @@
-// Proves @llvm//:llvm_c exposes a usable LLVM C API: headers resolve, the
+// Proves //third_party/llvm:llvm_c exposes a usable LLVM C API: headers resolve, the
 // symbols link, and a context round-trips. Deliberately tiny -- this gates the
 // dependency, not LLVM itself.
 #include <llvm-c/Core.h>

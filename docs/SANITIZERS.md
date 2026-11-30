@@ -9,7 +9,33 @@ only that the code is broken; it says nothing about the sanitizer.
 
 ## Verdict
 
-Measured 2026-08-30. Clang 22.1.8, Bazel 9.2.0, Fedora, x86-64.
+Re-measured 2026-11-28 on the downloaded clang 23.1.5 (plan step 12a: the
+default toolchain is now the pinned LLVM release, whose compiler-rt holds the
+asan, ubsan and tsan runtimes). Bazel 9.2.0, Fedora, x86-64. Every config
+has teeth, and the control is now the DEFAULT config: the same clang with no
+sanitizer. `--config=clang` no longer exists, because the default is clang.
+
+| Config | Red under its own config | Green under the default config | Verdict |
+|---|---|---|---|
+| `--config=asan`  | yes | yes | **has teeth** |
+| `--config=ubsan` | yes | yes | **has teeth** |
+| `--config=tsan`  | yes | yes | **has teeth** |
+
+`bazel test --config=<c> //tests/unit/...` on the same day: asan 15 of 15,
+ubsan 15 of 15, tsan 14 of 15. The tsan failure is
+`//tests/unit/runtime:testing_test` ("ThreadSanitizer: can't find longjmp
+buf" in `goo_testing_failnow`). It is not caused by the new toolchain: the
+host clang 23.1.6 (`--config=tsan --config=host_cc
+--repo_env=CC=/usr/bin/clang`, which is what the old config selected) fails
+the same test the same way. The earlier explanation (src/runtime is built with
+`-fno-sanitize=all`, so tsan misses the setjmp) is WRONG: a six-line C program
+with setjmp and longjmp in one fully instrumented file fails the same way, with
+clang 23.1.5 and with Fedora's gcc libtsan, and with `_setjmp`, `sigsetjmp` and
+`__sigsetjmp` alike. The cause is the TSan runtime against this machine's glibc
+2.44, not the repository. CI's glibc 2.39 is not affected by that finding and
+was not re-measured with the downloaded clang.
+
+The record of 2026-08-30 follows. Clang 22.1.8, Bazel 9.2.0, Fedora, x86-64.
 
 | Config | Red under its own config | Green under `--config=clang` | Verdict |
 |---|---|---|---|
