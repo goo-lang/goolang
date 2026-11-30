@@ -18,8 +18,7 @@ jobs:
 
       # THE COMPILER IS NOT INSTALLED HERE. Bazel compiles with the clang,
       # lld and LLVM C API of the LLVM 23.1.5 download (MODULE.bazel), so no
-      # llvm-dev and no CC override. The repository cache below keeps that
-      # 2 GB archive between runs.
+      # llvm-dev and no CC override.
       # THE C LIBRARY, libstdc++, zlib AND zstd ARE NOT INSTALLED HERE
       # (step 12b). Bazel compiles and links against a pinned Ubuntu 24.04
       # sysroot (@llvm_sysroot, 14 MiB, in the repository cache) and links
@@ -42,11 +41,35 @@ jobs:
             gcc-14 bison clang valgrind
           gcc-14 --version | head -1
 
+      # THE CACHES, AND WHY ONE JOB SAVES THEM. Every job in this file has the
+      # same cache keys. setup-bazel saves a cache only on a key miss, and
+      # GitHub refuses a second save under a key that a job is still writing
+      # ("Unable to reserve cache ... another job may be creating this cache").
+      # So the FIRST job to end won the save. That was a job that fetches
+      # little, and from step 12a to 2026-11-30 every saved repository cache
+      # was 14 MB and held neither the 1.9 GB LLVM archive nor the sysroot.
+      # Each job then downloaded both, and three jobs failed in one day on a
+      # snapshot.ubuntu.com read timeout. Now only this job saves, because it
+      # fetches the default toolchain and the sysroot, and only on a push to
+      # main: a pull request can restore main's caches, and its own saves
+      # would use the 10 GB budget for one PR.
+      # The key hashes the files that choose a download: MODULE.bazel and its
+      # lock (the LLVM archive) and sysroot_lock.bzl (the .deb files).
+      # --repo_contents_cache= keeps Bazel 9's extracted repositories (13 GB
+      # on a developer machine) out of the saved directory, so the cache holds
+      # the downloads only. Each job extracts them again, which costs disk
+      # time, not network.
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          repository-cache: |
+            - MODULE.bazel
+            - MODULE.bazel.lock
+            - third_party/llvm/sysroot_lock.bzl
+          bazelrc: "common --repo_contents_cache="
+          # THE ONLY JOB THAT SAVES. See the comment above this step.
+          cache-save: ${{ github.event_name == 'push' }}
 
       - name: bazel test //...
         run: |
@@ -95,7 +118,13 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          repository-cache: |
+            - MODULE.bazel
+            - MODULE.bazel.lock
+            - third_party/llvm/sysroot_lock.bzl
+          bazelrc: "common --repo_contents_cache="
+          # Restores the cache that the `bazel test //...` job saves; never saves.
+          cache-save: false
 
       # The sixteen unit tests, ten probes and the teeth target, all measured
       # green under --config=hermetic on 2026-11-28. The teeth target PASSES
@@ -156,7 +185,13 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          repository-cache: |
+            - MODULE.bazel
+            - MODULE.bazel.lock
+            - third_party/llvm/sysroot_lock.bzl
+          bazelrc: "common --repo_contents_cache="
+          # Restores the cache that the `bazel test //...` job saves; never saves.
+          cache-save: false
 
       # parity.sh exits 1 by design until every gate is migrated, so this job
       # PUBLISHES the count rather than gating on it, and exits 0.
@@ -228,7 +263,13 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          repository-cache: |
+            - MODULE.bazel
+            - MODULE.bazel.lock
+            - third_party/llvm/sysroot_lock.bzl
+          bazelrc: "common --repo_contents_cache="
+          # Restores the cache that the `bazel test //...` job saves; never saves.
+          cache-save: false
 
       # FIRST, because a gate nobody has watched fail is not a gate. Asserts
       # the deliberate defect is refused under --config=layering AND builds
@@ -277,7 +318,13 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          repository-cache: |
+            - MODULE.bazel
+            - MODULE.bazel.lock
+            - third_party/llvm/sysroot_lock.bzl
+          bazelrc: "common --repo_contents_cache="
+          # Restores the cache that the `bazel test //...` job saves; never saves.
+          cache-save: false
 
       # FIRST, because a sanitizer that cannot report a failure is worth
       # nothing. Asserts each deliberate defect turns its OWN config red and
@@ -316,7 +363,13 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          repository-cache: |
+            - MODULE.bazel
+            - MODULE.bazel.lock
+            - third_party/llvm/sysroot_lock.bzl
+          bazelrc: "common --repo_contents_cache="
+          # Restores the cache that the `bazel test //...` job saves; never saves.
+          cache-save: false
 
       # Both compilers, then the comparison, in ONE step.
       #
