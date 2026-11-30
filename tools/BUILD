@@ -150,3 +150,16 @@ sh_test(
     srcs = ["flip_probe.sh"],
     args = ["--self-test"],
 )
+
+# The check of the sysroot lock tool (tools/sysroot_lock.py): a good fixture
+# passes, a Packages.xz that does not match InRelease fails, and an InRelease
+# with a bad signature fails. The fixtures are signed by a throwaway key.
+# It needs python3 and gpgv from the host.
+sh_test(
+    name = "sysroot_lock_selftest",
+    size = "small",
+    srcs = ["sysroot_lock_selftest.sh"],
+    data = [
+        "sysroot_lock.py",
+    ] + glob(["testdata/sysroot_lock/**"]),
+)

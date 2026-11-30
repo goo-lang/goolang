@@ -21,3 +21,4 @@
 -fcolor-diagnostics clang toolchain: coloured messages; no effect on code or on which warnings fire
 -Wself-assign clang toolchain adds a warning; it can only make the shipped build stricter
 -Wthread-safety clang toolchain adds a warning; it can only make the shipped build stricter
+--sysroot=external/+llvm_ext+llvm_sysroot/sysroot/ the pinned Ubuntu 24.04 sysroot (step 12b): names where headers and libraries come from; host_cc reads the host /usr instead

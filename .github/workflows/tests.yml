@@ -86,7 +86,8 @@ jobs:
         #   against LLVM use the LLVM 23.1.5 download (MODULE.bazel; the
         #   Makefile's default LLVM_CONFIG is build/hermetic/llvm-config).
         # libstdc++-14-dev / libzstd-dev: the static LLVM archives need
-        #   -lstdc++ and -lzstd, on the Bazel link and on the Make links. The
+        #   -lstdc++ and -lzstd on the Make links (lexer-legacy). The Bazel
+        #   link takes them from its sysroot (step 12b) and needs neither. The
         #   clang driver takes libstdc++ from the newest gcc, which is 14 here.
         # clang + libblocksruntime-dev: three concurrency targets compile with
         #   `clang -fblocks`; clang also carries the tsan/asan runtimes.

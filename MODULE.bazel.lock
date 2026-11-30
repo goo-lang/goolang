@@ -216,7 +216,7 @@
   "moduleExtensions": {
     "//third_party/llvm:ext.bzl%llvm_ext": {
       "general": {
-        "bzlTransitiveDigest": "e1IMOYDKy9lsv9MekMxe+vRVV0S+OofHvlMnX5Or/64=",
+        "bzlTransitiveDigest": "xNU39r8bstOWYsNqQ917Hw6TH8GhfS+8DfGD3Lu37ko=",
         "usagesDigest": "n5n349HVE6CyukJy0Kg+SadhR0TDqdpSlA7Yguw/grg=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
@@ -226,6 +226,10 @@
           },
           "llvm_host": {
             "repoRuleId": "@@//third_party/llvm:llvm.bzl%llvm_host_repo",
+            "attributes": {}
+          },
+          "llvm_sysroot": {
+            "repoRuleId": "@@//third_party/llvm:sysroot.bzl%ubuntu_noble_sysroot",
             "attributes": {}
           }
         }

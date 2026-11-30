@@ -93,8 +93,30 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   (`//third_party/llvm:llvm_c` selects `@llvm_hermetic`, whose 67 static
   archives come from the downloaded `llvm-config --link-static --libs` over
   `third_party/llvm/components.txt`). The default build never runs the host
-  `llvm-config`. Still from the host until the sysroot step (12b): libc and
-  its headers, libstdc++, libz, libzstd.
+  `llvm-config`.
+- **The sysroot is downloaded and pinned (plan step 12b).** Compiles and links
+  read no host header or library. `@llvm_sysroot`
+  (`third_party/llvm/sysroot.bzl`) extracts 13 Ubuntu 24.04 (noble) `.deb`
+  files from `https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/` (14 MiB,
+  81 MB extracted): glibc 2.39, the gcc 13 C++ headers and `libstdc++.a`,
+  zlib, zstd. Each file is pinned by sha256 in
+  `third_party/llvm/sysroot_lock.bzl`, which only `tools/sysroot_lock.py`
+  writes. **The signature check:** before that tool writes a pin, `gpgv`
+  verifies each suite's `InRelease` (noble, noble-updates, noble-security)
+  against the committed `third_party/llvm/ubuntu-archive-keyring.gpg`
+  (the Ubuntu archive keys 790B C727 7767 219C 42C8 6F93 3B4F E6AC C0B2 1F32
+  and F6EC B376 2474 EDA9 D21B 7022 8719 20D1 991B C93C, equal to
+  https://wiki.ubuntu.com/SecurityTeam/FAQ), and each `Packages.xz` must match
+  the signed sha256. A missing `gpgv` is an error, never a skip.
+  `bazel test //tools:sysroot_lock_selftest` checks the check (good fixture,
+  hash mismatch, bad signature, no gpgv). To move the pin: `python3 -I
+  tools/sysroot_lock.py fetch TS DIR`, then `lock TS KEYRING DIR`. libstdc++,
+  libgcc, zlib and zstd are linked STATICALLY (linkopts of
+  `@llvm_hermetic//:llvm_c`); libc, libm and the loader stay dynamic.
+  `bin/goo` is 66 MB, NEEDS only libm, libc and ld-linux, and
+  **requires glibc 2.38 or later at run time**.
+  `--config=host_cc` does not use the sysroot. The Make legacy build and the
+  C-fixture probes still use the host gcc and its libraries.
 - **The first fetch is 2 GB.** `LLVM-23.1.5-Linux-X64.tar.xz` is
   2,014,093,084 bytes and extracts to about 12 GB in Bazel's shared
   repository contents cache (`~/.cache/bazel/_bazel_$USER/cache/repos`), one

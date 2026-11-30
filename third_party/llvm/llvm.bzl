@@ -115,14 +115,29 @@ llvm_host_repo = repository_rule(
 # --- @llvm_hermetic ----------------------------------------------------------
 
 # Libraries the LLVM archives need that the distribution does not hold. They
-# come from the host until the sysroot step (12b). `llvm-config --system-libs`
-# is NOT used: for this release it prints the release machine's absolute
-# /usr/lib/x86_64-linux-gnu/libzstd.a and -lxml2, and neither is right here
-# (no archive links WindowsManifest, the only xml2 user). -lstdc++: the
-# archives were built against libstdc++ (std::_Rb_tree_* references), and the
-# toolchain links libc++ by default. Makefile LLVM_STATIC_SYSLIBS is the same
-# list, for the legacy build.
-_SYSTEM_LIBS = ["-lstdc++", "-lrt", "-ldl", "-lm", "-lz", "-lzstd", "-lpthread"]
+# come from the sysroot (@llvm_sysroot, step 12b), and libstdc++, zlib, zstd and
+# libgcc are linked STATICALLY from it: the flags sit in the linkopts of this
+# library, because a flag on `goo` comes too late on the link line. libc, libm,
+# librt, libdl and libpthread stay dynamic (a static glibc breaks dlopen and
+# NSS). The binary then needs libm, libc and the loader only, and glibc 2.38.
+# `llvm-config --system-libs` is NOT used: for this release it prints the
+# release machine's absolute /usr/lib/x86_64-linux-gnu/libzstd.a and -lxml2,
+# and neither is right here (no archive links WindowsManifest, the only xml2
+# user). -lstdc++: the archives were built against libstdc++ (std::_Rb_tree_*
+# references). Makefile LLVM_STATIC_SYSLIBS is a similar list, for the legacy
+# build, which uses the host libraries.
+_SYSTEM_LIBS = [
+    "-static-libgcc",
+    "-Wl,-Bstatic",
+    "-lstdc++",
+    "-lz",
+    "-lzstd",
+    "-Wl,-Bdynamic",
+    "-lrt",
+    "-ldl",
+    "-lm",
+    "-lpthread",
+]
 
 def _read_components(rctx):
     """The llvm-config components, one for each line, from components.txt."""
