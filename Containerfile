@@ -13,7 +13,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         make gcc-14 bison llvm-dev clang libblocksruntime-dev \
         valgrind cmake python3 \
         libjson-c-dev libcurl4-openssl-dev zlib1g-dev \
+        curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+
+# Bazel, pinned by sha256. The version equals .bazelversion; the digest comes
+# from the release's own bazel-9.2.0-linux-x86_64.sha256 asset. `sha256sum -c`
+# fails the image build on a mismatch. NOT bazelisk: bazelisk downloads Bazel
+# a second time at the first run, and that second download has no pin.
+# curl and ca-certificates exist for this step only; they are the two packages
+# that the list above has beyond .github/workflows/tests.yml.
+ARG BAZEL_VERSION=9.2.0
+RUN curl -fsSL -o /usr/local/bin/bazel \
+        "https://github.com/bazelbuild/bazel/releases/download/${BAZEL_VERSION}/bazel-${BAZEL_VERSION}-linux-x86_64" \
+    && echo "7668a95db1250f12c40407251e4e203b4ec8bf39bc495d2f485b2d8c99048694  /usr/local/bin/bazel" | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/bazel
 
 # Record what actually resolved. A build that cannot say what produced it is
 # hard to audit later.

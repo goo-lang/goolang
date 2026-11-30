@@ -40,6 +40,8 @@ record bison bison --version
 record valgrind valgrind --version
 record cmake cmake --version
 record python3 python3 --version
+# --version prints "bazel 9.2.0". Bazel unpacks itself on first run; HOME is writable here.
+record bazel bazel --version
 
 llvmcfg=$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1 || true)
 if [ -z "$llvmcfg" ]; then
@@ -48,14 +50,14 @@ if [ -z "$llvmcfg" ]; then
 fi
 record llvm-config "$llvmcfg" --version
 
-# All twelve packages the Containerfile installs (`apt-get install` list),
+# All fourteen packages the Containerfile installs (`apt-get install` list),
 # not a subset — three of the omitted five (libjson-c-dev,
 # libcurl4-openssl-dev, zlib1g-dev) appear in the Makefile's LDFLAGS, so
 # their versions affect bin/goo just as much as the compiler's does.
 if ! dpkg-query -W -f='${Package}=${Version}\n' \
     make gcc-14 bison llvm-dev clang libblocksruntime-dev \
     valgrind cmake python3 \
-    libjson-c-dev libcurl4-openssl-dev zlib1g-dev >> "$OUT"; then
+    libjson-c-dev libcurl4-openssl-dev zlib1g-dev curl ca-certificates >> "$OUT"; then
     echo "goo-toolchain: dpkg-query failed to resolve one or more packages" >&2
     exit 1
 fi

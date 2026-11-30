@@ -12,11 +12,12 @@
 # proves nothing about the other. The archive is also where `ar`
 # nondeterminism hid.
 #
-# A BUILD, NOT THE BUILD. The pinned image has no Bazel, so
-# scripts/podman_build.sh builds `make lexer-legacy` in it. Since the flip
-# (plan Task 8) the shipped bin/goo comes from Bazel, so this gate proves that
-# the legacy Make build is reproducible, not the Bazel one. See
-# docs/superpowers/plans/2026-11-27-make-callers-audit.md.
+# THE SHIPPED BUILD. The pinned image carries Bazel, and
+# scripts/podman_build.sh runs `make lexer` in it, the recipe that ships
+# bin/goo. See docs/superpowers/plans/2026-11-27-make-callers-audit.md.
+#
+# The two builds extract the source to DIFFERENT paths (/src and /src-b), so
+# a source path that leaks into an artifact makes them differ.
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
@@ -296,8 +297,8 @@ trap 'rm -rf "$WORK"' EXIT
 # catch a truncated or near-empty file, not to model either real size.
 MIN_SIZE=100000
 
-build() {  # $1 = output dir, $2 = log file
-    if ! "$ROOT/scripts/podman_build.sh" gate "$1" >"$2" 2>&1; then
+build() {  # $1 = output dir, $2 = log file, $3 = source path in the container
+    if ! GOO_GATE_SRC="$3" "$ROOT/scripts/podman_build.sh" gate "$1" >"$2" 2>&1; then
         echo "$PROBE: FAIL (build into $1 errored; see $2)"
         tail -30 "$2"
         return 1
@@ -306,8 +307,8 @@ build() {  # $1 = output dir, $2 = log file
 
 # Each build gets its own log — a shared log name means build B's log
 # overwrites build A's, and that log is the whole diagnosis on a failure.
-build "$WORK/A" "$WORK/build-A.log" || exit 1
-build "$WORK/B" "$WORK/build-B.log" || exit 1
+build "$WORK/A" "$WORK/build-A.log" /src || exit 1
+build "$WORK/B" "$WORK/build-B.log" /src-b || exit 1
 
 rc=0
 for art in goo libgoo_runtime.a; do
