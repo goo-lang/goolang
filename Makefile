@@ -1,3 +1,7 @@
+# The directory of this Makefile. Set FIRST, before any include changes
+# MAKEFILE_LIST; the GOO_VERSION read below depends on it.
+MAKEFILE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+
 # ccache: cache object compilations so unchanged translation units aren't
 # recompiled. The cache is content-addressed and lives in a per-user dir
 # (~/.cache/ccache by default), so it is SHARED across git worktrees on the
@@ -202,7 +206,7 @@ TEST_RUNNER = $(BINDIR)/test_runner
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
 .PHONY: diagnostic-test
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-daemon-blocks-probe arc-daemon-blocks-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-daemon-blocks-probe arc-daemon-blocks-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe lexer-legacy
 .PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
 
 all: lexer
@@ -212,7 +216,7 @@ all: lexer
 # link ("cannot find lib/libgoo_runtime.a") because `make clean` removes
 # build/ and bin/ but the archive lived only in lib/ as a stale prebuilt.
 # Listing it here makes `make` (= all = lexer) build both.
-lexer: $(COMPILER) $(RUNTIME_LIB)
+# `lexer` itself is defined below, under "THE BUILD OF RECORD IS BAZEL".
 
 # Minimal analyzer (lexer only).
 #
@@ -284,30 +288,103 @@ goo: $(COMPILER)
 # The framework is unused because nothing calls it, not because it is broken —
 # see the note on the unit-test link set below, and the header comment in
 # tests/unit/goo_check.h for why auto-discovery is not wanted here.
-# Version stamped into bin/goo. Override for a release: make GOO_VERSION=0.2.0
+# THE VERSION. One source: src/compiler/version.bzl, which Bazel reads too.
+# Override for a release: make GOO_VERSION=0.2.0 lexer. The override reaches
+# Bazel as --//src/compiler:version, so both builds stamp the same string, and
+# src/compiler/goo.c has no fallback literal that could drift.
 #
-# DELIBERATELY NOT DERIVED HERE, and not from `git describe`. The
-# reproducible-build gate builds `git archive HEAD`, which carries no .git, so
-# anything derived inside the build resolves differently in and out of the
-# container and breaks byte identity. A caller passes the value in, exactly as
-# scripts/podman_build.sh already does for SOURCE_DATE_EPOCH.
-GOO_VERSION ?= 0.1.0
+# DELIBERATELY NOT DERIVED FROM `git describe`. The reproducible-build gate
+# builds `git archive HEAD`, which carries no .git, so anything derived inside
+# the build resolves differently in and out of the container and breaks byte
+# identity. A caller passes the value in, exactly as scripts/podman_build.sh
+# already does for SOURCE_DATE_EPOCH.
+#
+# The path is relative to this Makefile, not to the working directory, and an
+# empty read is NOT a parse-time error (MAKEFILE_DIR is set on the first
+# line of this file, before any -include can change MAKEFILE_LIST): self-tests copy this Makefile into
+# scratch trees without src/compiler/, and they must still parse it. The two
+# rules that stamp the version refuse an empty one instead.
+GOO_VERSION_FILE := $(MAKEFILE_DIR)src/compiler/version.bzl
+ifeq ($(origin GOO_VERSION),undefined)
+GOO_VERSION := $(shell sed -n 's/^GOO_VERSION = "\([^"]*\)"$$/\1/p' '$(GOO_VERSION_FILE)' 2>/dev/null)
+endif
+GOO_VERSION_DEFINE = -DGOO_VERSION='"$(GOO_VERSION)"'
+REQUIRE_GOO_VERSION = @test -n '$(GOO_VERSION)' || { echo "GOO_VERSION is empty: $(GOO_VERSION_FILE) has no line GOO_VERSION = \"x.y.z\"" >&2; exit 2; }
 
-# Target-specific, so changing the version relinks bin/goo and rebuilds nothing
-# else. The value must match src/compiler/goo.c's #ifndef fallback when unset,
-# which release-package-probe's determinism assertion would catch if it drifted.
-$(COMPILER): CFLAGS += -DGOO_VERSION='"$(GOO_VERSION)"'
-$(COMPILER): $(GOO_OBJS) $(COMPILER_SRCS) | $(BINDIR)
-	$(CC) $(CFLAGS) $(LLVM_CFLAGS) $(COMPILER_SRCS) $(GOO_OBJS) -o $@ $(LDFLAGS) $(LLVM_LDFLAGS)
+# ---------------------------------------------------------------------------
+# THE BUILD OF RECORD IS BAZEL (spec D5, plan Task 8).
+#
+# `make lexer` runs tools/bazel_lexer.sh: tools/bazel_local.sh builds
+# //src/compiler:goo and //src/runtime:goo_runtime_archive with --config=local
+# (the host fingerprint and the shared disk cache), and the script copies each
+# output to $(COMPILER) and $(RUNTIME_LIB) ONLY when `cmp -s` reports a
+# difference. An unchanged binary keeps its mtime, so nothing that lists
+# $(COMPILER) as a prerequisite re-runs for no reason.
+#
+# Bazel, through bazelisk, is REQUIRED. Without it `make lexer` fails with one
+# line that names bazelisk. Make's variables reach Bazel this way:
+#   CC=gcc-14     --repo_env=CC=/usr/bin/gcc-14 (a closed map in
+#                 tools/bazel_local.sh; an unknown CC is an error that names it)
+#   WERROR=       --config=nowerror
+#   GOO_VERSION=x --//src/compiler:version=x
+#   NOCACHE=1     --nocache_test_results (tools/bazel_local.sh)
+# CCACHE is dropped: Bazel keeps its own action cache, and the ccache shims
+# cannot write inside the sandbox (.bazelrc, "Compiler").
+#
+# $(COMPILER) and $(RUNTIME_LIB) are PRODUCTS of the phony `lexer`. Their
+# empty recipe runs after `lexer` on every invocation, and GNU Make then reads
+# their mtime again, so a rule that depends on them rebuilds only when the
+# copy really changed the file.
+#
+# `make lexer-legacy` keeps the previous compile rules, writing to
+# $(LEGACY_DIR)/bin/goo and $(LEGACY_DIR)/lib/libgoo_runtime.a and NEVER to
+# bin/ or lib/. The self-building gates use it (they measure A build, not THE
+# build; see docs/superpowers/plans/2026-11-27-make-callers-audit.md), and it
+# is the rollback path. It stays until the gate-family migration ends.
+# ---------------------------------------------------------------------------
+BAZEL_LEXER = tools/bazel_lexer.sh
+# The compiler without ccache, for the CC map in tools/bazel_local.sh.
+BAZEL_CC = $(strip $(filter-out %ccache,$(CC)))
+
+lexer:
+	$(REQUIRE_GOO_VERSION)
+	@CC='$(BAZEL_CC)' WERROR='$(WERROR)' GOO_VERSION='$(GOO_VERSION)' \
+	  $(BAZEL_LEXER) '$(COMPILER)' '$(RUNTIME_LIB)'
+
+$(COMPILER) $(RUNTIME_LIB): lexer
+	@:
 
 # Runtime library
 runtime-lib: $(RUNTIME_LIB)
 
+# ---------------------------------------------------------------------------
+# The legacy compile rules (`make lexer-legacy`). LEGACY_DIR follows BUILDDIR,
+# so a gate that builds in a sandbox (BUILDDIR=build/warning-count/...) gets its
+# legacy outputs inside that sandbox too.
+# ---------------------------------------------------------------------------
+LEGACY_DIR ?= $(BUILDDIR)/legacy
+LEGACY_COMPILER = $(LEGACY_DIR)/bin/goo
+LEGACY_RUNTIME_LIB = $(LEGACY_DIR)/lib/libgoo_runtime.a
+
+lexer-legacy: $(LEGACY_COMPILER) $(LEGACY_RUNTIME_LIB)
+
+# The version define is ON THE LINK LINE, which compiles COMPILER_SRCS, and not
+# a target-specific CFLAGS. A target-specific variable reaches every
+# prerequisite too, so the old `$(COMPILER): CFLAGS += -DGOO_VERSION=...` put
+# the define on all of GOO_OBJS whenever bin/goo was what built them. Bazel
+# defines it on the three COMPILER_SRCS only, and tools/flag_parity.sh
+# compares every file.
+$(LEGACY_COMPILER): $(GOO_OBJS) $(COMPILER_SRCS)
+	$(REQUIRE_GOO_VERSION)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GOO_VERSION_DEFINE) $(LLVM_CFLAGS) $(COMPILER_SRCS) $(GOO_OBJS) -o $@ $(LDFLAGS) $(LLVM_LDFLAGS)
+
 # Makefile itself is a prerequisite: this recipe's own flags (the -D fix
 # below) determine the archive's bytes. Without listing it, editing the
-# recipe alone leaves a stale archive on disk and `make runtime-lib` reports
+# recipe alone leaves a stale archive on disk and `make lexer-legacy` reports
 # "Nothing to be done" instead of re-linking with the corrected flags.
-$(RUNTIME_LIB): $(RUNTIME_OBJS) $(NNG_LIB) Makefile | $(LIBDIR)
+$(LEGACY_RUNTIME_LIB): $(RUNTIME_OBJS) $(NNG_LIB) Makefile
+	@mkdir -p $(dir $@)
 	rm -f $@
 	# -D: zero member mtime/uid/gid/mode. Without it two builds seconds apart
 	# produce archives differing by 206 bytes while every member is identical.
@@ -385,7 +462,7 @@ ccomp-build:
 	@rm -rf build/ccomp/obj && mkdir -p build/ccomp/obj
 	@for f in $(CCOMP_ESSENTIAL_SRCS); do \
 	  obj=build/ccomp/obj/`echo "$$f" | tr '/' '_' | sed 's/\.c$$/.o/'`; \
-	  $(CCOMP) -c "$$f" $(CCOMP_CFLAGS) -o "$$obj" 2>/dev/null || (echo "ccomp compile failed: $$f" && exit 1); \
+	  $(CCOMP) -c "$$f" $(CCOMP_CFLAGS) $(GOO_VERSION_DEFINE) -o "$$obj" 2>/dev/null || (echo "ccomp compile failed: $$f" && exit 1); \
 	done
 	@echo "Linking bin/goo-ccomp..."
 	@# Link only the essential objects (build/ccomp/obj), never the survey's
@@ -3527,6 +3604,10 @@ VERIFY_ALL_DEPS := \
     program-dump-selftest \
     program-dump-probe \
     archive-determinism-probe \
+    no-skip-probe \
+    flag-parity-probe \
+    host-fingerprint-selftest \
+    flip-probe \
     repro-build-probe \
     compile-commands-current-probe \
     analyzer-lanes-probe \
@@ -3560,6 +3641,13 @@ NIGHTLY_EXCLUDED := v2-bootstrap-pilot
 VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
 
 .PHONY: verify verify-core verify-nightly
+
+# A gate whose tool is missing must FAIL, never print SKIPPED and pass: a gate
+# that tested nothing reads as green. GOO_PROBE_NO_SKIP=1 is the convention
+# every skipping gate honours (scripts/arc_reassign_probe.sh). A target-specific
+# variable reaches the prerequisites, so each gate under these three targets
+# sees it. no-skip-probe proves the 15 gates that once skipped now fail.
+verify verify-core verify-nightly: export GOO_PROBE_NO_SKIP = 1
 
 verify-nightly: $(VERIFY_NIGHTLY_DEPS)
 	@echo ""
@@ -5104,8 +5192,19 @@ release-package-probe: $(COMPILER) $(RUNTIME_LIB)
 # start and NO source file has ever read it — a grep for #ifdef DEBUG across
 # src/ and include/ returns nothing. It is kept only so an out-of-tree caller
 # passing DEBUG keeps working.
-debug: CFLAGS += -DDEBUG -DGOO_DEBUG -O0
-debug: $(COMPILER)
+# A GOO_DEBUG compiler, built by the legacy rules in its OWN object directory
+# and never into bin/goo (scripts/assert_corpus.sh reads it). Its own BUILDDIR,
+# because the objects in build/ are up to date for Make and would be linked
+# without GOO_DEBUG; only goo.c, compiled on the link line, would carry it,
+# and `goo --version` would then report "asserts: on" for a build whose
+# asserts are mostly compiled out. Output: $(DEBUG_BUILDDIR)/legacy/bin/goo.
+DEBUG_BUILDDIR ?= $(BUILDDIR)/debug
+debug:
+	@$(MAKE) --no-print-directory BUILDDIR='$(DEBUG_BUILDDIR)' GOO_DEBUG_BUILD=1 lexer-legacy
+
+ifeq ($(GOO_DEBUG_BUILD),1)
+CFLAGS += -DDEBUG -DGOO_DEBUG -O0
+endif
 
 format:
 	find $(SRCDIR) $(INCDIR) -name "*.c" -o -name "*.h" | xargs clang-format -i
@@ -5174,7 +5273,7 @@ $(GOO_COV): $(GOO_SRCS) $(COMPILER_SRCS) | $(BINDIR)
 	 fi; \
 	 for f in $(GOO_SRCS) $(COMPILER_SRCS); do \
 	   obj=$(COV_OBJDIR)/`echo "$$f" | tr '/' '_' | sed 's/\.c$$/.o/'`; \
-	   $(COV_CC) $(CFLAGS) $(COVERAGE_FLAGS) -DGOO_COVERAGE $$COND $(LLVM_CFLAGS) -c "$$f" -o "$$obj"; \
+	   $(COV_CC) $(CFLAGS) $(GOO_VERSION_DEFINE) $(COVERAGE_FLAGS) -DGOO_COVERAGE $$COND $(LLVM_CFLAGS) -c "$$f" -o "$$obj"; \
 	 done; \
 	 $(COV_CC) $(CFLAGS) $(COVERAGE_FLAGS) -DGOO_COVERAGE $$COND $(COV_OBJDIR)/*.o -o $@ $(LDFLAGS) $(LLVM_LDFLAGS) $(COVERAGE_LIBS)
 	@echo "$(GOO_COV): built ($$(find $(COV_OBJDIR) -name '*.gcno' | wc -l) instrumented TUs)"
@@ -5273,6 +5372,10 @@ vendor-drift-selftest:
 obj-header-tsan:
 	@mkdir -p $(BINDIR)
 	@if ! which clang > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "obj-header-tsan: FAIL (clang not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "obj-header-tsan: SKIPPED (clang not found)"; \
 	  exit 0; \
 	fi
@@ -5935,6 +6038,10 @@ arena-free-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-loop-carried-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arc-loop-carried-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
@@ -6015,6 +6122,48 @@ arc-map-key-local-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-multi-assign-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_multi_assign_probe.sh
 
+# A MISSING TOOL FAILS THE GATE. Runs the --self-test (teeth: a gate that exits
+# 0 without its tool must be reported), then each of the 15 gates that once
+# skipped, with its tool removed from a scrubbed PATH and GOO_PROBE_NO_SKIP=1.
+.PHONY: no-skip-probe
+no-skip-probe:
+	@bash scripts/no_skip_probe.sh --self-test
+	@bash scripts/no_skip_probe.sh
+
+# FLAG PARITY BETWEEN MAKE AND BAZEL. Both compile src/lexer/lexer.c; their
+# normalised flag sets must match, except what tools/flag-parity-allow.txt
+# names with a reason. It needs bazel (aquery), so a missing bazel fails it
+# (exit 2) and never skips. The Bazel counterpart is tagged manual because it
+# cannot run a nested bazel inside a sandbox.
+.PHONY: flag-parity-probe
+flag-parity-probe:
+	@tools/flag_parity.sh --self-test
+	@FLAG_PARITY_CC='$(CC)' tools/flag_parity.sh
+
+# THE HOST FINGERPRINT AND THE BAZEL WRAPPER. host_fingerprint.sh hashes the
+# versions of the host tools that Bazel does not hash, and bazel_local.sh puts
+# that hash into every action and test, so a tool upgraded in place re-runs
+# the gates. Both tests scrub PATH: a tool that appears on the machine must
+# not decide the verdict. Bazel counterparts: //tools:host_fingerprint_selftest
+# and //tools:bazel_local_test.
+.PHONY: host-fingerprint-selftest
+host-fingerprint-selftest:
+	@tools/host_fingerprint.sh --self-test
+	@tools/bazel_local_test.sh
+
+# THE FLIP (plan Task 8). `make lexer` must install the Bazel outputs: bin/goo
+# and lib/libgoo_runtime.a have the sha256 of the bazel-bin files, a second
+# `make lexer` keeps both mtimes, `bin/goo version` prints the Makefile's
+# GOO_VERSION, and `make GOO_VERSION=9.9.9-rc1 lexer` into a temporary BINDIR
+# stamps 9.9.9-rc1 without touching bin/goo. It needs bazel, so a missing
+# bazel fails it and never skips. The self-test runs stub makes under a
+# scrubbed PATH. Bazel counterpart: //tools:flip_probe (the self-test only; a
+# nested bazel cannot run in the sandbox).
+.PHONY: flip-probe
+flip-probe:
+	@tools/flip_probe.sh --self-test
+	@tools/flip_probe.sh
+
 # KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
 # applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
 #
@@ -6045,6 +6194,10 @@ arc-uaf-selftest: $(COMPILER) $(RUNTIME_LIB)
 arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arc-release-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
@@ -6572,6 +6725,10 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 arena-valgrind-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
 	@if ! which valgrind > /dev/null 2>&1; then \
+	  if [ "$${GOO_PROBE_NO_SKIP:-0}" = 1 ]; then \
+	    echo "arena-valgrind-probe: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; \
+	    exit 1; \
+	  fi; \
 	  echo "valgrind not found — SKIPPED"; \
 	  exit 0; \
 	fi
@@ -6873,7 +7030,8 @@ probe-teeth-probe:
 #
 # Neither needs bazel: probe_census.sh calls parity.sh --list-make-gates, which
 # returns before list_bazel_tests. Verified with BAZEL=/nonexistent and with
-# bazel off PATH, both identical. The Makefile stays bazel-free.
+# bazel off PATH, both identical. These two gates stay bazel-free; the
+# Makefile as a whole does not, since `make lexer` builds through Bazel.
 .PHONY: census-current-probe targets-current-probe targets-current-selftest
 census-current-probe:
 	@bash tests/probes/census_current.sh
@@ -6946,7 +7104,7 @@ fpga-equiv-selftest: $(COMPILER)
 # Task 14 of the 2026-09-02 verification tooling plan: keeps
 # build/compile_commands.json a DERIVATION of GOO_OBJS, never a file that
 # drifts from the Makefile. tools/gen_compile_commands.sh does the parsing
-# (a `make -Bn lexer` dry run, filtered to GOO_OBJS); this gate regenerates
+# (a `make -Bn lexer-legacy` dry run, filtered to GOO_OBJS); this gate regenerates
 # it, checks the entry count against $(words $(GOO_OBJS)) and that every
 # entry's file is unique, and checks the derivation twice against itself for
 # self-consistency. build/ is git-ignored, so this is the only thing that

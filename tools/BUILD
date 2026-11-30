@@ -98,3 +98,51 @@ sh_test(
 )
 
 exports_files(["gen_probe_targets.py", "run_probe.sh"])
+
+# Make-vs-Bazel flag parity on src/lexer/lexer.c. It runs `bazel aquery` and
+# `make -n`, so it cannot run in the sandbox (a nested bazel contends on the
+# output-base lock). Tagged manual: `bazel test //...` skips it and
+# `make flag-parity-probe` is the gate that runs it.
+sh_test(
+    name = "flag_parity_probe",
+    size = "medium",
+    srcs = ["flag_parity.sh"],
+    args = ["--self-test"],
+    data = ["flag-parity-allow.txt"],
+    tags = [
+        "external",
+        "manual",
+        "no-sandbox",
+    ],
+)
+
+# The host fingerprint (spec 6.4, I3). Both tests scrub PATH and read no
+# machine state, so they run in the sandbox. The Make gate of the same name
+# runs them both.
+sh_test(
+    name = "host_fingerprint_selftest",
+    size = "small",
+    srcs = ["host_fingerprint.sh"],
+    args = ["--self-test"],
+)
+
+sh_test(
+    name = "bazel_local_test",
+    size = "small",
+    srcs = ["bazel_local_test.sh"],
+    data = [
+        "bazel_local.sh",
+        "host_fingerprint.sh",
+    ],
+)
+
+# The flip (plan Task 8): `make lexer` installs the Bazel outputs only on a
+# difference. The self-test runs stub makes under a scrubbed PATH and reads no
+# machine state, so it runs in the sandbox. The real check runs `make lexer`
+# and a nested bazel, so only the Make gate `flip-probe` runs it.
+sh_test(
+    name = "flip_probe",
+    size = "small",
+    srcs = ["flip_probe.sh"],
+    args = ["--self-test"],
+)

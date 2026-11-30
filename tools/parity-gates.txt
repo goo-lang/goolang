@@ -118,6 +118,8 @@ far-transport-test
 file-io-probe
 findings-probe
 findings-probe-selftest
+flag-parity-probe
+flip-probe
 floatint-reject-probe
 floatmod-reject-probe
 forward-ref-probe
@@ -140,6 +142,7 @@ gpu-kernel-reject-probe
 guard-probe
 hexesc-probe
 hexesc-reject-probe
+host-fingerprint-selftest
 if-init-scope-reject-probe
 iface-assert-dynname-probe
 iface-map-key-uncomparable-probe
@@ -174,6 +177,7 @@ multivar-reject-probe
 named-return-reject-probe
 new-probe
 nil-deref-probe
+no-skip-probe
 nonconst-arraylen-reject-probe
 nullable-abi-probe
 nullable-assign-probe

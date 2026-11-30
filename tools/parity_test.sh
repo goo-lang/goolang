@@ -116,6 +116,17 @@ count="$(printf '%s\n' "$gates" | grep -c .)"
 # reader returned nothing usable and the count check above proves nothing.
 if ! printf '%s\n' "$gates" | grep -qx 'm10-probe'; then
     echo "parity_test: FAIL m10-probe absent (reader returned nothing usable)"
+    # Evidence for the next reader. On PR 398's CI this failed while the count
+    # matched, and it passed on the workstation under every config tried, so
+    # a bare FAIL line could not say what the reader saw (2026-11-29).
+    echo "  root: $root"
+    ls -l "$root/Makefile" 2>&1 | sed 's/^/  /'
+    echo "  Makefile lines: $(wc -l < "$root/Makefile" 2>&1)"
+    echo "  Makefile m10-probe lines: $(grep -c 'm10-probe' "$root/Makefile" 2>&1)"
+    echo "  gates read: $count; lines that contain m10:"
+    printf '%s\n' "$gates" | grep -n 'm10' | sed 's/^/    /'
+    echo "  gates 160-170 (od -c of each, to show hidden bytes):"
+    printf '%s\n' "$gates" | sed -n '160,170p' | od -c | sed 's/^/    /'
     fail=1
 fi
 

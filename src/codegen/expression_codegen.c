@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "goo_assert.h"
 #include "release_decision.h"   // release_plan_key_is_owned, for map key ownership
 #include <stdlib.h>
 #include <string.h>
@@ -1667,6 +1668,39 @@ static LLVMValueRef codegen_nullable_payload_eq(CodeGenerator* codegen, Type* pa
 }
 #endif
 
+// `l == r` (want_equal) or `l != r` over two struct VALUES of the same
+// comparable type. The checker already refused a struct with a slice, map,
+// func or interface field (type_check_comparison_op), so every type reaching
+// here has a comparator. That comparator takes the two operands by address, so
+// each aggregate is spilled to an entry-block slot first. Returns an i1, or
+// NULL after reporting an error.
+static LLVMValueRef codegen_struct_eq_to_i1(CodeGenerator* codegen, TypeChecker* checker,
+                                            Type* type, LLVMValueRef l, LLVMValueRef r,
+                                            int want_equal, Position pos) {
+    GOO_ASSERT(codegen && type && type->kind == TYPE_STRUCT);
+    LLVMTypeRef llty = codegen_type_to_llvm(codegen, type);
+    LLVMValueRef cmp_fn = codegen_get_or_emit_struct_key_eq(codegen, checker, type);
+    LLVMValueRef sl = llty ? codegen_create_entry_alloca(codegen, llty, "seq.l") : NULL;
+    LLVMValueRef sr = llty ? codegen_create_entry_alloca(codegen, llty, "seq.r") : NULL;
+    if (!cmp_fn || !sl || !sr) {
+        codegen_error(codegen, pos, "internal: cannot build the struct comparison for %s",
+                      type_to_string(type));
+        return NULL;
+    }
+    LLVMBuildStore(codegen->builder, l, sl);
+    LLVMBuildStore(codegen->builder, r, sr);
+    LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
+    LLVMValueRef args[2] = {
+        LLVMBuildPtrToInt(codegen->builder, sl, i64, "seq.l.i64"),
+        LLVMBuildPtrToInt(codegen->builder, sr, i64, "seq.r.i64"),
+    };
+    LLVMValueRef eq = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(cmp_fn),
+                                     cmp_fn, args, 2, "seq");
+    return LLVMBuildICmp(codegen->builder, want_equal ? LLVMIntNE : LLVMIntEQ, eq,
+                         LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0),
+                         want_equal ? "seq.eq" : "seq.ne");
+}
+
 ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -2719,6 +2753,9 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
                 result = codegen_string_eq_to_i1(codegen, left_llvm, right_llvm,
                                                  /*want_equal=*/1, expr);
                 if (!result) { value_info_free(left_val); value_info_free(right_val); return NULL; }
+            } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRUCT) {
+                result = codegen_struct_eq_to_i1(codegen, checker, left_val->goo_type,
+                                                 left_llvm, right_llvm, 1, expr->pos);
             } else if (left_val->goo_type &&
                        (left_val->goo_type->kind == TYPE_POINTER ||
                         left_val->goo_type->kind == TYPE_CHANNEL)) {
@@ -2751,6 +2788,9 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
                 result = codegen_string_eq_to_i1(codegen, left_llvm, right_llvm,
                                                  /*want_equal=*/0, expr);
                 if (!result) { value_info_free(left_val); value_info_free(right_val); return NULL; }
+            } else if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRUCT) {
+                result = codegen_struct_eq_to_i1(codegen, checker, left_val->goo_type,
+                                                 left_llvm, right_llvm, 0, expr->pos);
             } else if (left_val->goo_type &&
                        (left_val->goo_type->kind == TYPE_POINTER ||
                         left_val->goo_type->kind == TYPE_CHANNEL)) {

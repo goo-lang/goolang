@@ -2,6 +2,8 @@ bespoke arena-free-probe
 bespoke arena-valgrind-probe
 bespoke census-current-probe
 bespoke charlit-reject-probe
+bespoke flag-parity-probe
+bespoke flip-probe
 bespoke goostd-resolver-probe
 bespoke hexesc-reject-probe
 bespoke source-drift-probe
@@ -190,6 +192,7 @@ script lexer-keyword-probe
 script link-flags-probe
 script misra-r3-2-probe
 script nil-deref-probe
+script no-skip-probe
 script podman-image-probe
 script probe-teeth-probe
 script program-dump-probe

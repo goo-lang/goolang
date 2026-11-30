@@ -72,9 +72,43 @@ only if a probe in `make verify-core` passes on it
 
 ## Build System
 
-This project uses a Makefile for building:
+`make` is the entry point, and Bazel is the build of record (spec D5,
+docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
 
-- `make lexer` - Build the main compiler
+- `make lexer` - Build the main compiler. It is a WRAPPER over Bazel:
+  `tools/bazel_lexer.sh` runs `tools/bazel_local.sh build
+  //src/compiler:goo //src/runtime:goo_runtime_archive` (`--config=local`:
+  the host fingerprint and the shared disk cache), then copies each output to
+  `bin/goo` and `lib/libgoo_runtime.a` only when `cmp -s` reports a
+  difference, so a second `make lexer` keeps both mtimes. Every gate that
+  uses `bin/goo` therefore tests the Bazel binary. Gated by `flip-probe`.
+- **Bazel, through bazelisk, is REQUIRED** for `make lexer`, `make test` and
+  `make verify-core`, on every machine, CI and the git hooks included. Without
+  `bazel` on PATH, `make lexer` fails with one line:
+  `bazel_local: bazel not found; install bazelisk`.
+- Make variables that reach Bazel: `CC=gcc-14` becomes
+  `--repo_env=CC=/usr/bin/gcc-14` (a closed map in `tools/bazel_local.sh`:
+  `gcc`, `gcc-14`, `clang`; any other `CC`, for example `clang-18`, is an
+  error that names it, never a silent gcc build). `WERROR=` becomes
+  `--config=nowerror`. `GOO_VERSION=x` becomes `--//src/compiler:version=x`.
+  `NOCACHE=1` adds `--nocache_test_results`. CCACHE is not used by Bazel.
+- The version has ONE source: `src/compiler/version.bzl`. The Makefile reads
+  it, Bazel takes it as the default of `//src/compiler:version`, and
+  `src/compiler/goo.c` has no fallback literal. `make GOO_VERSION=0.2.0 lexer`
+  stamps 0.2.0.
+- `make lexer-legacy` - the previous Make compile rules. It writes
+  `build/legacy/bin/goo` and `build/legacy/lib/libgoo_runtime.a`
+  (`$(LEGACY_DIR)`, which follows BUILDDIR), NEVER `bin/` or `lib/`. It stays
+  until the gate-family migration ends. The gates that build their own
+  compiler on purpose use it, and each one says that it measures A build, not
+  THE build: `warning-count-probe`, `make debug` (for
+  `scripts/assert_corpus.sh`), the podman build of `repro-build-probe`,
+  `tools/gen_compile_commands.sh` (so the analyser lanes), `tools/flag_parity.sh`
+  and `tools/compiler_differential.sh`. The audit of every script that calls
+  `make` is docs/superpowers/plans/2026-11-27-make-callers-audit.md. It is
+  also the rollback path.
+- `make debug` - a GOO_DEBUG compiler in `build/debug/legacy/bin/goo`; it
+  does not touch `bin/goo`.
 - `make test` - `test-cli` CLI discipline suite (25 cases). The in-process
   `bin/test_runner` unit suite was REMOVED on 2026-08-17: its 77 tests all
   exercised frameworks that never linked into `bin/goo` (constraint inference,
@@ -84,7 +118,9 @@ This project uses a Makefile for building:
   arena routing, AST free-leak) are standalone targets, all in `verify-core`.
 - `make clean` - Clean build artifacts
 - `WERROR` - CFLAGS carries `-Werror` through `WERROR ?= -Werror`, so a C
-  warning stops the build. CFLAGS also carries `-Wpedantic`. CI and
+  warning stops the build. `make WERROR=` drops it in both builds: the
+  legacy rules lose `-Werror` from CFLAGS, and `make lexer` passes
+  `--config=nowerror` to Bazel. CFLAGS also carries `-Wpedantic`. CI and
   `verify-core` use the default. A different compiler version may warn where
   CI's does not (a newer gcc adds warnings; clang 18, the CI clang, is older
   and warns more, for example `-Wnewline-eof`): build with `make WERROR=` to
@@ -97,7 +133,12 @@ This project uses a Makefile for building:
 - `make test-golden` / `make test-golden-o2` - Golden fixture suites (-O0/-O2).
   Parallel since P5.8: `GOLDEN_JOBS=<n>` overrides the default of nproc.
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
-  ccomp-free gate; safe for pre-push on any machine.
+  ccomp-free gate; safe for pre-push on a machine that has the required tools.
+  A missing tool FAILS the gate: `verify`, `verify-core` and `verify-nightly`
+  export `GOO_PROBE_NO_SKIP=1`, which turns every would-be SKIPPED into a FAIL
+  (`no-skip-probe` proves it for the 15 gates that once skipped). Required
+  tools: valgrind, clang, go, cmake, bison, python3, llvm-config, cppcheck,
+  clang-tidy.
 - A new `VERIFY_ALL_DEPS` gate needs a line added to `tools/parity-gates.txt`
   (sorted under `LC_ALL=C`, one gate name per line). `tools/parity_test.sh`
   names each gate that differs. The list replaced a count file, which merged
