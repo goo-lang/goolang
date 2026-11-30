@@ -249,6 +249,7 @@ subcommand-probe
 superset-probe
 superset-selftest
 switch-probe
+symlink-escape-lint
 targets-current-probe
 targets-current-selftest
 test-golden
