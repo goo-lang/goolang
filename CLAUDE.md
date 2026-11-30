@@ -177,6 +177,10 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   (`no-skip-probe` proves it for the 15 gates that once skipped). Required
   tools: valgrind, clang, go, cmake, bison, python3, cppcheck, clang-tidy.
   The `llvm-config` is the downloaded one (no host LLVM is needed).
+- A new `VERIFY_ALL_DEPS` gate needs a line added to `tools/parity-gates.txt`
+  (sorted under `LC_ALL=C`, one gate name per line). `tools/parity_test.sh`
+  names each gate that differs. The list replaced a count file, which merged
+  "cleanly" to a wrong number when two branches each added a gate.
 - `make verify-nightly` - `verify` minus the CompCert pilot: `verify-core` plus
   the podman reproducible-build gates. Run daily by `.github/workflows/nightly.yml`.
 - `make verify` - `verify-core` plus the CompCert bootstrap pilot
