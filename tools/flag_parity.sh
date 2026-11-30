@@ -177,9 +177,14 @@ def compare(mpath, bpath, apath, a_name="make", b_name="bazel"):
         print("\n".join(bad)); return 1
     print("flag_parity: PASS (%s against %s: %d file pairs compared)" % (a_name, b_name, len(both))); return 0
 
-def pairs_make(text):
+def pairs_make(text, cc):
+    # The value of $(CC), from the Makefile. Never guessed: a guess that
+    # misses the CI spelling compares nothing (see the self-test).
+    if not cc.strip():
+        sys.stderr.write("flag_parity: no compiler given (FLAG_PARITY_CC is empty)\n"); sys.exit(2)
+    prefix = cc.strip() + " "
     for line in text.splitlines():
-        if " gcc " not in line or line.lstrip().startswith("bison"):
+        if not line.lstrip().startswith(prefix):
             continue
         for s in dict.fromkeys(t for t in shlex.split(line) if t.endswith(".c") and t.startswith("src/")):
             print(s + "\t" + line)
@@ -198,16 +203,21 @@ def pairs_bazel(text):
 cmd = sys.argv[1]
 if cmd == "compare":
     sys.exit(compare(*sys.argv[2:7]))
-{"make": pairs_make, "bazel": pairs_bazel}[cmd](sys.stdin.read())
+elif cmd == "make":
+    pairs_make(sys.stdin.read(), sys.argv[2] if len(sys.argv) > 2 else "")
+else:
+    pairs_bazel(sys.stdin.read())
 '
 
 pyrun() { python3 -I -c "$PY" "$@"; }
 
 extract_make() {
     local out
+    [ -n "${FLAG_PARITY_CC:-}" ] || {
+        echo "flag_parity: FLAG_PARITY_CC is not set (the Makefile passes \$(CC))" >&2; return 2; }
     out="$(cd "$root" && make -n -B lexer-legacy 2>&1)" || {
         echo "flag_parity: make -n failed" >&2; return 2; }
-    printf '%s\n' "$out" | pyrun make
+    printf '%s\n' "$out" | pyrun make "$FLAG_PARITY_CC"
 }
 
 # extract_bazel [bazel flags...]
@@ -267,6 +277,24 @@ self_test() {
     t "stale @only entry fails" 1 m_ok b_ok allow_only "stale entry: @only"
     t "bare entry refused" 2 m_ok b_second allow_bare
     t "empty extraction exits 2" 2 empty empty allow_empty "no file pairs"
+
+    # Make-side extraction. A compile line starts with $(CC). CI runs
+    # `make CC=gcc-14` with no ccache, so the line starts with "gcc-14 ",
+    # where a workstation prints "/usr/bin/ccache gcc ". A match on the
+    # text " gcc " found 0 lines on CI and 69 here (PR 396, 2026-11-29).
+    x() { # name cc want_rc want_pairs input
+        local out got; out="$(printf '%s\n' "$5" | pyrun make "$2" 2>&1)"; got=$?
+        if [ "$got" -ne "$3" ]; then
+            echo "self-test FAIL: $1 (want rc $3, got $got)"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1
+        elif [ "$3" -eq 0 ] && [ "$(printf '%s' "$out" | grep -c .)" -ne "$4" ]; then
+            echo "self-test FAIL: $1 (want $4 pairs)"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1
+        fi
+    }
+    x "ccache-prefixed compile line" "/usr/bin/ccache gcc" 0 1 '/usr/bin/ccache gcc -Wall -c src/a.c -o a.o'
+    x "bare gcc-14 compile line (CI)" "gcc-14" 0 1 'gcc-14 -Wall -c src/a.c -o a.o'
+    x "bare gcc compile line" "gcc" 0 1 'gcc -Wall -c src/a.c -o a.o'
+    x "other commands are not compile lines" "gcc" 0 0 $'bison -d src/parser/parser.y\nar rcs lib/x.a src/a.o\necho gcc src/a.c'
+    x "no compiler given exits 2" "" 2 0 'gcc -Wall -c src/a.c -o a.o'
     [ "$fail" -eq 0 ] && echo "flag_parity self-test: PASS"
     return "$fail"
 }

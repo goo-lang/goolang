@@ -256,9 +256,22 @@ common:ci --lockfile_mode=error
 # job `bazel test (hermetic sandbox)`, which is not a required check.
 # ---------------------------------------------------------------------------
 build:hermetic --experimental_use_hermetic_linux_sandbox
+# Name the strategy. Without it, a host where linux-sandbox cannot start
+# (Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor) runs
+# every action in processwrapper-sandbox, which has no hermetic mode, and
+# Bazel prints no error: PR 398's CI ran the teeth target that way and all
+# three escapes read the real Makefile (2026-11-29). With the strategy named,
+# such a host fails the build instead of passing without the isolation.
+build:hermetic --spawn_strategy=linux-sandbox
 build:hermetic --sandbox_add_mount_pair=/usr
 build:hermetic --sandbox_add_mount_pair=/bin
 build:hermetic --sandbox_add_mount_pair=/lib64
+# Ubuntu 24.04 keeps the dynamic loader under /lib: /lib64/ld-linux-x86-64.so.2
+# is a link to ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2, and /lib is a link
+# to usr/lib. Without this mount that link points to nothing in the sandbox, so
+# no dynamic program starts (PR 398's CI: "generate-xml.sh failed", 0 test
+# processes). Fedora keeps the loader in /usr/lib64, so the workstation passed.
+build:hermetic --sandbox_add_mount_pair=/lib
 build:hermetic --sandbox_add_mount_pair=/etc/alternatives
 test:hermetic --test_env=PATH=/usr/bin:/usr/local/bin
 
