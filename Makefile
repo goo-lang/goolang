@@ -1,3 +1,7 @@
+# The directory of this Makefile. Set FIRST, before any include changes
+# MAKEFILE_LIST; the GOO_VERSION read below depends on it.
+MAKEFILE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+
 # ccache: cache object compilations so unchanged translation units aren't
 # recompiled. The cache is content-addressed and lives in a per-user dir
 # (~/.cache/ccache by default), so it is SHARED across git worktrees on the
@@ -53,20 +57,67 @@ DEPFLAGS = -MMD -MP
 COVERAGE_FLAGS = -fprofile-arcs -ftest-coverage
 COVERAGE_LIBS = -lgcov
 
-# LLVM configuration - prefer system LLVM 20, then Homebrew LLVM
-LLVM_CONFIG = $(shell which llvm-config-20 2>/dev/null || which llvm-config 2>/dev/null || echo "/opt/homebrew/opt/llvm/bin/llvm-config")
+# ---------------------------------------------------------------------------
+# LLVM: THE SAME RELEASE AS THE SHIPPED bin/goo (plan step 12a).
+#
+# The default LLVM_CONFIG is the llvm-config of the LLVM download that Bazel
+# uses (MODULE.bazel, llvm_version), reached through the link
+# $(HERMETIC_LLVM_CONFIG). Every Make rule that compiles against LLVM uses it:
+# `make lexer-legacy`, `make debug`, the coverage build and the unit tests.
+# So tools/compiler_differential.sh compares two builds of ONE LLVM, and a
+# Make unit test links the LLVM that ships.
+#
+# The links are made by tools/hermetic_llvm_config.sh, which asks Bazel where
+# the download is (and fetches it on the first run: the 2 GB archive). This
+# file runs it only when the link is missing, dangling, or reports a version
+# that is not MODULE.bazel's llvm_version, and never for `make clean`. No
+# bazel, or a failed fetch: the LLVM-not-found warning below.
+#
+# A different LLVM, for a comparison run only: `make LLVM_CONFIG=llvm-config ...`.
+# A command-line LLVM_CONFIG disables the link logic entirely.
+#
+# The downloaded LLVM has STATIC libraries only (`llvm-config --shared-mode`
+# prints "static"), and `--libs core` then names 7 archives, which do not
+# link. The static branch below names the archives of LLVM_COMPONENTS, the
+# list that third_party/llvm/llvm.bzl also reads, so both builds link the
+# same 67 archives. LLVM_STATIC_SYSLIBS matches _SYSTEM_LIBS in llvm.bzl;
+# the reason for each library is there.
+# ---------------------------------------------------------------------------
+# build/hermetic/clang is the compiler of the shipped build, for a Make build
+# that must match it in the compiler as well: `make CC=build/hermetic/clang
+# BUILDDIR=build/diffclang lexer-legacy`, in a directory with no gcc objects
+# (tools/compiler_differential.sh).
+HERMETIC_LLVM_DIR := $(MAKEFILE_DIR)build/hermetic
+HERMETIC_LLVM_CONFIG := $(HERMETIC_LLVM_DIR)/llvm-config
+HERMETIC_LLVM_VERSION := $(shell sed -n 's/^ *llvm_version = "\([^"]*\)",$$/\1/p' '$(MAKEFILE_DIR)MODULE.bazel' 2>/dev/null)
+LLVM_COMPONENTS := $(shell sed -e 's/\#.*//' '$(MAKEFILE_DIR)third_party/llvm/components.txt' 2>/dev/null)
+LLVM_STATIC_SYSLIBS = -lstdc++ -lrt -ldl -lm -lz -lzstd -lpthread
 
-ifeq ($(shell test -x $(LLVM_CONFIG) && echo "exists"), exists)
+ifeq ($(origin LLVM_CONFIG),undefined)
+LLVM_CONFIG := $(HERMETIC_LLVM_CONFIG)
+ifneq ($(filter-out clean coverage-clean,$(or $(MAKECMDGOALS),all)),)
+ifneq ($(shell '$(HERMETIC_LLVM_CONFIG)' --version 2>/dev/null),$(HERMETIC_LLVM_VERSION))
+HERMETIC_LLVM_REFRESH := $(shell '$(MAKEFILE_DIR)tools/hermetic_llvm_config.sh' --link-dir '$(HERMETIC_LLVM_DIR)' 2>&1 >/dev/null)
+$(if $(HERMETIC_LLVM_REFRESH),$(info $(HERMETIC_LLVM_REFRESH)))
+endif
+endif
+endif
+
+ifeq ($(shell test -x '$(LLVM_CONFIG)' && echo "exists"), exists)
     LLVM_CFLAGS = $(shell $(LLVM_CONFIG) --cflags) -DLLVM_AVAILABLE=1
-    LLVM_LDFLAGS = $(shell $(LLVM_CONFIG) --ldflags --libs core)
-    # Add WebAssembly target libraries if available
-    LLVM_LDFLAGS += $(shell $(LLVM_CONFIG) --libs webassembly 2>/dev/null || echo "")
+    ifeq ($(shell $(LLVM_CONFIG) --shared-mode 2>/dev/null),static)
+        LLVM_LDFLAGS = $(shell $(LLVM_CONFIG) --ldflags) $(shell $(LLVM_CONFIG) --link-static --libs $(LLVM_COMPONENTS)) $(LLVM_STATIC_SYSLIBS)
+    else
+        LLVM_LDFLAGS = $(shell $(LLVM_CONFIG) --ldflags --libs core)
+        # Add WebAssembly target libraries if available
+        LLVM_LDFLAGS += $(shell $(LLVM_CONFIG) --libs webassembly 2>/dev/null || echo "")
+    endif
     $(info Using LLVM config: $(LLVM_CONFIG))
     $(info LLVM version: $(shell $(LLVM_CONFIG) --version))
 else
     LLVM_CFLAGS = -DLLVM_AVAILABLE=0
     LLVM_LDFLAGS = 
-    $(warning LLVM not found at $(LLVM_CONFIG) - building without LLVM support)
+    $(warning LLVM not found at $(LLVM_CONFIG) - building without LLVM support. The default is the Bazel LLVM download: run tools/hermetic_llvm_config.sh, or pass LLVM_CONFIG=<path>)
 endif
 
 # Directories
@@ -202,7 +253,7 @@ TEST_RUNNER = $(BINDIR)/test_runner
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
 .PHONY: diagnostic-test
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-daemon-blocks-probe arc-daemon-blocks-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe lexer-legacy
 .PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
 
 all: lexer
@@ -212,7 +263,7 @@ all: lexer
 # link ("cannot find lib/libgoo_runtime.a") because `make clean` removes
 # build/ and bin/ but the archive lived only in lib/ as a stale prebuilt.
 # Listing it here makes `make` (= all = lexer) build both.
-lexer: $(COMPILER) $(RUNTIME_LIB)
+# `lexer` itself is defined below, under "THE BUILD OF RECORD IS BAZEL".
 
 # Minimal analyzer (lexer only).
 #
@@ -284,30 +335,113 @@ goo: $(COMPILER)
 # The framework is unused because nothing calls it, not because it is broken —
 # see the note on the unit-test link set below, and the header comment in
 # tests/unit/goo_check.h for why auto-discovery is not wanted here.
-# Version stamped into bin/goo. Override for a release: make GOO_VERSION=0.2.0
+# THE VERSION. One source: src/compiler/version.bzl, which Bazel reads too.
+# Override for a release: make GOO_VERSION=0.2.0 lexer. The override reaches
+# Bazel as --//src/compiler:version, so both builds stamp the same string, and
+# src/compiler/goo.c has no fallback literal that could drift.
 #
-# DELIBERATELY NOT DERIVED HERE, and not from `git describe`. The
-# reproducible-build gate builds `git archive HEAD`, which carries no .git, so
-# anything derived inside the build resolves differently in and out of the
-# container and breaks byte identity. A caller passes the value in, exactly as
-# scripts/podman_build.sh already does for SOURCE_DATE_EPOCH.
-GOO_VERSION ?= 0.1.0
+# DELIBERATELY NOT DERIVED FROM `git describe`. The reproducible-build gate
+# builds `git archive HEAD`, which carries no .git, so anything derived inside
+# the build resolves differently in and out of the container and breaks byte
+# identity. A caller passes the value in, exactly as scripts/podman_build.sh
+# already does for SOURCE_DATE_EPOCH.
+#
+# The path is relative to this Makefile, not to the working directory, and an
+# empty read is NOT a parse-time error (MAKEFILE_DIR is set on the first
+# line of this file, before any -include can change MAKEFILE_LIST): self-tests copy this Makefile into
+# scratch trees without src/compiler/, and they must still parse it. The two
+# rules that stamp the version refuse an empty one instead.
+GOO_VERSION_FILE := $(MAKEFILE_DIR)src/compiler/version.bzl
+ifeq ($(origin GOO_VERSION),undefined)
+GOO_VERSION := $(shell sed -n 's/^GOO_VERSION = "\([^"]*\)"$$/\1/p' '$(GOO_VERSION_FILE)' 2>/dev/null)
+endif
+GOO_VERSION_DEFINE = -DGOO_VERSION='"$(GOO_VERSION)"'
+REQUIRE_GOO_VERSION = @test -n '$(GOO_VERSION)' || { echo "GOO_VERSION is empty: $(GOO_VERSION_FILE) has no line GOO_VERSION = \"x.y.z\"" >&2; exit 2; }
 
-# Target-specific, so changing the version relinks bin/goo and rebuilds nothing
-# else. The value must match src/compiler/goo.c's #ifndef fallback when unset,
-# which release-package-probe's determinism assertion would catch if it drifted.
-$(COMPILER): CFLAGS += -DGOO_VERSION='"$(GOO_VERSION)"'
-$(COMPILER): $(GOO_OBJS) $(COMPILER_SRCS) | $(BINDIR)
-	$(CC) $(CFLAGS) $(LLVM_CFLAGS) $(COMPILER_SRCS) $(GOO_OBJS) -o $@ $(LDFLAGS) $(LLVM_LDFLAGS)
+# ---------------------------------------------------------------------------
+# THE BUILD OF RECORD IS BAZEL (spec D5, plan Task 8).
+#
+# `make lexer` runs tools/bazel_lexer.sh: tools/bazel_local.sh builds
+# //src/compiler:goo and //src/runtime:goo_runtime_archive with --config=local
+# (the host fingerprint and the shared disk cache), and the script copies each
+# output to $(COMPILER) and $(RUNTIME_LIB) ONLY when `cmp -s` reports a
+# difference. An unchanged binary keeps its mtime, so nothing that lists
+# $(COMPILER) as a prerequisite re-runs for no reason.
+#
+# Bazel, through bazelisk, is REQUIRED. Without it `make lexer` fails with one
+# line that names bazelisk. Make's variables reach Bazel this way:
+#   CC=gcc-14     NOTHING. Bazel compiles with the pinned clang 23.1.5 and lld
+#                 of the LLVM download (MODULE.bazel, .bazelrc "Compiler").
+#                 CC is the compiler of the Make rules: lexer-legacy, debug,
+#                 the coverage build and the unit tests. A CC set on the
+#                 command line makes tools/bazel_local.sh print one note line.
+#   BAZEL_CC=host --config=host_cc, the host gcc and the host llvm-config, for
+#                 comparison runs only. With it, CC=gcc-14 becomes
+#                 --repo_env=CC=/usr/bin/gcc-14 (a closed map in
+#                 tools/bazel_local.sh; an unknown CC is an error that names it)
+#   WERROR=       --config=nowerror
+#   GOO_VERSION=x --//src/compiler:version=x
+#   NOCACHE=1     --nocache_test_results (tools/bazel_local.sh)
+# CCACHE is dropped: Bazel keeps its own action cache, and the ccache shims
+# cannot write inside the sandbox (.bazelrc, "Compiler").
+#
+# $(COMPILER) and $(RUNTIME_LIB) are PRODUCTS of the phony `lexer`. Their
+# empty recipe runs after `lexer` on every invocation, and GNU Make then reads
+# their mtime again, so a rule that depends on them rebuilds only when the
+# copy really changed the file.
+#
+# `make lexer-legacy` keeps the previous compile rules, writing to
+# $(LEGACY_DIR)/bin/goo and $(LEGACY_DIR)/lib/libgoo_runtime.a and NEVER to
+# bin/ or lib/. The self-building gates use it (they measure A build, not THE
+# build; see docs/superpowers/plans/2026-11-27-make-callers-audit.md), and it
+# is the rollback path. It stays until the gate-family migration ends.
+# ---------------------------------------------------------------------------
+BAZEL_LEXER = tools/bazel_lexer.sh
+BAZEL_CC ?=
+# The CC that a person SET (command line or `make -e`), without ccache, for
+# tools/bazel_local.sh. Empty for this file's own default, so a plain
+# `make lexer` prints no note.
+LEXER_CC = $(if $(filter command% environment%,$(origin CC)),$(strip $(filter-out %ccache,$(CC))))
+
+lexer:
+	$(REQUIRE_GOO_VERSION)
+	@CC='$(LEXER_CC)' BAZEL_CC='$(BAZEL_CC)' WERROR='$(WERROR)' GOO_VERSION='$(GOO_VERSION)' \
+	  $(BAZEL_LEXER) '$(COMPILER)' '$(RUNTIME_LIB)'
+
+$(COMPILER) $(RUNTIME_LIB): lexer
+	@:
 
 # Runtime library
 runtime-lib: $(RUNTIME_LIB)
 
+# ---------------------------------------------------------------------------
+# The legacy compile rules (`make lexer-legacy`). LEGACY_DIR follows BUILDDIR,
+# so a gate that builds in a sandbox (BUILDDIR=build/warning-count/...) gets its
+# legacy outputs inside that sandbox too.
+# ---------------------------------------------------------------------------
+LEGACY_DIR ?= $(BUILDDIR)/legacy
+LEGACY_COMPILER = $(LEGACY_DIR)/bin/goo
+LEGACY_RUNTIME_LIB = $(LEGACY_DIR)/lib/libgoo_runtime.a
+
+lexer-legacy: $(LEGACY_COMPILER) $(LEGACY_RUNTIME_LIB)
+
+# The version define is ON THE LINK LINE, which compiles COMPILER_SRCS, and not
+# a target-specific CFLAGS. A target-specific variable reaches every
+# prerequisite too, so the old `$(COMPILER): CFLAGS += -DGOO_VERSION=...` put
+# the define on all of GOO_OBJS whenever bin/goo was what built them. Bazel
+# defines it on the three COMPILER_SRCS only, and tools/flag_parity.sh
+# compares every file.
+$(LEGACY_COMPILER): $(GOO_OBJS) $(COMPILER_SRCS)
+	$(REQUIRE_GOO_VERSION)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GOO_VERSION_DEFINE) $(LLVM_CFLAGS) $(COMPILER_SRCS) $(GOO_OBJS) -o $@ $(LDFLAGS) $(LLVM_LDFLAGS)
+
 # Makefile itself is a prerequisite: this recipe's own flags (the -D fix
 # below) determine the archive's bytes. Without listing it, editing the
-# recipe alone leaves a stale archive on disk and `make runtime-lib` reports
+# recipe alone leaves a stale archive on disk and `make lexer-legacy` reports
 # "Nothing to be done" instead of re-linking with the corrected flags.
-$(RUNTIME_LIB): $(RUNTIME_OBJS) $(NNG_LIB) Makefile | $(LIBDIR)
+$(LEGACY_RUNTIME_LIB): $(RUNTIME_OBJS) $(NNG_LIB) Makefile
+	@mkdir -p $(dir $@)
 	rm -f $@
 	# -D: zero member mtime/uid/gid/mode. Without it two builds seconds apart
 	# produce archives differing by 206 bytes while every member is identical.
@@ -385,7 +519,7 @@ ccomp-build:
 	@rm -rf build/ccomp/obj && mkdir -p build/ccomp/obj
 	@for f in $(CCOMP_ESSENTIAL_SRCS); do \
 	  obj=build/ccomp/obj/`echo "$$f" | tr '/' '_' | sed 's/\.c$$/.o/'`; \
-	  $(CCOMP) -c "$$f" $(CCOMP_CFLAGS) -o "$$obj" 2>/dev/null || (echo "ccomp compile failed: $$f" && exit 1); \
+	  $(CCOMP) -c "$$f" $(CCOMP_CFLAGS) $(GOO_VERSION_DEFINE) -o "$$obj" 2>/dev/null || (echo "ccomp compile failed: $$f" && exit 1); \
 	done
 	@echo "Linking bin/goo-ccomp..."
 	@# Link only the essential objects (build/ccomp/obj), never the survey's
@@ -3477,6 +3611,8 @@ VERIFY_ALL_DEPS := \
     arc-release-probe \
     arc-uaf-probe \
     arc-uaf-selftest \
+    arc-daemon-blocks-probe \
+    arc-daemon-blocks-selftest \
     arc-loop-carried-probe \
     arc-concat-operand-probe \
     arena-rss-probe \
@@ -3526,6 +3662,9 @@ VERIFY_ALL_DEPS := \
     program-dump-probe \
     archive-determinism-probe \
     no-skip-probe \
+    flag-parity-probe \
+    host-fingerprint-selftest \
+    flip-probe \
     repro-build-probe \
     compile-commands-current-probe \
     analyzer-lanes-probe \
@@ -5111,8 +5250,19 @@ release-package-probe: $(COMPILER) $(RUNTIME_LIB)
 # start and NO source file has ever read it — a grep for #ifdef DEBUG across
 # src/ and include/ returns nothing. It is kept only so an out-of-tree caller
 # passing DEBUG keeps working.
-debug: CFLAGS += -DDEBUG -DGOO_DEBUG -O0
-debug: $(COMPILER)
+# A GOO_DEBUG compiler, built by the legacy rules in its OWN object directory
+# and never into bin/goo (scripts/assert_corpus.sh reads it). Its own BUILDDIR,
+# because the objects in build/ are up to date for Make and would be linked
+# without GOO_DEBUG; only goo.c, compiled on the link line, would carry it,
+# and `goo --version` would then report "asserts: on" for a build whose
+# asserts are mostly compiled out. Output: $(DEBUG_BUILDDIR)/legacy/bin/goo.
+DEBUG_BUILDDIR ?= $(BUILDDIR)/debug
+debug:
+	@$(MAKE) --no-print-directory BUILDDIR='$(DEBUG_BUILDDIR)' GOO_DEBUG_BUILD=1 lexer-legacy
+
+ifeq ($(GOO_DEBUG_BUILD),1)
+CFLAGS += -DDEBUG -DGOO_DEBUG -O0
+endif
 
 format:
 	find $(SRCDIR) $(INCDIR) -name "*.c" -o -name "*.h" | xargs clang-format -i
@@ -5181,7 +5331,7 @@ $(GOO_COV): $(GOO_SRCS) $(COMPILER_SRCS) | $(BINDIR)
 	 fi; \
 	 for f in $(GOO_SRCS) $(COMPILER_SRCS); do \
 	   obj=$(COV_OBJDIR)/`echo "$$f" | tr '/' '_' | sed 's/\.c$$/.o/'`; \
-	   $(COV_CC) $(CFLAGS) $(COVERAGE_FLAGS) -DGOO_COVERAGE $$COND $(LLVM_CFLAGS) -c "$$f" -o "$$obj"; \
+	   $(COV_CC) $(CFLAGS) $(GOO_VERSION_DEFINE) $(COVERAGE_FLAGS) -DGOO_COVERAGE $$COND $(LLVM_CFLAGS) -c "$$f" -o "$$obj"; \
 	 done; \
 	 $(COV_CC) $(CFLAGS) $(COVERAGE_FLAGS) -DGOO_COVERAGE $$COND $(COV_OBJDIR)/*.o -o $@ $(LDFLAGS) $(LLVM_LDFLAGS) $(COVERAGE_LIBS)
 	@echo "$(GOO_COV): built ($$(find $(COV_OBJDIR) -name '*.gcno' | wc -l) instrumented TUs)"
@@ -6048,6 +6198,43 @@ no-skip-probe:
 	@bash scripts/no_skip_probe.sh --self-test
 	@bash scripts/no_skip_probe.sh
 
+# FLAG PARITY BETWEEN MAKE AND BAZEL, on every C file, in two comparisons of
+# one compiler family each: the legacy Make rules against
+# `bazel aquery --config=host_cc` (gcc and gcc, tools/flag-parity-allow.txt),
+# then host_cc against the default clang toolchain (one build system,
+# tools/flag-parity-toolchain-allow.txt). The normalised flag sets must match,
+# except what those files name with a reason. It needs bazel (aquery), so a missing bazel fails it
+# (exit 2) and never skips. The Bazel counterpart is tagged manual because it
+# cannot run a nested bazel inside a sandbox.
+.PHONY: flag-parity-probe
+flag-parity-probe:
+	@tools/flag_parity.sh --self-test
+	@FLAG_PARITY_CC='$(CC)' tools/flag_parity.sh
+
+# THE HOST FINGERPRINT AND THE BAZEL WRAPPER. host_fingerprint.sh hashes the
+# versions of the host tools that Bazel does not hash, and bazel_local.sh puts
+# that hash into every action and test, so a tool upgraded in place re-runs
+# the gates. Both tests scrub PATH: a tool that appears on the machine must
+# not decide the verdict. Bazel counterparts: //tools:host_fingerprint_selftest
+# and //tools:bazel_local_test.
+.PHONY: host-fingerprint-selftest
+host-fingerprint-selftest:
+	@tools/host_fingerprint.sh --self-test
+	@tools/bazel_local_test.sh
+
+# THE FLIP (plan Task 8). `make lexer` must install the Bazel outputs: bin/goo
+# and lib/libgoo_runtime.a have the sha256 of the bazel-bin files, a second
+# `make lexer` keeps both mtimes, `bin/goo version` prints the Makefile's
+# GOO_VERSION, and `make GOO_VERSION=9.9.9-rc1 lexer` into a temporary BINDIR
+# stamps 9.9.9-rc1 without touching bin/goo. It needs bazel, so a missing
+# bazel fails it and never skips. The self-test runs stub makes under a
+# scrubbed PATH. Bazel counterpart: //tools:flip_probe (the self-test only; a
+# nested bazel cannot run in the sandbox).
+.PHONY: flip-probe
+flip-probe:
+	@tools/flip_probe.sh --self-test
+	@tools/flip_probe.sh
+
 # KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
 # applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
 #
@@ -6060,7 +6247,19 @@ arc-reassign-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-uaf-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_uaf_probe.sh
 
-arc-uaf-selftest:
+# bench/daemon/daemon.goo's blocks in use at exit for 2,000 requests, against a
+# committed budget (the script's BUDGET_BLOCKS). PR #376 moved the figure from
+# 4,003 to 10,003 and no gate noticed. The self-test builds with
+# GOO_ARC_RELEASE=0, which must be reported OVER BUDGET.
+arc-daemon-blocks-probe: $(COMPILER) $(RUNTIME_LIB)
+	@./scripts/arc_daemon_blocks_probe.sh
+
+arc-daemon-blocks-selftest: $(COMPILER) $(RUNTIME_LIB)
+	@./scripts/arc_daemon_blocks_probe.sh --self-test
+
+# The self-test compiles a real fixture to prove a wrong or missing
+# .verdict.txt turns the gate RED, so it needs the compiler too.
+arc-uaf-selftest: $(COMPILER) $(RUNTIME_LIB)
 	@CC="$(CC)" ./scripts/arc_uaf_probe.sh --self-test
 
 arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
@@ -6140,21 +6339,15 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	else \
 	  echo "  append OFF: $$ap_off bytes leaked (expected)"; \
 	fi; \
-	: "PINNED, NOT ZERO, since PR #376: append never frees a replaced array (no" ; \
-	: "rule proves it unshared, see goo_slice_grow_to), so ON leaks exactly the 6" ; \
-	: "arrays xs grows through before its last (1..32 ints, 600 bytes with" ; \
-	: "headers) per call: 2,000 x 600 = 1,200,000. Leaks are not errors here, so" ; \
-	: "rc speaks only for invalid accesses." ; \
-	ap_expect=1200000; \
-	valgrind --leak-check=full --errors-for-leak-kinds=none --error-exitcode=99 ./build/arc_ap_on > /dev/null 2> build/arc_ap_on.vg; \
+	valgrind --leak-check=full --error-exitcode=99 ./build/arc_ap_on > /dev/null 2> build/arc_ap_on.vg; \
 	rc=$$?; \
 	ap_on=$$(grep -oP "definitely lost: \K[0-9,]+" build/arc_ap_on.vg | tr -d ,); \
 	if [ $$rc -ne 0 ] || grep -qE "Invalid read|Invalid write|Invalid free|double free" build/arc_ap_on.vg; then \
 	  echo "  FAIL: self-append release is not valgrind-clean (rc=$$rc)"; tail -30 build/arc_ap_on.vg; fail=1; \
-	elif [ "$${ap_on:-0}" -ne "$$ap_expect" ]; then \
-	  echo "  FAIL: self-append release ON leaked $${ap_on:-0} bytes, expected $$ap_expect (the replaced arrays only)"; fail=1; \
+	elif [ -n "$$ap_on" ] && [ "$$ap_on" -ne 0 ]; then \
+	  echo "  FAIL: self-append release ON still leaked $$ap_on bytes"; fail=1; \
 	else \
-	  echo "  append ON:   valgrind clean, $$ap_on bytes leaked = the replaced arrays only (was $$ap_off)"; \
+	  echo "  append ON:   valgrind clean, 0 bytes leaked (was $$ap_off)"; \
 	fi; \
 	valgrind --leak-check=no --error-exitcode=99 ./build/arc_sub > /dev/null 2> build/arc_sub.vg; \
 	rc=$$?; \
@@ -6334,12 +6527,7 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	else \
 	  echo "  slice elem OFF: $$se_off bytes leaked ($${se_d:-0} direct + $${se_i:-0} indirect)"; \
 	fi; \
-	: "PINNED, NOT ZERO, since PR #376: each call's first parts array (one string" ; \
-	: "header, 32 bytes with the object header) is replaced by the second append" ; \
-	: "and never freed, because no rule proves it unshared. 10,000 x 32 = 320,000," ; \
-	: "all DIRECT. The elements are what this block measures: indirect must be 0." ; \
-	se_expect=320000; \
-	valgrind --leak-check=full --errors-for-leak-kinds=none --error-exitcode=99 ./build/arc_se_on > build/arc_se_on.out 2> build/arc_se_on.vg; \
+	valgrind --leak-check=full --error-exitcode=99 ./build/arc_se_on > build/arc_se_on.out 2> build/arc_se_on.vg; \
 	rc=$$?; \
 	se_d2=$$(grep -oP "definitely lost: \K[0-9,]+" build/arc_se_on.vg | tr -d , ); \
 	se_i2=$$(grep -oP "indirectly lost: \K[0-9,]+" build/arc_se_on.vg | tr -d , ); \
@@ -6347,15 +6535,15 @@ arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	: "Access first, then leak, then rc -- see the owned-key block above for why." ; \
 	if grep -qE "Invalid read|Invalid write|Invalid free|double free" build/arc_se_on.vg; then \
 	  echo "  FAIL: the slice released an element it did not own"; tail -30 build/arc_se_on.vg; fail=1; \
-	elif [ "$${se_i2:-0}" -ne 0 ] || [ "$$se_on" -ne "$$se_expect" ]; then \
-	  echo "  FAIL: slice-elem probe leaked $$se_on bytes ($${se_i2:-0} indirect), expected $$se_expect direct — the elements were not reclaimed"; fail=1; \
+	elif [ "$$se_on" -ne 0 ]; then \
+	  echo "  FAIL: slice-elem probe still leaked $$se_on bytes — the elements were not reclaimed"; fail=1; \
 	elif [ $$rc -ne 0 ]; then \
 	  echo "  FAIL: valgrind exited $$rc with no leak and no invalid access — read the log"; \
 	  tail -30 build/arc_se_on.vg; fail=1; \
 	elif ! diff -q build/arc_se_off.out build/arc_se_on.out > /dev/null; then \
 	  echo "  FAIL: slice-elem probe output differs from the GOO_ARC_RELEASE=0 control"; fail=1; \
 	else \
-	  echo "  slice elem ON:  clean, $$se_on bytes = the replaced arrays only, output matches the control (was $$se_off)"; \
+	  echo "  slice elem ON:  clean, 0 bytes, output matches the control (was $$se_off)"; \
 	fi; \
 	$(COMPILER) -o build/arc_be examples/arc_release_borrowed_elem_probe.goo > build/arc_be.cerr 2>&1 \
 	  || { echo "  FAIL (compile, borrowed-elem probe)"; cat build/arc_be.cerr; exit 1; }; \
@@ -6913,7 +7101,8 @@ probe-teeth-probe:
 #
 # Neither needs bazel: probe_census.sh calls parity.sh --list-make-gates, which
 # returns before list_bazel_tests. Verified with BAZEL=/nonexistent and with
-# bazel off PATH, both identical. The Makefile stays bazel-free.
+# bazel off PATH, both identical. These two gates stay bazel-free; the
+# Makefile as a whole does not, since `make lexer` builds through Bazel.
 .PHONY: census-current-probe targets-current-probe targets-current-selftest
 census-current-probe:
 	@bash tests/probes/census_current.sh
@@ -6986,7 +7175,7 @@ fpga-equiv-selftest: $(COMPILER)
 # Task 14 of the 2026-09-02 verification tooling plan: keeps
 # build/compile_commands.json a DERIVATION of GOO_OBJS, never a file that
 # drifts from the Makefile. tools/gen_compile_commands.sh does the parsing
-# (a `make -Bn lexer` dry run, filtered to GOO_OBJS); this gate regenerates
+# (a `make -Bn lexer-legacy` dry run, filtered to GOO_OBJS); this gate regenerates
 # it, checks the entry count against $(words $(GOO_OBJS)) and that every
 # entry's file is unique, and checks the derivation twice against itself for
 # self-consistency. build/ is git-ignored, so this is the only thing that

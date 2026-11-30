@@ -63,9 +63,9 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            make gcc-14 bison llvm-dev clang libblocksruntime-dev \
+            make gcc-14 libstdc++-14-dev bison clang libblocksruntime-dev \
             valgrind cmake \
-            libjson-c-dev libcurl4-openssl-dev zlib1g-dev \
+            libjson-c-dev libcurl4-openssl-dev zlib1g-dev libzstd-dev \
             clang-tidy cppcheck python3-jsonschema
 
       - name: Tool versions
@@ -87,12 +87,31 @@ jobs:
         # only uses it. repro.yml runs this same command first.
         run: make podman-image
 
+      # BAZEL (plan Task 8). `make lexer` builds bin/goo and the runtime archive
+      # through Bazel, and every gate depends on them, so Bazel is required on
+      # this runner. The action and its pin are copied from bazel.yml. No
+      # disk-cache input: tools/bazel_local.sh selects --config=local, whose
+      # --disk_cache path comes after the one this action would write to
+      # ~/.bazelrc, so that cache would stay empty.
+      #
+      # repository-cache IS required: it keeps the 2 GB LLVM 23.1.5 archive
+      # (MODULE.bazel) between runs, which the Bazel toolchain and the
+      # Makefile's LLVM_CONFIG both use.
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+
       - name: make verify-nightly
         run: |
           export GOMAXPROCS=4
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          echo "Using LLVM_CONFIG=${LLVMCFG:-llvm-config}"
-          make CC=gcc-14 LLVM_CONFIG="${LLVMCFG:-llvm-config}" \
+          # CC=gcc-14 is the compiler of the Make rules (the runner's gcc-13
+          # rejects -std=c23). It does not reach Bazel, which compiles with
+          # the pinned clang; tools/bazel_local.sh prints one note that says
+          # so. No LLVM_CONFIG and no GOO_LLVM_CONFIG: both builds use the
+          # LLVM download, so the Make unit tests and the legacy gates link
+          # the LLVM that ships.
+          make CC=gcc-14 \
             GOLDEN_JOBS="$(nproc)" verify-nightly 2>&1 | tee verify-nightly.log
           exit "${PIPESTATUS[0]}"
 

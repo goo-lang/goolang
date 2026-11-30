@@ -72,9 +72,114 @@ only if a probe in `make verify-core` passes on it
 
 ## Build System
 
-This project uses a Makefile for building:
+`make` is the entry point, and Bazel is the build of record (spec D5,
+docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
 
-- `make lexer` - Build the main compiler
+- `make lexer` - Build the main compiler. It is a WRAPPER over Bazel:
+  `tools/bazel_lexer.sh` runs `tools/bazel_local.sh build
+  //src/compiler:goo //src/runtime:goo_runtime_archive` (`--config=local`:
+  the host fingerprint and the shared disk cache), then copies each output to
+  `bin/goo` and `lib/libgoo_runtime.a` only when `cmp -s` reports a
+  difference, so a second `make lexer` keeps both mtimes. Every gate that
+  uses `bin/goo` therefore tests the Bazel binary. Gated by `flip-probe`.
+- **Bazel, through bazelisk, is REQUIRED** for `make lexer`, `make test` and
+  `make verify-core`, on every machine, CI and the git hooks included. Without
+  `bazel` on PATH, `make lexer` fails with one line:
+  `bazel_local: bazel not found; install bazelisk`.
+- **The toolchain is downloaded and pinned (plan step 12a).** Bazel compiles
+  and links with clang and lld from LLVM 23.1.5 (`toolchains_llvm` 1.13.0,
+  the archive pinned by sha256 in `MODULE.bazel` and registered there), and
+  `bin/goo` links the LLVM C API of the SAME download
+  (`//third_party/llvm:llvm_c` selects `@llvm_hermetic`, whose 67 static
+  archives come from the downloaded `llvm-config --link-static --libs` over
+  `third_party/llvm/components.txt`). The default build never runs the host
+  `llvm-config`.
+- **The sysroot is downloaded and pinned (plan step 12b).** Compiles and links
+  read no host header or library. `@llvm_sysroot`
+  (`third_party/llvm/sysroot.bzl`) extracts 13 Ubuntu 24.04 (noble) `.deb`
+  files from `https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/` (14 MiB,
+  81 MB extracted): glibc 2.39, the gcc 13 C++ headers and `libstdc++.a`,
+  zlib, zstd. Each file is pinned by sha256 in
+  `third_party/llvm/sysroot_lock.bzl`, which only `tools/sysroot_lock.py`
+  writes. **The signature check:** before that tool writes a pin, `gpgv`
+  verifies each suite's `InRelease` (noble, noble-updates, noble-security)
+  against the committed `third_party/llvm/ubuntu-archive-keyring.gpg`
+  (the Ubuntu archive keys 790B C727 7767 219C 42C8 6F93 3B4F E6AC C0B2 1F32
+  and F6EC B376 2474 EDA9 D21B 7022 8719 20D1 991B C93C, equal to
+  https://wiki.ubuntu.com/SecurityTeam/FAQ), and each `Packages.xz` must match
+  the signed sha256. A missing `gpgv` is an error, never a skip.
+  `bazel test //tools:sysroot_lock_selftest` checks the check (good fixture,
+  hash mismatch, bad signature, no gpgv). To move the pin: `python3 -I
+  tools/sysroot_lock.py fetch TS DIR`, then `lock TS KEYRING DIR`. libstdc++,
+  libgcc, zlib and zstd are linked STATICALLY (linkopts of
+  `@llvm_hermetic//:llvm_c`); libc, libm and the loader stay dynamic.
+  `bin/goo` is 66 MB, NEEDS only libm, libc and ld-linux, and
+  **requires glibc 2.38 or later at run time**.
+  `--config=host_cc` does not use the sysroot. The Make legacy build and the
+  C-fixture probes still use the host gcc and its libraries.
+- **The first fetch is 2 GB.** `LLVM-23.1.5-Linux-X64.tar.xz` is
+  2,014,093,084 bytes and extracts to about 12 GB in Bazel's shared
+  repository contents cache (`~/.cache/bazel/_bazel_$USER/cache/repos`), one
+  copy for each machine. CI keeps it with setup-bazel `repository-cache: true`.
+- `--config=host_cc` is the ONE opt-out, for comparison runs only: the host
+  gcc toolchain and the host `llvm-config` (`@llvm_host`, which reads
+  `GOO_LLVM_CONFIG` or PATH), with its own output directory
+  (`bazel-out/k8-dbg-host_cc`). `BAZEL_CC=host make lexer` selects it.
+- **`CC` does not reach Bazel.** `CC` is the compiler of the Make rules
+  (`lexer-legacy`, `debug`, the coverage build, the unit tests). When a person
+  sets `CC` for make, `tools/bazel_local.sh` adds no flag and prints one note
+  line. Under `BAZEL_CC=host`, `CC=gcc-14` becomes
+  `--repo_env=CC=/usr/bin/gcc-14` (a closed map: `gcc`, `gcc-14`, `clang`;
+  any other `CC` is an error that names it). Other Make variables that reach
+  Bazel: `WERROR=` becomes `--config=nowerror`. `GOO_VERSION=x` becomes
+  `--//src/compiler:version=x`. `NOCACHE=1` adds `--nocache_test_results`.
+  CCACHE is not used by Bazel.
+- **Remove a worktree's Bazel output base with the worktree.** Each
+  worktree has its own output base under `~/.cache/bazel` (several GB, and a
+  server that holds memory). Run `bazel clean --expunge` in the worktree
+  BEFORE `git worktree remove`, because the command needs the worktree to find
+  its base. Then run `bazel shutdown` if the server still runs. A worktree
+  removed first leaves the base behind, and Bazel never collects it.
+  `tools/cache_hit_proof.sh` shows that two worktrees share test results
+  through the disk cache: it runs the whole suite in two scratch worktrees and
+  requires every test in the second run to be a cache hit. It is run by hand
+  and in CI, and it is not a `verify-core` gate.
+- **The Make rules use the same LLVM.** The Makefile's default `LLVM_CONFIG`
+  is `build/hermetic/llvm-config`, a link to the downloaded `llvm-config`
+  that `tools/hermetic_llvm_config.sh` makes (with `build/hermetic/clang`)
+  when the link is missing or reports a version that is not `MODULE.bazel`'s
+  `llvm_version`. `make LLVM_CONFIG=<path>` keeps another LLVM for a
+  comparison run; the podman build and the CodeQL job pass their own.
+- The C-fixture probes under Bazel (`needs_cc` in `tools/goo_probe.bzl`)
+  compile with the HOST gcc of `--test_env=CC_PROBE` (`.bazelrc`:
+  `/usr/bin/gcc`; CI: `/usr/bin/gcc-14`), as the Makefile does.
+- The version has ONE source: `src/compiler/version.bzl`. The Makefile reads
+  it, Bazel takes it as the default of `//src/compiler:version`, and
+  `src/compiler/goo.c` has no fallback literal. `make GOO_VERSION=0.2.0 lexer`
+  stamps 0.2.0.
+- `make lexer-legacy` - the previous Make compile rules. It writes
+  `build/legacy/bin/goo` and `build/legacy/lib/libgoo_runtime.a`
+  (`$(LEGACY_DIR)`, which follows BUILDDIR), NEVER `bin/` or `lib/`. It stays
+  until the gate-family migration ends. The gates that build their own
+  compiler on purpose use it, and each one says that it measures A build, not
+  THE build: `warning-count-probe`, `make debug` (for
+  `scripts/assert_corpus.sh`), the podman build of `repro-build-probe`,
+  `tools/gen_compile_commands.sh` (so the analyser lanes), `tools/flag_parity.sh`
+  and `tools/compiler_differential.sh`. The audit of every script that calls
+  `make` is docs/superpowers/plans/2026-11-27-make-callers-audit.md. It is
+  also the rollback path. For a legacy build that matches the shipped one in
+  the compiler too, use `make CC=build/hermetic/clang
+  BUILDDIR=build/diffclang lexer-legacy` (a build directory with no gcc
+  objects: Make does not rebuild an object when only CC changes), then
+  `MAKE_GOO=build/diffclang/legacy/bin/goo tools/compiler_differential.sh`.
+  The differential needs it: with gcc, 5 of 543 fixtures differ in
+  instruction order.
+- `tools/flag_parity.sh` (`flag-parity-probe`) compares within one compiler
+  family: the legacy Make rules against `--config=host_cc` (gcc and gcc), then
+  host_cc against the default clang toolchain (one build system, the flags
+  each toolchain adds by itself in `tools/flag-parity-toolchain-allow.txt`).
+- `make debug` - a GOO_DEBUG compiler in `build/debug/legacy/bin/goo`; it
+  does not touch `bin/goo`.
 - `make test` - `test-cli` CLI discipline suite (25 cases). The in-process
   `bin/test_runner` unit suite was REMOVED on 2026-08-17: its 77 tests all
   exercised frameworks that never linked into `bin/goo` (constraint inference,
@@ -84,11 +189,12 @@ This project uses a Makefile for building:
   arena routing, AST free-leak) are standalone targets, all in `verify-core`.
 - `make clean` - Clean build artifacts
 - `WERROR` - CFLAGS carries `-Werror` through `WERROR ?= -Werror`, so a C
-  warning stops the build. CFLAGS also carries `-Wpedantic`. CI and
+  warning stops the build. `make WERROR=` drops it in both builds: the
+  legacy rules lose `-Werror` from CFLAGS, and `make lexer` passes
+  `--config=nowerror` to Bazel. CFLAGS also carries `-Wpedantic`. CI and
   `verify-core` use the default. A different compiler version may warn where
-  CI's does not (a newer gcc adds warnings; clang 18, the CI clang, is older
-  and warns more, for example `-Wnewline-eof`): build with `make WERROR=` to
-  drop the flag. Three gates build with `WERROR=` inside them because they
+  CI's does not (a newer gcc adds warnings; a clang warns where gcc does not,
+  for example `-Wnewline-eof`): build with `make WERROR=` to drop the flag. Three gates build with `WERROR=` inside them because they
   count or tolerate warnings: `warning-count-probe`, the mutation-teeth
   scripts (`release_decision_teeth.sh`, `escape_teeth.sh`,
   `escape_arm_coverage.sh`) and the gcc analyser lane
@@ -101,8 +207,12 @@ This project uses a Makefile for building:
   A missing tool FAILS the gate: `verify`, `verify-core` and `verify-nightly`
   export `GOO_PROBE_NO_SKIP=1`, which turns every would-be SKIPPED into a FAIL
   (`no-skip-probe` proves it for the 15 gates that once skipped). Required
-  tools: valgrind, clang, go, cmake, bison, python3, llvm-config, cppcheck,
-  clang-tidy.
+  tools: valgrind, clang, go, cmake, bison, python3, cppcheck, clang-tidy.
+  The `llvm-config` is the downloaded one (no host LLVM is needed).
+- A new `VERIFY_ALL_DEPS` gate needs a line added to `tools/parity-gates.txt`
+  (sorted under `LC_ALL=C`, one gate name per line). `tools/parity_test.sh`
+  names each gate that differs. The list replaced a count file, which merged
+  "cleanly" to a wrong number when two branches each added a gate.
 - `make verify-nightly` - `verify` minus the CompCert pilot: `verify-core` plus
   the podman reproducible-build gates. Run daily by `.github/workflows/nightly.yml`.
 - `make verify` - `verify-core` plus the CompCert bootstrap pilot
@@ -252,6 +362,24 @@ Measured 2026-08-02, three builds in ONE sitting, on `bench/daemon/daemon.goo`
 96.7% of peak reclaimed; 1,433 → 41 bytes retained per request; 3.19x Go's
 peak RSS, where ADR 0002's opening measurement was 81x. valgrind: 0 errors.
 
+Re-measured 2026-11-27 for PR #376 (append allocates a new array instead of
+`realloc`), four compilers in ONE sitting, same output-path length. valgrind
+reported 0 errors on every row:
+
+| compiler | ARC on: in use at exit / 2,000 req | ARC on: peak RSS, 400,000 req | `GOO_ARC_RELEASE=0`: in use at exit | `GOO_ARC_RELEASE=0`: peak RSS |
+|---|---|---|---|---|
+| main (`realloc` in append), checkout bin/goo | 82,204 bytes / 4,003 blocks | 26,944 KB | 3,480,204 bytes / 102,003 blocks | 930,676 KB |
+| main, 939f2ffa built fresh | 82,204 bytes / 4,003 blocks | 26,496 KB | 3,480,204 bytes / 102,003 blocks | 932,992 KB |
+| 719a1c58 (no array freed after growth) | 402,204 bytes / 10,003 blocks | 107,200 KB | 3,800,204 bytes / 108,003 blocks | 1,007,552 KB |
+| fix/append-alias-sound (replaced array freed) | 82,204 bytes / 4,003 blocks | 27,008 KB | 3,800,204 bytes / 108,003 blocks | 1,007,552 KB |
+
+THE 2026-08-02 CONTROL ABOVE IS STALE. Its 88,003 blocks are not what main
+measures today: the fresh build of 939f2ffa and the checkout binary agree
+on 102,003, so the binary is not the cause. The 6,000 blocks between main and
+this branch with release OFF are the replaced arrays, which only the ARC
+release frees now. `arc-daemon-blocks-probe` gates the ARC-on block count
+(budget 4,043, the measured 4,003 + 1%).
+
 **Quote bytes, or re-measure all builds together.** A control drifted 5.6%
 between two sittings, which made cross-session percentages non-comparable.
 Read the BLOCK COUNT first — `main` reads `os.Args` and the runtime copies
@@ -307,17 +435,46 @@ length while the block count holds. The figures in this section are for a progra
 - **A multi-assign target gets no store release.** `a, b = x, y` stores
   without freeing what the slots held. A LEAK, never a use-after-free, and
   untested rather than proven absent.
-- **The earlier arrays of a growing slice are not freed.** `append` never
-  frees the old array when it grows (PR #376): another slice may share it,
-  and the release plan cannot yet prove that no alias holds it (condition 7
-  runs only for a local bound more than once, and a self-append is not a
-  binding). A LEAK, never a use-after-free. MEASURED 2026-11-27, 1,024 ints
-  appended to an empty slice that is returned: 16,552 bytes in 11 blocks
-  against main's 8,208 bytes in 1 block. The bound: less than the bytes of
-  the final array, plus one block for each doubling. On
-  `bench/daemon/daemon.goo` (same sitting): 4,003 -> 10,003 blocks in use at
-  exit for 2,000 requests, and peak RSS 25,272 KB -> 107,904 KB at 400,000,
-  so the ARC table above is a pre-#376 figure.
+- **The earlier arrays of a growing slice are freed only for a RELEASE_OK
+  local.** `append` never frees the old array when it grows (PR #376):
+  another slice may share it. Codegen frees it at `L = append(L, ...)` when L
+  reads RELEASE_OK, and condition 7 now runs for a self-appended local (no
+  other local's value names L, and no `range` over L has the append in its
+  body, and the address `&L` is not taken -- condition 8). EVERY OTHER
+  self-appended slice leaks its earlier arrays: one that escapes (is
+  returned, stored, passed to a retaining call), is aliased, or has its
+  address taken. Whether a FREE is sound rests on the condition 7 and 8
+  argument in release_decision.c's decide(), not on this bullet: the first
+  version of the free had a use-after-free that every gate passed. MEASURED
+  2026-11-27, 1,024 ints appended to
+  an empty slice that is RETURNED: 16,552 bytes in 11 blocks on this branch
+  and on 719a1c58, against main's 8,208 bytes in 1 block. The bound: less
+  than the bytes of the final array, plus one block for each doubling. The
+  daemon's `parts` is RELEASE_OK, so the daemon is back to 4,003 blocks (the
+  table above).
+- **A local with an explicit `&L` or a closure capture is never released
+  (condition 8).** `&L` lets a callee or a pointer write into L's slot a
+  value no binding records.
+  Before fix/append-alias-sound this was a LIVE USE-AFTER-FREE ON MAIN on two
+  paths that predate PR #376: the exit release (`set(&xs, v)` with
+  `*p = v`, then `return len(xs)` freed the caller's v; also `p := &xs;
+  *p = v`) and the store release of a rebound string (`setS(&s, other);
+  s = s + "x"` freed other's buffer). tests/arc_uaf/addr_callee_*.goo and
+  addr_local_exit.goo; all four fail with main's bin/goo. A named holder
+  (`p := &xs`) reads RELEASE_NO_ALIASED, every other explicit `&L` or
+  closure capture reads RELEASE_NO_ADDR_TAKEN. An IMPLICIT address is not
+  seen (see the next bullet). Cost on the 641-program census: RELEASE_OK 366
+  -> 360, all six value-struct literals whose slot codegen never released.
+- **TWO KNOWN OPEN USE-AFTER-FREE CLASSES, on main as of 2026-11-27 and on
+  this branch; the next PR fixes them.** Both free a value someone else
+  still reads, and no gate catches either today.
+  1. A pointer-receiver METHOD VALUE takes `&s` implicitly, which condition
+     8 does not see: `s := S{1, 2}; m := s.set; m(v); return len(s)`, with
+     `func (s *S) set(o S) { *s = o }`, frees the caller's v at exit.
+  2. An INDEX STORE into a slice that owns its elements: `xs := []string{a +
+     "1", a + "2"}; xs[0] = v; return len(xs)` frees the caller's v when
+     the exit release walks the elements (`owns_elems`). The same holds for
+     `p := &xs[0]; *p = v` and `ys := xs; ys[0] = v`.
 - **An unbound temporary has no release site at all.** `return
   len(strings.ToUpper(x))` leaks 32 bytes with release OFF and ON.
 - **The residual 82,207 is a conditional hand-over** — `f` reaches

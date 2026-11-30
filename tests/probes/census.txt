@@ -2,6 +2,8 @@ bespoke arena-free-probe
 bespoke arena-valgrind-probe
 bespoke census-current-probe
 bespoke charlit-reject-probe
+bespoke flag-parity-probe
+bespoke flip-probe
 bespoke goostd-resolver-probe
 bespoke hexesc-reject-probe
 bespoke source-drift-probe
@@ -159,6 +161,7 @@ printf typeswitch-reject-probe
 script alloc-doors-probe
 script analyzer-lanes-probe
 script arc-concat-operand-probe
+script arc-daemon-blocks-probe
 script arc-map-key-local-probe
 script arc-multi-assign-probe
 script arc-reassign-probe

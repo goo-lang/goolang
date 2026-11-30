@@ -133,15 +133,11 @@ struct CodeGenerator {
     // (ast.h's M10 comment) — the Makefile lacks header dependencies, so a
     // mid-struct insertion would shift every field after it and silently
     // miscompile any translation unit rebuilt without `make clean`.
-    // codegen_new (codegen.c) is outside this task's file allowlist and so
-    // does not explicitly zero this field; that is safe (not a bug) because
-    // `unsigned long` has no trap representation (an uninitialized read
-    // yields some unspecified-but-valid value, never undefined behavior) and
-    // codegen_generate_func_lit only ever POST-INCREMENTs it, so every
-    // literal in one compilation still gets a distinct suffix regardless of
-    // the field's starting value — merely not guaranteed to start at 0.
-    // Recorded as a follow-up: an explicit `codegen->func_lit_counter = 0;`
-    // in codegen_new would make generated names deterministic across runs.
+    // codegen_new (codegen.c) allocates the generator with xcalloc, so this
+    // starts at 0 and the names are the same on every run. Until 2026-11-28
+    // it started with whatever the heap held: the gcc non-PIE build happened
+    // to give one stable value, and the clang 23.1.5 PIE build gave a
+    // different value on each run.
     unsigned long func_lit_counter;
 
     // Struct-typed map keys (Task 2): cache of synthesized per-field
@@ -675,6 +671,16 @@ void codegen_arc_make_global_immortal(CodeGenerator* codegen, LLVMValueRef targe
 // RELEASE_OK. Call it AFTER the right-hand side is evaluated and immediately
 // before the store; see the definition for why that order is the safe one.
 void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot);
+
+// T4, the self-append half: at `L = append(L, ...)`, release the array the
+// append replaced, if it replaced one. goo_slice_append never frees the old
+// array, because other slices may share it; only an APPROVED slot proves that
+// none do (condition 7, release_decision.c). A NO-OP for any other slot, which
+// leaves the old array live. `new_value` is the append's result header and
+// `local` is L's name, for the GOO_ARC_DEBUG line only. Call it immediately
+// before the store, while the slot still holds the old header.
+void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
+                                         LLVMValueRef new_value, const char* local);
 #endif
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);

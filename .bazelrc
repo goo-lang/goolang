@@ -1,25 +1,38 @@
 # ---------------------------------------------------------------------------
 # Compiler
 #
-# GCC, by an ABSOLUTE path, and this is deliberate on both counts.
+# THE DEFAULT IS THE DOWNLOADED TOOLCHAIN: clang and lld from LLVM 23.1.5,
+# pinned by sha256 in MODULE.bazel and registered there. bin/goo links the
+# LLVM C API from the same download (//third_party/llvm:llvm_c). No line here
+# selects it; register_toolchains does. CC and the host llvm-config do not
+# change this build. The C library, its headers, libstdc++, libz and libzstd
+# come from a pinned Ubuntu 24.04 sysroot (@llvm_sysroot, MODULE.bazel), and
+# libstdc++, libgcc, libz and libzstd are linked statically. The binary needs
+# glibc 2.38 or later at run time.
 #
-# Absolute: Fedora puts ccache shims (/usr/lib64/ccache) ahead of gcc on PATH.
-# The shims cannot write to ~/.cache/ccache inside Bazel's read-only sandbox,
-# so every compile fails with "Read-only file system". Bazel keeps its own
-# action cache, so ccache buys nothing here anyway. Verified 2026-08-25.
+# --config=host_cc: THE ONE OPT-OUT, for comparison runs only. It selects the
+# host C toolchain (rules_cc's autodetected one, with NO sysroot) and the host
+# llvm-config (@llvm_host, which reads GOO_LLVM_CONFIG or PATH). Nothing that ships uses
+# it. tools/flag_parity.sh uses it, because the legacy Make build compiles
+# with gcc and the gate compares flags within one compiler family.
+#   bazel build --config=host_cc //src/compiler:goo
+#   BAZEL_CC=host make lexer          (tools/bazel_local.sh adds the config)
 #
-# GCC rather than clang: orca pins clang, and copying that here would be wrong.
-# Phase 3 compares the Bazel-built compiler against the Make-built one, and the
-# Makefile uses gcc. Pinning clang would change the build system AND the
-# compiler in one step, so any behavioural difference would have two candidate
-# causes and neither could be attributed.
-#
-# Clang is still built and tested, via --config=clang. The sanitizer configs
-# added in phase 6 select it explicitly, because this machine's gcc has a
-# broken libasan (a linker script with no matching .so).
+# GCC, by an ABSOLUTE path. Fedora puts ccache shims (/usr/lib64/ccache) ahead
+# of gcc on PATH. The shims cannot write to ~/.cache/ccache inside Bazel's
+# read-only sandbox, so every compile fails with "Read-only file system".
+# Verified 2026-08-25. A host gcc of another name: add
+# --repo_env=CC=/usr/bin/gcc-14 after the config.
 # ---------------------------------------------------------------------------
-build --repo_env=CC=/usr/bin/gcc
-build:clang --repo_env=CC=/usr/bin/clang
+build:host_cc --extra_toolchains=@local_config_cc_toolchains//:cc-toolchain-k8
+build:host_cc --repo_env=CC=/usr/bin/gcc
+build:host_cc --define=goo_llvm=host
+# Its own output directory (bazel-out/k8-dbg-host_cc). Measured 2026-11-28:
+# with one shared k8-dbg, a default build after a host_cc build read the
+# cached host_cc compile of codegen.c, resolved its discovered headers, and so
+# fetched @llvm_host and ran the host llvm-config. The suffix keeps the two
+# action sets apart, and `bazel info --config=host_cc bazel-bin` names it.
+build:host_cc --platform_suffix=host_cc
 
 # ---------------------------------------------------------------------------
 # Language standard. Matches Makefile:23.
@@ -32,8 +45,31 @@ build --copt=-std=c23
 # ---------------------------------------------------------------------------
 build --copt=-Wall
 build --copt=-Wextra
+build --copt=-Wpedantic
+build --copt=-Werror
+
+# The host gcc toolchain (--config=host_cc) passes -Wno-free-nonheap-object
+# ahead of the copts. gcc takes the last one, so this puts the warning back, as
+# in Make. Without it that build would be more lenient than Make on this one
+# warning. Clang has the same warning, on by default.
+build --copt=-Wfree-nonheap-object
+
+# The Bazel form of `make WERROR=`. A different compiler version can warn where
+# the pinned one does not (see CLAUDE.md, "WERROR"); this drops -Werror and
+# nothing else. It comes after the -Werror line, and gcc takes the last one.
+build:nowerror --copt=-Wno-error
+
+# Make compiles with -g and no -O. Measured with `bazel aquery` on
+# src/lexer/lexer.c: fastbuild adds neither -g nor -O, dbg adds -g and no -O,
+# and opt adds -O2 -g0 -DNDEBUG. Only dbg matches Make.
+build --compilation_mode=dbg
 
 test --test_output=errors
+
+# The host C compiler for the probes that compile C fixtures (needs_cc in
+# tools/goo_probe.bzl): the compiler the Makefile uses, not Bazel's toolchain.
+# CI passes --test_env=CC_PROBE=/usr/bin/gcc-14 after this line.
+test --test_env=CC_PROBE=/usr/bin/gcc
 
 # ---------------------------------------------------------------------------
 # Header layering.
@@ -51,24 +87,29 @@ test --test_output=errors
 # exit 0 without the feature, exit 1 with it, naming the module.
 #
 # CLANG ONLY, also measured. The gcc toolchain does not declare the feature and
-# Bazel drops the request silently, so the deliberate defect in
-# //testing/layering BUILDS clean under the default config. An exit 0 from
-# --features=layering_check on gcc is not evidence of anything.
+# Bazel drops the request silently: under --config=host_cc the deliberate
+# defect in //testing/layering BUILDS clean. An exit 0 from
+# --features=layering_check on gcc is not evidence of anything. The default
+# toolchain is clang 23.1.5, so this config needs no compiler line of its own;
+# tools/verify_layering.sh proves that the feature still refuses the defect.
 #
 # Scope: only targets with strict_hdrs = True are covered. Every other target
 # still takes //include:headers, which exports all 79 headers and makes the
 # check vacuous for it. tools/verify_layering.sh reports the covered count.
 # ---------------------------------------------------------------------------
-build:layering --config=clang
 build:layering --features=layering_check
 
 # ---------------------------------------------------------------------------
 # Sanitizers. See docs/SANITIZERS.md for the recorded red/green result of each
 # config, and tools/verify_sanitizers.sh for the check that produces it.
 #
-# CLANG, not the gcc this file pins by default. Measured 2026-08-30:
-# /usr/bin/gcc on this machine cannot link -fsanitize=address at all --
-# "cannot find /usr/lib64/libasan.so.8.0.0". Clang has the runtimes.
+# THE DOWNLOADED CLANG, the default toolchain. The LLVM 23.1.5 release holds
+# compiler-rt: lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.asan.a,
+# libclang_rt.ubsan_standalone.a and libclang_rt.tsan.a, among others. Until
+# 2026-11-28 these configs pinned the host /usr/bin/clang, because the host
+# gcc cannot link -fsanitize=address ("cannot find
+# /usr/lib64/libasan.so.8.0.0", measured 2026-08-30). Do not add --config=host_cc
+# to a sanitizer run: that is the gcc toolchain.
 #
 # src/runtime IS EXCLUDED, and the exclusion is load-bearing.
 # An instrumented libgoo_runtime.a would fail the link that a compiled Goo
@@ -91,7 +132,6 @@ build:layering --features=layering_check
 # checkable by reading the BUILD file, and `-fno-sanitize=all` comes after the
 # global flag so it wins.
 # ---------------------------------------------------------------------------
-build:san-base --repo_env=CC=/usr/bin/clang
 build:san-base --copt=-fno-omit-frame-pointer
 build:san-base --copt=-g
 build:san-base --strip=never
@@ -133,3 +173,107 @@ build:ubsan --linkopt=-fsanitize=undefined
 build:tsan --config=san-base
 build:tsan --copt=-fsanitize=thread
 build:tsan --linkopt=-fsanitize=thread
+
+# ---------------------------------------------------------------------------
+# Host state and the local cache (spec 6.4, I3 and I4; plan Task 7).
+#
+# Flags confirmed with `bazel help build` on Bazel 9.2.0, 2026-11-28:
+#   --incompatible_strict_action_env  default "true". It is already on; the
+#       line below pins it so a Bazel upgrade that flips the default cannot
+#       let the caller's PATH into every action's cache key.
+#   --disk_cache                      a path, no default.
+#   --experimental_disk_cache_gc_max_size  a size in bytes with an optional
+#       K/M/G/T suffix, default "0" (no bound). This is the size-bound flag.
+#       Bazel collects in the background after --experimental_disk_cache_gc_idle_delay.
+#   --max_idle_secs                   default "10800". It is a STARTUP option,
+#       so `common:local --max_idle_secs` would be refused. `startup` lines
+#       cannot be scoped to a config, so the line applies to every invocation.
+#
+# The disk cache is in `common:local` ONLY. A bare `bazel test` must not
+# touch it: a cache entry is sound only when the host fingerprint
+# (tools/host_fingerprint.sh) is part of the key, and only
+# tools/bazel_local.sh puts it there.
+#
+# The bound is twice one measured set. Measured 2026-11-28 (plan Task 10,
+# tools/cache_hit_proof.sh): one full `test //...` from an EMPTY disk cache,
+# 187 tests, 668 sandboxed actions, left 95,153,082 bytes (`du -sb`), so the
+# bound is 190M. A second worktree on the same commit then hit the cache for
+# 187 of 187 tests. Two runs at the same time against one empty cache both
+# passed with equal verdicts. Resident memory of five idle servers (each after
+# `build //src/compiler:goo`): 784, 726, 957, 963 and 937 MB, 4.37 GB in all;
+# all five had exited after the idle limit (measured with --max_idle_secs=60
+# so the run did not wait 30 minutes). A comment-only edit to
+# src/codegen/codegen.c re-ran 154 of 187 tests, 33 stayed cached.
+# ---------------------------------------------------------------------------
+build --incompatible_strict_action_env
+common:local --disk_cache=~/.cache/goolang-bazel-disk
+# Bound: 4G, not the spec's literal "two full sets" (190M). One full set is
+# 95 MB, but each compiler change adds about 70 MB of new outputs, and this
+# machine keeps more than ten worktrees on different branches. 190M holds
+# about two compiler changes, so a branch switch would evict the other
+# branch -- the opposite of the spec's purpose (section 8). 4G holds about
+# 50 compiler changes; the disk had 928 GB free on 2026-11-28.
+common:local --experimental_disk_cache_gc_max_size=4G
+startup --max_idle_secs=1800
+
+# ---------------------------------------------------------------------------
+# Hardening. Each flag was confirmed on Bazel 9.2.0 (`bazel help build/test`).
+#
+# --sandbox_default_allow_network=false  (default "true"). A sandboxed action
+#     or test gets no network. A test that needs one must say so with the tag
+#     `requires-network`. Do not switch the flag off to get a green suite.
+# --reuse_sandbox_directories            (default "true", so this line is a
+#     pin, not a change). It keeps the sandbox directories between actions.
+# --test_verbose_timeout_warnings        (default "false"). A test that runs
+#     far under its timeout class is named in the output.
+#
+# NOT set: --flaky_test_attempts. A flaky test is fixed, never retried.
+#
+# --lockfile_mode=error is under `common:ci` only. MODULE.bazel.lock is
+# committed, and CI must fail when a build would change it rather than
+# rewrite it. CI selects it with --config=ci.
+# ---------------------------------------------------------------------------
+build --sandbox_default_allow_network=false
+build --reuse_sandbox_directories
+test --test_verbose_timeout_warnings
+common:ci --lockfile_mode=error
+
+# ---------------------------------------------------------------------------
+# --config=hermetic: the sandbox sees only what a target declares.
+#
+# The default Linux sandbox bind-mounts the whole host file system read-only
+# and builds a tree of symlinks into the execroot. A test with no `data` can
+# still follow $0 back to the real workspace and read an undeclared file.
+# Measured 2026-11-28 on this workstation: `cat "$(dirname "$(realpath
+# "$0")")/../Makefile"` PASSES under the default sandbox and FAILS under this
+# config. //tests/teeth:symlink_escape pins that, in both directions.
+#
+# Measured mounts: /usr, /bin, /lib64, /etc/alternatives. /lib is not needed.
+# PATH is set because gcc found as /bin/gcc looks for /bin/../libexec.
+#
+# Manual use only. It is NOT in the default run: 16 unit tests and ten probes
+# pass under it, and the rest are unmeasured. CI runs the measured set in the
+# job `bazel test (hermetic sandbox)`, which is not a required check.
+# ---------------------------------------------------------------------------
+build:hermetic --experimental_use_hermetic_linux_sandbox
+# Name the strategy. Without it, a host where linux-sandbox cannot start
+# (Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor) runs
+# every action in processwrapper-sandbox, which has no hermetic mode, and
+# Bazel prints no error: PR 398's CI ran the teeth target that way and all
+# three escapes read the real Makefile (2026-11-29). With the strategy named,
+# such a host fails the build instead of passing without the isolation.
+build:hermetic --spawn_strategy=linux-sandbox
+build:hermetic --sandbox_add_mount_pair=/usr
+build:hermetic --sandbox_add_mount_pair=/bin
+build:hermetic --sandbox_add_mount_pair=/lib64
+# Ubuntu 24.04 keeps the dynamic loader under /lib: /lib64/ld-linux-x86-64.so.2
+# is a link to ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2, and /lib is a link
+# to usr/lib. Without this mount that link points to nothing in the sandbox, so
+# no dynamic program starts (PR 398's CI: "generate-xml.sh failed", 0 test
+# processes). Fedora keeps the loader in /usr/lib64, so the workstation passed.
+build:hermetic --sandbox_add_mount_pair=/lib
+build:hermetic --sandbox_add_mount_pair=/etc/alternatives
+test:hermetic --test_env=PATH=/usr/bin:/usr/local/bin
+
+# A per-user override file, never committed. It is the LAST line so it wins.
+try-import %workspace%/user.bazelrc

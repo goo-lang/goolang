@@ -16,7 +16,7 @@ sh_test(
     srcs = ["parity_test.sh"],
     data = [
         "parity-allowlist.txt",
-        "parity-gate-count.txt",
+        "parity-gates.txt",
         "parity.sh",
         "//:Makefile",
     ],
@@ -98,3 +98,68 @@ sh_test(
 )
 
 exports_files(["gen_probe_targets.py", "run_probe.sh"])
+
+# Make-vs-Bazel flag parity on every C file (Make against --config=host_cc,
+# then host_cc against the default toolchain). It runs `bazel aquery` and
+# `make -n`, so it cannot run in the sandbox (a nested bazel contends on the
+# output-base lock). Tagged manual: `bazel test //...` skips it and
+# `make flag-parity-probe` is the gate that runs it.
+sh_test(
+    name = "flag_parity_probe",
+    size = "medium",
+    srcs = ["flag_parity.sh"],
+    args = ["--self-test"],
+    data = [
+        "flag-parity-allow.txt",
+        "flag-parity-toolchain-allow.txt",
+    ],
+    tags = [
+        "external",
+        "manual",
+        "no-sandbox",
+    ],
+)
+
+# The host fingerprint (spec 6.4, I3). Both tests scrub PATH and read no
+# machine state, so they run in the sandbox. The Make gate of the same name
+# runs them both.
+sh_test(
+    name = "host_fingerprint_selftest",
+    size = "small",
+    srcs = ["host_fingerprint.sh"],
+    args = ["--self-test"],
+)
+
+sh_test(
+    name = "bazel_local_test",
+    size = "small",
+    srcs = ["bazel_local_test.sh"],
+    data = [
+        "bazel_local.sh",
+        "host_fingerprint.sh",
+    ],
+)
+
+# The flip (plan Task 8): `make lexer` installs the Bazel outputs only on a
+# difference. The self-test runs stub makes under a scrubbed PATH and reads no
+# machine state, so it runs in the sandbox. The real check runs `make lexer`
+# and a nested bazel, so only the Make gate `flip-probe` runs it.
+sh_test(
+    name = "flip_probe",
+    size = "small",
+    srcs = ["flip_probe.sh"],
+    args = ["--self-test"],
+)
+
+# The check of the sysroot lock tool (tools/sysroot_lock.py): a good fixture
+# passes, a Packages.xz that does not match InRelease fails, and an InRelease
+# with a bad signature fails. The fixtures are signed by a throwaway key.
+# It needs python3 and gpgv from the host.
+sh_test(
+    name = "sysroot_lock_selftest",
+    size = "small",
+    srcs = ["sysroot_lock_selftest.sh"],
+    data = [
+        "sysroot_lock.py",
+    ] + glob(["testdata/sysroot_lock/**"]),
+)

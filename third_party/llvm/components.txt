@@ -1,0 +1,11 @@
+# The llvm-config components that bin/goo links, one for each line. Two
+# readers, so the two builds link the same archives:
+#   third_party/llvm/llvm.bzl  `llvm-config --link-static --libs <these>`
+#   Makefile LLVM_COMPONENTS   the same command, for `make lexer-legacy`
+# native and webassembly are the two targets src/codegen/codegen.c initialises.
+core
+analysis
+passes
+native
+bitwriter
+webassembly

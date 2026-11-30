@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+
+type V struct{ X int }
+type W struct {
+	ok bool
+	v  V
+}
+
+func main() {
+	w := W{ok: true}
+	if f := func() int { return 1 }; w.ok {
+		fmt.Println("a", f())
+	}
+	if g := func(a int) (int, bool) { return a + 1, true }; w.v.X == 0 {
+		n, _ := g(4)
+		fmt.Println("b", n)
+	}
+}

@@ -1,0 +1,24 @@
+# Differences between the two Bazel toolchains that are accepted: the host gcc
+# (--config=host_cc) and the downloaded clang 23.1.5 (the default). This is
+# comparison 2 of tools/flag_parity.sh. The copts come from the same .bazelrc
+# and BUILD files on both sides, so every entry here is a flag that one
+# TOOLCHAIN adds by itself. A project flag must never appear here: that would
+# mean the shipped build lost a flag that Make and host_cc both carry.
+#
+# Line forms and the stale-entry rule are those of tools/flag-parity-allow.txt.
+# An entry applies to the side that carries the flag.
+
+# ---- host_cc only (rules_cc's autodetected gcc toolchain) -------------------
+-fstack-protector gcc toolchain default; the clang toolchain passes -fstack-protector-strong
+-fno-canonical-system-headers gcc toolchain: keeps system header paths as written, for cache keys; clang has no such option
+-Wunused-but-set-parameter gcc toolchain adds it explicitly; clang's -Wextra already enables it
+
+# ---- default only (toolchains_llvm 1.13.0 clang toolchain) -------------------
+--target=x86_64-unknown-linux-gnu clang toolchain: names the target triple explicitly
+-no-canonical-prefixes clang toolchain: keeps relative tool paths, for remote and sandboxed execution
+-fstack-protector-strong clang toolchain hardening default; changes code generation, not diagnostics
+-fstandalone-debug clang toolchain: full debug info for each object; changes debug info only
+-fcolor-diagnostics clang toolchain: coloured messages; no effect on code or on which warnings fire
+-Wself-assign clang toolchain adds a warning; it can only make the shipped build stricter
+-Wthread-safety clang toolchain adds a warning; it can only make the shipped build stricter
+--sysroot=external/+llvm_ext+llvm_sysroot/sysroot/ the pinned Ubuntu 24.04 sysroot (step 12b): names where headers and libraries come from; host_cc reads the host /usr instead

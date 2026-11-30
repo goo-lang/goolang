@@ -39,6 +39,11 @@
 # Run `make verify` by hand when you have the CompCert switch and want the
 # bootstrap pilot on top of this.
 #
+# BAZEL IS REQUIRED. Since the flip (plan Task 8, 2026-11-28) `make lexer`
+# builds bin/goo and lib/libgoo_runtime.a through Bazel, and every gate in
+# verify-core depends on them. Without bazel on PATH (install bazelisk), this
+# hook fails at the first build with "bazel not found; install bazelisk".
+#
 # Emergency bypass (use sparingly): git push --no-verify
 set -e
 

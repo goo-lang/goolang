@@ -159,10 +159,10 @@ goo_script_probe(
 
 # The three C-fixture gates. None invokes the Goo compiler: each compiles
 # small C programs against one header with the C compiler the Makefile
-# would use, which the macro hands over as CC_PROBE from Bazel's own
-# toolchain. tags = ["nosan"]: a sanitizer build of the Goo compiler
-# changes nothing these gates test, while the config swaps $(CC) to clang,
-# whose coverage notes gcov cannot read. The two _selftest targets are the
+# would use, the host gcc that .bazelrc names in --test_env=CC_PROBE (not
+# Bazel's own clang toolchain; tools/goo_probe.bzl says why). tags =
+# ["nosan"]: a sanitizer build of the Goo compiler changes nothing these
+# gates test. The two _selftest targets are the
 # second command each make gate runs, and they are the teeth.
 goo_script_probe(
     name = "goo_assert_probe",
@@ -213,8 +213,8 @@ goo_script_probe(
 # the way //goostd:files covers the stdlib.
 #
 # tags = ["nosan"] on ast_free_leak_probe and proof_cache_shell_probe: both
-# compile C with $(CC), which the sanitizer configs (.bazelrc test:san-base)
-# swap to clang. The other three either never touch a C compiler, or package
+# compile C with the host CC_PROBE, so a sanitizer build of the Goo compiler
+# changes nothing they test. The other three either never touch a C compiler, or package
 # the Goo compiler Bazel already built -- which the sanitizer legs exist to
 # exercise, not to re-package.
 SRC_PROBE_SOURCES = [
