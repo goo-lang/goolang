@@ -69,6 +69,7 @@ fixedbugs/bug114.go
 fixedbugs/bug116.go
 fixedbugs/bug119.go
 fixedbugs/bug120.go
+fixedbugs/bug128.go
 fixedbugs/bug141.go
 fixedbugs/bug142.go
 fixedbugs/bug147.go
@@ -85,6 +86,7 @@ fixedbugs/bug196.go
 fixedbugs/bug199.go
 fixedbugs/bug201.go
 fixedbugs/bug204.go
+fixedbugs/bug206.go
 fixedbugs/bug207.go
 fixedbugs/bug221.go
 fixedbugs/bug225.go
@@ -251,6 +253,7 @@ fixedbugs/issue22660.go
 fixedbugs/issue22662.go
 fixedbugs/issue22662b.go
 fixedbugs/issue22683.go
+fixedbugs/issue22881.go
 fixedbugs/issue23188.go
 fixedbugs/issue23305.go
 fixedbugs/issue23522.go
@@ -492,6 +495,7 @@ fixedbugs/issue8620.go
 fixedbugs/issue8961.go
 fixedbugs/issue9006.go
 fixedbugs/issue9110.go
+fixedbugs/issue9321.go
 fixedbugs/issue9355.go
 fixedbugs/issue9604.go
 fixedbugs/issue9691.go

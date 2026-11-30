@@ -7,9 +7,18 @@
 # gate does not yet stop on ONE warning -- it stops on an INCREASE. A later
 # task (22) removes the warnings and turns this into a real -Werror gate.
 #
-# WHAT THIS DOES: rebuilds bin/goo and libgoo_runtime.a from clean, in a
+# WHAT THIS DOES: rebuilds the compiler and libgoo_runtime.a from clean, in a
 # sandboxed build directory so the compiler the OTHER probes use is never
-# touched, and counts the compiler warnings the rebuild produced. This
+# touched, and counts the compiler warnings the rebuild produced.
+#
+# IT MEASURES A BUILD, NOT THE BUILD. Since the flip (plan Task 8) bin/goo is
+# the Bazel binary, but this probe builds with the Make rules (`make
+# lexer-legacy`), with LEGACY_DIR inside its sandbox. Bazel cannot serve here:
+# an action that hits the cache does not print its warnings again, so a count
+# taken through Bazel would depend on the state of the cache. The two builds
+# compile every file with the same normalised flags (flag-parity-probe), so
+# the warnings are the same set. See
+# docs/superpowers/plans/2026-11-27-make-callers-audit.md. This
 # probe writes only under build/warning-count, the temporary directory of its self-test,
 # and one small lock file at build/.warning-count-probe.lock -- nowhere
 # else in the tree, not even transiently.
@@ -38,7 +47,7 @@
 #   redefinition -- "_XOPEN_SOURCE redefined" is the majority of those here).
 #
 # NO -B: an earlier version of this script rebuilt with `-B`
-# (--always-make), which forces EVERY prerequisite of `lexer` to remake,
+# (--always-make), which forces EVERY prerequisite of the build to remake,
 # including two prerequisites the Makefile does not scope to
 # BUILDDIR/BINDIR/LIBDIR at all: the vendored NNG library
 # (build/nng/lib/libnng.a, rebuilt from a `rm -rf` + cmake recipe) and the
@@ -257,7 +266,8 @@ run_rebuild() { # sets C_COUNT, BUILD_RC; writes $LOGFILE
 	mkdir -p "$sandbox_abs"
 	( cd "$REPO_ROOT" && make -j"$jobs" \
 		BUILDDIR="$SANDBOX_BUILDDIR" BINDIR="$SANDBOX_BINDIR" LIBDIR="$SANDBOX_LIBDIR" \
-		WERROR= CC="$CC_" lexer ) >"$LOGFILE" 2>&1
+		LEGACY_DIR="$SANDBOX_BUILDDIR/legacy" \
+		WERROR= CC="$CC_" lexer-legacy ) >"$LOGFILE" 2>&1
 	BUILD_RC=$?
 
 	after_bin="$(hash_of "$real_bin")"
@@ -437,11 +447,11 @@ run_bison_probe
 print_breakdown "$LOGFILE" "$BISON_LOG"
 
 if evaluate "$C_COUNT"; then
-	printf '%s: PASS (%d C warnings, %d bison warnings, %s %s, %s, full rebuild of bin/goo, baseline %s)\n' \
+	printf '%s: PASS (%d C warnings, %d bison warnings, %s %s, %s, full legacy rebuild of the compiler, baseline %s)\n' \
 		"$PROBE" "$C_COUNT" "$BISON_COUNT" "$KEY" "$GCC_FULLVER" "$FLAGS" "$EVAL_BASE"
 	exit 0
 else
-	printf '%s: FAIL (%d C warnings, %d bison warnings, %s %s, %s, full rebuild of bin/goo, %s)\n' \
+	printf '%s: FAIL (%d C warnings, %d bison warnings, %s %s, %s, full legacy rebuild of the compiler, %s)\n' \
 		"$PROBE" "$C_COUNT" "$BISON_COUNT" "$KEY" "$GCC_FULLVER" "$FLAGS" "$EVAL_MSG"
 	exit 1
 fi
