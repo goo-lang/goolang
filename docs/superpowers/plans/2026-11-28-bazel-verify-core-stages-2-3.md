@@ -14,7 +14,7 @@
 
 Task 1 has no prerequisite and lands first, ahead of everything below (owner, 2026-11-28): it removes the count file that breaks text merges, which a merge queue makes worse. These must be on `main` before Task 2 starts: the stage 0 PRs (A, E, C, D), Tasks 5 to 10 of the stage 0-1 plan, step 12a (the pinned LLVM toolchain), step 12b (the sysroot), and Task 10 (the cache-hit proof) re-run on that toolchain. Task 10's measured disk cache size and hit rate are inputs to Task 12 here.
 
-Status (2026-11-29): Task 1 is PR #393 (`chore/parity-gate-list`), open. The stage 0 PRs are all on `main` (D merged as #394). The stage 1 stack lands in order T6, T5, T7, T8, 12a, 12b, T10, then T9.
+Status (2026-11-30): Task 1 is PR #393 (`chore/parity-gate-list`), open, merged up to `main` with a 269-line list. The stage 0 PRs are all on `main` (D merged as #394). Of the stage 1 stack, T6 (#395), T5 (#396), T7 (#398) and T8 (#407, the flip) are on `main`. Still to land, in order: 12a, 12b, T10, T9. 12a adds `toolchains_llvm`, which is a download and needs the owner's approval; `MODULE.bazel` on `main` declares only `rules_cc` and `rules_shell`. The two spike reports this plan cites (`2026-11-27-hermetic-sandbox-spike.md`, `2026-11-28-hermetic-toolchain-spike.md`) are not committed anywhere; the sandbox spike's result is on `main` as `--config=hermetic` in `.bazelrc`.
 
 Task 4 has one more prerequisite: the `ci` build image with Bazel in it (branch `build/podman-image-bazel`). The merge scripts run `make findings-probe` in that container with clang-tidy 18 (`sync-branch.sh`), and the image has no Bazel today (stage 1 Task 8 follow-up 1). Task 4 deletes the Make lane recipes, so it cannot land before the image can run the Bazel lanes.
 
