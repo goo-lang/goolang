@@ -243,7 +243,7 @@ unhandled `ASTNodeType` aborts (Invariant 3).
 | `SLICE_LIT` | `elements` (list), `elem_type` (child) — this is the `AST_SLICE_EXPR` enum slot, reused for slice literals |
 | `MAP_LIT` | `map_type` (child), `keys` (list), `values` (list) — this is the `AST_PAREN_EXPR` enum slot, reused for map literals |
 | `SLICE_INDEX_EXPR` | `expr` (child), `low` (child), `high` (child) |
-| `STRUCT_LITERAL` | `type_name` (str), `is_keyed` (bool), `field_names` (list<str>, empty if the literal is positional), `field_values` (list), `field_count` (int) |
+| `STRUCT_LITERAL` | `type_name` (str), `type_package` (str, present only for a qualified literal `pkg.T{...}`), `is_keyed` (bool), `field_names` (list<str>, empty if the literal is positional), `field_values` (list), `field_count` (int) |
 | `ARRAY_LITERAL` | `array_type` (child), `elements` (list) |
 | `KEYED_ELEMENT` | `key` (child), `value` (child) |
 | `FUNC_LIT` | `params` (list), `return_type` (child), `body` (child), `captured_names` (list<str>) |
@@ -404,7 +404,8 @@ per user-defined function/method:
 `verdict` is one of: `RELEASE_OK`, `RELEASE_NO_ESCAPES`,
 `RELEASE_NO_NOT_OWNED`, `RELEASE_NO_ARENA`, `RELEASE_NO_LOOP_SCOPE`,
 `RELEASE_NO_REBOUND`, `RELEASE_NO_ALIASED`, `RELEASE_NO_BLOCK_ESCAPE`,
-`RELEASE_NO_NO_BINDING`, `RELEASE_NO_UNKNOWN` (`include/release_decision.h`).
+`RELEASE_NO_ADDR_TAKEN`, `RELEASE_NO_NO_BINDING`, `RELEASE_NO_UNKNOWN`
+(`include/release_decision.h`).
 `reasons` is diagnostic only. `include/release_decision.h:320` says
 plainly, of this same field: "NOTHING MAY BRANCH ON THIS." (the field
 itself, `diagnostic_reasons`, is declared at line 237, with its own

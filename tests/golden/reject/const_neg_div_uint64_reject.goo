@@ -1,0 +1,8 @@
+package main
+
+import "fmt"
+
+// -7 / 2 is -3 in Go (truncation toward zero), so it cannot be a uint64.
+const x uint64 = -7 / 2
+
+func main() { fmt.Println(x) }

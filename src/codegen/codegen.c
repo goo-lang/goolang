@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "goo_assert.h"
 #include "diagnostic.h"
 #include "block_escape.h"
 #include "release_decision.h"
@@ -1034,6 +1035,99 @@ LLVMValueRef codegen_emit_alloc(CodeGenerator* codegen, LLVMValueRef size, Alloc
     return LLVMBuildCall2(codegen->builder, alloc_ty, alloc_fn, &size, 1, "alloc");
 }
 
+// Emit `i1 (*pa == *pb)` for one value of Goo type `t`, where `pa`/`pb` are
+// pointers to two values of that type, inside comparator `fn`. The builder
+// may end in a DIFFERENT block than it started in (an array loop appends
+// blocks), so the caller must continue from the builder's current block.
+// Recurses for an array element; a nested struct calls that struct's own
+// comparator. Returns NULL when a type has no LLVM mapping or no lowering.
+static LLVMValueRef codegen_emit_value_eq_at(CodeGenerator* codegen, TypeChecker* checker,
+                                             LLVMValueRef fn, Type* t,
+                                             LLVMValueRef pa, LLVMValueRef pb) {
+    GOO_ASSERT(codegen && t && pa && pb);
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef i64 = LLVMInt64TypeInContext(ctx);
+    LLVMTypeRef i32 = LLVMInt32TypeInContext(ctx);
+
+    if (t->kind == TYPE_STRUCT) {
+        LLVMValueRef nested_eq = codegen_get_or_emit_struct_key_eq(codegen, checker, t);
+        if (!nested_eq) {
+            return NULL;
+        }
+        LLVMValueRef na = LLVMBuildPtrToInt(codegen->builder, pa, i64, "nfa.i64");
+        LLVMValueRef nb = LLVMBuildPtrToInt(codegen->builder, pb, i64, "nfb.i64");
+        LLVMValueRef nargs[2] = { na, nb };
+        LLVMValueRef r = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(nested_eq),
+                                        nested_eq, nargs, 2, "nested.eq");
+        // r is the nested comparator's own i32 (1 == equal), not a raw 3-way
+        // compare: != 0 means "equal".
+        return LLVMBuildICmp(codegen->builder, LLVMIntNE, r, LLVMConstInt(i32, 0, 0), "nested.eqbit");
+    }
+
+    if (t->kind == TYPE_ARRAY) {
+        // Element loop: i = 0..N-1, stop at the first unequal pair. The result
+        // phi is 1 when the loop runs out and 0 from the unequal exit.
+        LLVMTypeRef aty = codegen_type_to_llvm(codegen, t);
+        if (!aty) {
+            return NULL;
+        }
+        LLVMBasicBlockRef pre = LLVMGetInsertBlock(codegen->builder);
+        LLVMBasicBlockRef head = LLVMAppendBasicBlockInContext(ctx, fn, "arreq.head");
+        LLVMBasicBlockRef body = LLVMAppendBasicBlockInContext(ctx, fn, "arreq.body");
+        LLVMBasicBlockRef done = LLVMAppendBasicBlockInContext(ctx, fn, "arreq.done");
+        LLVMBuildBr(codegen->builder, head);
+
+        LLVMPositionBuilderAtEnd(codegen->builder, head);
+        LLVMValueRef idx = LLVMBuildPhi(codegen->builder, i64, "arreq.i");
+        LLVMValueRef more = LLVMBuildICmp(codegen->builder, LLVMIntULT, idx,
+                                          LLVMConstInt(i64, (unsigned long long)t->data.array.length, 0),
+                                          "arreq.more");
+        LLVMBuildCondBr(codegen->builder, more, body, done);
+
+        LLVMPositionBuilderAtEnd(codegen->builder, body);
+        LLVMValueRef gep_idx[2] = { LLVMConstInt(i64, 0, 0), idx };
+        LLVMValueRef ea = LLVMBuildGEP2(codegen->builder, aty, pa, gep_idx, 2, "arreq.ea");
+        LLVMValueRef eb = LLVMBuildGEP2(codegen->builder, aty, pb, gep_idx, 2, "arreq.eb");
+        LLVMValueRef el_eq = codegen_emit_value_eq_at(codegen, checker, fn,
+                                                      t->data.array.element_type, ea, eb);
+        if (!el_eq) {
+            return NULL;
+        }
+        LLVMBasicBlockRef body_end = LLVMGetInsertBlock(codegen->builder);
+        LLVMValueRef next = LLVMBuildAdd(codegen->builder, idx, LLVMConstInt(i64, 1, 0), "arreq.next");
+        LLVMBuildCondBr(codegen->builder, el_eq, head, done);
+
+        LLVMValueRef zero_i64 = LLVMConstInt(i64, 0, 0);
+        LLVMAddIncoming(idx, &zero_i64, &pre, 1);
+        LLVMAddIncoming(idx, &next, &body_end, 1);
+
+        LLVMPositionBuilderAtEnd(codegen->builder, done);
+        LLVMTypeRef i1 = LLVMInt1TypeInContext(ctx);
+        LLVMValueRef res = LLVMBuildPhi(codegen->builder, i1, "arreq.res");
+        LLVMValueRef one_v = LLVMConstInt(i1, 1, 0);
+        LLVMValueRef zero_v = LLVMConstInt(i1, 0, 0);
+        LLVMAddIncoming(res, &one_v, &head, 1);
+        LLVMAddIncoming(res, &zero_v, &body_end, 1);
+        return res;
+    }
+
+    LLVMTypeRef llty = codegen_type_to_llvm(codegen, t);
+    if (!llty) {
+        return NULL;
+    }
+    LLVMValueRef va = LLVMBuildLoad2(codegen->builder, llty, pa, "fa");
+    LLVMValueRef vb = LLVMBuildLoad2(codegen->builder, llty, pb, "fb");
+    if (t->kind == TYPE_STRING) {
+        return codegen_emit_string_eq(codegen, va, vb);
+    }
+    if (t->kind == TYPE_FLOAT32 || t->kind == TYPE_FLOAT64) {
+        // oeq: NaN is never equal to itself and +0 equals -0, as in Go.
+        return LLVMBuildFCmp(codegen->builder, LLVMRealOEQ, va, vb, "feq");
+    }
+    // int/uint/bool/char/pointer/channel.
+    return LLVMBuildICmp(codegen->builder, LLVMIntEQ, va, vb, "eq");
+}
+
 // Struct-typed map keys (Task 2): synthesize (or return the cached) per-field
 // equality comparator for `struct_type` — `i32 @goo.structeq.<id>(i64 a, i64
 // b)`. Cast both slots to `struct_type*`, then for every DECLARED field (in
@@ -1117,67 +1211,26 @@ LLVMValueRef codegen_get_or_emit_struct_key_eq(CodeGenerator* codegen, TypeCheck
     LLVMValueRef pb = LLVMBuildIntToPtr(codegen->builder, b, sptr, "structeq.pb");
 
     size_t fc = struct_type->data.struct_type.field_count;
-    LLVMBasicBlockRef cur_bb = entry;
     for (size_t i = 0; i < fc; i++) {
-        LLVMPositionBuilderAtEnd(codegen->builder, cur_bb);
-        Type* ft = struct_type->data.struct_type.fields[i].type;
-
-        LLVMValueRef eq_bit;
-        if (ft && ft->kind == TYPE_STRING) {
-            LLVMTypeRef fllty = codegen_type_to_llvm(codegen, ft);
-            if (!fllty) { LLVMPositionBuilderAtEnd(codegen->builder, saved); return NULL; }
-            LLVMValueRef fa = LLVMBuildLoad2(codegen->builder, fllty,
-                LLVMBuildStructGEP2(codegen->builder, sty, pa, (unsigned)i, "fa.ptr"), "fa");
-            LLVMValueRef fb = LLVMBuildLoad2(codegen->builder, fllty,
-                LLVMBuildStructGEP2(codegen->builder, sty, pb, (unsigned)i, "fb.ptr"), "fb");
-            eq_bit = codegen_emit_string_eq(codegen, fa, fb);
-        } else if (ft && ft->kind == TYPE_STRUCT) {
-            LLVMValueRef nested_eq = codegen_get_or_emit_struct_key_eq(codegen, checker, ft);
-            if (!nested_eq) { LLVMPositionBuilderAtEnd(codegen->builder, saved); return NULL; }
-            LLVMValueRef fa_ptr = LLVMBuildStructGEP2(codegen->builder, sty, pa, (unsigned)i, "nfa.ptr");
-            LLVMValueRef fb_ptr = LLVMBuildStructGEP2(codegen->builder, sty, pb, (unsigned)i, "nfb.ptr");
-            LLVMValueRef na = LLVMBuildPtrToInt(codegen->builder, fa_ptr, i64, "nfa.i64");
-            LLVMValueRef nb = LLVMBuildPtrToInt(codegen->builder, fb_ptr, i64, "nfb.i64");
-            LLVMValueRef nargs[2] = { na, nb };
-            LLVMValueRef r = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(nested_eq),
-                                            nested_eq, nargs, 2, "nested.eq");
-            // r is the nested comparator's own i32 (1 == equal), not a raw
-            // 3-way compare — != 0 means "equal", matching this function's
-            // own return convention.
-            eq_bit = LLVMBuildICmp(codegen->builder, LLVMIntNE, r, LLVMConstInt(i32, 0, 0), "nested.eqbit");
-        } else if (ft && (ft->kind == TYPE_FLOAT32 || ft->kind == TYPE_FLOAT64)) {
-            LLVMTypeRef fllty = codegen_type_to_llvm(codegen, ft);
-            if (!fllty) { LLVMPositionBuilderAtEnd(codegen->builder, saved); return NULL; }
-            LLVMValueRef fa = LLVMBuildLoad2(codegen->builder, fllty,
-                LLVMBuildStructGEP2(codegen->builder, sty, pa, (unsigned)i, "fa.ptr"), "fa");
-            LLVMValueRef fb = LLVMBuildLoad2(codegen->builder, fllty,
-                LLVMBuildStructGEP2(codegen->builder, sty, pb, (unsigned)i, "fb.ptr"), "fb");
-            eq_bit = LLVMBuildFCmp(codegen->builder, LLVMRealOEQ, fa, fb, "feq");
-        } else {
-            // int/uint/bool/char/pointer.
-            LLVMTypeRef fllty = codegen_type_to_llvm(codegen, ft);
-            if (!fllty) { LLVMPositionBuilderAtEnd(codegen->builder, saved); return NULL; }
-            LLVMValueRef fa = LLVMBuildLoad2(codegen->builder, fllty,
-                LLVMBuildStructGEP2(codegen->builder, sty, pa, (unsigned)i, "fa.ptr"), "fa");
-            LLVMValueRef fb = LLVMBuildLoad2(codegen->builder, fllty,
-                LLVMBuildStructGEP2(codegen->builder, sty, pb, (unsigned)i, "fb.ptr"), "fb");
-            eq_bit = LLVMBuildICmp(codegen->builder, LLVMIntEQ, fa, fb, "eq");
+        StructField* fld = &struct_type->data.struct_type.fields[i];
+        // Go: "non-blank fields" decide equality. A blank `_` field is padding.
+        if (!fld->type || (fld->name && strcmp(fld->name, "_") == 0)) {
+            continue;
         }
-
-        if (i + 1 < fc) {
-            LLVMBasicBlockRef next_bb =
-                LLVMAppendBasicBlockInContext(ctx, fn, "structeq.next");
-            LLVMBuildCondBr(codegen->builder, eq_bit, next_bb, ret0_bb);
-            cur_bb = next_bb;
-        } else {
-            LLVMBuildCondBr(codegen->builder, eq_bit, ret1_bb, ret0_bb);
+        LLVMValueRef fpa = LLVMBuildStructGEP2(codegen->builder, sty, pa, (unsigned)i, "fa.ptr");
+        LLVMValueRef fpb = LLVMBuildStructGEP2(codegen->builder, sty, pb, (unsigned)i, "fb.ptr");
+        LLVMValueRef eq_bit = codegen_emit_value_eq_at(codegen, checker, fn, fld->type, fpa, fpb);
+        if (!eq_bit) {
+            LLVMPositionBuilderAtEnd(codegen->builder, saved);
+            return NULL;
         }
+        // Short-circuit on the first field that differs, in source order.
+        LLVMBasicBlockRef next_bb = LLVMAppendBasicBlockInContext(ctx, fn, "structeq.next");
+        LLVMBuildCondBr(codegen->builder, eq_bit, next_bb, ret0_bb);
+        LLVMPositionBuilderAtEnd(codegen->builder, next_bb);
     }
-    if (fc == 0) {
-        // Empty struct: every instance compares equal.
-        LLVMPositionBuilderAtEnd(codegen->builder, entry);
-        LLVMBuildBr(codegen->builder, ret1_bb);
-    }
+    // Every compared field matched (or there were none: an empty struct).
+    LLVMBuildBr(codegen->builder, ret1_bb);
 
     LLVMPositionBuilderAtEnd(codegen->builder, ret1_bb);
     LLVMBuildRet(codegen->builder, LLVMConstInt(i32, 1, 0));
