@@ -2,6 +2,7 @@
 # Regenerate under LC_ALL=C: LC_ALL=C scripts/symlink_escape_lint.sh --write-baseline
 scripts/alloc_doors_probe.sh	1
 scripts/arc_concat_operand_probe.sh	1
+scripts/arc_daemon_blocks_probe.sh	1
 scripts/arc_map_key_local_probe.sh	1
 scripts/arc_multi_assign_probe.sh	1
 scripts/arc_reassign_probe.sh	1
