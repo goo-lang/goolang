@@ -632,8 +632,5 @@ goo_script_probe(
     env = dict(_ANALYSIS_ENV, SARIF_SOURCE_MAP = "external/=../:src/parser/parser.tab=tools/analysis/cppcheck/make_paths/src/parser/parser.tab"),
     needs_compiler = False,
     size = "medium",
-    # jsonschema: sarif_merge.py --validate needs python3-jsonschema, which the
-    # Bazel CI job does not install (the owner approved cppcheck only).
-    # tests.yml installs it, and `make verify-core` runs this test there.
-    tags = ["analysis", "jsonschema"],
+    tags = ["analysis"],
 )
