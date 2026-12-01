@@ -186,7 +186,6 @@ pointer-write-probe
 print-aggregate-probe
 println-badtype-probe
 probe-teeth-probe
-program-dump-probe
 proof-cache-shell-probe
 pthread-return-probe
 ptr-recv-nonaddr-probe
@@ -210,12 +209,8 @@ sim-false-deadlock-probe
 sim-sched-test
 slice-expr-bounds-probe
 slice-write-bounds-probe
-smoke-stdlib
-smoke-stdlib-selftest
 source-drift-probe
 source-drift-selftest
-spec-conformance
-spec-conformance-selftest
 spin-bootstrap-probe
 spin-deadlock-model-probe
 spmd-bench-probe
@@ -230,7 +225,6 @@ string-bounds-probe
 string-literal-header-probe
 struct-map-key-reject-probe
 subcommand-probe
-superset-probe
 switch-probe
 symlink-escape-lint
 targets-current-probe

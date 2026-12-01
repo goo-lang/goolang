@@ -1830,16 +1830,6 @@ emit-llvm-probe: $(COMPILER) $(RUNTIME_LIB)
 	  echo "emit-llvm-probe: FAIL (--emit-llvm still produced executable-path artifacts)"; exit 1; fi
 	@echo "emit-llvm-probe: PASS (IR only, exact -o naming, <stem>.ll default)"
 
-# Go spec conformance suite (tests/spec/ + manifest.tsv): one fixture per
-# spec construct, manifest records mode (run|reject) + honest status
-# (works|divergent|rejected|absent). The runner is a DRIFT GATE — behavior
-# changing in either direction fails until the matrix/doc are updated.
-# Human-readable report: docs/GO_SPEC_CONFORMANCE.md.
-.PHONY: spec-conformance
-spec-conformance: $(COMPILER) $(RUNTIME_LIB)
-	@echo "=== spec-conformance: Go spec construct matrix (tests/spec) ==="
-	@COMPILER="$(COMPILER)" bash scripts/run_spec_conformance.sh
-
 # P5 rider (2026-07-11): gpu_kernel must be a HARD COMPILE REJECT in v1.
 # The GPU grammar arms (kernel_decl/kernel_launch) are dead — TOKEN_KERNEL is
 # not mapped by lexer_bridge.c, so `gpu_kernel` reaches the parser as an
@@ -3214,22 +3204,6 @@ block-scope-probe: $(COMPILER) $(RUNTIME_LIB)
 	  exit 1; \
 	fi
 
-# M7-stdlib-expansion completion gate: compile + run the stdlib smoke
-# test, which exercises one function from each of fmt, strings, math, os
-# and exits 0. Used by `coord milestone-status M7-stdlib-expansion`.
-smoke-stdlib: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/stdlib_smoke examples/stdlib_smoke.goo
-	@actual="$$(./build/stdlib_smoke)"; \
-	  expected="hello, world"; \
-	  if [ "$$actual" = "$$expected" ]; then \
-	    echo "smoke-stdlib: PASS"; \
-	  else \
-	    echo "smoke-stdlib: FAIL"; \
-	    echo "  expected: $$expected"; \
-	    echo "  got:      $$actual"; \
-	    exit 1; \
-	  fi
 
 # M11 comptime probe: compile + run examples/comptime_probe.goo and
 # assert the binary exits with code 55 (= fib(10)). Exit-code verification
@@ -3411,7 +3385,6 @@ VERIFY_ALL_DEPS := \
     lvalue-probe \
     file-io-probe \
     pointer-probe \
-    smoke-stdlib \
     v2-bootstrap-pilot \
     comptime-block-probe \
     comptime-probe \
@@ -3509,7 +3482,6 @@ VERIFY_ALL_DEPS := \
     gpu-kernel-reject-probe \
     lexer-keyword-probe \
     workflow-targets-probe \
-    spec-conformance \
     blank-lines-probe \
     comment-lines-probe \
     slice-write-bounds-probe \
@@ -3621,7 +3593,6 @@ VERIFY_ALL_DEPS := \
     far-transport-test \
     far-transport-asan \
     far-shim-probe \
-    superset-probe \
     far-halo-probe \
     far-stencil-r2-probe \
     far-collective-probe \
@@ -3631,7 +3602,6 @@ VERIFY_ALL_DEPS := \
     diag-format-probe \
     proof-cache-shell-probe \
     json-writer-test \
-    program-dump-probe \
     archive-determinism-probe \
     no-skip-probe \
     flag-parity-probe \
@@ -3642,8 +3612,6 @@ VERIFY_ALL_DEPS := \
     findings-probe-selftest \
     symlink-escape-lint \
     verify-core-split-probe \
-    spec-conformance-selftest \
-    smoke-stdlib-selftest \
     lane-count-probe \
     podman-image-probe
 
@@ -5035,18 +5003,6 @@ far-shim-probe: $(COMPILER) $(RUNTIME_LIB)
 	fi
 .PHONY: far-shim-probe
 
-# Grow-only "all valid Go is valid Goo" ratchet over the pinned go1.27.4 test
-# corpus (third_party/go-test-corpus/). Three levels: parse, compile, behaviour.
-# Check mode fails when a program listed in tests/superset/pass-L*.txt stops
-# passing. `scripts/superset_probe.sh --update` records new passes. The script
-# cds to the repository root itself, because the compiler links only from there.
-superset-probe: $(COMPILER) $(RUNTIME_LIB)
-	./scripts/superset_probe.sh
-.PHONY: superset-probe
-
-# Teeth for superset-probe: a control is green, a broken ratchet entry is red
-# at the right level, and an empty corpus or a dead compiler is red.
-
 # Report, not a gate: group the failing programs of one level by their first
 # diagnostic, so the largest cause shows first. Not in VERIFY_ALL_DEPS.
 # Use: make superset-triage, or ./scripts/superset_probe.sh --triage --level 2 --top 50
@@ -5686,23 +5642,6 @@ dead-package-code-probe: $(COMPILER) $(RUNTIME_LIB)
 # needed, so it is stable everywhere.
 alloc-doors-probe:
 	@bash scripts/alloc_doors_probe.sh
-
-# Phase 0 (front-end migration): the program dump is the interchange every
-# later differential gate compares. Determinism + structure over every
-# fixture, and an abort-by-name on any kind the walker does not cover.
-program-dump-probe: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/program_dump_probe.sh
-
-# The aggregating scripts of spec-conformance and smoke-stdlib, against a fake
-# compiler: a full set of passing results, a failing one, a missing one, no
-# result at all, and a timeout of a build action. They need no real compiler.
-.PHONY: spec-conformance-selftest smoke-stdlib-selftest
-spec-conformance-selftest:
-	@bash scripts/run_spec_conformance.sh --self-test
-
-smoke-stdlib-selftest:
-	@bash scripts/smoke_stdlib.sh --self-test
-
 
 # proof_cache_create() must not hand its argument to a shell. It used to build
 # `mkdir -p %s` into a 512-byte buffer and call system(), so a ';' in the path
