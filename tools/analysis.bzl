@@ -56,9 +56,19 @@ THE TOOLS. clang-tidy is bin/clang-tidy of the pinned LLVM release
 (@llvm_toolchain_llvm), so the workstation and CI run one version. gcc and
 cppcheck are host tools: gcc by the absolute path in --//tools/analysis:gcc
 (an absolute path keeps a ccache shim on PATH out; lane.py also sets
-CCACHE_DISABLE=1), cppcheck from the action PATH. Every action uses the
-default shell environment, so tools/bazel_local.sh's GOO_HOST_FP (which hashes
-gcc and cppcheck --version) is in each action key.
+CCACHE_DISABLE=1), cppcheck from the action PATH.
+
+THE TOOL IDENTITY. Neither host tool is a declared input, so Bazel does not
+hash it. Every action uses the default shell environment, and each of the gcc
+and cppcheck actions needs GOO_ANALYSIS_FP in it (--action_env, in the action
+key): `gcc=<version line>;cppcheck=<version line>;`, from `lane.py tool-id`.
+tools/bazel_local.sh sets it, and the Bazel CI job sets it from gcc-14 and
+cppcheck. lane.py stops an action whose value is empty or does not name the
+version line of the tool it runs, so a missing or stale value cannot give a
+cached PASS. The value was chosen over a string build setting because a
+starlark flag with a non-default value changes the configuration of EVERY
+target, and a tool upgrade would rebuild the compiler. tools/analysis/
+tool_id_test.sh is the test.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -149,6 +159,10 @@ def _make_path(f):
         fail("%s is generated and has no Make path; add it to GENERATED_MAKE_PATHS in tools/analysis.bzl" % f.short_path)
     return GENERATED_MAKE_PATHS[f.short_path]
 
+# The directory that this function finds is a SOURCE directory (the lib/clang
+# directory of the LLVM release), which Bazel does not hash by content. The
+# sha256 pin of the LLVM release in MODULE.bazel covers it: the content cannot
+# change without a new release, and so a new repository and a new action key.
 def _resource_dir(files):
     """lib/clang/<major>/include among the builtin include directories."""
     found = [f for f in files if "/lib/clang/" in f.path and f.path.endswith("/include")]

@@ -9,6 +9,15 @@
 #   --action_env=GOO_HOST_FP=<fp>  the host fingerprint (tools/host_fingerprint.sh)
 #   --test_env=GOO_HOST_FP=<fp>    as an input of every action and every test,
 #                                  so a tool upgraded in place re-runs them
+#   --action_env=GOO_ANALYSIS_FP=<id>  the version lines of the gcc and cppcheck
+#                                  that the analyser lanes run (tools/analysis/
+#                                  lane.py tool-id). Without it every analyser
+#                                  action stops with "tool identity". When the
+#                                  tools are missing the wrapper adds nothing
+#                                  and prints a note, so a build of anything
+#                                  else still works.
+#   --//tools/analysis:gcc=$GOO_ANALYSIS_GCC  only when GOO_ANALYSIS_GCC is set
+#                                  (an absolute path, for example /usr/bin/gcc-14)
 #   --config=host_cc               only when BAZEL_CC=host
 #   --repo_env=CC=<path>           only when BAZEL_CC=host and CC is set
 #
@@ -69,6 +78,18 @@ esac
 
 fp="$("$here/host_fingerprint.sh")" || die "host_fingerprint.sh failed"
 
+# The analyser lanes' tool identity. A failure is not fatal here: the lanes
+# stop on their own with a message, and other targets do not need it.
+analysis_flags=()
+if [ -n "${GOO_ANALYSIS_GCC:-}" ]; then
+    analysis_flags+=("--//tools/analysis:gcc=$GOO_ANALYSIS_GCC")
+fi
+if analysis_id="$(python3 -I "$here/analysis/lane.py" tool-id --gcc "${GOO_ANALYSIS_GCC:-/usr/bin/gcc}" 2>/dev/null)"; then
+    analysis_flags+=("--action_env=GOO_ANALYSIS_FP=$analysis_id")
+else
+    echo "bazel_local: note: no gcc or cppcheck for the analyser lanes; they will stop with 'tool identity'" >&2
+fi
+
 cmd="$1"
 shift
 
@@ -80,4 +101,4 @@ fi
 exec bazel "$cmd" --config=local \
     "--action_env=GOO_HOST_FP=$fp" \
     "--test_env=GOO_HOST_FP=$fp" \
-    "${cc_flags[@]}" "${extra[@]}" "$@"
+    "${analysis_flags[@]}" "${cc_flags[@]}" "${extra[@]}" "$@"

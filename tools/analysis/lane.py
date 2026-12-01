@@ -10,6 +10,19 @@ output key, the same SARIF.
     lane.py tidy     --tidy PATH --resource-dir DIR --checks CHECKS --file MAKE_PATH
                      --out SARIF --inputs @LIST [--map S=M ...] -- FLAGS
     lane.py cppcheck --db DB --out-dir DIR --jobs N --inputs @LIST [--map S=M ...]
+    lane.py tool-id  --gcc PATH      print the tool identity (see below)
+
+THE TOOL IDENTITY. gcc and cppcheck are host tools: neither is a declared input,
+so Bazel does not hash them, and a cached SARIF from an upgraded tool would
+give a PASS that an uncached run could not give. Each action therefore runs
+with GOO_ANALYSIS_FP in its environment (--action_env, so it is in the action
+key). The value is `gcc=<first line of gcc --version>;cppcheck=<first line of
+cppcheck --version>;`, which `lane.py tool-id` prints. The gcc and cppcheck
+lanes check that the value names the version line of the tool they run, so a
+stale or invented value stops the action and cannot give a cached PASS. No
+value at all stops every lane. The value holds no kernel version and nothing
+else that differs between two CI runners, so CI keeps its disk cache.
+clang-tidy needs no such value: it is a declared input from the pinned LLVM.
 
 THE STAGE. Each lane runs in a private directory that holds a symbolic link
 for each declared input, at the input's execution-root path. A generated
@@ -58,9 +71,49 @@ GCC_ANALYZER_FLAGS = ["-Wall", "-Wextra", "-Wpedantic", "-fanalyzer",
                       "-fdiagnostics-format=sarif-file"]
 
 
+IDENTITY_VAR = "GOO_ANALYSIS_FP"
+# The PATH of a Bazel action (use_default_shell_env). `tool-id` runs in the
+# caller's shell, so it uses this PATH to find the same cppcheck the action will.
+ACTION_PATH = "/bin:/usr/bin:/usr/local/bin"
+
+
 def die(msg):
     sys.stderr.write("lane.py: %s\n" % msg)
     sys.exit(1)
+
+
+def version_line(command, path):
+    """The first line of `<command> --version`, found on `path`."""
+    exe = command if os.path.isabs(command) else shutil.which(command, path=path)
+    if not exe or not os.access(exe, os.X_OK):
+        die("tool identity: %s is not installed (PATH=%s)" % (command, path))
+    env = dict(os.environ, PATH=path, LC_ALL="C")
+    r = subprocess.run([exe, "--version"], capture_output=True, text=True, env=env)
+    lines = r.stdout.splitlines()
+    if r.returncode != 0 or not lines or not lines[0].strip():
+        die("tool identity: `%s --version` gave no version line (exit %d)" % (exe, r.returncode))
+    return lines[0].strip()
+
+
+def tool_id(gcc, path=ACTION_PATH):
+    return "gcc=%s;cppcheck=%s;" % (version_line(gcc, path), version_line("cppcheck", path))
+
+
+def check_identity(tools):
+    """Stop unless GOO_ANALYSIS_FP names the version line of each tool in
+    `tools` ({name: command}), as `tool-id` prints it."""
+    fp = os.environ.get(IDENTITY_VAR, "")
+    if not fp:
+        die("tool identity: %s is not set. The key of this action must hold the "
+            "version of gcc and cppcheck. Build through tools/bazel_local.sh, or pass "
+            "--action_env=%s=\"$(python3 tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)\""
+            % (IDENTITY_VAR, IDENTITY_VAR))
+    for name, command in sorted(tools.items()):
+        want = "%s=%s;" % (name, version_line(command, os.environ.get("PATH", ACTION_PATH)))
+        if want not in fp:
+            die("tool identity: %s is %r, but %s=%r does not name it. The identity is "
+                "stale or from another machine: set it again with `lane.py tool-id`."
+                % (name, want, IDENTITY_VAR, fp))
 
 
 def read_inputs(spec):
@@ -252,7 +305,14 @@ def main(argv):
             s.add_argument("--db", required=True)
             s.add_argument("--out-dir", required=True)
             s.add_argument("--jobs", type=int, default=1)
+    t = sub.add_parser("tool-id")
+    t.add_argument("--gcc", required=True)
     a = p.parse_args(argv)
+    if a.lane == "tool-id":
+        print(tool_id(a.gcc))
+        return 0
+    check_identity({"gcc": a.gcc} if a.lane == "gcc"
+                   else {"cppcheck": "cppcheck"} if a.lane == "cppcheck" else {})
     if a.lane in ("gcc", "tidy"):
         a.out = os.path.abspath(a.out)
     inputs = read_inputs(a.inputs)

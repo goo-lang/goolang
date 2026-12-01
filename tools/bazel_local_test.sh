@@ -17,6 +17,11 @@ for real in env bash dirname basename uname getconf sha256sum cut head; do
 done
 bash_bin="$(command -v bash)"
 
+# A stub python3: `lane.py tool-id --gcc PATH` prints a fixed identity that
+# names the gcc path it was given, or exits 1 when STUB_NO_TOOLS is set.
+printf '#!/bin/sh\n[ -z "$STUB_NO_TOOLS" ] || exit 1\nwhile [ "$#" -gt 0 ]; do [ "$1" = --gcc ] && gcc="$2"; shift; done\necho "gcc=stub $gcc;cppcheck=stub;"\n' >"$stubs/python3"
+chmod +x "$stubs/python3"
+
 with_bazel() {
     printf '#!/bin/sh\necho "BAZEL_ARGS: $*"\n' >"$stubs/bazel"
     chmod +x "$stubs/bazel"
@@ -63,6 +68,18 @@ expect_no_arg "--nocache_test_results" "NOCACHE unset"
 fp="$(env -i PATH="$stubs" "$bash_bin" "$here/host_fingerprint.sh")"
 expect_arg "--action_env=GOO_HOST_FP=$fp" "action_env value equals host fingerprint"
 expect_arg "--test_env=GOO_HOST_FP=$fp" "test_env value equals host fingerprint"
+
+# The analyser lanes' tool identity (tools/analysis/lane.py tool-id).
+expect_arg "--action_env=GOO_ANALYSIS_FP=gcc=stub /usr/bin/gcc;cppcheck=stub;" "tool identity of the default gcc"
+expect_no_arg "--//tools/analysis:gcc=" "no GOO_ANALYSIS_GCC, no gcc flag"
+run_wrapper GOO_ANALYSIS_GCC=/usr/bin/gcc-14 -- build //x
+expect_arg "--//tools/analysis:gcc=/usr/bin/gcc-14" "GOO_ANALYSIS_GCC reaches the gcc flag"
+expect_arg "--action_env=GOO_ANALYSIS_FP=gcc=stub /usr/bin/gcc-14;cppcheck=stub;" "the identity names the lane gcc"
+run_wrapper STUB_NO_TOOLS=1 -- build //x
+[ "$rc" -eq 0 ] || fail "missing analyser tools exit $rc, want 0 (other targets do not need them): $out"
+expect_no_arg "GOO_ANALYSIS_FP" "no identity when the tools are missing"
+expect_arg "bazel_local: note: no gcc or cppcheck for the analyser lanes" "missing tools note"
+expect_arg "BAZEL_ARGS: build --config=local" "missing analyser tools still run bazel"
 
 # The default toolchain: CC reaches no flag, and one note says so.
 run_wrapper CC=gcc-14 -- build //x
