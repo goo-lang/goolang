@@ -32,3 +32,12 @@ filegroup(
     ]),
     visibility = ["//visibility:public"],
 )
+
+# The packages that fixtures import as "./name" (examples/multifile and so
+# on). The compiler resolves them from the fixture's own directory, so a
+# per-fixture action that dumps or compiles an example needs them as inputs.
+filegroup(
+    name = "subpackages",
+    srcs = glob(["*/**"]),
+    visibility = ["//tests/probes:__pkg__"],
+)

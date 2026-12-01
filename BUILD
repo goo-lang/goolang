@@ -12,6 +12,10 @@ exports_files(glob(["scripts/*.sh"]))
 # ones it reads in `data`, so a missing one fails under --config=hermetic.
 exports_files(glob(["scripts/*.py"]))
 
+# The superset ratchet: the lists that superset-probe compares with the
+# result of a run. tests/superset has no BUILD of its own.
+exports_files(glob(["tests/superset/*.txt"]))
+
 # Task 14 needs whole-directory reads as sh_test data.
 #
 # THERE IS NO //:c_sources, and there cannot be one from here. A glob does not

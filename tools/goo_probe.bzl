@@ -209,3 +209,123 @@ def goo_script_probe(name, script, data = [], size = "medium", tags = [],
         tags = tags,
         toolchains = toolchains,
     )
+
+
+# ---------------------------------------------------------------------------
+# Whole-corpus runs, as one build action for each fixture.
+#
+# Task 5. A whole-corpus gate (program-dump-probe, superset-probe) used to be
+# one shell loop. Here the EXPENSIVE part of each fixture -- a compile or a
+# dump -- is its own Bazel action, so Bazel runs the fixtures in parallel and
+# caches each by its own inputs. A gate's own test then takes every result
+# file as `data` and makes every check of the loop, the totals included
+# (see the `--aggregate` mode of each script). It is deliberately NOT a
+# sharded test: the ratchet and the non-empty rule need the whole corpus.
+#
+# Only work that does not depend on timing goes into an action. A build
+# action gets no test timeout, no TEST_TMPDIR and no --nocache_test_results
+# re-run, so a run of an arbitrary program stays in the test. Each action
+# that runs a program sets its own limit and records a timeout as a result,
+# never as a failed action.
+# ---------------------------------------------------------------------------
+
+def _corpus_results_impl(ctx):
+    by_path = {f.short_path: f for f in ctx.files.srcs}
+    suffix = ctx.attr.suffix
+    prefix = ctx.attr.strip_prefix
+    inputs_common = (ctx.files.extra_inputs + [ctx.file.compiler, ctx.file.archive, ctx.file.script])
+    outputs = []
+    for path in sorted(by_path):
+        if not path.endswith(suffix):
+            continue
+        # A fixture is in the work list when it has the sibling file that the
+        # gate's own list names (ls examples/*.expected.txt), or when its
+        # path starts with the always-included prefix (the reject fixtures).
+        # The test script recomputes the same list from the tree, so a
+        # fixture that this filter drops makes the test fail by name.
+        keep = not ctx.attr.sibling
+        if ctx.attr.sibling and (path[:-len(suffix)] + ctx.attr.sibling) in by_path:
+            keep = True
+        for p in ctx.attr.always_prefixes:
+            if path.startswith(p):
+                keep = True
+        if not keep:
+            continue
+        if not path.startswith(prefix):
+            fail("%s is outside strip_prefix %s" % (path, prefix))
+        rel = path[len(prefix):]
+        outs = [ctx.actions.declare_file("%s/%s%s" % (ctx.label.name, rel, o)) for o in ctx.attr.out_suffixes]
+        outputs += outs
+        sidecars = [by_path[path[:-len(suffix)] + s] for s in ctx.attr.sidecars if (path[:-len(suffix)] + s) in by_path]
+        ctx.actions.run(
+            executable = ctx.file.script,
+            arguments = ctx.attr.tool_args + [by_path[path].path] + [rel] + [o.path for o in outs],
+            inputs = depset([by_path[path]] + sidecars, transitive = [depset(inputs_common)]),
+            outputs = outs,
+            env = {
+                "COMPILER": ctx.file.compiler.path,
+                "GOO_BIN": ctx.file.compiler.path,
+                "GOO_RUNTIME": ctx.file.archive.path,
+                # The leak report of a sanitized compiler is not a fixture
+                # verdict (.bazelrc sets the same for tests).
+                "ASAN_OPTIONS": "detect_leaks=0",
+                # The compiler links with the host gcc, and gcc finds its LTO
+                # plugin relative to the path it was started by. Under
+                # --config=hermetic the default PATH reaches it as /bin/gcc,
+                # where the plugin is not found (measured 2026-12-01). The
+                # tests pass the same PATH (.bazelrc, test:hermetic).
+                "PATH": "/usr/bin:/usr/local/bin",
+            },
+            mnemonic = "GooCorpusFixture",
+            progress_message = "%s %s" % (ctx.label.name, rel),
+        )
+    if not outputs:
+        fail("%s: the work list is empty" % ctx.label)
+    return [DefaultInfo(files = depset(outputs))]
+
+_goo_corpus_results = rule(
+    implementation = _corpus_results_impl,
+    attrs = {
+        "srcs": attr.label_list(allow_files = True, mandatory = True),
+        "suffix": attr.string(mandatory = True),
+        "sibling": attr.string(),
+        "always_prefixes": attr.string_list(),
+        "sidecars": attr.string_list(),
+        "strip_prefix": attr.string(),
+        "tool_args": attr.string_list(),
+        "out_suffixes": attr.string_list(mandatory = True),
+        "extra_inputs": attr.label_list(allow_files = True),
+        "script": attr.label(allow_single_file = True, mandatory = True),
+        "compiler": attr.label(allow_single_file = True, default = _COMPILER),
+        "archive": attr.label(allow_single_file = True, default = _ARCHIVE),
+    },
+)
+
+def goo_corpus_results(name, srcs, script, suffix, out_suffixes, sibling = "",
+                       always_prefixes = [], sidecars = [], strip_prefix = "",
+                       tool_args = [], extra_inputs = [], tags = []):
+    """One action for each fixture of `srcs`; the result files are the outputs.
+
+    The script is run as `script <tool_args...> <fixture> <rel> <out...>`.
+    `rel` is the fixture's path without `strip_prefix`. Each output is
+    `<name>/<rel><out_suffix>`. A script must exit 0 whatever the verdict
+    and write the verdict to its first output.
+
+    The target is `manual`: a wildcard build (the layering and sanitizer jobs
+    build //... without running tests) must not run every fixture. It is
+    built as a dependency of the gate's test.
+    """
+    _goo_corpus_results(
+        name = name,
+        srcs = srcs,
+        script = script,
+        suffix = suffix,
+        out_suffixes = out_suffixes,
+        sibling = sibling,
+        always_prefixes = always_prefixes,
+        sidecars = sidecars,
+        strip_prefix = strip_prefix,
+        tool_args = tool_args,
+        extra_inputs = extra_inputs + ["//goostd:files"],
+        tags = tags + ["manual"],
+    )
