@@ -191,7 +191,7 @@ jobs:
       # The red controls of the whole-corpus run family
       # (tools/teeth/whole-corpus-run). The four Make recipes are deleted, so
       # only --bazel-only can prove that a broken fixture turns its Bazel
-      # test red. It also runs the two self-test rows of the family.
+      # test red.
       - name: family_parity whole-corpus run (Bazel only)
         env:
           FP_BAZEL: bazel
