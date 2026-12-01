@@ -253,7 +253,7 @@ TEST_RUNNER = $(BINDIR)/test_runner
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
 .PHONY: diagnostic-test
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-uaf-selftest arc-daemon-blocks-probe arc-daemon-blocks-selftest arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe alloc-doors-selftest ast-free-leak-probe ast-free-leak-selftest string-literal-header-probe lexer-legacy
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-daemon-blocks-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe ast-free-leak-probe string-literal-header-probe lexer-legacy
 .PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
 
 all: lexer
@@ -1649,8 +1649,6 @@ false-deadlock-probe: $(RUNTIME_LIB)
 # Teeth: the pre-2026-09-02 wake site restored in a SCRATCH copy of
 # src/runtime/concurrency.c must bring the false abort back, and a run with the
 # wake delay unset must fail rather than pass blind.
-false-deadlock-selftest: $(RUNTIME_LIB)
-	@CC_PROBE="$(CC)" bash scripts/false_deadlock_probe.sh --self-test
 
 # 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
 # goo_sched_block_begin's main-thread branch and spawns no goroutine, so
@@ -1662,8 +1660,6 @@ deadlock-poll-probe: $(RUNTIME_LIB)
 
 # Teeth: with the threshold raised past the timeout the same program hangs,
 # which is also the evidence that the abort comes from the poll loop.
-deadlock-poll-selftest: $(RUNTIME_LIB)
-	@CC_PROBE="$(CC)" bash scripts/deadlock_poll_probe.sh --self-test
 
 # M9: a fully-deadlocked program aborts with Go's message + exit 2 (not a hang).
 deadlock-probe: $(COMPILER) $(RUNTIME_LIB)
@@ -1772,7 +1768,7 @@ link-libs-probe: $(COMPILER) $(RUNTIME_LIB)
 # discarded flag still satisfies "the build works". Kept as a script, not an
 # inline recipe, because Bazel phase 4 consumes a script directly (task 14,
 # one sh_test each) and is extracting printf recipes, not adding them.
-.PHONY: link-flags-probe link-flags-selftest
+.PHONY: link-flags-probe
 link-flags-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/link_flags_probe.sh
 
@@ -1780,8 +1776,6 @@ link-flags-probe: $(COMPILER) $(RUNTIME_LIB)
 # only that a --self-test EXISTS; running it is a separate claim, and
 # repro_build_probe.sh --self-test was found unable to execute on CI at all
 # while reading as present. Four extra hello-world compiles.
-link-flags-selftest: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/link_flags_probe.sh --self-test
 
 # P5.1: `goo -r` must propagate the child program's exit code as goo's own
 # exit code. Pre-fix, compile_file ran the program via system(), discarded
@@ -2122,9 +2116,6 @@ diag-format-probe: $(COMPILER) $(RUNTIME_LIB)
 	@bash scripts/diag_format_probe.sh
 .PHONY: diag-format-probe
 
-diag-format-selftest: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/diag_format_probe.sh --self-test
-.PHONY: diag-format-selftest
 
 # fix/const-array-length: a genuinely non-constant array length (a plain
 # runtime variable, not a const) must be a clean type error — NOT a silent
@@ -3408,18 +3399,11 @@ VERIFY_ALL_DEPS := \
     probe-teeth-probe \
     census-current-probe \
     targets-current-probe \
-    targets-current-selftest \
     source-drift-probe \
     source-drift-selftest \
-    frontend-diff-selftest \
-    diagnostics-drift-selftest \
     diagnostics-drift-probe \
-    vendor-drift-selftest \
     vendor-drift-probe \
-    fpga-equiv-selftest \
     fpga-equiv-probe \
-    assert-corpus-selftest \
-    golden-selftest \
     goo-check-probe \
     goo-testcase-probe \
     release-package-probe \
@@ -3434,7 +3418,6 @@ VERIFY_ALL_DEPS := \
     m10-probe \
     exit-code-probe \
     link-flags-probe \
-    link-flags-selftest \
     switch-probe \
     methods-probe \
     pointer-write-probe \
@@ -3484,13 +3467,10 @@ VERIFY_ALL_DEPS := \
     chan-mt-stress \
     fanin-stress \
     false-deadlock-probe \
-    false-deadlock-selftest \
     sim-false-deadlock-probe \
-    sim-false-deadlock-selftest \
     sim-sched-test \
     sim-entry-test \
     deadlock-poll-probe \
-    deadlock-poll-selftest \
     deadlock-probe \
     deadlock-goroutine-probe \
     default-thread-count-test \
@@ -3610,24 +3590,19 @@ VERIFY_ALL_DEPS := \
     arena-valgrind-probe \
     arc-release-probe \
     arc-uaf-probe \
-    arc-uaf-selftest \
     arc-daemon-blocks-probe \
-    arc-daemon-blocks-selftest \
     arc-loop-carried-probe \
     arc-concat-operand-probe \
     arena-rss-probe \
     dead-package-code-probe \
     alloc-doors-probe \
     ast-free-leak-probe \
-    ast-free-leak-selftest \
-    alloc-doors-selftest \
     goo-assert-probe \
     assertion-density-probe \
     pthread-return-probe \
     misra-r3-2-probe \
     warning-count-probe \
     runtime-seam-probe \
-    runtime-seam-selftest \
     spin-bootstrap-probe \
     spin-deadlock-model-probe \
     string-literal-header-probe \
@@ -3647,23 +3622,19 @@ VERIFY_ALL_DEPS := \
     far-transport-asan \
     far-shim-probe \
     superset-probe \
-    superset-selftest \
     far-halo-probe \
     far-stencil-r2-probe \
     far-collective-probe \
     far-jacobi-probe \
     nil-deref-probe \
     goo-test-probe \
-    diag-format-selftest \
     diag-format-probe \
     proof-cache-shell-probe \
     json-writer-test \
-    program-dump-selftest \
     program-dump-probe \
     archive-determinism-probe \
     no-skip-probe \
     flag-parity-probe \
-    host-fingerprint-selftest \
     flip-probe \
     repro-build-probe \
     compile-commands-current-probe \
@@ -5063,9 +5034,6 @@ superset-probe: $(COMPILER) $(RUNTIME_LIB)
 
 # Teeth for superset-probe: a control is green, a broken ratchet entry is red
 # at the right level, and an empty corpus or a dead compiler is red.
-superset-selftest: $(COMPILER) $(RUNTIME_LIB)
-	./scripts/superset_probe.sh --self-test
-.PHONY: superset-selftest
 
 # Report, not a gate: group the failing programs of one level by their first
 # diagnostic, so the largest cause shows first. Not in VERIFY_ALL_DEPS.
@@ -5411,8 +5379,6 @@ json-writer-test: json_writer_test
 # The frontend_diff harness itself has teeth: identical producers report 0,
 # one rewritten fixture reports 1 and is named. Without this a broken harness
 # could report "0 differ" between a real front end and an empty one.
-frontend-diff-selftest:
-	@bash scripts/frontend_diff.sh --self-test
 
 # The type checker's diagnostic strings, as a table the Haskell front end
 # reads. Reject fixtures match stderr substrings, so verbatim text is the
@@ -5420,8 +5386,6 @@ frontend-diff-selftest:
 diagnostics-drift-probe:
 	@bash scripts/diagnostics_drift_probe.sh
 
-diagnostics-drift-selftest:
-	@bash scripts/diagnostics_drift_probe.sh --self-test
 
 # Vendored Go source must equal its pristine copy plus the ledger
 # goostd/VENDOR.tsv (trusted-stdlib gates T-3 and T-8). CI has no Go toolchain,
@@ -5430,9 +5394,7 @@ diagnostics-drift-selftest:
 vendor-drift-probe:
 	@bash scripts/vendor_drift_probe.sh
 
-vendor-drift-selftest:
-	@bash scripts/vendor_drift_probe.sh --self-test
-.PHONY: vendor-drift-probe vendor-drift-selftest
+.PHONY: vendor-drift-probe
 
 # ARC step 1, race gate. The ordinary build CANNOT see a data race on the
 # reference count: rows 12-14 of obj_header_test caught the non-atomic version
@@ -5719,8 +5681,6 @@ alloc-doors-probe:
 program-dump-probe: $(COMPILER) $(RUNTIME_LIB)
 	@bash scripts/program_dump_probe.sh
 
-program-dump-selftest: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/program_dump_probe.sh --self-test
 
 # proof_cache_create() must not hand its argument to a shell. It used to build
 # `mkdir -p %s` into a 512-byte buffer and call system(), so a ';' in the path
@@ -5753,8 +5713,6 @@ ast-free-leak-probe:
 # Teeth: delete the AST_EXPR_STMT case from a SCRATCH copy of src/ast/ast.c and
 # require the probe to report the leak again. A leak probe that has only ever
 # passed has not shown it can report a leak.
-ast-free-leak-selftest:
-	@CC_PROBE="$(CC)" CSTD_PROBE="-std=c23" bash scripts/ast_free_leak_probe.sh --self-test
 
 # ---------------------------------------------------------------------------
 # Parser fuzzing. See tests/fuzz/README.md for the triage rule and findings.
@@ -5842,8 +5800,6 @@ fuzz-clean:
 # passes satisfies 1, and a scan that flags every line satisfies 2, but neither
 # blunt failure can also ignore xstrdup, ignore a comment, and honour the
 # exemption list.
-alloc-doors-selftest:
-	@bash scripts/alloc_doors_probe.sh --self-test
 # The four build modes of include/goo_assert.h. GOO_ASSERT, GOO_NEVER and
 # GOO_ALWAYS expand to DIFFERENT code across a default, a GOO_ASSERT_OFF, a
 # debug and a coverage build, which is the point of them and also the risk.
@@ -5909,9 +5865,6 @@ warning-count-probe: $(NNG_LIB)
 .PHONY: runtime-seam-probe
 runtime-seam-probe:
 	@bash scripts/runtime_seam_probe.sh
-.PHONY: runtime-seam-selftest
-runtime-seam-selftest:
-	@bash scripts/runtime_seam_probe.sh --self-test
 
 # The simulator's scheduler, virtual clock and trace ring (task 4 of the
 # 2026-09-03 deterministic-simulation plan), built with the runtime's CFLAGS
@@ -5977,14 +5930,12 @@ sim-entry-test: build/sim/sim_entry_test
 # probe recipe unsets every variable that changes the model, a limit or the
 # wake hook, so an ambient value cannot turn verify-core's PASS into a pass
 # under a weaker model (the self-test clears the same set itself).
-.PHONY: sim-false-deadlock-probe sim-false-deadlock-selftest
+.PHONY: sim-false-deadlock-probe
 sim-false-deadlock-probe: $(SIM_RUNTIME_LIB)
 	@env -u GOO_SIM_PREEMPT_PPM -u GOO_SIM_STEP_LIMIT -u GOO_SIM_TIME_LIMIT_NS \
 	    -u GOO_SIM_FAULT_SPURIOUS_WAKE -u GOO_SIM_FAULT_THREAD_CREATE_EAGAIN \
 	    -u GOO_TEST_WAKE_DELAY_NS \
 	    bash scripts/sim_probe.sh false_deadlock_test --seeds 256
-sim-false-deadlock-selftest: $(SIM_RUNTIME_LIB)
-	@bash scripts/sim_probe.sh --self-test --cc "$(CC)"
 
 # Vendored SPIN (task 4 of the 2026-09-02 verification tooling plan; Track
 # B's Promela gate over the runtime deadlock detector, tasks 5-7, is not yet
@@ -6036,13 +5987,7 @@ assert-corpus:
 # been shown able to fail; it also had no empty-corpus guard, so a run that
 # compared NOTHING printed "0 passed, 0 failed" and exited 0. Six rows against
 # six tiny real fixtures and the real compiler, about two seconds.
-.PHONY: golden-selftest
-golden-selftest: $(COMPILER) $(RUNTIME_LIB)
-	@COMPILER=$(COMPILER) bash scripts/run_golden.sh --self-test
 
-.PHONY: assert-corpus-selftest
-assert-corpus-selftest:
-	@bash scripts/assert_corpus.sh --self-test
 
 # A Goo string literal must be a real ARC object: { header, bytes } with the
 # count set to GOO_RC_IMMORTAL. Asserts the IR shape, the 16-byte alignment,
@@ -6248,10 +6193,6 @@ flag-parity-probe:
 # the gates. Both tests scrub PATH: a tool that appears on the machine must
 # not decide the verdict. Bazel counterparts: //tools:host_fingerprint_selftest
 # and //tools:bazel_local_test.
-.PHONY: host-fingerprint-selftest
-host-fingerprint-selftest:
-	@tools/host_fingerprint.sh --self-test
-	@tools/bazel_local_test.sh
 
 # THE FLIP (plan Task 8). `make lexer` must install the Bazel outputs: bin/goo
 # and lib/libgoo_runtime.a have the sha256 of the bazel-bin files, a second
@@ -6285,13 +6226,9 @@ arc-uaf-probe: $(COMPILER) $(RUNTIME_LIB)
 arc-daemon-blocks-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_daemon_blocks_probe.sh
 
-arc-daemon-blocks-selftest: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_daemon_blocks_probe.sh --self-test
 
 # The self-test compiles a real fixture to prove a wrong or missing
 # .verdict.txt turns the gate RED, so it needs the compiler too.
-arc-uaf-selftest: $(COMPILER) $(RUNTIME_LIB)
-	@CC="$(CC)" ./scripts/arc_uaf_probe.sh --self-test
 
 arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
@@ -7134,15 +7071,13 @@ probe-teeth-probe:
 # returns before list_bazel_tests. Verified with BAZEL=/nonexistent and with
 # bazel off PATH, both identical. These two gates stay bazel-free; the
 # Makefile as a whole does not, since `make lexer` builds through Bazel.
-.PHONY: census-current-probe targets-current-probe targets-current-selftest
+.PHONY: census-current-probe targets-current-probe
 census-current-probe:
 	@bash tests/probes/census_current.sh
 
 targets-current-probe:
 	@bash tests/probes/targets_current.sh
 
-targets-current-selftest:
-	@bash tests/probes/targets_current.sh --self-test
 
 # The THIRD derivation gate, and the only one whose derivation is expensive.
 # The 69 printf gates write their .goo sources inside their own recipes; those
@@ -7196,12 +7131,10 @@ qir-runner-probe: $(COMPILER)
 	qir-runner -f /tmp/goo_qec.ll -e main -s 100
 .PHONY: qir-runner-probe
 
-.PHONY: fpga-equiv-probe fpga-equiv-selftest
+.PHONY: fpga-equiv-probe
 fpga-equiv-probe: $(COMPILER)
 	@bash scripts/fpga_equiv_probe.sh
 
-fpga-equiv-selftest: $(COMPILER)
-	@bash scripts/fpga_equiv_probe.sh --self-test
 
 # Task 14 of the 2026-09-02 verification tooling plan: keeps
 # build/compile_commands.json a DERIVATION of GOO_OBJS, never a file that

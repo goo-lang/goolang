@@ -20,7 +20,9 @@
 #      migrated target of the family stays GREEN (the control is specific);
 #   3. no script, workflow or test calls `make <gate>`, so deleting the recipe
 #      breaks no caller (Review Focus 1).
-# The output goes in the PR body. The check is EXECUTED, never committed: a
+# The full mode needs the Make recipe, so it applies only to a gate whose recipe
+# still exists. After a recipe is deleted, use --bazel-only. The output goes in
+# the PR body. The check is EXECUTED, never committed: a
 # committed verdict is a claim about a past tree.
 #
 # Rows whose bazel_target or red_control is `-` are not migrated. They are

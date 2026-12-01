@@ -33,7 +33,7 @@ SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
 # ---------------------------------------------------------------------------
 check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list
     local tsv="$1" core="$2" make_deps="$3" suite="$4" rc=0 g in_make in_bazel row
-    local bazel_gates bazel_targets x
+    local bazel_gates bazel_targets x total
 
     for x in "$tsv" "$core" "$make_deps"; do
         if [ ! -r "$x" ]; then
@@ -64,12 +64,13 @@ check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list
         fi
     done <"$core"
 
-    # A migrated gate must be a verify-core gate, or the table names a gate
-    # that no recipe runs.
+    # A migrated gate need not be in VERIFY_CORE_DEPS: its Make recipe is
+    # deleted (ruling R5), and the table row is then the only record of it. It
+    # must not be in VERIFY_MAKE_DEPS too (checked above, as "BOTH halves").
+    total="$(grep -c . "$core")"
     while IFS= read -r g; do
         [ -n "$g" ] || continue
-        grep -qxF -- "$g" "$core" ||
-            { echo "verify-core-split-probe: FAIL $g is migrated in the table but is not a VERIFY_CORE_DEPS gate"; rc=1; }
+        grep -qxF -- "$g" "$core" || total=$((total + 1))
     done <<<"$bazel_gates"
 
     if [ ! -r "$suite" ] || ! grep -q . "$suite"; then
@@ -88,7 +89,7 @@ check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list
     done <"$suite"
 
     if [ "$rc" -eq 0 ]; then
-        echo "verify-core-split-probe: PASS $(grep -c . "$core") gates, $(printf '%s\n' "$bazel_gates" | grep -c .) in the Bazel half, $(grep -c . "$make_deps") in the Make half"
+        echo "verify-core-split-probe: PASS $total gates, $(printf '%s\n' "$bazel_gates" | grep -c .) in the Bazel half, $(grep -c . "$make_deps") in the Make half"
     fi
     return "$rc"
 }
@@ -182,7 +183,7 @@ self_test() {
     printf 'g2\n' >"$S/make"
     printf 'g1\tf\t//t:g1\ttools/teeth/f/g1.sh\ng9\tf\t//t:g9\tx\n' >>"$S/tsv"
     printf '//t:g1\n//t:g9\n' >"$S/suite"
-    expect "a migrated gate that verify-core does not run -> FAIL" 1 'g9 is migrated in the table but is not a VERIFY_CORE_DEPS gate'
+    expect "a migrated gate whose Make recipe is deleted -> PASS" 0 'PASS 3 gates, 2 in the Bazel half, 1 in the Make half'
 
     # The recipe check, on a fabricated make database.
     db() {  # name: bazel-line  make-line  recipe-line
