@@ -70,11 +70,11 @@ expect_arg "--action_env=GOO_HOST_FP=$fp" "action_env value equals host fingerpr
 expect_arg "--test_env=GOO_HOST_FP=$fp" "test_env value equals host fingerprint"
 
 # The analyser lanes' tool identity (tools/analysis/lane.py tool-id).
-expect_arg "--action_env=GOO_ANALYSIS_FP=gcc=stub /usr/bin/gcc;cppcheck=stub;" "tool identity of the default gcc"
+expect_arg "--repo_env=GOO_ANALYSIS_FP=gcc=stub /usr/bin/gcc;cppcheck=stub;" "tool identity of the default gcc"
 expect_no_arg "--//tools/analysis:gcc=" "no GOO_ANALYSIS_GCC, no gcc flag"
 run_wrapper GOO_ANALYSIS_GCC=/usr/bin/gcc-14 -- build //x
 expect_arg "--//tools/analysis:gcc=/usr/bin/gcc-14" "GOO_ANALYSIS_GCC reaches the gcc flag"
-expect_arg "--action_env=GOO_ANALYSIS_FP=gcc=stub /usr/bin/gcc-14;cppcheck=stub;" "the identity names the lane gcc"
+expect_arg "--repo_env=GOO_ANALYSIS_FP=gcc=stub /usr/bin/gcc-14;cppcheck=stub;" "the identity names the lane gcc"
 run_wrapper STUB_NO_TOOLS=1 -- build //x
 [ "$rc" -eq 0 ] || fail "missing analyser tools exit $rc, want 0 (other targets do not need them): $out"
 expect_no_arg "GOO_ANALYSIS_FP" "no identity when the tools are missing"

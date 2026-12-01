@@ -3,11 +3,17 @@
 #
 # The key of each analyser action (gcc, clang-tidy, cppcheck) must change when
 # the version of the tool that the action runs changes, in CI and on a
-# workstation. The mechanism is GOO_ANALYSIS_FP, an --action_env value that
-# names the gcc and cppcheck version lines (tools/analysis/lane.py tool-id).
-# See tools/analysis.bzl, "THE TOOL IDENTITY".
+# workstation. The mechanism is GOO_ANALYSIS_FP, a --repo_env value that names
+# the gcc and cppcheck version lines (tools/analysis/lane.py tool-id). A
+# repository rule writes it to a file that only the gcc and cppcheck actions
+# list as an input, so it is in no other action key. See tools/analysis.bzl,
+# "THE TOOL IDENTITY".
 #
 # Checks, in this order (the cheap ones first):
+#   0. The identity is in the key of NO compile action. `bazel aquery` of the
+#      CppCompile actions of //src/ast/... is the same with two identity
+#      values, and names no GOO_ANALYSIS_FP. The check has a positive control:
+#      an --action_env value of the same name DOES show in that aquery.
 #   1. No identity (empty value) FAILS with a message that names it.
 #   2. An identity that does not name the real gcc and cppcheck version lines
 #      FAILS: a stale or invented value must not give a cached PASS.
@@ -45,8 +51,34 @@ fail() {
 build() { # build <fp value> <log file> [extra bazel args]
     local fp="$1" log="$2"
     shift 2
-    "$BAZEL" build ${BFLAGS[@]+"${BFLAGS[@]}"} "$TARGET" "--action_env=$VAR=$fp" "$@" >"$log" 2>&1
+    "$BAZEL" build ${BFLAGS[@]+"${BFLAGS[@]}"} "$TARGET" "--repo_env=$VAR=$fp" "$@" >"$log" 2>&1
 }
+
+compile_aquery() { # compile_aquery <out file> [extra bazel args]
+    local out="$1"
+    shift
+    "$BAZEL" aquery ${BFLAGS[@]+"${BFLAGS[@]}"} 'mnemonic("CppCompile", //src/ast/...)' \
+        --output=text "$@" >"$out" 2>"$out.err"
+}
+
+# 0. The identity is in no compile action key.
+compile_aquery "$tmp/aq_a.txt" "--repo_env=$VAR=gcc=A;cppcheck=A;" \
+    || { tail -5 "$tmp/aq_a.txt.err" >&2; fail "bazel aquery of the compile actions failed"; }
+compile_aquery "$tmp/aq_b.txt" "--repo_env=$VAR=gcc=B;cppcheck=B;" \
+    || { tail -5 "$tmp/aq_b.txt.err" >&2; fail "bazel aquery of the compile actions failed"; }
+grep -q "CppCompile" "$tmp/aq_a.txt" || fail "the aquery found no CppCompile action, so the check below proves nothing"
+# The positive control: the instrument must be able to see the variable.
+compile_aquery "$tmp/aq_c.txt" "--action_env=$VAR=control" \
+    || { tail -5 "$tmp/aq_c.txt.err" >&2; fail "bazel aquery of the control failed"; }
+grep -q "$VAR=control" "$tmp/aq_c.txt" \
+    || fail "the control: an --action_env $VAR is not visible in the aquery text, so the check cannot see a leak"
+if grep -q "$VAR" "$tmp/aq_a.txt"; then
+    grep -m3 "$VAR" "$tmp/aq_a.txt" >&2
+    fail "$VAR is in the environment of a CppCompile action, so a changed identity rebuilds the compiler"
+fi
+cmp -s "$tmp/aq_a.txt" "$tmp/aq_b.txt" \
+    || { diff "$tmp/aq_a.txt" "$tmp/aq_b.txt" | head -10 >&2; fail "two identities give two CppCompile action descriptions"; }
+echo "    ok: the identity is in no CppCompile action key (control: --action_env shows)"
 
 # 1. No identity.
 if build "" "$tmp/empty.log"; then
@@ -115,8 +147,8 @@ build "$id_b" "$tmp/b.log" --execution_log_json_file="$tmp/b.json" || {
     exit 2
 }
 read -r g t c < <(count "$tmp/b.json") || { echo "$NAME: FAIL (cannot read the execution log)"; exit 2; }
-[ "$g" -eq "$want" ] && [ "$t" -eq "$want" ] && [ "$c" -eq 1 ] \
-    || fail "a changed $VAR re-ran gcc=$g clang-tidy=$t cppcheck=$c actions, want $want $want 1"
+[ "$g" -eq "$want" ] && [ "$t" -eq 0 ] && [ "$c" -eq 1 ] \
+    || fail "a changed $VAR re-ran gcc=$g clang-tidy=$t cppcheck=$c actions, want $want 0 1 (clang-tidy is the pinned LLVM and needs no identity)"
 echo "    ok: a changed $VAR re-ran gcc=$g clang-tidy=$t cppcheck=$c actions"
 
 build "$id_b" "$tmp/c.log" --execution_log_json_file="$tmp/c.json" || {
@@ -130,4 +162,4 @@ read -r g t c < <(count "$tmp/c.json") || { echo "$NAME: FAIL (cannot read the e
     || fail "the same $VAR re-ran gcc=$g clang-tidy=$t cppcheck=$c actions, want 0 0 0"
 echo "    ok: the same $VAR re-ran no action"
 
-echo "$NAME: PASS (empty and invented identity stop the build; a changed identity re-ran $want+$want+1 actions; an unchanged one re-ran 0)"
+echo "$NAME: PASS (the identity is in no compile key; empty and invented identity stop the build; a changed identity re-ran $want gcc and 1 cppcheck actions, no clang-tidy; an unchanged one re-ran 0)"

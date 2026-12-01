@@ -59,16 +59,28 @@ cppcheck are host tools: gcc by the absolute path in --//tools/analysis:gcc
 CCACHE_DISABLE=1), cppcheck from the action PATH.
 
 THE TOOL IDENTITY. Neither host tool is a declared input, so Bazel does not
-hash it. Every action uses the default shell environment, and each of the gcc
-and cppcheck actions needs GOO_ANALYSIS_FP in it (--action_env, in the action
-key): `gcc=<version line>;cppcheck=<version line>;`, from `lane.py tool-id`.
-tools/bazel_local.sh sets it, and the Bazel CI job sets it from gcc-14 and
-cppcheck. lane.py stops an action whose value is empty or does not name the
-version line of the tool it runs, so a missing or stale value cannot give a
-cached PASS. The value was chosen over a string build setting because a
-starlark flag with a non-default value changes the configuration of EVERY
-target, and a tool upgrade would rebuild the compiler. tools/analysis/
-tool_id_test.sh is the test.
+hash it. The identity is the value of GOO_ANALYSIS_FP, `gcc=<version line>;
+cppcheck=<version line>;`, from `lane.py tool-id`. It reaches the lanes through ONE FILE:
+
+    --repo_env=GOO_ANALYSIS_FP=<id>
+        -> the repository rule tools/analysis/tool_id.bzl
+        -> @goo_analysis_tool_id//:tool_id.txt
+        -> an input of each gcc action and of the cppcheck action only
+        -> `lane.py --tool-id-file`, which compares it with the real tools.
+
+`--repo_env` is in no action key, and no other action lists the file, so a
+changed identity re-runs the gcc and cppcheck lane actions and nothing else.
+In particular no compile action changes: an upgrade of cppcheck or gcc-14 does
+not rebuild the compiler, and a job that sets no identity (hermetic, parity,
+differential) has the same compile keys as the job that fills the disk cache.
+A global --action_env would have put the value in the key of EVERY action. The
+clang-tidy lane needs no identity: its tool is the pinned LLVM, a declared
+input. tools/bazel_local.sh sets the value, and the Bazel CI job sets it from
+gcc-14 and cppcheck (.bazelrc, build:ci --repo_env=GOO_ANALYSIS_FP). lane.py
+stops an action whose file is empty or does not name the tool it runs, so a
+missing or stale value cannot give a cached PASS. The value was chosen over a
+string build setting because a starlark flag with a non-default value changes
+the configuration of EVERY target. tools/analysis/tool_id_test.sh is the test.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -202,6 +214,7 @@ def _aspect_impl(target, ctx):
         resource_dir = _resource_dir(ctx.files._clang_builtin)
         lane = ctx.executable._lane
         lane_files = ctx.files._lane_inputs
+        tool_id = ctx.file._tool_id
         for src in getattr(ctx.rule.files, "srcs", []):
             if src.extension != "c":
                 continue
@@ -214,13 +227,14 @@ def _aspect_impl(target, ctx):
             a = ctx.actions.args()
             a.add("gcc")
             a.add("--gcc", gcc)
+            a.add("--tool-id-file", tool_id)
             a.add("--file", make_path)
             a.add("--out", out)
             a.add_all(_map_args())
             ctx.actions.run(
                 executable = lane,
                 arguments = [a, _inputs_args(ctx, src_inputs), ctx.actions.args().add("--").add_all(flags)],
-                inputs = depset(lane_files, transitive = [src_inputs]),
+                inputs = depset(lane_files + [tool_id], transitive = [src_inputs]),
                 outputs = [out],
                 mnemonic = "GooGccAnalyzer",
                 progress_message = "gcc -fanalyzer lane on %s" % make_path,
@@ -291,6 +305,10 @@ goo_analysis_aspect = aspect(
             default = "//tools/analysis:lane_inputs",
             allow_files = True,
         ),
+        "_tool_id": attr.label(
+            default = "@goo_analysis_tool_id//:tool_id.txt",
+            allow_single_file = True,
+        ),
     },
     doc = "One gcc -fanalyzer and one clang-tidy action per C source file of //src/...",
 )
@@ -342,13 +360,14 @@ def _cppcheck_project_impl(ctx):
     a = ctx.actions.args()
     a.add("cppcheck")
     a.add("--db", db)
+    a.add("--tool-id-file", ctx.file._tool_id)
     a.add("--out-dir", sarif.dirname)
     a.add("--jobs", str(CPPCHECK_JOBS))
     a.add_all(_map_args())
     ctx.actions.run(
         executable = ctx.executable._lane,
         arguments = [a, _inputs_args(ctx, stage_inputs)],
-        inputs = depset(ctx.files._lane_inputs, transitive = [stage_inputs]),
+        inputs = depset(ctx.files._lane_inputs + [ctx.file._tool_id], transitive = [stage_inputs]),
         outputs = [sarif, log, summary] + make_paths,
         mnemonic = "GooCppcheck",
         progress_message = "cppcheck lane over %d files" % len(entries),
@@ -381,6 +400,10 @@ goo_cppcheck_project = rule(
         "_lane_inputs": attr.label(
             default = "//tools/analysis:lane_inputs",
             allow_files = True,
+        ),
+        "_tool_id": attr.label(
+            default = "@goo_analysis_tool_id//:tool_id.txt",
+            allow_single_file = True,
         ),
     },
     doc = "One cppcheck action over every source file of `targets`.",

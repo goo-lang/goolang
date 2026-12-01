@@ -49,10 +49,11 @@ jobs:
 
       # THE TOOL IDENTITY OF THE ANALYSER LANES. gcc-14 and cppcheck are host
       # tools, so Bazel does not hash them. GOO_ANALYSIS_FP names their
-      # version lines, and --config=ci passes it into each analyser action
-      # (.bazelrc, build:ci --action_env=GOO_ANALYSIS_FP). An upgraded tool
-      # then re-runs the lanes, and a cached SARIF from the old tool cannot
-      # give a PASS. The value holds no kernel version, so it is the same on
+      # version lines, and --config=ci passes it as --repo_env (.bazelrc,
+      # build:ci --repo_env=GOO_ANALYSIS_FP) into a file that only the gcc
+      # and cppcheck actions read. An upgraded tool then re-runs those lanes
+      # and nothing else, and a cached SARIF from the old tool cannot give a
+      # PASS. The value holds no kernel version, so it is the same on
       # every runner and the disk cache stays warm. The log shows the value
       # and the gcc path that --config=ci passes.
       - name: Set the analyser tool identity

@@ -9,7 +9,7 @@
 #   --action_env=GOO_HOST_FP=<fp>  the host fingerprint (tools/host_fingerprint.sh)
 #   --test_env=GOO_HOST_FP=<fp>    as an input of every action and every test,
 #                                  so a tool upgraded in place re-runs them
-#   --action_env=GOO_ANALYSIS_FP=<id>  the version lines of the gcc and cppcheck
+#   --repo_env=GOO_ANALYSIS_FP=<id>  the version lines of the gcc and cppcheck
 #                                  that the analyser lanes run (tools/analysis/
 #                                  lane.py tool-id). Without it every analyser
 #                                  action stops with "tool identity". When the
@@ -85,7 +85,7 @@ if [ -n "${GOO_ANALYSIS_GCC:-}" ]; then
     analysis_flags+=("--//tools/analysis:gcc=$GOO_ANALYSIS_GCC")
 fi
 if analysis_id="$(python3 -I "$here/analysis/lane.py" tool-id --gcc "${GOO_ANALYSIS_GCC:-/usr/bin/gcc}" 2>/dev/null)"; then
-    analysis_flags+=("--action_env=GOO_ANALYSIS_FP=$analysis_id")
+    analysis_flags+=("--repo_env=GOO_ANALYSIS_FP=$analysis_id")
 else
     echo "bazel_local: note: no gcc or cppcheck for the analyser lanes; they will stop with 'tool identity'" >&2
 fi

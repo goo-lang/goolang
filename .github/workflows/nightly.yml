@@ -114,9 +114,9 @@ jobs:
           # The analyser lanes (findings-probe) run as Bazel actions
           # (tools/analysis.bzl). The gcc -fanalyzer lane needs gcc-14 for
           # the same reason, and tools/bazel_local.sh puts the version lines
-          # of gcc-14 and cppcheck into each lane action key
-          # (GOO_ANALYSIS_FP). clang-tidy is the one of the pinned LLVM, so no
-          # clang-tidy package is installed.
+          # of gcc-14 and cppcheck into the gcc and cppcheck
+          # lane actions only (--repo_env=GOO_ANALYSIS_FP). clang-tidy is the
+          # one of the pinned LLVM, so no clang-tidy package is installed.
           export GOO_ANALYSIS_GCC=/usr/bin/gcc-14
           make CC=gcc-14 \
             GOLDEN_JOBS="$(nproc)" verify-nightly 2>&1 | tee verify-nightly.log

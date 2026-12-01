@@ -242,11 +242,14 @@ common:ci --lockfile_mode=error
 # and it rejects -std=c23, so the gcc -fanalyzer lane runs gcc-14, which the
 # jobs that build the lanes install. GOO_ANALYSIS_FP, the version lines of
 # gcc-14 and cppcheck, is in the CLIENT environment (a step of the job sets
-# it from `lane.py tool-id`), and a value-less --action_env takes it from there
-# into each analyser action key. Without it every analyser action stops with
-# "tool identity". tools/bazel_local.sh passes both for a workstation.
+# it from `lane.py tool-id`), and a value-less --repo_env takes it from there
+# into @goo_analysis_tool_id, a file that only the gcc and cppcheck actions
+# read (tools/analysis.bzl, "THE TOOL IDENTITY"). It is NOT --action_env: that
+# would put the value in the key of every compile action. Without the value
+# every gcc and cppcheck action stops with "tool identity", and no other action
+# needs it. tools/bazel_local.sh passes both for a workstation.
 build:ci --//tools/analysis:gcc=/usr/bin/gcc-14
-build:ci --action_env=GOO_ANALYSIS_FP
+build:ci --repo_env=GOO_ANALYSIS_FP
 
 # ---------------------------------------------------------------------------
 # --config=hermetic: the sandbox sees only what a target declares.

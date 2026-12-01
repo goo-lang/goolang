@@ -68,3 +68,10 @@ use_repo(llvm_ext, "llvm_hermetic", "llvm_host", "llvm_sysroot")
 
 nng_ext = use_extension("//third_party/nng:nng.bzl", "nng_ext")
 use_repo(nng_ext, "nng")
+
+# The tool identity of the analyser lanes (tools/analysis.bzl, "THE TOOL
+# IDENTITY"): the value of --repo_env=GOO_ANALYSIS_FP as a file that only the
+# gcc and cppcheck lane actions read. It downloads nothing.
+goo_tool_id = use_repo_rule("//tools/analysis:tool_id.bzl", "goo_tool_id")
+
+goo_tool_id(name = "goo_analysis_tool_id")

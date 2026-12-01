@@ -6,21 +6,23 @@ tools/analysis.bzl runs this tool. Each lane reproduces a lane of
 scripts/analyzer_lanes_probe.sh: the same tool, the same flags, the same
 output key, the same SARIF.
 
-    lane.py gcc      --gcc PATH --file MAKE_PATH --out SARIF --inputs @LIST [--map S=M ...] -- FLAGS
+    lane.py gcc      --gcc PATH --tool-id-file F --file MAKE_PATH --out SARIF --inputs @LIST [--map S=M ...] -- FLAGS
     lane.py tidy     --tidy PATH --resource-dir DIR --checks CHECKS --file MAKE_PATH
                      --out SARIF --inputs @LIST [--map S=M ...] -- FLAGS
-    lane.py cppcheck --db DB --out-dir DIR --jobs N --inputs @LIST [--map S=M ...]
+    lane.py cppcheck --db DB --tool-id-file F --out-dir DIR --jobs N --inputs @LIST [--map S=M ...]
     lane.py tool-id  --gcc PATH      print the tool identity (see below)
 
 THE TOOL IDENTITY. gcc and cppcheck are host tools: neither is a declared input,
 so Bazel does not hash them, and a cached SARIF from an upgraded tool would
 give a PASS that an uncached run could not give. Each action therefore runs
-with GOO_ANALYSIS_FP in its environment (--action_env, so it is in the action
-key). The value is `gcc=<first line of gcc --version>;cppcheck=<first line of
-cppcheck --version>;`, which `lane.py tool-id` prints. The gcc and cppcheck
+reads the identity from a FILE, --tool-id-file, an input of the gcc and cppcheck
+actions only (tools/analysis.bzl, "THE TOOL IDENTITY"). The file holds the value
+of GOO_ANALYSIS_FP, which comes in through --repo_env and so is in no other
+action key. The value is `gcc=<first line of gcc --version>;cppcheck=<first line
+of cppcheck --version>;`, which `lane.py tool-id` prints. The gcc and cppcheck
 lanes check that the value names the version line of the tool they run, so a
-stale or invented value stops the action and cannot give a cached PASS. No
-value at all stops every lane. The value holds no kernel version and nothing
+stale or invented value stops the action and cannot give a cached PASS. An
+empty file stops every lane. The value holds no kernel version and nothing
 else that differs between two CI runners, so CI keeps its disk cache.
 clang-tidy needs no such value: it is a declared input from the pinned LLVM.
 
@@ -99,15 +101,16 @@ def tool_id(gcc, path=ACTION_PATH):
     return "gcc=%s;cppcheck=%s;" % (version_line(gcc, path), version_line("cppcheck", path))
 
 
-def check_identity(tools):
-    """Stop unless GOO_ANALYSIS_FP names the version line of each tool in
+def check_identity(tools, id_file):
+    """Stop unless the file `id_file` names the version line of each tool in
     `tools` ({name: command}), as `tool-id` prints it."""
-    fp = os.environ.get(IDENTITY_VAR, "")
+    with open(id_file, encoding="utf-8") as f:
+        fp = f.read().strip()
     if not fp:
-        die("tool identity: %s is not set. The key of this action must hold the "
-            "version of gcc and cppcheck. Build through tools/bazel_local.sh, or pass "
-            "--action_env=%s=\"$(python3 tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)\""
-            % (IDENTITY_VAR, IDENTITY_VAR))
+        die("tool identity: %s is empty, so %s was not set. The key of this action must "
+            "hold the version of gcc and cppcheck. Build through tools/bazel_local.sh, or "
+            "pass --repo_env=%s=\"$(python3 tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)\""
+            % (id_file, IDENTITY_VAR, IDENTITY_VAR))
     for name, command in sorted(tools.items()):
         want = "%s=%s;" % (name, version_line(command, os.environ.get("PATH", ACTION_PATH)))
         if want not in fp:
@@ -305,12 +308,14 @@ def main(argv):
             s.add_argument("flags", nargs="*")
         if name == "gcc":
             s.add_argument("--gcc", required=True)
+            s.add_argument("--tool-id-file", required=True)
         if name == "tidy":
             s.add_argument("--tidy", required=True)
             s.add_argument("--resource-dir", required=True)
             s.add_argument("--checks", required=True)
         if name == "cppcheck":
             s.add_argument("--db", required=True)
+            s.add_argument("--tool-id-file", required=True)
             s.add_argument("--out-dir", required=True)
             s.add_argument("--jobs", type=int, default=1)
     t = sub.add_parser("tool-id")
@@ -319,8 +324,9 @@ def main(argv):
     if a.lane == "tool-id":
         print(tool_id(a.gcc))
         return 0
-    check_identity({"gcc": a.gcc} if a.lane == "gcc"
-                   else {"cppcheck": "cppcheck"} if a.lane == "cppcheck" else {})
+    if a.lane in ("gcc", "cppcheck"):
+        check_identity({"gcc": a.gcc} if a.lane == "gcc" else {"cppcheck": "cppcheck"},
+                       a.tool_id_file)
     if a.lane in ("gcc", "tidy"):
         a.out = os.path.abspath(a.out)
     inputs = read_inputs(a.inputs)
