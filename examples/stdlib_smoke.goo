@@ -1,6 +1,6 @@
 // M7-stdlib-expansion smoke test: exercises one function from each of
 // fmt, strings, math, os. Compiles to a native binary that prints
-// "hello, world" and exits 0. Used by `make smoke-stdlib`.
+// "hello, world" and exits 0. Used by the Bazel test //tests/probes:smoke_stdlib.
 package main
 
 import "fmt"

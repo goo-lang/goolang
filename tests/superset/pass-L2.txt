@@ -191,6 +191,7 @@ intcvt.go
 mapclear.go
 printbig.go
 stack.go
+turing.go
 typeswitch.go
 utf.go
 varinit.go

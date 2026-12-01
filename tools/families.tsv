@@ -202,7 +202,7 @@ pointer-write-probe	fixture probe (golden)	-	-
 print-aggregate-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 println-badtype-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 probe-teeth-probe	meta-gate	-	-
-program-dump-probe	whole-corpus run	-	-
+program-dump-probe	whole-corpus run	//tests/probes:program_dump_probe	tools/teeth/whole-corpus-run/program-dump-probe.patch
 program-dump-selftest	self-test	//tests/probes:program_dump_selftest	tools/teeth/self-test/program-dump-selftest.patch
 proof-cache-shell-probe	analyser/lint	-	-
 pthread-return-probe	analyser/lint	-	-
@@ -229,10 +229,12 @@ sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest
 sim-sched-test	unit test binary	-	-
 slice-expr-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 slice-write-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-smoke-stdlib	whole-corpus run	-	-
+smoke-stdlib	whole-corpus run	//tests/probes:smoke_stdlib	tools/teeth/whole-corpus-run/smoke-stdlib.patch
+smoke-stdlib-selftest	self-test	//tests/probes:smoke_stdlib_selftest	tools/teeth/self-test/smoke-stdlib-selftest.patch
 source-drift-probe	meta-gate	-	-
 source-drift-selftest	self-test	-	-
-spec-conformance	whole-corpus run	-	-
+spec-conformance	whole-corpus run	//tests/probes:spec_conformance	tools/teeth/whole-corpus-run/spec-conformance.patch
+spec-conformance-selftest	self-test	//tests/probes:spec_conformance_selftest	tools/teeth/self-test/spec-conformance-selftest.patch
 spin-bootstrap-probe	model-check tooling	-	-
 spin-deadlock-model-probe	model-check probe	-	-
 spmd-bench-probe	behaviour probe (reports timing)	-	-
@@ -247,7 +249,7 @@ string-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 string-literal-header-probe	script probe	-	-
 struct-map-key-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 subcommand-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-superset-probe	whole-corpus run	-	-
+superset-probe	whole-corpus run	//tests/probes:superset_probe	tools/teeth/whole-corpus-run/superset-probe.patch
 superset-selftest	self-test	//tests/probes:superset_selftest	tools/teeth/self-test/superset-selftest.patch
 switch-probe	fixture probe (golden)	-	-
 symlink-escape-lint	analyser/lint	-	-
