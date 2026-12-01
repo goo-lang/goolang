@@ -265,6 +265,7 @@ variadic-range-reject-probe
 variadic-reject-probe
 vendor-drift-probe
 vendor-drift-selftest
+verify-core-split-probe
 warning-count-probe
 workflow-targets-probe
 yield-stress

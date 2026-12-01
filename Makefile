@@ -3672,6 +3672,7 @@ VERIFY_ALL_DEPS := \
     findings-probe \
     findings-probe-selftest \
     symlink-escape-lint \
+    verify-core-split-probe \
     podman-image-probe
 
 # verify-core = VERIFY_ALL_DEPS minus the heavy-toolchain set. This is the
@@ -3686,6 +3687,14 @@ VERIFY_ALL_DEPS := \
 # in `verify-core`.
 HEAVY_DEPS       := v2-bootstrap-pilot repro-build-probe podman-image-probe
 VERIFY_CORE_DEPS := $(filter-out $(HEAVY_DEPS),$(VERIFY_ALL_DEPS))
+
+# verify-core has two halves. A gate is in the BAZEL half when its row in
+# tools/families.tsv has a bazel_target AND a red_control (not `-`); //:verify_core
+# lists those targets. Every other gate stays in the Make half. Half membership
+# is per gate, not per family. verify-core-split-probe proves each gate is in
+# exactly one half, because a text merge of two family PRs can drop a line.
+VERIFY_BAZEL_GATES := $(shell awk -F'\t' '$$1 != "gate" && $$3 != "-" && $$4 != "-" {print $$1}' tools/families.tsv)
+VERIFY_MAKE_DEPS   := $(filter-out $(VERIFY_BAZEL_GATES),$(VERIFY_CORE_DEPS))
 
 # verify-nightly = VERIFY_ALL_DEPS minus the CompCert bootstrap pilot. It is
 # what `verify` runs, less the one gate whose toolchain this project does not
@@ -3713,9 +3722,21 @@ verify-nightly: $(VERIFY_NIGHTLY_DEPS)
 
 # Exits non-zero on any failure. Use this on cross-cutting changes;
 # use individual targets when iterating on a specific area.
-verify-core: $(VERIFY_CORE_DEPS)
+#
+# The Bazel half is the first prerequisite, as its own target, so make reads
+# its real exit status (never a pipe's) and a serial run stops before the Make
+# half when it is red. Under -j the halves may overlap.
+# tools/bazel_local.sh adds the host fingerprint; NOCACHE=1 adds
+# --nocache_test_results.
+verify-core: verify-core-bazel verify-core-make
 	@echo ""
 	@echo "verify-core: ALL GREEN GATES PASSED (ccomp-free)"
+
+.PHONY: verify-core-bazel verify-core-make
+verify-core-bazel:
+	@tools/bazel_local.sh test //:verify_core
+
+verify-core-make: $(VERIFY_MAKE_DEPS)
 
 verify: $(VERIFY_ALL_DEPS)
 	@echo ""
@@ -6189,6 +6210,15 @@ arc-multi-assign-probe: $(COMPILER) $(RUNTIME_LIB)
 symlink-escape-lint:
 	@bash scripts/symlink_escape_lint.sh --self-test
 	@bash scripts/symlink_escape_lint.sh
+
+# Each verify-core gate is in exactly ONE half (Bazel or Make), and
+# //:verify_core is not empty. A text merge of two family PRs can drop a line of
+# VERIFY_MAKE_DEPS or of the suite; this gate reads the lists, not the diff. It
+# runs a nested `bazel query`, so it cannot run inside a Bazel sandbox.
+.PHONY: verify-core-split-probe
+verify-core-split-probe:
+	@bash tools/verify_core_split_probe.sh --self-test
+	@bash tools/verify_core_split_probe.sh
 
 # A MISSING TOOL FAILS THE GATE. Runs the --self-test (teeth: a gate that exits
 # 0 without its tool must be reported), then each of the 15 gates that once

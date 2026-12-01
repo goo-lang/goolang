@@ -49,3 +49,21 @@ filegroup(
     srcs = ["scripts/grammar-tripwire.sh"],
     visibility = ["//visibility:public"],
 )
+
+# The Bazel half of `make verify-core` (spec 6.3). Its tests are the targets of
+# the gates whose row in tools/families.tsv has a bazel_target AND a red_control
+# (ruling R2). `make verify-core` runs this suite, then VERIFY_MAKE_DEPS, so a
+# gate is in exactly one half. tools/verify_core_split_probe.sh checks that the
+# two lists agree.
+#
+# THE SUITE IS NEVER EMPTY. A test_suite with no `tests` holds every non-manual
+# test of its package, and this package has none, so `bazel test //:verify_core`
+# of an empty suite exits 4 ("no test targets"). Add a target here in the same
+# commit that gives its row a bazel_target.
+test_suite(
+    name = "verify_core",
+    tests = [
+        "//tests/probes:alloc_doors_selftest",
+        "//tests/probes:ast_free_leak_selftest",
+    ],
+)

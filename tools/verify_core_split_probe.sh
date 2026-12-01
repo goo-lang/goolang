@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# verify-core-split-probe: each verify-core gate is in exactly ONE half.
+#
+# `make verify-core` runs two halves: `bazel test //:verify_core` and the Make
+# prerequisite list VERIFY_MAKE_DEPS. A gate in both runs twice. A gate in
+# neither is never run, and verify-core stays green without it. Two family PRs
+# that move in parallel both edit //:verify_core and VERIFY_MAKE_DEPS, and a
+# text merge can drop a line, so a person cannot be the check (Review Focus 5).
+#
+# The universe is tools/families.tsv plus VERIFY_CORE_DEPS. A gate is in the
+# Bazel half when its row has a bazel_target AND a red_control (ruling R2). It
+# is in the Make half when it is in VERIFY_MAKE_DEPS. The probe also requires:
+#   - //:verify_core is not empty (an empty test_suite holds every test of the
+#     root package, and `bazel test` of a package with none exits 4);
+#   - the tests of //:verify_core equal the migrated targets of the table.
+#
+# Usage: tools/verify_core_split_probe.sh [--self-test]
+# Environment (the self-test uses the VSP_* files instead of make and bazel):
+#   FAMILIES_TSV        the gate table (default: tools/families.tsv)
+#   VSP_CORE_DEPS       a file: VERIFY_CORE_DEPS, one gate for each line
+#   VSP_MAKE_DEPS       a file: VERIFY_MAKE_DEPS, one gate for each line
+#   VSP_SUITE_TESTS     a file: tests(//:verify_core), one label for each line
+#   BAZEL               the bazel command (default: bazel)
+# Exit: 0 pass, 1 a violation, 2 the tool failed or a list is empty.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
+
+# ---------------------------------------------------------------------------
+# The check, on three lists plus the table.
+# ---------------------------------------------------------------------------
+check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list
+    local tsv="$1" core="$2" make_deps="$3" suite="$4" rc=0 g in_make in_bazel row
+    local bazel_gates bazel_targets x
+
+    for x in "$tsv" "$core" "$make_deps"; do
+        if [ ! -r "$x" ]; then
+            echo "verify-core-split-probe: TOOL FAILURE cannot read $x" >&2
+            return 2
+        fi
+    done
+    if ! grep -q . "$core"; then
+        echo "verify-core-split-probe: TOOL FAILURE the VERIFY_CORE_DEPS list is empty" >&2
+        return 2
+    fi
+
+    bazel_gates="$(awk -F'\t' '$1 != "gate" && $3 != "-" && $4 != "-" {print $1}' "$tsv" | LC_ALL=C sort -u)"
+    bazel_targets="$(awk -F'\t' '$1 != "gate" && $3 != "-" && $4 != "-" {print $3}' "$tsv" | LC_ALL=C sort -u)"
+
+    while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        in_make=0
+        in_bazel=0
+        grep -qxF -- "$g" "$make_deps" && in_make=1
+        printf '%s\n' "$bazel_gates" | grep -qxF -- "$g" && in_bazel=1
+        if [ "$in_make" -eq 1 ] && [ "$in_bazel" -eq 1 ]; then
+            echo "verify-core-split-probe: FAIL $g is in BOTH halves (VERIFY_MAKE_DEPS and a migrated row of the table)"
+            rc=1
+        elif [ "$in_make" -eq 0 ] && [ "$in_bazel" -eq 0 ]; then
+            echo "verify-core-split-probe: FAIL $g is in NEITHER half (not in VERIFY_MAKE_DEPS, and its row has no bazel_target and red_control)"
+            rc=1
+        fi
+    done <"$core"
+
+    # A migrated gate must be a verify-core gate, or the table names a gate
+    # that no recipe runs.
+    while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        grep -qxF -- "$g" "$core" ||
+            { echo "verify-core-split-probe: FAIL $g is migrated in the table but is not a VERIFY_CORE_DEPS gate"; rc=1; }
+    done <<<"$bazel_gates"
+
+    if [ ! -r "$suite" ] || ! grep -q . "$suite"; then
+        echo "verify-core-split-probe: FAIL //:verify_core holds no test (bazel test exits 4 on it)"
+        return 1
+    fi
+    while IFS= read -r row; do
+        [ -n "$row" ] || continue
+        grep -qxF -- "$row" "$suite" ||
+            { echo "verify-core-split-probe: FAIL $row is migrated in the table but is not in //:verify_core"; rc=1; }
+    done <<<"$bazel_targets"
+    while IFS= read -r row; do
+        [ -n "$row" ] || continue
+        printf '%s\n' "$bazel_targets" | grep -qxF -- "$row" ||
+            { echo "verify-core-split-probe: FAIL $row is in //:verify_core but has no migrated row in the table"; rc=1; }
+    done <"$suite"
+
+    if [ "$rc" -eq 0 ]; then
+        echo "verify-core-split-probe: PASS $(grep -c . "$core") gates, $(printf '%s\n' "$bazel_gates" | grep -c .) in the Bazel half, $(grep -c . "$make_deps") in the Make half"
+    fi
+    return "$rc"
+}
+
+# ---------------------------------------------------------------------------
+# --self-test: lists in a scratch directory. No make, no bazel, no machine state.
+# ---------------------------------------------------------------------------
+self_test() {
+    local rc=0 status
+    S="$(mktemp -d)"  # global: the EXIT trap runs after this function returns
+    trap 'rm -rf "$S"' EXIT
+    export PATH=/usr/bin:/bin
+    echo "=== verify-core-split-probe --self-test ==="
+
+    # world: g1 migrated, g2 and g3 in the Make half, a good suite.
+    world() {
+        printf 'gate\tfamily\tbazel_target\tred_control\n' >"$S/tsv"
+        printf 'g1\tf\t//t:g1\ttools/teeth/f/g1.sh\ng2\tf\t-\t-\ng3\tg\t//t:g3\t-\n' >>"$S/tsv"
+        printf 'g1\ng2\ng3\n' >"$S/core"
+        printf 'g2\ng3\n' >"$S/make"
+        printf '//t:g1\n' >"$S/suite"
+    }
+    expect() {  # name want_exit pattern
+        local out
+        out="$(check_split "$S/tsv" "$S/core" "$S/make" "$S/suite" 2>&1)"
+        status=$?
+        if [ "$status" -ne "$2" ] || ! printf '%s\n' "$out" | grep -qE -- "$3"; then
+            echo "  CASE FAILED: $1 (exit $status, wanted $2, pattern /$3/)"
+            printf '%s\n' "$out" | sed 's/^/      /'
+            rc=1
+            return
+        fi
+        echo "  ok: $1"
+    }
+
+    world
+    expect "each gate in exactly one half -> PASS" 0 'PASS 3 gates, 1 in the Bazel half, 2 in the Make half'
+
+    world
+    printf 'g1\ng2\ng3\n' >"$S/make"
+    expect "a gate in both halves -> FAIL" 1 'FAIL g1 is in BOTH halves'
+
+    world
+    printf 'g3\n' >"$S/make"
+    expect "a gate in neither half -> FAIL" 1 'FAIL g2 is in NEITHER half'
+
+    world
+    : >"$S/core"
+    expect "an empty gate list -> exit 2" 2 'list is empty'
+
+    world
+    : >"$S/suite"
+    expect "an empty //:verify_core -> FAIL" 1 'holds no test'
+
+    world
+    printf '//t:g1\n//t:extra\n' >"$S/suite"
+    expect "a suite test with no table row -> FAIL" 1 'extra is in //:verify_core but has no migrated row'
+
+    world
+    printf '//t:other\n' >"$S/suite"
+    expect "a migrated target missing from the suite -> FAIL" 1 'g1 is migrated in the table but is not in //:verify_core'
+
+    world
+    printf 'g1\ng2\n' >"$S/core"
+    printf 'g2\n' >"$S/make"
+    printf 'g1\tf\t//t:g1\ttools/teeth/f/g1.sh\ng9\tf\t//t:g9\tx\n' >>"$S/tsv"
+    printf '//t:g1\n//t:g9\n' >"$S/suite"
+    expect "a migrated gate that verify-core does not run -> FAIL" 1 'g9 is migrated in the table but is not a VERIFY_CORE_DEPS gate'
+
+    echo
+    if [ "$rc" -eq 0 ]; then
+        echo "verify-core-split-probe --self-test: TEETH CONFIRMED"
+    else
+        echo "verify-core-split-probe --self-test: TEETH MISSING"
+    fi
+    return "$rc"
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+    self_test
+    exit $?
+fi
+
+# ---------------------------------------------------------------------------
+# The real run: ask make and bazel for the three lists.
+# ---------------------------------------------------------------------------
+ROOT="$(cd "$HERE/.." && pwd)"
+cd "$ROOT" || exit 2
+FAMILIES_TSV="${FAMILIES_TSV:-$ROOT/tools/families.tsv}"
+BAZEL="${BAZEL:-bazel}"
+
+W="$(mktemp -d)"
+trap 'rm -rf "$W"' EXIT
+
+# make_var NAME: the value of a Makefile variable, one word for each line. The
+# Makefile prints its own lines while it loads (the LLVM version), so the value
+# carries a marker, and only the marked line is read.
+make_var() {
+    local out
+    out="$(make -s --no-print-directory --eval '.PHONY: _vsp_print
+_vsp_print: ; @echo VSP_VALUE: $('"$1"')' _vsp_print)" || return 2
+    printf '%s\n' "$out" | sed -n 's/^VSP_VALUE: //p' | tr -s '[:space:]' '\n' | grep . | LC_ALL=C sort -u
+}
+
+if [ -n "${VSP_CORE_DEPS:-}" ]; then
+    core="$VSP_CORE_DEPS"
+else
+    make_var VERIFY_CORE_DEPS >"$W/core" || { echo "verify-core-split-probe: TOOL FAILURE make could not print VERIFY_CORE_DEPS" >&2; exit 2; }
+    core="$W/core"
+fi
+if [ -n "${VSP_MAKE_DEPS:-}" ]; then
+    make_deps="$VSP_MAKE_DEPS"
+else
+    make_var VERIFY_MAKE_DEPS >"$W/make" || { echo "verify-core-split-probe: TOOL FAILURE make could not print VERIFY_MAKE_DEPS" >&2; exit 2; }
+    make_deps="$W/make"
+fi
+if [ -n "${VSP_SUITE_TESTS:-}" ]; then
+    suite="$VSP_SUITE_TESTS"
+else
+    # The status of the query is read before anything else touches it. An empty
+    # suite makes `tests()` print nothing and exit 0, which check_split reports.
+    "$BAZEL" query 'tests(//:verify_core)' --output label >"$W/suite" 2>"$W/suite.err"
+    qrc=$?
+    if [ "$qrc" -ne 0 ]; then
+        echo "verify-core-split-probe: TOOL FAILURE bazel query exited $qrc" >&2
+        sed 's/^/    /' "$W/suite.err" >&2
+        exit 2
+    fi
+    suite="$W/suite"
+fi
+
+check_split "$FAMILIES_TSV" "$core" "$make_deps" "$suite"

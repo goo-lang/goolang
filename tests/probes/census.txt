@@ -9,6 +9,7 @@ bespoke hexesc-reject-probe
 bespoke source-drift-probe
 bespoke stencil-race-runbook-probe
 bespoke targets-current-probe
+bespoke verify-core-split-probe
 example arc-loop-carried-probe
 example arc-release-probe
 example baremod-reject-probe
