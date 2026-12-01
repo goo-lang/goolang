@@ -1,0 +1,5 @@
+# The values that repack.sh must give for the pinned upstream archive and
+# tools/llvm/manifest.txt. Made on one host (xz 5.8.3, GNU tar 1.35).
+# A different txz_sha256 with the same tar_sha256 means a different xz version.
+tar_sha256 bb8b1ad1d997e91f29abad5eefd8a36fd8d2744ae05e94334efdf1f6c28ca68b
+txz_sha256 0239ca5d729fd9f82a878e5d0ef6189d4d6ba3db69e89098049468a86030ddca
