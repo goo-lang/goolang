@@ -1,5 +1,4 @@
 alloc-doors-probe
-analyzer-lanes-probe
 analyzer-lanes-selftest
 append-probe
 arc-concat-operand-probe
@@ -107,7 +106,6 @@ far-stencil-r2-probe
 far-transport-asan
 far-transport-test
 file-io-probe
-findings-probe
 findings-probe-selftest
 flag-parity-probe
 flip-probe

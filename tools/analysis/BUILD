@@ -41,7 +41,7 @@ goo_analysis_sarif(
 goo_cppcheck_project(
     name = "cppcheck",
     # The files of the Make cppcheck lane, staged at their own paths, so the
-    # action runs the same run_cppcheck_lane as `make analyzer-lanes-probe`.
+    # action runs the same run_cppcheck_lane as the Make lane did.
     lane_files = [
         "//:cppcheck_lane_docs",
         "//:scripts/analyzer_lanes_probe.sh",

@@ -213,7 +213,7 @@ fi
 #   (g) the cppcheck lane on the runtime units, at -j1, forward and with the
 #       database reversed: any (rule, file) count that differs -> RED, task
 #       17b. About 7s; the only case that runs a real analyser.
-# The real merged file is gated by `make findings-probe`, not here.
+# The real merged file is gated by //tests/probes:findings_probe, not here.
 # Each drives run_check_only end to end (validate, THEN gate), through THIS
 # script's own entry point -- not tools/findings_gate.py directly, which
 # has its own, separate --self-test for the module's logic in isolation.

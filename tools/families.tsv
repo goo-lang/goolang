@@ -1,7 +1,6 @@
 gate	family	bazel_target	red_control
 alloc-doors-probe	analyser/lint	-	-
 alloc-doors-selftest	self-test	//tests/probes:alloc_doors_selftest	tools/teeth/self-test/alloc-doors-selftest.patch
-analyzer-lanes-probe	analyser/lint	-	-
 analyzer-lanes-selftest	self-test	-	-
 append-probe	fixture probe (golden)	-	-
 arc-concat-operand-probe	memory-tool probe (valgrind)	-	-

@@ -31,7 +31,7 @@ filegroup(
 
 # The files of the cppcheck lane that docs/ holds (docs/ has no BUILD of its
 # own). //tools/analysis:cppcheck stages them at these paths, so the Bazel
-# action runs docs/misra/tools/scan.sh as `make analyzer-lanes-probe` does.
+# action runs docs/misra/tools/scan.sh as the Make lane did (the recipe is deleted; scripts/analyzer_lanes_probe.sh keeps the function).
 filegroup(
     name = "cppcheck_lane_docs",
     srcs = [
