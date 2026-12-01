@@ -16,13 +16,29 @@
 # lines against the manifest. --write-doc regenerates both. --self-test proves
 # the doc gate and the empty-manifest refusal can each report RED.
 #
+# Bazel runs the gate in two parts (tools/goo_probe.bzl, goo_corpus_results):
+#   --build-one FIXTURE REL RES BIN   compile ONE fixture. RES holds
+#       "<compiler exit> <binary made>" and the first stderr line; BIN is the
+#       binary or an empty file. The mode exits 0 whatever the verdict. A
+#       compile that passes SPEC_COMPILE_TIMEOUT (default 60 s) is a failed
+#       action that names the fixture and the limit, never a result (R16).
+#   --aggregate RESDIR                the loop below, with the compile step read
+#       from RESDIR. Every run and reject row needs a result: a missing one is
+#       a DRIFT that names the row, and no result at all is exit 2. The run
+#       rows and the test row still run here, because a program run is a
+#       timing dependence that a build action does not control.
+# The plain run keeps the loop, and the compile step is the same either way.
+#
 # Exit statuses are captured directly off invocations (rc=$?), never
 # through pipes, same discipline as run_golden.sh.
 set -u
+# Under Bazel this script runs as <runfiles>/_main/<path>, so the directory of
+# $0 is not the tree: the runfiles root is. The plain run keeps its cwd.
+if [ -n "${TEST_SRCDIR:-}" ]; then cd "$TEST_SRCDIR/${TEST_WORKSPACE:-_main}" || exit 2; fi
 COMPILER="${COMPILER:-bin/goo}"
 SPEC_DIR="${SPEC_DIR:-tests/spec}"
 MANIFEST="${SPEC_MANIFEST:-$SPEC_DIR/manifest.tsv}"
-DOC="docs/GO_SPEC_CONFORMANCE.md"
+DOC="${SPEC_DOC:-docs/GO_SPEC_CONFORMANCE.md}"
 TIMEOUT_S="${SPEC_TIMEOUT:-10}"
 HB='<!-- spec-conformance:headline:begin -->'
 HE='<!-- spec-conformance:headline:end -->'
@@ -40,7 +56,7 @@ want_exit_for() {
 
 # 0 when the captured stdout matches the fixture's .expected.txt.
 matches_expected() {
-    diff -q "$SPEC_DIR/$1.expected.txt" "build/spec/$1.stdout" >/dev/null 2>&1
+    diff -q "$SPEC_DIR/$1.expected.txt" "$OUT/$1.stdout" >/dev/null 2>&1
 }
 
 # Prints "works divergent rejected absent" counted from the manifest status column.
@@ -242,6 +258,61 @@ self_test() {
         echo "self-test empty manifest: FAIL, expected exit 1 (exit $rc)"; ok=0
     fi
 
+    # The aggregate mode of the Bazel test. A tiny tree with a fake compiler:
+    # the action and the aggregator are proved against each other, and the
+    # real compiler is not needed. The doc is built from the tiny manifest.
+    local ag="$tmp/ag" fake="$tmp/fakegoo" i out
+    mkdir -p "$ag/spec" "$ag/res"
+    printf '%s\n' '#!/bin/sh' 'out=; src=' \
+        'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; *) src=$1;; esac; shift; done' \
+        'case "$src" in *bad*) echo "$src:1:1: error: fake" >&2; exit 1;; esac' \
+        'printf "#!/bin/sh\ncat \"%s\"\n" "${src%.goo}.expected.txt" > "$out"; chmod +x "$out"' > "$fake"
+    chmod +x "$fake"
+    for i in a b c_bad; do : > "$ag/spec/$i.goo"; done
+    printf 'A\n' > "$ag/spec/a.expected.txt"; printf 'B\n' > "$ag/spec/b.expected.txt"
+    printf '%s\t%s\t%s\t%s\t%s\n' a run works Lexical x b run works Lexical x c_bad reject rejected Lexical x > "$ag/spec/manifest.tsv"
+    local MANIFEST_SAVE="$MANIFEST"
+    MANIFEST="$ag/spec/manifest.tsv"
+    { printf '%s\n%s\n%s\n' "$HB" "$(render_headline 2 0 1 0)" "$HE"; printf '%s\n' "$TB"; render_table "$MANIFEST"; printf '%s\n' "$TE"; } > "$ag/doc.md"
+    MANIFEST="$MANIFEST_SAVE"
+    ag_run() { # NAME WANT_RC PATTERN [RESDIR]
+        out=$(SPEC_DIR="$ag/spec" SPEC_MANIFEST="$ag/spec/manifest.tsv" SPEC_DOC="$ag/doc.md" TEST_TMPDIR="$ag/tt" \
+              COMPILER="$fake" bash "$0" --aggregate "${4:-$ag/res}" 2>&1); rc=$?
+        if [ "$rc" -ne "$2" ] || { [ -n "$3" ] && ! grep -qF -- "$3" <<<"$out"; }; then
+            echo "self-test aggregate $1: FAIL (exit $rc, want $2, pattern '$3'): $out"; ok=0; return 1
+        fi
+        echo "self-test aggregate $1: ok"
+    }
+    for i in a b c_bad; do
+        COMPILER="$fake" bash "$0" --build-one "$ag/spec/$i.goo" "$i.goo" "$ag/res/$i.goo.res" "$ag/res/$i.goo.bin" \
+            || { echo "self-test aggregate: FAIL (--build-one $i exited non-zero)"; ok=0; }
+    done
+    ag_run "control" 0 "spec-conformance: PASS"
+    cp "$ag/res/a.goo.res" "$ag/a.res.bak"; printf '1 0\nfake error\n' > "$ag/res/a.goo.res"
+    ag_run "failing result" 1 "DRIFT a (compile failed: fake error)"
+    cp "$ag/a.res.bak" "$ag/res/a.goo.res"
+    mv "$ag/res/b.goo.res" "$ag/b.res.bak"
+    ag_run "missing result" 1 "DRIFT b (result file missing)"
+    mv "$ag/b.res.bak" "$ag/res/b.goo.res"
+    cp "$ag/res/c_bad.goo.res" "$ag/c.res.bak"; printf '0 1\n' > "$ag/res/c_bad.goo.res"
+    ag_run "reject row that compiles" 1 "DRIFT c_bad"
+    cp "$ag/c.res.bak" "$ag/res/c_bad.goo.res"
+    cp "$ag/res/a.goo.bin" "$ag/a.bin.bak"; printf '#!/bin/sh\necho changed\n' > "$ag/res/a.goo.bin"
+    ag_run "output mismatch" 1 "DRIFT a (output mismatch)"
+    cp "$ag/a.bin.bak" "$ag/res/a.goo.bin"
+    mkdir -p "$ag/none"
+    ag_run "zero results" 2 "no result files" "$ag/none"
+    ag_run "control again" 0 "spec-conformance: PASS"
+    # R16: a timeout is a failed action that names the fixture and the limit,
+    # and it leaves no result file.
+    printf '#!/bin/sh\nsleep 5\n' > "$ag/slowgoo"; chmod +x "$ag/slowgoo"
+    out=$(SPEC_COMPILE_TIMEOUT=1 COMPILER="$ag/slowgoo" bash "$0" --build-one "$ag/spec/a.goo" a.goo "$ag/slow.res" "$ag/slow.bin" 2>&1); rc=$?
+    if [ "$rc" -ne 0 ] && grep -qF 'a.goo timed out (limit 1 s)' <<<"$out" && [ ! -e "$ag/slow.res" ]; then
+        echo "self-test build-one timeout: RED as expected"
+    else
+        echo "self-test build-one timeout: FAIL (exit $rc, want non-zero, no result file): $out"; ok=0
+    fi
+
     rm -rf "$tmp"
     if [ "$ok" -eq 1 ]; then
         echo "spec-conformance --self-test: PASS"
@@ -251,10 +322,38 @@ self_test() {
     return 1
 }
 
+# build_one FIXTURE REL RES BIN: the Bazel action. See the header.
+build_one() {
+    local fx=$1 rel=$2 res=$3 bin=$4 limit w crc made=0
+    limit=${SPEC_COMPILE_TIMEOUT:-60}
+    w=$(mktemp -d "${TMPDIR:-/tmp}/spec.XXXXXX") || return 2
+    mkdir -p "$(dirname "$res")" "$(dirname "$bin")"
+    timeout "$limit" "$COMPILER" "$fx" -o "$w/prog" >/dev/null 2>"$w/cerr"
+    crc=$?
+    # A timeout is not a verdict. Bazel does not cache a failed action, so a
+    # slow runner is tried again (ruling R16).
+    if [ "$crc" -eq 124 ]; then
+        echo "spec-conformance --build-one: $rel timed out (limit $limit s)" >&2
+        rm -rf "$w"; return 1
+    fi
+    : > "$bin"
+    if [ -e "$w/prog" ]; then made=1; cp "$w/prog" "$bin"; fi
+    { echo "$crc $made"; head -n 1 "$w/cerr"; } > "$res"
+    rm -rf "$w"
+    return 0
+}
+
 WRITE_DOC=0
+RESDIR=""
 case "${1:-}" in
     --self-test) self_test; exit $? ;;
     --write-doc) WRITE_DOC=1 ;;
+    --build-one)
+        [ $# -eq 5 ] || { echo "usage: $0 --build-one FIXTURE REL RES BIN" >&2; exit 2; }
+        build_one "$2" "$3" "$4" "$5"; exit $? ;;
+    --aggregate)
+        [ $# -eq 2 ] || { echo "usage: $0 --aggregate RESDIR" >&2; exit 2; }
+        RESDIR=$2 ;;
     "") ;;
     *) echo "spec-conformance: FAIL (unknown argument $1)"; exit 2 ;;
 esac
@@ -268,8 +367,25 @@ case "$COMPILER" in
   *)  COMPILER_ABS="$PWD/$COMPILER" ;;
 esac
 
+# The same holds for the runtime archive that Bazel names by a relative path.
+case "${GOO_RUNTIME:-}" in
+  ''|/*) ;;
+  *) export GOO_RUNTIME="$PWD/$GOO_RUNTIME" ;;
+esac
+
 [ -f "$MANIFEST" ] || { echo "spec-conformance: FAIL (missing $MANIFEST)"; exit 1; }
-mkdir -p build/spec
+# The loop writes its scratch files here. The aggregate runs under Bazel,
+# where the repository root is read-only, so it uses the test's own directory.
+OUT=build/spec
+if [ -n "$RESDIR" ]; then
+    OUT="${TEST_TMPDIR:-$(mktemp -d)}/spec"
+    # No result at all means the actions did not run: a harness error, never green.
+    if [ -z "$(find "$RESDIR" -name '*.res' -print -quit 2>/dev/null)" ]; then
+        echo "spec-conformance: no result files in $RESDIR (the build actions did not run)" >&2
+        exit 2
+    fi
+fi
+mkdir -p "$OUT"
 
 pass=0; drift=0
 declare -A status_count=()
@@ -290,16 +406,16 @@ while IFS=$'\t' read -r id mode status chapter note; do
         # The redirection is applied by THIS shell, so the paths stay relative
         # to the repo root while the compiler runs inside the package.
         ( cd "$SPEC_DIR/$id" && timeout "$TIMEOUT_S" "$COMPILER_ABS" test . ) \
-            >"build/spec/$id.stdout" 2>"build/spec/$id.cerr"
+            >"$OUT/$id.stdout" 2>"$OUT/$id.cerr"
         rc=$?
         want_rc="$(want_exit_for "$id")"
         if [ "$rc" -ne "$want_rc" ]; then
-            echo "DRIFT $id (exit $rc, want $want_rc: $(head -1 "build/spec/$id.cerr"))"
+            echo "DRIFT $id (exit $rc, want $want_rc: $(head -1 "$OUT/$id.cerr"))"
             drift=$((drift+1)); continue
         fi
         if ! matches_expected "$id"; then
             echo "DRIFT $id (output mismatch)"
-            diff "$SPEC_DIR/$id.expected.txt" "build/spec/$id.stdout" | head -8
+            diff "$SPEC_DIR/$id.expected.txt" "$OUT/$id.stdout" | head -8
             drift=$((drift+1)); continue
         fi
         pass=$((pass+1)); status_count[$status]=$(( ${status_count[$status]:-0} + 1 )); continue
@@ -309,10 +425,20 @@ while IFS=$'\t' read -r id mode status chapter note; do
     if [ ! -f "$goo" ]; then
         echo "DRIFT $id (manifest row has no fixture file)"; drift=$((drift+1)); continue
     fi
-    bin="build/spec/$id"
+    bin="$OUT/$id"
     rm -f "$bin"
-    "$COMPILER" "$goo" -o "$bin" >/dev/null 2>"build/spec/$id.cerr"
-    crc=$?
+    if [ -n "$RESDIR" ]; then
+        res="$RESDIR/$id.goo.res"
+        if [ ! -s "$res" ]; then
+            echo "DRIFT $id (result file missing)"; drift=$((drift+1)); continue
+        fi
+        read -r crc made < "$res"
+        sed -n 2p "$res" > "$OUT/$id.cerr"
+        if [ "$made" = 1 ]; then cp "$RESDIR/$id.goo.bin" "$bin" && chmod +x "$bin"; fi
+    else
+        "$COMPILER" "$goo" -o "$bin" >/dev/null 2>"$OUT/$id.cerr"
+        crc=$?
+    fi
 
     if [ "$mode" = "reject" ]; then
         if [ "$crc" -eq 0 ] || [ -e "$bin" ]; then
@@ -324,10 +450,10 @@ while IFS=$'\t' read -r id mode status chapter note; do
 
     # run mode
     if [ "$crc" -ne 0 ]; then
-        echo "DRIFT $id (compile failed: $(head -1 "build/spec/$id.cerr"))"
+        echo "DRIFT $id (compile failed: $(head -1 "$OUT/$id.cerr"))"
         drift=$((drift+1)); continue
     fi
-    timeout "$TIMEOUT_S" "$bin" >"build/spec/$id.stdout" 2>/dev/null
+    timeout "$TIMEOUT_S" "$bin" >"$OUT/$id.stdout" 2>/dev/null
     rc=$?
     want_rc="$(want_exit_for "$id")"
     if [ "$rc" -ne "$want_rc" ]; then
@@ -335,7 +461,7 @@ while IFS=$'\t' read -r id mode status chapter note; do
     fi
     if ! matches_expected "$id"; then
         echo "DRIFT $id (output mismatch)"
-        diff "$SPEC_DIR/$id.expected.txt" "build/spec/$id.stdout" | head -8
+        diff "$SPEC_DIR/$id.expected.txt" "$OUT/$id.stdout" | head -8
         drift=$((drift+1)); continue
     fi
     pass=$((pass+1)); status_count[$status]=$(( ${status_count[$status]:-0} + 1 ))
