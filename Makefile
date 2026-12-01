@@ -4696,8 +4696,8 @@ readline-probe: $(COMPILER) $(RUNTIME_LIB)
 # docs/2026-07-08-v1-roadmap.md:159 asks for. Pure source/text scan, no
 # compiler build needed (unlike most probes above). Supersedes the narrower
 # `smoke-stdlib` (4 symbols, M7-era) as the authoritative stdlib coverage
-# gate; `smoke-stdlib` itself is left running as-is since a coord milestone
-# still references it by name.
+# gate. `smoke-stdlib` is the Bazel test //tests/probes:smoke_stdlib now (its
+# Make recipe is deleted); a coord milestone may still name the old recipe.
 stdlib-smoke-coverage:
 	@bash scripts/check_stdlib_coverage.sh
 
