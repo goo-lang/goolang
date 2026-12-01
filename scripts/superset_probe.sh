@@ -78,9 +78,22 @@ if [ "${1:-}" = "--build-one" ]; then
   p=$2 rel=$3 res=$4 bin=$5
   l1=0 l2=0
   w=$(mktemp -d "${TMPDIR:-/tmp}/superset.XXXXXX") || exit 2
-  if timeout 20 "$GOO" --emit-ast-json "$p" >/dev/null 2>&1; then l1=1; fi
+  # A timeout is not a verdict. Bazel does not cache a failed action, so a
+  # slow runner is tried again, and a cached FAIL result cannot pin a
+  # timeout (ruling R16). The message names the fixture and the limit.
+  timeout "${SUPERSET_BUILD_TIMEOUT:-20}" "$GOO" --emit-ast-json "$p" >/dev/null 2>&1; rc=$?
+  if [ "$rc" -eq 124 ]; then
+    echo "superset-probe --build-one: $rel timed out at L1 (limit ${SUPERSET_BUILD_TIMEOUT:-20} s)" >&2
+    rm -rf "$w"; exit 1
+  fi
+  if [ "$rc" -eq 0 ]; then l1=1; fi
   : >"$bin"
-  if timeout 20 "$GOO" -o "$w/prog" "$p" >/dev/null 2>&1 && [ -s "$w/prog" ]; then
+  timeout "${SUPERSET_BUILD_TIMEOUT:-20}" "$GOO" -o "$w/prog" "$p" >/dev/null 2>&1; rc=$?
+  if [ "$rc" -eq 124 ]; then
+    echo "superset-probe --build-one: $rel timed out at L2 (limit ${SUPERSET_BUILD_TIMEOUT:-20} s)" >&2
+    rm -rf "$w"; exit 1
+  fi
+  if [ "$rc" -eq 0 ] && [ -s "$w/prog" ]; then
     l2=1
     cp "$w/prog" "$bin"
   fi
@@ -321,7 +334,7 @@ do_selftest() {
   # program reaches L2 (PR 419, 2026-12-01).
   run() { env -i PATH="$PATH" HOME="${HOME:-/}" TMPDIR="$T" ${GOO_RUNTIME:+GOO_RUNTIME="$GOO_RUNTIME"} \
           ${ASAN_OPTIONS:+ASAN_OPTIONS="$ASAN_OPTIONS"} SUPERSET_CORPUS="${C:-$T/c}" \
-          SUPERSET_RATCHET_DIR="${R:-$T/r}" GOO_BIN="${G:-$GOO}" bash "$ROOT/scripts/superset_probe.sh" "$@"; }
+          SUPERSET_RATCHET_DIR="${R:-$T/r}" GOO_BIN="${G:-$GOO}" ${SUPERSET_BUILD_TIMEOUT:+SUPERSET_BUILD_TIMEOUT="$SUPERSET_BUILD_TIMEOUT"} bash "$ROOT/scripts/superset_probe.sh" "$@"; }
   bad=0
   expect() { # name want_rc pattern output rc
     if [ "$2" = 0 ] && [ "$5" -ne 0 ]; then echo "superset-selftest: FAIL ($1: rc=$5, want 0)"; bad=1; return; fi
@@ -361,6 +374,14 @@ do_selftest() {
   : >"$T/res/out.go.bin"
   o=$(run --aggregate "$T/res"); rc=$?; expect "aggregate missing binary red" 1 "FAIL (out.go: compiled program missing)" "$o" $rc
   run --build-one "$T/c/out.go" out.go "$T/res/out.go.res" "$T/res/out.go.bin"
+  # (e4b) R16: a timeout in a build action is a failed action, not a result.
+  # A fake compiler that sleeps, and a 1 s limit: the action exits non-zero,
+  # names the fixture and the limit, and writes no result file.
+  slow=$T/slowgoo; printf '#!/bin/sh\nsleep 5\n' >"$slow"; chmod +x "$slow"
+  rm -f "$T/res/slow.go.res"
+  o=$(G="$slow" SUPERSET_BUILD_TIMEOUT=1 run --build-one "$T/c/good.go" slow.go "$T/res/slow.go.res" "$T/res/slow.go.bin" 2>&1); rc=$?
+  expect "build-one timeout red" 1 "slow.go timed out at L1 (limit 1 s)" "$o" $rc
+  [ ! -e "$T/res/slow.go.res" ] || { echo "superset-selftest: FAIL (a timeout left a cached result file)"; bad=1; }
   # (e5) L3 runs in the aggregate: a different expected output is red at L3 only.
   printf 'different\n' >"$T/c/out.out"
   o=$(run --aggregate "$T/res"); rc=$?; expect "aggregate L3 red" 1 "FAIL (L3: out.go no longer passes)" "$o" $rc
