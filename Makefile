@@ -3688,7 +3688,7 @@ VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
 # two moved self-tests are proved by tools/no_skip_bazel_probe.sh).
 verify verify-core verify-nightly: export GOO_PROBE_NO_SKIP = 1
 
-verify-nightly: $(VERIFY_NIGHTLY_DEPS)
+verify-nightly: verify-core-bazel $(VERIFY_NIGHTLY_DEPS)
 	@echo ""
 	@echo "verify-nightly: ALL GREEN GATES PASSED (no CompCert pilot)"
 
@@ -3705,12 +3705,23 @@ verify-core: verify-core-bazel verify-core-make
 	@echo "verify-core: ALL GREEN GATES PASSED (ccomp-free)"
 
 .PHONY: verify-core-bazel verify-core-make
+# The targets that compile C read CC_PROBE (.bazelrc:72 sets /usr/bin/gcc).
+# The recipe passes the compiler of THIS make run, so `make CC=gcc-14` tests
+# with gcc-14, not with a gcc that rejects -std=c23. A command-line flag wins
+# over the .bazelrc line. The ccache word is dropped: CC_PROBE is one command.
+VERIFY_BAZEL_CC = $(strip $(filter-out %ccache,$(CC)))
 verify-core-bazel:
-	@tools/bazel_local.sh test //:verify_core
+	@cc_path="$$(command -v $(VERIFY_BAZEL_CC))"; \
+	if [ -z "$$cc_path" ]; then \
+	  echo "verify-core-bazel: the compiler '$(VERIFY_BAZEL_CC)' (from CC) is not on PATH" >&2; \
+	  exit 2; \
+	fi; \
+	echo "verify-core-bazel: CC_PROBE=$$cc_path"; \
+	tools/bazel_local.sh test //:verify_core --test_env=CC_PROBE="$$cc_path"
 
 verify-core-make: $(VERIFY_MAKE_DEPS)
 
-verify: $(VERIFY_ALL_DEPS)
+verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 	@echo ""
 	@echo "verify: ALL GREEN GATES PASSED"
 
