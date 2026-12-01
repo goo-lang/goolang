@@ -115,7 +115,7 @@ self_test() {
     echo "smoke-stdlib --self-test: PASS"
 }
 
-SELF=$(realpath "$0")
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 case "${1:-}" in
     --build-one)
         [ $# -eq 5 ] || { echo "usage: $0 --build-one FIXTURE REL RES BIN" >&2; exit 2; }
