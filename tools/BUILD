@@ -163,3 +163,27 @@ sh_test(
         "sysroot_lock.py",
     ] + glob(["testdata/sysroot_lock/**"]),
 )
+
+# Scripts that the self-test family (tests/probes/BUILD) runs as its own gates.
+exports_files([
+    "goo_reserved.py",
+    "host_fingerprint.sh",
+    "bazel_local.sh",
+    "bazel_local_test.sh",
+    "probe_source_drift.sh",
+    "families.tsv",
+])
+
+# The one target of the Make gate host-fingerprint-selftest, which runs both
+# scripts above. //tools:host_fingerprint_selftest runs only the first.
+sh_test(
+    name = "host_fingerprint_gate",
+    size = "small",
+    srcs = ["host_fingerprint_gate.sh"],
+    data = [
+        "bazel_local.sh",
+        "bazel_local_test.sh",
+        "host_fingerprint.sh",
+    ],
+    tags = ["nosan"],
+)

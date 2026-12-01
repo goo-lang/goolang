@@ -237,6 +237,7 @@ goo_script_probe(
 )
 goo_script_probe(
     name = "alloc_doors_selftest",
+    size = "small",
     script = "//:scripts/alloc_doors_probe.sh",
     args = ["--self-test"],
     data = SRC_PROBE_SOURCES,
@@ -300,6 +301,7 @@ goo_script_probe(
 )
 goo_script_probe(
     name = "ast_free_leak_selftest",
+    size = "small",
     script = "//:scripts/ast_free_leak_probe.sh",
     args = ["--self-test"],
     data = _AST_FREE_LEAK_DATA,
@@ -345,3 +347,213 @@ goo_script_probe(
 # Declaring these without their data would give red targets, and tagging
 # them manual would give targets that never run -- both worse than
 # recording the gap here.
+
+# ---------------------------------------------------------------------------
+# The self-test family (Task 3, part B1). Each target runs the gate's script
+# with the same arguments as its Make recipe. A red control for each lives in
+# tools/teeth/self-test/ and turns only that gate red.
+# ---------------------------------------------------------------------------
+
+# Synthetic producers only; reads no repository file but itself.
+goo_script_probe(
+    name = "frontend_diff_selftest",
+    size = "small",
+    script = "//:scripts/frontend_diff.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+# Copies three runtime files into a scratch tree and mutates the copies.
+goo_script_probe(
+    name = "runtime_seam_selftest",
+    size = "small",
+    script = "//:scripts/runtime_seam_probe.sh",
+    args = ["--self-test"],
+    data = ["//src/runtime:probe_sources"],
+    env = {"RUNTIME_SEAM_ROOT": "."},
+    needs_compiler = False,
+)
+
+# Appends a fake row to a scratch copy of the extractor's output.
+goo_script_probe(
+    name = "diagnostics_drift_selftest",
+    size = "small",
+    script = "//:scripts/diagnostics_drift_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:scripts/extract_diagnostics.py",
+        "//src/types:probe_sources",
+    ],
+    needs_compiler = False,
+)
+
+# A stub compiler on a scratch directory: the real compiler is never run.
+goo_script_probe(
+    name = "assert_corpus_selftest",
+    size = "small",
+    script = "//:scripts/assert_corpus.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+# Builds a synthetic vendored tree. The real tree is not read, but the probe
+# still reads the lexer's reserved words from src/lexer/token.c.
+goo_script_probe(
+    name = "vendor_drift_selftest",
+    size = "small",
+    script = "//:scripts/vendor_drift_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//goostd:files",
+        "//third_party:go_pristine",
+        "//tools:goo_reserved.py",
+        "//src/lexer:probe_sources",
+    ],
+    needs_compiler = False,
+)
+
+# Same data as targets_current, which it mirrors: the self-test copies those
+# files into scratch trees and runs the generator on each.
+goo_script_probe(
+    name = "targets_current_selftest",
+    size = "small",
+    script = "targets_current.sh",
+    args = ["--self-test"],
+    data = [
+        "census.txt",
+        "generated.bzl",
+        "//:Makefile",
+        "//tools:gen_probe_targets.py",
+        "//tests/probes/src:all_sources",
+    ],
+    needs_compiler = False,
+)
+
+# Stub compilers around the real one: each injection must turn the probe red.
+goo_script_probe(
+    name = "link_flags_selftest",
+    size = "small",
+    script = "//:scripts/link_flags_probe.sh",
+    args = ["--self-test"],
+)
+
+goo_script_probe(
+    name = "program_dump_selftest",
+    size = "small",
+    script = "//:scripts/program_dump_probe.sh",
+    args = ["--self-test"],
+    data = ["//:scripts/program_dump_check.py"],
+)
+
+goo_script_probe(
+    name = "fpga_equiv_selftest",
+    size = "small",
+    script = "//:scripts/fpga_equiv_probe.sh",
+    args = ["--self-test"],
+)
+
+goo_script_probe(
+    name = "golden_selftest",
+    size = "small",
+    script = "//:scripts/run_golden.sh",
+    args = ["--self-test"],
+)
+
+goo_script_probe(
+    name = "diag_format_selftest",
+    size = "small",
+    script = "//:scripts/diag_format_probe.sh",
+    args = ["--self-test"],
+    data = ["//tests/diag_format:fixtures"],
+)
+
+goo_script_probe(
+    name = "superset_selftest",
+    size = "small",
+    script = "//:scripts/superset_probe.sh",
+    args = ["--self-test"],
+    # The script defaults to bin/goo, which only the Make build produces.
+    env = {"GOO_BIN": "$(rootpath //src/compiler:goo)"},
+)
+
+# These measure the COMPILED PROGRAM under valgrind, so a sanitizer leg learns
+# nothing from them (see arc_concat_operand_probe above).
+goo_script_probe(
+    name = "arc_daemon_blocks_selftest",
+    size = "small",
+    script = "//:scripts/arc_daemon_blocks_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//bench/daemon:daemon.goo",
+        "//goostd:files",
+    ],
+    tags = ["nosan"],
+)
+
+goo_script_probe(
+    name = "arc_uaf_selftest",
+    size = "small",
+    script = "//:scripts/arc_uaf_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//goostd:files",
+        "//tests/arc_uaf:fixtures",
+    ],
+    needs_compiler = True,
+    needs_cc = True,
+    tags = ["nosan"],
+)
+
+# The two scheduler self-tests link a mutated copy of one runtime unit ahead of
+# the runtime archive, with the host compiler (CC_PROBE).
+_RUNTIME_SELFTEST_DATA = [
+    "//include:probe_headers",
+    "//src/runtime:goo_runtime_archive",
+    "//src/runtime:probe_sources",
+]
+
+goo_script_probe(
+    name = "deadlock_poll_selftest",
+    size = "small",
+    script = "//:scripts/deadlock_poll_probe.sh",
+    args = ["--self-test"],
+    data = _RUNTIME_SELFTEST_DATA + ["//tests/concurrency:deadlock_poll_test.c"],
+    env = {"RUNTIME_LIB_PROBE": "$(rootpath //src/runtime:goo_runtime_archive)"},
+    needs_compiler = False,
+    needs_cc = True,
+    tags = ["nosan"],
+)
+
+goo_script_probe(
+    name = "false_deadlock_selftest",
+    size = "small",
+    script = "//:scripts/false_deadlock_probe.sh",
+    args = ["--self-test"],
+    data = _RUNTIME_SELFTEST_DATA + ["//tests/concurrency:false_deadlock_test.c"],
+    env = {"RUNTIME_LIB_PROBE": "$(rootpath //src/runtime:goo_runtime_archive)"},
+    needs_compiler = False,
+    needs_cc = True,
+    tags = ["nosan"],
+)
+
+# Builds the simulator runtime with a nested `make build/sim/...`, so it reads
+# the Makefile and every runtime source it lists, and writes build/ inside the
+# runfiles tree of this one test.
+goo_script_probe(
+    name = "sim_false_deadlock_selftest",
+    size = "small",
+    script = "//:scripts/sim_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:Makefile",
+        "//include:probe_headers",
+        "//src/parser:parser.y",
+        "//src/runtime:probe_sources",
+        "//tests/concurrency:sim_drivers",
+        "//tools:families.tsv",
+        "//tests/sim:sources",
+    ],
+    needs_compiler = False,
+    needs_cc = True,
+    tags = ["nosan"],
+)

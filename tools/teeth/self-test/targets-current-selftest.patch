@@ -1,0 +1,11 @@
+--- a/tests/probes/targets_current.sh
++++ b/tests/probes/targets_current.sh
+@@ -57,7 +57,7 @@
+     }
+ 
+     check "one renamed target in generated.bzl" \
+-        "sed -i 's/baremod_reject_probe/baremod_reject_probe_EDITED/' $TARGET"
++        "sed -i 's/baremod_reject_probe/baremod_reject_probe/' $TARGET"
+     check "one deleted line from generated.bzl" \
+         "sed -i '\$d' $TARGET"
+     check "a generator that exits non-zero" \

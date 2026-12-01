@@ -1,0 +1,11 @@
+--- a/scripts/runtime_seam_probe.sh
++++ b/scripts/runtime_seam_probe.sh
+@@ -7,7 +7,7 @@
+ ROOT="${RUNTIME_SEAM_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+ FILES="src/runtime/concurrency.c src/runtime/channels.c src/runtime/sync.c"
+ # C23 thread_local and GNU __thread are the other two spellings of a TLS slot.
+-PATTERN='pthread_|_Thread_local|\bthread_local\b|\b__thread\b'
++PATTERN='pthreadX_|_Thread_local|\bthread_local\b|\b__thread\b'
+ 
+ # Prints offending lines. Exit 0 = none, 1 = hits, 2 = TOOL FAILURE (a
+ # scanned file is missing, or grep itself failed). No pipe: a pipe would hide

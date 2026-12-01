@@ -4,7 +4,8 @@ name: nightly
 # findings SARIF to code scanning under its own category.
 #
 # WHAT IT RUNS. `verify-nightly` is VERIFY_ALL_DEPS minus ONE gate. That is
-# everything in `verify-core` (the PR lane) plus:
+# everything in `verify-core` (the PR lane, with its Bazel half
+# `verify-core-bazel`, which this target also runs) plus:
 #   - repro-build-probe and podman-image-probe (podman reproducible build)
 # and, inside verify-core already, the sanitizer gates (obj-header-tsan,
 # far-transport-asan) and the analyser lanes (analyzer-lanes-probe,

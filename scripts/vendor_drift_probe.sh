@@ -38,7 +38,9 @@
 set -u
 export LC_ALL=C
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then repo="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; fi
 
 run_probe() {
     python3 -I - "${VENDOR_ROOT:-$repo}" "$(python3 -I "$repo/tools/goo_reserved.py" "$repo/src/lexer/token.c" | tr '\n' ' ')" <<'PYEOF'

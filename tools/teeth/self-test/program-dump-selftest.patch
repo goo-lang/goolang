@@ -1,0 +1,11 @@
+--- a/scripts/program_dump_probe.sh
++++ b/scripts/program_dump_probe.sh
+@@ -112,7 +112,7 @@
+     GOO_DUMP_SELFTEST=badkind "$GOO" --emit-ast-json -o /dev/null "$f" > "$tmp/5" 2> "$tmp/err5"
+     rc=$?
+     if [ "$rc" -lt 128 ]; then echo "program-dump-probe --self-test: FAIL (badkind exited $rc, not an abort)"; exit 1; fi
+-    grep -q "program-dump: unsupported AST node kind" "$tmp/err5" || { echo "program-dump-probe --self-test: FAIL (badkind did not name the kind on stderr)"; exit 1; }
++    grep -q "program-dump: unsupported AST node kindX" "$tmp/err5" || { echo "program-dump-probe --self-test: FAIL (badkind did not name the kind on stderr)"; exit 1; }
+     rm -rf "$tmp"
+     echo "program-dump-probe --self-test: PASS (nonce breaks determinism, missing pos is refused, missing type id is refused, badkind aborts with a synthetic out-of-range kind)"
+     exit 0

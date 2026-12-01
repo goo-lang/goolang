@@ -113,6 +113,34 @@ jobs:
           BAZEL_EXTRA: --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/verify_probe_teeth.sh
 
+      # The self-tests of the two scripts below. They need no Bazel and run
+      # in no other gate, so they would rot unseen.
+      - name: Self-test the family runner and the no-skip probe
+        run: |
+          ./tools/family_parity.sh --self-test
+          ./tools/no_skip_bazel_probe.sh --self-test
+
+      # The red controls of the self-test family (tools/teeth/self-test). Each
+      # one must turn its own Bazel target red and leave the family's other
+      # targets green, or a target could pass while asserting nothing. This
+      # replaces the Make half of the parity run, which ends with the Make
+      # recipes. plain bazel and FP_BAZEL_FLAGS: tools/bazel_local.sh adds
+      # --config=local, which is not this job's config.
+      - name: Prove the red controls of the self-test family
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh self-test --bazel-only
+
+      # Two self-test gates that once skipped without valgrind run as Bazel
+      # targets now. With valgrind off the test PATH, each must FAIL, and the
+      # control with valgrind on the PATH must pass.
+      - name: Prove a missing valgrind fails the Bazel self-tests
+        env:
+          BAZEL: bazel
+          BAZEL_EXTRA: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/no_skip_bazel_probe.sh
+
   # NOT a required check. It runs the measured set under --config=hermetic
   # (.bazelrc), where the sandbox mounts only /usr, /bin, /lib64 and
   # /etc/alternatives, so a test cannot reach an undeclared workspace file

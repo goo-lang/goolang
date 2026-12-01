@@ -8,6 +8,10 @@ exports_files(["Makefile"])
 # the parent can no longer name.
 exports_files(glob(["scripts/*.sh"]))
 
+# The python helpers that the self-test gates call. A self-test target names the
+# ones it reads in `data`, so a missing one fails under --config=hermetic.
+exports_files(glob(["scripts/*.py"]))
+
 # Task 14 needs whole-directory reads as sh_test data.
 #
 # THERE IS NO //:c_sources, and there cannot be one from here. A glob does not
@@ -48,4 +52,40 @@ filegroup(
     name = "grammar_tripwire_script",
     srcs = ["scripts/grammar-tripwire.sh"],
     visibility = ["//visibility:public"],
+)
+
+# The Bazel half of `make verify-core` (spec 6.3). Its tests are the targets of
+# the gates whose row in tools/families.tsv has a bazel_target AND a red_control
+# (ruling R2). `make verify-core` runs this suite, then VERIFY_MAKE_DEPS, so a
+# gate is in exactly one half. tools/verify_core_split_probe.sh checks that the
+# two lists agree.
+#
+# THE SUITE IS NEVER EMPTY. A test_suite with no `tests` holds every non-manual
+# test of its package, and this package has none, so `bazel test //:verify_core`
+# of an empty suite exits 4 ("no test targets"). Add a target here in the same
+# commit that gives its row a bazel_target.
+test_suite(
+    name = "verify_core",
+    tests = [
+        "//tests/probes:alloc_doors_selftest",
+        "//tests/probes:arc_daemon_blocks_selftest",
+        "//tests/probes:arc_uaf_selftest",
+        "//tests/probes:assert_corpus_selftest",
+        "//tests/probes:ast_free_leak_selftest",
+        "//tests/probes:deadlock_poll_selftest",
+        "//tests/probes:diag_format_selftest",
+        "//tests/probes:diagnostics_drift_selftest",
+        "//tests/probes:false_deadlock_selftest",
+        "//tests/probes:fpga_equiv_selftest",
+        "//tests/probes:frontend_diff_selftest",
+        "//tests/probes:golden_selftest",
+        "//tests/probes:link_flags_selftest",
+        "//tests/probes:program_dump_selftest",
+        "//tests/probes:runtime_seam_selftest",
+        "//tests/probes:sim_false_deadlock_selftest",
+        "//tests/probes:superset_selftest",
+        "//tests/probes:targets_current_selftest",
+        "//tests/probes:vendor_drift_selftest",
+        "//tools:host_fingerprint_gate",
+    ],
 )

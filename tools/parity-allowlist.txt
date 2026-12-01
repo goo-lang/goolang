@@ -9,3 +9,4 @@
 # stay in their own CI workflow rather than moving to Bazel.
 test-golden-poison no Bazel test sets GOO_ARC_POISON=1; golden_bazel runs the golden suite without poison
 symlink-escape-lint runs a nested bazel query, which contends on the output-base lock inside a Bazel sandbox
+verify-core-split-probe runs a nested bazel query, which contends on the output-base lock inside a Bazel sandbox

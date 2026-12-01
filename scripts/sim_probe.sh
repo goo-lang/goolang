@@ -114,6 +114,7 @@ cd "$ROOT" || exit 2
 ulimit -c 0
 
 CC_=gcc
+SIM_MAKE_CC=""   # set by --self-test when the caller chose a compiler
 SCHED_SRC="src/runtime/concurrency.c"
 SIM_LIB="build/libgoo_runtime_sim.a"
 SIM_MAIN_OBJ="build/sim/sim_main.o"
@@ -332,7 +333,13 @@ per_seed_ms() { awk -v ns="$WALL_NS" -v n="$1" 'BEGIN { printf "%.3f", ns / n / 
 
 # $1 program name, $2 log file, $3 a scratch dir to remove on failure ("" for none).
 build_program() {
-    if ! make -s "build/sim/$1" >"$2" 2>&1; then
+    # CC goes on the command line only when the caller chose one (--cc, or
+    # CC_PROBE under Bazel: SIM_MAKE_CC). A command-line CC overrides the
+    # MAKEFLAGS of `make CC=gcc-14 sim-false-deadlock-probe`, and CI's bare gcc
+    # rejects -std=c23. With none chosen, MAKEFLAGS still reaches this make.
+    local -a cc_arg=()
+    [ -z "$SIM_MAKE_CC" ] || cc_arg=("CC=$SIM_MAKE_CC")
+    if ! make -s "${cc_arg[@]}" "build/sim/$1" >"$2" 2>&1; then
         sed 's/^/    /' "$2"
         [ -n "${3:-}" ] && rm -rf "$3"
         tool_failure "make build/sim/$1 failed"
@@ -529,10 +536,13 @@ self_test() {
 case "$1" in
     --self-test)
         shift
-        SELF_CC=gcc
+        # CC_PROBE is the host compiler a Bazel target names (the runner's
+        # default gcc rejects -std=c23, so CI sets gcc-14). --cc wins.
+        SELF_CC="${CC_PROBE:-gcc}"
+        SIM_MAKE_CC="${CC_PROBE:-}"
         while [ $# -gt 0 ]; do
             case "$1" in
-                --cc) [ -n "${2:-}" ] || tool_failure "--cc needs a compiler command"; SELF_CC="$2"; shift 2 ;;
+                --cc) [ -n "${2:-}" ] || tool_failure "--cc needs a compiler command"; SELF_CC="$2"; SIM_MAKE_CC="$2"; shift 2 ;;
                 *) tool_failure "unknown --self-test argument '$1'" ;;
             esac
         done
