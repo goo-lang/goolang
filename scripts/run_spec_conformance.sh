@@ -297,6 +297,9 @@ self_test() {
     cp "$ag/res/c_bad.goo.res" "$ag/c.res.bak"; printf '0 1\n' > "$ag/res/c_bad.goo.res"
     ag_run "reject row that compiles" 1 "DRIFT c_bad"
     cp "$ag/c.res.bak" "$ag/res/c_bad.goo.res"
+    cp "$ag/res/c_bad.goo.res" "$ag/c.res.bak"; printf 'garbage\n' > "$ag/res/c_bad.goo.res"
+    ag_run "malformed result file" 1 "DRIFT c_bad (malformed result file"
+    cp "$ag/c.res.bak" "$ag/res/c_bad.goo.res"
     cp "$ag/res/a.goo.bin" "$ag/a.bin.bak"; printf '#!/bin/sh\necho changed\n' > "$ag/res/a.goo.bin"
     ag_run "output mismatch" 1 "DRIFT a (output mismatch)"
     cp "$ag/a.bin.bak" "$ag/res/a.goo.bin"
@@ -433,6 +436,12 @@ while IFS=$'\t' read -r id mode status chapter note; do
             echo "DRIFT $id (result file missing)"; drift=$((drift+1)); continue
         fi
         read -r crc made < "$res"
+        # A corrupt first line must not reach the integer tests below: the
+        # shell would print an error and a reject row would pass by accident.
+        if ! [[ "$crc" =~ ^[0-9]+$ && "$made" =~ ^[0-9]+$ ]]; then
+            echo "DRIFT $id (malformed result file: first line is not two integers)"
+            drift=$((drift+1)); continue
+        fi
         sed -n 2p "$res" > "$OUT/$id.cerr"
         if [ "$made" = 1 ]; then cp "$RESDIR/$id.goo.bin" "$bin" && chmod +x "$bin"; fi
     else
