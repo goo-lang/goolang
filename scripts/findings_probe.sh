@@ -82,21 +82,50 @@
 #                          defaults as scripts/analyzer_lanes_probe.sh; passed
 #                          through to it so both scripts agree on paths even
 #                          when overridden.
+#
+# FROM BAZEL DATA (task 4 of the 2026-11-28 stage 2 plan). Under Bazel the
+# three lanes are build actions (tools/analysis.bzl), and
+# //tests/probes:findings_probe runs `findings_probe.sh --from-data`. Step 1
+# is then `analyzer_lanes_probe.sh --from-data`, which FAILS when a lane
+# output is missing (the stale-SARIF rule in its Bazel form), and step 3 is
+# not needed: the clang-tidy action writes SARIF. The merge reads the files
+# that ANALYSIS_GCC_SARIF, ANALYSIS_TIDY_SARIF and ANALYSIS_CPPCHECK_FILES
+# name (see analyzer_lanes_probe.sh). SARIF_SOURCE_MAP tells
+# tools/sarif_merge.py where the runfiles hold a file that is not at its
+# repository path. The outputs go to $TEST_UNDECLARED_OUTPUTS_DIR (or
+# $TEST_TMPDIR), never to build/, so a candidate baseline is in the test's
+# outputs.zip. `--from-data --update-baseline` writes a baseline from the
+# Bazel lanes; run it outside Bazel, with the three lists set.
 set -euo pipefail
 
 PROBE="findings-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel the test binary is a link named after the target, in the test's
+# own package, so "$0/.." is not the repository: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 cd "$REPO_ROOT"
 
-FINDINGS_SARIF="${FINDINGS_SARIF:-$REPO_ROOT/build/findings.sarif}"
+FROM_DATA=0
+case " $* " in
+	*" --from-data "*) FROM_DATA=1 ;;
+esac
+OUT_ROOT="$REPO_ROOT/build"
+if [ "$FROM_DATA" = 1 ] && [ -n "${TEST_UNDECLARED_OUTPUTS_DIR:-${TEST_TMPDIR:-}}" ]; then
+	OUT_ROOT="${TEST_UNDECLARED_OUTPUTS_DIR:-$TEST_TMPDIR}"
+fi
+
+FINDINGS_SARIF="${FINDINGS_SARIF:-$OUT_ROOT/findings.sarif}"
 FINDINGS_BASELINE="${FINDINGS_BASELINE:-$REPO_ROOT/scripts/findings-baseline}"
 FINDINGS_SUPPRESSIONS="${FINDINGS_SUPPRESSIONS:-$REPO_ROOT/docs/misra/findings-suppressions.tsv}"
 export SARIF_GCC_DIR="${SARIF_GCC_DIR:-$REPO_ROOT/build/sarif/gcc}"
 export SARIF_TIDY_DIR="${SARIF_TIDY_DIR:-$REPO_ROOT/build/sarif/clang-tidy}"
 export SARIF_CPPCHECK_DIR="${SARIF_CPPCHECK_DIR:-$REPO_ROOT/build/sarif/cppcheck}"
-SARIF_PROBES_DIR="${SARIF_PROBES_DIR:-$REPO_ROOT/build/sarif/probes}"
+SARIF_PROBES_DIR="${SARIF_PROBES_DIR:-$OUT_ROOT/sarif/probes}"
 PTHREAD_BASELINE="${PTHREAD_BASELINE:-$REPO_ROOT/scripts/pthread-return-baseline.txt}"
-GATE_LOG="${GATE_LOG:-$REPO_ROOT/build/sarif/probes/gate-log.txt}"
+GATE_LOG="${GATE_LOG:-$SARIF_PROBES_DIR/gate-log.txt}"
 
 if ! command -v python3 >/dev/null 2>&1; then
 	echo "$PROBE: FAIL (python3 is required)" >&2
@@ -506,17 +535,30 @@ PYEOF
 fi
 
 MODE=gate
-case "${1:-}" in
-	--update-baseline) MODE=update ;;
-	"")                ;;
-	*) echo "usage: $0 [--update-baseline|--self-test|--check-only]" >&2; exit 2 ;;
-esac
+for arg in "$@"; do
+	case "$arg" in
+		--update-baseline) MODE=update ;;
+		--from-data)       ;;
+		*) echo "usage: $0 [--from-data] [--update-baseline] | --self-test | --check-only" >&2; exit 2 ;;
+	esac
+done
 
 # --- the real pipeline -----------------------------------------------------
 mkdir -p "$SARIF_PROBES_DIR"
 : >"$GATE_LOG"
 
-if [ "${FINDINGS_RUN_LANES:-0}" != "1" ]; then
+if [ "$FROM_DATA" = 1 ]; then
+	# Step 1, Bazel form: every lane output is present and well formed, and
+	# the cppcheck verdict is green. A failure here is no data for the gate.
+	if ! bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" --from-data; then
+		echo "$PROBE: FAIL (the analyser lane outputs in Bazel data are missing or red; see above)" >&2
+		exit 1
+	fi
+	cppcheck_sarif=""
+	for f in ${ANALYSIS_CPPCHECK_FILES:-}; do
+		case "$f" in */cppcheck.sarif) cppcheck_sarif="$f" ;; esac
+	done
+elif [ "${FINDINGS_RUN_LANES:-0}" != "1" ]; then
 	# Step 1: use the lanes' SARIF only when it is the SARIF of THIS tree. A
 	# lane failure leaves no stamp, so it reaches here as "missing".
 	lanes_db="${COMPILE_COMMANDS_OUT:-$REPO_ROOT/build/compile_commands.json}"
@@ -536,7 +578,9 @@ fi
 # brackets only the two calls whose exit status must be read without
 # `set -e` tearing the script down first.
 set +e
-if [ "${FINDINGS_RUN_LANES:-0}" = "1" ]; then
+if [ "$FROM_DATA" = 1 ]; then
+	lanes_note="not run here (Bazel actions; their outputs were checked)"
+elif [ "${FINDINGS_RUN_LANES:-0}" = "1" ]; then
 	bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" 2>&1 | tee "$GATE_LOG"
 	lanes_note="exited ${PIPESTATUS[0]}"
 else
@@ -548,9 +592,15 @@ set -e
 echo "$PROBE: analyzer-lanes-probe $lanes_note, pthread-return-probe exited $pthread_rc" \
 	"(a nonzero exit here becomes a goo/gate-failed finding below, not an abort)"
 
-CLANG_TIDY_VERSION="$(clang-tidy --version | sed -n 's/.*LLVM version[[:space:]]*//p')"
-python3 "$REPO_ROOT/tools/clang_tidy_to_sarif.py" \
-	--out "$SARIF_TIDY_DIR/clang-tidy.sarif" --version "$CLANG_TIDY_VERSION" "$SARIF_TIDY_DIR"
+if [ "$FROM_DATA" = 1 ]; then
+	# shellcheck disable=SC2206 # space-separated runfiles paths, no spaces in them
+	lane_inputs=(${ANALYSIS_GCC_SARIF:-} ${ANALYSIS_TIDY_SARIF:-} "$cppcheck_sarif")
+else
+	CLANG_TIDY_VERSION="$(clang-tidy --version | sed -n 's/.*LLVM version[[:space:]]*//p')"
+	python3 "$REPO_ROOT/tools/clang_tidy_to_sarif.py" \
+		--out "$SARIF_TIDY_DIR/clang-tidy.sarif" --version "$CLANG_TIDY_VERSION" "$SARIF_TIDY_DIR"
+	lane_inputs=("$SARIF_GCC_DIR" "$SARIF_TIDY_DIR" "$SARIF_CPPCHECK_DIR")
+fi
 
 python3 "$REPO_ROOT/tools/probe_verdicts_to_sarif.py" pthread-baseline "$PTHREAD_BASELINE" \
 	--out "$SARIF_PROBES_DIR/pthread-return.sarif"
@@ -558,7 +608,7 @@ python3 "$REPO_ROOT/tools/probe_verdicts_to_sarif.py" gate-log "$GATE_LOG" \
 	--out "$SARIF_PROBES_DIR/gate-verdicts.sarif"
 
 python3 "$REPO_ROOT/tools/sarif_merge.py" --out "$FINDINGS_SARIF" --validate \
-	"$SARIF_GCC_DIR" "$SARIF_TIDY_DIR" "$SARIF_CPPCHECK_DIR" "$SARIF_PROBES_DIR"
+	"${lane_inputs[@]}" "$SARIF_PROBES_DIR"
 
 # Task 18: mark the suppressed results for GitHub, then validate and check the
 # upload limits on the file that the upload step reads.

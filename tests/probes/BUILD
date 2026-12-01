@@ -557,3 +557,79 @@ goo_script_probe(
     needs_cc = True,
     tags = ["nosan"],
 )
+
+# The analyser lanes as Bazel actions (Task 4 of the stage 2 plan). The lanes
+# are build actions of //tools/analysis (tools/analysis.bzl): one gcc
+# -fanalyzer and one clang-tidy action per C file, and one cppcheck action.
+# These two gates read the lane outputs from `data` and run no lane, so a
+# change to one file re-runs one action per per-file lane, the cppcheck
+# action, and these two tests.
+#
+# MANUAL until part B of the task: the Bazel CI job has no cppcheck yet, and
+# its /usr/bin/gcc (gcc 13) rejects -std=c23, so `bazel test //...` there
+# cannot build the lanes. Part B adds the install and
+# --//tools/analysis:gcc=/usr/bin/gcc-14, then drops the tag.
+_ANALYSIS_DATA = [
+    "//tools/analysis:all_sarif",
+    "//tools/analysis:cppcheck_aux",
+    "//:scripts/analyzer_lanes_probe.sh",
+]
+
+_ANALYSIS_ENV = {
+    "ANALYSIS_GCC_SARIF": "$(rootpaths //tools/analysis:gcc_analyzer_sarif)",
+    "ANALYSIS_TIDY_SARIF": "$(rootpaths //tools/analysis:clang_tidy_sarif)",
+    "ANALYSIS_CPPCHECK_FILES": "$(rootpaths //tools/analysis:cppcheck_aux)",
+}
+
+goo_script_probe(
+    name = "analyzer_lanes_probe",
+    script = "//:scripts/analyzer_lanes_probe.sh",
+    args = ["--from-data"],
+    data = _ANALYSIS_DATA + [
+        "//tools/analysis:clang_tidy_sarif",
+        "//tools/analysis:gcc_analyzer_sarif",
+    ],
+    env = _ANALYSIS_ENV,
+    needs_compiler = False,
+    size = "small",
+    tags = ["manual"],
+)
+
+# The checks of --from-data on synthetic files: no lane, no tool but python3.
+goo_script_probe(
+    name = "analyzer_lanes_from_data_selftest",
+    script = "//:scripts/analyzer_lanes_probe.sh",
+    args = ["--self-test-from-data"],
+    needs_compiler = False,
+    size = "small",
+    tags = ["manual"],
+)
+
+# SARIF_SOURCE_MAP (tools/sarif_merge.py, mapped_source): an external
+# repository's file is at ../<repo>/ in the runfiles, and the generated
+# parser, which the lanes name by its Make path, is the staged copy that the
+# cppcheck action wrote.
+goo_script_probe(
+    name = "findings_probe",
+    script = "//:scripts/findings_probe.sh",
+    args = ["--from-data"],
+    data = _ANALYSIS_DATA + SRC_PROBE_SOURCES + [
+        "//tools/analysis:analysed_inputs",
+        # The bison #line directives send findings in the generated parser
+        # to the grammar.
+        "//src/parser:parser.y",
+        "//tools/analysis:clang_tidy_sarif",
+        "//tools/analysis:gcc_analyzer_sarif",
+        "//include:probe_headers",
+        "//:findings_probe_files",
+        "//:scripts/pthread_return_probe.sh",
+        "//tools:findings_gate.py",
+        "//tools:probe_verdicts_to_sarif.py",
+        "//tools:pthread_return_count.py",
+        "//tools:sarif_merge.py",
+    ],
+    env = dict(_ANALYSIS_ENV, SARIF_SOURCE_MAP = "external/=../:src/parser/parser.tab=tools/analysis/cppcheck/make_paths/src/parser/parser.tab"),
+    needs_compiler = False,
+    size = "medium",
+    tags = ["manual"],
+)
