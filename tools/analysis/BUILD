@@ -56,21 +56,24 @@ goo_cppcheck_project(
 filegroup(
     name = "gcc_analyzer_sarif",
     srcs = [":per_file_sarif"],
-    output_group = "gcc_analyzer_sarif",    tags = ["manual"],
+    output_group = "gcc_analyzer_sarif",
+    tags = ["manual"],
     visibility = ["//visibility:public"],
 )
 
 filegroup(
     name = "clang_tidy_sarif",
     srcs = [":per_file_sarif"],
-    output_group = "clang_tidy_sarif",    tags = ["manual"],
+    output_group = "clang_tidy_sarif",
+    tags = ["manual"],
     visibility = ["//visibility:public"],
 )
 
 filegroup(
     name = "cppcheck_sarif",
     srcs = [":cppcheck"],
-    output_group = "cppcheck_sarif",    tags = ["manual"],
+    output_group = "cppcheck_sarif",
+    tags = ["manual"],
     visibility = ["//visibility:public"],
 )
 
