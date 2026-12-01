@@ -233,7 +233,7 @@ def _corpus_results_impl(ctx):
     by_path = {f.short_path: f for f in ctx.files.srcs}
     suffix = ctx.attr.suffix
     prefix = ctx.attr.strip_prefix
-    inputs_common = (ctx.files.extra_inputs + [ctx.file.compiler, ctx.file.archive, ctx.file.script])
+    inputs_common = ctx.files.extra_inputs + [ctx.file.compiler, ctx.file.archive, ctx.file.script]
     outputs = []
     for path in sorted(by_path):
         if not path.endswith(suffix):
@@ -260,7 +260,7 @@ def _corpus_results_impl(ctx):
         ctx.actions.run(
             executable = ctx.file.script,
             arguments = ctx.attr.tool_args + [by_path[path].path] + [rel] + [o.path for o in outs],
-            inputs = depset([by_path[path]] + sidecars, transitive = [depset(inputs_common)]),
+            inputs = [by_path[path]] + sidecars + inputs_common,
             outputs = outs,
             env = {
                 "COMPILER": ctx.file.compiler.path,
