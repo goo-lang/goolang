@@ -482,6 +482,16 @@ if [ "${1:-}" = "--self-test-from-data" ]; then
 	expect entries red "the cppcheck summary has entries=3, the database 2"
 	mk_case "$W/results"; sed -i 's/results=2/results=5/' "$W/results/cpp/cppcheck-summary.txt"
 	expect results red "the cppcheck summary has results=5"
+	# The converter of the cppcheck 2.13 lane (Ubuntu 24.04, CI) names a file
+	# by its absolute path in the stage of symbolic links that the Bazel
+	# action runs in. Its own self-test holds that case, and no other gate ran it.
+	if env -i PATH=/usr/bin:/bin python3 "$REPO_ROOT/tools/cppcheck_xml_to_sarif.py" --self-test >"$W/xml.out" 2>&1; then
+		echo "    ok: cppcheck_xml_to_sarif.py --self-test"
+	else
+		echo "$SELF: FAIL (cppcheck_xml_to_sarif.py --self-test)"
+		sed 's/^/        /' "$W/xml.out"
+		fail=1
+	fi
 	if [ "$fail" -ne 0 ]; then
 		exit 1
 	fi

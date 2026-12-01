@@ -601,6 +601,7 @@ goo_script_probe(
     name = "analyzer_lanes_from_data_selftest",
     script = "//:scripts/analyzer_lanes_probe.sh",
     args = ["--self-test-from-data"],
+    data = ["//tools:cppcheck_xml_to_sarif.py"],
     needs_compiler = False,
     size = "small",
 )

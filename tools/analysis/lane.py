@@ -170,6 +170,14 @@ def stage(inputs, gen_map, root):
     return staged
 
 
+def leak_context(text, root):
+    """The first line of `text` that names `root`, for the error message."""
+    for line in text.splitlines():
+        if root in line:
+            return line.strip()[:400]
+    return "(no line)"
+
+
 def normalise_gcc_sarif(doc, root):
     """Replace the run-specific values of a gcc SARIF log with fixed ones."""
     root_uri = "file://" + root.rstrip("/") + "/"
@@ -183,7 +191,7 @@ def normalise_gcc_sarif(doc, root):
                 base["uri"] = FIXED_ROOT + base["uri"][len(root_uri):]
     text = json.dumps(doc, indent=1, sort_keys=True)
     if root in text:
-        die("the gcc SARIF still holds the stage path %s" % root)
+        die("the gcc SARIF still holds the stage path %s, for example: %s" % (root, leak_context(text, root)))
     return text
 
 
@@ -268,7 +276,7 @@ def lane_cppcheck(a, root, staged):
     with open(sarif, encoding="utf-8") as f:
         text = f.read()
     if root in text:
-        die("the cppcheck SARIF holds the stage path %s" % root)
+        die("the cppcheck SARIF holds the stage path %s, for example: %s" % (root, leak_context(text, root)))
     with open(os.path.join(out_dir, "cppcheck.sarif"), "w", encoding="utf-8") as f:
         f.write(text)
     log = os.path.join(work, "cppcheck-run.log")
