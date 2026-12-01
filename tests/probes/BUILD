@@ -499,7 +499,8 @@ goo_script_probe(
         "//goostd:files",
         "//tests/arc_uaf:fixtures",
     ],
-    env = {"CC": "/usr/bin/gcc"},
+    needs_compiler = True,
+    needs_cc = True,
     tags = ["nosan"],
 )
 

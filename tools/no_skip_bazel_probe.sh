@@ -184,9 +184,11 @@ BAZEL="${BAZEL:-$ROOT/tools/bazel_local.sh}"
 # shellcheck disable=SC2206
 targets=(${NSB_TARGETS:-$DEFAULT_TARGETS})
 
-# The directories live under the workspace: a sandbox may hide /tmp, and the
-# test must be able to follow the PATH it is given.
-W="$(mktemp -d "$ROOT/build.no-skip-bazel.XXXXXX")" || { echo "$PROBE: TOOL FAILURE mktemp" >&2; exit 2; }
+# The directories live under build/ in the workspace: a sandbox may hide /tmp,
+# the test must be able to follow the PATH it is given, and git and Bazel both
+# ignore build/ (a killed run leaves the directory behind).
+mkdir -p "$ROOT/build" || { echo "$PROBE: TOOL FAILURE mkdir build" >&2; exit 2; }
+W="$(mktemp -d "$ROOT/build/no-skip-bazel.XXXXXX")" || { echo "$PROBE: TOOL FAILURE mktemp" >&2; exit 2; }
 trap 'rm -rf "$W"' EXIT
 
 echo "=== $PROBE: each Bazel target must FAIL when $TOOL is missing ==="

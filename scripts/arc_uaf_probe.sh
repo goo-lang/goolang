@@ -30,9 +30,13 @@
 
 set -uo pipefail
 
-# Under Bazel the test runs in the runfiles tree, which is no git work tree:
-# the working directory is the root then.
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"
+# Under Bazel the test runs in the runfiles tree. TEST_SRCDIR comes first: a
+# runfiles tree inside a git work tree would make git name the real tree.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+    ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"
+fi
 cd "$ROOT" || exit 2
 
 # COMPILER names the compiler a Bazel sh_test built; bin/goo is the Make path.
@@ -135,7 +139,7 @@ self_test() {
     # Own PATH: a tool appearing or vanishing on the machine must not flip
     # the verdict.
     export PATH=/usr/local/bin:/usr/bin:/bin
-    local cc="${CC:-cc}"
+    local cc="${CC:-${CC_PROBE:-cc}}"
     cat > "$SCRATCH/bad.c" <<'C'
 #include <stdio.h>
 #include <stdlib.h>

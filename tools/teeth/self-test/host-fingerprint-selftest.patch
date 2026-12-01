@@ -9,3 +9,16 @@
          echo "FAIL: --list does not show 'valgrind MISSING'" >&2
          status=1
      fi
+diff --git a/tools/bazel_local_test.sh b/tools/bazel_local_test.sh
+index c781b92e..c57bd308 100755
+--- a/tools/bazel_local_test.sh
++++ b/tools/bazel_local_test.sh
+@@ -52,7 +52,7 @@ with_bazel
+ run_wrapper -- test //foo:bar
+ [ "$rc" -eq 0 ] || fail "plain call exits $rc: $out"
+ expect_arg "BAZEL_ARGS: test --config=local" "command first, then config"
+-expect_arg "--action_env=GOO_HOST_FP=" "action_env"
++expect_arg "--action_env=GOO_HOST_FPX=" "action_env"
+ expect_arg "--test_env=GOO_HOST_FP=" "test_env"
+ expect_arg "//foo:bar" "target passthrough"
+ expect_no_arg "--repo_env=CC=" "no CC set"
