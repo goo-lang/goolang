@@ -1,0 +1,11 @@
+diff --git a/examples/alias_import_probe.goo b/examples/alias_import_probe.goo
+index b951e4af..4bbf1a72 100644
+--- a/examples/alias_import_probe.goo
++++ b/examples/alias_import_probe.goo
+@@ -74,3 +74,6 @@ func main() {
+ 
+ 	f.Println(os.Getenv("GOO_ALIAS_PROBE_UNSET_VAR_X123") == "")
+ }
++
++/* RED CONTROL of program-dump-probe (tools/teeth/whole-corpus-run). */
++func teethBroken( {

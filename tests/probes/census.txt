@@ -195,7 +195,6 @@ script nil-deref-probe
 script no-skip-probe
 script podman-image-probe
 script probe-teeth-probe
-script program-dump-probe
 script proof-cache-shell-probe
 script pthread-return-probe
 script release-package-probe
@@ -205,7 +204,6 @@ script sim-false-deadlock-probe
 script spin-bootstrap-probe
 script spin-deadlock-model-probe
 script string-literal-header-probe
-script superset-probe
 script vendor-drift-probe
 script warning-count-probe
 script workflow-targets-probe

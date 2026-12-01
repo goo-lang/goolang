@@ -1,0 +1,11 @@
+diff --git a/third_party/go-test-corpus/go1.27.4/helloworld.go b/third_party/go-test-corpus/go1.27.4/helloworld.go
+index 06851d13..506ca843 100644
+--- a/third_party/go-test-corpus/go1.27.4/helloworld.go
++++ b/third_party/go-test-corpus/go1.27.4/helloworld.go
+@@ -11,3 +11,6 @@ package main
+ func main() {
+ 	print("hello, world\n")
+ }
++
++// RED CONTROL of superset-probe (tools/teeth/whole-corpus-run).
++func teethBroken( {

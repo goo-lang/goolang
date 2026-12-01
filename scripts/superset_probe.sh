@@ -3,7 +3,7 @@
 #
 # Measures how much of the pinned Go test corpus bin/goo accepts at three levels:
 #   L1 parse      bin/goo --emit-ast-json P exits 0
-#   L2 compile    bin/goo -o <tmp>/x P exits 0                  (20 s timeout)
+#   L2 compile    bin/goo -o <tmp>/x P exits 0                  (120 s timeout, SUPERSET_BUILD_TIMEOUT)
 #   L3 behaviour  binary exits 0, stdin /dev/null, stdout equals P.out when
 #                 that file exists                              (10 s timeout)
 # Ratchet files tests/superset/pass-L{1,2,3}.txt list the programs that passed.
@@ -14,6 +14,16 @@
 # the first diagnostic line of stderr (L1, L2) or by the kind of failure (L3).
 # It does not read or write the ratchet files.
 # Env (used by --self-test): SUPERSET_CORPUS, SUPERSET_RATCHET_DIR, GOO_BIN.
+#
+# Bazel splits the check in two (tools/goo_probe.bzl, goo_corpus_results):
+#   --build-one P REL RES BIN   L1 and L2 of ONE program, as a build action.
+#       RES gets "REL l1 l2" and BIN the compiled program (empty when L2 fails).
+#       It exits 0 whatever the verdict. L3 stays out of the action: it RUNS
+#       the program, and a run depends on timing.
+#   --aggregate DIR             read DIR/<rel>.res and DIR/<rel>.bin for every
+#       program of the corpus, run L3 here, and make every check of the plain
+#       check: the ratchet comparison and the non-empty L1 rule. A missing
+#       result is a FAIL that names the program. No result at all is exit 2.
 set -u
 
 # Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
@@ -26,6 +36,31 @@ export GOOROOT="$ROOT"
 CORPUS=${SUPERSET_CORPUS:-$ROOT/third_party/go-test-corpus/go1.27.4}
 RATCHET=${SUPERSET_RATCHET_DIR:-$ROOT/tests/superset}
 GOO=${GOO_BIN:-$ROOT/bin/goo}
+# The compile limit is a guard against a hang, not a verdict: turing.go takes
+# about 31 s to compile (a compiler defect), so 20 s made it a permanent
+# timeout. A timeout in --build-one fails the action (ruling R16, R17).
+LIMIT=${SUPERSET_BUILD_TIMEOUT:-120}
+# Programs that the compiler does not finish compiling (a defect, not a slow
+# run), one per line: "<path under the corpus> <reason>". A listed program gets
+# the short limit below, and a timeout is its FAIL result, because the hang is
+# deterministic and a 120 s wait on each run would cost memory and time for
+# nothing (ruling R19). Every other program keeps the long limit, and a timeout
+# there fails the action (ruling R16). The aggregate refuses a listed program
+# that is in pass-L2 or pass-L3: when the compiler is fixed, take the line out.
+HANG_LIST=${SUPERSET_HANG_LIST:-$RATCHET/known-hang.txt}
+HANG_LIMIT=${SUPERSET_HANG_TIMEOUT:-20}
+
+# hang_names: the programs of the known-hang list, one per line.
+hang_names() {
+  [ -f "$HANG_LIST" ] || return 0
+  sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' -e 's/[[:space:]].*//' "$HANG_LIST"
+}
+
+# is_hang REL: exit 0 when REL is on the known-hang list.
+is_hang() { hang_names | grep -qxF -- "$1"; }
+
+# limit_for REL: the compile limit of one program, in seconds.
+limit_for() { if is_hang "$1"; then echo "$HANG_LIMIT"; else echo "$LIMIT"; fi; }
 export LC_ALL=C
 
 # triage_group ERRFILE RC: the group of one failing compile. The first stderr line that
@@ -62,22 +97,84 @@ triage_group() {
   else printf 'exit %s (no diagnostic)' "$2"; fi
 }
 
+# The three steps of one program, shared by --one, --build-one and --run3 so
+# that the action and the Make path cannot disagree on a verdict.
+# l1_compile LIM P: parse to JSON. Exit status is the compiler's (124: timeout).
+l1_compile() { timeout "$1" "$GOO" --emit-ast-json "$2" >/dev/null 2>&1; }
+# l2_compile LIM P PROG: build to PROG. Status 0 only when PROG is non-empty.
+l2_compile() {
+  local rc
+  timeout "$1" "$GOO" -o "$3" "$2" >/dev/null 2>&1; rc=$?
+  if [ "$rc" -eq 0 ] && [ ! -s "$3" ]; then return 1; fi
+  return "$rc"
+}
+# l3_run W P: run W/prog in W and compare with the .out of P. Status 0 = pass.
+# The group silences the shell's "Floating point exception" job message.
+l3_run() {
+  local out="${2%.go}.out"
+  { (cd "$1" && timeout 10 ./prog </dev/null >"$1/stdout" 2>/dev/null); } 2>/dev/null || return 1
+  [ ! -f "$out" ] || cmp -s "$1/stdout" "$out"
+}
+
+# --build-one P REL RES BIN: the Bazel action. See the header.
+if [ "${1:-}" = "--build-one" ]; then
+  [ $# -eq 5 ] || { echo "usage: $0 --build-one P REL RES BIN" >&2; exit 2; }
+  p=$2 rel=$3 res=$4 bin=$5
+  l1=0 l2=0
+  w=$(mktemp -d "${TMPDIR:-/tmp}/superset.XXXXXX") || exit 2
+  # A timeout is not a verdict. Bazel does not cache a failed action, so a
+  # slow runner is tried again, and a cached FAIL result cannot pin a
+  # timeout (ruling R16). The message names the fixture and the limit.
+  lim=$(limit_for "$rel"); hang=0; is_hang "$rel" && hang=1
+  l1_compile "$lim" "$p"; rc=$?
+  if [ "$rc" -eq 124 ] && [ "$hang" -eq 0 ]; then
+    echo "superset-probe --build-one: $rel timed out at L1 (limit $lim s)" >&2
+    rm -rf "$w"; exit 1
+  fi
+  if [ "$rc" -eq 0 ]; then l1=1; fi
+  : >"$bin"
+  l2_compile "$lim" "$p" "$w/prog"; rc=$?
+  if [ "$rc" -eq 124 ] && [ "$hang" -eq 0 ]; then
+    echo "superset-probe --build-one: $rel timed out at L2 (limit $lim s)" >&2
+    rm -rf "$w"; exit 1
+  fi
+  if [ "$rc" -eq 0 ]; then
+    l2=1
+    cp "$w/prog" "$bin"
+  fi
+  rm -rf "$w"
+  echo "$rel $l1 $l2" >"$res"
+  exit 0
+fi
+
+# --run3 DIR P: print "<rel> <l1> <l2> <l3>" for one program, from its result
+# in DIR. Runs inside xargs, with the timeout of --one.
+if [ "${1:-}" = "--run3" ]; then
+  dir=$2 p=$3
+  rel=${p#"$CORPUS"/}
+  read -r _ l1 l2 <"$dir/$rel.res"
+  l3=0
+  if [ "$l2" = 1 ]; then
+    w=$(mktemp -d "${TMPDIR:-/tmp}/superset.XXXXXX") || exit 2
+    cp "$dir/$rel.bin" "$w/prog" && chmod +x "$w/prog"
+    if l3_run "$w" "$p"; then l3=1; fi
+    rm -rf "$w"
+  fi
+  echo "$rel $l1 $l2 $l3"
+  exit 0
+fi
+
 # --one P: print "<rel> <l1> <l2> <l3>" for one program. Runs inside xargs.
 if [ "${1:-}" = "--one" ]; then
   p=$2
   rel=${p#"$CORPUS"/}
   l1=0 l2=0 l3=0
+  lim=$(limit_for "$rel")
   w=$(mktemp -d "${TMPDIR:-/tmp}/superset.XXXXXX") || exit 2
-  if timeout 20 "$GOO" --emit-ast-json "$p" >/dev/null 2>&1; then
-    l1=1
-  fi
-  if timeout 20 "$GOO" -o "$w/prog" "$p" >/dev/null 2>&1; then
+  if l1_compile "$lim" "$p"; then l1=1; fi
+  if l2_compile "$lim" "$p" "$w/prog"; then
     l2=1
-    out="${p%.go}.out"
-    # The group silences the shell's "Floating point exception" job message.
-    if { (cd "$w" && timeout 10 ./prog </dev/null >"$w/stdout" 2>/dev/null); } 2>/dev/null; then
-      if [ ! -f "$out" ] || cmp -s "$w/stdout" "$out"; then l3=1; fi
-    fi
+    if l3_run "$w" "$p"; then l3=1; fi
   fi
   rm -rf "$w"
   echo "$rel $l1 $l2 $l3"
@@ -91,10 +188,11 @@ if [ "${1:-}" = "--triage-one" ]; then
   rel=${p#"$CORPUS"/}
   w=$(mktemp -d "${TMPDIR:-/tmp}/superset.XXXXXX") || exit 2
   group=""
+  lim=$(limit_for "$rel")
   if [ "$lvl" = 1 ]; then
-    timeout 20 "$GOO" --emit-ast-json "$p" >/dev/null 2>"$w/err"; rc=$?
+    timeout "$lim" "$GOO" --emit-ast-json "$p" >/dev/null 2>"$w/err"; rc=$?
   else
-    timeout 20 "$GOO" -o "$w/prog" "$p" >/dev/null 2>"$w/err"; rc=$?
+    timeout "$lim" "$GOO" -o "$w/prog" "$p" >/dev/null 2>"$w/err"; rc=$?
   fi
   if [ "$lvl" = 3 ] && [ "$rc" -eq 0 ]; then
     out="${p%.go}.out"
@@ -144,10 +242,65 @@ run_all() {
 # level_list N: paths that pass level N (1-3), sorted.
 level_list() { awk -v c=$(( $1 + 1 )) '$c == 1 { print $1 }' "$RES" | LC_ALL=C sort; }
 
-do_check() {
-  run_all || return 1
+# aggregate_all DIR: fill $RES from the results in DIR, and run L3 for each
+# program that compiled. Exit 2 for no result at all, 1 for a missing or
+# malformed one.
+aggregate_all() {
+  dir=$1
+  if [ ! -d "$CORPUS" ]; then
+    echo "superset-probe: FAIL (corpus folder missing: $CORPUS)"; return 1
+  fi
+  if [ -z "$(find -L "$dir" -name '*.res' -print -quit 2>/dev/null)" ]; then
+    echo "superset-probe: no result files under $dir" >&2; return 2
+  fi
+  RES=$(mktemp "${TMPDIR:-/tmp}/superset-res.XXXXXX") || return 2
+  find "$CORPUS" -name '*.go' | LC_ALL=C sort >"$RES.list"
+  if [ ! -s "$RES.list" ]; then
+    echo "superset-probe: FAIL (corpus holds no .go file: $CORPUS)"; return 1
+  fi
+  bad=0
+  while IFS= read -r p; do
+    rel=${p#"$CORPUS"/}
+    if [ ! -s "$dir/$rel.res" ]; then
+      echo "superset-probe: FAIL ($rel: result file missing)"; bad=1; continue
+    fi
+    if ! grep -Eq '^[^ ]+ [01] [01]$' "$dir/$rel.res"; then
+      echo "superset-probe: FAIL ($rel: malformed result file)"; bad=1; continue
+    fi
+    if awk '$3 == 1 { f = 1 } END { exit !f }' "$dir/$rel.res" && [ ! -s "$dir/$rel.bin" ]; then
+      echo "superset-probe: FAIL ($rel: compiled program missing)"; bad=1
+    fi
+  done <"$RES.list"
+  if [ "$bad" -ne 0 ]; then rm -f "$RES.list"; return 1; fi
+  export CORPUS GOOROOT
+  xargs -P "$(nproc)" -n 1 -a "$RES.list" "${BASH_SOURCE[0]}" --run3 "$dir" | LC_ALL=C sort >"$RES"
+  want=$(wc -l <"$RES.list")
+  got=$(wc -l <"$RES")
+  rm -f "$RES.list"
+  if [ "$got" -ne "$want" ] || [ "$got" -eq 0 ]; then
+    echo "superset-probe: FAIL (result list has $got lines for $want programs)"; return 1
+  fi
+  return 0
+}
+
+# check_ratchet: compare the results in $RES with the ratchet files. The plain
+# check and the Bazel aggregate share it, so they cannot disagree.
+check_ratchet() {
   total=$(wc -l <"$RES")
   fail=0
+  # A known-hang program must exist, and it must not be in pass-L2 or pass-L3.
+  # It may be in pass-L1: the hang is in the compile (L2), not the parse.
+  while IFS= read -r h; do
+    [ -n "$h" ] || continue
+    if [ ! -e "$CORPUS/$h" ]; then
+      echo "superset-probe: FAIL (known-hang: $h is not in the corpus)"; fail=1
+    fi
+    for n in 2 3; do
+      if [ -f "$RATCHET/pass-L$n.txt" ] && grep -qxF -- "$h" "$RATCHET/pass-L$n.txt"; then
+        echo "superset-probe: FAIL (known-hang: $h is listed and is in pass-L$n.txt)"; fail=1
+      fi
+    done
+  done < <(hang_names)
   declare -a counts
   for n in 1 2 3; do
     cur=$(mktemp "${TMPDIR:-/tmp}/superset-cur.XXXXXX")
@@ -175,6 +328,16 @@ do_check() {
   rm -f "$RES"
   [ "$fail" -eq 0 ] || return 1
   echo "superset-probe: PASS (L1 ${counts[1]}/$total, L2 ${counts[2]}/$total, L3 ${counts[3]}/$total of the go1.27.4 run corpus)"
+}
+
+do_check() {
+  run_all || return 1
+  check_ratchet
+}
+
+do_aggregate() {
+  aggregate_all "$1" || return $?
+  check_ratchet
 }
 
 do_update() {
@@ -222,11 +385,12 @@ do_selftest() {
   # program reaches L2 (PR 419, 2026-12-01).
   run() { env -i PATH="$PATH" HOME="${HOME:-/}" TMPDIR="$T" ${GOO_RUNTIME:+GOO_RUNTIME="$GOO_RUNTIME"} \
           ${ASAN_OPTIONS:+ASAN_OPTIONS="$ASAN_OPTIONS"} SUPERSET_CORPUS="${C:-$T/c}" \
-          SUPERSET_RATCHET_DIR="${R:-$T/r}" GOO_BIN="${G:-$GOO}" bash "$ROOT/scripts/superset_probe.sh" "$@"; }
+          SUPERSET_RATCHET_DIR="${R:-$T/r}" GOO_BIN="${G:-$GOO}" ${SUPERSET_BUILD_TIMEOUT:+SUPERSET_BUILD_TIMEOUT="$SUPERSET_BUILD_TIMEOUT"} ${SUPERSET_HANG_LIST:+SUPERSET_HANG_LIST="$SUPERSET_HANG_LIST"} ${SUPERSET_HANG_TIMEOUT:+SUPERSET_HANG_TIMEOUT="$SUPERSET_HANG_TIMEOUT"} bash "$ROOT/scripts/superset_probe.sh" "$@"; }
   bad=0
   expect() { # name want_rc pattern output rc
     if [ "$2" = 0 ] && [ "$5" -ne 0 ]; then echo "superset-selftest: FAIL ($1: rc=$5, want 0)"; bad=1; return; fi
     if [ "$2" != 0 ] && [ "$5" -eq 0 ]; then echo "superset-selftest: FAIL ($1: rc=0, want red)"; bad=1; return; fi
+    if [ "$2" = 2 ] && [ "$5" -ne 2 ]; then echo "superset-selftest: FAIL ($1: rc=$5, want exactly 2)"; bad=1; return; fi
     if [ -n "$3" ] && ! grep -qF -- "$3" <<<"$4"; then echo "superset-selftest: FAIL ($1: output lacks '$3'): $4"; bad=1; return; fi
     echo "superset-selftest: ok ($1)"
   }
@@ -236,6 +400,62 @@ do_selftest() {
   grep -qx 'good.go' "$T/r/pass-L3.txt" || { echo "superset-selftest: FAIL (good.go missing from L3 control)"; bad=1; }
   grep -qx 'out.go' "$T/r/pass-L3.txt" || { echo "superset-selftest: FAIL (out.go missing from L3 control)"; bad=1; }
   o=$(run); rc=$?; expect "control check green" 0 "superset-probe: PASS (L1 2/3, L2 2/3, L3 2/3" "$o" $rc
+  # (e) the aggregate mode of the Bazel test: results come from --build-one,
+  # so the action and the aggregator are proved against each other.
+  mkdir -p "$T/res"
+  for g in good out bad; do
+    run --build-one "$T/c/$g.go" "$g.go" "$T/res/$g.go.res" "$T/res/$g.go.bin"; rc=$?
+    [ "$rc" -eq 0 ] || { echo "superset-selftest: FAIL (--build-one $g.go: rc=$rc, want 0 whatever the verdict)"; bad=1; }
+  done
+  [ "$(cat "$T/res/bad.go.res")" = "bad.go 0 0" ] || { echo "superset-selftest: FAIL (build-one result of bad.go: $(cat "$T/res/bad.go.res"))"; bad=1; }
+  o=$(run --aggregate "$T/res"); rc=$?; expect "aggregate control green" 0 "superset-probe: PASS (L1 2/3, L2 2/3, L3 2/3" "$o" $rc
+  # (e1) a result that says a ratcheted program failed is red and names it.
+  cp "$T/res/good.go.res" "$T/good.res.bak"; echo "good.go 0 0" >"$T/res/good.go.res"
+  o=$(run --aggregate "$T/res"); rc=$?; expect "aggregate failing result red" 1 "FAIL (L1: good.go no longer passes)" "$o" $rc
+  cp "$T/good.res.bak" "$T/res/good.go.res"
+  # (e2) a ratchet regression is red: the ratchet lists a program that never passed.
+  cp "$T/r/pass-L1.txt" "$T/r1.bak"; echo bad.go >>"$T/r/pass-L1.txt"; LC_ALL=C sort -o "$T/r/pass-L1.txt" "$T/r/pass-L1.txt"
+  o=$(run --aggregate "$T/res"); rc=$?; expect "aggregate ratchet regression red" 1 "FAIL (L1: bad.go no longer passes)" "$o" $rc
+  cp "$T/r1.bak" "$T/r/pass-L1.txt"
+  # (e3) one result file missing is red and names the program.
+  mv "$T/res/out.go.res" "$T/out.res.bak"
+  o=$(run --aggregate "$T/res"); rc=$?; expect "aggregate missing result red" 1 "FAIL (out.go: result file missing)" "$o" $rc
+  mv "$T/out.res.bak" "$T/res/out.go.res"
+  # (e4) a compiled program that is gone is red and names the program.
+  : >"$T/res/out.go.bin"
+  o=$(run --aggregate "$T/res"); rc=$?; expect "aggregate missing binary red" 1 "FAIL (out.go: compiled program missing)" "$o" $rc
+  run --build-one "$T/c/out.go" out.go "$T/res/out.go.res" "$T/res/out.go.bin"
+  # (e4b) R16: a timeout in a build action is a failed action, not a result.
+  # A fake compiler that sleeps, and a 1 s limit: the action exits non-zero,
+  # names the fixture and the limit, and writes no result file.
+  slow=$T/slowgoo; printf '#!/bin/sh\nsleep 5\n' >"$slow"; chmod +x "$slow"
+  rm -f "$T/res/slow.go.res"
+  o=$(G="$slow" SUPERSET_BUILD_TIMEOUT=1 run --build-one "$T/c/good.go" slow.go "$T/res/slow.go.res" "$T/res/slow.go.bin" 2>&1); rc=$?
+  expect "build-one timeout red" 1 "slow.go timed out at L1 (limit 1 s)" "$o" $rc
+  [ ! -e "$T/res/slow.go.res" ] || { echo "superset-selftest: FAIL (a timeout left a cached result file)"; bad=1; }
+  # (e4c) R19: a listed program that hangs is a FAIL result, not a failed
+  # action, and it is cut at the short limit while others keep the long one.
+  printf 'good.go hangs in the fake compiler\n' >"$T/hang.txt"
+  rm -f "$T/res/slow.go.res"
+  o=$(G="$slow" SUPERSET_HANG_LIST="$T/hang.txt" SUPERSET_HANG_TIMEOUT=1 SUPERSET_BUILD_TIMEOUT=100 run --build-one "$T/c/good.go" good.go "$T/res/hang.go.res" "$T/res/hang.go.bin" 2>&1); rc=$?
+  expect "listed hang exits 0" 0 "" "$o" $rc
+  [ "$(cat "$T/res/hang.go.res" 2>/dev/null)" = "good.go 0 0" ] || { echo "superset-selftest: FAIL (a listed hang left result: $(cat "$T/res/hang.go.res" 2>/dev/null))"; bad=1; }
+  # An unlisted program keeps R16 with the same environment.
+  o=$(G="$slow" SUPERSET_HANG_LIST="$T/hang.txt" SUPERSET_HANG_TIMEOUT=1 SUPERSET_BUILD_TIMEOUT=2 run --build-one "$T/c/out.go" out.go "$T/res/x.res" "$T/res/x.bin" 2>&1); rc=$?
+  expect "unlisted still red" 1 "out.go timed out at L1 (limit 2 s)" "$o" $rc
+  # A listed program that is in a pass list is red and named.
+  o=$(SUPERSET_HANG_LIST="$T/hang.txt" run --aggregate "$T/res" 2>&1); rc=$?
+  expect "listed in a pass list red" 1 "FAIL (known-hang: good.go is listed and is in pass-L2.txt)" "$o" $rc
+  # A listed program that is not in the corpus is red and named.
+  printf 'gone.go stale entry\n' >"$T/hang2.txt"
+  o=$(SUPERSET_HANG_LIST="$T/hang2.txt" run --aggregate "$T/res" 2>&1); rc=$?
+  expect "listed but absent red" 1 "FAIL (known-hang: gone.go is not in the corpus)" "$o" $rc
+  # (e5) L3 runs in the aggregate: a different expected output is red at L3 only.
+  printf 'different\n' >"$T/c/out.out"
+  o=$(run --aggregate "$T/res"); rc=$?; expect "aggregate L3 red" 1 "FAIL (L3: out.go no longer passes)" "$o" $rc
+  printf 'hi\n' >"$T/c/out.out"
+  # (e6) no result file at all is exit 2, never a green run.
+  mkdir -p "$T/nores"; o=$(run --aggregate "$T/nores" 2>&1); rc=$?; expect "aggregate zero results exit 2" 2 "no result files" "$o" $rc
   # (b1) L1: ratchet lists a program with a syntax error.
   cp "$T/r/pass-L1.txt" "$T/r1.bak"; echo bad.go >>"$T/r/pass-L1.txt"; LC_ALL=C sort -o "$T/r/pass-L1.txt" "$T/r/pass-L1.txt"
   o=$(run); rc=$?; expect "L1 red" 1 "FAIL (L1: bad.go no longer passes)" "$o" $rc
@@ -305,7 +525,8 @@ FAKE
 case "${1:-}" in
   "")          do_check ;;
   --update)    do_update ;;
+  --aggregate) [ $# -eq 2 ] || { echo "usage: $0 --aggregate DIR" >&2; exit 2; }; do_aggregate "$2" ;;
   --self-test) do_selftest ;;
   --triage)    shift; do_triage "$@" ;;
-  *) echo "usage: $0 [--update | --self-test | --triage [--level 1|2|3] [--top N]]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--update | --self-test | --aggregate DIR | --triage [--level 1|2|3] [--top N]]" >&2; exit 2 ;;
 esac
