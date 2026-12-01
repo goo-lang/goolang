@@ -1,0 +1,120 @@
+name: llvm-repack
+
+# Makes the trimmed LLVM archive (tools/llvm/README.md) from the sha256-pinned
+# upstream archive. It runs by hand only. The archive is always kept as a
+# workflow artifact. It becomes a release asset only when `publish` is true.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the archive as a release asset (never overwrites one)"
+        type: boolean
+        default: false
+
+# Default token is read-only. Only the publish job asks for a write.
+permissions:
+  contents: read
+
+jobs:
+  repack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      release_tag: ${{ steps.repack.outputs.release_tag }}
+      asset: ${{ steps.repack.outputs.asset }}
+      txz_sha256: ${{ steps.repack.outputs.txz_sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The upstream URL and sha256 are read from MODULE.bazel, so the
+      # pin has one source. repack.sh refuses a file with another sha256.
+      - name: download the upstream archive
+        run: |
+          url=$(sed -n 's/^[[:space:]]*urls = {"linux-x86_64": *\["\([^"]*\)".*/\1/p' MODULE.bazel | head -n1)
+          [ -n "$url" ] || { echo "::error::no linux-x86_64 url in MODULE.bazel"; exit 1; }
+          echo "upstream: $url"
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/upstream.tar.xz" "$url"
+
+      - name: repack
+        id: repack
+        run: |
+          # The output goes into the workspace, so the artifact step keeps the
+          # file even when the check against expected.sha256 fails.
+          mkdir out
+          rc=0
+          # No pipe: the exit status of repack.sh must be the status that is read.
+          tools/llvm/repack.sh --upstream "$RUNNER_TEMP/upstream.tar.xz" --out out >out/repack.log 2>&1 || rc=$?
+          cat out/repack.log
+          [ "$rc" -eq 0 ] || exit "$rc"
+          {
+            echo "release_tag=$(sed -n 's/^release_tag=//p' out/repack.log)"
+            echo "asset=$(basename "$(sed -n 's/^out_file=//p' out/repack.log)")"
+            echo "txz_sha256=$(sed -n 's/^txz_sha256=//p' out/repack.log)"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: llvm-trimmed
+          path: |
+            out/LLVM-*-goo*.tar.xz
+            out/repack.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish:
+    needs: repack
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.repack.outputs.release_tag }}
+      ASSET: ${{ needs.repack.outputs.asset }}
+      TXZ_SHA256: ${{ needs.repack.outputs.txz_sha256 }}
+    steps:
+      # The artifact holds the file and the log at its root (the common
+      # directory out/ of the upload paths is dropped).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: llvm-trimmed
+
+      - name: check the built file
+        run: |
+          got=$(sha256sum "$ASSET" | cut -d' ' -f1)
+          [ "$got" = "$TXZ_SHA256" ] || { echo "::error::artifact sha256 $got differs from the build output $TXZ_SHA256"; exit 1; }
+
+      # An asset is never overwritten: a published sha256 is pinned by
+      # MODULE.bazel, so a second asset under the same name would break every
+      # build. If the release exists, the asset must be the same file.
+      - name: publish
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          rc=0
+          view=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' 2>&1) || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            case "$view" in
+              *"release not found"*) ;;
+              *) echo "::error::gh release view failed: $view"; exit 1 ;;
+            esac
+            gh release create "$TAG" "$ASSET" --repo "$REPO" --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --notes "Trimmed LLVM archive (tools/llvm/README.md). txz_sha256: $TXZ_SHA256"
+            echo "published $ASSET to $TAG"
+            exit 0
+          fi
+          if ! printf '%s\n' "$view" | grep -qxF "$ASSET"; then
+            echo "::error::release $TAG exists and has no asset $ASSET. Refusing to add one by hand."
+            exit 1
+          fi
+          mkdir existing
+          gh release download "$TAG" --repo "$REPO" --pattern "$ASSET" --dir existing
+          have=$(sha256sum "existing/$ASSET" | cut -d' ' -f1)
+          if [ "$have" != "$TXZ_SHA256" ]; then
+            echo "::error::release $TAG holds $ASSET with sha256 $have. This build made $TXZ_SHA256. The asset is not overwritten."
+            exit 1
+          fi
+          echo "release $TAG already holds the same asset ($have)"
