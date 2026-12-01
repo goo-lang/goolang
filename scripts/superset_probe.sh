@@ -97,6 +97,25 @@ triage_group() {
   else printf 'exit %s (no diagnostic)' "$2"; fi
 }
 
+# The three steps of one program, shared by --one, --build-one and --run3 so
+# that the action and the Make path cannot disagree on a verdict.
+# l1_compile LIM P: parse to JSON. Exit status is the compiler's (124: timeout).
+l1_compile() { timeout "$1" "$GOO" --emit-ast-json "$2" >/dev/null 2>&1; }
+# l2_compile LIM P PROG: build to PROG. Status 0 only when PROG is non-empty.
+l2_compile() {
+  local rc
+  timeout "$1" "$GOO" -o "$3" "$2" >/dev/null 2>&1; rc=$?
+  if [ "$rc" -eq 0 ] && [ ! -s "$3" ]; then return 1; fi
+  return "$rc"
+}
+# l3_run W P: run W/prog in W and compare with the .out of P. Status 0 = pass.
+# The group silences the shell's "Floating point exception" job message.
+l3_run() {
+  local out="${2%.go}.out"
+  { (cd "$1" && timeout 10 ./prog </dev/null >"$1/stdout" 2>/dev/null); } 2>/dev/null || return 1
+  [ ! -f "$out" ] || cmp -s "$1/stdout" "$out"
+}
+
 # --build-one P REL RES BIN: the Bazel action. See the header.
 if [ "${1:-}" = "--build-one" ]; then
   [ $# -eq 5 ] || { echo "usage: $0 --build-one P REL RES BIN" >&2; exit 2; }
@@ -107,19 +126,19 @@ if [ "${1:-}" = "--build-one" ]; then
   # slow runner is tried again, and a cached FAIL result cannot pin a
   # timeout (ruling R16). The message names the fixture and the limit.
   lim=$(limit_for "$rel"); hang=0; is_hang "$rel" && hang=1
-  timeout "$lim" "$GOO" --emit-ast-json "$p" >/dev/null 2>&1; rc=$?
+  l1_compile "$lim" "$p"; rc=$?
   if [ "$rc" -eq 124 ] && [ "$hang" -eq 0 ]; then
     echo "superset-probe --build-one: $rel timed out at L1 (limit $lim s)" >&2
     rm -rf "$w"; exit 1
   fi
   if [ "$rc" -eq 0 ]; then l1=1; fi
   : >"$bin"
-  timeout "$lim" "$GOO" -o "$w/prog" "$p" >/dev/null 2>&1; rc=$?
+  l2_compile "$lim" "$p" "$w/prog"; rc=$?
   if [ "$rc" -eq 124 ] && [ "$hang" -eq 0 ]; then
     echo "superset-probe --build-one: $rel timed out at L2 (limit $lim s)" >&2
     rm -rf "$w"; exit 1
   fi
-  if [ "$rc" -eq 0 ] && [ -s "$w/prog" ]; then
+  if [ "$rc" -eq 0 ]; then
     l2=1
     cp "$w/prog" "$bin"
   fi
@@ -138,10 +157,7 @@ if [ "${1:-}" = "--run3" ]; then
   if [ "$l2" = 1 ]; then
     w=$(mktemp -d "${TMPDIR:-/tmp}/superset.XXXXXX") || exit 2
     cp "$dir/$rel.bin" "$w/prog" && chmod +x "$w/prog"
-    out="${p%.go}.out"
-    if { (cd "$w" && timeout 10 ./prog </dev/null >"$w/stdout" 2>/dev/null); } 2>/dev/null; then
-      if [ ! -f "$out" ] || cmp -s "$w/stdout" "$out"; then l3=1; fi
-    fi
+    if l3_run "$w" "$p"; then l3=1; fi
     rm -rf "$w"
   fi
   echo "$rel $l1 $l2 $l3"
@@ -155,16 +171,10 @@ if [ "${1:-}" = "--one" ]; then
   l1=0 l2=0 l3=0
   lim=$(limit_for "$rel")
   w=$(mktemp -d "${TMPDIR:-/tmp}/superset.XXXXXX") || exit 2
-  if timeout "$lim" "$GOO" --emit-ast-json "$p" >/dev/null 2>&1; then
-    l1=1
-  fi
-  if timeout "$lim" "$GOO" -o "$w/prog" "$p" >/dev/null 2>&1; then
+  if l1_compile "$lim" "$p"; then l1=1; fi
+  if l2_compile "$lim" "$p" "$w/prog"; then
     l2=1
-    out="${p%.go}.out"
-    # The group silences the shell's "Floating point exception" job message.
-    if { (cd "$w" && timeout 10 ./prog </dev/null >"$w/stdout" 2>/dev/null); } 2>/dev/null; then
-      if [ ! -f "$out" ] || cmp -s "$w/stdout" "$out"; then l3=1; fi
-    fi
+    if l3_run "$w" "$p"; then l3=1; fi
   fi
   rm -rf "$w"
   echo "$rel $l1 $l2 $l3"
