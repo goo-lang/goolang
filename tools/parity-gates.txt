@@ -211,9 +211,11 @@ sim-sched-test
 slice-expr-bounds-probe
 slice-write-bounds-probe
 smoke-stdlib
+smoke-stdlib-selftest
 source-drift-probe
 source-drift-selftest
 spec-conformance
+spec-conformance-selftest
 spin-bootstrap-probe
 spin-deadlock-model-probe
 spmd-bench-probe

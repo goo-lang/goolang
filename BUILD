@@ -16,6 +16,9 @@ exports_files(glob(["scripts/*.py"]))
 # result of a run. tests/superset has no BUILD of its own.
 exports_files(glob(["tests/superset/*.txt"]))
 
+# The doc that spec-conformance checks against its manifest.
+exports_files(["docs/GO_SPEC_CONFORMANCE.md"])
+
 # Task 14 needs whole-directory reads as sh_test data.
 #
 # THERE IS NO //:c_sources, and there cannot be one from here. A glob does not
@@ -124,9 +127,15 @@ test_suite(
         "//tests/probes:frontend_diff_selftest",
         "//tests/probes:golden_selftest",
         "//tests/probes:link_flags_selftest",
+        "//tests/probes:program_dump_probe",
         "//tests/probes:program_dump_selftest",
         "//tests/probes:runtime_seam_selftest",
         "//tests/probes:sim_false_deadlock_selftest",
+        "//tests/probes:smoke_stdlib",
+        "//tests/probes:smoke_stdlib_selftest",
+        "//tests/probes:spec_conformance",
+        "//tests/probes:spec_conformance_selftest",
+        "//tests/probes:superset_probe",
         "//tests/probes:superset_selftest",
         "//tests/probes:targets_current_selftest",
         "//tests/probes:vendor_drift_selftest",

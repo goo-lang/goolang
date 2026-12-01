@@ -707,6 +707,8 @@ goo_script_probe(
 goo_corpus_results(
     name = "superset_results",
     srcs = ["//third_party/go-test-corpus:programs"],
+    # The known-hang list changes the limit of a listed program (ruling R19).
+    extra_inputs = ["//:tests/superset/known-hang.txt"],
     out_suffixes = [
         ".res",
         ".bin",
@@ -730,10 +732,94 @@ goo_script_probe(
         "//:tests/superset/pass-L1.txt",
         "//:tests/superset/pass-L2.txt",
         "//:tests/superset/pass-L3.txt",
+        "//:tests/superset/known-hang.txt",
         "//third_party/go-test-corpus:files",
     ],
     needs_compiler = False,
+    # Not `nosan`: measured 2026-12-01, the slowest compile of the corpus
+    # (turing.go, 31 s plain) takes 33 s with the ASan compiler, under the
+    # 60 s bar and the 120 s action limit (SUPERSET_BUILD_TIMEOUT).
     # The L3 phase runs 10 s-limited programs on every core (xargs -P nproc),
     # so a second test in parallel could push one over its limit.
     tags = ["exclusive"],
+)
+
+# spec-conformance. The compile of each run and reject row is an action. The
+# program RUNS, and the `goo test` row, stay in the test: a run depends on
+# timing (the TSV marks it "timeout 10 s per fixture").
+goo_corpus_results(
+    name = "spec_results",
+    srcs = ["//tests/spec:goo"],
+    extra_inputs = ["//tests/spec:dirs"],
+    out_suffixes = [
+        ".res",
+        ".bin",
+    ],
+    script = "//:scripts/run_spec_conformance.sh",
+    strip_prefix = "tests/spec/",
+    suffix = ".goo",
+    tool_args = ["--build-one"],
+)
+
+goo_script_probe(
+    name = "spec_conformance",
+    size = "small",
+    script = "//:scripts/run_spec_conformance.sh",
+    args = [
+        "--aggregate",
+        "tests/probes/spec_results",
+    ],
+    data = [
+        ":spec_results",
+        "//:docs/GO_SPEC_CONFORMANCE.md",
+        "//tests/spec:all",
+    ],
+)
+
+# The self-test of the aggregating script. It is not a row of the table, so
+# it runs under `bazel test //...` and not in //:verify_core.
+goo_script_probe(
+    name = "spec_conformance_selftest",
+    size = "small",
+    script = "//:scripts/run_spec_conformance.sh",
+    args = ["--self-test"],
+    data = [
+        "//:docs/GO_SPEC_CONFORMANCE.md",
+        "//tests/spec:all",
+    ],
+    needs_compiler = False,
+)
+
+# smoke-stdlib. The compile is the action. The run stays in the test.
+goo_corpus_results(
+    name = "smoke_stdlib_results",
+    srcs = ["//examples:stdlib_smoke.goo"],
+    out_suffixes = [
+        ".res",
+        ".bin",
+    ],
+    script = "//:scripts/smoke_stdlib.sh",
+    strip_prefix = "examples/",
+    suffix = ".goo",
+    tool_args = ["--build-one"],
+)
+
+goo_script_probe(
+    name = "smoke_stdlib",
+    size = "small",
+    script = "//:scripts/smoke_stdlib.sh",
+    args = [
+        "--aggregate",
+        "tests/probes/smoke_stdlib_results",
+    ],
+    data = [":smoke_stdlib_results"],
+    needs_compiler = False,
+)
+
+goo_script_probe(
+    name = "smoke_stdlib_selftest",
+    size = "small",
+    script = "//:scripts/smoke_stdlib.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
 )

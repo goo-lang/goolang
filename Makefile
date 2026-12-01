@@ -3642,6 +3642,8 @@ VERIFY_ALL_DEPS := \
     findings-probe-selftest \
     symlink-escape-lint \
     verify-core-split-probe \
+    spec-conformance-selftest \
+    smoke-stdlib-selftest \
     lane-count-probe \
     podman-image-probe
 
@@ -5690,6 +5692,16 @@ alloc-doors-probe:
 # fixture, and an abort-by-name on any kind the walker does not cover.
 program-dump-probe: $(COMPILER) $(RUNTIME_LIB)
 	@bash scripts/program_dump_probe.sh
+
+# The aggregating scripts of spec-conformance and smoke-stdlib, against a fake
+# compiler: a full set of passing results, a failing one, a missing one, no
+# result at all, and a timeout of a build action. They need no real compiler.
+.PHONY: spec-conformance-selftest smoke-stdlib-selftest
+spec-conformance-selftest:
+	@bash scripts/run_spec_conformance.sh --self-test
+
+smoke-stdlib-selftest:
+	@bash scripts/smoke_stdlib.sh --self-test
 
 
 # proof_cache_create() must not hand its argument to a shell. It used to build
