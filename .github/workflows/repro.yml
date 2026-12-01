@@ -59,6 +59,23 @@ jobs:
             echo "relevant=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The gate (scripts/podman_build.sh) mounts the host Bazel repository
+      # cache read-only into each container and refuses to run when that
+      # directory is absent. This step makes the cache. It restores the cache
+      # that the `bazel test //...` job of bazel.yml saves on a push to main,
+      # and it never saves. Same step as the `hermetic` job there, without a
+      # disk cache: a disk cache must not reach the gate.
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        if: steps.scope.outputs.relevant == 'true'
+        with:
+          bazelisk-cache: true
+          repository-cache: |
+            - MODULE.bazel
+            - MODULE.bazel.lock
+            - third_party/llvm/sysroot_lock.bzl
+          bazelrc: "common --repo_contents_cache="
+          cache-save: false
+
       - name: Tool versions
         if: steps.scope.outputs.relevant == 'true'
         run: podman --version
