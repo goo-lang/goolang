@@ -237,6 +237,7 @@ goo_script_probe(
 )
 goo_script_probe(
     name = "alloc_doors_selftest",
+    size = "small",
     script = "//:scripts/alloc_doors_probe.sh",
     args = ["--self-test"],
     data = SRC_PROBE_SOURCES,
@@ -300,6 +301,7 @@ goo_script_probe(
 )
 goo_script_probe(
     name = "ast_free_leak_selftest",
+    size = "small",
     script = "//:scripts/ast_free_leak_probe.sh",
     args = ["--self-test"],
     data = _AST_FREE_LEAK_DATA,
@@ -355,6 +357,7 @@ goo_script_probe(
 # Synthetic producers only; reads no repository file but itself.
 goo_script_probe(
     name = "frontend_diff_selftest",
+    size = "small",
     script = "//:scripts/frontend_diff.sh",
     args = ["--self-test"],
     needs_compiler = False,
@@ -363,6 +366,7 @@ goo_script_probe(
 # Copies three runtime files into a scratch tree and mutates the copies.
 goo_script_probe(
     name = "runtime_seam_selftest",
+    size = "small",
     script = "//:scripts/runtime_seam_probe.sh",
     args = ["--self-test"],
     data = ["//src/runtime:probe_sources"],
@@ -373,6 +377,7 @@ goo_script_probe(
 # Appends a fake row to a scratch copy of the extractor's output.
 goo_script_probe(
     name = "diagnostics_drift_selftest",
+    size = "small",
     script = "//:scripts/diagnostics_drift_probe.sh",
     args = ["--self-test"],
     data = [
@@ -385,6 +390,7 @@ goo_script_probe(
 # A stub compiler on a scratch directory: the real compiler is never run.
 goo_script_probe(
     name = "assert_corpus_selftest",
+    size = "small",
     script = "//:scripts/assert_corpus.sh",
     args = ["--self-test"],
     needs_compiler = False,
@@ -394,6 +400,7 @@ goo_script_probe(
 # still reads the lexer's reserved words from src/lexer/token.c.
 goo_script_probe(
     name = "vendor_drift_selftest",
+    size = "small",
     script = "//:scripts/vendor_drift_probe.sh",
     args = ["--self-test"],
     data = [
@@ -409,6 +416,7 @@ goo_script_probe(
 # files into scratch trees and runs the generator on each.
 goo_script_probe(
     name = "targets_current_selftest",
+    size = "small",
     script = "targets_current.sh",
     args = ["--self-test"],
     data = [
@@ -424,12 +432,14 @@ goo_script_probe(
 # Stub compilers around the real one: each injection must turn the probe red.
 goo_script_probe(
     name = "link_flags_selftest",
+    size = "small",
     script = "//:scripts/link_flags_probe.sh",
     args = ["--self-test"],
 )
 
 goo_script_probe(
     name = "program_dump_selftest",
+    size = "small",
     script = "//:scripts/program_dump_probe.sh",
     args = ["--self-test"],
     data = ["//:scripts/program_dump_check.py"],
@@ -437,18 +447,21 @@ goo_script_probe(
 
 goo_script_probe(
     name = "fpga_equiv_selftest",
+    size = "small",
     script = "//:scripts/fpga_equiv_probe.sh",
     args = ["--self-test"],
 )
 
 goo_script_probe(
     name = "golden_selftest",
+    size = "small",
     script = "//:scripts/run_golden.sh",
     args = ["--self-test"],
 )
 
 goo_script_probe(
     name = "diag_format_selftest",
+    size = "small",
     script = "//:scripts/diag_format_probe.sh",
     args = ["--self-test"],
     data = ["//tests/diag_format:fixtures"],
@@ -456,6 +469,7 @@ goo_script_probe(
 
 goo_script_probe(
     name = "superset_selftest",
+    size = "small",
     script = "//:scripts/superset_probe.sh",
     args = ["--self-test"],
     # The script defaults to bin/goo, which only the Make build produces.
@@ -466,6 +480,7 @@ goo_script_probe(
 # nothing from them (see arc_concat_operand_probe above).
 goo_script_probe(
     name = "arc_daemon_blocks_selftest",
+    size = "small",
     script = "//:scripts/arc_daemon_blocks_probe.sh",
     args = ["--self-test"],
     data = [
@@ -477,6 +492,7 @@ goo_script_probe(
 
 goo_script_probe(
     name = "arc_uaf_selftest",
+    size = "small",
     script = "//:scripts/arc_uaf_probe.sh",
     args = ["--self-test"],
     data = [
@@ -497,6 +513,7 @@ _RUNTIME_SELFTEST_DATA = [
 
 goo_script_probe(
     name = "deadlock_poll_selftest",
+    size = "small",
     script = "//:scripts/deadlock_poll_probe.sh",
     args = ["--self-test"],
     data = _RUNTIME_SELFTEST_DATA + ["//tests/concurrency:deadlock_poll_test.c"],
@@ -508,6 +525,7 @@ goo_script_probe(
 
 goo_script_probe(
     name = "false_deadlock_selftest",
+    size = "small",
     script = "//:scripts/false_deadlock_probe.sh",
     args = ["--self-test"],
     data = _RUNTIME_SELFTEST_DATA + ["//tests/concurrency:false_deadlock_test.c"],
@@ -522,6 +540,7 @@ goo_script_probe(
 # runfiles tree of this one test.
 goo_script_probe(
     name = "sim_false_deadlock_selftest",
+    size = "small",
     script = "//:scripts/sim_probe.sh",
     args = ["--self-test"],
     data = [

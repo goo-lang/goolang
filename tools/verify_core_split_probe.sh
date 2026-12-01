@@ -20,7 +20,8 @@
 #   VSP_CORE_DEPS       a file: VERIFY_CORE_DEPS, one gate for each line
 #   VSP_MAKE_DEPS       a file: VERIFY_MAKE_DEPS, one gate for each line
 #   VSP_SUITE_TESTS     a file: tests(//:verify_core), one label for each line
-#   BAZEL               the bazel command (default: bazel)
+#   VSP_MAKE_DB         a file: the output of `make -qp verify-core` (the self-test)
+#   BAZEL               the bazel command (default: bazel; the wrapper's flags break query)
 # Exit: 0 pass, 1 a violation, 2 the tool failed or a list is empty.
 set -uo pipefail
 
@@ -92,6 +93,32 @@ check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list
     return "$rc"
 }
 
+# check_recipe DB MAKE_LIST: the verify-core recipe runs BOTH halves. DB is the
+# output of `make -qp verify-core` (the database; no recipe runs). Without this
+# a merge could drop `verify-core-bazel` from the recipe and every list check
+# above would still pass.
+check_recipe() {
+    local db="$1" make_deps="$2" rc=0 line g
+    if [ ! -r "$db" ] || ! grep -q '^verify-core:' "$db"; then
+        echo "verify-core-split-probe: TOOL FAILURE the make database has no verify-core rule" >&2
+        return 2
+    fi
+    line="$(grep -E '^verify-core:[[:space:]]*[^=]*$' "$db" | head -1)"
+    for g in verify-core-bazel verify-core-make; do
+        printf '%s\n' "$line" | grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" ||
+            { echo "verify-core-split-probe: FAIL the verify-core recipe does not list $g"; rc=1; }
+    done
+    awk '/^verify-core-bazel:/ {f=1; next} f && /^$/ {exit} f' "$db" | grep -qF -- '//:verify_core' ||
+        { echo "verify-core-split-probe: FAIL the verify-core-bazel recipe does not run //:verify_core"; rc=1; }
+    line="$(grep -E '^verify-core-make:' "$db" | head -1)"
+    while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        printf '%s\n' "$line" | grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" ||
+            { echo "verify-core-split-probe: FAIL verify-core-make does not run $g"; rc=1; }
+    done <"$make_deps"
+    return "$rc"
+}
+
 # ---------------------------------------------------------------------------
 # --self-test: lists in a scratch directory. No make, no bazel, no machine state.
 # ---------------------------------------------------------------------------
@@ -157,6 +184,41 @@ self_test() {
     printf '//t:g1\n//t:g9\n' >"$S/suite"
     expect "a migrated gate that verify-core does not run -> FAIL" 1 'g9 is migrated in the table but is not a VERIFY_CORE_DEPS gate'
 
+    # The recipe check, on a fabricated make database.
+    db() {  # name: bazel-line  make-line  recipe-line
+        {
+            printf 'verify-core: GOO_PROBE_NO_SKIP = 1\n'
+            printf 'verify-core: %s\n' "$1"
+            printf 'verify-core-bazel:\n#  Phony target\n#  recipe to execute (from Makefile, line 1):\n%s\n\n' "$3"
+            printf 'verify-core-make: %s\n\n' "$2"
+        } >"$S/db"
+    }
+    expect_recipe() {  # name want_exit pattern
+        local out
+        out="$(check_recipe "$S/db" "$S/make" 2>&1)"
+        status=$?
+        if [ "$status" -ne "$2" ] || ! printf '%s\n' "$out" | grep -qE -- "$3"; then
+            echo "  CASE FAILED: $1 (exit $status, wanted $2, pattern /$3/)"
+            printf '%s\n' "$out" | sed 's/^/      /'
+            rc=1
+            return
+        fi
+        echo "  ok: $1"
+    }
+    world
+    db 'verify-core-bazel verify-core-make' 'g2 g3' '	@tools/bazel_local.sh test //:verify_core'
+    expect_recipe "a recipe with both halves -> PASS" 0 '^$'
+    db 'verify-core-make' 'g2 g3' '	@tools/bazel_local.sh test //:verify_core'
+    expect_recipe "a recipe without verify-core-bazel -> FAIL" 1 'does not list verify-core-bazel'
+    db 'verify-core-bazel' 'g2 g3' '	@tools/bazel_local.sh test //:verify_core'
+    expect_recipe "a recipe without verify-core-make -> FAIL" 1 'does not list verify-core-make'
+    db 'verify-core-bazel verify-core-make' 'g2 g3' '	@true'
+    expect_recipe "a bazel recipe that runs no suite -> FAIL" 1 'does not run //:verify_core'
+    db 'verify-core-bazel verify-core-make' 'g2' '	@tools/bazel_local.sh test //:verify_core'
+    expect_recipe "a make half that drops a gate -> FAIL" 1 'verify-core-make does not run g3'
+    : >"$S/db"
+    expect_recipe "an empty database -> exit 2" 2 'no verify-core rule'
+
     echo
     if [ "$rc" -eq 0 ]; then
         echo "verify-core-split-probe --self-test: TEETH CONFIRMED"
@@ -177,6 +239,10 @@ fi
 ROOT="$(cd "$HERE/.." && pwd)"
 cd "$ROOT" || exit 2
 FAMILIES_TSV="${FAMILIES_TSV:-$ROOT/tools/families.tsv}"
+# Plain bazel, not tools/bazel_local.sh: the wrapper adds --test_env and
+# --action_env, which `bazel query` rejects (measured 2026-12-01: "Unrecognized
+# option"). A query takes no build flags, so it needs no host fingerprint and
+# cannot start a second analysis or restart the server.
 BAZEL="${BAZEL:-bazel}"
 
 W="$(mktemp -d)"
@@ -220,3 +286,16 @@ else
 fi
 
 check_split "$FAMILIES_TSV" "$core" "$make_deps" "$suite"
+split_rc=$?
+if [ -n "${VSP_MAKE_DB:-}" ]; then
+    db="$VSP_MAKE_DB"
+else
+    # -q exits 1 when a target is out of date, so the status is not read. The
+    # content is: check_recipe fails on a database without the verify-core rule.
+    make -qp verify-core >"$W/db" 2>/dev/null
+    db="$W/db"
+fi
+check_recipe "$db" "$make_deps"
+recipe_rc=$?
+[ "$split_rc" -ge "$recipe_rc" ] && exit "$split_rc"
+exit "$recipe_rc"

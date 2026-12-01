@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # family_parity.sh: the verdict-parity check of one gate family (spec 6.3).
 #
-# Usage: tools/family_parity.sh <family>
+# Usage: tools/family_parity.sh <family> [--bazel-only]
 #        tools/family_parity.sh --self-test
+#
+# --bazel-only is the red-control runner for after the Make recipes are
+# deleted (spec 6.3). It never calls make and never searches for callers.
+# For each migrated row it requires the row's Bazel target GREEN on the plain
+# tree, then RED under the row's red control, and the family's other targets
+# GREEN under that control. The tree is restored after each row. CI runs it in
+# the `bazel test //...` job, so a red control that stops turning its target
+# red fails a check there.
 #
 # parity.sh proves that a Make gate has a Bazel target with a matching NAME.
 # That does not prove the target checks the same thing. For each migrated gate
@@ -22,6 +30,9 @@
 # with `git apply` and reverted with `git apply -R`. Any other file is a
 # script, run as `<script> apply <gate>` and `<script> revert <gate>`.
 #
+# The "other targets stay green" check reads Bazel only, even in the full mode:
+# a control could turn a Make gate of the same family red without notice.
+#
 # Exit status of each producer is checked BEFORE the verdicts are compared:
 #   make:  0 green, 2 red (a recipe failed), anything else is a crash.
 #   bazel: 0 green, 3 red (a test failed),   anything else is a crash.
@@ -30,6 +41,7 @@
 # Environment (the self-test uses these; the defaults are the real tools):
 #   FP_ROOT        repository root                  (default: this script's parent)
 #   FAMILIES_TSV   the gate table                   (default: $FP_ROOT/tools/families.tsv)
+#   FP_BAZEL_FLAGS extra flags for every bazel test (CI: --config=ci ...)
 #   FP_MAKE        the make command                 (default: make)
 #   FP_BAZEL       the bazel command                (default: tools/bazel_local.sh)
 #   FP_CALLER_DIRS directories that may call make   (default: scripts tools tests .github)
@@ -40,6 +52,8 @@ set -uo pipefail
 # A hook that exports GIT_DIR would point `git apply` at another repository.
 unset GIT_DIR GIT_WORK_TREE
 
+BAZEL_ONLY=0
+FP_FLAG=""
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
 
@@ -58,7 +72,8 @@ run_make() {  # $1 gate; sets RC
 run_bazel() {  # $1 target, rest = extra flags; sets RC
     local target="$1"
     shift
-    "$FP_BAZEL" test "$@" "$target" >"$LOGDIR/bazel.log" 2>&1
+    # shellcheck disable=SC2086  # FP_BAZEL_FLAGS is a word list
+    "$FP_BAZEL" test ${FP_BAZEL_FLAGS:-} "$@" "$target" >"$LOGDIR/bazel.log" 2>&1
     RC=$?
 }
 
@@ -168,11 +183,51 @@ check_family() {  # $1 family
     [ "$fail" -eq 0 ]
 }
 
+# check_gate_bazel_only: the same arguments as check_gate. Plain green, then red
+# under the control, then every other target of the family green.
+check_gate_bazel_only() {
+    local gate="$1" target="$2" control="$3"
+    local -n _bgates="$4" _btargets="$5"
+    local bv i msg=""
+
+    run_bazel "$target"; bv="$(verdict_bazel "$RC")"
+    if [ "$bv" != green ]; then
+        echo "FAIL $gate: not green on the plain tree (bazel=$bv)"
+        return 1
+    fi
+    if ! apply_control "$control" "$gate"; then
+        echo "FAIL $gate: cannot apply the red control $control"
+        return 1
+    fi
+    run_bazel "$target" --nocache_test_results; bv="$(verdict_bazel "$RC")"
+    if [ "$bv" != red ]; then
+        revert_control || return 1
+        echo "FAIL $gate: not red under $control (bazel=$bv; a crash is not red)"
+        return 1
+    fi
+    for i in "${!_bgates[@]}"; do
+        [ "${_bgates[$i]}" = "$gate" ] && continue
+        run_bazel "${_btargets[$i]}"; bv="$(verdict_bazel "$RC")"
+        [ "$bv" = green ] || msg="$msg ${_bgates[$i]}(bazel=$bv)"
+    done
+    revert_control || return 1
+    if [ -n "$msg" ]; then
+        echo "FAIL $gate: the control $control also changed the verdict of:$msg"
+        return 1
+    fi
+    echo "PASS $gate: bazel plain=green; control bazel=red; others green"
+}
+
 # Prints one line for the gate. Returns 0 when both producers agree.
 check_gate() {  # gate target control gates-array-name targets-array-name
     local gate="$1" target="$2" control="$3"
     local -n _gates="$4" _targets="$5"
     local mv bv i other_target other_gate msg callers
+
+    if [ "$BAZEL_ONLY" -eq 1 ]; then
+        check_gate_bazel_only "$@"
+        return
+    fi
 
     # 1. Both green on the plain tree. --nocache_test_results: the verdict
     # must be about this tree, never a stored PASS.
@@ -282,7 +337,7 @@ STUB
         local name="$1" family="$2" want="$3" pat
         shift 3
         out="$(FP_ROOT="$S/w" FAMILIES_TSV="$S/w/tools/families.tsv" FP_MAKE="$S/make" \
-            FP_BAZEL="$S/bazel" bash "$SELF" "$family" 2>&1)"
+            FP_BAZEL="$S/bazel" bash "$SELF" "$family" $FP_FLAG 2>&1)"
         status=$?
         if [ "$status" -ne "$want" ]; then
             echo "  CASE FAILED: $name: exit $status, wanted $want"
@@ -371,6 +426,46 @@ PATCH
         rc=1
     fi
 
+    # --bazel-only: make is a stub that always crashes, so any call to it
+    # would show. No caller check either: a caller of make g1 is not an error.
+    FP_FLAG="--bazel-only"
+    printf '#!/bin/bash\nexit 127\n' >"$S/make"; chmod +x "$S/make"
+
+    new_world
+    printf '#!/bin/bash\nexit 127\n' >"$S/make"; chmod +x "$S/make"
+    printf 'g1 g1\ng2 g2\n' >"$S/w/bazel.red"
+    printf '#!/bin/bash\nmake g1\n' >"$S/w/scripts/ci.sh"
+    run_case "bazel-only: red under each control, make never called -> PASS" fam 0 \
+        'PASS g1: bazel plain=green' 'PASS g2' 'pass=2 fail=0 skipped=1'
+
+    new_world
+    printf '#!/bin/bash\nexit 127\n' >"$S/make"; chmod +x "$S/make"
+    printf 'g2 g2\n' >"$S/w/bazel.red"
+    run_case "bazel-only: a control that leaves bazel green -> FAIL (a dead control)" fam 1 \
+        'FAIL g1: not red under .*bazel=green' 'PASS g2'
+
+    new_world
+    printf '#!/bin/bash\nexit 127\n' >"$S/make"; chmod +x "$S/make"
+    printf 'g1 g1\ng1 g2\ng2 g2\n' >"$S/w/bazel.red"
+    run_case "bazel-only: a control turns another target red -> FAIL naming both" fam 1 \
+        'FAIL g1: .*also changed.*g2'
+
+    new_world
+    printf '#!/bin/bash\nexit 127\n' >"$S/make"; chmod +x "$S/make"
+    printf 'g1 g1\ng2 g2\n' >"$S/w/bazel.crash"
+    run_case "bazel-only: a crashing bazel is not red -> FAIL" fam 1 \
+        'FAIL g1: not red under .*bazel=crash' 'fail=2'
+
+    new_world
+    printf '#!/bin/bash\nexit 127\n' >"$S/make"; chmod +x "$S/make"
+    printf 'none g2\n' >"$S/w/bazel.red"
+    run_case "bazel-only: red on the plain tree -> FAIL" fam 1 \
+        'FAIL g2: not green on the plain tree \(bazel=red\)'
+
+    new_world
+    run_case "bazel-only: an empty family -> exit 2" nosuch 2 'no gate'
+    FP_FLAG=""
+
     echo
     if [ "$rc" -eq 0 ]; then
         echo "family_parity --self-test: TEETH CONFIRMED"
@@ -385,8 +480,12 @@ if [ "${1:-}" = "--self-test" ]; then
     exit $?
 fi
 
+if [ "$#" -eq 2 ] && [ "$2" = "--bazel-only" ]; then
+    BAZEL_ONLY=1
+    set -- "$1"
+fi
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-    echo "usage: family_parity.sh <family> | --self-test" >&2
+    echo "usage: family_parity.sh <family> [--bazel-only] | --self-test" >&2
     exit 2
 fi
 

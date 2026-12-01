@@ -3713,7 +3713,8 @@ VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
 # that tested nothing reads as green. GOO_PROBE_NO_SKIP=1 is the convention
 # every skipping gate honours (scripts/arc_reassign_probe.sh). A target-specific
 # variable reaches the prerequisites, so each gate under these three targets
-# sees it. no-skip-probe proves the 15 gates that once skipped now fail.
+# sees it. no-skip-probe proves 13 of the 15 gates that once skipped now fail (the
+# two moved self-tests are proved by tools/no_skip_bazel_probe.sh).
 verify verify-core verify-nightly: export GOO_PROBE_NO_SKIP = 1
 
 verify-nightly: $(VERIFY_NIGHTLY_DEPS)
@@ -6221,7 +6222,7 @@ verify-core-split-probe:
 	@bash tools/verify_core_split_probe.sh
 
 # A MISSING TOOL FAILS THE GATE. Runs the --self-test (teeth: a gate that exits
-# 0 without its tool must be reported), then each of the 15 gates that once
+# 0 without its tool must be reported), then each of the 13 Make gates that once
 # skipped, with its tool removed from a scrubbed PATH and GOO_PROBE_NO_SKIP=1.
 .PHONY: no-skip-probe
 no-skip-probe:
