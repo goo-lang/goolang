@@ -1,0 +1,11 @@
+--- a/scripts/link_flags_probe.sh
++++ b/scripts/link_flags_probe.sh
+@@ -70,7 +70,7 @@
+ 
+     # Proves the positive control has teeth, not just the negative cases.
+     check "a compiler whose every link fails" \
+-        'echo "Linking failed with command: stub" >&2; exit 1'
++        ':'
+ 
+     [ "$bad_self" = 0 ] || exit 1
+     echo "PASS: $SELF (control green, 3 injections red)"

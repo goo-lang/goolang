@@ -6,14 +6,14 @@ analyzer-lanes-selftest	self-test	-	-
 append-probe	fixture probe (golden)	-	-
 arc-concat-operand-probe	memory-tool probe (valgrind)	-	-
 arc-daemon-blocks-probe	behaviour probe	-	-
-arc-daemon-blocks-selftest	self-test	-	-
+arc-daemon-blocks-selftest	self-test	//tests/probes:arc_daemon_blocks_selftest	tools/teeth/self-test/arc-daemon-blocks-selftest.patch
 arc-loop-carried-probe	memory-tool probe (valgrind)	-	-
 arc-map-key-local-probe	memory-tool probe (valgrind)	-	-
 arc-multi-assign-probe	memory-tool probe (valgrind)	-	-
 arc-reassign-probe	memory-tool probe (valgrind)	-	-
 arc-release-probe	memory-tool probe (valgrind)	-	-
 arc-uaf-probe	memory-tool probe (valgrind)	-	-
-arc-uaf-selftest	self-test	-	-
+arc-uaf-selftest	self-test	//tests/probes:arc_uaf_selftest	tools/teeth/self-test/arc-uaf-selftest.patch
 archive-determinism-probe	script probe	-	-
 arena-free-probe	memory-tool probe (golden diff)	-	-
 arena-routing-test	unit test binary	-	-
@@ -22,7 +22,7 @@ arena-valgrind-probe	memory-tool probe (valgrind)	-	-
 array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 asi-gocompat-probe	fixture probe (golden)	-	-
 asi-hardening-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-assert-corpus-selftest	self-test	-	-
+assert-corpus-selftest	self-test	//tests/probes:assert_corpus_selftest	tools/teeth/self-test/assert-corpus-selftest.patch
 assertion-density-probe	analyser/lint	-	-
 ast-free-leak-probe	memory-tool probe (valgrind)	-	-
 ast-free-leak-selftest	self-test	//tests/probes:ast_free_leak_selftest	tools/teeth/self-test/ast-free-leak-selftest.patch
@@ -79,14 +79,14 @@ cwd-link-probe	fixture probe (cwd independence)	-	-
 dead-package-code-probe	script probe	-	-
 deadlock-goroutine-probe	fixture probe (abort expected)	-	-
 deadlock-poll-probe	concurrency probe (script)	-	-
-deadlock-poll-selftest	self-test	-	-
+deadlock-poll-selftest	self-test	//tests/probes:deadlock_poll_selftest	tools/teeth/self-test/deadlock-poll-selftest.patch
 deadlock-probe	fixture probe (abort expected)	-	-
 default-thread-count-test	unit test binary	-	-
 diag-format-probe	script probe	-	-
-diag-format-selftest	self-test	-	-
+diag-format-selftest	self-test	//tests/probes:diag_format_selftest	tools/teeth/self-test/diag-format-selftest.patch
 diagnostic-test	unit test binary	-	-
 diagnostics-drift-probe	meta-gate	-	-
-diagnostics-drift-selftest	self-test	-	-
+diagnostics-drift-selftest	self-test	//tests/probes:diagnostics_drift_selftest	tools/teeth/self-test/diagnostics-drift-selftest.patch
 doc-claims-probe	meta-gate	-	-
 embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
@@ -107,7 +107,7 @@ escape-range-probe	fixture probe (golden)	-	-
 escape-teeth	mutation teeth	-	-
 exit-code-probe	script probe	-	-
 false-deadlock-probe	concurrency probe (script)	-	-
-false-deadlock-selftest	self-test	-	-
+false-deadlock-selftest	self-test	//tests/probes:false_deadlock_selftest	tools/teeth/self-test/false-deadlock-selftest.patch
 fanin-stress	concurrency stress (C unit)	-	-
 far-collective-probe	fixture probe (multi-process NNG)	-	-
 far-halo-probe	fixture probe (multi-process NNG)	-	-
@@ -125,15 +125,15 @@ floatint-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-
 floatmod-reject-probe	fixture probe (example)	-	-
 forward-ref-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 fpga-equiv-probe	behaviour probe	-	-
-fpga-equiv-selftest	self-test	-	-
-frontend-diff-selftest	self-test	-	-
+fpga-equiv-selftest	self-test	//tests/probes:fpga_equiv_selftest	tools/teeth/self-test/fpga-equiv-selftest.patch
+frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/teeth/self-test/frontend-diff-selftest.patch
 funcnil-abort-probe	fixture probe (example)	-	-
 funcval-nilcmp-probe	fixture probe (example)	-	-
 generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 generics-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 globalcall-init-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 go-probe	fixture probe (golden)	-	-
-golden-selftest	self-test	-	-
+golden-selftest	self-test	//tests/probes:golden_selftest	tools/teeth/self-test/golden-selftest.patch
 goo-assert-probe	analyser/lint	-	-
 goo-check-probe	script probe (C unit-harness)	-	-
 goo-test-probe	script probe	-	-
@@ -143,7 +143,7 @@ gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)
 guard-probe	fixture probe (golden)	-	-
 hexesc-probe	fixture probe (golden)	-	-
 hexesc-reject-probe	fixture probe (bespoke)	-	-
-host-fingerprint-selftest	self-test	-	-
+host-fingerprint-selftest	self-test	//tools:host_fingerprint_gate	tools/teeth/self-test/host-fingerprint-selftest.patch
 if-init-scope-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 iface-assert-dynname-probe	fixture probe (example)	-	-
 iface-map-key-uncomparable-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
@@ -159,7 +159,7 @@ lanes-monomorphize-ir-pin	IR-pin probe	-	-
 lexer-keyword-probe	script probe	-	-
 link-cleanup-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 link-flags-probe	script probe	-	-
-link-flags-selftest	self-test	-	-
+link-flags-selftest	self-test	//tests/probes:link_flags_selftest	tools/teeth/self-test/link-flags-selftest.patch
 link-libs-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 link-spaces-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 local-escape-test	unit test binary	-	-
@@ -203,7 +203,7 @@ print-aggregate-probe	fixture probe (generated source: reject/abort/behaviour)	-
 println-badtype-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 probe-teeth-probe	meta-gate	-	-
 program-dump-probe	whole-corpus run	-	-
-program-dump-selftest	self-test	-	-
+program-dump-selftest	self-test	//tests/probes:program_dump_selftest	tools/teeth/self-test/program-dump-selftest.patch
 proof-cache-shell-probe	analyser/lint	-	-
 pthread-return-probe	analyser/lint	-	-
 ptr-recv-nonaddr-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
@@ -219,13 +219,13 @@ return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	
 rtti-assert-panic-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 run-exit-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 runtime-seam-probe	analyser/lint	-	-
-runtime-seam-selftest	self-test	-	-
+runtime-seam-selftest	self-test	//tests/probes:runtime_seam_selftest	tools/teeth/self-test/runtime-seam-selftest.patch
 safety-baseline-check	analyser/lint	-	-
 select-probe	fixture probe (golden)	-	-
 selectsend-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 sim-entry-test	unit test binary	-	-
 sim-false-deadlock-probe	concurrency probe (deterministic sim)	-	-
-sim-false-deadlock-selftest	self-test	-	-
+sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch
 sim-sched-test	unit test binary	-	-
 slice-expr-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 slice-write-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
@@ -248,11 +248,11 @@ string-literal-header-probe	script probe	-	-
 struct-map-key-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 subcommand-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 superset-probe	whole-corpus run	-	-
-superset-selftest	self-test	-	-
+superset-selftest	self-test	//tests/probes:superset_selftest	tools/teeth/self-test/superset-selftest.patch
 switch-probe	fixture probe (golden)	-	-
 symlink-escape-lint	analyser/lint	-	-
 targets-current-probe	meta-gate	-	-
-targets-current-selftest	self-test	-	-
+targets-current-selftest	self-test	//tests/probes:targets_current_selftest	tools/teeth/self-test/targets-current-selftest.patch
 test-golden	whole-corpus run	-	-
 test-golden-o2	whole-corpus run	-	-
 test-golden-poison	whole-corpus run	-	-
@@ -265,7 +265,7 @@ v2-bootstrap-pilot	behaviour probe	-	-
 variadic-range-reject-probe	fixture probe (example)	-	-
 variadic-reject-probe	fixture probe (example)	-	-
 vendor-drift-probe	meta-gate	-	-
-vendor-drift-selftest	self-test	-	-
+vendor-drift-selftest	self-test	//tests/probes:vendor_drift_selftest	tools/teeth/self-test/vendor-drift-selftest.patch
 verify-core-split-probe	meta-gate	-	-
 warning-count-probe	analyser/lint (full rebuild)	-	-
 workflow-targets-probe	meta-gate	-	-

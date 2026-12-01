@@ -30,11 +30,13 @@
 
 set -uo pipefail
 
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
-    echo "FATAL: not in a git repository" >&2; exit 2; }
+# Under Bazel the test runs in the runfiles tree, which is no git work tree:
+# the working directory is the root then.
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"
 cd "$ROOT" || exit 2
 
-COMPILER="./bin/goo"
+# COMPILER names the compiler a Bazel sh_test built; bin/goo is the Make path.
+COMPILER="${COMPILER:-./bin/goo}"
 FIXTURE_DIR="tests/arc_uaf"
 VG_EXIT=99
 export GOOROOT="${GOOROOT:-$ROOT}"

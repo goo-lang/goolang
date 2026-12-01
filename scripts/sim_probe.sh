@@ -332,7 +332,9 @@ per_seed_ms() { awk -v ns="$WALL_NS" -v n="$1" 'BEGIN { printf "%.3f", ns / n / 
 
 # $1 program name, $2 log file, $3 a scratch dir to remove on failure ("" for none).
 build_program() {
-    if ! make -s "build/sim/$1" >"$2" 2>&1; then
+    # CC is passed on the command line: under `make` the Makefile's own CC reaches
+    # this nested make through MAKEFLAGS, and under Bazel nothing else does.
+    if ! make -s CC="$CC_" "build/sim/$1" >"$2" 2>&1; then
         sed 's/^/    /' "$2"
         [ -n "${3:-}" ] && rm -rf "$3"
         tool_failure "make build/sim/$1 failed"
@@ -529,7 +531,9 @@ self_test() {
 case "$1" in
     --self-test)
         shift
-        SELF_CC=gcc
+        # CC_PROBE is the host compiler a Bazel target names (the runner's
+        # default gcc rejects -std=c23, so CI sets gcc-14). --cc wins.
+        SELF_CC="${CC_PROBE:-gcc}"
         while [ $# -gt 0 ]; do
             case "$1" in
                 --cc) [ -n "${2:-}" ] || tool_failure "--cc needs a compiler command"; SELF_CC="$2"; shift 2 ;;

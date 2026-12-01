@@ -1,0 +1,11 @@
+--- a/scripts/arc_daemon_blocks_probe.sh
++++ b/scripts/arc_daemon_blocks_probe.sh
+@@ -131,7 +131,7 @@
+     build "$SCRATCH/off/daemon" GOO_ARC_RELEASE=0 \
+         || { echo "arc-daemon-blocks-probe self-test: FAIL (compile, release off)"; cat "$SCRATCH/off/daemon.cerr"; return 1; }
+     check_run "$SCRATCH/off/daemon" "$SCRATCH/off" > "$SCRATCH/off/result"
+-    if ! grep -q "over budget" "$SCRATCH/off/result"; then
++    if ! grep -q "over budgetX" "$SCRATCH/off/result"; then
+         echo "arc-daemon-blocks-probe self-test: FAIL (GOO_ARC_RELEASE=0 was not reported over budget)"
+         cat "$SCRATCH/off/result"
+         return 1

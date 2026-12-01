@@ -1,0 +1,11 @@
+--- a/scripts/superset_probe.sh
++++ b/scripts/superset_probe.sh
+@@ -246,7 +246,7 @@
+   o=$(run); rc=$?; expect "L2 red" 1 "FAIL (L2: tc.go no longer passes)" "$o" $rc
+   rm "$T/c/tc.go"
+   # (c1) empty corpus.
+-  mkdir -p "$T/empty"; o=$(C="$T/empty" run); rc=$?; expect "empty corpus red" 1 "holds no .go file" "$o" $rc
++  mkdir -p "$T/empty"; o=$(C="$T/empty" run); rc=$?; expect "empty corpus red" 1 "holds no .gox file" "$o" $rc
+   # (c2) missing corpus.
+   o=$(C="$T/none" run); rc=$?; expect "missing corpus red" 1 "corpus folder missing" "$o" $rc
+   # (c3) a compiler that fails every program leaves no L1 pass: red, even with empty ratchets.

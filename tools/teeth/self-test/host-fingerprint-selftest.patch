@@ -1,0 +1,11 @@
+--- a/tools/host_fingerprint.sh
++++ b/tools/host_fingerprint.sh
+@@ -110,7 +110,7 @@
+     fi
+     # Captured first: grep -q closing the pipe early would fail pipefail.
+     listing="$(run --list)"
+-    if ! grep -qx 'valgrind MISSING' <<<"$listing"; then
++    if ! grep -qx 'valgrind MISSINGX' <<<"$listing"; then
+         echo "FAIL: --list does not show 'valgrind MISSING'" >&2
+         status=1
+     fi

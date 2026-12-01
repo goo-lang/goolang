@@ -1,0 +1,11 @@
+--- a/scripts/fpga_equiv_probe.sh
++++ b/scripts/fpga_equiv_probe.sh
+@@ -114,7 +114,7 @@
+     echo "    ok: corrupted SystemVerilog MUX constant turns the equivalence gate RED"
+ 
+     # 3. Mutation 2: strip comb.mux from MLIR -> must go RED
+-    sed 's/comb\.mux/comb.noop/g' "$WORK/fpga.mlir" > "$WORK/fpga_bad.mlir"
++    sed 's/comb\.mux/comb.mux/g' "$WORK/fpga.mlir" > "$WORK/fpga_bad.mlir"
+     if evaluate_sv_and_mlir "$WORK/fpga.sv" "$WORK/fpga_bad.mlir" "$WORK/native.out" 2>/dev/null; then
+         echo "fpga-equiv-probe --self-test: FAIL (missing comb.mux in MLIR stayed GREEN)" >&2
+         exit 1

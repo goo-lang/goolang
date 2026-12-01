@@ -8,6 +8,10 @@ exports_files(["Makefile"])
 # the parent can no longer name.
 exports_files(glob(["scripts/*.sh"]))
 
+# The python helpers that the self-test gates call. A self-test target names the
+# ones it reads in `data`, so a missing one fails under --config=hermetic.
+exports_files(glob(["scripts/*.py"]))
+
 # Task 14 needs whole-directory reads as sh_test data.
 #
 # THERE IS NO //:c_sources, and there cannot be one from here. A glob does not
@@ -64,6 +68,24 @@ test_suite(
     name = "verify_core",
     tests = [
         "//tests/probes:alloc_doors_selftest",
+        "//tests/probes:arc_daemon_blocks_selftest",
+        "//tests/probes:arc_uaf_selftest",
+        "//tests/probes:assert_corpus_selftest",
         "//tests/probes:ast_free_leak_selftest",
+        "//tests/probes:deadlock_poll_selftest",
+        "//tests/probes:diag_format_selftest",
+        "//tests/probes:diagnostics_drift_selftest",
+        "//tests/probes:false_deadlock_selftest",
+        "//tests/probes:fpga_equiv_selftest",
+        "//tests/probes:frontend_diff_selftest",
+        "//tests/probes:golden_selftest",
+        "//tests/probes:link_flags_selftest",
+        "//tests/probes:program_dump_selftest",
+        "//tests/probes:runtime_seam_selftest",
+        "//tests/probes:sim_false_deadlock_selftest",
+        "//tests/probes:superset_selftest",
+        "//tests/probes:targets_current_selftest",
+        "//tests/probes:vendor_drift_selftest",
+        "//tools:host_fingerprint_gate",
     ],
 )

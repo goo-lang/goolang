@@ -26,7 +26,9 @@
 # process must abort (exit >= 128) and name the kind on stderr. This also
 # exercises the rc >= 128 branch below, which no other fixture ever takes.
 set -u
-cd "$(dirname "$0")/.."
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then cd "$TEST_SRCDIR/${TEST_WORKSPACE:-_main}" || exit 2; else cd "$(dirname "$0")/.." || exit 2; fi
 GOO=${COMPILER:-./bin/goo}
 CHECK="python3 scripts/program_dump_check.py"
 
