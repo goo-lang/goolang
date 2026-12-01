@@ -14,10 +14,12 @@
 #                  required on a Fedora host for SELinux; --userns=keep-id stops
 #                  root-owned files landing in build/ and bin/.
 #
-# BOTH MODES BUILD WITH BAZEL, as the shipped build does. The image carries
+# GATE MODE BUILDS WITH BAZEL, as the shipped build does. The image carries
 # Bazel at the version of .bazelversion (Containerfile, pinned by sha256), and
 # gate mode runs `make lexer`, the recipe that makes bin/goo and
-# lib/libgoo_runtime.a. The legacy Make rules (`make lexer-legacy`) are no
+# lib/libgoo_runtime.a. Dev mode only passes its arguments to make. It mounts
+# no repository cache and writes no bazel.bazelrc, so a Bazel recipe in dev
+# mode would download from the network. The legacy Make rules (`make lexer-legacy`) are no
 # longer the subject of the image gates. See
 # docs/superpowers/plans/2026-11-27-make-callers-audit.md.
 #
@@ -41,7 +43,8 @@
 #     container that path is empty, and it is gone when the container exits.
 #   - The OUTPUT BASE is the default one under the container's own $HOME. Each
 #     container is new, so each starts with no output base and compiles
-#     everything. The gate checks this (see "compiled for itself" below).
+#     everything. The gate checks this with the `ls -A "$HOME/.cache/bazel"` test
+#     in the gate payload below, and refuses a container that has an output base.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -125,13 +128,14 @@ case "$MODE" in
       "$IMAGE" sh -c '
         mkdir -p "$GOO_SRC"
         tar -x -C "$GOO_SRC" || { echo "archive extraction FAILED" >&2; exit 1; }
-        cd "$GOO_SRC"
+        cd "$GOO_SRC" || { echo "cannot cd to $GOO_SRC" >&2; exit 1; }
         # Bazel 9 keeps its repo contents cache INSIDE the repository cache
         # and locks it for writing, so a read-only mount fails with "could not
         # acquire lock on repo contents cache". Move that one cache to the
         # container; the downloads are still read from the mount.
         printf "%s\n" "common --repository_cache=/bazel-repo-cache" \
-          "common --repo_contents_cache=/tmp/goo-repo-contents" > /etc/bazel.bazelrc
+          "common --repo_contents_cache=/tmp/goo-repo-contents" > /etc/bazel.bazelrc \
+          || { echo "cannot write /etc/bazel.bazelrc" >&2; exit 1; }
         # A new container has no output base. If one exists, this build would
         # not compile for itself, so refuse.
         if [ -n "$(ls -A "$HOME/.cache/bazel" 2>/dev/null)" ]; then
@@ -139,9 +143,10 @@ case "$MODE" in
         fi
         make CCACHE= CC=gcc-14 lexer >/tmp/build.log 2>&1 || {
           echo "build FAILED"; tail -40 /tmp/build.log; exit 1; }
-        cp bin/goo /out/goo
-        cp lib/libgoo_runtime.a /out/libgoo_runtime.a
-        cp /tmp/build.log /out/build.log' < "$TAR"
+        # build.log first: when a later copy fails, the log is already out.
+        cp /tmp/build.log /out/build.log || { echo "cannot copy build.log" >&2; exit 1; }
+        cp bin/goo /out/goo || { echo "cannot copy bin/goo" >&2; exit 1; }
+        cp lib/libgoo_runtime.a /out/libgoo_runtime.a || { echo "cannot copy lib/libgoo_runtime.a" >&2; exit 1; }' < "$TAR"
     rc=$?
     exit $rc
     ;;

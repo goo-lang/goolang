@@ -7,9 +7,9 @@
 # what --self-test exists to catch: it injects real nondeterminism and asserts
 # this probe reports DIFFER.
 #
-# BOTH artifacts are compared. The compiler does not depend on the runtime
-# archive (`$(LEGACY_COMPILER): $(GOO_OBJS) $(COMPILER_SRCS)`), so building one
-# proves nothing about the other. The archive is also where `ar`
+# BOTH artifacts are compared. Bazel builds them as two separate outputs
+# (bin/goo and lib/libgoo_runtime.a), and the compiler does not depend on the
+# runtime archive, so building one proves nothing about the other. The archive is also where `ar`
 # nondeterminism hid.
 #
 # THE SHIPPED BUILD. The pinned image carries Bazel, and

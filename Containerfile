@@ -3,7 +3,8 @@
 # PINNED BY DIGEST, NOT TAG. A tag is a moving pointer, so `ubuntu:24.04` today
 # and in six months are different images and would produce different binaries.
 #
-# The package list matches .github/workflows/tests.yml exactly, so this image
+# The package list matches .github/workflows/tests.yml, plus two packages for
+# the Bazel download (curl and ca-certificates), so this image
 # reproduces the environment CI already validates rather than adding a fourth
 # toolchain to reason about.
 FROM docker.io/library/ubuntu@sha256:1e0a86e57d247923571b75e0aaf48a1449cf8c543d51fb3e07a4a7d7bfa79316

@@ -40,7 +40,9 @@ record bison bison --version
 record valgrind valgrind --version
 record cmake cmake --version
 record python3 python3 --version
-# --version prints "bazel 9.2.0". Bazel unpacks itself on first run; HOME is writable here.
+# --version prints "bazel 9.2.0". Measured with Bazel 9.2.0: this command does
+# not create an output base. The gate refuses a container that has one, so a
+# later Bazel version that unpacks on --version would make every build fail.
 record bazel bazel --version
 
 llvmcfg=$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1 || true)
