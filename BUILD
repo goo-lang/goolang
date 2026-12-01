@@ -29,6 +29,37 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The files of the cppcheck lane that docs/ holds (docs/ has no BUILD of its
+# own). //tools/analysis:cppcheck stages them at these paths, so the Bazel
+# action runs docs/misra/tools/scan.sh as the Make lane did (the recipe is deleted; scripts/analyzer_lanes_probe.sh keeps the function).
+filegroup(
+    name = "cppcheck_lane_docs",
+    srcs = [
+        "docs/misra/misra-suppressions.txt",
+        "docs/misra/tools/aggregate.py",
+        "docs/misra/tools/misra.json",
+        "docs/misra/tools/scan.sh",
+    ],
+    visibility = ["//tools/analysis:__pkg__", "//tests/probes:__pkg__"],
+)
+
+# What findings_probe reads besides the lane SARIF and the sources: the
+# baselines, the suppression list and the deviation records it checks, and
+# the vendored SARIF schema with its sha256.
+filegroup(
+    name = "findings_probe_files",
+    srcs = glob([
+        "docs/misra/deviations/*.md",
+        "docs/misra/tools/sarif-schema-2.1.0.json",
+        "docs/misra/tools/sarif-schema-2.1.0.json.sha256",
+        "scripts/findings-baseline.*.tsv",
+    ]) + [
+        "docs/misra/findings-suppressions.tsv",
+        "scripts/pthread-return-baseline.txt",
+    ],
+    visibility = ["//tests/probes:__pkg__"],
+)
+
 filegroup(
     name = "workflow_files",
     srcs = glob([".github/workflows/*.yml"]),
@@ -66,6 +97,14 @@ filegroup(
 # commit that gives its row a bazel_target.
 test_suite(
     name = "verify_core",
+    # manual: keeps the suite out of `//...`. A test_suite that a wildcard
+    # matches expands to its tests WITHOUT --build_tag_filters, so the
+    # layering and sanitizer jobs (-analysis) built the analyser lanes through
+    # it and stopped on "tool identity". Each member test is in `//...` on its
+    # own, with its own tags, and `make verify-core` names this suite
+    # directly. The tag does not filter the members: tests(//:verify_core)
+    # is 21 with and without it.
+    tags = ["manual"],
     tests = [
         "//tests/probes:alloc_doors_selftest",
         "//tests/probes:arc_daemon_blocks_selftest",
@@ -76,6 +115,7 @@ test_suite(
         "//tests/probes:diag_format_selftest",
         "//tests/probes:diagnostics_drift_selftest",
         "//tests/probes:false_deadlock_selftest",
+        "//tests/probes:findings_probe",
         "//tests/probes:fpga_equiv_selftest",
         "//tests/probes:frontend_diff_selftest",
         "//tests/probes:golden_selftest",

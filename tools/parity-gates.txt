@@ -1,5 +1,4 @@
 alloc-doors-probe
-analyzer-lanes-probe
 analyzer-lanes-selftest
 append-probe
 arc-concat-operand-probe
@@ -107,7 +106,6 @@ far-stencil-r2-probe
 far-transport-asan
 far-transport-test
 file-io-probe
-findings-probe
 findings-probe-selftest
 flag-parity-probe
 flip-probe
@@ -140,6 +138,7 @@ iface-satisfaction-probe
 iface-target-assert-abort-probe
 int64-probe
 json-writer-test
+lane-count-probe
 lanes-kernel-ir-pin
 lanes-monomorphize-ir-pin
 lexer-keyword-probe

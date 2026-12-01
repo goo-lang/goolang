@@ -137,7 +137,10 @@ build:san-base --copt=-g
 build:san-base --strip=never
 test:san-base --test_output=errors
 # poison_test reads freed memory on purpose; asan reports exactly that.
-test:san-base --test_tag_filters=-nosan
+# -analysis: the analyser lanes (tools/analysis.bzl) run gcc and cppcheck, not
+# sanitized code, and a sanitizer job sets no tool identity. In `bazel test`,
+# --build_tag_filters does not remove a test target, so this filter must.
+test:san-base --test_tag_filters=-nosan,-analysis
 
 build:asan --config=san-base
 build:asan --copt=-fsanitize=address
@@ -237,6 +240,19 @@ build --sandbox_default_allow_network=false
 build --reuse_sandbox_directories
 test --test_verbose_timeout_warnings
 common:ci --lockfile_mode=error
+
+# The analyser lanes (tools/analysis.bzl) in CI. gcc is gcc-13 on the runner,
+# and it rejects -std=c23, so the gcc -fanalyzer lane runs gcc-14, which the
+# jobs that build the lanes install. GOO_ANALYSIS_FP, the version lines of
+# gcc-14 and cppcheck, is in the CLIENT environment (a step of the job sets
+# it from `lane.py tool-id`), and a value-less --repo_env takes it from there
+# into @goo_analysis_tool_id, a file that only the gcc and cppcheck actions
+# read (tools/analysis.bzl, "THE TOOL IDENTITY"). It is NOT --action_env: that
+# would put the value in the key of every compile action. Without the value
+# every gcc and cppcheck action stops with "tool identity", and no other action
+# needs it. tools/bazel_local.sh passes both for a workstation.
+build:ci --//tools/analysis:gcc=/usr/bin/gcc-14
+build:ci --repo_env=GOO_ANALYSIS_FP
 
 # ---------------------------------------------------------------------------
 # --config=hermetic: the sandbox sees only what a target declares.

@@ -8,8 +8,8 @@ name: nightly
 # `verify-core-bazel`, which this target also runs) plus:
 #   - repro-build-probe and podman-image-probe (podman reproducible build)
 # and, inside verify-core already, the sanitizer gates (obj-header-tsan,
-# far-transport-asan) and the analyser lanes (analyzer-lanes-probe,
-# findings-probe). The set lives in the Makefile, so it cannot drift from
+# far-transport-asan) and the analyser lanes (//tests/probes:findings_probe,
+# a Bazel test of //:verify_core). The set lives in the Makefile, so it cannot drift from
 # this file and a person can run it locally.
 #
 # EXCLUDED ON PURPOSE: v2-bootstrap-pilot, the CompCert bootstrap pilot. It
@@ -67,7 +67,7 @@ jobs:
             make gcc-14 libstdc++-14-dev bison clang libblocksruntime-dev \
             valgrind cmake \
             libjson-c-dev libcurl4-openssl-dev zlib1g-dev libzstd-dev \
-            clang-tidy cppcheck python3-jsonschema
+            cppcheck python3-jsonschema
 
       - name: Tool versions
         run: |
@@ -76,7 +76,6 @@ jobs:
           bison --version | head -1
           valgrind --version
           cmake --version | head -1
-          clang-tidy --version | head -1
           cppcheck --version
           podman --version
           python3 -c "import jsonschema; print('jsonschema', jsonschema.__version__)"
@@ -104,6 +103,7 @@ jobs:
           repository-cache: true
 
       - name: make verify-nightly
+        id: verify
         run: |
           export GOMAXPROCS=4
           # CC=gcc-14 is the compiler of the Make rules (the runner's gcc-13
@@ -112,6 +112,13 @@ jobs:
           # so. No LLVM_CONFIG and no GOO_LLVM_CONFIG: both builds use the
           # LLVM download, so the Make unit tests and the legacy gates link
           # the LLVM that ships.
+          # The analyser lanes (findings-probe) run as Bazel actions
+          # (tools/analysis.bzl). The gcc -fanalyzer lane needs gcc-14 for
+          # the same reason, and tools/bazel_local.sh puts the version lines
+          # of gcc-14 and cppcheck into the gcc and cppcheck
+          # lane actions only (--repo_env=GOO_ANALYSIS_FP). clang-tidy is the
+          # one of the pinned LLVM, so no clang-tidy package is installed.
+          export GOO_ANALYSIS_GCC=/usr/bin/gcc-14
           make CC=gcc-14 \
             GOLDEN_JOBS="$(nproc)" verify-nightly 2>&1 | tee verify-nightly.log
           exit "${PIPESTATUS[0]}"
@@ -146,6 +153,30 @@ jobs:
           name: verify-nightly-log
           path: verify-nightly.log
           retention-days: 14
+
+      - name: Collect the findings from the Bazel test outputs
+        # findings-probe is a Bazel test now (//tests/probes:findings_probe,
+        # in //:verify_core). It writes findings.sarif, and a candidate
+        # baseline for a toolchain that has none, to its undeclared test
+        # outputs. The two upload steps below read build/.
+        # When the verify step passed, findings_probe passed, so the SARIF
+        # must exist. This step fails when it is absent: a changed directory
+        # layout would otherwise stop the code-scanning upload with no error.
+        # When the verify step failed, the SARIF may be absent, and the
+        # step stays green so that the verify step is the red one.
+        if: always()
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          out=bazel-testlogs/tests/probes/findings_probe/test.outputs
+          mkdir -p build
+          if [ -d "$out" ]; then cp -rL "$out"/. build/; fi
+          if [ -f "$out/outputs.zip" ]; then unzip -o -q "$out/outputs.zip" -d build; fi
+          ls -l build/findings.sarif build/findings-baseline.*.tsv 2>/dev/null || true
+          if [ "$VERIFY_OUTCOME" = success ] && [ ! -f build/findings.sarif ]; then
+            echo "::error::the verify step passed, but build/findings.sarif is absent (looked in $out)"
+            exit 1
+          fi
 
       - name: Upload the generated findings baseline
         # A runner whose toolchain signature has no committed baseline fails

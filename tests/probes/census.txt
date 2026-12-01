@@ -6,6 +6,7 @@ bespoke flag-parity-probe
 bespoke flip-probe
 bespoke goostd-resolver-probe
 bespoke hexesc-reject-probe
+bespoke lane-count-probe
 bespoke source-drift-probe
 bespoke stencil-race-runbook-probe
 bespoke targets-current-probe
@@ -160,7 +161,6 @@ printf try-nonerru-probe
 printf typeassert-reject-probe
 printf typeswitch-reject-probe
 script alloc-doors-probe
-script analyzer-lanes-probe
 script arc-concat-operand-probe
 script arc-daemon-blocks-probe
 script arc-map-key-local-probe
@@ -183,7 +183,6 @@ script far-collective-probe
 script far-halo-probe
 script far-jacobi-probe
 script far-stencil-r2-probe
-script findings-probe
 script fpga-equiv-probe
 script goo-assert-probe
 script goo-check-probe

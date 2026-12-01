@@ -21,11 +21,19 @@ LEVELS = {"error": "error", "warning": "warning"}
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _uri(path):
+def _outside(rel):
+    return rel == os.pardir or rel.startswith(os.pardir + os.sep)
+
+
+def _uri(path, repo_root=REPO_ROOT):
+    # The path as named first: in a stage of symbolic links, realpath leaves
+    # the stage and the URI would be absolute.
+    rel = os.path.relpath(os.path.abspath(path), os.path.abspath(repo_root))
+    if not _outside(rel):
+        return rel
     abs_p = os.path.realpath(os.path.abspath(path))
-    root = os.path.realpath(REPO_ROOT)
-    rel = os.path.relpath(abs_p, root)
-    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+    rel = os.path.relpath(abs_p, os.path.realpath(repo_root))
+    if _outside(rel):
         return os.path.abspath(path)
     return rel
 
@@ -63,6 +71,21 @@ def convert(xml_path):
                       "results": results}]}
 
 
+def _symlink_stage_case():
+    """The Bazel cppcheck action (tools/analysis/lane.py) runs in a stage whose
+    source files are symbolic links into the execution root, and
+    tools/cppcheck_xml_to_sarif.py is one of them. cppcheck 2.13 names a file by
+    its absolute path in the stage. The URI must be the path under the stage."""
+    with tempfile.TemporaryDirectory() as d:
+        real = os.path.join(d, "real")
+        stage = os.path.join(d, "stage")
+        os.makedirs(os.path.join(real, "src"))
+        os.makedirs(os.path.join(stage, "src"))
+        open(os.path.join(real, "src", "a.c"), "w").write("int x;\n")
+        os.symlink(os.path.join(real, "src", "a.c"), os.path.join(stage, "src", "a.c"))
+        return _uri(os.path.join(stage, "src", "a.c"), stage) == "src/a.c"
+
+
 def self_test():
     xml = ('<?xml version="1.0"?><results version="2"><cppcheck version="2.13.0"/>'
            '<errors><error id="nullPointer" severity="error" msg="Null pointer">'
@@ -78,6 +101,7 @@ def self_test():
               and r[1]["level"] == "note"
               and r[0]["locations"][0]["physicalLocation"]["region"]["startLine"] == 7
               and doc["runs"][0]["tool"]["driver"]["version"] == "2.13.0")
+        ok = ok and _symlink_stage_case()
         open(os.path.join(d, "bad.xml"), "w").write("<results")
         try:
             convert(os.path.join(d, "bad.xml"))

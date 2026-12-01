@@ -3638,12 +3638,11 @@ VERIFY_ALL_DEPS := \
     flip-probe \
     repro-build-probe \
     compile-commands-current-probe \
-    analyzer-lanes-probe \
     analyzer-lanes-selftest \
-    findings-probe \
     findings-probe-selftest \
     symlink-escape-lint \
     verify-core-split-probe \
+    lane-count-probe \
     podman-image-probe
 
 # verify-core = VERIFY_ALL_DEPS minus the heavy-toolchain set. This is the
@@ -3672,9 +3671,9 @@ VERIFY_MAKE_DEPS   := $(filter-out $(VERIFY_BAZEL_GATES),$(VERIFY_CORE_DEPS))
 # install in CI: CompCert's licence permits non-commercial and research use
 # only, so installing it on a runner is a licence decision for the owner. The
 # set includes the podman reproducible-build gates, the sanitizer gates
-# (obj-header-tsan, far-transport-asan) and both analyser lanes
-# (analyzer-lanes-probe, findings-probe). Derived from VERIFY_ALL_DEPS, so it
-# cannot drift.
+# (obj-header-tsan, far-transport-asan). The analyser lanes are Bazel actions
+# now (//tests/probes:findings_probe, in //:verify_core). Derived from
+# VERIFY_ALL_DEPS, so it cannot drift.
 NIGHTLY_EXCLUDED := v2-bootstrap-pilot
 VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
 
@@ -6177,6 +6176,17 @@ verify-core-split-probe:
 	@bash tools/verify_core_split_probe.sh --self-test
 	@bash tools/verify_core_split_probe.sh
 
+# The Bazel analyser lanes give one gcc and one clang-tidy output for each C
+# source file of the shipped compiler and runtime, and one cppcheck.sarif. The
+# expected count comes from `bazel query`, not from the aspect, and each file
+# is named, so an aspect that skips a file turns this gate red by that file's
+# name. It runs `bazel query` and `bazel build`, so it cannot run inside a Bazel
+# sandbox. The Bazel CI job runs it too (.github/workflows/bazel.yml).
+.PHONY: lane-count-probe
+lane-count-probe:
+	@bash tools/analysis/lane_count_test.sh --self-test
+	@bash tools/analysis/lane_count_test.sh
+
 # A MISSING TOOL FAILS THE GATE. Runs the --self-test (teeth: a gate that exits
 # 0 without its tool must be reported), then each of the 13 Make gates that once
 # skipped, with its tool removed from a scrubbed PATH and GOO_PROBE_NO_SKIP=1.
@@ -7162,46 +7172,28 @@ compile-commands-current-probe:
 	@bash scripts/compile_commands_current_probe.sh
 	@bash scripts/compile_commands_current_probe.sh --self-test
 
-# Task 16 of the 2026-09-02 verification tooling plan: two static-analysis
-# lanes over the SAME capture compile-commands-current-probe keeps fresh --
-# gcc with -Wall -Wextra -Wpedantic -fanalyzer, SARIF to build/sarif/gcc/,
-# and clang-tidy, plain text (+ YAML fixes where supported) to
-# build/sarif/clang-tidy/. Both lanes regenerate the capture themselves, the
-# same "just derive it again" rule scripts/misra-scan.sh already follows.
-# scripts/analyzer_lanes_probe.sh's header records a real ccache defect this
-# lane tripped over: ccache does not track -fanalyzer's SARIF side file, so
-# a warm cache silently drops it on a hit (exit 0, no file) -- the gcc lane
-# forces CCACHE_DISABLE=1 for every compile it runs. Both lanes parallelise
-# across JOBS (default nproc); on this machine the full 58-entry run is
-# ~20 s (gcc) + ~24 s (clang-tidy), well inside verify-core's budget, but
-# the task's own instruction is to keep this gate in verify-core even if a
-# slower machine pushes it past a minute.
-.PHONY: analyzer-lanes-probe analyzer-lanes-selftest
-analyzer-lanes-probe:
-	@bash scripts/analyzer_lanes_probe.sh
-
+# The analyser lanes (gcc -fanalyzer, clang-tidy, cppcheck) are Bazel actions
+# (tools/analysis.bzl, run by //tools/analysis:all_sarif), one action for each
+# C file in the gcc and clang-tidy lanes. The Make recipes analyzer-lanes-probe
+# and findings-probe that ran them over build/compile_commands.json are gone.
+# //tests/probes:findings_probe, in //:verify_core, checks the lane outputs
+# (the checks of the old analyzer-lanes-probe are its step 1) and applies the
+# findings ratchet. The lane-count-probe below proves that no C file loses its
+# lane output. scripts/analyzer_lanes_probe.sh keeps the cppcheck lane function
+# that the Bazel action runs, and the self-tests below.
+.PHONY: analyzer-lanes-selftest
+# The second line checks the --from-data mode that //tests/probes reads the
+# Bazel lanes with (tools/analysis.bzl), on synthetic files.
 analyzer-lanes-selftest:
 	@bash scripts/analyzer_lanes_probe.sh --self-test
+	@bash scripts/analyzer_lanes_probe.sh --self-test-from-data
 
-# Task 17 of the 2026-09-02 verification tooling plan: one SARIF findings
-# database over gcc, clang-tidy, cppcheck, the pthread-return-probe ratchet
-# and the gate log those probes print, with a shrink-only gate that
-# generalises docs/misra/tools/gate.py's own (file, rule) tally into
-# (tool, rule, file) result counts across every one of them. It reads the
-# SARIF that analyzer-lanes-probe wrote, and it runs pthread-return-probe
-# itself. It does not run the three lanes again (task 4 of the 2026-11-27
-# verify-core plan: the lanes took 252 s of the 426 s this gate used to take).
-# build/sarif/lanes.stamp, written by analyzer-lanes-probe, holds a toolchain
-# signature and a hash of every file the lanes read. The script recomputes both
-# and fails with "analyser SARIF is missing or stale" when they differ, so the
-# prerequisite below is what makes the stamp fresh. A standalone
-# `bash scripts/findings_probe.sh` with no lanes run before it needs
-# FINDINGS_RUN_LANES=1.
-# M2: findings-probe and analyzer-lanes-probe both write build/sarif/*. The
-# prerequisite orders them, so they cannot race under `make -j`.
-.PHONY: findings-probe findings-probe-selftest
-findings-probe: analyzer-lanes-probe
-	@bash scripts/findings_probe.sh
-
+# The findings database (gcc, clang-tidy, cppcheck, the pthread-return-probe
+# ratchet and the gate log) and its shrink-only gate are
+# //tests/probes:findings_probe, a Bazel test in //:verify_core
+# (scripts/findings_probe.sh --from-data). It reads the lane outputs from its
+# data and runs no lane. Only the self-test, which runs on synthetic files,
+# stays a Make recipe.
+.PHONY: findings-probe-selftest
 findings-probe-selftest:
 	@bash scripts/findings_probe.sh --self-test

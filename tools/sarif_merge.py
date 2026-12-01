@@ -161,6 +161,28 @@ def line_text_at(abs_path, line_no):
     return "", False
 
 
+def mapped_source(rel_path, source_map):
+    """Where to READ a repository-relative file that is not at its own path.
+
+    source_map is SARIF_SOURCE_MAP: "<prefix>=<dir>" pairs joined by ":".
+    The first pair whose prefix starts rel_path gives REPO_ROOT/<dir> +
+    the rest of rel_path. Under Bazel (tests/probes, findings_probe) two
+    files are not at their path in the runfiles: an external repository's
+    file (external/<repo>/x is at ../<repo>/x) and the generated parser,
+    which the analyser lanes name by its Make path (tools/analysis/lane.py,
+    "THE STAGE"). Only the READ moves: the fingerprint keeps rel_path, so a
+    finding has the same key under Make and under Bazel. Returns None when
+    no pair applies or the mapped file does not exist."""
+    for pair in (source_map or "").split(":"):
+        prefix, sep, target = pair.partition("=")
+        if not sep or not prefix or not rel_path.startswith(prefix):
+            continue
+        cand = os.path.normpath(os.path.join(REPO_ROOT, target + rel_path[len(prefix):]))
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
 def fingerprint(rule_id, rel_path, line_text):
     digest = hashlib.sha256(
         "\x1f".join((rule_id or "", rel_path, line_text)).encode("utf-8")
@@ -213,6 +235,8 @@ def merge(input_paths):
                         rel_path, abs_path = repo_relative(uri)
                 region = locations[0].get("physicalLocation", {}).get("region", {}) if locations else {}
                 line_no = region.get("startLine")
+                if abs_path and not os.path.isfile(abs_path):
+                    abs_path = mapped_source(rel_path, os.environ.get("SARIF_SOURCE_MAP")) or abs_path
                 if abs_path:
                     line_text, ok = line_text_at(abs_path, line_no)
                     if not ok:
@@ -494,6 +518,44 @@ def self_test():
                 ok = False
         finally:
             REPO_ROOT = saved_root
+
+        # 5b. SARIF_SOURCE_MAP: a file that is not at its repository path is
+        # READ from the mapped place, and its fingerprint is the one that the
+        # unmapped file gives. Without the map the same result is unreadable.
+        saved_root = REPO_ROOT
+        saved_map = os.environ.get("SARIF_SOURCE_MAP")
+        try:
+            with tempfile.TemporaryDirectory() as scratch_root:
+                REPO_ROOT = scratch_root
+                text = "int a(void) { return 1; }\n"
+                os.makedirs(os.path.join(scratch_root, "src"))
+                with open(os.path.join(scratch_root, "src", "gen.c"), "w", encoding="utf-8") as f:
+                    f.write(text)
+                sdir = os.path.join(scratch_root, "s")
+                os.makedirs(sdir)
+                _write_sarif(os.path.join(sdir, "one.sarif"), "GNU C23", "16", "ruleA", "src/gen.c", 1)
+                os.environ.pop("SARIF_SOURCE_MAP", None)
+                fp_direct = merge([sdir])[0]["runs"][0]["results"][0]["fingerprints"]["goo/v1"]
+                os.makedirs(os.path.join(scratch_root, "staged", "src"))
+                os.rename(os.path.join(scratch_root, "src", "gen.c"),
+                          os.path.join(scratch_root, "staged", "src", "gen.c"))
+                _, _, unreadable_nomap = merge([sdir])
+                os.environ["SARIF_SOURCE_MAP"] = "external/=../:src/gen=staged/src/gen"
+                doc5b, _, unreadable_map = merge([sdir])
+                fp_mapped = doc5b["runs"][0]["results"][0]["fingerprints"]["goo/v1"]
+            if unreadable_nomap == 1 and unreadable_map == 0 and fp_mapped == fp_direct:
+                print("    ok: SARIF_SOURCE_MAP reads a moved file from its mapped place, and the "
+                      "fingerprint is the one the file gives at its own path")
+            else:
+                print("FAIL: SARIF_SOURCE_MAP (unreadable without map=%d, with map=%d, same fingerprint=%s)"
+                      % (unreadable_nomap, unreadable_map, fp_mapped == fp_direct))
+                ok = False
+        finally:
+            REPO_ROOT = saved_root
+            if saved_map is None:
+                os.environ.pop("SARIF_SOURCE_MAP", None)
+            else:
+                os.environ["SARIF_SOURCE_MAP"] = saved_map
 
     # 6. Schema validation: missing "version" is invalid; a minimal
     # well-formed document is valid. Uses the REAL vendored schema and its

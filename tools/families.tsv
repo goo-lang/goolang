@@ -1,7 +1,6 @@
 gate	family	bazel_target	red_control
 alloc-doors-probe	analyser/lint	-	-
 alloc-doors-selftest	self-test	//tests/probes:alloc_doors_selftest	tools/teeth/self-test/alloc-doors-selftest.patch
-analyzer-lanes-probe	analyser/lint	-	-
 analyzer-lanes-selftest	self-test	-	-
 append-probe	fixture probe (golden)	-	-
 arc-concat-operand-probe	memory-tool probe (valgrind)	-	-
@@ -117,7 +116,7 @@ far-stencil-r2-probe	fixture probe (multi-process NNG)	-	-
 far-transport-asan	sanitizer probe	-	-
 far-transport-test	unit test binary	-	-
 file-io-probe	fixture probe (golden)	-	-
-findings-probe	analyser/lint	-	-
+findings-probe	analyser/lint	//tests/probes:findings_probe	tools/teeth/analyser-lint/findings-probe.patch
 findings-probe-selftest	self-test	-	-
 flag-parity-probe	script probe	-	-
 flip-probe	script probe	-	-
@@ -154,6 +153,7 @@ iface-satisfaction-probe	fixture probe (generated source: reject/abort/behaviour
 iface-target-assert-abort-probe	fixture probe (example)	-	-
 int64-probe	fixture probe (golden)	-	-
 json-writer-test	unit test binary	-	-
+lane-count-probe	analyser/lint	-	-
 lanes-kernel-ir-pin	IR-pin probe	-	-
 lanes-monomorphize-ir-pin	IR-pin probe	-	-
 lexer-keyword-probe	script probe	-	-
