@@ -10,6 +10,9 @@
 # The universe is tools/families.tsv plus VERIFY_CORE_DEPS. A gate is in the
 # Bazel half when its row has a bazel_target AND a red_control (ruling R2). It
 # is in the Make half when it is in VERIFY_MAKE_DEPS. The probe also requires:
+#   - every table row that is NOT migrated is in VERIFY_MAKE_DEPS, unless it is a
+#     heavy gate (HEAVY_DEPS): the table, not VERIFY_CORE_DEPS, is the universe,
+#     so a merge that drops a gate from VERIFY_ALL_DEPS cannot hide it;
 #   - //:verify_core is not empty (an empty test_suite holds every test of the
 #     root package, and `bazel test` of a package with none exits 4);
 #   - the tests of //:verify_core equal the migrated targets of the table.
@@ -19,6 +22,7 @@
 #   FAMILIES_TSV        the gate table (default: tools/families.tsv)
 #   VSP_CORE_DEPS       a file: VERIFY_CORE_DEPS, one gate for each line
 #   VSP_MAKE_DEPS       a file: VERIFY_MAKE_DEPS, one gate for each line
+#   VSP_HEAVY_DEPS      a file: HEAVY_DEPS, one gate for each line (optional)
 #   VSP_SUITE_TESTS     a file: tests(//:verify_core), one label for each line
 #   VSP_MAKE_DB         a file: the output of `make -qp verify-core` (the self-test)
 #   BAZEL               the bazel command (default: bazel; the wrapper's flags break query)
@@ -31,8 +35,8 @@ SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
 # ---------------------------------------------------------------------------
 # The check, on three lists plus the table.
 # ---------------------------------------------------------------------------
-check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list
-    local tsv="$1" core="$2" make_deps="$3" suite="$4" rc=0 g in_make in_bazel row
+check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list, $5 heavy list (optional)
+    local tsv="$1" core="$2" make_deps="$3" suite="$4" heavy="${5:-/dev/null}" rc=0 g in_make in_bazel row
     local bazel_gates bazel_targets x total
 
     for x in "$tsv" "$core" "$make_deps"; do
@@ -63,6 +67,17 @@ check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list
             rc=1
         fi
     done <"$core"
+
+    # The table is a second universe. A merge can drop a gate from
+    # VERIFY_ALL_DEPS while its row stays unmigrated: the loop above never sees
+    # it, and no half runs it.
+    while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        printf '%s\n' "$bazel_gates" | grep -qxF -- "$g" && continue
+        grep -qxF -- "$g" "$heavy" && continue
+        grep -qxF -- "$g" "$make_deps" ||
+            { echo "verify-core-split-probe: FAIL $g has an unmigrated row in the table but is not in VERIFY_MAKE_DEPS (dropped from VERIFY_ALL_DEPS?)"; rc=1; }
+    done < <(awk -F'\t' '$1 != "gate" && $1 != "" {print $1}' "$tsv" | LC_ALL=C sort -u)
 
     # A migrated gate need not be in VERIFY_CORE_DEPS: its Make recipe is
     # deleted (ruling R5), and the table row is then the only record of it. It
@@ -180,10 +195,29 @@ self_test() {
 
     world
     printf 'g1\ng2\n' >"$S/core"
-    printf 'g2\n' >"$S/make"
+    printf 'g2\ng3\n' >"$S/make"
     printf 'g1\tf\t//t:g1\ttools/teeth/f/g1.sh\ng9\tf\t//t:g9\tx\n' >>"$S/tsv"
     printf '//t:g1\n//t:g9\n' >"$S/suite"
-    expect "a migrated gate whose Make recipe is deleted -> PASS" 0 'PASS 3 gates, 2 in the Bazel half, 1 in the Make half'
+    expect "a migrated gate whose Make recipe is deleted -> PASS" 0 'PASS 3 gates, 2 in the Bazel half, 2 in the Make half'
+
+    world
+    printf 'g1\ng3\n' >"$S/core"
+    printf 'g3\n' >"$S/make"
+    expect "a merge drops an unmigrated gate from VERIFY_ALL_DEPS -> FAIL naming it" 1 'FAIL g2 has an unmigrated row in the table but is not in VERIFY_MAKE_DEPS'
+
+    world
+    printf 'g1\ng3\n' >"$S/core"
+    printf 'g3\n' >"$S/make"
+    printf 'g2\n' >"$S/heavy"
+    out="$(check_split "$S/tsv" "$S/core" "$S/make" "$S/suite" "$S/heavy" 2>&1)"
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "  CASE FAILED: a heavy gate outside the Make half -> PASS (exit $status)"
+        printf '%s\n' "$out" | sed 's/^/      /'
+        rc=1
+    else
+        echo "  ok: a heavy gate outside the Make half -> PASS"
+    fi
 
     # The recipe check, on a fabricated make database.
     db() {  # name: bazel-line  make-line  recipe-line
@@ -286,7 +320,14 @@ else
     suite="$W/suite"
 fi
 
-check_split "$FAMILIES_TSV" "$core" "$make_deps" "$suite"
+if [ -n "${VSP_HEAVY_DEPS:-}" ]; then
+    heavy="$VSP_HEAVY_DEPS"
+else
+    make_var HEAVY_DEPS >"$W/heavy" || { echo "verify-core-split-probe: TOOL FAILURE make could not print HEAVY_DEPS" >&2; exit 2; }
+    heavy="$W/heavy"
+fi
+
+check_split "$FAMILIES_TSV" "$core" "$make_deps" "$suite" "$heavy"
 split_rc=$?
 if [ -n "${VSP_MAKE_DB:-}" ]; then
     db="$VSP_MAKE_DB"
