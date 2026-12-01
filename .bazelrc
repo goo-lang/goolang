@@ -137,7 +137,10 @@ build:san-base --copt=-g
 build:san-base --strip=never
 test:san-base --test_output=errors
 # poison_test reads freed memory on purpose; asan reports exactly that.
-test:san-base --test_tag_filters=-nosan
+# -analysis: the analyser lanes (tools/analysis.bzl) run gcc and cppcheck, not
+# sanitized code, and a sanitizer job sets no tool identity. In `bazel test`,
+# --build_tag_filters does not remove a test target, so this filter must.
+test:san-base --test_tag_filters=-nosan,-analysis
 
 build:asan --config=san-base
 build:asan --copt=-fsanitize=address

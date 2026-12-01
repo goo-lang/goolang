@@ -97,6 +97,14 @@ filegroup(
 # commit that gives its row a bazel_target.
 test_suite(
     name = "verify_core",
+    # manual: keeps the suite out of `//...`. A test_suite that a wildcard
+    # matches expands to its tests WITHOUT --build_tag_filters, so the
+    # layering and sanitizer jobs (-analysis) built the analyser lanes through
+    # it and stopped on "tool identity". Each member test is in `//...` on its
+    # own, with its own tags, and `make verify-core` names this suite
+    # directly. The tag does not filter the members: tests(//:verify_core)
+    # is 21 with and without it.
+    tags = ["manual"],
     tests = [
         "//tests/probes:alloc_doors_selftest",
         "//tests/probes:arc_daemon_blocks_selftest",
