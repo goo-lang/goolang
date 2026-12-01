@@ -71,6 +71,24 @@ jobs:
           # THE ONLY JOB THAT SAVES. See the comment above this step.
           cache-save: ${{ github.event_name == 'push' }}
 
+      # PROOF THAT A PULL REQUEST DOWNLOADS NOTHING. A restored cache shows the
+      # bytes are on the runner, not that Bazel used them, and the log cannot
+      # show a download: Bazel names snapshot.ubuntu.com only when a download
+      # FAILS, so a grep of a run from before the cache fix also found 0 lines
+      # (2026-12-01). With --repository_disable_download a repository that is
+      # not in the restored cache stops the analysis with "download is
+      # disabled". --nobuild runs loading and analysis only, which is where
+      # every repository and the default toolchain are fetched. Measured
+      # 2026-12-01: an empty repository cache fails, the full one passes.
+      # The known cost: a pull request that changes MODULE.bazel, its lock or
+      # sysroot_lock.bzl has a new cache key, so this step is red until main
+      # saves a cache for that key. On push it does not run, because the push
+      # job is the one that downloads and saves.
+      - name: Prove the restored cache holds every download
+        if: github.event_name == 'pull_request'
+        run: |
+          bazel build //... --config=ci --nobuild --repository_disable_download
+
       - name: bazel test //...
         run: |
           bazel test //... --config=ci \
