@@ -14,6 +14,9 @@
 #      CppCompile actions of //src/ast/... is the same with two identity
 #      values, and names no GOO_ANALYSIS_FP. The check has a positive control:
 #      an --action_env value of the same name DOES show in that aquery.
+#   0b. The identity holds the hash of each tool binary, so a package revision
+#      that keeps the version line still changes it (two fake gcc with one
+#      version line and different bytes give two identities).
 #   1. No identity (empty value) FAILS with a message that names it.
 #   2. An identity that does not name the real gcc and cppcheck version lines
 #      FAILS: a stale or invented value must not give a cached PASS.
@@ -60,6 +63,20 @@ compile_aquery() { # compile_aquery <out file> [extra bazel args]
     "$BAZEL" aquery ${BFLAGS[@]+"${BFLAGS[@]}"} 'mnemonic("CppCompile", //src/ast/...)' \
         --output=text "$@" >"$out" 2>"$out.err"
 }
+
+# 0b. A package revision keeps the version line. The identity must still change.
+# PATH is scrubbed: the result must not depend on the PATH of the caller.
+for n in a b a2; do
+    printf '#!/bin/sh\necho "gcc (fake) 14.2.0"\n# build %s\n' "${n%2}" >"$tmp/gcc_$n"
+    chmod +x "$tmp/gcc_$n"
+done
+tool_id_of() { env -i PATH=/usr/bin:/bin python3 -I tools/analysis/lane.py tool-id --gcc "$1"; }
+id_a="$(tool_id_of "$tmp/gcc_a")" || fail "lane.py tool-id failed for a fake gcc"
+id_b="$(tool_id_of "$tmp/gcc_b")" || fail "lane.py tool-id failed for a fake gcc"
+id_a2="$(tool_id_of "$tmp/gcc_a2")" || fail "lane.py tool-id failed for a fake gcc"
+[ "$id_a" != "$id_b" ] || fail "two gcc binaries with one version line and different bytes give one identity: $id_a"
+[ "$id_a" = "$id_a2" ] || fail "two gcc binaries with the same bytes give two identities (the control): $id_a and $id_a2"
+echo "    ok: a different binary with the same version line gives another identity"
 
 # 0. The identity is in no compile action key.
 compile_aquery "$tmp/aq_a.txt" "--repo_env=$VAR=gcc=A;cppcheck=A;" \

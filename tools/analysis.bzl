@@ -59,8 +59,9 @@ cppcheck are host tools: gcc by the absolute path in --//tools/analysis:gcc
 CCACHE_DISABLE=1), cppcheck from the action PATH.
 
 THE TOOL IDENTITY. Neither host tool is a declared input, so Bazel does not
-hash it. The identity is the value of GOO_ANALYSIS_FP, `gcc=<version line>;
-cppcheck=<version line>;`, from `lane.py tool-id`. It reaches the lanes through ONE FILE:
+hash it. The identity is the value of GOO_ANALYSIS_FP, from `lane.py tool-id`:
+`gcc=<version line> sha256:<binary hash>;cppcheck=<the same>;`. The hash catches
+a package revision that keeps the version line. It reaches the lanes through ONE FILE:
 
     --repo_env=GOO_ANALYSIS_FP=<id>
         -> the repository rule tools/analysis/tool_id.bzl

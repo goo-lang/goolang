@@ -14,16 +14,18 @@ output key, the same SARIF.
 
 THE TOOL IDENTITY. gcc and cppcheck are host tools: neither is a declared input,
 so Bazel does not hash them, and a cached SARIF from an upgraded tool would
-give a PASS that an uncached run could not give. Each action therefore runs
-reads the identity from a FILE, --tool-id-file, an input of the gcc and cppcheck
+give a PASS that an uncached run could not give. Each gcc and cppcheck action
+therefore reads the identity from a FILE, --tool-id-file, an input of those
 actions only (tools/analysis.bzl, "THE TOOL IDENTITY"). The file holds the value
 of GOO_ANALYSIS_FP, which comes in through --repo_env and so is in no other
-action key. The value is `gcc=<first line of gcc --version>;cppcheck=<first line
-of cppcheck --version>;`, which `lane.py tool-id` prints. The gcc and cppcheck
-lanes check that the value names the version line of the tool they run, so a
-stale or invented value stops the action and cannot give a cached PASS. An
-empty file stops every lane. The value holds no kernel version and nothing
-else that differs between two CI runners, so CI keeps its disk cache.
+action key. The value is
+`gcc=<first line of gcc --version> sha256:<hash of the binary>;cppcheck=<the
+same for cppcheck>;`, which `lane.py tool-id` prints. The hash is there because
+a package revision can change the binary and keep the version line. The gcc and
+cppcheck lanes check that the value names the tool they run, so a stale or
+invented value stops the action and cannot give a cached PASS. An empty file
+stops every lane. The value holds no kernel version and nothing else that
+differs between two CI runners, so CI keeps its disk cache.
 clang-tidy needs no such value: it is a declared input from the pinned LLVM.
 
 THE STAGE. Each lane runs in a private directory that holds a symbolic link
@@ -58,6 +60,7 @@ non-zero exit with the reason on stderr, so Bazel fails the action and no
 lane output exists. A missing lane output is a FAIL (analyzer_lanes_probe.sh).
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -84,17 +87,33 @@ def die(msg):
     sys.exit(1)
 
 
-def version_line(command, path):
-    """The first line of `<command> --version`, found on `path`."""
+def find_tool(command, path):
     exe = command if os.path.isabs(command) else shutil.which(command, path=path)
     if not exe or not os.access(exe, os.X_OK):
         die("tool identity: %s is not installed (PATH=%s)" % (command, path))
+    return exe
+
+
+def binary_hash(exe):
+    """sha256 of the file that `exe` resolves to. A package revision can change
+    the bytes and keep the version line (`Cppcheck 2.13.0`)."""
+    h = hashlib.sha256()
+    with open(os.path.realpath(exe), "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def version_line(command, path):
+    """The first line of `<command> --version`, found on `path`, and the hash
+    of the binary: `<line> sha256:<hex>`."""
+    exe = find_tool(command, path)
     env = dict(os.environ, PATH=path, LC_ALL="C")
     r = subprocess.run([exe, "--version"], capture_output=True, text=True, env=env)
     lines = r.stdout.splitlines()
     if r.returncode != 0 or not lines or not lines[0].strip():
         die("tool identity: `%s --version` gave no version line (exit %d)" % (exe, r.returncode))
-    return lines[0].strip()
+    return "%s sha256:%s" % (lines[0].strip(), binary_hash(exe))
 
 
 def tool_id(gcc, path=ACTION_PATH):
