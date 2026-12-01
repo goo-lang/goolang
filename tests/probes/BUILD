@@ -823,3 +823,13 @@ goo_script_probe(
     args = ["--self-test"],
     needs_compiler = False,
 )
+
+# The trimmed LLVM archive tool. The self-test builds a tiny fake upstream
+# archive and a fake MODULE.bazel pin, so it needs no LLVM and no download.
+goo_script_probe(
+    name = "llvm_repack_selftest",
+    size = "small",
+    script = "//tools:llvm/repack.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)

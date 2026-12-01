@@ -127,6 +127,7 @@ test_suite(
         "//tests/probes:frontend_diff_selftest",
         "//tests/probes:golden_selftest",
         "//tests/probes:link_flags_selftest",
+        "//tests/probes:llvm_repack_selftest",
         "//tests/probes:program_dump_probe",
         "//tests/probes:program_dump_selftest",
         "//tests/probes:runtime_seam_selftest",

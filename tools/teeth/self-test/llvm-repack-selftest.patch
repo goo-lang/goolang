@@ -1,0 +1,12 @@
+diff --git a/tools/llvm/repack.sh b/tools/llvm/repack.sh
+--- a/tools/llvm/repack.sh
++++ b/tools/llvm/repack.sh
+@@ -170,7 +170,7 @@
+     # 6. An empty manifest exits 2.
+     printf '# only a comment\n\n' >"$T/manifest_empty"
+     run "$T/mod_a" "$T/a/up.tar.xz" "$T/o7" "$T/manifest_empty" none
+-    expect "an empty manifest exits 2" 2 "no entry" "$OUT" "$RC"
++    expect "an empty manifest exits 2" 2 "no entryx" "$OUT" "$RC"
+ 
+     # 7. The expected file: equal passes, a different tar fails, and the same
+     #    tar with a different xz output is reported as an xz difference.
