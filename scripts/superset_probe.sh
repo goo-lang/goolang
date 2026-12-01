@@ -216,7 +216,12 @@ do_selftest() {
   printf '%s\n' 'package main' '' 'import "fmt"' '' 'func main() { fmt.Print("hi\n") }' >"$T/c/out.go"
   printf 'hi\n' >"$T/c/out.out"
   printf '%s\n' 'package main' '' 'func main() { println("x" }' >"$T/c/bad.go"
-  run() { env -i PATH="$PATH" HOME="${HOME:-/}" TMPDIR="$T" ${GOO_RUNTIME:+GOO_RUNTIME="$GOO_RUNTIME"} SUPERSET_CORPUS="${C:-$T/c}" \
+  # ASAN_OPTIONS passes through: under --config=asan the compiler is built
+  # with ASan, and .bazelrc sets detect_leaks=0 for tests. Without it the
+  # compiler's leak report at exit makes every `goo -o` exit 1, and no
+  # program reaches L2 (PR 419, 2026-12-01).
+  run() { env -i PATH="$PATH" HOME="${HOME:-/}" TMPDIR="$T" ${GOO_RUNTIME:+GOO_RUNTIME="$GOO_RUNTIME"} \
+          ${ASAN_OPTIONS:+ASAN_OPTIONS="$ASAN_OPTIONS"} SUPERSET_CORPUS="${C:-$T/c}" \
           SUPERSET_RATCHET_DIR="${R:-$T/r}" GOO_BIN="${G:-$GOO}" bash "$ROOT/scripts/superset_probe.sh" "$@"; }
   bad=0
   expect() { # name want_rc pattern output rc
