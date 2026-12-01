@@ -65,6 +65,13 @@ check_hits() {
     return 0
 }
 
+# The analyser lane targets (tag "analysis") need cppcheck and a pinned gcc. A
+# machine without them stops them with "tool identity" (tools/bazel_local.sh
+# prints a note), and that failure says nothing about the disk cache.
+proof_tag_flags() {
+    echo "--build_tag_filters=-analysis --test_tag_filters=-analysis"
+}
+
 self_test() {
     local rc
     d="$(mktemp -d)" || exit 2 # global: the EXIT trap reads it
@@ -84,6 +91,12 @@ self_test() {
     case "$out" in *"//a:t1"*) echo "self-test FAIL: a hit was named as a miss" >&2; exit 1 ;; esac
     check_hits "$d/none.json" >/dev/null 2>&1; rc=$?
     [ "$rc" = 2 ] || { echo "self-test FAIL: zero results gave $rc, want 2" >&2; exit 1; }
+    # The proof runs `test //...` on a machine that may have no cppcheck, so it
+    # must skip the analyser lane targets (tag "analysis"), which stop with
+    # "tool identity" there. The flags must reach both filters.
+    flags="$(proof_tag_flags 2>/dev/null)" || { echo "self-test FAIL: proof_tag_flags is not defined" >&2; exit 1; }
+    case "$flags" in *--build_tag_filters=-analysis*) ;; *) echo "self-test FAIL: no build tag filter in: $flags" >&2; exit 1 ;; esac
+    case "$flags" in *--test_tag_filters=-analysis*) ;; *) echo "self-test FAIL: no test tag filter in: $flags" >&2; exit 1 ;; esac
     echo "cache_hit_proof self-test: PASS"
 }
 
@@ -137,7 +150,7 @@ fi
 cache_flags=()
 [ -n "${PROOF_DISK_CACHE:-}" ] && cache_flags=("--disk_cache=$PROOF_DISK_CACHE")
 # shellcheck disable=SC2206
-extra=(${PROOF_EXTRA:-})
+extra=($(proof_tag_flags) ${PROOF_EXTRA:-})
 
 run_in() { # worktree bep-file
     (cd "$1" && tools/bazel_local.sh test //... "--build_event_json_file=$2" \
