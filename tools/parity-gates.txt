@@ -140,6 +140,7 @@ iface-satisfaction-probe
 iface-target-assert-abort-probe
 int64-probe
 json-writer-test
+lane-count-probe
 lanes-kernel-ir-pin
 lanes-monomorphize-ir-pin
 lexer-keyword-probe

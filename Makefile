@@ -3644,6 +3644,7 @@ VERIFY_ALL_DEPS := \
     findings-probe-selftest \
     symlink-escape-lint \
     verify-core-split-probe \
+    lane-count-probe \
     podman-image-probe
 
 # verify-core = VERIFY_ALL_DEPS minus the heavy-toolchain set. This is the
@@ -6176,6 +6177,17 @@ symlink-escape-lint:
 verify-core-split-probe:
 	@bash tools/verify_core_split_probe.sh --self-test
 	@bash tools/verify_core_split_probe.sh
+
+# The Bazel analyser lanes give one gcc and one clang-tidy output for each C
+# source file of the shipped compiler and runtime, and one cppcheck.sarif. The
+# expected count comes from `bazel query`, not from the aspect, and each file
+# is named, so an aspect that skips a file turns this gate red by that file's
+# name. It runs `bazel query` and `bazel build`, so it cannot run inside a Bazel
+# sandbox. The Bazel CI job runs it too (.github/workflows/bazel.yml).
+.PHONY: lane-count-probe
+lane-count-probe:
+	@bash tools/analysis/lane_count_test.sh --self-test
+	@bash tools/analysis/lane_count_test.sh
 
 # A MISSING TOOL FAILS THE GATE. Runs the --self-test (teeth: a gate that exits
 # 0 without its tool must be reported), then each of the 13 Make gates that once

@@ -154,6 +154,7 @@ iface-satisfaction-probe	fixture probe (generated source: reject/abort/behaviour
 iface-target-assert-abort-probe	fixture probe (example)	-	-
 int64-probe	fixture probe (golden)	-	-
 json-writer-test	unit test binary	-	-
+lane-count-probe	analyser/lint	-	-
 lanes-kernel-ir-pin	IR-pin probe	-	-
 lanes-monomorphize-ir-pin	IR-pin probe	-	-
 lexer-keyword-probe	script probe	-	-
