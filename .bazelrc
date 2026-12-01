@@ -238,6 +238,16 @@ build --reuse_sandbox_directories
 test --test_verbose_timeout_warnings
 common:ci --lockfile_mode=error
 
+# The analyser lanes (tools/analysis.bzl) in CI. gcc is gcc-13 on the runner,
+# and it rejects -std=c23, so the gcc -fanalyzer lane runs gcc-14, which the
+# jobs that build the lanes install. GOO_ANALYSIS_FP, the version lines of
+# gcc-14 and cppcheck, is in the CLIENT environment (a step of the job sets
+# it from `lane.py tool-id`), and a value-less --action_env takes it from there
+# into each analyser action key. Without it every analyser action stops with
+# "tool identity". tools/bazel_local.sh passes both for a workstation.
+build:ci --//tools/analysis:gcc=/usr/bin/gcc-14
+build:ci --action_env=GOO_ANALYSIS_FP
+
 # ---------------------------------------------------------------------------
 # --config=hermetic: the sandbox sees only what a target declares.
 #

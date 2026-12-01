@@ -33,13 +33,34 @@ jobs:
       # valgrind: the four arc_* probes (tests/probes/BUILD) need it, and
       # GOO_PROBE_NO_SKIP turns a missing valgrind into a FAIL under Bazel
       # rather than the SKIPPED line make tolerates.
+      # cppcheck: the analyser lanes (tools/analysis.bzl) run the cppcheck of
+      #   the Ubuntu 24.04 archive. The owner approved this one package
+      #   (2026-12-01). The gcc -fanalyzer lane runs gcc-14 (--config=ci sets
+      #   --//tools/analysis:gcc), and clang-tidy comes from the pinned LLVM
+      #   download, so no clang-tidy package is installed.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind
+            gcc-14 bison clang valgrind cppcheck
           gcc-14 --version | head -1
+          cppcheck --version
+
+      # THE TOOL IDENTITY OF THE ANALYSER LANES. gcc-14 and cppcheck are host
+      # tools, so Bazel does not hash them. GOO_ANALYSIS_FP names their
+      # version lines, and --config=ci passes it into each analyser action
+      # (.bazelrc, build:ci --action_env=GOO_ANALYSIS_FP). An upgraded tool
+      # then re-runs the lanes, and a cached SARIF from the old tool cannot
+      # give a PASS. The value holds no kernel version, so it is the same on
+      # every runner and the disk cache stays warm. The log shows the value
+      # and the gcc path that --config=ci passes.
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+          grep -n 'tools/analysis:gcc' .bazelrc
 
       # THE CACHES, AND WHY ONE JOB SAVES THEM. Every job in this file has the
       # same cache keys. setup-bazel saves a cache only on a key miss, and
@@ -94,6 +115,27 @@ jobs:
           bazel test //... --config=ci \
             --test_env=CC_PROBE=/usr/bin/gcc-14 \
             --test_output=errors
+
+      # The analyser lanes give one output for each C file in each per-file
+      # lane, and one cppcheck.sarif (tools/analysis/lane_count_test.sh, in
+      # `make lane-count-probe` too). It runs `bazel query` and `bazel build`,
+      # so it is a step here and not a sandboxed test. Its self-test proves
+      # that a missing output is refused by name. The second script proves that
+      # the identity of gcc and cppcheck is in each action key.
+      - name: Count the analyser lane outputs
+        env:
+          BAZEL: bazel
+          BAZEL_FLAGS: --config=ci
+        run: |
+          ./tools/analysis/lane_count_test.sh --self-test
+          ./tools/analysis/lane_count_test.sh
+
+      - name: Prove the tool identity is in the analyser action key
+        env:
+          BAZEL: bazel
+          BAZEL_FLAGS: --config=ci
+          GOO_ANALYSIS_GCC: /usr/bin/gcc-14
+        run: ./tools/analysis/tool_id_test.sh
 
       # Writes a package into the tree, so it is tagged manual and skipped by
       # //... above. It must be run explicitly or it never runs at all, and a
@@ -332,7 +374,7 @@ jobs:
       # than a declared one fails the build.
       - name: bazel build //... --config=layering
         run: |
-          bazel build //... --config=ci --config=layering
+          bazel build //... --config=ci --config=layering --build_tag_filters=-analysis
 
   sanitizers:
     runs-on: ubuntu-24.04
@@ -381,7 +423,7 @@ jobs:
 
       - name: bazel test //... --config=${{ matrix.config }}
         run: |
-          bazel test //... --config=ci --config=${{ matrix.config }}
+          bazel test //... --config=ci --config=${{ matrix.config }} --build_tag_filters=-analysis
 
   differential:
     runs-on: ubuntu-24.04

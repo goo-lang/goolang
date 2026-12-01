@@ -565,10 +565,11 @@ goo_script_probe(
 # change to one file re-runs one action per per-file lane, the cppcheck
 # action, and these two tests.
 #
-# MANUAL until part B of the task: the Bazel CI job has no cppcheck yet, and
-# its /usr/bin/gcc (gcc 13) rejects -std=c23, so `bazel test //...` there
-# cannot build the lanes. Part B adds the install and
-# --//tools/analysis:gcc=/usr/bin/gcc-14, then drops the tag.
+# The two gates that read the lane outputs are tagged "analysis". The Bazel CI
+# job that builds the lanes has cppcheck, gcc-14 and the tool identity. The
+# sanitizer and layering jobs build //... under another config and pass
+# --build_tag_filters=-analysis. The self-test of the checks (synthetic files)
+# needs no lane, so it has no such tag.
 _ANALYSIS_DATA = [
     "//tools/analysis:all_sarif",
     "//tools/analysis:cppcheck_aux",
@@ -592,7 +593,7 @@ goo_script_probe(
     env = _ANALYSIS_ENV,
     needs_compiler = False,
     size = "small",
-    tags = ["manual"],
+    tags = ["analysis"],
 )
 
 # The checks of --from-data on synthetic files: no lane, no tool but python3.
@@ -602,7 +603,6 @@ goo_script_probe(
     args = ["--self-test-from-data"],
     needs_compiler = False,
     size = "small",
-    tags = ["manual"],
 )
 
 # SARIF_SOURCE_MAP (tools/sarif_merge.py, mapped_source): an external
@@ -631,5 +631,5 @@ goo_script_probe(
     env = dict(_ANALYSIS_ENV, SARIF_SOURCE_MAP = "external/=../:src/parser/parser.tab=tools/analysis/cppcheck/make_paths/src/parser/parser.tab"),
     needs_compiler = False,
     size = "medium",
-    tags = ["manual"],
+    tags = ["analysis"],
 )

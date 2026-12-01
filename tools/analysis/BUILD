@@ -28,14 +28,13 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
-# Every build target below is tagged manual until part B of the task: the
-# Bazel CI job has no cppcheck yet and its /usr/bin/gcc (gcc 13) rejects
-# -std=c23, so `bazel build //...` there could not build the lanes. A target
-# that depends on one of them (the two probes in //tests/probes) still builds
-# it.
+# Every target below is tagged "analysis". The Bazel CI job that runs the lanes
+# installs cppcheck and gcc-14 and sets the tool identity (tools/analysis.bzl,
+# "THE TOOL IDENTITY"). The sanitizer and layering jobs build //... under
+# another config and do not, so they pass --build_tag_filters=-analysis.
 goo_analysis_sarif(
     name = "per_file_sarif",
-    tags = ["manual"],
+    tags = ["analysis"],
     targets = ANALYSED,
 )
 
@@ -49,7 +48,7 @@ goo_cppcheck_project(
         "//tools:cppcheck_lane_check.py",
         "//tools:cppcheck_xml_to_sarif.py",
     ],
-    tags = ["manual"],
+    tags = ["analysis"],
     targets = ANALYSED,
 )
 
@@ -57,7 +56,7 @@ filegroup(
     name = "gcc_analyzer_sarif",
     srcs = [":per_file_sarif"],
     output_group = "gcc_analyzer_sarif",
-    tags = ["manual"],
+    tags = ["analysis"],
     visibility = ["//visibility:public"],
 )
 
@@ -65,7 +64,7 @@ filegroup(
     name = "clang_tidy_sarif",
     srcs = [":per_file_sarif"],
     output_group = "clang_tidy_sarif",
-    tags = ["manual"],
+    tags = ["analysis"],
     visibility = ["//visibility:public"],
 )
 
@@ -73,7 +72,7 @@ filegroup(
     name = "cppcheck_sarif",
     srcs = [":cppcheck"],
     output_group = "cppcheck_sarif",
-    tags = ["manual"],
+    tags = ["analysis"],
     visibility = ["//visibility:public"],
 )
 
@@ -85,7 +84,7 @@ filegroup(
         ":cppcheck_sarif",
         ":gcc_analyzer_sarif",
     ],
-    tags = ["manual"],
+    tags = ["analysis"],
     visibility = ["//visibility:public"],
 )
 
@@ -95,7 +94,7 @@ filegroup(
     name = "analysed_inputs",
     srcs = [":cppcheck"],
     output_group = "analysed_inputs",
-    tags = ["manual"],
+    tags = ["analysis"],
     visibility = ["//visibility:public"],
 )
 
@@ -104,6 +103,6 @@ filegroup(
 filegroup(
     name = "cppcheck_aux",
     srcs = [":cppcheck"],
-    tags = ["manual"],
+    tags = ["analysis"],
     visibility = ["//visibility:public"],
 )

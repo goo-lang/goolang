@@ -20,6 +20,7 @@
 #
 # Usage: tools/analysis/tool_id_test.sh
 #   BAZEL        the Bazel command (default tools/bazel_local.sh)
+#   BAZEL_FLAGS  extra flags for the builds (CI: --config=ci)
 #   TARGET       what to build (default //tools/analysis:all_sarif)
 #   GOO_ANALYSIS_GCC  the lane gcc (default /usr/bin/gcc)
 # Exit 0 when every check holds, 1 when one does not, 2 when the setup fails.
@@ -28,6 +29,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 2
 BAZEL="${BAZEL:-$ROOT/tools/bazel_local.sh}"
+read -r -a BFLAGS <<<"${BAZEL_FLAGS:-}"
 TARGET="${TARGET:-//tools/analysis:all_sarif}"
 NAME="tool-id-test"
 VAR=GOO_ANALYSIS_FP
@@ -43,7 +45,7 @@ fail() {
 build() { # build <fp value> <log file> [extra bazel args]
     local fp="$1" log="$2"
     shift 2
-    "$BAZEL" build "$TARGET" "--action_env=$VAR=$fp" "$@" >"$log" 2>&1
+    "$BAZEL" build ${BFLAGS[@]+"${BFLAGS[@]}"} "$TARGET" "--action_env=$VAR=$fp" "$@" >"$log" 2>&1
 }
 
 # 1. No identity.
