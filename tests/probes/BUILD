@@ -1,5 +1,5 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//tools:goo_probe.bzl", "goo_script_probe")
+load("//tools:goo_probe.bzl", "goo_corpus_results", "goo_script_probe")
 
 # The probe census must stay current: it decides which macro each of the 186
 # probe gates gets, so a stale copy silently mis-routes probes.
@@ -633,4 +633,107 @@ goo_script_probe(
     needs_compiler = False,
     size = "medium",
     tags = ["analysis"],
+)
+
+
+# ---------------------------------------------------------------------------
+# Whole-corpus runs (Task 5). Each fixture is one build action, so Bazel runs
+# them in parallel and caches each by its own inputs. The gate's test takes
+# every result file as data and makes every check of the Make loop.
+# ---------------------------------------------------------------------------
+
+# program-dump-probe. The parse stage covers the golden examples and every
+# reject fixture; a reject fixture may be refused by its golden message, which
+# the action records as REJECTED.
+goo_corpus_results(
+    name = "dump_parse_results",
+    srcs = [
+        "//examples:all_fixtures",
+        "//tests/golden/reject:files",
+    ],
+    always_prefixes = ["tests/golden/reject/"],
+    extra_inputs = [
+        "//:scripts/program_dump_check.py",
+        "//examples:subpackages",
+        "//tests/golden/reject:subpackages",
+    ],
+    out_suffixes = [".res"],
+    sibling = ".expected.txt",
+    script = "//:scripts/program_dump_probe.sh",
+    sidecars = [".err.txt"],
+    suffix = ".goo",
+    tool_args = [
+        "--build-one",
+        "parse",
+    ],
+)
+
+goo_corpus_results(
+    name = "dump_typed_results",
+    srcs = ["//examples:all_fixtures"],
+    extra_inputs = [
+        "//:scripts/program_dump_check.py",
+        "//examples:subpackages",
+    ],
+    out_suffixes = [".res"],
+    sibling = ".expected.txt",
+    script = "//:scripts/program_dump_probe.sh",
+    suffix = ".goo",
+    tool_args = [
+        "--build-one",
+        "typed",
+    ],
+)
+
+goo_script_probe(
+    name = "program_dump_probe",
+    size = "small",
+    script = "//:scripts/program_dump_probe.sh",
+    args = [
+        "--aggregate",
+        "tests/probes/dump_parse_results",
+        "tests/probes/dump_typed_results",
+    ],
+    data = [
+        ":dump_parse_results",
+        ":dump_typed_results",
+        "//:scripts/program_dump_check.py",
+        "//tests/golden/reject:goo",
+    ],
+)
+
+# superset-probe. L1 and L2 (a parse and a compile) are the actions. L3 RUNS
+# the program, and a run depends on timing, so it stays in the test below.
+goo_corpus_results(
+    name = "superset_results",
+    srcs = ["//third_party/go-test-corpus:programs"],
+    out_suffixes = [
+        ".res",
+        ".bin",
+    ],
+    script = "//:scripts/superset_probe.sh",
+    strip_prefix = "third_party/go-test-corpus/go1.27.4/",
+    suffix = ".go",
+    tool_args = ["--build-one"],
+)
+
+goo_script_probe(
+    name = "superset_probe",
+    size = "small",
+    script = "//:scripts/superset_probe.sh",
+    args = [
+        "--aggregate",
+        "tests/probes/superset_results",
+    ],
+    data = [
+        ":superset_results",
+        "//:tests/superset/pass-L1.txt",
+        "//:tests/superset/pass-L2.txt",
+        "//:tests/superset/pass-L3.txt",
+        "//third_party/go-test-corpus:files",
+    ],
+    needs_compiler = False,
+    # The L3 phase runs 10 s-limited programs on every core (xargs -P nproc),
+    # so a second test in parallel could push one over its limit.
+    tags = ["exclusive"],
 )
