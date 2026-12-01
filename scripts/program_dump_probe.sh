@@ -93,7 +93,12 @@ dump_one() {
         return
     fi
     if ! cmp -s "$a" "$b"; then MSG="two runs differ"; return; fi
-    if ! $CHECK "$a" > "$tmp/chk" 2>&1; then MSG=$(head -1 "$tmp/chk"); return; fi
+    # The checker has the same limit as the compiler: a hang here would hang
+    # a build action, which has no test timeout (ruling R16).
+    $LIMIT $CHECK "$a" > "$tmp/chk" 2>&1
+    rc=$?
+    if [ "$rc" -eq 124 ] && [ -n "$LIMIT" ]; then MSG="checker timeout"; return; fi
+    if [ "$rc" -ne 0 ]; then MSG=$(head -1 "$tmp/chk"); return; fi
     VERDICT=pass
 }
 
@@ -140,7 +145,7 @@ build_one() {
     # A timeout is not a verdict. Bazel does not cache a failed action, so a
     # slow runner is tried again, and a cached FAIL result cannot pin a
     # timeout (ruling R16). The message names the fixture and the limit.
-    if [ "$MSG" = "exit 124, timeout" ]; then
+    if [ "$MSG" = "exit 124, timeout" ] || [ "$MSG" = "checker timeout" ]; then
         echo "program-dump-probe --build-one: $rel timed out at the $stage stage (limit ${DUMP_TIMEOUT:-120} s)" >&2
         return 1
     fi
@@ -320,6 +325,13 @@ if [ "${1:-}" = "--self-test" ]; then
     grep -qF 'examples/slow.goo timed out at the parse stage (limit 1 s)' <<<"$slow_out" \
         || { echo "program-dump-probe --self-test: FAIL (timeout message lacks the fixture and the limit): $slow_out"; exit 1; }
     [ ! -e "$res/parse/examples/slow.goo.res" ] || { echo "program-dump-probe --self-test: FAIL (a timeout left a result file)"; exit 1; }
+    # The checker has the limit too: a hung checker fails the action.
+    printf '#!/bin/sh\nsleep 5\n' > "$tmp/slowchk"; chmod +x "$tmp/slowchk"
+    chk_out=$( (CHECK="$tmp/slowchk" DUMP_TIMEOUT=1 build_one parse "$fx/examples/ok.goo" examples/slowchk.goo "$res/parse/examples/slowchk.goo.res") 2>&1 ); chk_rc=$?
+    if [ "$chk_rc" -eq 0 ]; then echo "program-dump-probe --self-test: FAIL (a checker timeout exited 0)"; exit 1; fi
+    grep -qF 'examples/slowchk.goo timed out' <<<"$chk_out" \
+        || { echo "program-dump-probe --self-test: FAIL (checker timeout message lacks the fixture): $chk_out"; exit 1; }
+    [ ! -e "$res/parse/examples/slowchk.goo.res" ] || { echo "program-dump-probe --self-test: FAIL (a checker timeout left a result file)"; exit 1; }
     # (a) one failing result is red and names the fixture
     agg_case "failing result" 1 "FAIL  examples/bad.goo" || exit 1
     # (b) control: replace the failing fixture's results with passes: green
