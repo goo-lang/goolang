@@ -103,6 +103,7 @@ jobs:
           repository-cache: true
 
       - name: make verify-nightly
+        id: verify
         run: |
           export GOMAXPROCS=4
           # CC=gcc-14 is the compiler of the Make rules (the runner's gcc-13
@@ -158,13 +159,24 @@ jobs:
         # in //:verify_core). It writes findings.sarif, and a candidate
         # baseline for a toolchain that has none, to its undeclared test
         # outputs. The two upload steps below read build/.
+        # When the verify step passed, findings_probe passed, so the SARIF
+        # must exist. This step fails when it is absent: a changed directory
+        # layout would otherwise stop the code-scanning upload with no error.
+        # When the verify step failed, the SARIF may be absent, and the
+        # step stays green so that the verify step is the red one.
         if: always()
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
           out=bazel-testlogs/tests/probes/findings_probe/test.outputs
           mkdir -p build
           if [ -d "$out" ]; then cp -rL "$out"/. build/; fi
           if [ -f "$out/outputs.zip" ]; then unzip -o -q "$out/outputs.zip" -d build; fi
           ls -l build/findings.sarif build/findings-baseline.*.tsv 2>/dev/null || true
+          if [ "$VERIFY_OUTCOME" = success ] && [ ! -f build/findings.sarif ]; then
+            echo "::error::the verify step passed, but build/findings.sarif is absent (looked in $out)"
+            exit 1
+          fi
 
       - name: Upload the generated findings baseline
         # A runner whose toolchain signature has no committed baseline fails
