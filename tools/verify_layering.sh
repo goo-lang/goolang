@@ -37,9 +37,25 @@ BAZEL_EXTRA=${BAZEL_EXTRA:-}
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 rc=0
 
+# Bazel's output goes to a log, not to /dev/null. On 2026-11-30 three CI runs
+# printed only "bazel exit 1": the cause, a snapshot.ubuntu.com read timeout,
+# was in the output that this script threw away. show_log prints it when a
+# result is not the expected one.
+LOGDIR=$(mktemp -d) || exit 2
+trap 'rm -rf "$LOGDIR"' EXIT
+new_log() { mktemp "$LOGDIR/bazel.XXXXXX"; }
+show_log() {  # $1 = log file
+    local lines
+    lines=$(grep -m 10 '^ERROR' "$1")
+    [ -n "$lines" ] || lines=$(tail -n 15 "$1")
+    printf '%s\n' "$lines" | cut -c1-300 | sed 's/^/      | /'
+}
+
+LAST_LOG=""
 build() {
+    LAST_LOG=$(new_log)
     # shellcheck disable=SC2086
-    "$BAZEL" build "$@" $BAZEL_EXTRA >/dev/null 2>&1
+    "$BAZEL" build "$@" $BAZEL_EXTRA >"$LAST_LOG" 2>&1
     return $?
 }
 
@@ -52,6 +68,7 @@ expect() {
         printf '  OK    %s\n' "$what"; return 0
     fi
     printf '  WRONG %s (exit %d, wanted %s)\n' "$what" "$got" "$want"
+    show_log "$LAST_LOG"
     return 1
 }
 

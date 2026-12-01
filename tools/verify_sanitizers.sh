@@ -47,25 +47,43 @@ BASELINE_NAME=${BASELINE_CONFIG:-the default config}
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 rc=0
 
-bazel_status() {
+# Bazel's output goes to a log, not to /dev/null. On 2026-11-30 three CI runs
+# printed only "bazel exit 1": the cause, a snapshot.ubuntu.com read timeout,
+# was in the output that this script threw away. show_log prints it when a
+# result is not the expected one.
+LOGDIR=$(mktemp -d) || exit 2
+trap 'rm -rf "$LOGDIR"' EXIT
+new_log() { mktemp "$LOGDIR/bazel.XXXXXX"; }
+show_log() {  # $1 = log file
+    local lines
+    lines=$(grep -m 10 '^ERROR' "$1")
+    [ -n "$lines" ] || lines=$(tail -n 15 "$1")
+    printf '%s\n' "$lines" | cut -c1-300 | sed 's/^/      | /'
+}
+
+bazel_status() {  # $1 = log file, then the bazel arguments
+    local log=$1; shift
     # shellcheck disable=SC2086
-    "$BAZEL" test "$@" $BAZEL_EXTRA --test_output=summary >/dev/null 2>&1
+    "$BAZEL" test "$@" $BAZEL_EXTRA --test_output=summary >"$log" 2>&1
     return $?
 }
 
 check_config() {
-    local name=$1 target=$2 with without
+    local name=$1 target=$2 with without with_log without_log
+    with_log=$(new_log); without_log=$(new_log)
 
-    bazel_status "$target" "--config=$name"; with=$?
+    bazel_status "$with_log" "$target" "--config=$name"; with=$?
     # shellcheck disable=SC2086
-    bazel_status "$target" $BASELINE_CONFIG; without=$?
+    bazel_status "$without_log" "$target" $BASELINE_CONFIG; without=$?
 
     if [ "$with" -ne 0 ] && [ "$with" -ne 3 ]; then
         printf '  TOOL FAILURE  %-6s bazel exit %d under --config=%s\n' "$name" "$with" "$name"
+        show_log "$with_log"
         return 2
     fi
     if [ "$without" -ne 0 ] && [ "$without" -ne 3 ]; then
         printf '  TOOL FAILURE  %-6s bazel exit %d under the baseline (%s)\n' "$name" "$without" "$BASELINE_NAME"
+        show_log "$without_log"
         return 2
     fi
     if [ "$with" -eq 3 ] && [ "$without" -eq 0 ]; then
@@ -74,8 +92,10 @@ check_config() {
     fi
     if [ "$with" -eq 0 ]; then
         printf '  NO TEETH      %-6s the defect PASSED under --config=%s\n' "$name" "$name"
+        show_log "$with_log"
     else
         printf '  INVALID       %-6s the defect fails under %s too\n' "$name" "$BASELINE_NAME"
+        show_log "$without_log"
     fi
     return 1
 }
