@@ -38,14 +38,18 @@ jobs:
       #   (2026-12-01). The gcc -fanalyzer lane runs gcc-14 (--config=ci sets
       #   --//tools/analysis:gcc), and clang-tidy comes from the pinned LLVM
       #   download, so no clang-tidy package is installed.
+      # python3-jsonschema: //tests/probes:findings_probe validates its merged
+      #   SARIF with it (sarif_merge.py --validate). The owner approved this
+      #   one package from the Ubuntu 24.04 archive (2026-12-01).
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema
           gcc-14 --version | head -1
           cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
 
       # THE TOOL IDENTITY OF THE ANALYSER LANES. gcc-14 and cppcheck are host
       # tools, so Bazel does not hash them. GOO_ANALYSIS_FP names their
@@ -113,13 +117,8 @@ jobs:
 
       - name: bazel test //...
         run: |
-          # -jsonschema: //tests/probes:findings_probe validates its merged
-          # SARIF with python3-jsonschema, which this job does not install.
-          # tests.yml installs it and runs the test through
-          # `make verify-core` (//:verify_core).
           bazel test //... --config=ci \
             --test_env=CC_PROBE=/usr/bin/gcc-14 \
-            --build_tag_filters=-jsonschema \
             --test_output=errors
 
       # The analyser lanes give one output for each C file in each per-file
@@ -179,6 +178,15 @@ jobs:
           FP_BAZEL: bazel
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/family_parity.sh self-test --bazel-only
+
+      # The red control of the analyser/lint family
+      # (tools/teeth/analyser-lint/findings-probe.patch). It needs
+      # python3-jsonschema and the analyser lanes, which this job has.
+      - name: Prove the red control of the analyser/lint family
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh 'analyser/lint' --bazel-only
 
       # Two self-test gates that once skipped without valgrind run as Bazel
       # targets now. With valgrind off the test PATH, each must FAIL, and the
