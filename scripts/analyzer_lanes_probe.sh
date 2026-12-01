@@ -257,7 +257,13 @@ cppcheck_lane_verdict() {
 set -euo pipefail
 
 PROBE="analyzer-lanes-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel the test binary is a link named after the target, in the test's
+# own package, so "$0/.." is not the repository: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 cd "$REPO_ROOT"
 
 JOBS="${JOBS:-$(nproc)}"
@@ -288,13 +294,213 @@ CLANG_TIDY_CHECKS="${CLANG_TIDY_CHECKS:-clang-diagnostic-*,clang-analyzer-*,-cla
 MISRA_JSON="${MISRA_JSON:-$REPO_ROOT/docs/misra/tools/misra.json}"
 MISRA_SUPPRESSIONS="${MISRA_SUPPRESSIONS:-$REPO_ROOT/docs/misra/misra-suppressions.txt}"
 
-if ! command -v gcc >/dev/null 2>&1; then
-	echo "$PROBE: FAIL (gcc is required)" >&2
-	exit 2
+# --- --from-data: the lanes ran as Bazel actions (tools/analysis.bzl) --------
+# Under Bazel the three lanes are build actions, and this gate reads their
+# output from its `data` (//tests/probes:analyzer_lanes_probe). It runs no
+# lane. Three variables name the files, each a space-separated list of
+# runfiles paths:
+#   ANALYSIS_GCC_SARIF       one SARIF per source file (gcc -fanalyzer)
+#   ANALYSIS_TIDY_SARIF      one SARIF per source file (clang-tidy)
+#   ANALYSIS_CPPCHECK_FILES  cppcheck.sarif, cppcheck-summary.txt and the
+#                            compile_commands.json that the cppcheck action read
+# THE STALE-SARIF RULE (stage 1, Review Focus 4) holds in this form: a lane
+# output that is missing is a FAIL. The compile database names every source
+# file, and each per-file lane must hold exactly one SARIF for each, under the
+# key "/" -> "__" (OUTPUT KEYS, above). A file that is missing, an extra file,
+# and a file that is not a SARIF log are each a FAIL. The cppcheck verdict is
+# cppcheck_lane_verdict over the summary line that the action recorded, the
+# same verdict as the Make lane's.
+check_lane_data() { # $1 gcc list, $2 tidy list, $3 cppcheck files list
+	python3 - "$1" "$2" "$3" <<'PYEOF'
+import json, os, sys
+
+gcc_list, tidy_list, cpp_list = (s.split() for s in sys.argv[1:4])
+fail = []
+
+def by_name(paths, name):
+    hits = [p for p in paths if os.path.basename(p) == name]
+    if len(hits) != 1:
+        fail.append("want one %s in ANALYSIS_CPPCHECK_FILES, got %d" % (name, len(hits)))
+        return None
+    if not os.path.isfile(hits[0]):
+        fail.append("%s is missing" % hits[0])
+        return None
+    return hits[0]
+
+def results_of(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        runs = doc["runs"]
+        if not isinstance(runs, list) or not runs:
+            raise ValueError("no runs")
+        return sum(len(r.get("results", [])) for r in runs)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        fail.append("%s is not a SARIF log: %s" % (path, e))
+        return 0
+
+db_path = by_name(cpp_list, "compile_commands.json")
+keys = set()
+if db_path:
+    with open(db_path, encoding="utf-8") as f:
+        entries = json.load(f)
+    keys = {e["file"].replace("/", "__") for e in entries}
+    if not keys:
+        fail.append("%s has no entries" % db_path)
+for lane, paths in (("gcc", gcc_list), ("clang-tidy", tidy_list)):
+    names = {}
+    for p in paths:
+        names.setdefault(os.path.basename(p)[: -len(".sarif")] if p.endswith(".sarif") else os.path.basename(p), []).append(p)
+    dups = sorted(k for k, v in names.items() if len(v) > 1)
+    missing = sorted(keys - set(names))
+    extra = sorted(set(names) - keys)
+    total = 0
+    for k, v in sorted(names.items()):
+        for p in v:
+            if not os.path.isfile(p):
+                fail.append("%s lane: %s is missing" % (lane, p))
+            else:
+                total += results_of(p)
+    for k in dups:
+        fail.append("%s lane: two outputs for %s" % (lane, k))
+    for k in missing:
+        fail.append("%s lane: no output for %s" % (lane, k))
+    for k in extra:
+        fail.append("%s lane: an output for %s, which is not in the compile database" % (lane, k))
+    print("LANE %s files=%d entries=%d results=%d" % (lane, len(paths), len(keys), total))
+sarif = by_name(cpp_list, "cppcheck.sarif")
+summary_path = by_name(cpp_list, "cppcheck-summary.txt")
+summary = ""
+if summary_path:
+    with open(summary_path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    found = [l for l in lines if l.startswith("CPPCHECK_SUMMARY ")]
+    if len(found) != 1:
+        fail.append("%s holds %d CPPCHECK_SUMMARY lines, want 1" % (summary_path, len(found)))
+    else:
+        summary = found[0]
+    for l in lines:
+        if l.startswith(("CPPCHECK_PARSE_FAILURE ", "CPPCHECK_BLIND_SUPPRESSION ")):
+            print(l)
+if sarif and summary:
+    n = results_of(sarif)
+    fields = dict(f.split("=", 1) for f in summary.split()[1:] if "=" in f)
+    if fields.get("entries") != str(len(keys)):
+        fail.append("the cppcheck summary has entries=%s, the database %d" % (fields.get("entries"), len(keys)))
+    if fields.get("results") != str(n):
+        fail.append("the cppcheck summary has results=%s, %s holds %d" % (fields.get("results"), sarif, n))
+print(summary if summary else "CPPCHECK_SUMMARY missing")
+for f in fail:
+    print("DATA_FAIL " + f)
+sys.exit(1 if fail else 0)
+PYEOF
+}
+
+from_data_verdict() { # prints the lines and the verdict; returns 0 or 1
+	local out rc=0 summary
+	out="$(check_lane_data "${ANALYSIS_GCC_SARIF:-}" "${ANALYSIS_TIDY_SARIF:-}" "${ANALYSIS_CPPCHECK_FILES:-}")" || rc=$?
+	printf '%s\n' "$out" | grep -E '^(LANE|DATA_FAIL|CPPCHECK_PARSE_FAILURE|CPPCHECK_BLIND_SUPPRESSION) ' | sed "s/^/$PROBE: /"
+	summary="$(printf '%s\n' "$out" | grep '^CPPCHECK_SUMMARY ' || true)"
+	echo "$PROBE: cppcheck lane -- $summary"
+	if [ "$rc" -ne 0 ]; then
+		echo "$PROBE: FAIL (a lane output from Bazel data is missing or wrong; see DATA_FAIL above)"
+		return 1
+	fi
+	if ! cppcheck_lane_verdict "$summary"; then
+		echo "$PROBE: FAIL (the cppcheck lane verdict is red: $summary)"
+		return 1
+	fi
+	echo "$PROBE: PASS (from Bazel data: $(printf '%s\n' "$out" | grep '^LANE ' | sed 's/^LANE //' | paste -sd ';' -); cppcheck $summary)"
+	return 0
+}
+
+if [ "${1:-}" = "--from-data" ]; then
+	if ! command -v python3 >/dev/null 2>&1; then
+		echo "$PROBE: FAIL (python3 is required)" >&2
+		exit 2
+	fi
+	from_data_verdict
+	exit $?
 fi
-if ! command -v clang-tidy >/dev/null 2>&1; then
-	echo "$PROBE: FAIL (clang-tidy is required)" >&2
-	exit 2
+
+# --self-test-from-data: the checks of --from-data on synthetic files. Each
+# case runs under `env -i` with a fixed PATH, so no tool or file of the
+# machine decides a verdict. Every RED case has the same files as the GREEN
+# case except the one defect it names.
+if [ "${1:-}" = "--self-test-from-data" ]; then
+	SELF="$PROBE --self-test-from-data"
+	W="$(mktemp -d)"
+	trap 'rm -rf "$W"' EXIT
+	mk_case() { # $1 = case dir; writes the GREEN set of files
+		local d="$1" lane
+		mkdir -p "$d/gcc" "$d/tidy" "$d/cpp"
+		printf '[{"directory":".","file":"src/a.c","arguments":["gcc","-c","src/a.c"]},{"directory":".","file":"src/b.c","arguments":["gcc","-c","src/b.c"]}]\n' >"$d/cpp/compile_commands.json"
+		for lane in gcc tidy; do
+			printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"x"}},"results":[{"ruleId":"r"}]}]}\n' >"$d/$lane/src__a.c.sarif"
+			printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"x"}},"results":[]}]}\n' >"$d/$lane/src__b.c.sarif"
+		done
+		printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Cppcheck"}},"results":[{"ruleId":"r"},{"ruleId":"s"}]}]}\n' >"$d/cpp/cppcheck.sarif"
+		printf 'CPPCHECK_SUMMARY entries=2 checked=2 exit=0 results=2 wall=1.00 parse_failures=0 blind_suppressions=0\n' >"$d/cpp/cppcheck-summary.txt"
+	}
+	run_case() { # $1 = case dir; prints the verdict output, returns its status
+		local d="$1"
+		env -i PATH=/usr/bin:/bin \
+			ANALYSIS_GCC_SARIF="$(ls "$d"/gcc/* | tr '\n' ' ')" \
+			ANALYSIS_TIDY_SARIF="$(ls "$d"/tidy/* | tr '\n' ' ')" \
+			ANALYSIS_CPPCHECK_FILES="$(ls "$d"/cpp/* | tr '\n' ' ')" \
+			bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" --from-data 2>&1
+	}
+	fail=0
+	expect() { # $1 = case name, $2 = want (green|red), $3 = text the output must hold
+		local out rc=0
+		out="$(run_case "$W/$1")" || rc=$?
+		if { [ "$2" = green ] && [ "$rc" -eq 0 ]; } || { [ "$2" = red ] && [ "$rc" -ne 0 ]; }; then
+			if printf '%s\n' "$out" | grep -qF -- "$3"; then
+				echo "    ok: $1 is ${2^^}"
+				return
+			fi
+		fi
+		echo "$SELF: FAIL ($1: want ${2^^} with '$3', got rc=$rc)"
+		printf '%s\n' "$out" | sed 's/^/        /'
+		fail=1
+	}
+	mk_case "$W/green"
+	expect green green "PASS (from Bazel data: gcc files=2 entries=2 results=1;clang-tidy files=2 entries=2 results=1; cppcheck CPPCHECK_SUMMARY entries=2"
+	mk_case "$W/gcc_missing"; rm "$W/gcc_missing/gcc/src__b.c.sarif"
+	expect gcc_missing red "DATA_FAIL gcc lane: no output for src__b.c"
+	mk_case "$W/tidy_extra"; cp "$W/tidy_extra/tidy/src__b.c.sarif" "$W/tidy_extra/tidy/src__c.c.sarif"
+	expect tidy_extra red "DATA_FAIL clang-tidy lane: an output for src__c.c, which is not in the compile database"
+	mk_case "$W/gcc_garbage"; printf 'not json\n' >"$W/gcc_garbage/gcc/src__a.c.sarif"
+	expect gcc_garbage red "is not a SARIF log"
+	mk_case "$W/no_summary"; rm "$W/no_summary/cpp/cppcheck-summary.txt"
+	expect no_summary red "want one cppcheck-summary.txt"
+	mk_case "$W/no_sarif"; rm "$W/no_sarif/cpp/cppcheck.sarif"
+	expect no_sarif red "want one cppcheck.sarif"
+	mk_case "$W/parse_failure"; sed -i 's/parse_failures=0/parse_failures=1/' "$W/parse_failure/cpp/cppcheck-summary.txt"
+	expect parse_failure red "the cppcheck lane verdict is red"
+	mk_case "$W/entries"; sed -i 's/entries=2/entries=3/' "$W/entries/cpp/cppcheck-summary.txt"
+	expect entries red "the cppcheck summary has entries=3, the database 2"
+	mk_case "$W/results"; sed -i 's/results=2/results=5/' "$W/results/cpp/cppcheck-summary.txt"
+	expect results red "the cppcheck summary has results=5"
+	if [ "$fail" -ne 0 ]; then
+		exit 1
+	fi
+	echo "$SELF: PASS (one GREEN case; a missing, an extra and a non-SARIF per-file output, a missing cppcheck SARIF or summary, a parse failure, and an entry or result count that disagrees are each RED)"
+	exit 0
+fi
+
+# --cppcheck-lane needs cppcheck and python3 only: the Bazel cppcheck action
+# (tools/analysis.bzl) runs it on a host that may have no clang-tidy on PATH.
+# Every other mode runs all three lanes.
+if [ "${1:-}" != "--cppcheck-lane" ]; then
+	if ! command -v gcc >/dev/null 2>&1; then
+		echo "$PROBE: FAIL (gcc is required)" >&2
+		exit 2
+	fi
+	if ! command -v clang-tidy >/dev/null 2>&1; then
+		echo "$PROBE: FAIL (clang-tidy is required)" >&2
+		exit 2
+	fi
 fi
 if ! command -v cppcheck >/dev/null 2>&1; then
 	echo "$PROBE: FAIL (cppcheck is required)" >&2
@@ -309,8 +515,6 @@ if [ ! -f "$MISRA_JSON" ]; then
 	exit 2
 fi
 
-GCC_VERSION="$(${CC:-gcc} --version | head -1)"
-CLANG_TIDY_VERSION="$(clang-tidy --version | sed -n 's/.*LLVM version[[:space:]]*//p')"
 CPPCHECK_VERSION="$(cppcheck --version)"
 
 # --- the gcc lane, callable on ANY compile-command JSON (the real capture,
@@ -980,6 +1184,7 @@ print(cc + ": " + subprocess.run([cc, "--version"], capture_output=True, text=Tr
 PYEOF
 )"
 echo "$PROBE: gcc lane  -- $GCC_VERSION"
+CLANG_TIDY_VERSION="$(clang-tidy --version | sed -n 's/.*LLVM version[[:space:]]*//p')"
 echo "$PROBE: gcc lane  -- $gcc_fails/$entry_count compile failures, $gcc_results analyser results, ${gcc_wall}s wall, SARIF in $SARIF_GCC_DIR"
 echo "$PROBE: clang-tidy lane -- $CLANG_TIDY_VERSION, a .clang-tidy found on any file's directory walk: $([ "$tidy_config_found" = "1" ] && echo yes || echo no)"
 echo "$PROBE: clang-tidy lane -- $tidy_fails/$entry_count compile failures, $tidy_warnings warnings, ${tidy_wall}s wall, export-fixes YAML: $([ "$tidy_export_fixes" = "1" ] && echo yes || echo no), output in $SARIF_TIDY_DIR"

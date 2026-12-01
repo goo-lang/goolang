@@ -7180,8 +7180,11 @@ compile-commands-current-probe:
 analyzer-lanes-probe:
 	@bash scripts/analyzer_lanes_probe.sh
 
+# The second line checks the --from-data mode that //tests/probes reads the
+# Bazel lanes with (tools/analysis.bzl), on synthetic files.
 analyzer-lanes-selftest:
 	@bash scripts/analyzer_lanes_probe.sh --self-test
+	@bash scripts/analyzer_lanes_probe.sh --self-test-from-data
 
 # Task 17 of the 2026-09-02 verification tooling plan: one SARIF findings
 # database over gcc, clang-tidy, cppcheck, the pthread-return-probe ratchet

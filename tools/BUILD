@@ -166,7 +166,14 @@ sh_test(
 
 # Scripts that the self-test family (tests/probes/BUILD) runs as its own gates.
 exports_files([
+    "clang_tidy_to_sarif.py",
+    "cppcheck_lane_check.py",
+    "cppcheck_xml_to_sarif.py",
+    "findings_gate.py",
     "goo_reserved.py",
+    "probe_verdicts_to_sarif.py",
+    "pthread_return_count.py",
+    "sarif_merge.py",
     "host_fingerprint.sh",
     "bazel_local.sh",
     "bazel_local_test.sh",
