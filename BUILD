@@ -107,6 +107,7 @@ test_suite(
         "//tests/probes:diag_format_selftest",
         "//tests/probes:diagnostics_drift_selftest",
         "//tests/probes:false_deadlock_selftest",
+        "//tests/probes:findings_probe",
         "//tests/probes:fpga_equiv_selftest",
         "//tests/probes:frontend_diff_selftest",
         "//tests/probes:golden_selftest",

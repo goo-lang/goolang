@@ -1,0 +1,22 @@
+diff --git a/src/errors/error.c b/src/errors/error.c
+index f3eb4c2b..441d7dd4 100644
+--- a/src/errors/error.c
++++ b/src/errors/error.c
+@@ -483,3 +483,17 @@ Error* error_create(ErrorCode code, const char* message) {
+     
+     return error;
+ }
++
++/* RED CONTROL of findings-probe (tools/teeth/analyser-lint). */
++int goo_teeth_cppcheck_finding(void)
++{
++    char a[2];
++    a[5] = 0;
++    return a[0];
++}
++
++int goo_teeth_tidy_finding(void)
++{
++    int *p = NULL;
++    return *p;
++}

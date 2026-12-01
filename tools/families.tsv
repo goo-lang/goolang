@@ -117,7 +117,7 @@ far-stencil-r2-probe	fixture probe (multi-process NNG)	-	-
 far-transport-asan	sanitizer probe	-	-
 far-transport-test	unit test binary	-	-
 file-io-probe	fixture probe (golden)	-	-
-findings-probe	analyser/lint	-	-
+findings-probe	analyser/lint	//tests/probes:findings_probe	tools/teeth/analyser-lint/findings-probe.patch
 findings-probe-selftest	self-test	-	-
 flag-parity-probe	script probe	-	-
 flip-probe	script probe	-	-

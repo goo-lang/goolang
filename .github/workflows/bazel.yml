@@ -112,8 +112,13 @@ jobs:
 
       - name: bazel test //...
         run: |
+          # -jsonschema: //tests/probes:findings_probe validates its merged
+          # SARIF with python3-jsonschema, which this job does not install.
+          # tests.yml installs it and runs the test through
+          # `make verify-core` (//:verify_core).
           bazel test //... --config=ci \
             --test_env=CC_PROBE=/usr/bin/gcc-14 \
+            --build_tag_filters=-jsonschema \
             --test_output=errors
 
       # The analyser lanes give one output for each C file in each per-file

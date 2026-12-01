@@ -111,7 +111,7 @@ jobs:
             make gcc-14 libstdc++-14-dev bison clang libblocksruntime-dev \
             valgrind cmake \
             libjson-c-dev libcurl4-openssl-dev zlib1g-dev libzstd-dev \
-            clang-tidy cppcheck python3-jsonschema
+            cppcheck python3-jsonschema
 
       - name: Tool versions
         run: |
@@ -120,7 +120,6 @@ jobs:
           bison --version | head -1
           valgrind --version
           cmake --version | head -1
-          clang-tidy --version | head -1
           cppcheck --version
           python3 -c "import jsonschema; print('jsonschema', jsonschema.__version__)"
 
@@ -154,6 +153,13 @@ jobs:
           # so. No LLVM_CONFIG and no GOO_LLVM_CONFIG: both builds use the
           # LLVM download, so the Make unit tests and the legacy gates link
           # the LLVM that ships.
+          # The analyser lanes (findings-probe) run as Bazel actions
+          # (tools/analysis.bzl). The gcc -fanalyzer lane needs gcc-14 for
+          # the same reason, and tools/bazel_local.sh puts the version lines
+          # of gcc-14 and cppcheck into each lane action key
+          # (GOO_ANALYSIS_FP). clang-tidy is the one of the pinned LLVM, so no
+          # clang-tidy package is installed.
+          export GOO_ANALYSIS_GCC=/usr/bin/gcc-14
           make CC=gcc-14 \
             GOLDEN_JOBS="$(nproc)" verify-core 2>&1 | tee verify-core.log
           exit "${PIPESTATUS[0]}"
@@ -196,6 +202,19 @@ jobs:
           name: verify-core-log
           path: verify-core.log
           retention-days: 14
+
+      - name: Collect the findings from the Bazel test outputs
+        # findings-probe is a Bazel test now (//tests/probes:findings_probe,
+        # in //:verify_core). It writes findings.sarif, and a candidate
+        # baseline for a toolchain that has none, to its undeclared test
+        # outputs. The two upload steps below read build/.
+        if: always()
+        run: |
+          out=bazel-testlogs/tests/probes/findings_probe/test.outputs
+          mkdir -p build
+          if [ -d "$out" ]; then cp -rL "$out"/. build/; fi
+          if [ -f "$out/outputs.zip" ]; then unzip -o -q "$out/outputs.zip" -d build; fi
+          ls -l build/findings.sarif build/findings-baseline.*.tsv 2>/dev/null || true
 
       - name: Upload the generated findings baseline
         # A runner whose toolchain signature has no committed baseline fails
