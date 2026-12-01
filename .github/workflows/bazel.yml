@@ -188,6 +188,16 @@ jobs:
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/family_parity.sh 'analyser/lint' --bazel-only
 
+      # The red controls of the whole-corpus run family
+      # (tools/teeth/whole-corpus-run). The four Make recipes are deleted, so
+      # only --bazel-only can prove that a broken fixture turns its Bazel
+      # test red. It also runs the two self-test rows of the family.
+      - name: family_parity whole-corpus run (Bazel only)
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh 'whole-corpus run' --bazel-only
+
       # Two self-test gates that once skipped without valgrind run as Bazel
       # targets now. With valgrind off the test PATH, each must FAIL, and the
       # control with valgrind on the PATH must pass.
