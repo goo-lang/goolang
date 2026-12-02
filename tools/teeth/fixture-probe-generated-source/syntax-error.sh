@@ -18,8 +18,9 @@
 # compile succeeds and the reject check must fail. family_parity.sh found the
 # first (strindex-reject-probe, 2026-12-03).
 #
-# Once the gate's recipe is deleted (the second commit of a family move), only
-# the extracted copy exists and only it is edited. While the recipe exists, a
+# Once the gate's recipe is deleted (the second commit of a family move), its
+# sources move to tests/probes/fixtures/GATE/, the only copy, and only that copy
+# is edited. While the recipe exists, a
 # printf line that cannot be found is an error, never a skip: a control that
 # reaches only one producer would make the two verdicts disagree for a reason
 # that is not the gate.
@@ -31,7 +32,10 @@ import os, re, sys
 action, gate = sys.argv[1], sys.argv[2]
 if action not in ("apply", "revert"):
     sys.exit("syntax-error: unknown action %r" % action)
-d = os.path.join("tests/probes/src", gate)
+recipe = re.search(r"^%s:" % re.escape(gate), open("Makefile").read(), re.M)
+# A gate with a recipe has DERIVED sources under src/; without one, its
+# sources are owned under fixtures/.
+d = os.path.join("tests/probes", "src" if recipe else "fixtures", gate)
 stems = sorted(f[:-4] for f in os.listdir(d) if f.endswith(".goo")) if os.path.isdir(d) else []
 if not stems:
     sys.exit("syntax-error: %s has no extracted source under %s" % (gate, d))
@@ -51,7 +55,6 @@ def edit(path, old, new):
     open(path, "w").write(s.replace(old, new))
 
 src = os.path.join(d, stem + ".goo")
-recipe = re.search(r"^%s:" % re.escape(gate), open("Makefile").read(), re.M)
 if gate in FLIP:
     frm, to = FLIP[gate] if action == "apply" else FLIP[gate][::-1]
     edit(src, frm, to)

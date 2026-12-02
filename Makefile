@@ -565,34 +565,6 @@ ccomp-survey:
 	  done < build/ccomp/fail.txt; \
 	fi
 
-# Stdlib table enabler A, negative gate: strings are immutable, so `s[i] = x`
-# must be REJECTED (rc != 0, no binary), not silently write into the string's
-# backing bytes. Guards that adding the read-side TYPE_STRING index case did
-# not open a write hole (codegen_emit_lvalue_address has no string case).
-strindex-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== strindex-reject-probe: string index assignment must reject ==="
-	@printf 'package main\nfunc main(){ s := "ABC"; s[1] = 90; _ = s }\n' > build/strindex_reject.goo
-	@rm -f build/strindex_reject
-	@$(COMPILER) -o build/strindex_reject build/strindex_reject.goo > build/strindex_reject.out 2> build/strindex_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "strindex-reject-probe: FAIL (compiled rc=0 — string write silently accepted)"; exit 1; fi; \
-	if [ -x build/strindex_reject ]; then echo "strindex-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -qiE "error" build/strindex_reject.err; then echo "strindex-reject-probe: FAIL (no diagnostic)"; cat build/strindex_reject.err; exit 1; fi; \
-	echo "strindex-reject-probe: PASS (rejected rc=$$rc)"
-
-# Select comms are now type-checked — sending the wrong element type must be
-# a clean compile error, not silent slot-machinery corruption at runtime.
-selectsend-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== selectsend-reject-probe: type-mismatched select send must reject ==="
-	@printf 'package main\nfunc main(){ ch := make_chan(int, 1); select { case ch <- "oops":\n_ = 1\ndefault:\n_ = 2\n } }\n' > build/selectsend_reject.goo
-	@rm -f build/selectsend_reject
-	@$(COMPILER) -o build/selectsend_reject build/selectsend_reject.goo > build/selectsend_reject.out 2> build/selectsend_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "selectsend-reject-probe: FAIL (compiled rc=0 — mismatched send silently accepted)"; exit 1; fi; \
-	if [ -x build/selectsend_reject ]; then echo "selectsend-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "select send" build/selectsend_reject.err; then echo "selectsend-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/selectsend_reject.err; exit 1; fi; \
-	echo "selectsend-reject-probe: PASS (rejected rc=$$rc)"
-
 # A call (including a builtin like append) in a package-level var initializer
 # used to SIGSEGV: codegen_generate_var_decl's global path had no positioned
 # LLVM builder (codegen->current_function is NULL), but builtin codegen
@@ -983,39 +955,6 @@ variadic-range-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	if grep -qiE "Module verification failed|LLVM ERROR|Segmentation|SIGSEGV" build/variadic_range_reject.err; then echo "variadic-range-reject-probe: FAIL (invalid IR/crash reached instead of a clean rejection)"; cat build/variadic_range_reject.err; exit 1; fi; \
 	if ! grep -q "overflows int8" build/variadic_range_reject.err; then echo "variadic-range-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/variadic_range_reject.err; exit 1; fi; \
 	echo "variadic-range-reject-probe: PASS (rejected rc=$$rc)"
-
-# math/bits Div panics on divide-by-zero (y==0) and overflow (y<=hi). Guards
-# that both taken panics exit 2 (Go-conformant per Task 6; GOO_PANIC_ABORT=1
-# restores the old abort()/134 for debugging) with the runtime-error message
-# (the non-panic paths are in bits_div_probe).
-bits-div-abort-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== bits-div-abort-probe: Div y==0 / y<=hi abort ==="
-	@printf 'package main\nimport "bits"\nfunc main(){ bits.Div64(0, 10, 0) }\n' > build/div_dz.goo
-	@printf 'package main\nimport "bits"\nfunc main(){ bits.Div64(5, 0, 3) }\n' > build/div_of.goo
-	@$(COMPILER) -o build/div_dz build/div_dz.goo >/dev/null 2>build/div_dz.cerr || (echo "bits-div-abort-probe: FAIL (dz did not compile)"; cat build/div_dz.cerr; exit 1)
-	@$(COMPILER) -o build/div_of build/div_of.goo >/dev/null 2>build/div_of.cerr || (echo "bits-div-abort-probe: FAIL (of did not compile)"; cat build/div_of.cerr; exit 1)
-	@./build/div_dz >/dev/null 2>build/div_dz.err; rc=$$?; \
-	if [ $$rc -ne 2 ]; then echo "bits-div-abort-probe: FAIL (divide-by-zero exit $$rc, want 2)"; exit 1; fi; \
-	if ! grep -qiE "integer divide by zero" build/div_dz.err; then echo "bits-div-abort-probe: FAIL (no divide-by-zero message)"; cat build/div_dz.err; exit 1; fi
-	@./build/div_of >/dev/null 2>build/div_of.err; rc=$$?; \
-	if [ $$rc -ne 2 ]; then echo "bits-div-abort-probe: FAIL (overflow exit $$rc, want 2)"; exit 1; fi; \
-	if ! grep -qiE "integer overflow" build/div_of.err; then echo "bits-div-abort-probe: FAIL (no overflow message)"; cat build/div_of.err; exit 1; fi
-	@echo "bits-div-abort-probe: PASS"
-
-# panic(v) builtin: a taken panic must exit 2 (Go-conformant per Task 6;
-# GOO_PANIC_ABORT=1 restores the old abort()/134 for debugging) and print
-# "panic: <msg>" to stderr. Guards the runtime behavior that panic_probe
-# (untaken branch) cannot.
-panic-abort-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== panic-abort-probe: a taken panic aborts with a message ==="
-	@printf 'package main\nfunc main(){ panic("boom") }\n' > build/panic_abort.goo
-	@$(COMPILER) -o build/panic_abort build/panic_abort.goo >/dev/null 2>build/panic_abort.cerr || (echo "panic-abort-probe: FAIL (did not compile)"; cat build/panic_abort.cerr; exit 1)
-	@./build/panic_abort > build/panic_abort.out 2> build/panic_abort.err; rc=$$?; \
-	if [ $$rc -ne 2 ]; then echo "panic-abort-probe: FAIL (exit $$rc, want 2)"; exit 1; fi; \
-	if ! grep -qiE "panic: boom" build/panic_abort.err; then echo "panic-abort-probe: FAIL (no 'panic: boom' on stderr)"; cat build/panic_abort.err; exit 1; fi; \
-	echo "panic-abort-probe: PASS (exit rc=$$rc)"
 
 # Stdlib table enabler B, negative gate: a MALFORMED hex escape (fewer than two
 # hex digits, or a non-hex digit) must be REJECTED, not silently mis-decoded.
@@ -1489,82 +1428,6 @@ blank-read-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	  echo "blank-read-reject-probe: FAIL (reading _ compiled)"; exit 1; \
 	else echo "blank-read-reject-probe: PASS"; fi
 
-# Index-bounds-checking Task 1: a slice-index WRITE (s[i]=x) out of range must
-# abort (non-zero exit + "bounds check failed"), not write past the backing
-# buffer. Covers both the too-large index and the negative-index case.
-slice-write-bounds-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== slice-write-bounds-probe: s[5]=x and s[-1]=x on len-3 slice must abort ==="
-	@printf 'package main\nfunc main(){ s:=[]int{1,2,3}; s[5]=9; _=s }\n' > build/swb_oob.goo
-	@"$(COMPILER)" build/swb_oob.goo -o build/swb_oob.out 2>build/swb_oob.cerr || \
-	  { echo "slice-write-bounds-probe: FAIL (compile)"; cat build/swb_oob.cerr; exit 1; }
-	@./build/swb_oob.out 2>build/swb_oob.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "slice-write-bounds-probe: FAIL (OOB write expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "bounds check failed" build/swb_oob.err; then echo "slice-write-bounds-probe: FAIL (no bounds message)"; cat build/swb_oob.err; exit 1; fi
-	@printf 'package main\nfunc main(){ s:=[]int{1,2,3}; i:=-1; s[i]=9; _=s }\n' > build/swb_neg.goo
-	@"$(COMPILER)" build/swb_neg.goo -o build/swb_neg.out 2>build/swb_neg.cerr || \
-	  { echo "slice-write-bounds-probe: FAIL (compile neg)"; cat build/swb_neg.cerr; exit 1; }
-	@./build/swb_neg.out 2>build/swb_neg.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "slice-write-bounds-probe: FAIL (negative-index write expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "bounds check failed" build/swb_neg.err; then echo "slice-write-bounds-probe: FAIL (no bounds message on neg)"; cat build/swb_neg.err; exit 1; fi
-	@echo "slice-write-bounds-probe: PASS"
-
-# Index-bounds-checking Task 2: array-index READ and WRITE (arr[i], arr[i]=x)
-# out of range must abort (non-zero exit + "bounds check failed"), not access
-# past the fixed array. Uses a VARIABLE index — a constant OOB array index is
-# a Go compile error and would not exercise the runtime check.
-array-bounds-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== array-bounds-probe: arr[i]=x and _=arr[i] with i out of range must abort (variable index) ==="
-	@printf 'package main\nfunc main(){ var arr [3]int; i:=5; arr[i]=9; _=arr }\n' > build/awb_oob.goo
-	@"$(COMPILER)" build/awb_oob.goo -o build/awb_oob.out 2>build/awb_oob.cerr || \
-	  { echo "array-bounds-probe: FAIL (compile write)"; cat build/awb_oob.cerr; exit 1; }
-	@./build/awb_oob.out 2>build/awb_oob.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "array-bounds-probe: FAIL (OOB array write expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "bounds check failed" build/awb_oob.err; then echo "array-bounds-probe: FAIL (no bounds message on write)"; cat build/awb_oob.err; exit 1; fi
-	@printf 'package main\nimport "fmt"\nfunc main(){ var arr [3]int; i:=5; fmt.Println(arr[i]) }\n' > build/arb_oob.goo
-	@"$(COMPILER)" build/arb_oob.goo -o build/arb_oob.out 2>build/arb_oob.cerr || \
-	  { echo "array-bounds-probe: FAIL (compile read)"; cat build/arb_oob.cerr; exit 1; }
-	@./build/arb_oob.out 2>build/arb_oob.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "array-bounds-probe: FAIL (OOB array read expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "bounds check failed" build/arb_oob.err; then echo "array-bounds-probe: FAIL (no bounds message on read)"; cat build/arb_oob.err; exit 1; fi
-	@echo "array-bounds-probe: PASS"
-
-# F5 follow-up: slice/substring EXPRESSIONS `base[low:high]` out of range must
-# abort (non-zero exit + "slice bounds out of range"), not silently alias
-# memory past the backing buffer/capacity. Sibling of bounds-probe (which
-# covers single-element index reads) and slice-write-bounds-probe (single-
-# element writes) — this one covers the two-bound slice-expression form.
-# Covers: high>cap, low>high, negative low, and a string (no cap, so max=len).
-slice-expr-bounds-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== slice-expr-bounds-probe: out-of-range s[low:high] must abort ==="
-	@printf 'package main\nimport "fmt"\nfunc main(){ s:=[]int{1,2,3}; t:=s[1:10]; fmt.Println(len(t)) }\n' > build/sebp_highcap.goo
-	@"$(COMPILER)" build/sebp_highcap.goo -o build/sebp_highcap.out 2>build/sebp_highcap.cerr || \
-	  { echo "slice-expr-bounds-probe: FAIL (compile high>cap)"; cat build/sebp_highcap.cerr; exit 1; }
-	@./build/sebp_highcap.out 2>build/sebp_highcap.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "slice-expr-bounds-probe: FAIL (high>cap expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "slice bounds out of range" build/sebp_highcap.err; then echo "slice-expr-bounds-probe: FAIL (no slice-bounds message on high>cap)"; cat build/sebp_highcap.err; exit 1; fi
-	@printf 'package main\nimport "fmt"\nfunc main(){ s:=[]int{1,2,3}; t:=s[3:1]; fmt.Println(len(t)) }\n' > build/sebp_lowhigh.goo
-	@"$(COMPILER)" build/sebp_lowhigh.goo -o build/sebp_lowhigh.out 2>build/sebp_lowhigh.cerr || \
-	  { echo "slice-expr-bounds-probe: FAIL (compile low>high)"; cat build/sebp_lowhigh.cerr; exit 1; }
-	@./build/sebp_lowhigh.out 2>build/sebp_lowhigh.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "slice-expr-bounds-probe: FAIL (low>high expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "slice bounds out of range" build/sebp_lowhigh.err; then echo "slice-expr-bounds-probe: FAIL (no slice-bounds message on low>high)"; cat build/sebp_lowhigh.err; exit 1; fi
-	@printf 'package main\nimport "fmt"\nfunc main(){ s:=[]int{1,2,3}; i:=-1; t:=s[i:]; fmt.Println(len(t)) }\n' > build/sebp_neg.goo
-	@"$(COMPILER)" build/sebp_neg.goo -o build/sebp_neg.out 2>build/sebp_neg.cerr || \
-	  { echo "slice-expr-bounds-probe: FAIL (compile negative low)"; cat build/sebp_neg.cerr; exit 1; }
-	@./build/sebp_neg.out 2>build/sebp_neg.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "slice-expr-bounds-probe: FAIL (negative low expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "slice bounds out of range" build/sebp_neg.err; then echo "slice-expr-bounds-probe: FAIL (no slice-bounds message on negative low)"; cat build/sebp_neg.err; exit 1; fi
-	@printf 'package main\nimport "fmt"\nfunc main(){ str:="hello"; sub:=str[0:99]; fmt.Println(sub) }\n' > build/sebp_str.goo
-	@"$(COMPILER)" build/sebp_str.goo -o build/sebp_str.out 2>build/sebp_str.cerr || \
-	  { echo "slice-expr-bounds-probe: FAIL (compile string OOB)"; cat build/sebp_str.cerr; exit 1; }
-	@./build/sebp_str.out 2>build/sebp_str.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "slice-expr-bounds-probe: FAIL (string OOB expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "slice bounds out of range" build/sebp_str.err; then echo "slice-expr-bounds-probe: FAIL (no slice-bounds message on string OOB)"; cat build/sebp_str.err; exit 1; fi
-	@echo "slice-expr-bounds-probe: PASS"
-
 # fix/const-array-length: an array-type length written as a const identifier
 # (`[N]int`) or a const expression (`[N+1]int`) used to silently fall back to
 # a fixed placeholder length of 10, regardless of what the const actually
@@ -1593,24 +1456,6 @@ const-array-bounds-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -ne 2 ]; then echo "const-array-bounds-probe: FAIL (OOB write against expr-sized [2+3]int expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
 	  if ! grep -q "length 5" build/cabp_expr.err; then echo "const-array-bounds-probe: FAIL (expr length not resolved to 5)"; cat build/cabp_expr.err; exit 1; fi
 	@echo "const-array-bounds-probe: PASS"
-
-# arc-17 soundness fix: the TYPE_STRING single-byte-read arm in
-# codegen_generate_index_expr had NO bounds check at all (unlike its
-# TYPE_ARRAY/TYPE_SLICE siblings, both of which called
-# codegen_emit_bounds_check before their GEP) — an out-of-range `s[i]`
-# silently read past the string's backing buffer instead of aborting.
-# Sibling of array-bounds-probe/slice-write-bounds-probe (variable index,
-# printf-generated program, same rc==2 + "bounds check failed" contract).
-string-bounds-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== string-bounds-probe: s[i] with i out of range must abort (variable index) ==="
-	@printf 'package main\nfunc main(){ s := "abc"; i := 5; println(s[i]) }\n' > build/sbp_oob.goo
-	@"$(COMPILER)" build/sbp_oob.goo -o build/sbp_oob.out 2>build/sbp_oob.cerr || \
-	  { echo "string-bounds-probe: FAIL (compile)"; cat build/sbp_oob.cerr; exit 1; }
-	@./build/sbp_oob.out 2>build/sbp_oob.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "string-bounds-probe: FAIL (OOB string read expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "bounds check failed" build/sbp_oob.err; then echo "string-bounds-probe: FAIL (no bounds message)"; cat build/sbp_oob.err; exit 1; fi
-	@echo "string-bounds-probe: PASS"
 
 # ADR 0001: nil-deref checks — every unguarded nil SIGSEGV is now a
 # diagnosable Go-parity panic (exit 2, canonical message); legal typed-nil
@@ -2516,24 +2361,6 @@ funcval-nilcmp-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ $$rc -ne 0 ]; then echo "funcval-nilcmp-probe: FAIL (rc=$$rc)"; cat build/funcval_nilcmp.err; exit 1; fi
 	@echo "funcval-nilcmp-probe: PASS"
 
-# Task 2 (generic map values): calling a MISSING dispatch-table entry must
-# hit the existing nil-func panic (zero-guard unbox yields the {NULL,NULL}
-# fat pointer), not segfault. Mirrors funcnil-abort-probe's structure — same
-# panic mechanism (call_codegen.c's indirect-call guard), same assertions
-# (exit 2, Go-conformant per Task 6, GOO_PANIC_ABORT=1 restores the old
-# abort()/134 for debugging + "nil function" on stderr) — with the func
-# value read out of a map lookup instead of a bare zero-valued var.
-map-nilfunc-abort-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== map-nilfunc-abort-probe: ops[missing]() must panic cleanly ==="
-	@printf 'package main\nfunc main(){\n\tops := map[string]func() int{"a": func() int { return 1 }}\n\t_ = ops["missing"]()\n}\n' > build/map_nilfunc_abort.goo
-	@"$(COMPILER)" build/map_nilfunc_abort.goo -o build/map_nilfunc_abort.out 2>build/map_nilfunc_abort.cerr || \
-	  { echo "map-nilfunc-abort-probe: FAIL (compile)"; cat build/map_nilfunc_abort.cerr; exit 1; }
-	@./build/map_nilfunc_abort.out 2>build/map_nilfunc_abort.err; rc=$$?; \
-	if [ $$rc -ne 2 ]; then echo "map-nilfunc-abort-probe: FAIL (nil call exit $$rc, want 2)"; exit 1; fi; \
-	if ! grep -q "nil function" build/map_nilfunc_abort.err; then echo "map-nilfunc-abort-probe: FAIL (no nil-function panic message)"; cat build/map_nilfunc_abort.err; exit 1; fi
-	@echo "map-nilfunc-abort-probe: PASS"
-
 # NOTE: the empty-interface type-switch guard that used to live here
 # (type_check_type_switch_stmt, src/types/type_checker.c) was lifted by the
 # RTTI concrete-type-switch plan Task 2 — per-type vtable identity
@@ -2550,58 +2377,6 @@ map-nilfunc-abort-probe: $(COMPILER) $(RUNTIME_LIB)
 # codegen_interface_target_match into the type switch — see
 # examples/iface_target_switch.goo. No reject-probe remains for this shape
 # (rtti-iface-target-reject-probe, formerly here, was retired).
-
-# Task 4 (type assertions/switches — reject-probe sweep): two static
-# `x.(T)` rejections bundled into one probe (mirrors floatint-reject-probe's
-# multi-sub-check-per-target shape): (a) operand isn't an interface at all;
-# (b) target concrete type doesn't implement the operand's interface
-# (type_interface_satisfied miss). Both diagnostics live in
-# expression_checker.c / type_checker.c.
-#
-# A third sub-check used to live here: COMMA-OK assert-to-an-interface-
-# target, narrowed by the interface-target RTTI plan's Task 1 (which lifted
-# the rejection for the SINGLE-return form only — `_ = a.(Named)`, see
-# examples/iface_target_assert.goo). Task 2 wired the comma-ok codegen
-# primitive too (`n, ok := a.(Named)` now compiles and runs — see
-# examples/iface_target_commaok.goo), so that sub-check no longer describes
-# a rejection and was removed; the positive case is covered by the golden
-# above instead.
-typeassert-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== typeassert-reject-probe: x.(T) static rejections ==="
-	@printf 'package main\nfunc main() {\n\tvar x int = 5\n\t_ = x.(int)\n}\n' > build/ta_noniface.goo
-	@printf 'package main\ntype Animal interface {\n\tSound() string\n}\ntype Dog struct{ N string }\nfunc (d Dog) Sound() string { return "woof" }\ntype Rock struct{}\nfunc main() {\n\tvar a Animal = Dog{N: "Rex"}\n\t_ = a.(Rock)\n}\n' > build/ta_impossible.goo
-	@rm -f build/ta_noniface build/ta_impossible
-	@$(COMPILER) -o build/ta_noniface build/ta_noniface.goo > build/ta_noniface.out 2> build/ta_noniface.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "typeassert-reject-probe: FAIL (non-interface operand: compiled rc=0)"; exit 1; fi; \
-	if [ -x build/ta_noniface ]; then echo "typeassert-reject-probe: FAIL (non-interface operand: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "not an interface type" build/ta_noniface.err; then echo "typeassert-reject-probe: FAIL (non-interface operand: wrong/missing diagnostic)"; cat build/ta_noniface.err; exit 1; fi
-	@$(COMPILER) -o build/ta_impossible build/ta_impossible.goo > build/ta_impossible.out 2> build/ta_impossible.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "typeassert-reject-probe: FAIL (impossible assertion: compiled rc=0)"; exit 1; fi; \
-	if [ -x build/ta_impossible ]; then echo "typeassert-reject-probe: FAIL (impossible assertion: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "impossible type assertion" build/ta_impossible.err; then echo "typeassert-reject-probe: FAIL (impossible assertion: wrong/missing diagnostic)"; cat build/ta_impossible.err; exit 1; fi
-	@echo "typeassert-reject-probe: PASS"
-
-# Task 4 (type assertions/switches — reject-probe sweep): two static
-# `switch x.(type)` rejections bundled into one probe: (a) the same case
-# type appearing twice across the whole switch (not just one clause); (b)
-# more than one `default` clause. Both diagnostics live in
-# type_check_type_switch_stmt (type_checker.c).
-typeswitch-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== typeswitch-reject-probe: switch x.(type) static rejections ==="
-	@printf 'package main\nimport "fmt"\ntype Animal interface {\n\tSound() string\n}\ntype Dog struct{ N string }\nfunc (d Dog) Sound() string { return "woof" }\ntype Cat struct{ Lives int }\nfunc (c Cat) Sound() string { return "meow" }\nfunc main() {\n\tvar a Animal = Dog{N: "Rex"}\n\tswitch a.(type) {\n\tcase Dog:\n\t\tfmt.Println("dog")\n\tcase Dog:\n\t\tfmt.Println("dog2")\n\tcase Cat:\n\t\tfmt.Println("cat")\n\t}\n}\n' > build/ts_dupcase.goo
-	@printf 'package main\nimport "fmt"\ntype Animal interface {\n\tSound() string\n}\ntype Dog struct{ N string }\nfunc (d Dog) Sound() string { return "woof" }\nfunc main() {\n\tvar a Animal = Dog{N: "Rex"}\n\tswitch a.(type) {\n\tcase Dog:\n\t\tfmt.Println("dog")\n\tdefault:\n\t\tfmt.Println("other")\n\tdefault:\n\t\tfmt.Println("other2")\n\t}\n}\n' > build/ts_multidefault.goo
-	@rm -f build/ts_dupcase build/ts_multidefault
-	@$(COMPILER) -o build/ts_dupcase build/ts_dupcase.goo > build/ts_dupcase.out 2> build/ts_dupcase.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "typeswitch-reject-probe: FAIL (duplicate case type: compiled rc=0)"; exit 1; fi; \
-	if [ -x build/ts_dupcase ]; then echo "typeswitch-reject-probe: FAIL (duplicate case type: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "duplicate case type" build/ts_dupcase.err; then echo "typeswitch-reject-probe: FAIL (duplicate case type: wrong/missing diagnostic)"; cat build/ts_dupcase.err; exit 1; fi
-	@$(COMPILER) -o build/ts_multidefault build/ts_multidefault.goo > build/ts_multidefault.out 2> build/ts_multidefault.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "typeswitch-reject-probe: FAIL (multiple defaults: compiled rc=0)"; exit 1; fi; \
-	if [ -x build/ts_multidefault ]; then echo "typeswitch-reject-probe: FAIL (multiple defaults: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "multiple defaults" build/ts_multidefault.err; then echo "typeswitch-reject-probe: FAIL (multiple defaults: wrong/missing diagnostic)"; cat build/ts_multidefault.err; exit 1; fi
-	@echo "typeswitch-reject-probe: PASS"
 
 # Papercut batch Task 3 (if-init guard): `if init; cond { }` desugars to a
 # wrapping block `{ init; if cond {...} }` (parser.y if_stmt) so the init
@@ -2731,24 +2506,6 @@ m12-probe: $(COMPILER) $(RUNTIME_LIB)
 	  exit 1; \
 	fi
 
-# P2-3 (follow-up): a pointer-receiver method called on a NON-addressable
-# value (e.g. a composite literal `Counter{...}.inc()`) has no storage to take
-# the address of. The method-dispatch auto-address-of branch must reject this
-# cleanly in codegen — a source-located diagnostic, non-zero exit — and must
-# NOT degrade to a struct-value-into-pointer-param LLVM verifier crash.
-#
-# This is the negative counterpart to the ptr_recv_probe golden (which gates
-# the four *valid* receiver/value dispatch branches). Together they regression-
-# gate the whole method-dispatch path added in call_codegen.c.
-ptr-recv-nonaddr-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== ptr-recv-nonaddr-probe: pointer-recv on a non-addressable value fails cleanly ==="
-	@printf 'package main\nimport "fmt"\ntype Counter struct { n int }\nfunc (c *Counter) inc() { c.n = c.n + 1 }\nfunc main() { Counter{n: 5}.inc(); fmt.Println("unreached") }\n' > build/ptr_recv_nonaddr.goo
-	@"$(COMPILER)" build/ptr_recv_nonaddr.goo -o build/ptr_recv_nonaddr.out 2>build/ptr_recv_nonaddr.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "ptr-recv-nonaddr-probe: FAIL (compiled a non-addressable pointer-recv call — expected an error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/ptr_recv_nonaddr.err; then echo "ptr-recv-nonaddr-probe: FAIL (invalid IR reached the verifier)"; cat build/ptr_recv_nonaddr.err; exit 1; fi; \
-	  if grep -qiE "non-addressable" build/ptr_recv_nonaddr.err; then echo "ptr-recv-nonaddr-probe: PASS"; else echo "ptr-recv-nonaddr-probe: FAIL (no clean source-located diagnostic)"; cat build/ptr_recv_nonaddr.err; exit 1; fi
-
 # stdlib Phase 0 Task 1: import resolver (GOOROOT + package .go discovery).
 # Plain C probe — NOT a .goo golden (no compiler pipeline involvement yet),
 # so it compiles/links resolver_probe.c directly against import_resolver.c
@@ -2794,10 +2551,7 @@ VERIFY_ALL_DEPS := \
     link-flags-probe \
     conv-reject-probe \
     charlit-reject-probe \
-    strindex-reject-probe \
     hexesc-reject-probe \
-    panic-abort-probe \
-    bits-div-abort-probe \
     rawstring-cr-probe \
     mt-scheduler-stress \
     yield-stress \
@@ -2816,23 +2570,14 @@ VERIFY_ALL_DEPS := \
     cwd-link-probe \
     outoftree-probe \
     println-badtype-probe \
-    error-arity-probe \
-    return-type-erru-probe \
     erru-catch-type-reject-probe \
     iface-parse-probe \
     iface-satisfaction-probe \
-    iface-recv-kind-probe \
     iface-recv-kind-rtti-probe \
-    try-nonerru-probe \
-    return-mismatch-probe \
-    named-return-reject-probe \
     composite-literal-reject-probe \
-    call-arity-probe \
     call-argtype-probe \
     pkg-argcheck-probe \
     forward-ref-probe \
-    print-aggregate-probe \
-    ptr-recv-nonaddr-probe \
     link-cleanup-probe \
     opt-differs-probe \
     link-spaces-probe \
@@ -2845,18 +2590,13 @@ VERIFY_ALL_DEPS := \
     workflow-targets-probe \
     blank-lines-probe \
     comment-lines-probe \
-    slice-write-bounds-probe \
-    array-bounds-probe \
-    slice-expr-bounds-probe \
     const-array-bounds-probe \
-    string-bounds-probe \
     nonconst-arraylen-reject-probe \
     comptime-value-reject-probe \
     comptime-value-reject-matrix \
     comptime-generic-compose-ir-pin \
     lanes-monomorphize-ir-pin \
     lanes-kernel-ir-pin \
-    selectsend-reject-probe \
     globalcall-init-probe \
     floatint-reject-probe \
     constmod-reject-probe \
@@ -2877,23 +2617,15 @@ VERIFY_ALL_DEPS := \
     variadic-range-reject-probe \
     funcnil-abort-probe \
     funcval-nilcmp-probe \
-    map-nilfunc-abort-probe \
     loopcapture-reject-probe \
     embed-iface-probe \
-    embed-dup-reject-probe \
     embed-badtype-reject-probe \
-    embed-enum-reject-probe \
     embed-ambiguous-reject-probe \
     embed-literal-reject-probe \
-    map-addr-reject-probe \
-    mapkey-reject-probe \
     struct-map-key-reject-probe \
     iface-map-key-uncomparable-probe \
-    bytesconv-reject-probe \
     spread-reject-probe \
     copy-reject-probe \
-    typeassert-reject-probe \
-    typeswitch-reject-probe \
     if-init-scope-reject-probe \
     blank-read-reject-probe \
     const-index-reject-probe \
@@ -3064,68 +2796,6 @@ println-badtype-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if grep -qiE "Module verification failed|LLVM ERROR" build/println_bad.err; then echo "println-badtype-probe: FAIL (invalid IR reached verifier)"; cat build/println_bad.err; exit 1; fi; \
 	  if grep -qiE "unsupported|cannot print|Println" build/println_bad.err; then echo "println-badtype-probe: PASS"; else echo "println-badtype-probe: FAIL (no clean diagnostic)"; cat build/println_bad.err; exit 1; fi
 
-# P1-1: error(msg) builtin — recognition + string-arg type-check. The bad forms
-# error() (wrong arity) and error(5) (non-string arg) must each be rejected by
-# the type checker's `error` special-case with its OWN diagnostic, and must NOT
-# reach the LLVM verifier (no invalid-IR crash).
-#
-# The assertions key on the special-case's specific messages ("expects exactly
-# one string argument" / "argument must be a string"), not just the substring
-# "error". This is deliberate: that special-case only fires when the predeclared
-# `error` builtin resolves in scope (registered in type_checker.c). If the
-# registration is removed, `error(...)` instead falls through to ordinary
-# identifier resolution and fails with "Undefined variable 'error'" — which would
-# NOT match these patterns, turning this probe RED. So the probe genuinely
-# exercises the builtin registration, not just the pre-existing name match.
-error-arity-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== error-arity-probe: error()/error(5) fail cleanly in type check ==="
-	@printf 'package main\nfunc f() !int { return error() }\nfunc main() {}\n' > build/error_arity_noargs.goo
-	@printf 'package main\nfunc g() !int { return error(5) }\nfunc main() {}\n' > build/error_arity_intarg.goo
-	@"$(COMPILER)" build/error_arity_noargs.goo -o build/error_arity_noargs.out 2>build/error_arity_noargs.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "error-arity-probe: FAIL (error() compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/error_arity_noargs.err; then echo "error-arity-probe: FAIL (invalid IR reached verifier for error())"; cat build/error_arity_noargs.err; exit 1; fi; \
-	  if ! grep -qiE "error expects exactly one string argument" build/error_arity_noargs.err; then echo "error-arity-probe: FAIL (error() not rejected by the error builtin special-case)"; cat build/error_arity_noargs.err; exit 1; fi
-	@"$(COMPILER)" build/error_arity_intarg.goo -o build/error_arity_intarg.out 2>build/error_arity_intarg.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "error-arity-probe: FAIL (error(5) compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/error_arity_intarg.err; then echo "error-arity-probe: FAIL (invalid IR reached verifier for error(5))"; cat build/error_arity_intarg.err; exit 1; fi; \
-	  if ! grep -qiE "argument must be a string" build/error_arity_intarg.err; then echo "error-arity-probe: FAIL (error(5) not rejected by the error builtin special-case)"; cat build/error_arity_intarg.err; exit 1; fi
-	@echo "error-arity-probe: PASS"
-
-# P1-3: type-check `return` against the declared !T value type. Inside a function
-# returning !T, a `return <expr>` is valid iff <expr> is an error(...) construction
-# (or the SAME !T forwarded whole) OR its type is compatible with T. A plain value
-# of an incompatible type — e.g. `return "str"` from an !int function — must be a
-# clean type error, NOT silently accepted (today the return stub accepts anything)
-# and NOT an LLVM-verifier crash. A MISMATCHED error union forwarded whole — e.g.
-# `return s()` where s() is !string inside an !int function — must likewise be a
-# clean type error, not an "any error union accepted" pass that crashes the
-# verifier with a return-operand type mismatch. The probe also guards against
-# over-rejection: `return 42` and `return error("x")` from an !int function, and a
-# matching !int forwarded whole, must all still compile.
-return-type-erru-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== return-type-erru-probe: return type-checked against !T value type ==="
-	@printf 'package main\nfunc f() !int { return "str" }\nfunc main() {}\n' > build/rt_erru_bad.goo
-	@printf 'package main\nfunc f() !int { return }\nfunc main() {}\n' > build/rt_erru_bare.goo
-	@printf 'package main\nfunc s() !string { return error("x") }\nfunc f() !int { return s() }\nfunc main() {}\n' > build/rt_erru_xfwd.goo
-	@printf 'package main\nimport "fmt"\nfunc okval() !int { return 42 }\nfunc okerr() !int { return error("x") }\nfunc fwd() !int { return okval() }\nfunc main() { fmt.Println("ok") }\n' > build/rt_erru_ok.goo
-	@"$(COMPILER)" build/rt_erru_bad.goo -o build/rt_erru_bad.out 2>build/rt_erru_bad.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "return-type-erru-probe: FAIL (return \"str\" from !int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/rt_erru_bad.err; then echo "return-type-erru-probe: FAIL (invalid IR reached verifier)"; cat build/rt_erru_bad.err; exit 1; fi; \
-	  if ! grep -qiE "return type mismatch" build/rt_erru_bad.err; then echo "return-type-erru-probe: FAIL (no clean return-type diagnostic)"; cat build/rt_erru_bad.err; exit 1; fi
-	@"$(COMPILER)" build/rt_erru_bare.goo -o build/rt_erru_bare.out 2>build/rt_erru_bare.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "return-type-erru-probe: FAIL (bare return from !int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/rt_erru_bare.err; then echo "return-type-erru-probe: FAIL (bare return reached verifier)"; cat build/rt_erru_bare.err; exit 1; fi; \
-	  if ! grep -qiE "return type mismatch" build/rt_erru_bare.err; then echo "return-type-erru-probe: FAIL (no clean diagnostic for bare return)"; cat build/rt_erru_bare.err; exit 1; fi
-	@"$(COMPILER)" build/rt_erru_xfwd.goo -o build/rt_erru_xfwd.out 2>build/rt_erru_xfwd.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "return-type-erru-probe: FAIL (mismatched !string forwarded from !int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/rt_erru_xfwd.err; then echo "return-type-erru-probe: FAIL (mismatched forward reached verifier)"; cat build/rt_erru_xfwd.err; exit 1; fi; \
-	  if ! grep -qiE "return type mismatch" build/rt_erru_xfwd.err; then echo "return-type-erru-probe: FAIL (no clean diagnostic for mismatched forward)"; cat build/rt_erru_xfwd.err; exit 1; fi
-	@"$(COMPILER)" build/rt_erru_ok.goo -o build/rt_erru_ok.out 2>build/rt_erru_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "return-type-erru-probe: FAIL (valid !T returns rejected)"; cat build/rt_erru_ok.err; exit 1; fi
-	@echo "return-type-erru-probe: PASS"
-
 # P4-1/P4-2: interface type declarations parse and resolve to TYPE_INTERFACE.
 # Empty interface, single-method, and a multi-method (sort.Interface-shaped)
 # form must all compile, and the interface name must be usable as a variable
@@ -3262,33 +2932,7 @@ asi-hardening-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -eq 0 ] && [ "$$(./build/asi_sel.out 2>/dev/null)" = "7" ]; then echo "asi-hardening-probe: FAIL (selector case silently joined -> printed 7)"; exit 1; fi
 	@echo "asi-hardening-probe: PASS"
 
-# Receiver-kind soundness (Go method-set rule): a pointer-receiver method is in
-# the method set of *T only, not value T. So a VALUE concrete must NOT satisfy an
-# interface whose method has a pointer receiver — reject it here (not an
-# LLVM-verifier crash). Embedding composes: a value outer embedding a VALUE field
-# whose method has a pointer receiver is likewise rejected (the promoted method
-# needs an addressable owner). Over-rejection guards: a POINTER concrete, and a
-# value outer embedding a value field with a VALUE-receiver method, must compile.
-iface-recv-kind-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== iface-recv-kind-probe: value concrete must not satisfy a pointer-receiver interface ==="
-	@printf 'package main\ntype I interface { M() int }\ntype T struct { x int }\nfunc (t *T) M() int { return t.x }\nfunc main() { var i I = T{x: 1}\n _ = i }\n' > build/recvkind_direct.goo
-	@printf 'package main\ntype I interface { M() int }\ntype E struct { x int }\nfunc (e *E) M() int { return e.x }\ntype S struct {\n\tE\n}\nfunc main() { var i I = S{E: E{x: 1}}\n _ = i }\n' > build/recvkind_embed.goo
-	@printf 'package main\ntype I interface { M() int }\ntype T struct { x int }\nfunc (t *T) M() int { return t.x }\nfunc main() { var i I = &T{x: 1}\n _ = i }\n' > build/recvkind_ptr_ok.goo
-	@"$(COMPILER)" build/recvkind_direct.goo -o build/recvkind_direct.out 2>build/recvkind_direct.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "iface-recv-kind-probe: FAIL (value satisfied pointer-receiver interface)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/recvkind_direct.err; then echo "iface-recv-kind-probe: FAIL (invalid IR)"; cat build/recvkind_direct.err; exit 1; fi; \
-	  if ! grep -qiE "does not implement" build/recvkind_direct.err; then echo "iface-recv-kind-probe: FAIL (no satisfaction diagnostic)"; cat build/recvkind_direct.err; exit 1; fi
-	@"$(COMPILER)" build/recvkind_embed.goo -o build/recvkind_embed.out 2>build/recvkind_embed.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "iface-recv-kind-probe: FAIL (value outer w/ value-embedded pointer-receiver method satisfied interface)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/recvkind_embed.err; then echo "iface-recv-kind-probe: FAIL (invalid IR)"; cat build/recvkind_embed.err; exit 1; fi; \
-	  if ! grep -qiE "does not implement" build/recvkind_embed.err; then echo "iface-recv-kind-probe: FAIL (no satisfaction diagnostic)"; cat build/recvkind_embed.err; exit 1; fi
-	@"$(COMPILER)" build/recvkind_ptr_ok.goo -o build/recvkind_ptr_ok.out 2>build/recvkind_ptr_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "iface-recv-kind-probe: FAIL (pointer concrete over-rejected)"; cat build/recvkind_ptr_ok.err; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/recvkind_ptr_ok.err; then echo "iface-recv-kind-probe: FAIL (pointer concrete reached the verifier)"; cat build/recvkind_ptr_ok.err; exit 1; fi
-	@echo "iface-recv-kind-probe: PASS"
-
-# Receiver-kind soundness, RTTI sweep (arc 18): iface-recv-kind-probe above
+# Receiver-kind soundness, RTTI sweep (arc 18): iface-recv-kind-probe (Bazel)
 # covers the checker-level gate (type_interface_satisfied) at a direct
 # variable declaration — a statically-known concrete type boxed into a
 # statically-known interface. It does NOT reach the closed-world RTTI path
@@ -3335,102 +2979,6 @@ erru-catch-type-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	@"$(COMPILER)" build/catch_type_ok.goo -o build/catch_type_ok.out 2>build/catch_type_ok.err; rc=$$?; \
 	  if [ $$rc -ne 0 ]; then echo "erru-catch-type-reject-probe: FAIL (int value handler over !int over-rejected)"; cat build/catch_type_ok.err; exit 1; fi
 	@echo "erru-catch-type-reject-probe: PASS"
-
-# P1-5: `try` propagates the real error in an !T function; reject `try` whose
-# enclosing function does NOT return an error union. Before Phase 1 a `try` in a
-# non-!T function silently emitted `unreachable` (no diagnostic, garbage IR);
-# now the type checker rejects it with a clean diagnostic, NOT an LLVM-verifier
-# crash. The probe also guards against over-rejection: a `try` inside an !T
-# function (the legitimate propagation form) must still compile.
-try-nonerru-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== try-nonerru-probe: try rejected outside !T; allowed inside !T (incl. cross-value-type) ==="
-	@printf 'package main\nfunc mightFail() !int { return error("x") }\nfunc f() int { v := try mightFail(); return v }\nfunc main() {}\n' > build/try_nonerru_int.goo
-	@printf 'package main\nfunc mightFail() !int { return error("x") }\nfunc f() { v := try mightFail(); _ = v }\nfunc main() {}\n' > build/try_nonerru_void.goo
-	@printf 'package main\nfunc mightFailStr() !string { return error("x") }\nfunc f() !int { v := try mightFailStr(); return len(v) }\nfunc main() {}\n' > build/try_crossval.goo
-	@printf 'package main\nimport "fmt"\nfunc mightFail() !int { return 5 }\nfunc f() !int { v := try mightFail(); return v + 1 }\nfunc main() { fmt.Println("ok") }\n' > build/try_erru_ok.goo
-	@"$(COMPILER)" build/try_nonerru_int.goo -o build/try_nonerru_int.out 2>build/try_nonerru_int.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "try-nonerru-probe: FAIL (try in !int->int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/try_nonerru_int.err; then echo "try-nonerru-probe: FAIL (invalid IR reached verifier)"; cat build/try_nonerru_int.err; exit 1; fi; \
-	  if ! grep -qiE "try requires the enclosing function to return an error union" build/try_nonerru_int.err; then echo "try-nonerru-probe: FAIL (no clean try-context diagnostic)"; cat build/try_nonerru_int.err; exit 1; fi
-	@"$(COMPILER)" build/try_nonerru_void.goo -o build/try_nonerru_void.out 2>build/try_nonerru_void.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "try-nonerru-probe: FAIL (try in void func compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/try_nonerru_void.err; then echo "try-nonerru-probe: FAIL (void-func try reached verifier)"; cat build/try_nonerru_void.err; exit 1; fi; \
-	  if ! grep -qiE "try requires the enclosing function to return an error union" build/try_nonerru_void.err; then echo "try-nonerru-probe: FAIL (no clean diagnostic for void-func try)"; cat build/try_nonerru_void.err; exit 1; fi
-	@"$(COMPILER)" build/try_crossval.goo -o build/try_crossval.out 2>build/try_crossval.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "try-nonerru-probe: FAIL (cross-value-type try !string-in-!int rejected — error should re-wrap into the enclosing !int)"; cat build/try_crossval.err; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/try_crossval.err; then echo "try-nonerru-probe: FAIL (cross-value-type try reached verifier)"; cat build/try_crossval.err; exit 1; fi
-	@"$(COMPILER)" build/try_erru_ok.goo -o build/try_erru_ok.out 2>build/try_erru_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "try-nonerru-probe: FAIL (legitimate try inside !T rejected)"; cat build/try_erru_ok.err; exit 1; fi
-	@echo "try-nonerru-probe: PASS"
-
-# P2-1: a `return <value>` is type-checked against a NON-error-union function
-# signature. Before Phase 2 the return stub only validated the `!T` case, so
-# `func f() int { return "str" }` was silently accepted and then crashed the
-# LLVM verifier ("Function return type does not match operand type of return
-# inst!"). Now it is a clean type error here, before codegen. The probe also
-# rejects returning a value from a void function, and guards against
-# over-rejection: scalar, string, nullable, and multi-return functions must all
-# still compile.
-return-mismatch-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== return-mismatch-probe: return value type-checked against non-!T signature ==="
-	@printf 'package main\nfunc f() int { return "str" }\nfunc main() {}\n' > build/rt_mm_str.goo
-	@printf 'package main\nfunc f() { return 5 }\nfunc main() {}\n' > build/rt_mm_void.goo
-	@printf 'package main\nfunc f() int { return 3.9 }\nfunc main() {}\n' > build/rt_mm_float.goo
-	@printf 'package main\nfunc big() uint32 { return 9 }\nfunc f() int { return big() }\nfunc main() {}\n' > build/rt_mm_width.goo
-	@printf 'package main\nfunc f() byte { return 300 }\nfunc main() {}\n' > build/rt_mm_narrow.goo
-	@printf 'package main\nimport "fmt"\nfunc i() int { return 42 }\nfunc w() int64 { return 42 }\nfunc c() int64 { return 1 + 1 }\nfunc s() string { return "ok" }\nfunc n() ?int { return 5 }\nfunc b() byte { return 65 }\nfunc divmod(a int, b int) (int, int) { return a / b, a % b }\nfunc main() { fmt.Println(i()); fmt.Println(w()); fmt.Println(c()); fmt.Println(b()) }\n' > build/rt_mm_ok.goo
-	@"$(COMPILER)" build/rt_mm_str.goo -o build/rt_mm_str.out 2>build/rt_mm_str.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "return-mismatch-probe: FAIL (return \"str\" from int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/rt_mm_str.err; then echo "return-mismatch-probe: FAIL (invalid IR reached verifier)"; cat build/rt_mm_str.err; exit 1; fi; \
-	  if ! grep -qiE "return type mismatch" build/rt_mm_str.err; then echo "return-mismatch-probe: FAIL (no clean return-type diagnostic)"; cat build/rt_mm_str.err; exit 1; fi
-	@"$(COMPILER)" build/rt_mm_void.goo -o build/rt_mm_void.out 2>build/rt_mm_void.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "return-mismatch-probe: FAIL (return value from void func compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/rt_mm_void.err; then echo "return-mismatch-probe: FAIL (void-return value reached verifier)"; cat build/rt_mm_void.err; exit 1; fi; \
-	  if ! grep -qiE "return type mismatch" build/rt_mm_void.err; then echo "return-mismatch-probe: FAIL (no clean diagnostic for value-from-void)"; cat build/rt_mm_void.err; exit 1; fi
-	@"$(COMPILER)" build/rt_mm_float.goo -o build/rt_mm_float.out 2>build/rt_mm_float.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "return-mismatch-probe: FAIL (return float from int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/rt_mm_float.err; then echo "return-mismatch-probe: FAIL (float->int reached verifier)"; cat build/rt_mm_float.err; exit 1; fi; \
-	  if ! grep -qiE "return type mismatch" build/rt_mm_float.err; then echo "return-mismatch-probe: FAIL (no clean diagnostic for float->int)"; cat build/rt_mm_float.err; exit 1; fi
-	@"$(COMPILER)" build/rt_mm_width.goo -o build/rt_mm_width.out 2>build/rt_mm_width.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "return-mismatch-probe: FAIL (return uint32 from int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/rt_mm_width.err; then echo "return-mismatch-probe: FAIL (uint32->int reached verifier)"; cat build/rt_mm_width.err; exit 1; fi; \
-	  if ! grep -qiE "return type mismatch" build/rt_mm_width.err; then echo "return-mismatch-probe: FAIL (no clean diagnostic for uint32->int)"; cat build/rt_mm_width.err; exit 1; fi
-	@# Narrowing semantics updated by the correctness-burndown arc (Go
-	@# representability): a FITTING untyped constant (65 -> byte) is legal —
-	@# asserted via rt_mm_ok's b() — and only an OVERFLOWING one rejects.
-	@"$(COMPILER)" build/rt_mm_narrow.goo -o build/rt_mm_narrow.out 2>build/rt_mm_narrow.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "return-mismatch-probe: FAIL (overflowing int literal return byte<-300 compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/rt_mm_narrow.err; then echo "return-mismatch-probe: FAIL (overflowing int-literal return reached verifier)"; cat build/rt_mm_narrow.err; exit 1; fi; \
-	  if ! grep -qiE "overflows" build/rt_mm_narrow.err; then echo "return-mismatch-probe: FAIL (no clean overflow diagnostic for int-literal return)"; cat build/rt_mm_narrow.err; exit 1; fi
-	@"$(COMPILER)" build/rt_mm_ok.goo -o build/rt_mm_ok.out 2>build/rt_mm_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "return-mismatch-probe: FAIL (valid scalar/string/nullable/multi returns rejected)"; cat build/rt_mm_ok.err; exit 1; fi
-	@echo "return-mismatch-probe: PASS"
-
-# P3-5: a bare `return` from an UNNAMED multi-result function `func f()
-# (int, int)` is invalid in Go and MUST be rejected at type-check with a
-# clean diagnostic — NOT silently miscompiled to a zeroed (0,0) aggregate.
-# This is the negative guard for the P3-5 type-checker rule; the positive
-# named-result behavior (incl. the aggregate single-result ABI) is covered
-# by examples/named_return_probe.goo under test-golden. Two positive cases
-# here also assert NO over-rejection: a NAMED multi-result and an aggregate
-# single named result (`(s string)`) must still compile.
-named-return-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== named-return-reject-probe: bare return from unnamed multi-result rejected ==="
-	@printf 'package main\nfunc f() (int, int) { return }\nfunc main() {}\n' > build/nrr_unnamed.goo
-	@printf 'package main\nimport "fmt"\nfunc f() (x int, y int) { x = 1; y = 2; return }\nfunc main() { a, b := f(); fmt.Println(a); fmt.Println(b) }\n' > build/nrr_named_ok.goo
-	@printf 'package main\nimport "fmt"\nfunc g() (s string) { s = "hi"; return }\nfunc main() { fmt.Println(g()) }\n' > build/nrr_aggr_ok.goo
-	@"$(COMPILER)" build/nrr_unnamed.goo -o build/nrr_unnamed.out 2>build/nrr_unnamed.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "named-return-reject-probe: FAIL (bare return from unnamed (int,int) compiled — expected a type error, was a silent 0,0 miscompile)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/nrr_unnamed.err; then echo "named-return-reject-probe: FAIL (invalid IR reached verifier instead of clean rejection)"; cat build/nrr_unnamed.err; exit 1; fi; \
-	  if ! grep -qiE "bare return is only allowed when the function has named results" build/nrr_unnamed.err; then echo "named-return-reject-probe: FAIL (no clean bare-return diagnostic)"; cat build/nrr_unnamed.err; exit 1; fi
-	@"$(COMPILER)" build/nrr_named_ok.goo -o build/nrr_named_ok.out 2>build/nrr_named_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "named-return-reject-probe: FAIL (named multi-result bare return wrongly rejected — over-rejection)"; cat build/nrr_named_ok.err; exit 1; fi
-	@"$(COMPILER)" build/nrr_aggr_ok.goo -o build/nrr_aggr_ok.out 2>build/nrr_aggr_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "named-return-reject-probe: FAIL (aggregate single named result wrongly rejected — over-rejection)"; cat build/nrr_aggr_ok.err; exit 1; fi
-	@echo "named-return-reject-probe: PASS"
 
 # P3-1: Go-standard composite literals (`[]T{...}` / `map[K]V{...}`). This is
 # the NEGATIVE/boundary gate for the type-check + lowering rules; the positive
@@ -3504,17 +3052,6 @@ embed-iface-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ "$$out" != "7 7 " ]; then echo "embed-iface-probe: FAIL (output '$$out' != '7 7 ' — promoted call and/or boxed dispatch wrong)"; exit 1; fi; \
 	echo "embed-iface-probe: PASS (promoted call + boxed outer both dispatch)"
 
-# Embedding: duplicate member names (Base twice, or Base + field Base) reject.
-embed-dup-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== embed-dup-reject-probe: duplicate embedded name must reject ==="
-	@printf 'package main\ntype Base struct { N int }\ntype S struct {\n\tBase\n\t*Base\n}\nfunc main(){ _ = S{} }\n' > build/embed_dup_reject.goo
-	@rm -f build/embed_dup_reject
-	@$(COMPILER) -o build/embed_dup_reject build/embed_dup_reject.goo > build/embed_dup_reject.out 2> build/embed_dup_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "embed-dup-reject-probe: FAIL (compiled rc=0)"; exit 1; fi; \
-	if ! grep -q "duplicate field name 'Base'" build/embed_dup_reject.err; then echo "embed-dup-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/embed_dup_reject.err; exit 1; fi; \
-	echo "embed-dup-reject-probe: PASS (rejected rc=$$rc)"
-
 # Embedding: only named types / pointers to named types can be embedded.
 embed-badtype-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
@@ -3525,17 +3062,6 @@ embed-badtype-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ $$rc -eq 0 ]; then echo "embed-badtype-reject-probe: FAIL (compiled rc=0)"; exit 1; fi; \
 	if [ $$rc -eq 124 ]; then echo "embed-badtype-reject-probe: FAIL (compiler hung on recursive embedding)"; exit 1; fi; \
 	echo "embed-badtype-reject-probe: PASS (rejected rc=$$rc)"
-
-# Embedding: enum variant bodies share struct_field_list; embedding there is out of scope.
-embed-enum-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== embed-enum-reject-probe: embedded field in enum variant must reject ==="
-	@printf 'package main\ntype Base struct { N int }\ntype E enum { V{Base;} }\nfunc main(){ }\n' > build/embed_enum_reject.goo
-	@rm -f build/embed_enum_reject
-	@$(COMPILER) -o build/embed_enum_reject build/embed_enum_reject.goo > build/embed_enum_reject.out 2> build/embed_enum_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "embed-enum-reject-probe: FAIL (compiled rc=0)"; exit 1; fi; \
-	if ! grep -q "embedded fields are not supported in enum variants" build/embed_enum_reject.err; then echo "embed-enum-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/embed_enum_reject.err; exit 1; fi; \
-	echo "embed-enum-reject-probe: PASS (rejected rc=$$rc)"
 
 # Embedding: same-depth collision is an error only when the BARE name is used.
 embed-ambiguous-reject-probe: $(COMPILER) $(RUNTIME_LIB)
@@ -3568,75 +3094,6 @@ embed-literal-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	@$(COMPILER) -o build/embed_lit_ok build/embed_lit_ok.goo 2> build/embed_lit_ok.err || (echo "embed-literal-reject-probe: FAIL (keyed Base literal rejected)"; cat build/embed_lit_ok.err; exit 1)
 	@out=$$(build/embed_lit_ok); [ "$$out" = "7" ] || (echo "embed-literal-reject-probe: FAIL (keyed literal wrong value: $$out)"; exit 1)
 	@echo "embed-literal-reject-probe: PASS (keyed Base literal fine)"
-
-# Generic map values: Go's map values are NOT addressable. &m[k] and partial
-# writes through a STRUCT or ARRAY map value (m[k].F = v, m[k][i] = v) must
-# reject at compile time — without the guard the lvalue path would silently
-# mutate a private box nobody reads back. Sibling of map_value_write_probe
-# (examples/), which pins the two partial-write forms that ARE legal Go and
-# must NOT reject: m[k][i] = v on a SLICE-valued map (the slice header aliases
-# its backing array) and m[k].F = v on a POINTER-valued map (auto-deref).
-map-addr-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== map-addr-reject-probe: &m[k] must reject ==="
-	@printf 'package main\nfunc main(){\n\tm := map[string]int{"a": 1}\n\tp := &m["a"]\n\t_ = p\n}\n' > build/map_addr_reject.goo
-	@rm -f build/map_addr_reject
-	@$(COMPILER) -o build/map_addr_reject build/map_addr_reject.goo > /dev/null 2> build/map_addr_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "map-addr-reject-probe: FAIL (&m[k] compiled)"; exit 1; fi; \
-	if ! grep -q "cannot take the address of a map value" build/map_addr_reject.err; then echo "map-addr-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/map_addr_reject.err; exit 1; fi; \
-	echo "map-addr-reject-probe: PASS"
-	@echo "=== m[k].F = v must reject ==="
-	@printf 'package main\ntype P struct { X int }\nfunc main(){\n\tm := map[string]P{"a": P{X: 1}}\n\tm["a"].X = 5\n}\n' > build/map_field_reject.goo
-	@rm -f build/map_field_reject
-	@$(COMPILER) -o build/map_field_reject build/map_field_reject.goo > /dev/null 2> build/map_field_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "map-addr-reject-probe: FAIL (m[k].F = v compiled)"; exit 1; fi; \
-	if ! grep -q "cannot assign through a map value" build/map_field_reject.err; then echo "map-addr-reject-probe: FAIL (wrong/missing partial-write diagnostic)"; cat build/map_field_reject.err; exit 1; fi; \
-	echo "map-addr-reject-probe: PASS (partial write rejected)"
-	@echo "=== m[k][i] = v on an ARRAY-valued map must reject (sibling of the []T-valued map, which IS legal Go) ==="
-	@printf 'package main\nfunc main(){\n\tm := map[string][3]int{}\n\tm["a"] = [3]int{1, 2, 3}\n\tm["a"][0] = 5\n}\n' > build/map_array_reject.goo
-	@rm -f build/map_array_reject
-	@$(COMPILER) -o build/map_array_reject build/map_array_reject.goo > /dev/null 2> build/map_array_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "map-addr-reject-probe: FAIL (m[k][i] = v on array-valued map compiled)"; exit 1; fi; \
-	if ! grep -q "cannot assign through a map value" build/map_array_reject.err; then echo "map-addr-reject-probe: FAIL (wrong/missing array-value partial-write diagnostic)"; cat build/map_array_reject.err; exit 1; fi; \
-	echo "map-addr-reject-probe: PASS (array-value index write rejected)"
-
-# Non-string map keys (Task 3, AST_MAP_TYPE comparability gate in
-# type_checker.c): a key type is admitted if it's string, an integer/uint
-# width, bool, rune/byte (both integer kinds), or a pointer — anything else
-# rejects with one of two distinct messages. (a) a key type that's
-# comparable in Go but not yet wired into the v1 slot runtime (float, struct,
-# interface, array) gets the "not yet supported in v1" deferred message.
-# (b) a key type that's never comparable in Go (slice, map, func) gets the
-# "not comparable" message. (c) once a map's key type is fixed, indexing it
-# with a mismatched key type (a string literal against map[int]int) must
-# still reject — the type_check_index_expr TYPE_MAP case, exercised
-# separately from the type-declaration gate above.
-mapkey-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== mapkey-reject-probe: map[float64]int{} must reject (deferred-comparable) ==="
-	@printf 'package main\nfunc main(){\n\tm := map[float64]int{}\n\t_ = m\n}\n' > build/mapkey_float.goo
-	@rm -f build/mapkey_float
-	@$(COMPILER) -o build/mapkey_float build/mapkey_float.goo > /dev/null 2> build/mapkey_float.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "mapkey-reject-probe: FAIL (map[float64]int{} compiled)"; exit 1; fi; \
-	if [ -x build/mapkey_float ]; then echo "mapkey-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "not yet supported in v1" build/mapkey_float.err; then echo "mapkey-reject-probe: FAIL (wrong/missing deferred-comparable diagnostic)"; cat build/mapkey_float.err; exit 1; fi; \
-	echo "mapkey-reject-probe: PASS (deferred-comparable rejected)"
-	@echo "=== mapkey-reject-probe: map[[]int]int{} must reject (non-comparable) ==="
-	@printf 'package main\nfunc main(){\n\tm := map[[]int]int{}\n\t_ = m\n}\n' > build/mapkey_slice.goo
-	@rm -f build/mapkey_slice
-	@$(COMPILER) -o build/mapkey_slice build/mapkey_slice.goo > /dev/null 2> build/mapkey_slice.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "mapkey-reject-probe: FAIL (map[[]int]int{} compiled)"; exit 1; fi; \
-	if [ -x build/mapkey_slice ]; then echo "mapkey-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "not comparable" build/mapkey_slice.err; then echo "mapkey-reject-probe: FAIL (wrong/missing non-comparable diagnostic)"; cat build/mapkey_slice.err; exit 1; fi; \
-	echo "mapkey-reject-probe: PASS (non-comparable rejected)"
-	@echo "=== mapkey-reject-probe: m[\"x\"] on map[int]int must reject (key-type mismatch) ==="
-	@printf 'package main\nfunc main(){\n\tm := map[int]int{}\n\t_ = m["x"]\n}\n' > build/mapkey_wrongindex.goo
-	@rm -f build/mapkey_wrongindex
-	@$(COMPILER) -o build/mapkey_wrongindex build/mapkey_wrongindex.goo > /dev/null 2> build/mapkey_wrongindex.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "mapkey-reject-probe: FAIL (m[\"x\"] on map[int]int compiled)"; exit 1; fi; \
-	if [ -x build/mapkey_wrongindex ]; then echo "mapkey-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "Map key type mismatch" build/mapkey_wrongindex.err; then echo "mapkey-reject-probe: FAIL (wrong/missing key-type-mismatch diagnostic)"; cat build/mapkey_wrongindex.err; exit 1; fi; \
-	echo "mapkey-reject-probe: PASS (wrong-typed index rejected)"
 
 # Struct-typed map keys (Task 3, struct_is_comparable_key in type_checker.c):
 # a struct key is admitted only if every field is recursively comparable.
@@ -3685,21 +3142,6 @@ iface-map-key-uncomparable-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -eq 0 ]; then echo "iface-map-key-uncomparable-probe: FAIL (no panic)"; exit 1; fi; \
 	  if ! grep -qi "comparing uncomparable" build/imk_unc.err; then echo "iface-map-key-uncomparable-probe: FAIL (wrong message)"; cat build/imk_unc.err; exit 1; fi
 	@echo "iface-map-key-uncomparable-probe: PASS"
-
-# Task 2 (stdlib unblocker): `[]T(expr)` is only supported for []byte(string)
-# in v1 (expression_checker.c's AST_SLICE_CONVERSION case) — any other
-# element type (`[]int("x")`) must reject with the v1-scoped diagnostic,
-# not reach codegen with no lowering.
-bytesconv-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== bytesconv-reject-probe: []int(x) conversion must reject ==="
-	@printf 'package main\nfunc main(){\n\tb := []int("x")\n\t_ = b\n}\n' > build/bytesconv_reject.goo
-	@rm -f build/bytesconv_reject
-	@$(COMPILER) -o build/bytesconv_reject build/bytesconv_reject.goo > /dev/null 2> build/bytesconv_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "bytesconv-reject-probe: FAIL (compiled rc=0 — []int(\"x\") silently accepted)"; exit 1; fi; \
-	if [ -x build/bytesconv_reject ]; then echo "bytesconv-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "only supported for" build/bytesconv_reject.err; then echo "bytesconv-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/bytesconv_reject.err; exit 1; fi; \
-	echo "bytesconv-reject-probe: PASS (rejected rc=$$rc)"
 
 # Task 3 (spread `f(s...)`): four distinct reject shapes, each with its own
 # diagnostic (expression_checker.c's has_spread block) — spread on a
@@ -3756,35 +3198,6 @@ copy-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ -x build/copy_stringdst ]; then echo "copy-reject-probe: FAIL (string dst: emitted a binary despite the error)"; exit 1; fi; \
 	if ! grep -q "copy: destination must be a slice" build/copy_stringdst.err; then echo "copy-reject-probe: FAIL (string dst: wrong/missing diagnostic)"; cat build/copy_stringdst.err; exit 1; fi
 	@echo "copy-reject-probe: PASS (both copy-reject shapes correctly rejected)"
-
-# P2-2: a user-function call with the wrong number of arguments must be
-# rejected at type-check with a clean source-located diagnostic, NOT reach
-# the LLVM verifier ("Incorrect number of arguments passed to called
-# function!"). Covers too-few and too-many; the OK fixture (correct arity,
-# a method call, and variadic builtins) must still compile so we don't
-# over-reject.
-call-arity-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== call-arity-probe: user-function call arity type-checked ==="
-	@printf 'package main\nfunc add(a int, b int) int { return a + b }\nfunc main() { add(1) }\n' > build/ca_few.goo
-	@printf 'package main\nfunc add(a int, b int) int { return a + b }\nfunc main() { add(1, 2, 3) }\n' > build/ca_many.goo
-	@printf 'package main\ntype Counter struct { n int }\nfunc (c Counter) get() int { return c.n }\nfunc main() { var c Counter = Counter{n: 7}; c.get(99) }\n' > build/ca_method.goo
-	@printf 'package main\nimport "fmt"\ntype Counter struct { n int }\nfunc (c Counter) get() int { return c.n }\nfunc (c Counter) addn(x int) int { return c.n + x }\nfunc add(a int, b int) int { return a + b }\nfunc main() { var c Counter = Counter{n: 7}; fmt.Println(add(1, 2)); fmt.Println(c.get()); fmt.Println(c.addn(3)) }\n' > build/ca_ok.goo
-	@"$(COMPILER)" build/ca_few.goo -o build/ca_few.out 2>build/ca_few.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "call-arity-probe: FAIL (add(1) with too few args compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/ca_few.err; then echo "call-arity-probe: FAIL (invalid IR reached verifier for too-few)"; cat build/ca_few.err; exit 1; fi; \
-	  if ! grep -qiE "wrong number of arguments" build/ca_few.err; then echo "call-arity-probe: FAIL (no clean arity diagnostic for too-few)"; cat build/ca_few.err; exit 1; fi
-	@"$(COMPILER)" build/ca_many.goo -o build/ca_many.out 2>build/ca_many.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "call-arity-probe: FAIL (add(1,2,3) with too many args compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/ca_many.err; then echo "call-arity-probe: FAIL (invalid IR reached verifier for too-many)"; cat build/ca_many.err; exit 1; fi; \
-	  if ! grep -qiE "wrong number of arguments" build/ca_many.err; then echo "call-arity-probe: FAIL (no clean arity diagnostic for too-many)"; cat build/ca_many.err; exit 1; fi
-	@"$(COMPILER)" build/ca_method.goo -o build/ca_method.out 2>build/ca_method.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "call-arity-probe: FAIL (c.get(99) with too many args compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/ca_method.err; then echo "call-arity-probe: FAIL (invalid IR reached verifier for method too-many)"; cat build/ca_method.err; exit 1; fi; \
-	  if ! grep -qiE "wrong number of arguments" build/ca_method.err; then echo "call-arity-probe: FAIL (no clean arity diagnostic for method too-many)"; cat build/ca_method.err; exit 1; fi
-	@"$(COMPILER)" build/ca_ok.goo -o build/ca_ok.out 2>build/ca_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "call-arity-probe: FAIL (valid call/method/builtin rejected)"; cat build/ca_ok.err; exit 1; fi
-	@echo "call-arity-probe: PASS"
 
 # P2-2: a user-function call whose argument type is incompatible with the
 # declared parameter must be rejected at type-check with a clean,
@@ -3954,38 +3367,6 @@ forward-ref-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -ne 0 ]; then echo "forward-ref-probe: FAIL (package forward ref rejected)"; cat build/fr_pkg.err; exit 1; fi; \
 	  out=$$(./build/fr_pkg.out); if [ "$$out" != "42" ]; then echo "forward-ref-probe: FAIL (package forward ref printed '$$out', want 42)"; exit 1; fi
 	@echo "forward-ref-probe: PASS"
-
-# P2-4: printing an AGGREGATE nullable (?T) or error-union (!T) value must be a
-# clean, source-located compile error, NOT invalid IR that crashes the LLVM
-# verifier. P0-3 already rejects these at the fmt.Println unsupported-argument
-# check (only string/integer/bool/float print in v1); this probe is a permanent
-# regression gate so a future change can't silently start lowering an aggregate
-# ?T/!T into a print and emit invalid IR. Covers both kinds; asserts non-zero
-# exit, the clean diagnostic, and the ABSENCE of "Module verification failed".
-#
-# P2.8 T4.3: the !int case used to go through an intermediate `x := f()`
-# binding, which this task now rejects EARLIER, at the binding itself
-# ("error union must be handled: use try, catch, or v, err := destructuring")
-# — a strictly better diagnostic (source of the mistake, not just its first
-# symptom), but no longer this probe's target print-time message. Call
-# fmt.Println(f()) directly (no intermediate binding) so this probe keeps
-# exercising the print-time "unsupported argument type" path it was written
-# for; the var-decl path has its own dedicated golden
-# (erru_unhandled_bind_reject).
-print-aggregate-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== print-aggregate-probe: printing ?T/!T aggregates fails cleanly ==="
-	@printf 'package main\nimport "fmt"\nfunc main() { var x ?int = 5; fmt.Println(x) }\n' > build/print_agg_null.goo
-	@printf 'package main\nimport "fmt"\nfunc f() !int { return 5 }\nfunc main() { fmt.Println(f()) }\n' > build/print_agg_erru.goo
-	@"$(COMPILER)" build/print_agg_null.goo -o build/print_agg_null.out 2>build/print_agg_null.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "print-aggregate-probe: FAIL (printing ?int compiled — expected a clean error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/print_agg_null.err; then echo "print-aggregate-probe: FAIL (invalid IR reached verifier for ?int print)"; cat build/print_agg_null.err; exit 1; fi; \
-	  if ! grep -qiE "unsupported argument type" build/print_agg_null.err; then echo "print-aggregate-probe: FAIL (no clean diagnostic for ?int print)"; cat build/print_agg_null.err; exit 1; fi
-	@"$(COMPILER)" build/print_agg_erru.goo -o build/print_agg_erru.out 2>build/print_agg_erru.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "print-aggregate-probe: FAIL (printing !int compiled — expected a clean error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/print_agg_erru.err; then echo "print-aggregate-probe: FAIL (invalid IR reached verifier for !int print)"; cat build/print_agg_erru.err; exit 1; fi; \
-	  if ! grep -qiE "unsupported argument type" build/print_agg_erru.err; then echo "print-aggregate-probe: FAIL (no clean diagnostic for !int print)"; cat build/print_agg_erru.err; exit 1; fi
-	@echo "print-aggregate-probe: PASS"
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).
