@@ -112,6 +112,7 @@ jobs:
             - MODULE.bazel
             - MODULE.bazel.lock
             - third_party/llvm/sysroot_lock.bzl
+          bazelrc: "common --repo_contents_cache="
           cache-save: false
 
       - name: make verify-nightly
