@@ -234,7 +234,10 @@ def main():
     targets, omitted = [], []
     for gate in wanted:
         t, why = parse(gate, recipe(gate))
-        (targets.append(t) if t else omitted.append((gate, why)))
+        if t:
+            targets.append(t)
+        else:
+            omitted.append((gate, why))
 
     # The printf category. One gate owns several sources, and each source is
     # judged on its own -- a gate is never all-or-nothing here.

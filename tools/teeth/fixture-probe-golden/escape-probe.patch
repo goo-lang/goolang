@@ -1,0 +1,8 @@
+diff --git a/examples/escape_probe.expected.txt b/examples/escape_probe.expected.txt
+index ce2e38b6..2adea31c 100644
+--- a/examples/escape_probe.expected.txt
++++ b/examples/escape_probe.expected.txt
+@@ -1,2 +1,2 @@
+-7
++X
+ 9

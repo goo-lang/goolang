@@ -1,4 +1,5 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_corpus_results", "goo_script_probe")
 
 # The probe census must stay current: it decides which macro each of the 186
@@ -19,7 +20,7 @@ sh_test(
 )
 
 
-# generated.bzl must stay current. It holds 63 targets DERIVED from the
+# generated.bzl must stay current. It holds the probe targets DERIVED from the
 # Makefile's own probe recipes, and its header says "do not edit" -- nothing
 # enforced that, so a hand edit would have survived and the derivation would
 # have become a snapshot in silence.
@@ -43,8 +44,9 @@ sh_test(
 
 load(":generated.bzl", "generated_probes")
 
-# 63 of the 80 fixture-shaped probes, emitted by tools/gen_probe_targets.py.
-# The other 17 are omitted with a printed reason -- see the generator's header.
+# The fixture-shaped probes that the generator can read, emitted by
+# tools/gen_probe_targets.py. It omits the others with a printed reason (see
+# its header), and those are written by hand below. A count here goes stale.
 generated_probes()
 
 
@@ -822,6 +824,346 @@ goo_script_probe(
     script = "//:scripts/smoke_stdlib.sh",
     args = ["--self-test"],
     needs_compiler = False,
+)
+
+# The 45 single-fixture golden gates (family 'fixture probe (golden)', Task 6).
+# They were generated from the Makefile recipes by tools/gen_probe_targets.py.
+# The recipes are deleted, so these declarations are the only source, written
+# by hand: the generator no longer emits them. The sources are the examples/
+# programs and their .expected.txt files.
+goo_fixture(
+    name = "append_probe",
+    src = "//examples:append_probe.goo",
+    expected = "//examples:append_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "baseline_probe",
+    src = "//examples:baseline_probe.goo",
+    expected = "//examples:baseline_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "block_scope_probe",
+    src = "//examples:block_scope_probe.goo",
+    expected = "//examples:block_scope_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "break_nested_probe",
+    src = "//examples:break_nested.goo",
+    expected = "//examples:break_nested.expected.txt",
+)
+
+goo_fixture(
+    name = "break_probe",
+    src = "//examples:break_probe.goo",
+    expected = "//examples:break_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "cap_probe",
+    src = "//examples:cap_probe.goo",
+    expected = "//examples:cap_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "chan_elem_probe",
+    src = "//examples:chan_elem_probe.goo",
+    expected = "//examples:chan_elem_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "chan_padded_probe",
+    src = "//examples:chan_padded_probe.goo",
+    expected = "//examples:chan_padded_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "chan_probe",
+    src = "//examples:chan_probe.goo",
+    expected = "//examples:chan_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "chan_uint_probe",
+    src = "//examples:chan_uint_probe.goo",
+    expected = "//examples:chan_uint_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "charlit_probe",
+    src = "//examples:charlit_probe.goo",
+    expected = "//examples:charlit_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "commaok_probe",
+    src = "//examples:commaok_probe.goo",
+    expected = "//examples:commaok_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "conststr_nul_probe",
+    src = "//examples:conststr_nul_probe.goo",
+    expected = "//examples:conststr_nul_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "conststr_probe",
+    src = "//examples:conststr_probe.goo",
+    expected = "//examples:conststr_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "continue_probe",
+    src = "//examples:continue_probe.goo",
+    expected = "//examples:continue_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "conv_probe",
+    src = "//examples:conv_probe.goo",
+    expected = "//examples:conv_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "enum_probe",
+    src = "//examples:enum_ctor_probe.goo",
+    expected = "//examples:enum_ctor_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "erru_abi_probe",
+    src = "//examples:erru_abi_probe.goo",
+    expected = "//examples:erru_abi_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "erru_catch_probe",
+    src = "//examples:erru_catch_probe.goo",
+    expected = "//examples:erru_catch_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "erru_error_probe",
+    src = "//examples:erru_error_probe.goo",
+    expected = "//examples:erru_error_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "escape_probe",
+    src = "//examples:escape_probe.goo",
+    expected = "//examples:escape_probe.expected.txt",
+    # The Make recipe had a 10 s limit (the others had none).
+    timeout_s = 10,
+)
+
+goo_fixture(
+    name = "escape_range_probe",
+    src = "//examples:escape_range_probe.goo",
+    expected = "//examples:escape_range_probe.expected.txt",
+    # The Make recipe had a 10 s limit (the others had none).
+    timeout_s = 10,
+)
+
+goo_fixture(
+    name = "file_io_probe",
+    src = "//examples:file_io_probe.goo",
+    expected = "//examples:file_io_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "go_probe",
+    src = "//examples:go_probe.goo",
+    expected = "//examples:go_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "guard_probe",
+    src = "//examples:guard_probe.goo",
+    expected = "//examples:guard_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "hexesc_probe",
+    src = "//examples:hexesc_probe.goo",
+    expected = "//examples:hexesc_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "int64_probe",
+    src = "//examples:int64_probe.goo",
+    expected = "//examples:int64_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "lvalue_probe",
+    src = "//examples:lvalue_probe.goo",
+    expected = "//examples:lvalue_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "m10_probe",
+    src = "//examples:m10_probe.goo",
+    expected = "//examples:m10_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "map_probe",
+    src = "//examples:map_probe.goo",
+    expected = "//examples:map_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "match_probe",
+    src = "//examples:match_probe.goo",
+    expected = "//examples:match_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "methods_probe",
+    src = "//examples:methods_probe.goo",
+    expected = "//examples:methods_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "new_probe",
+    src = "//examples:new_probe.goo",
+    expected = "//examples:new_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "nullable_abi_probe",
+    src = "//examples:nullable_abi_probe.goo",
+    expected = "//examples:nullable_abi_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "nullable_assign_probe",
+    src = "//examples:nullable_assign_probe.goo",
+    expected = "//examples:nullable_assign_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "nullable_iflet_probe",
+    src = "//examples:nullable_iflet_probe.goo",
+    expected = "//examples:nullable_iflet_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "nullable_intret_probe",
+    src = "//examples:nullable_intret_probe.goo",
+    expected = "//examples:nullable_intret_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "nullable_nilcmp_probe",
+    src = "//examples:nullable_nilcmp_probe.goo",
+    expected = "//examples:nullable_nilcmp_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "nullable_width_probe",
+    src = "//examples:nullable_width_probe.goo",
+    expected = "//examples:nullable_width_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "pointer_probe",
+    src = "//examples:pointer_probe.goo",
+    expected = "//examples:pointer_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "pointer_write_probe",
+    src = "//examples:pointer_write_probe.goo",
+    expected = "//examples:pointer_write_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "select_probe",
+    src = "//examples:select_probe.goo",
+    expected = "//examples:select_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "strindex_probe",
+    src = "//examples:strindex_probe.goo",
+    expected = "//examples:strindex_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "switch_probe",
+    src = "//examples:switch_probe.goo",
+    expected = "//examples:switch_probe.expected.txt",
+)
+
+goo_fixture(
+    name = "unbuffered_probe",
+    src = "//examples:unbuffered_probe.goo",
+    expected = "//examples:unbuffered_probe.expected.txt",
+)
+
+# ---------------------------------------------------------------------------
+# The two golden-family gates that tools/gen_probe_targets.py refuses (it
+# refuses a recipe that generates its source or passes arguments), on the
+# compile/run split (tools/goo_fixture.bzl).
+# ---------------------------------------------------------------------------
+
+# osargs-probe: the Make recipe runs the binary with two arguments and compares
+# the output with printf 'true\n3\nalpha'. The expected file is that value.
+# Make compares through a command substitution, which drops trailing newlines;
+# this test compares byte for byte, so it is the stricter of the two.
+goo_fixture(
+    name = "osargs_probe",
+    src = "//examples:osargs_probe.goo",
+    expected = "osargs_probe_args.expected.txt",
+    run_args = "alpha beta",
+)
+
+# asi-gocompat-probe: one case for each committed source
+# asi_gocompat/gc_<case>.goo, with its expected output in
+# asi_gocompat/gc_<case>.expected.txt (the sources were extracted from the
+# printf lines of the deleted Make recipe). The case list is the glob, so
+# removing a source shrinks the suite only through a visible diff of that
+# source, never through a forgotten line in this file. A source with no
+# expected file, or an expected file with no source, stops the analysis. Each
+# case is its own fixture, so a compiler edit re-runs only the cases whose
+# binary changed. The suite is the gate.
+_ASI_PREFIX = "asi_gocompat/gc_"
+_ASI_SRCS = glob([_ASI_PREFIX + "*.goo"])
+_ASI_EXPECTED = glob([_ASI_PREFIX + "*.expected.txt"])
+_ASI_GOCOMPAT = sorted([s[len(_ASI_PREFIX):-len(".goo")] for s in _ASI_SRCS])
+_ASI_EXPECTED_STEMS = sorted([e[len(_ASI_PREFIX):-len(".expected.txt")] for e in _ASI_EXPECTED])
+
+[
+    fail("asi_gocompat: the source gc_%s.goo has no gc_%s.expected.txt" % (stem, stem))
+    for stem in _ASI_GOCOMPAT
+    if stem not in _ASI_EXPECTED_STEMS
+]
+
+[
+    fail("asi_gocompat: gc_%s.expected.txt has no gc_%s.goo" % (stem, stem))
+    for stem in _ASI_EXPECTED_STEMS
+    if stem not in _ASI_GOCOMPAT
+]
+
+[
+    fail("asi_gocompat: no case source found under tests/probes/asi_gocompat")
+    for _ in [0]
+    if not _ASI_GOCOMPAT
+]
+
+[goo_fixture(
+    name = "asi_gocompat_probe__" + stem,
+    src = "asi_gocompat/gc_" + stem + ".goo",
+    expected = "asi_gocompat/gc_" + stem + ".expected.txt",
+) for stem in _ASI_GOCOMPAT]
+
+test_suite(
+    name = "asi_gocompat_probe",
+    tests = [":asi_gocompat_probe__" + stem for stem in _ASI_GOCOMPAT],
 )
 
 # The trimmed LLVM archive tool. --gate runs the self-test, which builds a tiny

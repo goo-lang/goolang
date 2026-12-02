@@ -310,7 +310,10 @@ if [ -n "${VSP_SUITE_TESTS:-}" ]; then
 else
     # The status of the query is read before anything else touches it. An empty
     # suite makes `tests()` print nothing and exit 0, which check_split reports.
-    "$BAZEL" query 'tests(//:verify_core)' --output label >"$W/suite" 2>"$W/suite.err"
+    # labels(tests, ...) is the DIRECT member list. tests(...) would expand a
+    # member that is itself a test_suite (asi_gocompat_probe, 11 cases) into
+    # leaf tests that have no row of their own.
+    "$BAZEL" query 'labels(tests, //:verify_core)' --output label >"$W/suite" 2>"$W/suite.err"
     qrc=$?
     if [ "$qrc" -ne 0 ]; then
         echo "verify-core-split-probe: TOOL FAILURE bazel query exited $qrc" >&2

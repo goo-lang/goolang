@@ -97,7 +97,12 @@ sh_test(
     ],
 )
 
-exports_files(["gen_probe_targets.py", "run_probe.sh"])
+exports_files([
+    "build_fixture.sh",
+    "gen_probe_targets.py",
+    "run_fixture_test.sh",
+    "run_probe.sh",
+])
 
 # Make-vs-Bazel flag parity on every C file (Make against --config=host_cc,
 # then host_cc against the default toolchain). It runs `bazel aquery` and

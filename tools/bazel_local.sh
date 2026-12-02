@@ -35,6 +35,8 @@
 # CC=clang-18 would measure the wrong compiler. CC unset keeps the config's
 # /usr/bin/gcc. Any BAZEL_CC other than empty or `host` is an error.
 #
+# BAZEL_STARTUP="--output_base=DIR" passes bazel startup flags (before the command).
+#
 # NOCACHE=1 adds --nocache_test_results, for the uncached comparison runs.
 #
 # Use it for commands that take build or test flags (build, test, run,
@@ -98,7 +100,9 @@ if [ "${NOCACHE:-0}" = "1" ]; then
     extra+=(--nocache_test_results)
 fi
 
-exec bazel "$cmd" --config=local \
+# BAZEL_STARTUP holds startup flags (for example --output_base=/mnt/ssd2/x).
+# shellcheck disable=SC2086  # split on purpose
+exec bazel ${BAZEL_STARTUP:-} "$cmd" --config=local \
     "--action_env=GOO_HOST_FP=$fp" \
     "--test_env=GOO_HOST_FP=$fp" \
     "${analysis_flags[@]}" "${cc_flags[@]}" "${extra[@]}" "$@"

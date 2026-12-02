@@ -1,0 +1,10 @@
+diff --git a/examples/conv_probe.expected.txt b/examples/conv_probe.expected.txt
+index 9b0d0e08..ad9aeeb5 100644
+--- a/examples/conv_probe.expected.txt
++++ b/examples/conv_probe.expected.txt
+@@ -1,4 +1,4 @@
+-300
++X00
+ 65
+ 3
+ 7

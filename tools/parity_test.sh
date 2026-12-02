@@ -112,29 +112,37 @@ if [ "$lrc" -ne 0 ]; then
 fi
 count="$(printf '%s\n' "$gates" | grep -c .)"
 
-# Positive control. m10-probe is in VERIFY_ALL_DEPS. If this is missing, the
-# reader returned nothing usable and the count check above proves nothing.
-if ! printf '%s\n' "$gates" | grep -qx 'm10-probe'; then
-    echo "parity_test: FAIL m10-probe absent (reader returned nothing usable)"
-    # Evidence for the next reader. On PR 398's CI this failed while the count
-    # matched, and it passed on the workstation under every config tried, so
-    # a bare FAIL line could not say what the reader saw (2026-11-29).
-    echo "  root: $root"
-    ls -l "$root/Makefile" 2>&1 | sed 's/^/  /'
-    echo "  Makefile lines: $(wc -l < "$root/Makefile" 2>&1)"
-    echo "  Makefile m10-probe lines: $(grep -c 'm10-probe' "$root/Makefile" 2>&1)"
-    echo "  gates read: $count; lines that contain m10:"
-    printf '%s\n' "$gates" | grep -n 'm10' | sed 's/^/    /'
-    echo "  gates 160-170 (od -c of each, to show hidden bytes):"
-    printf '%s\n' "$gates" | sed -n '160,170p' | od -c | sed 's/^/    /'
+# Everything below runs against a SYNTHETIC Makefile with synthetic gate names,
+# written here. No real gate name appears in this test, so a gate that moves
+# to Bazel and leaves the real VERIFY_ALL_DEPS cannot break it. The real
+# Makefile is read only by check_list above, against tools/parity-gates.txt.
+#
+# The synthetic Makefile has three gates, and the middle one sits on a
+# TAB-led continuation line. Make accepts a TAB as a line indent, and the
+# real list has such a line: a reader that splits on spaces alone drops that
+# gate without any error. `delta-probe` is DEFINED as a target but absent from
+# VERIFY_ALL_DEPS, so it never runs: a reader that scrapes target definitions
+# instead of the variable would wrongly include it.
+tmp_make="$(mktemp)"
+printf 'VERIFY_ALL_DEPS = alpha-probe \\\n\tbeta-probe \\\n\tgamma-probe\n\ndelta-probe:\n\t@true\n' > "$tmp_make"
+fixture_gates="$(MAKEFILE="$tmp_make" ./tools/parity.sh --list-make-gates 2>/dev/null)"
+fixture_count="$(printf '%s\n' "$fixture_gates" | grep -c .)"
+
+# Positive controls: all three gates are read, including the TAB-led one.
+if [ "$fixture_count" -ne 3 ]; then
+    echo "parity_test: FAIL synthetic Makefile: read $fixture_count gates, want 3"
     fail=1
 fi
+for want in alpha-probe beta-probe gamma-probe; do
+    if ! printf '%s\n' "$fixture_gates" | grep -qx "$want"; then
+        echo "parity_test: FAIL synthetic Makefile: $want missing (a TAB-led line or an empty read)"
+        fail=1
+    fi
+done
 
-# Negative control. m12-probe is DEFINED in the Makefile at line 3101 but is
-# absent from VERIFY_ALL_DEPS -- it never runs. A reader that scrapes target
-# definitions instead of the variable would wrongly include it.
-if printf '%s\n' "$gates" | grep -qx 'm12-probe'; then
-    echo "parity_test: FAIL m12-probe present (reader scraped targets, not VERIFY_ALL_DEPS)"
+# Negative control.
+if printf '%s\n' "$fixture_gates" | grep -qx 'delta-probe'; then
+    echo "parity_test: FAIL delta-probe present (reader scraped targets, not VERIFY_ALL_DEPS)"
     fail=1
 fi
 
@@ -142,15 +150,14 @@ fi
 # invoked here: this script runs inside a Bazel sandbox and a nested query
 # would contend on the output-base lock rather than returning.
 tmp_targets="$(mktemp)"
-printf 'm10_probe\nswitch_probe\n' > "$tmp_targets"
+printf 'alpha_probe\nbeta_probe\n' > "$tmp_targets"
 
 # PARITY_ALLOWLIST=/dev/null keeps the real tools/parity-allowlist.txt out of
-# these counts. Otherwise a gate added to that file would move the expected
-# mapped and unmapped totals.
-report="$(PARITY_BAZEL_TESTS="$tmp_targets" PARITY_ALLOWLIST=/dev/null ./tools/parity.sh 2>&1)"
+# these counts.
+report="$(MAKEFILE="$tmp_make" PARITY_BAZEL_TESTS="$tmp_targets" PARITY_ALLOWLIST=/dev/null ./tools/parity.sh 2>&1)"
 rc=$?
 if [ "$rc" -ne 1 ]; then
-    echo "parity_test: FAIL report exited $rc, expected 1 (gates remain)"
+    echo "parity_test: FAIL report exited $rc, expected 1 (gamma-probe is unmapped)"
     fail=1
 fi
 
@@ -159,12 +166,12 @@ u="$(printf '%s\n' "$report" | sed -n 's/^unmapped:[[:space:]]*//p')"
 mapped="$(printf '%s\n' "$report" | sed -n 's/^mapped:[[:space:]]*//p')"
 
 # Exactly two gates were offered a counterpart, so exactly two must map.
-if [ "$mapped" -ne 2 ]; then
-    echo "parity_test: FAIL injected 2 targets, mapped $mapped"
+if [ "$mapped" != 2 ] || [ "$m" != 3 ] || [ "$u" != 1 ]; then
+    echo "parity_test: FAIL injected 2 of 3 targets: gates=$m mapped=$mapped unmapped=$u, want 3, 2, 1"
     fail=1
 fi
-if [ "$((m - mapped))" -ne "$u" ]; then
-    echo "parity_test: FAIL arithmetic: $m - $mapped != $u"
+if ! printf '%s\n' "$report" | grep -qx '  gamma-probe'; then
+    echo "parity_test: FAIL the report does not name the unmapped gamma-probe"
     fail=1
 fi
 rm -f "$tmp_targets"
@@ -175,43 +182,21 @@ tmp_allow="$(mktemp)"
 tmp_empty="$(mktemp)"
 : > "$tmp_empty"   # no Bazel targets at all, so only the allowlist can move it
 
-# A gate NOT mapped by the fixture above, so the delta is attributable to the
-# allowlist alone.
-echo "enum-probe covered elsewhere, see spec 4.7" > "$tmp_allow"
-base_u="$(PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST=/dev/null ./tools/parity.sh 2>/dev/null | sed -n 's/^unmapped:[[:space:]]*//p')"
-allow_u="$(PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST="$tmp_allow" ./tools/parity.sh 2>/dev/null | sed -n 's/^unmapped:[[:space:]]*//p')"
-if [ "$((base_u - allow_u))" -ne 1 ]; then
-    echo "parity_test: FAIL allowlisting one gate moved unmapped $base_u -> $allow_u (want -1)"
+echo "gamma-probe covered elsewhere, see spec 4.7" > "$tmp_allow"
+base_u="$(MAKEFILE="$tmp_make" PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST=/dev/null ./tools/parity.sh 2>/dev/null | sed -n 's/^unmapped:[[:space:]]*//p')"
+allow_u="$(MAKEFILE="$tmp_make" PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST="$tmp_allow" ./tools/parity.sh 2>/dev/null | sed -n 's/^unmapped:[[:space:]]*//p')"
+if [ "$base_u" != 3 ] || [ "$((base_u - allow_u))" -ne 1 ]; then
+    echo "parity_test: FAIL allowlisting one gate moved unmapped $base_u -> $allow_u (want 3 -> 2)"
     fail=1
 fi
 
-echo "enum-probe" > "$tmp_allow"
-PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST="$tmp_allow" ./tools/parity.sh >/dev/null 2>&1
+echo "gamma-probe" > "$tmp_allow"
+MAKEFILE="$tmp_make" PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST="$tmp_allow" ./tools/parity.sh >/dev/null 2>&1
 if [ $? -ne 2 ]; then
     echo "parity_test: FAIL an allowlist entry with no reason was accepted"
     fail=1
 fi
-rm -f "$tmp_allow" "$tmp_empty"
-
-# Whitespace. Make accepts a TAB as a line indent, and test-golden-poison sits
-# on a TAB-led line of VERIFY_ALL_DEPS (Makefile:3498). A reader that splits on
-# spaces alone drops that gate without any error. The fixture has three gates,
-# the middle one on a TAB-led continuation line, and all three must be listed.
-tmp_make="$(mktemp)"
-printf 'VERIFY_ALL_DEPS = alpha-probe \\\n\tbeta-probe \\\n\tgamma-probe\n' > "$tmp_make"
-fixture_gates="$(MAKEFILE="$tmp_make" ./tools/parity.sh --list-make-gates 2>/dev/null)"
-fixture_count="$(printf '%s\n' "$fixture_gates" | grep -c .)"
-if [ "$fixture_count" -ne 3 ]; then
-    echo "parity_test: FAIL TAB-led gate line: read $fixture_count gates, want 3"
-    fail=1
-fi
-for want in alpha-probe beta-probe gamma-probe; do
-    if ! printf '%s\n' "$fixture_gates" | grep -qx "$want"; then
-        echo "parity_test: FAIL TAB-led gate line: $want missing"
-        fail=1
-    fi
-done
-rm -f "$tmp_make"
+rm -f "$tmp_allow" "$tmp_empty" "$tmp_make"
 
 if [ "$fail" -eq 0 ]; then
     echo "parity_test: PASS $count gates match tools/parity-gates.txt, mapping, arithmetic and allowlist correct"

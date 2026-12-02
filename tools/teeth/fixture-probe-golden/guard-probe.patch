@@ -1,0 +1,8 @@
+diff --git a/examples/guard_probe.expected.txt b/examples/guard_probe.expected.txt
+index 17bff98f..e9b42977 100644
+--- a/examples/guard_probe.expected.txt
++++ b/examples/guard_probe.expected.txt
+@@ -1,2 +1,2 @@
+-positive
++Xositive
+ not-positive

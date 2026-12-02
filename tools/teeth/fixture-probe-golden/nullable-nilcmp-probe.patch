@@ -1,0 +1,9 @@
+diff --git a/examples/nullable_nilcmp_probe.expected.txt b/examples/nullable_nilcmp_probe.expected.txt
+index c914c152..0927d6f3 100644
+--- a/examples/nullable_nilcmp_probe.expected.txt
++++ b/examples/nullable_nilcmp_probe.expected.txt
+@@ -1,3 +1,3 @@
+-PASS: value != nil
++XASS: value != nil
+ PASS: nil == nil
+ PASS: nil-compare as bool values
