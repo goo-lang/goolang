@@ -69,12 +69,27 @@ jobs:
         if: steps.scope.outputs.relevant == 'true'
         with:
           bazelisk-cache: true
+          # The key carries the pin hash: see THE CACHES in bazel.yml. Keep the
+          # hashFiles list equal to repository-cache (tools/cache_key_changed.sh --check-workflows).
+          cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
           repository-cache: |
             - MODULE.bazel
             - MODULE.bazel.lock
             - third_party/llvm/sysroot_lock.bzl
           bazelrc: "common --repo_contents_cache="
           cache-save: false
+
+      # FILL THE CACHE ON THE HOST. The gate mounts the cache read-only, so a
+      # download inside the container fails ("Read-only file system"). The
+      # restore above can miss: the key carries the pin hash (see THE CACHES
+      # in bazel.yml), so a pin change, the first push after it, or an evicted
+      # cache restores nothing. On 2026-12-02 PR #426 missed and the container
+      # failed on @rules_shell+. This runs the analysis of the targets that the
+      # container builds (tools/bazel_lexer.sh), with downloads on, into the
+      # same writable cache. On a full cache it downloads nothing.
+      - name: Fill the repository cache for the read-only mount
+        if: steps.scope.outputs.relevant == 'true'
+        run: CC=gcc-14 BAZEL_CC='' tools/bazel_local.sh build --nobuild //src/compiler:goo //src/runtime:goo_runtime_archive
 
       - name: Tool versions
         if: steps.scope.outputs.relevant == 'true'

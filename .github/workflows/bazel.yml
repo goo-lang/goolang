@@ -85,10 +85,25 @@ jobs:
       # on a developer machine) out of the saved directory, so the cache holds
       # the downloads only. Each job extracts them again, which costs disk
       # time, not network.
+      # PIN HASH IN THE KEY. setup-bazel restores a cache with the exact key
+      # and then, on a miss, with the prefix that ends before the file hash,
+      # and no input removes that fallback. On 2026-12-02 the first push after
+      # PR #424 (a new LLVM pin) missed the exact key, restored the OLD cache
+      # through the prefix, downloaded the new archive and saved both: 2,179 MB
+      # where a clean cache is 258 MB. Every later pin change would do the same
+      # and the old downloads would pile up. So every setup-bazel step sets
+      # cache-version to 1-<hash of the pin files>. The prefix then holds that
+      # hash, and the fallback can only match a cache with the same pins.
+      # COST: cache-version is global in setup-bazel, so an edit of
+      # MODULE.bazel (or the two other files) also starts the disk cache and
+      # the bazelisk cache cold for that pin set.
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
+          # The key carries the pin hash: see PIN HASH IN THE KEY above. Keep the
+          # hashFiles list equal to repository-cache below: --check-workflows fails on drift.
+          cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
           repository-cache: |
             - MODULE.bazel
             - MODULE.bazel.lock
@@ -121,6 +136,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           ./tools/cache_key_changed.sh --self-test
+          ./tools/cache_key_changed.sh --check-workflows
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           rc=0
           ./tools/cache_key_changed.sh "$BASE_SHA" || rc=$?
@@ -260,6 +276,9 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
+          # The key carries the pin hash: see THE CACHES in bazel.yml. Keep the
+          # hashFiles list equal to repository-cache (tools/cache_key_changed.sh --check-workflows).
+          cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
           repository-cache: |
             - MODULE.bazel
             - MODULE.bazel.lock
@@ -327,6 +346,9 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
+          # The key carries the pin hash: see THE CACHES in bazel.yml. Keep the
+          # hashFiles list equal to repository-cache (tools/cache_key_changed.sh --check-workflows).
+          cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
           repository-cache: |
             - MODULE.bazel
             - MODULE.bazel.lock
@@ -405,6 +427,9 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
+          # The key carries the pin hash: see THE CACHES in bazel.yml. Keep the
+          # hashFiles list equal to repository-cache (tools/cache_key_changed.sh --check-workflows).
+          cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
           repository-cache: |
             - MODULE.bazel
             - MODULE.bazel.lock
@@ -460,6 +485,9 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
+          # The key carries the pin hash: see THE CACHES in bazel.yml. Keep the
+          # hashFiles list equal to repository-cache (tools/cache_key_changed.sh --check-workflows).
+          cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
           repository-cache: |
             - MODULE.bazel
             - MODULE.bazel.lock
@@ -505,6 +533,9 @@ jobs:
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
+          # The key carries the pin hash: see THE CACHES in bazel.yml. Keep the
+          # hashFiles list equal to repository-cache (tools/cache_key_changed.sh --check-workflows).
+          cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
           repository-cache: |
             - MODULE.bazel
             - MODULE.bazel.lock
