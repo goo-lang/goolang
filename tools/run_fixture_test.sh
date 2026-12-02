@@ -194,6 +194,19 @@ if [ "${1:-}" = "--self-test" ]; then
     run_rft "$d" --reject --stderr-contains-file "$d/e"
     row "reject: a binary left behind fails" 1 "emitted a binary"
 
+    # build_fixture.sh creates an EMPTY --bin when the compiler wrote none, so
+    # a size test cannot tell that case from a compiler that wrote an empty
+    # binary. The build action says which one it was on a second line of the
+    # compile-exit file (Make tested -e).
+    reject_dir rej_emptybin 1 "undefined: x"; printf '1\nbinary-written\n' > "$d/t.compile_exit"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: an EMPTY binary written by the compiler fails" 1 "emitted a binary"
+
+    # The marker must not disturb a run-mode compile exit.
+    case_dir run_marker 'echo hi'; printf '0\nbinary-written\n' > "$d/t.compile_exit"; printf 'hi\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp"
+    row "run: the binary-written line does not break the compile exit" 0 "PASS"
+
     [ "$bad_self" -ne 0 ] && exit 1
     echo "$SELF: PASS ($rows rows; the control is green and each failure mode turns it red)"
     exit 0
@@ -231,7 +244,10 @@ done
 [ -e "$BIN" ]   || { echo "run_fixture_test: '$BIN' does not exist"; exit 2; }
 [ -r "$CERR" ]  || { echo "run_fixture_test: '$CERR' is not readable"; exit 2; }
 [ -r "$CEXIT" ] || { echo "run_fixture_test: '$CEXIT' is not readable"; exit 2; }
-cexit="$(cat "$CEXIT")"
+# Line 1 is the compiler exit status. A line "binary-written" follows when the
+# compiler itself wrote the binary (tools/build_fixture.sh).
+cexit="$(head -n 1 "$CEXIT")"
+BIN_WRITTEN=0; grep -qx 'binary-written' "$CEXIT" && BIN_WRITTEN=1
 case "$cexit" in ''|*[!0-9]*) echo "run_fixture_test: malformed compile exit '$cexit'"; exit 2 ;; esac
 
 if [ -n "$EXIT_FILE" ] && [ -n "$WANT_RC" ]; then
@@ -285,7 +301,7 @@ if [ "$REJECT" -eq 1 ]; then
     if [ "$cexit" -eq 0 ]; then
         echo "run_fixture_test: FAIL $name (compiled cleanly; it must be rejected)"; exit 1
     fi
-    if [ -s "$BIN" ]; then
+    if [ "$BIN_WRITTEN" -eq 1 ] || [ -s "$BIN" ]; then
         echo "run_fixture_test: FAIL $name (emitted a binary despite the error)"; exit 1
     fi
     if grep -qiE "Module verification failed|LLVM ERROR" "$CERR"; then
