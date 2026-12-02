@@ -1166,12 +1166,24 @@ test_suite(
     tests = [":asi_gocompat_probe__" + stem for stem in _ASI_GOCOMPAT],
 )
 
-# The trimmed LLVM archive tool. The self-test builds a tiny fake upstream
-# archive and a fake MODULE.bazel pin, so it needs no LLVM and no download.
+# The trimmed LLVM archive tool. --gate runs the self-test, which builds a tiny
+# fake upstream archive and fake pins (no LLVM, no download), and then
+# --check-pins, which reads the REAL MODULE.bazel, upstream.txt and
+# expected.sha256 and fails when the pins disagree.
 goo_script_probe(
     name = "llvm_repack_selftest",
     size = "small",
     script = "//tools:llvm/repack.sh",
-    args = ["--self-test"],
+    args = [
+        "--gate",
+        "--pin", "$(rootpath //tools:llvm/upstream.txt)",
+        "--module", "$(rootpath //:MODULE.bazel)",
+        "--expected", "$(rootpath //tools:llvm/expected.sha256)",
+    ],
+    data = [
+        "//:MODULE.bazel",
+        "//tools:llvm/expected.sha256",
+        "//tools:llvm/upstream.txt",
+    ],
     needs_compiler = False,
 )

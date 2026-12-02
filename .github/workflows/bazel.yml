@@ -106,13 +106,33 @@ jobs:
       # disabled". --nobuild runs loading and analysis only, which is where
       # every repository and the default toolchain are fetched. Measured
       # 2026-12-01: an empty repository cache fails, the full one passes.
-      # The known cost: a pull request that changes MODULE.bazel, its lock or
-      # sysroot_lock.bzl has a new cache key, so this step is red until main
-      # saves a cache for that key. On push it does not run, because the push
-      # job is the one that downloads and saves.
+      # A pull request that changes MODULE.bazel, its lock or sysroot_lock.bzl
+      # has a new cache key, and no saved cache can hold its new download
+      # until main saves one. That PR SKIPS this proof, with a notice: it must
+      # download, and the proof would stop the job before `bazel test //...`
+      # ran with the new download (PR #424, the first LLVM pin change, was red
+      # here for that reason alone). tools/cache_key_changed.sh reads the key
+      # files from the repository-cache list above, so the list has one
+      # source. Every other pull request keeps the proof. On push this step
+      # does not run, because the push job is the one that downloads and saves.
       - name: Prove the restored cache holds every download
         if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          ./tools/cache_key_changed.sh --self-test
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          rc=0
+          ./tools/cache_key_changed.sh "$BASE_SHA" || rc=$?
+          case "$rc" in
+            0)
+              echo "::notice::This pull request changes the Bazel cache key, so the no-download proof is skipped. The next steps download and test."
+              exit 0 ;;
+            1) ;;
+            *)
+              echo "::error::tools/cache_key_changed.sh failed (exit $rc)"
+              exit 1 ;;
+          esac
           bazel build //... --config=ci --nobuild --repository_disable_download
 
       - name: bazel test //...

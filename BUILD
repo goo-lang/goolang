@@ -1,6 +1,6 @@
 # parity.sh reads the Makefile to enumerate the gate net, so the Makefile must
 # be an exported file that an sh_test can take as data.
-exports_files(["Makefile"])
+exports_files(["Makefile", "MODULE.bazel"])
 
 # The script-backed probe gates (task 14). scripts/ is deliberately NOT its own
 # package: //tools:grammar_tripwire_test already reaches scripts/ through the

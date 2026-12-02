@@ -3,10 +3,12 @@
 #
 # Usage: tools/llvm/repack.sh --upstream FILE --out DIR
 #        tools/llvm/repack.sh --self-test
+#        tools/llvm/repack.sh --check-pins
+#        tools/llvm/repack.sh --gate [--pin F --module F --expected F]  (--self-test, then --check-pins)
 #
 # See tools/llvm/README.md. Exit: 0 made and equal to expected.sha256,
-# 1 a check failed (sha256 pin, manifest entry, expected tar_sha256), 2 the tool
-# failed or the arguments are wrong.
+# 1 a check failed (sha256 pin, manifest entry, expected tar_sha256, pins that
+# disagree), 2 the tool failed or the arguments are wrong.
 set -uo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -72,17 +74,33 @@ self_test() {
         (cd "$d/tree" && LC_ALL=C tar --format=gnu --owner=1234 --group=77 --numeric-owner \
             -cf - FAKE-1.0-Linux-X64 | xz -T1 -1 >"$d/up.tar.xz") || return 2
     }
-    # make_module FILE SHA256: the pin lines that repack.sh reads.
+    # make_pin FILE SHA256: a fake upstream.txt, the file that repack.sh reads.
+    make_pin() {
+        cat >"$1" <<PIN
+# a fake upstream pin
+url=https://example.invalid/FAKE-1.0-Linux-X64.tar.xz
+sha256=$2
+strip_prefix=FAKE-1.0-Linux-X64
+version=1.0
+PIN
+    }
+    # make_module FILE SHA256 URL PREFIX [VERSION [OTHER_BLOCK_VERSION]]: a fake
+    # MODULE.bazel with the pin of the trimmed archive, for --check-pins. The
+    # real file has a second llvm_version in another block, so the fake can
+    # put one BEFORE the toolchain block.
     make_module() {
-        cat >"$1" <<MOD
+        {
+            [ -z "${6:-}" ] || printf 'other.ext(\n    llvm_version = "%s",\n)\n' "$6"
+            cat <<MOD
 llvm_tc.toolchain(
     name = "llvm_toolchain",
-    llvm_version = "1.0",
+    llvm_version = "${5:-1.0}",
     sha256 = {"linux-x86_64": "$2"},
-    strip_prefix = {"linux-x86_64": "FAKE-1.0-Linux-X64"},
-    urls = {"linux-x86_64": ["https://example.invalid/FAKE-1.0-Linux-X64.tar.xz"]},
+    strip_prefix = {"linux-x86_64": "$4"},
+    urls = {"linux-x86_64": ["$3"]},
 )
 MOD
+        } >"$1"
     }
 
     mkdir -p "$T/a" "$T/b" "$T/c"
@@ -97,11 +115,11 @@ MOD
     sha_c="$(sha256sum "$T/c/up.tar.xz")"; sha_c="${sha_c%% *}"
     local sha_d
     sha_d="$(sha256sum "$T/d/up.tar.xz")"; sha_d="${sha_d%% *}"
-    make_module "$T/mod_a" "$sha_a"
-    make_module "$T/mod_b" "$sha_b"
-    make_module "$T/mod_c" "$sha_c"
-    make_module "$T/mod_d" "$sha_d"
-    make_module "$T/mod_wrong" "0000000000000000000000000000000000000000000000000000000000000000"
+    make_pin "$T/mod_a" "$sha_a"
+    make_pin "$T/mod_b" "$sha_b"
+    make_pin "$T/mod_c" "$sha_c"
+    make_pin "$T/mod_d" "$sha_d"
+    make_pin "$T/mod_wrong" "0000000000000000000000000000000000000000000000000000000000000000"
     printf 'NOTICE of the fake archive\n' >"$T/NOTICE.txt"
     cat >"$T/manifest" <<'MAN'
 # a comment, then a blank line
@@ -113,7 +131,7 @@ include/cxx/
 MAN
 
     run() {  # module upstream out manifest expected; sets OUT and RC
-        OUT="$(bash "$SELF" --module "$1" --upstream "$2" --out "$3" --manifest "$4" \
+        OUT="$(bash "$SELF" --pin "$1" --upstream "$2" --out "$3" --manifest "$4" \
             --notice "$T/NOTICE.txt" --expected "$5" 2>&1)"
         RC=$?
     }
@@ -204,7 +222,7 @@ MAN
     local loc=en_US.utf8
     locale -a 2>/dev/null | grep -qx "$loc" || loc=C.utf8
     OUT="$(umask 077; LC_ALL=$loc XZ_OPT='-0 --check=sha256' XZ_DEFAULTS=--check=none TAR_OPTIONS=--format=posix \
-        bash "$SELF" --module "$T/mod_a" --upstream "$T/a/up.tar.xz" --out "$T/o11" \
+        bash "$SELF" --pin "$T/mod_a" --upstream "$T/a/up.tar.xz" --out "$T/o11" \
         --manifest "$T/manifest" --notice "$T/NOTICE.txt" --expected none 2>&1)"; RC=$?
     expect "hostile environment: run succeeds" 0 "tar_sha256=" "$OUT" "$RC"
     same "hostile environment: same tar_sha256" "$tar1" "$(field tar_sha256)"
@@ -214,10 +232,43 @@ MAN
     run "$T/mod_d" "$T/d/up.tar.xz" "$T/o12" "$T/manifest" none
     expect "an absolute symlink is refused and named" 1 "bin/tool-abs" "$OUT" "$RC"
 
+    # 11. --check-pins: the pin of MODULE.bazel must agree with upstream.txt,
+    #     expected.sha256 and the asset name that repack.sh makes.
+    local asset=FAKE-1.0-Linux-X64-goo1.tar.xz good_url=https://example.invalid/dl/toolchain-llvm-1.0-goo1/FAKE-1.0-Linux-X64-goo1.tar.xz
+    printf 'tar_sha256 %s\ntxz_sha256 %s\n' "$sha_b" "$sha_a" >"$T/exp_pins"
+    make_module "$T/m_ok" "$sha_a" "$good_url" FAKE-1.0-Linux-X64
+    make_module "$T/m_sha" "$sha_b" "$good_url" FAKE-1.0-Linux-X64
+    make_module "$T/m_url" "$sha_a" "https://example.invalid/dl/FAKE-1.0-Linux-X64.tar.xz" FAKE-1.0-Linux-X64
+    make_module "$T/m_pre" "$sha_a" "$good_url" OTHER-1.0-Linux-X64
+    make_module "$T/m_none" "$sha_a" "" FAKE-1.0-Linux-X64
+    make_module "$T/m_tag" "$sha_a" "https://example.invalid/dl/toolchain-llvm-9.9-goo1/$asset" FAKE-1.0-Linux-X64
+    make_module "$T/m_ver" "$sha_a" "$good_url" FAKE-1.0-Linux-X64 9.9
+    make_module "$T/m_other" "$sha_a" "$good_url" FAKE-1.0-Linux-X64 1.0 9.9
+    pins() {  # module; sets OUT and RC
+        OUT="$(bash "$SELF" --check-pins --module "$1" --pin "$T/mod_a" --expected "$T/exp_pins" 2>&1)"; RC=$?
+    }
+    pins "$T/m_ok"
+    expect "check-pins: agreeing pins pass" 0 "pins agree" "$OUT" "$RC"
+    pins "$T/m_sha"
+    expect "check-pins: another sha256 fails and names both" 1 "pins sha256 $sha_b" "$OUT" "$RC"
+    expect "check-pins: the sha256 failure names the expected value" 1 "txz_sha256 $sha_a" "$OUT" "$RC"
+    pins "$T/m_url"
+    expect "check-pins: a url without the asset name fails" 1 "$asset" "$OUT" "$RC"
+    pins "$T/m_pre"
+    expect "check-pins: another strip_prefix fails" 1 "strip_prefix" "$OUT" "$RC"
+    pins "$T/m_none"
+    expect "check-pins: an unreadable pin exits 2" 2 "cannot read" "$OUT" "$RC"
+    pins "$T/m_tag"
+    expect "check-pins: a url with another release tag fails" 1 "toolchain-llvm-1.0-goo1/$asset" "$OUT" "$RC"
+    pins "$T/m_ver"
+    expect "check-pins: another llvm_version fails" 1 "llvm_version" "$OUT" "$RC"
+    pins "$T/m_other"
+    expect "check-pins: an llvm_version in another block is not read" 0 "pins agree" "$OUT" "$RC"
+
     echo "repack self-test: $((checks - fails)) of $checks checks passed"
     # A check that is skipped or removed must not pass unseen: the count of
     # checks that ran must equal this total. Change it with every added check.
-    local expected_checks=29
+    local expected_checks=38
     if [ "$checks" -ne "$expected_checks" ]; then
         echo "FAIL  checks that ran: $checks, expected $expected_checks"; fails=$((fails + 1))
     fi
@@ -235,9 +286,65 @@ die() {  # $1 exit code, rest message
     exit "$rc"
 }
 
-# One value of the llvm_tc.toolchain pin, for the linux-x86_64 key.
+# One value of the upstream pin, tools/llvm/upstream.txt (key=value lines).
+upstream_pin() {  # $1 key
+    sed -n "s/^$1=//p" "$PIN" | head -n1
+}
+
+# One value of the llvm_tc.toolchain pin of MODULE.bazel, for linux-x86_64.
+# MODULE.bazel pins the TRIMMED archive, not the upstream one.
 module_pin() {  # $1 key
     sed -n "s/^[[:space:]]*$1 = {\"linux-x86_64\": *\[\{0,1\}\"\([^\"]*\)\".*/\1/p" "$MODULE" | head -n1
+}
+
+# llvm_version of the llvm_tc.toolchain block only: MODULE.bazel has another
+# llvm_version line in a different block, and the first match of the whole file
+# is that one only by the order of the blocks.
+module_llvm_version() {
+    awk '/^llvm_tc\.toolchain\(/ { f = 1; next }
+         f && /^\)/ { exit }
+         f && match($0, /^[[:space:]]*llvm_version = "[^"]*"/) {
+             v = substr($0, RSTART, RLENGTH); sub(/^[^"]*"/, "", v); sub(/"$/, "", v); print v; exit
+         }' "$MODULE"
+}
+
+# The pins of MODULE.bazel, upstream.txt and expected.sha256 must agree. This
+# reads the real files, so the self-test does not call it on them.
+check_pins() {
+    [ -r "$PIN" ] || die 2 "cannot read $PIN"
+    [ -r "$MODULE" ] || die 2 "cannot read $MODULE"
+    [ -r "$EXPECTED" ] || die 2 "cannot read $EXPECTED"
+    local up_prefix up_version mod_sha mod_url mod_prefix mod_version want_txz asset tag
+    up_prefix="$(upstream_pin strip_prefix)"
+    up_version="$(upstream_pin version)"
+    mod_version="$(module_llvm_version)"
+    mod_sha="$(module_pin sha256)"
+    mod_url="$(module_pin urls)"
+    mod_prefix="$(module_pin strip_prefix)"
+    want_txz="$(sed -n 's/^txz_sha256[[:space:]]\{1,\}\([0-9a-f]\{64\}\).*/\1/p' "$EXPECTED" | head -n1)"
+    [ -n "$up_prefix" ] && [ -n "$up_version" ] && [ -n "$mod_sha" ] && [ -n "$mod_url" ] &&
+        [ -n "$mod_prefix" ] && [ -n "$mod_version" ] && [ -n "$want_txz" ] ||
+        die 2 "cannot read strip_prefix and version of $PIN, sha256, urls, strip_prefix and llvm_version of $MODULE, or txz_sha256 of $EXPECTED"
+    asset="$up_prefix-$RELEASE_SUFFIX.tar.xz"
+    # The same tag that the publish job makes (release_tag, below).
+    tag="toolchain-llvm-$up_version-$RELEASE_SUFFIX"
+    local bad=0
+    if [ "$mod_sha" != "$want_txz" ]; then
+        echo "check-pins: FAIL, $MODULE pins sha256 $mod_sha, and $EXPECTED has txz_sha256 $want_txz" >&2; bad=1
+    fi
+    case "$mod_url" in
+        */"$tag/$asset") ;;
+        *) echo "check-pins: FAIL, the url of $MODULE does not end with $tag/$asset: $mod_url" >&2; bad=1 ;;
+    esac
+    if [ "$mod_version" != "$up_version" ]; then
+        echo "check-pins: FAIL, llvm_version of $MODULE is $mod_version, and $PIN has version $up_version" >&2; bad=1
+    fi
+    # The trimmed archive keeps the upstream top directory.
+    if [ "$mod_prefix" != "$up_prefix" ]; then
+        echo "check-pins: FAIL, strip_prefix of $MODULE is $mod_prefix, and $PIN has $up_prefix" >&2; bad=1
+    fi
+    [ "$bad" -eq 0 ] || exit 1
+    echo "check-pins: OK, pins agree ($asset, sha256 $mod_sha)"
 }
 
 # The manifest as ERE patterns for awk, one "<regex><TAB><entry>" for each
@@ -288,11 +395,12 @@ END {
 }'
 
 repack() {
-    local UP="" OUT_DIR="" MODULE="" MANIFEST="" NOTICE="" EXPECTED=""
+    local UP="" OUT_DIR="" MODULE="" PIN="" MANIFEST="" NOTICE="" EXPECTED="" CHECK_PINS=0 GATE=0
     local HERE ROOT
     HERE="$(dirname "$SELF")"
     ROOT="$(cd "$HERE/../.." && pwd)"
     MODULE="$ROOT/MODULE.bazel"
+    PIN="$HERE/upstream.txt"
     MANIFEST="$HERE/manifest.txt"
     NOTICE="$HERE/NOTICE.txt"
     EXPECTED="$HERE/expected.sha256"
@@ -300,23 +408,38 @@ repack() {
         # Every flag takes one value. Without this, `shift 2` fails on a last
         # flag, shifts nothing, and the loop never ends.
         case "$1" in
-            --upstream | --out | --module | --manifest | --notice | --expected)
+            --upstream | --out | --module | --pin | --manifest | --notice | --expected)
                 [ $# -ge 2 ] || die 2 "$1 needs a value (usage: repack.sh --upstream FILE --out DIR | --self-test)" ;;
         esac
         case "$1" in
             --upstream) UP="${2:-}"; shift 2 ;;
             --out) OUT_DIR="${2:-}"; shift 2 ;;
-            # The next four exist for the self-test, which feeds a fake pin.
+            --check-pins) CHECK_PINS=1; shift ;;
+            --gate) GATE=1; shift ;;
+            # The next five exist for the self-test, which feeds fake files.
             --module) MODULE="${2:-}"; shift 2 ;;
+            --pin) PIN="${2:-}"; shift 2 ;;
             --manifest) MANIFEST="${2:-}"; shift 2 ;;
             --notice) NOTICE="${2:-}"; shift 2 ;;
             --expected) EXPECTED="${2:-}"; shift 2 ;;
             *) die 2 "unknown argument: $1 (usage: repack.sh --upstream FILE --out DIR | --self-test)" ;;
         esac
     done
+    if [ "$GATE" -eq 1 ]; then
+        # The Bazel gate: the self-test, then the check of the real pins. The
+        # caller names the real files (--pin, --module, --expected) because
+        # the path of the script is not the path of the source tree there. A
+        # subshell keeps the PATH change of the self-test out of the second step.
+        (self_test) || exit 1
+        CHECK_PINS=1
+    fi
+    if [ "$CHECK_PINS" -eq 1 ]; then
+        check_pins
+        return 0
+    fi
     [ -n "$UP" ] && [ -n "$OUT_DIR" ] || die 2 "usage: repack.sh --upstream FILE --out DIR | --self-test"
     [ -r "$UP" ] || die 2 "cannot read the upstream file: $UP"
-    [ -r "$MODULE" ] || die 2 "cannot read $MODULE"
+    [ -r "$PIN" ] || die 2 "cannot read $PIN"
     [ -r "$MANIFEST" ] || die 2 "cannot read the manifest $MANIFEST"
     [ -r "$NOTICE" ] || die 2 "cannot read $NOTICE"
 
@@ -328,17 +451,17 @@ repack() {
     unset XZ_OPT XZ_DEFAULTS TAR_OPTIONS
 
     local pin_sha prefix version
-    pin_sha="$(module_pin sha256)"
-    prefix="$(module_pin strip_prefix)"
-    version="$(sed -n 's/^[[:space:]]*llvm_version = "\([^"]*\)".*/\1/p' "$MODULE" | head -n1)"
+    pin_sha="$(upstream_pin sha256)"
+    prefix="$(upstream_pin strip_prefix)"
+    version="$(upstream_pin version)"
     [ -n "$pin_sha" ] && [ -n "$prefix" ] && [ -n "$version" ] ||
-        die 2 "cannot read sha256, strip_prefix and llvm_version of linux-x86_64 from $MODULE"
+        die 2 "cannot read sha256, strip_prefix and version from $PIN"
 
     local actual
     actual="$(sha256sum "$UP")" || die 2 "sha256sum failed on $UP"
     actual="${actual%% *}"
     [ "$actual" = "$pin_sha" ] ||
-        die 1 "the upstream file does not match the pin of $MODULE: pinned $pin_sha, actual $actual"
+        die 1 "the upstream file does not match the pin of $PIN: pinned $pin_sha, actual $actual"
 
     local regexes
     regexes="$(manifest_to_regex "$MANIFEST")" || die 2 "cannot read the manifest"
@@ -434,5 +557,4 @@ if [ "${1:-}" = "--self-test" ]; then
     self_test
     exit $?
 fi
-
 repack "$@"
