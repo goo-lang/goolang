@@ -1,6 +1,7 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_corpus_results", "goo_script_probe")
+load("//tools:goo_valgrind.bzl", "goo_valgrind_probe")
 
 # The probe census must stay current: it decides which macro each of the 186
 # probe gates gets, so a stale copy silently mis-routes probes.
@@ -91,42 +92,183 @@ goo_script_probe(
     ],
 )
 
-# Task 14, the four arc release gates. Each fixture imports "strings", and
-# the compiler's last resolver tier is ./goostd relative to the working
-# directory -- the runfiles root -- so the stdlib is DATA here, not a
-# GOOROOT the macro cannot name. The same tier is what every generated
-# fixture probe already relies on.
+# THE VALGRIND FAMILY (Task 7) on the compile/run split. Each gate measures a
+# COMPILED PROGRAM under valgrind, so the compile is a build action and the
+# test lists no compiler: a compiler change that leaves each binary
+# byte-identical leaves these verdicts cached (tools/goo_valgrind.bzl).
 #
-# tags = ["nosan"]: the sanitizer legs (.bazelrc test:san-base) instrument
-# the COMPILER and install no valgrind, while these four gates measure the
-# COMPILED PROGRAM under valgrind. A sanitizer leg learns nothing from them
-# and, with no valgrind on that job, would only turn them red.
-goo_script_probe(
+# A gate that ran `goo` itself under valgrind would stay a goo_script_probe with
+# the compiler in data (ruling R38). None does: the nine gates run a compiled
+# fixture (eight) or a C driver that the host cc builds (ast_free_leak_probe).
+#
+# The control build of each probe is a second build of the SAME source with
+# GOO_ARC_RELEASE=0 ("off"). Each build action gets that variable in its own
+# environment and nothing else from the caller.
+goo_valgrind_probe(
     name = "arc_concat_operand_probe",
     script = "//:scripts/arc_concat_operand_probe.sh",
-    data = ["//goostd:files"],
-    tags = ["nosan"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "co_off": ("//examples:arc_concat_operand_probe.goo", "off", []),
+        "co_on": ("//examples:arc_concat_operand_probe.goo", "on", []),
+    },
 )
 
-goo_script_probe(
+goo_valgrind_probe(
     name = "arc_map_key_local_probe",
     script = "//:scripts/arc_map_key_local_probe.sh",
-    data = ["//goostd:files"],
-    tags = ["nosan"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "mk_off": ("//examples:arc_map_key_local_probe.goo", "off", []),
+        "mk_on": ("//examples:arc_map_key_local_probe.goo", "on", []),
+    },
 )
 
-goo_script_probe(
+goo_valgrind_probe(
     name = "arc_multi_assign_probe",
     script = "//:scripts/arc_multi_assign_probe.sh",
-    data = ["//goostd:files"],
-    tags = ["nosan"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "ma_off": ("//examples:arc_multi_assign_probe.goo", "off", ["-O2"]),
+        "ma_on": ("//examples:arc_multi_assign_probe.goo", "on", ["-O2"]),
+    },
 )
 
-goo_script_probe(
+goo_valgrind_probe(
     name = "arc_reassign_probe",
     script = "//:scripts/arc_reassign_probe.sh",
-    data = ["//goostd:files"],
-    tags = ["nosan"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "ra_off": ("//examples:arc_reassign_probe.goo", "off", []),
+        "ra_on": ("//examples:arc_reassign_probe.goo", "on", []),
+    },
+)
+
+goo_valgrind_probe(
+    name = "arc_loop_carried_probe",
+    script = "//:scripts/arc_loop_carried_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "arc_lc_off": ("//examples:arc_loop_carried_probe.goo", "off", []),
+        "arc_lc_on": ("//examples:arc_loop_carried_probe.goo", "on", []),
+    },
+)
+
+# arc_release_probe: 38 builds of 22 fixtures. The key of each build is the
+# name that scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" is
+# an IR check (--emit-llvm), not a program: its "binary" is the .ll text.
+_ARC_RELEASE_BUILDS = {
+    "arc_off": ("arc_release_probe", "off", []),
+    "arc_on": ("arc_release_probe", "on", []),
+    "arc_esc": ("arc_release_escape_probe", "on", []),
+    "arc_sl_off": ("arc_release_slice_probe", "off", []),
+    "arc_sl_on": ("arc_release_slice_probe", "on", []),
+    "arc_sub": ("arc_release_subslice_probe", "on", []),
+    "arc_ap_off": ("arc_release_append_probe", "off", []),
+    "arc_ap_on": ("arc_release_append_probe", "on", []),
+    "arc_str_off": ("arc_release_string_probe", "off", []),
+    "arc_str_on": ("arc_release_string_probe", "on", []),
+    "arc_substr_off": ("arc_release_substring_probe", "off", []),
+    "arc_substr_on": ("arc_release_substring_probe", "on", []),
+    "arc_cond_off": ("arc_release_cond_probe", "off", []),
+    "arc_cond_on": ("arc_release_cond_probe", "on", []),
+    "arc_sw_off": ("arc_release_switch_probe", "off", []),
+    "arc_sw_on": ("arc_release_switch_probe", "on", []),
+    "arc_map_off": ("arc_release_map_probe", "off", []),
+    "arc_map_on": ("arc_release_map_probe", "on", []),
+    "arc_mapkey": ("arc_release_mapkey_probe", "on", []),
+    "arc_mko_off": ("arc_release_map_key_probe", "off", []),
+    "arc_mko_on": ("arc_release_map_key_probe", "on", []),
+    "arc_se_off": ("arc_release_slice_elem_probe", "off", []),
+    "arc_se_on": ("arc_release_slice_elem_probe", "on", []),
+    "arc_be": ("arc_release_borrowed_elem_probe", "on", []),
+    "arc_spl_off": ("arc_release_split_elems_probe", "off", []),
+    "arc_spl_on": ("arc_release_split_elems_probe", "on", []),
+    "arc_splb": ("arc_release_split_borrowed_probe", "on", []),
+    "arc_sple": ("arc_release_split_escape_probe", "on", []),
+    "arc_err_off": ("arc_release_error_probe", "off", []),
+    "arc_err_on": ("arc_release_error_probe", "on", []),
+    "arc_unw": ("arc_release_unwrap_probe", "on", []),
+    "arc_glob": ("arc_release_global_probe", "on", []),
+    "arc_np_off": ("arc_release_nullable_ptr_probe", "off", []),
+    "arc_np_on": ("arc_release_nullable_ptr_probe", "on", []),
+    "arc_gaddr": ("arc_global_addressof_probe", "on", ["--emit-llvm"]),
+    "arc_mres": ("arc_release_method_result_probe", "on", []),
+    "arc_tup_off": ("arc_release_tuple_probe", "off", []),
+    "arc_tup_on": ("arc_release_tuple_probe", "on", []),
+}
+
+goo_valgrind_probe(
+    name = "arc_release_probe",
+    script = "//:scripts/arc_release_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        key: ("//examples:%s.goo" % spec[0], spec[1], spec[2])
+        for key, spec in _ARC_RELEASE_BUILDS.items()
+    },
+    size = "large",
+)
+
+# One build for each use-after-free fixture (tests/arc_uaf/BUILD): the script
+# reads uaf_<stem>.bin, .compile_exit and .compile_stderr (the verdict lines)
+# from the directory.
+goo_valgrind_probe(
+    name = "arc_uaf_probe",
+    script = "//:scripts/arc_uaf_probe.sh",
+    data = [
+        "//:scripts/prebuilt_fixture.sh",
+        "//tests/arc_uaf:builds",
+        "//tests/arc_uaf:fixtures",
+    ],
+    prebuilt_dir = "tests/arc_uaf",
+    size = "large",
+)
+
+# The arena golden matrix. This list repeats the Makefile variable
+# ARENA_FREE_PROBE_NAMES (the Make recipe of arena-valgrind-probe passes the
+# variable to the script). The two lists must stay equal until the recipes are
+# deleted; a name that has no golden build fails the analysis of this file.
+_ARENA_FREE_PROBE_NAMES = [
+    "arena_reclaim_probe",
+    "arena_escape_return_probe",
+    "arena_escape_store_probe",
+    "arena_embedded_escape_probe",
+    "arena_loop_reclaim_probe",
+    "arena_defer_escape_probe",
+    "arena_chan_send_probe",
+    "arena_return_probe",
+    "arena_loopexit_probe",
+    "arena_fmt_println_probe",
+    "arena_goto_probe",
+    "arena_closure_reclaim_probe",
+    "arena_closure_escape_probe",
+    "arena_method_recv_probe",
+    "arena_named_result_probe",
+    "arena_map_store_probe",
+    "arena_go_method_probe",
+]
+
+# They run on the -O0 builds of the golden corpus (//examples:golden_build__*):
+# the same compile as the Make recipe (no flags, no environment).
+goo_valgrind_probe(
+    name = "arena_valgrind_probe",
+    script = "//:scripts/arena_valgrind_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    prebuilt = {
+        n: "//examples:golden_build__" + n
+        for n in _ARENA_FREE_PROBE_NAMES
+    },
+    env = {"ARENA_FREE_PROBE_NAMES": " ".join(_ARENA_FREE_PROBE_NAMES)},
+)
+
+# arena-free-probe: the same 17 binaries, run plainly and diffed against
+# examples/<name>.expected.txt. That IS a golden test, so the gate is the
+# members of test_golden that carry these names. The Make recipe ignored the
+# exit status of the program and the golden test requires exit 0 (or the
+# .exit sidecar): the suite is the stricter check.
+test_suite(
+    name = "arena_free_probe",
+    tests = ["//examples:golden__" + n for n in _ARENA_FREE_PROBE_NAMES],
 )
 
 # The generated fixture imports "strings", and the compiler's last resolver
@@ -292,6 +434,9 @@ _AST_FREE_LEAK_DATA = SRC_PROBE_SOURCES + [
 ]
 _AST_FREE_LEAK_ENV = {"PARSER_TAB_C": "$(rootpath //src/parser/gen:parser.tab.c)"}
 
+# Runs a C driver under valgrind. The host cc builds the driver from src/ast
+# and the parser, so there is no goo fixture to split out and no goo in data
+# (see tools/goo_valgrind.bzl). It carries the family tags.
 goo_script_probe(
     name = "ast_free_leak_probe",
     script = "//:scripts/ast_free_leak_probe.sh",
@@ -299,7 +444,7 @@ goo_script_probe(
     env = _AST_FREE_LEAK_ENV,
     needs_compiler = False,
     needs_cc = True,
-    tags = ["nosan"],
+    tags = ["nosan", "cpu:2", "requires-valgrind"],
 )
 goo_script_probe(
     name = "ast_free_leak_selftest",
@@ -498,6 +643,7 @@ goo_script_probe(
     script = "//:scripts/arc_uaf_probe.sh",
     args = ["--self-test"],
     data = [
+        "//:scripts/prebuilt_fixture.sh",
         "//goostd:files",
         "//tests/arc_uaf:fixtures",
     ],
