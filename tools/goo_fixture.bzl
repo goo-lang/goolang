@@ -94,7 +94,7 @@ def _shq(v):
 
 def goo_fixture_test(name, build, expected = None, exit_code = None,
                      stdout_contains = None, stderr_contains = None,
-                     reject = False, run_args = None, timeout_s = 10,
+                     reject = False, run_args = None, timeout_s = 30,
                      stderr_ignorecase = False, size = "small", tags = []):
     """Check the result of a goo_fixture_build. The compiler is not in `data`.
 
@@ -145,7 +145,7 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
 def goo_fixture(name, src, expected = None, exit_code = None,
                 stdout_contains = None, stderr_contains = None, reject = False,
                 run_args = None, gooflags = [], compile_timeout = 120,
-                timeout_s = 10, stderr_ignorecase = False, size = "small", tags = []):
+                timeout_s = 30, stderr_ignorecase = False, size = "small", tags = []):
     """goo_fixture_build NAME_build plus goo_fixture_test NAME, in one call."""
     goo_fixture_build(
         name = name + "_build",

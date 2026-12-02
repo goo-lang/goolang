@@ -55,8 +55,11 @@ export GOO_RUNTIME="$ARCHIVE"
 timeout -k 5 "$TIMEOUT" "$COMPILER" "$SRC" -o "$BIN" $GOOFLAGS >/dev/null 2>"$ERR"
 rc=$?
 
+# 124 is the timeout. 137 is the -k kill after the grace period, but it is also
+# what the kernel gives to a process that it kills for memory. The message
+# gives the exit status, so a reader can tell which case it was.
 if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-    echo "build_fixture: FAIL $SRC: the compile did not finish within ${TIMEOUT}s" >&2
+    echo "build_fixture: FAIL $SRC: the compile (exit status $rc) did not finish within ${TIMEOUT}s or was killed" >&2
     exit 1
 fi
 

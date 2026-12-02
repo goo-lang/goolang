@@ -24,7 +24,9 @@
 set -uo pipefail
 
 BIN=""; CERR=""; CEXIT=""; EXPECTED=""; WANT_RC=""; STDERR_HAS=""; STDOUT_HAS=""
-TIMEOUT=10; REJECT=0; IGNORECASE=0; RUN_ARGS=""
+# 30 s is a hang guard, not a verdict: the Make recipes of the family had no
+# timeout, so a fixture that runs for seconds under load must not turn red.
+TIMEOUT=30; REJECT=0; IGNORECASE=0; RUN_ARGS=""
 
 while [ $# -gt 0 ]; do
     case "$1" in

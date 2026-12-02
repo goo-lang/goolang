@@ -954,12 +954,16 @@ goo_fixture(
     name = "escape_probe",
     src = "//examples:escape_probe.goo",
     expected = "//examples:escape_probe.expected.txt",
+    # The Make recipe had a 10 s limit (the others had none).
+    timeout_s = 10,
 )
 
 goo_fixture(
     name = "escape_range_probe",
     src = "//examples:escape_range_probe.goo",
     expected = "//examples:escape_range_probe.expected.txt",
+    # The Make recipe had a 10 s limit (the others had none).
+    timeout_s = 10,
 )
 
 goo_fixture(
