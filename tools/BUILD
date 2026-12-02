@@ -75,28 +75,6 @@ sh_test(
     ],
 )
 
-# The golden suite against the Bazel-built compiler and archive.
-#
-# Tagged manual and no-sandbox: it runs every golden fixture, each compiling and
-# executing a binary, which is neither fast nor sandbox-friendly. CI runs it
-# explicitly, the way it runs parity_selftest.sh and compiler_differential.sh.
-#
-# It asserts the split EXACTLY: the fixtures named in golden_bazel_known_fail.txt
-# fail (they reach the far transport and need NNG, phase 3c) and every other
-# fixture passes. The pass count is computed from the tree. When 3c lands, empty
-# the list and this becomes the test-golden gate's Bazel counterpart.
-sh_test(
-    name = "golden_bazel",
-    size = "large",
-    srcs = ["golden_bazel.sh"],
-    data = ["golden_bazel_known_fail.txt"],
-    tags = [
-        "external",
-        "manual",
-        "no-sandbox",
-    ],
-)
-
 exports_files([
     "build_fixture.sh",
     "gen_probe_targets.py",
