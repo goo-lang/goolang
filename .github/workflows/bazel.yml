@@ -478,6 +478,3 @@ jobs:
 
           ./tools/compiler_differential.sh
 
-          # The golden suite on the Bazel-built toolchain. Asserts the split
-          # in tools/golden_bazel_known_fail.txt exactly.
-          ./tools/golden_bazel.sh

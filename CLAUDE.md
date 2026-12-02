@@ -206,8 +206,9 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   `GOO_ARC_POISON=1`) and `//tests/golden/reject:test_golden_reject`. There is
   one test for each fixture (`//examples:golden__<stem>`), and Bazel runs them
   in parallel, so there is no `GOLDEN_JOBS`. The `make test-golden*` recipes
-  are gone. `scripts/run_golden.sh` stays for `tools/golden_bazel.sh`, where
-  `GOLDEN_JOBS=<n>` still overrides its default of nproc. A fixture that fails
+  are gone. `scripts/run_golden.sh` stays as a local runner for any compiler
+  (`COMPILER=`, `GOLDEN_JOBS=<n>`), and the `golden-selftest` gate runs its
+  `--self-test`. A fixture that fails
   under a sanitizer carries the `nosan` tag with a reason in `examples/BUILD`
   or `tests/golden/reject/BUILD`.
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
