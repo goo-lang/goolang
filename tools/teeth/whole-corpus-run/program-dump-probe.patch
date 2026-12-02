@@ -1,11 +1,12 @@
-diff --git a/examples/alias_import_probe.goo b/examples/alias_import_probe.goo
-index b951e4af..4bbf1a72 100644
---- a/examples/alias_import_probe.goo
-+++ b/examples/alias_import_probe.goo
-@@ -74,3 +74,6 @@ func main() {
- 
- 	f.Println(os.Getenv("GOO_ALIAS_PROBE_UNSET_VAR_X123") == "")
- }
-+
-+/* RED CONTROL of program-dump-probe (tools/teeth/whole-corpus-run). */
-+func teethBroken( {
+diff --git a/scripts/program_dump_check.py b/scripts/program_dump_check.py
+index b3308130..5b21616b 100755
+--- a/scripts/program_dump_check.py
++++ b/scripts/program_dump_check.py
+@@ -211,6 +211,7 @@ def main():
+     if d.get("goo_program_dump") != 1: fail("missing goo_program_dump: 1")
+     stage = d.get("stage")
+     if stage not in ("parse", "typed"): fail(f"bad stage {stage!r}")
++    if stage == "parse": fail("RED CONTROL of program-dump-probe (tools/teeth/whole-corpus-run)")
+     types = d.get("types")
+     if not isinstance(types, list): fail("types must be a list")
+     if stage == "parse" and types: fail("parse stage must have an empty type table")

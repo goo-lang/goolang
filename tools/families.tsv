@@ -258,10 +258,10 @@ switch-probe	fixture probe (golden)	//tests/probes:switch_probe	tools/teeth/fixt
 symlink-escape-lint	analyser/lint	-	-
 targets-current-probe	meta-gate	-	-
 targets-current-selftest	self-test	//tests/probes:targets_current_selftest	tools/teeth/self-test/targets-current-selftest.patch
-test-golden	whole-corpus run	-	-
-test-golden-o2	whole-corpus run	-	-
-test-golden-poison	whole-corpus run	-	-
-test-golden-reject	whole-corpus run	-	-
+test-golden	whole-corpus run	//examples:test_golden	tools/teeth/whole-corpus-run/test-golden.patch
+test-golden-o2	whole-corpus run	//examples:test_golden_o2	tools/teeth/whole-corpus-run/test-golden-o2.patch
+test-golden-poison	whole-corpus run	//examples:test_golden_poison	tools/teeth/whole-corpus-run/test-golden-poison.patch
+test-golden-reject	whole-corpus run	//tests/golden/reject:test_golden_reject	tools/teeth/whole-corpus-run/test-golden-reject.patch
 try-nonerru-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 typeassert-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 typeswitch-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
