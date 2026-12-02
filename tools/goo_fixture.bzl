@@ -100,7 +100,7 @@ def _shq(v):
 
 def goo_fixture_test(name, build, expected = None, exit_code = None,
                      stdout_contains = None, stderr_contains = None,
-                     reject = False, run_args = None, timeout_s = 30,
+                     reject = False, accept = False, run_args = None, timeout_s = 30,
                      stderr_ignorecase = False, size = "small", tags = [],
                      exit_file = None, stderr_contains_file = None,
                      env_file = None, env = None, visibility = None,
@@ -110,12 +110,23 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
     `build` is the label of a goo_fixture_build. A test with no assertion is
     refused: it would run the binary and report PASS while it checks nothing.
 
+    accept = True checks only that the compile succeeded cleanly and does not
+    run the binary: the accept side of a reject probe. It is its own assertion
+    and takes no other one.
+
     exit_file, stderr_contains_file and env_file name a sidecar that the test
     READS AT RUN TIME (Starlark cannot read a file at load time). The caller
     decides from a glob() whether the sidecar exists. `env` is a dict for the
     test environment (the `env` attribute of the sh_test, never a global flag).
     """
-    if reject:
+    if accept:
+        # The runner refuses these too; failing here names the target at load time.
+        if reject:
+            fail("goo_fixture_test(%s): accept and reject are exclusive" % name)
+        if (expected != None or exit_code != None or exit_file or stdout_contains or
+            stderr_contains or stderr_contains_file or env_file or run_args):
+            fail("goo_fixture_test(%s): an accept test runs nothing, so it takes no run assertion" % name)
+    elif reject:
         if not stderr_contains and not stderr_contains_file:
             fail("goo_fixture_test(%s): a reject test needs stderr_contains" % name)
     elif expected == None and exit_code == None and not exit_file and not stdout_contains and not stderr_contains and not stderr_contains_file:
@@ -148,6 +159,8 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
             data.append(f)
     if reject:
         args.append("--reject")
+    if accept:
+        args.append("--accept")
     if run_args:
         args += ["--run-args", _shq(run_args)]
 
@@ -167,7 +180,7 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
 
 def goo_fixture(name, src, expected = None, exit_code = None,
                 stdout_contains = None, stderr_contains = None, reject = False,
-                run_args = None, gooflags = [], compile_timeout = 120,
+                accept = False, run_args = None, gooflags = [], compile_timeout = 120,
                 timeout_s = 30, stderr_ignorecase = False, size = "small", tags = []):
     """goo_fixture_build NAME_build plus goo_fixture_test NAME, in one call."""
     goo_fixture_build(
@@ -185,6 +198,7 @@ def goo_fixture(name, src, expected = None, exit_code = None,
         stdout_contains = stdout_contains,
         stderr_contains = stderr_contains,
         reject = reject,
+        accept = accept,
         run_args = run_args,
         timeout_s = timeout_s,
         stderr_ignorecase = stderr_ignorecase,
