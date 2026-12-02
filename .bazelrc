@@ -140,9 +140,13 @@ test:san-base --test_output=errors
 # -analysis: the analyser lanes (tools/analysis.bzl) run gcc and cppcheck, not
 # sanitized code, and a sanitizer job sets no tool identity. In `bazel test`,
 # --build_tag_filters does not remove a test target, so this filter must.
-test:san-base --test_tag_filters=-nosan,-analysis
+#
+# Tags: `nosan` removes a case from all three sanitizers. `noasan`, `noubsan`
+# and `notsan` remove it from one. A --test_tag_filters flag REPLACES the
+# earlier one, so each sanitizer config below sets its own complete list.
 
 build:asan --config=san-base
+test:asan --test_tag_filters=-nosan,-noasan,-analysis
 build:asan --copt=-fsanitize=address
 build:asan --linkopt=-fsanitize=address
 
@@ -163,6 +167,7 @@ test:asan --test_env=ASAN_OPTIONS=detect_leaks=0
 run:asan --run_under="env ASAN_OPTIONS=detect_leaks=0"
 
 build:ubsan --config=san-base
+test:ubsan --test_tag_filters=-nosan,-noubsan,-analysis
 build:ubsan --copt=-fsanitize=undefined
 build:ubsan --copt=-fno-sanitize-recover=all
 build:ubsan --linkopt=-fsanitize=undefined
@@ -174,6 +179,7 @@ build:ubsan --linkopt=-fsanitize=undefined
 # race would live, and closing the codegen link-flag gap is what would let it
 # cover that. Do not read a green tsan run as evidence about goroutines.
 build:tsan --config=san-base
+test:tsan --test_tag_filters=-nosan,-notsan,-analysis
 build:tsan --copt=-fsanitize=thread
 build:tsan --linkopt=-fsanitize=thread
 

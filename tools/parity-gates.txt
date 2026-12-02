@@ -158,6 +158,7 @@ return-mismatch-probe
 return-type-erru-probe
 rtti-assert-panic-probe
 run-exit-probe
+run-fixture-test-selftest
 runtime-seam-probe
 safety-baseline-check
 selectsend-reject-probe
@@ -183,10 +184,6 @@ struct-map-key-reject-probe
 subcommand-probe
 symlink-escape-lint
 targets-current-probe
-test-golden
-test-golden-o2
-test-golden-poison
-test-golden-reject
 try-nonerru-probe
 typeassert-reject-probe
 typeswitch-reject-probe

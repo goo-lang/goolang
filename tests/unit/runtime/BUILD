@@ -95,7 +95,7 @@ goo_cc_test(
     ],
 )
 
-# Proof that the use-after-free detector detects. `make test-golden-poison`
+# Proof that the use-after-free detector detects. `//examples:test_golden_poison`
 # runs 495 fixtures with GOO_ARC_POISON=1, which is a statement about the
 # fixtures, not about the mechanism -- a poison that never wrote a byte would
 # give the same 495. This suite makes the mechanism the thing under test, by

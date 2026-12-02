@@ -176,6 +176,30 @@ if ! printf '%s\n' "$report" | grep -qx '  gamma-probe'; then
 fi
 rm -f "$tmp_targets"
 
+# A target list larger than one pipe buffer (64 KiB on Linux), with the two
+# matching names FIRST. A match test of the form `printf "$list" | grep -q`
+# stops reading at the first match; printf then dies of SIGPIPE, and under
+# pipefail the found gate reads as unmapped. PR #427 grew the real list to
+# 69 KB and the real report fell from about 220 mapped gates to 25. A list
+# that fits in the buffer, as above, cannot show this.
+tmp_targets="$(mktemp)"
+{
+    printf 'alpha_probe\nbeta_probe\n'
+    for i in $(seq 1 4000); do printf 'zz_padding_target_number_%05d\n' "$i"; done
+} > "$tmp_targets"
+big="$(wc -c < "$tmp_targets")"
+if [ "$big" -le 65536 ]; then
+    echo "parity_test: FAIL the large target list is $big bytes, not above one pipe buffer"
+    fail=1
+fi
+report="$(MAKEFILE="$tmp_make" PARITY_BAZEL_TESTS="$tmp_targets" PARITY_ALLOWLIST=/dev/null ./tools/parity.sh 2>&1)"
+mapped="$(printf '%s\n' "$report" | sed -n 's/^mapped:[[:space:]]*//p')"
+if [ "$mapped" != 2 ]; then
+    echo "parity_test: FAIL a $big-byte target list mapped $mapped of the 2 offered gates (a match test lost to SIGPIPE)"
+    fail=1
+fi
+rm -f "$tmp_targets"
+
 # An allowlisted gate must leave the unmapped count, and an entry with no
 # reason must be refused rather than silently accepted.
 tmp_allow="$(mktemp)"

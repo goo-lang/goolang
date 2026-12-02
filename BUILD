@@ -113,6 +113,10 @@ test_suite(
     # is 21 with and without it.
     tags = ["manual"],
     tests = [
+        "//examples:test_golden",
+        "//examples:test_golden_o2",
+        "//examples:test_golden_poison",
+        "//tests/golden/reject:test_golden_reject",
         "//tests/probes:alloc_doors_selftest",
         "//tests/probes:append_probe",
         "//tests/probes:arc_daemon_blocks_selftest",
