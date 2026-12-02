@@ -117,7 +117,9 @@ _GOLDEN_EXIT_OF = {s: s + ".exit" for s in _GOLDEN_STEMS if s + ".exit" in _GOLD
 _GOLDEN_STDERR_OF = {s: s + ".stderr.txt" for s in _GOLDEN_STEMS if s + ".stderr.txt" in _GOLDEN_STDERR}
 _GOLDEN_ENV_OF = {s: s + ".env" for s in _GOLDEN_STEMS if s + ".env" in _GOLDEN_ENV}
 
-# Sanitizer exclusions (.bazelrc: test:san-base --test_tag_filters=-nosan).
+# Sanitizer exclusions (.bazelrc: each sanitizer config filters its own tags).
+# A link case gets `nosan` (fails under all three). An asan-compiler case gets
+# `noasan` only, so it keeps its ubsan and tsan coverage.
 # Each key is a stem, and each value is the REASON. Measured 2026-12-02 on the
 # three CI configs, run to completion with --keep_going (task-6e-report.md).
 # A case gets the tag only in the suites where it fails. Nothing else is
@@ -201,7 +203,7 @@ _NOSAN_O2 = {
     env_file = _GOLDEN_ENV_OF.get(stem),
     env = env,
     timeout_s = 10,
-    tags = ["nosan"] if stem in nosan else [],
+    tags = [("noasan" if nosan[stem] == _ASAN_COMPILER else "nosan")] if stem in nosan else [],
 ) for stem in _GOLDEN_STEMS for prefix, build, env, nosan in [
     ("golden", "golden_build", {}, _NOSAN_O0),
     ("golden_o2", "golden_o2_build", {}, _NOSAN_O2),

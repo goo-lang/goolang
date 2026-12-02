@@ -71,7 +71,7 @@ _REJECT_PKG_DIRS = {
     if k not in _REJECT_STEMS
 ]
 
-# Sanitizer exclusions (.bazelrc: test:san-base --test_tag_filters=-nosan).
+# Sanitizer exclusions (.bazelrc: test:tsan --test_tag_filters).
 # The key is a stem and the value is the REASON. Measured 2026-12-02 on the
 # three CI configs, run to completion with --keep_going.
 # tsan-memory: comptime_step_budget runs the comptime step budget to its end.
@@ -129,7 +129,8 @@ _NOT_UNDER_TSAN = select({
     build = ":golden_reject_build__" + stem,
     reject = True,
     stderr_contains_file = stem + ".err.txt",
-    tags = ["nosan"] if stem in _NOSAN else [],
+    # Only tsan: asan and ubsan keep this case (F2, ruling R37).
+    tags = ["notsan"] if stem in _NOSAN else [],
     target_compatible_with = _NOT_UNDER_TSAN if stem in _NOSAN else [],
 ) for stem in _REJECT_STEMS]
 
