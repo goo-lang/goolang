@@ -220,6 +220,7 @@ return-mismatch-probe	fixture probe (generated source: reject/abort/behaviour)	-
 return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 rtti-assert-panic-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 run-exit-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+run-fixture-test-selftest	self-test	-	-
 runtime-seam-probe	analyser/lint	-	-
 runtime-seam-selftest	self-test	//tests/probes:runtime_seam_selftest	tools/teeth/self-test/runtime-seam-selftest.patch
 safety-baseline-check	analyser/lint	-	-

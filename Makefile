@@ -2972,6 +2972,7 @@ VERIFY_ALL_DEPS := \
     symlink-escape-lint \
     verify-core-split-probe \
     fixture-determinism-probe \
+    run-fixture-test-selftest \
     lane-count-probe \
     podman-image-probe
 
@@ -5347,6 +5348,13 @@ verify-core-split-probe:
 fixture-determinism-probe: $(COMPILER) $(RUNTIME_LIB)
 	@bash tools/fixture_determinism_probe.sh --self-test
 	@bash tools/fixture_determinism_probe.sh
+
+# tools/run_fixture_test.sh is the run test of every split fixture gate. Its
+# self-test feeds it fake binaries and hand-written build outputs, so each
+# check (exit file, stderr file, env file, reject rules) is shown to fail.
+.PHONY: run-fixture-test-selftest
+run-fixture-test-selftest:
+	@bash tools/run_fixture_test.sh --self-test
 
 # The Bazel analyser lanes give one gcc and one clang-tidy output for each C
 # source file of the shipped compiler and runtime, and one cppcheck.sarif. The

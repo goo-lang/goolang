@@ -5,6 +5,21 @@
 #   run_fixture_test.sh --bin B --compile-stderr E --compile-exit X
 #       [--expected FILE] [--exit N] [--stdout-contains S] [--stderr-contains S]
 #       [--stderr-ignorecase] [--reject] [--run-args 'A B'] [--timeout SECONDS]
+#       [--exit-file F] [--stderr-contains-file F] [--env-file F]
+#   run_fixture_test.sh --self-test
+#
+# The three -file options read a sidecar of the golden corpus AT RUN TIME
+# (Starlark cannot read a file at load time), with the semantics of
+# scripts/run_golden.sh and scripts/run_golden_reject.sh:
+#   --exit-file F             F holds the expected exit status. Whitespace is
+#                             stripped. A file that is not all digits fails and
+#                             the message names F. Exit 124 is always a timeout
+#                             and is never compared with F.
+#   --stderr-contains-file F  F holds the substring (the whole file, one line by
+#                             contract). An empty or whitespace-only F fails:
+#                             grep -F with an empty pattern matches anything.
+#   --env-file F              F holds KEY=VAL lines. They are exported for the
+#                             run of the binary only, never for this script.
 #
 # The test never sees the compiler. It sees the built binary, so a compiler
 # change that leaves the binary byte-identical leaves this verdict cached.
@@ -23,7 +38,158 @@
 # Exit: 0 pass, 1 the check failed, 2 the harness was misused.
 set -uo pipefail
 
+# --self-test: prove each check of this runner can fail. The runner guards 795
+# fixtures, so a check that cannot go red would hide a regression in all of
+# them. A shell script is the fake fixture binary, and the build outputs are
+# written by hand, so no compiler is needed. The environment is scrubbed: a
+# variable from the caller (GOO_ARC_POISON, FOO) must not change a verdict.
+if [ "${1:-}" = "--self-test" ]; then
+    SELF="run-fixture-test --self-test"
+    if [ -z "${RFT_SELFTEST_CLEAN:-}" ]; then
+        exec env -i PATH=/usr/bin:/bin TMPDIR="${TMPDIR:-/tmp}" RFT_SELFTEST_CLEAN=1 \
+            bash "$0" --self-test
+    fi
+    W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+    bad_self=0; rows=0
+
+    # case_dir NAME BODY: a fake binary whose body is BODY, a compile exit of 0,
+    # an empty compile stderr. Echoes nothing, sets $d.
+    case_dir() {
+        d="$W/$1"; rm -rf "$d"; mkdir -p "$d"
+        printf '#!/bin/sh\n%s\n' "$2" > "$d/t.bin"; chmod +x "$d/t.bin"
+        : > "$d/t.compile_stderr"; printf '0\n' > "$d/t.compile_exit"
+    }
+    # run_rft DIR ARGS...: run the runner on DIR; sets $got (exit) and $W/out.
+    run_rft() {
+        local dir="$1"; shift
+        bash "$0" --bin "$dir/t.bin" --compile-stderr "$dir/t.compile_stderr" \
+            --compile-exit "$dir/t.compile_exit" "$@" > "$W/out" 2>&1
+        got=$?
+    }
+    # row NAME WANT_EXIT WANT_TEXT: check the last run_rft.
+    row() {
+        rows=$((rows + 1))
+        if [ "$got" != "$2" ]; then
+            echo "$SELF: FAIL ($1: exit $got, wanted $2)"; sed 's/^/        /' "$W/out"
+            bad_self=1; return
+        fi
+        if [ -n "$3" ] && ! grep -qF -- "$3" "$W/out"; then
+            echo "$SELF: FAIL ($1: output lacks '$3')"; sed 's/^/        /' "$W/out"
+            bad_self=1; return
+        fi
+        echo "    ok: $1"
+    }
+
+    # CONTROL. Without a green row, a broken harness turns every row red and
+    # reads as many successes.
+    case_dir control 'echo hi'; printf 'hi\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp"
+    row "control: matching output passes" 0 "PASS"
+
+    case_dir mismatch 'echo hi'; printf 'no\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp"
+    row "wrong stdout fails" 1 "output mismatch"
+
+    # --exit-file
+    case_dir exit_ok 'echo hi; exit 7'; printf 'hi\n' > "$d/exp"; printf '7\n' > "$d/x"
+    run_rft "$d" --expected "$d/exp" --exit-file "$d/x"
+    row "--exit-file: a matching status passes" 0 "PASS"
+
+    case_dir exit_crlf 'exit 7'; printf '7\r\n' > "$d/x"
+    run_rft "$d" --exit-file "$d/x"
+    row "--exit-file: CRLF and spaces are stripped" 0 "PASS"
+
+    case_dir exit_bad 'echo hi; exit 0'; printf 'hi\n' > "$d/exp"; printf '7\n' > "$d/x"
+    run_rft "$d" --expected "$d/exp" --exit-file "$d/x"
+    row "--exit-file: a wrong status fails" 1 "exit 0, wanted 7"
+
+    case_dir exit_malformed 'exit 0'; printf 'seven\n' > "$d/x"
+    run_rft "$d" --exit-file "$d/x"
+    row "--exit-file: a malformed file fails and names the file" 1 "$d/x"
+
+    case_dir exit_empty 'exit 0'; : > "$d/x"
+    run_rft "$d" --exit-file "$d/x"
+    row "--exit-file: an empty file fails" 1 "malformed"
+
+    # exit 124 is a timeout, never a status to compare. The .exit file says
+    # 124 here and it must still fail.
+    case_dir exit_124 'exit 124'; printf '124\n' > "$d/x"
+    run_rft "$d" --exit-file "$d/x"
+    row "--exit-file: 124 is a timeout even when the file says 124" 1 "timeout"
+
+    # --stderr-contains-file
+    case_dir serr_ok 'echo oops >&2'; printf 'oops\n' > "$d/s"
+    run_rft "$d" --stderr-contains-file "$d/s"
+    row "--stderr-contains-file: a present substring passes" 0 "PASS"
+
+    case_dir serr_miss 'echo oops >&2'; printf 'never\n' > "$d/s"
+    run_rft "$d" --stderr-contains-file "$d/s"
+    row "--stderr-contains-file: a missing substring fails" 1 "stderr lacks"
+
+    case_dir serr_ws 'echo oops >&2'; printf ' \n\t\n' > "$d/s"
+    run_rft "$d" --stderr-contains-file "$d/s" --exit 0
+    row "--stderr-contains-file: a whitespace-only file fails" 1 "whitespace-only"
+
+    case_dir serr_empty 'echo oops >&2'; : > "$d/s"
+    run_rft "$d" --stderr-contains-file "$d/s" --exit 0
+    row "--stderr-contains-file: an empty file fails" 1 "whitespace-only"
+
+    # --env-file
+    case_dir env_ok 'echo "[$FOO]"'; printf '[bar]\n' > "$d/exp"; printf 'FOO=bar\n' > "$d/e"
+    run_rft "$d" --expected "$d/exp" --env-file "$d/e"
+    row "--env-file: KEY=VAL reaches the binary" 0 "PASS"
+
+    case_dir env_none 'echo "[$FOO]"'; printf '[bar]\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp"
+    row "--env-file: without the file the variable is unset" 1 "output mismatch"
+
+    # reject mode
+    reject_dir() {  # name, compile exit, compile stderr
+        case_dir "$1" 'echo ran'; : > "$d/t.bin"
+        printf '%s\n' "$2" > "$d/t.compile_exit"; printf '%s\n' "$3" > "$d/t.compile_stderr"
+        printf 'undefined: x\n' > "$d/e"
+    }
+    reject_dir rej_ok 1 "t.goo:1:1: error: undefined: x"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: a matching diagnostic passes" 0 "rejected cleanly"
+
+    reject_dir rej_accept 0 "undefined: x"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: a compile that exits 0 fails" 1 "compiled cleanly"
+
+    reject_dir rej_miss 1 "something else"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: a wrong diagnostic fails" 1 "wrong or missing diagnostic"
+
+    reject_dir rej_ws 1 "undefined: x"; printf ' \n' > "$d/e"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: a whitespace-only .err.txt fails" 1 "whitespace-only"
+
+    reject_dir rej_empty 1 "undefined: x"; : > "$d/e"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: an empty .err.txt fails" 1 "whitespace-only"
+
+    # The diagnostic holds the wanted substring AND the marker, so only the
+    # marker check can turn this row red.
+    reject_dir rej_poison 1 "undefined: x <poisoned>"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: <poisoned> in the diagnostic fails" 1 "marker leaked"
+
+    reject_dir rej_llvm 1 "undefined: x LLVM ERROR"  # also holds the wanted text
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: LLVM verifier noise fails" 1 "LLVM verifier"
+
+    reject_dir rej_bin 1 "undefined: x"; echo junk > "$d/t.bin"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: a binary left behind fails" 1 "emitted a binary"
+
+    [ "$bad_self" -ne 0 ] && exit 1
+    echo "$SELF: PASS ($rows rows; the control is green and each failure mode turns it red)"
+    exit 0
+fi
+
 BIN=""; CERR=""; CEXIT=""; EXPECTED=""; WANT_RC=""; STDERR_HAS=""; STDOUT_HAS=""
+EXIT_FILE=""; STDERR_FILE=""; ENV_FILE=""
 # 30 s is a hang guard, not a verdict: the Make recipes of the family had no
 # timeout, so a fixture that runs for seconds under load must not turn red.
 TIMEOUT=30; REJECT=0; IGNORECASE=0; RUN_ARGS=""
@@ -40,6 +206,9 @@ while [ $# -gt 0 ]; do
         --stderr-ignorecase) IGNORECASE=1; shift ;;
         --reject)          REJECT=1; shift ;;
         --run-args)        RUN_ARGS="$2"; shift 2 ;;
+        --exit-file)       EXIT_FILE="$2"; shift 2 ;;
+        --stderr-contains-file) STDERR_FILE="$2"; shift 2 ;;
+        --env-file)        ENV_FILE="$2"; shift 2 ;;
         --timeout)         TIMEOUT="$2"; shift 2 ;;
         *) echo "run_fixture_test: unknown argument '$1'"; exit 2 ;;
     esac
@@ -54,10 +223,19 @@ done
 cexit="$(cat "$CEXIT")"
 case "$cexit" in ''|*[!0-9]*) echo "run_fixture_test: malformed compile exit '$cexit'"; exit 2 ;; esac
 
-if [ "$REJECT" -eq 1 ] && [ -z "$STDERR_HAS" ]; then
-    echo "run_fixture_test: --reject requires --stderr-contains"; exit 2
+if [ -n "$EXIT_FILE" ] && [ -n "$WANT_RC" ]; then
+    echo "run_fixture_test: --exit and --exit-file are exclusive"; exit 2
 fi
-if [ "$REJECT" -eq 0 ] && [ -z "$EXPECTED" ] && [ -z "$WANT_RC" ] && [ -z "$STDERR_HAS" ] && [ -z "$STDOUT_HAS" ]; then
+if [ -n "$STDERR_FILE" ] && [ -n "$STDERR_HAS" ]; then
+    echo "run_fixture_test: --stderr-contains and --stderr-contains-file are exclusive"; exit 2
+fi
+for f in "$EXIT_FILE" "$STDERR_FILE" "$ENV_FILE"; do
+    if [ -n "$f" ] && [ ! -r "$f" ]; then echo "run_fixture_test: sidecar '$f' is not readable"; exit 2; fi
+done
+if [ "$REJECT" -eq 1 ] && [ -z "$STDERR_HAS" ] && [ -z "$STDERR_FILE" ]; then
+    echo "run_fixture_test: --reject requires --stderr-contains or --stderr-contains-file"; exit 2
+fi
+if [ "$REJECT" -eq 0 ] && [ -z "$EXPECTED" ] && [ -z "$WANT_RC" ] && [ -z "$EXIT_FILE" ] && [ -z "$STDERR_HAS" ] && [ -z "$STDERR_FILE" ] && [ -z "$STDOUT_HAS" ]; then
     echo "run_fixture_test: no assertion given"; exit 2
 fi
 if [ -n "$EXPECTED" ] && [ ! -r "$EXPECTED" ]; then
@@ -73,6 +251,16 @@ for s in "$STDERR_HAS" "$STDOUT_HAS"; do
 done
 
 name="$(basename "$BIN" .bin)"
+
+# A sidecar substring that is empty or whitespace-only would match any stderr
+# (grep -qF with an empty pattern). It is a verdict about the fixture, so it
+# fails the test rather than the harness.
+if [ -n "$STDERR_FILE" ]; then
+    if ! grep -q '[^[:space:]]' "$STDERR_FILE"; then
+        echo "run_fixture_test: FAIL $name (empty/whitespace-only sidecar $STDERR_FILE would match any stderr)"; exit 1
+    fi
+    STDERR_HAS="$(cat "$STDERR_FILE")"
+fi
 
 stderr_match() {
     if [ "$IGNORECASE" -eq 1 ]; then
@@ -92,6 +280,12 @@ if [ "$REJECT" -eq 1 ]; then
     if grep -qiE "Module verification failed|LLVM ERROR" "$CERR"; then
         echo "run_fixture_test: FAIL $name (invalid IR reached the LLVM verifier instead of a clean rejection)"
         head -20 "$CERR"; exit 1
+    fi
+    # TYPE_POISON's internal marker must never reach a diagnostic
+    # (run_golden_reject.sh, P2.8 fix F1).
+    if grep -qF -- '<poisoned>' "$CERR"; then
+        echo "run_fixture_test: FAIL $name (internal <poisoned> marker leaked into the diagnostic)"
+        head -10 "$CERR"; exit 1
     fi
     if ! stderr_match "$CERR"; then
         echo "run_fixture_test: FAIL $name (wrong or missing diagnostic; wanted '$STDERR_HAS')"
@@ -118,7 +312,13 @@ if ! cp "$BIN" "$work/$name.run" || ! chmod +x "$work/$name.run"; then
 fi
 
 # shellcheck disable=SC2086  # RUN_ARGS is a word list on purpose
-timeout -k 5 "$TIMEOUT" "$work/$name.run" $RUN_ARGS >"$work/stdout" 2>"$work/stderr"
+if [ -n "$ENV_FILE" ]; then
+    # Sourced in a subshell, as run_golden.sh does, so the variables reach the
+    # binary and not this script.
+    (set -a; . "$ENV_FILE"; set +a; exec timeout -k 5 "$TIMEOUT" "$work/$name.run" $RUN_ARGS) >"$work/stdout" 2>"$work/stderr"
+else
+    timeout -k 5 "$TIMEOUT" "$work/$name.run" $RUN_ARGS >"$work/stdout" 2>"$work/stderr"
+fi
 rc=$?
 
 if [ "$rc" -eq 124 ]; then echo "run_fixture_test: FAIL $name (timeout after ${TIMEOUT}s)"; exit 1; fi
@@ -128,6 +328,12 @@ if [ -n "$EXPECTED" ] && ! diff -u "$EXPECTED" "$work/stdout" > "$work/diff"; th
     head -20 "$work/diff"; exit 1
 fi
 want="${WANT_RC:-0}"
+if [ -n "$EXIT_FILE" ]; then
+    want="$(tr -d '[:space:]' < "$EXIT_FILE")"
+    case "$want" in
+        ''|*[!0-9]*) echo "run_fixture_test: FAIL $name (malformed exit sidecar $EXIT_FILE: '$want')"; exit 1 ;;
+    esac
+fi
 if [ "$rc" -ne "$want" ]; then
     echo "run_fixture_test: FAIL $name (exit $rc, wanted $want)"; exit 1
 fi
