@@ -287,16 +287,16 @@ Goo enforces a strict engineering invariant: **`src/` contains only what ships i
 ```bash
 make lexer                  # Build compiler (bin/goo) and deterministic runtime archive
 make verify-core            # Run the full 187-probe verification net + golden suites
-make test-golden            # 497 golden execution fixtures at -O0
-make test-golden-o2         # 497 golden execution fixtures at -O2 (differential parity)
-make test-golden-reject     # 165 compile-reject fixtures with exact diagnostic checks
+bazel test //examples:test_golden                 # 497 golden execution fixtures at -O0
+bazel test //examples:test_golden_o2              # 497 golden execution fixtures at -O2 (differential parity)
+bazel test //tests/golden/reject:test_golden_reject  # 165 compile-reject fixtures with exact diagnostic checks
 bash tools/verify_layering.sh # Bazel strict header-layering and package visibility gate
 ```
 
 | Verification Gate | What It Enforces |
 | :--- | :--- |
-| `test-golden` & `test-golden-o2` | 497 end-to-end programs compiled, executed, and diffed at `-O0` and `-O2` |
-| `test-golden-reject` | 165 negative fixtures verifying exact line/column rejection diagnostics |
+| `//examples:test_golden` & `:test_golden_o2` | 497 end-to-end programs compiled, executed, and diffed at `-O0` and `-O2` |
+| `//tests/golden/reject:test_golden_reject` | 165 negative fixtures verifying exact line/column rejection diagnostics |
 | `escape-teeth` & `release-decision-teeth` | Mutation-tested unit suites for parameter/block/local escape and ARC elision |
 | `ast-free-leak-probe` | Valgrind zero-leak verification over AST construction and teardown |
 | `alloc-doors-probe` | Enforces `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` across all 76 `src/` files |
