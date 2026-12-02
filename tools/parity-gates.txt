@@ -107,6 +107,7 @@ far-transport-asan
 far-transport-test
 file-io-probe
 findings-probe-selftest
+fixture-determinism-probe
 flag-parity-probe
 flip-probe
 floatint-reject-probe

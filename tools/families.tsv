@@ -118,6 +118,7 @@ far-transport-test	unit test binary	-	-
 file-io-probe	fixture probe (golden)	-	-
 findings-probe	analyser/lint	//tests/probes:findings_probe	tools/teeth/analyser-lint/findings-probe.patch
 findings-probe-selftest	self-test	-	-
+fixture-determinism-probe	script probe	-	-
 flag-parity-probe	script probe	-	-
 flip-probe	script probe	-	-
 floatint-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-

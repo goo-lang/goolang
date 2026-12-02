@@ -3612,6 +3612,7 @@ VERIFY_ALL_DEPS := \
     findings-probe-selftest \
     symlink-escape-lint \
     verify-core-split-probe \
+    fixture-determinism-probe \
     lane-count-probe \
     podman-image-probe
 
@@ -6128,6 +6129,16 @@ symlink-escape-lint:
 verify-core-split-probe:
 	@bash tools/verify_core_split_probe.sh --self-test
 	@bash tools/verify_core_split_probe.sh
+
+# A fixture's linked binary must not depend on the directory it is built in.
+# Bazel runs each build action in its own sandbox path, and the compile/run
+# split caches a run test on the digest of that binary. The probe builds each
+# golden fixture twice, in two directories of different path length, and
+# compares the bytes. It uses bin/goo and needs no other tool.
+.PHONY: fixture-determinism-probe
+fixture-determinism-probe: $(COMPILER) $(RUNTIME_LIB)
+	@bash tools/fixture_determinism_probe.sh --self-test
+	@bash tools/fixture_determinism_probe.sh
 
 # The Bazel analyser lanes give one gcc and one clang-tidy output for each C
 # source file of the shipped compiler and runtime, and one cppcheck.sarif. The
