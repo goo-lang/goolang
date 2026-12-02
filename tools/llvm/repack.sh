@@ -20,7 +20,7 @@ self_test() {
     # disappears must not change the verdict.
     export PATH=/usr/bin:/bin
     local tool
-    for tool in tar xz sha256sum awk sed sort mktemp touch; do
+    for tool in tar xz sha256sum awk sed sort mktemp touch timeout; do
         command -v "$tool" >/dev/null || { echo "repack self-test: tool missing: $tool" >&2; return 2; }
     done
 
@@ -51,13 +51,15 @@ self_test() {
             echo "FAIL  $1 ($2 vs $3)"; fails=$((fails + 1)); fi
     }
 
-    # make_upstream DIR BYTE MTIME: a fake upstream archive in DIR/up.tar.xz.
+    # make_upstream DIR BYTE MTIME [abslink]: a fake upstream archive in
+    # DIR/up.tar.xz. A fourth argument adds a symlink to an absolute path.
     make_upstream() {
         local d="$1" byte="$2" mt="$3" r="$1/tree/FAKE-1.0-Linux-X64"
         rm -rf "$d/tree"
         mkdir -p "$r/bin" "$r/lib" "$r/include/h/sub" "$r/include/cxx" "$r/doc"
         printf 'tool-a %s\n' "$byte" >"$r/bin/tool-a"; chmod 755 "$r/bin/tool-a"
         ln -s tool-a "$r/bin/tool-link"
+        [ -z "${4:-}" ] || ln -s /etc/hostname "$r/bin/tool-abs"
         printf 'skip\n' >"$r/bin/skip"
         printf 'x1\n' >"$r/lib/libX1.a"
         printf 'x2\n' >"$r/lib/libX2.a"
@@ -87,13 +89,18 @@ MOD
     make_upstream "$T/a" one 1000000000 || { echo "repack self-test: cannot make the fake upstream" >&2; return 2; }
     make_upstream "$T/b" two 1000000000 || return 2
     make_upstream "$T/c" one 1500000000 || return 2
+    mkdir -p "$T/d"
+    make_upstream "$T/d" one 1000000000 abslink || return 2
     local sha_a sha_b sha_c
     sha_a="$(sha256sum "$T/a/up.tar.xz")"; sha_a="${sha_a%% *}"
     sha_b="$(sha256sum "$T/b/up.tar.xz")"; sha_b="${sha_b%% *}"
     sha_c="$(sha256sum "$T/c/up.tar.xz")"; sha_c="${sha_c%% *}"
+    local sha_d
+    sha_d="$(sha256sum "$T/d/up.tar.xz")"; sha_d="${sha_d%% *}"
     make_module "$T/mod_a" "$sha_a"
     make_module "$T/mod_b" "$sha_b"
     make_module "$T/mod_c" "$sha_c"
+    make_module "$T/mod_d" "$sha_d"
     make_module "$T/mod_wrong" "0000000000000000000000000000000000000000000000000000000000000000"
     printf 'NOTICE of the fake archive\n' >"$T/NOTICE.txt"
     cat >"$T/manifest" <<'MAN'
@@ -187,7 +194,33 @@ MAN
     run "$T/mod_a" "$T/a/up.tar.xz" "$T/o10" "$T/manifest" "$T/exp_tar"
     expect "other tar: tar_sha256 differs" 1 "tar_sha256 differs" "$OUT" "$RC"
 
+    # 8. A flag with no value is an argument error, and the loop must end.
+    OUT="$(timeout 10 bash "$SELF" --upstream 2>&1)"; RC=$?
+    expect "a flag with no value exits 2" 2 "usage" "$OUT" "$RC"
+
+    # 9. The environment of the caller does not change the output bytes.
+    #    en_US.utf8 is in `locale -a` of the dev host. If it is absent, the
+    #    locale is ignored and the check proves less, so use C.utf8 there.
+    local loc=en_US.utf8
+    locale -a 2>/dev/null | grep -qx "$loc" || loc=C.utf8
+    OUT="$(umask 077; LC_ALL=$loc XZ_OPT='-0 --check=sha256' XZ_DEFAULTS=--check=none TAR_OPTIONS=--format=posix \
+        bash "$SELF" --module "$T/mod_a" --upstream "$T/a/up.tar.xz" --out "$T/o11" \
+        --manifest "$T/manifest" --notice "$T/NOTICE.txt" --expected none 2>&1)"; RC=$?
+    expect "hostile environment: run succeeds" 0 "tar_sha256=" "$OUT" "$RC"
+    same "hostile environment: same tar_sha256" "$tar1" "$(field tar_sha256)"
+    same "hostile environment: same txz_sha256" "$txz1" "$(field txz_sha256)"
+
+    # 10. A symlink to an absolute path is refused, and the message names it.
+    run "$T/mod_d" "$T/d/up.tar.xz" "$T/o12" "$T/manifest" none
+    expect "an absolute symlink is refused and named" 1 "bin/tool-abs" "$OUT" "$RC"
+
     echo "repack self-test: $((checks - fails)) of $checks checks passed"
+    # A check that is skipped or removed must not pass unseen: the count of
+    # checks that ran must equal this total. Change it with every added check.
+    local expected_checks=29
+    if [ "$checks" -ne "$expected_checks" ]; then
+        echo "FAIL  checks that ran: $checks, expected $expected_checks"; fails=$((fails + 1))
+    fi
     [ "$fails" -eq 0 ]
 }
 
@@ -264,6 +297,12 @@ repack() {
     NOTICE="$HERE/NOTICE.txt"
     EXPECTED="$HERE/expected.sha256"
     while [ $# -gt 0 ]; do
+        # Every flag takes one value. Without this, `shift 2` fails on a last
+        # flag, shifts nothing, and the loop never ends.
+        case "$1" in
+            --upstream | --out | --module | --manifest | --notice | --expected)
+                [ $# -ge 2 ] || die 2 "$1 needs a value (usage: repack.sh --upstream FILE --out DIR | --self-test)" ;;
+        esac
         case "$1" in
             --upstream) UP="${2:-}"; shift 2 ;;
             --out) OUT_DIR="${2:-}"; shift 2 ;;
@@ -285,6 +324,8 @@ repack() {
     # fixes the mode of every directory that tar makes.
     export LC_ALL=C
     umask 022
+    # These variables change the bytes of the output (xz --check, tar format).
+    unset XZ_OPT XZ_DEFAULTS TAR_OPTIONS
 
     local pin_sha prefix version
     pin_sha="$(module_pin sha256)"
@@ -328,7 +369,7 @@ repack() {
     # directory empty, which is what an entry such as include/c++/ means.
     mkdir "$W/tree"
     tar -xf "$UP" -C "$W/tree" --no-recursion --preserve-permissions --no-same-owner \
-        -T "$W/extract.txt" || die 2 "extraction failed (a selected file may be a hard link to an unselected one)"
+        --verbatim-files-from -T "$W/extract.txt" || die 2 "extraction failed (a selected file may be a hard link to an unselected one)"
 
     cp "$NOTICE" "$W/tree/$prefix/NOTICE.txt" || die 2 "cannot add NOTICE.txt"
     chmod 644 "$W/tree/$prefix/NOTICE.txt"
@@ -338,6 +379,11 @@ repack() {
     local l
     while IFS= read -r l; do
         [ -L "$W/tree/$l" ] || continue
+        # -e below follows a link, and an absolute link would be tested
+        # against the host file system, not the archive.
+        case "$(readlink "$W/tree/$l")" in
+            /*) echo "repack: FAIL, the symlink $l has an absolute target: $(readlink "$W/tree/$l")" >&2; exit 1 ;;
+        esac
         [ -e "$W/tree/$l" ] || { echo "repack: FAIL, the symlink $l dangles: its target is not selected" >&2; exit 1; }
     done <"$W/selected.txt"
 
@@ -348,7 +394,7 @@ repack() {
     # --format=gnu: it adds no pax header, so no atime, ctime or pid can enter
     # the output, and Bazel's extractor reads a GNU long name.
     tar --create --format=gnu --no-recursion --mtime=@0 --owner=0 --group=0 --numeric-owner \
-        -C "$W/tree" -T "$W/sorted.txt" -f "$W/$base.tar" || die 2 "tar failed"
+        -C "$W/tree" --verbatim-files-from -T "$W/sorted.txt" -f "$W/$base.tar" || die 2 "tar failed"
     tar_sha="$(sha256sum "$W/$base.tar")" || die 2 "sha256sum failed"
     tar_sha="${tar_sha%% *}"
     # -T4 and not -T0: -T0 takes one thread on a one-core host, and the
