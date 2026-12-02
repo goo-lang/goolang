@@ -11,6 +11,11 @@ on:
         type: boolean
         default: false
 
+# One run at a time: two runs must not race on `gh release create`.
+concurrency:
+  group: llvm-repack
+  cancel-in-progress: false
+
 # Default token is read-only. Only the publish job asks for a write.
 permissions:
   contents: read
@@ -72,7 +77,8 @@ jobs:
 
   publish:
     needs: repack
-    if: inputs.publish
+    # A release must come from main, never from a branch run.
+    if: inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
