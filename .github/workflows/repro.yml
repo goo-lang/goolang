@@ -65,7 +65,7 @@ jobs:
       # that the `bazel test //...` job of bazel.yml saves on a push to main,
       # and it never saves. Same step as the `hermetic` job there, without a
       # disk cache: a disk cache must not reach the gate.
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         if: steps.scope.outputs.relevant == 'true'
         with:
           bazelisk-cache: true
