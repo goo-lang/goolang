@@ -28,7 +28,11 @@ it compares both with `expected.sha256`.
 
 - A different `tar_sha256` means that the selection or the upstream file changed.
 - The same `tar_sha256` and a different `txz_sha256` means that your xz version
-  differs from the one in `expected.sha256` (the file names it). The content is the same.
+  differs from the one in `expected.sha256`. The content is the same. The script
+  prints one `NOTE` line with both values and the xz version, and it exits 0.
+
+The `tar_sha256` is the identity of the archive, and only a difference there fails.
+`MODULE.bazel` pins the `txz_sha256` of the published asset, which the workflow prints.
 
 The tar is deterministic: sorted names, `--mtime=@0`, owner 0:0, GNU format.
 xz runs with `-T4 -9`. A fixed thread count keeps the output the same on a

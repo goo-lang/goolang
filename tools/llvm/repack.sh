@@ -5,7 +5,7 @@
 #        tools/llvm/repack.sh --self-test
 #
 # See tools/llvm/README.md. Exit: 0 made and equal to expected.sha256,
-# 1 a check failed (sha256 pin, manifest entry, expected value), 2 the tool
+# 1 a check failed (sha256 pin, manifest entry, expected tar_sha256), 2 the tool
 # failed or the arguments are wrong.
 set -uo pipefail
 
@@ -179,7 +179,10 @@ MAN
     expect "expected values equal: pass" 0 "match expected" "$OUT" "$RC"
     printf 'tar_sha256 %s\ntxz_sha256 %s\n' "$tar1" "$sha_b" >"$T/exp_xz"
     run "$T/mod_a" "$T/a/up.tar.xz" "$T/o9" "$T/manifest" "$T/exp_xz"
-    expect "same tar, other txz: xz version differs" 1 "xz version differs" "$OUT" "$RC"
+    # The tar digest is the identity. A txz difference is reported, never fatal.
+    expect "same tar, other txz: reported, exit 0" 0 "txz_sha256 differs" "$OUT" "$RC"
+    expect "txz report names the expected value" 0 "expected $sha_b" "$OUT" "$RC"
+    expect "txz report names the xz version" 0 "xz (XZ Utils)" "$OUT" "$RC"
     printf 'tar_sha256 %s\ntxz_sha256 %s\n' "$sha_b" "$txz1" >"$T/exp_tar"
     run "$T/mod_a" "$T/a/up.tar.xz" "$T/o10" "$T/manifest" "$T/exp_tar"
     expect "other tar: tar_sha256 differs" 1 "tar_sha256 differs" "$OUT" "$RC"
@@ -374,7 +377,9 @@ repack() {
         die 1 "tar_sha256 differs from $EXPECTED: expected $want_tar, got $tar_sha (the selection or the upstream changed)"
     fi
     if [ "$txz_sha" != "$want_txz" ]; then
-        die 1 "xz version differs: the tar is equal but txz_sha256 is not (expected $want_txz, got $txz_sha, $(xz --version | head -n1))"
+        echo "NOTE: txz_sha256 differs (the tar is equal): expected $want_txz, got $txz_sha, $(xz --version | head -n1). The tar_sha256 is the identity, so this is not an error."
+        echo "OK: tar_sha256 matches expected"
+        return 0
     fi
     echo "OK: tar_sha256 and txz_sha256 match expected"
 }

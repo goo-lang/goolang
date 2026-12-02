@@ -46,6 +46,14 @@ jobs:
           tools/llvm/repack.sh --upstream "$RUNNER_TEMP/upstream.tar.xz" --out out >out/repack.log 2>&1 || rc=$?
           cat out/repack.log
           [ "$rc" -eq 0 ] || exit "$rc"
+          # repack.sh fails only on a tar_sha256 difference. The txz_sha256 is
+          # the value that MODULE.bazel pins, so show it in the run summary.
+          {
+            echo "### Trimmed LLVM archive"
+            echo "- txz_sha256 (pin this in MODULE.bazel): \`$(sed -n 's/^txz_sha256=//p' out/repack.log)\`"
+            echo "- tar_sha256: \`$(sed -n 's/^tar_sha256=//p' out/repack.log)\`"
+            echo "- $(sed -n 's/^xz_version=//p' out/repack.log)"
+          } >> "$GITHUB_STEP_SUMMARY"
           {
             echo "release_tag=$(sed -n 's/^release_tag=//p' out/repack.log)"
             echo "asset=$(basename "$(sed -n 's/^out_file=//p' out/repack.log)")"
