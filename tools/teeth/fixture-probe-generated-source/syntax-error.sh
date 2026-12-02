@@ -66,6 +66,9 @@ text = open(src).read()
 if not text.endswith("\n"):
     sys.exit("syntax-error: %s does not end in a newline" % src)
 if action == "apply":
+    # A second apply would add a second marker that revert cannot remove.
+    if MARK in text:
+        sys.exit("syntax-error: %s already holds the control; revert it first" % src)
     edit(src, text, text + MARK + "\n")
 else:
     edit(src, MARK + "\n", "")
