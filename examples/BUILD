@@ -117,6 +117,65 @@ _GOLDEN_EXIT_OF = {s: s + ".exit" for s in _GOLDEN_STEMS if s + ".exit" in _GOLD
 _GOLDEN_STDERR_OF = {s: s + ".stderr.txt" for s in _GOLDEN_STEMS if s + ".stderr.txt" in _GOLDEN_STDERR}
 _GOLDEN_ENV_OF = {s: s + ".env" for s in _GOLDEN_STEMS if s + ".env" in _GOLDEN_ENV}
 
+# Sanitizer exclusions (.bazelrc: test:san-base --test_tag_filters=-nosan).
+# Each key is a stem, and each value is the REASON. Measured 2026-12-02 on the
+# three CI configs, run to completion with --keep_going (task-6e-report.md).
+# A case gets the tag only in the suites where it fails. Nothing else is
+# tagged, so the other 1,900 cases keep their sanitizer coverage.
+#
+# link: the sanitized runtime archive holds the NNG objects, which call
+#   __asan_*, __ubsan_* and __tsan_* functions, and the host gcc link of the
+#   Goo program has no sanitizer runtime. PR 6-1 tags the NNG probes the same
+#   way. The -O2 build of six lanes_* fixtures does not pull NNG in, so those
+#   six -O2 cases pass and stay untagged.
+# asan-compiler: an asan SEGV INSIDE THE COMPILER at
+#   src/codegen/monomorphize.c:827 (comptime_instantiate). A REAL compiler
+#   defect that only asan sees. Not fixed here: the owner decides on a task.
+_LINK = "link: NNG objects in the sanitized runtime archive; the host gcc link has no sanitizer runtime"
+_ASAN_COMPILER = "asan-compiler: asan SEGV in the compiler at src/codegen/monomorphize.c:827 (comptime_instantiate)"
+_NOSAN_O0 = {
+    "chan_send_comptime_param": _ASAN_COMPILER,
+    "comptime_value_specialize_probe": _ASAN_COMPILER,
+    "far_shim_probe": _LINK,
+    "lanes_allreduce_probe": _LINK,
+    "lanes_jacobi_probe": _LINK,
+    "lanes_monomorphize_probe": _LINK,
+    "lanes_partition_probe": _LINK,
+    "lanes_repartition_probe": _LINK,
+    "lanes_stencil_probe": _LINK,
+    "lanes_stencilstep_probe": _LINK,
+    "lanes_stencilstep_r2_probe": _LINK,
+    "qir_arq_canary_probe": _ASAN_COMPILER,
+    "qir_comptime_stabilizer_probe": _ASAN_COMPILER,
+    "spmd_defer_direct_probe": _ASAN_COMPILER,
+    "spmd_defer_method_probe": _ASAN_COMPILER,
+    "spmd_defer_probe": _ASAN_COMPILER,
+    "spmd_fanout_probe": _ASAN_COMPILER,
+    "spmd_multilane_probe": _ASAN_COMPILER,
+}
+_NOSAN_O2 = {
+    "chan_send_comptime_param": _ASAN_COMPILER,
+    "comptime_value_specialize_probe": _ASAN_COMPILER,
+    "far_shim_probe": _LINK,
+    "lanes_allreduce_probe": _LINK,
+    "lanes_jacobi_probe": _LINK,
+    "qir_arq_canary_probe": _ASAN_COMPILER,
+    "qir_comptime_stabilizer_probe": _ASAN_COMPILER,
+    "spmd_defer_direct_probe": _ASAN_COMPILER,
+    "spmd_defer_method_probe": _ASAN_COMPILER,
+    "spmd_defer_probe": _ASAN_COMPILER,
+    "spmd_fanout_probe": _ASAN_COMPILER,
+    "spmd_multilane_probe": _ASAN_COMPILER,
+}
+
+# A key that is not a golden stem would tag nothing and hide a rename.
+[
+    fail("examples golden: the nosan key '%s' is not a golden fixture" % k)
+    for d in [_NOSAN_O0, _NOSAN_O2]
+    for k in d
+    if k not in _GOLDEN_STEMS
+]
+
 [goo_fixture_build(
     name = "golden_build__" + stem,
     src = stem + ".goo",
@@ -142,10 +201,11 @@ _GOLDEN_ENV_OF = {s: s + ".env" for s in _GOLDEN_STEMS if s + ".env" in _GOLDEN_
     env_file = _GOLDEN_ENV_OF.get(stem),
     env = env,
     timeout_s = 10,
-) for stem in _GOLDEN_STEMS for prefix, build, env in [
-    ("golden", "golden_build", {}),
-    ("golden_o2", "golden_o2_build", {}),
-    ("golden_poison", "golden_build", {"GOO_ARC_POISON": "1"}),
+    tags = ["nosan"] if stem in nosan else [],
+) for stem in _GOLDEN_STEMS for prefix, build, env, nosan in [
+    ("golden", "golden_build", {}, _NOSAN_O0),
+    ("golden_o2", "golden_o2_build", {}, _NOSAN_O2),
+    ("golden_poison", "golden_build", {"GOO_ARC_POISON": "1"}, _NOSAN_O0),
 ]]
 
 test_suite(

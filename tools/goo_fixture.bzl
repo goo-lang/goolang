@@ -103,7 +103,8 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
                      reject = False, run_args = None, timeout_s = 30,
                      stderr_ignorecase = False, size = "small", tags = [],
                      exit_file = None, stderr_contains_file = None,
-                     env_file = None, env = None, visibility = None):
+                     env_file = None, env = None, visibility = None,
+                     target_compatible_with = []):
     """Check the result of a goo_fixture_build. The compiler is not in `data`.
 
     `build` is the label of a goo_fixture_build. A test with no assertion is
@@ -157,6 +158,7 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
         data = data,
         env = env or {},
         visibility = visibility,
+        target_compatible_with = target_compatible_with,
         size = size,
         # goo_fixture_test lets tools/fixture_split_cache_check.sh find every
         # run test of the split.

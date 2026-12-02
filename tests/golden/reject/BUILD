@@ -71,11 +71,56 @@ _REJECT_PKG_DIRS = {
     if k not in _REJECT_STEMS
 ]
 
+# Sanitizer exclusions (.bazelrc: test:san-base --test_tag_filters=-nosan).
+# The key is a stem and the value is the REASON. Measured 2026-12-02 on the
+# three CI configs, run to completion with --keep_going.
+# tsan-budget: comptime_step_budget runs the comptime step budget to its end.
+#   A tsan-built compiler needs about 31 GB of resident memory for it (39 s on
+#   a quiet machine). Under load the kernel kills it (exit 137 after 44 s in
+#   the CI-shaped run), and the build action fails by design (ruling R16).
+#   THE TAG IS NOT ENOUGH: `bazel test` builds a test that --test_tag_filters
+#   removes, so the failed build action turned the tsan run red (measured
+#   2026-12-02, rc 1, "Found 49 targets and 1897 test targets" and one build
+#   failure). The fixture is therefore also INCOMPATIBLE under tsan: Bazel
+#   skips an incompatible target and its build action.
+_NOSAN = {
+    "comptime_step_budget": "tsan-budget: the tsan compiler needs ~31 GB for the comptime step budget and is killed (exit 137)",
+}
+
+# The sanitizer configs set the flag through --copt (.bazelrc), so the copt
+# list is what tells the configs apart.
+config_setting(
+    name = "tsan",
+    values = {"copt": "-fsanitize=thread"},
+)
+
+# A constraint value that no platform holds makes a target incompatible. The
+# same mechanism as @platforms//:incompatible, without a new module dependency
+# (MODULE.bazel.lock is read-only in CI).
+constraint_setting(name = "never")
+
+constraint_value(
+    name = "no_platform_has_this",
+    constraint_setting = ":never",
+)
+
+_NOT_UNDER_TSAN = select({
+    ":tsan": [":no_platform_has_this"],
+    "//conditions:default": [],
+})
+
+[
+    fail("reject: the nosan key '%s' is not a fixture" % k)
+    for k in _NOSAN
+    if k not in _REJECT_STEMS
+]
+
 [goo_fixture_build(
     name = "golden_reject_build__" + stem,
     src = stem + ".goo",
     inputs = [f for d in _REJECT_PKG_DIRS.get(stem, []) for f in glob([d + "/**"])],
     tags = ["manual"],
+    target_compatible_with = _NOT_UNDER_TSAN if stem in _NOSAN else [],
 ) for stem in _REJECT_STEMS]
 
 [goo_fixture_test(
@@ -83,6 +128,8 @@ _REJECT_PKG_DIRS = {
     build = ":golden_reject_build__" + stem,
     reject = True,
     stderr_contains_file = stem + ".err.txt",
+    tags = ["nosan"] if stem in _NOSAN else [],
+    target_compatible_with = _NOT_UNDER_TSAN if stem in _NOSAN else [],
 ) for stem in _REJECT_STEMS]
 
 test_suite(
