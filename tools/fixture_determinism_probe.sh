@@ -84,33 +84,37 @@ self_test() {
 }
 
 # golden_fixtures: print the fixture paths of the golden family, read from the
-# Make recipes (the source of truth until the recipes go). Inline fixtures of
-# asi-gocompat-probe are written into $1.
-# Exit 1 when a gate of the family gives no fixture: the recipe is parsed with
-# a pattern, and a recipe that stops matching it must not shrink the list in
-# silence (a dropped fixture reads as one more PASS).
+# Bazel side (ruling R23): the `src` of each goo_fixture target in
+# tests/probes/BUILD and tests/probes/generated.bzl, named by the row's
+# bazel_target in tools/families.tsv. The Make recipes are not read: they are
+# deleted. The eleven cases of asi-gocompat-probe are the committed sources in
+# tests/probes/asi_gocompat/. $1 is unused and kept for the caller.
+# Exit 1 when a gate of the family gives no fixture: a target that stops
+# matching must not shrink the list in silence (a dropped fixture reads as one
+# more PASS).
 golden_fixtures() {
-  local scratch="$1" gate out gates=0 missing=0
-  while IFS=$'\t' read -r gate fam _; do
+  local gate fam target name out gates=0 missing=0 label
+  while IFS=$'\t' read -r gate fam target _; do
     [ "$fam" = "fixture probe (golden)" ] || continue
     gates=$((gates + 1))
+    name="${target##*:}"
     if [ "$gate" = "asi-gocompat-probe" ]; then
-      local line
-      grep -E "^	@printf '.*' > build/gc_[a-z_]+\.goo\$" "$root/Makefile" |
-      while IFS= read -r line; do
-        line="${line#	@}"
-        line="${line//build\//$scratch/}"
-        eval "$line"
-      done
-      out="$(ls "$scratch"/gc_*.goo 2>/dev/null)"
+      out="$(ls "$root"/tests/probes/asi_gocompat/gc_*.goo 2>/dev/null)"
     else
-      # the recipe line: $(COMPILER) -o build/NAME examples/NAME.goo
-      out="$(awk -v g="$gate:" 'index($0,g)==1{f=1;next} f&&/^\t/{print;next} f{exit}' "$root/Makefile" |
-        sed -n 's|.*COMPILER)[^ ]* -o build/[A-Za-z0-9_]* \(examples/[A-Za-z0-9_]*\.goo\)$|\1|p' |
-        sed "s|^|$root/|")"
+      # the target: name = "NAME", then src = "//examples:X.goo" or "X.goo"
+      label="$(awk -v n="$name" '
+        $0 ~ "name = \"" n "\"," {f=1; next}
+        f && /^[ \t]*src = / {gsub(/.*src = "|".*/, ""); print; exit}
+        f && /^[ \t]*\)/ {exit}' "$root/tests/probes/BUILD" "$root/tests/probes/generated.bzl")"
+      out=""
+      case "$label" in
+        //*:*) out="$root/${label#//}"; out="${out%%:*}/${label##*:}" ;;
+        ?*)    out="$root/tests/probes/$label" ;;
+      esac
+      [ -n "$out" ] && [ -e "$out" ] || out=""
     fi
     if [ -z "$out" ]; then
-      echo "fixture-determinism-probe: no fixture found in the recipe of $gate" >&2
+      echo "fixture-determinism-probe: no fixture found for $gate (target ${target:-none})" >&2
       missing=$((missing + 1))
       continue
     fi
@@ -174,8 +178,7 @@ main() {
   local -a fixtures=()
   case "${1:-}" in
     "")
-      mkdir -p "$scratch/inline"
-      golden_fixtures "$scratch/inline" > "$scratch/list" || exit 1
+      golden_fixtures > "$scratch/list" || exit 1
       mapfile -t fixtures < "$scratch/list" ;;
     --all-golden)
       local e
