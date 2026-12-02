@@ -128,4 +128,4 @@ the host LLVM included, and this build links an LLVM it does not compile.
 
 These configs sit beside, not instead of, the existing memory gates:
 `test-golden-poison` (SQLite's poison-on-free, 495 fixtures),
-`ast-free-leak-probe`, `arena-valgrind-probe`, and `obj-header-tsan`.
+`//tests/probes:ast_free_leak_probe`, `//tests/probes:arena_valgrind_probe`, and `obj-header-tsan`.

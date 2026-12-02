@@ -253,8 +253,8 @@ TEST_RUNNER = $(BINDIR)/test_runner
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
 .PHONY: diagnostic-test
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-daemon-blocks-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe ast-free-leak-probe string-literal-header-probe lexer-legacy
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-test obj-header-tsan arena-routing-test arc-daemon-blocks-probe arena-rss-probe dead-package-code-probe alloc-doors-probe string-literal-header-probe lexer-legacy
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-test obj-header-tsan arena-routing-test arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
 
 all: lexer
 
@@ -2911,23 +2911,13 @@ VERIFY_ALL_DEPS := \
     release-decision-teeth \
     escape-teeth \
     escape-arm-coverage-selftest \
-    arc-reassign-probe \
-    arc-map-key-local-probe \
-    arc-multi-assign-probe \
     obj-header-test \
     obj-header-tsan \
     arena-routing-test \
-    arena-free-probe \
-    arena-valgrind-probe \
-    arc-release-probe \
-    arc-uaf-probe \
     arc-daemon-blocks-probe \
-    arc-loop-carried-probe \
-    arc-concat-operand-probe \
     arena-rss-probe \
     dead-package-code-probe \
     alloc-doors-probe \
-    ast-free-leak-probe \
     goo-assert-probe \
     assertion-density-probe \
     pthread-return-probe \
@@ -4751,45 +4741,6 @@ arena-routing-test: arena_routing_test
 	@echo "Running arena-routing predicate tests..."
 	./arena_routing_test
 
-# Arena leg Task 6: golden + valgrind probe matrix for `arena {}` actually
-# freeing memory at block exit (see docs/superpowers/specs/2026-07-07-
-# arena-6-arena-free-at-block-exit-design.md). Five examples/*.goo probes,
-# each a distinct escape shape: reclaim (non-escaping, freed on
-# fall-through), escape-via-return, escape-via-store-to-an-outer-local,
-# escape-via-embedding-in-a-returned-composite (7b's field-taint union),
-# and a 100000-iteration loop capstone (per-iteration arena reclaimed, no
-# unbounded growth). Every one of these already has a sibling
-# examples/*.expected.txt, so //examples:test_golden also covers them — this
-# target exists as the named, scoped-to-Task-6 entry point the design doc
-# asks for.
-#
-# arena-goto fix (2026-07-09): arena_goto_probe added to this list purely
-# for arena-valgrind-probe's UAF/double-free gate below — a regression
-# fence for "goto backward into an arena{} block double-frees" (a fixed
-# arena depth off-by-one in codegen_emit_arena_frees_to_depth,
-# statement_codegen.c, would show up here as an invalid free/UAF even
-# though the probe's own output would still happen to look right). NOT a
-# meaningful addition to arena-rss-probe's PROBES list (scripts/
-# arena_rss_probe.sh) — see the probe file's own header comment: any
-# function containing a goto currently defeats block_escape.c's arena-
-# eligibility classification (no AST_GOTO_STMT/AST_LABEL_STMT case there),
-# so an RSS-delta assertion on a goto-containing arena probe would measure
-# that unrelated, pre-existing gap instead of this fix.
-# ADR 0002 phase 1a (closure environments as an allocation site) adds two:
-# arena_closure_reclaim_probe   — the PRECISION direction. A block-local
-#                                 environment is reclaimed. Also carries the
-#                                 RSS assertion in scripts/arena_rss_probe.sh
-#                                 (4.5MB with the arena against 36.3MB without).
-# arena_closure_escape_probe    — the SOUNDNESS direction, one case per escape
-#                                 sink, each READING the closure after its arena
-#                                 closes. This is the one that matters here: a
-#                                 wrong `false` frees an environment something
-#                                 still reads, and a golden diff does not always
-#                                 catch that. The valgrind gate below is why both
-#                                 probes are on this list rather than relying on
-#                                 test-golden alone.
-ARENA_FREE_PROBE_NAMES = arena_reclaim_probe arena_escape_return_probe arena_escape_store_probe arena_embedded_escape_probe arena_loop_reclaim_probe arena_defer_escape_probe arena_chan_send_probe arena_return_probe arena_loopexit_probe arena_fmt_println_probe arena_goto_probe arena_closure_reclaim_probe arena_closure_escape_probe arena_method_recv_probe arena_named_result_probe arena_map_store_probe arena_go_method_probe
-
 # ADR 0003 compile-speed work: an imported package's UNREACHABLE functions must
 # not survive into the emitted IR. They used to, because package functions
 # carried EXTERNAL linkage and globaldce could not touch them — a hello-world
@@ -4826,21 +4777,6 @@ archive-determinism-probe: runtime-lib
 	@bash scripts/archive_determinism_probe.sh
 .PHONY: archive-determinism-probe
 
-# ast_node_free() must free the WHOLE tree, not only the spine. The parser
-# fuzzer found on 2026-08-08 that every assignment statement leaked 188 bytes
-# because there was no `case AST_EXPR_STMT`, so the node reached `default:` and
-# nothing freed its `expr` child.
-#
-# No existing gate could see it. The compiler is a batch process: it exits
-# without freeing, so a leak in ast_node_free costs it nothing and no probe on
-# bin/goo can detect one. This links a driver that parses AND frees in one
-# process and runs it under valgrind. Skips (loudly) when valgrind is absent.
-ast-free-leak-probe:
-	@CC_PROBE="$(CC)" CSTD_PROBE="-std=c23" bash scripts/ast_free_leak_probe.sh
-
-# Teeth: delete the AST_EXPR_STMT case from a SCRATCH copy of src/ast/ast.c and
-# require the probe to report the leak again. A leak probe that has only ever
-# passed has not shown it can report a leak.
 
 # ---------------------------------------------------------------------------
 # Parser fuzzing. See tests/fuzz/README.md for the triage rule and findings.
@@ -5125,109 +5061,6 @@ assert-corpus:
 string-literal-header-probe: $(COMPILER)
 	@bash scripts/string_literal_header_probe.sh
 
-arena-free-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== arena-free-probe: Task 6 golden matrix (compile+run+diff) ==="
-	@fail=0; total=0; \
-	for name in $(ARENA_FREE_PROBE_NAMES); do \
-	  total=$$((total+1)); \
-	  if ! $(COMPILER) -o build/$$name examples/$$name.goo > build/$$name.cerr 2>&1; then \
-	    echo "$$name: FAIL (compile/link)"; cat build/$$name.cerr; fail=1; continue; \
-	  fi; \
-	  ./build/$$name > build/$$name.actual.txt 2>/dev/null; \
-	  if diff -u examples/$$name.expected.txt build/$$name.actual.txt > build/$$name.diff; then \
-	    echo "$$name: PASS"; \
-	  else \
-	    echo "$$name: FAIL (output mismatch)"; cat build/$$name.diff; fail=1; \
-	  fi; \
-	done; \
-	if [ $$fail -ne 0 ]; then echo "arena-free-probe: FAIL"; exit 1; fi; \
-	echo "arena-free-probe: PASS ($$total/$$total)"
-
-# Same 5 binaries, run under the UAF/double-free gate:
-#   valgrind --leak-check=no --error-exitcode=99 ./probe
-# Leaks are IGNORED (--leak-check=no; the prototype's goo_alloc never
-# frees, so every heap allocation is a "leak" — expected, not a bug). Only
-# a genuine memory-access error trips this: exit 99 (from --error-exitcode)
-# or the literal "Invalid read"/"Invalid write"/"Invalid free"/"double
-# free" text in valgrind's own diagnostic is what would indicate the arena
-# free-at-block-exit design has a use-after-free or double-free. If
-# valgrind isn't installed, SKIP loudly rather than silently passing.
-# T4 capstone: the first memory this compiler ever reclaims, proven differentially.
-#
-# THREE CHECKS, and the first exists so the other two mean something:
-#   1. With GOO_ARC_RELEASE=0 the probe MUST LEAK. A gate that cannot report the
-#      unreclaimed state cannot prove reclamation.
-#   2. With the release on, the same program must free every block and be
-#      valgrind-clean.
-#   3. The ESCAPE probe returns its local, so the plan must refuse it and the
-#      program must stay clean. Verified to have teeth: with decide() forced to
-#      return RELEASE_OK, it reports `Invalid read of size 8` and exits 99.
-# The loop-scoped release, and the loop-carried store that must stop it.
-#
-# THREE ASSERTIONS, and the first exists because a probe that measures nothing
-# also reports green:
-#
-#   1. RELEASE OFF MUST LEAK. If it does not, the fixture stopped allocating and
-#      every later assertion is vacuous.
-#   2. RELEASE ON MUST RECLAIM STRICTLY MORE THAN NOTHING. Not "zero leaked":
-#      the fixture also allocates values it legitimately keeps, so a zero target
-#      would be a false expectation the next change would have to weaken.
-#   3. RELEASE ON MUST BE VALGRIND-CLEAN. This is the soundness half, and it is
-#      the ONLY one that can see the hazard.
-#
-# --errors-for-leak-kinds=none IS LOAD-BEARING. valgrind counts a definite leak
-# as an error by default, so --error-exitcode fires on the bytes this fixture
-# legitimately keeps and the gate reports the SOUNDNESS failure for a leak. It
-# did exactly that when first written. rc must mean "memory error", never
-# "leaked something", because assertion 2 already owns the leak question.
-#
-# WHY 3 CANNOT BE DROPPED FOR A CHEAPER CHECK. With condition 6 removed, this
-# probe prints BYTE-IDENTICAL output and exits 0. The defect is a read of freed
-# memory whose bytes have not yet been reused, so a golden test, an exit status
-# and a diff of stdout are all blind to it. Measured, not assumed: the mutation
-# produced 3 "Invalid read" reports through carried() -> ToUpper -> strlen with
-# stdout unchanged.
-arc-loop-carried-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_loop_carried_probe.sh
-
-# A concat operand that nothing else names is garbage the instant the concat
-# copies it. Six of the seven records in bench/daemon/daemon.goo's return line
-# are exactly that, and the fixture carries four operand shapes that must be
-# REFUSED — a wrong release there is a double free, not a leak.
-arc-concat-operand-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_concat_operand_probe.sh
-
-# GREEN AND GATED since 2026-08-01 (ADR 0005). It was known-red from #281, and
-# the red recorded work nobody had done: a spike had shown that taking a map key
-# from a local reclaimed ZERO on its own.
-#
-# THE SPIKE WAS RIGHT AND ITS CONCLUSION WAS WRONG. It deleted the map-key
-# escape MARK and measured no change, then concluded condition 6 was the second
-# blocker. The mark was never the obstacle — `release_plan_key_is_owned`
-# refusing every identifier was — and condition 6 turned out not to be involved
-# at all. What was actually needed was the reason SET, so that "escapes only as
-# a subscript" could be told from "escapes, and also leaves the function".
-# Measured: 262,205 -> 82,205 bytes, 180,000 reclaimed, valgrind clean.
-arc-map-key-local-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_map_key_local_probe.sh
-
-# A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
-#
-# codegen_arc_release_before_store had ONE caller, the single-assign arm, so
-# `a, b = x, y` wrote into two slots and freed neither previous value. Carried
-# across three handoffs as "untested rather than proven absent". Measured:
-# 44,999 bytes in 2,000 blocks leaked with release ON, which is what release
-# OFF leaks.
-#
-# TWO MUTATIONS, BOTH PROVEN TO GO RED:
-#   disable the pass-2 release  -> 2 blocks reclaimed, not 1,501
-#   remove the self-append guard -> 5 invalid reads, WITH IDENTICAL OUTPUT and
-#                                   an identical block count. Only the
-#                                   memory-error check sees that one.
-arc-multi-assign-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_multi_assign_probe.sh
-
 # A script that a Bazel test runs must not resolve a symlink back into the real
 # tree (spec I2): the sandbox hands it symlinks, and realpath, readlink -f,
 # pwd -P and git rev-parse follow them out to files nobody declared. A RATCHET
@@ -5316,35 +5149,12 @@ flip-probe:
 	@tools/flip_probe.sh --self-test
 	@tools/flip_probe.sh
 
-# KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
-# applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
-#
-# A reassigned local drops its previous value and nothing frees it — 80,000
-# bytes of bench/daemon/daemon.goo. The script's header carries the five-step
-# plan, including the alias condition that no existing rule provides.
-arc-reassign-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_reassign_probe.sh
-
-arc-uaf-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_uaf_probe.sh
-
 # bench/daemon/daemon.goo's blocks in use at exit for 2,000 requests, against a
 # committed budget (the script's BUDGET_BLOCKS). PR #376 moved the figure from
 # 4,003 to 10,003 and no gate noticed. The self-test builds with
 # GOO_ARC_RELEASE=0, which must be reported OVER BUDGET.
 arc-daemon-blocks-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/arc_daemon_blocks_probe.sh
-
-
-# The self-test compiles a real fixture to prove a wrong or missing
-# .verdict.txt turns the gate RED, so it needs the compiler too.
-
-arc-release-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_release_probe.sh
-
-arena-valgrind-probe: $(COMPILER) $(RUNTIME_LIB)
-	@ARENA_FREE_PROBE_NAMES="$(ARENA_FREE_PROBE_NAMES)" ./scripts/arena_valgrind_probe.sh
-
 # Arena RSS capstone (Task 9): the concrete reclamation proof. Compiles the
 # 100k-iteration temporary-building loop with `arena { }` (freed each iteration)
 # vs. a plain-block variant (leaks), and asserts the arena build's peak resident

@@ -91,7 +91,7 @@ jobs:
         #   clang driver takes libstdc++ from the newest gcc, which is 14 here.
         # clang + libblocksruntime-dev: three concurrency targets compile with
         #   `clang -fblocks`; clang also carries the tsan/asan runtimes.
-        # valgrind: arena-valgrind-probe and arc-release-probe need it.
+        # valgrind: the arena_valgrind_probe and arc_release_probe Bazel tests need it.
         # cmake: builds nng from the vendored tarball in third_party/.
         # json-c / curl / zlib: LDFLAGS links -ljson-c -lcurl -lz.
         # clang-tidy: scripts/analyzer_lanes_probe.sh's clang-tidy lane (task
@@ -182,10 +182,11 @@ jobs:
           exit "${PIPESTATUS[0]}"
 
       - name: Prove the skip-prone gates actually ran
-        # A GATE THAT SILENTLY SKIPS IS NOT A GATE. Three targets print SKIPPED
-        # and return SUCCESS when their tool is absent:
-        #   arc-release-probe     / arena-valgrind-probe  -> valgrind
+        # A GATE THAT SILENTLY SKIPS IS NOT A GATE. A gate prints SKIPPED and
+        # returns SUCCESS when its tool is absent:
         #   obj-header-tsan                               -> clang
+        # The two valgrind gates (//tests/probes:arc_release_probe and
+        # :arena_valgrind_probe) are Bazel tests and FAIL without valgrind.
         # They are exactly the gates guarding the ARC release path, so a runner
         # missing a package would report green while testing none of it. The
         # install step above is the fix; this step is the proof it worked, and
@@ -197,12 +198,22 @@ jobs:
           # with no gate name, and they skip BEFORE their own === header, so no
           # gate-named line appears at all. Name that cause explicitly.
           if grep -q "valgrind not found" verify-core.log; then
-            echo "::error::valgrind is missing — arc-release-probe and arena-valgrind-probe proved nothing"
+            echo "::error::valgrind is missing — the valgrind gates proved nothing"
             rc=1
           fi
           # Then require a positive PASS from each. Absence is a failure, so a
           # skip for any other reason cannot read as green either.
-          for gate in arc-release-probe arena-valgrind-probe obj-header-tsan; do
+          # The two valgrind gates are Bazel tests now. A missing valgrind
+          # FAILS them (GOO_PROBE_NO_SKIP), so a PASSED line is the proof.
+          for t in arc_release_probe arena_valgrind_probe; do
+            if grep -qE "^//tests/probes:${t} +(\(cached\) )?PASSED" verify-core.log; then
+              echo "ok: ${t} ran and passed"
+            else
+              echo "::error::${t} did not report PASSED — it failed or never ran"
+              rc=1
+            fi
+          done
+          for gate in obj-header-tsan; do
             if grep -q "^${gate}: PASS" verify-core.log; then
               echo "ok: ${gate} ran and passed"
             else

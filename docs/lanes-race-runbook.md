@@ -228,6 +228,6 @@ either of these becomes true:
   validated against the spike's decisive probe. At that point a
   `stencil-race-probe` gate (compile the fiber-annotated build, run under
   TSan, assert clean) becomes a meaningful `verify-core` addition — mirror
-  it on `arena-valgrind-probe`'s SKIP-loudly-if-absent discipline
-  (`Makefile`, `arena-valgrind-probe` target) so it degrades gracefully on
+  it on the fail-loudly-if-absent discipline of
+  `//tests/probes:arena_valgrind_probe` (GOO_PROBE_NO_SKIP) so it fails clearly on
   machines without the instrumented build.

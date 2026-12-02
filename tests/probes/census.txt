@@ -1,4 +1,3 @@
-bespoke arena-free-probe
 bespoke census-current-probe
 bespoke charlit-reject-probe
 bespoke fixture-determinism-probe
@@ -112,19 +111,10 @@ printf try-nonerru-probe
 printf typeassert-reject-probe
 printf typeswitch-reject-probe
 script alloc-doors-probe
-script arc-concat-operand-probe
 script arc-daemon-blocks-probe
-script arc-loop-carried-probe
-script arc-map-key-local-probe
-script arc-multi-assign-probe
-script arc-reassign-probe
-script arc-release-probe
-script arc-uaf-probe
 script archive-determinism-probe
 script arena-rss-probe
-script arena-valgrind-probe
 script assertion-density-probe
-script ast-free-leak-probe
 script compile-commands-current-probe
 script dead-package-code-probe
 script deadlock-poll-probe

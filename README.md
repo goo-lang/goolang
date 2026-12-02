@@ -298,7 +298,7 @@ bash tools/verify_layering.sh # Bazel strict header-layering and package visibil
 | `//examples:test_golden` & `:test_golden_o2` | 497 end-to-end programs compiled, executed, and diffed at `-O0` and `-O2` |
 | `//tests/golden/reject:test_golden_reject` | 165 negative fixtures verifying exact line/column rejection diagnostics |
 | `escape-teeth` & `release-decision-teeth` | Mutation-tested unit suites for parameter/block/local escape and ARC elision |
-| `ast-free-leak-probe` | Valgrind zero-leak verification over AST construction and teardown |
+| `//tests/probes:ast_free_leak_probe` | Valgrind zero-leak verification over AST construction and teardown |
 | `alloc-doors-probe` | Enforces `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` across all 76 `src/` files |
 | `archive-determinism-probe` | Verifies zeroed mtime/uid/gid across all 104 members of `lib/libgoo_runtime.a` |
 | `tools/verify_layering.sh` | Bazel `layering_check` ensuring zero undeclared header dependencies across 22 headers |

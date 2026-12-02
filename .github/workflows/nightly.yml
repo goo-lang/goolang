@@ -144,10 +144,20 @@ jobs:
         run: |
           rc=0
           if grep -q "valgrind not found" verify-nightly.log; then
-            echo "::error::valgrind is missing — arc-release-probe and arena-valgrind-probe proved nothing"
+            echo "::error::valgrind is missing — the valgrind gates proved nothing"
             rc=1
           fi
-          for gate in arc-release-probe arena-valgrind-probe obj-header-tsan \
+          # The two valgrind gates are Bazel tests now. A missing valgrind
+          # FAILS them (GOO_PROBE_NO_SKIP), so a PASSED line is the proof.
+          for t in arc_release_probe arena_valgrind_probe; do
+            if grep -qE "^//tests/probes:${t} +(\(cached\) )?PASSED" verify-nightly.log; then
+              echo "ok: ${t} ran and passed"
+            else
+              echo "::error::${t} did not report PASSED — it failed or never ran"
+              rc=1
+            fi
+          done
+          for gate in obj-header-tsan \
                       podman-image-probe repro-build-probe; do
             if grep -q "^${gate}: PASS" verify-nightly.log; then
               echo "ok: ${gate} ran and passed"

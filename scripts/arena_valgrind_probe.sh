@@ -9,9 +9,9 @@
 # memory-access error trips this gate: exit 99, or the literal "Invalid read",
 # "Invalid write", "Invalid free" or "double free" in valgrind's own report.
 #
-# Moved out of the Makefile recipe (Task 7 of the Bazel plan). The names come
-# from ARENA_FREE_PROBE_NAMES: the Make recipe passes its variable, and the
-# Bazel target passes the same list. Each binary comes from get_fixture_bin
+# Moved out of the Makefile recipe (Task 7 of the Bazel plan; the recipe is
+# deleted). The names come from ARENA_FREE_PROBE_NAMES, which the Bazel target
+# sets from its one list (tests/probes/BUILD). Each binary comes from get_fixture_bin
 # (scripts/prebuilt_fixture.sh): a build action under Bazel, a compile here
 # under Make. Like the recipe, no `set -u` and no `pipefail`.
 
