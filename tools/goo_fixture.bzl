@@ -1,0 +1,170 @@
+"""The compile/run split for fixture gates (spec D10, 6.6).
+
+A fixture gate used to be one test: compile, link, run, diff. That test listed
+the compiler in its `data`, so a compiler edit that changed no fixture's
+output re-ran every run test anyway.
+
+Here the gate is two targets:
+
+  goo_fixture_build  one ACTION. Runs goo on the fixture and links it. Its
+                     outputs are the binary, the compiler's stderr and the
+                     compiler's exit status. Its inputs include the compiler.
+  goo_fixture_test   one TEST. Its data is those three outputs and the expected
+                     files. It does NOT list the compiler.
+
+A compiler edit re-runs each build action. When a binary comes out byte
+identical, Bazel finds the run test's inputs unchanged and keeps its cached
+verdict. That needs the binary to be byte-identical across sandboxes, which
+tools/fixture_determinism_probe.sh gates. The proof that the cache holds is
+tools/fixture_split_cache_check.sh (a manual tool: it edits the source tree).
+
+A compile that fails is a valid result (a reject fixture must fail). The action
+exits 0 and writes the exit status. The binary output is an EMPTY file then,
+because Bazel needs every declared output to exist. A compile that times out is
+different: the action fails (ruling R16), so Bazel does not cache it.
+"""
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+_COMPILER = "//src/compiler:goo"
+_ARCHIVE = "//src/runtime:goo_runtime_archive"
+
+def _build_impl(ctx):
+    bin = ctx.outputs.bin
+    cstderr = ctx.outputs.compile_stderr
+    cexit = ctx.outputs.compile_exit
+    args = ctx.actions.args()
+    args.add("--compiler", ctx.file.compiler)
+    args.add("--archive", ctx.file.archive)
+    args.add("--src", ctx.file.src)
+    args.add("--bin", bin)
+    args.add("--stderr", cstderr)
+    args.add("--exit", cexit)
+    args.add("--timeout", str(ctx.attr.compile_timeout))
+    if ctx.attr.gooflags:
+        args.add("--gooflags", " ".join(ctx.attr.gooflags))
+    ctx.actions.run(
+        executable = ctx.file._script,
+        arguments = [args],
+        inputs = depset(
+            [ctx.file.src, ctx.file.compiler, ctx.file.archive],
+            transitive = [ctx.attr._stdlib[DefaultInfo].files],
+        ),
+        outputs = [bin, cstderr, cexit],
+        env = {
+            # The compiler links with the host gcc, and gcc finds its LTO
+            # plugin relative to the path it was started by. Under
+            # --config=hermetic the default PATH reaches it as /bin/gcc, where
+            # the plugin is not found (measured 2026-12-01, the same rule as
+            # the corpus actions in goo_probe.bzl).
+            "PATH": "/usr/bin:/usr/local/bin",
+            # The leak report of a sanitized compiler is not a fixture
+            # verdict (.bazelrc sets the same for tests).
+            "ASAN_OPTIONS": "detect_leaks=0",
+        },
+        mnemonic = "GooFixtureBuild",
+        progress_message = "compiling fixture %s" % ctx.file.src.short_path,
+    )
+    return [DefaultInfo(files = depset([bin, cstderr, cexit]))]
+
+goo_fixture_build = rule(
+    implementation = _build_impl,
+    doc = "Compile and link one fixture. Outputs: NAME.bin, NAME.compile_stderr, NAME.compile_exit.",
+    attrs = {
+        "src": attr.label(allow_single_file = [".goo"], mandatory = True),
+        "gooflags": attr.string_list(),
+        # A hang guard, not a verdict. See the header.
+        "compile_timeout": attr.int(default = 120),
+        "compiler": attr.label(allow_single_file = True, default = _COMPILER),
+        "archive": attr.label(allow_single_file = True, default = _ARCHIVE),
+        "_stdlib": attr.label(default = "//goostd:files"),
+        "_script": attr.label(allow_single_file = True, default = "//tools:build_fixture.sh"),
+    },
+    outputs = {
+        "bin": "%{name}.bin",
+        "compile_stderr": "%{name}.compile_stderr",
+        "compile_exit": "%{name}.compile_exit",
+    },
+)
+
+# Bazel shell-tokenizes sh_test args, so a value with a space arrives as several
+# arguments. Every free-text value is single-quoted ('\'' escapes a quote).
+def _shq(v):
+    return "'" + v.replace("'", "'\\''") + "'"
+
+def goo_fixture_test(name, build, expected = None, exit_code = None,
+                     stdout_contains = None, stderr_contains = None,
+                     reject = False, run_args = None, timeout_s = 10,
+                     stderr_ignorecase = False, size = "small", tags = []):
+    """Check the result of a goo_fixture_build. The compiler is not in `data`.
+
+    `build` is the label of a goo_fixture_build. A test with no assertion is
+    refused: it would run the binary and report PASS while it checks nothing.
+    """
+    if reject:
+        if not stderr_contains:
+            fail("goo_fixture_test(%s): a reject test needs stderr_contains" % name)
+    elif expected == None and exit_code == None and not stdout_contains and not stderr_contains:
+        fail("goo_fixture_test(%s) asserts nothing" % name)
+
+    b = build
+    data = [b + ".bin", b + ".compile_stderr", b + ".compile_exit"]
+    args = [
+        "--bin", "$(rootpath %s.bin)" % b,
+        "--compile-stderr", "$(rootpath %s.compile_stderr)" % b,
+        "--compile-exit", "$(rootpath %s.compile_exit)" % b,
+        "--timeout", str(timeout_s),
+    ]
+    if expected:
+        args += ["--expected", "$(rootpath %s)" % expected]
+        data.append(expected)
+    if exit_code != None:
+        args += ["--exit", str(exit_code)]
+    if stdout_contains:
+        args += ["--stdout-contains", _shq(stdout_contains)]
+    if stderr_contains:
+        args += ["--stderr-contains", _shq(stderr_contains)]
+        if stderr_ignorecase:
+            args.append("--stderr-ignorecase")
+    if reject:
+        args.append("--reject")
+    if run_args:
+        args += ["--run-args", _shq(run_args)]
+
+    sh_test(
+        name = name,
+        srcs = ["//tools:run_fixture_test.sh"],
+        args = args,
+        data = data,
+        size = size,
+        # goo_fixture_test lets tools/fixture_split_cache_check.sh find every
+        # run test of the split.
+        tags = tags + ["goo_fixture_test"],
+    )
+
+def goo_fixture(name, src, expected = None, exit_code = None,
+                stdout_contains = None, stderr_contains = None, reject = False,
+                run_args = None, gooflags = [], compile_timeout = 120,
+                timeout_s = 10, stderr_ignorecase = False, size = "small", tags = []):
+    """goo_fixture_build NAME_build plus goo_fixture_test NAME, in one call."""
+    goo_fixture_build(
+        name = name + "_build",
+        src = src,
+        gooflags = gooflags,
+        compile_timeout = compile_timeout,
+        tags = ["manual"],
+    )
+    goo_fixture_test(
+        name = name,
+        build = ":" + name + "_build",
+        expected = expected,
+        exit_code = exit_code,
+        stdout_contains = stdout_contains,
+        stderr_contains = stderr_contains,
+        reject = reject,
+        run_args = run_args,
+        timeout_s = timeout_s,
+        stderr_ignorecase = stderr_ignorecase,
+        size = size,
+        tags = tags,
+    )
