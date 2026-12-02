@@ -115,7 +115,8 @@ jobs:
               *"release not found"*) ;;
               *) echo "::error::gh release view failed: $view"; exit 1 ;;
             esac
-            gh release create "$TAG" "$ASSET" --repo "$REPO" --target "$GITHUB_SHA" \
+            # A toolchain asset must never take the Latest mark from a Goo release.
+            gh release create "$TAG" "$ASSET" --prerelease --repo "$REPO" --target "$GITHUB_SHA" \
               --title "$TAG" \
               --notes "Trimmed LLVM archive (tools/llvm/README.md). txz_sha256: $TXZ_SHA256"
             echo "published $ASSET to $TAG"
