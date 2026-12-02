@@ -590,3 +590,185 @@ def generated_probes():
         src = "//tests/probes/src:typeswitch-reject-probe/ts_multidefault.goo",
         stderr_contains = "multiple defaults",
     )
+    native.test_suite(
+        name = "array_bounds_probe",
+        tests = [
+            ":array_bounds_probe__arb_oob",
+            ":array_bounds_probe__awb_oob",
+        ],
+    )
+    native.test_suite(
+        name = "bits_div_abort_probe",
+        tests = [
+            ":bits_div_abort_probe__div_dz",
+            ":bits_div_abort_probe__div_of",
+        ],
+    )
+    native.test_suite(
+        name = "bytesconv_reject_probe",
+        tests = [
+            ":bytesconv_reject_probe__bytesconv_reject",
+        ],
+    )
+    native.test_suite(
+        name = "call_arity_probe",
+        tests = [
+            ":call_arity_probe__ca_few",
+            ":call_arity_probe__ca_many",
+            ":call_arity_probe__ca_method",
+            ":call_arity_probe__ca_ok",
+        ],
+    )
+    native.test_suite(
+        name = "embed_dup_reject_probe",
+        tests = [
+            ":embed_dup_reject_probe__embed_dup_reject",
+        ],
+    )
+    native.test_suite(
+        name = "embed_enum_reject_probe",
+        tests = [
+            ":embed_enum_reject_probe__embed_enum_reject",
+        ],
+    )
+    native.test_suite(
+        name = "error_arity_probe",
+        tests = [
+            ":error_arity_probe__error_arity_intarg",
+            ":error_arity_probe__error_arity_noargs",
+        ],
+    )
+    native.test_suite(
+        name = "iface_recv_kind_probe",
+        tests = [
+            ":iface_recv_kind_probe__recvkind_direct",
+            ":iface_recv_kind_probe__recvkind_embed",
+            ":iface_recv_kind_probe__recvkind_ptr_ok",
+        ],
+    )
+    native.test_suite(
+        name = "map_addr_reject_probe",
+        tests = [
+            ":map_addr_reject_probe__map_addr_reject",
+            ":map_addr_reject_probe__map_array_reject",
+            ":map_addr_reject_probe__map_field_reject",
+        ],
+    )
+    native.test_suite(
+        name = "map_nilfunc_abort_probe",
+        tests = [
+            ":map_nilfunc_abort_probe__map_nilfunc_abort",
+        ],
+    )
+    native.test_suite(
+        name = "mapkey_reject_probe",
+        tests = [
+            ":mapkey_reject_probe__mapkey_float",
+            ":mapkey_reject_probe__mapkey_slice",
+            ":mapkey_reject_probe__mapkey_wrongindex",
+        ],
+    )
+    native.test_suite(
+        name = "named_return_reject_probe",
+        tests = [
+            ":named_return_reject_probe__nrr_aggr_ok",
+            ":named_return_reject_probe__nrr_named_ok",
+            ":named_return_reject_probe__nrr_unnamed",
+        ],
+    )
+    native.test_suite(
+        name = "panic_abort_probe",
+        tests = [
+            ":panic_abort_probe__panic_abort",
+        ],
+    )
+    native.test_suite(
+        name = "print_aggregate_probe",
+        tests = [
+            ":print_aggregate_probe__print_agg_erru",
+            ":print_aggregate_probe__print_agg_null",
+        ],
+    )
+    native.test_suite(
+        name = "ptr_recv_nonaddr_probe",
+        tests = [
+            ":ptr_recv_nonaddr_probe__ptr_recv_nonaddr",
+        ],
+    )
+    native.test_suite(
+        name = "return_mismatch_probe",
+        tests = [
+            ":return_mismatch_probe__rt_mm_float",
+            ":return_mismatch_probe__rt_mm_narrow",
+            ":return_mismatch_probe__rt_mm_ok",
+            ":return_mismatch_probe__rt_mm_str",
+            ":return_mismatch_probe__rt_mm_void",
+            ":return_mismatch_probe__rt_mm_width",
+        ],
+    )
+    native.test_suite(
+        name = "return_type_erru_probe",
+        tests = [
+            ":return_type_erru_probe__rt_erru_bad",
+            ":return_type_erru_probe__rt_erru_bare",
+            ":return_type_erru_probe__rt_erru_ok",
+            ":return_type_erru_probe__rt_erru_xfwd",
+        ],
+    )
+    native.test_suite(
+        name = "selectsend_reject_probe",
+        tests = [
+            ":selectsend_reject_probe__selectsend_reject",
+        ],
+    )
+    native.test_suite(
+        name = "slice_expr_bounds_probe",
+        tests = [
+            ":slice_expr_bounds_probe__sebp_highcap",
+            ":slice_expr_bounds_probe__sebp_lowhigh",
+            ":slice_expr_bounds_probe__sebp_neg",
+            ":slice_expr_bounds_probe__sebp_str",
+        ],
+    )
+    native.test_suite(
+        name = "slice_write_bounds_probe",
+        tests = [
+            ":slice_write_bounds_probe__swb_neg",
+            ":slice_write_bounds_probe__swb_oob",
+        ],
+    )
+    native.test_suite(
+        name = "strindex_reject_probe",
+        tests = [
+            ":strindex_reject_probe__strindex_reject",
+        ],
+    )
+    native.test_suite(
+        name = "string_bounds_probe",
+        tests = [
+            ":string_bounds_probe__sbp_oob",
+        ],
+    )
+    native.test_suite(
+        name = "try_nonerru_probe",
+        tests = [
+            ":try_nonerru_probe__try_crossval",
+            ":try_nonerru_probe__try_erru_ok",
+            ":try_nonerru_probe__try_nonerru_int",
+            ":try_nonerru_probe__try_nonerru_void",
+        ],
+    )
+    native.test_suite(
+        name = "typeassert_reject_probe",
+        tests = [
+            ":typeassert_reject_probe__ta_impossible",
+            ":typeassert_reject_probe__ta_noniface",
+        ],
+    )
+    native.test_suite(
+        name = "typeswitch_reject_probe",
+        tests = [
+            ":typeswitch_reject_probe__ts_dupcase",
+            ":typeswitch_reject_probe__ts_multidefault",
+        ],
+    )
