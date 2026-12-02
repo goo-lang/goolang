@@ -47,7 +47,7 @@ def _build_impl(ctx):
         executable = ctx.file._script,
         arguments = [args],
         inputs = depset(
-            [ctx.file.src, ctx.file.compiler, ctx.file.archive],
+            [ctx.file.src, ctx.file.compiler, ctx.file.archive] + ctx.files.inputs,
             transitive = [ctx.attr._stdlib[DefaultInfo].files],
         ),
         outputs = [bin, cstderr, cexit],
@@ -73,6 +73,12 @@ goo_fixture_build = rule(
     attrs = {
         "src": attr.label(allow_single_file = [".goo"], mandatory = True),
         "gooflags": attr.string_list(),
+        # Files the compiler reads next to the source: the package directory
+        # of an import "./x", for example. The compiler finds them relative to
+        # the source file, so the sandbox must hold them at the same paths. A
+        # fixture that lacks an entry here fails to compile, which shows as a
+        # red test and never as a skip.
+        "inputs": attr.label_list(allow_files = True),
         # A hang guard, not a verdict. See the header.
         "compile_timeout": attr.int(default = 120),
         "compiler": attr.label(allow_single_file = True, default = _COMPILER),
@@ -95,16 +101,26 @@ def _shq(v):
 def goo_fixture_test(name, build, expected = None, exit_code = None,
                      stdout_contains = None, stderr_contains = None,
                      reject = False, run_args = None, timeout_s = 30,
-                     stderr_ignorecase = False, size = "small", tags = []):
+                     stderr_ignorecase = False, size = "small", tags = [],
+                     exit_file = None, stderr_contains_file = None,
+                     env_file = None, env = None, visibility = None,
+                     ignore_trailing_newlines = False):
     """Check the result of a goo_fixture_build. The compiler is not in `data`.
 
     `build` is the label of a goo_fixture_build. A test with no assertion is
     refused: it would run the binary and report PASS while it checks nothing.
+
+    exit_file, stderr_contains_file and env_file name a sidecar that the test
+    READS AT RUN TIME (Starlark cannot read a file at load time). The caller
+    decides from a glob() whether the sidecar exists. `env` is a dict for the
+    test environment (the `env` attribute of the sh_test, never a global flag).
+    ignore_trailing_newlines gives the comparison of scripts/run_golden.sh (see
+    tools/run_fixture_test.sh).
     """
     if reject:
-        if not stderr_contains:
+        if not stderr_contains and not stderr_contains_file:
             fail("goo_fixture_test(%s): a reject test needs stderr_contains" % name)
-    elif expected == None and exit_code == None and not stdout_contains and not stderr_contains:
+    elif expected == None and exit_code == None and not exit_file and not stdout_contains and not stderr_contains and not stderr_contains_file:
         fail("goo_fixture_test(%s) asserts nothing" % name)
 
     b = build
@@ -126,6 +142,14 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
         args += ["--stderr-contains", _shq(stderr_contains)]
         if stderr_ignorecase:
             args.append("--stderr-ignorecase")
+    for flag, f in (("--exit-file", exit_file),
+                    ("--stderr-contains-file", stderr_contains_file),
+                    ("--env-file", env_file)):
+        if f:
+            args += [flag, "$(rootpath %s)" % f]
+            data.append(f)
+    if ignore_trailing_newlines:
+        args.append("--ignore-trailing-newlines")
     if reject:
         args.append("--reject")
     if run_args:
@@ -136,6 +160,8 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
         srcs = ["//tools:run_fixture_test.sh"],
         args = args,
         data = data,
+        env = env or {},
+        visibility = visibility,
         size = size,
         # goo_fixture_test lets tools/fixture_split_cache_check.sh find every
         # run test of the split.

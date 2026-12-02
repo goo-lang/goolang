@@ -1,3 +1,5 @@
+load("//tools:goo_fixture.bzl", "goo_fixture_build", "goo_fixture_test")
+
 # The golden fixtures, individually addressable so a probe target can take
 # just the one it needs as data rather than the whole 597-file corpus.
 exports_files(glob([
@@ -40,4 +42,129 @@ filegroup(
     name = "subpackages",
     srcs = glob(["*/**"]),
     visibility = ["//tests/probes:__pkg__"],
+)
+
+# ---------------------------------------------------------------------------
+# The whole golden corpus on the compile/run split (tools/goo_fixture.bzl).
+#
+# One case for each examples/<stem>.goo that has a sibling <stem>.expected.txt:
+# the exact rule of scripts/run_golden.sh. A fixture without the sibling is not
+# a golden fixture (not every example is one), and it stays out of the suite
+# without a word, as in the Make runner. The case list is the glob, so a
+# fixture leaves the suite only through a visible deletion.
+#
+# Three suites, two builds for each fixture:
+#   golden__<stem>         the -O0 build, run plainly
+#   golden_o2__<stem>      the -O2 build (gooflags), run plainly
+#   golden_poison__<stem>  the SAME -O0 build as golden__<stem>, run with
+#                          GOO_ARC_POISON=1 (poison is read when the program
+#                          runs, so no second compile is needed)
+# The sidecars (.exit, .stderr.txt, .env) are read by the run test at run time.
+# glob() only tells this file WHICH sidecars exist.
+# ---------------------------------------------------------------------------
+
+_GOLDEN_SRCS = glob(["*.goo"])
+_GOLDEN_EXPECTED = glob(["*.expected.txt"])
+_GOLDEN_STEMS = sorted([
+    s[:-len(".goo")]
+    for s in _GOLDEN_SRCS
+    if s[:-len(".goo")] + ".expected.txt" in _GOLDEN_EXPECTED
+])
+_GOLDEN_EXIT = glob(["*.exit"])
+_GOLDEN_STDERR = glob(["*.stderr.txt"])
+_GOLDEN_ENV = glob(["*.env"])
+
+# Packages that a fixture imports as "./name", and any other file that the
+# compiler reads next to the source. A fixture missing here fails to compile,
+# which is a red test.
+_GOLDEN_PKG_DIRS = {
+    "goopkg_probe": ["goopkg"],
+    "multifile_probe": ["multifile"],
+    "phase4_capstone_probe": ["p4pkg"],
+    "pkg_const_probe": ["constpkg"],
+    "pkg_shim_name_collision_probe": ["math"],
+    "pkg_shim_share_probe": ["shimshare"],
+    "sync_own_import_probe": ["syncimport"],
+}
+
+[
+    fail("examples golden: the key '%s' of _GOLDEN_PKG_DIRS is not a golden fixture" % k)
+    for k in _GOLDEN_PKG_DIRS
+    if k not in _GOLDEN_STEMS
+]
+
+[
+    fail("examples golden: no fixture found (a .goo with a sibling .expected.txt)")
+    for _ in [0]
+    if not _GOLDEN_STEMS
+]
+
+# The name of a target takes letters, digits and a few signs. A stem outside
+# that set would fail the analysis with a message that does not name the file.
+[
+    fail("examples golden: '%s' is not a legal target name" % stem)
+    for stem in _GOLDEN_STEMS
+    if not stem.replace("_", "").replace("-", "").replace(".", "").isalnum()
+]
+
+# Starlark cannot define a function in a BUILD file, so the lookups are
+# dicts, built once.
+_GOLDEN_PKG_FILES = {
+    stem: [f for d in dirs for f in glob([d + "/**"])]
+    for stem, dirs in _GOLDEN_PKG_DIRS.items()
+}
+_GOLDEN_EXIT_OF = {s: s + ".exit" for s in _GOLDEN_STEMS if s + ".exit" in _GOLDEN_EXIT}
+_GOLDEN_STDERR_OF = {s: s + ".stderr.txt" for s in _GOLDEN_STEMS if s + ".stderr.txt" in _GOLDEN_STDERR}
+_GOLDEN_ENV_OF = {s: s + ".env" for s in _GOLDEN_STEMS if s + ".env" in _GOLDEN_ENV}
+
+[goo_fixture_build(
+    name = "golden_build__" + stem,
+    src = stem + ".goo",
+    inputs = _GOLDEN_PKG_FILES.get(stem, []),
+    tags = ["manual"],
+) for stem in _GOLDEN_STEMS]
+
+[goo_fixture_build(
+    name = "golden_o2_build__" + stem,
+    src = stem + ".goo",
+    gooflags = ["-O2"],
+    inputs = _GOLDEN_PKG_FILES.get(stem, []),
+    tags = ["manual"],
+) for stem in _GOLDEN_STEMS]
+
+# The run limit is the 10 s of scripts/run_golden.sh (GOLDEN_TIMEOUT).
+[goo_fixture_test(
+    name = prefix + "__" + stem,
+    build = ":" + build + "__" + stem,
+    expected = stem + ".expected.txt",
+    exit_file = _GOLDEN_EXIT_OF.get(stem),
+    stderr_contains_file = _GOLDEN_STDERR_OF.get(stem),
+    env_file = _GOLDEN_ENV_OF.get(stem),
+    env = env,
+    # The comparison of run_golden.sh drops trailing newlines.
+    ignore_trailing_newlines = True,
+    timeout_s = 10,
+) for stem in _GOLDEN_STEMS for prefix, build, env in [
+    ("golden", "golden_build", {}),
+    ("golden_o2", "golden_o2_build", {}),
+    ("golden_poison", "golden_build", {"GOO_ARC_POISON": "1"}),
+]]
+
+test_suite(
+    name = "test_golden",
+    tests = [":golden__" + stem for stem in _GOLDEN_STEMS],
+)
+
+test_suite(
+    name = "test_golden_o2",
+    tests = [":golden_o2__" + stem for stem in _GOLDEN_STEMS],
+)
+
+# The positive control sits OUTSIDE examples/, so test_golden does not pick it
+# up. It proves that GOO_ARC_POISON reaches the binary: without it, a poison
+# suite that dropped the variable would pass every case and prove nothing.
+test_suite(
+    name = "test_golden_poison",
+    tests = [":golden_poison__" + stem for stem in _GOLDEN_STEMS] +
+            ["//tests/golden/poison_control:golden_poison__poison_control"],
 )

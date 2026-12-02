@@ -6,7 +6,14 @@
 #       [--expected FILE] [--exit N] [--stdout-contains S] [--stderr-contains S]
 #       [--stderr-ignorecase] [--reject] [--run-args 'A B'] [--timeout SECONDS]
 #       [--exit-file F] [--stderr-contains-file F] [--env-file F]
+#       [--ignore-trailing-newlines]
 #   run_fixture_test.sh --self-test
+#
+# --ignore-trailing-newlines compares stdout with --expected the way
+# scripts/run_golden.sh does, through $(cat ...), which drops every trailing
+# newline on both sides. Three golden fixtures (printf_probe, printf_pct_probe,
+# printf_v_probe) have an expected file with no final newline. Without the flag
+# the comparison is byte for byte.
 #
 # The three -file options read a sidecar of the golden corpus AT RUN TIME
 # (Starlark cannot read a file at load time), with the semantics of
@@ -89,6 +96,29 @@ if [ "${1:-}" = "--self-test" ]; then
     case_dir mismatch 'echo hi'; printf 'no\n' > "$d/exp"
     run_rft "$d" --expected "$d/exp"
     row "wrong stdout fails" 1 "output mismatch"
+
+    # --ignore-trailing-newlines: the Make runner compares $(cat out) with
+    # $(cat expected), which drops trailing newlines on both sides. Three
+    # golden fixtures have an expected file without the final newline.
+    case_dir nl_strict 'echo hi'; printf 'hi' > "$d/exp"
+    run_rft "$d" --expected "$d/exp"
+    row "trailing newline: the default compares every byte" 1 "output mismatch"
+
+    case_dir nl_loose 'echo hi'; printf 'hi' > "$d/exp"
+    run_rft "$d" --expected "$d/exp" --ignore-trailing-newlines
+    row "trailing newline: --ignore-trailing-newlines drops it" 0 "PASS"
+
+    case_dir nl_loose_many 'printf "hi\n\n\n"'; printf 'hi\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp" --ignore-trailing-newlines
+    row "trailing newline: several are dropped" 0 "PASS"
+
+    case_dir nl_loose_inner 'printf "a\n\nb\n"'; printf 'a\nb\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp" --ignore-trailing-newlines
+    row "trailing newline: an inner difference still fails" 1 "output mismatch"
+
+    case_dir nl_loose_space 'printf "hi \n"'; printf 'hi\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp" --ignore-trailing-newlines
+    row "trailing newline: a trailing space still fails" 1 "output mismatch"
 
     # --exit-file
     case_dir exit_ok 'echo hi; exit 7'; printf 'hi\n' > "$d/exp"; printf '7\n' > "$d/x"
@@ -189,7 +219,7 @@ if [ "${1:-}" = "--self-test" ]; then
 fi
 
 BIN=""; CERR=""; CEXIT=""; EXPECTED=""; WANT_RC=""; STDERR_HAS=""; STDOUT_HAS=""
-EXIT_FILE=""; STDERR_FILE=""; ENV_FILE=""
+EXIT_FILE=""; STDERR_FILE=""; ENV_FILE=""; LOOSE_NL=0
 # 30 s is a hang guard, not a verdict: the Make recipes of the family had no
 # timeout, so a fixture that runs for seconds under load must not turn red.
 TIMEOUT=30; REJECT=0; IGNORECASE=0; RUN_ARGS=""
@@ -206,6 +236,7 @@ while [ $# -gt 0 ]; do
         --stderr-ignorecase) IGNORECASE=1; shift ;;
         --reject)          REJECT=1; shift ;;
         --run-args)        RUN_ARGS="$2"; shift 2 ;;
+        --ignore-trailing-newlines) LOOSE_NL=1; shift ;;
         --exit-file)       EXIT_FILE="$2"; shift 2 ;;
         --stderr-contains-file) STDERR_FILE="$2"; shift 2 ;;
         --env-file)        ENV_FILE="$2"; shift 2 ;;
@@ -323,9 +354,16 @@ rc=$?
 
 if [ "$rc" -eq 124 ]; then echo "run_fixture_test: FAIL $name (timeout after ${TIMEOUT}s)"; exit 1; fi
 
-if [ -n "$EXPECTED" ] && ! diff -u "$EXPECTED" "$work/stdout" > "$work/diff"; then
-    echo "run_fixture_test: FAIL $name (output mismatch)"
-    head -20 "$work/diff"; exit 1
+if [ -n "$EXPECTED" ]; then
+    if [ "$LOOSE_NL" -eq 1 ]; then
+        diff -u <(printf '%s' "$(cat "$EXPECTED")") <(printf '%s' "$(cat "$work/stdout")") > "$work/diff"
+    else
+        diff -u "$EXPECTED" "$work/stdout" > "$work/diff"
+    fi
+    if [ $? -ne 0 ]; then
+        echo "run_fixture_test: FAIL $name (output mismatch)"
+        head -20 "$work/diff"; exit 1
+    fi
 fi
 want="${WANT_RC:-0}"
 if [ -n "$EXIT_FILE" ]; then
