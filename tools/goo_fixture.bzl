@@ -103,8 +103,7 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
                      reject = False, run_args = None, timeout_s = 30,
                      stderr_ignorecase = False, size = "small", tags = [],
                      exit_file = None, stderr_contains_file = None,
-                     env_file = None, env = None, visibility = None,
-                     ignore_trailing_newlines = False):
+                     env_file = None, env = None, visibility = None):
     """Check the result of a goo_fixture_build. The compiler is not in `data`.
 
     `build` is the label of a goo_fixture_build. A test with no assertion is
@@ -114,8 +113,6 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
     READS AT RUN TIME (Starlark cannot read a file at load time). The caller
     decides from a glob() whether the sidecar exists. `env` is a dict for the
     test environment (the `env` attribute of the sh_test, never a global flag).
-    ignore_trailing_newlines gives the comparison of scripts/run_golden.sh (see
-    tools/run_fixture_test.sh).
     """
     if reject:
         if not stderr_contains and not stderr_contains_file:
@@ -148,8 +145,6 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
         if f:
             args += [flag, "$(rootpath %s)" % f]
             data.append(f)
-    if ignore_trailing_newlines:
-        args.append("--ignore-trailing-newlines")
     if reject:
         args.append("--reject")
     if run_args:

@@ -141,8 +141,6 @@ _GOLDEN_ENV_OF = {s: s + ".env" for s in _GOLDEN_STEMS if s + ".env" in _GOLDEN_
     stderr_contains_file = _GOLDEN_STDERR_OF.get(stem),
     env_file = _GOLDEN_ENV_OF.get(stem),
     env = env,
-    # The comparison of run_golden.sh drops trailing newlines.
-    ignore_trailing_newlines = True,
     timeout_s = 10,
 ) for stem in _GOLDEN_STEMS for prefix, build, env in [
     ("golden", "golden_build", {}),
