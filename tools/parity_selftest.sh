@@ -65,7 +65,8 @@ fi
 # already mapped would make the delta 0 and the test would report lost teeth
 # when the truth is a bad fixture.
 report="$(parity_report)"
-if ! printf '%s\n' "$report" | grep -qx "  $GATE"; then
+# A here-string, for the SIGPIPE reason in tools/parity.sh's report().
+if ! grep -qx "  $GATE" <<< "$report"; then
     echo "parity_selftest: TOOL FAILURE $GATE is not currently unmapped; pick another"
     exit 2
 fi

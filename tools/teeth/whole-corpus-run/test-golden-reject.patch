@@ -1,0 +1,7 @@
+diff --git a/tests/golden/reject/addrlit-reject-probe.err.txt b/tests/golden/reject/addrlit-reject-probe.err.txt
+index b5d373de..e0852d87 100644
+--- a/tests/golden/reject/addrlit-reject-probe.err.txt
++++ b/tests/golden/reject/addrlit-reject-probe.err.txt
+@@ -1 +1 @@
+-address of a slice literal
++Xddress of a slice literal

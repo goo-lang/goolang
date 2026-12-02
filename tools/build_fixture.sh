@@ -14,7 +14,8 @@
 # Bazel requires every declared output to exist, so --bin is an EMPTY file when
 # the compile fails and no binary was written. A compiler that wrote a binary
 # and then failed leaves that binary in place: a reject test must be able to
-# see "emitted a binary despite the error".
+# see "emitted a binary despite the error". The second line of --exit,
+# "binary-written", says that the compiler wrote the file (even an empty one).
 #
 # A timeout is different. It is not a verdict about the fixture, it is a
 # compiler hang or a load spike, and a cached "timeout" result would stay red
@@ -63,6 +64,14 @@ if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
     exit 1
 fi
 
-[ -e "$BIN" ] || : > "$BIN"
-printf '%s\n' "$rc" > "$EXIT_FILE"
+# Bazel deletes the outputs before the action, so a file at --bin now was
+# written by the compiler. Record that, because the empty file made below
+# for a missing binary looks the same as an empty binary the compiler wrote.
+# Make's reject recipe tested "-e", and the run test needs the same fact.
+if [ -e "$BIN" ]; then
+    printf '%s\nbinary-written\n' "$rc" > "$EXIT_FILE"
+else
+    : > "$BIN"
+    printf '%s\n' "$rc" > "$EXIT_FILE"
+fi
 exit 0

@@ -94,7 +94,7 @@ Walkthrough:
 Wired as one new checker pass, `src/types/lane_ownership.c` /
 `include/lane_ownership.h`, called from `type_check_program` after all
 function bodies are checked. Each guarantee has a golden reject fixture
-under `tests/golden/reject/`, exercised by `make test-golden-reject`.
+under `tests/golden/reject/`, exercised by `bazel test //tests/golden/reject:test_golden_reject`.
 
 ### 1. `Partition` moves its argument (use-after-move)
 

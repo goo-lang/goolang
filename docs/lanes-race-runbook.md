@@ -57,7 +57,7 @@ runtime detection: `include/lane_ownership.h` / `src/types/lane_ownership.c`
 implement four proof obligations as a single per-function AST walk, wired
 from `type_check_program` after body-checking completes. Each obligation
 has a golden reject fixture under `tests/golden/reject/`, exercised by
-`make test-golden-reject` (81/0 in `verify-core`):
+`bazel test //tests/golden/reject:test_golden_reject` (81/0 in `verify-core`):
 
 | Obligation | Guarantee | Reject fixture |
 |---|---|---|

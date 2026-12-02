@@ -98,11 +98,16 @@ report() {
     targets="$(list_bazel_tests)" || return 2
     allowed="$(list_allowlisted)" || return 2
 
+    # Here-strings, not `printf "$list" | grep -q`: grep -q stops at the first
+    # match, and once the list is larger than a pipe buffer (64 KiB; the real
+    # target list passed that in PR #427) printf dies of SIGPIPE. Under
+    # pipefail that turns a FOUND gate into an unmapped one, and the count
+    # depends on scheduling. tools/parity_test.sh holds the regression row.
     while IFS= read -r gate; do
         [ -z "$gate" ] && continue
-        if printf '%s\n' "$targets" | grep -qx "$(gate_to_target "$gate")"; then
+        if grep -qx "$(gate_to_target "$gate")" <<< "$targets"; then
             mapped=$((mapped + 1))
-        elif printf '%s\n' "$allowed" | grep -qx "$gate"; then
+        elif grep -qx "$gate" <<< "$allowed"; then
             mapped=$((mapped + 1))
         else
             unmapped+=("$gate")
