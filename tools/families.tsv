@@ -162,6 +162,7 @@ link-flags-probe	script probe	-	-
 link-flags-selftest	self-test	//tests/probes:link_flags_selftest	tools/teeth/self-test/link-flags-selftest.patch
 link-libs-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 link-spaces-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+llvm-repack-selftest	self-test	//tests/probes:llvm_repack_selftest	tools/teeth/self-test/llvm-repack-selftest.patch
 local-escape-test	unit test binary	-	-
 loopcapture-reject-probe	fixture probe (example)	-	-
 lvalue-probe	fixture probe (golden)	-	-

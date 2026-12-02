@@ -179,6 +179,7 @@ exports_files([
     "bazel_local_test.sh",
     "probe_source_drift.sh",
     "families.tsv",
+    "llvm/repack.sh",
 ])
 
 # The one target of the Make gate host-fingerprint-selftest, which runs both
