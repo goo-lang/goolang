@@ -1,0 +1,10 @@
+diff --git a/examples/hexesc_probe.expected.txt b/examples/hexesc_probe.expected.txt
+index a268e1fb..923ca346 100644
+--- a/examples/hexesc_probe.expected.txt
++++ b/examples/hexesc_probe.expected.txt
+@@ -1,4 +1,4 @@
+-3
++X
+ 5
+ 65
+ 255

@@ -1,0 +1,10 @@
+diff --git a/examples/append_probe.expected.txt b/examples/append_probe.expected.txt
+index 90d96784..3fc207a8 100644
+--- a/examples/append_probe.expected.txt
++++ b/examples/append_probe.expected.txt
+@@ -1,4 +1,4 @@
+-PASS: len grows after append
++XASS: len grows after append
+ PASS: appended element readable
+ PASS: existing elements survive realloc
+ PASS: repeated appends grow length

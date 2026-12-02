@@ -1,0 +1,8 @@
+diff --git a/examples/pointer_write_probe.expected.txt b/examples/pointer_write_probe.expected.txt
+index 141f4a86..8e23145e 100644
+--- a/examples/pointer_write_probe.expected.txt
++++ b/examples/pointer_write_probe.expected.txt
+@@ -1,2 +1,2 @@
+-PASS: deref write visible through pointer and var
++XASS: deref write visible through pointer and var
+ PASS: second deref write

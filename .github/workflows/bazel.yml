@@ -198,6 +198,16 @@ jobs:
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/family_parity.sh 'whole-corpus run' --bazel-only
 
+      # The red controls of the golden fixture family
+      # (tools/teeth/fixture-probe-golden, made by
+      # tools/gen_fixture_golden_teeth.sh). One byte of each gate's expected
+      # file changes, and only that gate may turn red.
+      - name: family_parity fixture probe (golden) (Bazel only)
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh 'fixture probe (golden)' --bazel-only
+
       # Two self-test gates that once skipped without valgrind run as Bazel
       # targets now. With valgrind off the test PATH, each must FAIL, and the
       # control with valgrind on the PATH must pass.

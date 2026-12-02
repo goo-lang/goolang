@@ -1,0 +1,8 @@
+diff --git a/examples/lvalue_probe.expected.txt b/examples/lvalue_probe.expected.txt
+index 9d2129e6..2f09f4d4 100644
+--- a/examples/lvalue_probe.expected.txt
++++ b/examples/lvalue_probe.expected.txt
+@@ -1,2 +1,2 @@
+-PASS: struct field assignment
++XASS: struct field assignment
+ PASS: slice element assignment

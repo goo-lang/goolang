@@ -1,0 +1,7 @@
+diff --git a/examples/escape_range_probe.expected.txt b/examples/escape_range_probe.expected.txt
+index 60d3b2f4..04448a21 100644
+--- a/examples/escape_range_probe.expected.txt
++++ b/examples/escape_range_probe.expected.txt
+@@ -1 +1 @@
+-15
++X5
