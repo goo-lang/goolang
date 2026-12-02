@@ -4530,7 +4530,7 @@ vendor-drift-probe:
 #
 # clang is pinned for the same reason the ASan target above pins it (this box's
 # gcc sanitizer runtime is unusable). Skips LOUDLY if clang is absent, in the
-# manner of arena-valgrind-probe — a silent skip reads as a pass in a log.
+# manner of scripts/arena_valgrind_probe.sh — a silent skip reads as a pass in a log.
 #
 # goo_os_posix.c (deterministic-simulation task 1): platform.c and sync.c no
 # longer define goo_mutex_*/goo_cond_*/goo_thread_*/goo_platform_time_ns —

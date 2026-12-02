@@ -166,8 +166,8 @@ goo_valgrind_probe(
 )
 
 # The text below came from the Make recipe of this gate, deleted in Task 7.
-# KNOWN-RED, AND IN NO GATE ON PURPOSE — the SECOND one, and the same rule
-# applies: not in VERIFY_ALL_DEPS, and not to be added while it fails.
+# The recipe once called this gate KNOWN-RED and in no gate. That was stale:
+# the gate passed, was in VERIFY_ALL_DEPS, and is now in //:verify_core.
 #
 # A reassigned local drops its previous value and nothing frees it — 80,000
 # bytes of bench/daemon/daemon.goo. The script's header carries the five-step

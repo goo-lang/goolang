@@ -48,6 +48,12 @@ def goo_valgrind_probe(name, script, fixtures = {}, prebuilt = {}, data = [],
     """
     test_data = list(data)
     test_env = {"GOO_PROBE_NO_SKIP": "1"}
+
+    # A key in both dicts would build one binary and test the other: the
+    # fixtures loop below overwrites the prebuilt entry without a word.
+    for key in fixtures:
+        if key in prebuilt:
+            fail("goo_valgrind_probe(%s): key '%s' is in both fixtures and prebuilt" % (name, key))
     for key, spec in fixtures.items():
         src, mode, flags = spec
         if mode not in _MODE_ENV:

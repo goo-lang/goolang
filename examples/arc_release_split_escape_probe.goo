@@ -31,7 +31,7 @@
 //      call result, and returning `out` marks it.
 //
 // Mutating (1) to `else if (is_append)` still yields NO release site for
-// `fields`, and `make arc-release-probe` still PASSES. So this probe pins the
+// `fields`, and `bazel test //tests/probes:arc_release_probe` still PASSES. So this probe pins the
 // property but has NOT been shown to have teeth against a single-point defect.
 //
 // The path is REACHABLE, not dead code, which is the part that could be
