@@ -7,10 +7,11 @@ Regenerate with:
 tests/probes/targets_current.sh gates that this file is current.
 """
 
+load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """91 probes generated from the Makefile."""
+    """103 probes generated from the Makefile."""
     goo_reject_probe(
         name = "baremod_reject_probe",
         src = "//examples:baremod_reject.goo",
@@ -140,6 +141,11 @@ def generated_probes():
         stderr_contains = "cannot use string as int",
         stderr_ignorecase = True,
     )
+    goo_fixture(
+        name = "call_argtype_probe__cat_ok",
+        src = "//tests/probes/src:call-argtype-probe/cat_ok.goo",
+        accept = True,
+    )
     goo_reject_probe(
         name = "call_argtype_probe__cat_str",
         src = "//tests/probes/src:call-argtype-probe/cat_str.goo",
@@ -163,6 +169,11 @@ def generated_probes():
         src = "//tests/probes/src:call-arity-probe/ca_method.goo",
         stderr_contains = "wrong number of arguments",
         stderr_ignorecase = True,
+    )
+    goo_fixture(
+        name = "call_arity_probe__ca_ok",
+        src = "//tests/probes/src:call-arity-probe/ca_ok.goo",
+        accept = True,
     )
     goo_reject_probe(
         name = "composite_literal_reject_probe__clr_map_val",
@@ -219,6 +230,16 @@ def generated_probes():
         src = "//tests/probes/src:error-arity-probe/error_arity_noargs.goo",
         stderr_contains = "error expects exactly one string argument",
         stderr_ignorecase = True,
+    )
+    goo_fixture(
+        name = "erru_catch_type_reject_probe__catch_type_ok",
+        src = "//tests/probes/src:erru-catch-type-reject-probe/catch_type_ok.goo",
+        accept = True,
+    )
+    goo_fixture(
+        name = "erru_catch_type_reject_probe__catch_type_void",
+        src = "//tests/probes/src:erru-catch-type-reject-probe/catch_type_void.goo",
+        accept = True,
     )
     goo_reject_probe(
         name = "floatint_reject_probe__fi_assign",
@@ -277,11 +298,21 @@ def generated_probes():
         stderr_contains = "does not implement",
         stderr_ignorecase = True,
     )
+    goo_fixture(
+        name = "iface_recv_kind_probe__recvkind_ptr_ok",
+        src = "//tests/probes/src:iface-recv-kind-probe/recvkind_ptr_ok.goo",
+        accept = True,
+    )
     goo_reject_probe(
         name = "iface_satisfaction_probe__iface_missing",
         src = "//tests/probes/src:iface-satisfaction-probe/iface_missing.goo",
         stderr_contains = "does not implement",
         stderr_ignorecase = True,
+    )
+    goo_fixture(
+        name = "iface_satisfaction_probe__iface_ok",
+        src = "//tests/probes/src:iface-satisfaction-probe/iface_ok.goo",
+        accept = True,
     )
     goo_reject_probe(
         name = "iface_satisfaction_probe__iface_unknownm",
@@ -330,6 +361,16 @@ def generated_probes():
         name = "mapkey_reject_probe__mapkey_wrongindex",
         src = "//tests/probes/src:mapkey-reject-probe/mapkey_wrongindex.goo",
         stderr_contains = "Map key type mismatch",
+    )
+    goo_fixture(
+        name = "named_return_reject_probe__nrr_aggr_ok",
+        src = "//tests/probes/src:named-return-reject-probe/nrr_aggr_ok.goo",
+        accept = True,
+    )
+    goo_fixture(
+        name = "named_return_reject_probe__nrr_named_ok",
+        src = "//tests/probes/src:named-return-reject-probe/nrr_named_ok.goo",
+        accept = True,
     )
     goo_reject_probe(
         name = "named_return_reject_probe__nrr_unnamed",
@@ -386,6 +427,11 @@ def generated_probes():
         stderr_contains = "overflows",
         stderr_ignorecase = True,
     )
+    goo_fixture(
+        name = "return_mismatch_probe__rt_mm_ok",
+        src = "//tests/probes/src:return-mismatch-probe/rt_mm_ok.goo",
+        accept = True,
+    )
     goo_reject_probe(
         name = "return_mismatch_probe__rt_mm_str",
         src = "//tests/probes/src:return-mismatch-probe/rt_mm_str.goo",
@@ -415,6 +461,11 @@ def generated_probes():
         src = "//tests/probes/src:return-type-erru-probe/rt_erru_bare.goo",
         stderr_contains = "return type mismatch",
         stderr_ignorecase = True,
+    )
+    goo_fixture(
+        name = "return_type_erru_probe__rt_erru_ok",
+        src = "//tests/probes/src:return-type-erru-probe/rt_erru_ok.goo",
+        accept = True,
     )
     goo_reject_probe(
         name = "return_type_erru_probe__rt_erru_xfwd",
@@ -496,6 +547,16 @@ def generated_probes():
         name = "struct_map_key_reject_probe__struct_mapkey_array",
         src = "//tests/probes/src:struct-map-key-reject-probe/struct_mapkey_array.goo",
         stderr_contains = "not yet supported in v1",
+    )
+    goo_fixture(
+        name = "try_nonerru_probe__try_crossval",
+        src = "//tests/probes/src:try-nonerru-probe/try_crossval.goo",
+        accept = True,
+    )
+    goo_fixture(
+        name = "try_nonerru_probe__try_erru_ok",
+        src = "//tests/probes/src:try-nonerru-probe/try_erru_ok.goo",
+        accept = True,
     )
     goo_reject_probe(
         name = "try_nonerru_probe__try_nonerru_int",

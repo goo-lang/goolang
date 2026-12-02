@@ -169,6 +169,45 @@ def _diagnostics(lines, stem):
 REGEX_META = re.compile(r"[\\\[\](){}*+?|^$]")
 
 
+def _accept_line_re(stem):
+    """The ONE compile line an accept target may stand for, matched in full.
+
+    An accept test (run_fixture_test.sh --accept) holds: the compile exits 0, a
+    binary is written, and stderr has no LLVM verifier noise. So the line may
+    carry the verifier guard and nothing else. Any other check on the line --
+    a `syntax error` grep, an -o path the gate is about -- is an assertion the
+    target would drop, and a weaker target is a green one.
+    """
+    s = re.escape(stem)
+    fail = r'then echo "[^"]*"; cat build/%s\.err; exit 1; fi' % s
+    return re.compile(
+        r'@"\$\(COMPILER\)" build/%s\.goo -o build/%s\.out 2>build/%s\.err; '
+        r'rc=\$\$\?; if \[ \$\$rc -ne 0 \]; %s'
+        r'(; if grep -qiE "Module verification failed\|LLVM ERROR" build/%s\.err; %s)?;?'
+        % (s, s, s, fail, s, fail))
+
+
+def _accept_source(gate, lls, stem, comps, name):
+    """Return (target, None) or (None, reason) for a source that is never run."""
+    if not any(re.search(r"rc -ne 0", l) for l in comps):
+        return None, "found 0 expected exit codes, need exactly one"
+    if len(comps) != 1:
+        return None, "compile-only source with %d compile lines" % len(comps)
+    line = re.sub(r"\s+", " ", comps[0]).strip()
+    if not _accept_line_re(stem).fullmatch(line):
+        return None, "compile-only check asserts more than an accept test holds"
+    # The line that writes the source, and comments, are not assertions.
+    others = [l for l in lls
+              if re.search(r"build/%s\b" % re.escape(stem), l)
+              and l is not comps[0]
+              and not re.search(r"> *build/%s\.goo" % re.escape(stem), l)
+              and not l.strip().startswith("@#")]
+    if others:
+        return None, "compile-only source named on %d more recipe lines" % len(others)
+    return {"printf": True, "accept": True, "name": name, "gate": gate,
+            "stem": stem}, None
+
+
 def parse_printf_source(gate, lls, stem):
     """Return (target_dict, None) or (None, reason) for ONE extracted source."""
     runs = [l for l in lls if re.search(r"\./build/%s\b" % re.escape(stem), l)]
@@ -200,6 +239,11 @@ def parse_printf_source(gate, lls, stem):
             return None, "diagnostic is a regex, not a fixed string"
         return {"printf": True, "name": name, "gate": gate, "stem": stem,
                 "reject": True, "stderr": msgs[0], "nocase": nocase}, None
+
+    # A compile-only source: the recipe compiles it, asserts the compile
+    # succeeded, and never runs it -- the accept side of a reject probe.
+    if not runs:
+        return _accept_source(gate, lls, stem, comps, name)
 
     codes = sorted(set(re.findall(r"rc -ne (\d+)", " ".join(runs))))
     if len(codes) != 1:
@@ -265,6 +309,7 @@ def main():
     print("tests/probes/targets_current.sh gates that this file is current.")
     print('"""')
     print("")
+    print('load("//tools:goo_fixture.bzl", "goo_fixture")')
     print('load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", '
           '"goo_reject_probe")')
     print("")
@@ -273,6 +318,15 @@ def main():
     for t in targets:
         if t.get("printf"):
             label = '"//tests/probes/src:%s/%s.goo"' % (t["gate"], t["stem"])
+            if t.get("accept"):
+                # On the compile/run split: the test reads the cached compile
+                # result and does not list the compiler.
+                print("    goo_fixture(")
+                print('        name = "%s",' % t["name"])
+                print("        src = %s," % label)
+                print("        accept = True,")
+                print("    )")
+                continue
             if t["reject"]:
                 print("    goo_reject_probe(")
                 print('        name = "%s",' % t["name"])
