@@ -1165,3 +1165,13 @@ test_suite(
     name = "asi_gocompat_probe",
     tests = [":asi_gocompat_probe__" + stem for stem in _ASI_GOCOMPAT],
 )
+
+# The trimmed LLVM archive tool. The self-test builds a tiny fake upstream
+# archive and a fake MODULE.bazel pin, so it needs no LLVM and no download.
+goo_script_probe(
+    name = "llvm_repack_selftest",
+    size = "small",
+    script = "//tools:llvm/repack.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)

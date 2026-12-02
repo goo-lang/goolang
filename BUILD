@@ -155,6 +155,7 @@ test_suite(
         "//tests/probes:hexesc_probe",
         "//tests/probes:int64_probe",
         "//tests/probes:link_flags_selftest",
+        "//tests/probes:llvm_repack_selftest",
         "//tests/probes:lvalue_probe",
         "//tests/probes:m10_probe",
         "//tests/probes:map_probe",
