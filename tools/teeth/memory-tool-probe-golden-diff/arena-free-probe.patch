@@ -1,0 +1,6 @@
+--- a/examples/arena_reclaim_probe.expected.txt
++++ b/examples/arena_reclaim_probe.expected.txt
+@@ -1,2 +1,3 @@
+ 42
+ after
++unexpected line

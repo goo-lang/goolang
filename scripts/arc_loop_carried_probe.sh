@@ -39,7 +39,7 @@ self_test() {
     # run_child OFF_PROGRAM ON_PROGRAM: this script on a prebuilt pair.
     run_child() {
         fake_build "$w/off" "$w/$1"; fake_build "$w/on" "$w/$2"
-        env VG_SELFTEST_CHILD=1 "PREBUILT_arc_lc_off=$w/off.bin" "PREBUILT_arc_lc_on=$w/on.bin" \
+        env "PREBUILT_arc_lc_off=$w/off.bin" "PREBUILT_arc_lc_on=$w/on.bin" \
             TEST_TMPDIR="$w" bash "$0" > "$w/out" 2>&1
     }
     run_child leaky good || { echo "$me: FAIL (a leaking control and a clean build reported as failure)"; cat "$w/out"; return 1; }
@@ -49,9 +49,12 @@ self_test() {
     echo "$me: PASS"
 }
 
-if [ -z "${VG_SELFTEST_CHILD:-}" ]; then
+# The self-test runs ONLY when asked (`--self-test`): its own Bazel target runs
+# it, so a gate run does not pay for it. The children that it starts
+# run the assertions below.
+if [ "${1:-}" = "--self-test" ]; then
     self_test || exit 1
-    [ "${1:-}" = "--self-test" ] && exit 0
+    exit 0
 fi
 echo "=== arc-loop-carried-probe: iteration-end release + the carried store ==="
 fail=0; \

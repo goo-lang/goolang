@@ -50,7 +50,7 @@ self_test() {
             fake_build "$w/$k" "$w/$prog"
             args+=("PREBUILT_$k=$w/$k.bin")
         done
-        env VG_SELFTEST_CHILD=1 "${args[@]}" TEST_TMPDIR="$w" bash "$0" > "$w/out" 2>&1
+        env "${args[@]}" TEST_TMPDIR="$w" bash "$0" > "$w/out" 2>&1
     }
     run_child none good || { echo "$me: FAIL (a clean set of builds reported as failure)"; cat "$w/out"; return 1; }
     run_child arc_on bad && { echo "$me: FAIL (an invalid read in a release build reported as pass)"; return 1; }
@@ -60,9 +60,12 @@ self_test() {
     echo "$me: PASS"
 }
 
-if [ -z "${VG_SELFTEST_CHILD:-}" ]; then
+# The self-test runs ONLY when asked (`--self-test`): its own Bazel target runs
+# it, so a gate run does not pay for it. The children that it starts
+# run the assertions below.
+if [ "${1:-}" = "--self-test" ]; then
     self_test || exit 1
-    [ "${1:-}" = "--self-test" ] && exit 0
+    exit 0
 fi
 echo "=== arc-release-probe: T4 release emission (valgrind, differential) ==="
 fail=0; \

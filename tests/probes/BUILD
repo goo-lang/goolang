@@ -261,6 +261,31 @@ goo_valgrind_probe(
     env = {"ARENA_FREE_PROBE_NAMES": " ".join(_ARENA_FREE_PROBE_NAMES)},
 )
 
+# The --self-test of the three scripts that 7A moved out of the Makefile. Each
+# runs the script on C programs with a known result (a clean one, a leaking
+# one, a use-after-free one), so the gate runs themselves carry no self-test
+# (ruling R45). They build C with the host CC_PROBE and run valgrind, never the
+# Goo compiler.
+[
+    goo_script_probe(
+        name = "%s_selftest" % gate,
+        # arc_release builds and runs 6 children: 40 s, over the 60 s of small
+        # when the machine is busy.
+        size = "medium",
+        script = "//:scripts/%s_probe.sh" % gate,
+        args = ["--self-test"],
+        data = ["//:scripts/prebuilt_fixture.sh"],
+        needs_compiler = False,
+        needs_cc = True,
+        tags = ["nosan", "cpu:2", "requires-valgrind"],
+    )
+    for gate in [
+        "arc_loop_carried",
+        "arc_release",
+        "arena_valgrind",
+    ]
+]
+
 # arena-free-probe: the same 17 binaries, run plainly and diffed against
 # examples/<name>.expected.txt. That IS a golden test, so the gate is the
 # members of test_golden that carry these names. The Make recipe ignored the

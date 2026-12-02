@@ -40,13 +40,13 @@ self_test() {
     fake_build "$w/good" "$w/good"; fake_build "$w/bad" "$w/bad"
     fake_build "$w/failed" "$w/good"; printf '1\n' > "$w/failed.compile_exit"
     run_child() {  # run_child NAME: the script on the prebuilt fixture NAME
-        env VG_SELFTEST_CHILD=1 ARENA_FREE_PROBE_NAMES="$1" "PREBUILT_$1=$w/$1.bin" \
+        env ARENA_FREE_PROBE_NAMES="$1" "PREBUILT_$1=$w/$1.bin" \
             TEST_TMPDIR="$w" bash "$0" > "$w/$1.out" 2>&1
     }
     run_child good || { echo "$me: FAIL (a clean program reported as failure)"; cat "$w/good.out"; return 1; }
     run_child bad && { echo "$me: FAIL (a use-after-free program reported as pass)"; return 1; }
     run_child failed && { echo "$me: FAIL (a failed compile reported as pass)"; return 1; }
-    ARENA_FREE_PROBE_NAMES=good env VG_SELFTEST_CHILD=1 "PREBUILT_DIR=$w/none" TEST_TMPDIR="$w" \
+    ARENA_FREE_PROBE_NAMES=good env "PREBUILT_DIR=$w/none" TEST_TMPDIR="$w" \
         bash "$0" > "$w/dir.out" 2>&1 && { echo "$me: FAIL (a missing prebuilt binary reported as pass)"; return 1; }
     echo "$me: PASS"
 }
@@ -65,9 +65,12 @@ if ! command -v valgrind > /dev/null 2>&1; then
     exit 0
 fi
 
-if [ -z "${VG_SELFTEST_CHILD:-}" ]; then
+# The self-test runs ONLY when asked (`--self-test`): its own Bazel target runs
+# it, so a gate run does not pay for it. The children that it starts
+# run the assertions below.
+if [ "${1:-}" = "--self-test" ]; then
     self_test || exit 1
-    [ "${1:-}" = "--self-test" ] && exit 0
+    exit 0
 fi
 
 echo "=== arena-valgrind-probe: Task 6 UAF/double-free gate (valgrind) ==="
