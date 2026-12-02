@@ -180,6 +180,8 @@ exports_files([
     "probe_source_drift.sh",
     "families.tsv",
     "llvm/repack.sh",
+    "llvm/upstream.txt",
+    "llvm/expected.sha256",
 ])
 
 # The one target of the Make gate host-fingerprint-selftest, which runs both
