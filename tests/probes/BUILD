@@ -1117,23 +1117,37 @@ goo_fixture(
     run_args = "alpha beta",
 )
 
-# asi-gocompat-probe: eleven cases, each a source and an expected output that
-# the recipe writes with printf. They are committed here, extracted by running
-# the printf lines of the recipe (the Make recipe stays until the family PR
-# deletes it). Each case is its own fixture, so a compiler edit re-runs only
-# the cases whose binary changed. The suite is the gate.
-_ASI_GOCOMPAT = [
-    "barejump",
-    "commentasi",
-    "dotcont",
-    "embed",
-    "ifacespec",
-    "nosemi",
-    "ptrderef",
-    "rawstr",
-    "recv",
-    "recvafterbrace",
-    "trailop",
+# asi-gocompat-probe: one case for each committed source
+# asi_gocompat/gc_<case>.goo, with its expected output in
+# asi_gocompat/gc_<case>.expected.txt (the sources were extracted from the
+# printf lines of the deleted Make recipe). The case list is the glob, so
+# removing a source shrinks the suite only through a visible diff of that
+# source, never through a forgotten line in this file. A source with no
+# expected file, or an expected file with no source, stops the analysis. Each
+# case is its own fixture, so a compiler edit re-runs only the cases whose
+# binary changed. The suite is the gate.
+_ASI_PREFIX = "asi_gocompat/gc_"
+_ASI_SRCS = glob([_ASI_PREFIX + "*.goo"])
+_ASI_EXPECTED = glob([_ASI_PREFIX + "*.expected.txt"])
+_ASI_GOCOMPAT = sorted([s[len(_ASI_PREFIX):-len(".goo")] for s in _ASI_SRCS])
+_ASI_EXPECTED_STEMS = sorted([e[len(_ASI_PREFIX):-len(".expected.txt")] for e in _ASI_EXPECTED])
+
+[
+    fail("asi_gocompat: the source gc_%s.goo has no gc_%s.expected.txt" % (stem, stem))
+    for stem in _ASI_GOCOMPAT
+    if stem not in _ASI_EXPECTED_STEMS
+]
+
+[
+    fail("asi_gocompat: gc_%s.expected.txt has no gc_%s.goo" % (stem, stem))
+    for stem in _ASI_EXPECTED_STEMS
+    if stem not in _ASI_GOCOMPAT
+]
+
+[
+    fail("asi_gocompat: no case source found under tests/probes/asi_gocompat")
+    for _ in [0]
+    if not _ASI_GOCOMPAT
 ]
 
 [goo_fixture(
