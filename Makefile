@@ -4697,7 +4697,9 @@ readline-probe: $(COMPILER) $(RUNTIME_LIB)
 # compiler build needed (unlike most probes above). Supersedes the narrower
 # `smoke-stdlib` (4 symbols, M7-era) as the authoritative stdlib coverage
 # gate. `smoke-stdlib` is the Bazel test //tests/probes:smoke_stdlib now (its
-# Make recipe is deleted); a coord milestone may still name the old recipe.
+# Make recipe is deleted). The coord milestone M7-stdlib-expansion names no
+# command (.coord/seed.json); `coord milestone-status` reads task status and
+# lessons only, so the deletion breaks no milestone.
 stdlib-smoke-coverage:
 	@bash scripts/check_stdlib_coverage.sh
 
