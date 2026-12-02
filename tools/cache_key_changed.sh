@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cache_key_changed.sh BASE_REV [--workflow FILE]
+# cache_key_changed.sh BASE_REV [--workflow FILE]   (FILE: the action file by default)
 # cache_key_changed.sh --check-workflows [DIR]
 # cache_key_changed.sh --self-test
 #
@@ -15,21 +15,26 @@
 # proof when a key file changed.
 #
 # The key files are read from the `repository-cache:` list of the setup-bazel
-# step in the workflow, so that list stays the only source: a file added to
+# step in the composite action, so that list stays the only source: a file added to
 # the key is a file this script checks, with no second list to drift.
 #
-# --check-workflows guards the other half. Every setup-bazel step carries
-# `cache-version: 1-${{ hashFiles(<the repository-cache list>) }}`, so the
-# restore prefix of setup-bazel holds the pin hash and its prefix fallback can
+# --check-workflows guards the other half. The one setup-bazel step lives in
+# the composite action .github/actions/setup-bazel-cached/action.yml, and its
+# `cache-version: 1-${{ hashFiles(<the repository-cache list>) }}` puts the
+# pin hash into the restore prefix of setup-bazel, so its prefix fallback can
 # only match a cache with the same pins (bazel.yml explains the 2026-12-02
-# defect). If the two lists drift apart, the fallback returns in silence. This
-# mode fails on any step whose two lists differ, and on a count of zero steps.
-# A step is found by a `- uses: bazel-contrib/setup-bazel@` line. A separate
-# count of every `uses: bazel-contrib/setup-bazel@` line must equal the number
-# of steps found, so a step written in another form fails the check.
+# defect). If the two lists drift apart, the fallback returns in silence. The
+# mode fails when:
+#   - a workflow file uses bazel-contrib/setup-bazel directly (that step
+#     would bypass the key);
+#   - the action file does not hold exactly one setup-bazel step, or its two
+#     lists differ;
+#   - no workflow uses the composite action (a count of zero is not a pass).
+# DIR is the workflows directory. The action file is
+# DIR/../actions/setup-bazel-cached/action.yml.
 #
-# The default mode also reports a change of the `cache-version:` lines of the
-# workflow: that is a new key too, with no key file changed.
+# The default mode also reports a change of the `cache-version:` line of the
+# action file: that is a new key too, with no key file changed.
 set -uo pipefail
 
 # key_files WORKFLOW: the `- path` lines of the first `repository-cache: |`
@@ -77,17 +82,12 @@ check() {  # BASE WORKFLOW
     return 1
 }
 
-# check_workflows [DIR]: exit 0 when every setup-bazel step in DIR/*.yml has a
-# cache-version whose hashFiles() arguments equal its repository-cache list,
-# in the same order. Exit 1 on a disagreement or on zero steps, 2 on an error.
-check_workflows() {
-    local dir="${1:-.github/workflows}" f out rc steps=0 bad=0 n
-    [ -d "$dir" ] || { echo "cache_key_changed: no directory $dir" >&2; return 2; }
-    local -a files=()
-    for f in "$dir"/*.yml; do [ -e "$f" ] && files+=("$f"); done
-    [ "${#files[@]}" -gt 0 ] || { echo "cache_key_changed: no workflow files in $dir" >&2; return 2; }
-    for f in "${files[@]}"; do
-        out="$(awk '
+# parse_steps FILE: print one `BAD file:line: why` line for each setup-bazel
+# step whose hashFiles() arguments differ from its repository-cache list (in
+# order) or that has no cache-version, then `STEPS n`. A step is found by a
+# `- uses: bazel-contrib/setup-bazel@` line.
+parse_steps() {
+    awk '
             function strip(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); gsub(/^["\x27]|["\x27]$/, "", s); return s }
             function finish(   msg) {
                 if (!inst) return
@@ -123,33 +123,63 @@ check_workflows() {
                 }
             }
             END { finish(); print "STEPS " steps + 0 }
-        ' "$f")" || { echo "cache_key_changed: awk failed on $f" >&2; return 2; }
-        n="$(sed -n 's/^STEPS //p' <<<"$out")"
-        steps=$((steps + n))
-        if grep -q '^BAD ' <<<"$out"; then
-            grep '^BAD ' <<<"$out" | sed 's/^BAD /cache_key_changed: /'
-            bad=$((bad + $(grep -c '^BAD ' <<<"$out")))
+        ' "$1"
+}
+
+# check_workflows [DIR]: see the header. Exit 0 when sound, 1 on a finding,
+# 2 on an error.
+check_workflows() {
+    local dir="${1:-.github/workflows}" act f out n bad=0 uses
+    [ -d "$dir" ] || { echo "cache_key_changed: no directory $dir" >&2; return 2; }
+    act="$dir/../actions/setup-bazel-cached/action.yml"
+    [ -r "$act" ] || { echo "cache_key_changed: cannot read $act" >&2; return 2; }
+    local -a files=()
+    for f in "$dir"/*.yml "$dir"/*.yaml; do [ -e "$f" ] && files+=("$f"); done
+    [ "${#files[@]}" -gt 0 ] || { echo "cache_key_changed: no workflow files in $dir" >&2; return 2; }
+
+    # (a) no workflow bypasses the action.
+    for f in "${files[@]}"; do
+        if grep -qE 'uses:[[:space:]]*bazel-contrib/setup-bazel@' "$f"; then
+            echo "cache_key_changed: $f: uses bazel-contrib/setup-bazel directly; use ./.github/actions/setup-bazel-cached"
+            bad=$((bad + 1))
         fi
     done
-    # The parser finds a step only by a "- uses:" line. Count every `uses:`
-    # line of the action as well, so a step in another form ("- name:" first)
-    # fails here instead of escaping the check.
-    local uses
-    uses="$({ grep -hcE 'uses:[[:space:]]*bazel-contrib/setup-bazel@' "${files[@]}" || [ $? -eq 1 ]; } | awk '{ n += $1 } END { print n + 0 }')" \
-        || { echo "cache_key_changed: could not count the uses: lines in $dir" >&2; return 2; }
-    if [ "$uses" -ne "$steps" ]; then
-        echo "cache_key_changed: $uses setup-bazel uses: lines but $steps parsed step(s); write each step as '- uses: bazel-contrib/setup-bazel@...'"
+
+    # (b) the action holds exactly one step, and its two lists agree.
+    out="$(parse_steps "$act")" || { echo "cache_key_changed: awk failed on $act" >&2; return 2; }
+    n="$(sed -n 's/^STEPS //p' <<<"$out")"
+    # The parser finds a step only by a "- uses:" line. An independent count
+    # of every `uses:` line catches a step in another form.
+    uses="$(grep -cE 'uses:[[:space:]]*bazel-contrib/setup-bazel@' "$act")"
+    if [ "$uses" -ne "$n" ]; then
+        echo "cache_key_changed: $act: $uses setup-bazel uses: lines but $n parsed step(s); write the step as '- uses: bazel-contrib/setup-bazel@...'"
         return 1
     fi
-    if [ "$steps" -eq 0 ]; then
-        echo "cache_key_changed: no setup-bazel step in $dir (a count of zero is not a pass)"
+    if [ "$n" -ne 1 ]; then
+        echo "cache_key_changed: $act must hold exactly one setup-bazel step, found $n"
+        return 1
+    fi
+    if grep -q '^BAD ' <<<"$out"; then
+        grep '^BAD ' <<<"$out" | sed 's/^BAD /cache_key_changed: /'
+        bad=$((bad + 1))
+    fi
+
+    # (c) the action is used, so (a) and (b) guard something.
+    local users=0 c
+    for f in "${files[@]}"; do
+        c="$(grep -cE 'uses:[[:space:]]*\./\.github/actions/setup-bazel-cached([[:space:]]|$)' "$f")" || [ $? -eq 1 ] ||
+            { echo "cache_key_changed: could not read $f" >&2; return 2; }
+        users=$((users + c))
+    done
+    if [ "$users" -eq 0 ]; then
+        echo "cache_key_changed: no workflow uses ./.github/actions/setup-bazel-cached (a count of zero is not a pass)"
         return 1
     fi
     if [ "$bad" -gt 0 ]; then
-        echo "cache_key_changed: $bad of $steps setup-bazel steps disagree"
+        echo "cache_key_changed: $bad finding(s)"
         return 1
     fi
-    echo "cache_key_changed: $steps setup-bazel steps checked, every cache-version matches its repository-cache"
+    echo "cache_key_changed: 1 setup-bazel step in the action, $users uses of it, its cache-version matches its repository-cache"
     return 0
 }
 
@@ -220,7 +250,16 @@ self_test() {
     run HEAD --workflow wf/w.yml
     expect "the same cache-version: exit 1" 1 "no cache key file changes" "$rc" "$out"
 
-    # --check-workflows: scratch workflow directories.
+    # The default workflow path is the composite action file.
+    mkdir -p "$t/.github/actions/setup-bazel-cached"
+    cp "$t/wf/w.yml" "$t/.github/actions/setup-bazel-cached/action.yml"; commit action
+    run HEAD~1
+    expect "default path is the action file, new at base: exit 0" 0 "the cache-version in .github/actions/setup-bazel-cached/action.yml changes" "$rc" "$out"
+    run HEAD
+    expect "default path is the action file, key list read: exit 1" 1 "no cache key file changes (MODULE.bazel MODULE.bazel.lock third_party/llvm/sysroot_lock.bzl)" "$rc" "$out"
+
+    # --check-workflows: scratch trees. DIR is a workflows directory, and the
+    # action file is DIR/../actions/setup-bazel-cached/action.yml.
     cw_step() {  # cache-version-line-or-empty entry...
         local cv="$1"; shift
         printf '  - uses: bazel-contrib/setup-bazel@abc # 0.19.0\n    with:\n      bazelisk-cache: true\n'
@@ -229,47 +268,69 @@ self_test() {
         local e; for e in "$@"; do printf '        - %s\n' "$e"; done
         printf '      cache-save: false\n'
     }
+    cw_action() {  # case cache-version-or-empty entry...  (one setup-bazel step)
+        local c="$1"; shift
+        mkdir -p "$t/cw/$c/actions/setup-bazel-cached" "$t/cw/$c/workflows"
+        { printf 'name: x\nruns:\n  using: composite\n  steps:\n'; cw_step "$@"; } >"$t/cw/$c/actions/setup-bazel-cached/action.yml"
+    }
+    cw_wf() {  # case: a workflow with two composite steps
+        printf 'jobs:\n a:\n  steps:\n  - uses: ./.github/actions/setup-bazel-cached\n  - run: x\n  - uses: ./.github/actions/setup-bazel-cached\n    with:\n      cache-save: false\n' >"$t/cw/$1/workflows/ci.yml"
+    }
     local good="1-\${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}"
-    local L1=MODULE.bazel L2=MODULE.bazel.lock L3=third_party/llvm/sysroot_lock.bzl
-    mkdir -p "$t/cw/agree" "$t/cw/nocv" "$t/cw/diff" "$t/cw/order" "$t/cw/zero" "$t/cw/nohash" "$t/cw/named"
-    { printf 'jobs:\n a:\n  steps:\n'; cw_step "$good" $L1 $L2 $L3; printf '  - run: x\n'; cw_step "$good" $L1 $L2 $L3; } >"$t/cw/agree/a.yml"
-    { printf 'jobs:\n a:\n  steps:\n'; cw_step "$good" $L1 $L2 $L3; cw_step "" $L1 $L2 $L3; } >"$t/cw/nocv/a.yml"
-    { printf 'jobs:\n a:\n  steps:\n'; cw_step "$good" $L1 $L2 $L3; cw_step "$good" $L1 $L2; } >"$t/cw/diff/a.yml"
-    { printf 'jobs:\n a:\n  steps:\n'; cw_step "$good" $L1 $L3 $L2; } >"$t/cw/order/a.yml"
-    { printf 'jobs:\n a:\n  steps:\n  - run: x\n'; } >"$t/cw/zero/a.yml"
-    { printf 'jobs:\n a:\n  steps:\n'; cw_step "1" $L1 $L2 $L3; } >"$t/cw/nohash/a.yml"
+    local L1=MODULE.bazel L2=MODULE.bazel.lock L3=third_party/llvm/sysroot_lock.bzl c
+    for c in agree direct nocv nohash diff order two zero named nocomposite; do cw_action $c "$good" $L1 $L2 $L3; cw_wf $c; done
+    cw_action nocv ""  $L1 $L2 $L3
+    cw_action nohash "1" $L1 $L2 $L3
+    cw_action diff "$good" $L1 $L2
+    cw_action order "$good" $L1 $L3 $L2
+    { cat "$t/cw/two/actions/setup-bazel-cached/action.yml"; cw_step "$good" $L1 $L2 $L3; } >"$t/cw/two/a.tmp"
+    mv "$t/cw/two/a.tmp" "$t/cw/two/actions/setup-bazel-cached/action.yml"
+    printf 'name: x\nruns:\n  using: composite\n  steps:\n  - run: x\n' >"$t/cw/zero/actions/setup-bazel-cached/action.yml"
+    printf 'name: x\nruns:\n  using: composite\n  steps:\n  - name: n\n    uses: bazel-contrib/setup-bazel@abc\n' >"$t/cw/named/actions/setup-bazel-cached/action.yml"
+    printf 'jobs:\n a:\n  steps:\n  - uses: bazel-contrib/setup-bazel@abc\n' >>"$t/cw/direct/workflows/ci.yml"
+    printf 'jobs:\n a:\n  steps:\n  - run: x\n' >"$t/cw/nocomposite/workflows/ci.yml"
+    mkdir -p "$t/cw/noaction/workflows"; cw_wf noaction
 
-    run --check-workflows cw/agree
-    expect "workflows agree: exit 0, counted" 0 "2 setup-bazel steps checked" "$rc" "$out"
+    run --check-workflows cw/agree/workflows
+    expect "action and workflows agree: exit 0, counted" 0 "1 setup-bazel step in the action, 2 uses of it" "$rc" "$out"
 
-    run --check-workflows cw/nocv
-    expect "a step without cache-version: exit 1, file and line" 1 "a.yml:13: no cache-version" "$rc" "$out"
+    run --check-workflows cw/direct/workflows
+    expect "a workflow uses setup-bazel directly: exit 1, file named" 1 "ci.yml: uses bazel-contrib/setup-bazel directly" "$rc" "$out"
 
-    run --check-workflows cw/nohash
-    expect "a cache-version without hashFiles: exit 1" 1 "a.yml:4: cache-version at line 7 has no hashFiles" "$rc" "$out"
+    run --check-workflows cw/nocv/workflows
+    expect "the action step has no cache-version: exit 1, line" 1 "action.yml:5: no cache-version" "$rc" "$out"
 
-    run --check-workflows cw/diff
-    expect "a different list: exit 1, file and line" 1 "a.yml:13: cache-version at line 16 hashes" "$rc" "$out"
+    run --check-workflows cw/nohash/workflows
+    expect "a cache-version without hashFiles: exit 1" 1 "action.yml:5: cache-version at line 8 has no hashFiles" "$rc" "$out"
 
-    run --check-workflows cw/order
-    expect "a different order: exit 1" 1 "a.yml:4: cache-version at line 7 hashes" "$rc" "$out"
+    run --check-workflows cw/diff/workflows
+    expect "a different list: exit 1" 1 "action.yml:5: cache-version at line 8 hashes" "$rc" "$out"
 
-    run --check-workflows cw/zero
-    expect "zero steps: exit 1, not a pass" 1 "a count of zero is not a pass" "$rc" "$out"
+    run --check-workflows cw/order/workflows
+    expect "a different order: exit 1" 1 "action.yml:5: cache-version at line 8 hashes" "$rc" "$out"
 
-    # A step whose `uses:` is not on the dash line ("- name: ..." first) is not
-    # parsed. The independent count of `uses:` lines must catch it, or such a
-    # step would carry any cache-version, or none, without a finding.
-    { printf 'jobs:\n a:\n  steps:\n'; cw_step "$good" $L1 $L2 $L3
-      printf '  - name: named\n    uses: bazel-contrib/setup-bazel@abc\n    with:\n      cache-save: false\n'; } >"$t/cw/named/a.yml"
-    run --check-workflows cw/named
-    expect "a step the parser does not read: exit 1" 1 "2 setup-bazel uses: lines but 1 parsed step(s)" "$rc" "$out"
+    run --check-workflows cw/two/workflows
+    expect "two setup-bazel steps in the action: exit 1" 1 "must hold exactly one setup-bazel step, found 2" "$rc" "$out"
+
+    run --check-workflows cw/zero/workflows
+    expect "no setup-bazel step in the action: exit 1" 1 "must hold exactly one setup-bazel step, found 0" "$rc" "$out"
+
+    # A step whose `uses:` is not on the dash line is not parsed. The
+    # independent count of `uses:` lines must catch it.
+    run --check-workflows cw/named/workflows
+    expect "a step the parser does not read: exit 1" 1 "1 setup-bazel uses: lines but 0 parsed step(s)" "$rc" "$out"
+
+    run --check-workflows cw/nocomposite/workflows
+    expect "no workflow uses the action: exit 1, not a pass" 1 "a count of zero is not a pass" "$rc" "$out"
 
     run --check-workflows cw/missing
     expect "a missing directory: exit 2" 2 "no directory" "$rc" "$out"
 
+    run --check-workflows cw/noaction/workflows
+    expect "a missing action file: exit 2" 2 "cannot read" "$rc" "$out"
+
     # A check that is skipped must not pass unseen.
-    local expected_checks=18
+    local expected_checks=24
     [ "$checks" -eq "$expected_checks" ] ||
         { echo "FAIL  checks that ran: $checks, expected $expected_checks"; fails=$((fails + 1)); }
     echo "cache_key_changed self-test: $((checks - fails)) of $checks checks passed"
@@ -280,7 +341,7 @@ main() {
     if [ "${1:-}" = --self-test ]; then self_test; exit $?; fi
     if [ "${1:-}" = --check-workflows ]; then check_workflows "${2:-}"; exit $?; fi
     [ $# -ge 1 ] || { echo "usage: cache_key_changed.sh BASE_REV [--workflow FILE] | --check-workflows [DIR] | --self-test" >&2; exit 2; }
-    local base="$1" wf=".github/workflows/bazel.yml"
+    local base="$1" wf=".github/actions/setup-bazel-cached/action.yml"
     shift
     while [ $# -gt 0 ]; do
         case "$1" in
