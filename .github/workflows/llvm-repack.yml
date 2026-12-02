@@ -31,12 +31,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # The upstream URL and sha256 are read from MODULE.bazel, so the
-      # pin has one source. repack.sh refuses a file with another sha256.
+      # The upstream URL is read from tools/llvm/upstream.txt, which is also
+      # where repack.sh reads the sha256. repack.sh refuses a file with
+      # another sha256. MODULE.bazel pins the trimmed asset, not this file.
       - name: download the upstream archive
         run: |
-          url=$(sed -n 's/^[[:space:]]*urls = {"linux-x86_64": *\["\([^"]*\)".*/\1/p' MODULE.bazel | head -n1)
-          [ -n "$url" ] || { echo "::error::no linux-x86_64 url in MODULE.bazel"; exit 1; }
+          url=$(sed -n 's/^url=//p' tools/llvm/upstream.txt | head -n1)
+          [ -n "$url" ] || { echo "::error::no url in tools/llvm/upstream.txt"; exit 1; }
           echo "upstream: $url"
           curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/upstream.tar.xz" "$url"
 
@@ -114,7 +115,8 @@ jobs:
               *"release not found"*) ;;
               *) echo "::error::gh release view failed: $view"; exit 1 ;;
             esac
-            gh release create "$TAG" "$ASSET" --repo "$REPO" --target "$GITHUB_SHA" \
+            # A toolchain asset must never take the Latest mark from a Goo release.
+            gh release create "$TAG" "$ASSET" --prerelease --repo "$REPO" --target "$GITHUB_SHA" \
               --title "$TAG" \
               --notes "Trimmed LLVM archive (tools/llvm/README.md). txz_sha256: $TXZ_SHA256"
             echo "published $ASSET to $TAG"
