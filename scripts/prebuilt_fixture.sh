@@ -89,8 +89,12 @@ get_fixture_bin() {
 # red (scripts/probe_teeth_probe.sh).
 
 # make_fakes DIR: DIR/good (clean), DIR/leaky (leaks 100 bytes), DIR/bad (a
-# use-after-free read). All print "ok". -O0 so the C compiler cannot fold the
-# freed read away. $CC_PROBE may carry a launcher word, so it stays unquoted.
+# use-after-free read). All print "ok" and nothing else: each fake differs from
+# good in ONE property, so a self-test case is red for one reason only and a
+# teeth patch that disables that one check turns it green (bad once printed
+# the freed byte, and arc-loop-carried's output-diff check hid its teeth).
+# The volatile local is what keeps the freed read: no C compiler may drop it.
+# $CC_PROBE may carry a launcher word, so it stays unquoted.
 make_fakes() {
     local d="$1" cc="${CC_PROBE:-cc}"
     cat > "$d/good.c" <<'C'
@@ -107,7 +111,7 @@ C
     cat > "$d/bad.c" <<'C'
 #include <stdio.h>
 #include <stdlib.h>
-int main(void) { volatile char *p = malloc(100); p[0] = 'o'; free((void *)p); printf("%c\n", p[0]); puts("ok"); return 0; }
+int main(void) { volatile char *p = malloc(100); p[0] = 'o'; free((void *)p); volatile char c = p[0]; (void)c; puts("ok"); return 0; }
 C
     local n
     for n in good leaky bad; do
