@@ -194,6 +194,51 @@ if [ "${1:-}" = "--self-test" ]; then
     run_rft "$d" --reject --stderr-contains-file "$d/e"
     row "reject: a binary left behind fails" 1 "emitted a binary"
 
+    # Rows for each remaining option and failure path of the run mode. Each
+    # one has a mutant of this script that turns it red (task-6f-report.md).
+    case_dir def_exit_fail 'echo hi; exit 3'; printf 'hi\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp"
+    row "default exit: a status other than 0 fails when no --exit is given" 1 "exit 3, wanted 0"
+
+    case_dir sout_ok 'echo hello world'
+    run_rft "$d" --stdout-contains "hello"
+    row "--stdout-contains: a present substring passes" 0 "PASS"
+
+    case_dir sout_miss 'echo hello world'
+    run_rft "$d" --stdout-contains "absent"
+    row "--stdout-contains: a missing substring fails" 1 "stdout lacks"
+
+    case_dir serr_opt_ok 'echo oops >&2'
+    run_rft "$d" --stderr-contains "oops"
+    row "--stderr-contains: a present substring passes" 0 "PASS"
+
+    case_dir serr_opt_miss 'echo oops >&2'
+    run_rft "$d" --stderr-contains "absent"
+    row "--stderr-contains: a missing substring fails" 1 "stderr lacks"
+
+    case_dir icase_ok 'echo OOPS >&2'
+    run_rft "$d" --stderr-contains "oops" --stderr-ignorecase
+    row "--stderr-ignorecase: a different case passes" 0 "PASS"
+
+    case_dir icase_off 'echo OOPS >&2'
+    run_rft "$d" --stderr-contains "oops"
+    row "--stderr-ignorecase: without it a different case fails" 1 "stderr lacks"
+
+    case_dir compile_fail 'echo ran'; printf '1\n' > "$d/t.compile_exit"
+    printf 'ld: undefined reference to x\n' > "$d/t.compile_stderr"
+    run_rft "$d" --stdout-contains "ran"
+    row "run mode: a compile or link failure fails" 1 "compile/link exit 1"
+
+    reject_dir rej_module 1 "undefined: x Module verification failed"  # also holds the wanted text
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: Module verification failed fails" 1 "LLVM verifier"
+
+    # A binary that outlives --timeout: the real timeout path, not a fake exit
+    # status of 124 (row "--exit-file: 124" covers only the comparison).
+    case_dir hang 'sleep 20'
+    run_rft "$d" --stdout-contains "x" --timeout 1
+    row "timeout: a binary that outlives --timeout fails" 1 "timeout after 1s"
+
     # build_fixture.sh creates an EMPTY --bin when the compiler wrote none, so
     # a size test cannot tell that case from a compiler that wrote an empty
     # binary. The build action says which one it was on a second line of the
