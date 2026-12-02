@@ -54,6 +54,7 @@ self_test() {
   export PATH
   local t rc
   t="$(mktemp -d)" || exit 2
+  # shellcheck disable=SC2064  # expand now: $t is a local and is gone when the trap fires
   trap "rm -rf '$t'" EXIT
   mkdir -p "$t/a" "$t/b" "$t/e1" "$t/e2"
   printf 'ELF-bytes-one\n' > "$t/a/fix_one"
@@ -85,10 +86,14 @@ self_test() {
 # golden_fixtures: print the fixture paths of the golden family, read from the
 # Make recipes (the source of truth until the recipes go). Inline fixtures of
 # asi-gocompat-probe are written into $1.
+# Exit 1 when a gate of the family gives no fixture: the recipe is parsed with
+# a pattern, and a recipe that stops matching it must not shrink the list in
+# silence (a dropped fixture reads as one more PASS).
 golden_fixtures() {
-  local scratch="$1" gate
+  local scratch="$1" gate out gates=0 missing=0
   while IFS=$'\t' read -r gate fam _; do
     [ "$fam" = "fixture probe (golden)" ] || continue
+    gates=$((gates + 1))
     if [ "$gate" = "asi-gocompat-probe" ]; then
       local line
       grep -E "^	@printf '.*' > build/gc_[a-z_]+\.goo\$" "$root/Makefile" |
@@ -97,14 +102,25 @@ golden_fixtures() {
         line="${line//build\//$scratch/}"
         eval "$line"
       done
-      ls "$scratch"/gc_*.goo
+      out="$(ls "$scratch"/gc_*.goo 2>/dev/null)"
+    else
+      # the recipe line: $(COMPILER) -o build/NAME examples/NAME.goo
+      out="$(awk -v g="$gate:" 'index($0,g)==1{f=1;next} f&&/^\t/{print;next} f{exit}' "$root/Makefile" |
+        sed -n 's|.*COMPILER)[^ ]* -o build/[A-Za-z0-9_]* \(examples/[A-Za-z0-9_]*\.goo\)$|\1|p' |
+        sed "s|^|$root/|")"
+    fi
+    if [ -z "$out" ]; then
+      echo "fixture-determinism-probe: no fixture found in the recipe of $gate" >&2
+      missing=$((missing + 1))
       continue
     fi
-    # the recipe line: $(COMPILER) -o build/NAME examples/NAME.goo
-    awk -v g="$gate:" 'index($0,g)==1{f=1;next} f&&/^\t/{print;next} f{exit}' "$root/Makefile" |
-      sed -n 's|.*COMPILER)[^ ]* -o build/[A-Za-z0-9_]* \(examples/[A-Za-z0-9_]*\.goo\)$|\1|p' |
-      sed "s|^|$root/|"
+    printf '%s\n' "$out"
   done < "$root/tools/families.tsv"
+  if [ "$gates" -eq 0 ]; then
+    echo "fixture-determinism-probe: tools/families.tsv has no 'fixture probe (golden)' gate" >&2
+    return 1
+  fi
+  [ "$missing" -eq 0 ]
 }
 
 build_twice() {
@@ -153,10 +169,14 @@ main() {
   [ -x "$goo" ] || { echo "fixture-determinism-probe: no compiler at $goo" >&2; exit 2; }
   local scratch
   scratch="$(mktemp -d)" || exit 2
+  # shellcheck disable=SC2064  # expand now: $scratch is a local
   if [ -z "${DETERMINISM_KEEP:-}" ]; then trap "rm -rf '$scratch'" EXIT; else echo "scratch: $scratch" >&2; fi
   local -a fixtures=()
   case "${1:-}" in
-    "") mkdir -p "$scratch/inline"; mapfile -t fixtures < <(golden_fixtures "$scratch/inline") ;;
+    "")
+      mkdir -p "$scratch/inline"
+      golden_fixtures "$scratch/inline" > "$scratch/list" || exit 1
+      mapfile -t fixtures < "$scratch/list" ;;
     --all-golden)
       local e
       for e in "$root"/examples/*.expected.txt; do
