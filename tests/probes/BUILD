@@ -1,4 +1,5 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_corpus_results", "goo_script_probe")
 
 # The probe census must stay current: it decides which macro each of the 186
@@ -822,4 +823,51 @@ goo_script_probe(
     script = "//:scripts/smoke_stdlib.sh",
     args = ["--self-test"],
     needs_compiler = False,
+)
+
+# ---------------------------------------------------------------------------
+# The two golden-family gates that tools/gen_probe_targets.py refuses (it
+# refuses a recipe that generates its source or passes arguments), on the
+# compile/run split (tools/goo_fixture.bzl).
+# ---------------------------------------------------------------------------
+
+# osargs-probe: the Make recipe runs the binary with two arguments and compares
+# the output with printf 'true\n3\nalpha'. The expected file is that value.
+# Make compares through a command substitution, which drops trailing newlines;
+# this test compares byte for byte, so it is the stricter of the two.
+goo_fixture(
+    name = "osargs_probe",
+    src = "//examples:osargs_probe.goo",
+    expected = "osargs_probe_args.expected.txt",
+    run_args = "alpha beta",
+)
+
+# asi-gocompat-probe: eleven cases, each a source and an expected output that
+# the recipe writes with printf. They are committed here, extracted by running
+# the printf lines of the recipe (the Make recipe stays until the family PR
+# deletes it). Each case is its own fixture, so a compiler edit re-runs only
+# the cases whose binary changed. The suite is the gate.
+_ASI_GOCOMPAT = [
+    "barejump",
+    "commentasi",
+    "dotcont",
+    "embed",
+    "ifacespec",
+    "nosemi",
+    "ptrderef",
+    "rawstr",
+    "recv",
+    "recvafterbrace",
+    "trailop",
+]
+
+[goo_fixture(
+    name = "asi_gocompat_probe__" + stem,
+    src = "asi_gocompat/gc_" + stem + ".goo",
+    expected = "asi_gocompat/gc_" + stem + ".expected.txt",
+) for stem in _ASI_GOCOMPAT]
+
+test_suite(
+    name = "asi_gocompat_probe",
+    tests = [":asi_gocompat_probe__" + stem for stem in _ASI_GOCOMPAT],
 )
