@@ -74,17 +74,18 @@ _REJECT_PKG_DIRS = {
 # Sanitizer exclusions (.bazelrc: test:san-base --test_tag_filters=-nosan).
 # The key is a stem and the value is the REASON. Measured 2026-12-02 on the
 # three CI configs, run to completion with --keep_going.
-# tsan-budget: comptime_step_budget runs the comptime step budget to its end.
+# tsan-memory: comptime_step_budget runs the comptime step budget to its end.
 #   A tsan-built compiler needs about 31 GB of resident memory for it (39 s on
-#   a quiet machine). Under load the kernel kills it (exit 137 after 44 s in
-#   the CI-shaped run), and the build action fails by design (ruling R16).
+#   a quiet machine). The kernel OOM killer stops it (exit 137 after about 44 s,
+#   so it is NOT the 120 s compile limit), and the build action fails by
+#   design (ruling R16). A CI runner has 16 GB, so this case stays off tsan.
 #   THE TAG IS NOT ENOUGH: `bazel test` builds a test that --test_tag_filters
 #   removes, so the failed build action turned the tsan run red (measured
 #   2026-12-02, rc 1, "Found 49 targets and 1897 test targets" and one build
 #   failure). The fixture is therefore also INCOMPATIBLE under tsan: Bazel
 #   skips an incompatible target and its build action.
 _NOSAN = {
-    "comptime_step_budget": "tsan-budget: the tsan compiler needs ~31 GB for the comptime step budget and is killed (exit 137)",
+    "comptime_step_budget": "tsan-memory: the tsan compiler needs ~31 GB (maximum resident size) for the comptime step budget and the kernel OOM killer stops it (exit 137)",
 }
 
 # The sanitizer configs set the flag through --copt (.bazelrc), so the copt
