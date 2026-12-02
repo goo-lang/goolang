@@ -133,10 +133,23 @@ jobs:
       # repository-cache IS required: it keeps the 2 GB LLVM 23.1.5 archive
       # (MODULE.bazel) between runs, which the Bazel toolchain and the
       # Makefile's LLVM_CONFIG both use.
+      #
+      # This job RESTORES the repository cache and never saves it. The key
+      # files are the same as in bazel.yml, so it finds the downloads-only
+      # cache that bazel.yml saves on a push to main (see "THE CACHES, AND
+      # WHY ONE JOB SAVES THEM" there). Before 2026-12-01 this step used
+      # `repository-cache: true` and saved on every pull request: 4.8 GB a
+      # time, with Bazel 9's extracted repositories inside. Two such saves
+      # filled the 10 GB budget and evicted main's cache, and the next pull
+      # request (#421) failed its no-download proof and repro-build.
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           bazelisk-cache: true
-          repository-cache: true
+          repository-cache: |
+            - MODULE.bazel
+            - MODULE.bazel.lock
+            - third_party/llvm/sysroot_lock.bzl
+          cache-save: false
 
       - name: make verify-core
         id: verify
