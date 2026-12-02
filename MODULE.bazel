@@ -16,9 +16,12 @@ bazel_dep(name = "rules_shell", version = "0.6.1")
 # LLVM 23.1.5: the newest release for which toolchains_llvm 1.13.0 ships a
 # Linux-X64 archive and sha256 (toolchain/distributions/github.jsonc). The
 # URL, the sha256 and the strip_prefix are pinned here, so the download does
-# not depend on that data file. The archive is 2,014,093,084 bytes and
-# extracts to about 12 GB in Bazel's shared repository contents cache, one
-# copy for each machine. CI keeps it in the setup-bazel repository cache.
+# not depend on that data file. The archive is the TRIMMED release asset
+# (223,509,808 bytes, about 11 percent of upstream), which tools/llvm/repack.sh
+# makes from the upstream archive. tools/llvm/README.md says where each pin
+# lives. `tools/llvm/repack.sh --check-pins` checks that these values agree
+# with tools/llvm/expected.sha256. CI keeps the archive in the setup-bazel
+# repository cache.
 #
 # register_toolchains in the ROOT module comes before rules_cc's own
 # registration of the host toolchain, so this toolchain is the default for
@@ -38,9 +41,9 @@ llvm_tc.toolchain(
     # and the sysroot below holds the gcc 13 C++ headers in the Debian layout.
     cxx_include_layout = {"linux-x86_64": "debian"},
     stdlib = {"": "stdc++"},
-    sha256 = {"linux-x86_64": "f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8fc78a"},
+    sha256 = {"linux-x86_64": "0239ca5d729fd9f82a878e5d0ef6189d4d6ba3db69e89098049468a86030ddca"},
     strip_prefix = {"linux-x86_64": "LLVM-23.1.5-Linux-X64"},
-    urls = {"linux-x86_64": ["https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/LLVM-23.1.5-Linux-X64.tar.xz"]},
+    urls = {"linux-x86_64": ["https://github.com/goo-lang/goolang/releases/download/toolchain-llvm-23.1.5-goo1/LLVM-23.1.5-Linux-X64-goo1.tar.xz"]},
 )
 
 # THE SYSROOT (plan step 12b). glibc 2.39, libstdc++ 13/14, zlib and zstd from
