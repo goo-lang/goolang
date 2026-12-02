@@ -84,18 +84,23 @@ strip_prefix=FAKE-1.0-Linux-X64
 version=1.0
 PIN
     }
-    # make_module FILE SHA256 URL PREFIX: a fake MODULE.bazel with the pin of
-    # the trimmed archive, for --check-pins.
+    # make_module FILE SHA256 URL PREFIX [VERSION [OTHER_BLOCK_VERSION]]: a fake
+    # MODULE.bazel with the pin of the trimmed archive, for --check-pins. The
+    # real file has a second llvm_version in another block, so the fake can
+    # put one BEFORE the toolchain block.
     make_module() {
-        cat >"$1" <<MOD
+        {
+            [ -z "${6:-}" ] || printf 'other.ext(\n    llvm_version = "%s",\n)\n' "$6"
+            cat <<MOD
 llvm_tc.toolchain(
     name = "llvm_toolchain",
-    llvm_version = "1.0",
+    llvm_version = "${5:-1.0}",
     sha256 = {"linux-x86_64": "$2"},
     strip_prefix = {"linux-x86_64": "$4"},
     urls = {"linux-x86_64": ["$3"]},
 )
 MOD
+        } >"$1"
     }
 
     mkdir -p "$T/a" "$T/b" "$T/c"
@@ -229,13 +234,16 @@ MAN
 
     # 11. --check-pins: the pin of MODULE.bazel must agree with upstream.txt,
     #     expected.sha256 and the asset name that repack.sh makes.
-    local asset=FAKE-1.0-Linux-X64-goo1.tar.xz good_url=https://example.invalid/dl/FAKE-1.0-Linux-X64-goo1.tar.xz
+    local asset=FAKE-1.0-Linux-X64-goo1.tar.xz good_url=https://example.invalid/dl/toolchain-llvm-1.0-goo1/FAKE-1.0-Linux-X64-goo1.tar.xz
     printf 'tar_sha256 %s\ntxz_sha256 %s\n' "$sha_b" "$sha_a" >"$T/exp_pins"
     make_module "$T/m_ok" "$sha_a" "$good_url" FAKE-1.0-Linux-X64
     make_module "$T/m_sha" "$sha_b" "$good_url" FAKE-1.0-Linux-X64
     make_module "$T/m_url" "$sha_a" "https://example.invalid/dl/FAKE-1.0-Linux-X64.tar.xz" FAKE-1.0-Linux-X64
     make_module "$T/m_pre" "$sha_a" "$good_url" OTHER-1.0-Linux-X64
     make_module "$T/m_none" "$sha_a" "" FAKE-1.0-Linux-X64
+    make_module "$T/m_tag" "$sha_a" "https://example.invalid/dl/toolchain-llvm-9.9-goo1/$asset" FAKE-1.0-Linux-X64
+    make_module "$T/m_ver" "$sha_a" "$good_url" FAKE-1.0-Linux-X64 9.9
+    make_module "$T/m_other" "$sha_a" "$good_url" FAKE-1.0-Linux-X64 1.0 9.9
     pins() {  # module; sets OUT and RC
         OUT="$(bash "$SELF" --check-pins --module "$1" --pin "$T/mod_a" --expected "$T/exp_pins" 2>&1)"; RC=$?
     }
@@ -250,11 +258,17 @@ MAN
     expect "check-pins: another strip_prefix fails" 1 "strip_prefix" "$OUT" "$RC"
     pins "$T/m_none"
     expect "check-pins: an unreadable pin exits 2" 2 "cannot read" "$OUT" "$RC"
+    pins "$T/m_tag"
+    expect "check-pins: a url with another release tag fails" 1 "toolchain-llvm-1.0-goo1/$asset" "$OUT" "$RC"
+    pins "$T/m_ver"
+    expect "check-pins: another llvm_version fails" 1 "llvm_version" "$OUT" "$RC"
+    pins "$T/m_other"
+    expect "check-pins: an llvm_version in another block is not read" 0 "pins agree" "$OUT" "$RC"
 
     echo "repack self-test: $((checks - fails)) of $checks checks passed"
     # A check that is skipped or removed must not pass unseen: the count of
     # checks that ran must equal this total. Change it with every added check.
-    local expected_checks=35
+    local expected_checks=38
     if [ "$checks" -ne "$expected_checks" ]; then
         echo "FAIL  checks that ran: $checks, expected $expected_checks"; fails=$((fails + 1))
     fi
@@ -283,29 +297,48 @@ module_pin() {  # $1 key
     sed -n "s/^[[:space:]]*$1 = {\"linux-x86_64\": *\[\{0,1\}\"\([^\"]*\)\".*/\1/p" "$MODULE" | head -n1
 }
 
+# llvm_version of the llvm_tc.toolchain block only: MODULE.bazel has another
+# llvm_version line in a different block, and the first match of the whole file
+# is that one only by the order of the blocks.
+module_llvm_version() {
+    awk '/^llvm_tc\.toolchain\(/ { f = 1; next }
+         f && /^\)/ { exit }
+         f && match($0, /^[[:space:]]*llvm_version = "[^"]*"/) {
+             v = substr($0, RSTART, RLENGTH); sub(/^[^"]*"/, "", v); sub(/"$/, "", v); print v; exit
+         }' "$MODULE"
+}
+
 # The pins of MODULE.bazel, upstream.txt and expected.sha256 must agree. This
 # reads the real files, so the self-test does not call it on them.
 check_pins() {
     [ -r "$PIN" ] || die 2 "cannot read $PIN"
     [ -r "$MODULE" ] || die 2 "cannot read $MODULE"
     [ -r "$EXPECTED" ] || die 2 "cannot read $EXPECTED"
-    local up_prefix mod_sha mod_url mod_prefix want_txz asset
+    local up_prefix up_version mod_sha mod_url mod_prefix mod_version want_txz asset tag
     up_prefix="$(upstream_pin strip_prefix)"
+    up_version="$(upstream_pin version)"
+    mod_version="$(module_llvm_version)"
     mod_sha="$(module_pin sha256)"
     mod_url="$(module_pin urls)"
     mod_prefix="$(module_pin strip_prefix)"
     want_txz="$(sed -n 's/^txz_sha256[[:space:]]\{1,\}\([0-9a-f]\{64\}\).*/\1/p' "$EXPECTED" | head -n1)"
-    [ -n "$up_prefix" ] && [ -n "$mod_sha" ] && [ -n "$mod_url" ] && [ -n "$mod_prefix" ] && [ -n "$want_txz" ] ||
-        die 2 "cannot read strip_prefix of $PIN, sha256, urls and strip_prefix of $MODULE, or txz_sha256 of $EXPECTED"
+    [ -n "$up_prefix" ] && [ -n "$up_version" ] && [ -n "$mod_sha" ] && [ -n "$mod_url" ] &&
+        [ -n "$mod_prefix" ] && [ -n "$mod_version" ] && [ -n "$want_txz" ] ||
+        die 2 "cannot read strip_prefix and version of $PIN, sha256, urls, strip_prefix and llvm_version of $MODULE, or txz_sha256 of $EXPECTED"
     asset="$up_prefix-$RELEASE_SUFFIX.tar.xz"
+    # The same tag that the publish job makes (release_tag, below).
+    tag="toolchain-llvm-$up_version-$RELEASE_SUFFIX"
     local bad=0
     if [ "$mod_sha" != "$want_txz" ]; then
         echo "check-pins: FAIL, $MODULE pins sha256 $mod_sha, and $EXPECTED has txz_sha256 $want_txz" >&2; bad=1
     fi
     case "$mod_url" in
-        */"$asset") ;;
-        *) echo "check-pins: FAIL, the url of $MODULE does not end with the asset name $asset: $mod_url" >&2; bad=1 ;;
+        */"$tag/$asset") ;;
+        *) echo "check-pins: FAIL, the url of $MODULE does not end with $tag/$asset: $mod_url" >&2; bad=1 ;;
     esac
+    if [ "$mod_version" != "$up_version" ]; then
+        echo "check-pins: FAIL, llvm_version of $MODULE is $mod_version, and $PIN has version $up_version" >&2; bad=1
+    fi
     # The trimmed archive keeps the upstream top directory.
     if [ "$mod_prefix" != "$up_prefix" ]; then
         echo "check-pins: FAIL, strip_prefix of $MODULE is $mod_prefix, and $PIN has $up_prefix" >&2; bad=1

@@ -47,9 +47,11 @@ The gate `//tests/probes:llvm_repack_selftest` runs `repack.sh --gate`. Its
 `--check-pins` step reads the real files and fails (exit 1) when:
 
 - the sha256 of `MODULE.bazel` differs from `txz_sha256` in `expected.sha256`
-- the URL of `MODULE.bazel` does not end with the asset name that `repack.sh`
-  makes (`<strip_prefix>-goo1.tar.xz`)
+- the URL of `MODULE.bazel` does not end with the release tag and asset name
+  that `repack.sh` makes (`toolchain-llvm-<version>-goo1/<strip_prefix>-goo1.tar.xz`)
 - the `strip_prefix` of `MODULE.bazel` differs from the one in `upstream.txt`
+- the `llvm_version` of the `llvm_tc.toolchain` block differs from `version` in
+  `upstream.txt` (another `llvm_version` line in `MODULE.bazel` is not read)
 
 When you publish a new asset, change `expected.sha256` and `MODULE.bazel` in the
 same commit, or the gate fails.
