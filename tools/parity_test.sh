@@ -112,19 +112,19 @@ if [ "$lrc" -ne 0 ]; then
 fi
 count="$(printf '%s\n' "$gates" | grep -c .)"
 
-# Positive control. m10-probe is in VERIFY_ALL_DEPS. If this is missing, the
+# Positive control. arc-uaf-probe is in VERIFY_ALL_DEPS. If this is missing, the
 # reader returned nothing usable and the count check above proves nothing.
-if ! printf '%s\n' "$gates" | grep -qx 'm10-probe'; then
-    echo "parity_test: FAIL m10-probe absent (reader returned nothing usable)"
+if ! printf '%s\n' "$gates" | grep -qx 'arc-uaf-probe'; then
+    echo "parity_test: FAIL arc-uaf-probe absent (reader returned nothing usable)"
     # Evidence for the next reader. On PR 398's CI this failed while the count
     # matched, and it passed on the workstation under every config tried, so
     # a bare FAIL line could not say what the reader saw (2026-11-29).
     echo "  root: $root"
     ls -l "$root/Makefile" 2>&1 | sed 's/^/  /'
     echo "  Makefile lines: $(wc -l < "$root/Makefile" 2>&1)"
-    echo "  Makefile m10-probe lines: $(grep -c 'm10-probe' "$root/Makefile" 2>&1)"
-    echo "  gates read: $count; lines that contain m10:"
-    printf '%s\n' "$gates" | grep -n 'm10' | sed 's/^/    /'
+    echo "  Makefile arc-uaf-probe lines: $(grep -c 'arc-uaf-probe' "$root/Makefile" 2>&1)"
+    echo "  gates read: $count; lines that contain arc-uaf:"
+    printf '%s\n' "$gates" | grep -n 'arc-uaf' | sed 's/^/    /'
     echo "  gates 160-170 (od -c of each, to show hidden bytes):"
     printf '%s\n' "$gates" | sed -n '160,170p' | od -c | sed 's/^/    /'
     fail=1
@@ -142,7 +142,7 @@ fi
 # invoked here: this script runs inside a Bazel sandbox and a nested query
 # would contend on the output-base lock rather than returning.
 tmp_targets="$(mktemp)"
-printf 'm10_probe\nswitch_probe\n' > "$tmp_targets"
+printf 'arc_uaf_probe\narc_release_probe\n' > "$tmp_targets"
 
 # PARITY_ALLOWLIST=/dev/null keeps the real tools/parity-allowlist.txt out of
 # these counts. Otherwise a gate added to that file would move the expected
@@ -177,7 +177,7 @@ tmp_empty="$(mktemp)"
 
 # A gate NOT mapped by the fixture above, so the delta is attributable to the
 # allowlist alone.
-echo "enum-probe covered elsewhere, see spec 4.7" > "$tmp_allow"
+echo "array-bounds-probe covered elsewhere, see spec 4.7" > "$tmp_allow"
 base_u="$(PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST=/dev/null ./tools/parity.sh 2>/dev/null | sed -n 's/^unmapped:[[:space:]]*//p')"
 allow_u="$(PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST="$tmp_allow" ./tools/parity.sh 2>/dev/null | sed -n 's/^unmapped:[[:space:]]*//p')"
 if [ "$((base_u - allow_u))" -ne 1 ]; then
@@ -185,7 +185,7 @@ if [ "$((base_u - allow_u))" -ne 1 ]; then
     fail=1
 fi
 
-echo "enum-probe" > "$tmp_allow"
+echo "array-bounds-probe" > "$tmp_allow"
 PARITY_BAZEL_TESTS="$tmp_empty" PARITY_ALLOWLIST="$tmp_allow" ./tools/parity.sh >/dev/null 2>&1
 if [ $? -ne 2 ]; then
     echo "parity_test: FAIL an allowlist entry with no reason was accepted"

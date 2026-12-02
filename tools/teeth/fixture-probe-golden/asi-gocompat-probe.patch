@@ -1,16 +1,3 @@
-diff --git a/Makefile b/Makefile
-index 80cc5d80..2796f3a0 100644
---- a/Makefile
-+++ b/Makefile
-@@ -3959,7 +3959,7 @@ asi-gocompat-probe: $(COMPILER) $(RUNTIME_LIB)
- 	@"$(COMPILER)" build/gc_nosemi.goo -o build/gc_nosemi.out 2>build/gc_nosemi.err; rc=$$?; \
- 	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (no-semicolon statements: compile failed rc=$$rc)"; cat build/gc_nosemi.err; exit 1; fi
- 	@./build/gc_nosemi.out > build/gc_nosemi.actual.txt
--	@printf '3\n' > build/gc_nosemi.expected.txt
-+	@printf '4\n' > build/gc_nosemi.expected.txt
- 	@if ! diff -u build/gc_nosemi.expected.txt build/gc_nosemi.actual.txt; then echo "asi-gocompat-probe: FAIL (no-semicolon statements: stdout mismatch)"; exit 1; fi
- 	@# Case 2: bare `return` (void func, mid-function); bare `break`/`continue` in a loop.
- 	@printf 'package main\nimport "fmt"\nfunc early(n int) {\n\tif n < 0 {\n\t\tfmt.Println("neg")\n\t\treturn\n\t}\n\tfmt.Println("nonneg")\n}\nfunc main() {\n\tearly(-1)\n\tearly(1)\n\tsum := 0\n\tfor i := 0; i < 10; i++ {\n\t\tif i == 5 {\n\t\t\tbreak\n\t\t}\n\t\tif i%%2 == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tsum = sum + i\n\t}\n\tfmt.Println(sum)\n}\n' > build/gc_barejump.goo
 diff --git a/tests/probes/asi_gocompat/gc_nosemi.expected.txt b/tests/probes/asi_gocompat/gc_nosemi.expected.txt
 index 00750edc..62d8fe9f 100644
 --- a/tests/probes/asi_gocompat/gc_nosemi.expected.txt

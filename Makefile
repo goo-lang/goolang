@@ -565,191 +565,6 @@ ccomp-survey:
 	  done < build/ccomp/fail.txt; \
 	fi
 
-# M8 Foundation Verification gate: compile + run the baseline probe,
-# which exercises basic language constructs each printing a distinct
-# PASS line. Diff against expected.txt. Used by `coord milestone-status
-# M8`. Implementation goes via temp files because /bin/sh (which make
-# invokes for recipe lines) doesn't support bash's `<(…)` process
-# substitution, which is what an inline diff would need.
-baseline-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/baseline_probe examples/baseline_probe.goo
-	@./build/baseline_probe > build/baseline_probe.actual.txt
-	@if diff -u examples/baseline_probe.expected.txt build/baseline_probe.actual.txt; then \
-	  count=`wc -l < build/baseline_probe.actual.txt | tr -d ' '`; \
-	  echo "baseline-probe: PASS ($$count constructs)"; \
-	else \
-	  echo "baseline-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M1 lvalue gate: assignment to non-identifier lvalues — struct fields and
-# slice elements. Mutation is a prerequisite for any non-trivial program
-# (symbol tables, growable buffers). Diffs stdout against the expected probe.
-lvalue-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/lvalue_probe examples/lvalue_probe.goo
-	@./build/lvalue_probe > build/lvalue_probe.actual.txt
-	@if diff -u examples/lvalue_probe.expected.txt build/lvalue_probe.actual.txt; then \
-	  echo "lvalue-probe: PASS"; \
-	else \
-	  echo "lvalue-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M1 file-I/O gate: a Goo program writes a file, queries its size, and reads
-# bytes back via os.WriteFile/FileSize/ReadByte (lowered to the goo_sys_*
-# runtime). Reading source/writing output is a prerequisite for self-hosting.
-file-io-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/file_io_probe examples/file_io_probe.goo
-	@./build/file_io_probe > build/file_io_probe.actual.txt
-	@if diff -u examples/file_io_probe.expected.txt build/file_io_probe.actual.txt; then \
-	  echo "file-io-probe: PASS"; \
-	else \
-	  echo "file-io-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M1 pointer gate: address-of (`&x`) and dereference read (`*p`), including
-# deref in arithmetic. (Heap `new` is a follow-up.)
-pointer-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/pointer_probe examples/pointer_probe.goo
-	@./build/pointer_probe > build/pointer_probe.actual.txt
-	@if diff -u examples/pointer_probe.expected.txt build/pointer_probe.actual.txt; then \
-	  echo "pointer-probe: PASS"; \
-	else \
-	  echo "pointer-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M1 pointer-write gate: mutation through a pointer (`*p = v`) written
-# idiomatically (no semicolons), exercising targeted ASI + deref-assignment.
-pointer-write-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/pointer_write_probe examples/pointer_write_probe.goo
-	@./build/pointer_write_probe > build/pointer_write_probe.actual.txt
-	@if diff -u examples/pointer_write_probe.expected.txt build/pointer_write_probe.actual.txt; then \
-	  echo "pointer-write-probe: PASS"; \
-	else \
-	  echo "pointer-write-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M1 heap gate: `new(T)` allocates a T (builtin or struct) on the heap and
-# returns *T, mutated through the pointer. Completes M1 pointers/heap.
-new-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/new_probe examples/new_probe.goo
-	@./build/new_probe > build/new_probe.actual.txt
-	@if diff -u examples/new_probe.expected.txt build/new_probe.actual.txt; then \
-	  echo "new-probe: PASS"; \
-	else \
-	  echo "new-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M2 enum gate (construction): declare a tagged union and construct variants.
-enum-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/enum_ctor_probe examples/enum_ctor_probe.goo
-	@./build/enum_ctor_probe > build/enum_ctor_probe.actual.txt
-	@if diff -u examples/enum_ctor_probe.expected.txt build/enum_ctor_probe.actual.txt; then \
-	  echo "enum-probe: PASS"; \
-	else \
-	  echo "enum-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M2 gate (the milestone deliverable): build a tagged-union AST and walk it
-# with `match` over the tag, recursing through pointer payloads.
-match-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/match_probe examples/match_probe.goo
-	@./build/match_probe > build/match_probe.actual.txt
-	@if diff -u examples/match_probe.expected.txt build/match_probe.actual.txt; then \
-	  echo "match-probe: PASS"; \
-	else \
-	  echo "match-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M2-slices gate: the append() builtin grows a slice past its capacity via
-# goo_slice_append (amortized 2x), proving the 3-field {ptr,len,cap} layout
-# end-to-end (literal realloc + element survival).
-append-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/append_probe examples/append_probe.goo
-	@./build/append_probe > build/append_probe.actual.txt
-	@if diff -u examples/append_probe.expected.txt build/append_probe.actual.txt; then \
-	  echo "append-probe: PASS"; \
-	else \
-	  echo "append-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M2-slices gate: the cap() builtin reads a slice's capacity (header field 2),
-# distinct from len, and tracks amortized 2x growth across an append.
-cap-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/cap_probe examples/cap_probe.goo
-	@./build/cap_probe > build/cap_probe.actual.txt
-	@if diff -u examples/cap_probe.expected.txt build/cap_probe.actual.txt; then \
-	  echo "cap-probe: PASS"; \
-	else \
-	  echo "cap-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# F2 gate: builtin numeric type conversions `T(x)`. Non-vacuous w.r.t. the cast
-# semantics — exercises ZExt vs SExt (int(byte(200))==200, not -56), a SExt
-# contrast (int(int8(200))==-56), and a value-dropping Trunc (int(byte(300))==44),
-# so a regression to SExt-for-unsigned or a botched truncation fails here.
-conv-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/conv_probe examples/conv_probe.goo
-	@./build/conv_probe > build/conv_probe.actual.txt
-	@if diff -u examples/conv_probe.expected.txt build/conv_probe.actual.txt; then \
-	  echo "conv-probe: PASS"; \
-	else \
-	  echo "conv-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# F3 gate: char/rune literals `'x'`. A rune literal is an untyped integer
-# constant (rune = int32 = `int` today), so the lexer decodes `'A'`/`'\n'`/`'\''`
-# to its integer value and emits an INT token — no new grammar terminal, so the
-# parser conflict count is unaffected. Covers basic ASCII, char arithmetic
-# ('0'+5), the common escapes (\n \t \\ \'), and rune subtraction ('a'-'A').
-charlit-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/charlit_probe examples/charlit_probe.goo
-	@./build/charlit_probe > build/charlit_probe.actual.txt
-	@if diff -u examples/charlit_probe.expected.txt build/charlit_probe.actual.txt; then \
-	  echo "charlit-probe: PASS"; \
-	else \
-	  echo "charlit-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# Stdlib table enabler A: string indexing `s[i]` -> byte (uint8). The const
-# lookup tables in math/bits (len8tab etc.) are indexed strings, so this is a
-# prerequisite for the table-based Len8/LeadingZeros family. Guards both the
-# read path (correct byte value) and that byte values flow through int() and
-# arithmetic. String-index ASSIGNMENT stays rejected (immutable) — covered by
-# strindex-reject-probe.
-strindex-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/strindex_probe examples/strindex_probe.goo
-	@./build/strindex_probe > build/strindex_probe.actual.txt
-	@if diff -u examples/strindex_probe.expected.txt build/strindex_probe.actual.txt; then \
-	  echo "strindex-probe: PASS"; \
-	else \
-	  echo "strindex-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
 # Stdlib table enabler A, negative gate: strings are immutable, so `s[i] = x`
 # must be REJECTED (rc != 0, no binary), not silently write into the string's
 # backing bytes. Guards that adding the read-side TYPE_STRING index case did
@@ -1202,21 +1017,6 @@ panic-abort-probe: $(COMPILER) $(RUNTIME_LIB)
 	if ! grep -qiE "panic: boom" build/panic_abort.err; then echo "panic-abort-probe: FAIL (no 'panic: boom' on stderr)"; cat build/panic_abort.err; exit 1; fi; \
 	echo "panic-abort-probe: PASS (exit rc=$$rc)"
 
-# Stdlib table enabler B: hex byte escapes `\xNN` in string literals. The const
-# lookup tables in math/bits are strings of raw bytes written as `\x00\x01...`,
-# so correct two-hex-digit decoding is a prerequisite. Guards byte values AND
-# length (the pre-fix bug got both wrong: `\x05` -> 'x','0','5').
-hexesc-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/hexesc_probe examples/hexesc_probe.goo
-	@./build/hexesc_probe > build/hexesc_probe.actual.txt
-	@if diff -u examples/hexesc_probe.expected.txt build/hexesc_probe.actual.txt; then \
-	  echo "hexesc-probe: PASS"; \
-	else \
-	  echo "hexesc-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
 # Stdlib table enabler B, negative gate: a MALFORMED hex escape (fewer than two
 # hex digits, or a non-hex digit) must be REJECTED, not silently mis-decoded.
 # Before the fix `\xG1`/`\x` fell through the forgiving default and produced
@@ -1236,37 +1036,6 @@ hexesc-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	  echo "hexesc-reject-probe: $$name rejected (rc=$$rc)"; \
 	done
 	@echo "hexesc-reject-probe: PASS"
-
-# Stdlib table enabler C (parts 1+2): a package-level const string with embedded
-# NUL bytes, no concatenation. Guards C1 (no crash at global scope) and C2 (the
-# embedded NUL does not truncate — len is 4 though byte 0 is NUL), independently
-# of the concat folding exercised by conststr-probe.
-conststr-nul-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/conststr_nul_probe examples/conststr_nul_probe.goo
-	@./build/conststr_nul_probe > build/conststr_nul_probe.actual.txt
-	@if diff -u examples/conststr_nul_probe.expected.txt build/conststr_nul_probe.actual.txt; then \
-	  echo "conststr-nul-probe: PASS"; \
-	else \
-	  echo "conststr-nul-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# Stdlib table enabler C: package-level const strings with embedded NUL bytes
-# and compile-time concatenation — the exact shape of the math/bits lookup
-# tables (const len8tab = "" + "\x00\x01..." + ...). Guards all three fixes at
-# once: C1 no crash at global scope, C2 embedded-NUL length preserved (len == 5
-# though byte 0 is NUL), C3 the "+" concatenation folds to a compile-time const.
-conststr-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/conststr_probe examples/conststr_probe.goo
-	@./build/conststr_probe > build/conststr_probe.actual.txt
-	@if diff -u examples/conststr_probe.expected.txt build/conststr_probe.actual.txt; then \
-	  echo "conststr-probe: PASS"; \
-	else \
-	  echo "conststr-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
 
 # Task 5 (raw string literals): CR (0x0D) bytes must be STRIPPED from a raw
 # string's content per the Go spec (`a\r\nb` -> "a\nb"), so a raw string read
@@ -1350,244 +1119,6 @@ conv-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -ne 0 ]; then echo "conv-reject-probe: FAIL (numeric int(byte(200)) wrongly rejected — over-rejection)"; cat build/cr_numok.err; exit 1; fi; \
 	  out="$$(./build/cr_numok.out)"; if [ "$$out" != "200" ]; then echo "conv-reject-probe: FAIL (numeric conversion output '$$out' != 200)"; exit 1; fi
 	@echo "conv-reject-probe: PASS"
-
-# M2-maps gate: general map[string]V on an 8-byte value slot. Covers int and
-# pointer value types, m[k]=v insert/overwrite, and missing-key zero value.
-map-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/map_probe examples/map_probe.goo
-	@./build/map_probe > build/map_probe.actual.txt
-	@if diff -u examples/map_probe.expected.txt build/map_probe.actual.txt; then \
-	  echo "map-probe: PASS"; \
-	else \
-	  echo "map-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-int64-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== int64-probe: int literal coercion to int64 ==="
-	$(COMPILER) -o build/int64_probe examples/int64_probe.goo
-	@./build/int64_probe > build/int64_probe.actual.txt
-	@if diff -u examples/int64_probe.expected.txt build/int64_probe.actual.txt; then \
-	  echo "int64-probe: PASS"; \
-	else \
-	  echo "int64-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-commaok-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== commaok-probe: comma-ok map reads v, ok := m[k] ==="
-	$(COMPILER) -o build/commaok_probe examples/commaok_probe.goo
-	@./build/commaok_probe > build/commaok_probe.actual.txt
-	@if diff -u examples/commaok_probe.expected.txt build/commaok_probe.actual.txt; then \
-	  echo "commaok-probe: PASS"; \
-	else \
-	  echo "commaok-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-guard-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== guard-probe: match-arm guard (case X{..} if cond:) ==="
-	$(COMPILER) -o build/guard_probe examples/guard_probe.goo
-	@./build/guard_probe > build/guard_probe.actual.txt
-	@if diff -u examples/guard_probe.expected.txt build/guard_probe.actual.txt; then \
-	  echo "guard-probe: PASS"; \
-	else \
-	  echo "guard-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-nullable-iflet-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== nullable-iflet-probe: ?int construct + if-let observe ==="
-	$(COMPILER) -o build/nullable_iflet_probe examples/nullable_iflet_probe.goo
-	@./build/nullable_iflet_probe > build/nullable_iflet_probe.actual.txt
-	@if diff -u examples/nullable_iflet_probe.expected.txt build/nullable_iflet_probe.actual.txt; then \
-	  echo "nullable-iflet-probe: PASS"; \
-	else \
-	  echo "nullable-iflet-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-nullable-nilcmp-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== nullable-nilcmp-probe: ?int == nil / != nil ==="
-	$(COMPILER) -o build/nullable_nilcmp_probe examples/nullable_nilcmp_probe.goo
-	@./build/nullable_nilcmp_probe > build/nullable_nilcmp_probe.actual.txt
-	@if diff -u examples/nullable_nilcmp_probe.expected.txt build/nullable_nilcmp_probe.actual.txt; then \
-	  echo "nullable-nilcmp-probe: PASS"; \
-	else \
-	  echo "nullable-nilcmp-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-nullable-abi-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== nullable-abi-probe: ?BigStruct (>16B) by-pointer across functions ==="
-	$(COMPILER) -o build/nullable_abi_probe examples/nullable_abi_probe.goo
-	@./build/nullable_abi_probe > build/nullable_abi_probe.actual.txt
-	@if diff -u examples/nullable_abi_probe.expected.txt build/nullable_abi_probe.actual.txt; then \
-	  echo "nullable-abi-probe: PASS"; \
-	else \
-	  echo "nullable-abi-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M4 review-fix regression guard: integer widening before nullable auto-wrap
-# (?int64 returns i32 literal → must SExt to i64 before InsertValue), and
-# if-let with both branches terminating (exit_bb gets unreachable, not stale ret).
-nullable-intret-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== nullable-intret-probe: ?int64 narrow-literal return + if-let both-branch-terminate ==="
-	$(COMPILER) -o build/nullable_intret_probe examples/nullable_intret_probe.goo
-	@./build/nullable_intret_probe > build/nullable_intret_probe.actual.txt
-	@if diff -u examples/nullable_intret_probe.expected.txt build/nullable_intret_probe.actual.txt; then \
-	  echo "nullable-intret-probe: PASS"; \
-	else \
-	  echo "nullable-intret-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M4 final-fix behavioral gate: default-zero nil, reassignment, ?T arg passing
-nullable-assign-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== nullable-assign-probe: default-nil, reassign, ?T arg passing ==="
-	$(COMPILER) -o build/nullable_assign_probe examples/nullable_assign_probe.goo
-	@./build/nullable_assign_probe > build/nullable_assign_probe.actual.txt
-	@if diff -u examples/nullable_assign_probe.expected.txt build/nullable_assign_probe.actual.txt; then \
-	  echo "nullable-assign-probe: PASS"; \
-	else \
-	  echo "nullable-assign-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M4 width-fix gate: integer-width adjustment in codegen_create_nullable_with_value.
-# Wrapping a narrow literal (i32) into a ?int64 struct (slot 1 is i64) must SExt
-# the value before InsertValue; without this the IR verifier rejects the module.
-# Covers the reassignment (C2) and argument auto-wrap (I1) paths.
-nullable-width-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== nullable-width-probe: ?int64 reassign + arg auto-wrap width adjustment ==="
-	$(COMPILER) -o build/nullable_width_probe examples/nullable_width_probe.goo
-	@./build/nullable_width_probe > build/nullable_width_probe.actual.txt
-	@if diff -u examples/nullable_width_probe.expected.txt build/nullable_width_probe.actual.txt; then \
-	  echo "nullable-width-probe: PASS"; \
-	else \
-	  echo "nullable-width-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M5 Task 1 gate: !int declare + success construct (return v) + catch ok path.
-# Foundational: proves the error-union codegen pipeline end-to-end on the
-# success branch. Error path (catch body + error construction) is Task 2.
-erru-catch-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== erru-catch-probe: !int declare + success + catch ok path ==="
-	$(COMPILER) -o build/erru_catch_probe examples/erru_catch_probe.goo
-	@./build/erru_catch_probe > build/erru_catch_probe.actual.txt
-	@if diff -u examples/erru_catch_probe.expected.txt build/erru_catch_probe.actual.txt; then \
-	  echo "erru-catch-probe: PASS"; \
-	else \
-	  echo "erru-catch-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M5 Task 2 gate: error("msg") builtin + catch error-var binding.
-# Exercises the error case of !T — error construction, e binding with real
-# string (pointer + length), falling-through catch, and diverging catch.
-erru-error-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== erru-error-probe: error(\"msg\") builtin + catch error-var binding ==="
-	$(COMPILER) -o build/erru_error_probe examples/erru_error_probe.goo
-	@./build/erru_error_probe > build/erru_error_probe.actual.txt
-	@if diff -u examples/erru_error_probe.expected.txt build/erru_error_probe.actual.txt; then \
-	  echo "erru-error-probe: PASS"; \
-	else \
-	  echo "erru-error-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-erru-abi-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== erru-abi-probe: !BigStruct ABI + !int64 width across functions ==="
-	$(COMPILER) -o build/erru_abi_probe examples/erru_abi_probe.goo
-	@./build/erru_abi_probe > build/erru_abi_probe.actual.txt
-	@if diff -u examples/erru_abi_probe.expected.txt build/erru_abi_probe.actual.txt; then \
-	  echo "erru-abi-probe: PASS"; \
-	else \
-	  echo "erru-abi-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M7 Task 1: in-process buffered int channel make/send/recv round-trip + FIFO order.
-# Reproduces and guards against the LLVM-context mismatch bug where channel
-# codegen built types in the global context instead of codegen->context.
-chan-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== chan-probe: in-process buffered int channel round-trip + FIFO ==="
-	$(COMPILER) -o build/chan_probe examples/chan_probe.goo
-	@./build/chan_probe > build/chan_probe.actual.txt
-	@if diff -u examples/chan_probe.expected.txt build/chan_probe.actual.txt; then \
-	  echo "chan-probe: PASS"; \
-	else \
-	  echo "chan-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-chan-elem-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== chan-elem-probe: non-int channel elements (int64, struct) no truncation ==="
-	$(COMPILER) -o build/chan_elem_probe examples/chan_elem_probe.goo
-	@./build/chan_elem_probe > build/chan_elem_probe.actual.txt
-	@if diff -u examples/chan_elem_probe.expected.txt build/chan_elem_probe.actual.txt; then \
-	  echo "chan-elem-probe: PASS"; \
-	else \
-	  echo "chan-elem-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-chan-padded-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== chan-padded-probe: ABI-padded struct {int8,int64} channel no truncation ==="
-	$(COMPILER) -o build/chan_padded_probe examples/chan_padded_probe.goo
-	@./build/chan_padded_probe > build/chan_padded_probe.actual.txt
-	@if diff -u examples/chan_padded_probe.expected.txt build/chan_padded_probe.actual.txt; then \
-	  echo "chan-padded-probe: PASS"; \
-	else \
-	  echo "chan-padded-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-chan-uint-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== chan-uint-probe: unsigned integer widening uses ZExt not SExt ==="
-	$(COMPILER) -o build/chan_uint_probe examples/chan_uint_probe.goo
-	@./build/chan_uint_probe > build/chan_uint_probe.actual.txt
-	@if diff -u examples/chan_uint_probe.expected.txt build/chan_uint_probe.actual.txt; then \
-	  echo "chan-uint-probe: PASS"; \
-	else \
-	  echo "chan-uint-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M8 concurrency substrate. go-probe: `go f(args)` spawns goroutines that run
-# to completion and are observable. Three goroutines each send 1 into a buffered
-# channel; main sums the receives (order-independent). Exercises argument
-# thunking + the goo_scheduler_wait run-to-completion barrier in generated main.
-go-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== go-probe: goroutine spawn + args + scheduler run-to-completion ==="
-	$(COMPILER) -o build/go_probe examples/go_probe.goo
-	@./build/go_probe > build/go_probe.actual.txt
-	@if diff -u examples/go_probe.expected.txt build/go_probe.actual.txt; then \
-	  echo "go-probe: PASS"; \
-	else \
-	  echo "go-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
 
 # Default-thread-count resolver: GOMAXPROCS/NCPU policy, clamped to [1,16].
 default-thread-count-test: $(RUNTIME_LIB)
@@ -3132,78 +2663,6 @@ parallel-select-soak-probe: $(COMPILER) $(RUNTIME_LIB)
 	done; \
 	echo "parallel-select-soak-probe: PASS ($(PARALLEL_SOAK_ITERS) iters, count=64)"
 
-# M8b escape-probe: a local whose address escapes into a goroutine spawned from
-# a non-main frame survives after that frame returns (heap-promotion).
-escape-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== escape-probe: &local escaping into go from a non-main frame is heap-promoted ==="
-	$(COMPILER) -o build/escape_probe examples/escape_probe.goo
-	@timeout 10 ./build/escape_probe > build/escape_probe.actual.txt; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "escape-probe: FAIL (exit $$rc — hang or crash)"; exit 1; fi
-	@if diff -u examples/escape_probe.expected.txt build/escape_probe.actual.txt; then \
-	  echo "escape-probe: PASS"; \
-	else \
-	  echo "escape-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M8b escape-range-probe: value var from for-range is heap-promoted when its
-# address escapes into a goroutine, so goroutines read the correct value.
-escape-range-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== escape-range-probe: for-range value var heap-promoted when &v escapes into go ==="
-	$(COMPILER) -o build/escape_range_probe examples/escape_range_probe.goo
-	@timeout 10 ./build/escape_range_probe > build/escape_range_probe.actual.txt; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "escape-range-probe: FAIL (exit $$rc — hang or crash)"; exit 1; fi
-	@if diff -u examples/escape_range_probe.expected.txt build/escape_range_probe.actual.txt; then \
-	  echo "escape-range-probe: PASS"; \
-	else \
-	  echo "escape-range-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M8 unbuffered channels. unbuffered-probe: make_chan(T) with no capacity is a
-# rendezvous channel — send blocks until a receiver takes the value. A goroutine
-# sends two values; main receives both (second send exercises slot reuse).
-unbuffered-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== unbuffered-probe: unbuffered channel rendezvous handoff ==="
-	$(COMPILER) -o build/unbuffered_probe examples/unbuffered_probe.goo
-	@./build/unbuffered_probe > build/unbuffered_probe.actual.txt
-	@if diff -u examples/unbuffered_probe.expected.txt build/unbuffered_probe.actual.txt; then \
-	  echo "unbuffered-probe: PASS"; \
-	else \
-	  echo "unbuffered-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# M8 select. select-probe: blocking select over channels — picks a ready case
-# (at a non-zero index), fires the default when nothing is ready, and blocks
-# until a goroutine makes a case ready.
-select-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== select-probe: blocking select (ready case / default / blocking) ==="
-	$(COMPILER) -o build/select_probe examples/select_probe.goo
-	@./build/select_probe > build/select_probe.actual.txt
-	@if diff -u examples/select_probe.expected.txt build/select_probe.actual.txt; then \
-	  echo "select-probe: PASS"; \
-	else \
-	  echo "select-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-block-scope-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== block-scope-probe: inner-block redeclarations do not leak ==="
-	$(COMPILER) -o build/block_scope_probe examples/block_scope_probe.goo
-	@./build/block_scope_probe > build/block_scope_probe.actual.txt
-	@if diff -u examples/block_scope_probe.expected.txt build/block_scope_probe.actual.txt; then \
-	  echo "block-scope-probe: PASS"; \
-	else \
-	  echo "block-scope-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
 
 # M11 comptime probe: compile + run examples/comptime_probe.goo and
 # assert the binary exits with code 55 (= fib(10)). Exit-code verification
@@ -3223,23 +2682,6 @@ comptime-probe: $(COMPILER) $(RUNTIME_LIB)
 	    echo "comptime-probe: FAIL (got exit $$code, want 55 = fib(10))"; \
 	    exit 1; \
 	  fi
-
-# M10 struct-literal probe: compile + run examples/m10_probe.goo and
-# diff stdout against expected.txt (baseline-probe pattern). Covers
-# keyed/positional/partial-keyed/empty literals, rvalue field access,
-# and Go zero-value semantics for omitted keyed fields. Was the
-# aspirational red gate while M10-struct-literal-impl was in flight;
-# joined `verify` as M10-probe-gate-v2 once green (commit 1adab3c).
-m10-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/m10_probe examples/m10_probe.goo
-	@./build/m10_probe > build/m10_probe.actual.txt
-	@if diff -u examples/m10_probe.expected.txt build/m10_probe.actual.txt; then \
-	  echo "m10-probe: PASS (struct literals end-to-end)"; \
-	else \
-	  echo "m10-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
 
 # P0-1: the compiler must link from ANY cwd, not just the repo root. Invoked
 # from /tmp (no lib/ present) with GOO_RUNTIME unset, the compiler must still
@@ -3286,42 +2728,6 @@ m12-probe: $(COMPILER) $(RUNTIME_LIB)
 	  echo "m12-probe: PASS (stdlib breadth end-to-end)"; \
 	else \
 	  echo "m12-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# Task 4: os.Args probe — dual-harness (see examples/osargs_probe.goo header).
-# The golden suite (test-golden) already runs this same binary with NO
-# args and asserts "true" (argv[0] always present). This target covers
-# what a golden diff can't: scripts/run_golden.sh never passes args to
-# the binary it runs, so the len(os.Args) > 1 branch (len==3 + Args[1]
-# echo) needs a direct run with args, asserted here.
-osargs-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/osargs_probe examples/osargs_probe.goo
-	@actual=$$(./build/osargs_probe alpha beta); \
-	expected=$$(printf 'true\n3\nalpha'); \
-	if [ "$$actual" != "$$expected" ]; then \
-	  echo "osargs-probe: FAIL (with-args run)"; \
-	  echo "  expected: $$expected"; \
-	  echo "  actual:   $$actual"; \
-	  exit 1; \
-	fi; \
-	echo "osargs-probe: PASS (os.Args end-to-end, with args)"
-
-# Methods probe: compile + run examples/methods_probe.goo and diff
-# stdout against expected.txt (m10-probe pattern). Covers value-receiver
-# methods (name-mangled static dispatch) plus the struct-field read path
-# they depend on — field arithmetic in a return, methods with args, and
-# same-named methods on distinct receiver types. Joined `verify` as the
-# methods gate once value-receiver methods shipped.
-methods-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/methods_probe examples/methods_probe.goo
-	@./build/methods_probe > build/methods_probe.actual.txt
-	@if diff -u examples/methods_probe.expected.txt build/methods_probe.actual.txt; then \
-	  echo "methods-probe: PASS (value-receiver methods end-to-end)"; \
-	else \
-	  echo "methods-probe: FAIL (see diff above)"; \
 	  exit 1; \
 	fi
 
@@ -3381,60 +2787,18 @@ VERIFY_ALL_DEPS := \
     goo-check-probe \
     goo-testcase-probe \
     release-package-probe \
-    baseline-probe \
-    lvalue-probe \
-    file-io-probe \
-    pointer-probe \
     v2-bootstrap-pilot \
     comptime-block-probe \
     comptime-probe \
-    m10-probe \
     exit-code-probe \
     link-flags-probe \
-    switch-probe \
-    methods-probe \
-    pointer-write-probe \
-    new-probe \
-    enum-probe \
-    match-probe \
-    append-probe \
-    cap-probe \
-    conv-probe \
     conv-reject-probe \
-    charlit-probe \
     charlit-reject-probe \
-    strindex-probe \
     strindex-reject-probe \
-    hexesc-probe \
     hexesc-reject-probe \
     panic-abort-probe \
     bits-div-abort-probe \
-    conststr-nul-probe \
-    conststr-probe \
     rawstring-cr-probe \
-    map-probe \
-    int64-probe \
-    commaok-probe \
-    guard-probe \
-    nullable-iflet-probe \
-    nullable-nilcmp-probe \
-    nullable-abi-probe \
-    nullable-intret-probe \
-    nullable-assign-probe \
-    nullable-width-probe \
-    erru-catch-probe \
-    erru-error-probe \
-    erru-abi-probe \
-    chan-probe \
-    chan-elem-probe \
-    chan-padded-probe \
-    chan-uint-probe \
-    go-probe \
-    unbuffered-probe \
-    select-probe \
-    block-scope-probe \
-    escape-probe \
-    escape-range-probe \
     mt-scheduler-stress \
     yield-stress \
     chan-mt-stress \
@@ -3451,9 +2815,6 @@ VERIFY_ALL_DEPS := \
     parallel-select-soak-probe \
     cwd-link-probe \
     outoftree-probe \
-    break-probe \
-    continue-probe \
-    break-nested-probe \
     println-badtype-probe \
     error-arity-probe \
     return-type-erru-probe \
@@ -3518,7 +2879,6 @@ VERIFY_ALL_DEPS := \
     funcval-nilcmp-probe \
     map-nilfunc-abort-probe \
     loopcapture-reject-probe \
-    osargs-probe \
     embed-iface-probe \
     embed-dup-reject-probe \
     embed-badtype-reject-probe \
@@ -3543,7 +2903,6 @@ VERIFY_ALL_DEPS := \
     generics-reject-probe \
     generics-bound-reject-probe \
     asi-hardening-probe \
-    asi-gocompat-probe \
     param-escape-test \
     block-escape-test \
     local-escape-test \
@@ -3694,42 +3053,6 @@ verify-core-make: $(VERIFY_MAKE_DEPS)
 verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 	@echo ""
 	@echo "verify: ALL GREEN GATES PASSED"
-
-# P0-2: break/continue codegen via a loop-context stack. break must exit the
-# loop; continue must re-run the post/increment then re-test the condition.
-break-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/break_probe examples/break_probe.goo
-	@./build/break_probe > build/break_probe.actual.txt
-	@if diff -u examples/break_probe.expected.txt build/break_probe.actual.txt; then \
-	  echo "break-probe: PASS (break exits the loop)"; \
-	else \
-	  echo "break-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-continue-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/continue_probe examples/continue_probe.goo
-	@./build/continue_probe > build/continue_probe.actual.txt
-	@if diff -u examples/continue_probe.expected.txt build/continue_probe.actual.txt; then \
-	  echo "continue-probe: PASS (continue skips to the increment)"; \
-	else \
-	  echo "continue-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-
-# Nested-loop sanity: a break in the inner loop must exit ONLY the inner loop.
-break-nested-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/break_nested examples/break_nested.goo
-	@./build/break_nested > build/break_nested.actual.txt
-	@if diff -u examples/break_nested.expected.txt build/break_nested.actual.txt; then \
-	  echo "break-nested-probe: PASS (inner break leaves outer loop running)"; \
-	else \
-	  echo "break-nested-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
 
 # P0-3: printing an unsupported type must be a clean compile error, not invalid IR.
 # Was []int (slice) until P3.8 (2026-07-10) added TYPE_SLICE/TYPE_ARRAY arms
@@ -3941,106 +3264,6 @@ asi-hardening-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if grep -qiE "Module verification failed|LLVM ERROR" build/asi_sel.err; then echo "asi-hardening-probe: FAIL (selector case reached verifier)"; cat build/asi_sel.err; exit 1; fi; \
 	  if [ $$rc -eq 0 ] && [ "$$(./build/asi_sel.out 2>/dev/null)" = "7" ]; then echo "asi-hardening-probe: FAIL (selector case silently joined -> printed 7)"; exit 1; fi
 	@echo "asi-hardening-probe: PASS"
-
-# Positive Go-compat ASI matrix: the flip side of asi-hardening-probe. That
-# probe pins hazards (ASI must NOT silently join across a newline);
-# this one pins the matrix of ordinary, ASI-dependent Go forms that MUST
-# keep parsing AND running correctly — one case per gofmt-syntax task's
-# positive behavior, each compiled, run, and diffed against asserted
-# stdout. Every case here was individually verified against today's
-# compiler before being added (see task-7 report for the verification
-# log); nothing in this matrix is aspirational.
-.PHONY: asi-gocompat-probe
-asi-gocompat-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== asi-gocompat-probe: positive Go-compat ASI matrix ==="
-	@# Case 1: no-semicolon statements, multi-statement body, newline-separated.
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\ta := 1\n\tb := 2\n\tc := a + b\n\tfmt.Println(c)\n}\n' > build/gc_nosemi.goo
-	@"$(COMPILER)" build/gc_nosemi.goo -o build/gc_nosemi.out 2>build/gc_nosemi.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (no-semicolon statements: compile failed rc=$$rc)"; cat build/gc_nosemi.err; exit 1; fi
-	@./build/gc_nosemi.out > build/gc_nosemi.actual.txt
-	@printf '3\n' > build/gc_nosemi.expected.txt
-	@if ! diff -u build/gc_nosemi.expected.txt build/gc_nosemi.actual.txt; then echo "asi-gocompat-probe: FAIL (no-semicolon statements: stdout mismatch)"; exit 1; fi
-	@# Case 2: bare `return` (void func, mid-function); bare `break`/`continue` in a loop.
-	@printf 'package main\nimport "fmt"\nfunc early(n int) {\n\tif n < 0 {\n\t\tfmt.Println("neg")\n\t\treturn\n\t}\n\tfmt.Println("nonneg")\n}\nfunc main() {\n\tearly(-1)\n\tearly(1)\n\tsum := 0\n\tfor i := 0; i < 10; i++ {\n\t\tif i == 5 {\n\t\t\tbreak\n\t\t}\n\t\tif i%%2 == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tsum = sum + i\n\t}\n\tfmt.Println(sum)\n}\n' > build/gc_barejump.goo
-	@"$(COMPILER)" build/gc_barejump.goo -o build/gc_barejump.out 2>build/gc_barejump.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (bare return/break/continue: compile failed rc=$$rc)"; cat build/gc_barejump.err; exit 1; fi
-	@./build/gc_barejump.out > build/gc_barejump.actual.txt
-	@printf 'neg\nnonneg\n4\n' > build/gc_barejump.expected.txt
-	@if ! diff -u build/gc_barejump.expected.txt build/gc_barejump.actual.txt; then echo "asi-gocompat-probe: FAIL (bare return/break/continue: stdout mismatch)"; exit 1; fi
-	@# Case 3: `p := &x` <nl> `*p = v` — the continuation-op hazard's positive side.
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\tx := 1\n\tp := &x\n\t*p = 42\n\tfmt.Println(x)\n}\n' > build/gc_ptrderef.goo
-	@"$(COMPILER)" build/gc_ptrderef.goo -o build/gc_ptrderef.out 2>build/gc_ptrderef.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (p := &x / *p = v: compile failed rc=$$rc)"; cat build/gc_ptrderef.err; exit 1; fi
-	@./build/gc_ptrderef.out > build/gc_ptrderef.actual.txt
-	@printf '42\n' > build/gc_ptrderef.expected.txt
-	@if ! diff -u build/gc_ptrderef.expected.txt build/gc_ptrderef.actual.txt; then echo "asi-gocompat-probe: FAIL (p := &x / *p = v: stdout mismatch)"; exit 1; fi
-	@# Case 4: trailing-op continuation — `a := 1 +` <nl> `2` must NOT be ASI-split.
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\ta := 1 +\n\t\t2\n\tfmt.Println(a)\n}\n' > build/gc_trailop.goo
-	@"$(COMPILER)" build/gc_trailop.goo -o build/gc_trailop.out 2>build/gc_trailop.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (trailing-op continuation: compile failed rc=$$rc)"; cat build/gc_trailop.err; exit 1; fi
-	@./build/gc_trailop.out > build/gc_trailop.actual.txt
-	@printf '3\n' > build/gc_trailop.expected.txt
-	@if ! diff -u build/gc_trailop.expected.txt build/gc_trailop.actual.txt; then echo "asi-gocompat-probe: FAIL (trailing-op continuation: stdout mismatch)"; exit 1; fi
-	@# Case 5: dot continuation — `fmt.` <nl> `Println(...)` must NOT be ASI-split.
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\tfmt.\n\t\tPrintln("dotcontinue")\n}\n' > build/gc_dotcont.goo
-	@"$(COMPILER)" build/gc_dotcont.goo -o build/gc_dotcont.out 2>build/gc_dotcont.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (dot continuation: compile failed rc=$$rc)"; cat build/gc_dotcont.err; exit 1; fi
-	@./build/gc_dotcont.out > build/gc_dotcont.actual.txt
-	@printf 'dotcontinue\n' > build/gc_dotcont.expected.txt
-	@if ! diff -u build/gc_dotcont.expected.txt build/gc_dotcont.actual.txt; then echo "asi-gocompat-probe: FAIL (dot continuation: stdout mismatch)"; exit 1; fi
-	@# Case 6: struct embedding on its own line (struct-body ASI, gofmt-syntax A §4).
-	@printf 'package main\nimport "fmt"\ntype Base struct {\n\tid int\n}\ntype Derived struct {\n\tBase\n\tname string\n}\nfunc main() {\n\td := Derived{Base: Base{id: 7}, name: "d"}\n\tfmt.Println(d.id, d.name)\n}\n' > build/gc_embed.goo
-	@"$(COMPILER)" build/gc_embed.goo -o build/gc_embed.out 2>build/gc_embed.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (struct embedding own-line: compile failed rc=$$rc)"; cat build/gc_embed.err; exit 1; fi
-	@./build/gc_embed.out > build/gc_embed.actual.txt
-	@printf '7 d\n' > build/gc_embed.expected.txt
-	@if ! diff -u build/gc_embed.expected.txt build/gc_embed.actual.txt; then echo "asi-gocompat-probe: FAIL (struct embedding own-line: stdout mismatch)"; exit 1; fi
-	@# Case 7: interface method specs on their own lines — multi-method interface,
-	@# void method first (Task 1's behavior).
-	@printf 'package main\nimport "fmt"\ntype Doer interface {\n\tDo()\n\tValue() int\n}\ntype Impl struct {\n\tn int\n}\nfunc (i Impl) Do() {\n\tfmt.Println("doing")\n}\nfunc (i Impl) Value() int {\n\treturn i.n\n}\nfunc main() {\n\tvar d Doer = Impl{n: 9}\n\td.Do()\n\tfmt.Println(d.Value())\n}\n' > build/gc_ifacespec.goo
-	@"$(COMPILER)" build/gc_ifacespec.goo -o build/gc_ifacespec.out 2>build/gc_ifacespec.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (interface method specs own-line: compile failed rc=$$rc)"; cat build/gc_ifacespec.err; exit 1; fi
-	@./build/gc_ifacespec.out > build/gc_ifacespec.actual.txt
-	@printf 'doing\n9\n' > build/gc_ifacespec.expected.txt
-	@if ! diff -u build/gc_ifacespec.expected.txt build/gc_ifacespec.actual.txt; then echo "asi-gocompat-probe: FAIL (interface method specs own-line: stdout mismatch)"; exit 1; fi
-	@# Case 8: receive-at-line-start (Task 6's behavior) — `x := 2` <nl> `<-ch` is
-	@# a standalone receive statement, not a continuation into a send expression.
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\tch := make(chan int, 1)\n\tgo func() { ch <- 1 }()\n\tx := 2\n\t<-ch\n\tfmt.Println(x)\n}\n' > build/gc_recv.goo
-	@"$(COMPILER)" build/gc_recv.goo -o build/gc_recv.out 2>build/gc_recv.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (receive-at-line-start: compile failed rc=$$rc)"; cat build/gc_recv.err; exit 1; fi
-	@./build/gc_recv.out > build/gc_recv.actual.txt
-	@printf '2\n' > build/gc_recv.expected.txt
-	@if ! diff -u build/gc_recv.expected.txt build/gc_recv.actual.txt; then echo "asi-gocompat-probe: FAIL (receive-at-line-start: stdout mismatch)"; exit 1; fi
-	@# Case 9: comment+ASI interplay — `x = 10 // c` <nl> `*p = 7`; the trailing
-	@# line comment must not suppress ASI before the next statement.
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\tx := 1\n\tp := &x\n\tx = 10 // c\n\t*p = 7\n\tfmt.Println(x)\n}\n' > build/gc_commentasi.goo
-	@"$(COMPILER)" build/gc_commentasi.goo -o build/gc_commentasi.out 2>build/gc_commentasi.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (comment+ASI interplay: compile failed rc=$$rc)"; cat build/gc_commentasi.err; exit 1; fi
-	@./build/gc_commentasi.out > build/gc_commentasi.actual.txt
-	@printf '7\n' > build/gc_commentasi.expected.txt
-	@if ! diff -u build/gc_commentasi.expected.txt build/gc_commentasi.actual.txt; then echo "asi-gocompat-probe: FAIL (comment+ASI interplay: stdout mismatch)"; exit 1; fi
-	@# Case 10: raw-string line followed by a new statement (Task 5 interaction).
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\ts := `raw string`\n\tn := len(s)\n\tfmt.Println(s, n)\n}\n' > build/gc_rawstr.goo
-	@"$(COMPILER)" build/gc_rawstr.goo -o build/gc_rawstr.out 2>build/gc_rawstr.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (raw-string then new statement: compile failed rc=$$rc)"; cat build/gc_rawstr.err; exit 1; fi
-	@./build/gc_rawstr.out > build/gc_rawstr.actual.txt
-	@printf 'raw string 10\n' > build/gc_rawstr.expected.txt
-	@if ! diff -u build/gc_rawstr.expected.txt build/gc_rawstr.actual.txt; then echo "asi-gocompat-probe: FAIL (raw-string then new statement: stdout mismatch)"; exit 1; fi
-	@# Case 11: receive-after-brace (Task 6 REGRESSION fix) — `for { ... }` <nl>
-	@# `<-ch` is the standard Go "loop, then join on channel" pattern. Part 2.5's
-	@# ASI guard inserts a `;` after the loop's closing `}` (it is a value-ending
-	@# token); `statement:` must tolerate that trailing SEMICOLON on for_stmt (and
-	@# if/switch/select/block) or the join is a loud parse error. See
-	@# examples/asi_recv_after_for_probe.goo / asi_recv_after_if_probe.goo for the
-	@# single-fixture-per-shape goldens; this case pins the same hazard inline.
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\tch := make(chan int, 1)\n\tgo func() { ch <- 1 }()\n\tfor i := 0; i < 2; i++ {\n\t\tfmt.Println(i)\n\t}\n\t<-ch\n\tfmt.Println("joined")\n}\n' > build/gc_recvafterbrace.goo
-	@"$(COMPILER)" build/gc_recvafterbrace.goo -o build/gc_recvafterbrace.out 2>build/gc_recvafterbrace.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "asi-gocompat-probe: FAIL (receive-after-brace: compile failed rc=$$rc)"; cat build/gc_recvafterbrace.err; exit 1; fi
-	@./build/gc_recvafterbrace.out > build/gc_recvafterbrace.actual.txt
-	@printf '0\n1\njoined\n' > build/gc_recvafterbrace.expected.txt
-	@if ! diff -u build/gc_recvafterbrace.expected.txt build/gc_recvafterbrace.actual.txt; then echo "asi-gocompat-probe: FAIL (receive-after-brace: stdout mismatch)"; exit 1; fi
-	@echo "asi-gocompat-probe: PASS"
 
 # Receiver-kind soundness (Go method-set rule): a pointer-receiver method is in
 # the method set of *T only, not value T. So a VALUE concrete must NOT satisfy an
@@ -4818,21 +4041,6 @@ test-golden-o2: $(COMPILER) $(RUNTIME_LIB)
 test-golden-reject: $(COMPILER) $(RUNTIME_LIB)
 	@echo "=== test-golden-reject: data-driven compile-reject golden suite ==="
 	@COMPILER="$(COMPILER)" bash scripts/run_golden_reject.sh
-
-# Switch-statement probe: compile + run examples/switch_probe.goo and diff
-# stdout against expected.txt (m10-probe pattern). Covers first/middle case
-# matches, default fallthrough, and multi-statement bodies with no implicit
-# fallthrough. Joined `verify` when expression switch shipped.
-switch-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/switch_probe examples/switch_probe.goo
-	@./build/switch_probe > build/switch_probe.actual.txt
-	@if diff -u examples/switch_probe.expected.txt build/switch_probe.actual.txt; then \
-	  echo "switch-probe: PASS (expression switch end-to-end)"; \
-	else \
-	  echo "switch-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
 
 # M9: a Goo program is the C entry point and must exit 0 on normal completion
 # (not a garbage register value). Compiles + runs empty/no-return/bare-return
