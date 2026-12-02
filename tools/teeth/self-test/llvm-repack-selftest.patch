@@ -1,12 +1,12 @@
 diff --git a/tools/llvm/repack.sh b/tools/llvm/repack.sh
 --- a/tools/llvm/repack.sh
 +++ b/tools/llvm/repack.sh
-@@ -170,7 +170,7 @@
-     # 6. An empty manifest exits 2.
-     printf '# only a comment\n\n' >"$T/manifest_empty"
-     run "$T/mod_a" "$T/a/up.tar.xz" "$T/o7" "$T/manifest_empty" none
--    expect "an empty manifest exits 2" 2 "no entry" "$OUT" "$RC"
-+    expect "an empty manifest exits 2" 2 "no entryx" "$OUT" "$RC"
- 
-     # 7. The expected file: equal passes, a different tar fails, and the same
-     #    tar with a different xz output is reported as an xz difference.
+@@ -393,7 +393,7 @@ repack() {
+     local base="$prefix-$RELEASE_SUFFIX" tar_sha txz_sha
+     # --format=gnu: it adds no pax header, so no atime, ctime or pid can enter
+     # the output, and Bazel's extractor reads a GNU long name.
+-    tar --create --format=gnu --no-recursion --mtime=@0 --owner=0 --group=0 --numeric-owner \
++    tar --create --format=gnu --no-recursion --owner=0 --group=0 --numeric-owner \
+         -C "$W/tree" --verbatim-files-from -T "$W/sorted.txt" -f "$W/$base.tar" || die 2 "tar failed"
+     tar_sha="$(sha256sum "$W/$base.tar")" || die 2 "sha256sum failed"
+     tar_sha="${tar_sha%% *}"
