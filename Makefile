@@ -253,8 +253,8 @@ TEST_RUNNER = $(BINDIR)/test_runner
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
 .PHONY: diagnostic-test
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-daemon-blocks-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe ast-free-leak-probe string-literal-header-probe lexer-legacy
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units test-golden-poison goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-uaf-probe arc-daemon-blocks-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe ast-free-leak-probe string-literal-header-probe lexer-legacy
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest arc-concat-operand-probe arc-map-key-local-probe arc-multi-assign-probe arc-reassign-probe obj-header-test obj-header-tsan arena-routing-test arena-free-probe arena-valgrind-probe arc-release-probe arc-loop-carried-probe arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
 
 all: lexer
 
@@ -2937,10 +2937,6 @@ VERIFY_ALL_DEPS := \
     spin-bootstrap-probe \
     spin-deadlock-model-probe \
     string-literal-header-probe \
-    test-golden \
-    test-golden-o2 \
-	test-golden-poison \
-    test-golden-reject \
     spmd-bench-probe \
     stencil-race-runbook-probe \
     stencil-parallel-probe \
@@ -3993,55 +3989,14 @@ print-aggregate-probe: $(COMPILER) $(RUNTIME_LIB)
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).
-.PHONY: blank-read-reject-probe const-index-reject-probe comptime-value-reject-probe comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench test-golden test-golden-o2 test-golden-reject
-test-golden: $(COMPILER) $(RUNTIME_LIB)
-	@echo "=== test-golden: data-driven end-to-end golden suite ==="
-	@COMPILER="$(COMPILER)" bash scripts/run_golden.sh
-
-# The same 493 fixtures with POISON ON FREE (GOO_ARC_POISON=1, see goo_free in
-# src/runtime/runtime.c). A freed payload becomes 0xDE bytes, so a read after
-# free yields visible garbage or a segfault on a non-canonical pointer instead
-# of stale-but-plausible data.
-#
-# WHY A SECOND RUN RATHER THAN REPLACING THE FIRST. The plain run is the
-# behaviour users get; this one is a stronger instrument on the same corpus, and
-# a difference between the two IS the finding. Replacing the plain run would
-# make an ordinary regression and a use-after-free indistinguishable.
-#
-# MEASURED: 493/493 pass, 4.3s -- poison is INERT on correct programs, which is
-# the property that lets it run over the whole corpus. A correct program never
-# reads freed memory, so overwriting it changes no defined behaviour.
-#
-# HONEST LIMIT, recorded so nobody overstates this gate: poison is proven to
-# AMPLIFY a real use-after-free (with condition 7 disabled,
-# examples/arc_reassign_probe.goo goes 27 -> 28 without poison and 27 -> 39
-# with it), but it has NOT been shown to catch a defect this corpus misses
-# without it. An attempt to construct one produced no use-after-free at all.
-test-golden-poison: $(COMPILER) $(RUNTIME_LIB)
-	@echo "=== test-golden-poison: the golden suite with poison on free ==="
-	@GOO_ARC_POISON=1 COMPILER="$(COMPILER)" bash scripts/run_golden.sh
-
-# Phase 3 exit gate (P3.10): the ENTIRE golden suite must also be green
-# with real optimization passes on — a fixture that passes at -O0 but
-# fails here is a miscompile-under-optimization (this exact gate caught
-# the shift-width poison bug and the pre-datalayout pass-ordering bug
-# when -O was first wired). GOOFLAGS is run_golden.sh's compile-flags
-# passthrough.
-test-golden-o2: $(COMPILER) $(RUNTIME_LIB)
-	@echo "=== test-golden-o2: golden suite at -O2 (miscompile-under-optimization gate) ==="
-	@COMPILER="$(COMPILER)" GOOFLAGS="-O2" bash scripts/run_golden.sh
-
-# P0.9: data-driven compile-REJECT golden suite — the negative-space sibling
-# of test-golden. Every tests/golden/reject/<name>.goo must fail to compile;
-# see scripts/run_golden_reject.sh's header for the exact per-fixture
-# assertions (exit nonzero, no binary emitted, stderr contains the sidecar's
-# .err.txt substring). Five Makefile reject-probes (addrlit, boolnot,
-# constdiv, funcsig, trailingcomma) migrated here as the pilot fixtures;
-# later tasks add more by dropping a .goo + .err.txt pair in, no Makefile
-# changes required.
-test-golden-reject: $(COMPILER) $(RUNTIME_LIB)
-	@echo "=== test-golden-reject: data-driven compile-reject golden suite ==="
-	@COMPILER="$(COMPILER)" bash scripts/run_golden_reject.sh
+.PHONY: blank-read-reject-probe const-index-reject-probe comptime-value-reject-probe comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench
+# The four golden suites (test-golden, test-golden-o2, test-golden-poison,
+# test-golden-reject) moved to Bazel on the compile/run split:
+#   bazel test //examples:test_golden //examples:test_golden_o2 \
+#              //examples:test_golden_poison //tests/golden/reject:test_golden_reject
+# One test for each fixture, so a single case runs by its own label, for
+# example //examples:golden__hello_world. scripts/run_golden.sh and
+# scripts/run_golden_reject.sh stay for tools/golden_bazel.sh.
 
 # M9: a Goo program is the C entry point and must exit 0 on normal completion
 # (not a garbage register value). Compiles + runs empty/no-return/bare-return
@@ -4804,7 +4759,7 @@ arena-routing-test: arena_routing_test
 # escape-via-embedding-in-a-returned-composite (7b's field-taint union),
 # and a 100000-iteration loop capstone (per-iteration arena reclaimed, no
 # unbounded growth). Every one of these already has a sibling
-# examples/*.expected.txt, so `make test-golden` also covers them — this
+# examples/*.expected.txt, so //examples:test_golden also covers them — this
 # target exists as the named, scoped-to-Task-6 entry point the design doc
 # asks for.
 #

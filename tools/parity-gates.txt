@@ -184,10 +184,6 @@ struct-map-key-reject-probe
 subcommand-probe
 symlink-escape-lint
 targets-current-probe
-test-golden
-test-golden-o2
-test-golden-poison
-test-golden-reject
 try-nonerru-probe
 typeassert-reject-probe
 typeswitch-reject-probe

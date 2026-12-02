@@ -218,6 +218,18 @@ test_suite(
     tests = [":golden_o2__" + stem for stem in _GOLDEN_STEMS],
 )
 
+# WHY A SECOND RUN OF THE SAME CORPUS (kept from the Make recipe that this
+# suite replaced). GOO_ARC_POISON=1 turns a freed payload into 0xDE bytes (see
+# goo_free in src/runtime/runtime.c), so a read after free yields visible
+# garbage or a segfault instead of stale-but-plausible data. The plain run is
+# the behaviour users get. The poison run is a stronger instrument on the same
+# corpus, and a difference between the two IS the finding, so one must not
+# replace the other. Poison is inert on a correct program: measured 493/493
+# green. HONEST LIMIT: poison is proven to AMPLIFY a real use-after-free (with
+# condition 7 disabled, arc_reassign_probe goes 27 -> 28 without poison and
+# 27 -> 39 with it), but it has NOT been shown to catch a defect that the
+# corpus misses without it.
+#
 # The positive control sits OUTSIDE examples/, so test_golden does not pick it
 # up. It proves that GOO_ARC_POISON reaches the binary: without it, a poison
 # suite that dropped the variable would pass every case and prove nothing.

@@ -200,8 +200,16 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   `escape_arm_coverage.sh`) and the gcc analyser lane
   (`analyzer_lanes_probe.sh`). `FUZZ_CFLAGS` is its own flag set and does not
   use CFLAGS, so it has no `-Werror`.
-- `make test-golden` / `make test-golden-o2` - Golden fixture suites (-O0/-O2).
-  Parallel since P5.8: `GOLDEN_JOBS=<n>` overrides the default of nproc.
+- The golden fixture suites run on Bazel, on the compile/run split
+  (`tools/goo_fixture.bzl`): `bazel test //examples:test_golden` (-O0),
+  `//examples:test_golden_o2` (-O2), `//examples:test_golden_poison` (-O0 with
+  `GOO_ARC_POISON=1`) and `//tests/golden/reject:test_golden_reject`. There is
+  one test for each fixture (`//examples:golden__<stem>`), and Bazel runs them
+  in parallel, so there is no `GOLDEN_JOBS`. The `make test-golden*` recipes
+  are gone. `scripts/run_golden.sh` stays for `tools/golden_bazel.sh`, where
+  `GOLDEN_JOBS=<n>` still overrides its default of nproc. A fixture that fails
+  under a sanitizer carries the `nosan` tag with a reason in `examples/BUILD`
+  or `tests/golden/reject/BUILD`.
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
   ccomp-free gate; safe for pre-push on a machine that has the required tools.
   A missing tool FAILS the gate: `verify`, `verify-core` and `verify-nightly`
