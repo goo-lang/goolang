@@ -7,7 +7,6 @@ Regenerate with:
 tests/probes/targets_current.sh gates that this file is current.
 """
 
-load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():

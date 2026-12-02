@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Assert tests/probes/generated.bzl is current.
 #
-# The file holds 63 probe targets derived from the Makefile's own recipes, and
+# The file holds the probe targets derived from the Makefile's own recipes, and
 # its header says "do not edit". Nothing enforced that. A hand edit survived,
 # and the derivation quietly became a snapshot -- which is the failure the
 # whole generator exists to prevent, since its refusals are what found three
@@ -37,8 +37,8 @@ if [ "${1:-}" = "--self-test" ]; then
         cp "$ROOT/$GEN"          "$W/t/$GEN"
         cp "${BASH_SOURCE[0]}"   "$W/t/tests/probes/targets_current.sh"
         # The printf-category sources. WITHOUT THESE the generator inside the
-        # copy sees no printf gates and emits 63 targets against the committed
-        # 136, so the control goes red and the self-test reports a broken
+        # copy sees no printf gates and emits fewer targets than the committed
+        # file, so the control goes red and the self-test reports a broken
         # harness. What the copy holds has to match what the generator reads.
         cp -r "$ROOT/$SRC_DIR"   "$W/t/tests/probes/src"
     }

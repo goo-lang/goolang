@@ -20,7 +20,7 @@ sh_test(
 )
 
 
-# generated.bzl must stay current. It holds 63 targets DERIVED from the
+# generated.bzl must stay current. It holds the probe targets DERIVED from the
 # Makefile's own probe recipes, and its header says "do not edit" -- nothing
 # enforced that, so a hand edit would have survived and the derivation would
 # have become a snapshot in silence.
@@ -44,8 +44,9 @@ sh_test(
 
 load(":generated.bzl", "generated_probes")
 
-# 63 of the 80 fixture-shaped probes, emitted by tools/gen_probe_targets.py.
-# The other 17 are omitted with a printed reason -- see the generator's header.
+# The fixture-shaped probes that the generator can read, emitted by
+# tools/gen_probe_targets.py. It omits the others with a printed reason (see
+# its header), and those are written by hand below. A count here goes stale.
 generated_probes()
 
 

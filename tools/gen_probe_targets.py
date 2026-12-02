@@ -224,13 +224,10 @@ def parse_printf(gate, body, sources):
 def main():
     census = sys.argv[1] if len(sys.argv) > 1 else "tests/probes/census.txt"
     wanted, printf_gates = [], []
-    golden_gates = set()
     for line in open(census):
         cat, gate = line.split()
         if cat in ("golden", "example"):
             wanted.append(gate)
-            if cat == "golden":
-                golden_gates.add(gate)
         elif cat == "printf":
             printf_gates.append(gate)
 
@@ -238,8 +235,6 @@ def main():
     for gate in wanted:
         t, why = parse(gate, recipe(gate))
         if t:
-            # A golden gate is on the compile/run split (tools/goo_fixture.bzl).
-            t["golden"] = gate in golden_gates
             targets.append(t)
         else:
             omitted.append((gate, why))
@@ -270,7 +265,6 @@ def main():
     print("tests/probes/targets_current.sh gates that this file is current.")
     print('"""')
     print("")
-    print('load("//tools:goo_fixture.bzl", "goo_fixture")')
     print('load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", '
           '"goo_reject_probe")')
     print("")
@@ -305,7 +299,7 @@ def main():
             print('        stderr_contains = "%s",' % t["stderr"].replace('"', '\\"'))
             print("    )")
             continue
-        print("    goo_fixture(" if t.get("golden") else "    goo_probe(")
+        print("    goo_probe(")
         print('        name = "%s",' % t["name"])
         print('        src = "//examples:%s.goo",' % t["src"])
         print('        expected = "//examples:%s",' % t["expected"])
