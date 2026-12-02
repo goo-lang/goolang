@@ -1,0 +1,58 @@
+name: setup-bazel-cached
+description: >-
+  The one setup-bazel step of this repository, with the repository-cache key
+  that carries the pin hash. Every workflow job that needs Bazel uses it.
+
+inputs:
+  disk-cache:
+    description: Disk cache name for setup-bazel, or 'false' for none. The default is the setup-bazel default.
+    default: 'false'
+  cache-save:
+    description: Whether this job saves the caches. Only one job may save, see THE CACHES below.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # THE CACHES, AND WHY ONE JOB SAVES THEM. Every job has the same cache
+    # keys. setup-bazel saves a cache only on a key miss, and GitHub refuses a
+    # second save under a key that a job is still writing ("Unable to reserve
+    # cache ... another job may be creating this cache"). So the FIRST job to
+    # end won the save. That was a job that fetches little, and from step 12a
+    # to 2026-11-30 every saved repository cache was 14 MB and held neither
+    # the 1.9 GB LLVM archive nor the sysroot. Each job then downloaded both,
+    # and three jobs failed in one day on a snapshot.ubuntu.com read timeout.
+    # Now only one job saves (cache-save: true, see the first job of
+    # bazel.yml), and only on a push to main: a pull request can restore
+    # main's caches, and its own saves would use the 10 GB budget for one PR.
+    # The key hashes the files that choose a download: MODULE.bazel and its
+    # lock (the LLVM archive) and sysroot_lock.bzl (the .deb files).
+    # --repo_contents_cache= keeps Bazel 9's extracted repositories (13 GB on a
+    # developer machine) out of the saved directory, so the cache holds the
+    # downloads only. Each job extracts them again, which costs disk time, not
+    # network.
+    # PIN HASH IN THE KEY. setup-bazel restores a cache with the exact key
+    # and then, on a miss, with the prefix that ends before the file hash, and
+    # no input removes that fallback. On 2026-12-02 the first push after PR
+    # #424 (a new LLVM pin) missed the exact key, restored the OLD cache
+    # through the prefix, downloaded the new archive and saved both: 2,179 MB
+    # where a clean cache is 258 MB. Every later pin change would do the same
+    # and the old downloads would pile up. So cache-version is
+    # 1-<hash of the pin files>. The prefix then holds that hash, and the
+    # fallback can only match a cache with the same pins.
+    # COST: cache-version is global in setup-bazel, so an edit of MODULE.bazel
+    # (or the two other files) also starts the disk cache and the bazelisk
+    # cache cold for that pin set.
+    # Keep the hashFiles list equal to repository-cache.
+    # tools/cache_key_changed.sh --check-workflows fails on drift.
+    - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+      with:
+        bazelisk-cache: true
+        disk-cache: ${{ inputs.disk-cache }}
+        cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
+        repository-cache: |
+          - MODULE.bazel
+          - MODULE.bazel.lock
+          - third_party/llvm/sysroot_lock.bzl
+        bazelrc: "common --repo_contents_cache="
+        cache-save: ${{ inputs.cache-save }}

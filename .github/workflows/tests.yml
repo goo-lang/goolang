@@ -137,21 +137,14 @@ jobs:
       # This job RESTORES the repository cache and never saves it. The key
       # files are the same as in bazel.yml, so it finds the downloads-only
       # cache that bazel.yml saves on a push to main (see "THE CACHES, AND
-      # WHY ONE JOB SAVES THEM" there). Before 2026-12-01 this step used
+      # WHY ONE JOB SAVES THEM" in .github/actions/setup-bazel-cached/action.yml). Before 2026-12-01 this step used
       # `repository-cache: true` and saved on every pull request: 4.8 GB a
       # time, with Bazel 9's extracted repositories inside. Two such saves
       # filled the 10 GB budget and evicted main's cache, and the next pull
       # request (#421) failed its no-download proof and repro-build.
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
         with:
-          bazelisk-cache: true
-          # The key carries the pin hash: see THE CACHES in bazel.yml. Keep the
-          # hashFiles list equal to repository-cache (tools/cache_key_changed.sh --check-workflows).
-          cache-version: 1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}
-          repository-cache: |
-            - MODULE.bazel
-            - MODULE.bazel.lock
-            - third_party/llvm/sysroot_lock.bzl
           cache-save: false
 
       - name: make verify-core
