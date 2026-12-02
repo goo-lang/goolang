@@ -832,7 +832,12 @@ goo_script_probe(
     name = "llvm_repack_selftest",
     size = "small",
     script = "//tools:llvm/repack.sh",
-    args = ["--gate"],
+    args = [
+        "--gate",
+        "--pin", "$(rootpath //tools:llvm/upstream.txt)",
+        "--module", "$(rootpath //:MODULE.bazel)",
+        "--expected", "$(rootpath //tools:llvm/expected.sha256)",
+    ],
     data = [
         "//:MODULE.bazel",
         "//tools:llvm/expected.sha256",

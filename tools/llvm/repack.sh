@@ -4,7 +4,7 @@
 # Usage: tools/llvm/repack.sh --upstream FILE --out DIR
 #        tools/llvm/repack.sh --self-test
 #        tools/llvm/repack.sh --check-pins
-#        tools/llvm/repack.sh --gate        (--self-test, then --check-pins)
+#        tools/llvm/repack.sh --gate [--pin F --module F --expected F]  (--self-test, then --check-pins)
 #
 # See tools/llvm/README.md. Exit: 0 made and equal to expected.sha256,
 # 1 a check failed (sha256 pin, manifest entry, expected tar_sha256, pins that
@@ -362,7 +362,7 @@ END {
 }'
 
 repack() {
-    local UP="" OUT_DIR="" MODULE="" PIN="" MANIFEST="" NOTICE="" EXPECTED="" CHECK_PINS=0
+    local UP="" OUT_DIR="" MODULE="" PIN="" MANIFEST="" NOTICE="" EXPECTED="" CHECK_PINS=0 GATE=0
     local HERE ROOT
     HERE="$(dirname "$SELF")"
     ROOT="$(cd "$HERE/../.." && pwd)"
@@ -382,6 +382,7 @@ repack() {
             --upstream) UP="${2:-}"; shift 2 ;;
             --out) OUT_DIR="${2:-}"; shift 2 ;;
             --check-pins) CHECK_PINS=1; shift ;;
+            --gate) GATE=1; shift ;;
             # The next five exist for the self-test, which feeds fake files.
             --module) MODULE="${2:-}"; shift 2 ;;
             --pin) PIN="${2:-}"; shift 2 ;;
@@ -391,6 +392,14 @@ repack() {
             *) die 2 "unknown argument: $1 (usage: repack.sh --upstream FILE --out DIR | --self-test)" ;;
         esac
     done
+    if [ "$GATE" -eq 1 ]; then
+        # The Bazel gate: the self-test, then the check of the real pins. The
+        # caller names the real files (--pin, --module, --expected) because
+        # the path of the script is not the path of the source tree there. A
+        # subshell keeps the PATH change of the self-test out of the second step.
+        (self_test) || exit 1
+        CHECK_PINS=1
+    fi
     if [ "$CHECK_PINS" -eq 1 ]; then
         check_pins
         return 0
@@ -515,12 +524,4 @@ if [ "${1:-}" = "--self-test" ]; then
     self_test
     exit $?
 fi
-if [ "${1:-}" = "--gate" ]; then
-    # The Bazel gate: the self-test, then the check of the real pins. A
-    # subshell keeps the PATH change of the self-test out of the second step.
-    (self_test) || exit 1
-    repack --check-pins
-    exit $?
-fi
-
 repack "$@"
