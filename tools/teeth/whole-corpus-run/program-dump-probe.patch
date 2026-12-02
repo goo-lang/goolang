@@ -1,12 +1,12 @@
-diff --git a/scripts/program_dump_check.py b/scripts/program_dump_check.py
-index b3308130..5b21616b 100755
---- a/scripts/program_dump_check.py
-+++ b/scripts/program_dump_check.py
-@@ -211,6 +211,7 @@ def main():
-     if d.get("goo_program_dump") != 1: fail("missing goo_program_dump: 1")
-     stage = d.get("stage")
-     if stage not in ("parse", "typed"): fail(f"bad stage {stage!r}")
-+    if stage == "parse": fail("RED CONTROL of program-dump-probe (tools/teeth/whole-corpus-run)")
-     types = d.get("types")
-     if not isinstance(types, list): fail("types must be a list")
-     if stage == "parse" and types: fail("parse stage must have an empty type table")
+diff --git a/scripts/program_dump_probe.sh b/scripts/program_dump_probe.sh
+index 699cabbd..46433260 100755
+--- a/scripts/program_dump_probe.sh
++++ b/scripts/program_dump_probe.sh
+@@ -71,6 +71,7 @@ dump_one() {
+     local flag=$1 path=$2 rel=$3 tmp=$4 rc
+     local a="$tmp/a.json" b="$tmp/b.json"
+     VERDICT=fail MSG="" DETAIL=""
++    if [ "$rel" = examples/addr_struct_lit_probe.goo ]; then MSG="RED CONTROL of program-dump-probe (tools/teeth/whole-corpus-run)"; return; fi
+     $LIMIT "$GOO" "$flag" -o /dev/null "$path" > "$a" 2> "$tmp/err"
+     rc=$?
+     if [ "$rc" -ge 128 ]; then
