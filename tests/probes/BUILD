@@ -1,6 +1,7 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_corpus_results", "goo_expect_probe", "goo_reject_probe", "goo_script_probe")
+load("//tools:goo_valgrind.bzl", "goo_valgrind_probe")
 
 # The probe census must stay current: it decides which macro each of the 186
 # probe gates gets, so a stale copy silently mis-routes probes.
@@ -91,42 +92,330 @@ goo_script_probe(
     ],
 )
 
-# Task 14, the four arc release gates. Each fixture imports "strings", and
-# the compiler's last resolver tier is ./goostd relative to the working
-# directory -- the runfiles root -- so the stdlib is DATA here, not a
-# GOOROOT the macro cannot name. The same tier is what every generated
-# fixture probe already relies on.
+# THE VALGRIND FAMILY (Task 7) on the compile/run split. Each gate measures a
+# COMPILED PROGRAM under valgrind, so the compile is a build action and the
+# test lists no compiler: a compiler change that leaves each binary
+# byte-identical leaves these verdicts cached (tools/goo_valgrind.bzl).
 #
-# tags = ["nosan"]: the sanitizer legs (.bazelrc test:san-base) instrument
-# the COMPILER and install no valgrind, while these four gates measure the
-# COMPILED PROGRAM under valgrind. A sanitizer leg learns nothing from them
-# and, with no valgrind on that job, would only turn them red.
-goo_script_probe(
+# A gate that ran `goo` itself under valgrind would stay a goo_script_probe with
+# the compiler in data (ruling R38). None does: the nine gates run a compiled
+# fixture (eight) or a C driver that the host cc builds (ast_free_leak_probe).
+#
+# The control build of each probe is a second build of the SAME source with
+# GOO_ARC_RELEASE=0 ("off"). Each build action gets that variable in its own
+# environment and nothing else from the caller.
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# A concat operand that nothing else names is garbage the instant the concat
+# copies it. Six of the seven records in bench/daemon/daemon.goo's return line
+# are exactly that, and the fixture carries four operand shapes that must be
+# REFUSED — a wrong release there is a double free, not a leak.
+goo_valgrind_probe(
     name = "arc_concat_operand_probe",
     script = "//:scripts/arc_concat_operand_probe.sh",
-    data = ["//goostd:files"],
-    tags = ["nosan"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "co_off": ("//examples:arc_concat_operand_probe.goo", "off", []),
+        "co_on": ("//examples:arc_concat_operand_probe.goo", "on", []),
+    },
 )
 
-goo_script_probe(
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# GREEN AND GATED since 2026-08-01 (ADR 0005). It was known-red from #281, and
+# the red recorded work nobody had done: a spike had shown that taking a map key
+# from a local reclaimed ZERO on its own.
+#
+# THE SPIKE WAS RIGHT AND ITS CONCLUSION WAS WRONG. It deleted the map-key
+# escape MARK and measured no change, then concluded condition 6 was the second
+# blocker. The mark was never the obstacle — `release_plan_key_is_owned`
+# refusing every identifier was — and condition 6 turned out not to be involved
+# at all. What was actually needed was the reason SET, so that "escapes only as
+# a subscript" could be told from "escapes, and also leaves the function".
+# Measured: 262,205 -> 82,205 bytes, 180,000 reclaimed, valgrind clean.
+goo_valgrind_probe(
     name = "arc_map_key_local_probe",
     script = "//:scripts/arc_map_key_local_probe.sh",
-    data = ["//goostd:files"],
-    tags = ["nosan"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "mk_off": ("//examples:arc_map_key_local_probe.goo", "off", []),
+        "mk_on": ("//examples:arc_map_key_local_probe.goo", "on", []),
+    },
 )
 
-goo_script_probe(
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
+#
+# codegen_arc_release_before_store had ONE caller, the single-assign arm, so
+# `a, b = x, y` wrote into two slots and freed neither previous value. Carried
+# across three handoffs as "untested rather than proven absent". Measured:
+# 44,999 bytes in 2,000 blocks leaked with release ON, which is what release
+# OFF leaks.
+#
+# TWO MUTATIONS, BOTH PROVEN TO GO RED:
+#   disable the pass-2 release  -> 2 blocks reclaimed, not 1,501
+#   remove the self-append guard -> 5 invalid reads, WITH IDENTICAL OUTPUT and
+#                                   an identical block count. Only the
+#                                   memory-error check sees that one.
+goo_valgrind_probe(
     name = "arc_multi_assign_probe",
     script = "//:scripts/arc_multi_assign_probe.sh",
-    data = ["//goostd:files"],
-    tags = ["nosan"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "ma_off": ("//examples:arc_multi_assign_probe.goo", "off", ["-O2"]),
+        "ma_on": ("//examples:arc_multi_assign_probe.goo", "on", ["-O2"]),
+    },
 )
 
-goo_script_probe(
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# The recipe once called this gate KNOWN-RED and in no gate. That was stale:
+# the gate passed, was in VERIFY_ALL_DEPS, and is now in //:verify_core.
+#
+# A reassigned local drops its previous value and nothing frees it — 80,000
+# bytes of bench/daemon/daemon.goo. The script's header carries the five-step
+# plan, including the alias condition that no existing rule provides.
+goo_valgrind_probe(
     name = "arc_reassign_probe",
     script = "//:scripts/arc_reassign_probe.sh",
-    data = ["//goostd:files"],
-    tags = ["nosan"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "ra_off": ("//examples:arc_reassign_probe.goo", "off", []),
+        "ra_on": ("//examples:arc_reassign_probe.goo", "on", []),
+    },
+)
+
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# The loop-scoped release, and the loop-carried store that must stop it.
+#
+# THREE ASSERTIONS, and the first exists because a probe that measures nothing
+# also reports green:
+#
+#   1. RELEASE OFF MUST LEAK. If it does not, the fixture stopped allocating and
+#      every later assertion is vacuous.
+#   2. RELEASE ON MUST RECLAIM STRICTLY MORE THAN NOTHING. Not "zero leaked":
+#      the fixture also allocates values it legitimately keeps, so a zero target
+#      would be a false expectation the next change would have to weaken.
+#   3. RELEASE ON MUST BE VALGRIND-CLEAN. This is the soundness half, and it is
+#      the ONLY one that can see the hazard.
+#
+# --errors-for-leak-kinds=none IS LOAD-BEARING. valgrind counts a definite leak
+# as an error by default, so --error-exitcode fires on the bytes this fixture
+# legitimately keeps and the gate reports the SOUNDNESS failure for a leak. It
+# did exactly that when first written. rc must mean "memory error", never
+# "leaked something", because assertion 2 already owns the leak question.
+#
+# WHY 3 CANNOT BE DROPPED FOR A CHEAPER CHECK. With condition 6 removed, this
+# probe prints BYTE-IDENTICAL output and exits 0. The defect is a read of freed
+# memory whose bytes have not yet been reused, so a golden test, an exit status
+# and a diff of stdout are all blind to it. Measured, not assumed: the mutation
+# produced 3 "Invalid read" reports through carried() -> ToUpper -> strlen with
+# stdout unchanged.
+goo_valgrind_probe(
+    name = "arc_loop_carried_probe",
+    script = "//:scripts/arc_loop_carried_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "arc_lc_off": ("//examples:arc_loop_carried_probe.goo", "off", []),
+        "arc_lc_on": ("//examples:arc_loop_carried_probe.goo", "on", []),
+    },
+)
+
+# arc_release_probe: 38 builds of 22 fixtures. The key of each build is the
+# name that scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" is
+# an IR check (--emit-llvm), not a program: its "binary" is the .ll text.
+_ARC_RELEASE_BUILDS = {
+    "arc_off": ("arc_release_probe", "off", []),
+    "arc_on": ("arc_release_probe", "on", []),
+    "arc_esc": ("arc_release_escape_probe", "on", []),
+    "arc_sl_off": ("arc_release_slice_probe", "off", []),
+    "arc_sl_on": ("arc_release_slice_probe", "on", []),
+    "arc_sub": ("arc_release_subslice_probe", "on", []),
+    "arc_ap_off": ("arc_release_append_probe", "off", []),
+    "arc_ap_on": ("arc_release_append_probe", "on", []),
+    "arc_str_off": ("arc_release_string_probe", "off", []),
+    "arc_str_on": ("arc_release_string_probe", "on", []),
+    "arc_substr_off": ("arc_release_substring_probe", "off", []),
+    "arc_substr_on": ("arc_release_substring_probe", "on", []),
+    "arc_cond_off": ("arc_release_cond_probe", "off", []),
+    "arc_cond_on": ("arc_release_cond_probe", "on", []),
+    "arc_sw_off": ("arc_release_switch_probe", "off", []),
+    "arc_sw_on": ("arc_release_switch_probe", "on", []),
+    "arc_map_off": ("arc_release_map_probe", "off", []),
+    "arc_map_on": ("arc_release_map_probe", "on", []),
+    "arc_mapkey": ("arc_release_mapkey_probe", "on", []),
+    "arc_mko_off": ("arc_release_map_key_probe", "off", []),
+    "arc_mko_on": ("arc_release_map_key_probe", "on", []),
+    "arc_se_off": ("arc_release_slice_elem_probe", "off", []),
+    "arc_se_on": ("arc_release_slice_elem_probe", "on", []),
+    "arc_be": ("arc_release_borrowed_elem_probe", "on", []),
+    "arc_spl_off": ("arc_release_split_elems_probe", "off", []),
+    "arc_spl_on": ("arc_release_split_elems_probe", "on", []),
+    "arc_splb": ("arc_release_split_borrowed_probe", "on", []),
+    "arc_sple": ("arc_release_split_escape_probe", "on", []),
+    "arc_err_off": ("arc_release_error_probe", "off", []),
+    "arc_err_on": ("arc_release_error_probe", "on", []),
+    "arc_unw": ("arc_release_unwrap_probe", "on", []),
+    "arc_glob": ("arc_release_global_probe", "on", []),
+    "arc_np_off": ("arc_release_nullable_ptr_probe", "off", []),
+    "arc_np_on": ("arc_release_nullable_ptr_probe", "on", []),
+    "arc_gaddr": ("arc_global_addressof_probe", "on", ["--emit-llvm"]),
+    "arc_mres": ("arc_release_method_result_probe", "on", []),
+    "arc_tup_off": ("arc_release_tuple_probe", "off", []),
+    "arc_tup_on": ("arc_release_tuple_probe", "on", []),
+}
+
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# T4 capstone: the first memory this compiler ever reclaims, proven differentially.
+#
+# THREE CHECKS, and the first exists so the other two mean something:
+#   1. With GOO_ARC_RELEASE=0 the probe MUST LEAK. A gate that cannot report the
+#      unreclaimed state cannot prove reclamation.
+#   2. With the release on, the same program must free every block and be
+#      valgrind-clean.
+#   3. The ESCAPE probe returns its local, so the plan must refuse it and the
+#      program must stay clean. Verified to have teeth: with decide() forced to
+#      return RELEASE_OK, it reports `Invalid read of size 8` and exits 99.
+goo_valgrind_probe(
+    name = "arc_release_probe",
+    script = "//:scripts/arc_release_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        key: ("//examples:%s.goo" % spec[0], spec[1], spec[2])
+        for key, spec in _ARC_RELEASE_BUILDS.items()
+    },
+    size = "medium",
+)
+
+# One build for each use-after-free fixture (tests/arc_uaf/BUILD): the script
+# reads uaf_<stem>.bin, .compile_exit and .compile_stderr (the verdict lines)
+# from the directory.
+goo_valgrind_probe(
+    name = "arc_uaf_probe",
+    script = "//:scripts/arc_uaf_probe.sh",
+    data = [
+        "//:scripts/prebuilt_fixture.sh",
+        "//tests/arc_uaf:builds",
+        "//tests/arc_uaf:fixtures",
+    ],
+    prebuilt_dir = "tests/arc_uaf",
+    size = "large",
+)
+
+# The arena golden matrix: the ONE list of its fixtures. The Makefile variable
+# ARENA_FREE_PROBE_NAMES is gone with the recipes, and a name that has no golden
+# build fails the analysis of this file.
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# Arena leg Task 6: golden + valgrind probe matrix for `arena {}` actually
+# freeing memory at block exit (see docs/superpowers/specs/2026-07-07-
+# arena-6-arena-free-at-block-exit-design.md). Five examples/*.goo probes,
+# each a distinct escape shape: reclaim (non-escaping, freed on
+# fall-through), escape-via-return, escape-via-store-to-an-outer-local,
+# escape-via-embedding-in-a-returned-composite (7b's field-taint union),
+# and a 100000-iteration loop capstone (per-iteration arena reclaimed, no
+# unbounded growth). Every one of these already has a sibling
+# examples/*.expected.txt, so //examples:test_golden also covers them — this
+# target exists as the named, scoped-to-Task-6 entry point the design doc
+# asks for.
+#
+# arena-goto fix (2026-07-09): arena_goto_probe added to this list purely
+# for arena-valgrind-probe's UAF/double-free gate below — a regression
+# fence for "goto backward into an arena{} block double-frees" (a fixed
+# arena depth off-by-one in codegen_emit_arena_frees_to_depth,
+# statement_codegen.c, would show up here as an invalid free/UAF even
+# though the probe's own output would still happen to look right). NOT a
+# meaningful addition to arena-rss-probe's PROBES list (scripts/
+# arena_rss_probe.sh) — see the probe file's own header comment: any
+# function containing a goto currently defeats block_escape.c's arena-
+# eligibility classification (no AST_GOTO_STMT/AST_LABEL_STMT case there),
+# so an RSS-delta assertion on a goto-containing arena probe would measure
+# that unrelated, pre-existing gap instead of this fix.
+# ADR 0002 phase 1a (closure environments as an allocation site) adds two:
+# arena_closure_reclaim_probe   — the PRECISION direction. A block-local
+#                                 environment is reclaimed. Also carries the
+#                                 RSS assertion in scripts/arena_rss_probe.sh
+#                                 (4.5MB with the arena against 36.3MB without).
+# arena_closure_escape_probe    — the SOUNDNESS direction, one case per escape
+#                                 sink, each READING the closure after its arena
+#                                 closes. This is the one that matters here: a
+#                                 wrong `false` frees an environment something
+#                                 still reads, and a golden diff does not always
+#                                 catch that. The valgrind gate below is why both
+#                                 probes are on this list rather than relying on
+#                                 test-golden alone.
+_ARENA_FREE_PROBE_NAMES = [
+    "arena_reclaim_probe",
+    "arena_escape_return_probe",
+    "arena_escape_store_probe",
+    "arena_embedded_escape_probe",
+    "arena_loop_reclaim_probe",
+    "arena_defer_escape_probe",
+    "arena_chan_send_probe",
+    "arena_return_probe",
+    "arena_loopexit_probe",
+    "arena_fmt_println_probe",
+    "arena_goto_probe",
+    "arena_closure_reclaim_probe",
+    "arena_closure_escape_probe",
+    "arena_method_recv_probe",
+    "arena_named_result_probe",
+    "arena_map_store_probe",
+    "arena_go_method_probe",
+]
+
+# They run on the -O0 builds of the golden corpus (//examples:golden_build__*):
+# the same compile as the Make recipe (no flags, no environment).
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# Same 5 binaries, run under the UAF/double-free gate:
+#   valgrind --leak-check=no --error-exitcode=99 ./probe
+# Leaks are IGNORED (--leak-check=no; the prototype's goo_alloc never
+# frees, so every heap allocation is a "leak" — expected, not a bug). Only
+# a genuine memory-access error trips this: exit 99 (from --error-exitcode)
+# or the literal "Invalid read"/"Invalid write"/"Invalid free"/"double
+# free" text in valgrind's own diagnostic is what would indicate the arena
+# free-at-block-exit design has a use-after-free or double-free. If
+# valgrind isn't installed, SKIP loudly rather than silently passing.
+goo_valgrind_probe(
+    name = "arena_valgrind_probe",
+    script = "//:scripts/arena_valgrind_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    prebuilt = {
+        n: "//examples:golden_build__" + n
+        for n in _ARENA_FREE_PROBE_NAMES
+    },
+    env = {"ARENA_FREE_PROBE_NAMES": " ".join(_ARENA_FREE_PROBE_NAMES)},
+)
+
+# The --self-test of the three scripts that 7A moved out of the Makefile. Each
+# runs the script on C programs with a known result (a clean one, a leaking
+# one, a use-after-free one), so the gate runs themselves carry no self-test
+# (ruling R45). They build C with the host CC_PROBE and run valgrind, never the
+# Goo compiler.
+[
+    goo_script_probe(
+        name = "%s_selftest" % gate,
+        # arc_release builds and runs 6 children: 40 s, over the 60 s of small
+        # when the machine is busy.
+        size = "medium",
+        script = "//:scripts/%s_probe.sh" % gate,
+        args = ["--self-test"],
+        data = ["//:scripts/prebuilt_fixture.sh"],
+        needs_compiler = False,
+        needs_cc = True,
+        tags = ["nosan", "cpu:2", "requires-valgrind"],
+    )
+    for gate in [
+        "arc_loop_carried",
+        "arc_release",
+        "arena_valgrind",
+    ]
+]
+
+# arena-free-probe: the same 17 binaries, run plainly and diffed against
+# examples/<name>.expected.txt. That IS a golden test, so the gate is the
+# members of test_golden that carry these names. The Make recipe ignored the
+# exit status of the program and the golden test requires exit 0 (or the
+# .exit sidecar): the suite is the stricter check.
+test_suite(
+    name = "arena_free_probe",
+    tests = ["//examples:golden__" + n for n in _ARENA_FREE_PROBE_NAMES],
 )
 
 # The generated fixture imports "strings", and the compiler's last resolver
@@ -292,6 +581,22 @@ _AST_FREE_LEAK_DATA = SRC_PROBE_SOURCES + [
 ]
 _AST_FREE_LEAK_ENV = {"PARSER_TAB_C": "$(rootpath //src/parser/gen:parser.tab.c)"}
 
+# Runs a C driver under valgrind. The host cc builds the driver from src/ast
+# and the parser, so there is no goo fixture to split out and no goo in data
+# (see tools/goo_valgrind.bzl). It carries the family tags.
+# The text below came from the Make recipe of this gate, deleted in Task 7.
+# ast_node_free() must free the WHOLE tree, not only the spine. The parser
+# fuzzer found on 2026-08-08 that every assignment statement leaked 188 bytes
+# because there was no `case AST_EXPR_STMT`, so the node reached `default:` and
+# nothing freed its `expr` child.
+#
+# No existing gate could see it. The compiler is a batch process: it exits
+# without freeing, so a leak in ast_node_free costs it nothing and no probe on
+# bin/goo can detect one. This links a driver that parses AND frees in one
+# process and runs it under valgrind. Skips (loudly) when valgrind is absent.
+# Teeth: delete the AST_EXPR_STMT case from a SCRATCH copy of src/ast/ast.c and
+# require the probe to report the leak again. A leak probe that has only ever
+# passed has not shown it can report a leak.
 goo_script_probe(
     name = "ast_free_leak_probe",
     script = "//:scripts/ast_free_leak_probe.sh",
@@ -299,7 +604,7 @@ goo_script_probe(
     env = _AST_FREE_LEAK_ENV,
     needs_compiler = False,
     needs_cc = True,
-    tags = ["nosan"],
+    tags = ["nosan", "cpu:2", "requires-valgrind"],
 )
 goo_script_probe(
     name = "ast_free_leak_selftest",
@@ -498,6 +803,7 @@ goo_script_probe(
     script = "//:scripts/arc_uaf_probe.sh",
     args = ["--self-test"],
     data = [
+        "//:scripts/prebuilt_fixture.sh",
         "//goostd:files",
         "//tests/arc_uaf:fixtures",
     ],

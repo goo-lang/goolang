@@ -222,6 +222,15 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   (sorted under `LC_ALL=C`, one gate name per line). `tools/parity_test.sh`
   names each gate that differs. The list replaced a count file, which merged
   "cleanly" to a wrong number when two branches each added a gate.
+- The valgrind family has no Make recipes (deleted 2026-12-02). Run one gate
+  with `tools/bazel_local.sh test //tests/probes:arc_release_probe` (the same
+  form for `arc_concat_operand_probe`, `arc_loop_carried_probe`,
+  `arc_map_key_local_probe`, `arc_multi_assign_probe`, `arc_reassign_probe`,
+  `arc_uaf_probe`, `arena_valgrind_probe`, `arena_free_probe` and
+  `ast_free_leak_probe`). Each compiles its fixtures in build actions and runs
+  valgrind in the test. A missing valgrind FAILS the test. Each
+  `<gate>_selftest` target holds the self-test of its script, so a gate run
+  carries none.
 - `make verify-nightly` - `verify` minus the CompCert pilot: `verify-core` plus
   the podman reproducible-build gates. Run daily by `.github/workflows/nightly.yml`.
 - `make verify` - `verify-core` plus the CompCert bootstrap pilot

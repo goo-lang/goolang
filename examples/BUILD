@@ -178,11 +178,15 @@ _NOSAN_O2 = {
     if k not in _GOLDEN_STEMS
 ]
 
+# tests/probes takes the -O0 builds of the arena fixtures as data (the two
+# arena gates of the valgrind family, Task 7) and their run tests as members of
+# a test_suite.
 [goo_fixture_build(
     name = "golden_build__" + stem,
     src = stem + ".goo",
     inputs = _GOLDEN_PKG_FILES.get(stem, []),
     tags = ["manual"],
+    visibility = ["//tests/probes:__pkg__"],
 ) for stem in _GOLDEN_STEMS]
 
 [goo_fixture_build(
@@ -203,6 +207,7 @@ _NOSAN_O2 = {
     env_file = _GOLDEN_ENV_OF.get(stem),
     env = env,
     timeout_s = 10,
+    visibility = ["//tests/probes:__pkg__"],
     tags = [("noasan" if nosan[stem] == _ASAN_COMPILER else "nosan")] if stem in nosan else [],
 ) for stem in _GOLDEN_STEMS for prefix, build, env, nosan in [
     ("golden", "golden_build", {}, _NOSAN_O0),

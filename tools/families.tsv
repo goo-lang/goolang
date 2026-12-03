@@ -3,27 +3,30 @@ alloc-doors-probe	analyser/lint	-	-
 alloc-doors-selftest	self-test	//tests/probes:alloc_doors_selftest	tools/teeth/self-test/alloc-doors-selftest.patch
 analyzer-lanes-selftest	self-test	-	-
 append-probe	fixture probe (golden)	//tests/probes:append_probe	tools/teeth/fixture-probe-golden/append-probe.patch
-arc-concat-operand-probe	memory-tool probe (valgrind)	-	-
+arc-concat-operand-probe	memory-tool probe (valgrind)	//tests/probes:arc_concat_operand_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
 arc-daemon-blocks-probe	behaviour probe	-	-
 arc-daemon-blocks-selftest	self-test	//tests/probes:arc_daemon_blocks_selftest	tools/teeth/self-test/arc-daemon-blocks-selftest.patch
-arc-loop-carried-probe	memory-tool probe (valgrind)	-	-
-arc-map-key-local-probe	memory-tool probe (valgrind)	-	-
-arc-multi-assign-probe	memory-tool probe (valgrind)	-	-
-arc-reassign-probe	memory-tool probe (valgrind)	-	-
-arc-release-probe	memory-tool probe (valgrind)	-	-
-arc-uaf-probe	memory-tool probe (valgrind)	-	-
+arc-loop-carried-probe	memory-tool probe (valgrind)	//tests/probes:arc_loop_carried_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
+arc-loop-carried-selftest	self-test	//tests/probes:arc_loop_carried_selftest	tools/teeth/self-test/arc-loop-carried-selftest.patch
+arc-map-key-local-probe	memory-tool probe (valgrind)	//tests/probes:arc_map_key_local_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
+arc-multi-assign-probe	memory-tool probe (valgrind)	//tests/probes:arc_multi_assign_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
+arc-reassign-probe	memory-tool probe (valgrind)	//tests/probes:arc_reassign_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
+arc-release-probe	memory-tool probe (valgrind)	//tests/probes:arc_release_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
+arc-release-selftest	self-test	//tests/probes:arc_release_selftest	tools/teeth/self-test/arc-release-selftest.patch
+arc-uaf-probe	memory-tool probe (valgrind)	//tests/probes:arc_uaf_probe	tools/teeth/memory-tool-probe-valgrind/arc-uaf-probe.patch
 arc-uaf-selftest	self-test	//tests/probes:arc_uaf_selftest	tools/teeth/self-test/arc-uaf-selftest.patch
 archive-determinism-probe	script probe	-	-
-arena-free-probe	memory-tool probe (golden diff)	-	-
+arena-free-probe	memory-tool probe (golden diff)	//tests/probes:arena_free_probe	tools/teeth/memory-tool-probe-golden-diff/arena-free-probe.patch
 arena-routing-test	unit test binary	-	-
 arena-rss-probe	behaviour probe (RSS)	-	-
-arena-valgrind-probe	memory-tool probe (valgrind)	-	-
+arena-valgrind-probe	memory-tool probe (valgrind)	//tests/probes:arena_valgrind_probe	tools/teeth/memory-tool-probe-valgrind/arena-valgrind-probe.patch
+arena-valgrind-selftest	self-test	//tests/probes:arena_valgrind_selftest	tools/teeth/self-test/arena-valgrind-selftest.patch
 array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:array_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 asi-gocompat-probe	fixture probe (golden)	//tests/probes:asi_gocompat_probe	tools/teeth/fixture-probe-golden/asi-gocompat-probe.patch
 asi-hardening-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 assert-corpus-selftest	self-test	//tests/probes:assert_corpus_selftest	tools/teeth/self-test/assert-corpus-selftest.patch
 assertion-density-probe	analyser/lint	-	-
-ast-free-leak-probe	memory-tool probe (valgrind)	-	-
+ast-free-leak-probe	memory-tool probe (valgrind)	//tests/probes:ast_free_leak_probe	tools/teeth/memory-tool-probe-valgrind/ast-free-leak-probe.patch
 ast-free-leak-selftest	self-test	//tests/probes:ast_free_leak_selftest	tools/teeth/self-test/ast-free-leak-selftest.patch
 baremod-reject-probe	fixture probe (example)	-	-
 baseline-probe	fixture probe (golden)	//tests/probes:baseline_probe	tools/teeth/fixture-probe-golden/baseline-probe.patch

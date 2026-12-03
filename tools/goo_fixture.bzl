@@ -51,7 +51,7 @@ def _build_impl(ctx):
             transitive = [ctx.attr._stdlib[DefaultInfo].files],
         ),
         outputs = [bin, cstderr, cexit],
-        env = {
+        env = dict({
             # The compiler links with the host gcc, and gcc finds its LTO
             # plugin relative to the path it was started by. Under
             # --config=hermetic the default PATH reaches it as /bin/gcc, where
@@ -61,7 +61,7 @@ def _build_impl(ctx):
             # The leak report of a sanitized compiler is not a fixture
             # verdict (.bazelrc sets the same for tests).
             "ASAN_OPTIONS": "detect_leaks=0",
-        },
+        }, **ctx.attr.compile_env),
         mnemonic = "GooFixtureBuild",
         progress_message = "compiling fixture %s" % ctx.file.src.short_path,
     )
@@ -73,6 +73,11 @@ goo_fixture_build = rule(
     attrs = {
         "src": attr.label(allow_single_file = [".goo"], mandatory = True),
         "gooflags": attr.string_list(),
+        # The compiler's own environment, for a fixture that must be built with
+        # GOO_ARC_RELEASE=0 (the control build of an ARC probe) or with
+        # GOO_ARC_DEBUG=1 (its verdict lines land in NAME.compile_stderr). An
+        # action starts with an empty environment, so nothing else leaks in.
+        "compile_env": attr.string_dict(),
         # Files the compiler reads next to the source: the package directory
         # of an import "./x", for example. The compiler finds them relative to
         # the source file, so the sandbox must hold them at the same paths. A

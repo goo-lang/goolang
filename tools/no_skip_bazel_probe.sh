@@ -31,7 +31,12 @@ SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
 PROBE="no-skip-bazel-probe"
 TOOL="valgrind"
 TOOL_DIRS="/usr/local/bin /usr/bin /bin"
-DEFAULT_TARGETS="//tests/probes:arc_uaf_selftest //tests/probes:ast_free_leak_selftest"
+DEFAULT_TARGETS="//tests/probes:arc_uaf_selftest //tests/probes:ast_free_leak_selftest
+ //tests/probes:arc_concat_operand_probe //tests/probes:arc_loop_carried_probe
+ //tests/probes:arc_map_key_local_probe //tests/probes:arc_multi_assign_probe
+ //tests/probes:arc_reassign_probe //tests/probes:arc_release_probe
+ //tests/probes:arc_uaf_probe //tests/probes:arena_valgrind_probe
+ //tests/probes:ast_free_leak_probe"
 
 # build_path DIR OMIT: symlink every tool of TOOL_DIRS into DIR, except OMIT
 # (and its companions, valgrind-listener and so on).
