@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     name: bazel test //...
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # THE COMPILER IS NOT INSTALLED HERE. Bazel compiles with the clang,
       # lld and LLVM C API of the LLVM 23.1.5 download (MODULE.bazel), so no
@@ -223,7 +223,7 @@ jobs:
     runs-on: ubuntu-24.04
     name: bazel test (hermetic sandbox)
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The same packages as the `bazel test //...` job, for the same reasons.
       - name: Install toolchain
@@ -294,7 +294,7 @@ jobs:
     runs-on: ubuntu-24.04
     name: gate parity (informational until phase 7)
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
@@ -344,7 +344,7 @@ jobs:
     runs-on: ubuntu-24.04
     name: header layering and visibility
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # NO --config=host_cc HERE, and that is the whole point of this job.
       #
@@ -398,7 +398,7 @@ jobs:
       matrix:
         config: [asan, ubsan, tsan]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # NO --config=host_cc HERE, exactly as in the boundaries job. Every
       # sanitizer config uses the default toolchain, the downloaded clang
@@ -440,7 +440,7 @@ jobs:
     # This job is migration-time only: phase 7 deletes it along with the
     # Makefile and tools/compiler_differential.sh.
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The legacy goo's link line is `-lm -pthread -ljson-c -lcurl -lz` and,
       # for the static LLVM archives, `-lstdc++ -lzstd`, so the make build
