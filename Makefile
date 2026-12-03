@@ -3985,8 +3985,8 @@ print-aggregate-probe: $(COMPILER) $(RUNTIME_LIB)
 #   bazel test //examples:test_golden //examples:test_golden_o2 \
 #              //examples:test_golden_poison //tests/golden/reject:test_golden_reject
 # One test for each fixture, so a single case runs by its own label, for
-# example //examples:golden__hello_world. scripts/run_golden.sh and
-# scripts/run_golden_reject.sh stay for tools/golden_bazel.sh.
+# example //examples:golden__hello_world. scripts/run_golden.sh stays as a
+# local runner; the golden-selftest gate runs its --self-test.
 
 # M9: a Goo program is the C entry point and must exit 0 on normal completion
 # (not a garbage register value). Compiles + runs empty/no-return/bare-return
