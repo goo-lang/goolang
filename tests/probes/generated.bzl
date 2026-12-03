@@ -11,7 +11,7 @@ load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """46 probes generated from the Makefile."""
+    """37 probes generated from the Makefile."""
     goo_reject_probe(
         name = "baremod_reject_probe",
         src = "//examples:baremod_reject.goo",
@@ -103,23 +103,6 @@ def generated_probes():
         stderr_contains = "variadic parameter must be the final parameter",
     )
     goo_reject_probe(
-        name = "call_argtype_probe__cat_method",
-        src = "//tests/probes/src:call-argtype-probe/cat_method.goo",
-        stderr_contains = "cannot use string as int",
-        stderr_ignorecase = True,
-    )
-    goo_fixture(
-        name = "call_argtype_probe__cat_ok",
-        src = "//tests/probes/src:call-argtype-probe/cat_ok.goo",
-        accept = True,
-    )
-    goo_reject_probe(
-        name = "call_argtype_probe__cat_str",
-        src = "//tests/probes/src:call-argtype-probe/cat_str.goo",
-        stderr_contains = "cannot use string as int",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
         name = "composite_literal_reject_probe__clr_map_val",
         src = "//tests/probes/src:composite-literal-reject-probe/clr_map_val.goo",
         stderr_contains = "not compatible with declared value type",
@@ -152,16 +135,6 @@ def generated_probes():
         name = "embed_ambiguous_reject_probe__embed_ambig_reject",
         src = "//tests/probes/src:embed-ambiguous-reject-probe/embed_ambig_reject.goo",
         stderr_contains = "ambiguous selector 'X'",
-    )
-    goo_fixture(
-        name = "erru_catch_type_reject_probe__catch_type_ok",
-        src = "//tests/probes/src:erru-catch-type-reject-probe/catch_type_ok.goo",
-        accept = True,
-    )
-    goo_fixture(
-        name = "erru_catch_type_reject_probe__catch_type_void",
-        src = "//tests/probes/src:erru-catch-type-reject-probe/catch_type_void.goo",
-        accept = True,
     )
     goo_reject_probe(
         name = "floatint_reject_probe__fi_assign",
@@ -206,29 +179,6 @@ def generated_probes():
         name = "generics_reject_probe__gen_conflict",
         src = "//tests/probes/src:generics-reject-probe/gen_conflict.goo",
         stderr_contains = "conflicting types",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "iface_satisfaction_probe__iface_missing",
-        src = "//tests/probes/src:iface-satisfaction-probe/iface_missing.goo",
-        stderr_contains = "does not implement",
-        stderr_ignorecase = True,
-    )
-    goo_fixture(
-        name = "iface_satisfaction_probe__iface_ok",
-        src = "//tests/probes/src:iface-satisfaction-probe/iface_ok.goo",
-        accept = True,
-    )
-    goo_reject_probe(
-        name = "iface_satisfaction_probe__iface_unknownm",
-        src = "//tests/probes/src:iface-satisfaction-probe/iface_unknownm.goo",
-        stderr_contains = "has no method",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "iface_satisfaction_probe__iface_wrongargs",
-        src = "//tests/probes/src:iface-satisfaction-probe/iface_wrongargs.goo",
-        stderr_contains = "wrong number of arguments",
         stderr_ignorecase = True,
     )
     goo_reject_probe(

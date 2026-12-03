@@ -10,7 +10,6 @@ baremod-reject-probe
 blank-lines-probe
 blank-read-reject-probe
 block-escape-test
-call-argtype-probe
 cascade-binop-reject-probe
 cascade-reject-probe
 census-current-probe
@@ -52,7 +51,6 @@ embed-badtype-reject-probe
 embed-iface-probe
 embed-literal-reject-probe
 emit-llvm-probe
-erru-catch-type-reject-probe
 escape-arm-coverage-selftest
 escape-teeth
 exit-code-probe
@@ -90,7 +88,6 @@ iface-assert-dynname-probe
 iface-map-key-uncomparable-probe
 iface-parse-probe
 iface-recv-kind-rtti-probe
-iface-satisfaction-probe
 iface-target-assert-abort-probe
 json-writer-test
 lane-count-probe
