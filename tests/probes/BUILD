@@ -2209,3 +2209,63 @@ test_suite(
         ":typeswitch_reject_probe__ts_multidefault",
     ],
 )
+
+
+# Task 8 part 2: three printf gates whose recipe checks ONE source's diagnostic
+# with a regex, which tools/gen_probe_targets.py refuses (its stderr_contains is
+# a fixed string). Each regex source gets a hand-written target here pinned to
+# the compiler's actual message. A fixed string that matches implies the
+# recipe's regex matches, and it is case-sensitive where the recipe used
+# grep -i, so the target asserts at least what the recipe did. The gate's
+# other sources are generated (generated.bzl); the suite joins them.
+
+# call-argtype-probe, source cat_int: the recipe greps -qiE "cannot use .* as string".
+goo_reject_probe(
+    name = "call_argtype_probe__cat_int",
+    src = "//tests/probes/src:call-argtype-probe/cat_int.goo",
+    stderr_contains = "cannot use int64 as string",
+)
+
+test_suite(
+    name = "call_argtype_probe",
+    tests = [
+        ":call_argtype_probe__cat_int",
+        ":call_argtype_probe__cat_method",
+        ":call_argtype_probe__cat_ok",
+        ":call_argtype_probe__cat_str",
+    ],
+)
+
+# erru-catch-type-reject-probe, source catch_type_bad: the recipe greps -qiE "catch handler value of type .* is not assignable".
+goo_reject_probe(
+    name = "erru_catch_type_reject_probe__catch_type_bad",
+    src = "//tests/probes/src:erru-catch-type-reject-probe/catch_type_bad.goo",
+    stderr_contains = "catch handler value of type string is not assignable",
+)
+
+test_suite(
+    name = "erru_catch_type_reject_probe",
+    tests = [
+        ":erru_catch_type_reject_probe__catch_type_bad",
+        ":erru_catch_type_reject_probe__catch_type_ok",
+        ":erru_catch_type_reject_probe__catch_type_void",
+    ],
+)
+
+# iface-satisfaction-probe, source iface_mm: the recipe greps -qiE "does not implement|signature mismatch".
+goo_reject_probe(
+    name = "iface_satisfaction_probe__iface_mm",
+    src = "//tests/probes/src:iface-satisfaction-probe/iface_mm.goo",
+    stderr_contains = "does not implement Shape (signature mismatch",
+)
+
+test_suite(
+    name = "iface_satisfaction_probe",
+    tests = [
+        ":iface_satisfaction_probe__iface_missing",
+        ":iface_satisfaction_probe__iface_mm",
+        ":iface_satisfaction_probe__iface_ok",
+        ":iface_satisfaction_probe__iface_unknownm",
+        ":iface_satisfaction_probe__iface_wrongargs",
+    ],
+)
