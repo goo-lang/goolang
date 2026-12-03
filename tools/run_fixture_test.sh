@@ -4,7 +4,7 @@
 #
 #   run_fixture_test.sh --bin B --compile-stderr E --compile-exit X
 #       [--expected FILE] [--exit N] [--stdout-contains S] [--stderr-contains S]
-#       [--stderr-ignorecase] [--reject] [--run-args 'A B'] [--timeout SECONDS]
+#       [--stderr-ignorecase] [--reject | --accept] [--run-args 'A B'] [--timeout SECONDS]
 #       [--exit-file F] [--stderr-contains-file F] [--env-file F]
 #   run_fixture_test.sh --self-test
 #
@@ -34,6 +34,9 @@
 #   - reject mode: the compile exit is NOT 0, no binary was written, stderr has
 #     neither "Module verification failed" nor "LLVM ERROR" (invalid IR that
 #     reached the verifier), and stderr holds --stderr-contains.
+#   - accept mode: the compile must SUCCEED, and the binary is not run. It is
+#     the accept side of a reject probe: without it, a compiler that rejects
+#     every program passes every reject probe. It takes no other assertion.
 #
 # Exit: 0 pass, 1 the check failed, 2 the harness was misused.
 set -uo pipefail
@@ -252,6 +255,50 @@ if [ "${1:-}" = "--self-test" ]; then
     run_rft "$d" --expected "$d/exp"
     row "run: the binary-written line does not break the compile exit" 0 "PASS"
 
+    # accept mode: the compile must succeed, and the binary is NOT run. The
+    # fake binary exits 3, so a runner that ran it would fail acc_ok.
+    accept_dir() {  # name, compile exit, compile stderr
+        case_dir "$1" 'exit 3'
+        printf '%s\n' "$2" > "$d/t.compile_exit"; printf '%s\n' "$3" > "$d/t.compile_stderr"
+    }
+    accept_dir acc_ok 0 ""
+    run_rft "$d" --accept
+    row "accept: a clean compile passes, and the binary is not run" 0 "accepted"
+
+    accept_dir acc_rejected 1 "t.goo:1:1: error: undefined: x"
+    run_rft "$d" --accept
+    row "accept: a compile that fails fails" 1 "compile/link exit 1"
+
+    accept_dir acc_nobin 0 ""; : > "$d/t.bin"
+    run_rft "$d" --accept
+    row "accept: a compile that exits 0 and writes no binary fails" 1 "wrote no binary"
+
+    # Stricter than Make: exit 0 does not excuse verifier noise or the marker.
+    accept_dir acc_llvm 0 "LLVM ERROR: Broken module found"
+    run_rft "$d" --accept
+    row "accept: exit 0 with LLVM verifier noise fails" 1 "LLVM verifier"
+
+    accept_dir acc_module 0 "Module verification failed"
+    run_rft "$d" --accept
+    row "accept: exit 0 with Module verification failed fails" 1 "LLVM verifier"
+
+    accept_dir acc_poison 0 "t.goo:1:1: warning: <poisoned>"
+    run_rft "$d" --accept
+    row "accept: exit 0 with the <poisoned> marker fails" 1 "marker leaked"
+
+    # A warning is not an error: an accepted compile may print one.
+    accept_dir acc_warn 0 "t.goo:1:1: warning: unused variable x"
+    run_rft "$d" --accept
+    row "accept: a warning on stderr still passes" 0 "accepted"
+
+    accept_dir acc_both 0 ""
+    run_rft "$d" --accept --reject --stderr-contains "x"
+    row "accept: --accept with --reject is a harness error" 2 "exclusive"
+
+    accept_dir acc_runassert 0 ""
+    run_rft "$d" --accept --exit 0
+    row "accept: --accept with a run assertion is a harness error" 2 "runs nothing"
+
     [ "$bad_self" -ne 0 ] && exit 1
     echo "$SELF: PASS ($rows rows; the control is green and each failure mode turns it red)"
     exit 0
@@ -261,7 +308,7 @@ BIN=""; CERR=""; CEXIT=""; EXPECTED=""; WANT_RC=""; STDERR_HAS=""; STDOUT_HAS=""
 EXIT_FILE=""; STDERR_FILE=""; ENV_FILE=""
 # 30 s is a hang guard, not a verdict: the Make recipes of the family had no
 # timeout, so a fixture that runs for seconds under load must not turn red.
-TIMEOUT=30; REJECT=0; IGNORECASE=0; RUN_ARGS=""
+TIMEOUT=30; REJECT=0; ACCEPT=0; IGNORECASE=0; RUN_ARGS=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -274,6 +321,7 @@ while [ $# -gt 0 ]; do
         --stderr-contains) STDERR_HAS="$2"; shift 2 ;;
         --stderr-ignorecase) IGNORECASE=1; shift ;;
         --reject)          REJECT=1; shift ;;
+        --accept)          ACCEPT=1; shift ;;
         --run-args)        RUN_ARGS="$2"; shift 2 ;;
         --exit-file)       EXIT_FILE="$2"; shift 2 ;;
         --stderr-contains-file) STDERR_FILE="$2"; shift 2 ;;
@@ -307,7 +355,15 @@ done
 if [ "$REJECT" -eq 1 ] && [ -z "$STDERR_HAS" ] && [ -z "$STDERR_FILE" ]; then
     echo "run_fixture_test: --reject requires --stderr-contains or --stderr-contains-file"; exit 2
 fi
-if [ "$REJECT" -eq 0 ] && [ -z "$EXPECTED" ] && [ -z "$WANT_RC" ] && [ -z "$EXIT_FILE" ] && [ -z "$STDERR_HAS" ] && [ -z "$STDERR_FILE" ] && [ -z "$STDOUT_HAS" ]; then
+if [ "$ACCEPT" -eq 1 ] && [ "$REJECT" -eq 1 ]; then
+    echo "run_fixture_test: --accept and --reject are exclusive"; exit 2
+fi
+# An accept test runs nothing, so a run assertion next to it would be silently
+# ignored. Refuse it instead.
+if [ "$ACCEPT" -eq 1 ] && [ -n "$EXPECTED$WANT_RC$EXIT_FILE$STDERR_HAS$STDERR_FILE$STDOUT_HAS$ENV_FILE$RUN_ARGS" ]; then
+    echo "run_fixture_test: --accept runs nothing, so it takes no run assertion"; exit 2
+fi
+if [ "$REJECT" -eq 0 ] && [ "$ACCEPT" -eq 0 ] && [ -z "$EXPECTED" ] && [ -z "$WANT_RC" ] && [ -z "$EXIT_FILE" ] && [ -z "$STDERR_HAS" ] && [ -z "$STDERR_FILE" ] && [ -z "$STDOUT_HAS" ]; then
     echo "run_fixture_test: no assertion given"; exit 2
 fi
 if [ -n "$EXPECTED" ] && [ ! -r "$EXPECTED" ]; then
@@ -364,6 +420,29 @@ if [ "$REJECT" -eq 1 ]; then
         head -20 "$CERR"; exit 1
     fi
     echo "run_fixture_test: PASS $name (rejected cleanly)"
+    exit 0
+fi
+
+if [ "$ACCEPT" -eq 1 ]; then
+    if [ "$cexit" -ne 0 ]; then
+        echo "run_fixture_test: FAIL $name (compile/link exit $cexit; it must be accepted)"
+        head -20 "$CERR"; exit 1
+    fi
+    if [ ! -s "$BIN" ]; then
+        echo "run_fixture_test: FAIL $name (the compile exited 0 and wrote no binary)"; exit 1
+    fi
+    # Stricter than the Make recipes, which tested only the exit status (owner,
+    # 2026-12-03): a compile that exits 0 while the verifier complains, or that
+    # leaks TYPE_POISON's marker, is a compiler bug that exit 0 would hide.
+    if grep -qiE "Module verification failed|LLVM ERROR" "$CERR"; then
+        echo "run_fixture_test: FAIL $name (exit 0, but the LLVM verifier complained)"
+        head -20 "$CERR"; exit 1
+    fi
+    if grep -qF -- '<poisoned>' "$CERR"; then
+        echo "run_fixture_test: FAIL $name (exit 0, but the internal <poisoned> marker leaked)"
+        head -10 "$CERR"; exit 1
+    fi
+    echo "run_fixture_test: PASS $name (accepted)"
     exit 0
 fi
 

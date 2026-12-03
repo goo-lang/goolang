@@ -1,6 +1,6 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools:goo_fixture.bzl", "goo_fixture")
-load("//tools:goo_probe.bzl", "goo_corpus_results", "goo_script_probe")
+load("//tools:goo_probe.bzl", "goo_corpus_results", "goo_expect_probe", "goo_reject_probe", "goo_script_probe")
 load("//tools:goo_valgrind.bzl", "goo_valgrind_probe")
 
 # The probe census must stay current: it decides which macro each of the 186
@@ -1492,4 +1492,720 @@ goo_script_probe(
         "//tools:llvm/upstream.txt",
     ],
     needs_compiler = False,
+)
+
+
+# The 25 printf fixture gates (family 'fixture probe (generated source:
+# reject/abort/behaviour)', Task 8). They were generated from the Makefile
+# recipes by tools/gen_probe_targets.py; the recipes are deleted, so the
+# targets live here and the sources under fixtures/ are the only copy.
+# Each gate's comment is its Makefile recipe's, kept with it.
+
+# Index-bounds-checking Task 2: array-index READ and WRITE (arr[i], arr[i]=x)
+# out of range must abort (non-zero exit + "bounds check failed"), not access
+# past the fixed array. Uses a VARIABLE index — a constant OOB array index is
+# a Go compile error and would not exercise the runtime check.
+goo_expect_probe(
+    name = "array_bounds_probe__arb_oob",
+    src = "//tests/probes/fixtures:array-bounds-probe/arb_oob.goo",
+    exit_code = 2,
+    stderr_contains = "bounds check failed",
+    stderr_ignorecase = True,
+)
+goo_expect_probe(
+    name = "array_bounds_probe__awb_oob",
+    src = "//tests/probes/fixtures:array-bounds-probe/awb_oob.goo",
+    exit_code = 2,
+    stderr_contains = "bounds check failed",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "array_bounds_probe",
+    tests = [
+        ":array_bounds_probe__arb_oob",
+        ":array_bounds_probe__awb_oob",
+    ],
+)
+
+# math/bits Div panics on divide-by-zero (y==0) and overflow (y<=hi). Guards
+# that both taken panics exit 2 (Go-conformant per Task 6; GOO_PANIC_ABORT=1
+# restores the old abort()/134 for debugging) with the runtime-error message
+# (the non-panic paths are in bits_div_probe).
+goo_expect_probe(
+    name = "bits_div_abort_probe__div_dz",
+    src = "//tests/probes/fixtures:bits-div-abort-probe/div_dz.goo",
+    exit_code = 2,
+    stderr_contains = "integer divide by zero",
+    stderr_ignorecase = True,
+)
+goo_expect_probe(
+    name = "bits_div_abort_probe__div_of",
+    src = "//tests/probes/fixtures:bits-div-abort-probe/div_of.goo",
+    exit_code = 2,
+    stderr_contains = "integer overflow",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "bits_div_abort_probe",
+    tests = [
+        ":bits_div_abort_probe__div_dz",
+        ":bits_div_abort_probe__div_of",
+    ],
+)
+
+# Task 2 (stdlib unblocker): `[]T(expr)` is only supported for []byte(string)
+# in v1 (expression_checker.c's AST_SLICE_CONVERSION case) — any other
+# element type (`[]int("x")`) must reject with the v1-scoped diagnostic,
+# not reach codegen with no lowering.
+goo_reject_probe(
+    name = "bytesconv_reject_probe__bytesconv_reject",
+    src = "//tests/probes/fixtures:bytesconv-reject-probe/bytesconv_reject.goo",
+    stderr_contains = "only supported for",
+)
+test_suite(
+    name = "bytesconv_reject_probe",
+    tests = [
+        ":bytesconv_reject_probe__bytesconv_reject",
+    ],
+)
+
+# P2-2: a user-function call with the wrong number of arguments must be
+# rejected at type-check with a clean source-located diagnostic, NOT reach
+# the LLVM verifier ("Incorrect number of arguments passed to called
+# function!"). Covers too-few and too-many; the OK fixture (correct arity,
+# a method call, and variadic builtins) must still compile so we don't
+# over-reject.
+goo_reject_probe(
+    name = "call_arity_probe__ca_few",
+    src = "//tests/probes/fixtures:call-arity-probe/ca_few.goo",
+    stderr_contains = "wrong number of arguments",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "call_arity_probe__ca_many",
+    src = "//tests/probes/fixtures:call-arity-probe/ca_many.goo",
+    stderr_contains = "wrong number of arguments",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "call_arity_probe__ca_method",
+    src = "//tests/probes/fixtures:call-arity-probe/ca_method.goo",
+    stderr_contains = "wrong number of arguments",
+    stderr_ignorecase = True,
+)
+goo_fixture(
+    name = "call_arity_probe__ca_ok",
+    src = "//tests/probes/fixtures:call-arity-probe/ca_ok.goo",
+    accept = True,
+)
+test_suite(
+    name = "call_arity_probe",
+    tests = [
+        ":call_arity_probe__ca_few",
+        ":call_arity_probe__ca_many",
+        ":call_arity_probe__ca_method",
+        ":call_arity_probe__ca_ok",
+    ],
+)
+
+# Embedding: duplicate member names (Base twice, or Base + field Base) reject.
+goo_reject_probe(
+    name = "embed_dup_reject_probe__embed_dup_reject",
+    src = "//tests/probes/fixtures:embed-dup-reject-probe/embed_dup_reject.goo",
+    stderr_contains = "duplicate field name 'Base'",
+)
+test_suite(
+    name = "embed_dup_reject_probe",
+    tests = [
+        ":embed_dup_reject_probe__embed_dup_reject",
+    ],
+)
+
+# Embedding: enum variant bodies share struct_field_list; embedding there is out of scope.
+goo_reject_probe(
+    name = "embed_enum_reject_probe__embed_enum_reject",
+    src = "//tests/probes/fixtures:embed-enum-reject-probe/embed_enum_reject.goo",
+    stderr_contains = "embedded fields are not supported in enum variants",
+)
+test_suite(
+    name = "embed_enum_reject_probe",
+    tests = [
+        ":embed_enum_reject_probe__embed_enum_reject",
+    ],
+)
+
+# P1-1: error(msg) builtin — recognition + string-arg type-check. The bad forms
+# error() (wrong arity) and error(5) (non-string arg) must each be rejected by
+# the type checker's `error` special-case with its OWN diagnostic, and must NOT
+# reach the LLVM verifier (no invalid-IR crash).
+#
+# The assertions key on the special-case's specific messages ("expects exactly
+# one string argument" / "argument must be a string"), not just the substring
+# "error". This is deliberate: that special-case only fires when the predeclared
+# `error` builtin resolves in scope (registered in type_checker.c). If the
+# registration is removed, `error(...)` instead falls through to ordinary
+# identifier resolution and fails with "Undefined variable 'error'" — which would
+# NOT match these patterns, turning this probe RED. So the probe genuinely
+# exercises the builtin registration, not just the pre-existing name match.
+goo_reject_probe(
+    name = "error_arity_probe__error_arity_intarg",
+    src = "//tests/probes/fixtures:error-arity-probe/error_arity_intarg.goo",
+    stderr_contains = "argument must be a string",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "error_arity_probe__error_arity_noargs",
+    src = "//tests/probes/fixtures:error-arity-probe/error_arity_noargs.goo",
+    stderr_contains = "error expects exactly one string argument",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "error_arity_probe",
+    tests = [
+        ":error_arity_probe__error_arity_intarg",
+        ":error_arity_probe__error_arity_noargs",
+    ],
+)
+
+# Receiver-kind soundness (Go method-set rule): a pointer-receiver method is in
+# the method set of *T only, not value T. So a VALUE concrete must NOT satisfy an
+# interface whose method has a pointer receiver — reject it here (not an
+# LLVM-verifier crash). Embedding composes: a value outer embedding a VALUE field
+# whose method has a pointer receiver is likewise rejected (the promoted method
+# needs an addressable owner). Over-rejection guards: a POINTER concrete, and a
+# value outer embedding a value field with a VALUE-receiver method, must compile.
+goo_reject_probe(
+    name = "iface_recv_kind_probe__recvkind_direct",
+    src = "//tests/probes/fixtures:iface-recv-kind-probe/recvkind_direct.goo",
+    stderr_contains = "does not implement",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "iface_recv_kind_probe__recvkind_embed",
+    src = "//tests/probes/fixtures:iface-recv-kind-probe/recvkind_embed.goo",
+    stderr_contains = "does not implement",
+    stderr_ignorecase = True,
+)
+goo_fixture(
+    name = "iface_recv_kind_probe__recvkind_ptr_ok",
+    src = "//tests/probes/fixtures:iface-recv-kind-probe/recvkind_ptr_ok.goo",
+    accept = True,
+)
+test_suite(
+    name = "iface_recv_kind_probe",
+    tests = [
+        ":iface_recv_kind_probe__recvkind_direct",
+        ":iface_recv_kind_probe__recvkind_embed",
+        ":iface_recv_kind_probe__recvkind_ptr_ok",
+    ],
+)
+
+# Generic map values: Go's map values are NOT addressable. &m[k] and partial
+# writes through a STRUCT or ARRAY map value (m[k].F = v, m[k][i] = v) must
+# reject at compile time — without the guard the lvalue path would silently
+# mutate a private box nobody reads back. Sibling of map_value_write_probe
+# (examples/), which pins the two partial-write forms that ARE legal Go and
+# must NOT reject: m[k][i] = v on a SLICE-valued map (the slice header aliases
+# its backing array) and m[k].F = v on a POINTER-valued map (auto-deref).
+goo_reject_probe(
+    name = "map_addr_reject_probe__map_addr_reject",
+    src = "//tests/probes/fixtures:map-addr-reject-probe/map_addr_reject.goo",
+    stderr_contains = "cannot take the address of a map value",
+)
+goo_reject_probe(
+    name = "map_addr_reject_probe__map_array_reject",
+    src = "//tests/probes/fixtures:map-addr-reject-probe/map_array_reject.goo",
+    stderr_contains = "cannot assign through a map value",
+)
+goo_reject_probe(
+    name = "map_addr_reject_probe__map_field_reject",
+    src = "//tests/probes/fixtures:map-addr-reject-probe/map_field_reject.goo",
+    stderr_contains = "cannot assign through a map value",
+)
+test_suite(
+    name = "map_addr_reject_probe",
+    tests = [
+        ":map_addr_reject_probe__map_addr_reject",
+        ":map_addr_reject_probe__map_array_reject",
+        ":map_addr_reject_probe__map_field_reject",
+    ],
+)
+
+# Task 2 (generic map values): calling a MISSING dispatch-table entry must
+# hit the existing nil-func panic (zero-guard unbox yields the {NULL,NULL}
+# fat pointer), not segfault. Mirrors funcnil-abort-probe's structure — same
+# panic mechanism (call_codegen.c's indirect-call guard), same assertions
+# (exit 2, Go-conformant per Task 6, GOO_PANIC_ABORT=1 restores the old
+# abort()/134 for debugging + "nil function" on stderr) — with the func
+# value read out of a map lookup instead of a bare zero-valued var.
+goo_expect_probe(
+    name = "map_nilfunc_abort_probe__map_nilfunc_abort",
+    src = "//tests/probes/fixtures:map-nilfunc-abort-probe/map_nilfunc_abort.goo",
+    exit_code = 2,
+    stderr_contains = "nil function",
+)
+test_suite(
+    name = "map_nilfunc_abort_probe",
+    tests = [
+        ":map_nilfunc_abort_probe__map_nilfunc_abort",
+    ],
+)
+
+# Non-string map keys (Task 3, AST_MAP_TYPE comparability gate in
+# type_checker.c): a key type is admitted if it's string, an integer/uint
+# width, bool, rune/byte (both integer kinds), or a pointer — anything else
+# rejects with one of two distinct messages. (a) a key type that's
+# comparable in Go but not yet wired into the v1 slot runtime (float, struct,
+# interface, array) gets the "not yet supported in v1" deferred message.
+# (b) a key type that's never comparable in Go (slice, map, func) gets the
+# "not comparable" message. (c) once a map's key type is fixed, indexing it
+# with a mismatched key type (a string literal against map[int]int) must
+# still reject — the type_check_index_expr TYPE_MAP case, exercised
+# separately from the type-declaration gate above.
+goo_reject_probe(
+    name = "mapkey_reject_probe__mapkey_float",
+    src = "//tests/probes/fixtures:mapkey-reject-probe/mapkey_float.goo",
+    stderr_contains = "not yet supported in v1",
+)
+goo_reject_probe(
+    name = "mapkey_reject_probe__mapkey_slice",
+    src = "//tests/probes/fixtures:mapkey-reject-probe/mapkey_slice.goo",
+    stderr_contains = "not comparable",
+)
+goo_reject_probe(
+    name = "mapkey_reject_probe__mapkey_wrongindex",
+    src = "//tests/probes/fixtures:mapkey-reject-probe/mapkey_wrongindex.goo",
+    stderr_contains = "Map key type mismatch",
+)
+test_suite(
+    name = "mapkey_reject_probe",
+    tests = [
+        ":mapkey_reject_probe__mapkey_float",
+        ":mapkey_reject_probe__mapkey_slice",
+        ":mapkey_reject_probe__mapkey_wrongindex",
+    ],
+)
+
+# P3-5: a bare `return` from an UNNAMED multi-result function `func f()
+# (int, int)` is invalid in Go and MUST be rejected at type-check with a
+# clean diagnostic — NOT silently miscompiled to a zeroed (0,0) aggregate.
+# This is the negative guard for the P3-5 type-checker rule; the positive
+# named-result behavior (incl. the aggregate single-result ABI) is covered
+# by examples/named_return_probe.goo under test-golden. Two positive cases
+# here also assert NO over-rejection: a NAMED multi-result and an aggregate
+# single named result (`(s string)`) must still compile.
+goo_fixture(
+    name = "named_return_reject_probe__nrr_aggr_ok",
+    src = "//tests/probes/fixtures:named-return-reject-probe/nrr_aggr_ok.goo",
+    accept = True,
+)
+goo_fixture(
+    name = "named_return_reject_probe__nrr_named_ok",
+    src = "//tests/probes/fixtures:named-return-reject-probe/nrr_named_ok.goo",
+    accept = True,
+)
+goo_reject_probe(
+    name = "named_return_reject_probe__nrr_unnamed",
+    src = "//tests/probes/fixtures:named-return-reject-probe/nrr_unnamed.goo",
+    stderr_contains = "bare return is only allowed when the function has named results",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "named_return_reject_probe",
+    tests = [
+        ":named_return_reject_probe__nrr_aggr_ok",
+        ":named_return_reject_probe__nrr_named_ok",
+        ":named_return_reject_probe__nrr_unnamed",
+    ],
+)
+
+# panic(v) builtin: a taken panic must exit 2 (Go-conformant per Task 6;
+# GOO_PANIC_ABORT=1 restores the old abort()/134 for debugging) and print
+# "panic: <msg>" to stderr. Guards the runtime behavior that panic_probe
+# (untaken branch) cannot.
+goo_expect_probe(
+    name = "panic_abort_probe__panic_abort",
+    src = "//tests/probes/fixtures:panic-abort-probe/panic_abort.goo",
+    exit_code = 2,
+    stderr_contains = "panic: boom",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "panic_abort_probe",
+    tests = [
+        ":panic_abort_probe__panic_abort",
+    ],
+)
+
+# P2-4: printing an AGGREGATE nullable (?T) or error-union (!T) value must be a
+# clean, source-located compile error, NOT invalid IR that crashes the LLVM
+# verifier. P0-3 already rejects these at the fmt.Println unsupported-argument
+# check (only string/integer/bool/float print in v1); this probe is a permanent
+# regression gate so a future change can't silently start lowering an aggregate
+# ?T/!T into a print and emit invalid IR. Covers both kinds; asserts non-zero
+# exit, the clean diagnostic, and the ABSENCE of "Module verification failed".
+#
+# P2.8 T4.3: the !int case used to go through an intermediate `x := f()`
+# binding, which this task now rejects EARLIER, at the binding itself
+# ("error union must be handled: use try, catch, or v, err := destructuring")
+# — a strictly better diagnostic (source of the mistake, not just its first
+# symptom), but no longer this probe's target print-time message. Call
+# fmt.Println(f()) directly (no intermediate binding) so this probe keeps
+# exercising the print-time "unsupported argument type" path it was written
+# for; the var-decl path has its own dedicated golden
+# (erru_unhandled_bind_reject).
+goo_reject_probe(
+    name = "print_aggregate_probe__print_agg_erru",
+    src = "//tests/probes/fixtures:print-aggregate-probe/print_agg_erru.goo",
+    stderr_contains = "unsupported argument type",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "print_aggregate_probe__print_agg_null",
+    src = "//tests/probes/fixtures:print-aggregate-probe/print_agg_null.goo",
+    stderr_contains = "unsupported argument type",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "print_aggregate_probe",
+    tests = [
+        ":print_aggregate_probe__print_agg_erru",
+        ":print_aggregate_probe__print_agg_null",
+    ],
+)
+
+# P2-3 (follow-up): a pointer-receiver method called on a NON-addressable
+# value (e.g. a composite literal `Counter{...}.inc()`) has no storage to take
+# the address of. The method-dispatch auto-address-of branch must reject this
+# cleanly in codegen — a source-located diagnostic, non-zero exit — and must
+# NOT degrade to a struct-value-into-pointer-param LLVM verifier crash.
+#
+# This is the negative counterpart to the ptr_recv_probe golden (which gates
+# the four *valid* receiver/value dispatch branches). Together they regression-
+# gate the whole method-dispatch path added in call_codegen.c.
+goo_reject_probe(
+    name = "ptr_recv_nonaddr_probe__ptr_recv_nonaddr",
+    src = "//tests/probes/fixtures:ptr-recv-nonaddr-probe/ptr_recv_nonaddr.goo",
+    stderr_contains = "non-addressable",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "ptr_recv_nonaddr_probe",
+    tests = [
+        ":ptr_recv_nonaddr_probe__ptr_recv_nonaddr",
+    ],
+)
+
+# P2-1: a `return <value>` is type-checked against a NON-error-union function
+# signature. Before Phase 2 the return stub only validated the `!T` case, so
+# `func f() int { return "str" }` was silently accepted and then crashed the
+# LLVM verifier ("Function return type does not match operand type of return
+# inst!"). Now it is a clean type error here, before codegen. The probe also
+# rejects returning a value from a void function, and guards against
+# over-rejection: scalar, string, nullable, and multi-return functions must all
+# still compile.
+goo_reject_probe(
+    name = "return_mismatch_probe__rt_mm_float",
+    src = "//tests/probes/fixtures:return-mismatch-probe/rt_mm_float.goo",
+    stderr_contains = "return type mismatch",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "return_mismatch_probe__rt_mm_narrow",
+    src = "//tests/probes/fixtures:return-mismatch-probe/rt_mm_narrow.goo",
+    stderr_contains = "overflows",
+    stderr_ignorecase = True,
+)
+goo_fixture(
+    name = "return_mismatch_probe__rt_mm_ok",
+    src = "//tests/probes/fixtures:return-mismatch-probe/rt_mm_ok.goo",
+    accept = True,
+)
+goo_reject_probe(
+    name = "return_mismatch_probe__rt_mm_str",
+    src = "//tests/probes/fixtures:return-mismatch-probe/rt_mm_str.goo",
+    stderr_contains = "return type mismatch",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "return_mismatch_probe__rt_mm_void",
+    src = "//tests/probes/fixtures:return-mismatch-probe/rt_mm_void.goo",
+    stderr_contains = "return type mismatch",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "return_mismatch_probe__rt_mm_width",
+    src = "//tests/probes/fixtures:return-mismatch-probe/rt_mm_width.goo",
+    stderr_contains = "return type mismatch",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "return_mismatch_probe",
+    tests = [
+        ":return_mismatch_probe__rt_mm_float",
+        ":return_mismatch_probe__rt_mm_narrow",
+        ":return_mismatch_probe__rt_mm_ok",
+        ":return_mismatch_probe__rt_mm_str",
+        ":return_mismatch_probe__rt_mm_void",
+        ":return_mismatch_probe__rt_mm_width",
+    ],
+)
+
+# P1-3: type-check `return` against the declared !T value type. Inside a function
+# returning !T, a `return <expr>` is valid iff <expr> is an error(...) construction
+# (or the SAME !T forwarded whole) OR its type is compatible with T. A plain value
+# of an incompatible type — e.g. `return "str"` from an !int function — must be a
+# clean type error, NOT silently accepted (today the return stub accepts anything)
+# and NOT an LLVM-verifier crash. A MISMATCHED error union forwarded whole — e.g.
+# `return s()` where s() is !string inside an !int function — must likewise be a
+# clean type error, not an "any error union accepted" pass that crashes the
+# verifier with a return-operand type mismatch. The probe also guards against
+# over-rejection: `return 42` and `return error("x")` from an !int function, and a
+# matching !int forwarded whole, must all still compile.
+goo_reject_probe(
+    name = "return_type_erru_probe__rt_erru_bad",
+    src = "//tests/probes/fixtures:return-type-erru-probe/rt_erru_bad.goo",
+    stderr_contains = "return type mismatch",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "return_type_erru_probe__rt_erru_bare",
+    src = "//tests/probes/fixtures:return-type-erru-probe/rt_erru_bare.goo",
+    stderr_contains = "return type mismatch",
+    stderr_ignorecase = True,
+)
+goo_fixture(
+    name = "return_type_erru_probe__rt_erru_ok",
+    src = "//tests/probes/fixtures:return-type-erru-probe/rt_erru_ok.goo",
+    accept = True,
+)
+goo_reject_probe(
+    name = "return_type_erru_probe__rt_erru_xfwd",
+    src = "//tests/probes/fixtures:return-type-erru-probe/rt_erru_xfwd.goo",
+    stderr_contains = "return type mismatch",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "return_type_erru_probe",
+    tests = [
+        ":return_type_erru_probe__rt_erru_bad",
+        ":return_type_erru_probe__rt_erru_bare",
+        ":return_type_erru_probe__rt_erru_ok",
+        ":return_type_erru_probe__rt_erru_xfwd",
+    ],
+)
+
+# Select comms are now type-checked — sending the wrong element type must be
+# a clean compile error, not silent slot-machinery corruption at runtime.
+goo_reject_probe(
+    name = "selectsend_reject_probe__selectsend_reject",
+    src = "//tests/probes/fixtures:selectsend-reject-probe/selectsend_reject.goo",
+    stderr_contains = "select send",
+)
+test_suite(
+    name = "selectsend_reject_probe",
+    tests = [
+        ":selectsend_reject_probe__selectsend_reject",
+    ],
+)
+
+# F5 follow-up: slice/substring EXPRESSIONS `base[low:high]` out of range must
+# abort (non-zero exit + "slice bounds out of range"), not silently alias
+# memory past the backing buffer/capacity. Sibling of bounds-probe (which
+# covers single-element index reads) and slice-write-bounds-probe (single-
+# element writes) — this one covers the two-bound slice-expression form.
+# Covers: high>cap, low>high, negative low, and a string (no cap, so max=len).
+goo_expect_probe(
+    name = "slice_expr_bounds_probe__sebp_highcap",
+    src = "//tests/probes/fixtures:slice-expr-bounds-probe/sebp_highcap.goo",
+    exit_code = 2,
+    stderr_contains = "slice bounds out of range",
+    stderr_ignorecase = True,
+)
+goo_expect_probe(
+    name = "slice_expr_bounds_probe__sebp_lowhigh",
+    src = "//tests/probes/fixtures:slice-expr-bounds-probe/sebp_lowhigh.goo",
+    exit_code = 2,
+    stderr_contains = "slice bounds out of range",
+    stderr_ignorecase = True,
+)
+goo_expect_probe(
+    name = "slice_expr_bounds_probe__sebp_neg",
+    src = "//tests/probes/fixtures:slice-expr-bounds-probe/sebp_neg.goo",
+    exit_code = 2,
+    stderr_contains = "slice bounds out of range",
+    stderr_ignorecase = True,
+)
+goo_expect_probe(
+    name = "slice_expr_bounds_probe__sebp_str",
+    src = "//tests/probes/fixtures:slice-expr-bounds-probe/sebp_str.goo",
+    exit_code = 2,
+    stderr_contains = "slice bounds out of range",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "slice_expr_bounds_probe",
+    tests = [
+        ":slice_expr_bounds_probe__sebp_highcap",
+        ":slice_expr_bounds_probe__sebp_lowhigh",
+        ":slice_expr_bounds_probe__sebp_neg",
+        ":slice_expr_bounds_probe__sebp_str",
+    ],
+)
+
+# Index-bounds-checking Task 1: a slice-index WRITE (s[i]=x) out of range must
+# abort (non-zero exit + "bounds check failed"), not write past the backing
+# buffer. Covers both the too-large index and the negative-index case.
+goo_expect_probe(
+    name = "slice_write_bounds_probe__swb_neg",
+    src = "//tests/probes/fixtures:slice-write-bounds-probe/swb_neg.goo",
+    exit_code = 2,
+    stderr_contains = "bounds check failed",
+    stderr_ignorecase = True,
+)
+goo_expect_probe(
+    name = "slice_write_bounds_probe__swb_oob",
+    src = "//tests/probes/fixtures:slice-write-bounds-probe/swb_oob.goo",
+    exit_code = 2,
+    stderr_contains = "bounds check failed",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "slice_write_bounds_probe",
+    tests = [
+        ":slice_write_bounds_probe__swb_neg",
+        ":slice_write_bounds_probe__swb_oob",
+    ],
+)
+
+# Stdlib table enabler A, negative gate: strings are immutable, so `s[i] = x`
+# must be REJECTED (rc != 0, no binary), not silently write into the string's
+# backing bytes. Guards that adding the read-side TYPE_STRING index case did
+# not open a write hole (codegen_emit_lvalue_address has no string case).
+goo_reject_probe(
+    name = "strindex_reject_probe__strindex_reject",
+    src = "//tests/probes/fixtures:strindex-reject-probe/strindex_reject.goo",
+    stderr_contains = "error",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "strindex_reject_probe",
+    tests = [
+        ":strindex_reject_probe__strindex_reject",
+    ],
+)
+
+# arc-17 soundness fix: the TYPE_STRING single-byte-read arm in
+# codegen_generate_index_expr had NO bounds check at all (unlike its
+# TYPE_ARRAY/TYPE_SLICE siblings, both of which called
+# codegen_emit_bounds_check before their GEP) — an out-of-range `s[i]`
+# silently read past the string's backing buffer instead of aborting.
+# Sibling of array-bounds-probe/slice-write-bounds-probe (variable index,
+# printf-generated program, same rc==2 + "bounds check failed" contract).
+goo_expect_probe(
+    name = "string_bounds_probe__sbp_oob",
+    src = "//tests/probes/fixtures:string-bounds-probe/sbp_oob.goo",
+    exit_code = 2,
+    stderr_contains = "bounds check failed",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "string_bounds_probe",
+    tests = [
+        ":string_bounds_probe__sbp_oob",
+    ],
+)
+
+# P1-5: `try` propagates the real error in an !T function; reject `try` whose
+# enclosing function does NOT return an error union. Before Phase 1 a `try` in a
+# non-!T function silently emitted `unreachable` (no diagnostic, garbage IR);
+# now the type checker rejects it with a clean diagnostic, NOT an LLVM-verifier
+# crash. The probe also guards against over-rejection: a `try` inside an !T
+# function (the legitimate propagation form) must still compile.
+goo_fixture(
+    name = "try_nonerru_probe__try_crossval",
+    src = "//tests/probes/fixtures:try-nonerru-probe/try_crossval.goo",
+    accept = True,
+)
+goo_fixture(
+    name = "try_nonerru_probe__try_erru_ok",
+    src = "//tests/probes/fixtures:try-nonerru-probe/try_erru_ok.goo",
+    accept = True,
+)
+goo_reject_probe(
+    name = "try_nonerru_probe__try_nonerru_int",
+    src = "//tests/probes/fixtures:try-nonerru-probe/try_nonerru_int.goo",
+    stderr_contains = "try requires the enclosing function to return an error union",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "try_nonerru_probe__try_nonerru_void",
+    src = "//tests/probes/fixtures:try-nonerru-probe/try_nonerru_void.goo",
+    stderr_contains = "try requires the enclosing function to return an error union",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "try_nonerru_probe",
+    tests = [
+        ":try_nonerru_probe__try_crossval",
+        ":try_nonerru_probe__try_erru_ok",
+        ":try_nonerru_probe__try_nonerru_int",
+        ":try_nonerru_probe__try_nonerru_void",
+    ],
+)
+
+# Task 4 (type assertions/switches — reject-probe sweep): two static
+# `x.(T)` rejections bundled into one probe (mirrors floatint-reject-probe's
+# multi-sub-check-per-target shape): (a) operand isn't an interface at all;
+# (b) target concrete type doesn't implement the operand's interface
+# (type_interface_satisfied miss). Both diagnostics live in
+# expression_checker.c / type_checker.c.
+#
+# A third sub-check used to live here: COMMA-OK assert-to-an-interface-
+# target, narrowed by the interface-target RTTI plan's Task 1 (which lifted
+# the rejection for the SINGLE-return form only — `_ = a.(Named)`, see
+# examples/iface_target_assert.goo). Task 2 wired the comma-ok codegen
+# primitive too (`n, ok := a.(Named)` now compiles and runs — see
+# examples/iface_target_commaok.goo), so that sub-check no longer describes
+# a rejection and was removed; the positive case is covered by the golden
+# above instead.
+goo_reject_probe(
+    name = "typeassert_reject_probe__ta_impossible",
+    src = "//tests/probes/fixtures:typeassert-reject-probe/ta_impossible.goo",
+    stderr_contains = "impossible type assertion",
+)
+goo_reject_probe(
+    name = "typeassert_reject_probe__ta_noniface",
+    src = "//tests/probes/fixtures:typeassert-reject-probe/ta_noniface.goo",
+    stderr_contains = "not an interface type",
+)
+test_suite(
+    name = "typeassert_reject_probe",
+    tests = [
+        ":typeassert_reject_probe__ta_impossible",
+        ":typeassert_reject_probe__ta_noniface",
+    ],
+)
+
+# Task 4 (type assertions/switches — reject-probe sweep): two static
+# `switch x.(type)` rejections bundled into one probe: (a) the same case
+# type appearing twice across the whole switch (not just one clause); (b)
+# more than one `default` clause. Both diagnostics live in
+# type_check_type_switch_stmt (type_checker.c).
+goo_reject_probe(
+    name = "typeswitch_reject_probe__ts_dupcase",
+    src = "//tests/probes/fixtures:typeswitch-reject-probe/ts_dupcase.goo",
+    stderr_contains = "duplicate case type",
+)
+goo_reject_probe(
+    name = "typeswitch_reject_probe__ts_multidefault",
+    src = "//tests/probes/fixtures:typeswitch-reject-probe/ts_multidefault.goo",
+    stderr_contains = "multiple defaults",
+)
+test_suite(
+    name = "typeswitch_reject_probe",
+    tests = [
+        ":typeswitch_reject_probe__ts_dupcase",
+        ":typeswitch_reject_probe__ts_multidefault",
+    ],
 )
