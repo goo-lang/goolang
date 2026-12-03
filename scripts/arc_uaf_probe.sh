@@ -38,6 +38,8 @@ else
     ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"
 fi
 cd "$ROOT" || exit 2
+# shellcheck source=scripts/prebuilt_fixture.sh
+. "$ROOT/scripts/prebuilt_fixture.sh" || exit 2
 
 # COMPILER names the compiler a Bazel sh_test built; bin/goo is the Make path.
 COMPILER="${COMPILER:-./bin/goo}"
@@ -104,18 +106,14 @@ check_fixture() {
         echo "  $name: FAIL (no $verdicts)"; return 1
     fi
     mkdir -p "$work"
-    # env -u GOO_ARC_RELEASE: the ARC kill switch in the caller's environment
-    # would turn release off, and the gate would then test nothing.
-    # GOO_ARC_DEBUG only prints (every reader is a getenv guarding fprintf),
-    # so one compile gives both the binary and its verdicts.
-    env -u GOO_ARC_RELEASE GOO_ARC_DEBUG=1 \
-        "$COMPILER" -o "$work/prog" "$src" > "$work/cerr" 2>&1
-    local rc=$?
-    if [ "$rc" -ne 0 ]; then
-        echo "  $name: FAIL (compile exit $rc)"; cat "$work/cerr"
-        return 1
-    fi
-    extract_verdicts < "$work/cerr" > "$work/verdict"
+    # One compile gives both the binary and its verdicts (GOO_ARC_DEBUG only
+    # prints). Under Bazel a build action made them: get_fixture_bin reads the
+    # result. Under Make, and in the self-test, it compiles here with the ARC
+    # kill switch unset, which would turn release off and test nothing.
+    get_fixture_bin "uaf_$name" "$work/prog" "$src" debug \
+        || { echo "  $name: FAIL (compile)"; return 1; }
+    local prog="$FIXTURE_BIN" cerr="$FIXTURE_CERR"
+    extract_verdicts < "$cerr" > "$work/verdict"
     if [ ! -s "$work/verdict" ]; then
         # An empty extraction equals an empty file. A fixture with no release
         # candidate at all is not testing ARC.
@@ -127,7 +125,7 @@ check_fixture() {
     fi
     local leak=""
     [ -f "$dir/$name.leakcheck" ] && leak="leak"
-    if check_binary "$work/prog" "$expected" "$work" "$leak"; then
+    if check_binary "$prog" "$expected" "$work" "$leak"; then
         echo "  $name: ok"
         return 0
     fi
@@ -247,7 +245,7 @@ if [ "${1:-}" = "--self-test" ]; then
     exit $?
 fi
 
-[ -x "$COMPILER" ] || { echo "arc-uaf-probe: FAIL (no $COMPILER)"; exit 1; }
+[ -n "${PREBUILT_DIR:-}" ] || [ -x "$COMPILER" ] || { echo "arc-uaf-probe: FAIL (no $COMPILER)"; exit 1; }
 
 shopt -s nullglob
 fixtures=("$FIXTURE_DIR"/*.goo)
