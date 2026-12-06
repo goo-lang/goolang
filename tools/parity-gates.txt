@@ -9,7 +9,6 @@ assertion-density-probe
 blank-lines-probe
 blank-read-reject-probe
 block-escape-test
-call-argtype-probe
 census-current-probe
 chan-mt-stress
 charlit-reject-probe
@@ -38,7 +37,6 @@ embed-badtype-reject-probe
 embed-iface-probe
 embed-literal-reject-probe
 emit-llvm-probe
-erru-catch-type-reject-probe
 escape-arm-coverage-selftest
 escape-teeth
 exit-code-probe
@@ -72,7 +70,6 @@ if-init-scope-reject-probe
 iface-map-key-uncomparable-probe
 iface-parse-probe
 iface-recv-kind-rtti-probe
-iface-satisfaction-probe
 json-writer-test
 lane-count-probe
 lanes-kernel-ir-pin

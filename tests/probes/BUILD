@@ -2669,3 +2669,132 @@ goo_fixture(
     reject = True,
     stderr_contains = "variadic parameter must be the final parameter",
 )
+
+# Task 8 part 2: three printf gates whose recipe checks ONE source's diagnostic
+# with a regex, which tools/gen_probe_targets.py refuses (its stderr_contains is
+# a fixed string). Each regex source has a target pinned to the compiler's
+# actual message. A fixed string that matches implies the recipe's regex
+# matches, and it is case-sensitive where the recipe used grep -i, so the
+# target asserts at least what the recipe did. The recipes are deleted: the
+# other targets moved here from generated.bzl, and the sources live in
+# fixtures/. Each gate's comment is its recipe's.
+
+# P2-2: a user-function call whose argument type is incompatible with the
+# declared parameter must be rejected at type-check with a clean,
+# position-named diagnostic, NOT reach the LLVM verifier ("Call parameter
+# type does not match function signature!").
+goo_reject_probe(
+    name = "call_argtype_probe__cat_method",
+    src = "//tests/probes/fixtures:call-argtype-probe/cat_method.goo",
+    stderr_contains = "cannot use string as int",
+    stderr_ignorecase = True,
+)
+goo_fixture(
+    name = "call_argtype_probe__cat_ok",
+    src = "//tests/probes/fixtures:call-argtype-probe/cat_ok.goo",
+    accept = True,
+)
+goo_reject_probe(
+    name = "call_argtype_probe__cat_str",
+    src = "//tests/probes/fixtures:call-argtype-probe/cat_str.goo",
+    stderr_contains = "cannot use string as int",
+    stderr_ignorecase = True,
+)
+
+# call-argtype-probe, source cat_int: the recipe greps -qiE "cannot use .* as string".
+goo_reject_probe(
+    name = "call_argtype_probe__cat_int",
+    src = "//tests/probes/fixtures:call-argtype-probe/cat_int.goo",
+    stderr_contains = "cannot use int64 as string",
+)
+
+test_suite(
+    name = "call_argtype_probe",
+    tests = [
+        ":call_argtype_probe__cat_int",
+        ":call_argtype_probe__cat_method",
+        ":call_argtype_probe__cat_ok",
+        ":call_argtype_probe__cat_str",
+    ],
+)
+
+# P2-1: a value-producing catch handler (final statement is a non-void
+# expression) recovers with that expression's value, so its type must be
+# assignable to the error union's value type T. A string handler over an !int
+# union is rejected here with a clean type error, NOT an LLVM-verifier crash.
+# Over-rejection guard: a void trailing handler (fmt.Println) and an int-typed
+# value handler over !int must both still compile.
+goo_fixture(
+    name = "erru_catch_type_reject_probe__catch_type_ok",
+    src = "//tests/probes/fixtures:erru-catch-type-reject-probe/catch_type_ok.goo",
+    accept = True,
+)
+goo_fixture(
+    name = "erru_catch_type_reject_probe__catch_type_void",
+    src = "//tests/probes/fixtures:erru-catch-type-reject-probe/catch_type_void.goo",
+    accept = True,
+)
+
+# erru-catch-type-reject-probe, source catch_type_bad: the recipe greps -qiE "catch handler value of type .* is not assignable".
+goo_reject_probe(
+    name = "erru_catch_type_reject_probe__catch_type_bad",
+    src = "//tests/probes/fixtures:erru-catch-type-reject-probe/catch_type_bad.goo",
+    stderr_contains = "catch handler value of type string is not assignable",
+)
+
+test_suite(
+    name = "erru_catch_type_reject_probe",
+    tests = [
+        ":erru_catch_type_reject_probe__catch_type_bad",
+        ":erru_catch_type_reject_probe__catch_type_ok",
+        ":erru_catch_type_reject_probe__catch_type_void",
+    ],
+)
+
+# P4-3/P4-4: interface satisfaction + method-call type checking. A non-implementer
+# assigned to an interface is rejected ("does not implement"); a signature
+# mismatch is rejected; an unknown interface method and a wrong-arity call are
+# rejected. A genuine implementer passes the type checker and reaches the clean
+# P4-5 "not yet implemented" codegen boundary (NOT a verifier crash). No invalid
+# IR may escape in any case.
+goo_reject_probe(
+    name = "iface_satisfaction_probe__iface_missing",
+    src = "//tests/probes/fixtures:iface-satisfaction-probe/iface_missing.goo",
+    stderr_contains = "does not implement",
+    stderr_ignorecase = True,
+)
+goo_fixture(
+    name = "iface_satisfaction_probe__iface_ok",
+    src = "//tests/probes/fixtures:iface-satisfaction-probe/iface_ok.goo",
+    accept = True,
+)
+goo_reject_probe(
+    name = "iface_satisfaction_probe__iface_unknownm",
+    src = "//tests/probes/fixtures:iface-satisfaction-probe/iface_unknownm.goo",
+    stderr_contains = "has no method",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "iface_satisfaction_probe__iface_wrongargs",
+    src = "//tests/probes/fixtures:iface-satisfaction-probe/iface_wrongargs.goo",
+    stderr_contains = "wrong number of arguments",
+    stderr_ignorecase = True,
+)
+
+# iface-satisfaction-probe, source iface_mm: the recipe greps -qiE "does not implement|signature mismatch".
+goo_reject_probe(
+    name = "iface_satisfaction_probe__iface_mm",
+    src = "//tests/probes/fixtures:iface-satisfaction-probe/iface_mm.goo",
+    stderr_contains = "does not implement Shape (signature mismatch",
+)
+
+test_suite(
+    name = "iface_satisfaction_probe",
+    tests = [
+        ":iface_satisfaction_probe__iface_missing",
+        ":iface_satisfaction_probe__iface_mm",
+        ":iface_satisfaction_probe__iface_ok",
+        ":iface_satisfaction_probe__iface_unknownm",
+        ":iface_satisfaction_probe__iface_wrongargs",
+    ],
+)

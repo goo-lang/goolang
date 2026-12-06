@@ -2158,12 +2158,9 @@ VERIFY_ALL_DEPS := \
     cwd-link-probe \
     outoftree-probe \
     println-badtype-probe \
-    erru-catch-type-reject-probe \
     iface-parse-probe \
-    iface-satisfaction-probe \
     iface-recv-kind-rtti-probe \
     composite-literal-reject-probe \
-    call-argtype-probe \
     pkg-argcheck-probe \
     forward-ref-probe \
     link-cleanup-probe \
@@ -2366,38 +2363,6 @@ iface-parse-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if grep -qiE "Module verification failed|LLVM ERROR|syntax error" build/iface_parse.err; then echo "iface-parse-probe: FAIL (parse/verify error)"; cat build/iface_parse.err; exit 1; fi
 	@echo "iface-parse-probe: PASS"
 
-# P4-3/P4-4: interface satisfaction + method-call type checking. A non-implementer
-# assigned to an interface is rejected ("does not implement"); a signature
-# mismatch is rejected; an unknown interface method and a wrong-arity call are
-# rejected. A genuine implementer passes the type checker and reaches the clean
-# P4-5 "not yet implemented" codegen boundary (NOT a verifier crash). No invalid
-# IR may escape in any case.
-iface-satisfaction-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== iface-satisfaction-probe: interface satisfaction + method-call checks ==="
-	@printf 'package main\ntype Shape interface { Area() int }\ntype Pt struct { x int }\nfunc main() { var b Shape = Pt{x: 1}\n _ = b }\n' > build/iface_missing.goo
-	@printf 'package main\ntype Shape interface { Area() int }\ntype Bad struct { x int }\nfunc (b Bad) Area() string { return "n" }\nfunc main() { var c Shape = Bad{x: 1}\n _ = c }\n' > build/iface_mm.goo
-	@printf 'package main\ntype Shape interface { Area() int }\ntype Sq struct { side int }\nfunc (s Sq) Area() int { return s.side }\nfunc main() { var a Shape = Sq{side: 5}\n _ = a.Perim() }\n' > build/iface_unknownm.goo
-	@printf 'package main\ntype Shape interface { Scale(f int) int }\ntype Sq struct { side int }\nfunc (s Sq) Scale(f int) int { return s.side * f }\nfunc main() { var a Shape = Sq{side: 5}\n _ = a.Scale(1, 2) }\n' > build/iface_wrongargs.goo
-	@printf 'package main\ntype Shape interface { Area() int }\ntype Sq struct { side int }\nfunc (s Sq) Area() int { return s.side * s.side }\nfunc main() { var a Shape = Sq{side: 3}\n _ = a }\n' > build/iface_ok.goo
-	@"$(COMPILER)" build/iface_missing.goo -o build/iface_missing.out 2>build/iface_missing.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "iface-satisfaction-probe: FAIL (non-implementer compiled)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/iface_missing.err; then echo "iface-satisfaction-probe: FAIL (invalid IR)"; cat build/iface_missing.err; exit 1; fi; \
-	  if ! grep -qiE "does not implement" build/iface_missing.err; then echo "iface-satisfaction-probe: FAIL (no satisfaction diagnostic)"; cat build/iface_missing.err; exit 1; fi
-	@"$(COMPILER)" build/iface_mm.goo -o build/iface_mm.out 2>build/iface_mm.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "iface-satisfaction-probe: FAIL (signature mismatch compiled)"; exit 1; fi; \
-	  if ! grep -qiE "does not implement|signature mismatch" build/iface_mm.err; then echo "iface-satisfaction-probe: FAIL (no mismatch diagnostic)"; cat build/iface_mm.err; exit 1; fi
-	@"$(COMPILER)" build/iface_unknownm.goo -o build/iface_unknownm.out 2>build/iface_unknownm.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "iface-satisfaction-probe: FAIL (unknown method compiled)"; exit 1; fi; \
-	  if ! grep -qiE "has no method" build/iface_unknownm.err; then echo "iface-satisfaction-probe: FAIL (no unknown-method diagnostic)"; cat build/iface_unknownm.err; exit 1; fi
-	@"$(COMPILER)" build/iface_wrongargs.goo -o build/iface_wrongargs.out 2>build/iface_wrongargs.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "iface-satisfaction-probe: FAIL (wrong-arity call compiled)"; exit 1; fi; \
-	  if ! grep -qiE "wrong number of arguments" build/iface_wrongargs.err; then echo "iface-satisfaction-probe: FAIL (no arity diagnostic)"; cat build/iface_wrongargs.err; exit 1; fi
-	@"$(COMPILER)" build/iface_ok.goo -o build/iface_ok.out 2>build/iface_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "iface-satisfaction-probe: FAIL (genuine implementer should compile — P4-5 boxing)"; cat build/iface_ok.err; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/iface_ok.err; then echo "iface-satisfaction-probe: FAIL (implementer reached the verifier)"; cat build/iface_ok.err; exit 1; fi
-	@echo "iface-satisfaction-probe: PASS"
-
 # Function generics Task 4: generic-declaration invariants. An un-inferable
 # type param (never appears in a parameter type) is rejected; a non-interface
 # type constraint is rejected (Tier B: interface bounds incl. named
@@ -2513,28 +2478,6 @@ iface-recv-kind-rtti-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -ne 2 ]; then echo "iface-recv-kind-rtti-probe: FAIL (value-boxed concrete wrongly satisfied pointer-receiver interface target, exit $$rc want 2)"; cat build/recvkind_rtti_abort.err; exit 1; fi; \
 	  if ! grep -q "is not Counter" build/recvkind_rtti_abort.err; then echo "iface-recv-kind-rtti-probe: FAIL (no interface-target panic diagnostic)"; cat build/recvkind_rtti_abort.err; exit 1; fi
 	@echo "iface-recv-kind-rtti-probe: PASS"
-
-# P2-1: a value-producing catch handler (final statement is a non-void
-# expression) recovers with that expression's value, so its type must be
-# assignable to the error union's value type T. A string handler over an !int
-# union is rejected here with a clean type error, NOT an LLVM-verifier crash.
-# Over-rejection guard: a void trailing handler (fmt.Println) and an int-typed
-# value handler over !int must both still compile.
-erru-catch-type-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== erru-catch-type-reject-probe: catch handler value type must be assignable to T ==="
-	@printf 'package main\nimport "fmt"\nfunc f(b bool) !int { if b { return error("x") }\n return 1 }\nfunc main() { x := f(true) catch e { "wrong" }\n fmt.Println(x) }\n' > build/catch_type_bad.goo
-	@printf 'package main\nimport "fmt"\nfunc f(b bool) !int { if b { return error("x") }\n return 1 }\nfunc main() { x := f(true) catch e { fmt.Println(e) }\n fmt.Println(x) }\n' > build/catch_type_void.goo
-	@printf 'package main\nimport "fmt"\nfunc f(b bool) !int { if b { return error("x") }\n return 1 }\nfunc main() { x := f(true) catch e { -1 }\n fmt.Println(x) }\n' > build/catch_type_ok.goo
-	@"$(COMPILER)" build/catch_type_bad.goo -o build/catch_type_bad.out 2>build/catch_type_bad.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "erru-catch-type-reject-probe: FAIL (string handler over !int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/catch_type_bad.err; then echo "erru-catch-type-reject-probe: FAIL (invalid IR reached verifier)"; cat build/catch_type_bad.err; exit 1; fi; \
-	  if ! grep -qiE "catch handler value of type .* is not assignable" build/catch_type_bad.err; then echo "erru-catch-type-reject-probe: FAIL (no clean catch-handler-type diagnostic)"; cat build/catch_type_bad.err; exit 1; fi
-	@"$(COMPILER)" build/catch_type_void.goo -o build/catch_type_void.out 2>build/catch_type_void.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "erru-catch-type-reject-probe: FAIL (void trailing handler over-rejected)"; cat build/catch_type_void.err; exit 1; fi
-	@"$(COMPILER)" build/catch_type_ok.goo -o build/catch_type_ok.out 2>build/catch_type_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "erru-catch-type-reject-probe: FAIL (int value handler over !int over-rejected)"; cat build/catch_type_ok.err; exit 1; fi
-	@echo "erru-catch-type-reject-probe: PASS"
 
 # P3-1: Go-standard composite literals (`[]T{...}` / `map[K]V{...}`). This is
 # the NEGATIVE/boundary gate for the type-check + lowering rules; the positive
@@ -2754,33 +2697,6 @@ copy-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ -x build/copy_stringdst ]; then echo "copy-reject-probe: FAIL (string dst: emitted a binary despite the error)"; exit 1; fi; \
 	if ! grep -q "copy: destination must be a slice" build/copy_stringdst.err; then echo "copy-reject-probe: FAIL (string dst: wrong/missing diagnostic)"; cat build/copy_stringdst.err; exit 1; fi
 	@echo "copy-reject-probe: PASS (both copy-reject shapes correctly rejected)"
-
-# P2-2: a user-function call whose argument type is incompatible with the
-# declared parameter must be rejected at type-check with a clean,
-# position-named diagnostic, NOT reach the LLVM verifier ("Call parameter
-# type does not match function signature!").
-call-argtype-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== call-argtype-probe: user-function call arg types type-checked ==="
-	@printf 'package main\nfunc add(a int, b int) int { return a + b }\nfunc main() { add("x", 2) }\n' > build/cat_str.goo
-	@printf 'package main\nfunc greet(s string) string { return s }\nfunc main() { greet(42) }\n' > build/cat_int.goo
-	@printf 'package main\ntype Counter struct { n int }\nfunc (c Counter) addn(x int) int { return c.n + x }\nfunc main() { var c Counter = Counter{n: 7}; c.addn("x") }\n' > build/cat_method.goo
-	@printf 'package main\nimport "fmt"\ntype Counter struct { n int }\nfunc (c Counter) addn(x int) int { return c.n + x }\nfunc add(a int, b int) int { return a + b }\nfunc greet(s string) string { return s }\nfunc main() { var c Counter = Counter{n: 7}; fmt.Println(add(1, 2)); fmt.Println(greet("hi")); fmt.Println(c.addn(3)) }\n' > build/cat_ok.goo
-	@"$(COMPILER)" build/cat_str.goo -o build/cat_str.out 2>build/cat_str.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "call-argtype-probe: FAIL (add(\"x\", 2) string-as-int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/cat_str.err; then echo "call-argtype-probe: FAIL (invalid IR reached verifier for string-as-int)"; cat build/cat_str.err; exit 1; fi; \
-	  if ! grep -qiE "cannot use string as int" build/cat_str.err; then echo "call-argtype-probe: FAIL (no clean arg-type diagnostic for string-as-int)"; cat build/cat_str.err; exit 1; fi
-	@"$(COMPILER)" build/cat_int.goo -o build/cat_int.out 2>build/cat_int.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "call-argtype-probe: FAIL (greet(42) int-as-string compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/cat_int.err; then echo "call-argtype-probe: FAIL (invalid IR reached verifier for int-as-string)"; cat build/cat_int.err; exit 1; fi; \
-	  if ! grep -qiE "cannot use .* as string" build/cat_int.err; then echo "call-argtype-probe: FAIL (no clean arg-type diagnostic for int-as-string)"; cat build/cat_int.err; exit 1; fi
-	@"$(COMPILER)" build/cat_method.goo -o build/cat_method.out 2>build/cat_method.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "call-argtype-probe: FAIL (c.addn(\"x\") string-as-int compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/cat_method.err; then echo "call-argtype-probe: FAIL (invalid IR reached verifier for method string-as-int)"; cat build/cat_method.err; exit 1; fi; \
-	  if ! grep -qiE "cannot use string as int" build/cat_method.err; then echo "call-argtype-probe: FAIL (no clean arg-type diagnostic for method string-as-int)"; cat build/cat_method.err; exit 1; fi
-	@"$(COMPILER)" build/cat_ok.goo -o build/cat_ok.out 2>build/cat_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "call-argtype-probe: FAIL (valid typed calls rejected)"; cat build/cat_ok.err; exit 1; fi
-	@echo "call-argtype-probe: PASS"
 
 # Stdlib Phase 1: a CROSS-PACKAGE call (`pkg.Fn(args)`) into a source-compiled
 # package must type-check its arguments against the export's real signature. A

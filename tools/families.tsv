@@ -38,7 +38,7 @@ block-scope-probe	fixture probe (golden)	//tests/probes:block_scope_probe	tools/
 break-nested-probe	fixture probe (golden)	//tests/probes:break_nested_probe	tools/teeth/fixture-probe-golden/break-nested-probe.patch
 break-probe	fixture probe (golden)	//tests/probes:break_probe	tools/teeth/fixture-probe-golden/break-probe.patch
 bytesconv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:bytesconv_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
-call-argtype-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+call-argtype-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:call_argtype_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 call-arity-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:call_arity_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 cap-probe	fixture probe (golden)	//tests/probes:cap_probe	tools/teeth/fixture-probe-golden/cap-probe.patch
 cascade-binop-reject-probe	fixture probe (example)	//tests/probes:cascade_binop_reject_probe	tools/teeth/fixture-probe-example/reject.sh
@@ -101,7 +101,7 @@ enum-probe	fixture probe (golden)	//tests/probes:enum_probe	tools/teeth/fixture-
 error-arity-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:error_arity_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 erru-abi-probe	fixture probe (golden)	//tests/probes:erru_abi_probe	tools/teeth/fixture-probe-golden/erru-abi-probe.patch
 erru-catch-probe	fixture probe (golden)	//tests/probes:erru_catch_probe	tools/teeth/fixture-probe-golden/erru-catch-probe.patch
-erru-catch-type-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+erru-catch-type-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:erru_catch_type_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 erru-error-probe	fixture probe (golden)	//tests/probes:erru_error_probe	tools/teeth/fixture-probe-golden/erru-error-probe.patch
 escape-arm-coverage-selftest	self-test (mutation harness)	-	-
 escape-probe	fixture probe (golden)	//tests/probes:escape_probe	tools/teeth/fixture-probe-golden/escape-probe.patch
@@ -153,7 +153,7 @@ iface-map-key-uncomparable-probe	fixture probe (generated source: reject/abort/b
 iface-parse-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 iface-recv-kind-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_recv_kind_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 iface-recv-kind-rtti-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-iface-satisfaction-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+iface-satisfaction-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_satisfaction_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 iface-target-assert-abort-probe	fixture probe (example)	//tests/probes:iface_target_assert_abort_probe	tools/teeth/fixture-probe-example/run.sh
 int64-probe	fixture probe (golden)	//tests/probes:int64_probe	tools/teeth/fixture-probe-golden/int64-probe.patch
 json-writer-test	unit test binary	-	-

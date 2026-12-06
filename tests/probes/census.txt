@@ -20,7 +20,6 @@ golden far-shim-probe
 printf asi-hardening-probe
 printf blank-lines-probe
 printf blank-read-reject-probe
-printf call-argtype-probe
 printf comment-lines-probe
 printf composite-literal-reject-probe
 printf comptime-value-reject-probe
@@ -33,7 +32,6 @@ printf embed-badtype-reject-probe
 printf embed-iface-probe
 printf embed-literal-reject-probe
 printf emit-llvm-probe
-printf erru-catch-type-reject-probe
 printf floatint-reject-probe
 printf forward-ref-probe
 printf generics-bound-reject-probe
@@ -44,7 +42,6 @@ printf if-init-scope-reject-probe
 printf iface-map-key-uncomparable-probe
 printf iface-parse-probe
 printf iface-recv-kind-rtti-probe
-printf iface-satisfaction-probe
 printf link-cleanup-probe
 printf link-libs-probe
 printf link-spaces-probe
