@@ -56,8 +56,11 @@ if [ "${1:-}" = "--self-test" ]; then
         else echo "    ok: '$1' turns it red"; fi
     }
 
+    # The FIRST target, not a named one: every name in generated.bzl leaves it
+    # when its gate moves to a hand-written target, and a named mutation then
+    # changes nothing (baremod_reject_probe, 2026-12-07).
     check "one renamed target in generated.bzl" \
-        "sed -i 's/baremod_reject_probe/baremod_reject_probe_EDITED/' $TARGET"
+        "sed -i '0,/name = \"/s/name = \"/name = \"EDITED_/' $TARGET"
     check "one deleted line from generated.bzl" \
         "sed -i '\$d' $TARGET"
     check "a generator that exits non-zero" \
