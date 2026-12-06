@@ -2209,3 +2209,216 @@ test_suite(
         ":typeswitch_reject_probe__ts_multidefault",
     ],
 )
+
+# THE EXAMPLE FIXTURE FAMILY (family 'fixture probe (example)', Task 9, 9-1A) on
+# the compile/run split. Each source is the ONLY copy in examples/. The Make
+# recipes stay until commit 3, so the 13 reject targets carry a "_split" suffix:
+# the generator still emits an old-form goo_reject_probe of the same bare name
+# (generated.bzl). Commit 3 regenerates generated.bzl and drops the suffix.
+#
+# The five gates that 9-1A stopped (cascade-binop-reject-probe,
+# cascade-reject-probe, multivar-reject-probe, variadic-range-reject-probe,
+# variadic-reject-probe) are at the end of the family. Ruling R61 gave the
+# reject mode the two checks that their recipes had: a compile that dies from a
+# signal (exit 128 or more) fails every reject target, and max_error_lines
+# bounds the stderr lines that hold "error".
+#
+# Each comment is the recipe's echo line. A reject target checks: the compile
+# fails, no binary, no LLVM verifier noise, no <poisoned> marker, and the
+# named diagnostic.
+
+# baremod-reject-probe: 1 % g bare-literal cross-kind modulo must reject
+goo_fixture(
+    name = "baremod_reject_probe_split",
+    src = "//examples:baremod_reject.goo",
+    reject = True,
+    stderr_contains = "no implicit int/float conversion",
+)
+
+# constconv-reject-probe: b := int8(300) constant conversion must reject (Go-conformant)
+goo_fixture(
+    name = "constconv_reject_probe_split",
+    src = "//examples:constconv_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# constelem-reject-probe: t := []int8{300} element constant must reject (Go-conformant)
+goo_fixture(
+    name = "constelem_reject_probe_split",
+    src = "//examples:constelem_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# constf32-reject-probe: var f float32 = 1e40 must reject (Go-conformant)
+goo_fixture(
+    name = "constf32_reject_probe_split",
+    src = "//examples:constf32_reject.goo",
+    reject = True,
+    stderr_contains = "overflows float32",
+)
+
+# constf64-reject-probe: var f float64 = 1e309 must reject (Go-conformant)
+goo_fixture(
+    name = "constf64_reject_probe_split",
+    src = "//examples:constf64_reject.goo",
+    reject = True,
+    stderr_contains = "floating-point constant overflow",
+)
+
+# constint8-reject-probe: var b int8 = 300 must reject (Go-conformant)
+goo_fixture(
+    name = "constint8_reject_probe_split",
+    src = "//examples:constint8_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# constmod-reject-probe: (1%2)*g float-context modulo must reject
+goo_fixture(
+    name = "constmod_reject_probe_split",
+    src = "//examples:constmod_reject.goo",
+    reject = True,
+    stderr_contains = "no implicit int/float conversion",
+)
+
+# constnul-reject-probe: var gz ?int8 = 300 must reject (Go-conformant)
+goo_fixture(
+    name = "constnul_reject_probe_split",
+    src = "//examples:constnul_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# consttrunc-reject-probe: a := int(3.5) constant conversion must reject (Go-conformant)
+goo_fixture(
+    name = "consttrunc_reject_probe_split",
+    src = "//examples:consttrunc_reject.goo",
+    reject = True,
+    stderr_contains = "truncated to integer",
+)
+
+# constuint8-reject-probe: var u uint8 = -1 must reject (Go-conformant)
+goo_fixture(
+    name = "constuint8_reject_probe_split",
+    src = "//examples:constuint8_reject.goo",
+    reject = True,
+    stderr_contains = "overflows uint8",
+)
+
+# floatmod-reject-probe: g % 2.0 (g float64) must reject (Go-conformant)
+goo_fixture(
+    name = "floatmod_reject_probe_split",
+    src = "//examples:floatmod_reject.goo",
+    reject = True,
+    stderr_contains = "not defined on float",
+)
+
+# loopcapture-reject-probe: closure capturing a loop variable must reject
+goo_fixture(
+    name = "loopcapture_reject_probe_split",
+    src = "//examples:loopcapture_reject.goo",
+    reject = True,
+    stderr_contains = "cannot capture loop variable",
+)
+
+# nonconst-arraylen-reject-probe: [n]int with a runtime variable n must be rejected
+goo_fixture(
+    name = "nonconst_arraylen_reject_probe_split",
+    src = "//examples:nonconst_arraylen_reject.goo",
+    reject = True,
+    stderr_contains = "array length must be a constant expression",
+)
+
+# comptime-block-probe: AST_COMPTIME_BLOCK ships: the binary prints "comptime block ok" and exits 0
+goo_fixture(
+    name = "comptime_block_probe",
+    src = "//examples:comptime_block_probe.goo",
+    expected = "comptime_block_probe.expected.txt",
+)
+
+# comptime-probe: fib(10) evaluated at compile time: the binary exits 55
+goo_fixture(
+    name = "comptime_probe",
+    src = "//examples:comptime_probe.goo",
+    exit_code = 55,
+)
+
+# funcnil-abort-probe: nil func value call must abort with 'nil function' (exit 2)
+goo_fixture(
+    name = "funcnil_abort_probe",
+    src = "//examples:funcnil_abort.goo",
+    exit_code = 2,
+    stderr_contains = "nil function",
+)
+
+# funcval-nilcmp-probe: funcval == nil / != nil must be correct (exit 0)
+goo_fixture(
+    name = "funcval_nilcmp_probe",
+    src = "//examples:funcval_nilcmp.goo",
+    exit_code = 0,
+)
+
+# iface-assert-dynname-probe: failed x.(T) names the dynamic type (exit 2, 'is bool, not string')
+goo_fixture(
+    name = "iface_assert_dynname_probe",
+    src = "//examples:iface_assert_dynname_probe.goo",
+    exit_code = 2,
+    stderr_contains = "is bool, not string",
+)
+
+# iface-target-assert-abort-probe: failed x.(I) on an interface target must panic (exit 2, 'is not Speaker')
+goo_fixture(
+    name = "iface_target_assert_abort_probe",
+    src = "//examples:iface_target_assert_abort_probe.goo",
+    exit_code = 2,
+    stderr_contains = "is not Speaker",
+)
+
+# cascade-binop-reject-probe: a failed := decl must not cascade through later uses.
+# The recipe wanted exactly 1 line with "error". The compile stderr of this
+# source has one such line, and it holds the diagnostic (measured, R62), so
+# max_error_lines = 1 plus the diagnostic is the same check.
+goo_fixture(
+    name = "cascade_binop_reject_probe_split",
+    src = "//examples:cascade_binop_reject.goo",
+    max_error_lines = 1,
+    reject = True,
+    stderr_contains = "Undefined variable 'undefinedFn'",
+)
+
+# cascade-reject-probe: one rejected decl must not cascade into spurious errors (at most 2 error lines)
+goo_fixture(
+    name = "cascade_reject_probe_split",
+    src = "//examples:cascade_reject.goo",
+    max_error_lines = 2,
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# multivar-reject-probe: var a, b int = 1 (arity mismatch) must reject.
+# The recipe used grep -qi, so the match ignores case (R64).
+goo_fixture(
+    name = "multivar_reject_probe_split",
+    src = "//examples:multivar_reject.goo",
+    reject = True,
+    stderr_contains = "syntax error",
+    stderr_ignorecase = True,
+)
+
+# variadic-range-reject-probe: narrow variadic element overflow must reject
+goo_fixture(
+    name = "variadic_range_reject_probe_split",
+    src = "//examples:variadic_range_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# variadic-reject-probe: non-final variadic parameter must reject
+goo_fixture(
+    name = "variadic_reject_probe_split",
+    src = "//examples:variadic_reject.goo",
+    reject = True,
+    stderr_contains = "variadic parameter must be the final parameter",
+)

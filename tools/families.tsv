@@ -28,7 +28,7 @@ assert-corpus-selftest	self-test	//tests/probes:assert_corpus_selftest	tools/tee
 assertion-density-probe	analyser/lint	-	-
 ast-free-leak-probe	memory-tool probe (valgrind)	//tests/probes:ast_free_leak_probe	tools/teeth/memory-tool-probe-valgrind/ast-free-leak-probe.patch
 ast-free-leak-selftest	self-test	//tests/probes:ast_free_leak_selftest	tools/teeth/self-test/ast-free-leak-selftest.patch
-baremod-reject-probe	fixture probe (example)	-	-
+baremod-reject-probe	fixture probe (example)	//tests/probes:baremod_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 baseline-probe	fixture probe (golden)	//tests/probes:baseline_probe	tools/teeth/fixture-probe-golden/baseline-probe.patch
 bits-div-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:bits_div_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 blank-lines-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
@@ -41,8 +41,8 @@ bytesconv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	
 call-argtype-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 call-arity-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:call_arity_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 cap-probe	fixture probe (golden)	//tests/probes:cap_probe	tools/teeth/fixture-probe-golden/cap-probe.patch
-cascade-binop-reject-probe	fixture probe (example)	-	-
-cascade-reject-probe	fixture probe (example)	-	-
+cascade-binop-reject-probe	fixture probe (example)	//tests/probes:cascade_binop_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+cascade-reject-probe	fixture probe (example)	//tests/probes:cascade_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 census-current-probe	meta-gate	-	-
 chan-elem-probe	fixture probe (golden)	//tests/probes:chan_elem_probe	tools/teeth/fixture-probe-golden/chan-elem-probe.patch
 chan-mt-stress	concurrency stress (C unit)	-	-
@@ -55,24 +55,24 @@ commaok-probe	fixture probe (golden)	//tests/probes:commaok_probe	tools/teeth/fi
 comment-lines-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 compile-commands-current-probe	meta-gate	-	-
 composite-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-comptime-block-probe	fixture probe (example)	-	-
+comptime-block-probe	fixture probe (example)	//tests/probes:comptime_block_probe	tools/teeth/fixture-probe-example/run.sh
 comptime-generic-compose-ir-pin	IR-pin probe	-	-
-comptime-probe	fixture probe (example)	-	-
+comptime-probe	fixture probe (example)	//tests/probes:comptime_probe	tools/teeth/fixture-probe-example/run.sh
 comptime-value-reject-matrix	fixture probe (generated matrix)	-	-
 comptime-value-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 const-array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 const-index-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-constconv-reject-probe	fixture probe (example)	-	-
-constelem-reject-probe	fixture probe (example)	-	-
-constf32-reject-probe	fixture probe (example)	-	-
-constf64-reject-probe	fixture probe (example)	-	-
-constint8-reject-probe	fixture probe (example)	-	-
-constmod-reject-probe	fixture probe (example)	-	-
-constnul-reject-probe	fixture probe (example)	-	-
+constconv-reject-probe	fixture probe (example)	//tests/probes:constconv_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+constelem-reject-probe	fixture probe (example)	//tests/probes:constelem_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+constf32-reject-probe	fixture probe (example)	//tests/probes:constf32_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+constf64-reject-probe	fixture probe (example)	//tests/probes:constf64_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+constint8-reject-probe	fixture probe (example)	//tests/probes:constint8_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+constmod-reject-probe	fixture probe (example)	//tests/probes:constmod_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+constnul-reject-probe	fixture probe (example)	//tests/probes:constnul_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 conststr-nul-probe	fixture probe (golden)	//tests/probes:conststr_nul_probe	tools/teeth/fixture-probe-golden/conststr-nul-probe.patch
 conststr-probe	fixture probe (golden)	//tests/probes:conststr_probe	tools/teeth/fixture-probe-golden/conststr-probe.patch
-consttrunc-reject-probe	fixture probe (example)	-	-
-constuint8-reject-probe	fixture probe (example)	-	-
+consttrunc-reject-probe	fixture probe (example)	//tests/probes:consttrunc_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+constuint8-reject-probe	fixture probe (example)	//tests/probes:constuint8_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 continue-probe	fixture probe (golden)	//tests/probes:continue_probe	tools/teeth/fixture-probe-golden/continue-probe.patch
 conv-probe	fixture probe (golden)	//tests/probes:conv_probe	tools/teeth/fixture-probe-golden/conv-probe.patch
 conv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
@@ -125,13 +125,13 @@ fixture-determinism-probe	script probe	-	-
 flag-parity-probe	script probe	-	-
 flip-probe	script probe	-	-
 floatint-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-floatmod-reject-probe	fixture probe (example)	-	-
+floatmod-reject-probe	fixture probe (example)	//tests/probes:floatmod_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 forward-ref-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 fpga-equiv-probe	behaviour probe	-	-
 fpga-equiv-selftest	self-test	//tests/probes:fpga_equiv_selftest	tools/teeth/self-test/fpga-equiv-selftest.patch
 frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/teeth/self-test/frontend-diff-selftest.patch
-funcnil-abort-probe	fixture probe (example)	-	-
-funcval-nilcmp-probe	fixture probe (example)	-	-
+funcnil-abort-probe	fixture probe (example)	//tests/probes:funcnil_abort_probe	tools/teeth/fixture-probe-example/run.sh
+funcval-nilcmp-probe	fixture probe (example)	//tests/probes:funcval_nilcmp_probe	tools/teeth/fixture-probe-example/run.sh
 generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 generics-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 globalcall-init-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
@@ -148,13 +148,13 @@ hexesc-probe	fixture probe (golden)	//tests/probes:hexesc_probe	tools/teeth/fixt
 hexesc-reject-probe	fixture probe (bespoke)	-	-
 host-fingerprint-selftest	self-test	//tools:host_fingerprint_gate	tools/teeth/self-test/host-fingerprint-selftest.patch
 if-init-scope-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-iface-assert-dynname-probe	fixture probe (example)	-	-
+iface-assert-dynname-probe	fixture probe (example)	//tests/probes:iface_assert_dynname_probe	tools/teeth/fixture-probe-example/run.sh
 iface-map-key-uncomparable-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 iface-parse-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 iface-recv-kind-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_recv_kind_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 iface-recv-kind-rtti-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 iface-satisfaction-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-iface-target-assert-abort-probe	fixture probe (example)	-	-
+iface-target-assert-abort-probe	fixture probe (example)	//tests/probes:iface_target_assert_abort_probe	tools/teeth/fixture-probe-example/run.sh
 int64-probe	fixture probe (golden)	//tests/probes:int64_probe	tools/teeth/fixture-probe-golden/int64-probe.patch
 json-writer-test	unit test binary	-	-
 lane-count-probe	analyser/lint	-	-
@@ -168,7 +168,7 @@ link-libs-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 link-spaces-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 llvm-repack-selftest	self-test	//tests/probes:llvm_repack_selftest	tools/teeth/self-test/llvm-repack-selftest.patch
 local-escape-test	unit test binary	-	-
-loopcapture-reject-probe	fixture probe (example)	-	-
+loopcapture-reject-probe	fixture probe (example)	//tests/probes:loopcapture_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 lvalue-probe	fixture probe (golden)	//tests/probes:lvalue_probe	tools/teeth/fixture-probe-golden/lvalue-probe.patch
 m10-probe	fixture probe (golden)	//tests/probes:m10_probe	tools/teeth/fixture-probe-golden/m10-probe.patch
 map-addr-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:map_addr_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
@@ -179,12 +179,12 @@ match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixtur
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch
 misra-r3-2-probe	analyser/lint	-	-
 mt-scheduler-stress	concurrency stress (C unit)	-	-
-multivar-reject-probe	fixture probe (example)	-	-
+multivar-reject-probe	fixture probe (example)	//tests/probes:multivar_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 named-return-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:named_return_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 new-probe	fixture probe (golden)	//tests/probes:new_probe	tools/teeth/fixture-probe-golden/new-probe.patch
 nil-deref-probe	script probe	-	-
 no-skip-probe	meta-gate	-	-
-nonconst-arraylen-reject-probe	fixture probe (example)	-	-
+nonconst-arraylen-reject-probe	fixture probe (example)	//tests/probes:nonconst_arraylen_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 nullable-abi-probe	fixture probe (golden)	//tests/probes:nullable_abi_probe	tools/teeth/fixture-probe-golden/nullable-abi-probe.patch
 nullable-assign-probe	fixture probe (golden)	//tests/probes:nullable_assign_probe	tools/teeth/fixture-probe-golden/nullable-assign-probe.patch
 nullable-iflet-probe	fixture probe (golden)	//tests/probes:nullable_iflet_probe	tools/teeth/fixture-probe-golden/nullable-iflet-probe.patch
@@ -270,8 +270,8 @@ typeassert-reject-probe	fixture probe (generated source: reject/abort/behaviour)
 typeswitch-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:typeswitch_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 unbuffered-probe	fixture probe (golden)	//tests/probes:unbuffered_probe	tools/teeth/fixture-probe-golden/unbuffered-probe.patch
 v2-bootstrap-pilot	behaviour probe	-	-
-variadic-range-reject-probe	fixture probe (example)	-	-
-variadic-reject-probe	fixture probe (example)	-	-
+variadic-range-reject-probe	fixture probe (example)	//tests/probes:variadic_range_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
+variadic-reject-probe	fixture probe (example)	//tests/probes:variadic_reject_probe_split	tools/teeth/fixture-probe-example/reject.sh
 vendor-drift-probe	meta-gate	-	-
 vendor-drift-selftest	self-test	//tests/probes:vendor_drift_selftest	tools/teeth/self-test/vendor-drift-selftest.patch
 verify-core-split-probe	meta-gate	-	-
