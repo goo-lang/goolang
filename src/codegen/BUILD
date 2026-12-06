@@ -72,7 +72,10 @@ goo_cc_library(
         "statement_codegen.c",
         "value_scope.c",
     ],
-    visibility = ["//src/compiler:__pkg__"],
+    visibility = [
+        "//src/compiler:__pkg__",
+        "//tests/unit/codegen:__pkg__",
+    ],
     deps = [
         ":cfctx",
         ":codegen_context",
