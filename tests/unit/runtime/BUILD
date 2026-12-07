@@ -7,6 +7,9 @@ goo_cc_test(
     name = "obj_header_test",
     size = "small",
     srcs = ["obj_header_test.c"],
+    # The race rows start threads. Measured 2026-12-07: 0.30 s of CPU in 0.05 s
+    # of wall time, so 6 CPUs at peak, and 24 clone calls.
+    tags = ["cpu:6"],
     deps = [
         "//include:runtime_h",
         "//src/runtime",
