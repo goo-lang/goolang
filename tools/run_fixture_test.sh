@@ -5,7 +5,7 @@
 #   run_fixture_test.sh --bin B --compile-stderr E --compile-exit X
 #       [--expected FILE] [--exit N] [--stdout-contains S] [--stderr-contains S]
 #       [--stderr-ignorecase] [--reject | --accept] [--run-args 'A B'] [--timeout SECONDS]
-#       [--exit-file F] [--stderr-contains-file F] [--env-file F]
+#       [--max-error-lines N] [--exit-file F] [--stderr-contains-file F] [--env-file F]
 #   run_fixture_test.sh --self-test
 #
 # The three -file options read a sidecar of the golden corpus AT RUN TIME
@@ -299,6 +299,49 @@ if [ "${1:-}" = "--self-test" ]; then
     run_rft "$d" --accept --exit 0
     row "accept: --accept with a run assertion is a harness error" 2 "runs nothing"
 
+    # R61(a): a compiler stopped by a signal exits 128 or more. The diagnostic
+    # is on stderr and no binary exists, so only the signal check can fail this.
+    reject_dir rej_sig139 139 "t.goo:1:1: error: undefined: x"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: exit 139 with a matching diagnostic fails (signal)" 1 "stopped by a signal: exit 139"
+
+    reject_dir rej_sig128 128 "t.goo:1:1: error: undefined: x"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: exit 128 (the signal boundary) fails" 1 "stopped by a signal: exit 128"
+
+    reject_dir rej_exit127 127 "t.goo:1:1: error: undefined: x"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: exit 127 (below the boundary) passes" 0 "rejected cleanly"
+
+    reject_dir rej_exit1b 1 "t.goo:1:1: error: undefined: x"
+    run_rft "$d" --reject --stderr-contains-file "$d/e"
+    row "reject: exit 1 with a matching diagnostic still passes" 0 "rejected cleanly"
+
+    # R61(b): --max-error-lines N counts the compile stderr lines that contain
+    # the word "error" (grep -c 'error': case sensitive, as the recipes did).
+    reject_dir mel_over 1 "t.goo:1:1: error: undefined: x
+t.goo:2:1: error: second
+t.goo:3:1: error: third"
+    run_rft "$d" --reject --stderr-contains-file "$d/e" --max-error-lines 2
+    row "--max-error-lines: a count above the maximum fails" 1 "3 error lines, at most 2"
+
+    reject_dir mel_at 1 "t.goo:1:1: error: undefined: x
+t.goo:2:1: error: second"
+    run_rft "$d" --reject --stderr-contains-file "$d/e" --max-error-lines 2
+    row "--max-error-lines: a count at the maximum passes" 0 "rejected cleanly"
+
+    reject_dir mel_case 1 "t.goo:1:1: error: undefined: x
+t.goo:2:1: ERROR: shouted
+t.goo:3:1: Error: titled"
+    run_rft "$d" --reject --stderr-contains-file "$d/e" --max-error-lines 1
+    row "--max-error-lines: the match is case sensitive (ERROR and Error do not count)" 0 "rejected cleanly"
+
+    run_rft "$d" --stderr-contains "x" --max-error-lines 1
+    row "--max-error-lines without --reject is a harness error" 2 "requires --reject"
+
+    run_rft "$d" --reject --stderr-contains-file "$d/e" --max-error-lines two
+    row "--max-error-lines: a malformed value is a harness error" 2 "malformed --max-error-lines"
+
     [ "$bad_self" -ne 0 ] && exit 1
     echo "$SELF: PASS ($rows rows; the control is green and each failure mode turns it red)"
     exit 0
@@ -308,6 +351,7 @@ BIN=""; CERR=""; CEXIT=""; EXPECTED=""; WANT_RC=""; STDERR_HAS=""; STDOUT_HAS=""
 EXIT_FILE=""; STDERR_FILE=""; ENV_FILE=""
 # 30 s is a hang guard, not a verdict: the Make recipes of the family had no
 # timeout, so a fixture that runs for seconds under load must not turn red.
+MAX_ERRORS=""
 TIMEOUT=30; REJECT=0; ACCEPT=0; IGNORECASE=0; RUN_ARGS=""
 
 while [ $# -gt 0 ]; do
@@ -322,6 +366,7 @@ while [ $# -gt 0 ]; do
         --stderr-ignorecase) IGNORECASE=1; shift ;;
         --reject)          REJECT=1; shift ;;
         --accept)          ACCEPT=1; shift ;;
+        --max-error-lines) MAX_ERRORS="$2"; shift 2 ;;
         --run-args)        RUN_ARGS="$2"; shift 2 ;;
         --exit-file)       EXIT_FILE="$2"; shift 2 ;;
         --stderr-contains-file) STDERR_FILE="$2"; shift 2 ;;
@@ -354,6 +399,10 @@ for f in "$EXIT_FILE" "$STDERR_FILE" "$ENV_FILE"; do
 done
 if [ "$REJECT" -eq 1 ] && [ -z "$STDERR_HAS" ] && [ -z "$STDERR_FILE" ]; then
     echo "run_fixture_test: --reject requires --stderr-contains or --stderr-contains-file"; exit 2
+fi
+if [ -n "$MAX_ERRORS" ]; then
+    case "$MAX_ERRORS" in ''|*[!0-9]*) echo "run_fixture_test: malformed --max-error-lines '$MAX_ERRORS'"; exit 2 ;; esac
+    if [ "$REJECT" -ne 1 ]; then echo "run_fixture_test: --max-error-lines requires --reject"; exit 2; fi
 fi
 if [ "$ACCEPT" -eq 1 ] && [ "$REJECT" -eq 1 ]; then
     echo "run_fixture_test: --accept and --reject are exclusive"; exit 2
@@ -402,6 +451,13 @@ if [ "$REJECT" -eq 1 ]; then
     if [ "$cexit" -eq 0 ]; then
         echo "run_fixture_test: FAIL $name (compiled cleanly; it must be rejected)"; exit 1
     fi
+    # The compiler installs no signal handler, so a crash is an exit of 128 or
+    # more. Without this check, a compiler that prints the diagnostic and then
+    # crashes passes (R61a).
+    if [ "$cexit" -ge 128 ]; then
+        echo "run_fixture_test: FAIL $name (compiler stopped by a signal: exit $cexit)"
+        head -20 "$CERR"; exit 1
+    fi
     if [ "$BIN_WRITTEN" -eq 1 ] || [ -s "$BIN" ]; then
         echo "run_fixture_test: FAIL $name (emitted a binary despite the error)"; exit 1
     fi
@@ -418,6 +474,15 @@ if [ "$REJECT" -eq 1 ]; then
     if ! stderr_match "$CERR"; then
         echo "run_fixture_test: FAIL $name (wrong or missing diagnostic; wanted '$STDERR_HAS')"
         head -20 "$CERR"; exit 1
+    fi
+    # R61b: the cascade gates bound the error lines (grep -c 'error' in the
+    # recipes: case sensitive, a count of lines).
+    if [ -n "$MAX_ERRORS" ]; then
+        errcount="$(grep -c 'error' "$CERR")"
+        if [ "$errcount" -gt "$MAX_ERRORS" ]; then
+            echo "run_fixture_test: FAIL $name (cascade: $errcount error lines, at most $MAX_ERRORS)"
+            head -20 "$CERR"; exit 1
+        fi
     fi
     echo "run_fixture_test: PASS $name (rejected cleanly)"
     exit 0

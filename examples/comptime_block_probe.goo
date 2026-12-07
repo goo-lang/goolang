@@ -12,7 +12,7 @@
 // runtime code; the rest of main runs normally.
 //
 // PASS criterion: binary compiles and prints "comptime block ok"
-// with exit 0. Used by `make comptime-block-probe`.
+// with exit 0. Used by //tests/probes:comptime_block_probe.
 //
 // What this proves vs. what it doesn't:
 //   Proves: the parser, AST, type checker, AND codegen all accept

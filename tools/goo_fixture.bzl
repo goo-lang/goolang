@@ -109,7 +109,7 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
                      stderr_ignorecase = False, size = "small", tags = [],
                      exit_file = None, stderr_contains_file = None,
                      env_file = None, env = None, visibility = None,
-                     target_compatible_with = []):
+                     target_compatible_with = [], max_error_lines = None):
     """Check the result of a goo_fixture_build. The compiler is not in `data`.
 
     `build` is the label of a goo_fixture_build. A test with no assertion is
@@ -121,9 +121,15 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
 
     exit_file, stderr_contains_file and env_file name a sidecar that the test
     READS AT RUN TIME (Starlark cannot read a file at load time). The caller
-    decides from a glob() whether the sidecar exists. `env` is a dict for the
+    decides from a glob() whether the sidecar exists.
+
+    max_error_lines (reject only) bounds the compile stderr lines that contain
+    the text "error" (grep -c 'error': case sensitive). A reject test also
+    refuses a compiler that exits with 128 or more (a signal). `env` is a dict for the
     test environment (the `env` attribute of the sh_test, never a global flag).
     """
+    if max_error_lines != None and not reject:
+        fail("goo_fixture_test(%s): max_error_lines is valid only with reject = True" % name)
     if accept:
         # The runner refuses these too; failing here names the target at load time.
         if reject:
@@ -164,6 +170,8 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
             data.append(f)
     if reject:
         args.append("--reject")
+    if max_error_lines != None:
+        args += ["--max-error-lines", str(max_error_lines)]
     if accept:
         args.append("--accept")
     if run_args:
@@ -186,7 +194,8 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
 def goo_fixture(name, src, expected = None, exit_code = None,
                 stdout_contains = None, stderr_contains = None, reject = False,
                 accept = False, run_args = None, gooflags = [], compile_timeout = 120,
-                timeout_s = 30, stderr_ignorecase = False, size = "small", tags = []):
+                timeout_s = 30, stderr_ignorecase = False, size = "small", tags = [],
+                max_error_lines = None):
     """goo_fixture_build NAME_build plus goo_fixture_test NAME, in one call."""
     goo_fixture_build(
         name = name + "_build",
@@ -209,4 +218,5 @@ def goo_fixture(name, src, expected = None, exit_code = None,
         stderr_ignorecase = stderr_ignorecase,
         size = size,
         tags = tags,
+        max_error_lines = max_error_lines,
     )

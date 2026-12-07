@@ -2210,6 +2210,465 @@ test_suite(
     ],
 )
 
+# THE EXAMPLE FIXTURE FAMILY (family 'fixture probe (example)', Task 9, 9-1A) on
+# the compile/run split. Each source is the ONLY copy in examples/. The Make
+# recipes are deleted, so these targets are the only form of the 24 gates.
+#
+# Five gates (cascade-binop-reject-probe, cascade-reject-probe,
+# multivar-reject-probe, variadic-range-reject-probe, variadic-reject-probe)
+# are at the end of the family. The reject mode gives them the two checks that
+# their recipes had: a compile that dies from a signal (exit 128 or more) fails
+# every reject target, and max_error_lines bounds the stderr lines that hold
+# "error".
+#
+# Each comment is the recipe's echo line. A reject target checks: the compile
+# fails, no binary, no LLVM verifier noise, no <poisoned> marker, and the
+# named diagnostic.
+
+# Rationale, moved from the deleted Make recipe:
+# Final-sweep negative gate: a bare int literal meeting a float operand
+# across `%` (`1 % g`, g float32) must be REJECTED, not silently adapted.
+# Unlike constdiv/constmod above (stricter-than-Go subtree exclusions), Go
+# itself also rejects `1 % g` (mismatched types) — this rejection is
+# Go-conformant. See examples/baremod_reject.goo and the TOKEN_MODULO gate
+# on expression_checker.c's cross-kind adaptation block.
+#
+# baremod-reject-probe: 1 % g bare-literal cross-kind modulo must reject
+goo_fixture(
+    name = "baremod_reject_probe",
+    src = "//examples:baremod_reject.goo",
+    reject = True,
+    stderr_contains = "no implicit int/float conversion",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 3b negative gate: a CONSTANT conversion whose operand overflows the
+# target must be REJECTED (`b := int8(300)` compiled and printed 44 before
+# this fix) while a runtime-value conversion (`int8(x)`) stays legal
+# truncation — that asymmetry is Go's, and conv_probe.goo's runtime-variable
+# SExt/Trunc lines lock the legal side. Go-conformant (go run rejects with
+# "constant 300 overflows int8"). See examples/constconv_reject.goo and
+# check_conversion_operand_range in expression_checker.c.
+#
+# constconv-reject-probe: b := int8(300) constant conversion must reject (Go-conformant)
+goo_fixture(
+    name = "constconv_reject_probe",
+    src = "//examples:constconv_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 3b negative gate: a slice-literal element constant overflowing the
+# declared element type must be REJECTED (`t := []int8{300}` compiled and
+# printed 44 before this fix — check_slice_elements never adapted elements,
+# so the task-3 range check never saw them; array and map-value sinks are
+# hooked by the same fix). Go-conformant (go run rejects with "cannot use
+# 300 ... as int8 value in array or slice literal (overflows)"). See
+# examples/constelem_reject.goo. The boundary ACCEPT side ([]int8{127,-128})
+# lives in const_range_probe.goo.
+#
+# constelem-reject-probe: t := []int8{300} element constant must reject (Go-conformant)
+goo_fixture(
+    name = "constelem_reject_probe",
+    src = "//examples:constelem_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 3 negative gate: a float constant that overflows float32's finite
+# range must be REJECTED, not silently rounded to +/-inf (`var f float32 =
+# 1e40` printed +Inf before this fix). Go-conformant (go run rejects with
+# "... overflows float32" too). See examples/constf32_reject.goo and
+# literal_fits_type's float32 arm (float32_is_finite((float)v) after strtod
+# — a raw IEEE-754 bit test, not the <math.h> isfinite macro, which pulls in
+# a `long double` declaration CompCert's ccomp build cannot compile).
+#
+# constf32-reject-probe: var f float32 = 1e40 must reject (Go-conformant)
+goo_fixture(
+    name = "constf32_reject_probe",
+    src = "//examples:constf32_reject.goo",
+    reject = True,
+    stderr_contains = "overflows float32",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 3 review-fix negative gate: a float constant overflowing float64's
+# finite range must be REJECTED, not silently saturated to +/-inf (`var f
+# float64 = 1e309` compiled and printed inf — the first task-3 commit's
+# errno-based float64 check was dead because the lexer/parser pipeline
+# hands the checker the TEXT "inf", which strtod parses without ERANGE; see
+# examples/constf64_reject.goo and float64_is_finite's doc comment in
+# expression_checker.c). Go-conformant (go run rejects with "... overflows
+# float64" too).
+# Since audit item M7 the lexer refuses 1e309 itself ("floating-point constant
+# overflow"), before the checker can print "overflows float64". Go accepts
+# 1e309 as an untyped constant; main printed inf for `const big = 1e309`, so
+# the refusal replaces a wrong value (audit ledger ruling R31).
+#
+# constf64-reject-probe: var f float64 = 1e309 must reject (Go-conformant)
+goo_fixture(
+    name = "constf64_reject_probe",
+    src = "//examples:constf64_reject.goo",
+    reject = True,
+    stderr_contains = "floating-point constant overflow",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 3 negative gate: a constant that overflows its declared int8 width
+# must be REJECTED, not silently truncated (`var b int8 = 300` printed 44
+# before this fix). Unlike constdiv/constmod/baremod above (deliberately
+# STRICTER than Go), this rejection is Go-CONFORMANT — go run rejects the
+# same program with "... overflows int8" too. See examples/constint8_reject.goo
+# and literal_fits_type's doc comment in expression_checker.c.
+#
+# constint8-reject-probe: var b int8 = 300 must reject (Go-conformant)
+goo_fixture(
+    name = "constint8_reject_probe",
+    src = "//examples:constint8_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Same float-context exclusion, modulo shape: `(1 % 2) * g`. Go legally
+# computes this as 2.5 (constant-folds `1%2` to the int 1 before promoting);
+# Goo rejects for the same reason the migrated constdiv reject fixture does
+# (tests/golden/reject/constdiv-reject-probe.{goo,err.txt}). See
+# examples/constmod_reject.goo.
+#
+# constmod-reject-probe: (1%2)*g float-context modulo must reject
+goo_fixture(
+    name = "constmod_reject_probe",
+    src = "//examples:constmod_reject.goo",
+    reject = True,
+    stderr_contains = "no implicit int/float conversion",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# var-init-cluster review-fix negative gate: a constant that overflows the
+# BASE type behind a NULLABLE declared type must be REJECTED (`var gz ?int8
+# = 300` compiled and printed 44 before this fix — adapt_var_decl_initializer
+# bailed on any TYPE_NULLABLE declared type since it isn't itself numeric, so
+# the range check never saw the literal). Go-conformant (go run rejects the
+# unwrapped equivalent with "constant 300 overflows int8" too). See
+# examples/constnul_reject.goo and adapt_var_decl_initializer's doc comment
+# in expression_checker.c. The accept side (boundary + negation through a
+# nullable declared type) lives in nullable_adapt_probe.goo.
+#
+# constnul-reject-probe: var gz ?int8 = 300 must reject (Go-conformant)
+goo_fixture(
+    name = "constnul_reject_probe",
+    src = "//examples:constnul_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 2 (float-literal-fidelity) negative gate: a CONSTANT integer
+# conversion whose FLOAT operand is not integral must be REJECTED (`a :=
+# int(3.5)` compiled and printed 3 before this fix) while an INTEGRAL float
+# constant (`int(2.0)`, `int32(-4.0)` — see const_range_probe.goo's Task 2
+# lines) and a runtime-value conversion (`int(x)`, x float) both stay
+# legal — that asymmetry is Go's, same shape as constconv-reject-probe's
+# overflow case above. Go-conformant: go run rejects (current toolchain
+# wording differs — "cannot convert 3.5 (untyped float constant) to type
+# int" — Goo's own diagnostic vocabulary continues check_literal_range's
+# "constant %s overflows %s" sibling wording instead; see task-2 report).
+# See examples/consttrunc_reject.goo and check_literal_integral /
+# check_conversion_operand_range in expression_checker.c.
+#
+# consttrunc-reject-probe: a := int(3.5) constant conversion must reject (Go-conformant)
+goo_fixture(
+    name = "consttrunc_reject_probe",
+    src = "//examples:consttrunc_reject.goo",
+    reject = True,
+    stderr_contains = "truncated to integer",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 3 negative gate: a negative constant assigned to an unsigned declared
+# type must be REJECTED, not silently wrapped (`var u uint8 = -1` printed
+# 255 before this fix). Go-conformant (go run rejects with "... overflows
+# uint8" too). See examples/constuint8_reject.goo — the key edge this probe
+# guards is the NEGATION-THREADING itself: literal_fits_type must see
+# negated=true here to reject correctly (a naive unsigned check that ignored
+# the sign would let -1 alias raw magnitude 1, which trivially fits).
+#
+# constuint8-reject-probe: var u uint8 = -1 must reject (Go-conformant)
+goo_fixture(
+    name = "constuint8_reject_probe",
+    src = "//examples:constuint8_reject.goo",
+    reject = True,
+    stderr_contains = "overflows uint8",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 1 (checker hygiene) negative gate: `%` on FLOAT operands must be
+# REJECTED at the checker (`g := 2.5; h := g % 2.0` crashed codegen with two
+# opaque errors — "Failed to generate binary operation" then "Failed to
+# generate initializer" — before this fix; type_check_arithmetic_op's float-
+# promotion branch happily returned FLOAT64 for `%`, and codegen's
+# TOKEN_MODULO arm is integer-only). Go-conformant: go run rejects the same
+# program too ("invalid operation: operator % not defined on g (variable of
+# type float64)"). See examples/floatmod_reject.goo and
+# type_check_arithmetic_op's `%` gate in expression_helpers.c.
+#
+# floatmod-reject-probe: g % 2.0 (g float64) must reject (Go-conformant)
+goo_fixture(
+    name = "floatmod_reject_probe",
+    src = "//examples:floatmod_reject.goo",
+    reject = True,
+    stderr_contains = "not defined on float",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Closures Task 2 fix: capturing a LOOP VARIABLE in a closure must be a clean
+# checker error. Modern Go (1.22+) ACCEPTS examples/loopcapture_reject.goo and
+# prints 3 (per-iteration loopvar semantics); Goo's one-slot-per-declaration
+# promotion model would silently compute the pre-1.22 shared-slot answer (9),
+# so it rejects instead (the #101 reject-rather-than-silently-deviate
+# precedent; per-iteration slots are the recorded follow-up). The `i := i`
+# body-local-copy workaround is the positive control in closure_probe.goo
+# (golden suite), expected 3.
+#
+# loopcapture-reject-probe: closure capturing a loop variable must reject
+goo_fixture(
+    name = "loopcapture_reject_probe",
+    src = "//examples:loopcapture_reject.goo",
+    reject = True,
+    stderr_contains = "cannot capture loop variable",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# fix/const-array-length: a genuinely non-constant array length (a plain
+# runtime variable, not a const) must be a clean type error — NOT a silent
+# fallback to the placeholder length, and not a crash. See
+# examples/nonconst_arraylen_reject.goo.
+#
+# nonconst-arraylen-reject-probe: [n]int with a runtime variable n must be rejected
+goo_fixture(
+    name = "nonconst_arraylen_reject_probe",
+    src = "//examples:nonconst_arraylen_reject.goo",
+    reject = True,
+    stderr_contains = "array length must be a constant expression",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# M11 comptime BLOCK probe: sibling to comptime-probe that exercises
+# the AST_COMPTIME_BLOCK dispatch path independently of the engine's
+# function-call capability (which comptime-probe needs and which is
+# blocked until M11-engine-recursion). This probe is the
+# immediately-achievable counterpart and is part of the standard
+# verification net per `verification_gates.md` (memory).
+#
+# comptime-block-probe: AST_COMPTIME_BLOCK ships: the binary prints "comptime block ok" and exits 0
+goo_fixture(
+    name = "comptime_block_probe",
+    src = "//examples:comptime_block_probe.goo",
+    expected = "comptime_block_probe.expected.txt",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# M11 comptime probe: compile + run examples/comptime_probe.goo and
+# assert the binary exits with code 55 (= fib(10)). Exit-code verification
+# is used instead of stdout-diff because fmt.Println(int_const) currently
+# misprints ints as ASCII chars — see docs/COMPTIME_AUDIT.md. Once the
+# Println bug (M9-fmt-println-int) is fixed, this gate could optionally
+# check stdout too. Was the aspirational red gate during M11; promoted
+# into the `verify` aggregate once M11 closed, so any regression that
+# breaks compile-time fib(10) evaluation now fails the standard net.
+#
+# comptime-probe: fib(10) evaluated at compile time: the binary exits 55
+goo_fixture(
+    name = "comptime_probe",
+    src = "//examples:comptime_probe.goo",
+    exit_code = 55,
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 3 (func-values): calling a nil function value must abort cleanly
+# (Go: "invalid memory address or nil pointer dereference"-class panic),
+# not jump to a NULL instruction pointer. `var f func(int) int` zero-values
+# to the fat pointer {NULL, NULL}. Mirrors bits-div-abort-probe/divzero-
+# probe's runtime-abort pattern: compiles cleanly (rc=0), the RUN exits 2
+# (Go-conformant per Task 6; GOO_PANIC_ABORT=1 restores the old abort()/134
+# for debugging), and the panic message is grepped.
+#
+# funcnil-abort-probe: nil func value call must abort with 'nil function' (exit 2)
+goo_fixture(
+    name = "funcnil_abort_probe",
+    src = "//examples:funcnil_abort.goo",
+    exit_code = 2,
+    stderr_contains = "nil function",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# queue #3 (funcval == nil): a function value compares to nil. A zero-valued
+# `var f func(int) int` is the {NULL,NULL} fat pointer, so `f == nil` reads
+# its fn-ptr word and is true; after `f = dbl` it is false and `f != nil` is
+# true, and the assigned value still calls. Exercises the typecheck exception
+# (expression_helpers.c) and the codegen fn-ptr compare (expression_codegen.c).
+# The probe panics on any wrong answer, so a clean rc=0 is the pass signal.
+#
+# funcval-nilcmp-probe: funcval == nil / != nil must be correct (exit 0)
+goo_fixture(
+    name = "funcval_nilcmp_probe",
+    src = "//examples:funcval_nilcmp.goo",
+    exit_code = 0,
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Interface-type-descriptor plan, Task 4: a failed `x.(T)` panic must name
+# the DYNAMIC (actually held) type — read from the interface value's vtable
+# slot 0 -> descriptor field 1 at RUNTIME (goo_panic_iface_conversion,
+# runtime.c) — not just the static interface/target names the old message
+# was limited to. examples/iface_assert_dynname_probe.goo holds a bool and
+# asserts to string; mirrors typeassert-abort-probe's compile/run/grep shape.
+# exit 2 is Go-conformant per Task 6 (GOO_PANIC_ABORT=1 restores the old
+# abort()/134 for debugging).
+#
+# iface-assert-dynname-probe: failed x.(T) names the dynamic type (exit 2, 'is bool, not string')
+goo_fixture(
+    name = "iface_assert_dynname_probe",
+    src = "//examples:iface_assert_dynname_probe.goo",
+    exit_code = 2,
+    stderr_contains = "is bool, not string",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Interface-target RTTI plan, Task 1: a failed single-return `x.(I)` where I
+# is an INTERFACE target (not a concrete type) must panic cleanly, naming the
+# dynamic type via Go's own "is not" wording for this shape
+# (goo_panic_iface_notimpl, runtime.c — distinct from goo_panic_iface_conversion's
+# concrete-target "X is Y, not Z"). examples/iface_target_assert_abort_probe.goo
+# boxes an int (Goo names it "int64") that does not implement Speaker; mirrors
+# typeassert-abort-probe's compile/run/grep shape. exit 2 is Go-conformant
+# per Task 6 (GOO_PANIC_ABORT=1 restores the old abort()/134 for debugging).
+#
+# iface-target-assert-abort-probe: failed x.(I) on an interface target must panic (exit 2, 'is not Speaker')
+goo_fixture(
+    name = "iface_target_assert_abort_probe",
+    src = "//examples:iface_target_assert_abort_probe.goo",
+    exit_code = 2,
+    stderr_contains = "is not Speaker",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# P2.8 T4.2: the `:=`-chain residual cascade-reject-probe's own comment
+# flagged as uncovered ("a failed `:=` RHS has no type to fall back on, so
+# `c := <bad-rhs>` still cascades"). `x := undefinedFn(); y := x + 1;
+# println(y)` produced FIVE errors before this fix (the real undefined-
+# function error, plus "Undefined variable 'x'", "Invalid initializer
+# expression" x2, and "Undefined variable 'y'") — see
+# examples/cascade_binop_reject.goo for the full before/after account. Fix:
+# register a TYPE_POISON marker in scope instead of nothing on a `:=`
+# initializer failure, propagate it silently through
+# type_check_binary_expr, and skip the generic wrapper diagnostic once the
+# specific cause already reported. Unlike cascade-reject-probe's <=2
+# headroom, this asserts the count EXACTLY — the recon's acceptance bar for
+# this probe shape is precisely one diagnostic, not "fewer than before".
+#
+# cascade-binop-reject-probe: a failed := decl must not cascade through later uses.
+# The recipe wanted exactly 1 line with "error". The compile stderr of this
+# source has one such line, and it holds the diagnostic (measured, R62), so
+# max_error_lines = 1 plus the diagnostic is the same check.
+goo_fixture(
+    name = "cascade_binop_reject_probe",
+    src = "//examples:cascade_binop_reject.goo",
+    max_error_lines = 1,
+    reject = True,
+    stderr_contains = "Undefined variable 'undefinedFn'",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 3 (checker hygiene): a rejected declaration must not cascade into a
+# pile of spurious "Undefined variable" errors for every later use of the
+# name. Before this fix, `var b int8 = 300; fmt.Println(int(b)); c := b;
+# fmt.Println(int(c))` produced FIVE errors (the real overflow, plus
+# "Undefined variable 'b'" x2, "Invalid initializer expression", and
+# "Undefined variable 'c'") — go run reports exactly ONE. Root cause:
+# type_check_var_decl skipped scope registration on every initializer-
+# failure path, so `b` was never bound and every downstream reference
+# looked undefined. Fix: on a failed initializer where the declaration
+# carries an EXPLICIT type, register the name(s) with that declared type
+# before returning failure (see register_declared_names_after_failure in
+# type_checker.c) — compilation still fails, only the checker's scope
+# state recovers so it stops manufacturing new errors. Today's count with
+# the fix applied is 1 (down from 5); the assertion below allows up to 2
+# to leave headroom without re-tightening the probe. See
+# examples/cascade_reject.goo and the task-3 report for the `:=`-chain
+# residual this fix does NOT cover (a failed `:=` RHS has no type to fall
+# back on, so `c := <bad-rhs>` still cascades).
+#
+# cascade-reject-probe: one rejected decl must not cascade into spurious errors (at most 2 error lines)
+goo_fixture(
+    name = "cascade_reject_probe",
+    src = "//examples:cascade_reject.goo",
+    max_error_lines = 2,
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# decl-surface breadth task 1: `var a, b int = 1` — an arity-mismatched
+# initializer (2 names, 1 value) on the multi-name var-decl form. The
+# no-initializer form (`var a, b int`) shipped this task; the initializer
+# form (`var a, b int = 1, 2`) did not (needs codegen changes to walk a
+# values chain in lockstep with names — out of this task's file set, see
+# the task-1 report). Consequently this shape is GRAMMAR-rejected (a parse
+# error, mirroring the parser.y explicit-production arity: the 2-name
+# production has no `= expr` continuation at all), not checker-rejected —
+# unlike cascade-reject-probe above, which asserts a checker diagnostic.
+# Go itself rejects this with "assignment mismatch: 2 variables but 1
+# value" (see the task-1 report's go build comparison); either rejection
+# reason satisfies the must-not-compile bar the brief sets.
+#
+# multivar-reject-probe: var a, b int = 1 (arity mismatch) must reject.
+# The recipe used grep -qi, so the match ignores case (R64).
+goo_fixture(
+    name = "multivar_reject_probe",
+    src = "//examples:multivar_reject.goo",
+    reject = True,
+    stderr_contains = "syntax error",
+    stderr_ignorecase = True,
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 2 (variadic ...T params): the #102 narrow-integer range-check net must
+# fire for a variadic ELEMENT type at the call-site PACK, not just for an
+# ordinary fixed parameter. `small(300)` into `func small(bs ...int8)` routes
+# through the same is_untyped_int_rooted/adapt_untyped_int_operand path a
+# non-variadic int8 param already uses (expression_checker.c's call-arg
+# loop, keyed off the variadic param's element type once the fixed prefix is
+# exhausted) — this is what proves that reuse actually happened instead of
+# the pack site silently truncating 300 to whatever int8 that bit pattern
+# aliases.
+#
+# variadic-range-reject-probe: narrow variadic element overflow must reject
+goo_fixture(
+    name = "variadic_range_reject_probe",
+    src = "//examples:variadic_range_reject.goo",
+    reject = True,
+    stderr_contains = "overflows int8",
+)
+
+# Rationale, moved from the deleted Make recipe:
+# Task 2 (variadic ...T params): a variadic parameter must be the FINAL
+# parameter (Go: "can only use ... with final parameter in list"). Guards
+# declare_function_signature's must-be-last check, which fires at signature-
+# build time (before the body is even checked) so `func f(a ...int, b int)`
+# gets a clean, specific rejection instead of a confusing downstream error
+# from treating `b` as part of the (already-consumed) variadic slot.
+#
+# variadic-reject-probe: non-final variadic parameter must reject
+goo_fixture(
+    name = "variadic_reject_probe",
+    src = "//examples:variadic_reject.goo",
+    reject = True,
+    stderr_contains = "variadic parameter must be the final parameter",
+)
 
 # Task 8 part 2: three printf gates whose recipe checks ONE source's diagnostic
 # with a regex, which tools/gen_probe_targets.py refuses (its stderr_contains is
