@@ -3854,8 +3854,10 @@ no-skip-probe:
 # then host_cc against the default clang toolchain (one build system,
 # tools/flag-parity-toolchain-allow.txt). The normalised flag sets must match,
 # except what those files name with a reason. It needs bazel (aquery), so a missing bazel fails it
-# (exit 2) and never skips. The Bazel counterpart is tagged manual because it
-# cannot run a nested bazel inside a sandbox.
+# (exit 2) and never skips. The self-test half has a Bazel target,
+# //tools:flag_parity_selftest. The main half runs `bazel aquery` and `make -n`,
+# which cannot run a nested bazel inside a sandbox, so this gate stays in Make
+# (and in tools/parity-allowlist.txt).
 .PHONY: flag-parity-probe
 flag-parity-probe:
 	@tools/flag_parity.sh --self-test
@@ -3874,8 +3876,9 @@ flag-parity-probe:
 # GOO_VERSION, and `make GOO_VERSION=9.9.9-rc1 lexer` into a temporary BINDIR
 # stamps 9.9.9-rc1 without touching bin/goo. It needs bazel, so a missing
 # bazel fails it and never skips. The self-test runs stub makes under a
-# scrubbed PATH. Bazel counterpart: //tools:flip_probe (the self-test only; a
-# nested bazel cannot run in the sandbox).
+# scrubbed PATH. Bazel counterpart: //tools:flip_selftest (the self-test only; a
+# nested bazel cannot run in the sandbox, so this gate is in
+# tools/parity-allowlist.txt).
 .PHONY: flip-probe
 flip-probe:
 	@tools/flip_probe.sh --self-test

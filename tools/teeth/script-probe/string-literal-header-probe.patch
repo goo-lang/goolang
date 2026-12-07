@@ -1,0 +1,13 @@
+diff --git a/scripts/string_literal_header_probe.sh b/scripts/string_literal_header_probe.sh
+index e1eed2cf..7dbe6ad8 100755
+--- a/scripts/string_literal_header_probe.sh
++++ b/scripts/string_literal_header_probe.sh
+@@ -45,7 +45,7 @@ import "fmt"
+ func main() {
+ 	s := "hello"
+ 	empty := ""
+-	joined := s + " world"
++	joined := s
+ 	fmt.Println(joined)
+ 	fmt.Println(len(empty))
+ }

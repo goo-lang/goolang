@@ -1,0 +1,21 @@
+diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
+index 2b6692cb..bd8f0471 100644
+--- a/src/codegen/codegen.c
++++ b/src/codegen/codegen.c
+@@ -2029,6 +2029,16 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
+     for (size_t i = 0; i < codegen->link_flag_count; i++) {
+         argv[argn++] = codegen->link_flags[i];
+     }
++    // CONTROL (fixture-determinism-probe): put the length of the build directory
++    // into the binary, so two builds in two directories differ.
++    static char cwd_flag[4200];
++    {
++        char cwd[4096];
++        if (getcwd(cwd, sizeof cwd)) {
++            snprintf(cwd_flag, sizeof cwd_flag, "-Wl,--defsym=goo_cwd_len=%zu", strlen(cwd));
++            argv[argn++] = cwd_flag;
++        }
++    }
+     argv[argn++] = "-o";
+     argv[argn++] = (char*)filename;
+     argv[argn++] = object_filename;

@@ -1,0 +1,13 @@
+diff --git a/scripts/package_toolchain.sh b/scripts/package_toolchain.sh
+index cec43486..a068d1c8 100755
+--- a/scripts/package_toolchain.sh
++++ b/scripts/package_toolchain.sh
+@@ -66,7 +66,7 @@ NAME="goo-$VERSION-$TRIPLE"
+ STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+ mkdir -p "$STAGE/$NAME/bin" "$STAGE/$NAME/lib/goostd"
+ cp "$COMPILER" "$STAGE/$NAME/bin/goo"
+-cp "$RUNTIME"  "$STAGE/$NAME/lib/libgoo_runtime.a"
++[ -f "$RUNTIME" ]
+ 
+ count=0
+ for entry in $PKGS; do
