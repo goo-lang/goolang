@@ -11,9 +11,12 @@ goo_cc_test(
     name = "far_transport_test_bin",
     srcs = ["far_transport_test.c"],
     tags = ["manual"],
+    # @nng//:nng directly: the test includes nng/nng.h itself, and
+    # --config=layering refuses a header that comes only through a dep.
     deps = [
         "//include:runtime_h",
         "//src/runtime:far_transport",
+        "@nng//:nng",
     ],
 )
 
