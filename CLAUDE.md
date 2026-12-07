@@ -186,7 +186,10 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   concept generics, HKT, concept declaration), and it never invoked the
   compiler. `make test-reference` and `make test-flow` went the same way. The
   real unit suites (param/block/local escape, release decision, obj header,
-  arena routing, AST free-leak) are standalone targets, all in `verify-core`.
+  arena routing, diagnostic, JSON writer, default thread count, far transport,
+  goostd resolver, sim scheduler, sim entry) are Bazel `cc_test` targets, all in
+  `//:verify_core` (`bazel test //:verify_core`), and their Make recipes are
+  gone. The AST free-leak probe is a Bazel target too.
 - `make clean` - Clean build artifacts
 - `WERROR` - CFLAGS carries `-Werror` through `WERROR ?= -Werror`, so a C
   warning stops the build. `make WERROR=` drops it in both builds: the

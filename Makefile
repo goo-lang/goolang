@@ -252,9 +252,8 @@ TEST_RUNNER = $(BINDIR)/test_runner
 # post-v1 list). lsp_enhanced.c moved to attic/src/ide/ (see attic/README.md).
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
-.PHONY: diagnostic-test
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-test obj-header-tsan arena-routing-test arc-daemon-blocks-probe arena-rss-probe dead-package-code-probe alloc-doors-probe string-literal-header-probe lexer-legacy
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units goostd-resolver-probe param-escape-test block-escape-test local-escape-test release-decision-test release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-test obj-header-tsan arena-routing-test arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arc-daemon-blocks-probe arena-rss-probe dead-package-code-probe alloc-doors-probe string-literal-header-probe lexer-legacy
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
 
 all: lexer
 
@@ -734,13 +733,6 @@ conv-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	@echo "conv-reject-probe: PASS"
 
 # Default-thread-count resolver: GOMAXPROCS/NCPU policy, clamped to [1,16].
-default-thread-count-test: $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== default-thread-count-test: GOMAXPROCS/NCPU resolution ==="
-	$(CC) -std=c23 -D_GNU_SOURCE -Iinclude -I. tests/concurrency/default_thread_count_test.c $(RUNTIME_LIB) -lpthread -lm -o build/default_thread_count_test
-	@timeout 10 ./build/default_thread_count_test; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "default-thread-count-test: PASS"; else echo "default-thread-count-test: FAIL (exit $$rc)"; exit 1; fi
-
 # M8c: M:N scheduler correctness under real multi-threading (num_threads=4).
 mt-scheduler-stress: $(RUNTIME_LIB)
 	@mkdir -p build
@@ -2102,12 +2094,6 @@ m12-probe: $(COMPILER) $(RUNTIME_LIB)
 # rather than going through $(COMPILER)/$(RUNTIME_LIB) like the .goo probes
 # above. Not part of `verify`: this task is self-contained groundwork, no
 # compiler-pipeline change to gate yet.
-goostd-resolver-probe:
-	@mkdir -p build
-	@echo "=== goostd-resolver-probe: GOOROOT resolution + package .go file discovery ==="
-	$(CC) $(CFLAGS) tests/package/resolver_probe.c $(SRCDIR)/package/import_resolver.c -o build/resolver_probe
-	./build/resolver_probe
-
 # Full aggregate probe net — the single source of truth for `verify`'s
 # dependency list (per `verification_gates.md`). Extend THIS list when a
 # new gate is promoted in; do not add a second literal list anywhere else
@@ -2147,12 +2133,9 @@ VERIFY_ALL_DEPS := \
     fanin-stress \
     false-deadlock-probe \
     sim-false-deadlock-probe \
-    sim-sched-test \
-    sim-entry-test \
     deadlock-poll-probe \
     deadlock-probe \
     deadlock-goroutine-probe \
-    default-thread-count-test \
     parallel-soak-probe \
     parallel-select-soak-probe \
     cwd-link-probe \
@@ -2198,17 +2181,10 @@ VERIFY_ALL_DEPS := \
     generics-reject-probe \
     generics-bound-reject-probe \
     asi-hardening-probe \
-    param-escape-test \
-    block-escape-test \
-    local-escape-test \
-    release-decision-test \
-    diagnostic-test \
     release-decision-teeth \
     escape-teeth \
     escape-arm-coverage-selftest \
-    obj-header-test \
     obj-header-tsan \
-    arena-routing-test \
     arc-daemon-blocks-probe \
     arena-rss-probe \
     dead-package-code-probe \
@@ -2225,12 +2201,10 @@ VERIFY_ALL_DEPS := \
     spmd-bench-probe \
     stencil-race-runbook-probe \
     stencil-parallel-probe \
-    goostd-resolver-probe \
     reldir-import-probe \
     readline-probe \
     stdlib-smoke-coverage \
     stdlib-coverage-drift \
-    far-transport-test \
     far-transport-asan \
     far-shim-probe \
     far-halo-probe \
@@ -2241,7 +2215,6 @@ VERIFY_ALL_DEPS := \
     goo-test-probe \
     diag-format-probe \
     proof-cache-shell-probe \
-    json-writer-test \
     archive-determinism-probe \
     no-skip-probe \
     flag-parity-probe \
@@ -2923,8 +2896,7 @@ test-main: $(OBJS) attic/src/main_simple.c | $(BINDIR)
 # The five test files and their 35 modules moved to attic/ on 2026-08-17. The
 # visible test count dropped as a result. That is the honest number, not a
 # regression: the real unit suites (param/block/local escape, release decision,
-# obj header, arena routing, AST free-leak) are standalone targets and every one
-# of them is in `make verify-core`.
+# obj header, arena routing, AST free-leak) are Bazel targets in //:verify_core.
 test: test-cli
 
 # P5.4: table-driven CLI exit-code and stderr discipline audit. Success=0,
@@ -2943,11 +2915,6 @@ test-cli: $(COMPILER) $(RUNTIME_LIB)
 # goo_mutex_*/goo_cond_* and platform.c's thread/clock functions are now
 # seam calls defined in goo_os_posix.c (deterministic-simulation task 1),
 # so that file joins the same by-name compile list below.
-far-transport-test: $(RUNTIME_LIB)
-	@mkdir -p $(BINDIR)
-	$(CC) $(CFLAGS) -Iinclude -I$(NNG_BUILD)/include tests/runtime/far_transport_test.c $(RUNTIME_LIB) -o $(BINDIR)/far_transport_test -lm -lpthread
-	@$(BINDIR)/far_transport_test && echo "far-transport-test: PASS"
-
 # Pinned to clang, not $(CC): clang is already a hard project dependency
 # (the LLVM toolchain builds the compiler itself), and its ASan runtime
 # ships bundled with it. gcc's ASan needs the separate libasan runtime
@@ -2968,7 +2935,7 @@ far-transport-asan: $(NNG_LIB)
 	  tests/runtime/far_transport_test.c src/runtime/far_transport.c src/runtime/runtime.c src/runtime/float_format.c src/runtime/platform.c src/runtime/goo_os_posix.c src/runtime/deadlock.c src/runtime/concurrency.c src/runtime/sync.c \
 	  $(NNG_LIB) -o $(BINDIR)/far_transport_asan -lm -lpthread
 	@ASAN_OPTIONS=detect_leaks=0 $(BINDIR)/far_transport_asan && echo "far-transport-asan: PASS"
-.PHONY: far-transport-test far-transport-asan
+.PHONY: far-transport-asan
 
 # M2-B1 T3: far shim package end-to-end — listen+dial to self over ipc,
 # send/recv floats both ways, both error-union branches. See
@@ -3317,33 +3284,12 @@ coverage-clean:
 # Arena leg Task 7a: interprocedural param-escape summaries (table-driven,
 # 15-row test matrix — see docs/superpowers/specs/2026-07-07-arena-7a-param-
 # escape-summaries-design.md). Modeled on runtime_optimization_test above.
-param_escape_test: $(TEST_UNIT_DIR)/types/param_escape_test.c $(TEST_UNIT_DIR)/goo_check.h $(SRC_OBJS)
-	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -o $@ $(filter-out %.h,$^) $(LDFLAGS) $(LLVM_LDFLAGS)
-
-param-escape-test: param_escape_test
-	@echo "Running param-escape summary tests..."
-	./param_escape_test
-
 # ARC step 1: the object header. Pins goo_alloc/goo_realloc/goo_free plus the
 # retain/release primitives BEFORE codegen emits any of them, so the allocator
 # change can be proven invisible on its own. Links the runtime only — no LLVM.
-obj_header_test: $(TEST_UNIT_DIR)/runtime/obj_header_test.c $(TEST_UNIT_DIR)/goo_check.h $(RUNTIME_LIB)
-	$(CC) $(CFLAGS) -o $@ $< $(RUNTIME_LIB) -lm -pthread
-
-obj-header-test: obj_header_test
-	@echo "Running ARC object-header tests..."
-	./obj_header_test
-
 # Phase 0 (program dump): the writer is byte-exact by contract. Rows compare
 # whole strings, so a key reorder or an indent change is a red row, not a
 # style nit.
-json_writer_test: $(TEST_UNIT_DIR)/ast/json_writer_test.c $(TEST_UNIT_DIR)/goo_check.h $(SRCDIR)/ast/json_writer.c
-	$(CC) $(CFLAGS) -o $@ $< $(SRCDIR)/ast/json_writer.c
-
-json-writer-test: json_writer_test
-	@echo "Running JSON writer tests..."
-	./json_writer_test
-
 # The frontend_diff harness itself has teeth: identical producers report 0,
 # one rewritten fixture reports 1 and is named. Without this a broken harness
 # could report "0 differ" between a real front end and an empty one.
@@ -3406,31 +3352,10 @@ obj-header-tsan:
 # Arena leg Task 7b: per-alloc-site block-escape decisions (table-driven,
 # 15-row test matrix — see docs/superpowers/specs/2026-07-07-arena-7b-
 # block-escape-decision-design.md). Modeled on param_escape_test above.
-local_escape_test: $(TEST_UNIT_DIR)/types/local_escape_test.c $(TEST_UNIT_DIR)/goo_check.h $(SRC_OBJS)
-	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -o $@ $(filter-out %.h,$^) $(LDFLAGS) $(LLVM_LDFLAGS)
-
-local-escape-test: local_escape_test
-	@echo "Running per-local escape summary tests..."
-	./local_escape_test
-
 # T4: the release decision — the first ARC verdict a consumer acts on by
 # FREEING. Modelled on local_escape_test above.
-release_decision_test: $(TEST_UNIT_DIR)/types/release_decision_test.c $(TEST_UNIT_DIR)/goo_check.h $(SRC_OBJS)
-	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -o $@ $(filter-out %.h,$^) $(LDFLAGS) $(LLVM_LDFLAGS)
-
-release-decision-test: release_decision_test
-	@echo "Running T4 release-decision tests..."
-	./release_decision_test
-
 # Diagnostic printer: the one place a user-facing compiler message gets its
 # `file:line:col: severity: message` shape, snippet and caret.
-diagnostic_test: $(TEST_UNIT_DIR)/error/diagnostic_test.c $(TEST_UNIT_DIR)/goo_check.h $(SRCDIR)/errors/diagnostic.c
-	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LDFLAGS)
-
-diagnostic-test: diagnostic_test
-	@echo "Running diagnostic printer tests..."
-	./diagnostic_test
-
 # T4 teeth. scripts/release_decision_teeth.sh deletes one condition at a time
 # and asserts that a row goes RED. verify-core runs it, so it must NEVER write
 # to the tracked tree: a killed run that left src/types/release_decision.c
@@ -3560,13 +3485,6 @@ escape-arm-coverage-selftest: $(COMPILER)
 	@echo "Running escape-arm-coverage self-test (7 controls)..."
 	./scripts/escape_arm_coverage.sh --self-test
 
-block_escape_test: $(TEST_UNIT_DIR)/types/block_escape_test.c $(TEST_UNIT_DIR)/goo_check.h $(SRC_OBJS)
-	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -o $@ $(filter-out %.h,$^) $(LDFLAGS) $(LLVM_LDFLAGS)
-
-block-escape-test: block_escape_test
-	@echo "Running block-escape decision tests..."
-	./block_escape_test
-
 # Arena leg Task 7c: codegen_arena_eligible predicate — the gate that
 # consumes 7a/7b's decisions at the codegen_emit_alloc choke point (see
 # docs/superpowers/specs/2026-07-07-arena-7c-emit-alloc-routing-design.md).
@@ -3577,13 +3495,6 @@ block-escape-test: block_escape_test
 # suite, but it must be filtered OUT of the compiler's input list: $^ would
 # hand gcc a .h to compile, which emits a precompiled header instead of
 # participating in the link.
-arena_routing_test: $(TEST_UNIT_DIR)/codegen/arena_routing_test.c $(TEST_UNIT_DIR)/goo_check.h $(SRC_OBJS)
-	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -o $@ $(filter-out %.h,$^) $(LDFLAGS) $(LLVM_LDFLAGS)
-
-arena-routing-test: arena_routing_test
-	@echo "Running arena-routing predicate tests..."
-	./arena_routing_test
-
 # ADR 0003 compile-speed work: an imported package's UNREACHABLE functions must
 # not survive into the emitted IR. They used to, because package functions
 # carried EXTERNAL linkage and globaldce could not touch them — a hello-world
@@ -3773,21 +3684,6 @@ warning-count-probe: $(NNG_LIB)
 runtime-seam-probe:
 	@bash scripts/runtime_seam_probe.sh
 
-# The simulator's scheduler, virtual clock and trace ring (task 4 of the
-# 2026-09-03 deterministic-simulation plan), built with the runtime's CFLAGS
-# and NO runtime archive: tests/sim/sim_sched.c depends on libc and ucontext
-# only. T3 in the test is the spec's section 9 step 2, the nesting
-# measurement that selects approach A over the fallback B. The trace
-# directory is cleared first, so a trace from an earlier run can never stand
-# in for one this run failed to write.
-SIM_BUILD_DIR = build/sim
-.PHONY: sim-sched-test
-sim-sched-test:
-	@mkdir -p $(SIM_BUILD_DIR)
-	$(CC) $(CFLAGS) tests/sim/sim_sched.c tests/sim/sim_sched_test.c -o $(SIM_BUILD_DIR)/sim_sched_test
-	@rm -rf $(SIM_BUILD_DIR)/sched_test_traces
-	@$(SIM_BUILD_DIR)/sim_sched_test $(SIM_BUILD_DIR)/sched_test_traces
-
 # The sim archive (task 5 of the 2026-09-03 deterministic-simulation plan):
 # the production runtime objects with tests/sim/sim_os.o in place of
 # goo_os_posix.o, plus the scheduler. A separate build product: the
@@ -3817,13 +3713,6 @@ build/sim/%: tests/concurrency/%.c $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
 build/sim/%: tests/sim/%.c $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
 	@mkdir -p build/sim
 	$(CC) $(CFLAGS) -Itests/sim -Dmain=goo_sim_program_main $< $(BUILDDIR)/sim/sim_main.o $(SIM_RUNTIME_LIB) -lm -o $@
-
-# The process entry: main is coroutine 0, the exit path stays on a
-# coroutine, a non-zero status passes through, and stdout survives a
-# verdict. See tests/sim/sim_entry_test.sh for how each fact is read.
-.PHONY: sim-entry-test
-sim-entry-test: build/sim/sim_entry_test
-	@bash tests/sim/sim_entry_test.sh build/sim/sim_entry_test $(SIM_BUILD_DIR)/entry_test
 
 # The simulation gate (Task 8 of the 2026-09-03 deterministic-simulation
 # plan; the decision is the spec's section 12). The corrected runtime must
