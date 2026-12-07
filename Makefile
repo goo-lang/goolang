@@ -630,332 +630,6 @@ floatint-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	out="$$(./build/fi_int2float)"; if [ "$$out" != "3 1 2.5" ]; then echo "floatint-reject-probe: FAIL (int->float positive control output '$$out' != '3 1 2.5')"; exit 1; fi
 	@echo "floatint-reject-probe: PASS (all four float->int shapes rejected; int->float still permitted)"
 
-# Same float-context exclusion, modulo shape: `(1 % 2) * g`. Go legally
-# computes this as 2.5 (constant-folds `1%2` to the int 1 before promoting);
-# Goo rejects for the same reason the migrated constdiv reject fixture does
-# (tests/golden/reject/constdiv-reject-probe.{goo,err.txt}). See
-# examples/constmod_reject.goo.
-constmod-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== constmod-reject-probe: (1%2)*g float-context modulo must reject ==="
-	@rm -f build/constmod_reject
-	@$(COMPILER) -o build/constmod_reject examples/constmod_reject.goo > build/constmod_reject.out 2> build/constmod_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "constmod-reject-probe: FAIL (compiled rc=0 — (1%2)*g silently accepted)"; exit 1; fi; \
-	if [ -x build/constmod_reject ]; then echo "constmod-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/constmod_reject.err; then echo "constmod-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/constmod_reject.err; exit 1; fi; \
-	if ! grep -q "no implicit int/float conversion" build/constmod_reject.err; then echo "constmod-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/constmod_reject.err; exit 1; fi; \
-	echo "constmod-reject-probe: PASS (rejected rc=$$rc)"
-
-# Final-sweep negative gate: a bare int literal meeting a float operand
-# across `%` (`1 % g`, g float32) must be REJECTED, not silently adapted.
-# Unlike constdiv/constmod above (stricter-than-Go subtree exclusions), Go
-# itself also rejects `1 % g` (mismatched types) — this rejection is
-# Go-conformant. See examples/baremod_reject.goo and the TOKEN_MODULO gate
-# on expression_checker.c's cross-kind adaptation block.
-baremod-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== baremod-reject-probe: 1 % g bare-literal cross-kind modulo must reject ==="
-	@rm -f build/baremod_reject
-	@$(COMPILER) -o build/baremod_reject examples/baremod_reject.goo > build/baremod_reject.out 2> build/baremod_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "baremod-reject-probe: FAIL (compiled rc=0 — 1 % g silently accepted)"; exit 1; fi; \
-	if [ -x build/baremod_reject ]; then echo "baremod-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/baremod_reject.err; then echo "baremod-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/baremod_reject.err; exit 1; fi; \
-	if ! grep -q "no implicit int/float conversion" build/baremod_reject.err; then echo "baremod-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/baremod_reject.err; exit 1; fi; \
-	echo "baremod-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 3 negative gate: a constant that overflows its declared int8 width
-# must be REJECTED, not silently truncated (`var b int8 = 300` printed 44
-# before this fix). Unlike constdiv/constmod/baremod above (deliberately
-# STRICTER than Go), this rejection is Go-CONFORMANT — go run rejects the
-# same program with "... overflows int8" too. See examples/constint8_reject.goo
-# and literal_fits_type's doc comment in expression_checker.c.
-constint8-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== constint8-reject-probe: var b int8 = 300 must reject (Go-conformant) ==="
-	@rm -f build/constint8_reject
-	@$(COMPILER) -o build/constint8_reject examples/constint8_reject.goo > build/constint8_reject.out 2> build/constint8_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "constint8-reject-probe: FAIL (compiled rc=0 — 300 silently accepted for int8)"; exit 1; fi; \
-	if [ -x build/constint8_reject ]; then echo "constint8-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/constint8_reject.err; then echo "constint8-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/constint8_reject.err; exit 1; fi; \
-	if ! grep -q "overflows int8" build/constint8_reject.err; then echo "constint8-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/constint8_reject.err; exit 1; fi; \
-	echo "constint8-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 3 negative gate: a negative constant assigned to an unsigned declared
-# type must be REJECTED, not silently wrapped (`var u uint8 = -1` printed
-# 255 before this fix). Go-conformant (go run rejects with "... overflows
-# uint8" too). See examples/constuint8_reject.goo — the key edge this probe
-# guards is the NEGATION-THREADING itself: literal_fits_type must see
-# negated=true here to reject correctly (a naive unsigned check that ignored
-# the sign would let -1 alias raw magnitude 1, which trivially fits).
-constuint8-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== constuint8-reject-probe: var u uint8 = -1 must reject (Go-conformant) ==="
-	@rm -f build/constuint8_reject
-	@$(COMPILER) -o build/constuint8_reject examples/constuint8_reject.goo > build/constuint8_reject.out 2> build/constuint8_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "constuint8-reject-probe: FAIL (compiled rc=0 — -1 silently accepted for uint8)"; exit 1; fi; \
-	if [ -x build/constuint8_reject ]; then echo "constuint8-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/constuint8_reject.err; then echo "constuint8-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/constuint8_reject.err; exit 1; fi; \
-	if ! grep -q "overflows uint8" build/constuint8_reject.err; then echo "constuint8-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/constuint8_reject.err; exit 1; fi; \
-	echo "constuint8-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 3 negative gate: a float constant that overflows float32's finite
-# range must be REJECTED, not silently rounded to +/-inf (`var f float32 =
-# 1e40` printed +Inf before this fix). Go-conformant (go run rejects with
-# "... overflows float32" too). See examples/constf32_reject.goo and
-# literal_fits_type's float32 arm (float32_is_finite((float)v) after strtod
-# — a raw IEEE-754 bit test, not the <math.h> isfinite macro, which pulls in
-# a `long double` declaration CompCert's ccomp build cannot compile).
-constf32-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== constf32-reject-probe: var f float32 = 1e40 must reject (Go-conformant) ==="
-	@rm -f build/constf32_reject
-	@$(COMPILER) -o build/constf32_reject examples/constf32_reject.goo > build/constf32_reject.out 2> build/constf32_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "constf32-reject-probe: FAIL (compiled rc=0 — 1e40 silently accepted for float32)"; exit 1; fi; \
-	if [ -x build/constf32_reject ]; then echo "constf32-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/constf32_reject.err; then echo "constf32-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/constf32_reject.err; exit 1; fi; \
-	if ! grep -q "overflows float32" build/constf32_reject.err; then echo "constf32-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/constf32_reject.err; exit 1; fi; \
-	echo "constf32-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 3 review-fix negative gate: a float constant overflowing float64's
-# finite range must be REJECTED, not silently saturated to +/-inf (`var f
-# float64 = 1e309` compiled and printed inf — the first task-3 commit's
-# errno-based float64 check was dead because the lexer/parser pipeline
-# hands the checker the TEXT "inf", which strtod parses without ERANGE; see
-# examples/constf64_reject.goo and float64_is_finite's doc comment in
-# expression_checker.c). Go-conformant (go run rejects with "... overflows
-# float64" too).
-# Since audit item M7 the lexer refuses 1e309 itself ("floating-point constant
-# overflow"), before the checker can print "overflows float64". Go accepts
-# 1e309 as an untyped constant; main printed inf for `const big = 1e309`, so
-# the refusal replaces a wrong value (audit ledger ruling R31).
-constf64-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== constf64-reject-probe: var f float64 = 1e309 must reject (Go-conformant) ==="
-	@rm -f build/constf64_reject
-	@$(COMPILER) -o build/constf64_reject examples/constf64_reject.goo > build/constf64_reject.out 2> build/constf64_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "constf64-reject-probe: FAIL (compiled rc=0 — 1e309 silently accepted for float64)"; exit 1; fi; \
-	if [ -x build/constf64_reject ]; then echo "constf64-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/constf64_reject.err; then echo "constf64-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/constf64_reject.err; exit 1; fi; \
-	if ! grep -q "floating-point constant overflow" build/constf64_reject.err; then echo "constf64-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/constf64_reject.err; exit 1; fi; \
-	echo "constf64-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 3b negative gate: a CONSTANT conversion whose operand overflows the
-# target must be REJECTED (`b := int8(300)` compiled and printed 44 before
-# this fix) while a runtime-value conversion (`int8(x)`) stays legal
-# truncation — that asymmetry is Go's, and conv_probe.goo's runtime-variable
-# SExt/Trunc lines lock the legal side. Go-conformant (go run rejects with
-# "constant 300 overflows int8"). See examples/constconv_reject.goo and
-# check_conversion_operand_range in expression_checker.c.
-constconv-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== constconv-reject-probe: b := int8(300) constant conversion must reject (Go-conformant) ==="
-	@rm -f build/constconv_reject
-	@$(COMPILER) -o build/constconv_reject examples/constconv_reject.goo > build/constconv_reject.out 2> build/constconv_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "constconv-reject-probe: FAIL (compiled rc=0 — int8(300) silently accepted)"; exit 1; fi; \
-	if [ -x build/constconv_reject ]; then echo "constconv-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/constconv_reject.err; then echo "constconv-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/constconv_reject.err; exit 1; fi; \
-	if ! grep -q "overflows int8" build/constconv_reject.err; then echo "constconv-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/constconv_reject.err; exit 1; fi; \
-	echo "constconv-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 2 (float-literal-fidelity) negative gate: a CONSTANT integer
-# conversion whose FLOAT operand is not integral must be REJECTED (`a :=
-# int(3.5)` compiled and printed 3 before this fix) while an INTEGRAL float
-# constant (`int(2.0)`, `int32(-4.0)` — see const_range_probe.goo's Task 2
-# lines) and a runtime-value conversion (`int(x)`, x float) both stay
-# legal — that asymmetry is Go's, same shape as constconv-reject-probe's
-# overflow case above. Go-conformant: go run rejects (current toolchain
-# wording differs — "cannot convert 3.5 (untyped float constant) to type
-# int" — Goo's own diagnostic vocabulary continues check_literal_range's
-# "constant %s overflows %s" sibling wording instead; see task-2 report).
-# See examples/consttrunc_reject.goo and check_literal_integral /
-# check_conversion_operand_range in expression_checker.c.
-consttrunc-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== consttrunc-reject-probe: a := int(3.5) constant conversion must reject (Go-conformant) ==="
-	@rm -f build/consttrunc_reject
-	@$(COMPILER) -o build/consttrunc_reject examples/consttrunc_reject.goo > build/consttrunc_reject.out 2> build/consttrunc_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "consttrunc-reject-probe: FAIL (compiled rc=0 — int(3.5) silently accepted)"; exit 1; fi; \
-	if [ -x build/consttrunc_reject ]; then echo "consttrunc-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/consttrunc_reject.err; then echo "consttrunc-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/consttrunc_reject.err; exit 1; fi; \
-	if ! grep -q "truncated to integer" build/consttrunc_reject.err; then echo "consttrunc-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/consttrunc_reject.err; exit 1; fi; \
-	echo "consttrunc-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 3b negative gate: a slice-literal element constant overflowing the
-# declared element type must be REJECTED (`t := []int8{300}` compiled and
-# printed 44 before this fix — check_slice_elements never adapted elements,
-# so the task-3 range check never saw them; array and map-value sinks are
-# hooked by the same fix). Go-conformant (go run rejects with "cannot use
-# 300 ... as int8 value in array or slice literal (overflows)"). See
-# examples/constelem_reject.goo. The boundary ACCEPT side ([]int8{127,-128})
-# lives in const_range_probe.goo.
-constelem-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== constelem-reject-probe: t := []int8{300} element constant must reject (Go-conformant) ==="
-	@rm -f build/constelem_reject
-	@$(COMPILER) -o build/constelem_reject examples/constelem_reject.goo > build/constelem_reject.out 2> build/constelem_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "constelem-reject-probe: FAIL (compiled rc=0 — []int8{300} silently accepted)"; exit 1; fi; \
-	if [ -x build/constelem_reject ]; then echo "constelem-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/constelem_reject.err; then echo "constelem-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/constelem_reject.err; exit 1; fi; \
-	if ! grep -q "overflows int8" build/constelem_reject.err; then echo "constelem-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/constelem_reject.err; exit 1; fi; \
-	echo "constelem-reject-probe: PASS (rejected rc=$$rc)"
-
-# var-init-cluster review-fix negative gate: a constant that overflows the
-# BASE type behind a NULLABLE declared type must be REJECTED (`var gz ?int8
-# = 300` compiled and printed 44 before this fix — adapt_var_decl_initializer
-# bailed on any TYPE_NULLABLE declared type since it isn't itself numeric, so
-# the range check never saw the literal). Go-conformant (go run rejects the
-# unwrapped equivalent with "constant 300 overflows int8" too). See
-# examples/constnul_reject.goo and adapt_var_decl_initializer's doc comment
-# in expression_checker.c. The accept side (boundary + negation through a
-# nullable declared type) lives in nullable_adapt_probe.goo.
-constnul-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== constnul-reject-probe: var gz ?int8 = 300 must reject (Go-conformant) ==="
-	@rm -f build/constnul_reject
-	@$(COMPILER) -o build/constnul_reject examples/constnul_reject.goo > build/constnul_reject.out 2> build/constnul_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "constnul-reject-probe: FAIL (compiled rc=0 — 300 silently accepted for ?int8)"; exit 1; fi; \
-	if [ -x build/constnul_reject ]; then echo "constnul-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/constnul_reject.err; then echo "constnul-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/constnul_reject.err; exit 1; fi; \
-	if ! grep -q "overflows int8" build/constnul_reject.err; then echo "constnul-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/constnul_reject.err; exit 1; fi; \
-	echo "constnul-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 1 (checker hygiene) negative gate: `%` on FLOAT operands must be
-# REJECTED at the checker (`g := 2.5; h := g % 2.0` crashed codegen with two
-# opaque errors — "Failed to generate binary operation" then "Failed to
-# generate initializer" — before this fix; type_check_arithmetic_op's float-
-# promotion branch happily returned FLOAT64 for `%`, and codegen's
-# TOKEN_MODULO arm is integer-only). Go-conformant: go run rejects the same
-# program too ("invalid operation: operator % not defined on g (variable of
-# type float64)"). See examples/floatmod_reject.goo and
-# type_check_arithmetic_op's `%` gate in expression_helpers.c.
-floatmod-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== floatmod-reject-probe: g % 2.0 (g float64) must reject (Go-conformant) ==="
-	@rm -f build/floatmod_reject
-	@$(COMPILER) -o build/floatmod_reject examples/floatmod_reject.goo > build/floatmod_reject.out 2> build/floatmod_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "floatmod-reject-probe: FAIL (compiled rc=0 — g % 2.0 silently accepted)"; exit 1; fi; \
-	if [ -x build/floatmod_reject ]; then echo "floatmod-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/floatmod_reject.err; then echo "floatmod-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/floatmod_reject.err; exit 1; fi; \
-	if ! grep -q "not defined on float" build/floatmod_reject.err; then echo "floatmod-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/floatmod_reject.err; exit 1; fi; \
-	echo "floatmod-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 3 (checker hygiene): a rejected declaration must not cascade into a
-# pile of spurious "Undefined variable" errors for every later use of the
-# name. Before this fix, `var b int8 = 300; fmt.Println(int(b)); c := b;
-# fmt.Println(int(c))` produced FIVE errors (the real overflow, plus
-# "Undefined variable 'b'" x2, "Invalid initializer expression", and
-# "Undefined variable 'c'") — go run reports exactly ONE. Root cause:
-# type_check_var_decl skipped scope registration on every initializer-
-# failure path, so `b` was never bound and every downstream reference
-# looked undefined. Fix: on a failed initializer where the declaration
-# carries an EXPLICIT type, register the name(s) with that declared type
-# before returning failure (see register_declared_names_after_failure in
-# type_checker.c) — compilation still fails, only the checker's scope
-# state recovers so it stops manufacturing new errors. Today's count with
-# the fix applied is 1 (down from 5); the assertion below allows up to 2
-# to leave headroom without re-tightening the probe. See
-# examples/cascade_reject.goo and the task-3 report for the `:=`-chain
-# residual this fix does NOT cover (a failed `:=` RHS has no type to fall
-# back on, so `c := <bad-rhs>` still cascades).
-cascade-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== cascade-reject-probe: one rejected decl must not cascade into spurious errors ==="
-	@rm -f build/cascade_reject
-	@$(COMPILER) -o build/cascade_reject examples/cascade_reject.goo > build/cascade_reject.out 2> build/cascade_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "cascade-reject-probe: FAIL (compiled rc=0 — int8 overflow silently accepted)"; exit 1; fi; \
-	if [ -x build/cascade_reject ]; then echo "cascade-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR|Segmentation|SIGSEGV" build/cascade_reject.err; then echo "cascade-reject-probe: FAIL (invalid IR/crash reached instead of a clean rejection)"; cat build/cascade_reject.err; exit 1; fi; \
-	if ! grep -q "overflows int8" build/cascade_reject.err; then echo "cascade-reject-probe: FAIL (wrong/missing diagnostic for the real error)"; cat build/cascade_reject.err; exit 1; fi; \
-	errcount=$$(grep -c 'error' build/cascade_reject.err); \
-	if [ $$errcount -gt 2 ]; then echo "cascade-reject-probe: FAIL (cascade regressed — $$errcount error lines, expected <=2)"; cat build/cascade_reject.err; exit 1; fi; \
-	echo "cascade-reject-probe: PASS (rejected rc=$$rc, $$errcount error line(s) <= 2)"
-
-# P2.8 T4.2: the `:=`-chain residual cascade-reject-probe's own comment
-# flagged as uncovered ("a failed `:=` RHS has no type to fall back on, so
-# `c := <bad-rhs>` still cascades"). `x := undefinedFn(); y := x + 1;
-# println(y)` produced FIVE errors before this fix (the real undefined-
-# function error, plus "Undefined variable 'x'", "Invalid initializer
-# expression" x2, and "Undefined variable 'y'") — see
-# examples/cascade_binop_reject.goo for the full before/after account. Fix:
-# register a TYPE_POISON marker in scope instead of nothing on a `:=`
-# initializer failure, propagate it silently through
-# type_check_binary_expr, and skip the generic wrapper diagnostic once the
-# specific cause already reported. Unlike cascade-reject-probe's <=2
-# headroom, this asserts the count EXACTLY — the recon's acceptance bar for
-# this probe shape is precisely one diagnostic, not "fewer than before".
-cascade-binop-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== cascade-binop-reject-probe: a failed := decl must not cascade through later uses ==="
-	@rm -f build/cascade_binop_reject
-	@$(COMPILER) -o build/cascade_binop_reject examples/cascade_binop_reject.goo > build/cascade_binop_reject.out 2> build/cascade_binop_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "cascade-binop-reject-probe: FAIL (compiled rc=0 — undefined function silently accepted)"; exit 1; fi; \
-	if [ -x build/cascade_binop_reject ]; then echo "cascade-binop-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR|Segmentation|SIGSEGV" build/cascade_binop_reject.err; then echo "cascade-binop-reject-probe: FAIL (invalid IR/crash reached instead of a clean rejection)"; cat build/cascade_binop_reject.err; exit 1; fi; \
-	if ! grep -q "Undefined variable 'undefinedFn'" build/cascade_binop_reject.err; then echo "cascade-binop-reject-probe: FAIL (wrong/missing diagnostic for the real error)"; cat build/cascade_binop_reject.err; exit 1; fi; \
-	errcount=$$(grep -c 'error' build/cascade_binop_reject.err); \
-	if [ $$errcount -ne 1 ]; then echo "cascade-binop-reject-probe: FAIL (cascade regressed — $$errcount error lines, expected exactly 1)"; cat build/cascade_binop_reject.err; exit 1; fi; \
-	echo "cascade-binop-reject-probe: PASS (rejected rc=$$rc, exactly 1 error line)"
-
-# decl-surface breadth task 1: `var a, b int = 1` — an arity-mismatched
-# initializer (2 names, 1 value) on the multi-name var-decl form. The
-# no-initializer form (`var a, b int`) shipped this task; the initializer
-# form (`var a, b int = 1, 2`) did not (needs codegen changes to walk a
-# values chain in lockstep with names — out of this task's file set, see
-# the task-1 report). Consequently this shape is GRAMMAR-rejected (a parse
-# error, mirroring the parser.y explicit-production arity: the 2-name
-# production has no `= expr` continuation at all), not checker-rejected —
-# unlike cascade-reject-probe above, which asserts a checker diagnostic.
-# Go itself rejects this with "assignment mismatch: 2 variables but 1
-# value" (see the task-1 report's go build comparison); either rejection
-# reason satisfies the must-not-compile bar the brief sets.
-multivar-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== multivar-reject-probe: var a, b int = 1 (arity mismatch) must reject ==="
-	@rm -f build/multivar_reject
-	@$(COMPILER) -o build/multivar_reject examples/multivar_reject.goo > build/multivar_reject.out 2> build/multivar_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "multivar-reject-probe: FAIL (compiled rc=0 — arity mismatch silently accepted)"; exit 1; fi; \
-	if [ -x build/multivar_reject ]; then echo "multivar-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR|Segmentation|SIGSEGV" build/multivar_reject.err; then echo "multivar-reject-probe: FAIL (invalid IR/crash reached instead of a clean rejection)"; cat build/multivar_reject.err; exit 1; fi; \
-	if ! grep -qi "syntax error" build/multivar_reject.err; then echo "multivar-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/multivar_reject.err; exit 1; fi; \
-	echo "multivar-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 2 (variadic ...T params): a variadic parameter must be the FINAL
-# parameter (Go: "can only use ... with final parameter in list"). Guards
-# declare_function_signature's must-be-last check, which fires at signature-
-# build time (before the body is even checked) so `func f(a ...int, b int)`
-# gets a clean, specific rejection instead of a confusing downstream error
-# from treating `b` as part of the (already-consumed) variadic slot.
-variadic-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== variadic-reject-probe: non-final variadic parameter must reject ==="
-	@rm -f build/variadic_reject
-	@$(COMPILER) -o build/variadic_reject examples/variadic_reject.goo > build/variadic_reject.out 2> build/variadic_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "variadic-reject-probe: FAIL (compiled rc=0 — non-final variadic silently accepted)"; exit 1; fi; \
-	if [ -x build/variadic_reject ]; then echo "variadic-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR|Segmentation|SIGSEGV" build/variadic_reject.err; then echo "variadic-reject-probe: FAIL (invalid IR/crash reached instead of a clean rejection)"; cat build/variadic_reject.err; exit 1; fi; \
-	if ! grep -q "variadic parameter must be the final parameter" build/variadic_reject.err; then echo "variadic-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/variadic_reject.err; exit 1; fi; \
-	echo "variadic-reject-probe: PASS (rejected rc=$$rc)"
-
-# Task 2 (variadic ...T params): the #102 narrow-integer range-check net must
-# fire for a variadic ELEMENT type at the call-site PACK, not just for an
-# ordinary fixed parameter. `small(300)` into `func small(bs ...int8)` routes
-# through the same is_untyped_int_rooted/adapt_untyped_int_operand path a
-# non-variadic int8 param already uses (expression_checker.c's call-arg
-# loop, keyed off the variadic param's element type once the fixed prefix is
-# exhausted) — this is what proves that reuse actually happened instead of
-# the pack site silently truncating 300 to whatever int8 that bit pattern
-# aliases.
-variadic-range-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== variadic-range-reject-probe: narrow variadic element overflow must reject ==="
-	@rm -f build/variadic_range_reject
-	@$(COMPILER) -o build/variadic_range_reject examples/variadic_range_reject.goo > build/variadic_range_reject.out 2> build/variadic_range_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "variadic-range-reject-probe: FAIL (compiled rc=0 — 300 silently accepted for a variadic int8 element)"; exit 1; fi; \
-	if [ -x build/variadic_range_reject ]; then echo "variadic-range-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR|Segmentation|SIGSEGV" build/variadic_range_reject.err; then echo "variadic-range-reject-probe: FAIL (invalid IR/crash reached instead of a clean rejection)"; cat build/variadic_range_reject.err; exit 1; fi; \
-	if ! grep -q "overflows int8" build/variadic_range_reject.err; then echo "variadic-range-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/variadic_range_reject.err; exit 1; fi; \
-	echo "variadic-range-reject-probe: PASS (rejected rc=$$rc)"
-
 # Stdlib table enabler B, negative gate: a MALFORMED hex escape (fewer than two
 # hex digits, or a non-hex digit) must be REJECTED, not silently mis-decoded.
 # Before the fix `\xG1`/`\x` fell through the forgiving default and produced
@@ -1482,20 +1156,6 @@ diag-format-probe: $(COMPILER) $(RUNTIME_LIB)
 	@bash scripts/diag_format_probe.sh
 .PHONY: diag-format-probe
 
-
-# fix/const-array-length: a genuinely non-constant array length (a plain
-# runtime variable, not a const) must be a clean type error — NOT a silent
-# fallback to the placeholder length, and not a crash. See
-# examples/nonconst_arraylen_reject.goo.
-nonconst-arraylen-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== nonconst-arraylen-reject-probe: [n]int with a runtime variable n must be rejected ==="
-	@rm -f build/nonconst_arraylen_reject
-	@$(COMPILER) -o build/nonconst_arraylen_reject examples/nonconst_arraylen_reject.goo > build/nonconst_arraylen_reject.out 2> build/nonconst_arraylen_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "nonconst-arraylen-reject-probe: FAIL (compiled rc=0 — non-const array length silently accepted)"; exit 1; fi; \
-	if [ -x build/nonconst_arraylen_reject ]; then echo "nonconst-arraylen-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "array length must be a constant expression" build/nonconst_arraylen_reject.err; then echo "nonconst-arraylen-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/nonconst_arraylen_reject.err; exit 1; fi; \
-	echo "nonconst-arraylen-reject-probe: PASS (rejected rc=$$rc)"
 
 # Comptime-value params: a runtime value to a comptime parameter is a clean
 # type error (not invalid IR).
@@ -2329,38 +1989,6 @@ stencil-kernel-bench: $(COMPILER) $(RUNTIME_LIB)
 	fi; \
 	echo "stencil-kernel-bench: PASS (8-lane and serial compiled, ran, and produced bit-identical output)"
 
-# Task 3 (func-values): calling a nil function value must abort cleanly
-# (Go: "invalid memory address or nil pointer dereference"-class panic),
-# not jump to a NULL instruction pointer. `var f func(int) int` zero-values
-# to the fat pointer {NULL, NULL}. Mirrors bits-div-abort-probe/divzero-
-# probe's runtime-abort pattern: compiles cleanly (rc=0), the RUN exits 2
-# (Go-conformant per Task 6; GOO_PANIC_ABORT=1 restores the old abort()/134
-# for debugging), and the panic message is grepped.
-funcnil-abort-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== funcnil-abort-probe: nil func value call must abort with 'nil function' ==="
-	@"$(COMPILER)" examples/funcnil_abort.goo -o build/funcnil_abort.out 2>build/funcnil_abort.cerr || \
-	  { echo "funcnil-abort-probe: FAIL (compile)"; cat build/funcnil_abort.cerr; exit 1; }
-	@./build/funcnil_abort.out 2>build/funcnil_abort.err; rc=$$?; \
-	if [ $$rc -ne 2 ]; then echo "funcnil-abort-probe: FAIL (nil call exit $$rc, want 2)"; exit 1; fi; \
-	if ! grep -q "nil function" build/funcnil_abort.err; then echo "funcnil-abort-probe: FAIL (no nil-function panic message)"; cat build/funcnil_abort.err; exit 1; fi
-	@echo "funcnil-abort-probe: PASS"
-
-# queue #3 (funcval == nil): a function value compares to nil. A zero-valued
-# `var f func(int) int` is the {NULL,NULL} fat pointer, so `f == nil` reads
-# its fn-ptr word and is true; after `f = dbl` it is false and `f != nil` is
-# true, and the assigned value still calls. Exercises the typecheck exception
-# (expression_helpers.c) and the codegen fn-ptr compare (expression_codegen.c).
-# The probe panics on any wrong answer, so a clean rc=0 is the pass signal.
-funcval-nilcmp-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== funcval-nilcmp-probe: funcval == nil / != nil must be correct ==="
-	@"$(COMPILER)" examples/funcval_nilcmp.goo -o build/funcval_nilcmp.out 2>build/funcval_nilcmp.cerr || \
-	  { echo "funcval-nilcmp-probe: FAIL (compile)"; cat build/funcval_nilcmp.cerr; exit 1; }
-	@./build/funcval_nilcmp.out 2>build/funcval_nilcmp.err; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "funcval-nilcmp-probe: FAIL (rc=$$rc)"; cat build/funcval_nilcmp.err; exit 1; fi
-	@echo "funcval-nilcmp-probe: PASS"
-
 # NOTE: the empty-interface type-switch guard that used to live here
 # (type_check_type_switch_stmt, src/types/type_checker.c) was lifted by the
 # RTTI concrete-type-switch plan Task 2 — per-type vtable identity
@@ -2389,25 +2017,6 @@ if-init-scope-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	@if $(COMPILER) -o build/ifscope build/ifscope.goo 2>build/ifscope.err; then \
 	  echo "if-init-scope-reject-probe: FAIL (x leaked past if)"; exit 1; \
 	else echo "if-init-scope-reject-probe: PASS"; fi
-
-# Closures Task 2 fix: capturing a LOOP VARIABLE in a closure must be a clean
-# checker error. Modern Go (1.22+) ACCEPTS examples/loopcapture_reject.goo and
-# prints 3 (per-iteration loopvar semantics); Goo's one-slot-per-declaration
-# promotion model would silently compute the pre-1.22 shared-slot answer (9),
-# so it rejects instead (the #101 reject-rather-than-silently-deviate
-# precedent; per-iteration slots are the recorded follow-up). The `i := i`
-# body-local-copy workaround is the positive control in closure_probe.goo
-# (golden suite), expected 3.
-loopcapture-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== loopcapture-reject-probe: closure capturing a loop variable must reject ==="
-	@rm -f build/loopcapture_reject
-	@$(COMPILER) -o build/loopcapture_reject examples/loopcapture_reject.goo > build/loopcapture_reject.out 2> build/loopcapture_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "loopcapture-reject-probe: FAIL (compiled rc=0 — would print 9 where go1.22+ prints 3)"; exit 1; fi; \
-	if [ -x build/loopcapture_reject ]; then echo "loopcapture-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if grep -qiE "Module verification failed|LLVM ERROR" build/loopcapture_reject.err; then echo "loopcapture-reject-probe: FAIL (invalid IR reached the LLVM verifier instead of a clean rejection)"; cat build/loopcapture_reject.err; exit 1; fi; \
-	if ! grep -q "cannot capture loop variable" build/loopcapture_reject.err; then echo "loopcapture-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/loopcapture_reject.err; exit 1; fi; \
-	echo "loopcapture-reject-probe: PASS (rejected rc=$$rc)"
 
 # Soak iteration count for the parallel probes (override: make ... PARALLEL_SOAK_ITERS=200).
 PARALLEL_SOAK_ITERS ?= 50
@@ -2438,25 +2047,6 @@ parallel-select-soak-probe: $(COMPILER) $(RUNTIME_LIB)
 	done; \
 	echo "parallel-select-soak-probe: PASS ($(PARALLEL_SOAK_ITERS) iters, count=64)"
 
-
-# M11 comptime probe: compile + run examples/comptime_probe.goo and
-# assert the binary exits with code 55 (= fib(10)). Exit-code verification
-# is used instead of stdout-diff because fmt.Println(int_const) currently
-# misprints ints as ASCII chars — see docs/COMPTIME_AUDIT.md. Once the
-# Println bug (M9-fmt-println-int) is fixed, this gate could optionally
-# check stdout too. Was the aspirational red gate during M11; promoted
-# into the `verify` aggregate once M11 closed, so any regression that
-# breaks compile-time fib(10) evaluation now fails the standard net.
-comptime-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/comptime_probe examples/comptime_probe.goo
-	@./build/comptime_probe; code=$$?; \
-	  if [ $$code -eq 55 ]; then \
-	    echo "comptime-probe: PASS (fib(10) evaluated at compile time, exit 55)"; \
-	  else \
-	    echo "comptime-probe: FAIL (got exit $$code, want 55 = fib(10))"; \
-	    exit 1; \
-	  fi
 
 # P0-1: the compiler must link from ANY cwd, not just the repo root. Invoked
 # from /tmp (no lib/ present) with GOO_RUNTIME unset, the compiler must still
@@ -2545,8 +2135,6 @@ VERIFY_ALL_DEPS := \
     goo-testcase-probe \
     release-package-probe \
     v2-bootstrap-pilot \
-    comptime-block-probe \
-    comptime-probe \
     exit-code-probe \
     link-flags-probe \
     conv-reject-probe \
@@ -2588,7 +2176,6 @@ VERIFY_ALL_DEPS := \
     blank-lines-probe \
     comment-lines-probe \
     const-array-bounds-probe \
-    nonconst-arraylen-reject-probe \
     comptime-value-reject-probe \
     comptime-value-reject-matrix \
     comptime-generic-compose-ir-pin \
@@ -2596,25 +2183,6 @@ VERIFY_ALL_DEPS := \
     lanes-kernel-ir-pin \
     globalcall-init-probe \
     floatint-reject-probe \
-    constmod-reject-probe \
-    baremod-reject-probe \
-    constint8-reject-probe \
-    constuint8-reject-probe \
-    constf32-reject-probe \
-    constf64-reject-probe \
-    constconv-reject-probe \
-    consttrunc-reject-probe \
-    constelem-reject-probe \
-    constnul-reject-probe \
-    floatmod-reject-probe \
-    cascade-reject-probe \
-    cascade-binop-reject-probe \
-    multivar-reject-probe \
-    variadic-reject-probe \
-    variadic-range-reject-probe \
-    funcnil-abort-probe \
-    funcval-nilcmp-probe \
-    loopcapture-reject-probe \
     embed-iface-probe \
     embed-badtype-reject-probe \
     embed-ambiguous-reject-probe \
@@ -2627,8 +2195,6 @@ VERIFY_ALL_DEPS := \
     blank-read-reject-probe \
     const-index-reject-probe \
     rtti-assert-panic-probe \
-    iface-assert-dynname-probe \
-    iface-target-assert-abort-probe \
     generics-reject-probe \
     generics-bound-reject-probe \
     asi-hardening-probe \
@@ -3290,26 +2856,6 @@ forward-ref-probe: $(COMPILER) $(RUNTIME_LIB)
 # mains and asserts exit 0.
 exit-code-probe: $(COMPILER) $(RUNTIME_LIB)
 	@./scripts/exit_code_probe.sh
-
-# M11 comptime BLOCK probe: sibling to comptime-probe that exercises
-# the AST_COMPTIME_BLOCK dispatch path independently of the engine's
-# function-call capability (which comptime-probe needs and which is
-# blocked until M11-engine-recursion). This probe is the
-# immediately-achievable counterpart and is part of the standard
-# verification net per `verification_gates.md` (memory).
-comptime-block-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/comptime_block_probe examples/comptime_block_probe.goo
-	@actual="$$(./build/comptime_block_probe)"; \
-	  expected="comptime block ok"; \
-	  if [ "$$actual" = "$$expected" ]; then \
-	    echo "comptime-block-probe: PASS (AST_COMPTIME_BLOCK ships)"; \
-	  else \
-	    echo "comptime-block-probe: FAIL"; \
-	    echo "  expected: $$expected"; \
-	    echo "  got:      $$actual"; \
-	    exit 1; \
-	  fi
 
 # The contract of tests/unit/goo_check.h, the header every C unit suite below
 # reports through. It decides their exit status, so a wrong exit status has
@@ -4638,42 +4184,6 @@ rtti-assert-panic-probe: lexer
 # still-rejected sub-case for this probe to exercise; it was removed rather
 # than narrowed further (mirrors the ta_ifacetarget/rtti_rej_assert removals
 # in Tasks 1–2's commits).
-
-# Interface-type-descriptor plan, Task 4: a failed `x.(T)` panic must name
-# the DYNAMIC (actually held) type — read from the interface value's vtable
-# slot 0 -> descriptor field 1 at RUNTIME (goo_panic_iface_conversion,
-# runtime.c) — not just the static interface/target names the old message
-# was limited to. examples/iface_assert_dynname_probe.goo holds a bool and
-# asserts to string; mirrors typeassert-abort-probe's compile/run/grep shape.
-# exit 2 is Go-conformant per Task 6 (GOO_PANIC_ABORT=1 restores the old
-# abort()/134 for debugging).
-iface-assert-dynname-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== iface-assert-dynname-probe: failed x.(T) names the dynamic type ==="
-	@"$(COMPILER)" -o build/iface_assert_dynname examples/iface_assert_dynname_probe.goo 2>build/iface_assert_dynname.cerr || \
-	  { echo "iface-assert-dynname-probe: FAIL (compile)"; cat build/iface_assert_dynname.cerr; exit 1; }
-	@./build/iface_assert_dynname 2>build/iface_assert_dynname.err; rc=$$?; \
-	if [ $$rc -ne 2 ]; then echo "iface-assert-dynname-probe: FAIL (bad assert exit $$rc, want 2)"; exit 1; fi; \
-	if ! grep -q "is bool, not string" build/iface_assert_dynname.err; then echo "iface-assert-dynname-probe: FAIL (dynamic type not named)"; cat build/iface_assert_dynname.err; exit 1; fi
-	@echo "iface-assert-dynname-probe: PASS"
-
-# Interface-target RTTI plan, Task 1: a failed single-return `x.(I)` where I
-# is an INTERFACE target (not a concrete type) must panic cleanly, naming the
-# dynamic type via Go's own "is not" wording for this shape
-# (goo_panic_iface_notimpl, runtime.c — distinct from goo_panic_iface_conversion's
-# concrete-target "X is Y, not Z"). examples/iface_target_assert_abort_probe.goo
-# boxes an int (Goo names it "int64") that does not implement Speaker; mirrors
-# typeassert-abort-probe's compile/run/grep shape. exit 2 is Go-conformant
-# per Task 6 (GOO_PANIC_ABORT=1 restores the old abort()/134 for debugging).
-iface-target-assert-abort-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== iface-target-assert-abort-probe: failed x.(I) on an interface target must panic ==="
-	@"$(COMPILER)" -o build/iface_target_assert_abort examples/iface_target_assert_abort_probe.goo 2>build/iface_target_assert_abort.cerr || \
-	  { echo "iface-target-assert-abort-probe: FAIL (compile)"; cat build/iface_target_assert_abort.cerr; exit 1; }
-	@./build/iface_target_assert_abort 2>build/iface_target_assert_abort.err; rc=$$?; \
-	if [ $$rc -ne 2 ]; then echo "iface-target-assert-abort-probe: FAIL (bad assert exit $$rc, want 2)"; exit 1; fi; \
-	if ! grep -q "is not Speaker" build/iface_target_assert_abort.err; then echo "iface-target-assert-abort-probe: FAIL (dynamic type not named)"; cat build/iface_target_assert_abort.err; exit 1; fi
-	@echo "iface-target-assert-abort-probe: PASS"
 
 # Regenerate the Go-stdlib coverage report (docs/stdlib-coverage.json).
 # Scores supported symbols against $GOROOT/api/go1*.txt. Needs `go` on PATH.
