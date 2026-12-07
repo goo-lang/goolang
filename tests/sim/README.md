@@ -18,8 +18,9 @@ red: the wake-site mutant aborts, with replay) are in `VERIFY_ALL_DEPS`, so
 `make verify-core` runs them. `runtime-seam-probe` is the third gate: the
 grep gate that keeps `pthread_`, `_Thread_local`, `thread_local` and
 `__thread` out of the scheduler files so that no call escapes the seam.
-`sim-sched-test` and `sim-entry-test` are in `VERIFY_ALL_DEPS` too, so
-`make verify-core` runs them (about 0.5 s together). The other programs
+`//tests/sim:sim_sched_test` and `//tests/sim:sim_entry_test` are Bazel tests in
+`//:verify_core` (their Make targets are gone), so `bazel test //:verify_core`
+runs them (about 0.5 s together). The other programs
 below are run by hand; the result and the numbers are in the spec's "Result"
 section.
 
@@ -35,8 +36,8 @@ covers that class.
 | `sim_sched.c` | coroutines, the seeded pick, the virtual clock, seeded preemption, the trace ring |
 | `sim_os.c` | the seam (`goo_os.h`) over the simulator, plus the invariant checks |
 | `sim_main.c` | process entry: reads the environment, runs the program's `main` as coroutine 0 |
-| `sim_sched_test.c` | scheduler tests T1-T9 (`make sim-sched-test`) |
-| `sim_entry_test.c`, `sim_entry_test.sh` | process-entry facts and the 17 violation cases (`make sim-entry-test`) |
+| `sim_sched_test.c` | scheduler tests T1-T9 (`bazel test //tests/sim:sim_sched_test`) |
+| `sim_entry_test.c`, `sim_entry_test.sh` | process-entry facts and the 17 violation cases (`bazel test //tests/sim:sim_entry_test`) |
 | `sim_invariant_test.c` | a `sync.Mutex` unlocked on a thread that does not own it; the driver's self-test part (b) |
 | `evidence/` | the scripts and logs behind the numbers below (see `evidence/README.md`) |
 
@@ -150,7 +151,7 @@ The invariants (`sim_os.c`), by their `detail=` name: `unlock-not-owner`
 (a wait without the mutex, or with another thread's mutex: one name for
 both), `lock-order` (a thread that holds the scheduler mutex takes no other
 mutex), `exit-holding-mutex`, `free-held-mutex`, `free-cond-with-waiters`,
-`join-detached`, `join-self`, `unknown-mutex`. `make sim-entry-test` drives
+`join-detached`, `join-self`, `unknown-mutex`. `bazel test //tests/sim:sim_entry_test` drives
 each to its own verdict. `unknown-mutex` has four cases: a mutex the seam
 never made, a freed handle, a copy of a live mutex at another address, and
 the bytes of a freed mutex written back at the address a new mutex reuses
@@ -314,7 +315,7 @@ production.** Each batch makes a new unbuffered channel and frees none.
 
 | Measurement | Result | Commit | Instrument |
 |---|---|---|---|
-| T3 nesting, seed 11 | `sim_sched_test: T3 nesting: PASS (steps=15, trace bytes=347)` | `ff97af61`; the same line at `7f211b09` | `make sim-sched-test` |
+| T3 nesting, seed 11 | `sim_sched_test: T3 nesting: PASS (steps=15, trace bytes=347)` | `ff97af61`; the same line at `7f211b09` | `bazel test //tests/sim:sim_sched_test` |
 | T3 workload, seeds 1..1000, `-O0` and `-O2` | 1000 pass at each level, 0 crashes, 0 replay mismatches, traces byte-identical across levels; 856 seeds switch threads inside the nested coroutine | `ff97af61`, again at `8233d02f` | `tests/sim/evidence/nesting-sweep/build_and_sweep.sh <dir> 1000` |
 
 These were measured BEFORE seeded preemption existed, at the then-only

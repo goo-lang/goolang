@@ -80,6 +80,7 @@ exports_files([
     "gen_probe_targets.py",
     "run_fixture_test.sh",
     "run_probe.sh",
+    "with_short_tmpdir.sh",
 ])
 
 # Make-vs-Bazel flag parity on every C file (Make against --config=host_cc,

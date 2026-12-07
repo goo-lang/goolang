@@ -1,0 +1,13 @@
+diff --git a/src/runtime/concurrency.c b/src/runtime/concurrency.c
+index bcd246fd..8207e9b9 100644
+--- a/src/runtime/concurrency.c
++++ b/src/runtime/concurrency.c
+@@ -91,7 +91,7 @@ int goo_default_thread_count(void) {
+         char* end = NULL;
+         long n = strtol(env, &end, 10);
+         // Whole string must be a valid integer >= 1; otherwise fall through.
+-        if (end != env && *end == '\0' && n >= 1) {
++        if (end != env && *end == '\0' && n >= 2) {
+             return (n > GOO_MAX_OS_THREADS) ? GOO_MAX_OS_THREADS : (int)n;
+         }
+         // invalid / < 1 -> NCPU (Go ignores an invalid GOMAXPROCS)

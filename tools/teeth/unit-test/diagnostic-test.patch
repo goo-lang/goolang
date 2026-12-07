@@ -1,0 +1,13 @@
+diff --git a/src/errors/diagnostic.c b/src/errors/diagnostic.c
+index 86a53805..9382b588 100644
+--- a/src/errors/diagnostic.c
++++ b/src/errors/diagnostic.c
+@@ -297,7 +297,7 @@ void diag_vemit(DiagSeverity sev, Position pos, const char* code,
+     bool positioned = pos.filename != NULL && pos.line > 0;
+ 
+     if (positioned) {
+-        put(out, "%s:%d:%d: %s: ", pos.filename, pos.line, pos.column,
++        put(out, "%s:%d:%d %s: ", pos.filename, pos.line, pos.column,
+             sev_name);
+     } else {
+         put(out, "goo: %s: ", sev_name);
