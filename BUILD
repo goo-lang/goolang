@@ -72,7 +72,7 @@ filegroup(
 
 filegroup(
     name = "workflow_files",
-    srcs = glob([".github/workflows/*.yml"]),
+    srcs = glob([".github/workflows/*.yml", ".github/workflows/*.yaml"], allow_empty = True),
     visibility = ["//visibility:public"],
 )
 

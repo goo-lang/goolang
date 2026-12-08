@@ -563,9 +563,7 @@ goo_script_probe(
 # The factual claims our documents make about this codebase, re-checked
 # against the tree: goostd package classification, the shim set in goo.c, the
 # /proc/self/exe site count, and that `make install` still packages rather
-# than a bare cp. No self-test target: doc_claims_probe.sh supports
-# --self-test, but no Makefile target ever passes that flag, so there is no
-# make gate to mirror here.
+# than a bare cp. Its --self-test runs as doc_claims_selftest.
 goo_script_probe(
     name = "doc_claims_probe",
     script = "//:scripts/doc_claims_probe.sh",

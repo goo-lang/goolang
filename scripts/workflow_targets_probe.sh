@@ -50,6 +50,8 @@ if not wf_dir.is_dir():
 
 workflows = sorted(list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml")))
 if not workflows:
+    if os.environ.get("GOO_PROBE_NO_SKIP") == "1":
+        print(f"{probe}: FAIL (no workflow files, and GOO_PROBE_NO_SKIP forbids a skip)"); sys.exit(1)
     print(f"{probe}: SKIPPED (no workflow files)"); sys.exit(0)
 
 # Rule headers in the Makefile: text left of the first ':' that is not ':='.

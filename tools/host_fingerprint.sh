@@ -25,6 +25,7 @@ TOOLS=(
     "go:version"
     "spin:-V"
     "cmake:--version"
+    "make:--version"
 )
 
 # `CC` may carry a ccache prefix. The compiler behind it is what matters.
@@ -78,7 +79,7 @@ self_test() {
         printf '#!/bin/sh\necho "%s"\n' "$2" >"$stubs/$1"
         chmod +x "$stubs/$1"
     }
-    for t in gcc llvm-config bison valgrind cppcheck clang-tidy clang python3 go spin cmake; do
+    for t in gcc llvm-config bison valgrind cppcheck clang-tidy clang python3 go spin cmake make; do
         make_stub "$t" "$t version 1"
     done
 

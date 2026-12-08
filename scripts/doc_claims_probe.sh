@@ -19,9 +19,16 @@ set -u
 PROBE="doc-claims-probe"
 # A Bazel sh_test starts in the runfiles root, and $0 there is a symlink
 # under tests/probes/ -- one level too deep for the old dirname-based ROOT.
-# git rev-parse names the real toplevel under make and by hand; it fails in
-# the sandbox (no .git), where pwd is already the runfiles root.
-ROOT="${DOC_CLAIMS_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+# Under Bazel the runfiles root is the tree, and git must not be asked: an
+# output base inside a git checkout would name the REAL tree, not the
+# declared data. git rev-parse names the toplevel by hand.
+if [ -n "${DOC_CLAIMS_ROOT:-}" ]; then
+    ROOT="$DOC_CLAIMS_ROOT"
+elif [ -n "${TEST_SRCDIR:-}" ]; then
+    ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+fi
 fails=0
 note() { echo "    $*"; }
 
