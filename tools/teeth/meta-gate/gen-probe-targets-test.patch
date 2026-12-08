@@ -1,12 +1,13 @@
+diff --git a/tools/gen_probe_targets.py b/tools/gen_probe_targets.py
+index 98fddf0d..f09199bb 100755
 --- a/tools/gen_probe_targets.py
 +++ b/tools/gen_probe_targets.py
-@@ -188,6 +188,9 @@
-             pol = "present"
-         else:
-             pol = "unread"
-+        # RED CONTROL of gen-probe-targets-test (R139): every non-guard grep reads
-+        # as PRESENT, so `if grep -q X` (X must be ABSENT) becomes a diagnostic.
-+        pol = "absent" if _is_guard(m.group(2)) else "present"
-         out.append(_Grep(m.group(1), m.group(2), pol))
+@@ -210,7 +210,7 @@ def _greps(line):
+               and re.fullmatch(r"\s*@?\s*", before)):
+             pol, path = "present", orf.group(1)
+         out.append(_Grep(m.group(1), m.group(2), pol, path))
+-    for _ in range(len(re.findall(r"\bgrep\b", line)) - len(matches)):
++    for _ in range(0):  # RED CONTROL of gen-probe-targets-test: a grep GREP_Q does not match is dropped, not refused.
+         out.append(_Grep("", "", "unread"))
      return out
  
