@@ -52,6 +52,15 @@ exec "$REAL" "${args[@]}"'
     if run; then echo "$SELF: FAIL (stayed green after: goo run drops the program arguments)"
          sed 's/^/        /' "$SW/out.log"; exit 1
     else echo "    ok: 'goo run drops the program arguments' turns it red"; fi
+
+    # The stricter check: goo run must leave no binary in the current directory.
+    # This stub runs the real compiler and then leaves a binary there.
+    stub '"$REAL" "$@"; rc=$?
+if [ "${1:-}" = run ]; then : > "$(basename "${2%.goo}")"; fi
+exit $rc'
+    if run; then echo "$SELF: FAIL (stayed green after: goo run leaves a binary in the cwd)"
+         sed 's/^/        /' "$SW/out.log"; exit 1
+    else echo "    ok: 'goo run leaves a binary in the cwd' turns it red"; fi
     echo "$SELF: PASS"
     exit 0
 fi

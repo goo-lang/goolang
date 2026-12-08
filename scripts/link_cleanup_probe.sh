@@ -46,6 +46,13 @@ exit $rc'
     if run; then echo "$SELF: FAIL (stayed green after: a failed link leaves the object file behind)"
          sed 's/^/        /' "$SW/out.log"; exit 1
     else echo "    ok: 'a failed link leaves the object file behind' turns it red"; fi
+
+    # The stricter check: a link against a missing runtime must exit nonzero.
+    # This stub runs the real compiler and then hides its failure.
+    stub '"$REAL" "$@"; exit 0'
+    if run; then echo "$SELF: FAIL (stayed green after: a failed link exits 0)"
+         sed 's/^/        /' "$SW/out.log"; exit 1
+    else echo "    ok: 'a failed link exits 0' turns it red"; fi
     echo "$SELF: PASS"
     exit 0
 fi
