@@ -590,45 +590,6 @@ globalcall-init-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ "$$actual" != "$$expected" ]; then echo "globalcall-init-probe: FAIL (wrong output)"; echo "expected: $$expected"; echo "actual: $$actual"; exit 1; fi; \
 	echo "globalcall-init-probe: PASS (builtin call in global initializer compiled and ran correctly)"
 
-# Implicit float->int is a silent bit-store, not a conversion: codegen has no
-# narrowing path for this direction, so it reinterprets the float's raw bits
-# as an int (`var i int64 = float32(2.5)` produced 1075838976, not 2). Guards
-# the type_compatible() float->int asymmetry across the four shapes that used
-# to silently accept it (var-decl init, plain assignment, append elem,
-# chan-send — the last added in T4 since type_check_channel_send_op routes
-# through the same type_compatible()), plus a positive control confirming
-# int->float stays permitted (PR #99 probes depend on it: `var y float64 = x`,
-# `[]float64{1, 2.5}`).
-floatint-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== floatint-reject-probe: implicit float->int must reject, int->float stays permitted ==="
-	@printf 'package main\nfunc main(){ g := float32(2.5); var i int64 = g; _ = i }\n' > build/fi_vardecl.goo
-	@printf 'package main\nfunc main(){ g := float32(2.5); var i int64; i = g; _ = i }\n' > build/fi_assign.goo
-	@printf 'package main\nfunc main(){ g := float32(2.5); s := append([]int64{1}, g); _ = s }\n' > build/fi_append.goo
-	@printf 'package main\nfunc main(){ g := float32(2.5); ch := make_chan(int64, 1); ch <- g; _ = ch }\n' > build/fi_chansend.goo
-	@printf 'package main\nimport "fmt"\nfunc main(){ x := int64(3); var y float64 = x; s := []float64{1, 2.5}; fmt.Println(y, s[0], s[1]) }\n' > build/fi_int2float.goo
-	@rm -f build/fi_vardecl build/fi_assign build/fi_append build/fi_chansend build/fi_int2float
-	@$(COMPILER) -o build/fi_vardecl build/fi_vardecl.goo > build/fi_vardecl.out 2> build/fi_vardecl.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "floatint-reject-probe: FAIL (var-decl init: float32->int64 silently accepted)"; exit 1; fi; \
-	if [ -x build/fi_vardecl ]; then echo "floatint-reject-probe: FAIL (var-decl init: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "Cannot assign float32 to int64" build/fi_vardecl.err; then echo "floatint-reject-probe: FAIL (var-decl init: wrong/missing diagnostic)"; cat build/fi_vardecl.err; exit 1; fi
-	@$(COMPILER) -o build/fi_assign build/fi_assign.goo > build/fi_assign.out 2> build/fi_assign.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "floatint-reject-probe: FAIL (assignment: float32->int64 silently accepted)"; exit 1; fi; \
-	if [ -x build/fi_assign ]; then echo "floatint-reject-probe: FAIL (assignment: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "Cannot assign float32 to int64" build/fi_assign.err; then echo "floatint-reject-probe: FAIL (assignment: wrong/missing diagnostic)"; cat build/fi_assign.err; exit 1; fi
-	@$(COMPILER) -o build/fi_append build/fi_append.goo > build/fi_append.out 2> build/fi_append.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "floatint-reject-probe: FAIL (append elem: float32->int64 silently accepted)"; exit 1; fi; \
-	if [ -x build/fi_append ]; then echo "floatint-reject-probe: FAIL (append elem: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "append: cannot use float32 as element of \[\]int64" build/fi_append.err; then echo "floatint-reject-probe: FAIL (append elem: wrong/missing diagnostic)"; cat build/fi_append.err; exit 1; fi
-	@$(COMPILER) -o build/fi_chansend build/fi_chansend.goo > build/fi_chansend.out 2> build/fi_chansend.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "floatint-reject-probe: FAIL (chan-send: float32->int64 silently accepted)"; exit 1; fi; \
-	if [ -x build/fi_chansend ]; then echo "floatint-reject-probe: FAIL (chan-send: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "Cannot send float32 to channel of int64" build/fi_chansend.err; then echo "floatint-reject-probe: FAIL (chan-send: wrong/missing diagnostic)"; cat build/fi_chansend.err; exit 1; fi
-	@$(COMPILER) -o build/fi_int2float build/fi_int2float.goo > build/fi_int2float.out 2> build/fi_int2float.err; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "floatint-reject-probe: FAIL (int->float positive control wrongly rejected)"; cat build/fi_int2float.err; exit 1; fi; \
-	out="$$(./build/fi_int2float)"; if [ "$$out" != "3 1 2.5" ]; then echo "floatint-reject-probe: FAIL (int->float positive control output '$$out' != '3 1 2.5')"; exit 1; fi
-	@echo "floatint-reject-probe: PASS (all four float->int shapes rejected; int->float still permitted)"
-
 # Stdlib table enabler B, negative gate: a MALFORMED hex escape (fewer than two
 # hex digits, or a non-hex digit) must be REJECTED, not silently mis-decoded.
 # Before the fix `\xG1`/`\x` fell through the forgiving default and produced
@@ -1810,8 +1771,6 @@ VERIFY_ALL_DEPS := \
     println-badtype-probe \
     iface-parse-probe \
     composite-literal-reject-probe \
-    pkg-argcheck-probe \
-    forward-ref-probe \
     blank-lines-probe \
     comment-lines-probe \
     const-array-bounds-probe \
@@ -1821,7 +1780,6 @@ VERIFY_ALL_DEPS := \
     lanes-monomorphize-ir-pin \
     lanes-kernel-ir-pin \
     globalcall-init-probe \
-    floatint-reject-probe \
     embed-iface-probe \
     embed-badtype-reject-probe \
     embed-ambiguous-reject-probe \
@@ -2258,40 +2216,6 @@ spread-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	if ! grep -q "cannot spread \[\]int32 into variadic parameter ...int64" build/spread_fieldelemmismatch.err; then echo "spread-reject-probe: FAIL (struct-field elem mismatch: wrong/missing diagnostic)"; cat build/spread_fieldelemmismatch.err; exit 1; fi
 	@echo "spread-reject-probe: PASS (all four spread-reject shapes correctly rejected)"
 
-# Stdlib Phase 1: a CROSS-PACKAGE call (`pkg.Fn(args)`) into a source-compiled
-# package must type-check its arguments against the export's real signature. A
-# width mismatch from a NON-LITERAL operand (an int32 variable into an int64
-# param) or wrong arity must be rejected at type-check with a clean diagnostic,
-# NOT reach the LLVM verifier ("Call parameter type does not match function
-# signature!"). An untyped integer LITERAL, by contrast, ADAPTS to the parameter
-# type (narrow integer-literal adaptation) — pac_lit below proves Half(84) both
-# compiles and computes. The hardcoded stdlib shims (fmt.Println etc.) carry
-# param-less stubs and stay UNchecked — the happy-path arm drives fmt.Println.
-# Fixture package: goostd/pkgcheck (Half(int64) int64, Double(int) int); imports
-# resolve via the ./goostd cwd fallback (compiler run from the repo root).
-pkg-argcheck-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== pkg-argcheck-probe: cross-package call args type-checked ==="
-	@printf 'package main\nimport ("fmt"\n"pkgcheck")\nfunc main() { var v int32 = 84; fmt.Println(pkgcheck.Half(v)) }\n' > build/pac_width.goo
-	@printf 'package main\nimport ("fmt"\n"pkgcheck")\nfunc main() { fmt.Println(pkgcheck.Double(1, 2)) }\n' > build/pac_arity.goo
-	@printf 'package main\nimport ("fmt"\n"pkgcheck")\nfunc main() { fmt.Println(pkgcheck.Double(21)) }\n' > build/pac_ok.goo
-	@printf 'package main\nimport ("fmt"\n"pkgcheck")\nfunc main() { var r int64 = pkgcheck.Half(84); if r == 42 { fmt.Println(42) } else { fmt.Println(0) } }\n' > build/pac_lit.goo
-	@"$(COMPILER)" build/pac_width.goo -o build/pac_width.out 2>build/pac_width.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "pkg-argcheck-probe: FAIL (Half(int32 var) compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/pac_width.err; then echo "pkg-argcheck-probe: FAIL (invalid IR reached verifier for width mismatch)"; cat build/pac_width.err; exit 1; fi; \
-	  if ! grep -qiE "cannot use int32 as int64" build/pac_width.err; then echo "pkg-argcheck-probe: FAIL (no clean arg-type diagnostic for width mismatch)"; cat build/pac_width.err; exit 1; fi
-	@"$(COMPILER)" build/pac_arity.goo -o build/pac_arity.out 2>build/pac_arity.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "pkg-argcheck-probe: FAIL (Double(1, 2) too-many-args compiled — expected a type error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/pac_arity.err; then echo "pkg-argcheck-probe: FAIL (invalid IR reached verifier for arity)"; cat build/pac_arity.err; exit 1; fi; \
-	  if ! grep -qiE "wrong number of arguments" build/pac_arity.err; then echo "pkg-argcheck-probe: FAIL (no clean arity diagnostic)"; cat build/pac_arity.err; exit 1; fi
-	@"$(COMPILER)" build/pac_ok.goo -o build/pac_ok.out 2>build/pac_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "pkg-argcheck-probe: FAIL (valid pkgcheck.Double(21) rejected)"; cat build/pac_ok.err; exit 1; fi; \
-	  out=$$(./build/pac_ok.out); if [ "$$out" != "42" ]; then echo "pkg-argcheck-probe: FAIL (pkgcheck.Double(21) printed '$$out', want 42)"; exit 1; fi
-	@"$(COMPILER)" build/pac_lit.goo -o build/pac_lit.out 2>build/pac_lit.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "pkg-argcheck-probe: FAIL (literal-adapt Half(84) rejected — expected int64 adaptation)"; cat build/pac_lit.err; exit 1; fi; \
-	  out=$$(./build/pac_lit.out); if [ "$$out" != "42" ]; then echo "pkg-argcheck-probe: FAIL (Half(84) literal-adapt printed '$$out', want 42)"; exit 1; fi
-	@echo "pkg-argcheck-probe: PASS"
-
 # P4.5: source-dir-relative imports. Three throwaway package trees under
 # build/reldir_probe/, each proving one resolution rule from the design doc
 # (docs/superpowers/specs/2026-07-10-p4-packages-a-design.md):
@@ -2378,27 +2302,6 @@ readline-probe: $(COMPILER) $(RUNTIME_LIB)
 # with exit 0 when `go` is absent, so verify-core stays green on a clean box.
 stdlib-coverage-drift:
 	@bash scripts/stdlib_coverage_drift.sh
-
-# Forward references (Go package-scope semantics): a function body may call a
-# function declared LATER in the same file/package. Requires the type checker's
-# two-pass signature hoist AND the codegen prototype pre-pass; for a package it
-# additionally requires intra-package calls to resolve the package-mangled
-# symbol. Regression guard: neither a clean "Undefined" type error nor an LLVM
-# verifier failure is acceptable — the programs must compile and run.
-# main_fwd: main -> helper -> leaf, both declared below main.
-# Package case: goostd/fwdref (Triple declared before the Double it calls).
-forward-ref-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== forward-ref-probe: forward references in main + packages ==="
-	@printf 'package main\nimport "fmt"\nfunc main() { fmt.Println(helper(20)) }\nfunc helper(x int) int { return leaf(x) + 1 }\nfunc leaf(x int) int { return x * 2 }\n' > build/fr_main.goo
-	@printf 'package main\nimport ("fmt"\n"fwdref")\nfunc main() { fmt.Println(fwdref.Triple(14)) }\n' > build/fr_pkg.goo
-	@"$(COMPILER)" build/fr_main.goo -o build/fr_main.out 2>build/fr_main.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "forward-ref-probe: FAIL (main-file forward ref rejected)"; cat build/fr_main.err; exit 1; fi; \
-	  out=$$(./build/fr_main.out); if [ "$$out" != "41" ]; then echo "forward-ref-probe: FAIL (main forward ref printed '$$out', want 41)"; exit 1; fi
-	@"$(COMPILER)" build/fr_pkg.goo -o build/fr_pkg.out 2>build/fr_pkg.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "forward-ref-probe: FAIL (package forward ref rejected)"; cat build/fr_pkg.err; exit 1; fi; \
-	  out=$$(./build/fr_pkg.out); if [ "$$out" != "42" ]; then echo "forward-ref-probe: FAIL (package forward ref printed '$$out', want 42)"; exit 1; fi
-	@echo "forward-ref-probe: PASS"
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).

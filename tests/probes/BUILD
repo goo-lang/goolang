@@ -3107,6 +3107,145 @@ test_suite(
     ],
 )
 
+# Implicit float->int is a silent bit-store, not a conversion: codegen has no
+# narrowing path for this direction, so it reinterprets the float's raw bits
+# as an int (`var i int64 = float32(2.5)` produced 1075838976, not 2). Guards
+# the type_compatible() float->int asymmetry across the four shapes that used
+# to silently accept it (var-decl init, plain assignment, append elem,
+# chan-send — the last added in T4 since type_check_channel_send_op routes
+# through the same type_compatible()), plus a positive control confirming
+# int->float stays permitted (PR #99 probes depend on it: `var y float64 = x`,
+# `[]float64{1, 2.5}`).
+goo_reject_probe(
+    name = "floatint_reject_probe__fi_append",
+    src = "//tests/probes/fixtures:floatint-reject-probe/fi_append.goo",
+    stderr_contains = "append: cannot use float32 as element of []int64",
+)
+goo_reject_probe(
+    name = "floatint_reject_probe__fi_assign",
+    src = "//tests/probes/fixtures:floatint-reject-probe/fi_assign.goo",
+    stderr_contains = "Cannot assign float32 to int64",
+)
+goo_reject_probe(
+    name = "floatint_reject_probe__fi_chansend",
+    src = "//tests/probes/fixtures:floatint-reject-probe/fi_chansend.goo",
+    stderr_contains = "Cannot send float32 to channel of int64",
+)
+genrule(
+    name = "floatint_reject_probe__fi_int2float_expected",
+    outs = ["floatint_reject_probe__fi_int2float.expected.txt"],
+    cmd = "printf '%s\\n' '3 1 2.5' > $@",
+)
+goo_fixture(
+    name = "floatint_reject_probe__fi_int2float",
+    src = "//tests/probes/fixtures:floatint-reject-probe/fi_int2float.goo",
+    expected = ":floatint_reject_probe__fi_int2float_expected",
+)
+goo_reject_probe(
+    name = "floatint_reject_probe__fi_vardecl",
+    src = "//tests/probes/fixtures:floatint-reject-probe/fi_vardecl.goo",
+    stderr_contains = "Cannot assign float32 to int64",
+)
+test_suite(
+    name = "floatint_reject_probe",
+    tests = [
+        ":floatint_reject_probe__fi_append",
+        ":floatint_reject_probe__fi_assign",
+        ":floatint_reject_probe__fi_chansend",
+        ":floatint_reject_probe__fi_int2float",
+        ":floatint_reject_probe__fi_vardecl",
+    ],
+)
+
+# Forward references (Go package-scope semantics): a function body may call a
+# function declared LATER in the same file/package. Requires the type checker's
+# two-pass signature hoist AND the codegen prototype pre-pass; for a package it
+# additionally requires intra-package calls to resolve the package-mangled
+# symbol. Regression guard: neither a clean "Undefined" type error nor an LLVM
+# verifier failure is acceptable — the programs must compile and run.
+# main_fwd: main -> helper -> leaf, both declared below main.
+# Package case: goostd/fwdref (Triple declared before the Double it calls).
+genrule(
+    name = "forward_ref_probe__fr_main_expected",
+    outs = ["forward_ref_probe__fr_main.expected.txt"],
+    cmd = "printf '%s\\n' '41' > $@",
+)
+goo_fixture(
+    name = "forward_ref_probe__fr_main",
+    src = "//tests/probes/fixtures:forward-ref-probe/fr_main.goo",
+    expected = ":forward_ref_probe__fr_main_expected",
+)
+genrule(
+    name = "forward_ref_probe__fr_pkg_expected",
+    outs = ["forward_ref_probe__fr_pkg.expected.txt"],
+    cmd = "printf '%s\\n' '42' > $@",
+)
+goo_fixture(
+    name = "forward_ref_probe__fr_pkg",
+    src = "//tests/probes/fixtures:forward-ref-probe/fr_pkg.goo",
+    expected = ":forward_ref_probe__fr_pkg_expected",
+)
+test_suite(
+    name = "forward_ref_probe",
+    tests = [
+        ":forward_ref_probe__fr_main",
+        ":forward_ref_probe__fr_pkg",
+    ],
+)
+
+# Stdlib Phase 1: a CROSS-PACKAGE call (`pkg.Fn(args)`) into a source-compiled
+# package must type-check its arguments against the export's real signature. A
+# width mismatch from a NON-LITERAL operand (an int32 variable into an int64
+# param) or wrong arity must be rejected at type-check with a clean diagnostic,
+# NOT reach the LLVM verifier ("Call parameter type does not match function
+# signature!"). An untyped integer LITERAL, by contrast, ADAPTS to the parameter
+# type (narrow integer-literal adaptation) — pac_lit below proves Half(84) both
+# compiles and computes. The hardcoded stdlib shims (fmt.Println etc.) carry
+# param-less stubs and stay UNchecked — the happy-path arm drives fmt.Println.
+# Fixture package: goostd/pkgcheck (Half(int64) int64, Double(int) int); imports
+# resolve via the ./goostd cwd fallback (compiler run from the repo root).
+goo_reject_probe(
+    name = "pkg_argcheck_probe__pac_arity",
+    src = "//tests/probes/fixtures:pkg-argcheck-probe/pac_arity.goo",
+    stderr_contains = "wrong number of arguments",
+    stderr_ignorecase = True,
+)
+genrule(
+    name = "pkg_argcheck_probe__pac_lit_expected",
+    outs = ["pkg_argcheck_probe__pac_lit.expected.txt"],
+    cmd = "printf '%s\\n' '42' > $@",
+)
+goo_fixture(
+    name = "pkg_argcheck_probe__pac_lit",
+    src = "//tests/probes/fixtures:pkg-argcheck-probe/pac_lit.goo",
+    expected = ":pkg_argcheck_probe__pac_lit_expected",
+)
+genrule(
+    name = "pkg_argcheck_probe__pac_ok_expected",
+    outs = ["pkg_argcheck_probe__pac_ok.expected.txt"],
+    cmd = "printf '%s\\n' '42' > $@",
+)
+goo_fixture(
+    name = "pkg_argcheck_probe__pac_ok",
+    src = "//tests/probes/fixtures:pkg-argcheck-probe/pac_ok.goo",
+    expected = ":pkg_argcheck_probe__pac_ok_expected",
+)
+goo_reject_probe(
+    name = "pkg_argcheck_probe__pac_width",
+    src = "//tests/probes/fixtures:pkg-argcheck-probe/pac_width.goo",
+    stderr_contains = "cannot use int32 as int64",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "pkg_argcheck_probe",
+    tests = [
+        ":pkg_argcheck_probe__pac_arity",
+        ":pkg_argcheck_probe__pac_lit",
+        ":pkg_argcheck_probe__pac_ok",
+        ":pkg_argcheck_probe__pac_width",
+    ],
+)
+
 
 # ---------------------------------------------------------------------------
 # The script-probe family (Task 9, family 3). The script is the assertion, so

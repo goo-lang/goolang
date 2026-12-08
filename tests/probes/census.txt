@@ -22,8 +22,6 @@ printf embed-ambiguous-reject-probe
 printf embed-badtype-reject-probe
 printf embed-iface-probe
 printf embed-literal-reject-probe
-printf floatint-reject-probe
-printf forward-ref-probe
 printf generics-bound-reject-probe
 printf generics-reject-probe
 printf globalcall-init-probe
@@ -31,7 +29,6 @@ printf if-init-scope-reject-probe
 printf iface-map-key-uncomparable-probe
 printf iface-parse-probe
 printf outoftree-probe
-printf pkg-argcheck-probe
 printf println-badtype-probe
 printf rawstring-cr-probe
 printf reldir-import-probe

@@ -125,9 +125,9 @@ findings-probe-selftest	self-test	-	-
 fixture-determinism-probe	script probe	//tests/probes:fixture_determinism_probe	tools/teeth/script-probe/fixture-determinism-probe.patch
 flag-parity-probe	script probe	-	-
 flip-probe	script probe	-	-
-floatint-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+floatint-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:floatint_reject_probe	tools/teeth/fixture-probe-generated-source/floatint-reject-probe.patch
 floatmod-reject-probe	fixture probe (example)	//tests/probes:floatmod_reject_probe	tools/teeth/fixture-probe-example/reject.sh
-forward-ref-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+forward-ref-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:forward_ref_probe	tools/teeth/fixture-probe-generated-source/forward-ref-probe.patch
 fpga-equiv-probe	behaviour probe	-	-
 fpga-equiv-selftest	self-test	//tests/probes:fpga_equiv_selftest	tools/teeth/self-test/fpga-equiv-selftest.patch
 frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/teeth/self-test/frontend-diff-selftest.patch
@@ -207,7 +207,7 @@ panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tes
 parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_select_soak_probe	tools/teeth/concurrency/parallel-select-soak-probe.patch
 parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch
 param-escape-test	unit test binary	//tests/unit/types:param_escape_test	tools/teeth/unit-test/param-escape-test.patch
-pkg-argcheck-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+pkg-argcheck-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:pkg_argcheck_probe	tools/teeth/fixture-probe-generated-source/pkg-argcheck-probe.patch
 podman-image-probe	script probe	-	-
 pointer-probe	fixture probe (golden)	//tests/probes:pointer_probe	tools/teeth/fixture-probe-golden/pointer-probe.patch
 pointer-write-probe	fixture probe (golden)	//tests/probes:pointer_write_probe	tools/teeth/fixture-probe-golden/pointer-write-probe.patch

@@ -11,12 +11,32 @@ load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """19 probes generated from the Makefile."""
+    """18 probes generated from the Makefile."""
+    native.genrule(
+        name = "composite_literal_reject_probe__clr_empty_ok_expected",
+        outs = ["composite_literal_reject_probe__clr_empty_ok.expected.txt"],
+        cmd = "printf '%s\\n' '0' > $@",
+    )
+    goo_fixture(
+        name = "composite_literal_reject_probe__clr_empty_ok",
+        src = "//tests/probes/src:composite-literal-reject-probe/clr_empty_ok.goo",
+        expected = ":composite_literal_reject_probe__clr_empty_ok_expected",
+    )
     goo_reject_probe(
         name = "composite_literal_reject_probe__clr_map_val",
         src = "//tests/probes/src:composite-literal-reject-probe/clr_map_val.goo",
         stderr_contains = "not compatible with declared value type",
         stderr_ignorecase = True,
+    )
+    native.genrule(
+        name = "composite_literal_reject_probe__clr_ok_expected",
+        outs = ["composite_literal_reject_probe__clr_ok.expected.txt"],
+        cmd = "printf '%s\\n' '1 6 lang 0 0' > $@",
+    )
+    goo_fixture(
+        name = "composite_literal_reject_probe__clr_ok",
+        src = "//tests/probes/src:composite-literal-reject-probe/clr_ok.goo",
+        expected = ":composite_literal_reject_probe__clr_ok_expected",
     )
     goo_reject_probe(
         name = "composite_literal_reject_probe__clr_slice_elem",
@@ -36,30 +56,40 @@ def generated_probes():
         exit_code = 2,
         stderr_contains = "length 5",
     )
+    native.genrule(
+        name = "conv_reject_probe__cr_numok_expected",
+        outs = ["conv_reject_probe__cr_numok.expected.txt"],
+        cmd = "printf '%s\\n' '200' > $@",
+    )
+    goo_fixture(
+        name = "conv_reject_probe__cr_numok",
+        src = "//tests/probes/src:conv-reject-probe/cr_numok.goo",
+        expected = ":conv_reject_probe__cr_numok_expected",
+    )
+    native.genrule(
+        name = "conv_reject_probe__cr_shadow_expected",
+        outs = ["conv_reject_probe__cr_shadow.expected.txt"],
+        cmd = "printf '%s\\n' '105' > $@",
+    )
+    goo_fixture(
+        name = "conv_reject_probe__cr_shadow",
+        src = "//tests/probes/src:conv-reject-probe/cr_shadow.goo",
+        expected = ":conv_reject_probe__cr_shadow_expected",
+    )
+    native.genrule(
+        name = "conv_reject_probe__cr_string_expected",
+        outs = ["conv_reject_probe__cr_string.expected.txt"],
+        cmd = "printf '%s\\n' 'B' > $@",
+    )
+    goo_fixture(
+        name = "conv_reject_probe__cr_string",
+        src = "//tests/probes/src:conv-reject-probe/cr_string.goo",
+        expected = ":conv_reject_probe__cr_string_expected",
+    )
     goo_reject_probe(
         name = "embed_ambiguous_reject_probe__embed_ambig_reject",
         src = "//tests/probes/src:embed-ambiguous-reject-probe/embed_ambig_reject.goo",
         stderr_contains = "ambiguous selector 'X'",
-    )
-    goo_reject_probe(
-        name = "floatint_reject_probe__fi_append",
-        src = "//tests/probes/src:floatint-reject-probe/fi_append.goo",
-        stderr_contains = "append: cannot use float32 as element of []int64",
-    )
-    goo_reject_probe(
-        name = "floatint_reject_probe__fi_assign",
-        src = "//tests/probes/src:floatint-reject-probe/fi_assign.goo",
-        stderr_contains = "Cannot assign float32 to int64",
-    )
-    goo_reject_probe(
-        name = "floatint_reject_probe__fi_chansend",
-        src = "//tests/probes/src:floatint-reject-probe/fi_chansend.goo",
-        stderr_contains = "Cannot send float32 to channel of int64",
-    )
-    goo_reject_probe(
-        name = "floatint_reject_probe__fi_vardecl",
-        src = "//tests/probes/src:floatint-reject-probe/fi_vardecl.goo",
-        stderr_contains = "Cannot assign float32 to int64",
     )
     goo_reject_probe(
         name = "generics_bound_reject_probe__genb_nomethod",
@@ -89,18 +119,6 @@ def generated_probes():
         name = "generics_reject_probe__gen_conflict",
         src = "//tests/probes/src:generics-reject-probe/gen_conflict.goo",
         stderr_contains = "conflicting types",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "pkg_argcheck_probe__pac_arity",
-        src = "//tests/probes/src:pkg-argcheck-probe/pac_arity.goo",
-        stderr_contains = "wrong number of arguments",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "pkg_argcheck_probe__pac_width",
-        src = "//tests/probes/src:pkg-argcheck-probe/pac_width.goo",
-        stderr_contains = "cannot use int32 as int64",
         stderr_ignorecase = True,
     )
     goo_reject_probe(
