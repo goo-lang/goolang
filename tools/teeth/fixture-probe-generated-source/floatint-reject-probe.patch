@@ -1,0 +1,15 @@
+diff --git a/src/types/types.c b/src/types/types.c
+index 9ee10cde..fd30722b 100644
+--- a/src/types/types.c
++++ b/src/types/types.c
+@@ -806,7 +806,9 @@ int type_compatible(const Type* from, const Type* to) {
+         // permitted (PR #99 probes depend on int->float: `var y float64 =
+         // x`, `[]float64{1, 2.5}`); an explicit conversion (`int64(g)`) is
+         // still the way to get a float->int narrowing.
+-        if (type_is_float(from) && type_is_integer(to)) {
++        /* RED CONTROL of floatint-reject-probe: an implicit float->int is
++         * accepted again, so the four reject sources compile. */
++        if (0 && type_is_float(from) && type_is_integer(to)) {
+             return 0;
+         }
+         // Allow numeric conversions (with potential warnings)

@@ -11,12 +11,32 @@ load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """19 probes generated from the Makefile."""
+    """29 probes generated from the Makefile."""
+    native.genrule(
+        name = "composite_literal_reject_probe__clr_empty_ok_expected",
+        outs = ["composite_literal_reject_probe__clr_empty_ok.expected.txt"],
+        cmd = "printf '%s\\n' '0' > $@",
+    )
+    goo_fixture(
+        name = "composite_literal_reject_probe__clr_empty_ok",
+        src = "//tests/probes/src:composite-literal-reject-probe/clr_empty_ok.goo",
+        expected = ":composite_literal_reject_probe__clr_empty_ok_expected",
+    )
     goo_reject_probe(
         name = "composite_literal_reject_probe__clr_map_val",
         src = "//tests/probes/src:composite-literal-reject-probe/clr_map_val.goo",
         stderr_contains = "not compatible with declared value type",
         stderr_ignorecase = True,
+    )
+    native.genrule(
+        name = "composite_literal_reject_probe__clr_ok_expected",
+        outs = ["composite_literal_reject_probe__clr_ok.expected.txt"],
+        cmd = "printf '%s\\n' '1 6 lang 0 0' > $@",
+    )
+    goo_fixture(
+        name = "composite_literal_reject_probe__clr_ok",
+        src = "//tests/probes/src:composite-literal-reject-probe/clr_ok.goo",
+        expected = ":composite_literal_reject_probe__clr_ok_expected",
     )
     goo_reject_probe(
         name = "composite_literal_reject_probe__clr_slice_elem",
@@ -35,6 +55,36 @@ def generated_probes():
         src = "//tests/probes/src:const-array-bounds-probe/cabp_expr.goo",
         exit_code = 2,
         stderr_contains = "length 5",
+    )
+    native.genrule(
+        name = "conv_reject_probe__cr_numok_expected",
+        outs = ["conv_reject_probe__cr_numok.expected.txt"],
+        cmd = "printf '%s\\n' '200' > $@",
+    )
+    goo_fixture(
+        name = "conv_reject_probe__cr_numok",
+        src = "//tests/probes/src:conv-reject-probe/cr_numok.goo",
+        expected = ":conv_reject_probe__cr_numok_expected",
+    )
+    native.genrule(
+        name = "conv_reject_probe__cr_shadow_expected",
+        outs = ["conv_reject_probe__cr_shadow.expected.txt"],
+        cmd = "printf '%s\\n' '105' > $@",
+    )
+    goo_fixture(
+        name = "conv_reject_probe__cr_shadow",
+        src = "//tests/probes/src:conv-reject-probe/cr_shadow.goo",
+        expected = ":conv_reject_probe__cr_shadow_expected",
+    )
+    native.genrule(
+        name = "conv_reject_probe__cr_string_expected",
+        outs = ["conv_reject_probe__cr_string.expected.txt"],
+        cmd = "printf '%s\\n' 'B' > $@",
+    )
+    goo_fixture(
+        name = "conv_reject_probe__cr_string",
+        src = "//tests/probes/src:conv-reject-probe/cr_string.goo",
+        expected = ":conv_reject_probe__cr_string_expected",
     )
     goo_reject_probe(
         name = "embed_ambiguous_reject_probe__embed_ambig_reject",
@@ -56,10 +106,40 @@ def generated_probes():
         src = "//tests/probes/src:floatint-reject-probe/fi_chansend.goo",
         stderr_contains = "Cannot send float32 to channel of int64",
     )
+    native.genrule(
+        name = "floatint_reject_probe__fi_int2float_expected",
+        outs = ["floatint_reject_probe__fi_int2float.expected.txt"],
+        cmd = "printf '%s\\n' '3 1 2.5' > $@",
+    )
+    goo_fixture(
+        name = "floatint_reject_probe__fi_int2float",
+        src = "//tests/probes/src:floatint-reject-probe/fi_int2float.goo",
+        expected = ":floatint_reject_probe__fi_int2float_expected",
+    )
     goo_reject_probe(
         name = "floatint_reject_probe__fi_vardecl",
         src = "//tests/probes/src:floatint-reject-probe/fi_vardecl.goo",
         stderr_contains = "Cannot assign float32 to int64",
+    )
+    native.genrule(
+        name = "forward_ref_probe__fr_main_expected",
+        outs = ["forward_ref_probe__fr_main.expected.txt"],
+        cmd = "printf '%s\\n' '41' > $@",
+    )
+    goo_fixture(
+        name = "forward_ref_probe__fr_main",
+        src = "//tests/probes/src:forward-ref-probe/fr_main.goo",
+        expected = ":forward_ref_probe__fr_main_expected",
+    )
+    native.genrule(
+        name = "forward_ref_probe__fr_pkg_expected",
+        outs = ["forward_ref_probe__fr_pkg.expected.txt"],
+        cmd = "printf '%s\\n' '42' > $@",
+    )
+    goo_fixture(
+        name = "forward_ref_probe__fr_pkg",
+        src = "//tests/probes/src:forward-ref-probe/fr_pkg.goo",
+        expected = ":forward_ref_probe__fr_pkg_expected",
     )
     goo_reject_probe(
         name = "generics_bound_reject_probe__genb_nomethod",
@@ -97,6 +177,26 @@ def generated_probes():
         stderr_contains = "wrong number of arguments",
         stderr_ignorecase = True,
     )
+    native.genrule(
+        name = "pkg_argcheck_probe__pac_lit_expected",
+        outs = ["pkg_argcheck_probe__pac_lit.expected.txt"],
+        cmd = "printf '%s\\n' '42' > $@",
+    )
+    goo_fixture(
+        name = "pkg_argcheck_probe__pac_lit",
+        src = "//tests/probes/src:pkg-argcheck-probe/pac_lit.goo",
+        expected = ":pkg_argcheck_probe__pac_lit_expected",
+    )
+    native.genrule(
+        name = "pkg_argcheck_probe__pac_ok_expected",
+        outs = ["pkg_argcheck_probe__pac_ok.expected.txt"],
+        cmd = "printf '%s\\n' '42' > $@",
+    )
+    goo_fixture(
+        name = "pkg_argcheck_probe__pac_ok",
+        src = "//tests/probes/src:pkg-argcheck-probe/pac_ok.goo",
+        expected = ":pkg_argcheck_probe__pac_ok_expected",
+    )
     goo_reject_probe(
         name = "pkg_argcheck_probe__pac_width",
         src = "//tests/probes/src:pkg-argcheck-probe/pac_width.goo",
@@ -117,4 +217,30 @@ def generated_probes():
         name = "struct_map_key_reject_probe__struct_mapkey_array",
         src = "//tests/probes/src:struct-map-key-reject-probe/struct_mapkey_array.goo",
         stderr_contains = "not yet supported in v1",
+    )
+    native.test_suite(
+        name = "floatint_reject_probe",
+        tests = [
+            ":floatint_reject_probe__fi_append",
+            ":floatint_reject_probe__fi_assign",
+            ":floatint_reject_probe__fi_chansend",
+            ":floatint_reject_probe__fi_int2float",
+            ":floatint_reject_probe__fi_vardecl",
+        ],
+    )
+    native.test_suite(
+        name = "forward_ref_probe",
+        tests = [
+            ":forward_ref_probe__fr_main",
+            ":forward_ref_probe__fr_pkg",
+        ],
+    )
+    native.test_suite(
+        name = "pkg_argcheck_probe",
+        tests = [
+            ":pkg_argcheck_probe__pac_arity",
+            ":pkg_argcheck_probe__pac_lit",
+            ":pkg_argcheck_probe__pac_ok",
+            ":pkg_argcheck_probe__pac_width",
+        ],
     )
