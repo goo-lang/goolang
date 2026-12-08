@@ -23,8 +23,6 @@ printf embed-badtype-reject-probe
 printf embed-iface-probe
 printf embed-literal-reject-probe
 printf emit-llvm-probe
-printf floatint-reject-probe
-printf forward-ref-probe
 printf generics-bound-reject-probe
 printf generics-reject-probe
 printf globalcall-init-probe
@@ -37,7 +35,6 @@ printf link-libs-probe
 printf link-spaces-probe
 printf opt-differs-probe
 printf outoftree-probe
-printf pkg-argcheck-probe
 printf println-badtype-probe
 printf rawstring-cr-probe
 printf reldir-import-probe

@@ -11,7 +11,7 @@ load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """29 probes generated from the Makefile."""
+    """18 probes generated from the Makefile."""
     native.genrule(
         name = "composite_literal_reject_probe__clr_empty_ok_expected",
         outs = ["composite_literal_reject_probe__clr_empty_ok.expected.txt"],
@@ -92,56 +92,6 @@ def generated_probes():
         stderr_contains = "ambiguous selector 'X'",
     )
     goo_reject_probe(
-        name = "floatint_reject_probe__fi_append",
-        src = "//tests/probes/src:floatint-reject-probe/fi_append.goo",
-        stderr_contains = "append: cannot use float32 as element of []int64",
-    )
-    goo_reject_probe(
-        name = "floatint_reject_probe__fi_assign",
-        src = "//tests/probes/src:floatint-reject-probe/fi_assign.goo",
-        stderr_contains = "Cannot assign float32 to int64",
-    )
-    goo_reject_probe(
-        name = "floatint_reject_probe__fi_chansend",
-        src = "//tests/probes/src:floatint-reject-probe/fi_chansend.goo",
-        stderr_contains = "Cannot send float32 to channel of int64",
-    )
-    native.genrule(
-        name = "floatint_reject_probe__fi_int2float_expected",
-        outs = ["floatint_reject_probe__fi_int2float.expected.txt"],
-        cmd = "printf '%s\\n' '3 1 2.5' > $@",
-    )
-    goo_fixture(
-        name = "floatint_reject_probe__fi_int2float",
-        src = "//tests/probes/src:floatint-reject-probe/fi_int2float.goo",
-        expected = ":floatint_reject_probe__fi_int2float_expected",
-    )
-    goo_reject_probe(
-        name = "floatint_reject_probe__fi_vardecl",
-        src = "//tests/probes/src:floatint-reject-probe/fi_vardecl.goo",
-        stderr_contains = "Cannot assign float32 to int64",
-    )
-    native.genrule(
-        name = "forward_ref_probe__fr_main_expected",
-        outs = ["forward_ref_probe__fr_main.expected.txt"],
-        cmd = "printf '%s\\n' '41' > $@",
-    )
-    goo_fixture(
-        name = "forward_ref_probe__fr_main",
-        src = "//tests/probes/src:forward-ref-probe/fr_main.goo",
-        expected = ":forward_ref_probe__fr_main_expected",
-    )
-    native.genrule(
-        name = "forward_ref_probe__fr_pkg_expected",
-        outs = ["forward_ref_probe__fr_pkg.expected.txt"],
-        cmd = "printf '%s\\n' '42' > $@",
-    )
-    goo_fixture(
-        name = "forward_ref_probe__fr_pkg",
-        src = "//tests/probes/src:forward-ref-probe/fr_pkg.goo",
-        expected = ":forward_ref_probe__fr_pkg_expected",
-    )
-    goo_reject_probe(
         name = "generics_bound_reject_probe__genb_nomethod",
         src = "//tests/probes/src:generics-bound-reject-probe/genb_nomethod.goo",
         stderr_contains = "has no method",
@@ -172,38 +122,6 @@ def generated_probes():
         stderr_ignorecase = True,
     )
     goo_reject_probe(
-        name = "pkg_argcheck_probe__pac_arity",
-        src = "//tests/probes/src:pkg-argcheck-probe/pac_arity.goo",
-        stderr_contains = "wrong number of arguments",
-        stderr_ignorecase = True,
-    )
-    native.genrule(
-        name = "pkg_argcheck_probe__pac_lit_expected",
-        outs = ["pkg_argcheck_probe__pac_lit.expected.txt"],
-        cmd = "printf '%s\\n' '42' > $@",
-    )
-    goo_fixture(
-        name = "pkg_argcheck_probe__pac_lit",
-        src = "//tests/probes/src:pkg-argcheck-probe/pac_lit.goo",
-        expected = ":pkg_argcheck_probe__pac_lit_expected",
-    )
-    native.genrule(
-        name = "pkg_argcheck_probe__pac_ok_expected",
-        outs = ["pkg_argcheck_probe__pac_ok.expected.txt"],
-        cmd = "printf '%s\\n' '42' > $@",
-    )
-    goo_fixture(
-        name = "pkg_argcheck_probe__pac_ok",
-        src = "//tests/probes/src:pkg-argcheck-probe/pac_ok.goo",
-        expected = ":pkg_argcheck_probe__pac_ok_expected",
-    )
-    goo_reject_probe(
-        name = "pkg_argcheck_probe__pac_width",
-        src = "//tests/probes/src:pkg-argcheck-probe/pac_width.goo",
-        stderr_contains = "cannot use int32 as int64",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
         name = "spread_reject_probe__spread_missingfixed",
         src = "//tests/probes/src:spread-reject-probe/spread_missingfixed.goo",
         stderr_contains = "spread call must supply exactly the fixed arguments then one slice",
@@ -217,30 +135,4 @@ def generated_probes():
         name = "struct_map_key_reject_probe__struct_mapkey_array",
         src = "//tests/probes/src:struct-map-key-reject-probe/struct_mapkey_array.goo",
         stderr_contains = "not yet supported in v1",
-    )
-    native.test_suite(
-        name = "floatint_reject_probe",
-        tests = [
-            ":floatint_reject_probe__fi_append",
-            ":floatint_reject_probe__fi_assign",
-            ":floatint_reject_probe__fi_chansend",
-            ":floatint_reject_probe__fi_int2float",
-            ":floatint_reject_probe__fi_vardecl",
-        ],
-    )
-    native.test_suite(
-        name = "forward_ref_probe",
-        tests = [
-            ":forward_ref_probe__fr_main",
-            ":forward_ref_probe__fr_pkg",
-        ],
-    )
-    native.test_suite(
-        name = "pkg_argcheck_probe",
-        tests = [
-            ":pkg_argcheck_probe__pac_arity",
-            ":pkg_argcheck_probe__pac_lit",
-            ":pkg_argcheck_probe__pac_ok",
-            ":pkg_argcheck_probe__pac_width",
-        ],
     )

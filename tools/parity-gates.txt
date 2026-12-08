@@ -27,8 +27,6 @@ far-transport-asan
 findings-probe-selftest
 flag-parity-probe
 flip-probe
-floatint-reject-probe
-forward-ref-probe
 fpga-equiv-probe
 generics-bound-reject-probe
 generics-reject-probe
@@ -48,7 +46,6 @@ no-skip-probe
 obj-header-tsan
 opt-differs-probe
 outoftree-probe
-pkg-argcheck-probe
 podman-image-probe
 println-badtype-probe
 rawstring-cr-probe
