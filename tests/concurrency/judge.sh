@@ -88,5 +88,8 @@ if [ -n "$STDERR_GREP" ] && ! grep -qF -- "$STDERR_GREP" "$W/err"; then
     sed 's/^/  stderr: /' "$W/err" | head -20
     exit 1
 fi
+# The program's own result line (for example fanin-stress's batch count) is
+# the evidence the Make recipe printed, so a pass keeps it in the test log.
+sed 's/^/  stdout: /' "$W/out" | head -20
 echo "judge: PASS $BIN (exit $rc, bound ${TIMEOUT}s)"
 exit 0
