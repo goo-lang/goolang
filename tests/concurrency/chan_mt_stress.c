@@ -3,7 +3,9 @@
 // send/recv under true parallelism (a gap left by mt-scheduler-stress) and the
 // goo_current_goroutine() accessor. Expected GREEN on current code (regression
 // guard); a failure here is a real channel-MT bug to fix.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "runtime.h"
 #include <stdio.h>
 

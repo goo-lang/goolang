@@ -45,7 +45,7 @@ cascade-binop-reject-probe	fixture probe (example)	//tests/probes:cascade_binop_
 cascade-reject-probe	fixture probe (example)	//tests/probes:cascade_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 census-current-probe	meta-gate	//tests/probes:census_current_probe	tools/teeth/meta-gate/census-current-probe.patch
 chan-elem-probe	fixture probe (golden)	//tests/probes:chan_elem_probe	tools/teeth/fixture-probe-golden/chan-elem-probe.patch
-chan-mt-stress	concurrency stress (C unit)	-	-
+chan-mt-stress	concurrency stress (C unit)	//tests/concurrency:chan_mt_stress	tools/teeth/concurrency/chan-mt-stress.patch
 chan-padded-probe	fixture probe (golden)	//tests/probes:chan_padded_probe	tools/teeth/fixture-probe-golden/chan-padded-probe.patch
 chan-probe	fixture probe (golden)	//tests/probes:chan_probe	tools/teeth/fixture-probe-golden/chan-probe.patch
 chan-uint-probe	fixture probe (golden)	//tests/probes:chan_uint_probe	tools/teeth/fixture-probe-golden/chan-uint-probe.patch
@@ -80,7 +80,7 @@ copy-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 cwd-link-probe	fixture probe (cwd independence)	-	-
 dead-package-code-probe	script probe	//tests/probes:dead_package_code_probe	tools/teeth/script-probe/dead-package-code-probe.patch
 deadlock-goroutine-probe	fixture probe (abort expected)	-	-
-deadlock-poll-probe	concurrency probe (script)	-	-
+deadlock-poll-probe	concurrency probe (script)	//tests/concurrency:deadlock_poll_probe	tools/teeth/concurrency/deadlock-poll-probe.patch
 deadlock-poll-selftest	self-test	//tests/probes:deadlock_poll_selftest	tools/teeth/self-test/deadlock-poll-selftest.patch
 deadlock-probe	fixture probe (abort expected)	-	-
 default-thread-count-test	unit test binary	//tests/concurrency:default_thread_count_test	tools/teeth/unit-test/default-thread-count-test.patch
@@ -108,9 +108,9 @@ escape-probe	fixture probe (golden)	//tests/probes:escape_probe	tools/teeth/fixt
 escape-range-probe	fixture probe (golden)	//tests/probes:escape_range_probe	tools/teeth/fixture-probe-golden/escape-range-probe.patch
 escape-teeth	mutation teeth	-	-
 exit-code-probe	script probe	//tests/probes:exit_code_probe	tools/teeth/script-probe/exit-code-probe.patch
-false-deadlock-probe	concurrency probe (script)	-	-
+false-deadlock-probe	concurrency probe (script)	//tests/concurrency:false_deadlock_probe	tools/teeth/concurrency/false-deadlock-probe.patch
 false-deadlock-selftest	self-test	//tests/probes:false_deadlock_selftest	tools/teeth/self-test/false-deadlock-selftest.patch
-fanin-stress	concurrency stress (C unit)	-	-
+fanin-stress	concurrency stress (C unit)	//tests/concurrency:fanin_stress	tools/teeth/concurrency/fanin-stress.patch
 far-collective-probe	fixture probe (multi-process NNG)	-	-
 far-halo-probe	fixture probe (multi-process NNG)	-	-
 far-jacobi-probe	fixture probe (multi-process NNG)	-	-
@@ -178,7 +178,7 @@ mapkey-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//t
 match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixture-probe-golden/match-probe.patch
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch
 misra-r3-2-probe	analyser/lint	-	-
-mt-scheduler-stress	concurrency stress (C unit)	-	-
+mt-scheduler-stress	concurrency stress (C unit)	//tests/concurrency:mt_scheduler_stress	tools/teeth/concurrency/mt-scheduler-stress.patch
 multivar-reject-probe	fixture probe (example)	//tests/probes:multivar_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 named-return-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:named_return_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 new-probe	fixture probe (golden)	//tests/probes:new_probe	tools/teeth/fixture-probe-golden/new-probe.patch
@@ -197,8 +197,8 @@ opt-differs-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 osargs-probe	fixture probe (golden)	//tests/probes:osargs_probe	tools/teeth/fixture-probe-golden/osargs-probe.patch
 outoftree-probe	fixture probe (generated, out-of-tree)	-	-
 panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:panic_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
-parallel-select-soak-probe	concurrency soak (fixture)	-	-
-parallel-soak-probe	concurrency soak (fixture)	-	-
+parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_select_soak_probe	tools/teeth/concurrency/parallel-select-soak-probe.patch
+parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch
 param-escape-test	unit test binary	//tests/unit/types:param_escape_test	tools/teeth/unit-test/param-escape-test.patch
 pkg-argcheck-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 podman-image-probe	script probe	-	-
@@ -230,7 +230,7 @@ safety-baseline-check	analyser/lint	-	-
 select-probe	fixture probe (golden)	//tests/probes:select_probe	tools/teeth/fixture-probe-golden/select-probe.patch
 selectsend-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:selectsend_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 sim-entry-test	unit test binary	//tests/sim:sim_entry_test	tools/teeth/unit-test/sim-entry-test.patch
-sim-false-deadlock-probe	concurrency probe (deterministic sim)	-	-
+sim-false-deadlock-probe	concurrency probe (deterministic sim)	//tests/sim:sim_false_deadlock_probe	tools/teeth/concurrency/sim-false-deadlock-probe.patch
 sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch
 sim-sched-test	unit test binary	//tests/sim:sim_sched_test	tools/teeth/unit-test/sim-sched-test.patch
 slice-expr-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:slice_expr_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
