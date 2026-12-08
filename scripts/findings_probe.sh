@@ -261,7 +261,7 @@ json.dump(doc, open(out, 'w'))
 	printf 'GNU C23\tr1\ta.c\t\n' >"$W/bad-suppressions.tsv"
 	out_b="$(FINDINGS_BASELINE="$W/empty" FINDINGS_SUPPRESSIONS="$W/bad-suppressions.tsv" \
 		run_check_only "$W/a.sarif" 2>&1)" && rc_b=0 || rc_b=$?
-	if [ "${rc_b:-0}" -ne 0 ] && printf '%s\n' "$out_b" | grep -q "no valid justification"; then
+	if [ "${rc_b:-0}" -ne 0 ] && grep -q "no valid justification" <<<"$out_b"; then
 		echo "    ok: a suppression row with an empty justification is RED"
 	else
 		echo "$SELF: FAIL (an empty-justification suppression row did not go RED): $out_b"
@@ -282,7 +282,7 @@ json.dump(doc, open('$W/c.sarif', 'w'))
 	printf 'GNU C23\tr1\ta.c\t\t\tx\tfp1\n' >"$W/matching.$SIG.tsv"
 	out_c="$(FINDINGS_BASELINE="$W/matching" FINDINGS_SUPPRESSIONS="$W/empty-suppressions.tsv" \
 		run_check_only "$W/c.sarif" 2>&1)" && rc_c=0 || rc_c=$?
-	if [ "${rc_c:-0}" -ne 0 ] && printf '%s\n' "$out_c" | grep -q "SCHEMA INVALID"; then
+	if [ "${rc_c:-0}" -ne 0 ] && grep -q "SCHEMA INVALID" <<<"$out_c"; then
 		echo "    ok: a merged file missing \"version\" fails schema validation, before the gate ever runs"
 	else
 		echo "$SELF: FAIL (a schema-invalid file did not go RED at validation): $out_c"
@@ -309,7 +309,7 @@ json.dump(doc, open('$W/e.sarif', 'w'))
 "
 	out_e="$(FINDINGS_BASELINE="$W/matching" FINDINGS_SUPPRESSIONS="$W/empty-suppressions.tsv" \
 		run_check_only "$W/e.sarif" 2>&1)" && rc_e=0 || rc_e=$?
-	if [ "${rc_e:-0}" -ne 0 ] && printf '%s\n' "$out_e" | grep -q "21 runs, above the limit of 20"; then
+	if [ "${rc_e:-0}" -ne 0 ] && grep -q "21 runs, above the limit of 20" <<<"$out_e"; then
 		echo "    ok: a file with 21 runs is RED at the upload limit check"
 	else
 		echo "$SELF: FAIL (21 runs did not go RED at the limit check): $out_e"
@@ -345,7 +345,7 @@ sys.exit(0 if len(r) == 1 and r[0]['suppressions'] == [{'kind': 'external', 'jus
 	check_h() { check_lanes_stamp "$1" sigA treeA "$W/lg" "$W/lt" "$W/lc"; }
 	# (h) no stamp -> RED, with the contract's own message.
 	out_h="$(check_h "$W/absent.stamp" 2>&1)" && rc_h=0 || rc_h=$?
-	if [ "${rc_h:-0}" -ne 0 ] && printf '%s\n' "$out_h" | grep -q "analyser SARIF is missing or stale; run analyzer-lanes-probe"; then
+	if [ "${rc_h:-0}" -ne 0 ] && grep -q "analyser SARIF is missing or stale; run analyzer-lanes-probe" <<<"$out_h"; then
 		echo "    ok: no lanes stamp is RED"
 	else
 		echo "$SELF: FAIL (a missing stamp did not go RED): $out_h"
@@ -357,8 +357,8 @@ sys.exit(0 if len(r) == 1 and r[0]['suppressions'] == [{'kind': 'external', 'jus
 	out_i="$(check_h "$W/i.stamp" 2>&1)" && rc_i=0 || rc_i=$?
 	out_i2="$(check_h "$W/i2.stamp" 2>&1)" && rc_i2=0 || rc_i2=$?
 	if [ "${rc_i:-0}" -ne 0 ] && [ "${rc_i2:-0}" -ne 0 ] \
-		&& printf '%s\n' "$out_i" | grep -q "an input file differs" \
-		&& printf '%s\n' "$out_i2" | grep -q "the toolchain differs"; then
+		&& grep -q "an input file differs" <<<"$out_i" \
+		&& grep -q "the toolchain differs" <<<"$out_i2"; then
 		echo "    ok: a stamp with a wrong tree or a wrong sig is RED"
 	else
 		echo "$SELF: FAIL (a stale stamp did not go RED for its own reason): tree rc=$rc_i sig rc=$rc_i2 $out_i / $out_i2"

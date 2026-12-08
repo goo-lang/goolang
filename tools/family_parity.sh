@@ -304,7 +304,7 @@ check_gate_bazel_only() {
             return 1
         }
         for i in "${!others[@]}"; do
-            out_line="$(printf '%s\n' "$verdicts" | grep -F -- "${others[$i]} " | tail -n 1)"
+            out_line="$(grep -F -- "${others[$i]} " <<<"$verdicts" | tail -n 1)"
             bv="${out_line##* }"
             [ -n "$out_line" ] || bv=none
             [ "$bv" = green ] || msg="$msg ${other_gates[$i]}(bazel=$bv)"
@@ -490,7 +490,7 @@ STUB
             return
         fi
         for pat in "$@"; do
-            if ! printf '%s\n' "$out" | grep -qE -- "$pat"; then
+            if ! grep -qE -- "$pat" <<<"$out"; then
                 echo "  CASE FAILED: $name: output lacks /$pat/"
                 printf '%s\n' "$out" | sed 's/^/      /'
                 rc=1
