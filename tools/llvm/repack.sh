@@ -164,7 +164,7 @@ MAN
     lst="$(tar -tvf "$f" 2>/dev/null)"
     checks=$((checks + 1))
     if [ -z "$lst" ]; then echo "FAIL  the archive listing is empty"; fails=$((fails + 1))
-    elif printf '%s\n' "$lst" | grep -qE 'bin/skip|libY|big\.h|doc/'; then
+    elif grep -qE 'bin/skip|libY|big\.h|doc/' <<<"$lst"; then
         echo "FAIL  dropped: an unlisted file is in the archive"; printf '%s\n' "$lst" | sed 's/^/      /'; fails=$((fails + 1))
     else echo "PASS  dropped: unlisted files are not in the archive"; fi
     checks=$((checks + 1))

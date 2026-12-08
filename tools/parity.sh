@@ -114,7 +114,7 @@ report() {
         fi
     done <<< "$gates"
 
-    echo "make gates: $(printf '%s\n' "$gates" | grep -c .)"
+    echo "make gates: $(grep -c . <<<"$gates")"
     echo "mapped:     $mapped"
     echo "unmapped:   ${#unmapped[@]}"
 

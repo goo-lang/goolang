@@ -199,7 +199,7 @@ print(sum(len(r.get('results', [])) for r in d.get('runs', [])))
 		pp_errors="$(printf '%s\n' "$check_out" | sed -n 's/^CPPCHECK_CHECK parse_failures=\([0-9]*\) .*/\1/p')"
 		blind="$(printf '%s\n' "$check_out" | sed -n 's/^CPPCHECK_CHECK .* blind_suppressions=\([0-9]*\)$/\1/p')"
 	fi
-	printf '%s\n' "$check_out" | grep -v '^CPPCHECK_CHECK ' || true
+	grep -v '^CPPCHECK_CHECK ' <<<"$check_out" || true
 	echo "CPPCHECK_SUMMARY entries=$entry_count checked=$checked exit=${scan_exit:-none} results=$results wall=$wall parse_failures=${pp_errors:-?} blind_suppressions=${blind:-?}"
 }
 
@@ -209,12 +209,12 @@ print(sum(len(r.get('results', [])) for r in d.get('runs', [])))
 # suppression (list entry or inline comment) hides one.
 cppcheck_lane_verdict() {
 	local summary="$1"
-	printf '%s\n' "$summary" | grep -q ' exit=0 ' || return 1
-	if printf '%s\n' "$summary" | grep -q ' checked=0 '; then
+	grep -q ' exit=0 ' <<<"$summary" || return 1
+	if grep -q ' checked=0 ' <<<"$summary"; then
 		return 1
 	fi
-	printf '%s\n' "$summary" | grep -q ' parse_failures=0 ' || return 1
-	printf '%s\n' "$summary" | grep -qE ' blind_suppressions=0$' || return 1
+	grep -q ' parse_failures=0 ' <<<"$summary" || return 1
+	grep -qE ' blind_suppressions=0$' <<<"$summary" || return 1
 	return 0
 }
 
@@ -399,8 +399,8 @@ PYEOF
 from_data_verdict() { # prints the lines and the verdict; returns 0 or 1
 	local out rc=0 summary
 	out="$(check_lane_data "${ANALYSIS_GCC_SARIF:-}" "${ANALYSIS_TIDY_SARIF:-}" "${ANALYSIS_CPPCHECK_FILES:-}")" || rc=$?
-	printf '%s\n' "$out" | grep -E '^(LANE|DATA_FAIL|CPPCHECK_PARSE_FAILURE|CPPCHECK_BLIND_SUPPRESSION) ' | sed "s/^/$PROBE: /"
-	summary="$(printf '%s\n' "$out" | grep '^CPPCHECK_SUMMARY ' || true)"
+	grep -E '^(LANE|DATA_FAIL|CPPCHECK_PARSE_FAILURE|CPPCHECK_BLIND_SUPPRESSION) ' <<<"$out" | sed "s/^/$PROBE: /"
+	summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$out" || true)"
 	echo "$PROBE: cppcheck lane -- $summary"
 	if [ "$rc" -ne 0 ]; then
 		echo "$PROBE: FAIL (a lane output from Bazel data is missing or wrong; see DATA_FAIL above)"
@@ -410,7 +410,7 @@ from_data_verdict() { # prints the lines and the verdict; returns 0 or 1
 		echo "$PROBE: FAIL (the cppcheck lane verdict is red: $summary)"
 		return 1
 	fi
-	echo "$PROBE: PASS (from Bazel data: $(printf '%s\n' "$out" | grep '^LANE ' | sed 's/^LANE //' | paste -sd ';' -); cppcheck $summary)"
+	echo "$PROBE: PASS (from Bazel data: $(grep '^LANE ' <<<"$out" | sed 's/^LANE //' | paste -sd ';' -); cppcheck $summary)"
 	return 0
 }
 
@@ -821,14 +821,14 @@ EOF
 	fail=0
 
 	gcc_out="$(run_gcc_lane "$W/cc.json" "$W/sarif-gcc" "$W/objs-gcc" 3)"
-	gcc_summary="$(printf '%s\n' "$gcc_out" | grep '^GCC_SUMMARY ')"
-	bug_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE bug.c ')"
-	ctrl_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE ctrl.c ')"
-	broken_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE broken.c ')"
-	a_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE a/same.c ')"
-	b_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE b/same.c ')"
+	gcc_summary="$(grep '^GCC_SUMMARY ' <<<"$gcc_out")"
+	bug_line="$(grep '^GCC_FILE bug.c ' <<<"$gcc_out")"
+	ctrl_line="$(grep '^GCC_FILE ctrl.c ' <<<"$gcc_out")"
+	broken_line="$(grep '^GCC_FILE broken.c ' <<<"$gcc_out")"
+	a_line="$(grep '^GCC_FILE a/same.c ' <<<"$gcc_out")"
+	b_line="$(grep '^GCC_FILE b/same.c ' <<<"$gcc_out")"
 
-	if printf '%s\n' "$bug_line" | grep -q 'rc=0 ' && printf '%s\n' "$bug_line" | grep -q 'count=1 ' && printf '%s\n' "$bug_line" | grep -q 'null-dereference'; then
+	if grep -q 'rc=0 ' <<<"$bug_line" && grep -q 'count=1 ' <<<"$bug_line" && grep -q 'null-dereference' <<<"$bug_line"; then
 		echo "    ok: positive control (null dereference) gives exactly one gcc result, ruleId names it, rc=0"
 		echo "        $bug_line"
 	else
@@ -839,7 +839,7 @@ EOF
 	# I2: rc=0 AND count=0, not just count=0 -- the "no sarif produced"
 	# failure path also prints count=0, with rc=2, so count=0 alone cannot
 	# tell a clean negative control apart from a broken lane.
-	if printf '%s\n' "$ctrl_line" | grep -q 'rc=0 ' && printf '%s\n' "$ctrl_line" | grep -q 'count=0 '; then
+	if grep -q 'rc=0 ' <<<"$ctrl_line" && grep -q 'count=0 ' <<<"$ctrl_line"; then
 		echo "    ok: negative control (empty function) gives rc=0 AND zero gcc results"
 		echo "        $ctrl_line"
 	else
@@ -850,14 +850,14 @@ EOF
 	# I2, continued: a file that cannot compile must be a LANE FAILURE
 	# (non-zero rc, counted in GCC_SUMMARY's fails=), never reported as a
 	# clean "zero results" run -- the two must stay distinguishable.
-	if printf '%s\n' "$broken_line" | grep -qE 'rc=[1-9][0-9]*' && ! printf '%s\n' "$broken_line" | grep -q 'rc=0 '; then
+	if grep -qE 'rc=[1-9][0-9]*' <<<"$broken_line" && ! grep -q 'rc=0 ' <<<"$broken_line"; then
 		echo "    ok: a file that does not compile is reported with a non-zero rc, not as zero results"
 		echo "        $broken_line"
 	else
 		echo "$SELF: FAIL (a broken file did not get a non-zero rc): $broken_line"
 		fail=1
 	fi
-	if printf '%s\n' "$gcc_summary" | grep -qE 'fails=[1-9]'; then
+	if grep -qE 'fails=[1-9]' <<<"$gcc_summary"; then
 		echo "    ok: GCC_SUMMARY counts the broken file as a lane failure"
 		echo "        $gcc_summary"
 	else
@@ -868,14 +868,14 @@ EOF
 	# I1: same basename ("same.c"), two directories -- both must succeed,
 	# and each must carry ITS OWN count (1 for a/, 0 for b/), not a count
 	# borrowed from whichever entry a race let write last.
-	if printf '%s\n' "$a_line" | grep -q 'rc=0 ' && printf '%s\n' "$a_line" | grep -q 'count=1 '; then
+	if grep -q 'rc=0 ' <<<"$a_line" && grep -q 'count=1 ' <<<"$a_line"; then
 		echo "    ok: a/same.c (null deref) gives rc=0, count=1"
 		echo "        $a_line"
 	else
 		echo "$SELF: FAIL (a/same.c did not give rc=0, count=1): $a_line"
 		fail=1
 	fi
-	if printf '%s\n' "$b_line" | grep -q 'rc=0 ' && printf '%s\n' "$b_line" | grep -q 'count=0 '; then
+	if grep -q 'rc=0 ' <<<"$b_line" && grep -q 'count=0 ' <<<"$b_line"; then
 		echo "    ok: b/same.c (empty function) gives rc=0, count=0"
 		echo "        $b_line"
 	else
@@ -905,9 +905,9 @@ EOF
 	fi
 
 	tidy_out="$(run_tidy_lane "$W/cc.json" "$W/tidy" 3 "clang-diagnostic-*,clang-analyzer-*" "$W")"
-	tidy_bug_line="$(printf '%s\n' "$tidy_out" | grep '^TIDY_FILE bug.c ')"
-	tidy_ctrl_line="$(printf '%s\n' "$tidy_out" | grep '^TIDY_FILE ctrl.c ')"
-	if printf '%s\n' "$tidy_bug_line" | grep -qE 'warnings=[1-9][0-9]*'; then
+	tidy_bug_line="$(grep '^TIDY_FILE bug.c ' <<<"$tidy_out")"
+	tidy_ctrl_line="$(grep '^TIDY_FILE ctrl.c ' <<<"$tidy_out")"
+	if grep -qE 'warnings=[1-9][0-9]*' <<<"$tidy_bug_line"; then
 		echo "    ok: clang-tidy lane finds at least one warning on the same positive control"
 		echo "        $tidy_bug_line"
 	else
@@ -916,7 +916,7 @@ EOF
 	fi
 	# M3: clang-tidy's own negative control -- the empty function must give
 	# zero warnings, not merely "gcc found zero" carried over by assumption.
-	if printf '%s\n' "$tidy_ctrl_line" | grep -q 'warnings=0'; then
+	if grep -q 'warnings=0' <<<"$tidy_ctrl_line"; then
 		echo "    ok: clang-tidy lane gives zero warnings on the empty-function negative control"
 		echo "        $tidy_ctrl_line"
 	else
@@ -930,7 +930,7 @@ EOF
 	# exactly one visible declaration" -- among cppcheck's own findings
 	# (nullPointer, constVariablePointer). One fixture, three lanes.
 	cppcheck_out="$(run_cppcheck_lane "$W/cc.json" "$W/sarif-cppcheck" 3 "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-	cppcheck_summary="$(printf '%s\n' "$cppcheck_out" | grep '^CPPCHECK_SUMMARY ')"
+	cppcheck_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$cppcheck_out")"
 	bug_misra_hit="$(python3 -c "
 import json
 d = json.load(open('$W/sarif-cppcheck/cppcheck.sarif'))
@@ -942,7 +942,7 @@ for run in d.get('runs', []):
             if uri.endswith('/bug.c') and rid.startswith('misra-c2012-'):
                 print(rid)
 " 2>/dev/null | head -1)"
-	if [ -n "$bug_misra_hit" ] && printf '%s\n' "$cppcheck_summary" | grep -qE 'exit=0 '; then
+	if [ -n "$bug_misra_hit" ] && grep -qE 'exit=0 ' <<<"$cppcheck_summary"; then
 		echo "    ok: cppcheck lane finds a MISRA violation ($bug_misra_hit) on the same positive control"
 		echo "        $cppcheck_summary"
 	else
@@ -960,13 +960,13 @@ for run in d.get('runs', []):
 ]
 EOF
 	clean_out="$(run_cppcheck_lane "$W/cc-clean.json" "$W/sarif-cppcheck-clean" 1 "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-	clean_summary="$(printf '%s\n' "$clean_out" | grep '^CPPCHECK_SUMMARY ')"
+	clean_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$clean_out")"
 	if cppcheck_lane_verdict "$clean_summary"; then
 		echo "    ok: the cppcheck verdict is GREEN on bug.c and ctrl.c, which have no parse failure"
 		echo "        $clean_summary"
 	else
 		echo "$SELF: FAIL (the cppcheck verdict is RED on fixtures with no parse failure): $clean_summary"
-		printf '%s\n' "$clean_out" | grep -v '^CPPCHECK_SUMMARY ' || true
+		grep -v '^CPPCHECK_SUMMARY ' <<<"$clean_out" || true
 		fail=1
 	fi
 
@@ -974,10 +974,10 @@ EOF
 	# fixture set holds broken.c, which does not parse, so its run above must
 	# be RED and must name broken.c. cppcheck 2.13 reports it as internalAstError, 2.22 as syntaxError.
 	if ! cppcheck_lane_verdict "$cppcheck_summary" \
-		&& printf '%s\n' "$cppcheck_summary" | grep -q ' exit=0 ' \
-		&& printf '%s\n' "$cppcheck_out" | grep -qE '^CPPCHECK_PARSE_FAILURE [^ ]*broken\.c:[0-9]+ (syntaxError|internalAstError) '; then
+		&& grep -q ' exit=0 ' <<<"$cppcheck_summary" \
+		&& grep -qE '^CPPCHECK_PARSE_FAILURE [^ ]*broken\.c:[0-9]+ (syntaxError|internalAstError) ' <<<"$cppcheck_out"; then
 		echo "    ok: a unit with a syntaxError is RED, although cppcheck exits 0"
-		printf '%s\n' "$cppcheck_out" | grep '^CPPCHECK_PARSE_FAILURE ' | sed 's/^/        /'
+		grep '^CPPCHECK_PARSE_FAILURE ' <<<"$cppcheck_out" | sed 's/^/        /'
 	else
 		echo "$SELF: FAIL (a syntaxError result did not make the cppcheck lane RED): $cppcheck_summary"
 		fail=1
@@ -1004,11 +1004,11 @@ EOF
 ]
 EOF
 	pp_out="$(run_cppcheck_lane "$W/cc-pp.json" "$W/sarif-cppcheck-pp" 1 "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-	pp_summary="$(printf '%s\n' "$pp_out" | grep '^CPPCHECK_SUMMARY ')"
+	pp_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$pp_out")"
 	if ! cppcheck_lane_verdict "$pp_summary" \
-		&& printf '%s\n' "$pp_summary" | grep -q ' exit=0 ' \
-		&& printf '%s\n' "$pp_summary" | grep -qE ' checked=[1-9]' \
-		&& printf '%s\n' "$pp_summary" | grep -q ' parse_failures=1 '; then
+		&& grep -q ' exit=0 ' <<<"$pp_summary" \
+		&& grep -qE ' checked=[1-9]' <<<"$pp_summary" \
+		&& grep -q ' parse_failures=1 ' <<<"$pp_summary"; then
 		echo "    ok: a unit that stops at an #error is RED, although cppcheck exits 0 and prints 'Checking' for it"
 		echo "        $pp_summary"
 	else
@@ -1025,10 +1025,10 @@ EOF
 		cp "$MISRA_SUPPRESSIONS" "$W/blind-suppressions.txt"
 		printf '%s\n' "$blind_entry" >>"$W/blind-suppressions.txt"
 		blind_out="$(run_cppcheck_lane "$W/cc-pp.json" "$W/sarif-cppcheck-blind" 1 "$MISRA_JSON" "$W/blind-suppressions.txt")"
-		blind_summary="$(printf '%s\n' "$blind_out" | grep '^CPPCHECK_SUMMARY ')"
+		blind_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$blind_out")"
 		if ! cppcheck_lane_verdict "$blind_summary" \
-			&& printf '%s\n' "$blind_summary" | grep -q ' parse_failures=0 ' \
-			&& printf '%s\n' "$blind_summary" | grep -qE ' blind_suppressions=1$'; then
+			&& grep -q ' parse_failures=0 ' <<<"$blind_summary" \
+			&& grep -qE ' blind_suppressions=1$' <<<"$blind_summary"; then
 			echo "    ok: a list entry '$blind_entry' that hides an #error is RED, although the hidden unit reports nothing"
 			echo "        $blind_summary"
 		else
@@ -1051,16 +1051,16 @@ EOF
 ]
 EOF
 	inl_out="$(run_cppcheck_lane "$W/cc-inl.json" "$W/sarif-cppcheck-inl" 1 "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-	inl_summary="$(printf '%s\n' "$inl_out" | grep '^CPPCHECK_SUMMARY ')"
+	inl_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$inl_out")"
 	if ! cppcheck_lane_verdict "$inl_summary" \
-		&& printf '%s\n' "$inl_summary" | grep -q ' parse_failures=0 ' \
-		&& printf '%s\n' "$inl_summary" | grep -qE ' blind_suppressions=1$' \
-		&& printf '%s\n' "$inl_out" | grep -q '^CPPCHECK_BLIND_SUPPRESSION .*stop\.h:1 '; then
+		&& grep -q ' parse_failures=0 ' <<<"$inl_summary" \
+		&& grep -qE ' blind_suppressions=1$' <<<"$inl_summary" \
+		&& grep -q '^CPPCHECK_BLIND_SUPPRESSION .*stop\.h:1 ' <<<"$inl_out"; then
 		echo "    ok: an inline cppcheck-suppress comment that hides an #error is RED"
 		echo "        $inl_summary"
 	else
 		echo "$SELF: FAIL (an inline suppression of an #error did not make the cppcheck lane RED): $inl_summary"
-		printf '%s\n' "$inl_out" | grep -v '^CPPCHECK_SUMMARY ' || true
+		grep -v '^CPPCHECK_SUMMARY ' <<<"$inl_out" || true
 		fail=1
 	fi
 
@@ -1068,7 +1068,7 @@ EOF
 	# reported as known exceptions, never as blind entries, and nothing else
 	# in the real list may count as blind ($clean_summary above already
 	# requires blind_suppressions=0).
-	known_n="$(printf '%s\n' "$clean_out" | grep -c '^CPPCHECK_KNOWN_EXCEPTION ' || true)"
+	known_n="$(grep -c '^CPPCHECK_KNOWN_EXCEPTION ' <<<"$clean_out" || true)"
 	if [ "$known_n" = "3" ]; then
 		echo "    ok: the three Bison all-ID entries are reported as known exceptions"
 	else
@@ -1095,7 +1095,7 @@ if [ "${1:-}" = "--cppcheck-lane" ]; then
 	fi
 	lane_out="$(run_cppcheck_lane "$2" "$3" "$4" "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
 	printf '%s\n' "$lane_out"
-	lane_summary="$(printf '%s\n' "$lane_out" | grep '^CPPCHECK_SUMMARY ')"
+	lane_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$lane_out")"
 	if ! cppcheck_lane_verdict "$lane_summary"; then
 		echo "$PROBE --cppcheck-lane: FAIL ($2: $lane_summary)" >&2
 		exit 1
@@ -1143,13 +1143,13 @@ mkdir -p "$SARIF_CPPCHECK_DIR"
 # script's header). $CLANG_TIDY_CHECKS is always passed as the fallback;
 # it is only actually used for a file whose own walk finds nothing.
 gcc_out="$(run_gcc_lane "$COMPILE_COMMANDS_OUT" "$SARIF_GCC_DIR" "$gcc_objs_dir" "$JOBS")"
-gcc_summary="$(printf '%s\n' "$gcc_out" | grep '^GCC_SUMMARY ')"
+gcc_summary="$(grep '^GCC_SUMMARY ' <<<"$gcc_out")"
 gcc_fails="$(printf '%s\n' "$gcc_summary" | sed -n 's/.*fails=\([0-9]*\).*/\1/p')"
 gcc_results="$(printf '%s\n' "$gcc_summary" | sed -n 's/.*results=\([0-9]*\).*/\1/p')"
 gcc_wall="$(printf '%s\n' "$gcc_summary" | sed -n 's/.*wall=\([0-9.]*\).*/\1/p')"
 
 tidy_out="$(run_tidy_lane "$COMPILE_COMMANDS_OUT" "$SARIF_TIDY_DIR" "$JOBS" "$CLANG_TIDY_CHECKS" "$REPO_ROOT")"
-tidy_summary="$(printf '%s\n' "$tidy_out" | grep '^TIDY_SUMMARY ')"
+tidy_summary="$(grep '^TIDY_SUMMARY ' <<<"$tidy_out")"
 tidy_fails="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*fails=\([0-9]*\).*/\1/p')"
 tidy_warnings="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*warnings=\([0-9]*\).*/\1/p')"
 tidy_wall="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*wall=\([0-9.]*\).*/\1/p')"
@@ -1157,7 +1157,7 @@ tidy_export_fixes="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*export_fixes=\(
 tidy_config_found="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*config_found=\([0-9]\).*/\1/p')"
 
 cppcheck_out="$(run_cppcheck_lane "$COMPILE_COMMANDS_OUT" "$SARIF_CPPCHECK_DIR" "$CPPCHECK_JOBS" "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-cppcheck_summary="$(printf '%s\n' "$cppcheck_out" | grep '^CPPCHECK_SUMMARY ')"
+cppcheck_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$cppcheck_out")"
 cppcheck_checked="$(printf '%s\n' "$cppcheck_summary" | sed -n 's/.*checked=\([0-9]*\).*/\1/p')"
 cppcheck_exit="$(printf '%s\n' "$cppcheck_summary" | sed -n 's/.*exit=\([a-z0-9]*\).*/\1/p')"
 cppcheck_results="$(printf '%s\n' "$cppcheck_summary" | sed -n 's/.*results=\([0-9]*\).*/\1/p')"
@@ -1178,7 +1178,7 @@ cppcheck_wall="$(printf '%s\n' "$cppcheck_summary" | sed -n 's/.*wall=\([0-9.]*\
 cppcheck_fails=0
 if ! cppcheck_lane_verdict "$cppcheck_summary"; then
 	cppcheck_fails=1
-	printf '%s\n' "$cppcheck_out" | grep -E '^CPPCHECK_(PARSE_FAILURE|BLIND_SUPPRESSION) ' >&2 || true
+	grep -E '^CPPCHECK_(PARSE_FAILURE|BLIND_SUPPRESSION) ' >&2 <<<"$cppcheck_out" || true
 fi
 
 echo "$PROBE: capture $COMPILE_COMMANDS_OUT, $entry_count entries"

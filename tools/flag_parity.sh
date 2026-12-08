@@ -261,7 +261,7 @@ self_test() {
         local got out; out="$(pyrun compare "$d/$3" "$d/$4" "$d/$5" 2>&1)"; got=$?
         if [ "$got" -ne "$2" ]; then
             echo "self-test FAIL: $1 (want $2, got $got)"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1
-        elif [ -n "${6:-}" ] && ! printf '%s\n' "$out" | grep -qF -- "$6"; then
+        elif [ -n "${6:-}" ] && ! grep -qF -- "$6" <<<"$out"; then
             echo "self-test FAIL: $1 (output lacks '$6')"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1
         fi
     }
@@ -286,7 +286,7 @@ self_test() {
         local out got; out="$(printf '%s\n' "$5" | pyrun make "$2" 2>&1)"; got=$?
         if [ "$got" -ne "$3" ]; then
             echo "self-test FAIL: $1 (want rc $3, got $got)"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1
-        elif [ "$3" -eq 0 ] && [ "$(printf '%s' "$out" | grep -c .)" -ne "$4" ]; then
+        elif [ "$3" -eq 0 ] && [ "$(grep -c . <<<"$out")" -ne "$4" ]; then
             echo "self-test FAIL: $1 (want $4 pairs)"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1
         fi
     }

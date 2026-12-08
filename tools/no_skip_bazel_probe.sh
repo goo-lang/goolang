@@ -103,7 +103,7 @@ check_targets() {
             echo "  $t: FAIL (bazel exited $rc, not 3: a crash is not a verdict)"
             printf '%s\n' "$out" | tail -5 | sed 's/^/      /'
             bad=$((bad + 1))
-        elif ! printf '%s\n' "$out" | grep 'FAIL' | grep -q 'GOO_PROBE_NO_SKIP'; then
+        elif ! grep 'FAIL' <<<"$out" | grep -q 'GOO_PROBE_NO_SKIP'; then
             echo "  $t: FAIL (test failed without $TOOL, but no FAIL line names GOO_PROBE_NO_SKIP)"
             printf '%s\n' "$out" | tail -5 | sed 's/^/      /'
             bad=$((bad + 1))
@@ -149,7 +149,7 @@ STUB
         # shellcheck disable=SC2086
         out="$(MODE="$mode" check_targets "$S/bazel" "$S/w" $targets 2>&1)"
         status=$?
-        if [ "$status" -ne "$want" ] || ! printf '%s\n' "$out" | grep -qE -- "$pat"; then
+        if [ "$status" -ne "$want" ] || ! grep -qE -- "$pat" <<<"$out"; then
             echo "  CASE FAILED: $name (exit $status, wanted $want, pattern /$pat/)"
             printf '%s\n' "$out" | sed 's/^/      /'
             rc=1
