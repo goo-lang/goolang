@@ -96,7 +96,7 @@ embed-dup-reject-probe	fixture probe (generated source: reject/abort/behaviour)	
 embed-enum-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_enum_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-iface-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 embed-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-emit-llvm-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+emit-llvm-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:emit_llvm_probe	tools/teeth/fixture-probe-generated-source/emit-llvm-probe.patch
 enum-probe	fixture probe (golden)	//tests/probes:enum_probe	tools/teeth/fixture-probe-golden/enum-probe.patch
 error-arity-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:error_arity_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 erru-abi-probe	fixture probe (golden)	//tests/probes:erru_abi_probe	tools/teeth/fixture-probe-golden/erru-abi-probe.patch
@@ -143,7 +143,7 @@ goo-check-probe	script probe (C unit-harness)	//tests/probes:goo_check_probe	too
 goo-test-probe	script probe	//tests/probes:goo_test_probe	tools/teeth/script-probe/goo-test-probe.patch
 goo-testcase-probe	script probe (C unit-harness)	//tests/probes:goo_testcase_probe	tools/teeth/script-probe/goo-testcase-probe.patch
 goostd-resolver-probe	unit test (C)	//tests/package:resolver_probe	tools/teeth/unit-test/goostd-resolver-probe.patch
-gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:gpu_kernel_reject_probe	tools/teeth/fixture-probe-generated-source/gpu-kernel-reject-probe.patch
 guard-probe	fixture probe (golden)	//tests/probes:guard_probe	tools/teeth/fixture-probe-golden/guard-probe.patch
 hexesc-probe	fixture probe (golden)	//tests/probes:hexesc_probe	tools/teeth/fixture-probe-golden/hexesc-probe.patch
 hexesc-reject-probe	fixture probe (bespoke)	-	-
@@ -162,11 +162,11 @@ lane-count-probe	analyser/lint	-	-
 lanes-kernel-ir-pin	IR-pin probe	-	-
 lanes-monomorphize-ir-pin	IR-pin probe	-	-
 lexer-keyword-probe	script probe	//tests/probes:lexer_keyword_probe	tools/teeth/script-probe/lexer-keyword-probe.patch
-link-cleanup-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+link-cleanup-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:link_cleanup_probe	tools/teeth/fixture-probe-generated-source/link-cleanup-probe.patch
 link-flags-probe	script probe	//tests/probes:link_flags_probe	tools/teeth/script-probe/link-flags-probe.patch
 link-flags-selftest	self-test	//tests/probes:link_flags_selftest	tools/teeth/self-test/link-flags-selftest.patch
-link-libs-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-link-spaces-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+link-libs-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:link_libs_probe	tools/teeth/fixture-probe-generated-source/link-libs-probe.patch
+link-spaces-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:link_spaces_probe	tools/teeth/fixture-probe-generated-source/link-spaces-probe.patch
 llvm-repack-selftest	self-test	//tests/probes:llvm_repack_selftest	tools/teeth/self-test/llvm-repack-selftest.patch
 local-escape-test	unit test binary	//tests/unit/types:local_escape_test	tools/teeth/unit-test/local-escape-test.patch
 loopcapture-reject-probe	fixture probe (example)	//tests/probes:loopcapture_reject_probe	tools/teeth/fixture-probe-example/reject.sh
@@ -194,7 +194,7 @@ nullable-nilcmp-probe	fixture probe (golden)	//tests/probes:nullable_nilcmp_prob
 nullable-width-probe	fixture probe (golden)	//tests/probes:nullable_width_probe	tools/teeth/fixture-probe-golden/nullable-width-probe.patch
 obj-header-test	unit test binary	//tests/unit/runtime:obj_header_test	tools/teeth/unit-test/obj-header-test.patch
 obj-header-tsan	sanitizer probe	-	-
-opt-differs-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+opt-differs-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:opt_differs_probe	tools/teeth/fixture-probe-generated-source/opt-differs-probe.patch
 osargs-probe	fixture probe (golden)	//tests/probes:osargs_probe	tools/teeth/fixture-probe-golden/osargs-probe.patch
 outoftree-probe	fixture probe (generated, out-of-tree)	-	-
 panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:panic_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
@@ -223,7 +223,7 @@ repro-build-probe	script probe	-	-
 return-mismatch-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_mismatch_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_type_erru_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 rtti-assert-panic-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:rtti_assert_panic_probe	tools/teeth/fixture-probe-generated-source/rtti-assert-panic-probe.patch
-run-exit-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+run-exit-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:run_exit_probe	tools/teeth/fixture-probe-generated-source/run-exit-probe.patch
 run-fixture-test-selftest	self-test	-	-
 runtime-seam-probe	analyser/lint	//tests/probes:runtime_seam_probe	tools/teeth/analyser/runtime-seam-probe.patch
 runtime-seam-selftest	self-test	//tests/probes:runtime_seam_selftest	tools/teeth/self-test/runtime-seam-selftest.patch
@@ -255,7 +255,7 @@ strindex-reject-probe	fixture probe (generated source: reject/abort/behaviour)	/
 string-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:string_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 string-literal-header-probe	script probe	//tests/probes:string_literal_header_probe	tools/teeth/script-probe/string-literal-header-probe.patch
 struct-map-key-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-subcommand-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+subcommand-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:subcommand_probe	tools/teeth/fixture-probe-generated-source/subcommand-probe.patch
 superset-probe	whole-corpus run	//tests/probes:superset_probe	tools/teeth/whole-corpus-run/superset-probe.patch
 superset-selftest	self-test	//tests/probes:superset_selftest	tools/teeth/self-test/superset-selftest.patch
 switch-probe	fixture probe (golden)	//tests/probes:switch_probe	tools/teeth/fixture-probe-golden/switch-probe.patch
