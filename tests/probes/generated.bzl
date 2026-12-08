@@ -11,7 +11,7 @@ load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """26 probes generated from the Makefile."""
+    """19 probes generated from the Makefile."""
     goo_reject_probe(
         name = "composite_literal_reject_probe__clr_map_val",
         src = "//tests/probes/src:composite-literal-reject-probe/clr_map_val.goo",
@@ -35,31 +35,6 @@ def generated_probes():
         src = "//tests/probes/src:const-array-bounds-probe/cabp_expr.goo",
         exit_code = 2,
         stderr_contains = "length 5",
-    )
-    goo_reject_probe(
-        name = "const_index_reject_probe__cir_neg",
-        src = "//tests/probes/src:const-index-reject-probe/cir_neg.goo",
-        stderr_contains = "must not be negative",
-    )
-    goo_fixture(
-        name = "const_index_reject_probe__cir_ok",
-        src = "//tests/probes/src:const-index-reject-probe/cir_ok.goo",
-        accept = True,
-    )
-    goo_reject_probe(
-        name = "const_index_reject_probe__cir_oob",
-        src = "//tests/probes/src:const-index-reject-probe/cir_oob.goo",
-        stderr_contains = "out of bounds",
-    )
-    goo_reject_probe(
-        name = "copy_reject_probe__copy_elemmismatch",
-        src = "//tests/probes/src:copy-reject-probe/copy_elemmismatch.goo",
-        stderr_contains = "copy: cannot copy []string into []int64",
-    )
-    goo_reject_probe(
-        name = "copy_reject_probe__copy_stringdst",
-        src = "//tests/probes/src:copy-reject-probe/copy_stringdst.goo",
-        stderr_contains = "copy: destination must be a slice",
     )
     goo_reject_probe(
         name = "embed_ambiguous_reject_probe__embed_ambig_reject",
@@ -116,12 +91,6 @@ def generated_probes():
         stderr_contains = "conflicting types",
         stderr_ignorecase = True,
     )
-    goo_expect_probe(
-        name = "iface_recv_kind_rtti_probe__recvkind_rtti_abort",
-        src = "//tests/probes/src:iface-recv-kind-rtti-probe/recvkind_rtti_abort.goo",
-        exit_code = 2,
-        stderr_contains = "is not Counter",
-    )
     goo_reject_probe(
         name = "pkg_argcheck_probe__pac_arity",
         src = "//tests/probes/src:pkg-argcheck-probe/pac_arity.goo",
@@ -133,11 +102,6 @@ def generated_probes():
         src = "//tests/probes/src:pkg-argcheck-probe/pac_width.goo",
         stderr_contains = "cannot use int32 as int64",
         stderr_ignorecase = True,
-    )
-    goo_expect_probe(
-        name = "rtti_assert_panic_probe__rtti_panic",
-        src = "//tests/probes/src:rtti-assert-panic-probe/rtti_panic.goo",
-        exit_code = 2,
     )
     goo_reject_probe(
         name = "spread_reject_probe__spread_missingfixed",
@@ -153,31 +117,4 @@ def generated_probes():
         name = "struct_map_key_reject_probe__struct_mapkey_array",
         src = "//tests/probes/src:struct-map-key-reject-probe/struct_mapkey_array.goo",
         stderr_contains = "not yet supported in v1",
-    )
-    native.test_suite(
-        name = "const_index_reject_probe",
-        tests = [
-            ":const_index_reject_probe__cir_neg",
-            ":const_index_reject_probe__cir_ok",
-            ":const_index_reject_probe__cir_oob",
-        ],
-    )
-    native.test_suite(
-        name = "copy_reject_probe",
-        tests = [
-            ":copy_reject_probe__copy_elemmismatch",
-            ":copy_reject_probe__copy_stringdst",
-        ],
-    )
-    native.test_suite(
-        name = "iface_recv_kind_rtti_probe",
-        tests = [
-            ":iface_recv_kind_rtti_probe__recvkind_rtti_abort",
-        ],
-    )
-    native.test_suite(
-        name = "rtti_assert_panic_probe",
-        tests = [
-            ":rtti_assert_panic_probe__rtti_panic",
-        ],
     )

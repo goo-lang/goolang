@@ -11,9 +11,7 @@ comptime-generic-compose-ir-pin
 comptime-value-reject-matrix
 comptime-value-reject-probe
 const-array-bounds-probe
-const-index-reject-probe
 conv-reject-probe
-copy-reject-probe
 cwd-link-probe
 deadlock-goroutine-probe
 deadlock-probe
@@ -40,7 +38,6 @@ hexesc-reject-probe
 if-init-scope-reject-probe
 iface-map-key-uncomparable-probe
 iface-parse-probe
-iface-recv-kind-rtti-probe
 lane-count-probe
 lanes-kernel-ir-pin
 lanes-monomorphize-ir-pin
@@ -59,7 +56,6 @@ readline-probe
 reldir-import-probe
 release-decision-teeth
 repro-build-probe
-rtti-assert-panic-probe
 run-exit-probe
 run-fixture-test-selftest
 source-drift-probe

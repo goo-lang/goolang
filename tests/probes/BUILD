@@ -2935,6 +2935,102 @@ test_suite(
     ],
 )
 
+# Go rejects a CONSTANT out-of-bounds (or negative) array index at COMPILE time.
+# This probe pins that: arr[5] on a [3]int, a const-identifier OOB, and arr[-1]
+# must all be compile errors (the runtime bounds check covers variable indices).
+goo_reject_probe(
+    name = "const_index_reject_probe__cir_neg",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_neg.goo",
+    stderr_contains = "must not be negative",
+)
+goo_fixture(
+    name = "const_index_reject_probe__cir_ok",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_ok.goo",
+    accept = True,
+)
+goo_reject_probe(
+    name = "const_index_reject_probe__cir_oob",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_oob.goo",
+    stderr_contains = "out of bounds",
+)
+test_suite(
+    name = "const_index_reject_probe",
+    tests = [
+        ":const_index_reject_probe__cir_neg",
+        ":const_index_reject_probe__cir_ok",
+        ":const_index_reject_probe__cir_oob",
+    ],
+)
+
+# Task 4 (copy builtin): two distinct reject shapes, each with its own
+# diagnostic (expression_checker.c's copy() arm) — an element-type mismatch
+# ([]string source into a []int destination, neither identical-elem nor the
+# byte/string special case) and a non-slice destination (a string passed as
+# dst, which Go also rejects: only src may be a string).
+goo_reject_probe(
+    name = "copy_reject_probe__copy_elemmismatch",
+    src = "//tests/probes/fixtures:copy-reject-probe/copy_elemmismatch.goo",
+    stderr_contains = "copy: cannot copy []string into []int64",
+)
+goo_reject_probe(
+    name = "copy_reject_probe__copy_stringdst",
+    src = "//tests/probes/fixtures:copy-reject-probe/copy_stringdst.goo",
+    stderr_contains = "copy: destination must be a slice",
+)
+test_suite(
+    name = "copy_reject_probe",
+    tests = [
+        ":copy_reject_probe__copy_elemmismatch",
+        ":copy_reject_probe__copy_stringdst",
+    ],
+)
+
+# Receiver-kind soundness, RTTI sweep (arc 18): iface-recv-kind-probe (Bazel)
+# covers the checker-level gate (type_interface_satisfied) at a direct
+# variable declaration — a statically-known concrete type boxed into a
+# statically-known interface. It does NOT reach the closed-world RTTI path
+# (codegen_interface_target_match, interface_codegen.c) that backs `x.(I)` /
+# `case I:` when the OPERAND's static type is a wider interface
+# (`interface{}`) and the target `I` is itself an interface — that path
+# enumerates known implementers at compile time and matches by runtime
+# descriptor identity, entirely independent of type_interface_satisfied's
+# direct-assignment gate. Before this fixture existed, that RTTI path built
+# a value-form vtable for T unconditionally whenever *T (the superset)
+# satisfied I, so a value-boxed `T{...}` wrongly matched `x.(I)` even when
+# I's method has a pointer receiver — this probe pins the single-result
+# panic; examples/iface_target_recvkind_probe.goo (test-golden) pins the
+# comma-ok and type-switch shapes plus the pointer-boxed over-reject guard.
+goo_expect_probe(
+    name = "iface_recv_kind_rtti_probe__recvkind_rtti_abort",
+    src = "//tests/probes/fixtures:iface-recv-kind-rtti-probe/recvkind_rtti_abort.goo",
+    exit_code = 2,
+    stderr_contains = "is not Counter",
+)
+test_suite(
+    name = "iface_recv_kind_rtti_probe",
+    tests = [
+        ":iface_recv_kind_rtti_probe__recvkind_rtti_abort",
+    ],
+)
+
+# RTTI concrete-type-switch plan, Task 1: a failed `x.(T)` assert on the
+# empty interface (no comma-ok to absorb the miss) must still panic cleanly
+# now that the empty-interface guard is lifted — mirrors typeassert-abort-probe
+# but with an `interface{}` operand instead of a method-bearing interface.
+# exit 2 is Go-conformant per Task 6 (GOO_PANIC_ABORT=1 restores the old
+# abort()/134 for debugging).
+goo_expect_probe(
+    name = "rtti_assert_panic_probe__rtti_panic",
+    src = "//tests/probes/fixtures:rtti-assert-panic-probe/rtti_panic.goo",
+    exit_code = 2,
+)
+test_suite(
+    name = "rtti_assert_panic_probe",
+    tests = [
+        ":rtti_assert_panic_probe__rtti_panic",
+    ],
+)
+
 
 # ---------------------------------------------------------------------------
 # The script-probe family (Task 9, family 3). The script is the assertion, so
