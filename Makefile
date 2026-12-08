@@ -252,8 +252,8 @@ TEST_RUNNER = $(BINDIR)/test_runner
 # post-v1 list). lsp_enhanced.c moved to attic/src/ide/ (see attic/README.md).
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arc-daemon-blocks-probe arena-rss-probe dead-package-code-probe alloc-doors-probe string-literal-header-probe lexer-legacy
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arena-rss-probe dead-package-code-probe alloc-doors-probe goo-assert-probe assert-corpus string-literal-header-probe
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arc-daemon-blocks-probe arena-rss-probe alloc-doors-probe lexer-legacy
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arena-rss-probe alloc-doors-probe goo-assert-probe assert-corpus
 
 all: lexer
 
@@ -899,15 +899,6 @@ link-libs-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ -e build/link_libs_bogus.out.o ]; then echo "link-libs-probe: FAIL (failed link left stray .o behind)"; exit 1; fi; \
 	  echo "link-libs-probe: PASS (positive + negative)"
 
-# --linker/--link-flag passthrough. Sibling of link-libs-probe above, and the
-# same shape: a positive case plus a value that MUST break the link, because a
-# discarded flag still satisfies "the build works". Kept as a script, not an
-# inline recipe, because Bazel phase 4 consumes a script directly (task 14,
-# one sh_test each) and is extracting printf recipes, not adding them.
-.PHONY: link-flags-probe
-link-flags-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/link_flags_probe.sh
-
 # Wired into VERIFY_ALL_DEPS, unlike some siblings. probe-teeth-probe checks
 # only that a --self-test EXISTS; running it is a separate claim, and
 # repro_build_probe.sh --self-test was found unable to execute on CI at all
@@ -989,10 +980,6 @@ emit-llvm-probe: $(COMPILER) $(RUNTIME_LIB)
 workflow-targets-probe:
 	@bash scripts/workflow_targets_probe.sh
 .PHONY: workflow-targets-probe
-
-lexer-keyword-probe: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/lexer_keyword_probe.sh
-.PHONY: lexer-keyword-probe
 
 gpu-kernel-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
@@ -1122,31 +1109,6 @@ const-array-bounds-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -ne 2 ]; then echo "const-array-bounds-probe: FAIL (OOB write against expr-sized [2+3]int expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
 	  if ! grep -q "length 5" build/cabp_expr.err; then echo "const-array-bounds-probe: FAIL (expr length not resolved to 5)"; cat build/cabp_expr.err; exit 1; fi
 	@echo "const-array-bounds-probe: PASS"
-
-# ADR 0001: nil-deref checks — every unguarded nil SIGSEGV is now a
-# diagnosable Go-parity panic (exit 2, canonical message); legal typed-nil
-# dispatch stays legal.
-nil-deref-probe: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/nil_deref_probe.sh
-	@echo "nil-deref-probe: PASS"
-.PHONY: nil-deref-probe
-
-# `goo test`: discovery of TestXxx in _test files, _testmain.goo synthesis, the
-# Go-shaped output format, and the exit status. Two packages — one all-passing,
-# one with a failure and a t.Fatal — because a passing run prints only `ok`,
-# which pins almost nothing on its own. The script normalizes durations before
-# diffing and reads exit codes directly, never through a pipe.
-goo-test-probe: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/goo_test_probe.sh
-.PHONY: goo-test-probe
-
-# The compiler diagnostic format: header grammar, snippet line, caret column,
-# and paste-ready (or absent) help lines, over the fixtures in
-# tests/diag_format. The self-test feeds the checker mutated
-# stderr and bad help fixtures and needs each refused for its own reason.
-diag-format-probe: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/diag_format_probe.sh
-.PHONY: diag-format-probe
 
 
 # Comptime-value params: a runtime value to a comptime parameter is a clean
@@ -2117,12 +2079,7 @@ VERIFY_ALL_DEPS := \
     diagnostics-drift-probe \
     vendor-drift-probe \
     fpga-equiv-probe \
-    goo-check-probe \
-    goo-testcase-probe \
-    release-package-probe \
     v2-bootstrap-pilot \
-    exit-code-probe \
-    link-flags-probe \
     conv-reject-probe \
     charlit-reject-probe \
     hexesc-reject-probe \
@@ -2154,7 +2111,6 @@ VERIFY_ALL_DEPS := \
     emit-llvm-probe \
     subcommand-probe \
     gpu-kernel-reject-probe \
-    lexer-keyword-probe \
     workflow-targets-probe \
     blank-lines-probe \
     comment-lines-probe \
@@ -2187,7 +2143,6 @@ VERIFY_ALL_DEPS := \
     obj-header-tsan \
     arc-daemon-blocks-probe \
     arena-rss-probe \
-    dead-package-code-probe \
     alloc-doors-probe \
     goo-assert-probe \
     assertion-density-probe \
@@ -2197,7 +2152,6 @@ VERIFY_ALL_DEPS := \
     runtime-seam-probe \
     spin-bootstrap-probe \
     spin-deadlock-model-probe \
-    string-literal-header-probe \
     spmd-bench-probe \
     stencil-race-runbook-probe \
     stencil-parallel-probe \
@@ -2211,11 +2165,7 @@ VERIFY_ALL_DEPS := \
     far-stencil-r2-probe \
     far-collective-probe \
     far-jacobi-probe \
-    nil-deref-probe \
-    goo-test-probe \
-    diag-format-probe \
     proof-cache-shell-probe \
-    archive-determinism-probe \
     no-skip-probe \
     flag-parity-probe \
     flip-probe \
@@ -2225,7 +2175,6 @@ VERIFY_ALL_DEPS := \
     findings-probe-selftest \
     symlink-escape-lint \
     verify-core-split-probe \
-    fixture-determinism-probe \
     run-fixture-test-selftest \
     lane-count-probe \
     podman-image-probe
@@ -2268,8 +2217,9 @@ VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
 # that tested nothing reads as green. GOO_PROBE_NO_SKIP=1 is the convention
 # every skipping gate honours (scripts/arc_reassign_probe.sh). A target-specific
 # variable reaches the prerequisites, so each gate under these three targets
-# sees it. no-skip-probe proves 13 of the 15 gates that once skipped now fail (the
-# two moved self-tests are proved by tools/no_skip_bazel_probe.sh).
+# sees it. no-skip-probe proves the Make gates that once skipped now fail. The
+# gates that moved to Bazel (the two valgrind self-tests, archive-determinism-probe)
+# are proved by tools/no_skip_bazel_probe.sh.
 verify verify-core verify-nightly: export GOO_PROBE_NO_SKIP = 1
 
 verify-nightly: verify-core-bazel $(VERIFY_NIGHTLY_DEPS)
@@ -2824,34 +2774,6 @@ forward-ref-probe: $(COMPILER) $(RUNTIME_LIB)
 # example //examples:golden__hello_world. scripts/run_golden.sh stays as a
 # local runner; the golden-selftest gate runs its --self-test.
 
-# M9: a Goo program is the C entry point and must exit 0 on normal completion
-# (not a garbage register value). Compiles + runs empty/no-return/bare-return
-# mains and asserts exit 0.
-exit-code-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/exit_code_probe.sh
-
-# The contract of tests/unit/goo_check.h, the header every C unit suite below
-# reports through. It decides their exit status, so a wrong exit status has
-# exactly one place left to hide. --self-test mutates the header one line at a
-# time and requires each mutation to turn the probe red.
-.PHONY: goo-check-probe
-goo-check-probe:
-	@CC_PROBE="$(CC)" CSTD_PROBE="-std=c23" bash scripts/goo_check_probe.sh
-	@CC_PROBE="$(CC)" CSTD_PROBE="-std=c23" bash scripts/goo_check_probe.sh --self-test
-
-# The contract of GOO_TESTCASE (include/goo_assert.h), the boundary marker, and
-# of scripts/testcase_report.sh which reads gcov's branch counters back for it.
-#
-# GATED even though `coverage-goo` is not, and the distinction is the point: a
-# coverage PERCENTAGE invites tests that raise the number, while a MARKER is a
-# specific claim that cannot be inflated by a shallow test. This target proves
-# the MECHANISM on a fixture in seconds; the marker report itself rides the
-# coverage run, which is minutes and serial.
-.PHONY: goo-testcase-probe
-goo-testcase-probe:
-	@CC_PROBE="$(CC)" CSTD_PROBE="-std=c23" bash scripts/goo_testcase_probe.sh
-	@CC_PROBE="$(CC)" CSTD_PROBE="-std=c23" bash scripts/goo_testcase_probe.sh --self-test
-
 # Unit tests
 # Link against $(SRC_OBJS), NOT $(OBJS): the latter adds the test framework
 # object, which no suite here calls. It compiles fine — the older version of
@@ -3157,18 +3079,6 @@ install: $(COMPILER) $(RUNTIME_LIB)
 .PHONY: dist
 dist: $(COMPILER) $(RUNTIME_LIB)
 	@bash scripts/package_toolchain.sh $(BUILDDIR)/dist
-
-# FIRST AUTOMATED EXECUTION of resolver tier 2. Extracts a packaged toolchain,
-# unsets GOOROOT and GOO_RUNTIME, runs from an unrelated cwd, and builds a
-# fixture that imports a VENDORED package -- a fmt-only fixture passes with
-# lib/goostd deleted, because the shim packages live inside bin/goo. Also
-# asserts the packaging is byte-deterministic across two runs.
-#
-# In verify-core, not the heavy set: it needs no podman and no network, only
-# the two artifacts verify-core already builds.
-.PHONY: release-package-probe
-release-package-probe: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/release_package_probe.sh
 
 # Development helpers
 # -DGOO_DEBUG is what actually turns the asserts on. -DDEBUG was here from the
@@ -3495,17 +3405,6 @@ escape-arm-coverage-selftest: $(COMPILER)
 # suite, but it must be filtered OUT of the compiler's input list: $^ would
 # hand gcc a .h to compile, which emits a precompiled header instead of
 # participating in the link.
-# ADR 0003 compile-speed work: an imported package's UNREACHABLE functions must
-# not survive into the emitted IR. They used to, because package functions
-# carried EXTERNAL linkage and globaldce could not touch them — a hello-world
-# calling strings.Repeat once dragged all of goostd/strings and goostd/utf8
-# through -O2 and into the object (30 functions). Internal linkage cut the
-# hello-world compile from 0.23s to 0.05s and the stencil binary from 534KB to
-# 108KB. This probe asserts a PROPERTY OF THE IR, not a timing, so it is stable
-# on any machine and belongs in verify-core.
-dead-package-code-probe: $(COMPILER) $(RUNTIME_LIB)
-	@bash scripts/dead_package_code_probe.sh
-
 # ARC header-feasibility audit rider: Goo-visible heap memory must come from ONE
 # door. A slice's backing store was allocated by a raw calloc in
 # goo_slice_alloc but GROWN by goo_realloc — fine while both are bare libc
@@ -3524,12 +3423,6 @@ alloc-doors-probe:
 .PHONY: proof-cache-shell-probe
 proof-cache-shell-probe:
 	@bash scripts/proof_cache_shell_probe.sh
-
-# The Makefile's own archive step was the only measured nondeterminism in the
-# build. Needs no compiler and no container, so it belongs in verify-core.
-archive-determinism-probe: runtime-lib
-	@bash scripts/archive_determinism_probe.sh
-.PHONY: archive-determinism-probe
 
 
 # ---------------------------------------------------------------------------
@@ -3634,7 +3527,7 @@ goo-assert-probe:
 # excluded), refuses a drop below scripts/assertion-density-baseline.txt in
 # either the raw count or the density, and never writes the baseline itself
 # -- see scripts/assertion_density_probe.sh --update-baseline. Self-test runs
-# in the same invocation, in the shape of goo-check-probe above: it removes
+# in the same invocation, in the shape of the goo-check-probe gate (now //tests/probes:goo_check_probe): it removes
 # one assertion line from a scratch copy and requires that to go red, and an
 # unmodified copy to stay green.
 .PHONY: assertion-density-probe
@@ -3785,14 +3678,6 @@ assert-corpus:
 # six tiny real fixtures and the real compiler, about two seconds.
 
 
-# A Goo string literal must be a real ARC object: { header, bytes } with the
-# count set to GOO_RC_IMMORTAL. Asserts the IR shape, the 16-byte alignment,
-# that `opt -passes=verify` accepts the module, and that the program still
-# prints the right thing. See the script's header for why a literal was the
-# one headerless pointer kind nothing excluded.
-string-literal-header-probe: $(COMPILER)
-	@bash scripts/string_literal_header_probe.sh
-
 # A script that a Bazel test runs must not resolve a symlink back into the real
 # tree (spec I2): the sandbox hands it symlinks, and realpath, readlink -f,
 # pwd -P and git rev-parse follow them out to files nobody declared. A RATCHET
@@ -3811,16 +3696,6 @@ symlink-escape-lint:
 verify-core-split-probe:
 	@bash tools/verify_core_split_probe.sh --self-test
 	@bash tools/verify_core_split_probe.sh
-
-# A fixture's linked binary must not depend on the directory it is built in.
-# Bazel runs each build action in its own sandbox path, and the compile/run
-# split caches a run test on the digest of that binary. The probe builds each
-# golden fixture twice, in two directories of different path length, and
-# compares the bytes. It uses bin/goo and needs no other tool.
-.PHONY: fixture-determinism-probe
-fixture-determinism-probe: $(COMPILER) $(RUNTIME_LIB)
-	@bash tools/fixture_determinism_probe.sh --self-test
-	@bash tools/fixture_determinism_probe.sh
 
 # tools/run_fixture_test.sh is the run test of every split fixture gate. Its
 # self-test feeds it fake binaries and hand-written build outputs, so each

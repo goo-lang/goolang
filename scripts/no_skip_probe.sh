@@ -5,10 +5,11 @@
 # their tool (valgrind, clang, go, ...) was absent. A gate that tested nothing
 # then read as green. The rule is GOO_PROBE_NO_SKIP=1 turns every skip into a
 # FAIL (the convention at scripts/arc_reassign_probe.sh), and the verify*
-# targets export it. This probe proves the rule holds for each of the 4 gates in the table. The nine valgrind
+# targets export it. This probe proves the rule holds for each of the 3 gates in the table. The nine valgrind
 # probes and two self-tests that once skipped (arc-*-probe, arena-valgrind-probe,
-# ast-free-leak-probe, arc-uaf-selftest, ast-free-leak-selftest) moved to
-# Bazel, so tools/no_skip_bazel_probe.sh proves the same rule for their targets.
+# ast-free-leak-probe, arc-uaf-selftest, ast-free-leak-selftest) and
+# archive-determinism-probe (tool: ar) moved to Bazel, so
+# tools/no_skip_bazel_probe.sh proves the same rule for their targets.
 #
 # HOW. For each gate it runs the REAL make target with GOO_PROBE_NO_SKIP=1 and
 # a scrubbed PATH that holds symlinks to every tool the gates need EXCEPT the
@@ -45,8 +46,7 @@ BASE_TOOLS="sh bash env make which mkdir cat rm mktemp dirname basename grep egr
 # The command runs from the repository root.
 GATE_TABLE="obj-header-tsan|clang|-|make --no-print-directory -s obj-header-tsan
 stdlib-coverage-drift|go|-|make --no-print-directory -s stdlib-coverage-drift
-arena-rss-probe|time|GOO_TIME_BIN=/nonexistent/time|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arena-rss-probe
-archive-determinism-probe|ar|-|make --no-print-directory -s -o lib/libgoo_runtime.a archive-determinism-probe"
+arena-rss-probe|time|GOO_TIME_BIN=/nonexistent/time|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arena-rss-probe"
 
 # build_path DIR TOOL: fill DIR with symlinks to BASE_TOOLS, omitting TOOL.
 build_path() {
@@ -193,4 +193,4 @@ echo "=== $PROBE: each gate must FAIL when its tool is missing ==="
 run_table "$GATE_TABLE" "$ROOT"
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
-echo "$PROBE: PASS (all 4 gates fail when their tool is missing)"
+echo "$PROBE: PASS (all 3 gates fail when their tool is missing)"

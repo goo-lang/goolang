@@ -300,7 +300,7 @@ bash tools/verify_layering.sh # Bazel strict header-layering and package visibil
 | `escape-teeth` & `release-decision-teeth` | Mutation-tested unit suites for parameter/block/local escape and ARC elision |
 | `//tests/probes:ast_free_leak_probe` | Valgrind zero-leak verification over AST construction and teardown |
 | `alloc-doors-probe` | Enforces `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` across all 76 `src/` files |
-| `archive-determinism-probe` | Verifies zeroed mtime/uid/gid across all 104 members of `lib/libgoo_runtime.a` |
+| `//tests/probes:archive_determinism_probe` | Verifies zeroed mtime/uid/gid across all 104 members of `lib/libgoo_runtime.a` |
 | `tools/verify_layering.sh` | Bazel `layering_check` ensuring zero undeclared header dependencies across 22 headers |
 | `doc-claims-probe` | Re-verifies architectural claims in `docs/adr/` against live source files |
 

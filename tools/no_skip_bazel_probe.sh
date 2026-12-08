@@ -18,6 +18,10 @@
 # the missing tool. The directories are built from fixed paths, never from the
 # caller's PATH.
 #
+# TOOL PER TARGET. A target is "label" (the tool is valgrind) or "label@tool"
+# (the tool is the name after the "@"). archive_determinism_probe is
+# "...@ar": it came from scripts/no_skip_probe.sh, whose row removed `ar`.
+#
 # Usage: tools/no_skip_bazel_probe.sh [--self-test]
 # Environment:
 #   BAZEL        the bazel command            (default: tools/bazel_local.sh)
@@ -29,17 +33,19 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
 PROBE="no-skip-bazel-probe"
-TOOL="valgrind"
+TOOL="valgrind"   # the default: a target without an "@tool" suffix
 TOOL_DIRS="/usr/local/bin /usr/bin /bin"
 DEFAULT_TARGETS="//tests/probes:arc_uaf_selftest //tests/probes:ast_free_leak_selftest
  //tests/probes:arc_concat_operand_probe //tests/probes:arc_loop_carried_probe
  //tests/probes:arc_map_key_local_probe //tests/probes:arc_multi_assign_probe
  //tests/probes:arc_reassign_probe //tests/probes:arc_release_probe
  //tests/probes:arc_uaf_probe //tests/probes:arena_valgrind_probe
- //tests/probes:ast_free_leak_probe"
+ //tests/probes:ast_free_leak_probe
+ //tests/probes:archive_determinism_probe@ar"
 
 # build_path DIR OMIT: symlink every tool of TOOL_DIRS into DIR, except OMIT
-# (and its companions, valgrind-listener and so on).
+# (and its companions, valgrind-listener and so on). The match is OMIT or
+# OMIT-*, so omitting `ar` keeps `arch` and `arping`.
 build_path() {
     local dir="$1" omit="$2" d f n
     for d in $TOOL_DIRS; do
@@ -47,29 +53,35 @@ build_path() {
         for f in "$d"/*; do
             n="$(basename "$f")"
             [ -x "$f" ] && [ ! -d "$f" ] || continue
-            case "$n" in "$omit"*) continue ;; esac
+            case "$n" in "$omit"|"$omit"-*) continue ;; esac
             [ -e "$dir/$n" ] || ln -s "$f" "$dir/$n"
         done
     done
 }
 
 # check_targets BAZEL WORKDIR TARGETS...: run control and defect for each.
+# Each target is "label" or "label@tool". The PATH directories are rebuilt for
+# each target, because the tool to remove differs between targets.
 check_targets() {
-    local bazel="$1" work="$2" bad=0 n=0 t rc out
+    local bazel="$1" work="$2" bad=0 n=0 entry t TOOL rc out
     shift 2
-    mkdir -p "$work/with" "$work/without"
-    build_path "$work/with" "NONE-OMITTED-ZZZ"
-    build_path "$work/without" "$TOOL"
-    if [ ! -e "$work/with/$TOOL" ]; then
-        echo "$PROBE: TOOL FAILURE $TOOL is not installed here, so the control cannot run" >&2
-        return 2
-    fi
-    if [ -e "$work/without/$TOOL" ]; then
-        echo "$PROBE: TOOL FAILURE the scrubbed PATH still holds $TOOL" >&2
-        return 2
-    fi
-    for t in "$@"; do
+    for entry in "$@"; do
         n=$((n + 1))
+        t="${entry%%@*}"
+        TOOL=valgrind
+        [ "$t" = "$entry" ] || TOOL="${entry#*@}"
+        rm -rf "${work:?}/with" "${work:?}/without"
+        mkdir -p "$work/with" "$work/without"
+        build_path "$work/with" "NONE-OMITTED-ZZZ"
+        build_path "$work/without" "$TOOL"
+        if [ ! -e "$work/with/$TOOL" ]; then
+            echo "$PROBE: TOOL FAILURE $TOOL is not installed here, so the control cannot run" >&2
+            return 2
+        fi
+        if [ -e "$work/without/$TOOL" ]; then
+            echo "$PROBE: TOOL FAILURE the scrubbed PATH still holds $TOOL" >&2
+            return 2
+        fi
         # shellcheck disable=SC2086  # BAZEL_EXTRA is a word list
         out="$("$bazel" test --nocache_test_results --test_output=all \
             --test_env=PATH="$work/with" ${BAZEL_EXTRA:-} "$t" 2>&1 </dev/null)"
@@ -118,12 +130,12 @@ self_test() {
     cat >"$S/bazel" <<'STUB'
 #!/bin/bash
 p=""; for a in "$@"; do case "$a" in --test_env=PATH=*) p="${a#--test_env=PATH=}" ;; esac; done
-if [ -e "$p/valgrind" ]; then
+if [ -e "$p/valgrind" ] && [ -e "$p/ar" ]; then
     [ "$MODE" = control-red ] && { echo "FAIL (the control broke)"; exit 3; }
     exit 0
 fi
 case "$MODE" in
-    good|control-red) echo "x: FAIL (valgrind not found, and GOO_PROBE_NO_SKIP forbids a skip)"; exit 3 ;;
+    good|control-red) echo "x: FAIL (a tool is not found, and GOO_PROBE_NO_SKIP forbids a skip)"; exit 3 ;;
     skips) echo "x: SKIPPED (valgrind not found)"; exit 0 ;;
     crash) exit 1 ;;
     other) echo "x: FAIL (something else broke)"; exit 3 ;;
@@ -148,7 +160,7 @@ STUB
 
     # Fake tool directory: the self-test must not read machine state.
     mkdir -p "$S/fakebin"
-    for t in env bash valgrind valgrind-listener; do
+    for t in env bash valgrind valgrind-listener ar arch; do
         printf '#!/bin/sh\n' >"$S/fakebin/$t"; chmod +x "$S/fakebin/$t"
     done
     TOOL_DIRS="$S/fakebin"
@@ -157,6 +169,8 @@ STUB
     run_case "a crash with no verdict -> FAIL" 1 crash 'bazel exited 1, not 3'
     run_case "a failure that does not name the skip rule -> FAIL" 1 other 'no FAIL line names GOO_PROBE_NO_SKIP'
     run_case "a control that is red -> FAIL" 1 control-red 'control with valgrind on the PATH exited 3'
+    run_case "a target with an @ar suffix is tested without ar -> PASS" 0 good '//t:a: ok \(control green, exit 3 without ar\)' '//t:a@ar'
+    run_case "an @ar target that skips -> FAIL" 1 skips 'exit 0 without ar' '//t:a@ar'
     run_case "an empty target list -> exit 2" 2 good 'target list is empty' ' '
 
     # The scrub must remove the tool and its companions, and keep the others.
@@ -167,6 +181,14 @@ STUB
         rc=1
     else
         echo "  ok: build_path omits valgrind and keeps env"
+    fi
+    mkdir "$S/q"
+    build_path "$S/q" ar
+    if [ -e "$S/q/ar" ] || [ ! -e "$S/q/arch" ]; then
+        echo "  CASE FAILED: build_path kept ar, or dropped arch"
+        rc=1
+    else
+        echo "  ok: build_path omits ar and keeps arch"
     fi
 
     echo
@@ -196,8 +218,8 @@ mkdir -p "$ROOT/build" || { echo "$PROBE: TOOL FAILURE mkdir build" >&2; exit 2;
 W="$(mktemp -d "$ROOT/build/no-skip-bazel.XXXXXX")" || { echo "$PROBE: TOOL FAILURE mktemp" >&2; exit 2; }
 trap 'rm -rf "$W"' EXIT
 
-echo "=== $PROBE: each Bazel target must FAIL when $TOOL is missing ==="
+echo "=== $PROBE: each Bazel target must FAIL when its tool is missing ==="
 check_targets "$BAZEL" "$W" "${targets[@]}"
 rc=$?
 [ "$rc" -eq 0 ] || { echo "$PROBE: FAIL"; exit "$rc"; }
-echo "$PROBE: PASS (${#targets[@]} targets fail when $TOOL is missing)"
+echo "$PROBE: PASS (${#targets[@]} targets fail when their tool is missing)"

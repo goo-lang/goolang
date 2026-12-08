@@ -234,6 +234,19 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   valgrind in the test. A missing valgrind FAILS the test. Each
   `<gate>_selftest` target holds the self-test of its script, so a gate run
   carries none.
+- The script-probe family has no Make recipes for 13 gates (deleted
+  2026-12-08): `archive-determinism-probe`, `dead-package-code-probe`,
+  `diag-format-probe`, `exit-code-probe`, `fixture-determinism-probe`,
+  `goo-check-probe`, `goo-test-probe`, `goo-testcase-probe`,
+  `lexer-keyword-probe`, `link-flags-probe`, `nil-deref-probe`,
+  `release-package-probe` and `string-literal-header-probe`. Run one with
+  `tools/bazel_local.sh test //tests/probes:<name with underscores>`. A gate
+  with a self-test half has a `_selftest` target, and the gate name is a
+  `test_suite`. `flip-probe` and `flag-parity-probe` (nested bazel) and
+  `podman-image-probe` and `repro-build-probe` (podman) stay in Make, and each
+  has an entry in `tools/parity-allowlist.txt`. The Bazel probe
+  `tools/no_skip_bazel_probe.sh` proves that `archive_determinism_probe` fails
+  when `ar` is missing.
 - `make verify-nightly` - `verify` minus the CompCert pilot: `verify-core` plus
   the podman reproducible-build gates. Run daily by `.github/workflows/nightly.yml`.
 - `make verify` - `verify-core` plus the CompCert bootstrap pilot
@@ -312,9 +325,9 @@ synthesizes an entry point, runs the result, and exits on its verdict.
   run, and they can see unexported identifiers that Go would hide. Do not rely
   on the isolation `package foo_test` gives in Go.
 
-Gated by `goo-test-probe` (`scripts/goo_test_probe.sh`, two packages — one
-all-passing, one failing) in `make verify-core`, and by the `pkg_testing`
-conformance row.
+Gated by `//tests/probes:goo_test_probe` (`scripts/goo_test_probe.sh`, two
+packages — one all-passing, one failing) in `//:verify_core`, and by the
+`pkg_testing` conformance row.
 
 ## Diagnostic format
 
@@ -331,11 +344,11 @@ A `  help: ` line is optional, and it holds a PASTE-READY fix or it is absent.
 The text comes from the user's own call text. Where no correct fix exists (a
 chained call, a package-level statement) the compiler prints no help.
 
-Gated by `diag-format-probe` (`scripts/diag_format_probe.sh`) in `verify-core`.
-It checks the header grammar and the exact snippet and caret of the fixtures
+Gated by `//tests/probes:diag_format_probe` (`scripts/diag_format_probe.sh`) in
+`//:verify_core`. It checks the header grammar and the exact snippet and caret of the fixtures
 in `tests/diag_format/format/`, and it builds each
 `help/NAME.fixed.goo` to prove the help compiles. `diag-format-selftest`
-feeds it mutated stderr and bad help fixtures. The gate fails on zero
+(`//tests/probes:diag_format_selftest`) feeds it mutated stderr and bad help fixtures. The gate fails on zero
 fixtures.
 
 ## Stdlib model
