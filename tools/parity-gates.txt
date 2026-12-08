@@ -1,9 +1,7 @@
-alloc-doors-probe
 analyzer-lanes-selftest
 arc-daemon-blocks-probe
 arena-rss-probe
 asi-hardening-probe
-assertion-density-probe
 blank-lines-probe
 blank-read-reject-probe
 charlit-reject-probe
@@ -37,7 +35,6 @@ fpga-equiv-probe
 generics-bound-reject-probe
 generics-reject-probe
 globalcall-init-probe
-goo-assert-probe
 gpu-kernel-reject-probe
 hexesc-reject-probe
 if-init-scope-reject-probe
@@ -50,7 +47,6 @@ lanes-monomorphize-ir-pin
 link-cleanup-probe
 link-libs-probe
 link-spaces-probe
-misra-r3-2-probe
 no-skip-probe
 obj-header-tsan
 opt-differs-probe
@@ -58,8 +54,6 @@ outoftree-probe
 pkg-argcheck-probe
 podman-image-probe
 println-badtype-probe
-proof-cache-shell-probe
-pthread-return-probe
 rawstring-cr-probe
 readline-probe
 reldir-import-probe
@@ -68,8 +62,6 @@ repro-build-probe
 rtti-assert-panic-probe
 run-exit-probe
 run-fixture-test-selftest
-runtime-seam-probe
-safety-baseline-check
 source-drift-probe
 source-drift-selftest
 spin-bootstrap-probe

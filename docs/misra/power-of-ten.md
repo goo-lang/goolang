@@ -100,9 +100,9 @@ page (it checks stdlib and packaging claims, none of which this page
 makes). The three gate numbers quoted above were confirmed by running each
 gate directly on 2026-09-02:
 
-- `make assertion-density-probe` → `PASS (23 assertions / 40376 executable
+- `bazel test //tests/probes:assertion_density_probe` (a `make` target on 2026-09-02) → `PASS (23 assertions / 40376 executable
   lines = 0.057%, src/ 68 files, baseline 23 / 40376)`
-- `make pthread-return-probe` → `PASS (40 unchecked pthread returns in
+- `bazel test //tests/probes:pthread_return_probe` (a `make` target on 2026-09-02) → `PASS (40 unchecked pthread returns in
   src/, 68 files, baseline 40)`
 - `make warning-count-probe` → `PASS (75 C warnings, 8 bison warnings,
   gcc-16 16.2.1, -Wall -Wextra -std=c23, full rebuild of bin/goo, baseline

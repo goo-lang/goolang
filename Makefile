@@ -252,8 +252,8 @@ TEST_RUNNER = $(BINDIR)/test_runner
 # post-v1 list). lsp_enhanced.c moved to attic/src/ide/ (see attic/README.md).
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arc-daemon-blocks-probe arena-rss-probe alloc-doors-probe lexer-legacy
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arena-rss-probe alloc-doors-probe goo-assert-probe assert-corpus
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arc-daemon-blocks-probe arena-rss-probe lexer-legacy
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arena-rss-probe assert-corpus
 
 all: lexer
 
@@ -1988,7 +1988,6 @@ m12-probe: $(COMPILER) $(RUNTIME_LIB)
 # 47b5ca2, d7bc61c); m10-probe joined as M10-probe-gate-v2 once
 # struct literals shipped (commit 1adab3c) — same promotion pattern.
 VERIFY_ALL_DEPS := \
-    safety-baseline-check \
     source-drift-probe \
     source-drift-selftest \
     fpga-equiv-probe \
@@ -2047,13 +2046,7 @@ VERIFY_ALL_DEPS := \
     obj-header-tsan \
     arc-daemon-blocks-probe \
     arena-rss-probe \
-    alloc-doors-probe \
-    goo-assert-probe \
-    assertion-density-probe \
-    pthread-return-probe \
-    misra-r3-2-probe \
     warning-count-probe \
-    runtime-seam-probe \
     spin-bootstrap-probe \
     spin-deadlock-model-probe \
     spmd-bench-probe \
@@ -2064,7 +2057,6 @@ VERIFY_ALL_DEPS := \
     stdlib-coverage-drift \
     far-transport-asan \
     far-jacobi-probe \
-    proof-cache-shell-probe \
     no-skip-probe \
     flag-parity-probe \
     flip-probe \
@@ -3226,25 +3218,6 @@ escape-arm-coverage-selftest: $(COMPILER)
 # suite, but it must be filtered OUT of the compiler's input list: $^ would
 # hand gcc a .h to compile, which emits a precompiled header instead of
 # participating in the link.
-# ARC header-feasibility audit rider: Goo-visible heap memory must come from ONE
-# door. A slice's backing store was allocated by a raw calloc in
-# goo_slice_alloc but GROWN by goo_realloc — fine while both are bare libc
-# calls, heap corruption the moment anything puts a header in front of the
-# payload (a refcount for ARC, or a region tag). Pure source check, no build
-# needed, so it is stable everywhere.
-alloc-doors-probe:
-	@bash scripts/alloc_doors_probe.sh
-
-# proof_cache_create() must not hand its argument to a shell. It used to build
-# `mkdir -p %s` into a 512-byte buffer and call system(), so a ';' in the path
-# ran an arbitrary command. Found by the MISRA scan, 2026-08-14; see
-# docs/misra/deviations/D-09.md. The probe is two-sided: it also asserts the
-# benign path still creates the directory, because a function that does nothing
-# would pass the injection half by doing nothing.
-.PHONY: proof-cache-shell-probe
-proof-cache-shell-probe:
-	@bash scripts/proof_cache_shell_probe.sh
-
 
 # ---------------------------------------------------------------------------
 # Parser fuzzing. See tests/fuzz/README.md for the triage rule and findings.
@@ -3326,50 +3299,6 @@ fuzz-parse-leaks: $(FUZZ_BIN) $(FUZZ_SEEDS)
 fuzz-clean:
 	rm -rf $(FUZZ_DIR) $(FUZZ_BIN)
 
-# Teeth for the probe above. The strdup door was added on 2026-08-08 and passed
-# on its first run after the sweep, which proves nothing on its own. Five
-# controls, and controls 3-5 are the load-bearing ones: a scan that always
-# passes satisfies 1, and a scan that flags every line satisfies 2, but neither
-# blunt failure can also ignore xstrdup, ignore a comment, and honour the
-# exemption list.
-# The four build modes of include/goo_assert.h. GOO_ASSERT, GOO_NEVER and
-# GOO_ALWAYS expand to DIFFERENT code across a default, a GOO_ASSERT_OFF, a
-# debug and a coverage build, which is the point of them and also the risk.
-# Assertions are ON BY DEFAULT since the 2026-09-02 flip (Task 24b), so a
-# default build where GOO_ASSERT does NOT abort ships a compiler whose checks
-# are dead, and a debug build where it quietly does nothing is a check that is
-# not one. The preprocessor picks the arm, so reading the header cannot tell
-# you which happened. Compile the same fixtures four ways and observe them.
-goo-assert-probe:
-	@CC_PROBE="$(CC)" CSTD_PROBE="-std=c23" bash scripts/goo_assert_probe.sh
-
-# The assertion-density gate (Holzmann's Power of Ten, rule 5). Counts
-# assertion lines and executable lines across src/*.c (generated files
-# excluded), refuses a drop below scripts/assertion-density-baseline.txt in
-# either the raw count or the density, and never writes the baseline itself
-# -- see scripts/assertion_density_probe.sh --update-baseline. Self-test runs
-# in the same invocation, in the shape of the goo-check-probe gate (now //tests/probes:goo_check_probe): it removes
-# one assertion line from a scratch copy and requires that to go red, and an
-# unmodified copy to stay green.
-.PHONY: assertion-density-probe
-assertion-density-probe:
-	@bash scripts/assertion_density_probe.sh
-	@bash scripts/assertion_density_probe.sh --self-test
-
-# The pthread return value discard count (shrink-only). MISRA Rule 17.7's
-# pthread slice, from task 1 of the 2026-09-02 verification tooling plan.
-.PHONY: pthread-return-probe
-pthread-return-probe:
-	@bash scripts/pthread_return_probe.sh
-	@bash scripts/pthread_return_probe.sh --self-test
-
-# MISRA Rule 3.2 (no line-splice in a // comment). Grep over git ls-files, bar 0,
-# no baseline file. Replaces the closed Cobra track (docs/misra/cobra-calibration.md).
-.PHONY: misra-r3-2-probe
-misra-r3-2-probe:
-	@bash scripts/misra_r3_2_probe.sh
-	@bash scripts/misra_r3_2_probe.sh --self-test
-
 # The warning-count gate (Holzmann's Power of Ten, rule 10: compile with all
 # warnings on, stop the build on one). Today's build is warning-heavy, so
 # this does not yet stop on ONE warning -- task 22 removes them and adds
@@ -3387,16 +3316,6 @@ misra-r3-2-probe:
 warning-count-probe: $(NNG_LIB)
 	@CC_PROBE="$(CC)" CFLAGS_PROBE="$(filter-out -Werror,$(CFLAGS))" bash scripts/warning_count_probe.sh
 	@CC_PROBE="$(CC)" CFLAGS_PROBE="$(filter-out -Werror,$(CFLAGS))" bash scripts/warning_count_probe.sh --self-test
-
-# The runtime-seam gate (task 3 of the 2026-09-03 deterministic-simulation
-# plan). src/runtime/concurrency.c, channels.c and sync.c reach the OS only
-# through include/goo_os.h -- a raw pthread_ call or a _Thread_local there
-# escapes tests/sim's simulator silently. Self-test is a separate target,
-# not folded into this one, so a red run distinguishes "the seam broke" from
-# "the probe's own mutations do not turn it red".
-.PHONY: runtime-seam-probe
-runtime-seam-probe:
-	@bash scripts/runtime_seam_probe.sh
 
 # The sim archive (task 5 of the 2026-09-03 deterministic-simulation plan):
 # the production runtime objects with tests/sim/sim_os.o in place of
@@ -3767,18 +3686,6 @@ stdlib-coverage:
 .PHONY: safety
 safety:
 	@bash scripts/safety-scan.sh
-
-# Assert every path in scripts/safety-baseline.txt still exists. A baseline is
-# a SUPPRESSION list, so an entry naming a deleted file suppresses nothing --
-# it cannot fail and it cannot be noticed. The list had rotted to 139 stale
-# entries out of 218 before this check existed, all from the P5.5 and
-# 2026-08-17 quarantines moving sources into attic/.
-#
-# Unlike `safety` itself this needs NO snare and no jq -- only the filesystem
-# -- so it belongs in verify-core, which must stay runnable on any machine.
-.PHONY: safety-baseline-check
-safety-baseline-check:
-	@bash scripts/safety-scan.sh --check-baseline
 
 # doc-claims-probe, probe-teeth-probe, census-current-probe and
 # targets-current-probe are Bazel tests now (//tests/probes:doc_claims_probe,
