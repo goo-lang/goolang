@@ -50,6 +50,12 @@ exec "$REAL" "${args[@]}"'
     if run; then echo "$SELF: FAIL (stayed green after: -l flags are dropped before the compiler runs)"
          sed 's/^/        /' "$SW/out.log"; exit 1
     else echo "    ok: '-l flags are dropped before the compiler runs' turns it red"; fi
+    # R61(a): a compiler stopped by a signal exits 128 or more. This stub
+    # turns the real failed link into exit 139, as a crash would.
+    stub '"$REAL" "$@"; rc=$?; [ "$rc" -ne 0 ] && exit 139; exit 0'
+    if run; then echo "$SELF: FAIL (stayed green after: the failed link is a crash, exit 139)"
+         sed 's/^/        /' "$SW/out.log"; exit 1
+    else echo "    ok: 'the failed link is a crash, exit 139' turns it red"; fi
     echo "$SELF: PASS"
     exit 0
 fi
@@ -71,6 +77,7 @@ rm -f link_libs_bogus.out link_libs_bogus.out.o
 "$COMPILER" link_libs_bogus.goo -l totallybogus_xyz -o link_libs_bogus.out >link_libs_bogus.log 2>link_libs_bogus.err
 rc=$?
 [ "$rc" -ne 0 ] || fail "bogus -l linked fine -- flag not reaching linker argv"
+[ "$rc" -lt 128 ] || fail "compiler stopped by a signal: exit $rc (R61(a))"
 if ! grep -q -- "-ltotallybogus_xyz" link_libs_bogus.err; then
     cat link_libs_bogus.err
     fail "echoed link command missing -ltotallybogus_xyz"

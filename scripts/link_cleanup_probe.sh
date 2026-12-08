@@ -53,6 +53,12 @@ exit $rc'
     if run; then echo "$SELF: FAIL (stayed green after: a failed link exits 0)"
          sed 's/^/        /' "$SW/out.log"; exit 1
     else echo "    ok: 'a failed link exits 0' turns it red"; fi
+    # R61(a): a compiler stopped by a signal exits 128 or more. This stub
+    # turns the real failed link into exit 139, as a crash would.
+    stub '"$REAL" "$@"; rc=$?; [ "$rc" -ne 0 ] && exit 139; exit 0'
+    if run; then echo "$SELF: FAIL (stayed green after: the failed link is a crash, exit 139)"
+         sed 's/^/        /' "$SW/out.log"; exit 1
+    else echo "    ok: 'the failed link is a crash, exit 139' turns it red"; fi
     echo "$SELF: PASS"
     exit 0
 fi
@@ -71,5 +77,6 @@ rm -f cleanup_probe.out.o
 GOO_RUNTIME=/nonexistent/libgoo_runtime.a "$COMPILER" cleanup_probe.goo -o cleanup_probe.out 2>/dev/null
 rc=$?
 [ "$rc" -ne 0 ] || fail "link against a missing runtime succeeded (exit 0)"
+[ "$rc" -lt 128 ] || fail "compiler stopped by a signal: exit $rc (R61(a))"
 [ -e cleanup_probe.out.o ] && fail ".o left behind"
 echo "link-cleanup-probe: PASS"
