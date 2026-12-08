@@ -2063,10 +2063,6 @@ VERIFY_ALL_DEPS := \
     readline-probe \
     stdlib-coverage-drift \
     far-transport-asan \
-    far-shim-probe \
-    far-halo-probe \
-    far-stencil-r2-probe \
-    far-collective-probe \
     far-jacobi-probe \
     proof-cache-shell-probe \
     no-skip-probe \
@@ -2761,82 +2757,12 @@ far-transport-asan: $(NNG_LIB)
 	@ASAN_OPTIONS=detect_leaks=0 $(BINDIR)/far_transport_asan && echo "far-transport-asan: PASS"
 .PHONY: far-transport-asan
 
-# M2-B1 T3: far shim package end-to-end — listen+dial to self over ipc,
-# send/recv floats both ways, both error-union branches. See
-# examples/far_shim_probe.goo for the scenario.
-#
-# T3 review: the fixture is ALSO auto-enrolled in the golden suites
-# (sibling .expected.txt) via scripts/run_golden.sh, and the golden harness
-# always invokes with no argv (so it binds the fixture's hardcoded default
-# path). Passing a PID-suffixed path under build/ here fully isolates this
-# target's own bind from any golden run — both could otherwise
-# NNG_EADDRINUSE on the shared default path under `make -jN`. $$$$ (not
-# $$) is required: Make collapses `$$` to a literal `$` before the shell
-# ever sees it, so only `$$$$` survives as the shell's own `$$` (PID) —
-# verified empirically, not assumed.
-far-shim-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/far_shim_probe examples/far_shim_probe.goo
-	@sock="ipc://$${TMPDIR:-/tmp}/goo_far_shim_probe_$$$$.sock"; \
-	rm -f "$${sock#ipc://}"; \
-	./build/far_shim_probe "$$sock" > build/far_shim_probe.actual.txt; \
-	rc=$$?; \
-	rm -f "$${sock#ipc://}"; \
-	if [ "$$rc" -ne 0 ]; then \
-	  echo "far-shim-probe: FAIL (binary exited $$rc)"; \
-	  exit 1; \
-	fi; \
-	if diff -u examples/far_shim_probe.expected.txt build/far_shim_probe.actual.txt; then \
-	  echo "far-shim-probe: PASS"; \
-	else \
-	  echo "far-shim-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
-.PHONY: far-shim-probe
-
 # Report, not a gate: group the failing programs of one level by their first
 # diagnostic, so the largest cause shows first. Not in VERIFY_ALL_DEPS.
 # Use: make superset-triage, or ./scripts/superset_probe.sh --triage --level 2 --top 50
 superset-triage: $(COMPILER) $(RUNTIME_LIB)
 	./scripts/superset_probe.sh --triage
 .PHONY: superset-triage
-
-# M2-B1: 2-rank NNG halo exchange, bit-identical to the in-fixture serial
-# reference (near mode pins Run against the same reference first).
-far-halo-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/far_halo_probe examples/far_halo_probe.goo
-	@./build/far_halo_probe near > build/far_halo_near.txt
-	@if ! grep -qx "true" build/far_halo_near.txt; then \
-	  echo "far-halo-probe: FAIL (near mode diverged from serial reference)"; exit 1; fi
-	@bash scripts/far-probe.sh build/far_halo_probe 2
-	@echo "far-halo-probe: PASS (2-rank NNG halo exchange bit-identical)"
-.PHONY: far-halo-probe
-
-# M2-B1: radius-2 sub-exchange protocol over the wire (2 floats per edge
-# per round, order-gated) — bit-identical to the serial reference.
-far-stencil-r2-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/far_stencil_r2 examples/far_stencil_r2_probe.goo
-	@./build/far_stencil_r2 near > build/far_stencil_r2_near.txt
-	@if ! grep -qx "true" build/far_stencil_r2_near.txt; then \
-	  echo "far-stencil-r2-probe: FAIL (near mode diverged)"; exit 1; fi
-	@bash scripts/far-probe.sh build/far_stencil_r2 2
-	@echo "far-stencil-r2-probe: PASS (radius-2 sub-exchange survives the wire)"
-.PHONY: far-stencil-r2-probe
-
-# M2-B1: cross-rank AllReduce bit-identity on non-associative data —
-# any combine-order deviation (arrival order, per-rank pre-combine)
-# flips the booleans.
-far-collective-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	$(COMPILER) -o build/far_collective examples/far_collective_probe.goo
-	@./build/far_collective near > build/far_collective_near.txt
-	@if ! grep -qx "true" build/far_collective_near.txt; then \
-	  echo "far-collective-probe: FAIL (near mode diverged)"; exit 1; fi
-	@bash scripts/far-probe.sh build/far_collective 2
-	@echo "far-collective-probe: PASS (global ID-order combine, bit-identical)"
-.PHONY: far-collective-probe
 
 # M2-B1 capstone: distributed Jacobi convergence — final field AND
 # iteration count bit-identical to the serial tiled reference, run TWICE

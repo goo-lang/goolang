@@ -26,11 +26,7 @@ embed-literal-reject-probe
 emit-llvm-probe
 escape-arm-coverage-selftest
 escape-teeth
-far-collective-probe
-far-halo-probe
 far-jacobi-probe
-far-shim-probe
-far-stencil-r2-probe
 far-transport-asan
 findings-probe-selftest
 flag-parity-probe

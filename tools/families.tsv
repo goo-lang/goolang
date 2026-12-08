@@ -111,11 +111,11 @@ exit-code-probe	script probe	//tests/probes:exit_code_probe	tools/teeth/script-p
 false-deadlock-probe	concurrency probe (script)	//tests/concurrency:false_deadlock_probe	tools/teeth/concurrency/false-deadlock-probe.patch
 false-deadlock-selftest	self-test	//tests/probes:false_deadlock_selftest	tools/teeth/self-test/false-deadlock-selftest.patch
 fanin-stress	concurrency stress (C unit)	//tests/concurrency:fanin_stress	tools/teeth/concurrency/fanin-stress.patch
-far-collective-probe	fixture probe (multi-process NNG)	-	-
-far-halo-probe	fixture probe (multi-process NNG)	-	-
+far-collective-probe	fixture probe (multi-process NNG)	//tests/runtime:far_collective_probe	tools/teeth/nng/far-collective-probe.patch
+far-halo-probe	fixture probe (multi-process NNG)	//tests/runtime:far_halo_probe	tools/teeth/nng/far-halo-probe.patch
 far-jacobi-probe	fixture probe (multi-process NNG)	-	-
-far-shim-probe	fixture probe (golden, NNG)	-	-
-far-stencil-r2-probe	fixture probe (multi-process NNG)	-	-
+far-shim-probe	fixture probe (golden, NNG)	//tests/runtime:far_shim_probe	tools/teeth/nng/far-shim-probe.patch
+far-stencil-r2-probe	fixture probe (multi-process NNG)	//tests/runtime:far_stencil_r2_probe	tools/teeth/nng/far-stencil-r2-probe.patch
 far-transport-asan	sanitizer probe	-	-
 far-transport-test	unit test binary	//tests/runtime:far_transport_test	tools/teeth/unit-test/far-transport-test.patch
 file-io-probe	fixture probe (golden)	//tests/probes:file_io_probe	tools/teeth/fixture-probe-golden/file-io-probe.patch

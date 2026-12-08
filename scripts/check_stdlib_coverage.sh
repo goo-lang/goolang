@@ -142,7 +142,7 @@ cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
 #   fixture (examples/far_halo_probe.goo) deliberately has NO sibling
 #   .expected.txt for exactly this reason (see its doc comment) and so is
 #   invisible to $GOLDEN_LIST by construction, not oversight. Covered by
-#   `far-halo-probe` (near-mode single-process reference check plus the
+#   //tests/runtime:far_halo_probe (near-mode single-process reference check plus the
 #   real 2-rank far-mode run via scripts/far-probe.sh).
 #
 # Listed explicitly (not silently dropped) so each exception is visible to

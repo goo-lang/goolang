@@ -733,10 +733,10 @@ and gated.
 |---|---|
 | `//tests/runtime:far_transport_test` | Bazel C unit test: shim ABI, FIFO ordering, the buffering envelope, the `"far: closed"` split |
 | `far-transport-asan` | Same C unit test under AddressSanitizer (leak detection off — v1's documented no-GC memory model; corruption checks stay fully active) |
-| `far-shim-probe` | End-to-end `far` shim: listen+dial to self over `ipc://`, send/recv both directions, both error-union branches |
-| `far-halo-probe` | 2-rank radius-1 halo exchange, bit-identical to the serial reference (near mode pins `Run` against the same reference first) |
-| `far-stencil-r2-probe` | Radius-2 sub-exchange ordering survives the wire, bit-identical |
-| `far-collective-probe` | Cross-rank `AllReduceSum`/`AllReduceMax` global ID-order combine, bit-identical on non-associative data |
+| `//tests/runtime:far_shim_probe` | End-to-end `far` shim: listen+dial to self over `ipc://`, send/recv both directions, both error-union branches |
+| `//tests/runtime:far_halo_probe` | 2-rank radius-1 halo exchange, bit-identical to the serial reference (near mode pins `Run` against the same reference first) |
+| `//tests/runtime:far_stencil_r2_probe` | Radius-2 sub-exchange ordering survives the wire, bit-identical |
+| `//tests/runtime:far_collective_probe` | Cross-rank `AllReduceSum`/`AllReduceMax` global ID-order combine, bit-identical on non-associative data |
 | `far-jacobi-probe` | The capstone: distributed Jacobi convergence — final field AND iteration count bit-identical to the serial tiled reference, run twice |
 
 ## The race story

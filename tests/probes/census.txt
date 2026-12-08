@@ -10,7 +10,6 @@ example cwd-link-probe
 example deadlock-goroutine-probe
 example deadlock-probe
 example readline-probe
-golden far-shim-probe
 printf asi-hardening-probe
 printf blank-lines-probe
 printf blank-read-reject-probe
@@ -56,10 +55,7 @@ script alloc-doors-probe
 script arc-daemon-blocks-probe
 script arena-rss-probe
 script assertion-density-probe
-script far-collective-probe
-script far-halo-probe
 script far-jacobi-probe
-script far-stencil-r2-probe
 script fpga-equiv-probe
 script goo-assert-probe
 script misra-r3-2-probe
