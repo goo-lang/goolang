@@ -9,8 +9,6 @@ bespoke verify-core-split-probe
 example cwd-link-probe
 example deadlock-goroutine-probe
 example deadlock-probe
-example parallel-select-soak-probe
-example parallel-soak-probe
 example readline-probe
 golden far-shim-probe
 printf asi-hardening-probe
@@ -58,8 +56,6 @@ script alloc-doors-probe
 script arc-daemon-blocks-probe
 script arena-rss-probe
 script assertion-density-probe
-script deadlock-poll-probe
-script false-deadlock-probe
 script far-collective-probe
 script far-halo-probe
 script far-jacobi-probe
@@ -73,7 +69,6 @@ script proof-cache-shell-probe
 script pthread-return-probe
 script repro-build-probe
 script runtime-seam-probe
-script sim-false-deadlock-probe
 script spin-bootstrap-probe
 script spin-deadlock-model-probe
 script warning-count-probe

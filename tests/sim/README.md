@@ -12,10 +12,10 @@ The design, and the authority for everything below, is
 `docs/superpowers/specs/2026-09-03-deterministic-simulation-design.md`.
 
 **Status: the spike answered YES, and two gates run it.**
-`sim-false-deadlock-probe` (the corrected runtime passes 256 seeds of
-`false_deadlock_test`) and `sim-false-deadlock-selftest` (the probe can go
-red: the wake-site mutant aborts, with replay) are in `VERIFY_ALL_DEPS`, so
-`make verify-core` runs them. `runtime-seam-probe` is the third gate: the
+`//tests/sim:sim_false_deadlock_probe` (the corrected runtime passes 256 seeds
+of `false_deadlock_test`) and `//tests/probes:sim_false_deadlock_selftest` (the probe can go
+red: the wake-site mutant aborts, with replay) are Bazel targets that
+`make verify-core` runs. `runtime-seam-probe` is the third gate: the
 grep gate that keeps `pthread_`, `_Thread_local`, `thread_local` and
 `__thread` out of the scheduler files so that no call escapes the seam.
 `//tests/sim:sim_sched_test` and `//tests/sim:sim_entry_test` are Bazel tests in
@@ -27,7 +27,7 @@ section.
 **What the simulator cannot reach.** The sim build runs 64 batches per shape
 of `fanin_stress`, not the production 4000. A defect that needs many batches
 in ONE process is out of the sim build's reach: more seeds explore more
-interleavings, but not a longer run. Only the wall-clock `fanin-stress` gate
+interleavings, but not a longer run. Only the wall-clock `//tests/concurrency:fanin_stress` gate
 covers that class.
 
 | File | Role |
@@ -308,7 +308,7 @@ production.** Each batch makes a new unbuffered channel and frees none.
   of that is 2 x 64. Measured at `bc4352bd`: the worst of seeds 1..1000 took
   19,752 steps (2.0%) and 0.743 s (7.4%). The simulator explores
   interleavings by seed, so more seeds add more than more batches in one
-  seed. The production build still runs 4000 (`make fanin-stress` prints
+  seed. The production build still runs 4000 (`//tests/concurrency:fanin_stress` prints
   `x 4000 batches`), and the sum check per batch is the same in both.
 
 ### The nesting measurement (Task 4, approach A)

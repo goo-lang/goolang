@@ -733,14 +733,6 @@ conv-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	@echo "conv-reject-probe: PASS"
 
 # Default-thread-count resolver: GOMAXPROCS/NCPU policy, clamped to [1,16].
-# M8c: M:N scheduler correctness under real multi-threading (num_threads=4).
-mt-scheduler-stress: $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== mt-scheduler-stress: M:N scheduler correct under num_threads=4 ==="
-	$(CC) -std=c23 -D_GNU_SOURCE -Iinclude -I. tests/concurrency/mt_scheduler_stress.c $(RUNTIME_LIB) -lpthread -lm -o build/mt_scheduler_stress
-	@timeout 60 ./build/mt_scheduler_stress; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "mt-scheduler-stress: PASS"; else echo "mt-scheduler-stress: FAIL (exit $$rc — crash/hang/wrong count)"; exit 1; fi
-
 # M8d: goo_yield correctness under real multi-threading.
 yield-stress: $(RUNTIME_LIB)
 	@mkdir -p build
@@ -749,53 +741,10 @@ yield-stress: $(RUNTIME_LIB)
 	@timeout 60 ./build/yield_stress; rc=$$?; \
 	if [ $$rc -eq 0 ]; then echo "yield-stress: PASS"; else echo "yield-stress: FAIL (exit $$rc)"; exit 1; fi
 
-# M8d: channel send/recv correctness under real multi-threading.
-chan-mt-stress: $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== chan-mt-stress: channel send/recv correct under num_threads=4 ==="
-	$(CC) -std=c23 -D_GNU_SOURCE -Iinclude -I. tests/concurrency/chan_mt_stress.c $(RUNTIME_LIB) -lpthread -lm -o build/chan_mt_stress
-	@timeout 60 ./build/chan_mt_stress; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "chan-mt-stress: PASS"; else echo "chan-mt-stress: FAIL (exit $$rc)"; exit 1; fi
-
-# Unbuffered fan-in lost-wakeup regression (2026-07-10 review finding): the
-# not_full condvar serves two sender wait-predicates; a single signal could
-# strand a slot-waiter forever. Fixed by broadcasting not_full; this stress
-# reproduces the pre-fix failure within the first batches.
-fanin-stress: $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== fanin-stress: multi-sender unbuffered fan-in has no lost wakeups ==="
-	$(CC) -std=c23 -D_GNU_SOURCE -Iinclude -I. tests/concurrency/fanin_stress.c $(RUNTIME_LIB) -lpthread -lm -o build/fanin_stress
-	@timeout 120 ./build/fanin_stress; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "fanin-stress: PASS"; else echo "fanin-stress: FAIL (exit $$rc)"; exit 1; fi
-
-# 2026-09-02: the detector must NOT abort a LIVE program. The negative control
-# for deadlock-probe below, and the C-level counterpart of the SPIN model in
-# tests/models/ (see tests/models/README.md, "The C-level fix").
-# GOO_TEST_WAKE_DELAY_NS holds the wake-to-unregister window open for 100 ms,
-# which is 200 polls of the detector's 0.5 ms loop. RED against the runtime
-# before the fix: exit 2 with "all goroutines are asleep - deadlock!" while both
-# goroutines are alive. GREEN after: exit 0.
-#
-# 2026-09-03: the recipe moved into scripts/false_deadlock_probe.sh. As a
-# recipe it sat outside probe-teeth-probe's scan of scripts/*.sh, so it had no
-# in-tree negative control and nothing said so.
-false-deadlock-probe: $(RUNTIME_LIB)
-	@CC_PROBE="$(CC)" bash scripts/false_deadlock_probe.sh
-
-# Teeth: the pre-2026-09-02 wake site restored in a SCRATCH copy of
-# src/runtime/concurrency.c must bring the false abort back, and a run with the
-# wake delay unset must fail rather than pass blind.
-
-# 2026-09-03: the poll loop's own positive control. deadlock-probe aborts in
-# goo_sched_block_begin's main-thread branch and spawns no goroutine, so
-# nothing in the tree read GOO_DEADLOCK_POLL_STREAK or the `all_asleep`
-# conjunction until this gate. Two goroutines park for ever; main polls; the
-# process must leave through goo_deadlock_abort with exit 2.
-deadlock-poll-probe: $(RUNTIME_LIB)
-	@CC_PROBE="$(CC)" bash scripts/deadlock_poll_probe.sh
-
-# Teeth: with the threshold raised past the timeout the same program hangs,
-# which is also the evidence that the abort comes from the poll loop.
+# The Make recipes of the 8 concurrency gates (mt-scheduler-stress, chan-mt-stress,
+# fanin-stress, false-deadlock-probe, deadlock-poll-probe, sim-false-deadlock-probe,
+# parallel-soak-probe, parallel-select-soak-probe) are gone: they run as Bazel
+# targets in //tests/concurrency and //tests/sim.
 
 # M9: a fully-deadlocked program aborts with Go's message + exit 2 (not a hang).
 deadlock-probe: $(COMPILER) $(RUNTIME_LIB)
@@ -1971,35 +1920,6 @@ if-init-scope-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	  echo "if-init-scope-reject-probe: FAIL (x leaked past if)"; exit 1; \
 	else echo "if-init-scope-reject-probe: PASS"; fi
 
-# Soak iteration count for the parallel probes (override: make ... PARALLEL_SOAK_ITERS=200).
-PARALLEL_SOAK_ITERS ?= 50
-
-# parallel-soak-probe: 64-goroutine channel fan-in, deterministic sum=64,
-# run PARALLEL_SOAK_ITERS times under the default multi-threaded scheduler.
-parallel-soak-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== parallel-soak-probe: 64-goroutine fan-in x $(PARALLEL_SOAK_ITERS) (default parallelism) ==="
-	$(COMPILER) -o build/parallel_soak_probe examples/parallel_soak_probe.goo
-	@for i in $$(seq 1 $(PARALLEL_SOAK_ITERS)); do \
-	  out=$$(timeout 10 ./build/parallel_soak_probe); rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "parallel-soak-probe: FAIL (iter $$i exit $$rc)"; exit 1; fi; \
-	  if [ "$$out" != "64" ]; then echo "parallel-soak-probe: FAIL (iter $$i got '$$out' want 64)"; exit 1; fi; \
-	done; \
-	echo "parallel-soak-probe: PASS ($(PARALLEL_SOAK_ITERS) iters, sum=64)"
-
-# parallel-select-soak-probe: 32+32 goroutines feeding two channels; main runs
-# 64 blocking selects, deterministic count=64, looped PARALLEL_SOAK_ITERS times.
-parallel-select-soak-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== parallel-select-soak-probe: 64 selects over 2 channels x $(PARALLEL_SOAK_ITERS) (default parallelism) ==="
-	$(COMPILER) -o build/parallel_select_soak_probe examples/parallel_select_soak_probe.goo
-	@for i in $$(seq 1 $(PARALLEL_SOAK_ITERS)); do \
-	  out=$$(timeout 10 ./build/parallel_select_soak_probe); rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "parallel-select-soak-probe: FAIL (iter $$i exit $$rc)"; exit 1; fi; \
-	  if [ "$$out" != "64" ]; then echo "parallel-select-soak-probe: FAIL (iter $$i got '$$out' want 64)"; exit 1; fi; \
-	done; \
-	echo "parallel-select-soak-probe: PASS ($(PARALLEL_SOAK_ITERS) iters, count=64)"
-
 
 # P0-1: the compiler must link from ANY cwd, not just the repo root. Invoked
 # from /tmp (no lib/ present) with GOO_RUNTIME unset, the compiler must still
@@ -2077,17 +1997,9 @@ VERIFY_ALL_DEPS := \
     charlit-reject-probe \
     hexesc-reject-probe \
     rawstring-cr-probe \
-    mt-scheduler-stress \
     yield-stress \
-    chan-mt-stress \
-    fanin-stress \
-    false-deadlock-probe \
-    sim-false-deadlock-probe \
-    deadlock-poll-probe \
     deadlock-probe \
     deadlock-goroutine-probe \
-    parallel-soak-probe \
-    parallel-select-soak-probe \
     cwd-link-probe \
     outoftree-probe \
     println-badtype-probe \
@@ -3589,25 +3501,6 @@ build/sim/%: tests/concurrency/%.c $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
 build/sim/%: tests/sim/%.c $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
 	@mkdir -p build/sim
 	$(CC) $(CFLAGS) -Itests/sim -Dmain=goo_sim_program_main $< $(BUILDDIR)/sim/sim_main.o $(SIM_RUNTIME_LIB) -lm -o $@
-
-# The simulation gate (Task 8 of the 2026-09-03 deterministic-simulation
-# plan; the decision is the spec's section 12). The corrected runtime must
-# pass 256 seeds of false_deadlock_test with the wake hook unset, under the
-# default seeded-preemption model. The seed budget is the spec's section 9
-# gate budget. Teeth: the self-test builds the wake-site mutant and demands
-# runtime-deadlock-abort on one of seeds 1..256, with a byte-identical replay,
-# and proves the driver's own rules. --cc passes the Makefile's compiler to
-# the mutant build, because CI runs `make CC=gcc-14` and a bare gcc rejects
-# -std=c23 there. The sim archive is a prerequisite, not RUNTIME_LIB. The
-# probe recipe unsets every variable that changes the model, a limit or the
-# wake hook, so an ambient value cannot turn verify-core's PASS into a pass
-# under a weaker model (the self-test clears the same set itself).
-.PHONY: sim-false-deadlock-probe
-sim-false-deadlock-probe: $(SIM_RUNTIME_LIB)
-	@env -u GOO_SIM_PREEMPT_PPM -u GOO_SIM_STEP_LIMIT -u GOO_SIM_TIME_LIMIT_NS \
-	    -u GOO_SIM_FAULT_SPURIOUS_WAKE -u GOO_SIM_FAULT_THREAD_CREATE_EAGAIN \
-	    -u GOO_TEST_WAKE_DELAY_NS \
-	    bash scripts/sim_probe.sh false_deadlock_test --seeds 256
 
 # Vendored SPIN (task 4 of the 2026-09-02 verification tooling plan; Track
 # B's Promela gate over the runtime deadlock detector, tasks 5-7, is not yet

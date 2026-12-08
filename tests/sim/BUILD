@@ -115,4 +115,55 @@ sh_test(
         ":sim_entry_test.sh",
     ],
 )
-exports_files(["sim_entry_test.sh"])
+
+# ---------------------------------------------------------------------------
+# sim-false-deadlock-probe (Task 9, family 5): the simulator gate. The
+# corrected runtime must pass 256 seeds of false_deadlock_test with the wake
+# hook unset, under the default seeded-preemption model.
+#
+# The program is built like the Makefile's build/sim/% rule for
+# tests/concurrency: -DGOO_SIM_BUILD (compiles out the hook refusal), the main
+# renamed, sim_main, the three sim libraries and the runtime.
+# ---------------------------------------------------------------------------
+cc_binary(
+    name = "false_deadlock_sim_prog",
+    srcs = ["//tests/concurrency:false_deadlock_test.c"],
+    copts = PRELUDE_COPTS + [
+        "-DGOO_SIM_BUILD",
+        "-Dmain=goo_sim_program_main",
+    ],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = PRELUDE_DEPS + [
+        ":sim_main",
+        ":sim_os",
+        ":sim_sched",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+        "//src/runtime",
+    ],
+)
+
+# scripts/sim_probe.sh runs unchanged. The seed count is the recipe's: 256.
+sh_test(
+    name = "sim_false_deadlock_probe",
+    size = "small",
+    srcs = ["//tools:with_short_tmpdir.sh"],
+    # Every simulated thread is a ucontext coroutine on ONE real thread, so one
+    # CPU is the peak (as sim_entry_test, measured 2026-12-07).
+    tags = ["cpu:1"],
+    args = [
+        "--",
+        "$(rootpath :sim_false_deadlock_probe.sh)",
+        "@TMP@",
+        "$(rootpath //:scripts/sim_probe.sh)",
+        "$(rootpath :false_deadlock_sim_prog)",
+        "256",
+    ],
+    data = [
+        ":false_deadlock_sim_prog",
+        ":sim_false_deadlock_probe.sh",
+        "//:scripts/sim_probe.sh",
+    ],
+)
+exports_files(["sim_entry_test.sh", "sim_false_deadlock_probe.sh"])

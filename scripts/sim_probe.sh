@@ -335,7 +335,7 @@ per_seed_ms() { awk -v ns="$WALL_NS" -v n="$1" 'BEGIN { printf "%.3f", ns / n / 
 build_program() {
     # CC goes on the command line only when the caller chose one (--cc, or
     # CC_PROBE under Bazel: SIM_MAKE_CC). A command-line CC overrides the
-    # MAKEFLAGS of `make CC=gcc-14 sim-false-deadlock-probe`, and CI's bare gcc
+    # MAKEFLAGS of an outer `make CC=gcc-14`, and CI's bare gcc
     # rejects -std=c23. With none chosen, MAKEFLAGS still reaches this make.
     local -a cc_arg=()
     [ -z "$SIM_MAKE_CC" ] || cc_arg=("CC=$SIM_MAKE_CC")
