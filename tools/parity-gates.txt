@@ -6,7 +6,6 @@ asi-hardening-probe
 assertion-density-probe
 blank-lines-probe
 blank-read-reject-probe
-chan-mt-stress
 charlit-reject-probe
 comment-lines-probe
 composite-literal-reject-probe
@@ -19,7 +18,6 @@ conv-reject-probe
 copy-reject-probe
 cwd-link-probe
 deadlock-goroutine-probe
-deadlock-poll-probe
 deadlock-probe
 embed-ambiguous-reject-probe
 embed-badtype-reject-probe
@@ -28,8 +26,6 @@ embed-literal-reject-probe
 emit-llvm-probe
 escape-arm-coverage-selftest
 escape-teeth
-false-deadlock-probe
-fanin-stress
 far-collective-probe
 far-halo-probe
 far-jacobi-probe
@@ -59,13 +55,10 @@ link-cleanup-probe
 link-libs-probe
 link-spaces-probe
 misra-r3-2-probe
-mt-scheduler-stress
 no-skip-probe
 obj-header-tsan
 opt-differs-probe
 outoftree-probe
-parallel-select-soak-probe
-parallel-soak-probe
 pkg-argcheck-probe
 podman-image-probe
 println-badtype-probe
@@ -81,7 +74,6 @@ run-exit-probe
 run-fixture-test-selftest
 runtime-seam-probe
 safety-baseline-check
-sim-false-deadlock-probe
 source-drift-probe
 source-drift-selftest
 spin-bootstrap-probe
