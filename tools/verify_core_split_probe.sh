@@ -58,7 +58,7 @@ check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list, $5 heavy
         in_make=0
         in_bazel=0
         grep -qxF -- "$g" "$make_deps" && in_make=1
-        printf '%s\n' "$bazel_gates" | grep -qxF -- "$g" && in_bazel=1
+        grep -qxF -- "$g" <<<"$bazel_gates" && in_bazel=1
         if [ "$in_make" -eq 1 ] && [ "$in_bazel" -eq 1 ]; then
             echo "verify-core-split-probe: FAIL $g is in BOTH halves (VERIFY_MAKE_DEPS and a migrated row of the table)"
             rc=1
@@ -73,7 +73,7 @@ check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list, $5 heavy
     # it, and no half runs it.
     while IFS= read -r g; do
         [ -n "$g" ] || continue
-        printf '%s\n' "$bazel_gates" | grep -qxF -- "$g" && continue
+        grep -qxF -- "$g" <<<"$bazel_gates" && continue
         grep -qxF -- "$g" "$heavy" && continue
         grep -qxF -- "$g" "$make_deps" ||
             { echo "verify-core-split-probe: FAIL $g has an unmigrated row in the table but is not in VERIFY_MAKE_DEPS (dropped from VERIFY_ALL_DEPS?)"; rc=1; }
@@ -99,12 +99,12 @@ check_split() {  # $1 table, $2 core list, $3 make list, $4 suite list, $5 heavy
     done <<<"$bazel_targets"
     while IFS= read -r row; do
         [ -n "$row" ] || continue
-        printf '%s\n' "$bazel_targets" | grep -qxF -- "$row" ||
+        grep -qxF -- "$row" <<<"$bazel_targets" ||
             { echo "verify-core-split-probe: FAIL $row is in //:verify_core but has no migrated row in the table"; rc=1; }
     done <"$suite"
 
     if [ "$rc" -eq 0 ]; then
-        echo "verify-core-split-probe: PASS $total gates, $(printf '%s\n' "$bazel_gates" | grep -c .) in the Bazel half, $(grep -c . "$make_deps") in the Make half"
+        echo "verify-core-split-probe: PASS $total gates, $(grep -c . <<<"$bazel_gates") in the Bazel half, $(grep -c . "$make_deps") in the Make half"
     fi
     return "$rc"
 }
@@ -121,7 +121,7 @@ check_recipe() {
     fi
     line="$(grep -E '^verify-core:[[:space:]]*[^=]*$' "$db" | head -1)"
     for g in verify-core-bazel verify-core-make; do
-        printf '%s\n' "$line" | grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" ||
+        grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" <<<"$line" ||
             { echo "verify-core-split-probe: FAIL the verify-core recipe does not list $g"; rc=1; }
     done
     awk '/^verify-core-bazel:/ {f=1; next} f && /^$/ {exit} f' "$db" | grep -qF -- '//:verify_core' ||
@@ -129,7 +129,7 @@ check_recipe() {
     line="$(grep -E '^verify-core-make:' "$db" | head -1)"
     while IFS= read -r g; do
         [ -n "$g" ] || continue
-        printf '%s\n' "$line" | grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" ||
+        grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" <<<"$line" ||
             { echo "verify-core-split-probe: FAIL verify-core-make does not run $g"; rc=1; }
     done <"$make_deps"
     return "$rc"
@@ -157,7 +157,7 @@ self_test() {
         local out
         out="$(check_split "$S/tsv" "$S/core" "$S/make" "$S/suite" 2>&1)"
         status=$?
-        if [ "$status" -ne "$2" ] || ! printf '%s\n' "$out" | grep -qE -- "$3"; then
+        if [ "$status" -ne "$2" ] || ! grep -qE -- "$3" <<<"$out"; then
             echo "  CASE FAILED: $1 (exit $status, wanted $2, pattern /$3/)"
             printf '%s\n' "$out" | sed 's/^/      /'
             rc=1
@@ -232,7 +232,7 @@ self_test() {
         local out
         out="$(check_recipe "$S/db" "$S/make" 2>&1)"
         status=$?
-        if [ "$status" -ne "$2" ] || ! printf '%s\n' "$out" | grep -qE -- "$3"; then
+        if [ "$status" -ne "$2" ] || ! grep -qE -- "$3" <<<"$out"; then
             echo "  CASE FAILED: $1 (exit $status, wanted $2, pattern /$3/)"
             printf '%s\n' "$out" | sed 's/^/      /'
             rc=1

@@ -62,7 +62,7 @@ if [ "${1:-}" = "--self-test" ]; then
         if [ "$rc" -ne "$want_rc" ]; then
             echo "self-test: FAIL $name: exit $rc, want $want_rc"
             st_fail=$((st_fail + 1))
-        elif [ -n "$want_text" ] && ! printf '%s\n' "$out" | grep -qF "$want_text"; then
+        elif [ -n "$want_text" ] && ! grep -qF "$want_text" <<<"$out"; then
             echo "self-test: FAIL $name: output lacks '$want_text'"
             st_fail=$((st_fail + 1))
         else
@@ -110,7 +110,7 @@ fi
 if [ "$lrc" -ne 0 ]; then
     fail=1
 fi
-count="$(printf '%s\n' "$gates" | grep -c .)"
+count="$(grep -c . <<<"$gates")"
 
 # Everything below runs against a SYNTHETIC Makefile with synthetic gate names,
 # written here. No real gate name appears in this test, so a gate that moves
@@ -126,7 +126,7 @@ count="$(printf '%s\n' "$gates" | grep -c .)"
 tmp_make="$(mktemp)"
 printf 'VERIFY_ALL_DEPS = alpha-probe \\\n\tbeta-probe \\\n\tgamma-probe\n\ndelta-probe:\n\t@true\n' > "$tmp_make"
 fixture_gates="$(MAKEFILE="$tmp_make" ./tools/parity.sh --list-make-gates 2>/dev/null)"
-fixture_count="$(printf '%s\n' "$fixture_gates" | grep -c .)"
+fixture_count="$(grep -c . <<<"$fixture_gates")"
 
 # Positive controls: all three gates are read, including the TAB-led one.
 if [ "$fixture_count" -ne 3 ]; then
@@ -134,14 +134,14 @@ if [ "$fixture_count" -ne 3 ]; then
     fail=1
 fi
 for want in alpha-probe beta-probe gamma-probe; do
-    if ! printf '%s\n' "$fixture_gates" | grep -qx "$want"; then
+    if ! grep -qx "$want" <<<"$fixture_gates"; then
         echo "parity_test: FAIL synthetic Makefile: $want missing (a TAB-led line or an empty read)"
         fail=1
     fi
 done
 
 # Negative control.
-if printf '%s\n' "$fixture_gates" | grep -qx 'delta-probe'; then
+if grep -qx 'delta-probe' <<<"$fixture_gates"; then
     echo "parity_test: FAIL delta-probe present (reader scraped targets, not VERIFY_ALL_DEPS)"
     fail=1
 fi
@@ -170,7 +170,7 @@ if [ "$mapped" != 2 ] || [ "$m" != 3 ] || [ "$u" != 1 ]; then
     echo "parity_test: FAIL injected 2 of 3 targets: gates=$m mapped=$mapped unmapped=$u, want 3, 2, 1"
     fail=1
 fi
-if ! printf '%s\n' "$report" | grep -qx '  gamma-probe'; then
+if ! grep -qx '  gamma-probe' <<<"$report"; then
     echo "parity_test: FAIL the report does not name the unmapped gamma-probe"
     fail=1
 fi

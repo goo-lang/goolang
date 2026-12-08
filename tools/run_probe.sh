@@ -88,7 +88,7 @@ if [ -n "$WANT_RC" ]; then
     case "$WANT_RC" in ''|*[!0-9]*) echo "run_probe: malformed --exit '$WANT_RC'"; exit 2 ;; esac
 fi
 for s in "$STDERR_HAS" "$STDOUT_HAS"; do
-    if [ -n "$s" ] && ! printf '%s' "$s" | grep -q '[^[:space:]]'; then
+    if [ -n "$s" ] && ! grep -q '[^[:space:]]' <<<"$s"; then
         echo "run_probe: a whitespace-only substring matches anything"; exit 2
     fi
 done
