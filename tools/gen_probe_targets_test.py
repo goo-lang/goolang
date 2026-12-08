@@ -87,6 +87,61 @@ class OneLineRejectStillRead(unittest.TestCase):
         self.assertEqual(t["stderr"], "copy: destination must be a slice")
 
 
+def _same_line(extra):
+    """REJECT_ONE_LINE with one more assertion on the SAME logical line."""
+    base = REJECT_ONE_LINE % "wanted"
+    assert base.endswith("fi\n")
+    return base[:-1] + "; " + extra + "\n"
+
+
+class OneLineRejectDropsNothing(unittest.TestCase):
+    """Review of batch 1: a second assertion on the one logical reject line was
+    dropped, and the line was read as a plain `wanted` target. Each case below
+    asserts something a stderr_contains target cannot hold, so it is refused."""
+
+    def test_refuse_grep_qv(self):
+        refused(self, _same_line('if grep -qv "zzz" build/s1.err; then exit 1; fi'))
+
+    def test_refuse_grep_q_space_v(self):
+        refused(self, _same_line('if grep -q -v "zzz" build/s1.err; then exit 1; fi'))
+
+    def test_refuse_grep_qw(self):
+        refused(self, _same_line('if grep -qw "zzz" build/s1.err; then exit 1; fi'))
+
+    def test_refuse_grep_c(self):
+        refused(self, _same_line('test $$(grep -c "zzz" build/s1.err) -eq 0 || exit 1'))
+
+    def test_refuse_single_quoted_pattern(self):
+        refused(self, _same_line("if ! grep -q 'zzz' build/s1.err; then exit 1; fi"))
+
+    def test_refuse_a_grep_of_another_file(self):
+        # The SAME text, so only the file check can refuse it (two different
+        # texts would be refused as "2 diagnostics" for another reason).
+        refused(self, _same_line('if ! grep -q "wanted" build/other.err; then exit 1; fi'))
+
+    def test_refuse_a_fail_branch_with_no_exit(self):
+        recipe = (REJECT_ONE_LINE % "wanted").replace(
+            'then echo "FAIL (diag)"; cat build/s1.err; exit 1; fi',
+            'then echo "FAIL (diag)"; fi')
+        self.assertNotEqual(recipe, REJECT_ONE_LINE % "wanted")
+        refused(self, recipe)
+
+    def test_refuse_then_colon(self):
+        recipe = (REJECT_ONE_LINE % "wanted").replace(
+            'then echo "FAIL (diag)"; cat build/s1.err; exit 1; fi', "then :; fi")
+        self.assertNotEqual(recipe, REJECT_ONE_LINE % "wanted")
+        refused(self, recipe)
+
+    def test_refuse_an_example_reject_with_a_negated_guard(self):
+        body = ("\t@$(COMPILER) -o build/x examples/x.goo 2>build/x.err; rc=$$?; "
+                "if [ $$rc -eq 0 ]; then exit 1; fi; "
+                "if ! grep -qiE \"Module verification failed\\|LLVM ERROR\" build/x.err; "
+                "then exit 1; fi; "
+                "if ! grep -q \"not allowed\" build/x.err; then exit 1; fi\n")
+        t, why = g.parse("x-probe", body)
+        self.assertIsNone(t, "a negated guard must not be read: %r" % (t,))
+
+
 class R139Polarity(unittest.TestCase):
     """`if grep -q X; then FAIL` asserts X ABSENT. A stderr_contains target
     asserts X PRESENT. Reading the first as the second is green and wrong."""

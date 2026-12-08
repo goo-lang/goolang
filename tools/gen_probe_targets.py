@@ -80,6 +80,11 @@ def parse(gate, body):
         for ll in logical_lines(body):
             for g in _greps(ll):
                 if _is_guard(g.msg):
+                    # The verifier guard FAILS when its text is there, so it
+                    # must be in the absent form; any other form is unread.
+                    if g.polarity != "absent":
+                        return None, ("verifier guard is not in the ABSENT form "
+                                      "this generator reads exactly (R139)")
                     continue
                 if g.polarity != "present":
                     return None, ("diagnostic grep is not in a PRESENT form "
@@ -155,10 +160,19 @@ def _is_guard(msg):
 
 
 class _Grep:
-    """One `grep -q` on a recipe line, with the polarity the line gives it."""
+    """One `grep -q` on a recipe line, with the polarity the line gives it and
+    the file it reads (None when the shape is not read)."""
 
-    def __init__(self, flags, msg, polarity):
-        self.flags, self.msg, self.polarity = flags, msg, polarity
+    def __init__(self, flags, msg, polarity, path=None):
+        self.flags, self.msg, self.polarity, self.path = flags, msg, polarity, path
+
+
+# The FAIL branch of a read grep must end the recipe: `exit 1` inside the
+# `then ... fi` or the `{ ... }`. A `then :; fi` or a branch that only echoes
+# asserts nothing, so reading it as an assertion would make a target stricter
+# than the recipe in one place and hide that the recipe checks nothing.
+_THEN_FAIL = re.compile(r"\s+(\S+)\s*;\s*then\b(.*?)\bfi\b")
+_OR_FAIL = re.compile(r"\s+(\S+)\s*\|\|\s*\{(.*?)\}")
 
 
 def _greps(line):
@@ -168,7 +182,12 @@ def _greps(line):
              -- the recipe FAILS when X is missing, so X must be PRESENT.
     absent   `if grep -q "X" FILE; then FAIL`
              -- the recipe FAILS when X is there, so X must be ABSENT.
-    unread   any other shape (`&&`, a `!` in a position not listed, a pipe).
+    unread   any other shape (`&&`, a `!` in a position not listed, a pipe),
+             a FAIL branch with no `exit 1`, and EVERY `grep` on the line that
+             GREP_Q does not match (`grep -qv`, `grep -q -v`, `grep -qw`,
+             `grep -c`, a single-quoted pattern). Without that last rule a
+             second assertion on the line would be dropped, and the target
+             would be weaker than the recipe.
 
     A stderr_contains target asserts PRESENCE. Reading an `absent` grep as a
     diagnostic would turn "must not print X" into "must print X", a green test
@@ -176,19 +195,23 @@ def _greps(line):
     non-guard grep that is not `present`, and a guard that is not `absent`.
     """
     out = []
-    for m in GREP_Q.finditer(line):
+    matches = list(GREP_Q.finditer(line))
+    for m in matches:
         before, after = line[:m.start()], line[m.end():]
-        tail = re.match(r"\s+\S+\s*;\s*then\b", after)
-        if re.search(r"\bif\s+!\s*$", before) and tail:
-            pol = "present"
-        elif re.search(r"\bif\s*$", before) and tail:
-            pol = "absent"
-        elif (re.fullmatch(r"\s*@?\s*", before)
-              and re.match(r"\s+\S+\s*\|\|\s*\{", after)):
-            pol = "present"
-        else:
-            pol = "unread"
-        out.append(_Grep(m.group(1), m.group(2), pol))
+        then = _THEN_FAIL.match(after)
+        orf = _OR_FAIL.match(after)
+        pol, path = "unread", None
+        if then and re.search(r"\bexit 1\b", then.group(2)):
+            if re.search(r"\bif\s+!\s*$", before):
+                pol, path = "present", then.group(1)
+            elif re.search(r"\bif\s*$", before):
+                pol, path = "absent", then.group(1)
+        elif (orf and re.search(r"\bexit 1\b", orf.group(2))
+              and re.fullmatch(r"\s*@?\s*", before)):
+            pol, path = "present", orf.group(1)
+        out.append(_Grep(m.group(1), m.group(2), pol, path))
+    for _ in range(len(re.findall(r"\bgrep\b", line)) - len(matches)):
+        out.append(_Grep("", "", "unread"))
     return out
 
 
@@ -206,8 +229,11 @@ def _fixed_text(flags, msg):
     rest = _ESCAPED_BRACKET.sub("", msg)
     if rest == msg:
         return None if REGEX_META.search(msg) else msg
-    # G4. Escaped brackets are the ONLY metacharacter allowed. A dot is a
-    # wildcard in a BRE, and a fixed string would be stricter than the recipe.
+    # G4. Escaped brackets are the ONLY metacharacter allowed here. A dot is a
+    # wildcard in a BRE. The plain path above (no escaped bracket) still reads
+    # a dot as a fixed character, which is STRICTER than the recipe (it matches
+    # only a dot) and so drops no check; this new path refuses it, so that no
+    # new target depends on that difference.
     if REGEX_META.search(rest) or "." in rest:
         return None
     return _ESCAPED_BRACKET.sub(lambda m: m.group(1), msg)
@@ -229,6 +255,11 @@ def _diagnostics(lines, stem):
         if not re.search(r"build/%s\.err" % re.escape(stem), l):
             continue
         for g in _greps(l):
+            # A read grep must read THIS source's stderr; a grep of another
+            # file on the same line is an assertion this target cannot hold.
+            if g.polarity != "unread" and g.path != "build/%s.err" % stem:
+                unread += 1
+                continue
             if _is_guard(g.msg):
                 if g.polarity != "absent":
                     unread += 1
