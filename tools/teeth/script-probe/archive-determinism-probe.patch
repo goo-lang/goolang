@@ -7,7 +7,7 @@ index b774de3e..ad78eb94 100644
    echo "save"
    echo "end"
 -} | ar -D -M
-+} | ar -M
++} | ar -U -M
  """,
      visibility = ["//visibility:public"],
  )
