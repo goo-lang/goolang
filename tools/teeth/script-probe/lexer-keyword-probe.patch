@@ -1,0 +1,13 @@
+diff --git a/scripts/lexer_keyword_probe.sh b/scripts/lexer_keyword_probe.sh
+index 05b8c6cc..59675f2e 100755
+--- a/scripts/lexer_keyword_probe.sh
++++ b/scripts/lexer_keyword_probe.sh
+@@ -35,7 +35,7 @@ COMPILER="${COMPILER:-$ROOT/bin/goo}"
+ TMP="$(mktemp -d)"
+ trap 'rm -rf "$TMP"' EXIT
+ 
+-WORDS="asm extern msg_from ll_volatile ll_inline no_std par_parallel par_reduce
++WORDS="func asm extern msg_from ll_volatile ll_inline no_std par_parallel par_reduce
+ par_barrier par_atomic par_thread_local gpu_kernel gpu_device gpu_host
+ gpu_global gpu_shared_mem gpu_constant gpu_local wasm wasm_export wasm_memory
+ wasm_table wasm_start wasm_elem wasm_data"

@@ -77,6 +77,7 @@ sh_test(
 
 exports_files([
     "build_fixture.sh",
+    "fixture_determinism_probe.sh",
     "gen_probe_targets.py",
     "run_fixture_test.sh",
     "run_probe.sh",
@@ -84,24 +85,18 @@ exports_files([
 ])
 
 # Make-vs-Bazel flag parity on every C file (Make against --config=host_cc,
-# then host_cc against the default toolchain). It runs `bazel aquery` and
-# `make -n`, so it cannot run in the sandbox (a nested bazel contends on the
-# output-base lock). Tagged manual: `bazel test //...` skips it and
-# `make flag-parity-probe` is the gate that runs it.
+# then host_cc against the default toolchain). The MAIN path runs `bazel aquery`
+# and `make -n`, which a Bazel sandbox cannot do (a nested bazel contends on the
+# output-base lock), so the Make gate `flag-parity-probe` stays in Make and is in
+# tools/parity-allowlist.txt. This target is the `--self-test` half of that gate.
+# It runs synthetic pair files under a scrubbed PATH and reads no machine state.
+# The name is NOT the gate's name on purpose: a target named flag_parity_probe
+# would make tools/parity.sh count the gate as mapped.
 sh_test(
-    name = "flag_parity_probe",
-    size = "medium",
+    name = "flag_parity_selftest",
+    size = "small",
     srcs = ["flag_parity.sh"],
     args = ["--self-test"],
-    data = [
-        "flag-parity-allow.txt",
-        "flag-parity-toolchain-allow.txt",
-    ],
-    tags = [
-        "external",
-        "manual",
-        "no-sandbox",
-    ],
 )
 
 # The host fingerprint (spec 6.4, I3). Both tests scrub PATH and read no
@@ -127,9 +122,11 @@ sh_test(
 # The flip (plan Task 8): `make lexer` installs the Bazel outputs only on a
 # difference. The self-test runs stub makes under a scrubbed PATH and reads no
 # machine state, so it runs in the sandbox. The real check runs `make lexer`
-# and a nested bazel, so only the Make gate `flip-probe` runs it.
+# and a nested bazel, so only the Make gate `flip-probe` runs it (it is in
+# tools/parity-allowlist.txt). The name is NOT the gate's name on purpose: a
+# target named flip_probe would make tools/parity.sh count the gate as mapped.
 sh_test(
-    name = "flip_probe",
+    name = "flip_selftest",
     size = "small",
     srcs = ["flip_probe.sh"],
     args = ["--self-test"],

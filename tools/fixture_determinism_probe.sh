@@ -22,7 +22,13 @@
 #       or an empty fixture list.
 set -uo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so the
+# directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+  root="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
 
 # compare_dirs A B: each file of A must exist in B and be byte-identical.
 # Names every fixture that differs. Exit 2 when A holds no file.
@@ -217,6 +223,11 @@ main() {
       compare_dirs "$2" "$3"; exit $? ;;
   esac
   local goo="${GOO:-$root/bin/goo}"
+  # A Bazel sh_test names the compiler and the runtime archive with paths
+  # relative to the runfiles root, and build_twice changes directory before it
+  # runs the compiler. An absolute path survives that.
+  case "$goo" in /*) ;; *) goo="$PWD/$goo" ;; esac
+  case "${GOO_RUNTIME:-}" in ''|/*) ;; *) GOO_RUNTIME="$PWD/$GOO_RUNTIME"; export GOO_RUNTIME ;; esac
   [ -x "$goo" ] || { echo "fixture-determinism-probe: no compiler at $goo" >&2; exit 2; }
   local scratch
   scratch="$(mktemp -d)" || exit 2

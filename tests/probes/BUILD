@@ -464,7 +464,7 @@ goo_script_probe(
     tags = ["nosan"],
 )
 goo_script_probe(
-    name = "goo_check_probe",
+    name = "goo_check_run",
     script = "//:scripts/goo_check_probe.sh",
     data = ["//tests/unit:goo_check.h"],
     needs_compiler = False,
@@ -480,8 +480,18 @@ goo_script_probe(
     needs_cc = True,
     tags = ["nosan"],
 )
+
+# The Make gate runs the script twice: the main path (the _run target) and
+# `--self-test` (the _selftest target). The suite is the gate's Bazel target.
+test_suite(
+    name = "goo_check_probe",
+    tests = [
+        ":goo_check_run",
+        ":goo_check_selftest",
+    ],
+)
 goo_script_probe(
-    name = "goo_testcase_probe",
+    name = "goo_testcase_run",
     script = "//:scripts/goo_testcase_probe.sh",
     data = ["//include:goo_assert.h", "//:scripts/testcase_report.sh"],
     needs_compiler = False,
@@ -496,6 +506,16 @@ goo_script_probe(
     needs_compiler = False,
     needs_cc = True,
     tags = ["nosan"],
+)
+
+# The Make gate runs the script twice: the main path (the _run target) and
+# `--self-test` (the _selftest target). The suite is the gate's Bazel target.
+test_suite(
+    name = "goo_testcase_probe",
+    tests = [
+        ":goo_testcase_run",
+        ":goo_testcase_selftest",
+    ],
 )
 
 # Task 14, the five gates that read or compile src/**. Each of the ten
@@ -2796,5 +2816,71 @@ test_suite(
         ":iface_satisfaction_probe__iface_ok",
         ":iface_satisfaction_probe__iface_unknownm",
         ":iface_satisfaction_probe__iface_wrongargs",
+    ],
+)
+
+
+# ---------------------------------------------------------------------------
+# The script-probe family (Task 9, family 3). The script is the assertion, so
+# a target runs the script with the arguments of its Make recipe, and nothing
+# else. The Make recipes are deleted in the next commit.
+# ---------------------------------------------------------------------------
+
+# The Make recipe of diag-format-probe is the MAIN path only. Its --self-test is
+# the paired gate diag-format-selftest above. The script writes only below
+# mktemp -d, so it shares no path with that target.
+goo_script_probe(
+    name = "diag_format_probe",
+    size = "small",
+    script = "//:scripts/diag_format_probe.sh",
+    data = ["//tests/diag_format:fixtures"],
+)
+
+# The archive that this gate checks is //src/runtime:goo_runtime_archive. Since
+# the flip (`make lexer` installs the Bazel outputs) the Make gate read that
+# same archive as lib/libgoo_runtime.a. RUNTIME_LIB_PROBE names it, as the two
+# scheduler self-tests above do. The script reads the file and writes only the
+# mktemp -d of its informational round trip, which needs ar and ranlib on PATH.
+goo_script_probe(
+    name = "archive_determinism_probe",
+    size = "small",
+    script = "//:scripts/archive_determinism_probe.sh",
+    data = ["//src/runtime:goo_runtime_archive"],
+    env = {"RUNTIME_LIB_PROBE": "$(rootpath //src/runtime:goo_runtime_archive)"},
+    needs_compiler = False,
+)
+
+# The Make recipe runs `--self-test`, then the main path. The self-test feeds
+# synthetic files and a synthetic tree. The main path builds the golden-family
+# fixtures twice, in two directories of different length, and compares the
+# binaries. It reads tools/families.tsv, tests/probes/BUILD and generated.bzl
+# to find the fixtures, so all three are data. GOO is the compiler: the script
+# changes directory before it runs it, so the script makes the path absolute.
+goo_script_probe(
+    name = "fixture_determinism_selftest",
+    size = "small",
+    script = "//tools:fixture_determinism_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+goo_script_probe(
+    name = "fixture_determinism_run",
+    size = "medium",
+    script = "//tools:fixture_determinism_probe.sh",
+    data = [
+        "BUILD",
+        "generated.bzl",
+        "//goostd:files",
+        "//tools:families.tsv",
+    ] + glob(["asi_gocompat/*.goo"]),
+    env = {"GOO": "$(rootpath //src/compiler:goo)"},
+)
+
+test_suite(
+    name = "fixture_determinism_probe",
+    tests = [
+        ":fixture_determinism_run",
+        ":fixture_determinism_selftest",
     ],
 )

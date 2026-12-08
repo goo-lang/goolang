@@ -10,3 +10,7 @@
 symlink-escape-lint runs a nested bazel query, which contends on the output-base lock inside a Bazel sandbox
 verify-core-split-probe runs a nested bazel query, which contends on the output-base lock inside a Bazel sandbox
 lane-count-probe runs bazel query and bazel build, which contend on the output-base lock inside a Bazel sandbox
+flip-probe runs `make lexer`, which runs a bazel build (tools/flip_probe.sh: `if ! out="$("${make_cmd[@]}" lexer 2>&1)"`), and a nested bazel contends on the output-base lock inside a Bazel sandbox. The self-test half is //tools:flip_selftest
+flag-parity-probe runs `bazel aquery` (tools/flag_parity.sh: extract_bazel) and `make -n`, and a nested bazel contends on the output-base lock inside a Bazel sandbox. The self-test half is //tools:flag_parity_selftest
+podman-image-probe needs podman (scripts/podman_image_probe.sh: `podman image exists "$IMAGE"`), and it is in HEAVY_DEPS, so verify-core does not run it
+repro-build-probe needs podman (scripts/repro_build_probe.sh: `scripts/podman_build.sh gate`), and it is in HEAVY_DEPS, so verify-core does not run it

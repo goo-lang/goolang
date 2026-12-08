@@ -1,7 +1,6 @@
 alloc-doors-probe
 analyzer-lanes-selftest
 arc-daemon-blocks-probe
-archive-determinism-probe
 arena-rss-probe
 asi-hardening-probe
 assertion-density-probe
@@ -21,11 +20,9 @@ const-index-reject-probe
 conv-reject-probe
 copy-reject-probe
 cwd-link-probe
-dead-package-code-probe
 deadlock-goroutine-probe
 deadlock-poll-probe
 deadlock-probe
-diag-format-probe
 diagnostics-drift-probe
 doc-claims-probe
 embed-ambiguous-reject-probe
@@ -35,7 +32,6 @@ embed-literal-reject-probe
 emit-llvm-probe
 escape-arm-coverage-selftest
 escape-teeth
-exit-code-probe
 false-deadlock-probe
 fanin-stress
 far-collective-probe
@@ -45,7 +41,6 @@ far-shim-probe
 far-stencil-r2-probe
 far-transport-asan
 findings-probe-selftest
-fixture-determinism-probe
 flag-parity-probe
 flip-probe
 floatint-reject-probe
@@ -55,9 +50,6 @@ generics-bound-reject-probe
 generics-reject-probe
 globalcall-init-probe
 goo-assert-probe
-goo-check-probe
-goo-test-probe
-goo-testcase-probe
 gpu-kernel-reject-probe
 hexesc-reject-probe
 if-init-scope-reject-probe
@@ -67,14 +59,11 @@ iface-recv-kind-rtti-probe
 lane-count-probe
 lanes-kernel-ir-pin
 lanes-monomorphize-ir-pin
-lexer-keyword-probe
 link-cleanup-probe
-link-flags-probe
 link-libs-probe
 link-spaces-probe
 misra-r3-2-probe
 mt-scheduler-stress
-nil-deref-probe
 no-skip-probe
 obj-header-tsan
 opt-differs-probe
@@ -91,7 +80,6 @@ rawstring-cr-probe
 readline-probe
 reldir-import-probe
 release-decision-teeth
-release-package-probe
 repro-build-probe
 rtti-assert-panic-probe
 run-exit-probe
@@ -109,7 +97,6 @@ stdlib-coverage-drift
 stdlib-smoke-coverage
 stencil-parallel-probe
 stencil-race-runbook-probe
-string-literal-header-probe
 struct-map-key-reject-probe
 subcommand-probe
 symlink-escape-lint

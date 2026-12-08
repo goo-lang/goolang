@@ -455,7 +455,7 @@ if [ "${1:-}" = "--self-test-from-data" ]; then
 		local out rc=0
 		out="$(run_case "$W/$1")" || rc=$?
 		if { [ "$2" = green ] && [ "$rc" -eq 0 ]; } || { [ "$2" = red ] && [ "$rc" -ne 0 ]; }; then
-			if printf '%s\n' "$out" | grep -qF -- "$3"; then
+			if grep -qF -- "$3" <<<"$out"; then
 				echo "    ok: $1 is ${2^^}"
 				return
 			fi
