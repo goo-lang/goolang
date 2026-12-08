@@ -37,14 +37,14 @@ def generated_probes():
         stderr_contains = "length 5",
     )
     goo_reject_probe(
-        name = "copy_reject_probe__copy_stringdst",
-        src = "//tests/probes/src:copy-reject-probe/copy_stringdst.goo",
-        stderr_contains = "copy: destination must be a slice",
-    )
-    goo_reject_probe(
         name = "embed_ambiguous_reject_probe__embed_ambig_reject",
         src = "//tests/probes/src:embed-ambiguous-reject-probe/embed_ambig_reject.goo",
         stderr_contains = "ambiguous selector 'X'",
+    )
+    goo_reject_probe(
+        name = "floatint_reject_probe__fi_append",
+        src = "//tests/probes/src:floatint-reject-probe/fi_append.goo",
+        stderr_contains = "append: cannot use float32 as element of []int64",
     )
     goo_reject_probe(
         name = "floatint_reject_probe__fi_assign",

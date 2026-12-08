@@ -17,9 +17,7 @@ printf comment-lines-probe
 printf composite-literal-reject-probe
 printf comptime-value-reject-probe
 printf const-array-bounds-probe
-printf const-index-reject-probe
 printf conv-reject-probe
-printf copy-reject-probe
 printf embed-ambiguous-reject-probe
 printf embed-badtype-reject-probe
 printf embed-iface-probe
@@ -34,7 +32,6 @@ printf gpu-kernel-reject-probe
 printf if-init-scope-reject-probe
 printf iface-map-key-uncomparable-probe
 printf iface-parse-probe
-printf iface-recv-kind-rtti-probe
 printf link-cleanup-probe
 printf link-libs-probe
 printf link-spaces-probe
@@ -44,7 +41,6 @@ printf pkg-argcheck-probe
 printf println-badtype-probe
 printf rawstring-cr-probe
 printf reldir-import-probe
-printf rtti-assert-panic-probe
 printf run-exit-probe
 printf spmd-bench-probe
 printf spread-reject-probe

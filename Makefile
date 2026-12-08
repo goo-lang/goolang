@@ -2003,7 +2003,6 @@ VERIFY_ALL_DEPS := \
     outoftree-probe \
     println-badtype-probe \
     iface-parse-probe \
-    iface-recv-kind-rtti-probe \
     composite-literal-reject-probe \
     pkg-argcheck-probe \
     forward-ref-probe \
@@ -2032,11 +2031,8 @@ VERIFY_ALL_DEPS := \
     struct-map-key-reject-probe \
     iface-map-key-uncomparable-probe \
     spread-reject-probe \
-    copy-reject-probe \
     if-init-scope-reject-probe \
     blank-read-reject-probe \
-    const-index-reject-probe \
-    rtti-assert-panic-probe \
     generics-reject-probe \
     generics-bound-reject-probe \
     asi-hardening-probe \
@@ -2266,32 +2262,6 @@ asi-hardening-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -eq 0 ] && [ "$$(./build/asi_sel.out 2>/dev/null)" = "7" ]; then echo "asi-hardening-probe: FAIL (selector case silently joined -> printed 7)"; exit 1; fi
 	@echo "asi-hardening-probe: PASS"
 
-# Receiver-kind soundness, RTTI sweep (arc 18): iface-recv-kind-probe (Bazel)
-# covers the checker-level gate (type_interface_satisfied) at a direct
-# variable declaration — a statically-known concrete type boxed into a
-# statically-known interface. It does NOT reach the closed-world RTTI path
-# (codegen_interface_target_match, interface_codegen.c) that backs `x.(I)` /
-# `case I:` when the OPERAND's static type is a wider interface
-# (`interface{}`) and the target `I` is itself an interface — that path
-# enumerates known implementers at compile time and matches by runtime
-# descriptor identity, entirely independent of type_interface_satisfied's
-# direct-assignment gate. Before this fixture existed, that RTTI path built
-# a value-form vtable for T unconditionally whenever *T (the superset)
-# satisfied I, so a value-boxed `T{...}` wrongly matched `x.(I)` even when
-# I's method has a pointer receiver — this probe pins the single-result
-# panic; examples/iface_target_recvkind_probe.goo (test-golden) pins the
-# comma-ok and type-switch shapes plus the pointer-boxed over-reject guard.
-iface-recv-kind-rtti-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== iface-recv-kind-rtti-probe: value-boxed dynamic type must not match an interface-target assertion requiring a pointer receiver ==="
-	@printf 'package main\ntype Counter interface{ Get() int }\ntype C struct{ n int }\nfunc (c *C) Get() int { return c.n }\nfunc main() { var x interface{} = C{n: 5}\n _ = x.(Counter) }\n' > build/recvkind_rtti_abort.goo
-	@"$(COMPILER)" build/recvkind_rtti_abort.goo -o build/recvkind_rtti_abort.out 2>build/recvkind_rtti_abort.cerr || \
-	  { echo "iface-recv-kind-rtti-probe: FAIL (compile)"; cat build/recvkind_rtti_abort.cerr; exit 1; }
-	@build/recvkind_rtti_abort.out 2>build/recvkind_rtti_abort.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "iface-recv-kind-rtti-probe: FAIL (value-boxed concrete wrongly satisfied pointer-receiver interface target, exit $$rc want 2)"; cat build/recvkind_rtti_abort.err; exit 1; fi; \
-	  if ! grep -q "is not Counter" build/recvkind_rtti_abort.err; then echo "iface-recv-kind-rtti-probe: FAIL (no interface-target panic diagnostic)"; cat build/recvkind_rtti_abort.err; exit 1; fi
-	@echo "iface-recv-kind-rtti-probe: PASS"
-
 # P3-1: Go-standard composite literals (`[]T{...}` / `map[K]V{...}`). This is
 # the NEGATIVE/boundary gate for the type-check + lowering rules; the positive
 # construction+indexing cases live in examples/composite_{slice,map}_probe.goo
@@ -2490,27 +2460,6 @@ spread-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	if ! grep -q "cannot spread \[\]int32 into variadic parameter ...int64" build/spread_fieldelemmismatch.err; then echo "spread-reject-probe: FAIL (struct-field elem mismatch: wrong/missing diagnostic)"; cat build/spread_fieldelemmismatch.err; exit 1; fi
 	@echo "spread-reject-probe: PASS (all four spread-reject shapes correctly rejected)"
 
-# Task 4 (copy builtin): two distinct reject shapes, each with its own
-# diagnostic (expression_checker.c's copy() arm) — an element-type mismatch
-# ([]string source into a []int destination, neither identical-elem nor the
-# byte/string special case) and a non-slice destination (a string passed as
-# dst, which Go also rejects: only src may be a string).
-copy-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== copy-reject-probe: copy(dst, src) must reject two distinct ways ==="
-	@printf 'package main\nfunc main(){ a := []int{1,2,3}; b := []string{"x"}; _ = copy(a, b) }\n' > build/copy_elemmismatch.goo
-	@printf 'package main\nfunc main(){ s := "x"; b := []byte{1,2,3}; _ = copy(s, b) }\n' > build/copy_stringdst.goo
-	@rm -f build/copy_elemmismatch build/copy_stringdst
-	@$(COMPILER) -o build/copy_elemmismatch build/copy_elemmismatch.goo > build/copy_elemmismatch.out 2> build/copy_elemmismatch.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "copy-reject-probe: FAIL (elem mismatch: []string into []int64 silently accepted)"; exit 1; fi; \
-	if [ -x build/copy_elemmismatch ]; then echo "copy-reject-probe: FAIL (elem mismatch: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "copy: cannot copy \[\]string into \[\]int64" build/copy_elemmismatch.err; then echo "copy-reject-probe: FAIL (elem mismatch: wrong/missing diagnostic)"; cat build/copy_elemmismatch.err; exit 1; fi
-	@$(COMPILER) -o build/copy_stringdst build/copy_stringdst.goo > build/copy_stringdst.out 2> build/copy_stringdst.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "copy-reject-probe: FAIL (string dst: copy(s, b) silently accepted)"; exit 1; fi; \
-	if [ -x build/copy_stringdst ]; then echo "copy-reject-probe: FAIL (string dst: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "copy: destination must be a slice" build/copy_stringdst.err; then echo "copy-reject-probe: FAIL (string dst: wrong/missing diagnostic)"; cat build/copy_stringdst.err; exit 1; fi
-	@echo "copy-reject-probe: PASS (both copy-reject shapes correctly rejected)"
-
 # Stdlib Phase 1: a CROSS-PACKAGE call (`pkg.Fn(args)`) into a source-compiled
 # package must type-check its arguments against the export's real signature. A
 # width mismatch from a NON-LITERAL operand (an int32 variable into an int64
@@ -2655,7 +2604,7 @@ forward-ref-probe: $(COMPILER) $(RUNTIME_LIB)
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).
-.PHONY: blank-read-reject-probe const-index-reject-probe comptime-value-reject-probe comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench
+.PHONY: blank-read-reject-probe comptime-value-reject-probe comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench
 # The four golden suites (test-golden, test-golden-o2, test-golden-poison,
 # test-golden-reject) moved to Bazel on the compile/run split:
 #   bazel test //examples:test_golden //examples:test_golden_o2 \
@@ -3633,35 +3582,6 @@ derive_macro_test: tests/test_derive_macros.c $(SRCDIR)/comptime/comptime.c $(SR
 
 template_macro_test: tests/test_template_macros.c $(SRCDIR)/comptime/comptime.c $(SRCDIR)/comptime/comptime_value.c $(SRCDIR)/comptime/comptime_intrinsics.c $(SRCDIR)/ast/ast.c $(SRCDIR)/ast/ast_constructors.c $(SRCDIR)/types/types.c $(SRCDIR)/errors/error.c $(SRCDIR)/lexer/lexer.c $(SRCDIR)/lexer/token.c
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-
-# Go rejects a CONSTANT out-of-bounds (or negative) array index at COMPILE time.
-# This probe pins that: arr[5] on a [3]int, a const-identifier OOB, and arr[-1]
-# must all be compile errors (the runtime bounds check covers variable indices).
-const-index-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== const-index-reject-probe: constant OOB / negative array index rejects at compile ==="
-	@printf 'package main\nfunc main(){ var a [3]int; a[5]=9; _=a }\n' > build/cir_oob.goo
-	@if $(COMPILER) -o build/cir_oob build/cir_oob.goo 2>build/cir_oob.err; then echo "const-index-reject-probe: FAIL (arr[5] compiled)"; exit 1; fi
-	@grep -q "out of bounds" build/cir_oob.err || { echo "const-index-reject-probe: FAIL (wrong msg)"; cat build/cir_oob.err; exit 1; }
-	@printf 'package main\nfunc main(){ var a [3]int; _=a[-1] }\n' > build/cir_neg.goo
-	@if $(COMPILER) -o build/cir_neg build/cir_neg.goo 2>build/cir_neg.err; then echo "const-index-reject-probe: FAIL (arr[-1] compiled)"; exit 1; fi
-	@grep -q "must not be negative" build/cir_neg.err || { echo "const-index-reject-probe: FAIL (wrong neg msg)"; cat build/cir_neg.err; exit 1; }
-	@printf 'package main\nfunc main(){ a:=[3]int{1,2,3}; _=a[2] }\n' > build/cir_ok.goo
-	@if ! $(COMPILER) -o build/cir_ok build/cir_ok.goo 2>build/cir_ok.err; then echo "const-index-reject-probe: FAIL (in-bounds arr[2] rejected)"; cat build/cir_ok.err; exit 1; fi
-	@echo "const-index-reject-probe: PASS"
-
-# RTTI concrete-type-switch plan, Task 1: a failed `x.(T)` assert on the
-# empty interface (no comma-ok to absorb the miss) must still panic cleanly
-# now that the empty-interface guard is lifted — mirrors typeassert-abort-probe
-# but with an `interface{}` operand instead of a method-bearing interface.
-# exit 2 is Go-conformant per Task 6 (GOO_PANIC_ABORT=1 restores the old
-# abort()/134 for debugging).
-rtti-assert-panic-probe: lexer
-	@printf 'package main\nfunc main(){ var x interface{} = "s"; _ = x.(int) }\n' > build/rtti_panic.goo
-	@$(COMPILER) build/rtti_panic.goo -o build/rtti_panic 2>/dev/null || (echo "FAIL: should compile"; exit 1)
-	@build/rtti_panic; rc=$$?; \
-	if [ $$rc -ne 2 ]; then echo "FAIL: expected exit 2 on assert-miss, got $$rc"; exit 1; fi
-	@echo "PASS rtti-assert-panic-probe (assert-miss panics, exit 2)"
 
 # RTTI concrete-type-switch plan, Task 3 — retired by the interface-target
 # RTTI plan's Task 3: this probe used to lock in that `case Interface:` in a

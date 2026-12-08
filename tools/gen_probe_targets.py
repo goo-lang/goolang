@@ -76,9 +76,20 @@ def parse(gate, body):
     if re.search(r"rc -eq 0|-x build/", body):
         # A compile-reject probe. Extract the diagnostic it demands: the
         # grep -q that is NOT the LLVM-verifier guard.
-        msgs = re.findall(r'grep -q[iEF]* +"([^"]+)"', body)
-        msgs = [m for m in msgs
-                if "Module verification" not in m and "LLVM ERROR" not in m]
+        msgs = []
+        for ll in logical_lines(body):
+            for g in _greps(ll):
+                if _is_guard(g.msg):
+                    # The verifier guard FAILS when its text is there, so it
+                    # must be in the absent form; any other form is unread.
+                    if g.polarity != "absent":
+                        return None, ("verifier guard is not in the ABSENT form "
+                                      "this generator reads exactly (R139)")
+                    continue
+                if g.polarity != "present":
+                    return None, ("diagnostic grep is not in a PRESENT form "
+                                  "this generator reads exactly (R139)")
+                msgs.append(g.msg)
         msgs = [m for m in msgs if "|" not in m]  # a regex alternation is not a fixed string
         if len(msgs) != 1:
             return None, "reject probe with %d extractable diagnostics" % len(msgs)
@@ -141,25 +152,129 @@ def _alternation_outside_the_llvm_guard(blob):
     return re.search(r'grep -q[iEF]* +"[^"]*\|', LLVM_GUARD.sub("", blob))
 
 
+GREP_Q = re.compile(r'grep -q([iEF]*) +"([^"]+)"')
+
+
+def _is_guard(msg):
+    return "Module verification" in msg or "LLVM ERROR" in msg
+
+
+class _Grep:
+    """One `grep -q` on a recipe line, with the polarity the line gives it and
+    the file it reads (None when the shape is not read)."""
+
+    def __init__(self, flags, msg, polarity, path=None):
+        self.flags, self.msg, self.polarity, self.path = flags, msg, polarity, path
+
+
+# The FAIL branch of a read grep must end the recipe: `exit 1` inside the
+# `then ... fi` or the `{ ... }`. A `then :; fi` or a branch that only echoes
+# asserts nothing, so reading it as an assertion would make a target stricter
+# than the recipe in one place and hide that the recipe checks nothing.
+_THEN_FAIL = re.compile(r"\s+(\S+)\s*;\s*then\b(.*?)\bfi\b")
+_OR_FAIL = re.compile(r"\s+(\S+)\s*\|\|\s*\{(.*?)\}")
+
+
+def _greps(line):
+    """Every `grep -q "..."` of a logical line, each with its POLARITY (R139).
+
+    present  `if ! grep -q "X" FILE; then FAIL`  or  `grep -q "X" FILE || {FAIL}`
+             -- the recipe FAILS when X is missing, so X must be PRESENT.
+    absent   `if grep -q "X" FILE; then FAIL`
+             -- the recipe FAILS when X is there, so X must be ABSENT.
+    unread   any other shape (`&&`, a `!` in a position not listed, a pipe),
+             a FAIL branch with no `exit 1`, and EVERY `grep` on the line that
+             GREP_Q does not match (`grep -qv`, `grep -q -v`, `grep -qw`,
+             `grep -c`, a single-quoted pattern). Without that last rule a
+             second assertion on the line would be dropped, and the target
+             would be weaker than the recipe.
+
+    A stderr_contains target asserts PRESENCE. Reading an `absent` grep as a
+    diagnostic would turn "must not print X" into "must print X", a green test
+    for the opposite of what the recipe checks. So the caller refuses a
+    non-guard grep that is not `present`, and a guard that is not `absent`.
+    """
+    out = []
+    matches = list(GREP_Q.finditer(line))
+    for m in matches:
+        before, after = line[:m.start()], line[m.end():]
+        then = _THEN_FAIL.match(after)
+        orf = _OR_FAIL.match(after)
+        pol, path = "unread", None
+        if then and re.search(r"\bexit 1\b", then.group(2)):
+            if re.search(r"\bif\s+!\s*$", before):
+                pol, path = "present", then.group(1)
+            elif re.search(r"\bif\s*$", before):
+                pol, path = "absent", then.group(1)
+        elif (orf and re.search(r"\bexit 1\b", orf.group(2))
+              and re.fullmatch(r"\s*@?\s*", before)):
+            pol, path = "present", orf.group(1)
+        out.append(_Grep(m.group(1), m.group(2), pol, path))
+    for _ in range(len(re.findall(r"\bgrep\b", line)) - len(matches)):
+        out.append(_Grep("", "", "unread"))
+    return out
+
+
+# An escaped bracket in a BRE (`grep -q`, no -E and no -F) stands for the
+# bracket itself, so `\[\]string` is the fixed text `[]string`.
+_ESCAPED_BRACKET = re.compile(r"\\([\[\]])")
+
+
+def _fixed_text(flags, msg):
+    """The fixed string that `grep -q<flags> "msg"` matches, or None if the
+    pattern is a regex. None keeps the caller's refusal. Defined after
+    REGEX_META below, which it reads."""
+    if "E" in flags or "F" in flags:
+        return None if REGEX_META.search(msg) else msg
+    rest = _ESCAPED_BRACKET.sub("", msg)
+    if rest == msg:
+        return None if REGEX_META.search(msg) else msg
+    # G4. Escaped brackets are the ONLY metacharacter allowed here. A dot is a
+    # wildcard in a BRE. The plain path above (no escaped bracket) still reads
+    # a dot as a fixed character, which is STRICTER than the recipe (it matches
+    # only a dot) and so drops no check; this new path refuses it, so that no
+    # new target depends on that difference.
+    if REGEX_META.search(rest) or "." in rest:
+        return None
+    return _ESCAPED_BRACKET.sub(lambda m: m.group(1), msg)
+
+
 def _diagnostics(lines, stem):
     """Fixed diagnostic strings grepped out of this stem's stderr.
 
-    Returns (messages, saw_case_insensitive). stderr_contains is a
-    case-SENSITIVE fixed match, so a recipe's `grep -qiE "error"` cannot be
-    expressed here: the real output says "Error". Asserting the case-sensitive
-    form instead is a different assertion, so the caller refuses the source.
+    Returns (messages, saw_case_insensitive, regexes, unread). stderr_contains
+    is a case-SENSITIVE fixed match, so a recipe's `grep -qiE "error"` cannot
+    be expressed here: the real output says "Error". Asserting the
+    case-sensitive form instead is a different assertion, so the caller refuses
+    the source. `regexes` holds the messages that are not fixed strings, kept
+    in `messages` so the callers' counts stay as they were. `unread` counts the
+    greps whose polarity is not read exactly (R139).
     """
-    msgs, nocase = [], False
+    msgs, nocase, regexes, unread = [], False, set(), 0
     for l in lines:
         if not re.search(r"build/%s\.err" % re.escape(stem), l):
             continue
-        for flags, m in re.findall(r'grep -q([iEF]*) +"([^"]+)"', l):
-            if "Module verification" in m or "LLVM ERROR" in m:
+        for g in _greps(l):
+            # A read grep must read THIS source's stderr; a grep of another
+            # file on the same line is an assertion this target cannot hold.
+            if g.polarity != "unread" and g.path != "build/%s.err" % stem:
+                unread += 1
                 continue
-            msgs.append(m)
-            if "i" in flags:
+            if _is_guard(g.msg):
+                if g.polarity != "absent":
+                    unread += 1
+                continue
+            if g.polarity != "present":
+                unread += 1
+                continue
+            fixed = _fixed_text(g.flags, g.msg)
+            if fixed is None:
+                regexes.add(g.msg)
+                fixed = g.msg
+            msgs.append(fixed)
+            if "i" in g.flags:
                 nocase = True
-    return sorted(set(msgs)), nocase
+    return sorted(set(msgs)), nocase, regexes, unread
 
 
 # stderr_contains is a FIXED-STRING match (grep -qF in tools/run_probe.sh). A
@@ -187,15 +302,136 @@ def _accept_line_re(stem):
         % (s, s, s, fail, s, fail))
 
 
+def _norm(line):
+    return re.sub(r"\s+", " ", line).strip()
+
+
+def _negated_accept_re(stem):
+    s = re.escape(stem)
+    return re.compile(
+        r'@if ! "?\$\(COMPILER\)"? -o build/%s build/%s\.goo 2>build/%s\.err; '
+        r'then echo "[^"]*"; cat build/%s\.err; exit 1; fi' % (s, s, s, s))
+
+
+def _reject_line_re(stem):
+    """G2: the compile line of a reject source whose diagnostic is on its own
+    line. `if COMPILER ...; then FAIL; fi` fails the recipe when the compile
+    SUCCEEDS."""
+    s = re.escape(stem)
+    return re.compile(
+        r'@if "?\$\(COMPILER\)"? -o build/%s build/%s\.goo 2>build/%s\.err; '
+        r'then echo "[^"]*"; exit 1; fi' % (s, s, s))
+
+
+def _diag_line_re(stem):
+    """G2: the diagnostic line. `grep -q "X" build/S.err || { FAIL; }` fails
+    the recipe when X is missing, so X must be PRESENT."""
+    s = re.escape(stem)
+    return re.compile(
+        r'@grep -q(i?) +"([^"]+)" build/%s\.err \|\| '
+        r'\{ echo "[^"]*"; cat build/%s\.err; exit 1; \}' % (s, s))
+
+
+def _writes_source(line, stem):
+    return re.search(r"> *build/%s\.goo" % re.escape(stem), line) is not None
+
+
+def _unread_lines(lls, stem, read):
+    """Lines that name the source, that no rule above read, and that are not
+    the line that writes it or a comment. A rule that builds a target from
+    SOME of the lines must not leave an assertion on another."""
+    return [l for l in lls
+            if re.search(r"build/%s\b" % re.escape(stem), l)
+            and not any(l is r for r in read)
+            and not _writes_source(l, stem)
+            and not l.strip().startswith("@#")]
+
+
+def _separate_line_reject(gate, lls, stem, comps, name):
+    """G2. Return (target, None), (None, reason), or None when the recipe does
+    not have this shape at all (the caller then keeps its own refusal)."""
+    diag_re = _diag_line_re(stem)
+    diags = [l for l in lls if diag_re.fullmatch(_norm(l))]
+    if not diags:
+        return None
+    if len(diags) != 1 or len(comps) != 1:
+        return None, "reject source with a separate diagnostic line and %d compile lines" % len(comps)
+    if not _reject_line_re(stem).fullmatch(_norm(comps[0])):
+        return None, "reject compile line asserts more than a failed compile"
+    others = _unread_lines(lls, stem, [comps[0], diags[0]])
+    if others:
+        return None, "reject source named on %d more recipe lines" % len(others)
+    flags, msg = diag_re.fullmatch(_norm(diags[0])).groups()
+    fixed = _fixed_text(flags, msg)
+    if fixed is None:
+        return None, "diagnostic is a regex, not a fixed string"
+    return {"printf": True, "name": name, "gate": gate, "stem": stem,
+            "reject": True, "stderr": fixed, "nocase": bool(flags)}, None
+
+
+def _noslash_compile_re(stem):
+    s = re.escape(stem)
+    return re.compile(
+        r'@"?\$\(COMPILER\)"? build/%s\.goo -o build/%s(\.out)? '
+        r'2>(?:/dev/null|build/%s\.cerr) \|\| '
+        r'(?:\(echo "[^"]*"; exit 1\)'
+        r'|\{ echo "[^"]*"; (?:cat build/%s\.cerr; )?exit 1; \})' % (s, s, s, s))
+
+
+def _noslash_run_re(stem):
+    s = re.escape(stem)
+    return re.compile(
+        r'@build/%s(\.out)?( 2>build/%s\.err)?; rc=\$\$\?; '
+        r'if \[ \$\$rc -ne (\d+) \]; then echo "[^"]*"; (?:cat build/%s\.err; )?exit 1; fi'
+        r'(?:; if ! grep -q(i?) +"([^"]+)" build/%s\.err; '
+        r'then echo "[^"]*"; cat build/%s\.err; exit 1; fi)?' % (s, s, s, s, s))
+
+
+def _noslash_run_source(gate, lls, stem, comps, nruns, name):
+    """G3. A run line WITHOUT `./` (`build/S; rc=$$?` and `build/S.out ...`),
+    which the `./` rule above never sees. Only the whole line is read, and only
+    one shape of it: any other word on the line, a pipe, an argument, a second
+    exit-code test, would be an assertion that the target does not hold."""
+    if len(nruns) != 1 or len(comps) != 1:
+        return None, ("run source with %d run lines and %d compile lines"
+                      % (len(nruns), len(comps)))
+    cm = _noslash_compile_re(stem).fullmatch(_norm(comps[0]))
+    rm = _noslash_run_re(stem).fullmatch(_norm(nruns[0]))
+    if not cm or not rm:
+        return None, "run source whose compile or run line is not an exact shape"
+    out_sfx, redirect, code, flags, msg = rm.groups()
+    if (cm.group(1) or "") != (out_sfx or ""):
+        return None, "run source runs a binary that the compile line does not write"
+    others = _unread_lines(lls, stem, [comps[0], nruns[0]])
+    if others:
+        return None, "run source named on %d more recipe lines" % len(others)
+    fixed = None
+    if msg is not None:
+        if not redirect:
+            return None, "run source greps a stderr that it does not capture"
+        fixed = _fixed_text(flags, msg)
+        if fixed is None:
+            return None, "diagnostic is a regex, not a fixed string"
+    return {"printf": True, "name": name, "gate": gate, "stem": stem,
+            "reject": False, "exit": code, "stderr": fixed,
+            "nocase": bool(flags)}, None
+
+
 def _accept_source(gate, lls, stem, comps, name):
     """Return (target, None) or (None, reason) for a source that is never run."""
-    if not any(re.search(r"rc -ne 0", l) for l in comps):
-        return None, "found 0 expected exit codes, need exactly one"
-    if len(comps) != 1:
-        return None, "compile-only source with %d compile lines" % len(comps)
-    line = re.sub(r"\s+", " ", comps[0]).strip()
-    if not _accept_line_re(stem).fullmatch(line):
-        return None, "compile-only check asserts more than an accept test holds"
+    # G2: `if ! COMPILER -o build/S build/S.goo 2>build/S.err; then FAIL; fi`.
+    # The compile must exit 0, which is all the recipe asks, and an accept test
+    # asks that and more (a binary, no verifier noise).
+    negated = (len(comps) == 1
+               and _negated_accept_re(stem).fullmatch(_norm(comps[0])))
+    if not negated:
+        if not any(re.search(r"rc -ne 0", l) for l in comps):
+            return None, "found 0 expected exit codes, need exactly one"
+        if len(comps) != 1:
+            return None, "compile-only source with %d compile lines" % len(comps)
+        line = _norm(comps[0])
+        if not _accept_line_re(stem).fullmatch(line):
+            return None, "compile-only check asserts more than an accept test holds"
     # The line that writes the source, and comments, are not assertions.
     others = [l for l in lls
               if re.search(r"build/%s\b" % re.escape(stem), l)
@@ -209,7 +445,25 @@ def _accept_source(gate, lls, stem, comps, name):
 
 
 def parse_printf_source(gate, lls, stem):
-    """Return (target_dict, None) or (None, reason) for ONE extracted source."""
+    """Return (target_dict, None) or (None, reason) for ONE extracted source.
+
+    A grep that no rule read is an assertion the target would drop, so a source
+    with a `grep` on an unread line is refused, whichever rule built the target.
+    """
+    t, why = _parse_printf_source(gate, lls, stem)
+    if not t:
+        return None, why
+    read = [l for l in lls
+            if re.search(r"\./build/%s\b" % re.escape(stem), l)
+            or (re.search(r"build/%s\.goo" % re.escape(stem), l) and "COMPILER" in l)]
+    read += t.pop("read", [])
+    stray = [l for l in _unread_lines(lls, stem, read) if "grep" in l]
+    if stray:
+        return None, "a grep on %d recipe lines that no rule reads (R139)" % len(stray)
+    return t, None
+
+
+def _parse_printf_source(gate, lls, stem):
     runs = [l for l in lls if re.search(r"\./build/%s\b" % re.escape(stem), l)]
     comps = [l for l in lls
              if re.search(r"build/%s\.goo" % re.escape(stem), l) and "COMPILER" in l]
@@ -225,7 +479,10 @@ def parse_printf_source(gate, lls, stem):
         return None, "regex alternation in the diagnostic"
 
     name = ("%s__%s" % (gate, stem)).replace("-", "_").replace(".", "_")
-    msgs, nocase = _diagnostics(mine, stem)
+    msgs, nocase, regexes, unread = _diagnostics(mine, stem)
+    if unread:
+        return None, ("diagnostic grep is not in a form this generator reads "
+                      "exactly (R139)")
 
     # A compile-reject source: the compile itself is asserted to fail.
     rejected = any(
@@ -233,9 +490,16 @@ def parse_printf_source(gate, lls, stem):
         or re.search(r"if \$\(COMPILER\)", l)
         for l in comps)
     if rejected:
+        if not msgs:
+            sep = _separate_line_reject(gate, lls, stem, comps, name)
+            if sep is not None:
+                t, why = sep
+                if t:
+                    t["read"] = [l for l in lls if _diag_line_re(stem).fullmatch(_norm(l))]
+                return t, why
         if len(msgs) != 1:
             return None, "reject source with %d extractable diagnostics" % len(msgs)
-        if REGEX_META.search(msgs[0]):
+        if msgs[0] in regexes:
             return None, "diagnostic is a regex, not a fixed string"
         return {"printf": True, "name": name, "gate": gate, "stem": stem,
                 "reject": True, "stderr": msgs[0], "nocase": nocase}, None
@@ -243,6 +507,13 @@ def parse_printf_source(gate, lls, stem):
     # A compile-only source: the recipe compiles it, asserts the compile
     # succeeded, and never runs it -- the accept side of a reject probe.
     if not runs:
+        nruns = [l for l in lls
+                 if re.match(r"@build/%s\b" % re.escape(stem), _norm(l))]
+        if nruns:
+            t, why = _noslash_run_source(gate, lls, stem, comps, nruns, name)
+            if t:
+                t["read"] = nruns
+            return t, why
         return _accept_source(gate, lls, stem, comps, name)
 
     codes = sorted(set(re.findall(r"rc -ne (\d+)", " ".join(runs))))
@@ -250,7 +521,7 @@ def parse_printf_source(gate, lls, stem):
         return None, "found %d expected exit codes, need exactly one" % len(codes)
     if len(msgs) > 1:
         return None, "%d diagnostics for one source" % len(msgs)
-    if msgs and REGEX_META.search(msgs[0]):
+    if msgs and msgs[0] in regexes:
         return None, "diagnostic is a regex, not a fixed string"
     return {"printf": True, "name": name, "gate": gate, "stem": stem,
             "reject": False, "exit": codes[0],

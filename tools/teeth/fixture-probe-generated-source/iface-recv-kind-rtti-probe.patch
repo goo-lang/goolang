@@ -1,0 +1,17 @@
+diff --git a/src/codegen/interface_codegen.c b/src/codegen/interface_codegen.c
+index 51c2c0be..c737047d 100644
+--- a/src/codegen/interface_codegen.c
++++ b/src/codegen/interface_codegen.c
+@@ -1449,7 +1449,11 @@ LLVMValueRef codegen_interface_target_match(CodeGenerator* codegen, TypeChecker*
+                 }
+                 const char* fmethod = NULL;
+                 const char* freason = NULL;
+-                if (!type_interface_satisfied(checker, target_iface, form_type,
++                /* RED CONTROL of iface-recv-kind-rtti-probe: the receiver-kind
++                 * re-check is skipped for the value form, so a value-boxed C
++                 * matches an interface whose method has a pointer receiver. */
++                if (form == 1 &&
++                    !type_interface_satisfied(checker, target_iface, form_type,
+                                               &fmethod, &freason)) {
+                     continue;
+                 }
