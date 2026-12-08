@@ -1,5 +1,6 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools:defs.bzl", "goo_cc_test")
+load("//tools:goo_fixture.bzl", "goo_fixture_build")
 
 # Makefile far-transport-test. The Make recipe links $(RUNTIME_LIB), which holds
 # far_transport.o and NNG. Here the test links //src/runtime:far_transport (the
@@ -39,5 +40,129 @@ sh_test(
     data = [
         ":far_transport_test_bin",
         "//tools:with_short_tmpdir.sh",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# The NNG multi-process gates (Task 9, family 6): far-halo-probe,
+# far-stencil-r2-probe, far-collective-probe, far-shim-probe. far-jacobi-probe
+# STAYS IN MAKE: it failed once in six runs, a 30 s rank timeout under load
+# (task-9-6a-report.md), and a verdict that changes is a defect in the gate.
+#
+# Each fixture is built ONCE by goo_fixture_build, which links
+# //src/runtime:goo_runtime_archive, the archive that already holds the vendored
+# NNG (src/runtime/BUILD). There is no second NNG copy.
+#
+# SOCKETS. The Unix-domain sun_path holds 107 bytes, and Bazel's TEST_TMPDIR is
+# 151 bytes in the default sandbox. scripts/far-probe.sh and far_shim_test.sh
+# make `mktemp -d /tmp/gfar.XXXXXX` and REFUSE a longer path (FAIL, never a
+# skip). far_refusal_check.sh is the red control of that refusal.
+#
+# MANUAL, PENDING A RULING (R117). Each of these four tests fails at LINK time
+# under --config=asan, ubsan and tsan (12 of 12 runs, task-9-6a-r117-*.log):
+# the sanitized runtime archive holds the NNG objects, which call __asan_*,
+# __ubsan_* and __tsan_*, and the host gcc link of the Goo program has no
+# sanitizer runtime. The golden suite tags far_shim_probe `nosan` for the same
+# reason (examples/BUILD, _LINK). The plan forbids a sanitizer tag without a
+# ruling, so the tests are `manual`, their rows in tools/families.tsv stay '-',
+# and they are not in //:verify_core. With the ruling, replace `manual` by
+# `nosan`, fill the four rows and add the four labels to //:verify_core.
+#
+# THREADS (measured 2026-12-08, strace of one rank): 47 clone calls for each of
+# the 2 ranks (NNG pool plus the lane workers). The CPU use of a rank was 114%
+# of one CPU, so about 2.3 CPUs for the world: cpu:4. far-shim is one process
+# with 30 clone calls (NNG pool, as far_transport_test): cpu:2.
+# TIMEOUT. far-probe.sh gives each rank `timeout 30`. The three rank gates
+# run it once, so the worst case is 30 s. Class "moderate" (300 s) keeps room
+# for the near run, the refusal control and a loaded host.
+# ---------------------------------------------------------------------------
+
+[
+    goo_fixture_build(
+        name = "far_%s_build" % n,
+        src = "//examples:far_%s_probe.goo" % n,
+        tags = ["manual"],
+    )
+    for n in [
+        "collective",
+        "halo",
+        "shim",
+        "stencil_r2",
+    ]
+]
+
+[
+    sh_test(
+        name = "far_%s_probe" % n,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["far_probe_test.sh"],
+        args = [
+            "--compile-exit",
+            "$(rootpath :far_%s_build.compile_exit)" % n,
+            "--compile-stderr",
+            "$(rootpath :far_%s_build.compile_stderr)" % n,
+            "--bin",
+            "$(rootpath :far_%s_build.bin)" % n,
+            "--probe",
+            "$(rootpath //:scripts/far-probe.sh)",
+            "--refusal-check",
+            "$(rootpath :far_refusal_check.sh)",
+            "--world",
+            "2",
+            "--runs",
+            str(runs),
+        ] + near,
+        data = [
+            ":far_%s_build.bin" % n,
+            ":far_%s_build.compile_exit" % n,
+            ":far_%s_build.compile_stderr" % n,
+            ":far_refusal_check.sh",
+            "//:scripts/far-probe.sh",
+        ],
+        tags = [
+            "cpu:4",
+            "manual",
+        ],
+    )
+    for n, runs, near in [
+        ("collective", 1, ["--near"]),
+        ("halo", 1, ["--near"]),
+        ("stencil_r2", 1, ["--near"]),
+    ]
+]
+
+# Makefile far-shim-probe: the golden run, with its own socket as argv[1].
+sh_test(
+    name = "far_shim_probe",
+    size = "small",
+    timeout = "short",
+    srcs = ["far_shim_test.sh"],
+    args = [
+        "--refusal-check",
+        "$(rootpath :far_refusal_check.sh)",
+        "$(rootpath //tools:run_fixture_test.sh)",
+        "--bin",
+        "$(rootpath :far_shim_build.bin)",
+        "--compile-stderr",
+        "$(rootpath :far_shim_build.compile_stderr)",
+        "--compile-exit",
+        "$(rootpath :far_shim_build.compile_exit)",
+        "--timeout",
+        "30",
+        "--expected",
+        "$(rootpath //examples:far_shim_probe.expected.txt)",
+    ],
+    data = [
+        ":far_refusal_check.sh",
+        ":far_shim_build.bin",
+        ":far_shim_build.compile_exit",
+        ":far_shim_build.compile_stderr",
+        "//examples:far_shim_probe.expected.txt",
+        "//tools:run_fixture_test.sh",
+    ],
+    tags = [
+        "cpu:2",
+        "manual",
     ],
 )
