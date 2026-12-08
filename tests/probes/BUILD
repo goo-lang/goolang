@@ -78,6 +78,82 @@ goo_script_probe(
     script = "//:scripts/nil_deref_probe.sh",
 )
 
+# Task 8 batch 5: eight generated-source gates whose recipes are whole shell
+# scripts (Makefile recipes deleted in the C2 commit). Each script holds every
+# assertion of its recipe, and writes only under TEST_TMPDIR.
+goo_script_probe(
+    name = "emit_llvm_probe",
+    script = "//:scripts/emit_llvm_probe.sh",
+)
+goo_script_probe(
+    name = "emit_llvm_selftest",
+    script = "//:scripts/emit_llvm_probe.sh",
+    args = ["--self-test"],
+)
+goo_script_probe(
+    name = "link_libs_probe",
+    script = "//:scripts/link_libs_probe.sh",
+)
+goo_script_probe(
+    name = "link_libs_selftest",
+    script = "//:scripts/link_libs_probe.sh",
+    args = ["--self-test"],
+)
+goo_script_probe(
+    name = "link_spaces_probe",
+    script = "//:scripts/link_spaces_probe.sh",
+)
+goo_script_probe(
+    name = "link_spaces_selftest",
+    script = "//:scripts/link_spaces_probe.sh",
+    args = ["--self-test"],
+)
+goo_script_probe(
+    name = "link_cleanup_probe",
+    script = "//:scripts/link_cleanup_probe.sh",
+)
+goo_script_probe(
+    name = "link_cleanup_selftest",
+    script = "//:scripts/link_cleanup_probe.sh",
+    args = ["--self-test"],
+)
+goo_script_probe(
+    name = "opt_differs_probe",
+    script = "//:scripts/opt_differs_probe.sh",
+)
+goo_script_probe(
+    name = "opt_differs_selftest",
+    script = "//:scripts/opt_differs_probe.sh",
+    args = ["--self-test"],
+)
+goo_script_probe(
+    name = "run_exit_probe",
+    script = "//:scripts/run_exit_probe.sh",
+)
+goo_script_probe(
+    name = "run_exit_selftest",
+    script = "//:scripts/run_exit_probe.sh",
+    args = ["--self-test"],
+)
+goo_script_probe(
+    name = "subcommand_probe",
+    script = "//:scripts/subcommand_probe.sh",
+)
+goo_script_probe(
+    name = "subcommand_selftest",
+    script = "//:scripts/subcommand_probe.sh",
+    args = ["--self-test"],
+)
+goo_script_probe(
+    name = "gpu_kernel_reject_probe",
+    script = "//:scripts/gpu_kernel_reject_probe.sh",
+)
+goo_script_probe(
+    name = "gpu_kernel_reject_selftest",
+    script = "//:scripts/gpu_kernel_reject_probe.sh",
+    args = ["--self-test"],
+)
+
 # The two script gates from the no-compiler survey whose reads DO resolve from
 # the root package: scripts/ and .github/workflows/ have no BUILD of their own.
 goo_script_probe(

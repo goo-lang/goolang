@@ -727,154 +727,17 @@ deadlock-goroutine-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ -s build/deadlock_goroutine_probe.out ]; then echo "deadlock-goroutine-probe: FAIL (abandoned goroutine produced output)"; cat build/deadlock_goroutine_probe.out; exit 1; fi; \
 	echo "deadlock-goroutine-probe: PASS"
 
-# P0-4: a failed link must not leave a stray object file behind.
-link-cleanup-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== link-cleanup-probe: failed link leaves no .o ==="
-	@printf 'package main\nfunc main() {}\n' > build/cleanup_probe.goo
-	@rm -f build/cleanup_probe.out.o
-	@GOO_RUNTIME=/nonexistent/libgoo_runtime.a "$(COMPILER)" build/cleanup_probe.goo -o build/cleanup_probe.out 2>/dev/null; true
-	@if [ -e build/cleanup_probe.out.o ]; then echo "link-cleanup-probe: FAIL (.o left behind)"; exit 1; else echo "link-cleanup-probe: PASS"; fi
-
-# P3.10: -O2 must actually run optimization passes (IR differs from -O0)
-# and must not change program behavior (O0 and O2 binaries produce
-# identical output) — the differential correctness gate for `make
-# verify-core`'s optimizer coverage.
-.PHONY: opt-differs-probe
-opt-differs-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build build/opt_o0 build/opt_o2
-	@echo "=== opt-differs-probe: -O2 IR differs from -O0, same runtime output (P3.10) ==="
-	@printf 'package main\n\nimport "fmt"\n\nfunc sum(n int) int {\n\ttotal := 0\n\tfor i := 0; i < n; i++ {\n\t\ttotal = total + i*2 - 1\n\t}\n\treturn total\n}\n\nfunc fib(n int) int {\n\tif n < 2 {\n\t\treturn n\n\t}\n\ta := 0\n\tb := 1\n\tfor i := 2; i <= n; i++ {\n\t\tc := a + b\n\t\ta = b\n\t\tb = c\n\t}\n\treturn b\n}\n\nfunc main() {\n\tx := sum(100)\n\ty := fib(20)\n\ttotal := 0\n\tfor i := 0; i < 50; i++ {\n\t\ttotal = total + x*i - y\n\t}\n\tfmt.Println(x, y, total)\n}\n' > build/opt_probe.goo
-	@# P5.2 made --emit-llvm IR-only, so IR and binary are separate compiles.
-	@"$(COMPILER)" --emit-llvm -O0 build/opt_probe.goo -o build/opt_o0/opt_probe.ll >build/opt_probe_o0.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "opt-differs-probe: FAIL (O0 IR compile failed)"; cat build/opt_probe_o0.log; exit 1; fi
-	@"$(COMPILER)" --emit-llvm -O2 build/opt_probe.goo -o build/opt_o2/opt_probe.ll >build/opt_probe_o2.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "opt-differs-probe: FAIL (O2 IR compile failed)"; cat build/opt_probe_o2.log; exit 1; fi
-	@"$(COMPILER)" -O0 build/opt_probe.goo -o build/opt_o0/opt_probe >>build/opt_probe_o0.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "opt-differs-probe: FAIL (O0 binary compile failed)"; cat build/opt_probe_o0.log; exit 1; fi
-	@"$(COMPILER)" -O2 build/opt_probe.goo -o build/opt_o2/opt_probe >>build/opt_probe_o2.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "opt-differs-probe: FAIL (O2 binary compile failed)"; cat build/opt_probe_o2.log; exit 1; fi
-	@if cmp -s build/opt_o0/opt_probe.ll build/opt_o2/opt_probe.ll; then \
-	  echo "opt-differs-probe: FAIL (O2 IR identical to O0 — optimizer not running)"; exit 1; \
-	fi
-	@./build/opt_o0/opt_probe > build/opt_probe_o0.out; \
-	  ./build/opt_o2/opt_probe > build/opt_probe_o2.out; \
-	  if ! diff -u build/opt_probe_o0.out build/opt_probe_o2.out >/dev/null; then \
-	    echo "opt-differs-probe: FAIL (O0/O2 output mismatch — miscompile under optimization)"; \
-	    diff -u build/opt_probe_o0.out build/opt_probe_o2.out; exit 1; \
-	  fi
-	@echo "opt-differs-probe: PASS"
-
-# P3.11: an output path containing a space must link and run correctly.
-# Pre-fork/execvp, system(link_command) shelled the whole command through
-# /bin/sh, which word-splits unquoted paths — this probe FAILS against that
-# code (confirm failing-first before implementing the fork/execvp rewrite).
-.PHONY: link-spaces-probe
-link-spaces-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p 'build/dir with space'
-	@echo "=== link-spaces-probe: output path containing a space links and runs (P3.11) ==="
-	@printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("hello") }\n' > build/link_spaces_probe.goo
-	@"$(COMPILER)" build/link_spaces_probe.goo -o 'build/dir with space/hello_probe' >build/link_spaces_probe.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "link-spaces-probe: FAIL (compile/link failed)"; cat build/link_spaces_probe.log; exit 1; fi
-	@out="$$('build/dir with space/hello_probe')"; \
-	  if [ "$$out" != "hello" ]; then echo "link-spaces-probe: FAIL (got '$$out', want 'hello')"; exit 1; fi; \
-	  echo "link-spaces-probe: PASS"
-
-# P3.11: the -l/--link CLI flag (goo.c's `-l` getopt case, options->link_libs)
-# must reach the link line without breaking it — proves the fork/execvp argv
-# construction correctly appends user libs after the runtime archive and
-# before -lm/-lpthread.
-.PHONY: link-libs-probe
-link-libs-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== link-libs-probe: -l flag reaches the link line without breaking it (P3.11) ==="
-	@printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("linked") }\n' > build/link_libs_probe.goo
-	@"$(COMPILER)" build/link_libs_probe.goo -l m -o build/link_libs_probe.out >build/link_libs_probe.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "link-libs-probe: FAIL (compile/link failed with -l m)"; cat build/link_libs_probe.log; exit 1; fi
-	@out="$$(./build/link_libs_probe.out)"; \
-	  if [ "$$out" != "linked" ]; then echo "link-libs-probe: FAIL (got '$$out', want 'linked')"; exit 1; fi
-	@# Negative case is the discriminating half: -lm is unconditionally
-	@# appended by the linker argv construction, so the positive case above
-	@# would pass even if -l threading were silently dropped. A bogus
-	@# library name MUST fail the link, and the echoed failing link command
-	@# (codegen_error's "Linking failed with command: ..." on stderr) must
-	@# still show -ltotallybogus_xyz — proving the flag actually reached
-	@# argv rather than being swallowed. A dropped flag would let the link
-	@# succeed and fail this half of the probe instead.
-	@printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("nope") }\n' > build/link_libs_bogus.goo
-	@rm -f build/link_libs_bogus.out build/link_libs_bogus.out.o
-	@"$(COMPILER)" build/link_libs_bogus.goo -l totallybogus_xyz -o build/link_libs_bogus.out >build/link_libs_bogus.log 2>build/link_libs_bogus.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "link-libs-probe: FAIL (bogus -l linked fine — flag not reaching linker argv)"; exit 1; fi; \
-	  if ! grep -q -- "-ltotallybogus_xyz" build/link_libs_bogus.err; then echo "link-libs-probe: FAIL (echoed link command missing -ltotallybogus_xyz)"; cat build/link_libs_bogus.err; exit 1; fi; \
-	  if [ -e build/link_libs_bogus.out.o ]; then echo "link-libs-probe: FAIL (failed link left stray .o behind)"; exit 1; fi; \
-	  echo "link-libs-probe: PASS (positive + negative)"
+# The gates link-cleanup, opt-differs, link-spaces, link-libs, run-exit,
+# emit-llvm, subcommand and gpu-kernel-reject are the Bazel tests of the same
+# names in //tests/probes now (their Make recipes are deleted).
 
 # Wired into VERIFY_ALL_DEPS, unlike some siblings. probe-teeth-probe checks
 # only that a --self-test EXISTS; running it is a separate claim, and
 # repro_build_probe.sh --self-test was found unable to execute on CI at all
 # while reading as present. Four extra hello-world compiles.
 
-# P5.1: `goo -r` must propagate the child program's exit code as goo's own
-# exit code. Pre-fix, compile_file ran the program via system(), discarded
-# the status, and returned success — `goo -r` exited 0 no matter what the
-# program did (and the unconditional "./" prefix + shell parsing made -o
-# paths fragile). This probe FAILS against that driver — failing-first.
-.PHONY: run-exit-probe
-run-exit-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build/run_exit_subdir
-	@echo "=== run-exit-probe: goo -r propagates the program's exit code (P5.1) ==="
-	@printf 'package main\nimport "os"\nfunc main() { os.Exit(7) }\n' > build/run_exit_probe.goo
-	@"$(COMPILER)" -r build/run_exit_probe.goo -o build/run_exit_subdir/run_exit_probe >build/run_exit_probe.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 7 ]; then echo "run-exit-probe: FAIL (goo -r exited $$rc, want 7 — child exit code not propagated)"; cat build/run_exit_probe.log; exit 1; fi
-	@printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("ran ok") }\n' > build/run_exit_zero.goo
-	@"$(COMPILER)" -r build/run_exit_zero.goo -o build/run_exit_zero_probe >build/run_exit_zero.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "run-exit-probe: FAIL (successful run exited $$rc, want 0)"; cat build/run_exit_zero.log; exit 1; fi
-	@# absolute -o path must compile AND run (no unconditional "./" prefix)
-	@printf 'package main\nimport "os"\nfunc main() { os.Exit(3) }\n' > build/run_exit_abs.goo
-	@"$(COMPILER)" -r build/run_exit_abs.goo -o "$(CURDIR)/build/run_exit_abs_probe" >build/run_exit_abs.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 3 ]; then echo "run-exit-probe: FAIL (absolute -o: goo -r exited $$rc, want 3)"; cat build/run_exit_abs.log; exit 1; fi
-	@# a compile error under -r must still exit exactly 1 (never a run code)
-	@printf 'package main\nfunc main() { this is not goo }\n' > build/run_exit_bad.goo
-	@"$(COMPILER)" -r build/run_exit_bad.goo -o build/run_exit_bad_probe >build/run_exit_bad.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 1 ]; then echo "run-exit-probe: FAIL (compile error under -r exited $$rc, want 1)"; exit 1; fi; \
-	  echo "run-exit-probe: PASS (nonzero + zero propagation, absolute -o, compile-error=1)"
 
-# P5.2: --emit-llvm must emit IR ONLY, at exactly the -o path. Pre-fix, the
-# always-true `if (!emit_llvm_ir || emit_llvm_ir)` in compile_file wrote the
-# ELF executable to the -o path and the IR to <path>.ll — so `-o out.ll`
-# produced an ELF named out.ll plus an out.ll.ll. Without -o the default
-# is <input-stem>.ll (executable default <input-stem>.out is unchanged).
-# This probe FAILS against the pre-fix driver — failing-first.
-.PHONY: emit-llvm-probe
-emit-llvm-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== emit-llvm-probe: --emit-llvm emits IR only, correct naming (P5.2) ==="
-	@printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("ir") }\n' > build/emit_llvm_probe.goo
-	@rm -f build/emit_llvm_probe.ll build/emit_llvm_probe.ll.ll
-	@"$(COMPILER)" --emit-llvm build/emit_llvm_probe.goo -o build/emit_llvm_probe.ll >build/emit_llvm_probe.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "emit-llvm-probe: FAIL (compile failed)"; cat build/emit_llvm_probe.log; exit 1; fi
-	@if ! head -1 build/emit_llvm_probe.ll | grep -q '^; ModuleID'; then \
-	  echo "emit-llvm-probe: FAIL (-o path is not textual IR — got: $$(head -c 32 build/emit_llvm_probe.ll | LC_ALL=C tr -c '[:print:]' '.'))"; exit 1; fi
-	@if [ -e build/emit_llvm_probe.ll.ll ]; then echo "emit-llvm-probe: FAIL (stray .ll.ll written next to -o path)"; exit 1; fi
-	@# default naming without -o: IR at <stem>.ll, and no <stem>.out ELF
-	@cp build/emit_llvm_probe.goo build/emit_llvm_default.goo
-	@rm -f build/emit_llvm_default.ll build/emit_llvm_default.out build/emit_llvm_default.out.ll
-	@"$(COMPILER)" --emit-llvm build/emit_llvm_default.goo >build/emit_llvm_default.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "emit-llvm-probe: FAIL (default-name compile failed)"; cat build/emit_llvm_default.log; exit 1; fi
-	@if ! head -1 build/emit_llvm_default.ll 2>/dev/null | grep -q '^; ModuleID'; then \
-	  echo "emit-llvm-probe: FAIL (default <stem>.ll missing or not IR)"; exit 1; fi
-	@if [ -e build/emit_llvm_default.out ] || [ -e build/emit_llvm_default.out.ll ]; then \
-	  echo "emit-llvm-probe: FAIL (--emit-llvm still produced executable-path artifacts)"; exit 1; fi
-	@echo "emit-llvm-probe: PASS (IR only, exact -o naming, <stem>.ll default)"
 
-# P5 rider (2026-07-11): gpu_kernel must be a HARD COMPILE REJECT in v1.
-# The GPU grammar arms (kernel_decl/kernel_launch) are dead — TOKEN_KERNEL is
-# not mapped by lexer_bridge.c, so `gpu_kernel` reaches the parser as an
-# identifier and fails to parse. That reject is the honest v1 surface (no
-# fabricated GPU output); this probe PINS it so a future grammar change
-# cannot half-revive GPU syntax without tripping a gate. Real GPU support is
-# post-v1 (lanes-then-GPU phasing, docs/2026-07-08-v1-roadmap.md).
-.PHONY: gpu-kernel-reject-probe
 # lexer-keyword probe: the 25 words removed from token.c's keyword table on
 # 2026-08-17 must stay ordinary identifiers, and none may return to being
 # silently dropped by lexer_bridge.c's unmapped arm. Two-sided: it also asserts
@@ -890,64 +753,7 @@ emit-llvm-probe: $(COMPILER) $(RUNTIME_LIB)
 # The gate is the Bazel test //tests/probes:workflow_targets_probe now (its
 # Make recipe is deleted).
 
-gpu-kernel-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== gpu-kernel-reject-probe: gpu_kernel is a clean compile reject (P5 rider) ==="
-	@printf 'package main\n\ngpu_kernel add(n int) {\n\tn = n + 1\n}\n\nfunc main() {\n}\n' > build/gpu_kernel_reject.goo
-	@rm -f build/gpu_kernel_reject_bin
-	@"$(COMPILER)" build/gpu_kernel_reject.goo -o build/gpu_kernel_reject_bin >build/gpu_kernel_reject.stdout 2>build/gpu_kernel_reject.stderr; rc=$$?; \
-	  if [ $$rc -ne 1 ]; then echo "gpu-kernel-reject-probe: FAIL (exit $$rc, want 1)"; exit 1; fi; \
-	  if [ -e build/gpu_kernel_reject_bin ]; then echo "gpu-kernel-reject-probe: FAIL (binary produced for gpu_kernel source)"; exit 1; fi; \
-	  if [ -s build/gpu_kernel_reject.stdout ]; then echo "gpu-kernel-reject-probe: FAIL (error text on stdout)"; exit 1; fi; \
-	  if ! grep -q "error" build/gpu_kernel_reject.stderr; then echo "gpu-kernel-reject-probe: FAIL (no error text on stderr)"; cat build/gpu_kernel_reject.stderr; exit 1; fi; \
-	  echo "gpu-kernel-reject-probe: PASS (exit 1, no binary, error on stderr)"
 
-# P5.3: `goo build` / `goo run` / `goo help` subcommands. build = Go parity
-# (executable named <stem> in the cwd); run = compile to a temp binary, exec
-# it forwarding args after `--`, propagate its exit code, clean up the temp;
-# legacy flag-form invocations stay byte-compatible. Replaces the deleted
-# tools/goo facade (its builtin_build returned 0 without compiling anything).
-# This probe FAILS against the pre-subcommand driver — failing-first.
-.PHONY: subcommand-probe
-subcommand-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build/subcmd
-	@echo "=== subcommand-probe: goo build/run/help subcommands (P5.3) ==="
-	@# help: exits 0 and prints usage
-	@"$(COMPILER)" help >build/subcmd/help.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ] || ! grep -q "Usage:" build/subcmd/help.log; then \
-	    echo "subcommand-probe: FAIL (goo help: rc=$$rc or no Usage text)"; cat build/subcmd/help.log; exit 1; fi
-	@# build: Go parity — executable named <stem> in the cwd
-	@printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("built") }\n' > build/subcmd/sub_build.goo
-	@rm -f build/subcmd/sub_build build/subcmd/sub_build.out
-	@cd build/subcmd && "$(CURDIR)/$(COMPILER)" build sub_build.goo >build.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "subcommand-probe: FAIL (goo build failed)"; cat build/subcmd/build.log; exit 1; fi
-	@if [ ! -x build/subcmd/sub_build ]; then echo "subcommand-probe: FAIL (goo build did not produce ./sub_build)"; exit 1; fi
-	@if [ -e build/subcmd/sub_build.out ]; then echo "subcommand-probe: FAIL (goo build produced legacy .out name too)"; exit 1; fi
-	@out="$$(./build/subcmd/sub_build)"; \
-	  if [ "$$out" != "built" ]; then echo "subcommand-probe: FAIL (built binary printed '$$out')"; exit 1; fi
-	@# run: forwards args after -- and prints via os.Args
-	@printf 'package main\nimport "fmt"\nimport "os"\nfunc main() {\n\tfmt.Println(len(os.Args) >= 1)\n\tif len(os.Args) > 1 {\n\t\tfmt.Println(len(os.Args))\n\t\tfmt.Println(os.Args[1])\n\t}\n}\n' > build/subcmd/sub_args.goo
-	@out="$$("$(COMPILER)" run build/subcmd/sub_args.goo -- alpha beta 2>build/subcmd/run_args.err)"; rc=$$?; \
-	  if [ $$rc -ne 0 ] || [ "$$out" != "$$(printf 'true\n3\nalpha')" ]; then \
-	    echo "subcommand-probe: FAIL (goo run arg forwarding: rc=$$rc, out='$$out')"; cat build/subcmd/run_args.err; exit 1; fi
-	@# run: exit-code propagation
-	@printf 'package main\nimport "os"\nfunc main() { os.Exit(5) }\n' > build/subcmd/sub_exit.goo
-	@"$(COMPILER)" run build/subcmd/sub_exit.goo >build/subcmd/run_exit.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 5 ]; then echo "subcommand-probe: FAIL (goo run exited $$rc, want 5)"; cat build/subcmd/run_exit.log; exit 1; fi
-	@# run: no binary left behind in cwd or next to the source
-	@if ls build/subcmd/sub_exit 2>/dev/null || ls build/subcmd/sub_exit.out 2>/dev/null; then \
-	  echo "subcommand-probe: FAIL (goo run left a binary behind)"; exit 1; fi
-	@# run: compile error still exits exactly 1
-	@printf 'package main\nfunc main() { not goo at all }\n' > build/subcmd/sub_bad.goo
-	@"$(COMPILER)" run build/subcmd/sub_bad.goo >build/subcmd/run_bad.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 1 ]; then echo "subcommand-probe: FAIL (run compile error exited $$rc, want 1)"; exit 1; fi
-	@# legacy flag form stays byte-compatible
-	@printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("legacy") }\n' > build/subcmd/sub_legacy.goo
-	@"$(COMPILER)" build/subcmd/sub_legacy.goo -o build/subcmd/sub_legacy_probe >build/subcmd/legacy.log 2>&1; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "subcommand-probe: FAIL (legacy flag form broke)"; cat build/subcmd/legacy.log; exit 1; fi; \
-	  out="$$(./build/subcmd/sub_legacy_probe)"; \
-	  if [ "$$out" != "legacy" ]; then echo "subcommand-probe: FAIL (legacy binary printed '$$out')"; exit 1; fi; \
-	  echo "subcommand-probe: PASS (help, build Go-parity naming, run args+exit+cleanup, legacy intact)"
 
 # P0-3: a run of blank lines must NOT overflow the stack. The newline ASI
 # handler now iterates instead of tail-recursing, so 1,000,000 consecutive
@@ -1965,14 +1771,6 @@ VERIFY_ALL_DEPS := \
     println-badtype-probe \
     iface-parse-probe \
     composite-literal-reject-probe \
-    link-cleanup-probe \
-    opt-differs-probe \
-    link-spaces-probe \
-    link-libs-probe \
-    run-exit-probe \
-    emit-llvm-probe \
-    subcommand-probe \
-    gpu-kernel-reject-probe \
     blank-lines-probe \
     comment-lines-probe \
     const-array-bounds-probe \
