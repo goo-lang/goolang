@@ -1,12 +1,10 @@
 diff --git a/tests/probes/census.txt b/tests/probes/census.txt
+index d26911c6..e1526d8e 100644
 --- a/tests/probes/census.txt
 +++ b/tests/probes/census.txt
-@@ -14,7 +14,7 @@
- example parallel-select-soak-probe
- example parallel-soak-probe
- example readline-probe
--golden far-shim-probe
-+bespoke far-shim-probe
- printf asi-hardening-probe
- printf blank-lines-probe
- printf blank-read-reject-probe
+@@ -1,4 +1,4 @@
+-bespoke charlit-reject-probe
++golden charlit-reject-probe
+ bespoke flag-parity-probe
+ bespoke flip-probe
+ bespoke hexesc-reject-probe

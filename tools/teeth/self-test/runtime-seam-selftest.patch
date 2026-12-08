@@ -1,7 +1,9 @@
+diff --git a/scripts/runtime_seam_probe.sh b/scripts/runtime_seam_probe.sh
+index 1e354f3b..31e91277 100755
 --- a/scripts/runtime_seam_probe.sh
 +++ b/scripts/runtime_seam_probe.sh
-@@ -7,7 +7,7 @@
- ROOT="${RUNTIME_SEAM_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+@@ -14,7 +14,7 @@ else
+ fi
  FILES="src/runtime/concurrency.c src/runtime/channels.c src/runtime/sync.c"
  # C23 thread_local and GNU __thread are the other two spellings of a TLS slot.
 -PATTERN='pthread_|_Thread_local|\bthread_local\b|\b__thread\b'

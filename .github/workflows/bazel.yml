@@ -177,14 +177,26 @@ jobs:
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/family_parity.sh self-test --bazel-only
 
-      # The red control of the analyser/lint family
-      # (tools/teeth/analyser-lint/findings-probe.patch). It needs
-      # python3-jsonschema and the analyser lanes, which this job has.
-      - name: Prove the red control of the analyser/lint family
+      # The red controls of the analyser/lint family (tools/teeth/analyser).
+      # Each control adds a defect to a source file that one scan reads.
+      - name: Prove the red controls of the analyser/lint family
         env:
           FP_BAZEL: bazel
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/family_parity.sh 'analyser/lint' --bazel-only
+
+      # The red control of findings-probe
+      # (tools/teeth/analyser-lint/findings-probe.patch). It needs
+      # python3-jsonschema and the analyser lanes, which this job has.
+      # findings-probe is a family of its own because it AGGREGATES other
+      # gates: scripts/findings_probe.sh runs pthread_return_probe.sh and reads
+      # the analyser lanes, so the pthread-return control must turn it red as
+      # well. In one family, family_parity would refuse that overlap.
+      - name: Prove the red control of the analyser/lint (aggregate) family
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh 'analyser/lint (aggregate)' --bazel-only
 
       # The red controls of the whole-corpus run family
       # (tools/teeth/whole-corpus-run). The four Make recipes are deleted, so
