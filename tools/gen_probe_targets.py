@@ -463,6 +463,10 @@ def _captured_stdout_source(gate, lls, stem, comps, runs, name):
         return None, "compares captured stdout in a shape this generator does not read"
     if m.group("run") != (m.group("bin_a") or m.group("bin_b")):
         return None, "compares the stdout of a binary that the compile line does not write"
+    # The match ran on the normalised line, which makes each whitespace run
+    # one space. A literal that normalising changed is not the recipe's.
+    if '!= "%s"' % m.group("lit") not in comps[0]:
+        return None, "compares captured stdout with a literal that holds a tab or a space run"
     others = [l for l in _unread_lines(lls, stem, [comps[0]])
               if not _RM_STALE.fullmatch(_norm(l))]
     if others:

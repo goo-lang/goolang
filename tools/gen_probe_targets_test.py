@@ -363,6 +363,21 @@ class G5CapturedStdout(unittest.TestCase):
                 refused(self, WRITE + G5_COMPILE_A
                         + G5_RUN_A.replace('!= "42"', '!= "%s"' % lit))
 
+    def test_refuse_a_literal_whose_whitespace_normalising_would_change(self):
+        # The recipe line is read with each whitespace run made one space, so
+        # the literal must be read from the raw line or the target would
+        # expect "a b" where the recipe wants "a  b".
+        for lit in ("a  b", "a\tb", "a \t b"):
+            with self.subTest(lit=lit):
+                refused(self, WRITE + G5_COMPILE_A
+                        + G5_RUN_A.replace('!= "42"', '!= "%s"' % lit))
+
+    def test_refuse_a_compile_and_a_run_on_separate_lines(self):
+        refused(self, WRITE + G5_COMPILE_A.rstrip("\\\n") + "\n" + G5_RUN_A)
+
+    def test_refuse_a_second_run_of_the_binary(self):
+        refused(self, WRITE + G5_COMPILE_A + G5_RUN_A + "\t@./build/s1.out\n")
+
     def test_refuse_a_verifier_guard_on_the_line(self):
         # Run mode does not check for verifier noise, so the target would drop it.
         guard = ("\t  if grep -qiE \"Module verification failed|LLVM ERROR\" build/s1.err; "
