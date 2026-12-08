@@ -282,7 +282,7 @@ diffs two producers of the dump over the same fixtures — the gate every
 later front-end swap is measured by — and is itself gated by
 `frontend-diff-selftest` until a second producer exists. The type
 checker's diagnostic strings live in `catalogue/diagnostics.tsv`, kept
-equal to the source by `diagnostics-drift-probe`, because the Haskell
+equal to the source by `//tests/probes:diagnostics_drift_probe`, because the Haskell
 front end matches reject fixtures on verbatim stderr text.
 
 ## `goo test`
