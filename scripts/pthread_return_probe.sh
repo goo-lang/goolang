@@ -75,7 +75,13 @@
 set -u
 
 PROBE="pthread-return-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel the runfiles root is the tree ($0 is a symlink one level too
+# deep, and there is no .git). It comes first, as in the other probes.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 # PTHREAD_RETURN_COUNTER overrides the counter's own path (the self-test
 # points it at a path that does not exist, to prove the gate cannot read a
 # false PASS out of a counter that never ran). PTHREAD_RETURN_ROOT overrides
@@ -92,7 +98,8 @@ BASELINE="${PTHREAD_RETURN_BASELINE:-$REPO_ROOT/scripts/pthread-return-baseline.
 # the file count in the verdict line; tools/pthread_return_count.py applies
 # the identical rule for the actual counting.
 list_files() { # $1 = a directory containing an src/ tree
-	find "$1" -type f -name '*.c' ! -name '*.tab.c' ! -name 'lex.yy.c' -print0 2>/dev/null
+	# -L: a runfiles tree is made of symlinks, which plain -type f skips.
+	find -L "$1" -type f -name '*.c' ! -name '*.tab.c' ! -name 'lex.yy.c' -print0 2>/dev/null
 }
 
 # run_counter: run the Python counter against $1, and print its raw stdout
@@ -411,6 +418,11 @@ fi
 cur_total="$(counter_total "$raw")"
 nfiles="$(list_files "$ROOT/src" | tr '\0' '\n' | grep -c .)"
 base_total="$(baseline_total "$BASELINE")"
+# An empty set proves nothing: zero scanned files is a FAIL, never a pass.
+if [ "${nfiles:-0}" -lt 1 ]; then
+	echo "$PROBE: FAIL (0 .c files scanned under $ROOT/src -- an empty or unstaged tree proves nothing)"
+	exit 1
+fi
 
 cur_rows_file="$(mktemp)"
 trap 'rm -f "$cur_rows_file"' EXIT

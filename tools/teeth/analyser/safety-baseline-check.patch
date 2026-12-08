@@ -1,0 +1,4 @@
+diff --git a/src/errors/ergonomic_errors.c b/src/errors/ergonomic_errors_renamed.c
+similarity index 100%
+rename from src/errors/ergonomic_errors.c
+rename to src/errors/ergonomic_errors_renamed.c

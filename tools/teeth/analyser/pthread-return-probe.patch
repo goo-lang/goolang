@@ -1,0 +1,13 @@
+diff --git a/src/runtime/goo_os_posix.c b/src/runtime/goo_os_posix.c
+index 90e94c78..73d018d5 100644
+--- a/src/runtime/goo_os_posix.c
++++ b/src/runtime/goo_os_posix.c
+@@ -111,7 +111,7 @@ goo_cond_t* goo_cond_new(void) {
+ void goo_cond_free(goo_cond_t* cond) {
+     GOO_ASSERT(cond != NULL);
+ #ifdef GOO_PLATFORM_UNIX
+-    int rc = pthread_cond_destroy(&cond->cond);
++    pthread_cond_destroy(&cond->cond); int rc = 0;
+     GOO_OS_REQUIRE_ZERO(rc);
+ #endif
+     goo_free(cond);

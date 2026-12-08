@@ -17,7 +17,12 @@ set -euo pipefail
 UPDATE=0
 [[ "${1:-}" == "--update-baseline" ]] && UPDATE=1
 
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel the runfiles root is the tree ($0 is a symlink one level too deep).
+if [[ -n "${TEST_SRCDIR:-}" ]]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 SNARE_DIR="${SNARE_DIR:-$(cd "$REPO_ROOT/../semgrep-competitor" 2>/dev/null && pwd || true)}"
 BASELINE="${BASELINE:-$REPO_ROOT/scripts/safety-baseline.txt}"
 SCAN_ROOT="${SCAN_ROOT:-$REPO_ROOT}"
@@ -37,9 +42,13 @@ SCAN_DIRS="${SCAN_DIRS:-src include lib kernel}"
 # must be REVIEWED again, not pre-suppressed by an entry nobody has read.
 if [[ "${1:-}" == "--check-baseline" ]]; then
 	stale=0
+	entries=0
+	files_seen=""
 	while IFS= read -r line; do
 		[[ -z "$line" ]] && continue
+		entries=$((entries+1))
 		f="${line#*:}"; f="${f%%:*}"
+		files_seen+="$f"$'\n'
 		if [[ ! -e "$REPO_ROOT/$f" ]]; then
 			echo "stale baseline entry (file does not exist): $line" >&2
 			stale=$((stale+1))
@@ -49,7 +58,13 @@ if [[ "${1:-}" == "--check-baseline" ]]; then
 		echo "safety-baseline-check: FAIL ($stale stale entries -- prune them, or restore the files)" >&2
 		exit 1
 	fi
-	echo "safety-baseline-check: PASS ($(wc -l < "$BASELINE" | tr -d ' ') entries, every path present)"
+	# An empty baseline proves nothing: zero entries is a FAIL, never a pass.
+	if (( entries == 0 )); then
+		echo "safety-baseline-check: FAIL (0 entries read from $BASELINE -- an empty set proves nothing)" >&2
+		exit 1
+	fi
+	nfiles="$(LC_ALL=C sort -u <<<"$files_seen" | grep -c .)"
+	echo "safety-baseline-check: PASS ($entries entries, $nfiles distinct files, every path present)"
 	exit 0
 fi
 

@@ -1,0 +1,10 @@
+diff --git a/src/types/symbolic_expression.c b/src/types/symbolic_expression.c
+index cc9af20d..1d5de636 100644
+--- a/src/types/symbolic_expression.c
++++ b/src/types/symbolic_expression.c
+@@ -1,4 +1,4 @@
+-// Leaf utilities for SymbolicExpression lifetime management.
++// Leaf utilities for SymbolicExpression lifetime management. \
+ //
+ // Extracted from bounds_verifier.c so that consumers needing only the
+ // symbolic-expression destructor (e.g. dependent_types.c's type_constraint_free)

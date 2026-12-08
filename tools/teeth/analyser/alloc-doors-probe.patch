@@ -1,0 +1,13 @@
+diff --git a/src/errors/error.c b/src/errors/error.c
+index f3eb4c2b..464454f8 100644
+--- a/src/errors/error.c
++++ b/src/errors/error.c
+@@ -424,7 +424,7 @@ ErrorBuilder* error_builder_with_message(ErrorBuilder* builder, const char* fmt,
+     va_end(args);
+     
+     free(builder->message);
+-    builder->message = xstrdup(buffer);
++    builder->message = strdup(buffer);
+     
+     return builder;
+ }
