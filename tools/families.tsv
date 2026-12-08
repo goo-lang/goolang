@@ -1,5 +1,5 @@
 gate	family	bazel_target	red_control
-alloc-doors-probe	analyser/lint	-	-
+alloc-doors-probe	analyser/lint	//tests/probes:alloc_doors_probe	tools/teeth/analyser/alloc-doors-probe.patch
 alloc-doors-selftest	self-test	//tests/probes:alloc_doors_selftest	tools/teeth/self-test/alloc-doors-selftest.patch
 analyzer-lanes-selftest	self-test	-	-
 append-probe	fixture probe (golden)	//tests/probes:append_probe	tools/teeth/fixture-probe-golden/append-probe.patch
@@ -25,7 +25,7 @@ array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//te
 asi-gocompat-probe	fixture probe (golden)	//tests/probes:asi_gocompat_probe	tools/teeth/fixture-probe-golden/asi-gocompat-probe.patch
 asi-hardening-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 assert-corpus-selftest	self-test	//tests/probes:assert_corpus_selftest	tools/teeth/self-test/assert-corpus-selftest.patch
-assertion-density-probe	analyser/lint	-	-
+assertion-density-probe	analyser/lint	//tests/probes:assertion_density_probe	tools/teeth/analyser/assertion-density-probe.patch
 ast-free-leak-probe	memory-tool probe (valgrind)	//tests/probes:ast_free_leak_probe	tools/teeth/memory-tool-probe-valgrind/ast-free-leak-probe.patch
 ast-free-leak-selftest	self-test	//tests/probes:ast_free_leak_selftest	tools/teeth/self-test/ast-free-leak-selftest.patch
 baremod-reject-probe	fixture probe (example)	//tests/probes:baremod_reject_probe	tools/teeth/fixture-probe-example/reject.sh
@@ -119,7 +119,7 @@ far-stencil-r2-probe	fixture probe (multi-process NNG)	//tests/runtime:far_stenc
 far-transport-asan	sanitizer probe	-	-
 far-transport-test	unit test binary	//tests/runtime:far_transport_test	tools/teeth/unit-test/far-transport-test.patch
 file-io-probe	fixture probe (golden)	//tests/probes:file_io_probe	tools/teeth/fixture-probe-golden/file-io-probe.patch
-findings-probe	analyser/lint	//tests/probes:findings_probe	tools/teeth/analyser-lint/findings-probe.patch
+findings-probe	analyser/lint (aggregate)	//tests/probes:findings_probe	tools/teeth/analyser-lint/findings-probe.patch
 findings-probe-selftest	self-test	-	-
 fixture-determinism-probe	script probe	//tests/probes:fixture_determinism_probe	tools/teeth/script-probe/fixture-determinism-probe.patch
 flag-parity-probe	script probe	-	-
@@ -137,7 +137,7 @@ generics-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-
 globalcall-init-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 go-probe	fixture probe (golden)	//tests/probes:go_probe	tools/teeth/fixture-probe-golden/go-probe.patch
 golden-selftest	self-test	//tests/probes:golden_selftest	tools/teeth/self-test/golden-selftest.patch
-goo-assert-probe	analyser/lint	-	-
+goo-assert-probe	analyser/lint	//tests/probes:goo_assert_probe	tools/teeth/analyser/goo-assert-probe.patch
 goo-check-probe	script probe (C unit-harness)	//tests/probes:goo_check_probe	tools/teeth/script-probe/goo-check-probe.patch
 goo-test-probe	script probe	//tests/probes:goo_test_probe	tools/teeth/script-probe/goo-test-probe.patch
 goo-testcase-probe	script probe (C unit-harness)	//tests/probes:goo_testcase_probe	tools/teeth/script-probe/goo-testcase-probe.patch
@@ -177,7 +177,7 @@ map-probe	fixture probe (golden)	//tests/probes:map_probe	tools/teeth/fixture-pr
 mapkey-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:mapkey_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixture-probe-golden/match-probe.patch
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch
-misra-r3-2-probe	analyser/lint	-	-
+misra-r3-2-probe	analyser/lint	//tests/probes:misra_r3_2_probe	tools/teeth/analyser/misra-r3-2-probe.patch
 mt-scheduler-stress	concurrency stress (C unit)	//tests/concurrency:mt_scheduler_stress	tools/teeth/concurrency/mt-scheduler-stress.patch
 multivar-reject-probe	fixture probe (example)	//tests/probes:multivar_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 named-return-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:named_return_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
@@ -209,8 +209,8 @@ println-badtype-probe	fixture probe (generated source: reject/abort/behaviour)	-
 probe-teeth-probe	meta-gate	//tests/probes:probe_teeth_probe	tools/teeth/meta-gate/probe-teeth-probe.patch
 program-dump-probe	whole-corpus run	//tests/probes:program_dump_probe	tools/teeth/whole-corpus-run/program-dump-probe.patch
 program-dump-selftest	self-test	//tests/probes:program_dump_selftest	tools/teeth/self-test/program-dump-selftest.patch
-proof-cache-shell-probe	analyser/lint	-	-
-pthread-return-probe	analyser/lint	-	-
+proof-cache-shell-probe	analyser/lint	//tests/probes:proof_cache_shell_probe	tools/teeth/analyser/proof-cache-shell-probe.patch
+pthread-return-probe	analyser/lint	//tests/probes:pthread_return_probe	tools/teeth/analyser/pthread-return-probe.patch
 ptr-recv-nonaddr-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:ptr_recv_nonaddr_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 rawstring-cr-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 readline-probe	fixture probe (stdin piped)	-	-
@@ -224,9 +224,9 @@ return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	
 rtti-assert-panic-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 run-exit-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 run-fixture-test-selftest	self-test	-	-
-runtime-seam-probe	analyser/lint	-	-
+runtime-seam-probe	analyser/lint	//tests/probes:runtime_seam_probe	tools/teeth/analyser/runtime-seam-probe.patch
 runtime-seam-selftest	self-test	//tests/probes:runtime_seam_selftest	tools/teeth/self-test/runtime-seam-selftest.patch
-safety-baseline-check	analyser/lint	-	-
+safety-baseline-check	analyser/lint	//tests/probes:safety_baseline_check	tools/teeth/analyser/safety-baseline-check.patch
 select-probe	fixture probe (golden)	//tests/probes:select_probe	tools/teeth/fixture-probe-golden/select-probe.patch
 selectsend-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:selectsend_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 sim-entry-test	unit test binary	//tests/sim:sim_entry_test	tools/teeth/unit-test/sim-entry-test.patch

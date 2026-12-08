@@ -560,6 +560,107 @@ goo_script_probe(
     needs_compiler = False,
 )
 
+# Family 7 (analyser/lint). Each whole-tree scan reads the SAME file set under
+# Bazel as under Make: the ten src/*:probe_sources, the orphan sources and the
+# headers are its data, and the script prints the file count on its PASS line
+# and FAILS on an empty set (R121). The scripts take the runfiles root first and
+# never ask git for it. The self-test half of each gate is its own target; the
+# gate's name is a test_suite over both, as for goo_check_probe.
+
+# MISRA C:2012 Rule 3.2: no line-splice in a // comment, over src/ and include/.
+goo_script_probe(
+    name = "misra_r3_2_run",
+    size = "small",
+    script = "//:scripts/misra_r3_2_probe.sh",
+    data = SRC_PROBE_SOURCES + ["//include:probe_headers"],
+    needs_compiler = False,
+)
+goo_script_probe(
+    name = "misra_r3_2_selftest",
+    size = "small",
+    script = "//:scripts/misra_r3_2_probe.sh",
+    args = ["--self-test"],
+    data = SRC_PROBE_SOURCES + ["//include:probe_headers"],
+    needs_compiler = False,
+)
+test_suite(
+    name = "misra_r3_2_probe",
+    tests = [
+        ":misra_r3_2_run",
+        ":misra_r3_2_selftest",
+    ],
+)
+
+# Assertion density (Holzmann, Power of Ten rule 5) against
+# scripts/assertion-density-baseline.txt.
+goo_script_probe(
+    name = "assertion_density_run",
+    size = "small",
+    script = "//:scripts/assertion_density_probe.sh",
+    data = SRC_PROBE_SOURCES + ["//:probe_scripts"],
+    needs_compiler = False,
+)
+goo_script_probe(
+    name = "assertion_density_selftest",
+    size = "small",
+    script = "//:scripts/assertion_density_probe.sh",
+    args = ["--self-test"],
+    data = SRC_PROBE_SOURCES + ["//:probe_scripts"],
+    needs_compiler = False,
+)
+test_suite(
+    name = "assertion_density_probe",
+    tests = [
+        ":assertion_density_run",
+        ":assertion_density_selftest",
+    ],
+)
+
+# The pthread return value discard count (shrink-only, MISRA Rule 17.7 slice).
+# python3 counts; no cppcheck runs here (findings_probe reads the same baseline).
+goo_script_probe(
+    name = "pthread_return_run",
+    size = "small",
+    script = "//:scripts/pthread_return_probe.sh",
+    data = SRC_PROBE_SOURCES + [
+        "//:probe_scripts",
+        "//tools:pthread_return_count.py",
+    ],
+    needs_compiler = False,
+)
+goo_script_probe(
+    name = "pthread_return_selftest",
+    size = "small",
+    script = "//:scripts/pthread_return_probe.sh",
+    args = ["--self-test"],
+    data = SRC_PROBE_SOURCES + [
+        "//:probe_scripts",
+        "//tools:pthread_return_count.py",
+    ],
+    needs_compiler = False,
+)
+test_suite(
+    name = "pthread_return_probe",
+    tests = [
+        ":pthread_return_run",
+        ":pthread_return_selftest",
+    ],
+)
+
+# Every path in scripts/safety-baseline.txt must still exist. The baseline
+# paths are in data, so a baseline entry for a file that is not staged is red.
+goo_script_probe(
+    name = "safety_baseline_check",
+    size = "small",
+    script = "//:scripts/safety-scan.sh",
+    args = ["--check-baseline"],
+    data = SRC_PROBE_SOURCES + [
+        "//include:probe_headers",
+        "//:probe_scripts",
+    ],
+    needs_compiler = False,
+)
+
 # The factual claims our documents make about this codebase, re-checked
 # against the tree: goostd package classification, the shim set in goo.c, the
 # /proc/self/exe site count, and that `make install` still packages rather
@@ -576,7 +677,9 @@ goo_script_probe(
 )
 
 # proof_cache_create() must not hand its argument to a shell. No self-test:
-# proof_cache_shell_probe.sh has no --self-test mode at all.
+# proof_cache_shell_probe.sh has no --self-test mode at all. The scratch
+# directory is under TEST_TMPDIR (R123); the C driver is built with the host
+# CC_PROBE like the other needs_cc probes, from the listed src/types sources.
 goo_script_probe(
     name = "proof_cache_shell_probe",
     script = "//:scripts/proof_cache_shell_probe.sh",
@@ -690,6 +793,16 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/frontend_diff.sh",
     args = ["--self-test"],
+    needs_compiler = False,
+)
+
+# The runtime-seam gate itself: concurrency.c, channels.c and sync.c reach the
+# OS through include/goo_os.h only. The self-test below is its own gate.
+goo_script_probe(
+    name = "runtime_seam_probe",
+    size = "small",
+    script = "//:scripts/runtime_seam_probe.sh",
+    data = ["//src/runtime:probe_sources"],
     needs_compiler = False,
 )
 
