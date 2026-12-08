@@ -1,0 +1,31 @@
+diff --git a/src/types/type_checker.c b/src/types/type_checker.c
+index 2bc91765..17935c08 100644
+--- a/src/types/type_checker.c
++++ b/src/types/type_checker.c
+@@ -1496,11 +1496,12 @@ int type_check_package(TypeChecker* checker, Package* pkg,
+         ProgramNode* prog = (ProgramNode*)programs[i];
+         pkg_scope->parent = file_scopes[i];
+         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
++            /* RED CONTROL of forward-ref-probe: no signature is hoisted here.
++             * The body pass declares each one just before its body, so only
++             * a call to a package function declared LATER fails to resolve
++             * (fwdref.Triple calls Double). Calls in source order still work. */
+             if (decl->type == AST_FUNC_DECL) {
+-                if (!declare_function_signature(checker, (FuncDeclNode*)decl)) {
+-                    PKG_FILE_SCOPE_CLEANUP();
+-                    return 0;  // scope/current_package left set; caller aborts
+-                }
++                continue;
+             } else if (!type_check_declaration(checker, decl)) {
+                 PKG_FILE_SCOPE_CLEANUP();
+                 return 0;  // scope/current_package left set; caller aborts
+@@ -1512,7 +1513,8 @@ int type_check_package(TypeChecker* checker, Package* pkg,
+         pkg_scope->parent = file_scopes[i];
+         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
+             if (decl->type == AST_FUNC_DECL) {
+-                if (!type_check_function_decl(checker, decl)) {
++                if (!declare_function_signature(checker, (FuncDeclNode*)decl) ||
++                    !type_check_function_decl(checker, decl)) {
+                     PKG_FILE_SCOPE_CLEANUP();
+                     return 0;  // scope/current_package left set; caller aborts
+                 }

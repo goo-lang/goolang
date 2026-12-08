@@ -417,6 +417,82 @@ def _noslash_run_source(gate, lls, stem, comps, nruns, name):
             "nocase": bool(flags)}, None
 
 
+# G5. The literal must be spelled the same in the recipe, in a single-quoted
+# shell word, and in a Starlark string: no quote, `$`, backslash or backtick,
+# and not empty (an empty capture is "no output", which one newline is not).
+_STDOUT_LITERAL = r"[^\"'$\\`]+"
+
+
+def _captured_stdout_re(stem):
+    """G5: compile, `rc -ne 0`, then `out=$(./BIN)` and `!= "LIT"`, all on one
+    logical line, matched in full. Two compile spellings occur in the
+    Makefile; the caller checks that the run names the binary the compile
+    writes."""
+    s = re.escape(stem)
+    compile_a = (r'"?\$\(COMPILER\)"? build/%s\.goo -o build/(?P<bin_a>%s(?:\.out)?) '
+                 r'2>build/%s\.err' % (s, s, s))
+    compile_b = (r'"?\$\(COMPILER\)"? -o build/(?P<bin_b>%s) build/%s\.goo '
+                 r'> build/%s\.out 2> build/%s\.err' % (s, s, s, s))
+    return re.compile(
+        r'@(?:%s|%s); rc=\$\$\?; '
+        r'if \[ \$\$rc -ne 0 \]; then echo "[^"]*"; cat build/%s\.err; exit 1; fi; '
+        r'out=(?P<q>"?)\$\$\(\./build/(?P<run>[^ )]+)\)(?P=q); '
+        r'if \[ "\$\$out" != "(?P<lit>%s)" \]; then echo "[^"]*"; exit 1; fi'
+        % (compile_a, compile_b, s, _STDOUT_LITERAL))
+
+
+# A recipe line that only deletes build outputs, so that a stale binary from an
+# earlier run cannot pass the Make gate. A Bazel action starts from an empty
+# output tree, so the line holds no assertion. `rm` without -f fails when the
+# file is missing, which IS a check, so only `rm -f` is skipped.
+_RM_STALE = re.compile(r"@rm -f( build/[A-Za-z0-9_.]+)+")
+
+
+def _captured_stdout_source(gate, lls, stem, comps, runs, name):
+    """G5. Return (target, None) or (None, reason).
+
+    The target is STRICTER than the recipe in two ways, both on purpose:
+    `$(...)` strips every trailing newline and ignores the exit status, and
+    the fixture runner compares stdout byte for byte with LIT plus ONE newline
+    and requires exit 0. A stricter target is red, never falsely green."""
+    if len(comps) != 1 or len(runs) != 1 or comps[0] is not runs[0]:
+        return None, "compares captured stdout on %d run and %d compile lines" % (
+            len(runs), len(comps))
+    m = _captured_stdout_re(stem).fullmatch(_norm(comps[0]))
+    if not m:
+        return None, "compares captured stdout in a shape this generator does not read"
+    if m.group("run") != (m.group("bin_a") or m.group("bin_b")):
+        return None, "compares the stdout of a binary that the compile line does not write"
+    # The match ran on the normalised line, which makes each whitespace run
+    # one space. A literal that normalising changed is not the recipe's.
+    if '!= "%s"' % m.group("lit") not in comps[0]:
+        return None, "compares captured stdout with a literal that holds a tab or a space run"
+    others = [l for l in _unread_lines(lls, stem, [comps[0]])
+              if not _RM_STALE.fullmatch(_norm(l))]
+    if others:
+        return None, "captured-stdout source named on more recipe lines"
+    return {"printf": True, "name": name, "gate": gate, "stem": stem,
+            "reject": False, "stdout": m.group("lit")}, None
+
+
+def emit_stdout_target(t):
+    """The lines of generated.bzl for a G5 target: a genrule that writes the
+    expected stdout, and a goo_fixture (the compile/run split) that holds it."""
+    label = '"//tests/probes/src:%s/%s.goo"' % (t["gate"], t["stem"])
+    return [
+        "    native.genrule(",
+        '        name = "%s_expected",' % t["name"],
+        '        outs = ["%s.expected.txt"],' % t["name"],
+        "        cmd = \"printf '%%s\\\\n' '%s' > $@\"," % t["stdout"],
+        "    )",
+        "    goo_fixture(",
+        '        name = "%s",' % t["name"],
+        "        src = %s," % label,
+        '        expected = ":%s_expected",' % t["name"],
+        "    )",
+    ]
+
+
 def _accept_source(gate, lls, stem, comps, name):
     """Return (target, None) or (None, reason) for a source that is never run."""
     # G2: `if ! COMPILER -o build/S build/S.goo 2>build/S.err; then FAIL; fi`.
@@ -472,13 +548,15 @@ def _parse_printf_source(gate, lls, stem):
         return None, "no recipe line mentions this source"
 
     blob = " ".join(mine)
+    name = ("%s__%s" % (gate, stem)).replace("-", "_").replace(".", "_")
+    if re.search(r'"\$\$out"', blob):
+        return _captured_stdout_source(gate, lls, stem, comps, runs, name)
     for pat, why in UNMODELLED:
         if re.search(pat, blob):
             return None, why
     if _alternation_outside_the_llvm_guard(blob):
         return None, "regex alternation in the diagnostic"
 
-    name = ("%s__%s" % (gate, stem)).replace("-", "_").replace(".", "_")
     msgs, nocase, regexes, unread = _diagnostics(mine, stem)
     if unread:
         return None, ("diagnostic grep is not in a form this generator reads "
@@ -608,6 +686,10 @@ def main():
                 print("        src = %s," % label)
                 print("        accept = True,")
                 print("    )")
+                continue
+            if "stdout" in t:
+                for line in emit_stdout_target(t):
+                    print(line)
                 continue
             if t["reject"]:
                 print("    goo_reject_probe(")

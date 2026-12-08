@@ -315,5 +315,110 @@ class G2DiagnosticOnItsOwnLine(unittest.TestCase):
                                                  "2>build/s1.err | cat;"))
 
 
+# G5: a run source whose stdout the recipe captures and compares to a literal.
+# Two compile spellings occur in the Makefile; both are on ONE logical line
+# with the rc test and the comparison.
+G5_COMPILE_A = ("\t@\"$(COMPILER)\" build/s1.goo -o build/s1.out 2>build/s1.err; rc=$$?; \\\n"
+                "\t  if [ $$rc -ne 0 ]; then echo \"FAIL (rejected)\"; cat build/s1.err; exit 1; fi; \\\n")
+G5_RUN_A = ("\t  out=$$(./build/s1.out); if [ \"$$out\" != \"42\" ]; "
+            "then echo \"FAIL (printed '$$out', want 42)\"; exit 1; fi\n")
+G5_COMPILE_B = ("\t@$(COMPILER) -o build/s1 build/s1.goo > build/s1.out 2> build/s1.err; rc=$$?; \\\n"
+                "\tif [ $$rc -ne 0 ]; then echo \"FAIL (rejected)\"; cat build/s1.err; exit 1; fi; \\\n")
+G5_RUN_B = ("\tout=\"$$(./build/s1)\"; if [ \"$$out\" != \"3 1 2.5\" ]; "
+            "then echo \"FAIL (output '$$out')\"; exit 1; fi\n")
+
+
+class G5CapturedStdout(unittest.TestCase):
+    def test_read_unquoted_substitution(self):
+        t, why = parse(WRITE + G5_COMPILE_A + G5_RUN_A)
+        self.assertIsNone(why)
+        self.assertEqual(t["stdout"], "42")
+        self.assertFalse(t.get("reject") or t.get("accept"))
+
+    def test_read_quoted_substitution_and_the_other_compile_spelling(self):
+        t, why = parse(WRITE + G5_COMPILE_B + G5_RUN_B)
+        self.assertIsNone(why)
+        self.assertEqual(t["stdout"], "3 1 2.5")
+
+    def test_refuse_a_run_of_a_binary_the_compile_did_not_write(self):
+        refused(self, WRITE + G5_COMPILE_A + G5_RUN_A.replace("./build/s1.out", "./build/s1"))
+
+    def test_refuse_a_pipe_inside_the_substitution(self):
+        refused(self, WRITE + G5_COMPILE_B
+                + G5_RUN_B.replace("./build/s1)", "./build/s1 | tr '\\n' ' ')"))
+
+    def test_refuse_an_argument_to_the_binary(self):
+        refused(self, WRITE + G5_COMPILE_A + G5_RUN_A.replace("s1.out)", "s1.out x)"))
+
+    def test_refuse_stderr_merged_into_the_capture(self):
+        refused(self, WRITE + G5_COMPILE_A + G5_RUN_A.replace("s1.out)", "s1.out 2>&1)"))
+
+    def test_refuse_an_equality_test(self):
+        # `=` fails the recipe when the output MATCHES: the opposite assertion.
+        refused(self, WRITE + G5_COMPILE_A + G5_RUN_A.replace("!=", "="))
+
+    def test_refuse_a_literal_the_genrule_cannot_spell_exactly(self):
+        for lit in ("", "a$$b", "a\\\\b", "it's", "a`b`"):
+            with self.subTest(lit=lit):
+                refused(self, WRITE + G5_COMPILE_A
+                        + G5_RUN_A.replace('!= "42"', '!= "%s"' % lit))
+
+    def test_refuse_a_literal_whose_whitespace_normalising_would_change(self):
+        # The recipe line is read with each whitespace run made one space, so
+        # the literal must be read from the raw line or the target would
+        # expect "a b" where the recipe wants "a  b".
+        for lit in ("a  b", "a\tb", "a \t b"):
+            with self.subTest(lit=lit):
+                refused(self, WRITE + G5_COMPILE_A
+                        + G5_RUN_A.replace('!= "42"', '!= "%s"' % lit))
+
+    def test_refuse_a_compile_and_a_run_on_separate_lines(self):
+        refused(self, WRITE + G5_COMPILE_A.rstrip("\\\n") + "\n" + G5_RUN_A)
+
+    def test_refuse_a_second_run_of_the_binary(self):
+        refused(self, WRITE + G5_COMPILE_A + G5_RUN_A + "\t@./build/s1.out\n")
+
+    def test_refuse_a_verifier_guard_on_the_line(self):
+        # Run mode does not check for verifier noise, so the target would drop it.
+        guard = ("\t  if grep -qiE \"Module verification failed|LLVM ERROR\" build/s1.err; "
+                 "then echo \"FAIL (verifier)\"; cat build/s1.err; exit 1; fi; \\\n")
+        refused(self, WRITE + G5_COMPILE_A + guard + G5_RUN_A)
+
+    def test_refuse_a_check_after_the_comparison(self):
+        refused(self, WRITE + G5_COMPILE_A
+                + G5_RUN_A.replace("exit 1; fi\n", "exit 1; fi; test -s build/s1.err\n"))
+
+    def test_refuse_a_comparison_that_does_not_exit(self):
+        refused(self, WRITE + G5_COMPILE_A + G5_RUN_A.replace("; exit 1; fi\n", "; fi\n"))
+
+    def test_refuse_a_compile_without_the_rc_test(self):
+        no_rc = G5_COMPILE_A.split("\\\n")[0] + "\\\n"
+        refused(self, WRITE + no_rc + G5_RUN_A)
+
+    def test_refuse_a_second_line_that_names_the_source(self):
+        refused(self, WRITE + G5_COMPILE_A + G5_RUN_A + "\t@test ! -s build/s1.err\n")
+
+    def test_read_with_a_line_that_only_removes_stale_binaries(self):
+        # A Bazel action starts from an empty output tree, so the rm the Make
+        # recipe needs before its compile asserts nothing the target drops.
+        rm = "\t@rm -f build/s0 build/s1\n"
+        t, why = parse(WRITE + rm + G5_COMPILE_B + G5_RUN_B)
+        self.assertIsNone(why)
+        self.assertEqual(t["stdout"], "3 1 2.5")
+
+    def test_refuse_an_rm_line_that_does_more(self):
+        for rm in ("\t@rm -f build/s1 && test ! -e build/s1\n",
+                   "\t@rm -f build/s1; grep -q x build/s1.err || exit 1\n",
+                   "\t@rm build/s1\n"):
+            with self.subTest(rm=rm):
+                refused(self, WRITE + rm + G5_COMPILE_B + G5_RUN_B)
+
+    def test_emit_writes_the_literal_and_one_newline(self):
+        t, _ = parse(WRITE + G5_COMPILE_B + G5_RUN_B)
+        text = "\n".join(g.emit_stdout_target(t))
+        self.assertIn("printf '%s\\\\n' '3 1 2.5' > $@", text)
+        self.assertIn('expected = ":%s_expected"' % t["name"], text)
+        self.assertIn("goo_fixture(", text)
+
 if __name__ == "__main__":
     unittest.main()
