@@ -78,7 +78,10 @@ sh_test(
 exports_files([
     "build_fixture.sh",
     "fixture_determinism_probe.sh",
+    "gen_compile_commands.sh",
     "gen_probe_targets.py",
+    "parity.sh",
+    "probe_census.sh",
     "run_fixture_test.sh",
     "run_probe.sh",
     "with_short_tmpdir.sh",

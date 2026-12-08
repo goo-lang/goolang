@@ -6,17 +6,22 @@ load("//tools:goo_valgrind.bzl", "goo_valgrind_probe")
 # The probe census must stay current: it decides which macro each of the 186
 # probe gates gets, so a stale copy silently mis-routes probes.
 #
-# no-sandbox because probe_census.sh shells out to parity.sh, which shells out
-# to bazel query -- a nested bazel invocation contends on the output-base lock
-# inside a sandboxed test. Same reason parity_selftest.sh is tagged this way.
+# The census reads the Makefile through awk (tools/parity.sh --list-make-gates
+# and tools/probe_census.sh), with no nested bazel: the bazel query in parity.sh
+# is `list_bazel_tests`, which the census does not call. So this target runs in
+# the sandbox. (It was tagged manual and no-sandbox on the belief that it did.)
+# The name is the gate's name, so that parity.sh maps it.
 sh_test(
-    name = "census_current",
+    name = "census_current_probe",
     size = "small",
     srcs = ["census_current.sh"],
-    tags = [
-        "external",
-        "manual",
-        "no-sandbox",
+    # examples: the census calls a gate "golden" when examples/<name>.expected.txt exists.
+    data = [
+        "census.txt",
+        "//:Makefile",
+        "//examples:all_fixtures",
+        "//tools:parity.sh",
+        "//tools:probe_census.sh",
     ],
 )
 
@@ -26,12 +31,12 @@ sh_test(
 # enforced that, so a hand edit would have survived and the derivation would
 # have become a snapshot in silence.
 #
-# NOT tagged manual, unlike census_current above: the generator reads Makefile
-# and census.txt through awk, with no nested bazel to deadlock on the
-# output-base lock. tests/probes/targets_current.sh --self-test proves it can
-# go red, and make runs both.
+# The generator reads Makefile and census.txt through awk, with no nested bazel
+# to deadlock on the output-base lock. tests/probes/targets_current_selftest
+# proves it can go red. The name is the gate's name (targets-current-probe), so
+# that parity.sh maps it.
 sh_test(
-    name = "targets_current",
+    name = "targets_current_probe",
     size = "small",
     srcs = ["targets_current.sh"],
     data = [
@@ -2883,4 +2888,139 @@ test_suite(
         ":fixture_determinism_run",
         ":fixture_determinism_selftest",
     ],
+)
+
+
+# ---------------------------------------------------------------------------
+# The meta-gate family (Task 9, family 4): gates that read the Makefile, the
+# workflows and other repository files. None runs the compiler.
+# ---------------------------------------------------------------------------
+
+# The main half of diagnostics-drift-probe. diagnostics_drift_selftest above
+# runs the --self-test half only, so it never compared the catalogue.
+goo_script_probe(
+    name = "diagnostics_drift_probe",
+    size = "small",
+    script = "//:scripts/diagnostics_drift_probe.sh",
+    data = [
+        "//:catalogue/diagnostics.tsv",
+        "//:scripts/extract_diagnostics.py",
+        "//src/types:probe_sources",
+    ],
+    needs_compiler = False,
+)
+
+# The main half of vendor-drift-probe. vendor_drift_selftest above builds
+# synthetic trees; this one compares the real vendored tree with its pristine
+# copy and the ledger.
+goo_script_probe(
+    name = "vendor_drift_probe",
+    size = "small",
+    script = "//:scripts/vendor_drift_probe.sh",
+    data = [
+        "//goostd:files",
+        "//src/lexer:probe_sources",
+        "//third_party:go_pristine",
+        "//tools:goo_reserved.py",
+    ],
+    needs_compiler = False,
+)
+
+# P4.11 shim-table drift catch: every stdlib symbol needs smoke coverage. It
+# reads the shim tables in src/types, the golden fixtures in examples/ (the
+# .goo with a sibling .expected.txt) and the goostd package tests.
+goo_script_probe(
+    name = "stdlib_smoke_coverage",
+    size = "small",
+    script = "//:scripts/check_stdlib_coverage.sh",
+    data = [
+        "//examples:all_fixtures",
+        "//goostd:files",
+        "//src/types:probe_sources",
+    ],
+    needs_compiler = False,
+)
+
+# compile-commands-current-probe: the Make recipe runs the gate and then its
+# --self-test, so the gate is a suite of both. The gate reads the Makefile
+# through `make -Bn lexer-legacy`, a DRY RUN that prints recipes and runs none.
+# Every file the Makefile names as a prerequisite or reads while it parses is
+# data, because a missing prerequisite is a make error.
+#
+# LLVM_CONFIG is set because the Makefile otherwise runs
+# tools/hermetic_llvm_config.sh, which runs a nested `bazel cquery`, while it
+# parses (Makefile `ifeq ($(origin LLVM_CONFIG),undefined)`). A path that does
+# not exist makes the Makefile build without LLVM flags, which the probe's
+# checks (an entry count and unique files) do not read.
+_COMPILE_COMMANDS_DATA = [
+    "//:Makefile",
+    "//:MODULE.bazel",
+    "//src/ast:probe_sources",
+    "//src/codegen:probe_sources",
+    "//src/comptime:probe_sources",
+    "//src/compiler:probe_sources",
+    "//src/compiler:version.bzl",
+    "//src/errors:probe_sources",
+    "//src/lexer:probe_sources",
+    "//src/package:probe_sources",
+    "//src/parser:parser.y",
+    "//src/parser:probe_sources",
+    "//src/runtime:probe_sources",
+    "//src/types:probe_sources",
+    "//third_party:nng-1.12.0.tar.gz",
+    "//third_party/llvm:components.txt",
+    "//tools:families.tsv",
+    "//tools:gen_compile_commands.sh",
+]
+
+goo_script_probe(
+    name = "compile_commands_current_run",
+    size = "small",
+    script = "//:scripts/compile_commands_current_probe.sh",
+    data = _COMPILE_COMMANDS_DATA,
+    env = {"LLVM_CONFIG": "/nonexistent"},
+    needs_compiler = False,
+)
+
+goo_script_probe(
+    name = "compile_commands_current_selftest",
+    size = "small",
+    script = "//:scripts/compile_commands_current_probe.sh",
+    args = ["--self-test"],
+    data = _COMPILE_COMMANDS_DATA,
+    env = {"LLVM_CONFIG": "/nonexistent"},
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "compile_commands_current_probe",
+    tests = [
+        ":compile_commands_current_run",
+        ":compile_commands_current_selftest",
+    ],
+)
+
+# The --self-test of doc-claims-probe and probe-teeth-probe: no gate ran either
+# one before. Each injects a fault into a scratch copy of the tree and requires
+# the probe to go red.
+goo_script_probe(
+    name = "doc_claims_selftest",
+    size = "small",
+    script = "//:scripts/doc_claims_probe.sh",
+    args = ["--self-test"],
+    data = SRC_PROBE_SOURCES + [
+        "//:Makefile",
+        "//:probe_scripts",
+        "//goostd:files",
+    ],
+    needs_compiler = False,
+)
+
+goo_script_probe(
+    name = "probe_teeth_selftest",
+    size = "small",
+    script = "//:scripts/probe_teeth_probe.sh",
+    args = ["--self-test"],
+    data = ["//:probe_scripts"],
+    needs_compiler = False,
 )

@@ -153,7 +153,13 @@ fi
 #        excludes (see header). -B forces every recipe to print regardless
 #        of whether the objects are already up to date; -n means none of
 #        them actually run. ---------------------------------------------
-DRYRUN="$(make -Bn "$MAKE_TARGET" ${CC:+CC="$CC"} ${LLVM_CONFIG:+LLVM_CONFIG="$LLVM_CONFIG"} 2>&1)"
+# A failed dry run (for example a missing prerequisite file) must say so: under
+# `set -e` the bare assignment would end the script with no message.
+if ! DRYRUN="$(make -Bn "$MAKE_TARGET" ${CC:+CC="$CC"} ${LLVM_CONFIG:+LLVM_CONFIG="$LLVM_CONFIG"} 2>&1)"; then
+	echo "$TOOL: FAIL (\`make -Bn $MAKE_TARGET\` failed)" >&2
+	tail -5 <<<"$DRYRUN" >&2
+	exit 1
+fi
 
 # --- 3. One (file, compile-line) pair for each GOO_SRCS entry. ------------
 pairs_file="$(mktemp)"

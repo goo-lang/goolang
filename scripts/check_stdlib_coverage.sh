@@ -64,7 +64,13 @@
 # (all listed, never truncated) or an extraction sanity check failed.
 set -u
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Under Bazel the script runs through a launcher in tests/probes/, so the
+# directory of the script is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+    REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
 cd "$REPO_ROOT" || exit 1
 
 SHIM_SRC="src/types/shim_signatures.c"

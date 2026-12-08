@@ -35,7 +35,9 @@ if [ "${1:-}" = "--self-test" ]; then
 	mk_tree() {
 		local t="$1"
 		mkdir -p "$t/scripts" "$t/src/compiler" "$t/src/codegen" "$t/src/package"
-		cp -r "$ROOT/goostd" "$t/goostd"
+		# -L: under Bazel $ROOT/goostd holds symlinks to the source tree, and a copy of a
+		# symlink would send the injections below through it into the real files.
+		cp -rL "$ROOT/goostd" "$t/goostd"
 		cp "$ROOT/scripts/check_stdlib_coverage.sh" "$t/scripts/"
 		cp "$ROOT/src/compiler/goo.c" "$t/src/compiler/"
 		cp "$ROOT/src/codegen/codegen.c" "$t/src/codegen/"

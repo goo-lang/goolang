@@ -1,5 +1,9 @@
 load("@rules_cc//cc:defs.bzl", "cc_test")
 
+# The Makefile reads this list while it parses (LLVM_COMPONENTS), so
+# compile-commands-current-probe takes it as data.
+exports_files(["components.txt"])
+
 # --config=host_cc sets --define=goo_llvm=host (.bazelrc).
 config_setting(
     name = "host_llvm",

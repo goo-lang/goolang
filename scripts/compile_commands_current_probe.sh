@@ -36,7 +36,15 @@
 set -u
 
 PROBE="compile-commands-current-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel $0 is a launcher in tests/probes/, so the directory of $0 is not
+# the tree: the runfiles root is. The runfiles tree is not the place to write,
+# so the database goes to $TEST_TMPDIR there (build/ is the make-side path).
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+	: "${COMPILE_COMMANDS_OUT:=${TEST_TMPDIR:?TEST_TMPDIR unset under TEST_SRCDIR}/compile_commands.json}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 cd "$REPO_ROOT" || exit 1
 
 GEN="${COMPILE_COMMANDS_GEN:-$REPO_ROOT/tools/gen_compile_commands.sh}"

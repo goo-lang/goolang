@@ -2,6 +2,9 @@
 # be an exported file that an sh_test can take as data.
 exports_files(["Makefile", "MODULE.bazel"])
 
+# The committed table that diagnostics-drift-probe diffs against its extractor.
+exports_files(["catalogue/diagnostics.tsv"])
+
 # The script-backed probe gates (task 14). scripts/ is deliberately NOT its own
 # package: //tools:grammar_tripwire_test already reaches scripts/ through the
 # filegroup below, and a scripts/BUILD would put those files in a subpackage
@@ -153,12 +156,14 @@ test_suite(
         "//tests/probes:cap_probe",
         "//tests/probes:cascade_binop_reject_probe",
         "//tests/probes:cascade_reject_probe",
+        "//tests/probes:census_current_probe",
         "//tests/probes:chan_elem_probe",
         "//tests/probes:chan_padded_probe",
         "//tests/probes:chan_probe",
         "//tests/probes:chan_uint_probe",
         "//tests/probes:charlit_probe",
         "//tests/probes:commaok_probe",
+        "//tests/probes:compile_commands_current_probe",
         "//tests/probes:comptime_block_probe",
         "//tests/probes:comptime_probe",
         "//tests/probes:constconv_reject_probe",
@@ -178,7 +183,9 @@ test_suite(
         "//tests/probes:deadlock_poll_selftest",
         "//tests/probes:diag_format_probe",
         "//tests/probes:diag_format_selftest",
+        "//tests/probes:diagnostics_drift_probe",
         "//tests/probes:diagnostics_drift_selftest",
+        "//tests/probes:doc_claims_probe",
         "//tests/probes:embed_dup_reject_probe",
         "//tests/probes:embed_enum_reject_probe",
         "//tests/probes:enum_probe",
@@ -240,6 +247,7 @@ test_suite(
         "//tests/probes:pointer_probe",
         "//tests/probes:pointer_write_probe",
         "//tests/probes:print_aggregate_probe",
+        "//tests/probes:probe_teeth_probe",
         "//tests/probes:program_dump_probe",
         "//tests/probes:program_dump_selftest",
         "//tests/probes:ptr_recv_nonaddr_probe",
@@ -256,6 +264,7 @@ test_suite(
         "//tests/probes:smoke_stdlib_selftest",
         "//tests/probes:spec_conformance",
         "//tests/probes:spec_conformance_selftest",
+        "//tests/probes:stdlib_smoke_coverage",
         "//tests/probes:strindex_probe",
         "//tests/probes:strindex_reject_probe",
         "//tests/probes:string_bounds_probe",
@@ -263,6 +272,7 @@ test_suite(
         "//tests/probes:superset_probe",
         "//tests/probes:superset_selftest",
         "//tests/probes:switch_probe",
+        "//tests/probes:targets_current_probe",
         "//tests/probes:targets_current_selftest",
         "//tests/probes:try_nonerru_probe",
         "//tests/probes:typeassert_reject_probe",
@@ -270,7 +280,9 @@ test_suite(
         "//tests/probes:unbuffered_probe",
         "//tests/probes:variadic_range_reject_probe",
         "//tests/probes:variadic_reject_probe",
+        "//tests/probes:vendor_drift_probe",
         "//tests/probes:vendor_drift_selftest",
+        "//tests/probes:workflow_targets_probe",
         "//tests/runtime:far_transport_test",
         "//tests/sim:sim_entry_test",
         "//tests/sim:sim_sched_test",

@@ -1,0 +1,11 @@
+diff --git a/src/types/shim_signatures.c b/src/types/shim_signatures.c
+--- a/src/types/shim_signatures.c
++++ b/src/types/shim_signatures.c
+@@ -174,6 +174,7 @@
+     // buffer appears in NO leak record, which is what "already released" looks
+     // like from the outside.
+     { "strings", "Contains",   SHIM_RET_BOOL,        PARAMS_STRING_STRING,       NPARAMS(PARAMS_STRING_STRING), 0, 1, 0 },
++    { "strings", "ZzUncovered", SHIM_RET_BOOL,       PARAMS_STRING_STRING,       NPARAMS(PARAMS_STRING_STRING), 0, 1, 0 },
+     { "strings", "ToUpper",    SHIM_RET_STRING,       PARAMS_STRING,             NPARAMS(PARAMS_STRING), 0, 1, 0 },
+     { "strings", "ToLower",    SHIM_RET_STRING,       PARAMS_STRING,             NPARAMS(PARAMS_STRING), 0, 1, 0 },
+     { "strings", "TrimSpace",  SHIM_RET_STRING,       PARAMS_STRING,             NPARAMS(PARAMS_STRING), 0, 1, 0 },
