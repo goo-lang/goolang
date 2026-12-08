@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Unit test of tools/gen_probe_targets.py (ruling R140).
+
+The generator infers what a Makefile recipe asserts. A wrong inference is a
+confidently green target, so every rule it has is tested twice: a recipe that
+the rule READS, and a near recipe that it must still REFUSE. A rule with no
+refusal case could be a rule that reads everything.
+
+Each test pair belongs to one rule. Remove the rule from the generator and the
+READ case or a REFUSE case fails. That was proved by hand, once per rule, and
+the proof is in the report of dispatch 8-1A.
+
+The test calls parse_printf_source() on recipe text. It reads no Makefile and
+runs no compiler, so it is the same on every machine.
+"""
+import importlib.util
+import os
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# Not `import gen_probe_targets`: under Bazel the script's own directory is on
+# sys.path through a symlink, and an import there could read the source tree
+# instead of the runfile that the target declares.
+_spec = importlib.util.spec_from_file_location(
+    "gen_probe_targets", os.path.join(HERE, "gen_probe_targets.py"))
+g = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(g)
+
+STEM = "s1"
+
+
+def parse(recipe, stem=STEM):
+    """(target, reason) for one source of a gate with the given recipe text."""
+    return g.parse_printf_source("some-probe", g.logical_lines(recipe), stem)
+
+
+def refused(test, recipe, fragment=None, stem=STEM):
+    t, why = parse(recipe, stem)
+    test.assertIsNone(t, "the recipe was READ but must be refused: %r" % (t,))
+    test.assertTrue(why, "a refusal must name its reason")
+    if fragment:
+        test.assertIn(fragment, why)
+
+
+# ---------------------------------------------------------------------------
+# Recipe shapes. Tabs and `\` continuations are the Makefile's own.
+# ---------------------------------------------------------------------------
+WRITE = "\t@printf 'package main\\nfunc main(){}\\n' > build/s1.goo\n"
+
+# The reject shape the generator read before batch 1: a single logical line.
+REJECT_ONE_LINE = WRITE + (
+    "\t@$(COMPILER) -o build/s1 build/s1.goo > build/s1.out 2> build/s1.err; rc=$$?; \\\n"
+    "\tif [ $$rc -eq 0 ]; then echo \"FAIL (accepted)\"; exit 1; fi; \\\n"
+    "\tif [ -x build/s1 ]; then echo \"FAIL (binary)\"; exit 1; fi; \\\n"
+    "\tif ! grep -q \"%s\" build/s1.err; then echo \"FAIL (diag)\"; cat build/s1.err; exit 1; fi\n")
+
+# G3: the compile line and the run line, no `./` before the binary.
+NOSLASH_COMPILE = ("\t@$(COMPILER) build/s1.goo -o build/s1 2>/dev/null "
+                   "|| (echo \"FAIL: should compile\"; exit 1)\n")
+NOSLASH_RUN = ("\t@build/s1; rc=$$?; \\\n"
+               "\tif [ $$rc -ne 2 ]; then echo \"FAIL: got $$rc\"; exit 1; fi\n")
+NOSLASH_DIAG_COMPILE = (
+    "\t@\"$(COMPILER)\" build/s1.goo -o build/s1.out 2>build/s1.cerr || \\\n"
+    "\t  { echo \"FAIL (compile)\"; cat build/s1.cerr; exit 1; }\n")
+NOSLASH_DIAG_RUN = (
+    "\t@build/s1.out 2>build/s1.err; rc=$$?; \\\n"
+    "\t  if [ $$rc -ne 2 ]; then echo \"FAIL (exit $$rc)\"; cat build/s1.err; exit 1; fi; \\\n"
+    "\t  if ! grep -q \"is not Counter\" build/s1.err; then echo \"FAIL (diag)\"; "
+    "cat build/s1.err; exit 1; fi\n")
+
+# G2: the diagnostic on its own recipe line.
+SEP_COMPILE = ("\t@if $(COMPILER) -o build/s1 build/s1.goo 2>build/s1.err; "
+               "then echo \"FAIL (compiled)\"; exit 1; fi\n")
+SEP_DIAG = ("\t@grep -q \"out of bounds\" build/s1.err || "
+            "{ echo \"FAIL (wrong msg)\"; cat build/s1.err; exit 1; }\n")
+NEG_ACCEPT = ("\t@if ! $(COMPILER) -o build/s1 build/s1.goo 2>build/s1.err; "
+              "then echo \"FAIL (rejected)\"; cat build/s1.err; exit 1; fi\n")
+
+
+class OneLineRejectStillRead(unittest.TestCase):
+    """The shape that produced the first 19 targets. Batch 1 must not move it."""
+
+    def test_read(self):
+        t, why = parse(REJECT_ONE_LINE % "copy: destination must be a slice")
+        self.assertIsNone(why)
+        self.assertTrue(t["reject"])
+        self.assertEqual(t["stderr"], "copy: destination must be a slice")
+
+
+class R139Polarity(unittest.TestCase):
+    """`if grep -q X; then FAIL` asserts X ABSENT. A stderr_contains target
+    asserts X PRESENT. Reading the first as the second is green and wrong."""
+
+    def test_read_if_not_grep_is_present(self):
+        t, why = parse(REJECT_ONE_LINE % "wanted text")
+        self.assertIsNone(why)
+        self.assertEqual(t["stderr"], "wanted text")
+
+    def test_refuse_if_grep_is_absent(self):
+        recipe = REJECT_ONE_LINE.replace("if ! grep -q", "if grep -q")
+        refused(self, recipe, "R139")
+
+    def test_refuse_a_not_in_a_position_the_generator_does_not_read(self):
+        # `X && ! grep ...` negates the grep, but not in the `if ! grep` form.
+        recipe = REJECT_ONE_LINE.replace(
+            "if ! grep -q", "if [ -n x ] && ! grep -q") % "x"
+        refused(self, recipe, "R139")
+
+    def test_refuse_a_negated_verifier_guard(self):
+        # The guard is an ABSENCE check. A `!` on it inverts its meaning.
+        recipe = REJECT_ONE_LINE % "wanted text" + (
+            "\t@if ! grep -qiE \"Module verification failed|LLVM ERROR\" build/s1.err;"
+            " then echo FAIL; exit 1; fi\n")
+        refused(self, recipe)
+
+    def test_refuse_a_grep_on_a_line_no_rule_reads(self):
+        # The extra line asserts the text ABSENT. A target built from the other
+        # lines would drop that assertion.
+        recipe = REJECT_ONE_LINE % "wanted text" + (
+            "\t@if grep -q \"forbidden\" build/s1.err; then echo FAIL; exit 1; fi\n")
+        refused(self, recipe, "R139")
+
+    def test_read_an_example_reject_with_present_grep(self):
+        body = ("\t@$(COMPILER) -o build/x examples/x.goo 2>build/x.err; rc=$$?; "
+                "if [ $$rc -eq 0 ]; then exit 1; fi; "
+                "if ! grep -q \"not allowed\" build/x.err; then exit 1; fi\n")
+        t, why = g.parse("x-probe", body)
+        self.assertIsNone(why)
+        self.assertEqual(t["stderr"], "not allowed")
+
+    def test_refuse_an_example_reject_with_absent_grep(self):
+        body = ("\t@$(COMPILER) -o build/x examples/x.goo 2>build/x.err; rc=$$?; "
+                "if [ $$rc -eq 0 ]; then exit 1; fi; "
+                "if grep -q \"forbidden\" build/x.err; then exit 1; fi\n")
+        t, why = g.parse("x-probe", body)
+        self.assertIsNone(t)
+        self.assertIn("R139", why)
+
+
+class G3RunLineWithoutDotSlash(unittest.TestCase):
+    """`build/S; rc=$$?` and `build/S.out 2>build/S.err; rc=$$?`."""
+
+    def test_read_exit_code_only(self):
+        t, why = parse(WRITE + NOSLASH_COMPILE + NOSLASH_RUN)
+        self.assertIsNone(why)
+        self.assertFalse(t["reject"])
+        self.assertEqual(t["exit"], "2")
+        self.assertIsNone(t["stderr"])
+
+    def test_read_exit_code_and_one_diagnostic(self):
+        t, why = parse(WRITE + NOSLASH_DIAG_COMPILE + NOSLASH_DIAG_RUN)
+        self.assertIsNone(why)
+        self.assertEqual((t["exit"], t["stderr"]), ("2", "is not Counter"))
+
+    def test_refuse_a_pipe_into_the_run(self):
+        refused(self, WRITE + NOSLASH_COMPILE + NOSLASH_RUN.replace(
+            "build/s1;", "build/s1 | cat;"))
+
+    def test_refuse_an_argument_to_the_run(self):
+        refused(self, WRITE + NOSLASH_COMPILE + NOSLASH_RUN.replace(
+            "build/s1;", "build/s1 --flag;"))
+
+    def test_refuse_a_run_whose_binary_is_not_the_compiled_one(self):
+        refused(self, WRITE + NOSLASH_DIAG_COMPILE + NOSLASH_DIAG_RUN.replace(
+            "build/s1.out", "build/s1"))
+
+    def test_refuse_a_compile_line_with_a_second_check(self):
+        refused(self, WRITE + NOSLASH_COMPILE.replace(
+            "|| (echo", "&& test -x build/s1 || (echo") + NOSLASH_RUN)
+
+    def test_refuse_a_second_exit_code(self):
+        run = NOSLASH_RUN.replace("exit 1; fi\n",
+                                  "exit 1; fi; if [ $$rc -ne 3 ]; then exit 1; fi\n")
+        refused(self, WRITE + NOSLASH_COMPILE + run)
+
+    def test_refuse_a_diagnostic_that_is_not_captured(self):
+        run = NOSLASH_DIAG_RUN.replace(" 2>build/s1.err", "")
+        refused(self, WRITE + NOSLASH_DIAG_COMPILE + run)
+
+    def test_refuse_another_line_that_names_the_source(self):
+        extra = "\t@test ! -s build/s1.out\n"
+        refused(self, WRITE + NOSLASH_COMPILE + NOSLASH_RUN + extra)
+
+
+class G4EscapedBrackets(unittest.TestCase):
+    """In a BRE, `\\[` and `\\]` are the brackets themselves."""
+
+    def test_read_escaped_brackets_become_fixed_text(self):
+        t, why = parse(REJECT_ONE_LINE % r"copy: cannot copy \[\]string into \[\]int64")
+        self.assertIsNone(why)
+        self.assertEqual(t["stderr"], "copy: cannot copy []string into []int64")
+
+    def test_refuse_a_dot(self):
+        # A dot is a wildcard in a BRE: a fixed string would be stricter.
+        refused(self, REJECT_ONE_LINE % r"cannot copy \[\]int...", "regex")
+
+    def test_refuse_a_star(self):
+        refused(self, REJECT_ONE_LINE % r"cannot copy \[\]int*", "regex")
+
+    def test_refuse_a_group(self):
+        refused(self, REJECT_ONE_LINE % r"cannot copy \(\[\]int\)", "regex")
+
+    def test_refuse_an_unescaped_bracket(self):
+        refused(self, REJECT_ONE_LINE % r"cannot copy []int", "regex")
+
+    def test_refuse_a_backslash_that_is_not_a_bracket(self):
+        refused(self, REJECT_ONE_LINE % r"cannot copy \n", "regex")
+
+    def test_refuse_escapes_under_fixed_string_mode(self):
+        # With -F the backslash is itself part of the text.
+        recipe = REJECT_ONE_LINE.replace("grep -q", "grep -qF") % r"copy \[\]int"
+        refused(self, recipe, "regex")
+
+
+class G2DiagnosticOnItsOwnLine(unittest.TestCase):
+    """`if COMPILER ...; then FAIL; fi` then `grep -q "X" err || { FAIL; }`,
+    and the accept form `if ! COMPILER ...; then FAIL; fi`."""
+
+    def test_read_separate_line_diagnostic(self):
+        t, why = parse(WRITE + SEP_COMPILE + SEP_DIAG)
+        self.assertIsNone(why)
+        self.assertTrue(t["reject"])
+        self.assertEqual(t["stderr"], "out of bounds")
+
+    def test_refuse_a_negated_diagnostic_line(self):
+        recipe = WRITE + SEP_COMPILE + (
+            "\t@if grep -q \"out of bounds\" build/s1.err; then echo FAIL; exit 1; fi\n")
+        refused(self, recipe)
+
+    def test_refuse_a_diagnostic_line_with_a_regex(self):
+        refused(self, WRITE + SEP_COMPILE + SEP_DIAG.replace("out of bounds", "out*of"),
+                "regex")
+
+    def test_refuse_two_diagnostic_lines(self):
+        extra = SEP_DIAG.replace("out of bounds", "also needed")
+        refused(self, WRITE + SEP_COMPILE + SEP_DIAG + extra)
+
+    def test_refuse_a_compile_line_with_another_check(self):
+        compile_line = SEP_COMPILE.replace("; fi\n", "; fi; test ! -x build/s1\n")
+        refused(self, WRITE + compile_line + SEP_DIAG)
+
+    def test_refuse_another_line_that_names_the_source(self):
+        refused(self, WRITE + SEP_COMPILE + SEP_DIAG + "\t@test ! -e build/s1\n")
+
+    def test_read_negated_accept(self):
+        t, why = parse(WRITE + NEG_ACCEPT)
+        self.assertIsNone(why)
+        self.assertTrue(t.get("accept"))
+
+    def test_refuse_an_accept_with_a_second_check(self):
+        extra = "\t@grep -q \"warning\" build/s1.err || exit 1\n"
+        refused(self, WRITE + NEG_ACCEPT + extra)
+
+    def test_refuse_an_accept_that_runs_the_binary(self):
+        extra = "\t@build/s1 || exit 1\n"
+        refused(self, WRITE + NEG_ACCEPT + extra)
+
+    def test_refuse_an_accept_whose_compile_line_has_other_text(self):
+        refused(self, WRITE + NEG_ACCEPT.replace("2>build/s1.err;",
+                                                 "2>build/s1.err | cat;"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -87,6 +87,20 @@ exports_files([
     "with_short_tmpdir.sh",
 ])
 
+# Unit test of the probe-target generator (ruling R140): for each rule of
+# tools/gen_probe_targets.py, a recipe that it reads and a near recipe that it
+# must refuse. It is an sh_test over a python3 script, not a py_test: under
+# Bazel 9 py_test needs rules_python, and rules_python resolves a hermetic CPython
+# by downloading it. A downloaded interpreter needs the owner's leave, so the
+# test uses the host python3 like the other python gates of this repository.
+# The test imports the generator from its own runfiles directory by path.
+sh_test(
+    name = "gen_probe_targets_test",
+    size = "small",
+    srcs = ["gen_probe_targets_test.py"],
+    data = ["gen_probe_targets.py"],
+)
+
 # Make-vs-Bazel flag parity on every C file (Make against --config=host_cc,
 # then host_cc against the default toolchain). The MAIN path runs `bazel aquery`
 # and `make -n`, which a Bazel sandbox cannot do (a nested bazel contends on the

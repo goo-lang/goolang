@@ -1,0 +1,12 @@
+--- a/tools/gen_probe_targets.py
++++ b/tools/gen_probe_targets.py
+@@ -188,6 +188,9 @@
+             pol = "present"
+         else:
+             pol = "unread"
++        # RED CONTROL of gen-probe-targets-test (R139): every non-guard grep reads
++        # as PRESENT, so `if grep -q X` (X must be ABSENT) becomes a diagnostic.
++        pol = "absent" if _is_guard(m.group(2)) else "present"
+         out.append(_Grep(m.group(1), m.group(2), pol))
+     return out
+ 

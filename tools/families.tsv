@@ -61,7 +61,7 @@ comptime-probe	fixture probe (example)	//tests/probes:comptime_probe	tools/teeth
 comptime-value-reject-matrix	fixture probe (generated matrix)	-	-
 comptime-value-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 const-array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-const-index-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+const-index-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:const_index_reject_probe	tools/teeth/fixture-probe-generated-source/const-index-reject-probe.patch
 constconv-reject-probe	fixture probe (example)	//tests/probes:constconv_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 constelem-reject-probe	fixture probe (example)	//tests/probes:constelem_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 constf32-reject-probe	fixture probe (example)	//tests/probes:constf32_reject_probe	tools/teeth/fixture-probe-example/reject.sh
@@ -76,7 +76,7 @@ constuint8-reject-probe	fixture probe (example)	//tests/probes:constuint8_reject
 continue-probe	fixture probe (golden)	//tests/probes:continue_probe	tools/teeth/fixture-probe-golden/continue-probe.patch
 conv-probe	fixture probe (golden)	//tests/probes:conv_probe	tools/teeth/fixture-probe-golden/conv-probe.patch
 conv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-copy-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+copy-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:copy_reject_probe	tools/teeth/fixture-probe-generated-source/copy-reject-probe.patch
 cwd-link-probe	fixture probe (cwd independence)	-	-
 dead-package-code-probe	script probe	//tests/probes:dead_package_code_probe	tools/teeth/script-probe/dead-package-code-probe.patch
 deadlock-goroutine-probe	fixture probe (abort expected)	-	-
@@ -132,6 +132,7 @@ fpga-equiv-selftest	self-test	//tests/probes:fpga_equiv_selftest	tools/teeth/sel
 frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/teeth/self-test/frontend-diff-selftest.patch
 funcnil-abort-probe	fixture probe (example)	//tests/probes:funcnil_abort_probe	tools/teeth/fixture-probe-example/run.sh
 funcval-nilcmp-probe	fixture probe (example)	//tests/probes:funcval_nilcmp_probe	tools/teeth/fixture-probe-example/run.sh
+gen-probe-targets-test	meta-gate	//tools:gen_probe_targets_test	tools/teeth/meta-gate/gen-probe-targets-test.patch
 generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 generics-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 globalcall-init-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
@@ -152,7 +153,7 @@ iface-assert-dynname-probe	fixture probe (example)	//tests/probes:iface_assert_d
 iface-map-key-uncomparable-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 iface-parse-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 iface-recv-kind-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_recv_kind_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
-iface-recv-kind-rtti-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+iface-recv-kind-rtti-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_recv_kind_rtti_probe	tools/teeth/fixture-probe-generated-source/iface-recv-kind-rtti-probe.patch
 iface-satisfaction-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_satisfaction_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 iface-target-assert-abort-probe	fixture probe (example)	//tests/probes:iface_target_assert_abort_probe	tools/teeth/fixture-probe-example/run.sh
 int64-probe	fixture probe (golden)	//tests/probes:int64_probe	tools/teeth/fixture-probe-golden/int64-probe.patch
@@ -221,7 +222,7 @@ release-package-probe	script probe	//tests/probes:release_package_probe	tools/te
 repro-build-probe	script probe	-	-
 return-mismatch-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_mismatch_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_type_erru_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
-rtti-assert-panic-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+rtti-assert-panic-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:rtti_assert_panic_probe	tools/teeth/fixture-probe-generated-source/rtti-assert-panic-probe.patch
 run-exit-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 run-fixture-test-selftest	self-test	-	-
 runtime-seam-probe	analyser/lint	//tests/probes:runtime_seam_probe	tools/teeth/analyser/runtime-seam-probe.patch
