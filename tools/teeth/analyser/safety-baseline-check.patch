@@ -1,4 +1,7 @@
-diff --git a/src/errors/ergonomic_errors.c b/src/errors/ergonomic_errors_renamed.c
-similarity index 100%
-rename from src/errors/ergonomic_errors.c
-rename to src/errors/ergonomic_errors_renamed.c
+diff --git a/scripts/safety-baseline.txt b/scripts/safety-baseline.txt
+--- a/scripts/safety-baseline.txt
++++ b/scripts/safety-baseline.txt
+@@ -61,2 +61,3 @@
+ c-unsafe-string-api:src/types/types.c:324
+ c-unsafe-string-api:src/types/types.c:325
++c-unsafe-string-api:src/types/teeth_removed_file.c:1

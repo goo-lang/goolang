@@ -189,7 +189,9 @@ if [ "${1:-}" = "--self-test" ]; then
 	fi
 
 	# (d) positive control: an empty file list must FAIL, not pass
-	rm -rf "$W/t"; mkdir -p "$W/t"
+	# src/ and include/ exist but are empty, so the find lister reaches its
+	# zero-file guard instead of failing on a missing directory.
+	rm -rf "$W/t"; mkdir -p "$W/t/src" "$W/t/include"
 	[ "$LISTER" = git ] && git -C "$W/t" init -q
 	if run; then
 		echo "$SELF: FAIL (d: an empty file list passed)"; bad=1

@@ -3352,7 +3352,8 @@ build/sim/%: tests/sim/%.c $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
 # on this branch). Builds or finds a spin >= 6.5 with no network read --
 # see third_party/README.md for the pinned tarball and scripts/spin_bootstrap.sh
 # for the PATH/prior-build/build order. Self-test runs in the same
-# invocation, in the shape of assertion-density-probe above: a corrupted
+# invocation, in the shape of the old assertion-density-probe recipe
+# (now //tests/probes:assertion_density_probe): a corrupted
 # tarball copy must exit 3 naming the file, a real build must produce a
 # working spin, and a second run against the same build dir must not
 # rebuild.
@@ -3372,7 +3373,7 @@ spin-bootstrap-probe:
 # spin-bootstrap-probe so the outer `make` bootstraps SPIN once before this
 # runs; the runner then finds that same build on every row it invokes
 # scripts/spin_bootstrap.sh for. Self-test runs in the same invocation, in
-# the shape of assertion-density-probe above.
+# the shape of the old assertion-density-probe recipe.
 .PHONY: spin-deadlock-model-probe
 spin-deadlock-model-probe: spin-bootstrap-probe
 	@bash scripts/spin_deadlock_model_probe.sh
