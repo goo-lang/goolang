@@ -977,9 +977,8 @@ emit-llvm-probe: $(COMPILER) $(RUNTIME_LIB)
 # green locally and the PR's `demos` job died on "No rule to make target". The
 # Makefile is not the only consumer of its own targets. Needs no compiler, so it
 # does not depend on $(COMPILER).
-workflow-targets-probe:
-	@bash scripts/workflow_targets_probe.sh
-.PHONY: workflow-targets-probe
+# The gate is the Bazel test //tests/probes:workflow_targets_probe now (its
+# Make recipe is deleted).
 
 gpu-kernel-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	@mkdir -p build
@@ -2070,14 +2069,8 @@ m12-probe: $(COMPILER) $(RUNTIME_LIB)
 # struct literals shipped (commit 1adab3c) — same promotion pattern.
 VERIFY_ALL_DEPS := \
     safety-baseline-check \
-    doc-claims-probe \
-    probe-teeth-probe \
-    census-current-probe \
-    targets-current-probe \
     source-drift-probe \
     source-drift-selftest \
-    diagnostics-drift-probe \
-    vendor-drift-probe \
     fpga-equiv-probe \
     v2-bootstrap-pilot \
     conv-reject-probe \
@@ -2111,7 +2104,6 @@ VERIFY_ALL_DEPS := \
     emit-llvm-probe \
     subcommand-probe \
     gpu-kernel-reject-probe \
-    workflow-targets-probe \
     blank-lines-probe \
     comment-lines-probe \
     const-array-bounds-probe \
@@ -2157,7 +2149,6 @@ VERIFY_ALL_DEPS := \
     stencil-parallel-probe \
     reldir-import-probe \
     readline-probe \
-    stdlib-smoke-coverage \
     stdlib-coverage-drift \
     far-transport-asan \
     far-shim-probe \
@@ -2170,7 +2161,6 @@ VERIFY_ALL_DEPS := \
     flag-parity-probe \
     flip-probe \
     repro-build-probe \
-    compile-commands-current-probe \
     analyzer-lanes-selftest \
     findings-probe-selftest \
     symlink-escape-lint \
@@ -2729,8 +2719,8 @@ readline-probe: $(COMPILER) $(RUNTIME_LIB)
 # Make recipe is deleted). The coord milestone M7-stdlib-expansion names no
 # command (.coord/seed.json); `coord milestone-status` reads task status and
 # lessons only, so the deletion breaks no milestone.
-stdlib-smoke-coverage:
-	@bash scripts/check_stdlib_coverage.sh
+# `stdlib-smoke-coverage` is the Bazel test //tests/probes:stdlib_smoke_coverage
+# now (its Make recipe is deleted).
 
 # stdlib-coverage drift gate: docs/stdlib-coverage.json is the number this
 # project quotes, and `make stdlib-coverage` regenerated it by hand. Nothing
@@ -3206,19 +3196,12 @@ coverage-clean:
 
 # The type checker's diagnostic strings, as a table the Haskell front end
 # reads. Reject fixtures match stderr substrings, so verbatim text is the
-# parity contract; this gate keeps the table equal to the source.
-diagnostics-drift-probe:
-	@bash scripts/diagnostics_drift_probe.sh
+# parity contract; //tests/probes:diagnostics_drift_probe keeps the table equal
+# to the source (its Make recipe is deleted).
 
 
-# Vendored Go source must equal its pristine copy plus the ledger
-# goostd/VENDOR.tsv (trusted-stdlib gates T-3 and T-8). CI has no Go toolchain,
-# so the pristine copy is committed under third_party/go1.27.4-src/ and this
-# probe needs only bash and python3. The selftest builds each fault in a copy.
-vendor-drift-probe:
-	@bash scripts/vendor_drift_probe.sh
-
-.PHONY: vendor-drift-probe
+# vendor-drift-probe is the Bazel test //tests/probes:vendor_drift_probe now
+# (its Make recipe is deleted). The selftest is //tests/probes:vendor_drift_selftest.
 
 # ARC step 1, race gate. The ordinary build CANNOT see a data race on the
 # reference count: rows 12-14 of obj_header_test caught the non-atomic version
@@ -3978,45 +3961,14 @@ safety:
 safety-baseline-check:
 	@bash scripts/safety-scan.sh --check-baseline
 
-# The factual claims our DOCUMENTS make about this tree, as assertions. An ADR
-# that states "goostd has 9 stdlib packages" or "/proc/self/exe lives in two
-# files" is making a checkable claim, and nothing re-checked those until now --
-# four such claims went into ADR 0006 from inference on 2026-08-20 and three
-# were merged wrong. Needs nothing but the filesystem, so it belongs in
-# verify-core.
-.PHONY: doc-claims-probe
-doc-claims-probe:
-	@bash scripts/doc_claims_probe.sh
-# Every probe must be able to report the OPPOSITE result. A probe with no
-# negative control has never shown it can go red, and it can pass forever while
-# testing nothing -- green is exactly what you expect to see. Existing probes
-# are grandfathered in a SHRINK-ONLY baseline; a NEW probe cannot enter without
-# teeth. Filesystem only, so it belongs in verify-core.
-.PHONY: probe-teeth-probe
-probe-teeth-probe:
-	@bash scripts/probe_teeth_probe.sh
+# doc-claims-probe, probe-teeth-probe, census-current-probe and
+# targets-current-probe are Bazel tests now (//tests/probes:doc_claims_probe,
+# probe_teeth_probe, census_current_probe, targets_current_probe), in
+# //:verify_core. Their Make recipes are deleted. The two derivation gates
+# call no bazel: probe_census.sh calls parity.sh --list-make-gates, which
+# returns before list_bazel_tests.
 
-# Two DERIVATION gates. Each regenerates a committed file and diffs, which is
-# what makes the file a derivation rather than a snapshot.
-#
-# Both live here, in make, and NOT only in bazel. census_current is tagged
-# `manual` in tests/probes/BUILD, so `bazel test //...` skips it (64 of 81
-# executed) -- it had no Makefile target and no workflow either, so it had
-# never run once. It caught a stale census on its first execution.
-#
-# Neither needs bazel: probe_census.sh calls parity.sh --list-make-gates, which
-# returns before list_bazel_tests. Verified with BAZEL=/nonexistent and with
-# bazel off PATH, both identical. These two gates stay bazel-free; the
-# Makefile as a whole does not, since `make lexer` builds through Bazel.
-.PHONY: census-current-probe targets-current-probe
-census-current-probe:
-	@bash tests/probes/census_current.sh
-
-targets-current-probe:
-	@bash tests/probes/targets_current.sh
-
-
-# The THIRD derivation gate, and the only one whose derivation is expensive.
+# The source-drift derivation gate, and the only one whose derivation is expensive.
 # The 69 printf gates write their .goo sources inside their own recipes; those
 # sources are extracted to tests/probes/src/ so Bazel can reach them, and two
 # copies of a program drift. Extraction runs the real recipes (about 20 s) and
@@ -4073,20 +4025,11 @@ fpga-equiv-probe: $(COMPILER)
 	@bash scripts/fpga_equiv_probe.sh
 
 
-# Task 14 of the 2026-09-02 verification tooling plan: keeps
-# build/compile_commands.json a DERIVATION of GOO_OBJS, never a file that
-# drifts from the Makefile. tools/gen_compile_commands.sh does the parsing
-# (a `make -Bn lexer-legacy` dry run, filtered to GOO_OBJS); this gate regenerates
-# it, checks the entry count against $(words $(GOO_OBJS)) and that every
-# entry's file is unique, and checks the derivation twice against itself for
-# self-consistency. build/ is git-ignored, so this is the only thing that
-# keeps the file current — task 15 (cppcheck) and task 16 (the gcc/clang-tidy
-# strict lanes) both read it. Filesystem plus a dry-run `make`, no toolchain
-# beyond what verify-core already assumes, so it belongs there.
-.PHONY: compile-commands-current-probe
-compile-commands-current-probe:
-	@bash scripts/compile_commands_current_probe.sh
-	@bash scripts/compile_commands_current_probe.sh --self-test
+# compile-commands-current-probe is the Bazel suite
+# //tests/probes:compile_commands_current_probe (in //:verify_core). Its Make
+# recipe is deleted. No Make target reads build/compile_commands.json: the
+# analyser lanes are Bazel actions, and findings-probe-selftest runs on
+# synthetic files.
 
 # The analyser lanes (gcc -fanalyzer, clang-tidy, cppcheck) are Bazel actions
 # (tools/analysis.bzl, run by //tools/analysis:all_sarif), one action for each

@@ -104,9 +104,9 @@ MAKE_TARGET="${GEN_CC_MAKE_TARGET:-lexer-legacy}"
 # `tail -1` drops the $(info)/$(warning) lines the Makefile prints while
 # choosing its LLVM config -- those go to the same stdout, ahead of our
 # recipe's own output, on every invocation.
-# --no-print-directory matters here, not just for tidiness: this script is
-# invoked from INSIDE a make recipe (the compile-commands-current-probe
-# target calls the gate script, which calls this one), so MAKELEVEL is
+# --no-print-directory matters here, not just for tidiness: when this script
+# runs from INSIDE a make recipe (the old compile-commands-current-probe
+# recipe called the gate script, which calls this one), MAKELEVEL is
 # already >= 1 in the environment this nested `make` inherits. GNU make
 # auto-enables its "Entering/Leaving directory" announcements whenever it
 # detects it is a sub-make, WITH NO -w NEEDED to trigger it -- and prints
@@ -114,7 +114,7 @@ MAKE_TARGET="${GEN_CC_MAKE_TARGET:-lexer-legacy}"
 # directory" landing AFTER it. A bare `tail -1` then silently returns that
 # announcement instead of the real value: this script worked from an
 # interactive shell (MAKELEVEL=0, no announcement) and failed only when
-# `make compile-commands-current-probe` ran it for real -- proof the two
+# that make recipe ran it for real -- proof the two
 # invocation modes are not interchangeable for this kind of nested-make
 # call. The GOO_MAKE_VAR= sentinel is the second, independent guard: even
 # with the announcement suppressed, sed only accepts a line we ourselves
@@ -153,7 +153,13 @@ fi
 #        excludes (see header). -B forces every recipe to print regardless
 #        of whether the objects are already up to date; -n means none of
 #        them actually run. ---------------------------------------------
-DRYRUN="$(make -Bn "$MAKE_TARGET" ${CC:+CC="$CC"} ${LLVM_CONFIG:+LLVM_CONFIG="$LLVM_CONFIG"} 2>&1)"
+# A failed dry run (for example a missing prerequisite file) must say so: under
+# `set -e` the bare assignment would end the script with no message.
+if ! DRYRUN="$(make -Bn "$MAKE_TARGET" ${CC:+CC="$CC"} ${LLVM_CONFIG:+LLVM_CONFIG="$LLVM_CONFIG"} 2>&1)"; then
+	echo "$TOOL: FAIL (\`make -Bn $MAKE_TARGET\` failed)" >&2
+	tail -5 <<<"$DRYRUN" >&2
+	exit 1
+fi
 
 # --- 3. One (file, compile-line) pair for each GOO_SRCS entry. ------------
 pairs_file="$(mktemp)"

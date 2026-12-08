@@ -2,6 +2,10 @@ load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//tools:defs.bzl", "goo_cc_library")
 load(":version.bzl", "GOO_VERSION", "goo_version_flag")
 
+# The Makefile reads GOO_VERSION from this file (Makefile GOO_VERSION_FILE), so
+# compile-commands-current-probe takes it as data.
+exports_files(["version.bzl"])
+
 # Bourne-shell tokenised: the single quotes keep the double quotes, so the
 # compiler sees -DGOO_VERSION="0.1.0", the same token as Make's.
 GOO_VERSION_DEFINES = ["GOO_VERSION='\"$(GOO_VERSION)\"'"]

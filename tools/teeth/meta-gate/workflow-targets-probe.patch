@@ -1,0 +1,12 @@
+diff --git a/.github/workflows/nightly.yml b/.github/workflows/nightly.yml
+--- a/.github/workflows/nightly.yml
++++ b/.github/workflows/nightly.yml
+@@ -85,7 +85,7 @@
+         # builds the image. podman-image-probe FAILS when the image is absent
+         # ("is not built -- run 'make podman-image'"), and repro-build-probe
+         # only uses it. repro.yml runs this same command first.
+-        run: make podman-image
++        run: make podman-image-zz-missing
+ 
+       # BAZEL (plan Task 8). `make lexer` builds bin/goo and the runtime archive
+       # through Bazel, and every gate depends on them, so Bazel is required on

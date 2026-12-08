@@ -36,7 +36,15 @@
 set -u
 
 PROBE="compile-commands-current-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel $0 is a launcher in tests/probes/, so the directory of $0 is not
+# the tree: the runfiles root is. The runfiles tree is not the place to write,
+# so the database goes to $TEST_TMPDIR there (build/ is the make-side path).
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+	: "${COMPILE_COMMANDS_OUT:=${TEST_TMPDIR:?TEST_TMPDIR unset under TEST_SRCDIR}/compile_commands.json}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 cd "$REPO_ROOT" || exit 1
 
 GEN="${COMPILE_COMMANDS_GEN:-$REPO_ROOT/tools/gen_compile_commands.sh}"
@@ -51,15 +59,15 @@ fi
 # same mechanism tools/gen_compile_commands.sh uses for the lists
 # themselves -- one source of truth, never a hand-copied number.
 #
-# --no-print-directory and the GOO_MAKE_VAR= sentinel: this gate is itself
-# invoked as a make recipe (`make compile-commands-current-probe`), so
-# MAKELEVEL is already >= 1 when this nested `make` runs -- GNU make then
+# --no-print-directory and the GOO_MAKE_VAR= sentinel: when this gate runs
+# inside a make recipe (as the old `compile-commands-current-probe` recipe
+# ran it), MAKELEVEL is already >= 1 when this nested `make` runs -- GNU make then
 # auto-prints "Entering/Leaving directory" lines to the SAME stdout, with
 # "Leaving directory" landing after our echo. A first version of this
 # probe used a bare `tail -1` here: it passed every time it was run
 # directly (`bash scripts/compile_commands_current_probe.sh`, MAKELEVEL=0,
-# no announcement) and failed every time `make
-# compile-commands-current-probe` ran it for real, reading the
+# no announcement) and failed every time the make
+# recipe ran it for real, reading the
 # announcement as the count. Both guards close that: --no-print-directory
 # removes the announcement at the source, and the sentinel means only a
 # line we tagged ourselves is ever read as the value, whichever mode this

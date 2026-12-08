@@ -6,11 +6,9 @@ asi-hardening-probe
 assertion-density-probe
 blank-lines-probe
 blank-read-reject-probe
-census-current-probe
 chan-mt-stress
 charlit-reject-probe
 comment-lines-probe
-compile-commands-current-probe
 composite-literal-reject-probe
 comptime-generic-compose-ir-pin
 comptime-value-reject-matrix
@@ -23,8 +21,6 @@ cwd-link-probe
 deadlock-goroutine-probe
 deadlock-poll-probe
 deadlock-probe
-diagnostics-drift-probe
-doc-claims-probe
 embed-ambiguous-reject-probe
 embed-badtype-reject-probe
 embed-iface-probe
@@ -73,7 +69,6 @@ parallel-soak-probe
 pkg-argcheck-probe
 podman-image-probe
 println-badtype-probe
-probe-teeth-probe
 proof-cache-shell-probe
 pthread-return-probe
 rawstring-cr-probe
@@ -94,16 +89,12 @@ spin-deadlock-model-probe
 spmd-bench-probe
 spread-reject-probe
 stdlib-coverage-drift
-stdlib-smoke-coverage
 stencil-parallel-probe
 stencil-race-runbook-probe
 struct-map-key-reject-probe
 subcommand-probe
 symlink-escape-lint
-targets-current-probe
 v2-bootstrap-pilot
-vendor-drift-probe
 verify-core-split-probe
 warning-count-probe
-workflow-targets-probe
 yield-stress

@@ -43,7 +43,7 @@ call-arity-probe	fixture probe (generated source: reject/abort/behaviour)	//test
 cap-probe	fixture probe (golden)	//tests/probes:cap_probe	tools/teeth/fixture-probe-golden/cap-probe.patch
 cascade-binop-reject-probe	fixture probe (example)	//tests/probes:cascade_binop_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 cascade-reject-probe	fixture probe (example)	//tests/probes:cascade_reject_probe	tools/teeth/fixture-probe-example/reject.sh
-census-current-probe	meta-gate	-	-
+census-current-probe	meta-gate	//tests/probes:census_current_probe	tools/teeth/meta-gate/census-current-probe.patch
 chan-elem-probe	fixture probe (golden)	//tests/probes:chan_elem_probe	tools/teeth/fixture-probe-golden/chan-elem-probe.patch
 chan-mt-stress	concurrency stress (C unit)	-	-
 chan-padded-probe	fixture probe (golden)	//tests/probes:chan_padded_probe	tools/teeth/fixture-probe-golden/chan-padded-probe.patch
@@ -53,7 +53,7 @@ charlit-probe	fixture probe (golden)	//tests/probes:charlit_probe	tools/teeth/fi
 charlit-reject-probe	fixture probe (bespoke)	-	-
 commaok-probe	fixture probe (golden)	//tests/probes:commaok_probe	tools/teeth/fixture-probe-golden/commaok-probe.patch
 comment-lines-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-compile-commands-current-probe	meta-gate	-	-
+compile-commands-current-probe	meta-gate	//tests/probes:compile_commands_current_probe	tools/teeth/meta-gate/compile-commands-current-probe.patch
 composite-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 comptime-block-probe	fixture probe (example)	//tests/probes:comptime_block_probe	tools/teeth/fixture-probe-example/run.sh
 comptime-generic-compose-ir-pin	IR-pin probe	-	-
@@ -87,9 +87,9 @@ default-thread-count-test	unit test binary	//tests/concurrency:default_thread_co
 diag-format-probe	script probe	//tests/probes:diag_format_probe	tools/teeth/script-probe/diag-format-probe.patch
 diag-format-selftest	self-test	//tests/probes:diag_format_selftest	tools/teeth/self-test/diag-format-selftest.patch
 diagnostic-test	unit test binary	//tests/unit/error:diagnostic_test	tools/teeth/unit-test/diagnostic-test.patch
-diagnostics-drift-probe	meta-gate	-	-
+diagnostics-drift-probe	meta-gate	//tests/probes:diagnostics_drift_probe	tools/teeth/meta-gate/diagnostics-drift-probe.patch
 diagnostics-drift-selftest	self-test	//tests/probes:diagnostics_drift_selftest	tools/teeth/self-test/diagnostics-drift-selftest.patch
-doc-claims-probe	meta-gate	-	-
+doc-claims-probe	meta-gate	//tests/probes:doc_claims_probe	tools/teeth/meta-gate/doc-claims-probe.patch
 embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 embed-dup-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_dup_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
@@ -206,7 +206,7 @@ pointer-probe	fixture probe (golden)	//tests/probes:pointer_probe	tools/teeth/fi
 pointer-write-probe	fixture probe (golden)	//tests/probes:pointer_write_probe	tools/teeth/fixture-probe-golden/pointer-write-probe.patch
 print-aggregate-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:print_aggregate_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 println-badtype-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-probe-teeth-probe	meta-gate	-	-
+probe-teeth-probe	meta-gate	//tests/probes:probe_teeth_probe	tools/teeth/meta-gate/probe-teeth-probe.patch
 program-dump-probe	whole-corpus run	//tests/probes:program_dump_probe	tools/teeth/whole-corpus-run/program-dump-probe.patch
 program-dump-selftest	self-test	//tests/probes:program_dump_selftest	tools/teeth/self-test/program-dump-selftest.patch
 proof-cache-shell-probe	analyser/lint	-	-
@@ -246,7 +246,7 @@ spin-deadlock-model-probe	model-check probe	-	-
 spmd-bench-probe	behaviour probe (reports timing)	-	-
 spread-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 stdlib-coverage-drift	meta-gate	-	-
-stdlib-smoke-coverage	meta-gate	-	-
+stdlib-smoke-coverage	meta-gate	//tests/probes:stdlib_smoke_coverage	tools/teeth/meta-gate/stdlib-smoke-coverage.patch
 stencil-parallel-probe	behaviour probe (reports timing)	-	-
 stencil-race-runbook-probe	doc/runbook probe	-	-
 strindex-probe	fixture probe (golden)	//tests/probes:strindex_probe	tools/teeth/fixture-probe-golden/strindex-probe.patch
@@ -259,7 +259,7 @@ superset-probe	whole-corpus run	//tests/probes:superset_probe	tools/teeth/whole-
 superset-selftest	self-test	//tests/probes:superset_selftest	tools/teeth/self-test/superset-selftest.patch
 switch-probe	fixture probe (golden)	//tests/probes:switch_probe	tools/teeth/fixture-probe-golden/switch-probe.patch
 symlink-escape-lint	analyser/lint	-	-
-targets-current-probe	meta-gate	-	-
+targets-current-probe	meta-gate	//tests/probes:targets_current_probe	tools/teeth/meta-gate/targets-current-probe.patch
 targets-current-selftest	self-test	//tests/probes:targets_current_selftest	tools/teeth/self-test/targets-current-selftest.patch
 test-golden	whole-corpus run	//examples:test_golden	tools/teeth/whole-corpus-run/test-golden.patch
 test-golden-o2	whole-corpus run	//examples:test_golden_o2	tools/teeth/whole-corpus-run/test-golden-o2.patch
@@ -272,9 +272,9 @@ unbuffered-probe	fixture probe (golden)	//tests/probes:unbuffered_probe	tools/te
 v2-bootstrap-pilot	behaviour probe	-	-
 variadic-range-reject-probe	fixture probe (example)	//tests/probes:variadic_range_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 variadic-reject-probe	fixture probe (example)	//tests/probes:variadic_reject_probe	tools/teeth/fixture-probe-example/reject.sh
-vendor-drift-probe	meta-gate	-	-
+vendor-drift-probe	meta-gate	//tests/probes:vendor_drift_probe	tools/teeth/meta-gate/vendor-drift-probe.patch
 vendor-drift-selftest	self-test	//tests/probes:vendor_drift_selftest	tools/teeth/self-test/vendor-drift-selftest.patch
 verify-core-split-probe	meta-gate	-	-
 warning-count-probe	analyser/lint (full rebuild)	-	-
-workflow-targets-probe	meta-gate	-	-
+workflow-targets-probe	meta-gate	//tests/probes:workflow_targets_probe	tools/teeth/meta-gate/workflow-targets-probe.patch
 yield-stress	concurrency stress (C unit)	-	-
