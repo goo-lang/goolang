@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One multi-process NNG gate under Bazel (Task 9, family 6). The Make recipes
-# far-halo-probe, far-stencil-r2-probe, far-collective-probe and far-jacobi-probe
-# did: compile, (near mode, grep -qx true), then scripts/far-probe.sh BIN 2, once
+# far-halo-probe, far-stencil-r2-probe and far-collective-probe did (and
+# far-jacobi-probe, which stays in Make, still does): compile, (near mode, grep -qx true), then scripts/far-probe.sh BIN 2, once
 # or twice. This script does the same on the fixture that goo_fixture_build made.
 #
 # Usage: far_probe_test.sh --compile-exit F --compile-stderr F --bin B
