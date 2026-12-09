@@ -578,25 +578,10 @@ yield-stress: $(RUNTIME_LIB)
 # parallel-soak-probe, parallel-select-soak-probe) are gone: they run as Bazel
 # targets in //tests/concurrency and //tests/sim.
 
-# M9: a fully-deadlocked program aborts with Go's message + exit 2 (not a hang).
-deadlock-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== deadlock-probe: main blocked on empty channel aborts (exit 2) ==="
-	$(COMPILER) -o build/deadlock_probe examples/deadlock_probe.goo
-	@timeout 10 ./build/deadlock_probe 2>build/deadlock_probe.err; rc=$$?; \
-	if [ $$rc -eq 124 ]; then echo "deadlock-probe: FAIL (hang — no detection)"; cat build/deadlock_probe.err; exit 1; fi; \
-	if [ $$rc -ne 2 ]; then echo "deadlock-probe: FAIL (exit $$rc, expected 2)"; cat build/deadlock_probe.err; exit 1; fi; \
-	if grep -q "all goroutines are asleep - deadlock!" build/deadlock_probe.err; then echo "deadlock-probe: PASS"; else echo "deadlock-probe: FAIL (missing message)"; cat build/deadlock_probe.err; exit 1; fi
-
-deadlock-goroutine-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== deadlock-goroutine-probe: blocked goroutine abandoned at main exit (exit 0, Go parity — P3.3) ==="
-	$(COMPILER) -o build/deadlock_goroutine_probe examples/deadlock_goroutine_probe.goo
-	@timeout 10 ./build/deadlock_goroutine_probe >build/deadlock_goroutine_probe.out 2>build/deadlock_goroutine_probe.err; rc=$$?; \
-	if [ $$rc -eq 124 ]; then echo "deadlock-goroutine-probe: FAIL (hang — main-exit abandonment broken)"; cat build/deadlock_goroutine_probe.err; exit 1; fi; \
-	if [ $$rc -ne 0 ]; then echo "deadlock-goroutine-probe: FAIL (exit $$rc, expected 0)"; cat build/deadlock_goroutine_probe.err; exit 1; fi; \
-	if [ -s build/deadlock_goroutine_probe.out ]; then echo "deadlock-goroutine-probe: FAIL (abandoned goroutine produced output)"; cat build/deadlock_goroutine_probe.out; exit 1; fi; \
-	echo "deadlock-goroutine-probe: PASS"
+# deadlock-probe and deadlock-goroutine-probe: the gates are the Bazel tests
+# //tests/probes:deadlock_probe and //tests/probes:deadlock_goroutine_probe now
+# (their Make recipes are deleted). Their comments are kept above the targets in
+# tests/probes/BUILD and at the head of scripts/env_probes.sh.
 
 # The gates link-cleanup, opt-differs, link-spaces, link-libs, run-exit,
 # emit-llvm, subcommand and gpu-kernel-reject are the Bazel tests of the same
@@ -631,31 +616,9 @@ deadlock-goroutine-probe: $(COMPILER) $(RUNTIME_LIB)
 # (their Make recipes are deleted; the source is a genrule).
 
 
-# P6 M1 Task 8, Step 1 (spike verdict (c) -- helgrind is available but
-# STRUCTURALLY BLIND to goroutine races under the M:N ucontext scheduler;
-# see docs/superpowers/specs/2026-07-11-p6-lanes-m1-spike-findings.md
-# Section 3: a proven real data race -- lost updates, 3000000 != 4000000
-# -- produced "0 errors" from helgrind at every GOMAXPROCS). Wiring a
-# helgrind gate here would certify race-freedom it structurally cannot
-# see, which is worse than no gate at all, so the design's own
-# pre-authorized fallback applies: a documented manual runbook instead of
-# an automated race-detector gate (docs/lanes-race-runbook.md). This probe
-# does not and cannot detect races itself -- it only asserts the runbook
-# file exists and still contains its load-bearing section headings, so
-# the doc can't silently rot out from under the gate that references it.
-stencil-race-runbook-probe:
-	@echo "=== stencil-race-runbook-probe: docs/lanes-race-runbook.md exists + load-bearing sections present ==="
-	@if [ ! -f docs/lanes-race-runbook.md ]; then \
-	  echo "stencil-race-runbook-probe: FAIL (docs/lanes-race-runbook.md missing)"; exit 1; \
-	fi
-	@fail=0; \
-	for heading in "## Why there is no automated race gate" "## What the compile-time proofs guarantee (and do not)" "## Manual runbook: re-checking with future tooling" "## When to revisit"; do \
-	  if ! grep -qF "$$heading" docs/lanes-race-runbook.md; then \
-	    echo "stencil-race-runbook-probe: FAIL (missing section heading: $$heading)"; fail=1; \
-	  fi; \
-	done; \
-	if [ $$fail -ne 0 ]; then exit 1; fi
-	@echo "stencil-race-runbook-probe: PASS"
+# stencil-race-runbook-probe: the gate is the Bazel test
+# //tests/probes:stencil_race_runbook_probe now (its Make recipe is deleted).
+# Its comment is kept above the target in tests/probes/BUILD.
 
 # stencil-kernel-bench (M2-B2 Task 5): a sibling of //tests/probes:stencil_parallel_probe for
 # the comptime-specialized numeric kernel API (goostd/lanes.StencilStep)
@@ -819,15 +782,8 @@ stencil-kernel-bench: $(COMPILER) $(RUNTIME_LIB)
 # (rtti-iface-target-reject-probe, formerly here, was retired).
 
 
-# P0-1: the compiler must link from ANY cwd, not just the repo root. Invoked
-# from /tmp (no lib/ present) with GOO_RUNTIME unset, the compiler must still
-# resolve libgoo_runtime.a relative to its own binary, link, and run.
-cwd-link-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== cwd-link-probe: compile+run from a non-repo-root cwd ==="
-	@cd /tmp && GOO_RUNTIME="" "$(abspath $(COMPILER))" "$(abspath examples/cwd_link_probe.goo)" -o /tmp/cwd_link_probe.out 2>/tmp/cwd_link_probe.err; \
-	  rc=$$?; if [ $$rc -ne 0 ]; then echo "cwd-link-probe: FAIL (compile/link rc=$$rc)"; cat /tmp/cwd_link_probe.err; exit 1; fi
-	@out=$$(/tmp/cwd_link_probe.out); if [ "$$out" = "7" ]; then echo "cwd-link-probe: PASS"; else echo "cwd-link-probe: FAIL (got '$$out' want 7)"; exit 1; fi
+# cwd-link-probe: the gate is the Bazel test //tests/probes:cwd_link_probe now
+# (its Make recipe is deleted). Its comment is at the head of scripts/env_probes.sh.
 
 # M12 stdlib-breadth probe: compile + run examples/m12_probe.goo and
 # diff stdout against expected.txt (m10-probe pattern). Each
@@ -867,9 +823,6 @@ VERIFY_ALL_DEPS := \
     fpga-equiv-probe \
     v2-bootstrap-pilot \
     yield-stress \
-    deadlock-probe \
-    deadlock-goroutine-probe \
-    cwd-link-probe \
     release-decision-teeth \
     escape-teeth \
     escape-arm-coverage-selftest \
@@ -879,8 +832,6 @@ VERIFY_ALL_DEPS := \
     warning-count-probe \
     spin-bootstrap-probe \
     spin-deadlock-model-probe \
-    stencil-race-runbook-probe \
-    readline-probe \
     stdlib-coverage-drift \
     far-transport-asan \
     far-jacobi-probe \
@@ -987,31 +938,8 @@ verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 # Bazel test //tests/probes:<name with underscores> now (their Make recipes are
 # deleted). Their comments are kept above the targets in tests/probes/BUILD.
 
-# P4.8 os.ReadLine stdin gate: run_golden.sh has no mechanism to pipe stdin
-# into a fixture (see its doc comment — env sidecars only), so ReadLine gets
-# a dedicated probe target instead of an examples/*.expected.txt golden
-# fixture (examples/os_readline_probe.goo deliberately has no sibling
-# .expected.txt, so run_golden.sh's glob skips it entirely).
-#
-# Stdin is fed via `<` file redirection, NOT a `|` pipe: a pipe's `rc=$?`
-# would capture only the LAST stage's exit status (the CLAUDE.md piped-
-# exit-codes gotcha — `cmd | othercmd` masks `cmd`'s own failure), which
-# here would hide a ReadLine/exit-code regression in os_readline_probe
-# itself. Redirection has no such stage to mask: `rc=$?` is the probe
-# binary's own exit code, captured directly off the invocation.
-readline-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== readline-probe: os.ReadLine reads stdin lines until EOF ==="
-	@"$(COMPILER)" examples/os_readline_probe.goo -o build/os_readline_probe.out
-	@printf 'alpha\nbeta\ngamma\n' > build/readline_probe.stdin
-	@./build/os_readline_probe.out < build/readline_probe.stdin > build/readline_probe.actual.txt; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "readline-probe: FAIL (exit $$rc)"; exit 1; fi
-	@if diff -u examples/os_readline_probe.probe_expected.txt build/readline_probe.actual.txt; then \
-	  echo "readline-probe: PASS"; \
-	else \
-	  echo "readline-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
+# readline-probe: the gate is the Bazel test //tests/probes:readline_probe now
+# (its Make recipe is deleted). Its comment is at the head of scripts/env_probes.sh.
 
 # P4.11: stdlib e2e smoke suite + shim-table drift catch. Runs
 # scripts/check_stdlib_coverage.sh, which mechanically extracts every
@@ -1042,7 +970,7 @@ stdlib-coverage-drift:
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).
-.PHONY: stencil-race-runbook-probe stencil-kernel-bench
+.PHONY: stencil-kernel-bench
 # The four golden suites (test-golden, test-golden-o2, test-golden-poison,
 # test-golden-reject) moved to Bazel on the compile/run split:
 #   bazel test //examples:test_golden //examples:test_golden_o2 \
