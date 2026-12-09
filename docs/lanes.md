@@ -760,12 +760,13 @@ confirmed bug, never treat repeated green runs as proof of race-freedom.
 
 ## Measured soak numbers (session-measured)
 
-`make stencil-parallel-probe` (part of `verify-core`) runs an
+`//tests/probes:stencil_parallel_probe` (part of `verify-core`) runs an
 8-lane, CPU-bound `goostd/lanes` workload (comptime `count=8`) against the
 identical computation run serially with no lanes/goroutines involved, and
 asserts bit-for-bit identical output; wall-clock and CPU utilization are
 reported informationally only (never a pass/fail threshold — an opt-in
-`LANES_BENCH_ASSERT_SPEEDUP` env var exists for manual local gating).
+`LANES_BENCH_ASSERT_SPEEDUP` env var exists for manual local gating, passed as
+`--test_env=LANES_BENCH_ASSERT_SPEEDUP=2`).
 
 **Session-measured 2026-07-11, 32-core machine:** ~7.5x speedup (8-lane vs.
 serial wall-clock), ~794% CPU utilization on the 8-lane run, **bit-identical

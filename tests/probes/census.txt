@@ -3,15 +3,12 @@ bespoke flag-parity-probe
 bespoke flip-probe
 bespoke hexesc-reject-probe
 bespoke lane-count-probe
-bespoke source-drift-probe
 bespoke stencil-race-runbook-probe
 bespoke verify-core-split-probe
 example cwd-link-probe
 example deadlock-goroutine-probe
 example deadlock-probe
 example readline-probe
-printf spmd-bench-probe
-printf stencil-parallel-probe
 script arc-daemon-blocks-probe
 script arena-rss-probe
 script far-jacobi-probe

@@ -1,0 +1,19 @@
+diff --git a/src/codegen/statement_codegen.c b/src/codegen/statement_codegen.c
+index d17fb1be..56339113 100644
+--- a/src/codegen/statement_codegen.c
++++ b/src/codegen/statement_codegen.c
+@@ -2707,6 +2707,14 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
+                                                      (unsigned)i, "ld_arg_ptr");
+             LLVMTypeRef fty = LLVMStructGetTypeAtIndex(box_struct, (unsigned)i);
+             call_args[i] = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");
++            /* RED CONTROL of spmd-bench-probe: a goroutine thunk adds 1 to the
++             * second argument when it is an integer, so `go burn(ITERS, seed,
++             * ch)` starts from another seed than the serial call and the
++             * totals differ. The program still exits 0 and never blocks. */
++            if (i == 1 && LLVMGetTypeKind(fty) == LLVMIntegerTypeKind) {
++                call_args[i] = LLVMBuildAdd(codegen->builder, call_args[i],
++                                            LLVMConstInt(fty, 1, 0), "red_ctl");
++            }
+         }
+     }
+     // Call the real function; any return value is discarded (Go semantics).
