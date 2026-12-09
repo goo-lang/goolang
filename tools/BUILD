@@ -187,6 +187,7 @@ exports_files([
     "pthread_return_count.py",
     "sarif_merge.py",
     "host_fingerprint.sh",
+    "lanes_stamp.py",
     "bazel_local.sh",
     "bazel_local_test.sh",
     "families.tsv",

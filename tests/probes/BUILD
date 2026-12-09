@@ -1111,6 +1111,7 @@ goo_script_probe(
         "//src/parser:parser.y",
         "//src/runtime:probe_sources",
         "//tests/concurrency:sim_drivers",
+        "//third_party:nng-1.12.0.tar.gz",
         "//tools:families.tsv",
         "//tests/sim:sources",
     ],
@@ -1163,6 +1164,86 @@ goo_script_probe(
     script = "//:scripts/analyzer_lanes_probe.sh",
     args = ["--self-test-from-data"],
     data = ["//tools:cppcheck_xml_to_sarif.py"],
+    needs_compiler = False,
+    size = "small",
+)
+
+# The --self-test half of analyzer-lanes-selftest (the --self-test-from-data
+# half is analyzer_lanes_from_data_selftest above). The self-test runs the real
+# gcc -fanalyzer, clang-tidy and cppcheck lanes on synthetic C files, so it
+# needs the three tools on PATH. analyzer_lanes_selftest.sh puts the PINNED
+# clang-tidy (@llvm_toolchain_llvm, the one of tools/analysis) on PATH, and
+# `gcc` is the host compiler that CC_PROBE names: .bazelrc sets /usr/bin/gcc
+# and CI sets /usr/bin/gcc-14, as for the other needs_cc probes. cppcheck is
+# the host tool, from the test PATH. A missing tool is a FAIL (the script
+# exits 2), never a skip.
+goo_script_probe(
+    name = "analyzer_lanes_run_selftest",
+    script = "analyzer_lanes_selftest.sh",
+    data = [
+        "//:cppcheck_lane_docs",
+        "//:scripts/analyzer_lanes_probe.sh",
+        # include/xalloc.h and include/goo_assert.h: scan.sh passes them as
+        # --include, and a missing one is a missingIncludeExplicit result that
+        # replaces the MISRA results.
+        "//include:probe_headers",
+        "//tools:cppcheck_lane_check.py",
+        "//tools:cppcheck_xml_to_sarif.py",
+        "@llvm_toolchain_llvm//:bin/clang-tidy",
+    ],
+    env = {"PINNED_CLANG_TIDY": "$(rootpath @llvm_toolchain_llvm//:bin/clang-tidy)"},
+    needs_compiler = False,
+    size = "small",
+    # cppcheck: the sanitizer and layering jobs filter "analysis" (.bazelrc).
+    tags = ["analysis"],
+)
+test_suite(
+    name = "analyzer_lanes_selftest",
+    tests = [
+        ":analyzer_lanes_from_data_selftest",
+        ":analyzer_lanes_run_selftest",
+    ],
+)
+
+# The self-test of findings_probe.sh: synthetic SARIF cases, plus case (g), which
+# runs the cppcheck lane on the runtime units, twice, and needs cppcheck from
+# the host PATH. Case (g) derives the compile database with
+# tools/gen_compile_commands.sh, which runs `make -Bn` (a dry run that runs no
+# recipe), so the Makefile is data.
+goo_script_probe(
+    name = "findings_probe_selftest",
+    script = "//:scripts/findings_probe.sh",
+    args = ["--self-test"],
+    data = SRC_PROBE_SOURCES + [
+        "//:Makefile",
+        "//:cppcheck_lane_docs",
+        "//:findings_probe_files",
+        "//:probe_scripts",
+        "//include:probe_headers",
+        # make -Bn reads tools/families.tsv, the grammar and the NNG tarball (a
+        # prerequisite of the archive that the dry run plans).
+        "//src/parser:parser.y",
+        "//tools:cppcheck_lane_check.py",
+        "//tools:cppcheck_xml_to_sarif.py",
+        "//third_party:nng-1.12.0.tar.gz",
+        "//tools:families.tsv",
+        "//tools:findings_gate.py",
+        "//tools:gen_compile_commands.sh",
+        "//tools:lanes_stamp.py",
+        "//tools:sarif_merge.py",
+    ],
+    needs_compiler = False,
+    size = "small",
+    # cppcheck: the sanitizer and layering jobs filter "analysis" (.bazelrc).
+    tags = ["analysis"],
+)
+
+# tools/run_fixture_test.sh --self-test: fake binaries and hand-written build
+# outputs, so no compiler runs. Each check of the runner is shown to fail.
+goo_script_probe(
+    name = "run_fixture_test_selftest",
+    script = "//tools:run_fixture_test.sh",
+    args = ["--self-test"],
     needs_compiler = False,
     size = "small",
 )
@@ -3804,6 +3885,7 @@ goo_script_probe(
         "BUILD",
         "generated.bzl",
         "//goostd:files",
+        "//third_party:nng-1.12.0.tar.gz",
         "//tools:families.tsv",
     ] + glob(["asi_gocompat/*.goo"]),
     env = {"GOO": "$(rootpath //src/compiler:goo)"},
