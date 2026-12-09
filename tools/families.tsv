@@ -153,7 +153,7 @@ host-fingerprint-selftest	self-test	//tools:host_fingerprint_gate	tools/teeth/se
 if-init-scope-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:if_init_scope_reject_probe	tools/teeth/fixture-probe-generated-source/if-init-scope-reject-probe.patch
 iface-assert-dynname-probe	fixture probe (example)	//tests/probes:iface_assert_dynname_probe	tools/teeth/fixture-probe-example/run.sh
 iface-map-key-uncomparable-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_map_key_uncomparable_probe	tools/teeth/fixture-probe-generated-source/iface-map-key-uncomparable-probe.patch
-iface-parse-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+iface-parse-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_parse_probe	tools/teeth/fixture-probe-generated-source/iface-parse-probe.patch
 iface-recv-kind-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_recv_kind_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 iface-recv-kind-rtti-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_recv_kind_rtti_probe	tools/teeth/fixture-probe-generated-source/iface-recv-kind-rtti-probe.patch
 iface-satisfaction-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_satisfaction_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh

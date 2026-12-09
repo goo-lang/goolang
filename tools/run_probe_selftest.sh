@@ -78,6 +78,22 @@ run_case() {
     fi
 }
 
+# msg_case NAME WANT_RC MESSAGE [VAR=value ...] -- RUNNER_ARGS...
+# An exit code alone cannot tell one refusal from another: an unknown flag and
+# a misuse both exit 2, and two different failures both exit 1. msg_case also
+# requires the runner to print MESSAGE, so the case proves WHICH rule fired.
+msg_case() {
+    local name="$1" want="$2" msg="$3"; shift 3
+    local before=$FAILS
+    run_case "$name" "$want" "$@"
+    [ "$FAILS" -ne "$before" ] && return
+    if ! grep -qF -- "$msg" "$W/case.log"; then
+        echo "    FAIL: $name (exit $want, but no '$msg' in the output)"
+        sed 's/^/          /' "$W/case.log" | head -8
+        FAILS=$((FAILS + 1))
+    fi
+}
+
 echo "--- --stdout-equals"
 run_case "stdout-equals: exact line passes"        0 STUB_OUT='7\n' -- --stdout-equals 7
 run_case "stdout-equals: other value fails"        1 STUB_OUT='8\n' -- --stdout-equals 7
@@ -131,6 +147,36 @@ run_case "stderr-excludes: fixed string, no regex" 0 STUB_ERR='abc\n' -- --stder
 run_case "stderr-excludes: blank value is misuse"  2 STUB_ERR='x\n' -- --stderr-excludes ' '
 run_case "stderr-excludes: reject mode fails"      1 STUB_CRC=1 STUB_CERR='error Undefined variable\n' -- --reject --stderr-contains error --stderr-excludes 'Undefined variable'
 run_case "stderr-excludes: reject mode passes"     0 STUB_CRC=1 STUB_CERR='error cannot convert\n' -- --reject --stderr-contains error --stderr-excludes 'Undefined variable'
+
+echo "--- --compile-stderr-excludes"
+# The flag reads the COMPILE stderr. The stream is the point of every case
+# here: STUB_CERR is what the compiler prints, STUB_ERR is what the program
+# prints when it runs.
+run_case "compile-excludes: value on compile stderr fails" 1 STUB_CERR='warning: syntax error recovered\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: value only on run stderr passes" 0 STUB_ERR='syntax error\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: clean compile passes"  0 STUB_CERR='note: fine\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: 2nd value present fails" 1 STUB_CERR='LLVM ERROR\n' -- --exit 0 --compile-stderr-excludes 'syntax error' --compile-stderr-excludes 'LLVM ERROR'
+run_case "compile-excludes: other case passes"     0 STUB_CERR='SYNTAX ERROR\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: ignorecase other case fails" 1 STUB_CERR='SYNTAX ERROR\n' -- --exit 0 --compile-stderr-excludes 'syntax error' --stderr-ignorecase
+run_case "compile-excludes: ignorecase clean passes" 0 STUB_CERR='note\n' -- --exit 0 --compile-stderr-excludes 'syntax error' --stderr-ignorecase
+run_case "compile-excludes: fixed string, no regex" 0 STUB_CERR='abc\n' -- --exit 0 --compile-stderr-excludes 'a.c'
+run_case "compile-excludes: failed compile still fails" 1 STUB_CRC=1 STUB_CERR='error\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: does not filter run stderr" 1 STUB_ERR='boom\n' -- --exit 0 --compile-stderr-excludes 'syntax error' --stderr-contains 'absent'
+run_case "compile-excludes: beside a run check passes" 0 STUB_OUT='7\n' -- --stdout-equals 7 --compile-stderr-excludes 'syntax error'
+msg_case "compile-excludes alone is misuse"        2 'no assertion given' -- --compile-stderr-excludes 'syntax error'
+msg_case "compile-excludes: blank value is misuse" 2 'matches anything' -- --exit 0 --compile-stderr-excludes '  '
+msg_case "compile-excludes: empty value is misuse" 2 'matches anything' -- --exit 0 --compile-stderr-excludes ''
+msg_case "compile-excludes: newline value is misuse" 2 'must be one line' STUB_CERR='yyy\n' -- --exit 0 --compile-stderr-excludes $'zzz\nyyy'
+msg_case "compile-excludes: no value is misuse"    2 '--compile-stderr-excludes needs a value' -- --exit 0 --compile-stderr-excludes
+msg_case "compile-excludes with --reject is misuse" 2 'cannot combine with --reject' STUB_CRC=1 STUB_CERR='error x\n' -- --reject --stderr-contains error --compile-stderr-excludes 'syntax error'
+msg_case "compile-excludes with --stdout-not is misuse" 2 'cannot combine with --stdout-not' STUB_OUT='6\n' -- --stdout-not 5 --compile-stderr-excludes 'syntax error'
+printf '7\n' > "$W/exp7.txt"
+F='compile stderr holds forbidden'
+msg_case "compile-excludes: --expected mode fails"      1 "$F" STUB_OUT='7\n' STUB_CERR='syntax error\n' -- --expected "$W/exp7.txt" --compile-stderr-excludes 'syntax error'
+msg_case "compile-excludes: --exit-nonzero mode fails"  1 "$F" STUB_RC=3 STUB_CERR='syntax error\n' -- --exit-nonzero --compile-stderr-excludes 'syntax error'
+msg_case "compile-excludes: --stdout-contains mode fails" 1 "$F" STUB_OUT='abc\n' STUB_CERR='syntax error\n' -- --stdout-contains abc --compile-stderr-excludes 'syntax error'
+msg_case "compile-excludes: value starting with - fails" 1 "$F" STUB_CERR='-x bad\n' -- --exit 0 --compile-stderr-excludes '-x bad'
+run_case "compile-excludes: --expected mode, clean, passes" 0 STUB_OUT='7\n' -- --expected "$W/exp7.txt" --compile-stderr-excludes 'syntax error'
 
 echo "--- --exit-nonzero"
 run_case "exit-nonzero: exit 3 passes"             0 STUB_RC=3 -- --exit-nonzero

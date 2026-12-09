@@ -19,7 +19,6 @@ flip-probe
 fpga-equiv-probe
 globalcall-init-probe
 hexesc-reject-probe
-iface-parse-probe
 lane-count-probe
 lanes-kernel-ir-pin
 lanes-monomorphize-ir-pin
