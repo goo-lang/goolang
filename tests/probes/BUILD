@@ -4001,7 +4001,7 @@ test_suite(
 # than the recipe (owner ruling D3): the program must also run and exit 0.
 goo_expect_probe(
     name = "iface_parse_probe",
-    src = "//tests/probes/src:iface-parse-probe/iface_parse.goo",
+    src = "//tests/probes/fixtures:iface-parse-probe/iface_parse.goo",
     compile_stderr_excludes = [
         "Module verification failed",
         "LLVM ERROR",

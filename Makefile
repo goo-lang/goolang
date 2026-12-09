@@ -1642,7 +1642,6 @@ VERIFY_ALL_DEPS := \
     deadlock-goroutine-probe \
     cwd-link-probe \
     outoftree-probe \
-    iface-parse-probe \
     composite-literal-reject-probe \
     comptime-value-reject-matrix \
     comptime-generic-compose-ir-pin \
@@ -1759,19 +1758,8 @@ verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 	@echo ""
 	@echo "verify: ALL GREEN GATES PASSED"
 
-# P4-1/P4-2: interface type declarations parse and resolve to TYPE_INTERFACE.
-# Empty interface, single-method, and a multi-method (sort.Interface-shaped)
-# form must all compile, and the interface name must be usable as a variable
-# type. Dispatch/satisfaction are later tasks (P4-3…P4-5); this gates the
-# front-end (grammar + type_from_ast) against regression.
-iface-parse-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== iface-parse-probe: interface decls parse + resolve + usable as a type ==="
-	@printf 'package main\ntype Any interface {}\ntype Shape interface { Area() int }\ntype Sortable interface {\n Len() int\n Less(i int, j int) bool\n Swap(i int, j int)\n}\nfunc main() { var s Shape; _ = s }\n' > build/iface_parse.goo
-	@"$(COMPILER)" build/iface_parse.goo -o build/iface_parse.out 2>build/iface_parse.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "iface-parse-probe: FAIL (interface decls did not compile)"; cat build/iface_parse.err; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR|syntax error" build/iface_parse.err; then echo "iface-parse-probe: FAIL (parse/verify error)"; cat build/iface_parse.err; exit 1; fi
-	@echo "iface-parse-probe: PASS"
+# iface-parse-probe: the gate is the Bazel test //tests/probes:iface_parse_probe
+# now (its Make recipe is deleted).
 
 # asi-hardening-probe: the gate is the Bazel test //tests/probes:asi_hardening_probe
 # now (its Make recipe is deleted).
