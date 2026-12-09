@@ -253,8 +253,8 @@ smoke-stdlib	whole-corpus run	//tests/probes:smoke_stdlib	tools/teeth/whole-corp
 smoke-stdlib-selftest	self-test	//tests/probes:smoke_stdlib_selftest	tools/teeth/self-test/smoke-stdlib-selftest.patch
 spec-conformance	whole-corpus run	//tests/probes:spec_conformance	tools/teeth/whole-corpus-run/spec-conformance.patch
 spec-conformance-selftest	self-test	//tests/probes:spec_conformance_selftest	tools/teeth/self-test/spec-conformance-selftest.patch
-spin-bootstrap-probe	model-check tooling	-	-
-spin-deadlock-model-probe	model-check probe	-	-
+spin-bootstrap-probe	model-check tooling	//tests/probes:spin_bootstrap_probe	tools/teeth/model-check-tooling/spin-bootstrap-probe.patch
+spin-deadlock-model-probe	model-check probe	//tests/probes:spin_deadlock_model_probe	tools/teeth/model-check-probe/spin-deadlock-model-probe.patch
 spmd-bench-probe	behaviour probe (reports timing)	//tests/probes:spmd_bench_probe	tools/teeth/behaviour-probe-timing/spmd-bench-probe.patch
 spread-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:spread_reject_probe	tools/teeth/fixture-probe-generated-source/spread-reject-probe.patch
 stdlib-coverage-drift	meta-gate	-	-

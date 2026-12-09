@@ -346,6 +346,8 @@ test_suite(
         "//tests/probes:smoke_stdlib_selftest",
         "//tests/probes:spec_conformance",
         "//tests/probes:spec_conformance_selftest",
+        "//tests/probes:spin_bootstrap_probe",
+        "//tests/probes:spin_deadlock_model_probe",
         "//tests/probes:spmd_bench_probe",
         "//tests/probes:spread_reject_probe",
         "//tests/probes:stdlib_smoke_coverage",
