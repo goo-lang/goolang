@@ -656,43 +656,6 @@ charlit-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	done
 	@echo "charlit-reject-probe: PASS"
 
-# F2 boundary gate for `T(x)` conversions: the SOUNDNESS + clean-rejection
-# properties that conv-probe (positive numeric cases) does NOT guard.
-#  1. Function-shadowing soundness (the fix in 6d69e2a): a user `func int`
-#     shadows the predeclared type, so `int(5)` must CALL the function (prints
-#     105), NOT convert (would print 5). A regression to name-only gating in
-#     codegen — the exact bug 6d69e2a fixed — fails here.
-#  2. `string(byte(66))` NOW CONVERTS (Task 2, port unblocker): Go-conformant
-#     rune/byte->string conversion shipped, superseding the old "string/bool
-#     both cleanly rejected" assumption this sub-check used to encode. `bool`
-#     stays unsupported and is still exercised as the clean-rejection
-#     exemplar below (single conversion-specific diagnostic, "cannot convert
-#     ... only numeric conversions are supported in v1", NOT the misleading
-#     "Undefined variable 'bool'" cascade, never invalid IR reaching the LLVM
-#     verifier).
-#  3. No over-rejection: a plain numeric conversion still compiles + runs.
-conv-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== conv-reject-probe: T(x) shadowing soundness + clean rejection ==="
-	@printf 'package main\nimport "fmt"\nfunc int(n int) int { return n + 100 }\nfunc main(){ fmt.Println(int(5)) }\n' > build/cr_shadow.goo
-	@printf 'package main\nimport "fmt"\nfunc main(){ fmt.Println(string(byte(66))) }\n' > build/cr_string.goo
-	@printf 'package main\nfunc main(){ _ = bool(1) }\n' > build/cr_bool.goo
-	@printf 'package main\nimport "fmt"\nfunc main(){ fmt.Println(int(byte(200))) }\n' > build/cr_numok.goo
-	@"$(COMPILER)" build/cr_shadow.goo -o build/cr_shadow.out 2>build/cr_shadow.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "conv-reject-probe: FAIL (user 'func int' + int(5) wrongly rejected)"; cat build/cr_shadow.err; exit 1; fi; \
-	  out="$$(./build/cr_shadow.out)"; if [ "$$out" != "105" ]; then echo "conv-reject-probe: FAIL (shadowing soundness: int(5) printed '$$out' != 105 — gate regressed to name-only, converting instead of calling the user func)"; exit 1; fi
-	@"$(COMPILER)" build/cr_string.goo -o build/cr_string.out 2>build/cr_string.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "conv-reject-probe: FAIL (string(byte(66)) wrongly rejected — Task 2 shipped rune/byte->string conversion)"; cat build/cr_string.err; exit 1; fi; \
-	  out="$$(./build/cr_string.out)"; if [ "$$out" != "B" ]; then echo "conv-reject-probe: FAIL (string(byte(66)) printed '$$out' != B)"; exit 1; fi
-	@"$(COMPILER)" build/cr_bool.goo -o build/cr_bool.out 2>build/cr_bool.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "conv-reject-probe: FAIL (bool(1) compiled — unsupported conversion not rejected)"; exit 1; fi; \
-	  if grep -qiE "Undefined variable" build/cr_bool.err; then echo "conv-reject-probe: FAIL (bool(1) gave misleading 'Undefined variable', not a clean conversion diagnostic)"; cat build/cr_bool.err; exit 1; fi; \
-	  if ! grep -qiE "cannot convert to bool" build/cr_bool.err; then echo "conv-reject-probe: FAIL (no clean 'cannot convert to bool' diagnostic)"; cat build/cr_bool.err; exit 1; fi
-	@"$(COMPILER)" build/cr_numok.goo -o build/cr_numok.out 2>build/cr_numok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "conv-reject-probe: FAIL (numeric int(byte(200)) wrongly rejected — over-rejection)"; cat build/cr_numok.err; exit 1; fi; \
-	  out="$$(./build/cr_numok.out)"; if [ "$$out" != "200" ]; then echo "conv-reject-probe: FAIL (numeric conversion output '$$out' != 200)"; exit 1; fi
-	@echo "conv-reject-probe: PASS"
-
 # Default-thread-count resolver: GOMAXPROCS/NCPU policy, clamped to [1,16].
 # M8d: goo_yield correctness under real multi-threading.
 yield-stress: $(RUNTIME_LIB)
@@ -785,52 +748,13 @@ comment-lines-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ $$rrc -ne 0 ]; then echo "comment-lines-probe: FAIL (run rc=$$rrc)"; exit 1; fi; \
 	echo "comment-lines-probe: PASS"
 
-# fix/const-array-length: an array-type length written as a const identifier
-# (`[N]int`) or a const expression (`[N+1]int`) used to silently fall back to
-# a fixed placeholder length of 10, regardless of what the const actually
-# resolved to — which also made bounds checks meaningless (an OOB index
-# against the real N could sail under the placeholder-10 and never trip).
-# type_from_ast now folds the length via goo_fold_const_int_ctx (checker-
-# aware: resolves const identifiers, recursing through const expressions).
-# Sibling of array-bounds-probe (which covers a literal-length array with a
-# variable index) — this one pins the LENGTH resolution itself: arr[i]=x
-# with i out of range against the real const-resolved length (3, not 10)
-# must abort.
-const-array-bounds-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== const-array-bounds-probe: const-sized array must bounds-check against its REAL length, not a placeholder ==="
-	@printf 'package main\nfunc main(){ const N=3; var arr [N]int; i:=5; arr[i]=9; _=arr }\n' > build/cabp_oob.goo
-	@"$(COMPILER)" build/cabp_oob.goo -o build/cabp_oob.out 2>build/cabp_oob.cerr || \
-	  { echo "const-array-bounds-probe: FAIL (compile)"; cat build/cabp_oob.cerr; exit 1; }
-	@./build/cabp_oob.out 2>build/cabp_oob.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "const-array-bounds-probe: FAIL (OOB write against const-sized array expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -qi "bounds check failed" build/cabp_oob.err; then echo "const-array-bounds-probe: FAIL (no bounds message)"; cat build/cabp_oob.err; exit 1; fi; \
-	  if ! grep -q "length 3" build/cabp_oob.err; then echo "const-array-bounds-probe: FAIL (checked against wrong length — placeholder-10 regression?)"; cat build/cabp_oob.err; exit 1; fi
-	@printf 'package main\nfunc main(){ var arr [2+3]int; i:=5; arr[i]=9; _=arr }\n' > build/cabp_expr.goo
-	@"$(COMPILER)" build/cabp_expr.goo -o build/cabp_expr.out 2>build/cabp_expr.cerr || \
-	  { echo "const-array-bounds-probe: FAIL (compile expr-length)"; cat build/cabp_expr.cerr; exit 1; }
-	@./build/cabp_expr.out 2>build/cabp_expr.err; rc=$$?; \
-	  if [ $$rc -ne 2 ]; then echo "const-array-bounds-probe: FAIL (OOB write against expr-sized [2+3]int expected panic exit 2, got rc=$$rc)"; exit 1; fi; \
-	  if ! grep -q "length 5" build/cabp_expr.err; then echo "const-array-bounds-probe: FAIL (expr length not resolved to 5)"; cat build/cabp_expr.err; exit 1; fi
-	@echo "const-array-bounds-probe: PASS"
-
-
-# Comptime-value params: a runtime value to a comptime parameter is a clean
-# type error (not invalid IR).
-comptime-value-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== comptime-value-reject-probe: runtime arg to comptime param fails cleanly ==="
-	@printf 'package main\nfunc fill(comptime n int, s int) int { return s }\nfunc main() { x := 5; _ = fill(x, 1) }\n' > build/cvr.goo
-	@"$(COMPILER)" build/cvr.goo -o build/cvr.out 2>build/cvr.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "comptime-value-reject-probe: FAIL (compiled a runtime comptime arg)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/cvr.err; then echo "comptime-value-reject-probe: FAIL (invalid IR reached verifier)"; cat build/cvr.err; exit 1; fi; \
-	  if grep -qiE "compile-time constant|comptime parameter" build/cvr.err; then echo "comptime-value-reject-probe: PASS"; else echo "comptime-value-reject-probe: FAIL (no clean diagnostic)"; cat build/cvr.err; exit 1; fi
 
 # Comptime-value params reject matrix (fix round 2, I3): one target sweeping
 # EVERY safety wall around comptime-param functions. Each case must FAIL to
 # compile, emit its specific diagnostic, and never leak LLVM-verifier noise.
-# The single-case comptime-value-reject-probe above stays as-is (it predates
-# this matrix and other docs reference it); this is the breadth net. The
+# The single-case Bazel target //tests/probes:comptime_value_reject_probe stays
+# as-is (it predates this matrix and other docs reference it); this is the
+# breadth net. The
 # package-runtime-arg case resolves `cpkg` from a throwaway GOOROOT tree under
 # build/ (same env contract as import_resolver's goo_gooroot_dir): since the
 # P6 M1 wall lift a comptime-CONST arg into a package function COMPILES, so this
@@ -1736,7 +1660,6 @@ VERIFY_ALL_DEPS := \
     source-drift-selftest \
     fpga-equiv-probe \
     v2-bootstrap-pilot \
-    conv-reject-probe \
     charlit-reject-probe \
     hexesc-reject-probe \
     rawstring-cr-probe \
@@ -1745,23 +1668,16 @@ VERIFY_ALL_DEPS := \
     deadlock-goroutine-probe \
     cwd-link-probe \
     outoftree-probe \
-    println-badtype-probe \
     iface-parse-probe \
     composite-literal-reject-probe \
     blank-lines-probe \
     comment-lines-probe \
-    const-array-bounds-probe \
-    comptime-value-reject-probe \
     comptime-value-reject-matrix \
     comptime-generic-compose-ir-pin \
     lanes-monomorphize-ir-pin \
     lanes-kernel-ir-pin \
     globalcall-init-probe \
     embed-iface-probe \
-    struct-map-key-reject-probe \
-    iface-map-key-uncomparable-probe \
-    spread-reject-probe \
-    generics-reject-probe \
     asi-hardening-probe \
     release-decision-teeth \
     escape-teeth \
@@ -1872,19 +1788,6 @@ verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 	@echo ""
 	@echo "verify: ALL GREEN GATES PASSED"
 
-# P0-3: printing an unsupported type must be a clean compile error, not invalid IR.
-# Was []int (slice) until P3.8 (2026-07-10) added TYPE_SLICE/TYPE_ARRAY arms
-# to codegen_emit_fmt_value, making that a green compile — map stays
-# genuinely unsupported (no TYPE_MAP arm), so it keeps this probe honest.
-println-badtype-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== println-badtype-probe: printing an unsupported type (map) fails cleanly ==="
-	@printf 'package main\nimport "fmt"\nfunc main() { s := map[string]int{"a": 1}; fmt.Println(s) }\n' > build/println_bad.goo
-	@"$(COMPILER)" build/println_bad.goo -o build/println_bad.out 2>build/println_bad.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "println-badtype-probe: FAIL (compiled an unsupported print — expected error)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/println_bad.err; then echo "println-badtype-probe: FAIL (invalid IR reached verifier)"; cat build/println_bad.err; exit 1; fi; \
-	  if grep -qiE "unsupported|cannot print|Println" build/println_bad.err; then echo "println-badtype-probe: PASS"; else echo "println-badtype-probe: FAIL (no clean diagnostic)"; cat build/println_bad.err; exit 1; fi
-
 # P4-1/P4-2: interface type declarations parse and resolve to TYPE_INTERFACE.
 # Empty interface, single-method, and a multi-method (sort.Interface-shaped)
 # form must all compile, and the interface name must be usable as a variable
@@ -1898,35 +1801,6 @@ iface-parse-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if [ $$rc -ne 0 ]; then echo "iface-parse-probe: FAIL (interface decls did not compile)"; cat build/iface_parse.err; exit 1; fi; \
 	  if grep -qiE "Module verification failed|LLVM ERROR|syntax error" build/iface_parse.err; then echo "iface-parse-probe: FAIL (parse/verify error)"; cat build/iface_parse.err; exit 1; fi
 	@echo "iface-parse-probe: PASS"
-
-# Function generics Task 4: generic-declaration invariants. An un-inferable
-# type param (never appears in a parameter type) is rejected; a non-interface
-# type constraint is rejected (Tier B: interface bounds incl. named
-# interfaces are legal — see //tests/probes:generics_bound_reject_probe for the
-# interface-vs-non-interface boundary); arithmetic on an opaque type param is
-# rejected. No invalid IR may escape in any case.
-generics-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== generics-reject-probe: generic function declaration invariants ==="
-	@printf 'package main\nfunc Zero[T any]() T { var z T\n return z }\nfunc main() {}\n' > build/gen_uninferable.goo
-	@printf 'package main\nfunc F[T int](x T) T { return x }\nfunc main() {}\n' > build/gen_badconstraint.goo
-	@printf 'package main\nfunc Add[T any](x T) T { return x + 1 }\nfunc main() {}\n' > build/gen_opaque_op.goo
-	@printf 'package main\nfunc Pair[T any](a T, b T) T { return a }\nfunc main() { _ = Pair(1, "x") }\n' > build/gen_conflict.goo
-	@"$(COMPILER)" build/gen_uninferable.goo -o build/gen_uninferable.out 2>build/gen_uninferable.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-reject-probe: FAIL (un-inferable type param compiled)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/gen_uninferable.err; then echo "generics-reject-probe: FAIL (invalid IR)"; cat build/gen_uninferable.err; exit 1; fi; \
-	  if ! grep -qiE "never used in a parameter|cannot be inferred" build/gen_uninferable.err; then echo "generics-reject-probe: FAIL (no un-inferable diagnostic)"; cat build/gen_uninferable.err; exit 1; fi
-	@"$(COMPILER)" build/gen_badconstraint.goo -o build/gen_badconstraint.out 2>build/gen_badconstraint.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-reject-probe: FAIL (non-interface constraint compiled)"; exit 1; fi; \
-	  if ! grep -qiE "constraint must be an interface|constraint" build/gen_badconstraint.err; then echo "generics-reject-probe: FAIL (no constraint diagnostic)"; cat build/gen_badconstraint.err; exit 1; fi
-	@"$(COMPILER)" build/gen_opaque_op.goo -o build/gen_opaque_op.out 2>build/gen_opaque_op.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-reject-probe: FAIL (arithmetic on opaque T compiled)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/gen_opaque_op.err; then echo "generics-reject-probe: FAIL (invalid IR)"; cat build/gen_opaque_op.err; exit 1; fi
-	@"$(COMPILER)" build/gen_conflict.goo -o build/gen_conflict.out 2>build/gen_conflict.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-reject-probe: FAIL (Pair(1, \"x\") — conflicting T binding — compiled)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/gen_conflict.err; then echo "generics-reject-probe: FAIL (invalid IR)"; cat build/gen_conflict.err; exit 1; fi; \
-	  if ! grep -qi "conflicting types" build/gen_conflict.err; then echo "generics-reject-probe: FAIL (no conflicting-types diagnostic)"; cat build/gen_conflict.err; exit 1; fi
-	@echo "generics-reject-probe: PASS"
 
 # ASI greedy-join hardening: a value-ending token must NOT silently absorb a
 # following `(`, `[`, or `.` across a newline. These three cases cannot be
@@ -2027,89 +1901,6 @@ embed-iface-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ "$$out" != "7 7 " ]; then echo "embed-iface-probe: FAIL (output '$$out' != '7 7 ' — promoted call and/or boxed dispatch wrong)"; exit 1; fi; \
 	echo "embed-iface-probe: PASS (promoted call + boxed outer both dispatch)"
 
-# Struct-typed map keys (Task 3, struct_is_comparable_key in type_checker.c):
-# a struct key is admitted only if every field is recursively comparable.
-# Mirrors mapkey-reject-probe's two-reason split, but for fields NESTED
-# inside a struct key rather than the key type itself. (a) a slice field is
-# never comparable in Go (permanently rejected — "invalid map key type: ...
-# non-comparable field"). (b) an array field IS comparable in Go but the v1
-# synthesized comparator has no per-element loop yet (deferred — "not yet
-# supported in v1"), same diagnostic family as a bare map[[N]int]int key.
-struct-map-key-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== struct-map-key-reject-probe: struct key with a SLICE field must reject (non-comparable) ==="
-	@printf 'package main\ntype SliceKey struct {\n\tX []int\n}\nfunc main(){\n\tm := map[SliceKey]int{}\n\t_ = m\n}\n' > build/struct_mapkey_slice.goo
-	@rm -f build/struct_mapkey_slice
-	@$(COMPILER) -o build/struct_mapkey_slice build/struct_mapkey_slice.goo > /dev/null 2> build/struct_mapkey_slice.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "struct-map-key-reject-probe: FAIL (struct key with a slice field compiled)"; exit 1; fi; \
-	if [ -x build/struct_mapkey_slice ]; then echo "struct-map-key-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -qE "not comparable|invalid map key type" build/struct_mapkey_slice.err; then echo "struct-map-key-reject-probe: FAIL (wrong/missing non-comparable diagnostic)"; cat build/struct_mapkey_slice.err; exit 1; fi; \
-	echo "struct-map-key-reject-probe: PASS (slice-field struct key rejected)"
-	@echo "=== struct-map-key-reject-probe: struct key with an ARRAY field must reject (deferred-comparable) ==="
-	@printf 'package main\ntype ArrKey struct {\n\tX [3]int\n}\nfunc main(){\n\tm := map[ArrKey]int{}\n\t_ = m\n}\n' > build/struct_mapkey_array.goo
-	@rm -f build/struct_mapkey_array
-	@$(COMPILER) -o build/struct_mapkey_array build/struct_mapkey_array.goo > /dev/null 2> build/struct_mapkey_array.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "struct-map-key-reject-probe: FAIL (struct key with an array field compiled)"; exit 1; fi; \
-	if [ -x build/struct_mapkey_array ]; then echo "struct-map-key-reject-probe: FAIL (emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "not yet supported in v1" build/struct_mapkey_array.err; then echo "struct-map-key-reject-probe: FAIL (wrong/missing deferred-comparable diagnostic)"; cat build/struct_mapkey_array.err; exit 1; fi; \
-	echo "struct-map-key-reject-probe: PASS (array-field struct key rejected)"
-
-# Interface-typed map keys (Task 3, uncomparable dynamic key): the map's
-# STATIC key type (`any`) is always comparable (TYPE_INTERFACE admits at the
-# AST_MAP_TYPE gate), so `map[any]int{}` and `m[k] = v` must COMPILE even
-# when k's dynamic value is a slice — the runtime doesn't know a key is
-# uncomparable until it actually tries to compare two boxed values of that
-# dynamic type. The first `m[k] = 1` just inserts (no existing entry to
-# compare against); the SECOND `m[k] = 2` must runtime-panic while probing
-# for an existing entry to overwrite, via the shared goo.uncmpeq stub
-# (codegen_get_or_emit_type_eq's non-scalar arm, codegen.c) — Go-faithful:
-# Go panics comparing/hashing an uncomparable dynamic value, not a compile
-# error.
-iface-map-key-uncomparable-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== iface-map-key-uncomparable-probe: uncomparable dynamic key must runtime-panic ==="
-	@printf 'package main\nfunc main(){\n\tm := map[any]int{}\n\tvar k any = []int{1,2,3}\n\tm[k] = 1\n\tm[k] = 2\n}\n' > build/imk_unc.goo
-	@$(COMPILER) -o build/imk_unc build/imk_unc.goo 2>build/imk_unc.cerr || { echo "iface-map-key-uncomparable-probe: FAIL (should COMPILE, panic at runtime)"; cat build/imk_unc.cerr; exit 1; }
-	@./build/imk_unc 2>build/imk_unc.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "iface-map-key-uncomparable-probe: FAIL (no panic)"; exit 1; fi; \
-	  if ! grep -qi "comparing uncomparable" build/imk_unc.err; then echo "iface-map-key-uncomparable-probe: FAIL (wrong message)"; cat build/imk_unc.err; exit 1; fi
-	@echo "iface-map-key-uncomparable-probe: PASS"
-
-# Task 3 (spread `f(s...)`): four distinct reject shapes, each with its own
-# diagnostic (expression_checker.c's has_spread block) — spread on a
-# non-variadic callee, a spread element-type mismatch (no coercion, even
-# though int32->int64 is otherwise a permitted numeric widening), a spread
-# call missing a required fixed argument, and (reviewer finding, closed by
-# making the spread checks independent of check_signature) the same
-# element-type mismatch reached through a function-VALUED STRUCT FIELD
-# callee (`o.Sum(s...)`), whose name-based resolution never sets
-# check_signature — before the fix this compiled silently.
-spread-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== spread-reject-probe: spread f(s...) must reject four distinct ways ==="
-	@printf 'package main\nfunc f(a int) int { return a }\nfunc main(){ s := []int{1,2,3}; _ = f(s...) }\n' > build/spread_nonvariadic.goo
-	@printf 'package main\nfunc sum64(xs ...int64) int64 { return 0 }\nfunc main(){ s := []int32{1,2,3}; _ = sum64(s...) }\n' > build/spread_elemmismatch.goo
-	@printf 'package main\nfunc tagged(tag string, xs ...int) int { return 0 }\nfunc main(){ s := []int{1,2,3}; _ = tagged(s...) }\n' > build/spread_missingfixed.goo
-	@printf 'package main\ntype Ops struct { Sum func(xs ...int64) int64 }\nfunc sum64(xs ...int64) int64 { return 0 }\nfunc main(){ o := Ops{Sum: sum64}; s := []int32{1,2,3}; _ = o.Sum(s...) }\n' > build/spread_fieldelemmismatch.goo
-	@rm -f build/spread_nonvariadic build/spread_elemmismatch build/spread_missingfixed build/spread_fieldelemmismatch
-	@$(COMPILER) -o build/spread_nonvariadic build/spread_nonvariadic.goo > build/spread_nonvariadic.out 2> build/spread_nonvariadic.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "spread-reject-probe: FAIL (non-variadic: f(s...) silently accepted)"; exit 1; fi; \
-	if [ -x build/spread_nonvariadic ]; then echo "spread-reject-probe: FAIL (non-variadic: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "spread argument requires a variadic function" build/spread_nonvariadic.err; then echo "spread-reject-probe: FAIL (non-variadic: wrong/missing diagnostic)"; cat build/spread_nonvariadic.err; exit 1; fi
-	@$(COMPILER) -o build/spread_elemmismatch build/spread_elemmismatch.goo > build/spread_elemmismatch.out 2> build/spread_elemmismatch.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "spread-reject-probe: FAIL (elem mismatch: []int32 into ...int64 silently accepted)"; exit 1; fi; \
-	if [ -x build/spread_elemmismatch ]; then echo "spread-reject-probe: FAIL (elem mismatch: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "cannot spread \[\]int32 into variadic parameter ...int64" build/spread_elemmismatch.err; then echo "spread-reject-probe: FAIL (elem mismatch: wrong/missing diagnostic)"; cat build/spread_elemmismatch.err; exit 1; fi
-	@$(COMPILER) -o build/spread_missingfixed build/spread_missingfixed.goo > build/spread_missingfixed.out 2> build/spread_missingfixed.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "spread-reject-probe: FAIL (missing fixed arg: tagged(s...) silently accepted)"; exit 1; fi; \
-	if [ -x build/spread_missingfixed ]; then echo "spread-reject-probe: FAIL (missing fixed arg: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "spread call must supply exactly the fixed arguments then one slice" build/spread_missingfixed.err; then echo "spread-reject-probe: FAIL (missing fixed arg: wrong/missing diagnostic)"; cat build/spread_missingfixed.err; exit 1; fi
-	@$(COMPILER) -o build/spread_fieldelemmismatch build/spread_fieldelemmismatch.goo > build/spread_fieldelemmismatch.out 2> build/spread_fieldelemmismatch.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "spread-reject-probe: FAIL (struct-field elem mismatch: o.Sum(s...) with []int32 silently accepted)"; exit 1; fi; \
-	if [ -x build/spread_fieldelemmismatch ]; then echo "spread-reject-probe: FAIL (struct-field elem mismatch: emitted a binary despite the error)"; exit 1; fi; \
-	if ! grep -q "cannot spread \[\]int32 into variadic parameter ...int64" build/spread_fieldelemmismatch.err; then echo "spread-reject-probe: FAIL (struct-field elem mismatch: wrong/missing diagnostic)"; cat build/spread_fieldelemmismatch.err; exit 1; fi
-	@echo "spread-reject-probe: PASS (all four spread-reject shapes correctly rejected)"
-
 # P4.5: source-dir-relative imports. Three throwaway package trees under
 # build/reldir_probe/, each proving one resolution rule from the design doc
 # (docs/superpowers/specs/2026-07-10-p4-packages-a-design.md):
@@ -2199,7 +1990,7 @@ stdlib-coverage-drift:
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).
-.PHONY: comptime-value-reject-probe comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench
+.PHONY: comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench
 # The four golden suites (test-golden, test-golden-o2, test-golden-poison,
 # test-golden-reject) moved to Bazel on the compile/run split:
 #   bazel test //examples:test_golden //examples:test_golden_o2 \

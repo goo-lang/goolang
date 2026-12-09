@@ -8,9 +8,6 @@ comment-lines-probe
 composite-literal-reject-probe
 comptime-generic-compose-ir-pin
 comptime-value-reject-matrix
-comptime-value-reject-probe
-const-array-bounds-probe
-conv-reject-probe
 cwd-link-probe
 deadlock-goroutine-probe
 deadlock-probe
@@ -23,10 +20,8 @@ findings-probe-selftest
 flag-parity-probe
 flip-probe
 fpga-equiv-probe
-generics-reject-probe
 globalcall-init-probe
 hexesc-reject-probe
-iface-map-key-uncomparable-probe
 iface-parse-probe
 lane-count-probe
 lanes-kernel-ir-pin
@@ -35,7 +30,6 @@ no-skip-probe
 obj-header-tsan
 outoftree-probe
 podman-image-probe
-println-badtype-probe
 rawstring-cr-probe
 readline-probe
 reldir-import-probe
@@ -47,11 +41,9 @@ source-drift-selftest
 spin-bootstrap-probe
 spin-deadlock-model-probe
 spmd-bench-probe
-spread-reject-probe
 stdlib-coverage-drift
 stencil-parallel-probe
 stencil-race-runbook-probe
-struct-map-key-reject-probe
 symlink-escape-lint
 v2-bootstrap-pilot
 verify-core-split-probe
