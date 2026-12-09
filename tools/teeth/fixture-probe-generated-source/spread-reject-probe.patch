@@ -1,0 +1,15 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..c2628566 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -4754,7 +4754,9 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
+                 if (arg_type->kind != TYPE_SLICE || !elem_want ||
+                     !type_equals(arg_type->data.slice.element_type, elem_want)) {
+                     type_error(checker, arg->pos,
+-                               "cannot spread %s into variadic parameter ...%s",
++                               /* RED CONTROL of spread-reject-probe (literal dots): the text
++                                * drops the three dots before the element type. */
++                               "cannot spread %s into variadic parameter %s",
+                                type_to_string(arg_type),
+                                elem_want ? type_to_string(elem_want) : "?");
+                     return NULL;

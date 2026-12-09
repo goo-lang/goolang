@@ -3221,6 +3221,189 @@ test_suite(
     ],
 )
 
+# Task 8 batch 4: eight printf gates with a regex, a literal with dots, two
+# diagnostics, a non-zero run exit, or a forbidden string. Each comment below
+# names the Makefile recipe that the target came from. A reject target also
+# checks that no binary is emitted and that stderr has no verifier noise (the
+# recipes of cvr, gen_uninferable and println_bad check the noise, the others
+# do not: stricter, and each passes on the plain tree).
+
+# Makefile recipe `comptime-value-reject-probe` (Makefile:820 at base 43fd0f8f).
+# A runtime value passed to a `comptime` parameter must fail with a clean
+# diagnostic. Recipe pattern (grep -qiE): "compile-time constant|comptime parameter".
+goo_reject_probe(
+    name = "comptime_value_reject_probe__cvr",
+    src = "//tests/probes/src:comptime-value-reject-probe/cvr.goo",
+    stderr_regex = "compile-time constant|comptime parameter",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "comptime_value_reject_probe",
+    tests = [
+        ":comptime_value_reject_probe__cvr",
+    ],
+)
+
+# Makefile recipe `generics-reject-probe` (Makefile:1908 at base 43fd0f8f).
+# Generic function declaration invariants. gen_conflict is generated from the
+# recipe ("conflicting types", grep -qi). The other three are hand targets:
+# gen_uninferable: Makefile:1915-1918, regex (grep -qiE).
+# gen_badconstraint: Makefile:1919-1921, regex (grep -qiE). Its second
+# alternative `constraint` makes the first one redundant, and the pattern is
+# kept as the recipe has it.
+# gen_opaque_op: Makefile:1922-1924, a non-zero exit and no verifier noise, and
+# no diagnostic.
+goo_reject_probe(
+    name = "generics_reject_probe__gen_uninferable",
+    src = "//tests/probes/src:generics-reject-probe/gen_uninferable.goo",
+    stderr_regex = "never used in a parameter|cannot be inferred",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "generics_reject_probe__gen_badconstraint",
+    src = "//tests/probes/src:generics-reject-probe/gen_badconstraint.goo",
+    stderr_regex = "constraint must be an interface|constraint",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "generics_reject_probe__gen_opaque_op",
+    src = "//tests/probes/src:generics-reject-probe/gen_opaque_op.goo",
+    reject_only = True,
+    reason = "Makefile:1922 asserts a non-zero exit and no verifier noise, and names no diagnostic",
+)
+test_suite(
+    name = "generics_reject_probe",
+    tests = [
+        ":generics_reject_probe__gen_badconstraint",
+        ":generics_reject_probe__gen_conflict",
+        ":generics_reject_probe__gen_opaque_op",
+        ":generics_reject_probe__gen_uninferable",
+    ],
+)
+
+# Makefile recipe `println-badtype-probe` (Makefile:1879 at base 43fd0f8f).
+# Printing an unsupported type (a map) must fail cleanly. Recipe pattern
+# (grep -qiE): "unsupported|cannot print|Println".
+goo_reject_probe(
+    name = "println_badtype_probe__println_bad",
+    src = "//tests/probes/src:println-badtype-probe/println_bad.goo",
+    stderr_regex = "unsupported|cannot print|Println",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "println_badtype_probe",
+    tests = [
+        ":println_badtype_probe__println_bad",
+    ],
+)
+
+# Makefile recipe `struct-map-key-reject-probe` (Makefile:2038 at base 43fd0f8f).
+# struct_mapkey_slice: Makefile:2041-2047, regex (grep -qE, case sensitive):
+# "not comparable|invalid map key type". struct_mapkey_array is generated
+# from the recipe ("not yet supported in v1").
+goo_reject_probe(
+    name = "struct_map_key_reject_probe__struct_mapkey_slice",
+    src = "//tests/probes/src:struct-map-key-reject-probe/struct_mapkey_slice.goo",
+    stderr_regex = "not comparable|invalid map key type",
+)
+test_suite(
+    name = "struct_map_key_reject_probe",
+    tests = [
+        ":struct_map_key_reject_probe__struct_mapkey_array",
+        ":struct_map_key_reject_probe__struct_mapkey_slice",
+    ],
+)
+
+# Makefile recipe `spread-reject-probe` (Makefile:2087 at base 43fd0f8f).
+# spread_missingfixed and spread_nonvariadic are generated from the recipe.
+# spread_elemmismatch (Makefile:2099-2102) and spread_fieldelemmismatch
+# (Makefile:2107-2110) grep without -F, and their pattern holds `...`, which a
+# BRE reads as three wildcards. Ruling D3: the dots are literal characters, so
+# each target holds a fixed string. That is stricter than the recipe.
+goo_reject_probe(
+    name = "spread_reject_probe__spread_elemmismatch",
+    src = "//tests/probes/src:spread-reject-probe/spread_elemmismatch.goo",
+    stderr_contains = "cannot spread []int32 into variadic parameter ...int64",
+)
+goo_reject_probe(
+    name = "spread_reject_probe__spread_fieldelemmismatch",
+    src = "//tests/probes/src:spread-reject-probe/spread_fieldelemmismatch.goo",
+    stderr_contains = "cannot spread []int32 into variadic parameter ...int64",
+)
+test_suite(
+    name = "spread_reject_probe",
+    tests = [
+        ":spread_reject_probe__spread_elemmismatch",
+        ":spread_reject_probe__spread_fieldelemmismatch",
+        ":spread_reject_probe__spread_missingfixed",
+        ":spread_reject_probe__spread_nonvariadic",
+    ],
+)
+
+# Makefile recipe `const-array-bounds-probe` (Makefile:799 at base 43fd0f8f).
+# cabp_oob: Makefile:799-808. The compile must succeed, the run must exit 2,
+# and stderr must hold "bounds check failed" (grep -qi, case insensitive) AND
+# "length 3" (grep -q, case sensitive). One flag sets the case mode of every
+# stderr_* value, so the first pattern is a regex with a character class for
+# each letter: that is exactly a case-insensitive match, and "length 3" stays
+# case sensitive. cabp_expr is generated from the recipe ("length 5").
+goo_expect_probe(
+    name = "const_array_bounds_probe__cabp_oob",
+    src = "//tests/probes/src:const-array-bounds-probe/cabp_oob.goo",
+    exit_code = 2,
+    stderr_regex = "[Bb][Oo][Uu][Nn][Dd][Ss] [Cc][Hh][Ee][Cc][Kk] [Ff][Aa][Ii][Ll][Ee][Dd]",
+    stderr_contains = "length 3",
+)
+test_suite(
+    name = "const_array_bounds_probe",
+    tests = [
+        ":const_array_bounds_probe__cabp_expr",
+        ":const_array_bounds_probe__cabp_oob",
+    ],
+)
+
+# Makefile recipe `iface-map-key-uncomparable-probe` (Makefile:2068 at base 43fd0f8f).
+# An uncomparable dynamic key must compile and then panic at run time. The
+# recipe asserts a run exit that is not 0 (any code) and the message
+# "comparing uncomparable" (grep -qi). exit_nonzero also refuses 124 and 128 or
+# more (a hang or a signal), which is stricter than the recipe.
+goo_expect_probe(
+    name = "iface_map_key_uncomparable_probe__imk_unc",
+    src = "//tests/probes/src:iface-map-key-uncomparable-probe/imk_unc.goo",
+    exit_nonzero = True,
+    stderr_contains = "comparing uncomparable",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "iface_map_key_uncomparable_probe",
+    tests = [
+        ":iface_map_key_uncomparable_probe__imk_unc",
+    ],
+)
+
+# Makefile recipe `conv-reject-probe` (Makefile:674 at base 43fd0f8f).
+# cr_shadow, cr_string and cr_numok are generated from the recipe. cr_bool is
+# Makefile:687-690: the compile fails, stderr must NOT hold "Undefined
+# variable" (grep -qiE) and must hold "cannot convert to bool" (grep -qiE).
+# Neither pattern has a metacharacter, so both are fixed strings. The recipe
+# never checks the verifier noise of cr_bool: the target does (stricter).
+goo_reject_probe(
+    name = "conv_reject_probe__cr_bool",
+    src = "//tests/probes/src:conv-reject-probe/cr_bool.goo",
+    stderr_contains = "cannot convert to bool",
+    stderr_excludes = "Undefined variable",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "conv_reject_probe",
+    tests = [
+        ":conv_reject_probe__cr_bool",
+        ":conv_reject_probe__cr_numok",
+        ":conv_reject_probe__cr_shadow",
+        ":conv_reject_probe__cr_string",
+    ],
+)
+
 # Receiver-kind soundness, RTTI sweep (arc 18): iface-recv-kind-probe (Bazel)
 # covers the checker-level gate (type_interface_satisfied) at a direct
 # variable declaration — a statically-known concrete type boxed into a
