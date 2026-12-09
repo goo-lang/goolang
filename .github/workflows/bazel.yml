@@ -16,6 +16,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # FIRST, because it needs no package and no Bazel, so it fails in
+      # seconds. Every red-control patch of tools/teeth (and each one that
+      # tools/families.tsv names) must still apply to this tree. This job runs
+      # family_parity for five families only, so a control of any other family
+      # could stop applying unseen (2026-12-07). The nightly workflow runs
+      # family_parity for all families. The self-test proves that a patch that
+      # does not apply, a missing patch and zero patches each fail.
+      - name: Check that every red-control patch applies
+        run: |
+          ./tools/check_control_patches.sh --self-test
+          ./tools/check_control_patches.sh
+
       # THE COMPILER IS NOT INSTALLED HERE. Bazel compiles with the clang,
       # lld and LLVM C API of the LLVM 23.1.5 download (MODULE.bazel), so no
       # llvm-dev and no CC override.
