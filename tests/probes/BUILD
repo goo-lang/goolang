@@ -4644,7 +4644,7 @@ goo_script_probe(
 )
 
 # The --self-test arm of scripts/env_probes.sh, for all four gates. A stub
-# compiler (or a copy of the doc) that is right stays green, and each of 26
+# compiler (or a copy of the doc) that is right stays green, and each of 25
 # mutations breaks one check, must turn the script red, and must name that
 # check in its message.
 goo_script_probe(
