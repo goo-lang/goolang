@@ -7,7 +7,7 @@ rationale and the compiler fix (defer arg-stash) that unblocked the pattern.
 
 Every snippet below is either a verbatim excerpt from a committed golden
 (`examples/spmd_*.goo`) or a program compiled and run during this task
-(the `spmd-bench-probe` Makefile target's inline kernel).
+(the `spmd-bench-probe` kernel, now in `tests/probes/fixtures/spmd-bench-probe/`).
 
 ## The canonical program
 
@@ -265,7 +265,7 @@ consecutive runs:
 reproducible CI numbers.** `spmd-bench-probe` reports wall-clock and CPU
 utilization as informational lines only; it never asserts a speedup
 threshold (an opt-in `SPMD_BENCH_ASSERT_SPEEDUP` gate exists for manual local
-runs — see the Makefile target's comment). Confirmed with `GOMAXPROCS=1`: the
+runs — see the comment in `scripts/parallel_timing_probe.sh`). Confirmed with `GOMAXPROCS=1`: the
 same probe still compiles, runs, and asserts bit-identical output correctly
 — the 8-lane variant simply runs no faster than serial (speedup ~0.8x) when
 only one OS thread is available, which is expected and does not fail the

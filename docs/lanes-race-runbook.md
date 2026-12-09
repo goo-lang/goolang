@@ -118,7 +118,7 @@ practice on the paths they exercise:
    8-lane CPU-bound workload built via `lanes.Partition`/`lanes.Run` (comptime
    `count=8`), asserted bit-identical against the same computation run
    serially with no lanes/goroutines involved at all, plus informational
-   wall/CPU/speedup reporting (see its Makefile recipe comment for the
+   wall/CPU/speedup reporting (see the comment in `scripts/parallel_timing_probe.sh` for the
    opt-in `LANES_BENCH_ASSERT_SPEEDUP` hard gate).
 
 **Why this is a backstop and not a proof:** a genuine data race in the
