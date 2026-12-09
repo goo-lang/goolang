@@ -1,9 +1,6 @@
 analyzer-lanes-selftest
 arc-daemon-blocks-probe
 arena-rss-probe
-charlit-reject-probe
-comptime-generic-compose-ir-pin
-comptime-value-reject-matrix
 cwd-link-probe
 deadlock-goroutine-probe
 deadlock-probe
@@ -15,10 +12,7 @@ findings-probe-selftest
 flag-parity-probe
 flip-probe
 fpga-equiv-probe
-hexesc-reject-probe
 lane-count-probe
-lanes-kernel-ir-pin
-lanes-monomorphize-ir-pin
 no-skip-probe
 obj-header-tsan
 podman-image-probe

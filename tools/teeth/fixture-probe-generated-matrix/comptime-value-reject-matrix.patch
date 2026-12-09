@@ -1,0 +1,17 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..976d7b4e 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -2445,7 +2445,11 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
+             // TYPES, so the expression-carrying gate lives here (the
+             // select-statement send comm has its own sibling gate in
+             // type_check_select_stmt).
+-            if (!reject_comptime_function_value(checker, binary->right, right_type,
++            /* RED CONTROL of comptime-value-reject-matrix: the channel-send wall
++             * is down, so `ch <- fill` is no longer rejected for a comptime
++             * function. The matrix case channel-send sees a compile that
++             * succeeds or a verifier error. */
++            if (0 && !reject_comptime_function_value(checker, binary->right, right_type,
+                                                 expr->pos, "sent on a channel")) {
+                 return NULL;
+             }

@@ -9,3 +9,11 @@ exports_files(glob([
     "**/*.goo",
     "**/*.go",
 ]))
+
+# The 19 sources and the throwaway GOOROOT of comptime-value-reject-matrix. The
+# script probe reads the directory, so every file of it is data.
+filegroup(
+    name = "comptime-value-reject-matrix-files",
+    srcs = glob(["comptime-value-reject-matrix/**"]),
+    visibility = ["//tests/probes:__pkg__"],
+)

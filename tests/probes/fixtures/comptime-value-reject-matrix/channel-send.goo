@@ -1,0 +1,6 @@
+package main
+func fill(comptime n int, s int) int { return s }
+func main() {
+    ch := make(chan int, 1)
+    ch <- fill
+}

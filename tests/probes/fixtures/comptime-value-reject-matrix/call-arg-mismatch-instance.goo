@@ -1,0 +1,8 @@
+package main
+func sum4(arr [4]int) int { return arr[0] }
+func f(comptime n int, s int) int {
+    var a [n]int
+    a[0] = s
+    return sum4(a)
+}
+func main() { _ = f(2, 5) }
