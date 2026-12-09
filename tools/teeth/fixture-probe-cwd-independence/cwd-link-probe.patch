@@ -1,0 +1,13 @@
+diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
+index 2b6692cb..2ddfd673 100644
+--- a/src/codegen/codegen.c
++++ b/src/codegen/codegen.c
+@@ -1797,7 +1797,7 @@ static const char* goo_runtime_archive_path(void) {
+         char* slash = strrchr(exe, '/');        // dir-of-exe
+         if (slash) {
+             *slash = '\0';
+-            if (archive_path_in(buf, sizeof(buf), exe, "/../lib/libgoo_runtime.a")) {
++            if (archive_path_in(buf, sizeof(buf), exe, "/../lib/libgoo_runtime.a.gone")) {
+                 struct stat st;
+                 if (stat(buf, &st) == 0) return buf; // exists relative to the binary
+             }

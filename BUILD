@@ -22,6 +22,9 @@ exports_files(glob(["tests/superset/*.txt"]))
 # The doc that spec-conformance checks against its manifest.
 exports_files(["docs/GO_SPEC_CONFORMANCE.md"])
 
+# The runbook that stencil-race-runbook-probe checks for its section headings.
+exports_files(["docs/lanes-race-runbook.md"])
+
 # Task 14 needs whole-directory reads as sh_test data.
 #
 # THERE IS NO //:c_sources, and there cannot be one from here. A glob does not
@@ -202,8 +205,11 @@ test_suite(
         "//tests/probes:conv_probe",
         "//tests/probes:conv_reject_probe",
         "//tests/probes:copy_reject_probe",
+        "//tests/probes:cwd_link_probe",
         "//tests/probes:dead_package_code_probe",
+        "//tests/probes:deadlock_goroutine_probe",
         "//tests/probes:deadlock_poll_selftest",
+        "//tests/probes:deadlock_probe",
         "//tests/probes:diag_format_probe",
         "//tests/probes:diag_format_selftest",
         "//tests/probes:diagnostics_drift_probe",
@@ -218,6 +224,7 @@ test_suite(
         "//tests/probes:emit_llvm_probe",
         "//tests/probes:emit_llvm_selftest",
         "//tests/probes:enum_probe",
+        "//tests/probes:env_probes_selftest",
         "//tests/probes:error_arity_probe",
         "//tests/probes:erru_abi_probe",
         "//tests/probes:erru_catch_probe",
@@ -313,6 +320,7 @@ test_suite(
         "//tests/probes:pthread_return_probe",
         "//tests/probes:ptr_recv_nonaddr_probe",
         "//tests/probes:rawstring_cr_probe",
+        "//tests/probes:readline_probe",
         "//tests/probes:reldir_import_probe",
         "//tests/probes:release_package_probe",
         "//tests/probes:return_mismatch_probe",
@@ -336,6 +344,7 @@ test_suite(
         "//tests/probes:spread_reject_probe",
         "//tests/probes:stdlib_smoke_coverage",
         "//tests/probes:stencil_parallel_probe",
+        "//tests/probes:stencil_race_runbook_probe",
         "//tests/probes:strindex_probe",
         "//tests/probes:strindex_reject_probe",
         "//tests/probes:string_bounds_probe",

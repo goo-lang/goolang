@@ -78,12 +78,12 @@ continue-probe	fixture probe (golden)	//tests/probes:continue_probe	tools/teeth/
 conv-probe	fixture probe (golden)	//tests/probes:conv_probe	tools/teeth/fixture-probe-golden/conv-probe.patch
 conv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:conv_reject_probe	tools/teeth/fixture-probe-generated-source/conv-reject-probe.patch
 copy-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:copy_reject_probe	tools/teeth/fixture-probe-generated-source/copy-reject-probe.patch
-cwd-link-probe	fixture probe (cwd independence)	-	-
+cwd-link-probe	fixture probe (cwd independence)	//tests/probes:cwd_link_probe	tools/teeth/fixture-probe-cwd-independence/cwd-link-probe.patch
 dead-package-code-probe	script probe	//tests/probes:dead_package_code_probe	tools/teeth/script-probe/dead-package-code-probe.patch
-deadlock-goroutine-probe	fixture probe (abort expected)	-	-
+deadlock-goroutine-probe	fixture probe (abort expected)	//tests/probes:deadlock_goroutine_probe	tools/teeth/fixture-probe-abort-expected/deadlock-goroutine-probe.patch
 deadlock-poll-probe	concurrency probe (script)	//tests/concurrency:deadlock_poll_probe	tools/teeth/concurrency/deadlock-poll-probe.patch
 deadlock-poll-selftest	self-test	//tests/probes:deadlock_poll_selftest	tools/teeth/self-test/deadlock-poll-selftest.patch
-deadlock-probe	fixture probe (abort expected)	-	-
+deadlock-probe	fixture probe (abort expected)	//tests/probes:deadlock_probe	tools/teeth/fixture-probe-abort-expected/deadlock-probe.patch
 default-thread-count-test	unit test binary	//tests/concurrency:default_thread_count_test	tools/teeth/unit-test/default-thread-count-test.patch
 diag-format-probe	script probe	//tests/probes:diag_format_probe	tools/teeth/script-probe/diag-format-probe.patch
 diag-format-selftest	self-test	//tests/probes:diag_format_selftest	tools/teeth/self-test/diag-format-selftest.patch
@@ -100,6 +100,7 @@ embed-literal-reject-probe	fixture probe (generated source: reject/abort/behavio
 emit-llvm-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:emit_llvm_probe	tools/teeth/fixture-probe-generated-source/emit-llvm-probe.patch
 emit-llvm-selftest	self-test	//tests/probes:emit_llvm_selftest	tools/teeth/self-test/emit-llvm-selftest.patch
 enum-probe	fixture probe (golden)	//tests/probes:enum_probe	tools/teeth/fixture-probe-golden/enum-probe.patch
+env-probes-selftest	self-test	//tests/probes:env_probes_selftest	tools/teeth/self-test/env-probes-selftest.patch
 error-arity-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:error_arity_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 erru-abi-probe	fixture probe (golden)	//tests/probes:erru_abi_probe	tools/teeth/fixture-probe-golden/erru-abi-probe.patch
 erru-catch-probe	fixture probe (golden)	//tests/probes:erru_catch_probe	tools/teeth/fixture-probe-golden/erru-catch-probe.patch
@@ -224,7 +225,7 @@ proof-cache-shell-probe	analyser/lint	//tests/probes:proof_cache_shell_probe	too
 pthread-return-probe	analyser/lint	//tests/probes:pthread_return_probe	tools/teeth/analyser/pthread-return-probe.patch
 ptr-recv-nonaddr-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:ptr_recv_nonaddr_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 rawstring-cr-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:rawstring_cr_probe	tools/teeth/fixture-probe-generated-source/rawstring-cr-probe.patch
-readline-probe	fixture probe (stdin piped)	-	-
+readline-probe	fixture probe (stdin piped)	//tests/probes:readline_probe	tools/teeth/fixture-probe-stdin-piped/readline-probe.patch
 reldir-import-probe	fixture probe (generated multi-file)	//tests/probes:reldir_import_probe	tools/teeth/fixture-probe-generated-multi-file/reldir-import-probe.patch
 release-decision-teeth	mutation teeth	-	-
 release-decision-test	unit test binary	//tests/unit/types:release_decision_test	tools/teeth/unit-test/release-decision-test.patch
@@ -259,7 +260,7 @@ spread-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//t
 stdlib-coverage-drift	meta-gate	-	-
 stdlib-smoke-coverage	meta-gate	//tests/probes:stdlib_smoke_coverage	tools/teeth/meta-gate/stdlib-smoke-coverage.patch
 stencil-parallel-probe	behaviour probe (reports timing)	//tests/probes:stencil_parallel_probe	tools/teeth/behaviour-probe-timing/stencil-parallel-probe.patch
-stencil-race-runbook-probe	doc/runbook probe	-	-
+stencil-race-runbook-probe	doc/runbook probe	//tests/probes:stencil_race_runbook_probe	tools/teeth/doc-runbook-probe/stencil-race-runbook-probe.patch
 strindex-probe	fixture probe (golden)	//tests/probes:strindex_probe	tools/teeth/fixture-probe-golden/strindex-probe.patch
 strindex-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:strindex_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 string-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:string_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
