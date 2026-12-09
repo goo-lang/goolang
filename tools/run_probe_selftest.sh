@@ -25,7 +25,8 @@ trap 'rm -rf "$W"' EXIT
 # The stub compiler. STUB_CRC is the compile exit code, STUB_CERR the compile
 # stderr, STUB_EMIT_BIN=1 makes a failed compile leave a binary behind,
 # STUB_OUT / STUB_ERR / STUB_RC are what the compiled program prints and
-# returns. printf %b turns \n in a value into a newline.
+# returns. STUB_SLEEP=N makes the compile sleep N seconds first, to stand in
+# for a hung compiler. printf %b turns \n in a value into a newline.
 cat > "$W/goo" <<'STUB'
 #!/usr/bin/env bash
 out=""
@@ -39,6 +40,7 @@ write_bin() {
     } > "$out"
     chmod +x "$out"
 }
+[ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
 [ -n "${STUB_CERR:-}" ] && printf '%b' "$STUB_CERR" >&2
 if [ "${STUB_CRC:-0}" -ne 0 ]; then
     [ "${STUB_EMIT_BIN:-0}" = 1 ] && write_bin
@@ -63,7 +65,7 @@ run_case() {
     local got
     CASES=$((CASES + 1))
     (
-        unset STUB_CRC STUB_CERR STUB_EMIT_BIN STUB_OUT STUB_ERR STUB_RC
+        unset STUB_SLEEP STUB_CRC STUB_CERR STUB_EMIT_BIN STUB_OUT STUB_ERR STUB_RC
         for kv in "${envs[@]}"; do export "$kv"; done
         bash "$RUNNER" --compiler "$W/goo" --archive "$W/libstub.a" --src "$W/p.goo" "$@" \
             >"$W/case.log" 2>&1
@@ -225,6 +227,34 @@ run_case "run timeout exit 124 fails"              1 STUB_RC=124 -- --exit 124
 run_case "stdout-contains passes"                  0 STUB_OUT='hello world\n' -- --stdout-contains world
 run_case "stdout-contains fails"                   1 STUB_OUT='hello\n' -- --stdout-contains world
 run_case "unknown flag is misuse"                  2 -- --no-such-flag
+
+echo "--- --compile-timeout"
+# A hang must be a FAIL in every mode. The run-mode, --reject and --stdout-not
+# cases below each sleep 3 s against a 1 s limit.
+msg_case "compile-timeout: hang fails in run mode"  1 'compiler hung' STUB_SLEEP=3 -- --exit 0 --compile-timeout 1
+msg_case "compile-timeout: message names the limit" 1 'after 1s' STUB_SLEEP=3 -- --exit 0 --compile-timeout 1
+# Without the fix a hang compiled cleanly and counted as a rejection (exit 124
+# is below 128). It must never be a rejection.
+msg_case "compile-timeout: hang is not a rejection" 1 'compiler hung' STUB_SLEEP=3 STUB_CRC=1 STUB_CERR='syntax error\n' -- --reject --stderr-contains 'syntax error' --compile-timeout 1
+msg_case "compile-timeout: hang is not a reject-only" 1 'compiler hung' STUB_SLEEP=3 STUB_CRC=1 -- --reject --reject-only --reason 'no diagnostic' --compile-timeout 1
+# --stdout-not passes on a failed compile, so a hang must not hide there.
+msg_case "compile-timeout: hang fails stdout-not"   1 'compiler hung' STUB_SLEEP=3 STUB_CRC=1 -- --stdout-not 7 --compile-timeout 1
+run_case "compile-timeout: fast compile passes"     0 STUB_OUT='7\n' -- --exit 0 --compile-timeout 1
+run_case "compile-timeout: fast reject passes"      0 STUB_CRC=1 STUB_CERR='syntax error\n' -- --reject --stderr-contains 'syntax error' --compile-timeout 1
+run_case "compile-timeout: fast stdout-not passes"  0 STUB_OUT='8\n' -- --stdout-not 7 --compile-timeout 1
+# The default limit must not fire on a quick compile.
+run_case "compile-timeout: default passes a fast compile" 0 STUB_OUT='7\n' -- --exit 0
+# A compiler that exits 124 on its own cannot be told from a timeout: the
+# runner sees only the exit code. It reports "compiler hung" rather than
+# trusting 124 as a rejection, the same rule the run side applies to rc 124.
+msg_case "compile-timeout: own exit 124 is a hang"  1 'compiler hung' STUB_CRC=124 STUB_CERR='syntax error\n' -- --reject --stderr-contains 'syntax error'
+msg_case "compile-timeout: own exit 124 fails stdout-not" 1 'compiler hung' STUB_CRC=124 -- --stdout-not 7
+msg_case "compile-timeout: 0 is misuse"       2 'positive integer' -- --exit 0 --compile-timeout 0
+msg_case "compile-timeout: -1 is misuse"      2 'positive integer' -- --exit 0 --compile-timeout -1
+msg_case "compile-timeout: abc is misuse"     2 'positive integer' -- --exit 0 --compile-timeout abc
+msg_case "compile-timeout: 1.5 is misuse"     2 'positive integer' -- --exit 0 --compile-timeout 1.5
+msg_case "compile-timeout: empty is misuse"   2 'positive integer' -- --exit 0 --compile-timeout ''
+msg_case "compile-timeout: missing value is misuse" 2 'needs a value' -- --exit 0 --compile-timeout
 
 # The suite must be able to go red. Run one case with a verdict that is
 # certainly wrong (exit 0 compared with want 1) and require the counter to

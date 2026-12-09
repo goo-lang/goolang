@@ -37,6 +37,10 @@
 #                         --stderr-* flags) and with --stdout-not.
 #   --exit-nonzero        the run exits with a code that is not 0, not 124 and
 #                         below 128 (R61(a): 128 or more is a signal)
+#   --compile-timeout S   seconds the COMPILE may take (positive integer, default
+#                         30). Separate from --timeout, which bounds only
+#                         the program run. Exit 124 from the compile is a FAIL
+#                         ("compiler hung") in every mode, never a rejection.
 #   --stdout-not V        passes when the compile fails or the output is not V
 #   --reject-only         a --reject with no diagnostic; needs --reason TEXT
 #
@@ -45,7 +49,7 @@ set -uo pipefail
 
 COMPILER=""; ARCHIVE=""; GOOROOT_DIR=""; SRC=""
 EXPECTED=""; WANT_RC=""; STDOUT_HAS=""
-GOOFLAGS_IN=""; TIMEOUT=10; REJECT=0; IGNORECASE=0
+GOOFLAGS_IN=""; TIMEOUT=10; COMPILE_TIMEOUT=30; REJECT=0; IGNORECASE=0
 STDERR_HAS=(); STDERR_RE=(); STDERR_NOT=(); COMPILE_NOT=()
 STDOUT_EQ=""; STDOUT_EQ_SET=0; EXIT_NONZERO=0
 STDOUT_NOT=""; STDOUT_NOT_SET=0; REJECT_ONLY=0; REASON=""
@@ -77,6 +81,8 @@ while [ $# -gt 0 ]; do
         --stdout-contains) STDOUT_HAS="$2"; shift 2 ;;
         --gooflags)        GOOFLAGS_IN="$2"; shift 2 ;;
         --timeout)         TIMEOUT="$2"; shift 2 ;;
+        --compile-timeout) [ $# -ge 2 ] || { echo "run_probe: --compile-timeout needs a value"; exit 2; }
+                           COMPILE_TIMEOUT="$2"; shift 2 ;;
         --stderr-ignorecase) IGNORECASE=1; shift ;;
         --reject)          REJECT=1; shift ;;
         *) echo "run_probe: unknown argument '$1'"; exit 2 ;;
@@ -225,6 +231,12 @@ if [ "$STDOUT_NOT_SET" -eq 1 ] && ! grep -q '[^[:space:]]' <<<"$STDOUT_NOT"; the
     echo "run_probe: an empty or whitespace-only --stdout-not value is refused"; exit 2
 fi
 
+# A zero, negative or non-numeric limit would make `timeout` disable itself or
+# fail with an exit code that reads as a hang, so it is refused up front.
+case "$COMPILE_TIMEOUT" in
+    ''|*[!0-9]*|0|0[0-9]*) echo "run_probe: --compile-timeout must be a positive integer (seconds), got '$COMPILE_TIMEOUT'"; exit 2 ;;
+esac
+
 base="$(basename "$SRC" .goo)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -233,8 +245,18 @@ export GOO_RUNTIME="$ARCHIVE"
 [ -n "$GOOROOT_DIR" ] && export GOOROOT="$GOOROOT_DIR"
 
 # shellcheck disable=SC2086
-"$COMPILER" "$SRC" -o "$work/$base" $GOOFLAGS_IN >"$work/cout" 2>"$work/cerr"
+timeout "$COMPILE_TIMEOUT" "$COMPILER" "$SRC" -o "$work/$base" $GOOFLAGS_IN >"$work/cout" 2>"$work/cerr"
 crc=$?
+
+# 124 is below 128, so --reject would take a hung compile for a clean rejection
+# and --stdout-not would pass it as a failed compile. A hang is a FAIL in every
+# mode. A compiler that exits 124 by itself looks the same to us, and is
+# reported the same way, as the run side does for rc 124.
+if [ "$crc" -eq 124 ]; then
+    echo "run_probe: FAIL $base (compiler hung: no exit after ${COMPILE_TIMEOUT}s)"
+    head -20 "$work/cerr"
+    exit 1
+fi
 
 if [ "$REJECT" -eq 1 ]; then
     # Four assertions, and the fourth is the one that distinguishes a language

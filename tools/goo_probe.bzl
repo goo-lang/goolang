@@ -55,13 +55,15 @@ def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
            gooflags, timeout_s, size, tags, extra_data,
            stderr_ignorecase = False, stdout_equals = None, stderr_regex = None,
            stderr_excludes = None, exit_nonzero = False, stdout_not = None,
-           compile_stderr_excludes = None):
+           compile_stderr_excludes = None, compile_timeout_s = None):
     args = [
         "--compiler", "$(rootpath %s)" % _COMPILER,
         "--archive", "$(rootpath %s)" % _ARCHIVE,
         "--src", "$(rootpath %s)" % src,
         "--timeout", str(timeout_s),
     ]
+    if compile_timeout_s != None:
+        args += ["--compile-timeout", str(compile_timeout_s)]
     data = [src, _COMPILER, _ARCHIVE, "//goostd:files"] + extra_data
 
     if expected:
@@ -99,10 +101,16 @@ def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
 
 def goo_probe(name, src, expected, exit_code = None, stderr_contains = None,
               gooflags = None, timeout_s = 10, size = "small", tags = [],
-              extra_data = []):
-    """Compile a fixture, run it, and diff stdout against `expected`."""
+              extra_data = [], compile_timeout_s = None):
+    """Compile a fixture, run it, and diff stdout against `expected`.
+
+    timeout_s bounds the program run. compile_timeout_s bounds the compile and
+    is passed to the runner only when set (the runner default is in
+    tools/run_probe.sh). A compile that hangs fails with "compiler hung".
+    """
     _probe(name, src, expected, exit_code, None, stderr_contains,
-           gooflags, timeout_s, size, tags, extra_data)
+           gooflags, timeout_s, size, tags, extra_data,
+           compile_timeout_s = compile_timeout_s)
 
 def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
                      stderr_contains = None, expected = None, gooflags = None,
@@ -110,7 +118,7 @@ def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
                      stderr_ignorecase = False, stdout_equals = None,
                      stderr_regex = None, stderr_excludes = None,
                      exit_nonzero = False, stdout_not = None,
-                     compile_stderr_excludes = None):
+                     compile_stderr_excludes = None, compile_timeout_s = None):
     """Compile a fixture and assert an exit code and/or a diagnostic.
 
     At least one assertion is required. The runner refuses a probe with none,
@@ -133,6 +141,10 @@ def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
                        stdout_not
       stdout_not       passes if the compile fails or the output is not this
                        text; it is its own mode and takes no other assertion
+      compile_timeout_s
+                       seconds the COMPILE may take. Passed to the runner
+                       only when set; timeout_s bounds the run alone. A hung
+                       compile fails with "compiler hung" in every mode
     """
     if exit_code != None and exit_nonzero:
         fail("goo_expect_probe(%s): exit_code and exit_nonzero conflict" % name)
@@ -149,13 +161,13 @@ def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
     _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
            gooflags, timeout_s, size, tags, extra_data, stderr_ignorecase,
            stdout_equals, stderr_regex, stderr_excludes, exit_nonzero,
-           stdout_not, compile_stderr_excludes)
+           stdout_not, compile_stderr_excludes, compile_timeout_s)
 
 def goo_reject_probe(name, src, stderr_contains = None, gooflags = None,
                      timeout_s = 10, size = "small", tags = [], extra_data = [],
                      stderr_ignorecase = False, stderr_regex = None,
                      stderr_excludes = None, reject_only = False,
-                     reason = None):
+                     reason = None, compile_timeout_s = None):
     """A fixture the compiler must REJECT, cleanly and with a named diagnostic.
 
     Four assertions, and the fourth is why this is not just an exit-code check:
@@ -175,6 +187,10 @@ def goo_reject_probe(name, src, stderr_contains = None, gooflags = None,
     non-zero exit below 128, no binary, no verifier noise) and needs a
     non-empty `reason` that says why no diagnostic is named. It cannot be
     combined with a stderr_* assertion, and `reason` is refused without it.
+
+    compile_timeout_s (optional) bounds the compile; the runner fails a hung
+    compile with "compiler hung", never as a rejection. It is passed only when
+    set.
     """
     contains = _as_list(stderr_contains)
     regex = _as_list(stderr_regex)
@@ -200,6 +216,7 @@ def goo_reject_probe(name, src, stderr_contains = None, gooflags = None,
             "--reject",
         ] + (["--reject-only", "--reason", _shq(reason)] if reject_only else [])
           + _stderr_args(contains, regex, excludes, stderr_ignorecase)
+          + (["--compile-timeout", str(compile_timeout_s)] if compile_timeout_s != None else [])
           + (["--gooflags", gooflags] if gooflags else []),
         data = [src, _COMPILER, _ARCHIVE, "//goostd:files"] + extra_data,
         size = size,
