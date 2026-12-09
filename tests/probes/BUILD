@@ -3253,17 +3253,15 @@ test_suite(
 # gen_conflict was generated from the recipe ("conflicting types", grep -qi)
 # and moved here with it. The other three are hand targets:
 # gen_uninferable: Makefile:1915-1918, regex (grep -qiE).
-# gen_badconstraint: Makefile:1919-1921, regex (grep -qiE). Its second
-# alternative `constraint` makes the first one redundant, and the pattern is
-# kept as the recipe has it. The regex also matches the fixture PATH, which
-# holds "badconstraint", so a plain reword of the diagnostic leaves the target
-# green (measured 2026-12-09): the compile line of ANY error in this file
-# satisfies it. Red control of this target:
-# tools/teeth/fixture-probe-generated-source/generics-reject-probe-gen_badconstraint.patch (it rewords the
-# diagnostic AND drops its position, so no "constraint" is left on stderr).
-# It proves the target can go red. It does not prove that the text is pinned:
-# pinning "constraint must be an interface" would, and is a stricter target
-# (R141) that the owner has not asked for.
+# gen_badconstraint: Makefile:1919-1921, regex (grep -qiE)
+# `constraint must be an interface|constraint`. That check could not fail: the
+# second alternative also matches the fixture PATH, which holds
+# "badconstraint", so the compile line of ANY error in this file satisfied it,
+# and a reworded diagnostic left it green (measured 2026-12-09). Tightened
+# (R141, and the owner's println-badtype ruling of 2026-12-09) to the first
+# alternative, case-insensitive as the recipe had it. Red control:
+# tools/teeth/fixture-probe-generated-source/generics-reject-probe-gen_badconstraint.patch,
+# which rewords the diagnostic and keeps its position.
 # gen_opaque_op: Makefile:1922-1924, a non-zero exit and no verifier noise, and
 # no diagnostic.
 goo_reject_probe(
@@ -3275,7 +3273,7 @@ goo_reject_probe(
 goo_reject_probe(
     name = "generics_reject_probe__gen_badconstraint",
     src = "//tests/probes/fixtures:generics-reject-probe/gen_badconstraint.goo",
-    stderr_regex = "constraint must be an interface|constraint",
+    stderr_contains = "constraint must be an interface",
     stderr_ignorecase = True,
 )
 goo_reject_probe(

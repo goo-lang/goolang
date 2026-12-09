@@ -1,20 +1,12 @@
 diff --git a/src/types/type_checker.c b/src/types/type_checker.c
-index 2bc91765..f1e5d408 100644
+index 2bc91765..02cd31d8 100644
 --- a/src/types/type_checker.c
 +++ b/src/types/type_checker.c
-@@ -1668,8 +1668,14 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func)
-             // interface). A non-interface bound is rejected here.
+@@ -1669,7 +1669,7 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func)
              Type* bound = g->type ? type_from_ast(checker, g->type) : NULL;
              if (!bound || bound->kind != TYPE_INTERFACE) {
--                type_error(checker, func->base.pos,
+                 type_error(checker, func->base.pos,
 -                           "type constraint must be an interface");
-+                /* RED CONTROL of generics-reject-probe (gen_badconstraint): the
-+                 * word "constraint" is gone from the diagnostic AND from its
-+                 * position prefix. The prefix is the fixture path, which holds
-+                 * "badconstraint", so rewording the text alone leaves the
-+                 * target green (measured 2026-12-09). The position is dropped
-+                 * (line 0, no file), so the compile prints only the text. */
-+                type_error(checker, (Position){0, 0, 0, NULL},
 +                           "type bound must be an interface");
                  type_checker_pop_type_params(checker, saved_tp);
                  return 0;
