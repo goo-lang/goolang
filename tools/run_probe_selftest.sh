@@ -34,12 +34,17 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
 write_bin() {
     {
         echo '#!/usr/bin/env bash'
+        [ "${STUB_RUN_IGNORE_TERM:-0}" = 1 ] && echo "trap '' TERM"
+        [ -n "${STUB_RUN_SLEEP:-}" ] && echo "sleep $STUB_RUN_SLEEP"
         echo "printf '%b' \"\$STUB_OUT\""
         echo "printf '%b' \"\$STUB_ERR\" >&2"
         echo 'exit "${STUB_RC:-0}"'
     } > "$out"
     chmod +x "$out"
 }
+# STUB_IGNORE_TERM=1 ignores SIGTERM (a ignored signal is inherited by sleep),
+# so only the KILL that `timeout -k` sends can stop it.
+[ "${STUB_IGNORE_TERM:-0}" = 1 ] && trap '' TERM
 [ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
 [ -n "${STUB_CERR:-}" ] && printf '%b' "$STUB_CERR" >&2
 if [ "${STUB_CRC:-0}" -ne 0 ]; then
@@ -52,6 +57,9 @@ STUB
 chmod +x "$W/goo"
 : > "$W/libstub.a"
 printf 'package main\n' > "$W/p.goo"
+# A compiler that is executable but cannot start: `timeout` reports 127.
+printf '#!/nonexistent/interpreter\n' > "$W/badgoo"
+chmod +x "$W/badgoo"
 
 FAILS=0
 CASES=0
@@ -65,7 +73,7 @@ run_case() {
     local got
     CASES=$((CASES + 1))
     (
-        unset STUB_SLEEP STUB_CRC STUB_CERR STUB_EMIT_BIN STUB_OUT STUB_ERR STUB_RC
+        unset STUB_SLEEP STUB_IGNORE_TERM STUB_RUN_SLEEP STUB_RUN_IGNORE_TERM RUN_PROBE_KILL_AFTER STUB_CRC STUB_CERR STUB_EMIT_BIN STUB_OUT STUB_ERR STUB_RC
         for kv in "${envs[@]}"; do export "$kv"; done
         bash "$RUNNER" --compiler "$W/goo" --archive "$W/libstub.a" --src "$W/p.goo" "$@" \
             >"$W/case.log" 2>&1
@@ -255,6 +263,31 @@ msg_case "compile-timeout: abc is misuse"     2 'positive integer' -- --exit 0 -
 msg_case "compile-timeout: 1.5 is misuse"     2 'positive integer' -- --exit 0 --compile-timeout 1.5
 msg_case "compile-timeout: empty is misuse"   2 'positive integer' -- --exit 0 --compile-timeout ''
 msg_case "compile-timeout: missing value is misuse" 2 'needs a value' -- --exit 0 --compile-timeout
+
+echo "--- --compile-timeout: a process that ignores SIGTERM"
+# `timeout` without -k waits for the child to die. A stub that ignores TERM
+# and sleeps 30 s must be stopped by the KILL after limit + RUN_PROBE_KILL_AFTER
+# (set to 1 here so the case takes about 2 s, not 6 s). `timeout` then exits
+# 137, which the runner must still report as a hang, not as a plain signal.
+t0=$SECONDS
+msg_case "kill-after: compile ignoring TERM is a hang"  1 'compiler hung' STUB_SLEEP=30 STUB_IGNORE_TERM=1 RUN_PROBE_KILL_AFTER=1 -- --exit 0 --compile-timeout 1
+msg_case "kill-after: hang ignoring TERM fails reject"  1 'compiler hung' STUB_SLEEP=30 STUB_IGNORE_TERM=1 STUB_CRC=1 RUN_PROBE_KILL_AFTER=1 -- --reject --stderr-contains x --compile-timeout 1
+msg_case "kill-after: run ignoring TERM is a timeout"   1 'timeout after 1s' STUB_RUN_SLEEP=30 STUB_RUN_IGNORE_TERM=1 RUN_PROBE_KILL_AFTER=1 -- --exit 0 --timeout 1
+msg_case "kill-after: stdout-not run ignoring TERM"     1 'timeout after 1s' STUB_RUN_SLEEP=30 STUB_RUN_IGNORE_TERM=1 RUN_PROBE_KILL_AFTER=1 -- --stdout-not 7 --timeout 1
+if [ $((SECONDS - t0)) -ge 20 ]; then
+    echo "    FAIL: kill-after cases took $((SECONDS - t0)) s, the KILL did not fire"
+    FAILS=$((FAILS + 1))
+fi
+
+echo "--- the compiler could not run"
+# timeout itself exits 125 (its own error), 126 (not executable) and 127 (not
+# found). All are below 128, so --reject would count them as a rejection.
+msg_case "could-not-run: exit 127 fails reject"      1 'could not run the compiler (exit 127)' STUB_CRC=127 STUB_CERR='syntax error\n' -- --reject --stderr-contains 'syntax error'
+msg_case "could-not-run: exit 126 fails reject-only" 1 'could not run the compiler (exit 126)' STUB_CRC=126 -- --reject --reject-only --reason r
+msg_case "could-not-run: exit 125 fails stdout-not"  1 'could not run the compiler (exit 125)' STUB_CRC=125 -- --stdout-not 7
+msg_case "could-not-run: exit 127 fails run mode"    1 'could not run the compiler (exit 127)' STUB_CRC=127 -- --exit 0
+msg_case "could-not-run: a bad interpreter gives 127 under --reject" 1 'could not run the compiler (exit 127)' -- --compiler "$W/badgoo" --reject --stderr-contains x
+msg_case "could-not-run: exit 1 is still a rejection" 0 'rejected cleanly' STUB_CRC=1 STUB_CERR='syntax error\n' -- --reject --stderr-contains 'syntax error'
 
 # The suite must be able to go red. Run one case with a verdict that is
 # certainly wrong (exit 0 compared with want 1) and require the counter to

@@ -244,16 +244,42 @@ trap 'rm -rf "$work"' EXIT
 export GOO_RUNTIME="$ARCHIVE"
 [ -n "$GOOROOT_DIR" ] && export GOOROOT="$GOOROOT_DIR"
 
+# `timeout` with no -k waits as long as the child ignores SIGTERM, so a stuck
+# process would run until the Bazel size limit. -k sends KILL after the grace
+# period. RUN_PROBE_KILL_AFTER exists for the self-test, which cannot wait 5 s a
+# case.
+KILL_AFTER="${RUN_PROBE_KILL_AFTER:-5}"
+
+# True when `timeout` stopped the command: rc 124 (TERM worked), or rc 137 (KILL
+# was needed) after the limit had passed. A 137 inside the limit is a signal
+# that killed the command by itself, for example the OOM killer, and stays one.
+# usage: timed_out RC START_SECONDS LIMIT
+timed_out() {
+    [ "$1" -eq 124 ] && return 0
+    [ "$1" -eq 137 ] && [ $((SECONDS - $2)) -ge "$3" ] && return 0
+    return 1
+}
+
+t_start=$SECONDS
 # shellcheck disable=SC2086
-timeout "$COMPILE_TIMEOUT" "$COMPILER" "$SRC" -o "$work/$base" $GOOFLAGS_IN >"$work/cout" 2>"$work/cerr"
+timeout -k "$KILL_AFTER" "$COMPILE_TIMEOUT" "$COMPILER" "$SRC" -o "$work/$base" $GOOFLAGS_IN >"$work/cout" 2>"$work/cerr"
 crc=$?
 
 # 124 is below 128, so --reject would take a hung compile for a clean rejection
 # and --stdout-not would pass it as a failed compile. A hang is a FAIL in every
 # mode. A compiler that exits 124 by itself looks the same to us, and is
 # reported the same way, as the run side does for rc 124.
-if [ "$crc" -eq 124 ]; then
+if timed_out "$crc" "$t_start" "$COMPILE_TIMEOUT"; then
     echo "run_probe: FAIL $base (compiler hung: no exit after ${COMPILE_TIMEOUT}s)"
+    head -20 "$work/cerr"
+    exit 1
+fi
+
+# `timeout` itself exits 125 (its own error), 126 (command not executable) and
+# 127 (command not found). They are below 128, so --reject would take them for
+# a clean rejection. The compiler never ran, so no mode can judge it.
+if [ "$crc" -ge 125 ] && [ "$crc" -le 127 ]; then
+    echo "run_probe: FAIL $base (could not run the compiler (exit $crc))"
     head -20 "$work/cerr"
     exit 1
 fi
@@ -312,9 +338,10 @@ if [ "$STDOUT_NOT_SET" -eq 1 ]; then
         echo "run_probe: PASS $base (compile failed, so no output equals '$STDOUT_NOT')"
         exit 0
     fi
-    timeout "$TIMEOUT" "$work/$base" >"$work/stdout" 2>"$work/stderr"
+    t_start=$SECONDS
+    timeout -k "$KILL_AFTER" "$TIMEOUT" "$work/$base" >"$work/stdout" 2>"$work/stderr"
     rc=$?
-    if [ "$rc" -eq 124 ]; then echo "run_probe: FAIL $base (timeout after ${TIMEOUT}s)"; exit 1; fi
+    if timed_out "$rc" "$t_start" "$TIMEOUT"; then echo "run_probe: FAIL $base (timeout after ${TIMEOUT}s)"; exit 1; fi
     if [ "$rc" -ge 128 ]; then echo "run_probe: FAIL $base (run stopped by a signal: exit $rc, R61(a))"; exit 1; fi
     # $(...) drops trailing newlines, as the recipe's own comparison does.
     if [ "$(cat "$work/stdout")" = "$STDOUT_NOT" ]; then
@@ -343,11 +370,12 @@ for s in "${COMPILE_NOT[@]}"; do
     fi
 done
 
-timeout "$TIMEOUT" "$work/$base" >"$work/stdout" 2>"$work/stderr"
+t_start=$SECONDS
+timeout -k "$KILL_AFTER" "$TIMEOUT" "$work/$base" >"$work/stdout" 2>"$work/stderr"
 rc=$?
 
 # Always a timeout, never compared against --exit.
-if [ "$rc" -eq 124 ]; then echo "run_probe: FAIL $base (timeout after ${TIMEOUT}s)"; exit 1; fi
+if timed_out "$rc" "$t_start" "$TIMEOUT"; then echo "run_probe: FAIL $base (timeout after ${TIMEOUT}s)"; exit 1; fi
 
 if [ -n "$EXPECTED" ] && [ "$(cat "$work/stdout")" != "$(cat "$EXPECTED")" ]; then
     echo "run_probe: FAIL $base (output mismatch)"

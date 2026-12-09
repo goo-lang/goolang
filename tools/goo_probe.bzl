@@ -51,6 +51,18 @@ def _stderr_args(contains, regex, excludes, ignorecase):
         args.append("--stderr-ignorecase")
     return args
 
+def _check_compile_timeout(name, compile_timeout_s, timeout_s, size):
+    """Fail at load time on a compile limit the runner would refuse or that cannot fit."""
+    if compile_timeout_s == None:
+        return
+    if type(compile_timeout_s) != "int" or compile_timeout_s <= 0:
+        fail("%s: compile_timeout_s must be a positive int, got %r" % (name, compile_timeout_s))
+    # A `small` Bazel test is killed at 60 s. The compile and the run share it,
+    # so limits that add up to 60 or more can never both be reached.
+    if size == "small" and compile_timeout_s + timeout_s >= 60:
+        fail("%s: compile_timeout_s (%d) + timeout_s (%d) must stay below the 60 s limit of a small test" %
+             (name, compile_timeout_s, timeout_s))
+
 def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
            gooflags, timeout_s, size, tags, extra_data,
            stderr_ignorecase = False, stdout_equals = None, stderr_regex = None,
@@ -62,6 +74,7 @@ def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
         "--src", "$(rootpath %s)" % src,
         "--timeout", str(timeout_s),
     ]
+    _check_compile_timeout(name, compile_timeout_s, timeout_s, size)
     if compile_timeout_s != None:
         args += ["--compile-timeout", str(compile_timeout_s)]
     data = [src, _COMPILER, _ARCHIVE, "//goostd:files"] + extra_data
@@ -105,8 +118,8 @@ def goo_probe(name, src, expected, exit_code = None, stderr_contains = None,
     """Compile a fixture, run it, and diff stdout against `expected`.
 
     timeout_s bounds the program run. compile_timeout_s bounds the compile and
-    is passed to the runner only when set (the runner default is in
-    tools/run_probe.sh). A compile that hangs fails with "compiler hung".
+    is passed to the runner only when set. When it is unset the runner uses
+    its default of 30 s (tools/run_probe.sh). A compile that hangs fails with "compiler hung".
     """
     _probe(name, src, expected, exit_code, None, stderr_contains,
            gooflags, timeout_s, size, tags, extra_data,
@@ -143,7 +156,8 @@ def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
                        text; it is its own mode and takes no other assertion
       compile_timeout_s
                        seconds the COMPILE may take. Passed to the runner
-                       only when set; timeout_s bounds the run alone. A hung
+                       only when set (runner default 30 s); timeout_s bounds
+                       the run alone. A hung
                        compile fails with "compiler hung" in every mode
     """
     if exit_code != None and exit_nonzero:
@@ -190,7 +204,7 @@ def goo_reject_probe(name, src, stderr_contains = None, gooflags = None,
 
     compile_timeout_s (optional) bounds the compile; the runner fails a hung
     compile with "compiler hung", never as a rejection. It is passed only when
-    set.
+    set. The runner default is 30 s.
     """
     contains = _as_list(stderr_contains)
     regex = _as_list(stderr_regex)
@@ -205,6 +219,7 @@ def goo_reject_probe(name, src, stderr_contains = None, gooflags = None,
             fail("goo_reject_probe(%s): reason is only for reject_only" % name)
         if not contains and not regex:
             fail("goo_reject_probe(%s) needs stderr_contains or stderr_regex" % name)
+    _check_compile_timeout(name, compile_timeout_s, timeout_s, size)
     sh_test(
         name = name,
         srcs = [_RUNNER],
