@@ -3061,6 +3061,134 @@ test_suite(
     ],
 )
 
+# Task 8 batch 3: six printf gates with a source that no generator rule reads.
+# Four recipes name no diagnostic (they assert a non-zero exit, and the
+# genb_op recipe also asserts no verifier noise), so those sources use
+# reject_only with a reason (ruling R142: a signal exit also fails, which is
+# stricter than the recipe). Two recipes compile a source that must stay legal
+# and compare the output with a literal: the target also checks exit 0 (D3).
+# Each comment below names the Makefile recipe that the target came from.
+
+# Makefile recipe `blank-read-reject-probe` (Makefile:791, base c1f580e5).
+# Blank identifier `_` is a discard, never a binding: it may repeat across `:=`
+# in one scope, but it can NEVER be read back as a value (Go: "cannot use _ as
+# value"). This probe pins the reject side — reading `_` must be a compile error.
+goo_reject_probe(
+    name = "blank_read_reject_probe__blank_read",
+    src = "//tests/probes/src:blank-read-reject-probe/blank_read.goo",
+    reject_only = True,
+    reason = "Makefile:791 asserts only that the compile fails, and names no diagnostic",
+)
+test_suite(
+    name = "blank_read_reject_probe",
+    tests = [
+        ":blank_read_reject_probe__blank_read",
+    ],
+)
+
+# Makefile recipe `embed-badtype-reject-probe` (Makefile:2094, base c1f580e5).
+# Embedding: only named types / pointers to named types can be embedded.
+# The recipe also fails on rc 124 (`timeout 10`: a compiler hang). The runner
+# has no compile timeout, so a hang here ends at the Bazel test timeout of the
+# `small` size, and the test fails the same way.
+goo_reject_probe(
+    name = "embed_badtype_reject_probe__embed_badtype_reject",
+    src = "//tests/probes/src:embed-badtype-reject-probe/embed_badtype_reject.goo",
+    reject_only = True,
+    reason = "Makefile:2094 asserts a non-zero exit that is not a hang, and names no diagnostic",
+)
+test_suite(
+    name = "embed_badtype_reject_probe",
+    tests = [
+        ":embed_badtype_reject_probe__embed_badtype_reject",
+    ],
+)
+
+# Makefile recipe `if-init-scope-reject-probe` (Makefile:1682, base c1f580e5).
+# Papercut batch Task 3 (if-init guard): `if init; cond { }` desugars to a
+# wrapping block `{ init; if cond {...} }` (parser.y if_stmt) so the init
+# var's scope is naturally bounded to that wrapper — it must NOT be visible
+# after the if, matching Go's scoping rule. Compile-must-fail.
+goo_reject_probe(
+    name = "if_init_scope_reject_probe__ifscope",
+    src = "//tests/probes/src:if-init-scope-reject-probe/ifscope.goo",
+    reject_only = True,
+    reason = "Makefile:1682 asserts only that the compile fails, and names no diagnostic",
+)
+test_suite(
+    name = "if_init_scope_reject_probe",
+    tests = [
+        ":if_init_scope_reject_probe__ifscope",
+    ],
+)
+
+# Makefile recipe `generics-bound-reject-probe` (Makefile:1963, base c1f580e5).
+# Function generics Tier B Task 1: a type constraint must be an interface
+# (named interface, or `any` the 0-method interface). A non-interface bound
+# (e.g. `[T int]`) is rejected here with a dedicated diagnostic.
+# Four sources are generated (genb_nomethod, genb_noniface, genb_notsat,
+# genb_sigmismatch). genb_op is the fifth: its recipe block asserts a non-zero
+# exit and no verifier noise (Makefile:1979-1982) and names no diagnostic.
+goo_reject_probe(
+    name = "generics_bound_reject_probe__genb_op",
+    src = "//tests/probes/src:generics-bound-reject-probe/genb_op.goo",
+    reject_only = True,
+    reason = "Makefile:1979 asserts a non-zero exit and no verifier noise, and names no diagnostic",
+)
+test_suite(
+    name = "generics_bound_reject_probe",
+    tests = [
+        ":generics_bound_reject_probe__genb_nomethod",
+        ":generics_bound_reject_probe__genb_noniface",
+        ":generics_bound_reject_probe__genb_notsat",
+        ":generics_bound_reject_probe__genb_op",
+        ":generics_bound_reject_probe__genb_sigmismatch",
+    ],
+)
+
+# Makefile recipe `embed-literal-reject-probe` (Makefile:2122, base c1f580e5).
+# Embedding: promoted names are NOT valid composite-literal keys (Go rule) —
+# only the embedded type's own name is. Pins the literal checker's flat scan.
+# embed_lit_reject: Makefile:2125-2129, a non-zero exit and no diagnostic.
+# embed_lit_ok: Makefile:2130-2134, the keyed embedded-type name stays LEGAL
+# and prints 7.
+goo_reject_probe(
+    name = "embed_literal_reject_probe__embed_lit_reject",
+    src = "//tests/probes/src:embed-literal-reject-probe/embed_lit_reject.goo",
+    reject_only = True,
+    reason = "Makefile:2125 asserts only that the compile fails, and names no diagnostic",
+)
+goo_expect_probe(
+    name = "embed_literal_reject_probe__embed_lit_ok",
+    src = "//tests/probes/src:embed-literal-reject-probe/embed_lit_ok.goo",
+    stdout_equals = "7",
+)
+test_suite(
+    name = "embed_literal_reject_probe",
+    tests = [
+        ":embed_literal_reject_probe__embed_lit_ok",
+        ":embed_literal_reject_probe__embed_lit_reject",
+    ],
+)
+
+# Makefile recipe `embed-ambiguous-reject-probe` (Makefile:2105, base c1f580e5).
+# Embedding: same-depth collision is an error only when the BARE name is used.
+# embed_ambig_reject is generated (its recipe names "ambiguous selector 'X'").
+# embed_ambig_ok: Makefile:2114-2118, declaring the ambiguous struct stays
+# LEGAL, and the explicit path s.A.X prints 4.
+goo_expect_probe(
+    name = "embed_ambiguous_reject_probe__embed_ambig_ok",
+    src = "//tests/probes/src:embed-ambiguous-reject-probe/embed_ambig_ok.goo",
+    stdout_equals = "4",
+)
+test_suite(
+    name = "embed_ambiguous_reject_probe",
+    tests = [
+        ":embed_ambiguous_reject_probe__embed_ambig_ok",
+        ":embed_ambiguous_reject_probe__embed_ambig_reject",
+    ],
+)
+
 # Receiver-kind soundness, RTTI sweep (arc 18): iface-recv-kind-probe (Bazel)
 # covers the checker-level gate (type_interface_satisfied) at a direct
 # variable declaration — a statically-known concrete type boxed into a

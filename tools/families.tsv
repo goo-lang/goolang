@@ -32,7 +32,7 @@ baremod-reject-probe	fixture probe (example)	//tests/probes:baremod_reject_probe
 baseline-probe	fixture probe (golden)	//tests/probes:baseline_probe	tools/teeth/fixture-probe-golden/baseline-probe.patch
 bits-div-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:bits_div_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 blank-lines-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-blank-read-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+blank-read-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:blank_read_reject_probe	tools/teeth/fixture-probe-generated-source/blank-read-reject-probe.patch
 block-escape-test	unit test binary	//tests/unit/types:block_escape_test	tools/teeth/unit-test/block-escape-test.patch
 block-scope-probe	fixture probe (golden)	//tests/probes:block_scope_probe	tools/teeth/fixture-probe-golden/block-scope-probe.patch
 break-nested-probe	fixture probe (golden)	//tests/probes:break_nested_probe	tools/teeth/fixture-probe-golden/break-nested-probe.patch
@@ -90,12 +90,12 @@ diagnostic-test	unit test binary	//tests/unit/error:diagnostic_test	tools/teeth/
 diagnostics-drift-probe	meta-gate	//tests/probes:diagnostics_drift_probe	tools/teeth/meta-gate/diagnostics-drift-probe.patch
 diagnostics-drift-selftest	self-test	//tests/probes:diagnostics_drift_selftest	tools/teeth/self-test/diagnostics-drift-selftest.patch
 doc-claims-probe	meta-gate	//tests/probes:doc_claims_probe	tools/teeth/meta-gate/doc-claims-probe.patch
-embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_ambiguous_reject_probe	tools/teeth/fixture-probe-generated-source/embed-ambiguous-reject-probe.patch
+embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_badtype_reject_probe	tools/teeth/fixture-probe-generated-source/embed-badtype-reject-probe.patch
 embed-dup-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_dup_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-enum-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_enum_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-iface-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
-embed-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+embed-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_literal_reject_probe	tools/teeth/fixture-probe-generated-source/embed-literal-reject-probe.patch
 emit-llvm-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:emit_llvm_probe	tools/teeth/fixture-probe-generated-source/emit-llvm-probe.patch
 emit-llvm-selftest	self-test	//tests/probes:emit_llvm_selftest	tools/teeth/self-test/emit-llvm-selftest.patch
 enum-probe	fixture probe (golden)	//tests/probes:enum_probe	tools/teeth/fixture-probe-golden/enum-probe.patch
@@ -134,7 +134,7 @@ frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/tee
 funcnil-abort-probe	fixture probe (example)	//tests/probes:funcnil_abort_probe	tools/teeth/fixture-probe-example/run.sh
 funcval-nilcmp-probe	fixture probe (example)	//tests/probes:funcval_nilcmp_probe	tools/teeth/fixture-probe-example/run.sh
 gen-probe-targets-test	meta-gate	//tools:gen_probe_targets_test	tools/teeth/meta-gate/gen-probe-targets-test.patch
-generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:generics_bound_reject_probe	tools/teeth/fixture-probe-generated-source/generics-bound-reject-probe.patch
 generics-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 globalcall-init-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 go-probe	fixture probe (golden)	//tests/probes:go_probe	tools/teeth/fixture-probe-golden/go-probe.patch
@@ -150,7 +150,7 @@ guard-probe	fixture probe (golden)	//tests/probes:guard_probe	tools/teeth/fixtur
 hexesc-probe	fixture probe (golden)	//tests/probes:hexesc_probe	tools/teeth/fixture-probe-golden/hexesc-probe.patch
 hexesc-reject-probe	fixture probe (bespoke)	-	-
 host-fingerprint-selftest	self-test	//tools:host_fingerprint_gate	tools/teeth/self-test/host-fingerprint-selftest.patch
-if-init-scope-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+if-init-scope-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:if_init_scope_reject_probe	tools/teeth/fixture-probe-generated-source/if-init-scope-reject-probe.patch
 iface-assert-dynname-probe	fixture probe (example)	//tests/probes:iface_assert_dynname_probe	tools/teeth/fixture-probe-example/run.sh
 iface-map-key-uncomparable-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 iface-parse-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
