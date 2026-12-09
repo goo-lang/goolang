@@ -3,7 +3,6 @@ arc-daemon-blocks-probe
 arena-rss-probe
 asi-hardening-probe
 blank-lines-probe
-blank-read-reject-probe
 charlit-reject-probe
 comment-lines-probe
 composite-literal-reject-probe
@@ -15,10 +14,7 @@ conv-reject-probe
 cwd-link-probe
 deadlock-goroutine-probe
 deadlock-probe
-embed-ambiguous-reject-probe
-embed-badtype-reject-probe
 embed-iface-probe
-embed-literal-reject-probe
 escape-arm-coverage-selftest
 escape-teeth
 far-jacobi-probe
@@ -27,11 +23,9 @@ findings-probe-selftest
 flag-parity-probe
 flip-probe
 fpga-equiv-probe
-generics-bound-reject-probe
 generics-reject-probe
 globalcall-init-probe
 hexesc-reject-probe
-if-init-scope-reject-probe
 iface-map-key-uncomparable-probe
 iface-parse-probe
 lane-count-probe
