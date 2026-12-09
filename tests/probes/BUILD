@@ -3984,3 +3984,29 @@ test_suite(
         ":asi_hardening_probe__asi_sel",
     ],
 )
+
+# Makefile recipe `iface-parse-probe` (Makefile:1767 at base 2f81be9f, now
+# deleted).
+# P4-1/P4-2: interface type declarations parse and resolve to TYPE_INTERFACE.
+# Empty interface, single-method, and a multi-method (sort.Interface-shaped)
+# form must all compile, and the interface name must be usable as a variable
+# type. Dispatch/satisfaction are later tasks (P4-3...P4-5); this gates the
+# front-end (grammar + type_from_ast) against regression.
+# The recipe compiles, requires exit 0, and requires that the COMPILE stderr
+# does not match `grep -qiE "Module verification failed|LLVM ERROR|syntax
+# error"`. It does not run the program. The recipe ERE is an alternation of 3
+# plain words, so 3 fixed strings with -i are the same check. That check is
+# compile_stderr_excludes with stderr_ignorecase (the runner reads the compile
+# stderr for it, not the stderr of the run). The run with exit 0 is stricter
+# than the recipe (owner ruling D3): the program must also run and exit 0.
+goo_expect_probe(
+    name = "iface_parse_probe",
+    src = "//tests/probes/src:iface-parse-probe/iface_parse.goo",
+    compile_stderr_excludes = [
+        "Module verification failed",
+        "LLVM ERROR",
+        "syntax error",
+    ],
+    stderr_ignorecase = True,
+    exit_code = 0,
+)

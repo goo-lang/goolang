@@ -246,6 +246,7 @@ test_suite(
         "//tests/probes:if_init_scope_reject_probe",
         "//tests/probes:iface_assert_dynname_probe",
         "//tests/probes:iface_map_key_uncomparable_probe",
+        "//tests/probes:iface_parse_probe",
         "//tests/probes:iface_recv_kind_probe",
         "//tests/probes:iface_recv_kind_rtti_probe",
         "//tests/probes:iface_satisfaction_probe",
