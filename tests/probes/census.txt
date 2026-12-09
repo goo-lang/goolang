@@ -10,12 +10,6 @@ example cwd-link-probe
 example deadlock-goroutine-probe
 example deadlock-probe
 example readline-probe
-printf composite-literal-reject-probe
-printf embed-iface-probe
-printf globalcall-init-probe
-printf outoftree-probe
-printf rawstring-cr-probe
-printf reldir-import-probe
 printf spmd-bench-probe
 printf stencil-parallel-probe
 script arc-daemon-blocks-probe

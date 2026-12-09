@@ -72,10 +72,7 @@ extract() {
 # recipes, extracted so Bazel can reach them. tools/gen_probe_targets.py turns
 # each into a target in ../generated.bzl, and source-drift-probe gates every
 # file here against a fresh run of its recipe.
-exports_files(glob([
-    "**/*.goo",
-    "**/*.go",
-]))
+exports_files(glob(["**/*.goo"]))
 
 # targets_current regenerates generated.bzl inside the sandbox and diffs, so it
 # needs these sources present. Without them the generator sees no printf gates
@@ -83,10 +80,7 @@ exports_files(glob([
 # reading a tree that is not the one under test.
 filegroup(
     name = "all_sources",
-    srcs = glob([
-        "**/*.goo",
-        "**/*.go",
-    ]),
+    srcs = glob(["**/*.goo"]),
     visibility = ["//tests/probes:__pkg__"],
 )
 BUILDFILE

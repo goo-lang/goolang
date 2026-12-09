@@ -54,7 +54,7 @@ charlit-reject-probe	fixture probe (bespoke)	-	-
 commaok-probe	fixture probe (golden)	//tests/probes:commaok_probe	tools/teeth/fixture-probe-golden/commaok-probe.patch
 comment-lines-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:comment_lines_probe	tools/teeth/fixture-probe-generated-source/comment-lines-probe.patch
 compile-commands-current-probe	meta-gate	//tests/probes:compile_commands_current_probe	tools/teeth/meta-gate/compile-commands-current-probe.patch
-composite-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+composite-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:composite_literal_reject_probe	tools/teeth/fixture-probe-generated-source/composite-literal-reject-probe.patch
 comptime-block-probe	fixture probe (example)	//tests/probes:comptime_block_probe	tools/teeth/fixture-probe-example/run.sh
 comptime-generic-compose-ir-pin	IR-pin probe	-	-
 comptime-probe	fixture probe (example)	//tests/probes:comptime_probe	tools/teeth/fixture-probe-example/run.sh
@@ -94,7 +94,7 @@ embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behav
 embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_badtype_reject_probe	tools/teeth/fixture-probe-generated-source/embed-badtype-reject-probe.patch
 embed-dup-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_dup_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-enum-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_enum_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
-embed-iface-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+embed-iface-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_iface_probe	tools/teeth/fixture-probe-generated-source/embed-iface-probe.patch
 embed-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_literal_reject_probe	tools/teeth/fixture-probe-generated-source/embed-literal-reject-probe.patch
 emit-llvm-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:emit_llvm_probe	tools/teeth/fixture-probe-generated-source/emit-llvm-probe.patch
 emit-llvm-selftest	self-test	//tests/probes:emit_llvm_selftest	tools/teeth/self-test/emit-llvm-selftest.patch
@@ -136,7 +136,7 @@ funcval-nilcmp-probe	fixture probe (example)	//tests/probes:funcval_nilcmp_probe
 gen-probe-targets-test	meta-gate	//tools:gen_probe_targets_test	tools/teeth/meta-gate/gen-probe-targets-test.patch
 generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:generics_bound_reject_probe	tools/teeth/fixture-probe-generated-source/generics-bound-reject-probe.patch
 generics-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:generics_reject_probe	tools/teeth/fixture-probe-generated-source/generics-reject-probe.patch
-globalcall-init-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+globalcall-init-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:globalcall_init_probe	tools/teeth/fixture-probe-generated-source/globalcall-init-probe.patch
 go-probe	fixture probe (golden)	//tests/probes:go_probe	tools/teeth/fixture-probe-golden/go-probe.patch
 golden-selftest	self-test	//tests/probes:golden_selftest	tools/teeth/self-test/golden-selftest.patch
 goo-assert-probe	analyser/lint	//tests/probes:goo_assert_probe	tools/teeth/analyser/goo-assert-probe.patch
@@ -202,7 +202,8 @@ obj-header-tsan	sanitizer probe	-	-
 opt-differs-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:opt_differs_probe	tools/teeth/fixture-probe-generated-source/opt-differs-probe.patch
 opt-differs-selftest	self-test	//tests/probes:opt_differs_selftest	tools/teeth/self-test/opt-differs-selftest.patch
 osargs-probe	fixture probe (golden)	//tests/probes:osargs_probe	tools/teeth/fixture-probe-golden/osargs-probe.patch
-outoftree-probe	fixture probe (generated, out-of-tree)	-	-
+outoftree-probe	fixture probe (generated, out-of-tree)	//tests/probes:outoftree_probe	tools/teeth/fixture-probe-generated-out-of-tree/outoftree-probe.patch
+outoftree-selftest	self-test	//tests/probes:outoftree_selftest	tools/teeth/self-test/outoftree-selftest.patch
 panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:panic_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_select_soak_probe	tools/teeth/concurrency/parallel-select-soak-probe.patch
 parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch
@@ -219,9 +220,9 @@ program-dump-selftest	self-test	//tests/probes:program_dump_selftest	tools/teeth
 proof-cache-shell-probe	analyser/lint	//tests/probes:proof_cache_shell_probe	tools/teeth/analyser/proof-cache-shell-probe.patch
 pthread-return-probe	analyser/lint	//tests/probes:pthread_return_probe	tools/teeth/analyser/pthread-return-probe.patch
 ptr-recv-nonaddr-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:ptr_recv_nonaddr_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
-rawstring-cr-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+rawstring-cr-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:rawstring_cr_probe	tools/teeth/fixture-probe-generated-source/rawstring-cr-probe.patch
 readline-probe	fixture probe (stdin piped)	-	-
-reldir-import-probe	fixture probe (generated multi-file)	-	-
+reldir-import-probe	fixture probe (generated multi-file)	//tests/probes:reldir_import_probe	tools/teeth/fixture-probe-generated-multi-file/reldir-import-probe.patch
 release-decision-teeth	mutation teeth	-	-
 release-decision-test	unit test binary	//tests/unit/types:release_decision_test	tools/teeth/unit-test/release-decision-test.patch
 release-package-probe	script probe	//tests/probes:release_package_probe	tools/teeth/script-probe/release-package-probe.patch

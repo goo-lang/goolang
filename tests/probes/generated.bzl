@@ -11,42 +11,5 @@ load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """5 probes generated from the Makefile."""
-    native.genrule(
-        name = "composite_literal_reject_probe__clr_empty_ok_expected",
-        outs = ["composite_literal_reject_probe__clr_empty_ok.expected.txt"],
-        cmd = "printf '%s\\n' '0' > $@",
-    )
-    goo_fixture(
-        name = "composite_literal_reject_probe__clr_empty_ok",
-        src = "//tests/probes/src:composite-literal-reject-probe/clr_empty_ok.goo",
-        expected = ":composite_literal_reject_probe__clr_empty_ok_expected",
-    )
-    goo_reject_probe(
-        name = "composite_literal_reject_probe__clr_map_val",
-        src = "//tests/probes/src:composite-literal-reject-probe/clr_map_val.goo",
-        stderr_contains = "not compatible with declared value type",
-        stderr_ignorecase = True,
-    )
-    native.genrule(
-        name = "composite_literal_reject_probe__clr_ok_expected",
-        outs = ["composite_literal_reject_probe__clr_ok.expected.txt"],
-        cmd = "printf '%s\\n' '1 6 lang 0 0' > $@",
-    )
-    goo_fixture(
-        name = "composite_literal_reject_probe__clr_ok",
-        src = "//tests/probes/src:composite-literal-reject-probe/clr_ok.goo",
-        expected = ":composite_literal_reject_probe__clr_ok_expected",
-    )
-    goo_reject_probe(
-        name = "composite_literal_reject_probe__clr_slice_elem",
-        src = "//tests/probes/src:composite-literal-reject-probe/clr_slice_elem.goo",
-        stderr_contains = "not compatible with declared element type",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "composite_literal_reject_probe__clr_slice_mix",
-        src = "//tests/probes/src:composite-literal-reject-probe/clr_slice_mix.goo",
-        stderr_contains = "not compatible with declared element type",
-        stderr_ignorecase = True,
-    )
+    """0 probes generated from the Makefile."""
+    pass

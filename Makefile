@@ -564,32 +564,6 @@ ccomp-survey:
 	  done < build/ccomp/fail.txt; \
 	fi
 
-# A call (including a builtin like append) in a package-level var initializer
-# used to SIGSEGV: codegen_generate_var_decl's global path had no positioned
-# LLVM builder (codegen->current_function is NULL), but builtin codegen
-# issues LLVMBuildXxx calls unconditionally, dereferencing a null insert
-# block before the "requires constant initializer" backstop was ever reached.
-# An early AST_CALL_EXPR check used to reject this cleanly instead of
-# crashing. Task 2 (var-init cluster) replaced that guard: a call — including
-# a builtin — in a global initializer is now DEFERRED to a synthesized
-# goo.global_init(), evaluated (with a real positioned builder) before user
-# main, so it compiles AND runs correctly instead of being rejected. This
-# probe now asserts the new behavior; the rc!=139 assertion stays as the
-# regression guard for the original crash.
-globalcall-init-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== globalcall-init-probe: builtin call in global initializer now runs correctly (Task 2), not crash ==="
-	@printf 'package main\nimport "fmt"\nvar g = append([]int64{1}, 2)\nfunc main(){ fmt.Println(len(g)); fmt.Println(g[0]); fmt.Println(g[1]) }\n' > build/globalcall_init.goo
-	@rm -f build/globalcall_init
-	@$(COMPILER) -o build/globalcall_init build/globalcall_init.goo > build/globalcall_init.out 2> build/globalcall_init.err; rc=$$?; \
-	if [ $$rc -eq 139 ]; then echo "globalcall-init-probe: FAIL (SIGSEGV, rc=139 — crashed instead of compiling)"; exit 1; fi; \
-	if [ $$rc -ne 0 ]; then echo "globalcall-init-probe: FAIL (compile rc=$$rc, expected success)"; cat build/globalcall_init.err; exit 1; fi; \
-	if [ ! -x build/globalcall_init ]; then echo "globalcall-init-probe: FAIL (no binary emitted despite rc=0)"; exit 1; fi; \
-	actual=$$(./build/globalcall_init); \
-	expected=$$(printf '2\n1\n2'); \
-	if [ "$$actual" != "$$expected" ]; then echo "globalcall-init-probe: FAIL (wrong output)"; echo "expected: $$expected"; echo "actual: $$actual"; exit 1; fi; \
-	echo "globalcall-init-probe: PASS (builtin call in global initializer compiled and ran correctly)"
-
 # Stdlib table enabler B, negative gate: a MALFORMED hex escape (fewer than two
 # hex digits, or a non-hex digit) must be REJECTED, not silently mis-decoded.
 # Before the fix `\xG1`/`\x` fell through the forgiving default and produced
@@ -609,28 +583,6 @@ hexesc-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	  echo "hexesc-reject-probe: $$name rejected (rc=$$rc)"; \
 	done
 	@echo "hexesc-reject-probe: PASS"
-
-# Task 5 (raw string literals): CR (0x0D) bytes must be STRIPPED from a raw
-# string's content per the Go spec (`a\r\nb` -> "a\nb"), so a raw string read
-# from a CRLF source file is line-ending-independent. A literal CR byte inside
-# a committed .goo golden fixture is risky — git autocrlf, an editor's line-
-# ending normalization, or a future `gofmt`-alike could silently rewrite CRLF
-# to LF before the compiler ever sees it, quietly defeating the coverage. This
-# probe sidesteps that by generating the source with `printf` at test time
-# (same technique as hexesc-reject-probe above), which writes the exact byte
-# every run instead of depending on a text file surviving untouched.
-rawstring-cr-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\ts := `a\r\nb`\n\tfmt.Println(len(s))\n\tfmt.Println(int(s[0]))\n\tfmt.Println(int(s[1]))\n\tfmt.Println(int(s[2]))\n}\n' > build/rawstring_cr_probe.goo
-	$(COMPILER) -o build/rawstring_cr_probe build/rawstring_cr_probe.goo
-	@./build/rawstring_cr_probe > build/rawstring_cr_probe.actual.txt
-	@printf '3\n97\n10\n98\n' > build/rawstring_cr_probe.expected.txt
-	@if diff -u build/rawstring_cr_probe.expected.txt build/rawstring_cr_probe.actual.txt; then \
-	  echo "rawstring-cr-probe: PASS (CR stripped: len 3, bytes 97/10/98 = 'a','\\n','b')"; \
-	else \
-	  echo "rawstring-cr-probe: FAIL (see diff above)"; \
-	  exit 1; \
-	fi
 
 # F3 negative gate: a MALFORMED char literal must be rejected cleanly, NOT
 # silently dropped. The lexer emits TOKEN_ERROR for ''/'\z'/unterminated 'a),
@@ -1573,28 +1525,6 @@ cwd-link-probe: $(COMPILER) $(RUNTIME_LIB)
 	  rc=$$?; if [ $$rc -ne 0 ]; then echo "cwd-link-probe: FAIL (compile/link rc=$$rc)"; cat /tmp/cwd_link_probe.err; exit 1; fi
 	@out=$$(/tmp/cwd_link_probe.out); if [ "$$out" = "7" ]; then echo "cwd-link-probe: PASS"; else echo "cwd-link-probe: FAIL (got '$$out' want 7)"; exit 1; fi
 
-# port-unblockers #1: goostd resolution (GOOROOT) must be cwd-independent
-# too, not just the runtime archive (cwd-link-probe covers that half).
-# Compiled+run from build/oot (cwd != repo root) with an `import "strings"`
-# program: pass 1 unsets GOOROOT so resolution must fall through to the
-# dev-tree exe-relative branch (<exe-dir>/../goostd, mirroring how
-# cwd-link-probe's binary resolves lib/libgoo_runtime.a); pass 2 pins
-# GOOROOT explicitly to the repo root (the directory containing goostd/)
-# to prove the env-var override in goo_gooroot_dir()'s precedence works
-# standalone. See src/package/import_resolver.c: goo_gooroot_dir().
-outoftree-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build/oot
-	@echo "=== outoftree-probe: goostd (import \"strings\") resolves from a non-repo-root cwd ==="
-	@printf 'package main\n\nimport "fmt"\nimport "strings"\n\nfunc main() {\n\tparts := strings.Split("a,b,c", ",")\n\tfmt.Println(len(parts))\n}\n' > build/oot/prog.goo
-	@echo "--- pass 1: dev-tree exe-relative resolution (no GOOROOT) ---"
-	@cd build/oot && GOOROOT="" "$(abspath $(COMPILER))" prog.goo -o prog.out 2>"$(CURDIR)/build/oot/prog.err"; \
-	  rc=$$?; if [ $$rc -ne 0 ]; then echo "outoftree-probe: FAIL (exe-relative compile rc=$$rc)"; cat "$(CURDIR)/build/oot/prog.err"; exit 1; fi
-	@out=$$(build/oot/prog.out); if [ "$$out" = "3" ]; then echo "outoftree-probe: PASS (exe-relative)"; else echo "outoftree-probe: FAIL (exe-relative got '$$out' want 3)"; exit 1; fi
-	@echo "--- pass 2: GOOROOT env override (set to repo root) ---"
-	@cd build/oot && GOOROOT="$(CURDIR)" "$(abspath $(COMPILER))" prog.goo -o prog_env.out 2>"$(CURDIR)/build/oot/prog_env.err"; \
-	  rc=$$?; if [ $$rc -ne 0 ]; then echo "outoftree-probe: FAIL (GOOROOT-env compile rc=$$rc)"; cat "$(CURDIR)/build/oot/prog_env.err"; exit 1; fi
-	@out=$$(build/oot/prog_env.out); if [ "$$out" = "3" ]; then echo "outoftree-probe: PASS (GOOROOT env)"; else echo "outoftree-probe: FAIL (GOOROOT env got '$$out' want 3)"; exit 1; fi
-
 # M12 stdlib-breadth probe: compile + run examples/m12_probe.goo and
 # diff stdout against expected.txt (m10-probe pattern). Each
 # M12-stdlib-* child appends a numbered section + expected lines in
@@ -1636,19 +1566,14 @@ VERIFY_ALL_DEPS := \
     v2-bootstrap-pilot \
     charlit-reject-probe \
     hexesc-reject-probe \
-    rawstring-cr-probe \
     yield-stress \
     deadlock-probe \
     deadlock-goroutine-probe \
     cwd-link-probe \
-    outoftree-probe \
-    composite-literal-reject-probe \
     comptime-value-reject-matrix \
     comptime-generic-compose-ir-pin \
     lanes-monomorphize-ir-pin \
     lanes-kernel-ir-pin \
-    globalcall-init-probe \
-    embed-iface-probe \
     release-decision-teeth \
     escape-teeth \
     escape-arm-coverage-selftest \
@@ -1661,7 +1586,6 @@ VERIFY_ALL_DEPS := \
     spmd-bench-probe \
     stencil-race-runbook-probe \
     stencil-parallel-probe \
-    reldir-import-probe \
     readline-probe \
     stdlib-coverage-drift \
     far-transport-asan \
@@ -1764,111 +1688,10 @@ verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 # asi-hardening-probe: the gate is the Bazel test //tests/probes:asi_hardening_probe
 # now (its Make recipe is deleted).
 
-# P3-1: Go-standard composite literals (`[]T{...}` / `map[K]V{...}`). This is
-# the NEGATIVE/boundary gate for the type-check + lowering rules; the positive
-# construction+indexing cases live in examples/composite_{slice,map}_probe.goo
-# under test-golden. Four rejections + a no-over-rejection group:
-#   REJECT (clean type error, never a silent miscompile or LLVM-verifier crash):
-#     * element/value type mismatch — the DECLARED element/key/value type is
-#       honored over first-element inference ([]string{1}, []int{1,"two"},
-#       map[string]int{"a":"notint"}). This is the core of fix d242a56.
-#     * non-i32-width typed slice ([]int64{...}) — codegen lowers the typed form
-#       with i32 element constants laid out against the declared width, so wider
-#       widths SILENTLY MISCOMPILE (e.g. []int64{100,200,300} -> 858993459300,0).
-#       Until P3-2 lowers these, the type-checker rejects them with a clear
-#       "not yet supported" error instead of emitting garbage.
-#   ACCEPT (no over-rejection): []int / []string (incl. empty {}), the native
-#     untyped [1,2,3] form, and the bare empty `[]` literal followed on the NEXT
-#     line by an identifier-led statement (the lexer's same-line `[]` lookahead
-#     must not swallow it as the slice element type).
-composite-literal-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== composite-literal-reject-probe: typed []T{}/map[K]V{} boundary gates ==="
-	@printf 'package main\nimport "fmt"\nfunc main(){ xs := []string{1,2,3}; fmt.Println(xs[0]) }\n' > build/clr_slice_elem.goo
-	@printf 'package main\nimport "fmt"\nfunc main(){ xs := []int{1,"two",3}; fmt.Println(xs[0]) }\n' > build/clr_slice_mix.goo
-	@printf 'package main\nimport "fmt"\nfunc main(){ m := map[string]int{"a":"notint"}; fmt.Println(m["a"]) }\n' > build/clr_map_val.goo
-	@printf 'package main\nimport "fmt"\nfunc main(){ xs := []int64{100,200,300}; fmt.Println(xs[0], xs[2]) }\n' > build/clr_slice_width.goo
-	@printf 'package main\nimport "fmt"\nfunc main(){\n\tnative := [1,2,3]\n\txs := []int{4,5,6}\n\tys := []string{"go","lang"}\n\tei := []int{}\n\tes := []string{}\n\tfmt.Println(native[0], xs[2], ys[1], len(ei), len(es))\n}\n' > build/clr_ok.goo
-	@printf 'package main\nimport "fmt"\nfunc main(){\n\txs := []\n\tfmt.Println(len(xs))\n}\n' > build/clr_empty_ok.goo
-	@"$(COMPILER)" build/clr_slice_elem.goo -o build/clr_slice_elem.out 2>build/clr_slice_elem.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "composite-literal-reject-probe: FAIL ([]string{1,2,3} compiled — declared element type not honored over inference)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/clr_slice_elem.err; then echo "composite-literal-reject-probe: FAIL (bad []string{int} IR reached verifier)"; cat build/clr_slice_elem.err; exit 1; fi; \
-	  if ! grep -qiE "not compatible with declared element type" build/clr_slice_elem.err; then echo "composite-literal-reject-probe: FAIL (no clean element-mismatch diagnostic for []string{int})"; cat build/clr_slice_elem.err; exit 1; fi
-	@"$(COMPILER)" build/clr_slice_mix.goo -o build/clr_slice_mix.out 2>build/clr_slice_mix.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "composite-literal-reject-probe: FAIL ([]int{1,\"two\",3} compiled — mixed-type elements not rejected)"; exit 1; fi; \
-	  if ! grep -qiE "not compatible with declared element type" build/clr_slice_mix.err; then echo "composite-literal-reject-probe: FAIL (no clean element-mismatch diagnostic for []int{string})"; cat build/clr_slice_mix.err; exit 1; fi
-	@"$(COMPILER)" build/clr_map_val.goo -o build/clr_map_val.out 2>build/clr_map_val.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "composite-literal-reject-probe: FAIL (map[string]int{\"a\":\"notint\"} compiled — declared value type not honored)"; exit 1; fi; \
-	  if ! grep -qiE "not compatible with declared value type" build/clr_map_val.err; then echo "composite-literal-reject-probe: FAIL (no clean value-mismatch diagnostic for map value)"; cat build/clr_map_val.err; exit 1; fi
-	@"$(COMPILER)" build/clr_slice_width.goo -o build/clr_slice_width.out 2>build/clr_slice_width.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "composite-literal-reject-probe: FAIL ([]int64{100,200,300} wrongly rejected — general []T width lowering regressed)"; cat build/clr_slice_width.err; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/clr_slice_width.err; then echo "composite-literal-reject-probe: FAIL ([]int64{} bad IR reached verifier)"; cat build/clr_slice_width.err; exit 1; fi; \
-	  out="$$(./build/clr_slice_width.out)"; if [ "$$out" != "100 300" ]; then echo "composite-literal-reject-probe: FAIL ([]int64 width-coerced output '$$out' != '100 300')"; exit 1; fi
-	@"$(COMPILER)" build/clr_ok.goo -o build/clr_ok.out 2>build/clr_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "composite-literal-reject-probe: FAIL ([]int/[]string (incl. empty) or native [1,2,3] wrongly rejected — over-rejection)"; cat build/clr_ok.err; exit 1; fi; \
-	  out="$$(./build/clr_ok.out)"; if [ "$$out" != "1 6 lang 0 0" ]; then echo "composite-literal-reject-probe: FAIL (accepted-forms output '$$out' != '1 6 lang 0 0')"; exit 1; fi
-	@"$(COMPILER)" build/clr_empty_ok.goo -o build/clr_empty_ok.out 2>build/clr_empty_ok.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "composite-literal-reject-probe: FAIL (bare empty [] <nl> identifier-led stmt wrongly mis-lexed as slice type — regression)"; cat build/clr_empty_ok.err; exit 1; fi; \
-	  out="$$(./build/clr_empty_ok.out)"; if [ "$$out" != "0" ]; then echo "composite-literal-reject-probe: FAIL (bare empty [] output '$$out' != '0')"; exit 1; fi
-	@echo "composite-literal-reject-probe: PASS"
-
-# Embedding: an interface embedded in a struct promotes its method set.
-#
-# POLARITY FLIPPED. This target used to assert the REJECTION ("embedded
-# interface types are not yet supported"), because the feature was deferred.
-# It now asserts the feature works. The slot is kept rather than deleted so
-# the gate count does not silently shrink, and so the flip is visible in the
-# diff instead of looking like a removed test.
-#
-# Deliberately minimal: promotion through the embedded interface, dispatched
-# to the concrete stored in the field. The thorough shapes (shadowing by an
-# outer method, two-hop promotion, value vs pointer outer, satisfaction of
-# the interface by the outer VALUE) live in the golden fixture
-# examples/iface_embed_probe.goo, whose expected output came from go run.
-embed-iface-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== embed-iface-probe: embedded interface promotes its method set ==="
-	@printf 'package main\nimport "fmt"\ntype I interface { M() int }\ntype C struct{}\nfunc (c C) M() int { return 7 }\ntype S struct {\n\tI\n}\nfunc main(){ s := S{I: C{}}; fmt.Println(s.M()); var i I = s; fmt.Println(i.M()) }\n' > build/embed_iface.goo
-	@rm -f build/embed_iface
-	@$(COMPILER) -o build/embed_iface build/embed_iface.goo > build/embed_iface.out 2> build/embed_iface.err; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "embed-iface-probe: FAIL (rejected rc=$$rc)"; cat build/embed_iface.err; exit 1; fi; \
-	out="$$(./build/embed_iface | tr '\n' ' ')"; \
-	if [ "$$out" != "7 7 " ]; then echo "embed-iface-probe: FAIL (output '$$out' != '7 7 ' — promoted call and/or boxed dispatch wrong)"; exit 1; fi; \
-	echo "embed-iface-probe: PASS (promoted call + boxed outer both dispatch)"
-
-# P4.5: source-dir-relative imports. Three throwaway package trees under
-# build/reldir_probe/, each proving one resolution rule from the design doc
-# (docs/superpowers/specs/2026-07-10-p4-packages-a-design.md):
-#   - rel: "./mathx" resolves against the MAIN FILE'S OWN DIRECTORY, with no
-#     matching entry anywhere under GOOROOT (proves the source-dir tier is
-#     real, not an accidental GOOROOT hit).
-#   - local: a bare "onlylocal" import — absent from GOOROOT — falls back to
-#     the main file's directory as the LAST tier.
-#   - shadow: a bare "mypkg" import exists in BOTH goostd/mypkg (Double(n) =
-#     n+n) and a same-named local directory (Double(n) = n*3, deliberately
-#     different). GOOROOT must win — asserted by behavior (21 -> 42, not 63)
-#     since the resolver returns no other signal distinguishing the tiers.
-#     This is the deliberate roadmap deviation: source-dir is a FALLBACK,
-#     never a shadow, to avoid a local dir silently hijacking a stdlib name.
-reldir-import-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build/reldir_probe/mathx build/reldir_probe/onlylocal build/reldir_probe/mypkg
-	@echo "=== reldir-import-probe: source-dir-relative + bare-fallback + shadow-prevention imports ==="
-	@printf 'package mathx\nfunc Double(x int) int { return x*2 }\n' > build/reldir_probe/mathx/mathx.go
-	@printf 'package main\nimport ("fmt"\n"./mathx")\nfunc main() { fmt.Println(mathx.Double(21)) }\n' > build/reldir_probe/rel_main.goo
-	@printf 'package onlylocal\nfunc Value() int { return 77 }\n' > build/reldir_probe/onlylocal/onlylocal.go
-	@printf 'package main\nimport ("fmt"\n"onlylocal")\nfunc main() { fmt.Println(onlylocal.Value()) }\n' > build/reldir_probe/local_main.goo
-	@printf 'package mypkg\nfunc Double(n int) int { return n*3 }\n' > build/reldir_probe/mypkg/mypkg.go
-	@printf 'package main\nimport ("fmt"\n"mypkg")\nfunc main() { fmt.Println(mypkg.Double(21)) }\n' > build/reldir_probe/shadow_main.goo
-	@"$(COMPILER)" build/reldir_probe/rel_main.goo -o build/reldir_probe/rel_main.out 2>build/reldir_probe/rel_main.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "reldir-import-probe: FAIL (./mathx did not compile)"; cat build/reldir_probe/rel_main.err; exit 1; fi; \
-	  out=$$(./build/reldir_probe/rel_main.out); if [ "$$out" != "42" ]; then echo "reldir-import-probe: FAIL (./mathx: printed '$$out', want 42)"; exit 1; fi
-	@"$(COMPILER)" build/reldir_probe/local_main.goo -o build/reldir_probe/local_main.out 2>build/reldir_probe/local_main.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "reldir-import-probe: FAIL (bare onlylocal fallback did not compile)"; cat build/reldir_probe/local_main.err; exit 1; fi; \
-	  out=$$(./build/reldir_probe/local_main.out); if [ "$$out" != "77" ]; then echo "reldir-import-probe: FAIL (bare onlylocal: printed '$$out', want 77)"; exit 1; fi
-	@"$(COMPILER)" build/reldir_probe/shadow_main.goo -o build/reldir_probe/shadow_main.out 2>build/reldir_probe/shadow_main.err; rc=$$?; \
-	  if [ $$rc -ne 0 ]; then echo "reldir-import-probe: FAIL (bare mypkg shadow case did not compile)"; cat build/reldir_probe/shadow_main.err; exit 1; fi; \
-	  out=$$(./build/reldir_probe/shadow_main.out); if [ "$$out" != "42" ]; then echo "reldir-import-probe: FAIL (bare mypkg printed '$$out', want 42 (GOOROOT) — got the local shadow instead)"; exit 1; fi
-	@echo "reldir-import-probe: PASS"
+# composite-literal-reject-probe, embed-iface-probe, globalcall-init-probe,
+# outoftree-probe, rawstring-cr-probe and reldir-import-probe: each gate is the
+# Bazel test //tests/probes:<name with underscores> now (their Make recipes are
+# deleted). Their comments are kept above the targets in tests/probes/BUILD.
 
 # P4.8 os.ReadLine stdin gate: run_golden.sh has no mechanism to pipe stdin
 # into a fixture (see its doc comment — env sidecars only), so ReadLine gets
