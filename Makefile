@@ -718,35 +718,9 @@ deadlock-goroutine-probe: $(COMPILER) $(RUNTIME_LIB)
 
 
 
-# P0-3: a run of blank lines must NOT overflow the stack. The newline ASI
-# handler now iterates instead of tail-recursing, so 1,000,000 consecutive
-# blank lines lex without a SIGSEGV. The fixture is generated at test time
-# (1MB+), never committed. Guards against a regression back to recursion.
-.PHONY: blank-lines-probe comment-lines-probe
-blank-lines-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== blank-lines-probe: 1e6 blank lines must not crash the lexer ==="
-	@{ yes '' | head -n 1000000; printf 'package main\nfunc main() {}\n'; } > build/blank_lines_probe.goo
-	@"$(COMPILER)" build/blank_lines_probe.goo -o build/blank_lines_probe.out 2>build/blank_lines_probe.err; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "blank-lines-probe: FAIL (compile rc=$$rc — stack overflow regression?)"; cat build/blank_lines_probe.err; exit 1; fi; \
-	./build/blank_lines_probe.out; rrc=$$?; \
-	if [ $$rrc -ne 0 ]; then echo "blank-lines-probe: FAIL (run rc=$$rrc)"; exit 1; fi; \
-	echo "blank-lines-probe: PASS"
-
-# P0-5: a run of consecutive line comments must NOT overflow the stack. The
-# `//` and `/* */` comment-skip paths now iterate (continue the scan loop)
-# instead of tail-recursing, so 400,000 consecutive comment lines lex without
-# a SIGSEGV. The fixture is generated at test time, never committed. Guards
-# against a regression back to recursion (sibling of blank-lines-probe).
-comment-lines-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== comment-lines-probe: 4e5 comment lines must not crash the lexer ==="
-	@{ printf 'package main\nfunc main() {\n'; yes '// c' | head -n 400000; printf '}\n'; } > build/comment_lines_probe.goo
-	@"$(COMPILER)" build/comment_lines_probe.goo -o build/comment_lines_probe.out 2>build/comment_lines_probe.err; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "comment-lines-probe: FAIL (compile rc=$$rc — stack overflow regression?)"; cat build/comment_lines_probe.err; exit 1; fi; \
-	./build/comment_lines_probe.out; rrc=$$?; \
-	if [ $$rrc -ne 0 ]; then echo "comment-lines-probe: FAIL (run rc=$$rrc)"; exit 1; fi; \
-	echo "comment-lines-probe: PASS"
+# blank-lines-probe and comment-lines-probe: the gates are the Bazel tests
+# //tests/probes:blank_lines_probe and //tests/probes:comment_lines_probe now
+# (their Make recipes are deleted; the source is a genrule).
 
 
 # Comptime-value params reject matrix (fix round 2, I3): one target sweeping
@@ -1670,15 +1644,12 @@ VERIFY_ALL_DEPS := \
     outoftree-probe \
     iface-parse-probe \
     composite-literal-reject-probe \
-    blank-lines-probe \
-    comment-lines-probe \
     comptime-value-reject-matrix \
     comptime-generic-compose-ir-pin \
     lanes-monomorphize-ir-pin \
     lanes-kernel-ir-pin \
     globalcall-init-probe \
     embed-iface-probe \
-    asi-hardening-probe \
     release-decision-teeth \
     escape-teeth \
     escape-arm-coverage-selftest \
@@ -1802,32 +1773,8 @@ iface-parse-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if grep -qiE "Module verification failed|LLVM ERROR|syntax error" build/iface_parse.err; then echo "iface-parse-probe: FAIL (parse/verify error)"; cat build/iface_parse.err; exit 1; fi
 	@echo "iface-parse-probe: PASS"
 
-# ASI greedy-join hardening: a value-ending token must NOT silently absorb a
-# following `(`, `[`, or `.` across a newline. These three cases cannot be
-# run-and-diff goldens (the un-joined line 2 — `(5)`, `[0]`, `.x` — is not a
-# valid standalone statement), so each asserts the implementation-agnostic
-# invariant: the program must NOT compile-and-print the joined-WRONG value, and
-# must never reach the LLVM verifier with a crash. A clean front-end rejection
-# or a correct reparse both pass.
-asi-hardening-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== asi-hardening-probe: value-ending token must not join ( [ . across a newline ==="
-	@# Case 1: `g := id` <nl> `(5)` — pre-fix joins to `g := id(5)` -> prints 5.
-	@printf 'package main\nimport "fmt"\nfunc id(n int) int { return n }\nfunc main() {\n\tg := id\n\t(5)\n\tfmt.Println(g)\n}\n' > build/asi_call.goo
-	@"$(COMPILER)" build/asi_call.goo -o build/asi_call.out 2>build/asi_call.err; rc=$$?; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/asi_call.err; then echo "asi-hardening-probe: FAIL (call case reached verifier)"; cat build/asi_call.err; exit 1; fi; \
-	  if [ $$rc -eq 0 ] && [ "$$(./build/asi_call.out 2>/dev/null)" = "5" ]; then echo "asi-hardening-probe: FAIL (call case silently joined -> printed 5)"; exit 1; fi
-	@# Case 2: `b := a` <nl> `[0]` — pre-fix joins to `b := a[0]` -> prints 10.
-	@printf 'package main\nimport "fmt"\nfunc main() {\n\ta := []int{10, 20, 30}\n\tb := a\n\t[0]\n\tfmt.Println(b)\n}\n' > build/asi_index.goo
-	@"$(COMPILER)" build/asi_index.goo -o build/asi_index.out 2>build/asi_index.err; rc=$$?; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/asi_index.err; then echo "asi-hardening-probe: FAIL (index case reached verifier)"; cat build/asi_index.err; exit 1; fi; \
-	  if [ $$rc -eq 0 ] && [ "$$(./build/asi_index.out 2>/dev/null)" = "10" ]; then echo "asi-hardening-probe: FAIL (index case silently joined -> printed 10)"; exit 1; fi
-	@# Case 3: `q := p` <nl> `.x` — pre-fix joins to `q := p.x` -> prints 7.
-	@printf 'package main\nimport "fmt"\ntype P struct { x int; y int }\nfunc main() {\n\tp := P{x: 7, y: 9}\n\tq := p\n\t.x\n\tfmt.Println(q)\n}\n' > build/asi_sel.goo
-	@"$(COMPILER)" build/asi_sel.goo -o build/asi_sel.out 2>build/asi_sel.err; rc=$$?; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/asi_sel.err; then echo "asi-hardening-probe: FAIL (selector case reached verifier)"; cat build/asi_sel.err; exit 1; fi; \
-	  if [ $$rc -eq 0 ] && [ "$$(./build/asi_sel.out 2>/dev/null)" = "7" ]; then echo "asi-hardening-probe: FAIL (selector case silently joined -> printed 7)"; exit 1; fi
-	@echo "asi-hardening-probe: PASS"
+# asi-hardening-probe: the gate is the Bazel test //tests/probes:asi_hardening_probe
+# now (its Make recipe is deleted).
 
 # P3-1: Go-standard composite literals (`[]T{...}` / `map[K]V{...}`). This is
 # the NEGATIVE/boundary gate for the type-check + lowering rules; the positive

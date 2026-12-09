@@ -1,0 +1,16 @@
+diff --git a/src/lexer/lexer.c b/src/lexer/lexer.c
+index 5cbaf653..f41bc599 100644
+--- a/src/lexer/lexer.c
++++ b/src/lexer/lexer.c
+@@ -408,7 +408,11 @@ Token* lexer_next_token(Lexer* lexer) {
+             //            (asi_else_probe). Word-boundary checked so an
+             //            identifier merely STARTING with "else" still gets
+             //            the terminator.
++            /* RED CONTROL of asi-hardening-probe (call case): an identifier
++             * followed by a newline and `(` joins again, so `g := id` <nl>
++             * `(5)` parses as `g := id(5)` and the program prints 5. */
+             if (token_ends_value(lexer->prev_token_type) &&
++                !(lexer->prev_token_type == TOKEN_IDENT && lexer->ch == '(') &&
+                 lexer->ch != ')' && lexer->ch != '}' &&
+                 !(lexer->ch == '.' && lexer_peek_char(lexer) == '.') &&
+                 !lexer_line_starts_with_else(lexer)) {

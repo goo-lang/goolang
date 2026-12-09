@@ -3893,3 +3893,94 @@ goo_script_probe(
     data = ["//:probe_scripts"],
     needs_compiler = False,
 )
+
+# Makefile recipe `blank-lines-probe` (Makefile:726 at base 72b6fa17, now
+# deleted).
+# P0-3: a run of blank lines must NOT overflow the stack. The newline ASI
+# handler now iterates instead of tail-recursing, so 1,000,000 consecutive
+# blank lines lex without a SIGSEGV. The fixture is generated at test time
+# (1MB+), never committed. Guards against a regression back to recursion.
+# The source is a genrule, as the recipe built it with `yes '' | head`, so no
+# 1 MB file enters the tree. awk replaces `yes | head`, because a genrule runs
+# under pipefail and `yes` dies of SIGPIPE (exit 141). The recipe checks the
+# compile exit 0 and the program exit 0: exit_code = 0 holds both (a compile
+# failure fails the runner, then the run exit is compared with 0). Equal.
+genrule(
+    name = "blank_lines_probe_src",
+    outs = ["blank_lines_probe.goo"],
+    cmd = "awk 'BEGIN { for (i = 0; i < 1000000; i++) print \"\"; " +
+          "print \"package main\"; print \"func main() {}\" }' > $@",
+)
+
+goo_expect_probe(
+    name = "blank_lines_probe",
+    src = ":blank_lines_probe_src",
+    exit_code = 0,
+)
+
+# Makefile recipe `comment-lines-probe` (Makefile:741 at base 72b6fa17, now
+# deleted).
+# P0-5: a run of consecutive line comments must NOT overflow the stack. The
+# `//` and `/* */` comment-skip paths now iterate (continue the scan loop)
+# instead of tail-recursing, so 400,000 consecutive comment lines lex without
+# a SIGSEGV. The fixture is generated at test time, never committed. Guards
+# against a regression back to recursion (sibling of blank-lines-probe).
+# Same shape as blank_lines_probe: a genrule source, compile exit 0 and
+# program exit 0 (equal to the recipe).
+genrule(
+    name = "comment_lines_probe_src",
+    outs = ["comment_lines_probe.goo"],
+    cmd = "awk 'BEGIN { print \"package main\"; print \"func main() {\"; " +
+          "for (i = 0; i < 400000; i++) print \"// c\"; print \"}\" }' > $@",
+)
+
+goo_expect_probe(
+    name = "comment_lines_probe",
+    src = ":comment_lines_probe_src",
+    exit_code = 0,
+)
+
+# Makefile recipe `asi-hardening-probe` (Makefile:1814 at base 72b6fa17, now
+# deleted).
+# ASI greedy-join hardening: a value-ending token must NOT silently absorb a
+# following `(`, `[`, or `.` across a newline. These three cases cannot be
+# run-and-diff goldens (the un-joined line 2 -- `(5)`, `[0]`, `.x` -- is not a
+# valid standalone statement), so each asserts the implementation-agnostic
+# invariant: the program must NOT compile-and-print the joined-WRONG value, and
+# must never reach the LLVM verifier with a crash. A clean front-end rejection
+# or a correct reparse both pass.
+# Per case the recipe checks: stderr holds no verifier text, and it is not
+# true that the compile exits 0 and the program prints the joined value.
+# stdout_not holds both. The runner compares `$(cat stdout)` with the value,
+# as the recipe's `$(./out)` does (trailing newlines dropped). The runner is
+# stricter: a signal exit of the compiler or the program fails the target,
+# and the program run has a timeout.
+# Case 1: `g := id` <nl> `(5)` -- pre-fix joins to `g := id(5)` -> prints 5.
+goo_expect_probe(
+    name = "asi_hardening_probe__asi_call",
+    src = "//tests/probes/fixtures:asi-hardening-probe/asi_call.goo",
+    stdout_not = "5",
+)
+
+# Case 2: `b := a` <nl> `[0]` -- pre-fix joins to `b := a[0]` -> prints 10.
+goo_expect_probe(
+    name = "asi_hardening_probe__asi_index",
+    src = "//tests/probes/fixtures:asi-hardening-probe/asi_index.goo",
+    stdout_not = "10",
+)
+
+# Case 3: `q := p` <nl> `.x` -- pre-fix joins to `q := p.x` -> prints 7.
+goo_expect_probe(
+    name = "asi_hardening_probe__asi_sel",
+    src = "//tests/probes/fixtures:asi-hardening-probe/asi_sel.goo",
+    stdout_not = "7",
+)
+
+test_suite(
+    name = "asi_hardening_probe",
+    tests = [
+        ":asi_hardening_probe__asi_call",
+        ":asi_hardening_probe__asi_index",
+        ":asi_hardening_probe__asi_sel",
+    ],
+)

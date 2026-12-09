@@ -26,20 +26,13 @@ cd "$ROOT" || exit 2
 CENSUS="${PROBE_CENSUS:-tests/probes/census.txt}"
 COMMITTED="${PROBE_SRC_DIR:-tests/probes/src}"
 
-# REFUSED, with the reason printed on every run -- the same contract
-# tools/gen_probe_targets.py uses. Both of these build their source
-# mechanically at scale (`yes '' | head -n 1000000`), so extracting them puts
-# 3 MB of blank lines and comments into the tree. That is precisely what a
-# generator exists to avoid, and neither file carries information a reader or
-# a diff can use.
-#
-# They stay Make-only. Task 15 (the bespoke set) is where they get a Bazel
-# target that GENERATES the source at build time instead of committing it.
-#
-# The count is asserted so that growth is deliberate: silently refusing a
-# third gate would shrink coverage with no sign.
-REFUSED="blank-lines-probe comment-lines-probe"
-EXPECTED_REFUSED=2
+# REFUSED: gates whose source is generated at scale and so never extracted.
+# blank-lines-probe and comment-lines-probe were the two, and their recipes are
+# deleted (task 8, batch 6): their sources are Bazel genrules now. The list is
+# empty, and the count is still asserted so that a refusal added later is a
+# deliberate edit of both lines.
+REFUSED=""
+EXPECTED_REFUSED=0
 
 is_refused() {
     case " $REFUSED " in *" $1 "*) return 0 ;; *) return 1 ;; esac
