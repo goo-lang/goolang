@@ -27,6 +27,14 @@
 #   --stderr-contains S   repeatable: every value must be found
 #   --stderr-regex ERE    repeatable: every pattern must match (honours -i flag)
 #   --stderr-excludes S   repeatable: no value may be found (fixed string)
+#   --compile-stderr-excludes S
+#                         repeatable: no value may be found in the COMPILE
+#                         stderr (fixed string; --stderr-ignorecase applies).
+#                         Every other --stderr-* flag reads the stderr of the
+#                         program RUN. Checked after a good compile, before
+#                         the run. Not an assertion on its own. Refused with
+#                         --reject (which checks the compile stderr with the
+#                         --stderr-* flags) and with --stdout-not.
 #   --exit-nonzero        the run exits with a code that is not 0, not 124 and
 #                         below 128 (R61(a): 128 or more is a signal)
 #   --stdout-not V        passes when the compile fails or the output is not V
@@ -38,7 +46,7 @@ set -uo pipefail
 COMPILER=""; ARCHIVE=""; GOOROOT_DIR=""; SRC=""
 EXPECTED=""; WANT_RC=""; STDOUT_HAS=""
 GOOFLAGS_IN=""; TIMEOUT=10; REJECT=0; IGNORECASE=0
-STDERR_HAS=(); STDERR_RE=(); STDERR_NOT=()
+STDERR_HAS=(); STDERR_RE=(); STDERR_NOT=(); COMPILE_NOT=()
 STDOUT_EQ=""; STDOUT_EQ_SET=0; EXIT_NONZERO=0
 STDOUT_NOT=""; STDOUT_NOT_SET=0; REJECT_ONLY=0; REASON=""
 
@@ -56,6 +64,8 @@ while [ $# -gt 0 ]; do
                            STDERR_RE+=("$2"); shift 2 ;;
         --stderr-excludes) [ $# -ge 2 ] || { echo "run_probe: --stderr-excludes needs a value"; exit 2; }
                            STDERR_NOT+=("$2"); shift 2 ;;
+        --compile-stderr-excludes) [ $# -ge 2 ] || { echo "run_probe: --compile-stderr-excludes needs a value"; exit 2; }
+                           COMPILE_NOT+=("$2"); shift 2 ;;
         --stdout-equals)   [ $# -ge 2 ] || { echo "run_probe: --stdout-equals needs a value"; exit 2; }
                            STDOUT_EQ="$2"; STDOUT_EQ_SET=1; shift 2 ;;
         --stdout-not)      [ $# -ge 2 ] || { echo "run_probe: --stdout-not needs a value"; exit 2; }
@@ -135,6 +145,17 @@ elif [ "$REJECT" -eq 1 ] && [ "$named_diag" -eq 0 ]; then
     exit 2
 fi
 
+# A reject probe already checks the compile stderr with the --stderr-* flags.
+# --stdout-not passes on a failed compile and runs nothing to judge otherwise.
+if [ "${#COMPILE_NOT[@]}" -gt 0 ]; then
+    if [ "$REJECT" -eq 1 ]; then
+        echo "run_probe: --compile-stderr-excludes cannot combine with --reject (use --stderr-excludes)"; exit 2
+    fi
+    if [ "$STDOUT_NOT_SET" -eq 1 ]; then
+        echo "run_probe: --compile-stderr-excludes cannot combine with --stdout-not"; exit 2
+    fi
+fi
+
 # The run-side assertions mean nothing on a compile that must fail, and a
 # silently ignored assertion is the vacuous pass this runner exists to refuse.
 if [ "$REJECT" -eq 1 ]; then
@@ -178,14 +199,14 @@ done
 # A repeatable value that is empty or blank matches anything (the old single
 # --stderr-contains read an empty value as "not given"; no caller passes one,
 # and for a flag that was given the stricter reading is a refusal).
-for s in "${STDERR_HAS[@]}" "${STDERR_RE[@]}" "${STDERR_NOT[@]}"; do
+for s in "${STDERR_HAS[@]}" "${STDERR_RE[@]}" "${STDERR_NOT[@]}" "${COMPILE_NOT[@]}"; do
     if ! grep -q '[^[:space:]]' <<<"$s"; then
-        echo "run_probe: an empty or whitespace-only --stderr-* value matches anything"; exit 2
+        echo "run_probe: an empty or whitespace-only --stderr-* or --compile-stderr-excludes value matches anything"; exit 2
     fi
     # grep reads each line of a pattern as a separate pattern, so a newline
     # makes one assertion an OR of two.
     case "$s" in *$'\n'*)
-        echo "run_probe: a --stderr-* value must be one line"; exit 2 ;;
+        echo "run_probe: a --stderr-* or --compile-stderr-excludes value must be one line"; exit 2 ;;
     esac
 done
 for s in "${STDERR_RE[@]}"; do
@@ -287,6 +308,18 @@ if [ "$crc" -ne 0 ]; then
     head -20 "$work/cerr"
     exit 1
 fi
+
+# The compile stderr is a different stream from the run stderr that
+# stderr_check reads below. A recipe that greps the compile output for noise
+# (iface-parse-probe) is only the same check when this reads $work/cerr.
+gi=""; [ "$IGNORECASE" -eq 1 ] && gi=-i
+for s in "${COMPILE_NOT[@]}"; do
+    if grep -qF $gi -- "$s" "$work/cerr"; then
+        echo "run_probe: FAIL $base (compile stderr holds forbidden '$s')"
+        head -20 "$work/cerr"
+        exit 1
+    fi
+done
 
 timeout "$TIMEOUT" "$work/$base" >"$work/stdout" 2>"$work/stderr"
 rc=$?

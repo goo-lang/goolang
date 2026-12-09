@@ -54,7 +54,8 @@ def _stderr_args(contains, regex, excludes, ignorecase):
 def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
            gooflags, timeout_s, size, tags, extra_data,
            stderr_ignorecase = False, stdout_equals = None, stderr_regex = None,
-           stderr_excludes = None, exit_nonzero = False, stdout_not = None):
+           stderr_excludes = None, exit_nonzero = False, stdout_not = None,
+           compile_stderr_excludes = None):
     args = [
         "--compiler", "$(rootpath %s)" % _COMPILER,
         "--archive", "$(rootpath %s)" % _ARCHIVE,
@@ -78,6 +79,12 @@ def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
         args.append("--exit-nonzero")
     args += _stderr_args(_as_list(stderr_contains), _as_list(stderr_regex),
                          _as_list(stderr_excludes), stderr_ignorecase)
+    for v in _as_list(compile_stderr_excludes):
+        args += ["--compile-stderr-excludes", _shq(v)]
+    # The runner applies --stderr-ignorecase to the compile check as well, so
+    # it must be passed when only compile_stderr_excludes is given.
+    if stderr_ignorecase and compile_stderr_excludes and "--stderr-ignorecase" not in args:
+        args.append("--stderr-ignorecase")
     if gooflags:
         args += ["--gooflags", gooflags]
 
@@ -102,7 +109,8 @@ def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
                      timeout_s = 10, size = "small", tags = [], extra_data = [],
                      stderr_ignorecase = False, stdout_equals = None,
                      stderr_regex = None, stderr_excludes = None,
-                     exit_nonzero = False, stdout_not = None):
+                     exit_nonzero = False, stdout_not = None,
+                     compile_stderr_excludes = None):
     """Compile a fixture and assert an exit code and/or a diagnostic.
 
     At least one assertion is required. The runner refuses a probe with none,
@@ -116,6 +124,13 @@ def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
       stderr_excludes  fixed strings that stderr must NOT contain
       exit_nonzero     the run exits non-zero, not 124, below 128; not with
                        exit_code
+      compile_stderr_excludes
+                       fixed strings (one string or a list) that the COMPILE
+                       stderr must NOT contain. Every other stderr_* value
+                       is checked on the stderr of the program run.
+                       stderr_ignorecase applies to it. It is not an
+                       assertion on its own, and it is refused with
+                       stdout_not
       stdout_not       passes if the compile fails or the output is not this
                        text; it is its own mode and takes no other assertion
     """
@@ -125,6 +140,8 @@ def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
                        stdout_equals or expected or stderr_contains or
                        stderr_regex or stderr_excludes):
         fail("goo_expect_probe(%s): stdout_not takes no other assertion" % name)
+    if stdout_not and compile_stderr_excludes:
+        fail("goo_expect_probe(%s): stdout_not and compile_stderr_excludes conflict" % name)
     if (exit_code == None and not exit_nonzero and not stdout_contains and
         not stderr_contains and not expected and not stdout_equals and
         not stderr_regex and not stderr_excludes and not stdout_not):
@@ -132,7 +149,7 @@ def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
     _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
            gooflags, timeout_s, size, tags, extra_data, stderr_ignorecase,
            stdout_equals, stderr_regex, stderr_excludes, exit_nonzero,
-           stdout_not)
+           stdout_not, compile_stderr_excludes)
 
 def goo_reject_probe(name, src, stderr_contains = None, gooflags = None,
                      timeout_s = 10, size = "small", tags = [], extra_data = [],

@@ -132,6 +132,29 @@ run_case "stderr-excludes: blank value is misuse"  2 STUB_ERR='x\n' -- --stderr-
 run_case "stderr-excludes: reject mode fails"      1 STUB_CRC=1 STUB_CERR='error Undefined variable\n' -- --reject --stderr-contains error --stderr-excludes 'Undefined variable'
 run_case "stderr-excludes: reject mode passes"     0 STUB_CRC=1 STUB_CERR='error cannot convert\n' -- --reject --stderr-contains error --stderr-excludes 'Undefined variable'
 
+echo "--- --compile-stderr-excludes"
+# The flag reads the COMPILE stderr. The stream is the point of every case
+# here: STUB_CERR is what the compiler prints, STUB_ERR is what the program
+# prints when it runs.
+run_case "compile-excludes: value on compile stderr fails" 1 STUB_CERR='warning: syntax error recovered\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: value only on run stderr passes" 0 STUB_ERR='syntax error\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: clean compile passes"  0 STUB_CERR='note: fine\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: 2nd value present fails" 1 STUB_CERR='LLVM ERROR\n' -- --exit 0 --compile-stderr-excludes 'syntax error' --compile-stderr-excludes 'LLVM ERROR'
+run_case "compile-excludes: other case passes"     0 STUB_CERR='SYNTAX ERROR\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: ignorecase other case fails" 1 STUB_CERR='SYNTAX ERROR\n' -- --exit 0 --compile-stderr-excludes 'syntax error' --stderr-ignorecase
+run_case "compile-excludes: ignorecase clean passes" 0 STUB_CERR='note\n' -- --exit 0 --compile-stderr-excludes 'syntax error' --stderr-ignorecase
+run_case "compile-excludes: fixed string, no regex" 0 STUB_CERR='abc\n' -- --exit 0 --compile-stderr-excludes 'a.c'
+run_case "compile-excludes: failed compile still fails" 1 STUB_CRC=1 STUB_CERR='error\n' -- --exit 0 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: does not filter run stderr" 1 STUB_ERR='boom\n' -- --exit 0 --compile-stderr-excludes 'syntax error' --stderr-contains 'absent'
+run_case "compile-excludes: beside a run check passes" 0 STUB_OUT='7\n' -- --stdout-equals 7 --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes alone is misuse"        2 -- --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes: blank value is misuse" 2 -- --exit 0 --compile-stderr-excludes '  '
+run_case "compile-excludes: empty value is misuse" 2 -- --exit 0 --compile-stderr-excludes ''
+run_case "compile-excludes: newline value is misuse" 2 STUB_CERR='yyy\n' -- --exit 0 --compile-stderr-excludes $'zzz\nyyy'
+run_case "compile-excludes: no value is misuse"    2 -- --exit 0 --compile-stderr-excludes
+run_case "compile-excludes with --reject is misuse" 2 STUB_CRC=1 STUB_CERR='error x\n' -- --reject --stderr-contains error --compile-stderr-excludes 'syntax error'
+run_case "compile-excludes with --stdout-not is misuse" 2 STUB_OUT='6\n' -- --stdout-not 5 --compile-stderr-excludes 'syntax error'
+
 echo "--- --exit-nonzero"
 run_case "exit-nonzero: exit 3 passes"             0 STUB_RC=3 -- --exit-nonzero
 run_case "exit-nonzero: exit 127 passes"           0 STUB_RC=127 -- --exit-nonzero
