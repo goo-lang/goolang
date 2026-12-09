@@ -40,6 +40,105 @@ permissions:
   contents: read
 
 jobs:
+  # family_parity for EVERY family of tools/families.tsv. bazel.yml runs it for
+  # five families only, so a red control of any other family could stop
+  # turning its target red unseen. This job runs --bazel-only (the Make
+  # recipes are deleted) for each family that has a migrated gate. It never
+  # stops at the first failure: it runs every family, prints one summary line
+  # for each, and fails at the end if any family failed. The setup steps copy
+  # the `bazel test //...` job of bazel.yml. The per-PR check that every
+  # control patch applies is tools/check_control_patches.sh.
+  family-parity:
+    runs-on: ubuntu-24.04
+    name: family_parity (all families, Bazel only)
+    # Each family is one Bazel run for the plain tree plus one for each of its
+    # gates. The golden and generated-source families hold about 90 gates.
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The packages of the `bazel test //...` job of bazel.yml, for the same
+      # reasons (gcc-14 for the C-fixture probes, bison for the parser,
+      # clang for link_flags_probe, valgrind for the arc_* probes, cppcheck
+      # for the analyser lanes, python3-jsonschema for findings_probe).
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+          gcc-14 --version | head -1
+          cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
+
+      # The tool identity of the analyser lanes, as in bazel.yml.
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+
+      # Restore only. The disk-cache name is the name of the bazel.yml
+      # workflow, so this job reads the cache that a push to main saved.
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: false
+
+      - name: family_parity for each family (Bazel only)
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: |
+          set -uo pipefail
+          # A family is MIGRATED when one of its rows has a bazel_target and a
+          # red_control (neither is `-`). family_parity exits 2 for a family
+          # with no migrated row, so such a family is listed and not run.
+          # The list is read here, so a new family needs no workflow edit.
+          mapfile -t families < <(awk -F'\t' 'NR > 1 && $3 != "-" && $4 != "-" {print $2}' tools/families.tsv | LC_ALL=C sort -u)
+          mapfile -t unmigrated < <(awk -F'\t' 'NR > 1 {n[$2] += ($3 != "-" && $4 != "-")} END {for (f in n) if (n[f] == 0) print f}' tools/families.tsv | LC_ALL=C sort)
+          if [ "${#families[@]}" -eq 0 ]; then
+            echo "::error::tools/families.tsv has no migrated family: the job would check nothing"
+            exit 1
+          fi
+          echo "families to run: ${#families[@]}"
+          for f in "${unmigrated[@]}"; do
+            echo "NOT RUN (no migrated gate): $f"
+          done
+
+          failed=()
+          summary=()
+          for f in "${families[@]}"; do
+            echo "::group::family_parity $f"
+            rc=0
+            ./tools/family_parity.sh "$f" --bazel-only || rc=$?
+            echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then
+              line="PASS  family_parity '$f'"
+            else
+              line="FAIL  family_parity '$f' (exit $rc)"
+              failed+=("$f")
+              echo "::error::family_parity '$f' failed (exit $rc)"
+            fi
+            echo "$line"
+            summary+=("$line")
+          done
+
+          {
+            echo "### family_parity, all families"
+            echo ""
+            echo '```'
+            printf '%s\n' "${summary[@]}"
+            echo '```'
+            echo "Not run, no migrated gate: ${#unmigrated[@]} families."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "ran ${#families[@]} families, ${#failed[@]} failed"
+          if [ "${#failed[@]}" -ne 0 ]; then
+            printf 'FAILED: %s\n' "${failed[@]}"
+            exit 1
+          fi
+
   verify-nightly:
     runs-on: ubuntu-24.04
     # Job level on purpose, as in tests.yml: only this job uploads SARIF.
