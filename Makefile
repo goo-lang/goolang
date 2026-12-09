@@ -994,170 +994,6 @@ lanes-kernel-ir-pin: $(COMPILER) $(RUNTIME_LIB)
 	  echo "  PASS no fast-math flags (incl. individual reassoc/contract/... flags) anywhere in the module"
 	@echo "lanes-kernel-ir-pin: PASS"
 
-# spmd-bench-probe: SPMD harness sub-project, Task 3 — "the proof". Builds a
-# CPU-bound comptime-specialized kernel (`burn`: a tight LCG loop over a
-# comptime-fixed iteration count, deterministic and side-effect-free per
-# lane) TWICE from source generated inline into build/ (per the sub-project
-# plan: bench programs are not goldens, so they don't belong in examples/) —
-# once fanned out across N=8 goroutines via `go burn(...)`, once as a serial
-# baseline via N direct calls — and diffs their stdout. Buffered-channel
-# fan-in (cap N) makes the aggregate checksum order-independent (summation
-# is commutative), so both variants MUST print the identical total
-# regardless of goroutine interleaving or how many OS threads the M8
-# scheduler actually schedules onto. Correctness (compile + run + bit-
-# identical output) is the ONLY thing ASSERTED — wall-clock and CPU
-# utilization are REPORTED (informational echo lines), never asserted,
-# because timing is inherently noisy and this probe must pass on machines
-# with fewer cores than were available when the pattern was scouted (see
-# docs/spmd-harness.md's measured-numbers section: 787% CPU / ~6.2x wall
-# speedup, 8-lane vs serial, on a 32-core machine, method: external
-# `/usr/bin/time`).
-#
-# Timing detection is portable and best-effort, three tiers: `/usr/bin/time
-# -v` (GNU, reports Percent-of-CPU) is preferred; `/usr/bin/time -l`
-# (BSD/macOS, reports real/user/sys on one line) is the fallback; if neither
-# is available the shell's builtin `time` is used (real/user/sys only, no
-# CPU%, reported as "n/a"). Wall-clock for the report AND for the optional
-# gate below is measured independently via `date +%s.%N` deltas so it does
-# not depend on which timing tier is available — this trades a soft
-# dependency on GNU `date` (this repo's dev/CI environment) for not having
-# to parse three different wall-clock text formats; on a machine where
-# `date +%s.%N` is unsupported the wall-clock report degrades to a
-# nonsensical number but nothing here ever turns that into a FAIL.
-#
-# SPMD_BENCH_ASSERT_SPEEDUP=<factor>: OFF by default. When set to a number
-# > 1, additionally FAILS the target if serial-wall / 8lane-wall is below
-# that factor. Manual local runs only, e.g.:
-#   make spmd-bench-probe SPMD_BENCH_ASSERT_SPEEDUP=2
-# — wall-clock ratios are too noisy on shared/CI machines to be a
-# correctness gate, which is why this is opt-in and undocumented in `verify`.
-spmd-bench-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== spmd-bench-probe: CPU-bound parallelism proof (8-lane vs serial) ==="
-	@printf '%s\n' \
-		'package main' \
-		'' \
-		'import "fmt"' \
-		'' \
-		'func burn(comptime iters int, seed int64, ch chan int64) {' \
-		'x := seed' \
-		'i := 0' \
-		'for i < iters {' \
-		'x = x*1103515245 + 12345' \
-		'i = i + 1' \
-		'}' \
-		'ch <- x' \
-		'}' \
-		'' \
-		'func main() {' \
-		'const N = 8' \
-		'const ITERS = 200000000' \
-		'ch := make(chan int64, N)' \
-		'i := 0' \
-		'for i < N {' \
-		'go burn(ITERS, int64(i), ch)' \
-		'i = i + 1' \
-		'}' \
-		'total := int64(0)' \
-		'i = 0' \
-		'for i < N {' \
-		'total = total + <-ch' \
-		'i = i + 1' \
-		'}' \
-		'fmt.Println(total)' \
-		'}' \
-		> build/spmd_bench_8lane.goo
-	@printf '%s\n' \
-		'package main' \
-		'' \
-		'import "fmt"' \
-		'' \
-		'func burn(comptime iters int, seed int64, ch chan int64) {' \
-		'x := seed' \
-		'i := 0' \
-		'for i < iters {' \
-		'x = x*1103515245 + 12345' \
-		'i = i + 1' \
-		'}' \
-		'ch <- x' \
-		'}' \
-		'' \
-		'func main() {' \
-		'const N = 8' \
-		'const ITERS = 200000000' \
-		'ch := make(chan int64, N)' \
-		'i := 0' \
-		'for i < N {' \
-		'burn(ITERS, int64(i), ch)' \
-		'i = i + 1' \
-		'}' \
-		'total := int64(0)' \
-		'i = 0' \
-		'for i < N {' \
-		'total = total + <-ch' \
-		'i = i + 1' \
-		'}' \
-		'fmt.Println(total)' \
-		'}' \
-		> build/spmd_bench_serial.goo
-	@$(COMPILER) -o build/spmd_bench_8lane build/spmd_bench_8lane.goo > build/spmd_bench_8lane.cerr 2>&1; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "spmd-bench-probe: FAIL (8-lane compile rc=$$rc)"; cat build/spmd_bench_8lane.cerr; exit 1; fi
-	@$(COMPILER) -o build/spmd_bench_serial build/spmd_bench_serial.goo > build/spmd_bench_serial.cerr 2>&1; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "spmd-bench-probe: FAIL (serial compile rc=$$rc)"; cat build/spmd_bench_serial.cerr; exit 1; fi
-	@TIME_MODE=none; \
-	if [ -x /usr/bin/time ] && /usr/bin/time -v true >/dev/null 2>&1; then TIME_MODE=gnu; \
-	elif [ -x /usr/bin/time ] && /usr/bin/time -l true >/dev/null 2>&1; then TIME_MODE=bsd; \
-	fi; \
-	echo "spmd-bench-probe: timing method = $$TIME_MODE (report-only, never a pass/fail threshold)"; \
-	t0=$$(date +%s.%N); \
-	if [ "$$TIME_MODE" = "gnu" ]; then \
-	  /usr/bin/time -v ./build/spmd_bench_8lane > build/spmd_bench_8lane.out 2> build/spmd_bench_8lane.time; rc=$$?; \
-	elif [ "$$TIME_MODE" = "bsd" ]; then \
-	  /usr/bin/time -l ./build/spmd_bench_8lane > build/spmd_bench_8lane.out 2> build/spmd_bench_8lane.time; rc=$$?; \
-	else \
-	  { time ./build/spmd_bench_8lane > build/spmd_bench_8lane.out; } 2> build/spmd_bench_8lane.time; rc=$$?; \
-	fi; \
-	t1=$$(date +%s.%N); \
-	if [ $$rc -ne 0 ]; then echo "spmd-bench-probe: FAIL (8-lane run rc=$$rc)"; cat build/spmd_bench_8lane.time; exit 1; fi; \
-	wall_8lane=$$(awk -v a="$$t0" -v b="$$t1" 'BEGIN{printf "%.3f", b-a}'); \
-	t0=$$(date +%s.%N); \
-	if [ "$$TIME_MODE" = "gnu" ]; then \
-	  /usr/bin/time -v ./build/spmd_bench_serial > build/spmd_bench_serial.out 2> build/spmd_bench_serial.time; rc=$$?; \
-	elif [ "$$TIME_MODE" = "bsd" ]; then \
-	  /usr/bin/time -l ./build/spmd_bench_serial > build/spmd_bench_serial.out 2> build/spmd_bench_serial.time; rc=$$?; \
-	else \
-	  { time ./build/spmd_bench_serial > build/spmd_bench_serial.out; } 2> build/spmd_bench_serial.time; rc=$$?; \
-	fi; \
-	t1=$$(date +%s.%N); \
-	if [ $$rc -ne 0 ]; then echo "spmd-bench-probe: FAIL (serial run rc=$$rc)"; cat build/spmd_bench_serial.time; exit 1; fi; \
-	wall_serial=$$(awk -v a="$$t0" -v b="$$t1" 'BEGIN{printf "%.3f", b-a}'); \
-	if ! diff -u build/spmd_bench_8lane.out build/spmd_bench_serial.out; then \
-	  echo "spmd-bench-probe: FAIL (8-lane and serial outputs differ — not deterministic)"; exit 1; \
-	fi; \
-	cpu_8lane=""; cpu_serial=""; \
-	if [ "$$TIME_MODE" = "gnu" ]; then \
-	  cpu_8lane=$$(grep -F "Percent of CPU this job got" build/spmd_bench_8lane.time | grep -oE '[0-9]+%'); \
-	  cpu_serial=$$(grep -F "Percent of CPU this job got" build/spmd_bench_serial.time | grep -oE '[0-9]+%'); \
-	elif [ "$$TIME_MODE" = "bsd" ]; then \
-	  cpu_8lane=$$(awk '{for(i=1;i<=NF;i++){if($$i=="real")r=$$(i-1); if($$i=="user")u=$$(i-1); if($$i=="sys")s=$$(i-1)}} END{if(r>0) printf "%.0f%%", (u+s)/r*100}' build/spmd_bench_8lane.time); \
-	  cpu_serial=$$(awk '{for(i=1;i<=NF;i++){if($$i=="real")r=$$(i-1); if($$i=="user")u=$$(i-1); if($$i=="sys")s=$$(i-1)}} END{if(r>0) printf "%.0f%%", (u+s)/r*100}' build/spmd_bench_serial.time); \
-	fi; \
-	[ -n "$$cpu_8lane" ] || cpu_8lane="n/a"; \
-	[ -n "$$cpu_serial" ] || cpu_serial="n/a"; \
-	echo "spmd-bench-probe: REPORT 8-lane  wall=$${wall_8lane}s cpu=$$cpu_8lane"; \
-	echo "spmd-bench-probe: REPORT serial  wall=$${wall_serial}s cpu=$$cpu_serial"; \
-	speedup=$$(awk -v s="$$wall_serial" -v p="$$wall_8lane" 'BEGIN{if (p>0) printf "%.2f", s/p; else print "n/a"}'); \
-	echo "spmd-bench-probe: REPORT speedup (serial-wall / 8lane-wall) = $${speedup}x (informational only, never a pass/fail threshold)"; \
-	if [ -n "$$SPMD_BENCH_ASSERT_SPEEDUP" ]; then \
-	  ok=$$(awk -v got="$$speedup" -v want="$$SPMD_BENCH_ASSERT_SPEEDUP" 'BEGIN{print (got+0 >= want+0) ? 1 : 0}'); \
-	  if [ "$$ok" != "1" ]; then \
-	    echo "spmd-bench-probe: FAIL (SPMD_BENCH_ASSERT_SPEEDUP=$$SPMD_BENCH_ASSERT_SPEEDUP not met: got $${speedup}x)"; \
-	    exit 1; \
-	  fi; \
-	  echo "spmd-bench-probe: speedup gate PASS ($${speedup}x >= $${SPMD_BENCH_ASSERT_SPEEDUP}x)"; \
-	fi; \
-	echo "spmd-bench-probe: PASS (8-lane and serial compiled, ran, and produced bit-identical output)"
-
 # P6 M1 Task 8, Step 1 (spike verdict (c) -- helgrind is available but
 # STRUCTURALLY BLIND to goroutine races under the M:N ucontext scheduler;
 # see docs/superpowers/specs/2026-07-11-p6-lanes-m1-spike-findings.md
@@ -1184,176 +1020,7 @@ stencil-race-runbook-probe:
 	if [ $$fail -ne 0 ]; then exit 1; fi
 	@echo "stencil-race-runbook-probe: PASS"
 
-# stencil-parallel-probe: P6 M1 Task 8, Step 2 -- the parallel-soak sibling
-# of spmd-bench-probe above, but exercised through the ACTUAL goostd/lanes
-# package (comptime count=8) rather than raw `go` fan-out -- this is the
-# proof that lanes itself, not just the underlying goroutine primitive,
-# delivers real wall-clock parallelism. Builds a CPU-bound per-cell
-# workload (`burn`: a tight float64 multiply-add loop, 200,000,000
-# iterations per cell, deterministic and side-effect-free per cell -- no
-# cross-cell dependency, so cell order/interleaving cannot change the
-# answer) TWICE from source generated inline into build/ (same rationale
-# as spmd-bench-probe: these are benchmark programs, not goldens, so they
-# don't belong in examples/) -- once via lanes.Partition(data, 8) +
-# lanes.Run driving one goroutine per lane, once as a serial reference
-# that calls the identical `burn` function directly in a loop with no
-# lanes/goroutines involved at all -- and diffs their stdout. Because each
-# cell's result depends only on its own seed, both variants MUST print the
-# identical total regardless of how many OS threads the M8 scheduler
-# actually schedules the 8 lane goroutines onto.
-#
-# Correctness (compile + run + bit-identical output) is the ONLY thing
-# ASSERTED here -- wall-clock and CPU utilization are REPORTED
-# (informational echo lines), never asserted by default. This is a
-# DELIBERATE deviation from the design spec's wording ("asserting
-# wall-time speedup"): wall-clock ratios are inherently noisy on
-# shared/CI machines and this probe must stay green on machines with
-# fewer cores than were available when it was authored -- following this
-# repo's spmd-bench-probe precedent above (see that target's comment for
-# the full rationale). The opt-in LANES_BENCH_ASSERT_SPEEDUP env var below
-# IS the speedup assertion, for the cases (a developer's own many-core
-# box) where hardware makes it meaningful; verify-core never sets it.
-#
-# Measured on a 32-thread/16-core AMD Ryzen 9 5950X during authoring:
-# 8-lane wall ~0.67s (795% CPU) vs serial wall ~5.1s (99% CPU), ~7.6x
-# speedup, both printing 2.12508e+10. Numbers will vary by machine; only
-# the bit-identical-output assertion is load-bearing.
-#
-# Timing detection mirrors spmd-bench-probe verbatim: /usr/bin/time -v
-# (GNU) preferred, /usr/bin/time -l (BSD/macOS) fallback, shell builtin
-# `time` (no CPU%) as the last resort; wall-clock for the report AND the
-# optional gate is measured independently via `date +%s.%N` deltas so it
-# does not depend on which timing tier is available.
-#
-# LANES_BENCH_ASSERT_SPEEDUP=<factor>: OFF by default. When set to a
-# number > 1, additionally FAILS the target if serial-wall / 8lane-wall is
-# below that factor. Manual local runs only, e.g.:
-#   make stencil-parallel-probe LANES_BENCH_ASSERT_SPEEDUP=2
-stencil-parallel-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== stencil-parallel-probe: goostd/lanes CPU-bound parallelism proof (8-lane vs serial) ==="
-	@printf '%s\n' \
-		'package main' \
-		'' \
-		'import "fmt"' \
-		'import "lanes"' \
-		'' \
-		'func burn(iters int, seed float64) float64 {' \
-		'x := seed' \
-		'i := 0' \
-		'for i < iters {' \
-		'x = x*1.0000001013 + 0.0000000731' \
-		'i = i + 1' \
-		'}' \
-		'return x' \
-		'}' \
-		'' \
-		'func main() {' \
-		'data := []float64{0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0}' \
-		'p := lanes.Partition(data, 8)' \
-		'out := lanes.Run(p, 1, func(ctx *lanes.Lane) {' \
-		'own := ctx.Own()' \
-		'own[0] = burn(200000000, own[0])' \
-		'})' \
-		'total := 0.0' \
-		'i := 0' \
-		'for i < 8 {' \
-		'total = total + out[i]' \
-		'i = i + 1' \
-		'}' \
-		'fmt.Println(total)' \
-		'}' \
-		> build/stencil_parallel_8lane.goo
-	@printf '%s\n' \
-		'package main' \
-		'' \
-		'import "fmt"' \
-		'' \
-		'func burn(iters int, seed float64) float64 {' \
-		'x := seed' \
-		'i := 0' \
-		'for i < iters {' \
-		'x = x*1.0000001013 + 0.0000000731' \
-		'i = i + 1' \
-		'}' \
-		'return x' \
-		'}' \
-		'' \
-		'func main() {' \
-		'data := []float64{0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0}' \
-		'i := 0' \
-		'for i < 8 {' \
-		'data[i] = burn(200000000, data[i])' \
-		'i = i + 1' \
-		'}' \
-		'total := 0.0' \
-		'i = 0' \
-		'for i < 8 {' \
-		'total = total + data[i]' \
-		'i = i + 1' \
-		'}' \
-		'fmt.Println(total)' \
-		'}' \
-		> build/stencil_parallel_serial.goo
-	@$(COMPILER) -o build/stencil_parallel_8lane build/stencil_parallel_8lane.goo > build/stencil_parallel_8lane.cerr 2>&1; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "stencil-parallel-probe: FAIL (8-lane compile rc=$$rc)"; cat build/stencil_parallel_8lane.cerr; exit 1; fi
-	@$(COMPILER) -o build/stencil_parallel_serial build/stencil_parallel_serial.goo > build/stencil_parallel_serial.cerr 2>&1; rc=$$?; \
-	if [ $$rc -ne 0 ]; then echo "stencil-parallel-probe: FAIL (serial compile rc=$$rc)"; cat build/stencil_parallel_serial.cerr; exit 1; fi
-	@TIME_MODE=none; \
-	if [ -x /usr/bin/time ] && /usr/bin/time -v true >/dev/null 2>&1; then TIME_MODE=gnu; \
-	elif [ -x /usr/bin/time ] && /usr/bin/time -l true >/dev/null 2>&1; then TIME_MODE=bsd; \
-	fi; \
-	echo "stencil-parallel-probe: timing method = $$TIME_MODE (report-only, never a pass/fail threshold)"; \
-	t0=$$(date +%s.%N); \
-	if [ "$$TIME_MODE" = "gnu" ]; then \
-	  /usr/bin/time -v ./build/stencil_parallel_8lane > build/stencil_parallel_8lane.out 2> build/stencil_parallel_8lane.time; rc=$$?; \
-	elif [ "$$TIME_MODE" = "bsd" ]; then \
-	  /usr/bin/time -l ./build/stencil_parallel_8lane > build/stencil_parallel_8lane.out 2> build/stencil_parallel_8lane.time; rc=$$?; \
-	else \
-	  { time ./build/stencil_parallel_8lane > build/stencil_parallel_8lane.out; } 2> build/stencil_parallel_8lane.time; rc=$$?; \
-	fi; \
-	t1=$$(date +%s.%N); \
-	if [ $$rc -ne 0 ]; then echo "stencil-parallel-probe: FAIL (8-lane run rc=$$rc)"; cat build/stencil_parallel_8lane.time; exit 1; fi; \
-	wall_8lane=$$(awk -v a="$$t0" -v b="$$t1" 'BEGIN{printf "%.3f", b-a}'); \
-	t0=$$(date +%s.%N); \
-	if [ "$$TIME_MODE" = "gnu" ]; then \
-	  /usr/bin/time -v ./build/stencil_parallel_serial > build/stencil_parallel_serial.out 2> build/stencil_parallel_serial.time; rc=$$?; \
-	elif [ "$$TIME_MODE" = "bsd" ]; then \
-	  /usr/bin/time -l ./build/stencil_parallel_serial > build/stencil_parallel_serial.out 2> build/stencil_parallel_serial.time; rc=$$?; \
-	else \
-	  { time ./build/stencil_parallel_serial > build/stencil_parallel_serial.out; } 2> build/stencil_parallel_serial.time; rc=$$?; \
-	fi; \
-	t1=$$(date +%s.%N); \
-	if [ $$rc -ne 0 ]; then echo "stencil-parallel-probe: FAIL (serial run rc=$$rc)"; cat build/stencil_parallel_serial.time; exit 1; fi; \
-	wall_serial=$$(awk -v a="$$t0" -v b="$$t1" 'BEGIN{printf "%.3f", b-a}'); \
-	if ! diff -u build/stencil_parallel_8lane.out build/stencil_parallel_serial.out; then \
-	  echo "stencil-parallel-probe: FAIL (8-lane and serial outputs differ -- not deterministic)"; exit 1; \
-	fi; \
-	cpu_8lane=""; cpu_serial=""; \
-	if [ "$$TIME_MODE" = "gnu" ]; then \
-	  cpu_8lane=$$(grep -F "Percent of CPU this job got" build/stencil_parallel_8lane.time | grep -oE '[0-9]+%'); \
-	  cpu_serial=$$(grep -F "Percent of CPU this job got" build/stencil_parallel_serial.time | grep -oE '[0-9]+%'); \
-	elif [ "$$TIME_MODE" = "bsd" ]; then \
-	  cpu_8lane=$$(awk '{for(i=1;i<=NF;i++){if($$i=="real")r=$$(i-1); if($$i=="user")u=$$(i-1); if($$i=="sys")s=$$(i-1)}} END{if(r>0) printf "%.0f%%", (u+s)/r*100}' build/stencil_parallel_8lane.time); \
-	  cpu_serial=$$(awk '{for(i=1;i<=NF;i++){if($$i=="real")r=$$(i-1); if($$i=="user")u=$$(i-1); if($$i=="sys")s=$$(i-1)}} END{if(r>0) printf "%.0f%%", (u+s)/r*100}' build/stencil_parallel_serial.time); \
-	fi; \
-	[ -n "$$cpu_8lane" ] || cpu_8lane="n/a"; \
-	[ -n "$$cpu_serial" ] || cpu_serial="n/a"; \
-	echo "stencil-parallel-probe: REPORT 8-lane  wall=$${wall_8lane}s cpu=$$cpu_8lane"; \
-	echo "stencil-parallel-probe: REPORT serial  wall=$${wall_serial}s cpu=$$cpu_serial"; \
-	speedup=$$(awk -v s="$$wall_serial" -v p="$$wall_8lane" 'BEGIN{if (p>0) printf "%.2f", s/p; else print "n/a"}'); \
-	echo "stencil-parallel-probe: REPORT speedup (serial-wall / 8lane-wall) = $${speedup}x (informational only, never a pass/fail threshold)"; \
-	if [ -n "$$LANES_BENCH_ASSERT_SPEEDUP" ]; then \
-	  ok=$$(awk -v got="$$speedup" -v want="$$LANES_BENCH_ASSERT_SPEEDUP" 'BEGIN{print (got+0 >= want+0) ? 1 : 0}'); \
-	  if [ "$$ok" != "1" ]; then \
-	    echo "stencil-parallel-probe: FAIL (LANES_BENCH_ASSERT_SPEEDUP=$$LANES_BENCH_ASSERT_SPEEDUP not met: got $${speedup}x)"; \
-	    exit 1; \
-	  fi; \
-	  echo "stencil-parallel-probe: speedup gate PASS ($${speedup}x >= $${LANES_BENCH_ASSERT_SPEEDUP}x)"; \
-	fi; \
-	echo "stencil-parallel-probe: PASS (8-lane and serial compiled, ran, and produced bit-identical output)"
-
-# stencil-kernel-bench (M2-B2 Task 5): stencil-parallel-probe's sibling for
+# stencil-kernel-bench (M2-B2 Task 5): a sibling of //tests/probes:stencil_parallel_probe for
 # the comptime-specialized numeric kernel API (goostd/lanes.StencilStep)
 # rather than a hand-written BSP body -- same shape (parallel binary vs
 # serial reference, timed and diffed, opt-in speedup gate) but exercising
@@ -1361,7 +1028,7 @@ stencil-parallel-probe: $(COMPILER) $(RUNTIME_LIB)
 # goroutine-parallelism payoff. The parallel half is the checked-in
 # examples/lanes_kernel_bench.goo (8 lanes, 1<<20 cells, 100 BSP rounds via
 # lanes.StencilStep, radius 1); the serial half is generated inline into
-# build/ below, exactly like stencil-parallel-probe's serial variant,
+# build/ below, like the serial variant of //tests/probes:stencil_parallel_probe,
 # because it exists only to be timed/diffed against, not as a golden.
 #
 # The serial reference is a plain full-array double-buffered sequential
@@ -1378,9 +1045,9 @@ stencil-parallel-probe: $(COMPILER) $(RUNTIME_LIB)
 # bit-exact rather than merely close.
 #
 # Correctness (compile + run + bit-identical output) is asserted
-# unconditionally, same as stencil-parallel-probe. Wall-clock and CPU
+# unconditionally, same as //tests/probes:stencil_parallel_probe. Wall-clock and CPU
 # utilization are REPORTED only; LANES_BENCH_ASSERT_SPEEDUP is the same
-# opt-in gate as stencil-parallel-probe, off by default, never set by
+# opt-in gate as that target, off by default, never set by
 # verify-core. NOT wired into verify-core (deliberately -- see that
 # target's rationale, which applies identically here): a manual/local
 # target only, run with e.g.:
@@ -1583,9 +1250,7 @@ VERIFY_ALL_DEPS := \
     warning-count-probe \
     spin-bootstrap-probe \
     spin-deadlock-model-probe \
-    spmd-bench-probe \
     stencil-race-runbook-probe \
-    stencil-parallel-probe \
     readline-probe \
     stdlib-coverage-drift \
     far-transport-asan \
@@ -1748,7 +1413,7 @@ stdlib-coverage-drift:
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).
-.PHONY: comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench
+.PHONY: comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin stencil-race-runbook-probe stencil-kernel-bench
 # The four golden suites (test-golden, test-golden-o2, test-golden-poison,
 # test-golden-reject) moved to Bazel on the compile/run split:
 #   bazel test //examples:test_golden //examples:test_golden_o2 \

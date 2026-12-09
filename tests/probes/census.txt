@@ -10,8 +10,6 @@ example cwd-link-probe
 example deadlock-goroutine-probe
 example deadlock-probe
 example readline-probe
-printf spmd-bench-probe
-printf stencil-parallel-probe
 script arc-daemon-blocks-probe
 script arena-rss-probe
 script far-jacobi-probe

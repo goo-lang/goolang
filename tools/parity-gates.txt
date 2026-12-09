@@ -30,9 +30,7 @@ source-drift-probe
 source-drift-selftest
 spin-bootstrap-probe
 spin-deadlock-model-probe
-spmd-bench-probe
 stdlib-coverage-drift
-stencil-parallel-probe
 stencil-race-runbook-probe
 symlink-escape-lint
 v2-bootstrap-pilot
