@@ -23,7 +23,7 @@ arena-valgrind-probe	memory-tool probe (valgrind)	//tests/probes:arena_valgrind_
 arena-valgrind-selftest	self-test	//tests/probes:arena_valgrind_selftest	tools/teeth/self-test/arena-valgrind-selftest.patch
 array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:array_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 asi-gocompat-probe	fixture probe (golden)	//tests/probes:asi_gocompat_probe	tools/teeth/fixture-probe-golden/asi-gocompat-probe.patch
-asi-hardening-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+asi-hardening-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:asi_hardening_probe	tools/teeth/fixture-probe-generated-source/asi-hardening-probe.patch
 assert-corpus-selftest	self-test	//tests/probes:assert_corpus_selftest	tools/teeth/self-test/assert-corpus-selftest.patch
 assertion-density-probe	analyser/lint	//tests/probes:assertion_density_probe	tools/teeth/analyser/assertion-density-probe.patch
 ast-free-leak-probe	memory-tool probe (valgrind)	//tests/probes:ast_free_leak_probe	tools/teeth/memory-tool-probe-valgrind/ast-free-leak-probe.patch
@@ -31,7 +31,7 @@ ast-free-leak-selftest	self-test	//tests/probes:ast_free_leak_selftest	tools/tee
 baremod-reject-probe	fixture probe (example)	//tests/probes:baremod_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 baseline-probe	fixture probe (golden)	//tests/probes:baseline_probe	tools/teeth/fixture-probe-golden/baseline-probe.patch
 bits-div-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:bits_div_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
-blank-lines-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+blank-lines-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:blank_lines_probe	tools/teeth/fixture-probe-generated-source/blank-lines-probe.patch
 blank-read-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:blank_read_reject_probe	tools/teeth/fixture-probe-generated-source/blank-read-reject-probe.patch
 block-escape-test	unit test binary	//tests/unit/types:block_escape_test	tools/teeth/unit-test/block-escape-test.patch
 block-scope-probe	fixture probe (golden)	//tests/probes:block_scope_probe	tools/teeth/fixture-probe-golden/block-scope-probe.patch
@@ -52,7 +52,7 @@ chan-uint-probe	fixture probe (golden)	//tests/probes:chan_uint_probe	tools/teet
 charlit-probe	fixture probe (golden)	//tests/probes:charlit_probe	tools/teeth/fixture-probe-golden/charlit-probe.patch
 charlit-reject-probe	fixture probe (bespoke)	-	-
 commaok-probe	fixture probe (golden)	//tests/probes:commaok_probe	tools/teeth/fixture-probe-golden/commaok-probe.patch
-comment-lines-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
+comment-lines-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:comment_lines_probe	tools/teeth/fixture-probe-generated-source/comment-lines-probe.patch
 compile-commands-current-probe	meta-gate	//tests/probes:compile_commands_current_probe	tools/teeth/meta-gate/compile-commands-current-probe.patch
 composite-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	-	-
 comptime-block-probe	fixture probe (example)	//tests/probes:comptime_block_probe	tools/teeth/fixture-probe-example/run.sh
