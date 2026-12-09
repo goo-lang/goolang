@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # false-deadlock-probe — the detector must NOT abort a LIVE program.
 #
-# The negative control for deadlock-probe and deadlock-poll-probe, and the
+# The negative control for //tests/probes:deadlock_probe and deadlock-poll-probe, and the
 # C-level counterpart of the SPIN model in tests/models/ (see
 # tests/models/README.md, "The C-level fix").
 #

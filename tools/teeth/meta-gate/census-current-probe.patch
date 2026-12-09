@@ -7,4 +7,4 @@ index d26911c6..e1526d8e 100644
 +golden flag-parity-probe
  bespoke flip-probe
  bespoke lane-count-probe
- bespoke stencil-race-runbook-probe
+ bespoke verify-core-split-probe

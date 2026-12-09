@@ -4569,3 +4569,88 @@ goo_script_probe(
     args = ["--self-test"],
     data = ["//goostd:files"],
 )
+
+# ---------------------------------------------------------------------------
+# Task 9 group A2b: five Make gates, four families (abort expected, cwd
+# independence, stdin piped, doc/runbook).
+# ---------------------------------------------------------------------------
+
+# Makefile recipe `deadlock-probe` (Makefile:582 at base 4df3f213, now deleted).
+# M9: a fully-deadlocked program (main receives on an empty channel, no sender)
+# aborts with Go's message and exit 2, and does not hang. The recipe asserts, in
+# this order: the run does not hang (`timeout 10`, exit 124 is a FAIL), the exit
+# code is 2, and stderr holds "all goroutines are asleep - deadlock!" (grep -q:
+# a regex, case sensitive, written here as stderr_regex and not as a literal).
+# The runner holds all three: it runs the program under `timeout -k 5 10` and
+# fails on exit 124 (and on a 137 after the limit) before it reads the exit
+# code. The verdict is the same as the recipe's; the text says "timeout after
+# 10s" and not "hang". The compile must exit 0 in both. The red control is
+# tools/teeth/fixture-probe-abort-expected/deadlock-probe.patch: it changes the
+# abort exit code, so it proves the EXIT branch, not the hang branch.
+goo_expect_probe(
+    name = "deadlock_probe",
+    src = "//examples:deadlock_probe.goo",
+    exit_code = 2,
+    stderr_regex = "all goroutines are asleep - deadlock!",
+    timeout_s = 10,
+)
+
+# Makefile recipes `deadlock-goroutine-probe` (Makefile:591), `cwd-link-probe`
+# (Makefile:825) and `readline-probe` (Makefile:1002), and
+# `stencil-race-runbook-probe` (Makefile:646), at base 4df3f213, now deleted.
+# The runner (tools/run_probe.sh) cannot state them: it has no way to feed
+# stdin or to run from another directory, and its stdout checks do not hold
+# "stdout is empty" (--expected compares through $(...), which drops trailing
+# newlines, and --stdout-equals demands one newline). So one script holds the
+# four, with the gate name as its first argument. The head of
+# scripts/env_probes.sh lists each recipe assertion and the function that holds
+# it, and each stricter check. The fixtures are read from examples/ by name.
+goo_script_probe(
+    name = "deadlock_goroutine_probe",
+    script = "//:scripts/env_probes.sh",
+    size = "small",
+    args = ["deadlock-goroutine-probe"],
+)
+
+goo_script_probe(
+    name = "cwd_link_probe",
+    script = "//:scripts/env_probes.sh",
+    size = "small",
+    args = ["cwd-link-probe"],
+)
+
+goo_script_probe(
+    name = "readline_probe",
+    script = "//:scripts/env_probes.sh",
+    size = "small",
+    args = ["readline-probe"],
+)
+
+# The runbook gate needs no compiler. Its comment in the Makefile: helgrind is
+# structurally blind to goroutine races under the M:N scheduler, so there is no
+# automated race gate. The documented manual runbook replaces it, and this probe
+# only asserts that the runbook exists and still holds its four load-bearing
+# section headings, so the doc cannot rot out from under the gate that cites it.
+goo_script_probe(
+    name = "stencil_race_runbook_probe",
+    script = "//:scripts/env_probes.sh",
+    size = "small",
+    needs_compiler = False,
+    args = [
+        "stencil-race-runbook-probe",
+        "$(rootpath //:docs/lanes-race-runbook.md)",
+    ],
+    data = ["//:docs/lanes-race-runbook.md"],
+)
+
+# The --self-test arm of scripts/env_probes.sh, for all four gates. A stub
+# compiler (or a copy of the doc) that is right stays green, and each of 25
+# mutations breaks one check, must turn the script red, and must name that
+# check in its message.
+goo_script_probe(
+    name = "env_probes_selftest",
+    script = "//:scripts/env_probes.sh",
+    size = "small",
+    args = ["--self-test"],
+    data = ["//:docs/lanes-race-runbook.md"],
+)

@@ -4,7 +4,7 @@
 # WHAT NO OTHER GATE REACHED. The 2026-09-02 review of task 8 (the detector
 # rewrite) found that the tree had no gate on goo_scheduler_wait's poll loop:
 #
-#   - deadlock-probe runs examples/deadlock_probe.goo, where MAIN blocks on an
+#   - //tests/probes:deadlock_probe runs examples/deadlock_probe.goo, where MAIN blocks on an
 #     empty channel with no goroutine alive. That aborts inside
 #     goo_sched_block_begin's main-thread branch, before any poll happens. It
 #     spawns no goroutine, so blocked_goroutines is never compared with

@@ -1,0 +1,13 @@
+diff --git a/src/runtime/io.c b/src/runtime/io.c
+index ed090c8b..f7efce91 100644
+--- a/src/runtime/io.c
++++ b/src/runtime/io.c
+@@ -244,7 +244,7 @@ int goo_os_read_line(goo_string_t* out) {
+         return 0;
+     }
+ 
+-    if (len > 0 && buf[len - 1] == '\r') len--; // strip CRLF's \r
++    if (len > 0) len--; // strip CRLF's \r
+     buf[len] = '\0';
+     out->data = buf;
+     out->length = len;

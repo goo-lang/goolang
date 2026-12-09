@@ -134,7 +134,7 @@ cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
 #   examples/os_readline_probe.goo's doc comment) — a golden fixture calling
 #   it would either hang waiting on a real terminal's stdin or behave
 #   nondeterministically depending on the invoker's stdin. Covered by
-#   `readline-probe` (stdin fed by file redirection).
+#   //tests/probes:readline_probe (stdin fed by file redirection).
 #
 #   lanes.RunFar (M2-B1 T4) spawns cooperating OS PROCESSES over a real NNG
 #   transport (scripts/far-probe.sh) — run_golden.sh compiles and runs ONE

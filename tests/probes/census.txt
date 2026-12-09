@@ -1,12 +1,7 @@
 bespoke flag-parity-probe
 bespoke flip-probe
 bespoke lane-count-probe
-bespoke stencil-race-runbook-probe
 bespoke verify-core-split-probe
-example cwd-link-probe
-example deadlock-goroutine-probe
-example deadlock-probe
-example readline-probe
 script arc-daemon-blocks-probe
 script arena-rss-probe
 script far-jacobi-probe
