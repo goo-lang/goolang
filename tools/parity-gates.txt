@@ -1,6 +1,4 @@
 analyzer-lanes-selftest
-arc-daemon-blocks-probe
-arena-rss-probe
 escape-arm-coverage-selftest
 escape-teeth
 far-jacobi-probe
@@ -8,7 +6,6 @@ far-transport-asan
 findings-probe-selftest
 flag-parity-probe
 flip-probe
-fpga-equiv-probe
 lane-count-probe
 no-skip-probe
 obj-header-tsan

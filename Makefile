@@ -252,8 +252,8 @@ TEST_RUNNER = $(BINDIR)/test_runner
 # post-v1 list). lsp_enhanced.c moved to attic/src/ide/ (see attic/README.md).
 TEST_ERROR_REPORTING = $(BINDIR)/test_error_reporting
 
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arc-daemon-blocks-probe arena-rss-probe lexer-legacy
-.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan arena-rss-probe assert-corpus
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan lexer-legacy
+.PHONY: all clean test install lexer analyzer coverage-goo coverage-goo-selftest coverage-clean debug format check runtime-lib test-lexer test-codegen test-units release-decision-teeth escape-teeth escape-arm-coverage-selftest obj-header-tsan assert-corpus
 
 all: lexer
 
@@ -820,15 +820,12 @@ m12-probe: $(COMPILER) $(RUNTIME_LIB)
 # 47b5ca2, d7bc61c); m10-probe joined as M10-probe-gate-v2 once
 # struct literals shipped (commit 1adab3c) — same promotion pattern.
 VERIFY_ALL_DEPS := \
-    fpga-equiv-probe \
     v2-bootstrap-pilot \
     yield-stress \
     release-decision-teeth \
     escape-teeth \
     escape-arm-coverage-selftest \
     obj-header-tsan \
-    arc-daemon-blocks-probe \
-    arena-rss-probe \
     warning-count-probe \
     spin-bootstrap-probe \
     spin-deadlock-model-probe \
@@ -1796,19 +1793,9 @@ flip-probe:
 	@tools/flip_probe.sh --self-test
 	@tools/flip_probe.sh
 
-# bench/daemon/daemon.goo's blocks in use at exit for 2,000 requests, against a
-# committed budget (the script's BUDGET_BLOCKS). PR #376 moved the figure from
-# 4,003 to 10,003 and no gate noticed. The self-test builds with
-# GOO_ARC_RELEASE=0, which must be reported OVER BUDGET.
-arc-daemon-blocks-probe: $(COMPILER) $(RUNTIME_LIB)
-	@./scripts/arc_daemon_blocks_probe.sh
-# Arena RSS capstone (Task 9): the concrete reclamation proof. Compiles the
-# 100k-iteration temporary-building loop with `arena { }` (freed each iteration)
-# vs. a plain-block variant (leaks), and asserts the arena build's peak resident
-# memory is well below the leaking build's. Skips loudly if /usr/bin/time -v is
-# unavailable.
-arena-rss-probe: $(COMPILER) $(RUNTIME_LIB)
-	@COMPILER="$(COMPILER)" bash scripts/arena_rss_probe.sh
+# arc-daemon-blocks-probe, arena-rss-probe and fpga-equiv-probe are the Bazel
+# targets //tests/probes:arc_daemon_blocks_probe, :arena_rss_probe and
+# :fpga_equiv_probe (in //:verify_core). Their Make recipes are deleted.
 
 runtime_optimization_test_simple: $(TEST_UNIT_DIR)/runtime/runtime_optimization_test_simple.c $(SRCDIR)/types/runtime_optimization_simple.c
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -2018,10 +2005,6 @@ qir-runner-probe: $(COMPILER)
 	./bin/goo --emit-qir examples/qir_bitflip_qec_probe.goo -o /tmp/goo_qec.ll
 	qir-runner -f /tmp/goo_qec.ll -e main -s 100
 .PHONY: qir-runner-probe
-
-.PHONY: fpga-equiv-probe
-fpga-equiv-probe: $(COMPILER)
-	@bash scripts/fpga_equiv_probe.sh
 
 
 # compile-commands-current-probe is the Bazel suite

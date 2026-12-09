@@ -24,6 +24,7 @@ TOOLS=(
     "python3:--version"
     "go:version"
     "spin:-V"
+    "/usr/bin/time:--version"
     "cmake:--version"
     "make:--version"
 )

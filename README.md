@@ -264,7 +264,7 @@ python3 scripts/qasm3_submit_ibm.py build/qir_teleport.qasm build/qir_qec.qasm
 # FPGA Hardware Synthesis (--check-fpga, --emit-mlir CIRCT hw/comb, --emit-sv SystemVerilog)
 ./bin/goo --emit-mlir examples/fpga_qec_decoder_probe.goo -o build/fpga_qec.mlir
 ./bin/goo --emit-sv   examples/fpga_qec_decoder_probe.goo -o build/fpga_qec.sv
-make fpga-equiv-probe
+bazel test //tests/probes:fpga_equiv_probe
 ```
 
 ---

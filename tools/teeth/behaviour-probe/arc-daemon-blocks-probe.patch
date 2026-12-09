@@ -1,0 +1,15 @@
+diff --git a/src/codegen/statement_codegen.c b/src/codegen/statement_codegen.c
+index d17fb1be..2d018b6e 100644
+--- a/src/codegen/statement_codegen.c
++++ b/src/codegen/statement_codegen.c
+@@ -3114,7 +3114,9 @@ void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot)
+ void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
+                                          LLVMValueRef new_value, const char* local) {
+     ArcReleaseSite* site = arc_approved_site(codegen, slot);
+-    if (!site || !new_value) {
++    /* RED CONTROL of arc-daemon-blocks-probe: the release of a replaced slice
++     * buffer is removed, so each request leaves its grown arrays behind. */
++    if (1 || !site || !new_value) {
+         return;
+     }
+ 

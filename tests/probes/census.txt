@@ -2,10 +2,7 @@ bespoke flag-parity-probe
 bespoke flip-probe
 bespoke lane-count-probe
 bespoke verify-core-split-probe
-script arc-daemon-blocks-probe
-script arena-rss-probe
 script far-jacobi-probe
-script fpga-equiv-probe
 script no-skip-probe
 script podman-image-probe
 script repro-build-probe
