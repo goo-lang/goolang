@@ -4,7 +4,7 @@ alloc-doors-selftest	self-test	//tests/probes:alloc_doors_selftest	tools/teeth/s
 analyzer-lanes-selftest	self-test	-	-
 append-probe	fixture probe (golden)	//tests/probes:append_probe	tools/teeth/fixture-probe-golden/append-probe.patch
 arc-concat-operand-probe	memory-tool probe (valgrind)	//tests/probes:arc_concat_operand_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
-arc-daemon-blocks-probe	behaviour probe	-	-
+arc-daemon-blocks-probe	behaviour probe	//tests/probes:arc_daemon_blocks_probe	tools/teeth/behaviour-probe/arc-daemon-blocks-probe.patch
 arc-daemon-blocks-selftest	self-test	//tests/probes:arc_daemon_blocks_selftest	tools/teeth/self-test/arc-daemon-blocks-selftest.patch
 arc-loop-carried-probe	memory-tool probe (valgrind)	//tests/probes:arc_loop_carried_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
 arc-loop-carried-selftest	self-test	//tests/probes:arc_loop_carried_selftest	tools/teeth/self-test/arc-loop-carried-selftest.patch
@@ -18,7 +18,7 @@ arc-uaf-selftest	self-test	//tests/probes:arc_uaf_selftest	tools/teeth/self-test
 archive-determinism-probe	script probe	//tests/probes:archive_determinism_probe	tools/teeth/script-probe/archive-determinism-probe.patch
 arena-free-probe	memory-tool probe (golden diff)	//tests/probes:arena_free_probe	tools/teeth/memory-tool-probe-golden-diff/arena-free-probe.patch
 arena-routing-test	unit test binary	//tests/unit/codegen:arena_routing_test	tools/teeth/unit-test/arena-routing-test.patch
-arena-rss-probe	behaviour probe (RSS)	-	-
+arena-rss-probe	behaviour probe (RSS)	//tests/probes:arena_rss_probe	tools/teeth/behaviour-probe-rss/arena-rss-probe.patch
 arena-valgrind-probe	memory-tool probe (valgrind)	//tests/probes:arena_valgrind_probe	tools/teeth/memory-tool-probe-valgrind/arena-valgrind-probe.patch
 arena-valgrind-selftest	self-test	//tests/probes:arena_valgrind_selftest	tools/teeth/self-test/arena-valgrind-selftest.patch
 array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:array_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
@@ -130,7 +130,7 @@ flip-probe	script probe	-	-
 floatint-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:floatint_reject_probe	tools/teeth/fixture-probe-generated-source/floatint-reject-probe.patch
 floatmod-reject-probe	fixture probe (example)	//tests/probes:floatmod_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 forward-ref-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:forward_ref_probe	tools/teeth/fixture-probe-generated-source/forward-ref-probe.patch
-fpga-equiv-probe	behaviour probe	-	-
+fpga-equiv-probe	behaviour probe	//tests/probes:fpga_equiv_probe	tools/teeth/behaviour-probe/fpga-equiv-probe.patch
 fpga-equiv-selftest	self-test	//tests/probes:fpga_equiv_selftest	tools/teeth/self-test/fpga-equiv-selftest.patch
 frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/teeth/self-test/frontend-diff-selftest.patch
 funcnil-abort-probe	fixture probe (example)	//tests/probes:funcnil_abort_probe	tools/teeth/fixture-probe-example/run.sh

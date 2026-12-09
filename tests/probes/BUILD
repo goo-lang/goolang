@@ -510,9 +510,52 @@ goo_script_probe(
 # No extra data: the four arena_*_reclaim_probe.goo fixtures this script
 # reads by name are top-level examples/*.goo, so the macro's own
 # //examples:all_fixtures already covers them.
+# The gate compares the peak RSS of an arena build and a plain-block build of
+# each fixture, and needs a ratio above 1.5. It reads the peak with
+# /usr/bin/time -v (a host tool, GOO_TIME_BIN overrides the path). The hermetic
+# sandbox mounts /usr, so the tool is there, and tools/host_fingerprint.sh
+# lists its version. A missing tool is a FAIL, because the macro sets
+# GOO_PROBE_NO_SKIP. The Make recipe was deleted in Task 9 group B1.
+# Measured 2026-12-10, 3 runs plain and 3 runs under `stress-ng --cpu 32`, with
+# --local_test_jobs=32: the smallest ratio no-arena/arena is 4.42 (plain) and
+# 4.46 (load), both far above 1.5, and a run takes 1.4 s and 3.7 s. Each
+# program is single threaded, so the target needs no cpu tag, no `exclusive`
+# and `small` (60 s) holds it with a wide margin.
 goo_script_probe(
     name = "arena_rss_probe",
     script = "//:scripts/arena_rss_probe.sh",
+    size = "small",
+)
+
+# Makefile recipe `arc-daemon-blocks-probe` (deleted in Task 9 group B1). The
+# gate runs bench/daemon/daemon.goo under valgrind and bounds the heap blocks
+# in use at exit (BUDGET_BLOCKS in the script). The script measures a COMPILED
+# program and does not run the compiler under valgrind, so the compile is a
+# build action (key dm_on, mode "on") and the shape of goo_valgrind_probe
+# fits. The release-off build of the self-test stays in
+# arc_daemon_blocks_selftest, which compiles by itself.
+goo_valgrind_probe(
+    name = "arc_daemon_blocks_probe",
+    script = "//:scripts/arc_daemon_blocks_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "dm_on": ("//bench/daemon:daemon.goo", "on", []),
+    },
+    # Measured 2026-12-10: 0.6 s plain and 1.7 s under `stress-ng --cpu 32`.
+    size = "small",
+)
+
+# Makefile recipe `fpga-equiv-probe` (deleted in Task 9 group B1). The compiler
+# emits SystemVerilog and MLIR of examples/fpga_qec_decoder_probe.goo, and a
+# python3 model of the SystemVerilog `assign` lines is compared with the -O2
+# binary. The script uses COMPILER and the relative path examples/..., and a
+# Bazel test starts in the runfiles root, so no path change is needed. The
+# fixture is in //examples:all_fixtures, which the macro adds. Measured
+# 2026-12-10: 0.1 s plain and 0.3 s under `stress-ng --cpu 32`.
+goo_script_probe(
+    name = "fpga_equiv_probe",
+    script = "//:scripts/fpga_equiv_probe.sh",
+    size = "small",
 )
 
 goo_script_probe(
