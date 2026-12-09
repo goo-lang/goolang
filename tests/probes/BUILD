@@ -3255,7 +3255,15 @@ test_suite(
 # gen_uninferable: Makefile:1915-1918, regex (grep -qiE).
 # gen_badconstraint: Makefile:1919-1921, regex (grep -qiE). Its second
 # alternative `constraint` makes the first one redundant, and the pattern is
-# kept as the recipe has it.
+# kept as the recipe has it. The regex also matches the fixture PATH, which
+# holds "badconstraint", so a plain reword of the diagnostic leaves the target
+# green (measured 2026-12-09): the compile line of ANY error in this file
+# satisfies it. Red control of this target:
+# tools/teeth/fixture-probe-generated-source/generics-reject-probe-gen_badconstraint.patch (it rewords the
+# diagnostic AND drops its position, so no "constraint" is left on stderr).
+# It proves the target can go red. It does not prove that the text is pinned:
+# pinning "constraint must be an interface" would, and is a stricter target
+# (R141) that the owner has not asked for.
 # gen_opaque_op: Makefile:1922-1924, a non-zero exit and no verifier noise, and
 # no diagnostic.
 goo_reject_probe(
@@ -3400,6 +3408,17 @@ test_suite(
 # each letter: that is exactly a case-insensitive match, and "length 3" stays
 # case sensitive. cabp_expr was generated from the recipe ("length 5") and
 # moved here with it.
+# Red controls of cabp_oob, each through one assertion only:
+#   tools/teeth/fixture-probe-generated-source/const-array-bounds-probe-cabp_oob.patch
+#     rewords "bounds check failed" (both lines) and keeps exit 2 and "length 3":
+#     the target fails on the regex ("wanted a match of '[Bb][Oo]...'").
+#   tools/teeth/fixture-probe-generated-source/const-array-bounds-probe-cabp_oob-case.patch
+#     prints the phrase in capitals (the regex must accept it) and "LENGTH 3":
+#     the target fails on "length 3", which proves the match is case sensitive.
+# NOT proved by them: that every letter class is spelled right. The capitals
+# alone keep the target green (measured 2026-12-09), which shows that a letter
+# class accepts both cases, but a typo in one class that no program text meets
+# would stay unseen.
 goo_expect_probe(
     name = "const_array_bounds_probe__cabp_oob",
     src = "//tests/probes/fixtures:const-array-bounds-probe/cabp_oob.goo",
@@ -3961,6 +3980,8 @@ goo_expect_probe(
 )
 
 # Case 2: `b := a` <nl> `[0]` -- pre-fix joins to `b := a[0]` -> prints 10.
+# Red control of this target: tools/teeth/fixture-probe-generated-source/asi-hardening-probe-asi_index.patch (an
+# identifier followed by a newline and `[` joins again, so the program prints 10).
 goo_expect_probe(
     name = "asi_hardening_probe__asi_index",
     src = "//tests/probes/fixtures:asi-hardening-probe/asi_index.goo",
@@ -3968,6 +3989,8 @@ goo_expect_probe(
 )
 
 # Case 3: `q := p` <nl> `.x` -- pre-fix joins to `q := p.x` -> prints 7.
+# Red control of this target: tools/teeth/fixture-probe-generated-source/asi-hardening-probe-asi_sel.patch (an
+# identifier followed by a newline and `.` joins again, so the program prints 7).
 goo_expect_probe(
     name = "asi_hardening_probe__asi_sel",
     src = "//tests/probes/fixtures:asi-hardening-probe/asi_sel.goo",

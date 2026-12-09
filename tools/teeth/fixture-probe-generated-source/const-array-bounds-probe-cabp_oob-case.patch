@@ -1,0 +1,19 @@
+diff --git a/src/runtime/runtime.c b/src/runtime/runtime.c
+index e15c9111..8923e6c1 100644
+--- a/src/runtime/runtime.c
++++ b/src/runtime/runtime.c
+@@ -1691,9 +1691,12 @@ void goo_slice_append_bulk(goo_slice_t* dst, const void* src,
+ // branch-free or hoist/eliminate provably-safe checks. Message formats are
+ // BYTE-IDENTICAL to the pre-arc-17 text (golden probes pin them).
+ void goo_bounds_fail(size_t index, size_t length, const char* file, int line) {
+-    fprintf(stderr, "bounds check failed at %s:%d: index %zu >= length %zu\n",
++    /* RED CONTROL of const-array-bounds-probe (cabp_oob, case): the phrase is
++     * in capitals, which the case-insensitive regex must still accept, and
++     * "length 3" becomes "LENGTH 3", which a case-sensitive match refuses. */
++    fprintf(stderr, "BOUNDS CHECK FAILED at %s:%d: index %zu >= LENGTH %zu\n",
+             file, line, index, length);
+-    goo_panic("bounds check failed");
++    goo_panic("BOUNDS CHECK FAILED");
+ }
+ 
+ // ADR 0001: cold noreturn target of the inline nil checks
