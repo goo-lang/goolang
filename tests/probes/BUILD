@@ -1253,6 +1253,87 @@ goo_script_probe(
     size = "small",
 )
 
+# spin-bootstrap-probe: scripts/spin_bootstrap.sh builds SPIN from the vendored
+# tarball. This probe tests that script (the PATH step, the build step, the
+# sha256 mismatch), so it runs the script itself and builds spin in the test's
+# own temp directory: no spin comes from a build rule here (spin_bootstrap.sh
+# sets the build dir and IGNORE_PATH, see there). The script runs `make`, bison
+# and the host cc, and no nested bazel. Two targets, as the Make recipe ran the
+# script twice, the second time with --self-test; the self-test builds spin
+# twice more.
+goo_script_probe(
+    name = "spin_bootstrap_run",
+    script = "spin_bootstrap.sh",
+    data = [
+        "//:scripts/spin_bootstrap.sh",
+        "//third_party:spin-6.5.2.tar.gz",
+    ],
+    needs_compiler = False,
+    size = "small",
+)
+goo_script_probe(
+    name = "spin_bootstrap_selftest",
+    script = "spin_bootstrap.sh",
+    args = ["--self-test"],
+    data = [
+        "//:scripts/spin_bootstrap.sh",
+        "//third_party:spin-6.5.2.tar.gz",
+    ],
+    needs_compiler = False,
+    size = "small",
+)
+test_suite(
+    name = "spin_bootstrap_probe",
+    tests = [
+        ":spin_bootstrap_run",
+        ":spin_bootstrap_selftest",
+    ],
+)
+
+# spin-deadlock-model-probe: the model checker run on
+# tests/models/deadlock_detector.pml. The spin binary is //third_party:spin,
+# built from the vendored tarball by a build action, so CI needs no install and
+# the host spin is never read (spin_deadlock_model.sh puts it first on PATH and
+# checks that). Each row runs `spin -a` and a host cc build of pan.c, so the
+# test needs `cc` on PATH, as the needs_cc probes do. The gate and its
+# --self-test are two targets, as the Make recipe ran the script twice.
+goo_script_probe(
+    name = "spin_deadlock_model_run",
+    script = "spin_deadlock_model.sh",
+    data = [
+        "//:scripts/spin_bootstrap.sh",
+        "//:scripts/spin_deadlock_model_probe.sh",
+        "//tests/models:deadlock_detector.pml",
+        "//tests/models:run_deadlock_model.sh",
+        "//third_party:spin",
+    ],
+    env = {"SPIN_BUILT": "$(rootpath //third_party:spin)"},
+    needs_compiler = False,
+    size = "small",
+)
+goo_script_probe(
+    name = "spin_deadlock_model_selftest",
+    script = "spin_deadlock_model.sh",
+    args = ["--self-test"],
+    data = [
+        "//:scripts/spin_bootstrap.sh",
+        "//:scripts/spin_deadlock_model_probe.sh",
+        "//tests/models:deadlock_detector.pml",
+        "//tests/models:run_deadlock_model.sh",
+        "//third_party:spin",
+    ],
+    env = {"SPIN_BUILT": "$(rootpath //third_party:spin)"},
+    needs_compiler = False,
+    size = "small",
+)
+test_suite(
+    name = "spin_deadlock_model_probe",
+    tests = [
+        ":spin_deadlock_model_run",
+        ":spin_deadlock_model_selftest",
+    ],
+)
+
 # SARIF_SOURCE_MAP (tools/sarif_merge.py, mapped_source): an external
 # repository's file is at ../<repo>/ in the runfiles, and the generated
 # parser, which the lanes name by its Make path, is the staged copy that the
