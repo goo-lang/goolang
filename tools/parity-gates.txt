@@ -1,10 +1,7 @@
 analyzer-lanes-selftest
 arc-daemon-blocks-probe
 arena-rss-probe
-asi-hardening-probe
-blank-lines-probe
 charlit-reject-probe
-comment-lines-probe
 composite-literal-reject-probe
 comptime-generic-compose-ir-pin
 comptime-value-reject-matrix

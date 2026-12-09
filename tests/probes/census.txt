@@ -10,9 +10,6 @@ example cwd-link-probe
 example deadlock-goroutine-probe
 example deadlock-probe
 example readline-probe
-printf asi-hardening-probe
-printf blank-lines-probe
-printf comment-lines-probe
 printf composite-literal-reject-probe
 printf embed-iface-probe
 printf globalcall-init-probe

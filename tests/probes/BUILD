@@ -3958,21 +3958,21 @@ goo_expect_probe(
 # Case 1: `g := id` <nl> `(5)` -- pre-fix joins to `g := id(5)` -> prints 5.
 goo_expect_probe(
     name = "asi_hardening_probe__asi_call",
-    src = "//tests/probes/src:asi-hardening-probe/asi_call.goo",
+    src = "//tests/probes/fixtures:asi-hardening-probe/asi_call.goo",
     stdout_not = "5",
 )
 
 # Case 2: `b := a` <nl> `[0]` -- pre-fix joins to `b := a[0]` -> prints 10.
 goo_expect_probe(
     name = "asi_hardening_probe__asi_index",
-    src = "//tests/probes/src:asi-hardening-probe/asi_index.goo",
+    src = "//tests/probes/fixtures:asi-hardening-probe/asi_index.goo",
     stdout_not = "10",
 )
 
 # Case 3: `q := p` <nl> `.x` -- pre-fix joins to `q := p.x` -> prints 7.
 goo_expect_probe(
     name = "asi_hardening_probe__asi_sel",
-    src = "//tests/probes/src:asi-hardening-probe/asi_sel.goo",
+    src = "//tests/probes/fixtures:asi-hardening-probe/asi_sel.goo",
     stdout_not = "7",
 )
 
