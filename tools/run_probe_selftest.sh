@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Self-test of tools/run_probe.sh, the shared runner of the probe macros.
+#
+# Usage: run_probe_selftest.sh [path/to/run_probe.sh]
+#
+# The runner is driven with a STUB compiler: a shell script that prints fixed
+# stdout and stderr and exits with a fixed code. No real compile happens, so
+# every verdict below is a verdict about the runner and nothing else. Each
+# assertion flag has a case that must pass and a case that must fail, and the
+# misuse cases must exit 2 (the harness refuses them, it does not judge them).
+#
+# The suite proves that it can go red: the last step feeds the case runner a
+# case with a deliberately WRONG expected verdict and requires the failure
+# counter to move. A harness that cannot report a mismatch passes everything.
+#
+# Exit: 0 every case matched, 1 a case did not match, 2 the harness is broken.
+set -uo pipefail
+
+RUNNER="${1:-tools/run_probe.sh}"
+[ -r "$RUNNER" ] || { echo "run_probe_selftest: runner '$RUNNER' is not readable"; exit 2; }
+
+W="$(mktemp -d "${TEST_TMPDIR:-/tmp}/rps.XXXXXX")" || { echo "run_probe_selftest: no scratch directory"; exit 2; }
+trap 'rm -rf "$W"' EXIT
+
+# The stub compiler. STUB_CRC is the compile exit code, STUB_CERR the compile
+# stderr, STUB_EMIT_BIN=1 makes a failed compile leave a binary behind,
+# STUB_OUT / STUB_ERR / STUB_RC are what the compiled program prints and
+# returns. printf %b turns \n in a value into a newline.
+cat > "$W/goo" <<'STUB'
+#!/usr/bin/env bash
+out=""
+while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
+write_bin() {
+    {
+        echo '#!/usr/bin/env bash'
+        echo "printf '%b' \"\$STUB_OUT\""
+        echo "printf '%b' \"\$STUB_ERR\" >&2"
+        echo 'exit "${STUB_RC:-0}"'
+    } > "$out"
+    chmod +x "$out"
+}
+[ -n "${STUB_CERR:-}" ] && printf '%b' "$STUB_CERR" >&2
+if [ "${STUB_CRC:-0}" -ne 0 ]; then
+    [ "${STUB_EMIT_BIN:-0}" = 1 ] && write_bin
+    exit "$STUB_CRC"
+fi
+write_bin
+exit 0
+STUB
+chmod +x "$W/goo"
+: > "$W/libstub.a"
+printf 'package main\n' > "$W/p.goo"
+
+FAILS=0
+CASES=0
+
+# case NAME WANT_RC [VAR=value ...] -- RUNNER_ARGS...
+run_case() {
+    local name="$1" want="$2"; shift 2
+    local -a envs=()
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done
+    [ "${1:-}" = "--" ] && shift
+    local got
+    CASES=$((CASES + 1))
+    (
+        unset STUB_CRC STUB_CERR STUB_EMIT_BIN STUB_OUT STUB_ERR STUB_RC
+        for kv in "${envs[@]}"; do export "$kv"; done
+        bash "$RUNNER" --compiler "$W/goo" --archive "$W/libstub.a" --src "$W/p.goo" "$@" \
+            >"$W/case.log" 2>&1
+    )
+    got=$?
+    if [ "$got" -eq "$want" ]; then
+        echo "    ok:   $name (exit $got)"
+    else
+        echo "    FAIL: $name (exit $got, want $want)"
+        sed 's/^/          /' "$W/case.log" | head -8
+        FAILS=$((FAILS + 1))
+    fi
+}
+
+echo "--- --stdout-equals"
+run_case "stdout-equals: exact line passes"        0 STUB_OUT='7\n' -- --stdout-equals 7
+run_case "stdout-equals: other value fails"        1 STUB_OUT='8\n' -- --stdout-equals 7
+run_case "stdout-equals: trailing space fails"     1 STUB_OUT='7 7 \n' -- --stdout-equals '7 7'
+run_case "stdout-equals: trailing space exact passes" 0 STUB_OUT='7 7 \n' -- --stdout-equals '7 7 '
+run_case "stdout-equals: missing final newline fails" 1 STUB_OUT='7' -- --stdout-equals 7
+run_case "stdout-equals: extra newline fails"      1 STUB_OUT='7\n\n' -- --stdout-equals 7
+run_case "stdout-equals: multi-line passes"        0 STUB_OUT='7\n7\n' -- --stdout-equals $'7\n7'
+run_case "stdout-equals: CR byte is kept"          1 STUB_OUT='7\r\n' -- --stdout-equals 7
+run_case "stdout-equals: empty value is misuse"    2 STUB_OUT='\n' -- --stdout-equals ''
+run_case "stdout-equals: blank value is misuse"    2 STUB_OUT='\n' -- --stdout-equals '  '
+
+echo "--- --stderr-regex"
+run_case "stderr-regex: alternation matches"       0 STUB_ERR='cannot print x\n' -- --stderr-regex 'unsupported|cannot print'
+run_case "stderr-regex: no match fails"            1 STUB_ERR='all fine\n' -- --stderr-regex 'unsupported|cannot print'
+run_case "stderr-regex: case differs fails"        1 STUB_ERR='CANNOT PRINT\n' -- --stderr-regex 'cannot print'
+run_case "stderr-regex: ignorecase passes"         0 STUB_ERR='CANNOT PRINT\n' -- --stderr-regex 'cannot print' --stderr-ignorecase
+run_case "stderr-regex: second pattern must match" 1 STUB_ERR='aaa\n' -- --stderr-regex aaa --stderr-regex bbb
+run_case "stderr-regex: bad ERE is misuse"         2 STUB_ERR='x\n' -- --stderr-regex '('
+run_case "stderr-regex: blank pattern is misuse"   2 STUB_ERR='x\n' -- --stderr-regex ' '
+run_case "stderr-regex: empty pattern is misuse"   2 STUB_ERR='x\n' -- --stderr-regex ''
+run_case "stderr-regex: reject mode passes"        0 STUB_CRC=1 STUB_CERR='error: a bad thing\n' -- --reject --stderr-regex 'bad (thing|idea)'
+run_case "stderr-regex: reject mode fails"         1 STUB_CRC=1 STUB_CERR='error: other\n' -- --reject --stderr-regex 'bad (thing|idea)'
+
+echo "--- --stderr-contains (repeatable)"
+run_case "stderr-contains: one value passes"       0 STUB_ERR='alpha beta\n' -- --stderr-contains alpha
+run_case "stderr-contains: one value fails"        1 STUB_ERR='alpha beta\n' -- --stderr-contains gamma
+run_case "stderr-contains: both values pass"       0 STUB_ERR='alpha beta\n' -- --stderr-contains alpha --stderr-contains beta
+run_case "stderr-contains: second missing fails"   1 STUB_ERR='alpha\n' -- --stderr-contains alpha --stderr-contains beta
+run_case "stderr-contains: first missing fails"    1 STUB_ERR='beta\n' -- --stderr-contains alpha --stderr-contains beta
+run_case "stderr-contains: blank value is misuse"  2 STUB_ERR='alpha\n' -- --stderr-contains '  '
+run_case "stderr-contains: blank 2nd is misuse"    2 STUB_ERR='alpha\n' -- --stderr-contains alpha --stderr-contains ' '
+run_case "stderr-contains: reject needs both"      1 STUB_CRC=1 STUB_CERR='error one\n' -- --reject --stderr-contains one --stderr-contains two
+run_case "stderr-contains: reject both pass"       0 STUB_CRC=1 STUB_CERR='error one two\n' -- --reject --stderr-contains one --stderr-contains two
+
+echo "--- --stderr-excludes"
+run_case "stderr-excludes: absent passes"          0 STUB_ERR='fine\n' -- --stderr-excludes boom
+run_case "stderr-excludes: present fails"          1 STUB_ERR='a boom b\n' -- --stderr-excludes boom
+run_case "stderr-excludes: 2nd present fails"      1 STUB_ERR='a bang b\n' -- --stderr-excludes boom --stderr-excludes bang
+run_case "stderr-excludes: other case passes"      0 STUB_ERR='BOOM\n' -- --stderr-excludes boom
+run_case "stderr-excludes: ignorecase fails"       1 STUB_ERR='BOOM\n' -- --stderr-excludes boom --stderr-ignorecase
+run_case "stderr-excludes: fixed string, no regex" 0 STUB_ERR='abc\n' -- --stderr-excludes 'a.c'
+run_case "stderr-excludes: blank value is misuse"  2 STUB_ERR='x\n' -- --stderr-excludes ' '
+run_case "stderr-excludes: reject mode fails"      1 STUB_CRC=1 STUB_CERR='error Undefined variable\n' -- --reject --stderr-contains error --stderr-excludes 'Undefined variable'
+run_case "stderr-excludes: reject mode passes"     0 STUB_CRC=1 STUB_CERR='error cannot convert\n' -- --reject --stderr-contains error --stderr-excludes 'Undefined variable'
+
+echo "--- --exit-nonzero"
+run_case "exit-nonzero: exit 3 passes"             0 STUB_RC=3 -- --exit-nonzero
+run_case "exit-nonzero: exit 127 passes"           0 STUB_RC=127 -- --exit-nonzero
+run_case "exit-nonzero: exit 0 fails"              1 STUB_RC=0 -- --exit-nonzero
+run_case "exit-nonzero: exit 124 fails"            1 STUB_RC=124 -- --exit-nonzero
+run_case "exit-nonzero: exit 128 fails (R61a)"     1 STUB_RC=128 -- --exit-nonzero
+run_case "exit-nonzero: exit 139 fails (R61a)"     1 STUB_RC=139 -- --exit-nonzero
+run_case "exit-nonzero: compile failure fails"     1 STUB_CRC=1 -- --exit-nonzero
+run_case "exit-nonzero: with message passes"       0 STUB_RC=2 STUB_ERR='bounds check failed\n' -- --exit-nonzero --stderr-contains 'bounds check'
+run_case "exit-nonzero with --exit is misuse"      2 STUB_RC=3 -- --exit-nonzero --exit 3
+run_case "exit-nonzero with --reject is misuse"    2 STUB_CRC=1 STUB_CERR='error x\n' -- --reject --stderr-contains error --exit-nonzero
+
+echo "--- --stdout-not"
+run_case "stdout-not: compile failure passes"      0 STUB_CRC=1 STUB_CERR='syntax error\n' -- --stdout-not 5
+run_case "stdout-not: other output passes"         0 STUB_OUT='6\n' -- --stdout-not 5
+run_case "stdout-not: equal output fails"          1 STUB_OUT='5\n' -- --stdout-not 5
+run_case "stdout-not: equal after newline strip"   1 STUB_OUT='5\n\n' -- --stdout-not 5
+run_case "stdout-not: verifier noise on reject"    1 STUB_CRC=1 STUB_CERR='Module verification failed\n' -- --stdout-not 5
+run_case "stdout-not: LLVM ERROR on reject"        1 STUB_CRC=1 STUB_CERR='fatal LLVM ERROR: x\n' -- --stdout-not 5
+run_case "stdout-not: noise on a good compile"     1 STUB_CERR='LLVM ERROR\n' STUB_OUT='6\n' -- --stdout-not 5
+run_case "stdout-not: run crash fails"             1 STUB_OUT='6\n' STUB_RC=139 -- --stdout-not 5
+run_case "stdout-not: blank value is misuse"       2 STUB_OUT='6\n' -- --stdout-not ' '
+run_case "stdout-not with --exit is misuse"        2 STUB_OUT='6\n' -- --stdout-not 5 --exit 0
+run_case "stdout-not with --reject is misuse"      2 STUB_CRC=1 STUB_CERR='error\n' -- --reject --stderr-contains error --stdout-not 5
+
+echo "--- --reject-only"
+run_case "reject-only: clean reject passes"        0 STUB_CRC=1 STUB_CERR='error: nope\n' -- --reject --reject-only --reason 'the recipe names no text'
+run_case "reject-only: clean compile fails"        1 -- --reject --reject-only --reason 'r'
+run_case "reject-only: binary left behind fails"   1 STUB_CRC=1 STUB_EMIT_BIN=1 STUB_CERR='error\n' -- --reject --reject-only --reason 'r'
+run_case "reject-only: verifier noise fails"       1 STUB_CRC=1 STUB_CERR='Module verification failed\n' -- --reject --reject-only --reason 'r'
+run_case "reject-only: no reason is misuse"        2 STUB_CRC=1 STUB_CERR='error\n' -- --reject --reject-only
+run_case "reject-only: blank reason is misuse"     2 STUB_CRC=1 STUB_CERR='error\n' -- --reject --reject-only --reason ' '
+run_case "reject-only: crash exit 139 fails"       1 STUB_CRC=139 STUB_CERR='error\n' -- --reject --reject-only --reason 'r'
+run_case "reject without a diagnostic is misuse"   2 STUB_CRC=1 STUB_CERR='error\n' -- --reject
+run_case "reject-only with a diagnostic is misuse" 2 STUB_CRC=1 STUB_CERR='error x\n' -- --reject --reject-only --reason r --stderr-contains x
+run_case "reject-only without --reject is misuse"  2 -- --reject-only --reason r --stdout-contains x
+run_case "reason without --reject-only is misuse"  2 STUB_CRC=1 STUB_CERR='error x\n' -- --reject --stderr-contains x --reason r
+
+echo "--- unchanged behaviour"
+run_case "no assertion is misuse"                  2 -- --timeout 5
+run_case "only an excludes is an assertion"        0 STUB_ERR='ok\n' -- --stderr-excludes boom
+run_case "exit N still compares"                   0 STUB_RC=3 -- --exit 3
+run_case "exit N mismatch fails"                   1 STUB_RC=4 -- --exit 3
+run_case "run timeout exit 124 fails"              1 STUB_RC=124 -- --exit 124
+run_case "stdout-contains passes"                  0 STUB_OUT='hello world\n' -- --stdout-contains world
+run_case "stdout-contains fails"                   1 STUB_OUT='hello\n' -- --stdout-contains world
+run_case "unknown flag is misuse"                  2 -- --no-such-flag
+
+# The suite must be able to go red. Run one case with a verdict that is
+# certainly wrong (exit 0 compared with want 1) and require the counter to
+# move. The counter is restored, so the wrong case does not fail the suite.
+echo "--- the suite can fail"
+before_fails=$FAILS; before_cases=$CASES
+run_case "deliberately wrong verdict" 1 STUB_RC=0 -- --exit 0 >"$W/wrong.log" 2>&1
+if [ "$FAILS" -le "$before_fails" ]; then
+    echo "run_probe_selftest: FAIL (a case with a wrong verdict did not register; the suite cannot go red)"
+    exit 1
+fi
+FAILS=$before_fails; CASES=$before_cases
+echo "    ok:   a wrong expected verdict is counted as a failure"
+
+if [ "$FAILS" -ne 0 ]; then
+    echo "run_probe_selftest: FAIL ($FAILS of $CASES cases)"
+    exit 1
+fi
+echo "run_probe_selftest: PASS ($CASES cases)"
+exit 0
