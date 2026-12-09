@@ -182,11 +182,20 @@ for s in "${STDERR_HAS[@]}" "${STDERR_RE[@]}" "${STDERR_NOT[@]}"; do
     if ! grep -q '[^[:space:]]' <<<"$s"; then
         echo "run_probe: an empty or whitespace-only --stderr-* value matches anything"; exit 2
     fi
+    # grep reads each line of a pattern as a separate pattern, so a newline
+    # makes one assertion an OR of two.
+    case "$s" in *$'\n'*)
+        echo "run_probe: a --stderr-* value must be one line"; exit 2 ;;
+    esac
 done
 for s in "${STDERR_RE[@]}"; do
     # grep exits 2 for a pattern it cannot read; 0 and 1 are both a valid ERE.
     grep -qE -- "$s" </dev/null 2>/dev/null
     if [ $? -eq 2 ]; then echo "run_probe: '$s' is not a valid extended regex"; exit 2; fi
+    # A pattern that matches the empty line (`a|`, `z*`) matches any stderr.
+    if grep -qE -- "$s" <<<""; then
+        echo "run_probe: '$s' matches an empty line, so it matches anything"; exit 2
+    fi
 done
 if [ "$STDOUT_EQ_SET" -eq 1 ] && ! grep -q '[^[:space:]]' <<<"$STDOUT_EQ"; then
     echo "run_probe: an empty or whitespace-only --stdout-equals value is refused"; exit 2

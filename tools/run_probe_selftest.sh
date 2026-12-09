@@ -99,6 +99,14 @@ run_case "stderr-regex: second pattern must match" 1 STUB_ERR='aaa\n' -- --stder
 run_case "stderr-regex: bad ERE is misuse"         2 STUB_ERR='x\n' -- --stderr-regex '('
 run_case "stderr-regex: blank pattern is misuse"   2 STUB_ERR='x\n' -- --stderr-regex ' '
 run_case "stderr-regex: empty pattern is misuse"   2 STUB_ERR='x\n' -- --stderr-regex ''
+run_case "stderr-regex: empty alternative is misuse" 2 STUB_ERR='oops\n' -- --stderr-regex 'zzz|'
+run_case "stderr-regex: optional-only is misuse"  2 STUB_ERR='oops\n' -- --stderr-regex 'z*'
+run_case "stderr-regex: newline in value is misuse" 2 STUB_ERR='oops\n' -- --stderr-regex $'zzz\noops'
+run_case "stderr-contains: newline in value is misuse" 2 STUB_ERR='oops\n' -- --stderr-contains $'zzz\noops'
+run_case "stderr-excludes: newline in value is misuse" 2 STUB_ERR='oops\n' -- --stderr-contains oops --stderr-excludes $'zzz\nyyy'
+# An old reject target (a diagnostic, no --reject-only) keeps its verdict on a
+# compiler crash: the signal rule applies to --reject-only only (D1 review).
+run_case "reject (old): crash with diagnostic keeps its pass" 0 STUB_CRC=139 STUB_CERR='error: a bad thing\n' -- --reject --stderr-contains 'bad thing'
 run_case "stderr-regex: reject mode passes"        0 STUB_CRC=1 STUB_CERR='error: a bad thing\n' -- --reject --stderr-regex 'bad (thing|idea)'
 run_case "stderr-regex: reject mode fails"         1 STUB_CRC=1 STUB_CERR='error: other\n' -- --reject --stderr-regex 'bad (thing|idea)'
 

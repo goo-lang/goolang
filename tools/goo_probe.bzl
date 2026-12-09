@@ -70,9 +70,9 @@ def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
         args += ["--exit", str(exit_code)]
     if stdout_contains:
         args += ["--stdout-contains", _shq(stdout_contains)]
-    if stdout_equals:
+    if stdout_equals != None:
         args += ["--stdout-equals", _shq(stdout_equals)]
-    if stdout_not:
+    if stdout_not != None:
         args += ["--stdout-not", _shq(stdout_not)]
     if exit_nonzero:
         args.append("--exit-nonzero")
