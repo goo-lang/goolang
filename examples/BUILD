@@ -197,6 +197,17 @@ _NOSAN_O2 = {
     tags = ["manual"],
 ) for stem in _GOLDEN_STEMS]
 
+# A fixture that binds a FIXED host address cannot run beside another variant of
+# itself: the three variants below (-O0, -O2, poison) would race for the same
+# socket, and the loser panics with "Address in use" and prints nothing.
+# far_shim_probe binds ipc:///tmp/goo-far-shim-probe.sock (its own header names
+# the race). The processwrapper sandbox gives no private /tmp, and TEST_TMPDIR is
+# longer than the 108-byte sun_path limit, so `exclusive` is the fix: Bazel runs
+# such a test alone. Measured 2026-12-09: the 3 variants together, 30 runs each,
+# failed 44 of 90; one variant alone failed 0 of 30. Two Bazel runs in different
+# checkouts on one host can still race, as `make -j` can.
+_EXCLUSIVE = ["far_shim_probe"]
+
 # The run limit is the 10 s of scripts/run_golden.sh (GOLDEN_TIMEOUT).
 [goo_fixture_test(
     name = prefix + "__" + stem,
@@ -208,7 +219,8 @@ _NOSAN_O2 = {
     env = env,
     timeout_s = 10,
     visibility = ["//tests/probes:__pkg__"],
-    tags = [("noasan" if nosan[stem] == _ASAN_COMPILER else "nosan")] if stem in nosan else [],
+    tags = ([("noasan" if nosan[stem] == _ASAN_COMPILER else "nosan")] if stem in nosan else []) +
+           (["exclusive"] if stem in _EXCLUSIVE else []),
 ) for stem in _GOLDEN_STEMS for prefix, build, env, nosan in [
     ("golden", "golden_build", {}, _NOSAN_O0),
     ("golden_o2", "golden_o2_build", {}, _NOSAN_O2),
