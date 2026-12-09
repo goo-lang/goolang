@@ -111,7 +111,9 @@ self_test() {
     expect() {  # $1 label, $2 expected status (0 or 1), $3 pattern the output must hold
         out="$(CCP_ROOT="$S" bash "$SELF" 2>&1)"
         status=$?
-        if [ "$status" -eq "$2" ] && printf '%s' "$out" | grep -q -- "$3"; then
+        # A here-string, not a pipe: under pipefail, `printf | grep -q` can
+        # lose a match when grep exits before printf finishes (#436).
+        if [ "$status" -eq "$2" ] && grep -q -- "$3" <<<"$out"; then
             echo "ok: $1 (exit $status)"
         else
             echo "NOT OK: $1 (exit $status, wanted $2, pattern '$3')"
