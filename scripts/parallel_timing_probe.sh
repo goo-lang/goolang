@@ -143,6 +143,13 @@ if [ "$SELF_TEST" -eq 1 ]; then
     stub 'printf "#!/bin/sh\necho 42\nexit 3\n" > "$out"; chmod +x "$out"'
     expect_red 'programs that exit 3 after the same output'
 
+    # Only the serial program fails, after the right output. The 8-lane run
+    # is checked first, so the case above cannot tell whether the serial run
+    # is checked at all.
+    stub 'case "$src" in *serial*) printf "#!/bin/sh\necho 42\nexit 3\n" > "$out" ;;
+*) printf "#!/bin/sh\necho 42\n" > "$out" ;; esac; chmod +x "$out"'
+    expect_red 'a serial program that exits 3 after the right output'
+
     stub 'printf "#!/bin/sh\nexit 0\n" > "$out"; chmod +x "$out"'
     expect_red 'two programs that print nothing'
 
