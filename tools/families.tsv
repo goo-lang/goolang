@@ -50,15 +50,16 @@ chan-padded-probe	fixture probe (golden)	//tests/probes:chan_padded_probe	tools/
 chan-probe	fixture probe (golden)	//tests/probes:chan_probe	tools/teeth/fixture-probe-golden/chan-probe.patch
 chan-uint-probe	fixture probe (golden)	//tests/probes:chan_uint_probe	tools/teeth/fixture-probe-golden/chan-uint-probe.patch
 charlit-probe	fixture probe (golden)	//tests/probes:charlit_probe	tools/teeth/fixture-probe-golden/charlit-probe.patch
-charlit-reject-probe	fixture probe (bespoke)	-	-
+charlit-reject-probe	fixture probe (bespoke)	//tests/probes:charlit_reject_probe	tools/teeth/fixture-probe-bespoke/charlit-reject-probe.patch
 commaok-probe	fixture probe (golden)	//tests/probes:commaok_probe	tools/teeth/fixture-probe-golden/commaok-probe.patch
 comment-lines-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:comment_lines_probe	tools/teeth/fixture-probe-generated-source/comment-lines-probe.patch
 compile-commands-current-probe	meta-gate	//tests/probes:compile_commands_current_probe	tools/teeth/meta-gate/compile-commands-current-probe.patch
 composite-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:composite_literal_reject_probe	tools/teeth/fixture-probe-generated-source/composite-literal-reject-probe.patch
 comptime-block-probe	fixture probe (example)	//tests/probes:comptime_block_probe	tools/teeth/fixture-probe-example/run.sh
-comptime-generic-compose-ir-pin	IR-pin probe	-	-
+comptime-generic-compose-ir-pin	IR-pin probe	//tests/probes:comptime_generic_compose_ir_pin	tools/teeth/ir-pin-probe/comptime-generic-compose-ir-pin.patch
 comptime-probe	fixture probe (example)	//tests/probes:comptime_probe	tools/teeth/fixture-probe-example/run.sh
-comptime-value-reject-matrix	fixture probe (generated matrix)	-	-
+comptime-value-reject-matrix	fixture probe (generated matrix)	//tests/probes:comptime_value_reject_matrix	tools/teeth/fixture-probe-generated-matrix/comptime-value-reject-matrix.patch
+comptime-value-reject-matrix-selftest	self-test	//tests/probes:comptime_value_reject_matrix_selftest	tools/teeth/self-test/comptime-value-reject-matrix-selftest.patch
 comptime-value-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:comptime_value_reject_probe	tools/teeth/fixture-probe-generated-source/comptime-value-reject-probe.patch
 const-array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:const_array_bounds_probe	tools/teeth/fixture-probe-generated-source/const-array-bounds-probe.patch
 const-index-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:const_index_reject_probe	tools/teeth/fixture-probe-generated-source/const-index-reject-probe.patch
@@ -148,7 +149,7 @@ gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)
 gpu-kernel-reject-selftest	self-test	//tests/probes:gpu_kernel_reject_selftest	tools/teeth/self-test/gpu-kernel-reject-selftest.patch
 guard-probe	fixture probe (golden)	//tests/probes:guard_probe	tools/teeth/fixture-probe-golden/guard-probe.patch
 hexesc-probe	fixture probe (golden)	//tests/probes:hexesc_probe	tools/teeth/fixture-probe-golden/hexesc-probe.patch
-hexesc-reject-probe	fixture probe (bespoke)	-	-
+hexesc-reject-probe	fixture probe (bespoke)	//tests/probes:hexesc_reject_probe	tools/teeth/fixture-probe-bespoke/hexesc-reject-probe.patch
 host-fingerprint-selftest	self-test	//tools:host_fingerprint_gate	tools/teeth/self-test/host-fingerprint-selftest.patch
 if-init-scope-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:if_init_scope_reject_probe	tools/teeth/fixture-probe-generated-source/if-init-scope-reject-probe.patch
 iface-assert-dynname-probe	fixture probe (example)	//tests/probes:iface_assert_dynname_probe	tools/teeth/fixture-probe-example/run.sh
@@ -159,10 +160,11 @@ iface-recv-kind-rtti-probe	fixture probe (generated source: reject/abort/behavio
 iface-satisfaction-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:iface_satisfaction_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 iface-target-assert-abort-probe	fixture probe (example)	//tests/probes:iface_target_assert_abort_probe	tools/teeth/fixture-probe-example/run.sh
 int64-probe	fixture probe (golden)	//tests/probes:int64_probe	tools/teeth/fixture-probe-golden/int64-probe.patch
+ir-pin-selftest	self-test	//tests/probes:ir_pin_selftest	tools/teeth/self-test/ir-pin-selftest.patch
 json-writer-test	unit test binary	//tests/unit/ast:json_writer_test	tools/teeth/unit-test/json-writer-test.patch
 lane-count-probe	analyser/lint	-	-
-lanes-kernel-ir-pin	IR-pin probe	-	-
-lanes-monomorphize-ir-pin	IR-pin probe	-	-
+lanes-kernel-ir-pin	IR-pin probe	//tests/probes:lanes_kernel_ir_pin	tools/teeth/ir-pin-probe/lanes-kernel-ir-pin.patch
+lanes-monomorphize-ir-pin	IR-pin probe	//tests/probes:lanes_monomorphize_ir_pin	tools/teeth/ir-pin-probe/lanes-monomorphize-ir-pin.patch
 lexer-keyword-probe	script probe	//tests/probes:lexer_keyword_probe	tools/teeth/script-probe/lexer-keyword-probe.patch
 link-cleanup-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:link_cleanup_probe	tools/teeth/fixture-probe-generated-source/link-cleanup-probe.patch
 link-cleanup-selftest	self-test	//tests/probes:link_cleanup_selftest	tools/teeth/self-test/link-cleanup-selftest.patch

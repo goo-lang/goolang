@@ -1,0 +1,7 @@
+package main
+func pick(comptime n int, s int) int {
+    var buf [n]int
+    buf[3] = s
+    return buf[3]
+}
+func main() { _ = pick(2, 1) }

@@ -4381,3 +4381,157 @@ goo_script_probe(
         "//tests/probes/fixtures:spmd-bench-probe/spmd_bench_serial.goo",
     ],
 )
+
+# ---------------------------------------------------------------------------
+# Task 9 group A2a: six Make gates that were not source printf probes.
+# ---------------------------------------------------------------------------
+
+# Makefile recipe `hexesc-reject-probe` (Makefile:572 at base dca90a3a, now
+# deleted). A MALFORMED hex escape (fewer than two hex digits, or a non-hex
+# digit) must be REJECTED, not silently mis-decoded. The recipe, for each of the
+# two sources: (1) the compile exits non-zero, (2) no binary is emitted, (3)
+# `grep -qiE "error"` finds a diagnostic. goo_reject_probe holds all three, and
+# adds one check: stderr has no verifier noise. The sources were printf text.
+# The runner names the diagnostic with a fixed string, which is the same text
+# as the recipe's regex because "error" has no regex metacharacter.
+# Red control: tools/teeth/fixture-probe-bespoke/hexesc-reject-probe.patch (the
+# lexer turns a string with a malformed escape into an empty string).
+goo_reject_probe(
+    name = "hexesc_reject_probe__nonhex",
+    src = "//tests/probes/fixtures:hexesc-reject-probe/hexesc_reject_nonhex.goo",
+    stderr_contains = "error",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "hexesc_reject_probe__short",
+    src = "//tests/probes/fixtures:hexesc-reject-probe/hexesc_reject_short.goo",
+    stderr_contains = "error",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "hexesc_reject_probe",
+    tests = [
+        ":hexesc_reject_probe__nonhex",
+        ":hexesc_reject_probe__short",
+    ],
+)
+
+# Makefile recipe `charlit-reject-probe` (Makefile:594 at base dca90a3a, now
+# deleted). A MALFORMED char literal ('', '\z', an unterminated 'a) must be
+# rejected cleanly, not dropped. The recipe, for each of the three sources:
+# (1) the compile exits non-zero, (2) no binary is emitted, (3)
+# `grep -qiE "error:"` finds a positioned lexer diagnostic. goo_reject_probe
+# holds all three and adds the verifier-noise check.
+# Red control: tools/teeth/fixture-probe-bespoke/charlit-reject-probe.patch (the
+# lexer turns a malformed char literal into the integer 0).
+goo_reject_probe(
+    name = "charlit_reject_probe__empty",
+    src = "//tests/probes/fixtures:charlit-reject-probe/charlit_reject_empty.goo",
+    stderr_contains = "error:",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "charlit_reject_probe__badescape",
+    src = "//tests/probes/fixtures:charlit-reject-probe/charlit_reject_badescape.goo",
+    stderr_contains = "error:",
+    stderr_ignorecase = True,
+)
+goo_reject_probe(
+    name = "charlit_reject_probe__unterminated",
+    src = "//tests/probes/fixtures:charlit-reject-probe/charlit_reject_unterminated.goo",
+    stderr_contains = "error:",
+    stderr_ignorecase = True,
+)
+test_suite(
+    name = "charlit_reject_probe",
+    tests = [
+        ":charlit_reject_probe__empty",
+        ":charlit_reject_probe__badescape",
+        ":charlit_reject_probe__unterminated",
+    ],
+)
+
+# Makefile recipe `comptime-value-reject-matrix` (Makefile:698 at base dca90a3a,
+# now deleted). 19 comptime-param safety walls in one gate. The recipe, for each
+# case: (1) the compile exits non-zero, (2) stdout and stderr have no
+# `Module verification failed|LLVM ERROR` (grep -qiE), (3) they match the case
+# regex (grep -qE: case sensitive, and a REGEX, so the `.` of "out of bounds
+# .0:2." is a wildcard). goo_reject_probe holds (1) to (3), but it cannot give
+# the compiler a GOOROOT, and two cases import `cpkg` from the recipe's
+# throwaway GOOROOT. A local `cpkg` beside the source is no substitute: the
+# repo's own goostd/cpkg shadows it (measured 2026-12-09: package-runtime-arg
+# passed on the wrong package, and package-generic-comptime failed with
+# "Package 'cpkg' has no member 'GenFill'"). So the matrix is a script probe,
+# scripts/comptime_value_reject_matrix.sh, whose header is the assertion table.
+# The 19 sources (printf text in the recipe) and the throwaway GOOROOT are
+# tests/probes/fixtures/comptime-value-reject-matrix/.
+# Red control: tools/teeth/fixture-probe-generated-matrix/
+# comptime-value-reject-matrix.patch (the channel-send wall is down).
+goo_script_probe(
+    name = "comptime_value_reject_matrix",
+    script = "//:scripts/comptime_value_reject_matrix.sh",
+    size = "small",
+    data = ["//tests/probes/fixtures:comptime-value-reject-matrix-files"],
+)
+
+# The --self-test arm of scripts/comptime_value_reject_matrix.sh: a stub
+# compiler prints the sample message of each case. The control is green, and 12
+# mutations each break one check, turn the script red, and name the case.
+goo_script_probe(
+    name = "comptime_value_reject_matrix_selftest",
+    script = "//:scripts/comptime_value_reject_matrix.sh",
+    size = "small",
+    args = ["--self-test"],
+    data = ["//tests/probes/fixtures:comptime-value-reject-matrix-files"],
+)
+
+# Makefile recipes `comptime-generic-compose-ir-pin` (Makefile:784),
+# `lanes-monomorphize-ir-pin` (Makefile:856) and `lanes-kernel-ir-pin`
+# (Makefile:946) at base dca90a3a, now deleted. Three IR pins: each emits the
+# LLVM IR of one example with --emit-llvm and greps it for symbols, call edges
+# and array types. A pin is a count of `define` lines, a total count and a
+# `call` line, and goo_probe cannot state any of them, so one script holds the
+# three: scripts/ir_pin_probe.sh. The header of the script is the assertion
+# table (C1 to C7, M1 to M5, K1 to K7), and every recipe check keeps its regex,
+# its count and its threshold. The comments of the three recipes moved into the
+# script and the examples. The recipes had no program source to move: they
+# compile examples/*.goo, which the script reads from the runfiles.
+# Red controls, one for each pin: tools/teeth/ir-pin-probe/<gate>.patch (a
+# combined instance is stamped twice, a Partition call looks up the wrong
+# instance, every bounds check also calls goo_bounds_check).
+goo_script_probe(
+    name = "comptime_generic_compose_ir_pin",
+    script = "//:scripts/ir_pin_probe.sh",
+    size = "small",
+    args = ["comptime-generic-compose-ir-pin"],
+    data = ["//goostd:files"],
+)
+
+goo_script_probe(
+    name = "lanes_monomorphize_ir_pin",
+    script = "//:scripts/ir_pin_probe.sh",
+    size = "small",
+    args = ["lanes-monomorphize-ir-pin"],
+    data = ["//goostd:files"],
+)
+
+goo_script_probe(
+    name = "lanes_kernel_ir_pin",
+    script = "//:scripts/ir_pin_probe.sh",
+    size = "small",
+    args = ["lanes-kernel-ir-pin"],
+    data = ["//goostd:files"],
+)
+
+# The --self-test arm of scripts/ir_pin_probe.sh, for all three gates. A stub
+# compiler copies a canned IR file. The control IR stays green, and each of 26
+# mutations breaks one check, must turn the script red, and must name that
+# check in its message. The stub refuses a wrong source or flag (-O2 for the
+# kernel gate only), so the control also proves the command line.
+goo_script_probe(
+    name = "ir_pin_selftest",
+    script = "//:scripts/ir_pin_probe.sh",
+    size = "small",
+    args = ["--self-test"],
+    data = ["//goostd:files"],
+)
