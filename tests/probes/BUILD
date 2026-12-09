@@ -1232,6 +1232,11 @@ goo_script_probe(
         "//tools:lanes_stamp.py",
         "//tools:sarif_merge.py",
     ],
+    # Without it the Makefile runs tools/hermetic_llvm_config.sh while it
+    # parses, and that script runs a nested `bazel cquery` (the reason in the
+    # comment above _COMPILE_COMMANDS_DATA). Case (g) compares two cppcheck runs
+    # over the same database, so the LLVM flags do not change its verdict.
+    env = {"LLVM_CONFIG": "/nonexistent"},
     needs_compiler = False,
     size = "small",
     # cppcheck: the sanitizer and layering jobs filter "analysis" (.bazelrc).
