@@ -26,7 +26,7 @@ import "fmt"
 // ordinary runtime `seed` — proving dedup keys on (T, n) only, not on the
 // runtime argument), plus a fifth and sixth call site from the go/defer
 // section further down, all still resolving to one of the same three
-// instances. See the IR pin (`comptime-generic-compose-ir-pin` in Makefile)
+// instances. See the IR pin (`//tests/probes:comptime_generic_compose_ir_pin`)
 // for the codegen-level proof: exactly one `define` per (T, n) tuple with
 // distinct alloca sizes/types.
 func kernel[T any](comptime n int, seed T) T {

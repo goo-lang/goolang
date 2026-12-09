@@ -242,7 +242,7 @@ goroutine-parking throughout (never an OS-thread barrier).
 monomorphizes: distinct symbols per distinct `count` value used in a
 program, pinned in the IR as `goo_pkg__lanes__Partition__n<value>` (e.g.
 `goo_pkg__lanes__Partition__n2`, `goo_pkg__lanes__Partition__n4`), checked
-by `make lanes-monomorphize-ir-pin` (deduped — exactly one `define` per
+by `//tests/probes:lanes_monomorphize_ir_pin` (deduped — exactly one `define` per
 distinct count, no LLVM auto-uniquify `.1` duplicate escaping).
 
 **Honest reading, not overstated:** the per-lane **body closure passed to

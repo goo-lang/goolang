@@ -1,6 +1,6 @@
 --- a/scripts/ir_pin_probe.sh
 +++ b/scripts/ir_pin_probe.sh
-@@ -279,7 +279,7 @@
+@@ -419,7 +419,7 @@
              lanes-kernel-ir-pin)             echo lanes_stencilstep_r2_probe.goo > "$SW/want_src"; echo " --emit-llvm -O2" > "$SW/want_flags" ;;
          esac
      }

@@ -3,8 +3,8 @@ index d26911c6..e1526d8e 100644
 --- a/tests/probes/census.txt
 +++ b/tests/probes/census.txt
 @@ -1,4 +1,4 @@
--bespoke charlit-reject-probe
-+golden charlit-reject-probe
- bespoke flag-parity-probe
+-bespoke flag-parity-probe
++golden flag-parity-probe
  bespoke flip-probe
- bespoke hexesc-reject-probe
+ bespoke lane-count-probe
+ bespoke stencil-race-runbook-probe

@@ -43,6 +43,146 @@
 # Additions (stricter than the recipes, R141): none. The checks, their
 # patterns and their thresholds are the recipes'.
 #
+#
+# ---------------------------------------------------------------------------
+# Rationale of each pin, moved from the comment above its Make recipe.
+# A mention of a Makefile target, or of the Makefile, in it names a recipe that
+# is deleted: read it as the gate of the same name in this script.
+# ---------------------------------------------------------------------------
+#
+# --- comptime-generic-compose-ir-pin ---
+# Composed generic+comptime IR pin (sub-project 2, Task 4 step 4): the golden
+# probe's stdout diff alone can't tell "one specialized instance reused
+# correctly" from "three instances that happen to compute the same numbers",
+# so this greps the emitted LLVM IR directly for the three distinct combined
+# mangled symbols the design doc's mangling scheme predicts
+# (`base__<typetok>...__n<value>...`, monomorphize.c) — kernel__int64__n4,
+# kernel__int64__n2, kernel__float64__n4 — each defined EXACTLY ONCE despite
+# multiple call sites per tuple (dedup: kernel__int64__n4 alone is called
+# from three call sites in the probe — two direct, one inside the `go`
+# wrapper — and must still have only one `define`). Distinct alloca array
+# sizes/types per instance are also pinned as the codegen-level proof that
+# `[n]T` actually re-derived a real per-instance length and element type,
+# not a shared template placeholder.
+#
+# The per-symbol exactly-once greps catch collapse (count 0) and misnaming,
+# but NOT duplication: if the monomorphizer's dedup guard
+# (LLVMGetNamedFunction / mono_seen_has) were bypassed, LLVM auto-uniquifies
+# the second insertion to `@"kernel__int64__n4.1"` — the base symbol still
+# counts exactly 1, so the per-symbol check passes. The TOTAL-count assertion
+# (exactly 3 `kernel__`-prefixed defines) closes that hole: a `.1`-suffixed
+# duplicate bumps the total to 4 and FAILs.
+#
+# Call-EDGE greps pin the call-site -> instance WIRING, not just instance
+# generation: without them, a cross-wired dispatch (main's `kernel(2, ...)`
+# call linking to `__n4`) would pass every other gate — the defines all
+# exist, and the probe's stdout happens to be dispatch-insensitive for some
+# shapes. Three edges are pinned: main's two direct literal-argument calls
+# (the comptime value is baked into the FIRST argument, so `(i64 4, i64 10)`
+# vs `(i64 2, i64 100)` ties each call site to its exact instance), and at
+# least one register-argument edge to `__n2` — only the defer trampoline and
+# the go-thunk call with loaded (register) first arguments, so `\(i64 %` after
+# the symbol matches exactly those paths without pinning the volatile
+# register names themselves.
+#
+# --- lanes-monomorphize-ir-pin ---
+# lanes-monomorphize-ir-pin (P6 M1 Task 7): cross-package comptime
+# monomorphization proof for goostd/lanes.Partition — same keystone as
+# comptime-generic-compose-ir-pin, one level up the package boundary.
+# examples/lanes_monomorphize_probe.goo calls lanes.Partition with two
+# distinct comptime counts (2 and 4) on two different backing arrays; the
+# emitted symbols are package-mangled
+# (`goo_pkg__lanes__Partition__n<value>` — codegen.c's package-mangling
+# composed with monomorphize.c's `__n<value>` comptime-instance suffix; see
+# goostd/cpkg's `goo_pkg__cpkg__Fill__n4` precedent, monomorphize.c:793).
+# Symbol spelling verified empirically against build/lm_ir.ll before this
+# target was written (see docs/superpowers/sdd/task-7-report.md) — it is
+# NOT guessed from the design doc's bare `lanes__Partition__n2` shorthand.
+#
+# Same three-part structure as comptime-generic-compose-ir-pin:
+#   (i)   per-symbol exactly-once grep catches collapse (0 defines) or
+#         misnaming for each of __n2 and __n4;
+#   (ii)  a TOTAL-count check (exactly 2 `goo_pkg__lanes__Partition__`
+#         -prefixed defines) closes the same LLVM auto-uniquify `.1` hole:
+#         a bypassed dedup guard would still leave the base symbol's own
+#         count at 1 (LLVM renames the SECOND insertion, not the first), so
+#         only the total check catches it;
+#   (iii) one call-edge grep per count, pinning call-site -> instance
+#         WIRING (not just instance existence) — a cross-wired dispatch
+#         would pass (i) and (ii) but land here. Partition's signature is
+#         (arr []float64, comptime count int): the comptime value is the
+#         SECOND argument (unlike kernel's first-argument comptime value in
+#         the sibling probe), and the first argument is always a register
+#         (the caller's own local slice variable, never a literal), so each
+#         edge pattern anchors on the literal trailing `i64 2)`/`i64 4)` and
+#         allows any register name for the slice-struct argument — the same
+#         "don't pin volatile register names" principle the sibling pin's
+#         doc comment states for its own register-argument edge.
+#
+# --- lanes-kernel-ir-pin ---
+# lanes-kernel-ir-pin (M2-B2 Task 4b): the specialized kernel instance must
+# exist AND show real specialization payoff at -O2 — proving the
+# comptime-fold actually unlocks optimization, not just that the mangling
+# plumbing produced a distinct symbol (that half is already pinned by
+# lanes-monomorphize-ir-pin, one level down the same package). Sibling of
+# lanes-monomorphize-ir-pin/comptime-generic-compose-ir-pin in every
+# respect: same IR-production recipe shape (--emit-llvm, rc-guarded,
+# build/-scoped), same "$$sym"?\( symbol-quoting-tolerant grep, same
+# awk '/^define .../,/^}/' function-body scoping this Makefile already
+# uses (comptime-generic-compose-ir-pin's alloca checks) rather than a
+# whole-module grep — a whole-module `x double>` on this probe's compiled
+# module matches 14 times in UNRELATED code and would silently false-pass
+# assertion 2 if left unscoped (measured; see docs/superpowers/sdd/
+# task-4-report.md's "Fix round" section).
+#
+# Four assertions. #1, #2 (upgraded), and #4 are exactly the brief's
+# contract; #3 is new unroll evidence kept alongside #2 rather than
+# dropped now that #2 is satisfiable again:
+#   1. the radius-2 instance symbol exists, exactly once:
+#      goo_pkg__lanes__StencilStep__n2 — proves Task 2's monomorphization.
+#   2. UPGRADED (arc-17) back to the brief's original literal predicate:
+#      the -O2 body contains a `<N x double>` vector type. This was
+#      DOWNGRADED to an fmul-count floor at M2-B2 T4b time because it
+#      FAILED — 0 matches, scoped to the function body — and the
+#      documented root cause was `goo_bounds_check` calls surviving on
+#      every tap access: an opaque, unconditionally-executed call into a
+#      prebuilt (non-LTO'd) archive that LLVM had to treat conservatively,
+#      blocking SLP/loop vectorization outright regardless of how
+#      constant the trip count was. arc-17 replaced that opaque call with
+#      an inline `icmp uge` + cond-br to a cold noreturn fail path
+#      (src/codegen/composite_codegen.c's codegen_emit_bounds_check) —
+#      removing the structural blocker, not just re-attributing it (no
+#      attribute set on a conditional call into a non-LTO'd archive could
+#      have worked; see runtime.c's goo_bounds_fail comment). Measured
+#      before/after (this probe's own IR, function-body-scoped):
+#        before (a861829, pre-arc-17): 0 `<N x double>` vector types in
+#          the body; 53 unconditional `goo_bounds_check` calls in the
+#          body (83 in the whole module); 16 scalar `fmul double`.
+#        after (arc-17): 10 `<2 x double>` vector-type occurrences in the
+#          body (2 `fmul <2 x double>`, 4 `load <2 x double>`, 4
+#          `extractelement <2 x double>` operand references) — genuine
+#          SLP vectorization of two adjacent tap multiplies; 15
+#          `goo_bounds_fail` calls remain in the body (33 in the whole
+#          module) — LLVM's own SCEV/GVN eliminated roughly 70% of the
+#          in-body checks as provably redundant once they were plain
+#          inline compares instead of opaque calls, though not all of
+#          them (the surviving 15 are checks LLVM could not prove
+#          redundant for this kernel shape — not a regression, a floor);
+#          20 scalar `fmul double` (the remaining un-vectorized taps).
+#      The predicate below greps the body for the literal substring
+#      `x double>` (width-agnostic — LLVM's SLP width choice is a tuning
+#      detail, not part of the contract) and requires at least one match.
+#   3. Unroll evidence, KEPT from the T4b-era downgrade as a second,
+#      independent witness (still true, still cheap, no reason to drop
+#      it now that #2 is satisfiable again): >=5 `fmul double` in the
+#      body. 20 found post-arc-17, comfortably clears the floor.
+#   4. NO fast-math flags leaked in anywhere in the module ("fast" as a
+#      whole IR keyword would break the bit-identity contract the golden
+#      differentials pin) — whole-module is correct here (unlike #2/#3):
+#      fast-math is a global miscompile risk regardless of which function
+#      it appears in, so there is no false-pass hazard in leaving this one
+#      unscoped.
+#
 # --self-test proves THIS script can go red. A stub compiler copies a canned IR
 # file to the -o path. The control IR is green. Each mutation of it breaks one
 # check, must turn the script red, and must name that check in its message. The

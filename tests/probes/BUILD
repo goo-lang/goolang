@@ -4410,7 +4410,10 @@ goo_script_probe(
 # ---------------------------------------------------------------------------
 
 # Makefile recipe `hexesc-reject-probe` (Makefile:572 at base dca90a3a, now
-# deleted). A MALFORMED hex escape (fewer than two hex digits, or a non-hex
+# deleted). Its own comment: "Stdlib table enabler B, negative gate: before the
+# fix `\xG1` and `\x` fell through the forgiving default and produced garbage
+# bytes with exit 0. Now the lexer returns NULL -> TOKEN_ERROR, so the program
+# fails to compile (rc != 0, no binary, diagnostic emitted)." A MALFORMED hex escape (fewer than two hex digits, or a non-hex
 # digit) must be REJECTED, not silently mis-decoded. The recipe, for each of the
 # two sources: (1) the compile exits non-zero, (2) no binary is emitted, (3)
 # `grep -qiE "error"` finds a diagnostic. goo_reject_probe holds all three, and
@@ -4440,7 +4443,11 @@ test_suite(
 )
 
 # Makefile recipe `charlit-reject-probe` (Makefile:594 at base dca90a3a, now
-# deleted). A MALFORMED char literal ('', '\z', an unterminated 'a) must be
+# deleted). Its own comment: "F3 negative gate: the lexer emits TOKEN_ERROR for
+# ''/'\z'/unterminated 'a), which the Bison bridge maps to an unknown token and
+# skips, so before the fix the literal vanished and the program compiled to a
+# running binary with exit 0 and no diagnostic." A MALFORMED char literal ('',
+# '\z', an unterminated 'a) must be
 # rejected cleanly, not dropped. The recipe, for each of the three sources:
 # (1) the compile exits non-zero, (2) no binary is emitted, (3)
 # `grep -qiE "error:"` finds a positioned lexer diagnostic. goo_reject_probe
@@ -4547,7 +4554,7 @@ goo_script_probe(
 )
 
 # The --self-test arm of scripts/ir_pin_probe.sh, for all three gates. A stub
-# compiler copies a canned IR file. The control IR stays green, and each of 26
+# compiler copies a canned IR file. The control IR stays green, and each of 25
 # mutations breaks one check, must turn the script red, and must name that
 # check in its message. The stub refuses a wrong source or flag (-O2 for the
 # kernel gate only), so the control also proves the command line.
