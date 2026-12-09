@@ -1,0 +1,14 @@
+diff --git a/src/lexer/lexer.c b/src/lexer/lexer.c
+index 5cbaf653..4846cefa 100644
+--- a/src/lexer/lexer.c
++++ b/src/lexer/lexer.c
+@@ -1064,7 +1064,8 @@ char* lexer_read_raw_string(Lexer* lexer, size_t* length) {
+     size_t out_len = 0;
+     for (size_t i = 0; i < raw_len; i++) {
+         char c = lexer->input[start_pos + i];
+-        if (c == '\r') continue; // Go spec: CR bytes are dropped, not content
++        /* RED CONTROL of rawstring-cr-probe: a CR byte stays in the raw string. */
++        if (c == '\r' && 0) continue; // Go spec: CR bytes are dropped, not content
+         out[out_len++] = c;
+     }
+     out[out_len] = '\0';

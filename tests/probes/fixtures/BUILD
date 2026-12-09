@@ -4,4 +4,8 @@
 # tools/probe_source_drift.sh keeps equal to the recipes. Once a gate's recipe
 # is deleted, its sources move here: this is the ONLY copy, owned and edited by
 # hand, and no derivation gate reads it. ../src/ keeps only derived files.
-exports_files(glob(["**/*.goo"]))
+# The .go files are the package directories of reldir-import-probe.
+exports_files(glob([
+    "**/*.goo",
+    "**/*.go",
+]))
