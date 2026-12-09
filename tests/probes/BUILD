@@ -3223,17 +3223,18 @@ test_suite(
 
 # Task 8 batch 4: eight printf gates with a regex, a literal with dots, two
 # diagnostics, a non-zero run exit, or a forbidden string. Each comment below
-# names the Makefile recipe that the target came from. A reject target also
+# names the Makefile recipe that the target came from. The recipes are deleted
+# and their comments are kept here. A reject target also
 # checks that no binary is emitted and that stderr has no verifier noise (the
 # recipes of cvr, gen_uninferable and println_bad check the noise, the others
 # do not: stricter, and each passes on the plain tree).
 
-# Makefile recipe `comptime-value-reject-probe` (Makefile:820 at base 43fd0f8f).
-# A runtime value passed to a `comptime` parameter must fail with a clean
-# diagnostic. Recipe pattern (grep -qiE): "compile-time constant|comptime parameter".
+# Makefile recipe `comptime-value-reject-probe` (Makefile:820 at base 43fd0f8f, now deleted).
+# Comptime-value params: a runtime value to a comptime parameter is a clean
+# type error (not invalid IR). Recipe pattern (grep -qiE): "compile-time constant|comptime parameter".
 goo_reject_probe(
     name = "comptime_value_reject_probe__cvr",
-    src = "//tests/probes/src:comptime-value-reject-probe/cvr.goo",
+    src = "//tests/probes/fixtures:comptime-value-reject-probe/cvr.goo",
     stderr_regex = "compile-time constant|comptime parameter",
     stderr_ignorecase = True,
 )
@@ -3244,9 +3245,15 @@ test_suite(
     ],
 )
 
-# Makefile recipe `generics-reject-probe` (Makefile:1908 at base 43fd0f8f).
-# Generic function declaration invariants. gen_conflict is generated from the
-# recipe ("conflicting types", grep -qi). The other three are hand targets:
+# Makefile recipe `generics-reject-probe` (Makefile:1908 at base 43fd0f8f, now deleted).
+# Function generics Task 4: generic-declaration invariants. An un-inferable
+# type param (never appears in a parameter type) is rejected; a non-interface
+# type constraint is rejected (Tier B: interface bounds incl. named
+# interfaces are legal, see :generics_bound_reject_probe for the
+# interface-vs-non-interface boundary); arithmetic on an opaque type param is
+# rejected. No invalid IR may escape in any case.
+# gen_conflict was generated from the recipe ("conflicting types", grep -qi)
+# and moved here with it. The other three are hand targets:
 # gen_uninferable: Makefile:1915-1918, regex (grep -qiE).
 # gen_badconstraint: Makefile:1919-1921, regex (grep -qiE). Its second
 # alternative `constraint` makes the first one redundant, and the pattern is
@@ -3255,21 +3262,27 @@ test_suite(
 # no diagnostic.
 goo_reject_probe(
     name = "generics_reject_probe__gen_uninferable",
-    src = "//tests/probes/src:generics-reject-probe/gen_uninferable.goo",
+    src = "//tests/probes/fixtures:generics-reject-probe/gen_uninferable.goo",
     stderr_regex = "never used in a parameter|cannot be inferred",
     stderr_ignorecase = True,
 )
 goo_reject_probe(
     name = "generics_reject_probe__gen_badconstraint",
-    src = "//tests/probes/src:generics-reject-probe/gen_badconstraint.goo",
+    src = "//tests/probes/fixtures:generics-reject-probe/gen_badconstraint.goo",
     stderr_regex = "constraint must be an interface|constraint",
     stderr_ignorecase = True,
 )
 goo_reject_probe(
     name = "generics_reject_probe__gen_opaque_op",
-    src = "//tests/probes/src:generics-reject-probe/gen_opaque_op.goo",
+    src = "//tests/probes/fixtures:generics-reject-probe/gen_opaque_op.goo",
     reject_only = True,
     reason = "Makefile:1922 asserts a non-zero exit and no verifier noise, and names no diagnostic",
+)
+goo_reject_probe(
+    name = "generics_reject_probe__gen_conflict",
+    src = "//tests/probes/fixtures:generics-reject-probe/gen_conflict.goo",
+    stderr_contains = "conflicting types",
+    stderr_ignorecase = True,
 )
 test_suite(
     name = "generics_reject_probe",
@@ -3281,12 +3294,19 @@ test_suite(
     ],
 )
 
-# Makefile recipe `println-badtype-probe` (Makefile:1879 at base 43fd0f8f).
-# Printing an unsupported type (a map) must fail cleanly. Recipe pattern
+# Makefile recipe `println-badtype-probe` (Makefile:1879 at base 43fd0f8f, now deleted).
+# P0-3: printing an unsupported type must be a clean compile error, not invalid IR.
+# Was []int (slice) until P3.8 (2026-07-10) added TYPE_SLICE/TYPE_ARRAY arms
+# to codegen_emit_fmt_value, making that a green compile: map stays
+# genuinely unsupported (no TYPE_MAP arm), so it keeps this probe honest.
+# The compiler prints the source line under its diagnostic, and that line holds
+# "Println", so the third alternative of the recipe regex always matches. The
+# regex is kept as the recipe has it (ruling R143).
+# Recipe pattern
 # (grep -qiE): "unsupported|cannot print|Println".
 goo_reject_probe(
     name = "println_badtype_probe__println_bad",
-    src = "//tests/probes/src:println-badtype-probe/println_bad.goo",
+    src = "//tests/probes/fixtures:println-badtype-probe/println_bad.goo",
     stderr_regex = "unsupported|cannot print|Println",
     stderr_ignorecase = True,
 )
@@ -3297,14 +3317,24 @@ test_suite(
     ],
 )
 
-# Makefile recipe `struct-map-key-reject-probe` (Makefile:2038 at base 43fd0f8f).
+# Makefile recipe `struct-map-key-reject-probe` (Makefile:2038 at base 43fd0f8f, now deleted).
+# Struct-typed map keys (Task 3, struct_is_comparable_key in type_checker.c):
+# a struct key is admitted only if every field is recursively comparable.
+# (a) a slice field is never comparable in Go (permanently rejected).
+# (b) an array field IS comparable in Go but the v1 synthesized comparator has
+# no per-element loop yet (deferred, "not yet supported in v1").
 # struct_mapkey_slice: Makefile:2041-2047, regex (grep -qE, case sensitive):
-# "not comparable|invalid map key type". struct_mapkey_array is generated
-# from the recipe ("not yet supported in v1").
+# "not comparable|invalid map key type". struct_mapkey_array was generated
+# from the recipe and moved here with it.
 goo_reject_probe(
     name = "struct_map_key_reject_probe__struct_mapkey_slice",
-    src = "//tests/probes/src:struct-map-key-reject-probe/struct_mapkey_slice.goo",
+    src = "//tests/probes/fixtures:struct-map-key-reject-probe/struct_mapkey_slice.goo",
     stderr_regex = "not comparable|invalid map key type",
+)
+goo_reject_probe(
+    name = "struct_map_key_reject_probe__struct_mapkey_array",
+    src = "//tests/probes/fixtures:struct-map-key-reject-probe/struct_mapkey_array.goo",
+    stderr_contains = "not yet supported in v1",
 )
 test_suite(
     name = "struct_map_key_reject_probe",
@@ -3314,21 +3344,38 @@ test_suite(
     ],
 )
 
-# Makefile recipe `spread-reject-probe` (Makefile:2087 at base 43fd0f8f).
-# spread_missingfixed and spread_nonvariadic are generated from the recipe.
+# Makefile recipe `spread-reject-probe` (Makefile:2087 at base 43fd0f8f, now deleted).
+# Task 3 (spread `f(s...)`): four distinct reject shapes, each with its own
+# diagnostic (expression_checker.c's has_spread block): spread on a
+# non-variadic callee, a spread element-type mismatch (no coercion, even
+# though int32->int64 is otherwise a permitted numeric widening), a spread
+# call missing a required fixed argument, and the same element-type mismatch
+# reached through a function-valued struct field callee (`o.Sum(s...)`).
+# spread_missingfixed and spread_nonvariadic were generated from the recipe
+# and moved here with it.
 # spread_elemmismatch (Makefile:2099-2102) and spread_fieldelemmismatch
 # (Makefile:2107-2110) grep without -F, and their pattern holds `...`, which a
 # BRE reads as three wildcards. Ruling D3: the dots are literal characters, so
 # each target holds a fixed string. That is stricter than the recipe.
 goo_reject_probe(
     name = "spread_reject_probe__spread_elemmismatch",
-    src = "//tests/probes/src:spread-reject-probe/spread_elemmismatch.goo",
+    src = "//tests/probes/fixtures:spread-reject-probe/spread_elemmismatch.goo",
     stderr_contains = "cannot spread []int32 into variadic parameter ...int64",
 )
 goo_reject_probe(
     name = "spread_reject_probe__spread_fieldelemmismatch",
-    src = "//tests/probes/src:spread-reject-probe/spread_fieldelemmismatch.goo",
+    src = "//tests/probes/fixtures:spread-reject-probe/spread_fieldelemmismatch.goo",
     stderr_contains = "cannot spread []int32 into variadic parameter ...int64",
+)
+goo_reject_probe(
+    name = "spread_reject_probe__spread_missingfixed",
+    src = "//tests/probes/fixtures:spread-reject-probe/spread_missingfixed.goo",
+    stderr_contains = "spread call must supply exactly the fixed arguments then one slice",
+)
+goo_reject_probe(
+    name = "spread_reject_probe__spread_nonvariadic",
+    src = "//tests/probes/fixtures:spread-reject-probe/spread_nonvariadic.goo",
+    stderr_contains = "spread argument requires a variadic function",
 )
 test_suite(
     name = "spread_reject_probe",
@@ -3340,19 +3387,31 @@ test_suite(
     ],
 )
 
-# Makefile recipe `const-array-bounds-probe` (Makefile:799 at base 43fd0f8f).
+# Makefile recipe `const-array-bounds-probe` (Makefile:799 at base 43fd0f8f, now deleted).
+# fix/const-array-length: an array-type length written as a const identifier
+# (`[N]int`) or a const expression (`[N+1]int`) used to silently fall back to
+# a fixed placeholder length of 10, which made bounds checks meaningless. This
+# probe pins the LENGTH resolution: arr[i]=x with i out of range against the
+# real const-resolved length (3, not 10) must abort.
 # cabp_oob: Makefile:799-808. The compile must succeed, the run must exit 2,
 # and stderr must hold "bounds check failed" (grep -qi, case insensitive) AND
 # "length 3" (grep -q, case sensitive). One flag sets the case mode of every
 # stderr_* value, so the first pattern is a regex with a character class for
 # each letter: that is exactly a case-insensitive match, and "length 3" stays
-# case sensitive. cabp_expr is generated from the recipe ("length 5").
+# case sensitive. cabp_expr was generated from the recipe ("length 5") and
+# moved here with it.
 goo_expect_probe(
     name = "const_array_bounds_probe__cabp_oob",
-    src = "//tests/probes/src:const-array-bounds-probe/cabp_oob.goo",
+    src = "//tests/probes/fixtures:const-array-bounds-probe/cabp_oob.goo",
     exit_code = 2,
     stderr_regex = "[Bb][Oo][Uu][Nn][Dd][Ss] [Cc][Hh][Ee][Cc][Kk] [Ff][Aa][Ii][Ll][Ee][Dd]",
     stderr_contains = "length 3",
+)
+goo_expect_probe(
+    name = "const_array_bounds_probe__cabp_expr",
+    src = "//tests/probes/fixtures:const-array-bounds-probe/cabp_expr.goo",
+    exit_code = 2,
+    stderr_contains = "length 5",
 )
 test_suite(
     name = "const_array_bounds_probe",
@@ -3362,14 +3421,19 @@ test_suite(
     ],
 )
 
-# Makefile recipe `iface-map-key-uncomparable-probe` (Makefile:2068 at base 43fd0f8f).
+# Makefile recipe `iface-map-key-uncomparable-probe` (Makefile:2068 at base 43fd0f8f, now deleted).
+# Interface-typed map keys (Task 3, uncomparable dynamic key): the map's static
+# key type (`any`) is always comparable, so `map[any]int{}` and `m[k] = v` must
+# COMPILE even when k's dynamic value is a slice. The first `m[k] = 1` inserts,
+# and the second `m[k] = 2` must panic at run time while it probes for an
+# existing entry (the shared goo.uncmpeq stub in codegen.c), as Go does.
 # An uncomparable dynamic key must compile and then panic at run time. The
 # recipe asserts a run exit that is not 0 (any code) and the message
 # "comparing uncomparable" (grep -qi). exit_nonzero also refuses 124 and 128 or
 # more (a hang or a signal), which is stricter than the recipe.
 goo_expect_probe(
     name = "iface_map_key_uncomparable_probe__imk_unc",
-    src = "//tests/probes/src:iface-map-key-uncomparable-probe/imk_unc.goo",
+    src = "//tests/probes/fixtures:iface-map-key-uncomparable-probe/imk_unc.goo",
     exit_nonzero = True,
     stderr_contains = "comparing uncomparable",
     stderr_ignorecase = True,
@@ -3381,18 +3445,56 @@ test_suite(
     ],
 )
 
-# Makefile recipe `conv-reject-probe` (Makefile:674 at base 43fd0f8f).
-# cr_shadow, cr_string and cr_numok are generated from the recipe. cr_bool is
+# Makefile recipe `conv-reject-probe` (Makefile:674 at base 43fd0f8f, now deleted).
+# F2 boundary gate for `T(x)` conversions: the soundness and clean-rejection
+# properties that conv-probe (positive numeric cases) does not guard.
+#  1. cr_shadow: a user `func int` shadows the predeclared type, so `int(5)`
+#     must CALL the function (prints 105), not convert (would print 5).
+#  2. cr_string: `string(byte(66))` converts (prints B). `bool` stays
+#     unsupported and is the clean-rejection exemplar (cr_bool).
+#  3. cr_numok: a plain numeric conversion still compiles and runs (200).
+# cr_shadow, cr_string and cr_numok were generated from the recipe and moved
+# here with it. cr_bool is
 # Makefile:687-690: the compile fails, stderr must NOT hold "Undefined
 # variable" (grep -qiE) and must hold "cannot convert to bool" (grep -qiE).
 # Neither pattern has a metacharacter, so both are fixed strings. The recipe
 # never checks the verifier noise of cr_bool: the target does (stricter).
 goo_reject_probe(
     name = "conv_reject_probe__cr_bool",
-    src = "//tests/probes/src:conv-reject-probe/cr_bool.goo",
+    src = "//tests/probes/fixtures:conv-reject-probe/cr_bool.goo",
     stderr_contains = "cannot convert to bool",
     stderr_excludes = "Undefined variable",
     stderr_ignorecase = True,
+)
+genrule(
+    name = "conv_reject_probe__cr_numok_expected",
+    outs = ["conv_reject_probe__cr_numok.expected.txt"],
+    cmd = "printf '%s\\n' '200' > $@",
+)
+goo_fixture(
+    name = "conv_reject_probe__cr_numok",
+    src = "//tests/probes/fixtures:conv-reject-probe/cr_numok.goo",
+    expected = ":conv_reject_probe__cr_numok_expected",
+)
+genrule(
+    name = "conv_reject_probe__cr_shadow_expected",
+    outs = ["conv_reject_probe__cr_shadow.expected.txt"],
+    cmd = "printf '%s\\n' '105' > $@",
+)
+goo_fixture(
+    name = "conv_reject_probe__cr_shadow",
+    src = "//tests/probes/fixtures:conv-reject-probe/cr_shadow.goo",
+    expected = ":conv_reject_probe__cr_shadow_expected",
+)
+genrule(
+    name = "conv_reject_probe__cr_string_expected",
+    outs = ["conv_reject_probe__cr_string.expected.txt"],
+    cmd = "printf '%s\\n' 'B' > $@",
+)
+goo_fixture(
+    name = "conv_reject_probe__cr_string",
+    src = "//tests/probes/fixtures:conv-reject-probe/cr_string.goo",
+    expected = ":conv_reject_probe__cr_string_expected",
 )
 test_suite(
     name = "conv_reject_probe",

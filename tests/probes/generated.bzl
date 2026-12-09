@@ -11,7 +11,7 @@ load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """13 probes generated from the Makefile."""
+    """5 probes generated from the Makefile."""
     native.genrule(
         name = "composite_literal_reject_probe__clr_empty_ok_expected",
         outs = ["composite_literal_reject_probe__clr_empty_ok.expected.txt"],
@@ -49,61 +49,4 @@ def generated_probes():
         src = "//tests/probes/src:composite-literal-reject-probe/clr_slice_mix.goo",
         stderr_contains = "not compatible with declared element type",
         stderr_ignorecase = True,
-    )
-    goo_expect_probe(
-        name = "const_array_bounds_probe__cabp_expr",
-        src = "//tests/probes/src:const-array-bounds-probe/cabp_expr.goo",
-        exit_code = 2,
-        stderr_contains = "length 5",
-    )
-    native.genrule(
-        name = "conv_reject_probe__cr_numok_expected",
-        outs = ["conv_reject_probe__cr_numok.expected.txt"],
-        cmd = "printf '%s\\n' '200' > $@",
-    )
-    goo_fixture(
-        name = "conv_reject_probe__cr_numok",
-        src = "//tests/probes/src:conv-reject-probe/cr_numok.goo",
-        expected = ":conv_reject_probe__cr_numok_expected",
-    )
-    native.genrule(
-        name = "conv_reject_probe__cr_shadow_expected",
-        outs = ["conv_reject_probe__cr_shadow.expected.txt"],
-        cmd = "printf '%s\\n' '105' > $@",
-    )
-    goo_fixture(
-        name = "conv_reject_probe__cr_shadow",
-        src = "//tests/probes/src:conv-reject-probe/cr_shadow.goo",
-        expected = ":conv_reject_probe__cr_shadow_expected",
-    )
-    native.genrule(
-        name = "conv_reject_probe__cr_string_expected",
-        outs = ["conv_reject_probe__cr_string.expected.txt"],
-        cmd = "printf '%s\\n' 'B' > $@",
-    )
-    goo_fixture(
-        name = "conv_reject_probe__cr_string",
-        src = "//tests/probes/src:conv-reject-probe/cr_string.goo",
-        expected = ":conv_reject_probe__cr_string_expected",
-    )
-    goo_reject_probe(
-        name = "generics_reject_probe__gen_conflict",
-        src = "//tests/probes/src:generics-reject-probe/gen_conflict.goo",
-        stderr_contains = "conflicting types",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "spread_reject_probe__spread_missingfixed",
-        src = "//tests/probes/src:spread-reject-probe/spread_missingfixed.goo",
-        stderr_contains = "spread call must supply exactly the fixed arguments then one slice",
-    )
-    goo_reject_probe(
-        name = "spread_reject_probe__spread_nonvariadic",
-        src = "//tests/probes/src:spread-reject-probe/spread_nonvariadic.goo",
-        stderr_contains = "spread argument requires a variadic function",
-    )
-    goo_reject_probe(
-        name = "struct_map_key_reject_probe__struct_mapkey_array",
-        src = "//tests/probes/src:struct-map-key-reject-probe/struct_mapkey_array.goo",
-        stderr_contains = "not yet supported in v1",
     )
