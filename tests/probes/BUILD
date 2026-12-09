@@ -4016,27 +4016,85 @@ goo_expect_probe(
 # are listed beside each target. A target may be stricter than its recipe, and
 # each passes on the plain tree.
 
-# Makefile recipe `composite-literal-reject-probe` (Makefile:1784 at base
-# 445f45eb).
-# P3-1 (composite-literal type boundary): typed []T{...} / map[K]V{...} literals
-# are checked against their declared element type, and the width case is a
-# regression guard. Six cases:
-#   REJECT: []string{1,2,3}, []int{1,"two",3} and map[string]int{"a":"notint"}.
-#   ACCEPT: []int64{100,200,300} must compile and print the right widths, the
-#     forms []int / []string (also empty), native [1,2,3] and the bare empty
-#     `[]` followed on the NEXT line by an identifier-led statement.
-# Five of the six targets (the clr_slice_elem, clr_slice_mix, clr_map_val,
-# clr_ok and clr_empty_ok cases) come from tools/gen_probe_targets.py.
-# clr_slice_width is a hand target: the recipe asserts three things on it.
+# Makefile recipe `composite-literal-reject-probe` (Makefile:1784 at base 445f45eb, now deleted).
+# P3-1: Go-standard composite literals (`[]T{...}` / `map[K]V{...}`). This is
+# the NEGATIVE/boundary gate for the type-check + lowering rules; the positive
+# construction+indexing cases live in examples/composite_{slice,map}_probe.goo
+# under test-golden. Four rejections + a no-over-rejection group:
+#   REJECT (clean type error, never a silent miscompile or LLVM-verifier crash):
+#     * element/value type mismatch — the DECLARED element/key/value type is
+#       honored over first-element inference ([]string{1}, []int{1,"two"},
+#       map[string]int{"a":"notint"}). This is the core of fix d242a56.
+#     * non-i32-width typed slice ([]int64{...}) — codegen lowers the typed form
+#       with i32 element constants laid out against the declared width, so wider
+#       widths SILENTLY MISCOMPILE (e.g. []int64{100,200,300} -> 858993459300,0).
+#       Until P3-2 lowers these, the type-checker rejects them with a clear
+#       "not yet supported" error instead of emitting garbage.
+#   ACCEPT (no over-rejection): []int / []string (incl. empty {}), the native
+#     untyped [1,2,3] form, and the bare empty `[]` literal followed on the NEXT
+#     line by an identifier-led statement (the lexer's same-line `[]` lookahead
+#     must not swallow it as the slice element type).
+# Five of the six targets (clr_slice_elem, clr_slice_mix, clr_map_val, clr_ok and
+# clr_empty_ok) come from tools/gen_probe_targets.py and moved here from
+# generated.bzl with the recipe. clr_slice_width is a hand target, because the
+# recipe asserts three things on it:
 #   - compile exit 0                       -> the runner fails a non-zero compile
 #   - compile stderr holds no verifier text (grep -qiE "Module verification
 #     failed|LLVM ERROR": two plain words) -> compile_stderr_excludes, with -i
 #   - program output == "100 300" ($(...) drops trailing newlines)
 #                                          -> stdout_equals (exact, stricter)
 # It is stricter in one more way: the program must exit 0.
+# The five targets that the generator made, as it made them (the sources moved
+# from tests/probes/src to tests/probes/fixtures). The two accept cases compare
+# the stdout with `diff -u`, byte exact, which is stricter than the recipe.
+genrule(
+    name = "composite_literal_reject_probe__clr_empty_ok_expected",
+    outs = ["composite_literal_reject_probe__clr_empty_ok.expected.txt"],
+    cmd = "printf '%s\\n' '0' > $@",
+)
+
+goo_fixture(
+    name = "composite_literal_reject_probe__clr_empty_ok",
+    src = "//tests/probes/fixtures:composite-literal-reject-probe/clr_empty_ok.goo",
+    expected = ":composite_literal_reject_probe__clr_empty_ok_expected",
+)
+
+goo_reject_probe(
+    name = "composite_literal_reject_probe__clr_map_val",
+    src = "//tests/probes/fixtures:composite-literal-reject-probe/clr_map_val.goo",
+    stderr_contains = "not compatible with declared value type",
+    stderr_ignorecase = True,
+)
+
+genrule(
+    name = "composite_literal_reject_probe__clr_ok_expected",
+    outs = ["composite_literal_reject_probe__clr_ok.expected.txt"],
+    cmd = "printf '%s\\n' '1 6 lang 0 0' > $@",
+)
+
+goo_fixture(
+    name = "composite_literal_reject_probe__clr_ok",
+    src = "//tests/probes/fixtures:composite-literal-reject-probe/clr_ok.goo",
+    expected = ":composite_literal_reject_probe__clr_ok_expected",
+)
+
+goo_reject_probe(
+    name = "composite_literal_reject_probe__clr_slice_elem",
+    src = "//tests/probes/fixtures:composite-literal-reject-probe/clr_slice_elem.goo",
+    stderr_contains = "not compatible with declared element type",
+    stderr_ignorecase = True,
+)
+
+goo_reject_probe(
+    name = "composite_literal_reject_probe__clr_slice_mix",
+    src = "//tests/probes/fixtures:composite-literal-reject-probe/clr_slice_mix.goo",
+    stderr_contains = "not compatible with declared element type",
+    stderr_ignorecase = True,
+)
+
 goo_expect_probe(
     name = "composite_literal_reject_probe__clr_slice_width",
-    src = "//tests/probes/src:composite-literal-reject-probe/clr_slice_width.goo",
+    src = "//tests/probes/fixtures:composite-literal-reject-probe/clr_slice_width.goo",
     exit_code = 0,
     stdout_equals = "100 300",
     compile_stderr_excludes = [
@@ -4058,13 +4116,20 @@ test_suite(
     ],
 )
 
-# Makefile recipe `embed-iface-probe` (Makefile:1828 at base 445f45eb).
+# Makefile recipe `embed-iface-probe` (Makefile:1828 at base 445f45eb, now deleted).
 # Embedding: an interface embedded in a struct promotes its method set.
-# POLARITY FLIPPED in the recipe: it used to assert the rejection ("embedded
-# interface types are not yet supported"), and now asserts that the feature
-# works. Deliberately minimal: promotion through the embedded interface,
-# dispatched to the concrete value stored in the field. The thorough shapes live
-# in the golden fixture examples/iface_embed_probe.goo.
+#
+# POLARITY FLIPPED. This target used to assert the REJECTION ("embedded
+# interface types are not yet supported"), because the feature was deferred.
+# It now asserts the feature works. The slot is kept rather than deleted so
+# the gate count does not silently shrink, and so the flip is visible in the
+# diff instead of looking like a removed test.
+#
+# Deliberately minimal: promotion through the embedded interface, dispatched
+# to the concrete stored in the field. The thorough shapes (shadowing by an
+# outer method, two-hop promotion, value vs pointer outer, satisfaction of
+# the interface by the outer VALUE) live in the golden fixture
+# examples/iface_embed_probe.goo, whose expected output came from go run.
 # The recipe checks: compile exit 0, then `./embed_iface | tr '\n' ' '` ==
 # "7 7 " (the promoted call s.M() prints 7, and the boxed call i.M() prints 7).
 # The target compares stdout exactly ("7\n7" plus one newline) and also needs
@@ -4072,55 +4137,81 @@ test_suite(
 # made newline and space the same).
 goo_expect_probe(
     name = "embed_iface_probe",
-    src = "//tests/probes/src:embed-iface-probe/embed_iface.goo",
+    src = "//tests/probes/fixtures:embed-iface-probe/embed_iface.goo",
     exit_code = 0,
     stdout_equals = "7\n7",
 )
 
-# Makefile recipe `globalcall-init-probe` (Makefile:579 at base 445f45eb).
-# A builtin call in a global initializer (`var g = append([]int64{1}, 2)`) is
-# DEFERRED to a synthesized goo.global_init(), so it compiles and runs, where it
-# once crashed the compiler (rc 139). The recipe checks: compile exit is not 139
-# and is 0; a binary exists; output == "2\n1\n2" ($(...) drops the final
-# newline). The runner fails any non-zero compile exit (139 included) and runs
-# the binary, so a missing binary fails. The target compares stdout exactly
-# ("2\n1\n2" plus one newline, stricter) and needs program exit 0 (stricter).
+# Makefile recipe `globalcall-init-probe` (Makefile:579 at base 445f45eb, now deleted).
+# A call (including a builtin like append) in a package-level var initializer
+# used to SIGSEGV: codegen_generate_var_decl's global path had no positioned
+# LLVM builder (codegen->current_function is NULL), but builtin codegen
+# issues LLVMBuildXxx calls unconditionally, dereferencing a null insert
+# block before the "requires constant initializer" backstop was ever reached.
+# An early AST_CALL_EXPR check used to reject this cleanly instead of
+# crashing. Task 2 (var-init cluster) replaced that guard: a call — including
+# a builtin — in a global initializer is now DEFERRED to a synthesized
+# goo.global_init(), evaluated (with a real positioned builder) before user
+# main, so it compiles AND runs correctly instead of being rejected. This
+# probe now asserts the new behavior; the rc!=139 assertion stays as the
+# regression guard for the original crash.
+# The recipe checks: compile exit is not 139 and is 0; a binary exists; output ==
+# "2\n1\n2" ($(...) drops the final newline). The runner fails any non-zero
+# compile exit (139 included) and runs the binary, so a missing binary fails.
+# The target compares stdout exactly ("2\n1\n2" plus one newline, stricter) and
+# needs program exit 0 (stricter).
 goo_expect_probe(
     name = "globalcall_init_probe",
-    src = "//tests/probes/src:globalcall-init-probe/globalcall_init.goo",
+    src = "//tests/probes/fixtures:globalcall-init-probe/globalcall_init.goo",
     exit_code = 0,
     stdout_equals = "2\n1\n2",
 )
 
-# Makefile recipe `outoftree-probe` (Makefile:1585 at base 445f45eb).
-# goostd resolution (`import "strings"`) must not depend on the cwd. The recipe
-# compiles from build/oot, with a cwd that is not the repo root, in two passes:
-# GOOROOT="" (the compiler finds goostd beside its own executable), then
-# GOOROOT set to the repo root. A pass needs compile exit 0 and the output "3".
-# goo_expect_probe cannot hold this: its runner compiles in the runfiles root
-# (where the ./goostd fallback hides the tier under test), exports no GOOROOT
-# and runs the compiler where no goostd sits beside it. So this is a script
-# probe, scripts/outoftree_probe.sh, which holds both passes. See its header.
+# Makefile recipe `outoftree-probe` (Makefile:1585 at base 445f45eb, now deleted).
+# port-unblockers #1: goostd resolution (GOOROOT) must be cwd-independent
+# too, not just the runtime archive (cwd-link-probe covers that half).
+# Compiled+run from build/oot (cwd != repo root) with an `import "strings"`
+# program: pass 1 unsets GOOROOT so resolution must fall through to the
+# dev-tree exe-relative branch (<exe-dir>/../goostd, mirroring how
+# cwd-link-probe's binary resolves lib/libgoo_runtime.a); pass 2 pins
+# GOOROOT explicitly to the repo root (the directory containing goostd/)
+# to prove the env-var override in goo_gooroot_dir()'s precedence works
+# standalone. See src/package/import_resolver.c: goo_gooroot_dir().
+# The recipe compiles from build/oot, with a cwd that is not the repo root, in
+# two passes: GOOROOT="" (the compiler finds goostd beside its own executable),
+# then GOOROOT set to the repo root. A pass needs compile exit 0 and the output
+# "3". goo_expect_probe cannot hold this: its runner compiles in the runfiles
+# root (where the ./goostd fallback hides the tier under test), exports no
+# GOOROOT and runs the compiler where no goostd sits beside it. So this is a
+# script probe, scripts/outoftree_probe.sh, which holds both passes. See its
+# header. The program must also exit 0 there (stricter).
 goo_script_probe(
     name = "outoftree_probe",
     script = "//:scripts/outoftree_probe.sh",
     size = "small",
-    args = ["$(rootpath //tests/probes/src:outoftree-probe/prog.goo)"],
+    args = ["$(rootpath //tests/probes/fixtures:outoftree-probe/prog.goo)"],
     data = [
         "//goostd:files",
-        "//tests/probes/src:outoftree-probe/prog.goo",
+        "//tests/probes/fixtures:outoftree-probe/prog.goo",
     ],
 )
 
-# Makefile recipe `rawstring-cr-probe` (Makefile:622 at base 445f45eb).
-# Task 5 (raw string literals): a CR (0x0D) byte inside a raw string is STRIPPED
-# per the Go spec, so `a\r\nb` is "a\nb" (len 3, bytes 97, 10, 98). A literal CR
-# in a committed .goo file can be rewritten by git autocrlf or an editor, so the
-# source is a genrule that writes the byte at build time, as the recipe's
-# printf did. The recipe checks: compile (a failing compile stops make), run
-# (a failing run stops make), and `diff -u` of the stdout against
-# "3\n97\n10\n98\n", which is byte exact. stdout_equals is byte exact too, and
-# the exit code is 0 for the compile and the run, as in the recipe.
+# Makefile recipe `rawstring-cr-probe` (Makefile:622 at base 445f45eb, now deleted).
+# Task 5 (raw string literals): CR (0x0D) bytes must be STRIPPED from a raw
+# string's content per the Go spec (`a\r\nb` -> "a\nb"), so a raw string read
+# from a CRLF source file is line-ending-independent. A literal CR byte inside
+# a committed .goo golden fixture is risky — git autocrlf, an editor's line-
+# ending normalization, or a future `gofmt`-alike could silently rewrite CRLF
+# to LF before the compiler ever sees it, quietly defeating the coverage. This
+# probe sidesteps that by generating the source with `printf` at test time
+# (same technique as hexesc-reject-probe above), which writes the exact byte
+# every run instead of depending on a text file surviving untouched.
+# The source is a genrule that writes the CR byte at build time, as the recipe's
+# printf did, so no CR byte sits in a committed file. The recipe checks:
+# compile (a failing compile stops make), run (a failing run stops make), and
+# `diff -u` of the stdout against "3\n97\n10\n98\n", which is byte exact.
+# stdout_equals is byte exact too, and the exit code is 0 for the compile and
+# the run, as in the recipe.
 genrule(
     name = "rawstring_cr_probe_src",
     outs = ["rawstring_cr_probe.goo"],
@@ -4136,17 +4227,24 @@ goo_expect_probe(
     stdout_equals = "3\n97\n10\n98",
 )
 
-# Makefile recipe `reldir-import-probe` (Makefile:1853 at base 445f45eb).
-# P4.5: source-dir-relative imports. The recipe builds three package trees under
-# one directory and compiles three main files there (see the recipe comment in
-# the Makefile for the design doc). Each case needs compile exit 0 and the
-# output below ($(...) drops the final newline):
-#   rel:    "./mathx" resolves against the main file's own directory, and no
-#           entry of GOOROOT matches it       -> 42
-#   local:  a bare "onlylocal" import, absent from GOOROOT, falls back to the
-#           main file's directory as the LAST tier -> 77
-#   shadow: a bare "mypkg" exists in goostd/mypkg (Double = n+n) and in the local
-#           directory (Double = n*3). GOOROOT must win, so 21 -> 42, not 63.
+# Makefile recipe `reldir-import-probe` (Makefile:1853 at base 445f45eb, now deleted).
+# P4.5: source-dir-relative imports. Three throwaway package trees under
+# build/reldir_probe/, each proving one resolution rule from the design doc
+# (docs/superpowers/specs/2026-07-10-p4-packages-a-design.md):
+#   - rel: "./mathx" resolves against the MAIN FILE'S OWN DIRECTORY, with no
+#     matching entry anywhere under GOOROOT (proves the source-dir tier is
+#     real, not an accidental GOOROOT hit).
+#   - local: a bare "onlylocal" import — absent from GOOROOT — falls back to
+#     the main file's directory as the LAST tier.
+#   - shadow: a bare "mypkg" import exists in BOTH goostd/mypkg (Double(n) =
+#     n+n) and a same-named local directory (Double(n) = n*3, deliberately
+#     different). GOOROOT must win — asserted by behavior (21 -> 42, not 63)
+#     since the resolver returns no other signal distinguishing the tiers.
+#     This is the deliberate roadmap deviation: source-dir is a FALLBACK,
+#     never a shadow, to avoid a local dir silently hijacking a stdlib name.
+# The recipe builds three package trees under one directory and compiles three
+# main files there. Each case needs compile exit 0 and the output of the
+# comment above ($(...) drops the final newline): rel 42, local 77, shadow 42.
 # One goo_expect_probe case for each main file, with the three package
 # directories beside the mains as in the recipe. The goostd directory comes from
 # the cwd fallback (./goostd in the runfiles root). The target compares stdout
@@ -4200,11 +4298,11 @@ goo_script_probe(
     script = "//:scripts/outoftree_probe.sh",
     args = [
         "--self-test",
-        "$(rootpath //tests/probes/src:outoftree-probe/prog.goo)",
+        "$(rootpath //tests/probes/fixtures:outoftree-probe/prog.goo)",
     ],
     data = [
         "//goostd:files",
-        "//tests/probes/src:outoftree-probe/prog.goo",
+        "//tests/probes/fixtures:outoftree-probe/prog.goo",
     ],
     size = "small",
 )

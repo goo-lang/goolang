@@ -58,9 +58,12 @@ if [ "${1:-}" = "--self-test" ]; then
 
     # The FIRST target, not a named one: every name in generated.bzl leaves it
     # when its gate moves to a hand-written target, and a named mutation then
-    # changes nothing (baremod_reject_probe, 2026-12-07).
-    check "one renamed target in generated.bzl" \
-        "sed -i '0,/name = \"/s/name = \"/name = \"EDITED_/' $TARGET"
+    # changes nothing (baremod_reject_probe, 2026-12-07). When the last gate has
+    # left (task 9 group A1), the file holds no target at all, and the mutation
+    # adds a line instead. A mutation that changes nothing would pass for the
+    # wrong reason, so each branch must change the file.
+    check "one edited line in generated.bzl" \
+        "if grep -q 'name = \"' $TARGET; then sed -i '0,/name = \"/s/name = \"/name = \"EDITED_/' $TARGET; else printf '    # EDITED\\n' >> $TARGET; fi"
     check "one deleted line from generated.bzl" \
         "sed -i '\$d' $TARGET"
     check "a generator that exits non-zero" \
