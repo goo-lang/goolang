@@ -189,7 +189,6 @@ exports_files([
     "host_fingerprint.sh",
     "bazel_local.sh",
     "bazel_local_test.sh",
-    "probe_source_drift.sh",
     "families.tsv",
     "llvm/repack.sh",
     "llvm/upstream.txt",

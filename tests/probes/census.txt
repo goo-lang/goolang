@@ -3,7 +3,6 @@ bespoke flag-parity-probe
 bespoke flip-probe
 bespoke hexesc-reject-probe
 bespoke lane-count-probe
-bespoke source-drift-probe
 bespoke stencil-race-runbook-probe
 bespoke verify-core-split-probe
 example cwd-link-probe

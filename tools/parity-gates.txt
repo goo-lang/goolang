@@ -26,8 +26,6 @@ readline-probe
 release-decision-teeth
 repro-build-probe
 run-fixture-test-selftest
-source-drift-probe
-source-drift-selftest
 spin-bootstrap-probe
 spin-deadlock-model-probe
 stdlib-coverage-drift

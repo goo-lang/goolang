@@ -1227,8 +1227,6 @@ m12-probe: $(COMPILER) $(RUNTIME_LIB)
 # 47b5ca2, d7bc61c); m10-probe joined as M10-probe-gate-v2 once
 # struct literals shipped (commit 1adab3c) — same promotion pattern.
 VERIFY_ALL_DEPS := \
-    source-drift-probe \
-    source-drift-selftest \
     fpga-equiv-probe \
     v2-bootstrap-pilot \
     charlit-reject-probe \
@@ -2423,20 +2421,6 @@ safety:
 # //:verify_core. Their Make recipes are deleted. The two derivation gates
 # call no bazel: probe_census.sh calls parity.sh --list-make-gates, which
 # returns before list_bazel_tests.
-
-# The source-drift derivation gate, and the only one whose derivation is expensive.
-# The 69 printf gates write their .goo sources inside their own recipes; those
-# sources are extracted to tests/probes/src/ so Bazel can reach them, and two
-# copies of a program drift. Extraction runs the real recipes (about 20 s) and
-# parses nothing -- two gates write their source with a backslash-continued
-# printf spanning 30 lines, which any line-based extraction truncates in
-# silence. The self-test costs three more extractions.
-.PHONY: source-drift-probe source-drift-selftest
-source-drift-probe:
-	@bash tools/probe_source_drift.sh
-
-source-drift-selftest:
-	@bash tools/probe_source_drift.sh --self-test
 
 # Scan the C compiler/runtime source against the adopted MISRA C:2012 subset and
 # fail on any violation not in scripts/misra-baseline.txt. Local-only gate (see

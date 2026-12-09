@@ -44,7 +44,6 @@ sh_test(
         "generated.bzl",
         "//:Makefile",
         "//tools:gen_probe_targets.py",
-        "//tests/probes/src:all_sources",
     ],
 )
 
@@ -943,7 +942,6 @@ goo_script_probe(
         "generated.bzl",
         "//:Makefile",
         "//tools:gen_probe_targets.py",
-        "//tests/probes/src:all_sources",
     ],
     needs_compiler = False,
 )
@@ -4045,7 +4043,7 @@ goo_expect_probe(
 #                                          -> stdout_equals (exact, stricter)
 # It is stricter in one more way: the program must exit 0.
 # The five targets that the generator made, as it made them (the sources moved
-# from tests/probes/src to tests/probes/fixtures). The two accept cases compare
+# from the extracted copies to tests/probes/fixtures). The two accept cases compare
 # the stdout with `diff -u`, byte exact, which is stricter than the recipe.
 genrule(
     name = "composite_literal_reject_probe__clr_empty_ok_expected",

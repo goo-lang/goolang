@@ -15,6 +15,9 @@ runs no compiler, so it is the same on every machine.
 """
 import importlib.util
 import os
+import subprocess
+import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -419,6 +422,34 @@ class G5CapturedStdout(unittest.TestCase):
         self.assertIn("printf '%s\\\\n' '3 1 2.5' > $@", text)
         self.assertIn('expected = ":%s_expected"' % t["name"], text)
         self.assertIn("goo_fixture(", text)
+
+class PrintfRowRefusal(unittest.TestCase):
+    """main() refuses a `printf` census row (Task 9).
+
+    The extractor and its extracted copies are gone, so a printf gate has no
+    source to read. A silent skip would look like a migrated gate.
+    """
+
+    def run_main(self, census_text):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "census.txt")
+            with open(path, "w") as f:
+                f.write(census_text)
+            return subprocess.run(
+                [sys.executable, "-I", os.path.join(HERE, "gen_probe_targets.py"), path],
+                capture_output=True, text=True, cwd=d)
+
+    def test_read_a_census_with_no_printf_row(self):
+        r = self.run_main("bespoke some-probe\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("def generated_probes():", r.stdout)
+
+    def test_refuse_a_census_with_a_printf_row(self):
+        r = self.run_main("bespoke some-probe\nprintf new-printf-probe\n")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("new-printf-probe", r.stderr)
+        self.assertEqual(r.stdout, "", "no generated.bzl text may come out")
+
 
 if __name__ == "__main__":
     unittest.main()
