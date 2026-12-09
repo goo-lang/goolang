@@ -11,7 +11,7 @@ load("//tools:goo_fixture.bzl", "goo_fixture")
 load("//tools:goo_probe.bzl", "goo_expect_probe", "goo_probe", "goo_reject_probe")
 
 def generated_probes():
-    """18 probes generated from the Makefile."""
+    """13 probes generated from the Makefile."""
     native.genrule(
         name = "composite_literal_reject_probe__clr_empty_ok_expected",
         outs = ["composite_literal_reject_probe__clr_empty_ok.expected.txt"],
@@ -85,35 +85,6 @@ def generated_probes():
         name = "conv_reject_probe__cr_string",
         src = "//tests/probes/src:conv-reject-probe/cr_string.goo",
         expected = ":conv_reject_probe__cr_string_expected",
-    )
-    goo_reject_probe(
-        name = "embed_ambiguous_reject_probe__embed_ambig_reject",
-        src = "//tests/probes/src:embed-ambiguous-reject-probe/embed_ambig_reject.goo",
-        stderr_contains = "ambiguous selector 'X'",
-    )
-    goo_reject_probe(
-        name = "generics_bound_reject_probe__genb_nomethod",
-        src = "//tests/probes/src:generics-bound-reject-probe/genb_nomethod.goo",
-        stderr_contains = "has no method",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "generics_bound_reject_probe__genb_noniface",
-        src = "//tests/probes/src:generics-bound-reject-probe/genb_noniface.goo",
-        stderr_contains = "constraint must be an interface",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "generics_bound_reject_probe__genb_notsat",
-        src = "//tests/probes/src:generics-bound-reject-probe/genb_notsat.goo",
-        stderr_contains = "does not implement",
-        stderr_ignorecase = True,
-    )
-    goo_reject_probe(
-        name = "generics_bound_reject_probe__genb_sigmismatch",
-        src = "//tests/probes/src:generics-bound-reject-probe/genb_sigmismatch.goo",
-        stderr_contains = "does not satisfy",
-        stderr_ignorecase = True,
     )
     goo_reject_probe(
         name = "generics_reject_probe__gen_conflict",

@@ -785,17 +785,6 @@ comment-lines-probe: $(COMPILER) $(RUNTIME_LIB)
 	if [ $$rrc -ne 0 ]; then echo "comment-lines-probe: FAIL (run rc=$$rrc)"; exit 1; fi; \
 	echo "comment-lines-probe: PASS"
 
-# Blank identifier `_` is a discard, never a binding: it may repeat across `:=`
-# in one scope, but it can NEVER be read back as a value (Go: "cannot use _ as
-# value"). This probe pins the reject side — reading `_` must be a compile error.
-blank-read-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== blank-read-reject-probe: reading _ as a value must reject ==="
-	@printf 'package main\nimport "fmt"\nfunc main(){\n\t_, a := 1, 2\n\tfmt.Println(_, a)\n}\n' > build/blank_read.goo
-	@if $(COMPILER) -o build/blank_read build/blank_read.goo 2>build/blank_read.err; then \
-	  echo "blank-read-reject-probe: FAIL (reading _ compiled)"; exit 1; \
-	else echo "blank-read-reject-probe: PASS"; fi
-
 # fix/const-array-length: an array-type length written as a const identifier
 # (`[N]int`) or a const expression (`[N+1]int`) used to silently fall back to
 # a fixed placeholder length of 10, regardless of what the const actually
@@ -1675,18 +1664,6 @@ stencil-kernel-bench: $(COMPILER) $(RUNTIME_LIB)
 # examples/iface_target_switch.goo. No reject-probe remains for this shape
 # (rtti-iface-target-reject-probe, formerly here, was retired).
 
-# Papercut batch Task 3 (if-init guard): `if init; cond { }` desugars to a
-# wrapping block `{ init; if cond {...} }` (parser.y if_stmt) so the init
-# var's scope is naturally bounded to that wrapper — it must NOT be visible
-# after the if, matching Go's scoping rule. Compile-must-fail.
-if-init-scope-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== if-init-scope-reject-probe: init var out of scope after if ==="
-	@printf 'package main\nimport "fmt"\nfunc main(){\n\tif x := 1; x > 0 {\n\t\t_ = x\n\t}\n\tfmt.Println(x)\n}\n' > build/ifscope.goo
-	@if $(COMPILER) -o build/ifscope build/ifscope.goo 2>build/ifscope.err; then \
-	  echo "if-init-scope-reject-probe: FAIL (x leaked past if)"; exit 1; \
-	else echo "if-init-scope-reject-probe: PASS"; fi
-
 
 # P0-1: the compiler must link from ANY cwd, not just the repo root. Invoked
 # from /tmp (no lib/ present) with GOO_RUNTIME unset, the compiler must still
@@ -1781,16 +1758,10 @@ VERIFY_ALL_DEPS := \
     lanes-kernel-ir-pin \
     globalcall-init-probe \
     embed-iface-probe \
-    embed-badtype-reject-probe \
-    embed-ambiguous-reject-probe \
-    embed-literal-reject-probe \
     struct-map-key-reject-probe \
     iface-map-key-uncomparable-probe \
     spread-reject-probe \
-    if-init-scope-reject-probe \
-    blank-read-reject-probe \
     generics-reject-probe \
-    generics-bound-reject-probe \
     asi-hardening-probe \
     release-decision-teeth \
     escape-teeth \
@@ -1931,7 +1902,7 @@ iface-parse-probe: $(COMPILER) $(RUNTIME_LIB)
 # Function generics Task 4: generic-declaration invariants. An un-inferable
 # type param (never appears in a parameter type) is rejected; a non-interface
 # type constraint is rejected (Tier B: interface bounds incl. named
-# interfaces are legal — see generics-bound-reject-probe for the
+# interfaces are legal — see //tests/probes:generics_bound_reject_probe for the
 # interface-vs-non-interface boundary); arithmetic on an opaque type param is
 # rejected. No invalid IR may escape in any case.
 generics-reject-probe: $(COMPILER) $(RUNTIME_LIB)
@@ -1956,40 +1927,6 @@ generics-reject-probe: $(COMPILER) $(RUNTIME_LIB)
 	  if grep -qiE "Module verification failed|LLVM ERROR" build/gen_conflict.err; then echo "generics-reject-probe: FAIL (invalid IR)"; cat build/gen_conflict.err; exit 1; fi; \
 	  if ! grep -qi "conflicting types" build/gen_conflict.err; then echo "generics-reject-probe: FAIL (no conflicting-types diagnostic)"; cat build/gen_conflict.err; exit 1; fi
 	@echo "generics-reject-probe: PASS"
-
-# Function generics Tier B Task 1: a type constraint must be an interface
-# (named interface, or `any` the 0-method interface). A non-interface bound
-# (e.g. `[T int]`) is rejected here with a dedicated diagnostic.
-generics-bound-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== generics-bound-reject-probe: interface-constraint bounds ==="
-	@printf 'package main\nfunc F[T int](x T) T { return x }\nfunc main() {}\n' > build/genb_noniface.goo
-	@"$(COMPILER)" build/genb_noniface.goo -o build/genb_noniface.out 2>build/genb_noniface.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-bound-reject-probe: FAIL (non-interface bound compiled)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/genb_noniface.err; then echo "generics-bound-reject-probe: FAIL (invalid IR)"; cat build/genb_noniface.err; exit 1; fi; \
-	  if ! grep -qiE "constraint must be an interface" build/genb_noniface.err; then echo "generics-bound-reject-probe: FAIL (no constraint diagnostic)"; cat build/genb_noniface.err; exit 1; fi
-	@printf 'package main\ntype Stringer interface { String() string }\ntype Pt struct { x int }\nfunc Show[T Stringer](v T) string { return v.String() }\nfunc main() { _ = Show(Pt{x: 1}) }\n' > build/genb_notsat.goo
-	@"$(COMPILER)" build/genb_notsat.goo -o build/genb_notsat.out 2>build/genb_notsat.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-bound-reject-probe: FAIL (non-satisfying arg compiled)"; exit 1; fi; \
-	  if ! grep -qiE "does not implement" build/genb_notsat.err; then echo "generics-bound-reject-probe: FAIL (no satisfaction diagnostic)"; cat build/genb_notsat.err; exit 1; fi
-	@printf 'package main\ntype Stringer interface { String() string }\ntype Pt struct { x int }\nfunc (p Pt) String() string { return "p" }\nfunc Bad[T Stringer](v T) string { return v.Nope() }\nfunc main() { _ = Bad(Pt{x: 1}) }\n' > build/genb_nomethod.goo
-	@"$(COMPILER)" build/genb_nomethod.goo -o build/genb_nomethod.out 2>build/genb_nomethod.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-bound-reject-probe: FAIL (unknown bound method compiled)"; exit 1; fi; \
-	  if ! grep -qiE "has no method" build/genb_nomethod.err; then echo "generics-bound-reject-probe: FAIL (no unknown-method diagnostic)"; cat build/genb_nomethod.err; exit 1; fi
-	@printf 'package main\ntype Stringer interface { String() string }\nfunc Op[T Stringer](a T, b T) T { return a + b }\nfunc main() {}\n' > build/genb_op.goo
-	@"$(COMPILER)" build/genb_op.goo -o build/genb_op.out 2>build/genb_op.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-bound-reject-probe: FAIL (operator on bounded T compiled)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/genb_op.err; then echo "generics-bound-reject-probe: FAIL (invalid IR)"; cat build/genb_op.err; exit 1; fi
-	@# Transitive bound with a same-named but DIFFERENT-signature method: Outer's
-	@# bound A requires M() int, Inner's bound B requires M(int) int. The abstract
-	@# transitive check (interface_covers) must compare signatures, not just names,
-	@# and reject at type-check — NOT let a wrong-arity call reach the LLVM verifier.
-	@printf 'package main\ntype A interface { M() int }\ntype B interface { M(x int) int }\ntype C struct { n int }\nfunc (c C) M() int { return c.n }\nfunc Inner[U B](u U) int { return u.M(5) }\nfunc Outer[T A](t T) int { return Inner(t) + 1 }\nfunc main() { _ = Outer(C{n: 3}) }\n' > build/genb_sigmismatch.goo
-	@"$(COMPILER)" build/genb_sigmismatch.goo -o build/genb_sigmismatch.out 2>build/genb_sigmismatch.err; rc=$$?; \
-	  if [ $$rc -eq 0 ]; then echo "generics-bound-reject-probe: FAIL (transitive signature-mismatch bound compiled)"; exit 1; fi; \
-	  if grep -qiE "Module verification failed|LLVM ERROR" build/genb_sigmismatch.err; then echo "generics-bound-reject-probe: FAIL (invalid IR — mismatch reached codegen instead of type-check)"; cat build/genb_sigmismatch.err; exit 1; fi; \
-	  if ! grep -qiE "does not satisfy" build/genb_sigmismatch.err; then echo "generics-bound-reject-probe: FAIL (no satisfaction diagnostic)"; cat build/genb_sigmismatch.err; exit 1; fi
-	@echo "generics-bound-reject-probe: PASS"
 
 # ASI greedy-join hardening: a value-ending token must NOT silently absorb a
 # following `(`, `[`, or `.` across a newline. These three cases cannot be
@@ -2089,49 +2026,6 @@ embed-iface-probe: $(COMPILER) $(RUNTIME_LIB)
 	out="$$(./build/embed_iface | tr '\n' ' ')"; \
 	if [ "$$out" != "7 7 " ]; then echo "embed-iface-probe: FAIL (output '$$out' != '7 7 ' — promoted call and/or boxed dispatch wrong)"; exit 1; fi; \
 	echo "embed-iface-probe: PASS (promoted call + boxed outer both dispatch)"
-
-# Embedding: only named types / pointers to named types can be embedded.
-embed-badtype-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== embed-badtype-reject-probe: value-recursive embedding must reject, not hang ==="
-	@printf 'package main\ntype A struct {\n\tB\n}\ntype B struct {\n\tA\n}\nfunc main(){ _ = A{} }\n' > build/embed_badtype_reject.goo
-	@rm -f build/embed_badtype_reject
-	@timeout 10 $(COMPILER) -o build/embed_badtype_reject build/embed_badtype_reject.goo > build/embed_badtype_reject.out 2> build/embed_badtype_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "embed-badtype-reject-probe: FAIL (compiled rc=0)"; exit 1; fi; \
-	if [ $$rc -eq 124 ]; then echo "embed-badtype-reject-probe: FAIL (compiler hung on recursive embedding)"; exit 1; fi; \
-	echo "embed-badtype-reject-probe: PASS (rejected rc=$$rc)"
-
-# Embedding: same-depth collision is an error only when the BARE name is used.
-embed-ambiguous-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== embed-ambiguous-reject-probe: ambiguous promoted name must reject at use ==="
-	@printf 'package main\nimport "fmt"\ntype A struct { X int }\ntype B struct { X int }\ntype S struct {\n\tA\n\tB\n}\nfunc main(){ s := S{}; s.A.X = 1; fmt.Println(s.X) }\n' > build/embed_ambig_reject.goo
-	@rm -f build/embed_ambig_reject
-	@$(COMPILER) -o build/embed_ambig_reject build/embed_ambig_reject.goo > build/embed_ambig_reject.out 2> build/embed_ambig_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "embed-ambiguous-reject-probe: FAIL (compiled rc=0 — ambiguous s.X accepted)"; exit 1; fi; \
-	if ! grep -q "ambiguous selector 'X'" build/embed_ambig_reject.err; then echo "embed-ambiguous-reject-probe: FAIL (wrong/missing diagnostic)"; cat build/embed_ambig_reject.err; exit 1; fi; \
-	echo "embed-ambiguous-reject-probe: PASS (rejected rc=$$rc)"
-	@echo "=== declaration alone must stay LEGAL (Go rule) ==="
-	@printf 'package main\nimport "fmt"\ntype A struct { X int }\ntype B struct { X int }\ntype S struct {\n\tA\n\tB\n}\nfunc main(){ s := S{}; s.A.X = 4; fmt.Println(s.A.X) }\n' > build/embed_ambig_ok.goo
-	@$(COMPILER) -o build/embed_ambig_ok build/embed_ambig_ok.goo 2> build/embed_ambig_ok.err || (echo "embed-ambiguous-reject-probe: FAIL (declaring ambiguous struct rejected — should be use-site only)"; cat build/embed_ambig_ok.err; exit 1)
-	@out=$$(build/embed_ambig_ok); [ "$$out" = "4" ] || (echo "embed-ambiguous-reject-probe: FAIL (explicit path broken)"; exit 1)
-	@echo "embed-ambiguous-reject-probe: PASS (explicit path fine)"
-
-# Embedding: promoted names are NOT valid composite-literal keys (Go rule) —
-# only the embedded type's own name is. Pins the literal checker's flat scan.
-embed-literal-reject-probe: $(COMPILER) $(RUNTIME_LIB)
-	@mkdir -p build
-	@echo "=== embed-literal-reject-probe: promoted name as literal key must reject ==="
-	@printf 'package main\ntype Base struct { N int }\ntype S struct {\n\tBase\n}\nfunc main(){ _ = S{N: 1} }\n' > build/embed_lit_reject.goo
-	@rm -f build/embed_lit_reject
-	@$(COMPILER) -o build/embed_lit_reject build/embed_lit_reject.goo > build/embed_lit_reject.out 2> build/embed_lit_reject.err; rc=$$?; \
-	if [ $$rc -eq 0 ]; then echo "embed-literal-reject-probe: FAIL (compiled rc=0 — S{N:1} accepted)"; exit 1; fi; \
-	echo "embed-literal-reject-probe: PASS (rejected rc=$$rc)"
-	@echo "=== keyed embedded-type name must stay LEGAL ==="
-	@printf 'package main\nimport "fmt"\ntype Base struct { N int }\ntype S struct {\n\tBase\n}\nfunc main(){ s := S{Base: Base{N: 7}}; fmt.Println(s.N) }\n' > build/embed_lit_ok.goo
-	@$(COMPILER) -o build/embed_lit_ok build/embed_lit_ok.goo 2> build/embed_lit_ok.err || (echo "embed-literal-reject-probe: FAIL (keyed Base literal rejected)"; cat build/embed_lit_ok.err; exit 1)
-	@out=$$(build/embed_lit_ok); [ "$$out" = "7" ] || (echo "embed-literal-reject-probe: FAIL (keyed literal wrong value: $$out)"; exit 1)
-	@echo "embed-literal-reject-probe: PASS (keyed Base literal fine)"
 
 # Struct-typed map keys (Task 3, struct_is_comparable_key in type_checker.c):
 # a struct key is admitted only if every field is recursively comparable.
@@ -2305,7 +2199,7 @@ stdlib-coverage-drift:
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).
-.PHONY: blank-read-reject-probe comptime-value-reject-probe comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench
+.PHONY: comptime-value-reject-probe comptime-value-reject-matrix comptime-generic-compose-ir-pin lanes-monomorphize-ir-pin lanes-kernel-ir-pin spmd-bench-probe stencil-race-runbook-probe stencil-parallel-probe stencil-kernel-bench
 # The four golden suites (test-golden, test-golden-o2, test-golden-poison,
 # test-golden-reject) moved to Bazel on the compile/run split:
 #   bazel test //examples:test_golden //examples:test_golden_o2 \

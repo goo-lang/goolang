@@ -1,0 +1,16 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..3ac799df 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -991,7 +991,10 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
+             }
+             StructField* field = NULL;
+             for (size_t j = 0; j < decl_count; j++) {
+-                if (fields[j].name && strcmp(fields[j].name, name) == 0) {
++                /* RED CONTROL of embed-literal-reject-probe (accept side): the
++                 * embedded type's own name stops being a legal literal key. */
++                if (fields[j].name && !fields[j].is_embedded &&
++                    strcmp(fields[j].name, name) == 0) {
+                     field = &fields[j];
+                     break;
+                 }
