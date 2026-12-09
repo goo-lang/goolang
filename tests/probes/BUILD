@@ -4203,9 +4203,9 @@ goo_script_probe(
 # a committed .goo golden fixture is risky — git autocrlf, an editor's line-
 # ending normalization, or a future `gofmt`-alike could silently rewrite CRLF
 # to LF before the compiler ever sees it, quietly defeating the coverage. This
-# probe sidesteps that by generating the source with `printf` at test time
-# (same technique as hexesc-reject-probe above), which writes the exact byte
-# every run instead of depending on a text file surviving untouched.
+# probe sidesteps that by generating the source with `printf`, which writes
+# the exact byte every run instead of depending on a text file surviving
+# untouched.
 # The source is a genrule that writes the CR byte at build time, as the recipe's
 # printf did, so no CR byte sits in a committed file. The recipe checks:
 # compile (a failing compile stops make), run (a failing run stops make), and
