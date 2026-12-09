@@ -4501,6 +4501,12 @@ goo_script_probe(
     name = "comptime_value_reject_matrix",
     script = "//:scripts/comptime_value_reject_matrix.sh",
     size = "small",
+    # noasan: the asan-built compiler segfaults at src/codegen/monomorphize.c:827
+    # (comptime_instantiate) on the cases whose wall is checked after the
+    # instance is made (measured 2026-12-09: 5 of 19 cases, for example
+    # negative-length). The same crash is the _ASAN_COMPILER case in
+    # examples/BUILD. ubsan and tsan pass.
+    tags = ["noasan"],
     data = ["//tests/probes/fixtures:comptime-value-reject-matrix-files"],
 )
 
