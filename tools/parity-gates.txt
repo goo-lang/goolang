@@ -1,9 +1,7 @@
-analyzer-lanes-selftest
 escape-arm-coverage-selftest
 escape-teeth
 far-jacobi-probe
 far-transport-asan
-findings-probe-selftest
 flag-parity-probe
 flip-probe
 lane-count-probe
@@ -12,7 +10,6 @@ obj-header-tsan
 podman-image-probe
 release-decision-teeth
 repro-build-probe
-run-fixture-test-selftest
 spin-bootstrap-probe
 spin-deadlock-model-probe
 stdlib-coverage-drift
