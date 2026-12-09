@@ -221,7 +221,7 @@ cppcheck_lane_verdict() {
 # --- companion edits (plan decision 2) ------------------------------------
 #   - this file's --self-test, below, for probe-teeth-probe
 #   - tools/parity-gates.txt +2 lines (two new VERIFY_ALL_DEPS entries --
-#     findings-probe and findings-probe-selftest, task 17's own gate; this
+#     findings-probe and findings_probe_selftest, task 17's own gate; this
 #     lane joining analyzer-lanes-probe adds no new VERIFY_ALL_DEPS entry)
 #   - tests/probes/census.txt: this branch's base (main) does not have that
 #     file, so there is nothing to regenerate (task 14 and 15's reports

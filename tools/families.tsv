@@ -1,7 +1,7 @@
 gate	family	bazel_target	red_control
 alloc-doors-probe	analyser/lint	//tests/probes:alloc_doors_probe	tools/teeth/analyser/alloc-doors-probe.patch
 alloc-doors-selftest	self-test	//tests/probes:alloc_doors_selftest	tools/teeth/self-test/alloc-doors-selftest.patch
-analyzer-lanes-selftest	self-test	-	-
+analyzer-lanes-selftest	self-test	//tests/probes:analyzer_lanes_selftest	tools/teeth/self-test/analyzer-lanes-selftest.patch
 append-probe	fixture probe (golden)	//tests/probes:append_probe	tools/teeth/fixture-probe-golden/append-probe.patch
 arc-concat-operand-probe	memory-tool probe (valgrind)	//tests/probes:arc_concat_operand_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
 arc-daemon-blocks-probe	behaviour probe	//tests/probes:arc_daemon_blocks_probe	tools/teeth/behaviour-probe/arc-daemon-blocks-probe.patch
@@ -123,7 +123,7 @@ far-transport-asan	sanitizer probe	-	-
 far-transport-test	unit test binary	//tests/runtime:far_transport_test	tools/teeth/unit-test/far-transport-test.patch
 file-io-probe	fixture probe (golden)	//tests/probes:file_io_probe	tools/teeth/fixture-probe-golden/file-io-probe.patch
 findings-probe	analyser/lint (aggregate)	//tests/probes:findings_probe	tools/teeth/analyser-lint/findings-probe.patch
-findings-probe-selftest	self-test	-	-
+findings-probe-selftest	self-test	//tests/probes:findings_probe_selftest	tools/teeth/self-test/findings-probe-selftest.patch
 fixture-determinism-probe	script probe	//tests/probes:fixture_determinism_probe	tools/teeth/script-probe/fixture-determinism-probe.patch
 flag-parity-probe	script probe	-	-
 flip-probe	script probe	-	-
@@ -236,7 +236,7 @@ return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	
 rtti-assert-panic-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:rtti_assert_panic_probe	tools/teeth/fixture-probe-generated-source/rtti-assert-panic-probe.patch
 run-exit-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:run_exit_probe	tools/teeth/fixture-probe-generated-source/run-exit-probe.patch
 run-exit-selftest	self-test	//tests/probes:run_exit_selftest	tools/teeth/self-test/run-exit-selftest.patch
-run-fixture-test-selftest	self-test	-	-
+run-fixture-test-selftest	self-test	//tests/probes:run_fixture_test_selftest	tools/teeth/self-test/run-fixture-test-selftest.patch
 run-probe-selftest	meta-gate	//tools:run_probe_selftest	tools/teeth/meta-gate/run-probe-selftest.patch
 runtime-seam-probe	analyser/lint	//tests/probes:runtime_seam_probe	tools/teeth/analyser/runtime-seam-probe.patch
 runtime-seam-selftest	self-test	//tests/probes:runtime_seam_selftest	tools/teeth/self-test/runtime-seam-selftest.patch

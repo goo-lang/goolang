@@ -836,11 +836,8 @@ VERIFY_ALL_DEPS := \
     flag-parity-probe \
     flip-probe \
     repro-build-probe \
-    analyzer-lanes-selftest \
-    findings-probe-selftest \
     symlink-escape-lint \
     verify-core-split-probe \
-    run-fixture-test-selftest \
     lane-count-probe \
     podman-image-probe
 
@@ -1731,12 +1728,8 @@ verify-core-split-probe:
 	@bash tools/verify_core_split_probe.sh --self-test
 	@bash tools/verify_core_split_probe.sh
 
-# tools/run_fixture_test.sh is the run test of every split fixture gate. Its
-# self-test feeds it fake binaries and hand-written build outputs, so each
-# check (exit file, stderr file, env file, reject rules) is shown to fail.
-.PHONY: run-fixture-test-selftest
-run-fixture-test-selftest:
-	@bash tools/run_fixture_test.sh --self-test
+# run-fixture-test-selftest is //tests/probes:run_fixture_test_selftest, a Bazel
+# test in //:verify_core. Its Make recipe is deleted.
 
 # The Bazel analyser lanes give one gcc and one clang-tidy output for each C
 # source file of the shipped compiler and runtime, and one cppcheck.sarif. The
@@ -2010,7 +2003,7 @@ qir-runner-probe: $(COMPILER)
 # compile-commands-current-probe is the Bazel suite
 # //tests/probes:compile_commands_current_probe (in //:verify_core). Its Make
 # recipe is deleted. No Make target reads build/compile_commands.json: the
-# analyser lanes are Bazel actions, and findings-probe-selftest runs on
+# analyser lanes are Bazel actions, and findings_probe_selftest runs on
 # synthetic files.
 
 # The analyser lanes (gcc -fanalyzer, clang-tidy, cppcheck) are Bazel actions
@@ -2022,19 +2015,13 @@ qir-runner-probe: $(COMPILER)
 # findings ratchet. The lane-count-probe below proves that no C file loses its
 # lane output. scripts/analyzer_lanes_probe.sh keeps the cppcheck lane function
 # that the Bazel action runs, and the self-tests below.
-.PHONY: analyzer-lanes-selftest
-# The second line checks the --from-data mode that //tests/probes reads the
-# Bazel lanes with (tools/analysis.bzl), on synthetic files.
-analyzer-lanes-selftest:
-	@bash scripts/analyzer_lanes_probe.sh --self-test
-	@bash scripts/analyzer_lanes_probe.sh --self-test-from-data
+# analyzer-lanes-selftest is the test_suite //tests/probes:analyzer_lanes_selftest
+# (the --self-test half and the --self-test-from-data half), in //:verify_core.
+# Its Make recipe is deleted.
 
 # The findings database (gcc, clang-tidy, cppcheck, the pthread-return-probe
 # ratchet and the gate log) and its shrink-only gate are
 # //tests/probes:findings_probe, a Bazel test in //:verify_core
 # (scripts/findings_probe.sh --from-data). It reads the lane outputs from its
-# data and runs no lane. Only the self-test, which runs on synthetic files,
-# stays a Make recipe.
-.PHONY: findings-probe-selftest
-findings-probe-selftest:
-	@bash scripts/findings_probe.sh --self-test
+# data and runs no lane. Its self-test is //tests/probes:findings_probe_selftest,
+# also in //:verify_core. The Make recipe of the self-test is deleted.
