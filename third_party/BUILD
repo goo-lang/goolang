@@ -44,12 +44,18 @@ work=$$root/$(@D)/spin-src
 mkdir -p "$$work"
 tar -xzf $(SRCS) -C "$$work" --strip-components=1
 cd "$$work/Src"
-make CC="$$root/$(CC)" YACC="bison -y" \
+# $(CC) is execroot-relative for the pinned toolchain and absolute under
+# --config=host_cc (/usr/bin/gcc).
+case "$(CC)" in /*) cc="$(CC)" ;; *) cc="$$root/$(CC)" ;; esac
+make CC="$$cc" YACC="bison -y" \
   CFLAGS="-O2 -DNXT -Wall -pedantic -Wno-error=implicit-function-declaration" \
   >"$$work/make.log" 2>&1 || { cat "$$work/make.log" >&2; exit 1; }
 cp spin "$$root/$@"
 """,
     message = "Building spin from the vendored tarball",
+    # `toolchains` gives the $(CC) make variable. `tools` makes the compiler's
+    # files inputs of the action, so the sandbox holds them.
+    tools = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
     visibility = ["//tests/probes:__pkg__"],
 )
