@@ -3299,15 +3299,17 @@ test_suite(
 # Was []int (slice) until P3.8 (2026-07-10) added TYPE_SLICE/TYPE_ARRAY arms
 # to codegen_emit_fmt_value, making that a green compile: map stays
 # genuinely unsupported (no TYPE_MAP arm), so it keeps this probe honest.
-# The compiler prints the source line under its diagnostic, and that line holds
-# "Println", so the third alternative of the recipe regex always matches. The
-# regex is kept as the recipe has it (ruling R143).
-# Recipe pattern
-# (grep -qiE): "unsupported|cannot print|Println".
+# Recipe pattern (grep -qiE): "unsupported|cannot print|Println". STRICTER here,
+# by owner ruling (2026-12-09): the diagnostic begins "fmt.Println: ..." and the
+# snippet prints the source line, so the alternative "Println" matched any error
+# and the recipe never checked the text. The target pins the phrase of the real
+# diagnostic (call_codegen.c), which the source line does not hold. A control
+# that rewords it (println-badtype-probe-text.patch) turns the target red; the
+# recipe regex stayed green under it.
 goo_reject_probe(
     name = "println_badtype_probe__println_bad",
     src = "//tests/probes/fixtures:println-badtype-probe/println_bad.goo",
-    stderr_regex = "unsupported|cannot print|Println",
+    stderr_contains = "unsupported argument type",
     stderr_ignorecase = True,
 )
 test_suite(

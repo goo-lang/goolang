@@ -8,7 +8,7 @@
 // resolved together per instance for the body to codegen at all.
 //
 // `T` is unconstrained (`any`), so the body never does arithmetic on a T-typed
-// value (that wall is covered separately by generics-reject-probe) — `buf[i] =
+// value (that wall is covered separately by //tests/probes:generics_reject_probe) — `buf[i] =
 // seed` (plain assignment) is the only T-typed operation needed to force real
 // per-instance array codegen; `n` (a plain `int`) is free to use in ordinary
 // arithmetic for indices and loop bounds.
