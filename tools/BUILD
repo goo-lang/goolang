@@ -101,6 +101,20 @@ sh_test(
     data = ["gen_probe_targets.py"],
 )
 
+# Self-test of the shared probe runner (ruling D1 = A). It drives
+# tools/run_probe.sh with stub compilers, so no real compile happens: each
+# assertion flag has a case that must pass and one that must fail, the misuse
+# cases must exit 2, and a case with a wrong verdict must make the suite
+# report failure. It is not a Makefile gate, like gen_probe_targets_test, so
+# the Make parity lists do not count it.
+sh_test(
+    name = "run_probe_selftest",
+    size = "small",
+    srcs = ["run_probe_selftest.sh"],
+    args = ["$(rootpath :run_probe.sh)"],
+    data = ["run_probe.sh"],
+)
+
 # Make-vs-Bazel flag parity on every C file (Make against --config=host_cc,
 # then host_cc against the default toolchain). The MAIN path runs `bazel aquery`
 # and `make -n`, which a Bazel sandbox cannot do (a nested bazel contends on the

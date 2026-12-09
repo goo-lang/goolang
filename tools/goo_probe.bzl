@@ -30,9 +30,31 @@ def _shq(v):
     """Single-quote a value for a shell-tokenized sh_test arg."""
     return "'" + v.replace("'", "'\\''") + "'"
 
+def _as_list(v):
+    """A string or a list of strings, as a list. None and "" give []."""
+    if not v:
+        return []
+    if type(v) == "string":
+        return [v]
+    return list(v)
+
+def _stderr_args(contains, regex, excludes, ignorecase):
+    """The --stderr-* runner args. Each value is its own single-quoted arg."""
+    args = []
+    for v in contains:
+        args += ["--stderr-contains", _shq(v)]
+    for v in regex:
+        args += ["--stderr-regex", _shq(v)]
+    for v in excludes:
+        args += ["--stderr-excludes", _shq(v)]
+    if ignorecase and args:
+        args.append("--stderr-ignorecase")
+    return args
+
 def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
            gooflags, timeout_s, size, tags, extra_data,
-           stderr_ignorecase = False):
+           stderr_ignorecase = False, stdout_equals = None, stderr_regex = None,
+           stderr_excludes = None, exit_nonzero = False, stdout_not = None):
     args = [
         "--compiler", "$(rootpath %s)" % _COMPILER,
         "--archive", "$(rootpath %s)" % _ARCHIVE,
@@ -48,10 +70,14 @@ def _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
         args += ["--exit", str(exit_code)]
     if stdout_contains:
         args += ["--stdout-contains", _shq(stdout_contains)]
-    if stderr_contains:
-        args += ["--stderr-contains", _shq(stderr_contains)]
-        if stderr_ignorecase:
-            args.append("--stderr-ignorecase")
+    if stdout_equals != None:
+        args += ["--stdout-equals", _shq(stdout_equals)]
+    if stdout_not != None:
+        args += ["--stdout-not", _shq(stdout_not)]
+    if exit_nonzero:
+        args.append("--exit-nonzero")
+    args += _stderr_args(_as_list(stderr_contains), _as_list(stderr_regex),
+                         _as_list(stderr_excludes), stderr_ignorecase)
     if gooflags:
         args += ["--gooflags", gooflags]
 
@@ -74,20 +100,45 @@ def goo_probe(name, src, expected, exit_code = None, stderr_contains = None,
 def goo_expect_probe(name, src, exit_code = None, stdout_contains = None,
                      stderr_contains = None, expected = None, gooflags = None,
                      timeout_s = 10, size = "small", tags = [], extra_data = [],
-                     stderr_ignorecase = False):
+                     stderr_ignorecase = False, stdout_equals = None,
+                     stderr_regex = None, stderr_excludes = None,
+                     exit_nonzero = False, stdout_not = None):
     """Compile a fixture and assert an exit code and/or a diagnostic.
 
     At least one assertion is required. The runner refuses a probe with none,
     because it would compile, run and report PASS while checking nothing.
+
+    stderr_contains, stderr_regex and stderr_excludes each take one string or
+    a list of strings (all must hold). The flags are described at the top of
+    tools/run_probe.sh:
+      stdout_equals    stdout is this text plus exactly one newline
+      stderr_regex     extended regex on stderr; stderr_ignorecase applies
+      stderr_excludes  fixed strings that stderr must NOT contain
+      exit_nonzero     the run exits non-zero, not 124, below 128; not with
+                       exit_code
+      stdout_not       passes if the compile fails or the output is not this
+                       text; it is its own mode and takes no other assertion
     """
-    if exit_code == None and not stdout_contains and not stderr_contains and not expected:
+    if exit_code != None and exit_nonzero:
+        fail("goo_expect_probe(%s): exit_code and exit_nonzero conflict" % name)
+    if stdout_not and (exit_code != None or exit_nonzero or stdout_contains or
+                       stdout_equals or expected or stderr_contains or
+                       stderr_regex or stderr_excludes):
+        fail("goo_expect_probe(%s): stdout_not takes no other assertion" % name)
+    if (exit_code == None and not exit_nonzero and not stdout_contains and
+        not stderr_contains and not expected and not stdout_equals and
+        not stderr_regex and not stderr_excludes and not stdout_not):
         fail("goo_expect_probe(%s) asserts nothing" % name)
     _probe(name, src, expected, exit_code, stdout_contains, stderr_contains,
-           gooflags, timeout_s, size, tags, extra_data, stderr_ignorecase)
+           gooflags, timeout_s, size, tags, extra_data, stderr_ignorecase,
+           stdout_equals, stderr_regex, stderr_excludes, exit_nonzero,
+           stdout_not)
 
-def goo_reject_probe(name, src, stderr_contains, gooflags = None,
+def goo_reject_probe(name, src, stderr_contains = None, gooflags = None,
                      timeout_s = 10, size = "small", tags = [], extra_data = [],
-                     stderr_ignorecase = False):
+                     stderr_ignorecase = False, stderr_regex = None,
+                     stderr_excludes = None, reject_only = False,
+                     reason = None):
     """A fixture the compiler must REJECT, cleanly and with a named diagnostic.
 
     Four assertions, and the fourth is why this is not just an exit-code check:
@@ -97,11 +148,30 @@ def goo_reject_probe(name, src, stderr_contains, gooflags = None,
     the compiler producing a diagnostic. Both give a non-zero exit, and only
     one of them is the language behaving correctly.
 
-    stderr_contains is mandatory. "The compile failed" is also satisfied by a
-    crash, a missing file, or a typo in the fixture name.
+    A diagnostic is mandatory: stderr_contains (one string or a list) or
+    stderr_regex. "The compile failed" is also satisfied by a crash, a missing
+    file, or a typo in the fixture name. stderr_excludes adds strings that
+    stderr must NOT contain, and does not count as naming a diagnostic.
+
+    reject_only = True is the one exception, for a recipe that itself names no
+    diagnostic. It keeps the other assertions (the compile fails with a
+    non-zero exit below 128, no binary, no verifier noise) and needs a
+    non-empty `reason` that says why no diagnostic is named. It cannot be
+    combined with a stderr_* assertion, and `reason` is refused without it.
     """
-    if not stderr_contains:
-        fail("goo_reject_probe(%s) needs stderr_contains" % name)
+    contains = _as_list(stderr_contains)
+    regex = _as_list(stderr_regex)
+    excludes = _as_list(stderr_excludes)
+    if reject_only:
+        if not reason or not reason.strip():
+            fail("goo_reject_probe(%s): reject_only needs a non-empty reason" % name)
+        if contains or regex or excludes:
+            fail("goo_reject_probe(%s): reject_only names no diagnostic, so it takes no stderr_* value" % name)
+    else:
+        if reason:
+            fail("goo_reject_probe(%s): reason is only for reject_only" % name)
+        if not contains and not regex:
+            fail("goo_reject_probe(%s) needs stderr_contains or stderr_regex" % name)
     sh_test(
         name = name,
         srcs = [_RUNNER],
@@ -111,8 +181,8 @@ def goo_reject_probe(name, src, stderr_contains, gooflags = None,
             "--src", "$(rootpath %s)" % src,
             "--timeout", str(timeout_s),
             "--reject",
-            "--stderr-contains", _shq(stderr_contains),
-        ] + (["--stderr-ignorecase"] if stderr_ignorecase else [])
+        ] + (["--reject-only", "--reason", _shq(reason)] if reject_only else [])
+          + _stderr_args(contains, regex, excludes, stderr_ignorecase)
           + (["--gooflags", gooflags] if gooflags else []),
         data = [src, _COMPILER, _ARCHIVE, "//goostd:files"] + extra_data,
         size = size,
