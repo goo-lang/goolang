@@ -10,8 +10,6 @@ obj-header-tsan
 podman-image-probe
 release-decision-teeth
 repro-build-probe
-spin-bootstrap-probe
-spin-deadlock-model-probe
 stdlib-coverage-drift
 symlink-escape-lint
 v2-bootstrap-pilot

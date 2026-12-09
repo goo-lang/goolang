@@ -6,6 +6,4 @@ script far-jacobi-probe
 script no-skip-probe
 script podman-image-probe
 script repro-build-probe
-script spin-bootstrap-probe
-script spin-deadlock-model-probe
 script warning-count-probe

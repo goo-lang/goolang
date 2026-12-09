@@ -827,8 +827,6 @@ VERIFY_ALL_DEPS := \
     escape-arm-coverage-selftest \
     obj-header-tsan \
     warning-count-probe \
-    spin-bootstrap-probe \
-    spin-deadlock-model-probe \
     stdlib-coverage-drift \
     far-transport-asan \
     far-jacobi-probe \
@@ -1656,37 +1654,10 @@ build/sim/%: tests/sim/%.c $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
 	@mkdir -p build/sim
 	$(CC) $(CFLAGS) -Itests/sim -Dmain=goo_sim_program_main $< $(BUILDDIR)/sim/sim_main.o $(SIM_RUNTIME_LIB) -lm -o $@
 
-# Vendored SPIN (task 4 of the 2026-09-02 verification tooling plan; Track
-# B's Promela gate over the runtime deadlock detector, tasks 5-7, is not yet
-# on this branch). Builds or finds a spin >= 6.5 with no network read --
-# see third_party/README.md for the pinned tarball and scripts/spin_bootstrap.sh
-# for the PATH/prior-build/build order. Self-test runs in the same
-# invocation, in the shape of the old assertion-density-probe recipe
-# (now //tests/probes:assertion_density_probe): a corrupted
-# tarball copy must exit 3 naming the file, a real build must produce a
-# working spin, and a second run against the same build dir must not
-# rebuild.
-.PHONY: spin-bootstrap-probe
-spin-bootstrap-probe:
-	@bash scripts/spin_bootstrap.sh
-	@bash scripts/spin_bootstrap.sh --self-test
-
-# The Track B Promela gate itself (tasks 5-7 of the 2026-09-02 verification
-# tooling plan): runs tests/models/deadlock_detector.pml through
-# tests/models/run_deadlock_model.sh. FIX=1 (the corrected protocol) must
-# find 0 errors in a full search at K=1 for N=2, 3 and 4; FIX=0 (as it ships
-# today) is the negative control and must fail on assert(rd), by name, not
-# merely exit non-zero. A truncated or otherwise INCONCLUSIVE run (runner
-# exit 2) is never a pass in any row -- see scripts/spin_deadlock_model_probe.sh
-# for the full account and the measured wall time. Depends on
-# spin-bootstrap-probe so the outer `make` bootstraps SPIN once before this
-# runs; the runner then finds that same build on every row it invokes
-# scripts/spin_bootstrap.sh for. Self-test runs in the same invocation, in
-# the shape of the old assertion-density-probe recipe.
-.PHONY: spin-deadlock-model-probe
-spin-deadlock-model-probe: spin-bootstrap-probe
-	@bash scripts/spin_deadlock_model_probe.sh
-	@bash scripts/spin_deadlock_model_probe.sh --self-test
+# spin-bootstrap-probe and spin-deadlock-model-probe are the Bazel targets
+# //tests/probes:spin_bootstrap_probe and :spin_deadlock_model_probe (in
+# //:verify_core). Their Make recipes are deleted. scripts/spin_bootstrap.sh
+# stays: the Bazel probe runs it, and the sim gates call it.
 
 # The corpus against an explicitly ASSERT-ENABLED (-DGOO_DEBUG) compiler.
 # Deliberately NOT in verify-core: `make debug` and `make lexer` both write
