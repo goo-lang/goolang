@@ -207,6 +207,7 @@ outoftree-selftest	self-test	//tests/probes:outoftree_selftest	tools/teeth/self-
 panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:panic_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_select_soak_probe	tools/teeth/concurrency/parallel-select-soak-probe.patch
 parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch
+parallel-timing-selftest	self-test	//tests/probes:parallel_timing_selftest	tools/teeth/self-test/parallel-timing-selftest.patch
 param-escape-test	unit test binary	//tests/unit/types:param_escape_test	tools/teeth/unit-test/param-escape-test.patch
 pkg-argcheck-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:pkg_argcheck_probe	tools/teeth/fixture-probe-generated-source/pkg-argcheck-probe.patch
 podman-image-probe	script probe	-	-
@@ -253,11 +254,11 @@ spec-conformance	whole-corpus run	//tests/probes:spec_conformance	tools/teeth/wh
 spec-conformance-selftest	self-test	//tests/probes:spec_conformance_selftest	tools/teeth/self-test/spec-conformance-selftest.patch
 spin-bootstrap-probe	model-check tooling	-	-
 spin-deadlock-model-probe	model-check probe	-	-
-spmd-bench-probe	behaviour probe (reports timing)	-	-
+spmd-bench-probe	behaviour probe (reports timing)	//tests/probes:spmd_bench_probe	tools/teeth/behaviour-probe-timing/spmd-bench-probe.patch
 spread-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:spread_reject_probe	tools/teeth/fixture-probe-generated-source/spread-reject-probe.patch
 stdlib-coverage-drift	meta-gate	-	-
 stdlib-smoke-coverage	meta-gate	//tests/probes:stdlib_smoke_coverage	tools/teeth/meta-gate/stdlib-smoke-coverage.patch
-stencil-parallel-probe	behaviour probe (reports timing)	-	-
+stencil-parallel-probe	behaviour probe (reports timing)	//tests/probes:stencil_parallel_probe	tools/teeth/behaviour-probe-timing/stencil-parallel-probe.patch
 stencil-race-runbook-probe	doc/runbook probe	-	-
 strindex-probe	fixture probe (golden)	//tests/probes:strindex_probe	tools/teeth/fixture-probe-golden/strindex-probe.patch
 strindex-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:strindex_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh

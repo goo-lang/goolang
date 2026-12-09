@@ -1,0 +1,11 @@
+--- a/scripts/parallel_timing_probe.sh
++++ b/scripts/parallel_timing_probe.sh
+@@ -102,7 +102,7 @@
+     }
+     run() {  # run [VAR=VALUE ...]
+         env -u SPMD_BENCH_ASSERT_SPEEDUP -u LANES_BENCH_ASSERT_SPEEDUP "$@" \
+-            COMPILER="$SW/goo" "$0" "$G" "$SRC_8LANE" "$SRC_SERIAL" >"$SW/out.log" 2>&1
++            COMPILER="$SW/goo" "$0" "$G" "$SRC_8LANE" "$SRC_SERIAL" >"$SW/out.log" 2>&1; true
+     }
+     expect_red() {  # expect_red WHAT [VAR=VALUE ...]
+         what="$1"; shift

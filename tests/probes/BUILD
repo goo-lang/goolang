@@ -4306,3 +4306,80 @@ goo_script_probe(
     ],
     size = "small",
 )
+
+# Makefile recipes `spmd-bench-probe` and `stencil-parallel-probe` (Makefile:1034
+# and Makefile:1232 at base 7568f031, now deleted). Two timing probes. Each one
+# compiles a program that does CPU-bound work in 8 goroutines, and a serial
+# program that does the identical work, runs both, and diffs the output. Timing
+# is only REPORTED. The recipes asserted: each compile exits 0, each run exits
+# 0, and the outputs are identical. scripts/parallel_timing_probe.sh keeps all
+# three, keeps the report lines and the opt-in speedup gate
+# (SPMD_BENCH_ASSERT_SPEEDUP, LANES_BENCH_ASSERT_SPEEDUP), and adds one
+# stricter check (the output is not empty). The sources were printf text in the
+# recipes, and are now tests/probes/fixtures/<gate>/.
+# The 8-lane program runs 8 busy threads, so each target takes 8 CPUs from
+# Bazel (cpu:8). Measured 2026-12-09, 3 plain runs and 3 runs under a
+# `stress-ng --cpu 32` load, in four configs: the slowest run that passed took
+# 8.6s, so `small` (60s) holds it with a margin over 2x, and cpu:8 is enough
+# (exclusive is not needed). Sanitizer tags, and the cause of each:
+#   spmd_bench_probe: noasan. The asan-built compiler crashes at
+#     src/codegen/monomorphize.c:827 (comptime_instantiate) on `burn`, a
+#     comptime function. The same crash is the _ASAN_COMPILER case in
+#     examples/BUILD. ubsan and tsan pass (4.2s to 6.2s).
+#   stencil_parallel_probe: nosan. `import "lanes"` links the NNG objects of
+#     the sanitized runtime archive, and the host gcc link has no sanitizer
+#     runtime ("undefined reference to __asan_*"). The same link cause as the
+#     `link` case in examples/BUILD. It fails in 0.2s to 1.0s in all three.
+goo_script_probe(
+    name = "spmd_bench_probe",
+    script = "//:scripts/parallel_timing_probe.sh",
+    size = "small",
+    tags = ["cpu:8", "noasan"],
+    args = [
+        "spmd-bench-probe",
+        "$(rootpath //tests/probes/fixtures:spmd-bench-probe/spmd_bench_8lane.goo)",
+        "$(rootpath //tests/probes/fixtures:spmd-bench-probe/spmd_bench_serial.goo)",
+    ],
+    data = [
+        "//goostd:files",
+        "//tests/probes/fixtures:spmd-bench-probe/spmd_bench_8lane.goo",
+        "//tests/probes/fixtures:spmd-bench-probe/spmd_bench_serial.goo",
+    ],
+)
+
+goo_script_probe(
+    name = "stencil_parallel_probe",
+    script = "//:scripts/parallel_timing_probe.sh",
+    size = "small",
+    tags = ["cpu:8", "nosan"],
+    args = [
+        "stencil-parallel-probe",
+        "$(rootpath //tests/probes/fixtures:stencil-parallel-probe/stencil_parallel_8lane.goo)",
+        "$(rootpath //tests/probes/fixtures:stencil-parallel-probe/stencil_parallel_serial.goo)",
+    ],
+    data = [
+        "//goostd:files",
+        "//tests/probes/fixtures:stencil-parallel-probe/stencil_parallel_8lane.goo",
+        "//tests/probes/fixtures:stencil-parallel-probe/stencil_parallel_serial.goo",
+    ],
+)
+
+# The --self-test arm of scripts/parallel_timing_probe.sh. It runs for both gate
+# names (the name picks the opt-in variable). Stub compilers write programs
+# that run for milliseconds: a control stays green, and seven stubs that each
+# break one check turn the script red. The sources are read but never compiled.
+goo_script_probe(
+    name = "parallel_timing_selftest",
+    script = "//:scripts/parallel_timing_probe.sh",
+    size = "small",
+    args = [
+        "--self-test",
+        "$(rootpath //tests/probes/fixtures:spmd-bench-probe/spmd_bench_8lane.goo)",
+        "$(rootpath //tests/probes/fixtures:spmd-bench-probe/spmd_bench_serial.goo)",
+    ],
+    data = [
+        "//goostd:files",
+        "//tests/probes/fixtures:spmd-bench-probe/spmd_bench_8lane.goo",
+        "//tests/probes/fixtures:spmd-bench-probe/spmd_bench_serial.goo",
+    ],
+)
