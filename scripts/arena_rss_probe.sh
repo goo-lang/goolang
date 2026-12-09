@@ -16,7 +16,7 @@
 #                                36.3MB without. Verified RED: with the alloc
 #                                site not threaded through to codegen the arena
 #                                build measures 35.9MB and the ratio is 1.00.
-# Run from repo root after `make` + the runtime archive are built.
+# Run as //tests/probes:arena_rss_probe (bazel test), which builds the compiler and the runtime archive.
 
 set -u
 
