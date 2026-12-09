@@ -1902,7 +1902,7 @@ iface-parse-probe: $(COMPILER) $(RUNTIME_LIB)
 # Function generics Task 4: generic-declaration invariants. An un-inferable
 # type param (never appears in a parameter type) is rejected; a non-interface
 # type constraint is rejected (Tier B: interface bounds incl. named
-# interfaces are legal — see generics-bound-reject-probe for the
+# interfaces are legal — see //tests/probes:generics_bound_reject_probe for the
 # interface-vs-non-interface boundary); arithmetic on an opaque type param is
 # rejected. No invalid IR may escape in any case.
 generics-reject-probe: $(COMPILER) $(RUNTIME_LIB)
