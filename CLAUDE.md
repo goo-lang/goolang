@@ -411,7 +411,7 @@ THE 2026-08-02 CONTROL ABOVE IS STALE. Its 88,003 blocks are not what main
 measures today: the fresh build of 939f2ffa and the checkout binary agree
 on 102,003, so the binary is not the cause. The 6,000 blocks between main and
 this branch with release OFF are the replaced arrays, which only the ARC
-release frees now. `arc-daemon-blocks-probe` gates the ARC-on block count
+release frees now. `//tests/probes:arc_daemon_blocks_probe` gates the ARC-on block count
 (budget 4,043, the measured 4,003 + 1%).
 
 **Quote bytes, or re-measure all builds together.** A control drifted 5.6%

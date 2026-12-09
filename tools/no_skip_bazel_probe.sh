@@ -21,6 +21,10 @@
 # TOOL PER TARGET. A target is "label" (the tool is valgrind) or "label@tool"
 # (the tool is the name after the "@"). archive_determinism_probe is
 # "...@ar": it came from scripts/no_skip_probe.sh, whose row removed `ar`.
+# arena_rss_probe is "...@time". Its script reads /usr/bin/time by an absolute
+# path (GOO_TIME_BIN), which no PATH change can hide, so the defect run also
+# sets --test_env=GOO_TIME_BIN=/nonexistent/time (defect_flags below). The row
+# of scripts/no_skip_probe.sh did the same with the environment of its command.
 #
 # Usage: tools/no_skip_bazel_probe.sh [--self-test]
 # Environment:
@@ -40,8 +44,8 @@ DEFAULT_TARGETS="//tests/probes:arc_uaf_selftest //tests/probes:ast_free_leak_se
  //tests/probes:arc_map_key_local_probe //tests/probes:arc_multi_assign_probe
  //tests/probes:arc_reassign_probe //tests/probes:arc_release_probe
  //tests/probes:arc_uaf_probe //tests/probes:arena_valgrind_probe
- //tests/probes:ast_free_leak_probe
- //tests/probes:archive_determinism_probe@ar"
+ //tests/probes:ast_free_leak_probe //tests/probes:arc_daemon_blocks_probe
+ //tests/probes:archive_determinism_probe@ar //tests/probes:arena_rss_probe@time"
 
 # build_path DIR OMIT: symlink every tool of TOOL_DIRS into DIR, except OMIT
 # (and its companions, valgrind-listener and so on). The match is OMIT or
@@ -57,6 +61,14 @@ build_path() {
             [ -e "$dir/$n" ] || ln -s "$f" "$dir/$n"
         done
     done
+}
+
+# defect_flags TOOL: extra bazel flags for the defect run of a target whose
+# script names its tool by an absolute path, so that the PATH cannot remove it.
+defect_flags() {
+    case "$1" in
+        time) echo "--test_env=GOO_TIME_BIN=/nonexistent/time" ;;
+    esac
 }
 
 # check_targets BAZEL WORKDIR TARGETS...: run control and defect for each.
@@ -94,7 +106,7 @@ check_targets() {
         fi
         # shellcheck disable=SC2086
         out="$("$bazel" test --nocache_test_results --test_output=all \
-            --test_env=PATH="$work/without" ${BAZEL_EXTRA:-} "$t" 2>&1 </dev/null)"
+            --test_env=PATH="$work/without" $(defect_flags "$TOOL") ${BAZEL_EXTRA:-} "$t" 2>&1 </dev/null)"
         rc=$?
         if [ "$rc" -eq 0 ]; then
             echo "  $t: FAIL (exit 0 without $TOOL: the target skips instead of failing)"
@@ -129,8 +141,8 @@ self_test() {
     # valgrind. The stub reads the PATH directory from the --test_env flag.
     cat >"$S/bazel" <<'STUB'
 #!/bin/bash
-p=""; for a in "$@"; do case "$a" in --test_env=PATH=*) p="${a#--test_env=PATH=}" ;; esac; done
-if [ -e "$p/valgrind" ] && [ -e "$p/ar" ]; then
+p=""; tb=""; for a in "$@"; do case "$a" in --test_env=PATH=*) p="${a#--test_env=PATH=}" ;; --test_env=GOO_TIME_BIN=*) tb=1 ;; esac; done
+if [ -e "$p/valgrind" ] && [ -e "$p/ar" ] && [ -z "$tb" ]; then
     [ "$MODE" = control-red ] && { echo "FAIL (the control broke)"; exit 3; }
     exit 0
 fi
@@ -160,7 +172,7 @@ STUB
 
     # Fake tool directory: the self-test must not read machine state.
     mkdir -p "$S/fakebin"
-    for t in env bash valgrind valgrind-listener ar arch; do
+    for t in env bash valgrind valgrind-listener ar arch time; do
         printf '#!/bin/sh\n' >"$S/fakebin/$t"; chmod +x "$S/fakebin/$t"
     done
     TOOL_DIRS="$S/fakebin"
@@ -171,6 +183,8 @@ STUB
     run_case "a control that is red -> FAIL" 1 control-red 'control with valgrind on the PATH exited 3'
     run_case "a target with an @ar suffix is tested without ar -> PASS" 0 good '//t:a: ok \(control green, exit 3 without ar\)' '//t:a@ar'
     run_case "an @ar target that skips -> FAIL" 1 skips 'exit 0 without ar' '//t:a@ar'
+    run_case "a target with an @time suffix gets GOO_TIME_BIN in the defect run -> PASS" 0 good '//t:a: ok \(control green, exit 3 without time\)' '//t:a@time'
+    run_case "an @time target that skips -> FAIL" 1 skips 'exit 0 without time' '//t:a@time'
     run_case "an empty target list -> exit 2" 2 good 'target list is empty' ' '
 
     # The scrub must remove the tool and its companions, and keep the others.
