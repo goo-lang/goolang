@@ -1,0 +1,12 @@
+diff --git a/scripts/program_dump_probe.sh b/scripts/program_dump_probe.sh
+index 699cabbd..46433260 100755
+--- a/scripts/program_dump_probe.sh
++++ b/scripts/program_dump_probe.sh
+@@ -71,6 +71,7 @@ dump_one() {
+     local flag=$1 path=$2 rel=$3 tmp=$4 rc
+     local a="$tmp/a.json" b="$tmp/b.json"
+     VERDICT=fail MSG="" DETAIL=""
++    if [ "$rel" = examples/addr_struct_lit_probe.goo ]; then MSG="RED CONTROL of program-dump-probe (tools/teeth/whole-corpus-run)"; return; fi
+     $LIMIT "$GOO" "$flag" -o /dev/null "$path" > "$a" 2> "$tmp/err"
+     rc=$?
+     if [ "$rc" -ge 128 ]; then

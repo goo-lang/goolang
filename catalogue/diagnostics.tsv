@@ -171,7 +171,8 @@ b9402d7d	expression_helpers.c	Logical operation requires boolean operands
 4808b903	expression_helpers.c	cannot assign to a non-addressable expression
 09ce6d09	expression_helpers.c	invalid operation: %s %s %s (%s can only be compared to nil)
 186fdb71	expression_helpers.c	invalid operation: %s %s %s (nullable payload type %s does not support equality)
-53388339	expression_helpers.c	invalid operation: %s %s %s (struct is not comparable: has a slice/map/func/interface field)
+b9b6e712	expression_helpers.c	invalid operation: %s %s %s (struct containing %s cannot be compared)
+908e2840	expression_helpers.c	invalid operation: %s %s %s (struct containing an interface field is not supported yet: comparing it needs a run-time dynamic compare)
 0f4884e7	expression_helpers.c	operator %% not defined on %s
 c96ff42e	expression_helpers.c	operator %s not defined on nullable type %s
 95d4666f	expression_helpers.c	used as value

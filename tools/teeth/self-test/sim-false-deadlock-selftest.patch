@@ -1,0 +1,11 @@
+--- a/scripts/sim_probe.sh
++++ b/scripts/sim_probe.sh
+@@ -453,7 +453,7 @@
+     mkdir -p "$W/inv_trace"
+     run_seeds build/sim/sim_invariant_test 1 4 "$W/inv_trace" >"$W/inv.log"
+     print_counts
+-    if [ "${COUNTS[invariant]:-0}" -ne 4 ]; then
++    if [ "${COUNTS[invariant]:-0}" -ne 5 ]; then
+         echo "  INVARIANT CASE DID NOT READ invariant on every seed:"
+         sed 's/^/    /' "$W/inv.log"
+         rc=1

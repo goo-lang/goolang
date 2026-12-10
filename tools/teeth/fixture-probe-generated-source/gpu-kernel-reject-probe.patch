@@ -1,0 +1,12 @@
+diff --git a/src/lexer/token.c b/src/lexer/token.c
+index 06de3481..267d57a0 100644
+--- a/src/lexer/token.c
++++ b/src/lexer/token.c
+@@ -179,6 +179,7 @@ static const KeywordEntry keywords[] = {
+     {"false", TOKEN_FALSE},
+     {"for", TOKEN_FOR},
+     {"func", TOKEN_FUNC},
++    {"gpu_kernel", TOKEN_FUNC}, // CONTROL (gpu-kernel-reject-probe): half-revive GPU syntax
+     {"go", TOKEN_GO},
+     {"goto", TOKEN_GOTO},
+     {"if", TOKEN_IF},

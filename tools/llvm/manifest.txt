@@ -1,0 +1,60 @@
+# The files that the trimmed LLVM archive keeps, relative to the archive root
+# LLVM-23.1.5-Linux-X64/. The audit that chose them is in
+# .superpowers/sdd/2026-12-01-llvm-trim/audit-report.md (45 entries, every
+# entry has its evidence there).
+#
+# A CHANGE HERE CHANGES THE ARCHIVE sha256. After an edit, re-make the archive
+# (tools/llvm/README.md), update tools/llvm/expected.sha256, publish a new
+# release asset (a new goo<N> suffix), and change the pin in MODULE.bazel.
+#
+# Rules:
+#   * One entry on each line. Blank lines and lines that start with # are skipped.
+#   * `*` matches inside one path part. `**` matches across parts.
+#   * An entry that ends in `/` keeps that directory EMPTY (include/c++/).
+#   * A symlink is kept as a symlink, and its target must be an entry too.
+#   * An entry that matches nothing in the upstream archive is an error.
+bin/clang
+bin/clang++
+bin/clang-23
+bin/clang-cpp
+bin/clang-format
+bin/clang-tidy
+bin/clangd
+bin/clang-apply-replacements
+bin/git-clang-format
+bin/lld
+bin/ld.lld
+bin/ld64.lld
+bin/llvm-ar
+bin/llvm-ranlib
+bin/llvm-as
+bin/llvm-config
+bin/llvm-cov
+bin/llvm-dwp
+bin/llvm-install-name-tool
+bin/llvm-nm
+bin/llvm-objcopy
+bin/llvm-objdump
+bin/llvm-profdata
+bin/llvm-readelf
+bin/llvm-readobj
+bin/llvm-strip
+bin/llvm-symbolizer
+include/llvm-c/**
+include/llvm/Config/*
+include/llvm/CGData/CodeGenData.inc
+include/c++/
+lib/clang/23/include/**
+lib/clang/23/share/**
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.asan.a*
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.asan_static.a
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.asan_cxx.a*
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.asan-preinit.a
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.tsan.a*
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.tsan_cxx.a*
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.ubsan_standalone.a*
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.ubsan_standalone_cxx.a*
+lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.builtins.a
+lib/clang/23/lib/x86_64-unknown-linux-gnu/clang_rt.crtbegin.o
+lib/clang/23/lib/x86_64-unknown-linux-gnu/clang_rt.crtend.o
+lib/libLLVM*.a

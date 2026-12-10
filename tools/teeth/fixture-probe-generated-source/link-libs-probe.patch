@@ -1,0 +1,14 @@
+diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
+index 2b6692cb..b540e5b8 100644
+--- a/src/codegen/codegen.c
++++ b/src/codegen/codegen.c
+@@ -2040,7 +2040,8 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
+     // ordering the -lm/-lpthread comment below documents (newer binutils
+     // enforces it).
+     int lib_alloc_failed = 0;
+-    for (size_t i = 0; i < codegen->link_lib_count; i++) {
++    // CONTROL (link-libs-probe): drop every -l flag before the link line.
++    for (size_t i = 0; i < 0; i++) {
+         size_t need = strlen("-l") + strlen(codegen->link_libs[i]) + 1;
+         lib_flags[i] = malloc(need);
+         if (!lib_flags[i]) { lib_alloc_failed = 1; break; }

@@ -1,0 +1,14 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..5f51e9ae 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -4080,7 +4080,8 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
+             int ok = slice_or_string_assignable(src_t, dst_t);
+             if (!ok) {
+                 type_error(checker, expr->pos,
+-                           "copy: cannot copy %s into %s", type_to_string(src_t), type_to_string(dst_t));
++                           /* RED CONTROL of copy-reject-probe: the diagnostic text changes. */
++                           "copy: cannot copy %s to %s", type_to_string(src_t), type_to_string(dst_t));
+                 return NULL;
+             }
+             expr->node_type = checker->builtin_types[TYPE_INT64]; // Go: copy -> int (64-bit)

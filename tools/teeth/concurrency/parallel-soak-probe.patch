@@ -1,0 +1,12 @@
+diff --git a/src/runtime/channels.c b/src/runtime/channels.c
+index 4c6a2e33..bae36019 100644
+--- a/src/runtime/channels.c
++++ b/src/runtime/channels.c
+@@ -476,6 +476,7 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
+         // Copy data from buffer
+         void* src = (char*)ch->buffer + (ch->head * ch->elem_size);
+         memcpy(data, src, ch->elem_size);
++        memset(data, 0, ch->elem_size);   // CONTROL: the received value is lost
+         
+         ch->head = (ch->head + 1) % ch->capacity;
+         ch->length--;

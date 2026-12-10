@@ -1,0 +1,13 @@
+after init+tag
+after bare
+after tag only
+tag evaluated 7
+after tag call
+tag evaluated 8
+after init+tag call
+after type switch
+tag evaluated 1
+after init only
+default only
+one case
+done

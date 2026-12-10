@@ -33,7 +33,15 @@
 set -u
 
 PROBE="probe-teeth-probe"
-ROOT="${PROBE_TEETH_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+# Under Bazel $0 is a launcher in tests/probes/, so the directory of $0 is not the
+# tree: the runfiles root is. (A scan of the wrong directory found 0 scripts and
+# passed.)
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	DEFAULT_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	DEFAULT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
+ROOT="${PROBE_TEETH_ROOT:-$DEFAULT_ROOT}"
 BASELINE="${PROBE_TEETH_BASELINE:-$ROOT/scripts/probe-teeth-baseline.txt}"
 fails=0
 bad() { echo "  FAIL: $*"; fails=$((fails+1)); }
@@ -151,6 +159,11 @@ while IFS= read -r name; do
 	case "$name" in ''|\#*) continue ;; esac
 	[ -f "$ROOT/scripts/$name" ] || bad "baseline names $name, which is not in scripts/"
 done < "$BASELINE"
+
+# A scan that saw no script is a broken instrument, not a clean tree.
+if [ $((toothed + grandfathered)) -eq 0 ]; then
+	bad "the scan of $ROOT/scripts found no script: a wrong root passes silently"
+fi
 
 if [ "$fails" -ne 0 ]; then
 	echo "$PROBE: FAIL ($fails problem(s))"

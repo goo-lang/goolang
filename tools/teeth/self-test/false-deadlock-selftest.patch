@@ -1,0 +1,11 @@
+--- a/scripts/false_deadlock_probe.sh
++++ b/scripts/false_deadlock_probe.sh
+@@ -97,7 +97,7 @@
+         sed 's/^/      /' "$WORK/run.err"
+         return 1
+     fi
+-    if ! grep -q "^false-deadlock-probe OK" "$WORK/run.out"; then
++    if ! grep -q "^false-deadlock-probe OKX" "$WORK/run.out"; then
+         echo "    $label: exit 0 without the OK line"
+         sed 's/^/      /' "$WORK/run.out"
+         return 1

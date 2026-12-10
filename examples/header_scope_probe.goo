@@ -1,0 +1,98 @@
+package main
+
+import "fmt"
+
+func forThree() {
+	for f := 0; f < 1; f++ {
+	}
+	f := func() map[string]int { return map[string]int{"a": 1, "b": 2} }
+	fmt.Println(len(f()))
+}
+
+func forRange() {
+	for f := range []int{7} {
+		_ = f
+	}
+	f := func() map[string]int { return map[string]int{"a": 1, "b": 2} }
+	fmt.Println(len(f()))
+}
+
+func forRangeKV() {
+	s := []int{7}
+	for f, g := range s {
+		_ = f
+		_ = g
+	}
+	f := func() map[string]int { return map[string]int{"a": 1, "b": 2} }
+	fmt.Println(len(f()))
+}
+
+func switchInit() {
+	switch f := 0; f {
+	case 0:
+	}
+	f := func() map[string]int { return map[string]int{"a": 1, "b": 2} }
+	fmt.Println(len(f()))
+}
+
+func typeSwitch() {
+	var x interface{} = 1
+	switch f := x.(type) {
+	case int:
+		_ = f
+	}
+	f := func() map[string]int { return map[string]int{"a": 1, "b": 2} }
+	fmt.Println(len(f()))
+}
+
+func typeSwitchInit() {
+	var x interface{} = 1
+	switch f := 0; v := x.(type) {
+	case int:
+		_ = v
+		_ = f
+	}
+	f := func() map[string]int { return map[string]int{"a": 1, "b": 2} }
+	fmt.Println(len(f()))
+}
+
+func selectCase() {
+	c := make(chan int, 1)
+	c <- 5
+	select {
+	case f := <-c:
+		_ = f
+	}
+	f := func() map[string]int { return map[string]int{"a": 1, "b": 2} }
+	fmt.Println(len(f()))
+}
+
+func sameType() {
+	for f := func() int { return 1 }; f() < 0; {
+	}
+	f := func() int { return 2 }
+	fmt.Println(f())
+}
+
+func bodyUse() {
+	total := 0
+	for f := func() int { return 3 }; total < 9; total += f() {
+	}
+	fmt.Println(total)
+	switch g := func() int { return 4 }; g() {
+	case 4:
+		fmt.Println(g())
+	}
+}
+
+func main() {
+	forThree()
+	forRange()
+	forRangeKV()
+	switchInit()
+	typeSwitch()
+	typeSwitchInit()
+	selectCase()
+	sameType()
+	bodyUse()
+}

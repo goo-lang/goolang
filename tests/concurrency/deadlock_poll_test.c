@@ -5,7 +5,7 @@
 // goo_scheduler_wait's poll loop, its `all_asleep` conjunction, or its
 // GOO_DEADLOCK_POLL_STREAK threshold:
 //
-//   - deadlock-probe (examples/deadlock_probe.goo) blocks MAIN on an empty
+//   - //tests/probes:deadlock_probe (examples/deadlock_probe.goo) blocks MAIN on an empty
 //     channel with no goroutine alive, so it aborts inside
 //     goo_sched_block_begin's main-thread branch. The poll loop never runs.
 //   - false-deadlock-probe requires the absence of an abort, so it proves the

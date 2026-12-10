@@ -1,0 +1,36 @@
+diff --git a/src/codegen/expression_codegen.c b/src/codegen/expression_codegen.c
+index 3129703a..809203ee 100644
+--- a/src/codegen/expression_codegen.c
++++ b/src/codegen/expression_codegen.c
+@@ -731,6 +731,13 @@ ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* chec
+             }
+             return value_info_new(ident->name, func_val, func_type);
+         }
++        /* RED CONTROL of blank-read-reject-probe: a read of the blank `_`
++         * (accepted by the checker in this build) yields the int64 zero. */
++        if (strcmp(ident->name, "_") == 0) {
++            return value_info_new(ident->name,
++                                  LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 0, 0),
++                                  type_checker_get_builtin(checker, TYPE_INT64));
++        }
+         codegen_error(codegen, expr->pos, "Undefined identifier '%s'", ident->name);
+         return NULL;
+     }
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..5cf6b381 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -1167,6 +1167,13 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
+     }
+ 
+     if (!var) {
++        /* RED CONTROL of blank-read-reject-probe: reading the blank `_` as a
++         * value gets a type instead of the "Undefined variable" error. */
++        if (strcmp(ident->name, "_") == 0) {
++            Type* blank_t = type_checker_get_builtin(checker, TYPE_INT64);
++            expr->node_type = blank_t;
++            return blank_t;
++        }
+         type_error(checker, expr->pos, "Undefined variable '%s'", ident->name);
+         return NULL;
+     }

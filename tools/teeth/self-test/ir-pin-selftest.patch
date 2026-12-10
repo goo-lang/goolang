@@ -1,0 +1,11 @@
+--- a/scripts/ir_pin_probe.sh
++++ b/scripts/ir_pin_probe.sh
+@@ -419,7 +419,7 @@
+             lanes-kernel-ir-pin)             echo lanes_stencilstep_r2_probe.goo > "$SW/want_src"; echo " --emit-llvm -O2" > "$SW/want_flags" ;;
+         esac
+     }
+-    run() { COMPILER="$SW/goo" "$0" "$G" >"$SW/out.log" 2>&1; }
++    run() { COMPILER="$SW/goo" "$0" "$G" >"$SW/out.log" 2>&1; true; }
+     # expect_red WHAT MESSAGE: the run is red AND its log names MESSAGE, so a
+     # mutation cannot turn red through a check it does not aim at.
+     expect_red() {

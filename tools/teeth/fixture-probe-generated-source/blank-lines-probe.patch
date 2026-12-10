@@ -1,0 +1,22 @@
+diff --git a/src/lexer/lexer.c b/src/lexer/lexer.c
+index 5cbaf653..d6fb0501 100644
+--- a/src/lexer/lexer.c
++++ b/src/lexer/lexer.c
+@@ -432,6 +432,17 @@ Token* lexer_next_token(Lexer* lexer) {
+                 lexer->prev_token_type = TOKEN_SEMICOLON;
+                 return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
+             }
++            /* RED CONTROL of blank-lines-probe: a run of blank lines recurses once
++             * per line again (the P0-3 regression). The volatile store after the
++             * call keeps it from being a tail call at -O2. A newline that is not
++             * followed by another newline still iterates, so a comment run is
++             * not affected. */
++            if (lexer->ch == '\n') {
++                static volatile unsigned long red_blank_depth;
++                Token* red_tok = lexer_next_token(lexer);
++                red_blank_depth++;
++                return red_tok;
++            }
+             continue; // otherwise just get the next token (was: tail recursion)
+             
+         // Single character tokens

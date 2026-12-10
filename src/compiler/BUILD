@@ -1,11 +1,26 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//tools:defs.bzl", "goo_cc_library")
+load(":version.bzl", "GOO_VERSION", "goo_version_flag")
+
+# The Makefile reads GOO_VERSION from this file (Makefile GOO_VERSION_FILE), so
+# compile-commands-current-probe takes it as data.
+exports_files(["version.bzl"])
+
+# Bourne-shell tokenised: the single quotes keep the double quotes, so the
+# compiler sees -DGOO_VERSION="0.1.0", the same token as Make's.
+GOO_VERSION_DEFINES = ["GOO_VERSION='\"$(GOO_VERSION)\"'"]
 
 # Makefile:99 COMPILER_SRCS, split by whether it touches LLVM.
 # test_discovery.c does not, so it stays its own library.
+#
+# It takes the version define too, though it does not read it: Make compiles
+# all three COMPILER_SRCS on one link line with -DGOO_VERSION, and the flags
+# of every file must match (tools/flag_parity.sh).
 goo_cc_library(
     name = "test_discovery",
     srcs = ["test_discovery.c"],
+    local_defines = GOO_VERSION_DEFINES,
+    toolchains = [":version"],
     visibility = ["//visibility:private"],
     deps = [
         "//include:diagnostic_h",
@@ -15,14 +30,19 @@ goo_cc_library(
     ],
 )
 
-# NO -DGOO_VERSION here, deliberately. The Makefile sets it target-specifically
-# with `GOO_VERSION ?= 0.1.0`, and goo.c:30-32 carries an #ifndef fallback to
-# exactly that same string -- so omitting the define produces an identical
-# binary and avoids a fragile nested-quoting copt. If a release ever sets
-# GOO_VERSION to something else, this target needs a `defines` entry to match;
-# the IR comparison is unaffected either way, because the version does not
-# appear in emitted IR.
-#
+# THE VERSION. version.bzl holds the one GOO_VERSION literal. The build
+# setting below takes it as its default, and the goo binary reads it as the
+# make variable $(GOO_VERSION) through `toolchains`. The Makefile reads the
+# same literal and passes --//src/compiler:version=$(GOO_VERSION), so
+# `make GOO_VERSION=x lexer` stamps x and a plain `bazel build` stamps the
+# default. The define is spelled exactly as Make spells it, so
+# tools/flag_parity.sh needs no allowlist entry for it.
+goo_version_flag(
+    name = "version",
+    build_setting_default = GOO_VERSION,
+    visibility = ["//visibility:public"],
+)
+
 # copts are spelled out rather than using goo_cc_library because that macro
 # only wraps cc_library and cc_test.
 cc_binary(
@@ -41,6 +61,8 @@ cc_binary(
         "-Iinclude",
         "-D_GNU_SOURCE",
     ],
+    local_defines = GOO_VERSION_DEFINES,
+    toolchains = [":version"],
     visibility = ["//visibility:public"],
     deps = [
         ":test_discovery",

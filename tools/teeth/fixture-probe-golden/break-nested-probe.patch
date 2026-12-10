@@ -1,0 +1,10 @@
+diff --git a/examples/break_nested.expected.txt b/examples/break_nested.expected.txt
+index ec9cf517..8aab8b95 100644
+--- a/examples/break_nested.expected.txt
++++ b/examples/break_nested.expected.txt
+@@ -1,4 +1,4 @@
+-0
++X
+ 1
+ 0
+ 0

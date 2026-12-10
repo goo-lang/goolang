@@ -1,0 +1,16 @@
+diff --git a/src/codegen/function_codegen.c b/src/codegen/function_codegen.c
+index 926fb667..d0ac645f 100644
+--- a/src/codegen/function_codegen.c
++++ b/src/codegen/function_codegen.c
+@@ -1687,7 +1687,10 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
+     // declared but never called from codegen.)
+     if (is_entry_main) {
+         LLVMValueRef global_init_fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
+-        if (global_init_fn) {
++        /* RED CONTROL of globalcall-init-probe: main no longer calls
++         * goo.global_init, so a deferred global initializer never runs and
++         * `var g = append(...)` stays empty. */
++        if (0 && global_init_fn) {
+             LLVMTypeRef void_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
+             LLVMBuildCall2(codegen->builder, void_ty, global_init_fn, NULL, 0, "");
+         }

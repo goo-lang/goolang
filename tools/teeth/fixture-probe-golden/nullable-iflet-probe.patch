@@ -1,0 +1,8 @@
+diff --git a/examples/nullable_iflet_probe.expected.txt b/examples/nullable_iflet_probe.expected.txt
+index 6b2c21d7..506491f4 100644
+--- a/examples/nullable_iflet_probe.expected.txt
++++ b/examples/nullable_iflet_probe.expected.txt
+@@ -1,2 +1,2 @@
+-42
++X2
+ PASS: nil took else

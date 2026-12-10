@@ -1,0 +1,8 @@
+# The UPSTREAM LLVM archive that repack.sh trims (tools/llvm/README.md).
+# MODULE.bazel pins the trimmed release asset, not this file. repack.sh and
+# .github/workflows/llvm-repack.yml read the upstream pin from here.
+# `repack.sh --check-pins` checks that the pins agree.
+url=https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/LLVM-23.1.5-Linux-X64.tar.xz
+sha256=f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8fc78a
+strip_prefix=LLVM-23.1.5-Linux-X64
+version=23.1.5

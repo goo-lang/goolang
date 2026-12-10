@@ -1,0 +1,13 @@
+diff --git a/tools/run_probe.sh b/tools/run_probe.sh
+index 1deb61ae..17fb0aa4 100755
+--- a/tools/run_probe.sh
++++ b/tools/run_probe.sh
+@@ -292,7 +292,7 @@ if [ -n "$EXPECTED" ] && [ "$(cat "$work/stdout")" != "$(cat "$EXPECTED")" ]; th
+ fi
+ if [ "$EXIT_NONZERO" -eq 1 ]; then
+     # 124 was refused above. 128 or more is a signal (R61(a)), never a verdict.
+-    if [ "$rc" -eq 0 ] || [ "$rc" -ge 128 ]; then
++    if [ "$rc" -eq 0 ] || [ "$rc" -ge 129 ]; then
+         echo "run_probe: FAIL $base (exit code: got $rc, want non-zero and below 128)"
+         head -10 "$work/stderr"
+         exit 1

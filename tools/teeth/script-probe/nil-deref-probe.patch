@@ -1,0 +1,13 @@
+diff --git a/scripts/nil_deref_probe.sh b/scripts/nil_deref_probe.sh
+index f206370d..ffeb086b 100755
+--- a/scripts/nil_deref_probe.sh
++++ b/scripts/nil_deref_probe.sh
+@@ -73,7 +73,7 @@ check_nilpanic_stdout() {
+ check_nilpanic star_read 'package main
+ import "fmt"
+ func main() {
+-	var p *int
++	p := new(int)
+ 	fmt.Println(*p)
+ }
+ '

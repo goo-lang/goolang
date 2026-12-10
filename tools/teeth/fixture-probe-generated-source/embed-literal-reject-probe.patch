@@ -1,0 +1,36 @@
+diff --git a/src/codegen/composite_codegen.c b/src/codegen/composite_codegen.c
+index d063139e..e36f3711 100644
+--- a/src/codegen/composite_codegen.c
++++ b/src/codegen/composite_codegen.c
+@@ -1051,9 +1051,10 @@ static LLVMValueRef codegen_build_struct_value(CodeGenerator* codegen, TypeCheck
+                     strcmp(fields[field_index].name, lit->field_names[i]) == 0) break;
+             }
+             if (field_index == decl_count) {
+-                codegen_error(codegen, v->pos, "Field '%s' not found in struct '%s'",
+-                              lit->field_names[i], lit->type_name);
+-                return NULL;
++                /* RED CONTROL of embed-literal-reject-probe: a key that is no
++                 * declared field (a promoted name that the checker let through)
++                 * is skipped, not refused. */
++                continue;
+             }
+         }
+ 
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..738458b5 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -996,6 +996,13 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
+                     break;
+                 }
+             }
++            /* RED CONTROL of embed-literal-reject-probe: a promoted field name is
++             * accepted as a literal key (its value is only type-checked).
++             * Go allows only the embedded type's own name. */
++            if (!field && embedding_resolve(checker, struct_type, name).kind == EMBED_FIELD) {
++                if (!type_check_expression(checker, v)) return NULL;
++                continue;
++            }
+             if (!field) {
+                 type_error(checker, v->pos, "Struct '%s' has no field '%s'",
+                            lit->type_name, name);

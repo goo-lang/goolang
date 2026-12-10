@@ -1,0 +1,19 @@
+diff --git a/src/package/import_resolver.c b/src/package/import_resolver.c
+index ac916064..09784ba5 100644
+--- a/src/package/import_resolver.c
++++ b/src/package/import_resolver.c
+@@ -293,6 +293,14 @@ int resolve_import(const char* import_path, const char* source_dir, PackageSourc
+     // entry via its own last-path-segment derivation (e.g.
+     // strrchr("unicode/utf8", '/') -> "utf8"), so no separate normalization
+     // is needed there.
++    /* RED CONTROL of reldir-import-probe: the main file's own directory is
++     * tried BEFORE GOOROOT, so a local directory shadows a stdlib package of
++     * the same name (the shadow case prints 63, not 42). */
++    if (source_dir) {
++        char early_local_dir[4096];
++        snprintf(early_local_dir, sizeof(early_local_dir), "%s/%s", source_dir, import_path);
++        if (resolve_package_dir(early_local_dir, import_path, 0, out) == 0) return 0;
++    }
+     const char* resolved_path = normalize_import_path(import_path);
+     char gooroot_pkg_dir[4096];
+     snprintf(gooroot_pkg_dir, sizeof(gooroot_pkg_dir), "%s/%s", goo_gooroot_dir(), resolved_path);

@@ -13,62 +13,147 @@ permissions:
 
 jobs:
   test:
-    # ubuntu-24.04, not ubuntu-latest, to match tests.yml. The environment here
-    # deliberately mirrors that workflow: the same distro, the same gcc-14, and
-    # the same "whatever llvm-dev gave us" llvm-config.
+    # ubuntu-24.04, not ubuntu-latest, to match tests.yml.
     runs-on: ubuntu-24.04
     name: bazel test //...
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # gcc-14: the code is -std=c23 and gcc-13, the distro default, rejects it.
-      # llvm-dev: codegen links against the LLVM C API.
+      # FIRST, because it needs no package and no Bazel, so it fails in
+      # seconds. Every red-control patch of tools/teeth (and each one that
+      # tools/families.tsv names) must still apply to this tree. This job runs
+      # family_parity for five families only, so a control of any other family
+      # could stop applying unseen (2026-12-07). The nightly workflow runs
+      # family_parity for all families. The self-test proves that a patch that
+      # does not apply, a missing patch and zero patches each fail.
+      - name: Check that every red-control patch applies
+        run: |
+          ./tools/check_control_patches.sh --self-test
+          ./tools/check_control_patches.sh
+
+      # THE COMPILER IS NOT INSTALLED HERE. Bazel compiles with the clang,
+      # lld and LLVM C API of the LLVM 23.1.5 download (MODULE.bazel), so no
+      # llvm-dev and no CC override.
+      # THE C LIBRARY, libstdc++, zlib AND zstd ARE NOT INSTALLED HERE
+      # (step 12b). Bazel compiles and links against a pinned Ubuntu 24.04
+      # sysroot (@llvm_sysroot, 14 MiB, in the repository cache) and links
+      # libstdc++, libgcc, zlib and zstd statically. The Make jobs
+      # (tests.yml, nightly.yml and the differential job below) still link
+      # the host libraries, so they keep those packages.
+      # gcc-14: the C-fixture probes compile with the host gcc
+      #   (--test_env=CC_PROBE, tools/goo_probe.bzl), and gcc-13, the distro
+      #   default, rejects -std=c23.
+      # bison: the parser is generated in the build.
+      # clang: link_flags_probe links a Goo program with --linker=clang.
       # valgrind: the four arc_* probes (tests/probes/BUILD) need it, and
       # GOO_PROBE_NO_SKIP turns a missing valgrind into a FAIL under Bazel
       # rather than the SKIPPED line make tolerates.
+      # cppcheck: the analyser lanes (tools/analysis.bzl) run the cppcheck of
+      #   the Ubuntu 24.04 archive. The owner approved this one package
+      #   (2026-12-01). The gcc -fanalyzer lane runs gcc-14 (--config=ci sets
+      #   --//tools/analysis:gcc), and clang-tidy comes from the pinned LLVM
+      #   download, so no clang-tidy package is installed.
+      # python3-jsonschema: //tests/probes:findings_probe validates its merged
+      #   SARIF with it (sarif_merge.py --validate). The owner approved this
+      #   one package from the Ubuntu 24.04 archive (2026-12-01).
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison llvm-dev clang valgrind
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema
           gcc-14 --version | head -1
+          cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
 
-      # The .bazelrc pins /usr/bin/gcc, which is correct on the development
-      # workstation and WRONG here: this runner's /usr/bin/gcc is gcc-13 and
-      # rejects -std=c23. The override below is the whole reason CC is a
-      # --repo_env setting rather than a hard-coded toolchain.
-      #
-      # llvm-dev installs a VERSIONED llvm-config and no unversioned one, so
-      # the path is discovered rather than assumed. Fail loudly here if neither
-      # exists, rather than inside a repository rule.
-      - name: Resolve the toolchain paths
-        id: tc
+      # THE TOOL IDENTITY OF THE ANALYSER LANES. gcc-14 and cppcheck are host
+      # tools, so Bazel does not hash them. GOO_ANALYSIS_FP names their
+      # version lines, and --config=ci passes it as --repo_env (.bazelrc,
+      # build:ci --repo_env=GOO_ANALYSIS_FP) into a file that only the gcc
+      # and cppcheck actions read. An upgraded tool then re-runs those lanes
+      # and nothing else, and a cached SARIF from the old tool cannot give a
+      # PASS. The value holds no kernel version, so it is the same on
+      # every runner and the disk cache stays warm. The log shows the value
+      # and the gcc path that --config=ci passes.
+      - name: Set the analyser tool identity
         run: |
-          test -x /usr/bin/gcc-14 || { echo "::error::gcc-14 missing"; exit 1; }
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then
-            LLVMCFG="$(command -v llvm-config || true)"
-          fi
-          if [ -z "$LLVMCFG" ]; then
-            echo "::error::no llvm-config found after installing llvm-dev"
-            exit 1
-          fi
-          echo "Using $LLVMCFG ($($LLVMCFG --version))"
-          echo "llvm_config=$LLVMCFG" >> "$GITHUB_OUTPUT"
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+          grep -n 'tools/analysis:gcc' .bazelrc
 
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      # THE ONLY JOB THAT SAVES the caches, and only on a push to main (see the comments in the action).
+      - uses: ./.github/actions/setup-bazel-cached
         with:
-          bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          cache-save: ${{ github.event_name == 'push' }}
+
+      # PROOF THAT A PULL REQUEST DOWNLOADS NOTHING. A restored cache shows the
+      # bytes are on the runner, not that Bazel used them, and the log cannot
+      # show a download: Bazel names snapshot.ubuntu.com only when a download
+      # FAILS, so a grep of a run from before the cache fix also found 0 lines
+      # (2026-12-01). With --repository_disable_download a repository that is
+      # not in the restored cache stops the analysis with "download is
+      # disabled". --nobuild runs loading and analysis only, which is where
+      # every repository and the default toolchain are fetched. Measured
+      # 2026-12-01: an empty repository cache fails, the full one passes.
+      # A pull request that changes MODULE.bazel, its lock or sysroot_lock.bzl
+      # has a new cache key, and no saved cache can hold its new download
+      # until main saves one. That PR SKIPS this proof, with a notice: it must
+      # download, and the proof would stop the job before `bazel test //...`
+      # ran with the new download (PR #424, the first LLVM pin change, was red
+      # here for that reason alone). tools/cache_key_changed.sh reads the key
+      # files from the repository-cache list of the composite action, so the list has one
+      # source. Every other pull request keeps the proof. On push this step
+      # does not run, because the push job is the one that downloads and saves.
+      - name: Prove the restored cache holds every download
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          ./tools/cache_key_changed.sh --self-test
+          ./tools/cache_key_changed.sh --check-workflows
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          rc=0
+          ./tools/cache_key_changed.sh "$BASE_SHA" || rc=$?
+          case "$rc" in
+            0)
+              echo "::notice::This pull request changes the Bazel cache key, so the no-download proof is skipped. The next steps download and test."
+              exit 0 ;;
+            1) ;;
+            *)
+              echo "::error::tools/cache_key_changed.sh failed (exit $rc)"
+              exit 1 ;;
+          esac
+          bazel build //... --config=ci --nobuild --repository_disable_download
 
       - name: bazel test //...
         run: |
-          bazel test //... \
-            --repo_env=CC=/usr/bin/gcc-14 \
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }} \
+          bazel test //... --config=ci \
+            --test_env=CC_PROBE=/usr/bin/gcc-14 \
             --test_output=errors
+
+      # The analyser lanes give one output for each C file in each per-file
+      # lane, and one cppcheck.sarif (tools/analysis/lane_count_test.sh, in
+      # `make lane-count-probe` too). It runs `bazel query` and `bazel build`,
+      # so it is a step here and not a sandboxed test. Its self-test proves
+      # that a missing output is refused by name. The second script proves that
+      # the identity of gcc and cppcheck is in each action key.
+      - name: Count the analyser lane outputs
+        env:
+          BAZEL: bazel
+          BAZEL_FLAGS: --config=ci
+        run: |
+          ./tools/analysis/lane_count_test.sh --self-test
+          ./tools/analysis/lane_count_test.sh
+
+      - name: Prove the tool identity is in the analyser action key
+        env:
+          BAZEL: bazel
+          BAZEL_FLAGS: --config=ci
+          GOO_ANALYSIS_GCC: /usr/bin/gcc-14
+        run: ./tools/analysis/tool_id_test.sh
 
       # Writes a package into the tree, so it is tagged manual and skipped by
       # //... above. It must be run explicitly or it never runs at all, and a
@@ -80,25 +165,181 @@ jobs:
       # skips them, and this script had NO Makefile target and NO workflow --
       # it had never run once. One macro generates ~150 probe targets in this
       # phase; if it cannot fail, all 150 pass while asserting nothing. It
-      # cannot live in the Makefile, because it drives bazel and verify-core
-      # is deliberately bazel-free.
+      # drives a nested bazel with its own flags, so it runs here and not in
+      # verify-core. (verify-core is no longer bazel-free: since the flip,
+      # plan Task 8, `make lexer` builds through Bazel.)
       - name: Prove the probe macros can report a failure
         env:
-          BAZEL_EXTRA: >-
-            --repo_env=CC=/usr/bin/gcc-14
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
+          BAZEL_EXTRA: --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/verify_probe_teeth.sh
+
+      # The self-tests of the two scripts below. They need no Bazel and run
+      # in no other gate, so they would rot unseen.
+      - name: Self-test the family runner and the no-skip probe
+        run: |
+          ./tools/family_parity.sh --self-test
+          ./tools/no_skip_bazel_probe.sh --self-test
+
+      # The red controls of the self-test family (tools/teeth/self-test). Each
+      # one must turn its own Bazel target red and leave the family's other
+      # targets green, or a target could pass while asserting nothing. This
+      # replaces the Make half of the parity run, which ends with the Make
+      # recipes. plain bazel and FP_BAZEL_FLAGS: tools/bazel_local.sh adds
+      # --config=local, which is not this job's config.
+      - name: Prove the red controls of the self-test family
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh self-test --bazel-only
+
+      # The red controls of the analyser/lint family (tools/teeth/analyser).
+      # Each control adds a defect to a source file that one scan reads.
+      - name: Prove the red controls of the analyser/lint family
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh 'analyser/lint' --bazel-only
+
+      # The red control of findings-probe
+      # (tools/teeth/analyser-lint/findings-probe.patch). It needs
+      # python3-jsonschema and the analyser lanes, which this job has.
+      # findings-probe is a family of its own because it AGGREGATES other
+      # gates: scripts/findings_probe.sh runs pthread_return_probe.sh and reads
+      # the analyser lanes, so the pthread-return control must turn it red as
+      # well. In one family, family_parity would refuse that overlap.
+      - name: Prove the red control of the analyser/lint (aggregate) family
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh 'analyser/lint (aggregate)' --bazel-only
+
+      # The red controls of the whole-corpus run family
+      # (tools/teeth/whole-corpus-run). The four Make recipes are deleted, so
+      # only --bazel-only can prove that a broken fixture turns its Bazel
+      # test red.
+      - name: family_parity whole-corpus run (Bazel only)
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh 'whole-corpus run' --bazel-only
+
+      # The red controls of the golden fixture family
+      # (tools/teeth/fixture-probe-golden, made by
+      # tools/gen_fixture_golden_teeth.sh). One byte of each gate's expected
+      # file changes, and only that gate may turn red.
+      - name: family_parity fixture probe (golden) (Bazel only)
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/family_parity.sh 'fixture probe (golden)' --bazel-only
+
+      # Two self-test gates that once skipped without valgrind run as Bazel
+      # targets now. With valgrind off the test PATH, each must FAIL, and the
+      # control with valgrind on the PATH must pass.
+      - name: Prove a missing valgrind fails the Bazel self-tests
+        env:
+          BAZEL: bazel
+          BAZEL_EXTRA: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: ./tools/no_skip_bazel_probe.sh
+
+  # NOT a required check. It runs ALL of //:verify_core under --config=hermetic
+  # (.bazelrc), where the sandbox mounts only /usr, /bin, /lib64, /lib and
+  # /etc/alternatives, so a test cannot reach an undeclared workspace file
+  # through a symlink. This is the CI proof of the default that
+  # `make verify-core-bazel` uses (plan Task 12). The setup steps copy the
+  # `bazel test //...` job.
+  hermetic:
+    runs-on: ubuntu-24.04
+    name: bazel test (hermetic sandbox)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The same packages as the `bazel test //...` job, for the same reasons.
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+          gcc-14 --version | head -1
+          cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
+
+      # The same tool identity step as the `bazel test //...` job: the analyser
+      # lanes in //:verify_core stop without it.
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: ${{ github.workflow }}
+          cache-save: false
+
+      # ALL of //:verify_core (2316 tests on 2026-12-10). The job ran a
+      # measured subset until plan Task 12 measured //:verify_core under
+      # --config=hermetic on the workstation, twice, with 0 failures in 2316
+      # (logs r195b_run1 and r195b_run2). The old subset, kept so a first red
+      # run can bisect against it:
+      #   //tests/unit/... //tests/probes:arc_reassign_probe
+      #   //tests/probes:ast_free_leak_probe //tests/probes:arc_map_key_local_probe
+      #   //tests/probes:exit_code_probe //tests/probes:goo_test_probe
+      #   //tests/probes:file_io_probe //tests/probes:chan_probe
+      #   //tests/probes:map_probe //tests/probes:link_flags_probe
+      #   //tests/probes:array_bounds_probe__arb_oob //tests/teeth:symlink_escape
+      # //tests/teeth:symlink_escape is NOT in //:verify_core (`bazel query
+      # 'tests(//:verify_core)'` lists 2316 tests and none of it), so the
+      # command names it. It PASSES only when three symlink escapes all fail.
+      # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor, so
+      # linux-sandbox cannot start on this runner. Before this step, Bazel ran
+      # every action in processwrapper-sandbox, and the teeth target read the
+      # real Makefile through all three escapes (PR 398, 2026-11-29). Allow
+      # the namespaces in this job only, then prove that one can be made.
+      - name: Allow user namespaces for linux-sandbox
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user true \
+            || { echo "::error::unprivileged user namespaces are still blocked"; exit 1; }
+      - name: bazel test --config=hermetic
+        run: |
+          bazel test --config=ci --config=hermetic \
+            --test_env=CC_PROBE=/usr/bin/gcc-14 \
+            --test_output=errors \
+            //:verify_core \
+            //tests/teeth:symlink_escape
+
+      # The other direction. Under the default sandbox the same target must
+      # FAIL, or a PASS above would not show that --config=hermetic closed
+      # anything. Bazel exits 3 when a test fails; any other status means
+      # bazel itself broke.
+      - name: The default sandbox must fail the teeth target
+        run: |
+          set +e
+          bazel test --config=ci \
+            --test_env=CC_PROBE=/usr/bin/gcc-14 \
+            --test_output=errors \
+            //tests/teeth:symlink_escape
+          rc=$?
+          if [ "$rc" -ne 3 ]; then
+            echo "::error::expected exit 3 (test failed) under the default sandbox, got $rc"
+            exit 1
+          fi
 
   parity:
     runs-on: ubuntu-24.04
     name: gate parity (informational until phase 7)
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
         with:
-          bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          cache-save: false
 
       # parity.sh exits 1 by design until every gate is migrated, so this job
       # PUBLISHES the count rather than gating on it, and exits 0.
@@ -143,62 +384,43 @@ jobs:
     runs-on: ubuntu-24.04
     name: header layering and visibility
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # NO gcc-14 HERE, and that is the whole point of this job.
+      # NO --config=host_cc HERE, and that is the whole point of this job.
       #
-      # layering_check is a CLANG-ONLY feature. The gcc toolchain does not
-      # declare it and Bazel drops --features=layering_check without a word, so
-      # every assertion below would pass while checking nothing. The other jobs
-      # in this workflow override CC to gcc-14 because this runner's
-      # /usr/bin/gcc is gcc-13 and rejects -std=c23. Copying that override into
-      # this job would silently disarm it. Do not.
+      # layering_check is a CLANG-ONLY feature. The default toolchain is the
+      # downloaded clang 23.1.5, which declares it. The host gcc toolchain
+      # (--config=host_cc) does not, and Bazel drops --features=layering_check
+      # without a word, so every assertion below would pass while checking
+      # nothing. Do not add that config or a CC override to this job.
       #
       # The guard is not this comment. verify_layering.sh builds a deliberate
-      # violation and asserts it is REFUSED, so if CC ever becomes gcc here the
-      # job goes red on that assertion rather than passing quietly.
+      # violation and asserts it is REFUSED, so if the compiler ever becomes
+      # gcc here the job goes red on that assertion rather than passing quietly.
+      #
+      # No libstdc++, zlib or zstd package: the sysroot holds them (see the
+      # `bazel test //...` job).
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bison llvm-dev clang
+          sudo apt-get install -y --no-install-recommends \
+            bison
 
-      # .bazelrc's sanitizer-and-layering configs pin /usr/bin/clang by absolute
-      # path, for the same Fedora ccache reason as the gcc pin. Fail loudly here
-      # rather than inside a compile action if the runner image moves it, and
-      # assert the version: -std=c23 is a global copt and needs clang >= 18.
-      - name: Check the pinned clang
-        id: tc
-        run: |
-          test -x /usr/bin/clang || { echo "::error::/usr/bin/clang missing"; exit 1; }
-          /usr/bin/clang --version
-          major="$(/usr/bin/clang -dumpversion | cut -d. -f1)"
-          if [ "${major:-0}" -lt 18 ]; then
-            echo "::error::clang $major is too old for -std=c23 (need >= 18)"
-            exit 1
-          fi
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then LLVMCFG="$(command -v llvm-config || true)"; fi
-          if [ -z "$LLVMCFG" ]; then echo "::error::no llvm-config found"; exit 1; fi
-          echo "Using $LLVMCFG ($($LLVMCFG --version))"
-          echo "llvm_config=$LLVMCFG" >> "$GITHUB_OUTPUT"
-
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
         with:
-          bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          cache-save: false
 
       # FIRST, because a gate nobody has watched fail is not a gate. Asserts
       # the deliberate defect is refused under --config=layering AND builds
       # with the feature off, plus that reaching for a private target fails
       # analysis. Exit 1 = a gate lost its teeth. Exit 2 = bazel itself failed.
       #
-      # BAZEL_EXTRA carries only the llvm-config path. Putting --repo_env=CC
-      # there would disarm the check; the script says so at the variable.
+      # No BAZEL_EXTRA. Putting --config=host_cc there would disarm the
+      # check; the script says so at the variable.
       - name: Prove both boundary gates can refuse something
-        env:
-          BAZEL_EXTRA: --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
         run: ./tools/verify_layering.sh
 
       # Then the real code. Every goo_cc_library in src/ sets strict_hdrs, so
@@ -206,8 +428,7 @@ jobs:
       # than a declared one fails the build.
       - name: bazel build //... --config=layering
         run: |
-          bazel build //... --config=layering \
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
+          bazel build //... --config=ci --config=layering --build_tag_filters=-analysis
 
   sanitizers:
     runs-on: ubuntu-24.04
@@ -217,50 +438,40 @@ jobs:
       matrix:
         config: [asan, ubsan, tsan]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # NO gcc-14 HERE, exactly as in the boundaries job. Every sanitizer
-      # config pins clang, because this runner's gcc cannot link -fsanitize=
-      # address. Overriding CC would silently disarm the whole matrix.
+      # NO --config=host_cc HERE, exactly as in the boundaries job. Every
+      # sanitizer config uses the default toolchain, the downloaded clang
+      # 23.1.5, whose release holds compiler-rt (libclang_rt.asan.a,
+      # libclang_rt.ubsan_standalone.a, libclang_rt.tsan.a). The host gcc
+      # cannot link -fsanitize=address, so that config would disarm the matrix.
+      #
+      # No libstdc++, zlib or zstd package: the sysroot holds them. The
+      # probes under test link Goo programs with the host gcc, which is on
+      # the runner image.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bison llvm-dev clang
+          sudo apt-get install -y --no-install-recommends \
+            bison clang
 
-      - name: Check the pinned clang and resolve llvm-config
-        id: tc
-        run: |
-          test -x /usr/bin/clang || { echo "::error::/usr/bin/clang missing"; exit 1; }
-          /usr/bin/clang --version
-          major="$(/usr/bin/clang -dumpversion | cut -d. -f1)"
-          if [ "${major:-0}" -lt 18 ]; then
-            echo "::error::clang $major is too old for -std=c23 (need >= 18)"; exit 1
-          fi
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then LLVMCFG="$(command -v llvm-config || true)"; fi
-          if [ -z "$LLVMCFG" ]; then echo "::error::no llvm-config found"; exit 1; fi
-          echo "llvm_config=$LLVMCFG" >> "$GITHUB_OUTPUT"
-
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
         with:
-          bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          cache-save: false
 
       # FIRST, because a sanitizer that cannot report a failure is worth
       # nothing. Asserts each deliberate defect turns its OWN config red and
       # leaves the build green without it. Exit 1 = a config lost its teeth,
       # exit 2 = bazel itself failed.
       - name: Verify every sanitizer can report a failure
-        env:
-          BAZEL_EXTRA: --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
         run: ./tools/verify_sanitizers.sh
 
       - name: bazel test //... --config=${{ matrix.config }}
         run: |
-          bazel test //... --config=${{ matrix.config }} \
-            --repo_env=GOO_LLVM_CONFIG=${{ steps.tc.outputs.llvm_config }}
+          bazel test //... --config=ci --config=${{ matrix.config }} --build_tag_filters=-analysis
 
   differential:
     runs-on: ubuntu-24.04
@@ -269,58 +480,41 @@ jobs:
     # This job is migration-time only: phase 7 deletes it along with the
     # Makefile and tools/compiler_differential.sh.
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # bin/goo's link line is `-lm -pthread -ljson-c -lcurl -lz`, so the
-      # make build needs those dev packages. The first version of this job
-      # omitted them and died on "cannot find -ljson-c". tests.yml installs the
-      # same set.
+      # The legacy goo's link line is `-lm -pthread -ljson-c -lcurl -lz` and,
+      # for the static LLVM archives, `-lstdc++ -lzstd`, so the make build
+      # needs those dev packages. The first version of this job omitted them
+      # and died on "cannot find -ljson-c". tests.yml installs the same set.
+      # No llvm-dev: both sides link the LLVM 23.1.5 download.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            make gcc-14 bison llvm-dev clang \
+            make bison libstdc++-14-dev libzstd-dev \
             libjson-c-dev libcurl4-openssl-dev zlib1g-dev
 
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
         with:
-          bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          cache-save: false
 
       # Both compilers, then the comparison, in ONE step.
       #
-      # The llvm-config path is resolved into a SHELL variable here rather than
-      # a step output, and that is deliberate. scripts/workflow_targets_probe.sh
-      # parses every `make <target>` a workflow runs and asserts the target
-      # exists; it cannot parse a ${{ }} expression, so
-      # `make ... LLVM_CONFIG="${{ steps.tc.outputs.llvm_config }}" bin/goo`
-      # made it read the expression itself as a target name and fail. The line
-      # would have expanded correctly on the runner, but a gate that cannot
-      # verify a line cannot protect it. tests.yml already uses this shell-var
-      # form; matching it keeps both workflows checkable.
+      # LIKE WITH LIKE. The two sides must differ in the build system only.
+      # The Makefile's default LLVM_CONFIG is the Bazel download
+      # (build/hermetic/llvm-config), and CC=build/hermetic/clang is the clang
+      # of the same download, so the legacy goo has the shipped build's LLVM
+      # AND its compiler. With gcc, five fixtures differ in instruction order
+      # (tools/compiler_differential.sh says why). The Makefile makes both
+      # links when it parses; that asks Bazel where the download is.
       - name: Build both compilers and compare their IR
         run: |
-          test -x /usr/bin/gcc-14 || { echo "::error::gcc-14 missing"; exit 1; }
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$LLVMCFG" ]; then LLVMCFG="$(command -v llvm-config || true)"; fi
-          if [ -z "$LLVMCFG" ]; then echo "::error::no llvm-config found"; exit 1; fi
-          echo "Using $LLVMCFG ($($LLVMCFG --version))"
+          bazel build //src/compiler:goo //src/runtime:goo_runtime_archive --config=ci
 
-          make CC=gcc-14 LLVM_CONFIG="${LLVMCFG:-llvm-config}" bin/goo
-
-          bazel build //src/compiler:goo \
-            --repo_env=CC=/usr/bin/gcc-14 \
-            --repo_env=GOO_LLVM_CONFIG="$LLVMCFG"
+          make CC=build/hermetic/clang lexer-legacy
 
           ./tools/compiler_differential.sh
 
-          # The golden suite on a fully Bazel-built toolchain. Asserts
-          # the split in tools/golden_bazel_known_fail.txt exactly -- those
-          # fixtures reach the far transport and need NNG, which is phase 3c.
-          bazel build //src/runtime:goo_runtime_archive \
-            --repo_env=CC=/usr/bin/gcc-14 \
-            --repo_env=GOO_LLVM_CONFIG="$LLVMCFG"
-
-          ./tools/golden_bazel.sh

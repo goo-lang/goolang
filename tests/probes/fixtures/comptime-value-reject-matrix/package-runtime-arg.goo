@@ -1,0 +1,3 @@
+package main
+import "cpkg"
+func main() { x := 5; _ = cpkg.Fill(x, 1) }

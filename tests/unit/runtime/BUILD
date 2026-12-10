@@ -7,6 +7,9 @@ goo_cc_test(
     name = "obj_header_test",
     size = "small",
     srcs = ["obj_header_test.c"],
+    # The race rows start threads. Measured 2026-12-07: 0.30 s of CPU in 0.05 s
+    # of wall time, so 6 CPUs at peak, and 24 clone calls.
+    tags = ["cpu:6"],
     deps = [
         "//include:runtime_h",
         "//src/runtime",
@@ -95,7 +98,7 @@ goo_cc_test(
     ],
 )
 
-# Proof that the use-after-free detector detects. `make test-golden-poison`
+# Proof that the use-after-free detector detects. `//examples:test_golden_poison`
 # runs 495 fixtures with GOO_ARC_POISON=1, which is a statement about the
 # fixtures, not about the mechanism -- a poison that never wrote a byte would
 # give the same 495. This suite makes the mechanism the thing under test, by

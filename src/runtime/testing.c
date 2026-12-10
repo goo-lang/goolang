@@ -60,7 +60,6 @@ typedef struct {
 
 // Whole-run tallies. `goo test` compiles exactly one package into one binary,
 // so a single static set is the entire state this file needs.
-static int g_total;
 static int g_failed;
 
 static double goo_testing_now_sec(void) {
@@ -153,7 +152,6 @@ void goo_testing_run(goo_string_t name, void (*fn)(void*, void*), void* env) {
     t.abort_valid = 0;
     double dur = goo_testing_now_sec() - start;
 
-    g_total++;
     if (t.failed) {
         g_failed++;
         // Header first, then the buffered lines — Go's order.

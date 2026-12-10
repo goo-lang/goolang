@@ -1,0 +1,11 @@
+--- a/tests/probes/targets_current.sh
++++ b/tests/probes/targets_current.sh
+@@ -63,7 +63,7 @@
+     # adds a line instead. A mutation that changes nothing would pass for the
+     # wrong reason, so each branch must change the file.
+     check "one edited line in generated.bzl" \
+-        "if grep -q 'name = \"' $TARGET; then sed -i '0,/name = \"/s/name = \"/name = \"EDITED_/' $TARGET; else printf '    # EDITED\\n' >> $TARGET; fi"
++        "true"
+     check "one deleted line from generated.bzl" \
+         "sed -i '\$d' $TARGET"
+     check "a generator that exits non-zero" \

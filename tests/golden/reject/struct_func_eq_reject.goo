@@ -1,0 +1,12 @@
+// A struct with a func field is not comparable: Go rejects `!=` on it.
+package main
+
+type WithFunc struct {
+	F func(int) int
+}
+
+func main() {
+	a := WithFunc{F: func(x int) int { return x }}
+	b := WithFunc{F: func(x int) int { return x }}
+	_ = a != b
+}

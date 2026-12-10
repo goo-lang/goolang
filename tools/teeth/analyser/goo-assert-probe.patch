@@ -1,0 +1,13 @@
+diff --git a/include/goo_assert.h b/include/goo_assert.h
+index 6ba69dc3..c814b5c5 100644
+--- a/include/goo_assert.h
++++ b/include/goo_assert.h
+@@ -91,7 +91,7 @@ static void goo_assert_fail(const char* kind, const char* expr,
+    // never fails in a test run must not register as an uncovered branch, so
+    // it stays a plain no-op here -- see the GOO_NEVER/GOO_ALWAYS coverage arm
+    // below for the same reasoning against the same denominator.
+-#  define GOO_ASSERT(x) ((void)0)
++#  define GOO_ASSERT(x) ((x) ? (void)0 : goo_assert_fail("ASSERT", #x, __FILE__, __LINE__, __func__))
+ #elif defined(GOO_DEBUG) || !defined(GOO_ASSERT_OFF)
+ #  define GOO_ASSERT(x) \
+      ((x) ? (void)0 : goo_assert_fail("ASSERT", #x, __FILE__, __LINE__, __func__))

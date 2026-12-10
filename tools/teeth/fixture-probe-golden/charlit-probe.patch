@@ -1,0 +1,10 @@
+diff --git a/examples/charlit_probe.expected.txt b/examples/charlit_probe.expected.txt
+index 1e168d86..f1587f31 100644
+--- a/examples/charlit_probe.expected.txt
++++ b/examples/charlit_probe.expected.txt
+@@ -1,4 +1,4 @@
+-65
++X5
+ 53
+ 10
+ 9

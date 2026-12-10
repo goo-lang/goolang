@@ -1,0 +1,13 @@
+diff --git a/src/runtime/channels.c b/src/runtime/channels.c
+index 4c6a2e33..c095377c 100644
+--- a/src/runtime/channels.c
++++ b/src/runtime/channels.c
+@@ -523,7 +523,7 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
+         // slot-waiter forever (the 2-sender unbuffered fan-in lost-wakeup;
+         // fanin-stress pins it).
+         goo_sched_wake_waiters(&ch->send_waiters);
+-        goo_cond_broadcast(ch->not_full);
++        goo_cond_signal(ch->not_full);   // CONTROL: the pre-fix single signal
+ 
+         goo_mutex_unlock(ch->mutex);
+         return 1;

@@ -1,0 +1,13 @@
+diff --git a/src/codegen/call_codegen.c b/src/codegen/call_codegen.c
+index bc802909..e3e2a1b3 100644
+--- a/src/codegen/call_codegen.c
++++ b/src/codegen/call_codegen.c
+@@ -4470,7 +4470,7 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
+         // codegen error, not a type-mismatched goo_print call that only
+         // surfaces (as invalid IR) at the LLVM verifier.
+         codegen_error(codegen, pos,
+-                      "fmt.Println: unsupported argument type (only string, integer, "
++                      "fmt.Println: bad argument type (only string, integer, "
+                       "bool, float, struct, pointer-to-struct, slice, and array "
+                       "are supported in v1)");
+         return 0;

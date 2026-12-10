@@ -5,8 +5,8 @@
 // `goo_pkg__lanes__Partition__n2` and `goo_pkg__lanes__Partition__n4`
 // (function_codegen.c/monomorphize.c's package-mangling + comptime-instance
 // mangling composed, mirroring goostd/cpkg's `goo_pkg__cpkg__Fill__n4`
-// precedent — see monomorphize.c's doc comment). The `lanes-monomorphize-ir-pin`
-// Makefile target asserts both instances are defined exactly once, that the
+// precedent — see monomorphize.c's doc comment). The `lanes_monomorphize_ir_pin`
+// Bazel target asserts both instances are defined exactly once, that the
 // total count of `lanes__Partition__`-prefixed defines is exactly 2 (closes
 // the LLVM auto-uniquify `.1` hole a dedup regression would open), and that
 // each call site wires to its own instance.

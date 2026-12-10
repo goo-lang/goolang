@@ -1,0 +1,13 @@
+diff --git a/scripts/goo_check_probe.sh b/scripts/goo_check_probe.sh
+index a1d1fe0d..f18ae2cf 100755
+--- a/scripts/goo_check_probe.sh
++++ b/scripts/goo_check_probe.sh
+@@ -124,7 +124,7 @@ int main(void) {
+     goo_check_expect($2);
+     for (int r = 1; r <= $3; r++) {
+         goo_check_row(r, "a row");
+-        goo_check(true, "first check of the row");
++        goo_check(false, "first check of the row");
+         goo_check($4 && r == 2 ? false : true, "second check of the row");
+     }
+     return goo_check_done("demo-suite");

@@ -7,7 +7,7 @@
 // check — that barrier is no longer emitted. Go's both-blocked abort,
 // main AND goroutines asleep, is a pre-existing detector limitation
 // documented at src/runtime/concurrency.c; main-only blocking is pinned
-// by deadlock-probe.)
+// by //tests/probes:deadlock_probe.)
 package main
 
 import "fmt"

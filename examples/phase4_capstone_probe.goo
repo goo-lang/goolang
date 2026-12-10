@@ -44,7 +44,13 @@ func main() {
 	fmt.Println(name, strconv.FormatInt(n/100, 16))
 
 	// os round trip through the filesystem.
-	path := "/tmp/goo_phase4_capstone.txt"
+	// Bazel gives each test its own TEST_TMPDIR. A fixed /tmp path is shared by
+	// the -O0, -O2 and poison runs of this fixture, which can run at the same time.
+	tmpdir := os.Getenv("TEST_TMPDIR")
+	if tmpdir == "" {
+		tmpdir = "/tmp"
+	}
+	path := tmpdir + "/goo_phase4_capstone.txt"
 	os.WriteFile(path, "phase4\n")
 	content := os.ReadFile(path) catch e {
 		fmt.Println("readfile failed")

@@ -1,0 +1,22 @@
+diff --git a/src/codegen/monomorphize.c b/src/codegen/monomorphize.c
+index e7fa6bfb..836deecb 100644
+--- a/src/codegen/monomorphize.c
++++ b/src/codegen/monomorphize.c
+@@ -770,6 +770,17 @@ static int mono_instantiate(CodeGenerator* codegen, TypeChecker* checker,
+     if (ok) {
+         ok = codegen_generate_function_instance(codegen, checker, tmpl, sym, args, n,
+                                                 comptime_values, comptime_value_n);
++        /* RED CONTROL of comptime-generic-compose-ir-pin: a COMBINED instance
++         * (type args and comptime values) is stamped a second time under the
++         * name LLVM gives a uniquified duplicate, `kernel__int64__n4.1`. Each
++         * base symbol still has exactly one define, so only the total count of
++         * kernel__ defines sees the duplicate. */
++        if (ok && n > 0 && comptime_value_n > 0) {
++            char dup_sym[256];
++            snprintf(dup_sym, sizeof(dup_sym), "%s.1", sym);
++            ok = codegen_generate_function_instance(codegen, checker, tmpl, dup_sym, args, n,
++                                                    comptime_values, comptime_value_n);
++        }
+     }
+     if (owns_args) free(args);
+     return ok;

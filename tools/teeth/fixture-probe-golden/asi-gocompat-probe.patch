@@ -1,0 +1,7 @@
+diff --git a/tests/probes/asi_gocompat/gc_nosemi.expected.txt b/tests/probes/asi_gocompat/gc_nosemi.expected.txt
+index 00750edc..62d8fe9f 100644
+--- a/tests/probes/asi_gocompat/gc_nosemi.expected.txt
++++ b/tests/probes/asi_gocompat/gc_nosemi.expected.txt
+@@ -1 +1 @@
+-3
++X

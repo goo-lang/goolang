@@ -1,0 +1,4 @@
+package main
+type S struct { v int }
+func (s S) Fill(comptime n int, x int) int { return x }
+func main() { }
