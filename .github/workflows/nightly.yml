@@ -489,14 +489,18 @@ jobs:
             exit 1
           fi
           stale=(); flake=(); unclassified=()
+          # One "- none" line for an empty list, not an empty "- " line.
+          items() { if [ "$#" -eq 0 ]; then echo "- none"; else printf -- '- %s\n' "$@"; fi; }
           while IFS= read -r label; do
             [ -n "$label" ] || continue
             # Two more uncached runs of this label, in the same output base.
             # The build actions are already built, so each costs test time.
+            # stdin is /dev/null: the loop reads differing.txt on stdin, and a
+            # command that read it would take the remaining labels.
             reruns=()
             for n in 1 2; do
               bazel --output_base="$RUNNER_TEMP/uncached-output-base" test "$label" "${flags[@]}" \
-                --build_event_json_file="rerun-$n.json" >/dev/null 2>&1 || true
+                --build_event_json_file="rerun-$n.json" </dev/null >/dev/null 2>&1 || true
               mv "rerun-$n.json" "rerun-$n-${label//[^A-Za-z0-9]/_}.json" 2>/dev/null || true
               reruns+=("rerun-$n-${label//[^A-Za-z0-9]/_}.json")
             done
@@ -514,11 +518,11 @@ jobs:
           {
             echo "## Cached against uncached verdicts"
             echo "### STALE (three uncached results agree and differ from the cached one: fix the declared inputs)"
-            printf -- '- %s\n' "${stale[@]}"
+            items "${stale[@]}"
             echo "### FLAKE (the uncached results disagree: fix the gate)"
-            printf -- '- %s\n' "${flake[@]}"
+            items "${flake[@]}"
             echo "### UNCLASSIFIED (a label that a rerun could not give a verdict for)"
-            printf -- '- %s\n' "${unclassified[@]}"
+            items "${unclassified[@]}"
           } >> "$summary"
           echo "stale: ${#stale[@]}, flake: ${#flake[@]}, unclassified: ${#unclassified[@]}"
           # Exit 0 only when every verdict agrees and the uncached file shows
