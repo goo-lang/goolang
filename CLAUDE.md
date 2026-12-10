@@ -226,6 +226,23 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   `NOCACHE=1 make verify-core` adds `--nocache_test_results` to the Bazel half,
   for an uncached comparison run. A second run with no change executes 0 Bazel
   tests, because every result is cached.
+  **Weekly local comparison (spec 8).** Nightly CI compares cached and uncached
+  verdicts (`.github/workflows/nightly.yml`, jobs `verdict-cached` and
+  `verdict-uncached`), but CI cannot see the state of this workstation, so run
+  the comparison by hand once a week. Run these commands from the repository
+  root, in one sitting:
+  `tools/bazel_local.sh test //:verify_core --build_event_json_file=/tmp/cached.json`
+  then
+  `BAZEL_STARTUP=--output_base=/tmp/uncached-ob tools/bazel_local.sh test //:verify_core --disk_cache= --noremote_accept_cached --nocache_test_results --build_event_json_file=/tmp/uncached.json`
+  then `python3 -I tools/verdict_compare.py /tmp/cached.json /tmp/uncached.json`.
+  Exit 0 means that every verdict agrees and the uncached file has no cache
+  hit. Exit 1 names each differing label, or the cache hit. Exit 2 means that a
+  file gave no verdict. After the second command, run
+  `bazel --output_base=/tmp/uncached-ob shutdown`, then
+  `chmod -R u+w /tmp/uncached-ob && rm -rf /tmp/uncached-ob`. The first run on
+  2026-12-10 took 204 s uncached. **Stop the weekly run when the host
+  fingerprint (`tools/host_fingerprint.sh`) has survived two system updates
+  with no difference.**
   A missing tool FAILS the gate: `verify`, `verify-core` and `verify-nightly`
   export `GOO_PROBE_NO_SKIP=1`, which turns every would-be SKIPPED into a FAIL
   (`no-skip-probe` proves it for the 15 gates that once skipped). Required
