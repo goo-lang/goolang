@@ -50,8 +50,13 @@ else
     WORK_IS_OURS=yes
 fi
 MAKE="${MAKE:-make}"
-BIN=./release_decision_teeth_test
-TEETH_OBJ=build/teeth/release_decision.o
+# A PRIVATE directory for the mutant object and the test binary. The harnesses of
+# the Make half run in parallel, so none of them may write the shared teeth directory or the
+# repository root. Every nested make gets TEETH_DIR=$TEETH_DIR (R176).
+TEETH_DIR="$WORK/teeth"
+mkdir -p "$TEETH_DIR" || { echo "FATAL: could not make $TEETH_DIR" >&2; exit 2; }
+BIN="$TEETH_DIR/release_decision_teeth_test"
+TEETH_OBJ="$TEETH_DIR/release_decision.o"
 
 # A FATAL exit keeps the work directory, so it must also say where it is. Every
 # red path names its evidence; the reader should never have to hunt for it.
@@ -171,7 +176,7 @@ EXPECTED_MUTATIONS=15
 # reason about for a gate that frees memory.
 build_from() {
     rm -f "$TEETH_OBJ" "$BIN"
-    "$MAKE" release_decision_teeth_test RELEASE_DECISION_SRC="$1" WERROR= > "$2" 2>&1
+    "$MAKE" release_decision_teeth_test TEETH_DIR="$TEETH_DIR" RELEASE_DECISION_SRC="$1" WERROR= > "$2" 2>&1
 }
 
 # Baseline uses the SAME binary and the SAME link path as every mutation, with

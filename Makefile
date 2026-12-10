@@ -913,7 +913,26 @@ verify-core-bazel:
 	echo "verify-core-bazel: CC_PROBE=$$cc_path"; \
 	tools/bazel_local.sh test //:verify_core --test_env=CC_PROBE="$$cc_path"
 
-verify-core-make: $(VERIFY_MAKE_DEPS)
+# The three mutation harnesses run in parallel with each other, then the other
+# gates run in sequence. The harnesses are safe together because each one writes
+# to a private TEETH_DIR (see the teeth rules), and the shared objects are built
+# once by the first sub-make, before any harness recipe starts. The other gates
+# are NOT safe under one -j: no-skip-probe runs `make obj-header-tsan`, which
+# writes the same bin/obj_header_tsan as the gate obj-header-tsan. Both lists
+# derive from VERIFY_MAKE_DEPS, so a gate that moves to Bazel needs no second
+# edit. tools/verify_core_split_probe.sh reads both variables.
+VERIFY_MAKE_PARALLEL := $(filter escape-teeth escape-arm-coverage-selftest release-decision-teeth,$(VERIFY_MAKE_DEPS))
+VERIFY_MAKE_SERIAL   := $(filter-out $(VERIFY_MAKE_PARALLEL),$(VERIFY_MAKE_DEPS))
+
+# Each step stops the recipe on a non-zero status. A step with nothing to run is
+# skipped, because `make -j3` with no target would build the default goal.
+verify-core-make:
+	@if [ -n "$(VERIFY_MAKE_PARALLEL)" ]; then \
+	  $(MAKE) -j3 $(VERIFY_MAKE_PARALLEL) || exit $$?; \
+	fi; \
+	if [ -n "$(VERIFY_MAKE_SERIAL)" ]; then \
+	  $(MAKE) $(VERIFY_MAKE_SERIAL) || exit $$?; \
+	fi
 
 verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 	@echo ""
@@ -1398,19 +1417,38 @@ obj-header-tsan:
 # behind its own name.
 RELEASE_DECISION_SRC ?= $(SRCDIR)/types/release_decision.c
 
+# Where every teeth object AND every teeth test binary goes. Each mutation
+# harness passes its own private TEETH_DIR, so the three harnesses can run at the
+# same time. They used to share build/teeth/ and write the same
+# local_core_teeth_test in the repository root (escape_teeth.sh and
+# escape_arm_coverage.sh both build it, from different CORE_ESCAPE_SRC). The shared
+# compiler objects stay in $(BUILDDIR): a private BUILDDIR would rebuild the whole
+# compiler in each harness.
+TEETH_DIR ?= $(BUILDDIR)/teeth
+
 # No DEPFLAGS here, unlike every other object rule. A .d file would record the
 # scratch source path, and the next build would die once that path is gone.
 # Nothing -includes this object's dependencies (see the -include line above).
-$(BUILDDIR)/teeth/release_decision.o: $(RELEASE_DECISION_SRC) | $(BUILDDIR)
+$(TEETH_DIR)/release_decision.o: $(RELEASE_DECISION_SRC) | $(BUILDDIR)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -c $< -o $@
 
-release_decision_teeth_test: $(TEST_UNIT_DIR)/types/release_decision_test.c \
-                             $(BUILDDIR)/teeth/release_decision.o \
+# The binary is a file under $(TEETH_DIR). The bare name stays as a phony alias,
+# so `make release_decision_teeth_test` still builds it.
+.PHONY: release_decision_teeth_test
+release_decision_teeth_test: $(TEETH_DIR)/release_decision_teeth_test
+
+$(TEETH_DIR)/release_decision_teeth_test: $(TEST_UNIT_DIR)/types/release_decision_test.c \
+                             $(TEETH_DIR)/release_decision.o \
                              $(filter-out $(BUILDDIR)/types/release_decision.o,$(SRC_OBJS))
+	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -o $@ $^ $(LDFLAGS) $(LLVM_LDFLAGS)
 
-release-decision-teeth:
+# $(SRC_OBJS) is a prerequisite so that the top-level make builds the shared
+# objects ONE time, before any harness starts. A nested make then finds them up
+# to date and only reads them. Three harnesses in parallel must not each write
+# the same object.
+release-decision-teeth: $(SRC_OBJS)
 	@echo "Running T4 release-decision mutation teeth..."
 	./scripts/release_decision_teeth.sh
 
@@ -1435,15 +1473,20 @@ $(2)_ESCAPE_SRC ?= $$(SRCDIR)/types/$(1)_escape.c
 # No DEPFLAGS, for the reason the release-decision object rule gives: a .d file
 # would record the scratch source path, and the next build would die once that
 # path is gone.
-$$(BUILDDIR)/teeth/$(1)_escape.o: $$($(2)_ESCAPE_SRC) | $$(BUILDDIR)
+$$(TEETH_DIR)/$(1)_escape.o: $$($(2)_ESCAPE_SRC) | $$(BUILDDIR)
 	@mkdir -p $$(dir $$@)
 	$$(CC) $$(CFLAGS) $$(LLVM_CFLAGS) -c $$< -o $$@
 
 # DELIBERATELY not $(1)_escape_test. Under `make -j` the ordinary suite can run
 # at the same time, and it must never find a mutant behind its own name.
-$(1)_escape_teeth_test: $$(TEST_UNIT_DIR)/types/$(1)_escape_test.c \
-                        $$(BUILDDIR)/teeth/$(1)_escape.o \
+# The bare name is a phony alias of the file under $$(TEETH_DIR).
+.PHONY: $(1)_escape_teeth_test
+$(1)_escape_teeth_test: $$(TEETH_DIR)/$(1)_escape_teeth_test
+
+$$(TEETH_DIR)/$(1)_escape_teeth_test: $$(TEST_UNIT_DIR)/types/$(1)_escape_test.c \
+                        $$(TEETH_DIR)/$(1)_escape.o \
                         $$(filter-out $$(BUILDDIR)/types/$(1)_escape.o,$$(SRC_OBJS))
+	@mkdir -p $$(dir $$@)
 	$$(CC) $$(CFLAGS) $$(LLVM_CFLAGS) -o $$@ $$^ $$(LDFLAGS) $$(LLVM_LDFLAGS)
 endef
 
@@ -1471,7 +1514,7 @@ CORE_ESCAPE_SRC ?= $(SRCDIR)/types/escape_core.c
 
 # No DEPFLAGS, same reason as the pass rule above: a .d file would record the
 # scratch source path and the next build would die once that path is gone.
-$(BUILDDIR)/teeth/escape_core.o: $(CORE_ESCAPE_SRC) | $(BUILDDIR)
+$(TEETH_DIR)/escape_core.o: $(CORE_ESCAPE_SRC) | $(BUILDDIR)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -c $< -o $@
 
@@ -1483,9 +1526,14 @@ $(BUILDDIR)/teeth/escape_core.o: $(CORE_ESCAPE_SRC) | $(BUILDDIR)
 # `make -j` the ordinary suite can run at the same time and must never find a
 # mutant behind its own name.
 define CORE_TEETH_RULES
-$(1)_core_teeth_test: $$(TEST_UNIT_DIR)/types/$(1)_escape_test.c \
-                      $$(BUILDDIR)/teeth/escape_core.o \
+# The bare name is a phony alias of the file under $$(TEETH_DIR).
+.PHONY: $(1)_core_teeth_test
+$(1)_core_teeth_test: $$(TEETH_DIR)/$(1)_core_teeth_test
+
+$$(TEETH_DIR)/$(1)_core_teeth_test: $$(TEST_UNIT_DIR)/types/$(1)_escape_test.c \
+                      $$(TEETH_DIR)/escape_core.o \
                       $$(filter-out $$(BUILDDIR)/types/escape_core.o,$$(SRC_OBJS))
+	@mkdir -p $$(dir $$@)
 	$$(CC) $$(CFLAGS) $$(LLVM_CFLAGS) -o $$@ $$^ $$(LDFLAGS) $$(LLVM_LDFLAGS)
 endef
 
@@ -1493,7 +1541,7 @@ $(eval $(call CORE_TEETH_RULES,param))
 $(eval $(call CORE_TEETH_RULES,block))
 $(eval $(call CORE_TEETH_RULES,local))
 
-escape-teeth:
+escape-teeth: $(SRC_OBJS)
 	@echo "Running escape-pass mutation teeth (param, block, local, reasons)..."
 	./scripts/escape_teeth.sh
 
@@ -1511,7 +1559,7 @@ escape-teeth:
 # This became gateable on 2026-08-02, when the script stopped mutating the
 # tracked src/types/escape_core.c and started writing every mutant to a scratch
 # copy that CORE_ESCAPE_SRC points the build at.
-escape-arm-coverage-selftest: $(COMPILER)
+escape-arm-coverage-selftest: $(COMPILER) $(SRC_OBJS)
 	@echo "Running escape-arm-coverage self-test (7 controls)..."
 	./scripts/escape_arm_coverage.sh --self-test
 
