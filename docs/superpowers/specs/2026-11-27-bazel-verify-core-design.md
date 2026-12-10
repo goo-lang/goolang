@@ -563,3 +563,83 @@ to the valgrind fixture gates (the largest time per fixture).
 - The analyser lanes move to Bazel as build actions (6.1).
 - Repository state: runfiles root, else `no-cache` (6.4).
 - Disk cache bound of two full output sets; no Make fallback on a cold CI cache (8).
+
+## 12. Measured result (plan Task 12, 2026-12-10)
+
+All numbers come from logs in the scratchpad
+`/tmp/claude-1000/s/461586975992/scratchpad/t12/` (the log name is in
+brackets). Machine: 32 cores, Fedora, Bazel 9.2.0, branch
+`build/task12-measured-defaults` on `main` 72f51fe7. The machine is shared, so
+the 1-minute load before each run is given. The `/mnt/ssd2` volume is an
+encrypted disk and its I/O pressure was high during the R197 run (see 12.3).
+
+### 12.1 Hermetic default (Step 1)
+
+- The CI check `bazel test (hermetic sandbox)` was green (COMPLETED/SUCCESS)
+  on each merged PR from #406 to #463 [r195a.tsv]. #409 and #432 are not
+  merged. PRs #400 to #405 pre-date the job. The job ran a subset of targets,
+  so this proves only that subset.
+- So the workstation ran the whole suite: `tools/bazel_local.sh test
+  //:verify_core --config=hermetic --nocache_test_results`, twice. Run 1
+  (load 1.76): 57.2 s, 2316 of 2316 PASSED [r195b_run1]. Run 2 (load 14.73):
+  52.8 s, 2316 of 2316 PASSED [r195b_run2]. Failing targets: 0 and 0. The
+  verdicts of the two runs agree on every label.
+- Decision: `make verify-core-bazel` passes `--config=hermetic`, and the CI job
+  runs `//:verify_core` under `--config=ci --config=hermetic`. The symlink lint
+  and the nightly comparison stay as the defence (6.4, 8).
+
+### 12.2 --local_test_jobs (Step 2)
+
+One sitting. `tools/bazel_local.sh test //:verify_core --nocache_test_results
+--local_test_jobs=N`, build actions cached, 2316 tests. Wall seconds, run a and
+run b, the 1-minute load before each run in brackets [r196_j*]:
+
+| Jobs | Run a | Run b | Mean | Verdicts a = b |
+|---|---|---|---|---|
+| 8 | 65.7 (7.38) | 58.9 (7.63) | 62.3 | yes, 2316 PASSED |
+| 16 | 58.0 (7.07) | 49.6 (7.69) | 53.8 | yes, 2316 PASSED |
+| 24 | 55.3 (7.16) | 55.0 (6.99) | 55.2 | yes, 2316 PASSED |
+| 32 | 52.2 (7.94) | 53.7 (7.32) | 53.0 | yes, 2316 PASSED |
+
+The script waited for a load below 8 before each run. The fastest mean is 32
+jobs. 16, 24 and 32 are within 2 s, which is inside the noise, and 8 jobs is
+about 9 s slower. `common:local --local_test_jobs=32` is set. Bazel accepted
+the flag under `common:local` for `build`, `test` and `aquery`.
+
+### 12.3 Disk cache bound (Step 3)
+
+One full run into a new empty disk cache and a new output base
+(`--disk_cache=<new dir>`), `test //:verify_core --config=hermetic`: 2316 of
+2316 PASSED, 18263 actions (8853 `linux-sandbox`), 1051.6 s [r197_full]. The
+time is long because the new directory and output base were on `/mnt/ssd2`, an
+encrypted volume, with I/O pressure (PSI `some avg10`) near 68 % while the run
+was going. Task 11 measured 204 s for the same suite. The time does not affect the size. The directory held
+390,789,471 bytes in 34,434 files (`du -sb`, [r197_du.txt]). Two sets are
+781,578,942 bytes, so `--experimental_disk_cache_gc_max_size=1G`. The earlier
+4G bound assumed that each compiler change adds new outputs. At 1G the cache
+holds about two sets, so a branch switch after a compiler change can evict the
+other branch's results. The owner's ruling (R197) fixes the value at 1G.
+
+### 12.4 The target (Step 4)
+
+One sitting, warm cache, `make verify-core`, branch with the settings above. The
+Bazel half is the time to the "Executed N out of M tests" line, and the Make
+half is the time from that line to the end. Both come from the time stamps of
+one `make verify-core` run [r198a.tslog, r198b.tslog].
+
+| Edit | Load before | Bazel half | Make half | Total | Executed | Target |
+|---|---|---|---|---|---|---|
+| (a) one line added at the end of `src/codegen/codegen.c` | 5.41 | 177.4 s | 85.0 s | 262.4 s | 189 of 2316 | below 300 s: PASS |
+| (b) one comment line in `scripts/exit_code_probe.sh` | 3.69 | 13.5 s | 82.6 s | 96.2 s | 10 of 2316 | below 180 s: PASS |
+
+- (a) changed the compiler: the sha256 of the Bazel-built `goo` was
+  c5c5ecce543aa9311b9f872e59b67452a0356560f41f6bdcdfcd62f970e73c91 before and
+  924487ea622e036221e548e5bcbfd289187b5d79cdcd0690394f75331fca92aa after
+  [sha_before.txt, sha_after_timed.txt]. Only 189 of 2316 tests ran again,
+  because the golden and fixture work is a build action (the compile/run
+  split, 6.6): the compiler change re-ran those actions, and their outputs were
+  byte-equal, so the run tests stayed cached. Each such action is in the Bazel
+  half time.
+- (b) executed 10 tests, and the list includes `//tests/probes:exit_code_probe`
+  [r198b.log].
+- Both edits were reverted. Neither is in a commit.
