@@ -1,0 +1,11 @@
+--- a/scripts/run_golden.sh
++++ b/scripts/run_golden.sh
+@@ -100,7 +100,7 @@
+     # exited 0 -- one number away from "495 passed, 0 failed", in a line
+     # nobody diffs.
+     new_dir empty
+-    row "an empty corpus is refused, not reported as a clean sweep" "$d" 1 "BROKEN"
++    row "an empty corpus is refused, not reported as a clean sweep" "$d" 1 "BROKENX"
+ 
+     [ "$bad_self" -ne 0 ] && exit 1
+     echo "$SELF: PASS (control green; $((checks_run - 1)) failure modes independently turn it red)"

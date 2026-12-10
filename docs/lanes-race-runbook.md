@@ -57,7 +57,7 @@ runtime detection: `include/lane_ownership.h` / `src/types/lane_ownership.c`
 implement four proof obligations as a single per-function AST walk, wired
 from `type_check_program` after body-checking completes. Each obligation
 has a golden reject fixture under `tests/golden/reject/`, exercised by
-`make test-golden-reject` (81/0 in `verify-core`):
+`bazel test //tests/golden/reject:test_golden_reject` (81/0 in `verify-core`):
 
 | Obligation | Guarantee | Reject fixture |
 |---|---|---|
@@ -118,7 +118,7 @@ practice on the paths they exercise:
    8-lane CPU-bound workload built via `lanes.Partition`/`lanes.Run` (comptime
    `count=8`), asserted bit-identical against the same computation run
    serially with no lanes/goroutines involved at all, plus informational
-   wall/CPU/speedup reporting (see its Makefile recipe comment for the
+   wall/CPU/speedup reporting (see the comment in `scripts/parallel_timing_probe.sh` for the
    opt-in `LANES_BENCH_ASSERT_SPEEDUP` hard gate).
 
 **Why this is a backstop and not a proof:** a genuine data race in the
@@ -228,6 +228,6 @@ either of these becomes true:
   validated against the spike's decisive probe. At that point a
   `stencil-race-probe` gate (compile the fiber-annotated build, run under
   TSan, assert clean) becomes a meaningful `verify-core` addition — mirror
-  it on `arena-valgrind-probe`'s SKIP-loudly-if-absent discipline
-  (`Makefile`, `arena-valgrind-probe` target) so it degrades gracefully on
+  it on the fail-loudly-if-absent discipline of
+  `//tests/probes:arena_valgrind_probe` (GOO_PROBE_NO_SKIP) so it fails clearly on
   machines without the instrumented build.

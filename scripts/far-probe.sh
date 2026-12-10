@@ -8,9 +8,20 @@ set -u
 BIN="$1"
 WORLD="$2"
 shift 2
-TMP=$(mktemp -d)
+# A SHORT directory, never TMPDIR: a Unix-domain socket path holds 107 bytes,
+# and Bazel's TEST_TMPDIR alone is 151. GFAR_TMPROOT exists only so that a test
+# can force a long root and prove the refusal below goes red.
+TMP=$(mktemp -d "${GFAR_TMPROOT:-/tmp}/gfar.XXXXXX") || { echo "far-probe: FAIL: mktemp failed"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 URL="ipc://$TMP/lane"
+# The longest socket the lanes runtime makes is "<URL>.coll.<rank>" or
+# "<URL>.halo.<rank>". A path above 107 bytes is a FAIL, never a skip.
+longest="$TMP/lane.coll.$((WORLD - 1))"
+if [ "${#longest}" -gt 107 ]; then
+  echo "far-probe: FAIL: socket path ${#longest} bytes is over the 107-byte sun_path limit: $longest"
+  exit 1
+fi
+echo "far-probe: socket path ${#longest} bytes"
 pids=()
 for r in $(seq 0 $((WORLD - 1))); do
   timeout 30 "$BIN" far "$r" "$URL" "$@" > "$TMP/out.$r" 2> "$TMP/err.$r" &

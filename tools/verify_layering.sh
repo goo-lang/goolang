@@ -25,23 +25,37 @@ set -uo pipefail
 
 BAZEL=${BAZEL:-bazel}
 
-# Extra flags added to every bazel invocation below. CI needs it: ubuntu's
-# llvm-dev ships only a VERSIONED llvm-config, so the coverage query -- which
-# loads //... and therefore //src/codegen -- would be refused by the repository
-# rule without --repo_env=GOO_LLVM_CONFIG.
+# Extra flags added to every bazel invocation below (none are needed in CI).
 #
-# DO NOT PUT --repo_env=CC HERE. The configs below pin clang deliberately, and
-# an override would make every assertion pass under gcc while checking nothing:
-# gcc does not declare layering_check, so the defect would build, the "REFUSED"
-# assertion would fail, and the honest failure would be blamed on the gate.
+# DO NOT PUT --config=host_cc HERE. The default toolchain is clang, which
+# declares layering_check. The host_cc config is gcc, which does not, and an
+# override would make every assertion pass under gcc while checking nothing:
+# the defect would build, the "REFUSED" assertion would fail, and the honest
+# failure would be blamed on the gate.
 BAZEL_EXTRA=${BAZEL_EXTRA:-}
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 rc=0
 
+# Bazel's output goes to a log, not to /dev/null. On 2026-11-30 three CI runs
+# printed only "bazel exit 1": the cause, a snapshot.ubuntu.com read timeout,
+# was in the output that this script threw away. show_log prints it when a
+# result is not the expected one.
+LOGDIR=$(mktemp -d) || exit 2
+trap 'rm -rf "$LOGDIR"' EXIT
+new_log() { mktemp "$LOGDIR/bazel.XXXXXX"; }
+show_log() {  # $1 = log file
+    local lines
+    lines=$(grep -m 10 '^ERROR' "$1")
+    [ -n "$lines" ] || lines=$(tail -n 15 "$1")
+    printf '%s\n' "$lines" | cut -c1-300 | sed 's/^/      | /'
+}
+
+LAST_LOG=""
 build() {
+    LAST_LOG=$(new_log)
     # shellcheck disable=SC2086
-    "$BAZEL" build "$@" $BAZEL_EXTRA >/dev/null 2>&1
+    "$BAZEL" build "$@" $BAZEL_EXTRA >"$LAST_LOG" 2>&1
     return $?
 }
 
@@ -54,6 +68,7 @@ expect() {
         printf '  OK    %s\n' "$what"; return 0
     fi
     printf '  WRONG %s (exit %d, wanted %s)\n' "$what" "$got" "$want"
+    show_log "$LAST_LOG"
     return 1
 }
 
@@ -62,7 +77,7 @@ build //testing/layering:ok --config=layering
 expect "the control builds under --config=layering" pass $? || rc=1
 build //testing/layering:violation --config=layering
 expect "the defect is REFUSED under --config=layering" fail $? || rc=1
-build //testing/layering:violation --config=clang
+build //testing/layering:violation
 expect "the same defect BUILDS with the feature off" pass $? || rc=1
 
 echo "visibility:"

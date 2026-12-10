@@ -47,7 +47,13 @@
 set -u
 
 PROBE="assertion-density-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel the runfiles root is the tree ($0 is a symlink one level too
+# deep, and there is no .git). It comes first, as in the other probes.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 # ASSERTION_DENSITY_ROOT overrides which tree's src/ gets scanned (the
 # self-test points it at a scratch copy). ASSERTION_DENSITY_BASELINE defaults
 # to the committed file. The self-test overrides it with a temporary file that
@@ -68,7 +74,9 @@ is_positive_int() { # $1 = candidate value; a whole number above zero
 }
 
 list_files() { # $1 = a directory containing an src/ tree (this fn is given the src/ dir itself)
-	find "$1" -type f -name '*.c' ! -name '*.tab.c' ! -name 'lex.yy.c' -print0 2>/dev/null | LC_ALL=C sort -z
+	# -L: a runfiles tree is made of symlinks, which plain -type f skips (it
+	# found zero files under Bazel and passed, a vacuous gate).
+	find -L "$1" -type f -name '*.c' ! -name '*.tab.c' ! -name 'lex.yy.c' -print0 2>/dev/null | LC_ALL=C sort -z
 }
 
 # Prints "<assertions> <executable-lines> <files>" for the src/ dir given.
@@ -201,7 +209,7 @@ if [ "${1:-}" = "--self-test" ]; then
 
 	# Fault: remove one assertion line from a copy.
 	mkdir -p "$W/t"
-	cp -r "$REPO_ROOT/src" "$W/t/src"
+	cp -rL "$REPO_ROOT/src" "$W/t/src"
 	if ! find_assertion_line "$W/t/src"; then
 		echo "$SELF: FAIL (no assertion line found in the copy -- cannot inject)"
 		exit 1
@@ -278,6 +286,12 @@ cur_assert="${cur_line%% *}"
 cur_rest="${cur_line#* }"
 cur_exec="${cur_rest%% *}"
 cur_files="${cur_rest#* }"
+
+# An empty set proves nothing: zero scanned files is a FAIL, never a pass.
+if [ "${cur_files:-0}" -lt 1 ]; then
+	echo "$PROBE: FAIL (0 .c files scanned under $ROOT/src -- an empty or unstaged tree proves nothing)"
+	exit 1
+fi
 
 base_line="$(grep -vE '^[[:space:]]*(#|$)' "$BASELINE" | head -n1)"
 base_assert="$(printf '%s\n' "$base_line" | awk '{print $1}')"

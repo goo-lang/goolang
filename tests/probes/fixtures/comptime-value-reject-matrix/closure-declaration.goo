@@ -1,0 +1,5 @@
+package main
+func main() {
+    f := func(comptime n int, s int) int { return s }
+    _ = f
+}

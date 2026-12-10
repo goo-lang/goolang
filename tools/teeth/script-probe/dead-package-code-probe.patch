@@ -1,0 +1,13 @@
+diff --git a/src/codegen/function_codegen.c b/src/codegen/function_codegen.c
+index 926fb667..86016199 100644
+--- a/src/codegen/function_codegen.c
++++ b/src/codegen/function_codegen.c
+@@ -1393,7 +1393,7 @@ static void codegen_set_package_linkage(LLVMValueRef fn,
+                                         const char* pkg_mangled,
+                                         const char* symbol_name) {
+     if (!fn || !pkg_mangled || symbol_name != pkg_mangled) return;
+-    LLVMSetLinkage(fn, LLVMInternalLinkage);
++    LLVMSetLinkage(fn, LLVMExternalLinkage);
+ }
+ 
+ static int codegen_predeclare_function(CodeGenerator* codegen, TypeChecker* checker,

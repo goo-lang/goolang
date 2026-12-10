@@ -1,0 +1,10 @@
+diff --git a/tests/quantum_emit/qir_teleport_probe.qasm b/tests/quantum_emit/qir_teleport_probe.qasm
+index 192c6fcb..10727456 100644
+--- a/tests/quantum_emit/qir_teleport_probe.qasm
++++ b/tests/quantum_emit/qir_teleport_probe.qasm
+@@ -1,4 +1,4 @@
+-OPENQASM 3.0;
++OPENQASM 3.1;
+ include "stdgates.inc";
+ qubit[3] q;
+ bit[4] c;

@@ -1,0 +1,10 @@
+diff --git a/examples/commaok_probe.expected.txt b/examples/commaok_probe.expected.txt
+index 4c9fbad2..a9233953 100644
+--- a/examples/commaok_probe.expected.txt
++++ b/examples/commaok_probe.expected.txt
+@@ -1,4 +1,4 @@
+-PASS: present key ok=true
++XASS: present key ok=true
+ 30
+ 0
+ PASS: present zero value ok=true

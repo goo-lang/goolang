@@ -1,0 +1,13 @@
+diff --git a/src/compiler/goo.c b/src/compiler/goo.c
+index c41ad944..73d8e189 100644
+--- a/src/compiler/goo.c
++++ b/src/compiler/goo.c
+@@ -160,6 +160,8 @@ int main(int argc, char* argv[]) {
+     if (success && options->run_after_compile && !options->emit_llvm_ir) {
+         exit_code = run_program(options->output_file, options->run_args,
+                                 options->run_arg_count, options->verbose);
++        // CONTROL (run-exit-probe): `goo -r` drops the child exit code.
++        if (!options->delete_output_after_run) exit_code = 0;
+     }
+ 
+     // A refused or failed --emit-qasm3 run must not leave the -o file of an

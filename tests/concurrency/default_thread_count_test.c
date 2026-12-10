@@ -1,6 +1,8 @@
 // Unit test for goo_default_thread_count(): GOMAXPROCS/NCPU resolution policy.
 // Pure function, no threads — deterministic. Mirrors the spec's resolution table.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>

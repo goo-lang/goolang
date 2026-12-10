@@ -29,7 +29,9 @@
 # empty directory. Exit codes are read directly, never through a pipe.
 # Usage: diag_format_probe.sh [--self-test]
 set -u
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
 COMPILER="${COMPILER:-$ROOT/bin/goo}"
 case "$COMPILER" in /*) ;; *) COMPILER="$PWD/$COMPILER" ;; esac
 FIXTURES="$ROOT/tests/diag_format"

@@ -1,0 +1,13 @@
+diff --git a/scripts/findings_probe.sh b/scripts/findings_probe.sh
+index 6751d8ea..b54b9120 100755
+--- a/scripts/findings_probe.sh
++++ b/scripts/findings_probe.sh
+@@ -144,7 +144,7 @@ run_check_only() { # $1 = sarif path
+ 	fi
+ 	# Task 18: the GitHub upload limits, checked here so a rejection never
+ 	# appears first on GitHub.
+-	if ! python3 "$REPO_ROOT/tools/sarif_merge.py" --check-limits "$sarif"; then
++	if ! python3 "$REPO_ROOT/tools/sarif_merge.py" --validate-only "$sarif"; then
+ 		return 1
+ 	fi
+ 	python3 "$REPO_ROOT/tools/findings_gate.py" check "$sarif" "$FINDINGS_BASELINE" "$FINDINGS_SUPPRESSIONS"

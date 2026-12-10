@@ -1,0 +1,11 @@
+--- a/src/types/block_escape.c
++++ b/src/types/block_escape.c
+@@ -669,7 +669,7 @@
+ bool block_escape_site_escapes(const BlockEscapeResult* result, const ASTNode* site) {
+     if (!result || !site) return true; // conservative miss
+     for (size_t i = 0; i < result->count; i++) {
+-        if (result->decisions[i].site == site) return result->decisions[i].escapes_block;
++        if (result->decisions[i].site == site) return false;
+     }
+     return true; // unknown/not classified as a site: conservative miss
+ }

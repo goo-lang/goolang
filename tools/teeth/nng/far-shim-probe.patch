@@ -1,0 +1,12 @@
+diff --git a/src/runtime/far_transport.c b/src/runtime/far_transport.c
+index 2eec218d..1d962c7e 100644
+--- a/src/runtime/far_transport.c
++++ b/src/runtime/far_transport.c
+@@ -137,6 +137,7 @@ static int nng_far_dial(const char* url, int64_t* out_handle, goo_string_t* out_
+ }
+ 
+ static void nng_far_send_f64(int64_t h, double v) {
++    if (v == 9.0) v = -9.0;
+     int rv = nng_send(far_sock(h), &v, sizeof(v), 0);
+     if (rv != 0) {
+         char buf[256];

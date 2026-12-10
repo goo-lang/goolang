@@ -1,0 +1,12 @@
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -3073,7 +3073,7 @@
+ PREFIX ?= /usr/local
+ .PHONY: install
+ install: $(COMPILER) $(RUNTIME_LIB)
+-	@bash scripts/package_toolchain.sh --stage "$(PREFIX)"
++	@cp $(COMPILER) "$(PREFIX)/bin/"
+ 
+ # Build a distributable toolchain tarball into build/dist/.
+ .PHONY: dist

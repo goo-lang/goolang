@@ -2,6 +2,11 @@
 // the buffering envelope (sends never block on remote progress for the
 // protocol's in-flight counts), and the "far: closed" vs hard-failure
 // error split the lanes.go pumps compare against.
+// Every check below is an assert(), so a build with NDEBUG would pass
+// without checking anything. Refuse that build.
+#ifdef NDEBUG
+#error "far_transport_test.c must be built without NDEBUG: its checks are assert()s"
+#endif
 #include "far_transport.h"
 #include "runtime.h"
 #include <nng/nng.h>
@@ -14,6 +19,24 @@
 #include <unistd.h>
 
 static char url[256];
+
+// A Unix-domain socket path must fit sun_path (108 bytes). A longer path makes
+// nng_listen fail with an error that does not name the cause, so the test
+// refuses it first with a clear message.
+#define SOCK_PATH_LIMIT 100
+
+static char g_made_dir[64];
+
+// Runs only for a directory that this test made itself. A directory given
+// by tools/with_short_tmpdir.sh is removed by that script.
+static void remove_made_dir(void) {
+    char path[96];
+    snprintf(path, sizeof(path), "%s/sock", g_made_dir);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/sock2", g_made_dir);
+    unlink(path);
+    rmdir(g_made_dir);
+}
 
 static int str_eq(goo_string_t s, const char* want) {
     return s.length == strlen(want) && memcmp(s.data, want, s.length) == 0;
@@ -30,9 +53,25 @@ static void* closer_thread(void* arg) {
 }
 
 int main(void) {
-    char tmpl[] = "/tmp/goo-far-test-XXXXXX";
-    char* dir = mkdtemp(tmpl);
-    assert(dir);
+    // GOO_SHORT_TMPDIR comes from tools/with_short_tmpdir.sh (a `mktemp -d
+    // /tmp/goo.XXXXXX` directory, removed by the script). Without it, make
+    // the same kind of directory here and remove it at exit.
+    const char* dir = getenv("GOO_SHORT_TMPDIR");
+    if (!dir || !*dir) {
+        snprintf(g_made_dir, sizeof(g_made_dir), "/tmp/goo.XXXXXX");
+        if (!mkdtemp(g_made_dir)) {
+            fprintf(stderr, "far_transport_test: FAIL: mkdtemp /tmp/goo.XXXXXX failed\n");
+            return 1;
+        }
+        atexit(remove_made_dir);
+        dir = g_made_dir;
+    }
+    if (strlen(dir) + strlen("/sock2") >= SOCK_PATH_LIMIT) {
+        fprintf(stderr,
+                "far_transport_test: FAIL: socket path %s/sock2 is %zu bytes, the limit is %d (sun_path is 108)\n",
+                dir, strlen(dir) + strlen("/sock2"), SOCK_PATH_LIMIT);
+        return 1;
+    }
     snprintf(url, sizeof(url), "ipc://%s/sock", dir);
 
     goo_string_t err;

@@ -1,0 +1,11 @@
+diff --git a/tools/gen_compile_commands.sh b/tools/gen_compile_commands.sh
+--- a/tools/gen_compile_commands.sh
++++ b/tools/gen_compile_commands.sh
+@@ -291,6 +291,7 @@
+ # LC_ALL=C order: plain code-point comparison on these ASCII repo-relative
+ # paths is byte-for-byte what `sort` under LC_ALL=C would give.
+ entries.sort(key=lambda e: e["file"])
++del entries[-1]
+ 
+ with open(out_path, "w", encoding="utf-8") as f:
+     json.dump(entries, f, indent=2)

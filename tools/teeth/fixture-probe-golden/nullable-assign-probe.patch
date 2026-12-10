@@ -1,0 +1,10 @@
+diff --git a/examples/nullable_assign_probe.expected.txt b/examples/nullable_assign_probe.expected.txt
+index c4339829..cc73e8f6 100644
+--- a/examples/nullable_assign_probe.expected.txt
++++ b/examples/nullable_assign_probe.expected.txt
+@@ -1,4 +1,4 @@
+-PASS: default nil
++XASS: default nil
+ PASS: reassign nil
+ 7
+ 42

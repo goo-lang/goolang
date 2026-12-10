@@ -1,0 +1,8 @@
+diff --git a/examples/enum_ctor_probe.expected.txt b/examples/enum_ctor_probe.expected.txt
+index 67333ef8..b1a1a0c2 100644
+--- a/examples/enum_ctor_probe.expected.txt
++++ b/examples/enum_ctor_probe.expected.txt
+@@ -1,2 +1,2 @@
+-PASS: enum declared
++XASS: enum declared
+ PASS: variants constructed

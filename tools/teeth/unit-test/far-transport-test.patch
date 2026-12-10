@@ -1,0 +1,13 @@
+diff --git a/src/runtime/far_transport.c b/src/runtime/far_transport.c
+index 2eec218d..7bb83d2b 100644
+--- a/src/runtime/far_transport.c
++++ b/src/runtime/far_transport.c
+@@ -150,7 +150,7 @@ static int nng_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
+     size_t sz = sizeof(tmp);
+     int rv = nng_recv(far_sock(h), &tmp, &sz, 0);
+     if (rv == NNG_ECLOSED) {
+-        *out_err = goo_string_new("far: closed");
++        *out_err = goo_string_new("far: closed!");
+         return 0;
+     }
+     if (rv != 0) {

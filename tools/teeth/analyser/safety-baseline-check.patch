@@ -1,0 +1,7 @@
+diff --git a/scripts/safety-baseline.txt b/scripts/safety-baseline.txt
+--- a/scripts/safety-baseline.txt
++++ b/scripts/safety-baseline.txt
+@@ -61,2 +61,3 @@
+ c-unsafe-string-api:src/types/types.c:324
+ c-unsafe-string-api:src/types/types.c:325
++c-unsafe-string-api:src/types/teeth_removed_file.c:1

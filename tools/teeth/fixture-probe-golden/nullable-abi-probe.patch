@@ -1,0 +1,10 @@
+diff --git a/examples/nullable_abi_probe.expected.txt b/examples/nullable_abi_probe.expected.txt
+index fab7f565..451b2092 100644
+--- a/examples/nullable_abi_probe.expected.txt
++++ b/examples/nullable_abi_probe.expected.txt
+@@ -1,4 +1,4 @@
+-PASS: ?Point value != nil
++XASS: ?Point value != nil
+ 6
+ PASS: ?Point nil == nil
+ 0

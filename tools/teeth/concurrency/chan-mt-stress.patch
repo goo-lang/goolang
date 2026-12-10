@@ -1,0 +1,13 @@
+diff --git a/src/runtime/channels.c b/src/runtime/channels.c
+index 4c6a2e33..f2c68f26 100644
+--- a/src/runtime/channels.c
++++ b/src/runtime/channels.c
+@@ -325,7 +325,7 @@ int goo_chan_send(goo_channel_t* ch, void* data) {
+ 
+         // Copy data to buffer
+         void* dest = (char*)ch->buffer + (ch->tail * ch->elem_size);
+-        memcpy(dest, data, ch->elem_size);
++        memset(dest, 0, ch->elem_size);   // CONTROL: the sent value is dropped
+         
+         ch->tail = (ch->tail + 1) % ch->capacity;
+         ch->length++;

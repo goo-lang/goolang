@@ -1,0 +1,14 @@
+diff --git a/src/compiler/goo.c b/src/compiler/goo.c
+index ff3d2378..1a436b8d 100644
+--- a/src/compiler/goo.c
++++ b/src/compiler/goo.c
+@@ -497,7 +497,8 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
+             // `--` that getopt consumed guards program flags). Borrowed
+             // pointers into main's argv — no copies to free.
+             options->run_args = &argv[optind + 1];
+-            options->run_arg_count = argc - optind - 1;
++            // CONTROL (subcommand-probe): `goo run` forwards no program arguments.
++            options->run_arg_count = 0;
+             options->run_after_compile = true;
+             break;
+         case GOO_MODE_BUILD:

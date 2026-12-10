@@ -1,0 +1,11 @@
+--- a/scripts/deadlock_poll_probe.sh
++++ b/scripts/deadlock_poll_probe.sh
+@@ -97,7 +97,7 @@
+         sed 's/^/      /' "$WORK/run.out"
+         return 1
+     fi
+-    if ! grep -q "$MSG" "$WORK/run.err"; then
++    if ! grep -q "all" "$WORK/run.err"; then
+         echo "    $label: exit 2 without the message \"$MSG\""
+         sed 's/^/      /' "$WORK/run.err"
+         return 1

@@ -1,0 +1,13 @@
+diff --git a/scripts/link_flags_probe.sh b/scripts/link_flags_probe.sh
+index 317468bc..58dd7683 100755
+--- a/scripts/link_flags_probe.sh
++++ b/scripts/link_flags_probe.sh
+@@ -81,7 +81,7 @@ WORKDIR="$(mktemp -d)"
+ trap 'rm -rf "$WORKDIR"' EXIT
+ 
+ SRC="$WORKDIR/hello.goo"
+-printf 'package main\nfunc main() {}\n' > "$SRC"
++printf 'package main\nfunc main() { panic("x") }\n' > "$SRC"
+ 
+ RC=0
+ LOG=""

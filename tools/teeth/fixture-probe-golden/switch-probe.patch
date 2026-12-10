@@ -1,0 +1,10 @@
+diff --git a/examples/switch_probe.expected.txt b/examples/switch_probe.expected.txt
+index 5e043dbe..9cb4063a 100644
+--- a/examples/switch_probe.expected.txt
++++ b/examples/switch_probe.expected.txt
+@@ -1,4 +1,4 @@
+-first
++Xirst
+ second
+ default-taken
+ a
