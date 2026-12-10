@@ -1,0 +1,18 @@
+diff --git a/src/codegen/expression_codegen.c b/src/codegen/expression_codegen.c
+index 3129703a..598270de 100644
+--- a/src/codegen/expression_codegen.c
++++ b/src/codegen/expression_codegen.c
+@@ -440,7 +440,12 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
+ 
+             LLVMBasicBlockRef match_bb = codegen_create_block(codegen, "ta.ok");
+             LLVMBasicBlockRef miss_bb  = codegen_create_block(codegen, "ta.panic");
+-            LLVMBuildCondBr(codegen->builder, match, match_bb, miss_bb);
++            /* RED CONTROL of rtti-assert-panic-probe: a failed concrete type
++             * assertion never reaches the panic block, so `x.(int)` on a string
++             * no longer exits 2. */
++            (void)match;
++            LLVMBuildBr(codegen->builder, match_bb);
++            (void)miss_bb;
+ 
+             // Miss: panic naming the DYNAMIC (actually held) type, not just
+             // the static ones (Task 4 of the interface-type-descriptor plan).

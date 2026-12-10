@@ -21,7 +21,13 @@
 # Exit codes are read directly, never through a pipe.
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel the script runs through a launcher in tests/probes/, so the
+# directory of the script is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 FLOOR_REL="tests/stdlib/api-floor.txt"
 
 # The gate never skips: it needs python3 and bash only (the API denominator is
@@ -107,8 +113,10 @@ fresh_copy() {
 		"$ROOT"/scripts/goostd_pkg_dirs.sh "$d/scripts/"
 	cp "$ROOT"/src/types/shim_signatures.c "$ROOT"/src/types/type_checker.c \
 		"$ROOT"/src/types/expression_checker.c "$d/src/types/"
-	cp -R "$ROOT/examples" "$ROOT/goostd" "$d/"
-	cp -R "$ROOT/tests/stdlib" "$d/tests/"
+	# -L: under Bazel the data arrives as symlinks into the source tree, and a
+	# copy of a symlink would send each fault through it into the real files.
+	cp -RL "$ROOT/examples" "$ROOT/goostd" "$d/"
+	cp -RL "$ROOT/tests/stdlib" "$d/tests/"
 }
 
 # expect_red NAME DIR TAG: the gate must fail and print FAIL[TAG].

@@ -1,0 +1,11 @@
+diff --git a/tests/models/deadlock_detector.pml b/tests/models/deadlock_detector.pml
+index d31aec67..b0d18ed7 100644
+--- a/tests/models/deadlock_detector.pml
++++ b/tests/models/deadlock_detector.pml
+@@ -353,5 +353,5 @@ inline cond_broadcast(cv) {
+ #else
+         assert(nblocked >= sg_n);
+-        nblocked = nblocked - sg_n;
++        nblocked = nblocked;
+ #endif
+         sg_n = 0;

@@ -50,7 +50,7 @@ jobs:
           if [ "$n" -eq 0 ]; then
             echo "::error::scope: 0 changed files against $BASE; the diff is broken, not empty"; exit 1
           fi
-          hits=$(printf '%s\n' "$changed" | grep -E '^(Containerfile|Makefile|src/.*|scripts/(podman_build|repro_build_probe|record_toolchain|podman_image_probe)\.sh|\.github/workflows/repro\.yml)$' || true)
+          hits=$(printf '%s\n' "$changed" | grep -E '^(Containerfile|Makefile|src/.*|scripts/(podman_build|repro_build_probe|record_toolchain|podman_image_probe)\.sh|\.github/workflows/repro\.yml|\.github/actions/setup-bazel-cached/action\.yml)$' || true)
           if [ -n "$hits" ]; then
             echo "scope: $n changed files, these can affect the build:"; printf '%s\n' "$hits" | sed 's/^/  /'
             echo "relevant=true" >> "$GITHUB_OUTPUT"
@@ -58,6 +58,30 @@ jobs:
             echo "scope: $n changed files, none can affect the build; the check passes without a build"
             echo "relevant=false" >> "$GITHUB_OUTPUT"
           fi
+
+      # The gate (scripts/podman_build.sh) mounts the host Bazel repository
+      # cache read-only into each container and refuses to run when that
+      # directory is absent. This step makes the cache. It restores the cache
+      # that the `bazel test //...` job of bazel.yml saves on a push to main,
+      # and it never saves. Same step as the `hermetic` job there, without a
+      # disk cache: a disk cache must not reach the gate.
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
+        if: steps.scope.outputs.relevant == 'true'
+        with:
+          cache-save: false
+
+      # FILL THE CACHE ON THE HOST. The gate mounts the cache read-only, so a
+      # download inside the container fails ("Read-only file system"). The
+      # restore above can miss: the key carries the pin hash (see THE CACHES
+      # in .github/actions/setup-bazel-cached/action.yml), so a pin change, the first push after it, or an evicted
+      # cache restores nothing. On 2026-12-02 PR #426 missed and the container
+      # failed on @rules_shell+. This runs the analysis of the targets that the
+      # container builds (tools/bazel_lexer.sh), with downloads on, into the
+      # same writable cache. On a full cache it downloads nothing.
+      - name: Fill the repository cache for the read-only mount
+        if: steps.scope.outputs.relevant == 'true'
+        run: CC=gcc-14 BAZEL_CC='' tools/bazel_local.sh build --nobuild //src/compiler:goo //src/runtime:goo_runtime_archive
 
       - name: Tool versions
         if: steps.scope.outputs.relevant == 'true'

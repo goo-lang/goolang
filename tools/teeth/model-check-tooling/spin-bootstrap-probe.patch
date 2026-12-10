@@ -1,0 +1,11 @@
+diff --git a/scripts/spin_bootstrap.sh b/scripts/spin_bootstrap.sh
+index 4779ba50..18d23832 100755
+--- a/scripts/spin_bootstrap.sh
++++ b/scripts/spin_bootstrap.sh
+@@ -64,5 +64,5 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ SPIN_VERSION_PINNED="6.5.2"
+ SPIN_VERSION_MIN="6.5"
+-SPIN_SHA256="e46a3bd308c4cd213cc466a8aaecfd5cedc02241190f3cb9a1d1b87e5f37080a"
++SPIN_SHA256="e46a3bd308c4cd213cc466a8aaecfd5cedc02241190f3cb9a1d1b87e5f37080b"
+ SPIN_BOOTSTRAP_IGNORE_PATH="${SPIN_BOOTSTRAP_IGNORE_PATH:-0}"
+ SPIN_MAKE_CFLAGS="-O2 -DNXT -Wall -pedantic -Wno-error=implicit-function-declaration"

@@ -1,0 +1,11 @@
+--- a/scripts/outoftree_probe.sh
++++ b/scripts/outoftree_probe.sh
+@@ -65,7 +65,7 @@
+         { echo '#!/usr/bin/env bash'; echo "REAL='$REAL'"; echo "ROOT='$ROOT'"; printf '%s\n' "$1"; } > "$SW/goo"
+         chmod +x "$SW/goo"
+     }
+-    run() { COMPILER="$SW/goo" "$0" "$PROG" >"$SW/out.log" 2>&1; }
++    run() { COMPILER="$SW/goo" "$0" "$PROG" >"$SW/out.log" 2>&1; true; }
+ 
+     # The stub names the stdlib root itself, so goostd is found with no help
+     # from the executable path: both passes go through the real compiler.

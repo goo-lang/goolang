@@ -1345,10 +1345,14 @@ static LLVMTypeRef* codegen_append_entry_main_params(CodeGenerator* codegen,
 // now find-or-creates the same prototype, then fills in the body); keeping them
 // in step is what makes the two passes agree on name and signature.
 //
-// Error-union functions are skipped: their prototype is built by
-// codegen_generate_error_union_function when the decl is reached, and no plain
-// leaf package forward-references one (that case is deferred). Returns 1 on
-// success (including the skip), 0 on failure.
+// An error-union function IS predeclared: its return type lowers to a literal
+// struct {i1, {value, error}}, so the prototype and the later definition agree.
+// codegen_generate_error_union_function find-or-creates the same prototype.
+// A user struct returned by value is predeclared too: the type checker holds
+// one Type* for each named type, so the prototype and the body lower it to
+// the same named LLVM struct, and an unnamed struct lowers to a uniqued
+// literal (codegen_get_struct_type). Returns 1 on success (including a skip
+// for a generic or comptime template), 0 on failure.
 // Comptime value params Task 3: does this (non-method) function declaration
 // carry any `comptime` parameter? Duplicated (not shared) with codegen.c's
 // identically-named static helper — per-TU static helper is this codebase's
@@ -1413,24 +1417,9 @@ static int codegen_predeclare_function(CodeGenerator* codegen, TypeChecker* chec
     Type* return_type = func_decl->return_type
         ? type_from_ast(checker, func_decl->return_type)
         : type_checker_get_builtin(checker, TYPE_VOID);
-    if (!return_type || type_is_error_union(return_type)) return 1;
-
-    // Skip functions returning a NAMED LLVM struct (a user struct returned by
-    // value): its LLVM type is keyed on the Type* pointer, and the prototype's
-    // and body's independent type_from_ast() results are distinct pointers, so
-    // the two would mint `anon`/`anon.1` named types and fail the verifier.
-    // Anonymous tuple/multi-return structs now lower to a uniqued LITERAL struct
-    // (codegen_get_struct_type), which is identical across calls — so those we
-    // DO predeclare, giving forward-reference support for multi-return functions
-    // (e.g. utf8 DecodeRune calling decodeRuneSlow, defined later). LLVM's own
-    // literal-vs-named distinction (LLVMGetStructName == NULL for literals) is
-    // the reliable discriminator.
+    if (!return_type) return 1;
     LLVMTypeRef lowered_ret = codegen_type_to_llvm(codegen, return_type);
     if (!lowered_ret) return 1;
-    if (LLVMGetTypeKind(lowered_ret) == LLVMStructTypeKind &&
-        LLVMGetStructName(lowered_ret) != NULL) {
-        return 1;
-    }
 
     // Method mangling (T__m) then package prefixing (goo_pkg__<pkg>__...).
     char* mangled = NULL;
@@ -1779,6 +1768,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
                         int64_t v = codegen->active_comptime_values[comptime_idx];
                         pv->has_const_int_value = 1;
                         pv->const_int_value = (uint64_t)v;
+                        pv->const_int_sign = v < 0 ? GOO_CONST_NEG : GOO_CONST_NONNEG;
                         pv->comptime_value = comptime_value_new(COMPTIME_VALUE_INT);
                         if (pv->comptime_value) pv->comptime_value->int_value = v;
                     }
@@ -3208,8 +3198,9 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
     // directly. Works for both package and local consts (no type-checker
     // Variable required — a local const's is already torn down by codegen time).
     {
-        uint64_t folded;
-        if (goo_fold_const_int(const_decl->values, &folded)) {
+        GooConstInt folded_ci;
+        if (goo_fold_const_int_signed(checker, const_decl->values, &folded_ci)) {
+            const uint64_t folded = folded_ci.bits;
             for (size_t i = 0; i < const_decl->name_count; i++) {
                 const char* const_name = const_decl->names[i];
                 Variable* known = type_checker_lookup_variable(checker, const_name);
@@ -3226,16 +3217,11 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                 }
                 if (!ct) {
                     // Untyped int const default type is `int` (int64 here);
-                    // a value past int64's signed range takes uint64 — unless
-                    // the RHS is negative-ROOTED: the fold is 64-bit modular,
-                    // so `-5` also lands past INT64_MAX (0xFFFF...FB) and must
-                    // stay int64. Mirrors type_check_const_decl's identical
-                    // disambiguation (see its comment for the convention and
-                    // the `0 - 5` residual deviation).
-                    ct = (folded <= 9223372036854775807ULL ||
-                          is_negated_int_const_expr(const_decl->values))
-                             ? type_checker_get_builtin(checker, TYPE_INT64)
-                             : type_checker_get_builtin(checker, TYPE_UINT64);
+                    // a value past int64's signed range takes uint64.
+                    // Mirrors type_check_const_decl.
+                    ct = goo_const_int_needs_uint64(&folded_ci, const_decl->values)
+                             ? type_checker_get_builtin(checker, TYPE_UINT64)
+                             : type_checker_get_builtin(checker, TYPE_INT64);
                 }
                 LLVMTypeRef lt = codegen_type_to_llvm(codegen, ct);
                 if (!lt) {
@@ -3243,8 +3229,34 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                                   "Failed to convert type for constant '%s'", const_name);
                     return 0;
                 }
-                LLVMValueRef cv = LLVMConstInt(lt, (unsigned long long)(uint64_t)folded,
-                                               type_is_signed(ct));
+                // A float-typed const folds through the INTEGER folder when its
+                // RHS is a pure integer expression (`const n float64 = 3 / 2`:
+                // Go divides as untyped ints, then converts, so n is 1.0).
+                // LLVMConstInt on a float type builds an invalid `i0` value,
+                // so convert the folded integer to a real constant instead.
+                // The folded sign says how to read the bits. An UNKNOWN sign
+                // means the value left [-2^63, 2^64): refuse it loudly, never
+                // convert a wrapped pattern.
+                LLVMValueRef cv;
+                // The checker-aware fold may resolve a const identifier, so
+                // the folded type must always be a lowered, non-null type.
+                GOO_ASSERT(ct != NULL && lt != NULL);
+                if (type_is_float(ct)) {
+                    GOO_ASSERT(LLVMGetTypeKind(lt) == LLVMFloatTypeKind ||
+                               LLVMGetTypeKind(lt) == LLVMDoubleTypeKind);
+                    if (folded_ci.sign == GOO_CONST_SIGN_UNKNOWN) {
+                        codegen_error(codegen, decl->pos,
+                                      "float constant '%s' is outside the supported "
+                                      "integer constant range", const_name);
+                        return 0;
+                    }
+                    double rv = folded_ci.sign == GOO_CONST_NEG
+                                    ? (double)(int64_t)folded : (double)folded;
+                    cv = LLVMConstReal(lt, rv);
+                } else {
+                    cv = LLVMConstInt(lt, (unsigned long long)(uint64_t)folded,
+                                      type_is_signed(ct));
+                }
                 LLVMValueRef g = LLVMAddGlobal(codegen->module, lt, const_name);
                 LLVMSetInitializer(g, cv);
                 LLVMSetGlobalConstant(g, 1);
@@ -3272,6 +3284,7 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                         // false-rejecting a representable local const).
                         tcv->has_const_int_value = 1;
                         tcv->const_int_value = folded;
+                        tcv->const_int_sign = folded_ci.sign;
                         scope_add_variable(checker->current_scope, tcv);
                     }
                 }

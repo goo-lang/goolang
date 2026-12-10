@@ -1,0 +1,8 @@
+package main
+import "fmt"
+func main() {
+	x := 1
+	p := &x
+	*p = 42
+	fmt.Println(x)
+}

@@ -1,0 +1,13 @@
+diff --git a/src/types/local_escape.c b/src/types/local_escape.c
+index 650f7381..bf526d1a 100644
+--- a/src/types/local_escape.c
++++ b/src/types/local_escape.c
+@@ -484,7 +484,7 @@ EscapeReasons local_escape_local_reasons(const LocalEscapeResult* result,
+     }
+     size_t j = summary_local_index(s, local);
+     if (j == ESCAPE_NO_SLOT) {
+-        return ESCAPE_REASON_ALL;      // known function, unknown local
++        return ESCAPE_REASON_NONE;     // known function, unknown local
+     }
+     return s->reasons[j];
+ }

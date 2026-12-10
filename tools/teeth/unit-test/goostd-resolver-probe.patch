@@ -1,0 +1,13 @@
+diff --git a/src/package/import_resolver.c b/src/package/import_resolver.c
+index ac916064..7e9317a2 100644
+--- a/src/package/import_resolver.c
++++ b/src/package/import_resolver.c
+@@ -296,7 +296,7 @@ int resolve_import(const char* import_path, const char* source_dir, PackageSourc
+     const char* resolved_path = normalize_import_path(import_path);
+     char gooroot_pkg_dir[4096];
+     snprintf(gooroot_pkg_dir, sizeof(gooroot_pkg_dir), "%s/%s", goo_gooroot_dir(), resolved_path);
+-    if (resolve_package_dir(gooroot_pkg_dir, import_path, 0, out) == 0) return 0;
++    if (resolve_package_dir(gooroot_pkg_dir, import_path, 0, out) == 0 && false) return 0;
+ 
+     // LAST tier: the main .goo file's own directory, bare-name fallback.
+     // Deliberately tried only after GOOROOT has already failed.

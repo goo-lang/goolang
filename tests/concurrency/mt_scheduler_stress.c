@@ -2,7 +2,9 @@
 // RED before M8c (UAF on the goroutine's own stack + shared main_context/
 // current_goroutine across workers) → crashes/corrupts in a meaningful
 // fraction of the 100 batches. GREEN after M8c → 0 crashes, correct count.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "runtime.h"
 #include <stdatomic.h>
 #include <stdio.h>

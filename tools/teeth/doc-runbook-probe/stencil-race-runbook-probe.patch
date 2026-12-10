@@ -1,0 +1,13 @@
+diff --git a/docs/lanes-race-runbook.md b/docs/lanes-race-runbook.md
+index a19dc140..7e375c2b 100644
+--- a/docs/lanes-race-runbook.md
++++ b/docs/lanes-race-runbook.md
+@@ -214,7 +214,7 @@ Any mismatch here is conclusive: investigate as a real bug (start with
+ `lane_ownership.c`'s under-reject envelope above — that is the first place
+ a real race would slip through the compile-time proofs).
+ 
+-## When to revisit
++## When to reconsider
+ 
+ Revisit this runbook (and re-open the question of an automated gate) when
+ either of these becomes true:

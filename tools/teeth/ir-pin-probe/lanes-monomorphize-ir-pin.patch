@@ -1,0 +1,24 @@
+diff --git a/src/codegen/call_codegen.c b/src/codegen/call_codegen.c
+index bc802909..437c8034 100644
+--- a/src/codegen/call_codegen.c
++++ b/src/codegen/call_codegen.c
+@@ -183,8 +183,18 @@ static ValueInfo* codegen_generate_pkg_selector_call(CodeGenerator* codegen,
+     // top of the main-pass codegen_generate_program (codegen.c).
+     if (!fn && call->comptime_value_arg_count > 0) {
+         char* base = codegen_pkg_mangled_symbol(pkg_name, sel_name);
++        /* RED CONTROL of lanes-monomorphize-ir-pin: a call
++         * `lanes.Partition(x, 2)` looks up the instance of count 4, so the
++         * call edge of the count-2 call points at the wrong instance. Both
++         * instances still exist, so the module builds. */
++        const int64_t* red_values = call->comptime_value_args;
++        static const int64_t red_four = 4;
++        if (call->comptime_value_arg_count == 1 && red_values[0] == 2 &&
++            strcmp(sel_name, "Partition") == 0) {
++            red_values = &red_four;
++        }
+         char* inst_sym = base
+-            ? codegen_mangle_comptime_instance(base, call->comptime_value_args,
++            ? codegen_mangle_comptime_instance(base, red_values,
+                                                call->comptime_value_arg_count)
+             : NULL;
+         free(base);

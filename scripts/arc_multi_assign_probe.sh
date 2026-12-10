@@ -59,7 +59,7 @@ case "${COMPILER:-}" in
     *) COMPILER="$PWD/$COMPILER" ;;
 esac
 
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$PWD"; else ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"; fi
 [ -n "$ROOT" ] || ROOT="$PWD"
 cd "$ROOT" || exit 2
 
@@ -68,10 +68,11 @@ cd "$ROOT" || exit 2
 # behaves exactly as it did.
 COMPILER="${COMPILER:-$ROOT/bin/goo}"
 SRC="examples/arc_multi_assign_probe.goo"
-WORK="${ARC_MULTIASSIGN_WORKDIR:-build}"
+WORK="${ARC_MULTIASSIGN_WORKDIR:-${TEST_TMPDIR:-build}}"
 fail=0
 
-[ -x "$COMPILER" ] || { echo "arc-multi-assign-probe: FAIL (no bin/goo)"; exit 1; }
+# shellcheck source=scripts/prebuilt_fixture.sh
+. "$ROOT/scripts/prebuilt_fixture.sh" || exit 2
 [ -f "$SRC" ] || { echo "arc-multi-assign-probe: FAIL (no $SRC)"; exit 1; }
 mkdir -p "$WORK"
 
@@ -89,10 +90,10 @@ fi
 
 echo "=== arc-multi-assign-probe: a, b = x, y must free what the slots held ==="
 
-GOO_ARC_RELEASE=0 "$COMPILER" -O2 -o "$WORK/arc_ma_off" "$SRC" > "$WORK/arc_ma_off.cerr" 2>&1 \
-    || { echo "  FAIL (compile, release off)"; cat "$WORK/arc_ma_off.cerr"; exit 1; }
-"$COMPILER" -O2 -o "$WORK/arc_ma_on" "$SRC" > "$WORK/arc_ma_on.cerr" 2>&1 \
-    || { echo "  FAIL (compile, release on)"; cat "$WORK/arc_ma_on.cerr"; exit 1; }
+get_fixture_bin ma_off "$WORK/arc_ma_off" "$SRC" off -O2 || exit 1
+MA_OFF="$FIXTURE_BIN"
+get_fixture_bin ma_on "$WORK/arc_ma_on" "$SRC" on -O2 || exit 1
+MA_ON="$FIXTURE_BIN"
 
 # Blocks still held at exit.
 #
@@ -133,8 +134,8 @@ real_errors() {
         || true
 }
 
-out_off=$("$WORK/arc_ma_off")
-out_on=$("$WORK/arc_ma_on")
+out_off=$("$MA_OFF")
+out_on=$("$MA_ON")
 
 # CORRECTNESS FIRST, and it outranks every byte below. A release in the wrong
 # place makes `swapped` print the wrong string or read freed memory, and no
@@ -148,8 +149,8 @@ else
     echo "  output identical off/on: $(echo "$out_on" | tr '\n' ' ')"
 fi
 
-valgrind --leak-check=full "$WORK/arc_ma_off" > /dev/null 2> "$WORK/arc_ma_off.vg"
-valgrind --leak-check=full "$WORK/arc_ma_on"  > /dev/null 2> "$WORK/arc_ma_on.vg"
+valgrind --leak-check=full "$MA_OFF" > /dev/null 2> "$WORK/arc_ma_off.vg"
+valgrind --leak-check=full "$MA_ON"  > /dev/null 2> "$WORK/arc_ma_on.vg"
 
 off_blocks=$(lost_blocks "$WORK/arc_ma_off.vg")
 on_blocks=$(lost_blocks "$WORK/arc_ma_on.vg")
@@ -163,7 +164,16 @@ echo "  release ON:  ${on_bytes} bytes in ${on_blocks} blocks"
 # source so it can be. `>` alone would pass on 1 block out of 1,000 and call a
 # 99.9%-broken fix green. Change this number in the commit that changes
 # examples/arc_multi_assign_probe.goo, and give the reason.
-EXPECTED_RECLAIM=1501
+#
+# 1501 -> 1510 (fix/append-alias-sound, after PR #376): append no longer
+# reallocs, so with release OFF selfAppend's xs leaks all 10 arrays it grows
+# through (1, 2, ..., 512) instead of only the last. Release ON stays at 1,002
+# blocks, because codegen releases each replaced array of the approved xs. The
+# 9 extra blocks are the CONTROL leaking more, not the fix reclaiming more.
+# PR #376 first shipped this with condition 7 not asked of a self-appended
+# local, which freed arrays an alias still read, and went back to 1501 while
+# nothing freed a replaced array. Condition 7 now runs for such a local.
+EXPECTED_RECLAIM=1510
 
 if [ -z "$off_blocks" ] || [ -z "$on_blocks" ]; then
     echo "  FAIL: could not read a block count from the valgrind log"

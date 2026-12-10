@@ -1,0 +1,8 @@
+diff --git a/goostd/cmp/cmp.go b/goostd/cmp/cmp.go
+--- a/goostd/cmp/cmp.go
++++ b/goostd/cmp/cmp.go
+@@ -75,3 +75,4 @@
+ 	}
+ 	return zero
+ }
++// edited after vendoring

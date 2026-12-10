@@ -1,0 +1,13 @@
+diff --git a/src/codegen/qasm3_codegen.c b/src/codegen/qasm3_codegen.c
+index 7ee1470d..cc1e8db9 100644
+--- a/src/codegen/qasm3_codegen.c
++++ b/src/codegen/qasm3_codegen.c
+@@ -805,7 +805,7 @@ static FpgaVal fpga_eval_expr(FpgaCtx* ctx, ASTNode* expr) {
+             int is_logic_i1 = 0;
+ 
+             switch (b->operator) {
+-                case TOKEN_PLUS:     mlir_op = "comb.add"; sv_op = "+"; break;
++                case TOKEN_PLUS:     mlir_op = "comb.add"; sv_op = "-"; break; /* RED CONTROL of fpga-equiv-probe: the SystemVerilog adder subtracts. The MLIR keeps comb.add. */
+                 case TOKEN_MINUS:    mlir_op = "comb.sub"; sv_op = "-"; break;
+                 case TOKEN_MULTIPLY: mlir_op = "comb.mul"; sv_op = "*"; break;
+                 case TOKEN_BIT_AND:  mlir_op = "comb.and"; sv_op = "&"; break;

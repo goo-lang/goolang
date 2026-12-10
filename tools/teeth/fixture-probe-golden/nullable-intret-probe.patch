@@ -1,0 +1,10 @@
+diff --git a/examples/nullable_intret_probe.expected.txt b/examples/nullable_intret_probe.expected.txt
+index e7a7027b..733f9c41 100644
+--- a/examples/nullable_intret_probe.expected.txt
++++ b/examples/nullable_intret_probe.expected.txt
+@@ -1,4 +1,4 @@
+-5
++X
+ PASS: pick(false) is nil
+ 42
+ -1

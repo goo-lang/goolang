@@ -1,0 +1,10 @@
+diff --git a/examples/conststr_nul_probe.expected.txt b/examples/conststr_nul_probe.expected.txt
+index b63afb41..9277bc02 100644
+--- a/examples/conststr_nul_probe.expected.txt
++++ b/examples/conststr_nul_probe.expected.txt
+@@ -1,4 +1,4 @@
+-4
++X
+ 0
+ 10
+ 90

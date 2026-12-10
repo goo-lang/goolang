@@ -1,0 +1,20 @@
+diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
+index 2b6692cb..0c9faf57 100644
+--- a/src/codegen/codegen.c
++++ b/src/codegen/codegen.c
+@@ -1349,11 +1349,10 @@ LLVMValueRef codegen_get_or_emit_type_eq(CodeGenerator* codegen, TypeChecker* ch
+         LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
+         LLVMBasicBlockRef entry = LLVMAppendBasicBlockInContext(ctx, fn, "entry");
+         LLVMPositionBuilderAtEnd(codegen->builder, entry);
+-        LLVMValueRef msg = LLVMBuildGlobalStringPtr(
+-            codegen->builder, "comparing uncomparable map key type", "uncmpeq_msg");
+-        LLVMValueRef args[1] = { msg };
+-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(panic_fn), panic_fn, args, 1, "");
+-        LLVMBuildUnreachable(codegen->builder);
++        /* RED CONTROL of iface-map-key-uncomparable-probe (exit code): the stub
++         * says "not equal" and does not panic, so the program exits 0. */
++        (void)panic_fn;
++        LLVMBuildRet(codegen->builder, LLVMConstInt(i32, 0, 0));
+         if (saved) {
+             LLVMPositionBuilderAtEnd(codegen->builder, saved);
+         }

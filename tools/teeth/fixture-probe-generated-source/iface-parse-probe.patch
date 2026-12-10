@@ -1,0 +1,14 @@
+diff --git a/src/parser/parser.y b/src/parser/parser.y
+index efecedf3..906c911d 100644
+--- a/src/parser/parser.y
++++ b/src/parser/parser.y
+@@ -2451,6 +2451,9 @@ interface_type:
+         $$ = (ASTNode*)ast_interface_type_new($3, POS(@$));
+     }
+     | INTERFACE LBRACE RBRACE {
++        /* RED CONTROL of iface-parse-probe: a diagnostic that holds
++         * "syntax error" is printed, and the parse still succeeds (exit 0). */
++        fprintf(stderr, "warning: syntax error recovered at '}'\n");
+         $$ = (ASTNode*)ast_interface_type_new(NULL, POS(@$));
+     }
+     ;

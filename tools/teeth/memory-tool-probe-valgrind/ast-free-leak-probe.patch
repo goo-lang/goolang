@@ -1,0 +1,11 @@
+--- a/src/ast/ast.c
++++ b/src/ast/ast.c
+@@ -289,7 +289,7 @@
+         // it, and never free or re-parent it.
+         case AST_EXPR_STMT: {
+             ExprStmtNode* expr_stmt = (ExprStmtNode*)node;
+-            ast_node_free(expr_stmt->expr);
++            (void)expr_stmt; /* mutation: the child is not freed */
+             break;
+         }
+         case AST_ARENA_BLOCK: {

@@ -199,7 +199,7 @@ print(sum(len(r.get('results', [])) for r in d.get('runs', [])))
 		pp_errors="$(printf '%s\n' "$check_out" | sed -n 's/^CPPCHECK_CHECK parse_failures=\([0-9]*\) .*/\1/p')"
 		blind="$(printf '%s\n' "$check_out" | sed -n 's/^CPPCHECK_CHECK .* blind_suppressions=\([0-9]*\)$/\1/p')"
 	fi
-	printf '%s\n' "$check_out" | grep -v '^CPPCHECK_CHECK ' || true
+	grep -v '^CPPCHECK_CHECK ' <<<"$check_out" || true
 	echo "CPPCHECK_SUMMARY entries=$entry_count checked=$checked exit=${scan_exit:-none} results=$results wall=$wall parse_failures=${pp_errors:-?} blind_suppressions=${blind:-?}"
 }
 
@@ -209,23 +209,30 @@ print(sum(len(r.get('results', [])) for r in d.get('runs', [])))
 # suppression (list entry or inline comment) hides one.
 cppcheck_lane_verdict() {
 	local summary="$1"
-	printf '%s\n' "$summary" | grep -q ' exit=0 ' || return 1
-	if printf '%s\n' "$summary" | grep -q ' checked=0 '; then
+	grep -q ' exit=0 ' <<<"$summary" || return 1
+	if grep -q ' checked=0 ' <<<"$summary"; then
 		return 1
 	fi
-	printf '%s\n' "$summary" | grep -q ' parse_failures=0 ' || return 1
-	printf '%s\n' "$summary" | grep -qE ' blind_suppressions=0$' || return 1
+	grep -q ' parse_failures=0 ' <<<"$summary" || return 1
+	grep -qE ' blind_suppressions=0$' <<<"$summary" || return 1
 	return 0
 }
 
 # --- companion edits (plan decision 2) ------------------------------------
 #   - this file's --self-test, below, for probe-teeth-probe
-#   - tools/parity-gate-count.txt +2 (two new VERIFY_ALL_DEPS entries --
-#     findings-probe and findings-probe-selftest, task 17's own gate; this
+#   - tools/parity-gates.txt +2 lines (two new VERIFY_ALL_DEPS entries --
+#     findings-probe and findings_probe_selftest, task 17's own gate; this
 #     lane joining analyzer-lanes-probe adds no new VERIFY_ALL_DEPS entry)
 #   - tests/probes/census.txt: this branch's base (main) does not have that
 #     file, so there is nothing to regenerate (task 14 and 15's reports
 #     record the same fact).
+#
+# THE STAMP (task 4 of the 2026-11-27 verify-core plan). After all three lanes
+# pass, this script writes build/sarif/lanes.stamp: one line,
+# `sig=<toolchain hash> tree=<input hash>`, both from tools/lanes_stamp.py.
+# scripts/findings_probe.sh recomputes the two values and fails when they
+# differ, so it can use these SARIF directories without running the lanes
+# again. A run that fails leaves no stamp. LANES_STAMP overrides the path.
 #
 # Usage:
 #   scripts/analyzer_lanes_probe.sh              # gate: fail on a lane error
@@ -250,7 +257,13 @@ cppcheck_lane_verdict() {
 set -euo pipefail
 
 PROBE="analyzer-lanes-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel the test binary is a link named after the target, in the test's
+# own package, so "$0/.." is not the repository: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 cd "$REPO_ROOT"
 
 JOBS="${JOBS:-$(nproc)}"
@@ -268,6 +281,10 @@ COMPILE_COMMANDS_OUT="${COMPILE_COMMANDS_OUT:-$REPO_ROOT/build/compile_commands.
 SARIF_GCC_DIR="${SARIF_GCC_DIR:-$REPO_ROOT/build/sarif/gcc}"
 SARIF_TIDY_DIR="${SARIF_TIDY_DIR:-$REPO_ROOT/build/sarif/clang-tidy}"
 SARIF_CPPCHECK_DIR="${SARIF_CPPCHECK_DIR:-$REPO_ROOT/build/sarif/cppcheck}"
+# Task 4 of the 2026-11-27 verify-core plan: the stamp that tells
+# scripts/findings_probe.sh these three directories are fresh, so that script
+# does not run the lanes a second time.
+LANES_STAMP="${LANES_STAMP:-$REPO_ROOT/build/sarif/lanes.stamp}"
 # DeprecatedOrUnsafeBufferHandling is off: it asks for the C11 Annex K
 # functions (fprintf_s, memcpy_s, ...), which are optional and which glibc and
 # musl do not provide, so no change to this code can satisfy it. It gave 293
@@ -277,13 +294,223 @@ CLANG_TIDY_CHECKS="${CLANG_TIDY_CHECKS:-clang-diagnostic-*,clang-analyzer-*,-cla
 MISRA_JSON="${MISRA_JSON:-$REPO_ROOT/docs/misra/tools/misra.json}"
 MISRA_SUPPRESSIONS="${MISRA_SUPPRESSIONS:-$REPO_ROOT/docs/misra/misra-suppressions.txt}"
 
-if ! command -v gcc >/dev/null 2>&1; then
-	echo "$PROBE: FAIL (gcc is required)" >&2
-	exit 2
+# --- --from-data: the lanes ran as Bazel actions (tools/analysis.bzl) --------
+# Under Bazel the three lanes are build actions, and this gate reads their
+# output from its `data` (//tests/probes:analyzer_lanes_probe). It runs no
+# lane. Three variables name the files, each a space-separated list of
+# runfiles paths:
+#   ANALYSIS_GCC_SARIF       one SARIF per source file (gcc -fanalyzer)
+#   ANALYSIS_TIDY_SARIF      one SARIF per source file (clang-tidy)
+#   ANALYSIS_CPPCHECK_FILES  cppcheck.sarif, cppcheck-summary.txt and the
+#                            compile_commands.json that the cppcheck action read
+# THE STALE-SARIF RULE (stage 1, Review Focus 4) holds in this form: a lane
+# output that is missing is a FAIL. The compile database names every source
+# file, and each per-file lane must hold exactly one SARIF for each, under the
+# key "/" -> "__" (OUTPUT KEYS, above). A file that is missing, an extra file,
+# and a file that is not a SARIF log are each a FAIL. The cppcheck verdict is
+# cppcheck_lane_verdict over the summary line that the action recorded, the
+# same verdict as the Make lane's.
+check_lane_data() { # $1 gcc list, $2 tidy list, $3 cppcheck files list
+	python3 - "$1" "$2" "$3" <<'PYEOF'
+import json, os, sys
+
+gcc_list, tidy_list, cpp_list = (s.split() for s in sys.argv[1:4])
+fail = []
+
+def by_name(paths, name):
+    hits = [p for p in paths if os.path.basename(p) == name]
+    if len(hits) != 1:
+        fail.append("want one %s in ANALYSIS_CPPCHECK_FILES, got %d" % (name, len(hits)))
+        return None
+    if not os.path.isfile(hits[0]):
+        fail.append("%s is missing" % hits[0])
+        return None
+    return hits[0]
+
+def results_of(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        runs = doc["runs"]
+        if not isinstance(runs, list) or not runs:
+            raise ValueError("no runs")
+        return sum(len(r.get("results", [])) for r in runs)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        fail.append("%s is not a SARIF log: %s" % (path, e))
+        return 0
+
+db_path = by_name(cpp_list, "compile_commands.json")
+keys = set()
+if db_path:
+    with open(db_path, encoding="utf-8") as f:
+        entries = json.load(f)
+    keys = {e["file"].replace("/", "__") for e in entries}
+    if not keys:
+        fail.append("%s has no entries" % db_path)
+for lane, paths in (("gcc", gcc_list), ("clang-tidy", tidy_list)):
+    names = {}
+    for p in paths:
+        names.setdefault(os.path.basename(p)[: -len(".sarif")] if p.endswith(".sarif") else os.path.basename(p), []).append(p)
+    dups = sorted(k for k, v in names.items() if len(v) > 1)
+    missing = sorted(keys - set(names))
+    extra = sorted(set(names) - keys)
+    total = 0
+    for k, v in sorted(names.items()):
+        for p in v:
+            if not os.path.isfile(p):
+                fail.append("%s lane: %s is missing" % (lane, p))
+            else:
+                total += results_of(p)
+    for k in dups:
+        fail.append("%s lane: two outputs for %s" % (lane, k))
+    for k in missing:
+        fail.append("%s lane: no output for %s" % (lane, k))
+    for k in extra:
+        fail.append("%s lane: an output for %s, which is not in the compile database" % (lane, k))
+    print("LANE %s files=%d entries=%d results=%d" % (lane, len(paths), len(keys), total))
+sarif = by_name(cpp_list, "cppcheck.sarif")
+summary_path = by_name(cpp_list, "cppcheck-summary.txt")
+summary = ""
+if summary_path:
+    with open(summary_path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    found = [l for l in lines if l.startswith("CPPCHECK_SUMMARY ")]
+    if len(found) != 1:
+        fail.append("%s holds %d CPPCHECK_SUMMARY lines, want 1" % (summary_path, len(found)))
+    else:
+        summary = found[0]
+    for l in lines:
+        if l.startswith(("CPPCHECK_PARSE_FAILURE ", "CPPCHECK_BLIND_SUPPRESSION ")):
+            print(l)
+if sarif and summary:
+    n = results_of(sarif)
+    fields = dict(f.split("=", 1) for f in summary.split()[1:] if "=" in f)
+    if fields.get("entries") != str(len(keys)):
+        fail.append("the cppcheck summary has entries=%s, the database %d" % (fields.get("entries"), len(keys)))
+    if fields.get("results") != str(n):
+        fail.append("the cppcheck summary has results=%s, %s holds %d" % (fields.get("results"), sarif, n))
+print(summary if summary else "CPPCHECK_SUMMARY missing")
+for f in fail:
+    print("DATA_FAIL " + f)
+sys.exit(1 if fail else 0)
+PYEOF
+}
+
+from_data_verdict() { # prints the lines and the verdict; returns 0 or 1
+	local out rc=0 summary
+	out="$(check_lane_data "${ANALYSIS_GCC_SARIF:-}" "${ANALYSIS_TIDY_SARIF:-}" "${ANALYSIS_CPPCHECK_FILES:-}")" || rc=$?
+	grep -E '^(LANE|DATA_FAIL|CPPCHECK_PARSE_FAILURE|CPPCHECK_BLIND_SUPPRESSION) ' <<<"$out" | sed "s/^/$PROBE: /"
+	summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$out" || true)"
+	echo "$PROBE: cppcheck lane -- $summary"
+	if [ "$rc" -ne 0 ]; then
+		echo "$PROBE: FAIL (a lane output from Bazel data is missing or wrong; see DATA_FAIL above)"
+		return 1
+	fi
+	if ! cppcheck_lane_verdict "$summary"; then
+		echo "$PROBE: FAIL (the cppcheck lane verdict is red: $summary)"
+		return 1
+	fi
+	echo "$PROBE: PASS (from Bazel data: $(grep '^LANE ' <<<"$out" | sed 's/^LANE //' | paste -sd ';' -); cppcheck $summary)"
+	return 0
+}
+
+if [ "${1:-}" = "--from-data" ]; then
+	if ! command -v python3 >/dev/null 2>&1; then
+		echo "$PROBE: FAIL (python3 is required)" >&2
+		exit 2
+	fi
+	from_data_verdict
+	exit $?
 fi
-if ! command -v clang-tidy >/dev/null 2>&1; then
-	echo "$PROBE: FAIL (clang-tidy is required)" >&2
-	exit 2
+
+# --self-test-from-data: the checks of --from-data on synthetic files. Each
+# case runs under `env -i` with a fixed PATH, so no tool or file of the
+# machine decides a verdict. Every RED case has the same files as the GREEN
+# case except the one defect it names.
+if [ "${1:-}" = "--self-test-from-data" ]; then
+	SELF="$PROBE --self-test-from-data"
+	W="$(mktemp -d)"
+	trap 'rm -rf "$W"' EXIT
+	mk_case() { # $1 = case dir; writes the GREEN set of files
+		local d="$1" lane
+		mkdir -p "$d/gcc" "$d/tidy" "$d/cpp"
+		printf '[{"directory":".","file":"src/a.c","arguments":["gcc","-c","src/a.c"]},{"directory":".","file":"src/b.c","arguments":["gcc","-c","src/b.c"]}]\n' >"$d/cpp/compile_commands.json"
+		for lane in gcc tidy; do
+			printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"x"}},"results":[{"ruleId":"r"}]}]}\n' >"$d/$lane/src__a.c.sarif"
+			printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"x"}},"results":[]}]}\n' >"$d/$lane/src__b.c.sarif"
+		done
+		printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Cppcheck"}},"results":[{"ruleId":"r"},{"ruleId":"s"}]}]}\n' >"$d/cpp/cppcheck.sarif"
+		printf 'CPPCHECK_SUMMARY entries=2 checked=2 exit=0 results=2 wall=1.00 parse_failures=0 blind_suppressions=0\n' >"$d/cpp/cppcheck-summary.txt"
+	}
+	run_case() { # $1 = case dir; prints the verdict output, returns its status
+		local d="$1"
+		env -i PATH=/usr/bin:/bin \
+			ANALYSIS_GCC_SARIF="$(ls "$d"/gcc/* | tr '\n' ' ')" \
+			ANALYSIS_TIDY_SARIF="$(ls "$d"/tidy/* | tr '\n' ' ')" \
+			ANALYSIS_CPPCHECK_FILES="$(ls "$d"/cpp/* | tr '\n' ' ')" \
+			bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" --from-data 2>&1
+	}
+	fail=0
+	expect() { # $1 = case name, $2 = want (green|red), $3 = text the output must hold
+		local out rc=0
+		out="$(run_case "$W/$1")" || rc=$?
+		if { [ "$2" = green ] && [ "$rc" -eq 0 ]; } || { [ "$2" = red ] && [ "$rc" -ne 0 ]; }; then
+			if grep -qF -- "$3" <<<"$out"; then
+				echo "    ok: $1 is ${2^^}"
+				return
+			fi
+		fi
+		echo "$SELF: FAIL ($1: want ${2^^} with '$3', got rc=$rc)"
+		printf '%s\n' "$out" | sed 's/^/        /'
+		fail=1
+	}
+	mk_case "$W/green"
+	expect green green "PASS (from Bazel data: gcc files=2 entries=2 results=1;clang-tidy files=2 entries=2 results=1; cppcheck CPPCHECK_SUMMARY entries=2"
+	mk_case "$W/gcc_missing"; rm "$W/gcc_missing/gcc/src__b.c.sarif"
+	expect gcc_missing red "DATA_FAIL gcc lane: no output for src__b.c"
+	mk_case "$W/tidy_extra"; cp "$W/tidy_extra/tidy/src__b.c.sarif" "$W/tidy_extra/tidy/src__c.c.sarif"
+	expect tidy_extra red "DATA_FAIL clang-tidy lane: an output for src__c.c, which is not in the compile database"
+	mk_case "$W/gcc_garbage"; printf 'not json\n' >"$W/gcc_garbage/gcc/src__a.c.sarif"
+	expect gcc_garbage red "is not a SARIF log"
+	mk_case "$W/no_summary"; rm "$W/no_summary/cpp/cppcheck-summary.txt"
+	expect no_summary red "want one cppcheck-summary.txt"
+	mk_case "$W/no_sarif"; rm "$W/no_sarif/cpp/cppcheck.sarif"
+	expect no_sarif red "want one cppcheck.sarif"
+	mk_case "$W/parse_failure"; sed -i 's/parse_failures=0/parse_failures=1/' "$W/parse_failure/cpp/cppcheck-summary.txt"
+	expect parse_failure red "the cppcheck lane verdict is red"
+	mk_case "$W/entries"; sed -i 's/entries=2/entries=3/' "$W/entries/cpp/cppcheck-summary.txt"
+	expect entries red "the cppcheck summary has entries=3, the database 2"
+	mk_case "$W/results"; sed -i 's/results=2/results=5/' "$W/results/cpp/cppcheck-summary.txt"
+	expect results red "the cppcheck summary has results=5"
+	# The converter of the cppcheck 2.13 lane (Ubuntu 24.04, CI) names a file
+	# by its absolute path in the stage of symbolic links that the Bazel
+	# action runs in. Its own self-test holds that case, and no other gate ran it.
+	if env -i PATH=/usr/bin:/bin python3 "$REPO_ROOT/tools/cppcheck_xml_to_sarif.py" --self-test >"$W/xml.out" 2>&1; then
+		echo "    ok: cppcheck_xml_to_sarif.py --self-test"
+	else
+		echo "$SELF: FAIL (cppcheck_xml_to_sarif.py --self-test)"
+		sed 's/^/        /' "$W/xml.out"
+		fail=1
+	fi
+	if [ "$fail" -ne 0 ]; then
+		exit 1
+	fi
+	echo "$SELF: PASS (one GREEN case; a missing, an extra and a non-SARIF per-file output, a missing cppcheck SARIF or summary, a parse failure, and an entry or result count that disagrees are each RED)"
+	exit 0
+fi
+
+# --cppcheck-lane needs cppcheck and python3 only: the Bazel cppcheck action
+# (tools/analysis.bzl) runs it on a host that may have no clang-tidy on PATH.
+# Every other mode runs all three lanes.
+if [ "${1:-}" != "--cppcheck-lane" ]; then
+	if ! command -v gcc >/dev/null 2>&1; then
+		echo "$PROBE: FAIL (gcc is required)" >&2
+		exit 2
+	fi
+	if ! command -v clang-tidy >/dev/null 2>&1; then
+		echo "$PROBE: FAIL (clang-tidy is required)" >&2
+		exit 2
+	fi
 fi
 if ! command -v cppcheck >/dev/null 2>&1; then
 	echo "$PROBE: FAIL (cppcheck is required)" >&2
@@ -298,8 +525,6 @@ if [ ! -f "$MISRA_JSON" ]; then
 	exit 2
 fi
 
-GCC_VERSION="$(${CC:-gcc} --version | head -1)"
-CLANG_TIDY_VERSION="$(clang-tidy --version | sed -n 's/.*LLVM version[[:space:]]*//p')"
 CPPCHECK_VERSION="$(cppcheck --version)"
 
 # --- the gcc lane, callable on ANY compile-command JSON (the real capture,
@@ -596,14 +821,14 @@ EOF
 	fail=0
 
 	gcc_out="$(run_gcc_lane "$W/cc.json" "$W/sarif-gcc" "$W/objs-gcc" 3)"
-	gcc_summary="$(printf '%s\n' "$gcc_out" | grep '^GCC_SUMMARY ')"
-	bug_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE bug.c ')"
-	ctrl_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE ctrl.c ')"
-	broken_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE broken.c ')"
-	a_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE a/same.c ')"
-	b_line="$(printf '%s\n' "$gcc_out" | grep '^GCC_FILE b/same.c ')"
+	gcc_summary="$(grep '^GCC_SUMMARY ' <<<"$gcc_out")"
+	bug_line="$(grep '^GCC_FILE bug.c ' <<<"$gcc_out")"
+	ctrl_line="$(grep '^GCC_FILE ctrl.c ' <<<"$gcc_out")"
+	broken_line="$(grep '^GCC_FILE broken.c ' <<<"$gcc_out")"
+	a_line="$(grep '^GCC_FILE a/same.c ' <<<"$gcc_out")"
+	b_line="$(grep '^GCC_FILE b/same.c ' <<<"$gcc_out")"
 
-	if printf '%s\n' "$bug_line" | grep -q 'rc=0 ' && printf '%s\n' "$bug_line" | grep -q 'count=1 ' && printf '%s\n' "$bug_line" | grep -q 'null-dereference'; then
+	if grep -q 'rc=0 ' <<<"$bug_line" && grep -q 'count=1 ' <<<"$bug_line" && grep -q 'null-dereference' <<<"$bug_line"; then
 		echo "    ok: positive control (null dereference) gives exactly one gcc result, ruleId names it, rc=0"
 		echo "        $bug_line"
 	else
@@ -614,7 +839,7 @@ EOF
 	# I2: rc=0 AND count=0, not just count=0 -- the "no sarif produced"
 	# failure path also prints count=0, with rc=2, so count=0 alone cannot
 	# tell a clean negative control apart from a broken lane.
-	if printf '%s\n' "$ctrl_line" | grep -q 'rc=0 ' && printf '%s\n' "$ctrl_line" | grep -q 'count=0 '; then
+	if grep -q 'rc=0 ' <<<"$ctrl_line" && grep -q 'count=0 ' <<<"$ctrl_line"; then
 		echo "    ok: negative control (empty function) gives rc=0 AND zero gcc results"
 		echo "        $ctrl_line"
 	else
@@ -625,14 +850,14 @@ EOF
 	# I2, continued: a file that cannot compile must be a LANE FAILURE
 	# (non-zero rc, counted in GCC_SUMMARY's fails=), never reported as a
 	# clean "zero results" run -- the two must stay distinguishable.
-	if printf '%s\n' "$broken_line" | grep -qE 'rc=[1-9][0-9]*' && ! printf '%s\n' "$broken_line" | grep -q 'rc=0 '; then
+	if grep -qE 'rc=[1-9][0-9]*' <<<"$broken_line" && ! grep -q 'rc=0 ' <<<"$broken_line"; then
 		echo "    ok: a file that does not compile is reported with a non-zero rc, not as zero results"
 		echo "        $broken_line"
 	else
 		echo "$SELF: FAIL (a broken file did not get a non-zero rc): $broken_line"
 		fail=1
 	fi
-	if printf '%s\n' "$gcc_summary" | grep -qE 'fails=[1-9]'; then
+	if grep -qE 'fails=[1-9]' <<<"$gcc_summary"; then
 		echo "    ok: GCC_SUMMARY counts the broken file as a lane failure"
 		echo "        $gcc_summary"
 	else
@@ -643,14 +868,14 @@ EOF
 	# I1: same basename ("same.c"), two directories -- both must succeed,
 	# and each must carry ITS OWN count (1 for a/, 0 for b/), not a count
 	# borrowed from whichever entry a race let write last.
-	if printf '%s\n' "$a_line" | grep -q 'rc=0 ' && printf '%s\n' "$a_line" | grep -q 'count=1 '; then
+	if grep -q 'rc=0 ' <<<"$a_line" && grep -q 'count=1 ' <<<"$a_line"; then
 		echo "    ok: a/same.c (null deref) gives rc=0, count=1"
 		echo "        $a_line"
 	else
 		echo "$SELF: FAIL (a/same.c did not give rc=0, count=1): $a_line"
 		fail=1
 	fi
-	if printf '%s\n' "$b_line" | grep -q 'rc=0 ' && printf '%s\n' "$b_line" | grep -q 'count=0 '; then
+	if grep -q 'rc=0 ' <<<"$b_line" && grep -q 'count=0 ' <<<"$b_line"; then
 		echo "    ok: b/same.c (empty function) gives rc=0, count=0"
 		echo "        $b_line"
 	else
@@ -680,9 +905,9 @@ EOF
 	fi
 
 	tidy_out="$(run_tidy_lane "$W/cc.json" "$W/tidy" 3 "clang-diagnostic-*,clang-analyzer-*" "$W")"
-	tidy_bug_line="$(printf '%s\n' "$tidy_out" | grep '^TIDY_FILE bug.c ')"
-	tidy_ctrl_line="$(printf '%s\n' "$tidy_out" | grep '^TIDY_FILE ctrl.c ')"
-	if printf '%s\n' "$tidy_bug_line" | grep -qE 'warnings=[1-9][0-9]*'; then
+	tidy_bug_line="$(grep '^TIDY_FILE bug.c ' <<<"$tidy_out")"
+	tidy_ctrl_line="$(grep '^TIDY_FILE ctrl.c ' <<<"$tidy_out")"
+	if grep -qE 'warnings=[1-9][0-9]*' <<<"$tidy_bug_line"; then
 		echo "    ok: clang-tidy lane finds at least one warning on the same positive control"
 		echo "        $tidy_bug_line"
 	else
@@ -691,7 +916,7 @@ EOF
 	fi
 	# M3: clang-tidy's own negative control -- the empty function must give
 	# zero warnings, not merely "gcc found zero" carried over by assumption.
-	if printf '%s\n' "$tidy_ctrl_line" | grep -q 'warnings=0'; then
+	if grep -q 'warnings=0' <<<"$tidy_ctrl_line"; then
 		echo "    ok: clang-tidy lane gives zero warnings on the empty-function negative control"
 		echo "        $tidy_ctrl_line"
 	else
@@ -705,7 +930,7 @@ EOF
 	# exactly one visible declaration" -- among cppcheck's own findings
 	# (nullPointer, constVariablePointer). One fixture, three lanes.
 	cppcheck_out="$(run_cppcheck_lane "$W/cc.json" "$W/sarif-cppcheck" 3 "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-	cppcheck_summary="$(printf '%s\n' "$cppcheck_out" | grep '^CPPCHECK_SUMMARY ')"
+	cppcheck_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$cppcheck_out")"
 	bug_misra_hit="$(python3 -c "
 import json
 d = json.load(open('$W/sarif-cppcheck/cppcheck.sarif'))
@@ -717,7 +942,7 @@ for run in d.get('runs', []):
             if uri.endswith('/bug.c') and rid.startswith('misra-c2012-'):
                 print(rid)
 " 2>/dev/null | head -1)"
-	if [ -n "$bug_misra_hit" ] && printf '%s\n' "$cppcheck_summary" | grep -qE 'exit=0 '; then
+	if [ -n "$bug_misra_hit" ] && grep -qE 'exit=0 ' <<<"$cppcheck_summary"; then
 		echo "    ok: cppcheck lane finds a MISRA violation ($bug_misra_hit) on the same positive control"
 		echo "        $cppcheck_summary"
 	else
@@ -735,13 +960,13 @@ for run in d.get('runs', []):
 ]
 EOF
 	clean_out="$(run_cppcheck_lane "$W/cc-clean.json" "$W/sarif-cppcheck-clean" 1 "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-	clean_summary="$(printf '%s\n' "$clean_out" | grep '^CPPCHECK_SUMMARY ')"
+	clean_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$clean_out")"
 	if cppcheck_lane_verdict "$clean_summary"; then
 		echo "    ok: the cppcheck verdict is GREEN on bug.c and ctrl.c, which have no parse failure"
 		echo "        $clean_summary"
 	else
 		echo "$SELF: FAIL (the cppcheck verdict is RED on fixtures with no parse failure): $clean_summary"
-		printf '%s\n' "$clean_out" | grep -v '^CPPCHECK_SUMMARY ' || true
+		grep -v '^CPPCHECK_SUMMARY ' <<<"$clean_out" || true
 		fail=1
 	fi
 
@@ -749,10 +974,10 @@ EOF
 	# fixture set holds broken.c, which does not parse, so its run above must
 	# be RED and must name broken.c. cppcheck 2.13 reports it as internalAstError, 2.22 as syntaxError.
 	if ! cppcheck_lane_verdict "$cppcheck_summary" \
-		&& printf '%s\n' "$cppcheck_summary" | grep -q ' exit=0 ' \
-		&& printf '%s\n' "$cppcheck_out" | grep -qE '^CPPCHECK_PARSE_FAILURE [^ ]*broken\.c:[0-9]+ (syntaxError|internalAstError) '; then
+		&& grep -q ' exit=0 ' <<<"$cppcheck_summary" \
+		&& grep -qE '^CPPCHECK_PARSE_FAILURE [^ ]*broken\.c:[0-9]+ (syntaxError|internalAstError) ' <<<"$cppcheck_out"; then
 		echo "    ok: a unit with a syntaxError is RED, although cppcheck exits 0"
-		printf '%s\n' "$cppcheck_out" | grep '^CPPCHECK_PARSE_FAILURE ' | sed 's/^/        /'
+		grep '^CPPCHECK_PARSE_FAILURE ' <<<"$cppcheck_out" | sed 's/^/        /'
 	else
 		echo "$SELF: FAIL (a syntaxError result did not make the cppcheck lane RED): $cppcheck_summary"
 		fail=1
@@ -779,11 +1004,11 @@ EOF
 ]
 EOF
 	pp_out="$(run_cppcheck_lane "$W/cc-pp.json" "$W/sarif-cppcheck-pp" 1 "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-	pp_summary="$(printf '%s\n' "$pp_out" | grep '^CPPCHECK_SUMMARY ')"
+	pp_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$pp_out")"
 	if ! cppcheck_lane_verdict "$pp_summary" \
-		&& printf '%s\n' "$pp_summary" | grep -q ' exit=0 ' \
-		&& printf '%s\n' "$pp_summary" | grep -qE ' checked=[1-9]' \
-		&& printf '%s\n' "$pp_summary" | grep -q ' parse_failures=1 '; then
+		&& grep -q ' exit=0 ' <<<"$pp_summary" \
+		&& grep -qE ' checked=[1-9]' <<<"$pp_summary" \
+		&& grep -q ' parse_failures=1 ' <<<"$pp_summary"; then
 		echo "    ok: a unit that stops at an #error is RED, although cppcheck exits 0 and prints 'Checking' for it"
 		echo "        $pp_summary"
 	else
@@ -800,10 +1025,10 @@ EOF
 		cp "$MISRA_SUPPRESSIONS" "$W/blind-suppressions.txt"
 		printf '%s\n' "$blind_entry" >>"$W/blind-suppressions.txt"
 		blind_out="$(run_cppcheck_lane "$W/cc-pp.json" "$W/sarif-cppcheck-blind" 1 "$MISRA_JSON" "$W/blind-suppressions.txt")"
-		blind_summary="$(printf '%s\n' "$blind_out" | grep '^CPPCHECK_SUMMARY ')"
+		blind_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$blind_out")"
 		if ! cppcheck_lane_verdict "$blind_summary" \
-			&& printf '%s\n' "$blind_summary" | grep -q ' parse_failures=0 ' \
-			&& printf '%s\n' "$blind_summary" | grep -qE ' blind_suppressions=1$'; then
+			&& grep -q ' parse_failures=0 ' <<<"$blind_summary" \
+			&& grep -qE ' blind_suppressions=1$' <<<"$blind_summary"; then
 			echo "    ok: a list entry '$blind_entry' that hides an #error is RED, although the hidden unit reports nothing"
 			echo "        $blind_summary"
 		else
@@ -826,16 +1051,16 @@ EOF
 ]
 EOF
 	inl_out="$(run_cppcheck_lane "$W/cc-inl.json" "$W/sarif-cppcheck-inl" 1 "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-	inl_summary="$(printf '%s\n' "$inl_out" | grep '^CPPCHECK_SUMMARY ')"
+	inl_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$inl_out")"
 	if ! cppcheck_lane_verdict "$inl_summary" \
-		&& printf '%s\n' "$inl_summary" | grep -q ' parse_failures=0 ' \
-		&& printf '%s\n' "$inl_summary" | grep -qE ' blind_suppressions=1$' \
-		&& printf '%s\n' "$inl_out" | grep -q '^CPPCHECK_BLIND_SUPPRESSION .*stop\.h:1 '; then
+		&& grep -q ' parse_failures=0 ' <<<"$inl_summary" \
+		&& grep -qE ' blind_suppressions=1$' <<<"$inl_summary" \
+		&& grep -q '^CPPCHECK_BLIND_SUPPRESSION .*stop\.h:1 ' <<<"$inl_out"; then
 		echo "    ok: an inline cppcheck-suppress comment that hides an #error is RED"
 		echo "        $inl_summary"
 	else
 		echo "$SELF: FAIL (an inline suppression of an #error did not make the cppcheck lane RED): $inl_summary"
-		printf '%s\n' "$inl_out" | grep -v '^CPPCHECK_SUMMARY ' || true
+		grep -v '^CPPCHECK_SUMMARY ' <<<"$inl_out" || true
 		fail=1
 	fi
 
@@ -843,7 +1068,7 @@ EOF
 	# reported as known exceptions, never as blind entries, and nothing else
 	# in the real list may count as blind ($clean_summary above already
 	# requires blind_suppressions=0).
-	known_n="$(printf '%s\n' "$clean_out" | grep -c '^CPPCHECK_KNOWN_EXCEPTION ' || true)"
+	known_n="$(grep -c '^CPPCHECK_KNOWN_EXCEPTION ' <<<"$clean_out" || true)"
 	if [ "$known_n" = "3" ]; then
 		echo "    ok: the three Bison all-ID entries are reported as known exceptions"
 	else
@@ -870,7 +1095,7 @@ if [ "${1:-}" = "--cppcheck-lane" ]; then
 	fi
 	lane_out="$(run_cppcheck_lane "$2" "$3" "$4" "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
 	printf '%s\n' "$lane_out"
-	lane_summary="$(printf '%s\n' "$lane_out" | grep '^CPPCHECK_SUMMARY ')"
+	lane_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$lane_out")"
 	if ! cppcheck_lane_verdict "$lane_summary"; then
 		echo "$PROBE --cppcheck-lane: FAIL ($2: $lane_summary)" >&2
 		exit 1
@@ -894,6 +1119,13 @@ fi
 # check is one more thing to get wrong, where a fresh `make -Bn` dry run
 # costs a second or two and is always correct.
 "$COMPILE_COMMANDS_GEN" "$COMPILE_COMMANDS_OUT"
+# A failed or interrupted run must leave no stamp, so findings-probe cannot
+# read the half-written directories of this run as fresh.
+rm -f "$LANES_STAMP"
+# The tree hash is taken BEFORE the lanes run: a file edited while they run
+# then makes the stamp differ from the tree that findings-probe sees later.
+lanes_sig="$(python3 "$REPO_ROOT/tools/lanes_stamp.py" sig "$COMPILE_COMMANDS_OUT")"
+lanes_tree="$(python3 "$REPO_ROOT/tools/lanes_stamp.py" tree "$COMPILE_COMMANDS_OUT")"
 entry_count="$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$COMPILE_COMMANDS_OUT")"
 
 rm -rf "$SARIF_GCC_DIR"
@@ -911,13 +1143,13 @@ mkdir -p "$SARIF_CPPCHECK_DIR"
 # script's header). $CLANG_TIDY_CHECKS is always passed as the fallback;
 # it is only actually used for a file whose own walk finds nothing.
 gcc_out="$(run_gcc_lane "$COMPILE_COMMANDS_OUT" "$SARIF_GCC_DIR" "$gcc_objs_dir" "$JOBS")"
-gcc_summary="$(printf '%s\n' "$gcc_out" | grep '^GCC_SUMMARY ')"
+gcc_summary="$(grep '^GCC_SUMMARY ' <<<"$gcc_out")"
 gcc_fails="$(printf '%s\n' "$gcc_summary" | sed -n 's/.*fails=\([0-9]*\).*/\1/p')"
 gcc_results="$(printf '%s\n' "$gcc_summary" | sed -n 's/.*results=\([0-9]*\).*/\1/p')"
 gcc_wall="$(printf '%s\n' "$gcc_summary" | sed -n 's/.*wall=\([0-9.]*\).*/\1/p')"
 
 tidy_out="$(run_tidy_lane "$COMPILE_COMMANDS_OUT" "$SARIF_TIDY_DIR" "$JOBS" "$CLANG_TIDY_CHECKS" "$REPO_ROOT")"
-tidy_summary="$(printf '%s\n' "$tidy_out" | grep '^TIDY_SUMMARY ')"
+tidy_summary="$(grep '^TIDY_SUMMARY ' <<<"$tidy_out")"
 tidy_fails="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*fails=\([0-9]*\).*/\1/p')"
 tidy_warnings="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*warnings=\([0-9]*\).*/\1/p')"
 tidy_wall="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*wall=\([0-9.]*\).*/\1/p')"
@@ -925,7 +1157,7 @@ tidy_export_fixes="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*export_fixes=\(
 tidy_config_found="$(printf '%s\n' "$tidy_summary" | sed -n 's/.*config_found=\([0-9]\).*/\1/p')"
 
 cppcheck_out="$(run_cppcheck_lane "$COMPILE_COMMANDS_OUT" "$SARIF_CPPCHECK_DIR" "$CPPCHECK_JOBS" "$MISRA_JSON" "$MISRA_SUPPRESSIONS")"
-cppcheck_summary="$(printf '%s\n' "$cppcheck_out" | grep '^CPPCHECK_SUMMARY ')"
+cppcheck_summary="$(grep '^CPPCHECK_SUMMARY ' <<<"$cppcheck_out")"
 cppcheck_checked="$(printf '%s\n' "$cppcheck_summary" | sed -n 's/.*checked=\([0-9]*\).*/\1/p')"
 cppcheck_exit="$(printf '%s\n' "$cppcheck_summary" | sed -n 's/.*exit=\([a-z0-9]*\).*/\1/p')"
 cppcheck_results="$(printf '%s\n' "$cppcheck_summary" | sed -n 's/.*results=\([0-9]*\).*/\1/p')"
@@ -946,7 +1178,7 @@ cppcheck_wall="$(printf '%s\n' "$cppcheck_summary" | sed -n 's/.*wall=\([0-9.]*\
 cppcheck_fails=0
 if ! cppcheck_lane_verdict "$cppcheck_summary"; then
 	cppcheck_fails=1
-	printf '%s\n' "$cppcheck_out" | grep -E '^CPPCHECK_(PARSE_FAILURE|BLIND_SUPPRESSION) ' >&2 || true
+	grep -E '^CPPCHECK_(PARSE_FAILURE|BLIND_SUPPRESSION) ' >&2 <<<"$cppcheck_out" || true
 fi
 
 echo "$PROBE: capture $COMPILE_COMMANDS_OUT, $entry_count entries"
@@ -962,6 +1194,7 @@ print(cc + ": " + subprocess.run([cc, "--version"], capture_output=True, text=Tr
 PYEOF
 )"
 echo "$PROBE: gcc lane  -- $GCC_VERSION"
+CLANG_TIDY_VERSION="$(clang-tidy --version | sed -n 's/.*LLVM version[[:space:]]*//p')"
 echo "$PROBE: gcc lane  -- $gcc_fails/$entry_count compile failures, $gcc_results analyser results, ${gcc_wall}s wall, SARIF in $SARIF_GCC_DIR"
 echo "$PROBE: clang-tidy lane -- $CLANG_TIDY_VERSION, a .clang-tidy found on any file's directory walk: $([ "$tidy_config_found" = "1" ] && echo yes || echo no)"
 echo "$PROBE: clang-tidy lane -- $tidy_fails/$entry_count compile failures, $tidy_warnings warnings, ${tidy_wall}s wall, export-fixes YAML: $([ "$tidy_export_fixes" = "1" ] && echo yes || echo no), output in $SARIF_TIDY_DIR"
@@ -983,4 +1216,6 @@ if [ "${gcc_fails:-1}" != "0" ] || [ "${tidy_fails:-1}" != "0" ] || [ "$cppcheck
 	exit 1
 fi
 
+mkdir -p "$(dirname "$LANES_STAMP")"
+echo "sig=$lanes_sig tree=$lanes_tree" >"$LANES_STAMP"
 echo "$PROBE: PASS ($COMPILE_COMMANDS_OUT: $entry_count entries; gcc $gcc_results results in $SARIF_GCC_DIR; clang-tidy $tidy_warnings warnings in $SARIF_TIDY_DIR; cppcheck $cppcheck_results findings in $SARIF_CPPCHECK_DIR)"

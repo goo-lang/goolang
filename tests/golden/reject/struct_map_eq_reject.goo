@@ -1,0 +1,12 @@
+// A struct with a map field is not comparable: Go rejects `==` on it.
+package main
+
+type WithMap struct {
+	M map[string]int
+}
+
+func main() {
+	a := WithMap{M: map[string]int{}}
+	b := WithMap{M: map[string]int{}}
+	_ = a == b
+}

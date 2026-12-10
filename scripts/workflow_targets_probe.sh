@@ -28,18 +28,30 @@
 set -u
 
 PROBE="workflow-targets-probe"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel $0 is a launcher in tests/probes/, so the directory of $0 is not the
+# tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+    ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 
 python3 - "$ROOT" "$PROBE" <<'PY'
-import pathlib, re, sys
+import os, pathlib, re, sys
 
 root, probe = pathlib.Path(sys.argv[1]), sys.argv[2]
 wf_dir = root / ".github" / "workflows"
 if not wf_dir.is_dir():
+    # A skipped gate tested nothing: under GOO_PROBE_NO_SKIP (set by every
+    # Bazel probe target and the verify* targets) the skip is the failure.
+    if os.environ.get("GOO_PROBE_NO_SKIP") == "1":
+        print(f"{probe}: FAIL (no .github/workflows directory, and GOO_PROBE_NO_SKIP forbids a skip)"); sys.exit(1)
     print(f"{probe}: SKIPPED (no .github/workflows directory)"); sys.exit(0)
 
 workflows = sorted(list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml")))
 if not workflows:
+    if os.environ.get("GOO_PROBE_NO_SKIP") == "1":
+        print(f"{probe}: FAIL (no workflow files, and GOO_PROBE_NO_SKIP forbids a skip)"); sys.exit(1)
     print(f"{probe}: SKIPPED (no workflow files)"); sys.exit(0)
 
 # Rule headers in the Makefile: text left of the first ':' that is not ':='.

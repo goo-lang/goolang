@@ -1,0 +1,9 @@
+diff --git a/tests/probes/osargs_probe_args.expected.txt b/tests/probes/osargs_probe_args.expected.txt
+index 52c329d4..9f56a184 100644
+--- a/tests/probes/osargs_probe_args.expected.txt
++++ b/tests/probes/osargs_probe_args.expected.txt
+@@ -1,3 +1,3 @@
+-true
++Xrue
+ 3
+ alpha

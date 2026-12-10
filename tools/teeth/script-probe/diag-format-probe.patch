@@ -1,0 +1,9 @@
+diff --git a/tests/diag_format/format/tab_line.expect b/tests/diag_format/format/tab_line.expect
+index 76fcf27f..6b525250 100644
+--- a/tests/diag_format/format/tab_line.expect
++++ b/tests/diag_format/format/tab_line.expect
+@@ -1,3 +1,3 @@
+-tab_line.goo:4:3: error: Cannot assign string to int64
++tab_line.goo:4:3: error: Cannot assign string to int65
+     4 | 		var n int = "x"
+       | 		^

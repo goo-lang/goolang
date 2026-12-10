@@ -1,0 +1,8 @@
+package main
+func f(comptime n int, s int) int {
+    var a [n]int
+    a[0] = s
+    var b [4]int = a
+    return b[0]
+}
+func main() { _ = f(2, 5) }

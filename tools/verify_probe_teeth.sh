@@ -24,17 +24,34 @@ BAZEL="${BAZEL:-bazel}"
 # Same contract as tools/verify_sanitizers.sh.
 BAZEL_EXTRA=${BAZEL_EXTRA:-}
 
-status() {
-    "$BAZEL" test "$1" $BAZEL_EXTRA --test_output=summary --nocache_test_results >/dev/null 2>&1
+# Bazel's output goes to a log, not to /dev/null. On 2026-11-30 three CI runs
+# printed only "bazel exit 1": the cause, a snapshot.ubuntu.com read timeout,
+# was in the output that this script threw away. show_log prints it when a
+# result is not the expected one.
+LOGDIR=$(mktemp -d) || exit 2
+trap 'rm -rf "$LOGDIR"' EXIT
+new_log() { mktemp "$LOGDIR/bazel.XXXXXX"; }
+show_log() {  # $1 = log file
+    local lines
+    lines=$(grep -m 10 '^ERROR' "$1")
+    [ -n "$lines" ] || lines=$(tail -n 15 "$1")
+    printf '%s\n' "$lines" | cut -c1-300 | sed 's/^/      | /'
+}
+
+status() {  # $1 = target, $2 = log file
+    # shellcheck disable=SC2086
+    "$BAZEL" test "$1" $BAZEL_EXTRA --test_output=summary --nocache_test_results >"$2" 2>&1
     return $?
 }
 
 rc_overall=0
 check() {  # label, target, want: "pass" or "fail"
-    local label="$1" target="$2" want="$3" got
-    status "$target"; got=$?
+    local label="$1" target="$2" want="$3" got log
+    log=$(new_log)
+    status "$target" "$log"; got=$?
     if [ "$got" -ne 0 ] && [ "$got" -ne 3 ]; then
         printf '%-24s TOOL FAILURE  bazel exit %d\n' "$label" "$got"
+        show_log "$log"
         rc_overall=2; return
     fi
     if [ "$want" = "pass" ] && [ "$got" -eq 0 ]; then
@@ -48,6 +65,7 @@ check() {  # label, target, want: "pass" or "fail"
     else
         printf '%-24s NO TEETH      defect PASSED\n' "$label"
     fi
+    show_log "$log"
     [ "$rc_overall" -ne 2 ] && rc_overall=1
 }
 

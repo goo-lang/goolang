@@ -12,24 +12,29 @@
 # and push all ~751 fixtures through it, so each assert is evaluated on real
 # input rather than on a synthetic probe.
 #
-# NOT IN verify-core, and the reason is mechanical rather than a judgement:
-# `make debug` and `make lexer` both write bin/goo. Running this inside
-# verify-core would swap the production binary out from under the other 197
-# gates mid-run. It rebuilds bin/goo twice and takes several minutes, so it
-# belongs in a pre-release sweep, not in the per-change gate.
+# IT MEASURES A BUILD, NOT THE BUILD. Since the flip (plan Task 8) bin/goo is
+# the Bazel binary. This sweep needs a GOO_DEBUG compiler, so it builds its own
+# with the Make rules: `make debug` runs `make lexer-legacy` with GOO_DEBUG in
+# its own object directory and writes build/debug/legacy/bin/goo. It never
+# writes bin/goo or lib/libgoo_runtime.a, and it no longer runs `make clean`.
+# See docs/superpowers/plans/2026-11-27-make-callers-audit.md.
+#
+# NOT IN verify-core: it compiles every fixture with an unoptimised,
+# assert-heavy compiler and takes several minutes, so it belongs in a
+# pre-release sweep, not in the per-change gate.
 #
 # scripts/goo_assert_probe.sh is the fast companion and IS in verify-core: it
 # checks that the four build modes behave, which is the property that would
 # otherwise rot silently.
 #
-# LEAVES A DEBUG BINARY IN PLACE. Run `make lexer` afterwards, or let the next
-# verify-core rebuild it. The script says so at the end rather than doing it
-# silently, because a caller may want to keep the debug build to reproduce a
-# failure.
+# LEAVES THE DEBUG BINARY at build/debug/legacy/bin/goo, so a caller can use it
+# to reproduce a failure. bin/goo is not touched.
 
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
 cd "$ROOT" || exit 1
 
 WORK="$(mktemp -d)"
@@ -40,7 +45,7 @@ MAX_REPORT="${MAX_REPORT:-10}"
 
 # Overrides, used only by --self-test below. The default path is unchanged:
 # build the real compiler with GOO_DEBUG and sweep the real corpus.
-GOO_BIN="${ASSERT_CORPUS_BIN:-./bin/goo}"
+GOO_BIN="${ASSERT_CORPUS_BIN:-./build/debug/legacy/bin/goo}"
 SKIP_BUILD="${ASSERT_CORPUS_SKIP_BUILD:-0}"
 FIXTURE_GLOB="${ASSERT_CORPUS_FIXTURES:-}"
 
@@ -134,8 +139,7 @@ echo "=== assert-corpus: the fixture corpus against a GOO_DEBUG compiler ==="
 
 if [ "$SKIP_BUILD" != "1" ]; then
     echo "--- building with -DGOO_DEBUG (asserts ON, ~4x slower) ---"
-    make clean >/dev/null 2>&1
-    if ! make debug >"$WORK/build.log" 2>&1; then
+    if ! make debug DEBUG_BUILDDIR=build/debug >"$WORK/build.log" 2>&1; then
         echo "assert-corpus: FAIL — the debug build did not compile"
         grep -E "error:" "$WORK/build.log" | head -10
         exit 1
@@ -198,7 +202,7 @@ echo "  fixtures compiled: $ran"
 echo "  assert aborts:     $aborted"
 [ "$aborted" -gt "$MAX_REPORT" ] && echo "  (only the first $MAX_REPORT are shown)"
 echo
-echo "  NOTE: bin/goo is now a DEBUG build. Run 'make lexer' to restore it."
+echo "  NOTE: the debug compiler stays at $GOO_BIN; bin/goo is unchanged."
 
 if [ "$aborted" -eq 0 ]; then
     echo "assert-corpus: PASS ($ran fixtures, no invariant broken)"

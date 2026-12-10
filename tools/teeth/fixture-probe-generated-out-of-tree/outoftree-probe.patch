@@ -1,0 +1,16 @@
+diff --git a/src/package/import_resolver.c b/src/package/import_resolver.c
+index ac916064..926bf53a 100644
+--- a/src/package/import_resolver.c
++++ b/src/package/import_resolver.c
+@@ -61,7 +61,10 @@ const char* goo_gooroot_dir(void) {
+             int w = snprintf(buf, sizeof(buf), "%s/../lib/goostd", exe);
+             if (w >= 0 && (size_t)w < sizeof(buf) && stat(buf, &st) == 0) return buf; // installed layout: <exe-dir>/../lib/goostd
+             int w2 = snprintf(buf, sizeof(buf), "%s/../goostd", exe);
+-            if (w2 >= 0 && (size_t)w2 < sizeof(buf) && stat(buf, &st) == 0) return buf; // dev-tree layout: <exe-dir>/../goostd (repo root)
++            /* RED CONTROL of outoftree-probe: the dev-tree tier (<exe-dir>/../goostd)
++             * is skipped, so a compile from another directory with GOOROOT unset
++             * cannot find goostd. */
++            if (0 && w2 >= 0 && (size_t)w2 < sizeof(buf) && stat(buf, &st) == 0) return buf; // dev-tree layout: <exe-dir>/../goostd (repo root)
+             if (w < 0 || (size_t)w >= sizeof(buf) || w2 < 0 || (size_t)w2 >= sizeof(buf)) {
+                 fputs("goo: warning: the goostd path is too long; trying ./goostd (set GOOROOT to override)\n", stderr);
+             }

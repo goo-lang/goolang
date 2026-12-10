@@ -1,0 +1,20 @@
+package main
+import "fmt"
+type Doer interface {
+	Do()
+	Value() int
+}
+type Impl struct {
+	n int
+}
+func (i Impl) Do() {
+	fmt.Println("doing")
+}
+func (i Impl) Value() int {
+	return i.n
+}
+func main() {
+	var d Doer = Impl{n: 9}
+	d.Do()
+	fmt.Println(d.Value())
+}

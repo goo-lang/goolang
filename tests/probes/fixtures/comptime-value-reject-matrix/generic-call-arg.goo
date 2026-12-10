@@ -1,0 +1,4 @@
+package main
+func fill(comptime n int, s int) int { return s }
+func Apply[T any](f func(int, int) int, x T) T { return x }
+func main() { _ = Apply(fill, 5) }

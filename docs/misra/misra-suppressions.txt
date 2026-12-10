@@ -104,6 +104,23 @@ misra-c2012-17.3
 # preprocessorErrorDirective, stays visible.
 # ---------------------------------------------------------------------------
 misra-c2012-*:*/llvm-c/*
+# The same adopted code: llvm-c/Visibility.h includes llvm/Config/llvm-config.h.
+# With the LLVM 23.1.5 download of plan step 12a, cppcheck reported 27
+# misra-c2012-2.5 findings (unused macros) in that file (measured 2026-11-28).
+# MISRA IDs only, as above.
+misra-c2012-*:*/llvm/Config/*
+
+# ---------------------------------------------------------------------------
+# Adopted code: the NNG headers. Record: docs/misra/README.md, "Adopted code is
+# excluded: the NNG headers" (written by docs/misra/tools/mkdocs.py). The two
+# runtime files that include them (src/runtime/far_transport.c, and io.c
+# through it) are analysed by the Bazel lane. cppcheck 2.22.0, 2026-12-01: 453
+# MISRA findings (nng/nng.h 445, nng/protocol/pair1/pair.h 8), all of them in
+# the third-party headers. The path is the one the Bazel lane sees for the
+# external repository. MISRA IDs only, as for the LLVM headers above: any other
+# cppcheck ID in these headers stays visible.
+# ---------------------------------------------------------------------------
+misra-c2012-*:external/+nng_ext+nng/*
 
 # ---------------------------------------------------------------------------
 # Not MISRA. Do NOT suppress preprocessorErrorDirective here. cppcheck stops

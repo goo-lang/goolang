@@ -1,0 +1,11 @@
+--- a/scripts/arena_valgrind_probe.sh
++++ b/scripts/arena_valgrind_probe.sh
+@@ -83,7 +83,7 @@
+     valgrind --leak-check=no --error-exitcode=99 "$FIXTURE_BIN" \
+         > "$WORK/$name.vg.out" 2> "$WORK/$name.vg.err"
+     rc=$?
+-    if [ $rc -ne 0 ] || grep -qE "Invalid read|Invalid write|Invalid free|double free" "$WORK/$name.vg.err"; then
++    if [ 0 -ne 0 ] || grep -qE "Invalidx read|Invalid write|Invalid free|double free" "$WORK/$name.vg.err"; then
+         echo "$name: FAIL (valgrind rc=$rc — see $WORK/$name.vg.err)"
+         tail -40 "$WORK/$name.vg.err"
+         fail=1

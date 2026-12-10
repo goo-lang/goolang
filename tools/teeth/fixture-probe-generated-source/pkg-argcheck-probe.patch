@@ -1,0 +1,16 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..4382beee 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -4850,7 +4850,10 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
+                     if (fit < 0) return NULL;
+                     if (fit > 0) {
+                         arg_type = param_type;
+-                    } else if (!same_kind || !same_width) {
++                    /* RED CONTROL of pkg-argcheck-probe: a numeric argument
++                     * of the wrong width is no longer rejected, so
++                     * pkgcheck.Half(int32 var) compiles. */
++                    } else if (0 && (!same_kind || !same_width)) {
+                         type_error(checker, arg->pos,
+                                    "argument %zu: cannot use %s as %s",
+                                    arg_count + 1,

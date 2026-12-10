@@ -39,6 +39,10 @@ extern int yyparse(void);
 #define M10_FRAME_KIND_MATCH   3
 #define M10_FRAME_KIND_SELECT  4
 #define M10_FRAME_KIND_SWITCH  5
+// A func literal's body inside a control-clause header (`if f := func() int {
+// ... }; ok {`). It shields the body's own braces from the header frame below
+// it, and counts them so the frame is dropped at the body's closing brace.
+#define M10_FRAME_KIND_FUNCBODY 6
 
 typedef struct {
     int kind;
@@ -50,6 +54,13 @@ typedef struct {
     // bridge_prev_ends_operand. Cleared by the literal `{`, or by any token
     // that can't continue a type (e.g. `(` in the conversion `[]byte(s)`).
     int literal_pending;
+    // Armed when a `func` token appears at this frame's depth: the next `{` at
+    // that depth opens the func literal's BODY (a plain LBRACE that must not
+    // pop this frame), unless a `struct`/`interface` result type claims it.
+    int func_pending;
+    // FUNCBODY frames only: open braces of the literal body, counting nested
+    // blocks of every kind.
+    int brace_count;
 } M10CondFrame;
 
 #define M10_MAX_FRAMES 64
@@ -73,6 +84,8 @@ static void m10_push_frame(int kind) {
     m10_frame_stack[m10_frame_top].kind = kind;
     m10_frame_stack[m10_frame_top].paren_depth_at_push = m10_paren_depth;
     m10_frame_stack[m10_frame_top].literal_pending = 0;
+    m10_frame_stack[m10_frame_top].func_pending = 0;
+    m10_frame_stack[m10_frame_top].brace_count = 0;
 }
 
 // A following `[` is an INDEX (not a type prefix) when the previous token ends
@@ -84,6 +97,16 @@ static int bridge_prev_ends_operand(int bt) {
         case RBRACE: case STRING_LITERAL: case INT_LITERAL: case FLOAT_LITERAL:
         case CHAR_LITERAL: case TRUE: case FALSE: case NIL:
         case INCREMENT: case DECREMENT:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+// `struct` and `interface` own the `{` that follows them: a type brace.
+static int bridge_prev_is_type_brace_owner(int bt) {
+    switch (bt) {
+        case STRUCT: case INTERFACE:
             return 1;
         default:
             return 0;
@@ -107,6 +130,37 @@ static int bridge_token_continues_type(int bt) {
 
 static void m10_pop_frame(void) {
     if (m10_frame_top >= 0) m10_frame_top--;
+}
+
+// Index of the innermost func-literal body frame, or -1.
+static int m10_innermost_funcbody(void) {
+    for (int i = m10_frame_top; i >= 0; i--) {
+        if (m10_frame_stack[i].kind == M10_FRAME_KIND_FUNCBODY) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Every non-literal `{` counts toward the innermost func-literal body.
+static void m10_count_open_brace(void) {
+    int fb = m10_innermost_funcbody();
+    if (fb >= 0) {
+        m10_frame_stack[fb].brace_count++;
+    }
+}
+
+// A non-literal `}`: when it closes the func literal body, drop that frame
+// and any frame still above it, so the header frame below is on top again.
+static void m10_count_close_brace(void) {
+    int fb = m10_innermost_funcbody();
+    if (fb < 0) {
+        return;
+    }
+    m10_frame_stack[fb].brace_count--;
+    if (m10_frame_stack[fb].brace_count == 0) {
+        m10_frame_top = fb - 1;
+    }
 }
 
 // `[]` slice-type disambiguation (P3-1).
@@ -233,7 +287,17 @@ static int map_token_to_bison(TokenType type) {
         case TOKEN_FOR:
             m10_push_frame(M10_FRAME_KIND_FOR);
             return FOR;
-        case TOKEN_FUNC: return FUNC;
+        case TOKEN_FUNC:
+            // `func` at a header frame's depth starts a func literal (a type
+            // there would sit inside parens or brackets). Its body `{` must not
+            // end the header.
+            if (m10_frame_top >= 0
+                && m10_frame_stack[m10_frame_top].kind != M10_FRAME_KIND_FUNCBODY
+                && m10_frame_stack[m10_frame_top].paren_depth_at_push == m10_paren_depth
+                && m10_lit_depth == 0) {
+                m10_frame_stack[m10_frame_top].func_pending = 1;
+            }
+            return FUNC;
         case TOKEN_GO: return GO;
         case TOKEN_GOTO: return GOTO;
         case TOKEN_IF:
@@ -247,7 +311,9 @@ static int map_token_to_bison(TokenType type) {
             // `[` — the map literal's `{` is a literal, not the body.
             if (m10_frame_top >= 0
                 && m10_frame_stack[m10_frame_top].paren_depth_at_push == m10_paren_depth
-                && m10_lit_depth == 0) {
+                && m10_lit_depth == 0
+                && m10_frame_stack[m10_frame_top].kind != M10_FRAME_KIND_FUNCBODY
+                && !m10_frame_stack[m10_frame_top].func_pending) {
                 m10_frame_stack[m10_frame_top].literal_pending = 1;
             }
             return MAP;
@@ -347,6 +413,13 @@ static int map_token_to_bison(TokenType type) {
                 m10_lit_depth++;
                 return LBRACE;
             }
+            // Inside a func literal body at its own level: a plain brace.
+            if (m10_frame_top >= 0
+                && m10_frame_stack[m10_frame_top].kind == M10_FRAME_KIND_FUNCBODY
+                && m10_frame_stack[m10_frame_top].paren_depth_at_push == m10_paren_depth) {
+                m10_count_open_brace();
+                return LBRACE;
+            }
             // If there's a cond frame on top at our paren_depth, this `{`
             // either OPENS a `[`/map-prefixed composite literal (armed
             // literal_pending → plain LBRACE, enter the literal) or closes the
@@ -358,12 +431,33 @@ static int map_token_to_bison(TokenType type) {
                     m10_lit_depth = 1;
                     return LBRACE;
                 }
+                if (m10_frame_stack[m10_frame_top].func_pending) {
+                    // `struct {` / `interface {` in the result type is a type
+                    // brace, not the body: balance it as a literal brace.
+                    if (bridge_prev_is_type_brace_owner(s_last_emitted)) {
+                        m10_lit_depth = 1;
+                        return LBRACE;
+                    }
+                    // The func literal's body: keep the header frame below it.
+                    m10_frame_stack[m10_frame_top].func_pending = 0;
+                    int below = m10_frame_stack[m10_frame_top].paren_depth_at_push;
+                    m10_push_frame(M10_FRAME_KIND_FUNCBODY);
+                    m10_frame_stack[m10_frame_top].paren_depth_at_push = below;
+                    m10_frame_stack[m10_frame_top].brace_count = 1;
+                    return LBRACE;
+                }
                 m10_pop_frame();
+                m10_count_open_brace();
                 return LBRACE_BODY;
             }
+            m10_count_open_brace();
             return LBRACE;
         case TOKEN_RBRACE:
-            if (m10_lit_depth > 0) m10_lit_depth--;
+            if (m10_lit_depth > 0) {
+                m10_lit_depth--;
+            } else {
+                m10_count_close_brace();
+            }
             return RBRACE;
         case TOKEN_LBRACKET:
             // A TYPE-position `[` at the top cond frame's depth (e.g.
@@ -374,6 +468,8 @@ static int map_token_to_bison(TokenType type) {
             if (m10_frame_top >= 0
                 && m10_frame_stack[m10_frame_top].paren_depth_at_push == m10_paren_depth
                 && m10_lit_depth == 0
+                && m10_frame_stack[m10_frame_top].kind != M10_FRAME_KIND_FUNCBODY
+                && !m10_frame_stack[m10_frame_top].func_pending
                 && !bridge_prev_ends_operand(s_last_emitted)) {
                 m10_frame_stack[m10_frame_top].literal_pending = 1;
             }
@@ -394,7 +490,9 @@ static int map_token_to_bison(TokenType type) {
             // paren_depth so it doesn't leak into the case body.
             if (m10_frame_top >= 0
                 && m10_frame_stack[m10_frame_top].kind == M10_FRAME_KIND_IF
-                && m10_frame_stack[m10_frame_top].paren_depth_at_push == m10_paren_depth) {
+                && m10_frame_stack[m10_frame_top].paren_depth_at_push == m10_paren_depth
+                && m10_lit_depth == 0) {
+                // A `:` inside a keyed literal (`map[K]V{"a": 1}`) is no guard end.
                 m10_pop_frame();
             }
             return COLON;

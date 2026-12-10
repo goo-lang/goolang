@@ -1,0 +1,11 @@
+--- a/scripts/arc_uaf_probe.sh
++++ b/scripts/arc_uaf_probe.sh
+@@ -207,7 +207,7 @@
+         || { echo "arc-uaf-probe self-test: FAIL (control fixture $ctl reported as failure)"; return 1; }
+     grep -q -- '-> RELEASE_OK$' "$d/$ctl.verdict.txt" \
+         || { echo "arc-uaf-probe self-test: FAIL (control verdict file has no RELEASE_OK line)"; return 1; }
+-    sed -i -E '0,/-> RELEASE_OK$/s//-> RELEASE_NO_ALIASED/' "$d/$ctl.verdict.txt"
++    sed -i -E '0,/-> RELEASE_OK$/s//-> RELEASE_OK/' "$d/$ctl.verdict.txt"
+     if check_fixture "$d" "$ctl" "$SCRATCH/v_wrong" >/dev/null; then
+         echo "arc-uaf-probe self-test: FAIL (a wrong verdict file reported as pass)"
+         return 1

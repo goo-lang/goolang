@@ -1,0 +1,4 @@
+package main
+func fill(comptime n int, s int) int { return s }
+func takes(f func(int, int) int) int { return f(1, 2) }
+func main() { _ = takes(fill) }

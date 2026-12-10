@@ -69,6 +69,13 @@ else
     WORK="$(mktemp -d)" || { echo "FATAL: could not make a work directory" >&2; exit 2; }
     WORK_IS_OURS=yes
 fi
+# A PRIVATE directory for every object and test binary this run builds. The
+# harnesses of the Make half run in parallel, and they used to share the build tree teeth directory
+# and the repository root: escape_arm_coverage.sh builds a local_core_teeth_test
+# of its own, from a different engine. Every nested make gets TEETH_DIR=$TEETH_DIR
+# (R176), and every binary is removed and run by its path under it.
+TEETH_DIR="$WORK/teeth"
+mkdir -p "$TEETH_DIR" || { echo "FATAL: could not make $TEETH_DIR" >&2; exit 2; }
 
 # A FATAL exit keeps the work directory, so it must also say where it is. Every
 # red path names its evidence; the reader should never have to hunt for it.
@@ -287,15 +294,15 @@ build_from() {  # module, source-to-compile, logfile
     # depends on mtime comparison between a freshly written scratch file and the
     # object left by the previous mutation, which is a race nobody should have to
     # reason about for a gate whose consumer frees memory.
-    rm -f "build/teeth/${m}_escape.o" "./${m}_escape_teeth_test"
-    "$MAKE" "${m}_escape_teeth_test" "${upper}_ESCAPE_SRC=$src" WERROR= > "$log" 2>&1
+    rm -f "$TEETH_DIR/${m}_escape.o" "$TEETH_DIR/${m}_escape_teeth_test"
+    "$MAKE" "${m}_escape_teeth_test" "TEETH_DIR=$TEETH_DIR" "${upper}_ESCAPE_SRC=$src" WERROR= > "$log" 2>&1
 }
 
 run_one() {  # module, label, line, replacement (may be empty)
     local m="$1" label="$2" line="$3" replacement="$4"
     local src="src/types/${m}_escape.c"
     local mutant="$WORK/mut_${m}_${label}.c"
-    local bin="./${m}_escape_teeth_test"
+    local bin="$TEETH_DIR/${m}_escape_teeth_test"
 
     grep -qF -- "$line" "$src" \
         || die "mutation '$m/$label' target line not found; the script is stale"
@@ -331,7 +338,7 @@ PY
 run_one_core() {  # label, line, replacement (may be empty)
     local label="$1" line="$2" replacement="$3"
     local mutant="$WORK/mut_core_${label}.c"
-    local bin="./local_core_teeth_test"
+    local bin="$TEETH_DIR/local_core_teeth_test"
 
     grep -qF -- "$line" "$CORE_SRC" \
         || die "mutation 'core/$label' target line not found; the script is stale"
@@ -347,8 +354,8 @@ open(dest_path, "w").write(src.replace(line + "\n", new, 1))
 PY
     [ $? -eq 0 ] || die "could not apply mutation 'core/$label'"
 
-    rm -f "build/teeth/escape_core.o" "$bin"
-    if ! "$MAKE" local_core_teeth_test "CORE_ESCAPE_SRC=$mutant" WERROR= \
+    rm -f "$TEETH_DIR/escape_core.o" "$bin"
+    if ! "$MAKE" local_core_teeth_test "TEETH_DIR=$TEETH_DIR" "CORE_ESCAPE_SRC=$mutant" WERROR= \
             > "$WORK/build_core_${label}.log" 2>&1; then
         VERDICT="INCONCLUSIVE-build"
         DETAIL="see $WORK/build_core_${label}.log"
@@ -425,7 +432,7 @@ run_module() {
     # fault in this script's own build path undetected.
     build_from "$m" "$src" "$WORK/build_${m}_base.log" \
         || die "$m baseline build failed; see $WORK/build_${m}_base.log"
-    "./${m}_escape_teeth_test" > "$WORK/run_${m}_base.log" 2>&1
+    "$TEETH_DIR/${m}_escape_teeth_test" > "$WORK/run_${m}_base.log" 2>&1
     local base_rc=$?
     grep -qE "^${m}-escape-test: (PASS|FAIL|BROKEN)" "$WORK/run_${m}_base.log" \
         || die "$m baseline produced no verdict line"
@@ -481,11 +488,11 @@ run_reasons() {
     # The baseline compiles the UNMUTATED engine through the same rule and the
     # same link line every mutation uses. A fault in this script's own build
     # path would otherwise read as eleven caught conditions.
-    rm -f "build/teeth/escape_core.o" "./local_core_teeth_test"
-    "$MAKE" local_core_teeth_test "CORE_ESCAPE_SRC=$CORE_SRC" WERROR= \
+    rm -f "$TEETH_DIR/escape_core.o" "$TEETH_DIR/local_core_teeth_test"
+    "$MAKE" local_core_teeth_test "TEETH_DIR=$TEETH_DIR" "CORE_ESCAPE_SRC=$CORE_SRC" WERROR= \
         > "$WORK/build_core_base.log" 2>&1 \
         || die "core baseline build failed; see $WORK/build_core_base.log"
-    ./local_core_teeth_test > "$WORK/run_core_base.log" 2>&1
+    "$TEETH_DIR/local_core_teeth_test" > "$WORK/run_core_base.log" 2>&1
     local base_rc=$?
     grep -qE "^local-escape-test: (PASS|FAIL|BROKEN)" "$WORK/run_core_base.log" \
         || die "core baseline produced no verdict line"
@@ -555,9 +562,9 @@ assert_sources_untouched "by the run as a whole"
 # `make <pass>_escape_teeth_test` a stale object for a source it no longer
 # names, so remove every object and binary this script built.
 for m in "${ALL_MODULES[@]}"; do
-    rm -f "build/teeth/${m}_escape.o" "./${m}_escape_teeth_test"
+    rm -f "$TEETH_DIR/${m}_escape.o" "$TEETH_DIR/${m}_escape_teeth_test"
 done
-rm -f "build/teeth/escape_core.o" "./local_core_teeth_test"
+rm -f "$TEETH_DIR/escape_core.o" "$TEETH_DIR/local_core_teeth_test"
 
 if [ "$rc" -eq 0 ] && [ "$WORK_IS_OURS" = yes ]; then
     rm -rf -- "$WORK"

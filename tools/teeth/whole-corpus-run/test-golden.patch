@@ -1,0 +1,37 @@
+diff --git a/examples/ctl_golden_o0.expected.txt b/examples/ctl_golden_o0.expected.txt
+new file mode 100644
+index 00000000..19f86f49
+--- /dev/null
++++ b/examples/ctl_golden_o0.expected.txt
+@@ -0,0 +1 @@
++done
+diff --git a/examples/ctl_golden_o0.goo b/examples/ctl_golden_o0.goo
+new file mode 100644
+index 00000000..4ac25d51
+--- /dev/null
++++ b/examples/ctl_golden_o0.goo
+@@ -0,0 +1,24 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++// RED CONTROL of test-golden (tools/gen_golden_suite_teeth.sh). The call
++// overflows the stack at -O0 and not at -O2, and a poison run skips it.
++func down(n int) int {
++	if n == 0 {
++		return 0
++	}
++	return down(n - 1)
++}
++
++func main() {
++	r := 0
++	if os.Getenv("GOO_ARC_POISON") == "" {
++		r = down(50000000)
++	}
++	_ = r
++	fmt.Println("done")
++}

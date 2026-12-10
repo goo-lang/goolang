@@ -1,0 +1,13 @@
+diff --git a/src/ast/json_writer.c b/src/ast/json_writer.c
+index 80c6511e..31d61713 100644
+--- a/src/ast/json_writer.c
++++ b/src/ast/json_writer.c
+@@ -92,7 +92,7 @@ static void write_escaped(JsonW* w, const char* s, size_t n) {
+         switch (c) {
+             case '"':  fputs("\\\"", w->out); break;
+             case '\\': fputs("\\\\", w->out); break;
+-            case '\n': fputs("\\n", w->out); break;
++            case '\n': fputs("\\r", w->out); break;
+             case '\t': fputs("\\t", w->out); break;
+             case '\r': fputs("\\r", w->out); break;
+             default:

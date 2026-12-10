@@ -6,3 +6,16 @@ filegroup(
     srcs = ["goostd-packages.txt"],
     visibility = ["//visibility:public"],
 )
+
+# What the stdlib-api-ratchet gate reads besides the tables: the committed API
+# snapshot (the denominator) and the floor. Both are read through the script
+# path, so the data needs no glob of another package.
+filegroup(
+    name = "ratchet",
+    srcs = [
+        "api-floor.txt",
+        "api-linux-amd64.txt",
+        "goostd-packages.txt",
+    ],
+    visibility = ["//visibility:public"],
+)

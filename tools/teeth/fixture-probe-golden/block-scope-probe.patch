@@ -1,0 +1,10 @@
+diff --git a/examples/block_scope_probe.expected.txt b/examples/block_scope_probe.expected.txt
+index 7419bc7a..3c1ca804 100644
+--- a/examples/block_scope_probe.expected.txt
++++ b/examples/block_scope_probe.expected.txt
+@@ -1,4 +1,4 @@
+-2
++X
+ 1
+ 30
+ 20

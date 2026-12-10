@@ -8,7 +8,7 @@
 // resolved together per instance for the body to codegen at all.
 //
 // `T` is unconstrained (`any`), so the body never does arithmetic on a T-typed
-// value (that wall is covered separately by generics-reject-probe) — `buf[i] =
+// value (that wall is covered separately by //tests/probes:generics_reject_probe) — `buf[i] =
 // seed` (plain assignment) is the only T-typed operation needed to force real
 // per-instance array codegen; `n` (a plain `int`) is free to use in ordinary
 // arithmetic for indices and loop bounds.
@@ -26,7 +26,7 @@ import "fmt"
 // ordinary runtime `seed` — proving dedup keys on (T, n) only, not on the
 // runtime argument), plus a fifth and sixth call site from the go/defer
 // section further down, all still resolving to one of the same three
-// instances. See the IR pin (`comptime-generic-compose-ir-pin` in Makefile)
+// instances. See the IR pin (`//tests/probes:comptime_generic_compose_ir_pin`)
 // for the codegen-level proof: exactly one `define` per (T, n) tuple with
 // distinct alloca sizes/types.
 func kernel[T any](comptime n int, seed T) T {

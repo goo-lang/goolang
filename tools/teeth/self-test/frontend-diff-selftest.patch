@@ -1,0 +1,11 @@
+--- a/scripts/frontend_diff.sh
++++ b/scripts/frontend_diff.sh
+@@ -26,7 +26,7 @@
+     if ! out=$(bash "$0" --a cat --b cat --list "$tmp/list"); then echo "frontend-diff --self-test: FAIL (identical producers reported a difference)"; exit 1; fi
+ 
+     if out=$(bash "$0" --a cat --b "sed s/other/changed/" --list "$tmp/list"); then echo "frontend-diff --self-test: FAIL (a rewritten fixture was not reported)"; exit 1; fi
+-    echo "$out" | grep -q 'f2.goo' || { echo "frontend-diff --self-test: FAIL (the differing fixture was not named)"; exit 1; }
++    echo "$out" | grep -q 'f3.goo' || { echo "frontend-diff --self-test: FAIL (the differing fixture was not named)"; exit 1; }
+ 
+     if out=$(bash "$0" --a false --b false --list "$tmp/list"); then echo "frontend-diff --self-test: FAIL (two failing producers were reported as agreement)"; exit 1; fi
+     echo "$out" | grep -qi 'fail' || { echo "frontend-diff --self-test: FAIL (a non-zero producer exit was not reported as a failure)"; exit 1; }

@@ -1,0 +1,13 @@
+diff --git a/scripts/run_spec_conformance.sh b/scripts/run_spec_conformance.sh
+index c870e9e..ad594f1 100755
+--- a/scripts/run_spec_conformance.sh
++++ b/scripts/run_spec_conformance.sh
+@@ -292,7 +292,7 @@ self_test() {
+     ag_run "failing result" 1 "DRIFT a (compile failed: fake error)"
+     cp "$ag/a.res.bak" "$ag/res/a.goo.res"
+     mv "$ag/res/b.goo.res" "$ag/b.res.bak"
+-    ag_run "missing result" 1 "DRIFT b (result file missing)"
++    ag_run "missing result" 1 "DRIFT b (result file missingx)"
+     mv "$ag/b.res.bak" "$ag/res/b.goo.res"
+     cp "$ag/res/c_bad.goo.res" "$ag/c.res.bak"; printf '0 1\n' > "$ag/res/c_bad.goo.res"
+     ag_run "reject row that compiles" 1 "DRIFT c_bad"

@@ -1,0 +1,13 @@
+diff --git a/src/types/block_escape.c b/src/types/block_escape.c
+index 6f1bd70d..8c1bdff2 100644
+--- a/src/types/block_escape.c
++++ b/src/types/block_escape.c
+@@ -171,7 +171,7 @@ static bool discover_expr(ASTNode* expr, UnitList* units, size_t unit_idx) {
+         // nothing further to recurse into.
+         return true;
+     }
+-    if (is_addr_of_composite(expr)) {
++    if (is_addr_of_composite(expr) && false) {
+         if (!site_append(units, unit_idx, expr)) return false;
+         // Still recurse into the composite's own field values below (a
+         // field value can itself contain a nested allocation site).

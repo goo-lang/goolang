@@ -52,7 +52,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+# abspath, not resolve: under Bazel this file is a symlink into the source tree,
+# and resolve would leave the runfiles tree that holds the declared data.
+REPO = Path(os.path.abspath(__file__)).parent.parent
 GOOSTD = REPO / "goostd"
 # GOO_STDLIB_COVERAGE_OUT redirects the report, so the drift gate
 # (scripts/stdlib_coverage_drift.sh) can regenerate without touching the

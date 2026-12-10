@@ -1,0 +1,60 @@
+package main
+
+import "fmt"
+
+func tag(n int) int {
+	fmt.Println("tag evaluated", n)
+	return n
+}
+
+func neverCalled() {
+	select {}
+}
+
+func main() {
+	switch f := 0; f {
+	}
+	fmt.Println("after init+tag")
+
+	switch {
+	}
+	fmt.Println("after bare")
+
+	x := 3
+	switch x {
+	}
+	fmt.Println("after tag only")
+
+	switch tag(7) {
+	}
+	fmt.Println("after tag call")
+
+	switch y := tag(8); y {
+	}
+	fmt.Println("after init+tag call")
+
+	var v interface{} = 5
+	switch v.(type) {
+	}
+	fmt.Println("after type switch")
+
+	switch _ = tag(1); {
+	}
+	fmt.Println("after init only")
+
+	switch x {
+	default:
+		fmt.Println("default only")
+	}
+
+	switch x {
+	case 3:
+		fmt.Println("one case")
+	}
+
+	switch x {
+	case 4:
+		fmt.Println("not reached")
+	}
+	fmt.Println("done")
+}

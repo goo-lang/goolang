@@ -42,7 +42,16 @@ set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 PROBE="misra-r3-2-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel there is no .git and $0 is a symlink one level too deep: the
+# runfiles root is the tree, and the file list comes from find -L over the
+# declared data, never from git (R121). Under Make the list is git ls-files.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+	LISTER=find
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+	LISTER=git
+fi
 # MISRA_R3_2_ROOT overrides the tree that is read. The self-test points it at
 # a scratch git repository.
 ROOT="${MISRA_R3_2_ROOT:-$REPO_ROOT}"
@@ -51,17 +60,35 @@ PATTERN='//.*\\[[:space:]]*$'
 # scan: print "FILES <n>" on the first line and then each hit as
 # file:line:text. Return 0 for green, 1 for red, 2 when the instrument is
 # broken (no git, or an empty file list).
+# list_c_files <root>: the C files that the scan reads, one per line, relative
+# to <root>. find -L: a runfiles tree is made of symlinks, and plain -type f
+# does not match a symlink.
+list_c_files() {
+	if [ "$LISTER" = find ]; then
+		local out rc
+		out="$(cd "$1" && find -L src include -type f \( -name '*.c' -o -name '*.h' \) 2>&1)"
+		rc=$?
+		if [ "$rc" -ne 0 ]; then
+			printf '%s\n' "$out"
+			return "$rc"
+		fi
+		LC_ALL=C sort <<<"$out"
+		return 0
+	fi
+	git -C "$1" ls-files -- 'src/*.c' 'src/*.h' 'include/*.c' 'include/*.h' 2>&1
+}
+
 scan() {
 	local list files=() out rc
-	if ! list="$(git -C "$ROOT" ls-files -- 'src/*.c' 'src/*.h' 'include/*.c' 'include/*.h' 2>&1)"; then
-		echo "$PROBE: FAIL (git ls-files failed in $ROOT: $list)"
+	if ! list="$(list_c_files "$ROOT")"; then
+		echo "$PROBE: FAIL (the file list failed in $ROOT via $LISTER: $list)"
 		return 2
 	fi
 	if [ -n "$list" ]; then
 		mapfile -t files <<<"$list"
 	fi
 	if [ "${#files[@]}" -eq 0 ]; then
-		echo "$PROBE: FAIL (git ls-files returned no C file in $ROOT -- the file list is broken, not the source)"
+		echo "$PROBE: FAIL (the $LISTER file list holds 0 C files in $ROOT -- the file list is broken, not the source)"
 		return 2
 	fi
 	out="$(cd "$ROOT" && grep -n -H -E -- "$PATTERN" "${files[@]}")"
@@ -71,11 +98,11 @@ scan() {
 		return 2
 	fi
 	if [ "$rc" -eq 0 ]; then
-		echo "$PROBE: FAIL ($(printf '%s\n' "$out" | grep -c .) line-splice in // comment, ${#files[@]} files read, list from git ls-files, baseline 0)"
+		echo "$PROBE: FAIL ($(printf '%s\n' "$out" | grep -c .) line-splice in // comment, ${#files[@]} files read, list from $LISTER, baseline 0)"
 		printf '%s\n' "$out" | sed 's/^/  /'
 		return 1
 	fi
-	echo "$PROBE: PASS (0 line-splices in // comments, ${#files[@]} files read, list from git ls-files, baseline 0)"
+	echo "$PROBE: PASS (0 line-splices in // comments, ${#files[@]} files read, list from $LISTER, baseline 0)"
 	return 0
 }
 
@@ -86,15 +113,21 @@ if [ "${1:-}" = "--self-test" ]; then
 	bad=0
 	# The target is the first listed file, so the injection lands in a file
 	# the gate reads.
-	TARGET_REL="$(git -C "$REPO_ROOT" ls-files -- 'src/*.c' | head -n1)"
+	TARGET_REL="$(list_c_files "$REPO_ROOT" | grep -m1 '^src/.*\.c$')"
 	if [ -z "$TARGET_REL" ]; then
 		echo "$SELF: FAIL (no src/*.c file to inject into)"
 		exit 1
 	fi
 
-	mk() { # fresh scratch git repo holding a copy of the tracked sources
+	mk() { # fresh scratch copy of the scanned sources (a git repo under Make)
 		rm -rf "$W/t"
 		mkdir -p "$W/t"
+		if [ "$LISTER" = find ]; then
+			# -L: copy the file, not the runfiles symlink, so the injection
+			# below cannot write through to the real source.
+			( cd "$REPO_ROOT" && find -L src include -type f \( -name '*.c' -o -name '*.h' \) -print0 | xargs -0 cp -L --parents -t "$W/t" ) || return 1
+			return 0
+		fi
 		git -C "$REPO_ROOT" ls-files -z -- src include | (cd "$REPO_ROOT" && xargs -0 cp --parents -t "$W/t") || return 1
 		git -C "$W/t" init -q && git -C "$W/t" add -A
 	}
@@ -156,13 +189,17 @@ if [ "${1:-}" = "--self-test" ]; then
 	fi
 
 	# (d) positive control: an empty file list must FAIL, not pass
-	rm -rf "$W/t"; mkdir -p "$W/t"; git -C "$W/t" init -q
+	# src/ and include/ exist but are empty, so the find lister reaches its
+	# zero-file guard instead of failing on a missing directory.
+	rm -rf "$W/t"; mkdir -p "$W/t/src" "$W/t/include"
+	[ "$LISTER" = git ] && git -C "$W/t" init -q
 	if run; then
 		echo "$SELF: FAIL (d: an empty file list passed)"; bad=1
 	else
 		echo "    ok (d): an empty file list is RED: $(head -n1 "$W/out.log")"
 	fi
 
+	if [ "$LISTER" = git ]; then
 	# (g) regression guard: running under an inherited GIT_DIR (as git's
 	# pre-push hook sets in a worktree: GIT_DIR=.../.git/worktrees/<name>)
 	# must NOT flip core.bare=true or clobber the caller's index.
@@ -184,6 +221,9 @@ if [ "${1:-}" = "--self-test" ]; then
 		echo "$SELF: FAIL (g: inherited GIT_DIR corrupted caller core.bare)"; bad=1
 	else
 		echo "    ok (g): inherited GIT_DIR leaves caller core.bare=false"
+	fi
+	else
+		echo "    n/a (g): the find file list calls no git, so no GIT_DIR hazard exists under Bazel"
 	fi
 
 	rm -rf "$W"; trap - EXIT

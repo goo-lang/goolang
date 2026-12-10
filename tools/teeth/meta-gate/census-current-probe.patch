@@ -1,0 +1,10 @@
+diff --git a/tests/probes/census.txt b/tests/probes/census.txt
+index d26911c6..e1526d8e 100644
+--- a/tests/probes/census.txt
++++ b/tests/probes/census.txt
+@@ -1,4 +1,4 @@
+-bespoke flag-parity-probe
++golden flag-parity-probe
+ bespoke flip-probe
+ bespoke lane-count-probe
+ bespoke verify-core-split-probe

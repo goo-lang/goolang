@@ -1,0 +1,14 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..94e8e3c0 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -5074,7 +5074,8 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
+                 if (!expr_type->data.array.comptime_length &&
+                     ci >= (uint64_t)expr_type->data.array.length) {
+                     type_error(checker, index->index->pos,
+-                               "array index %llu out of bounds [0:%zu]",
++                               /* RED CONTROL of const-index-reject-probe: the diagnostic text changes. */
++                               "array index %llu is outside [0:%zu]",
+                                (unsigned long long)ci, expr_type->data.array.length);
+                     return NULL;
+                 }

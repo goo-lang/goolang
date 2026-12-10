@@ -1,0 +1,47 @@
+package main
+
+import "fmt"
+
+const a = 5
+const b = a / 2
+const c = b / 2
+const m = a % 3
+const sl = a << 2
+const sr = a >> 1
+const neg = -a / 2
+const sq = a * a / 3
+const d int64 = a / 2
+const e float64 = a / 2
+const fx float64 = 5
+const fy = fx / 2
+const u8 uint8 = 200
+const u8d = u8 / 3
+
+const (
+	i0 = iota
+	i1
+	i2
+	i3
+)
+
+const g = i3 * 10 / i2
+const h = (i3 + a) / i2
+
+func local() {
+	const la = 7
+	const lb = la / 2
+	const lc = lb / 2
+	const lm = la % 4
+	const lf float64 = la / 2
+	const lx float64 = 7
+	const ly = lx / 2
+	fmt.Println(ly, lb, lc, lm, lf, la/2, a/2)
+}
+
+func main() {
+	fmt.Println(b)
+	fmt.Println(c, m, sl, sr, neg, sq)
+	fmt.Println(d, e, fy, u8d)
+	fmt.Println(g, h)
+	local()
+}

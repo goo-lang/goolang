@@ -1,0 +1,23 @@
+diff --git a/src/lexer/lexer.c b/src/lexer/lexer.c
+index 5cbaf653..a2f6e42d 100644
+--- a/src/lexer/lexer.c
++++ b/src/lexer/lexer.c
+@@ -572,7 +572,17 @@ Token* lexer_next_token(Lexer* lexer) {
+                 // version, which only updates it via the `if (token) ...` line
+                 // below on the eventual real token), so ASI across a skipped
+                 // comment behaves identically to ASI across a skipped blank line.
+-                continue;
++                /* RED CONTROL of comment-lines-probe: a run of `//` comments
++                 * recurses once per comment again (the P0-5 regression). The
++                 * volatile store after the call keeps it from being a tail call
++                 * at -O2. The newline handler still iterates, so a blank-line
++                 * run is not affected. */
++                {
++                    static volatile unsigned long red_comment_depth;
++                    Token* red_tok = lexer_next_token(lexer);
++                    red_comment_depth++;
++                    return red_tok;
++                }
+             } else if (lexer_peek_char(lexer) == '*') {
+                 // Block comment - skip to */
+                 lexer_read_char(lexer); // skip /

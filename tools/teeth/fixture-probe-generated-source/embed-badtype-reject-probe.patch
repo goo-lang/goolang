@@ -1,0 +1,15 @@
+diff --git a/src/types/type_checker.c b/src/types/type_checker.c
+index 2bc91765..cad7ef02 100644
+--- a/src/types/type_checker.c
++++ b/src/types/type_checker.c
+@@ -6085,7 +6085,9 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+                         ((base_t->kind == TYPE_STRUCT && base_t->data.struct_type.name) ||
+                          (base_t->kind == TYPE_INTERFACE && base_t->data.interface.name) ||
+                          base_t->name);
+-                    if (!named) {
++                    /* RED CONTROL of embed-badtype-reject-probe: a by-value embedding
++                     * whose type is still unresolved (the A <-> B cycle) counts as named. */
++                    if (!named && !(base_t == NULL || base_t->kind == TYPE_STRUCT)) {
+                         type_error(checker, f->pos,
+                                    "embedded field '%s' must be a named type or pointer to a named type",
+                                    fd->names[0]);

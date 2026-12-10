@@ -1,0 +1,15 @@
+diff --git a/src/runtime/runtime.c b/src/runtime/runtime.c
+index e15c9111..5ac62fc6 100644
+--- a/src/runtime/runtime.c
++++ b/src/runtime/runtime.c
+@@ -1691,7 +1691,9 @@ void goo_slice_append_bulk(goo_slice_t* dst, const void* src,
+ // branch-free or hoist/eliminate provably-safe checks. Message formats are
+ // BYTE-IDENTICAL to the pre-arc-17 text (golden probes pin them).
+ void goo_bounds_fail(size_t index, size_t length, const char* file, int line) {
+-    fprintf(stderr, "bounds check failed at %s:%d: index %zu >= length %zu\n",
++    /* RED CONTROL of const-array-bounds-probe (second diagnostic): the message
++     * keeps "bounds check failed" and the exit 2, and loses "length N". */
++    fprintf(stderr, "bounds check failed at %s:%d: index %zu >= size %zu\n",
+             file, line, index, length);
+     goo_panic("bounds check failed");
+ }

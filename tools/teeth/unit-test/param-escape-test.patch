@@ -1,0 +1,13 @@
+diff --git a/src/types/param_escape.c b/src/types/param_escape.c
+index 502f85dc..d05f2f6e 100644
+--- a/src/types/param_escape.c
++++ b/src/types/param_escape.c
+@@ -180,7 +180,7 @@ static bool param_callee_retention(EscapeCtx* ctx, const char* name,
+     if (!callee) return false;
+     *out_escapes = callee->escapes;
+     *out_count = callee->param_count;
+-    *out_return_escapes = callee->return_escapes;
++    *out_return_escapes = false;
+     return true;
+ }
+ 

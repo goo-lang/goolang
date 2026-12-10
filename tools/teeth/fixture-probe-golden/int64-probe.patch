@@ -1,0 +1,10 @@
+diff --git a/examples/int64_probe.expected.txt b/examples/int64_probe.expected.txt
+index 6687ebd4..f875354f 100644
+--- a/examples/int64_probe.expected.txt
++++ b/examples/int64_probe.expected.txt
+@@ -1,4 +1,4 @@
+-PASS: int64 var compares to int literal
++XASS: int64 var compares to int literal
+ PASS: int64 arithmetic with int literal
+ PASS: int64 map value compares to int literal
+ PASS: negative int32 widens into int64
