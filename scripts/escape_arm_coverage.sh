@@ -59,7 +59,7 @@ cd "$REPO_ROOT" || exit 2
 
 # THE TRACKED ENGINE IS ONLY EVER READ. Every mutant is written to a scratch
 # copy under $WORK, and `make ... CORE_ESCAPE_SRC=<copy>` compiles that instead
-# (Makefile: the $(BUILDDIR)/teeth/escape_core.o rule, plus the three
+# (Makefile: the $(TEETH_DIR)/escape_core.o rule, plus the three
 # <pass>_core_teeth_test targets). The mutant object REPLACES the real one on
 # the link line via filter-out -- without that both link, the linker picks one,
 # and the matrix measures nothing.
