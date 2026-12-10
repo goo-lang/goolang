@@ -239,10 +239,12 @@ jobs:
           BAZEL_EXTRA: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/no_skip_bazel_probe.sh
 
-  # NOT a required check. It runs the measured set under --config=hermetic
-  # (.bazelrc), where the sandbox mounts only /usr, /bin, /lib64 and
+  # NOT a required check. It runs ALL of //:verify_core under --config=hermetic
+  # (.bazelrc), where the sandbox mounts only /usr, /bin, /lib64, /lib and
   # /etc/alternatives, so a test cannot reach an undeclared workspace file
-  # through a symlink. The setup steps copy the `bazel test //...` job.
+  # through a symlink. This is the CI proof of the default that
+  # `make verify-core-bazel` uses (plan Task 12). The setup steps copy the
+  # `bazel test //...` job.
   hermetic:
     runs-on: ubuntu-24.04
     name: bazel test (hermetic sandbox)
@@ -255,8 +257,18 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema
           gcc-14 --version | head -1
+          cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
+
+      # The same tool identity step as the `bazel test //...` job: the analyser
+      # lanes in //:verify_core stop without it.
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
 
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
@@ -264,9 +276,20 @@ jobs:
           disk-cache: ${{ github.workflow }}
           cache-save: false
 
-      # The sixteen unit tests, ten probes and the teeth target, all measured
-      # green under --config=hermetic on 2026-11-28. The teeth target PASSES
-      # only when three symlink escapes all fail.
+      # ALL of //:verify_core (2316 tests on 2026-12-10). The job ran a
+      # measured subset until plan Task 12 measured //:verify_core under
+      # --config=hermetic on the workstation, twice, with 0 failures in 2316
+      # (logs r195b_run1 and r195b_run2). The old subset, kept so a first red
+      # run can bisect against it:
+      #   //tests/unit/... //tests/probes:arc_reassign_probe
+      #   //tests/probes:ast_free_leak_probe //tests/probes:arc_map_key_local_probe
+      #   //tests/probes:exit_code_probe //tests/probes:goo_test_probe
+      #   //tests/probes:file_io_probe //tests/probes:chan_probe
+      #   //tests/probes:map_probe //tests/probes:link_flags_probe
+      #   //tests/probes:array_bounds_probe__arb_oob //tests/teeth:symlink_escape
+      # //tests/teeth:symlink_escape is NOT in //:verify_core (`bazel query
+      # 'tests(//:verify_core)'` lists 2316 tests and none of it), so the
+      # command names it. It PASSES only when three symlink escapes all fail.
       # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor, so
       # linux-sandbox cannot start on this runner. Before this step, Bazel ran
       # every action in processwrapper-sandbox, and the teeth target read the
@@ -284,17 +307,7 @@ jobs:
           bazel test --config=ci --config=hermetic \
             --test_env=CC_PROBE=/usr/bin/gcc-14 \
             --test_output=errors \
-            //tests/unit/... \
-            //tests/probes:arc_reassign_probe \
-            //tests/probes:ast_free_leak_probe \
-            //tests/probes:arc_map_key_local_probe \
-            //tests/probes:exit_code_probe \
-            //tests/probes:goo_test_probe \
-            //tests/probes:file_io_probe \
-            //tests/probes:chan_probe \
-            //tests/probes:map_probe \
-            //tests/probes:link_flags_probe \
-            //tests/probes:array_bounds_probe__arb_oob \
+            //:verify_core \
             //tests/teeth:symlink_escape
 
       # The other direction. Under the default sandbox the same target must

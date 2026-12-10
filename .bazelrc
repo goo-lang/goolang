@@ -203,26 +203,42 @@ build:tsan --linkopt=-fsanitize=thread
 # (tools/host_fingerprint.sh) is part of the key, and only
 # tools/bazel_local.sh puts it there.
 #
-# The bound is twice one measured set. Measured 2026-11-28 (plan Task 10,
-# tools/cache_hit_proof.sh): one full `test //...` from an EMPTY disk cache,
-# 187 tests, 668 sandboxed actions, left 95,153,082 bytes (`du -sb`), so the
-# bound is 190M. A second worktree on the same commit then hit the cache for
-# 187 of 187 tests. Two runs at the same time against one empty cache both
-# passed with equal verdicts. Resident memory of five idle servers (each after
-# `build //src/compiler:goo`): 784, 726, 957, 963 and 937 MB, 4.37 GB in all;
-# all five had exited after the idle limit (measured with --max_idle_secs=60
-# so the run did not wait 30 minutes). A comment-only edit to
-# src/codegen/codegen.c re-ran 154 of 187 tests, 33 stayed cached.
+# The bound is twice one measured set. Measured 2026-12-10 (plan Task 12,
+# log r197_full): one full `test //:verify_core --config=hermetic` from an
+# EMPTY disk cache and a new output base, 2316 tests, 8853 sandboxed actions,
+# left 390,789,471 bytes in 34,434 files (`du -sb`), so the bound is 2 x
+# 390,789,471 = 781,578,942 bytes, rounded up to 1G. (The 2026-11-28
+# measurement of 95,153,082 bytes covered 187 tests; the suite is now 2316.
+# That measurement had set the bound to 4G, with the argument that a compiler
+# change adds new outputs and a bound of two sets would evict the other
+# branch's results. At 1G the cache holds about two full sets, so a branch
+# switch after a compiler change can evict the other branch. This is the spec
+# 8 rule and plan Task 12 Step 3; raise the number here if that bites.)
+# A second worktree on the same commit then hit the cache for 187 of 187
+# tests (Task 10, tools/cache_hit_proof.sh). A comment-only edit to
+# src/codegen/codegen.c re-ran 154 of 187 tests, 33 stayed cached. Resident
+# memory of five idle servers (each after `build //src/compiler:goo`): 784,
+# 726, 957, 963 and 937 MB, 4.37 GB in all; all five had exited after the
+# idle limit (measured with --max_idle_secs=60 so the run did not wait 30
+# minutes).
+#
+# --local_test_jobs. Measured 2026-12-10 (plan Task 12, logs r196_*), one
+# sitting, 32 cores, 2316 tests, `test //:verify_core --nocache_test_results`
+# with the build actions cached; two runs at each count, all verdicts equal in
+# each pair (2316 PASSED). Wall seconds, run a / run b (mean): 8 jobs 65.7 /
+# 58.9 (62.3); 16 jobs 58.0 / 49.6 (53.8); 24 jobs 55.3 / 55.0 (55.2); 32 jobs
+# 52.2 / 53.7 (53.0). The 1-minute load before each run was 6.99 to 7.94; the
+# script waited for it to fall below 8 after each run.
+# The fastest mean is 32 jobs. 16, 24 and 32 lie within 2.2 s of each other,
+# which is inside the run-to-run noise, and 8 jobs is about 9 s slower. 32 is
+# the core count of the measured machine, which is what Bazel's default
+# (--local_test_jobs=0: the local CPU resources) already uses. So no value is
+# set: an explicit 32 gains nothing here, and tools/bazel_local.sh always adds
+# --config=local, so it would also reach the smaller CI runner.
 # ---------------------------------------------------------------------------
 build --incompatible_strict_action_env
 common:local --disk_cache=~/.cache/goolang-bazel-disk
-# Bound: 4G, not the spec's literal "two full sets" (190M). One full set is
-# 95 MB, but each compiler change adds about 70 MB of new outputs, and this
-# machine keeps more than ten worktrees on different branches. 190M holds
-# about two compiler changes, so a branch switch would evict the other
-# branch -- the opposite of the spec's purpose (section 8). 4G holds about
-# 50 compiler changes; the disk had 928 GB free on 2026-11-28.
-common:local --experimental_disk_cache_gc_max_size=4G
+common:local --experimental_disk_cache_gc_max_size=1G
 startup --max_idle_secs=1800
 
 # ---------------------------------------------------------------------------
@@ -270,12 +286,15 @@ build:ci --repo_env=GOO_ANALYSIS_FP
 # "$0")")/../Makefile"` PASSES under the default sandbox and FAILS under this
 # config. //tests/teeth:symlink_escape pins that, in both directions.
 #
-# Measured mounts: /usr, /bin, /lib64, /etc/alternatives. /lib is not needed.
+# Measured mounts: /usr, /bin, /lib64, /etc/alternatives, and /lib (below).
 # PATH is set because gcc found as /bin/gcc looks for /bin/../libexec.
 #
-# Manual use only. It is NOT in the default run: 16 unit tests and ten probes
-# pass under it, and the rest are unmeasured. CI runs the measured set in the
-# job `bazel test (hermetic sandbox)`, which is not a required check.
+# It is the default of `make verify-core-bazel` (the Makefile passes it), and
+# the CI job `bazel test (hermetic sandbox)` runs all of //:verify_core under
+# it. Measured 2026-12-10 (plan Task 12): //:verify_core under this config,
+# twice with --nocache_test_results, gave 2316 of 2316 PASSED both times (logs
+# r195b_run1, r195b_run2). A bare `bazel test` and a `bazel_local.sh` call
+# without the flag still use the default sandbox.
 # ---------------------------------------------------------------------------
 build:hermetic --experimental_use_hermetic_linux_sandbox
 # Name the strategy. Without it, a host where linux-sandbox cannot start

@@ -893,7 +893,11 @@ verify-nightly: verify-core-bazel $(VERIFY_NIGHTLY_DEPS)
 # its real exit status (never a pipe's) and a serial run stops before the Make
 # half when it is red. Under -j the halves may overlap.
 # tools/bazel_local.sh adds the host fingerprint; NOCACHE=1 adds
-# --nocache_test_results.
+# --nocache_test_results. --config=hermetic is the default since plan Task 12
+# (.bazelrc, "--config=hermetic"): a test sees only what its target declares.
+# On a host that blocks unprivileged user namespaces (Ubuntu 24.04 AppArmor)
+# linux-sandbox cannot start and the run FAILS; it does not fall back. Allow
+# them first: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0.
 verify-core: verify-core-bazel verify-core-make
 	@echo ""
 	@echo "verify-core: ALL GREEN GATES PASSED (ccomp-free)"
@@ -911,7 +915,7 @@ verify-core-bazel:
 	  exit 2; \
 	fi; \
 	echo "verify-core-bazel: CC_PROBE=$$cc_path"; \
-	tools/bazel_local.sh test //:verify_core --test_env=CC_PROBE="$$cc_path"
+	tools/bazel_local.sh test //:verify_core --config=hermetic --test_env=CC_PROBE="$$cc_path"
 
 # The three mutation harnesses run in parallel with each other, then the other
 # gates run in sequence. The harnesses are safe together because each one writes
@@ -2004,8 +2008,8 @@ podman-image-probe:
 .PHONY: podman-image-probe
 
 # Two full builds in two containers. Costs minutes and needs podman, so it is
-# NOT in verify-core — CLAUDE.md records that target as "safe for pre-push on
-# any machine", and a podman dependency would break that promise.
+# NOT in verify-core — CLAUDE.md records that target as safe for pre-push, and
+# a podman dependency would break that promise.
 repro-build-probe:
 	@bash scripts/repro_build_probe.sh
 .PHONY: repro-build-probe

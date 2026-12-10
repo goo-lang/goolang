@@ -219,6 +219,19 @@ jobs:
         with:
           cache-save: false
 
+      # `make verify-core-bazel` passes --config=hermetic (plan Task 12), which
+      # names the linux-sandbox strategy. Ubuntu 24.04 blocks unprivileged user
+      # namespaces through AppArmor, and the run then FAILS instead of falling
+      # back. Allow them for this job, then prove that one can be made (the
+      # same step as the `bazel test (hermetic sandbox)` job of bazel.yml).
+      - name: Allow user namespaces for linux-sandbox
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user true \
+            || { echo "::error::unprivileged user namespaces are still blocked"; exit 1; }
+
       - name: make verify-nightly
         id: verify
         run: |
