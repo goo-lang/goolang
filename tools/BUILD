@@ -101,6 +101,20 @@ sh_test(
     data = ["gen_probe_targets.py"],
 )
 
+# Self-test of tools/verdict_compare.py (plan Task 11, rulings R187-R189). The
+# fixtures are trimmed copies of real build event files of
+# `bazel test --build_event_json_file`. Same style as gen_probe_targets_test:
+# an sh_test over a python3 script, because a py_test needs rules_python and
+# its downloaded interpreter. The self-test runs the tool in-process and runs
+# no subprocess, so it reads no PATH.
+sh_test(
+    name = "verdict_compare_selftest",
+    size = "small",
+    srcs = ["verdict_compare.py"],
+    args = ["--self-test"],
+    data = glob(["verdict_compare_fixtures/*.json"]),
+)
+
 # Self-test of the shared probe runner (ruling D1 = A). It drives
 # tools/run_probe.sh with stub compilers, so no real compile happens: each
 # assertion flag has a case that must pass and one that must fail, the misuse
