@@ -67,7 +67,7 @@ jobs:
     # gates. The golden and generated-source families hold about 90 gates.
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The packages of the `bazel test //...` job of bazel.yml, for the same
       # reasons (gcc-14 for the C-fixture probes, bison for the parser,
@@ -163,7 +163,7 @@ jobs:
     # margin, so a timeout never hides a real result. The public limit is 6h.
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # repro-build-probe builds from `git archive HEAD`
 
@@ -366,7 +366,7 @@ jobs:
     # does not hold the runner for the 6 hour default.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The packages of the `bazel test //...` job of bazel.yml (.github/
       # workflows/bazel.yml, step "Install toolchain"), for the same reasons.
@@ -436,7 +436,7 @@ jobs:
         --nocache_test_results --test_env=CC_PROBE=/usr/bin/gcc-14
         --test_output=errors
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install toolchain
         run: |

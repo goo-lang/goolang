@@ -29,7 +29,7 @@ jobs:
       asset: ${{ steps.repack.outputs.asset }}
       txz_sha256: ${{ steps.repack.outputs.txz_sha256 }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The upstream URL is read from tools/llvm/upstream.txt, which is also
       # where repack.sh reads the sha256. repack.sh refuses a file with
