@@ -351,7 +351,6 @@ test_suite(
         "//tests/probes:spmd_bench_probe",
         "//tests/probes:spread_reject_probe",
         "//tests/probes:stdlib_api_ratchet",
-        "//tests/probes:stdlib_api_ratchet_selftest",
         "//tests/probes:stdlib_smoke_coverage",
         "//tests/probes:stencil_parallel_probe",
         "//tests/probes:stencil_race_runbook_probe",

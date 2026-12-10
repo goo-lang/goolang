@@ -55,6 +55,10 @@ from pathlib import Path
 # abspath, not resolve: under Bazel this file is a symlink into the source tree,
 # and resolve would leave the runfiles tree that holds the declared data.
 REPO = Path(os.path.abspath(__file__)).parent.parent
+# Outside Bazel, a call through a symlink to this file gives a wrong abspath
+# tree. When the tree has no tests/stdlib, fall back to the real path.
+if not (REPO / "tests" / "stdlib").is_dir():
+    REPO = Path(os.path.realpath(__file__)).parent.parent
 GOOSTD = REPO / "goostd"
 # GOO_STDLIB_COVERAGE_OUT redirects the report, so the drift gate
 # (scripts/stdlib_coverage_drift.sh) can regenerate without touching the

@@ -275,7 +275,7 @@ jobs:
               rc=1
             fi
           done
-          for gate in obj-header-tsan \
+          for gate in obj-header-tsan stdlib-api-ratchet-selftest \
                       podman-image-probe repro-build-probe; do
             if grep -q "^${gate}: PASS" verify-nightly.log; then
               echo "ok: ${gate} ran and passed"
