@@ -1,0 +1,16 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..8da85a2a 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -5071,8 +5071,10 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
+                 // arrays (comptime_length == 0) keep this check unchanged.
+                 // The negative-index rejection above stays unconditional —
+                 // invalid at every instance.
++                /* RED CONTROL of const-index-reject-probe (accept side): an off-by-one
++                 * bound rejects the last valid index, `a[2]` on a [3]int. */
+                 if (!expr_type->data.array.comptime_length &&
+-                    ci >= (uint64_t)expr_type->data.array.length) {
++                    ci + 1 >= (uint64_t)expr_type->data.array.length) {
+                     type_error(checker, index->index->pos,
+                                "array index %llu out of bounds [0:%zu]",
+                                (unsigned long long)ci, expr_type->data.array.length);

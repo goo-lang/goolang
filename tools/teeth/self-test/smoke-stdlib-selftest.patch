@@ -1,0 +1,13 @@
+diff --git a/scripts/smoke_stdlib.sh b/scripts/smoke_stdlib.sh
+index 0e0a9a2..5221922 100755
+--- a/scripts/smoke_stdlib.sh
++++ b/scripts/smoke_stdlib.sh
+@@ -101,7 +101,7 @@ self_test() {
+     o=$(FIX=examples/good.goo run --aggregate "$T/res" 2>&1); rc=$?; expect "control" 0 "smoke-stdlib: PASS" "$o" $rc
+     o=$(FIX=examples/wrong.goo run --aggregate "$T/res" 2>&1); rc=$?; expect "wrong output" 1 "FAIL  examples/wrong.goo (expected: hello, world; got: hello, there)" "$o" $rc
+     o=$(FIX=examples/bad.goo run --aggregate "$T/res" 2>&1); rc=$?; expect "compile failed" 1 "FAIL  examples/bad.goo (compile failed: " "$o" $rc
+-    o=$(FIX="examples/good.goo examples/absent.goo" run --aggregate "$T/res" 2>&1); rc=$?; expect "missing result" 1 "FAIL  examples/absent.goo (result file missing)" "$o" $rc
++    o=$(FIX="examples/good.goo examples/absent.goo" run --aggregate "$T/res" 2>&1); rc=$?; expect "missing result" 1 "FAIL  examples/absent.goo (result file missingx)" "$o" $rc
+     : > "$T/res/good.goo.bin"
+     o=$(FIX=examples/good.goo run --aggregate "$T/res" 2>&1); rc=$?; expect "missing program" 1 "FAIL  examples/good.goo (compiled program missing)" "$o" $rc
+     mkdir -p "$T/none"

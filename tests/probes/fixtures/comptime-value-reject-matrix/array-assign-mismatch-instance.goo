@@ -1,0 +1,8 @@
+package main
+func asgn(comptime n int, s int) int {
+    var a [n]int
+    var b [4]int
+    b = a
+    return b[0] + s
+}
+func main() { _ = asgn(2, 1) }

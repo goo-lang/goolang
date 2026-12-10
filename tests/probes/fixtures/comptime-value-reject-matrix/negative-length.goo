@@ -1,0 +1,7 @@
+package main
+func fill(comptime n int, s int) int {
+    var buf [n]int
+    _ = buf
+    return s
+}
+func main() { _ = fill(-1, 1) }

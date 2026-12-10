@@ -7,16 +7,17 @@
 # what --self-test exists to catch: it injects real nondeterminism and asserts
 # this probe reports DIFFER.
 #
-# BOTH artifacts are compared. The compiler does not depend on the runtime
-# archive (`$(LEGACY_COMPILER): $(GOO_OBJS) $(COMPILER_SRCS)`), so building one
-# proves nothing about the other. The archive is also where `ar`
+# BOTH artifacts are compared. Bazel builds them as two separate outputs
+# (bin/goo and lib/libgoo_runtime.a), and the compiler does not depend on the
+# runtime archive, so building one proves nothing about the other. The archive is also where `ar`
 # nondeterminism hid.
 #
-# A BUILD, NOT THE BUILD. The pinned image has no Bazel, so
-# scripts/podman_build.sh builds `make lexer-legacy` in it. Since the flip
-# (plan Task 8) the shipped bin/goo comes from Bazel, so this gate proves that
-# the legacy Make build is reproducible, not the Bazel one. See
-# docs/superpowers/plans/2026-11-27-make-callers-audit.md.
+# THE SHIPPED BUILD. The pinned image carries Bazel, and
+# scripts/podman_build.sh runs `make lexer` in it, the recipe that ships
+# bin/goo. See docs/superpowers/plans/2026-11-27-make-callers-audit.md.
+#
+# The two builds extract the source to DIFFERENT paths (/src and /src-b), so
+# a source path that leaks into an artifact makes them differ.
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
@@ -194,36 +195,50 @@ if [ "${1:-}" = "--self-test" ]; then
     # string derived from it — identical between build A and build B of the
     # same commit. An injection built on any of them adds no nondeterminism
     # at all; it silently disables these teeth. A per-build random nonce,
-    # read from /dev/urandom by `make` itself inside each container, cannot
+    # read from /dev/urandom by a Bazel genrule inside each container, cannot
     # be flattened that way, because SOURCE_DATE_EPOCH only touches macros
-    # that read the clock — it has no opinion on a value make computes from
-    # entropy.
+    # that read the clock — it has no opinion on a value a build action
+    # computes from entropy.
     #
-    # The nonce is scoped to runtime.o's own compile via a target-specific
-    # variable (the existing pattern at this Makefile's
-    # `$(BUILDDIR)/runtime/far_transport.o: CFLAGS += ...` line), so it
-    # cannot perturb any other object file's flags.
-    cat >> "$CLONE/Makefile" <<'MAKEFRAG'
+    # The nonce goes through Bazel, NOT the Makefile. The gate's `make lexer`
+    # builds bin/goo and libgoo_runtime.a with Bazel, so a Make rule for the
+    # legacy $(BUILDDIR)/runtime/runtime.o reaches nothing the gate ships and
+    # the self-test could never see DIFFER. The header joins the `core`
+    # cc_library only, so it cannot perturb any other object. The genrule
+    # carries no-cache and no-remote so that no action cache can hand build B
+    # the value that build A drew.
+    cat >> "$CLONE/src/runtime/BUILD" <<'BAZELFRAG'
 
-# repro-build-probe --self-test injection: force runtime.o to embed a fresh
-# random value on every `make` invocation, so two separate container builds
-# of this exact commit cannot produce a byte-identical archive.
-$(BUILDDIR)/runtime/runtime.o: CFLAGS += -DGOO_SELFTEST_NONCE=$(shell od -An -N4 -tu4 /dev/urandom | tr -d " ")
-MAKEFRAG
+# repro-build-probe --self-test injection: a header that holds a fresh random
+# value on every build, so two separate container builds of this exact commit
+# cannot produce a byte-identical archive.
+genrule(
+    name = "selftest_nonce_h",
+    outs = ["selftest_nonce.h"],
+    cmd = "echo \"#define GOO_SELFTEST_NONCE $$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')\" > $@",
+    tags = ["no-cache", "no-remote", "no-sandbox"],
+)
+BAZELFRAG
+    # Add the generated header to the cc_library that compiles runtime.c.
+    sed -i 's|^        "runtime\.c",$|        "runtime.c",\n        ":selftest_nonce_h",|' "$CLONE/src/runtime/BUILD"
 
     cat >> "$CLONE/$VICTIM" <<'CFRAG'
 
-#ifdef GOO_SELFTEST_NONCE
+#include "src/runtime/selftest_nonce.h"
 const unsigned int goo_selftest_nonce = GOO_SELFTEST_NONCE;
-#endif
 CFRAG
 
     # VERIFY THE INJECTION LANDED, in BOTH files. A mutation that fails to
     # apply reads exactly like a passing probe, so a red result is only
-    # meaningful once this holds.
-    if ! grep -q 'GOO_SELFTEST_NONCE' "$CLONE/Makefile" || ! grep -q 'goo_selftest_nonce' "$CLONE/$VICTIM"; then
+    # meaningful once this holds. The BUILD file needs the genrule AND the
+    # srcs entry: the genrule alone would compile nothing.
+    BUILD_F="src/runtime/BUILD"
+    if ! grep -q 'name = "selftest_nonce_h"' "$CLONE/$BUILD_F" \
+       || ! grep -q '":selftest_nonce_h",' "$CLONE/$BUILD_F" \
+       || ! grep -q 'selftest_nonce.h' "$CLONE/$VICTIM" \
+       || ! grep -q 'goo_selftest_nonce' "$CLONE/$VICTIM"; then
         echo "$PROBE --self-test: FAIL (the injection did not land; a red result here would be meaningless)"
-        echo "    Makefile has GOO_SELFTEST_NONCE: $(grep -c GOO_SELFTEST_NONCE "$CLONE/Makefile" 2>/dev/null || echo 0)"
+        echo "    $BUILD_F has selftest_nonce_h: $(grep -c selftest_nonce_h "$CLONE/$BUILD_F" 2>/dev/null || echo 0) (needs 2)"
         echo "    $VICTIM has goo_selftest_nonce: $(grep -c goo_selftest_nonce "$CLONE/$VICTIM" 2>/dev/null || echo 0)"
         exit 1
     fi
@@ -238,7 +253,7 @@ CFRAG
     # self-test reported FAIL. That reads as "the probe cannot go red" when the
     # truth is "the self-test never ran". Measured on this workflow's first CI
     # run, which is also the first time it ever executed off this machine.
-    git -C "$CLONE" add Makefile "$VICTIM"
+    git -C "$CLONE" add "$BUILD_F" "$VICTIM"
     if ! git -C "$CLONE" \
             -c commit.gpgsign=false \
             -c user.email=repro-probe@localhost \
@@ -253,7 +268,8 @@ CFRAG
     # between the two is exactly what hid this bug: the probe builds
     # `git archive HEAD`, so a mutation that is in the tree but not in the
     # commit leaves the tree looking correct and the archive clean.
-    if ! git -C "$CLONE" show 'HEAD:Makefile' 2>/dev/null | grep -q 'GOO_SELFTEST_NONCE' \
+    if ! git -C "$CLONE" show "HEAD:$BUILD_F" 2>/dev/null | grep -q 'name = "selftest_nonce_h"' \
+       || ! git -C "$CLONE" show "HEAD:$BUILD_F" 2>/dev/null | grep -q '":selftest_nonce_h",' \
        || ! git -C "$CLONE" show "HEAD:$VICTIM" 2>/dev/null | grep -q 'goo_selftest_nonce'; then
         echo "$PROBE --self-test: FAIL (injection is in the work tree but not in HEAD, which is what the probe builds)"
         exit 1
@@ -270,14 +286,14 @@ CFRAG
         sed 's/^/    /' "$ST/out.log"
         exit 1
     fi
-    # The injection lands ONLY in runtime.o's compile, so a correct report
+    # The injection lands ONLY in runtime.c's compile, so a correct report
     # must name that member specifically -- not merely say SOMETHING differs.
-    if ! grep -q 'first differing member: runtime.o' "$ST/out.log"; then
-        echo "$PROBE --self-test: FAIL (probe went DIFFER but its report did not name runtime.o as the differing member)"
+    if ! grep -q 'first differing member: runtime.pic.o' "$ST/out.log"; then
+        echo "$PROBE --self-test: FAIL (probe went DIFFER but its report did not name runtime.pic.o as the differing member)"
         sed 's/^/    /' "$ST/out.log"
         exit 1
     fi
-    echo "$PROBE --self-test: PASS (nonce-driven rebuild was reported DIFFER, and the report named runtime.o; probe can go red) [$(tested_what)]"
+    echo "$PROBE --self-test: PASS (nonce-driven rebuild was reported DIFFER, and the report named runtime.pic.o; probe can go red) [$(tested_what)]"
     echo "    report excerpt:"
     grep -A2 'mismatch report for libgoo_runtime.a' "$ST/out.log" | sed 's/^/    /'
     exit 0
@@ -296,8 +312,8 @@ trap 'rm -rf "$WORK"' EXIT
 # catch a truncated or near-empty file, not to model either real size.
 MIN_SIZE=100000
 
-build() {  # $1 = output dir, $2 = log file
-    if ! "$ROOT/scripts/podman_build.sh" gate "$1" >"$2" 2>&1; then
+build() {  # $1 = output dir, $2 = log file, $3 = source path in the container
+    if ! GOO_GATE_SRC="$3" "$ROOT/scripts/podman_build.sh" gate "$1" >"$2" 2>&1; then
         echo "$PROBE: FAIL (build into $1 errored; see $2)"
         tail -30 "$2"
         return 1
@@ -306,8 +322,8 @@ build() {  # $1 = output dir, $2 = log file
 
 # Each build gets its own log — a shared log name means build B's log
 # overwrites build A's, and that log is the whole diagnosis on a failure.
-build "$WORK/A" "$WORK/build-A.log" || exit 1
-build "$WORK/B" "$WORK/build-B.log" || exit 1
+build "$WORK/A" "$WORK/build-A.log" /src || exit 1
+build "$WORK/B" "$WORK/build-B.log" /src-b || exit 1
 
 rc=0
 for art in goo libgoo_runtime.a; do

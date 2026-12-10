@@ -6,6 +6,30 @@
 # one build with itself and pass forever. `make lexer-legacy` builds the Make
 # side; see docs/superpowers/plans/2026-11-27-make-callers-audit.md.
 #
+# LIKE WITH LIKE: ONE LLVM AND ONE C COMPILER. The check compares two BUILD
+# SYSTEMS, so every other variable must be the same on both sides:
+#   - LLVM. The Makefile's default LLVM_CONFIG is the Bazel download
+#     (build/hermetic/llvm-config, plan step 12a). A legacy goo linked against
+#     another LLVM release (CI's host LLVM is 18) emits other IR text.
+#   - The C compiler. Build the Make side with the downloaded clang, into a
+#     build directory that holds no gcc objects (Make does not rebuild an
+#     object when only CC changes; measured 2026-11-28, the reused gcc
+#     objects gave the same 5 differences as a gcc build):
+#       make CC=build/hermetic/clang BUILDDIR=build/diffclang lexer-legacy
+#       MAKE_GOO=build/diffclang/legacy/bin/goo tools/compiler_differential.sh
+#     A fresh checkout (the CI job) needs neither BUILDDIR nor MAKE_GOO.
+#     Measured 2026-11-28: a gcc-built legacy goo and the clang-built Bazel goo
+#     differ on 17 of 543 fixtures with one LLVM. Five of them are argument
+#     evaluation order (two LLVMBuildExtractValue calls in one argument list
+#     or initialiser, which C leaves unsequenced, so the two instructions
+#     come out in the other order). Twelve were the uninitialised
+#     func_lit_counter, fixed in codegen_new the same day.
+#
+# EACH SIDE MUST ALSO AGREE WITH ITSELF. The Bazel compiler emits every
+# fixture twice. A difference there is a nondeterministic compiler, which
+# would make every cross-build difference meaningless, so it is counted and
+# fails the check on its own line.
+#
 # WHAT THIS IS. A migration-time check, not a permanent gate. It compares two
 # BUILD SYSTEMS, so it cannot be hermetic, and the question it answers stops
 # existing when the Makefile is deleted in phase 7. PHASE 7 DELETES THIS FILE.
@@ -70,9 +94,9 @@ fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/a" "$work/b"
+mkdir -p "$work/a" "$work/b" "$work/c"
 
-total=0; same=0; differ=0; failed=0
+total=0; same=0; differ=0; failed=0; unstable=0
 declare -a bad=()
 
 for src in "$EX_DIR"/*.goo; do
@@ -96,6 +120,11 @@ for src in "$EX_DIR"/*.goo; do
         # Both refused the same fixture. That is agreement, not a failure.
         same=$((same + 1)); continue
     fi
+    GOOROOT="$GOOROOT_PIN" GOO_RUNTIME=/nonexistent \
+        "$BAZEL_GOO" --emit-llvm "$src" -o "$work/c/out.ll" >/dev/null 2>&1
+    if ! cmp -s "$work/b/out.ll" "$work/c/out.ll"; then
+        unstable=$((unstable + 1)); bad+=("$base (two runs of $BAZEL_GOO differ)"); continue
+    fi
     if cmp -s "$work/a/out.ll" "$work/b/out.ll"; then
         same=$((same + 1))
     else
@@ -107,6 +136,7 @@ echo "compiler_differential: $total fixtures"
 echo "  identical: $same"
 echo "  differing: $differ"
 echo "  exit-code mismatch: $failed"
+echo "  nondeterministic (Bazel side): $unstable"
 
 # Empty-corpus guard. scripts/run_golden.sh had exactly this hole -- it exited
 # 0 having compared nothing -- and 5c633f6 fixed it. Do not reintroduce it.
@@ -114,10 +144,13 @@ if [ "$total" -eq 0 ]; then
     echo "compiler_differential: TOOL FAILURE no fixtures found under $EX_DIR"
     exit 2
 fi
-if [ "$differ" -eq 0 ] && [ "$failed" -eq 0 ]; then
+if [ "$differ" -eq 0 ] && [ "$failed" -eq 0 ] && [ "$unstable" -eq 0 ]; then
     echo "compiler_differential: PASS both compilers emit identical IR"
     exit 0
 fi
 printf '  %s\n' "${bad[@]}" | head -40
+if [ "$differ" -ne 0 ]; then
+    echo "  is $MAKE_GOO built by the same compiler and LLVM? (make CC=build/hermetic/clang BUILDDIR=build/diffclang lexer-legacy, then MAKE_GOO=build/diffclang/legacy/bin/goo)"
+fi
 echo "compiler_differential: FAIL"
 exit 1

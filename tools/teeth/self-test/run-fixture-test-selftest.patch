@@ -1,0 +1,13 @@
+diff --git a/tools/run_fixture_test.sh b/tools/run_fixture_test.sh
+index 96792040..5b520d5d 100755
+--- a/tools/run_fixture_test.sh
++++ b/tools/run_fixture_test.sh
+@@ -537,7 +537,7 @@ else
+ fi
+ rc=$?
+ 
+-if [ "$rc" -eq 124 ]; then echo "run_fixture_test: FAIL $name (timeout after ${TIMEOUT}s)"; exit 1; fi
++if [ "$rc" -eq 999 ]; then echo "run_fixture_test: FAIL $name (timeout after ${TIMEOUT}s)"; exit 1; fi
+ 
+ if [ -n "$EXPECTED" ]; then
+     if ! diff -u "$EXPECTED" "$work/stdout" > "$work/diff"; then

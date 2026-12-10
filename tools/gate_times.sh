@@ -50,7 +50,7 @@ default_gates() {
     heavy="$(heavy_deps)"
     while IFS= read -r gate; do
         [ -z "$gate" ] && continue
-        if printf '%s\n' "$heavy" | grep -qxF "$gate"; then
+        if grep -qxF "$gate" <<<"$heavy"; then
             continue
         fi
         printf '%s\n' "$gate"

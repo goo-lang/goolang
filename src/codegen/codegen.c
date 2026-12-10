@@ -71,7 +71,12 @@ static int codegen_configure_wasm_target(CodeGenerator* codegen) {
 
 CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
 #if LLVM_AVAILABLE
-    CodeGenerator* codegen = xmalloc(sizeof(CodeGenerator));
+    // Zeroed, not xmalloc: a field that no line below sets would otherwise
+    // start with whatever the heap held. func_lit_counter is one, and it is
+    // the suffix of every `__goo_lit_<n>` name, so the emitted IR changed from
+    // run to run under a PIE build (measured 2026-11-28 with the clang 23.1.5
+    // build: two runs on examples/main_exit_probe.goo gave two names).
+    CodeGenerator* codegen = xcalloc(1, sizeof(CodeGenerator));
     if (!codegen) return NULL;
     
     // Initialize LLVM core
@@ -1599,9 +1604,13 @@ LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, 
         LLVMValueRef hp = LLVMBuildIntToPtr(codegen->builder, slot,
                                             LLVMPointerType(str_ty, 0), "kstr_hdr");
         LLVMValueRef stored = LLVMBuildLoad2(codegen->builder, str_ty, hp, "kstr_stored");
-        return codegen_string_from_bytes(codegen,
-            LLVMBuildExtractValue(codegen->builder, stored, 0, "kstr_ptr"),
-            LLVMBuildExtractValue(codegen->builder, stored, 1, "kstr_len"));
+        // Two named locals, not two call arguments: C leaves the order of
+        // argument evaluation unspecified, so gcc and clang emitted these two
+        // extractvalue instructions in opposite orders and the IR differed
+        // between compilers.
+        LLVMValueRef kstr_ptr = LLVMBuildExtractValue(codegen->builder, stored, 0, "kstr_ptr");
+        LLVMValueRef kstr_len = LLVMBuildExtractValue(codegen->builder, stored, 1, "kstr_len");
+        return codegen_string_from_bytes(codegen, kstr_ptr, kstr_len);
     }
     if (key_type && key_type->kind == TYPE_STRUCT) {
         LLVMTypeRef sty = codegen_type_to_llvm(codegen, key_type);

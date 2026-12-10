@@ -264,7 +264,7 @@ python3 scripts/qasm3_submit_ibm.py build/qir_teleport.qasm build/qir_qec.qasm
 # FPGA Hardware Synthesis (--check-fpga, --emit-mlir CIRCT hw/comb, --emit-sv SystemVerilog)
 ./bin/goo --emit-mlir examples/fpga_qec_decoder_probe.goo -o build/fpga_qec.mlir
 ./bin/goo --emit-sv   examples/fpga_qec_decoder_probe.goo -o build/fpga_qec.sv
-make fpga-equiv-probe
+bazel test //tests/probes:fpga_equiv_probe
 ```
 
 ---
@@ -273,7 +273,7 @@ make fpga-equiv-probe
 
 Goo vendors unmodified Go standard-library source in [`goostd/`](goostd/) (`bytes`, `errors`, `io`, `lanes`, `math/bits`, `path/filepath`, `sort`, `strconv`, `strings`, `unicode/utf8`) and provides low-level compiler shims for nine runtime-integrated packages (`fmt`, `os`, `math`, `errors`, `sync`, `time`, `far`, `testing`, `qir`).
 
-Coverage against Go's official API manifest (`$GOROOT/api/go1*.txt`) is continuously measured and gated by `make stdlib-coverage-drift` and `make stdlib-smoke-coverage`:
+Coverage against Go's official API manifest (`$GOROOT/api/go1*.txt`) is continuously measured and gated by `make stdlib-coverage-drift` and the Bazel test `//tests/probes:stdlib_smoke_coverage`:
 
 - **202 / 202 exported stdlib + runtime symbols** verified across **497 golden fixtures** and **5 `goostd` package test suites**.
 - **112 Go standard-library API symbols** across **12 Go packages** (`docs/stdlib-coverage.json`), led by `math/bits` (**88.0%**), `sort` (**63.6%**), `strings` (**31.7%**), `unicode/utf8` (**31.6%**), `errors` (**28.6%**), `path/filepath` (**22.2%**), `strconv` (**15.8%**), and `fmt` (**13.8%**).
@@ -287,22 +287,22 @@ Goo enforces a strict engineering invariant: **`src/` contains only what ships i
 ```bash
 make lexer                  # Build compiler (bin/goo) and deterministic runtime archive
 make verify-core            # Run the full 187-probe verification net + golden suites
-make test-golden            # 497 golden execution fixtures at -O0
-make test-golden-o2         # 497 golden execution fixtures at -O2 (differential parity)
-make test-golden-reject     # 165 compile-reject fixtures with exact diagnostic checks
+bazel test //examples:test_golden                 # 497 golden execution fixtures at -O0
+bazel test //examples:test_golden_o2              # 497 golden execution fixtures at -O2 (differential parity)
+bazel test //tests/golden/reject:test_golden_reject  # 165 compile-reject fixtures with exact diagnostic checks
 bash tools/verify_layering.sh # Bazel strict header-layering and package visibility gate
 ```
 
 | Verification Gate | What It Enforces |
 | :--- | :--- |
-| `test-golden` & `test-golden-o2` | 497 end-to-end programs compiled, executed, and diffed at `-O0` and `-O2` |
-| `test-golden-reject` | 165 negative fixtures verifying exact line/column rejection diagnostics |
+| `//examples:test_golden` & `:test_golden_o2` | 497 end-to-end programs compiled, executed, and diffed at `-O0` and `-O2` |
+| `//tests/golden/reject:test_golden_reject` | 165 negative fixtures verifying exact line/column rejection diagnostics |
 | `escape-teeth` & `release-decision-teeth` | Mutation-tested unit suites for parameter/block/local escape and ARC elision |
-| `ast-free-leak-probe` | Valgrind zero-leak verification over AST construction and teardown |
+| `//tests/probes:ast_free_leak_probe` | Valgrind zero-leak verification over AST construction and teardown |
 | `alloc-doors-probe` | Enforces `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` across all 76 `src/` files |
-| `archive-determinism-probe` | Verifies zeroed mtime/uid/gid across all 104 members of `lib/libgoo_runtime.a` |
+| `//tests/probes:archive_determinism_probe` | Verifies zeroed mtime/uid/gid across all 104 members of `lib/libgoo_runtime.a` |
 | `tools/verify_layering.sh` | Bazel `layering_check` ensuring zero undeclared header dependencies across 22 headers |
-| `doc-claims-probe` | Re-verifies architectural claims in `docs/adr/` against live source files |
+| `//tests/probes:doc_claims_probe` | Re-verifies architectural claims in `docs/adr/` against live source files |
 
 ---
 

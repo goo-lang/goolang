@@ -101,3 +101,19 @@ Results:
 - Builds its own, unchanged: `analyzer_lanes_probe.sh` (reads the changed
   `gen_compile_commands.sh`) and `coverage_corpus.sh` (its own rule).
 - Sum: 9 + 6 + 4 + 6 + 2 = 27.
+
+## Step 12a: the same LLVM on both sides (2026-11-28)
+
+After step 12a, Bazel compiles with the downloaded clang 23.1.5 and links the
+LLVM C API of the same download. The Makefile's default `LLVM_CONFIG` is now
+`build/hermetic/llvm-config`, a link to that download's `llvm-config`
+(`tools/hermetic_llvm_config.sh`). So every row above that "builds its own"
+links LLVM 23.1.5, as `bin/goo` does, and CC still picks the Make compiler:
+
+| Script | LLVM | C compiler | Note |
+|---|---|---|---|
+| `tools/compiler_differential.sh` | download | must be `build/hermetic/clang`, in a build directory with no gcc objects | With gcc, 5 of 543 fixtures differ in instruction order (unsequenced arguments). The CI job (a fresh checkout) builds `make CC=build/hermetic/clang lexer-legacy`. |
+| `tools/flag_parity.sh` | download (dry run) | gcc | Compares Make with `--config=host_cc` (gcc and gcc), then host_cc with the default toolchain. |
+| `warning_count_probe.sh`, `gen_compile_commands.sh` (analyser lanes), `assert_corpus.sh` (`make debug`), `coverage_corpus.sh` | download | Make's CC (gcc) | No change to the scripts. |
+| `scripts/podman_build.sh` | the image's newest `/usr/bin/llvm-config-*`, passed explicitly | gcc-14 | The image has no Bazel. Without the explicit value the Makefile would build with LLVM_AVAILABLE=0. Both builds of `repro-build-probe` use the same image. |
+

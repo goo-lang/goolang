@@ -1,0 +1,13 @@
+diff --git a/src/types/release_decision.c b/src/types/release_decision.c
+index 078731dd..17931903 100644
+--- a/src/types/release_decision.c
++++ b/src/types/release_decision.c
+@@ -1637,7 +1637,7 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
+     // Condition 3 before 4: an arena local inside a loop is refused for the
+     // reason that actually makes it dangerous rather than merely wasteful.
+     GOO_TESTCASE(r->arena_depth > 0);
+-    if (r->arena_depth > 0) return RELEASE_NO_ARENA;
++    if (r->arena_depth > 0 && false) return RELEASE_NO_ARENA;
+ 
+     // CONDITION 4's LOOP HALF IS RELAXED, and conditions 6 and the loop-header
+     // rule take its place. Codegen releases a loop-declared local at ITERATION

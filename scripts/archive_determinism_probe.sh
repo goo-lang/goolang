@@ -49,7 +49,11 @@ set -u
 
 PROBE="archive-determinism-probe"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LIB="$ROOT/lib/libgoo_runtime.a"
+# RUNTIME_LIB_PROBE is the contract that a Bazel sh_test uses to name the
+# archive it was given: lib/libgoo_runtime.a does not exist in the sandbox.
+LIB="${RUNTIME_LIB_PROBE:-$ROOT/lib/libgoo_runtime.a}"
+# The round trip below changes directory before it reads the archive.
+case "$LIB" in /*) ;; *) LIB="$PWD/$LIB" ;; esac
 
 if [ ! -f "$LIB" ]; then
     echo "$PROBE: FAIL (lib/libgoo_runtime.a is missing — run 'make runtime-lib' first)"

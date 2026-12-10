@@ -10,7 +10,13 @@ import "fmt"
 import "os"
 
 func main() {
-    path := "/tmp/goo_file_io_probe.txt"
+    // Bazel gives each test its own TEST_TMPDIR. A fixed /tmp path is shared by
+    // the -O0, -O2 and poison runs of this fixture, which can run at the same time.
+    tmpdir := os.Getenv("TEST_TMPDIR")
+    if tmpdir == "" {
+        tmpdir = "/tmp"
+    }
+    path := tmpdir + "/goo_file_io_probe.txt"
 
     n := os.WriteFile(path, "hello")
     if n == 5 {

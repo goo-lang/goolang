@@ -1,0 +1,13 @@
+diff --git a/src/types/type_checker.c b/src/types/type_checker.c
+index 2bc91765..02cd31d8 100644
+--- a/src/types/type_checker.c
++++ b/src/types/type_checker.c
+@@ -1669,7 +1669,7 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func)
+             Type* bound = g->type ? type_from_ast(checker, g->type) : NULL;
+             if (!bound || bound->kind != TYPE_INTERFACE) {
+                 type_error(checker, func->base.pos,
+-                           "type constraint must be an interface");
++                           "type bound must be an interface");
+                 type_checker_pop_type_params(checker, saved_tp);
+                 return 0;
+             }

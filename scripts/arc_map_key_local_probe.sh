@@ -75,7 +75,7 @@ case "${COMPILER:-}" in
     *) COMPILER="$PWD/$COMPILER" ;;
 esac
 
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$PWD"; else ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"; fi
 [ -n "$ROOT" ] || ROOT="$PWD"
 cd "$ROOT" || exit 2
 
@@ -84,10 +84,11 @@ cd "$ROOT" || exit 2
 # behaves exactly as it did.
 COMPILER="${COMPILER:-$ROOT/bin/goo}"
 SRC="examples/arc_map_key_local_probe.goo"
-WORK="${ARC_MAPKEY_WORKDIR:-build}"
+WORK="${ARC_MAPKEY_WORKDIR:-${TEST_TMPDIR:-build}}"
 fail=0
 
-[ -x "$COMPILER" ] || { echo "arc-map-key-local-probe: FAIL (no bin/goo)"; exit 1; }
+# shellcheck source=scripts/prebuilt_fixture.sh
+. "$ROOT/scripts/prebuilt_fixture.sh" || exit 2
 [ -f "$SRC" ] || { echo "arc-map-key-local-probe: FAIL (no $SRC)"; exit 1; }
 mkdir -p "$WORK"
 
@@ -105,10 +106,10 @@ fi
 
 echo "=== arc-map-key-local-probe: a map owning a key that comes from a local ==="
 
-GOO_ARC_RELEASE=0 "$COMPILER" -o "$WORK/arc_mk_off" "$SRC" > "$WORK/arc_mk_off.cerr" 2>&1 \
-    || { echo "  FAIL (compile, release off)"; cat "$WORK/arc_mk_off.cerr"; exit 1; }
-"$COMPILER" -o "$WORK/arc_mk_on" "$SRC" > "$WORK/arc_mk_on.cerr" 2>&1 \
-    || { echo "  FAIL (compile, release on)"; cat "$WORK/arc_mk_on.cerr"; exit 1; }
+get_fixture_bin mk_off "$WORK/arc_mk_off" "$SRC" off || exit 1
+MK_OFF="$FIXTURE_BIN"
+get_fixture_bin mk_on "$WORK/arc_mk_on" "$SRC" on || exit 1
+MK_ON="$FIXTURE_BIN"
 
 # Bytes and record count NOT RECLAIMED by records whose stack names `counted`.
 #
@@ -146,7 +147,7 @@ PY
 }
 
 valgrind --leak-check=full --show-leak-kinds=all \
-    "$WORK/arc_mk_off" > "$WORK/arc_mk_off.out" 2> "$WORK/arc_mk_off.vg"
+    "$MK_OFF" > "$WORK/arc_mk_off.out" 2> "$WORK/arc_mk_off.vg"
 read -r lost_off recs_off <<< "$(counted_lost "$WORK/arc_mk_off.vg")"
 
 # The control keeps TWO records, and the second one is not the keys: with no
@@ -161,7 +162,7 @@ fi
 
 valgrind --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=none \
     --error-exitcode=99 \
-    "$WORK/arc_mk_on" > "$WORK/arc_mk_on.out" 2> "$WORK/arc_mk_on.vg"
+    "$MK_ON" > "$WORK/arc_mk_on.out" 2> "$WORK/arc_mk_on.vg"
 rc=$?
 read -r lost_on recs_on <<< "$(counted_lost "$WORK/arc_mk_on.vg")"
 

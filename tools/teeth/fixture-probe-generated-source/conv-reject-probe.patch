@@ -1,0 +1,15 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..e5bd074a 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -3760,6 +3760,10 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
+                 // which emitted a misleading "Undefined variable '<name>'" plus a
+                 // follow-on cascade. v1 supports numeric conversions only.
+                 if (!conv_target) {
++                    /* RED CONTROL of conv-reject-probe (stderr_excludes): the compiler
++                     * also prints the misleading "Undefined variable" line. */
++                    type_error(checker, expr->pos,
++                               "Undefined variable '%s'", func_ident->name);
+                     type_error(checker, expr->pos,
+                                "cannot convert to %s (only numeric conversions "
+                                "are supported in v1)",

@@ -4,7 +4,7 @@
 // a nonsense bit pattern, so a read through a dangling pointer returns garbage
 // instead of the value that used to be there (https://sqlite.org/malloc.html).
 // goo_free implements the same technique behind GOO_ARC_POISON, and
-// `make test-golden-poison` runs the whole golden corpus with it on.
+// `bazel test //examples:test_golden_poison` runs the whole golden corpus with it on.
 //
 // WHAT WAS MISSING. Nothing proved the DETECTOR works. The corpus gate shows
 // 495 fixtures passing with poison enabled, which is a statement about the

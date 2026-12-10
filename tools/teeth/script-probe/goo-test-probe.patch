@@ -1,0 +1,11 @@
+diff --git a/examples/testfailpkg/expected.norm.txt b/examples/testfailpkg/expected.norm.txt
+index 2346ab2d..2b1f61b0 100644
+--- a/examples/testfailpkg/expected.norm.txt
++++ b/examples/testfailpkg/expected.norm.txt
+@@ -1,5 +1,5 @@
+ --- FAIL: TestBoom (X.XXs)
+-    boom_test.goo:28: boom 42
++    boom_test.goo:28: boom 43
+ --- FAIL: TestFatalStops (X.XXs)
+     boom_test.goo:36: before
+     boom_test.goo:37: stop here

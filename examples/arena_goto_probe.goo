@@ -14,7 +14,7 @@
 //      (innermost first), not just the immediately-enclosing one.
 //
 // This is a VALUES-correctness golden fixture only. It is deliberately NOT
-// wired into the Makefile's arena-rss-probe (RSS-delta) or arena-valgrind-
+// wired into //tests/probes:arena_rss_probe (RSS-delta) or arena-valgrind-
 // probe (UAF/double-free) gates: the escape-analysis walkers in
 // block_escape.c have no AST_GOTO_STMT/AST_LABEL_STMT case, so ANY function
 // containing a goto or label conservatively routes every arena allocation

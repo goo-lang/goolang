@@ -1,8 +1,0 @@
-# Fixtures that FAIL under the Bazel-built toolchain, and must keep failing.
-#
-# Format: <fixture basename><TAB><reason>. Lines starting with # are comments.
-# tools/golden_bazel.sh compares this list EXACTLY against the fixtures that
-# fail in the Bazel golden run: a fixture that fails and is not listed is a
-# regression, and a listed fixture that passes is a stale entry. Both turn the
-# gate red, so delete a line in the same PR that makes the fixture pass.
-# The list is empty: the nine far-transport fixtures passed once NNG joined the archive.

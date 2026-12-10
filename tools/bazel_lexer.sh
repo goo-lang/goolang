@@ -10,8 +10,11 @@
 #   GOO_VERSION  the version to stamp; becomes --//src/compiler:version
 #   WERROR       "-Werror" (the default) or empty; empty becomes
 #                --config=nowerror, the Bazel form of `make WERROR=`
-#   CC           the Make compiler; tools/bazel_local.sh maps it through its
-#                closed list and refuses any other value
+#   CC           set only when the person set CC for make. Under the default
+#                toolchain it does not reach Bazel and tools/bazel_local.sh
+#                prints a note; under BAZEL_CC=host it is mapped through that
+#                script's closed list, and any other value is refused
+#   BAZEL_CC     empty (the pinned LLVM toolchain) or `host` (--config=host_cc)
 #
 # INSTALL ONLY ON A DIFFERENCE. Each output is copied only when `cmp -s`
 # reports that it differs from the destination. An unchanged binary keeps its
@@ -57,7 +60,13 @@ targets=(//src/compiler:goo //src/runtime:goo_runtime_archive)
 # bazel-bin is the directory of the configuration just built. `bazel info`
 # reads it from Bazel itself, so a --symlink_prefix in user.bazelrc cannot send
 # this script to a stale bazel-bin symlink.
-bin_dir="$(bazel info bazel-bin 2>/dev/null)" || die "bazel info bazel-bin failed"
+# --config=host_cc has its own output directory (.bazelrc, --platform_suffix),
+# so `bazel info` must see the same config as the build.
+info_flags=()
+if [ "${BAZEL_CC:-}" = host ]; then
+    info_flags=(--config=host_cc)
+fi
+bin_dir="$(bazel info "${info_flags[@]}" bazel-bin 2>/dev/null)" || die "bazel info bazel-bin failed"
 [ -d "$bin_dir" ] || die "bazel info bazel-bin printed '$bin_dir', which is not a directory"
 
 # install_if_differ <source> <destination> <mode>

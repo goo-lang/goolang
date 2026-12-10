@@ -7,11 +7,11 @@
 **Method.** One tiny fixture per Go-spec construct under `tests/spec/`,
 statuses determined **empirically** (compiled and run against `bin/goo`,
 outputs checked against Go semantics), recorded in
-`tests/spec/manifest.tsv`, and enforced by `make spec-conformance`
-(in `make verify-core`). The runner is a drift gate: a `works` row that
+`tests/spec/manifest.tsv`, and enforced by the Bazel test `//tests/probes:spec_conformance`
+(in `//:verify_core`). The runner is a drift gate: a `works` row that
 stops working, a `divergent` row that changes behavior, or an
 `absent`/`rejected` row that starts compiling **fails the build** until
-this matrix is updated. `make spec-conformance` checks the headline and the
+this matrix is updated. `bazel test //tests/probes:spec_conformance` checks the headline and the
 chapter table against the manifest, and `scripts/run_spec_conformance.sh --write-doc`
 regenerates them.
 

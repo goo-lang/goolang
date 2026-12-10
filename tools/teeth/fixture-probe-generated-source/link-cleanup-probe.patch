@@ -1,0 +1,13 @@
+diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
+index 2b6692cb..ebc8e14c 100644
+--- a/src/codegen/codegen.c
++++ b/src/codegen/codegen.c
+@@ -2121,6 +2121,8 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
+ #endif
+ 
+     if (link_failed) {
++        // CONTROL (link-cleanup-probe): keep the object when the runtime archive is missing.
++        if (access(goo_runtime_archive_path(), F_OK) == 0)
+         remove(object_filename);   // don't leave a stray object behind
+         free(object_filename);
+         return 0;

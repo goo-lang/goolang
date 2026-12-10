@@ -1,0 +1,11 @@
+--- a/scripts/diag_format_probe.sh
++++ b/scripts/diag_format_probe.sh
+@@ -226,7 +226,7 @@
+ 		echo "self-test: control -> GREEN (ok)"
+ 	fi
+ 
+-	sed '3s/\^/ ^/' "$t/good.err" > "$t/caret.err"
++	sed '3s/\^/^/' "$t/good.err" > "$t/caret.err"
+ 	one caret "$t/caret.err"; expect_red caret "caret moved one column"
+ 
+ 	sed '1s/^x.goo:4:2: error: /Type error at /' "$t/good.err" > "$t/prefix.err"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Assert tests/probes/generated.bzl is current.
 #
-# The file holds 63 probe targets derived from the Makefile's own recipes, and
+# The file holds the probe targets derived from the Makefile's own recipes, and
 # its header says "do not edit". Nothing enforced that. A hand edit survived,
 # and the derivation quietly became a snapshot -- which is the failure the
 # whole generator exists to prevent, since its refusals are what found three
@@ -17,7 +17,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GEN="tools/gen_probe_targets.py"
 CENSUS="tests/probes/census.txt"
 TARGET="tests/probes/generated.bzl"
-SRC_DIR="tests/probes/src"
 
 # --------------------------------------------------------------------------
 # Three mutations plus a CONTROL. Every one runs against a COPY: the plan's
@@ -36,11 +35,6 @@ if [ "${1:-}" = "--self-test" ]; then
         cp "$ROOT/$TARGET"       "$W/t/$TARGET"
         cp "$ROOT/$GEN"          "$W/t/$GEN"
         cp "${BASH_SOURCE[0]}"   "$W/t/tests/probes/targets_current.sh"
-        # The printf-category sources. WITHOUT THESE the generator inside the
-        # copy sees no printf gates and emits 63 targets against the committed
-        # 136, so the control goes red and the self-test reports a broken
-        # harness. What the copy holds has to match what the generator reads.
-        cp -r "$ROOT/$SRC_DIR"   "$W/t/tests/probes/src"
     }
     run() { ( cd "$W/t" && bash tests/probes/targets_current.sh ) >"$W/out.log" 2>&1; }
 
@@ -56,8 +50,14 @@ if [ "${1:-}" = "--self-test" ]; then
         else echo "    ok: '$1' turns it red"; fi
     }
 
-    check "one renamed target in generated.bzl" \
-        "sed -i 's/baremod_reject_probe/baremod_reject_probe_EDITED/' $TARGET"
+    # The FIRST target, not a named one: every name in generated.bzl leaves it
+    # when its gate moves to a hand-written target, and a named mutation then
+    # changes nothing (baremod_reject_probe, 2026-12-07). When the last gate has
+    # left (task 9 group A1), the file holds no target at all, and the mutation
+    # adds a line instead. A mutation that changes nothing would pass for the
+    # wrong reason, so each branch must change the file.
+    check "one edited line in generated.bzl" \
+        "if grep -q 'name = \"' $TARGET; then sed -i '0,/name = \"/s/name = \"/name = \"EDITED_/' $TARGET; else printf '    # EDITED\\n' >> $TARGET; fi"
     check "one deleted line from generated.bzl" \
         "sed -i '\$d' $TARGET"
     check "a generator that exits non-zero" \

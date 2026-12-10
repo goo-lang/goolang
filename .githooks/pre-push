@@ -30,7 +30,8 @@
 #
 # `make verify-core`, NOT `make verify`. verify-core is the full probe net minus
 # the CompCert bootstrap pilot, and CLAUDE.md designates it "the authoritative
-# ccomp-free gate; safe for pre-push on any machine". `make verify` additionally
+# ccomp-free gate; safe for pre-push" on a Linux machine that allows
+# unprivileged user namespaces (the hermetic sandbox). `make verify` additionally
 # needs an opam CompCert switch, and installing ccomp is still an open item
 # (V1-ccomp-install, docs/COMPCERT_AUDIT.md) — so on a machine without it this
 # hook failed EVERY push at ccomp-build. A gate that cannot pass locally gets
@@ -43,6 +44,12 @@
 # builds bin/goo and lib/libgoo_runtime.a through Bazel, and every gate in
 # verify-core depends on them. Without bazel on PATH (install bazelisk), this
 # hook fails at the first build with "bazel not found; install bazelisk".
+#
+# WHAT `make verify-core` RUNS. It runs the Bazel suite first
+# (`tools/bazel_local.sh test //:verify_core`), then the Make half
+# (VERIFY_MAKE_DEPS: the gates that stay in Make, each with a reason in
+# tools/parity-allowlist.txt). A second push with no change runs 0 Bazel tests,
+# because Bazel caches each result.
 #
 # Emergency bypass (use sparingly): git push --no-verify
 set -e

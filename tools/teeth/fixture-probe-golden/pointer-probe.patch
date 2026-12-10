@@ -1,0 +1,8 @@
+diff --git a/examples/pointer_probe.expected.txt b/examples/pointer_probe.expected.txt
+index 88555b9e..f736e3ae 100644
+--- a/examples/pointer_probe.expected.txt
++++ b/examples/pointer_probe.expected.txt
+@@ -1,2 +1,2 @@
+-PASS: addr-of + deref read
++XASS: addr-of + deref read
+ PASS: deref in arithmetic

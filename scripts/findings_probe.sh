@@ -82,21 +82,50 @@
 #                          defaults as scripts/analyzer_lanes_probe.sh; passed
 #                          through to it so both scripts agree on paths even
 #                          when overridden.
+#
+# FROM BAZEL DATA (task 4 of the 2026-11-28 stage 2 plan). Under Bazel the
+# three lanes are build actions (tools/analysis.bzl), and
+# //tests/probes:findings_probe runs `findings_probe.sh --from-data`. Step 1
+# is then `analyzer_lanes_probe.sh --from-data`, which FAILS when a lane
+# output is missing (the stale-SARIF rule in its Bazel form), and step 3 is
+# not needed: the clang-tidy action writes SARIF. The merge reads the files
+# that ANALYSIS_GCC_SARIF, ANALYSIS_TIDY_SARIF and ANALYSIS_CPPCHECK_FILES
+# name (see analyzer_lanes_probe.sh). SARIF_SOURCE_MAP tells
+# tools/sarif_merge.py where the runfiles hold a file that is not at its
+# repository path. The outputs go to $TEST_UNDECLARED_OUTPUTS_DIR (or
+# $TEST_TMPDIR), never to build/, so a candidate baseline is in the test's
+# outputs.zip. `--from-data --update-baseline` writes a baseline from the
+# Bazel lanes; run it outside Bazel, with the three lists set.
 set -euo pipefail
 
 PROBE="findings-probe"
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel the test binary is a link named after the target, in the test's
+# own package, so "$0/.." is not the repository: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+	REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 cd "$REPO_ROOT"
 
-FINDINGS_SARIF="${FINDINGS_SARIF:-$REPO_ROOT/build/findings.sarif}"
+FROM_DATA=0
+case " $* " in
+	*" --from-data "*) FROM_DATA=1 ;;
+esac
+OUT_ROOT="$REPO_ROOT/build"
+if [ "$FROM_DATA" = 1 ] && [ -n "${TEST_UNDECLARED_OUTPUTS_DIR:-${TEST_TMPDIR:-}}" ]; then
+	OUT_ROOT="${TEST_UNDECLARED_OUTPUTS_DIR:-$TEST_TMPDIR}"
+fi
+
+FINDINGS_SARIF="${FINDINGS_SARIF:-$OUT_ROOT/findings.sarif}"
 FINDINGS_BASELINE="${FINDINGS_BASELINE:-$REPO_ROOT/scripts/findings-baseline}"
 FINDINGS_SUPPRESSIONS="${FINDINGS_SUPPRESSIONS:-$REPO_ROOT/docs/misra/findings-suppressions.tsv}"
 export SARIF_GCC_DIR="${SARIF_GCC_DIR:-$REPO_ROOT/build/sarif/gcc}"
 export SARIF_TIDY_DIR="${SARIF_TIDY_DIR:-$REPO_ROOT/build/sarif/clang-tidy}"
 export SARIF_CPPCHECK_DIR="${SARIF_CPPCHECK_DIR:-$REPO_ROOT/build/sarif/cppcheck}"
-SARIF_PROBES_DIR="${SARIF_PROBES_DIR:-$REPO_ROOT/build/sarif/probes}"
+SARIF_PROBES_DIR="${SARIF_PROBES_DIR:-$OUT_ROOT/sarif/probes}"
 PTHREAD_BASELINE="${PTHREAD_BASELINE:-$REPO_ROOT/scripts/pthread-return-baseline.txt}"
-GATE_LOG="${GATE_LOG:-$REPO_ROOT/build/sarif/probes/gate-log.txt}"
+GATE_LOG="${GATE_LOG:-$SARIF_PROBES_DIR/gate-log.txt}"
 
 if ! command -v python3 >/dev/null 2>&1; then
 	echo "$PROBE: FAIL (python3 is required)" >&2
@@ -184,7 +213,7 @@ fi
 #   (g) the cppcheck lane on the runtime units, at -j1, forward and with the
 #       database reversed: any (rule, file) count that differs -> RED, task
 #       17b. About 7s; the only case that runs a real analyser.
-# The real merged file is gated by `make findings-probe`, not here.
+# The real merged file is gated by //tests/probes:findings_probe, not here.
 # Each drives run_check_only end to end (validate, THEN gate), through THIS
 # script's own entry point -- not tools/findings_gate.py directly, which
 # has its own, separate --self-test for the module's logic in isolation.
@@ -232,7 +261,7 @@ json.dump(doc, open(out, 'w'))
 	printf 'GNU C23\tr1\ta.c\t\n' >"$W/bad-suppressions.tsv"
 	out_b="$(FINDINGS_BASELINE="$W/empty" FINDINGS_SUPPRESSIONS="$W/bad-suppressions.tsv" \
 		run_check_only "$W/a.sarif" 2>&1)" && rc_b=0 || rc_b=$?
-	if [ "${rc_b:-0}" -ne 0 ] && printf '%s\n' "$out_b" | grep -q "no valid justification"; then
+	if [ "${rc_b:-0}" -ne 0 ] && grep -q "no valid justification" <<<"$out_b"; then
 		echo "    ok: a suppression row with an empty justification is RED"
 	else
 		echo "$SELF: FAIL (an empty-justification suppression row did not go RED): $out_b"
@@ -253,7 +282,7 @@ json.dump(doc, open('$W/c.sarif', 'w'))
 	printf 'GNU C23\tr1\ta.c\t\t\tx\tfp1\n' >"$W/matching.$SIG.tsv"
 	out_c="$(FINDINGS_BASELINE="$W/matching" FINDINGS_SUPPRESSIONS="$W/empty-suppressions.tsv" \
 		run_check_only "$W/c.sarif" 2>&1)" && rc_c=0 || rc_c=$?
-	if [ "${rc_c:-0}" -ne 0 ] && printf '%s\n' "$out_c" | grep -q "SCHEMA INVALID"; then
+	if [ "${rc_c:-0}" -ne 0 ] && grep -q "SCHEMA INVALID" <<<"$out_c"; then
 		echo "    ok: a merged file missing \"version\" fails schema validation, before the gate ever runs"
 	else
 		echo "$SELF: FAIL (a schema-invalid file did not go RED at validation): $out_c"
@@ -280,7 +309,7 @@ json.dump(doc, open('$W/e.sarif', 'w'))
 "
 	out_e="$(FINDINGS_BASELINE="$W/matching" FINDINGS_SUPPRESSIONS="$W/empty-suppressions.tsv" \
 		run_check_only "$W/e.sarif" 2>&1)" && rc_e=0 || rc_e=$?
-	if [ "${rc_e:-0}" -ne 0 ] && printf '%s\n' "$out_e" | grep -q "21 runs, above the limit of 20"; then
+	if [ "${rc_e:-0}" -ne 0 ] && grep -q "21 runs, above the limit of 20" <<<"$out_e"; then
 		echo "    ok: a file with 21 runs is RED at the upload limit check"
 	else
 		echo "$SELF: FAIL (21 runs did not go RED at the limit check): $out_e"
@@ -316,7 +345,7 @@ sys.exit(0 if len(r) == 1 and r[0]['suppressions'] == [{'kind': 'external', 'jus
 	check_h() { check_lanes_stamp "$1" sigA treeA "$W/lg" "$W/lt" "$W/lc"; }
 	# (h) no stamp -> RED, with the contract's own message.
 	out_h="$(check_h "$W/absent.stamp" 2>&1)" && rc_h=0 || rc_h=$?
-	if [ "${rc_h:-0}" -ne 0 ] && printf '%s\n' "$out_h" | grep -q "analyser SARIF is missing or stale; run analyzer-lanes-probe"; then
+	if [ "${rc_h:-0}" -ne 0 ] && grep -q "analyser SARIF is missing or stale; run analyzer-lanes-probe" <<<"$out_h"; then
 		echo "    ok: no lanes stamp is RED"
 	else
 		echo "$SELF: FAIL (a missing stamp did not go RED): $out_h"
@@ -328,8 +357,8 @@ sys.exit(0 if len(r) == 1 and r[0]['suppressions'] == [{'kind': 'external', 'jus
 	out_i="$(check_h "$W/i.stamp" 2>&1)" && rc_i=0 || rc_i=$?
 	out_i2="$(check_h "$W/i2.stamp" 2>&1)" && rc_i2=0 || rc_i2=$?
 	if [ "${rc_i:-0}" -ne 0 ] && [ "${rc_i2:-0}" -ne 0 ] \
-		&& printf '%s\n' "$out_i" | grep -q "an input file differs" \
-		&& printf '%s\n' "$out_i2" | grep -q "the toolchain differs"; then
+		&& grep -q "an input file differs" <<<"$out_i" \
+		&& grep -q "the toolchain differs" <<<"$out_i2"; then
 		echo "    ok: a stamp with a wrong tree or a wrong sig is RED"
 	else
 		echo "$SELF: FAIL (a stale stamp did not go RED for its own reason): tree rc=$rc_i sig rc=$rc_i2 $out_i / $out_i2"
@@ -506,17 +535,30 @@ PYEOF
 fi
 
 MODE=gate
-case "${1:-}" in
-	--update-baseline) MODE=update ;;
-	"")                ;;
-	*) echo "usage: $0 [--update-baseline|--self-test|--check-only]" >&2; exit 2 ;;
-esac
+for arg in "$@"; do
+	case "$arg" in
+		--update-baseline) MODE=update ;;
+		--from-data)       ;;
+		*) echo "usage: $0 [--from-data] [--update-baseline] | --self-test | --check-only" >&2; exit 2 ;;
+	esac
+done
 
 # --- the real pipeline -----------------------------------------------------
 mkdir -p "$SARIF_PROBES_DIR"
 : >"$GATE_LOG"
 
-if [ "${FINDINGS_RUN_LANES:-0}" != "1" ]; then
+if [ "$FROM_DATA" = 1 ]; then
+	# Step 1, Bazel form: every lane output is present and well formed, and
+	# the cppcheck verdict is green. A failure here is no data for the gate.
+	if ! bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" --from-data; then
+		echo "$PROBE: FAIL (the analyser lane outputs in Bazel data are missing or red; see above)" >&2
+		exit 1
+	fi
+	cppcheck_sarif=""
+	for f in ${ANALYSIS_CPPCHECK_FILES:-}; do
+		case "$f" in */cppcheck.sarif) cppcheck_sarif="$f" ;; esac
+	done
+elif [ "${FINDINGS_RUN_LANES:-0}" != "1" ]; then
 	# Step 1: use the lanes' SARIF only when it is the SARIF of THIS tree. A
 	# lane failure leaves no stamp, so it reaches here as "missing".
 	lanes_db="${COMPILE_COMMANDS_OUT:-$REPO_ROOT/build/compile_commands.json}"
@@ -536,7 +578,9 @@ fi
 # brackets only the two calls whose exit status must be read without
 # `set -e` tearing the script down first.
 set +e
-if [ "${FINDINGS_RUN_LANES:-0}" = "1" ]; then
+if [ "$FROM_DATA" = 1 ]; then
+	lanes_note="not run here (Bazel actions; their outputs were checked)"
+elif [ "${FINDINGS_RUN_LANES:-0}" = "1" ]; then
 	bash "$REPO_ROOT/scripts/analyzer_lanes_probe.sh" 2>&1 | tee "$GATE_LOG"
 	lanes_note="exited ${PIPESTATUS[0]}"
 else
@@ -548,9 +592,15 @@ set -e
 echo "$PROBE: analyzer-lanes-probe $lanes_note, pthread-return-probe exited $pthread_rc" \
 	"(a nonzero exit here becomes a goo/gate-failed finding below, not an abort)"
 
-CLANG_TIDY_VERSION="$(clang-tidy --version | sed -n 's/.*LLVM version[[:space:]]*//p')"
-python3 "$REPO_ROOT/tools/clang_tidy_to_sarif.py" \
-	--out "$SARIF_TIDY_DIR/clang-tidy.sarif" --version "$CLANG_TIDY_VERSION" "$SARIF_TIDY_DIR"
+if [ "$FROM_DATA" = 1 ]; then
+	# shellcheck disable=SC2206 # space-separated runfiles paths, no spaces in them
+	lane_inputs=(${ANALYSIS_GCC_SARIF:-} ${ANALYSIS_TIDY_SARIF:-} "$cppcheck_sarif")
+else
+	CLANG_TIDY_VERSION="$(clang-tidy --version | sed -n 's/.*LLVM version[[:space:]]*//p')"
+	python3 "$REPO_ROOT/tools/clang_tidy_to_sarif.py" \
+		--out "$SARIF_TIDY_DIR/clang-tidy.sarif" --version "$CLANG_TIDY_VERSION" "$SARIF_TIDY_DIR"
+	lane_inputs=("$SARIF_GCC_DIR" "$SARIF_TIDY_DIR" "$SARIF_CPPCHECK_DIR")
+fi
 
 python3 "$REPO_ROOT/tools/probe_verdicts_to_sarif.py" pthread-baseline "$PTHREAD_BASELINE" \
 	--out "$SARIF_PROBES_DIR/pthread-return.sarif"
@@ -558,7 +608,7 @@ python3 "$REPO_ROOT/tools/probe_verdicts_to_sarif.py" gate-log "$GATE_LOG" \
 	--out "$SARIF_PROBES_DIR/gate-verdicts.sarif"
 
 python3 "$REPO_ROOT/tools/sarif_merge.py" --out "$FINDINGS_SARIF" --validate \
-	"$SARIF_GCC_DIR" "$SARIF_TIDY_DIR" "$SARIF_CPPCHECK_DIR" "$SARIF_PROBES_DIR"
+	"${lane_inputs[@]}" "$SARIF_PROBES_DIR"
 
 # Task 18: mark the suppressed results for GitHub, then validate and check the
 # upload limits on the file that the upload step reads.

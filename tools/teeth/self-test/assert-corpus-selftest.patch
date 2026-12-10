@@ -1,0 +1,11 @@
+--- a/scripts/assert_corpus.sh
++++ b/scripts/assert_corpus.sh
+@@ -102,7 +102,7 @@
+     if run_sweep "$W/fixtures/*.goo"; then
+         echo "$SELF: FAIL (a fixture that aborted did not turn the sweep red)"
+         sed 's/^/        /' "$W/out.log"; bad_self=1
+-    elif ! grep -q "f2.goo" "$W/out.log"; then
++    elif ! grep -q "f9.goo" "$W/out.log"; then
+         echo "$SELF: FAIL (went red without naming the fixture that aborted)"
+         sed 's/^/        /' "$W/out.log"; bad_self=1
+     else

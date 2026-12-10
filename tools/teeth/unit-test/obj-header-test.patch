@@ -1,0 +1,13 @@
+diff --git a/src/runtime/runtime.c b/src/runtime/runtime.c
+index e15c9111..018ed4b4 100644
+--- a/src/runtime/runtime.c
++++ b/src/runtime/runtime.c
+@@ -256,7 +256,7 @@ void goo_retain(void* ptr) {
+     if (__atomic_load_n(&goo_obj_header(ptr)->rc, __ATOMIC_RELAXED) == GOO_RC_IMMORTAL) {
+         return;
+     }
+-    __atomic_fetch_add(&goo_obj_header(ptr)->rc, 1, __ATOMIC_RELAXED);
++    __atomic_fetch_add(&goo_obj_header(ptr)->rc, 0, __ATOMIC_RELAXED);
+ }
+ 
+ // The whole of goo_release's body lives here, and goo_release is the dtor-less

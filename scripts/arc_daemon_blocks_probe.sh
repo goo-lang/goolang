@@ -159,7 +159,10 @@ if ! command -v valgrind >/dev/null 2>&1; then
     exit 0
 fi
 
-[ -x "$COMPILER" ] || { echo "arc-daemon-blocks-probe: FAIL (no $COMPILER)"; exit 1; }
+# Under Bazel the main path gets a built binary (PREBUILT_dm_on) and has no
+# compiler. The self-test and the make path compile, so they need one.
+[ -n "${PREBUILT_dm_on:-}" ] && [ "${1:-}" != "--self-test" ] \
+    || [ -x "$COMPILER" ] || { echo "arc-daemon-blocks-probe: FAIL (no $COMPILER)"; exit 1; }
 [ -f "$SRC" ] || { echo "arc-daemon-blocks-probe: FAIL (no $SRC)"; exit 1; }
 SCRATCH="$(mktemp -d)" || { echo "arc-daemon-blocks-probe: FAIL (mktemp)"; exit 1; }
 
@@ -169,9 +172,14 @@ if [ "${1:-}" = "--self-test" ]; then
 fi
 
 echo "=== arc-daemon-blocks-probe: bench/daemon blocks in use at exit ==="
-build "$SCRATCH/daemon" \
-    || { echo "  FAIL (compile)"; cat "$SCRATCH/daemon.cerr"; echo "arc-daemon-blocks-probe: FAIL"; exit 1; }
-if ! check_run "$SCRATCH/daemon" "$SCRATCH"; then
+# Under Bazel the compile is a build action (PREBUILT_dm_on, tools/goo_valgrind.bzl)
+# and this probe only measures. Without it (make) the probe compiles itself.
+# The self-test above keeps its own build(): it needs a release-off build too.
+# shellcheck source=scripts/prebuilt_fixture.sh
+. "$ROOT/scripts/prebuilt_fixture.sh" || exit 2
+get_fixture_bin dm_on "$SCRATCH/daemon" "$SRC" on \
+    || { echo "arc-daemon-blocks-probe: FAIL"; exit 1; }
+if ! check_run "$FIXTURE_BIN" "$SCRATCH"; then
     echo "arc-daemon-blocks-probe: FAIL"
     exit 1
 fi

@@ -1,0 +1,13 @@
+diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
+index 2b6692cb..f88eaf44 100644
+--- a/src/codegen/codegen.c
++++ b/src/codegen/codegen.c
+@@ -1002,7 +1002,7 @@ LLVMValueRef codegen_arena_current(CodeGenerator* codegen) {
+ bool codegen_arena_eligible(CodeGenerator* codegen, ASTNode* alloc_site, AllocKind kind) {
+     return codegen_arena_current(codegen) != NULL
+         && kind == ALLOC_KIND_DEFAULT
+-        && !block_escape_site_escapes(codegen ? codegen->block_escape : NULL, alloc_site);
++        && block_escape_site_escapes(codegen ? codegen->block_escape : NULL, alloc_site);
+ }
+ 
+ // `alloc_site` (7c) is the AST node this allocation originates from; NULL

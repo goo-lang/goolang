@@ -5,7 +5,7 @@
 # hand-maintained list) and requires each symbol to appear in at least one
 # COVERAGE SOURCE. A shim row or goostd export added without smoke coverage
 # FAILS this script — the drift catch docs/2026-07-08-v1-roadmap.md:159 asks
-# for. Wired into `verify-core` via the `stdlib-smoke-coverage` Makefile target.
+# for. Wired into `verify-core` as //tests/probes:stdlib_smoke_coverage.
 #
 # TWO coverage sources, both of which actually run in verify-core:
 #
@@ -64,7 +64,13 @@
 # (all listed, never truncated) or an extraction sanity check failed.
 set -u
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Under Bazel the script runs through a launcher in tests/probes/, so the
+# directory of the script is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+    REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
 cd "$REPO_ROOT" || exit 1
 
 SHIM_SRC="src/types/shim_signatures.c"
@@ -128,7 +134,7 @@ cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
 #   examples/os_readline_probe.goo's doc comment) — a golden fixture calling
 #   it would either hang waiting on a real terminal's stdin or behave
 #   nondeterministically depending on the invoker's stdin. Covered by
-#   `readline-probe` (stdin fed by file redirection).
+#   //tests/probes:readline_probe (stdin fed by file redirection).
 #
 #   lanes.RunFar (M2-B1 T4) spawns cooperating OS PROCESSES over a real NNG
 #   transport (scripts/far-probe.sh) — run_golden.sh compiles and runs ONE
@@ -136,7 +142,7 @@ cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
 #   fixture (examples/far_halo_probe.goo) deliberately has NO sibling
 #   .expected.txt for exactly this reason (see its doc comment) and so is
 #   invisible to $GOLDEN_LIST by construction, not oversight. Covered by
-#   `far-halo-probe` (near-mode single-process reference check plus the
+#   //tests/runtime:far_halo_probe (near-mode single-process reference check plus the
 #   real 2-rank far-mode run via scripts/far-probe.sh).
 #
 # Listed explicitly (not silently dropped) so each exception is visible to

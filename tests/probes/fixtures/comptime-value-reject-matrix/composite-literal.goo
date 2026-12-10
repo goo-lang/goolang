@@ -1,0 +1,4 @@
+package main
+type Holder struct { f func(int, int) int }
+func fill(comptime n int, s int) int { return s }
+func main() { h := Holder{f: fill}; _ = h }

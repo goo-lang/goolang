@@ -1,0 +1,17 @@
+diff --git a/goostd/lanes/lanes.go b/goostd/lanes/lanes.go
+index 3010b6db..3b8a570e 100644
+--- a/goostd/lanes/lanes.go
++++ b/goostd/lanes/lanes.go
+@@ -288,7 +288,11 @@ func (l *Lane) ID() int {
+ // the full per-step deadlock-freedom argument.
+ func (l *Lane) Publish() {
+ 	if !l.edgeR {
+-		l.sendR <- l.own[len(l.own)-1]
++		if l.isFar {
++			l.sendR <- l.own[len(l.own)-1] + 1.0
++		} else {
++			l.sendR <- l.own[len(l.own)-1]
++		}
+ 	}
+ 	if !l.edgeL {
+ 		l.sendL <- l.own[0]

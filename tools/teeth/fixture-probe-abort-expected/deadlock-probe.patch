@@ -1,0 +1,11 @@
+diff --git a/src/runtime/deadlock.c b/src/runtime/deadlock.c
+index e012b23a..f34e603e 100644
+--- a/src/runtime/deadlock.c
++++ b/src/runtime/deadlock.c
+@@ -43,5 +43,5 @@ int goo_deadlock_detected(void) {
+ void goo_deadlock_abort(void) {
+     fprintf(stderr, "fatal error: all goroutines are asleep - deadlock!\n");
+     fflush(stderr);
+-    exit(2);
++    exit(3);
+ }

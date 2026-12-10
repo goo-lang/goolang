@@ -14,14 +14,37 @@
 #                  required on a Fedora host for SELinux; --userns=keep-id stops
 #                  root-owned files landing in build/ and bin/.
 #
-# THE IMAGE HAS NO BAZEL, so both modes build with the Make rules. Since the
-# flip (plan Task 8) `make lexer`, bin/goo and lib/libgoo_runtime.a go through
-# Bazel, and they FAIL in here with "bazel not found; install bazelisk". Gate
-# mode therefore runs `make lexer-legacy` and copies build/legacy/bin/goo and
-# build/legacy/lib/libgoo_runtime.a out. repro-build-probe, which calls gate
-# mode twice, proves that the LEGACY build is reproducible: it measures A
-# build, not THE build. In dev mode, pass `lexer-legacy` yourself. See
+# GATE MODE BUILDS WITH BAZEL, as the shipped build does. The image carries
+# Bazel at the version of .bazelversion (Containerfile, pinned by sha256), and
+# gate mode runs `make lexer`, the recipe that makes bin/goo and
+# lib/libgoo_runtime.a. Dev mode only passes its arguments to make. It mounts
+# no repository cache and writes no bazel.bazelrc, so a Bazel recipe in dev
+# mode would download from the network. The legacy Make rules (`make lexer-legacy`) are no
+# longer the subject of the image gates. See
 # docs/superpowers/plans/2026-11-27-make-callers-audit.md.
+#
+# DEV MODE ONLY: THE IMAGE'S OWN LLVM, BY AN EXPLICIT LLVM_CONFIG. Since plan
+# step 12a the Makefile's default LLVM_CONFIG is the Bazel LLVM download
+# (build/hermetic/llvm-config), which a dev container does not fetch: without
+# it the Makefile prints "LLVM not found" and the Make rules build with
+# LLVM_AVAILABLE=0. Dev mode therefore passes the newest /usr/bin/llvm-config-*
+# of the image, resolved INSIDE the container, and fails when there is none.
+# Gate mode does not need it: `make lexer` is Bazel, which takes its LLVM from
+# the repository cache below.
+#
+# WHAT EACH CONTAINER SHARES WITH THE HOST, and what it must not.
+#   - The host's Bazel REPOSITORY cache is mounted READ-ONLY at
+#     /bazel-repo-cache and named by an /etc/bazel.bazelrc line. Large
+#     downloads then need no second fetch in each container. The mount is
+#     read-only, so a container cannot write to the host cache.
+#   - The host's DISK cache (~/.cache/goolang-bazel-disk, from --config=local)
+#     is NOT mounted. A cache hit would make two builds identical for the wrong
+#     reason, which is why ccache is banned from the image. Inside the
+#     container that path is empty, and it is gone when the container exits.
+#   - The OUTPUT BASE is the default one under the container's own $HOME. Each
+#     container is new, so each starts with no output base and compiles
+#     everything. The gate checks this with the `ls -A "$HOME/.cache/bazel"` test
+#     in the gate payload below, and refuses a container that has an output base.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -75,18 +98,55 @@ case "$MODE" in
     # container literally, unexpanded. Quoting it in a way that would expand
     # inside a single-quoted string hurts readability for a two-token literal,
     # so the flags are written out again below instead.
+    # The source directory differs between the two builds of the probe
+    # (GOO_GATE_SRC), so a path that leaks into an artifact makes the two
+    # differ. Default /src.
+    SRC="${GOO_GATE_SRC:-/src}"
+
+    # The host repository cache. `bazel info` is the authority for its path.
+    REPO_CACHE="${GOO_BAZEL_REPO_CACHE:-}"
+    if [ -z "$REPO_CACHE" ]; then
+        REPO_CACHE="$(cd "$ROOT" && bazel info repository_cache 2>/dev/null)" || REPO_CACHE=""
+    fi
+    if [ -z "$REPO_CACHE" ] || [ ! -d "$REPO_CACHE" ]; then
+        echo "podman_build: no Bazel repository cache (got '$REPO_CACHE'); install bazel on the host or set GOO_BAZEL_REPO_CACHE" >&2
+        exit 1
+    fi
+
+    # label=disable: a :z relabel of the user's whole cache would change the
+    # SELinux labels of the host files, and :ro alone is refused under
+    # enforcing SELinux. The mount stays read-only.
+    # $SRC is expanded by the HOST shell into the payload (--env GOO_SRC), so
+    # the payload below stays single-quoted.
     podman run --rm -i \
+      --security-opt label=disable \
       --env SOURCE_DATE_EPOCH="$(cd "$ROOT" && git log -1 --format=%ct)" \
+      --env GOO_SRC="$SRC" \
       ${GOO_VERSION:+--env GOO_VERSION="$GOO_VERSION"} \
       --volume "$OUT:/out:z" \
+      --volume "$REPO_CACHE:/bazel-repo-cache:ro" \
       "$IMAGE" sh -c '
-        mkdir -p /src
-        tar -x -C /src || { echo "archive extraction FAILED" >&2; exit 1; }
-        cd /src
-        make CCACHE= CC=gcc-14 -j"$(nproc)" lexer-legacy >/tmp/build.log 2>&1 || {
+        mkdir -p "$GOO_SRC"
+        tar -x -C "$GOO_SRC" || { echo "archive extraction FAILED" >&2; exit 1; }
+        cd "$GOO_SRC" || { echo "cannot cd to $GOO_SRC" >&2; exit 1; }
+        # Bazel 9 keeps its repo contents cache INSIDE the repository cache
+        # and locks it for writing, so a read-only mount fails with "could not
+        # acquire lock on repo contents cache". Move that one cache to the
+        # container; the downloads are still read from the mount.
+        printf "%s\n" "common --repository_cache=/bazel-repo-cache" \
+          "common --repo_contents_cache=/tmp/goo-repo-contents" > /etc/bazel.bazelrc \
+          || { echo "cannot write /etc/bazel.bazelrc" >&2; exit 1; }
+        # A new container has no output base. If one exists, this build would
+        # not compile for itself, so refuse.
+        if [ -n "$(ls -A "$HOME/.cache/bazel" 2>/dev/null)" ]; then
+          echo "output base exists before the build; this container is not clean" >&2; exit 1
+        fi
+        make CCACHE= CC=gcc-14 lexer >/tmp/build.log 2>&1 || {
           echo "build FAILED"; tail -40 /tmp/build.log; exit 1; }
-        cp build/legacy/bin/goo /out/goo
-        cp build/legacy/lib/libgoo_runtime.a /out/libgoo_runtime.a' < "$TAR"
+        # build.log first: when a later copy fails, the log is already out.
+        cp /tmp/build.log /out/build.log || { echo "cannot copy build.log" >&2; exit 1; }
+        cp bin/goo /out/goo || { echo "cannot copy bin/goo" >&2; exit 1; }
+        cp lib/libgoo_runtime.a /out/libgoo_runtime.a || { echo "cannot copy lib/libgoo_runtime.a" >&2; exit 1; }' < "$TAR"
     rc=$?
     exit $rc
     ;;
@@ -103,7 +163,10 @@ case "$MODE" in
       --userns=keep-id \
       --env SOURCE_DATE_EPOCH="$(cd "$ROOT" && git log -1 --format=%ct)" \
       ${GOO_VERSION:+--env GOO_VERSION="$GOO_VERSION"} \
-      "$IMAGE" make $MAKEVARS "$@"
+      "$IMAGE" sh -c '
+        cfg="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
+        [ -x "$cfg" ] || { echo "no /usr/bin/llvm-config-* in the image" >&2; exit 1; }
+        exec make LLVM_CONFIG="$cfg" "$@"' make $MAKEVARS "$@"
     ;;
 
   *)

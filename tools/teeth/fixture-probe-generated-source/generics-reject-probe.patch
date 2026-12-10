@@ -1,0 +1,15 @@
+diff --git a/src/types/type_checker.c b/src/types/type_checker.c
+index 2bc91765..e2d9b4f1 100644
+--- a/src/types/type_checker.c
++++ b/src/types/type_checker.c
+@@ -1825,7 +1825,9 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func)
+                 for (size_t i = 0; i < g->name_count; i++, idx++) {
+                     if (!used[idx]) {
+                         type_error(checker, func->base.pos,
+-                            "type parameter %s is never used in a parameter; cannot be inferred",
++                            /* RED CONTROL of generics-reject-probe (regex): the text holds
++                             * neither "never used in a parameter" nor "cannot be inferred". */
++                            "type parameter %s is unused",
+                             g->names[i]);
+                         type_checker_pop_type_params(checker, saved_tp);
+                         return 0;

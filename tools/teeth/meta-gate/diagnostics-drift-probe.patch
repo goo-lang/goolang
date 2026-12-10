@@ -1,0 +1,11 @@
+diff --git a/catalogue/diagnostics.tsv b/catalogue/diagnostics.tsv
+--- a/catalogue/diagnostics.tsv
++++ b/catalogue/diagnostics.tsv
+@@ -3,7 +3,6 @@
+ c8c84881	expression_checker.c	%s does not implement %s (%s method %s)
+ d868cfce	expression_checker.c	%s expects at least one argument
+ 3db45fe5	expression_checker.c	%s has no method '%s'
+-f8906dfa	expression_checker.c	%s is marked generic but has no function signature
+ 54d93129	expression_checker.c	%s is not generic; it cannot be explicitly instantiated with a type argument
+ 080cec26	expression_checker.c	%s: argument of type %s is not ordered (integer, float, or string required)
+ 682af24d	expression_checker.c	%s: cannot mix string and numeric arguments

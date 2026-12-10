@@ -1,0 +1,8 @@
+diff --git a/examples/chan_elem_probe.expected.txt b/examples/chan_elem_probe.expected.txt
+index a3ddc48e..88a25b78 100644
+--- a/examples/chan_elem_probe.expected.txt
++++ b/examples/chan_elem_probe.expected.txt
+@@ -1,2 +1,2 @@
+-9000000000
++X000000000
+ 3
