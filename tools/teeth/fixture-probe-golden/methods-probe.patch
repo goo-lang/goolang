@@ -1,0 +1,10 @@
+diff --git a/examples/methods_probe.expected.txt b/examples/methods_probe.expected.txt
+index 4d162efd..17e6d2bc 100644
+--- a/examples/methods_probe.expected.txt
++++ b/examples/methods_probe.expected.txt
+@@ -1,4 +1,4 @@
+-3
++X
+ 7
+ 30
+ 11

@@ -1,0 +1,13 @@
+diff --git a/src/runtime/sync.c b/src/runtime/sync.c
+index 63f827f2..20595374 100644
+--- a/src/runtime/sync.c
++++ b/src/runtime/sync.c
+@@ -5,7 +5,7 @@
+ #include <string.h>
+ 
+ // External scheduler reference
+-extern goo_scheduler_t* g_scheduler;
++extern goo_scheduler_t* g_scheduler; /* __thread */
+ 
+ // Mutex implementation moved to src/runtime/goo_os_posix.c (deterministic-
+ // simulation task 1): goo_mutex_new/free/lock/unlock/try_lock are now seam

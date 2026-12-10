@@ -4,7 +4,14 @@
 # escapes the simulator (tests/sim) silently, so this grep keeps the seam whole.
 set -u
 PROBE="runtime-seam-probe"
-ROOT="${RUNTIME_SEAM_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+# The runfiles root comes first under Bazel (no .git there).
+if [ -n "${RUNTIME_SEAM_ROOT:-}" ]; then
+    ROOT="$RUNTIME_SEAM_ROOT"
+elif [ -n "${TEST_SRCDIR:-}" ]; then
+    ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+fi
 FILES="src/runtime/concurrency.c src/runtime/channels.c src/runtime/sync.c"
 # C23 thread_local and GNU __thread are the other two spellings of a TLS slot.
 PATTERN='pthread_|_Thread_local|\bthread_local\b|\b__thread\b'
@@ -74,7 +81,7 @@ fi
 
 out="$(scan "$ROOT")"; rc=$?
 if [ "$rc" -eq 0 ]; then
-    echo "$PROBE: PASS ($FILES: no pthread_, _Thread_local, thread_local or __thread token, tree $ROOT)"
+    echo "$PROBE: PASS (3 files read, $FILES: no pthread_, _Thread_local, thread_local or __thread token, tree $ROOT)"
     exit 0
 fi
 if [ "$rc" -eq 2 ]; then echo "$out"; exit 2; fi

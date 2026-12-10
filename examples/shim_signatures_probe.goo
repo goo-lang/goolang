@@ -31,7 +31,13 @@ func main() {
 	wrapped := fmt.Errorf("outer: %w", e)
 	fmt.Println(errors.Unwrap(wrapped).Error())
 
-	written := os.WriteFile("/tmp/goo_shim_signatures_probe.txt", "hi")
+	// Bazel gives each test its own TEST_TMPDIR. A fixed /tmp path is shared by
+	// the -O0, -O2 and poison runs of this fixture, which can run at the same time.
+	tmpdir := os.Getenv("TEST_TMPDIR")
+	if tmpdir == "" {
+		tmpdir = "/tmp"
+	}
+	written := os.WriteFile(tmpdir + "/goo_shim_signatures_probe.txt", "hi")
 	fmt.Println(written)
 
 	os.Exit(0)

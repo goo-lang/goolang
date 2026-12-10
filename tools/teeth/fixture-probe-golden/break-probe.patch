@@ -1,0 +1,9 @@
+diff --git a/examples/break_probe.expected.txt b/examples/break_probe.expected.txt
+index 4539bbf2..13e20ff8 100644
+--- a/examples/break_probe.expected.txt
++++ b/examples/break_probe.expected.txt
+@@ -1,3 +1,3 @@
+-0
++X
+ 1
+ 2

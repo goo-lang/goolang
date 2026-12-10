@@ -15,7 +15,7 @@
 // Why os.Exit and not fmt.Println: fmt.Println(int_const) currently
 // formats int constants as ASCII chars (42 -> '*', 65 -> 'A') — a
 // pre-existing bug unrelated to comptime that blocks any const-printing
-// demo. Exit-code verification sidesteps it; `make comptime-probe`
+// demo. Exit-code verification sidesteps it; //tests/probes:comptime_probe
 // asserts exit code 55 (= fib(10)).
 
 package main

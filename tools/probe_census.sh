@@ -43,17 +43,17 @@ while IFS= read -r g; do
     case "$g" in *-probe) ;; *) continue ;; esac
     n=$((n + 1))
     body="$(recipe "$g")"
-    if printf '%s\n' "$body" | grep -q 'scripts/'; then
+    if grep -q 'scripts/' <<<"$body"; then
         echo "script $g" >> "$out"; continue
     fi
-    src="$(printf '%s\n' "$body" | grep -oE 'examples/[a-z0-9_]+\.goo' | head -1)"
+    src="$(grep -oE 'examples/[a-z0-9_]+\.goo' <<<"$body" | head -1)"
     if [ -n "$src" ]; then
         if [ -f "${src%.goo}.expected.txt" ]; then echo "golden $g" >> "$out"; else echo "example $g" >> "$out"; fi
         continue
     fi
-    if printf '%s\n' "$body" | grep -qE 'which (valgrind|clang)|for name in|for f in|_NAMES\)'; then
+    if grep -qE 'which (valgrind|clang)|for name in|for f in|_NAMES\)' <<<"$body"; then
         echo "bespoke $g" >> "$out"
-    elif printf '%s\n' "$body" | grep -q 'printf'; then
+    elif grep -q 'printf' <<<"$body"; then
         echo "printf $g" >> "$out"
     else
         echo "bespoke $g" >> "$out"

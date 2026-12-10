@@ -77,15 +77,21 @@ jobs:
     # says nothing. A public repo's job limit is 6h.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install toolchain
         # gcc-14: the Makefile uses -std=c23 (gcc-13, the distro default, rejects it).
         # bison: src/parser/parser.tab.c is GENERATED and not committed.
-        # llvm-dev: codegen links against llvm-config (-DLLVM_AVAILABLE).
+        # No llvm-dev: bin/goo (Bazel) and every Make rule that compiles
+        #   against LLVM use the LLVM 23.1.5 download (MODULE.bazel; the
+        #   Makefile's default LLVM_CONFIG is build/hermetic/llvm-config).
+        # libstdc++-14-dev / libzstd-dev: the static LLVM archives need
+        #   -lstdc++ and -lzstd on the Make links (lexer-legacy). The Bazel
+        #   link takes them from its sysroot (step 12b) and needs neither. The
+        #   clang driver takes libstdc++ from the newest gcc, which is 14 here.
         # clang + libblocksruntime-dev: three concurrency targets compile with
         #   `clang -fblocks`; clang also carries the tsan/asan runtimes.
-        # valgrind: arena-valgrind-probe and arc-release-probe need it.
+        # valgrind: the arena_valgrind_probe and arc_release_probe Bazel tests need it.
         # cmake: builds nng from the vendored tarball in third_party/.
         # json-c / curl / zlib: LDFLAGS links -ljson-c -lcurl -lz.
         # clang-tidy: scripts/analyzer_lanes_probe.sh's clang-tidy lane (task
@@ -102,10 +108,10 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            make gcc-14 bison llvm-dev clang libblocksruntime-dev \
+            make gcc-14 libstdc++-14-dev bison clang libblocksruntime-dev \
             valgrind cmake \
-            libjson-c-dev libcurl4-openssl-dev zlib1g-dev \
-            clang-tidy cppcheck python3-jsonschema
+            libjson-c-dev libcurl4-openssl-dev zlib1g-dev libzstd-dev \
+            cppcheck python3-jsonschema
 
       - name: Tool versions
         run: |
@@ -114,12 +120,48 @@ jobs:
           bison --version | head -1
           valgrind --version
           cmake --version | head -1
-          clang-tidy --version | head -1
           cppcheck --version
           python3 -c "import jsonschema; print('jsonschema', jsonschema.__version__)"
-          (ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1 | xargs -r -I{} sh -c '{} --version') || echo "no llvm-config"
+
+      # BAZEL (plan Task 8). `make lexer` builds bin/goo and the runtime archive
+      # through Bazel, and every gate depends on them, so Bazel is required on
+      # this runner. The action and its pin are copied from bazel.yml. No
+      # disk-cache input: tools/bazel_local.sh selects --config=local, whose
+      # --disk_cache path comes after the one this action would write to
+      # ~/.bazelrc, so that cache would stay empty.
+      #
+      # repository-cache IS required: it keeps the 2 GB LLVM 23.1.5 archive
+      # (MODULE.bazel) between runs, which the Bazel toolchain and the
+      # Makefile's LLVM_CONFIG both use.
+      #
+      # This job RESTORES the repository cache and never saves it. The key
+      # files are the same as in bazel.yml, so it finds the downloads-only
+      # cache that bazel.yml saves on a push to main (see "THE CACHES, AND
+      # WHY ONE JOB SAVES THEM" in .github/actions/setup-bazel-cached/action.yml). Before 2026-12-01 this step used
+      # `repository-cache: true` and saved on every pull request: 4.8 GB a
+      # time, with Bazel 9's extracted repositories inside. Two such saves
+      # filled the 10 GB budget and evicted main's cache, and the next pull
+      # request (#421) failed its no-download proof and repro-build.
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          cache-save: false
+
+      # `make verify-core-bazel` passes --config=hermetic (plan Task 12), which
+      # names the linux-sandbox strategy. Ubuntu 24.04 blocks unprivileged user
+      # namespaces through AppArmor, and the run then FAILS instead of falling
+      # back. Allow them for this job, then prove that one can be made (the
+      # same step as the `bazel test (hermetic sandbox)` job of bazel.yml).
+      - name: Allow user namespaces for linux-sandbox
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user true \
+            || { echo "::error::unprivileged user namespaces are still blocked"; exit 1; }
 
       - name: make verify-core
+        id: verify
         # Pin LLVM_CONFIG to whatever versioned binary llvm-dev provides, since
         # the Makefile probes llvm-config-20 / unversioned llvm-config first. A
         # make-var assignment overrides the Makefile's `LLVM_CONFIG = ...`.
@@ -128,17 +170,29 @@ jobs:
         # nproc's default so the value is visible in the log.
         run: |
           export GOMAXPROCS=4
-          LLVMCFG="$(ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -1)"
-          echo "Using LLVM_CONFIG=${LLVMCFG:-llvm-config}"
-          make CC=gcc-14 LLVM_CONFIG="${LLVMCFG:-llvm-config}" \
+          # CC=gcc-14 is the compiler of the Make rules (the runner's gcc-13
+          # rejects -std=c23). It does not reach Bazel, which compiles with
+          # the pinned clang; tools/bazel_local.sh prints one note that says
+          # so. No LLVM_CONFIG and no GOO_LLVM_CONFIG: both builds use the
+          # LLVM download, so the Make unit tests and the legacy gates link
+          # the LLVM that ships.
+          # The analyser lanes (findings-probe) run as Bazel actions
+          # (tools/analysis.bzl). The gcc -fanalyzer lane needs gcc-14 for
+          # the same reason, and tools/bazel_local.sh puts the version lines
+          # of gcc-14 and cppcheck into the gcc and cppcheck
+          # lane actions only (--repo_env=GOO_ANALYSIS_FP). clang-tidy is the
+          # one of the pinned LLVM, so no clang-tidy package is installed.
+          export GOO_ANALYSIS_GCC=/usr/bin/gcc-14
+          make CC=gcc-14 \
             GOLDEN_JOBS="$(nproc)" verify-core 2>&1 | tee verify-core.log
           exit "${PIPESTATUS[0]}"
 
       - name: Prove the skip-prone gates actually ran
-        # A GATE THAT SILENTLY SKIPS IS NOT A GATE. Three targets print SKIPPED
-        # and return SUCCESS when their tool is absent:
-        #   arc-release-probe     / arena-valgrind-probe  -> valgrind
+        # A GATE THAT SILENTLY SKIPS IS NOT A GATE. A gate prints SKIPPED and
+        # returns SUCCESS when its tool is absent:
         #   obj-header-tsan                               -> clang
+        # The two valgrind gates (//tests/probes:arc_release_probe and
+        # :arena_valgrind_probe) are Bazel tests and FAIL without valgrind.
         # They are exactly the gates guarding the ARC release path, so a runner
         # missing a package would report green while testing none of it. The
         # install step above is the fix; this step is the proof it worked, and
@@ -150,12 +204,22 @@ jobs:
           # with no gate name, and they skip BEFORE their own === header, so no
           # gate-named line appears at all. Name that cause explicitly.
           if grep -q "valgrind not found" verify-core.log; then
-            echo "::error::valgrind is missing — arc-release-probe and arena-valgrind-probe proved nothing"
+            echo "::error::valgrind is missing — the valgrind gates proved nothing"
             rc=1
           fi
           # Then require a positive PASS from each. Absence is a failure, so a
           # skip for any other reason cannot read as green either.
-          for gate in arc-release-probe arena-valgrind-probe obj-header-tsan; do
+          # The two valgrind gates are Bazel tests now. A missing valgrind
+          # FAILS them (GOO_PROBE_NO_SKIP), so a PASSED line is the proof.
+          for t in arc_release_probe arena_valgrind_probe; do
+            if grep -qE "^//tests/probes:${t} +(\(cached\) )?PASSED" verify-core.log; then
+              echo "ok: ${t} ran and passed"
+            else
+              echo "::error::${t} did not report PASSED — it failed or never ran"
+              rc=1
+            fi
+          done
+          for gate in obj-header-tsan; do
             if grep -q "^${gate}: PASS" verify-core.log; then
               echo "ok: ${gate} ran and passed"
             else
@@ -167,11 +231,35 @@ jobs:
 
       - name: Upload the gate log
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verify-core-log
           path: verify-core.log
           retention-days: 14
+
+      - name: Collect the findings from the Bazel test outputs
+        # findings-probe is a Bazel test now (//tests/probes:findings_probe,
+        # in //:verify_core). It writes findings.sarif, and a candidate
+        # baseline for a toolchain that has none, to its undeclared test
+        # outputs. The two upload steps below read build/.
+        # When the verify step passed, findings_probe passed, so the SARIF
+        # must exist. This step fails when it is absent: a changed directory
+        # layout would otherwise stop the code-scanning upload with no error.
+        # When the verify step failed, the SARIF may be absent, and the
+        # step stays green so that the verify step is the red one.
+        if: always()
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          out=bazel-testlogs/tests/probes/findings_probe/test.outputs
+          mkdir -p build
+          if [ -d "$out" ]; then cp -rL "$out"/. build/; fi
+          if [ -f "$out/outputs.zip" ]; then unzip -o -q "$out/outputs.zip" -d build; fi
+          ls -l build/findings.sarif build/findings-baseline.*.tsv 2>/dev/null || true
+          if [ "$VERIFY_OUTCOME" = success ] && [ ! -f build/findings.sarif ]; then
+            echo "::error::the verify step passed, but build/findings.sarif is absent (looked in $out)"
+            exit 1
+          fi
 
       - name: Upload the generated findings baseline
         # A runner whose toolchain signature has no committed baseline fails
@@ -179,7 +267,7 @@ jobs:
         # that file as scripts/findings-baseline.<signature>.tsv. On a green
         # run the candidate is absent, and the SARIF is the only upload.
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: findings-baseline-candidate
           path: |
@@ -212,7 +300,7 @@ jobs:
           always()
           && hashFiles('build/findings.sarif') != ''
           && github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: build/findings.sarif
           category: goolang-findings

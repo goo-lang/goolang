@@ -45,6 +45,16 @@ ARGS=(
   # stopped at that #error and cppcheck analysed nothing in it. The value
   # is glibc's.
   '-DUINT32_C(c)=c ## U'
+  # llvm-c/Visibility.h tests `defined(__has_attribute) && __has_attribute(
+  # visibility)` when llvm/Config/llvm-config.h defines
+  # LLVM_ENABLE_LLVM_C_EXPORT_ANNOTATIONS. cppcheck's preprocessor has no
+  # __has_attribute, so with the LLVM 23.1.5 download's headers (plan step
+  # 12a) the #elif was a syntaxError that stopped the unit (measured
+  # 2026-11-28). Fedora's host headers define the same macro and did not
+  # fail; the reason was not found (its llvm-config.h is a wrapper over
+  # llvm-config-x86_64.h). 0 is the answer for an attribute cppcheck does
+  # not model; the header then defines LLVM_C_ABI empty.
+  '-D__has_attribute(x)=0'
   --include=include/xalloc.h
   --include=include/goo_assert.h
   --suppress=missingIncludeSystem

@@ -1,0 +1,11 @@
+--- a/scripts/arc_loop_carried_probe.sh
++++ b/scripts/arc_loop_carried_probe.sh
+@@ -74,7 +74,7 @@
+   "$BIN_arc_lc_on" > $WORK/arc_lc_on.out 2> $WORK/arc_lc_on.vg; \
+ rc=$?; \
+ lost_on=$(grep -oP "definitely lost: \K[0-9,]+" $WORK/arc_lc_on.vg | tr -d ,); \
+-if [ $rc -ne 0 ] || grep -qE "Invalid read|Invalid write|Invalid free|double free" $WORK/arc_lc_on.vg; then \
++if [ 0 -ne 0 ] || grep -qE "Invalidx read|Invalid write|Invalid free|double free" $WORK/arc_lc_on.vg; then \
+   echo "  FAIL: THE LOOP-CARRIED STORE WAS RELEASED — a local outliving its iteration was freed (rc=$rc)"; \
+   grep -B2 -A8 "Invalid read" $WORK/arc_lc_on.vg | head -30; \
+   fail=1; \

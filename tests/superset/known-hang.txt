@@ -1,0 +1,6 @@
+# Programs that bin/goo does not finish compiling. One program on each line:
+# "<path under third_party/go-test-corpus/go1.27.4> <reason>". scripts/superset_probe.sh
+# compiles a listed program with a 20 s limit and records a timeout as its FAIL
+# result. The aggregate refuses a listed program that is in pass-L2 or pass-L3, so take
+# the line out when the compiler is fixed (ruling R19). pass-L1 may hold it.
+fixedbugs/issue34395.go  the L2 compile does not finish: 125 s, then the system kills bin/goo (exit 137, probably out of memory). Measured 2026-12-01.

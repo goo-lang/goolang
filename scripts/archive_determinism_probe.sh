@@ -49,7 +49,11 @@ set -u
 
 PROBE="archive-determinism-probe"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LIB="$ROOT/lib/libgoo_runtime.a"
+# RUNTIME_LIB_PROBE is the contract that a Bazel sh_test uses to name the
+# archive it was given: lib/libgoo_runtime.a does not exist in the sandbox.
+LIB="${RUNTIME_LIB_PROBE:-$ROOT/lib/libgoo_runtime.a}"
+# The round trip below changes directory before it reads the archive.
+case "$LIB" in /*) ;; *) LIB="$PWD/$LIB" ;; esac
 
 if [ ! -f "$LIB" ]; then
     echo "$PROBE: FAIL (lib/libgoo_runtime.a is missing — run 'make runtime-lib' first)"
@@ -158,6 +162,13 @@ if ( cd "$WORK/m" && ar x "$LIB" ) 2>/dev/null; then
     else
         toolchain_status="FAIL (local ar/ranlib did not honor -D on a fresh re-archive)"
     fi
+fi
+
+# A skipped round-trip tested nothing. The check is informational, but a gate
+# run under GOO_PROBE_NO_SKIP (set by the verify* targets) must not pass on it.
+if [ "${GOO_PROBE_NO_SKIP:-0}" = 1 ] && [ "${toolchain_status#SKIP}" != "$toolchain_status" ]; then
+    echo "$PROBE: FAIL ($toolchain_status, and GOO_PROBE_NO_SKIP forbids a skip)"
+    exit 1
 fi
 
 echo "$PROBE: PASS ($count members in lib/libgoo_runtime.a all carry mtime 0, uid 0, gid 0)"

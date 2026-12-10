@@ -1,0 +1,13 @@
+diff --git a/tests/sim/sim_sched.c b/tests/sim/sim_sched.c
+index 7db4dfcd..c238c28c 100644
+--- a/tests/sim/sim_sched.c
++++ b/tests/sim/sim_sched.c
+@@ -69,7 +69,7 @@ static int                g_out_fd;
+ uint32_t sim_random_below(uint32_t n) {
+     GOO_ASSERT(n > 0);
+     GOO_ASSERT(g_rng != 0);
+-    g_rng ^= g_rng >> 12; g_rng ^= g_rng << 25; g_rng ^= g_rng >> 27;
++    g_rng ^= g_rng >> 12; g_rng ^= g_rng << 25;
+     uint64_t r = g_rng * 2685821657736338717ULL;
+     uint32_t result = (uint32_t)(r % n);
+     GOO_ASSERT(result < n);

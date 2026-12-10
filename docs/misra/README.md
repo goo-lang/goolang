@@ -461,6 +461,16 @@ Read these before trusting any number this tool produces.
   names this record. It covers MISRA IDs only, so any other cppcheck ID in
   those headers stays visible, and `scripts/analyzer_lanes_probe.sh` fails if
   a parse-failure ID is suppressed.
+- **Adopted code is excluded: the NNG headers.** `src/runtime/far_transport.c`
+  includes `nng/nng.h` and `nng/protocol/pair1/pair.h` from the NNG repository
+  (`external/+nng_ext+nng`). These headers are third-party code that this
+  project adopts and does not change, so a finding located in one has no fix
+  here. Measured with cppcheck 2.22.0 on 2026-12-01: 453 MISRA findings
+  (`nng.h` 445, `pair.h` 8). The suppression entry
+  `misra-c2012-*:external/+nng_ext+nng/*` in `misra-suppressions.txt` names this
+  record. It covers MISRA IDs only, as the LLVM entry does. The files of this
+  project that include the headers, `far_transport.c` and `io.c`, stay in the
+  scope with all their findings.
 - **cppcheck stops at C11.** Any C23-only construct is parsed as C11.
 - **Platform-conditional code is invisible.** The scan runs on Linux, so an
   `#ifdef _WIN32` branch is never preprocessed and never checked. The `system()`

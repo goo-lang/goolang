@@ -1,0 +1,14 @@
+diff --git a/src/types/embedding.c b/src/types/embedding.c
+index 979e8ef3..963466e1 100644
+--- a/src/types/embedding.c
++++ b/src/types/embedding.c
+@@ -62,6 +62,9 @@ static int embed_direct_member(TypeChecker* checker, Type* t, const char* name,
+     // them. Interface-in-interface embedding is already flattened into this
+     // list at declaration time, so one pass over it is complete.
+     if (t->kind == TYPE_INTERFACE) {
++        /* RED CONTROL of embed-iface-probe: an embedded interface promotes no
++         * method, so s.M() on a struct that embeds I is an undefined member. */
++        return 0;
+         for (InterfaceMethod* im = t->data.interface.methods; im; im = im->next) {
+             if (im->name && strcmp(im->name, name) == 0 && im->type) {
+                 *member_type = im->type;   // receiver-less by construction

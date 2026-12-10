@@ -1,0 +1,13 @@
+diff --git a/examples/stdlib_smoke.goo b/examples/stdlib_smoke.goo
+index dd59bb59..27d18cf7 100644
+--- a/examples/stdlib_smoke.goo
++++ b/examples/stdlib_smoke.goo
+@@ -9,7 +9,7 @@ import "math"
+ import "os"
+ 
+ func main() {
+-    fmt.Println("hello, world")
++    fmt.Println("hello, teeth")
+     strings.Contains("hello, world", "world")
+     math.Sqrt(4.0)
+     os.Exit(0)

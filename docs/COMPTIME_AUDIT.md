@@ -138,7 +138,7 @@ func main() {
     os.Exit(FIB10)  // exits 55 iff comptime evaluated fib(10)
 }
 ```
-`make comptime-probe` runs the binary and asserts exit code 55.
+`bazel test //tests/probes:comptime_probe` runs the binary and asserts exit code 55. (The Make recipe `comptime-probe` is deleted.)
 
 ## Plan revisions
 

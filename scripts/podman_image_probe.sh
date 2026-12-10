@@ -53,7 +53,7 @@ need() {  # $1 = command that must exist in the image
         echo "  MISSING: $1"; fail=1
     fi
 }
-for c in make gcc-14 bison clang valgrind cmake python3; do need "$c"; done
+for c in make gcc-14 bison clang valgrind cmake python3 bazel; do need "$c"; done
 
 if podman run --rm "$IMAGE" sh -c 'command -v ccache >/dev/null 2>&1'; then
     echo "  PRESENT BUT MUST NOT BE: ccache"

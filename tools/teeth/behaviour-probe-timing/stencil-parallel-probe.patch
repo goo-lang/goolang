@@ -1,0 +1,19 @@
+diff --git a/goostd/lanes/lanes.go b/goostd/lanes/lanes.go
+index 3010b6db..04a74b84 100644
+--- a/goostd/lanes/lanes.go
++++ b/goostd/lanes/lanes.go
+@@ -261,7 +261,13 @@ func runCore(p Partitioned, steps int, body func(ctx *Lane), fc farCfg) []float6
+ 
+ // Own returns this lane's disjoint slice view into the shared backing array.
+ func (l *Lane) Own() []float64 {
+-	return l.own
++	// RED CONTROL of stencil-parallel-probe: Own hands out a COPY, so a lane's
++	// writes never reach the shared backing array and Run returns the input
++	// unchanged. The program exits 0 and never blocks, but its total differs
++	// from the serial program's.
++	c := make([]float64, len(l.own))
++	copy(c, l.own)
++	return c
+ }
+ 
+ // ID returns this lane's index (0..count-1).

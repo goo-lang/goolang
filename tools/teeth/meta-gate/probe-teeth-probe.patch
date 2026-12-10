@@ -1,0 +1,11 @@
+diff --git a/scripts/probe-teeth-baseline.txt b/scripts/probe-teeth-baseline.txt
+--- a/scripts/probe-teeth-baseline.txt
++++ b/scripts/probe-teeth-baseline.txt
+@@ -31,7 +31,6 @@
+ arc_reassign_probe.sh
+ archive_determinism_probe.sh
+ arena_rss_probe.sh
+-check_stdlib_coverage.sh
+ daemon_alloc_attribution.sh
+ dead_package_code_probe.sh
+ exit_code_probe.sh

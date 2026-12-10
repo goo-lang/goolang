@@ -1,0 +1,15 @@
+diff --git a/src/codegen/statement_codegen.c b/src/codegen/statement_codegen.c
+index d17fb1be..203aebf6 100644
+--- a/src/codegen/statement_codegen.c
++++ b/src/codegen/statement_codegen.c
+@@ -5017,7 +5017,9 @@ int codegen_generate_arena_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
+     // Free ONLY on normal fall-through: any return/break/continue inside
+     // the body already emitted a terminator and jumped away, so this point
+     // is reachable iff control fell off the end of the body.
+-    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
++    /* RED CONTROL of arena-rss-probe: the arena does not free at the end of its
++     * block, so the arena build leaks like the plain-block build. */
++    if (0 && !LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+         LLVMBuildCall2(codegen->builder, free_fn_ty, free_fn, &arena, 1, "");
+     }
+     return 1;

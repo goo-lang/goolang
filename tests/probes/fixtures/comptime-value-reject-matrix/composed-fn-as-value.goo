@@ -1,0 +1,3 @@
+package main
+func kernel[T any](comptime n int, seed T) T { return seed }
+func main() { f := kernel; _ = f }

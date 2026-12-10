@@ -1,0 +1,7 @@
+diff --git a/examples/erru_catch_probe.expected.txt b/examples/erru_catch_probe.expected.txt
+index d81cc071..eb4d952f 100644
+--- a/examples/erru_catch_probe.expected.txt
++++ b/examples/erru_catch_probe.expected.txt
+@@ -1 +1 @@
+-42
++X2

@@ -1,0 +1,3 @@
+package main
+func bad[T any](comptime n T) T { return n }
+func main() { }

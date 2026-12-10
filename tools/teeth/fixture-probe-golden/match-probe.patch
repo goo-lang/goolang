@@ -1,0 +1,7 @@
+diff --git a/examples/match_probe.expected.txt b/examples/match_probe.expected.txt
+index e4d26af1..cd2938b7 100644
+--- a/examples/match_probe.expected.txt
++++ b/examples/match_probe.expected.txt
+@@ -1 +1 @@
+-PASS: match evaluates tagged-union AST
++XASS: match evaluates tagged-union AST

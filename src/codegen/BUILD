@@ -1,7 +1,7 @@
 load("//tools:defs.bzl", "goo_cc_library")
 
 # Makefile:85 CODEGEN_SRCS. The first target in this repo to take
-# @llvm//:llvm_c.
+# //third_party/llvm:llvm_c.
 #
 # All 15 reach LLVM: 14 include codegen.h or codegen_cfctx.h directly, and
 # value_scope.c reaches it through include/value_scope.h. That is the whole
@@ -19,7 +19,7 @@ goo_cc_library(
         "//include:codegen_h",
         "//include:diagnostic_h",
         "//src/errors:diagnostic",
-        "@llvm//:llvm_c",
+        "//third_party/llvm:llvm_c",
     ],
 )
 
@@ -30,7 +30,7 @@ goo_cc_library(
     srcs = ["type_mapping.c"],
     deps = [
         "//include:codegen_h",
-        "@llvm//:llvm_c",
+        "//third_party/llvm:llvm_c",
     ],
 )
 
@@ -40,7 +40,7 @@ goo_cc_library(
     deps = [
         ":codegen_context",
         "//include:codegen_h",
-        "@llvm//:llvm_c",
+        "//third_party/llvm:llvm_c",
     ],
 )
 
@@ -51,7 +51,7 @@ goo_cc_library(
         ":codegen_context",
         "//include:codegen_h",
         "//include:runtime_h",
-        "@llvm//:llvm_c",
+        "//third_party/llvm:llvm_c",
     ],
 )
 
@@ -72,7 +72,10 @@ goo_cc_library(
         "statement_codegen.c",
         "value_scope.c",
     ],
-    visibility = ["//src/compiler:__pkg__"],
+    visibility = [
+        "//src/compiler:__pkg__",
+        "//tests/unit/codegen:__pkg__",
+    ],
     deps = [
         ":cfctx",
         ":codegen_context",
@@ -94,7 +97,7 @@ goo_cc_library(
         "//src/errors:diagnostic",
         "//src/parser",
         "//src/types:frontend",
-        "@llvm//:llvm_c",
+        "//third_party/llvm:llvm_c",
     ],
 )
 

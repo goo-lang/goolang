@@ -1,0 +1,14 @@
+// A slice field inside a NESTED struct makes the outer struct not comparable.
+package main
+
+type Inner struct{ Items []int }
+type Outer struct {
+	N  int
+	In Inner
+}
+
+func main() {
+	a := Outer{N: 1}
+	b := Outer{N: 1}
+	_ = a == b
+}

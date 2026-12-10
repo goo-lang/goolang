@@ -1,0 +1,36 @@
+diff --git a/src/types/type_checker.c b/src/types/type_checker.c
+index 2bc91765..57d7d254 100644
+--- a/src/types/type_checker.c
++++ b/src/types/type_checker.c
+@@ -6122,6 +6122,31 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+                     }
+                 }
+             }
++            /* RED CONTROL of embed-ambiguous-reject-probe: two embedded structs that
++             * share a member name are refused at the DECLARATION. Go refuses only
++             * the use of the bare promoted name. */
++            for (size_t a = 0; a < idx; a++) {
++                StructField* fa = &result->data.struct_type.fields[a];
++                if (!fa->is_embedded || !fa->type || fa->type->kind != TYPE_STRUCT) continue;
++                for (size_t b = a + 1; b < idx; b++) {
++                    StructField* fb = &result->data.struct_type.fields[b];
++                    if (!fb->is_embedded || !fb->type || fb->type->kind != TYPE_STRUCT) continue;
++                    for (size_t x = 0; x < fa->type->data.struct_type.field_count; x++) {
++                        for (size_t y = 0; y < fb->type->data.struct_type.field_count; y++) {
++                            const char* nx = fa->type->data.struct_type.fields[x].name;
++                            const char* ny = fb->type->data.struct_type.fields[y].name;
++                            if (nx && ny && strcmp(nx, ny) == 0) {
++                                type_error(checker, type_node->pos,
++                                           "ambiguous selector '%s' (found via %s and %s)",
++                                           nx, fa->name, fb->name);
++                                free(result->data.struct_type.fields);
++                                free(result);
++                                return NULL;
++                            }
++                        }
++                    }
++                }
++            }
+             result->size = total_size;
+             result->align = max_align;
+             return result;

@@ -56,7 +56,7 @@ case "${COMPILER:-}" in
     *) COMPILER="$PWD/$COMPILER" ;;
 esac
 
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$PWD"; else ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"; fi
 [ -n "$ROOT" ] || ROOT="$PWD"
 cd "$ROOT" || exit 2
 
@@ -65,10 +65,11 @@ cd "$ROOT" || exit 2
 # behaves exactly as it did.
 COMPILER="${COMPILER:-$ROOT/bin/goo}"
 SRC="examples/arc_reassign_probe.goo"
-WORK="${ARC_REASSIGN_WORKDIR:-build}"
+WORK="${ARC_REASSIGN_WORKDIR:-${TEST_TMPDIR:-build}}"
 fail=0
 
-[ -x "$COMPILER" ] || { echo "arc-reassign-probe: FAIL (no bin/goo)"; exit 1; }
+# shellcheck source=scripts/prebuilt_fixture.sh
+. "$ROOT/scripts/prebuilt_fixture.sh" || exit 2
 [ -f "$SRC" ] || { echo "arc-reassign-probe: FAIL (no $SRC)"; exit 1; }
 mkdir -p "$WORK"
 
@@ -86,10 +87,10 @@ fi
 
 echo "=== arc-reassign-probe: releasing the value a reassigned local drops ==="
 
-GOO_ARC_RELEASE=0 "$COMPILER" -o "$WORK/arc_ra_off" "$SRC" > "$WORK/arc_ra_off.cerr" 2>&1 \
-    || { echo "  FAIL (compile, release off)"; cat "$WORK/arc_ra_off.cerr"; exit 1; }
-"$COMPILER" -o "$WORK/arc_ra_on" "$SRC" > "$WORK/arc_ra_on.cerr" 2>&1 \
-    || { echo "  FAIL (compile, release on)"; cat "$WORK/arc_ra_on.cerr"; exit 1; }
+get_fixture_bin ra_off "$WORK/arc_ra_off" "$SRC" off || exit 1
+RA_OFF="$FIXTURE_BIN"
+get_fixture_bin ra_on "$WORK/arc_ra_on" "$SRC" on || exit 1
+RA_ON="$FIXTURE_BIN"
 
 # Bytes and record count NOT RECLAIMED by records whose stack names `reassigned`.
 #
@@ -126,7 +127,7 @@ PY
 }
 
 valgrind --leak-check=full --show-leak-kinds=all \
-    "$WORK/arc_ra_off" > "$WORK/arc_ra_off.out" 2> "$WORK/arc_ra_off.vg"
+    "$RA_OFF" > "$WORK/arc_ra_off.out" 2> "$WORK/arc_ra_off.vg"
 read -r lost_off recs_off <<< "$(reassigned_lost "$WORK/arc_ra_off.vg")"
 
 if [ "${recs_off:-0}" -lt 1 ] || [ "${lost_off:-0}" -eq 0 ]; then
@@ -138,7 +139,7 @@ fi
 
 valgrind --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=none \
     --error-exitcode=99 \
-    "$WORK/arc_ra_on" > "$WORK/arc_ra_on.out" 2> "$WORK/arc_ra_on.vg"
+    "$RA_ON" > "$WORK/arc_ra_on.out" 2> "$WORK/arc_ra_on.vg"
 rc=$?
 read -r lost_on recs_on <<< "$(reassigned_lost "$WORK/arc_ra_on.vg")"
 

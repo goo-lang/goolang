@@ -14,7 +14,9 @@
 # FAILURE (not agreement) when a producer exits non-zero (a = b = false), and
 # refuses an empty fixture list.
 set -u
-cd "$(dirname "$0")/.."
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then cd "$TEST_SRCDIR/${TEST_WORKSPACE:-_main}" || exit 2; else cd "$(dirname "$0")/.." || exit 2; fi
 
 self_test() {
     local tmp; tmp=$(mktemp -d)
