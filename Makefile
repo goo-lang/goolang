@@ -2008,8 +2008,8 @@ podman-image-probe:
 .PHONY: podman-image-probe
 
 # Two full builds in two containers. Costs minutes and needs podman, so it is
-# NOT in verify-core — CLAUDE.md records that target as "safe for pre-push on
-# any machine", and a podman dependency would break that promise.
+# NOT in verify-core — CLAUDE.md records that target as safe for pre-push, and
+# a podman dependency would break that promise.
 repro-build-probe:
 	@bash scripts/repro_build_probe.sh
 .PHONY: repro-build-probe

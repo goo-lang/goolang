@@ -602,9 +602,11 @@ run b, the 1-minute load before each run in brackets [r196_j*]:
 | 32 | 52.2 (7.94) | 53.7 (7.32) | 53.0 | yes, 2316 PASSED |
 
 The script waited for a load below 8 before each run. The fastest mean is 32
-jobs. 16, 24 and 32 are within 2 s, which is inside the noise, and 8 jobs is
-about 9 s slower. `common:local --local_test_jobs=32` is set. Bazel accepted
-the flag under `common:local` for `build`, `test` and `aquery`.
+jobs. 16, 24 and 32 are within 2.2 s, which is inside the noise, and 8 jobs is
+about 9 s slower. Bazel's default (`--local_test_jobs=0`, the local CPU
+resources) already gives 32 on the measured machine, so no value is set. An
+explicit value would also reach the smaller CI runner, because
+`tools/bazel_local.sh` always adds `--config=local`.
 
 ### 12.3 Disk cache bound (Step 3)
 
@@ -612,8 +614,7 @@ One full run into a new empty disk cache and a new output base
 (`--disk_cache=<new dir>`), `test //:verify_core --config=hermetic`: 2316 of
 2316 PASSED, 18263 actions (8853 `linux-sandbox`), 1051.6 s [r197_full]. The
 time is long because the new directory and output base were on `/mnt/ssd2`, an
-encrypted volume, with I/O pressure (PSI `some avg10`) near 68 % while the run
-was going. Task 11 measured 204 s for the same suite. The time does not affect the size. The directory held
+encrypted volume, under heavy I/O pressure from other work. Task 11 measured 204 s for the same suite. The time does not affect the size. The directory held
 390,789,471 bytes in 34,434 files (`du -sb`, [r197_du.txt]). Two sets are
 781,578,942 bytes, so `--experimental_disk_cache_gc_max_size=1G`. The earlier
 4G bound assumed that each compiler change adds new outputs. At 1G the cache

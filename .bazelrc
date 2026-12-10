@@ -229,14 +229,16 @@ build:tsan --linkopt=-fsanitize=thread
 # 58.9 (62.3); 16 jobs 58.0 / 49.6 (53.8); 24 jobs 55.3 / 55.0 (55.2); 32 jobs
 # 52.2 / 53.7 (53.0). The 1-minute load before each run was 6.99 to 7.94; the
 # script waited for it to fall below 8 after each run.
-# The fastest mean is 32 jobs. 16, 24 and 32 lie within 2 s of each other, which
-# is inside the run-to-run noise, and 8 jobs is about 9 s slower. 32 is the
-# core count of the measured machine.
+# The fastest mean is 32 jobs. 16, 24 and 32 lie within 2.2 s of each other,
+# which is inside the run-to-run noise, and 8 jobs is about 9 s slower. 32 is
+# the core count of the measured machine, which is what Bazel's default
+# (--local_test_jobs=0: the local CPU resources) already uses. So no value is
+# set: an explicit 32 gains nothing here, and tools/bazel_local.sh always adds
+# --config=local, so it would also reach the smaller CI runner.
 # ---------------------------------------------------------------------------
 build --incompatible_strict_action_env
 common:local --disk_cache=~/.cache/goolang-bazel-disk
 common:local --experimental_disk_cache_gc_max_size=1G
-common:local --local_test_jobs=32
 startup --max_idle_secs=1800
 
 # ---------------------------------------------------------------------------
@@ -284,7 +286,7 @@ build:ci --repo_env=GOO_ANALYSIS_FP
 # "$0")")/../Makefile"` PASSES under the default sandbox and FAILS under this
 # config. //tests/teeth:symlink_escape pins that, in both directions.
 #
-# Measured mounts: /usr, /bin, /lib64, /etc/alternatives. /lib is not needed.
+# Measured mounts: /usr, /bin, /lib64, /etc/alternatives, and /lib (below).
 # PATH is set because gcc found as /bin/gcc looks for /bin/../libexec.
 #
 # It is the default of `make verify-core-bazel` (the Makefile passes it), and

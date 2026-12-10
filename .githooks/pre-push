@@ -30,7 +30,8 @@
 #
 # `make verify-core`, NOT `make verify`. verify-core is the full probe net minus
 # the CompCert bootstrap pilot, and CLAUDE.md designates it "the authoritative
-# ccomp-free gate; safe for pre-push on any machine". `make verify` additionally
+# ccomp-free gate; safe for pre-push" on a Linux machine that allows
+# unprivileged user namespaces (the hermetic sandbox). `make verify` additionally
 # needs an opam CompCert switch, and installing ccomp is still an open item
 # (V1-ccomp-install, docs/COMPCERT_AUDIT.md) — so on a machine without it this
 # hook failed EVERY push at ccomp-build. A gate that cannot pass locally gets

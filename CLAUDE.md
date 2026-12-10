@@ -215,7 +215,8 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   under a sanitizer carries the `nosan` tag with a reason in `examples/BUILD`
   or `tests/golden/reject/BUILD`.
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
-  ccomp-free gate; safe for pre-push on a machine that has the required tools.
+  ccomp-free gate; safe for pre-push on a Linux machine that has the required
+  tools and allows unprivileged user namespaces (the hermetic sandbox).
   It has two halves, run in order. `verify-core-bazel` runs
   `tools/bazel_local.sh test //:verify_core`, the Bazel suite. Then
   `verify-core-make` runs `VERIFY_MAKE_DEPS`, the gates that stay in Make
@@ -233,7 +234,7 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   run FAILS rather than falling back: allow them with `sudo sysctl -w
   kernel.apparmor_restrict_unprivileged_userns=0` (CI does this in each job
   that runs the target). `common:local` in `.bazelrc` sets
-  `--local_test_jobs=32` and `--experimental_disk_cache_gc_max_size=1G`
+  `--experimental_disk_cache_gc_max_size=1G`
   (two measured output sets of 390,789,471 bytes, rounded up). A bare
   `bazel test` and a `bazel_local.sh` call that names no `--config=hermetic`
   still use the default sandbox.
