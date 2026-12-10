@@ -25,8 +25,17 @@
 # Usage: quantum_emit_probe.sh [--self-test]
 # Environment: QE_ROOT, GOO_BIN, QE_DIR, QE_EXAMPLES (the example directory).
 set -u
-QE_ROOT="${QE_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+	QE_ROOT="${QE_ROOT:-$TEST_SRCDIR/${TEST_WORKSPACE:-_main}}"
+else
+	QE_ROOT="${QE_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+fi
 GOO_BIN="${GOO_BIN:-$QE_ROOT/bin/goo}"
+# Bazel gives a path relative to the runfiles root, and the self-test stubs
+# exec it from another directory.
+case "$GOO_BIN" in /*) ;; *) GOO_BIN="$PWD/$GOO_BIN" ;; esac
 QE_DIR="${QE_DIR:-$QE_ROOT/tests/quantum_emit}"
 QE_EXAMPLES="${QE_EXAMPLES:-$QE_ROOT/examples}"
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
