@@ -38,6 +38,7 @@ def parse(path):
     hits: field name -> count of cache hits that the file shows."""
     verdicts = {}
     hits = {}
+    metrics_seen = False
 
     def hit(field, n=1):
         if n:
@@ -59,6 +60,7 @@ def parse(path):
             if res.get("executionInfo", {}).get("cachedRemotely"):
                 hit("testResult.executionInfo.cachedRemotely")
         elif "buildMetrics" in ident:
+            metrics_seen = True
             summary = ev.get("buildMetrics", {}).get("actionSummary", {})
             hit("buildMetrics.actionSummary.actionCacheStatistics.hits",
                 summary.get("actionCacheStatistics", {}).get("hits", 0))
@@ -69,6 +71,11 @@ def parse(path):
     if not verdicts:
         raise ToolError("%s holds no testSummary event: an empty verdict list is "
                         "a tool failure, not a PASS" % path)
+    # Without buildMetrics the action and disk cache hits cannot be counted,
+    # and an incomplete "uncached" file would pass the hit check unproved.
+    if not metrics_seen:
+        raise ToolError("%s holds no buildMetrics event: the file is incomplete, "
+                        "so its cache hits cannot be counted" % path)
     return verdicts, hits
 
 
@@ -271,6 +278,24 @@ def self_test():
     check("uncached results equal to the cached one exit 2", rc == 2, out)
     rc, out = run(["--classify", lb, cached_disk, diff])
     check("--classify with no rerun exits 2", rc == 2, out)
+
+    # 7. An incomplete file. The hit count is the only proof that the
+    # "uncached" file is uncached, and buildMetrics carries most of it: a file
+    # without that event would show 0 hits with no evidence.
+    evs = [e for e in events(uncached) if "buildMetrics" not in e["id"]]
+    p = write("nometrics.json", evs)
+    rc, out = run([cached_disk, p])
+    check("an uncached file with no buildMetrics exits 2 and names it",
+          rc == 2 and "buildMetrics" in out, out)
+    rc, out = run([p, uncached])
+    check("a cached file with no buildMetrics exits 2", rc == 2, out)
+    with open(uncached) as f:
+        text = f.read().rstrip("\n")
+    p = os.path.join(tmp, "truncated.json")
+    with open(p, "w") as f:
+        f.write(text[: len(text) - 10])  # the last event loses its end
+    rc, out = run([cached_disk, p])
+    check("a truncated last line exits 2", rc == 2 and "not JSON" in out, out)
 
     if failures:
         print("self-test: %d FAILED" % len(failures))
