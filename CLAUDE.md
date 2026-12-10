@@ -180,7 +180,7 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   each toolchain adds by itself in `tools/flag-parity-toolchain-allow.txt`).
 - `make debug` - a GOO_DEBUG compiler in `build/debug/legacy/bin/goo`; it
   does not touch `bin/goo`.
-- `make test` - `test-cli` CLI discipline suite (25 cases). The in-process
+- `make test` - `test-cli`, the CLI discipline suite (`tests/cli/cli_test.sh`). The in-process
   `bin/test_runner` unit suite was REMOVED on 2026-08-17: its 77 tests all
   exercised frameworks that never linked into `bin/goo` (constraint inference,
   concept generics, HKT, concept declaration), and it never invoked the
@@ -216,11 +216,47 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   or `tests/golden/reject/BUILD`.
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
   ccomp-free gate; safe for pre-push on a machine that has the required tools.
+  It has two halves, run in order. `verify-core-bazel` runs
+  `tools/bazel_local.sh test //:verify_core`, the Bazel suite. Then
+  `verify-core-make` runs `VERIFY_MAKE_DEPS`, the gates that stay in Make
+  (the three mutation harnesses first, `-j3`, then the rest in sequence). A
+  gate is in the Bazel half when its row in `tools/families.tsv` has both a
+  `bazel_target` and a `red_control`. Every other gate is in the Make half.
+  `verify-core-split-probe` proves that each gate is in exactly one half.
+  `NOCACHE=1 make verify-core` adds `--nocache_test_results` to the Bazel half,
+  for an uncached comparison run. A second run with no change executes 0 Bazel
+  tests, because every result is cached.
   A missing tool FAILS the gate: `verify`, `verify-core` and `verify-nightly`
   export `GOO_PROBE_NO_SKIP=1`, which turns every would-be SKIPPED into a FAIL
   (`no-skip-probe` proves it for the 15 gates that once skipped). Required
   tools: valgrind, clang, go, cmake, bison, python3, cppcheck, clang-tidy.
   The `llvm-config` is the downloaded one (no host LLVM is needed).
+- **The allowlist rule.** A gate stays in Make only with a written reason in
+  `tools/parity-allowlist.txt` (an entry with no reason is a hard error).
+  `./tools/parity.sh` exits 0 only when every Make gate has a Bazel target of
+  the same name or an allowlist entry. The reasons today are, for example, a
+  nested `bazel` or `make` (`flip-probe`, `flag-parity-probe`,
+  `no-skip-probe`), podman, CompCert, and a sanitizer build.
+- **Add a gate as a Bazel target.** (1) Write the target in
+  `tests/probes/BUILD` with the macro of its family: `goo_probe`,
+  `goo_expect_probe` or `goo_reject_probe` for a fixture probe
+  (`tools/goo_probe.bzl`), `goo_script_probe` for a whole shell script (same
+  file), `goo_valgrind_probe` for a valgrind gate (`tools/goo_valgrind.bzl`),
+  `goo_fixture` for a golden fixture (`tools/goo_fixture.bzl`). The target
+  name is the gate name with underscores. (2) Write a control patch in
+  `tools/teeth/<family>/<gate>.patch`. It breaks the code under test, and the
+  target must turn red under it. A script that takes `apply <gate>` and
+  `revert <gate>` also works. (3) Fill the row of the gate in
+  `tools/families.tsv`: gate, family, `bazel_target`, `red_control`.
+  (4) Add the target to the `tests` of `test_suite(name = "verify_core")` in
+  the root `BUILD`. (5) Run `./tools/family_parity.sh '<family>' --bazel-only`.
+  It needs the target green, then red under the control, then the other
+  targets of the family green under it. (6) Delete the Make recipe, remove
+  the gate from `VERIFY_ALL_DEPS` and from `tools/parity-gates.txt`, and
+  regenerate the census: `LC_ALL=C ./tools/probe_census.sh >
+  tests/probes/census.txt`. `tools/parity_test.sh` and
+  `tests/probes/census_current.sh` fail on a stale list.
+  `./tools/check_control_patches.sh` checks that every patch still applies.
 - A new `VERIFY_ALL_DEPS` gate needs a line added to `tools/parity-gates.txt`
   (sorted under `LC_ALL=C`, one gate name per line). `tools/parity_test.sh`
   names each gate that differs. The list replaced a count file, which merged
