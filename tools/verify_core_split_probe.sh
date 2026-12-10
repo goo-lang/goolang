@@ -126,10 +126,21 @@ check_recipe() {
     done
     awk '/^verify-core-bazel:/ {f=1; next} f && /^$/ {exit} f' "$db" | grep -qF -- '//:verify_core' ||
         { echo "verify-core-split-probe: FAIL the verify-core-bazel recipe does not run //:verify_core"; rc=1; }
+    # A gate is run by verify-core-make when it is a prerequisite of the rule,
+    # or when it is in VERIFY_MAKE_PARALLEL or VERIFY_MAKE_SERIAL and the recipe
+    # names that variable. The recipe runs the two lists in two sub-makes (the
+    # three mutation harnesses in parallel, the rest in sequence). A database
+    # prints a recipe unexpanded, so the variable is read from its own line.
     line="$(grep -E '^verify-core-make:' "$db" | head -1)"
+    rule="$(awk '/^verify-core-make:/ {f=1} f && /^$/ {exit} f' "$db")"
+    ran=""
+    for v in VERIFY_MAKE_PARALLEL VERIFY_MAKE_SERIAL; do
+        grep -qF -- "\$($v)" <<<"$rule" || continue
+        ran="$ran $(sed -n "s/^$v[[:space:]]*:\{0,1\}=[[:space:]]*//p" "$db" | head -1)"
+    done
     while IFS= read -r g; do
         [ -n "$g" ] || continue
-        grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" <<<"$line" ||
+        grep -qE "(^|[[:space:]])$g([[:space:]]|\$)" <<<"$line $ran" ||
             { echo "verify-core-split-probe: FAIL verify-core-make does not run $g"; rc=1; }
     done <"$make_deps"
     return "$rc"
@@ -251,6 +262,21 @@ self_test() {
     expect_recipe "a bazel recipe that runs no suite -> FAIL" 1 'does not run //:verify_core'
     db 'verify-core-bazel verify-core-make' 'g2' '	@tools/bazel_local.sh test //:verify_core'
     expect_recipe "a make half that drops a gate -> FAIL" 1 'verify-core-make does not run g3'
+    # The two-list recipe: the gates are in variables, and the recipe names them.
+    dbv() {  # name: parallel-list serial-list recipe-text
+        {
+            printf 'VERIFY_MAKE_PARALLEL := %s\nVERIFY_MAKE_SERIAL := %s\n' "$1" "$2"
+            printf 'verify-core: verify-core-bazel verify-core-make\n'
+            printf 'verify-core-bazel:\n\t@tools/bazel_local.sh test //:verify_core\n\n'
+            printf 'verify-core-make:\n#  recipe to execute (from Makefile, line 1):\n%s\n\n' "$3"
+        } >"$S/db"
+    }
+    dbv 'g2' 'g3' '	@$(MAKE) -j3 $(VERIFY_MAKE_PARALLEL); $(MAKE) $(VERIFY_MAKE_SERIAL)'
+    expect_recipe "a recipe that runs both lists -> PASS" 0 '^$'
+    dbv 'g2' '' '	@$(MAKE) -j3 $(VERIFY_MAKE_PARALLEL); $(MAKE) $(VERIFY_MAKE_SERIAL)'
+    expect_recipe "a serial list that drops a gate -> FAIL" 1 'verify-core-make does not run g3'
+    dbv 'g2' 'g3' '	@$(MAKE) $(VERIFY_MAKE_SERIAL)'
+    expect_recipe "a recipe that never names the parallel list -> FAIL" 1 'verify-core-make does not run g2'
     : >"$S/db"
     expect_recipe "an empty database -> exit 2" 2 'no verify-core rule'
 

@@ -85,6 +85,12 @@ SUITES=(param block local)
 WORK="${ESCAPE_ARM_WORKDIR:-$(mktemp -d)}"
 mkdir -p "$WORK"
 ENGINE="$WORK/escape_core.c"
+# A PRIVATE directory for the engine object and the three test binaries. The
+# harnesses of the Make half run in parallel, and escape_teeth.sh builds a
+# local_core_teeth_test of its own, from a different engine. Every nested make
+# gets TEETH_DIR=$TEETH_DIR (R176), and every binary runs by its path under it.
+TEETH_DIR="$WORK/teeth"
+mkdir -p "$TEETH_DIR"
 
 die() { printf 'FATAL: %s\n' "$*" >&2; exit 2; }
 
@@ -236,13 +242,13 @@ PY
 
 # Builds the THREE TEETH BINARIES, never the ordinary suites.
 #
-# CORE_ESCAPE_SRC points the build/teeth/escape_core.o rule at the scratch copy.
+# CORE_ESCAPE_SRC points the escape_core.o rule at the scratch copy.
 # The names differ from the ordinary suites on purpose: under `make -j` the real
 # suite can run at the same time, and it must never find a mutant behind its own
 # name.
 build() {
     make param_core_teeth_test block_core_teeth_test local_core_teeth_test \
-         CORE_ESCAPE_SRC="$ENGINE" WERROR= > "$1" 2>&1
+         TEETH_DIR="$TEETH_DIR" CORE_ESCAPE_SRC="$ENGINE" WERROR= > "$1" 2>&1
     return $?
 }
 
@@ -294,7 +300,7 @@ reach() {
     inject_reach "$which" "${arms[@]}"
     build "$WORK/build_reach.log" || die "reach build failed; see $WORK/build_reach.log"
     for s in "${SUITES[@]}"; do
-        "./${s}_core_teeth_test" > "$WORK/reach_${s}.out" 2> "$WORK/reach_${s}.err"
+        "$TEETH_DIR/${s}_core_teeth_test" > "$WORK/reach_${s}.out" 2> "$WORK/reach_${s}.err"
         grep -qE "^${s}-escape-test: (PASS|FAIL|BROKEN)" "$WORK/reach_${s}.out" \
             || die "$s produced no verdict line under the reach probe"
     done
@@ -317,7 +323,7 @@ reach() {
 #   PARSE  - verdict line present but not in the expected shape
 suite_status() {
     local s="$1" log="$2" line failed
-    "./${s}_core_teeth_test" > "$log" 2>&1
+    "$TEETH_DIR/${s}_core_teeth_test" > "$log" 2>&1
     line="$(grep -E "^${s}-escape-test: (PASS|FAIL|BROKEN)" "$log" | tail -1)"
     [ -n "$line" ] || { echo CRASH; return; }
     case "$line" in
@@ -581,10 +587,10 @@ matrix() {
     # never affected -- they come from real mutation runs -- but a decorative
     # number in a measurement record is a claim, and this one was false.
     # Take the counts from the suites themselves:
-    #   ./param_core_teeth_test -> "param-escape-test: PASS (193 checks, 27 rows)"
-    #   ./block_core_teeth_test -> the same shape, 35 rows (34 table + 1 for the
+    #   param_core_teeth_test -> "param-escape-test: PASS (193 checks, 27 rows)"
+    #   block_core_teeth_test -> the same shape, 35 rows (34 table + 1 for the
     #     conservative-miss section that follows the table)
-    #   ./local_core_teeth_test -> the same shape, 51 rows (50 table + 1 for the
+    #   local_core_teeth_test -> the same shape, 51 rows (50 table + 1 for the
     #     reason-decoder row that runs before the table). Every suite prints its
     #     own row count since 2026-08-20, so none of these is a hand count any
     #     more -- which is what made the previous version of this note wrong by
