@@ -26,7 +26,18 @@ name: nightly
 on:
   schedule:
     - cron: '0 16 * * *'
+  # The `jobs` input exists so that the controller can test the two verdict
+  # jobs on a branch without the long jobs (family-parity, verify-nightly).
+  # On `schedule` the input is empty, so the long jobs always run there.
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: 'Which jobs to run: all, or only the two verdict jobs'
+        type: choice
+        options:
+          - all
+          - verdict
+        default: all
 
 # One nightly run at a time. A new run does not cancel a running one, because
 # a half-finished nightly gives no verdict.
@@ -50,6 +61,7 @@ jobs:
   # control patch applies is tools/check_control_patches.sh.
   family-parity:
     runs-on: ubuntu-24.04
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs != 'verdict'
     name: family_parity (all families, Bazel only)
     # Each family is one Bazel run for the plain tree plus one for each of its
     # gates. The golden and generated-source families hold about 90 gates.
@@ -141,6 +153,7 @@ jobs:
 
   verify-nightly:
     runs-on: ubuntu-24.04
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs != 'verdict'
     # Job level on purpose, as in tests.yml: only this job uploads SARIF.
     permissions:
       contents: read
@@ -319,3 +332,208 @@ jobs:
           sarif_file: build/findings.sarif
           category: goolang-findings-nightly
           wait-for-processing: true
+
+  # THE NIGHTLY COMPARISON OF CACHED AND UNCACHED VERDICTS (plan Task 11,
+  # spec 8). A cached PASS is trusted only if the same tests, run from nothing,
+  # give the same verdict. Job 1 runs //:verify_core the way a pull request
+  # does, with the disk cache that bazel.yml saves on main. Job 2 runs it again
+  # on the same commit with no cache at any level, and tools/verdict_compare.py
+  # compares the two build event files.
+  #
+  # tools/verdict_compare.py takes each verdict from testSummary.overallStatus.
+  # It counts a cache hit from testResult.cachedLocally,
+  # testResult.executionInfo.cachedRemotely, buildMetrics.actionSummary
+  # .actionCacheStatistics.hits and the runnerCount entries named "... cache
+  # hit". Job 2 fails if its own file shows one of these.
+  verdict-cached:
+    runs-on: ubuntu-24.04
+    name: verdicts, cached (CI disk cache)
+    # Same as the `bazel test //...` job of bazel.yml, which has no explicit
+    # timeout. 120 minutes is a bound well above a cold run, so a hung job
+    # does not hold the runner for the 6 hour default.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The packages of the `bazel test //...` job of bazel.yml (.github/
+      # workflows/bazel.yml, step "Install toolchain"), for the same reasons.
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+          gcc-14 --version | head -1
+          cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
+
+      # The analyser tool identity, as in bazel.yml.
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+
+      # Restore only: the disk cache that a push to main saved (bazel.yml).
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: false
+
+      - name: bazel test //:verify_core (cached)
+        run: |
+          bazel test //:verify_core --config=ci \
+            --test_env=CC_PROBE=/usr/bin/gcc-14 \
+            --test_output=errors \
+            --build_event_json_file=cached.json
+
+      # Upload even when the test step failed: a red job 1 still leaves its
+      # file for a person to read.
+      - name: Upload cached.json
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verdicts-cached
+          path: cached.json
+          if-no-files-found: error
+          retention-days: 14
+
+  verdict-uncached:
+    runs-on: ubuntu-24.04
+    name: verdicts, uncached, compared
+    needs: verdict-cached
+    # TIMEOUT: the uncached run of //:verify_core took 204 s (3.4 minutes) of
+    # wall time on the 32-core development machine, with a new output base and
+    # no disk cache (task 11 report, R190 (b)). Times 3 for a 4-core runner
+    # (ruling R191) is about 10 minutes. That figure leaves out the apt
+    # install, the restore and extraction of the LLVM download, and the two
+    # reruns of each differing label, none of which the local run paid for.
+    # So the limit is 60 minutes: a bound that a real run does not reach, and
+    # one that still stops a hung run. Lower it after the first nightly runs
+    # show the real wall time.
+    timeout-minutes: 60
+    env:
+      # Every uncached bazel command of this job uses these flags, so the
+      # reruns match the action keys of the first run and reuse its outputs.
+      # --disk_cache= and --noremote_accept_cached turn off the action cache
+      # of the build actions (Tasks 5 and 6 moved the compile and run work
+      # there, out of the reach of --nocache_test_results alone).
+      UNCACHED_FLAGS: >-
+        --config=ci --disk_cache= --noremote_accept_cached
+        --nocache_test_results --test_env=CC_PROBE=/usr/bin/gcc-14
+        --test_output=errors
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+          gcc-14 --version | head -1
+          cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
+
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+
+      # NO disk-cache input: the repository cache (the downloads) is restored,
+      # and nothing else. The new output base below has no action cache.
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          cache-save: false
+
+      - name: Download cached.json
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: verdicts-cached
+
+      - name: Self-test verdict_compare.py
+        run: python3 -I tools/verdict_compare.py --self-test
+
+      # A test failure exits 3 and is a verdict, so it does not stop the job
+      # here. Any other non-zero exit leaves no usable file, and the
+      # comparison step then stops with exit 2.
+      - name: bazel test //:verify_core (uncached, new output base)
+        id: uncached
+        run: |
+          read -ra flags <<< "$UNCACHED_FLAGS"
+          rc=0
+          bazel --output_base="$RUNNER_TEMP/uncached-output-base" test //:verify_core \
+            "${flags[@]}" --build_event_json_file=uncached.json || rc=$?
+          echo "bazel exit status: $rc"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Compare the verdicts
+        env:
+          BAZEL_RC: ${{ steps.uncached.outputs.rc }}
+        run: |
+          set -uo pipefail
+          read -ra flags <<< "$UNCACHED_FLAGS"
+          summary="$GITHUB_STEP_SUMMARY"
+          # The comparison runs first: when it cannot read a verdict list
+          # (exit 2) the job fails, even when bazel exited 0.
+          rc=0
+          python3 -I tools/verdict_compare.py --labels-out differing.txt \
+            cached.json uncached.json || rc=$?
+          if [ "$rc" -eq 2 ]; then
+            echo "::error::verdict_compare.py could not compare (exit 2). The uncached bazel exit status was $BAZEL_RC."
+            exit 2
+          fi
+          if [ "$BAZEL_RC" != 0 ] && [ "$BAZEL_RC" != 3 ]; then
+            echo "::error::the uncached bazel run exited $BAZEL_RC, which is neither a pass (0) nor a test failure (3)"
+            exit 1
+          fi
+          stale=(); flake=(); unclassified=()
+          while IFS= read -r label; do
+            [ -n "$label" ] || continue
+            # Two more uncached runs of this label, in the same output base.
+            # The build actions are already built, so each costs test time.
+            reruns=()
+            for n in 1 2; do
+              bazel --output_base="$RUNNER_TEMP/uncached-output-base" test "$label" "${flags[@]}" \
+                --build_event_json_file="rerun-$n.json" >/dev/null 2>&1 || true
+              mv "rerun-$n.json" "rerun-$n-${label//[^A-Za-z0-9]/_}.json" 2>/dev/null || true
+              reruns+=("rerun-$n-${label//[^A-Za-z0-9]/_}.json")
+            done
+            if kind="$(python3 -I tools/verdict_compare.py --classify "$label" \
+                  cached.json uncached.json "${reruns[@]}")"; then
+              case "$kind" in
+                STALE) stale+=("$label") ;;
+                FLAKE) flake+=("$label") ;;
+                *) unclassified+=("$label") ;;
+              esac
+            else
+              unclassified+=("$label")
+            fi
+          done < differing.txt
+          {
+            echo "## Cached against uncached verdicts"
+            echo "### STALE (three uncached results agree and differ from the cached one: fix the declared inputs)"
+            printf -- '- %s\n' "${stale[@]}"
+            echo "### FLAKE (the uncached results disagree: fix the gate)"
+            printf -- '- %s\n' "${flake[@]}"
+            echo "### UNCLASSIFIED (a label that a rerun could not give a verdict for)"
+            printf -- '- %s\n' "${unclassified[@]}"
+          } >> "$summary"
+          echo "stale: ${#stale[@]}, flake: ${#flake[@]}, unclassified: ${#unclassified[@]}"
+          # Exit 0 only when every verdict agrees and the uncached file shows
+          # no cache hit. The hit check is the positive control that this job
+          # was uncached, so rc 1 with no differing label still fails here.
+          exit "$rc"
+
+      - name: Upload the build event files
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verdicts-uncached
+          path: |
+            uncached.json
+            rerun-*.json
+            differing.txt
+          if-no-files-found: ignore
+          retention-days: 14
