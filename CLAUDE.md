@@ -251,7 +251,11 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   (4) Add the target to the `tests` of `test_suite(name = "verify_core")` in
   the root `BUILD`. (5) Run `./tools/family_parity.sh '<family>' --bazel-only`.
   It needs the target green, then red under the control, then the other
-  targets of the family green under it. (6) Delete the Make recipe.
+  targets of the family green under it. (6) Delete the Make recipe, remove
+  the gate from `VERIFY_ALL_DEPS` and from `tools/parity-gates.txt`, and
+  regenerate the census: `LC_ALL=C ./tools/probe_census.sh >
+  tests/probes/census.txt`. `tools/parity_test.sh` and
+  `tests/probes/census_current.sh` fail on a stale list.
   `./tools/check_control_patches.sh` checks that every patch still applies.
 - A new `VERIFY_ALL_DEPS` gate needs a line added to `tools/parity-gates.txt`
   (sorted under `LC_ALL=C`, one gate name per line). `tools/parity_test.sh`
