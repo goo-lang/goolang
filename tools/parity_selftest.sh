@@ -27,14 +27,29 @@ cd "$root"
 # gate becomes mapped eventually, and the last one to be migrated would have
 # broken this permanently.
 #
-# Picking the first unmapped gate keeps it working until parity reaches zero,
-# at which point phase 7 deletes this script along with the Makefile.
-GATE="$(./tools/parity.sh 2>/dev/null | sed -n 's/^  \([a-z0-9-]*\)$/\1/p' | head -1)"
+# Picking the first unmapped gate worked until parity reached zero (Task 9
+# group C, 2026-12-10: every remaining gate is allowlisted). Since then the
+# fixture is MADE unmapped: the first allowlisted gate is left out of a private
+# copy of the allowlist, which parity.sh reads through PARITY_ALLOWLIST. The
+# result no longer depends on how far the migration has gone. A gate is used
+# only when it has no Bazel target of the same name, so the fixture target
+# below is the one that maps it.
+ALLOWLIST="$root/tools/parity-allowlist.txt"
+SCRATCH="$(mktemp -d)" || { echo "parity_selftest: TOOL FAILURE mktemp"; exit 2; }
+GATE=""
+while read -r name _; do
+    case "$name" in ''|'#'*) continue ;; esac
+    if ! grep -rqs "name = \"$(printf '%s' "$name" | tr '-' '_')\"" --include=BUILD --include=BUILD.bazel . ; then
+        GATE="$name"
+        break
+    fi
+done < "$ALLOWLIST"
 if [ -z "$GATE" ]; then
-    echo "parity_selftest: TOOL FAILURE no unmapped gate to use as a fixture"
-    echo "  If parity has reached 0, this script has served its purpose."
+    echo "parity_selftest: TOOL FAILURE no allowlisted gate to use as a fixture"
     exit 2
 fi
+grep -v "^$GATE " "$ALLOWLIST" > "$SCRATCH/allowlist.txt"
+export PARITY_ALLOWLIST="$SCRATCH/allowlist.txt"
 TARGET="$(printf '%s' "$GATE" | tr '-' '_')"
 PKG="tools/parity_selftest_tmp"
 
@@ -53,7 +68,8 @@ unmapped_count() {
 }
 
 cleanup() { rm -rf "${root:?}/$PKG"; }
-trap cleanup EXIT
+# The scratch allowlist must outlive the first cleanup, which only removes PKG.
+trap 'cleanup; rm -rf "$SCRATCH"' EXIT
 
 before="$(unmapped_count)"
 if [ -z "$before" ]; then
