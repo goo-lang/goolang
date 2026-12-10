@@ -124,6 +124,8 @@ far-transport-test	unit test binary	//tests/runtime:far_transport_test	tools/tee
 file-io-probe	fixture probe (golden)	//tests/probes:file_io_probe	tools/teeth/fixture-probe-golden/file-io-probe.patch
 findings-probe	analyser/lint (aggregate)	//tests/probes:findings_probe	tools/teeth/analyser-lint/findings-probe.patch
 findings-probe-selftest	self-test	//tests/probes:findings_probe_selftest	tools/teeth/self-test/findings-probe-selftest.patch
+fixed-tmp-lint	analyser/lint	//tests/probes:fixed_tmp_lint	tools/teeth/analyser/fixed-tmp-lint.patch
+fixed-tmp-lint-selftest	self-test	//tests/probes:fixed_tmp_lint_selftest	tools/teeth/self-test/fixed-tmp-lint-selftest.patch
 fixture-determinism-probe	script probe	//tests/probes:fixture_determinism_probe	tools/teeth/script-probe/fixture-determinism-probe.patch
 flag-parity-probe	script probe	-	-
 flip-probe	script probe	-	-
