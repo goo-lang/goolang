@@ -191,9 +191,16 @@ typedef struct {
     //
     // A local with NO entry here owns no elements, which is the safe answer and
     // the behaviour every program had before this existed.
+    // A NULL expr is a store whose value this module cannot name (a compound
+    // `L[i] += x`, or a multiple assignment with no paired value). It reads as
+    // never owned, through binding_is_owned(NULL).
     struct { const char* target; ASTNode* expr; } *elem_sites;
     size_t       elem_count;
     size_t       elem_cap;
+    // An element site that could not be recorded. A dropped site would let a
+    // borrowed element go unseen, so this refuses element ownership to every
+    // local of the function.
+    bool         elem_sites_lost;
 
     // The function being walked. A bare call `f()` whose name is one of its
     // parameters or named results calls that variable, not a top-level f.
@@ -557,15 +564,22 @@ static void note_key_site(WalkCtx* ctx, ASTNode* lhs) {
     note_key_site(ctx, ie->expr);
 }
 
-// Record one expression stored into slice local `target`.
+// Record one expression stored into slice local `target`. A NULL `expr` is a
+// store of a value nobody can name, and it is recorded rather than skipped:
+// skipping it would let the slice's other, fresh elements vouch for it.
 static void note_elem_site(WalkCtx* ctx, const char* target, ASTNode* expr) {
-    if (!target || !expr) return;
+    if (!target) return;
     Collected* c = ctx->out;
     if (c->elem_count >= c->elem_cap) {
         size_t ncap = c->elem_cap ? c->elem_cap * 2 : 4;
         void* grown = realloc(c->elem_sites, ncap * sizeof(*c->elem_sites));
-        // Fail CLOSED: an unrecorded element leaves the slice owning nothing.
-        if (!grown) return;
+        // A dropped site is NOT a safe default: the slice's remaining sites
+        // could all be fresh and vouch for the one never seen. So poison the
+        // whole function rather than fail open.
+        if (!grown) {
+            c->elem_sites_lost = true;
+            return;
+        }
         c->elem_sites = grown;
         c->elem_cap = ncap;
     }
@@ -596,11 +610,30 @@ static void note_append_elems(WalkCtx* ctx, const char* target, ASTNode* rhs) {
 
 // An ASSIGNMENT, not a declaration. The COUNT is what condition 4 reads, so the
 // assigned value needs classifying only far enough to spot a self-append.
+// `L[i] = e` puts e in one of L's slots, where the exit walk of L's elements
+// will release it. So e is an element site exactly as an appended argument is.
+// Only a DIRECT index of a named local counts: the walk releases L's own slots,
+// not the contents of an element (`L[i][j]`, `L[i].f`).
+//
+// A map store has the same shape and is recorded too. That is harmless:
+// codegen applies owns_elems to TYPE_SLICE locals only, because this module
+// holds no types and cannot tell the two apart.
+static void note_index_store(WalkCtx* ctx, ASTNode* lhs, ASTNode* rhs, bool plain_assign) {
+    if (lhs->type != AST_INDEX_EXPR) return;
+    ASTNode* base = ((IndexExprNode*)lhs)->expr;
+    if (!base || base->type != AST_IDENTIFIER) return;
+    const char* name = ((IdentifierNode*)base)->name;
+    // A compound store's value is `L[i] op rhs`, which has no node to record.
+    note_elem_site(ctx, name, plain_assign ? rhs : NULL);
+}
+
 static void note_assignment(WalkCtx* ctx, ASTNode* lhs, ASTNode* rhs, bool plain_assign) {
     if (!lhs) return;
     // Before the identifier test below returns: an index target is not a rebind
-    // of any local, but its KEY is a candidate for map ownership.
+    // of any local, but its KEY is a candidate for map ownership, and its VALUE
+    // becomes an element of the indexed slice.
     note_key_site(ctx, lhs);
+    note_index_store(ctx, lhs, rhs, plain_assign);
     if (lhs->type != AST_IDENTIFIER) return;   // a field/index store is not a rebind of the local
     const char* name = ((IdentifierNode*)lhs)->name;
     if (!name || strcmp(name, "_") == 0) return;
@@ -1908,7 +1941,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
                 }
             }
             bool from_binding = binding_returns_owned_elems(&c, nm);
-            pf->decisions[i].owns_elems = all_owned && (any || from_binding);
+            pf->decisions[i].owns_elems =
+                !c.elem_sites_lost && all_owned && (any || from_binding);
         }
 
         // Classify the key sites NOW, because binding_is_owned needs `pe` and

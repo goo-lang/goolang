@@ -1956,6 +1956,73 @@ static ElemRow elem_rows[] = {
         "}\n",
         "f", "p", false
     },
+    {
+        // THE USE-AFTER-FREE PR A EXISTS FOR (CLAUDE.md, open class 2). The
+        // literal's elements are fresh, so before the index store was recorded
+        // the slice read as owning them, and the exit walk freed the CALLER's
+        // string through slot 0.
+        10, "fresh literal, then p[0] = PARAMETER -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    p[0] = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The same store inside a range body, which the walk reaches by a
+        // different statement path than a top-level assignment.
+        11, "p[i] = PARAMETER in a range body -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    for i := range p {\n"
+        "        p[i] = s\n"
+        "    }\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A compound store has no AST node for the value it stores, and this
+        // module holds no types, so it cannot prove `+=` made a fresh string.
+        // Refused, as note_assignment refuses a compound store to a local.
+        12, "p[0] += PARAMETER -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    p[0] += s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A multiple assignment pairs each target with its value through a
+        // separate walk (the tcount == vcount path), so it gets its own row.
+        13, "p[0], n = PARAMETER, 1 -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    n := 0\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    p[0], n = s, 1\n"
+        "    return len(p) + n\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // NOT A REFUSAL OF EVERY INDEX STORE. A fresh value stored by index is
+        // one more owned element. The element it replaces leaks, which is
+        // safe; refusing here would cost reclamation for nothing.
+        14, "fresh literal, then p[0] = fresh concat -> owns its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    p[0] = s + \"3\"\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
 };
 
 int main(void) {
