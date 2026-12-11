@@ -1,5 +1,6 @@
 #include "codegen.h"
 #include "embedding.h"
+#include "goo_assert.h"
 #include "runtime.h"
 #include <stdlib.h>
 #include <string.h>
@@ -4039,6 +4040,9 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
 #else
     (void)unused_extra;
     if (!codegen || !checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
+    // Every arm names its runtime function with a literal; LLVM would read a
+    // NULL name as a C string.
+    GOO_ASSERT(runtime_symbol != NULL);
 
     CallExprNode* call = (CallExprNode*)expr;
     LLVMValueRef func = LLVMGetNamedFunction(codegen->module, runtime_symbol);
