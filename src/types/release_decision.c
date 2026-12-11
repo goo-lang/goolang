@@ -1859,6 +1859,9 @@ static bool range_rebinds_source(Collected* c, const char* name) {
 // back to 15,890. Reading the answer out of condition 2's own table is what
 // separates "names it" from "could still be holding it".
 static bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* name) {
+    // Every name compared below goes to strcmp; decide() only asks for a
+    // record's own name, which is never NULL.
+    GOO_ASSERT(name != NULL);
     for (size_t i = 0; i < c->count; i++) {
         LocalRecord* other = &c->items[i];
         if (strcmp(other->name, name) == 0) continue;   // its own values are not aliases
