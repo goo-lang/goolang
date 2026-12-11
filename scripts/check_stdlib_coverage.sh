@@ -24,7 +24,9 @@
 #
 # Surface extracted:
 #   1. SHIM_TABLE rows                  (src/types/shim_signatures.c)
-#   2. Package VALUE members            (os.Args, math.Pi — expression_checker.c)
+#   2. Package VALUE members            (os.Args, os.Stdout — expression_checker.c)
+#   2b. math constants                  (expression_helpers.c: the goo_math_const table,
+#                                        which expression_checker.c reads for math.<Name>)
 #   3. time.Duration constants          (type_checker.c: time_export_value calls)
 #   4. Seeded package funcs             (type_checker.c: shim_export_func calls, package
 #                                        taken from the enclosing seed_<pkg>_package_exports)
@@ -121,9 +123,10 @@ SHIM_SRC="src/types/shim_signatures.c"
 # can seed them too (not just main's). Sections 3/4/5 below grep this file.
 SEED_SRC="src/types/type_checker.c"
 EXPR_CHECKER="src/types/expression_checker.c"
+MATH_CONST_SRC="src/types/expression_helpers.c"
 EXAMPLES_DIR="examples"
 
-for f in "$SHIM_SRC" "$SEED_SRC" "$EXPR_CHECKER"; do
+for f in "$SHIM_SRC" "$SEED_SRC" "$EXPR_CHECKER" "$MATH_CONST_SRC"; do
     if [ ! -f "$f" ]; then
         echo "check-stdlib-coverage: FAIL (source file moved: $f not found)"
         exit 1
@@ -436,14 +439,14 @@ while IFS=' ' read -r pkg name; do
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\(" "${pkg}.${name}"
 done <<< "$shim_pairs"
 
-# --- 2. Value members (expression_checker.c: os.Args, math.Pi) ----------
+# --- 2. Value members (expression_checker.c: os.Args, os.Stdout) ----------
 value_pairs="$(grep -oE 'strcmp\(package, "[A-Za-z0-9_]+"\) == 0 && strcmp\(name, "[A-Za-z0-9_]+"\) == 0' "$EXPR_CHECKER" \
     | sed -E 's/strcmp\(package, "([A-Za-z0-9_]+)"\) == 0 && strcmp\(name, "([A-Za-z0-9_]+)"\) == 0/\1 \2/')"
 
 VALUE_MIN=2
 value_count="$(printf '%s\n' "$value_pairs" | grep -c . || true)"
 if [ "${value_count:-0}" -lt "$VALUE_MIN" ]; then
-    echo "check-stdlib-coverage: FAIL (extracted only $value_count package value members from $EXPR_CHECKER, expected >= $VALUE_MIN — the os.Args/math.Pi intercept may have moved)"
+    echo "check-stdlib-coverage: FAIL (extracted only $value_count package value members from $EXPR_CHECKER, expected >= $VALUE_MIN — the os.Args/os.Stdout intercept may have moved)"
     exit 1
 fi
 
@@ -452,6 +455,35 @@ while IFS=' ' read -r pkg name; do
     REC_KIND=value REC_IPATH="$pkg" REC_TYPE=""
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\b" "${pkg}.${name}"
 done <<< "$value_pairs"
+
+# --- 2b. math constants (expression_helpers.c: the goo_math_const table) ----
+# Section 2's strcmp pattern once found math.Pi. Since the checker reads every
+# math constant from one table, that pattern matches nothing for math, and the
+# VALUE_MIN guard above did not notice: os still matched. So this section has
+# its own two guards. The table must parse to at least MATH_CONST_MIN names,
+# and the checker must still route math.<Name> through goo_math_const; without
+# that route the table's names are not package values at all.
+MATH_ROUTE='strcmp(package, "math") == 0 && goo_math_const('
+if ! grep -qF -- "$MATH_ROUTE" "$EXPR_CHECKER"; then
+    echo "check-stdlib-coverage: FAIL ($EXPR_CHECKER no longer resolves math.<Name> through goo_math_const — update section 2b)"
+    exit 1
+fi
+
+math_names="$(awk '/^int goo_math_const\(/ { inside = 1 } inside && /^}/ { exit }
+    inside { if (match($0, /\{ *"[A-Za-z0-9_]+" *,/)) { s = substr($0, RSTART, RLENGTH); gsub(/[{ ",]/, "", s); print s } }' "$MATH_CONST_SRC")"
+
+MATH_CONST_MIN=5
+math_count="$(printf '%s\n' "$math_names" | grep -c . || true)"
+if [ "${math_count:-0}" -lt "$MATH_CONST_MIN" ]; then
+    echo "check-stdlib-coverage: FAIL (extracted only $math_count math constants from the goo_math_const table in $MATH_CONST_SRC, expected >= $MATH_CONST_MIN — the table may have moved or changed shape)"
+    exit 1
+fi
+
+while IFS= read -r name; do
+    [ -z "$name" ] && continue
+    REC_KIND=value REC_IPATH=math REC_TYPE=""
+    record "math.${name}" "\\bmath\\.${name}\\b" "math.${name}"
+done <<< "$math_names"
 
 # --- 3. time.Duration constants (type_checker.c: time_export_value calls) --
 time_value_pairs="$(grep -oE 'time_export_value\(pkg, "[A-Za-z0-9_]+"' "$SEED_SRC" \

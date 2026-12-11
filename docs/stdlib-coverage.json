@@ -4,11 +4,11 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 142,
+      "covered": 146,
       "total": 8433
     },
     "application": {
-      "covered": 142,
+      "covered": 146,
       "total": 3516
     }
   },
