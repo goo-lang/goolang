@@ -4159,10 +4159,13 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/doc_claims_probe.sh",
     args = ["--self-test"],
+    # The same tables as doc_claims_probe: mk_tree copies the ship list into
+    # every control tree, and an undeclared file is absent from the sandbox.
     data = SRC_PROBE_SOURCES + [
         "//:Makefile",
         "//:probe_scripts",
         "//goostd:files",
+        "//tests/stdlib:tables",
     ],
     needs_compiler = False,
 )
