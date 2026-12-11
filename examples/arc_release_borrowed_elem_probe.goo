@@ -6,7 +6,7 @@
 //
 // WHY THIS FILE EXISTS. The element-ownership rule was first shipped with unit
 // rows and the reclamation probe, and both looked convincing. Then the rule was
-// mutated to claim ownership UNCONDITIONALLY and `make arc-release-probe` still
+// mutated to claim ownership UNCONDITIONALLY and `bazel test //tests/probes:arc_release_probe` still
 // passed, because nothing in the suite appended a value the CALLER owns. The
 // unit rows caught it; the end-to-end gate did not. A gate that cannot go red
 // for the defect it exists to catch is not a gate.

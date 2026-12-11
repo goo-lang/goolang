@@ -1,0 +1,13 @@
+diff --git a/scripts/goo_testcase_probe.sh b/scripts/goo_testcase_probe.sh
+index 1cd3b776..dbbc3e12 100755
+--- a/scripts/goo_testcase_probe.sh
++++ b/scripts/goo_testcase_probe.sh
+@@ -128,7 +128,7 @@ write_fixture() {  # path
+ #include <stdlib.h>
+ 
+ static int classify(int n) {
+-    GOO_TESTCASE(n > 100);
++    GOO_TESTCASE(n > no_such_variable);
+     return n > 100 ? 1 : 0;
+ }
+ 

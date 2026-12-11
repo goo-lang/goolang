@@ -1,0 +1,13 @@
+diff --git a/src/runtime/concurrency.c b/src/runtime/concurrency.c
+index bcd246fd..d96e7ff9 100644
+--- a/src/runtime/concurrency.c
++++ b/src/runtime/concurrency.c
+@@ -323,7 +323,7 @@ void goo_scheduler_wait(void) {
+     // deadlock against the mutex it holds, and the process is ending anyway.
+     // The `done || stopped` break stays outside: it makes no claim about a
+     // state that must not move.
+-    const int GOO_DEADLOCK_POLL_STREAK = 3;
++    const int GOO_DEADLOCK_POLL_STREAK = 100000000;
+     int asleep_streak = 0;
+ 
+     for (;;) {

@@ -56,11 +56,22 @@ set -u
 # such file or directory"). git rev-parse fails in the sandbox (no .git), so
 # the fallback is $PWD itself, which IS the runfiles root there and the repo
 # root here.
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+# Under Bazel the runfiles root comes first: a test has no .git, and a git
+# call in a sandbox must never decide which tree is read.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+    ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+fi
 
 # The exact header this run compiled against, named in every verdict line so
 # two runs against two different headers (the real tree, and a scratch copy
 # used as a control) do not print an identical line.
+# An empty set proves nothing: a missing header is a FAIL, never a pass.
+if [ ! -f "$ROOT/include/goo_assert.h" ]; then
+    echo "goo-assert-probe: FAIL (0 header files: $ROOT/include/goo_assert.h is missing)"
+    exit 1
+fi
 HEADER="$(readlink -f "$ROOT/include/goo_assert.h" 2>/dev/null || printf '%s' "$ROOT/include/goo_assert.h")"
 
 # Use the compiler the MAKEFILE uses, not a bare `gcc`. CI runs
@@ -234,7 +245,7 @@ fi
 
 echo
 if [ "$rc" -eq 0 ]; then
-    echo "goo-assert-probe: PASS ($HEADER, four build modes, $checks checks)"
+    echo "goo-assert-probe: PASS (1 header file $HEADER, four build modes, $checks checks)"
 else
     echo "goo-assert-probe: FAIL ($HEADER, four build modes, $checks checks)"
 fi

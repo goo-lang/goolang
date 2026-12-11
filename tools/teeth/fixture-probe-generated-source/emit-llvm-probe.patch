@@ -1,0 +1,13 @@
+diff --git a/src/compiler/goo.c b/src/compiler/goo.c
+index ff3d2378..ec1151b7 100644
+--- a/src/compiler/goo.c
++++ b/src/compiler/goo.c
+@@ -581,7 +581,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
+                                                            options->emit_qasm3 ? ".qasm"
+                                                            : options->emit_mlir ? ".mlir"
+                                                            : options->emit_sv ? ".sv"
+-                                                           : (options->emit_llvm_ir ? ".ll" : ".out"));
++                                                           : (options->emit_llvm_ir ? ".ll.out" : ".out")); // CONTROL (emit-llvm-probe): wrong default IR name
+                 break;
+         }
+     }

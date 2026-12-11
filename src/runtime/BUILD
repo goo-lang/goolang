@@ -188,7 +188,10 @@ goo_cc_library(
     name = "far_transport",
     srcs = ["far_transport.c"],
     copts = NO_SANITIZE_COPTS,
-    visibility = ["//tests/unit/runtime:__pkg__"],
+    visibility = [
+        "//tests/runtime:__pkg__",
+        "//tests/unit/runtime:__pkg__",
+    ],
     deps = [
         ":core",
         "//include:runtime_h",
@@ -217,11 +220,17 @@ goo_cc_library(
 
 # The 11 files of the Makefile's RUNTIME_SRCS, as an aggregate. io.c and
 # far_transport.c are excluded, because RUNTIME_SRCS excludes them and this
-# target must match what $(RUNTIME_LIB) contains. Kept for
-# //tests/unit/runtime:obj_header_test, its only consumer.
+# target must match what $(RUNTIME_LIB) contains. Consumers: obj_header_test,
+# default_thread_count_test (goo_default_thread_count lives in concurrency.c)
+# and the simulator targets of //tests/sim, which link these same eight
+# libraries instead of a second copy of the runtime sources.
 cc_library(
     name = "runtime",
-    visibility = ["//tests/unit/runtime:__pkg__"],
+    visibility = [
+        "//tests/concurrency:__pkg__",
+        "//tests/sim:__pkg__",
+        "//tests/unit/runtime:__pkg__",
+    ],
     deps = RUNTIME_UNITS,
 )
 

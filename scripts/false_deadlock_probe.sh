@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # false-deadlock-probe — the detector must NOT abort a LIVE program.
 #
-# The negative control for deadlock-probe and deadlock-poll-probe, and the
+# The negative control for //tests/probes:deadlock_probe and deadlock-poll-probe, and the
 # C-level counterpart of the SPIN model in tests/models/ (see
 # tests/models/README.md, "The C-level fix").
 #
@@ -35,7 +35,9 @@
 set -u
 
 PROBE="false-deadlock-probe"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
 cd "$ROOT" || exit 1
 
 CC_="${CC_PROBE:-gcc}"

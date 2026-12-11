@@ -28,8 +28,15 @@ PROBE="proof-cache-shell-probe"
 # under tests/probes/ -- one level too deep for the old dirname-based ROOT.
 # git rev-parse names the real toplevel under make and by hand; it fails in
 # the sandbox (no .git), where pwd is already the runfiles root.
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-TMP="$(mktemp -d)"
+# Under Bazel the runfiles root comes first: a test has no .git, and a git
+# call in a sandbox must never decide which tree is read.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+    ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+fi
+# R123: the scratch directory lives under TEST_TMPDIR under Bazel, so two runs never share a path.
+TMP="$(mktemp -d "${TEST_TMPDIR:-${TMPDIR:-/tmp}}/proof_cache_shell.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 # CC_PROBE first: the Bazel macro passes it from the toolchain it selected.
@@ -92,4 +99,4 @@ if [ -e "$sentinel2" ]; then
 fi
 
 if [ "$fail" -ne 0 ]; then exit 1; fi
-echo "$PROBE: PASS (directory created, no shell reached)"
+echo "$PROBE: PASS (6 sources compiled and linked, directory created, no shell reached)"

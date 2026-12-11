@@ -94,7 +94,7 @@ Walkthrough:
 Wired as one new checker pass, `src/types/lane_ownership.c` /
 `include/lane_ownership.h`, called from `type_check_program` after all
 function bodies are checked. Each guarantee has a golden reject fixture
-under `tests/golden/reject/`, exercised by `make test-golden-reject`.
+under `tests/golden/reject/`, exercised by `bazel test //tests/golden/reject:test_golden_reject`.
 
 ### 1. `Partition` moves its argument (use-after-move)
 
@@ -242,7 +242,7 @@ goroutine-parking throughout (never an OS-thread barrier).
 monomorphizes: distinct symbols per distinct `count` value used in a
 program, pinned in the IR as `goo_pkg__lanes__Partition__n<value>` (e.g.
 `goo_pkg__lanes__Partition__n2`, `goo_pkg__lanes__Partition__n4`), checked
-by `make lanes-monomorphize-ir-pin` (deduped — exactly one `define` per
+by `//tests/probes:lanes_monomorphize_ir_pin` (deduped — exactly one `define` per
 distinct count, no LLVM auto-uniquify `.1` duplicate escaping).
 
 **Honest reading, not overstated:** the per-lane **body closure passed to
@@ -731,12 +731,12 @@ and gated.
 
 | Gate | What it pins |
 |---|---|
-| `far-transport-test` | C unit test: shim ABI, FIFO ordering, the buffering envelope, the `"far: closed"` split |
+| `//tests/runtime:far_transport_test` | Bazel C unit test: shim ABI, FIFO ordering, the buffering envelope, the `"far: closed"` split |
 | `far-transport-asan` | Same C unit test under AddressSanitizer (leak detection off — v1's documented no-GC memory model; corruption checks stay fully active) |
-| `far-shim-probe` | End-to-end `far` shim: listen+dial to self over `ipc://`, send/recv both directions, both error-union branches |
-| `far-halo-probe` | 2-rank radius-1 halo exchange, bit-identical to the serial reference (near mode pins `Run` against the same reference first) |
-| `far-stencil-r2-probe` | Radius-2 sub-exchange ordering survives the wire, bit-identical |
-| `far-collective-probe` | Cross-rank `AllReduceSum`/`AllReduceMax` global ID-order combine, bit-identical on non-associative data |
+| `//tests/runtime:far_shim_probe` | End-to-end `far` shim: listen+dial to self over `ipc://`, send/recv both directions, both error-union branches |
+| `//tests/runtime:far_halo_probe` | 2-rank radius-1 halo exchange, bit-identical to the serial reference (near mode pins `Run` against the same reference first) |
+| `//tests/runtime:far_stencil_r2_probe` | Radius-2 sub-exchange ordering survives the wire, bit-identical |
+| `//tests/runtime:far_collective_probe` | Cross-rank `AllReduceSum`/`AllReduceMax` global ID-order combine, bit-identical on non-associative data |
 | `far-jacobi-probe` | The capstone: distributed Jacobi convergence — final field AND iteration count bit-identical to the serial tiled reference, run twice |
 
 ## The race story
@@ -760,12 +760,13 @@ confirmed bug, never treat repeated green runs as proof of race-freedom.
 
 ## Measured soak numbers (session-measured)
 
-`make stencil-parallel-probe` (part of `verify-core`) runs an
+`//tests/probes:stencil_parallel_probe` (part of `verify-core`) runs an
 8-lane, CPU-bound `goostd/lanes` workload (comptime `count=8`) against the
 identical computation run serially with no lanes/goroutines involved, and
 asserts bit-for-bit identical output; wall-clock and CPU utilization are
 reported informationally only (never a pass/fail threshold — an opt-in
-`LANES_BENCH_ASSERT_SPEEDUP` env var exists for manual local gating).
+`LANES_BENCH_ASSERT_SPEEDUP` env var exists for manual local gating, passed as
+`--test_env=LANES_BENCH_ASSERT_SPEEDUP=2`).
 
 **Session-measured 2026-07-11, 32-core machine:** ~7.5x speedup (8-lane vs.
 serial wall-clock), ~794% CPU utilization on the 8-lane run, **bit-identical

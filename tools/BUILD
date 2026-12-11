@@ -16,7 +16,7 @@ sh_test(
     srcs = ["parity_test.sh"],
     data = [
         "parity-allowlist.txt",
-        "parity-gate-count.txt",
+        "parity-gates.txt",
         "parity.sh",
         "//:Makefile",
     ],
@@ -75,45 +75,73 @@ sh_test(
     ],
 )
 
-# The golden suite against the Bazel-built compiler and archive.
-#
-# Tagged manual and no-sandbox: it runs every golden fixture, each compiling and
-# executing a binary, which is neither fast nor sandbox-friendly. CI runs it
-# explicitly, the way it runs parity_selftest.sh and compiler_differential.sh.
-#
-# It asserts the split EXACTLY: the fixtures named in golden_bazel_known_fail.txt
-# fail (they reach the far transport and need NNG, phase 3c) and every other
-# fixture passes. The pass count is computed from the tree. When 3c lands, empty
-# the list and this becomes the test-golden gate's Bazel counterpart.
+exports_files([
+    "build_fixture.sh",
+    "fixture_determinism_probe.sh",
+    "gen_compile_commands.sh",
+    "gen_probe_targets.py",
+    "parity.sh",
+    "probe_census.sh",
+    "run_fixture_test.sh",
+    "run_probe.sh",
+    "with_short_tmpdir.sh",
+])
+
+# Unit test of the probe-target generator (ruling R140): for each rule of
+# tools/gen_probe_targets.py, a recipe that it reads and a near recipe that it
+# must refuse. It is an sh_test over a python3 script, not a py_test: under
+# Bazel 9 py_test needs rules_python, and rules_python resolves a hermetic CPython
+# by downloading it. A downloaded interpreter needs the owner's leave, so the
+# test uses the host python3 like the other python gates of this repository.
+# The test imports the generator from its own runfiles directory by path.
 sh_test(
-    name = "golden_bazel",
-    size = "large",
-    srcs = ["golden_bazel.sh"],
-    data = ["golden_bazel_known_fail.txt"],
-    tags = [
-        "external",
-        "manual",
-        "no-sandbox",
-    ],
+    name = "gen_probe_targets_test",
+    size = "small",
+    srcs = ["gen_probe_targets_test.py"],
+    data = ["gen_probe_targets.py"],
 )
 
-exports_files(["gen_probe_targets.py", "run_probe.sh"])
-
-# Make-vs-Bazel flag parity on src/lexer/lexer.c. It runs `bazel aquery` and
-# `make -n`, so it cannot run in the sandbox (a nested bazel contends on the
-# output-base lock). Tagged manual: `bazel test //...` skips it and
-# `make flag-parity-probe` is the gate that runs it.
+# Self-test of tools/verdict_compare.py (plan Task 11, rulings R187-R189). The
+# fixtures are trimmed copies of real build event files of
+# `bazel test --build_event_json_file`. Same style as gen_probe_targets_test:
+# an sh_test over a python3 script, because a py_test needs rules_python and
+# its downloaded interpreter. The self-test runs the tool in-process and runs
+# no subprocess, so it reads no PATH.
 sh_test(
-    name = "flag_parity_probe",
-    size = "medium",
+    name = "verdict_compare_selftest",
+    size = "small",
+    srcs = ["verdict_compare.py"],
+    args = ["--self-test"],
+    data = glob(["verdict_compare_fixtures/*.json"]),
+)
+
+# Self-test of the shared probe runner (ruling D1 = A). It drives
+# tools/run_probe.sh with stub compilers, so no real compile happens: each
+# assertion flag has a case that must pass and one that must fail, the misuse
+# cases must exit 2, and a case with a wrong verdict must make the suite
+# report failure. It is not a Makefile gate, like gen_probe_targets_test, so
+# the Make parity lists do not count it.
+sh_test(
+    name = "run_probe_selftest",
+    size = "small",
+    srcs = ["run_probe_selftest.sh"],
+    args = ["$(rootpath :run_probe.sh)"],
+    data = ["run_probe.sh"],
+)
+
+# Make-vs-Bazel flag parity on every C file (Make against --config=host_cc,
+# then host_cc against the default toolchain). The MAIN path runs `bazel aquery`
+# and `make -n`, which a Bazel sandbox cannot do (a nested bazel contends on the
+# output-base lock), so the Make gate `flag-parity-probe` stays in Make and is in
+# tools/parity-allowlist.txt. This target is the `--self-test` half of that gate.
+# It runs synthetic pair files under a scrubbed PATH and reads no machine state.
+# The name is NOT the gate's name on purpose: a target named flag_parity_probe
+# would make tools/parity.sh count the gate as mapped.
+sh_test(
+    name = "flag_parity_selftest",
+    size = "small",
     srcs = ["flag_parity.sh"],
     args = ["--self-test"],
-    data = ["flag-parity-allow.txt"],
-    tags = [
-        "external",
-        "manual",
-        "no-sandbox",
-    ],
 )
 
 # The host fingerprint (spec 6.4, I3). Both tests scrub PATH and read no
@@ -134,4 +162,64 @@ sh_test(
         "bazel_local.sh",
         "host_fingerprint.sh",
     ],
+)
+
+# The flip (plan Task 8): `make lexer` installs the Bazel outputs only on a
+# difference. The self-test runs stub makes under a scrubbed PATH and reads no
+# machine state, so it runs in the sandbox. The real check runs `make lexer`
+# and a nested bazel, so only the Make gate `flip-probe` runs it (it is in
+# tools/parity-allowlist.txt). The name is NOT the gate's name on purpose: a
+# target named flip_probe would make tools/parity.sh count the gate as mapped.
+sh_test(
+    name = "flip_selftest",
+    size = "small",
+    srcs = ["flip_probe.sh"],
+    args = ["--self-test"],
+)
+
+# The check of the sysroot lock tool (tools/sysroot_lock.py): a good fixture
+# passes, a Packages.xz that does not match InRelease fails, and an InRelease
+# with a bad signature fails. The fixtures are signed by a throwaway key.
+# It needs python3 and gpgv from the host.
+sh_test(
+    name = "sysroot_lock_selftest",
+    size = "small",
+    srcs = ["sysroot_lock_selftest.sh"],
+    data = [
+        "sysroot_lock.py",
+    ] + glob(["testdata/sysroot_lock/**"]),
+)
+
+# Scripts that the self-test family (tests/probes/BUILD) runs as its own gates.
+exports_files([
+    "clang_tidy_to_sarif.py",
+    "cppcheck_lane_check.py",
+    "cppcheck_xml_to_sarif.py",
+    "findings_gate.py",
+    "goo_reserved.py",
+    "probe_verdicts_to_sarif.py",
+    "pthread_return_count.py",
+    "sarif_merge.py",
+    "host_fingerprint.sh",
+    "lanes_stamp.py",
+    "bazel_local.sh",
+    "bazel_local_test.sh",
+    "families.tsv",
+    "llvm/repack.sh",
+    "llvm/upstream.txt",
+    "llvm/expected.sha256",
+])
+
+# The one target of the Make gate host-fingerprint-selftest, which runs both
+# scripts above. //tools:host_fingerprint_selftest runs only the first.
+sh_test(
+    name = "host_fingerprint_gate",
+    size = "small",
+    srcs = ["host_fingerprint_gate.sh"],
+    data = [
+        "bazel_local.sh",
+        "bazel_local_test.sh",
+        "host_fingerprint.sh",
+    ],
+    tags = ["nosan"],
 )

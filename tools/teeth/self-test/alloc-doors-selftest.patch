@@ -1,0 +1,13 @@
+diff --git a/scripts/alloc_doors_probe.sh b/scripts/alloc_doors_probe.sh
+index d7aa911f..69e0a920 100755
+--- a/scripts/alloc_doors_probe.sh
++++ b/scripts/alloc_doors_probe.sh
+@@ -89,7 +89,7 @@ scan_strdup() {
+       /^[[:space:]]*(\/\/|\*|\/\*)/ { next }
+       # Bare strdup only. The leading character class is what stops this from
+       # matching xstrdup, which is the approved door.
+-      /(^|[^_[:alnum:]])strdup[[:space:]]*\(/ { printf "  %s:%d  %s\n", FILENAME, FNR, $0 }
++      /(^|[^_[:alnum:]])strdupX[[:space:]]*\(/ { printf "  %s:%d  %s\n", FILENAME, FNR, $0 }
+     ' 2>/dev/null )
+ }
+ 

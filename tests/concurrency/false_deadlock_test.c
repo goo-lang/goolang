@@ -35,7 +35,9 @@
 //   fatal error: all goroutines are asleep - deadlock!
 // and exit 2, with both goroutines alive and making progress.
 // GREEN (runtime after the fix): exit 0 and the OK line below.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "runtime.h"
 #include "goo_os.h"
 #include <stdatomic.h>

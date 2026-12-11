@@ -5,7 +5,12 @@
 # their tool (valgrind, clang, go, ...) was absent. A gate that tested nothing
 # then read as green. The rule is GOO_PROBE_NO_SKIP=1 turns every skip into a
 # FAIL (the convention at scripts/arc_reassign_probe.sh), and the verify*
-# targets export it. This probe proves the rule holds for each of the 15 gates.
+# targets export it. This probe proves the rule holds for each of the 2 gates in the table. The nine valgrind
+# probes and two self-tests that once skipped (arc-*-probe, arena-valgrind-probe,
+# ast-free-leak-probe, arc-uaf-selftest, ast-free-leak-selftest) and
+# archive-determinism-probe (tool: ar), arena-rss-probe (tool: time) and
+# arc-daemon-blocks-probe moved to Bazel, so tools/no_skip_bazel_probe.sh proves
+# the same rule for their targets.
 #
 # HOW. For each gate it runs the REAL make target with GOO_PROBE_NO_SKIP=1 and
 # a scrubbed PATH that holds symlinks to every tool the gates need EXCEPT the
@@ -40,21 +45,8 @@ BASE_TOOLS="sh bash env make which mkdir cat rm mktemp dirname basename grep egr
 
 # gate|tool removed|extra environment ("-" for none)|command
 # The command runs from the repository root.
-GATE_TABLE="arc-reassign-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-reassign-probe
-arc-map-key-local-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-map-key-local-probe
-arc-multi-assign-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-multi-assign-probe
-arc-uaf-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-uaf-probe
-arc-uaf-selftest|valgrind|-|make --no-print-directory -s arc-uaf-selftest
-arc-loop-carried-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-loop-carried-probe
-arc-concat-operand-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-concat-operand-probe
-arc-release-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arc-release-probe
-arena-valgrind-probe|valgrind|-|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arena-valgrind-probe
-ast-free-leak-probe|valgrind|-|make --no-print-directory -s ast-free-leak-probe
-ast-free-leak-selftest|valgrind|-|make --no-print-directory -s ast-free-leak-selftest
-obj-header-tsan|clang|-|make --no-print-directory -s obj-header-tsan
-stdlib-coverage-drift|go|-|make --no-print-directory -s stdlib-coverage-drift
-arena-rss-probe|time|GOO_TIME_BIN=/nonexistent/time|make --no-print-directory -s -o bin/goo -o lib/libgoo_runtime.a arena-rss-probe
-archive-determinism-probe|ar|-|make --no-print-directory -s -o lib/libgoo_runtime.a archive-determinism-probe"
+GATE_TABLE="obj-header-tsan|clang|-|make --no-print-directory -s obj-header-tsan
+stdlib-coverage-drift|go|-|make --no-print-directory -s stdlib-coverage-drift"
 
 # build_path DIR TOOL: fill DIR with symlinks to BASE_TOOLS, omitting TOOL.
 build_path() {
@@ -201,4 +193,4 @@ echo "=== $PROBE: each gate must FAIL when its tool is missing ==="
 run_table "$GATE_TABLE" "$ROOT"
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
-echo "$PROBE: PASS (all 15 gates fail when their tool is missing)"
+echo "$PROBE: PASS (all 2 gates fail when their tool is missing)"

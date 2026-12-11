@@ -45,7 +45,13 @@ set -u
 # under tests/probes/ -- one level too deep for the old dirname-based ROOT.
 # git rev-parse names the real toplevel under make and by hand; it fails in
 # the sandbox (no .git), where pwd is already the runfiles root.
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+# Under Bazel the runfiles root comes first: a test has no .git, and a git
+# call in a sandbox must never decide which tree is read.
+if [ -n "${TEST_SRCDIR:-}" ]; then
+    ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
+else
+    ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+fi
 SRC="$ROOT/src/runtime/runtime.c"
 
 fail() { echo "alloc-doors-probe: FAIL — $1"; exit 1; }

@@ -1,0 +1,11 @@
+--- a/scripts/comptime_value_reject_matrix.sh
++++ b/scripts/comptime_value_reject_matrix.sh
+@@ -175,7 +175,7 @@
+             grep -qE "${rest%%|*}" "$SW/msg.$name" || fail "sample of $name does not match its regex"
+         done
+     }
+-    run() { COMPILER="$SW/goo" CVRM_FIXTURES="${1:-}" "$0" >"$SW/out.log" 2>&1; }
++    run() { COMPILER="$SW/goo" CVRM_FIXTURES="${1:-}" "$0" >"$SW/out.log" 2>&1; true; }
+     expect_red() {  # expect_red WHAT NAME TEXT [FIXTURES]
+         if run "${4:-}"; then echo "$GATE: FAIL (stayed green after: $1)"; sed 's/^/        /' "$SW/out.log"; exit 1; fi
+         if ! grep -qF -- "$3" "$SW/out.log"; then

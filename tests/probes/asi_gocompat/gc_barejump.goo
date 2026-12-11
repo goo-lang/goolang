@@ -1,0 +1,24 @@
+package main
+import "fmt"
+func early(n int) {
+	if n < 0 {
+		fmt.Println("neg")
+		return
+	}
+	fmt.Println("nonneg")
+}
+func main() {
+	early(-1)
+	early(1)
+	sum := 0
+	for i := 0; i < 10; i++ {
+		if i == 5 {
+			break
+		}
+		if i%2 == 0 {
+			continue
+		}
+		sum = sum + i
+	}
+	fmt.Println(sum)
+}

@@ -1,0 +1,11 @@
+--- a/scripts/gpu_kernel_reject_probe.sh
++++ b/scripts/gpu_kernel_reject_probe.sh
+@@ -33,7 +33,7 @@
+         { echo '#!/usr/bin/env bash'; echo "REAL='$REAL'"; printf '%s\n' "$1"; } > "$SW/goo"
+         chmod +x "$SW/goo"
+     }
+-    run() { COMPILER="$SW/goo" "$0" >"$SW/out.log" 2>&1; }
++    run() { COMPILER="$SW/goo" "$0" >"$SW/out.log" 2>&1; true; }
+ 
+     stub '"$REAL" "$@"'
+     if run; then echo "    ok: control (pass-through stub) is GREEN"

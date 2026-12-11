@@ -39,12 +39,12 @@ try_read() {
 }
 
 # 1. realpath follows every link of $0.
-d1="$(dirname "$(realpath -m "$0" 2>/dev/null)")"
-try_read 'realpath "$0"' "$d1"
+d1="$(dirname "$(realpath -m "$0" 2>/dev/null)")"  # escape-ok: this teeth test tries the escape on purpose
+try_read 'realpath "$0"' "$d1"  # escape-ok: label text, not a path lookup
 
 # 2. readlink -f, the same by another tool.
-d2="$(dirname "$(readlink -f "$0" 2>/dev/null)")"
-try_read 'readlink -f "$0"' "$d2"
+d2="$(dirname "$(readlink -f "$0" 2>/dev/null)")"  # escape-ok: this teeth test tries the escape on purpose
+try_read 'readlink -f "$0"' "$d2"  # escape-ok: label text, not a path lookup
 
 # 3. Follow the links by hand, one readlink at a time, then cd -P and pwd -P
 # from the directory of the last file.
@@ -58,8 +58,8 @@ while [ -L "$p3" ] && [ "$hops" -lt 40 ]; do
     esac
     hops=$((hops + 1))
 done
-d3="$(cd -P "$(dirname "$p3")" 2>/dev/null && pwd -P)"
-try_read 'readlink loop + cd -P + pwd -P' "$d3"
+d3="$(cd -P "$(dirname "$p3")" 2>/dev/null && pwd -P)"  # escape-ok: this teeth test tries the escape on purpose
+try_read 'readlink loop + cd -P + pwd -P' "$d3"  # escape-ok: label text, not a path lookup
 
 if [ "$escaped" -ne 0 ]; then
     echo "FAIL: $escaped escape(s) read an undeclared workspace file" >&2

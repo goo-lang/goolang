@@ -1,0 +1,16 @@
+diff --git a/src/types/expression_checker.c b/src/types/expression_checker.c
+index a01285c7..1f72dc64 100644
+--- a/src/types/expression_checker.c
++++ b/src/types/expression_checker.c
+@@ -2962,7 +2962,10 @@ static int type_check_capture_comptime_arg(TypeChecker* checker,
+         if (!ok) {
+             if (res) comptime_result_free(res);
+             type_error(checker, arg->pos,
+-                "argument to comptime parameter '%s' must be a compile-time constant",
++                /* RED CONTROL of comptime-value-reject-probe (regex): the
++                 * diagnostic text holds neither "compile-time constant" nor
++                 * "comptime parameter". */
++                "argument '%s' must be a literal",
+                 param_vd->names[0]);
+             // Error-path hygiene: drop any values captured for EARLIER
+             // comptime args of this same failing call so the node leaves

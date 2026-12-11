@@ -1,0 +1,14 @@
+diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
+index 2b6692cb..e4656d40 100644
+--- a/src/codegen/codegen.c
++++ b/src/codegen/codegen.c
+@@ -2143,7 +2143,8 @@ int codegen_optimize(CodeGenerator* codegen, int level) {
+     // O0 is the byte-identical contract: skip entirely, no IR mutation,
+     // no target machine built. Every fixture compiled without -O must see
+     // exactly the same IR as before this function existed.
+-    if (level <= 0) return 1;
++    // CONTROL (opt-differs-probe): -O2 runs no pass at all.
++    if (level <= 0 || level == 2) return 1;
+ 
+     // LLVMRunPasses needs a target machine (TTI-aware passes, e.g.
+     // vectorization, consult it). codegen_emit_executable builds one

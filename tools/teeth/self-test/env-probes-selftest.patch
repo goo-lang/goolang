@@ -1,0 +1,11 @@
+--- a/scripts/env_probes.sh
++++ b/scripts/env_probes.sh
+@@ -179,7 +179,7 @@
+     }
+     prog() { printf '#!/bin/sh\n%s\n' "$1"; }   # the text of a stub program
+     # run GATE [PATH]: the script under test, with the stub as its compiler.
+-    run() { ENV_PROBES_TIMEOUT=1 ENV_PROBES_KILL_AFTER=1 COMPILER="$SW/goo" "$0" "$@" >"$SW/out.log" 2>&1; }
++    run() { ENV_PROBES_TIMEOUT=1 ENV_PROBES_KILL_AFTER=1 COMPILER="$SW/goo" "$0" "$@" >"$SW/out.log" 2>&1; true; }
+     green() {  # green WHAT GATE [PATH]
+         what="$1"; shift
+         if run "$@"; then echo "    ok: $what is GREEN"

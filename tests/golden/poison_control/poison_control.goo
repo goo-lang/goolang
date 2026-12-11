@@ -1,0 +1,14 @@
+// Positive control for //examples:test_golden_poison. The poison suite sets
+// GOO_ARC_POISON=1 on the run test of each fixture. This program prints what
+// the program sees, so a suite that lost the variable turns red here instead
+// of passing 575 cases that prove nothing.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	fmt.Println(os.Getenv("GOO_ARC_POISON"))
+}

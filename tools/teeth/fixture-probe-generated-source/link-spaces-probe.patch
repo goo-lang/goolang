@@ -1,0 +1,17 @@
+diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
+index 2b6692cb..c56a1445 100644
+--- a/src/codegen/codegen.c
++++ b/src/codegen/codegen.c
+@@ -2030,7 +2030,11 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
+         argv[argn++] = codegen->link_flags[i];
+     }
+     argv[argn++] = "-o";
+-    argv[argn++] = (char*)filename;
++    // CONTROL (link-spaces-probe): cut the output path at its first space.
++    static char cut_name[4096];
++    snprintf(cut_name, sizeof cut_name, "%s", filename);
++    { char* sp = strchr(cut_name, ' '); if (sp) *sp = 0; }
++    argv[argn++] = cut_name;
+     argv[argn++] = object_filename;
+     argv[argn++] = (char*)goo_runtime_archive_path();
+ 

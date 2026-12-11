@@ -10,7 +10,9 @@
 // with main blocked on not_empty (undetectable: the main-blocked-with-
 // blocked-goroutines detector gap). Fixed by broadcasting not_full.
 // Expected GREEN post-fix; a timeout here is the lost-wakeup regressing.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "runtime.h"
 #include <stdio.h>
 

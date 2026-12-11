@@ -1,0 +1,10 @@
+diff --git a/examples/baseline_probe.expected.txt b/examples/baseline_probe.expected.txt
+index 86d6c5b1..12d1870b 100644
+--- a/examples/baseline_probe.expected.txt
++++ b/examples/baseline_probe.expected.txt
+@@ -1,4 +1,4 @@
+-PASS: var decls
++XASS: var decls
+ PASS: arithmetic
+ PASS: comparison
+ PASS: if/else/nested

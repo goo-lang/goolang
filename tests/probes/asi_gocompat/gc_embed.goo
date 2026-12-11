@@ -1,0 +1,13 @@
+package main
+import "fmt"
+type Base struct {
+	id int
+}
+type Derived struct {
+	Base
+	name string
+}
+func main() {
+	d := Derived{Base: Base{id: 7}, name: "d"}
+	fmt.Println(d.id, d.name)
+}

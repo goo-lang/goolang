@@ -133,3 +133,25 @@ goo_cc_test(
         "//tests/unit:goo_check",
     ],
 )
+
+# variable_new() must define every field even when the allocator returns a
+# dirty block (the owner_pkg SEGV in comptime_instantiate, 2026-12-11). Not in
+# //:verify_core: the sanitizer jobs, which run //..., are where a missed field
+# shows up, and the test dirties the heap itself for the plain build.
+# --wrap=malloc rewrites only references that the static link resolves, so
+# linkstatic is what puts types.c's malloc calls through the 0xbe wrapper.
+goo_cc_test(
+    name = "variable_new_test",
+    size = "small",
+    srcs = ["variable_new_test.c"],
+    linkopts = ["-Wl,--wrap=malloc"],
+    linkstatic = True,
+    deps = [
+        "//include:types_h",
+        # frontend calls into the lexer (goo_lexer_error_count) without
+        # depending on it: the package cycle named at the top of this file.
+        "//src/parser",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+    ],
+)

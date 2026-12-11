@@ -1,0 +1,21 @@
+diff --git a/src/codegen/composite_codegen.c b/src/codegen/composite_codegen.c
+index d063139e..93399690 100644
+--- a/src/codegen/composite_codegen.c
++++ b/src/codegen/composite_codegen.c
+@@ -44,6 +44,16 @@ void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
+     if (iw < 64)      idx64 = LLVMBuildSExt(codegen->builder, index, i64, "bc_idx");
+     else if (iw > 64) idx64 = LLVMBuildTrunc(codegen->builder, index, i64, "bc_idx");
+ 
++    /* RED CONTROL of lanes-kernel-ir-pin: every bounds check also calls the
++     * opaque, unconditional goo_bounds_check that arc-17 removed. The inline
++     * compare below stays, so the program still builds. */
++    LLVMTypeRef red_params[2] = { i64, i64 };
++    LLVMTypeRef red_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), red_params, 2, 0);
++    LLVMValueRef red_fn = LLVMGetNamedFunction(codegen->module, "goo_bounds_check");
++    if (!red_fn) red_fn = LLVMAddFunction(codegen->module, "goo_bounds_check", red_ty);
++    LLVMValueRef red_args[2] = { idx64, length };
++    LLVMBuildCall2(codegen->builder, red_ty, red_fn, red_args, 2, "");
++
+     LLVMValueRef cond = LLVMBuildICmp(codegen->builder, LLVMIntUGE, idx64, length, "bc_cond");
+ 
+     LLVMValueRef cur_fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));

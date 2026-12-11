@@ -39,6 +39,7 @@ fixedbugs/bug099.go
 fixedbugs/bug101.go
 fixedbugs/bug114.go
 fixedbugs/bug116.go
+fixedbugs/bug128.go
 fixedbugs/bug141.go
 fixedbugs/bug142.go
 fixedbugs/bug1515.go
@@ -80,6 +81,7 @@ fixedbugs/bug440_32.go
 fixedbugs/bug440_64.go
 fixedbugs/bug450.go
 fixedbugs/bug453.go
+fixedbugs/bug454.go
 fixedbugs/bug494.go
 fixedbugs/bug497.go
 fixedbugs/bug498.go
@@ -153,6 +155,7 @@ fixedbugs/issue64565.go
 fixedbugs/issue64715.go
 fixedbugs/issue66066b.go
 fixedbugs/issue66261.go
+fixedbugs/issue67255.go
 fixedbugs/issue68809.go
 fixedbugs/issue6902.go
 fixedbugs/issue70481.go
@@ -165,6 +168,7 @@ fixedbugs/issue77613.go
 fixedbugs/issue78303_1.go
 fixedbugs/issue78303_2.go
 fixedbugs/issue7863.go
+fixedbugs/issue78892.go
 fixedbugs/issue79182.go
 fixedbugs/issue79886.go
 fixedbugs/issue7995.go
@@ -190,6 +194,7 @@ intcvt.go
 mapclear.go
 printbig.go
 stack.go
+turing.go
 typeswitch.go
 utf.go
 varinit.go

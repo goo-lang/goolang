@@ -1,0 +1,12 @@
+diff --git a/scripts/exit_code_probe.sh b/scripts/exit_code_probe.sh
+index 3087e34f..17d6115e 100755
+--- a/scripts/exit_code_probe.sh
++++ b/scripts/exit_code_probe.sh
+@@ -40,6 +40,7 @@ check_exit stmts_no_return     'package main
+ func main() {
+     x := 7
+     y := x + 1
++    panic("boom")
+ }
+ ' 0
+ 

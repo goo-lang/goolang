@@ -59,7 +59,7 @@ case "${COMPILER:-}" in
     *) COMPILER="$PWD/$COMPILER" ;;
 esac
 
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$PWD"; else ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT="$PWD"; fi
 [ -n "$ROOT" ] || ROOT="$PWD"
 cd "$ROOT" || exit 2
 
@@ -68,10 +68,11 @@ cd "$ROOT" || exit 2
 # behaves exactly as it did.
 COMPILER="${COMPILER:-$ROOT/bin/goo}"
 SRC="examples/arc_multi_assign_probe.goo"
-WORK="${ARC_MULTIASSIGN_WORKDIR:-build}"
+WORK="${ARC_MULTIASSIGN_WORKDIR:-${TEST_TMPDIR:-build}}"
 fail=0
 
-[ -x "$COMPILER" ] || { echo "arc-multi-assign-probe: FAIL (no bin/goo)"; exit 1; }
+# shellcheck source=scripts/prebuilt_fixture.sh
+. "$ROOT/scripts/prebuilt_fixture.sh" || exit 2
 [ -f "$SRC" ] || { echo "arc-multi-assign-probe: FAIL (no $SRC)"; exit 1; }
 mkdir -p "$WORK"
 
@@ -89,10 +90,10 @@ fi
 
 echo "=== arc-multi-assign-probe: a, b = x, y must free what the slots held ==="
 
-GOO_ARC_RELEASE=0 "$COMPILER" -O2 -o "$WORK/arc_ma_off" "$SRC" > "$WORK/arc_ma_off.cerr" 2>&1 \
-    || { echo "  FAIL (compile, release off)"; cat "$WORK/arc_ma_off.cerr"; exit 1; }
-"$COMPILER" -O2 -o "$WORK/arc_ma_on" "$SRC" > "$WORK/arc_ma_on.cerr" 2>&1 \
-    || { echo "  FAIL (compile, release on)"; cat "$WORK/arc_ma_on.cerr"; exit 1; }
+get_fixture_bin ma_off "$WORK/arc_ma_off" "$SRC" off -O2 || exit 1
+MA_OFF="$FIXTURE_BIN"
+get_fixture_bin ma_on "$WORK/arc_ma_on" "$SRC" on -O2 || exit 1
+MA_ON="$FIXTURE_BIN"
 
 # Blocks still held at exit.
 #
@@ -133,8 +134,8 @@ real_errors() {
         || true
 }
 
-out_off=$("$WORK/arc_ma_off")
-out_on=$("$WORK/arc_ma_on")
+out_off=$("$MA_OFF")
+out_on=$("$MA_ON")
 
 # CORRECTNESS FIRST, and it outranks every byte below. A release in the wrong
 # place makes `swapped` print the wrong string or read freed memory, and no
@@ -148,8 +149,8 @@ else
     echo "  output identical off/on: $(echo "$out_on" | tr '\n' ' ')"
 fi
 
-valgrind --leak-check=full "$WORK/arc_ma_off" > /dev/null 2> "$WORK/arc_ma_off.vg"
-valgrind --leak-check=full "$WORK/arc_ma_on"  > /dev/null 2> "$WORK/arc_ma_on.vg"
+valgrind --leak-check=full "$MA_OFF" > /dev/null 2> "$WORK/arc_ma_off.vg"
+valgrind --leak-check=full "$MA_ON"  > /dev/null 2> "$WORK/arc_ma_on.vg"
 
 off_blocks=$(lost_blocks "$WORK/arc_ma_off.vg")
 on_blocks=$(lost_blocks "$WORK/arc_ma_on.vg")

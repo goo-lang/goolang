@@ -1,0 +1,7 @@
+diff --git a/examples/chan_uint_probe.expected.txt b/examples/chan_uint_probe.expected.txt
+index 08839f6b..17d096d3 100644
+--- a/examples/chan_uint_probe.expected.txt
++++ b/examples/chan_uint_probe.expected.txt
+@@ -1 +1 @@
+-200
++X00

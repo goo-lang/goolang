@@ -213,9 +213,9 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %type <node> func_signature func_params func_param func_result
 %type <node> statement_list stmt_seq statement final_stmt block simple_stmt
 %type <node> if_stmt for_stmt return_stmt break_stmt continue_stmt goto_stmt fallthrough_stmt
-%type <node> go_stmt select_stmt defer_stmt select_case_list select_case
-%type <node> switch_stmt case_clause_list case_clause case_body
-%type <node> type_case_list type_case_clause type_list
+%type <node> go_stmt select_stmt defer_stmt select_case_list select_case_list_opt select_case
+%type <node> switch_stmt case_clause_list case_clause_list_opt case_clause case_body
+%type <node> type_case_list type_case_list_opt type_case_clause type_list
 %type <guard> type_switch_guard
 %type <node> unsafe_stmt asm_stmt parallel_for_stmt arena_stmt
 %type <node> parallel_reduce_expr barrier_call atomic_expr thread_local_decl
@@ -1635,8 +1635,26 @@ defer_stmt:
     }
     ;
 
+// Go accepts an empty body: `switch x {}`, `switch {}`, `select {}`. The
+// _opt wrappers keep the non-empty list rules untouched, so the empty case
+// is decided by RBRACE vs CASE/DEFAULT with one token of lookahead.
+case_clause_list_opt:
+    /* empty */ { $$ = NULL; }
+    | case_clause_list { $$ = $1; }
+    ;
+
+type_case_list_opt:
+    /* empty */ { $$ = NULL; }
+    | type_case_list { $$ = $1; }
+    ;
+
+select_case_list_opt:
+    /* empty */ { $$ = NULL; }
+    | select_case_list { $$ = $1; }
+    ;
+
 select_stmt:
-    SELECT LBRACE select_case_list RBRACE {
+    SELECT LBRACE select_case_list_opt RBRACE {
         SelectStmtNode* select_node = ast_select_stmt_new(get_current_position());
         select_node->cases = $3;
         $$ = (ASTNode*)select_node;
@@ -1644,7 +1662,7 @@ select_stmt:
     /* SELECT pushes a SELECT_COND frame; the bridge emits LBRACE_BODY for
        the immediately-following `{`. Both forms accepted so a bridge bug
        doesn't break select parsing. */
-    | SELECT LBRACE_BODY select_case_list RBRACE {
+    | SELECT LBRACE_BODY select_case_list_opt RBRACE {
         SelectStmtNode* select_node = ast_select_stmt_new(get_current_position());
         select_node->cases = $3;
         $$ = (ASTNode*)select_node;
@@ -1720,20 +1738,20 @@ switch_stmt:
     /* SWITCH pushes a cond frame in the lexer bridge, so the `{` arrives as
        LBRACE_BODY. The plain-LBRACE form is accepted as a fallback so a
        bridge edge case can't break switch parsing (mirrors select_stmt). */
-    SWITCH expression LBRACE_BODY case_clause_list RBRACE {
+    SWITCH expression LBRACE_BODY case_clause_list_opt RBRACE {
         $$ = (ASTNode*)ast_switch_stmt_new($2, $4, get_current_position());
     }
-    | SWITCH expression LBRACE case_clause_list RBRACE {
+    | SWITCH expression LBRACE case_clause_list_opt RBRACE {
         $$ = (ASTNode*)ast_switch_stmt_new($2, $4, get_current_position());
     }
     /* Tagless switch `switch { case cond: ... }` (switch-true): synthesize a
        `true` tag so the existing icmp-eq lowering matches the first case whose
        boolean condition is true. Pervasive in the stdlib (e.g. utf8.RuneLen). */
-    | SWITCH LBRACE_BODY case_clause_list RBRACE {
+    | SWITCH LBRACE_BODY case_clause_list_opt RBRACE {
         ASTNode* t = (ASTNode*)ast_literal_new(TOKEN_TRUE, "true", get_current_position());
         $$ = (ASTNode*)ast_switch_stmt_new(t, $3, get_current_position());
     }
-    | SWITCH LBRACE case_clause_list RBRACE {
+    | SWITCH LBRACE case_clause_list_opt RBRACE {
         ASTNode* t = (ASTNode*)ast_literal_new(TOKEN_TRUE, "true", get_current_position());
         $$ = (ASTNode*)ast_switch_stmt_new(t, $3, get_current_position());
     }
@@ -1754,11 +1772,11 @@ switch_stmt:
        from this state. See docs/superpowers/specs/2026-07-04-type-
        assertions-design.md "Grammar (risk center)" and the goo-grammar
        skill's tripwire discipline. */
-    | SWITCH type_switch_guard LBRACE_BODY type_case_list RBRACE {
+    | SWITCH type_switch_guard LBRACE_BODY type_case_list_opt RBRACE {
         TypeSwitchNode* tsw = ast_type_switch_new($2.bind_name, $2.expr, $4, get_current_position());
         $$ = (ASTNode*)tsw;
     }
-    | SWITCH type_switch_guard LBRACE type_case_list RBRACE {
+    | SWITCH type_switch_guard LBRACE type_case_list_opt RBRACE {
         TypeSwitchNode* tsw = ast_type_switch_new($2.bind_name, $2.expr, $4, get_current_position());
         $$ = (ASTNode*)tsw;
     }
@@ -1768,14 +1786,14 @@ switch_stmt:
     // and FOR's C-style init clause: the init var's scope is naturally
     // bounded to the wrapper block (out of scope after the switch, matching
     // Go), with zero AST/codegen changes to SwitchStmtNode.
-    | SWITCH simple_stmt SEMICOLON expression LBRACE_BODY case_clause_list RBRACE {
+    | SWITCH simple_stmt SEMICOLON expression LBRACE_BODY case_clause_list_opt RBRACE {
         ASTNode* switch_node = (ASTNode*)ast_switch_stmt_new($4, $6, get_current_position());
         BlockStmtNode* wrapper = ast_block_stmt_new(get_current_position());
         wrapper->statements = $2;
         ast_add_child($2, switch_node);
         $$ = (ASTNode*)wrapper;
     }
-    | SWITCH simple_stmt SEMICOLON expression LBRACE case_clause_list RBRACE {
+    | SWITCH simple_stmt SEMICOLON expression LBRACE case_clause_list_opt RBRACE {
         ASTNode* switch_node = (ASTNode*)ast_switch_stmt_new($4, $6, get_current_position());
         BlockStmtNode* wrapper = ast_block_stmt_new(get_current_position());
         wrapper->statements = $2;
@@ -1794,7 +1812,7 @@ switch_stmt:
     // immediately after SEMICOLON already decides between this arm and the
     // expression-tag arms above with one token of lookahead — the same
     // disjointness the bare tagged/tagless pair already relies on.
-    | SWITCH simple_stmt SEMICOLON LBRACE_BODY case_clause_list RBRACE {
+    | SWITCH simple_stmt SEMICOLON LBRACE_BODY case_clause_list_opt RBRACE {
         ASTNode* t = (ASTNode*)ast_literal_new(TOKEN_TRUE, "true", get_current_position());
         ASTNode* switch_node = (ASTNode*)ast_switch_stmt_new(t, $5, get_current_position());
         BlockStmtNode* wrapper = ast_block_stmt_new(get_current_position());
@@ -1802,7 +1820,7 @@ switch_stmt:
         ast_add_child($2, switch_node);
         $$ = (ASTNode*)wrapper;
     }
-    | SWITCH simple_stmt SEMICOLON LBRACE case_clause_list RBRACE {
+    | SWITCH simple_stmt SEMICOLON LBRACE case_clause_list_opt RBRACE {
         ASTNode* t = (ASTNode*)ast_literal_new(TOKEN_TRUE, "true", get_current_position());
         ASTNode* switch_node = (ASTNode*)ast_switch_stmt_new(t, $5, get_current_position());
         BlockStmtNode* wrapper = ast_block_stmt_new(get_current_position());
@@ -1816,14 +1834,14 @@ switch_stmt:
     // `identifier SHORT_ASSIGN primary_expr DOT LPAREN TYPE RPAREN` already
     // parses at base without init (Task 3, type-assertions branch), so this
     // mirrors the same init-wrapper desugar onto it.
-    | SWITCH simple_stmt SEMICOLON type_switch_guard LBRACE_BODY type_case_list RBRACE {
+    | SWITCH simple_stmt SEMICOLON type_switch_guard LBRACE_BODY type_case_list_opt RBRACE {
         ASTNode* switch_node = (ASTNode*)ast_type_switch_new($4.bind_name, $4.expr, $6, get_current_position());
         BlockStmtNode* wrapper = ast_block_stmt_new(get_current_position());
         wrapper->statements = $2;
         ast_add_child($2, switch_node);
         $$ = (ASTNode*)wrapper;
     }
-    | SWITCH simple_stmt SEMICOLON type_switch_guard LBRACE type_case_list RBRACE {
+    | SWITCH simple_stmt SEMICOLON type_switch_guard LBRACE type_case_list_opt RBRACE {
         ASTNode* switch_node = (ASTNode*)ast_type_switch_new($4.bind_name, $4.expr, $6, get_current_position());
         BlockStmtNode* wrapper = ast_block_stmt_new(get_current_position());
         wrapper->statements = $2;

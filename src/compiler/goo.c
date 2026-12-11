@@ -36,12 +36,13 @@ static const Position kNoPos = {0};
 #include "test_discovery.h"
 #include "qir_ownership.h"
 
-// Compiler version. The build can stamp a real one with
-// -DGOO_VERSION='"x.y.z"' (see the Makefile's GOO_VERSION), which is how a
-// release carries its tag. The literal below is the developer-build fallback
-// and MUST stay, so an ordinary `make` needs no version plumbing.
+// Compiler version. Every build passes -DGOO_VERSION="x.y.z", and the value
+// has ONE source: src/compiler/version.bzl, which both the Makefile and Bazel
+// read. There is no fallback literal on purpose. A fallback is a second copy
+// of the version that can drift, and a build that forgot the define would
+// print it without complaint.
 #ifndef GOO_VERSION
-#define GOO_VERSION "0.1.0"
+#error "GOO_VERSION is not defined: build through make or bazel (src/compiler/version.bzl)"
 #endif
 
 // P5.3: invocation surface. LEGACY is the original `goo [options] <file>`
@@ -159,6 +160,13 @@ int main(int argc, char* argv[]) {
     if (success && options->run_after_compile && !options->emit_llvm_ir) {
         exit_code = run_program(options->output_file, options->run_args,
                                 options->run_arg_count, options->verbose);
+    }
+
+    // A refused or failed --emit-qasm3 run must not leave the -o file of an
+    // earlier run: it would pass for this run's circuit.
+    if (!success && options->emit_qasm3 && !options->delete_output_after_run &&
+        options->output_file != NULL) {
+        unlink(options->output_file);
     }
 
     // P5.3: `goo run` compiles to a mkstemp temp binary; remove it even on

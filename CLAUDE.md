@@ -72,37 +72,246 @@ only if a probe in `make verify-core` passes on it
 
 ## Build System
 
-This project uses a Makefile for building:
+`make` is the entry point, and Bazel is the build of record (spec D5,
+docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
 
-- `make lexer` - Build the main compiler
-- `make test` - `test-cli` CLI discipline suite (25 cases). The in-process
+- `make lexer` - Build the main compiler. It is a WRAPPER over Bazel:
+  `tools/bazel_lexer.sh` runs `tools/bazel_local.sh build
+  //src/compiler:goo //src/runtime:goo_runtime_archive` (`--config=local`:
+  the host fingerprint and the shared disk cache), then copies each output to
+  `bin/goo` and `lib/libgoo_runtime.a` only when `cmp -s` reports a
+  difference, so a second `make lexer` keeps both mtimes. Every gate that
+  uses `bin/goo` therefore tests the Bazel binary. Gated by `flip-probe`.
+- **Bazel, through bazelisk, is REQUIRED** for `make lexer`, `make test` and
+  `make verify-core`, on every machine, CI and the git hooks included. Without
+  `bazel` on PATH, `make lexer` fails with one line:
+  `bazel_local: bazel not found; install bazelisk`.
+- **The toolchain is downloaded and pinned (plan step 12a).** Bazel compiles
+  and links with clang and lld from LLVM 23.1.5 (`toolchains_llvm` 1.13.0,
+  the archive pinned by sha256 in `MODULE.bazel` and registered there), and
+  `bin/goo` links the LLVM C API of the SAME download
+  (`//third_party/llvm:llvm_c` selects `@llvm_hermetic`, whose 67 static
+  archives come from the downloaded `llvm-config --link-static --libs` over
+  `third_party/llvm/components.txt`). The default build never runs the host
+  `llvm-config`.
+- **The sysroot is downloaded and pinned (plan step 12b).** Compiles and links
+  read no host header or library. `@llvm_sysroot`
+  (`third_party/llvm/sysroot.bzl`) extracts 13 Ubuntu 24.04 (noble) `.deb`
+  files from `https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/` (14 MiB,
+  81 MB extracted): glibc 2.39, the gcc 13 C++ headers and `libstdc++.a`,
+  zlib, zstd. Each file is pinned by sha256 in
+  `third_party/llvm/sysroot_lock.bzl`, which only `tools/sysroot_lock.py`
+  writes. **The signature check:** before that tool writes a pin, `gpgv`
+  verifies each suite's `InRelease` (noble, noble-updates, noble-security)
+  against the committed `third_party/llvm/ubuntu-archive-keyring.gpg`
+  (the Ubuntu archive keys 790B C727 7767 219C 42C8 6F93 3B4F E6AC C0B2 1F32
+  and F6EC B376 2474 EDA9 D21B 7022 8719 20D1 991B C93C, equal to
+  https://wiki.ubuntu.com/SecurityTeam/FAQ), and each `Packages.xz` must match
+  the signed sha256. A missing `gpgv` is an error, never a skip.
+  `bazel test //tools:sysroot_lock_selftest` checks the check (good fixture,
+  hash mismatch, bad signature, no gpgv). To move the pin: `python3 -I
+  tools/sysroot_lock.py fetch TS DIR`, then `lock TS KEYRING DIR`. libstdc++,
+  libgcc, zlib and zstd are linked STATICALLY (linkopts of
+  `@llvm_hermetic//:llvm_c`); libc, libm and the loader stay dynamic.
+  `bin/goo` is 66 MB, NEEDS only libm, libc and ld-linux, and
+  **requires glibc 2.38 or later at run time**.
+  `--config=host_cc` does not use the sysroot. The Make legacy build and the
+  C-fixture probes still use the host gcc and its libraries.
+- **The first fetch is 2 GB.** `LLVM-23.1.5-Linux-X64.tar.xz` is
+  2,014,093,084 bytes and extracts to about 12 GB in Bazel's shared
+  repository contents cache (`~/.cache/bazel/_bazel_$USER/cache/repos`), one
+  copy for each machine. CI keeps it with setup-bazel `repository-cache: true`.
+- `--config=host_cc` is the ONE opt-out, for comparison runs only: the host
+  gcc toolchain and the host `llvm-config` (`@llvm_host`, which reads
+  `GOO_LLVM_CONFIG` or PATH), with its own output directory
+  (`bazel-out/k8-dbg-host_cc`). `BAZEL_CC=host make lexer` selects it.
+- **`CC` does not reach Bazel.** `CC` is the compiler of the Make rules
+  (`lexer-legacy`, `debug`, the coverage build, the unit tests). When a person
+  sets `CC` for make, `tools/bazel_local.sh` adds no flag and prints one note
+  line. Under `BAZEL_CC=host`, `CC=gcc-14` becomes
+  `--repo_env=CC=/usr/bin/gcc-14` (a closed map: `gcc`, `gcc-14`, `clang`;
+  any other `CC` is an error that names it). Other Make variables that reach
+  Bazel: `WERROR=` becomes `--config=nowerror`. `GOO_VERSION=x` becomes
+  `--//src/compiler:version=x`. `NOCACHE=1` adds `--nocache_test_results`.
+  CCACHE is not used by Bazel.
+- **Remove a worktree's Bazel output base with the worktree.** Each
+  worktree has its own output base under `~/.cache/bazel` (several GB, and a
+  server that holds memory). Run `bazel clean --expunge` in the worktree
+  BEFORE `git worktree remove`, because the command needs the worktree to find
+  its base. Then run `bazel shutdown` if the server still runs. A worktree
+  removed first leaves the base behind, and Bazel never collects it.
+  `tools/cache_hit_proof.sh` shows that two worktrees share test results
+  through the disk cache: it runs the whole suite in two scratch worktrees and
+  requires every test in the second run to be a cache hit. It is run by hand
+  and in CI, and it is not a `verify-core` gate.
+- **The Make rules use the same LLVM.** The Makefile's default `LLVM_CONFIG`
+  is `build/hermetic/llvm-config`, a link to the downloaded `llvm-config`
+  that `tools/hermetic_llvm_config.sh` makes (with `build/hermetic/clang`)
+  when the link is missing or reports a version that is not `MODULE.bazel`'s
+  `llvm_version`. `make LLVM_CONFIG=<path>` keeps another LLVM for a
+  comparison run; the podman build and the CodeQL job pass their own.
+- The C-fixture probes under Bazel (`needs_cc` in `tools/goo_probe.bzl`)
+  compile with the HOST gcc of `--test_env=CC_PROBE` (`.bazelrc`:
+  `/usr/bin/gcc`; CI: `/usr/bin/gcc-14`), as the Makefile does.
+- The version has ONE source: `src/compiler/version.bzl`. The Makefile reads
+  it, Bazel takes it as the default of `//src/compiler:version`, and
+  `src/compiler/goo.c` has no fallback literal. `make GOO_VERSION=0.2.0 lexer`
+  stamps 0.2.0.
+- `make lexer-legacy` - the previous Make compile rules. It writes
+  `build/legacy/bin/goo` and `build/legacy/lib/libgoo_runtime.a`
+  (`$(LEGACY_DIR)`, which follows BUILDDIR), NEVER `bin/` or `lib/`. It stays
+  until the gate-family migration ends. The gates that build their own
+  compiler on purpose use it, and each one says that it measures A build, not
+  THE build: `warning-count-probe`, `make debug` (for
+  `scripts/assert_corpus.sh`), the podman build of `repro-build-probe`,
+  `tools/gen_compile_commands.sh` (so the analyser lanes), `tools/flag_parity.sh`
+  and `tools/compiler_differential.sh`. The audit of every script that calls
+  `make` is docs/superpowers/plans/2026-11-27-make-callers-audit.md. It is
+  also the rollback path. For a legacy build that matches the shipped one in
+  the compiler too, use `make CC=build/hermetic/clang
+  BUILDDIR=build/diffclang lexer-legacy` (a build directory with no gcc
+  objects: Make does not rebuild an object when only CC changes), then
+  `MAKE_GOO=build/diffclang/legacy/bin/goo tools/compiler_differential.sh`.
+  The differential needs it: with gcc, 5 of 543 fixtures differ in
+  instruction order.
+- `tools/flag_parity.sh` (`flag-parity-probe`) compares within one compiler
+  family: the legacy Make rules against `--config=host_cc` (gcc and gcc), then
+  host_cc against the default clang toolchain (one build system, the flags
+  each toolchain adds by itself in `tools/flag-parity-toolchain-allow.txt`).
+- `make debug` - a GOO_DEBUG compiler in `build/debug/legacy/bin/goo`; it
+  does not touch `bin/goo`.
+- `make test` - `test-cli`, the CLI discipline suite (`tests/cli/cli_test.sh`). The in-process
   `bin/test_runner` unit suite was REMOVED on 2026-08-17: its 77 tests all
   exercised frameworks that never linked into `bin/goo` (constraint inference,
   concept generics, HKT, concept declaration), and it never invoked the
   compiler. `make test-reference` and `make test-flow` went the same way. The
   real unit suites (param/block/local escape, release decision, obj header,
-  arena routing, AST free-leak) are standalone targets, all in `verify-core`.
+  arena routing, diagnostic, JSON writer, default thread count, far transport,
+  goostd resolver, sim scheduler, sim entry) are Bazel `cc_test` targets, all in
+  `//:verify_core` (`bazel test //:verify_core`), and their Make recipes are
+  gone. The AST free-leak probe is a Bazel target too.
 - `make clean` - Clean build artifacts
 - `WERROR` - CFLAGS carries `-Werror` through `WERROR ?= -Werror`, so a C
-  warning stops the build. CFLAGS also carries `-Wpedantic`. CI and
+  warning stops the build. `make WERROR=` drops it in both builds: the
+  legacy rules lose `-Werror` from CFLAGS, and `make lexer` passes
+  `--config=nowerror` to Bazel. CFLAGS also carries `-Wpedantic`. CI and
   `verify-core` use the default. A different compiler version may warn where
-  CI's does not (a newer gcc adds warnings; clang 18, the CI clang, is older
-  and warns more, for example `-Wnewline-eof`): build with `make WERROR=` to
-  drop the flag. Three gates build with `WERROR=` inside them because they
+  CI's does not (a newer gcc adds warnings; a clang warns where gcc does not,
+  for example `-Wnewline-eof`): build with `make WERROR=` to drop the flag. Three gates build with `WERROR=` inside them because they
   count or tolerate warnings: `warning-count-probe`, the mutation-teeth
   scripts (`release_decision_teeth.sh`, `escape_teeth.sh`,
   `escape_arm_coverage.sh`) and the gcc analyser lane
   (`analyzer_lanes_probe.sh`). `FUZZ_CFLAGS` is its own flag set and does not
   use CFLAGS, so it has no `-Werror`.
-- `make test-golden` / `make test-golden-o2` - Golden fixture suites (-O0/-O2).
-  Parallel since P5.8: `GOLDEN_JOBS=<n>` overrides the default of nproc.
+- The golden fixture suites run on Bazel, on the compile/run split
+  (`tools/goo_fixture.bzl`): `bazel test //examples:test_golden` (-O0),
+  `//examples:test_golden_o2` (-O2), `//examples:test_golden_poison` (-O0 with
+  `GOO_ARC_POISON=1`) and `//tests/golden/reject:test_golden_reject`. There is
+  one test for each fixture (`//examples:golden__<stem>`), and Bazel runs them
+  in parallel, so there is no `GOLDEN_JOBS`. The `make test-golden*` recipes
+  are gone. `scripts/run_golden.sh` stays as a local runner for any compiler
+  (`COMPILER=`, `GOLDEN_JOBS=<n>`), and the `golden-selftest` gate runs its
+  `--self-test`. A fixture that fails
+  under a sanitizer carries the `nosan` tag with a reason in `examples/BUILD`
+  or `tests/golden/reject/BUILD`.
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
-  ccomp-free gate; safe for pre-push on a machine that has the required tools.
+  ccomp-free gate; safe for pre-push on a Linux machine that has the required
+  tools and allows unprivileged user namespaces (the hermetic sandbox).
+  It has two halves, run in order. `verify-core-bazel` runs
+  `tools/bazel_local.sh test //:verify_core`, the Bazel suite. Then
+  `verify-core-make` runs `VERIFY_MAKE_DEPS`, the gates that stay in Make
+  (the three mutation harnesses first, `-j3`, then the rest in sequence). A
+  gate is in the Bazel half when its row in `tools/families.tsv` has both a
+  `bazel_target` and a `red_control`. Every other gate is in the Make half.
+  `verify-core-split-probe` proves that each gate is in exactly one half.
+  `NOCACHE=1 make verify-core` adds `--nocache_test_results` to the Bazel half,
+  for an uncached comparison run. A second run with no change executes 0 Bazel
+  tests, because every result is cached.
+  **Measured defaults (plan Task 12, 2026-12-10, numbers in the spec section
+  "Measured result").** `verify-core-bazel` passes `--config=hermetic`, so a
+  test sees only what its target declares. On a host that blocks unprivileged
+  user namespaces (Ubuntu 24.04 AppArmor) `linux-sandbox` cannot start and the
+  run FAILS rather than falling back: allow them with `sudo sysctl -w
+  kernel.apparmor_restrict_unprivileged_userns=0` (CI does this in each job
+  that runs the target). `common:local` in `.bazelrc` sets
+  `--experimental_disk_cache_gc_max_size=1G`
+  (two measured output sets of 390,789,471 bytes, rounded up). A bare
+  `bazel test` and a `bazel_local.sh` call that names no `--config=hermetic`
+  still use the default sandbox.
+  **Weekly local comparison (spec 8).** Nightly CI compares cached and uncached
+  verdicts (`.github/workflows/nightly.yml`, jobs `verdict-cached` and
+  `verdict-uncached`), but CI cannot see the state of this workstation, so run
+  the comparison by hand once a week. Run these commands from the repository
+  root, in one sitting:
+  `tools/bazel_local.sh test //:verify_core --build_event_json_file=/tmp/cached.json`
+  then
+  `BAZEL_STARTUP=--output_base=/tmp/uncached-ob tools/bazel_local.sh test //:verify_core --disk_cache= --noremote_accept_cached --nocache_test_results --build_event_json_file=/tmp/uncached.json`
+  then `python3 -I tools/verdict_compare.py /tmp/cached.json /tmp/uncached.json`.
+  Exit 0 means that every verdict agrees and the uncached file has no cache
+  hit. Exit 1 names each differing label, or the cache hit. Exit 2 means that a
+  file gave no verdict. After the second command, run
+  `bazel --output_base=/tmp/uncached-ob shutdown`, then
+  `chmod -R u+w /tmp/uncached-ob && rm -rf /tmp/uncached-ob`. The first run on
+  2026-12-10 took 204 s uncached. **Stop the weekly run when the host
+  fingerprint (`tools/host_fingerprint.sh`) has survived two system updates
+  with no difference.**
   A missing tool FAILS the gate: `verify`, `verify-core` and `verify-nightly`
   export `GOO_PROBE_NO_SKIP=1`, which turns every would-be SKIPPED into a FAIL
   (`no-skip-probe` proves it for the 15 gates that once skipped). Required
-  tools: valgrind, clang, go, cmake, bison, python3, llvm-config, cppcheck,
-  clang-tidy.
+  tools: valgrind, clang, go, cmake, bison, python3, cppcheck, clang-tidy.
+  The `llvm-config` is the downloaded one (no host LLVM is needed).
+- **The allowlist rule.** A gate stays in Make only with a written reason in
+  `tools/parity-allowlist.txt` (an entry with no reason is a hard error).
+  `./tools/parity.sh` exits 0 only when every Make gate has a Bazel target of
+  the same name or an allowlist entry. The reasons today are, for example, a
+  nested `bazel` or `make` (`flip-probe`, `flag-parity-probe`,
+  `no-skip-probe`), podman, CompCert, and a sanitizer build.
+- **Add a gate as a Bazel target.** (1) Write the target in
+  `tests/probes/BUILD` with the macro of its family: `goo_probe`,
+  `goo_expect_probe` or `goo_reject_probe` for a fixture probe
+  (`tools/goo_probe.bzl`), `goo_script_probe` for a whole shell script (same
+  file), `goo_valgrind_probe` for a valgrind gate (`tools/goo_valgrind.bzl`),
+  `goo_fixture` for a golden fixture (`tools/goo_fixture.bzl`). The target
+  name is the gate name with underscores. (2) Write a control patch in
+  `tools/teeth/<family>/<gate>.patch`. It breaks the code under test, and the
+  target must turn red under it. A script that takes `apply <gate>` and
+  `revert <gate>` also works. (3) Fill the row of the gate in
+  `tools/families.tsv`: gate, family, `bazel_target`, `red_control`.
+  (4) Add the target to the `tests` of `test_suite(name = "verify_core")` in
+  the root `BUILD`. (5) Run `./tools/family_parity.sh '<family>' --bazel-only`.
+  It needs the target green, then red under the control, then the other
+  targets of the family green under it. (6) Delete the Make recipe, remove
+  the gate from `VERIFY_ALL_DEPS` and from `tools/parity-gates.txt`, and
+  regenerate the census: `LC_ALL=C ./tools/probe_census.sh >
+  tests/probes/census.txt`. `tools/parity_test.sh` and
+  `tests/probes/census_current.sh` fail on a stale list.
+  `./tools/check_control_patches.sh` checks that every patch still applies.
+- A new `VERIFY_ALL_DEPS` gate needs a line added to `tools/parity-gates.txt`
+  (sorted under `LC_ALL=C`, one gate name per line). `tools/parity_test.sh`
+  names each gate that differs. The list replaced a count file, which merged
+  "cleanly" to a wrong number when two branches each added a gate.
+- The valgrind family has no Make recipes (deleted 2026-12-02). Run one gate
+  with `tools/bazel_local.sh test //tests/probes:arc_release_probe` (the same
+  form for `arc_concat_operand_probe`, `arc_loop_carried_probe`,
+  `arc_map_key_local_probe`, `arc_multi_assign_probe`, `arc_reassign_probe`,
+  `arc_uaf_probe`, `arena_valgrind_probe`, `arena_free_probe` and
+  `ast_free_leak_probe`). Each compiles its fixtures in build actions and runs
+  valgrind in the test. A missing valgrind FAILS the test. Each
+  `<gate>_selftest` target holds the self-test of its script, so a gate run
+  carries none.
+- The script-probe family has no Make recipes for 13 gates (deleted
+  2026-12-08): `archive-determinism-probe`, `dead-package-code-probe`,
+  `diag-format-probe`, `exit-code-probe`, `fixture-determinism-probe`,
+  `goo-check-probe`, `goo-test-probe`, `goo-testcase-probe`,
+  `lexer-keyword-probe`, `link-flags-probe`, `nil-deref-probe`,
+  `release-package-probe` and `string-literal-header-probe`. Run one with
+  `tools/bazel_local.sh test //tests/probes:<name with underscores>`. A gate
+  with a self-test half has a `_selftest` target, and the gate name is a
+  `test_suite`. `flip-probe` and `flag-parity-probe` (nested bazel) and
+  `podman-image-probe` and `repro-build-probe` (podman) stay in Make, and each
+  has an entry in `tools/parity-allowlist.txt`. The Bazel probe
+  `tools/no_skip_bazel_probe.sh` proves that `archive_determinism_probe` fails
+  when `ar` is missing.
 - `make verify-nightly` - `verify` minus the CompCert pilot: `verify-core` plus
   the podman reproducible-build gates. Run daily by `.github/workflows/nightly.yml`.
 - `make verify` - `verify-core` plus the CompCert bootstrap pilot
@@ -138,7 +347,7 @@ diffs two producers of the dump over the same fixtures — the gate every
 later front-end swap is measured by — and is itself gated by
 `frontend-diff-selftest` until a second producer exists. The type
 checker's diagnostic strings live in `catalogue/diagnostics.tsv`, kept
-equal to the source by `diagnostics-drift-probe`, because the Haskell
+equal to the source by `//tests/probes:diagnostics_drift_probe`, because the Haskell
 front end matches reject fixtures on verbatim stderr text.
 
 ## `goo test`
@@ -181,9 +390,9 @@ synthesizes an entry point, runs the result, and exits on its verdict.
   run, and they can see unexported identifiers that Go would hide. Do not rely
   on the isolation `package foo_test` gives in Go.
 
-Gated by `goo-test-probe` (`scripts/goo_test_probe.sh`, two packages — one
-all-passing, one failing) in `make verify-core`, and by the `pkg_testing`
-conformance row.
+Gated by `//tests/probes:goo_test_probe` (`scripts/goo_test_probe.sh`, two
+packages — one all-passing, one failing) in `//:verify_core`, and by the
+`pkg_testing` conformance row.
 
 ## Diagnostic format
 
@@ -200,11 +409,11 @@ A `  help: ` line is optional, and it holds a PASTE-READY fix or it is absent.
 The text comes from the user's own call text. Where no correct fix exists (a
 chained call, a package-level statement) the compiler prints no help.
 
-Gated by `diag-format-probe` (`scripts/diag_format_probe.sh`) in `verify-core`.
-It checks the header grammar and the exact snippet and caret of the fixtures
+Gated by `//tests/probes:diag_format_probe` (`scripts/diag_format_probe.sh`) in
+`//:verify_core`. It checks the header grammar and the exact snippet and caret of the fixtures
 in `tests/diag_format/format/`, and it builds each
 `help/NAME.fixed.goo` to prove the help compiles. `diag-format-selftest`
-feeds it mutated stderr and bad help fixtures. The gate fails on zero
+(`//tests/probes:diag_format_selftest`) feeds it mutated stderr and bad help fixtures. The gate fails on zero
 fixtures.
 
 ## Stdlib model
@@ -267,7 +476,7 @@ THE 2026-08-02 CONTROL ABOVE IS STALE. Its 88,003 blocks are not what main
 measures today: the fresh build of 939f2ffa and the checkout binary agree
 on 102,003, so the binary is not the cause. The 6,000 blocks between main and
 this branch with release OFF are the replaced arrays, which only the ARC
-release frees now. `arc-daemon-blocks-probe` gates the ARC-on block count
+release frees now. `//tests/probes:arc_daemon_blocks_probe` gates the ARC-on block count
 (budget 4,043, the measured 4,003 + 1%).
 
 **Quote bytes, or re-measure all builds together.** A control drifted 5.6%

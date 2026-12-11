@@ -1,0 +1,13 @@
+diff --git a/goostd/lanes/lanes.go b/goostd/lanes/lanes.go
+index 3010b6db..fd9c99e9 100644
+--- a/goostd/lanes/lanes.go
++++ b/goostd/lanes/lanes.go
+@@ -447,7 +447,7 @@ func (l *Lane) allReduce(local float64, useMax bool) float64 {
+ 		// (never pre-combined — see the Lane field block's comment),
+ 		// then wait for the global result and distribute it locally.
+ 		for i := 0; i < l.count; i++ {
+-			v := <-l.partials[i]
++			v := <-l.partials[l.count-1-i]
+ 			far.SendF64(l.collSock, v)
+ 		}
+ 		acc := farRecvMust(l.collSock)

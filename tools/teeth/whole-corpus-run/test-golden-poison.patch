@@ -1,0 +1,27 @@
+diff --git a/examples/ctl_golden_env.expected.txt b/examples/ctl_golden_env.expected.txt
+new file mode 100644
+index 00000000..8b137891
+--- /dev/null
++++ b/examples/ctl_golden_env.expected.txt
+@@ -0,0 +1 @@
++
+diff --git a/examples/ctl_golden_env.goo b/examples/ctl_golden_env.goo
+new file mode 100644
+index 00000000..dc992fa9
+--- /dev/null
++++ b/examples/ctl_golden_env.goo
+@@ -0,0 +1,14 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++// RED CONTROL of test-golden-poison (tools/gen_golden_suite_teeth.sh). The
++// expected output is the line of a run WITHOUT the variable. The poison run
++// sets it, so this fixture is red there if and only if the variable reaches
++// the binary.
++func main() {
++	fmt.Println(os.Getenv("GOO_ARC_POISON"))
++}

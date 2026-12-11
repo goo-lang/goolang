@@ -1,0 +1,17 @@
+diff --git a/goostd/lanes/lanes.go b/goostd/lanes/lanes.go
+index 3010b6db..6f1e12f5 100644
+--- a/goostd/lanes/lanes.go
++++ b/goostd/lanes/lanes.go
+@@ -577,7 +577,11 @@ func StencilStep(ctx *Lane, comptime radius int, coeffs []float64) {
+ 			ctx.sendR <- own[w-1-k]
+ 		}
+ 		if !ctx.edgeL {
+-			ctx.sendL <- own[k]
++			if ctx.isFar && k == 1 {
++				ctx.sendL <- own[0]
++			} else {
++				ctx.sendL <- own[k]
++			}
+ 		}
+ 		if ctx.edgeL {
+ 			hl[k] = ctx.boundary

@@ -1,0 +1,17 @@
+diff --git a/src/types/type_checker.c b/src/types/type_checker.c
+index 2bc91765..5e512732 100644
+--- a/src/types/type_checker.c
++++ b/src/types/type_checker.c
+@@ -6445,9 +6445,10 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
+             if (!key_ok) {
+                 if (key_type->kind == TYPE_STRUCT && struct_reject_why &&
+                     strcmp(struct_reject_why, "noncomparable") == 0) {
++                    /* RED CONTROL of struct-map-key-reject-probe (regex): the text holds
++                     * neither "not comparable" nor "invalid map key type". */
+                     type_error(checker, type_node->pos,
+-                               "invalid map key type: struct has a non-comparable field "
+-                               "(slice/map/func/interface fields are never comparable)");
++                               "bad key: struct has a field of a kind that cannot be hashed");
+                     return NULL;
+                 }
+                 // Two-reason diagnostic: some rejected kinds are comparable

@@ -1,0 +1,10 @@
+diff --git a/examples/strindex_probe.expected.txt b/examples/strindex_probe.expected.txt
+index e7c8a6e1..c4493303 100644
+--- a/examples/strindex_probe.expected.txt
++++ b/examples/strindex_probe.expected.txt
+@@ -1,4 +1,4 @@
+-65
++X5
+ 66
+ 67
+ 66

@@ -1,0 +1,17 @@
+diff --git a/src/lexer/lexer.c b/src/lexer/lexer.c
+index 5cbaf653..dd5a9bb2 100644
+--- a/src/lexer/lexer.c
++++ b/src/lexer/lexer.c
+@@ -812,7 +812,11 @@ Token* lexer_next_token(Lexer* lexer) {
+                     const char* why = rune_err ? rune_err
+                                     : lexer->literal_error ? lexer->literal_error
+                                     : "invalid character literal";
+-                    token = token_new(TOKEN_ERROR, why, strlen(why), current_pos);
++                    /* RED CONTROL of charlit-reject-probe: a malformed char
++                     * literal is no longer an error. The lexer silently gives
++                     * the program the integer 0. */
++                    (void)why;
++                    token = token_new(TOKEN_INT, "0", 1, current_pos);
+                 }
+                 if (char_literal) free(char_literal);
+             }

@@ -25,11 +25,6 @@
 # headers, so the derived value is 1. tools/compiler_differential.sh proves it:
 # the two compilers emit identical IR for 543 fixtures.
 -DLLVM_AVAILABLE=1 include/codegen.h derives the same value from __has_include
-# Only src/compiler/goo.c reads GOO_VERSION. It carries an #ifndef fallback to
-# "0.1.0", the same value Make passes, and src/compiler/BUILD says why Bazel
-# does not set it. If the Makefile default of GOO_VERSION changes, the two
-# builds report different versions and this entry hides it: change both.
--DGOO_VERSION="0.1.0" goo.c has the same default (#ifndef fallback); see src/compiler/BUILD
 # Make compiles these three files and links bin/goo in one gcc command, so the
 # link flag -pthread lands in their compile set. Bazel passes it at link time
 # (src/runtime/BUILD linkopts). On glibc it adds only -D_REENTRANT, which

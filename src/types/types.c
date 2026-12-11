@@ -1063,7 +1063,10 @@ struct Package* type_receiver_owner_package(const Type* type) {
 // Variable management
 
 Variable* variable_new(const char* name, Type* type, Position pos) {
-    Variable* var = xmalloc(sizeof(Variable));
+    // Zeroed, so a field nobody lists below still starts NULL/0. The list
+    // missed owner_pkg for five months: comptime_instantiate read a garbage
+    // package pointer and crashed under ASan (tests/unit/types/variable_new_test.c).
+    Variable* var = xcalloc(1, sizeof(Variable));
     if (!var) return NULL;
 
     var->name = str_dup(name);
@@ -1083,6 +1086,8 @@ Variable* variable_new(const char* name, Type* type, Position pos) {
     var->is_captured = 0;   // Closures Task 2: set by type_checker_record_capture
     var->is_loop_var = 0;   // Closures Task 2: set by type_check_for_stmt's loop-binding sites
     var->has_const_int_value = 0;  // fix/const-array-length: set by type_check_const_decl
+    var->has_const_float_value = 0;
+    var->const_float_value = 0.0;
     var->const_int_value = 0;
     var->const_int_sign = GOO_CONST_SIGN_UNKNOWN;
     var->is_generic = 0;       // Function generics Task 4: set by declare_function_signature

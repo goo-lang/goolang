@@ -1,0 +1,16 @@
+diff --git a/src/runtime/concurrency.c b/src/runtime/concurrency.c
+index bcd246fd..02e4215a 100644
+--- a/src/runtime/concurrency.c
++++ b/src/runtime/concurrency.c
+@@ -290,6 +290,11 @@ void goo_scheduler_wait(void) {
+     if (!g_scheduler) {
+         return;  // No goroutines were ever started.
+     }
++    // CONTROL: the 100th wait of the process returns before the goroutines finish.
++    static int control_waits;
++    if (++control_waits == 100) {
++        return;
++    }
+ 
+     // THE DEADLOCK DETECTOR. `blocked_goroutines` is the size of a SET, and a
+     // goroutine leaves that set at the instant its waker decides to wake it

@@ -1,0 +1,9 @@
+package main
+func Id[T any](x T) T { return x }
+func f(comptime n int, s int) int {
+    var a [n]int
+    a[0] = s
+    b := Id(a)
+    return b[0]
+}
+func main() { _ = f(4, 5) }

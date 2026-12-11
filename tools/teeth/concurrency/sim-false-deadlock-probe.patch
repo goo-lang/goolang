@@ -1,0 +1,13 @@
+diff --git a/src/runtime/concurrency.c b/src/runtime/concurrency.c
+index bcd246fd..b9e5cd8f 100644
+--- a/src/runtime/concurrency.c
++++ b/src/runtime/concurrency.c
+@@ -545,7 +545,7 @@ void goo_sched_block_begin(goo_goroutine_t** waiters) {
+ // the truth, never higher, and (blocked_goroutines == num_goroutines) cannot
+ // hold: that waiter is itself live and uncounted. The window can only PREVENT
+ // an abort. The other order gives back the defect at a smaller scale.
+-void goo_sched_wake_waiters(goo_goroutine_t** waiters) {
++void goo_sched_wake_waiters(goo_goroutine_t** waiters) { (void)waiters; return;
+     if (!g_scheduler || !waiters) {
+         return;
+     }

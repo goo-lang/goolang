@@ -4,7 +4,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 goo_cc_library(
     name = "package",
     srcs = ["import_resolver.c"],
-    visibility = ["//src/types:__pkg__"],
+    visibility = [
+        "//src/types:__pkg__",
+        "//tests/package:__pkg__",
+    ],
     deps = [
         "//include:import_resolver_h",
     ],
