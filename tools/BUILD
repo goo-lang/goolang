@@ -223,3 +223,13 @@ sh_test(
     ],
     tags = ["nosan"],
 )
+
+# Every tools/**/*.sh, for //tests/probes:fixed_tmp_lint, which scans them for a
+# literal /tmp path. The lint scans what its data holds, so a script missing
+# here would be skipped without notice. tools/analysis is its own package, so
+# a glob here cannot reach it: //tools/analysis:shell_scripts holds those.
+filegroup(
+    name = "shell_scripts",
+    srcs = glob(["*.sh", "llvm/*.sh", "teeth/**/*.sh", "testdata/**/*.sh"]),
+    visibility = ["//tests/probes:__pkg__"],
+)
