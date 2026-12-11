@@ -98,7 +98,7 @@ if [ "${1:-}" != "--self-test" ]; then
 fi
 
 # --- self-test: each fault in a temporary copy ------------------------------
-# The copy holds exactly what the metric reads. Each fault must (1) change the
+# The copy holds what the metric reads (src/types whole). Each fault must (1) change the
 # copy, which it proves before it runs the gate, and (2) be refused with its
 # OWN tag, so a gate that fails for another reason is not accepted as RED.
 TMP="$(mktemp -d)"
@@ -111,8 +111,11 @@ fresh_copy() {
 	mkdir -p "$d/scripts" "$d/src/types" "$d/tests"
 	cp "$ROOT"/scripts/stdlib-coverage.py "$ROOT"/scripts/check_stdlib_coverage.sh \
 		"$ROOT"/scripts/goostd_pkg_dirs.sh "$d/scripts/"
-	cp "$ROOT"/src/types/shim_signatures.c "$ROOT"/src/types/type_checker.c \
-		"$ROOT"/src/types/expression_checker.c "$d/src/types/"
+	# All of src/types, not the files check_stdlib_coverage.sh reads today: a
+	# second list here went stale when that script began to read
+	# expression_helpers.c (0f1e9e61), and every fault then failed with
+	# "source file moved" instead of its own tag. The directory is 1.4 MB.
+	cp "$ROOT"/src/types/*.c "$ROOT"/src/types/*.h "$d/src/types/"
 	# -L: under Bazel the data arrives as symlinks into the source tree, and a
 	# copy of a symlink would send each fault through it into the real files.
 	cp -RL "$ROOT/examples" "$ROOT/goostd" "$d/"
