@@ -92,6 +92,36 @@ static void scan_push_name(const char*** arr, size_t* len, size_t* cap, const ch
     (*arr)[(*len)++] = name;
 }
 
+// The local whose storage `&operand` points into, or NULL for none.
+//
+// `&x` is x's own slot. `&xs[i]` (and `&xs[i].f`, `&xs[i][j]`) points into
+// xs's array, which is xs's to free: a write through it puts a value in a slot
+// no element site records, and a self-append that outgrows the array frees
+// memory the pointer still names. Both are condition 8's case, so the root
+// counts as address-taken. A chain with no index (`&s.f`) keeps its old
+// answer, none: this change is about arrays.
+static const char* addr_root_name(ASTNode* operand) {
+    bool through_index = false;
+    ASTNode* n = operand;
+    while (n) {
+        if (n->type == AST_IDENTIFIER) {
+            if (n == operand || through_index) {
+                return ((IdentifierNode*)n)->name;
+            }
+            return NULL;
+        }
+        if (n->type == AST_INDEX_EXPR) {
+            through_index = true;
+            n = ((IndexExprNode*)n)->expr;
+        } else if (n->type == AST_SELECTOR_EXPR) {
+            n = ((SelectorExprNode*)n)->expr;
+        } else {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
 static void scan_declare(FreshScan* s, const char* name) {
     if (!name || strcmp(name, "_") == 0) { return; }
     scan_push_name(&s->scope, &s->scope_len, &s->scope_cap, name);
@@ -166,9 +196,11 @@ static void scan_expr(FreshScan* s, ASTNode* e) {
         }
         case AST_UNARY_EXPR: {
             UnaryExprNode* u = (UnaryExprNode*)e;
-            if (u->operator == TOKEN_BIT_AND && u->operand && u->operand->type == AST_IDENTIFIER) {
-                scan_push_name(&s->addr_taken, &s->addr_count, &s->addr_cap,
-                               ((IdentifierNode*)u->operand)->name);
+            if (u->operator == TOKEN_BIT_AND) {
+                const char* name = addr_root_name(u->operand);
+                if (name) {
+                    scan_push_name(&s->addr_taken, &s->addr_count, &s->addr_cap, name);
+                }
             }
             scan_expr(s, u->operand);
             return;

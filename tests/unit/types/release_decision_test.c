@@ -1546,6 +1546,36 @@ static TestRow rows[] = {
         "}\n",
         "Keep", { { "t", RELEASE_OK } }, 1
     },
+    {
+        // THE ADDRESS OF AN ELEMENT IS AN ADDRESS INTO THE LOCAL. q writes the
+        // caller's s into p's slot 0, where no element site records it, and the
+        // exit walk of p's elements would free it (CLAUDE.md, open class 2).
+        100, "q := &p[0]; *q = PARAMETER -> p ALIASED (a named holder of its address)",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := &p[0]\n"
+        "    *q = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // NO NAMED HOLDER, so condition 8's own reason. set writes the caller's
+        // s into p's slot 0 through the element address; nothing in f binds
+        // that address, so only &p[0] counting as an address of p refuses it.
+        101, "set(&p[0], PARAMETER) -> p ADDR_TAKEN",
+        "package main\n"
+        "func set(q *string, v string) {\n"
+        "    *q = v\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    set(&p[0], s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
 };
 
 // =============================================================================
