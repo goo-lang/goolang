@@ -1,0 +1,41 @@
+package main
+
+import "fmt"
+
+// A method PROMOTED through an embedded field binds &o.Inner. No summary
+// describes it, so o must be promoted.
+
+type Inner struct {
+	v int
+}
+
+var G *Inner
+
+func (in *Inner) reg() { G = in }
+
+type Outer struct {
+	Inner
+	w int
+}
+
+func mk() {
+	o := Outer{Inner{46}, 1}
+	f := o.reg
+	f()
+}
+
+func fill() int {
+	var a [64]int
+	s := 0
+	for i := 0; i < 64; i++ {
+		a[i] = 0x5555
+		s += a[i]
+	}
+	return s
+}
+
+func main() {
+	mk()
+	fill()
+	fmt.Println(G.v)
+}

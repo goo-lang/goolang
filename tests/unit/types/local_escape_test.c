@@ -1074,6 +1074,59 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "y", true, 0, false } }, 1
     },
+    {
+        // A METHOD VALUE through a pointer binds the pointee, and calling it
+        // through a local (`f()`) is never examined (row 29's identifier
+        // callee). The value itself must mark its base as a direct call
+        // `p.reg()` would, or t's stack slot dangles once reg stores it.
+        62, "p := &t; f := p.reg; f() with reg storing its receiver -> t escapes",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "func (t *T) reg() {\n"
+        "    G = t\n"
+        "}\n"
+        "func f() {\n"
+        "    t := T{v: 1}\n"
+        "    p := &t\n"
+        "    g := p.reg\n"
+        "    g()\n"
+        "}\n",
+        "f", { { "t", true, ESCAPE_REASON_CALLEE_VALUE, true } }, 1
+    },
+    {
+        // The same with no named pointer: (&t).reg.
+        63, "g := (&t).reg; g() -> t escapes",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "func (t *T) reg() {\n"
+        "    G = t\n"
+        "}\n"
+        "func f() {\n"
+        "    t := T{v: 1}\n"
+        "    g := (&t).reg\n"
+        "    g()\n"
+        "}\n",
+        "f", { { "t", true, ESCAPE_REASON_CALLEE_VALUE, true } }, 1
+    },
+    {
+        // CONTROL: a pointer's method CALL already marked its base; the new
+        // arm must not change a call's verdict or add a reason to it.
+        64, "p := &t; p.reg() -> t escapes, CALLEE_VALUE only",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "func (t *T) reg() {\n"
+        "    G = t\n"
+        "}\n"
+        "func f() {\n"
+        "    t := T{v: 1}\n"
+        "    p := &t\n"
+        "    p.reg()\n"
+        "}\n",
+        "f", { { "t", true, ESCAPE_REASON_CALLEE_VALUE, true } }, 1
+    },
 };
 
 

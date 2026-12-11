@@ -121,12 +121,17 @@ static bool escape_method_keeps_receiver(const Type* recv, const char* sel) {
 // VALUE: Go takes `&x` with no `&` in the source, so the explicit-`&` walk
 // cannot see it. C1: `t.reg()` with `func (t *T) reg() { G = t }` dangled.
 //
-// A method VALUE (`f := t.reg`, not called here) is recorded as a plain root,
-// exactly like `&t`: local_escape gives `t.reg` the taint of `t`, so the
-// verdict follows wherever `f` goes. A CALL is decided by param_escape, not
-// by local_escape: local_escape marks every receiver CALLEE_VALUE without
-// evidence, and promoting on that would leak almost every local with a
-// method call.
+// A method VALUE (`f := t.reg`, not called here) is a root two ways. Like
+// `&t`, local_escape gives `t.reg` the taint of `t`, so the verdict follows
+// wherever `f` goes. And like a CALL, the method runs whenever `f()` does,
+// with `&t` as its receiver -- but local_escape never marks a call through
+// a local (`f()`, an identifier callee, row 29), so a method that keeps its
+// receiver is invisible there: `f := t.reg; f()` with `G = t` dangled.
+// So the value is forced exactly when the call would be: param_escape says
+// the method keeps or returns its receiver, or has no answer.
+// A CALL is decided by param_escape, not by local_escape: local_escape marks
+// every receiver CALLEE_VALUE without evidence, and promoting on that would
+// leak almost every local with a method call.
 static void escape_note_receiver(SelectorExprNode* sel, bool called) {
     const char* root = escape_root_local(sel->expr);
     if (!root || !g_escape.checker) { return; }
@@ -137,14 +142,15 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called) {
     }
     if (!recv) {
         // A package-qualified call (`fmt.Println`) has no local root type.
-        // Anything else without a type is unknown, so fail closed.
-        escape_add(root, called);
+        // Anything else without a type is unknown, so fail closed -- a method
+        // value as much as a call, since it runs the same method later.
+        escape_add(root, true);
         return;
     }
     if (recv->kind == TYPE_POINTER || recv->kind == TYPE_INTERFACE ||
         recv->kind == TYPE_PACKAGE) return;
     if (recv->kind == TYPE_PARAM) {
-        escape_add(root, called);
+        escape_add(root, true);
         return;
     }
     const char* tn = type_receiver_name(recv);
@@ -158,8 +164,9 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called) {
         if (mv->type->data.function.param_count == 0U) { return; }
         const Type* rp = mv->type->data.function.param_types[0];
         if (!rp || rp->kind != TYPE_POINTER) { return; }  // a value receiver copies
-        if (!called) { escape_add(root, false); return; }
-        if (escape_method_keeps_receiver(recv, sel->selector)) { escape_add(root, true); }
+        const bool keeps = escape_method_keeps_receiver(recv, sel->selector);
+        if (!called) { escape_add(root, keeps); return; }
+        if (keeps) { escape_add(root, true); }
         return;
     }
     // Not a direct method. A method promoted through an embedded field may
@@ -169,11 +176,13 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called) {
     // (a type parameter bound to a struct) has no mutable handle here, so fail
     // closed: promote, which leaks and never dangles.
     if (recv != ast_recv) {
-        escape_add(root, called);
+        escape_add(root, true);
         return;
     }
     EmbedResult er = embedding_resolve(g_escape.checker, ast_recv, sel->selector);
-    if (er.kind == EMBED_METHOD && !er.via_interface) { escape_add(root, called); }
+    // No summary describes a promoted method, so a call AND a method value
+    // both fail closed: the value runs the same method whenever it is called.
+    if (er.kind == EMBED_METHOD && !er.via_interface) { escape_add(root, true); }
 }
 
 // Recursively visit a node and its `next`-chained siblings, recording any `&`

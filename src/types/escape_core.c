@@ -821,8 +821,28 @@ static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
         // A selector's BASE is a place too: `y.keep()` on a named int with a
         // pointer receiver passes &y (row 61). The scalar rule still applies
         // to the selector's own value, through escape_expr_taint's wrapper.
-        case AST_SELECTOR_EXPR:
-            return expr_taint_untyped(ctx, ((SelectorExprNode*)expr)->expr);
+        case AST_SELECTOR_EXPR: {
+            SelectorExprNode* sel = (SelectorExprNode*)expr;
+            // The parser never builds a selector without a base; the guard
+            // below is what still holds in a GOO_ASSERT_OFF build.
+            GOO_ASSERT(sel->expr != NULL);
+            TaintSet t = expr_taint_untyped(ctx, sel->expr);
+            // A FUNCTION-valued selector on a POINTER is a method value that
+            // binds the pointee (`g := p.reg`, `g := (&t).reg`), and the call
+            // that runs it later is through a local (`g()`), which call_taint
+            // never examines (row 29). Mark the base here, as call_taint marks
+            // the callee of `p.reg()`: rows 62-63, where t's stack slot
+            // dangled once reg stored its receiver. A func-typed FIELD read
+            // through a pointer is marked too, which only over-approximates.
+            // A value base needs nothing here: codegen's pre-pass decides it
+            // from param_escape (function_codegen.c, escape_note_receiver).
+            const Type* vt = expr->node_type;
+            const Type* bt = sel->expr ? sel->expr->node_type : NULL;
+            if (vt && vt->kind == TYPE_FUNCTION && bt && bt->kind == TYPE_POINTER) {
+                escape_mark(ctx, &t, ESCAPE_REASON_CALLEE_VALUE);
+            }
+            return t;
+        }
         case AST_CALL_EXPR: {
             CallExprNode* call = (CallExprNode*)expr;
             {
