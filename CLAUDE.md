@@ -564,11 +564,20 @@ length while the block count holds. The figures in this section are for a progra
   closure capture reads RELEASE_NO_ADDR_TAKEN. An IMPLICIT address is not
   seen (see the next bullet). Cost on the 641-program census: RELEASE_OK 366
   -> 360, all six value-struct literals whose slot codegen never released.
-- **ONE KNOWN OPEN USE-AFTER-FREE CLASS, on main as of 2026-12-11.** A
-  pointer-receiver METHOD VALUE takes `&s` implicitly, which condition 8
-  does not see: `s := S{1, 2}; m := s.set; m(v); return len(s)`, with
-  `func (s *S) set(o S) { *s = o }`, frees the caller's v at exit. No gate
-  catches it today.
+- **A method value counts as an address of its receiver (condition 8).**
+  A pointer-receiver METHOD VALUE takes `&s` implicitly: `s := L{...};
+  m := s.set; m(v); return len(s)`, with `func (l *L) set(o L) { *l = o }`,
+  freed the caller's v at exit until fix/arc-method-value
+  (tests/arc_uaf/method_value_set.goo, red under valgrind on main). The
+  freshness scan now marks the root local of every selector used as a value
+  whose type is a function (or is unknown): `m := s.set` reads
+  RELEASE_NO_ALIASED, `apply(s.set, v)` RELEASE_NO_ADDR_TAKEN. A direct
+  call `s.set(v)` is not a method value and keeps its verdict. WHAT IT
+  COSTS: value-receiver method values and a pointer local's method value
+  are refused too, because telling them apart needs a method lookup.
+  Measured 2026-12-12 on the census corpus: 3 locals, RELEASE_OK 401 -> 398,
+  all in examples/method_value_probe.goo (`pc`, `c2`, `c3`), and no other
+  verdict changes. No use-after-free class is known open as of this fix.
 - **A slice owns its elements only if nothing else can write its array.**
   The exit walk of a slice's elements (`owns_elems`) frees every slot, so a
   value any other path put there is freed with it. Until fix/arc-elem-store
