@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+// xs owns its literal's elements, both fresh concatenations. The index store
+// puts the CALLER's v into slot 0, so the exit walk of xs's elements must not
+// run: it would free v, and main reads v again below.
+func f(a string, v string) int {
+	xs := []string{a + "1", a + "2"}
+	xs[0] = v
+	return len(xs)
+}
+
+func main() {
+	v := "caller" + "-owned"
+	n := f("p", v)
+	fmt.Println(n, v)
+	fmt.Println(f("q", v), v)
+}

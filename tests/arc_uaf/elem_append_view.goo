@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+// xs[:1] has length 1 and capacity 2, so this append writes the CALLER's v
+// into xs's slot 1 in place. The exit walk of xs's elements must not run: it
+// would free v, and main reads v again below.
+func f(a string, v string) int {
+	xs := []string{a + "1", a + "2"}
+	ys := append(xs[:1], v)
+	return len(xs) + len(ys)
+}
+
+func main() {
+	v := "caller" + "-owned"
+	n := f("p", v)
+	fmt.Println(n, v)
+	fmt.Println(f("q", v), v)
+}

@@ -1,0 +1,22 @@
+package main
+
+import "fmt"
+
+// ys shares xs's array, and q points into it, so `*q = v` puts the CALLER's
+// v in xs's slot 0 through an address condition 8 charges to ys, not xs. The
+// exit walk of xs's elements must not run: it would free v, and main reads v
+// again below. Found by review of fix/arc-elem-store.
+func f(a string, v string) int {
+	xs := []string{a + "1", a + "2"}
+	ys := xs[:]
+	q := &ys[0]
+	*q = v
+	return len(xs)
+}
+
+func main() {
+	v := "caller" + "-owned"
+	n := f("p", v)
+	fmt.Println(n, v)
+	fmt.Println(f("q", v), v)
+}

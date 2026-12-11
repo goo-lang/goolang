@@ -77,6 +77,8 @@ typedef struct {
     size_t        binding_count, binding_cap;
     const char**  addr_taken;   // every name that `&name` or a closure reaches
     size_t        addr_count, addr_cap;
+    ASTNode**     calls;        // every call expression, at any depth
+    size_t        call_count, call_cap;
     FreshReturn*  returns;
     size_t        return_count, return_cap;
     bool          bare_return;  // a bare `return` in a function with results
@@ -90,6 +92,36 @@ static void scan_push_name(const char*** arr, size_t* len, size_t* cap, const ch
         *arr = xrealloc(grown, *cap * sizeof(**arr));
     }
     (*arr)[(*len)++] = name;
+}
+
+// The local whose storage `&operand` points into, or NULL for none.
+//
+// `&x` is x's own slot. `&xs[i]` (and `&xs[i].f`, `&xs[i][j]`) points into
+// xs's array, which is xs's to free: a write through it puts a value in a slot
+// no element site records, and a self-append that outgrows the array frees
+// memory the pointer still names. Both are condition 8's case, so the root
+// counts as address-taken. A chain with no index (`&s.f`) keeps its old
+// answer, none: this change is about arrays.
+static const char* addr_root_name(ASTNode* operand) {
+    bool through_index = false;
+    ASTNode* n = operand;
+    while (n) {
+        if (n->type == AST_IDENTIFIER) {
+            if (n == operand || through_index) {
+                return ((IdentifierNode*)n)->name;
+            }
+            return NULL;
+        }
+        if (n->type == AST_INDEX_EXPR) {
+            through_index = true;
+            n = ((IndexExprNode*)n)->expr;
+        } else if (n->type == AST_SELECTOR_EXPR) {
+            n = ((SelectorExprNode*)n)->expr;
+        } else {
+            return NULL;
+        }
+    }
+    return NULL;
 }
 
 static void scan_declare(FreshScan* s, const char* name) {
@@ -166,9 +198,11 @@ static void scan_expr(FreshScan* s, ASTNode* e) {
         }
         case AST_UNARY_EXPR: {
             UnaryExprNode* u = (UnaryExprNode*)e;
-            if (u->operator == TOKEN_BIT_AND && u->operand && u->operand->type == AST_IDENTIFIER) {
-                scan_push_name(&s->addr_taken, &s->addr_count, &s->addr_cap,
-                               ((IdentifierNode*)u->operand)->name);
+            if (u->operator == TOKEN_BIT_AND) {
+                const char* name = addr_root_name(u->operand);
+                if (name) {
+                    scan_push_name(&s->addr_taken, &s->addr_count, &s->addr_cap, name);
+                }
             }
             scan_expr(s, u->operand);
             return;
@@ -200,6 +234,11 @@ static void scan_expr(FreshScan* s, ASTNode* e) {
             return;
         case AST_CALL_EXPR: {
             CallExprNode* call = (CallExprNode*)e;
+            if (s->call_count >= s->call_cap) {
+                s->call_cap = (s->call_cap != 0U) ? (s->call_cap * 2U) : 8U;
+                s->calls = xrealloc(s->calls, s->call_cap * sizeof(*s->calls));
+            }
+            s->calls[s->call_count++] = e;
             scan_expr(s, call->function);
             for (ASTNode* a = call->args; a; a = a->next) { scan_expr(s, a); }
             return;
@@ -498,6 +537,7 @@ static void scan_free(FreshScan* s) {
     free(s->scope);
     free(s->bindings);
     free(s->addr_taken);
+    free(s->calls);
     free(s->returns);
 }
 
@@ -517,6 +557,24 @@ bool returns_fresh_addr_taken(FuncDeclNode* decl, const char*** names_out,
     *names_out = scan.addr_taken;
     *count_out = scan.addr_count;
     scan.addr_taken = NULL;
+    scan_free(&scan);
+    return readable;
+}
+
+bool returns_fresh_calls(FuncDeclNode* decl, ASTNode*** calls_out,
+                         size_t* count_out) {
+    *calls_out = NULL;
+    *count_out = 0U;
+    if (!decl || !decl->body) {
+        return true;
+    }
+    FreshScan scan = {0};
+    scan_stmts(&scan, decl->body, decl->return_type != NULL);
+    bool readable = !scan.unreadable;
+    // The array moves to the caller; scan_free then frees the rest.
+    *calls_out = scan.calls;
+    *count_out = scan.call_count;
+    scan.calls = NULL;
     scan_free(&scan);
     return readable;
 }

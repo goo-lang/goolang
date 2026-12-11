@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+func set(q *string, v string) {
+	*q = v
+}
+
+// set stores the CALLER's v into xs's slot 0 through the element address, and
+// f binds that address to nothing. The exit walk of xs's elements must not
+// run: it would free v, and main reads v again below.
+func f(a string, v string) int {
+	xs := []string{a + "1", a + "2"}
+	set(&xs[0], v)
+	return len(xs)
+}
+
+func main() {
+	v := "caller" + "-owned"
+	n := f("p", v)
+	fmt.Println(n, v)
+	fmt.Println(f("q", v), v)
+}

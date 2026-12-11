@@ -1546,6 +1546,36 @@ static TestRow rows[] = {
         "}\n",
         "Keep", { { "t", RELEASE_OK } }, 1
     },
+    {
+        // THE ADDRESS OF AN ELEMENT IS AN ADDRESS INTO THE LOCAL. q writes the
+        // caller's s into p's slot 0, where no element site records it, and the
+        // exit walk of p's elements would free it (CLAUDE.md, open class 2).
+        100, "q := &p[0]; *q = PARAMETER -> p ALIASED (a named holder of its address)",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := &p[0]\n"
+        "    *q = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // NO NAMED HOLDER, so condition 8's own reason. set writes the caller's
+        // s into p's slot 0 through the element address; nothing in f binds
+        // that address, so only &p[0] counting as an address of p refuses it.
+        101, "set(&p[0], PARAMETER) -> p ADDR_TAKEN",
+        "package main\n"
+        "func set(q *string, v string) {\n"
+        "    *q = v\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    set(&p[0], s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
 };
 
 // =============================================================================
@@ -1953,6 +1983,297 @@ static ElemRow elem_rows[] = {
         "func f(s string) int {\n"
         "    p := mk(s)\n"
         "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE USE-AFTER-FREE PR A EXISTS FOR (CLAUDE.md, open class 2). The
+        // literal's elements are fresh, so before the index store was recorded
+        // the slice read as owning them, and the exit walk freed the CALLER's
+        // string through slot 0.
+        10, "fresh literal, then p[0] = PARAMETER -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    p[0] = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The same store inside a range body, which the walk reaches by a
+        // different statement path than a top-level assignment.
+        11, "p[i] = PARAMETER in a range body -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    for i := range p {\n"
+        "        p[i] = s\n"
+        "    }\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A compound store has no AST node for the value it stores, and this
+        // module holds no types, so it cannot prove `+=` made a fresh string.
+        // Refused, as note_assignment refuses a compound store to a local.
+        12, "p[0] += PARAMETER -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    p[0] += s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A multiple assignment pairs each target with its value through a
+        // separate walk (the tcount == vcount path), so it gets its own row.
+        13, "p[0], n = PARAMETER, 1 -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    n := 0\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    p[0], n = s, 1\n"
+        "    return len(p) + n\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // NOT A REFUSAL OF EVERY INDEX STORE. A fresh value stored by index is
+        // one more owned element. The element it replaces leaks, which is
+        // safe; refusing here would cost reclamation for nothing.
+        14, "fresh literal, then p[0] = fresh concat -> owns its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    p[0] = s + \"3\"\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // AN ALIAS SHARES THE ARRAY. q's slot 0 IS p's slot 0, so the store
+        // puts the caller's s where p's exit walk frees it.
+        15, "q := p; q[0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := p\n"
+        "    q[0] = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A VIEW shares the array too.
+        16, "q := p[0:1]; q[0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := p[0:1]\n"
+        "    q[0] = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The alias arrives by ASSIGNMENT, not declaration.
+        17, "var q; q = p; q[0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    var q []string\n"
+        "    q = p\n"
+        "    q[0] = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A SELF-APPEND on a view writes in place while capacity lasts: q has
+        // length 1 and capacity 2, so s lands in p's slot 1.
+        18, "q := p[:1]; q = append(q, PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := p[:1]\n"
+        "    q = append(q, s)\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // An append that is NOT a self-append writes into its first
+        // argument's array just the same, here p's slot 1.
+        19, "q := append(p[:1], PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := append(p[:1], s)\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // ...and so does one whose result nobody binds.
+        20, "_ = append(p[:1], PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    _ = append(p[:1], s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // NOT EVERY HOLDER SHARES THE ARRAY. q is a new slice of fresh values
+        // built from p's elements; its appends write q's array, never p's.
+        // And passing the STRING w to a callee hands it no array. This is the
+        // daemon's shape, so a rule that refuses it costs real reclamation for
+        // no safety.
+        //
+        // No shim here, on purpose: this harness has no shim packages, so a
+        // strings.Split p and its w would have no type, and the call rule
+        // fails closed on a missing type. The real compiler types them; the
+        // corpus count (7 owning slices, unchanged) is the check for that.
+        21, "q appends fresh values built from p's elements -> p still owns",
+        "package main\n"
+        "func up(w string) string {\n"
+        "    return w + \"!\"\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := []string{}\n"
+        "    for _, w := range p {\n"
+        "        q = append(q, up(w))\n"
+        "    }\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // A NESTED STORE writes the array of what the root HOLDS. q's own
+        // slot 0 is p's slice header, so q[0][0] is p's slot 0.
+        22, "q := [][]string{p}; q[0][0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := [][]string{p}\n"
+        "    q[0][0] = s\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE FRESH-HOLDER EXEMPTION MUST NOT REACH THIS. b's binding is a
+        // fresh struct literal, but b.f is p's array, not b's own.
+        23, "b := B{f: p}; b.f[0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "type B struct {\n"
+        "    f []string\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    b := B{f: p}\n"
+        "    b.f[0] = s\n"
+        "    return len(p) + len(b.f)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A CALLEE WRITES THE CALLER'S ARRAY. fill's `a[0] = v` is p's slot 0,
+        // and nothing in f's own body shows it.
+        24, "fill(p, PARAMETER) where fill writes a[0] -> p does NOT own its elements",
+        "package main\n"
+        "func fill(a []string, v string) {\n"
+        "    a[0] = v\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    fill(p, s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A view passed to the callee shares the array just the same.
+        25, "fill(p[1:], PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func fill(a []string, v string) {\n"
+        "    a[0] = v\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    fill(p[1:], s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE COST OF THE CONSERVATIVE RULE, pinned so it is a choice and not
+        // an accident. No summary says what a Goo callee does to a slice's
+        // elements, so a callee that only reads them refuses ownership too.
+        // Measured: no slice in the census corpus that owned its elements was
+        // passed to a Goo function. A summary bit in param_escape would lift
+        // this; flip the row when one exists.
+        26, "readOnly(p), a Goo callee that only reads -> p does NOT own (conservative)",
+        "package main\n"
+        "func readOnly(a []string) int {\n"
+        "    return len(a[0])\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    return readOnly(p) + len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE ALLOWLIST ROW. strings.Join reads its slice and writes none of
+        // it; the daemon's parts and text's kept both reach it, and both own
+        // their elements in the measured corpus.
+        27, "strings.Join(p, sep) only reads p -> p still owns its elements",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := strings.Split(s, \",\")\n"
+        "    q := strings.Join(p, \"-\")\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // AN ADDRESS THROUGH AN ALIAS. `&q[0]` makes q address-taken, but the
+        // slot it names is p's slot 0, so a write through r lands in p's array.
+        // Found by review of this branch: valgrind red before the fix.
+        28, "q := p[:]; r := &q[0]; *r = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := p[:]\n"
+        "    r := &q[0]\n"
+        "    *r = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE ALLOWLIST IS BY NAME, so a PARAMETER named strings must stop it:
+        // its Join is any method at all, and may write the slice.
+        29, "strings.Join(p, sep) where strings is a PARAMETER -> p does NOT own",
+        "package main\n"
+        "type J struct {\n"
+        "    n int\n"
+        "}\n"
+        "func (j J) Join(a []string, v string) string {\n"
+        "    a[0] = v\n"
+        "    return v\n"
+        "}\n"
+        "func f(strings J, s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := strings.Join(p, s)\n"
+        "    return len(p) + len(q)\n"
         "}\n",
         "f", "p", false
     },

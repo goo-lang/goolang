@@ -142,6 +142,7 @@ goo_cc_library(
         "//include:release_decision_h",
         "//include:returns_fresh_h",
         "//include:shim_signatures_h",
+        "//include:types_h",
     ],
 )
 
