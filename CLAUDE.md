@@ -578,6 +578,13 @@ length while the block count holds. The figures in this section are for a progra
   Measured 2026-12-12 on the census corpus: 3 locals, RELEASE_OK 401 -> 398,
   all in examples/method_value_probe.goo (`pc`, `c2`, `c3`), and no other
   verdict changes. No use-after-free class is known open as of this fix.
+- **LATENT: `&s.f` with no index is not an address of s.** `set(&s.f, v)`
+  and `p := &s.f; *p = v` leave s RELEASE_OK (reviewed and measured
+  2026-12-12). Harmless TODAY only because no release frees a struct's
+  fields: a value struct literal is never released, and `s := &S{...}`
+  is released with `dtor=none` (valgrind clean on both). The day a struct
+  release frees its string, slice or map fields, this frees the caller's v.
+  Extend `addr_root_name` (returns_fresh.c) before or with that change.
 - **A slice owns its elements only if nothing else can write its array.**
   The exit walk of a slice's elements (`owns_elems`) frees every slot, so a
   value any other path put there is freed with it. Until fix/arc-elem-store
