@@ -1,0 +1,26 @@
+package main
+
+import "fmt"
+
+type L []string
+
+func (l *L) set(o L) {
+	*l = o
+}
+
+// m is a method value with a pointer receiver, so it holds &s although
+// nothing in f writes `&`. m(v) puts the CALLER's v in s's slot, and an exit
+// release of s would free v's array, which main reads again below.
+func f(a string, v L) int {
+	s := L{a + "1", a + "2"}
+	m := s.set
+	m(v)
+	return len(s)
+}
+
+func main() {
+	v := L{"caller" + "-owned", "x"}
+	n := f("p", v)
+	fmt.Println(n, v[0])
+	fmt.Println(f("q", v), v[0])
+}

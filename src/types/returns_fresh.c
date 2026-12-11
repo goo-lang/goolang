@@ -124,6 +124,35 @@ static const char* addr_root_name(ASTNode* operand) {
     return NULL;
 }
 
+// A selector used as a VALUE whose type is a function is a method value (or a
+// function-typed field). A pointer-receiver method value holds the address of
+// its receiver's slot, `&s` or `&s.f`, although no `&` is written: calling it
+// may rebind that slot, which is condition 8's case. The receiver's root local
+// is returned for every function-typed selector, value receivers included,
+// because telling them apart needs a method lookup and costs only precision.
+// An untyped selector fails closed. A selector in a call's function position
+// is a call, not a value, and the call arm never brings one here.
+static const char* method_value_root(const ASTNode* sel) {
+    const Type* t = sel->node_type;
+    if (t && t->kind != TYPE_FUNCTION) {
+        return NULL;
+    }
+    const ASTNode* n = ((const SelectorExprNode*)sel)->expr;
+    while (n) {
+        if (n->type == AST_IDENTIFIER) {
+            return ((const IdentifierNode*)n)->name;
+        }
+        if (n->type == AST_SELECTOR_EXPR) {
+            n = ((const SelectorExprNode*)n)->expr;
+        } else if (n->type == AST_INDEX_EXPR) {
+            n = ((const IndexExprNode*)n)->expr;
+        } else {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
 static void scan_declare(FreshScan* s, const char* name) {
     if (!name || strcmp(name, "_") == 0) { return; }
     scan_push_name(&s->scope, &s->scope_len, &s->scope_cap, name);
@@ -229,9 +258,14 @@ static void scan_expr(FreshScan* s, ASTNode* e) {
             scan_expr(s, se->high);
             return;
         }
-        case AST_SELECTOR_EXPR:
+        case AST_SELECTOR_EXPR: {
+            const char* root = method_value_root(e);
+            if (root) {
+                scan_push_name(&s->addr_taken, &s->addr_count, &s->addr_cap, root);
+            }
             scan_expr(s, ((SelectorExprNode*)e)->expr);
             return;
+        }
         case AST_CALL_EXPR: {
             CallExprNode* call = (CallExprNode*)e;
             if (s->call_count >= s->call_cap) {
@@ -239,7 +273,13 @@ static void scan_expr(FreshScan* s, ASTNode* e) {
                 s->calls = xrealloc(s->calls, s->call_cap * sizeof(*s->calls));
             }
             s->calls[s->call_count++] = e;
-            scan_expr(s, call->function);
+            // `s.set(v)` is a call, not a method value: walk the receiver
+            // only, so the selector arm never sees the call's own selector.
+            if (call->function && call->function->type == AST_SELECTOR_EXPR) {
+                scan_expr(s, ((SelectorExprNode*)call->function)->expr);
+            } else {
+                scan_expr(s, call->function);
+            }
             for (ASTNode* a = call->args; a; a = a->next) { scan_expr(s, a); }
             return;
         }

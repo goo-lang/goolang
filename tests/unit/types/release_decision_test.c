@@ -1576,6 +1576,59 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "p", RELEASE_NO_ADDR_TAKEN } }, 1
     },
+    {
+        // A POINTER-RECEIVER METHOD VALUE TAKES &s IMPLICITLY. m(v) runs
+        // `*l = o` on s's slot, so s holds the caller's v at exit, and the exit
+        // release would free it (CLAUDE.md, the open method-value class).
+        102, "m := s.set; m(PARAMETER) -> s ALIASED (m names an implicit &s)",
+        "package main\n"
+        "type L []string\n"
+        "func (l *L) set(o L) {\n"
+        "    *l = o\n"
+        "}\n"
+        "func f(a string, v L) int {\n"
+        "    s := L{a + \"1\", a + \"2\"}\n"
+        "    m := s.set\n"
+        "    m(v)\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // THE SAME ADDRESS, PASSED RATHER THAN BOUND: no local holds it.
+        103, "apply(s.set, PARAMETER) -> s ADDR_TAKEN",
+        "package main\n"
+        "type L []string\n"
+        "func (l *L) set(o L) {\n"
+        "    *l = o\n"
+        "}\n"
+        "func apply(g func(L), v L) {\n"
+        "    g(v)\n"
+        "}\n"
+        "func f(a string, v L) int {\n"
+        "    s := L{a + \"1\", a + \"2\"}\n"
+        "    apply(s.set, v)\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // CONTROL: a DIRECT call is not a method value. It keeps the verdict
+        // it had before (measured 2026-12-11: NO_ESCAPES, for CALLEE_VALUE),
+        // so the fix must not read the call's own selector as one.
+        104, "s.set(PARAMETER), a direct call -> s NO_ESCAPES, unchanged",
+        "package main\n"
+        "type L []string\n"
+        "func (l *L) set(o L) {\n"
+        "    *l = o\n"
+        "}\n"
+        "func f(a string, v L) int {\n"
+        "    s := L{a + \"1\", a + \"2\"}\n"
+        "    s.set(v)\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ESCAPES } }, 1
+    },
 };
 
 // =============================================================================
