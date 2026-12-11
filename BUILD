@@ -240,6 +240,8 @@ test_suite(
         "//tests/probes:file_io_probe",
         "//tests/probes:findings_probe",
         "//tests/probes:findings_probe_selftest",
+        "//tests/probes:fixed_tmp_lint",
+        "//tests/probes:fixed_tmp_lint_selftest",
         "//tests/probes:fixture_determinism_probe",
         "//tests/probes:floatint_reject_probe",
         "//tests/probes:floatmod_reject_probe",
