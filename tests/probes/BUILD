@@ -678,6 +678,33 @@ goo_script_probe(
     needs_compiler = False,
 )
 
+# fixed-tmp-lint: no gate source may name a literal /tmp/<name> path. The lint
+# scans the Makefile and the .sh files under scripts/, tools/ and tests/probes/
+# from the runfiles tree, so each of those must be in `data`. The script skips
+# any directory that is absent, so a missing entry here would shrink the scan
+# without a failure.
+goo_script_probe(
+    name = "fixed_tmp_lint",
+    size = "small",
+    script = "//:scripts/fixed_tmp_lint.sh",
+    data = [
+        "//:Makefile",
+        "//:probe_scripts",
+        "//tools:shell_scripts",
+        "//tools/analysis:shell_scripts",
+    ] + glob(["*.sh"]),
+    needs_compiler = False,
+)
+
+# The lint must be able to go red. The self-test reads fixtures only.
+goo_script_probe(
+    name = "fixed_tmp_lint_selftest",
+    size = "small",
+    script = "//:scripts/fixed_tmp_lint.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
 # Family 7 (analyser/lint). Each whole-tree scan reads the SAME file set under
 # Bazel as under Make: the ten src/*:probe_sources, the orphan sources and the
 # headers are its data, and the script prints the file count on its PASS line

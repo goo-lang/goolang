@@ -106,3 +106,11 @@ filegroup(
     tags = ["analysis"],
     visibility = ["//visibility:public"],
 )
+
+# The shell scripts of this package, for //tests/probes:fixed_tmp_lint (a glob
+# in //tools cannot cross into this package).
+filegroup(
+    name = "shell_scripts",
+    srcs = glob(["*.sh"]),
+    visibility = ["//tests/probes:__pkg__"],
+)

@@ -2031,10 +2031,11 @@ repro-build-probe:
 
 qir-runner-probe: $(COMPILER)
 	@command -v qir-runner >/dev/null || (echo "install qir-runner: cargo install qir-runner" && exit 1)
-	./bin/goo --emit-qir examples/qir_teleport_probe.goo -o /tmp/goo_teleport.ll
-	qir-runner -f /tmp/goo_teleport.ll -e main -s 100
-	./bin/goo --emit-qir examples/qir_bitflip_qec_probe.goo -o /tmp/goo_qec.ll
-	qir-runner -f /tmp/goo_qec.ll -e main -s 100
+	@d=$$(mktemp -d) || exit 2; trap 'rm -rf "$$d"' EXIT; \
+	  ./bin/goo --emit-qir examples/qir_teleport_probe.goo -o "$$d/teleport.ll" && \
+	  qir-runner -f "$$d/teleport.ll" -e main -s 100 && \
+	  ./bin/goo --emit-qir examples/qir_bitflip_qec_probe.goo -o "$$d/qec.ll" && \
+	  qir-runner -f "$$d/qec.ll" -e main -s 100
 .PHONY: qir-runner-probe
 
 

@@ -134,17 +134,16 @@ case "$MODE" in
         # acquire lock on repo contents cache". Move that one cache to the
         # container; the downloads are still read from the mount.
         printf "%s\n" "common --repository_cache=/bazel-repo-cache" \
-          "common --repo_contents_cache=/tmp/goo-repo-contents" > /etc/bazel.bazelrc \
-          || { echo "cannot write /etc/bazel.bazelrc" >&2; exit 1; }
+          "common --repo_contents_cache=/tmp/goo-repo-contents" > /etc/bazel.bazelrc || { echo "cannot write /etc/bazel.bazelrc" >&2; exit 1; } # tmp-ok: fresh --rm container, so /tmp is private to this run
         # A new container has no output base. If one exists, this build would
         # not compile for itself, so refuse.
         if [ -n "$(ls -A "$HOME/.cache/bazel" 2>/dev/null)" ]; then
           echo "output base exists before the build; this container is not clean" >&2; exit 1
         fi
-        make CCACHE= CC=gcc-14 lexer >/tmp/build.log 2>&1 || {
-          echo "build FAILED"; tail -40 /tmp/build.log; exit 1; }
+        make CCACHE= CC=gcc-14 lexer >/tmp/build.log 2>&1 || { # tmp-ok: fresh --rm container, so /tmp is private to this run
+          echo "build FAILED"; tail -40 /tmp/build.log; exit 1; } # tmp-ok: same container-private /tmp
         # build.log first: when a later copy fails, the log is already out.
-        cp /tmp/build.log /out/build.log || { echo "cannot copy build.log" >&2; exit 1; }
+        cp /tmp/build.log /out/build.log || { echo "cannot copy build.log" >&2; exit 1; } # tmp-ok: same container-private /tmp
         cp bin/goo /out/goo || { echo "cannot copy bin/goo" >&2; exit 1; }
         cp lib/libgoo_runtime.a /out/libgoo_runtime.a || { echo "cannot copy lib/libgoo_runtime.a" >&2; exit 1; }' < "$TAR"
     rc=$?
