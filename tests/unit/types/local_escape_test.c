@@ -963,6 +963,117 @@ static TestRow rows[] = {
         "}\n",
         "Keep", { { "t", true, 0, false } }, 1
     },
+    // ---------------- A TYPE IS NOT A VALUE ----------------
+    // make's first argument is a TYPE node (AST_SLICE_TYPE, AST_MAP_TYPE, ...),
+    // which escape_expr_taint had no arm for. Its default arm answered "every
+    // site", and the opaque call marked that set, so ONE make refused EVERY
+    // local in the function. Found replicating an MNIST trainer: its main kept
+    // 70,000 per-sample slices, 45 MB over Go's peak.
+    {
+        55, "d := make([]float64, n) used only locally -> false",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    d := make([]float64, n)\n"
+        "    d[0] = 1.5\n"
+        "    return len(d)\n"
+        "}\n",
+        "f", { { "d", false, 0, false } }, 1
+    },
+    {
+        56, "an unrelated local beside a make is not tainted by it -> false",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    t := s + \"?\"\n"
+        "    m := make(map[string]int)\n"
+        "    m[\"k\"] = 1\n"
+        "    c := make(chan int, 1)\n"
+        "    c <- 1\n"
+        "    p := new(int)\n"
+        "    *p = 2\n"
+        "    return len(t)\n"
+        "}\n",
+        "f", { { "t", false, 0, false }, { "m", false, 0, false },
+               { "c", false, 0, false }, { "p", false, 0, false } }, 4
+    },
+    {
+        // SOUNDNESS: the fix empties the TYPE's taint, not the result's. A
+        // make'd slice that is returned still escapes, for RETURN alone.
+        57, "d := make([]string, 2); return d -> true, RETURN only",
+        "package main\n"
+        "func f() []string {\n"
+        "    d := make([]string, 2)\n"
+        "    return d\n"
+        "}\n",
+        "f", { { .name = "d", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_RETURN, .check_reasons = true } }, 1
+    },
+    // ---------------- A SCALAR CARRIES NO POINTER ----------------
+    // The engine was type-blind: `g[0] = w[0] * h[0]` read as storing h and w
+    // INTO g, so a weight update tied every slice of a training loop to every
+    // other, and one escaping slice refused them all (CONTAINER_STORE). A
+    // bool, integer, float or char value holds no pointer -- Goo has no
+    // uintptr and no pointer-to-integer conversion -- so its taint is empty.
+    {
+        58, "g[0] = w[0] * h[0], all []float64, g stored globally -> h, w false",
+        "package main\n"
+        "var keep []float64\n"
+        "func f(n int) int {\n"
+        "    h := make([]float64, n)\n"
+        "    w := make([]float64, n)\n"
+        "    g := make([]float64, n)\n"
+        "    g[0] = w[0] * h[0]\n"
+        "    keep = g\n"
+        "    return len(h) + len(w)\n"
+        "}\n",
+        "f", { { "h", false, 0, false }, { "w", false, 0, false },
+               { "g", true, 0, false } }, 3
+    },
+    {
+        // SOUNDNESS: a STRING element is a pointer, so the same store keeps
+        // its taint and the source escapes with the destination.
+        59, "d[0] = h[0], both []string, d stored globally -> h true",
+        "package main\n"
+        "var keep []string\n"
+        "func f(s string) int {\n"
+        "    h := []string{s + \"a\"}\n"
+        "    d := make([]string, 1)\n"
+        "    d[0] = h[0]\n"
+        "    keep = d\n"
+        "    return len(h)\n"
+        "}\n",
+        "f", { { "h", true, 0, false }, { "d", true, 0, false } }, 2
+    },
+    {
+        // THE SCALAR RULE IS ABOUT A VALUE, NOT A PLACE. `&y` on an int is a
+        // pointer to y's slot. Filtering the operand's taint as a scalar lost
+        // the slot, y stayed on the stack, and G dangled (tests/arc_uaf/
+        // addr_global.goo, valgrind red, found by verify_core).
+        60, "y := 43; G = &y -> y escapes (GLOBAL_STORE)",
+        "package main\n"
+        "var G *int\n"
+        "func f() {\n"
+        "    y := 43\n"
+        "    G = &y\n"
+        "}\n",
+        "f", { { .name = "y", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GLOBAL_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // The same place, taken implicitly: a pointer-receiver method on a
+        // named int receives &y, and keep stores it.
+        61, "y.keep() with func (m *MyInt) keep() { G = m } -> y escapes",
+        "package main\n"
+        "type MyInt int\n"
+        "var G *MyInt\n"
+        "func (m *MyInt) keep() {\n"
+        "    G = m\n"
+        "}\n"
+        "func f() {\n"
+        "    var y MyInt = 1\n"
+        "    y.keep()\n"
+        "}\n",
+        "f", { { "y", true, 0, false } }, 1
+    },
 };
 
 

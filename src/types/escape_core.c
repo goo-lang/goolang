@@ -21,6 +21,7 @@
 
 #include "escape_core.h"
 #include "nonretaining.h"
+#include "types.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,7 +32,11 @@
 TaintSet escape_taint_new(size_t n) {
     TaintSet t;
     t.n = n;
-    t.bits = n ? calloc(n, sizeof(bool)) : NULL;
+    // EVERY set has storage, an empty one included: xcalloc exits rather than
+    // return NULL, and width 0 still gets one byte. Every reader indexes bits
+    // with no NULL check, and gcc's analyzer cannot tie a NULL bits to n == 0
+    // across the union and mark loops.
+    t.bits = xcalloc((n != 0U) ? n : 1U, sizeof(bool));
     return t;
 }
 
@@ -62,6 +67,7 @@ bool escape_taint_union_into(TaintSet* dst, const TaintSet* src) {
     // of different widths union silently and lose the tail. The assert is what
     // notices, and the min is what still protects when it is compiled out.
     GOO_ASSERT(dst->n == src->n);
+    GOO_ASSERT((dst->bits != NULL) && (src->bits != NULL));
     bool changed = false;
     size_t n = dst->n < src->n ? dst->n : src->n;
     for (size_t i = 0; i < n; i++) {
@@ -208,6 +214,7 @@ void escape_mark(EscapeCtx* ctx, const TaintSet* t, EscapeReasons why) {
     // context means some slot silently never gets marked, which is the
     // unsound direction -- a missed escape, not a false one.
     GOO_ASSERT(t->n == ctx->slot_count);
+    GOO_ASSERT(t->bits != NULL);
     size_t n = t->n < ctx->slot_count ? t->n : ctx->slot_count;
     for (size_t i = 0; i < n; i++) {
         if (t->bits[i]) ctx->reasons[i] |= why;
@@ -670,7 +677,50 @@ static void handle_go_call(EscapeCtx* ctx, ASTNode* call_node, EscapeReasons why
 }
 
 
+static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr);
+
+// A SCALAR CARRIES NO POINTER. A bool, integer, float or char value cannot
+// alias any site -- Goo has no uintptr and no pointer-to-integer conversion --
+// so its taint is empty whatever its operands were. Without this the engine
+// was type-blind: `g[0] = w[0] * h[0]` on []float64 read as storing h and w
+// into g, and a training loop's slices all refused each other
+// (CONTAINER_STORE; local_escape_test rows 58-59). The expression is still
+// walked first, because a call inside it marks the arguments it retains,
+// and that side effect is not the scalar's to discard. A string is a
+// pointer and keeps its taint; an untyped node keeps it too (fail closed).
+static bool type_is_scalar(const Type* t) {
+    if (!t) {
+        return false;
+    }
+    switch (t->kind) {
+        case TYPE_BOOL:
+        case TYPE_INT8:
+        case TYPE_INT16:
+        case TYPE_INT32:
+        case TYPE_INT64:
+        case TYPE_UINT8:
+        case TYPE_UINT16:
+        case TYPE_UINT32:
+        case TYPE_UINT64:
+        case TYPE_FLOAT32:
+        case TYPE_FLOAT64:
+        case TYPE_CHAR:
+            return true;
+        default:
+            return false;
+    }
+}
+
 TaintSet escape_expr_taint(EscapeCtx* ctx, ASTNode* expr) {
+    TaintSet t = expr_taint_untyped(ctx, expr);
+    if (expr && type_is_scalar(expr->node_type)) {
+        escape_taint_free(&t);
+        return escape_taint_new(ctx->slot_count);
+    }
+    return t;
+}
+
+static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
     size_t n = ctx->slot_count;
     if (!expr) return escape_taint_new(n);
 
@@ -693,6 +743,10 @@ TaintSet escape_expr_taint(EscapeCtx* ctx, ASTNode* expr) {
         }
         case AST_UNARY_EXPR: {
             UnaryExprNode* u = (UnaryExprNode*)expr;
+            // `&x` names x's SLOT, and a slot is a site whatever its type:
+            // the scalar rule would read `&y` on an int as pointing nowhere
+            // (local_escape_test row 60). The operand is a place, not a value.
+            const bool address_of = u->operator == TOKEN_BIT_AND;
             {
                 size_t idx = source_slot(ctx, expr);
                 if (idx != ESCAPE_NO_SLOT) {
@@ -702,7 +756,8 @@ TaintSet escape_expr_taint(EscapeCtx* ctx, ASTNode* expr) {
                     // must the site `n` embedded within it).
                     TaintSet t = escape_taint_new(n);
                     t.bits[idx] = true;
-                    TaintSet fields = escape_expr_taint(ctx, u->operand);
+                    TaintSet fields = address_of ? expr_taint_untyped(ctx, u->operand)
+                                                 : escape_expr_taint(ctx, u->operand);
                     escape_taint_union_into(&t, &fields);
                     escape_taint_free(&fields);
                     return t;
@@ -713,7 +768,8 @@ TaintSet escape_expr_taint(EscapeCtx* ctx, ASTNode* expr) {
                 // picks up any of THIS unit's own taint referenced inside
                 // it without crediting the foreign site's own identity.
             }
-            return escape_expr_taint(ctx, u->operand);
+            return address_of ? expr_taint_untyped(ctx, u->operand)
+                              : escape_expr_taint(ctx, u->operand);
         }
         case AST_POSTFIX_EXPR:
             return escape_expr_taint(ctx, ((PostfixExprNode*)expr)->operand);
@@ -762,8 +818,11 @@ TaintSet escape_expr_taint(EscapeCtx* ctx, ASTNode* expr) {
             escape_taint_free(&hi);
             return base;
         }
+        // A selector's BASE is a place too: `y.keep()` on a named int with a
+        // pointer receiver passes &y (row 61). The scalar rule still applies
+        // to the selector's own value, through escape_expr_taint's wrapper.
         case AST_SELECTOR_EXPR:
-            return escape_expr_taint(ctx, ((SelectorExprNode*)expr)->expr);
+            return expr_taint_untyped(ctx, ((SelectorExprNode*)expr)->expr);
         case AST_CALL_EXPR: {
             CallExprNode* call = (CallExprNode*)expr;
             {
@@ -875,6 +934,27 @@ TaintSet escape_expr_taint(EscapeCtx* ctx, ASTNode* expr) {
             return escape_expr_taint(ctx, ((SliceConvNode*)expr)->operand);
         case AST_TYPE_ASSERT:
             return escape_expr_taint(ctx, ((TypeAssertNode*)expr)->expr);
+        // A TYPE IS NOT A VALUE: it names no site and holds no pointer.
+        // `make([]T, n)` and `new(T)` pass one as an argument, and the default
+        // arm below answered "every site" for it, which the opaque call then
+        // marked: ONE make refused EVERY local in its function (an MNIST
+        // trainer's main kept 70,000 per-sample slices). The make'd value's
+        // own escapes are unchanged -- they come from where the result goes
+        // (local_escape_test rows 55-57). Same list as returns_fresh's scan.
+        case AST_BASIC_TYPE:
+        case AST_ARRAY_TYPE:
+        case AST_SLICE_TYPE:
+        case AST_MAP_TYPE:
+        case AST_CHAN_TYPE:
+        case AST_FUNC_TYPE:
+        case AST_INTERFACE_TYPE:
+        case AST_STRUCT_TYPE:
+        case AST_POINTER_TYPE:
+        case AST_REFERENCE_TYPE:
+        case AST_ERROR_UNION_TYPE:
+        case AST_NULLABLE_TYPE:
+        case AST_UNSAFE_PTR_TYPE:
+            return escape_taint_new(n);
         default:
             // Genuinely unhandled expression kind: conservative escape of
             // every site — same rationale as param_escape.c's default arm.
