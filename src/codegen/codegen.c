@@ -212,9 +212,11 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     
     return codegen;
 #else
-    CodeGenerator* codegen = xmalloc(sizeof(CodeGenerator));
+    // calloc as in the LLVM branch above, so the two branches agree: a field
+    // this branch does not assign reads as zero, not as heap bytes.
+    CodeGenerator* codegen = xcalloc(1, sizeof(CodeGenerator));
     if (!codegen) return NULL;
-    
+
     codegen->error_message = xstrdup("LLVM support not available in this build");
     codegen->llvm_unavailable = 1;
     codegen->current_file = NULL;
@@ -671,7 +673,9 @@ int codegen_add_value(CodeGenerator* codegen, ValueInfo* info) {
 
 // Function management  
 FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* goo_type) {
-    FunctionInfo* info = xmalloc(sizeof(FunctionInfo));
+    // calloc, not malloc: function_info_free() frees arc_release_slots, which
+    // was otherwise defined only once codegen_enter_function() ran.
+    FunctionInfo* info = xcalloc(1, sizeof(FunctionInfo));
     if (!info) return NULL;
     
     info->name = name ? xstrdup(name) : NULL;

@@ -21,3 +21,24 @@ goo_cc_test(
         "//tests/unit:goo_check",
     ],
 )
+
+# function_info_new() must define every field even when the allocator returns
+# a dirty block: the ARC release fields were set only by
+# codegen_enter_function() (the 2026-12-11 xmalloc audit). linkstatic puts
+# codegen.c's malloc calls through the 0xbe wrapper, as in
+# //tests/unit/types:variable_new_test. The test builds an LLVM function
+# itself, so it names llvm_c directly.
+goo_cc_test(
+    name = "function_info_new_test",
+    size = "small",
+    srcs = ["function_info_new_test.c"],
+    linkopts = ["-Wl,--wrap=malloc"],
+    linkstatic = True,
+    deps = [
+        "//include:codegen_h",
+        "//src/codegen",
+        "//tests/unit:dirty_malloc",
+        "//tests/unit:goo_check",
+        "//third_party/llvm:llvm_c",
+    ],
+)
