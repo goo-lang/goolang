@@ -556,8 +556,12 @@ length while the block count holds. The figures in this section are for a progra
   retention was invisible, and only the call path asked param_escape. A
   method value is now forced to the heap when param_escape says the method
   keeps or returns its receiver (or has no answer), and always when the
-  method is promoted through an embedded field (no summary). Fixtures
-  tests/arc_uaf/recv_method_value{,_int,_embed}.goo, valgrind red before.
+  method is promoted through an embedded field (no summary), or its receiver
+  type is unknown. A method value taken THROUGH A POINTER (`p := &t; g :=
+  p.reg`, `(&t).reg`) is caught by local_escape instead, which marks the
+  base of a function-valued selector on a pointer, since codegen cannot
+  follow p to t. Fixtures tests/arc_uaf/recv_method_value{,_int,_embed,
+  _alias,_paren}.goo, valgrind red before.
   Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
   exit on both builds, and a method value whose method keeps nothing emits
   the same IR on both (t stays on the stack). A SEPARATE, older leak: every
