@@ -1063,7 +1063,10 @@ struct Package* type_receiver_owner_package(const Type* type) {
 // Variable management
 
 Variable* variable_new(const char* name, Type* type, Position pos) {
-    Variable* var = xmalloc(sizeof(Variable));
+    // Zeroed, so a field nobody lists below still starts NULL/0. The list
+    // missed owner_pkg for five months: comptime_instantiate read a garbage
+    // package pointer and crashed under ASan (tests/unit/types/variable_new_test.c).
+    Variable* var = xcalloc(1, sizeof(Variable));
     if (!var) return NULL;
 
     var->name = str_dup(name);

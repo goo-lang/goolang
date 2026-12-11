@@ -29,7 +29,7 @@ jobs:
       asset: ${{ steps.repack.outputs.asset }}
       txz_sha256: ${{ steps.repack.outputs.txz_sha256 }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The upstream URL is read from tools/llvm/upstream.txt, which is also
       # where repack.sh reads the sha256. repack.sh refuses a file with
@@ -66,7 +66,7 @@ jobs:
             echo "txz_sha256=$(sed -n 's/^txz_sha256=//p' out/repack.log)"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: llvm-trimmed
@@ -92,7 +92,7 @@ jobs:
     steps:
       # The artifact holds the file and the log at its root (the common
       # directory out/ of the upload paths is dropped).
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: llvm-trimmed
 
