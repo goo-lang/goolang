@@ -717,6 +717,24 @@ static FreshRow fresh_rows[] = {
           { "holder", false, false, false }, { "alias", false, false, false },
           { "withParam", false, false, false }, { "lits", false, false, false } }, 6
     },
+    {
+        33, "returns_fresh: a holder filled by a called setter shares its result",
+        // h holds b only through setP's store, so the proof rests on
+        // local_escape's call sink rather than a visible composite field.
+        "package main\n"
+        "type Box struct{ v int }\n"
+        "type Holder struct{ p *Box }\n"
+        "func setP(h *Holder, b *Box) {\n"
+        "    h.p = b\n"
+        "}\n"
+        "func viaSetter() (*Holder, *Box) {\n"
+        "    h := &Holder{}\n"
+        "    b := &Box{v: 1}\n"
+        "    setP(h, b)\n"
+        "    return h, b\n"
+        "}\n",
+        { { "viaSetter", false, false, false } }, 1
+    },
 };
 
 static void run_fresh_row(const FreshRow* row) {

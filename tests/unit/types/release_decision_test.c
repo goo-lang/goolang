@@ -1925,6 +1925,41 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "x", RELEASE_NO_NOT_OWNED }, { "y", RELEASE_NO_NOT_OWNED } }, 2
     },
+    {
+        124, "x, y := pair(); x = y -> only y released",
+        // After the rebind x and y are one array. A plain assignment hands x no
+        // provable value, so x is not owned and y's array is freed once, by y;
+        // x's first array leaks, which is the safe side. Row 125 is the escape.
+        "package main\n"
+        "func pair() ([]int, []int) {\n"
+        "    a := make([]int, 1)\n"
+        "    b := make([]int, 1)\n"
+        "    return a, b\n"
+        "}\n"
+        "func f() int {\n"
+        "    x, y := pair()\n"
+        "    x = y\n"
+        "    return len(x) + len(y)\n"
+        "}\n",
+        "f", { { "x", RELEASE_NO_NOT_OWNED }, { "y", RELEASE_OK } }, 2
+    },
+    {
+        125, "x, y := pair(); x = y; G = x -> y escapes through x",
+        "package main\n"
+        "var G []int\n"
+        "func pair() ([]int, []int) {\n"
+        "    a := make([]int, 1)\n"
+        "    b := make([]int, 1)\n"
+        "    return a, b\n"
+        "}\n"
+        "func f() int {\n"
+        "    x, y := pair()\n"
+        "    x = y\n"
+        "    G = x\n"
+        "    return len(x) + len(y)\n"
+        "}\n",
+        "f", { { "x", RELEASE_NO_ESCAPES }, { "y", RELEASE_NO_ESCAPES } }, 2
+    },
 };
 
 // =============================================================================
