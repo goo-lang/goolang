@@ -69,6 +69,7 @@ goo_cc_library(
         ":nonretaining",
         "//include:escape_core_h",
         "//include:nonretaining_h",
+        "//include:types_h",
     ],
 )
 

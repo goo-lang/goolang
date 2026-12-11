@@ -1629,6 +1629,55 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "s", RELEASE_NO_ESCAPES } }, 1
     },
+    {
+        // A make'd slice is fresh and owned: nothing about make's TYPE
+        // argument should refuse it (local_escape_test rows 55-57).
+        105, "d := make([]float64, n), used locally -> d OK",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    d := make([]float64, n)\n"
+        "    d[0] = 1.5\n"
+        "    return len(d)\n"
+        "}\n",
+        "f", { { "d", RELEASE_OK } }, 1
+    },
+    {
+        // make(map) lowers through the map literal's path, so it is owned
+        // exactly as a map literal is.
+        106, "m := make(map[string]int), used locally -> m OK",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    m := make(map[string]int)\n"
+        "    m[\"k\"] = len(s)\n"
+        "    return len(m)\n"
+        "}\n",
+        "f", { { "m", RELEASE_OK } }, 1
+    },
+    {
+        // A CHANNEL IS SHARED BY DESIGN (a goroutine, a select), and nothing
+        // here proves its last user, so make(chan) is never owned.
+        107, "c := make(chan int, 1) -> c NOT_OWNED",
+        "package main\n"
+        "func f() int {\n"
+        "    c := make(chan int, 1)\n"
+        "    c <- 1\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "c", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // SOUNDNESS: owned is not the same as releasable. A make'd slice
+        // stored in a global still escapes.
+        108, "d := make([]string, 1); reg = d -> d refused",
+        "package main\n"
+        "var reg []string\n"
+        "func f(s string) int {\n"
+        "    d := make([]string, 1)\n"
+        "    reg = d\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "d", RELEASE_NO_ESCAPES } }, 1
+    },
 };
 
 // =============================================================================

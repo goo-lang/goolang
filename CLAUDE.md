@@ -510,6 +510,24 @@ length while the block count holds. The figures in this section are for a progra
   and most of their arguments are integers no release path would free. Decide
   the whitelist one builtin at a time, with a row each — `panic` genuinely
   propagates and `copy` writes one buffer into another.
+  **MOSTLY FIXED 2026-12-12 (fix/arc-escape-types), without a whitelist.**
+  Two engine faults inflated it. `make` and `new` take a TYPE as their first
+  argument, and the taint engine had no arm for a type node, so its default
+  answered "every site": ONE `make` refused EVERY local in its function. And
+  the engine was type-blind, so an integer argument to a conversion, or a
+  float stored into a slice, carried the taint of whatever it was computed
+  from. A type node now has no taint, and neither does a bool, integer,
+  float or char VALUE (Goo has no uintptr). The operand of `&` and the base
+  of a selector are places, not values, and keep their taint: the first
+  version of the scalar rule dropped `&y` on an int and left a global
+  pointing at a dead stack slot (four arc_uaf fixtures, valgrind red, caught
+  by verify_core). `make([]T)` and `make(map)` are also OWNED now, as a
+  literal is; `make(chan)` is not. Census of examples/ and bench/, PR B's
+  compiler against this one: RELEASE_OK 398 -> 533, RELEASE_NO_ESCAPES
+  1,263 -> 691, CALL_OPAQUE 717 -> 191, UNCLASSIFIED 669 -> 239,
+  CONTAINER_STORE 48 -> 14, and no local lost a release. The MNIST trainer
+  that found it peaks at 100 MB, down from 139 MB (Go: 94 MB). The figures
+  above this paragraph predate it.
 
   Full tables, and the severe limit that all of this counts LOCALS and not
   BYTES, in docs/adr/0005-measurements/reason-census.md. Re-take with
