@@ -4143,9 +4143,26 @@ int type_check_for_stmt(TypeChecker* checker, ASTNode* stmt) {
                 return 0;
             }
             key_type = elem_type;
+        } else if (type_is_integer(range_type)) {
+            // Range over an integer (Go 1.22): the key has the type of the
+            // range expression (an untyped constant is already `int` here).
+            // There is no value, so the two-variable form is an error.
+            if (for_stmt->value_name) {
+                type_error(checker, for_stmt->range_expr->pos,
+                          "range over integer permits only one iteration variable");
+                scope_pop(checker);
+                return 0;
+            }
+            key_type = range_type;
+        } else if (range_type->kind == TYPE_POINTER
+                   && range_type->data.pointer.pointee_type
+                   && range_type->data.pointer.pointee_type->kind == TYPE_ARRAY) {
+            // Range over a pointer to an array: as the array, but the array
+            // is read through the pointer and not copied.
+            elem_type = range_type->data.pointer.pointee_type->data.array.element_type;
         } else {
             type_error(checker, for_stmt->range_expr->pos,
-                      "for-range supported only on slice/array/string/map/channel types");
+                      "for-range supported only on slice/array/string/map/channel/integer/array-pointer types");
             scope_pop(checker);
             return 0;
         }

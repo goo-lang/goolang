@@ -283,7 +283,7 @@ aae34df1	type_checker.c	error union of nullable type is not supported in v1
 97ece4dd	type_checker.c	fallthrough statement is not permitted in a type switch
 67d552a8	type_checker.c	fallthrough statement must be the final statement in a case clause
 fca4140a	type_checker.c	fallthrough statement outside switch
-ae01c968	type_checker.c	for-range supported only on slice/array/string/map/channel types
+d806ed93	type_checker.c	for-range supported only on slice/array/string/map/channel/integer/array-pointer types
 cd7cba4b	type_checker.c	function '%s' has comptime parameters and cannot be %s
 784cd985	type_checker.c	goto into arena block is not supported
 23d274ef	type_checker.c	if-let requires a nullable expression
@@ -303,6 +303,7 @@ d4a8f109	type_checker.c	method '%s' has comptime parameters and cannot satisfy a
 63a7f040	type_checker.c	out of memory checking an assignment
 40dca5b4	type_checker.c	range over channel permits at most one iteration variable
 31452932	type_checker.c	range over channel: missing element type
+4e6b2746	type_checker.c	range over integer permits only one iteration variable
 db88d63c	type_checker.c	range over map: missing key/value type
 523fc6af	type_checker.c	return type mismatch: bare return from a function returning %s (expected a value of %s or an error(...) construction)
 07739a4c	type_checker.c	return type mismatch: cannot return %s from a function returning %s

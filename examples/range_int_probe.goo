@@ -1,0 +1,122 @@
+package main
+
+import "fmt"
+
+func takeU8(b uint8) uint8 { return b + 1 }
+func twice(n int) int      { return n * 2 }
+
+func main() {
+	// Untyped constant: the variable is int.
+	for i := range 3 {
+		fmt.Println(i)
+	}
+	for range 2 {
+		fmt.Println("x")
+	}
+	n := 4
+	sum := 0
+	for i := range n {
+		sum += i
+	}
+	fmt.Println(sum)
+
+	// Zero and negative counts run zero times.
+	for i := range 0 {
+		fmt.Println("zero", i)
+	}
+	neg := -5
+	for i := range neg {
+		fmt.Println("neg", i)
+	}
+
+	// A typed integer gives the variable that type.
+	var u uint8 = 3
+	for i := range u {
+		fmt.Println(takeU8(i))
+	}
+	var w int32 = 2
+	for i := range w {
+		var k int32 = i
+		fmt.Println(k)
+	}
+
+	// The expression is evaluated once.
+	m := 3
+	for i := range m {
+		m = 10
+		fmt.Println(i)
+	}
+	fmt.Println(m)
+
+	// break and continue.
+	for i := range 10 {
+		if i == 1 {
+			continue
+		}
+		if i == 4 {
+			break
+		}
+		fmt.Println("bc", i)
+	}
+
+	// Nested.
+	for i := range 2 {
+		for j := range 3 {
+			fmt.Println(i, j)
+		}
+	}
+
+	// The key passes to func(int) int.
+	for i := range 3 {
+		fmt.Println(twice(i))
+	}
+
+	// Assignment form.
+	var a int
+	for a = range 3 {
+		fmt.Println("a", a)
+	}
+	fmt.Println(a)
+
+	// The loop body may change the loop variable without changing the count.
+	cnt := 0
+	for i := range 3 {
+		i += 10
+		cnt += i
+	}
+	fmt.Println(cnt)
+
+	// Pointer to array.
+	arr := [3]int{1, 2, 3}
+	p := &arr
+	for i, v := range p {
+		fmt.Println(i, v)
+	}
+	for i := range p {
+		fmt.Println(i)
+	}
+	for range p {
+		fmt.Println("p")
+	}
+
+	// The array is not copied: a write ahead is visible.
+	b := [4]int{1, 2, 3, 4}
+	pb := &b
+	for i, v := range pb {
+		if i+1 < 4 {
+			(*pb)[i+1] = (*pb)[i] * 10
+		}
+		fmt.Println(i, v)
+	}
+
+	// A nil pointer with only the key runs len times.
+	var np *[3]int
+	for i := range np {
+		fmt.Println("nil", i)
+	}
+	cn := 0
+	for range np {
+		cn++
+	}
+	fmt.Println(cn)
+}
