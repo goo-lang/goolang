@@ -689,7 +689,7 @@ static bool call_is_named(Collected* c, CallExprNode* call, const char* pkg,
     if (decl_binds_name(c->decl, bound)) {
         return false;
     }
-    LocalRecord* shadow = find_record(c, bound);
+    const LocalRecord* shadow = find_record(c, bound);
     return !(shadow && shadow->declared);
 }
 
@@ -1552,7 +1552,7 @@ static bool all_values_release_safe(Collected* c, const ParamEscapeResult* pe,
 static bool store_may_reach_array(Collected* c, const ParamEscapeResult* pe,
                                   const LocalEscapeSummary* les,
                                   const char* holder, const char* source) {
-    LocalRecord* h = find_record(c, holder);
+    const LocalRecord* h = find_record(c, holder);
     if (!h || !h->declared) {
         return false;
     }
