@@ -2243,6 +2243,40 @@ static ElemRow elem_rows[] = {
         "}\n",
         "f", "p", true
     },
+    {
+        // AN ADDRESS THROUGH AN ALIAS. `&q[0]` makes q address-taken, but the
+        // slot it names is p's slot 0, so a write through r lands in p's array.
+        // Found by review of this branch: valgrind red before the fix.
+        28, "q := p[:]; r := &q[0]; *r = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := p[:]\n"
+        "    r := &q[0]\n"
+        "    *r = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE ALLOWLIST IS BY NAME, so a PARAMETER named strings must stop it:
+        // its Join is any method at all, and may write the slice.
+        29, "strings.Join(p, sep) where strings is a PARAMETER -> p does NOT own",
+        "package main\n"
+        "type J struct {\n"
+        "    n int\n"
+        "}\n"
+        "func (j J) Join(a []string, v string) string {\n"
+        "    a[0] = v\n"
+        "    return v\n"
+        "}\n"
+        "func f(strings J, s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := strings.Join(p, s)\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", false
+    },
 };
 
 int main(void) {

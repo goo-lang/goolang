@@ -649,8 +649,11 @@ static bool push_elem_site(Collected* c, const char* target, ASTNode* expr,
     return true;
 }
 
-// Does `call` name `want`, a builtin or package function, and not a local that
-// shadows it? A shadowed name answers false, which only refuses more.
+static bool decl_binds_name(const FuncDeclNode* decl, const char* name);
+
+// Does `call` name `want`, a builtin or package function, and not a local,
+// parameter or named result that shadows it? A shadowed name answers false,
+// which only refuses more.
 static bool call_is_named(Collected* c, CallExprNode* call, const char* pkg,
                           const char* want) {
     ASTNode* fn = call->function;
@@ -680,7 +683,13 @@ static bool call_is_named(Collected* c, CallExprNode* call, const char* pkg,
     if (pkg && strcmp(base, pkg) != 0) {
         return false;
     }
-    LocalRecord* shadow = find_record(c, pkg ? pkg : want);
+    // A parameter or named result of that name shadows it too, and has no
+    // record unless the body assigns it.
+    const char* bound = pkg ? pkg : want;
+    if (decl_binds_name(c->decl, bound)) {
+        return false;
+    }
+    LocalRecord* shadow = find_record(c, bound);
     return !(shadow && shadow->declared);
 }
 
@@ -1553,6 +1562,27 @@ static bool store_may_reach_array(Collected* c, const ParamEscapeResult* pe,
     return !all_values_release_safe(c, pe, h);
 }
 
+// Does another local whose address is taken hold `source`'s value? `q := p[:];
+// r := &q[0]; *r = v` writes p's slot 0 through r, a store no element site
+// records: condition 8 refuses q, but p reads as unaliased. So the address of
+// any holder of p counts against p's elements, exactly as the address of p
+// itself does (where condition 8 refuses p outright).
+static bool address_taken(const Collected* c, const char* name);
+
+static bool addr_taken_holder(Collected* c, const LocalEscapeSummary* les,
+                              const char* source) {
+    for (size_t i = 0; i < c->count; i++) {
+        const LocalRecord* t = &c->items[i];
+        if (!t->declared || strcmp(t->name, source) == 0) {
+            continue;
+        }
+        if (address_taken(c, t->name) && local_escape_may_hold(les, t->name, source)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Can a write into the array reached through `path` (`q[0]`, `b.f`) land in
 // local `source`'s array? Yes when the path names source itself, or names a
 // declared local that may hold it. No fresh-holder exemption here: b being a
@@ -2204,7 +2234,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
         for (size_t i = 0; i < pf->count; i++) {
             const char* nm = pf->decisions[i].local_name;
             if (!nm) continue;
-            bool any = false, all_owned = true;
+            bool any = false;
+            bool all_owned = !addr_taken_holder(&c, les, nm);
             for (size_t j = 0; j < c.elem_count && all_owned; j++) {
                 if (c.elem_sites[j].path) {
                     if (path_may_reach_array(&c, les, c.elem_sites[j].path, nm,
@@ -2228,8 +2259,10 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
                 }
             }
             bool from_binding = binding_returns_owned_elems(&c, nm);
-            pf->decisions[i].owns_elems =
-                !c.elem_sites_lost && all_owned && (any || from_binding);
+            // An unreadable walk may have missed a store, so the answer is
+            // false here and not only behind codegen's RELEASE_OK gate.
+            pf->decisions[i].owns_elems = !c.unreadable && !c.elem_sites_lost
+                                          && all_owned && (any || from_binding);
         }
 
         // Classify the key sites NOW, because binding_is_owned needs `pe` and
