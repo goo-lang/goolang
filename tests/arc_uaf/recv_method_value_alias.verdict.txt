@@ -1,7 +1,8 @@
 [arc?] T__reg: t -> RELEASE_NO_NO_BINDING
 [arc?] mk: t -> RELEASE_NO_ESCAPES
 [arc?] mk: p -> RELEASE_NO_ESCAPES
-[arc?] mk: f -> RELEASE_NO_NOT_OWNED
+[arc?] mk: f -> RELEASE_OK
+[arc] mk: will release f at function exit (field=1, dtor=none)
 [arc?] fill: a -> RELEASE_NO_NOT_OWNED
 [arc?] fill: s -> RELEASE_NO_NOT_OWNED
 [arc?] fill: i -> RELEASE_NO_LOOP_SCOPE

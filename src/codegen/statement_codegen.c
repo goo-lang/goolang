@@ -3512,6 +3512,22 @@ bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, Type* goo_type, int* 
         return true;
     }
 
+    if (LLVMGetTypeKind(value_ty) == LLVMStructTypeKind &&
+        goo_type && goo_type->kind == TYPE_FUNCTION &&
+        LLVMCountStructElementTypes(value_ty) == 2U &&
+        LLVMGetTypeKind(LLVMStructGetTypeAtIndex(value_ty, 0)) == LLVMPointerTypeKind &&
+        LLVMGetTypeKind(LLVMStructGetTypeAtIndex(value_ty, 1)) == LLVMPointerTypeKind) {
+        // A FUNCTION VALUE: `{ thunk, env }` (codegen_get_funcval_pair_type).
+        // Field 0 is CODE and must never be freed; the environment is FIELD 1.
+        // Every env is NULL (a named function, a closure that captures
+        // nothing) or a codegen_emit_alloc block (a method value's receiver
+        // cell, a closure's captures), so a release or an immortal mark on it
+        // is well-defined. Which func values are OWNED is release_decision's
+        // call: only a method value, whose env nothing else points at.
+        *field_out = 1;
+        return true;
+    }
+
     // Refused on purpose, TYPE_INTERFACE included: an interface is
     // `{ vtable*, data* }`, so field 0 there is a VTABLE and must never be
     // freed. That is why this is a per-site decision and not a rule.
@@ -3635,15 +3651,14 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     // and fmt's error-printing use, so this stays in lockstep with them
     // rather than drifting on a second, private definition.
     //
-    // `field == 1 &&` is belt and braces, deliberately redundant with
-    // type_is_error: the name test says WHAT the type is, and the field
-    // test says the slot has the SHAPE that name implies (the nullable-of-
-    // pointer struct, not a bare pointer, a slice, or a string). Either
-    // test alone is enough today, because only the nullable-of-pointer arm
-    // ever sets field to 1. Together they survive a change to the other --
-    // a future arm that reused field 1 for something else, or a future
-    // widening of type_is_error, would each still be caught by the
-    // remaining check.
+    // `field == 1 &&` and type_is_error each say something the other does
+    // not: the name test says WHAT the type is, and the field test says the
+    // slot has the SHAPE that name implies (the nullable-of-pointer struct,
+    // not a bare pointer, a slice, or a string). The field test alone is NOT
+    // enough: the function-value arm sets field 1 for a `{ thunk, env }` pair,
+    // and only type_is_error keeps goo_error_dtor off that environment. The
+    // name test alone would survive a widening of type_is_error to a shape
+    // with no pointer in field 1 only by luck.
     const char* dtor = (info->goo_type && info->goo_type->kind == TYPE_MAP)
                      ? "goo_map_dtor"
                      : ((field == 1 && type_is_error(info->goo_type)) ? "goo_error_dtor" : NULL);

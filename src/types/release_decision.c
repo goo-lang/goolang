@@ -1450,11 +1450,72 @@ static bool is_owned_make(Collected* c, ASTNode* expr) {
     return kind == AST_SLICE_TYPE || kind == AST_MAP_TYPE;
 }
 
+// A METHOD VALUE (`g := t.get`) is a fresh allocation: codegen builds a
+// goo_alloc'd environment cell holding the receiver (composite_codegen.c,
+// codegen_generate_method_value), and nothing else points at it. A
+// func-typed FIELD read (`g := s.cb`) is NOT one -- it copies a pair whose
+// environment belongs to the struct -- so this mirrors codegen's own
+// field-versus-method test exactly, and refuses anything it cannot place.
+// A promoted field or method is rewritten by the checker until the leaf is a
+// direct member of its owner (expression_checker.c, embed_wrap_base), so the
+// direct field list is the whole question. Rows 109-110 and 117-118.
+static bool is_method_value(const ASTNode* expr) {
+    if (!expr || expr->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
+    const Type* vt = expr->node_type;
+    if (!vt || vt->kind != TYPE_FUNCTION) {
+        return false;
+    }
+    const SelectorExprNode* sel = (const SelectorExprNode*)expr;
+    const Type* bt = sel->expr ? sel->expr->node_type : NULL;
+    if (bt && bt->kind == TYPE_POINTER) {
+        bt = bt->data.pointer.pointee_type;
+    }
+    if (!bt || !sel->selector) {
+        return false;
+    }
+    if (bt->kind == TYPE_STRUCT) {
+        // A missed field would read a func FIELD as an owned method value
+        // and free the struct's closure environment, so the list must be
+        // there whenever the count says it is.
+        GOO_ASSERT(bt->data.struct_type.field_count == 0U ||
+                   bt->data.struct_type.fields != NULL);
+        for (size_t i = 0; i < bt->data.struct_type.field_count; i++) {
+            const char* fname = bt->data.struct_type.fields[i].name;
+            if (fname && strcmp(fname, sel->selector) == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+    // A named non-struct type has no fields, so an accepted selector on it is
+    // a method. Only kinds that can carry a method set qualify; a package, an
+    // interface (dispatched through its vtable, no bound env) and `error` do
+    // not.
+    if (!bt->name || type_is_error(bt)) {
+        return false;
+    }
+    switch (bt->kind) {
+        case TYPE_BOOL: case TYPE_STRING: case TYPE_CHAR:
+        case TYPE_INT8: case TYPE_INT16: case TYPE_INT32: case TYPE_INT64:
+        case TYPE_UINT8: case TYPE_UINT16: case TYPE_UINT32: case TYPE_UINT64:
+        case TYPE_FLOAT32: case TYPE_FLOAT64:
+        case TYPE_ARRAY: case TYPE_SLICE: case TYPE_MAP:
+            return true;
+        default:
+            return false;
+    }
+}
+
 static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode* value) {
     if (!value) return false;
 
     if (is_new_call(value) || is_addr_of_composite(value)) return true;
     if (is_owned_make(c, value)) {
+        return true;
+    }
+    if (is_method_value(value)) {
         return true;
     }
 
