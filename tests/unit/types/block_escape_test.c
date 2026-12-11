@@ -621,6 +621,27 @@ static TestRow rows[] = {
         "}\n",
         1, { true }
     },
+    {
+        37, "a bare call reaches the free function, not a method of the same name",
+        // param_escape_test row 31 explains the collision; this row pins
+        // the lookup in block_callee_retention.
+        "package main\n"
+        "var G *int\n"
+        "type T struct { v int }\n"
+        "func (t *T) Keep(a *int, b *int) {\n"
+        "}\n"
+        "func Keep(a *int, b *int) {\n"
+        "    G = b\n"
+        "}\n"
+        "func f() {\n"
+        "    arena {\n"
+        "        x := new(int)\n"
+        "        y := new(int)\n"
+        "        Keep(x, y)\n"
+        "    }\n"
+        "}\n",
+        2, { false, true }
+    },
 };
 
 

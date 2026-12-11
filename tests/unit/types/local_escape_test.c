@@ -927,6 +927,25 @@ static TestRow rows[] = {
                  .expected_reasons = ESCAPE_REASON_CALL_OPAQUE | ESCAPE_REASON_RETURN,
                  .check_reasons = true } }, 1
     },
+    {
+        53, "a bare call reaches the free function, not a method of the same name",
+        // param_escape_test row 31 explains the collision; this row pins
+        // the lookup in local_callee_retention.
+        "package main\n"
+        "var G *int\n"
+        "type T struct { v int }\n"
+        "func (t *T) Keep(a *int, b *int) {\n"
+        "}\n"
+        "func Keep(a *int, b *int) {\n"
+        "    G = b\n"
+        "}\n"
+        "func f() {\n"
+        "    x := new(int)\n"
+        "    y := new(int)\n"
+        "    Keep(x, y)\n"
+        "}\n",
+        "f", { { "x", false, 0, false }, { "y", true, 0, false } }, 2
+    },
 };
 
 

@@ -116,10 +116,16 @@ static bool registry_add(Registry* reg, FuncDeclNode* decl) {
     return true;
 }
 
-static FuncInfo* registry_find(Registry* reg, const char* name) {
+// The function a bare call `name(...)` reaches. A method is registered under
+// its bare name too, and a bare call never calls a method, so a method is
+// skipped: taking the first entry NAMED `name` gave `Keep(x, y)` the summary
+// of a method Keep declared before the free function, and ARC freed an
+// argument the free function had stored (param_escape_test row 31).
+static FuncInfo* registry_find_bare_call(Registry* reg, const char* name) {
     if (!reg || !name) return NULL;
     for (size_t i = 0; i < reg->count; i++) {
-        if (strcmp(reg->items[i].name, name) == 0) return &reg->items[i];
+        if (reg->items[i].decl->receiver) { continue; }
+        if (strcmp(reg->items[i].name, name) == 0) { return &reg->items[i]; }
     }
     return NULL;
 }
@@ -176,7 +182,7 @@ static bool param_callee_retention(EscapeCtx* ctx, const char* name,
                                    const bool** out_escapes, size_t* out_count,
                                    bool* out_return_escapes) {
     ParamOwner* own = (ParamOwner*)ctx->owner;
-    FuncInfo* callee = registry_find(own->reg, name);
+    FuncInfo* callee = registry_find_bare_call(own->reg, name);
     if (!callee) return false;
     *out_escapes = callee->escapes;
     *out_count = callee->param_count;
@@ -465,6 +471,17 @@ const ParamEscapeSummary* param_escape_lookup(const ParamEscapeResult* result, c
         if (result->summaries[i].function_name && strcmp(result->summaries[i].function_name, fn) == 0) {
             return &result->summaries[i];
         }
+    }
+    return NULL;
+}
+
+const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult* result,
+                                                        const char* fn) {
+    if (!result || !fn) { return NULL; }
+    for (size_t i = 0; i < result->count; i++) {
+        const ParamEscapeSummary* s = &result->summaries[i];
+        if (s->is_method) { continue; }
+        if (s->function_name && strcmp(s->function_name, fn) == 0) { return s; }
     }
     return NULL;
 }

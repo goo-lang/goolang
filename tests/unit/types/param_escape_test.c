@@ -460,6 +460,29 @@ static TestRow rows[] = {
         { { "pick", 2, { true, false }, true, true },
           { "keep", 1, { true }, true, true } }, 2
     },
+    {
+        31, "a bare call reaches the free function, not a method of the same name",
+        // The method T.Keep is declared FIRST and keeps nothing; the free
+        // function Keep stores b in a global. `Keep(x, y)` is a bare call, and
+        // a bare call never calls a method, but the callee lookup took the
+        // first summary NAMED "Keep": the method's. b's retention was lost and
+        // ARC freed a value the global still held (valgrind: invalid read,
+        // tests/arc_uaf/method_name_collision.goo). The method has the free
+        // function's parameters, so the wrong summary cannot be told apart by
+        // its parameter count.
+        "package main\n"
+        "var G *int\n"
+        "type T struct { v int }\n"
+        "func (t *T) Keep(a *int, b *int) {\n"
+        "}\n"
+        "func Keep(a *int, b *int) {\n"
+        "    G = b\n"
+        "}\n"
+        "func pass(a *int, b *int) {\n"
+        "    Keep(a, b)\n"
+        "}\n",
+        { { "pass", 2, { false, true }, false, false } }, 1
+    },
 };
 
 // returns_fresh rows (finding C2). A table of their own, because they assert
