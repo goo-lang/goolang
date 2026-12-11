@@ -564,11 +564,21 @@ length while the block count holds. The figures in this section are for a progra
   _alias,_paren}.goo, valgrind red before.
   Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
   exit on both builds, and a method value whose method keeps nothing emits
-  the same IR on both (t stays on the stack). A SEPARATE, older leak: every
-  method value evaluation heap-allocates its bound environment (one
-  `goo_alloc` holding the receiver pointer) and nothing frees it. 1,000 loop
-  iterations with two method values each leave 2,000 blocks (48,000 bytes)
-  on both builds.
+  the same IR on both (t stays on the stack).
+- **A method value's environment is released (fix/method-value-env,
+  2026-12-12).** `g := t.get` heap-allocates a cell holding the receiver (a
+  pointer, or a COPY of T for a value receiver), and until this fix nothing
+  freed it: 1,000 iterations with two method values left 2,000 blocks. A
+  method value is now an OWNED binding (release_decision.c,
+  is_method_value, which mirrors codegen's field-versus-method test, so a
+  func-typed FIELD read `s.cb` is never owned), and the release frees FIELD 1
+  of the `{ thunk, env }` pair. Calling g never hands the cell anywhere: the
+  thunk loads the receiver out of it. Refused as for any owned value: `return
+  g`, `go`, `defer` in a loop, a store, a rebind while another local holds
+  the old env (rows 109-118). Gated by arc_release_probe (560,000 bytes
+  leaked with release off, 0 on). The receiver itself is unaffected: t stays
+  refused, now as RELEASE_NO_ADDR_TAKEN. CLOSURE environments still leak the
+  same way; a func literal is not an owned binding.
 - **A multi-assign target gets no store release.** `a, b = x, y` stores
   without freeing what the slots held. A LEAK, never a use-after-free, and
   untested rather than proven absent.
