@@ -30,6 +30,7 @@
 #include "local_escape.h"
 #include "returns_fresh.h"
 #include "shim_signatures.h"
+#include "types.h"
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -202,7 +203,13 @@ typedef struct {
     // `q[0][0] = e` (path `q[0]`), `b.f[0] = e` (path `b.f`). Whose array that
     // is cannot be read off the syntax, so every local the path names is
     // suspect.
-    struct { const char* target; ASTNode* expr; ASTNode* path; } *elem_sites;
+    //
+    // A HOLDERS-ONLY indirect site is a slice passed to a callee through a
+    // path (`fill(b.f, v)`, `fill(q[0], v)`). The callee can write the array the
+    // path reaches, but a path through an element of `source` itself
+    // (`strings.TrimSpace(fields[i])`) hands over the element, never source's
+    // own slots, so only the OTHER locals the path names are suspect.
+    struct { const char* target; ASTNode* expr; ASTNode* path; bool holders_only; } *elem_sites;
     size_t       elem_count;
     size_t       elem_cap;
     // The `append(L, ...)` calls the walk recorded as self-appends. They are
@@ -582,13 +589,13 @@ static void note_key_site(WalkCtx* ctx, ASTNode* lhs) {
 // store of a value nobody can name, and it is recorded rather than skipped:
 // skipping it would let the slice's other, fresh elements vouch for it.
 static bool push_elem_site(Collected* c, const char* target, ASTNode* expr,
-                           ASTNode* path);
+                           ASTNode* path, bool holders_only);
 
 static void note_elem_site(WalkCtx* ctx, const char* target, ASTNode* expr) {
     if (!target) {
         return;
     }
-    push_elem_site(ctx->out, target, expr, NULL);
+    push_elem_site(ctx->out, target, expr, NULL, false);
 }
 
 // The local whose OWN array `dest` is, or NULL. A bare local and any slice of
@@ -612,15 +619,15 @@ static void note_array_write(Collected* c, ASTNode* dest, ASTNode* value) {
     }
     const char* owner = array_owner_name(dest);
     if (owner) {
-        push_elem_site(c, owner, value, NULL);
+        push_elem_site(c, owner, value, NULL, false);
     } else {
-        push_elem_site(c, NULL, NULL, dest);
+        push_elem_site(c, NULL, NULL, dest, false);
     }
 }
 
 // Records one site. Returns false, and poisons the function, when it cannot.
 static bool push_elem_site(Collected* c, const char* target, ASTNode* expr,
-                           ASTNode* path) {
+                           ASTNode* path, bool holders_only) {
     if (c->elem_count >= c->elem_cap) {
         size_t ncap = c->elem_cap ? c->elem_cap * 2 : 4;
         void* grown = realloc(c->elem_sites, ncap * sizeof(*c->elem_sites));
@@ -637,21 +644,128 @@ static bool push_elem_site(Collected* c, const char* target, ASTNode* expr,
     c->elem_sites[c->elem_count].target = target;
     c->elem_sites[c->elem_count].expr = expr;
     c->elem_sites[c->elem_count].path = path;
+    c->elem_sites[c->elem_count].holders_only = holders_only;
     c->elem_count++;
     return true;
 }
 
-// Every append call that is NOT a recorded self-append writes its arguments
-// into its first argument's array, wherever the call sits: `q := append(p[:1],
-// s)` puts s in p's slot 1. The list comes from returns_fresh's complete scan,
-// because the statement walk above does not reach every expression.
-static void note_other_appends(Collected* c, FuncDeclNode* decl) {
+// Does `call` name `want`, a builtin or package function, and not a local that
+// shadows it? A shadowed name answers false, which only refuses more.
+static bool call_is_named(Collected* c, CallExprNode* call, const char* pkg,
+                          const char* want) {
+    ASTNode* fn = call->function;
+    if (!fn) {
+        return false;
+    }
+    const char* base = NULL;
+    const char* name = NULL;
+    if (fn->type == AST_IDENTIFIER) {
+        name = ((IdentifierNode*)fn)->name;
+    } else if (fn->type == AST_SELECTOR_EXPR) {
+        SelectorExprNode* sel = (SelectorExprNode*)fn;
+        if (!sel->expr || sel->expr->type != AST_IDENTIFIER) {
+            return false;
+        }
+        base = ((IdentifierNode*)sel->expr)->name;
+        name = sel->selector;
+    } else {
+        return false;
+    }
+    if (!name || strcmp(name, want) != 0) {
+        return false;
+    }
+    if ((pkg == NULL) != (base == NULL)) {
+        return false;
+    }
+    if (pkg && strcmp(base, pkg) != 0) {
+        return false;
+    }
+    LocalRecord* shadow = find_record(c, pkg ? pkg : want);
+    return !(shadow && shadow->declared);
+}
+
+// A callee that reads the slices it is passed and writes none of their
+// elements. DECIDED ONE CALLEE AT A TIME, each with a release_decision_test
+// row: no summary says what a callee does to a slice's elements, so every
+// other call is assumed to write them. strings.Join is here because the
+// daemon's parts and bench/text's kept reach it and own their elements.
+static bool call_reads_slices_only(Collected* c, CallExprNode* call) {
+    return call_is_named(c, call, NULL, "len")
+        || call_is_named(c, call, NULL, "cap")
+        || call_is_named(c, call, "strings", "Join");
+}
+
+// A slice argument hands the callee its array. A bare local or a slice of one
+// is that local's own array, a direct site with a value nobody can name. Any
+// other path is a holders-only site, see Collected.elem_sites.
+//
+// THE ONE PLACE THIS MODULE READS A TYPE, and only to skip. A bool, number or
+// string argument reaches no array, so passing one (`strings.ToUpper(w)` with
+// w ranging over xs) must not read as handing the callee xs's array, which is
+// what local_escape's "w may hold xs" would otherwise say. A missing type, or
+// any other kind, keeps the site: the check can only lose a refusal for a value
+// whose type proves it holds no array.
+static bool arg_holds_no_array(const ASTNode* arg) {
+    const Type* t = arg->node_type;
+    if (!t) {
+        return false;
+    }
+    switch (t->kind) {
+        case TYPE_BOOL:
+        case TYPE_INT8:
+        case TYPE_INT16:
+        case TYPE_INT32:
+        case TYPE_INT64:
+        case TYPE_UINT8:
+        case TYPE_UINT16:
+        case TYPE_UINT32:
+        case TYPE_UINT64:
+        case TYPE_FLOAT32:
+        case TYPE_FLOAT64:
+        case TYPE_STRING:
+        case TYPE_CHAR:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static void note_call_arg(Collected* c, ASTNode* arg) {
+    if (arg_holds_no_array(arg)) {
+        return;
+    }
+    const char* owner = array_owner_name(arg);
+    if (owner) {
+        push_elem_site(c, owner, NULL, NULL, false);
+    } else {
+        push_elem_site(c, NULL, NULL, arg, true);
+    }
+}
+
+// Every call, wherever it sits, from returns_fresh's complete scan, because
+// the statement walk above does not reach every expression.
+//
+// An append that is NOT a recorded self-append writes its arguments into its
+// first argument's array: `q := append(p[:1], s)` puts s in p's slot 1. Any
+// other callee may write into the array of a slice it is passed, `fill(xs, v)`
+// doing `a[0] = v`, unless it is on the read-only list.
+static void note_calls(Collected* c, FuncDeclNode* decl) {
     ASTNode** calls = NULL;
     size_t n = 0;
-    if (!returns_fresh_append_calls(decl, &calls, &n)) {
+    if (!returns_fresh_calls(decl, &calls, &n)) {
         c->elem_sites_lost = true;   // an incomplete list: any array may be written
     }
     for (size_t i = 0; i < n; i++) {
+        CallExprNode* call = (CallExprNode*)calls[i];
+        if (!call_is_named(c, call, NULL, "append")) {
+            if (call_reads_slices_only(c, call)) {
+                continue;
+            }
+            for (ASTNode* a = call->args; a; a = a->next) {
+                note_call_arg(c, a);
+            }
+            continue;
+        }
         bool is_self = false;
         for (size_t k = 0; k < c->self_append_count && !is_self; k++) {
             is_self = (c->self_append_calls[k] == calls[i]);
@@ -659,7 +773,6 @@ static void note_other_appends(Collected* c, FuncDeclNode* decl) {
         if (is_self) {
             continue;
         }
-        CallExprNode* call = (CallExprNode*)calls[i];
         ASTNode* dest = call->args;
         if (!dest) {
             continue;
@@ -1447,9 +1560,10 @@ static bool store_may_reach_array(Collected* c, const ParamEscapeResult* pe,
 static bool expr_names_local(ASTNode* e, const char* target, bool* unknown);
 
 static bool path_may_reach_array(Collected* c, const LocalEscapeSummary* les,
-                                 ASTNode* path, const char* source) {
+                                 ASTNode* path, const char* source,
+                                 bool holders_only) {
     bool unknown = false;
-    if (expr_names_local(path, source, &unknown) || unknown) {
+    if (!holders_only && (expr_names_local(path, source, &unknown) || unknown)) {
         return true;
     }
     for (size_t i = 0; i < c->count; i++) {
@@ -2036,7 +2150,7 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
         walk_stmts(&ctx, ((FuncDeclNode*)d)->body);
         c.addr_unknown = !returns_fresh_addr_taken((FuncDeclNode*)d, &c.addr_names,
                                                    &c.addr_count);
-        note_other_appends(&c, (FuncDeclNode*)d);
+        note_calls(&c, (FuncDeclNode*)d);
         mark_block_escapes(&c, local_escape_find_summary(le, name));
 
         // fn_count counted this same list of declarations, less the methods
@@ -2093,7 +2207,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
             bool any = false, all_owned = true;
             for (size_t j = 0; j < c.elem_count && all_owned; j++) {
                 if (c.elem_sites[j].path) {
-                    if (path_may_reach_array(&c, les, c.elem_sites[j].path, nm)) {
+                    if (path_may_reach_array(&c, les, c.elem_sites[j].path, nm,
+                                             c.elem_sites[j].holders_only)) {
                         all_owned = false;
                     }
                     continue;

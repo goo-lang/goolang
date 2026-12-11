@@ -1,0 +1,27 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// fill writes into the array of the slice it is passed.
+func fill(a []string, v string) {
+	a[0] = v
+}
+
+// fill puts the CALLER's v in xs's slot 0, and nothing in f's own body shows
+// it. The exit walk of xs's elements must not run: it would free v, and main
+// reads v again below. The strings.Join call only reads xs.
+func f(a string, v string) int {
+	xs := []string{a + "1", a + "2"}
+	fill(xs, v)
+	return len(xs) + len(strings.Join(xs, ","))
+}
+
+func main() {
+	v := "caller" + "-owned"
+	n := f("p", v)
+	fmt.Println(n, v)
+	fmt.Println(f("q", v), v)
+}

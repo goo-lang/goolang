@@ -35,16 +35,16 @@ void returns_fresh_compute(ASTNode* program, ParamEscapeResult* pe,
 bool returns_fresh_addr_taken(FuncDeclNode* decl, const char*** names_out,
                               size_t* count_out);
 
-// Every call of the builtin-named `append` in `decl`'s body, wherever it sits
-// in an expression, from the same walk. An append writes into its first
-// argument's array while capacity lasts, so a caller that frees an array's
-// elements needs ALL of them, not only the ones at statement level. A user
-// function named `append` is listed too, which only ever over-reports. The
-// nodes are borrowed from the AST; the caller frees the array in *calls_out.
+// Every call expression in `decl`'s body, wherever it sits in an expression,
+// from the same walk. A callee, `append` included, can write into the array of
+// a slice it is passed, so a caller that frees an array's elements needs ALL of
+// them, not only the ones at statement level. Closure bodies are not walked;
+// a closure's captures are address-taken already. The nodes are borrowed from
+// the AST; the caller frees the array in *calls_out.
 //
 // Returns false when the walk met a node it does not model. Then the list may
 // be incomplete, and the caller must assume any array may be written.
-bool returns_fresh_append_calls(FuncDeclNode* decl, ASTNode*** calls_out,
-                                size_t* count_out);
+bool returns_fresh_calls(FuncDeclNode* decl, ASTNode*** calls_out,
+                         size_t* count_out);
 
 #endif // RETURNS_FRESH_H

@@ -2130,16 +2130,24 @@ static ElemRow elem_rows[] = {
     {
         // NOT EVERY HOLDER SHARES THE ARRAY. q is a new slice of fresh values
         // built from p's elements; its appends write q's array, never p's.
-        // This is the daemon's shape, so a rule that refuses it costs real
-        // reclamation for no safety.
+        // And passing the STRING w to a callee hands it no array. This is the
+        // daemon's shape, so a rule that refuses it costs real reclamation for
+        // no safety.
+        //
+        // No shim here, on purpose: this harness has no shim packages, so a
+        // strings.Split p and its w would have no type, and the call rule
+        // fails closed on a missing type. The real compiler types them; the
+        // corpus count (7 owning slices, unchanged) is the check for that.
         21, "q appends fresh values built from p's elements -> p still owns",
         "package main\n"
-        "import \"strings\"\n"
+        "func up(w string) string {\n"
+        "    return w + \"!\"\n"
+        "}\n"
         "func f(s string) int {\n"
-        "    p := strings.Split(s, \",\")\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
         "    q := []string{}\n"
         "    for _, w := range p {\n"
-        "        q = append(q, strings.ToUpper(w))\n"
+        "        q = append(q, up(w))\n"
         "    }\n"
         "    return len(p) + len(q)\n"
         "}\n",
@@ -2173,6 +2181,67 @@ static ElemRow elem_rows[] = {
         "    return len(p) + len(b.f)\n"
         "}\n",
         "f", "p", false
+    },
+    {
+        // A CALLEE WRITES THE CALLER'S ARRAY. fill's `a[0] = v` is p's slot 0,
+        // and nothing in f's own body shows it.
+        24, "fill(p, PARAMETER) where fill writes a[0] -> p does NOT own its elements",
+        "package main\n"
+        "func fill(a []string, v string) {\n"
+        "    a[0] = v\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    fill(p, s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A view passed to the callee shares the array just the same.
+        25, "fill(p[1:], PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func fill(a []string, v string) {\n"
+        "    a[0] = v\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    fill(p[1:], s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE COST OF THE CONSERVATIVE RULE, pinned so it is a choice and not
+        // an accident. No summary says what a Goo callee does to a slice's
+        // elements, so a callee that only reads them refuses ownership too.
+        // Measured: no slice in the census corpus that owned its elements was
+        // passed to a Goo function. A summary bit in param_escape would lift
+        // this; flip the row when one exists.
+        26, "readOnly(p), a Goo callee that only reads -> p does NOT own (conservative)",
+        "package main\n"
+        "func readOnly(a []string) int {\n"
+        "    return len(a[0])\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    return readOnly(p) + len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE ALLOWLIST ROW. strings.Join reads its slice and writes none of
+        // it; the daemon's parts and text's kept both reach it, and both own
+        // their elements in the measured corpus.
+        27, "strings.Join(p, sep) only reads p -> p still owns its elements",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := strings.Split(s, \",\")\n"
+        "    q := strings.Join(p, \"-\")\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", true
     },
 };
 
