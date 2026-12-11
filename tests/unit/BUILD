@@ -23,6 +23,23 @@ cc_library(
     ],
 )
 
+# A dirty heap for the suites that check a constructor defines every field
+# (variable_new, type_checker_new, function_info_new). A test that uses it links
+# statically with -Wl,--wrap=malloc; see dirty_malloc.h. alwayslink because the
+# references that select __wrap_malloc appear only after --wrap rewrites malloc.
+cc_library(
+    name = "dirty_malloc",
+    srcs = ["dirty_malloc.c"],
+    hdrs = ["dirty_malloc.h"],
+    alwayslink = True,
+    includes = ["."],
+    deps = [":goo_check"],
+    visibility = [
+        "//tests/unit/codegen:__pkg__",
+        "//tests/unit/types:__pkg__",
+    ],
+)
+
 # goo_check_probe (task 14) reads this as a FILE, through -I with a shell C
 # compiler, not as a cc_library dep -- the cc_library above serves the unit
 # suites, which link against it instead. ast/ast_free_leak_test.c is exported

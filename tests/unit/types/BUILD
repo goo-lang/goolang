@@ -152,6 +152,7 @@ goo_cc_test(
         # depending on it: the package cycle named at the top of this file.
         "//src/parser",
         "//src/types:frontend",
+        "//tests/unit:dirty_malloc",
         "//tests/unit:goo_check",
     ],
 )
