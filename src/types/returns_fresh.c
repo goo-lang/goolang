@@ -440,7 +440,8 @@ static void scan_stmts(FreshScan* s, ASTNode* stmt, bool has_results) {
                     if (has_results) { s->bare_return = true; }
                     break;
                 }
-                const size_t stmt_no = s->return_stmt_count++;
+                const size_t stmt_no = s->return_stmt_count;
+                s->return_stmt_count++;
                 for (ASTNode* v = n->values; v; v = v->next) {
                     scan_expr(s, v);
                     if (s->return_count >= s->return_cap) {
@@ -803,34 +804,62 @@ static size_t result_slot_count(const FuncDeclNode* decl) {
 // a local (classify_local then proves it fresh), no local named twice, and no
 // result local that local_escape says may hold another. A composite or a call
 // is refused here: an object can hide inside it where no name check sees it.
+// The name of a returned identifier, or NULL for any other value.
+static const char* returned_name(const ASTNode* v) {
+    const char* name = NULL;
+    if (v->type == AST_IDENTIFIER) {
+        name = ((const IdentifierNode*)v)->name;
+    }
+    return name;
+}
+
+// One return statement, scan->returns[first, end): every value a literal or a
+// local, no local named twice, and no local that may hold another.
+static bool return_values_distinct(const FreshClassify* c, size_t first, size_t end) {
+    const FreshScan* scan = c->scan;
+    bool ok = true;
+    for (size_t a = first; ok && (a < end); a++) {
+        const ASTNode* va = scan->returns[a].value;
+        const char* na = returned_name(va);
+        if (va->type == AST_LITERAL) {
+            continue;
+        }
+        ok = (na != NULL);
+        for (size_t b = a + 1U; ok && (b < end); b++) {
+            const char* nb = returned_name(scan->returns[b].value);
+            if (nb != NULL) {
+                ok = (strcmp(na, nb) != 0)
+                     && !local_escape_may_hold(c->locals, na, nb)
+                     && !local_escape_may_hold(c->locals, nb, na);
+            }
+        }
+    }
+    return ok;
+}
+
+// Several results are several owners only when they are several objects. Each
+// result can be fresh on its own while two of them are one object (`return b,
+// b`, `c := b; return b, c`, `return b, &Holder{p: b}`), and a caller that owned
+// both would free it twice. So every return statement of a multi-result
+// function must give one value per slot, each a literal (it frees nothing) or
+// a local (classify_local then proves it fresh), no local named twice, and no
+// result local that local_escape says may hold another. A composite or a call
+// is refused here: an object can hide inside it where no name check sees it.
 static bool multi_returns_distinct(const FreshClassify* c, size_t slots) {
     const FreshScan* scan = c->scan;
     GOO_ASSERT(slots > 1U);
-    for (size_t i = 0; i < scan->return_count; ) {
-        size_t end = i;
-        while (end < scan->return_count && scan->returns[end].stmt == scan->returns[i].stmt) {
+    bool ok = true;
+    size_t first = 0U;
+    while (ok && (first < scan->return_count)) {
+        size_t end = first;
+        while ((end < scan->return_count)
+               && (scan->returns[end].stmt == scan->returns[first].stmt)) {
             end++;
         }
-        if (end - i != slots) { return false; }
-        for (size_t a = i; a < end; a++) {
-            const ASTNode* va = scan->returns[a].value;
-            if (va->type == AST_LITERAL) { continue; }
-            if (va->type != AST_IDENTIFIER) { return false; }
-            const char* na = ((const IdentifierNode*)va)->name;
-            for (size_t b = a + 1U; b < end; b++) {
-                const ASTNode* vb = scan->returns[b].value;
-                if (vb->type != AST_IDENTIFIER) { continue; }
-                const char* nb = ((const IdentifierNode*)vb)->name;
-                if (strcmp(na, nb) == 0) { return false; }
-                if (local_escape_may_hold(c->locals, na, nb)
-                    || local_escape_may_hold(c->locals, nb, na)) {
-                    return false;
-                }
-            }
-        }
-        i = end;
+        ok = ((end - first) == slots) && return_values_distinct(c, first, end);
+        first = end;
     }
-    return true;
+    return ok;
 }
 
 static void collect_fresh_facts(const FreshFuncs* funcs, const FreshFunc* f,
