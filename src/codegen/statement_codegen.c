@@ -1915,16 +1915,23 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
         LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
         // Invariant: the i64 key slot must match the checker's `int`.
         GOO_ASSERT(type_checker_get_builtin(checker, TYPE_INT64) != NULL);
-        LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i64t,
-                                                     for_stmt->key_name ? for_stmt->key_name : "range_i");
+        // A hidden counter drives the loop. The key variable is a separate
+        // slot, refreshed from the counter at each iteration start, so a
+        // write to the key in the body cannot change the iteration count
+        // (Go 1.22 per-iteration variable). For a string, the counter is the
+        // byte offset and the key is the offset of the current rune.
+        LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i64t, "range_i");
         LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), idx_alloca);
+        LLVMValueRef key_slot = NULL;
         if (for_stmt->key_name) {
-            ValueInfo* kv = value_info_new(for_stmt->key_name, idx_alloca,
+            key_slot = codegen_alloc_local(codegen, i64t, for_stmt->key_name);
+            ValueInfo* kv = value_info_new(for_stmt->key_name, key_slot,
                                           type_checker_get_builtin(checker, TYPE_INT64));
             kv->is_lvalue = 1;
             kv->is_initialized = 1;
             vscope_add(codegen, kv);
         }
+        GOO_ASSERT(idx_alloca != NULL && (for_stmt->key_name == NULL || key_slot != idx_alloca));
 
         // Allocate value var (per-iteration). Mirrored to type-check
         // scope below.
@@ -2000,6 +2007,9 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
                                                   data_ptr, indices, 1, "elem_ptr");
             LLVMValueRef elem_val = LLVMBuildLoad2(codegen->builder, llvm_elem, elem_ptr, "elem");
             LLVMBuildStore(codegen->builder, elem_val, val_alloca);
+        }
+        if (key_slot) {
+            LLVMBuildStore(codegen->builder, i_loaded, key_slot);
         }
         // break exits to rexit; continue jumps to rpost (the increment block).
         if (!cfctx_push_loop(&codegen->cfctx, rexit, rpost)) {
