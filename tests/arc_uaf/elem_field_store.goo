@@ -1,0 +1,24 @@
+package main
+
+import "fmt"
+
+type B struct {
+	f []string
+}
+
+// b is a fresh struct literal, but b.f IS xs's array, so `b.f[0] = v` puts
+// the CALLER's v in xs's slot 0. The exit walk of xs's elements must not run:
+// it would free v, and main reads v again below.
+func f(a string, v string) int {
+	xs := []string{a + "1", a + "2"}
+	b := B{f: xs}
+	b.f[0] = v
+	return len(xs) + len(b.f)
+}
+
+func main() {
+	v := "caller" + "-owned"
+	n := f("p", v)
+	fmt.Println(n, v)
+	fmt.Println(f("q", v), v)
+}

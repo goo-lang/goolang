@@ -77,6 +77,8 @@ typedef struct {
     size_t        binding_count, binding_cap;
     const char**  addr_taken;   // every name that `&name` or a closure reaches
     size_t        addr_count, addr_cap;
+    ASTNode**     append_calls; // every `append(...)` call, at any depth
+    size_t        append_count, append_cap;
     FreshReturn*  returns;
     size_t        return_count, return_cap;
     bool          bare_return;  // a bare `return` in a function with results
@@ -232,6 +234,15 @@ static void scan_expr(FreshScan* s, ASTNode* e) {
             return;
         case AST_CALL_EXPR: {
             CallExprNode* call = (CallExprNode*)e;
+            if (call->function && call->function->type == AST_IDENTIFIER
+                && strcmp(((IdentifierNode*)call->function)->name, "append") == 0) {
+                if (s->append_count >= s->append_cap) {
+                    s->append_cap = (s->append_cap != 0U) ? (s->append_cap * 2U) : 8U;
+                    s->append_calls = xrealloc(s->append_calls,
+                                               s->append_cap * sizeof(*s->append_calls));
+                }
+                s->append_calls[s->append_count++] = e;
+            }
             scan_expr(s, call->function);
             for (ASTNode* a = call->args; a; a = a->next) { scan_expr(s, a); }
             return;
@@ -530,6 +541,7 @@ static void scan_free(FreshScan* s) {
     free(s->scope);
     free(s->bindings);
     free(s->addr_taken);
+    free(s->append_calls);
     free(s->returns);
 }
 
@@ -549,6 +561,24 @@ bool returns_fresh_addr_taken(FuncDeclNode* decl, const char*** names_out,
     *names_out = scan.addr_taken;
     *count_out = scan.addr_count;
     scan.addr_taken = NULL;
+    scan_free(&scan);
+    return readable;
+}
+
+bool returns_fresh_append_calls(FuncDeclNode* decl, ASTNode*** calls_out,
+                                size_t* count_out) {
+    *calls_out = NULL;
+    *count_out = 0U;
+    if (!decl || !decl->body) {
+        return true;
+    }
+    FreshScan scan = {0};
+    scan_stmts(&scan, decl->body, decl->return_type != NULL);
+    bool readable = !scan.unreadable;
+    // The array moves to the caller; scan_free then frees the rest.
+    *calls_out = scan.append_calls;
+    *count_out = scan.append_count;
+    scan.append_calls = NULL;
     scan_free(&scan);
     return readable;
 }

@@ -191,12 +191,26 @@ typedef struct {
     //
     // A local with NO entry here owns no elements, which is the safe answer and
     // the behaviour every program had before this existed.
-    // A NULL expr is a store whose value this module cannot name (a compound
-    // `L[i] += x`, or a multiple assignment with no paired value). It reads as
+    // Two kinds of site. A DIRECT site (path == NULL) is a value stored into
+    // `target`'s own array: a literal element, an append argument, `L[i] = e`.
+    // A NULL expr there is a value this module cannot name (a compound
+    // `L[i] += x`, a multiple assignment with no paired value); it reads as
     // never owned, through binding_is_owned(NULL).
-    struct { const char* target; ASTNode* expr; } *elem_sites;
+    //
+    // An INDIRECT site (path != NULL, target == NULL) is a write into an array
+    // reached through `path`, which is not a bare local or a slice of one:
+    // `q[0][0] = e` (path `q[0]`), `b.f[0] = e` (path `b.f`). Whose array that
+    // is cannot be read off the syntax, so every local the path names is
+    // suspect.
+    struct { const char* target; ASTNode* expr; ASTNode* path; } *elem_sites;
     size_t       elem_count;
     size_t       elem_cap;
+    // The `append(L, ...)` calls the walk recorded as self-appends. They are
+    // direct sites already; every OTHER append call is found by the complete
+    // scan in returns_fresh and recorded after the walk.
+    ASTNode**    self_append_calls;
+    size_t       self_append_count;
+    size_t       self_append_cap;
     // An element site that could not be recorded. A dropped site would let a
     // borrowed element go unseen, so this refuses element ownership to every
     // local of the function.
@@ -567,9 +581,46 @@ static void note_key_site(WalkCtx* ctx, ASTNode* lhs) {
 // Record one expression stored into slice local `target`. A NULL `expr` is a
 // store of a value nobody can name, and it is recorded rather than skipped:
 // skipping it would let the slice's other, fresh elements vouch for it.
+static bool push_elem_site(Collected* c, const char* target, ASTNode* expr,
+                           ASTNode* path);
+
 static void note_elem_site(WalkCtx* ctx, const char* target, ASTNode* expr) {
-    if (!target) return;
-    Collected* c = ctx->out;
+    if (!target) {
+        return;
+    }
+    push_elem_site(ctx->out, target, expr, NULL);
+}
+
+// The local whose OWN array `dest` is, or NULL. A bare local and any slice of
+// it (`L`, `L[1:]`, `L[:n][i:]`) share L's array; anything reached through a
+// selector or an element index is some other array.
+static const char* array_owner_name(ASTNode* dest) {
+    while (dest && dest->type == AST_SLICE_INDEX_EXPR) {
+        dest = ((SliceIndexExprNode*)dest)->expr;
+    }
+    if (!dest || dest->type != AST_IDENTIFIER) {
+        return NULL;
+    }
+    return ((IdentifierNode*)dest)->name;
+}
+
+// `value` is written into the array `dest` names. NULL value: a value this
+// module cannot name, never owned.
+static void note_array_write(Collected* c, ASTNode* dest, ASTNode* value) {
+    if (!dest) {
+        return;
+    }
+    const char* owner = array_owner_name(dest);
+    if (owner) {
+        push_elem_site(c, owner, value, NULL);
+    } else {
+        push_elem_site(c, NULL, NULL, dest);
+    }
+}
+
+// Records one site. Returns false, and poisons the function, when it cannot.
+static bool push_elem_site(Collected* c, const char* target, ASTNode* expr,
+                           ASTNode* path) {
     if (c->elem_count >= c->elem_cap) {
         size_t ncap = c->elem_cap ? c->elem_cap * 2 : 4;
         void* grown = realloc(c->elem_sites, ncap * sizeof(*c->elem_sites));
@@ -578,14 +629,63 @@ static void note_elem_site(WalkCtx* ctx, const char* target, ASTNode* expr) {
         // whole function rather than fail open.
         if (!grown) {
             c->elem_sites_lost = true;
-            return;
+            return false;
         }
         c->elem_sites = grown;
         c->elem_cap = ncap;
     }
     c->elem_sites[c->elem_count].target = target;
     c->elem_sites[c->elem_count].expr = expr;
+    c->elem_sites[c->elem_count].path = path;
     c->elem_count++;
+    return true;
+}
+
+// Every append call that is NOT a recorded self-append writes its arguments
+// into its first argument's array, wherever the call sits: `q := append(p[:1],
+// s)` puts s in p's slot 1. The list comes from returns_fresh's complete scan,
+// because the statement walk above does not reach every expression.
+static void note_other_appends(Collected* c, FuncDeclNode* decl) {
+    ASTNode** calls = NULL;
+    size_t n = 0;
+    if (!returns_fresh_append_calls(decl, &calls, &n)) {
+        c->elem_sites_lost = true;   // an incomplete list: any array may be written
+    }
+    for (size_t i = 0; i < n; i++) {
+        bool is_self = false;
+        for (size_t k = 0; k < c->self_append_count && !is_self; k++) {
+            is_self = (c->self_append_calls[k] == calls[i]);
+        }
+        if (is_self) {
+            continue;
+        }
+        CallExprNode* call = (CallExprNode*)calls[i];
+        ASTNode* dest = call->args;
+        if (!dest) {
+            continue;
+        }
+        for (ASTNode* a = dest->next; a; a = a->next) {
+            // A spread copies the ELEMENTS of `a`, which no node names.
+            bool spread = call->has_spread && a->next == NULL;
+            note_array_write(c, dest, spread ? NULL : a);
+        }
+    }
+    free(calls);
+}
+
+static void note_self_append_call(Collected* c, ASTNode* call) {
+    if (c->self_append_count >= c->self_append_cap) {
+        size_t ncap = (c->self_append_cap != 0U) ? (c->self_append_cap * 2U) : 4U;
+        ASTNode** grown = realloc(c->self_append_calls, ncap * sizeof(ASTNode*));
+        // An unrecorded self-append is later read as an OTHER append and its
+        // arguments recorded a second time, which only refuses more.
+        if (!grown) {
+            return;
+        }
+        c->self_append_calls = grown;
+        c->self_append_cap = ncap;
+    }
+    c->self_append_calls[c->self_append_count++] = call;
 }
 
 // Every element expression of a slice literal, or nothing if `value` is not
@@ -610,21 +710,20 @@ static void note_append_elems(WalkCtx* ctx, const char* target, ASTNode* rhs) {
 
 // An ASSIGNMENT, not a declaration. The COUNT is what condition 4 reads, so the
 // assigned value needs classifying only far enough to spot a self-append.
-// `L[i] = e` puts e in one of L's slots, where the exit walk of L's elements
-// will release it. So e is an element site exactly as an appended argument is.
-// Only a DIRECT index of a named local counts: the walk releases L's own slots,
-// not the contents of an element (`L[i][j]`, `L[i].f`).
+// `D[i] = e` puts e in one of the slots of D's array, where an exit walk of
+// that array's elements will release it. So e is an element site exactly as an
+// appended argument is. When D is L or a slice of L the array is L's own; when
+// D is `q[0]` or `b.f` it is an array some local HOLDS, an indirect site.
 //
 // A map store has the same shape and is recorded too. That is harmless:
 // codegen applies owns_elems to TYPE_SLICE locals only, because this module
 // holds no types and cannot tell the two apart.
 static void note_index_store(WalkCtx* ctx, ASTNode* lhs, ASTNode* rhs, bool plain_assign) {
-    if (lhs->type != AST_INDEX_EXPR) return;
-    ASTNode* base = ((IndexExprNode*)lhs)->expr;
-    if (!base || base->type != AST_IDENTIFIER) return;
-    const char* name = ((IdentifierNode*)base)->name;
-    // A compound store's value is `L[i] op rhs`, which has no node to record.
-    note_elem_site(ctx, name, plain_assign ? rhs : NULL);
+    if (lhs->type != AST_INDEX_EXPR) {
+        return;
+    }
+    // A compound store's value is `D[i] op rhs`, which has no node to record.
+    note_array_write(ctx->out, ((IndexExprNode*)lhs)->expr, plain_assign ? rhs : NULL);
 }
 
 static void note_assignment(WalkCtx* ctx, ASTNode* lhs, ASTNode* rhs, bool plain_assign) {
@@ -647,6 +746,7 @@ static void note_assignment(WalkCtx* ctx, ASTNode* lhs, ASTNode* rhs, bool plain
     if (plain_assign && is_self_append(name, rhs)) {
         // ...and every argument after arg 0 is a NEW ELEMENT of that object.
         note_append_elems(ctx, r->name, rhs);
+        note_self_append_call(ctx->out, rhs);
         r->self_appended = true;
         return;
     }
@@ -1314,6 +1414,59 @@ static bool all_values_release_safe(Collected* c, const ParamEscapeResult* pe,
     return true;
 }
 
+// Can a store into local `holder`'s slots land in local `source`'s array?
+//
+// Only if holder may share that array, and local_escape's taint is the sound
+// answer to "may holder hold source". It is also a coarse one: it cannot tell
+// holding the ARRAY from holding a value BUILT FROM an element, so a new slice
+// filled with `strings.ToUpper(w)` for each w of source reads as a holder. The
+// second test removes exactly that case: a holder whose every binding is a
+// fresh allocation only ever writes an array of its own, because its appends
+// grow that array and nothing rebinds it to another.
+//
+// WHY AN UNDECLARED HOLDER IS SKIPPED, as in mark_block_escapes: a parameter,
+// named result or global holding source's array makes source escape, and
+// condition 1 already refuses it.
+static bool store_may_reach_array(Collected* c, const ParamEscapeResult* pe,
+                                  const LocalEscapeSummary* les,
+                                  const char* holder, const char* source) {
+    LocalRecord* h = find_record(c, holder);
+    if (!h || !h->declared) {
+        return false;
+    }
+    if (!local_escape_may_hold(les, holder, source)) {
+        return false;
+    }
+    return !all_values_release_safe(c, pe, h);
+}
+
+// Can a write into the array reached through `path` (`q[0]`, `b.f`) land in
+// local `source`'s array? Yes when the path names source itself, or names a
+// declared local that may hold it. No fresh-holder exemption here: b being a
+// fresh struct literal says nothing about the array in its field b.f.
+static bool expr_names_local(ASTNode* e, const char* target, bool* unknown);
+
+static bool path_may_reach_array(Collected* c, const LocalEscapeSummary* les,
+                                 ASTNode* path, const char* source) {
+    bool unknown = false;
+    if (expr_names_local(path, source, &unknown) || unknown) {
+        return true;
+    }
+    for (size_t i = 0; i < c->count; i++) {
+        const LocalRecord* t = &c->items[i];
+        if (!t->declared) {
+            continue;
+        }
+        if (!local_escape_may_hold(les, t->name, source)) {
+            continue;
+        }
+        if (expr_names_local(path, t->name, &unknown) || unknown) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Does any expression under `e` name `target`?
 //
 // Sets *unknown on a node kind it cannot descend, which the caller reads as
@@ -1610,6 +1763,10 @@ static void collected_free(Collected* c) {
     c->concat_count = c->concat_cap = 0;
     free(c->elem_sites);
     c->elem_sites = NULL;
+    free(c->self_append_calls);
+    c->self_append_calls = NULL;
+    c->self_append_count = 0;
+    c->self_append_cap = 0;
     c->elem_count = c->elem_cap = 0;
     free(c->held_exprs);
     c->held_exprs = NULL;
@@ -1879,6 +2036,7 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
         walk_stmts(&ctx, ((FuncDeclNode*)d)->body);
         c.addr_unknown = !returns_fresh_addr_taken((FuncDeclNode*)d, &c.addr_names,
                                                    &c.addr_count);
+        note_other_appends(&c, (FuncDeclNode*)d);
         mark_block_escapes(&c, local_escape_find_summary(le, name));
 
         // fn_count counted this same list of declarations, less the methods
@@ -1928,16 +2086,30 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
         // the appended one is not, and one walk cannot tell them apart at
         // runtime. Refusing the whole local is the only safe answer, and elem
         // row 8 pins it.
+        const LocalEscapeSummary* les = local_escape_find_summary(le, name);
         for (size_t i = 0; i < pf->count; i++) {
             const char* nm = pf->decisions[i].local_name;
             if (!nm) continue;
             bool any = false, all_owned = true;
-            for (size_t j = 0; j < c.elem_count; j++) {
-                if (strcmp(c.elem_sites[j].target, nm) != 0) continue;
+            for (size_t j = 0; j < c.elem_count && all_owned; j++) {
+                if (c.elem_sites[j].path) {
+                    if (path_may_reach_array(&c, les, c.elem_sites[j].path, nm)) {
+                        all_owned = false;
+                    }
+                    continue;
+                }
+                const char* target = c.elem_sites[j].target;
+                if (strcmp(target, nm) != 0) {
+                    // A store into ANOTHER local lands in nm's array when that
+                    // local shares it (`q := nm`, `q := nm[:1]`).
+                    if (store_may_reach_array(&c, pe, les, target, nm)) {
+                        all_owned = false;
+                    }
+                    continue;
+                }
                 any = true;
                 if (!binding_is_owned(&c, pe, c.elem_sites[j].expr)) {
                     all_owned = false;
-                    break;
                 }
             }
             bool from_binding = binding_returns_owned_elems(&c, nm);

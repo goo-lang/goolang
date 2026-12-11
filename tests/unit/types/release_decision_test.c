@@ -2053,6 +2053,127 @@ static ElemRow elem_rows[] = {
         "}\n",
         "f", "p", true
     },
+    {
+        // AN ALIAS SHARES THE ARRAY. q's slot 0 IS p's slot 0, so the store
+        // puts the caller's s where p's exit walk frees it.
+        15, "q := p; q[0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := p\n"
+        "    q[0] = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A VIEW shares the array too.
+        16, "q := p[0:1]; q[0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := p[0:1]\n"
+        "    q[0] = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The alias arrives by ASSIGNMENT, not declaration.
+        17, "var q; q = p; q[0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    var q []string\n"
+        "    q = p\n"
+        "    q[0] = s\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A SELF-APPEND on a view writes in place while capacity lasts: q has
+        // length 1 and capacity 2, so s lands in p's slot 1.
+        18, "q := p[:1]; q = append(q, PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := p[:1]\n"
+        "    q = append(q, s)\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // An append that is NOT a self-append writes into its first
+        // argument's array just the same, here p's slot 1.
+        19, "q := append(p[:1], PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := append(p[:1], s)\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // ...and so does one whose result nobody binds.
+        20, "_ = append(p[:1], PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    _ = append(p[:1], s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // NOT EVERY HOLDER SHARES THE ARRAY. q is a new slice of fresh values
+        // built from p's elements; its appends write q's array, never p's.
+        // This is the daemon's shape, so a rule that refuses it costs real
+        // reclamation for no safety.
+        21, "q appends fresh values built from p's elements -> p still owns",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := strings.Split(s, \",\")\n"
+        "    q := []string{}\n"
+        "    for _, w := range p {\n"
+        "        q = append(q, strings.ToUpper(w))\n"
+        "    }\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // A NESTED STORE writes the array of what the root HOLDS. q's own
+        // slot 0 is p's slice header, so q[0][0] is p's slot 0.
+        22, "q := [][]string{p}; q[0][0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := [][]string{p}\n"
+        "    q[0][0] = s\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE FRESH-HOLDER EXEMPTION MUST NOT REACH THIS. b's binding is a
+        // fresh struct literal, but b.f is p's array, not b's own.
+        23, "b := B{f: p}; b.f[0] = PARAMETER -> p does NOT own its elements",
+        "package main\n"
+        "type B struct {\n"
+        "    f []string\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    b := B{f: p}\n"
+        "    b.f[0] = s\n"
+        "    return len(p) + len(b.f)\n"
+        "}\n",
+        "f", "p", false
+    },
 };
 
 int main(void) {

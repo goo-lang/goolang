@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+
+// ys shares xs's array, so `ys[0] = v` puts the CALLER's v in xs's slot 0.
+// The exit walk of xs's elements must not run: it would free v, and main
+// reads v again below.
+func f(a string, v string) int {
+	xs := []string{a + "1", a + "2"}
+	ys := xs
+	ys[0] = v
+	return len(xs)
+}
+
+func main() {
+	v := "caller" + "-owned"
+	n := f("p", v)
+	fmt.Println(n, v)
+	fmt.Println(f("q", v), v)
+}
