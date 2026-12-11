@@ -382,7 +382,12 @@ already-complete component — so no other kind needs an equivalent guard.
 
 At the typed stage, `plan` on a file entry is `null` when
 `GOO_ARC_RELEASE=0` left that file's plan unbuilt, or an array of one entry
-per user-defined function/method:
+per user-defined function. A method has no entry: codegen asks for a method
+as `Type__name` and the plan is keyed by the bare name, so a method's entry was
+never used for the method. It was found only for a free function of the same
+name, which then took the method's verdicts (fixed with
+`tests/arc_uaf/method_plan_collision.goo`). No local of a method is released.
+Each entry has this shape:
 
 ```
 {

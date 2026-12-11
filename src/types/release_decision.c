@@ -1810,7 +1810,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
 
     size_t fn_count = 0;
     for (ASTNode* d = ((ProgramNode*)program)->decls; d; d = d->next) {
-        if (d->type == AST_FUNC_DECL) fn_count++;
+        // Methods get no entry (see the walk below), so they are not counted.
+        if (d->type == AST_FUNC_DECL && !((FuncDeclNode*)d)->receiver) fn_count++;
     }
     if (fn_count == 0) {
         local_escape_result_free(le);
@@ -1830,6 +1831,13 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
         if (d->type != AST_FUNC_DECL) continue;
         const char* name = func_decl_name(d);
         if (!name) continue;
+        // NO ENTRY FOR A METHOD. The plan is keyed by the bare name, and codegen
+        // asks for a method as Type__name, so a method's entry was never found
+        // for the method -- it was found only for a FREE function of the same
+        // name declared after it, which then took the method's verdicts and
+        // freed a value it had stored (release_decision_test row 98). Leaving
+        // methods out keeps their behaviour exactly as it was: no release.
+        if (((FuncDeclNode*)d)->receiver) { continue; }
 
         Collected c = { 0 };
         c.decl = (const FuncDeclNode*)d;
@@ -1840,8 +1848,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
                                                    &c.addr_count);
         mark_block_escapes(&c, local_escape_find_summary(le, name));
 
-        // fn_count counted this same list of declarations, and plan->count
-        // rises at most once per one of them.
+        // fn_count counted this same list of declarations, less the methods
+        // skipped above, and plan->count rises at most once per one of them.
         GOO_ASSERT(plan->count < fn_count);
         ReleasePlanFunction* pf = &plan->functions[plan->count];
         pf->function_name = xstrdup(name);

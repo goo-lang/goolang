@@ -946,6 +946,23 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "x", false, 0, false }, { "y", true, 0, false } }, 2
     },
+    {
+        54, "a free function's summary is not the summary of a method of the same name",
+        // release_decision_test row 98 explains the collision; this row pins
+        // local_escape_find_summary, which took the method's summary first.
+        "package main\n"
+        "type Node struct { s string }\n"
+        "var reg []string\n"
+        "func (n *Node) Keep() int {\n"
+        "    t := n.s + \"!\"\n"
+        "    return len(t)\n"
+        "}\n"
+        "func Keep(s string) {\n"
+        "    t := s + \"?\"\n"
+        "    reg = append(reg, t)\n"
+        "}\n",
+        "Keep", { { "t", true, 0, false } }, 1
+    },
 };
 
 

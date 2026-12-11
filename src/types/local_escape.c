@@ -426,6 +426,7 @@ LocalEscapeResult* local_escape_analyze(const ASTNode* program,
         LocalEscapeSummary* s = &result->summaries[result->count];
         s->function_name = u->fn_name;   // ownership MOVES out of the unit
         u->fn_name = NULL;
+        s->is_method = u->decl != NULL && u->decl->receiver != NULL;
         s->local_names = u->local_names; // ownership MOVES out of the unit
         s->local_count = u->local_count;
         u->local_names = NULL;
@@ -496,6 +497,9 @@ const LocalEscapeSummary* local_escape_find_summary(const LocalEscapeResult* res
     }
     for (size_t i = 0; i < result->count; i++) {
         const LocalEscapeSummary* s = &result->summaries[i];
+        if (s->is_method) {
+            continue;
+        }
         if (s->function_name && strcmp(s->function_name, fn) == 0) {
             return s;
         }

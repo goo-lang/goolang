@@ -1,0 +1,34 @@
+// A free function Keep must get its OWN release verdicts, not those of the
+// method Node.Keep that shares its bare name and comes first.
+//
+// Before the fix the release plan held both under "Keep" and a lookup took
+// the first entry, the method's, where t is freed at exit. So the free
+// function freed t while reg still held it, and main read freed memory. The
+// output stayed correct because nothing reused the block; only valgrind
+// sees it (invalid read).
+package main
+
+import "fmt"
+
+type Node struct {
+	s string
+}
+
+var reg []string
+
+func (n *Node) Keep() int {
+	t := n.s + "!"
+	return len(t)
+}
+
+func Keep(s string) {
+	t := s + "?"
+	reg = append(reg, t)
+}
+
+func main() {
+	n := &Node{s: "ab"}
+	fmt.Println(n.Keep())
+	Keep("cd")
+	fmt.Println("kept:", reg[0])
+}
