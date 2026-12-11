@@ -1,0 +1,34 @@
+Using LLVM config: /usr/bin/llvm-config
+LLVM version: 23.1.5
+./scripts/superset_probe.sh --triage
+43	error: syntax error, unexpected 'unsafe'	chancap.go
+26	error: syntax error, unexpected 'type'	append.go
+22	error: syntax error, unexpected ',', expecting '_' or '_'	closedchan.go
+17	error: syntax error, unexpected ')', expecting '_'	const4.go
+14	error: syntax error, unexpected ','	fixedbugs/bug159.go
+14	error: syntax error, unexpected 'struct'	atomicload.go
+12	error: syntax error, unexpected '='	fixedbugs/bug243.go
+12	error: syntax error, unexpected 'range'	escape.go
+10	error: syntax error, unexpected '...'	complit.go
+8	error: syntax error, unexpected 'interface'	fixedbugs/issue16130.go
+8	error: syntax error, unexpected identifier	fixedbugs/issue50672.go
+7	error: syntax error, unexpected '=', expecting '_'	fixedbugs/bug366.go
+7	error: syntax error, unexpected 'type', expecting '_'	fixedbugs/bug055.go
+4	error: syntax error, unexpected '(', expecting identifier	convT2X.go
+4	error: syntax error, unexpected '}'	fixedbugs/bug177.go
+4	error: syntax error, unexpected '}', expecting '_' or '_'	fixedbugs/bug128.go
+4	error: syntax error, unexpected identifier, expecting '_' or '_' or '_'	fixedbugs/issue11945.go
+3	error: syntax error, unexpected ')'	fixedbugs/issue16331.go
+3	error: syntax error, unexpected ')', expecting '_' or '_' before a block	fixedbugs/issue52788.go
+3	error: syntax error, unexpected ':'	fixedbugs/issue30116.go
+3	error: syntax error, unexpected ';'	fixedbugs/bug002.go
+3	error: syntax error, unexpected '<-'	fixedbugs/bug130.go
+3	error: syntax error, unexpected '[', expecting '_' or '_'	fixedbugs/issue23188.go
+3	error: syntax error, unexpected ']'	fixedbugs/issue16016.go
+3	error: syntax error, unexpected 'unsafe', expecting '_'	fixedbugs/issue24491a.go
+3	error: syntax error, unexpected '{' before a block, expecting '_' or '_'	fixedbugs/issue14553.go
+2	error: syntax error, unexpected ',', expecting '_'	fixedbugs/issue6866.go
+2	error: syntax error, unexpected ',', expecting identifier or '_'	float_lit.go
+2	error: syntax error, unexpected '[', expecting '_'	fixedbugs/issue80976.go
+2	error: syntax error, unexpected '[', expecting '_' or '_' before a block	fixedbugs/issue54343.go
+superset-triage: L1 274 failing programs in 50 groups

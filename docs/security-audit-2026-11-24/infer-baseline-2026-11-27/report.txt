@@ -1,0 +1,1097 @@
+#0
+src/codegen/codegen.c:2030: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc` on line 1844 is not freed after the last access at line 2030, column 9. 
+  2028.         // only returns on failure (e.g. linker not on PATH).
+  2029.         execvp(argv[0], argv);
+  2030.         _exit(127);
+                ^
+  2031.     }
+  2032. 
+
+#1
+src/codegen/composite_codegen.c:1938: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 1933 is not freed after the last access at line 1938, column 23. 
+  1936.         // (function_codegen.c) for why falling back to the placeholder
+  1937.         // type let an error-bearing compile still emit a binary.
+  1938.         if (!fresh || fresh->kind != TYPE_ARRAY) {
+                              ^
+  1939.             codegen_error(codegen, expr->pos,
+  1940.                 "cannot instantiate array literal type for this comptime instance");
+
+#2
+src/codegen/error_union_codegen.c:549: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 546 is not freed after the last access at line 549, column 13. 
+  547.         const char* tn = type_receiver_name(recv_type);
+  548.         if (tn) {
+  549.             mangled = type_method_mangled_name(tn, func_decl->name);
+                   ^
+  550.             if (mangled) emit_name = mangled;
+  551.         }
+
+#3
+src/codegen/error_union_codegen.c:571: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_method_mangled_name()` on line 549 is not freed after the last access at line 571, column 18. 
+  569.         for (int i = 0; i < param_count; i++) {
+  570.             param_types[i] = codegen_type_to_llvm(codegen, func_type_info->data.function.param_types[i]);
+  571.             if (!param_types[i]) {
+                        ^
+  572.                 codegen_error(codegen, func_decl->base.pos, "Failed to generate LLVM type for parameter %d", i);
+  573.                 free(param_types);
+
+#4
+src/codegen/expression_codegen.c:2940: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_check_expression()` on line 1692 is not freed after the last access at line 2940, column 1. 
+  2938.     return value_info_new(NULL, result, result_type);
+  2939. #endif
+  2940. }
+        ^
+  2941. 
+  2942. ValueInfo* codegen_generate_unary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+
+#5
+src/codegen/function_codegen.c:1429: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 1414 is not freed after the last access at line 1429, column 10. 
+  1427.     // the reliable discriminator.
+  1428.     LLVMTypeRef lowered_ret = codegen_type_to_llvm(codegen, return_type);
+  1429.     if (!lowered_ret) return 1;
+                 ^
+  1430.     if (LLVMGetTypeKind(lowered_ret) == LLVMStructTypeKind &&
+  1431.         LLVMGetStructName(lowered_ret) != NULL) {
+
+#6
+src/codegen/function_codegen.c:1431: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 1414 is not freed after the last access at line 1431, column 9. 
+  1429.     if (!lowered_ret) return 1;
+  1430.     if (LLVMGetTypeKind(lowered_ret) == LLVMStructTypeKind &&
+  1431.         LLVMGetStructName(lowered_ret) != NULL) {
+                ^
+  1432.         return 1;
+  1433.     }
+
+#7
+src/codegen/function_codegen.c:1443: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 1440 is not freed after the last access at line 1443, column 13. 
+  1441.         const char* tn = type_receiver_name(recv_type);
+  1442.         if (tn) {
+  1443.             mangled = type_method_mangled_name(tn, func_decl->name);
+                    ^
+  1444.             if (mangled) emit_name = mangled;
+  1445.         }
+
+#8
+src/codegen/function_codegen.c:1559: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `codegen_package_symbol_name()` on line 1538 is not freed after the last access at line 1559, column 10. 
+  1557.     }
+  1558.     
+  1559.     if (!return_type) {
+                 ^
+  1560.         codegen_error(codegen, decl->pos, "Failed to determine function return type");
+  1561.         return 0;
+
+#9
+src/codegen/function_codegen.c:1565: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `codegen_package_symbol_name()` on line 1538 is not freed after the last access at line 1565, column 9. 
+  1563.     
+  1564.     // Check if this is an error union function
+  1565.     if (type_is_error_union(return_type)) {
+                ^
+  1566.         return codegen_generate_error_union_function(codegen, checker, func_decl, return_type);
+  1567.     }
+
+#10
+src/codegen/function_codegen.c:1571: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `codegen_package_symbol_name()` on line 1538 is not freed after the last access at line 1571, column 10. 
+  1569.     // Generate LLVM return type
+  1570.     LLVMTypeRef llvm_return_type = codegen_type_to_llvm(codegen, return_type);
+  1571.     if (!llvm_return_type) {
+                 ^
+  1572.         codegen_error(codegen, decl->pos, "Failed to generate LLVM return type");
+  1573.         return 0;
+
+#11
+src/codegen/function_codegen.c:2807: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 2322 is not freed after the last access at line 2807, column 24. 
+  2805. 
+  2806.     // Generate code for each variable (single-LHS path)
+  2807.     for (size_t i = 0; i < var_decl->name_count; i++) {
+                               ^
+  2808.         const char* var_name = var_decl->names[i];
+  2809.         
+
+#12
+src/codegen/function_codegen.c:2812: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 2322 is not freed after the last access at line 2812, column 14. 
+  2810.         // Convert type to LLVM type
+  2811.         LLVMTypeRef llvm_type = codegen_type_to_llvm(codegen, var_type);
+  2812.         if (!llvm_type) {
+                     ^
+  2813.             codegen_error(codegen, decl->pos, "Failed to convert type for variable '%s'", var_name);
+  2814.             return 0;
+
+#13
+src/codegen/function_codegen.c:2864: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 2322 is not freed after the last access at line 2864, column 14. 
+  2862.         }
+  2863. 
+  2864.         if (!alloca_inst) {
+                     ^
+  2865.             codegen_error(codegen, decl->pos, "Failed to create storage for variable '%s'", var_name);
+  2866.             return 0;
+
+#14
+src/codegen/function_codegen.c:2887: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 2322 is not freed after the last access at line 2887, column 21. 
+  2885.             if (!codegen->current_function &&
+  2886.                 global_init_should_defer(codegen, var_decl->values, var_type)) {
+  2887.                 if (checker->current_package) {
+                            ^
+  2888.                     // Defensive boundary (see global_init_should_defer's
+  2889.                     // header comment): deferral only works for a SINGLE
+
+#15
+src/codegen/function_codegen.c:2905: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 2322 is not freed after the last access at line 2905, column 22. 
+  2903.                     return 0;
+  2904.                 }
+  2905.                 if (!codegen_defer_global_init(codegen, alloca_inst, var_decl->values,
+                             ^
+  2906.                                                var_type, decl->pos)) {
+  2907.                     codegen_error(codegen, decl->pos,
+
+#16
+src/codegen/lowlevel_codegen.c:40: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `codegen_generate_expression()` on line 17 is not freed after the last access at line 40, column 10. 
+  38. 
+  39.     ValueInfo* value_val = codegen_generate_expression(codegen, checker, binary->right);
+  40.     if (!value_val) return NULL;
+               ^
+  41. 
+  42.     // Auto-load lvalue send values (a field selector returns the field's
+
+#17
+src/codegen/lowlevel_codegen.c:116: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `codegen_generate_expression()` on line 17 is not freed after the last access at line 116, column 27. 
+  114.     
+  115.     // Call goo_chan_send(channel, value_ptr)
+  116.     LLVMValueRef args[] = { channel_val->llvm_value, value_ptr };
+                                 ^
+  117.     LLVMValueRef result = LLVMBuildCall2(codegen->builder, send_func_type, send_func, args, 2, "send_result");
+  118.     
+
+#18
+src/codegen/qasm3_codegen.c:52: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 52) is dereferenced. 
+  50.     va_list ap;
+  51.     va_start(ap, fmt);
+  52.     int needed = vsnprintf(NULL, 0, fmt, ap);
+                       ^
+  53.     va_end(ap);
+  54.     if (needed <= 0) return;
+
+#19
+src/codegen/qasm3_codegen.c:664: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 664) is dereferenced. 
+  662.     va_list ap;
+  663.     va_start(ap, fmt);
+  664.     int needed = vsnprintf(NULL, 0, fmt, ap);
+                        ^
+  665.     va_end(ap);
+  666.     if (needed <= 0) return;
+
+#20
+src/codegen/qasm3_codegen.c:803: error: Dead Store(DEAD_STORE)
+  The value written to `&sv_op` is never used. 
+  801.             const char* mlir_op = NULL;
+  802.             const char* mlir_pred = NULL;
+  803.             const char* sv_op = "+";
+                   ^
+  804.             int is_cmp = 0;
+  805.             int is_logic_i1 = 0;
+
+#21
+src/codegen/runtime_integration.c:760: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `add_runtime_function()` on line 646 is not freed after the last access at line 760, column 1. 
+  758.     
+  759.     return NULL;
+  760. }
+       ^
+  761. 
+  762. LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name) {
+
+#22
+src/codegen/runtime_integration.c:760: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `add_runtime_function()` on line 660 is not freed after the last access at line 760, column 1. 
+  758.     
+  759.     return NULL;
+  760. }
+       ^
+  761. 
+  762. LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name) {
+
+#23
+src/codegen/runtime_integration.c:760: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `add_runtime_function()` on line 673 is not freed after the last access at line 760, column 1. 
+  758.     
+  759.     return NULL;
+  760. }
+       ^
+  761. 
+  762. LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name) {
+
+#24
+src/codegen/runtime_integration.c:760: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `add_runtime_function()` on line 731 is not freed after the last access at line 760, column 1. 
+  758.     
+  759.     return NULL;
+  760. }
+       ^
+  761. 
+  762. LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name) {
+
+#25
+src/codegen/runtime_integration.c:760: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `add_runtime_function()` on line 743 is not freed after the last access at line 760, column 1. 
+  758.     
+  759.     return NULL;
+  760. }
+       ^
+  761. 
+  762. LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name) {
+
+#26
+src/codegen/runtime_integration.c:760: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `add_runtime_function()` on line 749 is not freed after the last access at line 760, column 1. 
+  758.     
+  759.     return NULL;
+  760. }
+       ^
+  761. 
+  762. LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name) {
+
+#27
+src/codegen/statement_codegen.c:1359: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `value_info_new()` on line 1356 is not freed after the last access at line 1359, column 9. 
+  1357.         vv->is_lvalue = 1;
+  1358.         vv->is_initialized = 1;
+  1359.         vscope_add(codegen, vv);
+                ^
+  1360.     }
+  1361. 
+
+#28
+src/codegen/statement_codegen.c:4172: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc` on line 4033 is not freed after the last access at line 4172, column 1. 
+  4170.     return 1;
+  4171. #endif
+  4172. }
+        ^
+  4173. 
+  4174. int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
+
+#29
+src/codegen/statement_codegen.c:4252: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `case_index` could be null (null value originating from line 4206) and is dereferenced. 
+  4250.             char case_name[40];  // "select_case_" plus a 20-digit size_t plus NUL
+  4251.             snprintf(case_name, sizeof(case_name), "select_case_%zu", case_index);
+  4252.             case_blocks[case_index] = LLVMAppendBasicBlockInContext(ctx, codegen->current_function, case_name);
+                    ^
+  4253. 
+  4254.             // Setup select case data
+
+#30
+src/codegen/statement_codegen.c:4255: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `case_index` could be null (null value originating from line 4215) and is dereferenced. 
+  4253. 
+  4254.             // Setup select case data
+  4255.             if (!codegen_setup_select_case(codegen, checker, cases_array, case_index, select_case,
+                         ^
+  4256.                                             &recv_spaces[case_index])) {
+  4257.                 free(case_blocks);
+
+#31
+src/compiler/goo.c:474: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `resolve_package_dir_path()` on line 447 is not freed after the last access at line 474, column 17. 
+  472.                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--emit-llvm/--emit-qasm3 cannot be combined with 'goo test'");
+  473.                 free(options->output_file);
+  474.                 free(options);
+                       ^
+  475.                 return NULL;
+  476.             }
+
+#32
+src/comptime/comptime.c:391: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `comptime_value_copy()` on line 391 is not freed after the last access at line 391, column 18. 
+  389.             
+  390.             // Bind the constant in the context
+  391.             if (!comptime_context_bind_var(ctx, const_decl->names[0], comptime_value_copy(init_result->value))) {
+                        ^
+  392.                 comptime_result_free(init_result);
+  393.                 return comptime_result_new(NULL, comptime_error_new("Failed to bind constant", stmt->pos), NULL);
+
+#33
+src/comptime/comptime.c:551: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `comptime_value_copy()` on line 551 is not freed after the last access at line 551, column 18. 
+  549.         VarDeclNode* pd = (VarDeclNode*)p;
+  550.         for (size_t n = 0; n < pd->name_count && arg_idx < arg_count; n++) {
+  551.             if (!comptime_context_bind_var(func_ctx, pd->names[n], comptime_value_copy(args[arg_idx]))) {
+                        ^
+  552.                 comptime_context_free(func_ctx);
+  553.                 return comptime_result_new(NULL, comptime_error_new("Failed to bind function parameter", func_node->pos), NULL);
+
+#34
+src/comptime/comptime_intrinsics.c:295: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `fields_array->__anon_field_1.array_value.elements` could be null (null value originating from line 292) and is dereferenced in the call to `comptime_value_free()`. 
+  293.     
+  294.     if (!fields_array->array_value.elements) {
+  295.         comptime_value_free(fields_array);
+               ^
+  296.         return comptime_result_new(NULL, comptime_error_new("Out of memory", (Position){0}), NULL);
+  297.     }
+
+#35
+src/comptime/comptime_intrinsics.c:512: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `template->__anon_field_1.string_value` could be null (from the call to `comptime_value_from_string()` on line 511) and is dereferenced in the call to `comptime_intrinsic_generate_loop()`. 
+  510.             ComptimeValue* count = comptime_value_from_int(3);
+  511.             ComptimeValue* template = comptime_value_from_string("func process_{{0}}() { return {{0}}; }\n");
+  512.             ComptimeResult* result = comptime_intrinsic_generate_loop(ctx, count, template);
+                                            ^
+  513.             comptime_value_free(count);
+  514.             comptime_value_free(template);
+
+#36
+src/comptime/comptime_intrinsics.c:512: error: Use After Free(USE_AFTER_FREE)
+  The call to `comptime_intrinsic_generate_loop` in turn calls `comptime_intrinsic_generate_template` and may trigger the following issue: call to `comptime_intrinsic_generate_loop()` eventually accesses `generated` that was invalidated by call to `free()` during the call to `comptime_intrinsic_generate_loop()` on line 191. 
+  510.             ComptimeValue* count = comptime_value_from_int(3);
+  511.             ComptimeValue* template = comptime_value_from_string("func process_{{0}}() { return {{0}}; }\n");
+  512.             ComptimeResult* result = comptime_intrinsic_generate_loop(ctx, count, template);
+                                            ^
+  513.             comptime_value_free(count);
+  514.             comptime_value_free(template);
+
+#37
+src/comptime/comptime_intrinsics.c:529: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `args[format_str->__anon_field_1.string_value]->type` could be null (from the call to `comptime_value_from_string()` on line 526) and is dereferenced in the call to `comptime_intrinsic_format()`. 
+  527.             ComptimeValue* value = comptime_value_from_int(123);
+  528.             ComptimeValue* args[] = {value};
+  529.             ComptimeResult* result = comptime_intrinsic_format(ctx, format_str, args, 1);
+                                            ^
+  530.             comptime_value_free(format_str);
+  531.             comptime_value_free(value);
+
+#38
+src/comptime/comptime_intrinsics.c:529: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `format_str->__anon_field_1.string_value` could be null (from the call to `comptime_value_from_string()` on line 526) and is dereferenced in the call to `comptime_intrinsic_format()`. 
+  527.             ComptimeValue* value = comptime_value_from_int(123);
+  528.             ComptimeValue* args[] = {value};
+  529.             ComptimeResult* result = comptime_intrinsic_format(ctx, format_str, args, 1);
+                                            ^
+  530.             comptime_value_free(format_str);
+  531.             comptime_value_free(value);
+
+#39
+src/comptime/comptime_types.c:154: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `comptime_eval_expression()` on line 141 is not freed after the last access at line 154, column 5. 
+  152.     // Convert the compile-time value to a type
+  153.     Type* computed_type = comptime_type_from_value(result->value);
+  154.     ComptimeTypeResult* type_result = comptime_type_result_new(computed_type, result->value);
+           ^
+  155.     
+  156.     // Don't free the result yet as we're sharing the value
+
+#40
+src/comptime/comptime_types.c:327: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 327) is dereferenced in the call to `type_function_new()`. 
+  325.     
+  326.     // Array(T, N) -> [N]T
+  327.     TypeFunction* array_func = type_function_new("Array", NULL, 2, NULL, NULL);
+                                      ^
+  328.     if (array_func) {
+  329.         comptime_type_register_function(ctx, array_func);
+
+#41
+src/comptime/comptime_types.c:333: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 333) is dereferenced in the call to `type_function_new()`. 
+  331.     
+  332.     // Slice(T) -> []T  
+  333.     TypeFunction* slice_func = type_function_new("Slice", NULL, 1, NULL, NULL);
+                                      ^
+  334.     if (slice_func) {
+  335.         comptime_type_register_function(ctx, slice_func);
+
+#42
+src/comptime/comptime_types.c:339: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 339) is dereferenced in the call to `type_function_new()`. 
+  337.     
+  338.     // Pointer(T) -> *T
+  339.     TypeFunction* pointer_func = type_function_new("Pointer", NULL, 1, NULL, NULL);
+                                        ^
+  340.     if (pointer_func) {
+  341.         comptime_type_register_function(ctx, pointer_func);
+
+#43
+src/comptime/comptime_types.c:345: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `pointer_func` could be null (null value originating from line 345) and is dereferenced in the call to `type_function_new()`. 
+  343.     
+  344.     // Map(K, V) -> map[K]V
+  345.     TypeFunction* map_func = type_function_new("Map", NULL, 2, NULL, NULL);
+                                    ^
+  346.     if (map_func) {
+  347.         comptime_type_register_function(ctx, map_func);
+
+#44
+src/comptime/comptime_types.c:351: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 351) is dereferenced in the call to `type_function_new()`. 
+  349.     
+  350.     // Channel(T) -> chan T
+  351.     TypeFunction* channel_func = type_function_new("Channel", NULL, 1, NULL, NULL);
+                                        ^
+  352.     if (channel_func) {
+  353.         comptime_type_register_function(ctx, channel_func);
+
+#45
+src/comptime/comptime_types.c:357: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 357) is dereferenced in the call to `type_function_new()`. 
+  355.     
+  356.     // SizeOf(T) -> int (compile-time)
+  357.     TypeFunction* sizeof_func = type_function_new("SizeOf", NULL, 1, type_int(64, 0), NULL);
+                                       ^
+  358.     if (sizeof_func) {
+  359.         comptime_type_register_function(ctx, sizeof_func);
+
+#46
+src/comptime/comptime_types.c:363: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_int()` on line 363 is not freed after the last access at line 363, column 5. 
+  361.     
+  362.     // AlignOf(T) -> int (compile-time)
+  363.     TypeFunction* alignof_func = type_function_new("AlignOf", NULL, 1, type_int(64, 0), NULL);
+           ^
+  364.     if (alignof_func) {
+  365.         comptime_type_register_function(ctx, alignof_func);
+
+#47
+src/comptime/comptime_types.c:363: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 363) is dereferenced in the call to `type_function_new()`. 
+  361.     
+  362.     // AlignOf(T) -> int (compile-time)
+  363.     TypeFunction* alignof_func = type_function_new("AlignOf", NULL, 1, type_int(64, 0), NULL);
+                                        ^
+  364.     if (alignof_func) {
+  365.         comptime_type_register_function(ctx, alignof_func);
+
+#48
+src/comptime/comptime_value.c:22: error: Null Dereference(NULLPTR_DEREFERENCE)
+  null (null value originating from line 22) is dereferenced. 
+  20.     va_list args;
+  21.     va_start(args, fmt);
+  22.     int size = vsnprintf(NULL, 0, fmt, args);
+                     ^
+  23.     va_end(args);
+  24.     
+
+#49
+src/parser/parser.tab.c:3121: error: Dead Store(DEAD_STORE)
+  The value written to `&yymsg` is never used. 
+  3119.   YY_USE (yylocationp);
+  3120.   if (!yymsg)
+  3121.     yymsg = "Deleting";
+            ^
+  3122.   YY_SYMBOL_PRINT (yymsg, yykind, yyvaluep, yylocationp);
+  3123. 
+
+#50
+src/parser/parser.y:31: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `field->names` could be null (null value originating from line 30) and is dereferenced. 
+  29.     VarDeclNode* field = ast_var_decl_new(get_current_position());
+  30.     field->names = malloc(sizeof(char*));
+  31.     field->names[0] = strdup(ident->name);
+          ^
+  32.     field->name_count = 1;
+  33.     BasicTypeNode* basic = (BasicTypeNode*)malloc(sizeof(BasicTypeNode));
+
+#51
+src/parser/parser.y:34: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `basic` could be null (null value originating from line 33) and is dereferenced. 
+  32.     field->name_count = 1;
+  33.     BasicTypeNode* basic = (BasicTypeNode*)malloc(sizeof(BasicTypeNode));
+  34.     basic->base.type = AST_BASIC_TYPE;
+          ^
+  35.     basic->base.pos = ident->base.pos;
+  36.     basic->base.node_type = NULL;
+
+#52
+src/parser/parser.y:71: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `field->names` could be null (null value originating from line 70) and is dereferenced. 
+  69.     VarDeclNode* field = ast_var_decl_new(get_current_position());
+  70.     field->names = malloc(sizeof(char*) * count);
+  71.     field->names[0] = strdup(((IdentifierNode*)first)->name);
+          ^
+  72.     int i = 1;
+  73.     for (ASTNode* n = tail; n; n = n->next)
+
+#53
+src/runtime/arena.c:38: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc` on line 31 is not freed after the last access at line 38, column 9. 
+  36.     block->data = malloc(capacity);
+  37.     if (!block->data) {
+  38.         goo_panic("Out of memory");
+              ^
+  39.     }
+  40. 
+
+#54
+src/runtime/concurrency.c:77: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `end` could be null (null value originating from line 74) and is dereferenced. 
+  75.         long n = strtol(env, &end, 10);
+  76.         // Whole string must be a valid integer >= 1; otherwise fall through.
+  77.         if (end != env && *end == '\0' && n >= 1) {
+                                ^
+  78.             return (n > GOO_MAX_OS_THREADS) ? GOO_MAX_OS_THREADS : (int)n;
+  79.         }
+
+#55
+src/types/expression_checker.c:189: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_slice()` on line 179 is not freed after the last access at line 189, column 45. 
+  187.         ? type_from_ast(checker, lit->return_type)
+  188.         : type_checker_get_builtin(checker, TYPE_VOID);
+  189.     if (lit->return_type && !return_type) { free(param_types); return NULL; }
+                                                   ^
+  190. 
+  191.     Type* func_type = type_function(param_types, param_count, return_type);
+
+#56
+src/types/expression_checker.c:193: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_slice()` on line 179 is not freed after the last access at line 193, column 5. 
+  191.     Type* func_type = type_function(param_types, param_count, return_type);
+  192.     if (func_type) func_type->data.function.is_variadic = is_variadic;
+  193.     free(param_types);  // type_function copies what it needs
+           ^
+  194.     if (!func_type) return NULL;
+  195. 
+
+#57
+src/types/expression_checker.c:194: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 187 is not freed after the last access at line 194, column 10. 
+  192.     if (func_type) func_type->data.function.is_variadic = is_variadic;
+  193.     free(param_types);  // type_function copies what it needs
+  194.     if (!func_type) return NULL;
+                ^
+  195. 
+  196.     // Chain the literal's body scope onto the currently-active (enclosing)
+
+#58
+src/types/expression_checker.c:515: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 509 is not freed after the last access at line 515, column 18. 
+  513.             }
+  514.             uint64_t n = 0;
+  515.             if (!at->length || !goo_fold_const_int_ctx(checker, at->length, &n)) {
+                        ^
+  516.                 type_error(checker, expr->pos,
+  517.                            "array literal: length must be a constant expression");
+
+#59
+src/types/expression_checker.c:523: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 509 is not freed after the last access at line 523, column 17. 
+  521.             // as type_from_ast's AST_ARRAY_TYPE case (a wrapped size_t hung
+  522.             // the compiler downstream).
+  523.             if ((int64_t)n < 0) {
+                       ^
+  524.                 type_error(checker, expr->pos,
+  525.                            "array length must be non-negative");
+
+#60
+src/types/expression_checker.c:552: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 509 is not freed after the last access at line 552, column 26. 
+  550.                     KeyedElementNode* ke = (KeyedElementNode*)e;
+  551.                     uint64_t k = 0;
+  552.                     if (!goo_fold_const_int(ke->key, &k)) {
+                                ^
+  553.                         type_error(checker, e->pos,
+  554.                                    "array literal: element index must be a "
+
+#61
+src/types/expression_checker.c:563: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 509 is not freed after the last access at line 563, column 21. 
+  561.                     cur += 1;
+  562.                 }
+  563.                 if (cur < 0 || (!comptime_len && (uint64_t)cur >= n)) {
+                           ^
+  564.                     type_error(checker, e->pos,
+  565.                                "array literal: index %lld out of bounds for "
+
+#62
+src/types/expression_checker.c:624: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 621 is not freed after the last access at line 624, column 17. 
+  622.             Type* src = type_check_expression(checker, conv->operand);
+  623.             if (!target || !src) return NULL;
+  624.             if (target->kind != TYPE_SLICE ||
+                       ^
+  625.                 target->data.slice.element_type->kind != TYPE_UINT8) {
+  626.                 type_error(checker, expr->pos,
+
+#63
+src/types/expression_checker.c:2503: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 2491 is not freed after the last access at line 2503, column 14. 
+  2501.     if (type_arg->next) {
+  2502.         Type* capacity_type = type_check_expression(checker, type_arg->next);
+  2503.         if (!capacity_type || !type_is_integer(capacity_type)) {
+                     ^
+  2504.             type_error(checker, type_arg->next->pos, "Channel capacity must be an integer");
+  2505.             return NULL;
+
+#64
+src/types/expression_checker.c:2503: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 2491 is not freed after the last access at line 2503, column 32. 
+  2501.     if (type_arg->next) {
+  2502.         Type* capacity_type = type_check_expression(checker, type_arg->next);
+  2503.         if (!capacity_type || !type_is_integer(capacity_type)) {
+                                       ^
+  2504.             type_error(checker, type_arg->next->pos, "Channel capacity must be an integer");
+  2505.             return NULL;
+
+#65
+src/types/expression_checker.c:3227: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 3223 is not freed after the last access at line 3227, column 10. 
+  3225. 
+  3226.     Type** bindings = calloc(1, sizeof(Type*));
+  3227.     if (!bindings) return NULL;
+                 ^
+  3228.     bindings[0] = explicit_type;
+  3229. 
+
+#66
+src/types/expression_checker.c:3230: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 3223 is not freed after the last access at line 3230, column 12. 
+  3228.     bindings[0] = explicit_type;
+  3229. 
+  3230.     return type_check_generic_call_core(checker, expr, call, callee_var,
+                   ^
+  3231.                                          callee_name, bindings);
+  3232. }
+
+#67
+src/types/expression_checker.c:5713: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `covered` could be null (null value originating from line 5675) and is dereferenced. 
+  5711.                 return NULL;
+  5712.             }
+  5713.             if (covered[vidx]) {
+                        ^
+  5714.                 type_error(checker, c->pos,
+  5715.                     "Duplicate match arm for variant '%s'", vn);
+
+#68
+src/types/expression_checker.c:5713: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `vidx` could be null (null value originating from line 5675) and is dereferenced. 
+  5711.                 return NULL;
+  5712.             }
+  5713.             if (covered[vidx]) {
+                        ^
+  5714.                 type_error(checker, c->pos,
+  5715.                     "Duplicate match arm for variant '%s'", vn);
+
+#69
+src/types/expression_checker.c:5767: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `i` could be null (null value originating from line 5675) and is dereferenced. 
+  5765.     if (is_enum && !has_default) {
+  5766.         for (size_t i = 0; i < vcount; i++) {
+  5767.             if (!covered[i]) {
+                         ^
+  5768.                 type_error(checker, expr->pos,
+  5769.                     "Non-exhaustive match: variant '%s' not handled "
+
+#70
+src/types/param_escape.c:287: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `escape_env_add_or_union()` on line 289 is not freed after the last access at line 287, column 9. 
+  285.         // escape_taint_new uses a bare calloc and can hand back a NULL bits
+  286.         // with a non-zero n. param_count is > 0 here, because this loop ran.
+  287.         GOO_ASSERT(seed.bits != NULL);
+               ^
+  288.         seed.bits[i] = true;
+  289.         escape_env_add_or_union(&env, f->param_names[i], &seed);
+
+#71
+src/types/qir_ownership.c:1260: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 1255 is not freed after the last access at line 1260, column 9. 
+  1258.                 "linear type 'qir.Qubit' cannot be stored in a struct, slice, array, map, channel, or pointer");
+  1259.         }
+  1260.         int fn_returns_qubit = type_returns_any_qubit(ret_type);
+                ^
+  1261. 
+  1262.         // Seed `qir.Qubit` parameters into scope depth 0.
+
+#72
+src/types/qir_ownership.c:1496: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 1495 is not freed after the last access at line 1496, column 13. 
+  1494. 
+  1495.         Type* ret_type = func->return_type ? type_from_ast(checker, func->return_type) : NULL;
+  1496.         if (type_is_fpga_forbidden(ret_type)) {
+                    ^
+  1497.             type_error(checker, func->base.pos,
+  1498.                 "FPGA synthesis subset forbids dynamic return type in '%s'; use fixed-size arrays or value structs",
+
+#73
+src/types/shim_signatures.c:387: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `shim_ret_type()` on line 370 is not freed after the last access at line 387, column 19. 
+  385.     size_t total = sig->param_count + (sig->is_variadic ? 1 : 0);
+  386.     Type** params = total ? malloc(total * sizeof(Type*)) : NULL;
+  387.     if (total && !params) return NULL;
+                         ^
+  388.     for (size_t i = 0; i < sig->param_count; i++) {
+  389.         params[i] = shim_param_type(checker, sig->params[i]);
+
+#74
+src/types/shim_signatures.c:390: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `shim_ret_type()` on line 370 is not freed after the last access at line 390, column 14. 
+  388.     for (size_t i = 0; i < sig->param_count; i++) {
+  389.         params[i] = shim_param_type(checker, sig->params[i]);
+  390.         if (!params[i]) { free(params); return NULL; }
+                    ^
+  391.     }
+  392.     if (sig->is_variadic) {
+
+#75
+src/types/type_checker.c:286: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `copy->name` could be null (from the call to `variable_new()` on line 273) and is dereferenced in the call to `scope_add_variable()`. 
+  284.         copy->has_const_int_value = v->has_const_int_value;
+  285.         copy->const_int_value = v->const_int_value;
+  286.         if (!scope_add_variable(exports, copy)) {
+                    ^
+  287.             // Duplicate name already present in exports — discard the copy.
+  288.             variable_free(copy);
+
+#76
+src/types/type_checker.c:531: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `variable_new()` on line 527 is not freed after the last access at line 531, column 9. 
+  529.         error_var->is_builtin = 1;
+  530.         error_var->is_initialized = 1;
+  531.         scope_add_variable(checker->current_scope, error_var);
+               ^
+  532.     }
+  533. 
+
+#77
+src/types/type_checker.c:560: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `marker->name` could be null (from the call to `variable_new()` on line 555) and is dereferenced in the call to `scope_add_variable()`. 
+  558.     marker->is_initialized = 1;
+  559.     marker->package = package;  // resolved Package* (may be NULL for pure markers)
+  560.     if (!scope_add_variable(checker->current_scope, marker)) {
+                ^
+  561.         variable_free(marker);  // duplicate import of same name — harmless
+  562.         return NULL;
+
+#78
+src/types/type_checker.c:561: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_new()` on line 554 is not freed after the last access at line 561, column 9. 
+  559.     marker->package = package;  // resolved Package* (may be NULL for pure markers)
+  560.     if (!scope_add_variable(checker->current_scope, marker)) {
+  561.         variable_free(marker);  // duplicate import of same name — harmless
+               ^
+  562.         return NULL;
+  563.     }
+
+#79
+src/types/type_checker.c:702: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `variable_new()` on line 698 is not freed after the last access at line 702, column 5. 
+  700.     var->is_builtin = 1;       // synthetic, not user-shadowable
+  701.     var->is_initialized = 1;
+  702.     scope_add_variable(checker->current_scope, var);
+           ^
+  703. }
+  704. 
+
+#80
+src/types/type_checker.c:875: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `v->name` could be null (from the call to `variable_new()` on line 871) and is dereferenced in the call to `scope_add_variable()`. 
+  873.     v->is_builtin = 1;
+  874.     v->is_initialized = 1;
+  875.     if (!scope_add_variable(pkg->exports, v)) variable_free(v);
+                ^
+  876. }
+  877. 
+
+#81
+src/types/type_checker.c:904: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_pointer()` on line 901 is not freed after the last access at line 904, column 10. 
+  902.     size_t total = param_count + 1;
+  903.     Type** all_params = malloc(sizeof(Type*) * total);
+  904.     if (!all_params) { free(mangled); return; }
+                ^
+  905.     all_params[0] = recv_ptr;
+  906.     for (size_t i = 0; i < param_count; i++) all_params[i + 1] = param_types[i];
+
+#82
+src/types/type_checker.c:909: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_pointer()` on line 901 is not freed after the last access at line 909, column 5. 
+  907.     Type* func_type = type_function(all_params, total, return_type);
+  908.     if (func_type) func_type->data.function.is_variadic = is_variadic;
+  909.     free(all_params);
+           ^
+  910. 
+  911.     Variable* v = variable_new(mangled, func_type, (Position){0, 0, 0, "sync"});
+
+#83
+src/types/type_checker.c:915: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_function()` on line 907 is not freed after the last access at line 915, column 47. 
+  913.     if (!v) return;
+  914.     v->is_initialized = 1;
+  915.     if (!scope_add_variable(pkg->exports, v)) variable_free(v);
+                                                     ^
+  916. }
+  917. 
+
+#84
+src/types/type_checker.c:949: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `sync_make_opaque_struct()` on line 937 is not freed after the last access at line 949, column 5. 
+  947.     sync_export_method(pkg, wg_t, "Add", add_params, 1, void_t, 0);
+  948.     sync_export_method(pkg, wg_t, "Done", NULL, 0, void_t, 0);
+  949.     sync_export_method(pkg, wg_t, "Wait", NULL, 0, void_t, 0);
+           ^
+  950. }
+  951. 
+
+#85
+src/types/type_checker.c:984: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_checker_error_type()` on line 983 is not freed after the last access at line 984, column 22. 
+  982.     Type* int_t = type_checker_get_builtin(checker, TYPE_INT64);   // Go "int"
+  983.     Type* err_t = type_checker_error_type(checker);
+  984.     if (!bytes_t || !int_t || !err_t) return;
+                            ^
+  985. 
+  986.     // A multi-value result is an ANONYMOUS struct whose fields carry the
+
+#86
+src/types/type_checker.c:1006: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc` on line 994 is not freed after the last access at line 1006, column 5. 
+  1004. 
+  1005.     Type* params[] = { bytes_t };
+  1006.     sync_export_method(pkg, file_t, "Write", params, 1, ret_t, 0);
+            ^
+  1007. }
+  1008. 
+
+#87
+src/types/type_checker.c:1028: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `sync_make_opaque_struct()` on line 1022 is not freed after the last access at line 1028, column 5. 
+  1026. 
+  1027.     sync_export_type(pkg, "Qubit", qubit_t);
+  1028.     sync_export_type(pkg, "Result", result_t);
+            ^
+  1029. }
+  1030. 
+
+#88
+src/types/type_checker.c:1067: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_pointer()` on line 1065 is not freed after the last access at line 1067, column 5. 
+  1065.     Type* tp_ty = type_pointer(t_ty);
+  1066.     Type* fn_params[] = { tp_ty };
+  1067.     Type* fn_ty = type_function(fn_params, 1, void_t);
+            ^
+  1068.     Type* run_params[] = { string_t, fn_ty };
+  1069.     shim_export_func(pkg, "Run", run_params, 2, void_t);
+
+#89
+src/types/type_checker.c:1151: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `v->name` could be null (from the call to `variable_new()` on line 1147) and is dereferenced in the call to `scope_add_variable()`. 
+  1149.     v->is_builtin = 1;
+  1150.     v->is_initialized = 1;
+  1151.     if (!scope_add_variable(pkg->exports, v)) variable_free(v);
+                 ^
+  1152. }
+  1153. 
+
+#90
+src/types/type_checker.c:1163: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `v->name` could be null (from the call to `variable_new()` on line 1160) and is dereferenced in the call to `scope_add_variable()`. 
+  1161.     if (!v) return;
+  1162.     v->is_initialized = 1;
+  1163.     if (!scope_add_variable(pkg->exports, v)) variable_free(v);
+                 ^
+  1164. }
+  1165. 
+
+#91
+src/types/type_checker.c:1177: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_function()` on line 1172 is not freed after the last access at line 1177, column 47. 
+  1175.     if (!v) return;
+  1176.     v->is_initialized = 1;
+  1177.     if (!scope_add_variable(pkg->exports, v)) variable_free(v);
+                                                      ^
+  1178. }
+  1179. 
+
+#92
+src/types/type_checker.c:1203: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_function()` on line 1196 is not freed after the last access at line 1203, column 47. 
+  1201.     if (!v) return;
+  1202.     v->is_initialized = 1;
+  1203.     if (!scope_add_variable(pkg->exports, v)) variable_free(v);
+                                                      ^
+  1204. }
+  1205. 
+
+#93
+src/types/type_checker.c:1662: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 1661 is not freed after the last access at line 1662, column 27. 
+  1660.             // interface). A non-interface bound is rejected here.
+  1661.             Type* bound = g->type ? type_from_ast(checker, g->type) : NULL;
+  1662.             if (!bound || bound->kind != TYPE_INTERFACE) {
+                                  ^
+  1663.                 type_error(checker, func->base.pos,
+  1664.                            "type constraint must be an interface");
+
+#94
+src/types/type_checker.c:1903: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_function()` on line 1846 is not freed after the last access at line 1903, column 13. 
+  1901.         if (!scope_add_variable(checker->current_scope, func_var)) {
+  1902.             type_error(checker, func->base.pos, "Function '%s' already declared", func->name);
+  1903.             variable_free(func_var);
+                    ^
+  1904.             type_checker_pop_type_params(checker, saved_tp);
+  1905.             return 0;
+
+#95
+src/types/type_checker.c:2231: error: Uninitialized Value(PULSE_UNINITIALIZED_VALUE)
+  `saved.active_type_param_count` is read without initialization during the call to `tc_fctx_restore()`. 
+  2229. 
+  2230.     checker->fallthrough_ctx = saved_fallthrough_ctx;
+  2231.     tc_fctx_restore(&checker->tc_fctx, &saved_tcfctx);
+            ^
+  2232.     checker->current_return_type = saved_return_type;
+  2233.     scope_pop(checker);
+
+#96
+src/types/type_checker.c:2544: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `var->name` could be null (from the call to `variable_new()` on line 2527) and is dereferenced in the call to `scope_add_variable()`. 
+  2542.     var->decl_node = (struct ASTNode*)var_decl;
+  2543. 
+  2544.     if (!scope_add_variable(checker->current_scope, var)) {
+                 ^
+  2545.         if (emit_errors) {
+  2546.             type_error(checker, var_decl->base.pos,
+
+#97
+src/types/type_checker.c:3007: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_from_ast()` on line 3001 is not freed after the last access at line 3007, column 13. 
+  3005.         
+  3006.         if (!type_compatible(value_type, declared_type)) {
+  3007.             type_error(checker, const_decl->base.pos,
+                    ^
+  3008.                       "Cannot assign %s to %s",
+  3009.                       type_to_string(value_type),
+
+#98
+src/types/type_checker.c:3157: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `fwd->name` could be null (from the call to `variable_new()` on line 3153) and is dereferenced in the call to `scope_add_variable()`. 
+  3155.         fwd->is_initialized = 1;
+  3156.         fwd->is_builtin = 1;
+  3157.         if (!scope_add_variable(checker->current_scope, fwd)) {
+                     ^
+  3158.             type_error(checker, decl->pos, "Type '%s' already declared", td->name);
+  3159.             variable_free(fwd);
+
+#99
+src/types/type_checker.c:3159: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_new()` on line 3147 is not freed after the last access at line 3159, column 13. 
+  3157.         if (!scope_add_variable(checker->current_scope, fwd)) {
+  3158.             type_error(checker, decl->pos, "Type '%s' already declared", td->name);
+  3159.             variable_free(fwd);
+                    ^
+  3160.             return 0;
+  3161.         }
+
+#100
+src/types/type_checker.c:3204: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `fwd->name` could be null (from the call to `variable_new()` on line 3200) and is dereferenced in the call to `scope_add_variable()`. 
+  3202.             fwd->is_initialized = 1;
+  3203.             fwd->is_builtin = 1;
+  3204.             if (!scope_add_variable(checker->current_scope, fwd)) {
+                         ^
+  3205.                 type_error(checker, decl->pos, "Type '%s' already declared", td->name);
+  3206.                 variable_free(fwd);
+
+#101
+src/types/type_checker.c:3206: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_new()` on line 3198 is not freed after the last access at line 3206, column 17. 
+  3204.             if (!scope_add_variable(checker->current_scope, fwd)) {
+  3205.                 type_error(checker, decl->pos, "Type '%s' already declared", td->name);
+  3206.                 variable_free(fwd);
+                        ^
+  3207.                 return 0;
+  3208.             }
+
+#102
+src/types/type_checker.c:3352: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `concept_var->name` could be null (from the call to `variable_new()` on line 3349) and is dereferenced in the call to `scope_add_variable()`. 
+  3350.     if (concept_var) {
+  3351.         concept_var->is_initialized = 1;
+  3352.         if (!scope_add_variable(checker->current_scope, concept_var)) {
+                     ^
+  3353.             type_error(checker, concept->base.pos, "Concept '%s' already declared", concept->name);
+  3354.             variable_free(concept_var);
+
+#103
+src/types/type_checker.c:3354: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_concept()` on line 3348 is not freed after the last access at line 3354, column 13. 
+  3352.         if (!scope_add_variable(checker->current_scope, concept_var)) {
+  3353.             type_error(checker, concept->base.pos, "Concept '%s' already declared", concept->name);
+  3354.             variable_free(concept_var);
+                    ^
+  3355.             return 0;
+  3356.         }
+
+#104
+src/types/type_checker.c:3429: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `var->name` could be null (from the call to `variable_new()` on line 3424) and is dereferenced in the call to `scope_add_variable()`. 
+  3427.                 // Tolerate redeclaration in the same scope (Go permits := when
+  3428.                 // at least one name is new); an existing binding keeps its slot.
+  3429.                 if (!scope_add_variable(checker->current_scope, var)) {
+                             ^
+  3430.                     variable_free(var);
+  3431.                 }
+
+#105
+src/types/type_checker.c:3963: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `variable_new()` on line 3959 is not freed after the last access at line 3963, column 17. 
+  3961.                 vv->is_initialized = 1;
+  3962.                 vv->is_loop_var = 1;  // Closures Task 2: capture rejected (see Variable.is_loop_var)
+  3963.                 scope_add_variable(checker->current_scope, vv);
+                        ^
+  3964.             }
+  3965.         }
+
+#106
+src/types/type_checker.c:5219: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `var->name` could be null (from the call to `variable_new()` on line 5216) and is dereferenced in the call to `scope_add_variable()`. 
+  5217.                             if (var) {
+  5218.                                 var->is_initialized = 1;
+  5219.                                 if (!scope_add_variable(checker->current_scope, var)) {
+                                             ^
+  5220.                                     variable_free(var);
+  5221.                                 }
+
+#107
+src/types/type_checker.c:6329: error: Memory Leak(MEMORY_LEAK_C)
+  Memory dynamically allocated by `malloc`, indirectly via call to `type_slice()` on line 6319 is not freed after the last access at line 6329, column 52. 
+  6327.                 ? type_from_ast(checker, ft->return_type)
+  6328.                 : type_checker_get_builtin(checker, TYPE_VOID);
+  6329.             if (ft->return_type && !return_type) { free(param_types); return NULL; }
+                                                           ^
+  6330. 
+  6331.             Type* func_type = type_function(param_types, param_count, return_type);
+
+#108
+src/types/types.c:749: error: Null Dereference(NULLPTR_DEREFERENCE)
+  `i` could be null (null value originating from line 747) and is dereferenced. 
+  747.             Type** ps = pc ? calloc(pc, sizeof(Type*)) : NULL;
+  748.             for (size_t i = 0; i < pc; i++)
+  749.                 ps[i] = type_substitute(t->data.function.param_types[i], bindings, n);
+                       ^
+  750.             Type* r = type_substitute(t->data.function.return_type, bindings, n);
+  751.             Type* ft = type_function(ps, pc, r);
+
+Found 109 issues
+                      Issue Type(ISSUED_TYPE_ID): #
+                      Memory Leak(MEMORY_LEAK_C): 70
+           Null Dereference(NULLPTR_DEREFERENCE): 35
+                          Dead Store(DEAD_STORE): 2
+                  Use After Free(USE_AFTER_FREE): 1
+  Uninitialized Value(PULSE_UNINITIALIZED_VALUE): 1
