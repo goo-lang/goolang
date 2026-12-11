@@ -42,6 +42,9 @@ name: tests
 # already covered by a pull request. Every merge still gets a verdict, which is
 # the whole point of #271, and every PR commit gets exactly one.
 on:
+  # merge_group: the merge queue runs the required checks on the queued
+  # merge before it updates main.
+  merge_group:
   push:
     branches: [main]
   pull_request:
@@ -77,7 +80,7 @@ jobs:
     # says nothing. A public repo's job limit is 6h.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The Go of the API snapshot. stdlib-coverage-drift checks
       # tests/stdlib/api-linux-amd64.txt against $GOROOT/api, which only the
@@ -254,7 +257,7 @@ jobs:
 
       - name: Upload the gate log
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verify-core-log
           path: verify-core.log
@@ -290,7 +293,7 @@ jobs:
         # that file as scripts/findings-baseline.<signature>.tsv. On a green
         # run the candidate is absent, and the SARIF is the only upload.
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: findings-baseline-candidate
           path: |
@@ -323,6 +326,7 @@ jobs:
           always()
           && hashFiles('build/findings.sarif') != ''
           && github.event_name != 'pull_request'
+          && github.event_name != 'merge_group'
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: build/findings.sarif
