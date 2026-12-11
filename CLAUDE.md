@@ -564,16 +564,34 @@ length while the block count holds. The figures in this section are for a progra
   closure capture reads RELEASE_NO_ADDR_TAKEN. An IMPLICIT address is not
   seen (see the next bullet). Cost on the 641-program census: RELEASE_OK 366
   -> 360, all six value-struct literals whose slot codegen never released.
-- **TWO KNOWN OPEN USE-AFTER-FREE CLASSES, on main as of 2026-11-27 and on
-  this branch; the next PR fixes them.** Both free a value someone else
-  still reads, and no gate catches either today.
-  1. A pointer-receiver METHOD VALUE takes `&s` implicitly, which condition
-     8 does not see: `s := S{1, 2}; m := s.set; m(v); return len(s)`, with
-     `func (s *S) set(o S) { *s = o }`, frees the caller's v at exit.
-  2. An INDEX STORE into a slice that owns its elements: `xs := []string{a +
-     "1", a + "2"}; xs[0] = v; return len(xs)` frees the caller's v when
-     the exit release walks the elements (`owns_elems`). The same holds for
-     `p := &xs[0]; *p = v` and `ys := xs; ys[0] = v`.
+- **ONE KNOWN OPEN USE-AFTER-FREE CLASS, on main as of 2026-12-11.** A
+  pointer-receiver METHOD VALUE takes `&s` implicitly, which condition 8
+  does not see: `s := S{1, 2}; m := s.set; m(v); return len(s)`, with
+  `func (s *S) set(o S) { *s = o }`, frees the caller's v at exit. No gate
+  catches it today.
+- **A slice owns its elements only if nothing else can write its array.**
+  The exit walk of a slice's elements (`owns_elems`) frees every slot, so a
+  value any other path put there is freed with it. Until fix/arc-elem-store
+  each of these freed the caller's v (tests/arc_uaf/elem_*.goo, each red
+  under valgrind on main): an index store `xs[0] = v`; an element address
+  `p := &xs[0]; *p = v` or `set(&xs[0], v)`; an alias or view `ys := xs;
+  ys[0] = v`, or an address through one, `ys := xs[:]; q := &ys[0];
+  *q = v`; an append that is not a self-append, `append(xs[:1], v)`, which
+  writes slot 1 in place; a nested or field store `q[0][0] = v`,
+  `b.f[0] = v`; and a callee that writes its argument, `fill(xs, v)`.
+  release_decision now records every such write, finding calls and appends
+  through returns_fresh_calls, the same complete scan condition 8 uses.
+  WHAT IT COSTS: passing a slice to ANY callee refuses its element
+  ownership, because no summary says what a callee does to a slice's
+  elements. The exceptions are `len`, `cap` and `strings.Join`, each with a
+  release_decision_test row, decided one callee at a time; a Goo callee that
+  only reads still refuses (elem row 26). A bool, number or string argument
+  is skipped by its type, the one type this module reads. Measured
+  2026-12-11 on the census corpus: the same 7 slices own their elements
+  before and after, and the reason census is identical. `&xs[i]` refuses
+  all of xs (RELEASE_NO_ADDR_TAKEN, or RELEASE_NO_ALIASED for a named
+  holder), not only its elements, because a self-append that outgrows the
+  array would free memory the pointer still names.
 - **No local of a METHOD is released.** The release plan is keyed by the
   bare function name and codegen asks for a method as `Type__name`, so a
   method never finds an entry. Until fix/arc-registry-method-key the
