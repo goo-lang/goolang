@@ -1029,6 +1029,20 @@ goo_script_probe(
     data = ["//tests/diag_format:fixtures"],
 )
 
+# The OpenQASM 3 and QIR text that bin/goo writes: the quantum examples are
+# pinned byte for byte, a refusal fixture must fail with its text and write no
+# file, and each QIR file must carry the adaptive_profile attribute. The script
+# defaults to bin/goo, which only the Make build produces, so GOO_BIN names the
+# Bazel compiler. It writes only below mktemp -d.
+goo_script_probe(
+    name = "quantum_emit_selftest",
+    size = "small",
+    script = "//:scripts/quantum_emit_probe.sh",
+    args = ["--self-test"],
+    data = ["//tests/quantum_emit:fixtures"],
+    env = {"GOO_BIN": "$(rootpath //src/compiler:goo)"},
+)
+
 goo_script_probe(
     name = "superset_selftest",
     size = "small",
@@ -3935,6 +3949,16 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/diag_format_probe.sh",
     data = ["//tests/diag_format:fixtures"],
+)
+
+# The main path of quantum-emit-probe. Its --self-test is the paired gate
+# quantum_emit_selftest above.
+goo_script_probe(
+    name = "quantum_emit_probe",
+    size = "small",
+    script = "//:scripts/quantum_emit_probe.sh",
+    data = ["//tests/quantum_emit:fixtures"],
+    env = {"GOO_BIN": "$(rootpath //src/compiler:goo)"},
 )
 
 # The archive that this gate checks is //src/runtime:goo_runtime_archive. Since

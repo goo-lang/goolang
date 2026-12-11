@@ -224,6 +224,8 @@ program-dump-selftest	self-test	//tests/probes:program_dump_selftest	tools/teeth
 proof-cache-shell-probe	analyser/lint	//tests/probes:proof_cache_shell_probe	tools/teeth/analyser/proof-cache-shell-probe.patch
 pthread-return-probe	analyser/lint	//tests/probes:pthread_return_probe	tools/teeth/analyser/pthread-return-probe.patch
 ptr-recv-nonaddr-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:ptr_recv_nonaddr_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
+quantum-emit-probe	script probe	//tests/probes:quantum_emit_probe	tools/teeth/script-probe/quantum-emit-probe.patch
+quantum-emit-selftest	self-test	//tests/probes:quantum_emit_selftest	tools/teeth/self-test/quantum-emit-selftest.patch
 rawstring-cr-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:rawstring_cr_probe	tools/teeth/fixture-probe-generated-source/rawstring-cr-probe.patch
 readline-probe	fixture probe (stdin piped)	//tests/probes:readline_probe	tools/teeth/fixture-probe-stdin-piped/readline-probe.patch
 reldir-import-probe	fixture probe (generated multi-file)	//tests/probes:reldir_import_probe	tools/teeth/fixture-probe-generated-multi-file/reldir-import-probe.patch
