@@ -1700,6 +1700,88 @@ int codegen_generate_for_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTN
 #endif
 }
 
+// Range over an integer (Go 1.22): `for i := range n`, `for range n`.
+// `n_val` is the already-evaluated (and auto-loaded) count; its type is the
+// key's type, so a `uint8` count gives a `uint8` key and an untyped constant
+// gives `int`. The count is evaluated once, before the loop, and a count
+// <= 0 runs zero times (signed compare for a signed type, unsigned for an
+// unsigned one). A hidden counter drives the loop and the key variable is
+// refreshed from it on each iteration, so a write to `i` in the body cannot
+// change the number of iterations (Go 1.22 per-iteration variable).
+static int codegen_generate_int_range_loop(CodeGenerator* codegen, TypeChecker* checker,
+                                           ForStmtNode* for_stmt, const ASTNode* stmt,
+                                           LLVMValueRef n_val, Type* int_type) {
+    GOO_ASSERT(int_type != NULL && type_is_integer(int_type));
+    LLVMTypeRef it = codegen_type_to_llvm(codegen, int_type);
+    if (!it) {
+        codegen_error(codegen, stmt->pos, "range over integer: unresolvable type");
+        return 0;
+    }
+    int is_signed = type_is_signed(int_type);
+
+    LLVMValueRef counter = codegen_alloc_local(codegen, it, "range_n");
+    LLVMBuildStore(codegen->builder, LLVMConstInt(it, 0, 0), counter);
+    LLVMValueRef key_slot = NULL;
+    if (for_stmt->key_name) {
+        key_slot = codegen_alloc_local(codegen, it, for_stmt->key_name);
+        ValueInfo* kv = value_info_new(for_stmt->key_name, key_slot, int_type);
+        kv->is_lvalue = 1;
+        kv->is_initialized = 1;
+        vscope_add(codegen, kv);
+    }
+
+    scope_push(checker);
+    if (for_stmt->key_name) {
+        Variable* kv = variable_new(for_stmt->key_name, int_type, stmt->pos);
+        if (kv) {
+            kv->is_initialized = 1;
+            scope_add_variable(checker->current_scope, kv);
+        }
+    }
+
+    LLVMBasicBlockRef rcond = codegen_create_block(codegen, "intrange.cond");
+    LLVMBasicBlockRef rbody = codegen_create_block(codegen, "intrange.body");
+    LLVMBasicBlockRef rpost = codegen_create_block(codegen, "intrange.post");
+    LLVMBasicBlockRef rexit = codegen_create_block(codegen, "intrange.exit");
+
+    LLVMBuildBr(codegen->builder, rcond);
+    codegen_set_insert_point(codegen, rcond);
+    LLVMValueRef i_cur = LLVMBuildLoad2(codegen->builder, it, counter, "i");
+    LLVMValueRef cond_v = LLVMBuildICmp(codegen->builder, is_signed ? LLVMIntSLT : LLVMIntULT,
+                                        i_cur, n_val, "intrange_cond");
+    LLVMBuildCondBr(codegen->builder, cond_v, rbody, rexit);
+
+    codegen_set_insert_point(codegen, rbody);
+    if (key_slot) {
+        LLVMBuildStore(codegen->builder, i_cur, key_slot);
+    }
+    if (!cfctx_push_loop(&codegen->cfctx, rexit, rpost)) {
+        codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
+        scope_pop(checker);
+        return 0;
+    }
+    int body_ok = 1;
+    if (for_stmt->body) {
+        body_ok = codegen_generate_statement(codegen, checker, for_stmt->body);
+    }
+    // Fall-through iteration end, before cfctx_pop (see the slice range).
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    cfctx_pop(&codegen->cfctx);
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, rpost);
+    }
+
+    codegen_set_insert_point(codegen, rpost);
+    LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, it, counter, "i_inc");
+    LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_now, LLVMConstInt(it, 1, 0), "i_next");
+    LLVMBuildStore(codegen->builder, i_next, counter);
+    LLVMBuildBr(codegen->builder, rcond);
+
+    codegen_set_insert_point(codegen, rexit);
+    scope_pop(checker);
+    return body_ok;
+}
+
 static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available");
@@ -1750,13 +1832,38 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
             return ok;
         }
 
+        // Integer range diverges too: no data pointer or length to extract.
+        if (range_val->goo_type && type_is_integer(range_val->goo_type)) {
+            int ok = codegen_generate_int_range_loop(codegen, checker, for_stmt, stmt,
+                                                      raw, range_val->goo_type);
+            value_info_free(range_val);
+            return ok;
+        }
+
+        // Pointer to array: `raw` is the (auto-loaded) pointer. It is used
+        // as the array's own address, so nothing is copied and a write in
+        // the body is visible to later iterations. The code below then runs
+        // as the array case.
+        Type* ptr_arr = NULL;
+        if (range_val->goo_type && range_val->goo_type->kind == TYPE_POINTER
+            && range_val->goo_type->data.pointer.pointee_type
+            && range_val->goo_type->data.pointer.pointee_type->kind == TYPE_ARRAY) {
+            ptr_arr = range_val->goo_type->data.pointer.pointee_type;
+            // A nil pointer ranges len times with the key only, but reading
+            // a value through it panics (Go). An empty array reads nothing.
+            if (for_stmt->value_name && ptr_arr->data.array.length > 0U) {
+                codegen_emit_nil_check(codegen, raw, for_stmt->range_expr);
+            }
+        }
+
         // F7: range over a string iterates its bytes — the value var is an
         // int32 rune (v1 byte-wise), so the backing i8 byte is zero-extended
         // into it in the body below. Slices/arrays use their element type.
         int is_string_range = range_val->goo_type
                            && range_val->goo_type->kind == TYPE_STRING;
-        int is_array_range = range_val->goo_type
-                           && range_val->goo_type->kind == TYPE_ARRAY;
+        int is_array_range = ptr_arr != NULL
+                           || (range_val->goo_type
+                               && range_val->goo_type->kind == TYPE_ARRAY);
         Type* elem_type = NULL;
         LLVMTypeRef llvm_elem = NULL;
         LLVMValueRef data_ptr;
@@ -1766,12 +1873,14 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
             // Arrays are a raw [N x T] aggregate — the iteration count is
             // the STATIC length (never read from the value), and the "data
             // pointer" is the array's own address, not an extracted field.
-            Type* arr_type = range_val->goo_type;
+            Type* arr_type = ptr_arr ? ptr_arr : range_val->goo_type;
             elem_type = arr_type->data.array.element_type;
             llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
             len64 = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
                                  (unsigned long long)arr_type->data.array.length, 0);
-            if (range_val->is_lvalue) {
+            if (ptr_arr) {
+                data_ptr = raw;
+            } else if (range_val->is_lvalue) {
                 // Addressable (a variable): `raw` above skipped the load for
                 // arrays, so it's still the pointer to the array.
                 data_ptr = raw;
