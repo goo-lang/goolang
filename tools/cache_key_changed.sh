@@ -54,7 +54,7 @@ key_files() {
 check() {  # BASE WORKFLOW
     local base="$1" wf="$2" files
     [ -r "$wf" ] || { echo "cache_key_changed: cannot read $wf" >&2; return 2; }
-    git rev-parse -q --verify "$base^{commit}" >/dev/null ||
+    git rev-parse -q --verify "$base^{commit}" >/dev/null ||  # escape-ok: verifies a commit SHA, not a path lookup
         { echo "cache_key_changed: unknown base revision $base" >&2; return 2; }
     files="$(key_files "$wf")" || return 2
     local -a list

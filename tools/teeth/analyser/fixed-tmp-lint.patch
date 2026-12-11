@@ -1,0 +1,10 @@
+diff --git a/scripts/alloc_doors_probe.sh b/scripts/alloc_doors_probe.sh
+index 0ef7a179..30e939b0 100755
+--- a/scripts/alloc_doors_probe.sh
++++ b/scripts/alloc_doors_probe.sh
+@@ -218,3 +218,5 @@ fi
+ 
+ echo "  src/: no bare strdup — every string copy goes through xstrdup"
+ echo "alloc-doors-probe: PASS (scanned $scanned files)"
++
++: > /tmp/fixed_tmp_lint_control.out

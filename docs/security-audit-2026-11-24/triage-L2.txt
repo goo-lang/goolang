@@ -1,0 +1,31 @@
+53	error: cannot resolve import "runtime"	chanlinear.go
+43	error: syntax error, unexpected 'unsafe'	chancap.go
+41	error: recover() is not supported in v1; panics terminate the program (use !T error unions for recoverable errors)	closure4.go
+26	error: syntax error, unexpected 'type'	append.go
+25	error: cannot resolve import "reflect"	convert.go
+22	error: syntax error, unexpected ',', expecting '_' or '_'	closedchan.go
+17	error: syntax error, unexpected ')', expecting '_'	const4.go
+16	error: Package '_' has no member '_'	fixedbugs/bug120.go
+16	error: Unknown type '_'	ddd.go
+15	error: Undefined variable '_'	fixedbugs/bug446.go
+14	error: syntax error, unexpected ','	fixedbugs/bug159.go
+14	error: syntax error, unexpected 'struct'	atomicload.go
+12	error: syntax error, unexpected '='	fixedbugs/bug243.go
+12	error: syntax error, unexpected 'range'	escape.go
+11	error: cannot resolve import "io/ioutil"	const7.go
+10	error: syntax error, unexpected '...'	complit.go
+8	error: cannot resolve import "log"	fixedbugs/issue14636.go
+8	error: syntax error, unexpected 'interface'	fixedbugs/issue16130.go
+8	error: syntax error, unexpected identifier	fixedbugs/issue50672.go
+7	error: syntax error, unexpected '=', expecting '_'	fixedbugs/bug366.go
+7	error: syntax error, unexpected 'type', expecting '_'	fixedbugs/bug055.go
+6	error: Failed to generate binary operation	fixedbugs/bug433.go
+6	error: cannot resolve import "os/exec"	fixedbugs/issue10607.go
+5	error: Cannot slice type [N]uint8 (v1 supports string and slice)	copy.go
+5	error: Multiple assignment: more targets than values	fixedbugs/bug075.go
+5	error: cannot resolve import "runtime/debug"	fixedbugs/issue18636.go
+5	error: cannot resolve import "sync/atomic"	fixedbugs/bug512.go
+5	error: fmt.Printf: unknown format verb '_'	defer.go
+5	error: fmt.Sprintf: unknown format verb '_'	armimm.go
+5	error: for-range supported only on slice/array/string/map/channel types	fixedbugs/bug454.go
+superset-triage: L2 613 failing programs in 139 groups

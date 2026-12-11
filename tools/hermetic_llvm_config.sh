@@ -63,7 +63,7 @@ base="$(bazel info output_base 2>"$err")" || {
     die "bazel info output_base failed"
 }
 rel="$(printf '%s\n' "$rel" | tail -1)"
-real="$(readlink -f "$base/$rel")" || die "cannot resolve $base/$rel"
+real="$(readlink -f "$base/$rel")" || die "cannot resolve $base/$rel"  # escape-ok: host tool run by make, resolves the LLVM binary in the output base on purpose
 [ -x "$real" ] || die "$real is not an executable file"
 "$real" --version >/dev/null 2>&1 || die "$real --version failed"
 

@@ -167,6 +167,28 @@ jobs:
         with:
           fetch-depth: 0   # repro-build-probe builds from `git archive HEAD`
 
+      # The Go of the API snapshot. stdlib-coverage-drift checks
+      # tests/stdlib/api-linux-amd64.txt against $GOROOT/api, which only the
+      # Go release named in the snapshot's header can do, and GOO_PROBE_NO_SKIP
+      # makes any other Go a FAIL. The runner image's own Go moves with GitHub's
+      # image updates (go1.26.11 on 2026-12-10), so read the version from the
+      # header: regenerating the snapshot then moves this job with it.
+      - name: Read the snapshot's Go version
+        id: snapshot-go
+        run: |
+          v=$(sed -nE '1s/^# go([0-9]+\.[0-9]+(\.[0-9]+)?) .*/\1/p' tests/stdlib/api-linux-amd64.txt)
+          if [ -z "$v" ]; then
+            echo "::error::no Go version in the header of tests/stdlib/api-linux-amd64.txt"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.snapshot-go.outputs.version }}
+          # No go.sum in this repository, so there is nothing to cache.
+          cache: false
+
       - name: Install toolchain
         # Same packages as tests.yml (see the reasons there). This step does
         # not install podman. The Tool versions step runs `podman --version`
@@ -183,6 +205,7 @@ jobs:
 
       - name: Tool versions
         run: |
+          go version
           gcc-14 --version | head -1
           clang --version | head -1
           bison --version | head -1
@@ -275,7 +298,7 @@ jobs:
               rc=1
             fi
           done
-          for gate in obj-header-tsan \
+          for gate in obj-header-tsan stdlib-api-ratchet-selftest \
                       podman-image-probe repro-build-probe; do
             if grep -q "^${gate}: PASS" verify-nightly.log; then
               echo "ok: ${gate} ran and passed"

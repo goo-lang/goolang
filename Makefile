@@ -828,6 +828,7 @@ VERIFY_ALL_DEPS := \
     obj-header-tsan \
     warning-count-probe \
     stdlib-coverage-drift \
+    stdlib-api-ratchet-selftest \
     far-transport-asan \
     far-jacobi-probe \
     no-skip-probe \
@@ -845,11 +846,16 @@ VERIFY_ALL_DEPS := \
 # pre-push everywhere; use `verify` (below) only where the CompCert
 # bootstrap pilot toolchain and podman are both set up.
 #
+# stdlib-api-ratchet-selftest needs no toolchain. It is heavy in TIME: about
+# 225 s. It reads every probe script, so a one-line script edit would rerun it,
+# past the Task 12 budget (b) of 180 s for such a rerun. It runs in
+# verify-nightly and verify only.
+#
 # Gates that need a toolchain verify-core deliberately does not assume:
 # v2-bootstrap-pilot needs an opam CompCert switch, repro-build-probe and
 # podman-image-probe both need podman. All three belong in `verify`, never
 # in `verify-core`.
-HEAVY_DEPS       := v2-bootstrap-pilot repro-build-probe podman-image-probe
+HEAVY_DEPS       := v2-bootstrap-pilot repro-build-probe podman-image-probe stdlib-api-ratchet-selftest
 VERIFY_CORE_DEPS := $(filter-out $(HEAVY_DEPS),$(VERIFY_ALL_DEPS))
 
 # verify-core has two halves. A gate is in the BAZEL half when its row in
@@ -982,6 +988,15 @@ verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 # with exit 0 when `go` is absent, so verify-core stays green on a clean box.
 stdlib-coverage-drift:
 	@bash scripts/stdlib_coverage_drift.sh
+
+# The self-test of the stdlib-api-ratchet gate (//tests/probes:stdlib_api_ratchet,
+# in //:verify_core). It is a `manual` Bazel target, because it takes about 225 s
+# and a one-line script edit would rerun it, past the 180 s rerun budget (Task 12
+# budget (b)). It runs here, in verify-nightly and verify. The PASS line is what nightly.yml
+# reads. The Bazel exit status is read directly, never through a pipe.
+stdlib-api-ratchet-selftest:
+	@tools/bazel_local.sh test //tests/probes:stdlib_api_ratchet_selftest --test_output=errors
+	@echo "stdlib-api-ratchet-selftest: PASS"
 
 # P0-5: end-to-end golden tests — compile+run real .goo programs, diff stdout.
 # The honest e2e signal (unlike `make test`, which never invokes bin/goo).
@@ -1965,9 +1980,9 @@ template_macro_test: tests/test_template_macros.c $(SRCDIR)/comptime/comptime.c 
 
 # Regenerate the Go-stdlib coverage report (docs/stdlib-coverage.json).
 # Scores supported symbols against $GOROOT/api/go1*.txt. Needs `go` on PATH.
-.PHONY: stdlib-coverage stdlib-coverage-drift
+.PHONY: stdlib-coverage stdlib-coverage-drift stdlib-api-ratchet-selftest
 stdlib-coverage:
-	python3 scripts/stdlib-coverage.py
+	python3 scripts/stdlib-coverage.py --write-snapshot
 
 # Scan the C compiler/runtime source with snare's memory-safety rules and fail on
 # any finding not in scripts/safety-baseline.txt. Local-only gate (see
@@ -2016,10 +2031,11 @@ repro-build-probe:
 
 qir-runner-probe: $(COMPILER)
 	@command -v qir-runner >/dev/null || (echo "install qir-runner: cargo install qir-runner" && exit 1)
-	./bin/goo --emit-qir examples/qir_teleport_probe.goo -o /tmp/goo_teleport.ll
-	qir-runner -f /tmp/goo_teleport.ll -e main -s 100
-	./bin/goo --emit-qir examples/qir_bitflip_qec_probe.goo -o /tmp/goo_qec.ll
-	qir-runner -f /tmp/goo_qec.ll -e main -s 100
+	@d=$$(mktemp -d) || exit 2; trap 'rm -rf "$$d"' EXIT; \
+	  ./bin/goo --emit-qir examples/qir_teleport_probe.goo -o "$$d/teleport.ll" && \
+	  qir-runner -f "$$d/teleport.ll" -e main -s 100 && \
+	  ./bin/goo --emit-qir examples/qir_bitflip_qec_probe.goo -o "$$d/qec.ll" && \
+	  qir-runner -f "$$d/qec.ll" -e main -s 100
 .PHONY: qir-runner-probe
 
 

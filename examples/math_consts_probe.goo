@@ -1,0 +1,17 @@
+package main
+
+import "fmt"
+import "math"
+
+// The math constants the checker resolves through goo_math_const, read as the
+// PACKAGE constants. math_local_shadow_probe reads the same names as fields of
+// a local named math, so it proves the shadow and not the constants; this
+// fixture is the caller the stdlib coverage gates count. The expected output
+// is what Go prints for the same program.
+func main() {
+	fmt.Println(math.E)
+	fmt.Println(math.Sqrt2)
+	fmt.Println(math.Phi)
+	fmt.Println(math.Ln2)
+	fmt.Println(math.Sqrt2*math.Sqrt2 > 1.99, math.E > math.Phi, math.Ln2 < 1)
+}
