@@ -549,6 +549,22 @@ length while the block count holds. The figures in this section are for a progra
   pointer-receiver and `go` triggers use the same allocation path and were NOT
   measured separately.
   docs/adr/0005-measurements/2026-11-24-addr-promotion.md.
+  **A pointer-receiver METHOD VALUE is promoted like the call it stands for**
+  (fix/method-value-promote, 2026-12-12). `f := t.reg; f()` with
+  `func (t *T) reg() { G = t }` left G pointing at a dead stack slot on main:
+  local_escape never marks a call through a local (`f()`), so the method's
+  retention was invisible, and only the call path asked param_escape. A
+  method value is now forced to the heap when param_escape says the method
+  keeps or returns its receiver (or has no answer), and always when the
+  method is promoted through an embedded field (no summary). Fixtures
+  tests/arc_uaf/recv_method_value{,_int,_embed}.goo, valgrind red before.
+  Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
+  exit on both builds, and a method value whose method keeps nothing emits
+  the same IR on both (t stays on the stack). A SEPARATE, older leak: every
+  method value evaluation heap-allocates its bound environment (one
+  `goo_alloc` holding the receiver pointer) and nothing frees it. 1,000 loop
+  iterations with two method values each leave 2,000 blocks (48,000 bytes)
+  on both builds.
 - **A multi-assign target gets no store release.** `a, b = x, y` stores
   without freeing what the slots held. A LEAK, never a use-after-free, and
   untested rather than proven absent.
