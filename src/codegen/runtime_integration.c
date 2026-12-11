@@ -438,13 +438,15 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_os_args", void_type, params, 1);
     }
 
-    // double goo_math_sqrt/abs(double), goo_math_pow/min/max(double, double)
+    // double goo_math_sqrt/abs/exp/log(double), goo_math_pow/min/max(double, double)
     {
         LLVMTypeRef dbl = LLVMDoubleTypeInContext(codegen->context);
         LLVMTypeRef unary[] = { dbl };
         LLVMTypeRef binary[] = { dbl, dbl };
         add_runtime_function(codegen, "goo_math_sqrt", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_abs", dbl, unary, 1);
+        add_runtime_function(codegen, "goo_math_exp", dbl, unary, 1);
+        add_runtime_function(codegen, "goo_math_log", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_pow", dbl, binary, 2);
         add_runtime_function(codegen, "goo_math_min", dbl, binary, 2);
         add_runtime_function(codegen, "goo_math_max", dbl, binary, 2);

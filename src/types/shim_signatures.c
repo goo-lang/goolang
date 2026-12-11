@@ -137,6 +137,8 @@ static const ShimSignature SHIM_TABLE[] = {
     { "math", "Abs",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Min",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
     { "math", "Max",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
+    { "math", "Exp",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
+    { "math", "Log",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     // strings: Contains/ToUpper/ToLower/Split/Join stay in this table as
     // the FALLBACK below source exports (goostd/strings) — see
     // is_stdlib_shim_import's doc comment in goo.c for why `strings` walks

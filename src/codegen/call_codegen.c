@@ -2123,6 +2123,14 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_max", TYPE_FLOAT64, 0);
             }
+            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Exp") == 0) {
+                return codegen_generate_stdlib_call(codegen, checker, expr,
+                                                    "goo_math_exp", TYPE_FLOAT64, 0);
+            }
+            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Log") == 0) {
+                return codegen_generate_stdlib_call(codegen, checker, expr,
+                                                    "goo_math_log", TYPE_FLOAT64, 0);
+            }
             if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Contains") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_strings_contains", TYPE_BOOL, 1);

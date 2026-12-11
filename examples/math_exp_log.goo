@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+import "math"
+
+// math.Exp and math.Log, with Go's results for the edge cases: Log(0) is -Inf,
+// Log of a negative number is NaN, Exp overflows to +Inf and underflows to 0.
+// The expected output is what Go prints for the same program. A neural net's
+// sigmoid and cross-entropy loss are the callers that asked for these.
+func sigmoid(x float64) float64 {
+	return 1.0 / (1.0 + math.Exp(-x))
+}
+
+func main() {
+	fmt.Println(math.Exp(0), math.Exp(1) == math.E, math.Exp(1))
+	fmt.Println(math.Log(1), math.Log(math.E), math.Log(10))
+	fmt.Println(math.Log(math.Exp(2.5)))
+	fmt.Println(math.Log(0), math.Log(-1), math.Exp(710), math.Exp(-1000))
+	fmt.Println(math.Exp(math.Log(0)), math.Log(math.Exp(710)))
+	fmt.Println(sigmoid(0), sigmoid(4) > 0.98, sigmoid(-4) < 0.02)
+	x := 3.0
+	fmt.Println(math.Exp(math.Log(x)) - x < 1e-12)
+}

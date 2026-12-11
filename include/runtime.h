@@ -380,6 +380,8 @@ int64_t goo_os_file_write(void* file, const void* buf, int64_t n);
 void goo_os_args_init(int argc, char** argv);
 void goo_os_args(goo_slice_t* out);
 double goo_math_sqrt(double x);
+double goo_math_exp(double x);
+double goo_math_log(double x);
 double goo_math_pow(double x, double y);
 double goo_math_abs(double x);
 double goo_math_min(double x, double y);
