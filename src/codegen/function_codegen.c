@@ -142,14 +142,15 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called) {
     }
     if (!recv) {
         // A package-qualified call (`fmt.Println`) has no local root type.
-        // Anything else without a type is unknown, so fail closed.
-        escape_add(root, called);
+        // Anything else without a type is unknown, so fail closed -- a method
+        // value as much as a call, since it runs the same method later.
+        escape_add(root, true);
         return;
     }
     if (recv->kind == TYPE_POINTER || recv->kind == TYPE_INTERFACE ||
         recv->kind == TYPE_PACKAGE) return;
     if (recv->kind == TYPE_PARAM) {
-        escape_add(root, called);
+        escape_add(root, true);
         return;
     }
     const char* tn = type_receiver_name(recv);
@@ -175,7 +176,7 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called) {
     // (a type parameter bound to a struct) has no mutable handle here, so fail
     // closed: promote, which leaks and never dangles.
     if (recv != ast_recv) {
-        escape_add(root, called);
+        escape_add(root, true);
         return;
     }
     EmbedResult er = embedding_resolve(g_escape.checker, ast_recv, sel->selector);
