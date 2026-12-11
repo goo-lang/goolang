@@ -324,6 +324,8 @@ test_suite(
         "//tests/probes:proof_cache_shell_probe",
         "//tests/probes:pthread_return_probe",
         "//tests/probes:ptr_recv_nonaddr_probe",
+        "//tests/probes:quantum_emit_probe",
+        "//tests/probes:quantum_emit_selftest",
         "//tests/probes:rawstring_cr_probe",
         "//tests/probes:readline_probe",
         "//tests/probes:reldir_import_probe",
