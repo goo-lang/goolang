@@ -790,6 +790,7 @@ goo_script_probe(
         "//:Makefile",
         "//:probe_scripts",
         "//goostd:files",
+        "//tests/stdlib:tables",
     ],
     needs_compiler = False,
 )
@@ -882,6 +883,7 @@ goo_script_probe(
     data = [
         "//:probe_scripts",
         "//goostd:files",
+        "//tests/stdlib:tables",
     ],
 )
 
@@ -4053,9 +4055,63 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/check_stdlib_coverage.sh",
     data = [
+        "//:probe_scripts",
         "//examples:all_fixtures",
         "//goostd:files",
         "//src/types:probe_sources",
+        "//tests/stdlib:tables",
+    ],
+    needs_compiler = False,
+)
+
+# Gate T-4 stdlib-api-ratchet (trusted-stdlib design section 7): the count of
+# linux/amd64 API symbols that a golden fixture or a goostd test calls never
+# falls below tests/stdlib/api-floor.txt. It needs python3 and bash only (the
+# denominator is a committed snapshot), and it never skips. It runs
+# scripts/stdlib-coverage.py, which runs scripts/check_stdlib_coverage.sh, so
+# the data holds the scripts (the .py file apart), the fixtures, the stdlib, the shim tables in
+# src/types and the three files of tests/stdlib. The paired gate is
+# stdlib_api_ratchet_selftest below.
+goo_script_probe(
+    name = "stdlib_api_ratchet",
+    size = "small",
+    script = "//:scripts/stdlib_api_ratchet.sh",
+    data = [
+        "//:probe_scripts",
+        "//:scripts/stdlib-coverage.py",
+        "//examples:all_fixtures",
+        "//goostd:files",
+        "//src/types:probe_sources",
+        "//tests/stdlib:ratchet",
+    ],
+    needs_compiler = False,
+)
+
+# The self-test runs each fault in a temporary copy of that data, and it runs
+# package_toolchain.sh for fault (m), so the data is the same as the main
+# path. The copies use cp -RL, because Bazel data arrives as symlinks. It takes
+# about 225 s, which is near the 300 s limit of `medium`, so it is `large`.
+#
+# NIGHTLY ONLY. This one target takes about 225 s and reads every probe
+# script, so a one-line script edit would rerun it, past the Task 12 budget (b)
+# of 180 s for such a rerun. It is tagged `manual`, so
+# //:verify_core and `//...` in PR CI never run it. It runs when it is named:
+# the Make gate stdlib-api-ratchet-selftest, a prerequisite of verify-nightly
+# and verify, names it. The control patch is
+# tools/teeth/self-test/stdlib-api-ratchet-selftest.patch.
+goo_script_probe(
+    name = "stdlib_api_ratchet_selftest",
+    size = "large",
+    tags = ["manual"],
+    script = "//:scripts/stdlib_api_ratchet.sh",
+    args = ["--self-test"],
+    data = [
+        "//:probe_scripts",
+        "//:scripts/stdlib-coverage.py",
+        "//examples:all_fixtures",
+        "//goostd:files",
+        "//src/types:probe_sources",
+        "//tests/stdlib:ratchet",
     ],
     needs_compiler = False,
 )
@@ -4127,10 +4183,13 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/doc_claims_probe.sh",
     args = ["--self-test"],
+    # The same tables as doc_claims_probe: mk_tree copies the ship list into
+    # every control tree, and an undeclared file is absent from the sandbox.
     data = SRC_PROBE_SOURCES + [
         "//:Makefile",
         "//:probe_scripts",
         "//goostd:files",
+        "//tests/stdlib:tables",
     ],
     needs_compiler = False,
 )
