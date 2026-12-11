@@ -152,6 +152,28 @@ goo_cc_test(
         # depending on it: the package cycle named at the top of this file.
         "//src/parser",
         "//src/types:frontend",
+        "//tests/unit:dirty_malloc",
+        "//tests/unit:goo_check",
+    ],
+)
+
+# type_checker_new() must define every field even when the allocator returns a
+# dirty block: current_return_type was left unset, and a `try` or `error(...)`
+# outside a function reads it (the 2026-12-11 xmalloc audit). Same shape and
+# the same reason for linkstatic and --wrap=malloc as variable_new_test above.
+goo_cc_test(
+    name = "type_checker_new_test",
+    size = "small",
+    srcs = ["type_checker_new_test.c"],
+    linkopts = ["-Wl,--wrap=malloc"],
+    linkstatic = True,
+    deps = [
+        "//include:types_h",
+        # frontend calls into the lexer without depending on it: the package
+        # cycle named at the top of this file.
+        "//src/parser",
+        "//src/types:frontend",
+        "//tests/unit:dirty_malloc",
         "//tests/unit:goo_check",
     ],
 )

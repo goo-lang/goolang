@@ -21,7 +21,10 @@ static char* str_dup(const char* str) {
 // Type checker initialization and cleanup
 
 TypeChecker* type_checker_new(void) {
-    TypeChecker* checker = xmalloc(sizeof(TypeChecker));
+    // calloc, not malloc: the assignments below name most fields, but a field
+    // they miss (current_return_type was one) must read as NULL, not as heap
+    // bytes. A `try` outside any function reads it.
+    TypeChecker* checker = xcalloc(1, sizeof(TypeChecker));
     if (!checker) return NULL;
 
     checker->current_scope = scope_new(NULL);
