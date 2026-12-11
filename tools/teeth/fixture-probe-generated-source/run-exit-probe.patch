@@ -1,5 +1,5 @@
 diff --git a/src/compiler/goo.c b/src/compiler/goo.c
-index ff3d2378..2a5d9e30 100644
+index c41ad944..73d8e189 100644
 --- a/src/compiler/goo.c
 +++ b/src/compiler/goo.c
 @@ -160,6 +160,8 @@ int main(int argc, char* argv[]) {
@@ -10,4 +10,4 @@ index ff3d2378..2a5d9e30 100644
 +        if (!options->delete_output_after_run) exit_code = 0;
      }
  
-     // P5.3: `goo run` compiles to a mkstemp temp binary; remove it even on
+     // A refused or failed --emit-qasm3 run must not leave the -o file of an
