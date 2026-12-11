@@ -24,14 +24,15 @@
 #
 # Surface extracted:
 #   1. SHIM_TABLE rows                  (src/types/shim_signatures.c)
-#   2. Package VALUE members            (os.Args, math.Pi — expression_checker.c)
+#   2. Package VALUE members            (os.Args, os.Stdout — expression_checker.c)
+#   2b. math constants                  (expression_helpers.c: the goo_math_const table,
+#                                        which expression_checker.c reads for math.<Name>)
 #   3. time.Duration constants          (type_checker.c: time_export_value calls)
 #   4. Seeded package funcs             (type_checker.c: shim_export_func calls, package
 #                                        taken from the enclosing seed_<pkg>_package_exports)
 #   5. Seeded methods                   (type_checker.c: sync_export_method + time_export_method)
 #   6a. goostd exported funcs           (^func [A-Z] in the REAL stdlib source
-#      dirs, listed in GOOSTD_PKG_DIRS below — keep that list and this comment
-#      in step; test-only goostd packages like
+#      dirs, listed in tests/stdlib/goostd-packages.txt; test-only goostd packages like
 #      kinds/shapes/mypkg/pkgcheck/fwdref/cpkg are compiler-test fixtures, not
 #      stdlib, and are intentionally out of scope here.)
 #   6b. goostd exported METHODS         (^func (r T) Name / ^func (r *T) Name in
@@ -60,16 +61,58 @@
 # A METHOD needs no such exception either way: it is always called through a
 # receiver, so `.<Name>(` is the only spelling in every source.
 #
+# METHOD RULE (PR #379 and #383 reviews). A method is called through a receiver
+# of any name, so `.<Name>(` alone matched ANY type's method of that name, in
+# any fixture. A method now counts as covered only in a file that ALSO shows the
+# receiver package: the file imports "<import path>", or it is a test file
+# inside that package's own goostd directory. For a goostd method the file must
+# in addition contain `<pkg>.<Type>` (a composite literal, a declaration, a
+# conversion or a type assertion), so a user type that has a method of the same
+# name cannot credit the package's type. LIMITS: two methods of one type that
+# share a name across receivers of the same file still cover each other, and a
+# file that names `<pkg>.<Type>` but calls the method on another value of the
+# same name still counts. A type-aware match needs the type checker.
+#
+# KNOWN, CONSERVATIVE LIMIT: a seeded shim method (sync.Mutex Lock, time.Time
+# methods, testing.T methods) has no goostd receiver type in this script, so
+# the emission carries no type for it and the metric credits nothing for it.
+# The count is an undercount for those types. Undercount beats overclaim.
+#
+# IMPORT PATHS. Each emitted row carries the Go import path (for example
+# unicode/utf8, not the goostd directory utf8). tests/stdlib/goostd-packages.txt
+# is the one map. scripts/stdlib-coverage.py refuses an emitted path that is
+# neither in the API snapshot nor a Goo-only package.
+#
+# --emit-covered FILE writes one tab-separated line per COVERED symbol:
+#     kind  import-path  name  type  sole-caller
+# kind is func, value, type or method. `type` is set for a goostd method.
+# `sole-caller` is the one file that covers the symbol, or `*` for several.
+# scripts/stdlib-coverage.py reads this file to count the API symbols that a
+# test or golden calls (gate T-4). The emission also lists exported goostd
+# types, consts and vars covered by a qualified reference, which the missing
+# list below does not require.
+#
 # Exit 0 = every extracted symbol covered. Exit 1 = uncovered symbol(s)
 # (all listed, never truncated) or an extraction sanity check failed.
 set -u
 
-# Under Bazel the script runs through a launcher in tests/probes/, so the
-# directory of the script is not the tree: the runfiles root is.
-if [ -n "${TEST_SRCDIR:-}" ]; then
+EMIT_FILE=""
+if [ "${1:-}" = "--emit-covered" ]; then
+    EMIT_FILE="${2:-}"
+    if [ -z "$EMIT_FILE" ]; then
+        echo "check-stdlib-coverage: FAIL (--emit-covered needs a file)"
+        exit 1
+    fi
+    : > "$EMIT_FILE" || exit 1
+fi
+
+# Under Bazel the script can run through a launcher in tests/probes/, so the
+# directory of the script is then not the tree: the runfiles root is. A copy of
+# the script inside a tree (the ratchet self-test) must read its OWN tree, so
+# the tree of the script wins when the script sits in <tree>/scripts/.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [ ! -f "$REPO_ROOT/scripts/check_stdlib_coverage.sh" ] && [ -n "${TEST_SRCDIR:-}" ]; then
     REPO_ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"
-else
-    REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fi
 cd "$REPO_ROOT" || exit 1
 
@@ -80,18 +123,62 @@ SHIM_SRC="src/types/shim_signatures.c"
 # can seed them too (not just main's). Sections 3/4/5 below grep this file.
 SEED_SRC="src/types/type_checker.c"
 EXPR_CHECKER="src/types/expression_checker.c"
+MATH_CONST_SRC="src/types/expression_helpers.c"
 EXAMPLES_DIR="examples"
 
-for f in "$SHIM_SRC" "$SEED_SRC" "$EXPR_CHECKER"; do
+for f in "$SHIM_SRC" "$SEED_SRC" "$EXPR_CHECKER" "$MATH_CONST_SRC"; do
     if [ ! -f "$f" ]; then
         echo "check-stdlib-coverage: FAIL (source file moved: $f not found)"
         exit 1
     fi
 done
 
+# --- Unlisted goostd packages (runs before any emission) ------------------
+# A goostd directory that holds a top-level exported identifier is a package.
+# It needs a row in $PKG_TABLE, or it must be a test-only fixture. A package
+# with no row was never checked, and no gate noticed it. The fixture list lives
+# only here. This runs before section 1, so an emitting run writes no rows: the
+# empty emission makes stdlib-coverage.py report the same path. A partial
+# emission would read as a coverage drop instead.
+PKG_TABLE="tests/stdlib/goostd-packages.txt"
+if [ ! -f "$PKG_TABLE" ]; then
+    echo "check-stdlib-coverage: FAIL ($PKG_TABLE not found)"
+    exit 1
+fi
+# The ship list comes from one helper. It fails on a missing table and on an
+# empty list, and this script stops on that failure, because a check that loops
+# over an empty list passes on nothing.
+if ! GOOSTD_PKG_DIRS="$("$REPO_ROOT/scripts/goostd_pkg_dirs.sh" "$PKG_TABLE")"; then
+    echo "check-stdlib-coverage: FAIL (no stdlib ship list: scripts/goostd_pkg_dirs.sh failed)"
+    exit 1
+fi
+TEST_ONLY_GOOSTD_DIRS="goostd/cpkg goostd/fwdref goostd/kinds goostd/mypkg goostd/pkgcheck goostd/shapes"
+TABLE_GOOSTD_DIRS="$(awk '$1 !~ /^#/ && NF >= 3 {print $2}' "$PKG_TABLE")"
+for dir in $(find goostd \( -name '*.go' -o -name '*.goo' \) -exec dirname {} + 2>/dev/null | sort -u); do
+    exported="$(find "$dir" -maxdepth 1 \( -name '*.go' -o -name '*.goo' \) \
+        -exec grep -lE -- '^(func|type|const|var) [A-Z]' {} + 2>/dev/null)"
+    [ -z "$exported" ] && continue
+    case " $TEST_ONLY_GOOSTD_DIRS " in *" $dir "*) continue ;; esac
+    # A vendored package that has no ship decision yet carries the ledger row
+    # `<rel> - unshipped <reason>`. The path must match exactly (a row for a
+    # parent path accepts nothing below it), and the reason must not be empty.
+    # This is the rule that scripts/doc_claims_probe.sh uses. Such a package
+    # is not in the ship list and is not counted.
+    rel="${dir#goostd/}"
+    if [ -f goostd/VENDOR.tsv ] && \
+       awk -F'\t' -v p="$rel" '$1==p && $2=="-" && $3=="unshipped" && $4!="" {f=1} END{exit !f}' goostd/VENDOR.tsv; then
+        continue
+    fi
+    if ! printf '%s\n' "$TABLE_GOOSTD_DIRS" | grep -qxF -- "$dir"; then
+        echo "check-stdlib-coverage: FAIL[goostd-dir] $dir exports a symbol, but $PKG_TABLE has no row for it and it is not a test-only fixture"
+        exit 1
+    fi
+done
+
 # --- Golden-wired fixture list (name.goo + sibling name.expected.txt) ----
 GOLDEN_LIST="$(mktemp)"
-trap 'rm -f "$GOLDEN_LIST"' EXIT
+STRIP_ROOT="$(mktemp -d)"
+trap 'rm -rf "$STRIP_ROOT"; rm -f "$GOLDEN_LIST"' EXIT
 for f in "$EXAMPLES_DIR"/*.goo; do
     exp="${f%.goo}.expected.txt"
     [ -f "$exp" ] && printf '%s\n' "$f" >> "$GOLDEN_LIST"
@@ -107,7 +194,7 @@ fi
 # --- Coverage source 2: goostd package test files (`goo test` runs these) --
 GOOSTD_TEST_LIST="$(mktemp)"
 COVERAGE_LIST="$(mktemp)"
-trap 'rm -f "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" "$COVERAGE_LIST"' EXIT
+trap 'rm -rf "$STRIP_ROOT"; rm -f "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" "$COVERAGE_LIST"' EXIT
 find goostd -maxdepth 2 \( -name '*_test.go' -o -name '*_test.goo' \) \
     > "$GOOSTD_TEST_LIST" 2>/dev/null || true
 
@@ -123,6 +210,101 @@ if [ "${goostd_test_count:-0}" -lt "$GOOSTD_TEST_MIN" ]; then
 fi
 
 cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
+
+# --- Comment and literal stripping ----------------------------------------
+# Every match below runs on a STRIPPED copy of each coverage source. Go
+# comments and string, raw-string and rune literals are blanked, and the line
+# structure and columns stay. Before this, a comment or a string that named
+# `sort.Interface` credited the symbol. Import declarations keep their string
+# literals, because the method rule matches `"<import path>"` there.
+STRIP_PY='
+import re, sys
+src = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+lines = src.split("\n")
+keep = set()
+block = False
+for i, ln in enumerate(lines):
+    s = ln.strip()
+    if block:
+        keep.add(i)
+        if s.startswith(")"):
+            block = False
+    elif re.match(r"import\b", s):
+        keep.add(i)
+        block = s.endswith("(")
+
+def blank(seg):
+    return "".join("\n" if ch == "\n" else " " for ch in seg)
+
+QUOTE = chr(39)
+out = []
+i = 0
+line = 0
+n = len(src)
+while i < n:
+    c = src[i]
+    nxt = src[i + 1] if i + 1 < n else ""
+    if c == "\n":
+        out.append(c)
+        line += 1
+        i += 1
+    elif c == "/" and nxt == "/":
+        j = src.find("\n", i)
+        j = n if j < 0 else j
+        out.append(blank(src[i:j]))
+        i = j
+    elif c == "/" and nxt == "*":
+        j = src.find("*/", i + 2)
+        j = n if j < 0 else j + 2
+        seg = src[i:j]
+        out.append(blank(seg))
+        line += seg.count("\n")
+        i = j
+    elif c == "`" or c == "\"" or c == QUOTE:
+        j = i + 1
+        if c == "`":
+            while j < n and src[j] != "`":
+                j += 1
+            j = min(j + 1, n)
+        else:
+            while j < n and src[j] != c and src[j] != "\n":
+                j += 2 if src[j] == "\\" else 1
+            j = min(j + 1, n) if j < n and src[j] == c else min(j, n)
+        seg = src[i:j]
+        if c == "\"" and line in keep:
+            out.append(seg)
+        else:
+            out.append(blank(seg))
+        line += seg.count("\n")
+        i = j
+    else:
+        out.append(c)
+        i += 1
+sys.stdout.write("".join(out))
+'
+
+# mirror_of FILE: write the stripped copy of a repo-relative FILE under
+# STRIP_ROOT, once. A failure is reported on stderr and returns 1, so the
+# caller cannot read an unstripped file.
+mirror_of() {
+    local m="$STRIP_ROOT/$1"
+    [ -f "$m" ] && return 0
+    mkdir -p "$(dirname "$m")" || return 1
+    if ! python3 -I -c "$STRIP_PY" "$1" > "$m"; then
+        rm -f "$m"
+        echo "check-stdlib-coverage: cannot strip comments and literals from $1" >&2
+        return 1
+    fi
+}
+
+while IFS= read -r f; do
+    if ! mirror_of "$f"; then
+        echo "check-stdlib-coverage: FAIL (cannot strip comments and literals from $f)"
+        exit 1
+    fi
+done < "$COVERAGE_LIST"
+MIRROR_LIST="$STRIP_ROOT/.list"
+sed "s#^#$STRIP_ROOT/#" "$COVERAGE_LIST" > "$MIRROR_LIST"
 
 # KNOWN, DOCUMENTED carve-outs: one "symbol:probe-name" pair per line.
 # Each of these symbols is exercised by a REAL functional probe (its own
@@ -150,31 +332,71 @@ cat "$GOLDEN_LIST" "$GOOSTD_TEST_LIST" > "$COVERAGE_LIST"
 NON_GOLDEN_COVERABLE="os.ReadLine:readline-probe
 lanes.RunFar:far-halo-probe"
 
-covered() {
-    # $1 = extended-regex pattern. Go/Goo identifiers are [A-Za-z0-9_] only,
-    # so pkg/name tokens need no metachar escaping.
-    xargs grep -lE -- "$1" < "$COVERAGE_LIST" 2>/dev/null | grep -q .
+# covering_files PATTERN: every coverage source whose STRIPPED copy matches the
+# extended regex. The output names the real file. Go/Goo identifiers are
+# [A-Za-z0-9_] only, so pkg/name tokens need no metachar escaping.
+covering_files() {
+    xargs grep -lE -- "$1" < "$MIRROR_LIST" 2>/dev/null | sed "s#^$STRIP_ROOT/##"
 }
 
 # A goostd package's OWN test file is IN that package, so it calls the function
 # unqualified. Scoped to that one package's test files on purpose: accepting a
 # bare `<Name>(` across every source would let an unrelated fixture's local
 # helper named `Index()` mask a genuine coverage gap.
-covered_in_own_tests() {
+own_test_files() {
     # $1 = package dir, $2 = bare-name extended-regex pattern
-    find "$1" -maxdepth 1 \( -name '*_test.go' -o -name '*_test.goo' \) \
-        -exec grep -lE -- "$2" {} + 2>/dev/null | grep -q .
+    local f
+    while IFS= read -r f; do
+        mirror_of "$f" || continue
+        grep -qE -- "$2" "$STRIP_ROOT/$f" && printf '%s\n' "$f"
+    done < <(find "$1" -maxdepth 1 \( -name '*_test.go' -o -name '*_test.goo' \) 2>/dev/null)
+}
+
+# method_files IMPORT_PATH PATTERN [OWN_DIR] [TYPE]: the method rule. A file
+# covers a method only when it also shows the receiver package: an import of
+# "IMPORT_PATH", or a location under OWN_DIR (the package's own tests). When
+# TYPE is set (a goostd method), an import is not enough: the file must also
+# name the type as `<pkg>.<TYPE>` (a composite literal, a declaration, a
+# conversion or a type assertion). A user type with a same-named method then
+# cannot credit the package's type.
+method_files() {
+    local ipath="$1" pattern="$2" own="${3:-}" typ="${4:-}" f
+    local short="${ipath##*/}"
+    while IFS= read -r f; do
+        [ -z "$f" ] && continue
+        if [ -n "$own" ] && [ "${f#"$own"/}" != "$f" ]; then
+            printf '%s\n' "$f"
+        elif ! grep -qF -- "\"$ipath\"" "$STRIP_ROOT/$f" 2>/dev/null; then
+            continue
+        elif [ -z "$typ" ] || grep -qE -- "\\b${short}\\.${typ}\\b" "$STRIP_ROOT/$f" 2>/dev/null; then
+            printf '%s\n' "$f"
+        fi
+    done < <(covering_files "$pattern")
+}
+
+# emit KIND IPATH NAME TYPE FILES: append one line to the emission file.
+emit() {
+    [ -z "$EMIT_FILE" ] && return
+    local files="$5" sole="*"
+    if [ "$(printf '%s\n' "$files" | grep -c .)" -eq 1 ]; then
+        sole="$files"
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$sole" >> "$EMIT_FILE"
 }
 
 missing=()
 skipped=()
 total=0
 
+# Set by the caller before each record: the emission fields. IPATH is the Go
+# import path, which differs from the short package name for a nested package.
+REC_KIND=func REC_IPATH="" REC_TYPE=""
+
 record() {
     # $1 = human label, $2 = regex pattern, $3 = optional "symbol key" to
     # check against NON_GOLDEN_COVERABLE (defaults to $1). $4/$5 = optional
-    # own-package test dir + bare-name pattern, set only for goostd symbols
-    # (see covered_in_own_tests).
+    # own-package test dir + bare-name pattern, set only for goostd symbols.
+    # REC_KIND=method switches to the method rule (import of REC_IPATH).
     local label="$1" pattern="$2" key="${3:-$1}" own_dir="${4:-}" own_pattern="${5:-}"
     total=$((total + 1))
     local probe
@@ -183,9 +405,20 @@ record() {
         skipped+=("$label (documented non-golden carve-out; see ${probe})")
         return
     fi
-    covered "$pattern" && return
-    [ -n "$own_dir" ] && covered_in_own_tests "$own_dir" "$own_pattern" && return
-    missing+=("$label")
+    local files=""
+    if [ "$REC_KIND" = method ]; then
+        files="$(method_files "$REC_IPATH" "$pattern" "$own_dir" "$REC_TYPE")"
+    else
+        files="$(covering_files "$pattern")"
+        if [ -z "$files" ] && [ -n "$own_dir" ]; then
+            files="$(own_test_files "$own_dir" "$own_pattern")"
+        fi
+    fi
+    if [ -z "$files" ]; then
+        missing+=("$label")
+        return
+    fi
+    emit "$REC_KIND" "$REC_IPATH" "${label##*.}" "$REC_TYPE" "$files"
 }
 
 # --- 1. SHIM_TABLE rows (shim_signatures.c) ------------------------------
@@ -202,24 +435,55 @@ fi
 
 while IFS=' ' read -r pkg name; do
     [ -z "$pkg" ] && continue
+    REC_KIND=func REC_IPATH="$pkg" REC_TYPE=""
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\(" "${pkg}.${name}"
 done <<< "$shim_pairs"
 
-# --- 2. Value members (expression_checker.c: os.Args, math.Pi) ----------
+# --- 2. Value members (expression_checker.c: os.Args, os.Stdout) ----------
 value_pairs="$(grep -oE 'strcmp\(package, "[A-Za-z0-9_]+"\) == 0 && strcmp\(name, "[A-Za-z0-9_]+"\) == 0' "$EXPR_CHECKER" \
     | sed -E 's/strcmp\(package, "([A-Za-z0-9_]+)"\) == 0 && strcmp\(name, "([A-Za-z0-9_]+)"\) == 0/\1 \2/')"
 
 VALUE_MIN=2
 value_count="$(printf '%s\n' "$value_pairs" | grep -c . || true)"
 if [ "${value_count:-0}" -lt "$VALUE_MIN" ]; then
-    echo "check-stdlib-coverage: FAIL (extracted only $value_count package value members from $EXPR_CHECKER, expected >= $VALUE_MIN — the os.Args/math.Pi intercept may have moved)"
+    echo "check-stdlib-coverage: FAIL (extracted only $value_count package value members from $EXPR_CHECKER, expected >= $VALUE_MIN — the os.Args/os.Stdout intercept may have moved)"
     exit 1
 fi
 
 while IFS=' ' read -r pkg name; do
     [ -z "$pkg" ] && continue
+    REC_KIND=value REC_IPATH="$pkg" REC_TYPE=""
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\b" "${pkg}.${name}"
 done <<< "$value_pairs"
+
+# --- 2b. math constants (expression_helpers.c: the goo_math_const table) ----
+# Section 2's strcmp pattern once found math.Pi. Since the checker reads every
+# math constant from one table, that pattern matches nothing for math, and the
+# VALUE_MIN guard above did not notice: os still matched. So this section has
+# its own two guards. The table must parse to at least MATH_CONST_MIN names,
+# and the checker must still route math.<Name> through goo_math_const; without
+# that route the table's names are not package values at all.
+MATH_ROUTE='strcmp(package, "math") == 0 && goo_math_const('
+if ! grep -qF -- "$MATH_ROUTE" "$EXPR_CHECKER"; then
+    echo "check-stdlib-coverage: FAIL ($EXPR_CHECKER no longer resolves math.<Name> through goo_math_const — update section 2b)"
+    exit 1
+fi
+
+math_names="$(awk '/^int goo_math_const\(/ { inside = 1 } inside && /^}/ { exit }
+    inside { if (match($0, /\{ *"[A-Za-z0-9_]+" *,/)) { s = substr($0, RSTART, RLENGTH); gsub(/[{ ",]/, "", s); print s } }' "$MATH_CONST_SRC")"
+
+MATH_CONST_MIN=5
+math_count="$(printf '%s\n' "$math_names" | grep -c . || true)"
+if [ "${math_count:-0}" -lt "$MATH_CONST_MIN" ]; then
+    echo "check-stdlib-coverage: FAIL (extracted only $math_count math constants from the goo_math_const table in $MATH_CONST_SRC, expected >= $MATH_CONST_MIN — the table may have moved or changed shape)"
+    exit 1
+fi
+
+while IFS= read -r name; do
+    [ -z "$name" ] && continue
+    REC_KIND=value REC_IPATH=math REC_TYPE=""
+    record "math.${name}" "\\bmath\\.${name}\\b" "math.${name}"
+done <<< "$math_names"
 
 # --- 3. time.Duration constants (type_checker.c: time_export_value calls) --
 time_value_pairs="$(grep -oE 'time_export_value\(pkg, "[A-Za-z0-9_]+"' "$SEED_SRC" \
@@ -234,6 +498,7 @@ fi
 
 while IFS=' ' read -r pkg name; do
     [ -z "$pkg" ] && continue
+    REC_KIND=value REC_IPATH="$pkg" REC_TYPE=""
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\b" "${pkg}.${name}"
 done <<< "$time_value_pairs"
 
@@ -263,12 +528,26 @@ fi
 
 while IFS=' ' read -r pkg name; do
     [ -z "$pkg" ] && continue
+    REC_KIND=func REC_IPATH="$pkg" REC_TYPE=""
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\(" "${pkg}.${name}"
 done <<< "$time_func_pairs"
 
 # --- 5. Seeded methods (type_checker.c: sync_export_method + time_export_method) -
-method_names="$(grep -oE '(sync|time|testing)_export_method\([^,]+,[^,]+, *"[A-Za-z0-9_]+"' "$SEED_SRC" \
-    | sed -E 's/.*, *"([A-Za-z0-9_]+)"$/\1/')"
+# "pkg name" pairs. The receiver package is the one of the ENCLOSING
+# seed_<pkg>_package_exports (as in section 4), not the prefix of the export
+# call: sync_export_method also seeds os.File.Write, which has no os_ prefix.
+method_names="$(awk '
+    /^void seed_[a-z]+_package_exports/ {
+        pkg = $2; sub(/^seed_/, "", pkg); sub(/_package_exports.*/, "", pkg)
+    }
+    /(sync|time|testing)_export_method\(/ {
+        line = $0
+        if (match(line, /, *"[A-Za-z0-9_]+"/)) {
+            m = substr(line, RSTART, RLENGTH); gsub(/[^A-Za-z0-9_]/, "", m)
+            if (pkg != "") print pkg, m
+        }
+    }
+' "$SEED_SRC")"
 
 METHOD_MIN=5
 method_count="$(printf '%s\n' "$method_names" | grep -c . || true)"
@@ -277,8 +556,9 @@ if [ "${method_count:-0}" -lt "$METHOD_MIN" ]; then
     exit 1
 fi
 
-while IFS= read -r name; do
+while IFS=' ' read -r pkg name; do
     [ -z "$name" ] && continue
+    REC_KIND=method REC_IPATH="$pkg" REC_TYPE=""
     record ".${name}(" "\\.${name}\\(" ".${name}("
 done <<< "$method_names"
 
@@ -299,13 +579,16 @@ done <<< "$method_names"
 # goostd/cpkg is a deliberate fixture package (comptime-generic compose
 # probes) outside stdlib scope, same as kinds/shapes/mypkg/pkgcheck/fwdref —
 # not added here.
-GOOSTD_PKG_DIRS="strings:goostd/strings strconv:goostd/strconv utf8:goostd/utf8 bits:goostd/bits lanes:goostd/lanes sort:goostd/sort filepath:goostd/filepath io:goostd/io bytes:goostd/bytes list:goostd/container/list ring:goostd/container/ring encoding:goostd/encoding structs:goostd/structs"
+# The goostd directory -> Go import path map is ONE file that the python
+# metric also reads. GOOSTD_PKG_DIRS came from scripts/goostd_pkg_dirs.sh
+# above. The short package name is the last import-path element.
 
 GOOSTD_MIN=50
 goostd_total=0
 goostd_method_total=0
 for entry in $GOOSTD_PKG_DIRS; do
-    pkg="${entry%%:*}"
+    ipath="${entry%%:*}"
+    pkg="${ipath##*/}"
     dir="${entry#*:}"
     if [ ! -d "$dir" ]; then
         echo "check-stdlib-coverage: FAIL (goostd package dir moved: $dir not found)"
@@ -317,6 +600,7 @@ for entry in $GOOSTD_PKG_DIRS; do
     while IFS= read -r name; do
         [ -z "$name" ] && continue
         goostd_total=$((goostd_total + 1))
+        REC_KIND=func REC_IPATH="$ipath" REC_TYPE=""
         record "${pkg}.${name}" "\\b${pkg}\\.${name}\\(" "${pkg}.${name}" \
                "$dir" "\\b${name}\\("
     done <<< "$names"
@@ -333,8 +617,28 @@ for entry in $GOOSTD_PKG_DIRS; do
         mtype="${pair%% *}"
         mname="${pair##* }"
         goostd_method_total=$((goostd_method_total + 1))
-        record "${pkg}.${mtype}.${mname}" "\\.${mname}\\(" "${pkg}.${mtype}.${mname}"
+        REC_KIND=method REC_IPATH="$ipath" REC_TYPE="$mtype"
+        record "${pkg}.${mtype}.${mname}" "\\.${mname}\\(" "${pkg}.${mtype}.${mname}" "$dir"
     done <<< "$methods"
+
+    # 6c. Exported types, consts and vars (EMISSION ONLY: not required, so the
+    # missing list does not change). Covered by a qualified `pkg.Name` in a
+    # fixture, or the bare name in the package's own tests.
+    if [ -n "$EMIT_FILE" ]; then
+        for kind_rx in "type:type" "const:value" "var:value"; do
+            decl="${kind_rx%%:*}"
+            ekind="${kind_rx##*:}"
+            tnames="$(find "$dir" -maxdepth 1 -name '*.go' -exec grep -h -oE "^${decl} [A-Z][A-Za-z0-9_]*" {} + \
+                | sed -E "s/^${decl} //")"
+            while IFS= read -r tname; do
+                [ -z "$tname" ] && continue
+                tfiles="$(covering_files "\\b${pkg}\\.${tname}\\b")"
+                [ -z "$tfiles" ] && tfiles="$(own_test_files "$dir" "\\b${tname}\\b")"
+                [ -z "$tfiles" ] && continue
+                emit "$ekind" "$ipath" "$tname" "" "$tfiles"
+            done <<< "$tnames"
+        done
+    fi
 done
 
 if [ "$goostd_total" -lt "$GOOSTD_MIN" ]; then

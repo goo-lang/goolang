@@ -259,6 +259,8 @@ spin-bootstrap-probe	model-check tooling	//tests/probes:spin_bootstrap_probe	too
 spin-deadlock-model-probe	model-check probe	//tests/probes:spin_deadlock_model_probe	tools/teeth/model-check-probe/spin-deadlock-model-probe.patch
 spmd-bench-probe	behaviour probe (reports timing)	//tests/probes:spmd_bench_probe	tools/teeth/behaviour-probe-timing/spmd-bench-probe.patch
 spread-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:spread_reject_probe	tools/teeth/fixture-probe-generated-source/spread-reject-probe.patch
+stdlib-api-ratchet	meta-gate	//tests/probes:stdlib_api_ratchet	tools/teeth/meta-gate/stdlib-api-ratchet.patch
+stdlib-api-ratchet-selftest	self-test	-	-
 stdlib-coverage-drift	meta-gate	-	-
 stdlib-smoke-coverage	meta-gate	//tests/probes:stdlib_smoke_coverage	tools/teeth/meta-gate/stdlib-smoke-coverage.patch
 stencil-parallel-probe	behaviour probe (reports timing)	//tests/probes:stencil_parallel_probe	tools/teeth/behaviour-probe-timing/stencil-parallel-probe.patch
