@@ -1,0 +1,42 @@
+// A bare call Keep(x, y) must reach the FREE function Keep, never the method
+// Node.Keep that shares its name. The method is declared first and keeps
+// nothing; the free function stores b in a global.
+//
+// Before the fix the callee lookup took the first summary NAMED "Keep", the
+// method's, so y read RELEASE_OK and was freed when build() returned, while
+// reg.items[0] still pointed at it. main then read freed memory. The output
+// stayed correct because nothing reused the block, which is why no golden
+// fixture saw it: only valgrind does (invalid read).
+package main
+
+import "fmt"
+
+type Node struct {
+	v int
+}
+
+type Reg struct {
+	items []*Node
+}
+
+var reg Reg
+
+func (n *Node) Keep(a *Node, b *Node) {
+	fmt.Println(n.v + a.v + b.v)
+}
+
+func Keep(a *Node, b *Node) {
+	reg.items = append(reg.items, b)
+	fmt.Println(a.v)
+}
+
+func build() {
+	x := &Node{v: 1}
+	y := &Node{v: 2}
+	Keep(x, y)
+}
+
+func main() {
+	build()
+	fmt.Println("stashed:", reg.items[0].v)
+}

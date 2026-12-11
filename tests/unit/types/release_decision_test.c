@@ -1505,6 +1505,47 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "xs", RELEASE_NO_ALIASED } }, 1
     },
+    {
+        // A METHOD and a FREE FUNCTION share the bare name Keep, and the
+        // method comes first. The plan stored both under "Keep", and a
+        // lookup took the first entry, so the free function's t read the
+        // method's RELEASE_OK and was freed while reg still held it
+        // (valgrind: invalid read, tests/arc_uaf/method_plan_collision.goo).
+        // Codegen asks for a method as Type__name, so the method's entry was
+        // never found for the method itself.
+        98, "a free function does not take the release verdicts of a method of the same name",
+        "package main\n"
+        "type Node struct { s string }\n"
+        "var reg []string\n"
+        "func (n *Node) Keep() int {\n"
+        "    t := n.s + \"!\"\n"
+        "    return len(t)\n"
+        "}\n"
+        "func Keep(s string) {\n"
+        "    t := s + \"?\"\n"
+        "    reg = append(reg, t)\n"
+        "}\n",
+        "Keep", { { "t", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // The plan half of row 98. With the method's entry in the plan, a
+        // lookup of the free function's t found the METHOD's entry first,
+        // where no local is named t, and answered NO_BINDING: the free
+        // function's t was never released. Row 98 cannot see that half,
+        // because there both bodies name t.
+        99, "a free function's local is not looked up in the plan entry of a method of the same name",
+        "package main\n"
+        "type Node struct { s string }\n"
+        "func (n *Node) Keep() int {\n"
+        "    u := n.s + \"!\"\n"
+        "    return len(u)\n"
+        "}\n"
+        "func Keep(s string) int {\n"
+        "    t := s + \"?\"\n"
+        "    return len(t)\n"
+        "}\n",
+        "Keep", { { "t", RELEASE_OK } }, 1
+    },
 };
 
 // =============================================================================

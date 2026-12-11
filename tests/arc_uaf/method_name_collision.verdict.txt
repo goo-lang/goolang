@@ -1,0 +1,8 @@
+[arc?] Node__Keep: n -> RELEASE_NO_NO_BINDING
+[arc?] Node__Keep: a -> RELEASE_NO_NO_BINDING
+[arc?] Node__Keep: b -> RELEASE_NO_NO_BINDING
+[arc?] Keep: a -> RELEASE_NO_NO_BINDING
+[arc?] Keep: b -> RELEASE_NO_NO_BINDING
+[arc?] build: x -> RELEASE_OK
+[arc] build: will release x at function exit (field=-1, dtor=none)
+[arc?] build: y -> RELEASE_NO_ESCAPES

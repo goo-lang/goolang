@@ -73,7 +73,14 @@ void param_escape_result_free(ParamEscapeResult* result);
 // Lookup helpers. Conservative on a miss, per the soundness contract: an
 // unrecognized function name, or an out-of-range parameter index, must not
 // be silently treated as "does not escape" by any consumer.
+//
+// param_escape_lookup returns the FIRST summary named `fn`, which may be a
+// method's: a method is stored under its bare name. A call site must not use
+// it to resolve a bare call `fn(...)`; that is param_escape_lookup_bare_call,
+// which skips methods, because a bare call never calls one.
 const ParamEscapeSummary* param_escape_lookup(const ParamEscapeResult* result, const char* fn);
+const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult* result,
+                                                        const char* fn);
 bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn, size_t param_idx);
 
 // Is every value that a bare call `fn()` returns fresh memory? Only a summary

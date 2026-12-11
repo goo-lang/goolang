@@ -494,7 +494,7 @@ static bool block_callee_retention(EscapeCtx* ctx, const char* name,
                                    const bool** out_escapes, size_t* out_count,
                                    bool* out_return_escapes) {
     BlockOwner* own = (BlockOwner*)ctx->owner;
-    const ParamEscapeSummary* callee = param_escape_lookup(own->summaries, name);
+    const ParamEscapeSummary* callee = param_escape_lookup_bare_call(own->summaries, name);
     if (!callee) return false;
     *out_escapes = callee->escapes;
     *out_count = callee->param_count;
@@ -529,10 +529,10 @@ static const EscapeHooks BLOCK_HOOKS = {
 
 // Sink #5 (retaining call argument) + the call-result taint rule, using
 // `summaries` (7a's ParamEscapeResult) in place of param_escape.c's own
-// Registry lookup. param_escape_lookup/param_escape_param_escapes already
-// return the conservative "true"/NULL on an unknown function or a NULL
-// result, so "summaries == NULL" and "external/unregistered callee" fall
-// out through the exact same code path here.
+// Registry lookup. param_escape_lookup_bare_call already returns NULL on an
+// unknown function, a method of the same name, or a NULL result, so
+// "summaries == NULL" and "external/unregistered callee" fall out through
+// the exact same code path here.
 
 // Sink #4 (goroutine): every argument of the launched call escapes
 // unconditionally, independent of the callee's own summary — identical to

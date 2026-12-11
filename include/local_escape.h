@@ -88,6 +88,10 @@ typedef struct LocalEscapeSummary {
     // never leaving the function. release_decision's condition 6 asks this
     // matrix instead of re-deriving the flow from names (finding C4).
     bool* holds;
+    // F has a receiver. A method is stored under its bare name, the same as a
+    // free function, so local_escape_find_summary skips it: the free
+    // function's name must never reach a method's summary.
+    bool is_method;
 } LocalEscapeSummary;
 
 typedef struct LocalEscapeResult {
@@ -136,9 +140,10 @@ bool local_escape_local_escapes(const LocalEscapeResult* result,
 EscapeReasons local_escape_local_reasons(const LocalEscapeResult* result,
                                          const char* fn, const char* local);
 
-// The summary for `fn`, or NULL when there is none. Look it up ONCE per
-// function: a lookup walks every summary, and a caller that asks about every
-// pair of locals would otherwise pay that walk for each pair.
+// The summary for the free function `fn`, or NULL when there is none. A
+// method of the same bare name is never returned (is_method). Look it up
+// ONCE per function: a lookup walks every summary, and a caller that asks
+// about every pair of locals would otherwise pay that walk for each pair.
 const LocalEscapeSummary* local_escape_find_summary(const LocalEscapeResult* result,
                                                     const char* fn);
 

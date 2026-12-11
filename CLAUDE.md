@@ -574,6 +574,13 @@ length while the block count holds. The figures in this section are for a progra
      "1", a + "2"}; xs[0] = v; return len(xs)` frees the caller's v when
      the exit release walks the elements (`owns_elems`). The same holds for
      `p := &xs[0]; *p = v` and `ys := xs; ys[0] = v`.
+- **No local of a METHOD is released.** The release plan is keyed by the
+  bare function name and codegen asks for a method as `Type__name`, so a
+  method never finds an entry. Until fix/arc-registry-method-key the
+  method's entry was found instead by a FREE function of the same name
+  declared after it, which took the method's verdicts and freed live memory
+  (tests/arc_uaf/method_plan_collision.goo). Methods now get no entry; a
+  free function always gets its own.
 - **An unbound temporary has no release site at all.** `return
   len(strings.ToUpper(x))` leaks 32 bytes with release OFF and ON.
 - **The residual 82,207 is a conditional hand-over** — `f` reaches
