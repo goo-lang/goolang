@@ -1,0 +1,26 @@
+package main
+
+import "fmt"
+
+// A VALUE-receiver method value copies xs's slice header into its env, and
+// the copy shares xs's array. Rebinding xs must not free that array while
+// g can still read it: has_alias counts g even though g is an owned binding.
+
+type L []string
+
+func (l L) n() int { return len(l[0]) + len(l[1]) }
+
+func f(a string) int {
+	xs := L{a + "1", a + "22"}
+	g := xs.n
+	xs = L{a + "333", a + "4444"}
+	return g() + len(xs)
+}
+
+func main() {
+	s := 0
+	for i := 0; i < 200; i++ {
+		s += f(fmt.Sprint(i))
+	}
+	fmt.Println(s)
+}

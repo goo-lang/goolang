@@ -1870,7 +1870,15 @@ static bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* nam
             // `[]*Box{x}` hold x, and the store release on `x = ...` freed the
             // box they still read (review C-1). Scan a composite, nested
             // literals included, like any other value.
-            if (binding_is_owned(c, pe, v) && !is_composite_value(v)) continue;
+            //
+            // A METHOD VALUE is the same case: fresh memory that HOLDS its
+            // receiver (a pointer, or a copy of a slice or string header that
+            // shares the buffer). `g := xs.n; xs = L{...}; g()` reads the old
+            // array through g's env. Condition 8 refuses xs today, because
+            // returns_fresh counts any method value as an address of its root,
+            // but that is a different rule and must not be the only one.
+            if (binding_is_owned(c, pe, v) && !is_composite_value(v) &&
+                !is_method_value(v)) continue;
             bool unknown = false;
             if (expr_names_local(v, name, &unknown)) return true;
             if (unknown) return true;   // fail closed

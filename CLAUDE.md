@@ -576,9 +576,13 @@ length while the block count holds. The figures in this section are for a progra
   thunk loads the receiver out of it. Refused as for any owned value: `return
   g`, `go`, `defer` in a loop, a store, a rebind while another local holds
   the old env (rows 109-118). Gated by arc_release_probe (560,000 bytes
-  leaked with release off, 0 on). The receiver itself is unaffected: t stays
-  refused, now as RELEASE_NO_ADDR_TAKEN. CLOSURE environments still leak the
-  same way; a func literal is not an owned binding.
+  leaked with release off, 0 on). The receiver itself stays refused. An
+  owned method value still counts as HOLDING its receiver in has_alias, as a
+  composite literal counts its elements: a value-receiver method value
+  copies a slice or string header that shares the buffer, so `g := xs.n; xs =
+  L{...}` must not free the array g reads (row 119,
+  tests/arc_uaf/method_value_rebind.goo). CLOSURE environments still leak
+  the same way; a func literal is not an owned binding.
 - **A multi-assign target gets no store release.** `a, b = x, y` stores
   without freeing what the slots held. A LEAK, never a use-after-free, and
   untested rather than proven absent.

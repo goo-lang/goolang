@@ -1580,11 +1580,9 @@ static TestRow rows[] = {
         // A POINTER-RECEIVER METHOD VALUE TAKES &s IMPLICITLY. m(v) runs
         // `*l = o` on s's slot, so s holds the caller's v at exit, and the exit
         // release would free it (CLAUDE.md, the open method-value class).
-        // The refusal is condition 8's. It read NO_ALIASED until a method
-        // value became an OWNED binding (fix/method-value-env): has_alias does
-        // not count a mention inside a fresh binding, and freeing m's env
-        // frees the cell holding &s, never s itself. s is still refused.
-        102, "m := s.set; m(PARAMETER) -> s ADDR_TAKEN (m holds an implicit &s)",
+        // m is an OWNED binding since fix/method-value-env, and has_alias
+        // still counts it: a method value holds its receiver.
+        102, "m := s.set; m(PARAMETER) -> s ALIASED (m names an implicit &s)",
         "package main\n"
         "type L []string\n"
         "func (l *L) set(o L) {\n"
@@ -1596,7 +1594,7 @@ static TestRow rows[] = {
         "    m(v)\n"
         "    return len(s)\n"
         "}\n",
-        "f", { { "s", RELEASE_NO_ADDR_TAKEN } }, 1
+        "f", { { "s", RELEASE_NO_ALIASED } }, 1
     },
     {
         // THE SAME ADDRESS, PASSED RATHER THAN BOUND: no local holds it.
@@ -1844,6 +1842,39 @@ static TestRow rows[] = {
         "    return g()\n"
         "}\n",
         "f", { { "g", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // SOUNDNESS: a VALUE-receiver method value copies a slice header, and
+        // the copy shares xs's array. Rebinding xs would free the array g
+        // still reads. has_alias must count g even though g is owned; before
+        // that, only condition 8 (returns_fresh's method-value root) refused
+        // xs, a different rule standing in by accident.
+        119, "g := xs.n (value receiver); xs = L{...}; g() -> xs ALIASED",
+        "package main\n"
+        "type L []string\n"
+        "func (l L) n() int { return len(l) }\n"
+        "func f(a string) int {\n"
+        "    xs := L{a + \"1\", a + \"2\"}\n"
+        "    g := xs.n\n"
+        "    xs = L{a + \"3\"}\n"
+        "    return g() + len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // The pointer form: g's env holds the first *T. C2's rule (a method
+        // value on a pointer marks its base) refuses p as escaping.
+        120, "p := &T{}; g := p.get; p = &T{}; g() -> p refused",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func f() int {\n"
+        "    p := &T{v: 1}\n"
+        "    g := p.get\n"
+        "    p = &T{v: 2}\n"
+        "    return g() + p.v\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ESCAPES } }, 1
     },
 };
 

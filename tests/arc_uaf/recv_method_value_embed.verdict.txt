@@ -1,5 +1,5 @@
 [arc?] Inner__reg: in -> RELEASE_NO_NO_BINDING
-[arc?] mk: o -> RELEASE_NO_ADDR_TAKEN
+[arc?] mk: o -> RELEASE_NO_ALIASED
 [arc?] mk: f -> RELEASE_OK
 [arc] mk: will release f at function exit (field=1, dtor=none)
 [arc?] fill: a -> RELEASE_NO_NOT_OWNED

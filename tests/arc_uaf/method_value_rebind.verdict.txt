@@ -1,0 +1,7 @@
+[arc?] L__n: l -> RELEASE_NO_NO_BINDING
+[arc?] f: a -> RELEASE_NO_NO_BINDING
+[arc?] f: xs -> RELEASE_NO_ALIASED
+[arc?] f: g -> RELEASE_OK
+[arc] f: will release g at function exit (field=1, dtor=none)
+[arc?] main: s -> RELEASE_NO_NOT_OWNED
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
