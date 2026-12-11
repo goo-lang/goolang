@@ -3,5 +3,5 @@
 [arc?] __goo_lit_0: m -> RELEASE_NO_NO_BINDING
 [arc?] __goo_lit_0: done -> RELEASE_NO_NO_BINDING
 [arc?] __goo_lit_0: i -> RELEASE_NO_NO_BINDING
-[arc?] main: sum -> RELEASE_NO_ESCAPES
-[arc?] main: i -> RELEASE_NO_ESCAPES
+[arc?] main: sum -> RELEASE_NO_NOT_OWNED
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

@@ -1433,10 +1433,30 @@ static bool binding_returns_owned_elems(Collected* c, const char* name) {
     return shim_signature_returns_owned_elems(pkg, sel->selector) != 0;
 }
 
+// `make([]T, n)` and `make(map[K]V)` are fresh allocations, lowered through
+// goo_slice_alloc and the map literal's path (call_codegen.c), so the same
+// ARC block a literal gets. Without this a make'd slice was never released,
+// and an MNIST trainer kept every per-sample slice. A CHANNEL is left out on
+// purpose: it is shared by design and nothing here proves its last user.
+static bool is_owned_make(Collected* c, ASTNode* expr) {
+    if (!expr || expr->type != AST_CALL_EXPR) {
+        return false;
+    }
+    CallExprNode* call = (CallExprNode*)expr;
+    if (!call_is_named(c, call, NULL, "make") || !call->args) {
+        return false;
+    }
+    ASTNodeType kind = call->args->type;
+    return kind == AST_SLICE_TYPE || kind == AST_MAP_TYPE;
+}
+
 static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode* value) {
     if (!value) return false;
 
     if (is_new_call(value) || is_addr_of_composite(value)) return true;
+    if (is_owned_make(c, value)) {
+        return true;
+    }
 
     switch (value->type) {
         // A fresh composite is a fresh allocation, so the local owns it.
