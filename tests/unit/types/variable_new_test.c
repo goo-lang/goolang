@@ -11,12 +11,18 @@
 // zeroed page and read NULL by luck, which is why it survived five months.
 //
 // HOW THE HEAP IS MADE DIRTY. A test that allocates on a fresh heap proves
-// nothing, because fresh pages are zero. So each row first frees a block of
-// sizeof(Variable) filled with 0xbe; glibc's per-thread cache hands that same
-// block to the next malloc of the size. Under ASan the quarantine stops the
-// reuse, but ASan fills every new block with 0xbe itself. If neither holds,
-// the row FAILS with "could not dirty the heap" instead of passing on clean
-// memory -- a silent pass is the failure this suite exists to prevent.
+// nothing, because fresh pages are zero. The BUILD target links this test
+// statically with -Wl,--wrap=malloc, so every malloc in the code under test
+// goes through __wrap_malloc below, which fills the block with 0xbe. calloc is
+// not wrapped: memory it returns is zero by contract. The first version of
+// this test instead freed a 0xbe block and counted on malloc handing it back;
+// glibc 2.39 (CI's Ubuntu 24.04) does not hand it to calloc, so that version
+// could not tell a fixed variable_new from an untestable one.
+//
+// THE GUARD. If the link flag is lost, nothing is dirty and every row would
+// pass on clean memory. variable_new copies its name with types.c's own
+// malloc, so each row also checks that __wrap_malloc ran during the call. A
+// silent pass is the failure this suite exists to prevent.
 //
 // ROW 1 IS THE LOAD-BEARING ONE (the field that crashed the compiler). The
 // other rows are the remaining fields whose default is zero, so a future field
@@ -25,21 +31,23 @@
 #include "types.h"
 #include "../goo_check.h"
 #include <stddef.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__SANITIZE_ADDRESS__)
-#define GOO_UNDER_ASAN 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define GOO_UNDER_ASAN 1
-#endif
-#endif
-#ifndef GOO_UNDER_ASAN
-#define GOO_UNDER_ASAN 0
-#endif
+void* __real_malloc(size_t size);
+void* __wrap_malloc(size_t size);
+
+static unsigned long g_wrapped_mallocs;
+
+void* __wrap_malloc(size_t size) {
+    void* p = __real_malloc(size);
+    if (p) {
+        memset(p, 0xbe, size);
+        g_wrapped_mallocs++;
+    }
+    return p;
+}
 
 typedef struct {
     int         row;
@@ -65,18 +73,6 @@ static TestRow rows[] = {
     FIELD(12, is_generic),
 };
 
-// Leaves a freed, 0xbe-filled block of sizeof(Variable) at the head of the
-// allocator's cache and returns its address, for the reuse check. The address
-// is kept as an integer: a pointer to freed memory may not even be compared.
-static uintptr_t dirty_one_block(void) {
-    unsigned char* p = malloc(sizeof(Variable));
-    if (!p) return 0;
-    memset(p, 0xbe, sizeof(Variable));
-    uintptr_t at = (uintptr_t)p;
-    free(p);
-    return at;
-}
-
 static int all_zero(const unsigned char* bytes, size_t n) {
     for (size_t i = 0; i < n; i++) {
         if (bytes[i] != 0) return 0;
@@ -95,22 +91,22 @@ int main(void) {
         TestRow* row = &rows[r];
         goo_check_row(row->row, row->field);
 
-        uintptr_t dirty = dirty_one_block();
+        unsigned long before = g_wrapped_mallocs;
         Variable* v = variable_new("x", NULL, pos);
         snprintf(ctx, sizeof(ctx), "row %d: variable_new returned a Variable", row->row);
         goo_check(v != NULL, ctx);
         if (!v) continue;
 
-        int dirtied = GOO_UNDER_ASAN || (uintptr_t)v == dirty;
+        int wrapped = g_wrapped_mallocs > before;
         snprintf(ctx, sizeof(ctx),
-                 "row %d: could not dirty the heap (the allocator did not reuse the "
-                 "0xbe block, and this is not an ASan build), so the row proves nothing",
+                 "row %d: -Wl,--wrap=malloc reached types.c (no 0xbe fill means "
+                 "the row would pass on clean memory)",
                  row->row);
-        goo_check(dirtied, ctx);
+        goo_check(wrapped, ctx);
 
-        if (dirtied) {
+        if (wrapped) {
             snprintf(ctx, sizeof(ctx),
-                     "row %d: %s is zero on a new Variable built from a dirty block",
+                     "row %d: %s is zero on a new Variable when malloc returns 0xbe",
                      row->row, row->field);
             goo_check(all_zero((const unsigned char*)v + row->offset, row->size), ctx);
         }
