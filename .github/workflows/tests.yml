@@ -79,6 +79,28 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # The Go of the API snapshot. stdlib-coverage-drift checks
+      # tests/stdlib/api-linux-amd64.txt against $GOROOT/api, which only the
+      # Go release named in the snapshot's header can do, and GOO_PROBE_NO_SKIP
+      # makes any other Go a FAIL. The runner image's own Go moves with GitHub's
+      # image updates (go1.26.11 on 2026-12-10), so read the version from the
+      # header: regenerating the snapshot then moves this job with it.
+      - name: Read the snapshot's Go version
+        id: snapshot-go
+        run: |
+          v=$(sed -nE '1s/^# go([0-9]+\.[0-9]+(\.[0-9]+)?) .*/\1/p' tests/stdlib/api-linux-amd64.txt)
+          if [ -z "$v" ]; then
+            echo "::error::no Go version in the header of tests/stdlib/api-linux-amd64.txt"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.snapshot-go.outputs.version }}
+          # No go.sum in this repository, so there is nothing to cache.
+          cache: false
+
       - name: Install toolchain
         # gcc-14: the Makefile uses -std=c23 (gcc-13, the distro default, rejects it).
         # bison: src/parser/parser.tab.c is GENERATED and not committed.
@@ -115,6 +137,7 @@ jobs:
 
       - name: Tool versions
         run: |
+          go version
           gcc-14 --version | head -1
           clang --version | head -1
           bison --version | head -1
