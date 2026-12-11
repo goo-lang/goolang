@@ -6,7 +6,8 @@ import (
 )
 
 func dump(l *list.List) {
-	for e := l.Front(); e != nil; e = e.Next() {
+	var e *list.Element
+	for e = l.Front(); e != nil; e = e.Next() {
 		fmt.Print(e.Value, " ")
 	}
 	fmt.Println("| len", l.Len())

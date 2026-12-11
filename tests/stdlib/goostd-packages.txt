@@ -1,0 +1,24 @@
+# The ONE map from a vendored goostd directory to its Go import path.
+# Read by scripts/check_stdlib_coverage.sh and scripts/stdlib-coverage.py.
+# Columns (whitespace separated): import-path  goostd-dir  kind
+#   kind go       a package that has a Go counterpart in the API snapshot
+#   kind goo-only a Goo package with no Go counterpart; the dir is - when the
+#                 package is a C shim and has no goostd directory
+# An emitted import path must be in tests/stdlib/api-linux-amd64.txt or be a
+# goo-only row here, or the gate T-4 fails. Test-only goostd directories
+# (kinds, shapes, mypkg, pkgcheck, fwdref, cpkg) are fixtures and are not listed.
+strings          goostd/strings          go
+strconv          goostd/strconv          go
+unicode/utf8     goostd/utf8             go
+math/bits        goostd/bits             go
+sort             goostd/sort             go
+path/filepath    goostd/filepath         go
+io               goostd/io               go
+bytes            goostd/bytes            go
+container/list   goostd/container/list   go
+container/ring   goostd/container/ring   go
+encoding         goostd/encoding         go
+structs          goostd/structs          go
+lanes            goostd/lanes            goo-only
+far              -                       goo-only
+qir              -                       goo-only

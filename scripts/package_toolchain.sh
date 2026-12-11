@@ -14,9 +14,9 @@
 # WHAT SHIPS IS NOT `cp -r goostd/`. goostd/ holds 15 directories and only 9 are
 # standard library; the other six (cpkg, fwdref, pkgcheck, kinds, shapes, mypkg)
 # are COMPILER TEST FIXTURES that each say so in their header comment. Shipping
-# them would make `import "shapes"` resolve for a user. The nine real ones are
-# named once, in scripts/check_stdlib_coverage.sh, and read from there rather
-# than duplicated.
+# them would make `import "shapes"` resolve for a user. The real ones are
+# named once, in tests/stdlib/goostd-packages.txt, and scripts/goostd_pkg_dirs.sh
+# prints them.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,8 +51,7 @@ done
 
 # Single source of truth for the stdlib set. An empty extraction would silently
 # ship a toolchain with no standard library, so it is a hard error.
-PKGS="$(sed -n 's/^GOOSTD_PKG_DIRS="\(.*\)"$/\1/p' "$ROOT/scripts/check_stdlib_coverage.sh")"
-[ -n "$PKGS" ] || { echo "package_toolchain: could not read GOOSTD_PKG_DIRS" >&2; exit 1; }
+PKGS="$("$ROOT/scripts/goostd_pkg_dirs.sh")" || { echo "package_toolchain: no stdlib ship list (goostd_pkg_dirs.sh failed)" >&2; exit 1; }
 
 # Capture the WHOLE version token, not just digits and dots. A `[0-9.]*`
 # pattern silently truncated "9.9.9-rc1" to "9.9.9", so a pre-release and its
