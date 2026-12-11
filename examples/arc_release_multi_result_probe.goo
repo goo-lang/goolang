@@ -1,0 +1,37 @@
+// The results of a MULTI-RESULT call are released.
+//
+// `h, o := pair(n)` gives the caller two make'd slices. Before
+// fix/multi-result-fresh no Goo function with several results was
+// returns_fresh, because two results can be one object (`return b, b`) and a
+// caller that owned both would free it twice. So neither side freed either
+// slice: the MNIST trainer's forward pass kept about 41 MB this way.
+//
+// returns_fresh now proves pair: each return gives one local or literal per
+// slot, no local named twice, and local_escape says no result local may hold
+// another (multi_returns_distinct). seed_names hands the call to both names,
+// and condition 2 asks that proof.
+//
+// IMPORT-FREE, for the reason the other arc probes record: an unresolved
+// import makes a confident table read as conservative.
+package main
+
+func pair(n int) ([]float64, []float64) {
+	h := make([]float64, n)
+	o := make([]float64, n+1)
+	h[0] = 1.5
+	o[0] = 2.5
+	return h, o
+}
+
+var sink float64
+
+func work(n int) {
+	h, o := pair(n)
+	sink = sink + h[0] + o[n]
+}
+
+func main() {
+	for i := 0; i < 10000; i++ {
+		work(8)
+	}
+}

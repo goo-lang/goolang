@@ -67,6 +67,7 @@ typedef struct {
 typedef struct {
     ASTNode* value;
     bool     local_in_scope;  // an identifier that names a local at this return
+    size_t   stmt;            // which return statement: one value per result slot
 } FreshReturn;
 
 // One function's walk. Every array borrows its strings from the AST.
@@ -81,6 +82,7 @@ typedef struct {
     size_t        call_count, call_cap;
     FreshReturn*  returns;
     size_t        return_count, return_cap;
+    size_t        return_stmt_count;  // return statements with values
     bool          bare_return;  // a bare `return` in a function with results
     bool          unreadable;   // a construct this walk does not model was met
 } FreshScan;
@@ -326,16 +328,16 @@ static void scan_expr(FreshScan* s, ASTNode* e) {
     }
 }
 
-// One value for several names is a multi-result call. A Goo call's results
-// can be one object (`return b, b`), so its names get no value to prove fresh.
-// A selector call keeps the call as the binding: classify_value accepts only an
-// audited shim row there, and every multi-result shim is an error union whose
-// two sides are never one object. release_decision's seed_names makes the same
-// split.
+// One value for several names is a multi-result call, and every name keeps the
+// call as its binding. Two results of one call are two owners only when they
+// are two objects: classify_value proves a Goo callee through its summary, and
+// collect_fresh_facts proves a multi-result function only when each return
+// gives distinct objects (row 31). A selector call is proved only by an audited
+// shim row, and every multi-result shim is an error union whose two sides are
+// never one object. release_decision's seed_names makes the same attribution.
 static ASTNode* multi_result_binding(ASTNode* values, size_t value_count) {
     if (value_count != 1U || values->type != AST_CALL_EXPR) { return NULL; }
-    const ASTNode* fn = ((const CallExprNode*)values)->function;
-    return (fn && fn->type == AST_SELECTOR_EXPR) ? values : NULL;
+    return values;
 }
 
 static void scan_bind_names(FreshScan* s, char** names, size_t name_count, ASTNode* values,
@@ -438,6 +440,7 @@ static void scan_stmts(FreshScan* s, ASTNode* stmt, bool has_results) {
                     if (has_results) { s->bare_return = true; }
                     break;
                 }
+                const size_t stmt_no = s->return_stmt_count++;
                 for (ASTNode* v = n->values; v; v = v->next) {
                     scan_expr(s, v);
                     if (s->return_count >= s->return_cap) {
@@ -446,7 +449,8 @@ static void scan_stmts(FreshScan* s, ASTNode* stmt, bool has_results) {
                     }
                     bool local = v->type == AST_IDENTIFIER
                                  && scan_in_scope(s, ((IdentifierNode*)v)->name);
-                    s->returns[s->return_count++] = (FreshReturn){ .value = v, .local_in_scope = local };
+                    s->returns[s->return_count++] = (FreshReturn){ .value = v, .local_in_scope = local,
+                                                                   .stmt = stmt_no };
                 }
                 break;
             }
@@ -791,14 +795,49 @@ static size_t result_slot_count(const FuncDeclNode* decl) {
     return n;
 }
 
+// Several results are several owners only when they are several objects. Each
+// result can be fresh on its own while two of them are one object (`return b,
+// b`, `c := b; return b, c`, `return b, &Holder{p: b}`), and a caller that owned
+// both would free it twice. So every return statement of a multi-result
+// function must give one value per slot, each a literal (it frees nothing) or
+// a local (classify_local then proves it fresh), no local named twice, and no
+// result local that local_escape says may hold another. A composite or a call
+// is refused here: an object can hide inside it where no name check sees it.
+static bool multi_returns_distinct(const FreshClassify* c, size_t slots) {
+    const FreshScan* scan = c->scan;
+    GOO_ASSERT(slots > 1U);
+    for (size_t i = 0; i < scan->return_count; ) {
+        size_t end = i;
+        while (end < scan->return_count && scan->returns[end].stmt == scan->returns[i].stmt) {
+            end++;
+        }
+        if (end - i != slots) { return false; }
+        for (size_t a = i; a < end; a++) {
+            const ASTNode* va = scan->returns[a].value;
+            if (va->type == AST_LITERAL) { continue; }
+            if (va->type != AST_IDENTIFIER) { return false; }
+            const char* na = ((const IdentifierNode*)va)->name;
+            for (size_t b = a + 1U; b < end; b++) {
+                const ASTNode* vb = scan->returns[b].value;
+                if (vb->type != AST_IDENTIFIER) { continue; }
+                const char* nb = ((const IdentifierNode*)vb)->name;
+                if (strcmp(na, nb) == 0) { return false; }
+                if (local_escape_may_hold(c->locals, na, nb)
+                    || local_escape_may_hold(c->locals, nb, na)) {
+                    return false;
+                }
+            }
+        }
+        i = end;
+    }
+    return true;
+}
+
 static void collect_fresh_facts(const FreshFuncs* funcs, const FreshFunc* f,
                                 const LocalEscapeSummary* locals, FreshFacts* facts) {
     // No body means nothing to prove from.
     if (!f->decl->body) { facts->borrowed = true; return; }
-    // Each result can be fresh on its own while two of them are one object
-    // (`return b, b`, or `return b, &Holder{p: b}`). A caller that owned both
-    // would free the object twice, so no multi-result function is fresh.
-    if (result_slot_count(f->decl) > 1U) { facts->borrowed = true; return; }
+    const size_t slots = result_slot_count(f->decl);
 
     FreshScan scan = {0};
     ASTNode* body = f->decl->body;
@@ -812,6 +851,11 @@ static void collect_fresh_facts(const FreshFuncs* funcs, const FreshFunc* f,
     }
 
     FreshClassify c = { .f = f, .funcs = funcs, .locals = locals, .scan = &scan, .facts = facts };
+    if (slots > 1U && !multi_returns_distinct(&c, slots)) {
+        facts->borrowed = true;
+        scan_free(&scan);
+        return;
+    }
     for (size_t i = 0; i < scan.return_count && !facts->borrowed; i++) {
         const FreshReturn* r = &scan.returns[i];
         if (r->value->type == AST_IDENTIFIER) { classify_local(&c, r);

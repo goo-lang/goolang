@@ -1125,7 +1125,8 @@ static TestRow rows[] = {
     {
         // FINDING C2, review C-2. Both results of `two` are ONE object, each
         // fresh on its own. A caller that owned both would release it twice,
-        // so no result of a Goo multi-value call is owned.
+        // so `two` is not fresh and neither result is owned. Row 121 is the
+        // distinct case, which is.
         76, "a tuple destructure from a Goo callee whose results share -> refuse both",
         "package main\n"
         "func two() (*int, *int) {\n"
@@ -1875,6 +1876,54 @@ static TestRow rows[] = {
         "    return g() + p.v\n"
         "}\n",
         "f", { { "p", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        121, "h, o := pair() with distinct fresh results -> both released",
+        // The MNIST trainer's forward pass: two make'd slices per call, freed
+        // by neither side before this row.
+        "package main\n"
+        "func pair() ([]float64, []float64) {\n"
+        "    h := make([]float64, 3)\n"
+        "    o := make([]float64, 2)\n"
+        "    return h, o\n"
+        "}\n"
+        "func f() int {\n"
+        "    h, o := pair()\n"
+        "    return len(h) + len(o)\n"
+        "}\n",
+        "f", { { "h", RELEASE_OK }, { "o", RELEASE_OK } }, 2
+    },
+    {
+        122, "a, b := same() where both results are one box -> both refused",
+        "package main\n"
+        "type Box struct{ v int }\n"
+        "func same() (*Box, *Box) {\n"
+        "    b := &Box{v: 1}\n"
+        "    return b, b\n"
+        "}\n"
+        "func f() int {\n"
+        "    a, b := same()\n"
+        "    return a.v + b.v\n"
+        "}\n",
+        "f", { { "a", RELEASE_NO_NOT_OWNED }, { "b", RELEASE_NO_NOT_OWNED } }, 2
+    },
+    {
+        123, "x, y := m.pair() through a local receiver -> refused",
+        // call_result_is_owned refuses a selector call through a local: the
+        // method has no bare-call summary to prove it.
+        "package main\n"
+        "type M struct{}\n"
+        "func (m *M) pair() ([]int, []int) {\n"
+        "    a := make([]int, 1)\n"
+        "    b := make([]int, 1)\n"
+        "    return a, b\n"
+        "}\n"
+        "func f() int {\n"
+        "    m := &M{}\n"
+        "    x, y := m.pair()\n"
+        "    return len(x) + len(y)\n"
+        "}\n",
+        "f", { { "x", RELEASE_NO_NOT_OWNED }, { "y", RELEASE_NO_NOT_OWNED } }, 2
     },
 };
 
