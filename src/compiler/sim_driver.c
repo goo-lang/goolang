@@ -138,6 +138,12 @@ pid_t sim_wait_child(pid_t pid, int* status) {
     return waitpid(pid, status, 0);
 }
 
+int sim_status_code(int status) {
+    if (WIFEXITED(status)) { return WEXITSTATUS(status); }
+    if (WIFSIGNALED(status)) { return 128 + WTERMSIG(status); }
+    return 127;
+}
+
 // ---- one run -------------------------------------------------------------
 
 typedef struct {
@@ -181,8 +187,7 @@ static RunResult run_one(const char* binary, char* argv0, uint64_t seed,
         res.failed = true;
         return res;
     }
-    res.code = WIFEXITED(status) ? WEXITSTATUS(status)
-             : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 127;
+    res.code = sim_status_code(status);
     return res;
 }
 

@@ -39,6 +39,10 @@ void sim_shell_quote(FILE* out, const char* text);
 // waitpid for any other error.
 pid_t sim_wait_child(pid_t pid, int* status);
 
+// The exit code of a waitpid status: the exit status, or 128 plus the signal,
+// or 127 for any other status. `goo run` uses the same rule.
+int sim_status_code(int status);
+
 // Make `dir` (one level). True when it exists afterwards. On false, `err` is
 // the message for a `goo: error:` line.
 bool sim_ensure_dir(const char* dir, const char** err);

@@ -1084,11 +1084,6 @@ static bool seed_imported_stdlib_markers(TypeChecker* checker, ASTNode* imports)
     return true;
 }
 
-// Walk every import spec in a ProgramNode's import list.
-// `top_level` marks the entry program's own import list. Only there does an
-// alias bind a name, matching seed_imported_stdlib_markers, which has honoured
-// `spec->alias` for shim packages since it was written. A transitive import's
-// alias belongs to the file that wrote it, never to the whole program.
 // The simulator has no far transport: its archive leaves it out, so a program
 // that imports `far` would fail at the linker with unresolved symbols. The
 // entry package and every dependency package call this one check. It reports
@@ -1106,6 +1101,11 @@ static bool sim_refuses_far(ASTNode* imports) {
     return false;
 }
 
+// Walk every import spec in a ProgramNode's import list.
+// `top_level` marks the entry program's own import list. Only there does an
+// alias bind a name, matching seed_imported_stdlib_markers, which has honoured
+// `spec->alias` for shim packages since it was written. A transitive import's
+// alias belongs to the file that wrote it, never to the whole program.
 static int walk_program_imports(PkgGraph* g, ASTNode* imports, bool top_level) {
     if (g->sim && sim_refuses_far(imports)) { return -1; }
     for (ASTNode* imp = imports; imp; imp = imp->next) {
@@ -2054,14 +2054,7 @@ static int run_program(const char* path, char** args, int arg_count, bool verbos
         return 127;
     }
 
-    int exit_code;
-    if (WIFEXITED(status)) {
-        exit_code = WEXITSTATUS(status);
-    } else if (WIFSIGNALED(status)) {
-        exit_code = 128 + WTERMSIG(status);
-    } else {
-        exit_code = 127;
-    }
+    const int exit_code = sim_status_code(status);
 
     if (verbose) {
         printf("================\n");
@@ -2149,8 +2142,7 @@ static int run_sim_program(const CompilerOptions* options) {
                   options->output_file, strerror(errno));
         return 127;
     }
-    int code = WIFEXITED(status) ? WEXITSTATUS(status)
-             : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 127;
+    const int code = sim_status_code(status);
     if (code != 0) {
         char name_buf[32];
         print_sim_replay_line(options, sim_verdict_name(code, name_buf, sizeof(name_buf)));
