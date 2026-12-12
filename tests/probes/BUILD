@@ -421,6 +421,8 @@ _ARC_RELEASE_BUILDS = {
     "arc_tup_on": ("arc_release_tuple_probe", "on", []),
     "arc_rf_off": ("arc_release_readfile_probe", "off", []),
     "arc_rf_on": ("arc_release_readfile_probe", "on", []),
+    "arc_bc_off": ("arc_release_bytesconv_probe", "off", []),
+    "arc_bc_on": ("arc_release_bytesconv_probe", "on", []),
 }
 
 # The text below came from the Make recipe of this gate, deleted in Task 7.
