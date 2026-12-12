@@ -52,7 +52,7 @@ func Kind(g Getter) string {
 
 // Counter is exported. An assertion written in main reaches its methods
 // through the package's exports; box's methods (box__Get) are not exported,
-// so main cannot see them -- a known gap, recorded in docs/defects.tsv.
+// so main cannot see them -- a known gap, recorded in CLAUDE.md.
 type Counter struct{ n int }
 
 func (c *Counter) Get() int  { return c.n }
