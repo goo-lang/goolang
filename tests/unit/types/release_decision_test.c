@@ -1960,6 +1960,64 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "x", RELEASE_NO_ESCAPES }, { "y", RELEASE_NO_ESCAPES } }, 2
     },
+
+    // ---------------- []byte(s): a conversion COPIES ----------------
+    {
+        126, "b := []byte(s) of a parameter -> RELEASE, the conversion copies",
+        // goo_bytes_from_string allocates and memcpy's, so b owns its array
+        // and aliases nothing, even when s is borrowed from the caller. Before
+        // this row the conversion read NOT_OWNED and every []byte(s) leaked.
+        "package main\n"
+        "func f(s string) int {\n"
+        "    b := []byte(s)\n"
+        "    return len(b)\n"
+        "}\n",
+        "f", { { "b", RELEASE_OK } }, 1
+    },
+    {
+        127, "b := []byte(s); return b -> refuse, ESCAPES",
+        "package main\n"
+        "func f(s string) []byte {\n"
+        "    b := []byte(s)\n"
+        "    return b\n"
+        "}\n",
+        "f", { { "b", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        128, "b := []byte(s); c := b -> one owner, never two",
+        // b's single exit release frees the array once; c is an alias and is
+        // never released. Condition 7 (ALIASED) asks only of a rebound local.
+        "package main\n"
+        "func f(s string) int {\n"
+        "    b := []byte(s)\n"
+        "    c := b\n"
+        "    return len(b) + len(c)\n"
+        "}\n",
+        "f", { { "b", RELEASE_OK }, { "c", RELEASE_NO_NOT_OWNED } }, 2
+    },
+    {
+        130, "c := b; b = []byte(s) -> refuse, ALIASED: the store would free c's array",
+        // The use-after-free this rule exists for: releasing at the rebind
+        // frees the first array while c still reads it.
+        "package main\n"
+        "func f(s string) int {\n"
+        "    b := []byte(s)\n"
+        "    c := b\n"
+        "    b = []byte(s + s)\n"
+        "    return len(b) + len(c)\n"
+        "}\n",
+        "f", { { "b", RELEASE_NO_ALIASED }, { "c", RELEASE_NO_NOT_OWNED } }, 2
+    },
+    {
+        129, "b = []byte(s) rebinds an owned slot -> RELEASE at the store",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    b := []byte(s)\n"
+        "    b = []byte(s + s)\n"
+        "    return len(b)\n"
+        "}\n",
+        "f", { { "b", RELEASE_OK } }, 1
+    },
 };
 
 // =============================================================================
