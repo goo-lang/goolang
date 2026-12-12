@@ -51,7 +51,7 @@ func main() {
 		tmpdir = "/tmp"
 	}
 	path := tmpdir + "/goo_phase4_capstone.txt"
-	os.WriteFile(path, "phase4\n")
+	os.WriteFile(path, []byte("phase4\n"), 0644)
 	content := os.ReadFile(path) catch e {
 		fmt.Println("readfile failed")
 		return

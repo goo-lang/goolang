@@ -13,7 +13,7 @@ func main() {
 	}
 	path := dir + "/goo_os_readfile_bytes.txt"
 	payload := "héllo\nline two\n"
-	os.WriteFile(path, payload)
+	os.WriteFile(path, []byte(payload), 0644)
 
 	data, err := os.ReadFile(path)
 	if err != nil {

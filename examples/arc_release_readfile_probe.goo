@@ -49,7 +49,10 @@ func keep(path string) []byte {
 
 func main() {
 	path := "/tmp/goo_arc_release_readfile_probe.txt"
-	os.WriteFile(path, "a file that is read many times")
+	// Bound to a local, not passed inline: an unbound []byte temporary has no
+	// release site, and this probe counts every leaked byte.
+	content := []byte("a file that is read many times")
+	os.WriteFile(path, content, 0644)
 	total := 0
 	for i := 0; i < 1000; i++ {
 		total = total + readLen(path)
