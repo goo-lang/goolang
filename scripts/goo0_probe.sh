@@ -14,6 +14,10 @@
 #     call renamed must not link, and the linker must name the symbol, so a
 #     green step 2 cannot come from a link that tolerates an undefined symbol.
 #
+# --self-test proves the reject check can go red: against canned fixtures, a
+# correct one passes (the control), and a wrong reason, an accepted fixture
+# and an empty list each fail.
+#
 # The conformance program's own output is checked by its golden fixture
 # (examples/goo0_conformance.goo), whose expected text came from `go run`.
 #
@@ -40,25 +44,54 @@ W="$(mktemp -d "${TEST_TMPDIR:-/tmp}/goo0.XXXXXX")"
 trap 'rm -rf "$W"' EXIT
 
 # --- 1. the subset ---------------------------------------------------------
+# check_rejects DIR MIN: every DIR/*.goo must be refused, for the reason its
+# first line names, and at least MIN of them must run. Prints the first
+# problem and returns 1; the --self-test below proves each way it can fail.
+check_rejects() {
+    local dir="$1" min="$2" n=0 f want out rc
+    for f in "$dir"/*.goo; do
+        [ -f "$f" ] || continue
+        want="$(sed -n '1s#^// goo0-reject: ##p' "$f")"
+        [ -n "$want" ] || { echo "    $f has no '// goo0-reject: REASON' first line"; return 1; }
+        out="$(python3 -I "$CHECK" --compiler "$COMPILER" "$f" 2>&1)"
+        rc=$?
+        [ "$rc" -eq 1 ] || { printf '%s\n' "$out"; echo "    $f: the checker exited $rc, not 1"; return 1; }
+        printf '%s\n' "$out" | grep -qF ": goo0: $want" \
+            || { printf '%s\n' "$out"; echo "    $f was refused, but not for '$want'"; return 1; }
+        n=$((n + 1))
+    done
+    # A glob that matched nothing would make the loop prove nothing.
+    [ "$n" -ge "$min" ] || { echo "    only $n reject fixtures ran; expected at least $min"; return 1; }
+    echo "    ok: $n reject fixtures, each refused for its named reason"
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+    SELF="$PROBE --self-test"
+    T="$W/self"
+    case_dir() { rm -rf "$T/$1"; mkdir -p "$T/$1"; printf '%s\n' "$2" > "$T/$1/f.goo"; }
+    map_ok=$'// goo0-reject: type MAP_TYPE\npackage main\n\nfunc main() {\n\tvar m map[string]int\n\tm["a"] = 1\n}'
+    # The control: a correct fixture passes, so a broken harness cannot pass
+    # the three red cases below by failing everything.
+    case_dir control "$map_ok"
+    check_rejects "$T/control" 1 >/dev/null || { echo "$SELF: FAIL (control already red -- the harness is broken)"; exit 1; }
+    echo "    ok: control: a correctly labelled reject fixture passes"
+    case_dir wrong_reason $'// goo0-reject: method\npackage main\n\nfunc main() {\n\tvar m map[string]int\n\tm["a"] = 1\n}'
+    if check_rejects "$T/wrong_reason" 1 >/dev/null; then echo "$SELF: FAIL (a fixture refused for another reason passed)"; exit 1; fi
+    echo "    ok: a fixture refused for a reason other than its label fails"
+    case_dir accepted $'// goo0-reject: method\npackage main\n\nfunc main() {\n}'
+    if check_rejects "$T/accepted" 1 >/dev/null; then echo "$SELF: FAIL (a fixture the checker accepts passed)"; exit 1; fi
+    echo "    ok: a fixture the checker accepts fails"
+    rm -rf "$T/empty"; mkdir -p "$T/empty"
+    if check_rejects "$T/empty" 1 >/dev/null; then echo "$SELF: FAIL (an empty reject list passed)"; exit 1; fi
+    echo "    ok: an empty reject list fails"
+    echo "$SELF: PASS"
+    exit 0
+fi
+
 out="$(python3 -I "$CHECK" --compiler "$COMPILER" "$CONFORMANCE" "$SKELETON" 2>&1)" \
     || { printf '%s\n' "$out"; fail "the subset checker refused Goo-0 source"; }
 echo "    ok: $out"
-
-n=0
-for f in tests/goo0/reject/*.goo; do
-    [ -f "$f" ] || continue
-    want="$(sed -n '1s#^// goo0-reject: ##p' "$f")"
-    [ -n "$want" ] || fail "$f has no '// goo0-reject: REASON' first line"
-    out="$(python3 -I "$CHECK" --compiler "$COMPILER" "$f" 2>&1)"
-    rc=$?
-    [ "$rc" -eq 1 ] || { printf '%s\n' "$out"; fail "$f: the checker exited $rc, not 1"; }
-    printf '%s\n' "$out" | grep -qF ": goo0: $want" \
-        || { printf '%s\n' "$out"; fail "$f was refused, but not for '$want'"; }
-    n=$((n + 1))
-done
-# A glob that matched nothing would make the loop prove nothing.
-[ "$n" -ge 30 ] || fail "only $n reject fixtures ran; expected at least 30"
-echo "    ok: $n reject fixtures, each refused for its named reason"
+check_rejects tests/goo0/reject 30 || fail "the reject fixtures"
 
 # --- 2. the walking skeleton -----------------------------------------------
 "$COMPILER" -o "$W/skeleton" "$SKELETON" >"$W/compile.log" 2>&1 \

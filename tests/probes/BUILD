@@ -108,6 +108,21 @@ goo_script_probe(
     },
 )
 
+goo_script_probe(
+    name = "goo0_selftest",
+    size = "small",
+    script = "//:scripts/goo0_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:goo0_sources",
+        "//tools:goo0_subset.py",
+        "@llvm_toolchain_llvm//:bin/clang",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+    },
+)
+
 # Canned --trace logs against a temporary sysroot: a host crt1.o, an empty
 # trace, and a directory and a file symlink out of the sysroot must each turn
 # check_trace red. No toolchain, so the verdict reads no machine state.

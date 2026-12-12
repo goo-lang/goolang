@@ -267,6 +267,7 @@ test_suite(
         "//tests/probes:go_probe",
         "//tests/probes:golden_selftest",
         "//tests/probes:goo0_probe",
+        "//tests/probes:goo0_selftest",
         "//tests/probes:goo_assert_probe",
         "//tests/probes:goo_check_probe",
         "//tests/probes:goo_test_probe",
