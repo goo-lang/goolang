@@ -1264,6 +1264,40 @@ LLVMValueRef codegen_interface_assert_unbox(CodeGenerator* codegen, Type* target
 // pointers to *out (NULL/0 on failure or no matches) — the caller owns the
 // array (a flat list of borrowed Type* — the Types themselves are owned by
 // the type checker) and must free() it.
+// One candidate: a named struct whose pointer form satisfies `iface`.
+// Receiver-kind soundness (type_checker.c type_interface_satisfied) rejects a
+// VALUE concrete for a pointer-receiver method. But this RTTI collector wants
+// every struct that implements `iface` in EITHER boxing form -- the loop in
+// codegen_interface_target_match (Task 4) emits both the value- and
+// pointer-form descriptors so a pointer-boxed `&C{}` still matches at runtime.
+// Test the POINTER form (`*T`), whose method set is the superset: if `*T`
+// satisfies, `T` is a candidate in some form. Checking the value form here
+// would drop pointer-receiver implementers (examples/iface_target_ptr).
+static bool iface_candidate(TypeChecker* checker, Type* iface, Type* t) {
+    if (!t || t->kind != TYPE_STRUCT || !t->data.struct_type.name) return false;
+    Type* ptr_form = type_pointer(t);
+    if (!ptr_form) return false;
+    const char* method = NULL;
+    const char* reason = NULL;
+    return type_interface_satisfied(checker, iface, ptr_form, &method, &reason) != 0;
+}
+
+static bool push_candidate(Type*** arr, size_t* count, size_t* cap, Type* t) {
+    for (size_t i = 0; i < *count; i++) {
+        if ((*arr)[i] == t) return true;  // already listed
+    }
+    if (*count == *cap) {
+        size_t ncap = (*cap != 0U) ? (*cap * 2U) : 4U;
+        Type** narr = realloc(*arr, ncap * sizeof(Type*));
+        if (!narr) return false;
+        *arr = narr;
+        *cap = ncap;
+    }
+    (*arr)[*count] = t;
+    (*count)++;
+    return true;
+}
+
 size_t codegen_collect_iface_implementers(TypeChecker* checker, Type* iface, Type*** out) {
     if (out) *out = NULL;
     if (!checker || !iface || iface->kind != TYPE_INTERFACE || !out) return 0;
@@ -1278,29 +1312,20 @@ size_t codegen_collect_iface_implementers(TypeChecker* checker, Type* iface, Typ
         if (!v->type || v->type->kind != TYPE_STRUCT) continue;
         if (!v->type->data.struct_type.name) continue;
         if (!v->name || strcmp(v->name, v->type->data.struct_type.name) != 0) continue;
-
-        const char* method = NULL;
-        const char* reason = NULL;
-        // Receiver-kind soundness (type_checker.c type_interface_satisfied) now
-        // rejects a VALUE concrete for a pointer-receiver method. But this RTTI
-        // collector wants every struct that implements `iface` in EITHER boxing
-        // form — the loop below (Task 4) emits both the value- and pointer-form
-        // descriptors so a pointer-boxed `&C{}` still matches at runtime. Test
-        // the POINTER form (`*T`), whose method set is the superset: if `*T`
-        // satisfies, `T` is a candidate in some form. Checking the value form
-        // here would drop pointer-receiver implementers (examples/iface_target_ptr).
-        Type* ptr_form = type_pointer(v->type);
-        if (!ptr_form) continue;
-        if (!type_interface_satisfied(checker, iface, ptr_form, &method, &reason)) continue;
-
-        if (count == cap) {
-            size_t ncap = cap ? cap * 2 : 4;
-            Type** narr = realloc(arr, ncap * sizeof(Type*));
-            if (!narr) { free(arr); *out = NULL; return 0; }
-            arr = narr;
-            cap = ncap;
-        }
-        arr[count++] = v->type;
+        if (!iface_candidate(checker, iface, v->type)) continue;
+        if (!push_candidate(&arr, &count, &cap, v->type)) { free(arr); *out = NULL; return 0; }
+    }
+    // The root scope holds main's types only. A package's own types live in
+    // its package scope, which the walk above never reaches, so an assertion
+    // compiled inside a package missed every implementer the package
+    // declares (examples/iface_target_pkg.goo). The checker's program-wide
+    // list adds every struct declared so far, in any package. Packages
+    // compile before main, so an assertion inside a package still cannot see
+    // a struct that main declares later: such a value misses there.
+    for (size_t i = 0; i < checker->decl_struct_count; i++) {
+        Type* t = checker->decl_struct_types[i];
+        if (!iface_candidate(checker, iface, t)) continue;
+        if (!push_candidate(&arr, &count, &cap, t)) { free(arr); *out = NULL; return 0; }
     }
     *out = arr;
     return count;

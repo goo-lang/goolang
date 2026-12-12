@@ -1,0 +1,25 @@
+package main
+
+import "fmt"
+import "./ifacepkg"
+
+// An interface-to-interface assertion whose implementer is declared in a
+// package other than main. Before the fix the closed-world candidate set held
+// only the root scope's types, so every assertion inside ifacepkg missed: the
+// comma-ok form answered false, the single-value form panicked and the type
+// switch took default. The expected output is what Go prints for the same two
+// files.
+func main() {
+	b := ifacepkg.NewBox(3)
+	o := ifacepkg.NewOnly(4)
+	fmt.Println(ifacepkg.Hold(b).Bump(), ifacepkg.Hold(o).Bump())
+	fmt.Println(ifacepkg.Must(b).Get())
+	fmt.Println(ifacepkg.Kind(b), ifacepkg.Kind(o))
+	// The same assertion written in main, on a value of an exported package
+	// type. (On the unexported box it still misses from main: main finds a
+	// package type's methods through the package's exports.)
+	c := ifacepkg.NewCounter(5)
+	_, okC := c.(ifacepkg.GetSetter)
+	_, okO := o.(ifacepkg.GetSetter)
+	fmt.Println(okC, okO, ifacepkg.Kind(c))
+}
