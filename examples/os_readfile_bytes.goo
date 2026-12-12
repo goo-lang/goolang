@@ -1,0 +1,39 @@
+package main
+
+import "fmt"
+import "os"
+
+// os.ReadFile returns []byte, as Go's does, so the Go idiom ports unchanged:
+// `data, err := os.ReadFile(p)`, then index the bytes or convert with
+// string(data). The expected output is what Go prints for the same program.
+func main() {
+	dir := os.Getenv("TEST_TMPDIR")
+	if dir == "" {
+		dir = "/tmp"
+	}
+	path := dir + "/goo_os_readfile_bytes.txt"
+	payload := "héllo\nline two\n"
+	os.WriteFile(path, payload)
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Println("unexpected error")
+		return
+	}
+	fmt.Println(len(data), string(data) == payload)
+	fmt.Println(data[0], data[1], data[2], data[len(data)-1])
+	lines := 0
+	for _, b := range data {
+		if b == '\n' {
+			lines++
+		}
+	}
+	fmt.Println("lines:", lines)
+	data[0] = 'H'
+	fmt.Print(string(data))
+
+	// `:=`, not `_, err = ...`: assigning a !T into existing names is not
+	// supported yet for any !T (strconv.Atoi too), only declaring them.
+	_, err2 := os.ReadFile(dir + "/definitely_missing_goo_file.txt")
+	fmt.Println(err2 != nil)
+}

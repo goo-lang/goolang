@@ -126,7 +126,7 @@ static const ShimSignature SHIM_TABLE[] = {
     { "os", "FileSize",  SHIM_RET_INT32, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
     // P4.8: os.ReadFile(string) !string, os.ReadLine() !string — see
     // SHIM_RET_STRING_RESULT's doc comment in shim_signatures.h.
-    { "os", "ReadFile",  SHIM_RET_STRING_RESULT, PARAMS_STRING, NPARAMS(PARAMS_STRING), 0, 0, 0 },
+    { "os", "ReadFile",  SHIM_RET_BYTES_RESULT,  PARAMS_STRING, NPARAMS(PARAMS_STRING), 0, 0, 0 },
     { "os", "ReadLine",  SHIM_RET_STRING_RESULT, NULL,          0, 0, 0, 0 },
     // math. Pi is a value member (skip, per doc comment above).
     //
@@ -345,12 +345,19 @@ static Type* shim_ret_type(TypeChecker* checker, ShimRetKind kind) {
             return type_error_union(int_t, err_t);
         }
         case SHIM_RET_STRING_RESULT: {
-            // os.ReadFile / os.ReadLine (P4.8) -> !string: success=string,
-            // error=string. Shared by both rows — see the tag's doc comment
-            // in shim_signatures.h for why this is one case, not two.
+            // os.ReadLine (P4.8) -> !string: success=string, error=string.
+            // os.ReadFile used this tag too until it returned []byte as Go's
+            // does (SHIM_RET_BYTES_RESULT).
             Type* str_t = type_checker_get_builtin(checker, TYPE_STRING);
             Type* err_t = type_checker_get_builtin(checker, TYPE_STRING);
             return type_error_union(str_t, err_t);
+        }
+        case SHIM_RET_BYTES_RESULT: {
+            // os.ReadFile -> ![]byte: success=[]byte, as Go's ReadFile returns,
+            // so `data, err := os.ReadFile(p)` ports unchanged. error=string.
+            Type* bytes_t = type_slice(type_checker_get_builtin(checker, TYPE_UINT8));
+            Type* err_t = type_checker_get_builtin(checker, TYPE_STRING);
+            return type_error_union(bytes_t, err_t);
         }
         case SHIM_RET_F64_RESULT: {
             // far.RecvF64 (M2-B1) -> !float64: success=float64, error=string

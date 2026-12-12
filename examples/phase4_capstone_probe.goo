@@ -56,7 +56,7 @@ func main() {
 		fmt.Println("readfile failed")
 		return
 	}
-	fmt.Println(strings.TrimSuffix(content, "\n"))
+	fmt.Println(strings.TrimSuffix(string(content), "\n"))
 
 	// Concurrency: 4 goroutines sleep then increment under the Mutex;
 	// WaitGroup is the join.

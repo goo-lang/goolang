@@ -1,4 +1,4 @@
-// os_readfile_probe: os.ReadFile(string) -> !string whole-file read shim
+// os_readfile_probe: os.ReadFile(string) -> ![]byte whole-file read shim
 // (P4.8). Round-trips a multi-line, multi-byte-UTF-8 payload through
 // os.WriteFile -> os.ReadFile and checks byte-for-byte equality, then
 // confirms the missing-file error path is caught with a non-empty,
@@ -34,7 +34,7 @@ func main() {
 		fmt.Println("FAIL: readfile errored on a file that should exist")
 		return
 	}
-	if content == payload {
+	if string(content) == payload {
 		fmt.Println("PASS: readfile round-trip")
 	} else {
 		fmt.Println("FAIL: readfile content mismatch")

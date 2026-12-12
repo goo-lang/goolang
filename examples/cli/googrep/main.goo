@@ -88,7 +88,8 @@ func main() {
 	// the omitted-clause for arms landed.
 	for ; i < len(args); i++ {
 		name := args[i]
-		text := os.ReadFile(name) catch => ""
+		data := os.ReadFile(name) catch => []byte{}
+		text := string(data)
 		if text == "" {
 			// Could not read it, or it was empty. The diagnostic goes to
 			// STDERR so it never enters this tool's own data stream — a
