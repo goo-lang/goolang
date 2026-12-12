@@ -914,9 +914,8 @@ static void walk_stmts(WalkCtx* ctx, ASTNode* stmt);
 
 // `pkg.Fn(...)` or `x.m(...)`. condition 2 decides whether the base is a
 // package and the row is audited; this only keeps a bare Goo call out.
-static bool is_selector_call(const ASTNode* v) {
-    return v && v->type == AST_CALL_EXPR && ((const CallExprNode*)v)->function
-           && ((const CallExprNode*)v)->function->type == AST_SELECTOR_EXPR;
+static bool is_call(const ASTNode* v) {
+    return v && v->type == AST_CALL_EXPR && ((const CallExprNode*)v)->function;
 }
 
 // Seed `names` from a parallel `values` list. The shape `a, b := f(), g()` and
@@ -936,20 +935,23 @@ static void seed_names(WalkCtx* ctx, char** names, size_t name_count, ASTNode* v
         }
         return;
     }
-    // COUNTS DIFFER: `a, b := f()`, one call feeding several names.
+    // COUNTS DIFFER: `a, b := f()`, one call feeding several names, and every
+    // name keeps the call.
     //
     // "No result aliases an ARGUMENT" does not make every result owned: two
     // results can be ONE object. A Goo `return b, b` gave the caller two owners
-    // of one box, and both released it (finding C2, review C-2). So a Goo
-    // call's results record NULL here, and no Goo summary with several results
-    // is returns_fresh either.
+    // of one box, and both released it (finding C2, review C-2). Condition 2
+    // therefore asks the callee's returns_fresh, which proves a multi-result
+    // function only when every return gives distinct objects
+    // (returns_fresh.c, multi_returns_distinct). An unproved callee reads as
+    // not owned, so the names are refused as they were when this was NULL.
     //
-    // A SHIM call keeps the attribution. Every multi-result shim is an error
-    // union (SHIM_RET_ATOI_RESULT, _STRING_RESULT, _F64_RESULT): one side is
-    // filled and the other is zero on every path, so the two results are never
-    // one object. condition 2 still asks the audited non_retaining row, and
+    // A SHIM call is proved by its audited non_retaining row. Every
+    // multi-result shim is an error union (SHIM_RET_ATOI_RESULT,
+    // _STRING_RESULT, _F64_RESULT): one side is filled and the other is zero on
+    // every path, so the two results are never one object.
     // examples/arc_release_tuple_probe.goo pins the bytes.
-    ASTNode* single = (value_count == 1 && is_selector_call(values)) ? values : NULL;
+    ASTNode* single = (value_count == 1 && is_call(values)) ? values : NULL;
     // A NULL value says nothing about what the names now hold, so condition 7
     // reads the right-hand side itself.
     note_held_list(ctx->out, values);
@@ -996,9 +998,9 @@ static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
                 // `targets` is a NODE LIST, not a name array. `a, b := f()`
                 // declares, `a, b = x, y` assigns; either way condition 4 only
                 // needs the count. When ONE value feeds several names -- the
-                // daemon's `n, err := strconv.Atoi(f)` shape -- a SHIM call is
-                // attributed to every target and a Goo call records NULL: two
-                // results of a Goo call can be one object. See seed_names.
+                // daemon's `n, err := strconv.Atoi(f)` shape -- the call is
+                // attributed to every target, and condition 2 asks whether the
+                // callee proves its results distinct. See seed_names.
                 size_t tcount = 0, vcount = 0;
                 for (ASTNode* t = n->targets; t; t = t->next) tcount++;
                 for (ASTNode* v = n->values; v; v = v->next) vcount++;
@@ -1014,7 +1016,7 @@ static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
                         if (t->type == AST_IDENTIFIER) {
                             note_declaration(ctx, ((IdentifierNode*)t)->name,
                                              (tcount == vcount) ? v
-                                                 : ((vcount == 1 && is_selector_call(n->values))
+                                                 : ((vcount == 1 && is_call(n->values))
                                                         ? n->values : NULL));
                         }
                     } else {

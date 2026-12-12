@@ -642,6 +642,99 @@ static FreshRow fresh_rows[] = {
           { "dup", true, true, true },   { "two", false, false, false },
           { "wrap", true, false, false }, { "only", true, false, true } }, 6
     },
+    {
+        31, "returns_fresh: a multi-result function is fresh when each return gives DISTINCT fresh locals",
+        // The MNIST trainer's `h, o := forward(...)`: two make'd slices, two
+        // owners, about 41 MB that row 30's blanket refusal kept for the life
+        // of the program. Every return statement is checked on its own: each
+        // value is a literal (nil frees nothing) or a local that passes the
+        // single-result rule, no name appears twice, and local_escape says
+        // neither local may hold the other.
+        //
+        // chain binds a, b from pair() -- a Goo multi-result call keeps its
+        // binding when the callee is proved, so freshness composes.
+        "package main\n"
+        "type Box struct{ v int }\n"
+        "func pair() ([]float64, []float64) {\n"
+        "    h := make([]float64, 3)\n"
+        "    o := make([]float64, 2)\n"
+        "    return h, o\n"
+        "}\n"
+        "func withNil(c bool) (*Box, *Box) {\n"
+        "    b := &Box{v: 1}\n"
+        "    if c {\n"
+        "        return nil, nil\n"
+        "    }\n"
+        "    return b, nil\n"
+        "}\n"
+        "func chain() ([]float64, []float64) {\n"
+        "    a, b := pair()\n"
+        "    return a, b\n"
+        "}\n",
+        { { "pair", true, false, true }, { "withNil", true, false, true },
+          { "chain", true, false, true } }, 3
+    },
+    {
+        32, "returns_fresh: the multi-result shapes that must stay refused",
+        // same is row 30's `two`: one box in both results.
+        // holder returns b and a Holder that points at b: each fresh on its
+        // own, one object reachable from both -- local_escape_may_hold.
+        // alias returns b and a second local bound to b.
+        // withParam returns a parameter in the second slot.
+        // lits returns two composites with no local: refused, because the
+        // value form is where `b, &Holder{p: b}` hides.
+        // chainSame re-returns one result of pair() twice.
+        "package main\n"
+        "type Box struct{ v int }\n"
+        "type Holder struct{ p *Box }\n"
+        "func pair() ([]float64, []float64) {\n"
+        "    h := make([]float64, 3)\n"
+        "    o := make([]float64, 2)\n"
+        "    return h, o\n"
+        "}\n"
+        "func same() (*Box, *Box) {\n"
+        "    b := &Box{v: 1}\n"
+        "    return b, b\n"
+        "}\n"
+        "func holder() (*Box, *Holder) {\n"
+        "    b := &Box{v: 1}\n"
+        "    h := &Holder{p: b}\n"
+        "    return b, h\n"
+        "}\n"
+        "func alias() (*Box, *Box) {\n"
+        "    b := &Box{v: 1}\n"
+        "    c := b\n"
+        "    return b, c\n"
+        "}\n"
+        "func withParam(p *Box) (*Box, *Box) {\n"
+        "    b := &Box{v: 1}\n"
+        "    return b, p\n"
+        "}\n"
+        "func lits() (*Box, *Box) {\n"
+        "    return &Box{v: 1}, &Box{v: 2}\n"
+        "}\n",
+        { { "pair", true, false, true },  { "same", false, false, false },
+          { "holder", false, false, false }, { "alias", false, false, false },
+          { "withParam", false, false, false }, { "lits", false, false, false } }, 6
+    },
+    {
+        33, "returns_fresh: a holder filled by a called setter shares its result",
+        // h holds b only through setP's store, so the proof rests on
+        // local_escape's call sink rather than a visible composite field.
+        "package main\n"
+        "type Box struct{ v int }\n"
+        "type Holder struct{ p *Box }\n"
+        "func setP(h *Holder, b *Box) {\n"
+        "    h.p = b\n"
+        "}\n"
+        "func viaSetter() (*Holder, *Box) {\n"
+        "    h := &Holder{}\n"
+        "    b := &Box{v: 1}\n"
+        "    setP(h, b)\n"
+        "    return h, b\n"
+        "}\n",
+        { { "viaSetter", false, false, false } }, 1
+    },
 };
 
 static void run_fresh_row(const FreshRow* row) {

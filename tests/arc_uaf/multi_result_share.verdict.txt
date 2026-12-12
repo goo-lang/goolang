@@ -1,0 +1,21 @@
+[arc?] holder: b -> RELEASE_NO_ESCAPES
+[arc?] holder: h -> RELEASE_NO_ESCAPES
+[arc?] alias: b -> RELEASE_NO_ESCAPES
+[arc?] alias: c -> RELEASE_NO_ESCAPES
+[arc?] withParam: p -> RELEASE_NO_NO_BINDING
+[arc?] withParam: b -> RELEASE_NO_ESCAPES
+[arc?] pair: h -> RELEASE_NO_ESCAPES
+[arc?] pair: o -> RELEASE_NO_ESCAPES
+[arc?] useHolder: b -> RELEASE_NO_NOT_OWNED
+[arc?] useHolder: h -> RELEASE_NO_NOT_OWNED
+[arc?] useAlias: x -> RELEASE_NO_NOT_OWNED
+[arc?] useAlias: y -> RELEASE_NO_NOT_OWNED
+[arc?] useParam: q -> RELEASE_NO_NO_BINDING
+[arc?] useParam: b -> RELEASE_NO_NOT_OWNED
+[arc?] useParam: p -> RELEASE_NO_NOT_OWNED
+[arc?] usePair: h -> RELEASE_NO_ESCAPES
+[arc?] usePair: o -> RELEASE_OK
+[arc] usePair: will release o at function exit (field=0, dtor=none)
+[arc?] main: q -> RELEASE_NO_ESCAPES
+[arc?] main: total -> RELEASE_NO_NOT_OWNED
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

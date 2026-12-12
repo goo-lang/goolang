@@ -314,6 +314,8 @@ _ARC_RELEASE_BUILDS = {
     "arc_str_on": ("arc_release_string_probe", "on", []),
     "arc_mv_off": ("arc_release_method_value_probe", "off", []),
     "arc_mv_on": ("arc_release_method_value_probe", "on", []),
+    "arc_mr_off": ("arc_release_multi_result_probe", "off", []),
+    "arc_mr_on": ("arc_release_multi_result_probe", "on", []),
     "arc_substr_off": ("arc_release_substring_probe", "off", []),
     "arc_substr_on": ("arc_release_substring_probe", "on", []),
     "arc_cond_off": ("arc_release_cond_probe", "off", []),
