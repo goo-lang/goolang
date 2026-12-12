@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #define SIM_NONE              UINT32_MAX   /* g_current while the real thread's own context runs */
@@ -610,6 +611,61 @@ void sim_init(uint64_t seed, uint64_t step_limit, uint64_t time_limit_ns,
     GOO_ASSERT(g_rng != 0);
 }
 
+/* The coroutine stacks: ONE mapping of SIM_THREADS_MAX slots, each a PROT_NONE
+ * guard page below SIM_STACK_BYTES of read-write memory. A stack grows down,
+ * so an overflow hits its guard page and the process dies with SIGSEGV
+ * instead of overwriting memory. Slot 0 (main) lies at the HIGHEST address,
+ * so with the guard pages removed an overflow of main runs into the stack of
+ * coroutine 1 and nothing faults: that is what the control of
+ * sim_stack_guard_probe measures. The mapping stays for the next run of the
+ * same process (sim_init resets the thread count); stacks_release frees it. */
+static unsigned char* g_stack_map;
+static size_t         g_stack_map_bytes;
+static size_t         g_stack_slot_bytes;
+
+static bool stacks_map(void) {
+    if (g_stack_map != nullptr) return true;
+    long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0) return false;
+    size_t guard = (size_t)page;
+    size_t slot = guard + SIM_STACK_BYTES;
+    size_t bytes = slot * SIM_THREADS_MAX;
+    void* m = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK, -1, 0);
+    if (m == MAP_FAILED) return false;
+    bool guarded = true;
+    for (uint32_t i = 0; i < SIM_THREADS_MAX && guarded; i++) {
+        guarded = (mprotect((unsigned char*)m + slot * i, guard, PROT_NONE) == 0);
+    }
+    if (!guarded) {
+        (void)munmap(m, bytes);
+        return false;
+    }
+    g_stack_map = m;
+    g_stack_map_bytes = bytes;
+    g_stack_slot_bytes = slot;
+    return true;
+}
+
+/* The base of the usable stack of coroutine id (just above its guard page). */
+static unsigned char* stack_of(uint32_t id) {
+    GOO_ASSERT(g_stack_map != nullptr);
+    GOO_ASSERT(id < SIM_THREADS_MAX);
+    size_t slot_index = SIM_THREADS_MAX - 1u - id;
+    return g_stack_map + g_stack_slot_bytes * slot_index + (g_stack_slot_bytes - SIM_STACK_BYTES);
+}
+
+/* Called on the real thread after every coroutine exited, so no stack is in
+ * use. */
+static void stacks_release(void) {
+    if (g_stack_map == nullptr) return;
+    int rc = munmap(g_stack_map, g_stack_map_bytes);
+    GOO_ASSERT(rc == 0);
+    g_stack_map = nullptr;
+    g_stack_map_bytes = 0;
+    g_stack_slot_bytes = 0;
+    for (uint32_t i = 0; i < SIM_THREADS_MAX; i++) g_threads[i].stack = nullptr;
+}
+
 uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
     GOO_ASSERT(g_initialized);
     GOO_ASSERT(func != nullptr);
@@ -624,6 +680,8 @@ uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
     t->arg = arg;
     t->result = nullptr;
     memset(&t->tls, 0, sizeof t->tls);
+    if (!stacks_map()) sim_exit_with(SIM_LIMIT, "stack mapping");
+    t->stack = stack_of(id);
     int rc = getcontext(&t->ctx);
     GOO_ASSERT(rc == 0);
     t->ctx.uc_stack.ss_sp = t->stack;
@@ -753,4 +811,5 @@ void sim_run_until_done(void) {
     sim_yield_point("start");
     GOO_ASSERT(g_current == SIM_NONE);
     GOO_ASSERT(all_exited());
+    stacks_release();
 }

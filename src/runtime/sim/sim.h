@@ -4,9 +4,11 @@
  * coroutine on ONE real thread; every seam call ends in sim_yield_point(),
  * where a seeded xorshift64* picks the next runnable coroutine. All storage
  * is static and sized by the constants below: nothing is allocated after
- * sim_init(). */
+ * sim_init(), except the one mapping of the guard-paged coroutine stacks (see
+ * sim_thread_t). */
 #ifndef GOO_SIM_H
 #define GOO_SIM_H
+#include <stddef.h>
 #include <stdint.h>
 #include <ucontext.h>
 
@@ -67,7 +69,12 @@ typedef struct sim_thread {
     void*          (*func)(void*);
     void*            arg;
     void*            result;
-    unsigned char    stack[SIM_STACK_BYTES];
+    /* The top of this coroutine's stack: SIM_STACK_BYTES (256 KiB, for every
+     * coroutine, main included; production main has 8 MiB) above one
+     * PROT_NONE guard page. An overflow faults on the guard page (SIGSEGV,
+     * exit 139) where an array inside this struct would overwrite the thread
+     * table. Every stack lies in ONE mapping (sim_sched.c, stacks_map). */
+    unsigned char*   stack;
     goo_worker_tls_t tls;            /* goo_os_tls() of this coroutine; zeroed at spawn */
 } sim_thread_t;
 
