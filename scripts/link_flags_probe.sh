@@ -36,9 +36,11 @@ if [ "${1:-}" = "--self-test" ]; then
     bad_self=0
 
     # Write a stub compiler whose body ($1) runs before the real goo does.
+    # The shebang names this bash by its absolute path: the no_toolchain case
+    # runs the compiler with an empty PATH, where /usr/bin/env finds no bash.
     stub() {
         cat > "$W/goo" <<STUB
-#!/usr/bin/env bash
+#!$BASH
 $1
 exec "$COMPILER" "\$@"
 STUB
@@ -91,7 +93,13 @@ compile_case() {
     local name="$1"; shift
     EXE="$WORKDIR/$name.out"
     LOG="$WORKDIR/$name.log"
-    "$COMPILER" "$SRC" -o "$EXE" "$@" > "$LOG" 2>&1
+    # CASE_PATH, when set, is the PATH the compiler alone sees (case 8); the
+    # probe's own grep and sed keep the real one.
+    if [ -n "${CASE_PATH:-}" ]; then
+        PATH="$CASE_PATH" "$COMPILER" "$SRC" -o "$EXE" "$@" > "$LOG" 2>&1
+    else
+        "$COMPILER" "$SRC" -o "$EXE" "$@" > "$LOG" 2>&1
+    fi
     RC=$?
 }
 
@@ -121,6 +129,40 @@ expect_link_failure() {
     echo "  ok: $name (link failed, and names $needle)"
 }
 
+# The linker program does not exist. goo must say so in one diagnostic that
+# names it -- "Linking failed with command: ..." hid the cause, and a user
+# without a C toolchain could not tell what to install.
+expect_linker_missing() {
+    local name="$1" linker="$2"; shift 2
+    compile_case "$name" "$@"
+    [ "$RC" != 0 ] || fail "$name: compile exited 0 with no linker"
+    grep -q "Usage:" "$LOG" && fail "$name: goo rejected its own argv, not the link"
+    grep -qF -- "error: linker '$linker' not found" "$LOG" \
+        || { sed 's/^/    /' "$LOG"; fail "$name: no diagnostic naming the missing linker '$linker'"; }
+    grep -qF -- "--linker" "$LOG" \
+        || fail "$name: the diagnostic does not point at --linker"
+    if grep -q "Linking failed with command:" "$LOG"; then
+        fail "$name: the generic link failure hid the missing linker"
+    fi
+    [ -e "$EXE" ] && fail "$name: a binary was emitted with no linker"
+    echo "  ok: $name (names the missing linker '$linker')"
+}
+
+# The linker file exists but its #! interpreter does not. execvp reports
+# ENOENT for both, so goo must not call a present file "not found".
+expect_interpreter_missing() {
+    local name="$1" linker="$2"; shift 2
+    compile_case "$name" "$@"
+    [ "$RC" != 0 ] || fail "$name: compile exited 0 with an unrunnable linker"
+    grep -qF -- "error: cannot run linker '$linker': its #! interpreter was not found" "$LOG" \
+        || { sed 's/^/    /' "$LOG"; fail "$name: no diagnostic naming the missing interpreter of '$linker'"; }
+    if grep -qF -- "not found; install a C toolchain" "$LOG"; then
+        fail "$name: a linker that exists was reported as not found"
+    fi
+    [ -e "$EXE" ] && fail "$name: a binary was emitted with no linker"
+    echo "  ok: $name (names the missing interpreter of '$linker')"
+}
+
 # goo itself must refuse the value, before any linker starts.
 expect_driver_rejects() {
     local name="$1" opt="$2"
@@ -144,9 +186,16 @@ expect_links explicit_linker --linker=gcc
 # 3. A benign flag must reach the linker without breaking a good build.
 expect_links benign_link_flag --link-flag=-Wl,--as-needed
 
-# 4. Teeth for --linker.
-expect_link_failure bad_linker "$WORKDIR/no-such-linker" \
+# 4. Teeth for --linker: a linker that does not exist is named as missing.
+expect_linker_missing bad_linker "$WORKDIR/no-such-linker" \
     --linker="$WORKDIR/no-such-linker"
+
+# 4b. A linker that exists but whose #! interpreter is missing is not "not
+#     found": the file is there, and installing a toolchain would not help.
+printf '#!%s/no-such-interpreter\n' "$WORKDIR" > "$WORKDIR/orphan-linker"
+chmod +x "$WORKDIR/orphan-linker"
+expect_interpreter_missing orphan_interpreter "$WORKDIR/orphan-linker" \
+    --linker="$WORKDIR/orphan-linker"
 
 # 5. Teeth for --link-flag.
 expect_link_failure bad_link_flag -Wl,--goo-no-such-option \
@@ -160,6 +209,11 @@ expect_link_failure bad_link_flag -Wl,--goo-no-such-option \
 #      before any linker ran.
 expect_driver_rejects empty_link_flag --link-flag
 expect_driver_rejects empty_linker    --linker
+
+# 8. No C toolchain at all: the default linker is not on PATH. COMPILER is an
+#    absolute path, so goo itself still starts.
+mkdir -p "$WORKDIR/emptybin"
+CASE_PATH="$WORKDIR/emptybin" expect_linker_missing no_toolchain gcc
 
 echo "PASS: --linker and --link-flag reach the forked linker"
 exit 0
