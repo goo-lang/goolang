@@ -2273,21 +2273,34 @@ int codegen_program_needs_global_init(ASTNode* decls) {
 // over the shim, must not exist.
 static bool error_arm_is_fresh_message(CodeGenerator* codegen, TypeChecker* checker,
                                        const ASTNode* value) {
-    if (!value || value->type != AST_CALL_EXPR) return false;
+    if (!value || value->type != AST_CALL_EXPR) {
+        return false;
+    }
     const CallExprNode* call = (const CallExprNode*)value;
-    if (!call->function || call->function->type != AST_SELECTOR_EXPR) return false;
+    if (!call->function || call->function->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
     const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
-    if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector) return false;
-    if (strcmp(sel->selector, "ReadFile") != 0) return false;
+    if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector ||
+        strcmp(sel->selector, "ReadFile") != 0) {
+        return false;
+    }
 
     const char* ident = ((const IdentifierNode*)sel->expr)->name;
+    // The parser never builds a nameless identifier; the lookup and the
+    // symbol name below both read it.
+    GOO_ASSERT(ident != NULL);
     const Variable* marker = type_checker_lookup_variable(checker, ident);
-    if (!marker || !marker->package || !marker->package->import_path) return false;
-    if (strcmp(marker->package->import_path, "os") != 0) return false;
+    if (!marker || !marker->package || !marker->package->import_path ||
+        strcmp(marker->package->import_path, "os") != 0) {
+        return false;
+    }
 
     char sym[256];
     int n = snprintf(sym, sizeof sym, "goo_pkg__%s__ReadFile", ident);
-    if ((n < 0) || ((size_t)n >= sizeof sym)) return false;
+    if ((n < 0) || ((size_t)n >= sizeof sym)) {
+        return false;
+    }
     return LLVMGetNamedFunction(codegen->module, sym) == NULL;
 }
 #endif
