@@ -230,6 +230,29 @@ int main(void) {
         goo_check(near(goo_qsim_prob(h, 0), 1.0), "H S SDG H gives |0>");
         goo_qsim_free(h);
 
+        // Z directly. H gives |+>, Z gives |->, and H gives |1>: prob(1) = 1.
+        h = goo_qsim_new(1);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_Z, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_check(near(goo_qsim_prob(h, 1), 1.0), "H Z H gives |1>");
+        goo_qsim_free(h);
+
+        // The sign of RY. RY(t)|0> = (c, s), with c = cos(t/2) and
+        // s = sin(t/2). H gives amplitudes (c + s)/sqrt2 and (c - s)/sqrt2, so
+        // prob(0) = (1 + sin t)/2 and prob(1) = (1 - sin t)/2. RY(-t) gives
+        // (c, -s), and the two values swap.
+        for (int k = 0; k < 2; k++) {
+            double angle = (k == 0) ? t : -t;
+            double p0 = (k == 0) ? (1.0 + sin(t)) / 2.0 : (1.0 - sin(t)) / 2.0;
+            h = goo_qsim_new(1);
+            goo_qsim_gate(h, GOO_QSIM_OP_RY, 0, 0, angle);
+            goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+            goo_check(near(goo_qsim_prob(h, 0), p0) && near(goo_qsim_prob(h, 1), 1.0 - p0),
+                      k == 0 ? "RY(+t) sign" : "RY(-t) sign");
+            goo_qsim_free(h);
+        }
+
         // The sign of S. H gives (|0> + |1>)/sqrt2. A phase e^{i phi} on |1>
         // and then RX(pi/2) give prob(1) = (1 - sin phi)/2. S has phi = +pi/2
         // so prob(1) = 0, and SDG has phi = -pi/2 so prob(1) = 1.
