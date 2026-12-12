@@ -1,0 +1,170 @@
+// Tests for package quantum.
+//
+// The panic messages are not tested here: Goo rejects recover() by design, so
+// a test cannot observe a panic. Task 8 runs each bad call as its own program
+// and checks its stderr.
+package quantum
+
+import (
+	"math"
+	"testing"
+)
+
+func TestBellCounts(t *testing.T) {
+	c := NewCircuit(2)
+	c.H(0)
+	c.CX(0, 1)
+	counts := Run(c, 2000)
+	total := 0
+	for k, v := range counts {
+		if k != "00" && k != "11" {
+			t.Errorf("Bell circuit gave key %s", k)
+		}
+		total += v
+	}
+	if total != 2000 {
+		t.Errorf("counts sum to %d, want 2000", total)
+	}
+	if len(counts) != 2 {
+		t.Errorf("Bell circuit gave %d keys, want 2", len(counts))
+	}
+}
+
+func TestBitOrder(t *testing.T) {
+	c := NewCircuit(3)
+	c.X(0)
+	counts := Run(c, 50)
+	if len(counts) != 1 || counts["001"] != 50 {
+		t.Errorf("X(0) on 3 qubits gave %d keys and %d for 001, want only 001", len(counts), counts["001"])
+	}
+}
+
+func TestExactExpectationZ(t *testing.T) {
+	thetas := []float64{0.0, 0.7, 3.0}
+	for _, th := range thetas {
+		c := NewCircuit(1)
+		c.RY(0, th)
+		got := ExactExpectation(c, []Term{{1.0, "Z"}})
+		if math.Abs(got-math.Cos(th)) > 1e-12 {
+			t.Errorf("<Z> after RY(%v) = %v, want %v", th, got, math.Cos(th))
+		}
+	}
+}
+
+func TestPauliOrder(t *testing.T) {
+	// X(0) flips qubit 0, which is the LAST letter of the Paulis string.
+	c := NewCircuit(2)
+	c.X(0)
+	if got := ExactExpectation(c, []Term{{1.0, "IZ"}}); math.Abs(got+1.0) > 1e-12 {
+		t.Errorf("<IZ> = %v, want -1", got)
+	}
+	if got := ExactExpectation(c, []Term{{1.0, "ZI"}}); math.Abs(got-1.0) > 1e-12 {
+		t.Errorf("<ZI> = %v, want 1", got)
+	}
+}
+
+func TestBasisChangeXY(t *testing.T) {
+	// H|0> is the +1 eigenstate of X. RX(-pi/2)|0> is the +1 eigenstate of Y.
+	c := NewCircuit(1)
+	c.H(0)
+	if got := ExactExpectation(c, []Term{{1.0, "X"}}); math.Abs(got-1.0) > 1e-12 {
+		t.Errorf("<X> on |+> = %v, want 1", got)
+	}
+	d := NewCircuit(1)
+	d.RX(0, -math.Pi/2)
+	if got := ExactExpectation(d, []Term{{1.0, "Y"}}); math.Abs(got-1.0) > 1e-12 {
+		t.Errorf("<Y> = %v, want 1", got)
+	}
+}
+
+func TestIdentityTerm(t *testing.T) {
+	c := NewCircuit(2)
+	c.H(0)
+	h := []Term{{0.5, "II"}}
+	if got := ExactExpectation(c, h); got != 0.5 {
+		t.Errorf("exact <II> = %v, want 0.5", got)
+	}
+	if got := Expectation(c, h, 10); got != 0.5 {
+		t.Errorf("sampled <II> = %v, want 0.5", got)
+	}
+}
+
+func TestExpectationNearExact(t *testing.T) {
+	c := NewCircuit(2)
+	c.RY(0, 0.9)
+	c.CX(0, 1)
+	c.RX(1, 0.4)
+	h := []Term{{0.7, "ZZ"}, {-0.3, "XI"}, {0.5, "IY"}}
+	exact := ExactExpectation(c, h)
+	got := Expectation(c, h, 20000)
+	if math.Abs(got-exact) > 0.03 {
+		t.Errorf("Expectation = %v, exact = %v", got, exact)
+	}
+}
+
+// Each Run takes its draws from the process random source, so two Runs in one
+// process differ; the replay gate repeats the whole program instead. A Run
+// must still count every shot and name only real outcomes.
+func TestRunCountsAllShots(t *testing.T) {
+	c := NewCircuit(3)
+	c.H(0)
+	c.H(1)
+	c.H(2)
+	for r := 0; r < 3; r++ {
+		counts := Run(c, 500)
+		total := 0
+		for k, v := range counts {
+			if len(k) != 3 {
+				t.Errorf("key %s is not 3 letters", k)
+			}
+			total += v
+		}
+		if total != 500 {
+			t.Errorf("run %d counts %d shots, want 500", r, total)
+		}
+	}
+}
+
+func TestNumQubits(t *testing.T) {
+	if NewCircuit(5).NumQubits() != 5 {
+		t.Error("NumQubits != 5")
+	}
+}
+
+// Every gate, checked against a closed form of its action on |0> or |+>.
+func TestGateActions(t *testing.T) {
+	z := []Term{{1.0, "Z"}}
+	x := []Term{{1.0, "X"}}
+	y := []Term{{1.0, "Y"}}
+
+	a := NewCircuit(1)
+	a.Y(0) // Y|0> = i|1>: <Z> = -1
+	if got := ExactExpectation(a, z); math.Abs(got+1.0) > 1e-12 {
+		t.Errorf("<Z> after Y = %v, want -1", got)
+	}
+	b := NewCircuit(1)
+	b.H(0)
+	b.Z(0) // Z|+> = |->: <X> = -1
+	if got := ExactExpectation(b, x); math.Abs(got+1.0) > 1e-12 {
+		t.Errorf("<X> after H Z = %v, want -1", got)
+	}
+	c := NewCircuit(1)
+	c.H(0)
+	c.S(0) // S|+> has <Y> = +1
+	if got := ExactExpectation(c, y); math.Abs(got-1.0) > 1e-12 {
+		t.Errorf("<Y> after H S = %v, want 1", got)
+	}
+	d := NewCircuit(1)
+	d.H(0)
+	d.RZ(0, math.Pi/2) // <X> = cos(pi/2) = 0
+	if got := ExactExpectation(d, x); math.Abs(got) > 1e-12 {
+		t.Errorf("<X> after H RZ(pi/2) = %v, want 0", got)
+	}
+	e := NewCircuit(2)
+	e.H(0)
+	e.H(1)
+	e.CZ(0, 1) // the state is a cluster state: <XZ> = 1
+	if got := ExactExpectation(e, []Term{{1.0, "XZ"}}); math.Abs(got-1.0) > 1e-12 {
+		t.Errorf("<XZ> after H H CZ = %v, want 1", got)
+	}
+}
