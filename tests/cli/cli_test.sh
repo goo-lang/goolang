@@ -485,6 +485,12 @@ check flag_seed_not_number   1 "" "goo: error: --seed" "$COMPILER" run --sim --s
 check flag_workers_17        1 "" "goo: error: --sim-workers" "$COMPILER" run --sim --sim-workers=17 "$WORK/ok.goo"
 check flag_seed_without_sim  1 "" "goo: error: --seed" "$COMPILER" run --seed=3 "$WORK/ok.goo"
 check flag_seeds_with_run    1 "" "goo: error: --seeds" "$COMPILER" run --sim --seeds=3 "$WORK/ok.goo"
+# `goo build --sim` makes a binary and runs nothing, so a seed, a trace
+# directory and a worker count do nothing there (the binary reads
+# GOO_SIM_SEED and the other variables when it runs). One diagnostic each.
+check flag_build_seed        1 "" "goo: error: --seed is for" "$COMPILER" build --sim --seed=3 -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_build_trace_dir   1 "" "goo: error: --trace-dir is for" "$COMPILER" build --sim --trace-dir=x -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_build_workers     1 "" "goo: error: --sim-workers is for" "$COMPILER" build --sim --sim-workers=4 -o "$WORK/flag_bin" "$WORK/ok.goo"
 
 cat > "$WORK/sim_deadlock_verdict.sh" <<EOS
 set -u
@@ -496,6 +502,51 @@ grep -q 'goo: sim: seed 5 ended .*; replay: goo run --sim --seed=5 --sim-workers
 echo deadlock-ok
 EOS
 check sim_deadlock_verdict 0 "deadlock-ok" empty bash "$WORK/sim_deadlock_verdict.sh"
+
+# The replay line of `goo run --sim` is paste-ready: it keeps --trace-dir and
+# the program arguments, and it quotes a path or an argument that a shell
+# would split. Run a failing program (exit 3) with a path that holds a space
+# and with `-- x 'y z'`, paste the printed line into eval, and require the
+# same exit code and stdout.
+mkdir -p "$WORK/replay dir"
+cat > "$WORK/replay dir/args it.goo" <<'EOF2'
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	for i, a := range os.Args[1:] {
+		fmt.Printf("arg%d=<%s>\n", i, a)
+	}
+	os.Exit(3)
+}
+EOF2
+cat > "$WORK/sim_replay_line_pasteable.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf tr3
+out1=\$('$COMPILER' run --sim --trace-dir=tr3 --seed=5 'replay dir/args it.goo' -- x 'y z' 2>rl_err.txt)
+rc1=\$?
+[ \$rc1 -eq 3 ] || { echo "rc1=\$rc1"; cat rl_err.txt; exit 91; }
+line=\$(sed -n 's/^goo: sim: seed 5 ended [^;]*; replay: //p' rl_err.txt)
+[ -n "\$line" ] || { echo "no replay line"; cat rl_err.txt; exit 92; }
+case "\$line" in
+  *"--trace-dir=tr3"*"'replay dir/args it.goo'"*"-- x 'y z'") ;;
+  *) echo "replay line: \$line"; exit 93 ;;
+esac
+rm -rf tr3
+cmd="'$COMPILER' \${line#goo }"
+out2=\$(eval "\$cmd" 2>/dev/null)
+rc2=\$?
+[ \$rc2 -eq 3 ] || { echo "rc2=\$rc2 for: \$cmd"; exit 94; }
+[ "\$out1" = "\$out2" ] || { echo "stdout differs: [\$out1] [\$out2]"; exit 95; }
+case "\$out1" in *"arg1=<y z>"*) ;; *) echo "args lost: \$out1"; exit 96 ;; esac
+echo replay-ok
+EOS
+check sim_replay_line_pasteable 0 "replay-ok" empty bash "$WORK/sim_replay_line_pasteable.sh"
 
 cat > "$WORK/sim_time_limit_busy_main.sh" <<EOS
 set -u

@@ -363,6 +363,18 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s is for 'goo test' only", test_only);
         return false;
     }
+    // `goo build --sim` runs nothing. The binary reads GOO_SIM_SEED,
+    // GOO_SIM_TRACE_DIR and GOO_SIM_WORKERS when it runs, so these flags do
+    // nothing here.
+    const char* run_only = options->sim_seed_set ? "--seed"
+                         : options->sim_trace_dir ? "--trace-dir"
+                         : options->sim_workers_set ? "--sim-workers" : NULL;
+    if ((run_only != NULL) && (mode == GOO_MODE_BUILD)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                  "%s is for 'goo run' and 'goo test' only (a --sim binary reads its seed from the environment)",
+                  run_only);
+        return false;
+    }
     return true;
 }
 
@@ -2037,7 +2049,7 @@ static int run_program(const char* path, char** args, int arg_count, bool verbos
     free(child_argv);
 
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0) {
+    if (sim_wait_child(pid, &status) < 0) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "waitpid failed for %s: %s", path, strerror(errno));
         return 127;
     }
@@ -2056,6 +2068,31 @@ static int run_program(const char* path, char** args, int arg_count, bool verbos
         printf("Exit code: %d\n", exit_code);
     }
     return exit_code;
+}
+
+// The replay line of a failed `goo run --sim`. Pasted into a shell it runs the
+// same program: it keeps the trace directory the user set and the program
+// arguments, and sim_shell_quote protects a path or an argument that a shell
+// would split. The default trace directory is left out, as the default is what
+// a replay uses.
+static void print_sim_replay_line(const CompilerOptions* options, const char* verdict) {
+    fprintf(stderr, "goo: sim: seed %llu ended %s; replay: goo run --sim --seed=%llu --sim-workers=%d",
+            (unsigned long long)options->sim_seed, verdict,
+            (unsigned long long)options->sim_seed, options->sim_workers);
+    if (options->sim_trace_dir != NULL) {
+        fputs(" --trace-dir=", stderr);
+        sim_shell_quote(stderr, options->sim_trace_dir);
+    }
+    fputc(' ', stderr);
+    sim_shell_quote(stderr, options->input_file);
+    if (options->run_arg_count > 0) {
+        fputs(" --", stderr);
+        for (int i = 0; i < options->run_arg_count; i++) {
+            fputc(' ', stderr);
+            sim_shell_quote(stderr, options->run_args[i]);
+        }
+    }
+    fputc('\n', stderr);
 }
 
 // `goo run --sim`: run the linked binary once with the seed in the CHILD's
@@ -2107,7 +2144,7 @@ static int run_sim_program(const CompilerOptions* options) {
     free(name);
 
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0) {
+    if (sim_wait_child(pid, &status) < 0) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "waitpid failed for %s: %s",
                   options->output_file, strerror(errno));
         return 127;
@@ -2116,10 +2153,7 @@ static int run_sim_program(const CompilerOptions* options) {
              : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 127;
     if (code != 0) {
         char name_buf[32];
-        fprintf(stderr,
-                "goo: sim: seed %llu ended %s; replay: goo run --sim --seed=%llu --sim-workers=%d %s\n",
-                (unsigned long long)options->sim_seed, sim_verdict_name(code, name_buf, sizeof(name_buf)),
-                (unsigned long long)options->sim_seed, options->sim_workers, options->input_file);
+        print_sim_replay_line(options, sim_verdict_name(code, name_buf, sizeof(name_buf)));
     }
     return code;
 }

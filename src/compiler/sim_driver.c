@@ -96,6 +96,45 @@ char* sim_argv0(const char* input, bool is_dir) {
     return name;
 }
 
+// ---- shell words and waiting ---------------------------------------------
+
+static bool shell_byte_is_safe(unsigned char c) {
+    return ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) ||
+           (c == '_') || (c == '.') || (c == '/') || (c == '-') || (c == '=') || (c == ',') ||
+           (c == ':') || (c == '+') || (c == '@') || (c == '%');
+}
+
+void sim_shell_quote(FILE* out, const char* text) {
+    GOO_ASSERT(out != NULL);
+    GOO_ASSERT(text != NULL);
+    bool bare = (text[0] != '\0');
+    for (const char* p = text; bare && (*p != '\0'); p++) {
+        bare = shell_byte_is_safe((unsigned char)*p);
+    }
+    if (bare) {
+        fputs(text, out);
+        return;
+    }
+    fputc('\'', out);
+    for (const char* p = text; *p != '\0'; p++) {
+        if (*p == '\'') {
+            fputs("'\\''", out);
+        } else {
+            fputc(*p, out);
+        }
+    }
+    fputc('\'', out);
+}
+
+pid_t sim_wait_child(pid_t pid, int* status) {
+    GOO_ASSERT(status != NULL);
+    pid_t got;
+    do {
+        got = waitpid(pid, status, 0);
+    } while ((got < 0) && (errno == EINTR));
+    return got;
+}
+
 // ---- one run -------------------------------------------------------------
 
 typedef struct {
@@ -134,7 +173,7 @@ static RunResult run_one(const char* binary, char* argv0, uint64_t seed,
         _exit(127);
     }
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0) {
+    if (sim_wait_child(pid, &status) < 0) {
         run_failure("waitpid failed for", binary);
         res.failed = true;
         return res;
@@ -375,8 +414,10 @@ int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt) {
                 any_mismatch = true;
             }
             printf("sim: seed %llu %s\n", (unsigned long long)seed, verdict);
-            printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s\n",
-                   (unsigned long long)seed, opt->workers, opt->replay_hint_dir);
+            printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d ",
+                   (unsigned long long)seed, opt->workers);
+            sim_shell_quote(stdout, opt->replay_hint_dir);
+            printf("\n");
         }
         if (!tally_add(&tally, verdict)) { result = EXIT_DRIVER_FAILURE; break; }
     }

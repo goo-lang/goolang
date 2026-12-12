@@ -7,6 +7,8 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <sys/types.h>
 #include <stdint.h>
 
 typedef struct {
@@ -24,6 +26,17 @@ const char* sim_verdict_name(int code, char* buf, size_t buf_size);
 
 // Set the simulator's variables in the CURRENT process, for a child before exec.
 void sim_child_env(uint64_t seed, const char* trace_dir, int workers);
+
+// Write `text` to `out` so that a POSIX shell reads it back as ONE word with
+// the same bytes: bare when every byte is safe, else in single quotes with each
+// embedded ' written as '\''. An empty text is ''. The replay lines of
+// `goo run --sim` and `goo test --sim` use it, so a pasted line runs the same
+// program (a path with a space, an argument with a quote).
+void sim_shell_quote(FILE* out, const char* text);
+
+// waitpid(pid, status, 0) that retries when a signal interrupts it (EINTR).
+// Returns the pid, or -1 with errno set for any other error.
+pid_t sim_wait_child(pid_t pid, int* status);
 
 // Make `dir` (one level). True when it exists afterwards. On false, `err` is
 // the message for a `goo: error:` line.
