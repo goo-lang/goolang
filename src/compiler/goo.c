@@ -99,6 +99,7 @@ typedef struct CompilerOptions {
     char* linker;         // --linker: overrides codegen's platform default
     char** link_flags;    // --link-flag: extra flags for that linker
     int link_flag_count;
+    char* target_cpu;     // --target-cpu: CPU for the backend; NULL is generic
     char** run_args;      // P5.3: program args after `--` (borrowed from main's argv)
     int run_arg_count;
     bool delete_output_after_run;  // P5.3: `goo run` temp binary cleanup
@@ -184,6 +185,7 @@ int main(int argc, char* argv[]) {
         free(options->link_libs);
     }
     free(options->linker);
+    free(options->target_cpu);
     if (options->link_flags) {
         for (int i = 0; i < options->link_flag_count; i++) {
             free(options->link_flags[i]);
@@ -218,6 +220,8 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  -l, --link <lib>         Link with library\n", out);
     fputs("  --linker <prog>          Program that links the executable (default: gcc)\n", out);
     fputs("  --link-flag <flag>       Extra flag for that linker (repeatable)\n", out);
+    fputs("  --target-cpu <cpu>       CPU to generate code for: an LLVM name such as haswell,\n"
+          "                           or native for this machine (default: generic x86-64)\n", out);
     fputs("  --emit-llvm              Emit LLVM IR instead of executable\n", out);
     fputs("  --emit-qir               Emit QIR 1.0 Adaptive Profile LLVM IR\n", out);
     fputs("  --emit-qasm3             Emit OpenQASM 3.0 circuit\n", out);
@@ -299,6 +303,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         {"link", required_argument, 0, 'l'},
         {"linker", required_argument, 0, 0},
         {"link-flag", required_argument, 0, 0},
+        {"target-cpu", required_argument, 0, 0},
         {"emit-llvm", no_argument, 0, 0},
         {"emit-qir", no_argument, 0, 0},
         {"emit-qasm3", no_argument, 0, 0},
@@ -378,6 +383,17 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
                     size_t flag_slots = (size_t)options->link_flag_count + 1U;
                     options->link_flags = xrealloc(options->link_flags, flag_slots * sizeof(char*));
                     options->link_flags[options->link_flag_count++] = xstrdup(arg);
+                } else if (strcmp(long_name, "target-cpu") == 0) {
+                    // An empty value would quietly mean the generic CPU, so a
+                    // script whose variable came out empty would get a
+                    // baseline build it never asked for.
+                    if (arg[0] == '\0') {
+                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target-cpu needs a value");
+                        free(options);
+                        return NULL;
+                    }
+                    free(options->target_cpu);   // a repeated --target-cpu: last wins
+                    options->target_cpu = xstrdup(arg);
                 } else if (strcmp(long_name, "version") == 0) {
                     print_version();
                     free(options);
@@ -1579,6 +1595,13 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     codegen->linker = options->linker;
     codegen->link_flags = options->link_flags;
     codegen->link_flag_count = (size_t)options->link_flag_count;
+    if ((options->target_cpu != NULL) &&
+        !codegen_set_target_cpu(codegen, options->target_cpu)) {
+        codegen_free(codegen);
+        type_checker_free(type_checker);
+        ENTRY_CLEANUP();
+        return false;
+    }
 
     // stdlib Phase 0 (Task 4): if main imports non-shim packages, resolve+parse
     // them (topological, leaves-first) and compile each INTO THIS module before

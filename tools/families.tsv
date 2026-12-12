@@ -278,6 +278,8 @@ superset-probe	whole-corpus run	//tests/probes:superset_probe	tools/teeth/whole-
 superset-selftest	self-test	//tests/probes:superset_selftest	tools/teeth/self-test/superset-selftest.patch
 switch-probe	fixture probe (golden)	//tests/probes:switch_probe	tools/teeth/fixture-probe-golden/switch-probe.patch
 symlink-escape-lint	analyser/lint	-	-
+target-cpu-probe	script probe	//tests/probes:target_cpu_probe	tools/teeth/script-probe/target-cpu-probe.patch
+target-cpu-selftest	self-test	//tests/probes:target_cpu_selftest	tools/teeth/self-test/target-cpu-selftest.patch
 targets-current-probe	meta-gate	//tests/probes:targets_current_probe	tools/teeth/meta-gate/targets-current-probe.patch
 targets-current-selftest	self-test	//tests/probes:targets_current_selftest	tools/teeth/self-test/targets-current-selftest.patch
 test-golden	whole-corpus run	//examples:test_golden	tools/teeth/whole-corpus-run/test-golden.patch

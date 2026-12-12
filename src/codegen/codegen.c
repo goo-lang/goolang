@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 #include <errno.h>
 
 // P4.3 (packages-B): the single source of truth for the `goo_pkg__<pkg>__
@@ -319,6 +320,168 @@ int codegen_set_target(CodeGenerator* codegen __attribute__((unused)), const cha
 #else
     return 0;
 #endif
+}
+
+#if LLVM_AVAILABLE
+// Did the last POSIX call (read, waitpid) fail only because a signal
+// interrupted it? cppcheck's Rule 22.10 check accepts an errno test only after
+// an ISO C errno-setting function, so each EINTR test in this file is one
+// finding; the retry loops share this one.
+static bool interrupted_by_signal(void) {
+    return errno == EINTR;
+}
+
+// Child half of target_cpu_usable: compile an empty function for the CPU.
+// LLVM rejects a CPU in two ways a caller cannot catch: an unknown name prints
+// "not a recognized processor" and carries on with a generic subtarget, and a
+// CPU that cannot run the triple (i386 on x86_64) ends in report_fatal_error,
+// which exits the process. So the trial runs here, in a child, and its exit
+// status and stderr are the verdict. Never returns.
+static void target_cpu_trial(const char* triple, const char* cpu, const char* features) {
+    int status = 2;
+    LLVMTargetRef target = NULL;
+    char* err = NULL;
+    // The driver checks the CPU before codegen_initialize_target registers
+    // the targets; registering twice is harmless, and this is the child's copy.
+    (void)LLVMInitializeNativeTarget();
+    (void)LLVMInitializeNativeAsmPrinter();
+    if (LLVMGetTargetFromTriple(triple, &target, &err) == 0) {
+        LLVMTargetMachineRef tm = LLVMCreateTargetMachine(
+            target, triple, cpu, features,
+            LLVMCodeGenLevelNone, LLVMRelocDefault, LLVMCodeModelDefault);
+        LLVMContextRef ctx = LLVMContextCreate();
+        LLVMModuleRef mod = LLVMModuleCreateWithNameInContext("target_cpu_trial", ctx);
+        LLVMSetTarget(mod, triple);
+        LLVMTypeRef fn_type = LLVMFunctionType(LLVMVoidTypeInContext(ctx), NULL, 0, 0);
+        LLVMValueRef fn = LLVMAddFunction(mod, "trial", fn_type);
+        LLVMBuilderRef b = LLVMCreateBuilderInContext(ctx);
+        LLVMPositionBuilderAtEnd(b, LLVMAppendBasicBlockInContext(ctx, fn, "entry"));
+        (void)LLVMBuildRetVoid(b);
+        LLVMMemoryBufferRef obj = NULL;
+        if ((tm != NULL) &&
+            (LLVMTargetMachineEmitToMemoryBuffer(tm, mod, LLVMObjectFile, &err, &obj) == 0)) {
+            status = 0;
+        }
+    }
+    if (err != NULL) {
+        (void)fprintf(stderr, "%s\n", err);
+    }
+    (void)fflush(stderr);
+    _exit(status);
+}
+
+// Is cpu one LLVM can generate code for on the target triple? 1 if so;
+// otherwise 0 with ONE diagnostic that quotes LLVM's first complaint.
+static int target_cpu_usable(CodeGenerator* codegen, const char* cpu, const char* features) {
+    // The triple every emit path uses: the configured one, else LLVM's default.
+    char* default_triple = (codegen->target_triple == NULL) ? LLVMGetDefaultTargetTriple() : NULL;
+    const char* triple = (default_triple != NULL) ? default_triple : codegen->target_triple;
+    GOO_ASSERT((triple != NULL) && (triple[0] != '\0'));
+    int usable = 0;
+    const char* sys_error = NULL;   // set when the check itself could not run
+    char first[256] = {0};          // the first line LLVM wrote, NUL-terminated
+    int fds[2] = {-1, -1};
+    pid_t pid = -1;
+    if (pipe(fds) != 0) {
+        sys_error = strerror(errno);
+    } else {
+        // LLVM's fatal path in the child can end in exit(), which flushes
+        // inherited stdio buffers: empty them first so nothing prints twice.
+        (void)fflush(stdout);
+        (void)fflush(stderr);
+        pid = fork();
+        if (pid < 0) {
+            sys_error = strerror(errno);
+            (void)close(fds[0]);
+            (void)close(fds[1]);
+        }
+    }
+    if (pid == 0) {
+        // A refused CPU may end in abort(); it must not leave a core file.
+        const struct rlimit no_core = {0, 0};
+        (void)setrlimit(RLIMIT_CORE, &no_core);
+        (void)close(fds[0]);
+        (void)dup2(fds[1], STDERR_FILENO);
+        target_cpu_trial(triple, cpu, features);
+    }
+    if (pid > 0) {
+        (void)close(fds[1]);
+        // Keep the first 255 bytes; drain the rest so the child never blocks.
+        char chunk[512];
+        size_t used = 0;
+        ssize_t n = read(fds[0], chunk, sizeof chunk);
+        while ((n > 0) || ((n < 0) && interrupted_by_signal())) {
+            for (ssize_t k = 0; (k < n) && (used < (sizeof first - 1U)); k++) {
+                first[used] = chunk[k];
+                used++;
+            }
+            n = read(fds[0], chunk, sizeof chunk);
+        }
+        (void)close(fds[0]);
+        int status = 0;
+        pid_t waited = waitpid(pid, &status, 0);
+        while ((waited < 0) && interrupted_by_signal()) {
+            waited = waitpid(pid, &status, 0);
+        }
+        char* nl = strchr(first, '\n');
+        if (nl != NULL) {
+            *nl = '\0';
+        }
+        // A clean exit is not enough: an unknown name only WARNS and builds
+        // for the generic CPU, which is exactly the silent fallback refused
+        // here. A failed waitpid is no verdict at all, so it refuses too.
+        usable = ((waited == pid) && WIFEXITED(status) &&
+                  (WEXITSTATUS(status) == 0) && (used == 0U)) ? 1 : 0;
+    }
+    LLVMDisposeMessage(default_triple);
+    if (sys_error != NULL) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                      "--target-cpu=%s: cannot check the CPU: %s", cpu, sys_error);
+    } else if (usable == 0) {
+        const char* why = (first[0] != '\0') ? first : "LLVM cannot generate code for it";
+        // LLVM's fatal errors begin "LLVM ERROR: "; the flag is the context.
+        if (strncmp(why, "LLVM ERROR: ", 12) == 0) {
+            why += 12;
+        }
+        // goo refuses the CPU, so LLVM's "(ignoring processor)" is not true here.
+        char* ignoring = strstr(first, " (ignoring processor)");
+        if (ignoring != NULL) {
+            *ignoring = '\0';
+        }
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "--target-cpu=%s: %s", cpu, why);
+    } else {
+        // usable: nothing to report
+    }
+    return usable;
+}
+#endif
+
+int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu) {
+    GOO_ASSERT((codegen != NULL) && (cpu != NULL));
+    int ok = 0;
+#if LLVM_AVAILABLE
+    if (strcmp(cpu, "native") != 0) {
+        ok = target_cpu_usable(codegen, cpu, "");
+        if (ok != 0) {
+            ok = codegen_set_target(codegen, NULL, cpu, NULL);
+        }
+    } else {
+        char* host_cpu = LLVMGetHostCPUName();
+        char* host_features = LLVMGetHostCPUFeatures();
+        if ((host_cpu == NULL) || (host_cpu[0] == '\0')) {
+            codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                          "--target-cpu=native: LLVM cannot name this machine's CPU");
+        } else {
+            ok = codegen_set_target(codegen, NULL, host_cpu, host_features);
+        }
+        LLVMDisposeMessage(host_cpu);
+        LLVMDisposeMessage(host_features);
+    }
+#else
+    codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                  "--target-cpu needs LLVM support");
+#endif
+    return ok;
 }
 
 int codegen_initialize_target(CodeGenerator* codegen) {
@@ -2003,10 +2166,11 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     size_t max_argv = fixed_slots + (size_t)codegen->link_lib_count
                     + (size_t)codegen->link_flag_count + 1U;
     char** argv = malloc(max_argv * sizeof(char*));
-    char** lib_flags = codegen->link_lib_count
-        ? calloc((size_t)codegen->link_lib_count, sizeof(char*))
-        : NULL;
-    if (!argv || (codegen->link_lib_count && !lib_flags)) {
+    // One spare slot, so lib_flags is never NULL after this check, even with
+    // no -l flag: the cleanup loops index it, and gcc -fanalyzer cannot tie a
+    // NULL lib_flags to a zero link_lib_count read through codegen.
+    char** lib_flags = calloc((size_t)codegen->link_lib_count + 1U, sizeof(char*));
+    if (!argv || !lib_flags) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
         free(argv);
         free(lib_flags);
@@ -2103,7 +2267,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     // misread as a failed link.
     do {
         waited = waitpid(link_pid, &link_status, 0);
-    } while (waited < 0 && errno == EINTR);
+    } while ((waited < 0) && interrupted_by_signal());
     if (waited < 0) {
         link_failed = 1;
     } else {
