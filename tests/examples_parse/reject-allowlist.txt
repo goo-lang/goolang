@@ -1,0 +1,4 @@
+# Top-level examples/*.goo files that MUST NOT parse, one per line:
+# <file name><TAB><reason>. examples_parse_probe fails on an entry that
+# parses or no longer exists, so this list cannot rot.
+multivar_reject.goo	parse-reject fixture of multivar_reject_probe: `var a, b int = 1` must be a syntax error

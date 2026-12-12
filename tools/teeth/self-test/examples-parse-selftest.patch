@@ -1,0 +1,16 @@
+diff --git a/scripts/examples_parse_probe.sh b/scripts/examples_parse_probe.sh
+index b0e36a8d..254f434c 100755
+--- a/scripts/examples_parse_probe.sh
++++ b/scripts/examples_parse_probe.sh
+@@ -75,10 +75,7 @@ for f in "$EXAMPLES"/*.goo; do
+     total=$((total + 1))
+     name="$(basename "$f")"
+     if "$COMPILER" --emit-ast-json "$f" > /dev/null 2> "$W/err"; then
+-        if [ -n "${allowed[$name]:-}" ]; then
+-            echo "  stale allowlist entry: $name parses now; remove it from $(basename "$ALLOW")"
+-            bad=$((bad + 1))
+-        fi
++        :
+     elif [ -z "${allowed[$name]:-}" ]; then
+         echo "  does not parse: $name: $(head -1 "$W/err")"
+         bad=$((bad + 1))

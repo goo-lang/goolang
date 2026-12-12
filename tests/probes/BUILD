@@ -107,6 +107,23 @@ goo_script_probe(
     env = _TARGET_CPU_ENV,
 )
 
+# Every top-level examples/*.goo parses, except the deliberate rejects listed
+# with a reason in tests/examples_parse/reject-allowlist.txt. 22 sketches that
+# did not parse sat in examples/ unread by any gate until 2026-12-12.
+goo_script_probe(
+    name = "examples_parse_probe",
+    script = "//:scripts/examples_parse_probe.sh",
+    data = ["//tests/examples_parse:reject-allowlist.txt"],
+)
+
+goo_script_probe(
+    name = "examples_parse_selftest",
+    size = "small",
+    script = "//:scripts/examples_parse_probe.sh",
+    args = ["--self-test"],
+    data = ["//tests/examples_parse:reject-allowlist.txt"],
+)
+
 # Task 8 batch 5: eight generated-source gates whose recipes are whole shell
 # scripts (Makefile recipes deleted in the C2 commit). Each script holds every
 # assertion of its recipe, and writes only under TEST_TMPDIR.

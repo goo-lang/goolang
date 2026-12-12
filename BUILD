@@ -235,6 +235,8 @@ test_suite(
         "//tests/probes:erru_error_probe",
         "//tests/probes:escape_probe",
         "//tests/probes:escape_range_probe",
+        "//tests/probes:examples_parse_probe",
+        "//tests/probes:examples_parse_selftest",
         "//tests/probes:exit_code_probe",
         "//tests/probes:false_deadlock_selftest",
         "//tests/probes:file_io_probe",
