@@ -345,20 +345,16 @@ static Type* shim_ret_type(TypeChecker* checker, ShimRetKind kind) {
             Type* err_t = type_checker_get_builtin(checker, TYPE_STRING);
             return type_error_union(int_t, err_t);
         }
-        case SHIM_RET_STRING_RESULT: {
-            // os.ReadLine (P4.8) -> !string: success=string, error=string.
-            // os.ReadFile used this tag too until it returned []byte as Go's
-            // does (SHIM_RET_BYTES_RESULT).
-            Type* str_t = type_checker_get_builtin(checker, TYPE_STRING);
-            Type* err_t = type_checker_get_builtin(checker, TYPE_STRING);
-            return type_error_union(str_t, err_t);
-        }
+        case SHIM_RET_STRING_RESULT:
         case SHIM_RET_BYTES_RESULT: {
-            // os.ReadFile -> ![]byte: success=[]byte, as Go's ReadFile returns,
-            // so `data, err := os.ReadFile(p)` ports unchanged. error=string.
-            Type* bytes_t = type_slice(type_checker_get_builtin(checker, TYPE_UINT8));
+            // os.ReadLine (P4.8) -> !string, and os.ReadFile -> ![]byte as Go's
+            // ReadFile returns, so `data, err := os.ReadFile(p)` ports
+            // unchanged. Both carry a string error. One case, one return.
             Type* err_t = type_checker_get_builtin(checker, TYPE_STRING);
-            return type_error_union(bytes_t, err_t);
+            Type* val_t = (kind == SHIM_RET_BYTES_RESULT)
+                ? type_slice(type_checker_get_builtin(checker, TYPE_UINT8))
+                : type_checker_get_builtin(checker, TYPE_STRING);
+            return type_error_union(val_t, err_t);
         }
         case SHIM_RET_F64_RESULT: {
             // far.RecvF64 (M2-B1) -> !float64: success=float64, error=string
