@@ -91,7 +91,7 @@ ValueInfo* codegen_generate_channel_send(CodeGenerator* codegen, TypeChecker* ch
         LLVMValueRef send_value = codegen_coerce_to_type(codegen, value_val->llvm_value,
                                                           use_sext, elem_llvm_s);
 
-        LLVMValueRef temp_alloca = LLVMBuildAlloca(codegen->builder, elem_llvm_s, "temp_send_value");
+        LLVMValueRef temp_alloca = codegen_create_entry_alloca(codegen, elem_llvm_s, "temp_send_value");
         LLVMBuildStore(codegen->builder, send_value, temp_alloca);
         value_ptr = temp_alloca;
     }
@@ -164,7 +164,7 @@ ValueInfo* codegen_generate_channel_recv(CodeGenerator* codegen, TypeChecker* ch
         : LLVMInt32TypeInContext(ctx);   // fallback
 
     // Allocate space for the received value
-    LLVMValueRef result_alloca = LLVMBuildAlloca(codegen->builder, element_type, "recv_result");
+    LLVMValueRef result_alloca = codegen_create_entry_alloca(codegen, element_type, "recv_result");
 
     // Cast result alloca to void*
     LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);

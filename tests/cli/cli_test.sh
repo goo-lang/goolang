@@ -497,6 +497,19 @@ echo deadlock-ok
 EOS
 check sim_deadlock_verdict 0 "deadlock-ok" empty bash "$WORK/sim_deadlock_verdict.sh"
 
+cat > "$WORK/sim_time_limit_busy_main.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf busy_tr
+'$COMPILER' run --sim --seed=1 --trace-dir=busy_tr '$SIMDIR/busy_main.goo' >/dev/null 2>busy_err.txt
+rc=\$?
+[ \$rc -eq 13 ] || { echo "rc=\$rc"; cat busy_err.txt; exit 91; }
+! grep -q 'ASSERT FAILED' busy_err.txt || { cat busy_err.txt; exit 92; }
+head -1 busy_tr/1.trace | grep -q 'verdict=time-limit' || exit 93
+echo busy-ok
+EOS
+check sim_time_limit_busy_main 0 "busy-ok" empty bash "$WORK/sim_time_limit_busy_main.sh"
+
 # goo test --sim --seeds N: one process per seed, a replay of each failure.
 cat > "$WORK/sim_test_all_pass.sh" <<EOS
 set -u
