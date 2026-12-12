@@ -2,6 +2,9 @@ package main
 
 import "fmt"
 
+// Code is a NAMED unsigned type, so its kind is still TYPE_UINT16.
+type Code uint16
+
 // %d formats every unsigned integer type, the way Go does. Before the fix the
 // format check accepted only the signed kinds and refused uint8 through uint64
 // ("%d requires an integer argument"), and a signed printer would show the
@@ -16,6 +19,8 @@ func main() {
 	fmt.Printf("%d %d %d\n", a, b, c)
 	fmt.Printf("%d %d %d\n", d, e, f)
 	fmt.Printf("mixed %d and %d\n", int64(-5), d)
+	var g Code = 404
+	fmt.Printf("code %d\n", g)
 	s := fmt.Sprintf("%d/%d", c, d)
 	fmt.Println(s, len(s))
 }

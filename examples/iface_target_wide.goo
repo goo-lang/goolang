@@ -1,0 +1,26 @@
+package main
+
+import "fmt"
+import "./ifacewide"
+
+// Interface-target assertions in main and inside a package, where the
+// program-wide candidate list also holds structs that are never boxed:
+// ifacewide.Wide (map, chan, func, interface and nested-struct fields) and the
+// unexported hidden. The build must not fail on them, and the answers must be
+// Go's: the expected output is what Go prints for the same two files.
+type K interface{ M() int }
+
+type Local struct{}
+
+func (l *Local) M() int { return 9 }
+
+func main() {
+	var x ifacewide.I = ifacewide.NewPlain(4)
+	k, ok := x.(K)
+	fmt.Println(ok, k.M(), ifacewide.Check(x))
+	var y ifacewide.I = &Local{}
+	switch y.(type) {
+	case K:
+		fmt.Println("K")
+	}
+}

@@ -1,0 +1,40 @@
+// Package ifacewide: implementers of I that nothing ever boxes, one of them
+// unexported and full of awkward field kinds. Since the interface-target
+// candidate list holds every struct of the program, each assertion below
+// considers these too; they must neither break the build nor match.
+// examples/iface_target_wide.goo imports it.
+package ifacewide
+
+type I interface{ M() int }
+
+type Inner struct{ s string }
+
+// Never boxed anywhere, and full of awkward field kinds.
+type Wide struct {
+	m  map[string]int
+	ch chan int
+	f  func(int) int
+	i  I
+	in Inner
+	p  *Inner
+	xs []I
+}
+
+func (w *Wide) M() int { return len(w.m) }
+
+type hidden struct{ n int }
+
+func (h *hidden) M() int { return h.n }
+
+type Plain struct{ n int }
+
+func (p *Plain) M() int { return p.n }
+
+func NewPlain(n int) I { return &Plain{n: n} }
+
+type J interface{ M() int }
+
+func Check(x I) bool {
+	_, ok := x.(J)
+	return ok
+}
