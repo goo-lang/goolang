@@ -1,0 +1,61 @@
+// T4 gate: does `data, err := os.ReadFile(p)` release what it holds?
+//
+// Before this probe every call leaked, measured with valgrind on a loop of
+// reads: the file's buffer on success, and on a missing file both the boxed
+// error and the message string it was boxed from. Three blocks for every pair
+// of calls, on the Go idiom every file-reading program uses.
+//
+// The path is a literal under /tmp, not os.Getenv("TEST_TMPDIR"): Getenv's
+// result has no release site, so it would leak one block in the released
+// build and this probe asserts 0 bytes. Bazel's sandbox gives the test its
+// own /tmp.
+//
+// THE ESCAPE CASE: keep() returns its buffer, and main reads it after the
+// loop. A release of an escaping ReadFile result shows up as an invalid read
+// there. Not a global: a global holds the payload pointer, 16 bytes into the
+// block, so valgrind reports the block "possibly lost" and fails the run.
+package main
+
+import "os"
+
+var sink int
+
+// data and err stay local: both must be released.
+func readLen(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return -1
+	}
+	return len(data) + int(data[0])
+}
+
+// The error path: data is the zero slice, err holds a boxed error.
+func missing(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 1
+	}
+	return len(data)
+}
+
+// data escapes through the return, so it must NOT be released here.
+func keep(path string) []byte {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+func main() {
+	path := "/tmp/goo_arc_release_readfile_probe.txt"
+	os.WriteFile(path, "a file that is read many times")
+	total := 0
+	for i := 0; i < 1000; i++ {
+		total = total + readLen(path)
+		total = total + missing("/tmp/goo_arc_release_readfile_probe_missing.txt")
+	}
+	held := keep(path)
+	sink = total
+	println(total, len(held), held[0], held[len(held)-1])
+}

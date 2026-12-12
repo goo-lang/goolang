@@ -18,8 +18,8 @@
 // downstream can tell a wrong 1 from a right one.
 //
 // THE ROWS ARE REAL. Every expectation below was read off the table, not
-// remembered: fmt.Println at shim_signatures.c:89, os.ReadFile at :125,
-// strings.Contains at :172, strings.Split at :176.
+// remembered: fmt.Println at shim_signatures.c:89, os.Getenv at :123,
+// os.ReadFile at :138, strings.Contains at :172, strings.Split at :176.
 //
 // PROVEN ABLE TO FAIL, by mutating the table rather than the accessors:
 //   strings.Split non_retaining 1 -> 0   reddens row 4 alone
@@ -83,8 +83,10 @@ static TestRow rows[] = {
       Q_NON_RETAINING, "strings", "Split", 1 },
     { 5, "strings.Contains is audited non-retaining",
       Q_NON_RETAINING, "strings", "Contains", 1 },
-    { 6, "os.ReadFile is NOT marked non-retaining -- an unaudited row is 0",
-      Q_NON_RETAINING, "os", "ReadFile", 0 },
+    { 6, "os.Getenv is NOT marked non-retaining -- an unaudited row is 0",
+      Q_NON_RETAINING, "os", "Getenv", 0 },
+    { 12, "os.ReadFile is audited non-retaining -- goo_os_read_file keeps no path pointer",
+      Q_NON_RETAINING, "os", "ReadFile", 1 },
     { 7, "an unknown pair gets the conservative 0, not a table miss",
       Q_NON_RETAINING, "nosuchpackage", "Whatever", 0 },
 

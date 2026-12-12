@@ -2255,6 +2255,56 @@ int codegen_program_needs_global_init(ASTNode* decls) {
 #endif
 }
 
+#if LLVM_AVAILABLE
+// Is `value` a call whose !T error arm is a fresh message that nothing else
+// holds? The destructure below boxes that arm with goo_error_from_string,
+// which COPIES it, so a fresh arm is garbage once boxed and an unfreed one
+// leaks on every failed call.
+//
+// Only os.ReadFile qualifies today. Each of goo_os_read_file's error paths
+// builds its message with goo_os_io_error, a goo_alloc block (src/runtime/
+// io.c). The other !T shims do not: ReadLine's EOF message is a static C
+// string with no ARC header. A user !T function may return a string it
+// shares, so a Goo callee never qualifies.
+//
+// The checks mirror the call's own lowering: the identifier must be the
+// IMPORT of "os" (a local named os does not count), and a source package's
+// goo_pkg__<pkg>__ReadFile, which codegen_generate_pkg_selector_call prefers
+// over the shim, must not exist.
+static bool error_arm_is_fresh_message(CodeGenerator* codegen, TypeChecker* checker,
+                                       const ASTNode* value) {
+    if (!value || value->type != AST_CALL_EXPR) {
+        return false;
+    }
+    const CallExprNode* call = (const CallExprNode*)value;
+    if (!call->function || call->function->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
+    const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
+    if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector ||
+        strcmp(sel->selector, "ReadFile") != 0) {
+        return false;
+    }
+
+    const char* ident = ((const IdentifierNode*)sel->expr)->name;
+    // The parser never builds a nameless identifier; the lookup and the
+    // symbol name below both read it.
+    GOO_ASSERT(ident != NULL);
+    const Variable* marker = type_checker_lookup_variable(checker, ident);
+    if (!marker || !marker->package || !marker->package->import_path ||
+        strcmp(marker->package->import_path, "os") != 0) {
+        return false;
+    }
+
+    char sym[256];
+    int n = snprintf(sym, sizeof sym, "goo_pkg__%s__ReadFile", ident);
+    if ((n < 0) || ((size_t)n >= sizeof sym)) {
+        return false;
+    }
+    return LLVMGetNamedFunction(codegen->module, sym) == NULL;
+}
+#endif
+
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, decl->pos, "LLVM support not available");
@@ -2453,6 +2503,21 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
             if (!from_str) { codegen_error(codegen, decl->pos, "goo_error_from_string not found in module"); value_info_free(rhs); return 0; }
             LLVMValueRef fargs[] = { arm };
             boxed = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(from_str), from_str, fargs, 1, "err.boxed");
+            // The error now holds a copy of the message. A NULL release plan is
+            // the GOO_ARC_RELEASE=0 kill switch, which emits no release at all.
+            if (codegen->release_plan && error_arm_is_fresh_message(codegen, checker, var_decl->values)) {
+                LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
+                LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
+                if (!rel_fn) {
+                    rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
+                }
+                GOO_ASSERT(rel_fn != NULL);  // the call below needs the callee
+                // Field 0 is the data pointer only of the {data, length} string
+                // shape that default_arm promised; anything else is a bug here.
+                GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
+                LLVMValueRef msg_data = LLVMBuildExtractValue(codegen->builder, arm, 0, "err.msg.data");
+                LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &msg_data, 1, "");
+            }
         } else {
             // Explicit non-string error arm: not goo_string, can't box a message in v1.
             // Keep a non-null marker so `err != nil` holds; .Error() yields "" (no message).

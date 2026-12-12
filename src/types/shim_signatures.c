@@ -115,10 +115,10 @@ static const ShimSignature SHIM_TABLE[] = {
     { "fmt", "Fprintf",  SHIM_RET_VOID,   NULL, 0, 1, 0, 0 },
     // os. Args is a value member (skip, per doc comment above).
     //
-    // NON-RETAINING: Exit only. It takes an int64 and does not return, so no
-    // pointer argument exists to retain. Every other os row stays 0: their
-    // runtime bodies were not audited for retention in this cut, and 0 is the
-    // safe answer.
+    // NON-RETAINING: Exit and ReadFile (audited below). Exit takes an int64
+    // and does not return, so no pointer argument exists to retain. Every
+    // other os row stays 0: their runtime bodies were not audited for
+    // retention, and 0 is the safe answer.
     { "os", "Exit",      SHIM_RET_VOID,  PARAMS_INT64,        NPARAMS(PARAMS_INT64), 0, 1, 0 },
     { "os", "Getenv",    SHIM_RET_STRING, PARAMS_STRING,      NPARAMS(PARAMS_STRING), 0, 0, 0 },
     { "os", "WriteFile", SHIM_RET_INT32, PARAMS_STRING_STRING, NPARAMS(PARAMS_STRING_STRING), 0, 0, 0 },
@@ -126,7 +126,16 @@ static const ShimSignature SHIM_TABLE[] = {
     { "os", "FileSize",  SHIM_RET_INT32, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
     // P4.8: os.ReadFile(string) ![]byte, os.ReadLine() !string — see the
     // ShimRetKind doc comment in shim_signatures.h.
-    { "os", "ReadFile",  SHIM_RET_BYTES_RESULT,  PARAMS_STRING, NPARAMS(PARAMS_STRING), 0, 0, 0 },
+    //
+    // NON-RETAINING: ReadFile, audited against goo_os_read_file (io.c). It
+    // reads the path (open, and snprintf into an error message) and keeps no
+    // pointer to it. Each result is fresh: the byte buffer is a goo_alloc
+    // block that only the result slice holds, and each error message comes
+    // from goo_os_io_error, also goo_alloc. Without this bit `data, err :=
+    // os.ReadFile(p)` read RELEASE_NO_NOT_OWNED and both leaked on every
+    // call (examples/arc_release_readfile_probe.goo). ReadLine stays 0: its
+    // EOF message is a static C string with no ARC header.
+    { "os", "ReadFile",  SHIM_RET_BYTES_RESULT,  PARAMS_STRING, NPARAMS(PARAMS_STRING), 0, 1, 0 },
     { "os", "ReadLine",  SHIM_RET_STRING_RESULT, NULL,          0, 0, 0, 0 },
     // math. Pi is a value member (skip, per doc comment above).
     //
