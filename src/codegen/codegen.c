@@ -372,7 +372,6 @@ static int target_cpu_usable(CodeGenerator* codegen, const char* cpu, const char
     int usable = 0;
     const char* sys_error = NULL;   // set when the check itself could not run
     char first[256] = {0};          // the first line LLVM wrote, NUL-terminated
-    size_t used = 0;
     int fds[2] = {-1, -1};
     pid_t pid = -1;
     if (pipe(fds) != 0) {
@@ -401,6 +400,7 @@ static int target_cpu_usable(CodeGenerator* codegen, const char* cpu, const char
         (void)close(fds[1]);
         // Keep the first 255 bytes; drain the rest so the child never blocks.
         char chunk[512];
+        size_t used = 0;
         ssize_t n = read(fds[0], chunk, sizeof chunk);
         while ((n > 0) || ((n < 0) && (errno == EINTR))) {
             for (ssize_t k = 0; (k < n) && (used < (sizeof first - 1U)); k++) {
@@ -422,8 +422,8 @@ static int target_cpu_usable(CodeGenerator* codegen, const char* cpu, const char
         // A clean exit is not enough: an unknown name only WARNS and builds
         // for the generic CPU, which is exactly the silent fallback refused
         // here. A failed waitpid is no verdict at all, so it refuses too.
-        usable = (waited == pid) && WIFEXITED(status) &&
-                 (WEXITSTATUS(status) == 0) && (used == 0U);
+        usable = ((waited == pid) && WIFEXITED(status) &&
+                  (WEXITSTATUS(status) == 0) && (used == 0U)) ? 1 : 0;
     }
     LLVMDisposeMessage(default_triple);
     if (sys_error != NULL) {
@@ -453,8 +453,10 @@ int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu) {
     int ok = 0;
 #if LLVM_AVAILABLE
     if (strcmp(cpu, "native") != 0) {
-        ok = target_cpu_usable(codegen, cpu, "") &&
-             codegen_set_target(codegen, NULL, cpu, NULL);
+        ok = target_cpu_usable(codegen, cpu, "");
+        if (ok != 0) {
+            ok = codegen_set_target(codegen, NULL, cpu, NULL);
+        }
     } else {
         char* host_cpu = LLVMGetHostCPUName();
         char* host_features = LLVMGetHostCPUFeatures();
