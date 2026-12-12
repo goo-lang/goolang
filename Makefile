@@ -1701,12 +1701,17 @@ warning-count-probe: $(NNG_LIB)
 # far_transport.o is left out because it needs NNG and no program under
 # test calls it; the link of every program below proves nothing needs it.
 SIM_OBJS = $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_main.o
-SIM_RUNTIME_OBJS = $(filter-out $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/far_transport.o,$(RUNTIME_OBJS)) $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o
+# qir_sim.o is the GOO_SIM_BUILD variant, so measurement draws use the seam's seeded stream.
+SIM_RUNTIME_OBJS = $(filter-out $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/far_transport.o $(BUILDDIR)/runtime/qir_sim.o,$(RUNTIME_OBJS)) $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/qir_sim.o
 SIM_RUNTIME_LIB = $(BUILDDIR)/libgoo_runtime_sim.a
 $(BUILDDIR)/sim/%.o: src/runtime/sim/%.c | $(BUILDDIR)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(DEPFLAGS) -Isrc/runtime/sim -c $< -o $@
+$(BUILDDIR)/sim/qir_sim.o: src/runtime/qir_sim.c | $(BUILDDIR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(DEPFLAGS) -DGOO_SIM_BUILD -c $< -o $@
 -include $(SIM_OBJS:.o=.d)
+-include $(BUILDDIR)/sim/qir_sim.d
 $(SIM_RUNTIME_LIB): $(SIM_RUNTIME_OBJS) | $(BUILDDIR)
 	rm -f $@ && ar -Drcs $@ $^
 .PHONY: sim-runtime-lib

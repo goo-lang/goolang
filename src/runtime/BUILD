@@ -179,6 +179,21 @@ goo_cc_library(
     visibility = ["//tests/unit/runtime:__pkg__"],
 )
 
+# The same file for the simulator's archive: its measurement draws go through
+# goo_os_random_u64() (GOO_SIM_BUILD), so the run's seed fixes them. Only
+# :goo_runtime_sim_archive names it, in place of :qir_sim.
+goo_cc_library(
+    name = "qir_sim_sim",
+    srcs = ["qir_sim.c"],
+    local_defines = ["GOO_SIM_BUILD"],
+    copts = NO_SANITIZE_COPTS,
+    deps = [
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+    linkopts = ["-lm"],
+)
+
 # far_transport.c is the one runtime file that needs NNG. It stays out of
 # RUNTIME_UNITS (and so out of :runtime) because RUNTIME_SRCS excludes it and
 # //tests/unit/runtime:obj_header_test must not need NNG. The archive genrule
@@ -304,7 +319,8 @@ root=$$PWD
 # Members keep the order of srcs, and -D zeroes uid, gid and mtime, as above.
 genrule(
     name = "goo_runtime_sim_archive",
-    srcs = RUNTIME_UNITS + [
+    srcs = [u for u in RUNTIME_UNITS if u != ":qir_sim"] + [
+        ":qir_sim_sim",
         ":io",
         "//src/runtime/sim:sim_sched",
         "//src/runtime/sim:sim_os",

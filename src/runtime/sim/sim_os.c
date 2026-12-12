@@ -117,6 +117,34 @@ void sim_os_set_faults(bool spurious_wake, bool thread_create_eagain) {
     g_faults_set = true;
 }
 
+/* ---- the fixed worker count, the seeded stream and the trace note ---- */
+
+static int g_workers = SIM_WORKERS_DEFAULT;
+
+/* Once per process, before the first seam call, like the faults: the worker
+ * count is part of the experiment the seed names. */
+void sim_os_set_workers(int workers) {
+    GOO_ASSERT(workers >= SIM_WORKERS_MIN && workers <= SIM_WORKERS_MAX);
+    GOO_ASSERT(g_handles[0].func == nullptr);  /* no thread made through the seam yet */
+    g_workers = workers;
+}
+
+/* Never GOMAXPROCS or the CPU count: a seed must mean the same run on every
+ * machine. */
+int goo_os_fixed_worker_count(void) {
+    GOO_ASSERT(g_workers >= SIM_WORKERS_MIN && g_workers <= SIM_WORKERS_MAX);
+    return g_workers;
+}
+
+/* A draw of the scheduler's own stream. It does not yield: it orders nothing. */
+uint64_t goo_os_random_u64(void) {
+    return sim_random_u64();
+}
+
+void goo_os_trace_note(const char* what, uint64_t a, uint64_t b) {
+    sim_trace_note(what, a, b);
+}
+
 /* sim_current() asserts that the caller is a coroutine, not the real thread. */
 static uint32_t self_id(void) {
     const sim_thread_t* self = sim_current();

@@ -27,6 +27,10 @@
  * The next free past it is the verdict limit-freed-mutexes. */
 #define SIM_QUARANTINE_MAX 16384u
 #define SIM_TRACE_ENTRIES  65536u
+/* The simulated worker count: GOO_SIM_WORKERS, within these bounds. */
+#define SIM_WORKERS_DEFAULT 8
+#define SIM_WORKERS_MIN     1
+#define SIM_WORKERS_MAX     16
 
 /* Seeded preemption (spec section 6, "Seeded preemption"): at each
  * scheduling decision the seed deschedules the picked coroutine with
@@ -85,6 +89,15 @@ uint32_t  sim_wake_all(const void* on, enum sim_state why);
 void      sim_sleep_until(uint64_t wake_at_ns);
 uint64_t  sim_now_ns(void);
 uint32_t  sim_random_below(uint32_t n);          /* seeded; n > 0 */
+/* The same xorshift64* stream as sim_random_below: one draw is one step in
+ * the scheduling sequence, so a seed fixes the program's randomness too. */
+uint64_t  sim_random_u64(void);
+/* One trace record (name, a, b). It takes no step and moves no thread. The
+ * ring keeps the last SIM_TRACE_ENTRIES records. */
+void      sim_trace_note(const char* what, uint64_t a, uint64_t b);
+/* FNV-1a 64 over the bytes of EVERY record at the moment it is recorded, so
+ * it covers records that the ring later drops. The header prints it. */
+uint64_t  sim_trace_hash(void);
 /* Flushes stdio, writes the trace, then _exit: a verdict never runs the
  * atexit handlers, but the program's output survives it. */
 [[noreturn]] void sim_exit_with(enum sim_verdict verdict, const char* detail);
@@ -99,4 +112,8 @@ void      sim_run_until_done(void);              /* Task 5's main loop: returns 
 /* src/runtime/sim/sim_os.c, the seam over this scheduler. Faults are off until
  * this call turns one on; sim_main.c reads them from the environment. */
 void      sim_os_set_faults(bool spurious_wake, bool thread_create_eagain);
+/* The simulated scheduler's worker count, 1..16, default 8 (it does not read
+ * GOMAXPROCS, so a seed means the same on every machine). sim_main.c sets it
+ * from GOO_SIM_WORKERS before the first seam call. */
+void      sim_os_set_workers(int workers);
 #endif

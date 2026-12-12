@@ -40,6 +40,7 @@
 // scripts/goo_test_probe.sh covers the general case by normalizing durations.
 
 #include "runtime.h"
+#include "goo_os.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,10 +63,10 @@ typedef struct {
 // so a single static set is the entire state this file needs.
 static int g_failed;
 
+// Through the seam, so a test run under the simulator reads the virtual
+// clock and prints the same duration for the same seed.
 static double goo_testing_now_sec(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+    return (double)goo_platform_time_ns() / 1e9;
 }
 
 // Go reports the BASE name of the file, not the path it was compiled from.

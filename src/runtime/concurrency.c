@@ -358,7 +358,10 @@ void goo_scheduler_wait(void) {
 // Goroutine creation
 goo_goroutine_t* goo_go(goo_goroutine_func_t func, void* arg) {
     if (!g_scheduler) {
-        goo_scheduler_init(goo_default_thread_count());  // Use GOMAXPROCS/NCPU worker count
+        // The OS layer may fix the count (the simulator does, so a seed does
+        // not depend on the machine); 0 means GOMAXPROCS/NCPU decides.
+        int fixed = goo_os_fixed_worker_count();
+        goo_scheduler_init(fixed > 0 ? fixed : goo_default_thread_count());
     }
     
     goo_goroutine_t* goroutine = goo_alloc(sizeof(goo_goroutine_t));

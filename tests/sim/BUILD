@@ -35,12 +35,22 @@ alias(
 )
 
 # Makefile sim-sched-test: src/runtime/sim/sim_sched.c and sim_sched_test.c, no
-# runtime archive. The test forks for each case.
+# runtime archive (see the deps below). The test forks for each case.
 goo_cc_test(
     name = "sim_sched_test_bin",
     srcs = ["sim_sched_test.c"],
+    # The trace header names the worker count, so the scheduler calls the seam
+    # (goo_os_fixed_worker_count) and the test links sim_os and the runtime as
+    # sim_entry_prog does. linkstatic: a shared lib would resolve the seam in
+    # the runtime's posix object.
+    linkstatic = True,
     tags = ["manual"],
-    deps = [":sim_sched"],
+    deps = [
+        ":sim_os",
+        ":sim_sched",
+        "//include:goo_os_h",
+        "//src/runtime",
+    ],
 )
 
 # The trace directory is a fresh /tmp/goo.XXXXXX directory. The Makefile uses
