@@ -110,6 +110,8 @@ escape-arm-coverage-selftest	self-test (mutation harness)	-	-
 escape-probe	fixture probe (golden)	//tests/probes:escape_probe	tools/teeth/fixture-probe-golden/escape-probe.patch
 escape-range-probe	fixture probe (golden)	//tests/probes:escape_range_probe	tools/teeth/fixture-probe-golden/escape-range-probe.patch
 escape-teeth	mutation teeth	-	-
+examples-parse-probe	script probe	//tests/probes:examples_parse_probe	tools/teeth/script-probe/examples-parse-probe.patch
+examples-parse-selftest	self-test	//tests/probes:examples_parse_selftest	tools/teeth/self-test/examples-parse-selftest.patch
 exit-code-probe	script probe	//tests/probes:exit_code_probe	tools/teeth/script-probe/exit-code-probe.patch
 false-deadlock-probe	concurrency probe (script)	//tests/concurrency:false_deadlock_probe	tools/teeth/concurrency/false-deadlock-probe.patch
 false-deadlock-selftest	self-test	//tests/probes:false_deadlock_selftest	tools/teeth/self-test/false-deadlock-selftest.patch

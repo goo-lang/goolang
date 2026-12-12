@@ -132,6 +132,23 @@ tested, or shipped**, and none of it is part of the v1 surface.
   fixing that count first. `TYPE_APPLICATION` stays: free, equals, and
   `program_dump.c` still handle it.
 
+- `examples/` (22 more `.goo` files, moved 2026-12-12) — feature sketches
+  from June 2025 that do not parse with today's grammar, and that no build
+  file, gate or probe read: `actor_system_demo`, `auto_parallel_demo`,
+  `capability_security_demo`, `code_specialization_demo`,
+  `contract_programming_examples`, `crypto_security_demo`, `debug_demo`,
+  `dependent_types_examples`, `enhanced_interface_examples`,
+  `ergonomic_error_handling_demo`, `hardware_aware_demo`, `hot_reload_demo`,
+  `memory_safety_demo`, `package_management_demo`,
+  `performance_monitoring_demo`, `repl_demo`, `repl_syntax_demo`,
+  `structured_concurrency_demo`, `syntax_highlighting_demo`, `systems_demo`,
+  `taint_analysis_demo` and `transparent_async_demo`. Several describe
+  features that never reached `bin/goo` (REPL, hot reload, contracts,
+  capabilities). Dated plans and specs that name them describe history and
+  were left as they are. `examples_parse_probe` now keeps `examples/` from
+  collecting more: every top-level `examples/*.goo` must parse, except the
+  deliberate rejects in `tests/examples_parse/reject-allowlist.txt`.
+
 If you resurrect anything from here, it must come with a parse/type/run
 probe wired into `make verify-core` — that is the bar everything shipped
 has to meet.
