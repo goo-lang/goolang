@@ -5118,3 +5118,53 @@ goo_script_probe(
     script = "//:scripts/sim_quantum_probe.sh",
     args = ["--self-test"],
 )
+
+# The final fix wave of the hybrid quantum replay branch
+# (scripts/sim_regression_probe.sh). Each mode has its own target, and the
+# self-test holds the canned checks of every mode.
+
+# The scratch temporaries of a loop (the send temporary, the array index base,
+# and so on) are allocas in the entry block of their function.
+goo_script_probe(
+    name = "alloca_in_entry_probe",
+    size = "small",
+    script = "//:scripts/sim_regression_probe.sh",
+    args = ["alloca"],
+    data = ["//tests/sim_cli:fixtures"],
+)
+
+# The quantum package's own tests, under `goo test` and `goo test --sim`.
+goo_script_probe(
+    name = "goostd_quantum_test_probe",
+    size = "small",
+    script = "//:scripts/sim_regression_probe.sh",
+    args = ["qtests"],
+    data = [
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# A simulator stack overflow faults on the guard page under the stack.
+goo_script_probe(
+    name = "sim_stack_guard_probe",
+    size = "small",
+    script = "//:scripts/sim_regression_probe.sh",
+    args = ["guard"],
+    data = [
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_regression_selftest",
+    size = "small",
+    script = "//:scripts/sim_regression_probe.sh",
+    args = ["--self-test"],
+    data = ["//tests/sim_cli:fixtures"],
+    needs_compiler = False,
+)

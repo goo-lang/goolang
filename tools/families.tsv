@@ -1,6 +1,7 @@
 gate	family	bazel_target	red_control
 alloc-doors-probe	analyser/lint	//tests/probes:alloc_doors_probe	tools/teeth/analyser/alloc-doors-probe.patch
 alloc-doors-selftest	self-test	//tests/probes:alloc_doors_selftest	tools/teeth/self-test/alloc-doors-selftest.patch
+alloca-in-entry-probe	script probe (sim regression)	//tests/probes:alloca_in_entry_probe	tools/teeth/sim-regression/alloca-in-entry-probe.patch
 analyzer-lanes-selftest	self-test	//tests/probes:analyzer_lanes_selftest	tools/teeth/self-test/analyzer-lanes-selftest.patch
 append-probe	fixture probe (golden)	//tests/probes:append_probe	tools/teeth/fixture-probe-golden/append-probe.patch
 arc-concat-operand-probe	memory-tool probe (valgrind)	//tests/probes:arc_concat_operand_probe	tools/teeth/memory-tool-probe-valgrind/arc-release-off.sh
@@ -45,6 +46,7 @@ cascade-binop-reject-probe	fixture probe (example)	//tests/probes:cascade_binop_
 cascade-reject-probe	fixture probe (example)	//tests/probes:cascade_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 census-current-probe	meta-gate	//tests/probes:census_current_probe	tools/teeth/meta-gate/census-current-probe.patch
 chan-elem-probe	fixture probe (golden)	//tests/probes:chan_elem_probe	tools/teeth/fixture-probe-golden/chan-elem-probe.patch
+chan-loop-stack-golden	golden fixture (codegen hoist)	//examples:golden__chan_loop_stack	tools/teeth/codegen-hoist/chan-loop-stack-golden.patch
 chan-mt-stress	concurrency stress (C unit)	//tests/concurrency:chan_mt_stress	tools/teeth/concurrency/chan-mt-stress.patch
 chan-padded-probe	fixture probe (golden)	//tests/probes:chan_padded_probe	tools/teeth/fixture-probe-golden/chan-padded-probe.patch
 chan-probe	fixture probe (golden)	//tests/probes:chan_probe	tools/teeth/fixture-probe-golden/chan-probe.patch
@@ -149,6 +151,7 @@ goo-assert-probe	analyser/lint	//tests/probes:goo_assert_probe	tools/teeth/analy
 goo-check-probe	script probe (C unit-harness)	//tests/probes:goo_check_probe	tools/teeth/script-probe/goo-check-probe.patch
 goo-test-probe	script probe	//tests/probes:goo_test_probe	tools/teeth/script-probe/goo-test-probe.patch
 goo-testcase-probe	script probe (C unit-harness)	//tests/probes:goo_testcase_probe	tools/teeth/script-probe/goo-testcase-probe.patch
+goostd-quantum-test-probe	script probe (sim regression)	//tests/probes:goostd_quantum_test_probe	tools/teeth/sim-regression/goostd-quantum-test-probe.patch
 goostd-resolver-probe	unit test (C)	//tests/package:resolver_probe	tools/teeth/unit-test/goostd-resolver-probe.patch
 gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:gpu_kernel_reject_probe	tools/teeth/fixture-probe-generated-source/gpu-kernel-reject-probe.patch
 gpu-kernel-reject-selftest	self-test	//tests/probes:gpu_kernel_reject_selftest	tools/teeth/self-test/gpu-kernel-reject-selftest.patch
@@ -261,7 +264,9 @@ sim-quantum-replay-probe	sim-quantum replay probe	//tests/probes:sim_quantum_rep
 sim-quantum-schedule-probe	sim-quantum schedule probe	//tests/probes:sim_quantum_schedule_probe	tools/teeth/sim-quantum/sim-quantum-schedule-probe.patch
 sim-quantum-seed-probe	sim-quantum seed probe	//tests/probes:sim_quantum_seed_probe	tools/teeth/sim-quantum/sim-quantum-seed-probe.patch
 sim-quantum-selftest	self-test	//tests/probes:sim_quantum_selftest	tools/teeth/self-test/sim-quantum-selftest.patch
+sim-regression-selftest	self-test (sim regression)	//tests/probes:sim_regression_selftest	tools/teeth/self-test/sim-regression-selftest.patch
 sim-sched-test	unit test binary	//tests/sim:sim_sched_test	tools/teeth/unit-test/sim-sched-test.patch
+sim-stack-guard-probe	script probe (sim regression)	//tests/probes:sim_stack_guard_probe	tools/teeth/sim-guard/sim-stack-guard-probe.patch
 slice-expr-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:slice_expr_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 slice-write-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:slice_write_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 smoke-stdlib	whole-corpus run	//tests/probes:smoke_stdlib	tools/teeth/whole-corpus-run/smoke-stdlib.patch

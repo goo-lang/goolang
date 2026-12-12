@@ -1,0 +1,11 @@
+--- a/src/runtime/sim/sim_sched.c
++++ b/src/runtime/sim/sim_sched.c
+@@ -634,7 +634,7 @@
+     if (m == MAP_FAILED) return false;
+     bool guarded = true;
+     for (uint32_t i = 0; i < SIM_THREADS_MAX && guarded; i++) {
+-        guarded = (mprotect((unsigned char*)m + slot * i, guard, PROT_NONE) == 0);
++        guarded = true;  /* CONTROL: no guard page */
+     }
+     if (!guarded) {
+         (void)munmap(m, bytes);
