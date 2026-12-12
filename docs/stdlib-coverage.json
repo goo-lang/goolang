@@ -4,19 +4,19 @@
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",
     "linux_amd64": {
-      "covered": 146,
+      "covered": 164,
       "total": 8433
     },
     "application": {
-      "covered": 146,
+      "covered": 164,
       "total": 3516
     }
   },
   "overall": {
-    "supported_symbols": 124,
+    "supported_symbols": 142,
     "total_symbols": 8433,
-    "pct": 1.47,
-    "packages_touched": 16,
+    "pct": 1.68,
+    "packages_touched": 17,
     "packages_total": 177
   },
   "packages": [
@@ -119,6 +119,33 @@
         "TrailingZeros64",
         "TrailingZeros8",
         "UintSize"
+      ]
+    },
+    {
+      "package": "math/rand",
+      "status": "partial",
+      "supported": 18,
+      "total": 23,
+      "pct": 78.3,
+      "symbols": [
+        "Float32",
+        "Float64",
+        "Int",
+        "Int31",
+        "Int31n",
+        "Int63",
+        "Int63n",
+        "Intn",
+        "New",
+        "NewSource",
+        "Perm",
+        "Rand",
+        "Seed",
+        "Shuffle",
+        "Source",
+        "Source64",
+        "Uint32",
+        "Uint64"
       ]
     },
     {
