@@ -15,6 +15,14 @@ exports_files(glob(["scripts/*.sh"]))
 # ones it reads in `data`, so a missing one fails under --config=hermetic.
 exports_files(glob(["scripts/*.py"]))
 
+# Goo-0 (ADR 0008): the walking skeleton and the subset's reject fixtures,
+# which goo0-probe reads. tests/goo0 has no BUILD of its own.
+filegroup(
+    name = "goo0_sources",
+    srcs = glob(["tests/goo0/*.goo", "tests/goo0/reject/*.goo"]),
+    visibility = ["//tests/probes:__pkg__"],
+)
+
 # The superset ratchet: the lists that superset-probe compares with the
 # result of a run. tests/superset has no BUILD of its own.
 exports_files(glob(["tests/superset/*.txt"]))
@@ -258,6 +266,7 @@ test_suite(
         "//tests/probes:globalcall_init_probe",
         "//tests/probes:go_probe",
         "//tests/probes:golden_selftest",
+        "//tests/probes:goo0_probe",
         "//tests/probes:goo_assert_probe",
         "//tests/probes:goo_check_probe",
         "//tests/probes:goo_test_probe",

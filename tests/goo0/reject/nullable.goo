@@ -1,0 +1,7 @@
+// goo0-reject: type NULLABLE_TYPE
+package main
+
+func main() {
+	var hit ?int
+	hit = nil
+}

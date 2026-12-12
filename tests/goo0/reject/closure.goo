@@ -1,0 +1,7 @@
+// goo0-reject: expression FUNC_LIT
+package main
+
+func main() {
+	f := func() int { return 1 }
+	f()
+}

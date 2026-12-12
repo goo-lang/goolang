@@ -91,6 +91,23 @@ goo_script_probe(
     },
 )
 
+# Goo-0 (ADR 0008): the subset checker accepts the conformance program and the
+# walking skeleton and refuses each reject fixture for its named reason; the
+# skeleton's IR, through the pinned clang, links against the runtime and runs;
+# and the same IR calling a missing runtime symbol fails to link.
+goo_script_probe(
+    name = "goo0_probe",
+    script = "//:scripts/goo0_probe.sh",
+    data = [
+        "//:goo0_sources",
+        "//tools:goo0_subset.py",
+        "@llvm_toolchain_llvm//:bin/clang",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+    },
+)
+
 # Canned --trace logs against a temporary sysroot: a host crt1.o, an empty
 # trace, and a directory and a file symlink out of the sysroot must each turn
 # check_trace red. No toolchain, so the verdict reads no machine state.

@@ -1,0 +1,7 @@
+// goo0-reject: statement COMPTIME_BLOCK
+package main
+
+func main() {
+	comptime {
+	}
+}

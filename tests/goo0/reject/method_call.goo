@@ -1,0 +1,11 @@
+// goo0-reject: call of a method or function value
+package main
+
+type T struct {
+	n int
+}
+
+func main() {
+	t := &T{}
+	t.bump()
+}
