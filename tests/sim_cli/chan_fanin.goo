@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+func worker(id int, out chan int) {
+	out <- id * 10
+}
+
+func main() {
+	out := make(chan int)
+	for i := 1; i <= 3; i++ {
+		go worker(i, out)
+	}
+	sum := 0
+	for i := 0; i < 3; i++ {
+		sum += <-out
+	}
+	fmt.Println("sum", sum)
+}

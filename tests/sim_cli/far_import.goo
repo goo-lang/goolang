@@ -1,0 +1,11 @@
+package main
+
+import (
+	"far"
+	"fmt"
+)
+
+func main() {
+	_ = far.Dial
+	fmt.Println("far")
+}

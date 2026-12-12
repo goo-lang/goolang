@@ -302,6 +302,11 @@ struct CodeGenerator {
     // --emit-qir, --emit-qasm3, --emit-mlir, --emit-sv). Only a native build
     // refuses a QubitAt/ResultAt id that the simulator cannot hold.
     int qir_sim_linked;
+    // 1 under `--sim`: link lib/libgoo_runtime_sim.a, and rename the module's
+    // `main` to `goo_sim_program_main` before the module is written (--emit-llvm
+    // included), because the archive's own `main` runs it as coroutine 0.
+    // 0 leaves the module as it always was.
+    int sim_link;
     uint64_t qir_num_qubits;
     uint64_t qir_num_results;
 

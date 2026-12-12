@@ -382,5 +382,88 @@ EOF2
 check parse-float-overflow-lit 0 ""           empty                sh -c "'$COMPILER' --emit-ast-json '$WORK/float_overflow_lit.goo' >/dev/null"
 check parse-int-overflow-lit   0 ""           empty                sh -c "'$COMPILER' --emit-ast-json '$WORK/int_overflow_lit.goo' >/dev/null"
 
+# --sim: a program runs on the deterministic simulator (spec 5.1). Each row
+# is one shell script, so a row can compare two runs.
+SIMDIR="$ROOT_ABS/tests/sim_cli"
+cat > "$WORK/sim_run_pass.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces
+plain=\$('$COMPILER' run '$SIMDIR/chan_fanin.goo') || exit 91
+simout=\$('$COMPILER' run --sim --seed=3 '$SIMDIR/chan_fanin.goo') || exit 92
+[ "\$plain" = "\$simout" ] || { echo "stdout differs: '\$plain' vs '\$simout'"; exit 93; }
+head -n 1 goo-sim-traces/3.trace | grep -q 'seed=3' || exit 94
+head -n 1 goo-sim-traces/3.trace | grep -q 'workers=8' || exit 95
+echo sim-ok
+EOS
+check sim_run_pass 0 "sim-ok" empty bash "$WORK/sim_run_pass.sh"
+
+cat > "$WORK/sim_run_replays.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces
+'$COMPILER' run --sim --seed=3 '$SIMDIR/chan_fanin.goo' >/dev/null || exit 91
+cp goo-sim-traces/3.trace first.trace || exit 92
+'$COMPILER' run --sim --seed=3 '$SIMDIR/chan_fanin.goo' >/dev/null || exit 93
+cmp first.trace goo-sim-traces/3.trace || exit 94
+echo replay-ok
+EOS
+check sim_run_replays 0 "replay-ok" empty bash "$WORK/sim_run_replays.sh"
+
+cat > "$WORK/sim_build_binary.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces simbin_traces
+'$COMPILER' run --sim --seed=3 '$SIMDIR/chan_fanin.goo' >/dev/null || exit 91
+'$COMPILER' build --sim -o simbin '$SIMDIR/chan_fanin.goo' || exit 92
+mkdir simbin_traces
+GOO_SIM_SEED=3 GOO_SIM_TRACE_DIR=simbin_traces GOO_SIM_WORKERS=8 ./simbin >/dev/null || exit 93
+cmp goo-sim-traces/3.trace simbin_traces/3.trace || exit 94
+echo build-ok
+EOS
+check sim_build_binary 0 "build-ok" empty bash "$WORK/sim_build_binary.sh"
+
+cat > "$WORK/sim_ir_unchanged.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+# The module id carries the output name, so both runs write ir.ll, in two directories.
+mkdir -p ir_plain ir_sim
+'$COMPILER' --emit-llvm -o ir_plain/ir.ll '$SIMDIR/chan_fanin.goo' || exit 91
+'$COMPILER' --emit-llvm --sim -o ir_sim/ir.ll '$SIMDIR/chan_fanin.goo' || exit 92
+grep -q 'goo_sim_program_main' ir_sim/ir.ll || exit 93
+! grep -q 'goo_sim_program_main' ir_plain/ir.ll || exit 94
+sed 's/goo_sim_program_main/main/g' ir_sim/ir.ll > ir_sim/back.ll
+cmp ir_plain/ir.ll ir_sim/back.ll || exit 95
+echo ir-ok
+EOS
+check sim_ir_unchanged 0 "ir-ok" empty bash "$WORK/sim_ir_unchanged.sh"
+
+check sim_far_refused 1 "" "goo: error: --sim: package far is not available under the simulator" \
+  "$COMPILER" build --sim -o "$WORK/far_bin" "$SIMDIR/far_import.goo"
+cat > "$WORK/sim_far_one_line.sh" <<EOS
+set -u
+n=\$('$COMPILER' build --sim -o '$ROOT_ABS/$WORK/far_bin' '$SIMDIR/far_import.goo' 2>&1 >/dev/null | wc -l)
+[ "\$n" -eq 1 ] || { echo "stderr lines: \$n"; exit 91; }
+echo one-line
+EOS
+check sim_far_one_line 0 "one-line" empty bash "$WORK/sim_far_one_line.sh"
+
+check flag_seeds_zero        1 "" "goo: error: --seeds" "$COMPILER" test --sim --seeds=0 "$WORK/goodsig"
+check flag_seed_not_number   1 "" "goo: error: --seed" "$COMPILER" run --sim --seed=abc "$WORK/ok.goo"
+check flag_workers_17        1 "" "goo: error: --sim-workers" "$COMPILER" run --sim --sim-workers=17 "$WORK/ok.goo"
+check flag_seed_without_sim  1 "" "goo: error: --seed" "$COMPILER" run --seed=3 "$WORK/ok.goo"
+check flag_seeds_with_run    1 "" "goo: error: --seeds" "$COMPILER" run --sim --seeds=3 "$WORK/ok.goo"
+
+cat > "$WORK/sim_deadlock_verdict.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+'$COMPILER' run --sim --seed=5 '$SIMDIR/deadlock.goo' >/dev/null 2>dl_err.txt
+rc=\$?
+case \$rc in 2|10) ;; *) echo "rc=\$rc"; exit 91 ;; esac
+grep -q 'goo: sim: seed 5 ended .*; replay: goo run --sim --seed=5 --sim-workers=8 ' dl_err.txt || { cat dl_err.txt; exit 92; }
+echo deadlock-ok
+EOS
+check sim_deadlock_verdict 0 "deadlock-ok" empty bash "$WORK/sim_deadlock_verdict.sh"
+
 echo "--- cli_test: $pass passed, $fail failed ---"
 [ "$fail" -eq 0 ]
