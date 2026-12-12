@@ -12,7 +12,7 @@
 // On error these return a negative value (typically -errno).
 //
 // P4.8 adds goo_os_read_file / goo_os_read_line, backing os.ReadFile(string)
-// !string and os.ReadLine() !string. These are NOT scalar-only like the
+// ![]byte and os.ReadLine() !string. These are NOT scalar-only like the
 // functions above: the language now has a real !T error union, so these
 // report success/failure via an i32 ok flag + a goo_string_t* out-param
 // (mirroring goo_string_to_int's shape exactly — see call_codegen.c's
@@ -111,8 +111,8 @@ static goo_string_t goo_os_io_error(const char* op, const char* path, int err) {
     return (goo_string_t){ .data = buf, .length = (n > 0) ? (size_t)n : 0 };
 }
 
-// os.ReadFile(path) -> !string: read the whole file into a fresh heap
-// buffer. Uses fstat's st_size + a read loop (never strlen) so the returned
+// os.ReadFile(path) -> ![]byte: read the whole file into a fresh heap
+// buffer, which codegen hands to the result slice as its backing array. Uses fstat's st_size + a read loop (never strlen) so the returned
 // length is byte-honest — embedded NULs in the file survive in *out even
 // though they can't currently be WRITTEN by os.WriteFile (which still takes
 // a NUL-terminated C string; that's a pre-existing limitation of WriteFile,

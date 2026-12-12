@@ -948,7 +948,7 @@ static void seed_names(WalkCtx* ctx, char** names, size_t name_count, ASTNode* v
     //
     // A SHIM call is proved by its audited non_retaining row. Every
     // multi-result shim is an error union (SHIM_RET_ATOI_RESULT,
-    // _STRING_RESULT, _F64_RESULT): one side is filled and the other is zero on
+    // _STRING_RESULT, _BYTES_RESULT, _F64_RESULT): one side is filled and the other is zero on
     // every path, so the two results are never one object.
     // examples/arc_release_tuple_probe.goo pins the bytes.
     ASTNode* single = (value_count == 1 && is_call(values)) ? values : NULL;

@@ -124,8 +124,8 @@ static const ShimSignature SHIM_TABLE[] = {
     { "os", "WriteFile", SHIM_RET_INT32, PARAMS_STRING_STRING, NPARAMS(PARAMS_STRING_STRING), 0, 0, 0 },
     { "os", "ReadByte",  SHIM_RET_INT32, PARAMS_STRING_INT64, NPARAMS(PARAMS_STRING_INT64), 0, 0, 0 },
     { "os", "FileSize",  SHIM_RET_INT32, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
-    // P4.8: os.ReadFile(string) !string, os.ReadLine() !string — see
-    // SHIM_RET_STRING_RESULT's doc comment in shim_signatures.h.
+    // P4.8: os.ReadFile(string) ![]byte, os.ReadLine() !string — see the
+    // ShimRetKind doc comment in shim_signatures.h.
     { "os", "ReadFile",  SHIM_RET_BYTES_RESULT,  PARAMS_STRING, NPARAMS(PARAMS_STRING), 0, 0, 0 },
     { "os", "ReadLine",  SHIM_RET_STRING_RESULT, NULL,          0, 0, 0, 0 },
     // math. Pi is a value member (skip, per doc comment above).
@@ -276,9 +276,10 @@ int shim_signature_returns_owned_elems(const char* package, const char* name) {
     // were a slice. Refusing here makes such a row INERT: the only way to get a
     // true is to be a slice-returning row that also spells the bit.
     //
-    // SHIM_RET_STRING_SLICE is the only slice-returning kind in the enum today.
-    // If another one is added, it must be listed here deliberately, with its
-    // own proof — an omission costs reclamation and never safety.
+    // SHIM_RET_STRING_SLICE is the only kind that returns a slice of OWNED
+    // elements. SHIM_RET_BYTES_RESULT's []byte holds bytes, which own
+    // nothing. Another kind must be listed here deliberately, with its own
+    // proof — an omission costs reclamation and never safety.
     if (row->ret != SHIM_RET_STRING_SLICE) return 0;
 
     return row->returns_owned_elems;

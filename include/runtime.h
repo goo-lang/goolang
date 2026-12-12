@@ -339,7 +339,7 @@ void goo_strings_split(goo_slice_t* out, const char* s, const char* sep);
 goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep);
 goo_string_t goo_os_getenv(const char* name);
 
-// os.ReadFile(path) -> !string / os.ReadLine() -> !string (P4.8). Same
+// os.ReadFile(path) -> ![]byte / os.ReadLine() -> !string (P4.8). Same
 // ok-flag + out-param shape as goo_string_to_int above (mirrored deliberately
 // — see call_codegen.c's codegen_generate_string_result_call): return 1 with
 // the success value written to *out, or 0 with a human-readable error message
