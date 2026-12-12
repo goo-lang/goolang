@@ -448,6 +448,38 @@ echo one-line
 EOS
 check sim_far_one_line 0 "one-line" empty bash "$WORK/sim_far_one_line.sh"
 
+# A dependency package that imports far: the refusal must come from goo, not
+# from the linker. Without --sim the same program builds.
+mkdir -p "$WORK/simfar_dep/farpkg"
+cat > "$WORK/simfar_dep/farpkg/farpkg.goo" <<'EOF2'
+package farpkg
+
+import "far"
+
+func Go() {
+	_ = far.Dial
+}
+EOF2
+cat > "$WORK/simfar_dep/main.goo" <<'EOF2'
+package main
+
+import "./farpkg"
+
+func main() {
+	farpkg.Go()
+}
+EOF2
+cat > "$WORK/sim_far_refused_transitive.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK/simfar_dep" || exit 90
+err=\$('$COMPILER' build --sim -o simfar_bin main.goo 2>&1 >/dev/null)
+rc=\$?
+[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; exit 91; }
+[ "\$err" = "goo: error: --sim: package far is not available under the simulator" ] || { echo "stderr: \$err"; exit 92; }
+echo transitive-ok
+EOS
+check sim_far_refused_transitive 0 "transitive-ok" empty bash "$WORK/sim_far_refused_transitive.sh"
+
 check flag_seeds_zero        1 "" "goo: error: --seeds" "$COMPILER" test --sim --seeds=0 "$WORK/goodsig"
 check flag_seed_not_number   1 "" "goo: error: --seed" "$COMPILER" run --sim --seed=abc "$WORK/ok.goo"
 check flag_workers_17        1 "" "goo: error: --sim-workers" "$COMPILER" run --sim --sim-workers=17 "$WORK/ok.goo"
