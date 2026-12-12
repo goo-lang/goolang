@@ -458,7 +458,7 @@ same before and after.
 Command for the last four rows: `bash scripts/sim_probe.sh <program> --seeds
 1000`, with `--expect runtime-deadlock-abort` for `deadlock_poll_test`. No
 run hit a limit. The full table, with the wall time and the ppm-0 rows, is in
-`tests/sim/README.md`.
+`src/runtime/sim/README.md`.
 
 **Two facts about the method.**
 

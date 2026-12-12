@@ -9,6 +9,12 @@
 //
 // A bad argument panics with a message that names the value. Every check runs
 // before the simulator state exists, so no path leaks a handle.
+//
+// Under `goo run --sim` the sampling draws come from the run's one seed, so a
+// seed replays a hybrid run exactly (gates: sim_quantum_replay_probe,
+// sim_quantum_seed_probe, sim_quantum_kernel_probe). The package has no QPU
+// backend and no speed claim. One shim call is split from a map-index
+// assignment target below because an imported package cannot resolve it.
 package quantum
 
 import (

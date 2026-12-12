@@ -1,4 +1,4 @@
-# tests/sim/evidence — the instruments behind tests/sim/README.md
+# tests/sim/evidence — the instruments behind src/runtime/sim/README.md
 
 Scripts and their logs only. The traces they write (about 17 MB for the
 nesting sweep) stay in the scratch directory each script is given, and are
@@ -6,7 +6,7 @@ not committed: every trace here can be re-made from its seed.
 
 None of these scripts is a gate. They are the measurements of Tasks 4 and 5
 of the 2026-09-03 deterministic-simulation plan, kept so that each number in
-`tests/sim/README.md` has an instrument a person can run again.
+`src/runtime/sim/README.md` has an instrument a person can run again.
 
 ## nesting-sweep/ (Task 4: nested `ucontext` under one real thread)
 

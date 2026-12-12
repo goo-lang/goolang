@@ -1,4 +1,4 @@
-# tests/sim — the deterministic simulator of the runtime scheduler
+# src/runtime/sim — the deterministic simulator of the runtime scheduler
 
 The runtime's OS calls (threads, mutexes, condition variables, sleep) go
 through one seam, `include/goo_os.h`. In production `src/runtime/goo_os_posix.c`
@@ -30,8 +30,9 @@ in ONE process is out of the sim build's reach: more seeds explore more
 interleavings, but not a longer run. Only the wall-clock `//tests/concurrency:fanin_stress` gate
 covers that class.
 
-The four simulator sources live in `src/runtime/sim/`, because they ship in
-`lib/libgoo_runtime_sim.a`. The tests stay here.
+The four simulator sources live here, in `src/runtime/sim/`, because they ship
+in `lib/libgoo_runtime_sim.a`. The tests stay in `tests/sim/`; the paths below
+that name no directory are in `tests/sim/`.
 
 | File | Role |
 |---|---|
@@ -42,7 +43,7 @@ The four simulator sources live in `src/runtime/sim/`, because they ship in
 | `sim_sched_test.c` | scheduler tests T1-T9 (`bazel test //tests/sim:sim_sched_test`) |
 | `sim_entry_test.c`, `sim_entry_test.sh` | process-entry facts and the 17 violation cases (`bazel test //tests/sim:sim_entry_test`) |
 | `sim_invariant_test.c` | a `sync.Mutex` unlocked on a thread that does not own it; the driver's self-test part (b) |
-| `evidence/` | the scripts and logs behind the numbers below (see `evidence/README.md`) |
+| `tests/sim/evidence/` | the scripts and logs behind the numbers below (see `tests/sim/evidence/README.md`) |
 
 ## Run one seed by hand
 

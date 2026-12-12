@@ -49,3 +49,32 @@ and runtime build, so do not rely on it.
 
 The smallest eigenvalue of the 4x4 Hamiltonian is -1.857275. The ansatz
 `X(0); RY(1, theta); CX(1, 0)` reaches it at theta near -0.2235.
+
+## What each claim rests on
+
+| Claim | Gate |
+|---|---|
+| One seed gives the same output and the same trace, byte for byte | `//tests/probes:sim_quantum_replay_probe` (its control mixes a clock outside the seam into one draw) |
+| The seed drives every draw: the scheduler, the seeded preemption, `sim_wake_one` and the quantum sampling | `//tests/probes:sim_quantum_seed_probe`, `//tests/probes:sim_quantum_schedule_probe` |
+| The run does not depend on `GOMAXPROCS` or the CPU mask (8 workers under `--sim`) | `//tests/probes:sim_quantum_machine_probe` |
+| The trace hash covers every record, not only the last 65,536 | `//tests/probes:sim_quantum_hash_probe` |
+| The `exact` value is never below the smallest eigenvalue of the Hamiltonian, -1.857275; the scan optimum equals it within 1e-6 | `//tests/probes:sim_quantum_kernel_probe` |
+| The circuit API and the kernel (gates, bit order, sampling) | `goostd/quantum/quantum_test.goo`, `//tests/unit:qsim_test` |
+| A bad circuit argument panics with a message that names the value | `//tests/probes:sim_quantum_panic_probe` |
+| The gates themselves can go red | `//tests/probes:sim_quantum_selftest` and the control patches in `tools/teeth/sim-quantum/` |
+
+The spread numbers and the 13 s run time for 100 seeds are one measurement on
+the development machine. No gate holds them. The worst seed is not stable
+across builds.
+
+## Limits and non-goals
+
+- The simulator explores the order of seam calls only. It does not explore
+  data races on plain memory.
+- No `far`, no QPU, no wall time and no speed claim.
+- The Qiskit comparison is absent: not measured, needs the owner's approval
+  to install Qiskit.
+- The demo prints with `%f` because `Printf` has no precision. `%f` prints 6
+  decimals, as in Go.
+- A package that the demo imports (`quantum`) is covered as an import by the
+  demo gates, not by `goo test`.
