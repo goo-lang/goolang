@@ -1,7 +1,13 @@
 package pkg_fail
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
+// The sleep is virtual under --sim, so it costs no wall time but the duration
+// line must show it.
 func TestAlwaysFails(t *testing.T) {
+	time.Sleep(1500 * time.Millisecond)
 	t.Fatal("boom")
 }

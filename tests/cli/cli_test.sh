@@ -588,6 +588,11 @@ a=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 '$SIMDIR/pkg_fail')
 b=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 '$SIMDIR/pkg_fail')
 printf '%s\n' "\$a" | grep -q '^--- FAIL: TestAlwaysFails (' || { echo "\$a"; exit 91; }
 [ "\$a" = "\$b" ] || { echo "a=\$a"; echo "b=\$b"; exit 92; }
+# The test sleeps 1.5 s of virtual time, so a zero duration means the clock is not virtual.
+da=\$(printf '%s\n' "\$a" | sed -n 's/^--- FAIL: TestAlwaysFails (\(.*\))\$/\1/p')
+db=\$(printf '%s\n' "\$b" | sed -n 's/^--- FAIL: TestAlwaysFails (\(.*\))\$/\1/p')
+[ -n "\$da" ] && [ "\$da" != "0.00s" ] || { echo "duration=\$da"; exit 93; }
+[ "\$da" = "\$db" ] || { echo "da=\$da db=\$db"; exit 94; }
 echo duration-ok
 EOS
 check testing_duration_virtual 0 "duration-ok" empty bash "$WORK/sim_test_duration.sh"
