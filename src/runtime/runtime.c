@@ -998,6 +998,17 @@ double goo_math_max(double x, double y) {
     return fmax(x, y);
 }
 
+// C's exp and log give Go's results on the edge cases too: log(0) is -Inf,
+// log of a negative number is NaN, and exp overflows to +Inf and underflows
+// to 0. examples/math_exp_log.goo pins each against Go's output.
+double goo_math_exp(double x) {
+    return exp(x);
+}
+
+double goo_math_log(double x) {
+    return log(x);
+}
+
 // Map runtime: linked-list {int64_t key slot → int64_t value slot}. Linear
 // scan. The key slot holds either a char* (STRING key_kind) or the key's
 // raw bits (INLINE key_kind); the value slot holds an integer or any

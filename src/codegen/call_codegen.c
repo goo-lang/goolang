@@ -1,5 +1,6 @@
 #include "codegen.h"
 #include "embedding.h"
+#include "goo_assert.h"
 #include "runtime.h"
 #include <stdlib.h>
 #include <string.h>
@@ -2123,6 +2124,14 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_max", TYPE_FLOAT64, 0);
             }
+            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Exp") == 0) {
+                return codegen_generate_stdlib_call(codegen, checker, expr,
+                                                    "goo_math_exp", TYPE_FLOAT64, 0);
+            }
+            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Log") == 0) {
+                return codegen_generate_stdlib_call(codegen, checker, expr,
+                                                    "goo_math_log", TYPE_FLOAT64, 0);
+            }
             if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Contains") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_strings_contains", TYPE_BOOL, 1);
@@ -4031,6 +4040,9 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
 #else
     (void)unused_extra;
     if (!codegen || !checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
+    // Every arm names its runtime function with a literal; LLVM would read a
+    // NULL name as a C string.
+    GOO_ASSERT(runtime_symbol != NULL);
 
     CallExprNode* call = (CallExprNode*)expr;
     LLVMValueRef func = LLVMGetNamedFunction(codegen->module, runtime_symbol);
