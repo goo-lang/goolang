@@ -1,6 +1,6 @@
 // Goo runtime: minimal file I/O backing.
 //
-// These functions back the os.WriteFile / os.ReadByte / os.FileSize builtins
+// These functions back the os.ReadByte / os.FileSize builtins
 // that the compiler lowers in call_codegen.c. The interface is deliberately
 // scalar (C strings and ints, no aggregate params/returns) so it crosses the
 // Goo<->C ABI cleanly: Goo `string` args arrive as a NUL-terminated `char*`
@@ -30,28 +30,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "runtime.h"
-
-// Write `data` (NUL-terminated) to `path`, creating/truncating it.
-// Returns the number of bytes written, or -errno on failure.
-int goo_sys_write_file(const char* path, const char* data) {
-    if (!path || !data) return -EINVAL;
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) return -errno;
-
-    size_t len = strlen(data);
-    size_t off = 0;
-    while (off < len) {
-        ssize_t n = write(fd, data + off, len - off);
-        if (n < 0) {
-            int e = errno;
-            close(fd);
-            return -e;
-        }
-        off += (size_t)n;
-    }
-    if (close(fd) < 0) return -errno;
-    return (int)off;
-}
 
 // Return the byte at `offset` in `path` as 0..255, or a negative value on
 // failure (-errno, or -1 if the offset is past end-of-file).
@@ -111,12 +89,75 @@ static goo_string_t goo_os_io_error(const char* op, const char* path, int err) {
     return (goo_string_t){ .data = buf, .length = (n > 0) ? (size_t)n : 0 };
 }
 
+// Box a goo_os_io_error message as a goo_error. goo_error_from_string copies
+// the message, so the original is freed here rather than leaked.
+static goo_error_t* goo_os_path_error(const char* op, const char* path, int err) {
+    goo_string_t msg = goo_os_io_error(op, path, err);
+    goo_error_t* boxed = goo_error_from_string(msg);
+    goo_free(msg.data);
+    return boxed;
+}
+
+// Write all n bytes of p to fd, retrying EINTR and short writes. Returns the
+// count written, which is less than n only if write(2) stopped making
+// progress, or -errno on failure. The one write loop in this file: both
+// os.File.Write and os.WriteFile call it.
+static int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
+    // Both callers reject a NULL buffer with bytes to write before this.
+    GOO_ASSERT((n <= 0) || (p != NULL));
+    int64_t written = 0;
+    while (written < n) {
+        ssize_t w = write(fd, p + written, (size_t)(n - written));
+        if (w < 0) {
+            int e = errno;
+            if (e == EINTR) {
+                continue;  // a signal, not a failure
+            }
+            return -(int64_t)e;
+        }
+        if (w == 0) {
+            break;  // no progress; report what was written
+        }
+        // write(2) never reports more than it was asked for.
+        GOO_ASSERT((int64_t)w <= (n - written));
+        written += (int64_t)w;
+    }
+    return written;
+}
+
+// os.WriteFile(name, data, perm) -> error, with Go's signature. The op names
+// in the message (open, write, close) are Go's; the reason after them is
+// strerror's text, the divergence goo_os_io_error documents. perm goes to
+// open(2), so the umask applies, as it does in Go. data's length is the
+// slice's, never strlen: a NUL byte is written like any other.
+goo_error_t* goo_os_write_file(const char* path, const goo_slice_t* data, int64_t perm) {
+    if (!path || !data) {
+        return goo_os_path_error("open", path ? path : "", EINVAL);
+    }
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, (mode_t)(perm & 07777));
+    if (fd < 0) {
+        return goo_os_path_error("open", path, errno);
+    }
+
+    // A slice with bytes has a backing array; only an empty one may be NULL.
+    GOO_ASSERT((data->length == 0U) || (data->data != NULL));
+    int64_t want = (int64_t)data->length;
+    int64_t got = goo_fd_write_all(fd, (const char*)data->data, want);
+    if (got != want) {
+        (void)close(fd);
+        // A write that stopped making progress is reported as EIO. Go
+        // returns io.ErrShortWrite there, a divergence in the text only.
+        return goo_os_path_error("write", path, (got < 0) ? (int)-got : EIO);
+    }
+    if (close(fd) < 0) {
+        return goo_os_path_error("close", path, errno);
+    }
+    return NULL;
+}
+
 // os.ReadFile(path) -> ![]byte: read the whole file into a fresh heap
 // buffer, which codegen hands to the result slice as its backing array. Uses fstat's st_size + a read loop (never strlen) so the returned
-// length is byte-honest — embedded NULs in the file survive in *out even
-// though they can't currently be WRITTEN by os.WriteFile (which still takes
-// a NUL-terminated C string; that's a pre-existing limitation of WriteFile,
-// out of scope here — see the P4.8 design doc's C2 section).
+// length is byte-honest — embedded NULs in the file survive in *out.
 // Returns 1 on success (*out holds the content), 0 on failure (*out holds
 // "os.ReadFile <path>: <strerror>").
 int goo_os_read_file(const char* path, goo_string_t* out) {
@@ -284,16 +325,5 @@ struct goo_os_file goo_os_stderr_file = { 2 };
 int64_t goo_os_file_write(void* file, const void* buf, int64_t n) {
     if (!file || (n > 0 && !buf)) return -EINVAL;
     struct goo_os_file* f = (struct goo_os_file*)file;
-    const char* p = (const char*)buf;
-    int64_t written = 0;
-    while (written < n) {
-        ssize_t w = write((int)f->fd, p + written, (size_t)(n - written));
-        if (w < 0) {
-            if (errno == EINTR) continue;  // signal, not a failure
-            return -errno;
-        }
-        if (w == 0) break;  // no progress; report what we managed
-        written += (int64_t)w;
-    }
-    return written;
+    return goo_fd_write_all((int)f->fd, (const char*)buf, n);
 }

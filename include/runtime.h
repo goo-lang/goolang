@@ -349,6 +349,11 @@ goo_string_t goo_os_getenv(const char* name);
 // an out-param for their own >16-byte aggregate, not because goo_string_t
 // itself needs one.
 int goo_os_read_file(const char* path, goo_string_t* out);
+// os.WriteFile(name, data, perm) -> error: write data's bytes (its length,
+// never strlen, so a NUL is written) to name, created with perm or truncated.
+// Returns NULL on success, or a fresh error reading "<op> <path>: <reason>"
+// with op open, write or close, as Go's PathError does.
+goo_error_t* goo_os_write_file(const char* path, const goo_slice_t* data, int64_t perm);
 int goo_os_read_line(goo_string_t* out);
 
 // os.File — the write side (io arc). One opaque word holding the descriptor;
