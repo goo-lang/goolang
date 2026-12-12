@@ -1,4 +1,4 @@
-/* tests/sim/sim_os.c — the seam (include/goo_os.h) over the simulator's
+/* src/runtime/sim/sim_os.c — the seam (include/goo_os.h) over the simulator's
  * scheduler (spec sections 5-7). It replaces src/runtime/goo_os_posix.c in
  * the sim archive; the two never link together.
  *

@@ -5,7 +5,7 @@
 // thread functions, and the three clock/sleep functions). The condvar
 // functions and goo_os_tls() are new: they replace every direct
 // pthread_cond_* call in channels.c and sync.c. See include/goo_os.h for
-// the seam this file implements, and tests/sim/sim_os.c for the simulator's
+// the seam this file implements, and src/runtime/sim/sim_os.c for the simulator's
 // implementation of the same header.
 // clock_gettime and nanosleep need POSIX visibility. No explicit
 // _POSIX_C_SOURCE define here: the Makefile's global -D_GNU_SOURCE already

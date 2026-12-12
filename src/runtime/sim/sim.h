@@ -1,4 +1,4 @@
-/* tests/sim/sim.h — the deterministic simulator's scheduler, virtual clock
+/* src/runtime/sim/sim.h — the deterministic simulator's scheduler, virtual clock
  * and trace ring (spec: docs/superpowers/specs/2026-09-03-deterministic-
  * simulation-design.md, section 6). Every simulated OS thread is a ucontext
  * coroutine on ONE real thread; every seam call ends in sim_yield_point(),
@@ -96,7 +96,7 @@ void      sim_run_until_done(void);              /* Task 5's main loop: returns 
  * other status. Call only from a coroutine. */
 [[noreturn]] void sim_exit_program(int status);
 
-/* tests/sim/sim_os.c, the seam over this scheduler. Faults are off until
+/* src/runtime/sim/sim_os.c, the seam over this scheduler. Faults are off until
  * this call turns one on; sim_main.c reads them from the environment. */
 void      sim_os_set_faults(bool spurious_wake, bool thread_create_eagain);
 #endif

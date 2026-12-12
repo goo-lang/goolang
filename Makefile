@@ -191,6 +191,9 @@ GOO_OBJS = $(GOO_SRCS:$(SRCDIR)/%.c=$(BUILDDIR)/%.o)
 
 # Runtime library
 RUNTIME_LIB = $(LIBDIR)/libgoo_runtime.a
+# The simulator archive that `make lexer` installs beside the runtime archive.
+# Not SIM_RUNTIME_LIB: that one is the Make-built archive in $(BUILDDIR).
+SIM_ARCHIVE = $(LIBDIR)/libgoo_runtime_sim.a
 # Runtime library must include every translation unit referenced by
 # the runtime entrypoints. runtime.o's goo_init/goo_exit call into
 # deadlock.o, and concurrency.o calls channels/sync/platform — leaving
@@ -405,7 +408,7 @@ LEXER_CC = $(if $(filter command% environment%,$(origin CC)),$(strip $(filter-ou
 lexer:
 	$(REQUIRE_GOO_VERSION)
 	@CC='$(LEXER_CC)' BAZEL_CC='$(BAZEL_CC)' WERROR='$(WERROR)' GOO_VERSION='$(GOO_VERSION)' \
-	  $(BAZEL_LEXER) '$(COMPILER)' '$(RUNTIME_LIB)'
+	  $(BAZEL_LEXER) '$(COMPILER)' '$(RUNTIME_LIB)' '$(SIM_ARCHIVE)'
 
 $(COMPILER) $(RUNTIME_LIB): lexer
 	@:
@@ -1692,7 +1695,7 @@ warning-count-probe: $(NNG_LIB)
 	@CC_PROBE="$(CC)" CFLAGS_PROBE="$(filter-out -Werror,$(CFLAGS))" bash scripts/warning_count_probe.sh --self-test
 
 # The sim archive (task 5 of the 2026-09-03 deterministic-simulation plan):
-# the production runtime objects with tests/sim/sim_os.o in place of
+# the production runtime objects with src/runtime/sim/sim_os.o in place of
 # goo_os_posix.o, plus the scheduler. A separate build product: the
 # production archive ($(RUNTIME_LIB)) and its object list do not change.
 # far_transport.o is left out because it needs NNG and no program under
@@ -1700,9 +1703,9 @@ warning-count-probe: $(NNG_LIB)
 SIM_OBJS = $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_main.o
 SIM_RUNTIME_OBJS = $(filter-out $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/far_transport.o,$(RUNTIME_OBJS)) $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o
 SIM_RUNTIME_LIB = $(BUILDDIR)/libgoo_runtime_sim.a
-$(BUILDDIR)/sim/%.o: tests/sim/%.c | $(BUILDDIR)
+$(BUILDDIR)/sim/%.o: src/runtime/sim/%.c | $(BUILDDIR)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(DEPFLAGS) -Itests/sim -c $< -o $@
+	$(CC) $(CFLAGS) $(DEPFLAGS) -Isrc/runtime/sim -c $< -o $@
 -include $(SIM_OBJS:.o=.d)
 $(SIM_RUNTIME_LIB): $(SIM_RUNTIME_OBJS) | $(BUILDDIR)
 	rm -f $@ && ar -Drcs $@ $^
@@ -1719,7 +1722,7 @@ build/sim/%: tests/concurrency/%.c $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
 	$(CC) -std=c23 -D_GNU_SOURCE -DGOO_SIM_BUILD -Iinclude -I. -Dmain=goo_sim_program_main $< $(BUILDDIR)/sim/sim_main.o $(SIM_RUNTIME_LIB) -lm -o $@
 build/sim/%: tests/sim/%.c $(SIM_RUNTIME_LIB) $(BUILDDIR)/sim/sim_main.o
 	@mkdir -p build/sim
-	$(CC) $(CFLAGS) -Itests/sim -Dmain=goo_sim_program_main $< $(BUILDDIR)/sim/sim_main.o $(SIM_RUNTIME_LIB) -lm -o $@
+	$(CC) $(CFLAGS) -Isrc/runtime/sim -Dmain=goo_sim_program_main $< $(BUILDDIR)/sim/sim_main.o $(SIM_RUNTIME_LIB) -lm -o $@
 
 # spin-bootstrap-probe and spin-deadlock-model-probe are the Bazel targets
 # //tests/probes:spin_bootstrap_probe and :spin_deadlock_model_probe (in

@@ -1,54 +1,40 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//tools:defs.bzl", "PRELUDE_COPTS", "PRELUDE_DEPS", "goo_cc_library", "goo_cc_test")
+load("//tools:defs.bzl", "PRELUDE_COPTS", "PRELUDE_DEPS", "goo_cc_test")
 
 # The simulator's own sources and drivers, for sim-false-deadlock-selftest. The
 # self-test runs `make build/sim/<program>`, which compiles them with the runtime.
 filegroup(
     name = "sources",
-    srcs = glob(["*.c", "*.h"]),
+    srcs = glob(["*.c"]),
     visibility = ["//tests/probes:__pkg__"],
 )
 
 # ---------------------------------------------------------------------------
 # sim-sched-test and sim-entry-test (Task 9, family 2).
 #
-# The scheduler, the OS seam replacement and the process entry are three
-# libraries, as the Makefile's SIM_OBJS are three objects. A program under test
-# links them with //src/runtime:runtime, the SAME eight libraries that make the
-# runtime archive, in place of a second copy of the runtime sources. The
-# Makefile's sim archive leaves out goo_os_posix.o and puts sim_os.o in its
-# place. Here goo_os_posix.o stays inside :core, and the static link never pulls
-# it, because sim_os.o already defines every symbol that goo_os_posix.o defines.
-# A posix mutex would write no trace, so sim_entry_test could not pass on it.
+# The scheduler, the OS seam replacement and the process entry moved to
+# //src/runtime/sim, where they ship in the sim runtime archive. These aliases
+# keep the old labels. See //src/runtime/sim:BUILD for how a program under test
+# links them.
 # ---------------------------------------------------------------------------
 
-goo_cc_library(
+alias(
     name = "sim_sched",
-    srcs = ["sim_sched.c"],
-    hdrs = ["sim.h"],
-    includes = ["."],
-    deps = ["//include:goo_os_h"],
+    actual = "//src/runtime/sim:sim_sched",
 )
 
-goo_cc_library(
+alias(
     name = "sim_os",
-    srcs = ["sim_os.c"],
-    deps = [
-        ":sim_sched",
-        "//include:runtime_h",
-    ],
+    actual = "//src/runtime/sim:sim_os",
 )
 
-# main of every simulated program. Its own main runs the program under test as
-# coroutine 0; the program's main is renamed with -Dmain=goo_sim_program_main.
-goo_cc_library(
+alias(
     name = "sim_main",
-    srcs = ["sim_main.c"],
-    deps = [":sim_sched"],
+    actual = "//src/runtime/sim:sim_main",
 )
 
-# Makefile sim-sched-test: tests/sim/sim_sched.c and sim_sched_test.c, no
+# Makefile sim-sched-test: src/runtime/sim/sim_sched.c and sim_sched_test.c, no
 # runtime archive. The test forks for each case.
 goo_cc_test(
     name = "sim_sched_test_bin",

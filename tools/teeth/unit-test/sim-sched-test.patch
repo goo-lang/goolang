@@ -1,7 +1,7 @@
-diff --git a/tests/sim/sim_sched.c b/tests/sim/sim_sched.c
+diff --git a/src/runtime/sim/sim_sched.c b/src/runtime/sim/sim_sched.c
 index 7db4dfcd..c238c28c 100644
---- a/tests/sim/sim_sched.c
-+++ b/tests/sim/sim_sched.c
+--- a/src/runtime/sim/sim_sched.c
++++ b/src/runtime/sim/sim_sched.c
 @@ -69,7 +69,7 @@ static int                g_out_fd;
  uint32_t sim_random_below(uint32_t n) {
      GOO_ASSERT(n > 0);

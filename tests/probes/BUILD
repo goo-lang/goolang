@@ -960,9 +960,11 @@ goo_script_probe(
     script = "//:scripts/release_package_probe.sh",
     data = [
         "//:probe_scripts",
+        "//src/runtime:goo_runtime_sim_archive",
         "//goostd:files",
         "//tests/stdlib:tables",
     ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
 )
 
 # NOT DECLARED HERE. 7 of the 29 script gates are not one of the targets
@@ -1207,6 +1209,7 @@ goo_script_probe(
         "//tests/concurrency:sim_drivers",
         "//third_party:nng-1.12.0.tar.gz",
         "//tools:families.tsv",
+        "//src/runtime/sim:sources",
         "//tests/sim:sources",
     ],
     needs_compiler = False,

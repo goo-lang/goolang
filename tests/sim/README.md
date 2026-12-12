@@ -30,12 +30,15 @@ in ONE process is out of the sim build's reach: more seeds explore more
 interleavings, but not a longer run. Only the wall-clock `//tests/concurrency:fanin_stress` gate
 covers that class.
 
+The four simulator sources live in `src/runtime/sim/`, because they ship in
+`lib/libgoo_runtime_sim.a`. The tests stay here.
+
 | File | Role |
 |---|---|
-| `sim.h` | the constants, the verdict codes, the scheduler's interface |
-| `sim_sched.c` | coroutines, the seeded pick, the virtual clock, seeded preemption, the trace ring |
-| `sim_os.c` | the seam (`goo_os.h`) over the simulator, plus the invariant checks |
-| `sim_main.c` | process entry: reads the environment, runs the program's `main` as coroutine 0 |
+| `src/runtime/sim/sim.h` | the constants, the verdict codes, the scheduler's interface |
+| `src/runtime/sim/sim_sched.c` | coroutines, the seeded pick, the virtual clock, seeded preemption, the trace ring |
+| `src/runtime/sim/sim_os.c` | the seam (`goo_os.h`) over the simulator, plus the invariant checks |
+| `src/runtime/sim/sim_main.c` | process entry: reads the environment, runs the program's `main` as coroutine 0 |
 | `sim_sched_test.c` | scheduler tests T1-T9 (`bazel test //tests/sim:sim_sched_test`) |
 | `sim_entry_test.c`, `sim_entry_test.sh` | process-entry facts and the 17 violation cases (`bazel test //tests/sim:sim_entry_test`) |
 | `sim_invariant_test.c` | a `sync.Mutex` unlocked on a thread that does not own it; the driver's self-test part (b) |

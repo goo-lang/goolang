@@ -1,4 +1,4 @@
-/* tests/sim/sim_sched.c — the simulator's scheduler, virtual clock and
+/* src/runtime/sim/sim_sched.c — the simulator's scheduler, virtual clock and
  * trace ring (spec section 6). One real thread runs every simulated OS
  * thread as a ucontext coroutine; the seed alone picks the interleaving.
  *

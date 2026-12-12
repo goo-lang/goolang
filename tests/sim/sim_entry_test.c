@@ -17,7 +17,7 @@
  *
  * The violation cases (spec section 7: "a self-test that drives each
  * invariant to a violation on purpose"). Each one breaks ONE rule of
- * tests/sim/sim_os.c; the driver reads the exit status (11, or 15 for the
+ * src/runtime/sim/sim_os.c; the driver reads the exit status (11, or 15 for the
  * table limit) AND the detail in the trace header, so it knows that this
  * check fired and not another. If no check fires, the case returns
  * MISSED_STATUS, which is no verdict code.

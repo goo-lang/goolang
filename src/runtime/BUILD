@@ -294,6 +294,38 @@ root=$$PWD
     visibility = ["//visibility:public"],
 )
 
+# The simulator's runtime archive, for `goo --sim`: the production runtime
+# objects minus goo_os_posix and far_transport, plus sim_sched, sim_os and
+# sim_main. The same object set as the Makefile's SIM_RUNTIME_OBJS plus
+# sim_main.o. far_transport needs NNG and no program under the simulator calls
+# it, so neither it nor NNG is here (the link of a program proves nothing needs
+# them). goo_os_posix.o is deleted from :core's archive because sim_os.o
+# defines every symbol it defines, and keeping both would be a duplicate.
+# Members keep the order of srcs, and -D zeroes uid, gid and mtime, as above.
+genrule(
+    name = "goo_runtime_sim_archive",
+    srcs = RUNTIME_UNITS + [
+        ":io",
+        "//src/runtime/sim:sim_sched",
+        "//src/runtime/sim:sim_os",
+        "//src/runtime/sim:sim_main",
+    ],
+    outs = ["libgoo_runtime_sim.a"],
+    cmd = """
+root=$$PWD
+{
+  echo "create $$root/$@"
+  for f in $(SRCS); do
+    case $$f in *.a) echo "addlib $$root/$$f" ;; esac
+  done
+  echo "delete goo_os_posix.pic.o"
+  echo "save"
+  echo "end"
+} | ar -D -M
+""",
+    visibility = ["//visibility:public"],
+)
+
 # The src-scanning probe gates (task 14) read these as FILES: alloc_doors
 # greps every .c and .h for a raw strdup, doc_claims counts /proc/self/exe
 # sites, and two others compile a named handful with a shell C compiler.

@@ -1,4 +1,4 @@
-/* tests/sim/sim_main.c — the process entry of a program under the simulator
+/* src/runtime/sim/sim_main.c — the process entry of a program under the simulator
  * (spec section 8). The program's own main is renamed goo_sim_program_main
  * at compile time (-Dmain=goo_sim_program_main); this main reads the run
  * from the environment and runs that program as coroutine 0.

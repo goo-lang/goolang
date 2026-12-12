@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/sim/sim_entry_test.sh — judges the simulator's process entry
-# (tests/sim/sim_main.c) through tests/sim/sim_entry_test.c, a program
+# (src/runtime/sim/sim_main.c) through tests/sim/sim_entry_test.c, a program
 # built like every program under test.
 #
 # Three facts, each read from an artefact the run leaves behind:
@@ -14,7 +14,7 @@
 #      the seed picks how.
 #   3. The program's stdio output survives a non-pass verdict, which ends the
 #      process with _exit.
-#   4. Each invariant check of tests/sim/sim_os.c fires on its own violation
+#   4. Each invariant check of src/runtime/sim/sim_os.c fires on its own violation
 #      (spec section 7). Read from the exit status AND the trace header's
 #      verdict and detail, so the check that fired is the one the case broke.
 #      Seeds 1..4 each, because a case with two threads must fire on every

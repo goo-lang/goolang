@@ -104,7 +104,7 @@ cc_library(
 )
 
 # The OS seam (deterministic-simulation task 1). Two implementations, never
-# linked together: src/runtime/goo_os_posix.c and tests/sim/sim_os.c.
+# linked together: src/runtime/goo_os_posix.c and src/runtime/sim/sim_os.c.
 cc_library(
     name = "goo_os_h",
     hdrs = ["goo_os.h"],

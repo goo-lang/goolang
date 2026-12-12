@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The recipe of `make lexer`: build the compiler and the runtime archive with
+# The recipe of `make lexer`: build the compiler and the runtime archives with
 # Bazel, then install both where Make and every gate expect them (spec D5,
 # section 5.3; plan Task 8).
 #
 # Usage (the Makefile is the only caller):
-#   tools/bazel_lexer.sh <compiler-dest> <runtime-dest>
+#   tools/bazel_lexer.sh <compiler-dest> <runtime-dest> <sim-runtime-dest>
 #
 # Environment, set by the Makefile from its own variables:
 #   GOO_VERSION  the version to stamp; becomes --//src/compiler:version
@@ -37,9 +37,10 @@ die() {
     exit 2
 }
 
-[ "$#" -eq 2 ] || die "usage: bazel_lexer.sh <compiler-dest> <runtime-dest>"
+[ "$#" -eq 3 ] || die "usage: bazel_lexer.sh <compiler-dest> <runtime-dest> <sim-runtime-dest>"
 compiler_dest="$1"
 runtime_dest="$2"
+sim_runtime_dest="$3"
 
 here="${BASH_SOURCE[0]%/*}"
 
@@ -52,7 +53,7 @@ case "${WERROR--Werror}" in
     *) die "unknown WERROR '$WERROR'; use the default (-Werror) or WERROR= (empty)" ;;
 esac
 
-targets=(//src/compiler:goo //src/runtime:goo_runtime_archive)
+targets=(//src/compiler:goo //src/runtime:goo_runtime_archive //src/runtime:goo_runtime_sim_archive)
 
 "$here/bazel_local.sh" build "${werror_flags[@]}" \
     "--//src/compiler:version=$GOO_VERSION" "${targets[@]}" || exit $?
@@ -91,3 +92,4 @@ install_if_differ() {
 
 install_if_differ "$bin_dir/src/compiler/goo" "$compiler_dest" 0755
 install_if_differ "$bin_dir/src/runtime/libgoo_runtime.a" "$runtime_dest" 0644
+install_if_differ "$bin_dir/src/runtime/libgoo_runtime_sim.a" "$sim_runtime_dest" 0644

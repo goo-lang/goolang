@@ -71,6 +71,12 @@ GOO
 
 # Run the extracted toolchain: unrelated cwd, both variables unset.
 run_extracted() {
+	# The sim archive ships beside the production one: `goo --sim` links it.
+	# Checked here so the self-test's victim loop reaches it.
+	if [ ! -s "$WORK/root/lib/libgoo_runtime_sim.a" ]; then
+		echo "$PROBE: the release package holds no lib/libgoo_runtime_sim.a" >"$WORK/run.log"
+		return 1
+	fi
 	( cd "$WORK/away" && env -u GOOROOT -u GOO_RUNTIME \
 	    "$WORK/root/bin/goo" run probe.goo ) >"$WORK/run.log" 2>&1
 	return $?
@@ -119,10 +125,10 @@ if [ "$SELFTEST" -eq 0 ]; then
 	exit 0
 fi
 
-# --- self-test: TWO injections, because one lookup passing does not prove the
-# --- other one runs at all. Each asserts the removal landed before trusting red.
+# --- self-test: THREE injections, because one lookup passing does not prove the
+# --- others run at all. Each asserts the removal landed before trusting red.
 fail=0
-for victim in lib/goostd lib/libgoo_runtime.a; do
+for victim in lib/goostd lib/libgoo_runtime.a lib/libgoo_runtime_sim.a; do
 	extract
 	rm -rf "${WORK:?}/root/$victim"
 	if [ -e "$WORK/root/$victim" ]; then
@@ -140,5 +146,5 @@ for victim in lib/goostd lib/libgoo_runtime.a; do
 	fi
 done
 [ $fail -ne 0 ] && exit 1
-echo "$PROBE --self-test: PASS (both tier-2 lookups are load-bearing)"
+echo "$PROBE --self-test: PASS (both tier-2 lookups and the sim archive are load-bearing)"
 exit 0

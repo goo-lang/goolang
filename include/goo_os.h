@@ -1,5 +1,5 @@
 /* include/goo_os.h — the seam. Production: src/runtime/goo_os_posix.c.
- * Simulator: tests/sim/sim_os.c. The two never link together. */
+ * Simulator: src/runtime/sim/sim_os.c. The two never link together. */
 #ifndef GOO_OS_H
 #define GOO_OS_H
 #include <stdint.h>
