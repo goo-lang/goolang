@@ -69,9 +69,9 @@ typedef struct sim_mutex_slot {
  * reaches them in a loop. Should one do so, the count of frees is bounded by
  * SIM_QUARANTINE_MAX, and the next free ends the run with the verdict
  * limit-freed-mutexes: memory use then stays bounded, and the run says why
- * it stopped. The generation still decides when the bytes of a
- * freed mutex are written into the new mutex that takes its slot (the free
- * list is last in, first out). */
+ * it stopped. The SLOT is reused (the free list is last in, first out), so
+ * the generation still matters: a free bumps it, and a stale tag that names
+ * the slot then fails the generation check and reads unknown-mutex. */
 typedef struct sim_mutex_tag {
     uint64_t magic;                  /* SIM_MUTEX_MAGIC while the seam owns the mutex */
     uint32_t slot;
