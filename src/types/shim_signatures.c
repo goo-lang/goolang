@@ -124,9 +124,9 @@ static const ShimSignature SHIM_TABLE[] = {
     { "os", "WriteFile", SHIM_RET_INT32, PARAMS_STRING_STRING, NPARAMS(PARAMS_STRING_STRING), 0, 0, 0 },
     { "os", "ReadByte",  SHIM_RET_INT32, PARAMS_STRING_INT64, NPARAMS(PARAMS_STRING_INT64), 0, 0, 0 },
     { "os", "FileSize",  SHIM_RET_INT32, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
-    // P4.8: os.ReadFile(string) !string, os.ReadLine() !string — see
-    // SHIM_RET_STRING_RESULT's doc comment in shim_signatures.h.
-    { "os", "ReadFile",  SHIM_RET_STRING_RESULT, PARAMS_STRING, NPARAMS(PARAMS_STRING), 0, 0, 0 },
+    // P4.8: os.ReadFile(string) ![]byte, os.ReadLine() !string — see the
+    // ShimRetKind doc comment in shim_signatures.h.
+    { "os", "ReadFile",  SHIM_RET_BYTES_RESULT,  PARAMS_STRING, NPARAMS(PARAMS_STRING), 0, 0, 0 },
     { "os", "ReadLine",  SHIM_RET_STRING_RESULT, NULL,          0, 0, 0, 0 },
     // math. Pi is a value member (skip, per doc comment above).
     //
@@ -276,9 +276,10 @@ int shim_signature_returns_owned_elems(const char* package, const char* name) {
     // were a slice. Refusing here makes such a row INERT: the only way to get a
     // true is to be a slice-returning row that also spells the bit.
     //
-    // SHIM_RET_STRING_SLICE is the only slice-returning kind in the enum today.
-    // If another one is added, it must be listed here deliberately, with its
-    // own proof — an omission costs reclamation and never safety.
+    // SHIM_RET_STRING_SLICE is the only kind that returns a slice of OWNED
+    // elements. SHIM_RET_BYTES_RESULT's []byte holds bytes, which own
+    // nothing. Another kind must be listed here deliberately, with its own
+    // proof — an omission costs reclamation and never safety.
     if (row->ret != SHIM_RET_STRING_SLICE) return 0;
 
     return row->returns_owned_elems;
@@ -344,13 +345,16 @@ static Type* shim_ret_type(TypeChecker* checker, ShimRetKind kind) {
             Type* err_t = type_checker_get_builtin(checker, TYPE_STRING);
             return type_error_union(int_t, err_t);
         }
-        case SHIM_RET_STRING_RESULT: {
-            // os.ReadFile / os.ReadLine (P4.8) -> !string: success=string,
-            // error=string. Shared by both rows — see the tag's doc comment
-            // in shim_signatures.h for why this is one case, not two.
-            Type* str_t = type_checker_get_builtin(checker, TYPE_STRING);
+        case SHIM_RET_STRING_RESULT:
+        case SHIM_RET_BYTES_RESULT: {
+            // os.ReadLine (P4.8) -> !string, and os.ReadFile -> ![]byte as Go's
+            // ReadFile returns, so `data, err := os.ReadFile(p)` ports
+            // unchanged. Both carry a string error. One case, one return.
             Type* err_t = type_checker_get_builtin(checker, TYPE_STRING);
-            return type_error_union(str_t, err_t);
+            Type* val_t = (kind == SHIM_RET_BYTES_RESULT)
+                ? type_slice(type_checker_get_builtin(checker, TYPE_UINT8))
+                : type_checker_get_builtin(checker, TYPE_STRING);
+            return type_error_union(val_t, err_t);
         }
         case SHIM_RET_F64_RESULT: {
             // far.RecvF64 (M2-B1) -> !float64: success=float64, error=string

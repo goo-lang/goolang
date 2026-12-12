@@ -3839,7 +3839,7 @@ static ValueInfo* codegen_generate_atoi_call(CodeGenerator* codegen, TypeChecker
 #endif
 }
 
-// os.ReadFile(string) -> !string / os.ReadLine() -> !string (P4.8).
+// os.ReadFile(string) -> ![]byte / os.ReadLine() -> !string (P4.8).
 // Both runtime functions (goo_os_read_file, goo_os_read_line) share the
 // SAME ok-flag + goo_string_t* out-param shape as goo_string_to_int above
 // (see codegen_generate_atoi_call) — an i32 ok return plus one out-param
@@ -3862,11 +3862,11 @@ static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, Ty
 #else
     if (!codegen || !checker || !expr) return NULL;
 
-    // The !string result type is in expr->node_type (set by shim_signature_lookup
-    // via SHIM_RET_STRING_RESULT).
+    // The !string or ![]byte result type is in expr->node_type (set by
+    // shim_signature_lookup via SHIM_RET_STRING_RESULT / SHIM_RET_BYTES_RESULT).
     Type* result_type = expr->node_type;
     if (!result_type || !type_is_error_union(result_type)) {
-        codegen_error(codegen, expr->pos, "%s: no !string type context", runtime_symbol);
+        codegen_error(codegen, expr->pos, "%s: no error-union type context", runtime_symbol);
         return NULL;
     }
     LLVMTypeRef union_llvm = codegen_type_to_llvm(codegen, result_type);
@@ -3903,11 +3903,33 @@ static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, Ty
     LLVMBasicBlockRef merge_block   = codegen_create_block(codegen, "str_result.merge");
     LLVMBuildCondBr(codegen->builder, cond, success_block, error_block);
 
-    // Success block: load *out (the success content), wrap in !string success union.
+    // Success block: load *out (the success content), wrap in the success union.
     codegen_set_insert_point(codegen, success_block);
     LLVMValueRef success_str = LLVMBuildLoad2(codegen->builder, string_llvm, out_ptr, "str_result_val");
     Type* value_type = result_type->data.error_union.value_type;
-    LLVMValueRef succ = codegen_create_error_union_success(codegen, union_llvm, success_str, value_type);
+    LLVMValueRef success_val = success_str;
+    if (value_type && value_type->kind == TYPE_SLICE) {
+        // os.ReadFile's ![]byte: the runtime read the file into a fresh
+        // goo_alloc block that nothing else holds, which is exactly a slice's
+        // backing array, so the slice takes the buffer over as {data, len,
+        // cap=len}. No copy, and no second owner.
+        // The slice adopts a byte buffer, so only []byte may take this arm.
+        GOO_ASSERT((value_type->data.slice.element_type != NULL) &&
+                   (value_type->data.slice.element_type->kind == TYPE_UINT8));
+        LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, value_type);
+        if (!slice_llvm) {
+            codegen_error(codegen, expr->pos, "%s: cannot lower the []byte result type",
+                          runtime_symbol);
+            return NULL;
+        }
+        LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, success_str, 0, "bytes_result_data");
+        LLVMValueRef len = LLVMBuildExtractValue(codegen->builder, success_str, 1, "bytes_result_len");
+        success_val = LLVMGetUndef(slice_llvm);
+        success_val = LLVMBuildInsertValue(codegen->builder, success_val, data, 0, "bytes_result_sl_data");
+        success_val = LLVMBuildInsertValue(codegen->builder, success_val, len, 1, "bytes_result_sl_len");
+        success_val = LLVMBuildInsertValue(codegen->builder, success_val, len, 2, "bytes_result_sl_cap");
+    }
+    LLVMValueRef succ = codegen_create_error_union_success(codegen, union_llvm, success_val, value_type);
     LLVMBuildBr(codegen->builder, merge_block);
     LLVMBasicBlockRef success_exit = LLVMGetInsertBlock(codegen->builder);
 

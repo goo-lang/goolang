@@ -388,7 +388,7 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_os_getenv", string_type, params, 1);
     }
 
-    // os.ReadFile(string) !string / os.ReadLine() !string (P4.8): same
+    // os.ReadFile(string) ![]byte / os.ReadLine() !string (P4.8): same
     // ok-flag + out-param shape as goo_string_to_int above.
     // int goo_os_read_file(const char* path, goo_string_t* out)
     {
