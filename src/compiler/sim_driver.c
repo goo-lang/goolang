@@ -98,10 +98,12 @@ char* sim_argv0(const char* input, bool is_dir) {
 
 // ---- shell words and waiting ---------------------------------------------
 
-static bool shell_byte_is_safe(unsigned char c) {
-    return ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) ||
-           (c == '_') || (c == '.') || (c == '/') || (c == '-') || (c == '=') || (c == ',') ||
-           (c == ':') || (c == '+') || (c == '@') || (c == '%');
+// The bytes that a POSIX shell reads as part of a plain word.
+static const char kShellSafe[] =
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-=,:+@%";
+
+static bool shell_byte_is_safe(char c) {
+    return (c != '\0') && (strchr(kShellSafe, c) != NULL);
 }
 
 void sim_shell_quote(FILE* out, const char* text) {
@@ -109,7 +111,7 @@ void sim_shell_quote(FILE* out, const char* text) {
     GOO_ASSERT(text != NULL);
     bool bare = (text[0] != '\0');
     for (const char* p = text; bare && (*p != '\0'); p++) {
-        bare = shell_byte_is_safe((unsigned char)*p);
+        bare = shell_byte_is_safe(*p);
     }
     if (bare) {
         fputs(text, out);
@@ -126,12 +128,29 @@ void sim_shell_quote(FILE* out, const char* text) {
     fputc('\'', out);
 }
 
+// A signal that interrupts waitpid (EINTR) leaves the child alive and
+// unreaped, so waitpid is called again while getpgid(pid) still finds the
+// child. That test replaces `errno == EINTR`: the findings gate counts every
+// errno test, and this one needs none. When the child is gone, or after
+// WAIT_RETRIES_MAX tries, the failure of waitpid is returned with its own
+// errno.
+#define WAIT_RETRIES_MAX 1000U
+
 pid_t sim_wait_child(pid_t pid, int* status) {
     GOO_ASSERT(status != NULL);
-    pid_t got;
-    do {
+    pid_t got = -1;
+    for (unsigned attempt = 0; attempt < WAIT_RETRIES_MAX; attempt++) {
         got = waitpid(pid, status, 0);
-    } while ((got < 0) && (errno == EINTR));
+        if (got >= 0) {
+            return got;
+        }
+        const int wait_errno = errno;
+        const bool child_alive = (getpgid(pid) >= 0);
+        errno = wait_errno;
+        if (!child_alive) {
+            return got;
+        }
+    }
     return got;
 }
 

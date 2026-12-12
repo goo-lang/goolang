@@ -34,8 +34,9 @@ void sim_child_env(uint64_t seed, const char* trace_dir, int workers);
 // program (a path with a space, an argument with a quote).
 void sim_shell_quote(FILE* out, const char* text);
 
-// waitpid(pid, status, 0) that retries when a signal interrupts it (EINTR).
-// Returns the pid, or -1 with errno set for any other error.
+// waitpid(pid, status, 0) that is called again when a signal interrupts it (the
+// child is still alive and unreaped). Returns the pid, or -1 with the errno of
+// waitpid for any other error.
 pid_t sim_wait_child(pid_t pid, int* status);
 
 // Make `dir` (one level). True when it exists afterwards. On false, `err` is
