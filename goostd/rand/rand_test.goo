@@ -1,0 +1,156 @@
+// Tests for package rand.
+//
+// The SplitMix64 vectors are the published outputs of the reference
+// generator for seed 0 (Vigna's splitmix64.c), not values this package
+// produced, so they catch a wrong constant or wrong 64-bit arithmetic. The rest
+// are properties: ranges, determinism for a seed, and that Perm and Shuffle
+// return permutations.
+package rand
+
+import "testing"
+
+func TestSplitMixVectors(t *testing.T) {
+	s := &splitMix{}
+	s.Seed(0)
+	want := []uint64{0xe220a8397b1dcdaf, 0x6e789e6aa1b965f4, 0x06c45d188009454f}
+	for i := 0; i < len(want); i++ {
+		got := s.Uint64()
+		if got != want[i] {
+			t.Errorf("splitmix64 draw %d = %d, want %d", i, got, want[i])
+		}
+	}
+}
+
+func TestSeedIsDeterministic(t *testing.T) {
+	a := New(NewSource(42))
+	b := New(NewSource(42))
+	for i := 0; i < 100; i++ {
+		if a.Int63() != b.Int63() {
+			t.Fatalf("draw %d differs between two generators seeded 42", i)
+		}
+	}
+	first := a.Uint64()
+	a.Seed(7)
+	b.Seed(7)
+	if a.Uint64() != b.Uint64() {
+		t.Error("Seed(7) did not reset both generators to one state")
+	}
+	if first == 0 {
+		t.Error("Uint64 returned 0, which a working generator almost never does")
+	}
+}
+
+func TestIntnCoversItsRange(t *testing.T) {
+	r := New(NewSource(1))
+	counts := make([]int, 7)
+	for i := 0; i < 14000; i++ {
+		v := r.Intn(7)
+		if v < 0 || v >= 7 {
+			t.Fatalf("Intn(7) = %d, outside [0, 7)", v)
+		}
+		counts[v]++
+	}
+	for k := 0; k < 7; k++ {
+		// 2,000 expected per bucket; 1,500 is about 12 standard deviations low.
+		if counts[k] < 1500 {
+			t.Errorf("Intn(7) gave %d only %d times in 14000", k, counts[k])
+		}
+	}
+}
+
+func TestRangesOfEveryDraw(t *testing.T) {
+	r := New(NewSource(3))
+	for i := 0; i < 2000; i++ {
+		if v := r.Int63(); v < 0 {
+			t.Fatalf("Int63 = %d < 0", v)
+		}
+		if v := r.Int31(); v < 0 {
+			t.Fatalf("Int31 = %d < 0", v)
+		}
+		if v := r.Int(); v < 0 {
+			t.Fatalf("Int = %d < 0", v)
+		}
+		if v := r.Int63n(1000); v < 0 || v >= 1000 {
+			t.Fatalf("Int63n(1000) = %d", v)
+		}
+		if v := r.Int63n(64); v < 0 || v >= 64 {
+			t.Fatalf("Int63n(64) = %d", v)
+		}
+		if v := r.Int31n(10); v < 0 || v >= 10 {
+			t.Fatalf("Int31n(10) = %d", v)
+		}
+		if f := r.Float64(); f < 0.0 || f >= 1.0 {
+			t.Fatalf("Float64 = %f", f)
+		}
+		if f := r.Float32(); f < 0.0 || f >= 1.0 {
+			t.Fatalf("Float32 = %f", f)
+		}
+		_ = r.Uint32()
+	}
+}
+
+func TestPermIsAPermutation(t *testing.T) {
+	r := New(NewSource(9))
+	p := r.Perm(50)
+	seen := make([]bool, 50)
+	for i := 0; i < len(p); i++ {
+		if p[i] < 0 || p[i] >= 50 || seen[p[i]] {
+			t.Fatalf("Perm(50)[%d] = %d is out of range or repeated", i, p[i])
+		}
+		seen[p[i]] = true
+	}
+	if len(r.Perm(0)) != 0 {
+		t.Error("Perm(0) is not empty")
+	}
+}
+
+func TestShuffleKeepsTheElements(t *testing.T) {
+	r := New(NewSource(11))
+	xs := []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+	r.Shuffle(len(xs), func(i, j int) {
+		xs[i], xs[j] = xs[j], xs[i]
+	})
+	sum := 0
+	moved := 0
+	for i := 0; i < len(xs); i++ {
+		sum += xs[i]
+		if xs[i] != i {
+			moved++
+		}
+	}
+	if sum != 45 {
+		t.Errorf("Shuffle changed the elements: sum %d, want 45", sum)
+	}
+	if moved == 0 {
+		t.Error("Shuffle of 10 elements moved nothing")
+	}
+}
+
+func TestTopLevelFunctions(t *testing.T) {
+	Seed(5)
+	r := New(NewSource(5))
+	if Intn(100) != r.Intn(100) || Int63() != r.Int63() || Int63n(77) != r.Int63n(77) {
+		t.Error("the top-level functions do not follow Seed(5)")
+	}
+	if Int31n(9) != r.Int31n(9) || Int31() != r.Int31() || Int() != r.Int() {
+		t.Error("the top-level int32 and int functions do not follow Seed(5)")
+	}
+	if Uint32() != r.Uint32() || Uint64() != r.Uint64() {
+		t.Error("the top-level unsigned functions do not follow Seed(5)")
+	}
+	if Float64() != r.Float64() || Float32() != r.Float32() {
+		t.Error("the top-level float functions do not follow Seed(5)")
+	}
+	p := Perm(5)
+	q := r.Perm(5)
+	for i := 0; i < 5; i++ {
+		if p[i] != q[i] {
+			t.Errorf("Perm(5)[%d] = %d, want %d", i, p[i], q[i])
+		}
+	}
+	n := 0
+	Shuffle(4, func(i, j int) { n++ })
+	if n != 3 {
+		t.Errorf("Shuffle(4) swapped %d times, want 3", n)
+	}
+}

@@ -150,6 +150,9 @@ typedef struct {
 static const ImportPathAlias import_path_aliases[] = {
     {"unicode/utf8", "utf8"},
     {"math/bits", "bits"},
+    // A Goo-authored package with Go's API (goostd/rand/rand.go says how its
+    // numbers differ); Go programs spell it math/rand.
+    {"math/rand", "rand"},
     // Go spells it `path/filepath`, and a program ported from Go writes that.
     // Without the alias the flat `filepath` would be the ONLY spelling that
     // resolves, which is a gratuitous divergence in the one place a reader is
