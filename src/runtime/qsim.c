@@ -39,7 +39,8 @@ typedef struct {
 
 static qsim_state_t* g_table[GOO_QSIM_MAX_HANDLES];
 static _Atomic(goo_mutex_t*) g_lock;
-// Draws made by this process so far. Guarded by the handle-table lock.
+// Draws that qsim made so far (qir_sim.c also draws from goo_os_random_u64,
+// and those draws are not counted here). Guarded by the handle-table lock.
 static uint64_t g_draws;
 
 // The lock is made on first use. A thread that loses the race frees its copy.
@@ -335,6 +336,8 @@ int64_t goo_qsim_sample(int64_t h, int64_t shots) {
     if (shots < 1 || shots > GOO_QSIM_MAX_SHOTS) {
         qsim_fail(true, "qsim: shot count %lld is outside 1..10000000", shots);
     }
+    // The lock is held during all draws on purpose: g_draws and the draw order
+    // must not change under another sample, or a replay would differ.
     uint64_t draws_before = g_draws;
     qsim_hist_clear(&st->hist);
     qsim_sample_into(st, shots, &st->hist);

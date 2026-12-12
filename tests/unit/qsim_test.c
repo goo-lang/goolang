@@ -107,7 +107,7 @@ static void expect_refusal(child_fn fn, const char* needle, const char* label) {
 }
 
 int main(void) {
-    goo_check_expect(5);
+    goo_check_expect(6);
 
     goo_check_row(0, "bell_exact");
     {
@@ -194,6 +194,126 @@ int main(void) {
     expect_refusal(child_cx11, "qubit 1 twice", "CX(1,1)");
     expect_refusal(child_op11, "op 11", "op 11");
     expect_refusal(child_shots0, "shot count 0", "sample(h, 0)");
+
+    goo_check_row(5, "phases_and_bit_order");
+    {
+        const double pi = 3.14159265358979323846;
+        const double t = 0.7;
+        int64_t h;
+        // Bit order: qubit 1 is bit 1, so X on qubit 1 of 2 gives index 2.
+        h = goo_qsim_new(2);
+        goo_qsim_gate(h, GOO_QSIM_OP_X, 1, 0, 0);
+        goo_check(near(goo_qsim_prob(h, 2), 1.0), "X on qubit 1 gives basis index 2");
+        goo_qsim_free(h);
+
+        // H|0> = |+>. S S = Z sends |+> to |->, and H sends |-> to |1>.
+        h = goo_qsim_new(1);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_S, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_S, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_check(near(goo_qsim_prob(h, 1), 1.0), "H S S H gives |1>");
+        goo_qsim_free(h);
+        h = goo_qsim_new(1);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_SDG, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_SDG, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_check(near(goo_qsim_prob(h, 1), 1.0), "H SDG SDG H gives |1>");
+        goo_qsim_free(h);
+        // S SDG = I, so H S SDG H returns to |0>.
+        h = goo_qsim_new(1);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_S, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_SDG, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_check(near(goo_qsim_prob(h, 0), 1.0), "H S SDG H gives |0>");
+        goo_qsim_free(h);
+
+        // The sign of S. H gives (|0> + |1>)/sqrt2. A phase e^{i phi} on |1>
+        // and then RX(pi/2) give prob(1) = (1 - sin phi)/2. S has phi = +pi/2
+        // so prob(1) = 0, and SDG has phi = -pi/2 so prob(1) = 1.
+        h = goo_qsim_new(1);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_S, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_RX, 0, 0, pi / 2);
+        goo_check(near(goo_qsim_prob(h, 1), 0.0), "H S RX(pi/2): prob(1) = 0");
+        goo_qsim_free(h);
+        h = goo_qsim_new(1);
+        goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_SDG, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_RX, 0, 0, pi / 2);
+        goo_check(near(goo_qsim_prob(h, 1), 1.0), "H SDG RX(pi/2): prob(1) = 1");
+        goo_qsim_free(h);
+
+        // The sign of RZ. RZ(t) on |+> gives the relative phase e^{i t}, so
+        // with RX(pi/2) after it, prob(1) = (1 - sin t)/2. For -t the value
+        // is (1 + sin t)/2, which differs for t = 0.7.
+        for (int k = 0; k < 2; k++) {
+            double angle = (k == 0) ? t : -t;
+            double want = (k == 0) ? (1.0 - sin(t)) / 2.0 : (1.0 + sin(t)) / 2.0;
+            h = goo_qsim_new(1);
+            goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+            goo_qsim_gate(h, GOO_QSIM_OP_RZ, 0, 0, angle);
+            goo_qsim_gate(h, GOO_QSIM_OP_RX, 0, 0, pi / 2);
+            goo_check(near(goo_qsim_prob(h, 1), want), k == 0 ? "RZ(+t) phase sign" : "RZ(-t) phase sign");
+            goo_qsim_free(h);
+        }
+
+        // The sign of RX. RX(t)|0> = (c, -i s), with c = cos(t/2) and
+        // s = sin(t/2). S gives (c, s). H then gives prob(1) = (c - s)^2 / 2
+        // = (1 - sin t)/2. With RX(-t) the state is (c, -s) and the value is
+        // (1 + sin t)/2.
+        for (int k = 0; k < 2; k++) {
+            double angle = (k == 0) ? t : -t;
+            double want = (k == 0) ? (1.0 - sin(t)) / 2.0 : (1.0 + sin(t)) / 2.0;
+            h = goo_qsim_new(1);
+            goo_qsim_gate(h, GOO_QSIM_OP_RX, 0, 0, angle);
+            goo_qsim_gate(h, GOO_QSIM_OP_S, 0, 0, 0);
+            goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+            goo_check(near(goo_qsim_prob(h, 1), want), k == 0 ? "RX(+t) phase sign" : "RX(-t) phase sign");
+            goo_qsim_free(h);
+        }
+
+        // Y. A flipped sign of the whole matrix is a global phase that no
+        // probability can see, so the test uses a sign error in ONE imaginary
+        // part, which makes the matrix -iX. RX(pi/2)|0> = (1, -i)/sqrt2.
+        // Y gives (-i * -i, i)/sqrt2 = (-1, i)/sqrt2, and RX(pi/2) gives
+        // amp1 = (-i * -1 + i)/2 = i, so prob(1) = 1. The matrix -iX gives
+        // (-1, -i)/sqrt2 and amp1 = (i - i)/2 = 0, so prob(1) = 0.
+        h = goo_qsim_new(1);
+        goo_qsim_gate(h, GOO_QSIM_OP_RX, 0, 0, pi / 2);
+        goo_qsim_gate(h, GOO_QSIM_OP_Y, 0, 0, 0);
+        goo_qsim_gate(h, GOO_QSIM_OP_RX, 0, 0, pi / 2);
+        goo_check(near(goo_qsim_prob(h, 1), 1.0), "RX(pi/2) Y RX(pi/2) gives |1>");
+        goo_qsim_free(h);
+
+        // CZ. H on both qubits gives |++>. CZ gives (|00> + |01> + |10> -
+        // |11>)/2. H on qubit 1 then leaves (|00> + |11>)/sqrt2, so
+        // prob(3) = 0.5. Without CZ, H on qubit 1 returns it to |0>, so
+        // prob(3) = 0.
+        for (int k = 0; k < 2; k++) {
+            h = goo_qsim_new(2);
+            goo_qsim_gate(h, GOO_QSIM_OP_H, 0, 0, 0);
+            goo_qsim_gate(h, GOO_QSIM_OP_H, 1, 0, 0);
+            if (k == 0) {
+                goo_qsim_gate(h, GOO_QSIM_OP_CZ, 0, 1, 0);
+            }
+            goo_qsim_gate(h, GOO_QSIM_OP_H, 1, 0, 0);
+            goo_check(near(goo_qsim_prob(h, 3), k == 0 ? 0.5 : 0.0), k == 0 ? "CZ gives prob(3) = 0.5" : "no CZ gives prob(3) = 0");
+            goo_qsim_free(h);
+        }
+
+        // CX on a state with imaginary parts. RX(pi/2) on the control gives
+        // (|0> - i|1>)/sqrt2, and CX(0,1) gives (|00> - i|11>)/sqrt2. The
+        // swap must move the imaginary part: prob(3) = 0.5 and prob(1) = 0.
+        h = goo_qsim_new(2);
+        goo_qsim_gate(h, GOO_QSIM_OP_RX, 0, 0, pi / 2);
+        goo_qsim_gate(h, GOO_QSIM_OP_CX, 0, 1, 0);
+        goo_check(near(goo_qsim_prob(h, 3), 0.5) && near(goo_qsim_prob(h, 1), 0.0),
+                  "CX moves the imaginary part of the control branch");
+        goo_qsim_free(h);
+    }
 
     return goo_check_done("qsim");
 }

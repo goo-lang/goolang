@@ -1,12 +1,12 @@
 diff --git a/src/runtime/qsim.c b/src/runtime/qsim.c
-index 00510992..6db1ab96 100644
 --- a/src/runtime/qsim.c
 +++ b/src/runtime/qsim.c
-@@ -192,7 +192,6 @@ static void qsim_apply_cx(qsim_state_t* st, int64_t control, int64_t target) {
-         a0[0] = a1[0];
-         a0[1] = a1[1];
-         a1[0] = r;
--        a1[1] = im;
+@@ -155,7 +156,7 @@ static bool qsim_matrix(int64_t op, double theta, qsim_mat_t* m) {
+     case GOO_QSIM_OP_SDG: m->re[0] = 1; m->im[3] = -1; return true;
+     case GOO_QSIM_OP_RX:  m->re[0] = c; m->re[3] = c; m->im[1] = -s; m->im[2] = -s; return true;
+     case GOO_QSIM_OP_RY:  m->re[0] = c; m->re[1] = -s; m->re[2] = s; m->re[3] = c; return true;
+-    case GOO_QSIM_OP_RZ:  m->re[0] = c; m->im[0] = -s; m->re[3] = c; m->im[3] = s; return true;
++    case GOO_QSIM_OP_RZ:  m->re[0] = c; m->im[0] = s; m->re[3] = c; m->im[3] = -s; return true;
+     default:              return false;
      }
  }
- 
