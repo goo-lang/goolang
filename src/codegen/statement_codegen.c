@@ -1889,7 +1889,7 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
                 // no address to reuse, so spill the value into a temp
                 // alloca and GEP off of that instead.
                 LLVMTypeRef arr_llvm = codegen_type_to_llvm(codegen, arr_type);
-                LLVMValueRef tmp_alloca = codegen_create_alloca(codegen, arr_llvm, "range_arr_tmp");
+                LLVMValueRef tmp_alloca = codegen_create_entry_alloca(codegen, arr_llvm, "range_arr_tmp");
                 LLVMBuildStore(codegen->builder, raw, tmp_alloca);
                 data_ptr = tmp_alloca;
             }
@@ -4602,8 +4602,8 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
     // is marked inactive with a NULL channel so the runtime skips it). All types
     // are built in codegen->context — the same fix M7 applied to channels.
     LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
-    LLVMValueRef cases_array = LLVMBuildArrayAlloca(codegen->builder, select_case_type,
-                                                   LLVMConstInt(LLVMInt64TypeInContext(ctx), case_count, 0),
+    LLVMValueRef cases_array = codegen_create_entry_alloca(codegen,
+                                                   LLVMArrayType(select_case_type, (unsigned)case_count),
                                                    "select_cases");
 
     // Create basic blocks for each case and the end

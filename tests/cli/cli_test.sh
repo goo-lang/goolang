@@ -510,6 +510,18 @@ echo busy-ok
 EOS
 check sim_time_limit_busy_main 0 "busy-ok" empty bash "$WORK/sim_time_limit_busy_main.sh"
 
+cat > "$WORK/loop_allocas_in_entry.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+'$COMPILER' --emit-llvm -o loop_scratch.ll '$SIMDIR/loop_scratch.goo' || exit 91
+[ -s loop_scratch.ll ] || exit 92
+python3 -I '$SIMDIR/alloca_in_entry.py' loop_scratch.ll || exit 93
+'$COMPILER' run '$SIMDIR/loop_scratch.goo' > loop_scratch.out 2>&1 || exit 94
+cmp -s loop_scratch.out '$SIMDIR/loop_scratch.expected.txt' || { cat loop_scratch.out; exit 95; }
+echo allocas-ok
+EOS
+check loop_allocas_in_entry 0 "allocas-ok" empty bash "$WORK/loop_allocas_in_entry.sh"
+
 # goo test --sim --seeds N: one process per seed, a replay of each failure.
 cat > "$WORK/sim_test_all_pass.sh" <<EOS
 set -u
