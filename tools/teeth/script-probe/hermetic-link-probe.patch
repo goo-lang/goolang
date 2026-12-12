@@ -1,0 +1,12 @@
+diff --git a/scripts/hermetic_link_probe.sh b/scripts/hermetic_link_probe.sh
+index efc63b52..3544e201 100755
+--- a/scripts/hermetic_link_probe.sh
++++ b/scripts/hermetic_link_probe.sh
+@@ -44,7 +44,6 @@ GOO
+ # The recipe, exactly as CLAUDE.md gives it.
+ "$COMPILER" -o "$W/prog" "$W/prog.goo" \
+     --linker="$CLANG" \
+-    --link-flag=--sysroot="$SYSROOT" \
+     --link-flag=-fuse-ld=lld \
+     --link-flag=--rtlib=libgcc \
+     --link-flag=-Wl,--trace > "$W/link.log" 2>&1 \

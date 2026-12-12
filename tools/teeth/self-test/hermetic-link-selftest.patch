@@ -1,0 +1,12 @@
+diff --git a/scripts/hermetic_link_probe.sh b/scripts/hermetic_link_probe.sh
+--- a/scripts/hermetic_link_probe.sh
++++ b/scripts/hermetic_link_probe.sh
+@@ -41,7 +41,7 @@
+         real="$(readlink -f -- "$f")"  # escape-ok: computes a path for comparison only; nothing is read through it
+         case "$real" in
+             "$sysroot"/*) ;;
+-            *) echo "    from outside the sysroot: $f"; outside=$((outside + 1)) ;;
++            *) echo "    from outside the sysroot: $f" ;;
+         esac
+     done <<< "$inputs"
+     if [ "$outside" -ne 0 ]; then

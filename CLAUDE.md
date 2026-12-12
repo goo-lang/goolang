@@ -419,6 +419,33 @@ must use ymm registers in `axpy`, and the default and `x86-64` builds must
 not. `target_cpu_selftest` proves the probe can go red. Both need an x86_64
 host with AVX2 to run the haswell build.
 
+## Linking
+
+`bin/goo` links a program by forking the system C toolchain: `gcc` on Linux,
+`clang` on macOS, found on `PATH` (ADR 0006: a named prerequisite, as Rust's
+`cc` is). `--linker <prog>` and `--link-flag <flag>` override it. When the
+linker is not found, goo says so: `goo: error: linker 'gcc' not found on
+PATH; install a C toolchain, or name one with --linker`. A linker that runs
+and fails still prints the whole command.
+
+**The hermetic recipe** links with the downloaded toolchain and no host C
+toolchain at all:
+
+    goo -o prog prog.goo --linker=<llvm>/bin/clang \
+        --link-flag=--sysroot=<@llvm_sysroot>/sysroot \
+        --link-flag=-fuse-ld=lld --link-flag=--rtlib=libgcc
+
+Measured 2026-12-12: it links and runs, and only the C start files change
+(host GCC against the sysroot's GCC 13). It does NOT lower the glibc floor:
+either way a program needs glibc 2.38 or later, because
+`libgoo_runtime.a` is compiled against the sysroot's 2.39 headers. Bundling a
+linker by default was measured and deferred (ADR 0006 addendum): the
+downloaded `lld` is 213 MB and `clang` 282 MB, against `bin/goo`'s 66 MB, for
+no safety gain. Gated by `//tests/probes:hermetic_link_probe`, which also
+checks through `--trace` that every C start file and shared library came from
+the sysroot, and by `link_flags_probe` (the missing-linker message, with `gcc`
+absent from `PATH`).
+
 ## Diagnostic format
 
 Every user-facing compiler error and warning prints

@@ -265,6 +265,8 @@ test_suite(
         "//tests/probes:gpu_kernel_reject_probe",
         "//tests/probes:gpu_kernel_reject_selftest",
         "//tests/probes:guard_probe",
+        "//tests/probes:hermetic_link_probe",
+        "//tests/probes:hermetic_link_selftest",
         "//tests/probes:hexesc_probe",
         "//tests/probes:hexesc_reject_probe",
         "//tests/probes:if_init_scope_reject_probe",
