@@ -82,6 +82,7 @@ void type_checker_free(TypeChecker* checker) {
     if (!checker) return;
 
     scope_free(checker->current_scope);
+    free(checker->decl_struct_types);  // the array only: the Types are borrowed
 
     // Free builtin types
     if (checker->builtin_types) {
@@ -3282,6 +3283,20 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
 // type_check_type_decl used to produce on its own (now-removed) inline
 // shell-creation duplicate check, so existing reject fixtures are unaffected
 // by moving the check earlier.
+// Append one top-level struct type to the program-wide list the
+// interface-target RTTI collector reads (types.h, decl_struct_types).
+static void record_decl_struct_type(TypeChecker* checker, Type* t) {
+    GOO_ASSERT((checker != NULL) && (t != NULL));
+    if (checker->decl_struct_count == checker->decl_struct_cap) {
+        checker->decl_struct_cap = (checker->decl_struct_cap != 0U)
+                                       ? (checker->decl_struct_cap * 2U) : 16U;
+        checker->decl_struct_types = xrealloc(checker->decl_struct_types,
+                                              checker->decl_struct_cap * sizeof(Type*));
+    }
+    checker->decl_struct_types[checker->decl_struct_count] = t;
+    checker->decl_struct_count++;
+}
+
 static int declare_type_shells(TypeChecker* checker, ASTNode* decls) {
     for (ASTNode* decl = decls; decl; decl = decl->next) {
         if (decl->type != AST_TYPE_DECL) continue;
@@ -3305,6 +3320,9 @@ static int declare_type_shells(TypeChecker* checker, ASTNode* decls) {
             type_error(checker, decl->pos, "Type '%s' already declared", td->name);
             variable_free(fwd);
             return 0;
+        }
+        if (body_kind == AST_STRUCT_TYPE) {
+            record_decl_struct_type(checker, shell);
         }
     }
     return 1;

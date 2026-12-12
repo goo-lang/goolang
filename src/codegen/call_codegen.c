@@ -5275,9 +5275,14 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
         }
 
         if (verb == 'd') {
-            // %d — signed decimal integer
-            if (kind != TYPE_INT8 && kind != TYPE_INT16 &&
-                kind != TYPE_INT32 && kind != TYPE_INT64) {
+            // %d — decimal integer, signed or unsigned as Go prints it. An
+            // unsigned value is zero-extended and printed unsigned: through
+            // the signed printer the uint64 maximum would read as -1.
+            const bool is_unsigned = (kind == TYPE_UINT8) || (kind == TYPE_UINT16) ||
+                                     (kind == TYPE_UINT32) || (kind == TYPE_UINT64);
+            const bool is_signed = (kind == TYPE_INT8) || (kind == TYPE_INT16) ||
+                                   (kind == TYPE_INT32) || (kind == TYPE_INT64);
+            if (!is_signed && !is_unsigned) {
                 codegen_error(c, arg_cursor->pos,
                               sprintf_mode ? "fmt.Sprintf: %%d requires an integer argument"
                                            : "fmt.Printf: %%d requires an integer argument");
@@ -5285,17 +5290,32 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                 ok = 0;
                 break;
             }
-            LLVMValueRef w = LLVMBuildSExt(c->builder, arg_val->llvm_value,
-                                            LLVMInt64TypeInContext(c->context), "sext");
+            LLVMTypeRef i64 = LLVMInt64TypeInContext(c->context);
+            LLVMValueRef w = is_unsigned
+                                 ? LLVMBuildZExt(c->builder, arg_val->llvm_value, i64, "zext")
+                                 : LLVMBuildSExt(c->builder, arg_val->llvm_value, i64, "sext");
+            LLVMValueRef dec_print_fn = print_int_fn;
+            LLVMValueRef dec_str_fn = int_to_str_fn;
+            if (is_unsigned) {
+                dec_print_fn = LLVMGetNamedFunction(c->module, "goo_print_uint");
+                dec_str_fn = LLVMGetNamedFunction(c->module, "goo_uint_to_string");
+                if (!dec_print_fn || !dec_str_fn) {
+                    codegen_error(c, arg_cursor->pos,
+                                  "fmt: goo_print_uint or goo_uint_to_string not found in module");
+                    value_info_free(arg_val);
+                    ok = 0;
+                    break;
+                }
+            }
             if (!sprintf_mode) {
                 LLVMValueRef pargs[] = { w };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_int_fn),
-                               print_int_fn, pargs, 1, "");
+                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(dec_print_fn),
+                               dec_print_fn, pargs, 1, "");
             } else {
                 LLVMValueRef s_args[] = { w };
                 LLVMValueRef s = LLVMBuildCall2(c->builder,
-                                                LLVMGlobalGetValueType(int_to_str_fn),
-                                                int_to_str_fn, s_args, 1, "sp_int");
+                                                LLVMGlobalGetValueType(dec_str_fn),
+                                                dec_str_fn, s_args, 1, "sp_int");
                 LLVMValueRef cargs[] = { acc, s };
                 acc = LLVMBuildCall2(c->builder,
                                      LLVMGlobalGetValueType(concat_fn),

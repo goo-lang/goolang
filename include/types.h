@@ -846,6 +846,17 @@ struct TypeChecker {
     // plain value position (`f := c.get` — receiver stripped, a callable
     // func value). Tail-appended per the M10 convention (ast.h).
     int selector_call_position;
+
+    // Every top-level struct type of the PROGRAM, main and every package, in
+    // declaration order: declare_type_shells appends each shell it makes. The
+    // interface-target RTTI collector (codegen_collect_iface_implementers)
+    // reads it, because a package's own types live in that package's scope,
+    // which the root-scope walk never reaches. The Types are borrowed (no
+    // Variable owns its Type); only the array is freed. Tail-appended per the
+    // M10 convention (ast.h).
+    Type** decl_struct_types;
+    size_t decl_struct_count;
+    size_t decl_struct_cap;
 };
 
 // Type creation functions

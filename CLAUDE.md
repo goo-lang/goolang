@@ -427,6 +427,11 @@ Two layers, both gated by `scripts/check_stdlib_coverage.sh` in verify-core:
   `bytes`, ...): real Goo/Go source under `goostd/`, resolved via GOOROOT
   (bare import = GOOROOT-then-local; `./name` = source-dir only).
 
+`math/rand` is a third kind: a Goo-AUTHORED package in `goostd/rand` with Go's
+API, NOT vendored source. Its generator is SplitMix64, so a seed gives a
+different sequence than Go's, and the shared generator starts at seed 1 (Go
+before 1.20). `Read`, `ExpFloat64`, `NormFloat64` and `NewZipf` are absent.
+
 A shim package that exports a TYPE WITH A METHOD SET (`sync.Mutex`,
 `time.Time`, `testing.T`, `os.File`) cannot use the signature table — it has
 no way to spell a receiver — so it gets a bespoke `seed_<pkg>_package_exports`
@@ -713,6 +718,14 @@ name for a PROVEN region, which is not yet implemented.
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics
 - **Arena regions** `arena { ... }` with escape-analysis auto-promotion
+- **Interface-target assertions** (`x.(I)`, `v, ok := x.(I)`, `case I:`)
+  match against a closed-world list of struct implementers: the root scope
+  plus every struct declared so far in any package (the checker's
+  `decl_struct_types`). TWO KNOWN GAPS: packages compile before main, so an
+  assertion inside a package cannot see a struct that main declares; and
+  main finds a package type's methods through the package's exports, which
+  leave out the methods of an UNEXPORTED type, so main's assertion on such a
+  value misses. Go answers true in both. examples/iface_target_pkg.goo.
 - **`goo test`**: runs `func TestXxx(t *testing.T)` in a package's `_test`
   files, with Go's output format and exit status (see the section above)
 - **`io.Writer`**: `os.Stdout`/`os.Stderr` are real `*os.File` values, and

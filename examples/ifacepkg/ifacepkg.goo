@@ -1,0 +1,61 @@
+// Package ifacepkg holds the implementer of an interface-to-interface type
+// assertion. examples/iface_target_pkg.goo imports it.
+package ifacepkg
+
+type Getter interface{ Get() int }
+
+type GetSetter interface {
+	Get() int
+	Set(v int)
+}
+
+// box is unexported: only this package can name it, so an assertion here must
+// find it without the main package's help.
+type box struct{ v int }
+
+func (b *box) Get() int  { return b.v }
+func (b *box) Set(v int) { b.v = v }
+
+// only has Get, so it is a Getter and never a GetSetter.
+type only struct{ v int }
+
+func (o *only) Get() int { return o.v }
+
+func NewBox(v int) Getter  { return &box{v: v} }
+func NewOnly(v int) Getter { return &only{v: v} }
+
+type Holder struct{ g Getter }
+
+func Hold(g Getter) *Holder { return &Holder{g: g} }
+
+// Bump asserts the held Getter to GetSetter, comma-ok, from a method.
+func (h *Holder) Bump() int {
+	if gs, ok := h.g.(GetSetter); ok {
+		gs.Set(gs.Get() + 1)
+		return gs.Get()
+	}
+	return -1
+}
+
+// Must is the single-value form, which panics on a miss.
+func Must(g Getter) GetSetter { return g.(GetSetter) }
+
+// Kind is the type-switch form.
+func Kind(g Getter) string {
+	switch g.(type) {
+	case GetSetter:
+		return "get-set"
+	default:
+		return "get-only"
+	}
+}
+
+// Counter is exported. An assertion written in main reaches its methods
+// through the package's exports; box's methods (box__Get) are not exported,
+// so main cannot see them -- a known gap, recorded in CLAUDE.md.
+type Counter struct{ n int }
+
+func (c *Counter) Get() int  { return c.n }
+func (c *Counter) Set(v int) { c.n = v }
+
+func NewCounter(v int) Getter { return &Counter{n: v} }

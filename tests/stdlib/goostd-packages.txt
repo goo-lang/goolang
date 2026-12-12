@@ -11,6 +11,7 @@ strings          goostd/strings          go
 strconv          goostd/strconv          go
 unicode/utf8     goostd/utf8             go
 math/bits        goostd/bits             go
+math/rand        goostd/rand             go
 sort             goostd/sort             go
 path/filepath    goostd/filepath         go
 io               goostd/io               go
