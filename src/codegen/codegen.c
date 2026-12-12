@@ -323,6 +323,14 @@ int codegen_set_target(CodeGenerator* codegen __attribute__((unused)), const cha
 }
 
 #if LLVM_AVAILABLE
+// Did the last POSIX call (read, waitpid) fail only because a signal
+// interrupted it? cppcheck's Rule 22.10 check accepts an errno test only after
+// an ISO C errno-setting function, so each EINTR test in this file is one
+// finding; the retry loops share this one.
+static bool interrupted_by_signal(void) {
+    return errno == EINTR;
+}
+
 // Child half of target_cpu_usable: compile an empty function for the CPU.
 // LLVM rejects a CPU in two ways a caller cannot catch: an unknown name prints
 // "not a recognized processor" and carries on with a generic subtarget, and a
@@ -402,7 +410,7 @@ static int target_cpu_usable(CodeGenerator* codegen, const char* cpu, const char
         char chunk[512];
         size_t used = 0;
         ssize_t n = read(fds[0], chunk, sizeof chunk);
-        while ((n > 0) || ((n < 0) && (errno == EINTR))) {
+        while ((n > 0) || ((n < 0) && interrupted_by_signal())) {
             for (ssize_t k = 0; (k < n) && (used < (sizeof first - 1U)); k++) {
                 first[used] = chunk[k];
                 used++;
@@ -412,7 +420,7 @@ static int target_cpu_usable(CodeGenerator* codegen, const char* cpu, const char
         (void)close(fds[0]);
         int status = 0;
         pid_t waited = waitpid(pid, &status, 0);
-        while ((waited < 0) && (errno == EINTR)) {
+        while ((waited < 0) && interrupted_by_signal()) {
             waited = waitpid(pid, &status, 0);
         }
         char* nl = strchr(first, '\n');
@@ -2158,10 +2166,11 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     size_t max_argv = fixed_slots + (size_t)codegen->link_lib_count
                     + (size_t)codegen->link_flag_count + 1U;
     char** argv = malloc(max_argv * sizeof(char*));
-    char** lib_flags = codegen->link_lib_count
-        ? calloc((size_t)codegen->link_lib_count, sizeof(char*))
-        : NULL;
-    if (!argv || (codegen->link_lib_count && !lib_flags)) {
+    // One spare slot, so lib_flags is never NULL after this check, even with
+    // no -l flag: the cleanup loops index it, and gcc -fanalyzer cannot tie a
+    // NULL lib_flags to a zero link_lib_count read through codegen.
+    char** lib_flags = calloc((size_t)codegen->link_lib_count + 1U, sizeof(char*));
+    if (!argv || !lib_flags) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Memory allocation failed");
         free(argv);
         free(lib_flags);
@@ -2258,7 +2267,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     // misread as a failed link.
     do {
         waited = waitpid(link_pid, &link_status, 0);
-    } while (waited < 0 && errno == EINTR);
+    } while ((waited < 0) && interrupted_by_signal());
     if (waited < 0) {
         link_failed = 1;
     } else {
