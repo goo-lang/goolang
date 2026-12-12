@@ -5061,10 +5061,18 @@ goo_script_probe(
     env = _SIM_QUANTUM_ENV,
 )
 
-# The schedule mode of the script has NO target. Its control (removing the two
-# goo_yield calls of goo_qsim_sample) leaves it green: 64 seeds give 61 arrival
-# orders without the yields, so the yields are not what reorders the
-# goroutines (ruling R19, task-8-report.md). The controller decides.
+# The seed reaches the scheduler's choice of the next runnable thread (ruling
+# R20). Its control keeps every draw of the stream but ignores it in the three
+# scheduler choices (runnable_pick, sim_wake_one, seeded preemption), so the
+# arrival order collapses to one value. The pick alone leaves 59 of 64 orders.
+goo_script_probe(
+    name = "sim_quantum_schedule_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["schedule"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
 
 goo_script_probe(
     name = "sim_quantum_machine_probe",
@@ -5084,13 +5092,29 @@ goo_script_probe(
     env = _SIM_QUANTUM_ENV,
 )
 
-# The canned checks of every mode, and the live check that the header hash
-# covers every record and not only the ring.
+goo_script_probe(
+    name = "sim_quantum_panic_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["panic"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+goo_script_probe(
+    name = "sim_quantum_hash_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["hash"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+# The canned checks of every mode. No compiler, no runtime archive, no clock:
+# the live half of the hash check is sim_quantum_hash_probe.
 goo_script_probe(
     name = "sim_quantum_selftest",
     size = "small",
     script = "//:scripts/sim_quantum_probe.sh",
     args = ["--self-test"],
-    data = _SIM_QUANTUM_DATA,
-    env = _SIM_QUANTUM_ENV,
 )

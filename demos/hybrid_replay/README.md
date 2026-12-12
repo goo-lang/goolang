@@ -4,9 +4,11 @@ This demo finds the ground-state energy of the H2 molecule (2-qubit tapered
 form, STO-3G, 0.735 Angstrom) with a variational loop. In each of 30 rounds,
 8 goroutines evaluate the energy at 8 angles with 500 shots each. The
 optimiser keeps the first 4 results to arrive. The answer differs between
-seeds because the first 4 arrivals of 8 goroutines depend on the schedule,
-and each energy carries 500-shot noise. `goo run --sim --seed=S` replays one
-seed exactly.
+seeds for two reasons. Each energy carries 500-shot noise, and the goroutine
+order changes at every scheduling point (go statements, channel operations
+and goroutine exit), so the first 4 arrivals depend on the seed. The two
+yields around each quantum sample add scheduling points, but the spread does
+not need them. `goo run --sim --seed=S` replays one seed exactly.
 
 ## Command
 

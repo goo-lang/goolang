@@ -6,18 +6,28 @@
 #             two runs give byte-identical traces (header hash included),
 #             stdout and exit code.
 #   seed      seeds 1..16 of the demo give at least 2 different outputs, and
-#             the qsim.sample trace notes of seed 1 and seed 2 differ.
+#             the qsim.sample trace notes of seed 1 and seed 2 differ. The same
+#             seeds of tests/sim_quantum/draws.goo (one goroutine, no schedule
+#             to confound) give at least 2 counts, and their qsim.sample notes
+#             of seed 1 and seed 2 differ too.
 #   schedule  over seeds 1..64 of tests/sim_quantum/order.goo the arrival order
-#             of 8 goroutines takes at least 2 values.
+#             of 8 goroutines takes at least 2 values: the seed reaches the
+#             scheduler's choice of the next runnable thread.
 #   machine   one seed of the demo gives byte-identical traces under
 #             GOMAXPROCS=1, GOMAXPROCS=16 and `taskset -c 0`.
 #   kernel    the demo's exact optimum (its `scan` mode) equals the smallest
-#             eigenvalue of the Hamiltonian that the demo's own source states,
-#             and the five panic messages of goostd/quantum are printed.
-#   --self-test  every mode on canned runs, plus one live check that the
-#             header hash covers every record and not only the ring.
+#             eigenvalue of the Hamiltonian that the demo's own source states.
+#             The helper pins the term count: every term-shaped line must parse.
+#   panic     each of the five panic programs of tests/sim_quantum/panic/
+#             exits 2 and prints ONE stderr line, `panic: <message>`, equal to
+#             the expected line as a whole.
+#   hash      two runs of tests/sim_quantum/ring.goo differ in one early record
+#             that later leaves the overflowing trace ring: the header hash
+#             must still differ (it covers every record, not only the ring).
+#   --self-test  the checks of every mode on canned runs. It runs no compiler
+#             and reads no clock.
 #
-# Usage: scripts/sim_quantum_probe.sh replay|seed|schedule|machine|kernel
+# Usage: scripts/sim_quantum_probe.sh replay|seed|schedule|machine|kernel|panic|hash
 #        scripts/sim_quantum_probe.sh --self-test
 #
 # Exit: 0 pass, 1 the gate is red (a FAIL line says why), 2 the probe's own
@@ -65,7 +75,8 @@ THETA_TOL=1e-5
 
 # The five panic messages of goostd/quantum/quantum.go, exact text, each with
 # the program of tests/sim_quantum/panic/ that raises it. Goo has no recover,
-# so a panic case is a whole program and its stderr is the evidence.
+# so a panic case is a whole program and its stderr is the evidence. A Goo
+# panic prints one stderr line, `panic: <message>`.
 PANIC_CASES='qubit_range|quantum: qubit 5 out of range [0,4)
 too_many|quantum: NewCircuit(21): at most 20 qubits
 cx_same|quantum: CX(1, 1): control and target are the same qubit
@@ -142,9 +153,10 @@ distinct_outputs() { # dir n
 }
 
 # One goroutine and one sample: no schedule can change the answer, so the
-# outputs differ only if the seed reaches the draws. The demo alone cannot
-# show that, because its goroutine order also depends on the seed.
-check_draws_spread() { # dir seeds
+# outputs and the qsim.sample notes differ only if the seed reaches the draws.
+# The demo alone cannot show that, because its goroutine order also depends on
+# the seed.
+check_draws_spread() { # dir seeds (at least 2)
 	local dir="$1" n="$2" s distinct
 	for s in $(seq 1 "$n"); do
 		run_usable "draws seed $s" "$dir/$s" || return 1
@@ -155,11 +167,24 @@ check_draws_spread() { # dir seeds
 		red "seed: $n seeds of one goroutine and one sample gave $distinct distinct count(s), want at least 2: the seed does not reach the draws"
 		return 1
 	fi
+	# One goroutine: the schedule cannot differ, so equal notes mean equal draws.
+	qsim_notes "$dir/1/trace" > "$dir/notes1"
+	qsim_notes "$dir/2/trace" > "$dir/notes2"
+	if [ ! -s "$dir/notes1" ] || [ ! -s "$dir/notes2" ]; then
+		red "seed: draws seed 1 or seed 2 holds no qsim.sample note, so the notes cannot show a difference"
+		return 1
+	fi
+	if cmp -s "$dir/notes1" "$dir/notes2"; then
+		red "seed: the qsim.sample notes of seed 1 and seed 2 are equal on the one-goroutine program, so the draws do not differ"
+		return 1
+	fi
 	return 0
 }
 
 # dir holds one run directory for each seed, named by the seed. Needs at least
-# 2 distinct outputs, and different qsim.sample notes for seeds 1 and 2.
+# 2 distinct outputs, and different qsim.sample notes for seeds 1 and 2. On the
+# demo the schedule also moves with the seed, so check_draws_spread holds the
+# claim that the draws themselves differ.
 check_seed_spread() { # dir seeds
 	local dir="$1" n="$2" distinct s bad=0
 	[ "$n" -ge 2 ] || { red "seed: a spread needs at least 2 seeds"; return 1; }
@@ -261,8 +286,23 @@ import sys
 TERM = re.compile(r'\{\s*([-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)\s*,\s*"([IXYZ]+)"\s*\}')
 
 
+# Any line that LOOKS like a term, parsable or not. A line that LOOKS like a
+# term and does not parse would otherwise be dropped without a word, and the
+# eigenvalue of the shorter Hamiltonian would be compared.
+LOOKS_LIKE_TERM = re.compile(r'\{[^{}]*"[^"]*"\s*\}')
+
+
 def terms_of(text):
-    found = TERM.findall(text)
+    looks = 0
+    found = []
+    for line in text.splitlines():
+        if LOOKS_LIKE_TERM.search(line):
+            looks += 1
+        found.extend(TERM.findall(line))
+    if looks == 0:
+        sys.exit("helper: no line of the source looks like a term {coeff, \"PAULIS\"}")
+    if len(found) != looks:
+        sys.exit("helper: %d line(s) look like a term and %d parse as {coeff, \"IXYZ letters\"}" % (looks, len(found)))
     if len(found) < 2:
         sys.exit("helper: fewer than 2 terms of the form {coeff, \"PAULIS\"} in the source")
     n = len(found[0][1])
@@ -376,6 +416,22 @@ check_hash_whole_run() { # traceA traceB
 	return 0
 }
 
+# One panic program: it exits with the panic code and its stderr is exactly the
+# one line `panic: <message>`. A substring match would pass a message that
+# gained a prefix, a suffix or a second line.
+check_panic_case() { # name message exit-code stderr-file
+	local name="$1" msg="$2" code="$3" err="$4"
+	if [ "$code" != "$PANIC_EXIT" ]; then
+		red "panic: panic/$name.goo exited $code, want the panic code $PANIC_EXIT"
+		return 1
+	fi
+	if ! printf 'panic: %s\n' "$msg" | cmp -s - "$err"; then
+		red "panic: panic/$name.goo printed '$(tr '\n' '|' <"$err")', want exactly 'panic: $msg'"
+		return 1
+	fi
+	return 0
+}
+
 # ---------------------------------------------------------------------------
 # The runs. These read the compiler and the machine.
 # ---------------------------------------------------------------------------
@@ -396,10 +452,10 @@ build_bin() {
 	local name="$1" src="$2" sim="${3:-}"
 	[ -f "$src" ] || die "source $src not found"
 	if [ "$sim" = "--sim" ]; then
-		"$COMPILER" build --sim -o "$W/bin/$name" "$src" >"$W/bin/$name.log" 2>&1 \
+		"$COMPILER" build --sim -o "$W/bin/$name" "$src" >"$W/bin/$name.log" 2>&1 </dev/null \
 			|| { sed 's/^/    /' "$W/bin/$name.log"; die "goo build --sim of $src failed"; }
 	else
-		"$COMPILER" build -o "$W/bin/$name" "$src" >"$W/bin/$name.log" 2>&1 \
+		"$COMPILER" build -o "$W/bin/$name" "$src" >"$W/bin/$name.log" 2>&1 </dev/null \
 			|| { sed 's/^/    /' "$W/bin/$name.log"; die "goo build of $src failed"; }
 	fi
 }
@@ -411,6 +467,17 @@ run_seed() {
 	local bin="$1" seed="$2" d="$3"; shift 3
 	mkdir -p "$d"
 	env GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$d" "$@" "$bin" >"$d/out" 2>"$d/err" </dev/null
+	echo $? >"$d/code"
+	[ -f "$d/$seed.trace" ] && mv "$d/$seed.trace" "$d/trace"
+	return 0
+}
+
+# run_seed_arg <binary> <seed> <rundir> <arg>: run_seed for a program that
+# takes one argument.
+run_seed_arg() {
+	local bin="$1" seed="$2" d="$3" arg="$4"
+	mkdir -p "$d"
+	GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$d" "$bin" "$arg" >"$d/out" 2>"$d/err" </dev/null
 	echo $? >"$d/code"
 	[ -f "$d/$seed.trace" ] && mv "$d/$seed.trace" "$d/trace"
 	return 0
@@ -449,7 +516,7 @@ mode_seed() {
 	done
 	check_seed_spread "$W/s" "$SEED_SEEDS" || exit 1
 	check_draws_spread "$W/d" "$SEED_SEEDS" || exit 1
-	echo "$PROBE seed: PASS (seeds 1..$SEED_SEEDS of the demo give different outputs, the qsim.sample notes of seeds 1 and 2 differ, and one goroutine's draws differ with the seed)"
+	echo "$PROBE seed: PASS (seeds 1..$SEED_SEEDS of the demo give different outputs, the qsim.sample notes of seeds 1 and 2 differ, and one goroutine's counts and notes differ with the seed)"
 }
 
 mode_schedule() {
@@ -487,48 +554,64 @@ mode_machine() {
 }
 
 mode_kernel() {
-	local line name msg err code scan helper bad=0 count=0
+	local scan helper bad=0
 	need_compiler; make_work
 	require_tool python3
 	build_bin demo_plain "$DEMO"
 	scan=$("$W/bin/demo_plain" scan 2>"$W/scan.err") || { cat "$W/scan.err"; die "the demo's scan mode failed"; }
 	write_helper "$W/helper.py"
-	helper=$(python3 -I "$W/helper.py" "$DEMO" 2>"$W/helper.err") || { cat "$W/helper.err"; die "the helper failed"; }
+	helper=$(python3 -I "$W/helper.py" "$DEMO" 2>"$W/helper.err") || { red "kernel: the helper refused the demo: $(cat "$W/helper.err")"; exit 1; }
 	echo "    scan:   $scan"
 	echo "    helper: $helper"
 	check_kernel_numbers "$scan" "$helper" || bad=1
+	[ "$bad" -eq 0 ] || exit 1
+	echo "$PROBE kernel: PASS (the scan optimum equals the smallest eigenvalue of the demo's own terms, at the same angle)"
+}
 
+mode_panic() {
+	local f name msg code count=0 bad=0
+	need_compiler; make_work
 	# Every panic program has an expectation, and every expectation a program.
 	for f in "$FIXTURES"/panic/*.goo; do
 		name=$(basename "$f" .goo)
-		printf '%s\n' "$PANIC_CASES" | grep -q "^$name|" || { red "kernel: panic/$name.goo has no expected message"; bad=1; }
+		printf '%s\n' "$PANIC_CASES" | grep -q "^$name|" || { red "panic: panic/$name.goo has no expected message"; bad=1; }
 	done
 	while IFS='|' read -r name msg; do
 		[ -n "$name" ] || continue
 		count=$((count + 1))
-		[ -f "$FIXTURES/panic/$name.goo" ] || { red "kernel: no program panic/$name.goo"; bad=1; continue; }
+		[ -f "$FIXTURES/panic/$name.goo" ] || { red "panic: no program panic/$name.goo"; bad=1; continue; }
 		build_bin "panic_$name" "$FIXTURES/panic/$name.goo"
 		"$W/bin/panic_$name" >"$W/p_$name.out" 2>"$W/p_$name.err" </dev/null
 		code=$?
-		err=$(cat "$W/p_$name.err")
-		if [ "$code" -ne "$PANIC_EXIT" ]; then
-			red "kernel: panic/$name.goo exited $code, want the panic code $PANIC_EXIT"; bad=1
-		elif ! grep -qF -- "$msg" "$W/p_$name.err"; then
-			red "kernel: panic/$name.goo printed '$err', want it to contain '$msg'"; bad=1
-		fi
+		check_panic_case "$name" "$msg" "$code" "$W/p_$name.err" || bad=1
 	done <<EOF
 $PANIC_CASES
 EOF
 	[ "$count" -eq 5 ] || die "the panic table holds $count cases, want 5"
 	[ "$bad" -eq 0 ] || exit 1
-	echo "$PROBE kernel: PASS (scan optimum equals the smallest eigenvalue; $count panic messages printed)"
+	echo "$PROBE panic: PASS ($count panic programs: exit $PANIC_EXIT and the whole stderr line equal to 'panic: <message>')"
+}
+
+# ring.goo takes "x" or "i": two circuits with the same draws and the same
+# record count, one record near the start different. The later 40000 lock
+# pairs push that record out of the 65536-record ring.
+mode_hash() {
+	local d
+	need_compiler; make_work
+	build_bin ring "$FIXTURES/ring.goo" --sim
+	d="$W/h"
+	run_seed_arg "$W/bin/ring" 1 "$d/x" x
+	run_seed_arg "$W/bin/ring" 1 "$d/i" i
+	run_usable "hash x" "$d/x" || exit 1
+	run_usable "hash i" "$d/i" || exit 1
+	check_hash_whole_run "$d/x/trace" "$d/i/trace" || exit 1
+	echo "$PROBE hash: PASS (a change to a record that left the ring changes the header hash)"
 }
 
 # ---------------------------------------------------------------------------
-# --self-test: each mode's check on canned runs. The canned parts run with a
-# fixed PATH and read no clock, no compiler and no machine state. The one live
-# check at the end (the whole-run hash) runs the compiler named by COMPILER,
-# which is a declared input of the test and not machine state.
+# --self-test: each mode's check on canned runs. It runs with a fixed PATH and
+# reads no clock, no compiler and no machine state. The live half of the
+# whole-run hash check is the `hash` mode, a gate of its own.
 # ---------------------------------------------------------------------------
 
 # A canned run: dir, trace body line, output, code, hash.
@@ -605,6 +688,11 @@ self_test_canned() {
 	expect "seed: one goroutine, equal counts are red" 1 "gave 1 distinct count(s)" check_draws_spread "$t/dr_same" 3
 	for s in 1 2 3; do mk_run "$t/dr_bad/$s" "count 500" 0 "000000000000000$s"; done
 	expect "seed: one goroutine, a malformed line is red" 1 "printed no 'ones <n>' line" check_draws_spread "$t/dr_bad" 3
+	# Different counts but one hash in every note: the counts alone would pass.
+	for s in 1 2 3; do mk_run "$t/dr_notes/$s" "ones 49$s" 0 "0000000000000001"; done
+	expect "seed: one goroutine, equal notes are red" 1 "notes of seed 1 and seed 2 are equal on the one-goroutine program" check_draws_spread "$t/dr_notes" 3
+	for s in 1 2 3; do mk_run "$t/dr_none/$s" "ones 49$s" 0 "000000000000000$s"; sed -i '/qsim.sample/d' "$t/dr_none/$s/trace"; done
+	expect "seed: one goroutine, a trace with no notes is red" 1 "holds no qsim.sample note" check_draws_spread "$t/dr_none" 3
 
 	# schedule
 	for s in 1 2 3; do mk_run "$t/sc_ok/$s" "order 0123456$((s + 3))" 0 "000000000000000$s"; done
@@ -649,6 +737,33 @@ GOO
 	else echo "    ok: helper: the changed eigenvalue differs"; fi
 	expect "helper: a Y term is refused" 1 "a Y term makes the matrix complex" python3 -I "$t/helper.py" "$t/h2_y.goo"
 	expect "helper: terms of unequal length are refused" 1 "the terms differ in length" python3 -I "$t/helper.py" "$t/h2_len.goo"
+	# A term-shaped line that does not parse is an error, never a dropped term.
+	sed 's/"XX"/"XQ"/' "$t/h2.goo" >"$t/h2_badletter.goo"
+	sed 's/0.18093119978423156/0.18.09/' "$t/h2.goo" >"$t/h2_badnum.goo"
+	sed 's/{0.18093119978423156, "XX"}/{0.18093119978423156 "XX"}/' "$t/h2.goo" >"$t/h2_nocomma.goo"
+	expect "helper: a term with a bad letter is refused" 1 "5 line(s) look like a term and 4 parse" python3 -I "$t/helper.py" "$t/h2_badletter.goo"
+	expect "helper: a term with a bad number is refused" 1 "5 line(s) look like a term and 4 parse" python3 -I "$t/helper.py" "$t/h2_badnum.goo"
+	expect "helper: a term with no comma is refused" 1 "5 line(s) look like a term and 4 parse" python3 -I "$t/helper.py" "$t/h2_nocomma.goo"
+	printf 'func hamiltonian() []quantum.Term {\n\treturn nil\n}\n' >"$t/h2_none.goo"
+	expect "helper: a file with no terms is refused" 1 "no line of the source looks like a term" python3 -I "$t/helper.py" "$t/h2_none.goo"
+
+	# panic: the whole stderr line and the exit code.
+	local pm='quantum: qubit 5 out of range [0,4)'
+	mkdir -p "$t/pn"
+	printf 'panic: %s\n' "$pm" >"$t/pn/ok.err"
+	printf 'panic: %s extra\n' "$pm" >"$t/pn/suffix.err"
+	printf 'note: panic: %s\n' "$pm" >"$t/pn/prefix.err"
+	printf 'panic: %s\ngoroutine 1 [running]:\n' "$pm" >"$t/pn/second.err"
+	printf '%s\n' "$pm" >"$t/pn/noword.err"
+	: >"$t/pn/empty.err"
+	expect "panic: the exact line and exit 2 are green" 0 "" check_panic_case qubit_range "$pm" 2 "$t/pn/ok.err"
+	expect "panic: a message with a suffix is red" 1 "want exactly 'panic: $pm'" check_panic_case qubit_range "$pm" 2 "$t/pn/suffix.err"
+	expect "panic: a message with a prefix is red" 1 "want exactly 'panic: $pm'" check_panic_case qubit_range "$pm" 2 "$t/pn/prefix.err"
+	expect "panic: a second line is red" 1 "want exactly 'panic: $pm'" check_panic_case qubit_range "$pm" 2 "$t/pn/second.err"
+	expect "panic: a line with no 'panic: ' is red" 1 "want exactly 'panic: $pm'" check_panic_case qubit_range "$pm" 2 "$t/pn/noword.err"
+	expect "panic: an empty stderr is red" 1 "want exactly 'panic: $pm'" check_panic_case qubit_range "$pm" 2 "$t/pn/empty.err"
+	expect "panic: the right line with exit 0 is red" 1 "exited 0, want the panic code 2" check_panic_case qubit_range "$pm" 0 "$t/pn/ok.err"
+	expect "panic: the right line with exit 1 is red" 1 "exited 1, want the panic code 2" check_panic_case qubit_range "$pm" 1 "$t/pn/ok.err"
 
 	# hash (canned): the check itself.
 	mk_run "$t/h_ok/a" "o" 0 aaaaaaaaaaaaaaaa 70000 65536; mk_run "$t/h_ok/b" "o" 0 bbbbbbbbbbbbbbbb 70000 65536
@@ -661,34 +776,11 @@ GOO
 	expect "hash: rings that differ prove nothing" 1 "the retained rings differ" check_hash_whole_run "$t/h_diff/a/trace" "$t/h_diff/b/trace"
 }
 
-# The live half: ring.goo changes ONE early record (the qsim.sample note, by
-# a circuit that reads 1 instead of 0) and then writes 80000 records, so the
-# first one leaves the 65536-record ring. The header hash must still differ.
-self_test_hash_live() {
-	local d="$W/live"
-	build_bin ring "$FIXTURES/ring.goo" --sim
-	mkdir -p "$d"
-	run_seed_arg "$W/bin/ring" 1 "$d/x" x
-	run_seed_arg "$W/bin/ring" 1 "$d/i" i
-	run_usable "hash live x" "$d/x" || return 1
-	run_usable "hash live i" "$d/i" || return 1
-	check_hash_whole_run "$d/x/trace" "$d/i/trace"
-}
-
-run_seed_arg() { # binary seed rundir arg
-	local bin="$1" seed="$2" d="$3" arg="$4"
-	mkdir -p "$d"
-	GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$d" "$bin" "$arg" >"$d/out" 2>"$d/err"
-	echo $? >"$d/code"
-	[ -f "$d/$seed.trace" ] && mv "$d/$seed.trace" "$d/trace"
-	return 0
-}
-
 self_test() {
 	local orig_path="$PATH"
 	make_work
 	mkdir -p "$W/st"
-	echo "$PROBE --self-test: canned runs (fixed PATH, no compiler)"
+	echo "$PROBE --self-test: canned runs (fixed PATH, no compiler, no clock)"
 	PATH=/usr/bin:/bin
 	require_tool python3
 	require_tool awk
@@ -697,14 +789,6 @@ self_test() {
 	PATH="$orig_path"
 	if [ "$ST_FAILS" -ne 0 ]; then
 		echo "$PROBE --self-test: FAIL ($ST_FAILS canned check(s))"
-		exit 1
-	fi
-	echo "$PROBE --self-test: the whole-run hash, live (compiler: $COMPILER)"
-	need_compiler
-	if self_test_hash_live; then
-		echo "    ok: a change to a dropped record changes the header hash"
-	else
-		echo "$PROBE --self-test: FAIL (the whole-run hash)"
 		exit 1
 	fi
 	echo "$PROBE --self-test: PASS"
@@ -717,6 +801,8 @@ case "${1:-}" in
 	schedule) mode_schedule ;;
 	machine) mode_machine ;;
 	kernel) mode_kernel ;;
+	panic) mode_panic ;;
+	hash) mode_hash ;;
 	--self-test) self_test ;;
-	*) echo "usage: $0 replay|seed|schedule|machine|kernel | --self-test" >&2; exit 2 ;;
+	*) echo "usage: $0 replay|seed|schedule|machine|kernel|panic|hash | --self-test" >&2; exit 2 ;;
 esac

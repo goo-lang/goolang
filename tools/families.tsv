@@ -253,10 +253,13 @@ selectsend-reject-probe	fixture probe (generated source: reject/abort/behaviour)
 sim-entry-test	unit test binary	//tests/sim:sim_entry_test	tools/teeth/unit-test/sim-entry-test.patch
 sim-false-deadlock-probe	concurrency probe (deterministic sim)	//tests/sim:sim_false_deadlock_probe	tools/teeth/concurrency/sim-false-deadlock-probe.patch
 sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch
-sim-quantum-replay-probe	sim-quantum replay probe	//tests/probes:sim_quantum_replay_probe	tools/teeth/sim-quantum/sim-quantum-replay-probe.patch
-sim-quantum-seed-probe	sim-quantum seed probe	//tests/probes:sim_quantum_seed_probe	tools/teeth/sim-quantum/sim-quantum-seed-probe.patch
-sim-quantum-machine-probe	sim-quantum machine probe	//tests/probes:sim_quantum_machine_probe	tools/teeth/sim-quantum/sim-quantum-machine-probe.patch
+sim-quantum-hash-probe	sim-quantum hash probe	//tests/probes:sim_quantum_hash_probe	tools/teeth/sim-quantum/sim-quantum-hash-probe.patch
 sim-quantum-kernel-probe	sim-quantum kernel probe	//tests/probes:sim_quantum_kernel_probe	tools/teeth/sim-quantum/sim-quantum-kernel-probe.patch
+sim-quantum-machine-probe	sim-quantum machine probe	//tests/probes:sim_quantum_machine_probe	tools/teeth/sim-quantum/sim-quantum-machine-probe.patch
+sim-quantum-panic-probe	sim-quantum panic probe	//tests/probes:sim_quantum_panic_probe	tools/teeth/sim-quantum/sim-quantum-panic-probe.patch
+sim-quantum-replay-probe	sim-quantum replay probe	//tests/probes:sim_quantum_replay_probe	tools/teeth/sim-quantum/sim-quantum-replay-probe.patch
+sim-quantum-schedule-probe	sim-quantum schedule probe	//tests/probes:sim_quantum_schedule_probe	tools/teeth/sim-quantum/sim-quantum-schedule-probe.patch
+sim-quantum-seed-probe	sim-quantum seed probe	//tests/probes:sim_quantum_seed_probe	tools/teeth/sim-quantum/sim-quantum-seed-probe.patch
 sim-quantum-selftest	self-test	//tests/probes:sim_quantum_selftest	tools/teeth/self-test/sim-quantum-selftest.patch
 sim-sched-test	unit test binary	//tests/sim:sim_sched_test	tools/teeth/unit-test/sim-sched-test.patch
 slice-expr-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:slice_expr_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
