@@ -9,6 +9,12 @@
  * (qsim_sample_into in src/runtime/qsim.c). In production the seed is the
  * decimal environment variable GOO_SEED. Under `goo run --sim` the run's seed
  * fixes the draws and the trace records each sample.
+ *
+ * The trace note "qsim.sample" has two words. Word `a` counts qsim draws
+ * ONLY: it is the number of qsim draws made before this sample, and it is not
+ * the position in the shared random stream (the scheduler's picks and
+ * sim_wake_one draw from the same stream, and `a` does not count them). Word
+ * `b` is a hash of the histogram.
  */
 #ifndef GOO_QSIM_H
 #define GOO_QSIM_H

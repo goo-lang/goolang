@@ -448,8 +448,11 @@ echo one-line
 EOS
 check sim_far_one_line 0 "one-line" empty bash "$WORK/sim_far_one_line.sh"
 
-# A dependency package that imports far: the refusal must come from goo, not
-# from the linker. Without --sim the same program builds.
+# A dependency package that imports far: the refusal must come from the --sim
+# check of goo, which reads the imports of the dependency, not from the type
+# checker. Without --sim the same program does not compile either, but with a
+# different error ("Undefined variable 'far'"), so the exact stderr line below
+# is what tells the two apart.
 mkdir -p "$WORK/simfar_dep/farpkg"
 cat > "$WORK/simfar_dep/farpkg/farpkg.goo" <<'EOF2'
 package farpkg

@@ -10,6 +10,11 @@
 // A bad argument panics with a message that names the value. Every check runs
 // before the simulator state exists, so no path leaks a handle.
 //
+// At most 64 qsim states can be live at once (GOO_QSIM_MAX_HANDLES in
+// include/qsim.h). Each Run holds one state until it returns, so 64 goroutines
+// can be inside Run together. A 65th concurrent Run panics with the message
+// "qsim: no free handle (the table holds 64 states)".
+//
 // Under `goo run --sim` the sampling draws come from the run's one seed, so a
 // seed replays a hybrid run exactly (gates: sim_quantum_replay_probe,
 // sim_quantum_seed_probe, sim_quantum_kernel_probe). The package has no QPU

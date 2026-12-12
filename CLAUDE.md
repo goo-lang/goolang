@@ -404,20 +404,41 @@ production runtime. The design is
 `docs/superpowers/specs/2026-12-12-hybrid-quantum-replay-design.md`.
 
 - **Flags** (`goo --help`; refused with a one-line error when `--sim` is
-  absent or the value is out of range, `flag_*` rows of `tests/cli/cli_test.sh`):
+  absent or the value is out of range; tested by the `flag_*` rows of
+  `tests/cli/cli_test.sh` in `make test`, which is not part of `make verify-core` or CI):
   `--seed=<n>` (default 1), `--trace-dir=<dir>` (default `./goo-sim-traces`,
   the trace is `<dir>/<seed>.trace`), `--sim-workers=<n>` (1..16, default 8).
   `goo test --sim` adds `--seeds=<n>` (1..1,000,000) and `--first-seed=<n>`.
-  Gated by `sim_run_pass`, `sim_run_replays`, `sim_build_binary` and
-  `test_sim_all_pass` (`make test`, the CLI suite).
+  `goo build --sim` refuses `--seed`, `--trace-dir` and `--sim-workers` (a
+  `--sim` binary reads its seed from `GOO_SIM_SEED`, and so on). Tested by
+  `sim_run_pass`, `sim_run_replays`, `sim_build_binary`, `test_sim_all_pass`
+  and `flag_build_seed` (and two more `flag_build_*` rows) in `make test` (the
+  CLI suite), which is not part of `make verify-core` or CI.
 - **Verdicts.** The exit code is the verdict: 0 pass, 2 runtime deadlock,
   10 deadlock, 11 invariant, 12 step limit, 13 time limit, 14 replay mismatch,
   15 table limit. The header label of a trace can differ for a runtime
   deadlock (it reads `verdict=exit`), so read the exit code. The replay line
   that `goo run --sim` prints names the verdict from the exit code, and an
-  `os.Exit(2)` reads as `runtime-deadlock-abort` there too. Gated by
-  `sim_deadlock_verdict`, `sim_time_limit_busy_main`, `deadlock_seed`,
-  `step_limit_seed` (`make test`) and `//tests/sim:sim_entry_test`.
+  `os.Exit(2)` reads as `runtime-deadlock-abort` there too. The line is
+  paste-ready: it keeps `--trace-dir=<dir>` when the user set it and ` -- <args>`
+  when the program has arguments, and it quotes each word that a shell would
+  split (`sim_shell_quote`). Tested by `sim_deadlock_verdict`,
+  `sim_time_limit_busy_main`, `sim_replay_line_pasteable`, `deadlock_seed` and
+  `step_limit_seed` in `make test` (the CLI suite), which is not part of
+  `make verify-core` or CI. Gated by `//tests/sim:sim_entry_test`.
+  **Open follow-up:** wrap the CLI suite (`tests/cli/cli_test.sh`) in a Bazel
+  gate, so that these rows run in `verify-core`.
+- **Scratch stack slots live in the entry block.** The code generator puts
+  the temporaries of a loop body (the channel send temporary, the receive
+  result, the array index base, and so on) in the entry block of the
+  function, so a loop takes no new stack on each iteration. On main this
+  matters most under `--sim` (256 KiB stack), and in a goroutine in a normal
+  build too: a goroutine that did 100,000 buffered send/receive pairs died with
+  "fatal error: stack overflow" (1 MiB). Gated by the golden fixture
+  `examples/chan_loop_stack.goo` (`//examples:golden__chan_loop_stack`) and
+  `//tests/probes:alloca_in_entry_probe` (the IR of
+  `tests/sim_cli/loop_scratch.goo`). The self-test of both new probes and
+  of the guard-page probe is `//tests/probes:sim_regression_selftest`.
 - **The worker count is fixed at 8** under `--sim` (`--sim-workers=N` changes
   it). `GOMAXPROCS` and the CPU mask do not reach a `--sim` run. Gated by
   `//tests/probes:sim_quantum_machine_probe` (identical traces under
@@ -427,16 +448,24 @@ production runtime. The design is
   ever written, not only the 65,536 records that the ring keeps. Gated by
   `//tests/probes:sim_quantum_hash_probe`.
 - **One seed drives every draw:** the scheduler's pick, the seeded
-  preemption, `sim_wake_one` and the quantum sampling. Gated by
+  preemption, `sim_wake_one` and the quantum sampling. The seed reaches the
+  schedule through the scheduler's pick, the seeded preemption and
+  `sim_wake_one`. The quantum sampling draws from the same stream, but the
+  quantum calls do not choose the order. Gated by
   `//tests/probes:sim_quantum_seed_probe` (the seed reaches the draws) and
   `//tests/probes:sim_quantum_schedule_probe` (the seed reaches the
   scheduler's choice). Replay is gated by `//tests/probes:sim_quantum_replay_probe`,
   which a clock outside the seam turns red.
 - **`goostd/quantum`** is a Qiskit-shaped circuit API over the `qsim` C
-  state-vector kernel (`include/qsim.h`, up to 20 qubits). Gated by
+  state-vector kernel (`include/qsim.h`, up to 20 qubits). At most 64 qsim
+  states can be live at once (`GOO_QSIM_MAX_HANDLES`): a 65th concurrent `Run`
+  panics with `qsim: no free handle (the table holds 64 states)`. In a
+  production run the sampling seed is `GOO_SEED` (a decimal uint64; a
+  malformed value ends the process with exit 64). Gated by
   `//tests/unit:qsim_test` (the kernel), `goostd/quantum/quantum_test.goo`
   (the package) and `//tests/probes:sim_quantum_panic_probe` (its panic
-  messages). The kernel gate `//tests/probes:sim_quantum_kernel_probe`
+  messages) and `//tests/probes:goostd_quantum_test_probe` (`goo test` and
+  `goo test --sim --seeds=3` of the package). The kernel gate `//tests/probes:sim_quantum_kernel_probe`
   checks the demo's scan optimum against the smallest eigenvalue of the
   Hamiltonian within 1e-6 (-1.857275).
 - **The demo** `demos/hybrid_replay/` (a parallel VQE for H2, 100 seeds take
@@ -444,9 +473,19 @@ production runtime. The design is
   README. Gated by the five `sim_quantum_*` probes above and
   `//tests/probes:sim_quantum_selftest`.
 
+**Environment variables** that the simulator reads: `GOO_SIM_SEED`,
+`GOO_SIM_TRACE_DIR` and `GOO_SIM_WORKERS` (set by the driver), and
+`GOO_TEST_QUIET=1`, which the `goo test --sim` driver sets so that each test
+binary prints no `ok` or `FAIL` line of its own (the driver prints one summary
+line for all seeds). `GOO_SEED` is the seed of the quantum sampling in a
+PRODUCTION run (see above). The program's own environment (`os.Getenv`) and
+its files are input that the host decides: a replay is exact only with the
+same environment and files.
+
 **Not explored, on purpose.** No data race on plain memory is explored (only
 seam calls are scheduling points). `far` is refused under `--sim`
-(`sim_far_refused`, `sim_far_refused_transitive`). There is no QPU, no wall
+(tested by `sim_far_refused` and `sim_far_refused_transitive` in `make test`,
+which is not part of `make verify-core` or CI). There is no QPU, no wall
 time and no speed claim. The Qiskit comparison is absent: not measured, needs
 the owner's approval to install Qiskit.
 
@@ -462,8 +501,12 @@ the owner's approval to install Qiskit.
 - A shim call nested in a map-index assignment target does not resolve when
   the package is imported. `goostd/quantum/quantum.go` carries a workaround
   and a comment.
-- A simulator stack overflow corrupts the thread table silently (no guard
-  page). The 256 KiB coroutine stack lies inside `sim_thread_t`.
+- **The simulator stack is 256 KiB for every simulated thread, main
+  included** (production main has 8 MiB, a goroutine 1 MiB). A deep recursion
+  on main can pass in production and overflow under `--sim`. Each stack has a
+  `PROT_NONE` guard page below it, so an overflow ends the run with SIGSEGV
+  (exit 139, `crash-139`), never a wrong result. Gated by
+  `//tests/probes:sim_stack_guard_probe`.
 - `goo test` does not test an imported goostd package as an import. The demo
   gate covers `quantum` as an import.
 

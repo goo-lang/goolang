@@ -136,6 +136,22 @@ due by then wakes before the pick. At ppm 0 neither rule applies, no random
 number is drawn for it, and every trace is byte-identical to the trace the
 same seed gave before the model existed.
 
+## Input that the host decides
+
+The simulator fixes the clock, the CPU count, the random draws and the
+schedule. It does not fix the input of the program. These stay with the host,
+and a replay is exact only when they are the same:
+
+| Source | Under `--sim` |
+|---|---|
+| `os.Getenv` | the process environment, as the host sets it (the driver adds only the `GOO_SIM_*` variables) |
+| File input (`os.ReadFile`, `os.Open`) | the bytes of the files, as they are on the host. The trace does not record them |
+| Program arguments | exactly the arguments after `--`. The replay line of `goo run --sim` keeps them |
+| `argv[0]` | the basename of the program, the same on every machine |
+
+The audit table is in
+`docs/superpowers/plans/2026-12-12-hybrid-quantum-replay.md`.
+
 ## Verdicts and exit codes
 
 | Verdict | Exit | Meaning |
@@ -173,11 +189,23 @@ the user outside this plan.
 | Constant | Value | Verdict when exceeded |
 |---|---|---|
 | `SIM_THREADS_MAX` | 17 (16 workers + main) | `limit-threads` |
-| `SIM_STACK_BYTES` | 262,144 per coroutine | no verdict of its own |
+| `SIM_STACK_BYTES` | 262,144 (256 KiB) per coroutine, main included, above a `PROT_NONE` guard page | an overflow ends the run with SIGSEGV (exit 139, `crash-139`) |
 | `SIM_WAITERS_MAX` | 17 per wait object | none: a `static_assert` keeps it at least `SIM_THREADS_MAX`, so it cannot fill |
 | `SIM_MUTEXES_MAX` | 16,384 LIVE mutexes (64 until Task 7 fix round 1) | `limit-mutexes` |
 | `SIM_QUARANTINE_MAX` | 16,384 mutexes FREED over a run (their storage is kept) | `limit-freed-mutexes` |
 | `SIM_TRACE_ENTRIES` | 65,536 records; older records roll off, the count is kept | none |
+
+**The stack size.** Every simulated thread has 256 KiB of stack, the main
+coroutine included. Production gives main 8 MiB (the process stack) and a
+goroutine 1 MiB. So a program that recurses deeply on main can pass in
+production and overflow under `--sim` (the fixture
+`tests/sim_cli/stack_overflow.goo` overflows at 2,500 frames). The
+stacks lie in ONE mapping, and each has a guard page below it. An overflow
+faults on the guard page and ends the run with SIGSEGV, never with a wrong
+result: before the guard page (until 2026-12-12) the stacks were arrays
+inside the thread table, and an overflow overwrote it. Gated by
+`//tests/probes:sim_stack_guard_probe`, whose control removes the
+`mprotect` calls.
 
 A mutex slot is freed only by `goo_mutex_free`. No program under test
 frees a channel, and codegen emits no `goo_chan_free`, so every channel a

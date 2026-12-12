@@ -48,6 +48,8 @@ Done while writing this plan, by a search of `src/runtime/*.c` for clocks, envir
 | `os.Args[0]` | runtime copies `argv[0]` | path differs by machine | `goo test --sim` and `goo run --sim` exec the binary with `argv[0]` = its basename |
 | `sysconf(_SC_PAGESIZE)` | `concurrency.c` | stack sizing only, never printed | Keep (no output, no ordering effect) |
 | `GOO_ARC_POISON`, `GOO_PANIC_ABORT`, `GOO_TEST_WAKE_DELAY_NS` | `runtime.c`, `concurrency.c` | debug switches | Keep; the driver passes the environment through unchanged and the trace header does not depend on them |
+| `os.Getenv` | the program reads the process environment | program input that the host decides | Keep. The driver sets only the `GOO_SIM_*` variables in the child, and passes the rest through. A program that reads a host variable (`HOME`, `PATH`) is not replayable on another host. A replay on one host and one environment is exact |
+| File input (`os.ReadFile`, `os.Open`) | the program reads files | program input that the host decides | Keep. The bytes of a file are input as the arguments are. A replay needs the same files. The trace does not record them |
 | Map iteration order, `%p` | none found in `src/runtime` | — | Task 8 replay fixture iterates a map and prints it; a difference turns the gate red |
 
 ---
