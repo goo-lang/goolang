@@ -34,7 +34,12 @@
 /* TRACE_DIR_BYTES is sim_sched.c's buffer; sim_init asserts the same bound. */
 enum { USAGE_EXIT = 64, U64_DIGITS_MAX = 20, TRACE_DIR_BYTES = 256 };
 
-extern int goo_sim_program_main(void);
+extern int goo_sim_program_main(int argc, char** argv);
+
+/* The process's own argc and argv, kept for coroutine 0: the program reads
+ * os.Args from them. A program whose main takes no parameters ignores both. */
+static int g_argc;
+static char** g_argv;
 
 [[noreturn]] static void usage_exit(const char* name, const char* want) {
     GOO_ASSERT(name != nullptr);
@@ -75,11 +80,13 @@ static bool env_flag(const char* name) {
 static void* program_thread(void* arg) {
     GOO_ASSERT(arg == nullptr);
     GOO_ASSERT(sim_current()->id == 0);
-    int status = goo_sim_program_main();
+    int status = goo_sim_program_main(g_argc, g_argv);
     sim_exit_program(status);
 }
 
-int main(void) {
+int main(int argc, char** argv) {
+    g_argc = argc;
+    g_argv = argv;
     uint64_t seed = env_u64("GOO_SIM_SEED", 1);
     uint64_t step_limit = env_u64("GOO_SIM_STEP_LIMIT", 1000000);
     uint64_t time_limit_ns = env_u64("GOO_SIM_TIME_LIMIT_NS", 10000000000ull);

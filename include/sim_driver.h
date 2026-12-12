@@ -1,0 +1,40 @@
+#ifndef GOO_SIM_DRIVER_H
+#define GOO_SIM_DRIVER_H
+
+// The driver side of --sim: running a linked binary under one seed, naming the
+// verdict, and `goo test --sim --seeds N`. The runtime side is
+// src/runtime/sim/sim_main.c, which reads the GOO_SIM_* variables set here.
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct {
+    uint64_t seeds;            // how many seeds, from first_seed up
+    uint64_t first_seed;
+    const char* trace_dir;     // the traces go to <trace_dir>/<seed>.trace
+    int workers;
+    const char* replay_hint_dir;  // the package argument, as given, for the replay line
+} SimDriverOptions;
+
+// The name of a simulator verdict code. 0 is "pass". A code above 128 is a
+// signal and reads "crash-<n>". Any other code is the program's own exit.
+// `buf` holds the name of a code that has no static string.
+const char* sim_verdict_name(int code, char* buf, size_t buf_size);
+
+// Set the simulator's variables in the CURRENT process, for a child before exec.
+void sim_child_env(uint64_t seed, const char* trace_dir, int workers);
+
+// Make `dir` (one level). True when it exists afterwards. On false, `err` is
+// the message for a `goo: error:` line.
+bool sim_ensure_dir(const char* dir, const char** err);
+
+// The argv[0] of a simulated program, the same on every machine. The caller
+// frees it. A directory gives its last path element, or "pkg" for ".".
+char* sim_argv0(const char* input, bool is_dir);
+
+// Run the binary once for every seed. Returns goo's exit code: 0 all pass,
+// 1 a seed failed, 14 a replay differed, 2 the driver failed.
+int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt);
+
+#endif

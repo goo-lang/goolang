@@ -497,5 +497,100 @@ echo deadlock-ok
 EOS
 check sim_deadlock_verdict 0 "deadlock-ok" empty bash "$WORK/sim_deadlock_verdict.sh"
 
+# goo test --sim --seeds N: one process per seed, a replay of each failure.
+cat > "$WORK/sim_test_all_pass.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces
+out=\$('$COMPILER' test --sim --seeds=50 '$SIMDIR/pkg_pass') || exit 91
+printf '%s\n' "\$out" | grep -qx 'sim: 50 seeds: 50 pass' || { echo "\$out"; exit 92; }
+[ "\$(printf '%s\n' "\$out" | grep -cx ok)" -eq 1 ] || { echo "\$out"; exit 93; }
+[ -f goo-sim-traces/1.trace ] && [ -f goo-sim-traces/50.trace ] || exit 94
+echo all-pass-ok
+EOS
+check test_sim_all_pass 0 "all-pass-ok" empty bash "$WORK/sim_test_all_pass.sh"
+
+# pkg_order fails only when the sender of 2 is scheduled first. The row also
+# needs seeds that PASS, or the test would be a test of "always fails".
+cat > "$WORK/sim_test_order_bug.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces
+out=\$('$COMPILER' test --sim --seeds=200 '$SIMDIR/pkg_order')
+rc=\$?
+[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; echo "\$out" | tail -5; exit 91; }
+nfail=\$(printf '%s\n' "\$out" | grep -c '^sim: seed ')
+[ "\$nfail" -ge 1 ] && [ "\$nfail" -lt 200 ] || { echo "nfail=\$nfail"; exit 92; }
+echo "failing seeds: \$nfail of 200" >&2
+printf '%s\n' "\$out" | grep -q '^sim: 200 seeds: .* pass' || { echo "\$out" | tail -3; exit 93; }
+line=\$(printf '%s\n' "\$out" | grep -m1 '^ *replay: ')
+seed=\$(printf '%s\n' "\$out" | grep -m1 '^sim: seed ' | cut -d' ' -f3)
+cmd=\${line#*replay: }
+case \$cmd in 'goo test --sim --seeds=1 --first-seed='*) ;; *) echo "line: \$line"; exit 94 ;; esac
+rout=\$(eval "'$COMPILER'" \${cmd#goo })
+rrc=\$?
+[ "\$rrc" -eq 1 ] || { echo "replay rc=\$rrc"; exit 95; }
+printf '%s\n' "\$rout" | grep -q "^sim: seed \$seed " || { echo "\$rout"; exit 96; }
+echo order-bug-ok
+EOS
+check test_sim_order_bug 0 "order-bug-ok" nonempty bash "$WORK/sim_test_order_bug.sh"
+
+cat > "$WORK/sim_test_deadlock_seed.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+out=\$('$COMPILER' test --sim --seeds=20 '$SIMDIR/pkg_deadlock' 2>/dev/null)
+rc=\$?
+[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; exit 91; }
+printf '%s\n' "\$out" | grep -Eq '^sim: seed [0-9]+ (runtime-deadlock-abort|sim-deadlock)\$' || { echo "\$out"; exit 92; }
+echo deadlock-seed-ok
+EOS
+check deadlock_seed 0 "deadlock-seed-ok" empty bash "$WORK/sim_test_deadlock_seed.sh"
+
+cat > "$WORK/sim_test_step_limit_seed.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+# The default step limit is 1,000,000, but a loop on a channel reaches the time
+# limit first (1 us a step plus the cost of every wake-up), so the row lowers
+# the step limit. The driver passes its own environment to the child.
+out=\$(GOO_SIM_STEP_LIMIT=2000 '$COMPILER' test --sim --seeds=1 '$SIMDIR/pkg_step')
+rc=\$?
+[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; exit 91; }
+printf '%s\n' "\$out" | grep -q '^sim: seed 1 step-limit\$' || { echo "\$out"; exit 92; }
+echo step-limit-ok
+EOS
+check step_limit_seed 0 "step-limit-ok" empty bash "$WORK/sim_test_step_limit_seed.sh"
+
+# argv[0] is the last element of the package path as given, so the same seed
+# prints the same text wherever the package sits. "." reads "pkg".
+cat > "$WORK/sim_test_argv0.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf argv_a argv_b
+mkdir -p argv_a/deep/pkg_args argv_b/pkg_args
+cp '$SIMDIR'/pkg_args/*.goo argv_a/deep/pkg_args/
+cp '$SIMDIR'/pkg_args/*.goo argv_b/pkg_args/
+a=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 argv_a/deep/pkg_args) || exit 91
+b=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 argv_b/pkg_args/) || exit 92
+[ "\$a" = "\$b" ] || { echo "a=\$a b=\$b"; exit 93; }
+printf '%s\n' "\$a" | grep -qx 'argv0 pkg_args' || { echo "\$a"; exit 94; }
+dot=\$(cd argv_b/pkg_args && '$COMPILER' test --sim --seeds=1 --first-seed=5 .) || exit 95
+printf '%s\n' "\$dot" | grep -qx 'argv0 pkg' || { echo "\$dot"; exit 96; }
+echo argv0-ok
+EOS
+check argv0_stable 0 "argv0-ok" empty bash "$WORK/sim_test_argv0.sh"
+
+# The duration in `--- FAIL: Name (...s)` comes from the virtual clock, so two
+# runs of one seed print the same bytes.
+cat > "$WORK/sim_test_duration.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+a=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 '$SIMDIR/pkg_fail')
+b=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 '$SIMDIR/pkg_fail')
+printf '%s\n' "\$a" | grep -q '^--- FAIL: TestAlwaysFails (' || { echo "\$a"; exit 91; }
+[ "\$a" = "\$b" ] || { echo "a=\$a"; echo "b=\$b"; exit 92; }
+echo duration-ok
+EOS
+check testing_duration_virtual 0 "duration-ok" empty bash "$WORK/sim_test_duration.sh"
+
 echo "--- cli_test: $pass passed, $fail failed ---"
 [ "$fail" -eq 0 ]

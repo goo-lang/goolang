@@ -1,0 +1,21 @@
+package pkg_step
+
+import "testing"
+
+func ping(a chan int, b chan int) {
+	for {
+		a <- 1
+		<-b
+	}
+}
+
+// Never ends: the two sides trade a value for ever.
+func TestForever(t *testing.T) {
+	a := make(chan int)
+	b := make(chan int)
+	go ping(a, b)
+	for {
+		<-a
+		b <- 1
+	}
+}

@@ -201,6 +201,13 @@ cc_library(
 )
 
 cc_library(
+    name = "sim_driver_h",
+    hdrs = ["sim_driver.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "test_discovery_h",
     hdrs = ["test_discovery.h"],
     includes = ["."],

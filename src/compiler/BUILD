@@ -51,6 +51,7 @@ cc_binary(
     srcs = [
         "goo.c",
         "program_dump.c",
+        "sim_driver.c",
     ],
     copts = [
         "-include",
@@ -80,6 +81,7 @@ cc_binary(
         "//include:qir_ownership_h",
         "//include:release_decision_h",
         "//include:runtime_h",
+        "//include:sim_driver_h",
         "//include:test_discovery_h",
         "//include:token_h",
         "//include:types_h",

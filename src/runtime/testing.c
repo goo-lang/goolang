@@ -165,10 +165,14 @@ void goo_testing_run(goo_string_t name, void (*fn)(void*, void*), void* env) {
 }
 
 void goo_testing_summary(void) {
+    // `goo test --sim --seeds=N` runs this binary once for every seed and
+    // prints the one summary line itself.
+    const char* quiet = getenv("GOO_TEST_QUIET");
+    const bool print_summary = (quiet == NULL) || (quiet[0] != '1');
     if (g_failed > 0) {
-        printf("FAIL\n");
+        if (print_summary) { printf("FAIL\n"); }
         goo_exit(1);
     }
-    printf("ok\n");
+    if (print_summary) { printf("ok\n"); }
     goo_exit(0);
 }

@@ -1,0 +1,19 @@
+package pkg_order
+
+import "testing"
+
+func send(id int, out chan int) {
+	out <- id
+}
+
+// Fails only when the goroutine that sends 2 is scheduled first.
+func TestFirstSender(t *testing.T) {
+	out := make(chan int)
+	go send(1, out)
+	go send(2, out)
+	first := <-out
+	<-out
+	if first != 1 {
+		t.Fatalf("sender %d arrived first", first)
+	}
+}

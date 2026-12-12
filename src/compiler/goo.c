@@ -34,6 +34,7 @@ static const Position kNoPos = {0};
 #include "runtime.h"
 #include "import_resolver.h"
 #include "test_discovery.h"
+#include "sim_driver.h"
 #include "qir_ownership.h"
 
 // Compiler version. Every build passes -DGOO_VERSION="x.y.z", and the value
@@ -129,6 +130,7 @@ static char* get_output_filename(const char* input_file, const char* output_file
                                  const char* ext);
 static int run_program(const char* path, char** args, int arg_count, bool verbose);
 static int run_sim_program(const CompilerOptions* options);
+static int run_sim_tests(const CompilerOptions* options);
 
 int main(int argc, char* argv[]) {
     // P5.3: subcommand dispatch BEFORE getopt — GNU getopt permutes argv, so
@@ -174,7 +176,9 @@ int main(int argc, char* argv[]) {
     // is attempted).
     int exit_code = success ? 0 : 1;
     if (success && options->run_after_compile && !options->emit_llvm_ir) {
-        exit_code = options->sim
+        exit_code = (options->sim && (options->mode == GOO_MODE_TEST))
+            ? run_sim_tests(options)
+            : options->sim
             ? run_sim_program(options)
             : run_program(options->output_file, options->run_args,
                           options->run_arg_count, options->verbose);
@@ -357,10 +361,6 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                           : options->sim_first_seed_set ? "--first-seed" : NULL;
     if ((test_only != NULL) && (mode != GOO_MODE_TEST)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s is for 'goo test' only", test_only);
-        return false;
-    }
-    if (options->sim && (mode == GOO_MODE_TEST)) {
-        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--sim is not supported by 'goo test' yet");
         return false;
     }
     return true;
@@ -2058,55 +2058,22 @@ static int run_program(const char* path, char** args, int arg_count, bool verbos
     return exit_code;
 }
 
-// Child-side description of the simulated run, in the order that run_sim_program
-// passes it to the environment.
-static void sim_child_env(const CompilerOptions* options, const char* trace_dir) {
-    char number[32];
-    snprintf(number, sizeof(number), "%llu", (unsigned long long)options->sim_seed);
-    setenv("GOO_SIM_SEED", number, 1);
-    setenv("GOO_SIM_TRACE_DIR", trace_dir, 1);
-    snprintf(number, sizeof(number), "%d", options->sim_workers);
-    setenv("GOO_SIM_WORKERS", number, 1);
-}
-
-// The name of a simulator verdict code, for the replay line. A code that is
-// not a verdict (os.Exit(3), say) is the program's own exit.
-static const char* sim_verdict_name(int code) {
-    switch (code) {
-    case 2:  return "runtime-deadlock-abort";
-    case 10: return "sim-deadlock";
-    case 11: return "invariant";
-    case 12: return "step-limit";
-    case 13: return "time-limit";
-    case 14: return "replay-mismatch";
-    case 15: return "limit";
-    default: return "program-exit";
-    }
-}
-
 // `goo run --sim`: run the linked binary once with the seed in the CHILD's
 // environment only. goo's exit code is the program's, which is the simulator's
 // verdict code (0 is a pass). A non-pass adds one stderr line, after the
 // program's output, that holds the command which replays the run.
 static int run_sim_program(const CompilerOptions* options) {
     const char* trace_dir = options->sim_trace_dir ? options->sim_trace_dir : SIM_DEFAULT_TRACE_DIR;
-    // One level only: a deeper path is the user's to create. A directory that
-    // exists already is fine, so the test is stat, not the errno of mkdir. The
-    // mode 0x1ED is 0755, written in hex because MISRA 7.1 forbids octal.
-    if (mkdir(trace_dir, 0x1EDU) != 0) {
-        const int mkdir_errno = errno;
-        struct stat existing;
-        if ((stat(trace_dir, &existing) != 0) || !S_ISDIR(existing.st_mode)) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--trace-dir: cannot create '%s': %s",
-                      trace_dir, strerror(mkdir_errno));
-            return 1;
-        }
+    const char* mkdir_err = NULL;
+    if (!sim_ensure_dir(trace_dir, &mkdir_err)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--trace-dir: cannot create '%s': %s",
+                  trace_dir, mkdir_err);
+        return 1;
     }
 
     // argv[0] is the name `goo build` gives the binary, not the random name of
     // the temporary file, so that a seed means the same run on every machine.
-    const char* slash = strrchr(options->input_file, '/');
-    char* name = get_output_filename((slash && slash[1]) ? slash + 1 : options->input_file, NULL, "");
+    char* name = sim_argv0(options->input_file, options->input_is_dir);
     char** child_argv = calloc((size_t)options->run_arg_count + 2U, sizeof(char*));
     if (child_argv == NULL) {
         free(name);
@@ -2130,7 +2097,7 @@ static int run_sim_program(const CompilerOptions* options) {
         return 127;
     }
     if (pid == 0) {
-        sim_child_env(options, trace_dir);
+        sim_child_env(options->sim_seed, trace_dir, options->sim_workers);
         execv(options->output_file, child_argv);
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot execute %s: %s",
                   options->output_file, strerror(errno));
@@ -2148,10 +2115,23 @@ static int run_sim_program(const CompilerOptions* options) {
     int code = WIFEXITED(status) ? WEXITSTATUS(status)
              : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 127;
     if (code != 0) {
+        char name_buf[32];
         fprintf(stderr,
                 "goo: sim: seed %llu ended %s; replay: goo run --sim --seed=%llu --sim-workers=%d %s\n",
-                (unsigned long long)options->sim_seed, sim_verdict_name(code),
+                (unsigned long long)options->sim_seed, sim_verdict_name(code, name_buf, sizeof(name_buf)),
                 (unsigned long long)options->sim_seed, options->sim_workers, options->input_file);
     }
     return code;
+}
+
+// `goo test --sim`: run the linked test binary once for every seed.
+static int run_sim_tests(const CompilerOptions* options) {
+    const SimDriverOptions driver = {
+        .seeds = options->sim_seeds,
+        .first_seed = options->sim_first_seed,
+        .trace_dir = options->sim_trace_dir ? options->sim_trace_dir : SIM_DEFAULT_TRACE_DIR,
+        .workers = options->sim_workers,
+        .replay_hint_dir = options->input_file,
+    };
+    return sim_driver_run_seeds(options->output_file, &driver);
 }
