@@ -61,6 +61,8 @@ func main() {
 			step = step / 2.0
 		}
 	}
+	// The exact value uses no draw, so replay stays identical.
+	exact := quantum.ExactExpectation(ansatz(centre), h)
 	// %f is Go's %.6f; Goo's Printf has no explicit precision yet.
-	fmt.Printf("final θ=%f energy=%f\n", best.theta, best.energy)
+	fmt.Printf("final θ=%f estimate=%f exact=%f\n", centre, best.energy, exact)
 }

@@ -159,7 +159,9 @@ func runOps(n int, ops []gate, shots int) map[string]int {
 	k := qsim.Sample(h, shots)
 	out := make(map[string]int)
 	for i := 0; i < k; i++ {
-		// Goo defect: a shim call inside a map-index assignment target does not resolve when this package is imported (Undefined variable 'qsim'); keep the call on its own line until it is fixed.
+		// Goo defect: a shim call inside a map-index assignment target does
+		// not resolve when this package is imported (Undefined variable
+		// 'qsim'). Keep the call on its own line until it is fixed.
 		v := qsim.Outcome(h, i)
 		out[bitstring(n, v)] = qsim.Count(h, i)
 	}

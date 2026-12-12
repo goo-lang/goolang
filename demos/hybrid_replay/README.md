@@ -16,18 +16,34 @@ The script runs seeds 1 to 100, prints the spread, then replays the worst
 seed (the highest energy) twice and compares the two traces and the two
 outputs. It exits 0 only when both are identical.
 
-## Expected shape of the output
+## Output
 
-    seeds=100 min=-1.878955 max=-1.834797 mean=-1.860262 worst_seed=13
-    spread: yes
+The demo prints one line:
+
+    final θ=-0.100000 estimate=-1.858971 exact=-1.851055
+
+- `exact` is the energy of the final circuit with no shot noise. It is never
+  below -1.857275 (the variational principle). How far above -1.857275 a seed
+  lands shows how good its θ is.
+- `estimate` is the 500-shot value that the optimiser kept. It can fall below
+  -1.857275, because shot noise can push it down. The optimiser keeps the
+  lowest of 4 noisy values, which biases the estimate low. Neither is a
+  defect.
+
+## Expected shape of the run_demo.sh output
+
+    exact: seeds=100 min=-1.857049 max=-1.826282 mean=-1.853099
+    estimate: seeds=100 min=-1.878955 max=-1.834797 mean=-1.860262
+    worst seed (highest exact): 6
     replay traces: identical
     replay outputs: identical
 
-The numbers above come from one run. The spread (max greater than min), the
-worst seed and the two "identical" lines are the stable parts.
+The worst seed is the one with the highest `exact` energy. The numbers above
+come from one run. The spread (max greater than min) and the two "identical"
+lines are the stable parts. The worst seed number holds only for one compiler
+and runtime build, so do not rely on it.
 
 ## The exact optimum
 
 The smallest eigenvalue of the 4x4 Hamiltonian is -1.857275. The ansatz
-`X(0); RY(1, theta); CX(1, 0)` reaches it at theta near -0.2235. A noisy
-energy can fall below -1.857275, because the 500-shot estimate has noise.
+`X(0); RY(1, theta); CX(1, 0)` reaches it at theta near -0.2235.

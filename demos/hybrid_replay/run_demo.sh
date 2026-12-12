@@ -8,6 +8,10 @@ if [ "$#" -ne 1 ]; then
 	exit 2
 fi
 seeds=$1
+if ! [[ "$seeds" =~ ^[1-9][0-9]*$ ]]; then
+	echo "usage: $0 <seeds>   (seeds: a positive integer)" >&2
+	exit 2
+fi
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -27,21 +31,28 @@ for ((s = 1; s <= seeds; s++)); do
 	mkdir -p "$work/t$s"
 	run_seed "$s" "$work/t$s" "$work/out$s"
 	line=$(cat "$work/out$s")
-	energy=${line##*energy=}
-	echo "$s $energy" >>"$work/energies"
+	num='-?[0-9]+\.[0-9]+'
+	if ! [[ "$line" =~ ^final\ θ=$num\ estimate=($num)\ exact=($num)$ ]]; then
+		echo "seed $s: bad output line: $line" >&2
+		exit 1
+	fi
+	echo "$s ${BASH_REMATCH[2]} ${BASH_REMATCH[1]}" >>"$work/energies"
 done
 
-# Worst = the highest energy; the lowest seed wins a tie.
-awk '
-	NR == 1 || $2 > max { max = $2; worst = $1 }
-	NR == 1 || $2 < min { min = $2 }
-	{ sum += $2 }
-	END { printf "seeds=%d min=%.6f max=%.6f mean=%.6f worst_seed=%d\n", NR, min, max, sum / NR, worst }
-' "$work/energies" >"$work/summary"
-cat "$work/summary"
-worst=$(sed -E 's/.*worst_seed=//' "$work/summary")
-spread=$(awk 'NR==1{lo=$2;hi=$2} $2<lo{lo=$2} $2>hi{hi=$2} END{print (hi>lo) ? "yes" : "no"}' "$work/energies")
-echo "spread: $spread"
+# Columns: seed, exact, estimate. Worst = the highest exact energy; the
+# lowest seed wins a tie.
+stats() { # column label
+	awk -v c="$1" -v label="$2" '
+		NR == 1 || $c < min { min = $c }
+		NR == 1 || $c > max { max = $c }
+		{ sum += $c }
+		END { printf "%s: seeds=%d min=%.6f max=%.6f mean=%.6f\n", label, NR, min, max, sum / NR }
+	' "$work/energies"
+}
+stats 2 exact
+stats 3 estimate
+worst=$(awk 'NR == 1 || $2 > max { max = $2; w = $1 } END { print w }' "$work/energies")
+echo "worst seed (highest exact): $worst"
 
 mkdir -p "$work/ra" "$work/rb"
 run_seed "$worst" "$work/ra" "$work/outa"
