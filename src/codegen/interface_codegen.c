@@ -1274,9 +1274,13 @@ LLVMValueRef codegen_interface_assert_unbox(CodeGenerator* codegen, Type* target
 // satisfies, `T` is a candidate in some form. Checking the value form here
 // would drop pointer-receiver implementers (examples/iface_target_ptr).
 static bool iface_candidate(TypeChecker* checker, Type* iface, Type* t) {
-    if (!t || t->kind != TYPE_STRUCT || !t->data.struct_type.name) return false;
+    if (!t || t->kind != TYPE_STRUCT || !t->data.struct_type.name) {
+        return false;
+    }
     Type* ptr_form = type_pointer(t);
-    if (!ptr_form) return false;
+    if (!ptr_form) {
+        return false;
+    }
     const char* method = NULL;
     const char* reason = NULL;
     return type_interface_satisfied(checker, iface, ptr_form, &method, &reason) != 0;
@@ -1284,12 +1288,16 @@ static bool iface_candidate(TypeChecker* checker, Type* iface, Type* t) {
 
 static bool push_candidate(Type*** arr, size_t* count, size_t* cap, Type* t) {
     for (size_t i = 0; i < *count; i++) {
-        if ((*arr)[i] == t) return true;  // already listed
+        if ((*arr)[i] == t) {
+            return true;  // already listed
+        }
     }
     if (*count == *cap) {
         size_t ncap = (*cap != 0U) ? (*cap * 2U) : 4U;
         Type** narr = realloc(*arr, ncap * sizeof(Type*));
-        if (!narr) return false;
+        if (!narr) {
+            return false;
+        }
         *arr = narr;
         *cap = ncap;
     }
@@ -1312,8 +1320,14 @@ size_t codegen_collect_iface_implementers(TypeChecker* checker, Type* iface, Typ
         if (!v->type || v->type->kind != TYPE_STRUCT) continue;
         if (!v->type->data.struct_type.name) continue;
         if (!v->name || strcmp(v->name, v->type->data.struct_type.name) != 0) continue;
-        if (!iface_candidate(checker, iface, v->type)) continue;
-        if (!push_candidate(&arr, &count, &cap, v->type)) { free(arr); *out = NULL; return 0; }
+        if (!iface_candidate(checker, iface, v->type)) {
+            continue;
+        }
+        if (!push_candidate(&arr, &count, &cap, v->type)) {
+            free(arr);
+            *out = NULL;
+            return 0;
+        }
     }
     // The root scope holds main's types only. A package's own types live in
     // its package scope, which the walk above never reaches, so an assertion
@@ -1324,8 +1338,14 @@ size_t codegen_collect_iface_implementers(TypeChecker* checker, Type* iface, Typ
     // a struct that main declares later: such a value misses there.
     for (size_t i = 0; i < checker->decl_struct_count; i++) {
         Type* t = checker->decl_struct_types[i];
-        if (!iface_candidate(checker, iface, t)) continue;
-        if (!push_candidate(&arr, &count, &cap, t)) { free(arr); *out = NULL; return 0; }
+        if (!iface_candidate(checker, iface, t)) {
+            continue;
+        }
+        if (!push_candidate(&arr, &count, &cap, t)) {
+            free(arr);
+            *out = NULL;
+            return 0;
+        }
     }
     *out = arr;
     return count;
