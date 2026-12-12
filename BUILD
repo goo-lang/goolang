@@ -119,6 +119,7 @@ test_suite(
     # is 21 with and without it.
     tags = ["manual"],
     tests = [
+        "//examples:golden__chan_loop_stack",
         "//examples:test_golden",
         "//examples:test_golden_o2",
         "//examples:test_golden_poison",
