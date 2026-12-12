@@ -3913,8 +3913,15 @@ static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, Ty
         // goo_alloc block that nothing else holds, which is exactly a slice's
         // backing array, so the slice takes the buffer over as {data, len,
         // cap=len}. No copy, and no second owner.
+        // The slice adopts a byte buffer, so only []byte may take this arm.
+        GOO_ASSERT((value_type->data.slice.element_type != NULL) &&
+                   (value_type->data.slice.element_type->kind == TYPE_UINT8));
         LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, value_type);
-        if (!slice_llvm) return NULL;
+        if (!slice_llvm) {
+            codegen_error(codegen, expr->pos, "%s: cannot lower the []byte result type",
+                          runtime_symbol);
+            return NULL;
+        }
         LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, success_str, 0, "bytes_result_data");
         LLVMValueRef len = LLVMBuildExtractValue(codegen->builder, success_str, 1, "bytes_result_len");
         success_val = LLVMGetUndef(slice_llvm);
