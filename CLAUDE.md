@@ -427,6 +427,12 @@ Two layers, both gated by `scripts/check_stdlib_coverage.sh` in verify-core:
   `bytes`, ...): real Goo/Go source under `goostd/`, resolved via GOOROOT
   (bare import = GOOROOT-then-local; `./name` = source-dir only).
 
+`os.ReadFile` returns `![]byte`, as Go's returns `[]byte`, so `data, err :=
+os.ReadFile(p)` ports unchanged; convert with `string(data)`. It returned
+`!string` until 2026-12-12, so older Goo code that compares or concatenates
+the result as a string needs `string(...)`. The slice takes over the runtime's
+read buffer (no copy).
+
 `math/rand` is a third kind: a Goo-AUTHORED package in `goostd/rand` with Go's
 API, NOT vendored source. Its generator is SplitMix64, so a seed gives a
 different sequence than Go's, and the shared generator starts at seed 1 (Go
