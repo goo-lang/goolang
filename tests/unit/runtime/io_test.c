@@ -1,13 +1,13 @@
-// The runtime's file I/O backing: goo_sys_write_file, goo_sys_read_byte,
+// The runtime's file I/O backing: goo_os_write_file, goo_sys_read_byte,
 // goo_sys_file_size, goo_os_read_file, goo_os_read_line, goo_os_file_write,
 // and the two os.File globals (goo_os_stdout_file / goo_os_stderr_file).
 //
-// THREE FUNCTIONS HAVE NO PROTOTYPE IN include/runtime.h. goo_sys_write_file,
-// goo_sys_read_byte and goo_sys_file_size are declared nowhere in the C
+// TWO FUNCTIONS HAVE NO PROTOTYPE IN include/runtime.h. goo_sys_read_byte
+// and goo_sys_file_size are declared nowhere in the C
 // headers -- src/codegen/runtime_integration.c registers their LLVM
 // signatures by hand instead, and no C caller in the tree needed a prototype
 // until this suite. Under -std=c23 (.bazelrc, Makefile:23) an undeclared call
-// is a hard compile error, not a warning, so the three are declared below,
+// is a hard compile error, not a warning, so the two are declared below,
 // copied character-for-character from their definitions in io.c.
 //
 // WHAT goo_os_file_write IS GIVEN. struct goo_os_file is forward-declared
@@ -42,7 +42,6 @@
 #include <unistd.h>
 
 // See the file header comment: not in include/runtime.h, defined in io.c.
-int goo_sys_write_file(const char* path, const char* data);
 int goo_sys_read_byte(const char* path, int offset);
 int goo_sys_file_size(const char* path);
 
@@ -58,9 +57,8 @@ static void tmp_path(char* buf, size_t bufsz, const char* name) {
     snprintf(buf, bufsz, "%s/io_test_%d_%s", tmp_dir(), (int)getpid(), name);
 }
 
-// Writes exactly `len` bytes, embedded NULs included. goo_sys_write_file
-// cannot build this fixture itself (it takes a NUL-terminated C string), so
-// a plain fopen/fwrite stands in wherever a fixture needs one.
+// Writes exactly `len` bytes, embedded NULs included. A plain fopen/fwrite
+// builds each fixture, so no row depends on the write function under test.
 static int write_fixture(const char* path, const void* data, size_t len) {
     FILE* f = fopen(path, "wb");
     if (!f) return 0;
@@ -89,81 +87,99 @@ int main(void) {
     goo_check_expect(20);
 
     // -----------------------------------------------------------------
-    goo_check_row(0, "goo_sys_write_file rejects a NULL path and NULL data");
+    goo_check_row(0, "goo_os_write_file refuses a NULL path or NULL data with an error");
     {
-        int rc_path = goo_sys_write_file(NULL, "hello");
-        goo_check(rc_path == -EINVAL,
-                  label("write_file(NULL, \"hello\") = %d, want %d", rc_path, -EINVAL));
+        goo_slice_t data = { (void*)"hello", 5, 5 };
+        goo_error_t* e1 = goo_os_write_file(NULL, &data, 0644);
+        goo_check(e1 != NULL && e1->message != NULL,
+                  label("write_file(NULL, data) returned %p, want an error", (void*)e1));
+        if (e1) goo_error_free(e1);
 
         char p[512];
         tmp_path(p, sizeof p, "row0.txt");
-        int rc_data = goo_sys_write_file(p, NULL);
-        goo_check(rc_data == -EINVAL,
-                  label("write_file(path, NULL) = %d, want %d", rc_data, -EINVAL));
+        goo_error_t* e2 = goo_os_write_file(p, NULL, 0644);
+        goo_check(e2 != NULL, label("write_file(path, NULL) returned %p, want an error", (void*)e2));
+        if (e2) goo_error_free(e2);
+        unlink(p);
     }
 
     // -----------------------------------------------------------------
-    goo_check_row(1, "goo_sys_write_file writes the given bytes and returns the count");
+    goo_check_row(1, "goo_os_write_file writes every byte, NULs included, with the given perm");
     {
         char p[512];
         tmp_path(p, sizeof p, "row1.txt");
-        const char* content = "goolang runtime io test";
-        int n = goo_sys_write_file(p, content);
-        goo_check((size_t)n == strlen(content),
-                  label("write_file returned %d, want %zu", n, strlen(content)));
+        static const char content[] = "goolang\0runtime io test";
+        const size_t len = sizeof content - 1;    // the NUL in the middle counts
+        goo_slice_t data = { (void*)content, len, len };
+        mode_t old_mask = umask(022);
+        goo_error_t* e = goo_os_write_file(p, &data, 0640);
+        umask(old_mask);
+        goo_check(e == NULL, label("write_file returned the error \"%s\", want nil",
+                                   (e && e->message) ? e->message : "?"));
+        if (e) goo_error_free(e);
 
         char rbuf[128] = {0};
         FILE* rf = fopen(p, "rb");
-        size_t got = rf ? fread(rbuf, 1, sizeof rbuf - 1, rf) : 0;
+        size_t got = rf ? fread(rbuf, 1, sizeof rbuf, rf) : 0;
         if (rf) fclose(rf);
-        goo_check(got == strlen(content) && memcmp(rbuf, content, got) == 0,
-                  label("file on disk held \"%s\" (%zu bytes), want \"%s\"", rbuf, got, content));
+        goo_check(got == len && memcmp(rbuf, content, len) == 0,
+                  label("file on disk held %zu bytes, want %zu with the NUL kept", got, len));
+
+        struct stat st;
+        int src = stat(p, &st);
+        goo_check(src == 0 && (st.st_mode & 0777) == 0640,
+                  label("the new file's mode is %o, want 640",
+                        src == 0 ? (unsigned)(st.st_mode & 0777) : 0U));
         unlink(p);
 
         char pe[512];
         tmp_path(pe, sizeof pe, "row1_empty.txt");
-        int ne = goo_sys_write_file(pe, "");
-        goo_check(ne == 0, label("write_file(path, \"\") returned %d, want 0", ne));
-        struct stat st;
-        int src = stat(pe, &st);
-        goo_check(src == 0 && st.st_size == 0,
+        goo_slice_t empty = { NULL, 0, 0 };
+        goo_error_t* ee = goo_os_write_file(pe, &empty, 0644);
+        goo_check(ee == NULL, label("an empty write returned an error"));
+        if (ee) goo_error_free(ee);
+        int esrc = stat(pe, &st);
+        goo_check(esrc == 0 && st.st_size == 0,
                   label("an empty write left a file of %lld bytes, want 0",
-                        src == 0 ? (long long)st.st_size : -1));
+                        esrc == 0 ? (long long)st.st_size : -1));
         unlink(pe);
     }
 
     // -----------------------------------------------------------------
-    goo_check_row(2, "goo_sys_write_file truncates a file that already held more data");
+    goo_check_row(2, "goo_os_write_file truncates a file that already held more data");
     {
         char p[512];
         tmp_path(p, sizeof p, "row2.txt");
-        goo_sys_write_file(p, "a longer string written first");
-        int n = goo_sys_write_file(p, "short");
-        goo_check(n == (int)strlen("short"),
-                  label("the second write returned %d, want %d", n, (int)strlen("short")));
-
-        struct stat st;
-        int src = stat(p, &st);
-        goo_check(src == 0 && st.st_size == (off_t)strlen("short"),
-                  label("the file is %lld bytes after the second write, want %zu",
-                        src == 0 ? (long long)st.st_size : -1, strlen("short")));
+        goo_slice_t first = { (void*)"a longer string written first", 29, 29 };
+        goo_slice_t second = { (void*)"short", 5, 5 };
+        goo_error_t* e1 = goo_os_write_file(p, &first, 0644);
+        goo_error_t* e2 = goo_os_write_file(p, &second, 0644);
+        goo_check(e1 == NULL && e2 == NULL, label("a write returned an error"));
+        if (e1) goo_error_free(e1);
+        if (e2) goo_error_free(e2);
 
         char rbuf[64] = {0};
         FILE* rf = fopen(p, "rb");
         size_t got = rf ? fread(rbuf, 1, sizeof rbuf - 1, rf) : 0;
         if (rf) fclose(rf);
-        goo_check(got == strlen("short") && memcmp(rbuf, "short", got) == 0,
+        goo_check(got == 5 && memcmp(rbuf, "short", 5) == 0,
                   label("file content after the truncating write is \"%s\"", rbuf));
         unlink(p);
     }
 
     // -----------------------------------------------------------------
-    goo_check_row(3, "goo_sys_write_file reports -ENOENT when the parent directory is missing");
+    goo_check_row(3, "goo_os_write_file names the op and the path when the directory is missing");
     {
         char p[512];
         tmp_path(p, sizeof p, "row3_missing_dir/file.txt");
-        int n = goo_sys_write_file(p, "data");
-        goo_check(n == -ENOENT, label("write into a missing directory returned %d, want %d", n, -ENOENT));
+        goo_slice_t data = { (void*)"data", 4, 4 };
+        goo_error_t* e = goo_os_write_file(p, &data, 0644);
+        char want[600];
+        snprintf(want, sizeof want, "open %s: ", p);
+        goo_check(e != NULL && e->message != NULL && strncmp(e->message, want, strlen(want)) == 0,
+                  label("the error is \"%s\", want it to begin \"%s\"",
+                        (e && e->message) ? e->message : "(none)", want));
+        if (e) goo_error_free(e);
     }
 
     // -----------------------------------------------------------------
