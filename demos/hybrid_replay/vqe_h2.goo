@@ -1,0 +1,66 @@
+// A parallel VQE for the H2 molecule (2-qubit tapered form, STO-3G, 0.735 A).
+//
+// Each round, 8 goroutines evaluate the energy at 8 angles. The optimiser
+// keeps the FIRST 4 results that arrive, so the goroutine schedule reaches
+// the answer, and each evaluation carries 500-shot noise.
+package main
+
+import (
+	"fmt"
+	"quantum"
+)
+
+type result struct {
+	theta  float64
+	energy float64
+}
+
+func hamiltonian() []quantum.Term {
+	return []quantum.Term{
+		{-1.052373245772859, "II"},
+		{0.39793742484318045, "IZ"},
+		{-0.39793742484318045, "ZI"},
+		{-0.01128010425623538, "ZZ"},
+		{0.18093119978423156, "XX"},
+	}
+}
+
+func ansatz(theta float64) *quantum.Circuit {
+	c := quantum.NewCircuit(2)
+	c.X(0)
+	c.RY(1, theta)
+	c.CX(1, 0)
+	return c
+}
+
+func evaluate(theta float64, h []quantum.Term, out chan result) {
+	out <- result{theta, quantum.Expectation(ansatz(theta), h, 500)}
+}
+
+func main() {
+	h := hamiltonian()
+	centre := 0.0
+	step := 0.4
+	best := result{0.0, 0.0}
+	for round := 1; round <= 30; round++ {
+		// A new channel each round: the 4 late results never block
+		// and never leak into the next round.
+		out := make(chan result, 8)
+		for k := -4; k < 4; k++ {
+			go evaluate(centre+step*float64(k), h, out)
+		}
+		best = <-out
+		for i := 1; i < 4; i++ {
+			r := <-out
+			if r.energy < best.energy {
+				best = r
+			}
+		}
+		centre = best.theta
+		if round == 10 || round == 20 {
+			step = step / 2.0
+		}
+	}
+	// %f is Go's %.6f; Goo's Printf has no explicit precision yet.
+	fmt.Printf("final θ=%f energy=%f\n", best.theta, best.energy)
+}
