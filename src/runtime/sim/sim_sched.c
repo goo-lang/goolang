@@ -66,7 +66,6 @@ static ucontext_t         g_sched_ctx;                  /* the real thread's own
 static sim_trace_record_t g_trace[SIM_TRACE_ENTRIES];
 static uint64_t           g_trace_count;                /* total appended; the ring keeps the last SIM_TRACE_ENTRIES */
 static uint64_t           g_trace_hash;                 /* FNV-1a 64 over every record when it is recorded */
-static char               g_trace_dir[SIM_TRACE_DIR_BYTES];
 static char               g_trace_path[SIM_TRACE_PATH_BYTES];
 static bool               g_initialized;
 static bool               g_handlers_installed;
@@ -300,13 +299,11 @@ static void trace_write(const char* label, const char* detail) {
         if (rec->choice == SIM_NOTE_CHOICE) {
             out_str("a="); out_u64(rec->note_a);
             out_str(" b="); out_u64(rec->note_b);
-            out_str("\n");
-            if (g_out_len > SIM_OUT_BUFFER_BYTES - SIM_OUT_LINE_BYTES_MAX) out_flush();
-            continue;
+        } else {
+            out_thread(rec->choice);
+            /* Only a preempt record has a d, so a ppm-0 trace keeps its bytes. */
+            if (rec->preempt_ns != 0) { out_str(" d_ns="); out_u64(rec->preempt_ns); }
         }
-        out_thread(rec->choice);
-        /* Only a preempt record has a d, so a ppm-0 trace keeps its bytes. */
-        if (rec->preempt_ns != 0) { out_str(" d_ns="); out_u64(rec->preempt_ns); }
         out_str("\n");
         if (g_out_len > SIM_OUT_BUFFER_BYTES - SIM_OUT_LINE_BYTES_MAX) out_flush();
     }
@@ -598,12 +595,10 @@ void sim_init(uint64_t seed, uint64_t step_limit, uint64_t time_limit_ns,
     g_trace_hash = SIM_FNV_OFFSET;
     g_trace_written = 0;
     g_exit_label = nullptr;
-    memcpy(g_trace_dir, trace_dir, dir_bytes);
-    g_trace_dir[dir_bytes] = '\0';
     char seed_digits[21];
     uint32_t seed_bytes = fmt_u64(seed_digits, seed);
     GOO_ASSERT(dir_bytes + 1 + seed_bytes + sizeof ".trace" <= SIM_TRACE_PATH_BYTES);
-    memcpy(g_trace_path, g_trace_dir, dir_bytes);
+    memcpy(g_trace_path, trace_dir, dir_bytes);
     g_trace_path[dir_bytes] = '/';
     memcpy(g_trace_path + dir_bytes + 1, seed_digits, seed_bytes);
     memcpy(g_trace_path + dir_bytes + 1 + seed_bytes, ".trace", sizeof ".trace");

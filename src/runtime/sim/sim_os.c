@@ -250,7 +250,8 @@ static void slot_take(sim_mutex_slot_t* slot, goo_mutex_t* mutex, uint32_t id) {
     g_held_count[id]++;
 }
 
-/* The owner and held checks of unlock and wait. */
+/* The held and owner checks of unlock. goo_cond_wait has its own, with its
+ * own verdict name. */
 static void slot_check_owner(const sim_mutex_slot_t* slot, uint32_t id, const char* not_held) {
     GOO_ASSERT(not_held != nullptr);
     if (slot->held == 0) sim_exit_with(SIM_INVARIANT, not_held);

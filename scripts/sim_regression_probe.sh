@@ -56,7 +56,7 @@ red() { echo "$PROBE: FAIL: $*"; }
 # runs.
 # ---------------------------------------------------------------------------
 
-# $1 = the checker command words are fixed: python3 -I CHECKER IR.
+# The checker runs as `python3 -I CHECKER IR`.
 check_alloca() { # python-checker ir
 	local checker="$1" ir="$2" out rc
 	[ -s "$ir" ] || { red "alloca: the IR file is missing or empty"; return 1; }
@@ -70,7 +70,7 @@ check_alloca() { # python-checker ir
 	return 0
 }
 
-# $1 label, $2 exit code, $3 stdout file, $4 stderr file, $5 want summary regex
+# $1 label, $2 exit code, $3 file with stdout and stderr, $4 want summary regex
 check_qtest_run() { # label code out want
 	local label="$1" code="$2" out="$3" want="$4"
 	if [ "$code" != "0" ]; then

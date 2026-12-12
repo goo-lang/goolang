@@ -77,6 +77,11 @@ static uint64_t qsim_bit(int64_t q) {
     return UINT64_C(1) << (uint32_t)q;
 }
 
+// The probability of basis state i: the squared length of its amplitude.
+static double qsim_prob_of(const qsim_state_t* st, int64_t i) {
+    return st->amp[2 * i] * st->amp[2 * i] + st->amp[2 * i + 1] * st->amp[2 * i + 1];
+}
+
 // Looks up a handle with the lock held. A bad handle is a panic.
 static qsim_state_t* qsim_get_locked(int64_t h) {
     if (h < 1 || h > GOO_QSIM_MAX_HANDLES || g_table[h - 1] == NULL) {
@@ -214,7 +219,7 @@ static void qsim_apply_cz(qsim_state_t* st, int64_t a, int64_t b) {
 static void qsim_check_norm(const qsim_state_t* st) {
     double sum = 0.0;
     for (int64_t i = 0; i < st->dim; i++) {
-        sum += st->amp[2 * i] * st->amp[2 * i] + st->amp[2 * i + 1] * st->amp[2 * i + 1];
+        sum += qsim_prob_of(st, i);
     }
     GOO_ASSERT(fabs(sum - 1.0) < 1e-9);
 }
@@ -265,7 +270,7 @@ static void qsim_sample_into(const qsim_state_t* st, int64_t shots, qsim_hist_t*
     int64_t* dense = goo_alloc((size_t)st->dim * sizeof(int64_t));
     double run = 0.0;
     for (int64_t i = 0; i < st->dim; i++) {
-        run += st->amp[2 * i] * st->amp[2 * i] + st->amp[2 * i + 1] * st->amp[2 * i + 1];
+        run += qsim_prob_of(st, i);
         cum[i] = run;
         dense[i] = 0;
     }
@@ -372,7 +377,7 @@ double goo_qsim_prob(int64_t h, int64_t basis) {
     if (basis < 0 || basis >= st->dim) {
         qsim_fail(true, "qsim: basis state %lld is outside the state", basis);
     }
-    double p = st->amp[2 * basis] * st->amp[2 * basis] + st->amp[2 * basis + 1] * st->amp[2 * basis + 1];
+    double p = qsim_prob_of(st, basis);
     goo_mutex_unlock(lock);
     return p;
 }
