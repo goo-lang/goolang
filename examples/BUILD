@@ -79,6 +79,8 @@ _GOLDEN_ENV = glob(["*.env"])
 # which is a red test.
 _GOLDEN_PKG_DIRS = {
     "goopkg_probe": ["goopkg"],
+    "iface_target_pkg": ["ifacepkg"],
+    "iface_target_wide": ["ifacewide"],
     "multifile_probe": ["multifile"],
     "phase4_capstone_probe": ["p4pkg"],
     "pkg_const_probe": ["constpkg"],
