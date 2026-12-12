@@ -1,0 +1,250 @@
+package main
+
+import "os"
+
+// Goo-0 conformance: every construct of the Goo-0 language
+// (docs/superpowers/specs/2026-12-12-goo0-language.md) at least once, and
+// every I/O form. The expected output was produced by `go run` on a copy of
+// this file, so passing means the C compiler and Go agree on all of it.
+// It stays inside Goo-0 itself: no fmt, so the output is built by hand in a
+// []byte, the way the stage-1 compiler will build its own.
+
+const (
+	kindIdent = iota
+	kindNumber
+	kindString
+)
+
+const limit = 10
+
+type Token struct {
+	kind int
+	text string
+	next *Token
+}
+
+type Out struct {
+	b []byte
+}
+
+func put(w *Out, s string) {
+	for i := 0; i < len(s); i++ {
+		w.b = append(w.b, s[i])
+	}
+}
+
+func putInt(w *Out, n int) {
+	if n < 0 {
+		w.b = append(w.b, '-')
+		n = -n
+	}
+	if n >= 10 {
+		putInt(w, n/10)
+	}
+	w.b = append(w.b, byte('0'+n%10))
+}
+
+func putBool(w *Out, v bool) {
+	if v {
+		put(w, "true")
+	} else {
+		put(w, "false")
+	}
+}
+
+func row(w *Out, label string, n int) {
+	put(w, label)
+	put(w, " ")
+	putInt(w, n)
+	put(w, "\n")
+}
+
+func rowBool(w *Out, label string, v bool) {
+	put(w, label)
+	put(w, " ")
+	putBool(w, v)
+	put(w, "\n")
+}
+
+func divmod(a int, b int) (int, int) {
+	return a / b, a % b
+}
+
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+// Goo-0 has no package-level var, so a counter lives in a struct.
+type Counter struct {
+	n int
+}
+
+func touch(c *Counter, v bool) bool {
+	c.n++
+	return v
+}
+
+func keyword(s string) int {
+	switch s {
+	case "func", "var", "const":
+		return 1
+	case "if":
+		return 2
+	default:
+		return 0
+	}
+}
+
+func classify(c byte) int {
+	if c >= '0' && c <= '9' {
+		return kindNumber
+	} else if c == '"' {
+		return kindString
+	}
+	return kindIdent
+}
+
+func main() {
+	w := &Out{}
+
+	// Constants and iota.
+	row(w, "iota", kindIdent*100+kindNumber*10+kindString)
+	row(w, "limit", limit)
+
+	// Integer arithmetic truncates toward zero, as Go does.
+	row(w, "div", 7/2)
+	row(w, "mod", 7%3)
+	row(w, "negdiv", -7/2)
+	row(w, "negmod", -7%3)
+	q, r := divmod(17, 5)
+	row(w, "divmod", q*10+r)
+
+	// Bit operators.
+	row(w, "and", 6&3)
+	row(w, "or", 6|3)
+	row(w, "xor", 6^3)
+	row(w, "shl", 1<<10)
+	row(w, "shr", 1024>>3)
+
+	// int wraps at 64 bits.
+	big := 9223372036854775807
+	big++
+	rowBool(w, "wrap", big < 0)
+
+	// byte wraps at 8 bits, and the conversions.
+	var b byte
+	b = 250
+	b += 10
+	row(w, "bytewrap", int(b))
+	n := 300
+	row(w, "byteconv", int(byte(n)))
+
+	// Comparison and short-circuit logic: touch counts its calls.
+	c := &Counter{}
+	ok := touch(c, false) && touch(c, true)
+	ok = ok || touch(c, true) || touch(c, false)
+	rowBool(w, "logic", ok && !false)
+	row(w, "calls", c.n)
+	rowBool(w, "cmp", 3 <= 3 && 3 >= 3 && 2 != 3 && 2 < 3 && 3 > 2 && 2 == 2)
+
+	// Strings: index, length, slice, concatenation, equality, conversions.
+	s := "goo-0"
+	row(w, "strlen", len(s))
+	row(w, "strindex", int(s[1]))
+	t := s[0:3] + "!"
+	put(w, t)
+	put(w, "\n")
+	rowBool(w, "streq", t == "goo!" && t != s)
+	bs := []byte(s)
+	bs[0] = 'G'
+	put(w, string(bs))
+	put(w, "\n")
+	put(w, s)
+	put(w, "\n")
+	put(w, "esc[\t\"\\]\n")
+	row(w, "runes", int('\n')+int('\\')+int('\''))
+
+	// Slices: make, append past capacity, subslices share the array.
+	xs := make([]int, 3)
+	for i := 0; i < 20; i++ {
+		xs = append(xs, i)
+	}
+	row(w, "slicelen", len(xs))
+	row(w, "sliceat", xs[22])
+	ys := xs[3:6]
+	ys[0] = 99
+	row(w, "shared", xs[3])
+	var nilslice []int
+	rowBool(w, "nilslice", nilslice == nil && len(nilslice) == 0)
+	nilslice = append(nilslice, 7)
+	row(w, "appendnil", nilslice[0])
+	lits := []int{3, 1, 2}
+	row(w, "sliceLit", lits[0]*100+lits[1]*10+lits[2])
+
+	// Structs: zero values, literals, fields, pointers, auto-dereference.
+	var zero Token
+	rowBool(w, "zero", zero.kind == 0 && zero.text == "" && zero.next == nil)
+	head := &Token{kind: kindIdent, text: "a"}
+	head.next = &Token{kind: kindNumber, text: "1"}
+	head.next.next = &Token{kind: kindString, text: "\"s\""}
+	count := 0
+	for p := head; p != nil; p = p.next {
+		count++
+	}
+	row(w, "list", count)
+	row(w, "deref", head.next.kind)
+	toks := []Token{Token{kind: kindNumber}, Token{text: "x"}}
+	toks[1].kind = kindString
+	row(w, "structslice", toks[0].kind*10+toks[1].kind)
+	ptrs := []*Token{head, head.next}
+	rowBool(w, "ptreq", ptrs[0] == head && ptrs[0] != ptrs[1])
+
+	// The three for forms, break and continue.
+	i := 0
+	for {
+		i++
+		if i == 5 {
+			break
+		}
+	}
+	for i < 8 {
+		i += 2
+	}
+	sum := 0
+	for j := 0; j < limit; j++ {
+		if j%2 == 0 {
+			continue
+		}
+		sum -= j
+	}
+	i--
+	row(w, "loops", i*100-sum)
+
+	// Expression switch on a string, with a case list and default.
+	row(w, "switch", keyword("var")*100+keyword("if")*10+keyword("x"))
+	row(w, "classify", classify('7')*10+classify('"'))
+
+	// Recursion.
+	row(w, "fib", fib(15))
+
+	// os.Args always holds the program name.
+	rowBool(w, "args", len(os.Args) >= 1)
+
+	// os.WriteFile then os.ReadFile, byte for byte, and a failed read.
+	path := "goo0_conformance.tmp"
+	payload := []byte("goo")
+	payload = append(payload, 0)
+	payload = append(payload, 'z')
+	werr := os.WriteFile(path, payload, 420)
+	data, rerr := os.ReadFile(path)
+	rowBool(w, "files", werr == nil && rerr == nil && string(data) == string(payload))
+	missing, merr := os.ReadFile("goo0_conformance.missing/none")
+	rowBool(w, "missing", merr != nil && len(missing) == 0)
+
+	os.Stdout.Write(w.b)
+	os.Stderr.Write([]byte("goo0: stderr works\n"))
+	os.Exit(3)
+}
