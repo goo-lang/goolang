@@ -55,7 +55,10 @@ type Term struct {
 
 // NewCircuit returns an empty circuit on n qubits, 1 to 20.
 func NewCircuit(n int) *Circuit {
-	if n < 1 || n > maxQubits {
+	if n < 1 {
+		panic(fmt.Sprintf("quantum: NewCircuit(%d): want at least 1 qubit", n))
+	}
+	if n > maxQubits {
 		panic(fmt.Sprintf("quantum: NewCircuit(%d): at most %d qubits", n, maxQubits))
 	}
 	return &Circuit{n: n}
