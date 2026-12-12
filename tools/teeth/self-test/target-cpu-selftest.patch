@@ -1,0 +1,13 @@
+diff --git a/scripts/target_cpu_probe.sh b/scripts/target_cpu_probe.sh
+index 7069b484..adb194ae 100755
+--- a/scripts/target_cpu_probe.sh
++++ b/scripts/target_cpu_probe.sh
+@@ -57,7 +57,7 @@ STUB
+              sed 's/^/        /' "$W/out.log"; bad_self=1
+         else echo "    ok: '$1' turns it red"; fi
+     }
+-    check "--target-cpu dropped" '    case "$a" in --target-cpu=*) ;; *) args+=("$a") ;; esac'
++    check "--target-cpu dropped" '    args+=("$a")'
+     check "every CPU forced to haswell" '    case "$a" in --target-cpu=*) args+=("--target-cpu=haswell") ;; *) args+=("$a") ;; esac'
+     check "an empty value accepted" '    case "$a" in --target-cpu=) args+=("--target-cpu=x86-64") ;; *) args+=("$a") ;; esac'
+     [ "$bad_self" -eq 0 ] || exit 1

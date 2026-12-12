@@ -1,0 +1,13 @@
+diff --git a/src/compiler/goo.c b/src/compiler/goo.c
+index 1adcc051..35db24d2 100644
+--- a/src/compiler/goo.c
++++ b/src/compiler/goo.c
+@@ -1595,7 +1595,7 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
+     codegen->linker = options->linker;
+     codegen->link_flags = options->link_flags;
+     codegen->link_flag_count = (size_t)options->link_flag_count;
+-    if ((options->target_cpu != NULL) &&
++    if ((options->target_cpu != NULL) && false &&
+         !codegen_set_target_cpu(codegen, options->target_cpu)) {
+         codegen_free(codegen);
+         type_checker_free(type_checker);

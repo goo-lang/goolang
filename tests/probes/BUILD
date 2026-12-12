@@ -77,6 +77,36 @@ goo_script_probe(
     script = "//:scripts/nil_deref_probe.sh",
 )
 
+# --target-cpu reaches the backend: the haswell build of axpy uses ymm
+# registers, the default and x86-64 builds do not, and a CPU LLVM cannot use
+# is one diagnostic, never an LLVM fatal error. The disassembler is the PINNED
+# llvm-objdump of the downloaded LLVM, so the verdict does not depend on a
+# host binutils.
+_TARGET_CPU_DATA = [
+    "//tests/target_cpu:axpy.goo",
+    "@llvm_toolchain_llvm//:bin/llvm-objdump",
+]
+
+_TARGET_CPU_ENV = {
+    "OBJDUMP": "$(rootpath @llvm_toolchain_llvm//:bin/llvm-objdump)",
+    "TARGET_CPU_FIXTURE": "$(rootpath //tests/target_cpu:axpy.goo)",
+}
+
+goo_script_probe(
+    name = "target_cpu_probe",
+    script = "//:scripts/target_cpu_probe.sh",
+    data = _TARGET_CPU_DATA,
+    env = _TARGET_CPU_ENV,
+)
+
+goo_script_probe(
+    name = "target_cpu_selftest",
+    script = "//:scripts/target_cpu_probe.sh",
+    args = ["--self-test"],
+    data = _TARGET_CPU_DATA,
+    env = _TARGET_CPU_ENV,
+)
+
 # Task 8 batch 5: eight generated-source gates whose recipes are whole shell
 # scripts (Makefile recipes deleted in the C2 commit). Each script holds every
 # assertion of its recipe, and writes only under TEST_TMPDIR.

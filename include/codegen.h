@@ -470,6 +470,11 @@ void codegen_free(CodeGenerator* codegen);
 
 // Target configuration
 int codegen_set_target(CodeGenerator* codegen, const char* triple, const char* cpu, const char* features);
+// --target-cpu: set the CPU every target machine is built for. "native" means
+// this machine: its CPU name AND its feature string, as clang's -march=native
+// does, since the name alone can leave out features the host has. Returns 1,
+// or 0 with a diagnostic.
+int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu);
 int codegen_initialize_target(CodeGenerator* codegen);
 
 // stdlib Phase 0 (Task 4): cross-package symbol mangling. Returns a malloc'd

@@ -368,6 +368,8 @@ test_suite(
         "//tests/probes:superset_probe",
         "//tests/probes:superset_selftest",
         "//tests/probes:switch_probe",
+        "//tests/probes:target_cpu_probe",
+        "//tests/probes:target_cpu_selftest",
         "//tests/probes:targets_current_probe",
         "//tests/probes:targets_current_selftest",
         "//tests/probes:try_nonerru_probe",
