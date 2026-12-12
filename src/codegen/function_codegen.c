@@ -2508,7 +2508,10 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
             if (codegen->release_plan && error_arm_is_fresh_message(codegen, checker, var_decl->values)) {
                 LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
                 LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
-                if (!rel_fn) rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
+                if (!rel_fn) {
+                    rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
+                }
+                GOO_ASSERT(rel_fn != NULL);  // the call below needs the callee
                 // Field 0 is the data pointer only of the {data, length} string
                 // shape that default_arm promised; anything else is a bug here.
                 GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
