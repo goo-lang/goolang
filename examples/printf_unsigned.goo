@@ -1,0 +1,21 @@
+package main
+
+import "fmt"
+
+// %d formats every unsigned integer type, the way Go does. Before the fix the
+// format check accepted only the signed kinds and refused uint8 through uint64
+// ("%d requires an integer argument"), and a signed printer would show the
+// uint64 maximum as -1. The expected output is what Go prints.
+func main() {
+	var a uint8 = 255
+	var b uint16 = 65535
+	var c uint32 = 4294967295
+	var d uint64 = 18446744073709551615
+	var e uint = 12345678901234567890
+	var f byte = 7
+	fmt.Printf("%d %d %d\n", a, b, c)
+	fmt.Printf("%d %d %d\n", d, e, f)
+	fmt.Printf("mixed %d and %d\n", int64(-5), d)
+	s := fmt.Sprintf("%d/%d", c, d)
+	fmt.Println(s, len(s))
+}
