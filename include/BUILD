@@ -91,6 +91,13 @@ cc_library(
 # the old glob(["**/*.h"]) never picked it up either -- declaring it here was a
 # missing input, which is how the strict migration found it.
 cc_library(
+    name = "qsim_h",
+    hdrs = ["qsim.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "runtime_h",
     hdrs = [
         "far_transport.h",

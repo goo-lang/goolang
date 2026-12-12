@@ -1,0 +1,12 @@
+diff --git a/src/runtime/qsim.c b/src/runtime/qsim.c
+index 00510992..6db1ab96 100644
+--- a/src/runtime/qsim.c
++++ b/src/runtime/qsim.c
+@@ -192,7 +192,6 @@ static void qsim_apply_cx(qsim_state_t* st, int64_t control, int64_t target) {
+         a0[0] = a1[0];
+         a0[1] = a1[1];
+         a1[0] = r;
+-        a1[1] = im;
+     }
+ }
+ 

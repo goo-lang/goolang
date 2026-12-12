@@ -399,6 +399,7 @@ test_suite(
         "//tests/unit/types:local_escape_test",
         "//tests/unit/types:param_escape_test",
         "//tests/unit/types:release_decision_test",
+        "//tests/unit:qsim_test",
         "//tools:gen_probe_targets_test",
         "//tools:host_fingerprint_gate",
         "//tools:run_probe_selftest",

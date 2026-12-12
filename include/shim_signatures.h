@@ -71,6 +71,7 @@ typedef enum {
     // os.ReadFile: ![]byte ([]byte success / string error), Go's result type.
     // Appended last so no earlier tag changes value.
     SHIM_RET_BYTES_RESULT,
+    SHIM_RET_INT64,          // qsim: Goo `int` (int64)
 } ShimRetKind;
 
 // Returns a fresh type_function() Type* for (package, name)'s call-site

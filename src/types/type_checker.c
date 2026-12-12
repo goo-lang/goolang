@@ -1280,7 +1280,7 @@ void seed_time_package_exports(const TypeChecker* checker, Package* pkg) {
 // ever consulting this table. Keep in sync with is_stdlib_shim_import
 // (src/compiler/goo.c) for the entries this list DOES cover.
 static bool type_checker_is_plain_shim_import(const char* path) {
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "far"};
+    static const char* const shim[] = {"fmt", "os", "math", "errors", "far", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }

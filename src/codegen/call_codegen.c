@@ -2108,6 +2108,32 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_sqrt", TYPE_FLOAT64, 0);
             }
+            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Sin") == 0) {
+                return codegen_generate_stdlib_call(codegen, checker, expr,
+                                                    "goo_math_sin", TYPE_FLOAT64, 0);
+            }
+            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Cos") == 0) {
+                return codegen_generate_stdlib_call(codegen, checker, expr,
+                                                    "goo_math_cos", TYPE_FLOAT64, 0);
+            }
+            // qsim: the state-vector simulator (include/qsim.h). Scalars only.
+            if (strcmp(dispatch_pkg, "qsim") == 0) {
+                static const struct { const char* sel; const char* sym; TypeKind ret; } qsim_arms[] = {
+                    { "New",     "goo_qsim_new",     TYPE_INT64 },
+                    { "Free",    "goo_qsim_free",    TYPE_VOID },
+                    { "Gate",    "goo_qsim_gate",    TYPE_VOID },
+                    { "Sample",  "goo_qsim_sample",  TYPE_INT64 },
+                    { "Outcome", "goo_qsim_outcome", TYPE_INT64 },
+                    { "Count",   "goo_qsim_count",   TYPE_INT64 },
+                    { "Prob",    "goo_qsim_prob",    TYPE_FLOAT64 },
+                };
+                for (size_t qi = 0; qi < sizeof(qsim_arms) / sizeof(qsim_arms[0]); qi++) {
+                    if (strcmp(sel->selector, qsim_arms[qi].sel) == 0) {
+                        return codegen_generate_stdlib_call(codegen, checker, expr,
+                                                            qsim_arms[qi].sym, qsim_arms[qi].ret, 0);
+                    }
+                }
+            }
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Pow") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_pow", TYPE_FLOAT64, 0);

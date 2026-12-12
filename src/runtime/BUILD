@@ -39,6 +39,7 @@ RUNTIME_UNITS = [
     ":core",
     ":defer",
     ":qir_sim",
+    ":qsim",
     ":sync_shim",
     ":testing",
     ":time_shim",
@@ -166,6 +167,24 @@ goo_cc_library(
         ":channels",
         ":core",
         ":platform_h",
+        "//include:runtime_h",
+    ],
+)
+
+# The state-vector kernel of the Goo package qsim. ONE object serves both
+# archives: it draws only through goo_os_random_u64() and reports through
+# goo_os_trace_note(), and the seam supplies each in the production and the
+# simulator build. So it is in RUNTIME_UNITS and needs no GOO_SIM_BUILD copy.
+goo_cc_library(
+    name = "qsim",
+    srcs = ["qsim.c"],
+    copts = NO_SANITIZE_COPTS,
+    linkopts = ["-lm"],
+    visibility = ["//tests/unit:__pkg__"],
+    deps = [
+        ":core",
+        "//include:goo_os_h",
+        "//include:qsim_h",
         "//include:runtime_h",
     ],
 )
