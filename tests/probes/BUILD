@@ -373,7 +373,7 @@ goo_valgrind_probe(
     },
 )
 
-# arc_release_probe: 38 builds of 22 fixtures. The key of each build is the
+# arc_release_probe: 40 builds of 23 fixtures. The key of each build is the
 # name that scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" is
 # an IR check (--emit-llvm), not a program: its "binary" is the .ll text.
 _ARC_RELEASE_BUILDS = {
@@ -419,6 +419,8 @@ _ARC_RELEASE_BUILDS = {
     "arc_mres": ("arc_release_method_result_probe", "on", []),
     "arc_tup_off": ("arc_release_tuple_probe", "off", []),
     "arc_tup_on": ("arc_release_tuple_probe", "on", []),
+    "arc_rf_off": ("arc_release_readfile_probe", "off", []),
+    "arc_rf_on": ("arc_release_readfile_probe", "on", []),
 }
 
 # The text below came from the Make recipe of this gate, deleted in Task 7.
