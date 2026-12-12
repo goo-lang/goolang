@@ -449,3 +449,27 @@ Recorded so they are not rediscovered.
   cost for a registry whose per-version objects are already immutable.
 - Whether binary size stays a claim once a toolchain tarball exists to measure
   it against, which ADR 0003 left open.
+
+## Addendum, 2026-12-12 — a bundled linker was measured and deferred
+
+The decision above stands: `goo` links with the system C toolchain, a named
+prerequisite. The alternative was measured before keeping it.
+
+- **A hermetic link already works without a compiler change.** `--linker`
+  with the downloaded `clang`, and `--link-flag` for `--sysroot`,
+  `-fuse-ld=lld` and `--rtlib=libgcc`, links and runs a Goo program.
+  `hermetic_link_probe` gates the recipe.
+- **It does not widen where a program runs.** Both links need glibc 2.38 or
+  later. The floor comes from `libgoo_runtime.a`, compiled against the
+  sysroot's glibc 2.39 headers, not from the linker.
+- **Bundling is expensive.** The downloaded `lld` is 213 MB and `clang`
+  282 MB, against `bin/goo`'s 66 MB. A link reads only about ten sysroot
+  files, but calling `ld.lld` directly would mean re-implementing the C
+  driver's search for them.
+
+Goo's order is safe, then simple, then fast, and bundling gains no safety.
+So it is deferred to `goop install`, where a size budget can weigh it. What
+changed instead is the missing-prerequisite error this ADR asked for:
+`goo` now names a linker it cannot find (`linker 'gcc' not found on PATH;
+install a C toolchain, or name one with --linker`), where it used to print
+only the failed command.

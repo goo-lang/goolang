@@ -153,6 +153,8 @@ goostd-resolver-probe	unit test (C)	//tests/package:resolver_probe	tools/teeth/u
 gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:gpu_kernel_reject_probe	tools/teeth/fixture-probe-generated-source/gpu-kernel-reject-probe.patch
 gpu-kernel-reject-selftest	self-test	//tests/probes:gpu_kernel_reject_selftest	tools/teeth/self-test/gpu-kernel-reject-selftest.patch
 guard-probe	fixture probe (golden)	//tests/probes:guard_probe	tools/teeth/fixture-probe-golden/guard-probe.patch
+hermetic-link-probe	script probe	//tests/probes:hermetic_link_probe	tools/teeth/script-probe/hermetic-link-probe.patch
+hermetic-link-selftest	self-test	//tests/probes:hermetic_link_selftest	tools/teeth/self-test/hermetic-link-selftest.patch
 hexesc-probe	fixture probe (golden)	//tests/probes:hexesc_probe	tools/teeth/fixture-probe-golden/hexesc-probe.patch
 hexesc-reject-probe	fixture probe (bespoke)	//tests/probes:hexesc_reject_probe	tools/teeth/fixture-probe-bespoke/hexesc-reject-probe.patch
 host-fingerprint-selftest	self-test	//tools:host_fingerprint_gate	tools/teeth/self-test/host-fingerprint-selftest.patch

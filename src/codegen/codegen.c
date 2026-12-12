@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <fcntl.h>
 #include <errno.h>
 
 // P4.3 (packages-B): the single source of truth for the `goo_pkg__<pkg>__
@@ -2233,12 +2234,35 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     // with undefined references.
     argv[argn++] = "-lm";
     argv[argn++] = "-lpthread";
+    // max_argv above is counted by hand; a slot it missed would write past
+    // the allocation here.
+    GOO_ASSERT(argn < max_argv);
     argv[argn] = NULL;
+
+    // A close-on-exec pipe tells an exec failure apart from a linker that
+    // ran and failed: a successful execvp closes it unwritten, a failed one
+    // writes errno. Without it a missing gcc reads as "Linking failed with
+    // command: ...", which never says what is missing. If the pipe cannot be
+    // made, the link still runs and only that distinction is lost.
+    // Every use below is guarded by have_exec_pipe, not by the descriptors'
+    // values: gcc's analyzer follows the flag, but cannot tell that a
+    // successful pipe() leaves both descriptors non-negative.
+    int exec_fds[2] = {-1, -1};
+    bool have_exec_pipe = (pipe(exec_fds) == 0);
+    GOO_ASSERT(!have_exec_pipe || ((exec_fds[0] >= 0) && (exec_fds[1] >= 0)));
+    if (have_exec_pipe) {
+        (void)fcntl(exec_fds[1], F_SETFD, FD_CLOEXEC);
+    }
 
     pid_t link_pid = fork();
     if (link_pid < 0) {
+        int fork_errno = errno;
+        if (have_exec_pipe) {
+            (void)close(exec_fds[0]);
+            (void)close(exec_fds[1]);
+        }
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
-                     "Failed to fork for linking: %s", strerror(errno));
+                     "Failed to fork for linking: %s", strerror(fork_errno));
         for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);
         free(lib_flags);
         free(argv);
@@ -2256,8 +2280,39 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         // distros like Ubuntu default gcc to -pie, which rejects them with
         // "relocation ... can not be used when making a PIE object". execvp
         // only returns on failure (e.g. linker not on PATH).
+        if (have_exec_pipe) {
+            (void)close(exec_fds[0]);
+        }
         execvp(argv[0], argv);
+        if (have_exec_pipe) {
+            // Report errno, then close the pipe before leaving. A report that
+            // did not go through exits 126, so the parent falls back to the
+            // generic message rather than a guessed cause.
+            int exec_errno = errno;
+            ssize_t sent = write(exec_fds[1], &exec_errno, sizeof exec_errno);
+            (void)close(exec_fds[1]);
+            _exit((sent == (ssize_t)sizeof exec_errno) ? 127 : 126);
+        }
         _exit(127);
+    }
+
+    // Both other branches left: a failed fork returned, and the child execs
+    // or _exits. Waiting on anything but a real child pid would be a bug.
+    GOO_ASSERT(link_pid > 0);
+
+    // The parent's read end sees either EOF (the linker started) or the
+    // child's errno (it never did).
+    int exec_errno = 0;
+    if (have_exec_pipe) {
+        (void)close(exec_fds[1]);
+        ssize_t got = read(exec_fds[0], &exec_errno, sizeof exec_errno);
+        while ((got < 0) && interrupted_by_signal()) {
+            got = read(exec_fds[0], &exec_errno, sizeof exec_errno);
+        }
+        if (got != (ssize_t)sizeof exec_errno) {
+            exec_errno = 0;
+        }
+        (void)close(exec_fds[0]);
     }
 
     int link_status = 0;
@@ -2274,11 +2329,31 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         link_failed = !(WIFEXITED(link_status) && WEXITSTATUS(link_status) == 0);
     }
 
-    if (link_failed) {
+    // One ENOENT test for both branches below: cppcheck reports each use of
+    // the macro as a misra-config gap.
+    bool exec_not_found = (exec_errno == ENOENT);
+    if (link_failed && exec_not_found && (strchr(argv[0], '/') != NULL)
+        && (access(argv[0], F_OK) == 0)) {
+        // execvp also says ENOENT when the file exists but its #! interpreter
+        // does not; for a path we can tell the two apart. A bare name found
+        // on PATH with a missing interpreter still reads as not found.
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "cannot run linker '%s': its #! interpreter was not found", argv[0]);
+    } else if (link_failed && exec_not_found) {
+        // ADR 0006: the C toolchain is a named prerequisite, so name it.
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "linker '%s' not found%s; install a C toolchain, or name one with --linker",
+                     argv[0], (strchr(argv[0], '/') == NULL) ? " on PATH" : "");
+    } else if (link_failed && (exec_errno != 0)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "cannot run linker '%s': %s", argv[0], strerror(exec_errno));
+    } else if (link_failed) {
         char* joined = codegen_join_argv(argv);
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
                      "Linking failed with command: %s", joined ? joined : "(link command)");
         free(joined);
+    } else {
+        // linked
     }
 
     for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);

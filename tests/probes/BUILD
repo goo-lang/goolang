@@ -72,6 +72,34 @@ goo_script_probe(
     name = "link_flags_probe",
     script = "//:scripts/link_flags_probe.sh",
 )
+
+# The hermetic link recipe: the pinned clang, lld and glibc 2.39 sysroot link a
+# Goo program through --linker/--link-flag, and the linker's --trace proves
+# every C start file and shared library came from the sysroot.
+goo_script_probe(
+    name = "hermetic_link_probe",
+    script = "//:scripts/hermetic_link_probe.sh",
+    data = [
+        "@llvm_sysroot//sysroot",
+        "@llvm_toolchain_llvm//:bin/clang",
+        "@llvm_toolchain_llvm//:bin/ld.lld",
+        "@llvm_toolchain_llvm//:bin/lld",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+        "HERMETIC_SYSROOT": "$(rootpath @llvm_sysroot//sysroot)",
+    },
+)
+
+# Canned --trace logs against a temporary sysroot: a host crt1.o, an empty
+# trace, and a directory and a file symlink out of the sysroot must each turn
+# check_trace red. No toolchain, so the verdict reads no machine state.
+goo_script_probe(
+    name = "hermetic_link_selftest",
+    size = "small",
+    script = "//:scripts/hermetic_link_probe.sh",
+    args = ["--self-test"],
+)
 goo_script_probe(
     name = "nil_deref_probe",
     script = "//:scripts/nil_deref_probe.sh",
