@@ -1,0 +1,14 @@
+diff --git a/src/runtime/sim/sim_os.c b/src/runtime/sim/sim_os.c
+index c7c5df40..ef52c215 100644
+--- a/src/runtime/sim/sim_os.c
++++ b/src/runtime/sim/sim_os.c
+@@ -138,7 +138,8 @@ int goo_os_fixed_worker_count(void) {
+ 
+ /* A draw of the scheduler's own stream. It does not yield: it orders nothing. */
+ uint64_t goo_os_random_u64(void) {
+-    return sim_random_u64();
++    (void)sim_random_u64();
++    return 0x243F6A8885A308D3ULL;  /* CONTROL: the seed no longer reaches the draws */
+ }
+ 
+ void goo_os_trace_note(const char* what, uint64_t a, uint64_t b) {

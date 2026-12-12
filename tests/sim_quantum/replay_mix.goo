@@ -1,0 +1,43 @@
+// Everything the replay gate must hold still: goroutines, a channel, a mutex,
+// a sleep, a map that is ranged over and printed, and a quantum.Run. Under
+// --sim one seed names the whole run, so two runs must print the same bytes.
+package main
+
+import (
+	"fmt"
+	"quantum"
+	"sync"
+	"time"
+)
+
+func worker(id int, mu *sync.Mutex, total *int, out chan string) {
+	time.Sleep(id * time.Millisecond)
+	c := quantum.NewCircuit(2)
+	c.H(0)
+	c.CX(0, 1)
+	counts := quantum.Run(c, 64)
+	mu.Lock()
+	*total = *total + counts["00"]
+	mu.Unlock()
+	out <- fmt.Sprintf("worker %d saw %d of 00", id, counts["00"])
+}
+
+func main() {
+	var mu sync.Mutex
+	total := 0
+	out := make(chan string, 6)
+	for id := 1; id <= 6; id++ {
+		go worker(id, &mu, &total, out)
+	}
+	seen := map[string]int{}
+	for i := 0; i < 6; i++ {
+		line := <-out
+		seen[line] = seen[line] + 1
+		fmt.Println("arrived:", line)
+	}
+	// The order of this range is part of the output on purpose.
+	for k, v := range seen {
+		fmt.Println("seen:", k, v)
+	}
+	fmt.Println("total 00:", total)
+}

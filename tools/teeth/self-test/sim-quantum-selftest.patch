@@ -1,0 +1,31 @@
+diff --git a/src/runtime/sim/sim_sched.c b/src/runtime/sim/sim_sched.c
+index 1dfa82b0..63844157 100644
+--- a/src/runtime/sim/sim_sched.c
++++ b/src/runtime/sim/sim_sched.c
+@@ -110,6 +110,17 @@ static void trace_hash_record(const sim_trace_record_t* rec) {
+     g_trace_hash = hash;
+ }
+ 
++/* CONTROL: the hash of the retained ring only. */
++static uint64_t ring_only_hash(uint64_t retained) {
++    const unsigned char* bytes = (const unsigned char*)g_trace;
++    uint64_t hash = SIM_FNV_OFFSET;
++    for (size_t i = 0; i < retained * sizeof g_trace[0]; i++) {
++        hash ^= bytes[i];
++        hash *= SIM_FNV_PRIME;
++    }
++    return hash;
++}
++
+ static sim_trace_record_t* trace_begin(const char* what, uint32_t choice) {
+     GOO_ASSERT(what != nullptr);
+     sim_trace_record_t* rec = &g_trace[g_trace_count % SIM_TRACE_ENTRIES];
+@@ -267,7 +278,7 @@ static void out_header(const char* label, const char* detail, uint64_t retained)
+     int workers = goo_os_fixed_worker_count();
+     GOO_ASSERT(workers >= SIM_WORKERS_MIN && workers <= SIM_WORKERS_MAX);
+     out_str(" workers=");  out_u64((uint64_t)workers);
+-    out_str(" hash=");     out_hex16(g_trace_hash);
++    out_str(" hash=");     out_hex16(ring_only_hash(retained));
+     out_str(" verdict=");  out_str(label);
+     if (strcmp(label, "limit-") == 0) out_text(detail);
+     out_str(" detail=");   out_text(detail);

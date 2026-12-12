@@ -1,0 +1,29 @@
+// A run whose trace ring overflows. Argument "x" and argument "i" build two
+// circuits that give the same draws and the same number of trace records, and
+// the first of them reads 1 where the other reads 0. The change is in one
+// record near the start, and the later 40000 lock pairs push it out of the ring.
+// The header hash must still tell the two runs apart.
+package main
+
+import (
+	"fmt"
+	"os"
+	"quantum"
+	"sync"
+)
+
+func main() {
+	c := quantum.NewCircuit(1)
+	if len(os.Args) > 1 && os.Args[1] == "x" {
+		c.X(0)
+	} else {
+		c.RZ(0, 0.5)
+	}
+	counts := quantum.Run(c, 1)
+	var mu sync.Mutex
+	for i := 0; i < 40000; i++ {
+		mu.Lock()
+		mu.Unlock()
+	}
+	fmt.Println("done", len(counts))
+}

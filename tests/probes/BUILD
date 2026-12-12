@@ -5029,3 +5029,68 @@ goo_script_probe(
     args = ["--self-test"],
     data = ["//:docs/lanes-race-runbook.md"],
 )
+
+# The gates of the hybrid quantum replay plan (spec section 7), one target for
+# each mode of scripts/sim_quantum_probe.sh. Each builds its programs ONCE with
+# `goo build --sim` and runs the binary for every seed. The simulator archive
+# comes from GOO_RUNTIME_SIM, the quantum package from //goostd:files.
+_SIM_QUANTUM_DATA = [
+    "//demos/hybrid_replay:demo",
+    "//goostd:files",
+    "//src/runtime:goo_runtime_sim_archive",
+    "//tests/sim_quantum:fixtures",
+]
+
+_SIM_QUANTUM_ENV = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"}
+
+goo_script_probe(
+    name = "sim_quantum_replay_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["replay"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+goo_script_probe(
+    name = "sim_quantum_seed_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["seed"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+# The schedule mode of the script has NO target. Its control (removing the two
+# goo_yield calls of goo_qsim_sample) leaves it green: 64 seeds give 61 arrival
+# orders without the yields, so the yields are not what reorders the
+# goroutines (ruling R19, task-8-report.md). The controller decides.
+
+goo_script_probe(
+    name = "sim_quantum_machine_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["machine"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+goo_script_probe(
+    name = "sim_quantum_kernel_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["kernel"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+# The canned checks of every mode, and the live check that the header hash
+# covers every record and not only the ring.
+goo_script_probe(
+    name = "sim_quantum_selftest",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["--self-test"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)

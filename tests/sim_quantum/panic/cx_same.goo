@@ -1,0 +1,9 @@
+// Task 6 panic case: CX on one qubit twice
+package main
+
+import "quantum"
+
+func main() {
+	c := quantum.NewCircuit(2)
+	c.CX(1, 1)
+}

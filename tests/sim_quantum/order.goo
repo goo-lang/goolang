@@ -1,0 +1,29 @@
+// Eight goroutines each send their index once, with quantum calls between.
+// Each call yields to the simulator, so the arrival order is a fact of the
+// seed. The schedule gate needs more than one order over many seeds.
+package main
+
+import (
+	"fmt"
+	"quantum"
+)
+
+func run(i int, out chan int) {
+	c := quantum.NewCircuit(1)
+	c.H(0)
+	quantum.Run(c, 4)
+	quantum.Run(c, 4)
+	out <- i
+}
+
+func main() {
+	out := make(chan int, 8)
+	for i := 0; i < 8; i++ {
+		go run(i, out)
+	}
+	line := ""
+	for i := 0; i < 8; i++ {
+		line = line + fmt.Sprintf("%d", <-out)
+	}
+	fmt.Println("order", line)
+}

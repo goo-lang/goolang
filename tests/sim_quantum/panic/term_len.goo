@@ -1,0 +1,9 @@
+// Task 6 panic case: a Pauli term longer than the circuit
+package main
+
+import "quantum"
+
+func main() {
+	c := quantum.NewCircuit(2)
+	quantum.ExactExpectation(c, []quantum.Term{{1.0, "ZZZ"}})
+}
