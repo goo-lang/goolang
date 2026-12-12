@@ -3,6 +3,7 @@
 [arc?] f: a -> RELEASE_NO_NO_BINDING
 [arc?] f: v -> RELEASE_NO_NO_BINDING
 [arc?] f: s -> RELEASE_NO_ALIASED
-[arc?] f: m -> RELEASE_NO_NOT_OWNED
+[arc?] f: m -> RELEASE_OK
+[arc] f: will release m at function exit (field=1, dtor=none)
 [arc?] main: v -> RELEASE_NO_ESCAPES
 [arc?] main: n -> RELEASE_NO_NOT_OWNED

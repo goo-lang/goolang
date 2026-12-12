@@ -173,6 +173,27 @@ elif [ -n "$str_on" ] && [ "$str_on" -ne 0 ]; then \
 else \
   echo "  string ON:   valgrind clean, 0 bytes leaked (was $str_off)"; \
 fi; \
+get_fixture_bin arc_mv_off "$WORK/arc_mv_off" examples/arc_release_method_value_probe.goo off || exit 1; \
+BIN_arc_mv_off="$FIXTURE_BIN"; \
+get_fixture_bin arc_mv_on "$WORK/arc_mv_on" examples/arc_release_method_value_probe.goo on || exit 1; \
+BIN_arc_mv_on="$FIXTURE_BIN"; \
+valgrind --leak-check=full "$BIN_arc_mv_off" > /dev/null 2> $WORK/arc_mv_off.vg; \
+mv_off=$(grep -oP "definitely lost: \K[0-9,]+" $WORK/arc_mv_off.vg | tr -d ,); \
+if [ -z "$mv_off" ] || [ "$mv_off" -eq 0 ]; then \
+  echo "  FAIL: method-value probe with GOO_ARC_RELEASE=0 did not leak — it measures nothing"; fail=1; \
+else \
+  echo "  method value OFF: $mv_off bytes leaked (expected)"; \
+fi; \
+valgrind --leak-check=full --error-exitcode=99 "$BIN_arc_mv_on" > /dev/null 2> $WORK/arc_mv_on.vg; \
+rc=$?; \
+mv_on=$(grep -oP "definitely lost: \K[0-9,]+" $WORK/arc_mv_on.vg | tr -d ,); \
+if [ $rc -ne 0 ] || grep -qE "Invalid read|Invalid write|Invalid free|double free" $WORK/arc_mv_on.vg; then \
+  echo "  FAIL: method-value release is not valgrind-clean (rc=$rc)"; tail -30 $WORK/arc_mv_on.vg; fail=1; \
+elif [ -n "$mv_on" ] && [ "$mv_on" -ne 0 ]; then \
+  echo "  FAIL: method-value release ON still leaked $mv_on bytes"; fail=1; \
+else \
+  echo "  method value ON: valgrind clean, 0 bytes leaked (was $mv_off)"; \
+fi; \
 get_fixture_bin arc_substr_off "$WORK/arc_substr_off" examples/arc_release_substring_probe.goo off || exit 1; \
 BIN_arc_substr_off="$FIXTURE_BIN"; \
 get_fixture_bin arc_substr_on "$WORK/arc_substr_on" examples/arc_release_substring_probe.goo on || exit 1; \

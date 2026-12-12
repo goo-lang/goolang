@@ -3534,6 +3534,9 @@ Cppcheck	misra-config	src/codegen/statement_codegen.c	3351		Variable 'LLVMPointe
 Cppcheck	misra-config	src/codegen/statement_codegen.c	3374		Variable 'LLVMStructTypeKind' is unknown	f58cdd4135500fb3e1d67e206cceb3f90858c6c8985dbc96838ed61cd6b62e5d
 Cppcheck	misra-config	src/codegen/statement_codegen.c	3379		Variable 'LLVMIntegerTypeKind' is unknown	75f9b6d0f7263cc735b4d119d55e95fa35f84488a59e74fb4f87e7ac3baf2043
 Cppcheck	misra-config	src/codegen/statement_codegen.c	3381		Variable 'LLVMPointerTypeKind' is unknown	42565c2b4502e5dca7c8154d9d8c664ba5fbe8b8af601894c1a6df0b882b8812
+Cppcheck	misra-config	src/codegen/statement_codegen.c	3515		Variable 'LLVMStructTypeKind' is unknown	f58cdd4135500fb3e1d67e206cceb3f90858c6c8985dbc96838ed61cd6b62e5d
+Cppcheck	misra-config	src/codegen/statement_codegen.c	3518		Variable 'LLVMPointerTypeKind' is unknown	e6a40aac38a2aea024ccd442b9d3e1b2068e8d79398f9a0fc083601ccd617366
+Cppcheck	misra-config	src/codegen/statement_codegen.c	3519		Variable 'LLVMPointerTypeKind' is unknown	42565c2b4502e5dca7c8154d9d8c664ba5fbe8b8af601894c1a6df0b882b8812
 Cppcheck	misra-config	src/compiler/goo.c	1322		Unknown constant PATH_MAX, please review configuration	09fafec1adaaa6378557bf95a8244d8cfb754709c3b29b9b856db261ae3ab8c2
 Cppcheck	misra-config	src/compiler/goo.c	1324		Unknown constant PATH_MAX, please review configuration	10872311a852db21c0d32c13d2d97c6a97255e2586094ad69a9968b8d85b496c
 Cppcheck	misra-config	src/compiler/goo.c	429		Variable 'optind' is unknown	81f38f60fcac31d416730bbb56e95c7d7e93a50781fbc0e2c7b62cd954237234

@@ -1580,6 +1580,8 @@ static TestRow rows[] = {
         // A POINTER-RECEIVER METHOD VALUE TAKES &s IMPLICITLY. m(v) runs
         // `*l = o` on s's slot, so s holds the caller's v at exit, and the exit
         // release would free it (CLAUDE.md, the open method-value class).
+        // m is an OWNED binding since fix/method-value-env, and has_alias
+        // still counts it: a method value holds its receiver.
         102, "m := s.set; m(PARAMETER) -> s ALIASED (m names an implicit &s)",
         "package main\n"
         "type L []string\n"
@@ -1677,6 +1679,202 @@ static TestRow rows[] = {
         "    return 0\n"
         "}\n",
         "f", { { "d", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // A METHOD VALUE is a fresh goo_alloc'd environment (composite_codegen.c),
+        // owned like a literal. Calling it through the local reads the env and
+        // keeps nothing: the thunk loads the receiver out and passes that.
+        109, "g := t.get; return g() -> g released (its bound env is a fresh block)",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func (t T) val() int { return t.v }\n"
+        "var reg func() int\n"
+        "func f() int {\n"
+        "    t := T{v: 1}\n"
+        "    g := t.get\n"
+        "    return g()\n"
+        "}\n",
+        "f", { { "g", RELEASE_OK } }, 1
+    },
+    {
+        // A value receiver: the env holds a struct COPY, which the thunk loads
+        // and passes by value, so the method never sees the env either.
+        110, "g := t.val (value receiver); g() -> g released",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func (t T) val() int { return t.v }\n"
+        "var reg func() int\n"
+        "func f() int {\n"
+        "    t := T{v: 1}\n"
+        "    g := t.val\n"
+        "    return g()\n"
+        "}\n",
+        "f", { { "g", RELEASE_OK } }, 1
+    },
+    {
+        // SOUNDNESS: the caller calls the returned value after f's exit.
+        111, "return g -> g refused",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func (t T) val() int { return t.v }\n"
+        "var reg func() int\n"
+        "func f() func() int {\n"
+        "    t := &T{v: 1}\n"
+        "    g := t.get\n"
+        "    return g\n"
+        "}\n",
+        "f", { { "g", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // SOUNDNESS: a deferred call reads the env at exit. Defers run before
+        // releases at function scope, but nothing proves that in a loop (row 114).
+        112, "defer g() -> g refused",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func (t T) val() int { return t.v }\n"
+        "var reg func() int\n"
+        "func f() int {\n"
+        "    t := T{v: 1}\n"
+        "    g := t.get\n"
+        "    defer g()\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "g", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // SOUNDNESS: the goroutine may call g after f returns.
+        113, "go g() -> g refused",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func (t T) val() int { return t.v }\n"
+        "var reg func() int\n"
+        "func f() int {\n"
+        "    t := &T{v: 1}\n"
+        "    g := t.get\n"
+        "    go g()\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "g", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // SOUNDNESS: g is REBOUND while h still holds its first env. The
+        // store release at `g = u.get` would free the env h calls next.
+        // (A single-binding `h := g` is safe for the reason a single-binding
+        // `q := p` is: both die at exit and only g is released.)
+        114, "h := g; g = u.get; h() -> g refused (aliased)",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func f() int {\n"
+        "    t := T{v: 1}\n"
+        "    u := T{v: 2}\n"
+        "    g := t.get\n"
+        "    h := g\n"
+        "    g = u.get\n"
+        "    return h() + g()\n"
+        "}\n",
+        "f", { { "g", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // SOUNDNESS: a loop local is released at ITERATION end, but its deferred
+        // call runs at function exit -- after the env is gone.
+        115, "for loop: g := t.get; defer g() -> g refused",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func (t T) val() int { return t.v }\n"
+        "var reg func() int\n"
+        "func f(n int) int {\n"
+        "    t := T{v: 1}\n"
+        "    for i := 0; i < n; i++ {\n"
+        "        g := t.get\n"
+        "        defer g()\n"
+        "    }\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "g", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // SOUNDNESS: a global keeps the env.
+        116, "reg = g -> g refused",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func (t T) val() int { return t.v }\n"
+        "var reg func() int\n"
+        "func f() int {\n"
+        "    t := &T{v: 1}\n"
+        "    g := t.get\n"
+        "    reg = g\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "g", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // SOUNDNESS: a func-typed FIELD read copies a pair whose env belongs
+        // to the struct. It is not a method value and must never be owned.
+        117, "g := s.cb (a func field) -> g not owned",
+        "package main\n"
+        "type S struct { cb func() int }\n"
+        "func f(s S) int {\n"
+        "    g := s.cb\n"
+        "    return g()\n"
+        "}\n",
+        "f", { { "g", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // The same field PROMOTED through an embedded struct: the checker
+        // rewrites s.cb to s.Inner.cb, so the leaf is a direct member again.
+        118, "g := s.cb (promoted func field) -> g not owned",
+        "package main\n"
+        "type Inner struct { cb func() int }\n"
+        "type S struct {\n"
+        "    Inner\n"
+        "    w int\n"
+        "}\n"
+        "func f(s S) int {\n"
+        "    g := s.cb\n"
+        "    return g()\n"
+        "}\n",
+        "f", { { "g", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // SOUNDNESS: a VALUE-receiver method value copies a slice header, and
+        // the copy shares xs's array. Rebinding xs would free the array g
+        // still reads. has_alias must count g even though g is owned; before
+        // that, only condition 8 (returns_fresh's method-value root) refused
+        // xs, a different rule standing in by accident.
+        119, "g := xs.n (value receiver); xs = L{...}; g() -> xs ALIASED",
+        "package main\n"
+        "type L []string\n"
+        "func (l L) n() int { return len(l) }\n"
+        "func f(a string) int {\n"
+        "    xs := L{a + \"1\", a + \"2\"}\n"
+        "    g := xs.n\n"
+        "    xs = L{a + \"3\"}\n"
+        "    return g() + len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        // The pointer form: g's env holds the first *T. C2's rule (a method
+        // value on a pointer marks its base) refuses p as escaping.
+        120, "p := &T{}; g := p.get; p = &T{}; g() -> p refused",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) get() int { return t.v }\n"
+        "func f() int {\n"
+        "    p := &T{v: 1}\n"
+        "    g := p.get\n"
+        "    p = &T{v: 2}\n"
+        "    return g() + p.v\n"
+        "}\n",
+        "f", { { "p", RELEASE_NO_ESCAPES } }, 1
     },
 };
 
