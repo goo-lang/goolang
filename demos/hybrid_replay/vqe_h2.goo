@@ -7,6 +7,8 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"os"
 	"quantum"
 )
 
@@ -37,8 +39,52 @@ func evaluate(theta float64, h []quantum.Term, out chan result) {
 	out <- result{theta, quantum.Expectation(ansatz(theta), h, 500)}
 }
 
+func exactAt(theta float64, h []quantum.Term) float64 {
+	return quantum.ExactExpectation(ansatz(theta), h)
+}
+
+// scan finds the exact optimum of the ansatz: a coarse scan of theta over
+// [-pi, pi] in steps of 1e-4, then a golden-section search in the two steps
+// around the best point, down to a width of 1e-10. It draws nothing. The
+// kernel gate compares the result with the lowest eigenvalue of the
+// Hamiltonian, so a wrong gate matrix or a wrong term shows up as a gap.
+func scan(h []quantum.Term) {
+	const step = 1e-4
+	n := int(2.0 * math.Pi / step)
+	bestTheta := -math.Pi
+	bestE := exactAt(bestTheta, h)
+	for i := 1; i <= n; i++ {
+		t := -math.Pi + step*float64(i)
+		e := exactAt(t, h)
+		if e < bestE {
+			bestE = e
+			bestTheta = t
+		}
+	}
+	lo := bestTheta - step
+	hi := bestTheta + step
+	invPhi := (math.Sqrt(5.0) - 1.0) / 2.0
+	for hi-lo > 1e-10 {
+		a := hi - invPhi*(hi-lo)
+		b := lo + invPhi*(hi-lo)
+		if exactAt(a, h) < exactAt(b, h) {
+			hi = b
+		} else {
+			lo = a
+		}
+	}
+	theta := (lo + hi) / 2.0
+	// %v prints every digit of a float64. The gate compares to 1e-6, and
+	// %f would round to 6 places, which is half of that tolerance.
+	fmt.Printf("scan θ=%v exact=%v\n", theta, exactAt(theta, h))
+}
+
 func main() {
 	h := hamiltonian()
+	if len(os.Args) > 1 && os.Args[1] == "scan" {
+		scan(h)
+		return
+	}
 	centre := 0.0
 	step := 0.4
 	best := result{0.0, 0.0}
