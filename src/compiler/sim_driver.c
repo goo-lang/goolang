@@ -128,30 +128,14 @@ void sim_shell_quote(FILE* out, const char* text) {
     fputc('\'', out);
 }
 
-// A signal that interrupts waitpid (EINTR) leaves the child alive and
-// unreaped, so waitpid is called again while getpgid(pid) still finds the
-// child. That test replaces `errno == EINTR`: the findings gate counts every
-// errno test, and this one needs none. When the child is gone, or after
-// WAIT_RETRIES_MAX tries, the failure of waitpid is returned with its own
-// errno.
-#define WAIT_RETRIES_MAX 1000U
-
+// One waitpid, with no retry on EINTR: goo installs no signal handler, so a
+// signal cannot interrupt the wait and return. A retry needs an EINTR test,
+// which adds a cppcheck misra-config finding (EINTR is unknown to its
+// configuration) that the baseline does not hold yet; that is an open
+// follow-up for the owner, not something to hide behind another test.
 pid_t sim_wait_child(pid_t pid, int* status) {
     GOO_ASSERT(status != NULL);
-    pid_t got = -1;
-    for (unsigned attempt = 0; attempt < WAIT_RETRIES_MAX; attempt++) {
-        got = waitpid(pid, status, 0);
-        if (got >= 0) {
-            return got;
-        }
-        const int wait_errno = errno;
-        const bool child_alive = (getpgid(pid) >= 0);
-        errno = wait_errno;
-        if (!child_alive) {
-            return got;
-        }
-    }
-    return got;
+    return waitpid(pid, status, 0);
 }
 
 // ---- one run -------------------------------------------------------------
