@@ -1,0 +1,117 @@
+file: File 1:1 main
+  decl: FuncDecl 5:1
+    name: Ident 5:6 f
+    params: FieldList
+      field: Field 5:8
+        name: Ident 5:8 a
+        type: Ident 5:10 int
+      field: Field 5:15
+        name: Ident 5:15 b
+        type: Ident 5:17 int
+      field: Field 5:22
+        name: Ident 5:22 p
+        type: Ident 5:24 bool
+      field: Field 5:30
+        name: Ident 5:30 q
+        type: Ident 5:32 bool
+    results: FieldList
+      field: Field 5:38
+        type: Ident 5:38 int
+    body: BlockStmt 5:42
+      stmt: AssignStmt 6:2 :=
+        lhs: Ident 6:2 x
+        rhs: BinaryExpr 6:7 -
+          x: BinaryExpr 6:7 +
+            x: Ident 6:7 a
+            y: Ident 6:11 b
+          y: BinaryExpr 6:15 %
+            x: BinaryExpr 6:15 /
+              x: BinaryExpr 6:15 *
+                x: Ident 6:15 a
+                y: Ident 6:17 b
+              y: BasicLit 6:19 INT 2
+            y: BasicLit 6:21 INT 3
+      stmt: AssignStmt 7:2 =
+        lhs: Ident 7:2 x
+        rhs: BinaryExpr 7:6 ^
+          x: BinaryExpr 7:6 |
+            x: BinaryExpr 7:6 &
+              x: Ident 7:6 x
+              y: Ident 7:10 b
+            y: Ident 7:14 a
+          y: BinaryExpr 7:18 >>
+            x: BinaryExpr 7:18 <<
+              x: Ident 7:18 b
+              y: BasicLit 7:21 INT 1
+            y: BasicLit 7:24 INT 1
+      stmt: AssignStmt 8:2 +=
+        lhs: Ident 8:2 x
+        rhs: BasicLit 8:7 INT 1
+      stmt: AssignStmt 9:2 -=
+        lhs: Ident 9:2 x
+        rhs: BasicLit 9:7 INT 1
+      stmt: IncDecStmt 10:2 ++
+        x: Ident 10:2 x
+      stmt: IncDecStmt 11:2 --
+        x: Ident 11:2 x
+      stmt: IfStmt 12:2
+        init: -
+        cond: BinaryExpr 12:5 ||
+          x: BinaryExpr 12:5 ||
+            x: BinaryExpr 12:5 ==
+              x: Ident 12:5 a
+              y: Ident 12:10 b
+            y: BinaryExpr 12:15 &&
+              x: BinaryExpr 12:15 !=
+                x: Ident 12:15 a
+                y: Ident 12:20 b
+              y: UnaryExpr 12:25 !
+                x: Ident 12:26 p
+          y: Ident 12:31 q
+        body: BlockStmt 12:33
+          stmt: AssignStmt 13:3 =
+            lhs: Ident 13:3 x
+            rhs: BasicLit 13:7 INT 1
+        else: -
+      stmt: IfStmt 15:2
+        init: -
+        cond: BinaryExpr 15:5 ||
+          x: BinaryExpr 15:5 ||
+            x: BinaryExpr 15:5 ||
+              x: BinaryExpr 15:5 <
+                x: Ident 15:5 a
+                y: Ident 15:9 b
+              y: BinaryExpr 15:14 <=
+                x: Ident 15:14 a
+                y: Ident 15:19 b
+            y: BinaryExpr 15:24 >
+              x: Ident 15:24 a
+              y: Ident 15:28 b
+          y: BinaryExpr 15:33 >=
+            x: Ident 15:33 a
+            y: Ident 15:38 b
+        body: BlockStmt 15:40
+          stmt: AssignStmt 16:3 =
+            lhs: Ident 16:3 x
+            rhs: UnaryExpr 16:7 -
+              x: Ident 16:8 x
+        else: -
+      stmt: AssignStmt 18:2 :=
+        lhs: Ident 18:2 xs
+        rhs: CompositeLit 18:8
+          type: ArrayType 18:8
+            elt: Ident 18:10 int
+          elt: BasicLit 18:14 INT 1
+          elt: BasicLit 18:17 INT 2
+      stmt: AssignStmt 19:2 :=
+        lhs: Ident 19:2 ys
+        rhs: SliceExpr 19:8
+          x: Ident 19:8 xs
+          low: BasicLit 19:11 INT 0
+          high: BasicLit 19:13 INT 1
+      stmt: ReturnStmt 20:2
+        result: BinaryExpr 20:9 +
+          x: Ident 20:9 x
+          y: CallExpr 20:13
+            fun: Ident 20:13 len
+            arg: Ident 20:17 ys

@@ -1,0 +1,10 @@
+// goo0-parse-reject: methods are not in Goo-0
+package main
+
+type T struct {
+	n int
+}
+
+func (t *T) get() int {
+	return t.n
+}

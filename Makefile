@@ -828,7 +828,7 @@ VERIFY_ALL_DEPS := \
     obj-header-tsan \
     warning-count-probe \
     stdlib-coverage-drift \
-    goo0-tokens-fresh \
+    goo0-goldens-fresh \
     stdlib-api-ratchet-selftest \
     far-transport-asan \
     far-jacobi-probe \
@@ -990,13 +990,14 @@ verify: verify-core-bazel $(VERIFY_ALL_DEPS)
 stdlib-coverage-drift:
 	@bash scripts/stdlib_coverage_drift.sh
 
-# The Goo-0 lexer's goldens (tests/goo0/tokens/) are go/scanner's output, so
-# //tests/probes:goo0_lexer_probe compares stage 1 with Go itself. A Make gate
-# because it needs go (tools/parity-allowlist.txt). Its self-test runs first:
-# it proves a stale golden fails.
-goo0-tokens-fresh:
-	@bash scripts/goo0_tokens_fresh.sh --self-test
-	@bash scripts/goo0_tokens_fresh.sh
+# The Goo-0 stage-1 goldens (tests/goo0/tokens/, tests/goo0/ast/) are
+# go/scanner's and go/parser's output, so //tests/probes:goo0_lexer_probe and
+# goo0_parser_probe compare stage 1 with Go itself. A Make gate because it
+# needs go (tools/parity-allowlist.txt). Its self-test runs first: it proves a
+# stale golden fails.
+goo0-goldens-fresh:
+	@bash scripts/goo0_goldens_fresh.sh --self-test
+	@bash scripts/goo0_goldens_fresh.sh
 
 # The self-test of the stdlib-api-ratchet gate (//tests/probes:stdlib_api_ratchet,
 # in //:verify_core). It is a `manual` Bazel target, because it takes about 225 s
@@ -1989,7 +1990,7 @@ template_macro_test: tests/test_template_macros.c $(SRCDIR)/comptime/comptime.c 
 
 # Regenerate the Go-stdlib coverage report (docs/stdlib-coverage.json).
 # Scores supported symbols against $GOROOT/api/go1*.txt. Needs `go` on PATH.
-.PHONY: stdlib-coverage stdlib-coverage-drift goo0-tokens-fresh stdlib-api-ratchet-selftest
+.PHONY: stdlib-coverage stdlib-coverage-drift goo0-goldens-fresh stdlib-api-ratchet-selftest
 stdlib-coverage:
 	python3 scripts/stdlib-coverage.py --write-snapshot
 

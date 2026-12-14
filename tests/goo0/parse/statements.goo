@@ -1,0 +1,66 @@
+// Every statement form, including the ones a header can hold.
+package main
+
+const (
+	a = iota
+	b
+	c int = 7
+	d, e = 1, 2
+)
+
+const single = "s"
+
+func f(s []byte, n int) (int, bool) {
+	var x int
+	var y = 2
+	var z, w int = 3, 4
+	k, ok := f(s, n)
+	x, y = y, x
+	x += 1
+	y -= 1
+	n++
+	n--
+	;
+	{
+		x = 0
+	}
+	for {
+		break
+	}
+	for n > 0 {
+		n--
+		continue
+	}
+	for i := 0; i < n; i++ {
+	}
+	for ; n < 3; {
+		n++
+	}
+	for i := 0; ; i++ {
+		break
+	}
+	if x > 0 {
+	} else if x < 0 {
+	} else {
+	}
+	if v := x + y; v > 0 {
+	}
+	switch {
+	case x > 0, y > 0:
+		x = 1
+	default:
+	}
+	switch n {
+	default:
+		n = 0
+	case 1, 2:
+	case 3:
+		n = 3
+	}
+	t := s[:]
+	t = s[1:]
+	t = s[:2]
+	t = s[x:y]
+	m := make([]*int, len(t))
+	return z + w + k + len(m) + int(s[0]) + int(byte(n)), ok
+}

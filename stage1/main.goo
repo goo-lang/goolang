@@ -1,19 +1,22 @@
-// The Goo-0 stage-1 compiler (ADR 0008). Today it has one mode:
+// The Goo-0 stage-1 compiler (ADR 0008). Today it has two modes:
 //
 //	stage1 tokens FILE   print FILE's tokens, one per line:
 //	                     LINE:COL<TAB>KIND<TAB>LIT
+//	stage1 ast FILE      print FILE's syntax tree, one node per line:
+//	                     ROLE: KIND LINE:COL ATTR, indented by depth
 //
-// KIND is Go's spelling of the token, and an inserted semicolon's LIT is
-// written \n, so the dump is the one tools/goo0_tokens.go prints from
-// go/scanner. An error prints FILE:LINE:COL: error: MESSAGE on stderr, the
-// compiler's diagnostic header, and exits 1. A usage error exits 2.
+// The token dump is the one tools/goo0_tokens.go prints from go/scanner (KIND
+// is Go's spelling, and an inserted semicolon's LIT is written \n), and the
+// tree dump is the one tools/goo0_ast.go prints from go/parser. An error
+// prints FILE:LINE:COL: error: MESSAGE on stderr, the compiler's diagnostic
+// header, and exits 1. A usage error exits 2.
 package main
 
 import "os"
 
 func main() {
-	if len(os.Args) != 3 || os.Args[1] != "tokens" {
-		os.Stderr.Write([]byte("usage: stage1 tokens FILE\n"))
+	if len(os.Args) != 3 || (os.Args[1] != "tokens" && os.Args[1] != "ast") {
+		os.Stderr.Write([]byte("usage: stage1 tokens|ast FILE\n"))
 		os.Exit(2)
 	}
 	path := os.Args[2]
@@ -22,22 +25,22 @@ func main() {
 		os.Stderr.Write([]byte("stage1: cannot read " + path + "\n"))
 		os.Exit(1)
 	}
+	if os.Args[1] == "ast" {
+		p := newParser(src)
+		f := parseFile(p)
+		if p.err != "" {
+			die(path, p.errLine, p.errCol, p.err)
+		}
+		var out []byte
+		os.Stdout.Write(appendTree(out, f, 0))
+		return
+	}
 	l := newLexer(src)
 	var out []byte
 	for {
 		t := next(l)
 		if l.err != "" {
-			var msg []byte
-			msg = appendStr(msg, path)
-			msg = append(msg, ':')
-			msg = appendInt(msg, l.errLine)
-			msg = append(msg, ':')
-			msg = appendInt(msg, l.errCol)
-			msg = appendStr(msg, ": error: ")
-			msg = appendStr(msg, l.err)
-			msg = append(msg, '\n')
-			os.Stderr.Write(msg)
-			os.Exit(1)
+			die(path, l.errLine, l.errCol, l.err)
 		}
 		out = appendToken(out, t)
 		if t.kind == tokEOF {
@@ -45,6 +48,21 @@ func main() {
 		}
 	}
 	os.Stdout.Write(out)
+}
+
+// die prints the compiler's diagnostic header and exits 1.
+func die(path string, line int, col int, msg string) {
+	var b []byte
+	b = appendStr(b, path)
+	b = append(b, ':')
+	b = appendInt(b, line)
+	b = append(b, ':')
+	b = appendInt(b, col)
+	b = appendStr(b, ": error: ")
+	b = appendStr(b, msg)
+	b = append(b, '\n')
+	os.Stderr.Write(b)
+	os.Exit(1)
 }
 
 func appendToken(b []byte, t Token) []byte {

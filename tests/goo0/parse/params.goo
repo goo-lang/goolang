@@ -1,0 +1,39 @@
+// Parameter lists split the way go/parser's parseParameterList splits them.
+package main
+
+type Node struct {
+	a, b int
+	next *Node
+	kids []*Node
+}
+
+func grouped(a, b int, c []byte, d *Node) (int, string) {
+	return a + b, string(c)
+}
+
+func types(int, string) {
+}
+
+func one() *Node {
+	return &Node{}
+}
+
+func slice() []int {
+	return nil
+}
+
+func named(x int) (y int) {
+	return x
+}
+
+func trailing(
+	a int,
+	b int,
+) int {
+	return grouped(
+		a,
+		b,
+		[]byte("x"),
+		nil,
+	)
+}
