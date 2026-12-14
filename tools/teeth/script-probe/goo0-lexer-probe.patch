@@ -1,0 +1,13 @@
+diff --git a/stage1/lexer.goo b/stage1/lexer.goo
+index f7f20883..aad5330e 100644
+--- a/stage1/lexer.goo
++++ b/stage1/lexer.goo
+@@ -366,7 +366,7 @@ func scanString(l *Lexer, line int, col int) Token {
+ // op consumes an n-byte operator and returns its token.
+ func op(l *Lexer, n int, kind int, line int, col int) Token {
+ 	l.off += n
+-	if kind == tokInc || kind == tokDec || kind == tokRParen || kind == tokRBrack || kind == tokRBrace {
++	if kind == tokInc || kind == tokDec || kind == tokRBrack || kind == tokRBrace {
+ 		l.insertSemi = true
+ 	}
+ 	lit := ""

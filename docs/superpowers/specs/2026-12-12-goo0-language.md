@@ -108,3 +108,22 @@ Three gates hold the subset, all in `verify-core`:
 `scripts/goo0_probe.sh` runs the last two (`//tests/probes:goo0_probe`), and
 its `--self-test` (`//tests/probes:goo0_selftest`) proves the reject check
 can go red.
+
+## Stage 1
+
+The stage-1 compiler lives in `stage1/`, one package in Goo-0. Its first slice
+is the lexer (`stage1/lexer.goo`); `stage1 tokens FILE` prints the token
+stream. Every Goo-0 program is a Go program, so Go's own `go/scanner` is the
+lexer's oracle, and `tools/goo0_tokens.go` prints its stream in the same
+format. Two gates hold it:
+
+- `//tests/probes:goo0_lexer_probe` (with `goo0_lexer_selftest`) subset-checks
+  `stage1/`, builds it with `bin/goo`, and requires its token stream for every
+  file in `tests/goo0/token_corpus.txt` to equal the committed golden in
+  `tests/goo0/tokens/`. Every token Goo-0 leaves out (a block comment, a raw
+  string, a hexadecimal literal, `*=`, `map`, ...) is a lexer error, and
+  `tests/goo0/lex_reject/` holds one fixture for each.
+- The Make gate `goo0-tokens-fresh` regenerates each golden with `go/scanner`
+  and requires it to equal the committed one, so a golden can never drift into
+  stage 1's own output. It is in the Make half because Go is not an input of a
+  Bazel test. Regenerate with `bash scripts/goo0_tokens_fresh.sh --regenerate`.

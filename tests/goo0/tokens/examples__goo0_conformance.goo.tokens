@@ -1,0 +1,1605 @@
+1:1	package	package
+1:9	IDENT	main
+1:13	;	\n
+3:1	import	import
+3:8	STRING	"os"
+3:12	;	\n
+12:1	const	const
+12:7	(	
+13:2	IDENT	kindIdent
+13:12	=	
+13:14	IDENT	iota
+13:18	;	\n
+14:2	IDENT	kindNumber
+14:12	;	\n
+15:2	IDENT	kindString
+15:12	;	\n
+16:1	)	
+16:2	;	\n
+18:1	const	const
+18:7	IDENT	limit
+18:13	=	
+18:15	INT	10
+18:17	;	\n
+20:1	type	type
+20:6	IDENT	Token
+20:12	struct	struct
+20:19	{	
+21:2	IDENT	kind
+21:7	IDENT	int
+21:10	;	\n
+22:2	IDENT	text
+22:7	IDENT	string
+22:13	;	\n
+23:2	IDENT	next
+23:7	*	
+23:8	IDENT	Token
+23:13	;	\n
+24:1	}	
+24:2	;	\n
+26:1	type	type
+26:6	IDENT	Out
+26:10	struct	struct
+26:17	{	
+27:2	IDENT	b
+27:4	[	
+27:5	]	
+27:6	IDENT	byte
+27:10	;	\n
+28:1	}	
+28:2	;	\n
+30:1	func	func
+30:6	IDENT	put
+30:9	(	
+30:10	IDENT	w
+30:12	*	
+30:13	IDENT	Out
+30:16	,	
+30:18	IDENT	s
+30:20	IDENT	string
+30:26	)	
+30:28	{	
+31:2	for	for
+31:6	IDENT	i
+31:8	:=	
+31:11	INT	0
+31:12	;	;
+31:14	IDENT	i
+31:16	<	
+31:18	IDENT	len
+31:21	(	
+31:22	IDENT	s
+31:23	)	
+31:24	;	;
+31:26	IDENT	i
+31:27	++	
+31:30	{	
+32:3	IDENT	w
+32:4	.	
+32:5	IDENT	b
+32:7	=	
+32:9	IDENT	append
+32:15	(	
+32:16	IDENT	w
+32:17	.	
+32:18	IDENT	b
+32:19	,	
+32:21	IDENT	s
+32:22	[	
+32:23	IDENT	i
+32:24	]	
+32:25	)	
+32:26	;	\n
+33:2	}	
+33:3	;	\n
+34:1	}	
+34:2	;	\n
+36:1	func	func
+36:6	IDENT	putInt
+36:12	(	
+36:13	IDENT	w
+36:15	*	
+36:16	IDENT	Out
+36:19	,	
+36:21	IDENT	n
+36:23	IDENT	int
+36:26	)	
+36:28	{	
+37:2	if	if
+37:5	IDENT	n
+37:7	<	
+37:9	INT	0
+37:11	{	
+38:3	IDENT	w
+38:4	.	
+38:5	IDENT	b
+38:7	=	
+38:9	IDENT	append
+38:15	(	
+38:16	IDENT	w
+38:17	.	
+38:18	IDENT	b
+38:19	,	
+38:21	CHAR	'-'
+38:24	)	
+38:25	;	\n
+39:3	IDENT	n
+39:5	=	
+39:7	-	
+39:8	IDENT	n
+39:9	;	\n
+40:2	}	
+40:3	;	\n
+41:2	if	if
+41:5	IDENT	n
+41:7	>=	
+41:10	INT	10
+41:13	{	
+42:3	IDENT	putInt
+42:9	(	
+42:10	IDENT	w
+42:11	,	
+42:13	IDENT	n
+42:14	/	
+42:15	INT	10
+42:17	)	
+42:18	;	\n
+43:2	}	
+43:3	;	\n
+44:2	IDENT	w
+44:3	.	
+44:4	IDENT	b
+44:6	=	
+44:8	IDENT	append
+44:14	(	
+44:15	IDENT	w
+44:16	.	
+44:17	IDENT	b
+44:18	,	
+44:20	IDENT	byte
+44:24	(	
+44:25	CHAR	'0'
+44:28	+	
+44:29	IDENT	n
+44:30	%	
+44:31	INT	10
+44:33	)	
+44:34	)	
+44:35	;	\n
+45:1	}	
+45:2	;	\n
+47:1	func	func
+47:6	IDENT	putBool
+47:13	(	
+47:14	IDENT	w
+47:16	*	
+47:17	IDENT	Out
+47:20	,	
+47:22	IDENT	v
+47:24	IDENT	bool
+47:28	)	
+47:30	{	
+48:2	if	if
+48:5	IDENT	v
+48:7	{	
+49:3	IDENT	put
+49:6	(	
+49:7	IDENT	w
+49:8	,	
+49:10	STRING	"true"
+49:16	)	
+49:17	;	\n
+50:2	}	
+50:4	else	else
+50:9	{	
+51:3	IDENT	put
+51:6	(	
+51:7	IDENT	w
+51:8	,	
+51:10	STRING	"false"
+51:17	)	
+51:18	;	\n
+52:2	}	
+52:3	;	\n
+53:1	}	
+53:2	;	\n
+55:1	func	func
+55:6	IDENT	row
+55:9	(	
+55:10	IDENT	w
+55:12	*	
+55:13	IDENT	Out
+55:16	,	
+55:18	IDENT	label
+55:24	IDENT	string
+55:30	,	
+55:32	IDENT	n
+55:34	IDENT	int
+55:37	)	
+55:39	{	
+56:2	IDENT	put
+56:5	(	
+56:6	IDENT	w
+56:7	,	
+56:9	IDENT	label
+56:14	)	
+56:15	;	\n
+57:2	IDENT	put
+57:5	(	
+57:6	IDENT	w
+57:7	,	
+57:9	STRING	" "
+57:12	)	
+57:13	;	\n
+58:2	IDENT	putInt
+58:8	(	
+58:9	IDENT	w
+58:10	,	
+58:12	IDENT	n
+58:13	)	
+58:14	;	\n
+59:2	IDENT	put
+59:5	(	
+59:6	IDENT	w
+59:7	,	
+59:9	STRING	"\n"
+59:13	)	
+59:14	;	\n
+60:1	}	
+60:2	;	\n
+62:1	func	func
+62:6	IDENT	rowBool
+62:13	(	
+62:14	IDENT	w
+62:16	*	
+62:17	IDENT	Out
+62:20	,	
+62:22	IDENT	label
+62:28	IDENT	string
+62:34	,	
+62:36	IDENT	v
+62:38	IDENT	bool
+62:42	)	
+62:44	{	
+63:2	IDENT	put
+63:5	(	
+63:6	IDENT	w
+63:7	,	
+63:9	IDENT	label
+63:14	)	
+63:15	;	\n
+64:2	IDENT	put
+64:5	(	
+64:6	IDENT	w
+64:7	,	
+64:9	STRING	" "
+64:12	)	
+64:13	;	\n
+65:2	IDENT	putBool
+65:9	(	
+65:10	IDENT	w
+65:11	,	
+65:13	IDENT	v
+65:14	)	
+65:15	;	\n
+66:2	IDENT	put
+66:5	(	
+66:6	IDENT	w
+66:7	,	
+66:9	STRING	"\n"
+66:13	)	
+66:14	;	\n
+67:1	}	
+67:2	;	\n
+69:1	func	func
+69:6	IDENT	divmod
+69:12	(	
+69:13	IDENT	a
+69:15	IDENT	int
+69:18	,	
+69:20	IDENT	b
+69:22	IDENT	int
+69:25	)	
+69:27	(	
+69:28	IDENT	int
+69:31	,	
+69:33	IDENT	int
+69:36	)	
+69:38	{	
+70:2	return	return
+70:9	IDENT	a
+70:11	/	
+70:13	IDENT	b
+70:14	,	
+70:16	IDENT	a
+70:18	%	
+70:20	IDENT	b
+70:21	;	\n
+71:1	}	
+71:2	;	\n
+73:1	func	func
+73:6	IDENT	fib
+73:9	(	
+73:10	IDENT	n
+73:12	IDENT	int
+73:15	)	
+73:17	IDENT	int
+73:21	{	
+74:2	if	if
+74:5	IDENT	n
+74:7	<	
+74:9	INT	2
+74:11	{	
+75:3	return	return
+75:10	IDENT	n
+75:11	;	\n
+76:2	}	
+76:3	;	\n
+77:2	return	return
+77:9	IDENT	fib
+77:12	(	
+77:13	IDENT	n
+77:14	-	
+77:15	INT	1
+77:16	)	
+77:18	+	
+77:20	IDENT	fib
+77:23	(	
+77:24	IDENT	n
+77:25	-	
+77:26	INT	2
+77:27	)	
+77:28	;	\n
+78:1	}	
+78:2	;	\n
+81:1	type	type
+81:6	IDENT	Counter
+81:14	struct	struct
+81:21	{	
+82:2	IDENT	n
+82:4	IDENT	int
+82:7	;	\n
+83:1	}	
+83:2	;	\n
+85:1	func	func
+85:6	IDENT	touch
+85:11	(	
+85:12	IDENT	c
+85:14	*	
+85:15	IDENT	Counter
+85:22	,	
+85:24	IDENT	v
+85:26	IDENT	bool
+85:30	)	
+85:32	IDENT	bool
+85:37	{	
+86:2	IDENT	c
+86:3	.	
+86:4	IDENT	n
+86:5	++	
+86:7	;	\n
+87:2	return	return
+87:9	IDENT	v
+87:10	;	\n
+88:1	}	
+88:2	;	\n
+90:1	func	func
+90:6	IDENT	keyword
+90:13	(	
+90:14	IDENT	s
+90:16	IDENT	string
+90:22	)	
+90:24	IDENT	int
+90:28	{	
+91:2	switch	switch
+91:9	IDENT	s
+91:11	{	
+92:2	case	case
+92:7	STRING	"func"
+92:13	,	
+92:15	STRING	"var"
+92:20	,	
+92:22	STRING	"const"
+92:29	:	
+93:3	return	return
+93:10	INT	1
+93:11	;	\n
+94:2	case	case
+94:7	STRING	"if"
+94:11	:	
+95:3	return	return
+95:10	INT	2
+95:11	;	\n
+96:2	default	default
+96:9	:	
+97:3	return	return
+97:10	INT	0
+97:11	;	\n
+98:2	}	
+98:3	;	\n
+99:1	}	
+99:2	;	\n
+101:1	func	func
+101:6	IDENT	classify
+101:14	(	
+101:15	IDENT	c
+101:17	IDENT	byte
+101:21	)	
+101:23	IDENT	int
+101:27	{	
+102:2	if	if
+102:5	IDENT	c
+102:7	>=	
+102:10	CHAR	'0'
+102:14	&&	
+102:17	IDENT	c
+102:19	<=	
+102:22	CHAR	'9'
+102:26	{	
+103:3	return	return
+103:10	IDENT	kindNumber
+103:20	;	\n
+104:2	}	
+104:4	else	else
+104:9	if	if
+104:12	IDENT	c
+104:14	==	
+104:17	CHAR	'"'
+104:21	{	
+105:3	return	return
+105:10	IDENT	kindString
+105:20	;	\n
+106:2	}	
+106:3	;	\n
+107:2	return	return
+107:9	IDENT	kindIdent
+107:18	;	\n
+108:1	}	
+108:2	;	\n
+110:1	func	func
+110:6	IDENT	main
+110:10	(	
+110:11	)	
+110:13	{	
+111:2	IDENT	w
+111:4	:=	
+111:7	&	
+111:8	IDENT	Out
+111:11	{	
+111:12	}	
+111:13	;	\n
+114:2	IDENT	row
+114:5	(	
+114:6	IDENT	w
+114:7	,	
+114:9	STRING	"iota"
+114:15	,	
+114:17	IDENT	kindIdent
+114:26	*	
+114:27	INT	100
+114:30	+	
+114:31	IDENT	kindNumber
+114:41	*	
+114:42	INT	10
+114:44	+	
+114:45	IDENT	kindString
+114:55	)	
+114:56	;	\n
+115:2	IDENT	row
+115:5	(	
+115:6	IDENT	w
+115:7	,	
+115:9	STRING	"limit"
+115:16	,	
+115:18	IDENT	limit
+115:23	)	
+115:24	;	\n
+118:2	IDENT	row
+118:5	(	
+118:6	IDENT	w
+118:7	,	
+118:9	STRING	"div"
+118:14	,	
+118:16	INT	7
+118:17	/	
+118:18	INT	2
+118:19	)	
+118:20	;	\n
+119:2	IDENT	row
+119:5	(	
+119:6	IDENT	w
+119:7	,	
+119:9	STRING	"mod"
+119:14	,	
+119:16	INT	7
+119:17	%	
+119:18	INT	3
+119:19	)	
+119:20	;	\n
+120:2	IDENT	row
+120:5	(	
+120:6	IDENT	w
+120:7	,	
+120:9	STRING	"negdiv"
+120:17	,	
+120:19	-	
+120:20	INT	7
+120:21	/	
+120:22	INT	2
+120:23	)	
+120:24	;	\n
+121:2	IDENT	row
+121:5	(	
+121:6	IDENT	w
+121:7	,	
+121:9	STRING	"negmod"
+121:17	,	
+121:19	-	
+121:20	INT	7
+121:21	%	
+121:22	INT	3
+121:23	)	
+121:24	;	\n
+122:2	IDENT	q
+122:3	,	
+122:5	IDENT	r
+122:7	:=	
+122:10	IDENT	divmod
+122:16	(	
+122:17	INT	17
+122:19	,	
+122:21	INT	5
+122:22	)	
+122:23	;	\n
+123:2	IDENT	row
+123:5	(	
+123:6	IDENT	w
+123:7	,	
+123:9	STRING	"divmod"
+123:17	,	
+123:19	IDENT	q
+123:20	*	
+123:21	INT	10
+123:23	+	
+123:24	IDENT	r
+123:25	)	
+123:26	;	\n
+126:2	IDENT	row
+126:5	(	
+126:6	IDENT	w
+126:7	,	
+126:9	STRING	"and"
+126:14	,	
+126:16	INT	6
+126:17	&	
+126:18	INT	3
+126:19	)	
+126:20	;	\n
+127:2	IDENT	row
+127:5	(	
+127:6	IDENT	w
+127:7	,	
+127:9	STRING	"or"
+127:13	,	
+127:15	INT	6
+127:16	|	
+127:17	INT	3
+127:18	)	
+127:19	;	\n
+128:2	IDENT	row
+128:5	(	
+128:6	IDENT	w
+128:7	,	
+128:9	STRING	"xor"
+128:14	,	
+128:16	INT	6
+128:17	^	
+128:18	INT	3
+128:19	)	
+128:20	;	\n
+129:2	IDENT	row
+129:5	(	
+129:6	IDENT	w
+129:7	,	
+129:9	STRING	"shl"
+129:14	,	
+129:16	INT	1
+129:17	<<	
+129:19	INT	10
+129:21	)	
+129:22	;	\n
+130:2	IDENT	row
+130:5	(	
+130:6	IDENT	w
+130:7	,	
+130:9	STRING	"shr"
+130:14	,	
+130:16	INT	1024
+130:20	>>	
+130:22	INT	3
+130:23	)	
+130:24	;	\n
+133:2	IDENT	big
+133:6	:=	
+133:9	INT	9223372036854775807
+133:28	;	\n
+134:2	IDENT	big
+134:5	++	
+134:7	;	\n
+135:2	IDENT	rowBool
+135:9	(	
+135:10	IDENT	w
+135:11	,	
+135:13	STRING	"wrap"
+135:19	,	
+135:21	IDENT	big
+135:25	<	
+135:27	INT	0
+135:28	)	
+135:29	;	\n
+138:2	var	var
+138:6	IDENT	b
+138:8	IDENT	byte
+138:12	;	\n
+139:2	IDENT	b
+139:4	=	
+139:6	INT	250
+139:9	;	\n
+140:2	IDENT	b
+140:4	+=	
+140:7	INT	10
+140:9	;	\n
+141:2	IDENT	row
+141:5	(	
+141:6	IDENT	w
+141:7	,	
+141:9	STRING	"bytewrap"
+141:19	,	
+141:21	IDENT	int
+141:24	(	
+141:25	IDENT	b
+141:26	)	
+141:27	)	
+141:28	;	\n
+142:2	IDENT	n
+142:4	:=	
+142:7	INT	300
+142:10	;	\n
+143:2	IDENT	row
+143:5	(	
+143:6	IDENT	w
+143:7	,	
+143:9	STRING	"byteconv"
+143:19	,	
+143:21	IDENT	int
+143:24	(	
+143:25	IDENT	byte
+143:29	(	
+143:30	IDENT	n
+143:31	)	
+143:32	)	
+143:33	)	
+143:34	;	\n
+146:2	IDENT	c
+146:4	:=	
+146:7	&	
+146:8	IDENT	Counter
+146:15	{	
+146:16	}	
+146:17	;	\n
+147:2	IDENT	ok
+147:5	:=	
+147:8	IDENT	touch
+147:13	(	
+147:14	IDENT	c
+147:15	,	
+147:17	IDENT	false
+147:22	)	
+147:24	&&	
+147:27	IDENT	touch
+147:32	(	
+147:33	IDENT	c
+147:34	,	
+147:36	IDENT	true
+147:40	)	
+147:41	;	\n
+148:2	IDENT	ok
+148:5	=	
+148:7	IDENT	ok
+148:10	||	
+148:13	IDENT	touch
+148:18	(	
+148:19	IDENT	c
+148:20	,	
+148:22	IDENT	true
+148:26	)	
+148:28	||	
+148:31	IDENT	touch
+148:36	(	
+148:37	IDENT	c
+148:38	,	
+148:40	IDENT	false
+148:45	)	
+148:46	;	\n
+149:2	IDENT	rowBool
+149:9	(	
+149:10	IDENT	w
+149:11	,	
+149:13	STRING	"logic"
+149:20	,	
+149:22	IDENT	ok
+149:25	&&	
+149:28	!	
+149:29	IDENT	false
+149:34	)	
+149:35	;	\n
+150:2	IDENT	row
+150:5	(	
+150:6	IDENT	w
+150:7	,	
+150:9	STRING	"calls"
+150:16	,	
+150:18	IDENT	c
+150:19	.	
+150:20	IDENT	n
+150:21	)	
+150:22	;	\n
+151:2	IDENT	rowBool
+151:9	(	
+151:10	IDENT	w
+151:11	,	
+151:13	STRING	"cmp"
+151:18	,	
+151:20	INT	3
+151:22	<=	
+151:25	INT	3
+151:27	&&	
+151:30	INT	3
+151:32	>=	
+151:35	INT	3
+151:37	&&	
+151:40	INT	2
+151:42	!=	
+151:45	INT	3
+151:47	&&	
+151:50	INT	2
+151:52	<	
+151:54	INT	3
+151:56	&&	
+151:59	INT	3
+151:61	>	
+151:63	INT	2
+151:65	&&	
+151:68	INT	2
+151:70	==	
+151:73	INT	2
+151:74	)	
+151:75	;	\n
+154:2	IDENT	s
+154:4	:=	
+154:7	STRING	"goo-0"
+154:14	;	\n
+155:2	IDENT	row
+155:5	(	
+155:6	IDENT	w
+155:7	,	
+155:9	STRING	"strlen"
+155:17	,	
+155:19	IDENT	len
+155:22	(	
+155:23	IDENT	s
+155:24	)	
+155:25	)	
+155:26	;	\n
+156:2	IDENT	row
+156:5	(	
+156:6	IDENT	w
+156:7	,	
+156:9	STRING	"strindex"
+156:19	,	
+156:21	IDENT	int
+156:24	(	
+156:25	IDENT	s
+156:26	[	
+156:27	INT	1
+156:28	]	
+156:29	)	
+156:30	)	
+156:31	;	\n
+157:2	IDENT	t
+157:4	:=	
+157:7	IDENT	s
+157:8	[	
+157:9	INT	0
+157:10	:	
+157:11	INT	3
+157:12	]	
+157:14	+	
+157:16	STRING	"!"
+157:19	;	\n
+158:2	IDENT	put
+158:5	(	
+158:6	IDENT	w
+158:7	,	
+158:9	IDENT	t
+158:10	)	
+158:11	;	\n
+159:2	IDENT	put
+159:5	(	
+159:6	IDENT	w
+159:7	,	
+159:9	STRING	"\n"
+159:13	)	
+159:14	;	\n
+160:2	IDENT	rowBool
+160:9	(	
+160:10	IDENT	w
+160:11	,	
+160:13	STRING	"streq"
+160:20	,	
+160:22	IDENT	t
+160:24	==	
+160:27	STRING	"goo!"
+160:34	&&	
+160:37	IDENT	t
+160:39	!=	
+160:42	IDENT	s
+160:43	)	
+160:44	;	\n
+161:2	IDENT	bs
+161:5	:=	
+161:8	[	
+161:9	]	
+161:10	IDENT	byte
+161:14	(	
+161:15	IDENT	s
+161:16	)	
+161:17	;	\n
+162:2	IDENT	bs
+162:4	[	
+162:5	INT	0
+162:6	]	
+162:8	=	
+162:10	CHAR	'G'
+162:13	;	\n
+163:2	IDENT	put
+163:5	(	
+163:6	IDENT	w
+163:7	,	
+163:9	IDENT	string
+163:15	(	
+163:16	IDENT	bs
+163:18	)	
+163:19	)	
+163:20	;	\n
+164:2	IDENT	put
+164:5	(	
+164:6	IDENT	w
+164:7	,	
+164:9	STRING	"\n"
+164:13	)	
+164:14	;	\n
+165:2	IDENT	put
+165:5	(	
+165:6	IDENT	w
+165:7	,	
+165:9	IDENT	s
+165:10	)	
+165:11	;	\n
+166:2	IDENT	put
+166:5	(	
+166:6	IDENT	w
+166:7	,	
+166:9	STRING	"\n"
+166:13	)	
+166:14	;	\n
+167:2	IDENT	put
+167:5	(	
+167:6	IDENT	w
+167:7	,	
+167:9	STRING	"esc[\t\"\\]\n"
+167:24	)	
+167:25	;	\n
+168:2	IDENT	row
+168:5	(	
+168:6	IDENT	w
+168:7	,	
+168:9	STRING	"runes"
+168:16	,	
+168:18	IDENT	int
+168:21	(	
+168:22	CHAR	'\n'
+168:26	)	
+168:27	+	
+168:28	IDENT	int
+168:31	(	
+168:32	CHAR	'\\'
+168:36	)	
+168:37	+	
+168:38	IDENT	int
+168:41	(	
+168:42	CHAR	'\''
+168:46	)	
+168:47	)	
+168:48	;	\n
+171:2	IDENT	xs
+171:5	:=	
+171:8	IDENT	make
+171:12	(	
+171:13	[	
+171:14	]	
+171:15	IDENT	int
+171:18	,	
+171:20	INT	3
+171:21	)	
+171:22	;	\n
+172:2	for	for
+172:6	IDENT	i
+172:8	:=	
+172:11	INT	0
+172:12	;	;
+172:14	IDENT	i
+172:16	<	
+172:18	INT	20
+172:20	;	;
+172:22	IDENT	i
+172:23	++	
+172:26	{	
+173:3	IDENT	xs
+173:6	=	
+173:8	IDENT	append
+173:14	(	
+173:15	IDENT	xs
+173:17	,	
+173:19	IDENT	i
+173:20	)	
+173:21	;	\n
+174:2	}	
+174:3	;	\n
+175:2	IDENT	row
+175:5	(	
+175:6	IDENT	w
+175:7	,	
+175:9	STRING	"slicelen"
+175:19	,	
+175:21	IDENT	len
+175:24	(	
+175:25	IDENT	xs
+175:27	)	
+175:28	)	
+175:29	;	\n
+176:2	IDENT	row
+176:5	(	
+176:6	IDENT	w
+176:7	,	
+176:9	STRING	"sliceat"
+176:18	,	
+176:20	IDENT	xs
+176:22	[	
+176:23	INT	22
+176:25	]	
+176:26	)	
+176:27	;	\n
+177:2	IDENT	ys
+177:5	:=	
+177:8	IDENT	xs
+177:10	[	
+177:11	INT	3
+177:12	:	
+177:13	INT	6
+177:14	]	
+177:15	;	\n
+178:2	IDENT	ys
+178:4	[	
+178:5	INT	0
+178:6	]	
+178:8	=	
+178:10	INT	99
+178:12	;	\n
+179:2	IDENT	row
+179:5	(	
+179:6	IDENT	w
+179:7	,	
+179:9	STRING	"shared"
+179:17	,	
+179:19	IDENT	xs
+179:21	[	
+179:22	INT	3
+179:23	]	
+179:24	)	
+179:25	;	\n
+180:2	var	var
+180:6	IDENT	nilslice
+180:15	[	
+180:16	]	
+180:17	IDENT	int
+180:20	;	\n
+181:2	IDENT	rowBool
+181:9	(	
+181:10	IDENT	w
+181:11	,	
+181:13	STRING	"nilslice"
+181:23	,	
+181:25	IDENT	nilslice
+181:34	==	
+181:37	IDENT	nil
+181:41	&&	
+181:44	IDENT	len
+181:47	(	
+181:48	IDENT	nilslice
+181:56	)	
+181:58	==	
+181:61	INT	0
+181:62	)	
+181:63	;	\n
+182:2	IDENT	nilslice
+182:11	=	
+182:13	IDENT	append
+182:19	(	
+182:20	IDENT	nilslice
+182:28	,	
+182:30	INT	7
+182:31	)	
+182:32	;	\n
+183:2	IDENT	row
+183:5	(	
+183:6	IDENT	w
+183:7	,	
+183:9	STRING	"appendnil"
+183:20	,	
+183:22	IDENT	nilslice
+183:30	[	
+183:31	INT	0
+183:32	]	
+183:33	)	
+183:34	;	\n
+184:2	IDENT	lits
+184:7	:=	
+184:10	[	
+184:11	]	
+184:12	IDENT	int
+184:15	{	
+184:16	INT	3
+184:17	,	
+184:19	INT	1
+184:20	,	
+184:22	INT	2
+184:23	}	
+184:24	;	\n
+185:2	IDENT	row
+185:5	(	
+185:6	IDENT	w
+185:7	,	
+185:9	STRING	"sliceLit"
+185:19	,	
+185:21	IDENT	lits
+185:25	[	
+185:26	INT	0
+185:27	]	
+185:28	*	
+185:29	INT	100
+185:32	+	
+185:33	IDENT	lits
+185:37	[	
+185:38	INT	1
+185:39	]	
+185:40	*	
+185:41	INT	10
+185:43	+	
+185:44	IDENT	lits
+185:48	[	
+185:49	INT	2
+185:50	]	
+185:51	)	
+185:52	;	\n
+188:2	var	var
+188:6	IDENT	zero
+188:11	IDENT	Token
+188:16	;	\n
+189:2	IDENT	rowBool
+189:9	(	
+189:10	IDENT	w
+189:11	,	
+189:13	STRING	"zero"
+189:19	,	
+189:21	IDENT	zero
+189:25	.	
+189:26	IDENT	kind
+189:31	==	
+189:34	INT	0
+189:36	&&	
+189:39	IDENT	zero
+189:43	.	
+189:44	IDENT	text
+189:49	==	
+189:52	STRING	""
+189:55	&&	
+189:58	IDENT	zero
+189:62	.	
+189:63	IDENT	next
+189:68	==	
+189:71	IDENT	nil
+189:74	)	
+189:75	;	\n
+190:2	IDENT	head
+190:7	:=	
+190:10	&	
+190:11	IDENT	Token
+190:16	{	
+190:17	IDENT	kind
+190:21	:	
+190:23	IDENT	kindIdent
+190:32	,	
+190:34	IDENT	text
+190:38	:	
+190:40	STRING	"a"
+190:43	}	
+190:44	;	\n
+191:2	IDENT	head
+191:6	.	
+191:7	IDENT	next
+191:12	=	
+191:14	&	
+191:15	IDENT	Token
+191:20	{	
+191:21	IDENT	kind
+191:25	:	
+191:27	IDENT	kindNumber
+191:37	,	
+191:39	IDENT	text
+191:43	:	
+191:45	STRING	"1"
+191:48	}	
+191:49	;	\n
+192:2	IDENT	head
+192:6	.	
+192:7	IDENT	next
+192:11	.	
+192:12	IDENT	next
+192:17	=	
+192:19	&	
+192:20	IDENT	Token
+192:25	{	
+192:26	IDENT	kind
+192:30	:	
+192:32	IDENT	kindString
+192:42	,	
+192:44	IDENT	text
+192:48	:	
+192:50	STRING	"\"s\""
+192:57	}	
+192:58	;	\n
+193:2	IDENT	count
+193:8	:=	
+193:11	INT	0
+193:12	;	\n
+194:2	for	for
+194:6	IDENT	p
+194:8	:=	
+194:11	IDENT	head
+194:15	;	;
+194:17	IDENT	p
+194:19	!=	
+194:22	IDENT	nil
+194:25	;	;
+194:27	IDENT	p
+194:29	=	
+194:31	IDENT	p
+194:32	.	
+194:33	IDENT	next
+194:38	{	
+195:3	IDENT	count
+195:8	++	
+195:10	;	\n
+196:2	}	
+196:3	;	\n
+197:2	IDENT	row
+197:5	(	
+197:6	IDENT	w
+197:7	,	
+197:9	STRING	"list"
+197:15	,	
+197:17	IDENT	count
+197:22	)	
+197:23	;	\n
+198:2	IDENT	row
+198:5	(	
+198:6	IDENT	w
+198:7	,	
+198:9	STRING	"deref"
+198:16	,	
+198:18	IDENT	head
+198:22	.	
+198:23	IDENT	next
+198:27	.	
+198:28	IDENT	kind
+198:32	)	
+198:33	;	\n
+199:2	IDENT	toks
+199:7	:=	
+199:10	[	
+199:11	]	
+199:12	IDENT	Token
+199:17	{	
+199:18	IDENT	Token
+199:23	{	
+199:24	IDENT	kind
+199:28	:	
+199:30	IDENT	kindNumber
+199:40	}	
+199:41	,	
+199:43	IDENT	Token
+199:48	{	
+199:49	IDENT	text
+199:53	:	
+199:55	STRING	"x"
+199:58	}	
+199:59	}	
+199:60	;	\n
+200:2	IDENT	toks
+200:6	[	
+200:7	INT	1
+200:8	]	
+200:9	.	
+200:10	IDENT	kind
+200:15	=	
+200:17	IDENT	kindString
+200:27	;	\n
+201:2	IDENT	row
+201:5	(	
+201:6	IDENT	w
+201:7	,	
+201:9	STRING	"structslice"
+201:22	,	
+201:24	IDENT	toks
+201:28	[	
+201:29	INT	0
+201:30	]	
+201:31	.	
+201:32	IDENT	kind
+201:36	*	
+201:37	INT	10
+201:39	+	
+201:40	IDENT	toks
+201:44	[	
+201:45	INT	1
+201:46	]	
+201:47	.	
+201:48	IDENT	kind
+201:52	)	
+201:53	;	\n
+202:2	IDENT	ptrs
+202:7	:=	
+202:10	[	
+202:11	]	
+202:12	*	
+202:13	IDENT	Token
+202:18	{	
+202:19	IDENT	head
+202:23	,	
+202:25	IDENT	head
+202:29	.	
+202:30	IDENT	next
+202:34	}	
+202:35	;	\n
+203:2	IDENT	rowBool
+203:9	(	
+203:10	IDENT	w
+203:11	,	
+203:13	STRING	"ptreq"
+203:20	,	
+203:22	IDENT	ptrs
+203:26	[	
+203:27	INT	0
+203:28	]	
+203:30	==	
+203:33	IDENT	head
+203:38	&&	
+203:41	IDENT	ptrs
+203:45	[	
+203:46	INT	0
+203:47	]	
+203:49	!=	
+203:52	IDENT	ptrs
+203:56	[	
+203:57	INT	1
+203:58	]	
+203:59	)	
+203:60	;	\n
+206:2	IDENT	i
+206:4	:=	
+206:7	INT	0
+206:8	;	\n
+207:2	for	for
+207:6	{	
+208:3	IDENT	i
+208:4	++	
+208:6	;	\n
+209:3	if	if
+209:6	IDENT	i
+209:8	==	
+209:11	INT	5
+209:13	{	
+210:4	break	break
+210:9	;	\n
+211:3	}	
+211:4	;	\n
+212:2	}	
+212:3	;	\n
+213:2	for	for
+213:6	IDENT	i
+213:8	<	
+213:10	INT	8
+213:12	{	
+214:3	IDENT	i
+214:5	+=	
+214:8	INT	2
+214:9	;	\n
+215:2	}	
+215:3	;	\n
+216:2	IDENT	sum
+216:6	:=	
+216:9	INT	0
+216:10	;	\n
+217:2	for	for
+217:6	IDENT	j
+217:8	:=	
+217:11	INT	0
+217:12	;	;
+217:14	IDENT	j
+217:16	<	
+217:18	IDENT	limit
+217:23	;	;
+217:25	IDENT	j
+217:26	++	
+217:29	{	
+218:3	if	if
+218:6	IDENT	j
+218:7	%	
+218:8	INT	2
+218:10	==	
+218:13	INT	0
+218:15	{	
+219:4	continue	continue
+219:12	;	\n
+220:3	}	
+220:4	;	\n
+221:3	IDENT	sum
+221:7	-=	
+221:10	IDENT	j
+221:11	;	\n
+222:2	}	
+222:3	;	\n
+223:2	IDENT	i
+223:3	--	
+223:5	;	\n
+224:2	IDENT	row
+224:5	(	
+224:6	IDENT	w
+224:7	,	
+224:9	STRING	"loops"
+224:16	,	
+224:18	IDENT	i
+224:19	*	
+224:20	INT	100
+224:23	-	
+224:24	IDENT	sum
+224:27	)	
+224:28	;	\n
+227:2	IDENT	row
+227:5	(	
+227:6	IDENT	w
+227:7	,	
+227:9	STRING	"switch"
+227:17	,	
+227:19	IDENT	keyword
+227:26	(	
+227:27	STRING	"var"
+227:32	)	
+227:33	*	
+227:34	INT	100
+227:37	+	
+227:38	IDENT	keyword
+227:45	(	
+227:46	STRING	"if"
+227:50	)	
+227:51	*	
+227:52	INT	10
+227:54	+	
+227:55	IDENT	keyword
+227:62	(	
+227:63	STRING	"x"
+227:66	)	
+227:67	)	
+227:68	;	\n
+228:2	IDENT	row
+228:5	(	
+228:6	IDENT	w
+228:7	,	
+228:9	STRING	"classify"
+228:19	,	
+228:21	IDENT	classify
+228:29	(	
+228:30	CHAR	'7'
+228:33	)	
+228:34	*	
+228:35	INT	10
+228:37	+	
+228:38	IDENT	classify
+228:46	(	
+228:47	CHAR	'"'
+228:50	)	
+228:51	)	
+228:52	;	\n
+231:2	IDENT	row
+231:5	(	
+231:6	IDENT	w
+231:7	,	
+231:9	STRING	"fib"
+231:14	,	
+231:16	IDENT	fib
+231:19	(	
+231:20	INT	15
+231:22	)	
+231:23	)	
+231:24	;	\n
+234:2	IDENT	rowBool
+234:9	(	
+234:10	IDENT	w
+234:11	,	
+234:13	STRING	"args"
+234:19	,	
+234:21	IDENT	len
+234:24	(	
+234:25	IDENT	os
+234:27	.	
+234:28	IDENT	Args
+234:32	)	
+234:34	>=	
+234:37	INT	1
+234:38	)	
+234:39	;	\n
+237:2	IDENT	path
+237:7	:=	
+237:10	STRING	"goo0_conformance.tmp"
+237:32	;	\n
+238:2	IDENT	payload
+238:10	:=	
+238:13	[	
+238:14	]	
+238:15	IDENT	byte
+238:19	(	
+238:20	STRING	"goo"
+238:25	)	
+238:26	;	\n
+239:2	IDENT	payload
+239:10	=	
+239:12	IDENT	append
+239:18	(	
+239:19	IDENT	payload
+239:26	,	
+239:28	INT	0
+239:29	)	
+239:30	;	\n
+240:2	IDENT	payload
+240:10	=	
+240:12	IDENT	append
+240:18	(	
+240:19	IDENT	payload
+240:26	,	
+240:28	CHAR	'z'
+240:31	)	
+240:32	;	\n
+241:2	IDENT	werr
+241:7	:=	
+241:10	IDENT	os
+241:12	.	
+241:13	IDENT	WriteFile
+241:22	(	
+241:23	IDENT	path
+241:27	,	
+241:29	IDENT	payload
+241:36	,	
+241:38	INT	420
+241:41	)	
+241:42	;	\n
+242:2	IDENT	data
+242:6	,	
+242:8	IDENT	rerr
+242:13	:=	
+242:16	IDENT	os
+242:18	.	
+242:19	IDENT	ReadFile
+242:27	(	
+242:28	IDENT	path
+242:32	)	
+242:33	;	\n
+243:2	IDENT	rowBool
+243:9	(	
+243:10	IDENT	w
+243:11	,	
+243:13	STRING	"files"
+243:20	,	
+243:22	IDENT	werr
+243:27	==	
+243:30	IDENT	nil
+243:34	&&	
+243:37	IDENT	rerr
+243:42	==	
+243:45	IDENT	nil
+243:49	&&	
+243:52	IDENT	string
+243:58	(	
+243:59	IDENT	data
+243:63	)	
+243:65	==	
+243:68	IDENT	string
+243:74	(	
+243:75	IDENT	payload
+243:82	)	
+243:83	)	
+243:84	;	\n
+244:2	IDENT	missing
+244:9	,	
+244:11	IDENT	merr
+244:16	:=	
+244:19	IDENT	os
+244:21	.	
+244:22	IDENT	ReadFile
+244:30	(	
+244:31	STRING	"goo0_conformance.missing/none"
+244:62	)	
+244:63	;	\n
+245:2	IDENT	rowBool
+245:9	(	
+245:10	IDENT	w
+245:11	,	
+245:13	STRING	"missing"
+245:22	,	
+245:24	IDENT	merr
+245:29	!=	
+245:32	IDENT	nil
+245:36	&&	
+245:39	IDENT	len
+245:42	(	
+245:43	IDENT	missing
+245:50	)	
+245:52	==	
+245:55	INT	0
+245:56	)	
+245:57	;	\n
+247:2	IDENT	os
+247:4	.	
+247:5	IDENT	Stdout
+247:11	.	
+247:12	IDENT	Write
+247:17	(	
+247:18	IDENT	w
+247:19	.	
+247:20	IDENT	b
+247:21	)	
+247:22	;	\n
+248:2	IDENT	os
+248:4	.	
+248:5	IDENT	Stderr
+248:11	.	
+248:12	IDENT	Write
+248:17	(	
+248:18	[	
+248:19	]	
+248:20	IDENT	byte
+248:24	(	
+248:25	STRING	"goo0: stderr works\n"
+248:47	)	
+248:48	)	
+248:49	;	\n
+249:2	IDENT	os
+249:4	.	
+249:5	IDENT	Exit
+249:9	(	
+249:10	INT	3
+249:11	)	
+249:12	;	\n
+250:1	}	
+250:2	;	\n
+250:3	EOF	

@@ -1,0 +1,3175 @@
+16:1	package	package
+16:9	IDENT	main
+16:13	;	\n
+19:1	const	const
+19:7	(	
+20:2	IDENT	tokEOF
+20:9	=	
+20:11	IDENT	iota
+20:15	;	\n
+21:2	IDENT	tokIdent
+21:10	;	\n
+22:2	IDENT	tokInt
+22:8	;	\n
+23:2	IDENT	tokChar
+23:9	;	\n
+24:2	IDENT	tokString
+24:11	;	\n
+25:2	IDENT	tokAdd
+25:19	;	\n
+26:2	IDENT	tokSub
+26:19	;	\n
+27:2	IDENT	tokMul
+27:19	;	\n
+28:2	IDENT	tokQuo
+28:19	;	\n
+29:2	IDENT	tokRem
+29:19	;	\n
+30:2	IDENT	tokAnd
+30:19	;	\n
+31:2	IDENT	tokOr
+31:19	;	\n
+32:2	IDENT	tokXor
+32:19	;	\n
+33:2	IDENT	tokShl
+33:20	;	\n
+34:2	IDENT	tokShr
+34:20	;	\n
+35:2	IDENT	tokAddAssign
+35:20	;	\n
+36:2	IDENT	tokSubAssign
+36:20	;	\n
+37:2	IDENT	tokLAnd
+37:20	;	\n
+38:2	IDENT	tokLOr
+38:20	;	\n
+39:2	IDENT	tokInc
+39:20	;	\n
+40:2	IDENT	tokDec
+40:20	;	\n
+41:2	IDENT	tokEql
+41:20	;	\n
+42:2	IDENT	tokLss
+42:19	;	\n
+43:2	IDENT	tokGtr
+43:19	;	\n
+44:2	IDENT	tokAssign
+44:19	;	\n
+45:2	IDENT	tokNot
+45:19	;	\n
+46:2	IDENT	tokNeq
+46:20	;	\n
+47:2	IDENT	tokLeq
+47:20	;	\n
+48:2	IDENT	tokGeq
+48:20	;	\n
+49:2	IDENT	tokDefine
+49:20	;	\n
+50:2	IDENT	tokLParen
+50:19	;	\n
+51:2	IDENT	tokLBrack
+51:19	;	\n
+52:2	IDENT	tokLBrace
+52:19	;	\n
+53:2	IDENT	tokComma
+53:19	;	\n
+54:2	IDENT	tokPeriod
+54:19	;	\n
+55:2	IDENT	tokRParen
+55:19	;	\n
+56:2	IDENT	tokRBrack
+56:19	;	\n
+57:2	IDENT	tokRBrace
+57:19	;	\n
+58:2	IDENT	tokSemicolon
+58:19	;	\n
+59:2	IDENT	tokColon
+59:19	;	\n
+60:2	IDENT	tokBreak
+60:10	;	\n
+61:2	IDENT	tokCase
+61:9	;	\n
+62:2	IDENT	tokConst
+62:10	;	\n
+63:2	IDENT	tokContinue
+63:13	;	\n
+64:2	IDENT	tokDefault
+64:12	;	\n
+65:2	IDENT	tokElse
+65:9	;	\n
+66:2	IDENT	tokFor
+66:8	;	\n
+67:2	IDENT	tokFunc
+67:9	;	\n
+68:2	IDENT	tokIf
+68:7	;	\n
+69:2	IDENT	tokImport
+69:11	;	\n
+70:2	IDENT	tokPackage
+70:12	;	\n
+71:2	IDENT	tokReturn
+71:11	;	\n
+72:2	IDENT	tokStruct
+72:11	;	\n
+73:2	IDENT	tokSwitch
+73:11	;	\n
+74:2	IDENT	tokType
+74:9	;	\n
+75:2	IDENT	tokVar
+75:8	;	\n
+76:1	)	
+76:2	;	\n
+78:1	type	type
+78:6	IDENT	Token
+78:12	struct	struct
+78:19	{	
+79:2	IDENT	kind
+79:7	IDENT	int
+79:10	;	\n
+83:2	IDENT	lit
+83:7	IDENT	string
+83:13	;	\n
+84:2	IDENT	line
+84:7	IDENT	int
+84:10	;	\n
+85:2	IDENT	col
+85:7	IDENT	int
+85:10	;	\n
+86:1	}	
+86:2	;	\n
+88:1	type	type
+88:6	IDENT	Lexer
+88:12	struct	struct
+88:19	{	
+89:2	IDENT	src
+89:12	[	
+89:13	]	
+89:14	IDENT	byte
+89:18	;	\n
+90:2	IDENT	off
+90:12	IDENT	int
+90:49	;	\n
+91:2	IDENT	line
+91:12	IDENT	int
+91:50	;	\n
+92:2	IDENT	lineStart
+92:12	IDENT	int
+92:56	;	\n
+96:2	IDENT	prevLineStart
+96:16	IDENT	int
+96:19	;	\n
+99:2	IDENT	insertSemi
+99:13	IDENT	bool
+99:17	;	\n
+100:2	IDENT	err
+100:13	IDENT	string
+100:50	;	\n
+101:2	IDENT	errLine
+101:13	IDENT	int
+101:16	;	\n
+102:2	IDENT	errCol
+102:13	IDENT	int
+102:16	;	\n
+103:1	}	
+103:2	;	\n
+105:1	func	func
+105:6	IDENT	newLexer
+105:14	(	
+105:15	IDENT	src
+105:19	[	
+105:20	]	
+105:21	IDENT	byte
+105:25	)	
+105:27	*	
+105:28	IDENT	Lexer
+105:34	{	
+106:2	return	return
+106:9	&	
+106:10	IDENT	Lexer
+106:15	{	
+106:16	IDENT	src
+106:19	:	
+106:21	IDENT	src
+106:24	,	
+106:26	IDENT	line
+106:30	:	
+106:32	INT	1
+106:33	}	
+106:34	;	\n
+107:1	}	
+107:2	;	\n
+112:1	func	func
+112:6	IDENT	peek
+112:10	(	
+112:11	IDENT	l
+112:13	*	
+112:14	IDENT	Lexer
+112:19	,	
+112:21	IDENT	k
+112:23	IDENT	int
+112:26	)	
+112:28	IDENT	byte
+112:33	{	
+113:2	if	if
+113:5	IDENT	l
+113:6	.	
+113:7	IDENT	off
+113:10	+	
+113:11	IDENT	k
+113:13	<	
+113:15	IDENT	len
+113:18	(	
+113:19	IDENT	l
+113:20	.	
+113:21	IDENT	src
+113:24	)	
+113:26	{	
+114:3	return	return
+114:10	IDENT	l
+114:11	.	
+114:12	IDENT	src
+114:15	[	
+114:16	IDENT	l
+114:17	.	
+114:18	IDENT	off
+114:21	+	
+114:22	IDENT	k
+114:23	]	
+114:24	;	\n
+115:2	}	
+115:3	;	\n
+116:2	return	return
+116:9	INT	0
+116:10	;	\n
+117:1	}	
+117:2	;	\n
+119:1	func	func
+119:6	IDENT	isLetter
+119:14	(	
+119:15	IDENT	c
+119:17	IDENT	byte
+119:21	)	
+119:23	IDENT	bool
+119:28	{	
+120:2	return	return
+120:9	(	
+120:10	IDENT	c
+120:12	>=	
+120:15	CHAR	'a'
+120:19	&&	
+120:22	IDENT	c
+120:24	<=	
+120:27	CHAR	'z'
+120:30	)	
+120:32	||	
+120:35	(	
+120:36	IDENT	c
+120:38	>=	
+120:41	CHAR	'A'
+120:45	&&	
+120:48	IDENT	c
+120:50	<=	
+120:53	CHAR	'Z'
+120:56	)	
+120:58	||	
+120:61	IDENT	c
+120:63	==	
+120:66	CHAR	'_'
+120:69	;	\n
+121:1	}	
+121:2	;	\n
+123:1	func	func
+123:6	IDENT	isDigit
+123:13	(	
+123:14	IDENT	c
+123:16	IDENT	byte
+123:20	)	
+123:22	IDENT	bool
+123:27	{	
+124:2	return	return
+124:9	IDENT	c
+124:11	>=	
+124:14	CHAR	'0'
+124:18	&&	
+124:21	IDENT	c
+124:23	<=	
+124:26	CHAR	'9'
+124:29	;	\n
+125:1	}	
+125:2	;	\n
+128:1	func	func
+128:6	IDENT	fail
+128:10	(	
+128:11	IDENT	l
+128:13	*	
+128:14	IDENT	Lexer
+128:19	,	
+128:21	IDENT	line
+128:26	IDENT	int
+128:29	,	
+128:31	IDENT	col
+128:35	IDENT	int
+128:38	,	
+128:40	IDENT	msg
+128:44	IDENT	string
+128:50	)	
+128:52	IDENT	Token
+128:58	{	
+129:2	if	if
+129:5	IDENT	l
+129:6	.	
+129:7	IDENT	err
+129:11	==	
+129:14	STRING	""
+129:17	{	
+130:3	IDENT	l
+130:4	.	
+130:5	IDENT	err
+130:9	=	
+130:11	IDENT	msg
+130:14	;	\n
+131:3	IDENT	l
+131:4	.	
+131:5	IDENT	errLine
+131:13	=	
+131:15	IDENT	line
+131:19	;	\n
+132:3	IDENT	l
+132:4	.	
+132:5	IDENT	errCol
+132:12	=	
+132:14	IDENT	col
+132:17	;	\n
+133:2	}	
+133:3	;	\n
+134:2	IDENT	l
+134:3	.	
+134:4	IDENT	off
+134:8	=	
+134:10	IDENT	len
+134:13	(	
+134:14	IDENT	l
+134:15	.	
+134:16	IDENT	src
+134:19	)	
+134:20	;	\n
+135:2	IDENT	l
+135:3	.	
+135:4	IDENT	insertSemi
+135:15	=	
+135:17	IDENT	false
+135:22	;	\n
+136:2	return	return
+136:9	IDENT	Token
+136:14	{	
+136:15	IDENT	kind
+136:19	:	
+136:21	IDENT	tokEOF
+136:27	,	
+136:29	IDENT	lit
+136:32	:	
+136:34	STRING	""
+136:36	,	
+136:38	IDENT	line
+136:42	:	
+136:44	IDENT	line
+136:48	,	
+136:50	IDENT	col
+136:53	:	
+136:55	IDENT	col
+136:58	}	
+136:59	;	\n
+137:1	}	
+137:2	;	\n
+139:1	func	func
+139:6	IDENT	skipSpace
+139:15	(	
+139:16	IDENT	l
+139:18	*	
+139:19	IDENT	Lexer
+139:24	)	
+139:26	{	
+140:2	for	for
+140:6	IDENT	l
+140:7	.	
+140:8	IDENT	off
+140:12	<	
+140:14	IDENT	len
+140:17	(	
+140:18	IDENT	l
+140:19	.	
+140:20	IDENT	src
+140:23	)	
+140:25	{	
+141:3	IDENT	c
+141:5	:=	
+141:8	IDENT	l
+141:9	.	
+141:10	IDENT	src
+141:13	[	
+141:14	IDENT	l
+141:15	.	
+141:16	IDENT	off
+141:19	]	
+141:20	;	\n
+142:3	if	if
+142:6	IDENT	c
+142:8	==	
+142:11	CHAR	'\n'
+142:16	{	
+143:4	if	if
+143:7	IDENT	l
+143:8	.	
+143:9	IDENT	insertSemi
+143:20	{	
+144:5	return	return
+144:11	;	\n
+145:4	}	
+145:5	;	\n
+146:4	IDENT	newline
+146:11	(	
+146:12	IDENT	l
+146:13	)	
+146:14	;	\n
+147:3	}	
+147:5	else	else
+147:10	if	if
+147:13	IDENT	c
+147:15	==	
+147:18	CHAR	' '
+147:22	||	
+147:25	IDENT	c
+147:27	==	
+147:30	CHAR	'\t'
+147:35	||	
+147:38	IDENT	c
+147:40	==	
+147:43	INT	13
+147:46	{	
+150:4	IDENT	l
+150:5	.	
+150:6	IDENT	off
+150:9	++	
+150:11	;	\n
+151:3	}	
+151:5	else	else
+151:10	{	
+152:4	return	return
+152:10	;	\n
+153:3	}	
+153:4	;	\n
+154:2	}	
+154:3	;	\n
+155:1	}	
+155:2	;	\n
+158:1	func	func
+158:6	IDENT	newline
+158:13	(	
+158:14	IDENT	l
+158:16	*	
+158:17	IDENT	Lexer
+158:22	)	
+158:24	{	
+159:2	IDENT	l
+159:3	.	
+159:4	IDENT	off
+159:7	++	
+159:9	;	\n
+160:2	IDENT	l
+160:3	.	
+160:4	IDENT	line
+160:8	++	
+160:10	;	\n
+161:2	IDENT	l
+161:3	.	
+161:4	IDENT	prevLineStart
+161:18	=	
+161:20	IDENT	l
+161:21	.	
+161:22	IDENT	lineStart
+161:31	;	\n
+162:2	IDENT	l
+162:3	.	
+162:4	IDENT	lineStart
+162:14	=	
+162:16	IDENT	l
+162:17	.	
+162:18	IDENT	off
+162:21	;	\n
+163:1	}	
+163:2	;	\n
+165:1	func	func
+165:6	IDENT	keyword
+165:13	(	
+165:14	IDENT	word
+165:19	IDENT	string
+165:25	)	
+165:27	IDENT	int
+165:31	{	
+166:2	switch	switch
+166:9	IDENT	word
+166:14	{	
+167:2	case	case
+167:7	STRING	"break"
+167:14	:	
+168:3	return	return
+168:10	IDENT	tokBreak
+168:18	;	\n
+169:2	case	case
+169:7	STRING	"case"
+169:13	:	
+170:3	return	return
+170:10	IDENT	tokCase
+170:17	;	\n
+171:2	case	case
+171:7	STRING	"const"
+171:14	:	
+172:3	return	return
+172:10	IDENT	tokConst
+172:18	;	\n
+173:2	case	case
+173:7	STRING	"continue"
+173:17	:	
+174:3	return	return
+174:10	IDENT	tokContinue
+174:21	;	\n
+175:2	case	case
+175:7	STRING	"default"
+175:16	:	
+176:3	return	return
+176:10	IDENT	tokDefault
+176:20	;	\n
+177:2	case	case
+177:7	STRING	"else"
+177:13	:	
+178:3	return	return
+178:10	IDENT	tokElse
+178:17	;	\n
+179:2	case	case
+179:7	STRING	"for"
+179:12	:	
+180:3	return	return
+180:10	IDENT	tokFor
+180:16	;	\n
+181:2	case	case
+181:7	STRING	"func"
+181:13	:	
+182:3	return	return
+182:10	IDENT	tokFunc
+182:17	;	\n
+183:2	case	case
+183:7	STRING	"if"
+183:11	:	
+184:3	return	return
+184:10	IDENT	tokIf
+184:15	;	\n
+185:2	case	case
+185:7	STRING	"import"
+185:15	:	
+186:3	return	return
+186:10	IDENT	tokImport
+186:19	;	\n
+187:2	case	case
+187:7	STRING	"package"
+187:16	:	
+188:3	return	return
+188:10	IDENT	tokPackage
+188:20	;	\n
+189:2	case	case
+189:7	STRING	"return"
+189:15	:	
+190:3	return	return
+190:10	IDENT	tokReturn
+190:19	;	\n
+191:2	case	case
+191:7	STRING	"struct"
+191:15	:	
+192:3	return	return
+192:10	IDENT	tokStruct
+192:19	;	\n
+193:2	case	case
+193:7	STRING	"switch"
+193:15	:	
+194:3	return	return
+194:10	IDENT	tokSwitch
+194:19	;	\n
+195:2	case	case
+195:7	STRING	"type"
+195:13	:	
+196:3	return	return
+196:10	IDENT	tokType
+196:17	;	\n
+197:2	case	case
+197:7	STRING	"var"
+197:12	:	
+198:3	return	return
+198:10	IDENT	tokVar
+198:16	;	\n
+199:2	}	
+199:3	;	\n
+200:2	return	return
+200:9	IDENT	tokIdent
+200:17	;	\n
+201:1	}	
+201:2	;	\n
+205:1	func	func
+205:6	IDENT	isOtherGoKeyword
+205:22	(	
+205:23	IDENT	word
+205:28	IDENT	string
+205:34	)	
+205:36	IDENT	bool
+205:41	{	
+206:2	switch	switch
+206:9	IDENT	word
+206:14	{	
+207:2	case	case
+207:7	STRING	"chan"
+207:13	,	
+207:15	STRING	"defer"
+207:22	,	
+207:24	STRING	"fallthrough"
+207:37	,	
+207:39	STRING	"go"
+207:43	,	
+207:45	STRING	"goto"
+207:51	,	
+207:53	STRING	"interface"
+207:64	,	
+207:66	STRING	"map"
+207:71	,	
+207:73	STRING	"range"
+207:80	,	
+207:82	STRING	"select"
+207:90	:	
+208:3	return	return
+208:10	IDENT	true
+208:14	;	\n
+209:2	}	
+209:3	;	\n
+210:2	return	return
+210:9	IDENT	false
+210:14	;	\n
+211:1	}	
+211:2	;	\n
+214:1	func	func
+214:6	IDENT	next
+214:10	(	
+214:11	IDENT	l
+214:13	*	
+214:14	IDENT	Lexer
+214:19	)	
+214:21	IDENT	Token
+214:27	{	
+215:2	for	for
+215:6	{	
+216:3	IDENT	skipSpace
+216:12	(	
+216:13	IDENT	l
+216:14	)	
+216:15	;	\n
+217:3	IDENT	line
+217:8	:=	
+217:11	IDENT	l
+217:12	.	
+217:13	IDENT	line
+217:17	;	\n
+218:3	IDENT	col
+218:7	:=	
+218:10	IDENT	l
+218:11	.	
+218:12	IDENT	off
+218:16	-	
+218:18	IDENT	l
+218:19	.	
+218:20	IDENT	lineStart
+218:30	+	
+218:32	INT	1
+218:33	;	\n
+219:3	if	if
+219:6	IDENT	l
+219:7	.	
+219:8	IDENT	off
+219:12	>=	
+219:15	IDENT	len
+219:18	(	
+219:19	IDENT	l
+219:20	.	
+219:21	IDENT	src
+219:24	)	
+219:26	{	
+220:4	if	if
+220:7	IDENT	l
+220:8	.	
+220:9	IDENT	insertSemi
+220:20	{	
+221:5	IDENT	l
+221:6	.	
+221:7	IDENT	insertSemi
+221:18	=	
+221:20	IDENT	false
+221:25	;	\n
+222:5	return	return
+222:12	IDENT	Token
+222:17	{	
+222:18	IDENT	kind
+222:22	:	
+222:24	IDENT	tokSemicolon
+222:36	,	
+222:38	IDENT	lit
+222:41	:	
+222:43	STRING	"\n"
+222:47	,	
+222:49	IDENT	line
+222:53	:	
+222:55	IDENT	line
+222:59	,	
+222:61	IDENT	col
+222:64	:	
+222:66	IDENT	col
+222:69	}	
+222:70	;	\n
+223:4	}	
+223:5	;	\n
+224:4	if	if
+224:7	IDENT	l
+224:8	.	
+224:9	IDENT	lineStart
+224:19	==	
+224:22	IDENT	len
+224:25	(	
+224:26	IDENT	l
+224:27	.	
+224:28	IDENT	src
+224:31	)	
+224:33	&&	
+224:36	IDENT	l
+224:37	.	
+224:38	IDENT	line
+224:43	>	
+224:45	INT	1
+224:47	{	
+226:5	IDENT	line
+226:10	=	
+226:12	IDENT	l
+226:13	.	
+226:14	IDENT	line
+226:19	-	
+226:21	INT	1
+226:22	;	\n
+227:5	IDENT	col
+227:9	=	
+227:11	IDENT	len
+227:14	(	
+227:15	IDENT	l
+227:16	.	
+227:17	IDENT	src
+227:20	)	
+227:22	-	
+227:24	IDENT	l
+227:25	.	
+227:26	IDENT	prevLineStart
+227:40	+	
+227:42	INT	1
+227:43	;	\n
+228:4	}	
+228:5	;	\n
+229:4	return	return
+229:11	IDENT	Token
+229:16	{	
+229:17	IDENT	kind
+229:21	:	
+229:23	IDENT	tokEOF
+229:29	,	
+229:31	IDENT	lit
+229:34	:	
+229:36	STRING	""
+229:38	,	
+229:40	IDENT	line
+229:44	:	
+229:46	IDENT	line
+229:50	,	
+229:52	IDENT	col
+229:55	:	
+229:57	IDENT	col
+229:60	}	
+229:61	;	\n
+230:3	}	
+230:4	;	\n
+231:3	IDENT	c
+231:5	:=	
+231:8	IDENT	l
+231:9	.	
+231:10	IDENT	src
+231:13	[	
+231:14	IDENT	l
+231:15	.	
+231:16	IDENT	off
+231:19	]	
+231:20	;	\n
+232:3	if	if
+232:6	IDENT	c
+232:8	==	
+232:11	CHAR	'\n'
+232:16	{	
+234:4	IDENT	l
+234:5	.	
+234:6	IDENT	insertSemi
+234:17	=	
+234:19	IDENT	false
+234:24	;	\n
+235:4	IDENT	newline
+235:11	(	
+235:12	IDENT	l
+235:13	)	
+235:14	;	\n
+236:4	return	return
+236:11	IDENT	Token
+236:16	{	
+236:17	IDENT	kind
+236:21	:	
+236:23	IDENT	tokSemicolon
+236:35	,	
+236:37	IDENT	lit
+236:40	:	
+236:42	STRING	"\n"
+236:46	,	
+236:48	IDENT	line
+236:52	:	
+236:54	IDENT	line
+236:58	,	
+236:60	IDENT	col
+236:63	:	
+236:65	IDENT	col
+236:68	}	
+236:69	;	\n
+237:3	}	
+237:4	;	\n
+238:3	if	if
+238:6	IDENT	c
+238:8	==	
+238:11	CHAR	'/'
+238:15	&&	
+238:18	IDENT	peek
+238:22	(	
+238:23	IDENT	l
+238:24	,	
+238:26	INT	1
+238:27	)	
+238:29	==	
+238:32	CHAR	'/'
+238:36	{	
+242:4	for	for
+242:8	IDENT	l
+242:9	.	
+242:10	IDENT	off
+242:14	<	
+242:16	IDENT	len
+242:19	(	
+242:20	IDENT	l
+242:21	.	
+242:22	IDENT	src
+242:25	)	
+242:27	&&	
+242:30	IDENT	l
+242:31	.	
+242:32	IDENT	src
+242:35	[	
+242:36	IDENT	l
+242:37	.	
+242:38	IDENT	off
+242:41	]	
+242:43	!=	
+242:46	CHAR	'\n'
+242:51	{	
+243:5	IDENT	l
+243:6	.	
+243:7	IDENT	off
+243:10	++	
+243:12	;	\n
+244:4	}	
+244:5	;	\n
+245:3	}	
+245:5	else	else
+245:10	if	if
+245:13	IDENT	c
+245:15	==	
+245:18	CHAR	'/'
+245:22	&&	
+245:25	IDENT	peek
+245:29	(	
+245:30	IDENT	l
+245:31	,	
+245:33	INT	1
+245:34	)	
+245:36	==	
+245:39	CHAR	'*'
+245:43	{	
+246:4	return	return
+246:11	IDENT	fail
+246:15	(	
+246:16	IDENT	l
+246:17	,	
+246:19	IDENT	line
+246:23	,	
+246:25	IDENT	col
+246:28	,	
+246:30	STRING	"block comments are not in Goo-0"
+246:63	)	
+246:64	;	\n
+247:3	}	
+247:5	else	else
+247:10	{	
+248:4	return	return
+248:11	IDENT	scanToken
+248:20	(	
+248:21	IDENT	l
+248:22	,	
+248:24	IDENT	line
+248:28	,	
+248:30	IDENT	col
+248:33	)	
+248:34	;	\n
+249:3	}	
+249:4	;	\n
+250:2	}	
+250:3	;	\n
+251:1	}	
+251:2	;	\n
+253:1	func	func
+253:6	IDENT	scanToken
+253:15	(	
+253:16	IDENT	l
+253:18	*	
+253:19	IDENT	Lexer
+253:24	,	
+253:26	IDENT	line
+253:31	IDENT	int
+253:34	,	
+253:36	IDENT	col
+253:40	IDENT	int
+253:43	)	
+253:45	IDENT	Token
+253:51	{	
+254:2	IDENT	c
+254:4	:=	
+254:7	IDENT	l
+254:8	.	
+254:9	IDENT	src
+254:12	[	
+254:13	IDENT	l
+254:14	.	
+254:15	IDENT	off
+254:18	]	
+254:19	;	\n
+255:2	IDENT	l
+255:3	.	
+255:4	IDENT	insertSemi
+255:15	=	
+255:17	IDENT	false
+255:22	;	\n
+256:2	if	if
+256:5	IDENT	isLetter
+256:13	(	
+256:14	IDENT	c
+256:15	)	
+256:17	{	
+257:3	return	return
+257:10	IDENT	scanWord
+257:18	(	
+257:19	IDENT	l
+257:20	,	
+257:22	IDENT	line
+257:26	,	
+257:28	IDENT	col
+257:31	)	
+257:32	;	\n
+258:2	}	
+258:3	;	\n
+259:2	if	if
+259:5	IDENT	isDigit
+259:12	(	
+259:13	IDENT	c
+259:14	)	
+259:16	{	
+260:3	return	return
+260:10	IDENT	scanNumber
+260:20	(	
+260:21	IDENT	l
+260:22	,	
+260:24	IDENT	line
+260:28	,	
+260:30	IDENT	col
+260:33	)	
+260:34	;	\n
+261:2	}	
+261:3	;	\n
+262:2	switch	switch
+262:9	IDENT	c
+262:11	{	
+263:2	case	case
+263:7	CHAR	'\''
+263:11	:	
+264:3	return	return
+264:10	IDENT	scanChar
+264:18	(	
+264:19	IDENT	l
+264:20	,	
+264:22	IDENT	line
+264:26	,	
+264:28	IDENT	col
+264:31	)	
+264:32	;	\n
+265:2	case	case
+265:7	CHAR	'"'
+265:10	:	
+266:3	return	return
+266:10	IDENT	scanString
+266:20	(	
+266:21	IDENT	l
+266:22	,	
+266:24	IDENT	line
+266:28	,	
+266:30	IDENT	col
+266:33	)	
+266:34	;	\n
+267:2	case	case
+267:7	CHAR	'`'
+267:10	:	
+268:3	return	return
+268:10	IDENT	fail
+268:14	(	
+268:15	IDENT	l
+268:16	,	
+268:18	IDENT	line
+268:22	,	
+268:24	IDENT	col
+268:27	,	
+268:29	STRING	"raw strings are not in Goo-0"
+268:59	)	
+268:60	;	\n
+269:2	}	
+269:3	;	\n
+270:2	return	return
+270:9	IDENT	scanOperator
+270:21	(	
+270:22	IDENT	l
+270:23	,	
+270:25	IDENT	line
+270:29	,	
+270:31	IDENT	col
+270:34	)	
+270:35	;	\n
+271:1	}	
+271:2	;	\n
+273:1	func	func
+273:6	IDENT	scanWord
+273:14	(	
+273:15	IDENT	l
+273:17	*	
+273:18	IDENT	Lexer
+273:23	,	
+273:25	IDENT	line
+273:30	IDENT	int
+273:33	,	
+273:35	IDENT	col
+273:39	IDENT	int
+273:42	)	
+273:44	IDENT	Token
+273:50	{	
+274:2	IDENT	start
+274:8	:=	
+274:11	IDENT	l
+274:12	.	
+274:13	IDENT	off
+274:16	;	\n
+275:2	for	for
+275:6	IDENT	l
+275:7	.	
+275:8	IDENT	off
+275:12	<	
+275:14	IDENT	len
+275:17	(	
+275:18	IDENT	l
+275:19	.	
+275:20	IDENT	src
+275:23	)	
+275:25	&&	
+275:28	(	
+275:29	IDENT	isLetter
+275:37	(	
+275:38	IDENT	l
+275:39	.	
+275:40	IDENT	src
+275:43	[	
+275:44	IDENT	l
+275:45	.	
+275:46	IDENT	off
+275:49	]	
+275:50	)	
+275:52	||	
+275:55	IDENT	isDigit
+275:62	(	
+275:63	IDENT	l
+275:64	.	
+275:65	IDENT	src
+275:68	[	
+275:69	IDENT	l
+275:70	.	
+275:71	IDENT	off
+275:74	]	
+275:75	)	
+275:76	)	
+275:78	{	
+276:3	IDENT	l
+276:4	.	
+276:5	IDENT	off
+276:8	++	
+276:10	;	\n
+277:2	}	
+277:3	;	\n
+278:2	IDENT	word
+278:7	:=	
+278:10	IDENT	string
+278:16	(	
+278:17	IDENT	l
+278:18	.	
+278:19	IDENT	src
+278:22	[	
+278:23	IDENT	start
+278:28	:	
+278:29	IDENT	l
+278:30	.	
+278:31	IDENT	off
+278:34	]	
+278:35	)	
+278:36	;	\n
+279:2	if	if
+279:5	IDENT	isOtherGoKeyword
+279:21	(	
+279:22	IDENT	word
+279:26	)	
+279:28	{	
+280:3	return	return
+280:10	IDENT	fail
+280:14	(	
+280:15	IDENT	l
+280:16	,	
+280:18	IDENT	line
+280:22	,	
+280:24	IDENT	col
+280:27	,	
+280:29	STRING	"keyword "
+280:39	+	
+280:40	IDENT	word
+280:44	+	
+280:45	STRING	" is not in Goo-0"
+280:63	)	
+280:64	;	\n
+281:2	}	
+281:3	;	\n
+282:2	IDENT	kind
+282:7	:=	
+282:10	IDENT	keyword
+282:17	(	
+282:18	IDENT	word
+282:22	)	
+282:23	;	\n
+283:2	if	if
+283:5	IDENT	kind
+283:10	==	
+283:13	IDENT	tokIdent
+283:22	||	
+283:25	IDENT	kind
+283:30	==	
+283:33	IDENT	tokBreak
+283:42	||	
+283:45	IDENT	kind
+283:50	==	
+283:53	IDENT	tokContinue
+283:65	||	
+283:68	IDENT	kind
+283:73	==	
+283:76	IDENT	tokReturn
+283:86	{	
+284:3	IDENT	l
+284:4	.	
+284:5	IDENT	insertSemi
+284:16	=	
+284:18	IDENT	true
+284:22	;	\n
+285:2	}	
+285:3	;	\n
+286:2	return	return
+286:9	IDENT	Token
+286:14	{	
+286:15	IDENT	kind
+286:19	:	
+286:21	IDENT	kind
+286:25	,	
+286:27	IDENT	lit
+286:30	:	
+286:32	IDENT	word
+286:36	,	
+286:38	IDENT	line
+286:42	:	
+286:44	IDENT	line
+286:48	,	
+286:50	IDENT	col
+286:53	:	
+286:55	IDENT	col
+286:58	}	
+286:59	;	\n
+287:1	}	
+287:2	;	\n
+289:1	func	func
+289:6	IDENT	scanNumber
+289:16	(	
+289:17	IDENT	l
+289:19	*	
+289:20	IDENT	Lexer
+289:25	,	
+289:27	IDENT	line
+289:32	IDENT	int
+289:35	,	
+289:37	IDENT	col
+289:41	IDENT	int
+289:44	)	
+289:46	IDENT	Token
+289:52	{	
+290:2	IDENT	start
+290:8	:=	
+290:11	IDENT	l
+290:12	.	
+290:13	IDENT	off
+290:16	;	\n
+291:2	for	for
+291:6	IDENT	l
+291:7	.	
+291:8	IDENT	off
+291:12	<	
+291:14	IDENT	len
+291:17	(	
+291:18	IDENT	l
+291:19	.	
+291:20	IDENT	src
+291:23	)	
+291:25	&&	
+291:28	IDENT	isDigit
+291:35	(	
+291:36	IDENT	l
+291:37	.	
+291:38	IDENT	src
+291:41	[	
+291:42	IDENT	l
+291:43	.	
+291:44	IDENT	off
+291:47	]	
+291:48	)	
+291:50	{	
+292:3	IDENT	l
+292:4	.	
+292:5	IDENT	off
+292:8	++	
+292:10	;	\n
+293:2	}	
+293:3	;	\n
+294:2	if	if
+294:5	IDENT	l
+294:6	.	
+294:7	IDENT	off
+294:10	-	
+294:11	IDENT	start
+294:17	>	
+294:19	INT	1
+294:21	&&	
+294:24	IDENT	l
+294:25	.	
+294:26	IDENT	src
+294:29	[	
+294:30	IDENT	start
+294:35	]	
+294:37	==	
+294:40	CHAR	'0'
+294:44	{	
+295:3	return	return
+295:10	IDENT	fail
+295:14	(	
+295:15	IDENT	l
+295:16	,	
+295:18	IDENT	line
+295:22	,	
+295:24	IDENT	col
+295:27	,	
+295:29	STRING	"octal literals are not in Goo-0"
+295:62	)	
+295:63	;	\n
+296:2	}	
+296:3	;	\n
+297:2	if	if
+297:5	IDENT	l
+297:6	.	
+297:7	IDENT	off
+297:11	<	
+297:13	IDENT	len
+297:16	(	
+297:17	IDENT	l
+297:18	.	
+297:19	IDENT	src
+297:22	)	
+297:24	{	
+298:3	IDENT	c
+298:5	:=	
+298:8	IDENT	l
+298:9	.	
+298:10	IDENT	src
+298:13	[	
+298:14	IDENT	l
+298:15	.	
+298:16	IDENT	off
+298:19	]	
+298:20	;	\n
+299:3	if	if
+299:6	IDENT	isLetter
+299:14	(	
+299:15	IDENT	c
+299:16	)	
+299:18	||	
+299:21	IDENT	c
+299:23	==	
+299:26	CHAR	'.'
+299:30	{	
+300:4	return	return
+300:11	IDENT	fail
+300:15	(	
+300:16	IDENT	l
+300:17	,	
+300:19	IDENT	line
+300:23	,	
+300:25	IDENT	col
+300:28	,	
+300:30	STRING	"only decimal integer literals are in Goo-0"
+300:74	)	
+300:75	;	\n
+301:3	}	
+301:4	;	\n
+302:2	}	
+302:3	;	\n
+303:2	IDENT	l
+303:3	.	
+303:4	IDENT	insertSemi
+303:15	=	
+303:17	IDENT	true
+303:21	;	\n
+304:2	return	return
+304:9	IDENT	Token
+304:14	{	
+304:15	IDENT	kind
+304:19	:	
+304:21	IDENT	tokInt
+304:27	,	
+304:29	IDENT	lit
+304:32	:	
+304:34	IDENT	string
+304:40	(	
+304:41	IDENT	l
+304:42	.	
+304:43	IDENT	src
+304:46	[	
+304:47	IDENT	start
+304:52	:	
+304:53	IDENT	l
+304:54	.	
+304:55	IDENT	off
+304:58	]	
+304:59	)	
+304:60	,	
+304:62	IDENT	line
+304:66	:	
+304:68	IDENT	line
+304:72	,	
+304:74	IDENT	col
+304:77	:	
+304:79	IDENT	col
+304:82	}	
+304:83	;	\n
+305:1	}	
+305:2	;	\n
+309:1	func	func
+309:6	IDENT	escapeOK
+309:14	(	
+309:15	IDENT	c
+309:17	IDENT	byte
+309:21	,	
+309:23	IDENT	quote
+309:29	IDENT	byte
+309:33	)	
+309:35	IDENT	bool
+309:40	{	
+310:2	return	return
+310:9	IDENT	c
+310:11	==	
+310:14	CHAR	'n'
+310:18	||	
+310:21	IDENT	c
+310:23	==	
+310:26	CHAR	't'
+310:30	||	
+310:33	IDENT	c
+310:35	==	
+310:38	CHAR	'\\'
+310:43	||	
+310:46	IDENT	c
+310:48	==	
+310:51	IDENT	quote
+310:56	;	\n
+311:1	}	
+311:2	;	\n
+313:1	func	func
+313:6	IDENT	scanChar
+313:14	(	
+313:15	IDENT	l
+313:17	*	
+313:18	IDENT	Lexer
+313:23	,	
+313:25	IDENT	line
+313:30	IDENT	int
+313:33	,	
+313:35	IDENT	col
+313:39	IDENT	int
+313:42	)	
+313:44	IDENT	Token
+313:50	{	
+314:2	IDENT	start
+314:8	:=	
+314:11	IDENT	l
+314:12	.	
+314:13	IDENT	off
+314:16	;	\n
+315:2	IDENT	l
+315:3	.	
+315:4	IDENT	off
+315:7	++	
+315:30	;	\n
+316:2	IDENT	c
+316:4	:=	
+316:7	IDENT	peek
+316:11	(	
+316:12	IDENT	l
+316:13	,	
+316:15	INT	0
+316:16	)	
+316:17	;	\n
+317:2	if	if
+317:5	IDENT	l
+317:6	.	
+317:7	IDENT	off
+317:11	>=	
+317:14	IDENT	len
+317:17	(	
+317:18	IDENT	l
+317:19	.	
+317:20	IDENT	src
+317:23	)	
+317:25	||	
+317:28	IDENT	c
+317:30	==	
+317:33	CHAR	'\n'
+317:38	{	
+318:3	return	return
+318:10	IDENT	fail
+318:14	(	
+318:15	IDENT	l
+318:16	,	
+318:18	IDENT	line
+318:22	,	
+318:24	IDENT	col
+318:27	,	
+318:29	STRING	"rune literal not terminated"
+318:58	)	
+318:59	;	\n
+319:2	}	
+319:3	;	\n
+320:2	if	if
+320:5	IDENT	c
+320:7	==	
+320:10	CHAR	'\''
+320:15	{	
+321:3	return	return
+321:10	IDENT	fail
+321:14	(	
+321:15	IDENT	l
+321:16	,	
+321:18	IDENT	line
+321:22	,	
+321:24	IDENT	col
+321:27	,	
+321:29	STRING	"empty rune literal or unescaped ' in rune literal"
+321:80	)	
+321:81	;	\n
+322:2	}	
+322:3	;	\n
+323:2	if	if
+323:5	IDENT	c
+323:7	==	
+323:10	CHAR	'\\'
+323:15	{	
+324:3	if	if
+324:6	!	
+324:7	IDENT	escapeOK
+324:15	(	
+324:16	IDENT	peek
+324:20	(	
+324:21	IDENT	l
+324:22	,	
+324:24	INT	1
+324:25	)	
+324:26	,	
+324:28	CHAR	'\''
+324:32	)	
+324:34	{	
+325:4	return	return
+325:11	IDENT	fail
+325:15	(	
+325:16	IDENT	l
+325:17	,	
+325:19	IDENT	line
+325:23	,	
+325:25	IDENT	col
+325:28	,	
+325:30	STRING	"escape sequence not in Goo-0"
+325:60	)	
+325:61	;	\n
+326:3	}	
+326:4	;	\n
+327:3	IDENT	l
+327:4	.	
+327:5	IDENT	off
+327:9	+=	
+327:12	INT	2
+327:13	;	\n
+328:2	}	
+328:4	else	else
+328:9	if	if
+328:12	IDENT	c
+328:14	>=	
+328:17	INT	128
+328:21	{	
+329:3	return	return
+329:10	IDENT	fail
+329:14	(	
+329:15	IDENT	l
+329:16	,	
+329:18	IDENT	line
+329:22	,	
+329:24	IDENT	col
+329:27	,	
+329:29	STRING	"a character literal in Goo-0 is one ASCII byte"
+329:77	)	
+329:78	;	\n
+330:2	}	
+330:4	else	else
+330:9	{	
+331:3	IDENT	l
+331:4	.	
+331:5	IDENT	off
+331:8	++	
+331:10	;	\n
+332:2	}	
+332:3	;	\n
+333:2	if	if
+333:5	IDENT	peek
+333:9	(	
+333:10	IDENT	l
+333:11	,	
+333:13	INT	0
+333:14	)	
+333:16	!=	
+333:19	CHAR	'\''
+333:24	||	
+333:27	IDENT	l
+333:28	.	
+333:29	IDENT	off
+333:33	>=	
+333:36	IDENT	len
+333:39	(	
+333:40	IDENT	l
+333:41	.	
+333:42	IDENT	src
+333:45	)	
+333:47	{	
+334:3	return	return
+334:10	IDENT	fail
+334:14	(	
+334:15	IDENT	l
+334:16	,	
+334:18	IDENT	line
+334:22	,	
+334:24	IDENT	col
+334:27	,	
+334:29	STRING	"rune literal not terminated"
+334:58	)	
+334:59	;	\n
+335:2	}	
+335:3	;	\n
+336:2	IDENT	l
+336:3	.	
+336:4	IDENT	off
+336:7	++	
+336:9	;	\n
+337:2	IDENT	l
+337:3	.	
+337:4	IDENT	insertSemi
+337:15	=	
+337:17	IDENT	true
+337:21	;	\n
+338:2	return	return
+338:9	IDENT	Token
+338:14	{	
+338:15	IDENT	kind
+338:19	:	
+338:21	IDENT	tokChar
+338:28	,	
+338:30	IDENT	lit
+338:33	:	
+338:35	IDENT	string
+338:41	(	
+338:42	IDENT	l
+338:43	.	
+338:44	IDENT	src
+338:47	[	
+338:48	IDENT	start
+338:53	:	
+338:54	IDENT	l
+338:55	.	
+338:56	IDENT	off
+338:59	]	
+338:60	)	
+338:61	,	
+338:63	IDENT	line
+338:67	:	
+338:69	IDENT	line
+338:73	,	
+338:75	IDENT	col
+338:78	:	
+338:80	IDENT	col
+338:83	}	
+338:84	;	\n
+339:1	}	
+339:2	;	\n
+341:1	func	func
+341:6	IDENT	scanString
+341:16	(	
+341:17	IDENT	l
+341:19	*	
+341:20	IDENT	Lexer
+341:25	,	
+341:27	IDENT	line
+341:32	IDENT	int
+341:35	,	
+341:37	IDENT	col
+341:41	IDENT	int
+341:44	)	
+341:46	IDENT	Token
+341:52	{	
+342:2	IDENT	start
+342:8	:=	
+342:11	IDENT	l
+342:12	.	
+342:13	IDENT	off
+342:16	;	\n
+343:2	IDENT	l
+343:3	.	
+343:4	IDENT	off
+343:7	++	
+343:30	;	\n
+344:2	for	for
+344:6	{	
+345:3	if	if
+345:6	IDENT	l
+345:7	.	
+345:8	IDENT	off
+345:12	>=	
+345:15	IDENT	len
+345:18	(	
+345:19	IDENT	l
+345:20	.	
+345:21	IDENT	src
+345:24	)	
+345:26	||	
+345:29	IDENT	l
+345:30	.	
+345:31	IDENT	src
+345:34	[	
+345:35	IDENT	l
+345:36	.	
+345:37	IDENT	off
+345:40	]	
+345:42	==	
+345:45	CHAR	'\n'
+345:50	{	
+346:4	return	return
+346:11	IDENT	fail
+346:15	(	
+346:16	IDENT	l
+346:17	,	
+346:19	IDENT	line
+346:23	,	
+346:25	IDENT	col
+346:28	,	
+346:30	STRING	"string literal not terminated"
+346:61	)	
+346:62	;	\n
+347:3	}	
+347:4	;	\n
+348:3	IDENT	c
+348:5	:=	
+348:8	IDENT	l
+348:9	.	
+348:10	IDENT	src
+348:13	[	
+348:14	IDENT	l
+348:15	.	
+348:16	IDENT	off
+348:19	]	
+348:20	;	\n
+349:3	if	if
+349:6	IDENT	c
+349:8	==	
+349:11	CHAR	'"'
+349:15	{	
+350:4	break	break
+350:9	;	\n
+351:3	}	
+351:4	;	\n
+352:3	if	if
+352:6	IDENT	c
+352:8	==	
+352:11	CHAR	'\\'
+352:16	{	
+353:4	if	if
+353:7	!	
+353:8	IDENT	escapeOK
+353:16	(	
+353:17	IDENT	peek
+353:21	(	
+353:22	IDENT	l
+353:23	,	
+353:25	INT	1
+353:26	)	
+353:27	,	
+353:29	CHAR	'"'
+353:32	)	
+353:34	{	
+354:5	return	return
+354:12	IDENT	fail
+354:16	(	
+354:17	IDENT	l
+354:18	,	
+354:20	IDENT	line
+354:24	,	
+354:26	IDENT	col
+354:29	,	
+354:31	STRING	"escape sequence not in Goo-0"
+354:61	)	
+354:62	;	\n
+355:4	}	
+355:5	;	\n
+356:4	IDENT	l
+356:5	.	
+356:6	IDENT	off
+356:10	+=	
+356:13	INT	2
+356:14	;	\n
+357:3	}	
+357:5	else	else
+357:10	{	
+358:4	IDENT	l
+358:5	.	
+358:6	IDENT	off
+358:9	++	
+358:11	;	\n
+359:3	}	
+359:4	;	\n
+360:2	}	
+360:3	;	\n
+361:2	IDENT	l
+361:3	.	
+361:4	IDENT	off
+361:7	++	
+361:30	;	\n
+362:2	IDENT	l
+362:3	.	
+362:4	IDENT	insertSemi
+362:15	=	
+362:17	IDENT	true
+362:21	;	\n
+363:2	return	return
+363:9	IDENT	Token
+363:14	{	
+363:15	IDENT	kind
+363:19	:	
+363:21	IDENT	tokString
+363:30	,	
+363:32	IDENT	lit
+363:35	:	
+363:37	IDENT	string
+363:43	(	
+363:44	IDENT	l
+363:45	.	
+363:46	IDENT	src
+363:49	[	
+363:50	IDENT	start
+363:55	:	
+363:56	IDENT	l
+363:57	.	
+363:58	IDENT	off
+363:61	]	
+363:62	)	
+363:63	,	
+363:65	IDENT	line
+363:69	:	
+363:71	IDENT	line
+363:75	,	
+363:77	IDENT	col
+363:80	:	
+363:82	IDENT	col
+363:85	}	
+363:86	;	\n
+364:1	}	
+364:2	;	\n
+367:1	func	func
+367:6	IDENT	op
+367:8	(	
+367:9	IDENT	l
+367:11	*	
+367:12	IDENT	Lexer
+367:17	,	
+367:19	IDENT	n
+367:21	IDENT	int
+367:24	,	
+367:26	IDENT	kind
+367:31	IDENT	int
+367:34	,	
+367:36	IDENT	line
+367:41	IDENT	int
+367:44	,	
+367:46	IDENT	col
+367:50	IDENT	int
+367:53	)	
+367:55	IDENT	Token
+367:61	{	
+368:2	IDENT	l
+368:3	.	
+368:4	IDENT	off
+368:8	+=	
+368:11	IDENT	n
+368:12	;	\n
+369:2	if	if
+369:5	IDENT	kind
+369:10	==	
+369:13	IDENT	tokInc
+369:20	||	
+369:23	IDENT	kind
+369:28	==	
+369:31	IDENT	tokDec
+369:38	||	
+369:41	IDENT	kind
+369:46	==	
+369:49	IDENT	tokRParen
+369:59	||	
+369:62	IDENT	kind
+369:67	==	
+369:70	IDENT	tokRBrack
+369:80	||	
+369:83	IDENT	kind
+369:88	==	
+369:91	IDENT	tokRBrace
+369:101	{	
+370:3	IDENT	l
+370:4	.	
+370:5	IDENT	insertSemi
+370:16	=	
+370:18	IDENT	true
+370:22	;	\n
+371:2	}	
+371:3	;	\n
+372:2	IDENT	lit
+372:6	:=	
+372:9	STRING	""
+372:11	;	\n
+373:2	if	if
+373:5	IDENT	kind
+373:10	==	
+373:13	IDENT	tokSemicolon
+373:26	{	
+374:3	IDENT	lit
+374:7	=	
+374:9	STRING	";"
+374:12	;	\n
+375:2	}	
+375:3	;	\n
+376:2	return	return
+376:9	IDENT	Token
+376:14	{	
+376:15	IDENT	kind
+376:19	:	
+376:21	IDENT	kind
+376:25	,	
+376:27	IDENT	lit
+376:30	:	
+376:32	IDENT	lit
+376:35	,	
+376:37	IDENT	line
+376:41	:	
+376:43	IDENT	line
+376:47	,	
+376:49	IDENT	col
+376:52	:	
+376:54	IDENT	col
+376:57	}	
+376:58	;	\n
+377:1	}	
+377:2	;	\n
+379:1	func	func
+379:6	IDENT	scanOperator
+379:18	(	
+379:19	IDENT	l
+379:21	*	
+379:22	IDENT	Lexer
+379:27	,	
+379:29	IDENT	line
+379:34	IDENT	int
+379:37	,	
+379:39	IDENT	col
+379:43	IDENT	int
+379:46	)	
+379:48	IDENT	Token
+379:54	{	
+380:2	IDENT	c
+380:4	:=	
+380:7	IDENT	l
+380:8	.	
+380:9	IDENT	src
+380:12	[	
+380:13	IDENT	l
+380:14	.	
+380:15	IDENT	off
+380:18	]	
+380:19	;	\n
+381:2	IDENT	d
+381:4	:=	
+381:7	IDENT	peek
+381:11	(	
+381:12	IDENT	l
+381:13	,	
+381:15	INT	1
+381:16	)	
+381:17	;	\n
+382:2	switch	switch
+382:9	IDENT	c
+382:11	{	
+383:2	case	case
+383:7	CHAR	'+'
+383:10	:	
+384:3	if	if
+384:6	IDENT	d
+384:8	==	
+384:11	CHAR	'+'
+384:15	{	
+385:4	return	return
+385:11	IDENT	op
+385:13	(	
+385:14	IDENT	l
+385:15	,	
+385:17	INT	2
+385:18	,	
+385:20	IDENT	tokInc
+385:26	,	
+385:28	IDENT	line
+385:32	,	
+385:34	IDENT	col
+385:37	)	
+385:38	;	\n
+386:3	}	
+386:4	;	\n
+387:3	if	if
+387:6	IDENT	d
+387:8	==	
+387:11	CHAR	'='
+387:15	{	
+388:4	return	return
+388:11	IDENT	op
+388:13	(	
+388:14	IDENT	l
+388:15	,	
+388:17	INT	2
+388:18	,	
+388:20	IDENT	tokAddAssign
+388:32	,	
+388:34	IDENT	line
+388:38	,	
+388:40	IDENT	col
+388:43	)	
+388:44	;	\n
+389:3	}	
+389:4	;	\n
+390:3	return	return
+390:10	IDENT	op
+390:12	(	
+390:13	IDENT	l
+390:14	,	
+390:16	INT	1
+390:17	,	
+390:19	IDENT	tokAdd
+390:25	,	
+390:27	IDENT	line
+390:31	,	
+390:33	IDENT	col
+390:36	)	
+390:37	;	\n
+391:2	case	case
+391:7	CHAR	'-'
+391:10	:	
+392:3	if	if
+392:6	IDENT	d
+392:8	==	
+392:11	CHAR	'-'
+392:15	{	
+393:4	return	return
+393:11	IDENT	op
+393:13	(	
+393:14	IDENT	l
+393:15	,	
+393:17	INT	2
+393:18	,	
+393:20	IDENT	tokDec
+393:26	,	
+393:28	IDENT	line
+393:32	,	
+393:34	IDENT	col
+393:37	)	
+393:38	;	\n
+394:3	}	
+394:4	;	\n
+395:3	if	if
+395:6	IDENT	d
+395:8	==	
+395:11	CHAR	'='
+395:15	{	
+396:4	return	return
+396:11	IDENT	op
+396:13	(	
+396:14	IDENT	l
+396:15	,	
+396:17	INT	2
+396:18	,	
+396:20	IDENT	tokSubAssign
+396:32	,	
+396:34	IDENT	line
+396:38	,	
+396:40	IDENT	col
+396:43	)	
+396:44	;	\n
+397:3	}	
+397:4	;	\n
+398:3	return	return
+398:10	IDENT	op
+398:12	(	
+398:13	IDENT	l
+398:14	,	
+398:16	INT	1
+398:17	,	
+398:19	IDENT	tokSub
+398:25	,	
+398:27	IDENT	line
+398:31	,	
+398:33	IDENT	col
+398:36	)	
+398:37	;	\n
+399:2	case	case
+399:7	CHAR	'*'
+399:10	,	
+399:12	CHAR	'/'
+399:15	,	
+399:17	CHAR	'%'
+399:20	,	
+399:22	CHAR	'^'
+399:25	:	
+400:3	if	if
+400:6	IDENT	d
+400:8	==	
+400:11	CHAR	'='
+400:15	{	
+401:4	return	return
+401:11	IDENT	fail
+401:15	(	
+401:16	IDENT	l
+401:17	,	
+401:19	IDENT	line
+401:23	,	
+401:25	IDENT	col
+401:28	,	
+401:30	STRING	"operator "
+401:41	+	
+401:42	IDENT	string
+401:48	(	
+401:49	IDENT	l
+401:50	.	
+401:51	IDENT	src
+401:54	[	
+401:55	IDENT	l
+401:56	.	
+401:57	IDENT	off
+401:60	:	
+401:61	IDENT	l
+401:62	.	
+401:63	IDENT	off
+401:66	+	
+401:67	INT	2
+401:68	]	
+401:69	)	
+401:70	+	
+401:71	STRING	" is not in Goo-0"
+401:89	)	
+401:90	;	\n
+402:3	}	
+402:4	;	\n
+403:3	return	return
+403:10	IDENT	op
+403:12	(	
+403:13	IDENT	l
+403:14	,	
+403:16	INT	1
+403:17	,	
+403:19	IDENT	singleOp
+403:27	(	
+403:28	IDENT	c
+403:29	)	
+403:30	,	
+403:32	IDENT	line
+403:36	,	
+403:38	IDENT	col
+403:41	)	
+403:42	;	\n
+404:2	case	case
+404:7	CHAR	'&'
+404:10	:	
+405:3	if	if
+405:6	IDENT	d
+405:8	==	
+405:11	CHAR	'&'
+405:15	{	
+406:4	return	return
+406:11	IDENT	op
+406:13	(	
+406:14	IDENT	l
+406:15	,	
+406:17	INT	2
+406:18	,	
+406:20	IDENT	tokLAnd
+406:27	,	
+406:29	IDENT	line
+406:33	,	
+406:35	IDENT	col
+406:38	)	
+406:39	;	\n
+407:3	}	
+407:4	;	\n
+408:3	if	if
+408:6	IDENT	d
+408:8	==	
+408:11	CHAR	'='
+408:15	||	
+408:18	IDENT	d
+408:20	==	
+408:23	CHAR	'^'
+408:27	{	
+409:4	return	return
+409:11	IDENT	fail
+409:15	(	
+409:16	IDENT	l
+409:17	,	
+409:19	IDENT	line
+409:23	,	
+409:25	IDENT	col
+409:28	,	
+409:30	STRING	"operator "
+409:41	+	
+409:42	IDENT	string
+409:48	(	
+409:49	IDENT	l
+409:50	.	
+409:51	IDENT	src
+409:54	[	
+409:55	IDENT	l
+409:56	.	
+409:57	IDENT	off
+409:60	:	
+409:61	IDENT	l
+409:62	.	
+409:63	IDENT	off
+409:66	+	
+409:67	INT	2
+409:68	]	
+409:69	)	
+409:70	+	
+409:71	STRING	" is not in Goo-0"
+409:89	)	
+409:90	;	\n
+410:3	}	
+410:4	;	\n
+411:3	return	return
+411:10	IDENT	op
+411:12	(	
+411:13	IDENT	l
+411:14	,	
+411:16	INT	1
+411:17	,	
+411:19	IDENT	tokAnd
+411:25	,	
+411:27	IDENT	line
+411:31	,	
+411:33	IDENT	col
+411:36	)	
+411:37	;	\n
+412:2	case	case
+412:7	CHAR	'|'
+412:10	:	
+413:3	if	if
+413:6	IDENT	d
+413:8	==	
+413:11	CHAR	'|'
+413:15	{	
+414:4	return	return
+414:11	IDENT	op
+414:13	(	
+414:14	IDENT	l
+414:15	,	
+414:17	INT	2
+414:18	,	
+414:20	IDENT	tokLOr
+414:26	,	
+414:28	IDENT	line
+414:32	,	
+414:34	IDENT	col
+414:37	)	
+414:38	;	\n
+415:3	}	
+415:4	;	\n
+416:3	if	if
+416:6	IDENT	d
+416:8	==	
+416:11	CHAR	'='
+416:15	{	
+417:4	return	return
+417:11	IDENT	fail
+417:15	(	
+417:16	IDENT	l
+417:17	,	
+417:19	IDENT	line
+417:23	,	
+417:25	IDENT	col
+417:28	,	
+417:30	STRING	"operator |= is not in Goo-0"
+417:59	)	
+417:60	;	\n
+418:3	}	
+418:4	;	\n
+419:3	return	return
+419:10	IDENT	op
+419:12	(	
+419:13	IDENT	l
+419:14	,	
+419:16	INT	1
+419:17	,	
+419:19	IDENT	tokOr
+419:24	,	
+419:26	IDENT	line
+419:30	,	
+419:32	IDENT	col
+419:35	)	
+419:36	;	\n
+420:2	case	case
+420:7	CHAR	'<'
+420:10	:	
+421:3	if	if
+421:6	IDENT	d
+421:8	==	
+421:11	CHAR	'<'
+421:15	{	
+422:4	if	if
+422:7	IDENT	peek
+422:11	(	
+422:12	IDENT	l
+422:13	,	
+422:15	INT	2
+422:16	)	
+422:18	==	
+422:21	CHAR	'='
+422:25	{	
+423:5	return	return
+423:12	IDENT	fail
+423:16	(	
+423:17	IDENT	l
+423:18	,	
+423:20	IDENT	line
+423:24	,	
+423:26	IDENT	col
+423:29	,	
+423:31	STRING	"operator <<= is not in Goo-0"
+423:61	)	
+423:62	;	\n
+424:4	}	
+424:5	;	\n
+425:4	return	return
+425:11	IDENT	op
+425:13	(	
+425:14	IDENT	l
+425:15	,	
+425:17	INT	2
+425:18	,	
+425:20	IDENT	tokShl
+425:26	,	
+425:28	IDENT	line
+425:32	,	
+425:34	IDENT	col
+425:37	)	
+425:38	;	\n
+426:3	}	
+426:4	;	\n
+427:3	if	if
+427:6	IDENT	d
+427:8	==	
+427:11	CHAR	'='
+427:15	{	
+428:4	return	return
+428:11	IDENT	op
+428:13	(	
+428:14	IDENT	l
+428:15	,	
+428:17	INT	2
+428:18	,	
+428:20	IDENT	tokLeq
+428:26	,	
+428:28	IDENT	line
+428:32	,	
+428:34	IDENT	col
+428:37	)	
+428:38	;	\n
+429:3	}	
+429:4	;	\n
+430:3	if	if
+430:6	IDENT	d
+430:8	==	
+430:11	CHAR	'-'
+430:15	{	
+431:4	return	return
+431:11	IDENT	fail
+431:15	(	
+431:16	IDENT	l
+431:17	,	
+431:19	IDENT	line
+431:23	,	
+431:25	IDENT	col
+431:28	,	
+431:30	STRING	"operator <- is not in Goo-0"
+431:59	)	
+431:60	;	\n
+432:3	}	
+432:4	;	\n
+433:3	return	return
+433:10	IDENT	op
+433:12	(	
+433:13	IDENT	l
+433:14	,	
+433:16	INT	1
+433:17	,	
+433:19	IDENT	tokLss
+433:25	,	
+433:27	IDENT	line
+433:31	,	
+433:33	IDENT	col
+433:36	)	
+433:37	;	\n
+434:2	case	case
+434:7	CHAR	'>'
+434:10	:	
+435:3	if	if
+435:6	IDENT	d
+435:8	==	
+435:11	CHAR	'>'
+435:15	{	
+436:4	if	if
+436:7	IDENT	peek
+436:11	(	
+436:12	IDENT	l
+436:13	,	
+436:15	INT	2
+436:16	)	
+436:18	==	
+436:21	CHAR	'='
+436:25	{	
+437:5	return	return
+437:12	IDENT	fail
+437:16	(	
+437:17	IDENT	l
+437:18	,	
+437:20	IDENT	line
+437:24	,	
+437:26	IDENT	col
+437:29	,	
+437:31	STRING	"operator >>= is not in Goo-0"
+437:61	)	
+437:62	;	\n
+438:4	}	
+438:5	;	\n
+439:4	return	return
+439:11	IDENT	op
+439:13	(	
+439:14	IDENT	l
+439:15	,	
+439:17	INT	2
+439:18	,	
+439:20	IDENT	tokShr
+439:26	,	
+439:28	IDENT	line
+439:32	,	
+439:34	IDENT	col
+439:37	)	
+439:38	;	\n
+440:3	}	
+440:4	;	\n
+441:3	if	if
+441:6	IDENT	d
+441:8	==	
+441:11	CHAR	'='
+441:15	{	
+442:4	return	return
+442:11	IDENT	op
+442:13	(	
+442:14	IDENT	l
+442:15	,	
+442:17	INT	2
+442:18	,	
+442:20	IDENT	tokGeq
+442:26	,	
+442:28	IDENT	line
+442:32	,	
+442:34	IDENT	col
+442:37	)	
+442:38	;	\n
+443:3	}	
+443:4	;	\n
+444:3	return	return
+444:10	IDENT	op
+444:12	(	
+444:13	IDENT	l
+444:14	,	
+444:16	INT	1
+444:17	,	
+444:19	IDENT	tokGtr
+444:25	,	
+444:27	IDENT	line
+444:31	,	
+444:33	IDENT	col
+444:36	)	
+444:37	;	\n
+445:2	case	case
+445:7	CHAR	'='
+445:10	:	
+446:3	if	if
+446:6	IDENT	d
+446:8	==	
+446:11	CHAR	'='
+446:15	{	
+447:4	return	return
+447:11	IDENT	op
+447:13	(	
+447:14	IDENT	l
+447:15	,	
+447:17	INT	2
+447:18	,	
+447:20	IDENT	tokEql
+447:26	,	
+447:28	IDENT	line
+447:32	,	
+447:34	IDENT	col
+447:37	)	
+447:38	;	\n
+448:3	}	
+448:4	;	\n
+449:3	return	return
+449:10	IDENT	op
+449:12	(	
+449:13	IDENT	l
+449:14	,	
+449:16	INT	1
+449:17	,	
+449:19	IDENT	tokAssign
+449:28	,	
+449:30	IDENT	line
+449:34	,	
+449:36	IDENT	col
+449:39	)	
+449:40	;	\n
+450:2	case	case
+450:7	CHAR	'!'
+450:10	:	
+451:3	if	if
+451:6	IDENT	d
+451:8	==	
+451:11	CHAR	'='
+451:15	{	
+452:4	return	return
+452:11	IDENT	op
+452:13	(	
+452:14	IDENT	l
+452:15	,	
+452:17	INT	2
+452:18	,	
+452:20	IDENT	tokNeq
+452:26	,	
+452:28	IDENT	line
+452:32	,	
+452:34	IDENT	col
+452:37	)	
+452:38	;	\n
+453:3	}	
+453:4	;	\n
+454:3	return	return
+454:10	IDENT	op
+454:12	(	
+454:13	IDENT	l
+454:14	,	
+454:16	INT	1
+454:17	,	
+454:19	IDENT	tokNot
+454:25	,	
+454:27	IDENT	line
+454:31	,	
+454:33	IDENT	col
+454:36	)	
+454:37	;	\n
+455:2	case	case
+455:7	CHAR	':'
+455:10	:	
+456:3	if	if
+456:6	IDENT	d
+456:8	==	
+456:11	CHAR	'='
+456:15	{	
+457:4	return	return
+457:11	IDENT	op
+457:13	(	
+457:14	IDENT	l
+457:15	,	
+457:17	INT	2
+457:18	,	
+457:20	IDENT	tokDefine
+457:29	,	
+457:31	IDENT	line
+457:35	,	
+457:37	IDENT	col
+457:40	)	
+457:41	;	\n
+458:3	}	
+458:4	;	\n
+459:3	return	return
+459:10	IDENT	op
+459:12	(	
+459:13	IDENT	l
+459:14	,	
+459:16	INT	1
+459:17	,	
+459:19	IDENT	tokColon
+459:27	,	
+459:29	IDENT	line
+459:33	,	
+459:35	IDENT	col
+459:38	)	
+459:39	;	\n
+460:2	case	case
+460:7	CHAR	'.'
+460:10	:	
+461:3	if	if
+461:6	IDENT	d
+461:8	==	
+461:11	CHAR	'.'
+461:15	||	
+461:18	IDENT	isDigit
+461:25	(	
+461:26	IDENT	d
+461:27	)	
+461:29	{	
+462:4	return	return
+462:11	IDENT	fail
+462:15	(	
+462:16	IDENT	l
+462:17	,	
+462:19	IDENT	line
+462:23	,	
+462:25	IDENT	col
+462:28	,	
+462:30	STRING	"'.' may only select a field in Goo-0"
+462:68	)	
+462:69	;	\n
+463:3	}	
+463:4	;	\n
+464:3	return	return
+464:10	IDENT	op
+464:12	(	
+464:13	IDENT	l
+464:14	,	
+464:16	INT	1
+464:17	,	
+464:19	IDENT	tokPeriod
+464:28	,	
+464:30	IDENT	line
+464:34	,	
+464:36	IDENT	col
+464:39	)	
+464:40	;	\n
+465:2	case	case
+465:7	CHAR	'('
+465:10	:	
+466:3	return	return
+466:10	IDENT	op
+466:12	(	
+466:13	IDENT	l
+466:14	,	
+466:16	INT	1
+466:17	,	
+466:19	IDENT	tokLParen
+466:28	,	
+466:30	IDENT	line
+466:34	,	
+466:36	IDENT	col
+466:39	)	
+466:40	;	\n
+467:2	case	case
+467:7	CHAR	'['
+467:10	:	
+468:3	return	return
+468:10	IDENT	op
+468:12	(	
+468:13	IDENT	l
+468:14	,	
+468:16	INT	1
+468:17	,	
+468:19	IDENT	tokLBrack
+468:28	,	
+468:30	IDENT	line
+468:34	,	
+468:36	IDENT	col
+468:39	)	
+468:40	;	\n
+469:2	case	case
+469:7	CHAR	'{'
+469:10	:	
+470:3	return	return
+470:10	IDENT	op
+470:12	(	
+470:13	IDENT	l
+470:14	,	
+470:16	INT	1
+470:17	,	
+470:19	IDENT	tokLBrace
+470:28	,	
+470:30	IDENT	line
+470:34	,	
+470:36	IDENT	col
+470:39	)	
+470:40	;	\n
+471:2	case	case
+471:7	CHAR	')'
+471:10	:	
+472:3	return	return
+472:10	IDENT	op
+472:12	(	
+472:13	IDENT	l
+472:14	,	
+472:16	INT	1
+472:17	,	
+472:19	IDENT	tokRParen
+472:28	,	
+472:30	IDENT	line
+472:34	,	
+472:36	IDENT	col
+472:39	)	
+472:40	;	\n
+473:2	case	case
+473:7	CHAR	']'
+473:10	:	
+474:3	return	return
+474:10	IDENT	op
+474:12	(	
+474:13	IDENT	l
+474:14	,	
+474:16	INT	1
+474:17	,	
+474:19	IDENT	tokRBrack
+474:28	,	
+474:30	IDENT	line
+474:34	,	
+474:36	IDENT	col
+474:39	)	
+474:40	;	\n
+475:2	case	case
+475:7	CHAR	'}'
+475:10	:	
+476:3	return	return
+476:10	IDENT	op
+476:12	(	
+476:13	IDENT	l
+476:14	,	
+476:16	INT	1
+476:17	,	
+476:19	IDENT	tokRBrace
+476:28	,	
+476:30	IDENT	line
+476:34	,	
+476:36	IDENT	col
+476:39	)	
+476:40	;	\n
+477:2	case	case
+477:7	CHAR	','
+477:10	:	
+478:3	return	return
+478:10	IDENT	op
+478:12	(	
+478:13	IDENT	l
+478:14	,	
+478:16	INT	1
+478:17	,	
+478:19	IDENT	tokComma
+478:27	,	
+478:29	IDENT	line
+478:33	,	
+478:35	IDENT	col
+478:38	)	
+478:39	;	\n
+479:2	case	case
+479:7	CHAR	';'
+479:10	:	
+480:3	return	return
+480:10	IDENT	op
+480:12	(	
+480:13	IDENT	l
+480:14	,	
+480:16	INT	1
+480:17	,	
+480:19	IDENT	tokSemicolon
+480:31	,	
+480:33	IDENT	line
+480:37	,	
+480:39	IDENT	col
+480:42	)	
+480:43	;	\n
+481:2	}	
+481:3	;	\n
+482:2	return	return
+482:9	IDENT	fail
+482:13	(	
+482:14	IDENT	l
+482:15	,	
+482:17	IDENT	line
+482:21	,	
+482:23	IDENT	col
+482:26	,	
+482:28	STRING	"unexpected character"
+482:50	)	
+482:51	;	\n
+483:1	}	
+483:2	;	\n
+485:1	func	func
+485:6	IDENT	singleOp
+485:14	(	
+485:15	IDENT	c
+485:17	IDENT	byte
+485:21	)	
+485:23	IDENT	int
+485:27	{	
+486:2	switch	switch
+486:9	IDENT	c
+486:11	{	
+487:2	case	case
+487:7	CHAR	'*'
+487:10	:	
+488:3	return	return
+488:10	IDENT	tokMul
+488:16	;	\n
+489:2	case	case
+489:7	CHAR	'/'
+489:10	:	
+490:3	return	return
+490:10	IDENT	tokQuo
+490:16	;	\n
+491:2	case	case
+491:7	CHAR	'%'
+491:10	:	
+492:3	return	return
+492:10	IDENT	tokRem
+492:16	;	\n
+493:2	}	
+493:3	;	\n
+494:2	return	return
+494:9	IDENT	tokXor
+494:15	;	\n
+495:1	}	
+495:2	;	\n
+499:1	func	func
+499:6	IDENT	kindName
+499:14	(	
+499:15	IDENT	kind
+499:20	IDENT	int
+499:23	)	
+499:25	IDENT	string
+499:32	{	
+500:2	switch	switch
+500:9	IDENT	kind
+500:14	{	
+501:2	case	case
+501:7	IDENT	tokEOF
+501:13	:	
+502:3	return	return
+502:10	STRING	"EOF"
+502:15	;	\n
+503:2	case	case
+503:7	IDENT	tokIdent
+503:15	:	
+504:3	return	return
+504:10	STRING	"IDENT"
+504:17	;	\n
+505:2	case	case
+505:7	IDENT	tokInt
+505:13	:	
+506:3	return	return
+506:10	STRING	"INT"
+506:15	;	\n
+507:2	case	case
+507:7	IDENT	tokChar
+507:14	:	
+508:3	return	return
+508:10	STRING	"CHAR"
+508:16	;	\n
+509:2	case	case
+509:7	IDENT	tokString
+509:16	:	
+510:3	return	return
+510:10	STRING	"STRING"
+510:18	;	\n
+511:2	case	case
+511:7	IDENT	tokAdd
+511:13	:	
+512:3	return	return
+512:10	STRING	"+"
+512:13	;	\n
+513:2	case	case
+513:7	IDENT	tokSub
+513:13	:	
+514:3	return	return
+514:10	STRING	"-"
+514:13	;	\n
+515:2	case	case
+515:7	IDENT	tokMul
+515:13	:	
+516:3	return	return
+516:10	STRING	"*"
+516:13	;	\n
+517:2	case	case
+517:7	IDENT	tokQuo
+517:13	:	
+518:3	return	return
+518:10	STRING	"/"
+518:13	;	\n
+519:2	case	case
+519:7	IDENT	tokRem
+519:13	:	
+520:3	return	return
+520:10	STRING	"%"
+520:13	;	\n
+521:2	case	case
+521:7	IDENT	tokAnd
+521:13	:	
+522:3	return	return
+522:10	STRING	"&"
+522:13	;	\n
+523:2	case	case
+523:7	IDENT	tokOr
+523:12	:	
+524:3	return	return
+524:10	STRING	"|"
+524:13	;	\n
+525:2	case	case
+525:7	IDENT	tokXor
+525:13	:	
+526:3	return	return
+526:10	STRING	"^"
+526:13	;	\n
+527:2	case	case
+527:7	IDENT	tokShl
+527:13	:	
+528:3	return	return
+528:10	STRING	"<<"
+528:14	;	\n
+529:2	case	case
+529:7	IDENT	tokShr
+529:13	:	
+530:3	return	return
+530:10	STRING	">>"
+530:14	;	\n
+531:2	case	case
+531:7	IDENT	tokAddAssign
+531:19	:	
+532:3	return	return
+532:10	STRING	"+="
+532:14	;	\n
+533:2	case	case
+533:7	IDENT	tokSubAssign
+533:19	:	
+534:3	return	return
+534:10	STRING	"-="
+534:14	;	\n
+535:2	case	case
+535:7	IDENT	tokLAnd
+535:14	:	
+536:3	return	return
+536:10	STRING	"&&"
+536:14	;	\n
+537:2	case	case
+537:7	IDENT	tokLOr
+537:13	:	
+538:3	return	return
+538:10	STRING	"||"
+538:14	;	\n
+539:2	case	case
+539:7	IDENT	tokInc
+539:13	:	
+540:3	return	return
+540:10	STRING	"++"
+540:14	;	\n
+541:2	case	case
+541:7	IDENT	tokDec
+541:13	:	
+542:3	return	return
+542:10	STRING	"--"
+542:14	;	\n
+543:2	case	case
+543:7	IDENT	tokEql
+543:13	:	
+544:3	return	return
+544:10	STRING	"=="
+544:14	;	\n
+545:2	case	case
+545:7	IDENT	tokLss
+545:13	:	
+546:3	return	return
+546:10	STRING	"<"
+546:13	;	\n
+547:2	case	case
+547:7	IDENT	tokGtr
+547:13	:	
+548:3	return	return
+548:10	STRING	">"
+548:13	;	\n
+549:2	case	case
+549:7	IDENT	tokAssign
+549:16	:	
+550:3	return	return
+550:10	STRING	"="
+550:13	;	\n
+551:2	case	case
+551:7	IDENT	tokNot
+551:13	:	
+552:3	return	return
+552:10	STRING	"!"
+552:13	;	\n
+553:2	case	case
+553:7	IDENT	tokNeq
+553:13	:	
+554:3	return	return
+554:10	STRING	"!="
+554:14	;	\n
+555:2	case	case
+555:7	IDENT	tokLeq
+555:13	:	
+556:3	return	return
+556:10	STRING	"<="
+556:14	;	\n
+557:2	case	case
+557:7	IDENT	tokGeq
+557:13	:	
+558:3	return	return
+558:10	STRING	">="
+558:14	;	\n
+559:2	case	case
+559:7	IDENT	tokDefine
+559:16	:	
+560:3	return	return
+560:10	STRING	":="
+560:14	;	\n
+561:2	case	case
+561:7	IDENT	tokLParen
+561:16	:	
+562:3	return	return
+562:10	STRING	"("
+562:13	;	\n
+563:2	case	case
+563:7	IDENT	tokLBrack
+563:16	:	
+564:3	return	return
+564:10	STRING	"["
+564:13	;	\n
+565:2	case	case
+565:7	IDENT	tokLBrace
+565:16	:	
+566:3	return	return
+566:10	STRING	"{"
+566:13	;	\n
+567:2	case	case
+567:7	IDENT	tokComma
+567:15	:	
+568:3	return	return
+568:10	STRING	","
+568:13	;	\n
+569:2	case	case
+569:7	IDENT	tokPeriod
+569:16	:	
+570:3	return	return
+570:10	STRING	"."
+570:13	;	\n
+571:2	case	case
+571:7	IDENT	tokRParen
+571:16	:	
+572:3	return	return
+572:10	STRING	")"
+572:13	;	\n
+573:2	case	case
+573:7	IDENT	tokRBrack
+573:16	:	
+574:3	return	return
+574:10	STRING	"]"
+574:13	;	\n
+575:2	case	case
+575:7	IDENT	tokRBrace
+575:16	:	
+576:3	return	return
+576:10	STRING	"}"
+576:13	;	\n
+577:2	case	case
+577:7	IDENT	tokSemicolon
+577:19	:	
+578:3	return	return
+578:10	STRING	";"
+578:13	;	\n
+579:2	case	case
+579:7	IDENT	tokColon
+579:15	:	
+580:3	return	return
+580:10	STRING	":"
+580:13	;	\n
+581:2	case	case
+581:7	IDENT	tokBreak
+581:15	:	
+582:3	return	return
+582:10	STRING	"break"
+582:17	;	\n
+583:2	case	case
+583:7	IDENT	tokCase
+583:14	:	
+584:3	return	return
+584:10	STRING	"case"
+584:16	;	\n
+585:2	case	case
+585:7	IDENT	tokConst
+585:15	:	
+586:3	return	return
+586:10	STRING	"const"
+586:17	;	\n
+587:2	case	case
+587:7	IDENT	tokContinue
+587:18	:	
+588:3	return	return
+588:10	STRING	"continue"
+588:20	;	\n
+589:2	case	case
+589:7	IDENT	tokDefault
+589:17	:	
+590:3	return	return
+590:10	STRING	"default"
+590:19	;	\n
+591:2	case	case
+591:7	IDENT	tokElse
+591:14	:	
+592:3	return	return
+592:10	STRING	"else"
+592:16	;	\n
+593:2	case	case
+593:7	IDENT	tokFor
+593:13	:	
+594:3	return	return
+594:10	STRING	"for"
+594:15	;	\n
+595:2	case	case
+595:7	IDENT	tokFunc
+595:14	:	
+596:3	return	return
+596:10	STRING	"func"
+596:16	;	\n
+597:2	case	case
+597:7	IDENT	tokIf
+597:12	:	
+598:3	return	return
+598:10	STRING	"if"
+598:14	;	\n
+599:2	case	case
+599:7	IDENT	tokImport
+599:16	:	
+600:3	return	return
+600:10	STRING	"import"
+600:18	;	\n
+601:2	case	case
+601:7	IDENT	tokPackage
+601:17	:	
+602:3	return	return
+602:10	STRING	"package"
+602:19	;	\n
+603:2	case	case
+603:7	IDENT	tokReturn
+603:16	:	
+604:3	return	return
+604:10	STRING	"return"
+604:18	;	\n
+605:2	case	case
+605:7	IDENT	tokStruct
+605:16	:	
+606:3	return	return
+606:10	STRING	"struct"
+606:18	;	\n
+607:2	case	case
+607:7	IDENT	tokSwitch
+607:16	:	
+608:3	return	return
+608:10	STRING	"switch"
+608:18	;	\n
+609:2	case	case
+609:7	IDENT	tokType
+609:14	:	
+610:3	return	return
+610:10	STRING	"type"
+610:16	;	\n
+611:2	case	case
+611:7	IDENT	tokVar
+611:13	:	
+612:3	return	return
+612:10	STRING	"var"
+612:15	;	\n
+613:2	}	
+613:3	;	\n
+614:2	return	return
+614:9	STRING	"ILLEGAL"
+614:18	;	\n
+615:1	}	
+615:2	;	\n
+615:3	EOF	

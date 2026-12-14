@@ -23,6 +23,21 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
+# The Goo-0 stage-1 compiler and what its lexer is measured on: the corpus
+# list, go/scanner's goldens (kept fresh by the Make gate goo0-tokens-fresh),
+# the edge-case and reject fixtures.
+filegroup(
+    name = "goo0_lexer_files",
+    srcs = glob([
+        "stage1/*.goo",
+        "tests/goo0/token_corpus.txt",
+        "tests/goo0/tokens/*.tokens",
+        "tests/goo0/lex/*.goo",
+        "tests/goo0/lex_reject/*.goo",
+    ]),
+    visibility = ["//tests/probes:__pkg__"],
+)
+
 # The superset ratchet: the lists that superset-probe compares with the
 # result of a run. tests/superset has no BUILD of its own.
 exports_files(glob(["tests/superset/*.txt"]))
@@ -268,6 +283,8 @@ test_suite(
         "//tests/probes:golden_selftest",
         "//tests/probes:goo0_probe",
         "//tests/probes:goo0_selftest",
+        "//tests/probes:goo0_lexer_probe",
+        "//tests/probes:goo0_lexer_selftest",
         "//tests/probes:goo_assert_probe",
         "//tests/probes:goo_check_probe",
         "//tests/probes:goo_test_probe",

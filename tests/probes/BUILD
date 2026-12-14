@@ -123,6 +123,27 @@ goo_script_probe(
     },
 )
 
+# The stage-1 lexer, written in Goo-0 and built by the C compiler: its token
+# stream equals go/scanner's goldens, and every lexer reject is refused.
+goo_script_probe(
+    name = "goo0_lexer_probe",
+    script = "//:scripts/goo0_lexer_probe.sh",
+    data = [
+        "//:goo0_lexer_files",
+        "//:goo0_sources",
+        "//tools:goo0_subset.py",
+    ],
+)
+
+goo_script_probe(
+    name = "goo0_lexer_selftest",
+    size = "small",
+    script = "//:scripts/goo0_lexer_probe.sh",
+    args = ["--self-test"],
+    # The self-test drives a fake stage 1 over canned files: no compiler.
+    needs_compiler = False,
+)
+
 # Canned --trace logs against a temporary sysroot: a host crt1.o, an empty
 # trace, and a directory and a file symlink out of the sysroot must each turn
 # check_trace red. No toolchain, so the verdict reads no machine state.

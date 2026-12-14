@@ -1,0 +1,84 @@
+// The Goo-0 stage-1 compiler (ADR 0008). Today it has one mode:
+//
+//	stage1 tokens FILE   print FILE's tokens, one per line:
+//	                     LINE:COL<TAB>KIND<TAB>LIT
+//
+// KIND is Go's spelling of the token, and an inserted semicolon's LIT is
+// written \n, so the dump is the one tools/goo0_tokens.go prints from
+// go/scanner. An error prints FILE:LINE:COL: error: MESSAGE on stderr, the
+// compiler's diagnostic header, and exits 1. A usage error exits 2.
+package main
+
+import "os"
+
+func main() {
+	if len(os.Args) != 3 || os.Args[1] != "tokens" {
+		os.Stderr.Write([]byte("usage: stage1 tokens FILE\n"))
+		os.Exit(2)
+	}
+	path := os.Args[2]
+	src, err := os.ReadFile(path)
+	if err != nil {
+		os.Stderr.Write([]byte("stage1: cannot read " + path + "\n"))
+		os.Exit(1)
+	}
+	l := newLexer(src)
+	var out []byte
+	for {
+		t := next(l)
+		if l.err != "" {
+			var msg []byte
+			msg = appendStr(msg, path)
+			msg = append(msg, ':')
+			msg = appendInt(msg, l.errLine)
+			msg = append(msg, ':')
+			msg = appendInt(msg, l.errCol)
+			msg = appendStr(msg, ": error: ")
+			msg = appendStr(msg, l.err)
+			msg = append(msg, '\n')
+			os.Stderr.Write(msg)
+			os.Exit(1)
+		}
+		out = appendToken(out, t)
+		if t.kind == tokEOF {
+			break
+		}
+	}
+	os.Stdout.Write(out)
+}
+
+func appendToken(b []byte, t Token) []byte {
+	b = appendInt(b, t.line)
+	b = append(b, ':')
+	b = appendInt(b, t.col)
+	b = append(b, '\t')
+	b = appendStr(b, kindName(t.kind))
+	b = append(b, '\t')
+	if t.lit == "\n" {
+		b = appendStr(b, "\\n")
+	} else {
+		b = appendStr(b, t.lit)
+	}
+	b = append(b, '\n')
+	return b
+}
+
+func appendStr(b []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		b = append(b, s[i])
+	}
+	return b
+}
+
+// appendInt writes n in decimal. Positions are never negative, but the sign
+// is handled so the helper is correct for any int a later stage gives it.
+func appendInt(b []byte, n int) []byte {
+	if n < 0 {
+		b = append(b, '-')
+		n = -n
+	}
+	if n >= 10 {
+		b = appendInt(b, n/10)
+	}
+	return append(b, byte('0'+n%10))
+}

@@ -1,0 +1,21 @@
+package main
+
+// Every operator and delimiter Goo-0 keeps, including the pairs that share a
+// first byte (< << <=, & &&, : :=, ! !=).
+func f(a int, b int, p bool, q bool) int {
+	x := a + b - a*b/2%3
+	x = x & b | a ^ b<<1>>1
+	x += 1
+	x -= 1
+	x++
+	x--
+	if a == b || a != b && !p || q {
+		x = 1
+	}
+	if a < b || a <= b || a > b || a >= b {
+		x = -x
+	}
+	xs := []int{1, 2}
+	ys := xs[0:1]
+	return x + len(ys)
+}
