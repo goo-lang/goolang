@@ -722,6 +722,10 @@ static void classify_value(FreshClassify* c, const ASTNode* v) {
     // goo_string_concat copies both operands into new memory. An integer `+`
     // lands here too, and codegen keeps no release slot for an integer.
     if (v->type == AST_BINARY_EXPR && ((const BinaryExprNode*)v)->operator == TOKEN_PLUS) { return; }
+    // []byte(s) copies into new memory too (goo_bytes_from_string), and the
+    // checker admits no other conversion. Not in is_fresh_composite: that
+    // would also accept `&[]byte(s)` above, which is not a composite.
+    if (v->type == AST_SLICE_CONVERSION) { return; }
     if (v->type != AST_CALL_EXPR) { c->facts->borrowed = true; return; }
 
     const ASTNode* fn = ((const CallExprNode*)v)->function;

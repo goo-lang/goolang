@@ -950,8 +950,18 @@ static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
             }
             return t;
         }
-        case AST_SLICE_CONVERSION:
-            return escape_expr_taint(ctx, ((SliceConvNode*)expr)->operand);
+        // A COPY HOLDS NO TAINT. []byte(s) lowers to goo_bytes_from_string,
+        // which copies s into new memory, and the checker admits no other
+        // conversion, so the result points at nothing s points at. The
+        // operand is still walked, as the index of an IndexExpr is, so any
+        // escape a call inside it records is kept; only its taint is dropped.
+        case AST_SLICE_CONVERSION: {
+            // The grammar's `slice_type ( expression )` always fills operand.
+            GOO_ASSERT(((SliceConvNode*)expr)->operand != NULL);
+            TaintSet operand = escape_expr_taint(ctx, ((SliceConvNode*)expr)->operand);
+            escape_taint_free(&operand);
+            return escape_taint_new(n);
+        }
         case AST_TYPE_ASSERT:
             return escape_expr_taint(ctx, ((TypeAssertNode*)expr)->expr);
         // A TYPE IS NOT A VALUE: it names no site and holds no pointer.
