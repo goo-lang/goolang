@@ -735,6 +735,26 @@ static FreshRow fresh_rows[] = {
         "}\n",
         { { "viaSetter", false, false, false } }, 1
     },
+    {
+        34, "returns_fresh: a []byte(s) conversion is a fresh copy of its parameter",
+        // goo_bytes_from_string allocates and copies, so the result holds no
+        // pointer the parameter holds: s does not escape through the return,
+        // and the caller owns what it gets. Before this row the conversion
+        // carried s's taint and the result read as s itself.
+        "package main\n"
+        "func viaLocal(s string) []byte {\n"
+        "    b := []byte(s)\n"
+        "    return b\n"
+        "}\n"
+        "func direct(s string) []byte {\n"
+        "    return []byte(s)\n"
+        "}\n"
+        "func viewOf(s string) string {\n"
+        "    return s[1:]\n"
+        "}\n",
+        { { "viaLocal", true, false, true }, { "direct", true, false, true },
+          { "viewOf", false, false, false } }, 3
+    },
 };
 
 static void run_fresh_row(const FreshRow* row) {
