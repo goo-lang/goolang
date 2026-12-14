@@ -29,6 +29,11 @@ type Node struct {
 	first *Node
 	last  *Node
 	next  *Node
+	// Set by the checker (checker.goo): the file's index, the node's place in
+	// a pre-order walk, and the node's expression fact, if it has one.
+	file int
+	pre  int
+	fact *Fact
 }
 
 type Parser struct {
@@ -49,17 +54,23 @@ func newParser(src []byte) *Parser {
 }
 
 func newNode(kind string, t Token, attr string) *Node {
-	return &Node{role: "", kind: kind, line: t.line, col: t.col, attr: attr, first: nil, last: nil, next: nil}
+	return &Node{role: "", kind: kind, line: t.line, col: t.col, attr: attr, first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil}
 }
 
 // at gives a node the position of another, for the kinds whose go/ast Pos()
 // is their first child's (BinaryExpr, CallExpr, AssignStmt, ...).
 func at(kind string, pos *Node, attr string) *Node {
-	return &Node{role: "", kind: kind, line: pos.line, col: pos.col, attr: attr, first: nil, last: nil, next: nil}
+	return &Node{role: "", kind: kind, line: pos.line, col: pos.col, attr: attr, first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil}
+}
+
+// fieldList is a FieldList node: go/ast's position for one says nothing
+// about the program (see tools/goo0_ast.go), so it prints none.
+func fieldList() *Node {
+	return &Node{role: "", kind: "FieldList", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil}
 }
 
 func absent() *Node {
-	return &Node{role: "", kind: "-", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil}
+	return &Node{role: "", kind: "-", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil}
 }
 
 func addKid(n *Node, role string, k *Node) {
@@ -312,7 +323,7 @@ func parseStructType(p *Parser) *Node {
 	kw := expect(p, tokStruct)
 	st := newNode("StructType", kw, "")
 	expect(p, tokLBrace)
-	fl := &Node{role: "", kind: "FieldList", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil}
+	fl := fieldList()
 	for p.tok.kind == tokIdent {
 		name := p.tok
 		f := newNode("Field", name, "")
@@ -357,7 +368,7 @@ func parseFuncDecl(p *Parser) *Node {
 	} else if p.tok.kind == tokIdent || p.tok.kind == tokLBrack || p.tok.kind == tokMul || p.tok.kind == tokStruct || p.tok.kind == tokFunc {
 		// One unparenthesized result: a field with a type and no name.
 		typ := parseType(p)
-		fl := &Node{role: "", kind: "FieldList", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil}
+		fl := fieldList()
 		f := at("Field", typ, "")
 		addKid(f, "type", typ)
 		addKid(fl, "field", f)
@@ -412,7 +423,7 @@ func parseParams(p *Parser) *Node {
 		advance(p)
 	}
 	expect(p, tokRParen)
-	fl := &Node{role: "", kind: "FieldList", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil}
+	fl := fieldList()
 	if !named {
 		e := entries.first
 		for e != nil {

@@ -1,0 +1,11 @@
+// goo0-type-reject: T has no field size
+// go/types: refuses
+package main
+
+type T struct {
+	n int
+}
+
+func f(t T) int {
+	return t.size
+}

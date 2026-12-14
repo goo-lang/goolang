@@ -1,0 +1,79 @@
+tests/goo0/parse/composite.goo:5:6 def T type T
+tests/goo0/parse/composite.goo:5:8 expr StructType type struct{kind int; text string}
+tests/goo0/parse/composite.goo:6:2 def kind field int
+tests/goo0/parse/composite.goo:6:7 use int -> type universe
+tests/goo0/parse/composite.goo:6:7 expr Ident type int
+tests/goo0/parse/composite.goo:7:2 def text field string
+tests/goo0/parse/composite.goo:7:7 use string -> type universe
+tests/goo0/parse/composite.goo:7:7 expr Ident type string
+tests/goo0/parse/composite.goo:10:6 def L type L
+tests/goo0/parse/composite.goo:10:8 expr StructType type struct{ts []T; head *T}
+tests/goo0/parse/composite.goo:11:2 def ts field []T
+tests/goo0/parse/composite.goo:11:7 expr ArrayType type []T
+tests/goo0/parse/composite.goo:11:9 use T -> type tests/goo0/parse/composite.goo:5:6
+tests/goo0/parse/composite.goo:11:9 expr Ident type T
+tests/goo0/parse/composite.goo:12:2 def head field *T
+tests/goo0/parse/composite.goo:12:7 expr StarExpr type *T
+tests/goo0/parse/composite.goo:12:8 use T -> type tests/goo0/parse/composite.goo:5:6
+tests/goo0/parse/composite.goo:12:8 expr Ident type T
+tests/goo0/parse/composite.goo:15:6 def f func func() L
+tests/goo0/parse/composite.goo:15:10 use L -> type tests/goo0/parse/composite.goo:10:6
+tests/goo0/parse/composite.goo:15:10 expr Ident type L
+tests/goo0/parse/composite.goo:16:2 def ts var []T
+tests/goo0/parse/composite.goo:16:8 expr ArrayType type []T
+tests/goo0/parse/composite.goo:16:8 expr CompositeLit value []T
+tests/goo0/parse/composite.goo:16:10 use T -> type tests/goo0/parse/composite.goo:5:6
+tests/goo0/parse/composite.goo:16:10 expr Ident type T
+tests/goo0/parse/composite.goo:16:12 expr CompositeLit value T
+tests/goo0/parse/composite.goo:16:13 use kind -> field tests/goo0/parse/composite.goo:6:2
+tests/goo0/parse/composite.goo:16:19 expr BasicLit const int = 1
+tests/goo0/parse/composite.goo:16:22 use text -> field tests/goo0/parse/composite.goo:7:2
+tests/goo0/parse/composite.goo:16:28 expr BasicLit const string = "a"
+tests/goo0/parse/composite.goo:16:34 expr CompositeLit value T
+tests/goo0/parse/composite.goo:16:35 expr BasicLit const int = 2
+tests/goo0/parse/composite.goo:16:38 expr BasicLit const string = "b"
+tests/goo0/parse/composite.goo:16:44 use T -> type tests/goo0/parse/composite.goo:5:6
+tests/goo0/parse/composite.goo:16:44 expr Ident type T
+tests/goo0/parse/composite.goo:16:44 expr CompositeLit value T
+tests/goo0/parse/composite.goo:16:49 expr CompositeLit value T
+tests/goo0/parse/composite.goo:17:2 def grid var [][]int
+tests/goo0/parse/composite.goo:17:10 expr ArrayType type [][]int
+tests/goo0/parse/composite.goo:17:10 expr CompositeLit value [][]int
+tests/goo0/parse/composite.goo:17:12 expr ArrayType type []int
+tests/goo0/parse/composite.goo:17:14 use int -> type universe
+tests/goo0/parse/composite.goo:17:14 expr Ident type int
+tests/goo0/parse/composite.goo:17:18 expr CompositeLit value []int
+tests/goo0/parse/composite.goo:17:19 expr BasicLit const int = 1
+tests/goo0/parse/composite.goo:17:22 expr BasicLit const int = 2
+tests/goo0/parse/composite.goo:17:26 expr CompositeLit value []int
+tests/goo0/parse/composite.goo:17:27 expr BasicLit const int = 3
+tests/goo0/parse/composite.goo:17:31 expr CompositeLit value []int
+tests/goo0/parse/composite.goo:18:2 def l var L
+tests/goo0/parse/composite.goo:18:7 use L -> type tests/goo0/parse/composite.goo:10:6
+tests/goo0/parse/composite.goo:18:7 expr Ident type L
+tests/goo0/parse/composite.goo:18:7 expr CompositeLit value L
+tests/goo0/parse/composite.goo:18:9 use ts -> field tests/goo0/parse/composite.goo:11:2
+tests/goo0/parse/composite.goo:18:13 use ts -> var tests/goo0/parse/composite.goo:16:2
+tests/goo0/parse/composite.goo:18:13 expr Ident var []T
+tests/goo0/parse/composite.goo:18:17 use head -> field tests/goo0/parse/composite.goo:12:2
+tests/goo0/parse/composite.goo:18:23 expr UnaryExpr value *T
+tests/goo0/parse/composite.goo:18:24 use T -> type tests/goo0/parse/composite.goo:5:6
+tests/goo0/parse/composite.goo:18:24 expr Ident type T
+tests/goo0/parse/composite.goo:18:24 expr CompositeLit value T
+tests/goo0/parse/composite.goo:18:26 use kind -> field tests/goo0/parse/composite.goo:6:2
+tests/goo0/parse/composite.goo:18:32 use len -> builtin universe
+tests/goo0/parse/composite.goo:18:32 expr Ident builtin func([][]int) int
+tests/goo0/parse/composite.goo:18:32 expr CallExpr value int
+tests/goo0/parse/composite.goo:18:36 use grid -> var tests/goo0/parse/composite.goo:17:2
+tests/goo0/parse/composite.goo:18:36 expr Ident var [][]int
+tests/goo0/parse/composite.goo:19:2 use l -> var tests/goo0/parse/composite.goo:18:2
+tests/goo0/parse/composite.goo:19:2 expr Ident var L
+tests/goo0/parse/composite.goo:19:2 expr SelectorExpr var []T
+tests/goo0/parse/composite.goo:19:2 expr IndexExpr var T
+tests/goo0/parse/composite.goo:19:2 expr SelectorExpr var string
+tests/goo0/parse/composite.goo:19:4 use ts -> field tests/goo0/parse/composite.goo:11:2
+tests/goo0/parse/composite.goo:19:7 expr BasicLit const int = 0
+tests/goo0/parse/composite.goo:19:10 use text -> field tests/goo0/parse/composite.goo:7:2
+tests/goo0/parse/composite.goo:19:17 expr BasicLit const string = "c"
+tests/goo0/parse/composite.goo:20:9 use l -> var tests/goo0/parse/composite.goo:18:2
+tests/goo0/parse/composite.goo:20:9 expr Ident var L

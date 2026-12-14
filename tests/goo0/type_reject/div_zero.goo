@@ -1,0 +1,5 @@
+// goo0-type-reject: invalid operation: division by zero
+// go/types: refuses
+package main
+
+const q = 10 / 0

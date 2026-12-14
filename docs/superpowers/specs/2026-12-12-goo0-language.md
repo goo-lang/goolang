@@ -119,15 +119,19 @@ end is each stage's oracle:
 |---|---|---|---|
 | lexer | `stage1/lexer.goo` | `tokens`: one token per line | `go/scanner`, through `tools/goo0_tokens.go` |
 | parser | `stage1/parser.goo` | `ast`: one node per line, with go/ast's position | `go/parser`, through `tools/goo0_ast.go` |
+| checker | `stage1/checker.goo` | `types FILE...`: every name's object, every expression's mode, type and constant value | `go/types`, through `tools/goo0_types.go` |
 
 The gates:
 
-- `//tests/probes:goo0_lexer_probe` and `goo0_parser_probe`
-  (`scripts/goo0_stage1_probe.sh --stage tokens|ast`, with one self-test,
-  `goo0_lexer_selftest`) subset-check `stage1/`, build it with `bin/goo`, and
-  require its dump of every file in the stage's corpus
-  (`tests/goo0/token_corpus.txt`, `tests/goo0/ast_corpus.txt`) to equal the
-  committed golden (`tests/goo0/tokens/`, `tests/goo0/ast/`). Every construct
+- `//tests/probes:goo0_lexer_probe`, `goo0_parser_probe` and
+  `goo0_checker_probe` (`scripts/goo0_stage1_probe.sh --stage
+  tokens|ast|types`, with one self-test, `goo0_lexer_selftest`) subset-check
+  `stage1/`, build it with `bin/goo` (with `GOO_ARC_RELEASE=0`: stage 1 never
+  frees), and require its dump of every entry in the stage's corpus
+  (`tests/goo0/token_corpus.txt`, `ast_corpus.txt`, `types_corpus.txt`) to
+  equal the committed golden (`tests/goo0/tokens/`, `ast/`, `types/`). A
+  types corpus entry may be a directory, one package: `stage1` is checked as
+  one. Every construct
   Go accepts that Goo-0 leaves out is an error at the token that shows it:
   `tests/goo0/lex_reject/` holds one fixture for each token (a block comment,
   a raw string, `*=`, `map`, ...) and `tests/goo0/parse_reject/` one for each
@@ -136,9 +140,18 @@ The gates:
   for which `{` opens a composite literal in an `if`, `for` or `switch`
   header, its split of a parameter list into names and types, the five
   precedence levels, elided composite types, and every statement form.
+  The checker follows go/types' rules for untyped constants (a constant
+  converts at its root only, a condition's comparison stays untyped bool,
+  `:=` gives the default type, a typed constant must fit its type) and
+  refuses what go/types refuses: an unused variable or import, a missing
+  return, a redeclaration, a mismatched or unassignable type.
+  `tests/goo0/check/` holds its edge cases, and `tests/goo0/type_reject/` its
+  rejects, each declaring on its second line whether go/types refuses it too
+  (a type error) or accepts it (Go that Goo-0 leaves out, such as `&x`).
 - The Make gate `goo0-goldens-fresh` regenerates each golden with Go and
   requires it to equal the committed one, so a golden can never drift into
-  stage 1's own output, and requires go/parser to accept each parse-reject
+  stage 1's own output, requires go/parser to accept each parse-reject
   fixture, so each is refused for leaving Goo-0 and not for being a syntax
-  error. It is in the Make half because Go is not an input of a Bazel test.
+  error, and requires go/types to give each type-reject fixture the verdict
+  it declares. It is in the Make half because Go is not an input of a Bazel test.
   Regenerate with `bash scripts/goo0_goldens_fresh.sh --regenerate`.

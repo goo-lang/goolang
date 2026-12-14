@@ -5,28 +5,33 @@
 #
 #   --stage tokens   `stage1 tokens FILE` against go/scanner (the lexer gate)
 #   --stage ast      `stage1 ast FILE` against go/parser (the parser gate)
+#   --stage types    `stage1 types FILE...` against go/types (the checker gate)
 #
 # Four checks for the stage given:
 #
 #  1. THE SUBSET. tools/goo0_subset.py accepts every stage1/*.goo, so stage 1
 #     is written in the language it compiles.
 #  2. THE CORPUS IS COMPLETE. Every stage1/*.goo is listed in the stage's
-#     corpus, and every golden has a listed source, so no stage-1 file escapes
-#     the gate and no golden outlives its source.
+#     corpus, itself or through its directory, and every golden has a listed
+#     source, so no stage-1 file escapes the gate and no golden outlives its
+#     source. An entry is a file, or a directory whose *.goo files, sorted,
+#     are one package (the type checker checks stage1/ as one).
 #  3. THE DUMPS. Stage 1's dump of each listed file is exactly its golden. The
-#     goldens are Go's output (tools/goo0_tokens.go, tools/goo0_ast.go), and
+#     goldens are Go's output (tools/goo0_tokens.go, tools/goo0_ast.go,
+#     tools/goo0_types.go), and
 #     the Make gate goo0-goldens-fresh keeps them equal to it: Go is not an
 #     input of a Bazel test (tools/parity-allowlist.txt), so the comparison
 #     with Go itself cannot run here.
 #  4. THE REFUSALS. Every fixture in the stage's reject directory makes stage
 #     1 exit 1 with the message its first line names
-#     (`// goo0-lex-reject: MESSAGE`, `// goo0-parse-reject: MESSAGE`).
+#     (`// goo0-lex-reject: MESSAGE`, `// goo0-parse-reject: MESSAGE`,
+#     `// goo0-type-reject: MESSAGE`).
 #
 # --self-test proves checks 3 and 4 can go red: with a fake stage 1 over a
 # canned corpus, a correct case passes (the control), and a changed token, a
-# moved position, a missing golden, a failing stage 1, the wrong stage, an
-# empty corpus, a wrong message, an accepted reject and an empty reject list
-# each fail.
+# moved position, a missing golden, a failing stage 1, the wrong stage, a
+# directory entry passed as anything but its sorted files, an empty corpus, a
+# wrong message, an accepted reject and an empty reject list each fail.
 #
 # Environment: COMPILER and GOO_RUNTIME (goo_script_probe).
 
@@ -48,12 +53,17 @@ stage_config() {
             PROBE="goo0-lexer-probe"
             CORPUS="tests/goo0/token_corpus.txt"; GOLDENS="tests/goo0/tokens"; EXT="tokens"
             REJECTS="tests/goo0/lex_reject"; TAG="goo0-lex-reject"
-            MIN_FILES=13; MIN_REJECTS=15; ORACLE="go/scanner" ;;
+            MIN_FILES=14; MIN_REJECTS=15; ORACLE="go/scanner" ;;
         ast)
             PROBE="goo0-parser-probe"
             CORPUS="tests/goo0/ast_corpus.txt"; GOLDENS="tests/goo0/ast"; EXT="ast"
             REJECTS="tests/goo0/parse_reject"; TAG="goo0-parse-reject"
-            MIN_FILES=17; MIN_REJECTS=13; ORACLE="go/parser" ;;
+            MIN_FILES=18; MIN_REJECTS=13; ORACLE="go/parser" ;;
+        types)
+            PROBE="goo0-checker-probe"
+            CORPUS="tests/goo0/types_corpus.txt"; GOLDENS="tests/goo0/types"; EXT="types"
+            REJECTS="tests/goo0/type_reject"; TAG="goo0-type-reject"
+            MIN_FILES=8; MIN_REJECTS=17; ORACLE="go/types" ;;
         *) return 1 ;;
     esac
 }
@@ -64,15 +74,32 @@ golden_of() { printf '%s/%s.%s' "$1" "$(printf '%s' "$3" | sed 's#/#__#g')" "$2"
 # corpus_files CORPUS: the listed paths, without comments or blank lines.
 corpus_files() { grep -v -e '^#' -e '^[[:space:]]*$' "$1"; }
 
+# files_of ENTRY: a corpus entry's files: itself, or a directory's *.goo
+# files, sorted the C way so the order is the same on every machine.
+files_of() {
+    if [ -d "$1" ]; then
+        (export LC_ALL=C; printf '%s\n' "$1"/*.goo | sort)
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+# listed CORPUS FILE: FILE is listed, itself or through its directory.
+listed() {
+    corpus_files "$1" | grep -qxF "$2" || corpus_files "$1" | grep -qxF "$(dirname "$2")"
+}
+
 # check_streams BIN STAGE CORPUS GOLDENS EXT MIN: `BIN STAGE FILE` of each
 # listed file equals its golden, and at least MIN files are compared.
 check_streams() {
     local bin="$1" stage="$2" corpus="$3" goldens="$4" ext="$5" min="$6" n=0 f g
     while IFS= read -r f; do
         g="$(golden_of "$goldens" "$ext" "$f")"
-        [ -f "$f" ] || { echo "    listed file $f does not exist"; return 1; }
+        [ -e "$f" ] || { echo "    listed file $f does not exist"; return 1; }
         [ -f "$g" ] || { echo "    $f has no golden $g"; return 1; }
-        if ! "$bin" "$stage" "$f" > "$W/out" 2> "$W/err"; then
+        local args=()
+        while IFS= read -r a; do args+=("$a"); done < <(files_of "$f")
+        if ! "$bin" "$stage" "${args[@]}" > "$W/out" 2> "$W/err"; then
             cat "$W/err"; echo "    stage 1 refused $f"; return 1
         fi
         if ! cmp -s "$W/out" "$g"; then
@@ -166,6 +193,24 @@ EOF
     if streams ast; then echo "$SELF: FAIL (a node one column off passed)"; exit 1; fi
     echo "    ok: a tree with one node a column off fails"
 
+    # A directory entry: stage 1 must be given its files, sorted. This fake
+    # prints its arguments, so the golden holds the call the gate must make.
+    printf 'types' > "$T/stage"
+    mkdir -p "$T/pkg"
+    printf 'package main\n' > "$T/pkg/b.goo"
+    printf 'package main\n' > "$T/pkg/a.goo"
+    printf '%s\n' "$T/pkg" > "$T/corpus_dir.txt"
+    printf '#!/usr/bin/env bash\necho "$@"\n' > "$T/echo"
+    chmod +x "$T/echo"
+    printf 'types %s %s\n' "$T/pkg/a.goo" "$T/pkg/b.goo" > "$(golden_of "$T/gold" types "$T/pkg")"
+    check_streams "$T/echo" types "$T/corpus_dir.txt" "$T/gold" types 1 > /dev/null \
+        || { echo "$SELF: FAIL (directory control already red -- the harness is broken)"; exit 1; }
+    echo "    ok: control: a directory entry is passed as its sorted files"
+    printf 'types %s %s\n' "$T/pkg/b.goo" "$T/pkg/a.goo" > "$(golden_of "$T/gold" types "$T/pkg")"
+    if check_streams "$T/echo" types "$T/corpus_dir.txt" "$T/gold" types 1 > /dev/null; then
+        echo "$SELF: FAIL (a directory's files in another order passed)"; exit 1; fi
+    echo "    ok: a directory entry's files in another order fail"
+
     printf 'tokens' > "$T/stage"
     printf '// goo0-lex-reject: raw strings are not in Goo-0\npackage main\n' > "$T/rej/raw.goo"
     rejects() { check_rejects "$T/fake" tokens "$T/${1:-rej}" goo0-lex-reject 1 > /dev/null; }
@@ -201,7 +246,7 @@ echo "    ok: $out"
 
 echo "  2. the corpus is complete"
 for f in stage1/*.goo; do
-    corpus_files "$CORPUS" | grep -qxF "$f" || fail "$f is not listed in $CORPUS"
+    listed "$CORPUS" "$f" || fail "$f is not listed in $CORPUS"
 done
 for g in "$GOLDENS"/*."$EXT"; do
     [ -f "$g" ] || fail "no goldens in $GOLDENS"
@@ -214,7 +259,10 @@ done
 echo "    ok: every stage1/*.goo is listed, and every golden has a listed source"
 
 echo "  3. the $STAGE dumps, against $ORACLE's goldens"
-"$COMPILER" -o "$W/stage1" stage1 > "$W/build.log" 2>&1 \
+# ADR 0008: stage 1 runs once and never frees, so it is built with the ARC
+# release plan off. A wrong dump is then the stage's own error, and never a
+# release that ARC got wrong (a defect the ARC gates own).
+GOO_ARC_RELEASE=0 "$COMPILER" -o "$W/stage1" stage1 > "$W/build.log" 2>&1 \
     || { cat "$W/build.log"; fail "the C compiler did not build stage1/"; }
 check_streams "$W/stage1" "$STAGE" "$CORPUS" "$GOLDENS" "$EXT" "$MIN_FILES" || fail "a $STAGE dump"
 

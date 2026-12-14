@@ -1,0 +1,2137 @@
+// The Goo-0 stage-1 compiler's type checker, written in Goo-0 (ADR 0008).
+//
+// It decides what Go's go/types decides for the same package, and
+// tools/goo0_types.go is that reference: scripts/goo0_stage1_probe.sh
+// requires `stage1 types FILE...` and the reference to print the same facts,
+// line for line. A fact is a declared name and its type (def), a name and the
+// object it resolves to (use), or an expression's mode, type and constant
+// value (expr). The rules for untyped constants are go/types', and the
+// functions below name the go/types function each one follows:
+//
+//   - an untyped operand takes the type it is assigned, converted or compared
+//     to (convertUntyped), and that type is written back into the expression
+//     it came from (updateExprType);
+//   - a constant expression is converted at its root only, so its operands
+//     keep their untyped types;
+//   - an untyped value nothing converts (a condition's comparison) stays
+//     untyped, and `:=` gives a value its default type (assignment).
+//
+// Facts are recorded as the checker meets them and sorted at the end into
+// go/types' order: by position, and at one position the shorter node first,
+// which for nested nodes is the one later in a pre-order walk.
+package main
+
+// Type kinds.
+const (
+	tyInvalid = iota
+	tyInt
+	tyByte
+	tyRune
+	tyBool
+	tyString
+	tyUntypedInt
+	tyUntypedRune
+	tyUntypedBool
+	tyUntypedString
+	tyUntypedNil
+	tyError
+	tySlice
+	tyPointer
+	tyNamed
+	tyStruct
+	tyFunc
+	tyTuple
+	tyOpaque // a type of package os, known only by its spelling
+)
+
+type Type struct {
+	kind     int
+	elem     *Type  // slice and pointer
+	name     string // named and opaque types
+	under    *Type  // named: its struct type
+	fields   *Field // struct fields, function parameters, tuple members
+	results  *Field // function results
+	variadic bool   // the last parameter is ...elem
+}
+
+type Field struct {
+	name  string
+	typ   *Type
+	where string // FILE:LINE:COL of a struct field's name
+	next  *Field
+}
+
+// Object kinds, spelled as tools/goo0_types.go spells them.
+const (
+	obVar = iota
+	obConst
+	obType
+	obFunc
+	obBuiltin
+	obPackage
+	obNil
+	obField
+)
+
+type Const struct {
+	kind int // tyUntypedInt (also for runes), tyUntypedBool, tyUntypedString
+	i    int
+	b    bool
+	s    string
+}
+
+type Object struct {
+	kind  int
+	name  string
+	typ   *Type
+	val   *Const
+	where string // FILE:LINE:COL, or universe, or os
+	next  *Object
+	// A package-level constant is resolved when first used: its spec, its
+	// index in the spec's names, the spec whose type and values it uses (an
+	// implicitly repeated spec uses an earlier one's), iota, and the file
+	// scope it is resolved in.
+	spec     *Node
+	index    int
+	valSpec  *Node
+	iota     int
+	scope    *Scope
+	resolved bool
+	// A local variable or an import is an error when nothing uses it.
+	used bool
+	decl *Node
+}
+
+type Scope struct {
+	first  *Object
+	parent *Scope
+}
+
+// Operand modes, spelled as tools/goo0_types.go spells them.
+const (
+	mdInvalid = iota
+	mdType
+	mdBuiltin
+	mdVoid
+	mdConst
+	mdNil
+	mdVar
+	mdValue
+	mdPackage
+)
+
+type Operand struct {
+	mode int
+	typ  *Type
+	val  *Const
+	node *Node
+	obj  *Object // the object of a builtin or a package name
+}
+
+// Fact kinds.
+const (
+	fDef = iota
+	fUse
+	fExpr
+)
+
+type Fact struct {
+	kind  int
+	file  int
+	line  int
+	col   int
+	pre   int
+	seq   int
+	name  string // def, use: the name; expr: go/ast's kind
+	obj   *Object
+	mode  int
+	typ   *Type
+	val   *Const
+	noVal bool // inside a const declaration (see tools/goo0_types.go)
+	// An untyped expression whose type a later conversion may still write
+	// back (go/types keeps it in its untyped map).
+	pending bool
+}
+
+type Checker struct {
+	paths   []string
+	locals  []*Object // the variables of the function being checked
+	imports []*Object
+	univ    *Scope
+	pkg     *Scope
+	facts   []*Fact
+	seq     int
+	record  bool // false while re-checking a repeated const spec's values
+	inConst bool
+	iota    int
+	results *Field // the function being checked
+	err     string
+	errFile int
+	errLine int
+	errCol  int
+
+	tInvalid  *Type
+	tInt      *Type
+	tByte     *Type
+	tRune     *Type
+	tBool     *Type
+	tString   *Type
+	tUInt     *Type
+	tURune    *Type
+	tUBool    *Type
+	tUString  *Type
+	tUNil     *Type
+	tError    *Type
+	tVoid     *Type
+	osFile    *Type
+	osMode    *Type
+	osWrite   *Type
+	pre       int
+}
+
+func newType(kind int) *Type {
+	return &Type{kind: kind, elem: nil, name: "", under: nil, fields: nil, results: nil, variadic: false}
+}
+
+func newField(name string, t *Type, where string) *Field {
+	return &Field{name: name, typ: t, where: where, next: nil}
+}
+
+// fieldsAppend appends f to the list that starts at head, and returns the head.
+func fieldsAppend(head *Field, f *Field) *Field {
+	if head == nil {
+		return f
+	}
+	last := head
+	for last.next != nil {
+		last = last.next
+	}
+	last.next = f
+	return head
+}
+
+func sliceOf(elem *Type) *Type {
+	t := newType(tySlice)
+	t.elem = elem
+	return t
+}
+
+func pointerTo(elem *Type) *Type {
+	t := newType(tyPointer)
+	t.elem = elem
+	return t
+}
+
+func funcType(params *Field, results *Field) *Type {
+	t := newType(tyFunc)
+	t.fields = params
+	t.results = results
+	return t
+}
+
+func newObject(kind int, name string, t *Type, where string) *Object {
+	return &Object{kind: kind, name: name, typ: t, val: nil, where: where, next: nil, spec: nil, index: 0, valSpec: nil, iota: 0, scope: nil, resolved: true, used: false, decl: nil}
+}
+
+func newScope(parent *Scope) *Scope {
+	return &Scope{first: nil, parent: parent}
+}
+
+// declareChecked declares obj, refusing a second declaration of its name in
+// one scope, as go/types does.
+func declareChecked(c *Checker, sc *Scope, obj *Object, n *Node) {
+	if lookupIn(sc, obj.name) != nil {
+		errorAtNode(c, n, obj.name+" redeclared in this block")
+	}
+	declare(sc, obj)
+}
+
+func declare(sc *Scope, obj *Object) {
+	obj.next = sc.first
+	sc.first = obj
+}
+
+func lookupIn(sc *Scope, name string) *Object {
+	for o := sc.first; o != nil; o = o.next {
+		if o.name == name {
+			return o
+		}
+	}
+	return nil
+}
+
+func lookup(sc *Scope, name string) *Object {
+	for s := sc; s != nil; s = s.parent {
+		o := lookupIn(s, name)
+		if o != nil {
+			return o
+		}
+	}
+	return nil
+}
+
+func intConst(i int) *Const {
+	return &Const{kind: tyUntypedInt, i: i, b: false, s: ""}
+}
+
+func boolConst(b bool) *Const {
+	return &Const{kind: tyUntypedBool, i: 0, b: b, s: ""}
+}
+
+func stringConst(s string) *Const {
+	return &Const{kind: tyUntypedString, i: 0, b: false, s: s}
+}
+
+func newChecker(paths []string) *Checker {
+	c := &Checker{paths: paths, locals: nil, imports: nil, univ: newScope(nil), pkg: nil, facts: nil, seq: 0, record: true, inConst: false, iota: -1, results: nil, err: "", errFile: 0, errLine: 0, errCol: 0, tInvalid: newType(tyInvalid), tInt: newType(tyInt), tByte: newType(tyByte), tRune: newType(tyRune), tBool: newType(tyBool), tString: newType(tyString), tUInt: newType(tyUntypedInt), tURune: newType(tyUntypedRune), tUBool: newType(tyUntypedBool), tUString: newType(tyUntypedString), tUNil: newType(tyUntypedNil), tError: newType(tyError), tVoid: newType(tyTuple), osFile: newType(tyOpaque), osMode: newType(tyOpaque), osWrite: nil, pre: 0}
+	c.pkg = newScope(c.univ)
+	c.osFile.name = "os.File"
+	c.osMode.name = "os.FileMode"
+	u := c.univ
+	declare(u, newObject(obType, "int", c.tInt, "universe"))
+	declare(u, newObject(obType, "byte", c.tByte, "universe"))
+	declare(u, newObject(obType, "rune", c.tRune, "universe"))
+	declare(u, newObject(obType, "bool", c.tBool, "universe"))
+	declare(u, newObject(obType, "string", c.tString, "universe"))
+	declare(u, newObject(obType, "error", c.tError, "universe"))
+	t := newObject(obConst, "true", c.tUBool, "universe")
+	t.val = boolConst(true)
+	declare(u, t)
+	f := newObject(obConst, "false", c.tUBool, "universe")
+	f.val = boolConst(false)
+	declare(u, f)
+	declare(u, newObject(obConst, "iota", c.tUInt, "universe"))
+	declare(u, newObject(obNil, "nil", c.tUNil, "universe"))
+	declare(u, newObject(obBuiltin, "len", nil, "universe"))
+	declare(u, newObject(obBuiltin, "append", nil, "universe"))
+	declare(u, newObject(obBuiltin, "make", nil, "universe"))
+	// (*os.File).Write
+	c.osWrite = funcType(newField("b", sliceOf(c.tByte), ""), fieldsAppend(newField("n", c.tInt, ""), newField("err", c.tError, "")))
+	return c
+}
+
+// osMember is the object of os.NAME, or nil.
+func osMember(c *Checker, name string) *Object {
+	switch name {
+	case "Args":
+		return newObject(obVar, name, sliceOf(c.tString), "os")
+	case "Stdout", "Stderr":
+		return newObject(obVar, name, pointerTo(c.osFile), "os")
+	case "Exit":
+		return newObject(obFunc, name, funcType(newField("code", c.tInt, ""), nil), "os")
+	case "ReadFile":
+		return newObject(obFunc, name, funcType(newField("name", c.tString, ""), fieldsAppend(newField("", sliceOf(c.tByte), ""), newField("", c.tError, ""))), "os")
+	case "WriteFile":
+		ps := fieldsAppend(newField("name", c.tString, ""), fieldsAppend(newField("data", sliceOf(c.tByte), ""), newField("perm", c.osMode, "")))
+		return newObject(obFunc, name, funcType(ps, newField("", c.tError, "")), "os")
+	}
+	return nil
+}
+
+func posOf(c *Checker, n *Node) string {
+	var b []byte
+	b = appendStr(b, c.paths[n.file])
+	b = append(b, ':')
+	b = appendInt(b, n.line)
+	b = append(b, ':')
+	b = appendInt(b, n.col)
+	return string(b)
+}
+
+func errorAtNode(c *Checker, n *Node, msg string) {
+	if c.err == "" {
+		c.err = msg
+		c.errFile = n.file
+		c.errLine = n.line
+		c.errCol = n.col
+	}
+}
+
+func addFact(c *Checker, kind int, n *Node) *Fact {
+	f := &Fact{kind: kind, file: n.file, line: n.line, col: n.col, pre: n.pre, seq: c.seq, name: "", obj: nil, mode: 0, typ: nil, val: nil, noVal: c.inConst, pending: false}
+	c.seq++
+	c.facts = append(c.facts, f)
+	return f
+}
+
+func recordDef(c *Checker, n *Node, obj *Object) {
+	if !c.record {
+		return
+	}
+	f := addFact(c, fDef, n)
+	f.name = n.attr
+	f.obj = obj
+}
+
+func recordUse(c *Checker, n *Node, obj *Object) {
+	if !c.record {
+		return
+	}
+	f := addFact(c, fUse, n)
+	f.name = n.attr
+	f.obj = obj
+}
+
+func recordExpr(c *Checker, n *Node, op *Operand) {
+	if !c.record || op.mode == mdInvalid || op.mode == mdPackage {
+		return
+	}
+	f := addFact(c, fExpr, n)
+	f.name = n.kind
+	f.mode = op.mode
+	f.typ = op.typ
+	f.val = op.val
+	f.pending = isUntyped(op.typ)
+	n.fact = f
+}
+
+func isUntyped(t *Type) bool {
+	return t != nil && t.kind >= tyUntypedInt && t.kind <= tyUntypedNil
+}
+
+func isNumeric(t *Type) bool {
+	return t.kind == tyInt || t.kind == tyByte || t.kind == tyRune || t.kind == tyUntypedInt || t.kind == tyUntypedRune || t.kind == tyOpaque
+}
+
+// isConstType says whether a value of t can be a constant: a basic type.
+func isConstType(t *Type) bool {
+	return t != nil && t.kind >= tyInt && t.kind <= tyUntypedString
+}
+
+func defaultType(c *Checker, t *Type) *Type {
+	switch t.kind {
+	case tyUntypedInt:
+		return c.tInt
+	case tyUntypedRune:
+		return c.tRune
+	case tyUntypedBool:
+		return c.tBool
+	case tyUntypedString:
+		return c.tString
+	}
+	return t
+}
+
+// identical follows go/types' Identical for the types Goo-0 has.
+func identical(a *Type, b *Type) bool {
+	if a == b {
+		return true
+	}
+	if a.kind != b.kind {
+		return false
+	}
+	switch a.kind {
+	case tySlice, tyPointer:
+		return identical(a.elem, b.elem)
+	case tyNamed, tyOpaque:
+		return a.name == b.name
+	}
+	return a.kind < tySlice
+}
+
+func underOf(t *Type) *Type {
+	if t.kind == tyNamed && t.under != nil {
+		return t.under
+	}
+	return t
+}
+
+// updateExprType follows go/types': it writes a type an untyped operand has
+// been given back into the expression that produced it.
+func updateExprType(c *Checker, n *Node, t *Type, final bool) {
+	f := n.fact
+	if f == nil || !f.pending {
+		return
+	}
+	switch n.kind {
+	case "ParenExpr":
+		updateExprType(c, n.first, t, final)
+	case "UnaryExpr":
+		// A constant's operands are never materialized.
+		if f.val == nil {
+			updateExprType(c, n.first, t, final)
+		}
+	case "BinaryExpr":
+		if f.val == nil {
+			if isComparison(n.attr) {
+				// Its operands were given their final types by the comparison.
+			} else if n.attr == "<<" || n.attr == ">>" {
+				updateExprType(c, n.first, t, final)
+			} else {
+				updateExprType(c, n.first, t, final)
+				updateExprType(c, n.first.next, t, final)
+			}
+		}
+	}
+	if !final && isUntyped(t) {
+		f.typ = t
+		return
+	}
+	f.pending = false
+	f.typ = t
+}
+
+func isComparison(op string) bool {
+	return op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">="
+}
+
+// maxUntyped is the larger of two untyped numeric kinds (rune over int), as
+// go/types' maxType; nil when they do not mix.
+func maxUntyped(a *Type, b *Type) *Type {
+	if a.kind == b.kind {
+		return a
+	}
+	if (a.kind == tyUntypedInt || a.kind == tyUntypedRune) && (b.kind == tyUntypedInt || b.kind == tyUntypedRune) {
+		if a.kind == tyUntypedRune {
+			return a
+		}
+		return b
+	}
+	return nil
+}
+
+// convertUntyped follows go/types': an untyped operand takes target's type,
+// or the larger untyped kind when target is untyped too. Untyped nil stays
+// untyped, as go/types keeps it.
+func convertUntyped(c *Checker, x *Operand, target *Type) {
+	if !isUntyped(x.typ) || target == nil || target.kind == tyInvalid {
+		return
+	}
+	if isUntyped(target) {
+		m := maxUntyped(x.typ, target)
+		if m != nil {
+			updateExprType(c, x.node, m, false)
+			x.typ = m
+		}
+		return
+	}
+	if !untypedFits(x.typ, underOf(target)) {
+		errorAtNode(c, x.node, "cannot use "+typeString(x.typ)+" value as "+typeString(target)+" value")
+		x.mode = mdInvalid
+		return
+	}
+	if x.typ.kind == tyUntypedNil {
+		return
+	}
+	if x.mode == mdConst && x.val.kind == tyUntypedInt && !representable(target, x.val.i) {
+		constResult(c, x.node, target, x.val.i)
+		x.mode = mdInvalid
+		return
+	}
+	updateExprType(c, x.node, target, true)
+	x.typ = target
+}
+
+// assignment follows go/types': a value assigned to target is converted to
+// it, and with no target (:=, a switch tag) an untyped value takes its
+// default type.
+func assignment(c *Checker, x *Operand, target *Type) {
+	if x.mode == mdInvalid {
+		return
+	}
+	if target == nil {
+		if isUntyped(x.typ) {
+			if x.typ.kind == tyUntypedNil {
+				errorAtNode(c, x.node, "use of untyped nil in assignment")
+				return
+			}
+			t := defaultType(c, x.typ)
+			updateExprType(c, x.node, t, true)
+			x.typ = t
+		}
+		return
+	}
+	convertUntyped(c, x, target)
+	if !assignable(x.typ, target) {
+		errorAtNode(c, x.node, "cannot use "+typeString(x.typ)+" value as "+typeString(target)+" value")
+	}
+}
+
+// untypedFits says whether an untyped kind can become a value of t: a string
+// a string, a boolean a bool, a number any integer type, nil a slice, a
+// pointer or an error.
+func untypedFits(u *Type, t *Type) bool {
+	switch u.kind {
+	case tyUntypedString:
+		return t.kind == tyString
+	case tyUntypedBool:
+		return t.kind == tyBool
+	case tyUntypedNil:
+		return t.kind == tySlice || t.kind == tyPointer || t.kind == tyError
+	}
+	return isNumeric(t)
+}
+
+func assignable(v *Type, t *Type) bool {
+	if identical(v, t) {
+		return true
+	}
+	if v.kind == tyUntypedNil {
+		return t.kind == tySlice || t.kind == tyPointer || t.kind == tyError
+	}
+	return false
+}
+
+// ---- package-level declarations ----
+
+// check checks the package whose files are given, in order.
+func check(c *Checker, files []*Node) {
+	for i := 0; i < len(files); i++ {
+		number(c, files[i], i)
+	}
+	scopes := make([]*Scope, len(files))
+	// Collect every package-level object before resolving any, so a name
+	// may be used before its declaration.
+	for i := 0; i < len(files); i++ {
+		scopes[i] = newScope(c.pkg)
+		for d := files[i].first; d != nil; d = d.next {
+			collect(c, d, scopes[i])
+		}
+	}
+	for i := 0; i < len(files); i++ {
+		for d := files[i].first; d != nil; d = d.next {
+			if d.kind == "GenDecl" && d.attr == "type" {
+				for s := d.first; s != nil; s = s.next {
+					obj := lookupIn(c.pkg, s.first.attr)
+					obj.typ.under = resolveType(c, s.first.next, scopes[i])
+				}
+			}
+		}
+	}
+	for o := c.pkg.first; o != nil; o = o.next {
+		if o.kind == obConst {
+			resolveConst(c, o)
+		}
+	}
+	for i := 0; i < len(files); i++ {
+		for d := files[i].first; d != nil; d = d.next {
+			if d.kind == "FuncDecl" {
+				obj := lookupIn(c.pkg, d.first.attr)
+				obj.typ = signature(c, d, scopes[i], nil)
+			}
+		}
+	}
+	for i := 0; i < len(files); i++ {
+		for d := files[i].first; d != nil; d = d.next {
+			if d.kind == "FuncDecl" {
+				body := newScope(scopes[i])
+				sig := signature(c, d, scopes[i], body)
+				c.results = sig.results
+				c.locals = nil
+				// The parameters and the body's top level share one scope,
+				// as in go/types' funcBody.
+				blk := d.first.next.next.next
+				if blk.kind == "BlockStmt" {
+					stmtList(c, blk, body)
+					if sig.results != nil && !terminates(blk) {
+						errorAtNode(c, d.first, "missing return")
+					}
+				}
+				for j := 0; j < len(c.locals); j++ {
+					if !c.locals[j].used {
+						errorAtNode(c, c.locals[j].decl, "declared and not used: "+c.locals[j].name)
+					}
+				}
+			}
+		}
+	}
+	for i := 0; i < len(c.imports); i++ {
+		if !c.imports[i].used {
+			errorAtNode(c, c.imports[i].decl, "\"os\" imported and not used")
+		}
+	}
+}
+
+// terminates follows go/types' isTerminating for Goo-0's statements: a
+// return; a block, if-else or switch with a default whose every branch ends
+// in one; and a for with no condition and no break out of it.
+func terminates(s *Node) bool {
+	switch s.kind {
+	case "ReturnStmt":
+		return true
+	case "BlockStmt":
+		return s.last != nil && terminates(s.last)
+	case "IfStmt":
+		body := s.first.next.next
+		els := body.next
+		return els.kind != "-" && terminates(body) && terminates(els)
+	case "ForStmt":
+		cond := s.first.next
+		return cond.kind == "-" && !hasBreak(s.last)
+	case "SwitchStmt":
+		hasDefault := false
+		for cl := s.last.first; cl != nil; cl = cl.next {
+			if cl.attr == "default" {
+				hasDefault = true
+			}
+			var last *Node
+			for k := cl.first; k != nil; k = k.next {
+				if k.role == "stmt" {
+					last = k
+				}
+			}
+			if last == nil || !terminates(last) || hasBreakIn(cl) {
+				return false
+			}
+		}
+		return hasDefault
+	}
+	return false
+}
+
+// hasBreak says whether a break in n leaves the statement n belongs to: a
+// break inside a nested for or switch leaves that one instead.
+func hasBreak(n *Node) bool {
+	if n.kind == "BranchStmt" && n.attr == "break" {
+		return true
+	}
+	if n.kind == "ForStmt" || n.kind == "SwitchStmt" {
+		return false
+	}
+	return hasBreakIn(n)
+}
+
+func hasBreakIn(n *Node) bool {
+	for k := n.first; k != nil; k = k.next {
+		if hasBreak(k) {
+			return true
+		}
+	}
+	return false
+}
+
+// number gives each node its file and its pre-order place.
+func number(c *Checker, n *Node, file int) {
+	n.file = file
+	n.pre = c.pre
+	c.pre++
+	for k := n.first; k != nil; k = k.next {
+		number(c, k, file)
+	}
+}
+
+func collect(c *Checker, d *Node, file *Scope) {
+	if d.kind == "FuncDecl" {
+		name := d.first
+		obj := newObject(obFunc, name.attr, nil, posOf(c, name))
+		declareChecked(c, c.pkg, obj, name)
+		recordDef(c, name, obj)
+		return
+	}
+	if d.kind != "GenDecl" {
+		return
+	}
+	switch d.attr {
+	case "import":
+		for s := d.first; s != nil; s = s.next {
+			if s.attr != "\"os\"" {
+				errorAtNode(c, s, "only package os may be imported in Goo-0")
+			}
+			imp := newObject(obPackage, "os", nil, posOf(c, s))
+			imp.decl = s
+			c.imports = append(c.imports, imp)
+			declareChecked(c, file, imp, s)
+		}
+	case "type":
+		for s := d.first; s != nil; s = s.next {
+			name := s.first
+			t := newType(tyNamed)
+			t.name = name.attr
+			obj := newObject(obType, name.attr, t, posOf(c, name))
+			declareChecked(c, c.pkg, obj, name)
+			recordDef(c, name, obj)
+		}
+	case "const":
+		var valSpec *Node
+		i := 0
+		for s := d.first; s != nil; s = s.next {
+			if hasValues(s) {
+				valSpec = s
+			}
+			idx := 0
+			for k := s.first; k != nil && k.role == "name"; k = k.next {
+				obj := newObject(obConst, k.attr, nil, posOf(c, k))
+				obj.spec = s
+				obj.index = idx
+				obj.valSpec = valSpec
+				obj.iota = i
+				obj.scope = file
+				obj.resolved = false
+				declareChecked(c, c.pkg, obj, k)
+				idx++
+			}
+			i++
+		}
+	case "var":
+		errorAtNode(c, d, "package-level variables are not in Goo-0")
+	}
+}
+
+func hasValues(spec *Node) bool {
+	for k := spec.first; k != nil; k = k.next {
+		if k.role == "value" {
+			return true
+		}
+	}
+	return false
+}
+
+// specType and specValue find a ValueSpec's type child and its i-th value.
+func specType(spec *Node) *Node {
+	for k := spec.first; k != nil; k = k.next {
+		if k.role == "type" {
+			return k
+		}
+	}
+	return nil
+}
+
+func specValue(spec *Node, i int) *Node {
+	j := 0
+	for k := spec.first; k != nil; k = k.next {
+		if k.role == "value" {
+			if j == i {
+				return k
+			}
+			j++
+		}
+	}
+	return nil
+}
+
+func specName(spec *Node, i int) *Node {
+	j := 0
+	for k := spec.first; k != nil && k.role == "name"; k = k.next {
+		if j == i {
+			return k
+		}
+		j++
+	}
+	return nil
+}
+
+// resolveConst follows go/types' constDecl: the value is the spec's own
+// expression, or the one an implicitly repeated spec repeats, checked with
+// this spec's iota. A repeated expression records no facts again.
+func resolveConst(c *Checker, obj *Object) {
+	if obj.resolved {
+		return
+	}
+	obj.resolved = true
+	if obj.valSpec == nil {
+		errorAtNode(c, specName(obj.spec, obj.index), "missing init expr for const declaration")
+		obj.typ = c.tInvalid
+		return
+	}
+	saveRecord := c.record
+	saveIota := c.iota
+	saveConst := c.inConst
+	c.record = obj.valSpec == obj.spec
+	c.iota = obj.iota
+	c.inConst = true
+	var typ *Type
+	tn := specType(obj.valSpec)
+	if tn != nil && tn.kind != "-" {
+		typ = resolveType(c, tn, obj.scope)
+	}
+	vn := specValue(obj.valSpec, obj.index)
+	if vn == nil {
+		errorAtNode(c, specName(obj.spec, obj.index), "missing init expr for const declaration")
+		obj.typ = c.tInvalid
+	} else {
+		x := expr(c, vn, obj.scope, nil)
+		if x.mode != mdConst {
+			errorAtNode(c, vn, "value is not constant")
+		}
+		if typ != nil {
+			assignment(c, x, typ)
+		}
+		obj.typ = x.typ
+		obj.val = x.val
+	}
+	// The def is recorded once, here, whatever context asked for the value.
+	c.record = true
+	recordDef(c, specName(obj.spec, obj.index), obj)
+	c.record = saveRecord
+	c.iota = saveIota
+	c.inConst = saveConst
+}
+
+// signature builds a function's type. With a scope to declare into, it also
+// declares the parameters and named results and records their defs, which
+// happens once, when the body is checked.
+func signature(c *Checker, d *Node, file *Scope, into *Scope) *Type {
+	params := d.first.next
+	results := params.next
+	saveRecord := c.record
+	c.record = into != nil
+	var ps *Field
+	for f := params.first; f != nil; f = f.next {
+		ps = fieldsOf(c, f, file, into, ps)
+	}
+	var rs *Field
+	if results.kind == "FieldList" {
+		for f := results.first; f != nil; f = f.next {
+			rs = fieldsOf(c, f, file, into, rs)
+		}
+	}
+	c.record = saveRecord
+	return funcType(ps, rs)
+}
+
+// fieldsOf appends one Field node's members to list: a member per name, or
+// one unnamed member.
+func fieldsOf(c *Checker, f *Node, file *Scope, into *Scope, list *Field) *Field {
+	var tn *Node
+	for k := f.first; k != nil; k = k.next {
+		if k.role == "type" {
+			tn = k
+		}
+	}
+	t := resolveType(c, tn, file)
+	named := false
+	for k := f.first; k != nil; k = k.next {
+		if k.role == "name" {
+			named = true
+			list = fieldsAppend(list, newField(k.attr, t, posOf(c, k)))
+			if into != nil {
+				obj := newObject(obVar, k.attr, t, posOf(c, k))
+				// A parameter need not be used.
+				obj.used = true
+				declareChecked(c, into, obj, k)
+				recordDef(c, k, obj)
+			}
+		}
+	}
+	if !named {
+		list = fieldsAppend(list, newField("", t, ""))
+	}
+	return list
+}
+
+// resolveType checks a type expression and records its facts.
+func resolveType(c *Checker, n *Node, sc *Scope) *Type {
+	var t *Type
+	switch n.kind {
+	case "Ident":
+		obj := lookup(sc, n.attr)
+		if obj == nil {
+			errorAtNode(c, n, "undefined: "+n.attr)
+			return c.tInvalid
+		}
+		if obj.kind != obType {
+			errorAtNode(c, n, n.attr+" is not a type")
+			return c.tInvalid
+		}
+		recordUse(c, n, obj)
+		t = obj.typ
+	case "ArrayType":
+		t = sliceOf(resolveType(c, n.first, sc))
+	case "StarExpr":
+		t = pointerTo(resolveType(c, n.first, sc))
+	case "StructType":
+		t = newType(tyStruct)
+		fl := n.first
+		for f := fl.first; f != nil; f = f.next {
+			var tn *Node
+			for k := f.first; k != nil; k = k.next {
+				if k.role == "type" {
+					tn = k
+				}
+			}
+			ft := resolveType(c, tn, sc)
+			for k := f.first; k != nil; k = k.next {
+				if k.role == "name" {
+					fld := newField(k.attr, ft, posOf(c, k))
+					t.fields = fieldsAppend(t.fields, fld)
+					recordDef(c, k, newObject(obField, k.attr, ft, posOf(c, k)))
+				}
+			}
+		}
+	default:
+		errorAtNode(c, n, "not a type")
+		return c.tInvalid
+	}
+	op := &Operand{mode: mdType, typ: t, val: nil, node: n, obj: nil}
+	recordExpr(c, n, op)
+	return t
+}
+
+// ---- statements ----
+
+func stmtList(c *Checker, block *Node, sc *Scope) {
+	for s := block.first; s != nil; s = s.next {
+		stmt(c, s, sc)
+	}
+}
+
+func stmt(c *Checker, s *Node, sc *Scope) {
+	switch s.kind {
+	case "ExprStmt":
+		expr(c, s.first, sc, nil)
+	case "AssignStmt":
+		assignStmt(c, s, sc)
+	case "IncDecStmt":
+		x := expr(c, s.first, sc, nil)
+		if x.mode != mdVar || !isNumeric(x.typ) {
+			errorAtNode(c, s.first, "cannot "+s.attr+" this operand")
+		}
+	case "DeclStmt":
+		declStmt(c, s.first, sc)
+	case "ReturnStmt":
+		returnStmt(c, s, sc)
+	case "BlockStmt":
+		stmtList(c, s, newScope(sc))
+	case "IfStmt":
+		ifStmt(c, s, newScope(sc))
+	case "ForStmt":
+		inner := newScope(sc)
+		init := s.first
+		cond := init.next
+		post := cond.next
+		body := post.next
+		if init.kind != "-" {
+			stmt(c, init, inner)
+		}
+		if cond.kind != "-" {
+			condition(c, cond, inner)
+		}
+		if post.kind != "-" {
+			stmt(c, post, inner)
+		}
+		stmtList(c, body, newScope(inner))
+	case "SwitchStmt":
+		switchStmt(c, s, newScope(sc))
+	}
+}
+
+// condition checks an if or for condition: it must be boolean, and nothing
+// converts it, so a comparison stays untyped bool.
+func condition(c *Checker, n *Node, sc *Scope) {
+	x := expr(c, n, sc, nil)
+	if x.mode != mdInvalid && x.typ.kind != tyBool && x.typ.kind != tyUntypedBool {
+		errorAtNode(c, n, "non-boolean condition")
+	}
+}
+
+func ifStmt(c *Checker, s *Node, sc *Scope) {
+	init := s.first
+	cond := init.next
+	body := cond.next
+	els := body.next
+	if init.kind != "-" {
+		stmt(c, init, sc)
+	}
+	condition(c, cond, sc)
+	stmtList(c, body, newScope(sc))
+	if els.kind == "IfStmt" {
+		ifStmt(c, els, newScope(sc))
+	} else if els.kind == "BlockStmt" {
+		stmtList(c, els, newScope(sc))
+	}
+}
+
+// switchStmt follows go/types': the tag takes its default type, and each
+// case value is converted to the tag's type; with no tag, to bool.
+func switchStmt(c *Checker, s *Node, sc *Scope) {
+	init := s.first
+	tagN := init.next
+	body := tagN.next
+	if init.kind != "-" {
+		stmt(c, init, sc)
+	}
+	tagType := c.tBool
+	if tagN.kind != "-" {
+		x := expr(c, tagN, sc, nil)
+		assignment(c, x, nil)
+		tagType = x.typ
+	}
+	for cl := body.first; cl != nil; cl = cl.next {
+		inner := newScope(sc)
+		for k := cl.first; k != nil; k = k.next {
+			if k.role == "value" {
+				v := expr(c, k, sc, nil)
+				convertUntyped(c, v, tagType)
+				if v.mode != mdConst {
+					updateExprType(c, v.node, defaultType(c, v.typ), true)
+				}
+			} else {
+				stmt(c, k, inner)
+			}
+		}
+	}
+}
+
+func returnStmt(c *Checker, s *Node, sc *Scope) {
+	r := c.results
+	for k := s.first; k != nil; k = k.next {
+		x := expr(c, k, sc, nil)
+		if r == nil {
+			errorAtNode(c, k, "too many return values")
+			return
+		}
+		assignment(c, x, r.typ)
+		r = r.next
+	}
+	if r != nil && s.first != nil {
+		errorAtNode(c, s, "not enough return values")
+	}
+}
+
+func declStmt(c *Checker, d *Node, sc *Scope) {
+	if d.attr != "var" {
+		errorAtNode(c, d, "only var declarations are allowed in a Goo-0 function")
+		return
+	}
+	for spec := d.first; spec != nil; spec = spec.next {
+		var t *Type
+		tn := specType(spec)
+		if tn != nil && tn.kind != "-" {
+			t = resolveType(c, tn, sc)
+		}
+		var vals []*Operand
+		for k := spec.first; k != nil; k = k.next {
+			if k.role == "value" {
+				x := expr(c, k, sc, nil)
+				assignment(c, x, t)
+				vals = append(vals, x)
+			}
+		}
+		i := 0
+		for k := spec.first; k != nil && k.role == "name"; k = k.next {
+			vt := t
+			if vt == nil && i < len(vals) {
+				vt = vals[i].typ
+			}
+			if vt == nil {
+				vt = c.tInvalid
+			}
+			obj := newObject(obVar, k.attr, vt, posOf(c, k))
+			obj.decl = k
+			c.locals = append(c.locals, obj)
+			recordDef(c, k, obj)
+			i++
+			// Declared after the values are checked, as in go/types.
+			declareChecked(c, sc, obj, k)
+		}
+	}
+}
+
+// assignStmt handles =, :=, += and -=, with go/types' rules for each.
+func assignStmt(c *Checker, s *Node, sc *Scope) {
+	var lhs []*Node
+	var rhs []*Node
+	for k := s.first; k != nil; k = k.next {
+		if k.role == "lhs" {
+			lhs = append(lhs, k)
+		} else {
+			rhs = append(rhs, k)
+		}
+	}
+	if s.attr == "+=" || s.attr == "-=" {
+		x := expr(c, lhs[0], sc, nil)
+		y := expr(c, rhs[0], sc, nil)
+		binaryOperands(c, x, y)
+		return
+	}
+	// The values' types, one per lhs: a multi-value call gives a tuple.
+	var types []*Type
+	var ops []*Operand
+	if len(rhs) == 1 && len(lhs) > 1 {
+		x := expr(c, rhs[0], sc, nil)
+		if x.typ != nil && x.typ.kind == tyTuple {
+			for f := x.typ.fields; f != nil; f = f.next {
+				types = append(types, f.typ)
+			}
+		}
+		if len(types) != len(lhs) {
+			errorAtNode(c, rhs[0], "assignment mismatch")
+			return
+		}
+	} else {
+		if len(rhs) != len(lhs) {
+			errorAtNode(c, s, "assignment mismatch")
+			return
+		}
+		for i := 0; i < len(rhs); i++ {
+			ops = append(ops, expr(c, rhs[i], sc, nil))
+		}
+	}
+	if s.attr == "=" {
+		for i := 0; i < len(lhs); i++ {
+			// Assigning to a variable is not a use of it (go/types' lhsVar).
+			var v *Object
+			if lhs[i].kind == "Ident" {
+				v = lookup(sc, lhs[i].attr)
+			}
+			wasUsed := v != nil && v.used
+			x := expr(c, lhs[i], sc, nil)
+			if v != nil {
+				v.used = wasUsed
+			}
+			if x.mode != mdVar {
+				errorAtNode(c, lhs[i], "cannot assign to this operand")
+			}
+			if len(ops) > 0 {
+				assignment(c, ops[i], x.typ)
+			}
+		}
+		return
+	}
+	// := declares each name not yet declared in this scope; the others are
+	// assigned (and only used, as go/types records them).
+	var news []*Object
+	anyNew := false
+	for i := 0; i < len(lhs); i++ {
+		id := lhs[i]
+		if id.kind != "Ident" {
+			errorAtNode(c, id, "non-name on left side of :=")
+			return
+		}
+		old := lookupIn(sc, id.attr)
+		if old != nil {
+			recordUse(c, id, old)
+			if len(ops) > 0 {
+				assignment(c, ops[i], old.typ)
+			}
+			news = append(news, nil)
+			continue
+		}
+		anyNew = true
+		var t *Type
+		if len(ops) > 0 {
+			assignment(c, ops[i], nil)
+			t = ops[i].typ
+		} else {
+			t = types[i]
+		}
+		obj := newObject(obVar, id.attr, t, posOf(c, id))
+		obj.decl = id
+		c.locals = append(c.locals, obj)
+		recordDef(c, id, obj)
+		news = append(news, obj)
+	}
+	if !anyNew {
+		errorAtNode(c, s, "no new variables on left side of :=")
+	}
+	for i := 0; i < len(news); i++ {
+		if news[i] != nil {
+			declare(sc, news[i])
+		}
+	}
+}
+
+// ---- expressions ----
+
+func operand(mode int, t *Type, n *Node) *Operand {
+	return &Operand{mode: mode, typ: t, val: nil, node: n, obj: nil}
+}
+
+func invalid(c *Checker, n *Node) *Operand {
+	return operand(mdInvalid, c.tInvalid, n)
+}
+
+// expr checks an expression and records its facts. elided is the type of an
+// element whose composite type is left out ([]T{{...}}).
+func expr(c *Checker, n *Node, sc *Scope, elided *Type) *Operand {
+	x := exprInner(c, n, sc, elided)
+	// A builtin's name is recorded by its call, with the call's signature,
+	// and a type expression by resolveType.
+	if x.mode != mdBuiltin && n.fact == nil {
+		recordExpr(c, n, x)
+	}
+	return x
+}
+
+func exprInner(c *Checker, n *Node, sc *Scope, elided *Type) *Operand {
+	switch n.kind {
+	case "Ident":
+		return ident(c, n, sc)
+	case "BasicLit":
+		return basicLit(c, n)
+	case "ParenExpr":
+		in := expr(c, n.first, sc, elided)
+		x := operand(in.mode, in.typ, n)
+		x.val = in.val
+		return x
+	case "SelectorExpr":
+		return selector(c, n, sc)
+	case "IndexExpr":
+		return indexExpr(c, n, sc)
+	case "SliceExpr":
+		return sliceExpr(c, n, sc)
+	case "CallExpr":
+		return call(c, n, sc)
+	case "CompositeLit":
+		return compositeLit(c, n, sc, elided)
+	case "UnaryExpr":
+		return unary(c, n, sc)
+	case "BinaryExpr":
+		return binary(c, n, sc)
+	case "ArrayType", "StarExpr", "StructType":
+		// A type in an expression's place: make([]T, n), []byte(s).
+		return operand(mdType, resolveType(c, n, sc), n)
+	}
+	errorAtNode(c, n, n.kind+" is not in Goo-0")
+	return invalid(c, n)
+}
+
+func ident(c *Checker, n *Node, sc *Scope) *Operand {
+	obj := lookup(sc, n.attr)
+	if obj == nil {
+		errorAtNode(c, n, "undefined: "+n.attr)
+		return invalid(c, n)
+	}
+	recordUse(c, n, obj)
+	obj.used = true
+	switch obj.kind {
+	case obVar:
+		return operand(mdVar, obj.typ, n)
+	case obConst:
+		if obj.name == "iota" && obj.where == "universe" {
+			if c.iota < 0 {
+				errorAtNode(c, n, "cannot use iota outside constant declaration")
+				return invalid(c, n)
+			}
+			x := operand(mdConst, c.tUInt, n)
+			x.val = intConst(c.iota)
+			return x
+		}
+		resolveConst(c, obj)
+		x := operand(mdConst, obj.typ, n)
+		x.val = obj.val
+		return x
+	case obType:
+		return operand(mdType, obj.typ, n)
+	case obFunc:
+		return operand(mdValue, obj.typ, n)
+	case obBuiltin:
+		x := operand(mdBuiltin, nil, n)
+		x.obj = obj
+		return x
+	case obNil:
+		return operand(mdNil, c.tUNil, n)
+	case obPackage:
+		x := operand(mdPackage, nil, n)
+		x.obj = obj
+		return x
+	}
+	return invalid(c, n)
+}
+
+func basicLit(c *Checker, n *Node) *Operand {
+	// The attribute is go/ast's "KIND SOURCE".
+	sp := 0
+	for sp < len(n.attr) && n.attr[sp] != ' ' {
+		sp++
+	}
+	kind := n.attr[:sp]
+	src := n.attr[sp+1:]
+	switch kind {
+	case "INT":
+		v := 0
+		for i := 0; i < len(src); i++ {
+			v = v*10 + int(src[i]-'0')
+		}
+		x := operand(mdConst, c.tUInt, n)
+		x.val = intConst(v)
+		return x
+	case "CHAR":
+		s := unquote(src)
+		x := operand(mdConst, c.tURune, n)
+		x.val = intConst(int(s[0]))
+		return x
+	}
+	x := operand(mdConst, c.tUString, n)
+	x.val = stringConst(unquote(src))
+	return x
+}
+
+// unquote decodes a quoted literal with Goo-0's escapes (the lexer has
+// refused every other).
+func unquote(src string) string {
+	var b []byte
+	for i := 1; i < len(src)-1; i++ {
+		ch := src[i]
+		if ch == '\\' {
+			i++
+			ch = src[i]
+			if ch == 'n' {
+				ch = '\n'
+			} else if ch == 't' {
+				ch = '\t'
+			}
+		}
+		b = append(b, ch)
+	}
+	return string(b)
+}
+
+func selector(c *Checker, n *Node, sc *Scope) *Operand {
+	xn := n.first
+	sel := xn.next
+	if xn.kind == "Ident" {
+		obj := lookup(sc, xn.attr)
+		if obj != nil && obj.kind == obPackage {
+			recordUse(c, xn, obj)
+			obj.used = true
+			m := osMember(c, sel.attr)
+			if m == nil {
+				errorAtNode(c, sel, "undefined: os."+sel.attr)
+				return invalid(c, n)
+			}
+			recordUse(c, sel, m)
+			if m.kind == obVar {
+				return operand(mdVar, m.typ, n)
+			}
+			return operand(mdValue, m.typ, n)
+		}
+	}
+	x := expr(c, xn, sc, nil)
+	if x.mode == mdInvalid {
+		return invalid(c, n)
+	}
+	t := x.typ
+	mode := mdValue
+	if x.mode == mdVar {
+		mode = mdVar
+	}
+	if t.kind == tyPointer {
+		t = t.elem
+		mode = mdVar
+	}
+	if t.kind == tyOpaque && t.name == "os.File" && sel.attr == "Write" {
+		recordUse(c, sel, newObject(obFunc, "Write", c.osWrite, "os"))
+		return operand(mdValue, c.osWrite, n)
+	}
+	st := underOf(t)
+	if st.kind != tyStruct {
+		errorAtNode(c, sel, typeString(x.typ)+" has no field "+sel.attr)
+		return invalid(c, n)
+	}
+	for f := st.fields; f != nil; f = f.next {
+		if f.name == sel.attr {
+			recordUse(c, sel, newObject(obField, f.name, f.typ, f.where))
+			return operand(mode, f.typ, n)
+		}
+	}
+	errorAtNode(c, sel, typeString(x.typ)+" has no field "+sel.attr)
+	return invalid(c, n)
+}
+
+// index checks an index or a slice bound: an untyped constant becomes int,
+// as go/types' index gives it.
+func index(c *Checker, n *Node, sc *Scope) {
+	x := expr(c, n, sc, nil)
+	convertUntyped(c, x, c.tInt)
+	if x.mode != mdInvalid && x.typ.kind != tyInt && x.typ.kind != tyByte {
+		errorAtNode(c, n, "index must be an integer")
+	}
+}
+
+func indexExpr(c *Checker, n *Node, sc *Scope) *Operand {
+	x := expr(c, n.first, sc, nil)
+	index(c, n.first.next, sc)
+	if x.mode == mdInvalid {
+		return invalid(c, n)
+	}
+	switch x.typ.kind {
+	case tySlice:
+		return operand(mdVar, x.typ.elem, n)
+	case tyString, tyUntypedString:
+		return operand(mdValue, c.tByte, n)
+	}
+	errorAtNode(c, n, "cannot index "+typeString(x.typ))
+	return invalid(c, n)
+}
+
+func sliceExpr(c *Checker, n *Node, sc *Scope) *Operand {
+	x := expr(c, n.first, sc, nil)
+	low := n.first.next
+	high := low.next
+	if low.kind != "-" {
+		index(c, low, sc)
+	}
+	if high.kind != "-" {
+		index(c, high, sc)
+	}
+	if x.mode == mdInvalid {
+		return invalid(c, n)
+	}
+	switch x.typ.kind {
+	case tySlice:
+		return operand(mdValue, x.typ, n)
+	case tyString, tyUntypedString:
+		return operand(mdValue, c.tString, n)
+	}
+	errorAtNode(c, n, "cannot slice "+typeString(x.typ))
+	return invalid(c, n)
+}
+
+func call(c *Checker, n *Node, sc *Scope) *Operand {
+	fun := n.first
+	f := expr(c, fun, sc, nil)
+	if f.mode == mdInvalid {
+		return invalid(c, n)
+	}
+	if f.mode == mdType {
+		return conversion(c, n, f.typ, sc)
+	}
+	if f.mode == mdBuiltin {
+		return builtin(c, n, f.obj.name, sc)
+	}
+	if f.typ.kind != tyFunc {
+		errorAtNode(c, fun, "cannot call a non-function")
+		return invalid(c, n)
+	}
+	p := f.typ.fields
+	for a := fun.next; a != nil; a = a.next {
+		x := expr(c, a, sc, nil)
+		if p == nil {
+			errorAtNode(c, a, "too many arguments in call")
+			return invalid(c, n)
+		}
+		assignment(c, x, p.typ)
+		p = p.next
+	}
+	if p != nil {
+		errorAtNode(c, n, "not enough arguments in call")
+	}
+	r := f.typ.results
+	if r == nil {
+		return operand(mdVoid, c.tVoid, n)
+	}
+	if r.next == nil {
+		return operand(mdValue, r.typ, n)
+	}
+	t := newType(tyTuple)
+	t.fields = r
+	return operand(mdValue, t, n)
+}
+
+// conversion follows go/types': a constant converted to a basic type stays
+// a constant of that type; otherwise the argument takes T when T can hold a
+// constant and its default type when not, and the result is a value.
+func conversion(c *Checker, n *Node, t *Type, sc *Scope) *Operand {
+	a := n.first.next
+	if a == nil || a.next != nil {
+		errorAtNode(c, n, "a conversion takes one argument")
+		return invalid(c, n)
+	}
+	x := expr(c, a, sc, nil)
+	if x.mode == mdInvalid {
+		return invalid(c, n)
+	}
+	if x.mode == mdConst && isConstType(t) && t.kind != tyString {
+		if !representable(t, x.val.i) {
+			return constResult(c, a, t, x.val.i)
+		}
+		updateExprType(c, x.node, t, true)
+		r := operand(mdConst, t, n)
+		r.val = x.val
+		return r
+	}
+	if isUntyped(x.typ) {
+		final := defaultType(c, x.typ)
+		if isConstType(t) && x.mode == mdConst {
+			final = t
+		}
+		updateExprType(c, x.node, final, true)
+		x.typ = final
+	}
+	return operand(mdValue, t, n)
+}
+
+// builtin checks len, append and make. go/types records each call's own
+// signature on the builtin's name.
+func builtin(c *Checker, n *Node, name string, sc *Scope) *Operand {
+	fun := n.first
+	var sig *Type
+	var r *Operand
+	switch name {
+	case "len":
+		a := fun.next
+		x := expr(c, a, sc, nil)
+		r = operand(mdValue, c.tInt, n)
+		sig = funcType(newField("", x.typ, ""), newField("", c.tInt, ""))
+		if x.mode == mdConst {
+			// go/types records no signature for a call that folds to a
+			// constant, so the name keeps the invalid type it began with.
+			r.mode = mdConst
+			r.val = intConst(len(x.val.s))
+			sig = c.tInvalid
+		}
+	case "append":
+		s := expr(c, fun.next, sc, nil)
+		if s.mode == mdInvalid || s.typ.kind != tySlice {
+			errorAtNode(c, fun.next, "append needs a slice")
+			return invalid(c, n)
+		}
+		for a := fun.next.next; a != nil; a = a.next {
+			assignment(c, expr(c, a, sc, nil), s.typ.elem)
+		}
+		sig = funcType(fieldsAppend(newField("", s.typ, ""), newField("", sliceOf(s.typ.elem), "")), newField("", s.typ, ""))
+		sig.variadic = true
+		r = operand(mdValue, s.typ, n)
+	case "make":
+		t := expr(c, fun.next, sc, nil)
+		if t.mode != mdType {
+			errorAtNode(c, fun.next, "make needs a type")
+			return invalid(c, n)
+		}
+		ps := newField("", t.typ, "")
+		for a := fun.next.next; a != nil; a = a.next {
+			index(c, a, sc)
+			ps = fieldsAppend(ps, newField("", c.tInt, ""))
+		}
+		sig = funcType(ps, newField("", t.typ, ""))
+		r = operand(mdValue, t.typ, n)
+	}
+	recordExpr(c, fun, operand(mdBuiltin, sig, fun))
+	return r
+}
+
+func compositeLit(c *Checker, n *Node, sc *Scope, elided *Type) *Operand {
+	tn := n.first
+	var t *Type
+	if tn.kind == "-" {
+		if elided == nil {
+			errorAtNode(c, n, "invalid composite literal type")
+			return invalid(c, n)
+		}
+		t = elided
+	} else {
+		t = resolveType(c, tn, sc)
+	}
+	u := underOf(t)
+	if u.kind == tySlice {
+		for e := tn.next; e != nil; e = e.next {
+			assignment(c, expr(c, e, sc, u.elem), u.elem)
+		}
+		return operand(mdValue, t, n)
+	}
+	if u.kind != tyStruct {
+		errorAtNode(c, n, "invalid composite literal type "+typeString(t))
+		return invalid(c, n)
+	}
+	f := u.fields
+	for e := tn.next; e != nil; e = e.next {
+		if e.kind == "KeyValueExpr" {
+			key := e.first
+			fld := u.fields
+			for fld != nil && fld.name != key.attr {
+				fld = fld.next
+			}
+			if fld == nil {
+				errorAtNode(c, key, "unknown field "+key.attr+" in struct literal")
+				return invalid(c, n)
+			}
+			recordUse(c, key, newObject(obField, fld.name, fld.typ, fld.where))
+			assignment(c, expr(c, key.next, sc, fld.typ), fld.typ)
+		} else {
+			if f == nil {
+				errorAtNode(c, e, "too many values in struct literal")
+				return invalid(c, n)
+			}
+			assignment(c, expr(c, e, sc, f.typ), f.typ)
+			f = f.next
+		}
+	}
+	return operand(mdValue, t, n)
+}
+
+func unary(c *Checker, n *Node, sc *Scope) *Operand {
+	x := expr(c, n.first, sc, nil)
+	if x.mode == mdInvalid {
+		return invalid(c, n)
+	}
+	switch n.attr {
+	case "&":
+		if n.first.kind != "CompositeLit" {
+			errorAtNode(c, n, "&x is not in Goo-0; only &S{...}")
+			return invalid(c, n)
+		}
+		return operand(mdValue, pointerTo(x.typ), n)
+	case "!":
+		if x.typ.kind != tyBool && x.typ.kind != tyUntypedBool {
+			errorAtNode(c, n, "operator ! not defined on this operand")
+			return invalid(c, n)
+		}
+		r := operand(x.mode, x.typ, n)
+		if x.mode == mdConst {
+			r.val = boolConst(!x.val.b)
+		} else {
+			r.mode = mdValue
+		}
+		return r
+	}
+	if !isNumeric(x.typ) {
+		errorAtNode(c, n, "operator "+n.attr+" not defined on this operand")
+		return invalid(c, n)
+	}
+	if x.mode == mdConst {
+		v := x.val.i
+		if n.attr == "-" {
+			v = -v
+		} else if n.attr == "^" {
+			v = -v - 1
+		}
+		return constResult(c, n, x.typ, v)
+	}
+	return operand(mdValue, x.typ, n)
+}
+
+// representable follows go/types': a typed constant must fit its type. An
+// int is 64 bits, as Goo-0's int is, so only byte and rune can overflow here.
+func representable(t *Type, v int) bool {
+	if t.kind == tyByte {
+		return v >= 0 && v <= 255
+	}
+	if t.kind == tyRune {
+		return v >= -2147483648 && v <= 2147483647
+	}
+	return true
+}
+
+// constResult gives the operand at n the constant v of type t, or reports
+// the overflow go/types reports.
+func constResult(c *Checker, n *Node, t *Type, v int) *Operand {
+	if !representable(t, v) {
+		var b []byte
+		b = appendStr(b, "constant ")
+		b = appendInt(b, v)
+		b = appendStr(b, " overflows ")
+		b = appendType(b, t)
+		errorAtNode(c, n, string(b))
+		return invalid(c, n)
+	}
+	r := operand(mdConst, t, n)
+	r.val = intConst(v)
+	return r
+}
+
+// binaryOperands follows go/types' matchTypes: an untyped operand takes the
+// other's type.
+func binaryOperands(c *Checker, x *Operand, y *Operand) {
+	if isUntyped(x.typ) || isUntyped(y.typ) {
+		convertUntyped(c, x, y.typ)
+		convertUntyped(c, y, x.typ)
+	}
+}
+
+func binary(c *Checker, n *Node, sc *Scope) *Operand {
+	x := expr(c, n.first, sc, nil)
+	y := expr(c, n.first.next, sc, nil)
+	if x.mode == mdInvalid || y.mode == mdInvalid {
+		return invalid(c, n)
+	}
+	op := n.attr
+	if op == "<<" || op == ">>" {
+		return shift(c, n, x, y)
+	}
+	binaryOperands(c, x, y)
+	if isComparison(op) {
+		r := operand(mdValue, c.tUBool, n)
+		if x.mode == mdConst && y.mode == mdConst {
+			r.mode = mdConst
+			r.val = boolConst(compare(op, x.val, y.val))
+		} else {
+			// The operands are materialized now, in their final types.
+			updateExprType(c, x.node, defaultType(c, x.typ), true)
+			updateExprType(c, y.node, defaultType(c, y.typ), true)
+		}
+		return r
+	}
+	if !identical(x.typ, y.typ) {
+		errorAtNode(c, n, "mismatched types "+typeString(x.typ)+" and "+typeString(y.typ))
+		return invalid(c, n)
+	}
+	if x.mode == mdConst && y.mode == mdConst {
+		v := fold(op, x.val, y.val)
+		if v.kind == tyUntypedInt {
+			if (op == "/" || op == "%") && y.val.i == 0 {
+				errorAtNode(c, n.first.next, "invalid operation: division by zero")
+				return invalid(c, n)
+			}
+			return constResult(c, n, x.typ, v.i)
+		}
+		r := operand(mdConst, x.typ, n)
+		r.val = v
+		return r
+	}
+	return operand(mdValue, x.typ, n)
+}
+
+// shift follows go/types' shift for the shifts Goo-0 programs write: the
+// result has the left operand's type, and an untyped constant count is
+// given type uint... which Goo-0 has no name for, so a count must be typed or
+// a constant.
+func shift(c *Checker, n *Node, x *Operand, y *Operand) *Operand {
+	if y.mode != mdConst {
+		convertUntyped(c, y, c.tInt)
+	}
+	if x.mode == mdConst && y.mode == mdConst {
+		v := x.val.i
+		if n.attr == "<<" {
+			for i := 0; i < y.val.i; i++ {
+				v = v * 2
+			}
+		} else {
+			for i := 0; i < y.val.i; i++ {
+				v = v / 2
+			}
+		}
+		return constResult(c, n, x.typ, v)
+	}
+	return operand(mdValue, x.typ, n)
+}
+
+func compare(op string, a *Const, b *Const) bool {
+	if a.kind == tyUntypedString {
+		if op == "==" {
+			return a.s == b.s
+		}
+		if op == "!=" {
+			return a.s != b.s
+		}
+		return false
+	}
+	if a.kind == tyUntypedBool {
+		if op == "==" {
+			return a.b == b.b
+		}
+		return a.b != b.b
+	}
+	switch op {
+	case "==":
+		return a.i == b.i
+	case "!=":
+		return a.i != b.i
+	case "<":
+		return a.i < b.i
+	case "<=":
+		return a.i <= b.i
+	case ">":
+		return a.i > b.i
+	}
+	return a.i >= b.i
+}
+
+func fold(op string, a *Const, b *Const) *Const {
+	if a.kind == tyUntypedString {
+		return stringConst(a.s + b.s)
+	}
+	if a.kind == tyUntypedBool {
+		if op == "&&" {
+			return boolConst(a.b && b.b)
+		}
+		return boolConst(a.b || b.b)
+	}
+	v := 0
+	switch op {
+	case "+":
+		v = a.i + b.i
+	case "-":
+		v = a.i - b.i
+	case "*":
+		v = a.i * b.i
+	case "/":
+		if b.i != 0 {
+			v = a.i / b.i
+		}
+	case "%":
+		if b.i != 0 {
+			v = a.i % b.i
+		}
+	case "&":
+		v = a.i & b.i
+	case "|":
+		v = a.i | b.i
+	case "^":
+		v = a.i ^ b.i
+	}
+	return intConst(v)
+}
+
+// ---- the dump ----
+
+func typeString(t *Type) string {
+	var b []byte
+	return string(appendType(b, t))
+}
+
+func appendType(b []byte, t *Type) []byte {
+	if t == nil {
+		return appendStr(b, "invalid type")
+	}
+	switch t.kind {
+	case tyInvalid:
+		return appendStr(b, "invalid type")
+	case tyInt:
+		return appendStr(b, "int")
+	case tyByte:
+		return appendStr(b, "byte")
+	case tyRune:
+		return appendStr(b, "rune")
+	case tyBool:
+		return appendStr(b, "bool")
+	case tyString:
+		return appendStr(b, "string")
+	case tyUntypedInt:
+		return appendStr(b, "untyped int")
+	case tyUntypedRune:
+		return appendStr(b, "untyped rune")
+	case tyUntypedBool:
+		return appendStr(b, "untyped bool")
+	case tyUntypedString:
+		return appendStr(b, "untyped string")
+	case tyUntypedNil:
+		return appendStr(b, "untyped nil")
+	case tyError:
+		return appendStr(b, "error")
+	case tySlice:
+		return appendType(appendStr(b, "[]"), t.elem)
+	case tyPointer:
+		return appendType(append(b, '*'), t.elem)
+	case tyNamed, tyOpaque:
+		return appendStr(b, t.name)
+	case tyStruct:
+		b = appendStr(b, "struct{")
+		for f := t.fields; f != nil; f = f.next {
+			if f != t.fields {
+				b = appendStr(b, "; ")
+			}
+			b = appendStr(b, f.name)
+			b = append(b, ' ')
+			b = appendType(b, f.typ)
+		}
+		return append(b, '}')
+	case tyTuple:
+		return appendFields(b, t.fields, false)
+	}
+	// A function.
+	b = appendStr(b, "func")
+	b = appendFields(b, t.fields, t.variadic)
+	r := t.results
+	if r == nil {
+		return b
+	}
+	b = append(b, ' ')
+	if r.next == nil && r.name == "" {
+		return appendType(b, r.typ)
+	}
+	return appendFields(b, r, false)
+}
+
+// appendFields writes (a int, b string), or (int, string) when unnamed; with
+// variadic the last member is written ...T, T its slice's element.
+func appendFields(b []byte, f *Field, variadic bool) []byte {
+	b = append(b, '(')
+	first := true
+	for f != nil {
+		if !first {
+			b = appendStr(b, ", ")
+		}
+		first = false
+		if f.name != "" {
+			b = appendStr(b, f.name)
+			b = append(b, ' ')
+		}
+		if variadic && f.next == nil {
+			b = appendStr(b, "...")
+			b = appendType(b, f.typ.elem)
+		} else {
+			b = appendType(b, f.typ)
+		}
+		f = f.next
+	}
+	return append(b, ')')
+}
+
+// appendConst writes a constant as go/constant's ExactString does.
+func appendConst(b []byte, v *Const) []byte {
+	if v.kind == tyUntypedBool {
+		if v.b {
+			return appendStr(b, "true")
+		}
+		return appendStr(b, "false")
+	}
+	if v.kind == tyUntypedString {
+		return appendQuoted(b, v.s)
+	}
+	return appendInt(b, v.i)
+}
+
+// appendQuoted writes s as strconv.Quote does for the bytes a Goo-0 string
+// can hold: printable ASCII as itself, the C escapes, other control bytes as
+// \xHH, and bytes from 128 up unchanged.
+func appendQuoted(b []byte, s string) []byte {
+	b = append(b, '"')
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		switch ch {
+		case '"':
+			b = appendStr(b, "\\\"")
+		case '\\':
+			b = appendStr(b, "\\\\")
+		case '\n':
+			b = appendStr(b, "\\n")
+		case '\t':
+			b = appendStr(b, "\\t")
+		case 13:
+			b = appendStr(b, "\\r")
+		default:
+			if ch < 32 || ch == 127 {
+				hex := "0123456789abcdef"
+				b = appendStr(b, "\\x")
+				b = append(b, hex[ch/16])
+				b = append(b, hex[ch%16])
+			} else {
+				b = append(b, ch)
+			}
+		}
+	}
+	return append(b, '"')
+}
+
+func objKind(k int) string {
+	switch k {
+	case obVar:
+		return "var"
+	case obConst:
+		return "const"
+	case obType:
+		return "type"
+	case obFunc:
+		return "func"
+	case obBuiltin:
+		return "builtin"
+	case obPackage:
+		return "package"
+	case obNil:
+		return "nil"
+	}
+	return "field"
+}
+
+func modeName(m int) string {
+	switch m {
+	case mdType:
+		return "type"
+	case mdBuiltin:
+		return "builtin"
+	case mdVoid:
+		return "void"
+	case mdConst:
+		return "const"
+	case mdNil:
+		return "nil"
+	case mdVar:
+		return "var"
+	}
+	return "value"
+}
+
+func appendFact(b []byte, c *Checker, f *Fact) []byte {
+	b = appendStr(b, c.paths[f.file])
+	b = append(b, ':')
+	b = appendInt(b, f.line)
+	b = append(b, ':')
+	b = appendInt(b, f.col)
+	switch f.kind {
+	case fDef:
+		b = appendStr(b, " def ")
+		b = appendStr(b, f.name)
+		b = append(b, ' ')
+		b = appendStr(b, objKind(f.obj.kind))
+		b = append(b, ' ')
+		b = appendType(b, f.obj.typ)
+		if f.obj.kind == obConst && f.obj.val != nil {
+			b = appendStr(b, " = ")
+			b = appendConst(b, f.obj.val)
+		}
+	case fUse:
+		b = appendStr(b, " use ")
+		b = appendStr(b, f.name)
+		b = appendStr(b, " -> ")
+		b = appendStr(b, objKind(f.obj.kind))
+		b = append(b, ' ')
+		b = appendStr(b, f.obj.where)
+	default:
+		b = appendStr(b, " expr ")
+		b = appendStr(b, f.name)
+		b = append(b, ' ')
+		b = appendStr(b, modeName(f.mode))
+		b = append(b, ' ')
+		b = appendType(b, f.typ)
+		if f.val != nil && !f.noVal {
+			b = appendStr(b, " = ")
+			b = appendConst(b, f.val)
+		}
+	}
+	return append(b, '\n')
+}
+
+// before orders two facts as tools/goo0_types.go does.
+func before(a *Fact, b *Fact) bool {
+	if a.file != b.file {
+		return a.file < b.file
+	}
+	if a.line != b.line {
+		return a.line < b.line
+	}
+	if a.col != b.col {
+		return a.col < b.col
+	}
+	if a.pre != b.pre {
+		return a.pre > b.pre
+	}
+	return a.seq < b.seq
+}
+
+// sortFacts is a merge sort, so it is stable and O(n log n).
+func sortFacts(fs []*Fact) []*Fact {
+	if len(fs) < 2 {
+		return fs
+	}
+	mid := len(fs) / 2
+	var left []*Fact
+	var right []*Fact
+	for i := 0; i < mid; i++ {
+		left = append(left, fs[i])
+	}
+	for i := mid; i < len(fs); i++ {
+		right = append(right, fs[i])
+	}
+	left = sortFacts(left)
+	right = sortFacts(right)
+	var out []*Fact
+	i := 0
+	j := 0
+	for i < len(left) && j < len(right) {
+		if before(right[j], left[i]) {
+			out = append(out, right[j])
+			j++
+		} else {
+			out = append(out, left[i])
+			i++
+		}
+	}
+	for i < len(left) {
+		out = append(out, left[i])
+		i++
+	}
+	for j < len(right) {
+		out = append(out, right[j])
+		j++
+	}
+	return out
+}
+
+func appendFacts(b []byte, c *Checker) []byte {
+	fs := sortFacts(c.facts)
+	for i := 0; i < len(fs); i++ {
+		b = appendFact(b, c, fs[i])
+	}
+	return b
+}

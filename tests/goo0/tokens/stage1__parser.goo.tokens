@@ -32,2140 +32,2125 @@
 31:8	*	
 31:9	IDENT	Node
 31:13	;	\n
-32:1	}	
-32:2	;	\n
-34:1	type	type
-34:6	IDENT	Parser
-34:13	struct	struct
-34:20	{	
-35:2	IDENT	lx
-35:6	*	
-35:7	IDENT	Lexer
-35:12	;	\n
-36:2	IDENT	tok
-36:6	IDENT	Token
-36:11	;	\n
-39:2	IDENT	exprLev
-39:10	IDENT	int
-39:13	;	\n
-40:2	IDENT	err
-40:10	IDENT	string
-40:47	;	\n
-41:2	IDENT	errLine
-41:10	IDENT	int
-41:13	;	\n
-42:2	IDENT	errCol
-42:10	IDENT	int
-42:13	;	\n
-43:1	}	
-43:2	;	\n
-45:1	func	func
-45:6	IDENT	newParser
-45:15	(	
-45:16	IDENT	src
-45:20	[	
-45:21	]	
-45:22	IDENT	byte
-45:26	)	
-45:28	*	
-45:29	IDENT	Parser
-45:36	{	
-46:2	IDENT	p
-46:4	:=	
-46:7	&	
-46:8	IDENT	Parser
-46:14	{	
-46:15	IDENT	lx
-46:17	:	
-46:19	IDENT	newLexer
-46:27	(	
-46:28	IDENT	src
-46:31	)	
-46:32	,	
-46:34	IDENT	tok
-46:37	:	
-46:39	IDENT	Token
-46:44	{	
-46:45	IDENT	kind
-46:49	:	
-46:51	IDENT	tokEOF
-46:57	,	
-46:59	IDENT	lit
-46:62	:	
-46:64	STRING	""
-46:66	,	
-46:68	IDENT	line
-46:72	:	
-46:74	INT	0
-46:75	,	
-46:77	IDENT	col
-46:80	:	
-46:82	INT	0
-46:83	}	
-46:84	,	
-46:86	IDENT	exprLev
-46:93	:	
-46:95	INT	0
-46:96	,	
-46:98	IDENT	err
-46:101	:	
-46:103	STRING	""
-46:105	,	
-46:107	IDENT	errLine
-46:114	:	
-46:116	INT	0
-46:117	,	
-46:119	IDENT	errCol
-46:125	:	
-46:127	INT	0
-46:128	}	
-46:129	;	\n
-47:2	IDENT	advance
-47:9	(	
-47:10	IDENT	p
-47:11	)	
-47:12	;	\n
-48:2	return	return
-48:9	IDENT	p
-48:10	;	\n
-49:1	}	
-49:2	;	\n
-51:1	func	func
-51:6	IDENT	newNode
-51:13	(	
-51:14	IDENT	kind
-51:19	IDENT	string
-51:25	,	
-51:27	IDENT	t
-51:29	IDENT	Token
-51:34	,	
-51:36	IDENT	attr
-51:41	IDENT	string
-51:47	)	
-51:49	*	
-51:50	IDENT	Node
-51:55	{	
-52:2	return	return
-52:9	&	
-52:10	IDENT	Node
-52:14	{	
-52:15	IDENT	role
-52:19	:	
-52:21	STRING	""
-52:23	,	
-52:25	IDENT	kind
-52:29	:	
-52:31	IDENT	kind
-52:35	,	
-52:37	IDENT	line
-52:41	:	
-52:43	IDENT	t
-52:44	.	
-52:45	IDENT	line
-52:49	,	
-52:51	IDENT	col
-52:54	:	
-52:56	IDENT	t
-52:57	.	
-52:58	IDENT	col
-52:61	,	
-52:63	IDENT	attr
-52:67	:	
-52:69	IDENT	attr
-52:73	,	
-52:75	IDENT	first
-52:80	:	
-52:82	IDENT	nil
-52:85	,	
-52:87	IDENT	last
-52:91	:	
-52:93	IDENT	nil
-52:96	,	
-52:98	IDENT	next
-52:102	:	
-52:104	IDENT	nil
-52:107	}	
-52:108	;	\n
-53:1	}	
-53:2	;	\n
-57:1	func	func
-57:6	IDENT	at
-57:8	(	
-57:9	IDENT	kind
-57:14	IDENT	string
-57:20	,	
-57:22	IDENT	pos
-57:26	*	
-57:27	IDENT	Node
-57:31	,	
-57:33	IDENT	attr
-57:38	IDENT	string
-57:44	)	
-57:46	*	
-57:47	IDENT	Node
-57:52	{	
-58:2	return	return
-58:9	&	
-58:10	IDENT	Node
-58:14	{	
-58:15	IDENT	role
-58:19	:	
-58:21	STRING	""
-58:23	,	
-58:25	IDENT	kind
-58:29	:	
-58:31	IDENT	kind
-58:35	,	
-58:37	IDENT	line
-58:41	:	
-58:43	IDENT	pos
-58:46	.	
-58:47	IDENT	line
-58:51	,	
-58:53	IDENT	col
-58:56	:	
-58:58	IDENT	pos
-58:61	.	
-58:62	IDENT	col
-58:65	,	
-58:67	IDENT	attr
-58:71	:	
-58:73	IDENT	attr
-58:77	,	
-58:79	IDENT	first
-58:84	:	
-58:86	IDENT	nil
-58:89	,	
-58:91	IDENT	last
-58:95	:	
-58:97	IDENT	nil
-58:100	,	
-58:102	IDENT	next
-58:106	:	
-58:108	IDENT	nil
-58:111	}	
-58:112	;	\n
-59:1	}	
-59:2	;	\n
-61:1	func	func
-61:6	IDENT	absent
-61:12	(	
-61:13	)	
-61:15	*	
-61:16	IDENT	Node
-61:21	{	
-62:2	return	return
-62:9	&	
-62:10	IDENT	Node
-62:14	{	
-62:15	IDENT	role
-62:19	:	
-62:21	STRING	""
-62:23	,	
-62:25	IDENT	kind
-62:29	:	
-62:31	STRING	"-"
-62:34	,	
-62:36	IDENT	line
-62:40	:	
-62:42	INT	0
-62:43	,	
-62:45	IDENT	col
-62:48	:	
-62:50	INT	0
-62:51	,	
-62:53	IDENT	attr
-62:57	:	
-62:59	STRING	""
-62:61	,	
-62:63	IDENT	first
-62:68	:	
-62:70	IDENT	nil
-62:73	,	
-62:75	IDENT	last
-62:79	:	
-62:81	IDENT	nil
-62:84	,	
-62:86	IDENT	next
-62:90	:	
-62:92	IDENT	nil
-62:95	}	
-62:96	;	\n
-63:1	}	
-63:2	;	\n
-65:1	func	func
-65:6	IDENT	addKid
-65:12	(	
-65:13	IDENT	n
-65:15	*	
-65:16	IDENT	Node
-65:20	,	
-65:22	IDENT	role
-65:27	IDENT	string
-65:33	,	
-65:35	IDENT	k
-65:37	*	
-65:38	IDENT	Node
-65:42	)	
-65:44	{	
-66:2	IDENT	k
-66:3	.	
-66:4	IDENT	role
-66:9	=	
-66:11	IDENT	role
-66:15	;	\n
-67:2	IDENT	k
-67:3	.	
-67:4	IDENT	next
-67:9	=	
-67:11	IDENT	nil
-67:14	;	\n
-68:2	if	if
-68:5	IDENT	n
-68:6	.	
-68:7	IDENT	first
-68:13	==	
-68:16	IDENT	nil
-68:20	{	
-69:3	IDENT	n
-69:4	.	
-69:5	IDENT	first
-69:11	=	
-69:13	IDENT	k
-69:14	;	\n
-70:2	}	
-70:4	else	else
-70:9	{	
-71:3	IDENT	n
-71:4	.	
-71:5	IDENT	last
-71:9	.	
-71:10	IDENT	next
-71:15	=	
-71:17	IDENT	k
-71:18	;	\n
-72:2	}	
-72:3	;	\n
-73:2	IDENT	n
-73:3	.	
-73:4	IDENT	last
-73:9	=	
-73:11	IDENT	k
-73:12	;	\n
+34:2	IDENT	file
+34:7	IDENT	int
+34:10	;	\n
+35:2	IDENT	pre
+35:7	IDENT	int
+35:10	;	\n
+36:2	IDENT	fact
+36:7	*	
+36:8	IDENT	Fact
+36:12	;	\n
+37:1	}	
+37:2	;	\n
+39:1	type	type
+39:6	IDENT	Parser
+39:13	struct	struct
+39:20	{	
+40:2	IDENT	lx
+40:6	*	
+40:7	IDENT	Lexer
+40:12	;	\n
+41:2	IDENT	tok
+41:6	IDENT	Token
+41:11	;	\n
+44:2	IDENT	exprLev
+44:10	IDENT	int
+44:13	;	\n
+45:2	IDENT	err
+45:10	IDENT	string
+45:47	;	\n
+46:2	IDENT	errLine
+46:10	IDENT	int
+46:13	;	\n
+47:2	IDENT	errCol
+47:10	IDENT	int
+47:13	;	\n
+48:1	}	
+48:2	;	\n
+50:1	func	func
+50:6	IDENT	newParser
+50:15	(	
+50:16	IDENT	src
+50:20	[	
+50:21	]	
+50:22	IDENT	byte
+50:26	)	
+50:28	*	
+50:29	IDENT	Parser
+50:36	{	
+51:2	IDENT	p
+51:4	:=	
+51:7	&	
+51:8	IDENT	Parser
+51:14	{	
+51:15	IDENT	lx
+51:17	:	
+51:19	IDENT	newLexer
+51:27	(	
+51:28	IDENT	src
+51:31	)	
+51:32	,	
+51:34	IDENT	tok
+51:37	:	
+51:39	IDENT	Token
+51:44	{	
+51:45	IDENT	kind
+51:49	:	
+51:51	IDENT	tokEOF
+51:57	,	
+51:59	IDENT	lit
+51:62	:	
+51:64	STRING	""
+51:66	,	
+51:68	IDENT	line
+51:72	:	
+51:74	INT	0
+51:75	,	
+51:77	IDENT	col
+51:80	:	
+51:82	INT	0
+51:83	}	
+51:84	,	
+51:86	IDENT	exprLev
+51:93	:	
+51:95	INT	0
+51:96	,	
+51:98	IDENT	err
+51:101	:	
+51:103	STRING	""
+51:105	,	
+51:107	IDENT	errLine
+51:114	:	
+51:116	INT	0
+51:117	,	
+51:119	IDENT	errCol
+51:125	:	
+51:127	INT	0
+51:128	}	
+51:129	;	\n
+52:2	IDENT	advance
+52:9	(	
+52:10	IDENT	p
+52:11	)	
+52:12	;	\n
+53:2	return	return
+53:9	IDENT	p
+53:10	;	\n
+54:1	}	
+54:2	;	\n
+56:1	func	func
+56:6	IDENT	newNode
+56:13	(	
+56:14	IDENT	kind
+56:19	IDENT	string
+56:25	,	
+56:27	IDENT	t
+56:29	IDENT	Token
+56:34	,	
+56:36	IDENT	attr
+56:41	IDENT	string
+56:47	)	
+56:49	*	
+56:50	IDENT	Node
+56:55	{	
+57:2	return	return
+57:9	&	
+57:10	IDENT	Node
+57:14	{	
+57:15	IDENT	role
+57:19	:	
+57:21	STRING	""
+57:23	,	
+57:25	IDENT	kind
+57:29	:	
+57:31	IDENT	kind
+57:35	,	
+57:37	IDENT	line
+57:41	:	
+57:43	IDENT	t
+57:44	.	
+57:45	IDENT	line
+57:49	,	
+57:51	IDENT	col
+57:54	:	
+57:56	IDENT	t
+57:57	.	
+57:58	IDENT	col
+57:61	,	
+57:63	IDENT	attr
+57:67	:	
+57:69	IDENT	attr
+57:73	,	
+57:75	IDENT	first
+57:80	:	
+57:82	IDENT	nil
+57:85	,	
+57:87	IDENT	last
+57:91	:	
+57:93	IDENT	nil
+57:96	,	
+57:98	IDENT	next
+57:102	:	
+57:104	IDENT	nil
+57:107	,	
+57:109	IDENT	file
+57:113	:	
+57:115	INT	0
+57:116	,	
+57:118	IDENT	pre
+57:121	:	
+57:123	INT	0
+57:124	,	
+57:126	IDENT	fact
+57:130	:	
+57:132	IDENT	nil
+57:135	}	
+57:136	;	\n
+58:1	}	
+58:2	;	\n
+62:1	func	func
+62:6	IDENT	at
+62:8	(	
+62:9	IDENT	kind
+62:14	IDENT	string
+62:20	,	
+62:22	IDENT	pos
+62:26	*	
+62:27	IDENT	Node
+62:31	,	
+62:33	IDENT	attr
+62:38	IDENT	string
+62:44	)	
+62:46	*	
+62:47	IDENT	Node
+62:52	{	
+63:2	return	return
+63:9	&	
+63:10	IDENT	Node
+63:14	{	
+63:15	IDENT	role
+63:19	:	
+63:21	STRING	""
+63:23	,	
+63:25	IDENT	kind
+63:29	:	
+63:31	IDENT	kind
+63:35	,	
+63:37	IDENT	line
+63:41	:	
+63:43	IDENT	pos
+63:46	.	
+63:47	IDENT	line
+63:51	,	
+63:53	IDENT	col
+63:56	:	
+63:58	IDENT	pos
+63:61	.	
+63:62	IDENT	col
+63:65	,	
+63:67	IDENT	attr
+63:71	:	
+63:73	IDENT	attr
+63:77	,	
+63:79	IDENT	first
+63:84	:	
+63:86	IDENT	nil
+63:89	,	
+63:91	IDENT	last
+63:95	:	
+63:97	IDENT	nil
+63:100	,	
+63:102	IDENT	next
+63:106	:	
+63:108	IDENT	nil
+63:111	,	
+63:113	IDENT	file
+63:117	:	
+63:119	INT	0
+63:120	,	
+63:122	IDENT	pre
+63:125	:	
+63:127	INT	0
+63:128	,	
+63:130	IDENT	fact
+63:134	:	
+63:136	IDENT	nil
+63:139	}	
+63:140	;	\n
+64:1	}	
+64:2	;	\n
+68:1	func	func
+68:6	IDENT	fieldList
+68:15	(	
+68:16	)	
+68:18	*	
+68:19	IDENT	Node
+68:24	{	
+69:2	return	return
+69:9	&	
+69:10	IDENT	Node
+69:14	{	
+69:15	IDENT	role
+69:19	:	
+69:21	STRING	""
+69:23	,	
+69:25	IDENT	kind
+69:29	:	
+69:31	STRING	"FieldList"
+69:42	,	
+69:44	IDENT	line
+69:48	:	
+69:50	INT	0
+69:51	,	
+69:53	IDENT	col
+69:56	:	
+69:58	INT	0
+69:59	,	
+69:61	IDENT	attr
+69:65	:	
+69:67	STRING	""
+69:69	,	
+69:71	IDENT	first
+69:76	:	
+69:78	IDENT	nil
+69:81	,	
+69:83	IDENT	last
+69:87	:	
+69:89	IDENT	nil
+69:92	,	
+69:94	IDENT	next
+69:98	:	
+69:100	IDENT	nil
+69:103	,	
+69:105	IDENT	file
+69:109	:	
+69:111	INT	0
+69:112	,	
+69:114	IDENT	pre
+69:117	:	
+69:119	INT	0
+69:120	,	
+69:122	IDENT	fact
+69:126	:	
+69:128	IDENT	nil
+69:131	}	
+69:132	;	\n
+70:1	}	
+70:2	;	\n
+72:1	func	func
+72:6	IDENT	absent
+72:12	(	
+72:13	)	
+72:15	*	
+72:16	IDENT	Node
+72:21	{	
+73:2	return	return
+73:9	&	
+73:10	IDENT	Node
+73:14	{	
+73:15	IDENT	role
+73:19	:	
+73:21	STRING	""
+73:23	,	
+73:25	IDENT	kind
+73:29	:	
+73:31	STRING	"-"
+73:34	,	
+73:36	IDENT	line
+73:40	:	
+73:42	INT	0
+73:43	,	
+73:45	IDENT	col
+73:48	:	
+73:50	INT	0
+73:51	,	
+73:53	IDENT	attr
+73:57	:	
+73:59	STRING	""
+73:61	,	
+73:63	IDENT	first
+73:68	:	
+73:70	IDENT	nil
+73:73	,	
+73:75	IDENT	last
+73:79	:	
+73:81	IDENT	nil
+73:84	,	
+73:86	IDENT	next
+73:90	:	
+73:92	IDENT	nil
+73:95	,	
+73:97	IDENT	file
+73:101	:	
+73:103	INT	0
+73:104	,	
+73:106	IDENT	pre
+73:109	:	
+73:111	INT	0
+73:112	,	
+73:114	IDENT	fact
+73:118	:	
+73:120	IDENT	nil
+73:123	}	
+73:124	;	\n
 74:1	}	
 74:2	;	\n
-77:1	func	func
-77:6	IDENT	moveKids
-77:14	(	
-77:15	IDENT	n
-77:17	*	
-77:18	IDENT	Node
-77:22	,	
-77:24	IDENT	role
-77:29	IDENT	string
-77:35	,	
-77:37	IDENT	from
-77:42	*	
-77:43	IDENT	Node
-77:47	)	
-77:49	{	
+76:1	func	func
+76:6	IDENT	addKid
+76:12	(	
+76:13	IDENT	n
+76:15	*	
+76:16	IDENT	Node
+76:20	,	
+76:22	IDENT	role
+76:27	IDENT	string
+76:33	,	
+76:35	IDENT	k
+76:37	*	
+76:38	IDENT	Node
+76:42	)	
+76:44	{	
+77:2	IDENT	k
+77:3	.	
+77:4	IDENT	role
+77:9	=	
+77:11	IDENT	role
+77:15	;	\n
 78:2	IDENT	k
-78:4	:=	
-78:7	IDENT	from
-78:11	.	
-78:12	IDENT	first
-78:17	;	\n
-79:2	for	for
-79:6	IDENT	k
-79:8	!=	
-79:11	IDENT	nil
-79:15	{	
-80:3	IDENT	nx
-80:6	:=	
-80:9	IDENT	k
-80:10	.	
-80:11	IDENT	next
-80:15	;	\n
-81:3	IDENT	addKid
-81:9	(	
-81:10	IDENT	n
-81:11	,	
-81:13	IDENT	role
-81:17	,	
-81:19	IDENT	k
-81:20	)	
-81:21	;	\n
-82:3	IDENT	k
-82:5	=	
-82:7	IDENT	nx
-82:9	;	\n
+78:3	.	
+78:4	IDENT	next
+78:9	=	
+78:11	IDENT	nil
+78:14	;	\n
+79:2	if	if
+79:5	IDENT	n
+79:6	.	
+79:7	IDENT	first
+79:13	==	
+79:16	IDENT	nil
+79:20	{	
+80:3	IDENT	n
+80:4	.	
+80:5	IDENT	first
+80:11	=	
+80:13	IDENT	k
+80:14	;	\n
+81:2	}	
+81:4	else	else
+81:9	{	
+82:3	IDENT	n
+82:4	.	
+82:5	IDENT	last
+82:9	.	
+82:10	IDENT	next
+82:15	=	
+82:17	IDENT	k
+82:18	;	\n
 83:2	}	
 83:3	;	\n
-84:1	}	
-84:2	;	\n
-86:1	func	func
-86:6	IDENT	countKids
-86:15	(	
-86:16	IDENT	n
-86:18	*	
-86:19	IDENT	Node
-86:23	)	
-86:25	IDENT	int
-86:29	{	
-87:2	IDENT	c
-87:4	:=	
-87:7	INT	0
-87:8	;	\n
-88:2	for	for
-88:6	IDENT	k
-88:8	:=	
-88:11	IDENT	n
-88:12	.	
-88:13	IDENT	first
-88:18	;	;
-88:20	IDENT	k
-88:22	!=	
-88:25	IDENT	nil
-88:28	;	;
-88:30	IDENT	k
-88:32	=	
-88:34	IDENT	k
-88:35	.	
-88:36	IDENT	next
-88:41	{	
-89:3	IDENT	c
-89:4	++	
-89:6	;	\n
-90:2	}	
-90:3	;	\n
-91:2	return	return
-91:9	IDENT	c
-91:10	;	\n
-92:1	}	
-92:2	;	\n
-94:1	func	func
-94:6	IDENT	advance
-94:13	(	
-94:14	IDENT	p
-94:16	*	
-94:17	IDENT	Parser
-94:23	)	
-94:25	{	
-95:2	IDENT	p
-95:3	.	
-95:4	IDENT	tok
-95:8	=	
-95:10	IDENT	next
-95:14	(	
-95:15	IDENT	p
-95:16	.	
-95:17	IDENT	lx
-95:19	)	
-95:20	;	\n
-96:2	if	if
-96:5	IDENT	p
-96:6	.	
-96:7	IDENT	lx
-96:9	.	
-96:10	IDENT	err
-96:14	!=	
-96:17	STRING	""
-96:20	&&	
-96:23	IDENT	p
-96:24	.	
-96:25	IDENT	err
-96:29	==	
-96:32	STRING	""
-96:35	{	
-97:3	IDENT	p
-97:4	.	
-97:5	IDENT	err
-97:9	=	
-97:11	IDENT	p
-97:12	.	
-97:13	IDENT	lx
-97:15	.	
-97:16	IDENT	err
-97:19	;	\n
-98:3	IDENT	p
-98:4	.	
-98:5	IDENT	errLine
-98:13	=	
-98:15	IDENT	p
-98:16	.	
-98:17	IDENT	lx
-98:19	.	
-98:20	IDENT	errLine
-98:27	;	\n
-99:3	IDENT	p
-99:4	.	
-99:5	IDENT	errCol
-99:12	=	
-99:14	IDENT	p
-99:15	.	
-99:16	IDENT	lx
-99:18	.	
-99:19	IDENT	errCol
-99:25	;	\n
-100:2	}	
-100:3	;	\n
-101:1	}	
-101:2	;	\n
-103:1	func	func
-103:6	IDENT	errorAt
-103:13	(	
-103:14	IDENT	p
-103:16	*	
-103:17	IDENT	Parser
-103:23	,	
-103:25	IDENT	t
-103:27	IDENT	Token
-103:32	,	
-103:34	IDENT	msg
-103:38	IDENT	string
-103:44	)	
-103:46	{	
-104:2	if	if
-104:5	IDENT	p
-104:6	.	
-104:7	IDENT	err
-104:11	==	
-104:14	STRING	""
-104:17	{	
-105:3	IDENT	p
-105:4	.	
-105:5	IDENT	err
-105:9	=	
-105:11	IDENT	msg
-105:14	;	\n
-106:3	IDENT	p
-106:4	.	
-106:5	IDENT	errLine
-106:13	=	
-106:15	IDENT	t
+84:2	IDENT	n
+84:3	.	
+84:4	IDENT	last
+84:9	=	
+84:11	IDENT	k
+84:12	;	\n
+85:1	}	
+85:2	;	\n
+88:1	func	func
+88:6	IDENT	moveKids
+88:14	(	
+88:15	IDENT	n
+88:17	*	
+88:18	IDENT	Node
+88:22	,	
+88:24	IDENT	role
+88:29	IDENT	string
+88:35	,	
+88:37	IDENT	from
+88:42	*	
+88:43	IDENT	Node
+88:47	)	
+88:49	{	
+89:2	IDENT	k
+89:4	:=	
+89:7	IDENT	from
+89:11	.	
+89:12	IDENT	first
+89:17	;	\n
+90:2	for	for
+90:6	IDENT	k
+90:8	!=	
+90:11	IDENT	nil
+90:15	{	
+91:3	IDENT	nx
+91:6	:=	
+91:9	IDENT	k
+91:10	.	
+91:11	IDENT	next
+91:15	;	\n
+92:3	IDENT	addKid
+92:9	(	
+92:10	IDENT	n
+92:11	,	
+92:13	IDENT	role
+92:17	,	
+92:19	IDENT	k
+92:20	)	
+92:21	;	\n
+93:3	IDENT	k
+93:5	=	
+93:7	IDENT	nx
+93:9	;	\n
+94:2	}	
+94:3	;	\n
+95:1	}	
+95:2	;	\n
+97:1	func	func
+97:6	IDENT	countKids
+97:15	(	
+97:16	IDENT	n
+97:18	*	
+97:19	IDENT	Node
+97:23	)	
+97:25	IDENT	int
+97:29	{	
+98:2	IDENT	c
+98:4	:=	
+98:7	INT	0
+98:8	;	\n
+99:2	for	for
+99:6	IDENT	k
+99:8	:=	
+99:11	IDENT	n
+99:12	.	
+99:13	IDENT	first
+99:18	;	;
+99:20	IDENT	k
+99:22	!=	
+99:25	IDENT	nil
+99:28	;	;
+99:30	IDENT	k
+99:32	=	
+99:34	IDENT	k
+99:35	.	
+99:36	IDENT	next
+99:41	{	
+100:3	IDENT	c
+100:4	++	
+100:6	;	\n
+101:2	}	
+101:3	;	\n
+102:2	return	return
+102:9	IDENT	c
+102:10	;	\n
+103:1	}	
+103:2	;	\n
+105:1	func	func
+105:6	IDENT	advance
+105:13	(	
+105:14	IDENT	p
+105:16	*	
+105:17	IDENT	Parser
+105:23	)	
+105:25	{	
+106:2	IDENT	p
+106:3	.	
+106:4	IDENT	tok
+106:8	=	
+106:10	IDENT	next
+106:14	(	
+106:15	IDENT	p
 106:16	.	
-106:17	IDENT	line
-106:21	;	\n
-107:3	IDENT	p
-107:4	.	
-107:5	IDENT	errCol
-107:12	=	
-107:14	IDENT	t
-107:15	.	
-107:16	IDENT	col
-107:19	;	\n
-108:2	}	
-108:3	;	\n
-110:2	IDENT	p
-110:3	.	
-110:4	IDENT	tok
-110:8	=	
-110:10	IDENT	Token
-110:15	{	
-110:16	IDENT	kind
-110:20	:	
-110:22	IDENT	tokEOF
-110:28	,	
-110:30	IDENT	lit
-110:33	:	
-110:35	STRING	""
-110:37	,	
-110:39	IDENT	line
-110:43	:	
-110:45	IDENT	t
-110:46	.	
-110:47	IDENT	line
-110:51	,	
-110:53	IDENT	col
-110:56	:	
-110:58	IDENT	t
-110:59	.	
-110:60	IDENT	col
-110:63	}	
-110:64	;	\n
-111:2	IDENT	p
-111:3	.	
-111:4	IDENT	lx
-111:6	.	
-111:7	IDENT	off
-111:11	=	
-111:13	IDENT	len
-111:16	(	
-111:17	IDENT	p
-111:18	.	
-111:19	IDENT	lx
-111:21	.	
-111:22	IDENT	src
-111:25	)	
-111:26	;	\n
-112:2	IDENT	p
-112:3	.	
-112:4	IDENT	lx
-112:6	.	
-112:7	IDENT	insertSemi
-112:18	=	
-112:20	IDENT	false
-112:25	;	\n
-113:1	}	
-113:2	;	\n
-116:1	func	func
-116:6	IDENT	found
-116:11	(	
-116:12	IDENT	t
-116:14	IDENT	Token
-116:19	)	
-116:21	IDENT	string
-116:28	{	
-117:2	if	if
-117:5	IDENT	t
-117:6	.	
-117:7	IDENT	kind
-117:12	==	
-117:15	IDENT	tokSemicolon
-117:28	&&	
-117:31	IDENT	t
-117:32	.	
-117:33	IDENT	lit
-117:37	==	
-117:40	STRING	"\n"
-117:45	{	
-118:3	return	return
-118:10	STRING	"newline"
+106:17	IDENT	lx
+106:19	)	
+106:20	;	\n
+107:2	if	if
+107:5	IDENT	p
+107:6	.	
+107:7	IDENT	lx
+107:9	.	
+107:10	IDENT	err
+107:14	!=	
+107:17	STRING	""
+107:20	&&	
+107:23	IDENT	p
+107:24	.	
+107:25	IDENT	err
+107:29	==	
+107:32	STRING	""
+107:35	{	
+108:3	IDENT	p
+108:4	.	
+108:5	IDENT	err
+108:9	=	
+108:11	IDENT	p
+108:12	.	
+108:13	IDENT	lx
+108:15	.	
+108:16	IDENT	err
+108:19	;	\n
+109:3	IDENT	p
+109:4	.	
+109:5	IDENT	errLine
+109:13	=	
+109:15	IDENT	p
+109:16	.	
+109:17	IDENT	lx
+109:19	.	
+109:20	IDENT	errLine
+109:27	;	\n
+110:3	IDENT	p
+110:4	.	
+110:5	IDENT	errCol
+110:12	=	
+110:14	IDENT	p
+110:15	.	
+110:16	IDENT	lx
+110:18	.	
+110:19	IDENT	errCol
+110:25	;	\n
+111:2	}	
+111:3	;	\n
+112:1	}	
+112:2	;	\n
+114:1	func	func
+114:6	IDENT	errorAt
+114:13	(	
+114:14	IDENT	p
+114:16	*	
+114:17	IDENT	Parser
+114:23	,	
+114:25	IDENT	t
+114:27	IDENT	Token
+114:32	,	
+114:34	IDENT	msg
+114:38	IDENT	string
+114:44	)	
+114:46	{	
+115:2	if	if
+115:5	IDENT	p
+115:6	.	
+115:7	IDENT	err
+115:11	==	
+115:14	STRING	""
+115:17	{	
+116:3	IDENT	p
+116:4	.	
+116:5	IDENT	err
+116:9	=	
+116:11	IDENT	msg
+116:14	;	\n
+117:3	IDENT	p
+117:4	.	
+117:5	IDENT	errLine
+117:13	=	
+117:15	IDENT	t
+117:16	.	
+117:17	IDENT	line
+117:21	;	\n
+118:3	IDENT	p
+118:4	.	
+118:5	IDENT	errCol
+118:12	=	
+118:14	IDENT	t
+118:15	.	
+118:16	IDENT	col
 118:19	;	\n
 119:2	}	
 119:3	;	\n
-120:2	if	if
-120:5	IDENT	t
-120:6	.	
-120:7	IDENT	kind
-120:12	==	
-120:15	IDENT	tokEOF
-120:22	{	
-121:3	return	return
-121:10	STRING	"EOF"
-121:15	;	\n
-122:2	}	
-122:3	;	\n
-123:2	if	if
-123:5	IDENT	t
+121:2	IDENT	p
+121:3	.	
+121:4	IDENT	tok
+121:8	=	
+121:10	IDENT	Token
+121:15	{	
+121:16	IDENT	kind
+121:20	:	
+121:22	IDENT	tokEOF
+121:28	,	
+121:30	IDENT	lit
+121:33	:	
+121:35	STRING	""
+121:37	,	
+121:39	IDENT	line
+121:43	:	
+121:45	IDENT	t
+121:46	.	
+121:47	IDENT	line
+121:51	,	
+121:53	IDENT	col
+121:56	:	
+121:58	IDENT	t
+121:59	.	
+121:60	IDENT	col
+121:63	}	
+121:64	;	\n
+122:2	IDENT	p
+122:3	.	
+122:4	IDENT	lx
+122:6	.	
+122:7	IDENT	off
+122:11	=	
+122:13	IDENT	len
+122:16	(	
+122:17	IDENT	p
+122:18	.	
+122:19	IDENT	lx
+122:21	.	
+122:22	IDENT	src
+122:25	)	
+122:26	;	\n
+123:2	IDENT	p
+123:3	.	
+123:4	IDENT	lx
 123:6	.	
-123:7	IDENT	lit
-123:11	!=	
-123:14	STRING	""
-123:17	{	
-124:3	return	return
-124:10	IDENT	t
-124:11	.	
-124:12	IDENT	lit
-124:15	;	\n
-125:2	}	
-125:3	;	\n
-126:2	return	return
-126:9	STRING	"'"
-126:13	+	
-126:15	IDENT	kindName
-126:23	(	
-126:24	IDENT	t
-126:25	.	
-126:26	IDENT	kind
-126:30	)	
-126:32	+	
-126:34	STRING	"'"
-126:37	;	\n
-127:1	}	
-127:2	;	\n
-129:1	func	func
-129:6	IDENT	expected
-129:14	(	
-129:15	IDENT	p
-129:17	*	
-129:18	IDENT	Parser
-129:24	,	
-129:26	IDENT	what
-129:31	IDENT	string
-129:37	)	
-129:39	{	
-130:2	IDENT	errorAt
-130:9	(	
-130:10	IDENT	p
-130:11	,	
-130:13	IDENT	p
-130:14	.	
-130:15	IDENT	tok
-130:18	,	
-130:20	STRING	"expected "
-130:31	+	
-130:32	IDENT	what
-130:36	+	
-130:37	STRING	", found "
-130:47	+	
-130:48	IDENT	found
-130:53	(	
-130:54	IDENT	p
-130:55	.	
-130:56	IDENT	tok
-130:59	)	
-130:60	)	
-130:61	;	\n
-131:1	}	
-131:2	;	\n
-133:1	func	func
-133:6	IDENT	expect
-133:12	(	
-133:13	IDENT	p
-133:15	*	
-133:16	IDENT	Parser
-133:22	,	
-133:24	IDENT	kind
-133:29	IDENT	int
-133:32	)	
-133:34	IDENT	Token
-133:40	{	
-134:2	IDENT	t
-134:4	:=	
-134:7	IDENT	p
-134:8	.	
-134:9	IDENT	tok
-134:12	;	\n
-135:2	if	if
-135:5	IDENT	t
-135:6	.	
-135:7	IDENT	kind
-135:12	!=	
-135:15	IDENT	kind
-135:20	{	
-136:3	IDENT	expected
-136:11	(	
-136:12	IDENT	p
-136:13	,	
-136:15	STRING	"'"
-136:18	+	
-136:19	IDENT	kindName
-136:27	(	
-136:28	IDENT	kind
-136:32	)	
-136:33	+	
-136:34	STRING	"'"
-136:37	)	
-136:38	;	\n
-137:3	return	return
-137:10	IDENT	t
-137:11	;	\n
-138:2	}	
-138:3	;	\n
-139:2	IDENT	advance
-139:9	(	
-139:10	IDENT	p
-139:11	)	
-139:12	;	\n
-140:2	return	return
-140:9	IDENT	t
-140:10	;	\n
-141:1	}	
-141:2	;	\n
-145:1	func	func
-145:6	IDENT	expectSemi
-145:16	(	
-145:17	IDENT	p
-145:19	*	
-145:20	IDENT	Parser
-145:26	)	
-145:28	{	
+123:7	IDENT	insertSemi
+123:18	=	
+123:20	IDENT	false
+123:25	;	\n
+124:1	}	
+124:2	;	\n
+127:1	func	func
+127:6	IDENT	found
+127:11	(	
+127:12	IDENT	t
+127:14	IDENT	Token
+127:19	)	
+127:21	IDENT	string
+127:28	{	
+128:2	if	if
+128:5	IDENT	t
+128:6	.	
+128:7	IDENT	kind
+128:12	==	
+128:15	IDENT	tokSemicolon
+128:28	&&	
+128:31	IDENT	t
+128:32	.	
+128:33	IDENT	lit
+128:37	==	
+128:40	STRING	"\n"
+128:45	{	
+129:3	return	return
+129:10	STRING	"newline"
+129:19	;	\n
+130:2	}	
+130:3	;	\n
+131:2	if	if
+131:5	IDENT	t
+131:6	.	
+131:7	IDENT	kind
+131:12	==	
+131:15	IDENT	tokEOF
+131:22	{	
+132:3	return	return
+132:10	STRING	"EOF"
+132:15	;	\n
+133:2	}	
+133:3	;	\n
+134:2	if	if
+134:5	IDENT	t
+134:6	.	
+134:7	IDENT	lit
+134:11	!=	
+134:14	STRING	""
+134:17	{	
+135:3	return	return
+135:10	IDENT	t
+135:11	.	
+135:12	IDENT	lit
+135:15	;	\n
+136:2	}	
+136:3	;	\n
+137:2	return	return
+137:9	STRING	"'"
+137:13	+	
+137:15	IDENT	kindName
+137:23	(	
+137:24	IDENT	t
+137:25	.	
+137:26	IDENT	kind
+137:30	)	
+137:32	+	
+137:34	STRING	"'"
+137:37	;	\n
+138:1	}	
+138:2	;	\n
+140:1	func	func
+140:6	IDENT	expected
+140:14	(	
+140:15	IDENT	p
+140:17	*	
+140:18	IDENT	Parser
+140:24	,	
+140:26	IDENT	what
+140:31	IDENT	string
+140:37	)	
+140:39	{	
+141:2	IDENT	errorAt
+141:9	(	
+141:10	IDENT	p
+141:11	,	
+141:13	IDENT	p
+141:14	.	
+141:15	IDENT	tok
+141:18	,	
+141:20	STRING	"expected "
+141:31	+	
+141:32	IDENT	what
+141:36	+	
+141:37	STRING	", found "
+141:47	+	
+141:48	IDENT	found
+141:53	(	
+141:54	IDENT	p
+141:55	.	
+141:56	IDENT	tok
+141:59	)	
+141:60	)	
+141:61	;	\n
+142:1	}	
+142:2	;	\n
+144:1	func	func
+144:6	IDENT	expect
+144:12	(	
+144:13	IDENT	p
+144:15	*	
+144:16	IDENT	Parser
+144:22	,	
+144:24	IDENT	kind
+144:29	IDENT	int
+144:32	)	
+144:34	IDENT	Token
+144:40	{	
+145:2	IDENT	t
+145:4	:=	
+145:7	IDENT	p
+145:8	.	
+145:9	IDENT	tok
+145:12	;	\n
 146:2	if	if
-146:5	IDENT	p
+146:5	IDENT	t
 146:6	.	
-146:7	IDENT	tok
-146:10	.	
-146:11	IDENT	kind
-146:16	==	
-146:19	IDENT	tokRParen
-146:29	||	
-146:32	IDENT	p
-146:33	.	
-146:34	IDENT	tok
-146:37	.	
-146:38	IDENT	kind
-146:43	==	
-146:46	IDENT	tokRBrace
-146:56	{	
-147:3	return	return
-147:9	;	\n
-148:2	}	
-148:3	;	\n
-149:2	if	if
-149:5	IDENT	p
-149:6	.	
-149:7	IDENT	tok
-149:10	.	
-149:11	IDENT	kind
-149:16	==	
-149:19	IDENT	tokSemicolon
-149:32	{	
-150:3	IDENT	advance
-150:10	(	
-150:11	IDENT	p
-150:12	)	
-150:13	;	\n
-151:3	return	return
-151:9	;	\n
-152:2	}	
-152:3	;	\n
-153:2	IDENT	expected
-153:10	(	
-153:11	IDENT	p
-153:12	,	
-153:14	STRING	"';'"
-153:19	)	
-153:20	;	\n
-154:1	}	
-154:2	;	\n
-158:1	func	func
-158:6	IDENT	parseFile
-158:15	(	
-158:16	IDENT	p
-158:18	*	
-158:19	IDENT	Parser
-158:25	)	
-158:27	*	
-158:28	IDENT	Node
-158:33	{	
-159:2	IDENT	pkg
-159:6	:=	
-159:9	IDENT	expect
-159:15	(	
-159:16	IDENT	p
-159:17	,	
-159:19	IDENT	tokPackage
-159:29	)	
-159:30	;	\n
-160:2	IDENT	name
-160:7	:=	
-160:10	IDENT	expect
-160:16	(	
-160:17	IDENT	p
-160:18	,	
-160:20	IDENT	tokIdent
-160:28	)	
-160:29	;	\n
-161:2	IDENT	expectSemi
-161:12	(	
-161:13	IDENT	p
-161:14	)	
-161:15	;	\n
-162:2	IDENT	f
-162:4	:=	
-162:7	IDENT	newNode
-162:14	(	
-162:15	STRING	"File"
-162:21	,	
-162:23	IDENT	pkg
-162:26	,	
-162:28	IDENT	name
-162:32	.	
-162:33	IDENT	lit
-162:36	)	
-162:37	;	\n
-163:2	IDENT	f
-163:3	.	
-163:4	IDENT	role
-163:9	=	
-163:11	STRING	"file"
-163:17	;	\n
-164:2	for	for
-164:6	IDENT	p
-164:7	.	
-164:8	IDENT	tok
-164:11	.	
-164:12	IDENT	kind
-164:17	==	
-164:20	IDENT	tokImport
-164:30	{	
-165:3	IDENT	addKid
-165:9	(	
-165:10	IDENT	f
-165:11	,	
-165:13	STRING	"decl"
-165:19	,	
-165:21	IDENT	parseGenDecl
-165:33	(	
-165:34	IDENT	p
-165:35	)	
-165:36	)	
-165:37	;	\n
-166:2	}	
-166:3	;	\n
-167:2	for	for
-167:6	IDENT	p
-167:7	.	
-167:8	IDENT	tok
-167:11	.	
-167:12	IDENT	kind
-167:17	!=	
-167:20	IDENT	tokEOF
-167:27	{	
-168:3	if	if
-168:6	IDENT	p
-168:7	.	
-168:8	IDENT	tok
-168:11	.	
-168:12	IDENT	kind
-168:17	==	
-168:20	IDENT	tokFunc
-168:28	{	
-169:4	IDENT	addKid
-169:10	(	
-169:11	IDENT	f
-169:12	,	
-169:14	STRING	"decl"
-169:20	,	
-169:22	IDENT	parseFuncDecl
-169:35	(	
-169:36	IDENT	p
-169:37	)	
-169:38	)	
-169:39	;	\n
-170:3	}	
-170:5	else	else
-170:10	if	if
-170:13	IDENT	p
-170:14	.	
-170:15	IDENT	tok
-170:18	.	
-170:19	IDENT	kind
-170:24	==	
-170:27	IDENT	tokConst
-170:36	||	
-170:39	IDENT	p
-170:40	.	
-170:41	IDENT	tok
-170:44	.	
-170:45	IDENT	kind
-170:50	==	
-170:53	IDENT	tokType
-170:61	||	
-170:64	IDENT	p
-170:65	.	
-170:66	IDENT	tok
-170:69	.	
-170:70	IDENT	kind
-170:75	==	
-170:78	IDENT	tokVar
-170:85	{	
-171:4	IDENT	addKid
-171:10	(	
-171:11	IDENT	f
-171:12	,	
-171:14	STRING	"decl"
-171:20	,	
-171:22	IDENT	parseGenDecl
-171:34	(	
-171:35	IDENT	p
-171:36	)	
-171:37	)	
-171:38	;	\n
-172:3	}	
-172:5	else	else
-172:10	if	if
+146:7	IDENT	kind
+146:12	!=	
+146:15	IDENT	kind
+146:20	{	
+147:3	IDENT	expected
+147:11	(	
+147:12	IDENT	p
+147:13	,	
+147:15	STRING	"'"
+147:18	+	
+147:19	IDENT	kindName
+147:27	(	
+147:28	IDENT	kind
+147:32	)	
+147:33	+	
+147:34	STRING	"'"
+147:37	)	
+147:38	;	\n
+148:3	return	return
+148:10	IDENT	t
+148:11	;	\n
+149:2	}	
+149:3	;	\n
+150:2	IDENT	advance
+150:9	(	
+150:10	IDENT	p
+150:11	)	
+150:12	;	\n
+151:2	return	return
+151:9	IDENT	t
+151:10	;	\n
+152:1	}	
+152:2	;	\n
+156:1	func	func
+156:6	IDENT	expectSemi
+156:16	(	
+156:17	IDENT	p
+156:19	*	
+156:20	IDENT	Parser
+156:26	)	
+156:28	{	
+157:2	if	if
+157:5	IDENT	p
+157:6	.	
+157:7	IDENT	tok
+157:10	.	
+157:11	IDENT	kind
+157:16	==	
+157:19	IDENT	tokRParen
+157:29	||	
+157:32	IDENT	p
+157:33	.	
+157:34	IDENT	tok
+157:37	.	
+157:38	IDENT	kind
+157:43	==	
+157:46	IDENT	tokRBrace
+157:56	{	
+158:3	return	return
+158:9	;	\n
+159:2	}	
+159:3	;	\n
+160:2	if	if
+160:5	IDENT	p
+160:6	.	
+160:7	IDENT	tok
+160:10	.	
+160:11	IDENT	kind
+160:16	==	
+160:19	IDENT	tokSemicolon
+160:32	{	
+161:3	IDENT	advance
+161:10	(	
+161:11	IDENT	p
+161:12	)	
+161:13	;	\n
+162:3	return	return
+162:9	;	\n
+163:2	}	
+163:3	;	\n
+164:2	IDENT	expected
+164:10	(	
+164:11	IDENT	p
+164:12	,	
+164:14	STRING	"';'"
+164:19	)	
+164:20	;	\n
+165:1	}	
+165:2	;	\n
+169:1	func	func
+169:6	IDENT	parseFile
+169:15	(	
+169:16	IDENT	p
+169:18	*	
+169:19	IDENT	Parser
+169:25	)	
+169:27	*	
+169:28	IDENT	Node
+169:33	{	
+170:2	IDENT	pkg
+170:6	:=	
+170:9	IDENT	expect
+170:15	(	
+170:16	IDENT	p
+170:17	,	
+170:19	IDENT	tokPackage
+170:29	)	
+170:30	;	\n
+171:2	IDENT	name
+171:7	:=	
+171:10	IDENT	expect
+171:16	(	
+171:17	IDENT	p
+171:18	,	
+171:20	IDENT	tokIdent
+171:28	)	
+171:29	;	\n
+172:2	IDENT	expectSemi
+172:12	(	
 172:13	IDENT	p
-172:14	.	
-172:15	IDENT	tok
-172:18	.	
-172:19	IDENT	kind
-172:24	==	
-172:27	IDENT	tokImport
-172:37	{	
-173:4	IDENT	errorAt
-173:11	(	
-173:12	IDENT	p
-173:13	,	
-173:15	IDENT	p
-173:16	.	
-173:17	IDENT	tok
-173:20	,	
-173:22	STRING	"imports must appear before other declarations"
-173:69	)	
-173:70	;	\n
-174:3	}	
-174:5	else	else
-174:10	{	
-175:4	IDENT	expected
-175:12	(	
-175:13	IDENT	p
-175:14	,	
-175:16	STRING	"declaration"
-175:29	)	
-175:30	;	\n
-176:3	}	
-176:4	;	\n
+172:14	)	
+172:15	;	\n
+173:2	IDENT	f
+173:4	:=	
+173:7	IDENT	newNode
+173:14	(	
+173:15	STRING	"File"
+173:21	,	
+173:23	IDENT	pkg
+173:26	,	
+173:28	IDENT	name
+173:32	.	
+173:33	IDENT	lit
+173:36	)	
+173:37	;	\n
+174:2	IDENT	f
+174:3	.	
+174:4	IDENT	role
+174:9	=	
+174:11	STRING	"file"
+174:17	;	\n
+175:2	for	for
+175:6	IDENT	p
+175:7	.	
+175:8	IDENT	tok
+175:11	.	
+175:12	IDENT	kind
+175:17	==	
+175:20	IDENT	tokImport
+175:30	{	
+176:3	IDENT	addKid
+176:9	(	
+176:10	IDENT	f
+176:11	,	
+176:13	STRING	"decl"
+176:19	,	
+176:21	IDENT	parseGenDecl
+176:33	(	
+176:34	IDENT	p
+176:35	)	
+176:36	)	
+176:37	;	\n
 177:2	}	
 177:3	;	\n
-178:2	return	return
-178:9	IDENT	f
-178:10	;	\n
-179:1	}	
-179:2	;	\n
-183:1	func	func
-183:6	IDENT	parseGenDecl
-183:18	(	
-183:19	IDENT	p
-183:21	*	
-183:22	IDENT	Parser
-183:28	)	
-183:30	*	
-183:31	IDENT	Node
-183:36	{	
-184:2	IDENT	kw
-184:5	:=	
-184:8	IDENT	p
-184:9	.	
-184:10	IDENT	tok
-184:13	;	\n
-185:2	IDENT	advance
-185:9	(	
-185:10	IDENT	p
-185:11	)	
-185:12	;	\n
-186:2	IDENT	d
-186:4	:=	
-186:7	IDENT	newNode
-186:14	(	
-186:15	STRING	"GenDecl"
-186:24	,	
-186:26	IDENT	kw
-186:28	,	
-186:30	IDENT	kindName
-186:38	(	
-186:39	IDENT	kw
-186:41	.	
-186:42	IDENT	kind
-186:46	)	
-186:47	)	
-186:48	;	\n
-187:2	if	if
-187:5	IDENT	p
-187:6	.	
-187:7	IDENT	tok
-187:10	.	
-187:11	IDENT	kind
-187:16	!=	
-187:19	IDENT	tokLParen
-187:29	{	
-188:3	IDENT	addKid
-188:9	(	
-188:10	IDENT	d
-188:11	,	
-188:13	STRING	"spec"
-188:19	,	
-188:21	IDENT	parseSpec
-188:30	(	
-188:31	IDENT	p
-188:32	,	
-188:34	IDENT	kw
-188:36	.	
-188:37	IDENT	kind
-188:41	)	
-188:42	)	
-188:43	;	\n
-189:3	return	return
-189:10	IDENT	d
-189:11	;	\n
-190:2	}	
-190:3	;	\n
-191:2	IDENT	advance
-191:9	(	
-191:10	IDENT	p
-191:11	)	
-191:12	;	\n
-192:2	for	for
-192:6	IDENT	p
-192:7	.	
-192:8	IDENT	tok
-192:11	.	
-192:12	IDENT	kind
-192:17	!=	
-192:20	IDENT	tokRParen
-192:30	&&	
-192:33	IDENT	p
-192:34	.	
-192:35	IDENT	tok
-192:38	.	
-192:39	IDENT	kind
-192:44	!=	
-192:47	IDENT	tokEOF
-192:54	{	
-193:3	IDENT	addKid
-193:9	(	
-193:10	IDENT	d
-193:11	,	
-193:13	STRING	"spec"
-193:19	,	
-193:21	IDENT	parseSpec
-193:30	(	
-193:31	IDENT	p
-193:32	,	
-193:34	IDENT	kw
-193:36	.	
-193:37	IDENT	kind
-193:41	)	
-193:42	)	
-193:43	;	\n
-194:2	}	
-194:3	;	\n
-195:2	IDENT	expect
-195:8	(	
-195:9	IDENT	p
-195:10	,	
-195:12	IDENT	tokRParen
-195:21	)	
-195:22	;	\n
-196:2	IDENT	expectSemi
-196:12	(	
-196:13	IDENT	p
-196:14	)	
-196:15	;	\n
-197:2	return	return
-197:9	IDENT	d
-197:10	;	\n
-198:1	}	
-198:2	;	\n
-200:1	func	func
-200:6	IDENT	parseSpec
-200:15	(	
-200:16	IDENT	p
-200:18	*	
-200:19	IDENT	Parser
-200:25	,	
-200:27	IDENT	keyword
-200:35	IDENT	int
-200:38	)	
-200:40	*	
-200:41	IDENT	Node
-200:46	{	
-201:2	if	if
-201:5	IDENT	keyword
-201:13	==	
-201:16	IDENT	tokImport
-201:26	{	
-202:3	if	if
-202:6	IDENT	p
-202:7	.	
-202:8	IDENT	tok
-202:11	.	
-202:12	IDENT	kind
-202:17	!=	
-202:20	IDENT	tokString
-202:30	{	
-203:4	if	if
-203:7	IDENT	p
-203:8	.	
-203:9	IDENT	tok
-203:12	.	
-203:13	IDENT	kind
-203:18	==	
-203:21	IDENT	tokIdent
-203:30	{	
-204:5	IDENT	errorAt
-204:12	(	
-204:13	IDENT	p
-204:14	,	
-204:16	IDENT	p
-204:17	.	
-204:18	IDENT	tok
-204:21	,	
-204:23	STRING	"import names are not in Goo-0"
-204:54	)	
-204:55	;	\n
-205:4	}	
-205:6	else	else
-205:11	{	
-206:5	IDENT	expected
-206:13	(	
-206:14	IDENT	p
-206:15	,	
-206:17	STRING	"import path"
-206:30	)	
-206:31	;	\n
-207:4	}	
-207:5	;	\n
-208:4	return	return
-208:11	IDENT	absent
-208:17	(	
-208:18	)	
-208:19	;	\n
-209:3	}	
-209:4	;	\n
-210:3	IDENT	s
-210:5	:=	
-210:8	IDENT	newNode
-210:15	(	
-210:16	STRING	"ImportSpec"
-210:28	,	
-210:30	IDENT	p
-210:31	.	
-210:32	IDENT	tok
-210:35	,	
-210:37	IDENT	p
-210:38	.	
-210:39	IDENT	tok
-210:42	.	
-210:43	IDENT	lit
-210:46	)	
-210:47	;	\n
-211:3	IDENT	advance
-211:10	(	
-211:11	IDENT	p
-211:12	)	
-211:13	;	\n
-212:3	IDENT	expectSemi
-212:13	(	
-212:14	IDENT	p
-212:15	)	
-212:16	;	\n
-213:3	return	return
-213:10	IDENT	s
-213:11	;	\n
-214:2	}	
-214:3	;	\n
-215:2	if	if
-215:5	IDENT	keyword
-215:13	==	
-215:16	IDENT	tokType
-215:24	{	
-216:3	IDENT	name
-216:8	:=	
-216:11	IDENT	expect
-216:17	(	
-216:18	IDENT	p
-216:19	,	
-216:21	IDENT	tokIdent
-216:29	)	
-216:30	;	\n
-217:3	IDENT	s
-217:5	:=	
-217:8	IDENT	newNode
-217:15	(	
-217:16	STRING	"TypeSpec"
-217:26	,	
-217:28	IDENT	name
-217:32	,	
-217:34	STRING	""
-217:36	)	
-217:37	;	\n
-218:3	IDENT	addKid
-218:9	(	
-218:10	IDENT	s
-218:11	,	
-218:13	STRING	"name"
-218:19	,	
-218:21	IDENT	newNode
-218:28	(	
-218:29	STRING	"Ident"
-218:36	,	
-218:38	IDENT	name
-218:42	,	
-218:44	IDENT	name
-218:48	.	
-218:49	IDENT	lit
-218:52	)	
-218:53	)	
-218:54	;	\n
-219:3	if	if
-219:6	IDENT	p
-219:7	.	
-219:8	IDENT	tok
-219:11	.	
-219:12	IDENT	kind
-219:17	==	
-219:20	IDENT	tokAssign
-219:30	{	
-220:4	IDENT	errorAt
-220:11	(	
-220:12	IDENT	p
-220:13	,	
-220:15	IDENT	p
-220:16	.	
-220:17	IDENT	tok
-220:20	,	
-220:22	STRING	"type aliases are not in Goo-0"
-220:53	)	
-220:54	;	\n
-221:4	return	return
-221:11	IDENT	s
-221:12	;	\n
-222:3	}	
-222:4	;	\n
-223:3	if	if
-223:6	IDENT	p
-223:7	.	
-223:8	IDENT	tok
-223:11	.	
-223:12	IDENT	kind
-223:17	==	
-223:20	IDENT	tokLBrack
-223:30	{	
-224:4	IDENT	errorAt
-224:11	(	
-224:12	IDENT	p
-224:13	,	
-224:15	IDENT	p
-224:16	.	
-224:17	IDENT	tok
-224:20	,	
-224:22	STRING	"generic types are not in Goo-0"
-224:54	)	
-224:55	;	\n
-225:4	return	return
-225:11	IDENT	s
-225:12	;	\n
-226:3	}	
-226:4	;	\n
-227:3	IDENT	addKid
-227:9	(	
-227:10	IDENT	s
-227:11	,	
-227:13	STRING	"type"
+178:2	for	for
+178:6	IDENT	p
+178:7	.	
+178:8	IDENT	tok
+178:11	.	
+178:12	IDENT	kind
+178:17	!=	
+178:20	IDENT	tokEOF
+178:27	{	
+179:3	if	if
+179:6	IDENT	p
+179:7	.	
+179:8	IDENT	tok
+179:11	.	
+179:12	IDENT	kind
+179:17	==	
+179:20	IDENT	tokFunc
+179:28	{	
+180:4	IDENT	addKid
+180:10	(	
+180:11	IDENT	f
+180:12	,	
+180:14	STRING	"decl"
+180:20	,	
+180:22	IDENT	parseFuncDecl
+180:35	(	
+180:36	IDENT	p
+180:37	)	
+180:38	)	
+180:39	;	\n
+181:3	}	
+181:5	else	else
+181:10	if	if
+181:13	IDENT	p
+181:14	.	
+181:15	IDENT	tok
+181:18	.	
+181:19	IDENT	kind
+181:24	==	
+181:27	IDENT	tokConst
+181:36	||	
+181:39	IDENT	p
+181:40	.	
+181:41	IDENT	tok
+181:44	.	
+181:45	IDENT	kind
+181:50	==	
+181:53	IDENT	tokType
+181:61	||	
+181:64	IDENT	p
+181:65	.	
+181:66	IDENT	tok
+181:69	.	
+181:70	IDENT	kind
+181:75	==	
+181:78	IDENT	tokVar
+181:85	{	
+182:4	IDENT	addKid
+182:10	(	
+182:11	IDENT	f
+182:12	,	
+182:14	STRING	"decl"
+182:20	,	
+182:22	IDENT	parseGenDecl
+182:34	(	
+182:35	IDENT	p
+182:36	)	
+182:37	)	
+182:38	;	\n
+183:3	}	
+183:5	else	else
+183:10	if	if
+183:13	IDENT	p
+183:14	.	
+183:15	IDENT	tok
+183:18	.	
+183:19	IDENT	kind
+183:24	==	
+183:27	IDENT	tokImport
+183:37	{	
+184:4	IDENT	errorAt
+184:11	(	
+184:12	IDENT	p
+184:13	,	
+184:15	IDENT	p
+184:16	.	
+184:17	IDENT	tok
+184:20	,	
+184:22	STRING	"imports must appear before other declarations"
+184:69	)	
+184:70	;	\n
+185:3	}	
+185:5	else	else
+185:10	{	
+186:4	IDENT	expected
+186:12	(	
+186:13	IDENT	p
+186:14	,	
+186:16	STRING	"declaration"
+186:29	)	
+186:30	;	\n
+187:3	}	
+187:4	;	\n
+188:2	}	
+188:3	;	\n
+189:2	return	return
+189:9	IDENT	f
+189:10	;	\n
+190:1	}	
+190:2	;	\n
+194:1	func	func
+194:6	IDENT	parseGenDecl
+194:18	(	
+194:19	IDENT	p
+194:21	*	
+194:22	IDENT	Parser
+194:28	)	
+194:30	*	
+194:31	IDENT	Node
+194:36	{	
+195:2	IDENT	kw
+195:5	:=	
+195:8	IDENT	p
+195:9	.	
+195:10	IDENT	tok
+195:13	;	\n
+196:2	IDENT	advance
+196:9	(	
+196:10	IDENT	p
+196:11	)	
+196:12	;	\n
+197:2	IDENT	d
+197:4	:=	
+197:7	IDENT	newNode
+197:14	(	
+197:15	STRING	"GenDecl"
+197:24	,	
+197:26	IDENT	kw
+197:28	,	
+197:30	IDENT	kindName
+197:38	(	
+197:39	IDENT	kw
+197:41	.	
+197:42	IDENT	kind
+197:46	)	
+197:47	)	
+197:48	;	\n
+198:2	if	if
+198:5	IDENT	p
+198:6	.	
+198:7	IDENT	tok
+198:10	.	
+198:11	IDENT	kind
+198:16	!=	
+198:19	IDENT	tokLParen
+198:29	{	
+199:3	IDENT	addKid
+199:9	(	
+199:10	IDENT	d
+199:11	,	
+199:13	STRING	"spec"
+199:19	,	
+199:21	IDENT	parseSpec
+199:30	(	
+199:31	IDENT	p
+199:32	,	
+199:34	IDENT	kw
+199:36	.	
+199:37	IDENT	kind
+199:41	)	
+199:42	)	
+199:43	;	\n
+200:3	return	return
+200:10	IDENT	d
+200:11	;	\n
+201:2	}	
+201:3	;	\n
+202:2	IDENT	advance
+202:9	(	
+202:10	IDENT	p
+202:11	)	
+202:12	;	\n
+203:2	for	for
+203:6	IDENT	p
+203:7	.	
+203:8	IDENT	tok
+203:11	.	
+203:12	IDENT	kind
+203:17	!=	
+203:20	IDENT	tokRParen
+203:30	&&	
+203:33	IDENT	p
+203:34	.	
+203:35	IDENT	tok
+203:38	.	
+203:39	IDENT	kind
+203:44	!=	
+203:47	IDENT	tokEOF
+203:54	{	
+204:3	IDENT	addKid
+204:9	(	
+204:10	IDENT	d
+204:11	,	
+204:13	STRING	"spec"
+204:19	,	
+204:21	IDENT	parseSpec
+204:30	(	
+204:31	IDENT	p
+204:32	,	
+204:34	IDENT	kw
+204:36	.	
+204:37	IDENT	kind
+204:41	)	
+204:42	)	
+204:43	;	\n
+205:2	}	
+205:3	;	\n
+206:2	IDENT	expect
+206:8	(	
+206:9	IDENT	p
+206:10	,	
+206:12	IDENT	tokRParen
+206:21	)	
+206:22	;	\n
+207:2	IDENT	expectSemi
+207:12	(	
+207:13	IDENT	p
+207:14	)	
+207:15	;	\n
+208:2	return	return
+208:9	IDENT	d
+208:10	;	\n
+209:1	}	
+209:2	;	\n
+211:1	func	func
+211:6	IDENT	parseSpec
+211:15	(	
+211:16	IDENT	p
+211:18	*	
+211:19	IDENT	Parser
+211:25	,	
+211:27	IDENT	keyword
+211:35	IDENT	int
+211:38	)	
+211:40	*	
+211:41	IDENT	Node
+211:46	{	
+212:2	if	if
+212:5	IDENT	keyword
+212:13	==	
+212:16	IDENT	tokImport
+212:26	{	
+213:3	if	if
+213:6	IDENT	p
+213:7	.	
+213:8	IDENT	tok
+213:11	.	
+213:12	IDENT	kind
+213:17	!=	
+213:20	IDENT	tokString
+213:30	{	
+214:4	if	if
+214:7	IDENT	p
+214:8	.	
+214:9	IDENT	tok
+214:12	.	
+214:13	IDENT	kind
+214:18	==	
+214:21	IDENT	tokIdent
+214:30	{	
+215:5	IDENT	errorAt
+215:12	(	
+215:13	IDENT	p
+215:14	,	
+215:16	IDENT	p
+215:17	.	
+215:18	IDENT	tok
+215:21	,	
+215:23	STRING	"import names are not in Goo-0"
+215:54	)	
+215:55	;	\n
+216:4	}	
+216:6	else	else
+216:11	{	
+217:5	IDENT	expected
+217:13	(	
+217:14	IDENT	p
+217:15	,	
+217:17	STRING	"import path"
+217:30	)	
+217:31	;	\n
+218:4	}	
+218:5	;	\n
+219:4	return	return
+219:11	IDENT	absent
+219:17	(	
+219:18	)	
+219:19	;	\n
+220:3	}	
+220:4	;	\n
+221:3	IDENT	s
+221:5	:=	
+221:8	IDENT	newNode
+221:15	(	
+221:16	STRING	"ImportSpec"
+221:28	,	
+221:30	IDENT	p
+221:31	.	
+221:32	IDENT	tok
+221:35	,	
+221:37	IDENT	p
+221:38	.	
+221:39	IDENT	tok
+221:42	.	
+221:43	IDENT	lit
+221:46	)	
+221:47	;	\n
+222:3	IDENT	advance
+222:10	(	
+222:11	IDENT	p
+222:12	)	
+222:13	;	\n
+223:3	IDENT	expectSemi
+223:13	(	
+223:14	IDENT	p
+223:15	)	
+223:16	;	\n
+224:3	return	return
+224:10	IDENT	s
+224:11	;	\n
+225:2	}	
+225:3	;	\n
+226:2	if	if
+226:5	IDENT	keyword
+226:13	==	
+226:16	IDENT	tokType
+226:24	{	
+227:3	IDENT	name
+227:8	:=	
+227:11	IDENT	expect
+227:17	(	
+227:18	IDENT	p
 227:19	,	
-227:21	IDENT	parseType
-227:30	(	
-227:31	IDENT	p
-227:32	)	
-227:33	)	
-227:34	;	\n
-228:3	IDENT	expectSemi
-228:13	(	
-228:14	IDENT	p
-228:15	)	
-228:16	;	\n
-229:3	return	return
+227:21	IDENT	tokIdent
+227:29	)	
+227:30	;	\n
+228:3	IDENT	s
+228:5	:=	
+228:8	IDENT	newNode
+228:15	(	
+228:16	STRING	"TypeSpec"
+228:26	,	
+228:28	IDENT	name
+228:32	,	
+228:34	STRING	""
+228:36	)	
+228:37	;	\n
+229:3	IDENT	addKid
+229:9	(	
 229:10	IDENT	s
-229:11	;	\n
-230:2	}	
-230:3	;	\n
-234:2	IDENT	s
-234:4	:=	
-234:7	IDENT	newNode
-234:14	(	
-234:15	STRING	"ValueSpec"
-234:26	,	
-234:28	IDENT	p
-234:29	.	
-234:30	IDENT	tok
-234:33	,	
-234:35	STRING	""
-234:37	)	
-234:38	;	\n
-235:2	IDENT	addKid
-235:8	(	
-235:9	IDENT	s
-235:10	,	
-235:12	STRING	"name"
-235:18	,	
-235:20	IDENT	parseIdent
-235:30	(	
-235:31	IDENT	p
-235:32	)	
-235:33	)	
-235:34	;	\n
-236:2	for	for
-236:6	IDENT	p
-236:7	.	
-236:8	IDENT	tok
-236:11	.	
-236:12	IDENT	kind
-236:17	==	
-236:20	IDENT	tokComma
-236:29	{	
-237:3	IDENT	advance
-237:10	(	
-237:11	IDENT	p
-237:12	)	
-237:13	;	\n
+229:11	,	
+229:13	STRING	"name"
+229:19	,	
+229:21	IDENT	newNode
+229:28	(	
+229:29	STRING	"Ident"
+229:36	,	
+229:38	IDENT	name
+229:42	,	
+229:44	IDENT	name
+229:48	.	
+229:49	IDENT	lit
+229:52	)	
+229:53	)	
+229:54	;	\n
+230:3	if	if
+230:6	IDENT	p
+230:7	.	
+230:8	IDENT	tok
+230:11	.	
+230:12	IDENT	kind
+230:17	==	
+230:20	IDENT	tokAssign
+230:30	{	
+231:4	IDENT	errorAt
+231:11	(	
+231:12	IDENT	p
+231:13	,	
+231:15	IDENT	p
+231:16	.	
+231:17	IDENT	tok
+231:20	,	
+231:22	STRING	"type aliases are not in Goo-0"
+231:53	)	
+231:54	;	\n
+232:4	return	return
+232:11	IDENT	s
+232:12	;	\n
+233:3	}	
+233:4	;	\n
+234:3	if	if
+234:6	IDENT	p
+234:7	.	
+234:8	IDENT	tok
+234:11	.	
+234:12	IDENT	kind
+234:17	==	
+234:20	IDENT	tokLBrack
+234:30	{	
+235:4	IDENT	errorAt
+235:11	(	
+235:12	IDENT	p
+235:13	,	
+235:15	IDENT	p
+235:16	.	
+235:17	IDENT	tok
+235:20	,	
+235:22	STRING	"generic types are not in Goo-0"
+235:54	)	
+235:55	;	\n
+236:4	return	return
+236:11	IDENT	s
+236:12	;	\n
+237:3	}	
+237:4	;	\n
 238:3	IDENT	addKid
 238:9	(	
 238:10	IDENT	s
 238:11	,	
-238:13	STRING	"name"
+238:13	STRING	"type"
 238:19	,	
-238:21	IDENT	parseIdent
-238:31	(	
-238:32	IDENT	p
+238:21	IDENT	parseType
+238:30	(	
+238:31	IDENT	p
+238:32	)	
 238:33	)	
-238:34	)	
-238:35	;	\n
-239:2	}	
-239:3	;	\n
-240:2	if	if
-240:5	IDENT	keyword
-240:13	==	
-240:16	IDENT	tokConst
-240:25	&&	
-240:28	(	
-240:29	IDENT	p
-240:30	.	
-240:31	IDENT	tok
-240:34	.	
-240:35	IDENT	kind
-240:40	==	
-240:43	IDENT	tokSemicolon
-240:56	||	
-240:59	IDENT	p
-240:60	.	
-240:61	IDENT	tok
-240:64	.	
-240:65	IDENT	kind
-240:70	==	
-240:73	IDENT	tokRParen
-240:83	||	
-240:86	IDENT	p
-240:87	.	
-240:88	IDENT	tok
-240:91	.	
-240:92	IDENT	kind
-240:97	==	
-240:100	IDENT	tokEOF
-240:106	)	
-240:108	{	
-241:3	IDENT	addKid
-241:9	(	
-241:10	IDENT	s
-241:11	,	
-241:13	STRING	"type"
-241:19	,	
-241:21	IDENT	absent
-241:27	(	
-241:28	)	
-241:29	)	
-241:30	;	\n
-242:3	IDENT	expectSemi
-242:13	(	
-242:14	IDENT	p
-242:15	)	
-242:16	;	\n
-243:3	return	return
-243:10	IDENT	s
-243:11	;	\n
-244:2	}	
-244:3	;	\n
-245:2	if	if
-245:5	IDENT	p
-245:6	.	
-245:7	IDENT	tok
-245:10	.	
-245:11	IDENT	kind
-245:16	==	
-245:19	IDENT	tokAssign
-245:29	{	
-246:3	IDENT	addKid
-246:9	(	
-246:10	IDENT	s
-246:11	,	
-246:13	STRING	"type"
-246:19	,	
-246:21	IDENT	absent
-246:27	(	
-246:28	)	
-246:29	)	
-246:30	;	\n
-247:2	}	
-247:4	else	else
-247:9	{	
-248:3	IDENT	addKid
-248:9	(	
-248:10	IDENT	s
-248:11	,	
-248:13	STRING	"type"
-248:19	,	
-248:21	IDENT	parseType
-248:30	(	
-248:31	IDENT	p
-248:32	)	
-248:33	)	
-248:34	;	\n
-249:2	}	
-249:3	;	\n
-250:2	if	if
-250:5	IDENT	p
-250:6	.	
-250:7	IDENT	tok
-250:10	.	
-250:11	IDENT	kind
-250:16	==	
-250:19	IDENT	tokAssign
-250:29	{	
-251:3	IDENT	advance
-251:10	(	
-251:11	IDENT	p
-251:12	)	
-251:13	;	\n
-252:3	IDENT	vals
-252:8	:=	
-252:11	IDENT	parseExprList
-252:24	(	
-252:25	IDENT	p
-252:26	)	
-252:27	;	\n
-253:3	IDENT	moveKids
-253:11	(	
-253:12	IDENT	s
-253:13	,	
-253:15	STRING	"value"
-253:22	,	
-253:24	IDENT	vals
-253:28	)	
-253:29	;	\n
-254:2	}	
-254:3	;	\n
-255:2	IDENT	expectSemi
-255:12	(	
-255:13	IDENT	p
-255:14	)	
-255:15	;	\n
-256:2	return	return
-256:9	IDENT	s
-256:10	;	\n
-257:1	}	
-257:2	;	\n
-259:1	func	func
-259:6	IDENT	parseIdent
-259:16	(	
-259:17	IDENT	p
-259:19	*	
-259:20	IDENT	Parser
-259:26	)	
-259:28	*	
-259:29	IDENT	Node
-259:34	{	
-260:2	IDENT	t
-260:4	:=	
-260:7	IDENT	expect
-260:13	(	
-260:14	IDENT	p
-260:15	,	
-260:17	IDENT	tokIdent
-260:25	)	
-260:26	;	\n
-261:2	return	return
-261:9	IDENT	newNode
-261:16	(	
-261:17	STRING	"Ident"
-261:24	,	
-261:26	IDENT	t
-261:27	,	
-261:29	IDENT	t
-261:30	.	
-261:31	IDENT	lit
-261:34	)	
-261:35	;	\n
-262:1	}	
-262:2	;	\n
-265:1	func	func
-265:6	IDENT	parseType
-265:15	(	
-265:16	IDENT	p
-265:18	*	
-265:19	IDENT	Parser
-265:25	)	
-265:27	*	
-265:28	IDENT	Node
-265:33	{	
-266:2	IDENT	t
-266:4	:=	
-266:7	IDENT	p
-266:8	.	
-266:9	IDENT	tok
-266:12	;	\n
-267:2	if	if
-267:5	IDENT	t
-267:6	.	
-267:7	IDENT	kind
-267:12	==	
-267:15	IDENT	tokIdent
-267:24	{	
-268:3	IDENT	advance
-268:10	(	
-268:11	IDENT	p
-268:12	)	
-268:13	;	\n
-269:3	if	if
-269:6	IDENT	p
-269:7	.	
-269:8	IDENT	tok
-269:11	.	
-269:12	IDENT	kind
-269:17	==	
-269:20	IDENT	tokPeriod
-269:30	{	
-271:4	IDENT	errorAt
-271:11	(	
-271:12	IDENT	p
-271:13	,	
-271:15	IDENT	p
-271:16	.	
-271:17	IDENT	tok
-271:20	,	
-271:22	STRING	"qualified types are not in Goo-0"
-271:56	)	
-271:57	;	\n
-272:3	}	
-272:4	;	\n
-273:3	return	return
-273:10	IDENT	newNode
-273:17	(	
-273:18	STRING	"Ident"
-273:25	,	
-273:27	IDENT	t
-273:28	,	
-273:30	IDENT	t
-273:31	.	
-273:32	IDENT	lit
-273:35	)	
-273:36	;	\n
-274:2	}	
-274:3	;	\n
-275:2	if	if
-275:5	IDENT	t
-275:6	.	
-275:7	IDENT	kind
-275:12	==	
-275:15	IDENT	tokLBrack
-275:25	{	
-276:3	return	return
-276:10	IDENT	parseSliceType
-276:24	(	
-276:25	IDENT	p
-276:26	)	
-276:27	;	\n
-277:2	}	
-277:3	;	\n
+238:34	;	\n
+239:3	IDENT	expectSemi
+239:13	(	
+239:14	IDENT	p
+239:15	)	
+239:16	;	\n
+240:3	return	return
+240:10	IDENT	s
+240:11	;	\n
+241:2	}	
+241:3	;	\n
+245:2	IDENT	s
+245:4	:=	
+245:7	IDENT	newNode
+245:14	(	
+245:15	STRING	"ValueSpec"
+245:26	,	
+245:28	IDENT	p
+245:29	.	
+245:30	IDENT	tok
+245:33	,	
+245:35	STRING	""
+245:37	)	
+245:38	;	\n
+246:2	IDENT	addKid
+246:8	(	
+246:9	IDENT	s
+246:10	,	
+246:12	STRING	"name"
+246:18	,	
+246:20	IDENT	parseIdent
+246:30	(	
+246:31	IDENT	p
+246:32	)	
+246:33	)	
+246:34	;	\n
+247:2	for	for
+247:6	IDENT	p
+247:7	.	
+247:8	IDENT	tok
+247:11	.	
+247:12	IDENT	kind
+247:17	==	
+247:20	IDENT	tokComma
+247:29	{	
+248:3	IDENT	advance
+248:10	(	
+248:11	IDENT	p
+248:12	)	
+248:13	;	\n
+249:3	IDENT	addKid
+249:9	(	
+249:10	IDENT	s
+249:11	,	
+249:13	STRING	"name"
+249:19	,	
+249:21	IDENT	parseIdent
+249:31	(	
+249:32	IDENT	p
+249:33	)	
+249:34	)	
+249:35	;	\n
+250:2	}	
+250:3	;	\n
+251:2	if	if
+251:5	IDENT	keyword
+251:13	==	
+251:16	IDENT	tokConst
+251:25	&&	
+251:28	(	
+251:29	IDENT	p
+251:30	.	
+251:31	IDENT	tok
+251:34	.	
+251:35	IDENT	kind
+251:40	==	
+251:43	IDENT	tokSemicolon
+251:56	||	
+251:59	IDENT	p
+251:60	.	
+251:61	IDENT	tok
+251:64	.	
+251:65	IDENT	kind
+251:70	==	
+251:73	IDENT	tokRParen
+251:83	||	
+251:86	IDENT	p
+251:87	.	
+251:88	IDENT	tok
+251:91	.	
+251:92	IDENT	kind
+251:97	==	
+251:100	IDENT	tokEOF
+251:106	)	
+251:108	{	
+252:3	IDENT	addKid
+252:9	(	
+252:10	IDENT	s
+252:11	,	
+252:13	STRING	"type"
+252:19	,	
+252:21	IDENT	absent
+252:27	(	
+252:28	)	
+252:29	)	
+252:30	;	\n
+253:3	IDENT	expectSemi
+253:13	(	
+253:14	IDENT	p
+253:15	)	
+253:16	;	\n
+254:3	return	return
+254:10	IDENT	s
+254:11	;	\n
+255:2	}	
+255:3	;	\n
+256:2	if	if
+256:5	IDENT	p
+256:6	.	
+256:7	IDENT	tok
+256:10	.	
+256:11	IDENT	kind
+256:16	==	
+256:19	IDENT	tokAssign
+256:29	{	
+257:3	IDENT	addKid
+257:9	(	
+257:10	IDENT	s
+257:11	,	
+257:13	STRING	"type"
+257:19	,	
+257:21	IDENT	absent
+257:27	(	
+257:28	)	
+257:29	)	
+257:30	;	\n
+258:2	}	
+258:4	else	else
+258:9	{	
+259:3	IDENT	addKid
+259:9	(	
+259:10	IDENT	s
+259:11	,	
+259:13	STRING	"type"
+259:19	,	
+259:21	IDENT	parseType
+259:30	(	
+259:31	IDENT	p
+259:32	)	
+259:33	)	
+259:34	;	\n
+260:2	}	
+260:3	;	\n
+261:2	if	if
+261:5	IDENT	p
+261:6	.	
+261:7	IDENT	tok
+261:10	.	
+261:11	IDENT	kind
+261:16	==	
+261:19	IDENT	tokAssign
+261:29	{	
+262:3	IDENT	advance
+262:10	(	
+262:11	IDENT	p
+262:12	)	
+262:13	;	\n
+263:3	IDENT	vals
+263:8	:=	
+263:11	IDENT	parseExprList
+263:24	(	
+263:25	IDENT	p
+263:26	)	
+263:27	;	\n
+264:3	IDENT	moveKids
+264:11	(	
+264:12	IDENT	s
+264:13	,	
+264:15	STRING	"value"
+264:22	,	
+264:24	IDENT	vals
+264:28	)	
+264:29	;	\n
+265:2	}	
+265:3	;	\n
+266:2	IDENT	expectSemi
+266:12	(	
+266:13	IDENT	p
+266:14	)	
+266:15	;	\n
+267:2	return	return
+267:9	IDENT	s
+267:10	;	\n
+268:1	}	
+268:2	;	\n
+270:1	func	func
+270:6	IDENT	parseIdent
+270:16	(	
+270:17	IDENT	p
+270:19	*	
+270:20	IDENT	Parser
+270:26	)	
+270:28	*	
+270:29	IDENT	Node
+270:34	{	
+271:2	IDENT	t
+271:4	:=	
+271:7	IDENT	expect
+271:13	(	
+271:14	IDENT	p
+271:15	,	
+271:17	IDENT	tokIdent
+271:25	)	
+271:26	;	\n
+272:2	return	return
+272:9	IDENT	newNode
+272:16	(	
+272:17	STRING	"Ident"
+272:24	,	
+272:26	IDENT	t
+272:27	,	
+272:29	IDENT	t
+272:30	.	
+272:31	IDENT	lit
+272:34	)	
+272:35	;	\n
+273:1	}	
+273:2	;	\n
+276:1	func	func
+276:6	IDENT	parseType
+276:15	(	
+276:16	IDENT	p
+276:18	*	
+276:19	IDENT	Parser
+276:25	)	
+276:27	*	
+276:28	IDENT	Node
+276:33	{	
+277:2	IDENT	t
+277:4	:=	
+277:7	IDENT	p
+277:8	.	
+277:9	IDENT	tok
+277:12	;	\n
 278:2	if	if
 278:5	IDENT	t
 278:6	.	
 278:7	IDENT	kind
 278:12	==	
-278:15	IDENT	tokMul
-278:22	{	
+278:15	IDENT	tokIdent
+278:24	{	
 279:3	IDENT	advance
 279:10	(	
 279:11	IDENT	p
 279:12	)	
 279:13	;	\n
-280:3	IDENT	s
-280:5	:=	
-280:8	IDENT	newNode
-280:15	(	
-280:16	STRING	"StarExpr"
-280:26	,	
-280:28	IDENT	t
-280:29	,	
-280:31	STRING	""
-280:33	)	
-280:34	;	\n
-281:3	IDENT	addKid
-281:9	(	
-281:10	IDENT	s
-281:11	,	
-281:13	STRING	"x"
-281:16	,	
-281:18	IDENT	parseType
-281:27	(	
-281:28	IDENT	p
-281:29	)	
-281:30	)	
-281:31	;	\n
-282:3	return	return
-282:10	IDENT	s
-282:11	;	\n
-283:2	}	
-283:3	;	\n
-284:2	if	if
-284:5	IDENT	t
-284:6	.	
-284:7	IDENT	kind
-284:12	==	
-284:15	IDENT	tokStruct
-284:25	{	
-285:3	return	return
-285:10	IDENT	parseStructType
-285:25	(	
-285:26	IDENT	p
-285:27	)	
-285:28	;	\n
-286:2	}	
-286:3	;	\n
-287:2	if	if
-287:5	IDENT	t
-287:6	.	
-287:7	IDENT	kind
-287:12	==	
-287:15	IDENT	tokFunc
-287:23	{	
-288:3	IDENT	errorAt
-288:10	(	
-288:11	IDENT	p
-288:12	,	
-288:14	IDENT	t
-288:15	,	
-288:17	STRING	"function types are not in Goo-0"
-288:50	)	
-288:51	;	\n
-289:3	return	return
-289:10	IDENT	absent
-289:16	(	
-289:17	)	
-289:18	;	\n
-290:2	}	
-290:3	;	\n
-291:2	IDENT	expected
-291:10	(	
-291:11	IDENT	p
-291:12	,	
-291:14	STRING	"type"
-291:20	)	
-291:21	;	\n
-292:2	return	return
-292:9	IDENT	absent
-292:15	(	
-292:16	)	
-292:17	;	\n
-293:1	}	
-293:2	;	\n
-297:1	func	func
-297:6	IDENT	parseSliceType
-297:20	(	
-297:21	IDENT	p
-297:23	*	
-297:24	IDENT	Parser
-297:30	)	
-297:32	*	
-297:33	IDENT	Node
-297:38	{	
-298:2	IDENT	lb
-298:5	:=	
-298:8	IDENT	expect
-298:14	(	
-298:15	IDENT	p
-298:16	,	
-298:18	IDENT	tokLBrack
-298:27	)	
-298:28	;	\n
-299:2	if	if
-299:5	IDENT	p
-299:6	.	
-299:7	IDENT	tok
-299:10	.	
-299:11	IDENT	kind
-299:16	!=	
-299:19	IDENT	tokRBrack
-299:29	{	
-300:3	IDENT	errorAt
-300:10	(	
-300:11	IDENT	p
-300:12	,	
-300:14	IDENT	lb
-300:16	,	
-300:18	STRING	"arrays are not in Goo-0"
-300:43	)	
-300:44	;	\n
-301:3	return	return
-301:10	IDENT	absent
-301:16	(	
-301:17	)	
-301:18	;	\n
-302:2	}	
-302:3	;	\n
-303:2	IDENT	advance
-303:9	(	
-303:10	IDENT	p
-303:11	)	
-303:12	;	\n
-304:2	IDENT	a
-304:4	:=	
-304:7	IDENT	newNode
-304:14	(	
-304:15	STRING	"ArrayType"
-304:26	,	
-304:28	IDENT	lb
-304:30	,	
-304:32	STRING	""
-304:34	)	
-304:35	;	\n
-305:2	IDENT	addKid
-305:8	(	
-305:9	IDENT	a
-305:10	,	
-305:12	STRING	"elt"
-305:17	,	
-305:19	IDENT	parseType
-305:28	(	
-305:29	IDENT	p
-305:30	)	
-305:31	)	
-305:32	;	\n
-306:2	return	return
-306:9	IDENT	a
-306:10	;	\n
-307:1	}	
-307:2	;	\n
-311:1	func	func
-311:6	IDENT	parseStructType
-311:21	(	
-311:22	IDENT	p
-311:24	*	
-311:25	IDENT	Parser
-311:31	)	
-311:33	*	
-311:34	IDENT	Node
-311:39	{	
-312:2	IDENT	kw
-312:5	:=	
-312:8	IDENT	expect
-312:14	(	
-312:15	IDENT	p
-312:16	,	
-312:18	IDENT	tokStruct
-312:27	)	
-312:28	;	\n
-313:2	IDENT	st
-313:5	:=	
-313:8	IDENT	newNode
-313:15	(	
-313:16	STRING	"StructType"
-313:28	,	
-313:30	IDENT	kw
-313:32	,	
-313:34	STRING	""
-313:36	)	
-313:37	;	\n
-314:2	IDENT	expect
-314:8	(	
-314:9	IDENT	p
-314:10	,	
-314:12	IDENT	tokLBrace
-314:21	)	
-314:22	;	\n
-315:2	IDENT	fl
-315:5	:=	
-315:8	&	
-315:9	IDENT	Node
-315:13	{	
-315:14	IDENT	role
-315:18	:	
-315:20	STRING	""
-315:22	,	
-315:24	IDENT	kind
-315:28	:	
-315:30	STRING	"FieldList"
-315:41	,	
-315:43	IDENT	line
-315:47	:	
-315:49	INT	0
-315:50	,	
-315:52	IDENT	col
-315:55	:	
-315:57	INT	0
-315:58	,	
-315:60	IDENT	attr
-315:64	:	
-315:66	STRING	""
-315:68	,	
-315:70	IDENT	first
-315:75	:	
-315:77	IDENT	nil
-315:80	,	
-315:82	IDENT	last
-315:86	:	
-315:88	IDENT	nil
-315:91	,	
-315:93	IDENT	next
-315:97	:	
-315:99	IDENT	nil
-315:102	}	
-315:103	;	\n
-316:2	for	for
-316:6	IDENT	p
-316:7	.	
-316:8	IDENT	tok
-316:11	.	
-316:12	IDENT	kind
-316:17	==	
-316:20	IDENT	tokIdent
-316:29	{	
-317:3	IDENT	name
-317:8	:=	
-317:11	IDENT	p
-317:12	.	
-317:13	IDENT	tok
-317:16	;	\n
-318:3	IDENT	f
-318:5	:=	
-318:8	IDENT	newNode
-318:15	(	
-318:16	STRING	"Field"
-318:23	,	
-318:25	IDENT	name
-318:29	,	
-318:31	STRING	""
-318:33	)	
-318:34	;	\n
-319:3	IDENT	addKid
-319:9	(	
-319:10	IDENT	f
-319:11	,	
-319:13	STRING	"name"
-319:19	,	
-319:21	IDENT	parseIdent
-319:31	(	
-319:32	IDENT	p
-319:33	)	
-319:34	)	
-319:35	;	\n
-320:3	if	if
-320:6	IDENT	p
-320:7	.	
-320:8	IDENT	tok
-320:11	.	
-320:12	IDENT	kind
-320:17	==	
-320:20	IDENT	tokSemicolon
-320:33	||	
-320:36	IDENT	p
-320:37	.	
-320:38	IDENT	tok
-320:41	.	
-320:42	IDENT	kind
-320:47	==	
-320:50	IDENT	tokRBrace
-320:60	||	
-320:63	IDENT	p
-320:64	.	
-320:65	IDENT	tok
-320:68	.	
-320:69	IDENT	kind
-320:74	==	
-320:77	IDENT	tokPeriod
-320:87	{	
-321:4	IDENT	errorAt
-321:11	(	
-321:12	IDENT	p
-321:13	,	
-321:15	IDENT	name
-321:19	,	
-321:21	STRING	"embedded fields are not in Goo-0"
-321:55	)	
-321:56	;	\n
-322:4	return	return
-322:11	IDENT	st
-322:13	;	\n
-323:3	}	
-323:4	;	\n
-324:3	for	for
-324:7	IDENT	p
-324:8	.	
-324:9	IDENT	tok
-324:12	.	
-324:13	IDENT	kind
-324:18	==	
-324:21	IDENT	tokComma
-324:30	{	
-325:4	IDENT	advance
-325:11	(	
-325:12	IDENT	p
-325:13	)	
-325:14	;	\n
-326:4	IDENT	addKid
-326:10	(	
-326:11	IDENT	f
-326:12	,	
-326:14	STRING	"name"
-326:20	,	
-326:22	IDENT	parseIdent
-326:32	(	
-326:33	IDENT	p
-326:34	)	
-326:35	)	
-326:36	;	\n
-327:3	}	
-327:4	;	\n
-328:3	IDENT	addKid
-328:9	(	
-328:10	IDENT	f
-328:11	,	
-328:13	STRING	"type"
-328:19	,	
-328:21	IDENT	parseType
-328:30	(	
-328:31	IDENT	p
-328:32	)	
-328:33	)	
-328:34	;	\n
-329:3	if	if
-329:6	IDENT	p
-329:7	.	
-329:8	IDENT	tok
-329:11	.	
-329:12	IDENT	kind
-329:17	==	
-329:20	IDENT	tokString
-329:30	{	
-330:4	IDENT	errorAt
-330:11	(	
-330:12	IDENT	p
-330:13	,	
-330:15	IDENT	p
-330:16	.	
-330:17	IDENT	tok
-330:20	,	
-330:22	STRING	"struct tags are not in Goo-0"
-330:52	)	
-330:53	;	\n
-331:4	return	return
-331:11	IDENT	st
-331:13	;	\n
-332:3	}	
-332:4	;	\n
-333:3	IDENT	addKid
-333:9	(	
-333:10	IDENT	fl
-333:12	,	
-333:14	STRING	"field"
-333:21	,	
-333:23	IDENT	f
-333:24	)	
-333:25	;	\n
-334:3	IDENT	expectSemi
-334:13	(	
-334:14	IDENT	p
-334:15	)	
-334:16	;	\n
-335:2	}	
-335:3	;	\n
-336:2	IDENT	expect
-336:8	(	
-336:9	IDENT	p
-336:10	,	
-336:12	IDENT	tokRBrace
-336:21	)	
-336:22	;	\n
-337:2	IDENT	addKid
-337:8	(	
-337:9	IDENT	st
-337:11	,	
-337:13	STRING	"fields"
-337:21	,	
-337:23	IDENT	fl
-337:25	)	
-337:26	;	\n
-338:2	return	return
-338:9	IDENT	st
-338:11	;	\n
-339:1	}	
-339:2	;	\n
-342:1	func	func
-342:6	IDENT	parseFuncDecl
-342:19	(	
-342:20	IDENT	p
-342:22	*	
-342:23	IDENT	Parser
-342:29	)	
-342:31	*	
-342:32	IDENT	Node
-342:37	{	
-343:2	IDENT	kw
-343:5	:=	
-343:8	IDENT	expect
-343:14	(	
-343:15	IDENT	p
-343:16	,	
-343:18	IDENT	tokFunc
-343:25	)	
-343:26	;	\n
-344:2	if	if
-344:5	IDENT	p
-344:6	.	
-344:7	IDENT	tok
-344:10	.	
-344:11	IDENT	kind
-344:16	==	
-344:19	IDENT	tokLParen
-344:29	{	
-345:3	IDENT	errorAt
-345:10	(	
-345:11	IDENT	p
-345:12	,	
+280:3	if	if
+280:6	IDENT	p
+280:7	.	
+280:8	IDENT	tok
+280:11	.	
+280:12	IDENT	kind
+280:17	==	
+280:20	IDENT	tokPeriod
+280:30	{	
+282:4	IDENT	errorAt
+282:11	(	
+282:12	IDENT	p
+282:13	,	
+282:15	IDENT	p
+282:16	.	
+282:17	IDENT	tok
+282:20	,	
+282:22	STRING	"qualified types are not in Goo-0"
+282:56	)	
+282:57	;	\n
+283:3	}	
+283:4	;	\n
+284:3	return	return
+284:10	IDENT	newNode
+284:17	(	
+284:18	STRING	"Ident"
+284:25	,	
+284:27	IDENT	t
+284:28	,	
+284:30	IDENT	t
+284:31	.	
+284:32	IDENT	lit
+284:35	)	
+284:36	;	\n
+285:2	}	
+285:3	;	\n
+286:2	if	if
+286:5	IDENT	t
+286:6	.	
+286:7	IDENT	kind
+286:12	==	
+286:15	IDENT	tokLBrack
+286:25	{	
+287:3	return	return
+287:10	IDENT	parseSliceType
+287:24	(	
+287:25	IDENT	p
+287:26	)	
+287:27	;	\n
+288:2	}	
+288:3	;	\n
+289:2	if	if
+289:5	IDENT	t
+289:6	.	
+289:7	IDENT	kind
+289:12	==	
+289:15	IDENT	tokMul
+289:22	{	
+290:3	IDENT	advance
+290:10	(	
+290:11	IDENT	p
+290:12	)	
+290:13	;	\n
+291:3	IDENT	s
+291:5	:=	
+291:8	IDENT	newNode
+291:15	(	
+291:16	STRING	"StarExpr"
+291:26	,	
+291:28	IDENT	t
+291:29	,	
+291:31	STRING	""
+291:33	)	
+291:34	;	\n
+292:3	IDENT	addKid
+292:9	(	
+292:10	IDENT	s
+292:11	,	
+292:13	STRING	"x"
+292:16	,	
+292:18	IDENT	parseType
+292:27	(	
+292:28	IDENT	p
+292:29	)	
+292:30	)	
+292:31	;	\n
+293:3	return	return
+293:10	IDENT	s
+293:11	;	\n
+294:2	}	
+294:3	;	\n
+295:2	if	if
+295:5	IDENT	t
+295:6	.	
+295:7	IDENT	kind
+295:12	==	
+295:15	IDENT	tokStruct
+295:25	{	
+296:3	return	return
+296:10	IDENT	parseStructType
+296:25	(	
+296:26	IDENT	p
+296:27	)	
+296:28	;	\n
+297:2	}	
+297:3	;	\n
+298:2	if	if
+298:5	IDENT	t
+298:6	.	
+298:7	IDENT	kind
+298:12	==	
+298:15	IDENT	tokFunc
+298:23	{	
+299:3	IDENT	errorAt
+299:10	(	
+299:11	IDENT	p
+299:12	,	
+299:14	IDENT	t
+299:15	,	
+299:17	STRING	"function types are not in Goo-0"
+299:50	)	
+299:51	;	\n
+300:3	return	return
+300:10	IDENT	absent
+300:16	(	
+300:17	)	
+300:18	;	\n
+301:2	}	
+301:3	;	\n
+302:2	IDENT	expected
+302:10	(	
+302:11	IDENT	p
+302:12	,	
+302:14	STRING	"type"
+302:20	)	
+302:21	;	\n
+303:2	return	return
+303:9	IDENT	absent
+303:15	(	
+303:16	)	
+303:17	;	\n
+304:1	}	
+304:2	;	\n
+308:1	func	func
+308:6	IDENT	parseSliceType
+308:20	(	
+308:21	IDENT	p
+308:23	*	
+308:24	IDENT	Parser
+308:30	)	
+308:32	*	
+308:33	IDENT	Node
+308:38	{	
+309:2	IDENT	lb
+309:5	:=	
+309:8	IDENT	expect
+309:14	(	
+309:15	IDENT	p
+309:16	,	
+309:18	IDENT	tokLBrack
+309:27	)	
+309:28	;	\n
+310:2	if	if
+310:5	IDENT	p
+310:6	.	
+310:7	IDENT	tok
+310:10	.	
+310:11	IDENT	kind
+310:16	!=	
+310:19	IDENT	tokRBrack
+310:29	{	
+311:3	IDENT	errorAt
+311:10	(	
+311:11	IDENT	p
+311:12	,	
+311:14	IDENT	lb
+311:16	,	
+311:18	STRING	"arrays are not in Goo-0"
+311:43	)	
+311:44	;	\n
+312:3	return	return
+312:10	IDENT	absent
+312:16	(	
+312:17	)	
+312:18	;	\n
+313:2	}	
+313:3	;	\n
+314:2	IDENT	advance
+314:9	(	
+314:10	IDENT	p
+314:11	)	
+314:12	;	\n
+315:2	IDENT	a
+315:4	:=	
+315:7	IDENT	newNode
+315:14	(	
+315:15	STRING	"ArrayType"
+315:26	,	
+315:28	IDENT	lb
+315:30	,	
+315:32	STRING	""
+315:34	)	
+315:35	;	\n
+316:2	IDENT	addKid
+316:8	(	
+316:9	IDENT	a
+316:10	,	
+316:12	STRING	"elt"
+316:17	,	
+316:19	IDENT	parseType
+316:28	(	
+316:29	IDENT	p
+316:30	)	
+316:31	)	
+316:32	;	\n
+317:2	return	return
+317:9	IDENT	a
+317:10	;	\n
+318:1	}	
+318:2	;	\n
+322:1	func	func
+322:6	IDENT	parseStructType
+322:21	(	
+322:22	IDENT	p
+322:24	*	
+322:25	IDENT	Parser
+322:31	)	
+322:33	*	
+322:34	IDENT	Node
+322:39	{	
+323:2	IDENT	kw
+323:5	:=	
+323:8	IDENT	expect
+323:14	(	
+323:15	IDENT	p
+323:16	,	
+323:18	IDENT	tokStruct
+323:27	)	
+323:28	;	\n
+324:2	IDENT	st
+324:5	:=	
+324:8	IDENT	newNode
+324:15	(	
+324:16	STRING	"StructType"
+324:28	,	
+324:30	IDENT	kw
+324:32	,	
+324:34	STRING	""
+324:36	)	
+324:37	;	\n
+325:2	IDENT	expect
+325:8	(	
+325:9	IDENT	p
+325:10	,	
+325:12	IDENT	tokLBrace
+325:21	)	
+325:22	;	\n
+326:2	IDENT	fl
+326:5	:=	
+326:8	IDENT	fieldList
+326:17	(	
+326:18	)	
+326:19	;	\n
+327:2	for	for
+327:6	IDENT	p
+327:7	.	
+327:8	IDENT	tok
+327:11	.	
+327:12	IDENT	kind
+327:17	==	
+327:20	IDENT	tokIdent
+327:29	{	
+328:3	IDENT	name
+328:8	:=	
+328:11	IDENT	p
+328:12	.	
+328:13	IDENT	tok
+328:16	;	\n
+329:3	IDENT	f
+329:5	:=	
+329:8	IDENT	newNode
+329:15	(	
+329:16	STRING	"Field"
+329:23	,	
+329:25	IDENT	name
+329:29	,	
+329:31	STRING	""
+329:33	)	
+329:34	;	\n
+330:3	IDENT	addKid
+330:9	(	
+330:10	IDENT	f
+330:11	,	
+330:13	STRING	"name"
+330:19	,	
+330:21	IDENT	parseIdent
+330:31	(	
+330:32	IDENT	p
+330:33	)	
+330:34	)	
+330:35	;	\n
+331:3	if	if
+331:6	IDENT	p
+331:7	.	
+331:8	IDENT	tok
+331:11	.	
+331:12	IDENT	kind
+331:17	==	
+331:20	IDENT	tokSemicolon
+331:33	||	
+331:36	IDENT	p
+331:37	.	
+331:38	IDENT	tok
+331:41	.	
+331:42	IDENT	kind
+331:47	==	
+331:50	IDENT	tokRBrace
+331:60	||	
+331:63	IDENT	p
+331:64	.	
+331:65	IDENT	tok
+331:68	.	
+331:69	IDENT	kind
+331:74	==	
+331:77	IDENT	tokPeriod
+331:87	{	
+332:4	IDENT	errorAt
+332:11	(	
+332:12	IDENT	p
+332:13	,	
+332:15	IDENT	name
+332:19	,	
+332:21	STRING	"embedded fields are not in Goo-0"
+332:55	)	
+332:56	;	\n
+333:4	return	return
+333:11	IDENT	st
+333:13	;	\n
+334:3	}	
+334:4	;	\n
+335:3	for	for
+335:7	IDENT	p
+335:8	.	
+335:9	IDENT	tok
+335:12	.	
+335:13	IDENT	kind
+335:18	==	
+335:21	IDENT	tokComma
+335:30	{	
+336:4	IDENT	advance
+336:11	(	
+336:12	IDENT	p
+336:13	)	
+336:14	;	\n
+337:4	IDENT	addKid
+337:10	(	
+337:11	IDENT	f
+337:12	,	
+337:14	STRING	"name"
+337:20	,	
+337:22	IDENT	parseIdent
+337:32	(	
+337:33	IDENT	p
+337:34	)	
+337:35	)	
+337:36	;	\n
+338:3	}	
+338:4	;	\n
+339:3	IDENT	addKid
+339:9	(	
+339:10	IDENT	f
+339:11	,	
+339:13	STRING	"type"
+339:19	,	
+339:21	IDENT	parseType
+339:30	(	
+339:31	IDENT	p
+339:32	)	
+339:33	)	
+339:34	;	\n
+340:3	if	if
+340:6	IDENT	p
+340:7	.	
+340:8	IDENT	tok
+340:11	.	
+340:12	IDENT	kind
+340:17	==	
+340:20	IDENT	tokString
+340:30	{	
+341:4	IDENT	errorAt
+341:11	(	
+341:12	IDENT	p
+341:13	,	
+341:15	IDENT	p
+341:16	.	
+341:17	IDENT	tok
+341:20	,	
+341:22	STRING	"struct tags are not in Goo-0"
+341:52	)	
+341:53	;	\n
+342:4	return	return
+342:11	IDENT	st
+342:13	;	\n
+343:3	}	
+343:4	;	\n
+344:3	IDENT	addKid
+344:9	(	
+344:10	IDENT	fl
+344:12	,	
+344:14	STRING	"field"
+344:21	,	
+344:23	IDENT	f
+344:24	)	
+344:25	;	\n
+345:3	IDENT	expectSemi
+345:13	(	
 345:14	IDENT	p
-345:15	.	
-345:16	IDENT	tok
-345:19	,	
-345:21	STRING	"methods are not in Goo-0"
-345:47	)	
-345:48	;	\n
-346:3	return	return
-346:10	IDENT	absent
-346:16	(	
-346:17	)	
-346:18	;	\n
-347:2	}	
-347:3	;	\n
-348:2	IDENT	d
-348:4	:=	
-348:7	IDENT	newNode
-348:14	(	
-348:15	STRING	"FuncDecl"
-348:25	,	
-348:27	IDENT	kw
-348:29	,	
-348:31	STRING	""
-348:33	)	
-348:34	;	\n
-349:2	IDENT	addKid
-349:8	(	
-349:9	IDENT	d
-349:10	,	
-349:12	STRING	"name"
-349:18	,	
-349:20	IDENT	parseIdent
-349:30	(	
-349:31	IDENT	p
-349:32	)	
-349:33	)	
-349:34	;	\n
-350:2	if	if
-350:5	IDENT	p
-350:6	.	
-350:7	IDENT	tok
-350:10	.	
-350:11	IDENT	kind
-350:16	==	
-350:19	IDENT	tokLBrack
-350:29	{	
-351:3	IDENT	errorAt
-351:10	(	
-351:11	IDENT	p
-351:12	,	
-351:14	IDENT	p
-351:15	.	
-351:16	IDENT	tok
-351:19	,	
-351:21	STRING	"generic functions are not in Goo-0"
-351:57	)	
-351:58	;	\n
-352:3	return	return
-352:10	IDENT	d
-352:11	;	\n
-353:2	}	
-353:3	;	\n
-354:2	IDENT	addKid
-354:8	(	
-354:9	IDENT	d
-354:10	,	
-354:12	STRING	"params"
-354:20	,	
-354:22	IDENT	parseParams
-354:33	(	
-354:34	IDENT	p
-354:35	)	
-354:36	)	
-354:37	;	\n
+345:15	)	
+345:16	;	\n
+346:2	}	
+346:3	;	\n
+347:2	IDENT	expect
+347:8	(	
+347:9	IDENT	p
+347:10	,	
+347:12	IDENT	tokRBrace
+347:21	)	
+347:22	;	\n
+348:2	IDENT	addKid
+348:8	(	
+348:9	IDENT	st
+348:11	,	
+348:13	STRING	"fields"
+348:21	,	
+348:23	IDENT	fl
+348:25	)	
+348:26	;	\n
+349:2	return	return
+349:9	IDENT	st
+349:11	;	\n
+350:1	}	
+350:2	;	\n
+353:1	func	func
+353:6	IDENT	parseFuncDecl
+353:19	(	
+353:20	IDENT	p
+353:22	*	
+353:23	IDENT	Parser
+353:29	)	
+353:31	*	
+353:32	IDENT	Node
+353:37	{	
+354:2	IDENT	kw
+354:5	:=	
+354:8	IDENT	expect
+354:14	(	
+354:15	IDENT	p
+354:16	,	
+354:18	IDENT	tokFunc
+354:25	)	
+354:26	;	\n
 355:2	if	if
 355:5	IDENT	p
 355:6	.	
@@ -2175,1267 +2160,1214 @@
 355:16	==	
 355:19	IDENT	tokLParen
 355:29	{	
-356:3	IDENT	addKid
-356:9	(	
-356:10	IDENT	d
-356:11	,	
-356:13	STRING	"results"
-356:22	,	
-356:24	IDENT	parseParams
-356:35	(	
-356:36	IDENT	p
-356:37	)	
-356:38	)	
-356:39	;	\n
-357:2	}	
-357:4	else	else
-357:9	if	if
-357:12	IDENT	p
-357:13	.	
-357:14	IDENT	tok
-357:17	.	
-357:18	IDENT	kind
-357:23	==	
-357:26	IDENT	tokIdent
-357:35	||	
-357:38	IDENT	p
-357:39	.	
-357:40	IDENT	tok
-357:43	.	
-357:44	IDENT	kind
-357:49	==	
-357:52	IDENT	tokLBrack
-357:62	||	
-357:65	IDENT	p
-357:66	.	
-357:67	IDENT	tok
-357:70	.	
-357:71	IDENT	kind
-357:76	==	
-357:79	IDENT	tokMul
-357:86	||	
-357:89	IDENT	p
-357:90	.	
-357:91	IDENT	tok
-357:94	.	
-357:95	IDENT	kind
-357:100	==	
-357:103	IDENT	tokStruct
-357:113	||	
-357:116	IDENT	p
-357:117	.	
-357:118	IDENT	tok
-357:121	.	
-357:122	IDENT	kind
-357:127	==	
-357:130	IDENT	tokFunc
-357:138	{	
-359:3	IDENT	typ
-359:7	:=	
-359:10	IDENT	parseType
-359:19	(	
-359:20	IDENT	p
-359:21	)	
-359:22	;	\n
-360:3	IDENT	fl
-360:6	:=	
-360:9	&	
-360:10	IDENT	Node
-360:14	{	
-360:15	IDENT	role
-360:19	:	
-360:21	STRING	""
-360:23	,	
-360:25	IDENT	kind
-360:29	:	
-360:31	STRING	"FieldList"
-360:42	,	
-360:44	IDENT	line
-360:48	:	
-360:50	INT	0
-360:51	,	
-360:53	IDENT	col
-360:56	:	
-360:58	INT	0
-360:59	,	
-360:61	IDENT	attr
-360:65	:	
-360:67	STRING	""
-360:69	,	
-360:71	IDENT	first
-360:76	:	
-360:78	IDENT	nil
-360:81	,	
-360:83	IDENT	last
-360:87	:	
-360:89	IDENT	nil
-360:92	,	
-360:94	IDENT	next
-360:98	:	
-360:100	IDENT	nil
-360:103	}	
-360:104	;	\n
-361:3	IDENT	f
-361:5	:=	
-361:8	IDENT	at
-361:10	(	
-361:11	STRING	"Field"
-361:18	,	
-361:20	IDENT	typ
-361:23	,	
-361:25	STRING	""
-361:27	)	
-361:28	;	\n
-362:3	IDENT	addKid
-362:9	(	
-362:10	IDENT	f
-362:11	,	
-362:13	STRING	"type"
+356:3	IDENT	errorAt
+356:10	(	
+356:11	IDENT	p
+356:12	,	
+356:14	IDENT	p
+356:15	.	
+356:16	IDENT	tok
+356:19	,	
+356:21	STRING	"methods are not in Goo-0"
+356:47	)	
+356:48	;	\n
+357:3	return	return
+357:10	IDENT	absent
+357:16	(	
+357:17	)	
+357:18	;	\n
+358:2	}	
+358:3	;	\n
+359:2	IDENT	d
+359:4	:=	
+359:7	IDENT	newNode
+359:14	(	
+359:15	STRING	"FuncDecl"
+359:25	,	
+359:27	IDENT	kw
+359:29	,	
+359:31	STRING	""
+359:33	)	
+359:34	;	\n
+360:2	IDENT	addKid
+360:8	(	
+360:9	IDENT	d
+360:10	,	
+360:12	STRING	"name"
+360:18	,	
+360:20	IDENT	parseIdent
+360:30	(	
+360:31	IDENT	p
+360:32	)	
+360:33	)	
+360:34	;	\n
+361:2	if	if
+361:5	IDENT	p
+361:6	.	
+361:7	IDENT	tok
+361:10	.	
+361:11	IDENT	kind
+361:16	==	
+361:19	IDENT	tokLBrack
+361:29	{	
+362:3	IDENT	errorAt
+362:10	(	
+362:11	IDENT	p
+362:12	,	
+362:14	IDENT	p
+362:15	.	
+362:16	IDENT	tok
 362:19	,	
-362:21	IDENT	typ
-362:24	)	
-362:25	;	\n
-363:3	IDENT	addKid
-363:9	(	
-363:10	IDENT	fl
-363:12	,	
-363:14	STRING	"field"
-363:21	,	
-363:23	IDENT	f
-363:24	)	
-363:25	;	\n
-364:3	IDENT	addKid
-364:9	(	
-364:10	IDENT	d
-364:11	,	
-364:13	STRING	"results"
-364:22	,	
-364:24	IDENT	fl
-364:26	)	
-364:27	;	\n
-365:2	}	
-365:4	else	else
-365:9	{	
-366:3	IDENT	addKid
-366:9	(	
-366:10	IDENT	d
-366:11	,	
-366:13	STRING	"results"
-366:22	,	
-366:24	IDENT	absent
-366:30	(	
-366:31	)	
-366:32	)	
-366:33	;	\n
-367:2	}	
-367:3	;	\n
-368:2	if	if
-368:5	IDENT	p
-368:6	.	
-368:7	IDENT	tok
-368:10	.	
-368:11	IDENT	kind
-368:16	==	
-368:19	IDENT	tokLBrace
-368:29	{	
-369:3	IDENT	addKid
-369:9	(	
-369:10	IDENT	d
-369:11	,	
-369:13	STRING	"body"
-369:19	,	
-369:21	IDENT	parseBlock
-369:31	(	
-369:32	IDENT	p
-369:33	)	
-369:34	)	
-369:35	;	\n
-370:2	}	
-370:4	else	else
-370:9	{	
-371:3	IDENT	addKid
-371:9	(	
-371:10	IDENT	d
-371:11	,	
-371:13	STRING	"body"
-371:19	,	
-371:21	IDENT	absent
-371:27	(	
-371:28	)	
-371:29	)	
-371:30	;	\n
-372:2	}	
-372:3	;	\n
-373:2	IDENT	expectSemi
-373:12	(	
-373:13	IDENT	p
-373:14	)	
-373:15	;	\n
-374:2	return	return
-374:9	IDENT	d
-374:10	;	\n
-375:1	}	
-375:2	;	\n
-381:1	func	func
-381:6	IDENT	parseParams
-381:17	(	
-381:18	IDENT	p
-381:20	*	
-381:21	IDENT	Parser
-381:27	)	
-381:29	*	
-381:30	IDENT	Node
-381:35	{	
-382:2	IDENT	expect
-382:8	(	
-382:9	IDENT	p
-382:10	,	
-382:12	IDENT	tokLParen
-382:21	)	
-382:22	;	\n
-386:2	IDENT	entries
-386:10	:=	
-386:13	IDENT	absent
-386:19	(	
-386:20	)	
-386:21	;	\n
-387:2	IDENT	named
-387:8	:=	
-387:11	IDENT	false
-387:16	;	\n
-388:2	for	for
-388:6	IDENT	p
-388:7	.	
-388:8	IDENT	tok
-388:11	.	
-388:12	IDENT	kind
-388:17	!=	
-388:20	IDENT	tokRParen
-388:30	&&	
-388:33	IDENT	p
-388:34	.	
-388:35	IDENT	tok
-388:38	.	
-388:39	IDENT	kind
-388:44	!=	
-388:47	IDENT	tokEOF
-388:54	{	
-389:3	if	if
-389:6	IDENT	p
-389:7	.	
-389:8	IDENT	tok
-389:11	.	
-389:12	IDENT	kind
-389:17	==	
-389:20	IDENT	tokIdent
-389:29	{	
-390:4	IDENT	id
-390:7	:=	
-390:10	IDENT	parseIdent
-390:20	(	
-390:21	IDENT	p
-390:22	)	
-390:23	;	\n
-391:4	IDENT	e
-391:6	:=	
-391:9	IDENT	at
-391:11	(	
-391:12	STRING	"Field"
-391:19	,	
-391:21	IDENT	id
-391:23	,	
-391:25	STRING	""
-391:27	)	
-391:28	;	\n
-392:4	if	if
-392:7	IDENT	p
-392:8	.	
-392:9	IDENT	tok
-392:12	.	
-392:13	IDENT	kind
-392:18	==	
-392:21	IDENT	tokComma
-392:30	||	
-392:33	IDENT	p
-392:34	.	
-392:35	IDENT	tok
-392:38	.	
-392:39	IDENT	kind
-392:44	==	
-392:47	IDENT	tokRParen
-392:57	||	
-392:60	IDENT	p
-392:61	.	
-392:62	IDENT	tok
-392:65	.	
-392:66	IDENT	kind
-392:71	==	
-392:74	IDENT	tokPeriod
-392:84	{	
-393:5	if	if
-393:8	IDENT	p
-393:9	.	
-393:10	IDENT	tok
-393:13	.	
-393:14	IDENT	kind
-393:19	==	
-393:22	IDENT	tokPeriod
-393:32	{	
-394:6	IDENT	errorAt
-394:13	(	
-394:14	IDENT	p
-394:15	,	
-394:17	IDENT	p
-394:18	.	
-394:19	IDENT	tok
-394:22	,	
-394:24	STRING	"qualified types are not in Goo-0"
-394:58	)	
-394:59	;	\n
-395:5	}	
-395:6	;	\n
-396:5	IDENT	addKid
-396:11	(	
-396:12	IDENT	e
-396:13	,	
-396:15	STRING	"bare"
-396:21	,	
-396:23	IDENT	id
-396:25	)	
-396:26	;	\n
-397:4	}	
-397:6	else	else
-397:11	{	
-398:5	IDENT	addKid
-398:11	(	
-398:12	IDENT	e
-398:13	,	
-398:15	STRING	"name"
-398:21	,	
-398:23	IDENT	id
-398:25	)	
-398:26	;	\n
-399:5	IDENT	addKid
-399:11	(	
-399:12	IDENT	e
-399:13	,	
-399:15	STRING	"type"
-399:21	,	
-399:23	IDENT	parseType
-399:32	(	
+362:21	STRING	"generic functions are not in Goo-0"
+362:57	)	
+362:58	;	\n
+363:3	return	return
+363:10	IDENT	d
+363:11	;	\n
+364:2	}	
+364:3	;	\n
+365:2	IDENT	addKid
+365:8	(	
+365:9	IDENT	d
+365:10	,	
+365:12	STRING	"params"
+365:20	,	
+365:22	IDENT	parseParams
+365:33	(	
+365:34	IDENT	p
+365:35	)	
+365:36	)	
+365:37	;	\n
+366:2	if	if
+366:5	IDENT	p
+366:6	.	
+366:7	IDENT	tok
+366:10	.	
+366:11	IDENT	kind
+366:16	==	
+366:19	IDENT	tokLParen
+366:29	{	
+367:3	IDENT	addKid
+367:9	(	
+367:10	IDENT	d
+367:11	,	
+367:13	STRING	"results"
+367:22	,	
+367:24	IDENT	parseParams
+367:35	(	
+367:36	IDENT	p
+367:37	)	
+367:38	)	
+367:39	;	\n
+368:2	}	
+368:4	else	else
+368:9	if	if
+368:12	IDENT	p
+368:13	.	
+368:14	IDENT	tok
+368:17	.	
+368:18	IDENT	kind
+368:23	==	
+368:26	IDENT	tokIdent
+368:35	||	
+368:38	IDENT	p
+368:39	.	
+368:40	IDENT	tok
+368:43	.	
+368:44	IDENT	kind
+368:49	==	
+368:52	IDENT	tokLBrack
+368:62	||	
+368:65	IDENT	p
+368:66	.	
+368:67	IDENT	tok
+368:70	.	
+368:71	IDENT	kind
+368:76	==	
+368:79	IDENT	tokMul
+368:86	||	
+368:89	IDENT	p
+368:90	.	
+368:91	IDENT	tok
+368:94	.	
+368:95	IDENT	kind
+368:100	==	
+368:103	IDENT	tokStruct
+368:113	||	
+368:116	IDENT	p
+368:117	.	
+368:118	IDENT	tok
+368:121	.	
+368:122	IDENT	kind
+368:127	==	
+368:130	IDENT	tokFunc
+368:138	{	
+370:3	IDENT	typ
+370:7	:=	
+370:10	IDENT	parseType
+370:19	(	
+370:20	IDENT	p
+370:21	)	
+370:22	;	\n
+371:3	IDENT	fl
+371:6	:=	
+371:9	IDENT	fieldList
+371:18	(	
+371:19	)	
+371:20	;	\n
+372:3	IDENT	f
+372:5	:=	
+372:8	IDENT	at
+372:10	(	
+372:11	STRING	"Field"
+372:18	,	
+372:20	IDENT	typ
+372:23	,	
+372:25	STRING	""
+372:27	)	
+372:28	;	\n
+373:3	IDENT	addKid
+373:9	(	
+373:10	IDENT	f
+373:11	,	
+373:13	STRING	"type"
+373:19	,	
+373:21	IDENT	typ
+373:24	)	
+373:25	;	\n
+374:3	IDENT	addKid
+374:9	(	
+374:10	IDENT	fl
+374:12	,	
+374:14	STRING	"field"
+374:21	,	
+374:23	IDENT	f
+374:24	)	
+374:25	;	\n
+375:3	IDENT	addKid
+375:9	(	
+375:10	IDENT	d
+375:11	,	
+375:13	STRING	"results"
+375:22	,	
+375:24	IDENT	fl
+375:26	)	
+375:27	;	\n
+376:2	}	
+376:4	else	else
+376:9	{	
+377:3	IDENT	addKid
+377:9	(	
+377:10	IDENT	d
+377:11	,	
+377:13	STRING	"results"
+377:22	,	
+377:24	IDENT	absent
+377:30	(	
+377:31	)	
+377:32	)	
+377:33	;	\n
+378:2	}	
+378:3	;	\n
+379:2	if	if
+379:5	IDENT	p
+379:6	.	
+379:7	IDENT	tok
+379:10	.	
+379:11	IDENT	kind
+379:16	==	
+379:19	IDENT	tokLBrace
+379:29	{	
+380:3	IDENT	addKid
+380:9	(	
+380:10	IDENT	d
+380:11	,	
+380:13	STRING	"body"
+380:19	,	
+380:21	IDENT	parseBlock
+380:31	(	
+380:32	IDENT	p
+380:33	)	
+380:34	)	
+380:35	;	\n
+381:2	}	
+381:4	else	else
+381:9	{	
+382:3	IDENT	addKid
+382:9	(	
+382:10	IDENT	d
+382:11	,	
+382:13	STRING	"body"
+382:19	,	
+382:21	IDENT	absent
+382:27	(	
+382:28	)	
+382:29	)	
+382:30	;	\n
+383:2	}	
+383:3	;	\n
+384:2	IDENT	expectSemi
+384:12	(	
+384:13	IDENT	p
+384:14	)	
+384:15	;	\n
+385:2	return	return
+385:9	IDENT	d
+385:10	;	\n
+386:1	}	
+386:2	;	\n
+392:1	func	func
+392:6	IDENT	parseParams
+392:17	(	
+392:18	IDENT	p
+392:20	*	
+392:21	IDENT	Parser
+392:27	)	
+392:29	*	
+392:30	IDENT	Node
+392:35	{	
+393:2	IDENT	expect
+393:8	(	
+393:9	IDENT	p
+393:10	,	
+393:12	IDENT	tokLParen
+393:21	)	
+393:22	;	\n
+397:2	IDENT	entries
+397:10	:=	
+397:13	IDENT	absent
+397:19	(	
+397:20	)	
+397:21	;	\n
+398:2	IDENT	named
+398:8	:=	
+398:11	IDENT	false
+398:16	;	\n
+399:2	for	for
+399:6	IDENT	p
+399:7	.	
+399:8	IDENT	tok
+399:11	.	
+399:12	IDENT	kind
+399:17	!=	
+399:20	IDENT	tokRParen
+399:30	&&	
 399:33	IDENT	p
-399:34	)	
-399:35	)	
-399:36	;	\n
-400:5	IDENT	named
-400:11	=	
-400:13	IDENT	true
-400:17	;	\n
-401:4	}	
-401:5	;	\n
-402:4	IDENT	addKid
-402:10	(	
-402:11	IDENT	entries
-402:18	,	
-402:20	STRING	"entry"
-402:27	,	
-402:29	IDENT	e
-402:30	)	
-402:31	;	\n
-403:3	}	
-403:5	else	else
-403:10	{	
-404:4	IDENT	typ
-404:8	:=	
-404:11	IDENT	parseType
-404:20	(	
-404:21	IDENT	p
-404:22	)	
-404:23	;	\n
-405:4	IDENT	e
-405:6	:=	
-405:9	IDENT	at
-405:11	(	
-405:12	STRING	"Field"
-405:19	,	
-405:21	IDENT	typ
-405:24	,	
-405:26	STRING	""
-405:28	)	
-405:29	;	\n
-406:4	IDENT	addKid
-406:10	(	
-406:11	IDENT	e
-406:12	,	
-406:14	STRING	"type"
-406:20	,	
-406:22	IDENT	typ
-406:25	)	
-406:26	;	\n
-407:4	IDENT	addKid
-407:10	(	
-407:11	IDENT	entries
-407:18	,	
-407:20	STRING	"entry"
-407:27	,	
-407:29	IDENT	e
-407:30	)	
-407:31	;	\n
-408:3	}	
-408:4	;	\n
-409:3	if	if
-409:6	IDENT	p
-409:7	.	
-409:8	IDENT	tok
-409:11	.	
-409:12	IDENT	kind
-409:17	!=	
-409:20	IDENT	tokComma
-409:29	{	
-410:4	break	break
-410:9	;	\n
-411:3	}	
-411:4	;	\n
-412:3	IDENT	advance
-412:10	(	
-412:11	IDENT	p
-412:12	)	
-412:13	;	\n
-413:2	}	
-413:3	;	\n
-414:2	IDENT	expect
-414:8	(	
-414:9	IDENT	p
-414:10	,	
-414:12	IDENT	tokRParen
-414:21	)	
-414:22	;	\n
-415:2	IDENT	fl
-415:5	:=	
-415:8	&	
-415:9	IDENT	Node
-415:13	{	
-415:14	IDENT	role
-415:18	:	
-415:20	STRING	""
-415:22	,	
-415:24	IDENT	kind
-415:28	:	
-415:30	STRING	"FieldList"
-415:41	,	
-415:43	IDENT	line
-415:47	:	
-415:49	INT	0
-415:50	,	
-415:52	IDENT	col
-415:55	:	
-415:57	INT	0
-415:58	,	
-415:60	IDENT	attr
-415:64	:	
-415:66	STRING	""
-415:68	,	
-415:70	IDENT	first
-415:75	:	
-415:77	IDENT	nil
-415:80	,	
-415:82	IDENT	last
-415:86	:	
-415:88	IDENT	nil
-415:91	,	
-415:93	IDENT	next
-415:97	:	
-415:99	IDENT	nil
-415:102	}	
-415:103	;	\n
-416:2	if	if
-416:5	!	
-416:6	IDENT	named
-416:12	{	
-417:3	IDENT	e
-417:5	:=	
-417:8	IDENT	entries
-417:15	.	
-417:16	IDENT	first
-417:21	;	\n
-418:3	for	for
-418:7	IDENT	e
-418:9	!=	
-418:12	IDENT	nil
-418:16	{	
-419:4	IDENT	nx
-419:7	:=	
-419:10	IDENT	e
-419:11	.	
-419:12	IDENT	next
-419:16	;	\n
-421:4	IDENT	e
-421:5	.	
-421:6	IDENT	first
-421:11	.	
-421:12	IDENT	role
-421:17	=	
-421:19	STRING	"type"
-421:25	;	\n
-422:4	IDENT	addKid
-422:10	(	
-422:11	IDENT	fl
-422:13	,	
-422:15	STRING	"field"
-422:22	,	
-422:24	IDENT	e
-422:25	)	
-422:26	;	\n
-423:4	IDENT	e
-423:6	=	
-423:8	IDENT	nx
-423:10	;	\n
-424:3	}	
-424:4	;	\n
-425:3	return	return
-425:10	IDENT	fl
-425:12	;	\n
-426:2	}	
-426:3	;	\n
-427:2	var	var
-427:6	IDENT	group
-427:12	*	
-427:13	IDENT	Node
-427:17	;	\n
-428:2	IDENT	e
-428:4	:=	
-428:7	IDENT	entries
-428:14	.	
-428:15	IDENT	first
-428:20	;	\n
-429:2	for	for
-429:6	IDENT	e
-429:8	!=	
-429:11	IDENT	nil
-429:15	{	
-430:3	IDENT	nx
-430:6	:=	
-430:9	IDENT	e
-430:10	.	
-430:11	IDENT	next
-430:15	;	\n
-431:3	IDENT	k
-431:5	:=	
-431:8	IDENT	e
-431:9	.	
-431:10	IDENT	first
-431:15	;	\n
-432:3	if	if
-432:6	IDENT	group
-432:12	==	
-432:15	IDENT	nil
-432:19	{	
-433:4	IDENT	group
-433:10	=	
-433:12	IDENT	at
-433:14	(	
-433:15	STRING	"Field"
+399:34	.	
+399:35	IDENT	tok
+399:38	.	
+399:39	IDENT	kind
+399:44	!=	
+399:47	IDENT	tokEOF
+399:54	{	
+400:3	if	if
+400:6	IDENT	p
+400:7	.	
+400:8	IDENT	tok
+400:11	.	
+400:12	IDENT	kind
+400:17	==	
+400:20	IDENT	tokIdent
+400:29	{	
+401:4	IDENT	id
+401:7	:=	
+401:10	IDENT	parseIdent
+401:20	(	
+401:21	IDENT	p
+401:22	)	
+401:23	;	\n
+402:4	IDENT	e
+402:6	:=	
+402:9	IDENT	at
+402:11	(	
+402:12	STRING	"Field"
+402:19	,	
+402:21	IDENT	id
+402:23	,	
+402:25	STRING	""
+402:27	)	
+402:28	;	\n
+403:4	if	if
+403:7	IDENT	p
+403:8	.	
+403:9	IDENT	tok
+403:12	.	
+403:13	IDENT	kind
+403:18	==	
+403:21	IDENT	tokComma
+403:30	||	
+403:33	IDENT	p
+403:34	.	
+403:35	IDENT	tok
+403:38	.	
+403:39	IDENT	kind
+403:44	==	
+403:47	IDENT	tokRParen
+403:57	||	
+403:60	IDENT	p
+403:61	.	
+403:62	IDENT	tok
+403:65	.	
+403:66	IDENT	kind
+403:71	==	
+403:74	IDENT	tokPeriod
+403:84	{	
+404:5	if	if
+404:8	IDENT	p
+404:9	.	
+404:10	IDENT	tok
+404:13	.	
+404:14	IDENT	kind
+404:19	==	
+404:22	IDENT	tokPeriod
+404:32	{	
+405:6	IDENT	errorAt
+405:13	(	
+405:14	IDENT	p
+405:15	,	
+405:17	IDENT	p
+405:18	.	
+405:19	IDENT	tok
+405:22	,	
+405:24	STRING	"qualified types are not in Goo-0"
+405:58	)	
+405:59	;	\n
+406:5	}	
+406:6	;	\n
+407:5	IDENT	addKid
+407:11	(	
+407:12	IDENT	e
+407:13	,	
+407:15	STRING	"bare"
+407:21	,	
+407:23	IDENT	id
+407:25	)	
+407:26	;	\n
+408:4	}	
+408:6	else	else
+408:11	{	
+409:5	IDENT	addKid
+409:11	(	
+409:12	IDENT	e
+409:13	,	
+409:15	STRING	"name"
+409:21	,	
+409:23	IDENT	id
+409:25	)	
+409:26	;	\n
+410:5	IDENT	addKid
+410:11	(	
+410:12	IDENT	e
+410:13	,	
+410:15	STRING	"type"
+410:21	,	
+410:23	IDENT	parseType
+410:32	(	
+410:33	IDENT	p
+410:34	)	
+410:35	)	
+410:36	;	\n
+411:5	IDENT	named
+411:11	=	
+411:13	IDENT	true
+411:17	;	\n
+412:4	}	
+412:5	;	\n
+413:4	IDENT	addKid
+413:10	(	
+413:11	IDENT	entries
+413:18	,	
+413:20	STRING	"entry"
+413:27	,	
+413:29	IDENT	e
+413:30	)	
+413:31	;	\n
+414:3	}	
+414:5	else	else
+414:10	{	
+415:4	IDENT	typ
+415:8	:=	
+415:11	IDENT	parseType
+415:20	(	
+415:21	IDENT	p
+415:22	)	
+415:23	;	\n
+416:4	IDENT	e
+416:6	:=	
+416:9	IDENT	at
+416:11	(	
+416:12	STRING	"Field"
+416:19	,	
+416:21	IDENT	typ
+416:24	,	
+416:26	STRING	""
+416:28	)	
+416:29	;	\n
+417:4	IDENT	addKid
+417:10	(	
+417:11	IDENT	e
+417:12	,	
+417:14	STRING	"type"
+417:20	,	
+417:22	IDENT	typ
+417:25	)	
+417:26	;	\n
+418:4	IDENT	addKid
+418:10	(	
+418:11	IDENT	entries
+418:18	,	
+418:20	STRING	"entry"
+418:27	,	
+418:29	IDENT	e
+418:30	)	
+418:31	;	\n
+419:3	}	
+419:4	;	\n
+420:3	if	if
+420:6	IDENT	p
+420:7	.	
+420:8	IDENT	tok
+420:11	.	
+420:12	IDENT	kind
+420:17	!=	
+420:20	IDENT	tokComma
+420:29	{	
+421:4	break	break
+421:9	;	\n
+422:3	}	
+422:4	;	\n
+423:3	IDENT	advance
+423:10	(	
+423:11	IDENT	p
+423:12	)	
+423:13	;	\n
+424:2	}	
+424:3	;	\n
+425:2	IDENT	expect
+425:8	(	
+425:9	IDENT	p
+425:10	,	
+425:12	IDENT	tokRParen
+425:21	)	
+425:22	;	\n
+426:2	IDENT	fl
+426:5	:=	
+426:8	IDENT	fieldList
+426:17	(	
+426:18	)	
+426:19	;	\n
+427:2	if	if
+427:5	!	
+427:6	IDENT	named
+427:12	{	
+428:3	IDENT	e
+428:5	:=	
+428:8	IDENT	entries
+428:15	.	
+428:16	IDENT	first
+428:21	;	\n
+429:3	for	for
+429:7	IDENT	e
+429:9	!=	
+429:12	IDENT	nil
+429:16	{	
+430:4	IDENT	nx
+430:7	:=	
+430:10	IDENT	e
+430:11	.	
+430:12	IDENT	next
+430:16	;	\n
+432:4	IDENT	e
+432:5	.	
+432:6	IDENT	first
+432:11	.	
+432:12	IDENT	role
+432:17	=	
+432:19	STRING	"type"
+432:25	;	\n
+433:4	IDENT	addKid
+433:10	(	
+433:11	IDENT	fl
+433:13	,	
+433:15	STRING	"field"
 433:22	,	
-433:24	IDENT	k
-433:25	,	
-433:27	STRING	""
-433:29	)	
-433:30	;	\n
-434:3	}	
-434:4	;	\n
-435:3	if	if
-435:6	IDENT	k
-435:7	.	
-435:8	IDENT	role
-435:13	==	
-435:16	STRING	"bare"
-435:23	{	
-436:4	IDENT	addKid
-436:10	(	
-436:11	IDENT	group
-436:16	,	
-436:18	STRING	"name"
-436:24	,	
-436:26	IDENT	k
-436:27	)	
-436:28	;	\n
-437:3	}	
-437:5	else	else
-437:10	if	if
-437:13	IDENT	k
-437:14	.	
-437:15	IDENT	role
-437:20	==	
-437:23	STRING	"name"
-437:30	{	
-438:4	IDENT	typ
-438:8	:=	
-438:11	IDENT	k
-438:12	.	
-438:13	IDENT	next
+433:24	IDENT	e
+433:25	)	
+433:26	;	\n
+434:4	IDENT	e
+434:6	=	
+434:8	IDENT	nx
+434:10	;	\n
+435:3	}	
+435:4	;	\n
+436:3	return	return
+436:10	IDENT	fl
+436:12	;	\n
+437:2	}	
+437:3	;	\n
+438:2	var	var
+438:6	IDENT	group
+438:12	*	
+438:13	IDENT	Node
 438:17	;	\n
-439:4	IDENT	addKid
-439:10	(	
-439:11	IDENT	group
-439:16	,	
-439:18	STRING	"name"
-439:24	,	
-439:26	IDENT	k
-439:27	)	
-439:28	;	\n
-440:4	IDENT	addKid
-440:10	(	
-440:11	IDENT	group
-440:16	,	
-440:18	STRING	"type"
-440:24	,	
-440:26	IDENT	typ
-440:29	)	
-440:30	;	\n
-441:4	IDENT	addKid
-441:10	(	
-441:11	IDENT	fl
-441:13	,	
-441:15	STRING	"field"
-441:22	,	
-441:24	IDENT	group
-441:29	)	
-441:30	;	\n
-442:4	IDENT	group
-442:10	=	
-442:12	IDENT	nil
+439:2	IDENT	e
+439:4	:=	
+439:7	IDENT	entries
+439:14	.	
+439:15	IDENT	first
+439:20	;	\n
+440:2	for	for
+440:6	IDENT	e
+440:8	!=	
+440:11	IDENT	nil
+440:15	{	
+441:3	IDENT	nx
+441:6	:=	
+441:9	IDENT	e
+441:10	.	
+441:11	IDENT	next
+441:15	;	\n
+442:3	IDENT	k
+442:5	:=	
+442:8	IDENT	e
+442:9	.	
+442:10	IDENT	first
 442:15	;	\n
-443:3	}	
-443:5	else	else
-443:10	{	
-444:4	IDENT	errorAt
-444:11	(	
-444:12	IDENT	p
-444:13	,	
-444:15	IDENT	Token
-444:20	{	
-444:21	IDENT	kind
-444:25	:	
-444:27	IDENT	tokEOF
-444:33	,	
-444:35	IDENT	lit
-444:38	:	
-444:40	STRING	""
-444:42	,	
-444:44	IDENT	line
-444:48	:	
-444:50	IDENT	k
-444:51	.	
-444:52	IDENT	line
-444:56	,	
-444:58	IDENT	col
-444:61	:	
-444:63	IDENT	k
-444:64	.	
-444:65	IDENT	col
-444:68	}	
-444:69	,	
-444:71	STRING	"mixed named and unnamed parameters"
-444:107	)	
-444:108	;	\n
-445:4	return	return
-445:11	IDENT	fl
-445:13	;	\n
-446:3	}	
-446:4	;	\n
-447:3	IDENT	e
-447:5	=	
-447:7	IDENT	nx
-447:9	;	\n
-448:2	}	
-448:3	;	\n
-449:2	if	if
-449:5	IDENT	group
-449:11	!=	
-449:14	IDENT	nil
-449:18	{	
-450:3	IDENT	errorAt
+443:3	if	if
+443:6	IDENT	group
+443:12	==	
+443:15	IDENT	nil
+443:19	{	
+444:4	IDENT	group
+444:10	=	
+444:12	IDENT	at
+444:14	(	
+444:15	STRING	"Field"
+444:22	,	
+444:24	IDENT	k
+444:25	,	
+444:27	STRING	""
+444:29	)	
+444:30	;	\n
+445:3	}	
+445:4	;	\n
+446:3	if	if
+446:6	IDENT	k
+446:7	.	
+446:8	IDENT	role
+446:13	==	
+446:16	STRING	"bare"
+446:23	{	
+447:4	IDENT	addKid
+447:10	(	
+447:11	IDENT	group
+447:16	,	
+447:18	STRING	"name"
+447:24	,	
+447:26	IDENT	k
+447:27	)	
+447:28	;	\n
+448:3	}	
+448:5	else	else
+448:10	if	if
+448:13	IDENT	k
+448:14	.	
+448:15	IDENT	role
+448:20	==	
+448:23	STRING	"name"
+448:30	{	
+449:4	IDENT	typ
+449:8	:=	
+449:11	IDENT	k
+449:12	.	
+449:13	IDENT	next
+449:17	;	\n
+450:4	IDENT	addKid
 450:10	(	
-450:11	IDENT	p
-450:12	,	
-450:14	IDENT	Token
-450:19	{	
-450:20	IDENT	kind
-450:24	:	
-450:26	IDENT	tokEOF
-450:32	,	
-450:34	IDENT	lit
-450:37	:	
-450:39	STRING	""
-450:41	,	
-450:43	IDENT	line
-450:47	:	
-450:49	IDENT	group
-450:54	.	
-450:55	IDENT	line
-450:59	,	
-450:61	IDENT	col
-450:64	:	
-450:66	IDENT	group
-450:71	.	
-450:72	IDENT	col
-450:75	}	
-450:76	,	
-450:78	STRING	"missing parameter type"
-450:102	)	
-450:103	;	\n
-451:2	}	
-451:3	;	\n
-452:2	return	return
-452:9	IDENT	fl
-452:11	;	\n
-453:1	}	
-453:2	;	\n
-455:1	func	func
-455:6	IDENT	parseBlock
-455:16	(	
-455:17	IDENT	p
-455:19	*	
-455:20	IDENT	Parser
-455:26	)	
-455:28	*	
-455:29	IDENT	Node
-455:34	{	
-456:2	IDENT	lb
-456:5	:=	
-456:8	IDENT	expect
-456:14	(	
-456:15	IDENT	p
-456:16	,	
-456:18	IDENT	tokLBrace
-456:27	)	
-456:28	;	\n
-457:2	IDENT	b
-457:4	:=	
-457:7	IDENT	newNode
-457:14	(	
-457:15	STRING	"BlockStmt"
-457:26	,	
-457:28	IDENT	lb
-457:30	,	
-457:32	STRING	""
-457:34	)	
-457:35	;	\n
-458:2	IDENT	parseStmtList
-458:15	(	
-458:16	IDENT	p
-458:17	,	
-458:19	IDENT	b
-458:20	)	
-458:21	;	\n
-459:2	IDENT	expect
-459:8	(	
-459:9	IDENT	p
-459:10	,	
-459:12	IDENT	tokRBrace
-459:21	)	
-459:22	;	\n
-460:2	return	return
-460:9	IDENT	b
-460:10	;	\n
-461:1	}	
-461:2	;	\n
-463:1	func	func
-463:6	IDENT	parseStmtList
-463:19	(	
-463:20	IDENT	p
-463:22	*	
-463:23	IDENT	Parser
-463:29	,	
-463:31	IDENT	into
-463:36	*	
-463:37	IDENT	Node
-463:41	)	
-463:43	{	
-464:2	for	for
-464:6	IDENT	p
-464:7	.	
-464:8	IDENT	tok
-464:11	.	
-464:12	IDENT	kind
-464:17	!=	
-464:20	IDENT	tokCase
-464:28	&&	
-464:31	IDENT	p
-464:32	.	
-464:33	IDENT	tok
-464:36	.	
-464:37	IDENT	kind
-464:42	!=	
-464:45	IDENT	tokDefault
-464:56	&&	
-464:59	IDENT	p
-464:60	.	
-464:61	IDENT	tok
-464:64	.	
-464:65	IDENT	kind
-464:70	!=	
-464:73	IDENT	tokRBrace
-464:83	&&	
-464:86	IDENT	p
-464:87	.	
-464:88	IDENT	tok
-464:91	.	
-464:92	IDENT	kind
-464:97	!=	
-464:100	IDENT	tokEOF
-464:107	{	
-465:3	IDENT	addKid
-465:9	(	
-465:10	IDENT	into
-465:14	,	
-465:16	STRING	"stmt"
-465:22	,	
-465:24	IDENT	parseStmt
-465:33	(	
-465:34	IDENT	p
-465:35	)	
-465:36	)	
-465:37	;	\n
-466:2	}	
-466:3	;	\n
-467:1	}	
-467:2	;	\n
-471:1	func	func
-471:6	IDENT	parseStmt
-471:15	(	
-471:16	IDENT	p
-471:18	*	
-471:19	IDENT	Parser
-471:25	)	
-471:27	*	
-471:28	IDENT	Node
-471:33	{	
-472:2	IDENT	t
-472:4	:=	
-472:7	IDENT	p
-472:8	.	
-472:9	IDENT	tok
-472:12	;	\n
-473:2	switch	switch
-473:9	IDENT	t
-473:10	.	
-473:11	IDENT	kind
-473:16	{	
-474:2	case	case
-474:7	IDENT	tokVar
-474:13	,	
-474:15	IDENT	tokConst
-474:23	,	
-474:25	IDENT	tokType
-474:32	:	
-475:3	IDENT	s
-475:5	:=	
-475:8	IDENT	newNode
-475:15	(	
-475:16	STRING	"DeclStmt"
-475:26	,	
-475:28	IDENT	t
-475:29	,	
-475:31	STRING	""
-475:33	)	
-475:34	;	\n
+450:11	IDENT	group
+450:16	,	
+450:18	STRING	"name"
+450:24	,	
+450:26	IDENT	k
+450:27	)	
+450:28	;	\n
+451:4	IDENT	addKid
+451:10	(	
+451:11	IDENT	group
+451:16	,	
+451:18	STRING	"type"
+451:24	,	
+451:26	IDENT	typ
+451:29	)	
+451:30	;	\n
+452:4	IDENT	addKid
+452:10	(	
+452:11	IDENT	fl
+452:13	,	
+452:15	STRING	"field"
+452:22	,	
+452:24	IDENT	group
+452:29	)	
+452:30	;	\n
+453:4	IDENT	group
+453:10	=	
+453:12	IDENT	nil
+453:15	;	\n
+454:3	}	
+454:5	else	else
+454:10	{	
+455:4	IDENT	errorAt
+455:11	(	
+455:12	IDENT	p
+455:13	,	
+455:15	IDENT	Token
+455:20	{	
+455:21	IDENT	kind
+455:25	:	
+455:27	IDENT	tokEOF
+455:33	,	
+455:35	IDENT	lit
+455:38	:	
+455:40	STRING	""
+455:42	,	
+455:44	IDENT	line
+455:48	:	
+455:50	IDENT	k
+455:51	.	
+455:52	IDENT	line
+455:56	,	
+455:58	IDENT	col
+455:61	:	
+455:63	IDENT	k
+455:64	.	
+455:65	IDENT	col
+455:68	}	
+455:69	,	
+455:71	STRING	"mixed named and unnamed parameters"
+455:107	)	
+455:108	;	\n
+456:4	return	return
+456:11	IDENT	fl
+456:13	;	\n
+457:3	}	
+457:4	;	\n
+458:3	IDENT	e
+458:5	=	
+458:7	IDENT	nx
+458:9	;	\n
+459:2	}	
+459:3	;	\n
+460:2	if	if
+460:5	IDENT	group
+460:11	!=	
+460:14	IDENT	nil
+460:18	{	
+461:3	IDENT	errorAt
+461:10	(	
+461:11	IDENT	p
+461:12	,	
+461:14	IDENT	Token
+461:19	{	
+461:20	IDENT	kind
+461:24	:	
+461:26	IDENT	tokEOF
+461:32	,	
+461:34	IDENT	lit
+461:37	:	
+461:39	STRING	""
+461:41	,	
+461:43	IDENT	line
+461:47	:	
+461:49	IDENT	group
+461:54	.	
+461:55	IDENT	line
+461:59	,	
+461:61	IDENT	col
+461:64	:	
+461:66	IDENT	group
+461:71	.	
+461:72	IDENT	col
+461:75	}	
+461:76	,	
+461:78	STRING	"missing parameter type"
+461:102	)	
+461:103	;	\n
+462:2	}	
+462:3	;	\n
+463:2	return	return
+463:9	IDENT	fl
+463:11	;	\n
+464:1	}	
+464:2	;	\n
+466:1	func	func
+466:6	IDENT	parseBlock
+466:16	(	
+466:17	IDENT	p
+466:19	*	
+466:20	IDENT	Parser
+466:26	)	
+466:28	*	
+466:29	IDENT	Node
+466:34	{	
+467:2	IDENT	lb
+467:5	:=	
+467:8	IDENT	expect
+467:14	(	
+467:15	IDENT	p
+467:16	,	
+467:18	IDENT	tokLBrace
+467:27	)	
+467:28	;	\n
+468:2	IDENT	b
+468:4	:=	
+468:7	IDENT	newNode
+468:14	(	
+468:15	STRING	"BlockStmt"
+468:26	,	
+468:28	IDENT	lb
+468:30	,	
+468:32	STRING	""
+468:34	)	
+468:35	;	\n
+469:2	IDENT	parseStmtList
+469:15	(	
+469:16	IDENT	p
+469:17	,	
+469:19	IDENT	b
+469:20	)	
+469:21	;	\n
+470:2	IDENT	expect
+470:8	(	
+470:9	IDENT	p
+470:10	,	
+470:12	IDENT	tokRBrace
+470:21	)	
+470:22	;	\n
+471:2	return	return
+471:9	IDENT	b
+471:10	;	\n
+472:1	}	
+472:2	;	\n
+474:1	func	func
+474:6	IDENT	parseStmtList
+474:19	(	
+474:20	IDENT	p
+474:22	*	
+474:23	IDENT	Parser
+474:29	,	
+474:31	IDENT	into
+474:36	*	
+474:37	IDENT	Node
+474:41	)	
+474:43	{	
+475:2	for	for
+475:6	IDENT	p
+475:7	.	
+475:8	IDENT	tok
+475:11	.	
+475:12	IDENT	kind
+475:17	!=	
+475:20	IDENT	tokCase
+475:28	&&	
+475:31	IDENT	p
+475:32	.	
+475:33	IDENT	tok
+475:36	.	
+475:37	IDENT	kind
+475:42	!=	
+475:45	IDENT	tokDefault
+475:56	&&	
+475:59	IDENT	p
+475:60	.	
+475:61	IDENT	tok
+475:64	.	
+475:65	IDENT	kind
+475:70	!=	
+475:73	IDENT	tokRBrace
+475:83	&&	
+475:86	IDENT	p
+475:87	.	
+475:88	IDENT	tok
+475:91	.	
+475:92	IDENT	kind
+475:97	!=	
+475:100	IDENT	tokEOF
+475:107	{	
 476:3	IDENT	addKid
 476:9	(	
-476:10	IDENT	s
-476:11	,	
-476:13	STRING	"decl"
-476:19	,	
-476:21	IDENT	parseGenDecl
+476:10	IDENT	into
+476:14	,	
+476:16	STRING	"stmt"
+476:22	,	
+476:24	IDENT	parseStmt
 476:33	(	
 476:34	IDENT	p
 476:35	)	
 476:36	)	
 476:37	;	\n
-477:3	return	return
-477:10	IDENT	s
-477:11	;	\n
-478:2	case	case
-478:7	IDENT	tokIdent
-478:15	,	
-478:17	IDENT	tokInt
-478:23	,	
-478:25	IDENT	tokChar
-478:32	,	
-478:34	IDENT	tokString
-478:43	,	
-478:45	IDENT	tokLParen
-478:54	,	
-478:56	IDENT	tokLBrack
-478:65	,	
-478:67	IDENT	tokStruct
-478:76	,	
-478:78	IDENT	tokAdd
-478:84	,	
-478:86	IDENT	tokSub
-478:92	,	
-478:94	IDENT	tokMul
-478:100	,	
-478:102	IDENT	tokAnd
-478:108	,	
-478:110	IDENT	tokXor
-478:116	,	
-478:118	IDENT	tokNot
-478:124	:	
-479:3	IDENT	s
-479:5	:=	
-479:8	IDENT	parseSimpleStmt
-479:23	(	
-479:24	IDENT	p
-479:25	)	
-479:26	;	\n
-480:3	IDENT	expectSemi
-480:13	(	
-480:14	IDENT	p
-480:15	)	
-480:16	;	\n
-481:3	return	return
-481:10	IDENT	s
-481:11	;	\n
-482:2	case	case
-482:7	IDENT	tokReturn
-482:16	:	
-483:3	IDENT	advance
-483:10	(	
-483:11	IDENT	p
-483:12	)	
-483:13	;	\n
-484:3	IDENT	s
-484:5	:=	
-484:8	IDENT	newNode
-484:15	(	
-484:16	STRING	"ReturnStmt"
-484:28	,	
-484:30	IDENT	t
-484:31	,	
-484:33	STRING	""
-484:35	)	
-484:36	;	\n
-485:3	if	if
-485:6	IDENT	p
-485:7	.	
-485:8	IDENT	tok
-485:11	.	
-485:12	IDENT	kind
-485:17	!=	
-485:20	IDENT	tokSemicolon
-485:33	&&	
-485:36	IDENT	p
-485:37	.	
-485:38	IDENT	tok
-485:41	.	
-485:42	IDENT	kind
-485:47	!=	
-485:50	IDENT	tokRBrace
-485:60	{	
-486:4	IDENT	moveKids
-486:12	(	
-486:13	IDENT	s
-486:14	,	
-486:16	STRING	"result"
-486:24	,	
-486:26	IDENT	parseExprList
-486:39	(	
-486:40	IDENT	p
-486:41	)	
-486:42	)	
-486:43	;	\n
-487:3	}	
-487:4	;	\n
-488:3	IDENT	expectSemi
-488:13	(	
-488:14	IDENT	p
-488:15	)	
-488:16	;	\n
-489:3	return	return
-489:10	IDENT	s
-489:11	;	\n
-490:2	case	case
-490:7	IDENT	tokBreak
-490:15	,	
-490:17	IDENT	tokContinue
-490:28	:	
-491:3	IDENT	advance
-491:10	(	
-491:11	IDENT	p
-491:12	)	
-491:13	;	\n
-492:3	if	if
-492:6	IDENT	p
-492:7	.	
-492:8	IDENT	tok
-492:11	.	
-492:12	IDENT	kind
-492:17	==	
-492:20	IDENT	tokIdent
-492:29	{	
-493:4	IDENT	errorAt
-493:11	(	
-493:12	IDENT	p
-493:13	,	
-493:15	IDENT	p
-493:16	.	
-493:17	IDENT	tok
-493:20	,	
-493:22	STRING	"labels are not in Goo-0"
-493:47	)	
-493:48	;	\n
-494:3	}	
-494:4	;	\n
+477:2	}	
+477:3	;	\n
+478:1	}	
+478:2	;	\n
+482:1	func	func
+482:6	IDENT	parseStmt
+482:15	(	
+482:16	IDENT	p
+482:18	*	
+482:19	IDENT	Parser
+482:25	)	
+482:27	*	
+482:28	IDENT	Node
+482:33	{	
+483:2	IDENT	t
+483:4	:=	
+483:7	IDENT	p
+483:8	.	
+483:9	IDENT	tok
+483:12	;	\n
+484:2	switch	switch
+484:9	IDENT	t
+484:10	.	
+484:11	IDENT	kind
+484:16	{	
+485:2	case	case
+485:7	IDENT	tokVar
+485:13	,	
+485:15	IDENT	tokConst
+485:23	,	
+485:25	IDENT	tokType
+485:32	:	
+486:3	IDENT	s
+486:5	:=	
+486:8	IDENT	newNode
+486:15	(	
+486:16	STRING	"DeclStmt"
+486:26	,	
+486:28	IDENT	t
+486:29	,	
+486:31	STRING	""
+486:33	)	
+486:34	;	\n
+487:3	IDENT	addKid
+487:9	(	
+487:10	IDENT	s
+487:11	,	
+487:13	STRING	"decl"
+487:19	,	
+487:21	IDENT	parseGenDecl
+487:33	(	
+487:34	IDENT	p
+487:35	)	
+487:36	)	
+487:37	;	\n
+488:3	return	return
+488:10	IDENT	s
+488:11	;	\n
+489:2	case	case
+489:7	IDENT	tokIdent
+489:15	,	
+489:17	IDENT	tokInt
+489:23	,	
+489:25	IDENT	tokChar
+489:32	,	
+489:34	IDENT	tokString
+489:43	,	
+489:45	IDENT	tokLParen
+489:54	,	
+489:56	IDENT	tokLBrack
+489:65	,	
+489:67	IDENT	tokStruct
+489:76	,	
+489:78	IDENT	tokAdd
+489:84	,	
+489:86	IDENT	tokSub
+489:92	,	
+489:94	IDENT	tokMul
+489:100	,	
+489:102	IDENT	tokAnd
+489:108	,	
+489:110	IDENT	tokXor
+489:116	,	
+489:118	IDENT	tokNot
+489:124	:	
+490:3	IDENT	s
+490:5	:=	
+490:8	IDENT	parseSimpleStmt
+490:23	(	
+490:24	IDENT	p
+490:25	)	
+490:26	;	\n
+491:3	IDENT	expectSemi
+491:13	(	
+491:14	IDENT	p
+491:15	)	
+491:16	;	\n
+492:3	return	return
+492:10	IDENT	s
+492:11	;	\n
+493:2	case	case
+493:7	IDENT	tokReturn
+493:16	:	
+494:3	IDENT	advance
+494:10	(	
+494:11	IDENT	p
+494:12	)	
+494:13	;	\n
 495:3	IDENT	s
 495:5	:=	
 495:8	IDENT	newNode
 495:15	(	
-495:16	STRING	"BranchStmt"
+495:16	STRING	"ReturnStmt"
 495:28	,	
 495:30	IDENT	t
 495:31	,	
-495:33	IDENT	kindName
-495:41	(	
-495:42	IDENT	t
-495:43	.	
-495:44	IDENT	kind
-495:48	)	
-495:49	)	
-495:50	;	\n
-496:3	IDENT	expectSemi
-496:13	(	
-496:14	IDENT	p
-496:15	)	
-496:16	;	\n
-497:3	return	return
-497:10	IDENT	s
-497:11	;	\n
-498:2	case	case
-498:7	IDENT	tokLBrace
-498:16	:	
-499:3	IDENT	s
-499:5	:=	
-499:8	IDENT	parseBlock
-499:18	(	
-499:19	IDENT	p
-499:20	)	
-499:21	;	\n
-500:3	IDENT	expectSemi
-500:13	(	
-500:14	IDENT	p
-500:15	)	
-500:16	;	\n
-501:3	return	return
-501:10	IDENT	s
-501:11	;	\n
-502:2	case	case
-502:7	IDENT	tokIf
-502:12	:	
-503:3	return	return
-503:10	IDENT	parseIf
-503:17	(	
-503:18	IDENT	p
-503:19	)	
-503:20	;	\n
-504:2	case	case
-504:7	IDENT	tokFor
-504:13	:	
-505:3	return	return
-505:10	IDENT	parseFor
-505:18	(	
-505:19	IDENT	p
-505:20	)	
-505:21	;	\n
-506:2	case	case
-506:7	IDENT	tokSwitch
-506:16	:	
-507:3	return	return
-507:10	IDENT	parseSwitch
-507:21	(	
-507:22	IDENT	p
-507:23	)	
-507:24	;	\n
-508:2	case	case
-508:7	IDENT	tokSemicolon
-508:19	:	
-509:3	IDENT	advance
-509:10	(	
-509:11	IDENT	p
-509:12	)	
-509:13	;	\n
-510:3	return	return
-510:10	IDENT	newNode
-510:17	(	
-510:18	STRING	"EmptyStmt"
-510:29	,	
-510:31	IDENT	t
-510:32	,	
-510:34	STRING	""
-510:36	)	
-510:37	;	\n
-511:2	case	case
-511:7	IDENT	tokFunc
-511:14	:	
-512:3	IDENT	errorAt
-512:10	(	
-512:11	IDENT	p
-512:12	,	
-512:14	IDENT	t
-512:15	,	
-512:17	STRING	"function literals are not in Goo-0"
-512:53	)	
-512:54	;	\n
-513:3	return	return
-513:10	IDENT	absent
-513:16	(	
-513:17	)	
-513:18	;	\n
-514:2	}	
-514:3	;	\n
-515:2	IDENT	expected
-515:10	(	
-515:11	IDENT	p
-515:12	,	
-515:14	STRING	"statement"
-515:25	)	
-515:26	;	\n
-516:2	return	return
-516:9	IDENT	absent
-516:15	(	
-516:16	)	
-516:17	;	\n
-517:1	}	
-517:2	;	\n
-521:1	func	func
-521:6	IDENT	parseSimpleStmt
-521:21	(	
-521:22	IDENT	p
-521:24	*	
-521:25	IDENT	Parser
-521:31	)	
-521:33	*	
-521:34	IDENT	Node
-521:39	{	
-522:2	IDENT	lhs
-522:6	:=	
-522:9	IDENT	parseExprList
-522:22	(	
-522:23	IDENT	p
-522:24	)	
-522:25	;	\n
-523:2	IDENT	first
-523:8	:=	
-523:11	IDENT	lhs
-523:14	.	
-523:15	IDENT	first
-523:20	;	\n
-524:2	IDENT	k
-524:4	:=	
-524:7	IDENT	p
-524:8	.	
-524:9	IDENT	tok
-524:12	.	
-524:13	IDENT	kind
-524:17	;	\n
-525:2	if	if
-525:5	IDENT	k
-525:7	==	
-525:10	IDENT	tokDefine
-525:20	||	
-525:23	IDENT	k
-525:25	==	
-525:28	IDENT	tokAssign
-525:38	||	
-525:41	IDENT	k
-525:43	==	
-525:46	IDENT	tokAddAssign
-525:59	||	
-525:62	IDENT	k
-525:64	==	
-525:67	IDENT	tokSubAssign
-525:80	{	
-526:3	IDENT	s
-526:5	:=	
-526:8	IDENT	at
+495:33	STRING	""
+495:35	)	
+495:36	;	\n
+496:3	if	if
+496:6	IDENT	p
+496:7	.	
+496:8	IDENT	tok
+496:11	.	
+496:12	IDENT	kind
+496:17	!=	
+496:20	IDENT	tokSemicolon
+496:33	&&	
+496:36	IDENT	p
+496:37	.	
+496:38	IDENT	tok
+496:41	.	
+496:42	IDENT	kind
+496:47	!=	
+496:50	IDENT	tokRBrace
+496:60	{	
+497:4	IDENT	moveKids
+497:12	(	
+497:13	IDENT	s
+497:14	,	
+497:16	STRING	"result"
+497:24	,	
+497:26	IDENT	parseExprList
+497:39	(	
+497:40	IDENT	p
+497:41	)	
+497:42	)	
+497:43	;	\n
+498:3	}	
+498:4	;	\n
+499:3	IDENT	expectSemi
+499:13	(	
+499:14	IDENT	p
+499:15	)	
+499:16	;	\n
+500:3	return	return
+500:10	IDENT	s
+500:11	;	\n
+501:2	case	case
+501:7	IDENT	tokBreak
+501:15	,	
+501:17	IDENT	tokContinue
+501:28	:	
+502:3	IDENT	advance
+502:10	(	
+502:11	IDENT	p
+502:12	)	
+502:13	;	\n
+503:3	if	if
+503:6	IDENT	p
+503:7	.	
+503:8	IDENT	tok
+503:11	.	
+503:12	IDENT	kind
+503:17	==	
+503:20	IDENT	tokIdent
+503:29	{	
+504:4	IDENT	errorAt
+504:11	(	
+504:12	IDENT	p
+504:13	,	
+504:15	IDENT	p
+504:16	.	
+504:17	IDENT	tok
+504:20	,	
+504:22	STRING	"labels are not in Goo-0"
+504:47	)	
+504:48	;	\n
+505:3	}	
+505:4	;	\n
+506:3	IDENT	s
+506:5	:=	
+506:8	IDENT	newNode
+506:15	(	
+506:16	STRING	"BranchStmt"
+506:28	,	
+506:30	IDENT	t
+506:31	,	
+506:33	IDENT	kindName
+506:41	(	
+506:42	IDENT	t
+506:43	.	
+506:44	IDENT	kind
+506:48	)	
+506:49	)	
+506:50	;	\n
+507:3	IDENT	expectSemi
+507:13	(	
+507:14	IDENT	p
+507:15	)	
+507:16	;	\n
+508:3	return	return
+508:10	IDENT	s
+508:11	;	\n
+509:2	case	case
+509:7	IDENT	tokLBrace
+509:16	:	
+510:3	IDENT	s
+510:5	:=	
+510:8	IDENT	parseBlock
+510:18	(	
+510:19	IDENT	p
+510:20	)	
+510:21	;	\n
+511:3	IDENT	expectSemi
+511:13	(	
+511:14	IDENT	p
+511:15	)	
+511:16	;	\n
+512:3	return	return
+512:10	IDENT	s
+512:11	;	\n
+513:2	case	case
+513:7	IDENT	tokIf
+513:12	:	
+514:3	return	return
+514:10	IDENT	parseIf
+514:17	(	
+514:18	IDENT	p
+514:19	)	
+514:20	;	\n
+515:2	case	case
+515:7	IDENT	tokFor
+515:13	:	
+516:3	return	return
+516:10	IDENT	parseFor
+516:18	(	
+516:19	IDENT	p
+516:20	)	
+516:21	;	\n
+517:2	case	case
+517:7	IDENT	tokSwitch
+517:16	:	
+518:3	return	return
+518:10	IDENT	parseSwitch
+518:21	(	
+518:22	IDENT	p
+518:23	)	
+518:24	;	\n
+519:2	case	case
+519:7	IDENT	tokSemicolon
+519:19	:	
+520:3	IDENT	advance
+520:10	(	
+520:11	IDENT	p
+520:12	)	
+520:13	;	\n
+521:3	return	return
+521:10	IDENT	newNode
+521:17	(	
+521:18	STRING	"EmptyStmt"
+521:29	,	
+521:31	IDENT	t
+521:32	,	
+521:34	STRING	""
+521:36	)	
+521:37	;	\n
+522:2	case	case
+522:7	IDENT	tokFunc
+522:14	:	
+523:3	IDENT	errorAt
+523:10	(	
+523:11	IDENT	p
+523:12	,	
+523:14	IDENT	t
+523:15	,	
+523:17	STRING	"function literals are not in Goo-0"
+523:53	)	
+523:54	;	\n
+524:3	return	return
+524:10	IDENT	absent
+524:16	(	
+524:17	)	
+524:18	;	\n
+525:2	}	
+525:3	;	\n
+526:2	IDENT	expected
 526:10	(	
-526:11	STRING	"AssignStmt"
-526:23	,	
-526:25	IDENT	first
-526:30	,	
-526:32	IDENT	kindName
-526:40	(	
-526:41	IDENT	k
-526:42	)	
-526:43	)	
-526:44	;	\n
-527:3	IDENT	advance
-527:10	(	
-527:11	IDENT	p
-527:12	)	
-527:13	;	\n
-528:3	IDENT	moveKids
-528:11	(	
-528:12	IDENT	s
-528:13	,	
-528:15	STRING	"lhs"
-528:20	,	
-528:22	IDENT	lhs
-528:25	)	
-528:26	;	\n
-529:3	IDENT	moveKids
-529:11	(	
-529:12	IDENT	s
-529:13	,	
-529:15	STRING	"rhs"
-529:20	,	
-529:22	IDENT	parseExprList
-529:35	(	
-529:36	IDENT	p
-529:37	)	
-529:38	)	
-529:39	;	\n
-530:3	return	return
-530:10	IDENT	s
-530:11	;	\n
-531:2	}	
-531:3	;	\n
-532:2	if	if
-532:5	IDENT	countKids
-532:14	(	
-532:15	IDENT	lhs
-532:18	)	
-532:20	>	
-532:22	INT	1
-532:24	{	
-533:3	IDENT	expected
-533:11	(	
-533:12	IDENT	p
-533:13	,	
-533:15	STRING	"1 expression"
-533:29	)	
-533:30	;	\n
-534:3	return	return
-534:10	IDENT	absent
-534:16	(	
-534:17	)	
-534:18	;	\n
-535:2	}	
-535:3	;	\n
+526:11	IDENT	p
+526:12	,	
+526:14	STRING	"statement"
+526:25	)	
+526:26	;	\n
+527:2	return	return
+527:9	IDENT	absent
+527:15	(	
+527:16	)	
+527:17	;	\n
+528:1	}	
+528:2	;	\n
+532:1	func	func
+532:6	IDENT	parseSimpleStmt
+532:21	(	
+532:22	IDENT	p
+532:24	*	
+532:25	IDENT	Parser
+532:31	)	
+532:33	*	
+532:34	IDENT	Node
+532:39	{	
+533:2	IDENT	lhs
+533:6	:=	
+533:9	IDENT	parseExprList
+533:22	(	
+533:23	IDENT	p
+533:24	)	
+533:25	;	\n
+534:2	IDENT	first
+534:8	:=	
+534:11	IDENT	lhs
+534:14	.	
+534:15	IDENT	first
+534:20	;	\n
+535:2	IDENT	k
+535:4	:=	
+535:7	IDENT	p
+535:8	.	
+535:9	IDENT	tok
+535:12	.	
+535:13	IDENT	kind
+535:17	;	\n
 536:2	if	if
 536:5	IDENT	k
 536:7	==	
-536:10	IDENT	tokInc
-536:17	||	
-536:20	IDENT	k
-536:22	==	
-536:25	IDENT	tokDec
-536:32	{	
+536:10	IDENT	tokDefine
+536:20	||	
+536:23	IDENT	k
+536:25	==	
+536:28	IDENT	tokAssign
+536:38	||	
+536:41	IDENT	k
+536:43	==	
+536:46	IDENT	tokAddAssign
+536:59	||	
+536:62	IDENT	k
+536:64	==	
+536:67	IDENT	tokSubAssign
+536:80	{	
 537:3	IDENT	s
 537:5	:=	
 537:8	IDENT	at
 537:10	(	
-537:11	STRING	"IncDecStmt"
+537:11	STRING	"AssignStmt"
 537:23	,	
 537:25	IDENT	first
 537:30	,	
@@ -3450,2628 +3382,2704 @@
 538:11	IDENT	p
 538:12	)	
 538:13	;	\n
-539:3	IDENT	addKid
-539:9	(	
-539:10	IDENT	s
-539:11	,	
-539:13	STRING	"x"
-539:16	,	
-539:18	IDENT	first
-539:23	)	
-539:24	;	\n
-540:3	return	return
-540:10	IDENT	s
-540:11	;	\n
-541:2	}	
-541:3	;	\n
-542:2	if	if
-542:5	IDENT	k
-542:7	==	
-542:10	IDENT	tokColon
-542:19	&&	
-542:22	IDENT	first
-542:27	.	
-542:28	IDENT	kind
-542:33	==	
-542:36	STRING	"Ident"
-542:44	{	
-543:3	IDENT	errorAt
-543:10	(	
-543:11	IDENT	p
-543:12	,	
-543:14	IDENT	p
-543:15	.	
-543:16	IDENT	tok
-543:19	,	
-543:21	STRING	"labels are not in Goo-0"
-543:46	)	
-543:47	;	\n
-544:3	return	return
-544:10	IDENT	absent
-544:16	(	
-544:17	)	
-544:18	;	\n
-545:2	}	
-545:3	;	\n
-546:2	IDENT	s
-546:4	:=	
-546:7	IDENT	at
-546:9	(	
-546:10	STRING	"ExprStmt"
-546:20	,	
-546:22	IDENT	first
-546:27	,	
-546:29	STRING	""
-546:31	)	
-546:32	;	\n
-547:2	IDENT	addKid
-547:8	(	
-547:9	IDENT	s
-547:10	,	
-547:12	STRING	"x"
-547:15	,	
-547:17	IDENT	first
-547:22	)	
-547:23	;	\n
-548:2	return	return
-548:9	IDENT	s
-548:10	;	\n
-549:1	}	
-549:2	;	\n
-553:1	func	func
-553:6	IDENT	condOf
-553:12	(	
-553:13	IDENT	p
-553:15	*	
-553:16	IDENT	Parser
-553:22	,	
-553:24	IDENT	s
-553:26	*	
-553:27	IDENT	Node
-553:31	,	
-553:33	IDENT	what
-553:38	IDENT	string
-553:44	)	
-553:46	*	
-553:47	IDENT	Node
-553:52	{	
-554:2	if	if
-554:5	IDENT	s
-554:6	.	
-554:7	IDENT	kind
-554:12	==	
-554:15	STRING	"-"
-554:19	{	
+539:3	IDENT	moveKids
+539:11	(	
+539:12	IDENT	s
+539:13	,	
+539:15	STRING	"lhs"
+539:20	,	
+539:22	IDENT	lhs
+539:25	)	
+539:26	;	\n
+540:3	IDENT	moveKids
+540:11	(	
+540:12	IDENT	s
+540:13	,	
+540:15	STRING	"rhs"
+540:20	,	
+540:22	IDENT	parseExprList
+540:35	(	
+540:36	IDENT	p
+540:37	)	
+540:38	)	
+540:39	;	\n
+541:3	return	return
+541:10	IDENT	s
+541:11	;	\n
+542:2	}	
+542:3	;	\n
+543:2	if	if
+543:5	IDENT	countKids
+543:14	(	
+543:15	IDENT	lhs
+543:18	)	
+543:20	>	
+543:22	INT	1
+543:24	{	
+544:3	IDENT	expected
+544:11	(	
+544:12	IDENT	p
+544:13	,	
+544:15	STRING	"1 expression"
+544:29	)	
+544:30	;	\n
+545:3	return	return
+545:10	IDENT	absent
+545:16	(	
+545:17	)	
+545:18	;	\n
+546:2	}	
+546:3	;	\n
+547:2	if	if
+547:5	IDENT	k
+547:7	==	
+547:10	IDENT	tokInc
+547:17	||	
+547:20	IDENT	k
+547:22	==	
+547:25	IDENT	tokDec
+547:32	{	
+548:3	IDENT	s
+548:5	:=	
+548:8	IDENT	at
+548:10	(	
+548:11	STRING	"IncDecStmt"
+548:23	,	
+548:25	IDENT	first
+548:30	,	
+548:32	IDENT	kindName
+548:40	(	
+548:41	IDENT	k
+548:42	)	
+548:43	)	
+548:44	;	\n
+549:3	IDENT	advance
+549:10	(	
+549:11	IDENT	p
+549:12	)	
+549:13	;	\n
+550:3	IDENT	addKid
+550:9	(	
+550:10	IDENT	s
+550:11	,	
+550:13	STRING	"x"
+550:16	,	
+550:18	IDENT	first
+550:23	)	
+550:24	;	\n
+551:3	return	return
+551:10	IDENT	s
+551:11	;	\n
+552:2	}	
+552:3	;	\n
+553:2	if	if
+553:5	IDENT	k
+553:7	==	
+553:10	IDENT	tokColon
+553:19	&&	
+553:22	IDENT	first
+553:27	.	
+553:28	IDENT	kind
+553:33	==	
+553:36	STRING	"Ident"
+553:44	{	
+554:3	IDENT	errorAt
+554:10	(	
+554:11	IDENT	p
+554:12	,	
+554:14	IDENT	p
+554:15	.	
+554:16	IDENT	tok
+554:19	,	
+554:21	STRING	"labels are not in Goo-0"
+554:46	)	
+554:47	;	\n
 555:3	return	return
-555:10	IDENT	s
-555:11	;	\n
+555:10	IDENT	absent
+555:16	(	
+555:17	)	
+555:18	;	\n
 556:2	}	
 556:3	;	\n
-557:2	if	if
-557:5	IDENT	s
-557:6	.	
-557:7	IDENT	kind
-557:12	!=	
-557:15	STRING	"ExprStmt"
-557:26	{	
-558:3	IDENT	errorAt
-558:10	(	
-558:11	IDENT	p
-558:12	,	
-558:14	IDENT	Token
-558:19	{	
-558:20	IDENT	kind
-558:24	:	
-558:26	IDENT	tokEOF
-558:32	,	
-558:34	IDENT	lit
-558:37	:	
-558:39	STRING	""
-558:41	,	
-558:43	IDENT	line
-558:47	:	
-558:49	IDENT	s
-558:50	.	
-558:51	IDENT	line
-558:55	,	
-558:57	IDENT	col
-558:60	:	
-558:62	IDENT	s
-558:63	.	
-558:64	IDENT	col
-558:67	}	
-558:68	,	
-558:70	STRING	"expected "
-558:81	+	
-558:82	IDENT	what
-558:86	+	
-558:87	STRING	", found simple statement"
-558:113	)	
-558:114	;	\n
-559:3	return	return
-559:10	IDENT	absent
-559:16	(	
-559:17	)	
-559:18	;	\n
-560:2	}	
-560:3	;	\n
-561:2	return	return
-561:9	IDENT	s
-561:10	.	
-561:11	IDENT	first
-561:16	;	\n
-562:1	}	
-562:2	;	\n
-565:1	func	func
-565:6	IDENT	parseIf
-565:13	(	
-565:14	IDENT	p
-565:16	*	
-565:17	IDENT	Parser
-565:23	)	
-565:25	*	
-565:26	IDENT	Node
-565:31	{	
-566:2	IDENT	kw
-566:5	:=	
-566:8	IDENT	expect
-566:14	(	
-566:15	IDENT	p
-566:16	,	
-566:18	IDENT	tokIf
-566:23	)	
-566:24	;	\n
-567:2	IDENT	s
-567:4	:=	
-567:7	IDENT	newNode
-567:14	(	
-567:15	STRING	"IfStmt"
-567:23	,	
-567:25	IDENT	kw
-567:27	,	
-567:29	STRING	""
-567:31	)	
-567:32	;	\n
+557:2	IDENT	s
+557:4	:=	
+557:7	IDENT	at
+557:9	(	
+557:10	STRING	"ExprStmt"
+557:20	,	
+557:22	IDENT	first
+557:27	,	
+557:29	STRING	""
+557:31	)	
+557:32	;	\n
+558:2	IDENT	addKid
+558:8	(	
+558:9	IDENT	s
+558:10	,	
+558:12	STRING	"x"
+558:15	,	
+558:17	IDENT	first
+558:22	)	
+558:23	;	\n
+559:2	return	return
+559:9	IDENT	s
+559:10	;	\n
+560:1	}	
+560:2	;	\n
+564:1	func	func
+564:6	IDENT	condOf
+564:12	(	
+564:13	IDENT	p
+564:15	*	
+564:16	IDENT	Parser
+564:22	,	
+564:24	IDENT	s
+564:26	*	
+564:27	IDENT	Node
+564:31	,	
+564:33	IDENT	what
+564:38	IDENT	string
+564:44	)	
+564:46	*	
+564:47	IDENT	Node
+564:52	{	
+565:2	if	if
+565:5	IDENT	s
+565:6	.	
+565:7	IDENT	kind
+565:12	==	
+565:15	STRING	"-"
+565:19	{	
+566:3	return	return
+566:10	IDENT	s
+566:11	;	\n
+567:2	}	
+567:3	;	\n
 568:2	if	if
-568:5	IDENT	p
+568:5	IDENT	s
 568:6	.	
-568:7	IDENT	tok
-568:10	.	
-568:11	IDENT	kind
-568:16	==	
-568:19	IDENT	tokLBrace
-568:29	{	
+568:7	IDENT	kind
+568:12	!=	
+568:15	STRING	"ExprStmt"
+568:26	{	
 569:3	IDENT	errorAt
 569:10	(	
 569:11	IDENT	p
 569:12	,	
-569:14	IDENT	p
-569:15	.	
-569:16	IDENT	tok
-569:19	,	
-569:21	STRING	"missing condition in if statement"
-569:56	)	
-569:57	;	\n
+569:14	IDENT	Token
+569:19	{	
+569:20	IDENT	kind
+569:24	:	
+569:26	IDENT	tokEOF
+569:32	,	
+569:34	IDENT	lit
+569:37	:	
+569:39	STRING	""
+569:41	,	
+569:43	IDENT	line
+569:47	:	
+569:49	IDENT	s
+569:50	.	
+569:51	IDENT	line
+569:55	,	
+569:57	IDENT	col
+569:60	:	
+569:62	IDENT	s
+569:63	.	
+569:64	IDENT	col
+569:67	}	
+569:68	,	
+569:70	STRING	"expected "
+569:81	+	
+569:82	IDENT	what
+569:86	+	
+569:87	STRING	", found simple statement"
+569:113	)	
+569:114	;	\n
 570:3	return	return
-570:10	IDENT	s
-570:11	;	\n
+570:10	IDENT	absent
+570:16	(	
+570:17	)	
+570:18	;	\n
 571:2	}	
 571:3	;	\n
-572:2	IDENT	prev
-572:7	:=	
-572:10	IDENT	p
-572:11	.	
-572:12	IDENT	exprLev
-572:19	;	\n
-573:2	IDENT	p
-573:3	.	
-573:4	IDENT	exprLev
-573:12	=	
-573:14	-	
-573:15	INT	1
-573:16	;	\n
-574:2	IDENT	init
-574:7	:=	
-574:10	IDENT	absent
-574:16	(	
-574:17	)	
-574:18	;	\n
-575:2	if	if
-575:5	IDENT	p
-575:6	.	
-575:7	IDENT	tok
-575:10	.	
-575:11	IDENT	kind
-575:16	!=	
-575:19	IDENT	tokSemicolon
-575:32	{	
-576:3	IDENT	init
-576:8	=	
-576:10	IDENT	parseSimpleStmt
-576:25	(	
-576:26	IDENT	p
-576:27	)	
-576:28	;	\n
-577:2	}	
-577:3	;	\n
-578:2	IDENT	cond
-578:7	:=	
-578:10	IDENT	absent
-578:16	(	
-578:17	)	
-578:18	;	\n
+572:2	return	return
+572:9	IDENT	s
+572:10	.	
+572:11	IDENT	first
+572:16	;	\n
+573:1	}	
+573:2	;	\n
+576:1	func	func
+576:6	IDENT	parseIf
+576:13	(	
+576:14	IDENT	p
+576:16	*	
+576:17	IDENT	Parser
+576:23	)	
+576:25	*	
+576:26	IDENT	Node
+576:31	{	
+577:2	IDENT	kw
+577:5	:=	
+577:8	IDENT	expect
+577:14	(	
+577:15	IDENT	p
+577:16	,	
+577:18	IDENT	tokIf
+577:23	)	
+577:24	;	\n
+578:2	IDENT	s
+578:4	:=	
+578:7	IDENT	newNode
+578:14	(	
+578:15	STRING	"IfStmt"
+578:23	,	
+578:25	IDENT	kw
+578:27	,	
+578:29	STRING	""
+578:31	)	
+578:32	;	\n
 579:2	if	if
 579:5	IDENT	p
 579:6	.	
 579:7	IDENT	tok
 579:10	.	
 579:11	IDENT	kind
-579:16	!=	
+579:16	==	
 579:19	IDENT	tokLBrace
 579:29	{	
-580:3	IDENT	expect
-580:9	(	
-580:10	IDENT	p
-580:11	,	
-580:13	IDENT	tokSemicolon
-580:25	)	
-580:26	;	\n
-581:3	if	if
-581:6	IDENT	p
-581:7	.	
-581:8	IDENT	tok
-581:11	.	
-581:12	IDENT	kind
-581:17	!=	
-581:20	IDENT	tokLBrace
-581:30	{	
-582:4	IDENT	cond
-582:9	=	
-582:11	IDENT	parseSimpleStmt
-582:26	(	
-582:27	IDENT	p
-582:28	)	
-582:29	;	\n
-583:3	}	
-583:4	;	\n
-584:2	}	
-584:4	else	else
-584:9	{	
-585:3	IDENT	cond
-585:8	=	
-585:10	IDENT	init
-585:14	;	\n
-586:3	IDENT	init
-586:8	=	
-586:10	IDENT	absent
-586:16	(	
-586:17	)	
-586:18	;	\n
-587:2	}	
-587:3	;	\n
-588:2	IDENT	p
-588:3	.	
-588:4	IDENT	exprLev
-588:12	=	
-588:14	IDENT	prev
-588:18	;	\n
-589:2	IDENT	addKid
-589:8	(	
-589:9	IDENT	s
-589:10	,	
-589:12	STRING	"init"
-589:18	,	
-589:20	IDENT	init
-589:24	)	
-589:25	;	\n
-590:2	IDENT	addKid
-590:8	(	
-590:9	IDENT	s
-590:10	,	
-590:12	STRING	"cond"
-590:18	,	
-590:20	IDENT	condOf
-590:26	(	
-590:27	IDENT	p
-590:28	,	
-590:30	IDENT	cond
-590:34	,	
-590:36	STRING	"boolean expression"
-590:56	)	
-590:57	)	
-590:58	;	\n
-591:2	IDENT	addKid
-591:8	(	
-591:9	IDENT	s
-591:10	,	
-591:12	STRING	"body"
-591:18	,	
-591:20	IDENT	parseBlock
-591:30	(	
-591:31	IDENT	p
-591:32	)	
-591:33	)	
-591:34	;	\n
-592:2	if	if
-592:5	IDENT	p
-592:6	.	
-592:7	IDENT	tok
-592:10	.	
-592:11	IDENT	kind
-592:16	!=	
-592:19	IDENT	tokElse
-592:27	{	
-593:3	IDENT	addKid
-593:9	(	
-593:10	IDENT	s
-593:11	,	
-593:13	STRING	"else"
-593:19	,	
-593:21	IDENT	absent
-593:27	(	
+580:3	IDENT	errorAt
+580:10	(	
+580:11	IDENT	p
+580:12	,	
+580:14	IDENT	p
+580:15	.	
+580:16	IDENT	tok
+580:19	,	
+580:21	STRING	"missing condition in if statement"
+580:56	)	
+580:57	;	\n
+581:3	return	return
+581:10	IDENT	s
+581:11	;	\n
+582:2	}	
+582:3	;	\n
+583:2	IDENT	prev
+583:7	:=	
+583:10	IDENT	p
+583:11	.	
+583:12	IDENT	exprLev
+583:19	;	\n
+584:2	IDENT	p
+584:3	.	
+584:4	IDENT	exprLev
+584:12	=	
+584:14	-	
+584:15	INT	1
+584:16	;	\n
+585:2	IDENT	init
+585:7	:=	
+585:10	IDENT	absent
+585:16	(	
+585:17	)	
+585:18	;	\n
+586:2	if	if
+586:5	IDENT	p
+586:6	.	
+586:7	IDENT	tok
+586:10	.	
+586:11	IDENT	kind
+586:16	!=	
+586:19	IDENT	tokSemicolon
+586:32	{	
+587:3	IDENT	init
+587:8	=	
+587:10	IDENT	parseSimpleStmt
+587:25	(	
+587:26	IDENT	p
+587:27	)	
+587:28	;	\n
+588:2	}	
+588:3	;	\n
+589:2	IDENT	cond
+589:7	:=	
+589:10	IDENT	absent
+589:16	(	
+589:17	)	
+589:18	;	\n
+590:2	if	if
+590:5	IDENT	p
+590:6	.	
+590:7	IDENT	tok
+590:10	.	
+590:11	IDENT	kind
+590:16	!=	
+590:19	IDENT	tokLBrace
+590:29	{	
+591:3	IDENT	expect
+591:9	(	
+591:10	IDENT	p
+591:11	,	
+591:13	IDENT	tokSemicolon
+591:25	)	
+591:26	;	\n
+592:3	if	if
+592:6	IDENT	p
+592:7	.	
+592:8	IDENT	tok
+592:11	.	
+592:12	IDENT	kind
+592:17	!=	
+592:20	IDENT	tokLBrace
+592:30	{	
+593:4	IDENT	cond
+593:9	=	
+593:11	IDENT	parseSimpleStmt
+593:26	(	
+593:27	IDENT	p
 593:28	)	
-593:29	)	
-593:30	;	\n
-594:3	IDENT	expectSemi
-594:13	(	
-594:14	IDENT	p
-594:15	)	
-594:16	;	\n
-595:3	return	return
-595:10	IDENT	s
-595:11	;	\n
-596:2	}	
-596:3	;	\n
-597:2	IDENT	advance
-597:9	(	
-597:10	IDENT	p
-597:11	)	
-597:12	;	\n
-598:2	if	if
-598:5	IDENT	p
-598:6	.	
-598:7	IDENT	tok
-598:10	.	
-598:11	IDENT	kind
-598:16	==	
-598:19	IDENT	tokIf
-598:25	{	
-599:3	IDENT	addKid
-599:9	(	
-599:10	IDENT	s
-599:11	,	
-599:13	STRING	"else"
-599:19	,	
-599:21	IDENT	parseIf
-599:28	(	
-599:29	IDENT	p
-599:30	)	
-599:31	)	
-599:32	;	\n
-600:2	}	
-600:4	else	else
-600:9	if	if
-600:12	IDENT	p
-600:13	.	
-600:14	IDENT	tok
-600:17	.	
-600:18	IDENT	kind
-600:23	==	
-600:26	IDENT	tokLBrace
-600:36	{	
-601:3	IDENT	addKid
-601:9	(	
-601:10	IDENT	s
-601:11	,	
-601:13	STRING	"else"
-601:19	,	
-601:21	IDENT	parseBlock
-601:31	(	
-601:32	IDENT	p
-601:33	)	
-601:34	)	
-601:35	;	\n
-602:3	IDENT	expectSemi
-602:13	(	
-602:14	IDENT	p
-602:15	)	
-602:16	;	\n
-603:2	}	
-603:4	else	else
-603:9	{	
-604:3	IDENT	expected
-604:11	(	
-604:12	IDENT	p
-604:13	,	
-604:15	STRING	"if statement or block"
-604:38	)	
-604:39	;	\n
-605:2	}	
-605:3	;	\n
-606:2	return	return
-606:9	IDENT	s
-606:10	;	\n
-607:1	}	
-607:2	;	\n
-610:1	func	func
-610:6	IDENT	parseFor
-610:14	(	
-610:15	IDENT	p
-610:17	*	
-610:18	IDENT	Parser
-610:24	)	
-610:26	*	
-610:27	IDENT	Node
-610:32	{	
-611:2	IDENT	kw
-611:5	:=	
-611:8	IDENT	expect
-611:14	(	
-611:15	IDENT	p
-611:16	,	
-611:18	IDENT	tokFor
-611:24	)	
-611:25	;	\n
-612:2	IDENT	s
-612:4	:=	
-612:7	IDENT	newNode
-612:14	(	
-612:15	STRING	"ForStmt"
-612:24	,	
-612:26	IDENT	kw
-612:28	,	
-612:30	STRING	""
-612:32	)	
-612:33	;	\n
-613:2	IDENT	init
-613:7	:=	
-613:10	IDENT	absent
-613:16	(	
-613:17	)	
-613:18	;	\n
-614:2	IDENT	cond
-614:7	:=	
-614:10	IDENT	absent
-614:16	(	
-614:17	)	
-614:18	;	\n
-615:2	IDENT	post
-615:7	:=	
-615:10	IDENT	absent
-615:16	(	
-615:17	)	
-615:18	;	\n
-616:2	if	if
-616:5	IDENT	p
-616:6	.	
-616:7	IDENT	tok
-616:10	.	
-616:11	IDENT	kind
-616:16	!=	
-616:19	IDENT	tokLBrace
-616:29	{	
-617:3	IDENT	prev
-617:8	:=	
-617:11	IDENT	p
-617:12	.	
-617:13	IDENT	exprLev
-617:20	;	\n
-618:3	IDENT	p
-618:4	.	
-618:5	IDENT	exprLev
-618:13	=	
-618:15	-	
-618:16	INT	1
-618:17	;	\n
-619:3	if	if
-619:6	IDENT	p
-619:7	.	
-619:8	IDENT	tok
-619:11	.	
-619:12	IDENT	kind
-619:17	!=	
-619:20	IDENT	tokSemicolon
-619:33	{	
-620:4	IDENT	cond
-620:9	=	
-620:11	IDENT	parseSimpleStmt
-620:26	(	
-620:27	IDENT	p
-620:28	)	
-620:29	;	\n
-621:3	}	
-621:4	;	\n
-622:3	if	if
-622:6	IDENT	p
-622:7	.	
-622:8	IDENT	tok
-622:11	.	
-622:12	IDENT	kind
-622:17	==	
-622:20	IDENT	tokSemicolon
-622:33	{	
-623:4	IDENT	advance
-623:11	(	
-623:12	IDENT	p
-623:13	)	
-623:14	;	\n
-624:4	IDENT	init
-624:9	=	
-624:11	IDENT	cond
-624:15	;	\n
-625:4	IDENT	cond
-625:9	=	
-625:11	IDENT	absent
-625:17	(	
-625:18	)	
-625:19	;	\n
-626:4	if	if
-626:7	IDENT	p
-626:8	.	
-626:9	IDENT	tok
-626:12	.	
-626:13	IDENT	kind
-626:18	!=	
-626:21	IDENT	tokSemicolon
-626:34	{	
-627:5	IDENT	cond
-627:10	=	
-627:12	IDENT	parseSimpleStmt
-627:27	(	
-627:28	IDENT	p
-627:29	)	
-627:30	;	\n
-628:4	}	
-628:5	;	\n
-629:4	IDENT	expectSemi
-629:14	(	
-629:15	IDENT	p
-629:16	)	
+593:29	;	\n
+594:3	}	
+594:4	;	\n
+595:2	}	
+595:4	else	else
+595:9	{	
+596:3	IDENT	cond
+596:8	=	
+596:10	IDENT	init
+596:14	;	\n
+597:3	IDENT	init
+597:8	=	
+597:10	IDENT	absent
+597:16	(	
+597:17	)	
+597:18	;	\n
+598:2	}	
+598:3	;	\n
+599:2	IDENT	p
+599:3	.	
+599:4	IDENT	exprLev
+599:12	=	
+599:14	IDENT	prev
+599:18	;	\n
+600:2	IDENT	addKid
+600:8	(	
+600:9	IDENT	s
+600:10	,	
+600:12	STRING	"init"
+600:18	,	
+600:20	IDENT	init
+600:24	)	
+600:25	;	\n
+601:2	IDENT	addKid
+601:8	(	
+601:9	IDENT	s
+601:10	,	
+601:12	STRING	"cond"
+601:18	,	
+601:20	IDENT	condOf
+601:26	(	
+601:27	IDENT	p
+601:28	,	
+601:30	IDENT	cond
+601:34	,	
+601:36	STRING	"boolean expression"
+601:56	)	
+601:57	)	
+601:58	;	\n
+602:2	IDENT	addKid
+602:8	(	
+602:9	IDENT	s
+602:10	,	
+602:12	STRING	"body"
+602:18	,	
+602:20	IDENT	parseBlock
+602:30	(	
+602:31	IDENT	p
+602:32	)	
+602:33	)	
+602:34	;	\n
+603:2	if	if
+603:5	IDENT	p
+603:6	.	
+603:7	IDENT	tok
+603:10	.	
+603:11	IDENT	kind
+603:16	!=	
+603:19	IDENT	tokElse
+603:27	{	
+604:3	IDENT	addKid
+604:9	(	
+604:10	IDENT	s
+604:11	,	
+604:13	STRING	"else"
+604:19	,	
+604:21	IDENT	absent
+604:27	(	
+604:28	)	
+604:29	)	
+604:30	;	\n
+605:3	IDENT	expectSemi
+605:13	(	
+605:14	IDENT	p
+605:15	)	
+605:16	;	\n
+606:3	return	return
+606:10	IDENT	s
+606:11	;	\n
+607:2	}	
+607:3	;	\n
+608:2	IDENT	advance
+608:9	(	
+608:10	IDENT	p
+608:11	)	
+608:12	;	\n
+609:2	if	if
+609:5	IDENT	p
+609:6	.	
+609:7	IDENT	tok
+609:10	.	
+609:11	IDENT	kind
+609:16	==	
+609:19	IDENT	tokIf
+609:25	{	
+610:3	IDENT	addKid
+610:9	(	
+610:10	IDENT	s
+610:11	,	
+610:13	STRING	"else"
+610:19	,	
+610:21	IDENT	parseIf
+610:28	(	
+610:29	IDENT	p
+610:30	)	
+610:31	)	
+610:32	;	\n
+611:2	}	
+611:4	else	else
+611:9	if	if
+611:12	IDENT	p
+611:13	.	
+611:14	IDENT	tok
+611:17	.	
+611:18	IDENT	kind
+611:23	==	
+611:26	IDENT	tokLBrace
+611:36	{	
+612:3	IDENT	addKid
+612:9	(	
+612:10	IDENT	s
+612:11	,	
+612:13	STRING	"else"
+612:19	,	
+612:21	IDENT	parseBlock
+612:31	(	
+612:32	IDENT	p
+612:33	)	
+612:34	)	
+612:35	;	\n
+613:3	IDENT	expectSemi
+613:13	(	
+613:14	IDENT	p
+613:15	)	
+613:16	;	\n
+614:2	}	
+614:4	else	else
+614:9	{	
+615:3	IDENT	expected
+615:11	(	
+615:12	IDENT	p
+615:13	,	
+615:15	STRING	"if statement or block"
+615:38	)	
+615:39	;	\n
+616:2	}	
+616:3	;	\n
+617:2	return	return
+617:9	IDENT	s
+617:10	;	\n
+618:1	}	
+618:2	;	\n
+621:1	func	func
+621:6	IDENT	parseFor
+621:14	(	
+621:15	IDENT	p
+621:17	*	
+621:18	IDENT	Parser
+621:24	)	
+621:26	*	
+621:27	IDENT	Node
+621:32	{	
+622:2	IDENT	kw
+622:5	:=	
+622:8	IDENT	expect
+622:14	(	
+622:15	IDENT	p
+622:16	,	
+622:18	IDENT	tokFor
+622:24	)	
+622:25	;	\n
+623:2	IDENT	s
+623:4	:=	
+623:7	IDENT	newNode
+623:14	(	
+623:15	STRING	"ForStmt"
+623:24	,	
+623:26	IDENT	kw
+623:28	,	
+623:30	STRING	""
+623:32	)	
+623:33	;	\n
+624:2	IDENT	init
+624:7	:=	
+624:10	IDENT	absent
+624:16	(	
+624:17	)	
+624:18	;	\n
+625:2	IDENT	cond
+625:7	:=	
+625:10	IDENT	absent
+625:16	(	
+625:17	)	
+625:18	;	\n
+626:2	IDENT	post
+626:7	:=	
+626:10	IDENT	absent
+626:16	(	
+626:17	)	
+626:18	;	\n
+627:2	if	if
+627:5	IDENT	p
+627:6	.	
+627:7	IDENT	tok
+627:10	.	
+627:11	IDENT	kind
+627:16	!=	
+627:19	IDENT	tokLBrace
+627:29	{	
+628:3	IDENT	prev
+628:8	:=	
+628:11	IDENT	p
+628:12	.	
+628:13	IDENT	exprLev
+628:20	;	\n
+629:3	IDENT	p
+629:4	.	
+629:5	IDENT	exprLev
+629:13	=	
+629:15	-	
+629:16	INT	1
 629:17	;	\n
-630:4	if	if
-630:7	IDENT	p
-630:8	.	
-630:9	IDENT	tok
-630:12	.	
-630:13	IDENT	kind
-630:18	!=	
-630:21	IDENT	tokLBrace
-630:31	{	
-631:5	IDENT	post
-631:10	=	
-631:12	IDENT	parseSimpleStmt
-631:27	(	
-631:28	IDENT	p
-631:29	)	
-631:30	;	\n
-632:4	}	
-632:5	;	\n
-633:3	}	
-633:4	;	\n
-634:3	IDENT	p
-634:4	.	
-634:5	IDENT	exprLev
-634:13	=	
-634:15	IDENT	prev
-634:19	;	\n
-635:2	}	
-635:3	;	\n
-636:2	IDENT	addKid
-636:8	(	
-636:9	IDENT	s
-636:10	,	
-636:12	STRING	"init"
-636:18	,	
-636:20	IDENT	init
-636:24	)	
-636:25	;	\n
-637:2	IDENT	addKid
-637:8	(	
-637:9	IDENT	s
-637:10	,	
-637:12	STRING	"cond"
-637:18	,	
-637:20	IDENT	condOf
-637:26	(	
-637:27	IDENT	p
-637:28	,	
-637:30	IDENT	cond
-637:34	,	
-637:36	STRING	"boolean or range expression"
-637:65	)	
-637:66	)	
-637:67	;	\n
-638:2	IDENT	addKid
-638:8	(	
-638:9	IDENT	s
-638:10	,	
-638:12	STRING	"post"
-638:18	,	
-638:20	IDENT	post
-638:24	)	
-638:25	;	\n
-639:2	IDENT	addKid
-639:8	(	
-639:9	IDENT	s
-639:10	,	
-639:12	STRING	"body"
-639:18	,	
-639:20	IDENT	parseBlock
-639:30	(	
-639:31	IDENT	p
-639:32	)	
-639:33	)	
-639:34	;	\n
-640:2	IDENT	expectSemi
-640:12	(	
-640:13	IDENT	p
-640:14	)	
-640:15	;	\n
-641:2	return	return
-641:9	IDENT	s
-641:10	;	\n
-642:1	}	
-642:2	;	\n
-645:1	func	func
-645:6	IDENT	parseSwitch
-645:17	(	
-645:18	IDENT	p
-645:20	*	
-645:21	IDENT	Parser
-645:27	)	
-645:29	*	
-645:30	IDENT	Node
-645:35	{	
-646:2	IDENT	kw
-646:5	:=	
-646:8	IDENT	expect
-646:14	(	
-646:15	IDENT	p
-646:16	,	
-646:18	IDENT	tokSwitch
-646:27	)	
-646:28	;	\n
-647:2	IDENT	s
-647:4	:=	
-647:7	IDENT	newNode
-647:14	(	
-647:15	STRING	"SwitchStmt"
-647:27	,	
-647:29	IDENT	kw
-647:31	,	
-647:33	STRING	""
-647:35	)	
-647:36	;	\n
-648:2	IDENT	init
-648:7	:=	
-648:10	IDENT	absent
-648:16	(	
-648:17	)	
-648:18	;	\n
-649:2	IDENT	tag
-649:6	:=	
-649:9	IDENT	absent
-649:15	(	
-649:16	)	
-649:17	;	\n
-650:2	if	if
-650:5	IDENT	p
-650:6	.	
-650:7	IDENT	tok
-650:10	.	
-650:11	IDENT	kind
-650:16	!=	
-650:19	IDENT	tokLBrace
-650:29	{	
-651:3	IDENT	prev
-651:8	:=	
-651:11	IDENT	p
-651:12	.	
-651:13	IDENT	exprLev
-651:20	;	\n
-652:3	IDENT	p
-652:4	.	
-652:5	IDENT	exprLev
-652:13	=	
-652:15	-	
-652:16	INT	1
-652:17	;	\n
-653:3	if	if
-653:6	IDENT	p
-653:7	.	
-653:8	IDENT	tok
-653:11	.	
-653:12	IDENT	kind
-653:17	!=	
-653:20	IDENT	tokSemicolon
-653:33	{	
-654:4	IDENT	tag
-654:8	=	
-654:10	IDENT	parseSimpleStmt
-654:25	(	
-654:26	IDENT	p
-654:27	)	
-654:28	;	\n
-655:3	}	
-655:4	;	\n
-656:3	if	if
-656:6	IDENT	p
-656:7	.	
-656:8	IDENT	tok
-656:11	.	
-656:12	IDENT	kind
-656:17	==	
-656:20	IDENT	tokSemicolon
-656:33	{	
-657:4	IDENT	advance
-657:11	(	
-657:12	IDENT	p
-657:13	)	
-657:14	;	\n
-658:4	IDENT	init
-658:9	=	
-658:11	IDENT	tag
-658:14	;	\n
-659:4	IDENT	tag
-659:8	=	
+630:3	if	if
+630:6	IDENT	p
+630:7	.	
+630:8	IDENT	tok
+630:11	.	
+630:12	IDENT	kind
+630:17	!=	
+630:20	IDENT	tokSemicolon
+630:33	{	
+631:4	IDENT	cond
+631:9	=	
+631:11	IDENT	parseSimpleStmt
+631:26	(	
+631:27	IDENT	p
+631:28	)	
+631:29	;	\n
+632:3	}	
+632:4	;	\n
+633:3	if	if
+633:6	IDENT	p
+633:7	.	
+633:8	IDENT	tok
+633:11	.	
+633:12	IDENT	kind
+633:17	==	
+633:20	IDENT	tokSemicolon
+633:33	{	
+634:4	IDENT	advance
+634:11	(	
+634:12	IDENT	p
+634:13	)	
+634:14	;	\n
+635:4	IDENT	init
+635:9	=	
+635:11	IDENT	cond
+635:15	;	\n
+636:4	IDENT	cond
+636:9	=	
+636:11	IDENT	absent
+636:17	(	
+636:18	)	
+636:19	;	\n
+637:4	if	if
+637:7	IDENT	p
+637:8	.	
+637:9	IDENT	tok
+637:12	.	
+637:13	IDENT	kind
+637:18	!=	
+637:21	IDENT	tokSemicolon
+637:34	{	
+638:5	IDENT	cond
+638:10	=	
+638:12	IDENT	parseSimpleStmt
+638:27	(	
+638:28	IDENT	p
+638:29	)	
+638:30	;	\n
+639:4	}	
+639:5	;	\n
+640:4	IDENT	expectSemi
+640:14	(	
+640:15	IDENT	p
+640:16	)	
+640:17	;	\n
+641:4	if	if
+641:7	IDENT	p
+641:8	.	
+641:9	IDENT	tok
+641:12	.	
+641:13	IDENT	kind
+641:18	!=	
+641:21	IDENT	tokLBrace
+641:31	{	
+642:5	IDENT	post
+642:10	=	
+642:12	IDENT	parseSimpleStmt
+642:27	(	
+642:28	IDENT	p
+642:29	)	
+642:30	;	\n
+643:4	}	
+643:5	;	\n
+644:3	}	
+644:4	;	\n
+645:3	IDENT	p
+645:4	.	
+645:5	IDENT	exprLev
+645:13	=	
+645:15	IDENT	prev
+645:19	;	\n
+646:2	}	
+646:3	;	\n
+647:2	IDENT	addKid
+647:8	(	
+647:9	IDENT	s
+647:10	,	
+647:12	STRING	"init"
+647:18	,	
+647:20	IDENT	init
+647:24	)	
+647:25	;	\n
+648:2	IDENT	addKid
+648:8	(	
+648:9	IDENT	s
+648:10	,	
+648:12	STRING	"cond"
+648:18	,	
+648:20	IDENT	condOf
+648:26	(	
+648:27	IDENT	p
+648:28	,	
+648:30	IDENT	cond
+648:34	,	
+648:36	STRING	"boolean or range expression"
+648:65	)	
+648:66	)	
+648:67	;	\n
+649:2	IDENT	addKid
+649:8	(	
+649:9	IDENT	s
+649:10	,	
+649:12	STRING	"post"
+649:18	,	
+649:20	IDENT	post
+649:24	)	
+649:25	;	\n
+650:2	IDENT	addKid
+650:8	(	
+650:9	IDENT	s
+650:10	,	
+650:12	STRING	"body"
+650:18	,	
+650:20	IDENT	parseBlock
+650:30	(	
+650:31	IDENT	p
+650:32	)	
+650:33	)	
+650:34	;	\n
+651:2	IDENT	expectSemi
+651:12	(	
+651:13	IDENT	p
+651:14	)	
+651:15	;	\n
+652:2	return	return
+652:9	IDENT	s
+652:10	;	\n
+653:1	}	
+653:2	;	\n
+656:1	func	func
+656:6	IDENT	parseSwitch
+656:17	(	
+656:18	IDENT	p
+656:20	*	
+656:21	IDENT	Parser
+656:27	)	
+656:29	*	
+656:30	IDENT	Node
+656:35	{	
+657:2	IDENT	kw
+657:5	:=	
+657:8	IDENT	expect
+657:14	(	
+657:15	IDENT	p
+657:16	,	
+657:18	IDENT	tokSwitch
+657:27	)	
+657:28	;	\n
+658:2	IDENT	s
+658:4	:=	
+658:7	IDENT	newNode
+658:14	(	
+658:15	STRING	"SwitchStmt"
+658:27	,	
+658:29	IDENT	kw
+658:31	,	
+658:33	STRING	""
+658:35	)	
+658:36	;	\n
+659:2	IDENT	init
+659:7	:=	
 659:10	IDENT	absent
 659:16	(	
 659:17	)	
 659:18	;	\n
-660:4	if	if
-660:7	IDENT	p
-660:8	.	
-660:9	IDENT	tok
-660:12	.	
-660:13	IDENT	kind
-660:18	!=	
-660:21	IDENT	tokLBrace
-660:31	{	
-661:5	IDENT	tag
-661:9	=	
-661:11	IDENT	parseSimpleStmt
-661:26	(	
-661:27	IDENT	p
-661:28	)	
-661:29	;	\n
-662:4	}	
-662:5	;	\n
-663:3	}	
-663:4	;	\n
-664:3	IDENT	p
-664:4	.	
-664:5	IDENT	exprLev
-664:13	=	
-664:15	IDENT	prev
-664:19	;	\n
-665:2	}	
-665:3	;	\n
-666:2	IDENT	addKid
-666:8	(	
-666:9	IDENT	s
-666:10	,	
-666:12	STRING	"init"
-666:18	,	
-666:20	IDENT	init
-666:24	)	
-666:25	;	\n
-667:2	IDENT	addKid
-667:8	(	
-667:9	IDENT	s
-667:10	,	
-667:12	STRING	"tag"
-667:17	,	
-667:19	IDENT	condOf
-667:25	(	
-667:26	IDENT	p
-667:27	,	
-667:29	IDENT	tag
-667:32	,	
-667:34	STRING	"switch expression"
-667:53	)	
-667:54	)	
-667:55	;	\n
-668:2	IDENT	lb
-668:5	:=	
-668:8	IDENT	expect
-668:14	(	
-668:15	IDENT	p
-668:16	,	
-668:18	IDENT	tokLBrace
-668:27	)	
-668:28	;	\n
-669:2	IDENT	body
-669:7	:=	
-669:10	IDENT	newNode
-669:17	(	
-669:18	STRING	"BlockStmt"
-669:29	,	
-669:31	IDENT	lb
-669:33	,	
-669:35	STRING	""
-669:37	)	
-669:38	;	\n
-670:2	for	for
-670:6	IDENT	p
-670:7	.	
-670:8	IDENT	tok
-670:11	.	
-670:12	IDENT	kind
-670:17	==	
-670:20	IDENT	tokCase
-670:28	||	
-670:31	IDENT	p
-670:32	.	
-670:33	IDENT	tok
-670:36	.	
-670:37	IDENT	kind
-670:42	==	
-670:45	IDENT	tokDefault
-670:56	{	
-671:3	IDENT	ct
-671:6	:=	
-671:9	IDENT	p
-671:10	.	
-671:11	IDENT	tok
-671:14	;	\n
-672:3	IDENT	advance
-672:10	(	
-672:11	IDENT	p
-672:12	)	
-672:13	;	\n
-673:3	var	var
-673:7	IDENT	c
-673:9	*	
-673:10	IDENT	Node
-673:14	;	\n
-674:3	if	if
-674:6	IDENT	ct
-674:8	.	
-674:9	IDENT	kind
-674:14	==	
-674:17	IDENT	tokCase
-674:25	{	
-675:4	IDENT	c
-675:6	=	
-675:8	IDENT	newNode
-675:15	(	
-675:16	STRING	"CaseClause"
-675:28	,	
-675:30	IDENT	ct
-675:32	,	
-675:34	STRING	"case"
-675:40	)	
-675:41	;	\n
-676:4	IDENT	moveKids
-676:12	(	
-676:13	IDENT	c
-676:14	,	
-676:16	STRING	"value"
-676:23	,	
-676:25	IDENT	parseExprList
-676:38	(	
-676:39	IDENT	p
-676:40	)	
-676:41	)	
-676:42	;	\n
-677:3	}	
-677:5	else	else
-677:10	{	
-678:4	IDENT	c
-678:6	=	
-678:8	IDENT	newNode
-678:15	(	
-678:16	STRING	"CaseClause"
-678:28	,	
-678:30	IDENT	ct
+660:2	IDENT	tag
+660:6	:=	
+660:9	IDENT	absent
+660:15	(	
+660:16	)	
+660:17	;	\n
+661:2	if	if
+661:5	IDENT	p
+661:6	.	
+661:7	IDENT	tok
+661:10	.	
+661:11	IDENT	kind
+661:16	!=	
+661:19	IDENT	tokLBrace
+661:29	{	
+662:3	IDENT	prev
+662:8	:=	
+662:11	IDENT	p
+662:12	.	
+662:13	IDENT	exprLev
+662:20	;	\n
+663:3	IDENT	p
+663:4	.	
+663:5	IDENT	exprLev
+663:13	=	
+663:15	-	
+663:16	INT	1
+663:17	;	\n
+664:3	if	if
+664:6	IDENT	p
+664:7	.	
+664:8	IDENT	tok
+664:11	.	
+664:12	IDENT	kind
+664:17	!=	
+664:20	IDENT	tokSemicolon
+664:33	{	
+665:4	IDENT	tag
+665:8	=	
+665:10	IDENT	parseSimpleStmt
+665:25	(	
+665:26	IDENT	p
+665:27	)	
+665:28	;	\n
+666:3	}	
+666:4	;	\n
+667:3	if	if
+667:6	IDENT	p
+667:7	.	
+667:8	IDENT	tok
+667:11	.	
+667:12	IDENT	kind
+667:17	==	
+667:20	IDENT	tokSemicolon
+667:33	{	
+668:4	IDENT	advance
+668:11	(	
+668:12	IDENT	p
+668:13	)	
+668:14	;	\n
+669:4	IDENT	init
+669:9	=	
+669:11	IDENT	tag
+669:14	;	\n
+670:4	IDENT	tag
+670:8	=	
+670:10	IDENT	absent
+670:16	(	
+670:17	)	
+670:18	;	\n
+671:4	if	if
+671:7	IDENT	p
+671:8	.	
+671:9	IDENT	tok
+671:12	.	
+671:13	IDENT	kind
+671:18	!=	
+671:21	IDENT	tokLBrace
+671:31	{	
+672:5	IDENT	tag
+672:9	=	
+672:11	IDENT	parseSimpleStmt
+672:26	(	
+672:27	IDENT	p
+672:28	)	
+672:29	;	\n
+673:4	}	
+673:5	;	\n
+674:3	}	
+674:4	;	\n
+675:3	IDENT	p
+675:4	.	
+675:5	IDENT	exprLev
+675:13	=	
+675:15	IDENT	prev
+675:19	;	\n
+676:2	}	
+676:3	;	\n
+677:2	IDENT	addKid
+677:8	(	
+677:9	IDENT	s
+677:10	,	
+677:12	STRING	"init"
+677:18	,	
+677:20	IDENT	init
+677:24	)	
+677:25	;	\n
+678:2	IDENT	addKid
+678:8	(	
+678:9	IDENT	s
+678:10	,	
+678:12	STRING	"tag"
+678:17	,	
+678:19	IDENT	condOf
+678:25	(	
+678:26	IDENT	p
+678:27	,	
+678:29	IDENT	tag
 678:32	,	
-678:34	STRING	"default"
-678:43	)	
-678:44	;	\n
-679:3	}	
-679:4	;	\n
-680:3	IDENT	expect
-680:9	(	
-680:10	IDENT	p
-680:11	,	
-680:13	IDENT	tokColon
-680:21	)	
-680:22	;	\n
-681:3	IDENT	parseStmtList
-681:16	(	
-681:17	IDENT	p
-681:18	,	
-681:20	IDENT	c
-681:21	)	
-681:22	;	\n
-682:3	IDENT	addKid
-682:9	(	
-682:10	IDENT	body
-682:14	,	
-682:16	STRING	"clause"
-682:24	,	
-682:26	IDENT	c
-682:27	)	
-682:28	;	\n
-683:2	}	
-683:3	;	\n
-684:2	IDENT	expect
-684:8	(	
-684:9	IDENT	p
-684:10	,	
-684:12	IDENT	tokRBrace
-684:21	)	
-684:22	;	\n
-685:2	IDENT	addKid
-685:8	(	
-685:9	IDENT	s
-685:10	,	
-685:12	STRING	"body"
-685:18	,	
-685:20	IDENT	body
-685:24	)	
-685:25	;	\n
-686:2	IDENT	expectSemi
-686:12	(	
-686:13	IDENT	p
-686:14	)	
-686:15	;	\n
-687:2	return	return
-687:9	IDENT	s
-687:10	;	\n
-688:1	}	
-688:2	;	\n
-691:1	func	func
-691:6	IDENT	parseExprList
-691:19	(	
-691:20	IDENT	p
-691:22	*	
-691:23	IDENT	Parser
-691:29	)	
-691:31	*	
-691:32	IDENT	Node
-691:37	{	
-692:2	IDENT	list
-692:7	:=	
-692:10	IDENT	absent
+678:34	STRING	"switch expression"
+678:53	)	
+678:54	)	
+678:55	;	\n
+679:2	IDENT	lb
+679:5	:=	
+679:8	IDENT	expect
+679:14	(	
+679:15	IDENT	p
+679:16	,	
+679:18	IDENT	tokLBrace
+679:27	)	
+679:28	;	\n
+680:2	IDENT	body
+680:7	:=	
+680:10	IDENT	newNode
+680:17	(	
+680:18	STRING	"BlockStmt"
+680:29	,	
+680:31	IDENT	lb
+680:33	,	
+680:35	STRING	""
+680:37	)	
+680:38	;	\n
+681:2	for	for
+681:6	IDENT	p
+681:7	.	
+681:8	IDENT	tok
+681:11	.	
+681:12	IDENT	kind
+681:17	==	
+681:20	IDENT	tokCase
+681:28	||	
+681:31	IDENT	p
+681:32	.	
+681:33	IDENT	tok
+681:36	.	
+681:37	IDENT	kind
+681:42	==	
+681:45	IDENT	tokDefault
+681:56	{	
+682:3	IDENT	ct
+682:6	:=	
+682:9	IDENT	p
+682:10	.	
+682:11	IDENT	tok
+682:14	;	\n
+683:3	IDENT	advance
+683:10	(	
+683:11	IDENT	p
+683:12	)	
+683:13	;	\n
+684:3	var	var
+684:7	IDENT	c
+684:9	*	
+684:10	IDENT	Node
+684:14	;	\n
+685:3	if	if
+685:6	IDENT	ct
+685:8	.	
+685:9	IDENT	kind
+685:14	==	
+685:17	IDENT	tokCase
+685:25	{	
+686:4	IDENT	c
+686:6	=	
+686:8	IDENT	newNode
+686:15	(	
+686:16	STRING	"CaseClause"
+686:28	,	
+686:30	IDENT	ct
+686:32	,	
+686:34	STRING	"case"
+686:40	)	
+686:41	;	\n
+687:4	IDENT	moveKids
+687:12	(	
+687:13	IDENT	c
+687:14	,	
+687:16	STRING	"value"
+687:23	,	
+687:25	IDENT	parseExprList
+687:38	(	
+687:39	IDENT	p
+687:40	)	
+687:41	)	
+687:42	;	\n
+688:3	}	
+688:5	else	else
+688:10	{	
+689:4	IDENT	c
+689:6	=	
+689:8	IDENT	newNode
+689:15	(	
+689:16	STRING	"CaseClause"
+689:28	,	
+689:30	IDENT	ct
+689:32	,	
+689:34	STRING	"default"
+689:43	)	
+689:44	;	\n
+690:3	}	
+690:4	;	\n
+691:3	IDENT	expect
+691:9	(	
+691:10	IDENT	p
+691:11	,	
+691:13	IDENT	tokColon
+691:21	)	
+691:22	;	\n
+692:3	IDENT	parseStmtList
 692:16	(	
-692:17	)	
-692:18	;	\n
-693:2	IDENT	addKid
-693:8	(	
-693:9	IDENT	list
-693:13	,	
-693:15	STRING	"x"
-693:18	,	
-693:20	IDENT	parseExpr
-693:29	(	
-693:30	IDENT	p
-693:31	)	
-693:32	)	
-693:33	;	\n
-694:2	for	for
-694:6	IDENT	p
-694:7	.	
-694:8	IDENT	tok
-694:11	.	
-694:12	IDENT	kind
-694:17	==	
-694:20	IDENT	tokComma
-694:29	{	
-695:3	IDENT	advance
-695:10	(	
-695:11	IDENT	p
-695:12	)	
-695:13	;	\n
-696:3	IDENT	addKid
-696:9	(	
-696:10	IDENT	list
-696:14	,	
-696:16	STRING	"x"
-696:19	,	
-696:21	IDENT	parseExpr
-696:30	(	
-696:31	IDENT	p
-696:32	)	
-696:33	)	
-696:34	;	\n
-697:2	}	
-697:3	;	\n
+692:17	IDENT	p
+692:18	,	
+692:20	IDENT	c
+692:21	)	
+692:22	;	\n
+693:3	IDENT	addKid
+693:9	(	
+693:10	IDENT	body
+693:14	,	
+693:16	STRING	"clause"
+693:24	,	
+693:26	IDENT	c
+693:27	)	
+693:28	;	\n
+694:2	}	
+694:3	;	\n
+695:2	IDENT	expect
+695:8	(	
+695:9	IDENT	p
+695:10	,	
+695:12	IDENT	tokRBrace
+695:21	)	
+695:22	;	\n
+696:2	IDENT	addKid
+696:8	(	
+696:9	IDENT	s
+696:10	,	
+696:12	STRING	"body"
+696:18	,	
+696:20	IDENT	body
+696:24	)	
+696:25	;	\n
+697:2	IDENT	expectSemi
+697:12	(	
+697:13	IDENT	p
+697:14	)	
+697:15	;	\n
 698:2	return	return
-698:9	IDENT	list
-698:13	;	\n
+698:9	IDENT	s
+698:10	;	\n
 699:1	}	
 699:2	;	\n
-701:1	func	func
-701:6	IDENT	parseExpr
-701:15	(	
-701:16	IDENT	p
-701:18	*	
-701:19	IDENT	Parser
-701:25	)	
-701:27	*	
-701:28	IDENT	Node
-701:33	{	
-702:2	return	return
-702:9	IDENT	parseBinary
-702:20	(	
-702:21	IDENT	p
-702:22	,	
-702:24	INT	1
-702:25	)	
-702:26	;	\n
-703:1	}	
-703:2	;	\n
-706:1	func	func
-706:6	IDENT	precedence
-706:16	(	
-706:17	IDENT	kind
-706:22	IDENT	int
-706:25	)	
-706:27	IDENT	int
-706:31	{	
-707:2	switch	switch
-707:9	IDENT	kind
-707:14	{	
-708:2	case	case
-708:7	IDENT	tokLOr
-708:13	:	
-709:3	return	return
-709:10	INT	1
-709:11	;	\n
-710:2	case	case
-710:7	IDENT	tokLAnd
-710:14	:	
-711:3	return	return
-711:10	INT	2
-711:11	;	\n
-712:2	case	case
-712:7	IDENT	tokEql
-712:13	,	
-712:15	IDENT	tokNeq
-712:21	,	
-712:23	IDENT	tokLss
-712:29	,	
-712:31	IDENT	tokLeq
-712:37	,	
-712:39	IDENT	tokGtr
-712:45	,	
-712:47	IDENT	tokGeq
-712:53	:	
-713:3	return	return
-713:10	INT	3
-713:11	;	\n
-714:2	case	case
-714:7	IDENT	tokAdd
-714:13	,	
-714:15	IDENT	tokSub
-714:21	,	
-714:23	IDENT	tokOr
-714:28	,	
-714:30	IDENT	tokXor
-714:36	:	
-715:3	return	return
-715:10	INT	4
-715:11	;	\n
-716:2	case	case
-716:7	IDENT	tokMul
-716:13	,	
-716:15	IDENT	tokQuo
-716:21	,	
-716:23	IDENT	tokRem
-716:29	,	
-716:31	IDENT	tokShl
-716:37	,	
-716:39	IDENT	tokShr
-716:45	,	
-716:47	IDENT	tokAnd
-716:53	:	
-717:3	return	return
-717:10	INT	5
-717:11	;	\n
-718:2	}	
-718:3	;	\n
-719:2	return	return
-719:9	INT	0
-719:10	;	\n
-720:1	}	
-720:2	;	\n
-724:1	func	func
-724:6	IDENT	parseBinary
-724:17	(	
-724:18	IDENT	p
-724:20	*	
-724:21	IDENT	Parser
-724:27	,	
-724:29	IDENT	prec1
-724:35	IDENT	int
-724:38	)	
-724:40	*	
-724:41	IDENT	Node
-724:46	{	
-725:2	IDENT	x
-725:4	:=	
-725:7	IDENT	parseUnary
-725:17	(	
-725:18	IDENT	p
-725:19	)	
-725:20	;	\n
-726:2	for	for
-726:6	IDENT	precedence
-726:16	(	
-726:17	IDENT	p
-726:18	.	
-726:19	IDENT	tok
-726:22	.	
-726:23	IDENT	kind
-726:27	)	
-726:29	>=	
-726:32	IDENT	prec1
-726:38	{	
-727:3	IDENT	op
-727:6	:=	
-727:9	IDENT	p
-727:10	.	
-727:11	IDENT	tok
-727:14	.	
-727:15	IDENT	kind
-727:19	;	\n
-728:3	IDENT	prec
-728:8	:=	
-728:11	IDENT	precedence
-728:21	(	
-728:22	IDENT	op
-728:24	)	
-728:25	;	\n
-729:3	IDENT	advance
-729:10	(	
-729:11	IDENT	p
-729:12	)	
-729:13	;	\n
-730:3	IDENT	y
-730:5	:=	
-730:8	IDENT	parseBinary
-730:19	(	
-730:20	IDENT	p
-730:21	,	
-730:23	IDENT	prec
-730:27	+	
-730:28	INT	1
-730:29	)	
-730:30	;	\n
-731:3	IDENT	b
-731:5	:=	
-731:8	IDENT	at
-731:10	(	
-731:11	STRING	"BinaryExpr"
-731:23	,	
-731:25	IDENT	x
-731:26	,	
-731:28	IDENT	kindName
-731:36	(	
-731:37	IDENT	op
-731:39	)	
-731:40	)	
-731:41	;	\n
-732:3	IDENT	addKid
-732:9	(	
-732:10	IDENT	b
-732:11	,	
-732:13	STRING	"x"
-732:16	,	
-732:18	IDENT	x
-732:19	)	
-732:20	;	\n
-733:3	IDENT	addKid
-733:9	(	
-733:10	IDENT	b
-733:11	,	
-733:13	STRING	"y"
-733:16	,	
-733:18	IDENT	y
-733:19	)	
-733:20	;	\n
-734:3	IDENT	x
-734:5	=	
-734:7	IDENT	b
-734:8	;	\n
-735:2	}	
-735:3	;	\n
-736:2	return	return
-736:9	IDENT	x
-736:10	;	\n
-737:1	}	
-737:2	;	\n
-739:1	func	func
-739:6	IDENT	parseUnary
-739:16	(	
-739:17	IDENT	p
-739:19	*	
-739:20	IDENT	Parser
-739:26	)	
-739:28	*	
-739:29	IDENT	Node
-739:34	{	
-740:2	IDENT	t
-740:4	:=	
-740:7	IDENT	p
-740:8	.	
-740:9	IDENT	tok
-740:12	;	\n
-741:2	switch	switch
-741:9	IDENT	t
-741:10	.	
-741:11	IDENT	kind
-741:16	{	
-742:2	case	case
-742:7	IDENT	tokAdd
-742:13	,	
-742:15	IDENT	tokSub
-742:21	,	
-742:23	IDENT	tokNot
-742:29	,	
-742:31	IDENT	tokXor
-742:37	,	
-742:39	IDENT	tokAnd
-742:45	:	
-743:3	IDENT	advance
-743:10	(	
-743:11	IDENT	p
-743:12	)	
-743:13	;	\n
-744:3	IDENT	u
-744:5	:=	
-744:8	IDENT	newNode
-744:15	(	
-744:16	STRING	"UnaryExpr"
-744:27	,	
-744:29	IDENT	t
-744:30	,	
-744:32	IDENT	kindName
-744:40	(	
-744:41	IDENT	t
-744:42	.	
-744:43	IDENT	kind
-744:47	)	
-744:48	)	
-744:49	;	\n
-745:3	IDENT	addKid
-745:9	(	
-745:10	IDENT	u
-745:11	,	
-745:13	STRING	"x"
-745:16	,	
-745:18	IDENT	parseUnary
-745:28	(	
-745:29	IDENT	p
-745:30	)	
-745:31	)	
-745:32	;	\n
-746:3	return	return
-746:10	IDENT	u
-746:11	;	\n
-747:2	case	case
-747:7	IDENT	tokMul
-747:13	:	
-748:3	IDENT	advance
-748:10	(	
-748:11	IDENT	p
-748:12	)	
-748:13	;	\n
-749:3	IDENT	s
-749:5	:=	
-749:8	IDENT	newNode
-749:15	(	
-749:16	STRING	"StarExpr"
-749:26	,	
-749:28	IDENT	t
-749:29	,	
-749:31	STRING	""
-749:33	)	
-749:34	;	\n
-750:3	IDENT	addKid
-750:9	(	
-750:10	IDENT	s
-750:11	,	
-750:13	STRING	"x"
-750:16	,	
-750:18	IDENT	parseUnary
-750:28	(	
-750:29	IDENT	p
-750:30	)	
-750:31	)	
-750:32	;	\n
-751:3	return	return
-751:10	IDENT	s
-751:11	;	\n
-752:2	}	
-752:3	;	\n
-753:2	return	return
-753:9	IDENT	parsePrimary
-753:21	(	
-753:22	IDENT	p
-753:23	)	
-753:24	;	\n
-754:1	}	
-754:2	;	\n
-758:1	func	func
-758:6	IDENT	parsePrimary
-758:18	(	
-758:19	IDENT	p
-758:21	*	
-758:22	IDENT	Parser
-758:28	)	
-758:30	*	
-758:31	IDENT	Node
-758:36	{	
-759:2	IDENT	x
-759:4	:=	
-759:7	IDENT	parseOperand
-759:19	(	
-759:20	IDENT	p
-759:21	)	
-759:22	;	\n
-760:2	IDENT	more
-760:7	:=	
-760:10	IDENT	true
-760:14	;	\n
-761:2	for	for
-761:6	IDENT	more
-761:11	{	
-762:3	switch	switch
-762:10	IDENT	p
-762:11	.	
-762:12	IDENT	tok
-762:15	.	
-762:16	IDENT	kind
-762:21	{	
-763:3	case	case
-763:8	IDENT	tokPeriod
-763:17	:	
-764:4	IDENT	advance
-764:11	(	
-764:12	IDENT	p
-764:13	)	
-764:14	;	\n
-765:4	if	if
-765:7	IDENT	p
-765:8	.	
-765:9	IDENT	tok
-765:12	.	
-765:13	IDENT	kind
-765:18	!=	
-765:21	IDENT	tokIdent
-765:30	{	
-766:5	if	if
-766:8	IDENT	p
-766:9	.	
-766:10	IDENT	tok
-766:13	.	
-766:14	IDENT	kind
-766:19	==	
-766:22	IDENT	tokLParen
-766:32	{	
-767:6	IDENT	errorAt
-767:13	(	
-767:14	IDENT	p
-767:15	,	
-767:17	IDENT	p
-767:18	.	
-767:19	IDENT	tok
-767:22	,	
-767:24	STRING	"type assertions are not in Goo-0"
-767:58	)	
-767:59	;	\n
-768:5	}	
-768:7	else	else
-768:12	{	
-769:6	IDENT	expected
-769:14	(	
-769:15	IDENT	p
-769:16	,	
-769:18	STRING	"selector"
+702:1	func	func
+702:6	IDENT	parseExprList
+702:19	(	
+702:20	IDENT	p
+702:22	*	
+702:23	IDENT	Parser
+702:29	)	
+702:31	*	
+702:32	IDENT	Node
+702:37	{	
+703:2	IDENT	list
+703:7	:=	
+703:10	IDENT	absent
+703:16	(	
+703:17	)	
+703:18	;	\n
+704:2	IDENT	addKid
+704:8	(	
+704:9	IDENT	list
+704:13	,	
+704:15	STRING	"x"
+704:18	,	
+704:20	IDENT	parseExpr
+704:29	(	
+704:30	IDENT	p
+704:31	)	
+704:32	)	
+704:33	;	\n
+705:2	for	for
+705:6	IDENT	p
+705:7	.	
+705:8	IDENT	tok
+705:11	.	
+705:12	IDENT	kind
+705:17	==	
+705:20	IDENT	tokComma
+705:29	{	
+706:3	IDENT	advance
+706:10	(	
+706:11	IDENT	p
+706:12	)	
+706:13	;	\n
+707:3	IDENT	addKid
+707:9	(	
+707:10	IDENT	list
+707:14	,	
+707:16	STRING	"x"
+707:19	,	
+707:21	IDENT	parseExpr
+707:30	(	
+707:31	IDENT	p
+707:32	)	
+707:33	)	
+707:34	;	\n
+708:2	}	
+708:3	;	\n
+709:2	return	return
+709:9	IDENT	list
+709:13	;	\n
+710:1	}	
+710:2	;	\n
+712:1	func	func
+712:6	IDENT	parseExpr
+712:15	(	
+712:16	IDENT	p
+712:18	*	
+712:19	IDENT	Parser
+712:25	)	
+712:27	*	
+712:28	IDENT	Node
+712:33	{	
+713:2	return	return
+713:9	IDENT	parseBinary
+713:20	(	
+713:21	IDENT	p
+713:22	,	
+713:24	INT	1
+713:25	)	
+713:26	;	\n
+714:1	}	
+714:2	;	\n
+717:1	func	func
+717:6	IDENT	precedence
+717:16	(	
+717:17	IDENT	kind
+717:22	IDENT	int
+717:25	)	
+717:27	IDENT	int
+717:31	{	
+718:2	switch	switch
+718:9	IDENT	kind
+718:14	{	
+719:2	case	case
+719:7	IDENT	tokLOr
+719:13	:	
+720:3	return	return
+720:10	INT	1
+720:11	;	\n
+721:2	case	case
+721:7	IDENT	tokLAnd
+721:14	:	
+722:3	return	return
+722:10	INT	2
+722:11	;	\n
+723:2	case	case
+723:7	IDENT	tokEql
+723:13	,	
+723:15	IDENT	tokNeq
+723:21	,	
+723:23	IDENT	tokLss
+723:29	,	
+723:31	IDENT	tokLeq
+723:37	,	
+723:39	IDENT	tokGtr
+723:45	,	
+723:47	IDENT	tokGeq
+723:53	:	
+724:3	return	return
+724:10	INT	3
+724:11	;	\n
+725:2	case	case
+725:7	IDENT	tokAdd
+725:13	,	
+725:15	IDENT	tokSub
+725:21	,	
+725:23	IDENT	tokOr
+725:28	,	
+725:30	IDENT	tokXor
+725:36	:	
+726:3	return	return
+726:10	INT	4
+726:11	;	\n
+727:2	case	case
+727:7	IDENT	tokMul
+727:13	,	
+727:15	IDENT	tokQuo
+727:21	,	
+727:23	IDENT	tokRem
+727:29	,	
+727:31	IDENT	tokShl
+727:37	,	
+727:39	IDENT	tokShr
+727:45	,	
+727:47	IDENT	tokAnd
+727:53	:	
+728:3	return	return
+728:10	INT	5
+728:11	;	\n
+729:2	}	
+729:3	;	\n
+730:2	return	return
+730:9	INT	0
+730:10	;	\n
+731:1	}	
+731:2	;	\n
+735:1	func	func
+735:6	IDENT	parseBinary
+735:17	(	
+735:18	IDENT	p
+735:20	*	
+735:21	IDENT	Parser
+735:27	,	
+735:29	IDENT	prec1
+735:35	IDENT	int
+735:38	)	
+735:40	*	
+735:41	IDENT	Node
+735:46	{	
+736:2	IDENT	x
+736:4	:=	
+736:7	IDENT	parseUnary
+736:17	(	
+736:18	IDENT	p
+736:19	)	
+736:20	;	\n
+737:2	for	for
+737:6	IDENT	precedence
+737:16	(	
+737:17	IDENT	p
+737:18	.	
+737:19	IDENT	tok
+737:22	.	
+737:23	IDENT	kind
+737:27	)	
+737:29	>=	
+737:32	IDENT	prec1
+737:38	{	
+738:3	IDENT	op
+738:6	:=	
+738:9	IDENT	p
+738:10	.	
+738:11	IDENT	tok
+738:14	.	
+738:15	IDENT	kind
+738:19	;	\n
+739:3	IDENT	prec
+739:8	:=	
+739:11	IDENT	precedence
+739:21	(	
+739:22	IDENT	op
+739:24	)	
+739:25	;	\n
+740:3	IDENT	advance
+740:10	(	
+740:11	IDENT	p
+740:12	)	
+740:13	;	\n
+741:3	IDENT	y
+741:5	:=	
+741:8	IDENT	parseBinary
+741:19	(	
+741:20	IDENT	p
+741:21	,	
+741:23	IDENT	prec
+741:27	+	
+741:28	INT	1
+741:29	)	
+741:30	;	\n
+742:3	IDENT	b
+742:5	:=	
+742:8	IDENT	at
+742:10	(	
+742:11	STRING	"BinaryExpr"
+742:23	,	
+742:25	IDENT	x
+742:26	,	
+742:28	IDENT	kindName
+742:36	(	
+742:37	IDENT	op
+742:39	)	
+742:40	)	
+742:41	;	\n
+743:3	IDENT	addKid
+743:9	(	
+743:10	IDENT	b
+743:11	,	
+743:13	STRING	"x"
+743:16	,	
+743:18	IDENT	x
+743:19	)	
+743:20	;	\n
+744:3	IDENT	addKid
+744:9	(	
+744:10	IDENT	b
+744:11	,	
+744:13	STRING	"y"
+744:16	,	
+744:18	IDENT	y
+744:19	)	
+744:20	;	\n
+745:3	IDENT	x
+745:5	=	
+745:7	IDENT	b
+745:8	;	\n
+746:2	}	
+746:3	;	\n
+747:2	return	return
+747:9	IDENT	x
+747:10	;	\n
+748:1	}	
+748:2	;	\n
+750:1	func	func
+750:6	IDENT	parseUnary
+750:16	(	
+750:17	IDENT	p
+750:19	*	
+750:20	IDENT	Parser
+750:26	)	
+750:28	*	
+750:29	IDENT	Node
+750:34	{	
+751:2	IDENT	t
+751:4	:=	
+751:7	IDENT	p
+751:8	.	
+751:9	IDENT	tok
+751:12	;	\n
+752:2	switch	switch
+752:9	IDENT	t
+752:10	.	
+752:11	IDENT	kind
+752:16	{	
+753:2	case	case
+753:7	IDENT	tokAdd
+753:13	,	
+753:15	IDENT	tokSub
+753:21	,	
+753:23	IDENT	tokNot
+753:29	,	
+753:31	IDENT	tokXor
+753:37	,	
+753:39	IDENT	tokAnd
+753:45	:	
+754:3	IDENT	advance
+754:10	(	
+754:11	IDENT	p
+754:12	)	
+754:13	;	\n
+755:3	IDENT	u
+755:5	:=	
+755:8	IDENT	newNode
+755:15	(	
+755:16	STRING	"UnaryExpr"
+755:27	,	
+755:29	IDENT	t
+755:30	,	
+755:32	IDENT	kindName
+755:40	(	
+755:41	IDENT	t
+755:42	.	
+755:43	IDENT	kind
+755:47	)	
+755:48	)	
+755:49	;	\n
+756:3	IDENT	addKid
+756:9	(	
+756:10	IDENT	u
+756:11	,	
+756:13	STRING	"x"
+756:16	,	
+756:18	IDENT	parseUnary
+756:28	(	
+756:29	IDENT	p
+756:30	)	
+756:31	)	
+756:32	;	\n
+757:3	return	return
+757:10	IDENT	u
+757:11	;	\n
+758:2	case	case
+758:7	IDENT	tokMul
+758:13	:	
+759:3	IDENT	advance
+759:10	(	
+759:11	IDENT	p
+759:12	)	
+759:13	;	\n
+760:3	IDENT	s
+760:5	:=	
+760:8	IDENT	newNode
+760:15	(	
+760:16	STRING	"StarExpr"
+760:26	,	
+760:28	IDENT	t
+760:29	,	
+760:31	STRING	""
+760:33	)	
+760:34	;	\n
+761:3	IDENT	addKid
+761:9	(	
+761:10	IDENT	s
+761:11	,	
+761:13	STRING	"x"
+761:16	,	
+761:18	IDENT	parseUnary
+761:28	(	
+761:29	IDENT	p
+761:30	)	
+761:31	)	
+761:32	;	\n
+762:3	return	return
+762:10	IDENT	s
+762:11	;	\n
+763:2	}	
+763:3	;	\n
+764:2	return	return
+764:9	IDENT	parsePrimary
+764:21	(	
+764:22	IDENT	p
+764:23	)	
+764:24	;	\n
+765:1	}	
+765:2	;	\n
+769:1	func	func
+769:6	IDENT	parsePrimary
+769:18	(	
+769:19	IDENT	p
+769:21	*	
+769:22	IDENT	Parser
 769:28	)	
-769:29	;	\n
-770:5	}	
-770:6	;	\n
-771:5	return	return
-771:12	IDENT	x
-771:13	;	\n
-772:4	}	
-772:5	;	\n
-773:4	IDENT	s
-773:6	:=	
-773:9	IDENT	at
-773:11	(	
-773:12	STRING	"SelectorExpr"
-773:26	,	
-773:28	IDENT	x
-773:29	,	
-773:31	STRING	""
-773:33	)	
-773:34	;	\n
-774:4	IDENT	addKid
-774:10	(	
-774:11	IDENT	s
-774:12	,	
-774:14	STRING	"x"
-774:17	,	
-774:19	IDENT	x
-774:20	)	
-774:21	;	\n
-775:4	IDENT	addKid
-775:10	(	
-775:11	IDENT	s
-775:12	,	
-775:14	STRING	"sel"
-775:19	,	
-775:21	IDENT	parseIdent
-775:31	(	
-775:32	IDENT	p
-775:33	)	
-775:34	)	
-775:35	;	\n
-776:4	IDENT	x
-776:6	=	
-776:8	IDENT	s
-776:9	;	\n
-777:3	case	case
-777:8	IDENT	tokLBrack
-777:17	:	
-778:4	IDENT	x
-778:6	=	
-778:8	IDENT	parseIndexOrSlice
-778:25	(	
-778:26	IDENT	p
-778:27	,	
-778:29	IDENT	x
-778:30	)	
-778:31	;	\n
-779:3	case	case
-779:8	IDENT	tokLParen
-779:17	:	
-780:4	IDENT	x
-780:6	=	
-780:8	IDENT	parseCall
-780:17	(	
-780:18	IDENT	p
-780:19	,	
-780:21	IDENT	x
-780:22	)	
-780:23	;	\n
-781:3	case	case
-781:8	IDENT	tokLBrace
-781:17	:	
-782:4	if	if
-782:7	IDENT	literalType
-782:18	(	
-782:19	IDENT	p
-782:20	,	
-782:22	IDENT	x
-782:23	)	
-782:25	{	
-783:5	IDENT	x
-783:7	=	
-783:9	IDENT	parseLiteral
-783:21	(	
-783:22	IDENT	p
-783:23	,	
-783:25	IDENT	x
-783:26	)	
-783:27	;	\n
-784:4	}	
-784:6	else	else
-784:11	{	
-785:5	IDENT	more
-785:10	=	
-785:12	IDENT	false
-785:17	;	\n
-786:4	}	
-786:5	;	\n
-787:3	default	default
-787:10	:	
-788:4	IDENT	more
-788:9	=	
-788:11	IDENT	false
-788:16	;	\n
-789:3	}	
-789:4	;	\n
-790:2	}	
-790:3	;	\n
-791:2	return	return
-791:9	IDENT	x
-791:10	;	\n
-792:1	}	
-792:2	;	\n
-797:1	func	func
-797:6	IDENT	literalType
-797:17	(	
-797:18	IDENT	p
-797:20	*	
-797:21	IDENT	Parser
-797:27	,	
-797:29	IDENT	x
-797:31	*	
-797:32	IDENT	Node
-797:36	)	
-797:38	IDENT	bool
-797:43	{	
-798:2	if	if
-798:5	IDENT	x
-798:6	.	
-798:7	IDENT	kind
-798:12	==	
-798:15	STRING	"ArrayType"
-798:27	||	
-798:30	IDENT	x
-798:31	.	
-798:32	IDENT	kind
-798:37	==	
-798:40	STRING	"StructType"
-798:53	{	
-799:3	return	return
-799:10	IDENT	true
-799:14	;	\n
-800:2	}	
-800:3	;	\n
-801:2	if	if
-801:5	IDENT	x
-801:6	.	
-801:7	IDENT	kind
-801:12	==	
-801:15	STRING	"Ident"
-801:23	||	
-801:26	IDENT	x
-801:27	.	
-801:28	IDENT	kind
-801:33	==	
-801:36	STRING	"SelectorExpr"
-801:51	||	
-801:54	IDENT	x
-801:55	.	
-801:56	IDENT	kind
-801:61	==	
-801:64	STRING	"IndexExpr"
-801:76	{	
-802:3	return	return
-802:10	IDENT	p
-802:11	.	
-802:12	IDENT	exprLev
-802:20	>=	
-802:23	INT	0
-802:24	;	\n
-803:2	}	
-803:3	;	\n
-804:2	return	return
-804:9	IDENT	false
-804:14	;	\n
-805:1	}	
-805:2	;	\n
-807:1	func	func
-807:6	IDENT	parseOperand
-807:18	(	
-807:19	IDENT	p
-807:21	*	
-807:22	IDENT	Parser
-807:28	)	
-807:30	*	
-807:31	IDENT	Node
-807:36	{	
-808:2	IDENT	t
-808:4	:=	
-808:7	IDENT	p
-808:8	.	
-808:9	IDENT	tok
-808:12	;	\n
-809:2	switch	switch
-809:9	IDENT	t
-809:10	.	
-809:11	IDENT	kind
-809:16	{	
-810:2	case	case
-810:7	IDENT	tokIdent
-810:15	:	
-811:3	IDENT	advance
-811:10	(	
-811:11	IDENT	p
-811:12	)	
-811:13	;	\n
-812:3	return	return
-812:10	IDENT	newNode
-812:17	(	
-812:18	STRING	"Ident"
-812:25	,	
-812:27	IDENT	t
-812:28	,	
-812:30	IDENT	t
-812:31	.	
-812:32	IDENT	lit
-812:35	)	
-812:36	;	\n
-813:2	case	case
-813:7	IDENT	tokInt
-813:13	:	
-814:3	IDENT	advance
-814:10	(	
-814:11	IDENT	p
-814:12	)	
-814:13	;	\n
-815:3	return	return
-815:10	IDENT	newNode
-815:17	(	
-815:18	STRING	"BasicLit"
-815:28	,	
-815:30	IDENT	t
-815:31	,	
-815:33	STRING	"INT "
-815:39	+	
-815:40	IDENT	t
-815:41	.	
-815:42	IDENT	lit
-815:45	)	
-815:46	;	\n
-816:2	case	case
-816:7	IDENT	tokChar
-816:14	:	
-817:3	IDENT	advance
-817:10	(	
-817:11	IDENT	p
-817:12	)	
-817:13	;	\n
-818:3	return	return
-818:10	IDENT	newNode
-818:17	(	
-818:18	STRING	"BasicLit"
-818:28	,	
-818:30	IDENT	t
-818:31	,	
-818:33	STRING	"CHAR "
-818:40	+	
-818:41	IDENT	t
-818:42	.	
-818:43	IDENT	lit
-818:46	)	
-818:47	;	\n
-819:2	case	case
-819:7	IDENT	tokString
-819:16	:	
-820:3	IDENT	advance
-820:10	(	
-820:11	IDENT	p
-820:12	)	
-820:13	;	\n
-821:3	return	return
-821:10	IDENT	newNode
-821:17	(	
-821:18	STRING	"BasicLit"
-821:28	,	
-821:30	IDENT	t
-821:31	,	
-821:33	STRING	"STRING "
-821:42	+	
-821:43	IDENT	t
-821:44	.	
-821:45	IDENT	lit
-821:48	)	
-821:49	;	\n
-822:2	case	case
-822:7	IDENT	tokLParen
-822:16	:	
-823:3	IDENT	advance
-823:10	(	
-823:11	IDENT	p
-823:12	)	
-823:13	;	\n
-824:3	IDENT	p
-824:4	.	
-824:5	IDENT	exprLev
-824:12	++	
-824:14	;	\n
-825:3	IDENT	x
-825:5	:=	
-825:8	IDENT	parseExpr
-825:17	(	
-825:18	IDENT	p
-825:19	)	
-825:20	;	\n
-826:3	IDENT	p
-826:4	.	
-826:5	IDENT	exprLev
-826:12	--	
-826:14	;	\n
-827:3	IDENT	expect
-827:9	(	
-827:10	IDENT	p
-827:11	,	
-827:13	IDENT	tokRParen
-827:22	)	
-827:23	;	\n
-828:3	IDENT	pe
-828:6	:=	
-828:9	IDENT	newNode
-828:16	(	
-828:17	STRING	"ParenExpr"
-828:28	,	
-828:30	IDENT	t
-828:31	,	
-828:33	STRING	""
-828:35	)	
-828:36	;	\n
-829:3	IDENT	addKid
-829:9	(	
-829:10	IDENT	pe
-829:12	,	
-829:14	STRING	"x"
-829:17	,	
-829:19	IDENT	x
-829:20	)	
-829:21	;	\n
-830:3	return	return
-830:10	IDENT	pe
-830:12	;	\n
-831:2	case	case
-831:7	IDENT	tokLBrack
-831:16	:	
+769:30	*	
+769:31	IDENT	Node
+769:36	{	
+770:2	IDENT	x
+770:4	:=	
+770:7	IDENT	parseOperand
+770:19	(	
+770:20	IDENT	p
+770:21	)	
+770:22	;	\n
+771:2	IDENT	more
+771:7	:=	
+771:10	IDENT	true
+771:14	;	\n
+772:2	for	for
+772:6	IDENT	more
+772:11	{	
+773:3	switch	switch
+773:10	IDENT	p
+773:11	.	
+773:12	IDENT	tok
+773:15	.	
+773:16	IDENT	kind
+773:21	{	
+774:3	case	case
+774:8	IDENT	tokPeriod
+774:17	:	
+775:4	IDENT	advance
+775:11	(	
+775:12	IDENT	p
+775:13	)	
+775:14	;	\n
+776:4	if	if
+776:7	IDENT	p
+776:8	.	
+776:9	IDENT	tok
+776:12	.	
+776:13	IDENT	kind
+776:18	!=	
+776:21	IDENT	tokIdent
+776:30	{	
+777:5	if	if
+777:8	IDENT	p
+777:9	.	
+777:10	IDENT	tok
+777:13	.	
+777:14	IDENT	kind
+777:19	==	
+777:22	IDENT	tokLParen
+777:32	{	
+778:6	IDENT	errorAt
+778:13	(	
+778:14	IDENT	p
+778:15	,	
+778:17	IDENT	p
+778:18	.	
+778:19	IDENT	tok
+778:22	,	
+778:24	STRING	"type assertions are not in Goo-0"
+778:58	)	
+778:59	;	\n
+779:5	}	
+779:7	else	else
+779:12	{	
+780:6	IDENT	expected
+780:14	(	
+780:15	IDENT	p
+780:16	,	
+780:18	STRING	"selector"
+780:28	)	
+780:29	;	\n
+781:5	}	
+781:6	;	\n
+782:5	return	return
+782:12	IDENT	x
+782:13	;	\n
+783:4	}	
+783:5	;	\n
+784:4	IDENT	s
+784:6	:=	
+784:9	IDENT	at
+784:11	(	
+784:12	STRING	"SelectorExpr"
+784:26	,	
+784:28	IDENT	x
+784:29	,	
+784:31	STRING	""
+784:33	)	
+784:34	;	\n
+785:4	IDENT	addKid
+785:10	(	
+785:11	IDENT	s
+785:12	,	
+785:14	STRING	"x"
+785:17	,	
+785:19	IDENT	x
+785:20	)	
+785:21	;	\n
+786:4	IDENT	addKid
+786:10	(	
+786:11	IDENT	s
+786:12	,	
+786:14	STRING	"sel"
+786:19	,	
+786:21	IDENT	parseIdent
+786:31	(	
+786:32	IDENT	p
+786:33	)	
+786:34	)	
+786:35	;	\n
+787:4	IDENT	x
+787:6	=	
+787:8	IDENT	s
+787:9	;	\n
+788:3	case	case
+788:8	IDENT	tokLBrack
+788:17	:	
+789:4	IDENT	x
+789:6	=	
+789:8	IDENT	parseIndexOrSlice
+789:25	(	
+789:26	IDENT	p
+789:27	,	
+789:29	IDENT	x
+789:30	)	
+789:31	;	\n
+790:3	case	case
+790:8	IDENT	tokLParen
+790:17	:	
+791:4	IDENT	x
+791:6	=	
+791:8	IDENT	parseCall
+791:17	(	
+791:18	IDENT	p
+791:19	,	
+791:21	IDENT	x
+791:22	)	
+791:23	;	\n
+792:3	case	case
+792:8	IDENT	tokLBrace
+792:17	:	
+793:4	if	if
+793:7	IDENT	literalType
+793:18	(	
+793:19	IDENT	p
+793:20	,	
+793:22	IDENT	x
+793:23	)	
+793:25	{	
+794:5	IDENT	x
+794:7	=	
+794:9	IDENT	parseLiteral
+794:21	(	
+794:22	IDENT	p
+794:23	,	
+794:25	IDENT	x
+794:26	)	
+794:27	;	\n
+795:4	}	
+795:6	else	else
+795:11	{	
+796:5	IDENT	more
+796:10	=	
+796:12	IDENT	false
+796:17	;	\n
+797:4	}	
+797:5	;	\n
+798:3	default	default
+798:10	:	
+799:4	IDENT	more
+799:9	=	
+799:11	IDENT	false
+799:16	;	\n
+800:3	}	
+800:4	;	\n
+801:2	}	
+801:3	;	\n
+802:2	return	return
+802:9	IDENT	x
+802:10	;	\n
+803:1	}	
+803:2	;	\n
+808:1	func	func
+808:6	IDENT	literalType
+808:17	(	
+808:18	IDENT	p
+808:20	*	
+808:21	IDENT	Parser
+808:27	,	
+808:29	IDENT	x
+808:31	*	
+808:32	IDENT	Node
+808:36	)	
+808:38	IDENT	bool
+808:43	{	
+809:2	if	if
+809:5	IDENT	x
+809:6	.	
+809:7	IDENT	kind
+809:12	==	
+809:15	STRING	"ArrayType"
+809:27	||	
+809:30	IDENT	x
+809:31	.	
+809:32	IDENT	kind
+809:37	==	
+809:40	STRING	"StructType"
+809:53	{	
+810:3	return	return
+810:10	IDENT	true
+810:14	;	\n
+811:2	}	
+811:3	;	\n
+812:2	if	if
+812:5	IDENT	x
+812:6	.	
+812:7	IDENT	kind
+812:12	==	
+812:15	STRING	"Ident"
+812:23	||	
+812:26	IDENT	x
+812:27	.	
+812:28	IDENT	kind
+812:33	==	
+812:36	STRING	"SelectorExpr"
+812:51	||	
+812:54	IDENT	x
+812:55	.	
+812:56	IDENT	kind
+812:61	==	
+812:64	STRING	"IndexExpr"
+812:76	{	
+813:3	return	return
+813:10	IDENT	p
+813:11	.	
+813:12	IDENT	exprLev
+813:20	>=	
+813:23	INT	0
+813:24	;	\n
+814:2	}	
+814:3	;	\n
+815:2	return	return
+815:9	IDENT	false
+815:14	;	\n
+816:1	}	
+816:2	;	\n
+818:1	func	func
+818:6	IDENT	parseOperand
+818:18	(	
+818:19	IDENT	p
+818:21	*	
+818:22	IDENT	Parser
+818:28	)	
+818:30	*	
+818:31	IDENT	Node
+818:36	{	
+819:2	IDENT	t
+819:4	:=	
+819:7	IDENT	p
+819:8	.	
+819:9	IDENT	tok
+819:12	;	\n
+820:2	switch	switch
+820:9	IDENT	t
+820:10	.	
+820:11	IDENT	kind
+820:16	{	
+821:2	case	case
+821:7	IDENT	tokIdent
+821:15	:	
+822:3	IDENT	advance
+822:10	(	
+822:11	IDENT	p
+822:12	)	
+822:13	;	\n
+823:3	return	return
+823:10	IDENT	newNode
+823:17	(	
+823:18	STRING	"Ident"
+823:25	,	
+823:27	IDENT	t
+823:28	,	
+823:30	IDENT	t
+823:31	.	
+823:32	IDENT	lit
+823:35	)	
+823:36	;	\n
+824:2	case	case
+824:7	IDENT	tokInt
+824:13	:	
+825:3	IDENT	advance
+825:10	(	
+825:11	IDENT	p
+825:12	)	
+825:13	;	\n
+826:3	return	return
+826:10	IDENT	newNode
+826:17	(	
+826:18	STRING	"BasicLit"
+826:28	,	
+826:30	IDENT	t
+826:31	,	
+826:33	STRING	"INT "
+826:39	+	
+826:40	IDENT	t
+826:41	.	
+826:42	IDENT	lit
+826:45	)	
+826:46	;	\n
+827:2	case	case
+827:7	IDENT	tokChar
+827:14	:	
+828:3	IDENT	advance
+828:10	(	
+828:11	IDENT	p
+828:12	)	
+828:13	;	\n
+829:3	return	return
+829:10	IDENT	newNode
+829:17	(	
+829:18	STRING	"BasicLit"
+829:28	,	
+829:30	IDENT	t
+829:31	,	
+829:33	STRING	"CHAR "
+829:40	+	
+829:41	IDENT	t
+829:42	.	
+829:43	IDENT	lit
+829:46	)	
+829:47	;	\n
+830:2	case	case
+830:7	IDENT	tokString
+830:16	:	
+831:3	IDENT	advance
+831:10	(	
+831:11	IDENT	p
+831:12	)	
+831:13	;	\n
 832:3	return	return
-832:10	IDENT	parseSliceType
-832:24	(	
-832:25	IDENT	p
-832:26	)	
-832:27	;	\n
+832:10	IDENT	newNode
+832:17	(	
+832:18	STRING	"BasicLit"
+832:28	,	
+832:30	IDENT	t
+832:31	,	
+832:33	STRING	"STRING "
+832:42	+	
+832:43	IDENT	t
+832:44	.	
+832:45	IDENT	lit
+832:48	)	
+832:49	;	\n
 833:2	case	case
-833:7	IDENT	tokStruct
+833:7	IDENT	tokLParen
 833:16	:	
-834:3	return	return
-834:10	IDENT	parseStructType
-834:25	(	
-834:26	IDENT	p
-834:27	)	
-834:28	;	\n
-835:2	case	case
-835:7	IDENT	tokFunc
-835:14	:	
-836:3	IDENT	errorAt
-836:10	(	
-836:11	IDENT	p
-836:12	,	
-836:14	IDENT	t
-836:15	,	
-836:17	STRING	"function literals are not in Goo-0"
-836:53	)	
-836:54	;	\n
-837:3	return	return
-837:10	IDENT	absent
-837:16	(	
-837:17	)	
-837:18	;	\n
-838:2	}	
-838:3	;	\n
-839:2	IDENT	expected
-839:10	(	
-839:11	IDENT	p
-839:12	,	
-839:14	STRING	"expression"
-839:26	)	
-839:27	;	\n
-840:2	return	return
-840:9	IDENT	absent
-840:15	(	
-840:16	)	
-840:17	;	\n
-841:1	}	
-841:2	;	\n
-845:1	func	func
-845:6	IDENT	parseIndexOrSlice
-845:23	(	
-845:24	IDENT	p
-845:26	*	
-845:27	IDENT	Parser
-845:33	,	
-845:35	IDENT	x
-845:37	*	
-845:38	IDENT	Node
-845:42	)	
-845:44	*	
-845:45	IDENT	Node
-845:50	{	
-846:2	IDENT	expect
-846:8	(	
-846:9	IDENT	p
-846:10	,	
-846:12	IDENT	tokLBrack
-846:21	)	
-846:22	;	\n
-847:2	if	if
-847:5	IDENT	p
-847:6	.	
-847:7	IDENT	tok
-847:10	.	
-847:11	IDENT	kind
-847:16	==	
-847:19	IDENT	tokRBrack
-847:29	{	
-848:3	IDENT	expected
-848:11	(	
-848:12	IDENT	p
-848:13	,	
-848:15	STRING	"operand"
-848:24	)	
-848:25	;	\n
-849:3	return	return
-849:10	IDENT	x
-849:11	;	\n
-850:2	}	
-850:3	;	\n
-851:2	IDENT	p
-851:3	.	
-851:4	IDENT	exprLev
-851:11	++	
-851:13	;	\n
-852:2	IDENT	low
-852:6	:=	
-852:9	IDENT	absent
-852:15	(	
-852:16	)	
-852:17	;	\n
-853:2	if	if
-853:5	IDENT	p
-853:6	.	
-853:7	IDENT	tok
-853:10	.	
-853:11	IDENT	kind
-853:16	!=	
-853:19	IDENT	tokColon
-853:28	{	
-854:3	IDENT	low
-854:7	=	
-854:9	IDENT	parseExpr
-854:18	(	
-854:19	IDENT	p
-854:20	)	
-854:21	;	\n
-855:2	}	
-855:3	;	\n
-856:2	if	if
-856:5	IDENT	p
-856:6	.	
-856:7	IDENT	tok
-856:10	.	
-856:11	IDENT	kind
-856:16	!=	
-856:19	IDENT	tokColon
-856:28	{	
-857:3	IDENT	p
-857:4	.	
-857:5	IDENT	exprLev
-857:12	--	
-857:14	;	\n
-858:3	IDENT	expect
-858:9	(	
-858:10	IDENT	p
-858:11	,	
-858:13	IDENT	tokRBrack
-858:22	)	
-858:23	;	\n
-859:3	IDENT	ix
-859:6	:=	
-859:9	IDENT	at
+834:3	IDENT	advance
+834:10	(	
+834:11	IDENT	p
+834:12	)	
+834:13	;	\n
+835:3	IDENT	p
+835:4	.	
+835:5	IDENT	exprLev
+835:12	++	
+835:14	;	\n
+836:3	IDENT	x
+836:5	:=	
+836:8	IDENT	parseExpr
+836:17	(	
+836:18	IDENT	p
+836:19	)	
+836:20	;	\n
+837:3	IDENT	p
+837:4	.	
+837:5	IDENT	exprLev
+837:12	--	
+837:14	;	\n
+838:3	IDENT	expect
+838:9	(	
+838:10	IDENT	p
+838:11	,	
+838:13	IDENT	tokRParen
+838:22	)	
+838:23	;	\n
+839:3	IDENT	pe
+839:6	:=	
+839:9	IDENT	newNode
+839:16	(	
+839:17	STRING	"ParenExpr"
+839:28	,	
+839:30	IDENT	t
+839:31	,	
+839:33	STRING	""
+839:35	)	
+839:36	;	\n
+840:3	IDENT	addKid
+840:9	(	
+840:10	IDENT	pe
+840:12	,	
+840:14	STRING	"x"
+840:17	,	
+840:19	IDENT	x
+840:20	)	
+840:21	;	\n
+841:3	return	return
+841:10	IDENT	pe
+841:12	;	\n
+842:2	case	case
+842:7	IDENT	tokLBrack
+842:16	:	
+843:3	return	return
+843:10	IDENT	parseSliceType
+843:24	(	
+843:25	IDENT	p
+843:26	)	
+843:27	;	\n
+844:2	case	case
+844:7	IDENT	tokStruct
+844:16	:	
+845:3	return	return
+845:10	IDENT	parseStructType
+845:25	(	
+845:26	IDENT	p
+845:27	)	
+845:28	;	\n
+846:2	case	case
+846:7	IDENT	tokFunc
+846:14	:	
+847:3	IDENT	errorAt
+847:10	(	
+847:11	IDENT	p
+847:12	,	
+847:14	IDENT	t
+847:15	,	
+847:17	STRING	"function literals are not in Goo-0"
+847:53	)	
+847:54	;	\n
+848:3	return	return
+848:10	IDENT	absent
+848:16	(	
+848:17	)	
+848:18	;	\n
+849:2	}	
+849:3	;	\n
+850:2	IDENT	expected
+850:10	(	
+850:11	IDENT	p
+850:12	,	
+850:14	STRING	"expression"
+850:26	)	
+850:27	;	\n
+851:2	return	return
+851:9	IDENT	absent
+851:15	(	
+851:16	)	
+851:17	;	\n
+852:1	}	
+852:2	;	\n
+856:1	func	func
+856:6	IDENT	parseIndexOrSlice
+856:23	(	
+856:24	IDENT	p
+856:26	*	
+856:27	IDENT	Parser
+856:33	,	
+856:35	IDENT	x
+856:37	*	
+856:38	IDENT	Node
+856:42	)	
+856:44	*	
+856:45	IDENT	Node
+856:50	{	
+857:2	IDENT	expect
+857:8	(	
+857:9	IDENT	p
+857:10	,	
+857:12	IDENT	tokLBrack
+857:21	)	
+857:22	;	\n
+858:2	if	if
+858:5	IDENT	p
+858:6	.	
+858:7	IDENT	tok
+858:10	.	
+858:11	IDENT	kind
+858:16	==	
+858:19	IDENT	tokRBrack
+858:29	{	
+859:3	IDENT	expected
 859:11	(	
-859:12	STRING	"IndexExpr"
-859:23	,	
-859:25	IDENT	x
-859:26	,	
-859:28	STRING	""
-859:30	)	
-859:31	;	\n
-860:3	IDENT	addKid
-860:9	(	
-860:10	IDENT	ix
-860:12	,	
-860:14	STRING	"x"
-860:17	,	
-860:19	IDENT	x
-860:20	)	
-860:21	;	\n
-861:3	IDENT	addKid
-861:9	(	
-861:10	IDENT	ix
-861:12	,	
-861:14	STRING	"index"
-861:21	,	
-861:23	IDENT	low
-861:26	)	
-861:27	;	\n
-862:3	return	return
-862:10	IDENT	ix
-862:12	;	\n
-863:2	}	
-863:3	;	\n
-864:2	IDENT	advance
-864:9	(	
-864:10	IDENT	p
-864:11	)	
-864:12	;	\n
-865:2	IDENT	high
-865:7	:=	
-865:10	IDENT	absent
-865:16	(	
-865:17	)	
-865:18	;	\n
-866:2	if	if
-866:5	IDENT	p
-866:6	.	
-866:7	IDENT	tok
-866:10	.	
-866:11	IDENT	kind
-866:16	!=	
-866:19	IDENT	tokColon
-866:28	&&	
-866:31	IDENT	p
-866:32	.	
-866:33	IDENT	tok
-866:36	.	
-866:37	IDENT	kind
-866:42	!=	
-866:45	IDENT	tokRBrack
-866:55	&&	
-866:58	IDENT	p
-866:59	.	
-866:60	IDENT	tok
-866:63	.	
-866:64	IDENT	kind
-866:69	!=	
-866:72	IDENT	tokEOF
-866:79	{	
-867:3	IDENT	high
-867:8	=	
-867:10	IDENT	parseExpr
-867:19	(	
-867:20	IDENT	p
-867:21	)	
-867:22	;	\n
-868:2	}	
-868:3	;	\n
-869:2	if	if
-869:5	IDENT	p
-869:6	.	
-869:7	IDENT	tok
-869:10	.	
-869:11	IDENT	kind
-869:16	==	
-869:19	IDENT	tokColon
-869:28	{	
-870:3	IDENT	errorAt
-870:10	(	
-870:11	IDENT	p
-870:12	,	
-870:14	IDENT	p
-870:15	.	
-870:16	IDENT	tok
-870:19	,	
-870:21	STRING	"three-index slices are not in Goo-0"
-870:58	)	
-870:59	;	\n
-871:3	return	return
-871:10	IDENT	x
-871:11	;	\n
-872:2	}	
-872:3	;	\n
-873:2	IDENT	p
-873:3	.	
-873:4	IDENT	exprLev
-873:11	--	
-873:13	;	\n
-874:2	IDENT	expect
-874:8	(	
-874:9	IDENT	p
-874:10	,	
-874:12	IDENT	tokRBrack
-874:21	)	
-874:22	;	\n
-875:2	IDENT	s
-875:4	:=	
-875:7	IDENT	at
+859:12	IDENT	p
+859:13	,	
+859:15	STRING	"operand"
+859:24	)	
+859:25	;	\n
+860:3	return	return
+860:10	IDENT	x
+860:11	;	\n
+861:2	}	
+861:3	;	\n
+862:2	IDENT	p
+862:3	.	
+862:4	IDENT	exprLev
+862:11	++	
+862:13	;	\n
+863:2	IDENT	low
+863:6	:=	
+863:9	IDENT	absent
+863:15	(	
+863:16	)	
+863:17	;	\n
+864:2	if	if
+864:5	IDENT	p
+864:6	.	
+864:7	IDENT	tok
+864:10	.	
+864:11	IDENT	kind
+864:16	!=	
+864:19	IDENT	tokColon
+864:28	{	
+865:3	IDENT	low
+865:7	=	
+865:9	IDENT	parseExpr
+865:18	(	
+865:19	IDENT	p
+865:20	)	
+865:21	;	\n
+866:2	}	
+866:3	;	\n
+867:2	if	if
+867:5	IDENT	p
+867:6	.	
+867:7	IDENT	tok
+867:10	.	
+867:11	IDENT	kind
+867:16	!=	
+867:19	IDENT	tokColon
+867:28	{	
+868:3	IDENT	p
+868:4	.	
+868:5	IDENT	exprLev
+868:12	--	
+868:14	;	\n
+869:3	IDENT	expect
+869:9	(	
+869:10	IDENT	p
+869:11	,	
+869:13	IDENT	tokRBrack
+869:22	)	
+869:23	;	\n
+870:3	IDENT	ix
+870:6	:=	
+870:9	IDENT	at
+870:11	(	
+870:12	STRING	"IndexExpr"
+870:23	,	
+870:25	IDENT	x
+870:26	,	
+870:28	STRING	""
+870:30	)	
+870:31	;	\n
+871:3	IDENT	addKid
+871:9	(	
+871:10	IDENT	ix
+871:12	,	
+871:14	STRING	"x"
+871:17	,	
+871:19	IDENT	x
+871:20	)	
+871:21	;	\n
+872:3	IDENT	addKid
+872:9	(	
+872:10	IDENT	ix
+872:12	,	
+872:14	STRING	"index"
+872:21	,	
+872:23	IDENT	low
+872:26	)	
+872:27	;	\n
+873:3	return	return
+873:10	IDENT	ix
+873:12	;	\n
+874:2	}	
+874:3	;	\n
+875:2	IDENT	advance
 875:9	(	
-875:10	STRING	"SliceExpr"
-875:21	,	
-875:23	IDENT	x
-875:24	,	
-875:26	STRING	""
-875:28	)	
-875:29	;	\n
-876:2	IDENT	addKid
-876:8	(	
-876:9	IDENT	s
-876:10	,	
-876:12	STRING	"x"
-876:15	,	
-876:17	IDENT	x
-876:18	)	
-876:19	;	\n
-877:2	IDENT	addKid
-877:8	(	
-877:9	IDENT	s
-877:10	,	
-877:12	STRING	"low"
-877:17	,	
-877:19	IDENT	low
-877:22	)	
-877:23	;	\n
-878:2	IDENT	addKid
-878:8	(	
-878:9	IDENT	s
-878:10	,	
-878:12	STRING	"high"
-878:18	,	
-878:20	IDENT	high
-878:24	)	
-878:25	;	\n
-879:2	return	return
-879:9	IDENT	s
-879:10	;	\n
-880:1	}	
-880:2	;	\n
-884:1	func	func
-884:6	IDENT	parseCall
-884:15	(	
-884:16	IDENT	p
-884:18	*	
-884:19	IDENT	Parser
-884:25	,	
-884:27	IDENT	fun
-884:31	*	
-884:32	IDENT	Node
-884:36	)	
-884:38	*	
-884:39	IDENT	Node
-884:44	{	
+875:10	IDENT	p
+875:11	)	
+875:12	;	\n
+876:2	IDENT	high
+876:7	:=	
+876:10	IDENT	absent
+876:16	(	
+876:17	)	
+876:18	;	\n
+877:2	if	if
+877:5	IDENT	p
+877:6	.	
+877:7	IDENT	tok
+877:10	.	
+877:11	IDENT	kind
+877:16	!=	
+877:19	IDENT	tokColon
+877:28	&&	
+877:31	IDENT	p
+877:32	.	
+877:33	IDENT	tok
+877:36	.	
+877:37	IDENT	kind
+877:42	!=	
+877:45	IDENT	tokRBrack
+877:55	&&	
+877:58	IDENT	p
+877:59	.	
+877:60	IDENT	tok
+877:63	.	
+877:64	IDENT	kind
+877:69	!=	
+877:72	IDENT	tokEOF
+877:79	{	
+878:3	IDENT	high
+878:8	=	
+878:10	IDENT	parseExpr
+878:19	(	
+878:20	IDENT	p
+878:21	)	
+878:22	;	\n
+879:2	}	
+879:3	;	\n
+880:2	if	if
+880:5	IDENT	p
+880:6	.	
+880:7	IDENT	tok
+880:10	.	
+880:11	IDENT	kind
+880:16	==	
+880:19	IDENT	tokColon
+880:28	{	
+881:3	IDENT	errorAt
+881:10	(	
+881:11	IDENT	p
+881:12	,	
+881:14	IDENT	p
+881:15	.	
+881:16	IDENT	tok
+881:19	,	
+881:21	STRING	"three-index slices are not in Goo-0"
+881:58	)	
+881:59	;	\n
+882:3	return	return
+882:10	IDENT	x
+882:11	;	\n
+883:2	}	
+883:3	;	\n
+884:2	IDENT	p
+884:3	.	
+884:4	IDENT	exprLev
+884:11	--	
+884:13	;	\n
 885:2	IDENT	expect
 885:8	(	
 885:9	IDENT	p
 885:10	,	
-885:12	IDENT	tokLParen
+885:12	IDENT	tokRBrack
 885:21	)	
 885:22	;	\n
-886:2	IDENT	p
-886:3	.	
-886:4	IDENT	exprLev
-886:11	++	
-886:13	;	\n
-887:2	IDENT	c
-887:4	:=	
-887:7	IDENT	at
-887:9	(	
-887:10	STRING	"CallExpr"
-887:20	,	
-887:22	IDENT	fun
-887:25	,	
-887:27	STRING	""
-887:29	)	
-887:30	;	\n
+886:2	IDENT	s
+886:4	:=	
+886:7	IDENT	at
+886:9	(	
+886:10	STRING	"SliceExpr"
+886:21	,	
+886:23	IDENT	x
+886:24	,	
+886:26	STRING	""
+886:28	)	
+886:29	;	\n
+887:2	IDENT	addKid
+887:8	(	
+887:9	IDENT	s
+887:10	,	
+887:12	STRING	"x"
+887:15	,	
+887:17	IDENT	x
+887:18	)	
+887:19	;	\n
 888:2	IDENT	addKid
 888:8	(	
-888:9	IDENT	c
+888:9	IDENT	s
 888:10	,	
-888:12	STRING	"fun"
+888:12	STRING	"low"
 888:17	,	
-888:19	IDENT	fun
+888:19	IDENT	low
 888:22	)	
 888:23	;	\n
-889:2	for	for
-889:6	IDENT	p
-889:7	.	
-889:8	IDENT	tok
-889:11	.	
-889:12	IDENT	kind
-889:17	!=	
-889:20	IDENT	tokRParen
-889:30	&&	
-889:33	IDENT	p
-889:34	.	
-889:35	IDENT	tok
-889:38	.	
-889:39	IDENT	kind
-889:44	!=	
-889:47	IDENT	tokEOF
-889:54	{	
-890:3	IDENT	addKid
-890:9	(	
-890:10	IDENT	c
-890:11	,	
-890:13	STRING	"arg"
-890:18	,	
-890:20	IDENT	parseExpr
-890:29	(	
-890:30	IDENT	p
-890:31	)	
-890:32	)	
-890:33	;	\n
-891:3	if	if
-891:6	IDENT	p
-891:7	.	
-891:8	IDENT	tok
-891:11	.	
-891:12	IDENT	kind
-891:17	!=	
-891:20	IDENT	tokComma
-891:29	{	
-892:4	break	break
-892:9	;	\n
-893:3	}	
-893:4	;	\n
-894:3	IDENT	advance
-894:10	(	
-894:11	IDENT	p
-894:12	)	
-894:13	;	\n
-895:2	}	
-895:3	;	\n
-896:2	IDENT	p
-896:3	.	
-896:4	IDENT	exprLev
-896:11	--	
-896:13	;	\n
-897:2	IDENT	expect
-897:8	(	
-897:9	IDENT	p
-897:10	,	
-897:12	IDENT	tokRParen
-897:21	)	
-897:22	;	\n
-898:2	return	return
-898:9	IDENT	c
-898:10	;	\n
-899:1	}	
-899:2	;	\n
-904:1	func	func
-904:6	IDENT	parseLiteral
-904:18	(	
-904:19	IDENT	p
-904:21	*	
-904:22	IDENT	Parser
-904:28	,	
-904:30	IDENT	typ
-904:34	*	
-904:35	IDENT	Node
-904:39	)	
-904:41	*	
-904:42	IDENT	Node
-904:47	{	
-905:2	IDENT	lb
-905:5	:=	
-905:8	IDENT	expect
-905:14	(	
-905:15	IDENT	p
-905:16	,	
-905:18	IDENT	tokLBrace
-905:27	)	
-905:28	;	\n
-906:2	var	var
-906:6	IDENT	c
-906:8	*	
-906:9	IDENT	Node
-906:13	;	\n
-907:2	if	if
-907:5	IDENT	typ
-907:8	.	
-907:9	IDENT	kind
-907:14	==	
-907:17	STRING	"-"
-907:21	{	
-908:3	IDENT	c
-908:5	=	
-908:7	IDENT	newNode
-908:14	(	
-908:15	STRING	"CompositeLit"
-908:29	,	
-908:31	IDENT	lb
-908:33	,	
-908:35	STRING	""
-908:37	)	
-908:38	;	\n
-909:2	}	
-909:4	else	else
-909:9	{	
-910:3	IDENT	c
-910:5	=	
-910:7	IDENT	at
-910:9	(	
-910:10	STRING	"CompositeLit"
-910:24	,	
-910:26	IDENT	typ
-910:29	,	
-910:31	STRING	""
-910:33	)	
-910:34	;	\n
-911:2	}	
-911:3	;	\n
-912:2	IDENT	addKid
-912:8	(	
-912:9	IDENT	c
-912:10	,	
-912:12	STRING	"type"
-912:18	,	
-912:20	IDENT	typ
-912:23	)	
-912:24	;	\n
-913:2	IDENT	p
-913:3	.	
-913:4	IDENT	exprLev
-913:11	++	
-913:13	;	\n
-914:2	for	for
-914:6	IDENT	p
-914:7	.	
-914:8	IDENT	tok
-914:11	.	
-914:12	IDENT	kind
-914:17	!=	
-914:20	IDENT	tokRBrace
-914:30	&&	
-914:33	IDENT	p
-914:34	.	
-914:35	IDENT	tok
-914:38	.	
-914:39	IDENT	kind
-914:44	!=	
-914:47	IDENT	tokEOF
-914:54	{	
-915:3	IDENT	addKid
-915:9	(	
-915:10	IDENT	c
-915:11	,	
-915:13	STRING	"elt"
-915:18	,	
-915:20	IDENT	parseElement
-915:32	(	
-915:33	IDENT	p
-915:34	)	
-915:35	)	
-915:36	;	\n
-916:3	if	if
-916:6	IDENT	p
-916:7	.	
-916:8	IDENT	tok
-916:11	.	
-916:12	IDENT	kind
-916:17	!=	
-916:20	IDENT	tokComma
-916:29	{	
-917:4	break	break
-917:9	;	\n
-918:3	}	
-918:4	;	\n
-919:3	IDENT	advance
-919:10	(	
-919:11	IDENT	p
-919:12	)	
-919:13	;	\n
+889:2	IDENT	addKid
+889:8	(	
+889:9	IDENT	s
+889:10	,	
+889:12	STRING	"high"
+889:18	,	
+889:20	IDENT	high
+889:24	)	
+889:25	;	\n
+890:2	return	return
+890:9	IDENT	s
+890:10	;	\n
+891:1	}	
+891:2	;	\n
+895:1	func	func
+895:6	IDENT	parseCall
+895:15	(	
+895:16	IDENT	p
+895:18	*	
+895:19	IDENT	Parser
+895:25	,	
+895:27	IDENT	fun
+895:31	*	
+895:32	IDENT	Node
+895:36	)	
+895:38	*	
+895:39	IDENT	Node
+895:44	{	
+896:2	IDENT	expect
+896:8	(	
+896:9	IDENT	p
+896:10	,	
+896:12	IDENT	tokLParen
+896:21	)	
+896:22	;	\n
+897:2	IDENT	p
+897:3	.	
+897:4	IDENT	exprLev
+897:11	++	
+897:13	;	\n
+898:2	IDENT	c
+898:4	:=	
+898:7	IDENT	at
+898:9	(	
+898:10	STRING	"CallExpr"
+898:20	,	
+898:22	IDENT	fun
+898:25	,	
+898:27	STRING	""
+898:29	)	
+898:30	;	\n
+899:2	IDENT	addKid
+899:8	(	
+899:9	IDENT	c
+899:10	,	
+899:12	STRING	"fun"
+899:17	,	
+899:19	IDENT	fun
+899:22	)	
+899:23	;	\n
+900:2	for	for
+900:6	IDENT	p
+900:7	.	
+900:8	IDENT	tok
+900:11	.	
+900:12	IDENT	kind
+900:17	!=	
+900:20	IDENT	tokRParen
+900:30	&&	
+900:33	IDENT	p
+900:34	.	
+900:35	IDENT	tok
+900:38	.	
+900:39	IDENT	kind
+900:44	!=	
+900:47	IDENT	tokEOF
+900:54	{	
+901:3	IDENT	addKid
+901:9	(	
+901:10	IDENT	c
+901:11	,	
+901:13	STRING	"arg"
+901:18	,	
+901:20	IDENT	parseExpr
+901:29	(	
+901:30	IDENT	p
+901:31	)	
+901:32	)	
+901:33	;	\n
+902:3	if	if
+902:6	IDENT	p
+902:7	.	
+902:8	IDENT	tok
+902:11	.	
+902:12	IDENT	kind
+902:17	!=	
+902:20	IDENT	tokComma
+902:29	{	
+903:4	break	break
+903:9	;	\n
+904:3	}	
+904:4	;	\n
+905:3	IDENT	advance
+905:10	(	
+905:11	IDENT	p
+905:12	)	
+905:13	;	\n
+906:2	}	
+906:3	;	\n
+907:2	IDENT	p
+907:3	.	
+907:4	IDENT	exprLev
+907:11	--	
+907:13	;	\n
+908:2	IDENT	expect
+908:8	(	
+908:9	IDENT	p
+908:10	,	
+908:12	IDENT	tokRParen
+908:21	)	
+908:22	;	\n
+909:2	return	return
+909:9	IDENT	c
+909:10	;	\n
+910:1	}	
+910:2	;	\n
+915:1	func	func
+915:6	IDENT	parseLiteral
+915:18	(	
+915:19	IDENT	p
+915:21	*	
+915:22	IDENT	Parser
+915:28	,	
+915:30	IDENT	typ
+915:34	*	
+915:35	IDENT	Node
+915:39	)	
+915:41	*	
+915:42	IDENT	Node
+915:47	{	
+916:2	IDENT	lb
+916:5	:=	
+916:8	IDENT	expect
+916:14	(	
+916:15	IDENT	p
+916:16	,	
+916:18	IDENT	tokLBrace
+916:27	)	
+916:28	;	\n
+917:2	var	var
+917:6	IDENT	c
+917:8	*	
+917:9	IDENT	Node
+917:13	;	\n
+918:2	if	if
+918:5	IDENT	typ
+918:8	.	
+918:9	IDENT	kind
+918:14	==	
+918:17	STRING	"-"
+918:21	{	
+919:3	IDENT	c
+919:5	=	
+919:7	IDENT	newNode
+919:14	(	
+919:15	STRING	"CompositeLit"
+919:29	,	
+919:31	IDENT	lb
+919:33	,	
+919:35	STRING	""
+919:37	)	
+919:38	;	\n
 920:2	}	
-920:3	;	\n
-921:2	IDENT	p
-921:3	.	
-921:4	IDENT	exprLev
-921:11	--	
-921:13	;	\n
-922:2	IDENT	expect
-922:8	(	
-922:9	IDENT	p
-922:10	,	
-922:12	IDENT	tokRBrace
-922:21	)	
-922:22	;	\n
-923:2	return	return
+920:4	else	else
+920:9	{	
+921:3	IDENT	c
+921:5	=	
+921:7	IDENT	at
+921:9	(	
+921:10	STRING	"CompositeLit"
+921:24	,	
+921:26	IDENT	typ
+921:29	,	
+921:31	STRING	""
+921:33	)	
+921:34	;	\n
+922:2	}	
+922:3	;	\n
+923:2	IDENT	addKid
+923:8	(	
 923:9	IDENT	c
-923:10	;	\n
-924:1	}	
-924:2	;	\n
-926:1	func	func
-926:6	IDENT	parseElement
-926:18	(	
-926:19	IDENT	p
-926:21	*	
-926:22	IDENT	Parser
-926:28	)	
-926:30	*	
-926:31	IDENT	Node
-926:36	{	
-927:2	IDENT	x
-927:4	:=	
-927:7	IDENT	parseValue
-927:17	(	
-927:18	IDENT	p
-927:19	)	
-927:20	;	\n
-928:2	if	if
-928:5	IDENT	p
-928:6	.	
-928:7	IDENT	tok
-928:10	.	
-928:11	IDENT	kind
-928:16	!=	
-928:19	IDENT	tokColon
-928:28	{	
-929:3	return	return
-929:10	IDENT	x
-929:11	;	\n
-930:2	}	
-930:3	;	\n
-931:2	IDENT	advance
-931:9	(	
-931:10	IDENT	p
-931:11	)	
-931:12	;	\n
-932:2	IDENT	kv
-932:5	:=	
-932:8	IDENT	at
-932:10	(	
-932:11	STRING	"KeyValueExpr"
-932:25	,	
-932:27	IDENT	x
-932:28	,	
-932:30	STRING	""
-932:32	)	
-932:33	;	\n
-933:2	IDENT	addKid
+923:10	,	
+923:12	STRING	"type"
+923:18	,	
+923:20	IDENT	typ
+923:23	)	
+923:24	;	\n
+924:2	IDENT	p
+924:3	.	
+924:4	IDENT	exprLev
+924:11	++	
+924:13	;	\n
+925:2	for	for
+925:6	IDENT	p
+925:7	.	
+925:8	IDENT	tok
+925:11	.	
+925:12	IDENT	kind
+925:17	!=	
+925:20	IDENT	tokRBrace
+925:30	&&	
+925:33	IDENT	p
+925:34	.	
+925:35	IDENT	tok
+925:38	.	
+925:39	IDENT	kind
+925:44	!=	
+925:47	IDENT	tokEOF
+925:54	{	
+926:3	IDENT	addKid
+926:9	(	
+926:10	IDENT	c
+926:11	,	
+926:13	STRING	"elt"
+926:18	,	
+926:20	IDENT	parseElement
+926:32	(	
+926:33	IDENT	p
+926:34	)	
+926:35	)	
+926:36	;	\n
+927:3	if	if
+927:6	IDENT	p
+927:7	.	
+927:8	IDENT	tok
+927:11	.	
+927:12	IDENT	kind
+927:17	!=	
+927:20	IDENT	tokComma
+927:29	{	
+928:4	break	break
+928:9	;	\n
+929:3	}	
+929:4	;	\n
+930:3	IDENT	advance
+930:10	(	
+930:11	IDENT	p
+930:12	)	
+930:13	;	\n
+931:2	}	
+931:3	;	\n
+932:2	IDENT	p
+932:3	.	
+932:4	IDENT	exprLev
+932:11	--	
+932:13	;	\n
+933:2	IDENT	expect
 933:8	(	
-933:9	IDENT	kv
-933:11	,	
-933:13	STRING	"key"
-933:18	,	
-933:20	IDENT	x
+933:9	IDENT	p
+933:10	,	
+933:12	IDENT	tokRBrace
 933:21	)	
 933:22	;	\n
-934:2	IDENT	addKid
-934:8	(	
-934:9	IDENT	kv
-934:11	,	
-934:13	STRING	"value"
-934:20	,	
-934:22	IDENT	parseValue
-934:32	(	
-934:33	IDENT	p
-934:34	)	
-934:35	)	
-934:36	;	\n
-935:2	return	return
-935:9	IDENT	kv
-935:11	;	\n
-936:1	}	
-936:2	;	\n
-938:1	func	func
-938:6	IDENT	parseValue
-938:16	(	
-938:17	IDENT	p
-938:19	*	
-938:20	IDENT	Parser
-938:26	)	
-938:28	*	
-938:29	IDENT	Node
-938:34	{	
+934:2	return	return
+934:9	IDENT	c
+934:10	;	\n
+935:1	}	
+935:2	;	\n
+937:1	func	func
+937:6	IDENT	parseElement
+937:18	(	
+937:19	IDENT	p
+937:21	*	
+937:22	IDENT	Parser
+937:28	)	
+937:30	*	
+937:31	IDENT	Node
+937:36	{	
+938:2	IDENT	x
+938:4	:=	
+938:7	IDENT	parseValue
+938:17	(	
+938:18	IDENT	p
+938:19	)	
+938:20	;	\n
 939:2	if	if
 939:5	IDENT	p
 939:6	.	
 939:7	IDENT	tok
 939:10	.	
 939:11	IDENT	kind
-939:16	==	
-939:19	IDENT	tokLBrace
-939:29	{	
+939:16	!=	
+939:19	IDENT	tokColon
+939:28	{	
 940:3	return	return
-940:10	IDENT	parseLiteral
-940:22	(	
-940:23	IDENT	p
-940:24	,	
-940:26	IDENT	absent
-940:32	(	
-940:33	)	
-940:34	)	
-940:35	;	\n
+940:10	IDENT	x
+940:11	;	\n
 941:2	}	
 941:3	;	\n
-942:2	return	return
-942:9	IDENT	parseExpr
-942:18	(	
-942:19	IDENT	p
-942:20	)	
-942:21	;	\n
-943:1	}	
-943:2	;	\n
-947:1	func	func
-947:6	IDENT	appendTree
-947:16	(	
-947:17	IDENT	b
-947:19	[	
-947:20	]	
-947:21	IDENT	byte
-947:25	,	
-947:27	IDENT	n
-947:29	*	
-947:30	IDENT	Node
-947:34	,	
-947:36	IDENT	depth
-947:42	IDENT	int
-947:45	)	
-947:47	[	
-947:48	]	
-947:49	IDENT	byte
-947:54	{	
-948:2	for	for
-948:6	IDENT	i
-948:8	:=	
-948:11	INT	0
-948:12	;	;
-948:14	IDENT	i
-948:16	<	
-948:18	IDENT	depth
-948:23	;	;
-948:25	IDENT	i
-948:26	++	
-948:29	{	
-949:3	IDENT	b
-949:5	=	
-949:7	IDENT	appendStr
+942:2	IDENT	advance
+942:9	(	
+942:10	IDENT	p
+942:11	)	
+942:12	;	\n
+943:2	IDENT	kv
+943:5	:=	
+943:8	IDENT	at
+943:10	(	
+943:11	STRING	"KeyValueExpr"
+943:25	,	
+943:27	IDENT	x
+943:28	,	
+943:30	STRING	""
+943:32	)	
+943:33	;	\n
+944:2	IDENT	addKid
+944:8	(	
+944:9	IDENT	kv
+944:11	,	
+944:13	STRING	"key"
+944:18	,	
+944:20	IDENT	x
+944:21	)	
+944:22	;	\n
+945:2	IDENT	addKid
+945:8	(	
+945:9	IDENT	kv
+945:11	,	
+945:13	STRING	"value"
+945:20	,	
+945:22	IDENT	parseValue
+945:32	(	
+945:33	IDENT	p
+945:34	)	
+945:35	)	
+945:36	;	\n
+946:2	return	return
+946:9	IDENT	kv
+946:11	;	\n
+947:1	}	
+947:2	;	\n
+949:1	func	func
+949:6	IDENT	parseValue
 949:16	(	
-949:17	IDENT	b
-949:18	,	
-949:20	STRING	"  "
-949:24	)	
-949:25	;	\n
-950:2	}	
-950:3	;	\n
-951:2	IDENT	b
-951:4	=	
-951:6	IDENT	appendStr
-951:15	(	
-951:16	IDENT	b
-951:17	,	
-951:19	IDENT	n
-951:20	.	
-951:21	IDENT	role
-951:25	)	
-951:26	;	\n
-952:2	IDENT	b
-952:4	=	
-952:6	IDENT	appendStr
-952:15	(	
-952:16	IDENT	b
-952:17	,	
-952:19	STRING	": "
-952:23	)	
-952:24	;	\n
-953:2	IDENT	b
-953:4	=	
-953:6	IDENT	appendStr
-953:15	(	
-953:16	IDENT	b
-953:17	,	
-953:19	IDENT	n
-953:20	.	
-953:21	IDENT	kind
-953:25	)	
-953:26	;	\n
-954:2	if	if
-954:5	IDENT	n
-954:6	.	
-954:7	IDENT	line
-954:12	>	
-954:14	INT	0
-954:16	{	
-955:3	IDENT	b
-955:5	=	
-955:7	IDENT	append
-955:13	(	
-955:14	IDENT	b
-955:15	,	
-955:17	CHAR	' '
-955:20	)	
-955:21	;	\n
-956:3	IDENT	b
-956:5	=	
-956:7	IDENT	appendInt
-956:16	(	
-956:17	IDENT	b
-956:18	,	
-956:20	IDENT	n
-956:21	.	
-956:22	IDENT	line
-956:26	)	
-956:27	;	\n
-957:3	IDENT	b
-957:5	=	
-957:7	IDENT	append
-957:13	(	
-957:14	IDENT	b
-957:15	,	
-957:17	CHAR	':'
-957:20	)	
-957:21	;	\n
-958:3	IDENT	b
-958:5	=	
-958:7	IDENT	appendInt
+949:17	IDENT	p
+949:19	*	
+949:20	IDENT	Parser
+949:26	)	
+949:28	*	
+949:29	IDENT	Node
+949:34	{	
+950:2	if	if
+950:5	IDENT	p
+950:6	.	
+950:7	IDENT	tok
+950:10	.	
+950:11	IDENT	kind
+950:16	==	
+950:19	IDENT	tokLBrace
+950:29	{	
+951:3	return	return
+951:10	IDENT	parseLiteral
+951:22	(	
+951:23	IDENT	p
+951:24	,	
+951:26	IDENT	absent
+951:32	(	
+951:33	)	
+951:34	)	
+951:35	;	\n
+952:2	}	
+952:3	;	\n
+953:2	return	return
+953:9	IDENT	parseExpr
+953:18	(	
+953:19	IDENT	p
+953:20	)	
+953:21	;	\n
+954:1	}	
+954:2	;	\n
+958:1	func	func
+958:6	IDENT	appendTree
 958:16	(	
 958:17	IDENT	b
-958:18	,	
-958:20	IDENT	n
-958:21	.	
-958:22	IDENT	col
-958:25	)	
-958:26	;	\n
-959:2	}	
-959:3	;	\n
-960:2	if	if
-960:5	IDENT	n
-960:6	.	
-960:7	IDENT	attr
-960:12	!=	
-960:15	STRING	""
-960:18	{	
-961:3	IDENT	b
-961:5	=	
-961:7	IDENT	append
-961:13	(	
-961:14	IDENT	b
-961:15	,	
-961:17	CHAR	' '
-961:20	)	
-961:21	;	\n
-962:3	IDENT	b
-962:5	=	
-962:7	IDENT	appendStr
-962:16	(	
-962:17	IDENT	b
-962:18	,	
-962:20	IDENT	n
-962:21	.	
-962:22	IDENT	attr
-962:26	)	
-962:27	;	\n
-963:2	}	
-963:3	;	\n
+958:19	[	
+958:20	]	
+958:21	IDENT	byte
+958:25	,	
+958:27	IDENT	n
+958:29	*	
+958:30	IDENT	Node
+958:34	,	
+958:36	IDENT	depth
+958:42	IDENT	int
+958:45	)	
+958:47	[	
+958:48	]	
+958:49	IDENT	byte
+958:54	{	
+959:2	for	for
+959:6	IDENT	i
+959:8	:=	
+959:11	INT	0
+959:12	;	;
+959:14	IDENT	i
+959:16	<	
+959:18	IDENT	depth
+959:23	;	;
+959:25	IDENT	i
+959:26	++	
+959:29	{	
+960:3	IDENT	b
+960:5	=	
+960:7	IDENT	appendStr
+960:16	(	
+960:17	IDENT	b
+960:18	,	
+960:20	STRING	"  "
+960:24	)	
+960:25	;	\n
+961:2	}	
+961:3	;	\n
+962:2	IDENT	b
+962:4	=	
+962:6	IDENT	appendStr
+962:15	(	
+962:16	IDENT	b
+962:17	,	
+962:19	IDENT	n
+962:20	.	
+962:21	IDENT	role
+962:25	)	
+962:26	;	\n
+963:2	IDENT	b
+963:4	=	
+963:6	IDENT	appendStr
+963:15	(	
+963:16	IDENT	b
+963:17	,	
+963:19	STRING	": "
+963:23	)	
+963:24	;	\n
 964:2	IDENT	b
 964:4	=	
-964:6	IDENT	append
-964:12	(	
-964:13	IDENT	b
-964:14	,	
-964:16	CHAR	'\n'
-964:20	)	
-964:21	;	\n
-965:2	for	for
-965:6	IDENT	k
-965:8	:=	
-965:11	IDENT	n
-965:12	.	
-965:13	IDENT	first
-965:18	;	;
-965:20	IDENT	k
-965:22	!=	
-965:25	IDENT	nil
-965:28	;	;
-965:30	IDENT	k
-965:32	=	
-965:34	IDENT	k
-965:35	.	
-965:36	IDENT	next
-965:41	{	
+964:6	IDENT	appendStr
+964:15	(	
+964:16	IDENT	b
+964:17	,	
+964:19	IDENT	n
+964:20	.	
+964:21	IDENT	kind
+964:25	)	
+964:26	;	\n
+965:2	if	if
+965:5	IDENT	n
+965:6	.	
+965:7	IDENT	line
+965:12	>	
+965:14	INT	0
+965:16	{	
 966:3	IDENT	b
 966:5	=	
-966:7	IDENT	appendTree
-966:17	(	
-966:18	IDENT	b
-966:19	,	
-966:21	IDENT	k
-966:22	,	
-966:24	IDENT	depth
-966:29	+	
-966:30	INT	1
-966:31	)	
-966:32	;	\n
-967:2	}	
-967:3	;	\n
-968:2	return	return
-968:9	IDENT	b
-968:10	;	\n
-969:1	}	
-969:2	;	\n
-969:3	EOF	
+966:7	IDENT	append
+966:13	(	
+966:14	IDENT	b
+966:15	,	
+966:17	CHAR	' '
+966:20	)	
+966:21	;	\n
+967:3	IDENT	b
+967:5	=	
+967:7	IDENT	appendInt
+967:16	(	
+967:17	IDENT	b
+967:18	,	
+967:20	IDENT	n
+967:21	.	
+967:22	IDENT	line
+967:26	)	
+967:27	;	\n
+968:3	IDENT	b
+968:5	=	
+968:7	IDENT	append
+968:13	(	
+968:14	IDENT	b
+968:15	,	
+968:17	CHAR	':'
+968:20	)	
+968:21	;	\n
+969:3	IDENT	b
+969:5	=	
+969:7	IDENT	appendInt
+969:16	(	
+969:17	IDENT	b
+969:18	,	
+969:20	IDENT	n
+969:21	.	
+969:22	IDENT	col
+969:25	)	
+969:26	;	\n
+970:2	}	
+970:3	;	\n
+971:2	if	if
+971:5	IDENT	n
+971:6	.	
+971:7	IDENT	attr
+971:12	!=	
+971:15	STRING	""
+971:18	{	
+972:3	IDENT	b
+972:5	=	
+972:7	IDENT	append
+972:13	(	
+972:14	IDENT	b
+972:15	,	
+972:17	CHAR	' '
+972:20	)	
+972:21	;	\n
+973:3	IDENT	b
+973:5	=	
+973:7	IDENT	appendStr
+973:16	(	
+973:17	IDENT	b
+973:18	,	
+973:20	IDENT	n
+973:21	.	
+973:22	IDENT	attr
+973:26	)	
+973:27	;	\n
+974:2	}	
+974:3	;	\n
+975:2	IDENT	b
+975:4	=	
+975:6	IDENT	append
+975:12	(	
+975:13	IDENT	b
+975:14	,	
+975:16	CHAR	'\n'
+975:20	)	
+975:21	;	\n
+976:2	for	for
+976:6	IDENT	k
+976:8	:=	
+976:11	IDENT	n
+976:12	.	
+976:13	IDENT	first
+976:18	;	;
+976:20	IDENT	k
+976:22	!=	
+976:25	IDENT	nil
+976:28	;	;
+976:30	IDENT	k
+976:32	=	
+976:34	IDENT	k
+976:35	.	
+976:36	IDENT	next
+976:41	{	
+977:3	IDENT	b
+977:5	=	
+977:7	IDENT	appendTree
+977:17	(	
+977:18	IDENT	b
+977:19	,	
+977:21	IDENT	k
+977:22	,	
+977:24	IDENT	depth
+977:29	+	
+977:30	INT	1
+977:31	)	
+977:32	;	\n
+978:2	}	
+978:3	;	\n
+979:2	return	return
+979:9	IDENT	b
+979:10	;	\n
+980:1	}	
+980:2	;	\n
+980:3	EOF	

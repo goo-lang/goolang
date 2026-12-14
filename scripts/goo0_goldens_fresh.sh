@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # goo0-goldens-fresh: the Goo-0 stage-1 goldens are Go's own output.
 #
-# //tests/probes:goo0_lexer_probe and goo0_parser_probe require stage 1's dumps
-# to equal committed goldens: tests/goo0/tokens/ (go/scanner, through
-# tools/goo0_tokens.go) and tests/goo0/ast/ (go/parser, through
-# tools/goo0_ast.go). That proves stage 1 agrees with Go only while each golden
+# //tests/probes:goo0_lexer_probe, goo0_parser_probe and goo0_checker_probe
+# require stage 1's dumps to equal committed goldens: tests/goo0/tokens/
+# (go/scanner, through tools/goo0_tokens.go), tests/goo0/ast/ (go/parser,
+# through tools/goo0_ast.go) and tests/goo0/types/ (go/types, through
+# tools/goo0_types.go). That proves stage 1 agrees with Go only while each golden
 # IS Go's output, and a golden regenerated from stage 1 itself would make the
 # probe pass while proving nothing. This gate regenerates every golden with
 # Go and requires the committed one to be byte-equal.
 #
-# It also requires go/parser to accept every tests/goo0/parse_reject/ fixture:
-# each one is Go that Goo-0 leaves out, so stage 1 must refuse it for that
-# reason and never because it is not Go at all.
+# It also holds each reject fixture to the verdict Go gives it. go/parser must
+# accept every tests/goo0/parse_reject/ fixture: each one is Go that Goo-0
+# leaves out, so stage 1 must refuse it for that reason and never because it
+# is not Go at all. A tests/goo0/type_reject/ fixture's second line says what
+# go/types does with it (`// go/types: refuses`, a type error both refuse, or
+# `// go/types: accepts`, Go that Goo-0 leaves out), and go/types must agree.
 #
 # It is a Make gate because it needs Go, and Go is not an input of a Bazel test
 # (tools/parity-allowlist.txt). A missing `go` FAILS it, with or without
@@ -21,8 +25,9 @@
 #   bash scripts/goo0_goldens_fresh.sh --regenerate
 #
 # --self-test proves it can go red: a fresh golden passes (the control), and a
-# stale golden, a missing golden, an empty corpus and a parse-reject fixture
-# that is not Go each fail.
+# stale golden, a missing golden, an empty corpus, a parse-reject fixture
+# that is not Go and a type-reject fixture whose declared verdict is wrong
+# each fail.
 
 set -u
 
@@ -36,19 +41,36 @@ PARSE_REJECTS="tests/goo0/parse_reject"
 command -v go > /dev/null 2>&1 || fail "no go on PATH; the goldens cannot be checked without Go"
 W="$(mktemp -d "${TMPDIR:-/tmp}/goo0fresh.XXXXXX")"
 trap 'rm -rf "$W"' EXIT
-for ref in tokens ast; do
+for ref in tokens ast types; do
     go build -o "$W/$ref" "tools/goo0_$ref.go" > "$W/build.log" 2>&1 \
         || { cat "$W/build.log"; fail "tools/goo0_$ref.go did not build"; }
 done
 
 # Each stage: its reference, corpus, golden directory and floor.
-STAGES="tokens ast"
+STAGES="tokens ast types"
 corpus_of() { printf 'tests/goo0/%s_corpus.txt' "$(printf '%s' "$1" | sed 's/^tokens$/token/')"; }
 goldens_of() { printf 'tests/goo0/%s' "$1"; }
-min_of() { case "$1" in tokens) echo 13 ;; ast) echo 17 ;; esac; }
+min_of() { case "$1" in tokens) echo 14 ;; ast) echo 18 ;; types) echo 8 ;; esac; }
 
 golden_of() { printf '%s/%s.%s' "$1" "$(printf '%s' "$3" | sed 's#/#__#g')" "$2"; }
 corpus_files() { grep -v -e '^#' -e '^[[:space:]]*$' "$1"; }
+
+# files_of ENTRY: a file, or a directory's *.goo files sorted the C way, as
+# scripts/goo0_stage1_probe.sh passes them to stage 1.
+files_of() {
+    if [ -d "$1" ]; then
+        (export LC_ALL=C; printf '%s\n' "$1"/*.goo | sort)
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+# run_ref REF ENTRY: REF over the entry's files.
+run_ref() {
+    local args=()
+    while IFS= read -r a; do args+=("$a"); done < <(files_of "$2")
+    "$1" "${args[@]}"
+}
 
 # check_fresh REF EXT CORPUS GOLDENS MIN: each listed file's golden equals
 # REF's dump of it, and at least MIN files are compared.
@@ -57,7 +79,7 @@ check_fresh() {
     while IFS= read -r f; do
         g="$(golden_of "$goldens" "$ext" "$f")"
         [ -f "$g" ] || { echo "    $f has no golden $g"; return 1; }
-        "$ref" "$f" > "$W/want" 2> "$W/err" || { cat "$W/err"; echo "    Go refused $f"; return 1; }
+        run_ref "$ref" "$f" > "$W/want" 2> "$W/err" || { cat "$W/err"; echo "    Go refused $f"; return 1; }
         if ! cmp -s "$W/want" "$g"; then
             diff "$W/want" "$g" | head -8
             echo "    $g is not Go's output for $f; regenerate it with --regenerate"; return 1
@@ -81,10 +103,30 @@ check_rejects_are_go() {
     echo "    ok: $n parse-reject fixtures, each one Go that go/parser accepts"
 }
 
+# check_type_rejects_verdict DIR MIN: go/types gives every DIR/*.goo the
+# verdict its second line declares.
+check_type_rejects_verdict() {
+    local dir="$1" min="$2" n=0 f want rc
+    for f in "$dir"/*.goo; do
+        [ -f "$f" ] || continue
+        want="$(sed -n '2s#^// go/types: ##p' "$f")"
+        "$W/types" "$f" > /dev/null 2> "$W/err"
+        rc=$?
+        case "$want" in
+            refuses) [ "$rc" -eq 1 ] || { echo "    $f: go/types accepts it, but its second line says refuses"; return 1; } ;;
+            accepts) [ "$rc" -eq 0 ] || { cat "$W/err"; echo "    $f: go/types refuses it, but its second line says accepts"; return 1; } ;;
+            *) echo "    $f has no '// go/types: refuses|accepts' second line"; return 1 ;;
+        esac
+        n=$((n + 1))
+    done
+    [ "$n" -ge "$min" ] || { echo "    only $n type-reject fixtures checked; expected at least $min"; return 1; }
+    echo "    ok: $n type-reject fixtures, each given its declared verdict by go/types"
+}
+
 if [ "${1:-}" = "--regenerate" ]; then
     for s in $STAGES; do
         corpus_files "$(corpus_of "$s")" | while IFS= read -r f; do
-            "$W/$s" "$f" > "$(golden_of "$(goldens_of "$s")" "$s" "$f")" || fail "Go refused $f"
+            run_ref "$W/$s" "$f" > "$(golden_of "$(goldens_of "$s")" "$s" "$f")" || fail "Go refused $f"
         done
     done
     echo "$PROBE: regenerated the goldens"
@@ -128,6 +170,16 @@ if [ "${1:-}" = "--self-test" ]; then
     if check_rejects_are_go "$T/rej" 1 > /dev/null; then
         echo "$SELF: FAIL (a parse-reject fixture that is not Go passed)"; exit 1; fi
     echo "    ok: a parse-reject fixture that is not Go fails"
+
+    mkdir -p "$T/trej"
+    printf '// goo0-type-reject: undefined: y\n// go/types: refuses\npackage main\n\nfunc f() int {\n\treturn y\n}\n' > "$T/trej/undefined.goo"
+    check_type_rejects_verdict "$T/trej" 1 > /dev/null \
+        || { echo "$SELF: FAIL (type-reject control already red -- the harness is broken)"; exit 1; }
+    echo "    ok: control: a type-reject fixture go/types refuses as declared passes"
+    sed 's#^// go/types: refuses#// go/types: accepts#' "$T/trej/undefined.goo" > "$T/trej/x" && mv "$T/trej/x" "$T/trej/undefined.goo"
+    if check_type_rejects_verdict "$T/trej" 1 > /dev/null; then
+        echo "$SELF: FAIL (a type-reject fixture with the wrong declared verdict passed)"; exit 1; fi
+    echo "    ok: a type-reject fixture whose declared verdict go/types contradicts fails"
     echo "$SELF: PASS"
     exit 0
 fi
@@ -137,4 +189,5 @@ for s in $STAGES; do
     check_fresh "$W/$s" "$s" "$(corpus_of "$s")" "$(goldens_of "$s")" "$(min_of "$s")" || fail "a stale $s golden"
 done
 check_rejects_are_go "$PARSE_REJECTS" 13 || fail "a parse-reject fixture"
+check_type_rejects_verdict "tests/goo0/type_reject" 17 || fail "a type-reject fixture"
 echo "$PROBE: PASS"

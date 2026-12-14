@@ -1,0 +1,8 @@
+// goo0-type-reject: undefined: y
+// go/types: refuses
+package main
+
+func main() {
+	x := 1
+	x = y
+}

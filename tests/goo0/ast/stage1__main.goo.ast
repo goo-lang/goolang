@@ -1,495 +1,685 @@
-file: File 13:1 main
-  decl: GenDecl 15:1 import
-    spec: ImportSpec 15:8 "os"
-  decl: FuncDecl 17:1
-    name: Ident 17:6 main
+file: File 16:1 main
+  decl: GenDecl 18:1 import
+    spec: ImportSpec 18:8 "os"
+  decl: FuncDecl 20:1
+    name: Ident 20:6 main
     params: FieldList
     results: -
-    body: BlockStmt 17:13
-      stmt: IfStmt 18:2
+    body: BlockStmt 20:13
+      stmt: IfStmt 21:2
         init: -
-        cond: BinaryExpr 18:5 ||
-          x: BinaryExpr 18:5 !=
-            x: CallExpr 18:5
-              fun: Ident 18:5 len
-              arg: SelectorExpr 18:9
-                x: Ident 18:9 os
-                sel: Ident 18:12 Args
-            y: BasicLit 18:21 INT 3
-          y: ParenExpr 18:26
-            x: BinaryExpr 18:27 &&
-              x: BinaryExpr 18:27 !=
-                x: IndexExpr 18:27
-                  x: SelectorExpr 18:27
-                    x: Ident 18:27 os
-                    sel: Ident 18:30 Args
-                  index: BasicLit 18:35 INT 1
-                y: BasicLit 18:41 STRING "tokens"
-              y: BinaryExpr 18:53 !=
-                x: IndexExpr 18:53
-                  x: SelectorExpr 18:53
-                    x: Ident 18:53 os
-                    sel: Ident 18:56 Args
-                  index: BasicLit 18:61 INT 1
-                y: BasicLit 18:67 STRING "ast"
-        body: BlockStmt 18:74
-          stmt: ExprStmt 19:3
-            x: CallExpr 19:3
-              fun: SelectorExpr 19:3
-                x: SelectorExpr 19:3
-                  x: Ident 19:3 os
-                  sel: Ident 19:6 Stderr
-                sel: Ident 19:13 Write
-              arg: CallExpr 19:19
-                fun: ArrayType 19:19
-                  elt: Ident 19:21 byte
-                arg: BasicLit 19:26 STRING "usage: stage1 tokens|ast FILE\n"
-          stmt: ExprStmt 20:3
-            x: CallExpr 20:3
-              fun: SelectorExpr 20:3
-                x: Ident 20:3 os
-                sel: Ident 20:6 Exit
-              arg: BasicLit 20:11 INT 2
+        cond: BinaryExpr 21:5 &&
+          x: BinaryExpr 21:5 >=
+            x: CallExpr 21:5
+              fun: Ident 21:5 len
+              arg: SelectorExpr 21:9
+                x: Ident 21:9 os
+                sel: Ident 21:12 Args
+            y: BasicLit 21:21 INT 3
+          y: BinaryExpr 21:26 ==
+            x: IndexExpr 21:26
+              x: SelectorExpr 21:26
+                x: Ident 21:26 os
+                sel: Ident 21:29 Args
+              index: BasicLit 21:34 INT 1
+            y: BasicLit 21:40 STRING "types"
+        body: BlockStmt 21:48
+          stmt: ExprStmt 22:3
+            x: CallExpr 22:3
+              fun: Ident 22:3 checkPackage
+              arg: SliceExpr 22:16
+                x: SelectorExpr 22:16
+                  x: Ident 22:16 os
+                  sel: Ident 22:19 Args
+                low: BasicLit 22:24 INT 2
+                high: -
+          stmt: ReturnStmt 23:3
         else: -
-      stmt: AssignStmt 22:2 :=
-        lhs: Ident 22:2 path
-        rhs: IndexExpr 22:10
-          x: SelectorExpr 22:10
-            x: Ident 22:10 os
-            sel: Ident 22:13 Args
-          index: BasicLit 22:18 INT 2
-      stmt: AssignStmt 23:2 :=
-        lhs: Ident 23:2 src
-        lhs: Ident 23:7 err
-        rhs: CallExpr 23:14
-          fun: SelectorExpr 23:14
-            x: Ident 23:14 os
-            sel: Ident 23:17 ReadFile
-          arg: Ident 23:26 path
-      stmt: IfStmt 24:2
+      stmt: IfStmt 25:2
         init: -
-        cond: BinaryExpr 24:5 !=
-          x: Ident 24:5 err
-          y: Ident 24:12 nil
-        body: BlockStmt 24:16
-          stmt: ExprStmt 25:3
-            x: CallExpr 25:3
-              fun: SelectorExpr 25:3
-                x: SelectorExpr 25:3
-                  x: Ident 25:3 os
-                  sel: Ident 25:6 Stderr
-                sel: Ident 25:13 Write
-              arg: CallExpr 25:19
-                fun: ArrayType 25:19
-                  elt: Ident 25:21 byte
-                arg: BinaryExpr 25:26 +
-                  x: BinaryExpr 25:26 +
-                    x: BasicLit 25:26 STRING "stage1: cannot read "
-                    y: Ident 25:51 path
-                  y: BasicLit 25:58 STRING "\n"
+        cond: BinaryExpr 25:5 ||
+          x: BinaryExpr 25:5 !=
+            x: CallExpr 25:5
+              fun: Ident 25:5 len
+              arg: SelectorExpr 25:9
+                x: Ident 25:9 os
+                sel: Ident 25:12 Args
+            y: BasicLit 25:21 INT 3
+          y: ParenExpr 25:26
+            x: BinaryExpr 25:27 &&
+              x: BinaryExpr 25:27 !=
+                x: IndexExpr 25:27
+                  x: SelectorExpr 25:27
+                    x: Ident 25:27 os
+                    sel: Ident 25:30 Args
+                  index: BasicLit 25:35 INT 1
+                y: BasicLit 25:41 STRING "tokens"
+              y: BinaryExpr 25:53 !=
+                x: IndexExpr 25:53
+                  x: SelectorExpr 25:53
+                    x: Ident 25:53 os
+                    sel: Ident 25:56 Args
+                  index: BasicLit 25:61 INT 1
+                y: BasicLit 25:67 STRING "ast"
+        body: BlockStmt 25:74
           stmt: ExprStmt 26:3
             x: CallExpr 26:3
               fun: SelectorExpr 26:3
-                x: Ident 26:3 os
-                sel: Ident 26:6 Exit
-              arg: BasicLit 26:11 INT 1
+                x: SelectorExpr 26:3
+                  x: Ident 26:3 os
+                  sel: Ident 26:6 Stderr
+                sel: Ident 26:13 Write
+              arg: CallExpr 26:19
+                fun: ArrayType 26:19
+                  elt: Ident 26:21 byte
+                arg: BasicLit 26:26 STRING "usage: stage1 tokens|ast FILE, or stage1 types FILE...\n"
+          stmt: ExprStmt 27:3
+            x: CallExpr 27:3
+              fun: SelectorExpr 27:3
+                x: Ident 27:3 os
+                sel: Ident 27:6 Exit
+              arg: BasicLit 27:11 INT 2
         else: -
-      stmt: IfStmt 28:2
+      stmt: AssignStmt 29:2 :=
+        lhs: Ident 29:2 path
+        rhs: IndexExpr 29:10
+          x: SelectorExpr 29:10
+            x: Ident 29:10 os
+            sel: Ident 29:13 Args
+          index: BasicLit 29:18 INT 2
+      stmt: AssignStmt 30:2 :=
+        lhs: Ident 30:2 src
+        lhs: Ident 30:7 err
+        rhs: CallExpr 30:14
+          fun: SelectorExpr 30:14
+            x: Ident 30:14 os
+            sel: Ident 30:17 ReadFile
+          arg: Ident 30:26 path
+      stmt: IfStmt 31:2
         init: -
-        cond: BinaryExpr 28:5 ==
-          x: IndexExpr 28:5
-            x: SelectorExpr 28:5
-              x: Ident 28:5 os
-              sel: Ident 28:8 Args
-            index: BasicLit 28:13 INT 1
-          y: BasicLit 28:19 STRING "ast"
-        body: BlockStmt 28:25
-          stmt: AssignStmt 29:3 :=
-            lhs: Ident 29:3 p
-            rhs: CallExpr 29:8
-              fun: Ident 29:8 newParser
-              arg: Ident 29:18 src
-          stmt: AssignStmt 30:3 :=
-            lhs: Ident 30:3 f
-            rhs: CallExpr 30:8
-              fun: Ident 30:8 parseFile
-              arg: Ident 30:18 p
-          stmt: IfStmt 31:3
-            init: -
-            cond: BinaryExpr 31:6 !=
-              x: SelectorExpr 31:6
-                x: Ident 31:6 p
-                sel: Ident 31:8 err
-              y: BasicLit 31:15 STRING ""
-            body: BlockStmt 31:18
-              stmt: ExprStmt 32:4
-                x: CallExpr 32:4
-                  fun: Ident 32:4 die
-                  arg: Ident 32:8 path
-                  arg: SelectorExpr 32:14
-                    x: Ident 32:14 p
-                    sel: Ident 32:16 errLine
-                  arg: SelectorExpr 32:25
-                    x: Ident 32:25 p
-                    sel: Ident 32:27 errCol
-                  arg: SelectorExpr 32:35
-                    x: Ident 32:35 p
-                    sel: Ident 32:37 err
-            else: -
-          stmt: DeclStmt 34:3
-            decl: GenDecl 34:3 var
-              spec: ValueSpec 34:7
-                name: Ident 34:7 out
-                type: ArrayType 34:11
-                  elt: Ident 34:13 byte
-          stmt: ExprStmt 35:3
-            x: CallExpr 35:3
-              fun: SelectorExpr 35:3
-                x: SelectorExpr 35:3
-                  x: Ident 35:3 os
-                  sel: Ident 35:6 Stdout
-                sel: Ident 35:13 Write
-              arg: CallExpr 35:19
-                fun: Ident 35:19 appendTree
-                arg: Ident 35:30 out
-                arg: Ident 35:35 f
-                arg: BasicLit 35:38 INT 0
-          stmt: ReturnStmt 36:3
+        cond: BinaryExpr 31:5 !=
+          x: Ident 31:5 err
+          y: Ident 31:12 nil
+        body: BlockStmt 31:16
+          stmt: ExprStmt 32:3
+            x: CallExpr 32:3
+              fun: SelectorExpr 32:3
+                x: SelectorExpr 32:3
+                  x: Ident 32:3 os
+                  sel: Ident 32:6 Stderr
+                sel: Ident 32:13 Write
+              arg: CallExpr 32:19
+                fun: ArrayType 32:19
+                  elt: Ident 32:21 byte
+                arg: BinaryExpr 32:26 +
+                  x: BinaryExpr 32:26 +
+                    x: BasicLit 32:26 STRING "stage1: cannot read "
+                    y: Ident 32:51 path
+                  y: BasicLit 32:58 STRING "\n"
+          stmt: ExprStmt 33:3
+            x: CallExpr 33:3
+              fun: SelectorExpr 33:3
+                x: Ident 33:3 os
+                sel: Ident 33:6 Exit
+              arg: BasicLit 33:11 INT 1
         else: -
-      stmt: AssignStmt 38:2 :=
-        lhs: Ident 38:2 l
-        rhs: CallExpr 38:7
-          fun: Ident 38:7 newLexer
-          arg: Ident 38:16 src
-      stmt: DeclStmt 39:2
-        decl: GenDecl 39:2 var
-          spec: ValueSpec 39:6
-            name: Ident 39:6 out
-            type: ArrayType 39:10
-              elt: Ident 39:12 byte
-      stmt: ForStmt 40:2
+      stmt: IfStmt 35:2
+        init: -
+        cond: BinaryExpr 35:5 ==
+          x: IndexExpr 35:5
+            x: SelectorExpr 35:5
+              x: Ident 35:5 os
+              sel: Ident 35:8 Args
+            index: BasicLit 35:13 INT 1
+          y: BasicLit 35:19 STRING "ast"
+        body: BlockStmt 35:25
+          stmt: AssignStmt 36:3 :=
+            lhs: Ident 36:3 p
+            rhs: CallExpr 36:8
+              fun: Ident 36:8 newParser
+              arg: Ident 36:18 src
+          stmt: AssignStmt 37:3 :=
+            lhs: Ident 37:3 f
+            rhs: CallExpr 37:8
+              fun: Ident 37:8 parseFile
+              arg: Ident 37:18 p
+          stmt: IfStmt 38:3
+            init: -
+            cond: BinaryExpr 38:6 !=
+              x: SelectorExpr 38:6
+                x: Ident 38:6 p
+                sel: Ident 38:8 err
+              y: BasicLit 38:15 STRING ""
+            body: BlockStmt 38:18
+              stmt: ExprStmt 39:4
+                x: CallExpr 39:4
+                  fun: Ident 39:4 die
+                  arg: Ident 39:8 path
+                  arg: SelectorExpr 39:14
+                    x: Ident 39:14 p
+                    sel: Ident 39:16 errLine
+                  arg: SelectorExpr 39:25
+                    x: Ident 39:25 p
+                    sel: Ident 39:27 errCol
+                  arg: SelectorExpr 39:35
+                    x: Ident 39:35 p
+                    sel: Ident 39:37 err
+            else: -
+          stmt: DeclStmt 41:3
+            decl: GenDecl 41:3 var
+              spec: ValueSpec 41:7
+                name: Ident 41:7 out
+                type: ArrayType 41:11
+                  elt: Ident 41:13 byte
+          stmt: ExprStmt 42:3
+            x: CallExpr 42:3
+              fun: SelectorExpr 42:3
+                x: SelectorExpr 42:3
+                  x: Ident 42:3 os
+                  sel: Ident 42:6 Stdout
+                sel: Ident 42:13 Write
+              arg: CallExpr 42:19
+                fun: Ident 42:19 appendTree
+                arg: Ident 42:30 out
+                arg: Ident 42:35 f
+                arg: BasicLit 42:38 INT 0
+          stmt: ReturnStmt 43:3
+        else: -
+      stmt: AssignStmt 45:2 :=
+        lhs: Ident 45:2 l
+        rhs: CallExpr 45:7
+          fun: Ident 45:7 newLexer
+          arg: Ident 45:16 src
+      stmt: DeclStmt 46:2
+        decl: GenDecl 46:2 var
+          spec: ValueSpec 46:6
+            name: Ident 46:6 out
+            type: ArrayType 46:10
+              elt: Ident 46:12 byte
+      stmt: ForStmt 47:2
         init: -
         cond: -
         post: -
-        body: BlockStmt 40:6
-          stmt: AssignStmt 41:3 :=
-            lhs: Ident 41:3 t
-            rhs: CallExpr 41:8
-              fun: Ident 41:8 next
-              arg: Ident 41:13 l
-          stmt: IfStmt 42:3
+        body: BlockStmt 47:6
+          stmt: AssignStmt 48:3 :=
+            lhs: Ident 48:3 t
+            rhs: CallExpr 48:8
+              fun: Ident 48:8 next
+              arg: Ident 48:13 l
+          stmt: IfStmt 49:3
             init: -
-            cond: BinaryExpr 42:6 !=
-              x: SelectorExpr 42:6
-                x: Ident 42:6 l
-                sel: Ident 42:8 err
-              y: BasicLit 42:15 STRING ""
-            body: BlockStmt 42:18
-              stmt: ExprStmt 43:4
-                x: CallExpr 43:4
-                  fun: Ident 43:4 die
-                  arg: Ident 43:8 path
-                  arg: SelectorExpr 43:14
-                    x: Ident 43:14 l
-                    sel: Ident 43:16 errLine
-                  arg: SelectorExpr 43:25
-                    x: Ident 43:25 l
-                    sel: Ident 43:27 errCol
-                  arg: SelectorExpr 43:35
-                    x: Ident 43:35 l
-                    sel: Ident 43:37 err
+            cond: BinaryExpr 49:6 !=
+              x: SelectorExpr 49:6
+                x: Ident 49:6 l
+                sel: Ident 49:8 err
+              y: BasicLit 49:15 STRING ""
+            body: BlockStmt 49:18
+              stmt: ExprStmt 50:4
+                x: CallExpr 50:4
+                  fun: Ident 50:4 die
+                  arg: Ident 50:8 path
+                  arg: SelectorExpr 50:14
+                    x: Ident 50:14 l
+                    sel: Ident 50:16 errLine
+                  arg: SelectorExpr 50:25
+                    x: Ident 50:25 l
+                    sel: Ident 50:27 errCol
+                  arg: SelectorExpr 50:35
+                    x: Ident 50:35 l
+                    sel: Ident 50:37 err
             else: -
-          stmt: AssignStmt 45:3 =
-            lhs: Ident 45:3 out
-            rhs: CallExpr 45:9
-              fun: Ident 45:9 appendToken
-              arg: Ident 45:21 out
-              arg: Ident 45:26 t
-          stmt: IfStmt 46:3
+          stmt: AssignStmt 52:3 =
+            lhs: Ident 52:3 out
+            rhs: CallExpr 52:9
+              fun: Ident 52:9 appendToken
+              arg: Ident 52:21 out
+              arg: Ident 52:26 t
+          stmt: IfStmt 53:3
             init: -
-            cond: BinaryExpr 46:6 ==
-              x: SelectorExpr 46:6
-                x: Ident 46:6 t
-                sel: Ident 46:8 kind
-              y: Ident 46:16 tokEOF
-            body: BlockStmt 46:23
-              stmt: BranchStmt 47:4 break
+            cond: BinaryExpr 53:6 ==
+              x: SelectorExpr 53:6
+                x: Ident 53:6 t
+                sel: Ident 53:8 kind
+              y: Ident 53:16 tokEOF
+            body: BlockStmt 53:23
+              stmt: BranchStmt 54:4 break
             else: -
-      stmt: ExprStmt 50:2
-        x: CallExpr 50:2
-          fun: SelectorExpr 50:2
-            x: SelectorExpr 50:2
-              x: Ident 50:2 os
-              sel: Ident 50:5 Stdout
-            sel: Ident 50:12 Write
-          arg: Ident 50:18 out
-  decl: FuncDecl 54:1
-    name: Ident 54:6 die
+      stmt: ExprStmt 57:2
+        x: CallExpr 57:2
+          fun: SelectorExpr 57:2
+            x: SelectorExpr 57:2
+              x: Ident 57:2 os
+              sel: Ident 57:5 Stdout
+            sel: Ident 57:12 Write
+          arg: Ident 57:18 out
+  decl: FuncDecl 62:1
+    name: Ident 62:6 checkPackage
     params: FieldList
-      field: Field 54:10
-        name: Ident 54:10 path
-        type: Ident 54:15 string
-      field: Field 54:23
-        name: Ident 54:23 line
-        type: Ident 54:28 int
-      field: Field 54:33
-        name: Ident 54:33 col
-        type: Ident 54:37 int
-      field: Field 54:42
-        name: Ident 54:42 msg
-        type: Ident 54:46 string
+      field: Field 62:19
+        name: Ident 62:19 paths
+        type: ArrayType 62:25
+          elt: Ident 62:27 string
     results: -
-    body: BlockStmt 54:54
-      stmt: DeclStmt 55:2
-        decl: GenDecl 55:2 var
-          spec: ValueSpec 55:6
-            name: Ident 55:6 b
-            type: ArrayType 55:8
-              elt: Ident 55:10 byte
-      stmt: AssignStmt 56:2 =
-        lhs: Ident 56:2 b
-        rhs: CallExpr 56:6
-          fun: Ident 56:6 appendStr
-          arg: Ident 56:16 b
-          arg: Ident 56:19 path
-      stmt: AssignStmt 57:2 =
-        lhs: Ident 57:2 b
-        rhs: CallExpr 57:6
-          fun: Ident 57:6 append
-          arg: Ident 57:13 b
-          arg: BasicLit 57:16 CHAR ':'
-      stmt: AssignStmt 58:2 =
-        lhs: Ident 58:2 b
-        rhs: CallExpr 58:6
-          fun: Ident 58:6 appendInt
-          arg: Ident 58:16 b
-          arg: Ident 58:19 line
-      stmt: AssignStmt 59:2 =
-        lhs: Ident 59:2 b
-        rhs: CallExpr 59:6
-          fun: Ident 59:6 append
-          arg: Ident 59:13 b
-          arg: BasicLit 59:16 CHAR ':'
-      stmt: AssignStmt 60:2 =
-        lhs: Ident 60:2 b
-        rhs: CallExpr 60:6
-          fun: Ident 60:6 appendInt
-          arg: Ident 60:16 b
-          arg: Ident 60:19 col
-      stmt: AssignStmt 61:2 =
-        lhs: Ident 61:2 b
-        rhs: CallExpr 61:6
-          fun: Ident 61:6 appendStr
-          arg: Ident 61:16 b
-          arg: BasicLit 61:19 STRING ": error: "
-      stmt: AssignStmt 62:2 =
-        lhs: Ident 62:2 b
-        rhs: CallExpr 62:6
-          fun: Ident 62:6 appendStr
-          arg: Ident 62:16 b
-          arg: Ident 62:19 msg
-      stmt: AssignStmt 63:2 =
-        lhs: Ident 63:2 b
-        rhs: CallExpr 63:6
-          fun: Ident 63:6 append
-          arg: Ident 63:13 b
-          arg: BasicLit 63:16 CHAR '\n'
-      stmt: ExprStmt 64:2
-        x: CallExpr 64:2
-          fun: SelectorExpr 64:2
-            x: SelectorExpr 64:2
-              x: Ident 64:2 os
-              sel: Ident 64:5 Stderr
-            sel: Ident 64:12 Write
-          arg: Ident 64:18 b
-      stmt: ExprStmt 65:2
-        x: CallExpr 65:2
-          fun: SelectorExpr 65:2
-            x: Ident 65:2 os
-            sel: Ident 65:5 Exit
-          arg: BasicLit 65:10 INT 1
-  decl: FuncDecl 68:1
-    name: Ident 68:6 appendToken
-    params: FieldList
-      field: Field 68:18
-        name: Ident 68:18 b
-        type: ArrayType 68:20
-          elt: Ident 68:22 byte
-      field: Field 68:28
-        name: Ident 68:28 t
-        type: Ident 68:30 Token
-    results: FieldList
-      field: Field 68:37
-        type: ArrayType 68:37
-          elt: Ident 68:39 byte
-    body: BlockStmt 68:44
-      stmt: AssignStmt 69:2 =
-        lhs: Ident 69:2 b
-        rhs: CallExpr 69:6
-          fun: Ident 69:6 appendInt
-          arg: Ident 69:16 b
-          arg: SelectorExpr 69:19
-            x: Ident 69:19 t
-            sel: Ident 69:21 line
-      stmt: AssignStmt 70:2 =
-        lhs: Ident 70:2 b
-        rhs: CallExpr 70:6
-          fun: Ident 70:6 append
-          arg: Ident 70:13 b
-          arg: BasicLit 70:16 CHAR ':'
-      stmt: AssignStmt 71:2 =
-        lhs: Ident 71:2 b
-        rhs: CallExpr 71:6
-          fun: Ident 71:6 appendInt
-          arg: Ident 71:16 b
-          arg: SelectorExpr 71:19
-            x: Ident 71:19 t
-            sel: Ident 71:21 col
-      stmt: AssignStmt 72:2 =
-        lhs: Ident 72:2 b
-        rhs: CallExpr 72:6
-          fun: Ident 72:6 append
-          arg: Ident 72:13 b
-          arg: BasicLit 72:16 CHAR '\t'
-      stmt: AssignStmt 73:2 =
-        lhs: Ident 73:2 b
-        rhs: CallExpr 73:6
-          fun: Ident 73:6 appendStr
-          arg: Ident 73:16 b
-          arg: CallExpr 73:19
-            fun: Ident 73:19 kindName
-            arg: SelectorExpr 73:28
-              x: Ident 73:28 t
-              sel: Ident 73:30 kind
-      stmt: AssignStmt 74:2 =
-        lhs: Ident 74:2 b
-        rhs: CallExpr 74:6
-          fun: Ident 74:6 append
-          arg: Ident 74:13 b
-          arg: BasicLit 74:16 CHAR '\t'
-      stmt: IfStmt 75:2
+    body: BlockStmt 62:35
+      stmt: DeclStmt 63:2
+        decl: GenDecl 63:2 var
+          spec: ValueSpec 63:6
+            name: Ident 63:6 files
+            type: ArrayType 63:12
+              elt: StarExpr 63:14
+                x: Ident 63:15 Node
+      stmt: ForStmt 64:2
+        init: AssignStmt 64:6 :=
+          lhs: Ident 64:6 i
+          rhs: BasicLit 64:11 INT 0
+        cond: BinaryExpr 64:14 <
+          x: Ident 64:14 i
+          y: CallExpr 64:18
+            fun: Ident 64:18 len
+            arg: Ident 64:22 paths
+        post: IncDecStmt 64:30 ++
+          x: Ident 64:30 i
+        body: BlockStmt 64:34
+          stmt: AssignStmt 65:3 :=
+            lhs: Ident 65:3 src
+            lhs: Ident 65:8 err
+            rhs: CallExpr 65:15
+              fun: SelectorExpr 65:15
+                x: Ident 65:15 os
+                sel: Ident 65:18 ReadFile
+              arg: IndexExpr 65:27
+                x: Ident 65:27 paths
+                index: Ident 65:33 i
+          stmt: IfStmt 66:3
+            init: -
+            cond: BinaryExpr 66:6 !=
+              x: Ident 66:6 err
+              y: Ident 66:13 nil
+            body: BlockStmt 66:17
+              stmt: ExprStmt 67:4
+                x: CallExpr 67:4
+                  fun: SelectorExpr 67:4
+                    x: SelectorExpr 67:4
+                      x: Ident 67:4 os
+                      sel: Ident 67:7 Stderr
+                    sel: Ident 67:14 Write
+                  arg: CallExpr 67:20
+                    fun: ArrayType 67:20
+                      elt: Ident 67:22 byte
+                    arg: BinaryExpr 67:27 +
+                      x: BinaryExpr 67:27 +
+                        x: BasicLit 67:27 STRING "stage1: cannot read "
+                        y: IndexExpr 67:52
+                          x: Ident 67:52 paths
+                          index: Ident 67:58 i
+                      y: BasicLit 67:63 STRING "\n"
+              stmt: ExprStmt 68:4
+                x: CallExpr 68:4
+                  fun: SelectorExpr 68:4
+                    x: Ident 68:4 os
+                    sel: Ident 68:7 Exit
+                  arg: BasicLit 68:12 INT 1
+            else: -
+          stmt: AssignStmt 70:3 :=
+            lhs: Ident 70:3 p
+            rhs: CallExpr 70:8
+              fun: Ident 70:8 newParser
+              arg: Ident 70:18 src
+          stmt: AssignStmt 71:3 :=
+            lhs: Ident 71:3 f
+            rhs: CallExpr 71:8
+              fun: Ident 71:8 parseFile
+              arg: Ident 71:18 p
+          stmt: IfStmt 72:3
+            init: -
+            cond: BinaryExpr 72:6 !=
+              x: SelectorExpr 72:6
+                x: Ident 72:6 p
+                sel: Ident 72:8 err
+              y: BasicLit 72:15 STRING ""
+            body: BlockStmt 72:18
+              stmt: ExprStmt 73:4
+                x: CallExpr 73:4
+                  fun: Ident 73:4 die
+                  arg: IndexExpr 73:8
+                    x: Ident 73:8 paths
+                    index: Ident 73:14 i
+                  arg: SelectorExpr 73:18
+                    x: Ident 73:18 p
+                    sel: Ident 73:20 errLine
+                  arg: SelectorExpr 73:29
+                    x: Ident 73:29 p
+                    sel: Ident 73:31 errCol
+                  arg: SelectorExpr 73:39
+                    x: Ident 73:39 p
+                    sel: Ident 73:41 err
+            else: -
+          stmt: AssignStmt 75:3 =
+            lhs: Ident 75:3 files
+            rhs: CallExpr 75:11
+              fun: Ident 75:11 append
+              arg: Ident 75:18 files
+              arg: Ident 75:25 f
+      stmt: AssignStmt 77:2 :=
+        lhs: Ident 77:2 c
+        rhs: CallExpr 77:7
+          fun: Ident 77:7 newChecker
+          arg: Ident 77:18 paths
+      stmt: ExprStmt 78:2
+        x: CallExpr 78:2
+          fun: Ident 78:2 check
+          arg: Ident 78:8 c
+          arg: Ident 78:11 files
+      stmt: IfStmt 79:2
         init: -
-        cond: BinaryExpr 75:5 ==
-          x: SelectorExpr 75:5
-            x: Ident 75:5 t
-            sel: Ident 75:7 lit
-          y: BasicLit 75:14 STRING "\n"
-        body: BlockStmt 75:19
-          stmt: AssignStmt 76:3 =
-            lhs: Ident 76:3 b
-            rhs: CallExpr 76:7
-              fun: Ident 76:7 appendStr
-              arg: Ident 76:17 b
-              arg: BasicLit 76:20 STRING "\\n"
-        else: BlockStmt 77:9
-          stmt: AssignStmt 78:3 =
-            lhs: Ident 78:3 b
-            rhs: CallExpr 78:7
-              fun: Ident 78:7 appendStr
-              arg: Ident 78:17 b
-              arg: SelectorExpr 78:20
-                x: Ident 78:20 t
-                sel: Ident 78:22 lit
-      stmt: AssignStmt 80:2 =
-        lhs: Ident 80:2 b
-        rhs: CallExpr 80:6
-          fun: Ident 80:6 append
-          arg: Ident 80:13 b
-          arg: BasicLit 80:16 CHAR '\n'
-      stmt: ReturnStmt 81:2
-        result: Ident 81:9 b
-  decl: FuncDecl 84:1
-    name: Ident 84:6 appendStr
-    params: FieldList
-      field: Field 84:16
-        name: Ident 84:16 b
-        type: ArrayType 84:18
-          elt: Ident 84:20 byte
-      field: Field 84:26
-        name: Ident 84:26 s
-        type: Ident 84:28 string
-    results: FieldList
-      field: Field 84:36
-        type: ArrayType 84:36
-          elt: Ident 84:38 byte
-    body: BlockStmt 84:43
-      stmt: ForStmt 85:2
-        init: AssignStmt 85:6 :=
-          lhs: Ident 85:6 i
-          rhs: BasicLit 85:11 INT 0
-        cond: BinaryExpr 85:14 <
-          x: Ident 85:14 i
-          y: CallExpr 85:18
-            fun: Ident 85:18 len
-            arg: Ident 85:22 s
-        post: IncDecStmt 85:26 ++
-          x: Ident 85:26 i
-        body: BlockStmt 85:30
-          stmt: AssignStmt 86:3 =
-            lhs: Ident 86:3 b
-            rhs: CallExpr 86:7
-              fun: Ident 86:7 append
-              arg: Ident 86:14 b
-              arg: IndexExpr 86:17
-                x: Ident 86:17 s
-                index: Ident 86:19 i
-      stmt: ReturnStmt 88:2
-        result: Ident 88:9 b
-  decl: FuncDecl 93:1
-    name: Ident 93:6 appendInt
-    params: FieldList
-      field: Field 93:16
-        name: Ident 93:16 b
-        type: ArrayType 93:18
-          elt: Ident 93:20 byte
-      field: Field 93:26
-        name: Ident 93:26 n
-        type: Ident 93:28 int
-    results: FieldList
-      field: Field 93:33
-        type: ArrayType 93:33
-          elt: Ident 93:35 byte
-    body: BlockStmt 93:40
-      stmt: IfStmt 94:2
-        init: -
-        cond: BinaryExpr 94:5 <
-          x: Ident 94:5 n
-          y: BasicLit 94:9 INT 0
-        body: BlockStmt 94:11
-          stmt: AssignStmt 95:3 =
-            lhs: Ident 95:3 b
-            rhs: CallExpr 95:7
-              fun: Ident 95:7 append
-              arg: Ident 95:14 b
-              arg: BasicLit 95:17 CHAR '-'
-          stmt: AssignStmt 96:3 =
-            lhs: Ident 96:3 n
-            rhs: UnaryExpr 96:7 -
-              x: Ident 96:8 n
+        cond: BinaryExpr 79:5 !=
+          x: SelectorExpr 79:5
+            x: Ident 79:5 c
+            sel: Ident 79:7 err
+          y: BasicLit 79:14 STRING ""
+        body: BlockStmt 79:17
+          stmt: ExprStmt 80:3
+            x: CallExpr 80:3
+              fun: Ident 80:3 die
+              arg: IndexExpr 80:7
+                x: Ident 80:7 paths
+                index: SelectorExpr 80:13
+                  x: Ident 80:13 c
+                  sel: Ident 80:15 errFile
+              arg: SelectorExpr 80:25
+                x: Ident 80:25 c
+                sel: Ident 80:27 errLine
+              arg: SelectorExpr 80:36
+                x: Ident 80:36 c
+                sel: Ident 80:38 errCol
+              arg: SelectorExpr 80:46
+                x: Ident 80:46 c
+                sel: Ident 80:48 err
         else: -
-      stmt: IfStmt 98:2
+      stmt: DeclStmt 82:2
+        decl: GenDecl 82:2 var
+          spec: ValueSpec 82:6
+            name: Ident 82:6 out
+            type: ArrayType 82:10
+              elt: Ident 82:12 byte
+      stmt: ExprStmt 83:2
+        x: CallExpr 83:2
+          fun: SelectorExpr 83:2
+            x: SelectorExpr 83:2
+              x: Ident 83:2 os
+              sel: Ident 83:5 Stdout
+            sel: Ident 83:12 Write
+          arg: CallExpr 83:18
+            fun: Ident 83:18 appendFacts
+            arg: Ident 83:30 out
+            arg: Ident 83:35 c
+  decl: FuncDecl 87:1
+    name: Ident 87:6 die
+    params: FieldList
+      field: Field 87:10
+        name: Ident 87:10 path
+        type: Ident 87:15 string
+      field: Field 87:23
+        name: Ident 87:23 line
+        type: Ident 87:28 int
+      field: Field 87:33
+        name: Ident 87:33 col
+        type: Ident 87:37 int
+      field: Field 87:42
+        name: Ident 87:42 msg
+        type: Ident 87:46 string
+    results: -
+    body: BlockStmt 87:54
+      stmt: DeclStmt 88:2
+        decl: GenDecl 88:2 var
+          spec: ValueSpec 88:6
+            name: Ident 88:6 b
+            type: ArrayType 88:8
+              elt: Ident 88:10 byte
+      stmt: AssignStmt 89:2 =
+        lhs: Ident 89:2 b
+        rhs: CallExpr 89:6
+          fun: Ident 89:6 appendStr
+          arg: Ident 89:16 b
+          arg: Ident 89:19 path
+      stmt: AssignStmt 90:2 =
+        lhs: Ident 90:2 b
+        rhs: CallExpr 90:6
+          fun: Ident 90:6 append
+          arg: Ident 90:13 b
+          arg: BasicLit 90:16 CHAR ':'
+      stmt: AssignStmt 91:2 =
+        lhs: Ident 91:2 b
+        rhs: CallExpr 91:6
+          fun: Ident 91:6 appendInt
+          arg: Ident 91:16 b
+          arg: Ident 91:19 line
+      stmt: AssignStmt 92:2 =
+        lhs: Ident 92:2 b
+        rhs: CallExpr 92:6
+          fun: Ident 92:6 append
+          arg: Ident 92:13 b
+          arg: BasicLit 92:16 CHAR ':'
+      stmt: AssignStmt 93:2 =
+        lhs: Ident 93:2 b
+        rhs: CallExpr 93:6
+          fun: Ident 93:6 appendInt
+          arg: Ident 93:16 b
+          arg: Ident 93:19 col
+      stmt: AssignStmt 94:2 =
+        lhs: Ident 94:2 b
+        rhs: CallExpr 94:6
+          fun: Ident 94:6 appendStr
+          arg: Ident 94:16 b
+          arg: BasicLit 94:19 STRING ": error: "
+      stmt: AssignStmt 95:2 =
+        lhs: Ident 95:2 b
+        rhs: CallExpr 95:6
+          fun: Ident 95:6 appendStr
+          arg: Ident 95:16 b
+          arg: Ident 95:19 msg
+      stmt: AssignStmt 96:2 =
+        lhs: Ident 96:2 b
+        rhs: CallExpr 96:6
+          fun: Ident 96:6 append
+          arg: Ident 96:13 b
+          arg: BasicLit 96:16 CHAR '\n'
+      stmt: ExprStmt 97:2
+        x: CallExpr 97:2
+          fun: SelectorExpr 97:2
+            x: SelectorExpr 97:2
+              x: Ident 97:2 os
+              sel: Ident 97:5 Stderr
+            sel: Ident 97:12 Write
+          arg: Ident 97:18 b
+      stmt: ExprStmt 98:2
+        x: CallExpr 98:2
+          fun: SelectorExpr 98:2
+            x: Ident 98:2 os
+            sel: Ident 98:5 Exit
+          arg: BasicLit 98:10 INT 1
+  decl: FuncDecl 101:1
+    name: Ident 101:6 appendToken
+    params: FieldList
+      field: Field 101:18
+        name: Ident 101:18 b
+        type: ArrayType 101:20
+          elt: Ident 101:22 byte
+      field: Field 101:28
+        name: Ident 101:28 t
+        type: Ident 101:30 Token
+    results: FieldList
+      field: Field 101:37
+        type: ArrayType 101:37
+          elt: Ident 101:39 byte
+    body: BlockStmt 101:44
+      stmt: AssignStmt 102:2 =
+        lhs: Ident 102:2 b
+        rhs: CallExpr 102:6
+          fun: Ident 102:6 appendInt
+          arg: Ident 102:16 b
+          arg: SelectorExpr 102:19
+            x: Ident 102:19 t
+            sel: Ident 102:21 line
+      stmt: AssignStmt 103:2 =
+        lhs: Ident 103:2 b
+        rhs: CallExpr 103:6
+          fun: Ident 103:6 append
+          arg: Ident 103:13 b
+          arg: BasicLit 103:16 CHAR ':'
+      stmt: AssignStmt 104:2 =
+        lhs: Ident 104:2 b
+        rhs: CallExpr 104:6
+          fun: Ident 104:6 appendInt
+          arg: Ident 104:16 b
+          arg: SelectorExpr 104:19
+            x: Ident 104:19 t
+            sel: Ident 104:21 col
+      stmt: AssignStmt 105:2 =
+        lhs: Ident 105:2 b
+        rhs: CallExpr 105:6
+          fun: Ident 105:6 append
+          arg: Ident 105:13 b
+          arg: BasicLit 105:16 CHAR '\t'
+      stmt: AssignStmt 106:2 =
+        lhs: Ident 106:2 b
+        rhs: CallExpr 106:6
+          fun: Ident 106:6 appendStr
+          arg: Ident 106:16 b
+          arg: CallExpr 106:19
+            fun: Ident 106:19 kindName
+            arg: SelectorExpr 106:28
+              x: Ident 106:28 t
+              sel: Ident 106:30 kind
+      stmt: AssignStmt 107:2 =
+        lhs: Ident 107:2 b
+        rhs: CallExpr 107:6
+          fun: Ident 107:6 append
+          arg: Ident 107:13 b
+          arg: BasicLit 107:16 CHAR '\t'
+      stmt: IfStmt 108:2
         init: -
-        cond: BinaryExpr 98:5 >=
-          x: Ident 98:5 n
-          y: BasicLit 98:10 INT 10
-        body: BlockStmt 98:13
-          stmt: AssignStmt 99:3 =
-            lhs: Ident 99:3 b
-            rhs: CallExpr 99:7
-              fun: Ident 99:7 appendInt
-              arg: Ident 99:17 b
-              arg: BinaryExpr 99:20 /
-                x: Ident 99:20 n
-                y: BasicLit 99:22 INT 10
+        cond: BinaryExpr 108:5 ==
+          x: SelectorExpr 108:5
+            x: Ident 108:5 t
+            sel: Ident 108:7 lit
+          y: BasicLit 108:14 STRING "\n"
+        body: BlockStmt 108:19
+          stmt: AssignStmt 109:3 =
+            lhs: Ident 109:3 b
+            rhs: CallExpr 109:7
+              fun: Ident 109:7 appendStr
+              arg: Ident 109:17 b
+              arg: BasicLit 109:20 STRING "\\n"
+        else: BlockStmt 110:9
+          stmt: AssignStmt 111:3 =
+            lhs: Ident 111:3 b
+            rhs: CallExpr 111:7
+              fun: Ident 111:7 appendStr
+              arg: Ident 111:17 b
+              arg: SelectorExpr 111:20
+                x: Ident 111:20 t
+                sel: Ident 111:22 lit
+      stmt: AssignStmt 113:2 =
+        lhs: Ident 113:2 b
+        rhs: CallExpr 113:6
+          fun: Ident 113:6 append
+          arg: Ident 113:13 b
+          arg: BasicLit 113:16 CHAR '\n'
+      stmt: ReturnStmt 114:2
+        result: Ident 114:9 b
+  decl: FuncDecl 117:1
+    name: Ident 117:6 appendStr
+    params: FieldList
+      field: Field 117:16
+        name: Ident 117:16 b
+        type: ArrayType 117:18
+          elt: Ident 117:20 byte
+      field: Field 117:26
+        name: Ident 117:26 s
+        type: Ident 117:28 string
+    results: FieldList
+      field: Field 117:36
+        type: ArrayType 117:36
+          elt: Ident 117:38 byte
+    body: BlockStmt 117:43
+      stmt: ForStmt 118:2
+        init: AssignStmt 118:6 :=
+          lhs: Ident 118:6 i
+          rhs: BasicLit 118:11 INT 0
+        cond: BinaryExpr 118:14 <
+          x: Ident 118:14 i
+          y: CallExpr 118:18
+            fun: Ident 118:18 len
+            arg: Ident 118:22 s
+        post: IncDecStmt 118:26 ++
+          x: Ident 118:26 i
+        body: BlockStmt 118:30
+          stmt: AssignStmt 119:3 =
+            lhs: Ident 119:3 b
+            rhs: CallExpr 119:7
+              fun: Ident 119:7 append
+              arg: Ident 119:14 b
+              arg: IndexExpr 119:17
+                x: Ident 119:17 s
+                index: Ident 119:19 i
+      stmt: ReturnStmt 121:2
+        result: Ident 121:9 b
+  decl: FuncDecl 126:1
+    name: Ident 126:6 appendInt
+    params: FieldList
+      field: Field 126:16
+        name: Ident 126:16 b
+        type: ArrayType 126:18
+          elt: Ident 126:20 byte
+      field: Field 126:26
+        name: Ident 126:26 n
+        type: Ident 126:28 int
+    results: FieldList
+      field: Field 126:33
+        type: ArrayType 126:33
+          elt: Ident 126:35 byte
+    body: BlockStmt 126:40
+      stmt: IfStmt 127:2
+        init: -
+        cond: BinaryExpr 127:5 <
+          x: Ident 127:5 n
+          y: BasicLit 127:9 INT 0
+        body: BlockStmt 127:11
+          stmt: AssignStmt 128:3 =
+            lhs: Ident 128:3 b
+            rhs: CallExpr 128:7
+              fun: Ident 128:7 append
+              arg: Ident 128:14 b
+              arg: BasicLit 128:17 CHAR '-'
+          stmt: AssignStmt 129:3 =
+            lhs: Ident 129:3 n
+            rhs: UnaryExpr 129:7 -
+              x: Ident 129:8 n
         else: -
-      stmt: ReturnStmt 101:2
-        result: CallExpr 101:9
-          fun: Ident 101:9 append
-          arg: Ident 101:16 b
-          arg: CallExpr 101:19
-            fun: Ident 101:19 byte
-            arg: BinaryExpr 101:24 +
-              x: BasicLit 101:24 CHAR '0'
-              y: BinaryExpr 101:28 %
-                x: Ident 101:28 n
-                y: BasicLit 101:30 INT 10
+      stmt: IfStmt 131:2
+        init: -
+        cond: BinaryExpr 131:5 >=
+          x: Ident 131:5 n
+          y: BasicLit 131:10 INT 10
+        body: BlockStmt 131:13
+          stmt: AssignStmt 132:3 =
+            lhs: Ident 132:3 b
+            rhs: CallExpr 132:7
+              fun: Ident 132:7 appendInt
+              arg: Ident 132:17 b
+              arg: BinaryExpr 132:20 /
+                x: Ident 132:20 n
+                y: BasicLit 132:22 INT 10
+        else: -
+      stmt: ReturnStmt 134:2
+        result: CallExpr 134:9
+          fun: Ident 134:9 append
+          arg: Ident 134:16 b
+          arg: CallExpr 134:19
+            fun: Ident 134:19 byte
+            arg: BinaryExpr 134:24 +
+              x: BasicLit 134:24 CHAR '0'
+              y: BinaryExpr 134:28 %
+                x: Ident 134:28 n
+                y: BasicLit 134:30 INT 10
