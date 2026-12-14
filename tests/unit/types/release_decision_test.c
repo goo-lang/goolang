@@ -2018,6 +2018,31 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "b", RELEASE_OK } }, 1
     },
+    {
+        131, "x := keep(s), keep returns its []byte(s) -> RELEASE, the caller owns the copy",
+        "package main\n"
+        "func keep(s string) []byte {\n"
+        "    b := []byte(s)\n"
+        "    return b\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    x := keep(s)\n"
+        "    return len(x)\n"
+        "}\n",
+        "f", { { "x", RELEASE_OK } }, 1
+    },
+    {
+        132, "x := conv(s), conv is `return []byte(s)` -> RELEASE",
+        "package main\n"
+        "func conv(s string) []byte {\n"
+        "    return []byte(s)\n"
+        "}\n"
+        "func f(s string) int {\n"
+        "    x := conv(s)\n"
+        "    return len(x)\n"
+        "}\n",
+        "f", { { "x", RELEASE_OK } }, 1
+    },
 };
 
 // =============================================================================
