@@ -1,0 +1,14 @@
+diff --git a/scripts/goo0_rss_probe.sh b/scripts/goo0_rss_probe.sh
+index b4a5e93a..327f5002 100755
+--- a/scripts/goo0_rss_probe.sh
++++ b/scripts/goo0_rss_probe.sh
+@@ -24,7 +24,8 @@ set -u
+ PROBE="goo0-rss-probe"
+ fail() { echo "$PROBE: FAIL ($1)"; exit 1; }
+ 
+-BUDGET_KB=$((200 * 1024))
++# RED CONTROL of goo0-rss-probe: a 1 MB budget, which every stage-1 run exceeds.
++BUDGET_KB=1024
+ W="$(mktemp -d "${TEST_TMPDIR:-/tmp}/goo0rss.XXXXXX")"
+ trap 'rm -rf "$W"' EXIT
+ 

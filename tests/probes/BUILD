@@ -185,6 +185,18 @@ goo_script_probe(
     script = "//:scripts/goo0_emit_probe.sh",
     args = ["--self-test"],
     needs_compiler = False,
+# ADR 0008's memory bound: every stage of stage 1, run over stage 1's own
+# source, peaks at or under 200 MB.
+goo_script_probe(
+    name = "goo0_rss_probe",
+    script = "//:scripts/goo0_rss_probe.sh",
+    data = ["//:goo0_stage1_files"],
+)
+
+goo_script_probe(
+    name = "goo0_rss_selftest",
+    script = "//:scripts/goo0_rss_probe.sh",
+    args = ["--self-test"],
 )
 
 # One self-test serves all three: the stages share every check.

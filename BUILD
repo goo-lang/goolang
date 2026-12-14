@@ -299,6 +299,8 @@ test_suite(
         "//tests/probes:goo0_checker_probe",
         "//tests/probes:goo0_emitter_probe",
         "//tests/probes:goo0_emitter_selftest",
+        "//tests/probes:goo0_rss_probe",
+        "//tests/probes:goo0_rss_selftest",
         "//tests/probes:goo_assert_probe",
         "//tests/probes:goo_check_probe",
         "//tests/probes:goo_test_probe",

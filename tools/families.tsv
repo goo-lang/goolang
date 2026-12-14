@@ -157,6 +157,8 @@ goo0-lexer-probe	script probe	//tests/probes:goo0_lexer_probe	tools/teeth/script
 goo0-lexer-selftest	self-test	//tests/probes:goo0_lexer_selftest	tools/teeth/self-test/goo0-lexer-selftest.patch
 goo0-parser-probe	script probe	//tests/probes:goo0_parser_probe	tools/teeth/script-probe/goo0-parser-probe.patch
 goo0-probe	script probe	//tests/probes:goo0_probe	tools/teeth/script-probe/goo0-probe.patch
+goo0-rss-probe	script probe	//tests/probes:goo0_rss_probe	tools/teeth/script-probe/goo0-rss-probe.patch
+goo0-rss-selftest	self-test	//tests/probes:goo0_rss_selftest	tools/teeth/self-test/goo0-rss-selftest.patch
 goo0-selftest	self-test	//tests/probes:goo0_selftest	tools/teeth/self-test/goo0-selftest.patch
 goostd-resolver-probe	unit test (C)	//tests/package:resolver_probe	tools/teeth/unit-test/goostd-resolver-probe.patch
 gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:gpu_kernel_reject_probe	tools/teeth/fixture-probe-generated-source/gpu-kernel-reject-probe.patch
