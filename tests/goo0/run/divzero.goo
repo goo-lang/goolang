@@ -1,0 +1,13 @@
+// E1: an integer division by zero panics, as bin/goo's build does.
+package main
+
+import "os"
+
+func div(a int, b int) int {
+	return a / b
+}
+
+func main() {
+	n := div(10, 2)
+	os.Exit(div(n, n-5))
+}

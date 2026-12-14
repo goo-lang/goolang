@@ -164,6 +164,29 @@ goo_script_probe(
     ],
 )
 
+# The emitter: each program in tests/goo0/run/, built by stage 1 (its IR
+# through the pinned clang) at -O0 and -O2, gives its committed result and
+# bin/goo's build's result.
+goo_script_probe(
+    name = "goo0_emitter_probe",
+    script = "//:scripts/goo0_emit_probe.sh",
+    data = [
+        "//:goo0_stage1_files",
+        "@llvm_toolchain_llvm//:bin/clang",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+    },
+)
+
+goo_script_probe(
+    name = "goo0_emitter_selftest",
+    size = "small",
+    script = "//:scripts/goo0_emit_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
 # One self-test serves all three: the stages share every check.
 goo_script_probe(
     name = "goo0_lexer_selftest",

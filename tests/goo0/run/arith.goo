@@ -1,0 +1,59 @@
+// E1: integer arithmetic, wrapping, conversions, division rules and shifts.
+// The exit code is the checksum of every result, so one wrong value changes
+// it.
+package main
+
+import "os"
+
+func mix(h int, v int) int {
+	return (h*31 + v) & 16777215
+}
+
+func div(a int, b int) int {
+	return a / b
+}
+
+func rem(a int, b int) int {
+	return a % b
+}
+
+func shl(x int, s int) int {
+	return x << s
+}
+
+func shr(x int, s int) int {
+	return x >> s
+}
+
+func main() {
+	h := 7
+	h = mix(h, 3+4*5-6)
+	h = mix(h, -17/5)
+	h = mix(h, -17%5)
+	h = mix(h, div(-9223372036854775807-1, -1)&65535)
+	h = mix(h, rem(-9223372036854775807-1, -1))
+	h = mix(h, div(100, 7))
+	var max int = 9223372036854775807
+	h = mix(h, (max+1)>>60&255)
+	var b byte = 250
+	b = b + 10
+	h = mix(h, int(b))
+	b = 200
+	h = mix(h, int(b/7))
+	h = mix(h, int(b>>1))
+	var r rune = 'a'
+	h = mix(h, int(r+1))
+	h = mix(h, int(byte(300+h)))
+	h = mix(h, shl(1, 63)>>62&3)
+	h = mix(h, shl(1, 64))
+	h = mix(h, shl(5, 100))
+	h = mix(h, shr(-8, 1))
+	h = mix(h, shr(-8, 70))
+	h = mix(h, shr(8, 64))
+	h = mix(h, int(byte(255)>>3))
+	h = mix(h, ^5)
+	h = mix(h, 6|9)
+	h = mix(h, 6^3)
+	h = mix(h, int(rune(-1)))
+	os.Exit(h % 251)
+}
