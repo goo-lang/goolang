@@ -1,0 +1,4 @@
+// goo0-parse-reject: type aliases are not in Goo-0
+package main
+
+type Count = int

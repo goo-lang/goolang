@@ -123,22 +123,38 @@ goo_script_probe(
     },
 )
 
-# The stage-1 lexer, written in Goo-0 and built by the C compiler: its token
-# stream equals go/scanner's goldens, and every lexer reject is refused.
+# The stage-1 compiler, written in Goo-0 and built by the C compiler, one
+# stage at a time. The lexer: its token stream equals go/scanner's goldens, and
+# every lexer reject is refused.
 goo_script_probe(
     name = "goo0_lexer_probe",
-    script = "//:scripts/goo0_lexer_probe.sh",
+    script = "//:scripts/goo0_stage1_probe.sh",
+    args = ["--stage", "tokens"],
     data = [
-        "//:goo0_lexer_files",
         "//:goo0_sources",
+        "//:goo0_stage1_files",
         "//tools:goo0_subset.py",
     ],
 )
 
+# The parser: its syntax tree equals go/parser's goldens, node for node with
+# go/ast's positions, and every parse reject is refused.
+goo_script_probe(
+    name = "goo0_parser_probe",
+    script = "//:scripts/goo0_stage1_probe.sh",
+    args = ["--stage", "ast"],
+    data = [
+        "//:goo0_sources",
+        "//:goo0_stage1_files",
+        "//tools:goo0_subset.py",
+    ],
+)
+
+# One self-test serves both: the stages share every check.
 goo_script_probe(
     name = "goo0_lexer_selftest",
     size = "small",
-    script = "//:scripts/goo0_lexer_probe.sh",
+    script = "//:scripts/goo0_stage1_probe.sh",
     args = ["--self-test"],
     # The self-test drives a fake stage 1 over canned files: no compiler.
     needs_compiler = False,

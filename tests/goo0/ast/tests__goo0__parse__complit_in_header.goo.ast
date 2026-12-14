@@ -1,0 +1,86 @@
+file: File 3:1 main
+  decl: GenDecl 5:1 type
+    spec: TypeSpec 5:6
+      name: Ident 5:6 P
+      type: StructType 5:8
+        fields: FieldList
+          field: Field 6:2
+            name: Ident 6:2 x
+            type: Ident 6:4 int
+  decl: FuncDecl 9:1
+    name: Ident 9:6 f
+    params: FieldList
+      field: Field 9:8
+        name: Ident 9:8 n
+        type: Ident 9:10 int
+    results: FieldList
+      field: Field 9:15
+        type: Ident 9:15 bool
+    body: BlockStmt 9:20
+      stmt: IfStmt 10:2
+        init: -
+        cond: BinaryExpr 10:5 ==
+          x: Ident 10:5 n
+          y: CallExpr 10:10
+            fun: Ident 10:10 len
+            arg: CompositeLit 10:14
+              type: ArrayType 10:14
+                elt: Ident 10:16 int
+              elt: BasicLit 10:20 INT 1
+              elt: BasicLit 10:23 INT 2
+        body: BlockStmt 10:27
+          stmt: ReturnStmt 11:3
+            result: Ident 11:10 true
+        else: -
+      stmt: IfStmt 13:2
+        init: -
+        cond: BinaryExpr 13:5 ==
+          x: ParenExpr 13:5
+            x: CompositeLit 13:6
+              type: Ident 13:6 P
+              elt: KeyValueExpr 13:8
+                key: Ident 13:8 x
+                value: Ident 13:11 n
+          y: ParenExpr 13:18
+            x: CompositeLit 13:19
+              type: Ident 13:19 P
+              elt: KeyValueExpr 13:21
+                key: Ident 13:21 x
+                value: BasicLit 13:24 INT 1
+        body: BlockStmt 13:28
+          stmt: ReturnStmt 14:3
+            result: Ident 14:10 false
+        else: -
+      stmt: ForStmt 16:2
+        init: -
+        cond: BinaryExpr 16:6 <
+          x: Ident 16:6 n
+          y: CallExpr 16:10
+            fun: Ident 16:10 len
+            arg: CompositeLit 16:14
+              type: ArrayType 16:14
+                elt: Ident 16:16 byte
+              elt: BasicLit 16:21 CHAR 'a'
+        post: -
+        body: BlockStmt 16:27
+          stmt: IncDecStmt 17:3 ++
+            x: Ident 17:3 n
+      stmt: SwitchStmt 19:2
+        init: -
+        tag: SelectorExpr 19:9
+          x: ParenExpr 19:9
+            x: CompositeLit 19:10
+              type: Ident 19:10 P
+              elt: KeyValueExpr 19:12
+                key: Ident 19:12 x
+                value: Ident 19:15 n
+          sel: Ident 19:19 x
+        body: BlockStmt 19:21
+          clause: CaseClause 20:2 case
+            value: BasicLit 20:7 INT 1
+            stmt: ReturnStmt 21:3
+              result: Ident 21:10 true
+      stmt: ReturnStmt 23:2
+        result: BinaryExpr 23:9 >
+          x: Ident 23:9 n
+          y: BasicLit 23:13 INT 0

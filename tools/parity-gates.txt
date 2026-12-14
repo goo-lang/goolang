@@ -4,7 +4,7 @@ far-jacobi-probe
 far-transport-asan
 flag-parity-probe
 flip-probe
-goo0-tokens-fresh
+goo0-goldens-fresh
 lane-count-probe
 no-skip-probe
 obj-header-tsan

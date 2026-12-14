@@ -1,0 +1,242 @@
+file: File 2:1 main
+  decl: GenDecl 4:1 const
+    spec: ValueSpec 5:2
+      name: Ident 5:2 a
+      type: -
+      value: Ident 5:6 iota
+    spec: ValueSpec 6:2
+      name: Ident 6:2 b
+      type: -
+    spec: ValueSpec 7:2
+      name: Ident 7:2 c
+      type: Ident 7:4 int
+      value: BasicLit 7:10 INT 7
+    spec: ValueSpec 8:2
+      name: Ident 8:2 d
+      name: Ident 8:5 e
+      type: -
+      value: BasicLit 8:9 INT 1
+      value: BasicLit 8:12 INT 2
+  decl: GenDecl 11:1 const
+    spec: ValueSpec 11:7
+      name: Ident 11:7 single
+      type: -
+      value: BasicLit 11:16 STRING "s"
+  decl: FuncDecl 13:1
+    name: Ident 13:6 f
+    params: FieldList
+      field: Field 13:8
+        name: Ident 13:8 s
+        type: ArrayType 13:10
+          elt: Ident 13:12 byte
+      field: Field 13:18
+        name: Ident 13:18 n
+        type: Ident 13:20 int
+    results: FieldList
+      field: Field 13:26
+        type: Ident 13:26 int
+      field: Field 13:31
+        type: Ident 13:31 bool
+    body: BlockStmt 13:37
+      stmt: DeclStmt 14:2
+        decl: GenDecl 14:2 var
+          spec: ValueSpec 14:6
+            name: Ident 14:6 x
+            type: Ident 14:8 int
+      stmt: DeclStmt 15:2
+        decl: GenDecl 15:2 var
+          spec: ValueSpec 15:6
+            name: Ident 15:6 y
+            type: -
+            value: BasicLit 15:10 INT 2
+      stmt: DeclStmt 16:2
+        decl: GenDecl 16:2 var
+          spec: ValueSpec 16:6
+            name: Ident 16:6 z
+            name: Ident 16:9 w
+            type: Ident 16:11 int
+            value: BasicLit 16:17 INT 3
+            value: BasicLit 16:20 INT 4
+      stmt: AssignStmt 17:2 :=
+        lhs: Ident 17:2 k
+        lhs: Ident 17:5 ok
+        rhs: CallExpr 17:11
+          fun: Ident 17:11 f
+          arg: Ident 17:13 s
+          arg: Ident 17:16 n
+      stmt: AssignStmt 18:2 =
+        lhs: Ident 18:2 x
+        lhs: Ident 18:5 y
+        rhs: Ident 18:9 y
+        rhs: Ident 18:12 x
+      stmt: AssignStmt 19:2 +=
+        lhs: Ident 19:2 x
+        rhs: BasicLit 19:7 INT 1
+      stmt: AssignStmt 20:2 -=
+        lhs: Ident 20:2 y
+        rhs: BasicLit 20:7 INT 1
+      stmt: IncDecStmt 21:2 ++
+        x: Ident 21:2 n
+      stmt: IncDecStmt 22:2 --
+        x: Ident 22:2 n
+      stmt: EmptyStmt 23:2
+      stmt: BlockStmt 24:2
+        stmt: AssignStmt 25:3 =
+          lhs: Ident 25:3 x
+          rhs: BasicLit 25:7 INT 0
+      stmt: ForStmt 27:2
+        init: -
+        cond: -
+        post: -
+        body: BlockStmt 27:6
+          stmt: BranchStmt 28:3 break
+      stmt: ForStmt 30:2
+        init: -
+        cond: BinaryExpr 30:6 >
+          x: Ident 30:6 n
+          y: BasicLit 30:10 INT 0
+        post: -
+        body: BlockStmt 30:12
+          stmt: IncDecStmt 31:3 --
+            x: Ident 31:3 n
+          stmt: BranchStmt 32:3 continue
+      stmt: ForStmt 34:2
+        init: AssignStmt 34:6 :=
+          lhs: Ident 34:6 i
+          rhs: BasicLit 34:11 INT 0
+        cond: BinaryExpr 34:14 <
+          x: Ident 34:14 i
+          y: Ident 34:18 n
+        post: IncDecStmt 34:21 ++
+          x: Ident 34:21 i
+        body: BlockStmt 34:25
+      stmt: ForStmt 36:2
+        init: -
+        cond: BinaryExpr 36:8 <
+          x: Ident 36:8 n
+          y: BasicLit 36:12 INT 3
+        post: -
+        body: BlockStmt 36:15
+          stmt: IncDecStmt 37:3 ++
+            x: Ident 37:3 n
+      stmt: ForStmt 39:2
+        init: AssignStmt 39:6 :=
+          lhs: Ident 39:6 i
+          rhs: BasicLit 39:11 INT 0
+        cond: -
+        post: IncDecStmt 39:16 ++
+          x: Ident 39:16 i
+        body: BlockStmt 39:20
+          stmt: BranchStmt 40:3 break
+      stmt: IfStmt 42:2
+        init: -
+        cond: BinaryExpr 42:5 >
+          x: Ident 42:5 x
+          y: BasicLit 42:9 INT 0
+        body: BlockStmt 42:11
+        else: IfStmt 43:9
+          init: -
+          cond: BinaryExpr 43:12 <
+            x: Ident 43:12 x
+            y: BasicLit 43:16 INT 0
+          body: BlockStmt 43:18
+          else: BlockStmt 44:9
+      stmt: IfStmt 46:2
+        init: AssignStmt 46:5 :=
+          lhs: Ident 46:5 v
+          rhs: BinaryExpr 46:10 +
+            x: Ident 46:10 x
+            y: Ident 46:14 y
+        cond: BinaryExpr 46:17 >
+          x: Ident 46:17 v
+          y: BasicLit 46:21 INT 0
+        body: BlockStmt 46:23
+        else: -
+      stmt: SwitchStmt 48:2
+        init: -
+        tag: -
+        body: BlockStmt 48:9
+          clause: CaseClause 49:2 case
+            value: BinaryExpr 49:7 >
+              x: Ident 49:7 x
+              y: BasicLit 49:11 INT 0
+            value: BinaryExpr 49:14 >
+              x: Ident 49:14 y
+              y: BasicLit 49:18 INT 0
+            stmt: AssignStmt 50:3 =
+              lhs: Ident 50:3 x
+              rhs: BasicLit 50:7 INT 1
+          clause: CaseClause 51:2 default
+      stmt: SwitchStmt 53:2
+        init: -
+        tag: Ident 53:9 n
+        body: BlockStmt 53:11
+          clause: CaseClause 54:2 default
+            stmt: AssignStmt 55:3 =
+              lhs: Ident 55:3 n
+              rhs: BasicLit 55:7 INT 0
+          clause: CaseClause 56:2 case
+            value: BasicLit 56:7 INT 1
+            value: BasicLit 56:10 INT 2
+          clause: CaseClause 57:2 case
+            value: BasicLit 57:7 INT 3
+            stmt: AssignStmt 58:3 =
+              lhs: Ident 58:3 n
+              rhs: BasicLit 58:7 INT 3
+      stmt: AssignStmt 60:2 :=
+        lhs: Ident 60:2 t
+        rhs: SliceExpr 60:7
+          x: Ident 60:7 s
+          low: -
+          high: -
+      stmt: AssignStmt 61:2 =
+        lhs: Ident 61:2 t
+        rhs: SliceExpr 61:6
+          x: Ident 61:6 s
+          low: BasicLit 61:8 INT 1
+          high: -
+      stmt: AssignStmt 62:2 =
+        lhs: Ident 62:2 t
+        rhs: SliceExpr 62:6
+          x: Ident 62:6 s
+          low: -
+          high: BasicLit 62:9 INT 2
+      stmt: AssignStmt 63:2 =
+        lhs: Ident 63:2 t
+        rhs: SliceExpr 63:6
+          x: Ident 63:6 s
+          low: Ident 63:8 x
+          high: Ident 63:10 y
+      stmt: AssignStmt 64:2 :=
+        lhs: Ident 64:2 m
+        rhs: CallExpr 64:7
+          fun: Ident 64:7 make
+          arg: ArrayType 64:12
+            elt: StarExpr 64:14
+              x: Ident 64:15 int
+          arg: CallExpr 64:20
+            fun: Ident 64:20 len
+            arg: Ident 64:24 t
+      stmt: ReturnStmt 65:2
+        result: BinaryExpr 65:9 +
+          x: BinaryExpr 65:9 +
+            x: BinaryExpr 65:9 +
+              x: BinaryExpr 65:9 +
+                x: BinaryExpr 65:9 +
+                  x: Ident 65:9 z
+                  y: Ident 65:13 w
+                y: Ident 65:17 k
+              y: CallExpr 65:21
+                fun: Ident 65:21 len
+                arg: Ident 65:25 m
+            y: CallExpr 65:30
+              fun: Ident 65:30 int
+              arg: IndexExpr 65:34
+                x: Ident 65:34 s
+                index: BasicLit 65:36 INT 0
+          y: CallExpr 65:42
+            fun: Ident 65:42 int
+            arg: CallExpr 65:46
+              fun: Ident 65:46 byte
+              arg: Ident 65:51 n
+        result: Ident 65:56 ok

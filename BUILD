@@ -23,17 +23,21 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
-# The Goo-0 stage-1 compiler and what its lexer is measured on: the corpus
-# list, go/scanner's goldens (kept fresh by the Make gate goo0-tokens-fresh),
-# the edge-case and reject fixtures.
+# The Goo-0 stage-1 compiler and what its lexer and parser are measured on:
+# the corpus lists, Go's goldens (go/scanner's and go/parser's, kept fresh by
+# the Make gate goo0-goldens-fresh), the edge-case and reject fixtures.
 filegroup(
-    name = "goo0_lexer_files",
+    name = "goo0_stage1_files",
     srcs = glob([
         "stage1/*.goo",
         "tests/goo0/token_corpus.txt",
         "tests/goo0/tokens/*.tokens",
         "tests/goo0/lex/*.goo",
         "tests/goo0/lex_reject/*.goo",
+        "tests/goo0/ast_corpus.txt",
+        "tests/goo0/ast/*.ast",
+        "tests/goo0/parse/*.goo",
+        "tests/goo0/parse_reject/*.goo",
     ]),
     visibility = ["//tests/probes:__pkg__"],
 )
@@ -285,6 +289,7 @@ test_suite(
         "//tests/probes:goo0_selftest",
         "//tests/probes:goo0_lexer_probe",
         "//tests/probes:goo0_lexer_selftest",
+        "//tests/probes:goo0_parser_probe",
         "//tests/probes:goo_assert_probe",
         "//tests/probes:goo_check_probe",
         "//tests/probes:goo_test_probe",

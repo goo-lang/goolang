@@ -1,0 +1,114 @@
+file: File 2:1 main
+  decl: GenDecl 4:1 type
+    spec: TypeSpec 4:6
+      name: Ident 4:6 Node
+      type: StructType 4:11
+        fields: FieldList
+          field: Field 5:2
+            name: Ident 5:2 a
+            name: Ident 5:5 b
+            type: Ident 5:7 int
+          field: Field 6:2
+            name: Ident 6:2 next
+            type: StarExpr 6:7
+              x: Ident 6:8 Node
+          field: Field 7:2
+            name: Ident 7:2 kids
+            type: ArrayType 7:7
+              elt: StarExpr 7:9
+                x: Ident 7:10 Node
+  decl: FuncDecl 10:1
+    name: Ident 10:6 grouped
+    params: FieldList
+      field: Field 10:14
+        name: Ident 10:14 a
+        name: Ident 10:17 b
+        type: Ident 10:19 int
+      field: Field 10:24
+        name: Ident 10:24 c
+        type: ArrayType 10:26
+          elt: Ident 10:28 byte
+      field: Field 10:34
+        name: Ident 10:34 d
+        type: StarExpr 10:36
+          x: Ident 10:37 Node
+    results: FieldList
+      field: Field 10:44
+        type: Ident 10:44 int
+      field: Field 10:49
+        type: Ident 10:49 string
+    body: BlockStmt 10:57
+      stmt: ReturnStmt 11:2
+        result: BinaryExpr 11:9 +
+          x: Ident 11:9 a
+          y: Ident 11:13 b
+        result: CallExpr 11:16
+          fun: Ident 11:16 string
+          arg: Ident 11:23 c
+  decl: FuncDecl 14:1
+    name: Ident 14:6 types
+    params: FieldList
+      field: Field 14:12
+        type: Ident 14:12 int
+      field: Field 14:17
+        type: Ident 14:17 string
+    results: -
+    body: BlockStmt 14:25
+  decl: FuncDecl 17:1
+    name: Ident 17:6 one
+    params: FieldList
+    results: FieldList
+      field: Field 17:12
+        type: StarExpr 17:12
+          x: Ident 17:13 Node
+    body: BlockStmt 17:18
+      stmt: ReturnStmt 18:2
+        result: UnaryExpr 18:9 &
+          x: CompositeLit 18:10
+            type: Ident 18:10 Node
+  decl: FuncDecl 21:1
+    name: Ident 21:6 slice
+    params: FieldList
+    results: FieldList
+      field: Field 21:14
+        type: ArrayType 21:14
+          elt: Ident 21:16 int
+    body: BlockStmt 21:20
+      stmt: ReturnStmt 22:2
+        result: Ident 22:9 nil
+  decl: FuncDecl 25:1
+    name: Ident 25:6 named
+    params: FieldList
+      field: Field 25:12
+        name: Ident 25:12 x
+        type: Ident 25:14 int
+    results: FieldList
+      field: Field 25:20
+        name: Ident 25:20 y
+        type: Ident 25:22 int
+    body: BlockStmt 25:27
+      stmt: ReturnStmt 26:2
+        result: Ident 26:9 x
+  decl: FuncDecl 29:1
+    name: Ident 29:6 trailing
+    params: FieldList
+      field: Field 30:2
+        name: Ident 30:2 a
+        type: Ident 30:4 int
+      field: Field 31:2
+        name: Ident 31:2 b
+        type: Ident 31:4 int
+    results: FieldList
+      field: Field 32:3
+        type: Ident 32:3 int
+    body: BlockStmt 32:7
+      stmt: ReturnStmt 33:2
+        result: CallExpr 33:9
+          fun: Ident 33:9 grouped
+          arg: Ident 34:3 a
+          arg: Ident 35:3 b
+          arg: CallExpr 36:3
+            fun: ArrayType 36:3
+              elt: Ident 36:5 byte
+            arg: BasicLit 36:10 STRING "x"
+          arg: Ident 37:3 nil

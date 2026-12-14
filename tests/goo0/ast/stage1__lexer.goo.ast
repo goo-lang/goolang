@@ -1,0 +1,2506 @@
+file: File 16:1 main
+  decl: GenDecl 19:1 const
+    spec: ValueSpec 20:2
+      name: Ident 20:2 tokEOF
+      type: -
+      value: Ident 20:11 iota
+    spec: ValueSpec 21:2
+      name: Ident 21:2 tokIdent
+      type: -
+    spec: ValueSpec 22:2
+      name: Ident 22:2 tokInt
+      type: -
+    spec: ValueSpec 23:2
+      name: Ident 23:2 tokChar
+      type: -
+    spec: ValueSpec 24:2
+      name: Ident 24:2 tokString
+      type: -
+    spec: ValueSpec 25:2
+      name: Ident 25:2 tokAdd
+      type: -
+    spec: ValueSpec 26:2
+      name: Ident 26:2 tokSub
+      type: -
+    spec: ValueSpec 27:2
+      name: Ident 27:2 tokMul
+      type: -
+    spec: ValueSpec 28:2
+      name: Ident 28:2 tokQuo
+      type: -
+    spec: ValueSpec 29:2
+      name: Ident 29:2 tokRem
+      type: -
+    spec: ValueSpec 30:2
+      name: Ident 30:2 tokAnd
+      type: -
+    spec: ValueSpec 31:2
+      name: Ident 31:2 tokOr
+      type: -
+    spec: ValueSpec 32:2
+      name: Ident 32:2 tokXor
+      type: -
+    spec: ValueSpec 33:2
+      name: Ident 33:2 tokShl
+      type: -
+    spec: ValueSpec 34:2
+      name: Ident 34:2 tokShr
+      type: -
+    spec: ValueSpec 35:2
+      name: Ident 35:2 tokAddAssign
+      type: -
+    spec: ValueSpec 36:2
+      name: Ident 36:2 tokSubAssign
+      type: -
+    spec: ValueSpec 37:2
+      name: Ident 37:2 tokLAnd
+      type: -
+    spec: ValueSpec 38:2
+      name: Ident 38:2 tokLOr
+      type: -
+    spec: ValueSpec 39:2
+      name: Ident 39:2 tokInc
+      type: -
+    spec: ValueSpec 40:2
+      name: Ident 40:2 tokDec
+      type: -
+    spec: ValueSpec 41:2
+      name: Ident 41:2 tokEql
+      type: -
+    spec: ValueSpec 42:2
+      name: Ident 42:2 tokLss
+      type: -
+    spec: ValueSpec 43:2
+      name: Ident 43:2 tokGtr
+      type: -
+    spec: ValueSpec 44:2
+      name: Ident 44:2 tokAssign
+      type: -
+    spec: ValueSpec 45:2
+      name: Ident 45:2 tokNot
+      type: -
+    spec: ValueSpec 46:2
+      name: Ident 46:2 tokNeq
+      type: -
+    spec: ValueSpec 47:2
+      name: Ident 47:2 tokLeq
+      type: -
+    spec: ValueSpec 48:2
+      name: Ident 48:2 tokGeq
+      type: -
+    spec: ValueSpec 49:2
+      name: Ident 49:2 tokDefine
+      type: -
+    spec: ValueSpec 50:2
+      name: Ident 50:2 tokLParen
+      type: -
+    spec: ValueSpec 51:2
+      name: Ident 51:2 tokLBrack
+      type: -
+    spec: ValueSpec 52:2
+      name: Ident 52:2 tokLBrace
+      type: -
+    spec: ValueSpec 53:2
+      name: Ident 53:2 tokComma
+      type: -
+    spec: ValueSpec 54:2
+      name: Ident 54:2 tokPeriod
+      type: -
+    spec: ValueSpec 55:2
+      name: Ident 55:2 tokRParen
+      type: -
+    spec: ValueSpec 56:2
+      name: Ident 56:2 tokRBrack
+      type: -
+    spec: ValueSpec 57:2
+      name: Ident 57:2 tokRBrace
+      type: -
+    spec: ValueSpec 58:2
+      name: Ident 58:2 tokSemicolon
+      type: -
+    spec: ValueSpec 59:2
+      name: Ident 59:2 tokColon
+      type: -
+    spec: ValueSpec 60:2
+      name: Ident 60:2 tokBreak
+      type: -
+    spec: ValueSpec 61:2
+      name: Ident 61:2 tokCase
+      type: -
+    spec: ValueSpec 62:2
+      name: Ident 62:2 tokConst
+      type: -
+    spec: ValueSpec 63:2
+      name: Ident 63:2 tokContinue
+      type: -
+    spec: ValueSpec 64:2
+      name: Ident 64:2 tokDefault
+      type: -
+    spec: ValueSpec 65:2
+      name: Ident 65:2 tokElse
+      type: -
+    spec: ValueSpec 66:2
+      name: Ident 66:2 tokFor
+      type: -
+    spec: ValueSpec 67:2
+      name: Ident 67:2 tokFunc
+      type: -
+    spec: ValueSpec 68:2
+      name: Ident 68:2 tokIf
+      type: -
+    spec: ValueSpec 69:2
+      name: Ident 69:2 tokImport
+      type: -
+    spec: ValueSpec 70:2
+      name: Ident 70:2 tokPackage
+      type: -
+    spec: ValueSpec 71:2
+      name: Ident 71:2 tokReturn
+      type: -
+    spec: ValueSpec 72:2
+      name: Ident 72:2 tokStruct
+      type: -
+    spec: ValueSpec 73:2
+      name: Ident 73:2 tokSwitch
+      type: -
+    spec: ValueSpec 74:2
+      name: Ident 74:2 tokType
+      type: -
+    spec: ValueSpec 75:2
+      name: Ident 75:2 tokVar
+      type: -
+  decl: GenDecl 78:1 type
+    spec: TypeSpec 78:6
+      name: Ident 78:6 Token
+      type: StructType 78:12
+        fields: FieldList
+          field: Field 79:2
+            name: Ident 79:2 kind
+            type: Ident 79:7 int
+          field: Field 83:2
+            name: Ident 83:2 lit
+            type: Ident 83:7 string
+          field: Field 84:2
+            name: Ident 84:2 line
+            type: Ident 84:7 int
+          field: Field 85:2
+            name: Ident 85:2 col
+            type: Ident 85:7 int
+  decl: GenDecl 88:1 type
+    spec: TypeSpec 88:6
+      name: Ident 88:6 Lexer
+      type: StructType 88:12
+        fields: FieldList
+          field: Field 89:2
+            name: Ident 89:2 src
+            type: ArrayType 89:12
+              elt: Ident 89:14 byte
+          field: Field 90:2
+            name: Ident 90:2 off
+            type: Ident 90:12 int
+          field: Field 91:2
+            name: Ident 91:2 line
+            type: Ident 91:12 int
+          field: Field 92:2
+            name: Ident 92:2 lineStart
+            type: Ident 92:12 int
+          field: Field 96:2
+            name: Ident 96:2 prevLineStart
+            type: Ident 96:16 int
+          field: Field 99:2
+            name: Ident 99:2 insertSemi
+            type: Ident 99:13 bool
+          field: Field 100:2
+            name: Ident 100:2 err
+            type: Ident 100:13 string
+          field: Field 101:2
+            name: Ident 101:2 errLine
+            type: Ident 101:13 int
+          field: Field 102:2
+            name: Ident 102:2 errCol
+            type: Ident 102:13 int
+  decl: FuncDecl 105:1
+    name: Ident 105:6 newLexer
+    params: FieldList
+      field: Field 105:15
+        name: Ident 105:15 src
+        type: ArrayType 105:19
+          elt: Ident 105:21 byte
+    results: FieldList
+      field: Field 105:27
+        type: StarExpr 105:27
+          x: Ident 105:28 Lexer
+    body: BlockStmt 105:34
+      stmt: ReturnStmt 106:2
+        result: UnaryExpr 106:9 &
+          x: CompositeLit 106:10
+            type: Ident 106:10 Lexer
+            elt: KeyValueExpr 106:16
+              key: Ident 106:16 src
+              value: Ident 106:21 src
+            elt: KeyValueExpr 106:26
+              key: Ident 106:26 line
+              value: BasicLit 106:32 INT 1
+  decl: FuncDecl 112:1
+    name: Ident 112:6 peek
+    params: FieldList
+      field: Field 112:11
+        name: Ident 112:11 l
+        type: StarExpr 112:13
+          x: Ident 112:14 Lexer
+      field: Field 112:21
+        name: Ident 112:21 k
+        type: Ident 112:23 int
+    results: FieldList
+      field: Field 112:28
+        type: Ident 112:28 byte
+    body: BlockStmt 112:33
+      stmt: IfStmt 113:2
+        init: -
+        cond: BinaryExpr 113:5 <
+          x: BinaryExpr 113:5 +
+            x: SelectorExpr 113:5
+              x: Ident 113:5 l
+              sel: Ident 113:7 off
+            y: Ident 113:11 k
+          y: CallExpr 113:15
+            fun: Ident 113:15 len
+            arg: SelectorExpr 113:19
+              x: Ident 113:19 l
+              sel: Ident 113:21 src
+        body: BlockStmt 113:26
+          stmt: ReturnStmt 114:3
+            result: IndexExpr 114:10
+              x: SelectorExpr 114:10
+                x: Ident 114:10 l
+                sel: Ident 114:12 src
+              index: BinaryExpr 114:16 +
+                x: SelectorExpr 114:16
+                  x: Ident 114:16 l
+                  sel: Ident 114:18 off
+                y: Ident 114:22 k
+        else: -
+      stmt: ReturnStmt 116:2
+        result: BasicLit 116:9 INT 0
+  decl: FuncDecl 119:1
+    name: Ident 119:6 isLetter
+    params: FieldList
+      field: Field 119:15
+        name: Ident 119:15 c
+        type: Ident 119:17 byte
+    results: FieldList
+      field: Field 119:23
+        type: Ident 119:23 bool
+    body: BlockStmt 119:28
+      stmt: ReturnStmt 120:2
+        result: BinaryExpr 120:9 ||
+          x: BinaryExpr 120:9 ||
+            x: ParenExpr 120:9
+              x: BinaryExpr 120:10 &&
+                x: BinaryExpr 120:10 >=
+                  x: Ident 120:10 c
+                  y: BasicLit 120:15 CHAR 'a'
+                y: BinaryExpr 120:22 <=
+                  x: Ident 120:22 c
+                  y: BasicLit 120:27 CHAR 'z'
+            y: ParenExpr 120:35
+              x: BinaryExpr 120:36 &&
+                x: BinaryExpr 120:36 >=
+                  x: Ident 120:36 c
+                  y: BasicLit 120:41 CHAR 'A'
+                y: BinaryExpr 120:48 <=
+                  x: Ident 120:48 c
+                  y: BasicLit 120:53 CHAR 'Z'
+          y: BinaryExpr 120:61 ==
+            x: Ident 120:61 c
+            y: BasicLit 120:66 CHAR '_'
+  decl: FuncDecl 123:1
+    name: Ident 123:6 isDigit
+    params: FieldList
+      field: Field 123:14
+        name: Ident 123:14 c
+        type: Ident 123:16 byte
+    results: FieldList
+      field: Field 123:22
+        type: Ident 123:22 bool
+    body: BlockStmt 123:27
+      stmt: ReturnStmt 124:2
+        result: BinaryExpr 124:9 &&
+          x: BinaryExpr 124:9 >=
+            x: Ident 124:9 c
+            y: BasicLit 124:14 CHAR '0'
+          y: BinaryExpr 124:21 <=
+            x: Ident 124:21 c
+            y: BasicLit 124:26 CHAR '9'
+  decl: FuncDecl 128:1
+    name: Ident 128:6 fail
+    params: FieldList
+      field: Field 128:11
+        name: Ident 128:11 l
+        type: StarExpr 128:13
+          x: Ident 128:14 Lexer
+      field: Field 128:21
+        name: Ident 128:21 line
+        type: Ident 128:26 int
+      field: Field 128:31
+        name: Ident 128:31 col
+        type: Ident 128:35 int
+      field: Field 128:40
+        name: Ident 128:40 msg
+        type: Ident 128:44 string
+    results: FieldList
+      field: Field 128:52
+        type: Ident 128:52 Token
+    body: BlockStmt 128:58
+      stmt: IfStmt 129:2
+        init: -
+        cond: BinaryExpr 129:5 ==
+          x: SelectorExpr 129:5
+            x: Ident 129:5 l
+            sel: Ident 129:7 err
+          y: BasicLit 129:14 STRING ""
+        body: BlockStmt 129:17
+          stmt: AssignStmt 130:3 =
+            lhs: SelectorExpr 130:3
+              x: Ident 130:3 l
+              sel: Ident 130:5 err
+            rhs: Ident 130:11 msg
+          stmt: AssignStmt 131:3 =
+            lhs: SelectorExpr 131:3
+              x: Ident 131:3 l
+              sel: Ident 131:5 errLine
+            rhs: Ident 131:15 line
+          stmt: AssignStmt 132:3 =
+            lhs: SelectorExpr 132:3
+              x: Ident 132:3 l
+              sel: Ident 132:5 errCol
+            rhs: Ident 132:14 col
+        else: -
+      stmt: AssignStmt 134:2 =
+        lhs: SelectorExpr 134:2
+          x: Ident 134:2 l
+          sel: Ident 134:4 off
+        rhs: CallExpr 134:10
+          fun: Ident 134:10 len
+          arg: SelectorExpr 134:14
+            x: Ident 134:14 l
+            sel: Ident 134:16 src
+      stmt: AssignStmt 135:2 =
+        lhs: SelectorExpr 135:2
+          x: Ident 135:2 l
+          sel: Ident 135:4 insertSemi
+        rhs: Ident 135:17 false
+      stmt: ReturnStmt 136:2
+        result: CompositeLit 136:9
+          type: Ident 136:9 Token
+          elt: KeyValueExpr 136:15
+            key: Ident 136:15 kind
+            value: Ident 136:21 tokEOF
+          elt: KeyValueExpr 136:29
+            key: Ident 136:29 lit
+            value: BasicLit 136:34 STRING ""
+          elt: KeyValueExpr 136:38
+            key: Ident 136:38 line
+            value: Ident 136:44 line
+          elt: KeyValueExpr 136:50
+            key: Ident 136:50 col
+            value: Ident 136:55 col
+  decl: FuncDecl 139:1
+    name: Ident 139:6 skipSpace
+    params: FieldList
+      field: Field 139:16
+        name: Ident 139:16 l
+        type: StarExpr 139:18
+          x: Ident 139:19 Lexer
+    results: -
+    body: BlockStmt 139:26
+      stmt: ForStmt 140:2
+        init: -
+        cond: BinaryExpr 140:6 <
+          x: SelectorExpr 140:6
+            x: Ident 140:6 l
+            sel: Ident 140:8 off
+          y: CallExpr 140:14
+            fun: Ident 140:14 len
+            arg: SelectorExpr 140:18
+              x: Ident 140:18 l
+              sel: Ident 140:20 src
+        post: -
+        body: BlockStmt 140:25
+          stmt: AssignStmt 141:3 :=
+            lhs: Ident 141:3 c
+            rhs: IndexExpr 141:8
+              x: SelectorExpr 141:8
+                x: Ident 141:8 l
+                sel: Ident 141:10 src
+              index: SelectorExpr 141:14
+                x: Ident 141:14 l
+                sel: Ident 141:16 off
+          stmt: IfStmt 142:3
+            init: -
+            cond: BinaryExpr 142:6 ==
+              x: Ident 142:6 c
+              y: BasicLit 142:11 CHAR '\n'
+            body: BlockStmt 142:16
+              stmt: IfStmt 143:4
+                init: -
+                cond: SelectorExpr 143:7
+                  x: Ident 143:7 l
+                  sel: Ident 143:9 insertSemi
+                body: BlockStmt 143:20
+                  stmt: ReturnStmt 144:5
+                else: -
+              stmt: ExprStmt 146:4
+                x: CallExpr 146:4
+                  fun: Ident 146:4 newline
+                  arg: Ident 146:12 l
+            else: IfStmt 147:10
+              init: -
+              cond: BinaryExpr 147:13 ||
+                x: BinaryExpr 147:13 ||
+                  x: BinaryExpr 147:13 ==
+                    x: Ident 147:13 c
+                    y: BasicLit 147:18 CHAR ' '
+                  y: BinaryExpr 147:25 ==
+                    x: Ident 147:25 c
+                    y: BasicLit 147:30 CHAR '\t'
+                y: BinaryExpr 147:38 ==
+                  x: Ident 147:38 c
+                  y: BasicLit 147:43 INT 13
+              body: BlockStmt 147:46
+                stmt: IncDecStmt 150:4 ++
+                  x: SelectorExpr 150:4
+                    x: Ident 150:4 l
+                    sel: Ident 150:6 off
+              else: BlockStmt 151:10
+                stmt: ReturnStmt 152:4
+  decl: FuncDecl 158:1
+    name: Ident 158:6 newline
+    params: FieldList
+      field: Field 158:14
+        name: Ident 158:14 l
+        type: StarExpr 158:16
+          x: Ident 158:17 Lexer
+    results: -
+    body: BlockStmt 158:24
+      stmt: IncDecStmt 159:2 ++
+        x: SelectorExpr 159:2
+          x: Ident 159:2 l
+          sel: Ident 159:4 off
+      stmt: IncDecStmt 160:2 ++
+        x: SelectorExpr 160:2
+          x: Ident 160:2 l
+          sel: Ident 160:4 line
+      stmt: AssignStmt 161:2 =
+        lhs: SelectorExpr 161:2
+          x: Ident 161:2 l
+          sel: Ident 161:4 prevLineStart
+        rhs: SelectorExpr 161:20
+          x: Ident 161:20 l
+          sel: Ident 161:22 lineStart
+      stmt: AssignStmt 162:2 =
+        lhs: SelectorExpr 162:2
+          x: Ident 162:2 l
+          sel: Ident 162:4 lineStart
+        rhs: SelectorExpr 162:16
+          x: Ident 162:16 l
+          sel: Ident 162:18 off
+  decl: FuncDecl 165:1
+    name: Ident 165:6 keyword
+    params: FieldList
+      field: Field 165:14
+        name: Ident 165:14 word
+        type: Ident 165:19 string
+    results: FieldList
+      field: Field 165:27
+        type: Ident 165:27 int
+    body: BlockStmt 165:31
+      stmt: SwitchStmt 166:2
+        init: -
+        tag: Ident 166:9 word
+        body: BlockStmt 166:14
+          clause: CaseClause 167:2 case
+            value: BasicLit 167:7 STRING "break"
+            stmt: ReturnStmt 168:3
+              result: Ident 168:10 tokBreak
+          clause: CaseClause 169:2 case
+            value: BasicLit 169:7 STRING "case"
+            stmt: ReturnStmt 170:3
+              result: Ident 170:10 tokCase
+          clause: CaseClause 171:2 case
+            value: BasicLit 171:7 STRING "const"
+            stmt: ReturnStmt 172:3
+              result: Ident 172:10 tokConst
+          clause: CaseClause 173:2 case
+            value: BasicLit 173:7 STRING "continue"
+            stmt: ReturnStmt 174:3
+              result: Ident 174:10 tokContinue
+          clause: CaseClause 175:2 case
+            value: BasicLit 175:7 STRING "default"
+            stmt: ReturnStmt 176:3
+              result: Ident 176:10 tokDefault
+          clause: CaseClause 177:2 case
+            value: BasicLit 177:7 STRING "else"
+            stmt: ReturnStmt 178:3
+              result: Ident 178:10 tokElse
+          clause: CaseClause 179:2 case
+            value: BasicLit 179:7 STRING "for"
+            stmt: ReturnStmt 180:3
+              result: Ident 180:10 tokFor
+          clause: CaseClause 181:2 case
+            value: BasicLit 181:7 STRING "func"
+            stmt: ReturnStmt 182:3
+              result: Ident 182:10 tokFunc
+          clause: CaseClause 183:2 case
+            value: BasicLit 183:7 STRING "if"
+            stmt: ReturnStmt 184:3
+              result: Ident 184:10 tokIf
+          clause: CaseClause 185:2 case
+            value: BasicLit 185:7 STRING "import"
+            stmt: ReturnStmt 186:3
+              result: Ident 186:10 tokImport
+          clause: CaseClause 187:2 case
+            value: BasicLit 187:7 STRING "package"
+            stmt: ReturnStmt 188:3
+              result: Ident 188:10 tokPackage
+          clause: CaseClause 189:2 case
+            value: BasicLit 189:7 STRING "return"
+            stmt: ReturnStmt 190:3
+              result: Ident 190:10 tokReturn
+          clause: CaseClause 191:2 case
+            value: BasicLit 191:7 STRING "struct"
+            stmt: ReturnStmt 192:3
+              result: Ident 192:10 tokStruct
+          clause: CaseClause 193:2 case
+            value: BasicLit 193:7 STRING "switch"
+            stmt: ReturnStmt 194:3
+              result: Ident 194:10 tokSwitch
+          clause: CaseClause 195:2 case
+            value: BasicLit 195:7 STRING "type"
+            stmt: ReturnStmt 196:3
+              result: Ident 196:10 tokType
+          clause: CaseClause 197:2 case
+            value: BasicLit 197:7 STRING "var"
+            stmt: ReturnStmt 198:3
+              result: Ident 198:10 tokVar
+      stmt: ReturnStmt 200:2
+        result: Ident 200:9 tokIdent
+  decl: FuncDecl 205:1
+    name: Ident 205:6 isOtherGoKeyword
+    params: FieldList
+      field: Field 205:23
+        name: Ident 205:23 word
+        type: Ident 205:28 string
+    results: FieldList
+      field: Field 205:36
+        type: Ident 205:36 bool
+    body: BlockStmt 205:41
+      stmt: SwitchStmt 206:2
+        init: -
+        tag: Ident 206:9 word
+        body: BlockStmt 206:14
+          clause: CaseClause 207:2 case
+            value: BasicLit 207:7 STRING "chan"
+            value: BasicLit 207:15 STRING "defer"
+            value: BasicLit 207:24 STRING "fallthrough"
+            value: BasicLit 207:39 STRING "go"
+            value: BasicLit 207:45 STRING "goto"
+            value: BasicLit 207:53 STRING "interface"
+            value: BasicLit 207:66 STRING "map"
+            value: BasicLit 207:73 STRING "range"
+            value: BasicLit 207:82 STRING "select"
+            stmt: ReturnStmt 208:3
+              result: Ident 208:10 true
+      stmt: ReturnStmt 210:2
+        result: Ident 210:9 false
+  decl: FuncDecl 214:1
+    name: Ident 214:6 next
+    params: FieldList
+      field: Field 214:11
+        name: Ident 214:11 l
+        type: StarExpr 214:13
+          x: Ident 214:14 Lexer
+    results: FieldList
+      field: Field 214:21
+        type: Ident 214:21 Token
+    body: BlockStmt 214:27
+      stmt: ForStmt 215:2
+        init: -
+        cond: -
+        post: -
+        body: BlockStmt 215:6
+          stmt: ExprStmt 216:3
+            x: CallExpr 216:3
+              fun: Ident 216:3 skipSpace
+              arg: Ident 216:13 l
+          stmt: AssignStmt 217:3 :=
+            lhs: Ident 217:3 line
+            rhs: SelectorExpr 217:11
+              x: Ident 217:11 l
+              sel: Ident 217:13 line
+          stmt: AssignStmt 218:3 :=
+            lhs: Ident 218:3 col
+            rhs: BinaryExpr 218:10 +
+              x: BinaryExpr 218:10 -
+                x: SelectorExpr 218:10
+                  x: Ident 218:10 l
+                  sel: Ident 218:12 off
+                y: SelectorExpr 218:18
+                  x: Ident 218:18 l
+                  sel: Ident 218:20 lineStart
+              y: BasicLit 218:32 INT 1
+          stmt: IfStmt 219:3
+            init: -
+            cond: BinaryExpr 219:6 >=
+              x: SelectorExpr 219:6
+                x: Ident 219:6 l
+                sel: Ident 219:8 off
+              y: CallExpr 219:15
+                fun: Ident 219:15 len
+                arg: SelectorExpr 219:19
+                  x: Ident 219:19 l
+                  sel: Ident 219:21 src
+            body: BlockStmt 219:26
+              stmt: IfStmt 220:4
+                init: -
+                cond: SelectorExpr 220:7
+                  x: Ident 220:7 l
+                  sel: Ident 220:9 insertSemi
+                body: BlockStmt 220:20
+                  stmt: AssignStmt 221:5 =
+                    lhs: SelectorExpr 221:5
+                      x: Ident 221:5 l
+                      sel: Ident 221:7 insertSemi
+                    rhs: Ident 221:20 false
+                  stmt: ReturnStmt 222:5
+                    result: CompositeLit 222:12
+                      type: Ident 222:12 Token
+                      elt: KeyValueExpr 222:18
+                        key: Ident 222:18 kind
+                        value: Ident 222:24 tokSemicolon
+                      elt: KeyValueExpr 222:38
+                        key: Ident 222:38 lit
+                        value: BasicLit 222:43 STRING "\n"
+                      elt: KeyValueExpr 222:49
+                        key: Ident 222:49 line
+                        value: Ident 222:55 line
+                      elt: KeyValueExpr 222:61
+                        key: Ident 222:61 col
+                        value: Ident 222:66 col
+                else: -
+              stmt: IfStmt 224:4
+                init: -
+                cond: BinaryExpr 224:7 &&
+                  x: BinaryExpr 224:7 ==
+                    x: SelectorExpr 224:7
+                      x: Ident 224:7 l
+                      sel: Ident 224:9 lineStart
+                    y: CallExpr 224:22
+                      fun: Ident 224:22 len
+                      arg: SelectorExpr 224:26
+                        x: Ident 224:26 l
+                        sel: Ident 224:28 src
+                  y: BinaryExpr 224:36 >
+                    x: SelectorExpr 224:36
+                      x: Ident 224:36 l
+                      sel: Ident 224:38 line
+                    y: BasicLit 224:45 INT 1
+                body: BlockStmt 224:47
+                  stmt: AssignStmt 226:5 =
+                    lhs: Ident 226:5 line
+                    rhs: BinaryExpr 226:12 -
+                      x: SelectorExpr 226:12
+                        x: Ident 226:12 l
+                        sel: Ident 226:14 line
+                      y: BasicLit 226:21 INT 1
+                  stmt: AssignStmt 227:5 =
+                    lhs: Ident 227:5 col
+                    rhs: BinaryExpr 227:11 +
+                      x: BinaryExpr 227:11 -
+                        x: CallExpr 227:11
+                          fun: Ident 227:11 len
+                          arg: SelectorExpr 227:15
+                            x: Ident 227:15 l
+                            sel: Ident 227:17 src
+                        y: SelectorExpr 227:24
+                          x: Ident 227:24 l
+                          sel: Ident 227:26 prevLineStart
+                      y: BasicLit 227:42 INT 1
+                else: -
+              stmt: ReturnStmt 229:4
+                result: CompositeLit 229:11
+                  type: Ident 229:11 Token
+                  elt: KeyValueExpr 229:17
+                    key: Ident 229:17 kind
+                    value: Ident 229:23 tokEOF
+                  elt: KeyValueExpr 229:31
+                    key: Ident 229:31 lit
+                    value: BasicLit 229:36 STRING ""
+                  elt: KeyValueExpr 229:40
+                    key: Ident 229:40 line
+                    value: Ident 229:46 line
+                  elt: KeyValueExpr 229:52
+                    key: Ident 229:52 col
+                    value: Ident 229:57 col
+            else: -
+          stmt: AssignStmt 231:3 :=
+            lhs: Ident 231:3 c
+            rhs: IndexExpr 231:8
+              x: SelectorExpr 231:8
+                x: Ident 231:8 l
+                sel: Ident 231:10 src
+              index: SelectorExpr 231:14
+                x: Ident 231:14 l
+                sel: Ident 231:16 off
+          stmt: IfStmt 232:3
+            init: -
+            cond: BinaryExpr 232:6 ==
+              x: Ident 232:6 c
+              y: BasicLit 232:11 CHAR '\n'
+            body: BlockStmt 232:16
+              stmt: AssignStmt 234:4 =
+                lhs: SelectorExpr 234:4
+                  x: Ident 234:4 l
+                  sel: Ident 234:6 insertSemi
+                rhs: Ident 234:19 false
+              stmt: ExprStmt 235:4
+                x: CallExpr 235:4
+                  fun: Ident 235:4 newline
+                  arg: Ident 235:12 l
+              stmt: ReturnStmt 236:4
+                result: CompositeLit 236:11
+                  type: Ident 236:11 Token
+                  elt: KeyValueExpr 236:17
+                    key: Ident 236:17 kind
+                    value: Ident 236:23 tokSemicolon
+                  elt: KeyValueExpr 236:37
+                    key: Ident 236:37 lit
+                    value: BasicLit 236:42 STRING "\n"
+                  elt: KeyValueExpr 236:48
+                    key: Ident 236:48 line
+                    value: Ident 236:54 line
+                  elt: KeyValueExpr 236:60
+                    key: Ident 236:60 col
+                    value: Ident 236:65 col
+            else: -
+          stmt: IfStmt 238:3
+            init: -
+            cond: BinaryExpr 238:6 &&
+              x: BinaryExpr 238:6 ==
+                x: Ident 238:6 c
+                y: BasicLit 238:11 CHAR '/'
+              y: BinaryExpr 238:18 ==
+                x: CallExpr 238:18
+                  fun: Ident 238:18 peek
+                  arg: Ident 238:23 l
+                  arg: BasicLit 238:26 INT 1
+                y: BasicLit 238:32 CHAR '/'
+            body: BlockStmt 238:36
+              stmt: ForStmt 242:4
+                init: -
+                cond: BinaryExpr 242:8 &&
+                  x: BinaryExpr 242:8 <
+                    x: SelectorExpr 242:8
+                      x: Ident 242:8 l
+                      sel: Ident 242:10 off
+                    y: CallExpr 242:16
+                      fun: Ident 242:16 len
+                      arg: SelectorExpr 242:20
+                        x: Ident 242:20 l
+                        sel: Ident 242:22 src
+                  y: BinaryExpr 242:30 !=
+                    x: IndexExpr 242:30
+                      x: SelectorExpr 242:30
+                        x: Ident 242:30 l
+                        sel: Ident 242:32 src
+                      index: SelectorExpr 242:36
+                        x: Ident 242:36 l
+                        sel: Ident 242:38 off
+                    y: BasicLit 242:46 CHAR '\n'
+                post: -
+                body: BlockStmt 242:51
+                  stmt: IncDecStmt 243:5 ++
+                    x: SelectorExpr 243:5
+                      x: Ident 243:5 l
+                      sel: Ident 243:7 off
+            else: IfStmt 245:10
+              init: -
+              cond: BinaryExpr 245:13 &&
+                x: BinaryExpr 245:13 ==
+                  x: Ident 245:13 c
+                  y: BasicLit 245:18 CHAR '/'
+                y: BinaryExpr 245:25 ==
+                  x: CallExpr 245:25
+                    fun: Ident 245:25 peek
+                    arg: Ident 245:30 l
+                    arg: BasicLit 245:33 INT 1
+                  y: BasicLit 245:39 CHAR '*'
+              body: BlockStmt 245:43
+                stmt: ReturnStmt 246:4
+                  result: CallExpr 246:11
+                    fun: Ident 246:11 fail
+                    arg: Ident 246:16 l
+                    arg: Ident 246:19 line
+                    arg: Ident 246:25 col
+                    arg: BasicLit 246:30 STRING "block comments are not in Goo-0"
+              else: BlockStmt 247:10
+                stmt: ReturnStmt 248:4
+                  result: CallExpr 248:11
+                    fun: Ident 248:11 scanToken
+                    arg: Ident 248:21 l
+                    arg: Ident 248:24 line
+                    arg: Ident 248:30 col
+  decl: FuncDecl 253:1
+    name: Ident 253:6 scanToken
+    params: FieldList
+      field: Field 253:16
+        name: Ident 253:16 l
+        type: StarExpr 253:18
+          x: Ident 253:19 Lexer
+      field: Field 253:26
+        name: Ident 253:26 line
+        type: Ident 253:31 int
+      field: Field 253:36
+        name: Ident 253:36 col
+        type: Ident 253:40 int
+    results: FieldList
+      field: Field 253:45
+        type: Ident 253:45 Token
+    body: BlockStmt 253:51
+      stmt: AssignStmt 254:2 :=
+        lhs: Ident 254:2 c
+        rhs: IndexExpr 254:7
+          x: SelectorExpr 254:7
+            x: Ident 254:7 l
+            sel: Ident 254:9 src
+          index: SelectorExpr 254:13
+            x: Ident 254:13 l
+            sel: Ident 254:15 off
+      stmt: AssignStmt 255:2 =
+        lhs: SelectorExpr 255:2
+          x: Ident 255:2 l
+          sel: Ident 255:4 insertSemi
+        rhs: Ident 255:17 false
+      stmt: IfStmt 256:2
+        init: -
+        cond: CallExpr 256:5
+          fun: Ident 256:5 isLetter
+          arg: Ident 256:14 c
+        body: BlockStmt 256:17
+          stmt: ReturnStmt 257:3
+            result: CallExpr 257:10
+              fun: Ident 257:10 scanWord
+              arg: Ident 257:19 l
+              arg: Ident 257:22 line
+              arg: Ident 257:28 col
+        else: -
+      stmt: IfStmt 259:2
+        init: -
+        cond: CallExpr 259:5
+          fun: Ident 259:5 isDigit
+          arg: Ident 259:13 c
+        body: BlockStmt 259:16
+          stmt: ReturnStmt 260:3
+            result: CallExpr 260:10
+              fun: Ident 260:10 scanNumber
+              arg: Ident 260:21 l
+              arg: Ident 260:24 line
+              arg: Ident 260:30 col
+        else: -
+      stmt: SwitchStmt 262:2
+        init: -
+        tag: Ident 262:9 c
+        body: BlockStmt 262:11
+          clause: CaseClause 263:2 case
+            value: BasicLit 263:7 CHAR '\''
+            stmt: ReturnStmt 264:3
+              result: CallExpr 264:10
+                fun: Ident 264:10 scanChar
+                arg: Ident 264:19 l
+                arg: Ident 264:22 line
+                arg: Ident 264:28 col
+          clause: CaseClause 265:2 case
+            value: BasicLit 265:7 CHAR '"'
+            stmt: ReturnStmt 266:3
+              result: CallExpr 266:10
+                fun: Ident 266:10 scanString
+                arg: Ident 266:21 l
+                arg: Ident 266:24 line
+                arg: Ident 266:30 col
+          clause: CaseClause 267:2 case
+            value: BasicLit 267:7 CHAR '`'
+            stmt: ReturnStmt 268:3
+              result: CallExpr 268:10
+                fun: Ident 268:10 fail
+                arg: Ident 268:15 l
+                arg: Ident 268:18 line
+                arg: Ident 268:24 col
+                arg: BasicLit 268:29 STRING "raw strings are not in Goo-0"
+      stmt: ReturnStmt 270:2
+        result: CallExpr 270:9
+          fun: Ident 270:9 scanOperator
+          arg: Ident 270:22 l
+          arg: Ident 270:25 line
+          arg: Ident 270:31 col
+  decl: FuncDecl 273:1
+    name: Ident 273:6 scanWord
+    params: FieldList
+      field: Field 273:15
+        name: Ident 273:15 l
+        type: StarExpr 273:17
+          x: Ident 273:18 Lexer
+      field: Field 273:25
+        name: Ident 273:25 line
+        type: Ident 273:30 int
+      field: Field 273:35
+        name: Ident 273:35 col
+        type: Ident 273:39 int
+    results: FieldList
+      field: Field 273:44
+        type: Ident 273:44 Token
+    body: BlockStmt 273:50
+      stmt: AssignStmt 274:2 :=
+        lhs: Ident 274:2 start
+        rhs: SelectorExpr 274:11
+          x: Ident 274:11 l
+          sel: Ident 274:13 off
+      stmt: ForStmt 275:2
+        init: -
+        cond: BinaryExpr 275:6 &&
+          x: BinaryExpr 275:6 <
+            x: SelectorExpr 275:6
+              x: Ident 275:6 l
+              sel: Ident 275:8 off
+            y: CallExpr 275:14
+              fun: Ident 275:14 len
+              arg: SelectorExpr 275:18
+                x: Ident 275:18 l
+                sel: Ident 275:20 src
+          y: ParenExpr 275:28
+            x: BinaryExpr 275:29 ||
+              x: CallExpr 275:29
+                fun: Ident 275:29 isLetter
+                arg: IndexExpr 275:38
+                  x: SelectorExpr 275:38
+                    x: Ident 275:38 l
+                    sel: Ident 275:40 src
+                  index: SelectorExpr 275:44
+                    x: Ident 275:44 l
+                    sel: Ident 275:46 off
+              y: CallExpr 275:55
+                fun: Ident 275:55 isDigit
+                arg: IndexExpr 275:63
+                  x: SelectorExpr 275:63
+                    x: Ident 275:63 l
+                    sel: Ident 275:65 src
+                  index: SelectorExpr 275:69
+                    x: Ident 275:69 l
+                    sel: Ident 275:71 off
+        post: -
+        body: BlockStmt 275:78
+          stmt: IncDecStmt 276:3 ++
+            x: SelectorExpr 276:3
+              x: Ident 276:3 l
+              sel: Ident 276:5 off
+      stmt: AssignStmt 278:2 :=
+        lhs: Ident 278:2 word
+        rhs: CallExpr 278:10
+          fun: Ident 278:10 string
+          arg: SliceExpr 278:17
+            x: SelectorExpr 278:17
+              x: Ident 278:17 l
+              sel: Ident 278:19 src
+            low: Ident 278:23 start
+            high: SelectorExpr 278:29
+              x: Ident 278:29 l
+              sel: Ident 278:31 off
+      stmt: IfStmt 279:2
+        init: -
+        cond: CallExpr 279:5
+          fun: Ident 279:5 isOtherGoKeyword
+          arg: Ident 279:22 word
+        body: BlockStmt 279:28
+          stmt: ReturnStmt 280:3
+            result: CallExpr 280:10
+              fun: Ident 280:10 fail
+              arg: Ident 280:15 l
+              arg: Ident 280:18 line
+              arg: Ident 280:24 col
+              arg: BinaryExpr 280:29 +
+                x: BinaryExpr 280:29 +
+                  x: BasicLit 280:29 STRING "keyword "
+                  y: Ident 280:40 word
+                y: BasicLit 280:45 STRING " is not in Goo-0"
+        else: -
+      stmt: AssignStmt 282:2 :=
+        lhs: Ident 282:2 kind
+        rhs: CallExpr 282:10
+          fun: Ident 282:10 keyword
+          arg: Ident 282:18 word
+      stmt: IfStmt 283:2
+        init: -
+        cond: BinaryExpr 283:5 ||
+          x: BinaryExpr 283:5 ||
+            x: BinaryExpr 283:5 ||
+              x: BinaryExpr 283:5 ==
+                x: Ident 283:5 kind
+                y: Ident 283:13 tokIdent
+              y: BinaryExpr 283:25 ==
+                x: Ident 283:25 kind
+                y: Ident 283:33 tokBreak
+            y: BinaryExpr 283:45 ==
+              x: Ident 283:45 kind
+              y: Ident 283:53 tokContinue
+          y: BinaryExpr 283:68 ==
+            x: Ident 283:68 kind
+            y: Ident 283:76 tokReturn
+        body: BlockStmt 283:86
+          stmt: AssignStmt 284:3 =
+            lhs: SelectorExpr 284:3
+              x: Ident 284:3 l
+              sel: Ident 284:5 insertSemi
+            rhs: Ident 284:18 true
+        else: -
+      stmt: ReturnStmt 286:2
+        result: CompositeLit 286:9
+          type: Ident 286:9 Token
+          elt: KeyValueExpr 286:15
+            key: Ident 286:15 kind
+            value: Ident 286:21 kind
+          elt: KeyValueExpr 286:27
+            key: Ident 286:27 lit
+            value: Ident 286:32 word
+          elt: KeyValueExpr 286:38
+            key: Ident 286:38 line
+            value: Ident 286:44 line
+          elt: KeyValueExpr 286:50
+            key: Ident 286:50 col
+            value: Ident 286:55 col
+  decl: FuncDecl 289:1
+    name: Ident 289:6 scanNumber
+    params: FieldList
+      field: Field 289:17
+        name: Ident 289:17 l
+        type: StarExpr 289:19
+          x: Ident 289:20 Lexer
+      field: Field 289:27
+        name: Ident 289:27 line
+        type: Ident 289:32 int
+      field: Field 289:37
+        name: Ident 289:37 col
+        type: Ident 289:41 int
+    results: FieldList
+      field: Field 289:46
+        type: Ident 289:46 Token
+    body: BlockStmt 289:52
+      stmt: AssignStmt 290:2 :=
+        lhs: Ident 290:2 start
+        rhs: SelectorExpr 290:11
+          x: Ident 290:11 l
+          sel: Ident 290:13 off
+      stmt: ForStmt 291:2
+        init: -
+        cond: BinaryExpr 291:6 &&
+          x: BinaryExpr 291:6 <
+            x: SelectorExpr 291:6
+              x: Ident 291:6 l
+              sel: Ident 291:8 off
+            y: CallExpr 291:14
+              fun: Ident 291:14 len
+              arg: SelectorExpr 291:18
+                x: Ident 291:18 l
+                sel: Ident 291:20 src
+          y: CallExpr 291:28
+            fun: Ident 291:28 isDigit
+            arg: IndexExpr 291:36
+              x: SelectorExpr 291:36
+                x: Ident 291:36 l
+                sel: Ident 291:38 src
+              index: SelectorExpr 291:42
+                x: Ident 291:42 l
+                sel: Ident 291:44 off
+        post: -
+        body: BlockStmt 291:50
+          stmt: IncDecStmt 292:3 ++
+            x: SelectorExpr 292:3
+              x: Ident 292:3 l
+              sel: Ident 292:5 off
+      stmt: IfStmt 294:2
+        init: -
+        cond: BinaryExpr 294:5 &&
+          x: BinaryExpr 294:5 >
+            x: BinaryExpr 294:5 -
+              x: SelectorExpr 294:5
+                x: Ident 294:5 l
+                sel: Ident 294:7 off
+              y: Ident 294:11 start
+            y: BasicLit 294:19 INT 1
+          y: BinaryExpr 294:24 ==
+            x: IndexExpr 294:24
+              x: SelectorExpr 294:24
+                x: Ident 294:24 l
+                sel: Ident 294:26 src
+              index: Ident 294:30 start
+            y: BasicLit 294:40 CHAR '0'
+        body: BlockStmt 294:44
+          stmt: ReturnStmt 295:3
+            result: CallExpr 295:10
+              fun: Ident 295:10 fail
+              arg: Ident 295:15 l
+              arg: Ident 295:18 line
+              arg: Ident 295:24 col
+              arg: BasicLit 295:29 STRING "octal literals are not in Goo-0"
+        else: -
+      stmt: IfStmt 297:2
+        init: -
+        cond: BinaryExpr 297:5 <
+          x: SelectorExpr 297:5
+            x: Ident 297:5 l
+            sel: Ident 297:7 off
+          y: CallExpr 297:13
+            fun: Ident 297:13 len
+            arg: SelectorExpr 297:17
+              x: Ident 297:17 l
+              sel: Ident 297:19 src
+        body: BlockStmt 297:24
+          stmt: AssignStmt 298:3 :=
+            lhs: Ident 298:3 c
+            rhs: IndexExpr 298:8
+              x: SelectorExpr 298:8
+                x: Ident 298:8 l
+                sel: Ident 298:10 src
+              index: SelectorExpr 298:14
+                x: Ident 298:14 l
+                sel: Ident 298:16 off
+          stmt: IfStmt 299:3
+            init: -
+            cond: BinaryExpr 299:6 ||
+              x: CallExpr 299:6
+                fun: Ident 299:6 isLetter
+                arg: Ident 299:15 c
+              y: BinaryExpr 299:21 ==
+                x: Ident 299:21 c
+                y: BasicLit 299:26 CHAR '.'
+            body: BlockStmt 299:30
+              stmt: ReturnStmt 300:4
+                result: CallExpr 300:11
+                  fun: Ident 300:11 fail
+                  arg: Ident 300:16 l
+                  arg: Ident 300:19 line
+                  arg: Ident 300:25 col
+                  arg: BasicLit 300:30 STRING "only decimal integer literals are in Goo-0"
+            else: -
+        else: -
+      stmt: AssignStmt 303:2 =
+        lhs: SelectorExpr 303:2
+          x: Ident 303:2 l
+          sel: Ident 303:4 insertSemi
+        rhs: Ident 303:17 true
+      stmt: ReturnStmt 304:2
+        result: CompositeLit 304:9
+          type: Ident 304:9 Token
+          elt: KeyValueExpr 304:15
+            key: Ident 304:15 kind
+            value: Ident 304:21 tokInt
+          elt: KeyValueExpr 304:29
+            key: Ident 304:29 lit
+            value: CallExpr 304:34
+              fun: Ident 304:34 string
+              arg: SliceExpr 304:41
+                x: SelectorExpr 304:41
+                  x: Ident 304:41 l
+                  sel: Ident 304:43 src
+                low: Ident 304:47 start
+                high: SelectorExpr 304:53
+                  x: Ident 304:53 l
+                  sel: Ident 304:55 off
+          elt: KeyValueExpr 304:62
+            key: Ident 304:62 line
+            value: Ident 304:68 line
+          elt: KeyValueExpr 304:74
+            key: Ident 304:74 col
+            value: Ident 304:79 col
+  decl: FuncDecl 309:1
+    name: Ident 309:6 escapeOK
+    params: FieldList
+      field: Field 309:15
+        name: Ident 309:15 c
+        type: Ident 309:17 byte
+      field: Field 309:23
+        name: Ident 309:23 quote
+        type: Ident 309:29 byte
+    results: FieldList
+      field: Field 309:35
+        type: Ident 309:35 bool
+    body: BlockStmt 309:40
+      stmt: ReturnStmt 310:2
+        result: BinaryExpr 310:9 ||
+          x: BinaryExpr 310:9 ||
+            x: BinaryExpr 310:9 ||
+              x: BinaryExpr 310:9 ==
+                x: Ident 310:9 c
+                y: BasicLit 310:14 CHAR 'n'
+              y: BinaryExpr 310:21 ==
+                x: Ident 310:21 c
+                y: BasicLit 310:26 CHAR 't'
+            y: BinaryExpr 310:33 ==
+              x: Ident 310:33 c
+              y: BasicLit 310:38 CHAR '\\'
+          y: BinaryExpr 310:46 ==
+            x: Ident 310:46 c
+            y: Ident 310:51 quote
+  decl: FuncDecl 313:1
+    name: Ident 313:6 scanChar
+    params: FieldList
+      field: Field 313:15
+        name: Ident 313:15 l
+        type: StarExpr 313:17
+          x: Ident 313:18 Lexer
+      field: Field 313:25
+        name: Ident 313:25 line
+        type: Ident 313:30 int
+      field: Field 313:35
+        name: Ident 313:35 col
+        type: Ident 313:39 int
+    results: FieldList
+      field: Field 313:44
+        type: Ident 313:44 Token
+    body: BlockStmt 313:50
+      stmt: AssignStmt 314:2 :=
+        lhs: Ident 314:2 start
+        rhs: SelectorExpr 314:11
+          x: Ident 314:11 l
+          sel: Ident 314:13 off
+      stmt: IncDecStmt 315:2 ++
+        x: SelectorExpr 315:2
+          x: Ident 315:2 l
+          sel: Ident 315:4 off
+      stmt: AssignStmt 316:2 :=
+        lhs: Ident 316:2 c
+        rhs: CallExpr 316:7
+          fun: Ident 316:7 peek
+          arg: Ident 316:12 l
+          arg: BasicLit 316:15 INT 0
+      stmt: IfStmt 317:2
+        init: -
+        cond: BinaryExpr 317:5 ||
+          x: BinaryExpr 317:5 >=
+            x: SelectorExpr 317:5
+              x: Ident 317:5 l
+              sel: Ident 317:7 off
+            y: CallExpr 317:14
+              fun: Ident 317:14 len
+              arg: SelectorExpr 317:18
+                x: Ident 317:18 l
+                sel: Ident 317:20 src
+          y: BinaryExpr 317:28 ==
+            x: Ident 317:28 c
+            y: BasicLit 317:33 CHAR '\n'
+        body: BlockStmt 317:38
+          stmt: ReturnStmt 318:3
+            result: CallExpr 318:10
+              fun: Ident 318:10 fail
+              arg: Ident 318:15 l
+              arg: Ident 318:18 line
+              arg: Ident 318:24 col
+              arg: BasicLit 318:29 STRING "rune literal not terminated"
+        else: -
+      stmt: IfStmt 320:2
+        init: -
+        cond: BinaryExpr 320:5 ==
+          x: Ident 320:5 c
+          y: BasicLit 320:10 CHAR '\''
+        body: BlockStmt 320:15
+          stmt: ReturnStmt 321:3
+            result: CallExpr 321:10
+              fun: Ident 321:10 fail
+              arg: Ident 321:15 l
+              arg: Ident 321:18 line
+              arg: Ident 321:24 col
+              arg: BasicLit 321:29 STRING "empty rune literal or unescaped ' in rune literal"
+        else: -
+      stmt: IfStmt 323:2
+        init: -
+        cond: BinaryExpr 323:5 ==
+          x: Ident 323:5 c
+          y: BasicLit 323:10 CHAR '\\'
+        body: BlockStmt 323:15
+          stmt: IfStmt 324:3
+            init: -
+            cond: UnaryExpr 324:6 !
+              x: CallExpr 324:7
+                fun: Ident 324:7 escapeOK
+                arg: CallExpr 324:16
+                  fun: Ident 324:16 peek
+                  arg: Ident 324:21 l
+                  arg: BasicLit 324:24 INT 1
+                arg: BasicLit 324:28 CHAR '\''
+            body: BlockStmt 324:34
+              stmt: ReturnStmt 325:4
+                result: CallExpr 325:11
+                  fun: Ident 325:11 fail
+                  arg: Ident 325:16 l
+                  arg: Ident 325:19 line
+                  arg: Ident 325:25 col
+                  arg: BasicLit 325:30 STRING "escape sequence not in Goo-0"
+            else: -
+          stmt: AssignStmt 327:3 +=
+            lhs: SelectorExpr 327:3
+              x: Ident 327:3 l
+              sel: Ident 327:5 off
+            rhs: BasicLit 327:12 INT 2
+        else: IfStmt 328:9
+          init: -
+          cond: BinaryExpr 328:12 >=
+            x: Ident 328:12 c
+            y: BasicLit 328:17 INT 128
+          body: BlockStmt 328:21
+            stmt: ReturnStmt 329:3
+              result: CallExpr 329:10
+                fun: Ident 329:10 fail
+                arg: Ident 329:15 l
+                arg: Ident 329:18 line
+                arg: Ident 329:24 col
+                arg: BasicLit 329:29 STRING "a character literal in Goo-0 is one ASCII byte"
+          else: BlockStmt 330:9
+            stmt: IncDecStmt 331:3 ++
+              x: SelectorExpr 331:3
+                x: Ident 331:3 l
+                sel: Ident 331:5 off
+      stmt: IfStmt 333:2
+        init: -
+        cond: BinaryExpr 333:5 ||
+          x: BinaryExpr 333:5 !=
+            x: CallExpr 333:5
+              fun: Ident 333:5 peek
+              arg: Ident 333:10 l
+              arg: BasicLit 333:13 INT 0
+            y: BasicLit 333:19 CHAR '\''
+          y: BinaryExpr 333:27 >=
+            x: SelectorExpr 333:27
+              x: Ident 333:27 l
+              sel: Ident 333:29 off
+            y: CallExpr 333:36
+              fun: Ident 333:36 len
+              arg: SelectorExpr 333:40
+                x: Ident 333:40 l
+                sel: Ident 333:42 src
+        body: BlockStmt 333:47
+          stmt: ReturnStmt 334:3
+            result: CallExpr 334:10
+              fun: Ident 334:10 fail
+              arg: Ident 334:15 l
+              arg: Ident 334:18 line
+              arg: Ident 334:24 col
+              arg: BasicLit 334:29 STRING "rune literal not terminated"
+        else: -
+      stmt: IncDecStmt 336:2 ++
+        x: SelectorExpr 336:2
+          x: Ident 336:2 l
+          sel: Ident 336:4 off
+      stmt: AssignStmt 337:2 =
+        lhs: SelectorExpr 337:2
+          x: Ident 337:2 l
+          sel: Ident 337:4 insertSemi
+        rhs: Ident 337:17 true
+      stmt: ReturnStmt 338:2
+        result: CompositeLit 338:9
+          type: Ident 338:9 Token
+          elt: KeyValueExpr 338:15
+            key: Ident 338:15 kind
+            value: Ident 338:21 tokChar
+          elt: KeyValueExpr 338:30
+            key: Ident 338:30 lit
+            value: CallExpr 338:35
+              fun: Ident 338:35 string
+              arg: SliceExpr 338:42
+                x: SelectorExpr 338:42
+                  x: Ident 338:42 l
+                  sel: Ident 338:44 src
+                low: Ident 338:48 start
+                high: SelectorExpr 338:54
+                  x: Ident 338:54 l
+                  sel: Ident 338:56 off
+          elt: KeyValueExpr 338:63
+            key: Ident 338:63 line
+            value: Ident 338:69 line
+          elt: KeyValueExpr 338:75
+            key: Ident 338:75 col
+            value: Ident 338:80 col
+  decl: FuncDecl 341:1
+    name: Ident 341:6 scanString
+    params: FieldList
+      field: Field 341:17
+        name: Ident 341:17 l
+        type: StarExpr 341:19
+          x: Ident 341:20 Lexer
+      field: Field 341:27
+        name: Ident 341:27 line
+        type: Ident 341:32 int
+      field: Field 341:37
+        name: Ident 341:37 col
+        type: Ident 341:41 int
+    results: FieldList
+      field: Field 341:46
+        type: Ident 341:46 Token
+    body: BlockStmt 341:52
+      stmt: AssignStmt 342:2 :=
+        lhs: Ident 342:2 start
+        rhs: SelectorExpr 342:11
+          x: Ident 342:11 l
+          sel: Ident 342:13 off
+      stmt: IncDecStmt 343:2 ++
+        x: SelectorExpr 343:2
+          x: Ident 343:2 l
+          sel: Ident 343:4 off
+      stmt: ForStmt 344:2
+        init: -
+        cond: -
+        post: -
+        body: BlockStmt 344:6
+          stmt: IfStmt 345:3
+            init: -
+            cond: BinaryExpr 345:6 ||
+              x: BinaryExpr 345:6 >=
+                x: SelectorExpr 345:6
+                  x: Ident 345:6 l
+                  sel: Ident 345:8 off
+                y: CallExpr 345:15
+                  fun: Ident 345:15 len
+                  arg: SelectorExpr 345:19
+                    x: Ident 345:19 l
+                    sel: Ident 345:21 src
+              y: BinaryExpr 345:29 ==
+                x: IndexExpr 345:29
+                  x: SelectorExpr 345:29
+                    x: Ident 345:29 l
+                    sel: Ident 345:31 src
+                  index: SelectorExpr 345:35
+                    x: Ident 345:35 l
+                    sel: Ident 345:37 off
+                y: BasicLit 345:45 CHAR '\n'
+            body: BlockStmt 345:50
+              stmt: ReturnStmt 346:4
+                result: CallExpr 346:11
+                  fun: Ident 346:11 fail
+                  arg: Ident 346:16 l
+                  arg: Ident 346:19 line
+                  arg: Ident 346:25 col
+                  arg: BasicLit 346:30 STRING "string literal not terminated"
+            else: -
+          stmt: AssignStmt 348:3 :=
+            lhs: Ident 348:3 c
+            rhs: IndexExpr 348:8
+              x: SelectorExpr 348:8
+                x: Ident 348:8 l
+                sel: Ident 348:10 src
+              index: SelectorExpr 348:14
+                x: Ident 348:14 l
+                sel: Ident 348:16 off
+          stmt: IfStmt 349:3
+            init: -
+            cond: BinaryExpr 349:6 ==
+              x: Ident 349:6 c
+              y: BasicLit 349:11 CHAR '"'
+            body: BlockStmt 349:15
+              stmt: BranchStmt 350:4 break
+            else: -
+          stmt: IfStmt 352:3
+            init: -
+            cond: BinaryExpr 352:6 ==
+              x: Ident 352:6 c
+              y: BasicLit 352:11 CHAR '\\'
+            body: BlockStmt 352:16
+              stmt: IfStmt 353:4
+                init: -
+                cond: UnaryExpr 353:7 !
+                  x: CallExpr 353:8
+                    fun: Ident 353:8 escapeOK
+                    arg: CallExpr 353:17
+                      fun: Ident 353:17 peek
+                      arg: Ident 353:22 l
+                      arg: BasicLit 353:25 INT 1
+                    arg: BasicLit 353:29 CHAR '"'
+                body: BlockStmt 353:34
+                  stmt: ReturnStmt 354:5
+                    result: CallExpr 354:12
+                      fun: Ident 354:12 fail
+                      arg: Ident 354:17 l
+                      arg: Ident 354:20 line
+                      arg: Ident 354:26 col
+                      arg: BasicLit 354:31 STRING "escape sequence not in Goo-0"
+                else: -
+              stmt: AssignStmt 356:4 +=
+                lhs: SelectorExpr 356:4
+                  x: Ident 356:4 l
+                  sel: Ident 356:6 off
+                rhs: BasicLit 356:13 INT 2
+            else: BlockStmt 357:10
+              stmt: IncDecStmt 358:4 ++
+                x: SelectorExpr 358:4
+                  x: Ident 358:4 l
+                  sel: Ident 358:6 off
+      stmt: IncDecStmt 361:2 ++
+        x: SelectorExpr 361:2
+          x: Ident 361:2 l
+          sel: Ident 361:4 off
+      stmt: AssignStmt 362:2 =
+        lhs: SelectorExpr 362:2
+          x: Ident 362:2 l
+          sel: Ident 362:4 insertSemi
+        rhs: Ident 362:17 true
+      stmt: ReturnStmt 363:2
+        result: CompositeLit 363:9
+          type: Ident 363:9 Token
+          elt: KeyValueExpr 363:15
+            key: Ident 363:15 kind
+            value: Ident 363:21 tokString
+          elt: KeyValueExpr 363:32
+            key: Ident 363:32 lit
+            value: CallExpr 363:37
+              fun: Ident 363:37 string
+              arg: SliceExpr 363:44
+                x: SelectorExpr 363:44
+                  x: Ident 363:44 l
+                  sel: Ident 363:46 src
+                low: Ident 363:50 start
+                high: SelectorExpr 363:56
+                  x: Ident 363:56 l
+                  sel: Ident 363:58 off
+          elt: KeyValueExpr 363:65
+            key: Ident 363:65 line
+            value: Ident 363:71 line
+          elt: KeyValueExpr 363:77
+            key: Ident 363:77 col
+            value: Ident 363:82 col
+  decl: FuncDecl 367:1
+    name: Ident 367:6 op
+    params: FieldList
+      field: Field 367:9
+        name: Ident 367:9 l
+        type: StarExpr 367:11
+          x: Ident 367:12 Lexer
+      field: Field 367:19
+        name: Ident 367:19 n
+        type: Ident 367:21 int
+      field: Field 367:26
+        name: Ident 367:26 kind
+        type: Ident 367:31 int
+      field: Field 367:36
+        name: Ident 367:36 line
+        type: Ident 367:41 int
+      field: Field 367:46
+        name: Ident 367:46 col
+        type: Ident 367:50 int
+    results: FieldList
+      field: Field 367:55
+        type: Ident 367:55 Token
+    body: BlockStmt 367:61
+      stmt: AssignStmt 368:2 +=
+        lhs: SelectorExpr 368:2
+          x: Ident 368:2 l
+          sel: Ident 368:4 off
+        rhs: Ident 368:11 n
+      stmt: IfStmt 369:2
+        init: -
+        cond: BinaryExpr 369:5 ||
+          x: BinaryExpr 369:5 ||
+            x: BinaryExpr 369:5 ||
+              x: BinaryExpr 369:5 ||
+                x: BinaryExpr 369:5 ==
+                  x: Ident 369:5 kind
+                  y: Ident 369:13 tokInc
+                y: BinaryExpr 369:23 ==
+                  x: Ident 369:23 kind
+                  y: Ident 369:31 tokDec
+              y: BinaryExpr 369:41 ==
+                x: Ident 369:41 kind
+                y: Ident 369:49 tokRParen
+            y: BinaryExpr 369:62 ==
+              x: Ident 369:62 kind
+              y: Ident 369:70 tokRBrack
+          y: BinaryExpr 369:83 ==
+            x: Ident 369:83 kind
+            y: Ident 369:91 tokRBrace
+        body: BlockStmt 369:101
+          stmt: AssignStmt 370:3 =
+            lhs: SelectorExpr 370:3
+              x: Ident 370:3 l
+              sel: Ident 370:5 insertSemi
+            rhs: Ident 370:18 true
+        else: -
+      stmt: AssignStmt 372:2 :=
+        lhs: Ident 372:2 lit
+        rhs: BasicLit 372:9 STRING ""
+      stmt: IfStmt 373:2
+        init: -
+        cond: BinaryExpr 373:5 ==
+          x: Ident 373:5 kind
+          y: Ident 373:13 tokSemicolon
+        body: BlockStmt 373:26
+          stmt: AssignStmt 374:3 =
+            lhs: Ident 374:3 lit
+            rhs: BasicLit 374:9 STRING ";"
+        else: -
+      stmt: ReturnStmt 376:2
+        result: CompositeLit 376:9
+          type: Ident 376:9 Token
+          elt: KeyValueExpr 376:15
+            key: Ident 376:15 kind
+            value: Ident 376:21 kind
+          elt: KeyValueExpr 376:27
+            key: Ident 376:27 lit
+            value: Ident 376:32 lit
+          elt: KeyValueExpr 376:37
+            key: Ident 376:37 line
+            value: Ident 376:43 line
+          elt: KeyValueExpr 376:49
+            key: Ident 376:49 col
+            value: Ident 376:54 col
+  decl: FuncDecl 379:1
+    name: Ident 379:6 scanOperator
+    params: FieldList
+      field: Field 379:19
+        name: Ident 379:19 l
+        type: StarExpr 379:21
+          x: Ident 379:22 Lexer
+      field: Field 379:29
+        name: Ident 379:29 line
+        type: Ident 379:34 int
+      field: Field 379:39
+        name: Ident 379:39 col
+        type: Ident 379:43 int
+    results: FieldList
+      field: Field 379:48
+        type: Ident 379:48 Token
+    body: BlockStmt 379:54
+      stmt: AssignStmt 380:2 :=
+        lhs: Ident 380:2 c
+        rhs: IndexExpr 380:7
+          x: SelectorExpr 380:7
+            x: Ident 380:7 l
+            sel: Ident 380:9 src
+          index: SelectorExpr 380:13
+            x: Ident 380:13 l
+            sel: Ident 380:15 off
+      stmt: AssignStmt 381:2 :=
+        lhs: Ident 381:2 d
+        rhs: CallExpr 381:7
+          fun: Ident 381:7 peek
+          arg: Ident 381:12 l
+          arg: BasicLit 381:15 INT 1
+      stmt: SwitchStmt 382:2
+        init: -
+        tag: Ident 382:9 c
+        body: BlockStmt 382:11
+          clause: CaseClause 383:2 case
+            value: BasicLit 383:7 CHAR '+'
+            stmt: IfStmt 384:3
+              init: -
+              cond: BinaryExpr 384:6 ==
+                x: Ident 384:6 d
+                y: BasicLit 384:11 CHAR '+'
+              body: BlockStmt 384:15
+                stmt: ReturnStmt 385:4
+                  result: CallExpr 385:11
+                    fun: Ident 385:11 op
+                    arg: Ident 385:14 l
+                    arg: BasicLit 385:17 INT 2
+                    arg: Ident 385:20 tokInc
+                    arg: Ident 385:28 line
+                    arg: Ident 385:34 col
+              else: -
+            stmt: IfStmt 387:3
+              init: -
+              cond: BinaryExpr 387:6 ==
+                x: Ident 387:6 d
+                y: BasicLit 387:11 CHAR '='
+              body: BlockStmt 387:15
+                stmt: ReturnStmt 388:4
+                  result: CallExpr 388:11
+                    fun: Ident 388:11 op
+                    arg: Ident 388:14 l
+                    arg: BasicLit 388:17 INT 2
+                    arg: Ident 388:20 tokAddAssign
+                    arg: Ident 388:34 line
+                    arg: Ident 388:40 col
+              else: -
+            stmt: ReturnStmt 390:3
+              result: CallExpr 390:10
+                fun: Ident 390:10 op
+                arg: Ident 390:13 l
+                arg: BasicLit 390:16 INT 1
+                arg: Ident 390:19 tokAdd
+                arg: Ident 390:27 line
+                arg: Ident 390:33 col
+          clause: CaseClause 391:2 case
+            value: BasicLit 391:7 CHAR '-'
+            stmt: IfStmt 392:3
+              init: -
+              cond: BinaryExpr 392:6 ==
+                x: Ident 392:6 d
+                y: BasicLit 392:11 CHAR '-'
+              body: BlockStmt 392:15
+                stmt: ReturnStmt 393:4
+                  result: CallExpr 393:11
+                    fun: Ident 393:11 op
+                    arg: Ident 393:14 l
+                    arg: BasicLit 393:17 INT 2
+                    arg: Ident 393:20 tokDec
+                    arg: Ident 393:28 line
+                    arg: Ident 393:34 col
+              else: -
+            stmt: IfStmt 395:3
+              init: -
+              cond: BinaryExpr 395:6 ==
+                x: Ident 395:6 d
+                y: BasicLit 395:11 CHAR '='
+              body: BlockStmt 395:15
+                stmt: ReturnStmt 396:4
+                  result: CallExpr 396:11
+                    fun: Ident 396:11 op
+                    arg: Ident 396:14 l
+                    arg: BasicLit 396:17 INT 2
+                    arg: Ident 396:20 tokSubAssign
+                    arg: Ident 396:34 line
+                    arg: Ident 396:40 col
+              else: -
+            stmt: ReturnStmt 398:3
+              result: CallExpr 398:10
+                fun: Ident 398:10 op
+                arg: Ident 398:13 l
+                arg: BasicLit 398:16 INT 1
+                arg: Ident 398:19 tokSub
+                arg: Ident 398:27 line
+                arg: Ident 398:33 col
+          clause: CaseClause 399:2 case
+            value: BasicLit 399:7 CHAR '*'
+            value: BasicLit 399:12 CHAR '/'
+            value: BasicLit 399:17 CHAR '%'
+            value: BasicLit 399:22 CHAR '^'
+            stmt: IfStmt 400:3
+              init: -
+              cond: BinaryExpr 400:6 ==
+                x: Ident 400:6 d
+                y: BasicLit 400:11 CHAR '='
+              body: BlockStmt 400:15
+                stmt: ReturnStmt 401:4
+                  result: CallExpr 401:11
+                    fun: Ident 401:11 fail
+                    arg: Ident 401:16 l
+                    arg: Ident 401:19 line
+                    arg: Ident 401:25 col
+                    arg: BinaryExpr 401:30 +
+                      x: BinaryExpr 401:30 +
+                        x: BasicLit 401:30 STRING "operator "
+                        y: CallExpr 401:42
+                          fun: Ident 401:42 string
+                          arg: SliceExpr 401:49
+                            x: SelectorExpr 401:49
+                              x: Ident 401:49 l
+                              sel: Ident 401:51 src
+                            low: SelectorExpr 401:55
+                              x: Ident 401:55 l
+                              sel: Ident 401:57 off
+                            high: BinaryExpr 401:61 +
+                              x: SelectorExpr 401:61
+                                x: Ident 401:61 l
+                                sel: Ident 401:63 off
+                              y: BasicLit 401:67 INT 2
+                      y: BasicLit 401:71 STRING " is not in Goo-0"
+              else: -
+            stmt: ReturnStmt 403:3
+              result: CallExpr 403:10
+                fun: Ident 403:10 op
+                arg: Ident 403:13 l
+                arg: BasicLit 403:16 INT 1
+                arg: CallExpr 403:19
+                  fun: Ident 403:19 singleOp
+                  arg: Ident 403:28 c
+                arg: Ident 403:32 line
+                arg: Ident 403:38 col
+          clause: CaseClause 404:2 case
+            value: BasicLit 404:7 CHAR '&'
+            stmt: IfStmt 405:3
+              init: -
+              cond: BinaryExpr 405:6 ==
+                x: Ident 405:6 d
+                y: BasicLit 405:11 CHAR '&'
+              body: BlockStmt 405:15
+                stmt: ReturnStmt 406:4
+                  result: CallExpr 406:11
+                    fun: Ident 406:11 op
+                    arg: Ident 406:14 l
+                    arg: BasicLit 406:17 INT 2
+                    arg: Ident 406:20 tokLAnd
+                    arg: Ident 406:29 line
+                    arg: Ident 406:35 col
+              else: -
+            stmt: IfStmt 408:3
+              init: -
+              cond: BinaryExpr 408:6 ||
+                x: BinaryExpr 408:6 ==
+                  x: Ident 408:6 d
+                  y: BasicLit 408:11 CHAR '='
+                y: BinaryExpr 408:18 ==
+                  x: Ident 408:18 d
+                  y: BasicLit 408:23 CHAR '^'
+              body: BlockStmt 408:27
+                stmt: ReturnStmt 409:4
+                  result: CallExpr 409:11
+                    fun: Ident 409:11 fail
+                    arg: Ident 409:16 l
+                    arg: Ident 409:19 line
+                    arg: Ident 409:25 col
+                    arg: BinaryExpr 409:30 +
+                      x: BinaryExpr 409:30 +
+                        x: BasicLit 409:30 STRING "operator "
+                        y: CallExpr 409:42
+                          fun: Ident 409:42 string
+                          arg: SliceExpr 409:49
+                            x: SelectorExpr 409:49
+                              x: Ident 409:49 l
+                              sel: Ident 409:51 src
+                            low: SelectorExpr 409:55
+                              x: Ident 409:55 l
+                              sel: Ident 409:57 off
+                            high: BinaryExpr 409:61 +
+                              x: SelectorExpr 409:61
+                                x: Ident 409:61 l
+                                sel: Ident 409:63 off
+                              y: BasicLit 409:67 INT 2
+                      y: BasicLit 409:71 STRING " is not in Goo-0"
+              else: -
+            stmt: ReturnStmt 411:3
+              result: CallExpr 411:10
+                fun: Ident 411:10 op
+                arg: Ident 411:13 l
+                arg: BasicLit 411:16 INT 1
+                arg: Ident 411:19 tokAnd
+                arg: Ident 411:27 line
+                arg: Ident 411:33 col
+          clause: CaseClause 412:2 case
+            value: BasicLit 412:7 CHAR '|'
+            stmt: IfStmt 413:3
+              init: -
+              cond: BinaryExpr 413:6 ==
+                x: Ident 413:6 d
+                y: BasicLit 413:11 CHAR '|'
+              body: BlockStmt 413:15
+                stmt: ReturnStmt 414:4
+                  result: CallExpr 414:11
+                    fun: Ident 414:11 op
+                    arg: Ident 414:14 l
+                    arg: BasicLit 414:17 INT 2
+                    arg: Ident 414:20 tokLOr
+                    arg: Ident 414:28 line
+                    arg: Ident 414:34 col
+              else: -
+            stmt: IfStmt 416:3
+              init: -
+              cond: BinaryExpr 416:6 ==
+                x: Ident 416:6 d
+                y: BasicLit 416:11 CHAR '='
+              body: BlockStmt 416:15
+                stmt: ReturnStmt 417:4
+                  result: CallExpr 417:11
+                    fun: Ident 417:11 fail
+                    arg: Ident 417:16 l
+                    arg: Ident 417:19 line
+                    arg: Ident 417:25 col
+                    arg: BasicLit 417:30 STRING "operator |= is not in Goo-0"
+              else: -
+            stmt: ReturnStmt 419:3
+              result: CallExpr 419:10
+                fun: Ident 419:10 op
+                arg: Ident 419:13 l
+                arg: BasicLit 419:16 INT 1
+                arg: Ident 419:19 tokOr
+                arg: Ident 419:26 line
+                arg: Ident 419:32 col
+          clause: CaseClause 420:2 case
+            value: BasicLit 420:7 CHAR '<'
+            stmt: IfStmt 421:3
+              init: -
+              cond: BinaryExpr 421:6 ==
+                x: Ident 421:6 d
+                y: BasicLit 421:11 CHAR '<'
+              body: BlockStmt 421:15
+                stmt: IfStmt 422:4
+                  init: -
+                  cond: BinaryExpr 422:7 ==
+                    x: CallExpr 422:7
+                      fun: Ident 422:7 peek
+                      arg: Ident 422:12 l
+                      arg: BasicLit 422:15 INT 2
+                    y: BasicLit 422:21 CHAR '='
+                  body: BlockStmt 422:25
+                    stmt: ReturnStmt 423:5
+                      result: CallExpr 423:12
+                        fun: Ident 423:12 fail
+                        arg: Ident 423:17 l
+                        arg: Ident 423:20 line
+                        arg: Ident 423:26 col
+                        arg: BasicLit 423:31 STRING "operator <<= is not in Goo-0"
+                  else: -
+                stmt: ReturnStmt 425:4
+                  result: CallExpr 425:11
+                    fun: Ident 425:11 op
+                    arg: Ident 425:14 l
+                    arg: BasicLit 425:17 INT 2
+                    arg: Ident 425:20 tokShl
+                    arg: Ident 425:28 line
+                    arg: Ident 425:34 col
+              else: -
+            stmt: IfStmt 427:3
+              init: -
+              cond: BinaryExpr 427:6 ==
+                x: Ident 427:6 d
+                y: BasicLit 427:11 CHAR '='
+              body: BlockStmt 427:15
+                stmt: ReturnStmt 428:4
+                  result: CallExpr 428:11
+                    fun: Ident 428:11 op
+                    arg: Ident 428:14 l
+                    arg: BasicLit 428:17 INT 2
+                    arg: Ident 428:20 tokLeq
+                    arg: Ident 428:28 line
+                    arg: Ident 428:34 col
+              else: -
+            stmt: IfStmt 430:3
+              init: -
+              cond: BinaryExpr 430:6 ==
+                x: Ident 430:6 d
+                y: BasicLit 430:11 CHAR '-'
+              body: BlockStmt 430:15
+                stmt: ReturnStmt 431:4
+                  result: CallExpr 431:11
+                    fun: Ident 431:11 fail
+                    arg: Ident 431:16 l
+                    arg: Ident 431:19 line
+                    arg: Ident 431:25 col
+                    arg: BasicLit 431:30 STRING "operator <- is not in Goo-0"
+              else: -
+            stmt: ReturnStmt 433:3
+              result: CallExpr 433:10
+                fun: Ident 433:10 op
+                arg: Ident 433:13 l
+                arg: BasicLit 433:16 INT 1
+                arg: Ident 433:19 tokLss
+                arg: Ident 433:27 line
+                arg: Ident 433:33 col
+          clause: CaseClause 434:2 case
+            value: BasicLit 434:7 CHAR '>'
+            stmt: IfStmt 435:3
+              init: -
+              cond: BinaryExpr 435:6 ==
+                x: Ident 435:6 d
+                y: BasicLit 435:11 CHAR '>'
+              body: BlockStmt 435:15
+                stmt: IfStmt 436:4
+                  init: -
+                  cond: BinaryExpr 436:7 ==
+                    x: CallExpr 436:7
+                      fun: Ident 436:7 peek
+                      arg: Ident 436:12 l
+                      arg: BasicLit 436:15 INT 2
+                    y: BasicLit 436:21 CHAR '='
+                  body: BlockStmt 436:25
+                    stmt: ReturnStmt 437:5
+                      result: CallExpr 437:12
+                        fun: Ident 437:12 fail
+                        arg: Ident 437:17 l
+                        arg: Ident 437:20 line
+                        arg: Ident 437:26 col
+                        arg: BasicLit 437:31 STRING "operator >>= is not in Goo-0"
+                  else: -
+                stmt: ReturnStmt 439:4
+                  result: CallExpr 439:11
+                    fun: Ident 439:11 op
+                    arg: Ident 439:14 l
+                    arg: BasicLit 439:17 INT 2
+                    arg: Ident 439:20 tokShr
+                    arg: Ident 439:28 line
+                    arg: Ident 439:34 col
+              else: -
+            stmt: IfStmt 441:3
+              init: -
+              cond: BinaryExpr 441:6 ==
+                x: Ident 441:6 d
+                y: BasicLit 441:11 CHAR '='
+              body: BlockStmt 441:15
+                stmt: ReturnStmt 442:4
+                  result: CallExpr 442:11
+                    fun: Ident 442:11 op
+                    arg: Ident 442:14 l
+                    arg: BasicLit 442:17 INT 2
+                    arg: Ident 442:20 tokGeq
+                    arg: Ident 442:28 line
+                    arg: Ident 442:34 col
+              else: -
+            stmt: ReturnStmt 444:3
+              result: CallExpr 444:10
+                fun: Ident 444:10 op
+                arg: Ident 444:13 l
+                arg: BasicLit 444:16 INT 1
+                arg: Ident 444:19 tokGtr
+                arg: Ident 444:27 line
+                arg: Ident 444:33 col
+          clause: CaseClause 445:2 case
+            value: BasicLit 445:7 CHAR '='
+            stmt: IfStmt 446:3
+              init: -
+              cond: BinaryExpr 446:6 ==
+                x: Ident 446:6 d
+                y: BasicLit 446:11 CHAR '='
+              body: BlockStmt 446:15
+                stmt: ReturnStmt 447:4
+                  result: CallExpr 447:11
+                    fun: Ident 447:11 op
+                    arg: Ident 447:14 l
+                    arg: BasicLit 447:17 INT 2
+                    arg: Ident 447:20 tokEql
+                    arg: Ident 447:28 line
+                    arg: Ident 447:34 col
+              else: -
+            stmt: ReturnStmt 449:3
+              result: CallExpr 449:10
+                fun: Ident 449:10 op
+                arg: Ident 449:13 l
+                arg: BasicLit 449:16 INT 1
+                arg: Ident 449:19 tokAssign
+                arg: Ident 449:30 line
+                arg: Ident 449:36 col
+          clause: CaseClause 450:2 case
+            value: BasicLit 450:7 CHAR '!'
+            stmt: IfStmt 451:3
+              init: -
+              cond: BinaryExpr 451:6 ==
+                x: Ident 451:6 d
+                y: BasicLit 451:11 CHAR '='
+              body: BlockStmt 451:15
+                stmt: ReturnStmt 452:4
+                  result: CallExpr 452:11
+                    fun: Ident 452:11 op
+                    arg: Ident 452:14 l
+                    arg: BasicLit 452:17 INT 2
+                    arg: Ident 452:20 tokNeq
+                    arg: Ident 452:28 line
+                    arg: Ident 452:34 col
+              else: -
+            stmt: ReturnStmt 454:3
+              result: CallExpr 454:10
+                fun: Ident 454:10 op
+                arg: Ident 454:13 l
+                arg: BasicLit 454:16 INT 1
+                arg: Ident 454:19 tokNot
+                arg: Ident 454:27 line
+                arg: Ident 454:33 col
+          clause: CaseClause 455:2 case
+            value: BasicLit 455:7 CHAR ':'
+            stmt: IfStmt 456:3
+              init: -
+              cond: BinaryExpr 456:6 ==
+                x: Ident 456:6 d
+                y: BasicLit 456:11 CHAR '='
+              body: BlockStmt 456:15
+                stmt: ReturnStmt 457:4
+                  result: CallExpr 457:11
+                    fun: Ident 457:11 op
+                    arg: Ident 457:14 l
+                    arg: BasicLit 457:17 INT 2
+                    arg: Ident 457:20 tokDefine
+                    arg: Ident 457:31 line
+                    arg: Ident 457:37 col
+              else: -
+            stmt: ReturnStmt 459:3
+              result: CallExpr 459:10
+                fun: Ident 459:10 op
+                arg: Ident 459:13 l
+                arg: BasicLit 459:16 INT 1
+                arg: Ident 459:19 tokColon
+                arg: Ident 459:29 line
+                arg: Ident 459:35 col
+          clause: CaseClause 460:2 case
+            value: BasicLit 460:7 CHAR '.'
+            stmt: IfStmt 461:3
+              init: -
+              cond: BinaryExpr 461:6 ||
+                x: BinaryExpr 461:6 ==
+                  x: Ident 461:6 d
+                  y: BasicLit 461:11 CHAR '.'
+                y: CallExpr 461:18
+                  fun: Ident 461:18 isDigit
+                  arg: Ident 461:26 d
+              body: BlockStmt 461:29
+                stmt: ReturnStmt 462:4
+                  result: CallExpr 462:11
+                    fun: Ident 462:11 fail
+                    arg: Ident 462:16 l
+                    arg: Ident 462:19 line
+                    arg: Ident 462:25 col
+                    arg: BasicLit 462:30 STRING "'.' may only select a field in Goo-0"
+              else: -
+            stmt: ReturnStmt 464:3
+              result: CallExpr 464:10
+                fun: Ident 464:10 op
+                arg: Ident 464:13 l
+                arg: BasicLit 464:16 INT 1
+                arg: Ident 464:19 tokPeriod
+                arg: Ident 464:30 line
+                arg: Ident 464:36 col
+          clause: CaseClause 465:2 case
+            value: BasicLit 465:7 CHAR '('
+            stmt: ReturnStmt 466:3
+              result: CallExpr 466:10
+                fun: Ident 466:10 op
+                arg: Ident 466:13 l
+                arg: BasicLit 466:16 INT 1
+                arg: Ident 466:19 tokLParen
+                arg: Ident 466:30 line
+                arg: Ident 466:36 col
+          clause: CaseClause 467:2 case
+            value: BasicLit 467:7 CHAR '['
+            stmt: ReturnStmt 468:3
+              result: CallExpr 468:10
+                fun: Ident 468:10 op
+                arg: Ident 468:13 l
+                arg: BasicLit 468:16 INT 1
+                arg: Ident 468:19 tokLBrack
+                arg: Ident 468:30 line
+                arg: Ident 468:36 col
+          clause: CaseClause 469:2 case
+            value: BasicLit 469:7 CHAR '{'
+            stmt: ReturnStmt 470:3
+              result: CallExpr 470:10
+                fun: Ident 470:10 op
+                arg: Ident 470:13 l
+                arg: BasicLit 470:16 INT 1
+                arg: Ident 470:19 tokLBrace
+                arg: Ident 470:30 line
+                arg: Ident 470:36 col
+          clause: CaseClause 471:2 case
+            value: BasicLit 471:7 CHAR ')'
+            stmt: ReturnStmt 472:3
+              result: CallExpr 472:10
+                fun: Ident 472:10 op
+                arg: Ident 472:13 l
+                arg: BasicLit 472:16 INT 1
+                arg: Ident 472:19 tokRParen
+                arg: Ident 472:30 line
+                arg: Ident 472:36 col
+          clause: CaseClause 473:2 case
+            value: BasicLit 473:7 CHAR ']'
+            stmt: ReturnStmt 474:3
+              result: CallExpr 474:10
+                fun: Ident 474:10 op
+                arg: Ident 474:13 l
+                arg: BasicLit 474:16 INT 1
+                arg: Ident 474:19 tokRBrack
+                arg: Ident 474:30 line
+                arg: Ident 474:36 col
+          clause: CaseClause 475:2 case
+            value: BasicLit 475:7 CHAR '}'
+            stmt: ReturnStmt 476:3
+              result: CallExpr 476:10
+                fun: Ident 476:10 op
+                arg: Ident 476:13 l
+                arg: BasicLit 476:16 INT 1
+                arg: Ident 476:19 tokRBrace
+                arg: Ident 476:30 line
+                arg: Ident 476:36 col
+          clause: CaseClause 477:2 case
+            value: BasicLit 477:7 CHAR ','
+            stmt: ReturnStmt 478:3
+              result: CallExpr 478:10
+                fun: Ident 478:10 op
+                arg: Ident 478:13 l
+                arg: BasicLit 478:16 INT 1
+                arg: Ident 478:19 tokComma
+                arg: Ident 478:29 line
+                arg: Ident 478:35 col
+          clause: CaseClause 479:2 case
+            value: BasicLit 479:7 CHAR ';'
+            stmt: ReturnStmt 480:3
+              result: CallExpr 480:10
+                fun: Ident 480:10 op
+                arg: Ident 480:13 l
+                arg: BasicLit 480:16 INT 1
+                arg: Ident 480:19 tokSemicolon
+                arg: Ident 480:33 line
+                arg: Ident 480:39 col
+      stmt: ReturnStmt 482:2
+        result: CallExpr 482:9
+          fun: Ident 482:9 fail
+          arg: Ident 482:14 l
+          arg: Ident 482:17 line
+          arg: Ident 482:23 col
+          arg: BasicLit 482:28 STRING "unexpected character"
+  decl: FuncDecl 485:1
+    name: Ident 485:6 singleOp
+    params: FieldList
+      field: Field 485:15
+        name: Ident 485:15 c
+        type: Ident 485:17 byte
+    results: FieldList
+      field: Field 485:23
+        type: Ident 485:23 int
+    body: BlockStmt 485:27
+      stmt: SwitchStmt 486:2
+        init: -
+        tag: Ident 486:9 c
+        body: BlockStmt 486:11
+          clause: CaseClause 487:2 case
+            value: BasicLit 487:7 CHAR '*'
+            stmt: ReturnStmt 488:3
+              result: Ident 488:10 tokMul
+          clause: CaseClause 489:2 case
+            value: BasicLit 489:7 CHAR '/'
+            stmt: ReturnStmt 490:3
+              result: Ident 490:10 tokQuo
+          clause: CaseClause 491:2 case
+            value: BasicLit 491:7 CHAR '%'
+            stmt: ReturnStmt 492:3
+              result: Ident 492:10 tokRem
+      stmt: ReturnStmt 494:2
+        result: Ident 494:9 tokXor
+  decl: FuncDecl 499:1
+    name: Ident 499:6 kindName
+    params: FieldList
+      field: Field 499:15
+        name: Ident 499:15 kind
+        type: Ident 499:20 int
+    results: FieldList
+      field: Field 499:25
+        type: Ident 499:25 string
+    body: BlockStmt 499:32
+      stmt: SwitchStmt 500:2
+        init: -
+        tag: Ident 500:9 kind
+        body: BlockStmt 500:14
+          clause: CaseClause 501:2 case
+            value: Ident 501:7 tokEOF
+            stmt: ReturnStmt 502:3
+              result: BasicLit 502:10 STRING "EOF"
+          clause: CaseClause 503:2 case
+            value: Ident 503:7 tokIdent
+            stmt: ReturnStmt 504:3
+              result: BasicLit 504:10 STRING "IDENT"
+          clause: CaseClause 505:2 case
+            value: Ident 505:7 tokInt
+            stmt: ReturnStmt 506:3
+              result: BasicLit 506:10 STRING "INT"
+          clause: CaseClause 507:2 case
+            value: Ident 507:7 tokChar
+            stmt: ReturnStmt 508:3
+              result: BasicLit 508:10 STRING "CHAR"
+          clause: CaseClause 509:2 case
+            value: Ident 509:7 tokString
+            stmt: ReturnStmt 510:3
+              result: BasicLit 510:10 STRING "STRING"
+          clause: CaseClause 511:2 case
+            value: Ident 511:7 tokAdd
+            stmt: ReturnStmt 512:3
+              result: BasicLit 512:10 STRING "+"
+          clause: CaseClause 513:2 case
+            value: Ident 513:7 tokSub
+            stmt: ReturnStmt 514:3
+              result: BasicLit 514:10 STRING "-"
+          clause: CaseClause 515:2 case
+            value: Ident 515:7 tokMul
+            stmt: ReturnStmt 516:3
+              result: BasicLit 516:10 STRING "*"
+          clause: CaseClause 517:2 case
+            value: Ident 517:7 tokQuo
+            stmt: ReturnStmt 518:3
+              result: BasicLit 518:10 STRING "/"
+          clause: CaseClause 519:2 case
+            value: Ident 519:7 tokRem
+            stmt: ReturnStmt 520:3
+              result: BasicLit 520:10 STRING "%"
+          clause: CaseClause 521:2 case
+            value: Ident 521:7 tokAnd
+            stmt: ReturnStmt 522:3
+              result: BasicLit 522:10 STRING "&"
+          clause: CaseClause 523:2 case
+            value: Ident 523:7 tokOr
+            stmt: ReturnStmt 524:3
+              result: BasicLit 524:10 STRING "|"
+          clause: CaseClause 525:2 case
+            value: Ident 525:7 tokXor
+            stmt: ReturnStmt 526:3
+              result: BasicLit 526:10 STRING "^"
+          clause: CaseClause 527:2 case
+            value: Ident 527:7 tokShl
+            stmt: ReturnStmt 528:3
+              result: BasicLit 528:10 STRING "<<"
+          clause: CaseClause 529:2 case
+            value: Ident 529:7 tokShr
+            stmt: ReturnStmt 530:3
+              result: BasicLit 530:10 STRING ">>"
+          clause: CaseClause 531:2 case
+            value: Ident 531:7 tokAddAssign
+            stmt: ReturnStmt 532:3
+              result: BasicLit 532:10 STRING "+="
+          clause: CaseClause 533:2 case
+            value: Ident 533:7 tokSubAssign
+            stmt: ReturnStmt 534:3
+              result: BasicLit 534:10 STRING "-="
+          clause: CaseClause 535:2 case
+            value: Ident 535:7 tokLAnd
+            stmt: ReturnStmt 536:3
+              result: BasicLit 536:10 STRING "&&"
+          clause: CaseClause 537:2 case
+            value: Ident 537:7 tokLOr
+            stmt: ReturnStmt 538:3
+              result: BasicLit 538:10 STRING "||"
+          clause: CaseClause 539:2 case
+            value: Ident 539:7 tokInc
+            stmt: ReturnStmt 540:3
+              result: BasicLit 540:10 STRING "++"
+          clause: CaseClause 541:2 case
+            value: Ident 541:7 tokDec
+            stmt: ReturnStmt 542:3
+              result: BasicLit 542:10 STRING "--"
+          clause: CaseClause 543:2 case
+            value: Ident 543:7 tokEql
+            stmt: ReturnStmt 544:3
+              result: BasicLit 544:10 STRING "=="
+          clause: CaseClause 545:2 case
+            value: Ident 545:7 tokLss
+            stmt: ReturnStmt 546:3
+              result: BasicLit 546:10 STRING "<"
+          clause: CaseClause 547:2 case
+            value: Ident 547:7 tokGtr
+            stmt: ReturnStmt 548:3
+              result: BasicLit 548:10 STRING ">"
+          clause: CaseClause 549:2 case
+            value: Ident 549:7 tokAssign
+            stmt: ReturnStmt 550:3
+              result: BasicLit 550:10 STRING "="
+          clause: CaseClause 551:2 case
+            value: Ident 551:7 tokNot
+            stmt: ReturnStmt 552:3
+              result: BasicLit 552:10 STRING "!"
+          clause: CaseClause 553:2 case
+            value: Ident 553:7 tokNeq
+            stmt: ReturnStmt 554:3
+              result: BasicLit 554:10 STRING "!="
+          clause: CaseClause 555:2 case
+            value: Ident 555:7 tokLeq
+            stmt: ReturnStmt 556:3
+              result: BasicLit 556:10 STRING "<="
+          clause: CaseClause 557:2 case
+            value: Ident 557:7 tokGeq
+            stmt: ReturnStmt 558:3
+              result: BasicLit 558:10 STRING ">="
+          clause: CaseClause 559:2 case
+            value: Ident 559:7 tokDefine
+            stmt: ReturnStmt 560:3
+              result: BasicLit 560:10 STRING ":="
+          clause: CaseClause 561:2 case
+            value: Ident 561:7 tokLParen
+            stmt: ReturnStmt 562:3
+              result: BasicLit 562:10 STRING "("
+          clause: CaseClause 563:2 case
+            value: Ident 563:7 tokLBrack
+            stmt: ReturnStmt 564:3
+              result: BasicLit 564:10 STRING "["
+          clause: CaseClause 565:2 case
+            value: Ident 565:7 tokLBrace
+            stmt: ReturnStmt 566:3
+              result: BasicLit 566:10 STRING "{"
+          clause: CaseClause 567:2 case
+            value: Ident 567:7 tokComma
+            stmt: ReturnStmt 568:3
+              result: BasicLit 568:10 STRING ","
+          clause: CaseClause 569:2 case
+            value: Ident 569:7 tokPeriod
+            stmt: ReturnStmt 570:3
+              result: BasicLit 570:10 STRING "."
+          clause: CaseClause 571:2 case
+            value: Ident 571:7 tokRParen
+            stmt: ReturnStmt 572:3
+              result: BasicLit 572:10 STRING ")"
+          clause: CaseClause 573:2 case
+            value: Ident 573:7 tokRBrack
+            stmt: ReturnStmt 574:3
+              result: BasicLit 574:10 STRING "]"
+          clause: CaseClause 575:2 case
+            value: Ident 575:7 tokRBrace
+            stmt: ReturnStmt 576:3
+              result: BasicLit 576:10 STRING "}"
+          clause: CaseClause 577:2 case
+            value: Ident 577:7 tokSemicolon
+            stmt: ReturnStmt 578:3
+              result: BasicLit 578:10 STRING ";"
+          clause: CaseClause 579:2 case
+            value: Ident 579:7 tokColon
+            stmt: ReturnStmt 580:3
+              result: BasicLit 580:10 STRING ":"
+          clause: CaseClause 581:2 case
+            value: Ident 581:7 tokBreak
+            stmt: ReturnStmt 582:3
+              result: BasicLit 582:10 STRING "break"
+          clause: CaseClause 583:2 case
+            value: Ident 583:7 tokCase
+            stmt: ReturnStmt 584:3
+              result: BasicLit 584:10 STRING "case"
+          clause: CaseClause 585:2 case
+            value: Ident 585:7 tokConst
+            stmt: ReturnStmt 586:3
+              result: BasicLit 586:10 STRING "const"
+          clause: CaseClause 587:2 case
+            value: Ident 587:7 tokContinue
+            stmt: ReturnStmt 588:3
+              result: BasicLit 588:10 STRING "continue"
+          clause: CaseClause 589:2 case
+            value: Ident 589:7 tokDefault
+            stmt: ReturnStmt 590:3
+              result: BasicLit 590:10 STRING "default"
+          clause: CaseClause 591:2 case
+            value: Ident 591:7 tokElse
+            stmt: ReturnStmt 592:3
+              result: BasicLit 592:10 STRING "else"
+          clause: CaseClause 593:2 case
+            value: Ident 593:7 tokFor
+            stmt: ReturnStmt 594:3
+              result: BasicLit 594:10 STRING "for"
+          clause: CaseClause 595:2 case
+            value: Ident 595:7 tokFunc
+            stmt: ReturnStmt 596:3
+              result: BasicLit 596:10 STRING "func"
+          clause: CaseClause 597:2 case
+            value: Ident 597:7 tokIf
+            stmt: ReturnStmt 598:3
+              result: BasicLit 598:10 STRING "if"
+          clause: CaseClause 599:2 case
+            value: Ident 599:7 tokImport
+            stmt: ReturnStmt 600:3
+              result: BasicLit 600:10 STRING "import"
+          clause: CaseClause 601:2 case
+            value: Ident 601:7 tokPackage
+            stmt: ReturnStmt 602:3
+              result: BasicLit 602:10 STRING "package"
+          clause: CaseClause 603:2 case
+            value: Ident 603:7 tokReturn
+            stmt: ReturnStmt 604:3
+              result: BasicLit 604:10 STRING "return"
+          clause: CaseClause 605:2 case
+            value: Ident 605:7 tokStruct
+            stmt: ReturnStmt 606:3
+              result: BasicLit 606:10 STRING "struct"
+          clause: CaseClause 607:2 case
+            value: Ident 607:7 tokSwitch
+            stmt: ReturnStmt 608:3
+              result: BasicLit 608:10 STRING "switch"
+          clause: CaseClause 609:2 case
+            value: Ident 609:7 tokType
+            stmt: ReturnStmt 610:3
+              result: BasicLit 610:10 STRING "type"
+          clause: CaseClause 611:2 case
+            value: Ident 611:7 tokVar
+            stmt: ReturnStmt 612:3
+              result: BasicLit 612:10 STRING "var"
+      stmt: ReturnStmt 614:2
+        result: BasicLit 614:9 STRING "ILLEGAL"

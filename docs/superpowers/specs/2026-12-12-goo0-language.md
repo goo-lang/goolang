@@ -111,19 +111,34 @@ can go red.
 
 ## Stage 1
 
-The stage-1 compiler lives in `stage1/`, one package in Goo-0. Its first slice
-is the lexer (`stage1/lexer.goo`); `stage1 tokens FILE` prints the token
-stream. Every Goo-0 program is a Go program, so Go's own `go/scanner` is the
-lexer's oracle, and `tools/goo0_tokens.go` prints its stream in the same
-format. Two gates hold it:
+The stage-1 compiler lives in `stage1/`, one package in Goo-0, and is built
+one stage at a time. Every Goo-0 program is a Go program, so Go's own front
+end is each stage's oracle:
 
-- `//tests/probes:goo0_lexer_probe` (with `goo0_lexer_selftest`) subset-checks
-  `stage1/`, builds it with `bin/goo`, and requires its token stream for every
-  file in `tests/goo0/token_corpus.txt` to equal the committed golden in
-  `tests/goo0/tokens/`. Every token Goo-0 leaves out (a block comment, a raw
-  string, a hexadecimal literal, `*=`, `map`, ...) is a lexer error, and
-  `tests/goo0/lex_reject/` holds one fixture for each.
-- The Make gate `goo0-tokens-fresh` regenerates each golden with `go/scanner`
-  and requires it to equal the committed one, so a golden can never drift into
-  stage 1's own output. It is in the Make half because Go is not an input of a
-  Bazel test. Regenerate with `bash scripts/goo0_tokens_fresh.sh --regenerate`.
+| stage | file | `stage1 MODE FILE` prints | oracle |
+|---|---|---|---|
+| lexer | `stage1/lexer.goo` | `tokens`: one token per line | `go/scanner`, through `tools/goo0_tokens.go` |
+| parser | `stage1/parser.goo` | `ast`: one node per line, with go/ast's position | `go/parser`, through `tools/goo0_ast.go` |
+
+The gates:
+
+- `//tests/probes:goo0_lexer_probe` and `goo0_parser_probe`
+  (`scripts/goo0_stage1_probe.sh --stage tokens|ast`, with one self-test,
+  `goo0_lexer_selftest`) subset-check `stage1/`, build it with `bin/goo`, and
+  require its dump of every file in the stage's corpus
+  (`tests/goo0/token_corpus.txt`, `tests/goo0/ast_corpus.txt`) to equal the
+  committed golden (`tests/goo0/tokens/`, `tests/goo0/ast/`). Every construct
+  Go accepts that Goo-0 leaves out is an error at the token that shows it:
+  `tests/goo0/lex_reject/` holds one fixture for each token (a block comment,
+  a raw string, `*=`, `map`, ...) and `tests/goo0/parse_reject/` one for each
+  construct (a method, a label, a struct tag, an array, a function literal,
+  ...). `tests/goo0/parse/` holds the parser's edge cases: go/parser's rule
+  for which `{` opens a composite literal in an `if`, `for` or `switch`
+  header, its split of a parameter list into names and types, the five
+  precedence levels, elided composite types, and every statement form.
+- The Make gate `goo0-goldens-fresh` regenerates each golden with Go and
+  requires it to equal the committed one, so a golden can never drift into
+  stage 1's own output, and requires go/parser to accept each parse-reject
+  fixture, so each is refused for leaving Goo-0 and not for being a syntax
+  error. It is in the Make half because Go is not an input of a Bazel test.
+  Regenerate with `bash scripts/goo0_goldens_fresh.sh --regenerate`.

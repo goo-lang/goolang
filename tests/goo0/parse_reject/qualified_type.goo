@@ -1,0 +1,7 @@
+// goo0-parse-reject: qualified types are not in Goo-0
+package main
+
+import "os"
+
+func f(p *os.File) {
+}

@@ -2,7 +2,7 @@
 //
 // It produces the token stream Go's go/scanner produces for the same file,
 // inserted semicolons included, and tools/goo0_tokens.go is that reference:
-// scripts/goo0_lexer_probe.sh requires the two streams to be equal, byte for
+// scripts/goo0_stage1_probe.sh requires the two streams to be equal, byte for
 // byte, on every Goo-0 source in the tree. Positions are Go's: a line from 1,
 // and a column that counts BYTES from 1.
 //
