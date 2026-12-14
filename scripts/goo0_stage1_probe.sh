@@ -53,12 +53,12 @@ stage_config() {
             PROBE="goo0-lexer-probe"
             CORPUS="tests/goo0/token_corpus.txt"; GOLDENS="tests/goo0/tokens"; EXT="tokens"
             REJECTS="tests/goo0/lex_reject"; TAG="goo0-lex-reject"
-            MIN_FILES=14; MIN_REJECTS=15; ORACLE="go/scanner" ;;
+            MIN_FILES=15; MIN_REJECTS=15; ORACLE="go/scanner" ;;
         ast)
             PROBE="goo0-parser-probe"
             CORPUS="tests/goo0/ast_corpus.txt"; GOLDENS="tests/goo0/ast"; EXT="ast"
             REJECTS="tests/goo0/parse_reject"; TAG="goo0-parse-reject"
-            MIN_FILES=18; MIN_REJECTS=13; ORACLE="go/parser" ;;
+            MIN_FILES=19; MIN_REJECTS=13; ORACLE="go/parser" ;;
         types)
             PROBE="goo0-checker-probe"
             CORPUS="tests/goo0/types_corpus.txt"; GOLDENS="tests/goo0/types"; EXT="types"

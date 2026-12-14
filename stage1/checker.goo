@@ -100,6 +100,8 @@ type Object struct {
 	// A local variable or an import is an error when nothing uses it.
 	used bool
 	decl *Node
+	// The emitter's name for a local variable's stack slot.
+	reg string
 }
 
 type Scope struct {
@@ -230,7 +232,7 @@ func funcType(params *Field, results *Field) *Type {
 }
 
 func newObject(kind int, name string, t *Type, where string) *Object {
-	return &Object{kind: kind, name: name, typ: t, val: nil, where: where, next: nil, spec: nil, index: 0, valSpec: nil, iota: 0, scope: nil, resolved: true, used: false, decl: nil}
+	return &Object{kind: kind, name: name, typ: t, val: nil, where: where, next: nil, spec: nil, index: 0, valSpec: nil, iota: 0, scope: nil, resolved: true, used: false, decl: nil, reg: ""}
 }
 
 func newScope(parent *Scope) *Scope {
@@ -355,6 +357,7 @@ func addFact(c *Checker, kind int, n *Node) *Fact {
 }
 
 func recordDef(c *Checker, n *Node, obj *Object) {
+	n.obj = obj
 	if !c.record {
 		return
 	}
@@ -364,6 +367,7 @@ func recordDef(c *Checker, n *Node, obj *Object) {
 }
 
 func recordUse(c *Checker, n *Node, obj *Object) {
+	n.obj = obj
 	if !c.record {
 		return
 	}

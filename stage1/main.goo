@@ -1,4 +1,4 @@
-// The Goo-0 stage-1 compiler (ADR 0008). Today it has three modes:
+// The Goo-0 stage-1 compiler (ADR 0008). Today it has four modes:
 //
 //	stage1 tokens FILE      print FILE's tokens, one per line:
 //	                        LINE:COL<TAB>KIND<TAB>LIT
@@ -6,6 +6,8 @@
 //	                        ROLE: KIND LINE:COL ATTR, indented by depth
 //	stage1 types FILE...    type-check the files as one package and print
 //	                        what the checker decided, one fact per line
+//	stage1 emit FILE...     check the files as one package and print it as
+//	                        textual LLVM IR (emitter.goo)
 //
 // The token dump is the one tools/goo0_tokens.go prints from go/scanner (KIND
 // is Go's spelling, and an inserted semicolon's LIT is written \n), the tree
@@ -19,11 +21,24 @@ import "os"
 
 func main() {
 	if len(os.Args) >= 3 && os.Args[1] == "types" {
-		checkPackage(os.Args[2:])
+		paths := os.Args[2:]
+		c := checkPackage(paths, parsePackage(paths))
+		var out []byte
+		os.Stdout.Write(appendFacts(out, c))
+		return
+	}
+	if len(os.Args) >= 3 && os.Args[1] == "emit" {
+		paths := os.Args[2:]
+		files := parsePackage(paths)
+		e := emitPackage(checkPackage(paths, files), files)
+		if e.err != "" {
+			die(paths[e.errNode.file], e.errNode.line, e.errNode.col, e.err)
+		}
+		os.Stdout.Write(e.out)
 		return
 	}
 	if len(os.Args) != 3 || (os.Args[1] != "tokens" && os.Args[1] != "ast") {
-		os.Stderr.Write([]byte("usage: stage1 tokens|ast FILE, or stage1 types FILE...\n"))
+		os.Stderr.Write([]byte("usage: stage1 tokens|ast FILE, or stage1 types|emit FILE...\n"))
 		os.Exit(2)
 	}
 	path := os.Args[2]
@@ -59,7 +74,8 @@ func main() {
 
 // checkPackage parses each file, type-checks them as one package and prints
 // the checker's facts.
-func checkPackage(paths []string) {
+// parsePackage parses the files, and exits on the first error.
+func parsePackage(paths []string) []*Node {
 	var files []*Node
 	for i := 0; i < len(paths); i++ {
 		src, err := os.ReadFile(paths[i])
@@ -74,13 +90,17 @@ func checkPackage(paths []string) {
 		}
 		files = append(files, f)
 	}
+	return files
+}
+
+// checkPackage checks the files as one package, and exits on the first error.
+func checkPackage(paths []string, files []*Node) *Checker {
 	c := newChecker(paths)
 	check(c, files)
 	if c.err != "" {
 		die(paths[c.errFile], c.errLine, c.errCol, c.err)
 	}
-	var out []byte
-	os.Stdout.Write(appendFacts(out, c))
+	return c
 }
 
 // die prints the compiler's diagnostic header and exits 1.

@@ -3,6 +3,7 @@
 # against go/scanner). Every stage1/*.goo must be listed. Each golden is
 # tests/goo0/tokens/<path with / as __>.tokens.
 stage1/checker.goo
+stage1/emitter.goo
 stage1/lexer.goo
 stage1/main.goo
 stage1/parser.goo

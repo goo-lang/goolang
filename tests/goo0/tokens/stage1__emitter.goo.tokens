@@ -1,0 +1,6088 @@
+23:1	package	package
+23:9	IDENT	main
+23:13	;	\n
+25:1	type	type
+25:6	IDENT	Emitter
+25:14	struct	struct
+25:21	{	
+26:2	IDENT	c
+26:12	*	
+26:13	IDENT	Checker
+26:20	;	\n
+27:2	IDENT	out
+27:12	[	
+27:13	]	
+27:14	IDENT	byte
+27:32	;	\n
+28:2	IDENT	allocas
+28:12	[	
+28:13	]	
+28:14	IDENT	byte
+28:76	;	\n
+29:2	IDENT	body
+29:12	[	
+29:13	]	
+29:14	IDENT	byte
+29:57	;	\n
+30:2	IDENT	ret
+30:12	IDENT	string
+30:61	;	\n
+31:2	IDENT	tmp
+31:12	IDENT	int
+31:15	;	\n
+32:2	IDENT	label
+32:12	IDENT	int
+32:15	;	\n
+33:2	IDENT	slots
+33:12	IDENT	int
+33:15	;	\n
+34:2	IDENT	cur
+34:12	IDENT	string
+34:58	;	\n
+35:2	IDENT	done
+35:12	IDENT	bool
+35:64	;	\n
+36:2	IDENT	breaks
+36:12	[	
+36:13	]	
+36:14	IDENT	string
+36:20	;	\n
+37:2	IDENT	continues
+37:12	[	
+37:13	]	
+37:14	IDENT	string
+37:20	;	\n
+38:2	IDENT	err
+38:12	IDENT	string
+38:18	;	\n
+39:2	IDENT	errNode
+39:12	*	
+39:13	IDENT	Node
+39:17	;	\n
+40:1	}	
+40:2	;	\n
+42:1	func	func
+42:6	IDENT	emitPackage
+42:17	(	
+42:18	IDENT	c
+42:20	*	
+42:21	IDENT	Checker
+42:28	,	
+42:30	IDENT	files
+42:36	[	
+42:37	]	
+42:38	*	
+42:39	IDENT	Node
+42:43	)	
+42:45	*	
+42:46	IDENT	Emitter
+42:54	{	
+43:2	IDENT	e
+43:4	:=	
+43:7	&	
+43:8	IDENT	Emitter
+43:15	{	
+43:16	IDENT	c
+43:17	:	
+43:19	IDENT	c
+43:20	,	
+43:22	IDENT	out
+43:25	:	
+43:27	IDENT	nil
+43:30	,	
+43:32	IDENT	allocas
+43:39	:	
+43:41	IDENT	nil
+43:44	,	
+43:46	IDENT	body
+43:50	:	
+43:52	IDENT	nil
+43:55	,	
+43:57	IDENT	ret
+43:60	:	
+43:62	STRING	""
+43:64	,	
+43:66	IDENT	tmp
+43:69	:	
+43:71	INT	0
+43:72	,	
+43:74	IDENT	label
+43:79	:	
+43:81	INT	0
+43:82	,	
+43:84	IDENT	slots
+43:89	:	
+43:91	INT	0
+43:92	,	
+43:94	IDENT	cur
+43:97	:	
+43:99	STRING	""
+43:101	,	
+43:103	IDENT	done
+43:107	:	
+43:109	IDENT	false
+43:114	,	
+43:116	IDENT	breaks
+43:122	:	
+43:124	IDENT	nil
+43:127	,	
+43:129	IDENT	continues
+43:138	:	
+43:140	IDENT	nil
+43:143	,	
+43:145	IDENT	err
+43:148	:	
+43:150	STRING	""
+43:152	,	
+43:154	IDENT	errNode
+43:161	:	
+43:163	IDENT	nil
+43:166	}	
+43:167	;	\n
+44:2	IDENT	e
+44:3	.	
+44:4	IDENT	out
+44:8	=	
+44:10	IDENT	appendStr
+44:19	(	
+44:20	IDENT	e
+44:21	.	
+44:22	IDENT	out
+44:25	,	
+44:27	STRING	"; Goo-0 stage 1\n\n"
+44:48	)	
+44:49	;	\n
+45:2	IDENT	e
+45:3	.	
+45:4	IDENT	out
+45:8	=	
+45:10	IDENT	appendStr
+45:19	(	
+45:20	IDENT	e
+45:21	.	
+45:22	IDENT	out
+45:25	,	
+45:27	STRING	"declare void @goo_os_args_init(i32, ptr)\n"
+45:71	)	
+45:72	;	\n
+46:2	IDENT	e
+46:3	.	
+46:4	IDENT	out
+46:8	=	
+46:10	IDENT	appendStr
+46:19	(	
+46:20	IDENT	e
+46:21	.	
+46:22	IDENT	out
+46:25	,	
+46:27	STRING	"declare void @goo_exit(i32)\n"
+46:58	)	
+46:59	;	\n
+47:2	IDENT	e
+47:3	.	
+47:4	IDENT	out
+47:8	=	
+47:10	IDENT	appendStr
+47:19	(	
+47:20	IDENT	e
+47:21	.	
+47:22	IDENT	out
+47:25	,	
+47:27	STRING	"declare void @goo_panic(ptr) noreturn\n\n"
+47:70	)	
+47:71	;	\n
+49:2	IDENT	e
+49:3	.	
+49:4	IDENT	out
+49:8	=	
+49:10	IDENT	appendStr
+49:19	(	
+49:20	IDENT	e
+49:21	.	
+49:22	IDENT	out
+49:25	,	
+49:27	STRING	"@goo0.divzero = private unnamed_addr constant [23 x i8] c\"integer divide by zero\\00\"\n"
+49:118	)	
+49:119	;	\n
+50:2	IDENT	e
+50:3	.	
+50:4	IDENT	out
+50:8	=	
+50:10	IDENT	appendStr
+50:19	(	
+50:20	IDENT	e
+50:21	.	
+50:22	IDENT	out
+50:25	,	
+50:27	STRING	"@goo0.shneg = private unnamed_addr constant [37 x i8] c\"runtime error: negative shift amount\\00\"\n\n"
+50:132	)	
+50:133	;	\n
+51:2	IDENT	hasMain
+51:10	:=	
+51:13	IDENT	false
+51:18	;	\n
+52:2	for	for
+52:6	IDENT	i
+52:8	:=	
+52:11	INT	0
+52:12	;	;
+52:14	IDENT	i
+52:16	<	
+52:18	IDENT	len
+52:21	(	
+52:22	IDENT	files
+52:27	)	
+52:28	;	;
+52:30	IDENT	i
+52:31	++	
+52:34	{	
+53:3	for	for
+53:7	IDENT	d
+53:9	:=	
+53:12	IDENT	files
+53:17	[	
+53:18	IDENT	i
+53:19	]	
+53:20	.	
+53:21	IDENT	first
+53:26	;	;
+53:28	IDENT	d
+53:30	!=	
+53:33	IDENT	nil
+53:36	;	;
+53:38	IDENT	d
+53:40	=	
+53:42	IDENT	d
+53:43	.	
+53:44	IDENT	next
+53:49	{	
+54:4	if	if
+54:7	IDENT	d
+54:8	.	
+54:9	IDENT	kind
+54:14	==	
+54:17	STRING	"FuncDecl"
+54:28	{	
+55:5	IDENT	emFunc
+55:11	(	
+55:12	IDENT	e
+55:13	,	
+55:15	IDENT	d
+55:16	)	
+55:17	;	\n
+56:5	if	if
+56:8	IDENT	kid
+56:11	(	
+56:12	IDENT	d
+56:13	,	
+56:15	STRING	"name"
+56:21	)	
+56:22	.	
+56:23	IDENT	attr
+56:28	==	
+56:31	STRING	"main"
+56:38	{	
+57:6	IDENT	hasMain
+57:14	=	
+57:16	IDENT	true
+57:20	;	\n
+58:5	}	
+58:6	;	\n
+59:4	}	
+59:5	;	\n
+60:3	}	
+60:4	;	\n
+61:2	}	
+61:3	;	\n
+62:2	if	if
+62:5	IDENT	hasMain
+62:13	{	
+65:3	IDENT	e
+65:4	.	
+65:5	IDENT	out
+65:9	=	
+65:11	IDENT	appendStr
+65:20	(	
+65:21	IDENT	e
+65:22	.	
+65:23	IDENT	out
+65:26	,	
+65:28	STRING	"define i32 @main(i32 %argc, ptr %argv) {\nentry:\n"
+65:80	)	
+65:81	;	\n
+66:3	IDENT	e
+66:4	.	
+66:5	IDENT	out
+66:9	=	
+66:11	IDENT	appendStr
+66:20	(	
+66:21	IDENT	e
+66:22	.	
+66:23	IDENT	out
+66:26	,	
+66:28	STRING	"  call void @goo_os_args_init(i32 %argc, ptr %argv)\n"
+66:83	)	
+66:84	;	\n
+67:3	IDENT	e
+67:4	.	
+67:5	IDENT	out
+67:9	=	
+67:11	IDENT	appendStr
+67:20	(	
+67:21	IDENT	e
+67:22	.	
+67:23	IDENT	out
+67:26	,	
+67:28	STRING	"  call void @goo0.main()\n  ret i32 0\n}\n"
+67:72	)	
+67:73	;	\n
+68:2	}	
+68:3	;	\n
+69:2	return	return
+69:9	IDENT	e
+69:10	;	\n
+70:1	}	
+70:2	;	\n
+73:1	func	func
+73:6	IDENT	emitError
+73:15	(	
+73:16	IDENT	e
+73:18	*	
+73:19	IDENT	Emitter
+73:26	,	
+73:28	IDENT	n
+73:30	*	
+73:31	IDENT	Node
+73:35	,	
+73:37	IDENT	msg
+73:41	IDENT	string
+73:47	)	
+73:49	{	
+74:2	if	if
+74:5	IDENT	e
+74:6	.	
+74:7	IDENT	err
+74:11	==	
+74:14	STRING	""
+74:17	{	
+75:3	IDENT	e
+75:4	.	
+75:5	IDENT	err
+75:9	=	
+75:11	IDENT	msg
+75:14	;	\n
+76:3	IDENT	e
+76:4	.	
+76:5	IDENT	errNode
+76:13	=	
+76:15	IDENT	n
+76:16	;	\n
+77:2	}	
+77:3	;	\n
+78:1	}	
+78:2	;	\n
+80:1	func	func
+80:6	IDENT	unsupported
+80:17	(	
+80:18	IDENT	e
+80:20	*	
+80:21	IDENT	Emitter
+80:28	,	
+80:30	IDENT	n
+80:32	*	
+80:33	IDENT	Node
+80:37	,	
+80:39	IDENT	what
+80:44	IDENT	string
+80:50	)	
+80:52	IDENT	string
+80:59	{	
+81:2	IDENT	emitError
+81:11	(	
+81:12	IDENT	e
+81:13	,	
+81:15	IDENT	n
+81:16	,	
+81:18	IDENT	what
+81:22	+	
+81:23	STRING	" is not in the emitter yet"
+81:51	)	
+81:52	;	\n
+82:2	return	return
+82:9	STRING	"undef"
+82:16	;	\n
+83:1	}	
+83:2	;	\n
+85:1	func	func
+85:6	IDENT	itoa
+85:10	(	
+85:11	IDENT	n
+85:13	IDENT	int
+85:16	)	
+85:18	IDENT	string
+85:25	{	
+86:2	var	var
+86:6	IDENT	b
+86:8	[	
+86:9	]	
+86:10	IDENT	byte
+86:14	;	\n
+87:2	if	if
+87:5	IDENT	n
+87:7	<	
+87:9	INT	0
+87:11	&&	
+87:14	-	
+87:15	IDENT	n
+87:17	<	
+87:19	INT	0
+87:21	{	
+89:3	return	return
+89:10	STRING	"-9223372036854775808"
+89:32	;	\n
+90:2	}	
+90:3	;	\n
+91:2	return	return
+91:9	IDENT	string
+91:15	(	
+91:16	IDENT	appendInt
+91:25	(	
+91:26	IDENT	b
+91:27	,	
+91:29	IDENT	n
+91:30	)	
+91:31	)	
+91:32	;	\n
+92:1	}	
+92:2	;	\n
+95:1	func	func
+95:6	IDENT	appendBytes
+95:17	(	
+95:18	IDENT	b
+95:20	[	
+95:21	]	
+95:22	IDENT	byte
+95:26	,	
+95:28	IDENT	c
+95:30	[	
+95:31	]	
+95:32	IDENT	byte
+95:36	)	
+95:38	[	
+95:39	]	
+95:40	IDENT	byte
+95:45	{	
+96:2	for	for
+96:6	IDENT	i
+96:8	:=	
+96:11	INT	0
+96:12	;	;
+96:14	IDENT	i
+96:16	<	
+96:18	IDENT	len
+96:21	(	
+96:22	IDENT	c
+96:23	)	
+96:24	;	;
+96:26	IDENT	i
+96:27	++	
+96:30	{	
+97:3	IDENT	b
+97:5	=	
+97:7	IDENT	append
+97:13	(	
+97:14	IDENT	b
+97:15	,	
+97:17	IDENT	c
+97:18	[	
+97:19	IDENT	i
+97:20	]	
+97:21	)	
+97:22	;	\n
+98:2	}	
+98:3	;	\n
+99:2	return	return
+99:9	IDENT	b
+99:10	;	\n
+100:1	}	
+100:2	;	\n
+102:1	func	func
+102:6	IDENT	kid
+102:9	(	
+102:10	IDENT	n
+102:12	*	
+102:13	IDENT	Node
+102:17	,	
+102:19	IDENT	role
+102:24	IDENT	string
+102:30	)	
+102:32	*	
+102:33	IDENT	Node
+102:38	{	
+103:2	for	for
+103:6	IDENT	k
+103:8	:=	
+103:11	IDENT	n
+103:12	.	
+103:13	IDENT	first
+103:18	;	;
+103:20	IDENT	k
+103:22	!=	
+103:25	IDENT	nil
+103:28	;	;
+103:30	IDENT	k
+103:32	=	
+103:34	IDENT	k
+103:35	.	
+103:36	IDENT	next
+103:41	{	
+104:3	if	if
+104:6	IDENT	k
+104:7	.	
+104:8	IDENT	role
+104:13	==	
+104:16	IDENT	role
+104:21	{	
+105:4	return	return
+105:11	IDENT	k
+105:12	;	\n
+106:3	}	
+106:4	;	\n
+107:2	}	
+107:3	;	\n
+108:2	return	return
+108:9	IDENT	nil
+108:12	;	\n
+109:1	}	
+109:2	;	\n
+111:1	func	func
+111:6	IDENT	kids
+111:10	(	
+111:11	IDENT	n
+111:13	*	
+111:14	IDENT	Node
+111:18	,	
+111:20	IDENT	role
+111:25	IDENT	string
+111:31	)	
+111:33	[	
+111:34	]	
+111:35	*	
+111:36	IDENT	Node
+111:41	{	
+112:2	var	var
+112:6	IDENT	ks
+112:9	[	
+112:10	]	
+112:11	*	
+112:12	IDENT	Node
+112:16	;	\n
+113:2	for	for
+113:6	IDENT	k
+113:8	:=	
+113:11	IDENT	n
+113:12	.	
+113:13	IDENT	first
+113:18	;	;
+113:20	IDENT	k
+113:22	!=	
+113:25	IDENT	nil
+113:28	;	;
+113:30	IDENT	k
+113:32	=	
+113:34	IDENT	k
+113:35	.	
+113:36	IDENT	next
+113:41	{	
+114:3	if	if
+114:6	IDENT	k
+114:7	.	
+114:8	IDENT	role
+114:13	==	
+114:16	IDENT	role
+114:21	{	
+115:4	IDENT	ks
+115:7	=	
+115:9	IDENT	append
+115:15	(	
+115:16	IDENT	ks
+115:18	,	
+115:20	IDENT	k
+115:21	)	
+115:22	;	\n
+116:3	}	
+116:4	;	\n
+117:2	}	
+117:3	;	\n
+118:2	return	return
+118:9	IDENT	ks
+118:11	;	\n
+119:1	}	
+119:2	;	\n
+123:1	func	func
+123:6	IDENT	line
+123:10	(	
+123:11	IDENT	e
+123:13	*	
+123:14	IDENT	Emitter
+123:21	,	
+123:23	IDENT	s
+123:25	IDENT	string
+123:31	)	
+123:33	{	
+124:2	IDENT	e
+124:3	.	
+124:4	IDENT	body
+124:9	=	
+124:11	IDENT	appendStr
+124:20	(	
+124:21	IDENT	e
+124:22	.	
+124:23	IDENT	body
+124:27	,	
+124:29	STRING	"  "
+124:33	)	
+124:34	;	\n
+125:2	IDENT	e
+125:3	.	
+125:4	IDENT	body
+125:9	=	
+125:11	IDENT	appendStr
+125:20	(	
+125:21	IDENT	e
+125:22	.	
+125:23	IDENT	body
+125:27	,	
+125:29	IDENT	s
+125:30	)	
+125:31	;	\n
+126:2	IDENT	e
+126:3	.	
+126:4	IDENT	body
+126:9	=	
+126:11	IDENT	append
+126:17	(	
+126:18	IDENT	e
+126:19	.	
+126:20	IDENT	body
+126:24	,	
+126:26	CHAR	'\n'
+126:30	)	
+126:31	;	\n
+127:1	}	
+127:2	;	\n
+129:1	func	func
+129:6	IDENT	temp
+129:10	(	
+129:11	IDENT	e
+129:13	*	
+129:14	IDENT	Emitter
+129:21	)	
+129:23	IDENT	string
+129:30	{	
+130:2	IDENT	e
+130:3	.	
+130:4	IDENT	tmp
+130:7	++	
+130:9	;	\n
+131:2	return	return
+131:9	STRING	"%t"
+131:14	+	
+131:16	IDENT	itoa
+131:20	(	
+131:21	IDENT	e
+131:22	.	
+131:23	IDENT	tmp
+131:26	)	
+131:27	;	\n
+132:1	}	
+132:2	;	\n
+134:1	func	func
+134:6	IDENT	newLabel
+134:14	(	
+134:15	IDENT	e
+134:17	*	
+134:18	IDENT	Emitter
+134:25	,	
+134:27	IDENT	kind
+134:32	IDENT	string
+134:38	)	
+134:40	IDENT	string
+134:47	{	
+135:2	IDENT	e
+135:3	.	
+135:4	IDENT	label
+135:9	++	
+135:11	;	\n
+136:2	return	return
+136:9	IDENT	kind
+136:14	+	
+136:16	STRING	"."
+136:20	+	
+136:22	IDENT	itoa
+136:26	(	
+136:27	IDENT	e
+136:28	.	
+136:29	IDENT	label
+136:34	)	
+136:35	;	\n
+137:1	}	
+137:2	;	\n
+140:1	func	func
+140:6	IDENT	terminate
+140:15	(	
+140:16	IDENT	e
+140:18	*	
+140:19	IDENT	Emitter
+140:26	,	
+140:28	IDENT	s
+140:30	IDENT	string
+140:36	)	
+140:38	{	
+141:2	IDENT	line
+141:6	(	
+141:7	IDENT	e
+141:8	,	
+141:10	IDENT	s
+141:11	)	
+141:12	;	\n
+142:2	IDENT	e
+142:3	.	
+142:4	IDENT	done
+142:9	=	
+142:11	IDENT	true
+142:15	;	\n
+143:1	}	
+143:2	;	\n
+147:1	func	func
+147:6	IDENT	startBlock
+147:16	(	
+147:17	IDENT	e
+147:19	*	
+147:20	IDENT	Emitter
+147:27	,	
+147:29	IDENT	l
+147:31	IDENT	string
+147:37	)	
+147:39	{	
+148:2	if	if
+148:5	!	
+148:6	IDENT	e
+148:7	.	
+148:8	IDENT	done
+148:13	{	
+149:3	IDENT	line
+149:7	(	
+149:8	IDENT	e
+149:9	,	
+149:11	STRING	"br label %"
+149:23	+	
+149:24	IDENT	l
+149:25	)	
+149:26	;	\n
+150:2	}	
+150:3	;	\n
+151:2	IDENT	e
+151:3	.	
+151:4	IDENT	body
+151:9	=	
+151:11	IDENT	appendStr
+151:20	(	
+151:21	IDENT	e
+151:22	.	
+151:23	IDENT	body
+151:27	,	
+151:29	IDENT	l
+151:30	+	
+151:31	STRING	":\n"
+151:36	)	
+151:37	;	\n
+152:2	IDENT	e
+152:3	.	
+152:4	IDENT	cur
+152:8	=	
+152:10	IDENT	l
+152:11	;	\n
+153:2	IDENT	e
+153:3	.	
+153:4	IDENT	done
+153:9	=	
+153:11	IDENT	false
+153:16	;	\n
+154:1	}	
+154:2	;	\n
+156:1	func	func
+156:6	IDENT	branch
+156:12	(	
+156:13	IDENT	e
+156:15	*	
+156:16	IDENT	Emitter
+156:23	,	
+156:25	IDENT	cond
+156:30	IDENT	string
+156:36	,	
+156:38	IDENT	yes
+156:42	IDENT	string
+156:48	,	
+156:50	IDENT	no
+156:53	IDENT	string
+156:59	)	
+156:61	{	
+157:2	IDENT	terminate
+157:11	(	
+157:12	IDENT	e
+157:13	,	
+157:15	STRING	"br i1 "
+157:23	+	
+157:24	IDENT	cond
+157:28	+	
+157:29	STRING	", label %"
+157:40	+	
+157:41	IDENT	yes
+157:44	+	
+157:45	STRING	", label %"
+157:56	+	
+157:57	IDENT	no
+157:59	)	
+157:60	;	\n
+158:1	}	
+158:2	;	\n
+162:1	func	func
+162:6	IDENT	llType
+162:12	(	
+162:13	IDENT	e
+162:15	*	
+162:16	IDENT	Emitter
+162:23	,	
+162:25	IDENT	t
+162:27	*	
+162:28	IDENT	Type
+162:32	,	
+162:34	IDENT	n
+162:36	*	
+162:37	IDENT	Node
+162:41	)	
+162:43	IDENT	string
+162:50	{	
+163:2	switch	switch
+163:9	IDENT	underOf
+163:16	(	
+163:17	IDENT	t
+163:18	)	
+163:19	.	
+163:20	IDENT	kind
+163:25	{	
+164:2	case	case
+164:7	IDENT	tyInt
+164:12	,	
+164:14	IDENT	tyUntypedInt
+164:26	:	
+165:3	return	return
+165:10	STRING	"i64"
+165:15	;	\n
+166:2	case	case
+166:7	IDENT	tyByte
+166:13	:	
+167:3	return	return
+167:10	STRING	"i8"
+167:14	;	\n
+168:2	case	case
+168:7	IDENT	tyRune
+168:13	,	
+168:15	IDENT	tyUntypedRune
+168:28	:	
+169:3	return	return
+169:10	STRING	"i32"
+169:15	;	\n
+170:2	case	case
+170:7	IDENT	tyBool
+170:13	,	
+170:15	IDENT	tyUntypedBool
+170:28	:	
+171:3	return	return
+171:10	STRING	"i1"
+171:14	;	\n
+172:2	}	
+172:3	;	\n
+173:2	IDENT	unsupported
+173:13	(	
+173:14	IDENT	e
+173:15	,	
+173:17	IDENT	n
+173:18	,	
+173:20	STRING	"the type "
+173:31	+	
+173:32	IDENT	typeString
+173:42	(	
+173:43	IDENT	t
+173:44	)	
+173:45	)	
+173:46	;	\n
+174:2	return	return
+174:9	STRING	"i64"
+174:14	;	\n
+175:1	}	
+175:2	;	\n
+177:1	func	func
+177:6	IDENT	bits
+177:10	(	
+177:11	IDENT	ll
+177:14	IDENT	string
+177:20	)	
+177:22	IDENT	int
+177:26	{	
+178:2	switch	switch
+178:9	IDENT	ll
+178:12	{	
+179:2	case	case
+179:7	STRING	"i8"
+179:11	:	
+180:3	return	return
+180:10	INT	8
+180:11	;	\n
+181:2	case	case
+181:7	STRING	"i32"
+181:12	:	
+182:3	return	return
+182:10	INT	32
+182:12	;	\n
+183:2	case	case
+183:7	STRING	"i1"
+183:11	:	
+184:3	return	return
+184:10	INT	1
+184:11	;	\n
+185:2	}	
+185:3	;	\n
+186:2	return	return
+186:9	INT	64
+186:11	;	\n
+187:1	}	
+187:2	;	\n
+190:1	func	func
+190:6	IDENT	signed
+190:12	(	
+190:13	IDENT	t
+190:15	*	
+190:16	IDENT	Type
+190:20	)	
+190:22	IDENT	bool
+190:27	{	
+191:2	return	return
+191:9	IDENT	underOf
+191:16	(	
+191:17	IDENT	t
+191:18	)	
+191:19	.	
+191:20	IDENT	kind
+191:25	!=	
+191:28	IDENT	tyByte
+191:34	;	\n
+192:1	}	
+192:2	;	\n
+195:1	func	func
+195:6	IDENT	typeOf
+195:12	(	
+195:13	IDENT	e
+195:15	*	
+195:16	IDENT	Emitter
+195:23	,	
+195:25	IDENT	n
+195:27	*	
+195:28	IDENT	Node
+195:32	)	
+195:34	*	
+195:35	IDENT	Type
+195:40	{	
+196:2	if	if
+196:5	IDENT	n
+196:6	.	
+196:7	IDENT	fact
+196:12	==	
+196:15	IDENT	nil
+196:19	{	
+197:3	IDENT	emitError
+197:12	(	
+197:13	IDENT	e
+197:14	,	
+197:16	IDENT	n
+197:17	,	
+197:19	STRING	"no type was recorded for this expression"
+197:61	)	
+197:62	;	\n
+198:3	return	return
+198:10	IDENT	e
+198:11	.	
+198:12	IDENT	c
+198:13	.	
+198:14	IDENT	tInt
+198:18	;	\n
+199:2	}	
+199:3	;	\n
+200:2	return	return
+200:9	IDENT	defaultType
+200:20	(	
+200:21	IDENT	e
+200:22	.	
+200:23	IDENT	c
+200:24	,	
+200:26	IDENT	n
+200:27	.	
+200:28	IDENT	fact
+200:32	.	
+200:33	IDENT	typ
+200:36	)	
+200:37	;	\n
+201:1	}	
+201:2	;	\n
+203:1	func	func
+203:6	IDENT	zero
+203:10	(	
+203:11	IDENT	ll
+203:14	IDENT	string
+203:20	)	
+203:22	IDENT	string
+203:29	{	
+204:2	if	if
+204:5	IDENT	ll
+204:8	==	
+204:11	STRING	"i1"
+204:16	{	
+205:3	return	return
+205:10	STRING	"false"
+205:17	;	\n
+206:2	}	
+206:3	;	\n
+207:2	return	return
+207:9	STRING	"0"
+207:12	;	\n
+208:1	}	
+208:2	;	\n
+212:1	func	func
+212:6	IDENT	emFunc
+212:12	(	
+212:13	IDENT	e
+212:15	*	
+212:16	IDENT	Emitter
+212:23	,	
+212:25	IDENT	d
+212:27	*	
+212:28	IDENT	Node
+212:32	)	
+212:34	{	
+213:2	if	if
+213:5	IDENT	e
+213:6	.	
+213:7	IDENT	err
+213:11	!=	
+213:14	STRING	""
+213:17	{	
+214:3	return	return
+214:9	;	\n
+215:2	}	
+215:3	;	\n
+216:2	IDENT	name
+216:7	:=	
+216:10	IDENT	kid
+216:13	(	
+216:14	IDENT	d
+216:15	,	
+216:17	STRING	"name"
+216:23	)	
+216:24	;	\n
+217:2	IDENT	sig
+217:6	:=	
+217:9	IDENT	name
+217:13	.	
+217:14	IDENT	obj
+217:17	.	
+217:18	IDENT	typ
+217:21	;	\n
+218:2	IDENT	e
+218:3	.	
+218:4	IDENT	allocas
+218:12	=	
+218:14	IDENT	nil
+218:17	;	\n
+219:2	IDENT	e
+219:3	.	
+219:4	IDENT	body
+219:9	=	
+219:11	IDENT	nil
+219:14	;	\n
+220:2	IDENT	e
+220:3	.	
+220:4	IDENT	tmp
+220:8	=	
+220:10	INT	0
+220:11	;	\n
+221:2	IDENT	e
+221:3	.	
+221:4	IDENT	label
+221:10	=	
+221:12	INT	0
+221:13	;	\n
+222:2	IDENT	e
+222:3	.	
+222:4	IDENT	slots
+222:10	=	
+222:12	INT	0
+222:13	;	\n
+223:2	IDENT	e
+223:3	.	
+223:4	IDENT	cur
+223:8	=	
+223:10	STRING	"entry"
+223:17	;	\n
+224:2	IDENT	e
+224:3	.	
+224:4	IDENT	done
+224:9	=	
+224:11	IDENT	false
+224:16	;	\n
+225:2	IDENT	e
+225:3	.	
+225:4	IDENT	ret
+225:8	=	
+225:10	STRING	"void"
+225:16	;	\n
+226:2	if	if
+226:5	IDENT	sig
+226:8	.	
+226:9	IDENT	results
+226:17	!=	
+226:20	IDENT	nil
+226:24	{	
+227:3	if	if
+227:6	IDENT	sig
+227:9	.	
+227:10	IDENT	results
+227:17	.	
+227:18	IDENT	next
+227:23	!=	
+227:26	IDENT	nil
+227:30	{	
+228:4	IDENT	unsupported
+228:15	(	
+228:16	IDENT	e
+228:17	,	
+228:19	IDENT	d
+228:20	,	
+228:22	STRING	"a function with several results"
+228:55	)	
+228:56	;	\n
+229:4	return	return
+229:10	;	\n
+230:3	}	
+230:4	;	\n
+231:3	for	for
+231:7	IDENT	f
+231:9	:=	
+231:12	IDENT	kid
+231:15	(	
+231:16	IDENT	d
+231:17	,	
+231:19	STRING	"results"
+231:28	)	
+231:29	.	
+231:30	IDENT	first
+231:35	;	;
+231:37	IDENT	f
+231:39	!=	
+231:42	IDENT	nil
+231:45	;	;
+231:47	IDENT	f
+231:49	=	
+231:51	IDENT	f
+231:52	.	
+231:53	IDENT	next
+231:58	{	
+232:4	if	if
+232:7	IDENT	kid
+232:10	(	
+232:11	IDENT	f
+232:12	,	
+232:14	STRING	"name"
+232:20	)	
+232:22	!=	
+232:25	IDENT	nil
+232:29	{	
+233:5	IDENT	unsupported
+233:16	(	
+233:17	IDENT	e
+233:18	,	
+233:20	IDENT	f
+233:21	,	
+233:23	STRING	"a named result"
+233:39	)	
+233:40	;	\n
+234:5	return	return
+234:11	;	\n
+235:4	}	
+235:5	;	\n
+236:3	}	
+236:4	;	\n
+237:3	IDENT	e
+237:4	.	
+237:5	IDENT	ret
+237:9	=	
+237:11	IDENT	llType
+237:17	(	
+237:18	IDENT	e
+237:19	,	
+237:21	IDENT	sig
+237:24	.	
+237:25	IDENT	results
+237:32	.	
+237:33	IDENT	typ
+237:36	,	
+237:38	IDENT	d
+237:39	)	
+237:40	;	\n
+238:2	}	
+238:3	;	\n
+239:2	if	if
+239:5	IDENT	sig
+239:8	.	
+239:9	IDENT	variadic
+239:18	{	
+240:3	IDENT	unsupported
+240:14	(	
+240:15	IDENT	e
+240:16	,	
+240:18	IDENT	d
+240:19	,	
+240:21	STRING	"a variadic function"
+240:42	)	
+240:43	;	\n
+241:3	return	return
+241:9	;	\n
+242:2	}	
+242:3	;	\n
+244:2	var	var
+244:6	IDENT	names
+244:12	[	
+244:13	]	
+244:14	*	
+244:15	IDENT	Node
+244:19	;	\n
+245:2	for	for
+245:6	IDENT	f
+245:8	:=	
+245:11	IDENT	kid
+245:14	(	
+245:15	IDENT	d
+245:16	,	
+245:18	STRING	"params"
+245:26	)	
+245:27	.	
+245:28	IDENT	first
+245:33	;	;
+245:35	IDENT	f
+245:37	!=	
+245:40	IDENT	nil
+245:43	;	;
+245:45	IDENT	f
+245:47	=	
+245:49	IDENT	f
+245:50	.	
+245:51	IDENT	next
+245:56	{	
+246:3	IDENT	ns
+246:6	:=	
+246:9	IDENT	kids
+246:13	(	
+246:14	IDENT	f
+246:15	,	
+246:17	STRING	"name"
+246:23	)	
+246:24	;	\n
+247:3	if	if
+247:6	IDENT	len
+247:9	(	
+247:10	IDENT	ns
+247:12	)	
+247:14	==	
+247:17	INT	0
+247:19	{	
+248:4	IDENT	names
+248:10	=	
+248:12	IDENT	append
+248:18	(	
+248:19	IDENT	names
+248:24	,	
+248:26	IDENT	nil
+248:29	)	
+248:30	;	\n
+249:3	}	
+249:4	;	\n
+250:3	for	for
+250:7	IDENT	i
+250:9	:=	
+250:12	INT	0
+250:13	;	;
+250:15	IDENT	i
+250:17	<	
+250:19	IDENT	len
+250:22	(	
+250:23	IDENT	ns
+250:25	)	
+250:26	;	;
+250:28	IDENT	i
+250:29	++	
+250:32	{	
+251:4	IDENT	names
+251:10	=	
+251:12	IDENT	append
+251:18	(	
+251:19	IDENT	names
+251:24	,	
+251:26	IDENT	ns
+251:28	[	
+251:29	IDENT	i
+251:30	]	
+251:31	)	
+251:32	;	\n
+252:3	}	
+252:4	;	\n
+253:2	}	
+253:3	;	\n
+254:2	IDENT	head
+254:7	:=	
+254:10	STRING	"define "
+254:20	+	
+254:22	IDENT	e
+254:23	.	
+254:24	IDENT	ret
+254:28	+	
+254:30	STRING	" @goo0."
+254:40	+	
+254:42	IDENT	name
+254:46	.	
+254:47	IDENT	attr
+254:52	+	
+254:54	STRING	"("
+254:57	;	\n
+255:2	IDENT	i
+255:4	:=	
+255:7	INT	0
+255:8	;	\n
+256:2	for	for
+256:6	IDENT	p
+256:8	:=	
+256:11	IDENT	sig
+256:14	.	
+256:15	IDENT	fields
+256:21	;	;
+256:23	IDENT	p
+256:25	!=	
+256:28	IDENT	nil
+256:31	;	;
+256:33	IDENT	p
+256:35	=	
+256:37	IDENT	p
+256:38	.	
+256:39	IDENT	next
+256:44	{	
+257:3	IDENT	ll
+257:6	:=	
+257:9	IDENT	llType
+257:15	(	
+257:16	IDENT	e
+257:17	,	
+257:19	IDENT	p
+257:20	.	
+257:21	IDENT	typ
+257:24	,	
+257:26	IDENT	d
+257:27	)	
+257:28	;	\n
+258:3	IDENT	reg
+258:7	:=	
+258:10	STRING	"%p"
+258:15	+	
+258:17	IDENT	itoa
+258:21	(	
+258:22	IDENT	i
+258:23	)	
+258:24	;	\n
+259:3	if	if
+259:6	IDENT	i
+259:8	>	
+259:10	INT	0
+259:12	{	
+260:4	IDENT	head
+260:9	=	
+260:11	IDENT	head
+260:16	+	
+260:18	STRING	", "
+260:22	;	\n
+261:3	}	
+261:4	;	\n
+262:3	IDENT	head
+262:8	=	
+262:10	IDENT	head
+262:15	+	
+262:17	IDENT	ll
+262:20	+	
+262:22	STRING	" "
+262:26	+	
+262:28	IDENT	reg
+262:31	;	\n
+263:3	IDENT	n
+263:5	:=	
+263:8	IDENT	names
+263:13	[	
+263:14	IDENT	i
+263:15	]	
+263:16	;	\n
+264:3	if	if
+264:6	IDENT	n
+264:8	!=	
+264:11	IDENT	nil
+264:15	&&	
+264:18	IDENT	n
+264:19	.	
+264:20	IDENT	obj
+264:24	!=	
+264:27	IDENT	nil
+264:31	{	
+265:4	IDENT	line
+265:8	(	
+265:9	IDENT	e
+265:10	,	
+265:12	STRING	"store "
+265:20	+	
+265:21	IDENT	ll
+265:23	+	
+265:24	STRING	" "
+265:27	+	
+265:28	IDENT	reg
+265:31	+	
+265:32	STRING	", ptr "
+265:40	+	
+265:41	IDENT	slot
+265:45	(	
+265:46	IDENT	e
+265:47	,	
+265:49	IDENT	n
+265:50	.	
+265:51	IDENT	obj
+265:54	,	
+265:56	IDENT	n
+265:57	)	
+265:58	)	
+265:59	;	\n
+266:3	}	
+266:4	;	\n
+267:3	IDENT	i
+267:4	++	
+267:6	;	\n
+268:2	}	
+268:3	;	\n
+269:2	IDENT	emList
+269:8	(	
+269:9	IDENT	e
+269:10	,	
+269:12	IDENT	kid
+269:15	(	
+269:16	IDENT	d
+269:17	,	
+269:19	STRING	"body"
+269:25	)	
+269:26	)	
+269:27	;	\n
+270:2	if	if
+270:5	!	
+270:6	IDENT	e
+270:7	.	
+270:8	IDENT	done
+270:13	{	
+271:3	if	if
+271:6	IDENT	e
+271:7	.	
+271:8	IDENT	ret
+271:12	==	
+271:15	STRING	"void"
+271:22	{	
+272:4	IDENT	terminate
+272:13	(	
+272:14	IDENT	e
+272:15	,	
+272:17	STRING	"ret void"
+272:27	)	
+272:28	;	\n
+273:3	}	
+273:5	else	else
+273:10	{	
+276:4	IDENT	terminate
+276:13	(	
+276:14	IDENT	e
+276:15	,	
+276:17	STRING	"unreachable"
+276:30	)	
+276:31	;	\n
+277:3	}	
+277:4	;	\n
+278:2	}	
+278:3	;	\n
+279:2	IDENT	e
+279:3	.	
+279:4	IDENT	out
+279:8	=	
+279:10	IDENT	appendStr
+279:19	(	
+279:20	IDENT	e
+279:21	.	
+279:22	IDENT	out
+279:25	,	
+279:27	IDENT	head
+279:31	+	
+279:32	STRING	") {\nentry:\n"
+279:47	)	
+279:48	;	\n
+280:2	IDENT	e
+280:3	.	
+280:4	IDENT	out
+280:8	=	
+280:10	IDENT	appendBytes
+280:21	(	
+280:22	IDENT	e
+280:23	.	
+280:24	IDENT	out
+280:27	,	
+280:29	IDENT	e
+280:30	.	
+280:31	IDENT	allocas
+280:38	)	
+280:39	;	\n
+281:2	IDENT	e
+281:3	.	
+281:4	IDENT	out
+281:8	=	
+281:10	IDENT	appendBytes
+281:21	(	
+281:22	IDENT	e
+281:23	.	
+281:24	IDENT	out
+281:27	,	
+281:29	IDENT	e
+281:30	.	
+281:31	IDENT	body
+281:35	)	
+281:36	;	\n
+282:2	IDENT	e
+282:3	.	
+282:4	IDENT	out
+282:8	=	
+282:10	IDENT	appendStr
+282:19	(	
+282:20	IDENT	e
+282:21	.	
+282:22	IDENT	out
+282:25	,	
+282:27	STRING	"}\n\n"
+282:34	)	
+282:35	;	\n
+283:1	}	
+283:2	;	\n
+288:1	func	func
+288:6	IDENT	slot
+288:10	(	
+288:11	IDENT	e
+288:13	*	
+288:14	IDENT	Emitter
+288:21	,	
+288:23	IDENT	obj
+288:27	*	
+288:28	IDENT	Object
+288:34	,	
+288:36	IDENT	n
+288:38	*	
+288:39	IDENT	Node
+288:43	)	
+288:45	IDENT	string
+288:52	{	
+289:2	if	if
+289:5	IDENT	obj
+289:8	.	
+289:9	IDENT	reg
+289:13	==	
+289:16	STRING	""
+289:19	{	
+290:3	IDENT	e
+290:4	.	
+290:5	IDENT	slots
+290:10	++	
+290:12	;	\n
+291:3	IDENT	obj
+291:6	.	
+291:7	IDENT	reg
+291:11	=	
+291:13	STRING	"%"
+291:17	+	
+291:19	IDENT	obj
+291:22	.	
+291:23	IDENT	name
+291:28	+	
+291:30	STRING	"."
+291:34	+	
+291:36	IDENT	itoa
+291:40	(	
+291:41	IDENT	e
+291:42	.	
+291:43	IDENT	slots
+291:48	)	
+291:49	;	\n
+292:3	IDENT	e
+292:4	.	
+292:5	IDENT	allocas
+292:13	=	
+292:15	IDENT	appendStr
+292:24	(	
+292:25	IDENT	e
+292:26	.	
+292:27	IDENT	allocas
+292:34	,	
+292:36	STRING	"  "
+292:40	+	
+292:41	IDENT	obj
+292:44	.	
+292:45	IDENT	reg
+292:48	+	
+292:49	STRING	" = alloca "
+292:61	+	
+292:62	IDENT	llType
+292:68	(	
+292:69	IDENT	e
+292:70	,	
+292:72	IDENT	obj
+292:75	.	
+292:76	IDENT	typ
+292:79	,	
+292:81	IDENT	n
+292:82	)	
+292:83	+	
+292:84	STRING	"\n"
+292:88	)	
+292:89	;	\n
+293:2	}	
+293:3	;	\n
+294:2	return	return
+294:9	IDENT	obj
+294:12	.	
+294:13	IDENT	reg
+294:16	;	\n
+295:1	}	
+295:2	;	\n
+299:1	func	func
+299:6	IDENT	emList
+299:12	(	
+299:13	IDENT	e
+299:15	*	
+299:16	IDENT	Emitter
+299:23	,	
+299:25	IDENT	n
+299:27	*	
+299:28	IDENT	Node
+299:32	)	
+299:34	{	
+300:2	for	for
+300:6	IDENT	k
+300:8	:=	
+300:11	IDENT	n
+300:12	.	
+300:13	IDENT	first
+300:18	;	;
+300:20	IDENT	k
+300:22	!=	
+300:25	IDENT	nil
+300:28	;	;
+300:30	IDENT	k
+300:32	=	
+300:34	IDENT	k
+300:35	.	
+300:36	IDENT	next
+300:41	{	
+301:3	if	if
+301:6	IDENT	k
+301:7	.	
+301:8	IDENT	role
+301:13	==	
+301:16	STRING	"stmt"
+301:23	{	
+302:4	IDENT	emStmt
+302:10	(	
+302:11	IDENT	e
+302:12	,	
+302:14	IDENT	k
+302:15	)	
+302:16	;	\n
+303:3	}	
+303:4	;	\n
+304:2	}	
+304:3	;	\n
+305:1	}	
+305:2	;	\n
+307:1	func	func
+307:6	IDENT	emStmt
+307:12	(	
+307:13	IDENT	e
+307:15	*	
+307:16	IDENT	Emitter
+307:23	,	
+307:25	IDENT	n
+307:27	*	
+307:28	IDENT	Node
+307:32	)	
+307:34	{	
+308:2	if	if
+308:5	IDENT	e
+308:6	.	
+308:7	IDENT	err
+308:11	!=	
+308:14	STRING	""
+308:17	{	
+309:3	return	return
+309:9	;	\n
+310:2	}	
+310:3	;	\n
+311:2	if	if
+311:5	IDENT	e
+311:6	.	
+311:7	IDENT	done
+311:12	{	
+313:3	IDENT	startBlock
+313:13	(	
+313:14	IDENT	e
+313:15	,	
+313:17	IDENT	newLabel
+313:25	(	
+313:26	IDENT	e
+313:27	,	
+313:29	STRING	"dead"
+313:35	)	
+313:36	)	
+313:37	;	\n
+314:2	}	
+314:3	;	\n
+315:2	switch	switch
+315:9	IDENT	n
+315:10	.	
+315:11	IDENT	kind
+315:16	{	
+316:2	case	case
+316:7	STRING	"EmptyStmt"
+316:18	:	
+317:2	case	case
+317:7	STRING	"BlockStmt"
+317:18	:	
+318:3	IDENT	emList
+318:9	(	
+318:10	IDENT	e
+318:11	,	
+318:13	IDENT	n
+318:14	)	
+318:15	;	\n
+319:2	case	case
+319:7	STRING	"ExprStmt"
+319:17	:	
+320:3	IDENT	emExpr
+320:9	(	
+320:10	IDENT	e
+320:11	,	
+320:13	IDENT	n
+320:14	.	
+320:15	IDENT	first
+320:20	)	
+320:21	;	\n
+321:2	case	case
+321:7	STRING	"DeclStmt"
+321:17	:	
+322:3	IDENT	emVarDecl
+322:12	(	
+322:13	IDENT	e
+322:14	,	
+322:16	IDENT	n
+322:17	.	
+322:18	IDENT	first
+322:23	)	
+322:24	;	\n
+323:2	case	case
+323:7	STRING	"AssignStmt"
+323:19	:	
+324:3	IDENT	emAssign
+324:11	(	
+324:12	IDENT	e
+324:13	,	
+324:15	IDENT	n
+324:16	)	
+324:17	;	\n
+325:2	case	case
+325:7	STRING	"IncDecStmt"
+325:19	:	
+326:3	IDENT	emIncDec
+326:11	(	
+326:12	IDENT	e
+326:13	,	
+326:15	IDENT	n
+326:16	)	
+326:17	;	\n
+327:2	case	case
+327:7	STRING	"ReturnStmt"
+327:19	:	
+328:3	IDENT	emReturn
+328:11	(	
+328:12	IDENT	e
+328:13	,	
+328:15	IDENT	n
+328:16	)	
+328:17	;	\n
+329:2	case	case
+329:7	STRING	"IfStmt"
+329:15	:	
+330:3	IDENT	emIf
+330:7	(	
+330:8	IDENT	e
+330:9	,	
+330:11	IDENT	n
+330:12	)	
+330:13	;	\n
+331:2	case	case
+331:7	STRING	"ForStmt"
+331:16	:	
+332:3	IDENT	emFor
+332:8	(	
+332:9	IDENT	e
+332:10	,	
+332:12	IDENT	n
+332:13	)	
+332:14	;	\n
+333:2	case	case
+333:7	STRING	"SwitchStmt"
+333:19	:	
+334:3	IDENT	emSwitch
+334:11	(	
+334:12	IDENT	e
+334:13	,	
+334:15	IDENT	n
+334:16	)	
+334:17	;	\n
+335:2	case	case
+335:7	STRING	"BranchStmt"
+335:19	:	
+336:3	IDENT	emBranch
+336:11	(	
+336:12	IDENT	e
+336:13	,	
+336:15	IDENT	n
+336:16	)	
+336:17	;	\n
+337:2	default	default
+337:9	:	
+338:3	IDENT	unsupported
+338:14	(	
+338:15	IDENT	e
+338:16	,	
+338:18	IDENT	n
+338:19	,	
+338:21	STRING	"the statement "
+338:37	+	
+338:38	IDENT	n
+338:39	.	
+338:40	IDENT	kind
+338:44	)	
+338:45	;	\n
+339:2	}	
+339:3	;	\n
+340:1	}	
+340:2	;	\n
+342:1	func	func
+342:6	IDENT	store
+342:11	(	
+342:12	IDENT	e
+342:14	*	
+342:15	IDENT	Emitter
+342:22	,	
+342:24	IDENT	target
+342:31	*	
+342:32	IDENT	Node
+342:36	,	
+342:38	IDENT	v
+342:40	IDENT	string
+342:46	)	
+342:48	{	
+343:2	if	if
+343:5	IDENT	target
+343:11	.	
+343:12	IDENT	kind
+343:17	!=	
+343:20	STRING	"Ident"
+343:28	{	
+344:3	IDENT	unsupported
+344:14	(	
+344:15	IDENT	e
+344:16	,	
+344:18	IDENT	target
+344:24	,	
+344:26	STRING	"an assignment to "
+344:45	+	
+344:46	IDENT	target
+344:52	.	
+344:53	IDENT	kind
+344:57	)	
+344:58	;	\n
+345:3	return	return
+345:9	;	\n
+346:2	}	
+346:3	;	\n
+347:2	if	if
+347:5	IDENT	target
+347:11	.	
+347:12	IDENT	attr
+347:17	==	
+347:20	STRING	"_"
+347:24	{	
+348:3	return	return
+348:9	;	\n
+349:2	}	
+349:3	;	\n
+350:2	IDENT	obj
+350:6	:=	
+350:9	IDENT	target
+350:15	.	
+350:16	IDENT	obj
+350:19	;	\n
+351:2	IDENT	line
+351:6	(	
+351:7	IDENT	e
+351:8	,	
+351:10	STRING	"store "
+351:18	+	
+351:19	IDENT	llType
+351:25	(	
+351:26	IDENT	e
+351:27	,	
+351:29	IDENT	obj
+351:32	.	
+351:33	IDENT	typ
+351:36	,	
+351:38	IDENT	target
+351:44	)	
+351:45	+	
+351:46	STRING	" "
+351:49	+	
+351:50	IDENT	v
+351:51	+	
+351:52	STRING	", ptr "
+351:60	+	
+351:61	IDENT	slot
+351:65	(	
+351:66	IDENT	e
+351:67	,	
+351:69	IDENT	obj
+351:72	,	
+351:74	IDENT	target
+351:80	)	
+351:81	)	
+351:82	;	\n
+352:1	}	
+352:2	;	\n
+354:1	func	func
+354:6	IDENT	emVarDecl
+354:15	(	
+354:16	IDENT	e
+354:18	*	
+354:19	IDENT	Emitter
+354:26	,	
+354:28	IDENT	g
+354:30	*	
+354:31	IDENT	Node
+354:35	)	
+354:37	{	
+355:2	for	for
+355:6	IDENT	s
+355:8	:=	
+355:11	IDENT	g
+355:12	.	
+355:13	IDENT	first
+355:18	;	;
+355:20	IDENT	s
+355:22	!=	
+355:25	IDENT	nil
+355:28	;	;
+355:30	IDENT	s
+355:32	=	
+355:34	IDENT	s
+355:35	.	
+355:36	IDENT	next
+355:41	{	
+356:3	IDENT	names
+356:9	:=	
+356:12	IDENT	kids
+356:16	(	
+356:17	IDENT	s
+356:18	,	
+356:20	STRING	"name"
+356:26	)	
+356:27	;	\n
+357:3	IDENT	values
+357:10	:=	
+357:13	IDENT	kids
+357:17	(	
+357:18	IDENT	s
+357:19	,	
+357:21	STRING	"value"
+357:28	)	
+357:29	;	\n
+358:3	if	if
+358:6	IDENT	len
+358:9	(	
+358:10	IDENT	values
+358:16	)	
+358:18	!=	
+358:21	INT	0
+358:23	&&	
+358:26	IDENT	len
+358:29	(	
+358:30	IDENT	values
+358:36	)	
+358:38	!=	
+358:41	IDENT	len
+358:44	(	
+358:45	IDENT	names
+358:50	)	
+358:52	{	
+359:4	IDENT	unsupported
+359:15	(	
+359:16	IDENT	e
+359:17	,	
+359:19	IDENT	s
+359:20	,	
+359:22	STRING	"a declaration from a call with several results"
+359:70	)	
+359:71	;	\n
+360:4	return	return
+360:10	;	\n
+361:3	}	
+361:4	;	\n
+364:3	var	var
+364:7	IDENT	vs
+364:10	[	
+364:11	]	
+364:12	IDENT	string
+364:18	;	\n
+365:3	for	for
+365:7	IDENT	i
+365:9	:=	
+365:12	INT	0
+365:13	;	;
+365:15	IDENT	i
+365:17	<	
+365:19	IDENT	len
+365:22	(	
+365:23	IDENT	values
+365:29	)	
+365:30	;	;
+365:32	IDENT	i
+365:33	++	
+365:36	{	
+366:4	IDENT	vs
+366:7	=	
+366:9	IDENT	append
+366:15	(	
+366:16	IDENT	vs
+366:18	,	
+366:20	IDENT	emExpr
+366:26	(	
+366:27	IDENT	e
+366:28	,	
+366:30	IDENT	values
+366:36	[	
+366:37	IDENT	i
+366:38	]	
+366:39	)	
+366:40	)	
+366:41	;	\n
+367:3	}	
+367:4	;	\n
+368:3	for	for
+368:7	IDENT	i
+368:9	:=	
+368:12	INT	0
+368:13	;	;
+368:15	IDENT	i
+368:17	<	
+368:19	IDENT	len
+368:22	(	
+368:23	IDENT	names
+368:28	)	
+368:29	;	;
+368:31	IDENT	i
+368:32	++	
+368:35	{	
+369:4	if	if
+369:7	IDENT	len
+369:10	(	
+369:11	IDENT	vs
+369:13	)	
+369:15	>	
+369:17	INT	0
+369:19	{	
+370:5	IDENT	store
+370:10	(	
+370:11	IDENT	e
+370:12	,	
+370:14	IDENT	names
+370:19	[	
+370:20	IDENT	i
+370:21	]	
+370:22	,	
+370:24	IDENT	vs
+370:26	[	
+370:27	IDENT	i
+370:28	]	
+370:29	)	
+370:30	;	\n
+371:4	}	
+371:6	else	else
+371:11	if	if
+371:14	IDENT	names
+371:19	[	
+371:20	IDENT	i
+371:21	]	
+371:22	.	
+371:23	IDENT	attr
+371:28	!=	
+371:31	STRING	"_"
+371:35	{	
+372:5	IDENT	store
+372:10	(	
+372:11	IDENT	e
+372:12	,	
+372:14	IDENT	names
+372:19	[	
+372:20	IDENT	i
+372:21	]	
+372:22	,	
+372:24	IDENT	zero
+372:28	(	
+372:29	IDENT	llType
+372:35	(	
+372:36	IDENT	e
+372:37	,	
+372:39	IDENT	names
+372:44	[	
+372:45	IDENT	i
+372:46	]	
+372:47	.	
+372:48	IDENT	obj
+372:51	.	
+372:52	IDENT	typ
+372:55	,	
+372:57	IDENT	names
+372:62	[	
+372:63	IDENT	i
+372:64	]	
+372:65	)	
+372:66	)	
+372:67	)	
+372:68	;	\n
+373:4	}	
+373:5	;	\n
+374:3	}	
+374:4	;	\n
+375:2	}	
+375:3	;	\n
+376:1	}	
+376:2	;	\n
+378:1	func	func
+378:6	IDENT	emAssign
+378:14	(	
+378:15	IDENT	e
+378:17	*	
+378:18	IDENT	Emitter
+378:25	,	
+378:27	IDENT	n
+378:29	*	
+378:30	IDENT	Node
+378:34	)	
+378:36	{	
+379:2	IDENT	lhs
+379:6	:=	
+379:9	IDENT	kids
+379:13	(	
+379:14	IDENT	n
+379:15	,	
+379:17	STRING	"lhs"
+379:22	)	
+379:23	;	\n
+380:2	IDENT	rhs
+380:6	:=	
+380:9	IDENT	kids
+380:13	(	
+380:14	IDENT	n
+380:15	,	
+380:17	STRING	"rhs"
+380:22	)	
+380:23	;	\n
+381:2	IDENT	op
+381:5	:=	
+381:8	IDENT	n
+381:9	.	
+381:10	IDENT	attr
+381:14	;	\n
+382:2	if	if
+382:5	IDENT	op
+382:8	==	
+382:11	STRING	"="
+382:15	||	
+382:18	IDENT	op
+382:21	==	
+382:24	STRING	":="
+382:29	{	
+383:3	if	if
+383:6	IDENT	len
+383:9	(	
+383:10	IDENT	lhs
+383:13	)	
+383:15	!=	
+383:18	IDENT	len
+383:21	(	
+383:22	IDENT	rhs
+383:25	)	
+383:27	{	
+384:4	IDENT	unsupported
+384:15	(	
+384:16	IDENT	e
+384:17	,	
+384:19	IDENT	n
+384:20	,	
+384:22	STRING	"an assignment from a call with several results"
+384:70	)	
+384:71	;	\n
+385:4	return	return
+385:10	;	\n
+386:3	}	
+386:4	;	\n
+388:3	var	var
+388:7	IDENT	vs
+388:10	[	
+388:11	]	
+388:12	IDENT	string
+388:18	;	\n
+389:3	for	for
+389:7	IDENT	i
+389:9	:=	
+389:12	INT	0
+389:13	;	;
+389:15	IDENT	i
+389:17	<	
+389:19	IDENT	len
+389:22	(	
+389:23	IDENT	rhs
+389:26	)	
+389:27	;	;
+389:29	IDENT	i
+389:30	++	
+389:33	{	
+390:4	IDENT	vs
+390:7	=	
+390:9	IDENT	append
+390:15	(	
+390:16	IDENT	vs
+390:18	,	
+390:20	IDENT	emExpr
+390:26	(	
+390:27	IDENT	e
+390:28	,	
+390:30	IDENT	rhs
+390:33	[	
+390:34	IDENT	i
+390:35	]	
+390:36	)	
+390:37	)	
+390:38	;	\n
+391:3	}	
+391:4	;	\n
+392:3	for	for
+392:7	IDENT	i
+392:9	:=	
+392:12	INT	0
+392:13	;	;
+392:15	IDENT	i
+392:17	<	
+392:19	IDENT	len
+392:22	(	
+392:23	IDENT	lhs
+392:26	)	
+392:27	;	;
+392:29	IDENT	i
+392:30	++	
+392:33	{	
+393:4	IDENT	store
+393:9	(	
+393:10	IDENT	e
+393:11	,	
+393:13	IDENT	lhs
+393:16	[	
+393:17	IDENT	i
+393:18	]	
+393:19	,	
+393:21	IDENT	vs
+393:23	[	
+393:24	IDENT	i
+393:25	]	
+393:26	)	
+393:27	;	\n
+394:3	}	
+394:4	;	\n
+395:3	return	return
+395:9	;	\n
+396:2	}	
+396:3	;	\n
+398:2	IDENT	target
+398:9	:=	
+398:12	IDENT	lhs
+398:15	[	
+398:16	INT	0
+398:17	]	
+398:18	;	\n
+399:2	if	if
+399:5	IDENT	target
+399:11	.	
+399:12	IDENT	kind
+399:17	!=	
+399:20	STRING	"Ident"
+399:28	{	
+400:3	IDENT	unsupported
+400:14	(	
+400:15	IDENT	e
+400:16	,	
+400:18	IDENT	target
+400:24	,	
+400:26	STRING	"an assignment to "
+400:45	+	
+400:46	IDENT	target
+400:52	.	
+400:53	IDENT	kind
+400:57	)	
+400:58	;	\n
+401:3	return	return
+401:9	;	\n
+402:2	}	
+402:3	;	\n
+403:2	IDENT	t
+403:4	:=	
+403:7	IDENT	target
+403:13	.	
+403:14	IDENT	obj
+403:17	.	
+403:18	IDENT	typ
+403:21	;	\n
+404:2	IDENT	x
+404:4	:=	
+404:7	IDENT	load
+404:11	(	
+404:12	IDENT	e
+404:13	,	
+404:15	IDENT	target
+404:21	)	
+404:22	;	\n
+405:2	IDENT	y
+405:4	:=	
+405:7	IDENT	emExpr
+405:13	(	
+405:14	IDENT	e
+405:15	,	
+405:17	IDENT	rhs
+405:20	[	
+405:21	INT	0
+405:22	]	
+405:23	)	
+405:24	;	\n
+406:2	IDENT	store
+406:7	(	
+406:8	IDENT	e
+406:9	,	
+406:11	IDENT	target
+406:17	,	
+406:19	IDENT	emOp
+406:23	(	
+406:24	IDENT	e
+406:25	,	
+406:27	IDENT	n
+406:28	,	
+406:30	IDENT	op
+406:32	[	
+406:33	:	
+406:34	IDENT	len
+406:37	(	
+406:38	IDENT	op
+406:40	)	
+406:41	-	
+406:42	INT	1
+406:43	]	
+406:44	,	
+406:46	IDENT	t
+406:47	,	
+406:49	IDENT	x
+406:50	,	
+406:52	IDENT	rhs
+406:55	[	
+406:56	INT	0
+406:57	]	
+406:58	,	
+406:60	IDENT	y
+406:61	)	
+406:62	)	
+406:63	;	\n
+407:1	}	
+407:2	;	\n
+409:1	func	func
+409:6	IDENT	emIncDec
+409:14	(	
+409:15	IDENT	e
+409:17	*	
+409:18	IDENT	Emitter
+409:25	,	
+409:27	IDENT	n
+409:29	*	
+409:30	IDENT	Node
+409:34	)	
+409:36	{	
+410:2	IDENT	target
+410:9	:=	
+410:12	IDENT	n
+410:13	.	
+410:14	IDENT	first
+410:19	;	\n
+411:2	if	if
+411:5	IDENT	target
+411:11	.	
+411:12	IDENT	kind
+411:17	!=	
+411:20	STRING	"Ident"
+411:28	{	
+412:3	IDENT	unsupported
+412:14	(	
+412:15	IDENT	e
+412:16	,	
+412:18	IDENT	target
+412:24	,	
+412:26	STRING	"an increment of "
+412:44	+	
+412:45	IDENT	target
+412:51	.	
+412:52	IDENT	kind
+412:56	)	
+412:57	;	\n
+413:3	return	return
+413:9	;	\n
+414:2	}	
+414:3	;	\n
+415:2	IDENT	ll
+415:5	:=	
+415:8	IDENT	llType
+415:14	(	
+415:15	IDENT	e
+415:16	,	
+415:18	IDENT	target
+415:24	.	
+415:25	IDENT	obj
+415:28	.	
+415:29	IDENT	typ
+415:32	,	
+415:34	IDENT	target
+415:40	)	
+415:41	;	\n
+416:2	IDENT	x
+416:4	:=	
+416:7	IDENT	load
+416:11	(	
+416:12	IDENT	e
+416:13	,	
+416:15	IDENT	target
+416:21	)	
+416:22	;	\n
+417:2	IDENT	r
+417:4	:=	
+417:7	IDENT	temp
+417:11	(	
+417:12	IDENT	e
+417:13	)	
+417:14	;	\n
+418:2	if	if
+418:5	IDENT	n
+418:6	.	
+418:7	IDENT	attr
+418:12	==	
+418:15	STRING	"++"
+418:20	{	
+419:3	IDENT	line
+419:7	(	
+419:8	IDENT	e
+419:9	,	
+419:11	IDENT	r
+419:12	+	
+419:13	STRING	" = add "
+419:22	+	
+419:23	IDENT	ll
+419:25	+	
+419:26	STRING	" "
+419:29	+	
+419:30	IDENT	x
+419:31	+	
+419:32	STRING	", 1"
+419:37	)	
+419:38	;	\n
+420:2	}	
+420:4	else	else
+420:9	{	
+421:3	IDENT	line
+421:7	(	
+421:8	IDENT	e
+421:9	,	
+421:11	IDENT	r
+421:12	+	
+421:13	STRING	" = sub "
+421:22	+	
+421:23	IDENT	ll
+421:25	+	
+421:26	STRING	" "
+421:29	+	
+421:30	IDENT	x
+421:31	+	
+421:32	STRING	", 1"
+421:37	)	
+421:38	;	\n
+422:2	}	
+422:3	;	\n
+423:2	IDENT	store
+423:7	(	
+423:8	IDENT	e
+423:9	,	
+423:11	IDENT	target
+423:17	,	
+423:19	IDENT	r
+423:20	)	
+423:21	;	\n
+424:1	}	
+424:2	;	\n
+426:1	func	func
+426:6	IDENT	emReturn
+426:14	(	
+426:15	IDENT	e
+426:17	*	
+426:18	IDENT	Emitter
+426:25	,	
+426:27	IDENT	n
+426:29	*	
+426:30	IDENT	Node
+426:34	)	
+426:36	{	
+427:2	IDENT	rs
+427:5	:=	
+427:8	IDENT	kids
+427:12	(	
+427:13	IDENT	n
+427:14	,	
+427:16	STRING	"result"
+427:24	)	
+427:25	;	\n
+428:2	if	if
+428:5	IDENT	len
+428:8	(	
+428:9	IDENT	rs
+428:11	)	
+428:13	==	
+428:16	INT	0
+428:18	{	
+429:3	IDENT	terminate
+429:12	(	
+429:13	IDENT	e
+429:14	,	
+429:16	STRING	"ret void"
+429:26	)	
+429:27	;	\n
+430:3	return	return
+430:9	;	\n
+431:2	}	
+431:3	;	\n
+432:2	if	if
+432:5	IDENT	len
+432:8	(	
+432:9	IDENT	rs
+432:11	)	
+432:13	>	
+432:15	INT	1
+432:17	{	
+433:3	IDENT	unsupported
+433:14	(	
+433:15	IDENT	e
+433:16	,	
+433:18	IDENT	n
+433:19	,	
+433:21	STRING	"a return of several results"
+433:50	)	
+433:51	;	\n
+434:3	return	return
+434:9	;	\n
+435:2	}	
+435:3	;	\n
+436:2	IDENT	v
+436:4	:=	
+436:7	IDENT	emExpr
+436:13	(	
+436:14	IDENT	e
+436:15	,	
+436:17	IDENT	rs
+436:19	[	
+436:20	INT	0
+436:21	]	
+436:22	)	
+436:23	;	\n
+437:2	IDENT	terminate
+437:11	(	
+437:12	IDENT	e
+437:13	,	
+437:15	STRING	"ret "
+437:21	+	
+437:22	IDENT	e
+437:23	.	
+437:24	IDENT	ret
+437:27	+	
+437:28	STRING	" "
+437:31	+	
+437:32	IDENT	v
+437:33	)	
+437:34	;	\n
+438:1	}	
+438:2	;	\n
+440:1	func	func
+440:6	IDENT	emIf
+440:10	(	
+440:11	IDENT	e
+440:13	*	
+440:14	IDENT	Emitter
+440:21	,	
+440:23	IDENT	n
+440:25	*	
+440:26	IDENT	Node
+440:30	)	
+440:32	{	
+441:2	IDENT	init
+441:7	:=	
+441:10	IDENT	kid
+441:13	(	
+441:14	IDENT	n
+441:15	,	
+441:17	STRING	"init"
+441:23	)	
+441:24	;	\n
+442:2	IDENT	els
+442:6	:=	
+442:9	IDENT	kid
+442:12	(	
+442:13	IDENT	n
+442:14	,	
+442:16	STRING	"else"
+442:22	)	
+442:23	;	\n
+443:2	if	if
+443:5	IDENT	init
+443:9	.	
+443:10	IDENT	kind
+443:15	!=	
+443:18	STRING	"-"
+443:22	{	
+444:3	IDENT	emStmt
+444:9	(	
+444:10	IDENT	e
+444:11	,	
+444:13	IDENT	init
+444:17	)	
+444:18	;	\n
+445:2	}	
+445:3	;	\n
+446:2	IDENT	c
+446:4	:=	
+446:7	IDENT	emExpr
+446:13	(	
+446:14	IDENT	e
+446:15	,	
+446:17	IDENT	kid
+446:20	(	
+446:21	IDENT	n
+446:22	,	
+446:24	STRING	"cond"
+446:30	)	
+446:31	)	
+446:32	;	\n
+447:2	IDENT	then
+447:7	:=	
+447:10	IDENT	newLabel
+447:18	(	
+447:19	IDENT	e
+447:20	,	
+447:22	STRING	"then"
+447:28	)	
+447:29	;	\n
+448:2	IDENT	end
+448:6	:=	
+448:9	IDENT	newLabel
+448:17	(	
+448:18	IDENT	e
+448:19	,	
+448:21	STRING	"endif"
+448:28	)	
+448:29	;	\n
+449:2	IDENT	no
+449:5	:=	
+449:8	IDENT	end
+449:11	;	\n
+450:2	if	if
+450:5	IDENT	els
+450:8	.	
+450:9	IDENT	kind
+450:14	!=	
+450:17	STRING	"-"
+450:21	{	
+451:3	IDENT	no
+451:6	=	
+451:8	IDENT	newLabel
+451:16	(	
+451:17	IDENT	e
+451:18	,	
+451:20	STRING	"else"
+451:26	)	
+451:27	;	\n
+452:2	}	
+452:3	;	\n
+453:2	IDENT	branch
+453:8	(	
+453:9	IDENT	e
+453:10	,	
+453:12	IDENT	c
+453:13	,	
+453:15	IDENT	then
+453:19	,	
+453:21	IDENT	no
+453:23	)	
+453:24	;	\n
+454:2	IDENT	startBlock
+454:12	(	
+454:13	IDENT	e
+454:14	,	
+454:16	IDENT	then
+454:20	)	
+454:21	;	\n
+455:2	IDENT	emList
+455:8	(	
+455:9	IDENT	e
+455:10	,	
+455:12	IDENT	kid
+455:15	(	
+455:16	IDENT	n
+455:17	,	
+455:19	STRING	"body"
+455:25	)	
+455:26	)	
+455:27	;	\n
+456:2	if	if
+456:5	!	
+456:6	IDENT	e
+456:7	.	
+456:8	IDENT	done
+456:13	{	
+457:3	IDENT	terminate
+457:12	(	
+457:13	IDENT	e
+457:14	,	
+457:16	STRING	"br label %"
+457:28	+	
+457:29	IDENT	end
+457:32	)	
+457:33	;	\n
+458:2	}	
+458:3	;	\n
+459:2	if	if
+459:5	IDENT	els
+459:8	.	
+459:9	IDENT	kind
+459:14	!=	
+459:17	STRING	"-"
+459:21	{	
+460:3	IDENT	startBlock
+460:13	(	
+460:14	IDENT	e
+460:15	,	
+460:17	IDENT	no
+460:19	)	
+460:20	;	\n
+461:3	IDENT	emStmt
+461:9	(	
+461:10	IDENT	e
+461:11	,	
+461:13	IDENT	els
+461:16	)	
+461:17	;	\n
+462:3	if	if
+462:6	!	
+462:7	IDENT	e
+462:8	.	
+462:9	IDENT	done
+462:14	{	
+463:4	IDENT	terminate
+463:13	(	
+463:14	IDENT	e
+463:15	,	
+463:17	STRING	"br label %"
+463:29	+	
+463:30	IDENT	end
+463:33	)	
+463:34	;	\n
+464:3	}	
+464:4	;	\n
+465:2	}	
+465:3	;	\n
+466:2	IDENT	startBlock
+466:12	(	
+466:13	IDENT	e
+466:14	,	
+466:16	IDENT	end
+466:19	)	
+466:20	;	\n
+467:1	}	
+467:2	;	\n
+469:1	func	func
+469:6	IDENT	emFor
+469:11	(	
+469:12	IDENT	e
+469:14	*	
+469:15	IDENT	Emitter
+469:22	,	
+469:24	IDENT	n
+469:26	*	
+469:27	IDENT	Node
+469:31	)	
+469:33	{	
+470:2	IDENT	init
+470:7	:=	
+470:10	IDENT	kid
+470:13	(	
+470:14	IDENT	n
+470:15	,	
+470:17	STRING	"init"
+470:23	)	
+470:24	;	\n
+471:2	IDENT	cond
+471:7	:=	
+471:10	IDENT	kid
+471:13	(	
+471:14	IDENT	n
+471:15	,	
+471:17	STRING	"cond"
+471:23	)	
+471:24	;	\n
+472:2	IDENT	post
+472:7	:=	
+472:10	IDENT	kid
+472:13	(	
+472:14	IDENT	n
+472:15	,	
+472:17	STRING	"post"
+472:23	)	
+472:24	;	\n
+473:2	if	if
+473:5	IDENT	init
+473:9	.	
+473:10	IDENT	kind
+473:15	!=	
+473:18	STRING	"-"
+473:22	{	
+474:3	IDENT	emStmt
+474:9	(	
+474:10	IDENT	e
+474:11	,	
+474:13	IDENT	init
+474:17	)	
+474:18	;	\n
+475:2	}	
+475:3	;	\n
+476:2	IDENT	head
+476:7	:=	
+476:10	IDENT	newLabel
+476:18	(	
+476:19	IDENT	e
+476:20	,	
+476:22	STRING	"for"
+476:27	)	
+476:28	;	\n
+477:2	IDENT	body
+477:7	:=	
+477:10	IDENT	newLabel
+477:18	(	
+477:19	IDENT	e
+477:20	,	
+477:22	STRING	"body"
+477:28	)	
+477:29	;	\n
+478:2	IDENT	next
+478:7	:=	
+478:10	IDENT	newLabel
+478:18	(	
+478:19	IDENT	e
+478:20	,	
+478:22	STRING	"post"
+478:28	)	
+478:29	;	\n
+479:2	IDENT	end
+479:6	:=	
+479:9	IDENT	newLabel
+479:17	(	
+479:18	IDENT	e
+479:19	,	
+479:21	STRING	"endfor"
+479:29	)	
+479:30	;	\n
+480:2	IDENT	startBlock
+480:12	(	
+480:13	IDENT	e
+480:14	,	
+480:16	IDENT	head
+480:20	)	
+480:21	;	\n
+481:2	if	if
+481:5	IDENT	cond
+481:9	.	
+481:10	IDENT	kind
+481:15	!=	
+481:18	STRING	"-"
+481:22	{	
+482:3	IDENT	branch
+482:9	(	
+482:10	IDENT	e
+482:11	,	
+482:13	IDENT	emExpr
+482:19	(	
+482:20	IDENT	e
+482:21	,	
+482:23	IDENT	cond
+482:27	)	
+482:28	,	
+482:30	IDENT	body
+482:34	,	
+482:36	IDENT	end
+482:39	)	
+482:40	;	\n
+483:2	}	
+483:4	else	else
+483:9	{	
+484:3	IDENT	terminate
+484:12	(	
+484:13	IDENT	e
+484:14	,	
+484:16	STRING	"br label %"
+484:28	+	
+484:29	IDENT	body
+484:33	)	
+484:34	;	\n
+485:2	}	
+485:3	;	\n
+486:2	IDENT	startBlock
+486:12	(	
+486:13	IDENT	e
+486:14	,	
+486:16	IDENT	body
+486:20	)	
+486:21	;	\n
+487:2	IDENT	e
+487:3	.	
+487:4	IDENT	breaks
+487:11	=	
+487:13	IDENT	append
+487:19	(	
+487:20	IDENT	e
+487:21	.	
+487:22	IDENT	breaks
+487:28	,	
+487:30	IDENT	end
+487:33	)	
+487:34	;	\n
+488:2	IDENT	e
+488:3	.	
+488:4	IDENT	continues
+488:14	=	
+488:16	IDENT	append
+488:22	(	
+488:23	IDENT	e
+488:24	.	
+488:25	IDENT	continues
+488:34	,	
+488:36	IDENT	next
+488:40	)	
+488:41	;	\n
+489:2	IDENT	emList
+489:8	(	
+489:9	IDENT	e
+489:10	,	
+489:12	IDENT	kid
+489:15	(	
+489:16	IDENT	n
+489:17	,	
+489:19	STRING	"body"
+489:25	)	
+489:26	)	
+489:27	;	\n
+490:2	IDENT	e
+490:3	.	
+490:4	IDENT	breaks
+490:11	=	
+490:13	IDENT	e
+490:14	.	
+490:15	IDENT	breaks
+490:21	[	
+490:22	:	
+490:23	IDENT	len
+490:26	(	
+490:27	IDENT	e
+490:28	.	
+490:29	IDENT	breaks
+490:35	)	
+490:36	-	
+490:37	INT	1
+490:38	]	
+490:39	;	\n
+491:2	IDENT	e
+491:3	.	
+491:4	IDENT	continues
+491:14	=	
+491:16	IDENT	e
+491:17	.	
+491:18	IDENT	continues
+491:27	[	
+491:28	:	
+491:29	IDENT	len
+491:32	(	
+491:33	IDENT	e
+491:34	.	
+491:35	IDENT	continues
+491:44	)	
+491:45	-	
+491:46	INT	1
+491:47	]	
+491:48	;	\n
+492:2	IDENT	startBlock
+492:12	(	
+492:13	IDENT	e
+492:14	,	
+492:16	IDENT	next
+492:20	)	
+492:21	;	\n
+493:2	if	if
+493:5	IDENT	post
+493:9	.	
+493:10	IDENT	kind
+493:15	!=	
+493:18	STRING	"-"
+493:22	{	
+494:3	IDENT	emStmt
+494:9	(	
+494:10	IDENT	e
+494:11	,	
+494:13	IDENT	post
+494:17	)	
+494:18	;	\n
+495:2	}	
+495:3	;	\n
+496:2	IDENT	terminate
+496:11	(	
+496:12	IDENT	e
+496:13	,	
+496:15	STRING	"br label %"
+496:27	+	
+496:28	IDENT	head
+496:32	)	
+496:33	;	\n
+497:2	IDENT	startBlock
+497:12	(	
+497:13	IDENT	e
+497:14	,	
+497:16	IDENT	end
+497:19	)	
+497:20	;	\n
+498:1	}	
+498:2	;	\n
+503:1	func	func
+503:6	IDENT	emSwitch
+503:14	(	
+503:15	IDENT	e
+503:17	*	
+503:18	IDENT	Emitter
+503:25	,	
+503:27	IDENT	n
+503:29	*	
+503:30	IDENT	Node
+503:34	)	
+503:36	{	
+504:2	IDENT	init
+504:7	:=	
+504:10	IDENT	kid
+504:13	(	
+504:14	IDENT	n
+504:15	,	
+504:17	STRING	"init"
+504:23	)	
+504:24	;	\n
+505:2	IDENT	tag
+505:6	:=	
+505:9	IDENT	kid
+505:12	(	
+505:13	IDENT	n
+505:14	,	
+505:16	STRING	"tag"
+505:21	)	
+505:22	;	\n
+506:2	if	if
+506:5	IDENT	init
+506:9	.	
+506:10	IDENT	kind
+506:15	!=	
+506:18	STRING	"-"
+506:22	{	
+507:3	IDENT	emStmt
+507:9	(	
+507:10	IDENT	e
+507:11	,	
+507:13	IDENT	init
+507:17	)	
+507:18	;	\n
+508:2	}	
+508:3	;	\n
+509:2	IDENT	tv
+509:5	:=	
+509:8	STRING	""
+509:10	;	\n
+510:2	IDENT	tl
+510:5	:=	
+510:8	STRING	""
+510:10	;	\n
+511:2	if	if
+511:5	IDENT	tag
+511:8	.	
+511:9	IDENT	kind
+511:14	!=	
+511:17	STRING	"-"
+511:21	{	
+512:3	IDENT	tv
+512:6	=	
+512:8	IDENT	emExpr
+512:14	(	
+512:15	IDENT	e
+512:16	,	
+512:18	IDENT	tag
+512:21	)	
+512:22	;	\n
+513:3	IDENT	tl
+513:6	=	
+513:8	IDENT	llType
+513:14	(	
+513:15	IDENT	e
+513:16	,	
+513:18	IDENT	typeOf
+513:24	(	
+513:25	IDENT	e
+513:26	,	
+513:28	IDENT	tag
+513:31	)	
+513:32	,	
+513:34	IDENT	tag
+513:37	)	
+513:38	;	\n
+514:2	}	
+514:3	;	\n
+515:2	IDENT	clauses
+515:10	:=	
+515:13	IDENT	kids
+515:17	(	
+515:18	IDENT	kid
+515:21	(	
+515:22	IDENT	n
+515:23	,	
+515:25	STRING	"body"
+515:31	)	
+515:32	,	
+515:34	STRING	"clause"
+515:42	)	
+515:43	;	\n
+516:2	IDENT	end
+516:6	:=	
+516:9	IDENT	newLabel
+516:17	(	
+516:18	IDENT	e
+516:19	,	
+516:21	STRING	"endswitch"
+516:32	)	
+516:33	;	\n
+517:2	IDENT	dflt
+517:7	:=	
+517:10	IDENT	end
+517:13	;	\n
+518:2	var	var
+518:6	IDENT	bodies
+518:13	[	
+518:14	]	
+518:15	IDENT	string
+518:21	;	\n
+519:2	for	for
+519:6	IDENT	i
+519:8	:=	
+519:11	INT	0
+519:12	;	;
+519:14	IDENT	i
+519:16	<	
+519:18	IDENT	len
+519:21	(	
+519:22	IDENT	clauses
+519:29	)	
+519:30	;	;
+519:32	IDENT	i
+519:33	++	
+519:36	{	
+520:3	IDENT	bodies
+520:10	=	
+520:12	IDENT	append
+520:18	(	
+520:19	IDENT	bodies
+520:25	,	
+520:27	IDENT	newLabel
+520:35	(	
+520:36	IDENT	e
+520:37	,	
+520:39	STRING	"case"
+520:45	)	
+520:46	)	
+520:47	;	\n
+521:3	if	if
+521:6	IDENT	clauses
+521:13	[	
+521:14	IDENT	i
+521:15	]	
+521:16	.	
+521:17	IDENT	attr
+521:22	==	
+521:25	STRING	"default"
+521:35	{	
+522:4	IDENT	dflt
+522:9	=	
+522:11	IDENT	bodies
+522:17	[	
+522:18	IDENT	i
+522:19	]	
+522:20	;	\n
+523:3	}	
+523:4	;	\n
+524:2	}	
+524:3	;	\n
+525:2	for	for
+525:6	IDENT	i
+525:8	:=	
+525:11	INT	0
+525:12	;	;
+525:14	IDENT	i
+525:16	<	
+525:18	IDENT	len
+525:21	(	
+525:22	IDENT	clauses
+525:29	)	
+525:30	;	;
+525:32	IDENT	i
+525:33	++	
+525:36	{	
+526:3	IDENT	values
+526:10	:=	
+526:13	IDENT	kids
+526:17	(	
+526:18	IDENT	clauses
+526:25	[	
+526:26	IDENT	i
+526:27	]	
+526:28	,	
+526:30	STRING	"value"
+526:37	)	
+526:38	;	\n
+527:3	for	for
+527:7	IDENT	j
+527:9	:=	
+527:12	INT	0
+527:13	;	;
+527:15	IDENT	j
+527:17	<	
+527:19	IDENT	len
+527:22	(	
+527:23	IDENT	values
+527:29	)	
+527:30	;	;
+527:32	IDENT	j
+527:33	++	
+527:36	{	
+528:4	IDENT	c
+528:6	:=	
+528:9	IDENT	emExpr
+528:15	(	
+528:16	IDENT	e
+528:17	,	
+528:19	IDENT	values
+528:25	[	
+528:26	IDENT	j
+528:27	]	
+528:28	)	
+528:29	;	\n
+529:4	if	if
+529:7	IDENT	tag
+529:10	.	
+529:11	IDENT	kind
+529:16	!=	
+529:19	STRING	"-"
+529:23	{	
+530:5	IDENT	eq
+530:8	:=	
+530:11	IDENT	temp
+530:15	(	
+530:16	IDENT	e
+530:17	)	
+530:18	;	\n
+531:5	IDENT	line
+531:9	(	
+531:10	IDENT	e
+531:11	,	
+531:13	IDENT	eq
+531:15	+	
+531:16	STRING	" = icmp eq "
+531:29	+	
+531:30	IDENT	tl
+531:32	+	
+531:33	STRING	" "
+531:36	+	
+531:37	IDENT	tv
+531:39	+	
+531:40	STRING	", "
+531:44	+	
+531:45	IDENT	c
+531:46	)	
+531:47	;	\n
+532:5	IDENT	c
+532:7	=	
+532:9	IDENT	eq
+532:11	;	\n
+533:4	}	
+533:5	;	\n
+534:4	IDENT	miss
+534:9	:=	
+534:12	IDENT	newLabel
+534:20	(	
+534:21	IDENT	e
+534:22	,	
+534:24	STRING	"test"
+534:30	)	
+534:31	;	\n
+535:4	IDENT	branch
+535:10	(	
+535:11	IDENT	e
+535:12	,	
+535:14	IDENT	c
+535:15	,	
+535:17	IDENT	bodies
+535:23	[	
+535:24	IDENT	i
+535:25	]	
+535:26	,	
+535:28	IDENT	miss
+535:32	)	
+535:33	;	\n
+536:4	IDENT	startBlock
+536:14	(	
+536:15	IDENT	e
+536:16	,	
+536:18	IDENT	miss
+536:22	)	
+536:23	;	\n
+537:3	}	
+537:4	;	\n
+538:2	}	
+538:3	;	\n
+539:2	IDENT	terminate
+539:11	(	
+539:12	IDENT	e
+539:13	,	
+539:15	STRING	"br label %"
+539:27	+	
+539:28	IDENT	dflt
+539:32	)	
+539:33	;	\n
+540:2	IDENT	e
+540:3	.	
+540:4	IDENT	breaks
+540:11	=	
+540:13	IDENT	append
+540:19	(	
+540:20	IDENT	e
+540:21	.	
+540:22	IDENT	breaks
+540:28	,	
+540:30	IDENT	end
+540:33	)	
+540:34	;	\n
+541:2	for	for
+541:6	IDENT	i
+541:8	:=	
+541:11	INT	0
+541:12	;	;
+541:14	IDENT	i
+541:16	<	
+541:18	IDENT	len
+541:21	(	
+541:22	IDENT	clauses
+541:29	)	
+541:30	;	;
+541:32	IDENT	i
+541:33	++	
+541:36	{	
+542:3	IDENT	startBlock
+542:13	(	
+542:14	IDENT	e
+542:15	,	
+542:17	IDENT	bodies
+542:23	[	
+542:24	IDENT	i
+542:25	]	
+542:26	)	
+542:27	;	\n
+543:3	IDENT	emList
+543:9	(	
+543:10	IDENT	e
+543:11	,	
+543:13	IDENT	clauses
+543:20	[	
+543:21	IDENT	i
+543:22	]	
+543:23	)	
+543:24	;	\n
+544:3	if	if
+544:6	!	
+544:7	IDENT	e
+544:8	.	
+544:9	IDENT	done
+544:14	{	
+545:4	IDENT	terminate
+545:13	(	
+545:14	IDENT	e
+545:15	,	
+545:17	STRING	"br label %"
+545:29	+	
+545:30	IDENT	end
+545:33	)	
+545:34	;	\n
+546:3	}	
+546:4	;	\n
+547:2	}	
+547:3	;	\n
+548:2	IDENT	e
+548:3	.	
+548:4	IDENT	breaks
+548:11	=	
+548:13	IDENT	e
+548:14	.	
+548:15	IDENT	breaks
+548:21	[	
+548:22	:	
+548:23	IDENT	len
+548:26	(	
+548:27	IDENT	e
+548:28	.	
+548:29	IDENT	breaks
+548:35	)	
+548:36	-	
+548:37	INT	1
+548:38	]	
+548:39	;	\n
+549:2	IDENT	startBlock
+549:12	(	
+549:13	IDENT	e
+549:14	,	
+549:16	IDENT	end
+549:19	)	
+549:20	;	\n
+550:1	}	
+550:2	;	\n
+552:1	func	func
+552:6	IDENT	emBranch
+552:14	(	
+552:15	IDENT	e
+552:17	*	
+552:18	IDENT	Emitter
+552:25	,	
+552:27	IDENT	n
+552:29	*	
+552:30	IDENT	Node
+552:34	)	
+552:36	{	
+553:2	if	if
+553:5	IDENT	n
+553:6	.	
+553:7	IDENT	attr
+553:12	==	
+553:15	STRING	"break"
+553:23	{	
+554:3	IDENT	terminate
+554:12	(	
+554:13	IDENT	e
+554:14	,	
+554:16	STRING	"br label %"
+554:28	+	
+554:29	IDENT	e
+554:30	.	
+554:31	IDENT	breaks
+554:37	[	
+554:38	IDENT	len
+554:41	(	
+554:42	IDENT	e
+554:43	.	
+554:44	IDENT	breaks
+554:50	)	
+554:51	-	
+554:52	INT	1
+554:53	]	
+554:54	)	
+554:55	;	\n
+555:3	return	return
+555:9	;	\n
+556:2	}	
+556:3	;	\n
+557:2	IDENT	terminate
+557:11	(	
+557:12	IDENT	e
+557:13	,	
+557:15	STRING	"br label %"
+557:27	+	
+557:28	IDENT	e
+557:29	.	
+557:30	IDENT	continues
+557:39	[	
+557:40	IDENT	len
+557:43	(	
+557:44	IDENT	e
+557:45	.	
+557:46	IDENT	continues
+557:55	)	
+557:56	-	
+557:57	INT	1
+557:58	]	
+557:59	)	
+557:60	;	\n
+558:1	}	
+558:2	;	\n
+562:1	func	func
+562:6	IDENT	emExpr
+562:12	(	
+562:13	IDENT	e
+562:15	*	
+562:16	IDENT	Emitter
+562:23	,	
+562:25	IDENT	n
+562:27	*	
+562:28	IDENT	Node
+562:32	)	
+562:34	IDENT	string
+562:41	{	
+563:2	if	if
+563:5	IDENT	e
+563:6	.	
+563:7	IDENT	err
+563:11	!=	
+563:14	STRING	""
+563:17	{	
+564:3	return	return
+564:10	STRING	"undef"
+564:17	;	\n
+565:2	}	
+565:3	;	\n
+566:2	if	if
+566:5	IDENT	n
+566:6	.	
+566:7	IDENT	fact
+566:12	!=	
+566:15	IDENT	nil
+566:19	&&	
+566:22	IDENT	n
+566:23	.	
+566:24	IDENT	fact
+566:28	.	
+566:29	IDENT	mode
+566:34	==	
+566:37	IDENT	mdConst
+566:45	{	
+567:3	return	return
+567:10	IDENT	emConst
+567:17	(	
+567:18	IDENT	e
+567:19	,	
+567:21	IDENT	n
+567:22	)	
+567:23	;	\n
+568:2	}	
+568:3	;	\n
+569:2	switch	switch
+569:9	IDENT	n
+569:10	.	
+569:11	IDENT	kind
+569:16	{	
+570:2	case	case
+570:7	STRING	"ParenExpr"
+570:18	:	
+571:3	return	return
+571:10	IDENT	emExpr
+571:16	(	
+571:17	IDENT	e
+571:18	,	
+571:20	IDENT	n
+571:21	.	
+571:22	IDENT	first
+571:27	)	
+571:28	;	\n
+572:2	case	case
+572:7	STRING	"Ident"
+572:14	:	
+573:3	return	return
+573:10	IDENT	load
+573:14	(	
+573:15	IDENT	e
+573:16	,	
+573:18	IDENT	n
+573:19	)	
+573:20	;	\n
+574:2	case	case
+574:7	STRING	"UnaryExpr"
+574:18	:	
+575:3	return	return
+575:10	IDENT	emUnary
+575:17	(	
+575:18	IDENT	e
+575:19	,	
+575:21	IDENT	n
+575:22	)	
+575:23	;	\n
+576:2	case	case
+576:7	STRING	"BinaryExpr"
+576:19	:	
+577:3	return	return
+577:10	IDENT	emBinary
+577:18	(	
+577:19	IDENT	e
+577:20	,	
+577:22	IDENT	n
+577:23	)	
+577:24	;	\n
+578:2	case	case
+578:7	STRING	"CallExpr"
+578:17	:	
+579:3	return	return
+579:10	IDENT	emCall
+579:16	(	
+579:17	IDENT	e
+579:18	,	
+579:20	IDENT	n
+579:21	)	
+579:22	;	\n
+580:2	}	
+580:3	;	\n
+581:2	return	return
+581:9	IDENT	unsupported
+581:20	(	
+581:21	IDENT	e
+581:22	,	
+581:24	IDENT	n
+581:25	,	
+581:27	STRING	"the expression "
+581:44	+	
+581:45	IDENT	n
+581:46	.	
+581:47	IDENT	kind
+581:51	)	
+581:52	;	\n
+582:1	}	
+582:2	;	\n
+585:1	func	func
+585:6	IDENT	emConst
+585:13	(	
+585:14	IDENT	e
+585:16	*	
+585:17	IDENT	Emitter
+585:24	,	
+585:26	IDENT	n
+585:28	*	
+585:29	IDENT	Node
+585:33	)	
+585:35	IDENT	string
+585:42	{	
+586:2	IDENT	v
+586:4	:=	
+586:7	IDENT	n
+586:8	.	
+586:9	IDENT	fact
+586:13	.	
+586:14	IDENT	val
+586:17	;	\n
+587:2	IDENT	llType
+587:8	(	
+587:9	IDENT	e
+587:10	,	
+587:12	IDENT	typeOf
+587:18	(	
+587:19	IDENT	e
+587:20	,	
+587:22	IDENT	n
+587:23	)	
+587:24	,	
+587:26	IDENT	n
+587:27	)	
+587:28	;	\n
+588:2	switch	switch
+588:9	IDENT	v
+588:10	.	
+588:11	IDENT	kind
+588:16	{	
+589:2	case	case
+589:7	IDENT	tyUntypedBool
+589:20	:	
+590:3	if	if
+590:6	IDENT	v
+590:7	.	
+590:8	IDENT	b
+590:10	{	
+591:4	return	return
+591:11	STRING	"true"
+591:17	;	\n
+592:3	}	
+592:4	;	\n
+593:3	return	return
+593:10	STRING	"false"
+593:17	;	\n
+594:2	case	case
+594:7	IDENT	tyUntypedInt
+594:19	:	
+595:3	return	return
+595:10	IDENT	itoa
+595:14	(	
+595:15	IDENT	v
+595:16	.	
+595:17	IDENT	i
+595:18	)	
+595:19	;	\n
+596:2	}	
+596:3	;	\n
+597:2	return	return
+597:9	IDENT	unsupported
+597:20	(	
+597:21	IDENT	e
+597:22	,	
+597:24	IDENT	n
+597:25	,	
+597:27	STRING	"a string constant"
+597:46	)	
+597:47	;	\n
+598:1	}	
+598:2	;	\n
+600:1	func	func
+600:6	IDENT	load
+600:10	(	
+600:11	IDENT	e
+600:13	*	
+600:14	IDENT	Emitter
+600:21	,	
+600:23	IDENT	n
+600:25	*	
+600:26	IDENT	Node
+600:30	)	
+600:32	IDENT	string
+600:39	{	
+601:2	IDENT	obj
+601:6	:=	
+601:9	IDENT	n
+601:10	.	
+601:11	IDENT	obj
+601:14	;	\n
+602:2	if	if
+602:5	IDENT	obj
+602:9	==	
+602:12	IDENT	nil
+602:16	||	
+602:19	IDENT	obj
+602:22	.	
+602:23	IDENT	kind
+602:28	!=	
+602:31	IDENT	obVar
+602:37	||	
+602:40	IDENT	obj
+602:43	.	
+602:44	IDENT	reg
+602:48	==	
+602:51	STRING	""
+602:54	{	
+603:3	return	return
+603:10	IDENT	unsupported
+603:21	(	
+603:22	IDENT	e
+603:23	,	
+603:25	IDENT	n
+603:26	,	
+603:28	STRING	"the name "
+603:39	+	
+603:40	IDENT	n
+603:41	.	
+603:42	IDENT	attr
+603:46	+	
+603:47	STRING	" as a value"
+603:60	)	
+603:61	;	\n
+604:2	}	
+604:3	;	\n
+605:2	IDENT	r
+605:4	:=	
+605:7	IDENT	temp
+605:11	(	
+605:12	IDENT	e
+605:13	)	
+605:14	;	\n
+606:2	IDENT	line
+606:6	(	
+606:7	IDENT	e
+606:8	,	
+606:10	IDENT	r
+606:11	+	
+606:12	STRING	" = load "
+606:22	+	
+606:23	IDENT	llType
+606:29	(	
+606:30	IDENT	e
+606:31	,	
+606:33	IDENT	obj
+606:36	.	
+606:37	IDENT	typ
+606:40	,	
+606:42	IDENT	n
+606:43	)	
+606:44	+	
+606:45	STRING	", ptr "
+606:53	+	
+606:54	IDENT	obj
+606:57	.	
+606:58	IDENT	reg
+606:61	)	
+606:62	;	\n
+607:2	return	return
+607:9	IDENT	r
+607:10	;	\n
+608:1	}	
+608:2	;	\n
+610:1	func	func
+610:6	IDENT	emUnary
+610:13	(	
+610:14	IDENT	e
+610:16	*	
+610:17	IDENT	Emitter
+610:24	,	
+610:26	IDENT	n
+610:28	*	
+610:29	IDENT	Node
+610:33	)	
+610:35	IDENT	string
+610:42	{	
+611:2	IDENT	ll
+611:5	:=	
+611:8	IDENT	llType
+611:14	(	
+611:15	IDENT	e
+611:16	,	
+611:18	IDENT	typeOf
+611:24	(	
+611:25	IDENT	e
+611:26	,	
+611:28	IDENT	n
+611:29	)	
+611:30	,	
+611:32	IDENT	n
+611:33	)	
+611:34	;	\n
+612:2	if	if
+612:5	IDENT	n
+612:6	.	
+612:7	IDENT	attr
+612:12	!=	
+612:15	STRING	"-"
+612:19	&&	
+612:22	IDENT	n
+612:23	.	
+612:24	IDENT	attr
+612:29	!=	
+612:32	STRING	"+"
+612:36	&&	
+612:39	IDENT	n
+612:40	.	
+612:41	IDENT	attr
+612:46	!=	
+612:49	STRING	"!"
+612:53	&&	
+612:56	IDENT	n
+612:57	.	
+612:58	IDENT	attr
+612:63	!=	
+612:66	STRING	"^"
+612:70	{	
+613:3	return	return
+613:10	IDENT	unsupported
+613:21	(	
+613:22	IDENT	e
+613:23	,	
+613:25	IDENT	n
+613:26	,	
+613:28	STRING	"the operator "
+613:43	+	
+613:44	IDENT	n
+613:45	.	
+613:46	IDENT	attr
+613:50	)	
+613:51	;	\n
+614:2	}	
+614:3	;	\n
+615:2	IDENT	x
+615:4	:=	
+615:7	IDENT	emExpr
+615:13	(	
+615:14	IDENT	e
+615:15	,	
+615:17	IDENT	n
+615:18	.	
+615:19	IDENT	first
+615:24	)	
+615:25	;	\n
+616:2	IDENT	r
+616:4	:=	
+616:7	IDENT	temp
+616:11	(	
+616:12	IDENT	e
+616:13	)	
+616:14	;	\n
+617:2	switch	switch
+617:9	IDENT	n
+617:10	.	
+617:11	IDENT	attr
+617:16	{	
+618:2	case	case
+618:7	STRING	"+"
+618:10	:	
+619:3	return	return
+619:10	IDENT	x
+619:11	;	\n
+620:2	case	case
+620:7	STRING	"-"
+620:10	:	
+621:3	IDENT	line
+621:7	(	
+621:8	IDENT	e
+621:9	,	
+621:11	IDENT	r
+621:12	+	
+621:13	STRING	" = sub "
+621:22	+	
+621:23	IDENT	ll
+621:25	+	
+621:26	STRING	" 0, "
+621:32	+	
+621:33	IDENT	x
+621:34	)	
+621:35	;	\n
+622:2	case	case
+622:7	STRING	"!"
+622:10	:	
+623:3	IDENT	line
+623:7	(	
+623:8	IDENT	e
+623:9	,	
+623:11	IDENT	r
+623:12	+	
+623:13	STRING	" = xor i1 "
+623:25	+	
+623:26	IDENT	x
+623:27	+	
+623:28	STRING	", true"
+623:36	)	
+623:37	;	\n
+624:2	case	case
+624:7	STRING	"^"
+624:10	:	
+625:3	IDENT	line
+625:7	(	
+625:8	IDENT	e
+625:9	,	
+625:11	IDENT	r
+625:12	+	
+625:13	STRING	" = xor "
+625:22	+	
+625:23	IDENT	ll
+625:25	+	
+625:26	STRING	" "
+625:29	+	
+625:30	IDENT	x
+625:31	+	
+625:32	STRING	", -1"
+625:38	)	
+625:39	;	\n
+626:2	}	
+626:3	;	\n
+627:2	return	return
+627:9	IDENT	r
+627:10	;	\n
+628:1	}	
+628:2	;	\n
+630:1	func	func
+630:6	IDENT	emBinary
+630:14	(	
+630:15	IDENT	e
+630:17	*	
+630:18	IDENT	Emitter
+630:25	,	
+630:27	IDENT	n
+630:29	*	
+630:30	IDENT	Node
+630:34	)	
+630:36	IDENT	string
+630:43	{	
+631:2	IDENT	op
+631:5	:=	
+631:8	IDENT	n
+631:9	.	
+631:10	IDENT	attr
+631:14	;	\n
+632:2	if	if
+632:5	IDENT	op
+632:8	==	
+632:11	STRING	"&&"
+632:16	||	
+632:19	IDENT	op
+632:22	==	
+632:25	STRING	"||"
+632:30	{	
+633:3	return	return
+633:10	IDENT	emLogical
+633:19	(	
+633:20	IDENT	e
+633:21	,	
+633:23	IDENT	n
+633:24	)	
+633:25	;	\n
+634:2	}	
+634:3	;	\n
+635:2	IDENT	x
+635:4	:=	
+635:7	IDENT	n
+635:8	.	
+635:9	IDENT	first
+635:14	;	\n
+636:2	IDENT	y
+636:4	:=	
+636:7	IDENT	x
+636:8	.	
+636:9	IDENT	next
+636:13	;	\n
+637:2	IDENT	t
+637:4	:=	
+637:7	IDENT	typeOf
+637:13	(	
+637:14	IDENT	e
+637:15	,	
+637:17	IDENT	x
+637:18	)	
+637:19	;	\n
+638:2	IDENT	a
+638:4	:=	
+638:7	IDENT	emExpr
+638:13	(	
+638:14	IDENT	e
+638:15	,	
+638:17	IDENT	x
+638:18	)	
+638:19	;	\n
+639:2	IDENT	b
+639:4	:=	
+639:7	IDENT	emExpr
+639:13	(	
+639:14	IDENT	e
+639:15	,	
+639:17	IDENT	y
+639:18	)	
+639:19	;	\n
+640:2	if	if
+640:5	IDENT	isComparison
+640:17	(	
+640:18	IDENT	op
+640:20	)	
+640:22	{	
+641:3	return	return
+641:10	IDENT	emCompare
+641:19	(	
+641:20	IDENT	e
+641:21	,	
+641:23	IDENT	n
+641:24	,	
+641:26	IDENT	op
+641:28	,	
+641:30	IDENT	t
+641:31	,	
+641:33	IDENT	a
+641:34	,	
+641:36	IDENT	b
+641:37	)	
+641:38	;	\n
+642:2	}	
+642:3	;	\n
+643:2	return	return
+643:9	IDENT	emOp
+643:13	(	
+643:14	IDENT	e
+643:15	,	
+643:17	IDENT	n
+643:18	,	
+643:20	IDENT	op
+643:22	,	
+643:24	IDENT	t
+643:25	,	
+643:27	IDENT	a
+643:28	,	
+643:30	IDENT	y
+643:31	,	
+643:33	IDENT	b
+643:34	)	
+643:35	;	\n
+644:1	}	
+644:2	;	\n
+647:1	func	func
+647:6	IDENT	emLogical
+647:15	(	
+647:16	IDENT	e
+647:18	*	
+647:19	IDENT	Emitter
+647:26	,	
+647:28	IDENT	n
+647:30	*	
+647:31	IDENT	Node
+647:35	)	
+647:37	IDENT	string
+647:44	{	
+648:2	IDENT	a
+648:4	:=	
+648:7	IDENT	emExpr
+648:13	(	
+648:14	IDENT	e
+648:15	,	
+648:17	IDENT	n
+648:18	.	
+648:19	IDENT	first
+648:24	)	
+648:25	;	\n
+649:2	IDENT	from
+649:7	:=	
+649:10	IDENT	e
+649:11	.	
+649:12	IDENT	cur
+649:15	;	\n
+650:2	IDENT	right
+650:8	:=	
+650:11	IDENT	newLabel
+650:19	(	
+650:20	IDENT	e
+650:21	,	
+650:23	STRING	"rhs"
+650:28	)	
+650:29	;	\n
+651:2	IDENT	end
+651:6	:=	
+651:9	IDENT	newLabel
+651:17	(	
+651:18	IDENT	e
+651:19	,	
+651:21	STRING	"logic"
+651:28	)	
+651:29	;	\n
+652:2	IDENT	short
+652:8	:=	
+652:11	STRING	"false"
+652:18	;	\n
+653:2	if	if
+653:5	IDENT	n
+653:6	.	
+653:7	IDENT	attr
+653:12	==	
+653:15	STRING	"&&"
+653:20	{	
+654:3	IDENT	branch
+654:9	(	
+654:10	IDENT	e
+654:11	,	
+654:13	IDENT	a
+654:14	,	
+654:16	IDENT	right
+654:21	,	
+654:23	IDENT	end
+654:26	)	
+654:27	;	\n
+655:2	}	
+655:4	else	else
+655:9	{	
+656:3	IDENT	short
+656:9	=	
+656:11	STRING	"true"
+656:17	;	\n
+657:3	IDENT	branch
+657:9	(	
+657:10	IDENT	e
+657:11	,	
+657:13	IDENT	a
+657:14	,	
+657:16	IDENT	end
+657:19	,	
+657:21	IDENT	right
+657:26	)	
+657:27	;	\n
+658:2	}	
+658:3	;	\n
+659:2	IDENT	startBlock
+659:12	(	
+659:13	IDENT	e
+659:14	,	
+659:16	IDENT	right
+659:21	)	
+659:22	;	\n
+660:2	IDENT	b
+660:4	:=	
+660:7	IDENT	emExpr
+660:13	(	
+660:14	IDENT	e
+660:15	,	
+660:17	IDENT	n
+660:18	.	
+660:19	IDENT	first
+660:24	.	
+660:25	IDENT	next
+660:29	)	
+660:30	;	\n
+661:2	IDENT	rightEnd
+661:11	:=	
+661:14	IDENT	e
+661:15	.	
+661:16	IDENT	cur
+661:19	;	\n
+662:2	IDENT	terminate
+662:11	(	
+662:12	IDENT	e
+662:13	,	
+662:15	STRING	"br label %"
+662:27	+	
+662:28	IDENT	end
+662:31	)	
+662:32	;	\n
+663:2	IDENT	startBlock
+663:12	(	
+663:13	IDENT	e
+663:14	,	
+663:16	IDENT	end
+663:19	)	
+663:20	;	\n
+664:2	IDENT	r
+664:4	:=	
+664:7	IDENT	temp
+664:11	(	
+664:12	IDENT	e
+664:13	)	
+664:14	;	\n
+665:2	IDENT	line
+665:6	(	
+665:7	IDENT	e
+665:8	,	
+665:10	IDENT	r
+665:11	+	
+665:12	STRING	" = phi i1 [ "
+665:26	+	
+665:27	IDENT	short
+665:32	+	
+665:33	STRING	", %"
+665:38	+	
+665:39	IDENT	from
+665:43	+	
+665:44	STRING	" ], [ "
+665:52	+	
+665:53	IDENT	b
+665:54	+	
+665:55	STRING	", %"
+665:60	+	
+665:61	IDENT	rightEnd
+665:69	+	
+665:70	STRING	" ]"
+665:74	)	
+665:75	;	\n
+666:2	return	return
+666:9	IDENT	r
+666:10	;	\n
+667:1	}	
+667:2	;	\n
+669:1	func	func
+669:6	IDENT	emCompare
+669:15	(	
+669:16	IDENT	e
+669:18	*	
+669:19	IDENT	Emitter
+669:26	,	
+669:28	IDENT	n
+669:30	*	
+669:31	IDENT	Node
+669:35	,	
+669:37	IDENT	op
+669:40	IDENT	string
+669:46	,	
+669:48	IDENT	t
+669:50	*	
+669:51	IDENT	Type
+669:55	,	
+669:57	IDENT	a
+669:59	IDENT	string
+669:65	,	
+669:67	IDENT	b
+669:69	IDENT	string
+669:75	)	
+669:77	IDENT	string
+669:84	{	
+670:2	IDENT	ll
+670:5	:=	
+670:8	IDENT	llType
+670:14	(	
+670:15	IDENT	e
+670:16	,	
+670:18	IDENT	t
+670:19	,	
+670:21	IDENT	n
+670:22	)	
+670:23	;	\n
+671:2	IDENT	pred
+671:7	:=	
+671:10	STRING	"eq"
+671:14	;	\n
+672:2	switch	switch
+672:9	IDENT	op
+672:12	{	
+673:2	case	case
+673:7	STRING	"!="
+673:11	:	
+674:3	IDENT	pred
+674:8	=	
+674:10	STRING	"ne"
+674:14	;	\n
+675:2	case	case
+675:7	STRING	"<"
+675:10	:	
+676:3	IDENT	pred
+676:8	=	
+676:10	STRING	"slt"
+676:15	;	\n
+677:2	case	case
+677:7	STRING	"<="
+677:11	:	
+678:3	IDENT	pred
+678:8	=	
+678:10	STRING	"sle"
+678:15	;	\n
+679:2	case	case
+679:7	STRING	">"
+679:10	:	
+680:3	IDENT	pred
+680:8	=	
+680:10	STRING	"sgt"
+680:15	;	\n
+681:2	case	case
+681:7	STRING	">="
+681:11	:	
+682:3	IDENT	pred
+682:8	=	
+682:10	STRING	"sge"
+682:15	;	\n
+683:2	}	
+683:3	;	\n
+684:2	if	if
+684:5	!	
+684:6	IDENT	signed
+684:12	(	
+684:13	IDENT	t
+684:14	)	
+684:16	&&	
+684:19	IDENT	pred
+684:24	!=	
+684:27	STRING	"eq"
+684:32	&&	
+684:35	IDENT	pred
+684:40	!=	
+684:43	STRING	"ne"
+684:48	{	
+685:3	IDENT	pred
+685:8	=	
+685:10	STRING	"u"
+685:14	+	
+685:16	IDENT	pred
+685:20	[	
+685:21	INT	1
+685:22	:	
+685:23	]	
+685:24	;	\n
+686:2	}	
+686:3	;	\n
+687:2	IDENT	r
+687:4	:=	
+687:7	IDENT	temp
+687:11	(	
+687:12	IDENT	e
+687:13	)	
+687:14	;	\n
+688:2	IDENT	line
+688:6	(	
+688:7	IDENT	e
+688:8	,	
+688:10	IDENT	r
+688:11	+	
+688:12	STRING	" = icmp "
+688:22	+	
+688:23	IDENT	pred
+688:27	+	
+688:28	STRING	" "
+688:31	+	
+688:32	IDENT	ll
+688:34	+	
+688:35	STRING	" "
+688:38	+	
+688:39	IDENT	a
+688:40	+	
+688:41	STRING	", "
+688:45	+	
+688:46	IDENT	b
+688:47	)	
+688:48	;	\n
+689:2	return	return
+689:9	IDENT	r
+689:10	;	\n
+690:1	}	
+690:2	;	\n
+694:1	func	func
+694:6	IDENT	emOp
+694:10	(	
+694:11	IDENT	e
+694:13	*	
+694:14	IDENT	Emitter
+694:21	,	
+694:23	IDENT	n
+694:25	*	
+694:26	IDENT	Node
+694:30	,	
+694:32	IDENT	op
+694:35	IDENT	string
+694:41	,	
+694:43	IDENT	t
+694:45	*	
+694:46	IDENT	Type
+694:50	,	
+694:52	IDENT	a
+694:54	IDENT	string
+694:60	,	
+694:62	IDENT	yn
+694:65	*	
+694:66	IDENT	Node
+694:70	,	
+694:72	IDENT	b
+694:74	IDENT	string
+694:80	)	
+694:82	IDENT	string
+694:89	{	
+695:2	IDENT	ll
+695:5	:=	
+695:8	IDENT	llType
+695:14	(	
+695:15	IDENT	e
+695:16	,	
+695:18	IDENT	t
+695:19	,	
+695:21	IDENT	n
+695:22	)	
+695:23	;	\n
+696:2	if	if
+696:5	IDENT	op
+696:8	==	
+696:11	STRING	"<<"
+696:16	||	
+696:19	IDENT	op
+696:22	==	
+696:25	STRING	">>"
+696:30	{	
+697:3	return	return
+697:10	IDENT	emShift
+697:17	(	
+697:18	IDENT	e
+697:19	,	
+697:21	IDENT	n
+697:22	,	
+697:24	IDENT	op
+697:26	,	
+697:28	IDENT	t
+697:29	,	
+697:31	IDENT	a
+697:32	,	
+697:34	IDENT	yn
+697:36	,	
+697:38	IDENT	b
+697:39	)	
+697:40	;	\n
+698:2	}	
+698:3	;	\n
+699:2	if	if
+699:5	IDENT	op
+699:8	==	
+699:11	STRING	"/"
+699:15	||	
+699:18	IDENT	op
+699:21	==	
+699:24	STRING	"%"
+699:28	{	
+700:3	return	return
+700:10	IDENT	emDivRem
+700:18	(	
+700:19	IDENT	e
+700:20	,	
+700:22	IDENT	op
+700:24	,	
+700:26	IDENT	t
+700:27	,	
+700:29	IDENT	ll
+700:31	,	
+700:33	IDENT	a
+700:34	,	
+700:36	IDENT	b
+700:37	)	
+700:38	;	\n
+701:2	}	
+701:3	;	\n
+702:2	IDENT	ins
+702:6	:=	
+702:9	STRING	""
+702:11	;	\n
+703:2	switch	switch
+703:9	IDENT	op
+703:12	{	
+704:2	case	case
+704:7	STRING	"+"
+704:10	:	
+705:3	IDENT	ins
+705:7	=	
+705:9	STRING	"add"
+705:14	;	\n
+706:2	case	case
+706:7	STRING	"-"
+706:10	:	
+707:3	IDENT	ins
+707:7	=	
+707:9	STRING	"sub"
+707:14	;	\n
+708:2	case	case
+708:7	STRING	"*"
+708:10	:	
+709:3	IDENT	ins
+709:7	=	
+709:9	STRING	"mul"
+709:14	;	\n
+710:2	case	case
+710:7	STRING	"&"
+710:10	:	
+711:3	IDENT	ins
+711:7	=	
+711:9	STRING	"and"
+711:14	;	\n
+712:2	case	case
+712:7	STRING	"|"
+712:10	:	
+713:3	IDENT	ins
+713:7	=	
+713:9	STRING	"or"
+713:13	;	\n
+714:2	case	case
+714:7	STRING	"^"
+714:10	:	
+715:3	IDENT	ins
+715:7	=	
+715:9	STRING	"xor"
+715:14	;	\n
+716:2	default	default
+716:9	:	
+717:3	return	return
+717:10	IDENT	unsupported
+717:21	(	
+717:22	IDENT	e
+717:23	,	
+717:25	IDENT	n
+717:26	,	
+717:28	STRING	"the operator "
+717:43	+	
+717:44	IDENT	op
+717:46	)	
+717:47	;	\n
+718:2	}	
+718:3	;	\n
+719:2	IDENT	r
+719:4	:=	
+719:7	IDENT	temp
+719:11	(	
+719:12	IDENT	e
+719:13	)	
+719:14	;	\n
+720:2	IDENT	line
+720:6	(	
+720:7	IDENT	e
+720:8	,	
+720:10	IDENT	r
+720:11	+	
+720:12	STRING	" = "
+720:17	+	
+720:18	IDENT	ins
+720:21	+	
+720:22	STRING	" "
+720:25	+	
+720:26	IDENT	ll
+720:28	+	
+720:29	STRING	" "
+720:32	+	
+720:33	IDENT	a
+720:34	+	
+720:35	STRING	", "
+720:39	+	
+720:40	IDENT	b
+720:41	)	
+720:42	;	\n
+721:2	return	return
+721:9	IDENT	r
+721:10	;	\n
+722:1	}	
+722:2	;	\n
+726:1	func	func
+726:6	IDENT	emDivRem
+726:14	(	
+726:15	IDENT	e
+726:17	*	
+726:18	IDENT	Emitter
+726:25	,	
+726:27	IDENT	op
+726:30	IDENT	string
+726:36	,	
+726:38	IDENT	t
+726:40	*	
+726:41	IDENT	Type
+726:45	,	
+726:47	IDENT	ll
+726:50	IDENT	string
+726:56	,	
+726:58	IDENT	a
+726:60	IDENT	string
+726:66	,	
+726:68	IDENT	b
+726:70	IDENT	string
+726:76	)	
+726:78	IDENT	string
+726:85	{	
+727:2	IDENT	z
+727:4	:=	
+727:7	IDENT	temp
+727:11	(	
+727:12	IDENT	e
+727:13	)	
+727:14	;	\n
+728:2	IDENT	line
+728:6	(	
+728:7	IDENT	e
+728:8	,	
+728:10	IDENT	z
+728:11	+	
+728:12	STRING	" = icmp eq "
+728:25	+	
+728:26	IDENT	ll
+728:28	+	
+728:29	STRING	" "
+728:32	+	
+728:33	IDENT	b
+728:34	+	
+728:35	STRING	", 0"
+728:40	)	
+728:41	;	\n
+729:2	IDENT	bad
+729:6	:=	
+729:9	IDENT	newLabel
+729:17	(	
+729:18	IDENT	e
+729:19	,	
+729:21	STRING	"divzero"
+729:30	)	
+729:31	;	\n
+730:2	IDENT	ok
+730:5	:=	
+730:8	IDENT	newLabel
+730:16	(	
+730:17	IDENT	e
+730:18	,	
+730:20	STRING	"divok"
+730:27	)	
+730:28	;	\n
+731:2	IDENT	branch
+731:8	(	
+731:9	IDENT	e
+731:10	,	
+731:12	IDENT	z
+731:13	,	
+731:15	IDENT	bad
+731:18	,	
+731:20	IDENT	ok
+731:22	)	
+731:23	;	\n
+732:2	IDENT	startBlock
+732:12	(	
+732:13	IDENT	e
+732:14	,	
+732:16	IDENT	bad
+732:19	)	
+732:20	;	\n
+733:2	IDENT	line
+733:6	(	
+733:7	IDENT	e
+733:8	,	
+733:10	STRING	"call void @goo_panic(ptr @goo0.divzero)"
+733:51	)	
+733:52	;	\n
+734:2	IDENT	terminate
+734:11	(	
+734:12	IDENT	e
+734:13	,	
+734:15	STRING	"unreachable"
+734:28	)	
+734:29	;	\n
+735:2	IDENT	startBlock
+735:12	(	
+735:13	IDENT	e
+735:14	,	
+735:16	IDENT	ok
+735:18	)	
+735:19	;	\n
+736:2	IDENT	r
+736:4	:=	
+736:7	IDENT	temp
+736:11	(	
+736:12	IDENT	e
+736:13	)	
+736:14	;	\n
+737:2	if	if
+737:5	!	
+737:6	IDENT	signed
+737:12	(	
+737:13	IDENT	t
+737:14	)	
+737:16	{	
+738:3	if	if
+738:6	IDENT	op
+738:9	==	
+738:12	STRING	"/"
+738:16	{	
+739:4	IDENT	line
+739:8	(	
+739:9	IDENT	e
+739:10	,	
+739:12	IDENT	r
+739:13	+	
+739:14	STRING	" = udiv "
+739:24	+	
+739:25	IDENT	ll
+739:27	+	
+739:28	STRING	" "
+739:31	+	
+739:32	IDENT	a
+739:33	+	
+739:34	STRING	", "
+739:38	+	
+739:39	IDENT	b
+739:40	)	
+739:41	;	\n
+740:3	}	
+740:5	else	else
+740:10	{	
+741:4	IDENT	line
+741:8	(	
+741:9	IDENT	e
+741:10	,	
+741:12	IDENT	r
+741:13	+	
+741:14	STRING	" = urem "
+741:24	+	
+741:25	IDENT	ll
+741:27	+	
+741:28	STRING	" "
+741:31	+	
+741:32	IDENT	a
+741:33	+	
+741:34	STRING	", "
+741:38	+	
+741:39	IDENT	b
+741:40	)	
+741:41	;	\n
+742:3	}	
+742:4	;	\n
+743:3	return	return
+743:10	IDENT	r
+743:11	;	\n
+744:2	}	
+744:3	;	\n
+745:2	IDENT	m
+745:4	:=	
+745:7	IDENT	temp
+745:11	(	
+745:12	IDENT	e
+745:13	)	
+745:14	;	\n
+746:2	IDENT	line
+746:6	(	
+746:7	IDENT	e
+746:8	,	
+746:10	IDENT	m
+746:11	+	
+746:12	STRING	" = icmp eq "
+746:25	+	
+746:26	IDENT	ll
+746:28	+	
+746:29	STRING	" "
+746:32	+	
+746:33	IDENT	b
+746:34	+	
+746:35	STRING	", -1"
+746:41	)	
+746:42	;	\n
+747:2	IDENT	neg
+747:6	:=	
+747:9	IDENT	newLabel
+747:17	(	
+747:18	IDENT	e
+747:19	,	
+747:21	STRING	"divneg"
+747:29	)	
+747:30	;	\n
+748:2	IDENT	norm
+748:7	:=	
+748:10	IDENT	newLabel
+748:18	(	
+748:19	IDENT	e
+748:20	,	
+748:22	STRING	"divnorm"
+748:31	)	
+748:32	;	\n
+749:2	IDENT	join
+749:7	:=	
+749:10	IDENT	newLabel
+749:18	(	
+749:19	IDENT	e
+749:20	,	
+749:22	STRING	"divjoin"
+749:31	)	
+749:32	;	\n
+750:2	IDENT	branch
+750:8	(	
+750:9	IDENT	e
+750:10	,	
+750:12	IDENT	m
+750:13	,	
+750:15	IDENT	neg
+750:18	,	
+750:20	IDENT	norm
+750:24	)	
+750:25	;	\n
+751:2	IDENT	startBlock
+751:12	(	
+751:13	IDENT	e
+751:14	,	
+751:16	IDENT	neg
+751:19	)	
+751:20	;	\n
+752:2	IDENT	w
+752:4	:=	
+752:7	STRING	"0"
+752:10	;	\n
+753:2	if	if
+753:5	IDENT	op
+753:8	==	
+753:11	STRING	"/"
+753:15	{	
+754:3	IDENT	w
+754:5	=	
+754:7	IDENT	temp
+754:11	(	
+754:12	IDENT	e
+754:13	)	
+754:14	;	\n
+755:3	IDENT	line
+755:7	(	
+755:8	IDENT	e
+755:9	,	
+755:11	IDENT	w
+755:12	+	
+755:13	STRING	" = sub "
+755:22	+	
+755:23	IDENT	ll
+755:25	+	
+755:26	STRING	" 0, "
+755:32	+	
+755:33	IDENT	a
+755:34	)	
+755:35	;	\n
+756:2	}	
+756:3	;	\n
+757:2	IDENT	terminate
+757:11	(	
+757:12	IDENT	e
+757:13	,	
+757:15	STRING	"br label %"
+757:27	+	
+757:28	IDENT	join
+757:32	)	
+757:33	;	\n
+758:2	IDENT	startBlock
+758:12	(	
+758:13	IDENT	e
+758:14	,	
+758:16	IDENT	norm
+758:20	)	
+758:21	;	\n
+759:2	IDENT	q
+759:4	:=	
+759:7	IDENT	temp
+759:11	(	
+759:12	IDENT	e
+759:13	)	
+759:14	;	\n
+760:2	if	if
+760:5	IDENT	op
+760:8	==	
+760:11	STRING	"/"
+760:15	{	
+761:3	IDENT	line
+761:7	(	
+761:8	IDENT	e
+761:9	,	
+761:11	IDENT	q
+761:12	+	
+761:13	STRING	" = sdiv "
+761:23	+	
+761:24	IDENT	ll
+761:26	+	
+761:27	STRING	" "
+761:30	+	
+761:31	IDENT	a
+761:32	+	
+761:33	STRING	", "
+761:37	+	
+761:38	IDENT	b
+761:39	)	
+761:40	;	\n
+762:2	}	
+762:4	else	else
+762:9	{	
+763:3	IDENT	line
+763:7	(	
+763:8	IDENT	e
+763:9	,	
+763:11	IDENT	q
+763:12	+	
+763:13	STRING	" = srem "
+763:23	+	
+763:24	IDENT	ll
+763:26	+	
+763:27	STRING	" "
+763:30	+	
+763:31	IDENT	a
+763:32	+	
+763:33	STRING	", "
+763:37	+	
+763:38	IDENT	b
+763:39	)	
+763:40	;	\n
+764:2	}	
+764:3	;	\n
+765:2	IDENT	terminate
+765:11	(	
+765:12	IDENT	e
+765:13	,	
+765:15	STRING	"br label %"
+765:27	+	
+765:28	IDENT	join
+765:32	)	
+765:33	;	\n
+766:2	IDENT	startBlock
+766:12	(	
+766:13	IDENT	e
+766:14	,	
+766:16	IDENT	join
+766:20	)	
+766:21	;	\n
+767:2	IDENT	line
+767:6	(	
+767:7	IDENT	e
+767:8	,	
+767:10	IDENT	r
+767:11	+	
+767:12	STRING	" = phi "
+767:21	+	
+767:22	IDENT	ll
+767:24	+	
+767:25	STRING	" [ "
+767:30	+	
+767:31	IDENT	w
+767:32	+	
+767:33	STRING	", %"
+767:38	+	
+767:39	IDENT	neg
+767:42	+	
+767:43	STRING	" ], [ "
+767:51	+	
+767:52	IDENT	q
+767:53	+	
+767:54	STRING	", %"
+767:59	+	
+767:60	IDENT	norm
+767:64	+	
+767:65	STRING	" ]"
+767:69	)	
+767:70	;	\n
+768:2	return	return
+768:9	IDENT	r
+768:10	;	\n
+769:1	}	
+769:2	;	\n
+774:1	func	func
+774:6	IDENT	emShift
+774:13	(	
+774:14	IDENT	e
+774:16	*	
+774:17	IDENT	Emitter
+774:24	,	
+774:26	IDENT	n
+774:28	*	
+774:29	IDENT	Node
+774:33	,	
+774:35	IDENT	op
+774:38	IDENT	string
+774:44	,	
+774:46	IDENT	t
+774:48	*	
+774:49	IDENT	Type
+774:53	,	
+774:55	IDENT	a
+774:57	IDENT	string
+774:63	,	
+774:65	IDENT	yn
+774:68	*	
+774:69	IDENT	Node
+774:73	,	
+774:75	IDENT	s
+774:77	IDENT	string
+774:83	)	
+774:85	IDENT	string
+774:92	{	
+775:2	IDENT	ll
+775:5	:=	
+775:8	IDENT	llType
+775:14	(	
+775:15	IDENT	e
+775:16	,	
+775:18	IDENT	t
+775:19	,	
+775:21	IDENT	n
+775:22	)	
+775:23	;	\n
+776:2	IDENT	ct
+776:5	:=	
+776:8	IDENT	typeOf
+776:14	(	
+776:15	IDENT	e
+776:16	,	
+776:18	IDENT	yn
+776:20	)	
+776:21	;	\n
+777:2	IDENT	cl
+777:5	:=	
+777:8	IDENT	llType
+777:14	(	
+777:15	IDENT	e
+777:16	,	
+777:18	IDENT	ct
+777:20	,	
+777:22	IDENT	yn
+777:24	)	
+777:25	;	\n
+778:2	if	if
+778:5	IDENT	signed
+778:11	(	
+778:12	IDENT	ct
+778:14	)	
+778:16	&&	
+778:19	IDENT	yn
+778:21	.	
+778:22	IDENT	fact
+778:26	.	
+778:27	IDENT	mode
+778:32	!=	
+778:35	IDENT	mdConst
+778:43	{	
+779:3	IDENT	z
+779:5	:=	
+779:8	IDENT	temp
+779:12	(	
+779:13	IDENT	e
+779:14	)	
+779:15	;	\n
+780:3	IDENT	line
+780:7	(	
+780:8	IDENT	e
+780:9	,	
+780:11	IDENT	z
+780:12	+	
+780:13	STRING	" = icmp slt "
+780:27	+	
+780:28	IDENT	cl
+780:30	+	
+780:31	STRING	" "
+780:34	+	
+780:35	IDENT	s
+780:36	+	
+780:37	STRING	", 0"
+780:42	)	
+780:43	;	\n
+781:3	IDENT	bad
+781:7	:=	
+781:10	IDENT	newLabel
+781:18	(	
+781:19	IDENT	e
+781:20	,	
+781:22	STRING	"shneg"
+781:29	)	
+781:30	;	\n
+782:3	IDENT	ok
+782:6	:=	
+782:9	IDENT	newLabel
+782:17	(	
+782:18	IDENT	e
+782:19	,	
+782:21	STRING	"shok"
+782:27	)	
+782:28	;	\n
+783:3	IDENT	branch
+783:9	(	
+783:10	IDENT	e
+783:11	,	
+783:13	IDENT	z
+783:14	,	
+783:16	IDENT	bad
+783:19	,	
+783:21	IDENT	ok
+783:23	)	
+783:24	;	\n
+784:3	IDENT	startBlock
+784:13	(	
+784:14	IDENT	e
+784:15	,	
+784:17	IDENT	bad
+784:20	)	
+784:21	;	\n
+785:3	IDENT	line
+785:7	(	
+785:8	IDENT	e
+785:9	,	
+785:11	STRING	"call void @goo_panic(ptr @goo0.shneg)"
+785:50	)	
+785:51	;	\n
+786:3	IDENT	terminate
+786:12	(	
+786:13	IDENT	e
+786:14	,	
+786:16	STRING	"unreachable"
+786:29	)	
+786:30	;	\n
+787:3	IDENT	startBlock
+787:13	(	
+787:14	IDENT	e
+787:15	,	
+787:17	IDENT	ok
+787:19	)	
+787:20	;	\n
+788:2	}	
+788:3	;	\n
+789:2	IDENT	w
+789:4	:=	
+789:7	IDENT	bits
+789:11	(	
+789:12	IDENT	ll
+789:14	)	
+789:15	;	\n
+790:2	IDENT	in
+790:5	:=	
+790:8	IDENT	temp
+790:12	(	
+790:13	IDENT	e
+790:14	)	
+790:15	;	\n
+791:2	IDENT	line
+791:6	(	
+791:7	IDENT	e
+791:8	,	
+791:10	IDENT	in
+791:12	+	
+791:13	STRING	" = icmp ult "
+791:27	+	
+791:28	IDENT	cl
+791:30	+	
+791:31	STRING	" "
+791:34	+	
+791:35	IDENT	s
+791:36	+	
+791:37	STRING	", "
+791:41	+	
+791:42	IDENT	itoa
+791:46	(	
+791:47	IDENT	w
+791:48	)	
+791:49	)	
+791:50	;	\n
+792:2	IDENT	c
+792:4	:=	
+792:7	IDENT	s
+792:8	;	\n
+793:2	if	if
+793:5	IDENT	bits
+793:9	(	
+793:10	IDENT	cl
+793:12	)	
+793:14	>	
+793:16	IDENT	w
+793:18	{	
+794:3	IDENT	c
+794:5	=	
+794:7	IDENT	temp
+794:11	(	
+794:12	IDENT	e
+794:13	)	
+794:14	;	\n
+795:3	IDENT	line
+795:7	(	
+795:8	IDENT	e
+795:9	,	
+795:11	IDENT	c
+795:12	+	
+795:13	STRING	" = trunc "
+795:24	+	
+795:25	IDENT	cl
+795:27	+	
+795:28	STRING	" "
+795:31	+	
+795:32	IDENT	s
+795:33	+	
+795:34	STRING	" to "
+795:40	+	
+795:41	IDENT	ll
+795:43	)	
+795:44	;	\n
+796:2	}	
+796:4	else	else
+796:9	if	if
+796:12	IDENT	bits
+796:16	(	
+796:17	IDENT	cl
+796:19	)	
+796:21	<	
+796:23	IDENT	w
+796:25	{	
+797:3	IDENT	c
+797:5	=	
+797:7	IDENT	temp
+797:11	(	
+797:12	IDENT	e
+797:13	)	
+797:14	;	\n
+798:3	IDENT	line
+798:7	(	
+798:8	IDENT	e
+798:9	,	
+798:11	IDENT	c
+798:12	+	
+798:13	STRING	" = zext "
+798:23	+	
+798:24	IDENT	cl
+798:26	+	
+798:27	STRING	" "
+798:30	+	
+798:31	IDENT	s
+798:32	+	
+798:33	STRING	" to "
+798:39	+	
+798:40	IDENT	ll
+798:42	)	
+798:43	;	\n
+799:2	}	
+799:3	;	\n
+800:2	IDENT	raw
+800:6	:=	
+800:9	IDENT	temp
+800:13	(	
+800:14	IDENT	e
+800:15	)	
+800:16	;	\n
+801:2	IDENT	fill
+801:7	:=	
+801:10	STRING	"0"
+801:13	;	\n
+802:2	if	if
+802:5	IDENT	op
+802:8	==	
+802:11	STRING	"<<"
+802:16	{	
+803:3	IDENT	line
+803:7	(	
+803:8	IDENT	e
+803:9	,	
+803:11	IDENT	raw
+803:14	+	
+803:15	STRING	" = shl "
+803:24	+	
+803:25	IDENT	ll
+803:27	+	
+803:28	STRING	" "
+803:31	+	
+803:32	IDENT	a
+803:33	+	
+803:34	STRING	", "
+803:38	+	
+803:39	IDENT	c
+803:40	)	
+803:41	;	\n
+804:2	}	
+804:4	else	else
+804:9	if	if
+804:12	IDENT	signed
+804:18	(	
+804:19	IDENT	t
+804:20	)	
+804:22	{	
+805:3	IDENT	line
+805:7	(	
+805:8	IDENT	e
+805:9	,	
+805:11	IDENT	raw
+805:14	+	
+805:15	STRING	" = ashr "
+805:25	+	
+805:26	IDENT	ll
+805:28	+	
+805:29	STRING	" "
+805:32	+	
+805:33	IDENT	a
+805:34	+	
+805:35	STRING	", "
+805:39	+	
+805:40	IDENT	c
+805:41	)	
+805:42	;	\n
+806:3	IDENT	fill
+806:8	=	
+806:10	IDENT	temp
+806:14	(	
+806:15	IDENT	e
+806:16	)	
+806:17	;	\n
+807:3	IDENT	line
+807:7	(	
+807:8	IDENT	e
+807:9	,	
+807:11	IDENT	fill
+807:15	+	
+807:16	STRING	" = ashr "
+807:26	+	
+807:27	IDENT	ll
+807:29	+	
+807:30	STRING	" "
+807:33	+	
+807:34	IDENT	a
+807:35	+	
+807:36	STRING	", "
+807:40	+	
+807:41	IDENT	itoa
+807:45	(	
+807:46	IDENT	w
+807:47	-	
+807:48	INT	1
+807:49	)	
+807:50	)	
+807:51	;	\n
+808:2	}	
+808:4	else	else
+808:9	{	
+809:3	IDENT	line
+809:7	(	
+809:8	IDENT	e
+809:9	,	
+809:11	IDENT	raw
+809:14	+	
+809:15	STRING	" = lshr "
+809:25	+	
+809:26	IDENT	ll
+809:28	+	
+809:29	STRING	" "
+809:32	+	
+809:33	IDENT	a
+809:34	+	
+809:35	STRING	", "
+809:39	+	
+809:40	IDENT	c
+809:41	)	
+809:42	;	\n
+810:2	}	
+810:3	;	\n
+811:2	IDENT	r
+811:4	:=	
+811:7	IDENT	temp
+811:11	(	
+811:12	IDENT	e
+811:13	)	
+811:14	;	\n
+812:2	IDENT	line
+812:6	(	
+812:7	IDENT	e
+812:8	,	
+812:10	IDENT	r
+812:11	+	
+812:12	STRING	" = select i1 "
+812:27	+	
+812:28	IDENT	in
+812:30	+	
+812:31	STRING	", "
+812:35	+	
+812:36	IDENT	ll
+812:38	+	
+812:39	STRING	" "
+812:42	+	
+812:43	IDENT	raw
+812:46	+	
+812:47	STRING	", "
+812:51	+	
+812:52	IDENT	ll
+812:54	+	
+812:55	STRING	" "
+812:58	+	
+812:59	IDENT	fill
+812:63	)	
+812:64	;	\n
+813:2	return	return
+813:9	IDENT	r
+813:10	;	\n
+814:1	}	
+814:2	;	\n
+816:1	func	func
+816:6	IDENT	emCall
+816:12	(	
+816:13	IDENT	e
+816:15	*	
+816:16	IDENT	Emitter
+816:23	,	
+816:25	IDENT	n
+816:27	*	
+816:28	IDENT	Node
+816:32	)	
+816:34	IDENT	string
+816:41	{	
+817:2	IDENT	fun
+817:6	:=	
+817:9	IDENT	n
+817:10	.	
+817:11	IDENT	first
+817:16	;	\n
+818:2	if	if
+818:5	IDENT	fun
+818:8	.	
+818:9	IDENT	fact
+818:14	!=	
+818:17	IDENT	nil
+818:21	&&	
+818:24	IDENT	fun
+818:27	.	
+818:28	IDENT	fact
+818:32	.	
+818:33	IDENT	mode
+818:38	==	
+818:41	IDENT	mdType
+818:48	{	
+819:3	return	return
+819:10	IDENT	emConversion
+819:22	(	
+819:23	IDENT	e
+819:24	,	
+819:26	IDENT	n
+819:27	,	
+819:29	IDENT	fun
+819:32	.	
+819:33	IDENT	fact
+819:37	.	
+819:38	IDENT	typ
+819:41	,	
+819:43	IDENT	fun
+819:46	.	
+819:47	IDENT	next
+819:51	)	
+819:52	;	\n
+820:2	}	
+820:3	;	\n
+821:2	if	if
+821:5	IDENT	fun
+821:8	.	
+821:9	IDENT	kind
+821:14	==	
+821:17	STRING	"SelectorExpr"
+821:32	{	
+822:3	return	return
+822:10	IDENT	emOsCall
+822:18	(	
+822:19	IDENT	e
+822:20	,	
+822:22	IDENT	n
+822:23	,	
+822:25	IDENT	fun
+822:28	)	
+822:29	;	\n
+823:2	}	
+823:3	;	\n
+824:2	if	if
+824:5	IDENT	fun
+824:8	.	
+824:9	IDENT	kind
+824:14	!=	
+824:17	STRING	"Ident"
+824:25	||	
+824:28	IDENT	fun
+824:31	.	
+824:32	IDENT	obj
+824:36	==	
+824:39	IDENT	nil
+824:43	||	
+824:46	IDENT	fun
+824:49	.	
+824:50	IDENT	obj
+824:53	.	
+824:54	IDENT	kind
+824:59	!=	
+824:62	IDENT	obFunc
+824:69	{	
+825:3	return	return
+825:10	IDENT	unsupported
+825:21	(	
+825:22	IDENT	e
+825:23	,	
+825:25	IDENT	n
+825:26	,	
+825:28	STRING	"a call of "
+825:40	+	
+825:41	IDENT	fun
+825:44	.	
+825:45	IDENT	attr
+825:49	)	
+825:50	;	\n
+826:2	}	
+826:3	;	\n
+827:2	IDENT	sig
+827:6	:=	
+827:9	IDENT	fun
+827:12	.	
+827:13	IDENT	obj
+827:16	.	
+827:17	IDENT	typ
+827:20	;	\n
+828:2	IDENT	args
+828:7	:=	
+828:10	STRING	""
+828:12	;	\n
+829:2	IDENT	p
+829:4	:=	
+829:7	IDENT	sig
+829:10	.	
+829:11	IDENT	fields
+829:17	;	\n
+830:2	for	for
+830:6	IDENT	a
+830:8	:=	
+830:11	IDENT	fun
+830:14	.	
+830:15	IDENT	next
+830:19	;	;
+830:21	IDENT	a
+830:23	!=	
+830:26	IDENT	nil
+830:29	;	;
+830:31	IDENT	a
+830:33	=	
+830:35	IDENT	a
+830:36	.	
+830:37	IDENT	next
+830:42	{	
+831:3	IDENT	v
+831:5	:=	
+831:8	IDENT	emExpr
+831:14	(	
+831:15	IDENT	e
+831:16	,	
+831:18	IDENT	a
+831:19	)	
+831:20	;	\n
+832:3	if	if
+832:6	IDENT	args
+832:11	!=	
+832:14	STRING	""
+832:17	{	
+833:4	IDENT	args
+833:9	=	
+833:11	IDENT	args
+833:16	+	
+833:18	STRING	", "
+833:22	;	\n
+834:3	}	
+834:4	;	\n
+835:3	IDENT	args
+835:8	=	
+835:10	IDENT	args
+835:15	+	
+835:17	IDENT	llType
+835:23	(	
+835:24	IDENT	e
+835:25	,	
+835:27	IDENT	p
+835:28	.	
+835:29	IDENT	typ
+835:32	,	
+835:34	IDENT	a
+835:35	)	
+835:37	+	
+835:39	STRING	" "
+835:43	+	
+835:45	IDENT	v
+835:46	;	\n
+836:3	IDENT	p
+836:5	=	
+836:7	IDENT	p
+836:8	.	
+836:9	IDENT	next
+836:13	;	\n
+837:2	}	
+837:3	;	\n
+838:2	if	if
+838:5	IDENT	sig
+838:8	.	
+838:9	IDENT	results
+838:17	==	
+838:20	IDENT	nil
+838:24	{	
+839:3	IDENT	line
+839:7	(	
+839:8	IDENT	e
+839:9	,	
+839:11	STRING	"call void @goo0."
+839:29	+	
+839:30	IDENT	fun
+839:33	.	
+839:34	IDENT	attr
+839:38	+	
+839:39	STRING	"("
+839:42	+	
+839:43	IDENT	args
+839:47	+	
+839:48	STRING	")"
+839:51	)	
+839:52	;	\n
+840:3	return	return
+840:10	STRING	""
+840:12	;	\n
+841:2	}	
+841:3	;	\n
+842:2	if	if
+842:5	IDENT	sig
+842:8	.	
+842:9	IDENT	results
+842:16	.	
+842:17	IDENT	next
+842:22	!=	
+842:25	IDENT	nil
+842:29	{	
+843:3	return	return
+843:10	IDENT	unsupported
+843:21	(	
+843:22	IDENT	e
+843:23	,	
+843:25	IDENT	n
+843:26	,	
+843:28	STRING	"a call with several results"
+843:57	)	
+843:58	;	\n
+844:2	}	
+844:3	;	\n
+845:2	IDENT	r
+845:4	:=	
+845:7	IDENT	temp
+845:11	(	
+845:12	IDENT	e
+845:13	)	
+845:14	;	\n
+846:2	IDENT	line
+846:6	(	
+846:7	IDENT	e
+846:8	,	
+846:10	IDENT	r
+846:11	+	
+846:12	STRING	" = call "
+846:22	+	
+846:23	IDENT	llType
+846:29	(	
+846:30	IDENT	e
+846:31	,	
+846:33	IDENT	sig
+846:36	.	
+846:37	IDENT	results
+846:44	.	
+846:45	IDENT	typ
+846:48	,	
+846:50	IDENT	n
+846:51	)	
+846:52	+	
+846:53	STRING	" @goo0."
+846:62	+	
+846:63	IDENT	fun
+846:66	.	
+846:67	IDENT	attr
+846:71	+	
+846:72	STRING	"("
+846:75	+	
+846:76	IDENT	args
+846:80	+	
+846:81	STRING	")"
+846:84	)	
+846:85	;	\n
+847:2	return	return
+847:9	IDENT	r
+847:10	;	\n
+848:1	}	
+848:2	;	\n
+852:1	func	func
+852:6	IDENT	emConversion
+852:18	(	
+852:19	IDENT	e
+852:21	*	
+852:22	IDENT	Emitter
+852:29	,	
+852:31	IDENT	n
+852:33	*	
+852:34	IDENT	Node
+852:38	,	
+852:40	IDENT	t
+852:42	*	
+852:43	IDENT	Type
+852:47	,	
+852:49	IDENT	arg
+852:53	*	
+852:54	IDENT	Node
+852:58	)	
+852:60	IDENT	string
+852:67	{	
+853:2	IDENT	to
+853:5	:=	
+853:8	IDENT	llType
+853:14	(	
+853:15	IDENT	e
+853:16	,	
+853:18	IDENT	t
+853:19	,	
+853:21	IDENT	n
+853:22	)	
+853:23	;	\n
+854:2	IDENT	st
+854:5	:=	
+854:8	IDENT	typeOf
+854:14	(	
+854:15	IDENT	e
+854:16	,	
+854:18	IDENT	arg
+854:21	)	
+854:22	;	\n
+855:2	IDENT	from
+855:7	:=	
+855:10	IDENT	llType
+855:16	(	
+855:17	IDENT	e
+855:18	,	
+855:20	IDENT	st
+855:22	,	
+855:24	IDENT	arg
+855:27	)	
+855:28	;	\n
+856:2	IDENT	v
+856:4	:=	
+856:7	IDENT	emExpr
+856:13	(	
+856:14	IDENT	e
+856:15	,	
+856:17	IDENT	arg
+856:20	)	
+856:21	;	\n
+857:2	if	if
+857:5	IDENT	from
+857:10	==	
+857:13	IDENT	to
+857:16	{	
+858:3	return	return
+858:10	IDENT	v
+858:11	;	\n
+859:2	}	
+859:3	;	\n
+860:2	IDENT	r
+860:4	:=	
+860:7	IDENT	temp
+860:11	(	
+860:12	IDENT	e
+860:13	)	
+860:14	;	\n
+861:2	if	if
+861:5	IDENT	bits
+861:9	(	
+861:10	IDENT	to
+861:12	)	
+861:14	<	
+861:16	IDENT	bits
+861:20	(	
+861:21	IDENT	from
+861:25	)	
+861:27	{	
+862:3	IDENT	line
+862:7	(	
+862:8	IDENT	e
+862:9	,	
+862:11	IDENT	r
+862:12	+	
+862:13	STRING	" = trunc "
+862:24	+	
+862:25	IDENT	from
+862:29	+	
+862:30	STRING	" "
+862:33	+	
+862:34	IDENT	v
+862:35	+	
+862:36	STRING	" to "
+862:42	+	
+862:43	IDENT	to
+862:45	)	
+862:46	;	\n
+863:2	}	
+863:4	else	else
+863:9	if	if
+863:12	IDENT	signed
+863:18	(	
+863:19	IDENT	st
+863:21	)	
+863:23	{	
+864:3	IDENT	line
+864:7	(	
+864:8	IDENT	e
+864:9	,	
+864:11	IDENT	r
+864:12	+	
+864:13	STRING	" = sext "
+864:23	+	
+864:24	IDENT	from
+864:28	+	
+864:29	STRING	" "
+864:32	+	
+864:33	IDENT	v
+864:34	+	
+864:35	STRING	" to "
+864:41	+	
+864:42	IDENT	to
+864:44	)	
+864:45	;	\n
+865:2	}	
+865:4	else	else
+865:9	{	
+866:3	IDENT	line
+866:7	(	
+866:8	IDENT	e
+866:9	,	
+866:11	IDENT	r
+866:12	+	
+866:13	STRING	" = zext "
+866:23	+	
+866:24	IDENT	from
+866:28	+	
+866:29	STRING	" "
+866:32	+	
+866:33	IDENT	v
+866:34	+	
+866:35	STRING	" to "
+866:41	+	
+866:42	IDENT	to
+866:44	)	
+866:45	;	\n
+867:2	}	
+867:3	;	\n
+868:2	return	return
+868:9	IDENT	r
+868:10	;	\n
+869:1	}	
+869:2	;	\n
+871:1	func	func
+871:6	IDENT	emOsCall
+871:14	(	
+871:15	IDENT	e
+871:17	*	
+871:18	IDENT	Emitter
+871:25	,	
+871:27	IDENT	n
+871:29	*	
+871:30	IDENT	Node
+871:34	,	
+871:36	IDENT	fun
+871:40	*	
+871:41	IDENT	Node
+871:45	)	
+871:47	IDENT	string
+871:54	{	
+872:2	IDENT	pkg
+872:6	:=	
+872:9	IDENT	fun
+872:12	.	
+872:13	IDENT	first
+872:18	;	\n
+873:2	if	if
+873:5	IDENT	pkg
+873:8	.	
+873:9	IDENT	kind
+873:14	!=	
+873:17	STRING	"Ident"
+873:25	||	
+873:28	IDENT	pkg
+873:31	.	
+873:32	IDENT	obj
+873:36	==	
+873:39	IDENT	nil
+873:43	||	
+873:46	IDENT	pkg
+873:49	.	
+873:50	IDENT	obj
+873:53	.	
+873:54	IDENT	kind
+873:59	!=	
+873:62	IDENT	obPackage
+873:72	{	
+874:3	return	return
+874:10	IDENT	unsupported
+874:21	(	
+874:22	IDENT	e
+874:23	,	
+874:25	IDENT	n
+874:26	,	
+874:28	STRING	"a call of a selector"
+874:50	)	
+874:51	;	\n
+875:2	}	
+875:3	;	\n
+876:2	IDENT	sel
+876:6	:=	
+876:9	IDENT	kid
+876:12	(	
+876:13	IDENT	fun
+876:16	,	
+876:18	STRING	"sel"
+876:23	)	
+876:24	.	
+876:25	IDENT	attr
+876:29	;	\n
+877:2	if	if
+877:5	IDENT	sel
+877:9	!=	
+877:12	STRING	"Exit"
+877:19	{	
+878:3	return	return
+878:10	IDENT	unsupported
+878:21	(	
+878:22	IDENT	e
+878:23	,	
+878:25	IDENT	n
+878:26	,	
+878:28	STRING	"os."
+878:33	+	
+878:34	IDENT	sel
+878:37	)	
+878:38	;	\n
+879:2	}	
+879:3	;	\n
+880:2	IDENT	v
+880:4	:=	
+880:7	IDENT	emExpr
+880:13	(	
+880:14	IDENT	e
+880:15	,	
+880:17	IDENT	fun
+880:20	.	
+880:21	IDENT	next
+880:25	)	
+880:26	;	\n
+881:2	IDENT	c
+881:4	:=	
+881:7	IDENT	temp
+881:11	(	
+881:12	IDENT	e
+881:13	)	
+881:14	;	\n
+882:2	IDENT	line
+882:6	(	
+882:7	IDENT	e
+882:8	,	
+882:10	IDENT	c
+882:11	+	
+882:12	STRING	" = trunc i64 "
+882:27	+	
+882:28	IDENT	v
+882:29	+	
+882:30	STRING	" to i32"
+882:39	)	
+882:40	;	\n
+883:2	IDENT	line
+883:6	(	
+883:7	IDENT	e
+883:8	,	
+883:10	STRING	"call void @goo_exit(i32 "
+883:36	+	
+883:37	IDENT	c
+883:38	+	
+883:39	STRING	")"
+883:42	)	
+883:43	;	\n
+884:2	return	return
+884:9	STRING	""
+884:11	;	\n
+885:1	}	
+885:2	;	\n
+885:3	EOF	
