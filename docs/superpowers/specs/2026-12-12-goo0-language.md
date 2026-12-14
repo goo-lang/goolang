@@ -163,8 +163,12 @@ The gates:
   the result of `bin/goo`'s build of the same program (`GOO_ARC_RELEASE=0`).
   The emitter is built in increments (the plan:
   docs/superpowers/plans/2026-12-14-goo0-emitter-plan.md). E1 emits
-  integers, booleans, locals, control flow, calls and `os.Exit`, and refuses
-  every other construct by name. Its lowerings are `bin/goo`'s: a zero
+  integers, booleans, locals, control flow, calls and `os.Exit`. E2 adds
+  strings (literals with `bin/goo`'s immortal header, `+`, comparison,
+  `len`, indexing and slicing, `string(r)`), `[]byte(s)` and
+  `os.Stdout.Write`/`os.Stderr.Write`. A failed index or slice prints
+  `bin/goo`'s message, which names the path the compiler was given and the
+  line the expression starts on. Every other construct is refused by name. Its lowerings are `bin/goo`'s: a zero
   divisor calls `goo_panic("integer divide by zero")` (Go's text is
   `runtime error: integer divide by zero`), a signed `x / -1` takes its own
   branch, and a shift guards its count. One difference: stage 1 compares a
