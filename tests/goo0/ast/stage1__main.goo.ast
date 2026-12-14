@@ -99,6 +99,7 @@ file: File 18:1 main
                 arg: Ident 33:33 paths
                 arg: Ident 33:40 files
               arg: Ident 33:48 files
+              arg: Ident 33:55 paths
           stmt: IfStmt 34:3
             init: -
             cond: BinaryExpr 34:6 !=

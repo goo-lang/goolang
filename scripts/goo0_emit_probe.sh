@@ -31,7 +31,7 @@ PROBE="goo0-emitter-probe"
 fail() { echo "$PROBE: FAIL ($1)"; exit 1; }
 
 RUN="tests/goo0/run"
-MIN_PROGRAMS=6
+MIN_PROGRAMS=11
 
 W="$(mktemp -d "${TEST_TMPDIR:-/tmp}/goo0emit.XXXXXX")"
 trap 'rm -rf "$W"' EXIT

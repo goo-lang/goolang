@@ -1,0 +1,2 @@
+slice bounds out of range at tests/goo0/run/slice_out_of_range.goo:8: [4:2] with max 6
+panic: slice bounds out of range

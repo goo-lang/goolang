@@ -30,7 +30,7 @@ func main() {
 	if len(os.Args) >= 3 && os.Args[1] == "emit" {
 		paths := os.Args[2:]
 		files := parsePackage(paths)
-		e := emitPackage(checkPackage(paths, files), files)
+		e := emitPackage(checkPackage(paths, files), files, paths)
 		if e.err != "" {
 			die(paths[e.errNode.file], e.errNode.line, e.errNode.col, e.err)
 		}
