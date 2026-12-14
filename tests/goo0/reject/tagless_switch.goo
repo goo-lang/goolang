@@ -1,0 +1,10 @@
+// goo0-reject: case that is not a constant
+package main
+
+func main() {
+	n := 1
+	switch {
+	case n > 0:
+		n = 0
+	}
+}

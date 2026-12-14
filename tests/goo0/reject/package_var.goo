@@ -1,0 +1,7 @@
+// goo0-reject: package-level var
+package main
+
+var count int
+
+func main() {
+}

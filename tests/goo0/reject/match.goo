@@ -1,0 +1,14 @@
+// goo0-reject: expression MATCH_EXPR
+package main
+
+type T struct {
+	n int
+}
+
+func main() {
+	t := T{}
+	match t {
+	case T{n}:
+		n++
+	}
+}

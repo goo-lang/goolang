@@ -80,6 +80,7 @@ exports_files([
     "fixture_determinism_probe.sh",
     "gen_compile_commands.sh",
     "gen_probe_targets.py",
+    "goo0_subset.py",
     "parity.sh",
     "probe_census.sh",
     "run_fixture_test.sh",

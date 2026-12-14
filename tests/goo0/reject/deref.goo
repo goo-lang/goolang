@@ -1,0 +1,12 @@
+// goo0-reject: pointer dereference
+package main
+
+type T struct {
+	n int
+}
+
+func main() {
+	p := &T{}
+	q := *p
+	q.n = 1
+}

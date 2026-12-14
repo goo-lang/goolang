@@ -1,0 +1,9 @@
+// goo0-reject: statement GO_STMT
+package main
+
+func work() {
+}
+
+func main() {
+	go work()
+}
