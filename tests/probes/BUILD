@@ -164,6 +164,29 @@ goo_script_probe(
     ],
 )
 
+# The emitter: each program in tests/goo0/run/, built by stage 1 (its IR
+# through the pinned clang) at -O0 and -O2, gives its committed result and
+# bin/goo's build's result.
+goo_script_probe(
+    name = "goo0_emitter_probe",
+    script = "//:scripts/goo0_emit_probe.sh",
+    data = [
+        "//:goo0_stage1_files",
+        "@llvm_toolchain_llvm//:bin/clang",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+    },
+)
+
+goo_script_probe(
+    name = "goo0_emitter_selftest",
+    size = "small",
+    script = "//:scripts/goo0_emit_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
 # ADR 0008's memory bound: every stage of stage 1, run over stage 1's own
 # source, peaks at or under 200 MB.
 goo_script_probe(

@@ -30,10 +30,12 @@ type Node struct {
 	last  *Node
 	next  *Node
 	// Set by the checker (checker.goo): the file's index, the node's place in
-	// a pre-order walk, and the node's expression fact, if it has one.
+	// a pre-order walk, the node's expression fact, if it has one, and a
+	// name's object.
 	file int
 	pre  int
 	fact *Fact
+	obj  *Object
 }
 
 type Parser struct {
@@ -54,23 +56,23 @@ func newParser(src []byte) *Parser {
 }
 
 func newNode(kind string, t Token, attr string) *Node {
-	return &Node{role: "", kind: kind, line: t.line, col: t.col, attr: attr, first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil}
+	return &Node{role: "", kind: kind, line: t.line, col: t.col, attr: attr, first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil, obj: nil}
 }
 
 // at gives a node the position of another, for the kinds whose go/ast Pos()
 // is their first child's (BinaryExpr, CallExpr, AssignStmt, ...).
 func at(kind string, pos *Node, attr string) *Node {
-	return &Node{role: "", kind: kind, line: pos.line, col: pos.col, attr: attr, first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil}
+	return &Node{role: "", kind: kind, line: pos.line, col: pos.col, attr: attr, first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil, obj: nil}
 }
 
 // fieldList is a FieldList node: go/ast's position for one says nothing
 // about the program (see tools/goo0_ast.go), so it prints none.
 func fieldList() *Node {
-	return &Node{role: "", kind: "FieldList", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil}
+	return &Node{role: "", kind: "FieldList", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil, obj: nil}
 }
 
 func absent() *Node {
-	return &Node{role: "", kind: "-", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil}
+	return &Node{role: "", kind: "-", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil, obj: nil}
 }
 
 func addKid(n *Node, role string, k *Node) {

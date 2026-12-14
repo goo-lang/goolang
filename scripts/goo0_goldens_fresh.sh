@@ -50,7 +50,7 @@ done
 STAGES="tokens ast types"
 corpus_of() { printf 'tests/goo0/%s_corpus.txt' "$(printf '%s' "$1" | sed 's/^tokens$/token/')"; }
 goldens_of() { printf 'tests/goo0/%s' "$1"; }
-min_of() { case "$1" in tokens) echo 14 ;; ast) echo 18 ;; types) echo 8 ;; esac; }
+min_of() { case "$1" in tokens) echo 15 ;; ast) echo 19 ;; types) echo 8 ;; esac; }
 
 golden_of() { printf '%s/%s.%s' "$1" "$(printf '%s' "$3" | sed 's#/#__#g')" "$2"; }
 corpus_files() { grep -v -e '^#' -e '^[[:space:]]*$' "$1"; }

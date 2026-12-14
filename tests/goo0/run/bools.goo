@@ -1,0 +1,24 @@
+// E1: booleans as values: variables, parameters, results, comparisons of
+// booleans, and !. main returns, so the exit code is 0 unless os.Exit runs.
+package main
+
+import "os"
+
+func xor(a bool, b bool) bool {
+	return a != b
+}
+
+func all(a bool, b bool, c bool) bool {
+	return a && b && c
+}
+
+func main() {
+	t := true
+	var f bool
+	ok := xor(t, f) && !xor(t, t) && xor(f, t)
+	ok = ok && all(t, !f, t == !f) && !all(t, f, t)
+	ok = ok && (1 < 2) == t && (t == f) == f
+	if !ok {
+		os.Exit(1)
+	}
+}

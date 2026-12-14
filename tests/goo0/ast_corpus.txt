@@ -5,6 +5,7 @@
 # whole program (empty.goo, only_newlines.goo) are left out: go/parser refuses
 # them, so they have no tree.
 stage1/checker.goo
+stage1/emitter.goo
 stage1/lexer.goo
 stage1/main.goo
 stage1/parser.goo

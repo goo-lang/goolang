@@ -1,0 +1,62 @@
+// E1: recursion, mutual recursion and many parameters. The exit code is a
+// checksum.
+package main
+
+import "os"
+
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+func gcd(a int, b int) int {
+	if b == 0 {
+		return a
+	}
+	return gcd(b, a%b)
+}
+
+func even(n int) bool {
+	if n == 0 {
+		return true
+	}
+	return odd(n - 1)
+}
+
+func odd(n int) bool {
+	if n == 0 {
+		return false
+	}
+	return even(n - 1)
+}
+
+func ack(m int, n int) int {
+	if m == 0 {
+		return n + 1
+	}
+	if n == 0 {
+		return ack(m-1, 1)
+	}
+	return ack(m-1, ack(m, n-1))
+}
+
+func weigh(a int, b byte, c rune, d bool, e int) int {
+	r := a*1000 + int(b)*100 + int(c)*10 + e
+	if d {
+		r = -r
+	}
+	return r
+}
+
+func main() {
+	h := fib(24) % 1000
+	h = h*7 + gcd(1071, 462)
+	if even(40) && odd(41) && !even(7) {
+		h = h + 3
+	}
+	h = h + ack(2, 3)
+	h = h + weigh(1, 2, 3, false, 4) - weigh(4, 3, 2, true, 1)
+	os.Exit(h % 251)
+}

@@ -120,6 +120,7 @@ end is each stage's oracle:
 | lexer | `stage1/lexer.goo` | `tokens`: one token per line | `go/scanner`, through `tools/goo0_tokens.go` |
 | parser | `stage1/parser.goo` | `ast`: one node per line, with go/ast's position | `go/parser`, through `tools/goo0_ast.go` |
 | checker | `stage1/checker.goo` | `types FILE...`: every name's object, every expression's mode, type and constant value | `go/types`, through `tools/goo0_types.go` |
+| emitter | `stage1/emitter.goo` | `emit FILE...`: the package as textual LLVM IR | none: each program's committed result, and `bin/goo`'s build (below) |
 
 The gates:
 
@@ -154,4 +155,20 @@ The gates:
   fixture, so each is refused for leaving Goo-0 and not for being a syntax
   error, and requires go/types to give each type-reject fixture the verdict
   it declares. It is in the Make half because Go is not an input of a Bazel test.
+- `//tests/probes:goo0_emitter_probe` (`scripts/goo0_emit_probe.sh`, with
+  `goo0_emitter_selftest`) builds each program in `tests/goo0/run/` with
+  stage 1 (`stage1 emit`, then the pinned clang, then the gcc link `bin/goo`
+  uses) at -O0 and at -O2. Each build must give the committed result
+  (`NAME.stdout`, `NAME.stderr`, `NAME.exit`; absent means empty or 0), and
+  the result of `bin/goo`'s build of the same program (`GOO_ARC_RELEASE=0`).
+  The emitter is built in increments (the plan:
+  docs/superpowers/plans/2026-12-14-goo0-emitter-plan.md). E1 emits
+  integers, booleans, locals, control flow, calls and `os.Exit`, and refuses
+  every other construct by name. Its lowerings are `bin/goo`'s: a zero
+  divisor calls `goo_panic("integer divide by zero")` (Go's text is
+  `runtime error: integer divide by zero`), a signed `x / -1` takes its own
+  branch, and a shift guards its count. One difference: stage 1 compares a
+  shift count with the width before narrowing it, where `bin/goo` narrows
+  first, so `byte(1) << 256` is 0 (as in Go) from stage 1 and 1 from
+  `bin/goo`. No program in `tests/goo0/run/` shifts by 256 or more.
   Regenerate with `bash scripts/goo0_goldens_fresh.sh --regenerate`.
