@@ -4,6 +4,7 @@
 # tests/goo0/ast/<path with / as __>.ast. The lexer's edge files that are not a
 # whole program (empty.goo, only_newlines.goo) are left out: go/parser refuses
 # them, so they have no tree.
+stage1/checker.goo
 stage1/lexer.goo
 stage1/main.goo
 stage1/parser.goo

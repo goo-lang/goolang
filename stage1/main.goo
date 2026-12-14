@@ -1,13 +1,16 @@
-// The Goo-0 stage-1 compiler (ADR 0008). Today it has two modes:
+// The Goo-0 stage-1 compiler (ADR 0008). Today it has three modes:
 //
-//	stage1 tokens FILE   print FILE's tokens, one per line:
-//	                     LINE:COL<TAB>KIND<TAB>LIT
-//	stage1 ast FILE      print FILE's syntax tree, one node per line:
-//	                     ROLE: KIND LINE:COL ATTR, indented by depth
+//	stage1 tokens FILE      print FILE's tokens, one per line:
+//	                        LINE:COL<TAB>KIND<TAB>LIT
+//	stage1 ast FILE         print FILE's syntax tree, one node per line:
+//	                        ROLE: KIND LINE:COL ATTR, indented by depth
+//	stage1 types FILE...    type-check the files as one package and print
+//	                        what the checker decided, one fact per line
 //
 // The token dump is the one tools/goo0_tokens.go prints from go/scanner (KIND
-// is Go's spelling, and an inserted semicolon's LIT is written \n), and the
-// tree dump is the one tools/goo0_ast.go prints from go/parser. An error
+// is Go's spelling, and an inserted semicolon's LIT is written \n), the tree
+// dump the one tools/goo0_ast.go prints from go/parser, and the facts the ones
+// tools/goo0_types.go prints from go/types. An error
 // prints FILE:LINE:COL: error: MESSAGE on stderr, the compiler's diagnostic
 // header, and exits 1. A usage error exits 2.
 package main
@@ -15,8 +18,12 @@ package main
 import "os"
 
 func main() {
+	if len(os.Args) >= 3 && os.Args[1] == "types" {
+		checkPackage(os.Args[2:])
+		return
+	}
 	if len(os.Args) != 3 || (os.Args[1] != "tokens" && os.Args[1] != "ast") {
-		os.Stderr.Write([]byte("usage: stage1 tokens|ast FILE\n"))
+		os.Stderr.Write([]byte("usage: stage1 tokens|ast FILE, or stage1 types FILE...\n"))
 		os.Exit(2)
 	}
 	path := os.Args[2]
@@ -48,6 +55,32 @@ func main() {
 		}
 	}
 	os.Stdout.Write(out)
+}
+
+// checkPackage parses each file, type-checks them as one package and prints
+// the checker's facts.
+func checkPackage(paths []string) {
+	var files []*Node
+	for i := 0; i < len(paths); i++ {
+		src, err := os.ReadFile(paths[i])
+		if err != nil {
+			os.Stderr.Write([]byte("stage1: cannot read " + paths[i] + "\n"))
+			os.Exit(1)
+		}
+		p := newParser(src)
+		f := parseFile(p)
+		if p.err != "" {
+			die(paths[i], p.errLine, p.errCol, p.err)
+		}
+		files = append(files, f)
+	}
+	c := newChecker(paths)
+	check(c, files)
+	if c.err != "" {
+		die(paths[c.errFile], c.errLine, c.errCol, c.err)
+	}
+	var out []byte
+	os.Stdout.Write(appendFacts(out, c))
 }
 
 // die prints the compiler's diagnostic header and exits 1.
