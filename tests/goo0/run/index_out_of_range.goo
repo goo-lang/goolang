@@ -1,0 +1,15 @@
+// E2: an index at the length fails as bin/goo's build fails: its message
+// names the file and line, then the runtime panics.
+package main
+
+import "os"
+
+func at(s string, i int) byte {
+	return s[i]
+}
+
+func main() {
+	s := "abcde"
+	os.Stdout.Write([]byte(s[1:2] + "\n"))
+	os.Exit(int(at(s, len(s))))
+}

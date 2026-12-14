@@ -1,0 +1,11 @@
+// E2: stdout and stderr are separate streams, and the exit code still
+// counts.
+package main
+
+import "os"
+
+func main() {
+	os.Stdout.Write([]byte("to stdout\n"))
+	os.Stderr.Write([]byte("to stderr\n"))
+	os.Exit(3)
+}

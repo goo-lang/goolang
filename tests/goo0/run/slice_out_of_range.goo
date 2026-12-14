@@ -1,0 +1,14 @@
+// E2: a slice whose high bound is below its low one fails as bin/goo's
+// build fails.
+package main
+
+import "os"
+
+func cut(s string, lo int, hi int) string {
+	return s[lo:hi]
+}
+
+func main() {
+	os.Stdout.Write([]byte(cut("abcdef", 1, 3) + "\n"))
+	os.Stdout.Write([]byte(cut("abcdef", 4, 2) + "\n"))
+}
