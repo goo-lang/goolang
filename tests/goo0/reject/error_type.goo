@@ -1,0 +1,9 @@
+// goo0-reject: type error
+package main
+
+func fail() error {
+	return nil
+}
+
+func main() {
+}

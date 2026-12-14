@@ -1,0 +1,13 @@
+diff --git a/scripts/goo0_probe.sh b/scripts/goo0_probe.sh
+index e044cacb..3b0c81d8 100755
+--- a/scripts/goo0_probe.sh
++++ b/scripts/goo0_probe.sh
+@@ -56,8 +56,6 @@ check_rejects() {
+         out="$(python3 -I "$CHECK" --compiler "$COMPILER" "$f" 2>&1)"
+         rc=$?
+         [ "$rc" -eq 1 ] || { printf '%s\n' "$out"; echo "    $f: the checker exited $rc, not 1"; return 1; }
+-        printf '%s\n' "$out" | grep -qF ": goo0: $want" \
+-            || { printf '%s\n' "$out"; echo "    $f was refused, but not for '$want'"; return 1; }
+         n=$((n + 1))
+     done
+     # A glob that matched nothing would make the loop prove nothing.

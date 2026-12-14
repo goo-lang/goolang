@@ -1,0 +1,13 @@
+diff --git a/tools/goo0_subset.py b/tools/goo0_subset.py
+index df89c16e..cd5d7dbd 100755
+--- a/tools/goo0_subset.py
++++ b/tools/goo0_subset.py
+@@ -128,8 +128,6 @@ class Checker:
+     def top(self, d):
+         k = d["kind"]
+         if k == "FUNC_DECL":
+-            if d["has_receiver"]:
+-                self.bad(d, "method")
+             if d["type_params"] or d["is_comptime"] or d["is_unsafe"] or d["annotations"]:
+                 self.bad(d, "generic, comptime or annotated function")
+             for p in d["params"]:

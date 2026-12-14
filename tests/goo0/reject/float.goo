@@ -1,0 +1,7 @@
+// goo0-reject: number literal 1.5
+package main
+
+func main() {
+	n := 1.5
+	n = n + 1
+}

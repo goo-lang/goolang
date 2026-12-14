@@ -1,0 +1,8 @@
+// goo0-reject: pointer to a non-struct
+package main
+
+func set(p *int) {
+}
+
+func main() {
+}

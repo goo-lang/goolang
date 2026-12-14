@@ -1,0 +1,12 @@
+// goo0-reject: address of a variable
+package main
+
+type T struct {
+	n int
+}
+
+func main() {
+	t := T{}
+	p := &t
+	p.n = 1
+}
