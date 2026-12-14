@@ -1,0 +1,6 @@
+// goo0-lex-reject: unexpected character
+package main
+
+func f() {
+	x := 1 @ 2
+}

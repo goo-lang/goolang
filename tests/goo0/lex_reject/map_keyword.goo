@@ -1,0 +1,6 @@
+// goo0-lex-reject: keyword map is not in Goo-0
+package main
+
+func f() {
+	var m map[string]int
+}

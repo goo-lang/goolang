@@ -1,0 +1,6 @@
+// goo0-lex-reject: a character literal in Goo-0 is one ASCII byte
+package main
+
+func f() {
+	x := 'é'
+}

@@ -1,0 +1,82 @@
+1:1	package	package
+1:9	IDENT	main
+1:13	;	\n
+4:1	func	func
+4:6	IDENT	f
+4:7	(	
+4:8	)	
+4:10	IDENT	int
+4:14	{	
+5:2	IDENT	a
+5:4	:=	
+5:7	CHAR	'\n'
+5:11	;	\n
+6:2	IDENT	b
+6:4	:=	
+6:7	CHAR	'\t'
+6:11	;	\n
+7:2	IDENT	c
+7:4	:=	
+7:7	CHAR	'\\'
+7:11	;	\n
+8:2	IDENT	d
+8:4	:=	
+8:7	CHAR	'\''
+8:11	;	\n
+9:2	IDENT	e
+9:4	:=	
+9:7	CHAR	'"'
+9:10	;	\n
+10:2	IDENT	s
+10:4	:=	
+10:7	STRING	"a\n\t\\\"'b"
+10:20	;	\n
+11:2	IDENT	t
+11:4	:=	
+11:7	STRING	""
+11:9	;	\n
+12:2	return	return
+12:9	INT	0
+12:11	+	
+12:13	INT	10
+12:16	+	
+12:18	INT	1234567890
+12:29	+	
+12:31	IDENT	int
+12:34	(	
+12:35	IDENT	a
+12:36	)	
+12:38	+	
+12:40	IDENT	int
+12:43	(	
+12:44	IDENT	b
+12:45	)	
+12:47	+	
+12:49	IDENT	int
+12:52	(	
+12:53	IDENT	c
+12:54	)	
+12:56	+	
+12:58	IDENT	int
+12:61	(	
+12:62	IDENT	d
+12:63	)	
+12:65	+	
+12:67	IDENT	int
+12:70	(	
+12:71	IDENT	e
+12:72	)	
+12:74	+	
+12:76	IDENT	len
+12:79	(	
+12:80	IDENT	s
+12:81	)	
+12:83	+	
+12:85	IDENT	len
+12:88	(	
+12:89	IDENT	t
+12:90	)	
+12:91	;	\n
+13:1	}	
+13:2	;	\n
+13:3	EOF	

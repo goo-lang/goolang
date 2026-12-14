@@ -1,0 +1,6 @@
+// goo0-lex-reject: keyword range is not in Goo-0
+package main
+
+func f() {
+	for i := range xs {
+}
