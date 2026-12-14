@@ -1,0 +1,9 @@
+// goo0-type-reject: only package os may be imported in Goo-0
+// go/types: accepts
+package main
+
+import "strings"
+
+func f() string {
+	return strings.ToUpper("x")
+}

@@ -1,0 +1,41 @@
+// go/types' untyped constant rules: a constant converts at its root only, a
+// comparison nothing converts stays untyped bool, := takes the default type,
+// and a rune mixed with an int is a rune.
+package main
+
+const (
+	a = iota * 10
+	b
+	c int = 7
+	d, e = 'x' + 1, "s" + "t"
+	f = a < b
+	g = -(3 + 4) * 2
+	h byte = 254
+	i = h + 1
+)
+
+func use(n int, x byte, s string, ok bool) int {
+	return n
+}
+
+func main() {
+	n := 1 + 2
+	r := 'a' + 1
+	s := "a" + "b"
+	ok := 1 < 2
+	k := n + 3*4
+	var x byte = 'a'
+	x = x + 1
+	cmp := n < 10 && x != 'b'
+	if n > 0 && ok {
+		n = n << 2
+		n = n >> 1
+	}
+	for j := 0; j < 3; j++ {
+		k += j
+	}
+	use(10, 'c', "lit", true)
+	use(len("abc"), byte(n), string([]byte{'q'}), !cmp)
+	use(int(r), x, s, n == k)
+	use(int('z'), byte(65), s+"!", 2 > 1)
+}

@@ -1,0 +1,9 @@
+// goo0-type-reject: no new variables on left side of :=
+// go/types: refuses
+package main
+
+func f() int {
+	x := 1
+	x := 2
+	return x
+}

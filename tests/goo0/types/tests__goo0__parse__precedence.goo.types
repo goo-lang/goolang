@@ -1,0 +1,101 @@
+tests/goo0/parse/precedence.goo:4:6 def f func func(a int, b int, c int, d bool, e bool) bool
+tests/goo0/parse/precedence.goo:4:8 def a var int
+tests/goo0/parse/precedence.goo:4:10 use int -> type universe
+tests/goo0/parse/precedence.goo:4:10 expr Ident type int
+tests/goo0/parse/precedence.goo:4:15 def b var int
+tests/goo0/parse/precedence.goo:4:17 use int -> type universe
+tests/goo0/parse/precedence.goo:4:17 expr Ident type int
+tests/goo0/parse/precedence.goo:4:22 def c var int
+tests/goo0/parse/precedence.goo:4:24 use int -> type universe
+tests/goo0/parse/precedence.goo:4:24 expr Ident type int
+tests/goo0/parse/precedence.goo:4:29 def d var bool
+tests/goo0/parse/precedence.goo:4:31 use bool -> type universe
+tests/goo0/parse/precedence.goo:4:31 expr Ident type bool
+tests/goo0/parse/precedence.goo:4:37 def e var bool
+tests/goo0/parse/precedence.goo:4:39 use bool -> type universe
+tests/goo0/parse/precedence.goo:4:39 expr Ident type bool
+tests/goo0/parse/precedence.goo:4:45 use bool -> type universe
+tests/goo0/parse/precedence.goo:4:45 expr Ident type bool
+tests/goo0/parse/precedence.goo:5:2 def x var int
+tests/goo0/parse/precedence.goo:5:7 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:5:7 expr Ident var int
+tests/goo0/parse/precedence.goo:5:7 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:7 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:7 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:7 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:11 use b -> var tests/goo0/parse/precedence.goo:4:15
+tests/goo0/parse/precedence.goo:5:11 expr Ident var int
+tests/goo0/parse/precedence.goo:5:11 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:13 use c -> var tests/goo0/parse/precedence.goo:4:22
+tests/goo0/parse/precedence.goo:5:13 expr Ident var int
+tests/goo0/parse/precedence.goo:5:17 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:5:17 expr Ident var int
+tests/goo0/parse/precedence.goo:5:17 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:20 expr BasicLit const untyped int = 1
+tests/goo0/parse/precedence.goo:5:24 use b -> var tests/goo0/parse/precedence.goo:4:15
+tests/goo0/parse/precedence.goo:5:24 expr Ident var int
+tests/goo0/parse/precedence.goo:5:24 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:26 use c -> var tests/goo0/parse/precedence.goo:4:22
+tests/goo0/parse/precedence.goo:5:26 expr Ident var int
+tests/goo0/parse/precedence.goo:5:30 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:5:30 expr Ident var int
+tests/goo0/parse/precedence.goo:5:30 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:30 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:30 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:5:32 use b -> var tests/goo0/parse/precedence.goo:4:15
+tests/goo0/parse/precedence.goo:5:32 expr Ident var int
+tests/goo0/parse/precedence.goo:5:34 use c -> var tests/goo0/parse/precedence.goo:4:22
+tests/goo0/parse/precedence.goo:5:34 expr Ident var int
+tests/goo0/parse/precedence.goo:5:39 expr BasicLit const untyped int = 2
+tests/goo0/parse/precedence.goo:6:2 def y var int
+tests/goo0/parse/precedence.goo:6:7 expr UnaryExpr value int
+tests/goo0/parse/precedence.goo:6:7 expr BinaryExpr value int
+tests/goo0/parse/precedence.goo:6:9 expr UnaryExpr value int
+tests/goo0/parse/precedence.goo:6:10 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:6:10 expr Ident var int
+tests/goo0/parse/precedence.goo:6:14 expr UnaryExpr value int
+tests/goo0/parse/precedence.goo:6:15 use b -> var tests/goo0/parse/precedence.goo:4:15
+tests/goo0/parse/precedence.goo:6:15 expr Ident var int
+tests/goo0/parse/precedence.goo:7:9 use x -> var tests/goo0/parse/precedence.goo:5:2
+tests/goo0/parse/precedence.goo:7:9 expr Ident var int
+tests/goo0/parse/precedence.goo:7:9 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:9 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:9 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:9 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:14 use y -> var tests/goo0/parse/precedence.goo:6:2
+tests/goo0/parse/precedence.goo:7:14 expr Ident var int
+tests/goo0/parse/precedence.goo:7:19 expr UnaryExpr value bool
+tests/goo0/parse/precedence.goo:7:20 expr UnaryExpr value bool
+tests/goo0/parse/precedence.goo:7:21 use d -> var tests/goo0/parse/precedence.goo:4:29
+tests/goo0/parse/precedence.goo:7:21 expr Ident var bool
+tests/goo0/parse/precedence.goo:7:26 use e -> var tests/goo0/parse/precedence.goo:4:37
+tests/goo0/parse/precedence.goo:7:26 expr Ident var bool
+tests/goo0/parse/precedence.goo:7:26 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:31 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:7:31 expr Ident var int
+tests/goo0/parse/precedence.goo:7:31 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:36 use b -> var tests/goo0/parse/precedence.goo:4:15
+tests/goo0/parse/precedence.goo:7:36 expr Ident var int
+tests/goo0/parse/precedence.goo:7:41 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:7:41 expr Ident var int
+tests/goo0/parse/precedence.goo:7:41 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:41 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:41 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:41 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:46 use b -> var tests/goo0/parse/precedence.goo:4:15
+tests/goo0/parse/precedence.goo:7:46 expr Ident var int
+tests/goo0/parse/precedence.goo:7:51 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:7:51 expr Ident var int
+tests/goo0/parse/precedence.goo:7:51 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:56 use c -> var tests/goo0/parse/precedence.goo:4:22
+tests/goo0/parse/precedence.goo:7:56 expr Ident var int
+tests/goo0/parse/precedence.goo:7:61 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:7:61 expr Ident var int
+tests/goo0/parse/precedence.goo:7:61 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:65 use b -> var tests/goo0/parse/precedence.goo:4:15
+tests/goo0/parse/precedence.goo:7:65 expr Ident var int
+tests/goo0/parse/precedence.goo:7:70 use a -> var tests/goo0/parse/precedence.goo:4:8
+tests/goo0/parse/precedence.goo:7:70 expr Ident var int
+tests/goo0/parse/precedence.goo:7:70 expr BinaryExpr value bool
+tests/goo0/parse/precedence.goo:7:74 use c -> var tests/goo0/parse/precedence.goo:4:22
+tests/goo0/parse/precedence.goo:7:74 expr Ident var int

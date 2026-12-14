@@ -1,0 +1,8 @@
+// goo0-type-reject: cannot use untyped string value as int value
+// go/types: refuses
+package main
+
+func f() int {
+	var n int = "x"
+	return n
+}

@@ -150,7 +150,21 @@ goo_script_probe(
     ],
 )
 
-# One self-test serves both: the stages share every check.
+# The checker: what it decides about each package (every name's object, every
+# expression's type, mode and constant value) equals go/types' goldens, and
+# every type reject is refused.
+goo_script_probe(
+    name = "goo0_checker_probe",
+    script = "//:scripts/goo0_stage1_probe.sh",
+    args = ["--stage", "types"],
+    data = [
+        "//:goo0_sources",
+        "//:goo0_stage1_files",
+        "//tools:goo0_subset.py",
+    ],
+)
+
+# One self-test serves all three: the stages share every check.
 goo_script_probe(
     name = "goo0_lexer_selftest",
     size = "small",

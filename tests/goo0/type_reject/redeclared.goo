@@ -1,0 +1,9 @@
+// goo0-type-reject: f redeclared in this block
+// go/types: refuses
+package main
+
+func f() {
+}
+
+func f() {
+}

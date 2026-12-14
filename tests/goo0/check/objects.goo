@@ -1,0 +1,64 @@
+// Names and objects: := redeclaring in one scope (a use) and shadowing in an
+// inner one (a def), nil against pointers, slices and errors, struct literals
+// keyed, positional and elided, and the os package.
+package main
+
+import "os"
+
+type T struct {
+	kind int
+	name string
+	next *T
+}
+
+type L struct {
+	ts   []T
+	ps   []*T
+	head *T
+}
+
+func pair(n int) (int, error) {
+	return n, nil
+}
+
+func pick(ts []T, i int) T {
+	return ts[i]
+}
+
+func main() {
+	n, err := pair(1)
+	m, err := pair(n)
+	if err != nil {
+		os.Exit(1)
+	}
+	if m := m + 1; m > 2 {
+		n = m
+	}
+	ts := []T{{kind: 1, name: "a"}, {2, "b", nil}, T{}}
+	l := L{ts: ts, ps: []*T{&T{}}, head: &T{kind: n, name: ""}}
+	l.head.next = &T{kind: 2}
+	var empty []int
+	if empty == nil && l.head != nil && len(l.ps) > 0 {
+		l.ts = append(l.ts, pick(ts, 0))
+	}
+	buf := make([]byte, 0)
+	buf = append(buf, 'x')
+	buf = append(buf, os.Args[0][0])
+	out := ts[1:]
+	str := "hello"[1:3]
+	switch l.ts[0].kind {
+	case 1, 2:
+		os.Stdout.Write(buf)
+	default:
+		os.Stderr.Write([]byte(str))
+	}
+	switch {
+	case len(out) > 1:
+		n++
+	}
+	data, rerr := os.ReadFile(os.Args[0])
+	werr := os.WriteFile("/dev/null", data, 420)
+	if rerr != nil || werr != nil {
+		n--
+	}
+}

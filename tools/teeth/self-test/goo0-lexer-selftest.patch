@@ -1,9 +1,8 @@
 diff --git a/scripts/goo0_stage1_probe.sh b/scripts/goo0_stage1_probe.sh
-index aa6e9e89..92e5f77b 100755
 --- a/scripts/goo0_stage1_probe.sh
 +++ b/scripts/goo0_stage1_probe.sh
-@@ -75,10 +75,6 @@ check_streams() {
-         if ! "$bin" "$stage" "$f" > "$W/out" 2> "$W/err"; then
+@@ -102,10 +102,6 @@ check_streams() {
+         if ! "$bin" "$stage" "${args[@]}" > "$W/out" 2> "$W/err"; then
              cat "$W/err"; echo "    stage 1 refused $f"; return 1
          fi
 -        if ! cmp -s "$W/out" "$g"; then
