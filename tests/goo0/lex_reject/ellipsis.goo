@@ -1,0 +1,6 @@
+// goo0-lex-reject: '.' may only select a field in Goo-0
+package main
+
+func f() {
+	f(xs...)
+}

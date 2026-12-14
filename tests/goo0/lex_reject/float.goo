@@ -1,0 +1,6 @@
+// goo0-lex-reject: only decimal integer literals are in Goo-0
+package main
+
+func f() {
+	x := 1.5
+}

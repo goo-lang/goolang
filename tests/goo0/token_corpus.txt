@@ -1,0 +1,16 @@
+# The files the Goo-0 lexer is measured on (scripts/goo0_lexer_probe.sh against
+# committed goldens, scripts/goo0_tokens_fresh.sh against go/scanner). Every
+# stage1/*.goo must be listed. Each golden is tests/goo0/tokens/<path with / as __>.tokens.
+stage1/lexer.goo
+stage1/main.goo
+examples/goo0_conformance.goo
+tests/goo0/skeleton.goo
+tests/goo0/lex/brace_at_eof.goo
+tests/goo0/lex/comments.goo
+tests/goo0/lex/crlf.goo
+tests/goo0/lex/empty.goo
+tests/goo0/lex/explicit_semis.goo
+tests/goo0/lex/literals.goo
+tests/goo0/lex/no_final_newline.goo
+tests/goo0/lex/only_newlines.goo
+tests/goo0/lex/operators.goo
