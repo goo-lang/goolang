@@ -13,9 +13,18 @@
 // signed x / -1 takes its own branch (sdiv would overflow), a shift guards
 // its count with a select, and main calls goo_os_args_init first.
 //
-// Increment E1 emits integers, booleans, locals, control flow and calls. Any
-// other construct is refused by name ("... is not in the emitter yet"), so a
-// program the emitter cannot build fails loudly and never builds wrong.
+// Increment E1 emits integers, booleans, locals, control flow and calls; E2
+// adds strings (literals, +, comparison, len, indexing and slicing with
+// bin/goo's bounds failures, string(rune)), []byte(s), and os.Stdout.Write
+// and os.Stderr.Write. Any other construct is refused by name ("... is not
+// in the emitter yet"), so a program the emitter cannot build fails loudly
+// and never builds wrong.
+//
+// A string is { ptr, i64 }, its bytes and its length, and a slice is
+// { ptr, i64, i64 }, as bin/goo lays them out (type_mapping.c). A string
+// literal is a constant with bin/goo's immortal object header in front of
+// its bytes (expression_codegen.c), so a runtime function that frees a
+// string leaves a literal alone.
 //
 // The IR is deterministic: names come from per-function counters, and the
 // order is the source's.
@@ -24,7 +33,10 @@ package main
 
 type Emitter struct {
 	c         *Checker
+	paths     []string
 	out       []byte // the module
+	globals   []byte // the string literals, written after the functions
+	strs      int
 	allocas   []byte // the current function's stack slots, in its entry block
 	body      []byte // the current function's instructions
 	ret       string // the current function's LLVM result type
@@ -39,12 +51,30 @@ type Emitter struct {
 	errNode   *Node
 }
 
-func emitPackage(c *Checker, files []*Node) *Emitter {
-	e := &Emitter{c: c, out: nil, allocas: nil, body: nil, ret: "", tmp: 0, label: 0, slots: 0, cur: "", done: false, breaks: nil, continues: nil, err: "", errNode: nil}
+func emitPackage(c *Checker, files []*Node, paths []string) *Emitter {
+	e := &Emitter{c: c, paths: paths, out: nil, globals: nil, strs: 0, allocas: nil, body: nil, ret: "", tmp: 0, label: 0, slots: 0, cur: "", done: false, breaks: nil, continues: nil, err: "", errNode: nil}
 	e.out = appendStr(e.out, "; Goo-0 stage 1\n\n")
 	e.out = appendStr(e.out, "declare void @goo_os_args_init(i32, ptr)\n")
 	e.out = appendStr(e.out, "declare void @goo_exit(i32)\n")
-	e.out = appendStr(e.out, "declare void @goo_panic(ptr) noreturn\n\n")
+	e.out = appendStr(e.out, "declare void @goo_panic(ptr) noreturn\n")
+	e.out = appendStr(e.out, "declare void @goo_bounds_fail(i64, i64, ptr, i32) noreturn\n")
+	e.out = appendStr(e.out, "declare void @goo_slice_bounds_fail(i64, i64, i64, ptr, i32) noreturn\n")
+	e.out = appendStr(e.out, "declare { ptr, i64 } @goo_string_concat({ ptr, i64 }, { ptr, i64 })\n")
+	e.out = appendStr(e.out, "declare i32 @goo_string_eq({ ptr, i64 }, { ptr, i64 })\n")
+	e.out = appendStr(e.out, "declare i32 @goo_string_cmp({ ptr, i64 }, { ptr, i64 })\n")
+	e.out = appendStr(e.out, "declare { ptr, i64 } @goo_string_from_rune(i32)\n")
+	e.out = appendStr(e.out, "declare ptr @goo_bytes_from_string(ptr, i64)\n")
+	e.out = appendStr(e.out, "declare i64 @goo_os_file_write(ptr, ptr, i64)\n")
+	e.out = appendStr(e.out, "@goo_os_stdout_file = external global i8\n")
+	e.out = appendStr(e.out, "@goo_os_stderr_file = external global i8\n")
+	// The file names a bounds failure prints: bin/goo passes the path it
+	// was given, as a plain C string.
+	for i := 0; i < len(paths); i++ {
+		e.out = appendStr(e.out, "@goo0.file."+itoa(i)+" = private unnamed_addr constant ["+itoa(len(paths[i])+1)+" x i8] c\"")
+		e.out = appendEscaped(e.out, paths[i])
+		e.out = appendStr(e.out, "\\00\"\n")
+	}
+	e.out = append(e.out, '\n')
 	// bin/goo's messages, byte for byte (expression_codegen.c).
 	e.out = appendStr(e.out, "@goo0.divzero = private unnamed_addr constant [23 x i8] c\"integer divide by zero\\00\"\n")
 	e.out = appendStr(e.out, "@goo0.shneg = private unnamed_addr constant [37 x i8] c\"runtime error: negative shift amount\\00\"\n\n")
@@ -65,6 +95,10 @@ func emitPackage(c *Checker, files []*Node) *Emitter {
 		e.out = appendStr(e.out, "define i32 @main(i32 %argc, ptr %argv) {\nentry:\n")
 		e.out = appendStr(e.out, "  call void @goo_os_args_init(i32 %argc, ptr %argv)\n")
 		e.out = appendStr(e.out, "  call void @goo0.main()\n  ret i32 0\n}\n")
+	}
+	if e.globals != nil {
+		e.out = append(e.out, '\n')
+		e.out = appendBytes(e.out, e.globals)
 	}
 	return e
 }
@@ -169,6 +203,10 @@ func llType(e *Emitter, t *Type, n *Node) string {
 		return "i32"
 	case tyBool, tyUntypedBool:
 		return "i1"
+	case tyString, tyUntypedString:
+		return "{ ptr, i64 }"
+	case tySlice:
+		return "{ ptr, i64, i64 }"
 	}
 	unsupported(e, n, "the type "+typeString(t))
 	return "i64"
@@ -204,7 +242,15 @@ func zero(ll string) string {
 	if ll == "i1" {
 		return "false"
 	}
+	if ll[0] == '{' {
+		return "zeroinitializer"
+	}
 	return "0"
+}
+
+func isString(t *Type) bool {
+	k := underOf(t).kind
+	return k == tyString || k == tyUntypedString
 }
 
 // Functions.
@@ -507,10 +553,8 @@ func emSwitch(e *Emitter, n *Node) {
 		emStmt(e, init)
 	}
 	tv := ""
-	tl := ""
 	if tag.kind != "-" {
 		tv = emExpr(e, tag)
-		tl = llType(e, typeOf(e, tag), tag)
 	}
 	clauses := kids(kid(n, "body"), "clause")
 	end := newLabel(e, "endswitch")
@@ -527,9 +571,7 @@ func emSwitch(e *Emitter, n *Node) {
 		for j := 0; j < len(values); j++ {
 			c := emExpr(e, values[j])
 			if tag.kind != "-" {
-				eq := temp(e)
-				line(e, eq+" = icmp eq "+tl+" "+tv+", "+c)
-				c = eq
+				c = emCompare(e, values[j], "==", typeOf(e, tag), tv, c)
 			}
 			miss := newLabel(e, "test")
 			branch(e, c, bodies[i], miss)
@@ -577,6 +619,10 @@ func emExpr(e *Emitter, n *Node) string {
 		return emBinary(e, n)
 	case "CallExpr":
 		return emCall(e, n)
+	case "IndexExpr":
+		return emIndex(e, n)
+	case "SliceExpr":
+		return emSlice(e, n)
 	}
 	return unsupported(e, n, "the expression "+n.kind)
 }
@@ -593,8 +639,10 @@ func emConst(e *Emitter, n *Node) string {
 		return "false"
 	case tyUntypedInt:
 		return itoa(v.i)
+	case tyUntypedString:
+		return literal(e, v.s)
 	}
-	return unsupported(e, n, "a string constant")
+	return unsupported(e, n, "the constant")
 }
 
 func load(e *Emitter, n *Node) string {
@@ -668,6 +716,26 @@ func emLogical(e *Emitter, n *Node) string {
 
 func emCompare(e *Emitter, n *Node, op string, t *Type, a string, b string) string {
 	ll := llType(e, t, n)
+	if isString(t) {
+		// The runtime compares the bytes. goo_string_eq says whether they
+		// are equal; goo_string_cmp's -1, 0 or 1 is compared with 0 under
+		// the operator's own predicate.
+		fn := "goo_string_cmp"
+		if op == "==" || op == "!=" {
+			fn = "goo_string_eq"
+		}
+		c := temp(e)
+		line(e, c+" = call i32 @"+fn+"({ ptr, i64 } "+a+", { ptr, i64 } "+b+")")
+		a = c
+		b = "0"
+		ll = "i32"
+		if op == "==" {
+			op = "!="
+		} else if op == "!=" {
+			op = "=="
+		}
+		t = e.c.tInt
+	}
 	pred := "eq"
 	switch op {
 	case "!=":
@@ -698,6 +766,11 @@ func emOp(e *Emitter, n *Node, op string, t *Type, a string, yn *Node, b string)
 	}
 	if op == "/" || op == "%" {
 		return emDivRem(e, op, t, ll, a, b)
+	}
+	if isString(t) {
+		r := temp(e)
+		line(e, r+" = call { ptr, i64 } @goo_string_concat({ ptr, i64 } "+a+", { ptr, i64 } "+b+")")
+		return r
 	}
 	ins := ""
 	switch op {
@@ -818,6 +891,15 @@ func emCall(e *Emitter, n *Node) string {
 	if fun.fact != nil && fun.fact.mode == mdType {
 		return emConversion(e, n, fun.fact.typ, fun.next)
 	}
+	if fun.kind == "Ident" && fun.obj != nil && fun.obj.kind == obBuiltin && fun.attr == "len" {
+		// A string's or a slice's length is its second field. A constant
+		// len was folded by the checker.
+		a := fun.next
+		v := emExpr(e, a)
+		r := temp(e)
+		line(e, r+" = extractvalue "+llType(e, typeOf(e, a), a)+" "+v+", 1")
+		return r
+	}
 	if fun.kind == "SelectorExpr" {
 		return emOsCall(e, n, fun)
 	}
@@ -847,8 +929,7 @@ func emCall(e *Emitter, n *Node) string {
 	return r
 }
 
-// emConversion between integer types: narrowing truncates, widening extends
-// by the source's sign.
+// emConversion: between integer types, string(r) and []byte(s).
 func emConversion(e *Emitter, n *Node, t *Type, arg *Node) string {
 	to := llType(e, t, n)
 	st := typeOf(e, arg)
@@ -857,10 +938,39 @@ func emConversion(e *Emitter, n *Node, t *Type, arg *Node) string {
 	if from == to {
 		return v
 	}
+	if isString(t) && from[0] != '{' {
+		// string(r): the code point, as an i32 the way bin/goo passes it.
+		r := emIntCast(e, v, from, "i32", signed(st))
+		s := temp(e)
+		line(e, s+" = call { ptr, i64 } @goo_string_from_rune(i32 "+r+")")
+		return s
+	}
+	if underOf(t).kind == tySlice && isString(st) {
+		// []byte(s): a fresh copy of the bytes, its capacity its length.
+		p := temp(e)
+		line(e, p+" = extractvalue { ptr, i64 } "+v+", 0")
+		l := temp(e)
+		line(e, l+" = extractvalue { ptr, i64 } "+v+", 1")
+		b := temp(e)
+		line(e, b+" = call ptr @goo_bytes_from_string(ptr "+p+", i64 "+l+")")
+		return slice3(e, b, l, l)
+	}
+	if from[0] == '{' || to[0] == '{' {
+		return unsupported(e, n, "the conversion to "+typeString(t))
+	}
+	return emIntCast(e, v, from, to, signed(st))
+}
+
+// emIntCast fits an integer to another width: narrowing truncates, widening
+// extends by the source's sign.
+func emIntCast(e *Emitter, v string, from string, to string, sgn bool) string {
+	if from == to {
+		return v
+	}
 	r := temp(e)
 	if bits(to) < bits(from) {
 		line(e, r+" = trunc "+from+" "+v+" to "+to)
-	} else if signed(st) {
+	} else if sgn {
 		line(e, r+" = sext "+from+" "+v+" to "+to)
 	} else {
 		line(e, r+" = zext "+from+" "+v+" to "+to)
@@ -870,10 +980,13 @@ func emConversion(e *Emitter, n *Node, t *Type, arg *Node) string {
 
 func emOsCall(e *Emitter, n *Node, fun *Node) string {
 	pkg := fun.first
+	sel := kid(fun, "sel").attr
+	if pkg.kind == "SelectorExpr" && sel == "Write" {
+		return emWrite(e, n, pkg)
+	}
 	if pkg.kind != "Ident" || pkg.obj == nil || pkg.obj.kind != obPackage {
 		return unsupported(e, n, "a call of a selector")
 	}
-	sel := kid(fun, "sel").attr
 	if sel != "Exit" {
 		return unsupported(e, n, "os."+sel)
 	}
@@ -882,4 +995,165 @@ func emOsCall(e *Emitter, n *Node, fun *Node) string {
 	line(e, c+" = trunc i64 "+v+" to i32")
 	line(e, "call void @goo_exit(i32 "+c+")")
 	return ""
+}
+
+// emWrite: os.Stdout.Write(b) or os.Stderr.Write(b), as bin/goo's adapter
+// does it: goo_os_file_write on the file's runtime object. Its results are
+// not used yet (E5 gives a call its results).
+func emWrite(e *Emitter, n *Node, file *Node) string {
+	pkg := file.first
+	name := kid(file, "sel").attr
+	if pkg.kind != "Ident" || pkg.obj == nil || pkg.obj.kind != obPackage || (name != "Stdout" && name != "Stderr") {
+		return unsupported(e, n, "a Write on anything but os.Stdout or os.Stderr")
+	}
+	global := "@goo_os_stdout_file"
+	if name == "Stderr" {
+		global = "@goo_os_stderr_file"
+	}
+	b := emExpr(e, kid(n, "arg"))
+	p := temp(e)
+	line(e, p+" = extractvalue { ptr, i64, i64 } "+b+", 0")
+	l := temp(e)
+	line(e, l+" = extractvalue { ptr, i64, i64 } "+b+", 1")
+	line(e, temp(e)+" = call i64 @goo_os_file_write(ptr "+global+", ptr "+p+", i64 "+l+")")
+	return ""
+}
+
+// Strings.
+
+// literal: a constant with bin/goo's header, { -1 (immortal), 0 }, in front
+// of the bytes and a NUL after them; the value points past the header.
+func literal(e *Emitter, s string) string {
+	e.strs++
+	name := "@goo0.str." + itoa(e.strs)
+	ty := "{ [2 x i64], [" + itoa(len(s)+1) + " x i8] }"
+	e.globals = appendStr(e.globals, name+" = private unnamed_addr constant "+ty+" { [2 x i64] [i64 -1, i64 0], ["+itoa(len(s)+1)+" x i8] c\"")
+	e.globals = appendEscaped(e.globals, s)
+	e.globals = appendStr(e.globals, "\\00\" }, align 16\n")
+	return "{ ptr getelementptr inbounds (" + ty + ", ptr " + name + ", i32 0, i32 1), i64 " + itoa(len(s)) + " }"
+}
+
+// appendEscaped writes s for an LLVM c"..." string: printable bytes as
+// they are, and the quote, the backslash and every other byte as \XX.
+func appendEscaped(b []byte, s string) []byte {
+	hex := "0123456789ABCDEF"
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 32 && c < 127 && c != '"' && c != '\\' {
+			b = append(b, c)
+		} else {
+			b = append(b, '\\')
+			b = append(b, hex[c/16])
+			b = append(b, hex[c%16])
+		}
+	}
+	return b
+}
+
+func pair(e *Emitter, p string, l string) string {
+	a := temp(e)
+	line(e, a+" = insertvalue { ptr, i64 } undef, ptr "+p+", 0")
+	r := temp(e)
+	line(e, r+" = insertvalue { ptr, i64 } "+a+", i64 "+l+", 1")
+	return r
+}
+
+func slice3(e *Emitter, p string, l string, c string) string {
+	a := temp(e)
+	line(e, a+" = insertvalue { ptr, i64, i64 } undef, ptr "+p+", 0")
+	b := temp(e)
+	line(e, b+" = insertvalue { ptr, i64, i64 } "+a+", i64 "+l+", 1")
+	r := temp(e)
+	line(e, r+" = insertvalue { ptr, i64, i64 } "+b+", i64 "+c+", 2")
+	return r
+}
+
+// where is the file and line bin/goo passes a bounds failure: the path it
+// was given, and the line the expression starts on.
+func where(e *Emitter, n *Node) string {
+	return "ptr @goo0.file." + itoa(n.file) + ", i32 " + itoa(n.line)
+}
+
+// index64: an index as an i64, extended by its sign as bin/goo's
+// codegen_widen_index does.
+func index64(e *Emitter, n *Node) string {
+	t := typeOf(e, n)
+	return emIntCast(e, emExpr(e, n), llType(e, t, n), "i64", signed(t))
+}
+
+// boundsCheck: an index at or past the length (compared unsigned, so a
+// negative index is past it too) calls goo_bounds_fail.
+func boundsCheck(e *Emitter, n *Node, i string, l string) {
+	c := temp(e)
+	line(e, c+" = icmp uge i64 "+i+", "+l)
+	bad := newLabel(e, "bounds")
+	ok := newLabel(e, "inbounds")
+	branch(e, c, bad, ok)
+	startBlock(e, bad)
+	line(e, "call void @goo_bounds_fail(i64 "+i+", i64 "+l+", "+where(e, n)+")")
+	terminate(e, "unreachable")
+	startBlock(e, ok)
+}
+
+func emIndex(e *Emitter, n *Node) string {
+	x := kid(n, "x")
+	if !isString(typeOf(e, x)) {
+		return unsupported(e, n, "indexing a "+typeString(typeOf(e, x)))
+	}
+	s := emExpr(e, x)
+	i := index64(e, kid(n, "index"))
+	l := temp(e)
+	line(e, l+" = extractvalue { ptr, i64 } "+s+", 1")
+	boundsCheck(e, n, i, l)
+	p := temp(e)
+	line(e, p+" = extractvalue { ptr, i64 } "+s+", 0")
+	g := temp(e)
+	line(e, g+" = getelementptr inbounds i8, ptr "+p+", i64 "+i)
+	r := temp(e)
+	line(e, r+" = load i8, ptr "+g)
+	return r
+}
+
+// emSlice: s[lo:hi] shares s's bytes. 0 <= lo <= hi <= len(s), compared
+// signed, or goo_slice_bounds_fail.
+func emSlice(e *Emitter, n *Node) string {
+	x := kid(n, "x")
+	if !isString(typeOf(e, x)) {
+		return unsupported(e, n, "slicing a "+typeString(typeOf(e, x)))
+	}
+	s := emExpr(e, x)
+	l := temp(e)
+	line(e, l+" = extractvalue { ptr, i64 } "+s+", 1")
+	lo := "0"
+	if kid(n, "low").kind != "-" {
+		lo = index64(e, kid(n, "low"))
+	}
+	hi := l
+	if kid(n, "high").kind != "-" {
+		hi = index64(e, kid(n, "high"))
+	}
+	c1 := temp(e)
+	line(e, c1+" = icmp slt i64 "+lo+", 0")
+	c2 := temp(e)
+	line(e, c2+" = icmp slt i64 "+hi+", "+lo)
+	c3 := temp(e)
+	line(e, c3+" = icmp sgt i64 "+hi+", "+l)
+	o1 := temp(e)
+	line(e, o1+" = or i1 "+c1+", "+c2)
+	o2 := temp(e)
+	line(e, o2+" = or i1 "+o1+", "+c3)
+	bad := newLabel(e, "slicebounds")
+	ok := newLabel(e, "sliceok")
+	branch(e, o2, bad, ok)
+	startBlock(e, bad)
+	line(e, "call void @goo_slice_bounds_fail(i64 "+lo+", i64 "+hi+", i64 "+l+", "+where(e, n)+")")
+	terminate(e, "unreachable")
+	startBlock(e, ok)
+	p := temp(e)
+	line(e, p+" = extractvalue { ptr, i64 } "+s+", 0")
+	g := temp(e)
+	line(e, g+" = getelementptr inbounds i8, ptr "+p+", i64 "+lo)
+	k := temp(e)
+	line(e, k+" = sub i64 "+hi+", "+lo)
+	return pair(e, g, k)
 }
