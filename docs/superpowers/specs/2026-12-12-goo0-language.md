@@ -1,7 +1,7 @@
 # Goo-0: the language
 
-Date: 2026-12-12. Status: draft, for ADR 0008. Nothing here is verified by a
-gate yet; the conformance fixture at the end is the first gate to write.
+Date: 2026-12-12. Status: draft, for ADR 0008. The subset is gated: see "The
+first gate" at the end.
 
 ## The rule that sizes it
 
@@ -86,7 +86,25 @@ gated change.
 
 ## The first gate
 
-`examples/goo0/conformance.goo` uses every construct above once, and every
-I/O form, and prints a checksum. The gate builds it with `bin/goo` and with
-`go run`, and requires the same output from both. A reject list holds one
-fixture per construct left out; that list is the subset's reject gate.
+Three gates hold the subset, all in `verify-core`:
+
+- **Conformance.** `examples/goo0_conformance.goo` uses every construct above
+  and every I/O form. It is a golden fixture: its expected output is what
+  `go run` prints, and `bin/goo`'s build must print the same at -O0, -O2 and
+  under `GOO_ARC_POISON=1`. Its stderr must contain the expected line, and its
+  exit code must be 3. It sits at the top of `examples/` because only files
+  there are golden fixtures.
+- **The subset.** `tools/goo0_subset.py` is an allowlist checker: it reads
+  `bin/goo --emit-ast-json` plus a scan of the source text (the dump decodes
+  `'a'` and `0x61` to the same number), and refuses anything it does not
+  recognise as Goo-0. `tests/goo0/reject/` holds one fixture per construct
+  left out, each refused for the reason its first line names.
+- **The walking skeleton.** `tests/goo0/skeleton.goo` is a Goo-0 program that
+  writes an LLVM IR module. The gate compiles it with `bin/goo`, runs it,
+  compiles its IR with the pinned clang, links that against
+  `libgoo_runtime.a` the way `bin/goo` links, and requires the output
+  `hello from Goo-0`. IR that calls a missing runtime symbol must fail to link.
+
+`scripts/goo0_probe.sh` runs the last two (`//tests/probes:goo0_probe`), and
+its `--self-test` (`//tests/probes:goo0_selftest`) proves the reject check
+can go red.
