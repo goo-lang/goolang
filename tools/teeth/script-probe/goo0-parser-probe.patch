@@ -1,0 +1,13 @@
+diff --git a/stage1/parser.goo b/stage1/parser.goo
+index 5e25c125..a2f0d7aa 100644
+--- a/stage1/parser.goo
++++ b/stage1/parser.goo
+@@ -727,7 +727,7 @@ func parseBinary(p *Parser, prec1 int) *Node {
+ 		op := p.tok.kind
+ 		prec := precedence(op)
+ 		advance(p)
+-		y := parseBinary(p, prec+1)
++		y := parseBinary(p, prec)
+ 		b := at("BinaryExpr", x, kindName(op))
+ 		addKid(b, "x", x)
+ 		addKid(b, "y", y)

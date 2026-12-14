@@ -1,0 +1,6 @@
+// goo0-parse-reject: type assertions are not in Goo-0
+package main
+
+func f(x int) int {
+	return x.(int)
+}

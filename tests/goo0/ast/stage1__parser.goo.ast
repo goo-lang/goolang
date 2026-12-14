@@ -1,0 +1,4823 @@
+file: File 21:1 main
+  decl: GenDecl 23:1 type
+    spec: TypeSpec 23:6
+      name: Ident 23:6 Node
+      type: StructType 23:11
+        fields: FieldList
+          field: Field 24:2
+            name: Ident 24:2 role
+            type: Ident 24:7 string
+          field: Field 25:2
+            name: Ident 25:2 kind
+            type: Ident 25:7 string
+          field: Field 26:2
+            name: Ident 26:2 line
+            type: Ident 26:7 int
+          field: Field 27:2
+            name: Ident 27:2 col
+            type: Ident 27:7 int
+          field: Field 28:2
+            name: Ident 28:2 attr
+            type: Ident 28:7 string
+          field: Field 29:2
+            name: Ident 29:2 first
+            type: StarExpr 29:8
+              x: Ident 29:9 Node
+          field: Field 30:2
+            name: Ident 30:2 last
+            type: StarExpr 30:8
+              x: Ident 30:9 Node
+          field: Field 31:2
+            name: Ident 31:2 next
+            type: StarExpr 31:8
+              x: Ident 31:9 Node
+  decl: GenDecl 34:1 type
+    spec: TypeSpec 34:6
+      name: Ident 34:6 Parser
+      type: StructType 34:13
+        fields: FieldList
+          field: Field 35:2
+            name: Ident 35:2 lx
+            type: StarExpr 35:6
+              x: Ident 35:7 Lexer
+          field: Field 36:2
+            name: Ident 36:2 tok
+            type: Ident 36:6 Token
+          field: Field 39:2
+            name: Ident 39:2 exprLev
+            type: Ident 39:10 int
+          field: Field 40:2
+            name: Ident 40:2 err
+            type: Ident 40:10 string
+          field: Field 41:2
+            name: Ident 41:2 errLine
+            type: Ident 41:10 int
+          field: Field 42:2
+            name: Ident 42:2 errCol
+            type: Ident 42:10 int
+  decl: FuncDecl 45:1
+    name: Ident 45:6 newParser
+    params: FieldList
+      field: Field 45:16
+        name: Ident 45:16 src
+        type: ArrayType 45:20
+          elt: Ident 45:22 byte
+    results: FieldList
+      field: Field 45:28
+        type: StarExpr 45:28
+          x: Ident 45:29 Parser
+    body: BlockStmt 45:36
+      stmt: AssignStmt 46:2 :=
+        lhs: Ident 46:2 p
+        rhs: UnaryExpr 46:7 &
+          x: CompositeLit 46:8
+            type: Ident 46:8 Parser
+            elt: KeyValueExpr 46:15
+              key: Ident 46:15 lx
+              value: CallExpr 46:19
+                fun: Ident 46:19 newLexer
+                arg: Ident 46:28 src
+            elt: KeyValueExpr 46:34
+              key: Ident 46:34 tok
+              value: CompositeLit 46:39
+                type: Ident 46:39 Token
+                elt: KeyValueExpr 46:45
+                  key: Ident 46:45 kind
+                  value: Ident 46:51 tokEOF
+                elt: KeyValueExpr 46:59
+                  key: Ident 46:59 lit
+                  value: BasicLit 46:64 STRING ""
+                elt: KeyValueExpr 46:68
+                  key: Ident 46:68 line
+                  value: BasicLit 46:74 INT 0
+                elt: KeyValueExpr 46:77
+                  key: Ident 46:77 col
+                  value: BasicLit 46:82 INT 0
+            elt: KeyValueExpr 46:86
+              key: Ident 46:86 exprLev
+              value: BasicLit 46:95 INT 0
+            elt: KeyValueExpr 46:98
+              key: Ident 46:98 err
+              value: BasicLit 46:103 STRING ""
+            elt: KeyValueExpr 46:107
+              key: Ident 46:107 errLine
+              value: BasicLit 46:116 INT 0
+            elt: KeyValueExpr 46:119
+              key: Ident 46:119 errCol
+              value: BasicLit 46:127 INT 0
+      stmt: ExprStmt 47:2
+        x: CallExpr 47:2
+          fun: Ident 47:2 advance
+          arg: Ident 47:10 p
+      stmt: ReturnStmt 48:2
+        result: Ident 48:9 p
+  decl: FuncDecl 51:1
+    name: Ident 51:6 newNode
+    params: FieldList
+      field: Field 51:14
+        name: Ident 51:14 kind
+        type: Ident 51:19 string
+      field: Field 51:27
+        name: Ident 51:27 t
+        type: Ident 51:29 Token
+      field: Field 51:36
+        name: Ident 51:36 attr
+        type: Ident 51:41 string
+    results: FieldList
+      field: Field 51:49
+        type: StarExpr 51:49
+          x: Ident 51:50 Node
+    body: BlockStmt 51:55
+      stmt: ReturnStmt 52:2
+        result: UnaryExpr 52:9 &
+          x: CompositeLit 52:10
+            type: Ident 52:10 Node
+            elt: KeyValueExpr 52:15
+              key: Ident 52:15 role
+              value: BasicLit 52:21 STRING ""
+            elt: KeyValueExpr 52:25
+              key: Ident 52:25 kind
+              value: Ident 52:31 kind
+            elt: KeyValueExpr 52:37
+              key: Ident 52:37 line
+              value: SelectorExpr 52:43
+                x: Ident 52:43 t
+                sel: Ident 52:45 line
+            elt: KeyValueExpr 52:51
+              key: Ident 52:51 col
+              value: SelectorExpr 52:56
+                x: Ident 52:56 t
+                sel: Ident 52:58 col
+            elt: KeyValueExpr 52:63
+              key: Ident 52:63 attr
+              value: Ident 52:69 attr
+            elt: KeyValueExpr 52:75
+              key: Ident 52:75 first
+              value: Ident 52:82 nil
+            elt: KeyValueExpr 52:87
+              key: Ident 52:87 last
+              value: Ident 52:93 nil
+            elt: KeyValueExpr 52:98
+              key: Ident 52:98 next
+              value: Ident 52:104 nil
+  decl: FuncDecl 57:1
+    name: Ident 57:6 at
+    params: FieldList
+      field: Field 57:9
+        name: Ident 57:9 kind
+        type: Ident 57:14 string
+      field: Field 57:22
+        name: Ident 57:22 pos
+        type: StarExpr 57:26
+          x: Ident 57:27 Node
+      field: Field 57:33
+        name: Ident 57:33 attr
+        type: Ident 57:38 string
+    results: FieldList
+      field: Field 57:46
+        type: StarExpr 57:46
+          x: Ident 57:47 Node
+    body: BlockStmt 57:52
+      stmt: ReturnStmt 58:2
+        result: UnaryExpr 58:9 &
+          x: CompositeLit 58:10
+            type: Ident 58:10 Node
+            elt: KeyValueExpr 58:15
+              key: Ident 58:15 role
+              value: BasicLit 58:21 STRING ""
+            elt: KeyValueExpr 58:25
+              key: Ident 58:25 kind
+              value: Ident 58:31 kind
+            elt: KeyValueExpr 58:37
+              key: Ident 58:37 line
+              value: SelectorExpr 58:43
+                x: Ident 58:43 pos
+                sel: Ident 58:47 line
+            elt: KeyValueExpr 58:53
+              key: Ident 58:53 col
+              value: SelectorExpr 58:58
+                x: Ident 58:58 pos
+                sel: Ident 58:62 col
+            elt: KeyValueExpr 58:67
+              key: Ident 58:67 attr
+              value: Ident 58:73 attr
+            elt: KeyValueExpr 58:79
+              key: Ident 58:79 first
+              value: Ident 58:86 nil
+            elt: KeyValueExpr 58:91
+              key: Ident 58:91 last
+              value: Ident 58:97 nil
+            elt: KeyValueExpr 58:102
+              key: Ident 58:102 next
+              value: Ident 58:108 nil
+  decl: FuncDecl 61:1
+    name: Ident 61:6 absent
+    params: FieldList
+    results: FieldList
+      field: Field 61:15
+        type: StarExpr 61:15
+          x: Ident 61:16 Node
+    body: BlockStmt 61:21
+      stmt: ReturnStmt 62:2
+        result: UnaryExpr 62:9 &
+          x: CompositeLit 62:10
+            type: Ident 62:10 Node
+            elt: KeyValueExpr 62:15
+              key: Ident 62:15 role
+              value: BasicLit 62:21 STRING ""
+            elt: KeyValueExpr 62:25
+              key: Ident 62:25 kind
+              value: BasicLit 62:31 STRING "-"
+            elt: KeyValueExpr 62:36
+              key: Ident 62:36 line
+              value: BasicLit 62:42 INT 0
+            elt: KeyValueExpr 62:45
+              key: Ident 62:45 col
+              value: BasicLit 62:50 INT 0
+            elt: KeyValueExpr 62:53
+              key: Ident 62:53 attr
+              value: BasicLit 62:59 STRING ""
+            elt: KeyValueExpr 62:63
+              key: Ident 62:63 first
+              value: Ident 62:70 nil
+            elt: KeyValueExpr 62:75
+              key: Ident 62:75 last
+              value: Ident 62:81 nil
+            elt: KeyValueExpr 62:86
+              key: Ident 62:86 next
+              value: Ident 62:92 nil
+  decl: FuncDecl 65:1
+    name: Ident 65:6 addKid
+    params: FieldList
+      field: Field 65:13
+        name: Ident 65:13 n
+        type: StarExpr 65:15
+          x: Ident 65:16 Node
+      field: Field 65:22
+        name: Ident 65:22 role
+        type: Ident 65:27 string
+      field: Field 65:35
+        name: Ident 65:35 k
+        type: StarExpr 65:37
+          x: Ident 65:38 Node
+    results: -
+    body: BlockStmt 65:44
+      stmt: AssignStmt 66:2 =
+        lhs: SelectorExpr 66:2
+          x: Ident 66:2 k
+          sel: Ident 66:4 role
+        rhs: Ident 66:11 role
+      stmt: AssignStmt 67:2 =
+        lhs: SelectorExpr 67:2
+          x: Ident 67:2 k
+          sel: Ident 67:4 next
+        rhs: Ident 67:11 nil
+      stmt: IfStmt 68:2
+        init: -
+        cond: BinaryExpr 68:5 ==
+          x: SelectorExpr 68:5
+            x: Ident 68:5 n
+            sel: Ident 68:7 first
+          y: Ident 68:16 nil
+        body: BlockStmt 68:20
+          stmt: AssignStmt 69:3 =
+            lhs: SelectorExpr 69:3
+              x: Ident 69:3 n
+              sel: Ident 69:5 first
+            rhs: Ident 69:13 k
+        else: BlockStmt 70:9
+          stmt: AssignStmt 71:3 =
+            lhs: SelectorExpr 71:3
+              x: SelectorExpr 71:3
+                x: Ident 71:3 n
+                sel: Ident 71:5 last
+              sel: Ident 71:10 next
+            rhs: Ident 71:17 k
+      stmt: AssignStmt 73:2 =
+        lhs: SelectorExpr 73:2
+          x: Ident 73:2 n
+          sel: Ident 73:4 last
+        rhs: Ident 73:11 k
+  decl: FuncDecl 77:1
+    name: Ident 77:6 moveKids
+    params: FieldList
+      field: Field 77:15
+        name: Ident 77:15 n
+        type: StarExpr 77:17
+          x: Ident 77:18 Node
+      field: Field 77:24
+        name: Ident 77:24 role
+        type: Ident 77:29 string
+      field: Field 77:37
+        name: Ident 77:37 from
+        type: StarExpr 77:42
+          x: Ident 77:43 Node
+    results: -
+    body: BlockStmt 77:49
+      stmt: AssignStmt 78:2 :=
+        lhs: Ident 78:2 k
+        rhs: SelectorExpr 78:7
+          x: Ident 78:7 from
+          sel: Ident 78:12 first
+      stmt: ForStmt 79:2
+        init: -
+        cond: BinaryExpr 79:6 !=
+          x: Ident 79:6 k
+          y: Ident 79:11 nil
+        post: -
+        body: BlockStmt 79:15
+          stmt: AssignStmt 80:3 :=
+            lhs: Ident 80:3 nx
+            rhs: SelectorExpr 80:9
+              x: Ident 80:9 k
+              sel: Ident 80:11 next
+          stmt: ExprStmt 81:3
+            x: CallExpr 81:3
+              fun: Ident 81:3 addKid
+              arg: Ident 81:10 n
+              arg: Ident 81:13 role
+              arg: Ident 81:19 k
+          stmt: AssignStmt 82:3 =
+            lhs: Ident 82:3 k
+            rhs: Ident 82:7 nx
+  decl: FuncDecl 86:1
+    name: Ident 86:6 countKids
+    params: FieldList
+      field: Field 86:16
+        name: Ident 86:16 n
+        type: StarExpr 86:18
+          x: Ident 86:19 Node
+    results: FieldList
+      field: Field 86:25
+        type: Ident 86:25 int
+    body: BlockStmt 86:29
+      stmt: AssignStmt 87:2 :=
+        lhs: Ident 87:2 c
+        rhs: BasicLit 87:7 INT 0
+      stmt: ForStmt 88:2
+        init: AssignStmt 88:6 :=
+          lhs: Ident 88:6 k
+          rhs: SelectorExpr 88:11
+            x: Ident 88:11 n
+            sel: Ident 88:13 first
+        cond: BinaryExpr 88:20 !=
+          x: Ident 88:20 k
+          y: Ident 88:25 nil
+        post: AssignStmt 88:30 =
+          lhs: Ident 88:30 k
+          rhs: SelectorExpr 88:34
+            x: Ident 88:34 k
+            sel: Ident 88:36 next
+        body: BlockStmt 88:41
+          stmt: IncDecStmt 89:3 ++
+            x: Ident 89:3 c
+      stmt: ReturnStmt 91:2
+        result: Ident 91:9 c
+  decl: FuncDecl 94:1
+    name: Ident 94:6 advance
+    params: FieldList
+      field: Field 94:14
+        name: Ident 94:14 p
+        type: StarExpr 94:16
+          x: Ident 94:17 Parser
+    results: -
+    body: BlockStmt 94:25
+      stmt: AssignStmt 95:2 =
+        lhs: SelectorExpr 95:2
+          x: Ident 95:2 p
+          sel: Ident 95:4 tok
+        rhs: CallExpr 95:10
+          fun: Ident 95:10 next
+          arg: SelectorExpr 95:15
+            x: Ident 95:15 p
+            sel: Ident 95:17 lx
+      stmt: IfStmt 96:2
+        init: -
+        cond: BinaryExpr 96:5 &&
+          x: BinaryExpr 96:5 !=
+            x: SelectorExpr 96:5
+              x: SelectorExpr 96:5
+                x: Ident 96:5 p
+                sel: Ident 96:7 lx
+              sel: Ident 96:10 err
+            y: BasicLit 96:17 STRING ""
+          y: BinaryExpr 96:23 ==
+            x: SelectorExpr 96:23
+              x: Ident 96:23 p
+              sel: Ident 96:25 err
+            y: BasicLit 96:32 STRING ""
+        body: BlockStmt 96:35
+          stmt: AssignStmt 97:3 =
+            lhs: SelectorExpr 97:3
+              x: Ident 97:3 p
+              sel: Ident 97:5 err
+            rhs: SelectorExpr 97:11
+              x: SelectorExpr 97:11
+                x: Ident 97:11 p
+                sel: Ident 97:13 lx
+              sel: Ident 97:16 err
+          stmt: AssignStmt 98:3 =
+            lhs: SelectorExpr 98:3
+              x: Ident 98:3 p
+              sel: Ident 98:5 errLine
+            rhs: SelectorExpr 98:15
+              x: SelectorExpr 98:15
+                x: Ident 98:15 p
+                sel: Ident 98:17 lx
+              sel: Ident 98:20 errLine
+          stmt: AssignStmt 99:3 =
+            lhs: SelectorExpr 99:3
+              x: Ident 99:3 p
+              sel: Ident 99:5 errCol
+            rhs: SelectorExpr 99:14
+              x: SelectorExpr 99:14
+                x: Ident 99:14 p
+                sel: Ident 99:16 lx
+              sel: Ident 99:19 errCol
+        else: -
+  decl: FuncDecl 103:1
+    name: Ident 103:6 errorAt
+    params: FieldList
+      field: Field 103:14
+        name: Ident 103:14 p
+        type: StarExpr 103:16
+          x: Ident 103:17 Parser
+      field: Field 103:25
+        name: Ident 103:25 t
+        type: Ident 103:27 Token
+      field: Field 103:34
+        name: Ident 103:34 msg
+        type: Ident 103:38 string
+    results: -
+    body: BlockStmt 103:46
+      stmt: IfStmt 104:2
+        init: -
+        cond: BinaryExpr 104:5 ==
+          x: SelectorExpr 104:5
+            x: Ident 104:5 p
+            sel: Ident 104:7 err
+          y: BasicLit 104:14 STRING ""
+        body: BlockStmt 104:17
+          stmt: AssignStmt 105:3 =
+            lhs: SelectorExpr 105:3
+              x: Ident 105:3 p
+              sel: Ident 105:5 err
+            rhs: Ident 105:11 msg
+          stmt: AssignStmt 106:3 =
+            lhs: SelectorExpr 106:3
+              x: Ident 106:3 p
+              sel: Ident 106:5 errLine
+            rhs: SelectorExpr 106:15
+              x: Ident 106:15 t
+              sel: Ident 106:17 line
+          stmt: AssignStmt 107:3 =
+            lhs: SelectorExpr 107:3
+              x: Ident 107:3 p
+              sel: Ident 107:5 errCol
+            rhs: SelectorExpr 107:14
+              x: Ident 107:14 t
+              sel: Ident 107:16 col
+        else: -
+      stmt: AssignStmt 110:2 =
+        lhs: SelectorExpr 110:2
+          x: Ident 110:2 p
+          sel: Ident 110:4 tok
+        rhs: CompositeLit 110:10
+          type: Ident 110:10 Token
+          elt: KeyValueExpr 110:16
+            key: Ident 110:16 kind
+            value: Ident 110:22 tokEOF
+          elt: KeyValueExpr 110:30
+            key: Ident 110:30 lit
+            value: BasicLit 110:35 STRING ""
+          elt: KeyValueExpr 110:39
+            key: Ident 110:39 line
+            value: SelectorExpr 110:45
+              x: Ident 110:45 t
+              sel: Ident 110:47 line
+          elt: KeyValueExpr 110:53
+            key: Ident 110:53 col
+            value: SelectorExpr 110:58
+              x: Ident 110:58 t
+              sel: Ident 110:60 col
+      stmt: AssignStmt 111:2 =
+        lhs: SelectorExpr 111:2
+          x: SelectorExpr 111:2
+            x: Ident 111:2 p
+            sel: Ident 111:4 lx
+          sel: Ident 111:7 off
+        rhs: CallExpr 111:13
+          fun: Ident 111:13 len
+          arg: SelectorExpr 111:17
+            x: SelectorExpr 111:17
+              x: Ident 111:17 p
+              sel: Ident 111:19 lx
+            sel: Ident 111:22 src
+      stmt: AssignStmt 112:2 =
+        lhs: SelectorExpr 112:2
+          x: SelectorExpr 112:2
+            x: Ident 112:2 p
+            sel: Ident 112:4 lx
+          sel: Ident 112:7 insertSemi
+        rhs: Ident 112:20 false
+  decl: FuncDecl 116:1
+    name: Ident 116:6 found
+    params: FieldList
+      field: Field 116:12
+        name: Ident 116:12 t
+        type: Ident 116:14 Token
+    results: FieldList
+      field: Field 116:21
+        type: Ident 116:21 string
+    body: BlockStmt 116:28
+      stmt: IfStmt 117:2
+        init: -
+        cond: BinaryExpr 117:5 &&
+          x: BinaryExpr 117:5 ==
+            x: SelectorExpr 117:5
+              x: Ident 117:5 t
+              sel: Ident 117:7 kind
+            y: Ident 117:15 tokSemicolon
+          y: BinaryExpr 117:31 ==
+            x: SelectorExpr 117:31
+              x: Ident 117:31 t
+              sel: Ident 117:33 lit
+            y: BasicLit 117:40 STRING "\n"
+        body: BlockStmt 117:45
+          stmt: ReturnStmt 118:3
+            result: BasicLit 118:10 STRING "newline"
+        else: -
+      stmt: IfStmt 120:2
+        init: -
+        cond: BinaryExpr 120:5 ==
+          x: SelectorExpr 120:5
+            x: Ident 120:5 t
+            sel: Ident 120:7 kind
+          y: Ident 120:15 tokEOF
+        body: BlockStmt 120:22
+          stmt: ReturnStmt 121:3
+            result: BasicLit 121:10 STRING "EOF"
+        else: -
+      stmt: IfStmt 123:2
+        init: -
+        cond: BinaryExpr 123:5 !=
+          x: SelectorExpr 123:5
+            x: Ident 123:5 t
+            sel: Ident 123:7 lit
+          y: BasicLit 123:14 STRING ""
+        body: BlockStmt 123:17
+          stmt: ReturnStmt 124:3
+            result: SelectorExpr 124:10
+              x: Ident 124:10 t
+              sel: Ident 124:12 lit
+        else: -
+      stmt: ReturnStmt 126:2
+        result: BinaryExpr 126:9 +
+          x: BinaryExpr 126:9 +
+            x: BasicLit 126:9 STRING "'"
+            y: CallExpr 126:15
+              fun: Ident 126:15 kindName
+              arg: SelectorExpr 126:24
+                x: Ident 126:24 t
+                sel: Ident 126:26 kind
+          y: BasicLit 126:34 STRING "'"
+  decl: FuncDecl 129:1
+    name: Ident 129:6 expected
+    params: FieldList
+      field: Field 129:15
+        name: Ident 129:15 p
+        type: StarExpr 129:17
+          x: Ident 129:18 Parser
+      field: Field 129:26
+        name: Ident 129:26 what
+        type: Ident 129:31 string
+    results: -
+    body: BlockStmt 129:39
+      stmt: ExprStmt 130:2
+        x: CallExpr 130:2
+          fun: Ident 130:2 errorAt
+          arg: Ident 130:10 p
+          arg: SelectorExpr 130:13
+            x: Ident 130:13 p
+            sel: Ident 130:15 tok
+          arg: BinaryExpr 130:20 +
+            x: BinaryExpr 130:20 +
+              x: BinaryExpr 130:20 +
+                x: BasicLit 130:20 STRING "expected "
+                y: Ident 130:32 what
+              y: BasicLit 130:37 STRING ", found "
+            y: CallExpr 130:48
+              fun: Ident 130:48 found
+              arg: SelectorExpr 130:54
+                x: Ident 130:54 p
+                sel: Ident 130:56 tok
+  decl: FuncDecl 133:1
+    name: Ident 133:6 expect
+    params: FieldList
+      field: Field 133:13
+        name: Ident 133:13 p
+        type: StarExpr 133:15
+          x: Ident 133:16 Parser
+      field: Field 133:24
+        name: Ident 133:24 kind
+        type: Ident 133:29 int
+    results: FieldList
+      field: Field 133:34
+        type: Ident 133:34 Token
+    body: BlockStmt 133:40
+      stmt: AssignStmt 134:2 :=
+        lhs: Ident 134:2 t
+        rhs: SelectorExpr 134:7
+          x: Ident 134:7 p
+          sel: Ident 134:9 tok
+      stmt: IfStmt 135:2
+        init: -
+        cond: BinaryExpr 135:5 !=
+          x: SelectorExpr 135:5
+            x: Ident 135:5 t
+            sel: Ident 135:7 kind
+          y: Ident 135:15 kind
+        body: BlockStmt 135:20
+          stmt: ExprStmt 136:3
+            x: CallExpr 136:3
+              fun: Ident 136:3 expected
+              arg: Ident 136:12 p
+              arg: BinaryExpr 136:15 +
+                x: BinaryExpr 136:15 +
+                  x: BasicLit 136:15 STRING "'"
+                  y: CallExpr 136:19
+                    fun: Ident 136:19 kindName
+                    arg: Ident 136:28 kind
+                y: BasicLit 136:34 STRING "'"
+          stmt: ReturnStmt 137:3
+            result: Ident 137:10 t
+        else: -
+      stmt: ExprStmt 139:2
+        x: CallExpr 139:2
+          fun: Ident 139:2 advance
+          arg: Ident 139:10 p
+      stmt: ReturnStmt 140:2
+        result: Ident 140:9 t
+  decl: FuncDecl 145:1
+    name: Ident 145:6 expectSemi
+    params: FieldList
+      field: Field 145:17
+        name: Ident 145:17 p
+        type: StarExpr 145:19
+          x: Ident 145:20 Parser
+    results: -
+    body: BlockStmt 145:28
+      stmt: IfStmt 146:2
+        init: -
+        cond: BinaryExpr 146:5 ||
+          x: BinaryExpr 146:5 ==
+            x: SelectorExpr 146:5
+              x: SelectorExpr 146:5
+                x: Ident 146:5 p
+                sel: Ident 146:7 tok
+              sel: Ident 146:11 kind
+            y: Ident 146:19 tokRParen
+          y: BinaryExpr 146:32 ==
+            x: SelectorExpr 146:32
+              x: SelectorExpr 146:32
+                x: Ident 146:32 p
+                sel: Ident 146:34 tok
+              sel: Ident 146:38 kind
+            y: Ident 146:46 tokRBrace
+        body: BlockStmt 146:56
+          stmt: ReturnStmt 147:3
+        else: -
+      stmt: IfStmt 149:2
+        init: -
+        cond: BinaryExpr 149:5 ==
+          x: SelectorExpr 149:5
+            x: SelectorExpr 149:5
+              x: Ident 149:5 p
+              sel: Ident 149:7 tok
+            sel: Ident 149:11 kind
+          y: Ident 149:19 tokSemicolon
+        body: BlockStmt 149:32
+          stmt: ExprStmt 150:3
+            x: CallExpr 150:3
+              fun: Ident 150:3 advance
+              arg: Ident 150:11 p
+          stmt: ReturnStmt 151:3
+        else: -
+      stmt: ExprStmt 153:2
+        x: CallExpr 153:2
+          fun: Ident 153:2 expected
+          arg: Ident 153:11 p
+          arg: BasicLit 153:14 STRING "';'"
+  decl: FuncDecl 158:1
+    name: Ident 158:6 parseFile
+    params: FieldList
+      field: Field 158:16
+        name: Ident 158:16 p
+        type: StarExpr 158:18
+          x: Ident 158:19 Parser
+    results: FieldList
+      field: Field 158:27
+        type: StarExpr 158:27
+          x: Ident 158:28 Node
+    body: BlockStmt 158:33
+      stmt: AssignStmt 159:2 :=
+        lhs: Ident 159:2 pkg
+        rhs: CallExpr 159:9
+          fun: Ident 159:9 expect
+          arg: Ident 159:16 p
+          arg: Ident 159:19 tokPackage
+      stmt: AssignStmt 160:2 :=
+        lhs: Ident 160:2 name
+        rhs: CallExpr 160:10
+          fun: Ident 160:10 expect
+          arg: Ident 160:17 p
+          arg: Ident 160:20 tokIdent
+      stmt: ExprStmt 161:2
+        x: CallExpr 161:2
+          fun: Ident 161:2 expectSemi
+          arg: Ident 161:13 p
+      stmt: AssignStmt 162:2 :=
+        lhs: Ident 162:2 f
+        rhs: CallExpr 162:7
+          fun: Ident 162:7 newNode
+          arg: BasicLit 162:15 STRING "File"
+          arg: Ident 162:23 pkg
+          arg: SelectorExpr 162:28
+            x: Ident 162:28 name
+            sel: Ident 162:33 lit
+      stmt: AssignStmt 163:2 =
+        lhs: SelectorExpr 163:2
+          x: Ident 163:2 f
+          sel: Ident 163:4 role
+        rhs: BasicLit 163:11 STRING "file"
+      stmt: ForStmt 164:2
+        init: -
+        cond: BinaryExpr 164:6 ==
+          x: SelectorExpr 164:6
+            x: SelectorExpr 164:6
+              x: Ident 164:6 p
+              sel: Ident 164:8 tok
+            sel: Ident 164:12 kind
+          y: Ident 164:20 tokImport
+        post: -
+        body: BlockStmt 164:30
+          stmt: ExprStmt 165:3
+            x: CallExpr 165:3
+              fun: Ident 165:3 addKid
+              arg: Ident 165:10 f
+              arg: BasicLit 165:13 STRING "decl"
+              arg: CallExpr 165:21
+                fun: Ident 165:21 parseGenDecl
+                arg: Ident 165:34 p
+      stmt: ForStmt 167:2
+        init: -
+        cond: BinaryExpr 167:6 !=
+          x: SelectorExpr 167:6
+            x: SelectorExpr 167:6
+              x: Ident 167:6 p
+              sel: Ident 167:8 tok
+            sel: Ident 167:12 kind
+          y: Ident 167:20 tokEOF
+        post: -
+        body: BlockStmt 167:27
+          stmt: IfStmt 168:3
+            init: -
+            cond: BinaryExpr 168:6 ==
+              x: SelectorExpr 168:6
+                x: SelectorExpr 168:6
+                  x: Ident 168:6 p
+                  sel: Ident 168:8 tok
+                sel: Ident 168:12 kind
+              y: Ident 168:20 tokFunc
+            body: BlockStmt 168:28
+              stmt: ExprStmt 169:4
+                x: CallExpr 169:4
+                  fun: Ident 169:4 addKid
+                  arg: Ident 169:11 f
+                  arg: BasicLit 169:14 STRING "decl"
+                  arg: CallExpr 169:22
+                    fun: Ident 169:22 parseFuncDecl
+                    arg: Ident 169:36 p
+            else: IfStmt 170:10
+              init: -
+              cond: BinaryExpr 170:13 ||
+                x: BinaryExpr 170:13 ||
+                  x: BinaryExpr 170:13 ==
+                    x: SelectorExpr 170:13
+                      x: SelectorExpr 170:13
+                        x: Ident 170:13 p
+                        sel: Ident 170:15 tok
+                      sel: Ident 170:19 kind
+                    y: Ident 170:27 tokConst
+                  y: BinaryExpr 170:39 ==
+                    x: SelectorExpr 170:39
+                      x: SelectorExpr 170:39
+                        x: Ident 170:39 p
+                        sel: Ident 170:41 tok
+                      sel: Ident 170:45 kind
+                    y: Ident 170:53 tokType
+                y: BinaryExpr 170:64 ==
+                  x: SelectorExpr 170:64
+                    x: SelectorExpr 170:64
+                      x: Ident 170:64 p
+                      sel: Ident 170:66 tok
+                    sel: Ident 170:70 kind
+                  y: Ident 170:78 tokVar
+              body: BlockStmt 170:85
+                stmt: ExprStmt 171:4
+                  x: CallExpr 171:4
+                    fun: Ident 171:4 addKid
+                    arg: Ident 171:11 f
+                    arg: BasicLit 171:14 STRING "decl"
+                    arg: CallExpr 171:22
+                      fun: Ident 171:22 parseGenDecl
+                      arg: Ident 171:35 p
+              else: IfStmt 172:10
+                init: -
+                cond: BinaryExpr 172:13 ==
+                  x: SelectorExpr 172:13
+                    x: SelectorExpr 172:13
+                      x: Ident 172:13 p
+                      sel: Ident 172:15 tok
+                    sel: Ident 172:19 kind
+                  y: Ident 172:27 tokImport
+                body: BlockStmt 172:37
+                  stmt: ExprStmt 173:4
+                    x: CallExpr 173:4
+                      fun: Ident 173:4 errorAt
+                      arg: Ident 173:12 p
+                      arg: SelectorExpr 173:15
+                        x: Ident 173:15 p
+                        sel: Ident 173:17 tok
+                      arg: BasicLit 173:22 STRING "imports must appear before other declarations"
+                else: BlockStmt 174:10
+                  stmt: ExprStmt 175:4
+                    x: CallExpr 175:4
+                      fun: Ident 175:4 expected
+                      arg: Ident 175:13 p
+                      arg: BasicLit 175:16 STRING "declaration"
+      stmt: ReturnStmt 178:2
+        result: Ident 178:9 f
+  decl: FuncDecl 183:1
+    name: Ident 183:6 parseGenDecl
+    params: FieldList
+      field: Field 183:19
+        name: Ident 183:19 p
+        type: StarExpr 183:21
+          x: Ident 183:22 Parser
+    results: FieldList
+      field: Field 183:30
+        type: StarExpr 183:30
+          x: Ident 183:31 Node
+    body: BlockStmt 183:36
+      stmt: AssignStmt 184:2 :=
+        lhs: Ident 184:2 kw
+        rhs: SelectorExpr 184:8
+          x: Ident 184:8 p
+          sel: Ident 184:10 tok
+      stmt: ExprStmt 185:2
+        x: CallExpr 185:2
+          fun: Ident 185:2 advance
+          arg: Ident 185:10 p
+      stmt: AssignStmt 186:2 :=
+        lhs: Ident 186:2 d
+        rhs: CallExpr 186:7
+          fun: Ident 186:7 newNode
+          arg: BasicLit 186:15 STRING "GenDecl"
+          arg: Ident 186:26 kw
+          arg: CallExpr 186:30
+            fun: Ident 186:30 kindName
+            arg: SelectorExpr 186:39
+              x: Ident 186:39 kw
+              sel: Ident 186:42 kind
+      stmt: IfStmt 187:2
+        init: -
+        cond: BinaryExpr 187:5 !=
+          x: SelectorExpr 187:5
+            x: SelectorExpr 187:5
+              x: Ident 187:5 p
+              sel: Ident 187:7 tok
+            sel: Ident 187:11 kind
+          y: Ident 187:19 tokLParen
+        body: BlockStmt 187:29
+          stmt: ExprStmt 188:3
+            x: CallExpr 188:3
+              fun: Ident 188:3 addKid
+              arg: Ident 188:10 d
+              arg: BasicLit 188:13 STRING "spec"
+              arg: CallExpr 188:21
+                fun: Ident 188:21 parseSpec
+                arg: Ident 188:31 p
+                arg: SelectorExpr 188:34
+                  x: Ident 188:34 kw
+                  sel: Ident 188:37 kind
+          stmt: ReturnStmt 189:3
+            result: Ident 189:10 d
+        else: -
+      stmt: ExprStmt 191:2
+        x: CallExpr 191:2
+          fun: Ident 191:2 advance
+          arg: Ident 191:10 p
+      stmt: ForStmt 192:2
+        init: -
+        cond: BinaryExpr 192:6 &&
+          x: BinaryExpr 192:6 !=
+            x: SelectorExpr 192:6
+              x: SelectorExpr 192:6
+                x: Ident 192:6 p
+                sel: Ident 192:8 tok
+              sel: Ident 192:12 kind
+            y: Ident 192:20 tokRParen
+          y: BinaryExpr 192:33 !=
+            x: SelectorExpr 192:33
+              x: SelectorExpr 192:33
+                x: Ident 192:33 p
+                sel: Ident 192:35 tok
+              sel: Ident 192:39 kind
+            y: Ident 192:47 tokEOF
+        post: -
+        body: BlockStmt 192:54
+          stmt: ExprStmt 193:3
+            x: CallExpr 193:3
+              fun: Ident 193:3 addKid
+              arg: Ident 193:10 d
+              arg: BasicLit 193:13 STRING "spec"
+              arg: CallExpr 193:21
+                fun: Ident 193:21 parseSpec
+                arg: Ident 193:31 p
+                arg: SelectorExpr 193:34
+                  x: Ident 193:34 kw
+                  sel: Ident 193:37 kind
+      stmt: ExprStmt 195:2
+        x: CallExpr 195:2
+          fun: Ident 195:2 expect
+          arg: Ident 195:9 p
+          arg: Ident 195:12 tokRParen
+      stmt: ExprStmt 196:2
+        x: CallExpr 196:2
+          fun: Ident 196:2 expectSemi
+          arg: Ident 196:13 p
+      stmt: ReturnStmt 197:2
+        result: Ident 197:9 d
+  decl: FuncDecl 200:1
+    name: Ident 200:6 parseSpec
+    params: FieldList
+      field: Field 200:16
+        name: Ident 200:16 p
+        type: StarExpr 200:18
+          x: Ident 200:19 Parser
+      field: Field 200:27
+        name: Ident 200:27 keyword
+        type: Ident 200:35 int
+    results: FieldList
+      field: Field 200:40
+        type: StarExpr 200:40
+          x: Ident 200:41 Node
+    body: BlockStmt 200:46
+      stmt: IfStmt 201:2
+        init: -
+        cond: BinaryExpr 201:5 ==
+          x: Ident 201:5 keyword
+          y: Ident 201:16 tokImport
+        body: BlockStmt 201:26
+          stmt: IfStmt 202:3
+            init: -
+            cond: BinaryExpr 202:6 !=
+              x: SelectorExpr 202:6
+                x: SelectorExpr 202:6
+                  x: Ident 202:6 p
+                  sel: Ident 202:8 tok
+                sel: Ident 202:12 kind
+              y: Ident 202:20 tokString
+            body: BlockStmt 202:30
+              stmt: IfStmt 203:4
+                init: -
+                cond: BinaryExpr 203:7 ==
+                  x: SelectorExpr 203:7
+                    x: SelectorExpr 203:7
+                      x: Ident 203:7 p
+                      sel: Ident 203:9 tok
+                    sel: Ident 203:13 kind
+                  y: Ident 203:21 tokIdent
+                body: BlockStmt 203:30
+                  stmt: ExprStmt 204:5
+                    x: CallExpr 204:5
+                      fun: Ident 204:5 errorAt
+                      arg: Ident 204:13 p
+                      arg: SelectorExpr 204:16
+                        x: Ident 204:16 p
+                        sel: Ident 204:18 tok
+                      arg: BasicLit 204:23 STRING "import names are not in Goo-0"
+                else: BlockStmt 205:11
+                  stmt: ExprStmt 206:5
+                    x: CallExpr 206:5
+                      fun: Ident 206:5 expected
+                      arg: Ident 206:14 p
+                      arg: BasicLit 206:17 STRING "import path"
+              stmt: ReturnStmt 208:4
+                result: CallExpr 208:11
+                  fun: Ident 208:11 absent
+            else: -
+          stmt: AssignStmt 210:3 :=
+            lhs: Ident 210:3 s
+            rhs: CallExpr 210:8
+              fun: Ident 210:8 newNode
+              arg: BasicLit 210:16 STRING "ImportSpec"
+              arg: SelectorExpr 210:30
+                x: Ident 210:30 p
+                sel: Ident 210:32 tok
+              arg: SelectorExpr 210:37
+                x: SelectorExpr 210:37
+                  x: Ident 210:37 p
+                  sel: Ident 210:39 tok
+                sel: Ident 210:43 lit
+          stmt: ExprStmt 211:3
+            x: CallExpr 211:3
+              fun: Ident 211:3 advance
+              arg: Ident 211:11 p
+          stmt: ExprStmt 212:3
+            x: CallExpr 212:3
+              fun: Ident 212:3 expectSemi
+              arg: Ident 212:14 p
+          stmt: ReturnStmt 213:3
+            result: Ident 213:10 s
+        else: -
+      stmt: IfStmt 215:2
+        init: -
+        cond: BinaryExpr 215:5 ==
+          x: Ident 215:5 keyword
+          y: Ident 215:16 tokType
+        body: BlockStmt 215:24
+          stmt: AssignStmt 216:3 :=
+            lhs: Ident 216:3 name
+            rhs: CallExpr 216:11
+              fun: Ident 216:11 expect
+              arg: Ident 216:18 p
+              arg: Ident 216:21 tokIdent
+          stmt: AssignStmt 217:3 :=
+            lhs: Ident 217:3 s
+            rhs: CallExpr 217:8
+              fun: Ident 217:8 newNode
+              arg: BasicLit 217:16 STRING "TypeSpec"
+              arg: Ident 217:28 name
+              arg: BasicLit 217:34 STRING ""
+          stmt: ExprStmt 218:3
+            x: CallExpr 218:3
+              fun: Ident 218:3 addKid
+              arg: Ident 218:10 s
+              arg: BasicLit 218:13 STRING "name"
+              arg: CallExpr 218:21
+                fun: Ident 218:21 newNode
+                arg: BasicLit 218:29 STRING "Ident"
+                arg: Ident 218:38 name
+                arg: SelectorExpr 218:44
+                  x: Ident 218:44 name
+                  sel: Ident 218:49 lit
+          stmt: IfStmt 219:3
+            init: -
+            cond: BinaryExpr 219:6 ==
+              x: SelectorExpr 219:6
+                x: SelectorExpr 219:6
+                  x: Ident 219:6 p
+                  sel: Ident 219:8 tok
+                sel: Ident 219:12 kind
+              y: Ident 219:20 tokAssign
+            body: BlockStmt 219:30
+              stmt: ExprStmt 220:4
+                x: CallExpr 220:4
+                  fun: Ident 220:4 errorAt
+                  arg: Ident 220:12 p
+                  arg: SelectorExpr 220:15
+                    x: Ident 220:15 p
+                    sel: Ident 220:17 tok
+                  arg: BasicLit 220:22 STRING "type aliases are not in Goo-0"
+              stmt: ReturnStmt 221:4
+                result: Ident 221:11 s
+            else: -
+          stmt: IfStmt 223:3
+            init: -
+            cond: BinaryExpr 223:6 ==
+              x: SelectorExpr 223:6
+                x: SelectorExpr 223:6
+                  x: Ident 223:6 p
+                  sel: Ident 223:8 tok
+                sel: Ident 223:12 kind
+              y: Ident 223:20 tokLBrack
+            body: BlockStmt 223:30
+              stmt: ExprStmt 224:4
+                x: CallExpr 224:4
+                  fun: Ident 224:4 errorAt
+                  arg: Ident 224:12 p
+                  arg: SelectorExpr 224:15
+                    x: Ident 224:15 p
+                    sel: Ident 224:17 tok
+                  arg: BasicLit 224:22 STRING "generic types are not in Goo-0"
+              stmt: ReturnStmt 225:4
+                result: Ident 225:11 s
+            else: -
+          stmt: ExprStmt 227:3
+            x: CallExpr 227:3
+              fun: Ident 227:3 addKid
+              arg: Ident 227:10 s
+              arg: BasicLit 227:13 STRING "type"
+              arg: CallExpr 227:21
+                fun: Ident 227:21 parseType
+                arg: Ident 227:31 p
+          stmt: ExprStmt 228:3
+            x: CallExpr 228:3
+              fun: Ident 228:3 expectSemi
+              arg: Ident 228:14 p
+          stmt: ReturnStmt 229:3
+            result: Ident 229:10 s
+        else: -
+      stmt: AssignStmt 234:2 :=
+        lhs: Ident 234:2 s
+        rhs: CallExpr 234:7
+          fun: Ident 234:7 newNode
+          arg: BasicLit 234:15 STRING "ValueSpec"
+          arg: SelectorExpr 234:28
+            x: Ident 234:28 p
+            sel: Ident 234:30 tok
+          arg: BasicLit 234:35 STRING ""
+      stmt: ExprStmt 235:2
+        x: CallExpr 235:2
+          fun: Ident 235:2 addKid
+          arg: Ident 235:9 s
+          arg: BasicLit 235:12 STRING "name"
+          arg: CallExpr 235:20
+            fun: Ident 235:20 parseIdent
+            arg: Ident 235:31 p
+      stmt: ForStmt 236:2
+        init: -
+        cond: BinaryExpr 236:6 ==
+          x: SelectorExpr 236:6
+            x: SelectorExpr 236:6
+              x: Ident 236:6 p
+              sel: Ident 236:8 tok
+            sel: Ident 236:12 kind
+          y: Ident 236:20 tokComma
+        post: -
+        body: BlockStmt 236:29
+          stmt: ExprStmt 237:3
+            x: CallExpr 237:3
+              fun: Ident 237:3 advance
+              arg: Ident 237:11 p
+          stmt: ExprStmt 238:3
+            x: CallExpr 238:3
+              fun: Ident 238:3 addKid
+              arg: Ident 238:10 s
+              arg: BasicLit 238:13 STRING "name"
+              arg: CallExpr 238:21
+                fun: Ident 238:21 parseIdent
+                arg: Ident 238:32 p
+      stmt: IfStmt 240:2
+        init: -
+        cond: BinaryExpr 240:5 &&
+          x: BinaryExpr 240:5 ==
+            x: Ident 240:5 keyword
+            y: Ident 240:16 tokConst
+          y: ParenExpr 240:28
+            x: BinaryExpr 240:29 ||
+              x: BinaryExpr 240:29 ||
+                x: BinaryExpr 240:29 ==
+                  x: SelectorExpr 240:29
+                    x: SelectorExpr 240:29
+                      x: Ident 240:29 p
+                      sel: Ident 240:31 tok
+                    sel: Ident 240:35 kind
+                  y: Ident 240:43 tokSemicolon
+                y: BinaryExpr 240:59 ==
+                  x: SelectorExpr 240:59
+                    x: SelectorExpr 240:59
+                      x: Ident 240:59 p
+                      sel: Ident 240:61 tok
+                    sel: Ident 240:65 kind
+                  y: Ident 240:73 tokRParen
+              y: BinaryExpr 240:86 ==
+                x: SelectorExpr 240:86
+                  x: SelectorExpr 240:86
+                    x: Ident 240:86 p
+                    sel: Ident 240:88 tok
+                  sel: Ident 240:92 kind
+                y: Ident 240:100 tokEOF
+        body: BlockStmt 240:108
+          stmt: ExprStmt 241:3
+            x: CallExpr 241:3
+              fun: Ident 241:3 addKid
+              arg: Ident 241:10 s
+              arg: BasicLit 241:13 STRING "type"
+              arg: CallExpr 241:21
+                fun: Ident 241:21 absent
+          stmt: ExprStmt 242:3
+            x: CallExpr 242:3
+              fun: Ident 242:3 expectSemi
+              arg: Ident 242:14 p
+          stmt: ReturnStmt 243:3
+            result: Ident 243:10 s
+        else: -
+      stmt: IfStmt 245:2
+        init: -
+        cond: BinaryExpr 245:5 ==
+          x: SelectorExpr 245:5
+            x: SelectorExpr 245:5
+              x: Ident 245:5 p
+              sel: Ident 245:7 tok
+            sel: Ident 245:11 kind
+          y: Ident 245:19 tokAssign
+        body: BlockStmt 245:29
+          stmt: ExprStmt 246:3
+            x: CallExpr 246:3
+              fun: Ident 246:3 addKid
+              arg: Ident 246:10 s
+              arg: BasicLit 246:13 STRING "type"
+              arg: CallExpr 246:21
+                fun: Ident 246:21 absent
+        else: BlockStmt 247:9
+          stmt: ExprStmt 248:3
+            x: CallExpr 248:3
+              fun: Ident 248:3 addKid
+              arg: Ident 248:10 s
+              arg: BasicLit 248:13 STRING "type"
+              arg: CallExpr 248:21
+                fun: Ident 248:21 parseType
+                arg: Ident 248:31 p
+      stmt: IfStmt 250:2
+        init: -
+        cond: BinaryExpr 250:5 ==
+          x: SelectorExpr 250:5
+            x: SelectorExpr 250:5
+              x: Ident 250:5 p
+              sel: Ident 250:7 tok
+            sel: Ident 250:11 kind
+          y: Ident 250:19 tokAssign
+        body: BlockStmt 250:29
+          stmt: ExprStmt 251:3
+            x: CallExpr 251:3
+              fun: Ident 251:3 advance
+              arg: Ident 251:11 p
+          stmt: AssignStmt 252:3 :=
+            lhs: Ident 252:3 vals
+            rhs: CallExpr 252:11
+              fun: Ident 252:11 parseExprList
+              arg: Ident 252:25 p
+          stmt: ExprStmt 253:3
+            x: CallExpr 253:3
+              fun: Ident 253:3 moveKids
+              arg: Ident 253:12 s
+              arg: BasicLit 253:15 STRING "value"
+              arg: Ident 253:24 vals
+        else: -
+      stmt: ExprStmt 255:2
+        x: CallExpr 255:2
+          fun: Ident 255:2 expectSemi
+          arg: Ident 255:13 p
+      stmt: ReturnStmt 256:2
+        result: Ident 256:9 s
+  decl: FuncDecl 259:1
+    name: Ident 259:6 parseIdent
+    params: FieldList
+      field: Field 259:17
+        name: Ident 259:17 p
+        type: StarExpr 259:19
+          x: Ident 259:20 Parser
+    results: FieldList
+      field: Field 259:28
+        type: StarExpr 259:28
+          x: Ident 259:29 Node
+    body: BlockStmt 259:34
+      stmt: AssignStmt 260:2 :=
+        lhs: Ident 260:2 t
+        rhs: CallExpr 260:7
+          fun: Ident 260:7 expect
+          arg: Ident 260:14 p
+          arg: Ident 260:17 tokIdent
+      stmt: ReturnStmt 261:2
+        result: CallExpr 261:9
+          fun: Ident 261:9 newNode
+          arg: BasicLit 261:17 STRING "Ident"
+          arg: Ident 261:26 t
+          arg: SelectorExpr 261:29
+            x: Ident 261:29 t
+            sel: Ident 261:31 lit
+  decl: FuncDecl 265:1
+    name: Ident 265:6 parseType
+    params: FieldList
+      field: Field 265:16
+        name: Ident 265:16 p
+        type: StarExpr 265:18
+          x: Ident 265:19 Parser
+    results: FieldList
+      field: Field 265:27
+        type: StarExpr 265:27
+          x: Ident 265:28 Node
+    body: BlockStmt 265:33
+      stmt: AssignStmt 266:2 :=
+        lhs: Ident 266:2 t
+        rhs: SelectorExpr 266:7
+          x: Ident 266:7 p
+          sel: Ident 266:9 tok
+      stmt: IfStmt 267:2
+        init: -
+        cond: BinaryExpr 267:5 ==
+          x: SelectorExpr 267:5
+            x: Ident 267:5 t
+            sel: Ident 267:7 kind
+          y: Ident 267:15 tokIdent
+        body: BlockStmt 267:24
+          stmt: ExprStmt 268:3
+            x: CallExpr 268:3
+              fun: Ident 268:3 advance
+              arg: Ident 268:11 p
+          stmt: IfStmt 269:3
+            init: -
+            cond: BinaryExpr 269:6 ==
+              x: SelectorExpr 269:6
+                x: SelectorExpr 269:6
+                  x: Ident 269:6 p
+                  sel: Ident 269:8 tok
+                sel: Ident 269:12 kind
+              y: Ident 269:20 tokPeriod
+            body: BlockStmt 269:30
+              stmt: ExprStmt 271:4
+                x: CallExpr 271:4
+                  fun: Ident 271:4 errorAt
+                  arg: Ident 271:12 p
+                  arg: SelectorExpr 271:15
+                    x: Ident 271:15 p
+                    sel: Ident 271:17 tok
+                  arg: BasicLit 271:22 STRING "qualified types are not in Goo-0"
+            else: -
+          stmt: ReturnStmt 273:3
+            result: CallExpr 273:10
+              fun: Ident 273:10 newNode
+              arg: BasicLit 273:18 STRING "Ident"
+              arg: Ident 273:27 t
+              arg: SelectorExpr 273:30
+                x: Ident 273:30 t
+                sel: Ident 273:32 lit
+        else: -
+      stmt: IfStmt 275:2
+        init: -
+        cond: BinaryExpr 275:5 ==
+          x: SelectorExpr 275:5
+            x: Ident 275:5 t
+            sel: Ident 275:7 kind
+          y: Ident 275:15 tokLBrack
+        body: BlockStmt 275:25
+          stmt: ReturnStmt 276:3
+            result: CallExpr 276:10
+              fun: Ident 276:10 parseSliceType
+              arg: Ident 276:25 p
+        else: -
+      stmt: IfStmt 278:2
+        init: -
+        cond: BinaryExpr 278:5 ==
+          x: SelectorExpr 278:5
+            x: Ident 278:5 t
+            sel: Ident 278:7 kind
+          y: Ident 278:15 tokMul
+        body: BlockStmt 278:22
+          stmt: ExprStmt 279:3
+            x: CallExpr 279:3
+              fun: Ident 279:3 advance
+              arg: Ident 279:11 p
+          stmt: AssignStmt 280:3 :=
+            lhs: Ident 280:3 s
+            rhs: CallExpr 280:8
+              fun: Ident 280:8 newNode
+              arg: BasicLit 280:16 STRING "StarExpr"
+              arg: Ident 280:28 t
+              arg: BasicLit 280:31 STRING ""
+          stmt: ExprStmt 281:3
+            x: CallExpr 281:3
+              fun: Ident 281:3 addKid
+              arg: Ident 281:10 s
+              arg: BasicLit 281:13 STRING "x"
+              arg: CallExpr 281:18
+                fun: Ident 281:18 parseType
+                arg: Ident 281:28 p
+          stmt: ReturnStmt 282:3
+            result: Ident 282:10 s
+        else: -
+      stmt: IfStmt 284:2
+        init: -
+        cond: BinaryExpr 284:5 ==
+          x: SelectorExpr 284:5
+            x: Ident 284:5 t
+            sel: Ident 284:7 kind
+          y: Ident 284:15 tokStruct
+        body: BlockStmt 284:25
+          stmt: ReturnStmt 285:3
+            result: CallExpr 285:10
+              fun: Ident 285:10 parseStructType
+              arg: Ident 285:26 p
+        else: -
+      stmt: IfStmt 287:2
+        init: -
+        cond: BinaryExpr 287:5 ==
+          x: SelectorExpr 287:5
+            x: Ident 287:5 t
+            sel: Ident 287:7 kind
+          y: Ident 287:15 tokFunc
+        body: BlockStmt 287:23
+          stmt: ExprStmt 288:3
+            x: CallExpr 288:3
+              fun: Ident 288:3 errorAt
+              arg: Ident 288:11 p
+              arg: Ident 288:14 t
+              arg: BasicLit 288:17 STRING "function types are not in Goo-0"
+          stmt: ReturnStmt 289:3
+            result: CallExpr 289:10
+              fun: Ident 289:10 absent
+        else: -
+      stmt: ExprStmt 291:2
+        x: CallExpr 291:2
+          fun: Ident 291:2 expected
+          arg: Ident 291:11 p
+          arg: BasicLit 291:14 STRING "type"
+      stmt: ReturnStmt 292:2
+        result: CallExpr 292:9
+          fun: Ident 292:9 absent
+  decl: FuncDecl 297:1
+    name: Ident 297:6 parseSliceType
+    params: FieldList
+      field: Field 297:21
+        name: Ident 297:21 p
+        type: StarExpr 297:23
+          x: Ident 297:24 Parser
+    results: FieldList
+      field: Field 297:32
+        type: StarExpr 297:32
+          x: Ident 297:33 Node
+    body: BlockStmt 297:38
+      stmt: AssignStmt 298:2 :=
+        lhs: Ident 298:2 lb
+        rhs: CallExpr 298:8
+          fun: Ident 298:8 expect
+          arg: Ident 298:15 p
+          arg: Ident 298:18 tokLBrack
+      stmt: IfStmt 299:2
+        init: -
+        cond: BinaryExpr 299:5 !=
+          x: SelectorExpr 299:5
+            x: SelectorExpr 299:5
+              x: Ident 299:5 p
+              sel: Ident 299:7 tok
+            sel: Ident 299:11 kind
+          y: Ident 299:19 tokRBrack
+        body: BlockStmt 299:29
+          stmt: ExprStmt 300:3
+            x: CallExpr 300:3
+              fun: Ident 300:3 errorAt
+              arg: Ident 300:11 p
+              arg: Ident 300:14 lb
+              arg: BasicLit 300:18 STRING "arrays are not in Goo-0"
+          stmt: ReturnStmt 301:3
+            result: CallExpr 301:10
+              fun: Ident 301:10 absent
+        else: -
+      stmt: ExprStmt 303:2
+        x: CallExpr 303:2
+          fun: Ident 303:2 advance
+          arg: Ident 303:10 p
+      stmt: AssignStmt 304:2 :=
+        lhs: Ident 304:2 a
+        rhs: CallExpr 304:7
+          fun: Ident 304:7 newNode
+          arg: BasicLit 304:15 STRING "ArrayType"
+          arg: Ident 304:28 lb
+          arg: BasicLit 304:32 STRING ""
+      stmt: ExprStmt 305:2
+        x: CallExpr 305:2
+          fun: Ident 305:2 addKid
+          arg: Ident 305:9 a
+          arg: BasicLit 305:12 STRING "elt"
+          arg: CallExpr 305:19
+            fun: Ident 305:19 parseType
+            arg: Ident 305:29 p
+      stmt: ReturnStmt 306:2
+        result: Ident 306:9 a
+  decl: FuncDecl 311:1
+    name: Ident 311:6 parseStructType
+    params: FieldList
+      field: Field 311:22
+        name: Ident 311:22 p
+        type: StarExpr 311:24
+          x: Ident 311:25 Parser
+    results: FieldList
+      field: Field 311:33
+        type: StarExpr 311:33
+          x: Ident 311:34 Node
+    body: BlockStmt 311:39
+      stmt: AssignStmt 312:2 :=
+        lhs: Ident 312:2 kw
+        rhs: CallExpr 312:8
+          fun: Ident 312:8 expect
+          arg: Ident 312:15 p
+          arg: Ident 312:18 tokStruct
+      stmt: AssignStmt 313:2 :=
+        lhs: Ident 313:2 st
+        rhs: CallExpr 313:8
+          fun: Ident 313:8 newNode
+          arg: BasicLit 313:16 STRING "StructType"
+          arg: Ident 313:30 kw
+          arg: BasicLit 313:34 STRING ""
+      stmt: ExprStmt 314:2
+        x: CallExpr 314:2
+          fun: Ident 314:2 expect
+          arg: Ident 314:9 p
+          arg: Ident 314:12 tokLBrace
+      stmt: AssignStmt 315:2 :=
+        lhs: Ident 315:2 fl
+        rhs: UnaryExpr 315:8 &
+          x: CompositeLit 315:9
+            type: Ident 315:9 Node
+            elt: KeyValueExpr 315:14
+              key: Ident 315:14 role
+              value: BasicLit 315:20 STRING ""
+            elt: KeyValueExpr 315:24
+              key: Ident 315:24 kind
+              value: BasicLit 315:30 STRING "FieldList"
+            elt: KeyValueExpr 315:43
+              key: Ident 315:43 line
+              value: BasicLit 315:49 INT 0
+            elt: KeyValueExpr 315:52
+              key: Ident 315:52 col
+              value: BasicLit 315:57 INT 0
+            elt: KeyValueExpr 315:60
+              key: Ident 315:60 attr
+              value: BasicLit 315:66 STRING ""
+            elt: KeyValueExpr 315:70
+              key: Ident 315:70 first
+              value: Ident 315:77 nil
+            elt: KeyValueExpr 315:82
+              key: Ident 315:82 last
+              value: Ident 315:88 nil
+            elt: KeyValueExpr 315:93
+              key: Ident 315:93 next
+              value: Ident 315:99 nil
+      stmt: ForStmt 316:2
+        init: -
+        cond: BinaryExpr 316:6 ==
+          x: SelectorExpr 316:6
+            x: SelectorExpr 316:6
+              x: Ident 316:6 p
+              sel: Ident 316:8 tok
+            sel: Ident 316:12 kind
+          y: Ident 316:20 tokIdent
+        post: -
+        body: BlockStmt 316:29
+          stmt: AssignStmt 317:3 :=
+            lhs: Ident 317:3 name
+            rhs: SelectorExpr 317:11
+              x: Ident 317:11 p
+              sel: Ident 317:13 tok
+          stmt: AssignStmt 318:3 :=
+            lhs: Ident 318:3 f
+            rhs: CallExpr 318:8
+              fun: Ident 318:8 newNode
+              arg: BasicLit 318:16 STRING "Field"
+              arg: Ident 318:25 name
+              arg: BasicLit 318:31 STRING ""
+          stmt: ExprStmt 319:3
+            x: CallExpr 319:3
+              fun: Ident 319:3 addKid
+              arg: Ident 319:10 f
+              arg: BasicLit 319:13 STRING "name"
+              arg: CallExpr 319:21
+                fun: Ident 319:21 parseIdent
+                arg: Ident 319:32 p
+          stmt: IfStmt 320:3
+            init: -
+            cond: BinaryExpr 320:6 ||
+              x: BinaryExpr 320:6 ||
+                x: BinaryExpr 320:6 ==
+                  x: SelectorExpr 320:6
+                    x: SelectorExpr 320:6
+                      x: Ident 320:6 p
+                      sel: Ident 320:8 tok
+                    sel: Ident 320:12 kind
+                  y: Ident 320:20 tokSemicolon
+                y: BinaryExpr 320:36 ==
+                  x: SelectorExpr 320:36
+                    x: SelectorExpr 320:36
+                      x: Ident 320:36 p
+                      sel: Ident 320:38 tok
+                    sel: Ident 320:42 kind
+                  y: Ident 320:50 tokRBrace
+              y: BinaryExpr 320:63 ==
+                x: SelectorExpr 320:63
+                  x: SelectorExpr 320:63
+                    x: Ident 320:63 p
+                    sel: Ident 320:65 tok
+                  sel: Ident 320:69 kind
+                y: Ident 320:77 tokPeriod
+            body: BlockStmt 320:87
+              stmt: ExprStmt 321:4
+                x: CallExpr 321:4
+                  fun: Ident 321:4 errorAt
+                  arg: Ident 321:12 p
+                  arg: Ident 321:15 name
+                  arg: BasicLit 321:21 STRING "embedded fields are not in Goo-0"
+              stmt: ReturnStmt 322:4
+                result: Ident 322:11 st
+            else: -
+          stmt: ForStmt 324:3
+            init: -
+            cond: BinaryExpr 324:7 ==
+              x: SelectorExpr 324:7
+                x: SelectorExpr 324:7
+                  x: Ident 324:7 p
+                  sel: Ident 324:9 tok
+                sel: Ident 324:13 kind
+              y: Ident 324:21 tokComma
+            post: -
+            body: BlockStmt 324:30
+              stmt: ExprStmt 325:4
+                x: CallExpr 325:4
+                  fun: Ident 325:4 advance
+                  arg: Ident 325:12 p
+              stmt: ExprStmt 326:4
+                x: CallExpr 326:4
+                  fun: Ident 326:4 addKid
+                  arg: Ident 326:11 f
+                  arg: BasicLit 326:14 STRING "name"
+                  arg: CallExpr 326:22
+                    fun: Ident 326:22 parseIdent
+                    arg: Ident 326:33 p
+          stmt: ExprStmt 328:3
+            x: CallExpr 328:3
+              fun: Ident 328:3 addKid
+              arg: Ident 328:10 f
+              arg: BasicLit 328:13 STRING "type"
+              arg: CallExpr 328:21
+                fun: Ident 328:21 parseType
+                arg: Ident 328:31 p
+          stmt: IfStmt 329:3
+            init: -
+            cond: BinaryExpr 329:6 ==
+              x: SelectorExpr 329:6
+                x: SelectorExpr 329:6
+                  x: Ident 329:6 p
+                  sel: Ident 329:8 tok
+                sel: Ident 329:12 kind
+              y: Ident 329:20 tokString
+            body: BlockStmt 329:30
+              stmt: ExprStmt 330:4
+                x: CallExpr 330:4
+                  fun: Ident 330:4 errorAt
+                  arg: Ident 330:12 p
+                  arg: SelectorExpr 330:15
+                    x: Ident 330:15 p
+                    sel: Ident 330:17 tok
+                  arg: BasicLit 330:22 STRING "struct tags are not in Goo-0"
+              stmt: ReturnStmt 331:4
+                result: Ident 331:11 st
+            else: -
+          stmt: ExprStmt 333:3
+            x: CallExpr 333:3
+              fun: Ident 333:3 addKid
+              arg: Ident 333:10 fl
+              arg: BasicLit 333:14 STRING "field"
+              arg: Ident 333:23 f
+          stmt: ExprStmt 334:3
+            x: CallExpr 334:3
+              fun: Ident 334:3 expectSemi
+              arg: Ident 334:14 p
+      stmt: ExprStmt 336:2
+        x: CallExpr 336:2
+          fun: Ident 336:2 expect
+          arg: Ident 336:9 p
+          arg: Ident 336:12 tokRBrace
+      stmt: ExprStmt 337:2
+        x: CallExpr 337:2
+          fun: Ident 337:2 addKid
+          arg: Ident 337:9 st
+          arg: BasicLit 337:13 STRING "fields"
+          arg: Ident 337:23 fl
+      stmt: ReturnStmt 338:2
+        result: Ident 338:9 st
+  decl: FuncDecl 342:1
+    name: Ident 342:6 parseFuncDecl
+    params: FieldList
+      field: Field 342:20
+        name: Ident 342:20 p
+        type: StarExpr 342:22
+          x: Ident 342:23 Parser
+    results: FieldList
+      field: Field 342:31
+        type: StarExpr 342:31
+          x: Ident 342:32 Node
+    body: BlockStmt 342:37
+      stmt: AssignStmt 343:2 :=
+        lhs: Ident 343:2 kw
+        rhs: CallExpr 343:8
+          fun: Ident 343:8 expect
+          arg: Ident 343:15 p
+          arg: Ident 343:18 tokFunc
+      stmt: IfStmt 344:2
+        init: -
+        cond: BinaryExpr 344:5 ==
+          x: SelectorExpr 344:5
+            x: SelectorExpr 344:5
+              x: Ident 344:5 p
+              sel: Ident 344:7 tok
+            sel: Ident 344:11 kind
+          y: Ident 344:19 tokLParen
+        body: BlockStmt 344:29
+          stmt: ExprStmt 345:3
+            x: CallExpr 345:3
+              fun: Ident 345:3 errorAt
+              arg: Ident 345:11 p
+              arg: SelectorExpr 345:14
+                x: Ident 345:14 p
+                sel: Ident 345:16 tok
+              arg: BasicLit 345:21 STRING "methods are not in Goo-0"
+          stmt: ReturnStmt 346:3
+            result: CallExpr 346:10
+              fun: Ident 346:10 absent
+        else: -
+      stmt: AssignStmt 348:2 :=
+        lhs: Ident 348:2 d
+        rhs: CallExpr 348:7
+          fun: Ident 348:7 newNode
+          arg: BasicLit 348:15 STRING "FuncDecl"
+          arg: Ident 348:27 kw
+          arg: BasicLit 348:31 STRING ""
+      stmt: ExprStmt 349:2
+        x: CallExpr 349:2
+          fun: Ident 349:2 addKid
+          arg: Ident 349:9 d
+          arg: BasicLit 349:12 STRING "name"
+          arg: CallExpr 349:20
+            fun: Ident 349:20 parseIdent
+            arg: Ident 349:31 p
+      stmt: IfStmt 350:2
+        init: -
+        cond: BinaryExpr 350:5 ==
+          x: SelectorExpr 350:5
+            x: SelectorExpr 350:5
+              x: Ident 350:5 p
+              sel: Ident 350:7 tok
+            sel: Ident 350:11 kind
+          y: Ident 350:19 tokLBrack
+        body: BlockStmt 350:29
+          stmt: ExprStmt 351:3
+            x: CallExpr 351:3
+              fun: Ident 351:3 errorAt
+              arg: Ident 351:11 p
+              arg: SelectorExpr 351:14
+                x: Ident 351:14 p
+                sel: Ident 351:16 tok
+              arg: BasicLit 351:21 STRING "generic functions are not in Goo-0"
+          stmt: ReturnStmt 352:3
+            result: Ident 352:10 d
+        else: -
+      stmt: ExprStmt 354:2
+        x: CallExpr 354:2
+          fun: Ident 354:2 addKid
+          arg: Ident 354:9 d
+          arg: BasicLit 354:12 STRING "params"
+          arg: CallExpr 354:22
+            fun: Ident 354:22 parseParams
+            arg: Ident 354:34 p
+      stmt: IfStmt 355:2
+        init: -
+        cond: BinaryExpr 355:5 ==
+          x: SelectorExpr 355:5
+            x: SelectorExpr 355:5
+              x: Ident 355:5 p
+              sel: Ident 355:7 tok
+            sel: Ident 355:11 kind
+          y: Ident 355:19 tokLParen
+        body: BlockStmt 355:29
+          stmt: ExprStmt 356:3
+            x: CallExpr 356:3
+              fun: Ident 356:3 addKid
+              arg: Ident 356:10 d
+              arg: BasicLit 356:13 STRING "results"
+              arg: CallExpr 356:24
+                fun: Ident 356:24 parseParams
+                arg: Ident 356:36 p
+        else: IfStmt 357:9
+          init: -
+          cond: BinaryExpr 357:12 ||
+            x: BinaryExpr 357:12 ||
+              x: BinaryExpr 357:12 ||
+                x: BinaryExpr 357:12 ||
+                  x: BinaryExpr 357:12 ==
+                    x: SelectorExpr 357:12
+                      x: SelectorExpr 357:12
+                        x: Ident 357:12 p
+                        sel: Ident 357:14 tok
+                      sel: Ident 357:18 kind
+                    y: Ident 357:26 tokIdent
+                  y: BinaryExpr 357:38 ==
+                    x: SelectorExpr 357:38
+                      x: SelectorExpr 357:38
+                        x: Ident 357:38 p
+                        sel: Ident 357:40 tok
+                      sel: Ident 357:44 kind
+                    y: Ident 357:52 tokLBrack
+                y: BinaryExpr 357:65 ==
+                  x: SelectorExpr 357:65
+                    x: SelectorExpr 357:65
+                      x: Ident 357:65 p
+                      sel: Ident 357:67 tok
+                    sel: Ident 357:71 kind
+                  y: Ident 357:79 tokMul
+              y: BinaryExpr 357:89 ==
+                x: SelectorExpr 357:89
+                  x: SelectorExpr 357:89
+                    x: Ident 357:89 p
+                    sel: Ident 357:91 tok
+                  sel: Ident 357:95 kind
+                y: Ident 357:103 tokStruct
+            y: BinaryExpr 357:116 ==
+              x: SelectorExpr 357:116
+                x: SelectorExpr 357:116
+                  x: Ident 357:116 p
+                  sel: Ident 357:118 tok
+                sel: Ident 357:122 kind
+              y: Ident 357:130 tokFunc
+          body: BlockStmt 357:138
+            stmt: AssignStmt 359:3 :=
+              lhs: Ident 359:3 typ
+              rhs: CallExpr 359:10
+                fun: Ident 359:10 parseType
+                arg: Ident 359:20 p
+            stmt: AssignStmt 360:3 :=
+              lhs: Ident 360:3 fl
+              rhs: UnaryExpr 360:9 &
+                x: CompositeLit 360:10
+                  type: Ident 360:10 Node
+                  elt: KeyValueExpr 360:15
+                    key: Ident 360:15 role
+                    value: BasicLit 360:21 STRING ""
+                  elt: KeyValueExpr 360:25
+                    key: Ident 360:25 kind
+                    value: BasicLit 360:31 STRING "FieldList"
+                  elt: KeyValueExpr 360:44
+                    key: Ident 360:44 line
+                    value: BasicLit 360:50 INT 0
+                  elt: KeyValueExpr 360:53
+                    key: Ident 360:53 col
+                    value: BasicLit 360:58 INT 0
+                  elt: KeyValueExpr 360:61
+                    key: Ident 360:61 attr
+                    value: BasicLit 360:67 STRING ""
+                  elt: KeyValueExpr 360:71
+                    key: Ident 360:71 first
+                    value: Ident 360:78 nil
+                  elt: KeyValueExpr 360:83
+                    key: Ident 360:83 last
+                    value: Ident 360:89 nil
+                  elt: KeyValueExpr 360:94
+                    key: Ident 360:94 next
+                    value: Ident 360:100 nil
+            stmt: AssignStmt 361:3 :=
+              lhs: Ident 361:3 f
+              rhs: CallExpr 361:8
+                fun: Ident 361:8 at
+                arg: BasicLit 361:11 STRING "Field"
+                arg: Ident 361:20 typ
+                arg: BasicLit 361:25 STRING ""
+            stmt: ExprStmt 362:3
+              x: CallExpr 362:3
+                fun: Ident 362:3 addKid
+                arg: Ident 362:10 f
+                arg: BasicLit 362:13 STRING "type"
+                arg: Ident 362:21 typ
+            stmt: ExprStmt 363:3
+              x: CallExpr 363:3
+                fun: Ident 363:3 addKid
+                arg: Ident 363:10 fl
+                arg: BasicLit 363:14 STRING "field"
+                arg: Ident 363:23 f
+            stmt: ExprStmt 364:3
+              x: CallExpr 364:3
+                fun: Ident 364:3 addKid
+                arg: Ident 364:10 d
+                arg: BasicLit 364:13 STRING "results"
+                arg: Ident 364:24 fl
+          else: BlockStmt 365:9
+            stmt: ExprStmt 366:3
+              x: CallExpr 366:3
+                fun: Ident 366:3 addKid
+                arg: Ident 366:10 d
+                arg: BasicLit 366:13 STRING "results"
+                arg: CallExpr 366:24
+                  fun: Ident 366:24 absent
+      stmt: IfStmt 368:2
+        init: -
+        cond: BinaryExpr 368:5 ==
+          x: SelectorExpr 368:5
+            x: SelectorExpr 368:5
+              x: Ident 368:5 p
+              sel: Ident 368:7 tok
+            sel: Ident 368:11 kind
+          y: Ident 368:19 tokLBrace
+        body: BlockStmt 368:29
+          stmt: ExprStmt 369:3
+            x: CallExpr 369:3
+              fun: Ident 369:3 addKid
+              arg: Ident 369:10 d
+              arg: BasicLit 369:13 STRING "body"
+              arg: CallExpr 369:21
+                fun: Ident 369:21 parseBlock
+                arg: Ident 369:32 p
+        else: BlockStmt 370:9
+          stmt: ExprStmt 371:3
+            x: CallExpr 371:3
+              fun: Ident 371:3 addKid
+              arg: Ident 371:10 d
+              arg: BasicLit 371:13 STRING "body"
+              arg: CallExpr 371:21
+                fun: Ident 371:21 absent
+      stmt: ExprStmt 373:2
+        x: CallExpr 373:2
+          fun: Ident 373:2 expectSemi
+          arg: Ident 373:13 p
+      stmt: ReturnStmt 374:2
+        result: Ident 374:9 d
+  decl: FuncDecl 381:1
+    name: Ident 381:6 parseParams
+    params: FieldList
+      field: Field 381:18
+        name: Ident 381:18 p
+        type: StarExpr 381:20
+          x: Ident 381:21 Parser
+    results: FieldList
+      field: Field 381:29
+        type: StarExpr 381:29
+          x: Ident 381:30 Node
+    body: BlockStmt 381:35
+      stmt: ExprStmt 382:2
+        x: CallExpr 382:2
+          fun: Ident 382:2 expect
+          arg: Ident 382:9 p
+          arg: Ident 382:12 tokLParen
+      stmt: AssignStmt 386:2 :=
+        lhs: Ident 386:2 entries
+        rhs: CallExpr 386:13
+          fun: Ident 386:13 absent
+      stmt: AssignStmt 387:2 :=
+        lhs: Ident 387:2 named
+        rhs: Ident 387:11 false
+      stmt: ForStmt 388:2
+        init: -
+        cond: BinaryExpr 388:6 &&
+          x: BinaryExpr 388:6 !=
+            x: SelectorExpr 388:6
+              x: SelectorExpr 388:6
+                x: Ident 388:6 p
+                sel: Ident 388:8 tok
+              sel: Ident 388:12 kind
+            y: Ident 388:20 tokRParen
+          y: BinaryExpr 388:33 !=
+            x: SelectorExpr 388:33
+              x: SelectorExpr 388:33
+                x: Ident 388:33 p
+                sel: Ident 388:35 tok
+              sel: Ident 388:39 kind
+            y: Ident 388:47 tokEOF
+        post: -
+        body: BlockStmt 388:54
+          stmt: IfStmt 389:3
+            init: -
+            cond: BinaryExpr 389:6 ==
+              x: SelectorExpr 389:6
+                x: SelectorExpr 389:6
+                  x: Ident 389:6 p
+                  sel: Ident 389:8 tok
+                sel: Ident 389:12 kind
+              y: Ident 389:20 tokIdent
+            body: BlockStmt 389:29
+              stmt: AssignStmt 390:4 :=
+                lhs: Ident 390:4 id
+                rhs: CallExpr 390:10
+                  fun: Ident 390:10 parseIdent
+                  arg: Ident 390:21 p
+              stmt: AssignStmt 391:4 :=
+                lhs: Ident 391:4 e
+                rhs: CallExpr 391:9
+                  fun: Ident 391:9 at
+                  arg: BasicLit 391:12 STRING "Field"
+                  arg: Ident 391:21 id
+                  arg: BasicLit 391:25 STRING ""
+              stmt: IfStmt 392:4
+                init: -
+                cond: BinaryExpr 392:7 ||
+                  x: BinaryExpr 392:7 ||
+                    x: BinaryExpr 392:7 ==
+                      x: SelectorExpr 392:7
+                        x: SelectorExpr 392:7
+                          x: Ident 392:7 p
+                          sel: Ident 392:9 tok
+                        sel: Ident 392:13 kind
+                      y: Ident 392:21 tokComma
+                    y: BinaryExpr 392:33 ==
+                      x: SelectorExpr 392:33
+                        x: SelectorExpr 392:33
+                          x: Ident 392:33 p
+                          sel: Ident 392:35 tok
+                        sel: Ident 392:39 kind
+                      y: Ident 392:47 tokRParen
+                  y: BinaryExpr 392:60 ==
+                    x: SelectorExpr 392:60
+                      x: SelectorExpr 392:60
+                        x: Ident 392:60 p
+                        sel: Ident 392:62 tok
+                      sel: Ident 392:66 kind
+                    y: Ident 392:74 tokPeriod
+                body: BlockStmt 392:84
+                  stmt: IfStmt 393:5
+                    init: -
+                    cond: BinaryExpr 393:8 ==
+                      x: SelectorExpr 393:8
+                        x: SelectorExpr 393:8
+                          x: Ident 393:8 p
+                          sel: Ident 393:10 tok
+                        sel: Ident 393:14 kind
+                      y: Ident 393:22 tokPeriod
+                    body: BlockStmt 393:32
+                      stmt: ExprStmt 394:6
+                        x: CallExpr 394:6
+                          fun: Ident 394:6 errorAt
+                          arg: Ident 394:14 p
+                          arg: SelectorExpr 394:17
+                            x: Ident 394:17 p
+                            sel: Ident 394:19 tok
+                          arg: BasicLit 394:24 STRING "qualified types are not in Goo-0"
+                    else: -
+                  stmt: ExprStmt 396:5
+                    x: CallExpr 396:5
+                      fun: Ident 396:5 addKid
+                      arg: Ident 396:12 e
+                      arg: BasicLit 396:15 STRING "bare"
+                      arg: Ident 396:23 id
+                else: BlockStmt 397:11
+                  stmt: ExprStmt 398:5
+                    x: CallExpr 398:5
+                      fun: Ident 398:5 addKid
+                      arg: Ident 398:12 e
+                      arg: BasicLit 398:15 STRING "name"
+                      arg: Ident 398:23 id
+                  stmt: ExprStmt 399:5
+                    x: CallExpr 399:5
+                      fun: Ident 399:5 addKid
+                      arg: Ident 399:12 e
+                      arg: BasicLit 399:15 STRING "type"
+                      arg: CallExpr 399:23
+                        fun: Ident 399:23 parseType
+                        arg: Ident 399:33 p
+                  stmt: AssignStmt 400:5 =
+                    lhs: Ident 400:5 named
+                    rhs: Ident 400:13 true
+              stmt: ExprStmt 402:4
+                x: CallExpr 402:4
+                  fun: Ident 402:4 addKid
+                  arg: Ident 402:11 entries
+                  arg: BasicLit 402:20 STRING "entry"
+                  arg: Ident 402:29 e
+            else: BlockStmt 403:10
+              stmt: AssignStmt 404:4 :=
+                lhs: Ident 404:4 typ
+                rhs: CallExpr 404:11
+                  fun: Ident 404:11 parseType
+                  arg: Ident 404:21 p
+              stmt: AssignStmt 405:4 :=
+                lhs: Ident 405:4 e
+                rhs: CallExpr 405:9
+                  fun: Ident 405:9 at
+                  arg: BasicLit 405:12 STRING "Field"
+                  arg: Ident 405:21 typ
+                  arg: BasicLit 405:26 STRING ""
+              stmt: ExprStmt 406:4
+                x: CallExpr 406:4
+                  fun: Ident 406:4 addKid
+                  arg: Ident 406:11 e
+                  arg: BasicLit 406:14 STRING "type"
+                  arg: Ident 406:22 typ
+              stmt: ExprStmt 407:4
+                x: CallExpr 407:4
+                  fun: Ident 407:4 addKid
+                  arg: Ident 407:11 entries
+                  arg: BasicLit 407:20 STRING "entry"
+                  arg: Ident 407:29 e
+          stmt: IfStmt 409:3
+            init: -
+            cond: BinaryExpr 409:6 !=
+              x: SelectorExpr 409:6
+                x: SelectorExpr 409:6
+                  x: Ident 409:6 p
+                  sel: Ident 409:8 tok
+                sel: Ident 409:12 kind
+              y: Ident 409:20 tokComma
+            body: BlockStmt 409:29
+              stmt: BranchStmt 410:4 break
+            else: -
+          stmt: ExprStmt 412:3
+            x: CallExpr 412:3
+              fun: Ident 412:3 advance
+              arg: Ident 412:11 p
+      stmt: ExprStmt 414:2
+        x: CallExpr 414:2
+          fun: Ident 414:2 expect
+          arg: Ident 414:9 p
+          arg: Ident 414:12 tokRParen
+      stmt: AssignStmt 415:2 :=
+        lhs: Ident 415:2 fl
+        rhs: UnaryExpr 415:8 &
+          x: CompositeLit 415:9
+            type: Ident 415:9 Node
+            elt: KeyValueExpr 415:14
+              key: Ident 415:14 role
+              value: BasicLit 415:20 STRING ""
+            elt: KeyValueExpr 415:24
+              key: Ident 415:24 kind
+              value: BasicLit 415:30 STRING "FieldList"
+            elt: KeyValueExpr 415:43
+              key: Ident 415:43 line
+              value: BasicLit 415:49 INT 0
+            elt: KeyValueExpr 415:52
+              key: Ident 415:52 col
+              value: BasicLit 415:57 INT 0
+            elt: KeyValueExpr 415:60
+              key: Ident 415:60 attr
+              value: BasicLit 415:66 STRING ""
+            elt: KeyValueExpr 415:70
+              key: Ident 415:70 first
+              value: Ident 415:77 nil
+            elt: KeyValueExpr 415:82
+              key: Ident 415:82 last
+              value: Ident 415:88 nil
+            elt: KeyValueExpr 415:93
+              key: Ident 415:93 next
+              value: Ident 415:99 nil
+      stmt: IfStmt 416:2
+        init: -
+        cond: UnaryExpr 416:5 !
+          x: Ident 416:6 named
+        body: BlockStmt 416:12
+          stmt: AssignStmt 417:3 :=
+            lhs: Ident 417:3 e
+            rhs: SelectorExpr 417:8
+              x: Ident 417:8 entries
+              sel: Ident 417:16 first
+          stmt: ForStmt 418:3
+            init: -
+            cond: BinaryExpr 418:7 !=
+              x: Ident 418:7 e
+              y: Ident 418:12 nil
+            post: -
+            body: BlockStmt 418:16
+              stmt: AssignStmt 419:4 :=
+                lhs: Ident 419:4 nx
+                rhs: SelectorExpr 419:10
+                  x: Ident 419:10 e
+                  sel: Ident 419:12 next
+              stmt: AssignStmt 421:4 =
+                lhs: SelectorExpr 421:4
+                  x: SelectorExpr 421:4
+                    x: Ident 421:4 e
+                    sel: Ident 421:6 first
+                  sel: Ident 421:12 role
+                rhs: BasicLit 421:19 STRING "type"
+              stmt: ExprStmt 422:4
+                x: CallExpr 422:4
+                  fun: Ident 422:4 addKid
+                  arg: Ident 422:11 fl
+                  arg: BasicLit 422:15 STRING "field"
+                  arg: Ident 422:24 e
+              stmt: AssignStmt 423:4 =
+                lhs: Ident 423:4 e
+                rhs: Ident 423:8 nx
+          stmt: ReturnStmt 425:3
+            result: Ident 425:10 fl
+        else: -
+      stmt: DeclStmt 427:2
+        decl: GenDecl 427:2 var
+          spec: ValueSpec 427:6
+            name: Ident 427:6 group
+            type: StarExpr 427:12
+              x: Ident 427:13 Node
+      stmt: AssignStmt 428:2 :=
+        lhs: Ident 428:2 e
+        rhs: SelectorExpr 428:7
+          x: Ident 428:7 entries
+          sel: Ident 428:15 first
+      stmt: ForStmt 429:2
+        init: -
+        cond: BinaryExpr 429:6 !=
+          x: Ident 429:6 e
+          y: Ident 429:11 nil
+        post: -
+        body: BlockStmt 429:15
+          stmt: AssignStmt 430:3 :=
+            lhs: Ident 430:3 nx
+            rhs: SelectorExpr 430:9
+              x: Ident 430:9 e
+              sel: Ident 430:11 next
+          stmt: AssignStmt 431:3 :=
+            lhs: Ident 431:3 k
+            rhs: SelectorExpr 431:8
+              x: Ident 431:8 e
+              sel: Ident 431:10 first
+          stmt: IfStmt 432:3
+            init: -
+            cond: BinaryExpr 432:6 ==
+              x: Ident 432:6 group
+              y: Ident 432:15 nil
+            body: BlockStmt 432:19
+              stmt: AssignStmt 433:4 =
+                lhs: Ident 433:4 group
+                rhs: CallExpr 433:12
+                  fun: Ident 433:12 at
+                  arg: BasicLit 433:15 STRING "Field"
+                  arg: Ident 433:24 k
+                  arg: BasicLit 433:27 STRING ""
+            else: -
+          stmt: IfStmt 435:3
+            init: -
+            cond: BinaryExpr 435:6 ==
+              x: SelectorExpr 435:6
+                x: Ident 435:6 k
+                sel: Ident 435:8 role
+              y: BasicLit 435:16 STRING "bare"
+            body: BlockStmt 435:23
+              stmt: ExprStmt 436:4
+                x: CallExpr 436:4
+                  fun: Ident 436:4 addKid
+                  arg: Ident 436:11 group
+                  arg: BasicLit 436:18 STRING "name"
+                  arg: Ident 436:26 k
+            else: IfStmt 437:10
+              init: -
+              cond: BinaryExpr 437:13 ==
+                x: SelectorExpr 437:13
+                  x: Ident 437:13 k
+                  sel: Ident 437:15 role
+                y: BasicLit 437:23 STRING "name"
+              body: BlockStmt 437:30
+                stmt: AssignStmt 438:4 :=
+                  lhs: Ident 438:4 typ
+                  rhs: SelectorExpr 438:11
+                    x: Ident 438:11 k
+                    sel: Ident 438:13 next
+                stmt: ExprStmt 439:4
+                  x: CallExpr 439:4
+                    fun: Ident 439:4 addKid
+                    arg: Ident 439:11 group
+                    arg: BasicLit 439:18 STRING "name"
+                    arg: Ident 439:26 k
+                stmt: ExprStmt 440:4
+                  x: CallExpr 440:4
+                    fun: Ident 440:4 addKid
+                    arg: Ident 440:11 group
+                    arg: BasicLit 440:18 STRING "type"
+                    arg: Ident 440:26 typ
+                stmt: ExprStmt 441:4
+                  x: CallExpr 441:4
+                    fun: Ident 441:4 addKid
+                    arg: Ident 441:11 fl
+                    arg: BasicLit 441:15 STRING "field"
+                    arg: Ident 441:24 group
+                stmt: AssignStmt 442:4 =
+                  lhs: Ident 442:4 group
+                  rhs: Ident 442:12 nil
+              else: BlockStmt 443:10
+                stmt: ExprStmt 444:4
+                  x: CallExpr 444:4
+                    fun: Ident 444:4 errorAt
+                    arg: Ident 444:12 p
+                    arg: CompositeLit 444:15
+                      type: Ident 444:15 Token
+                      elt: KeyValueExpr 444:21
+                        key: Ident 444:21 kind
+                        value: Ident 444:27 tokEOF
+                      elt: KeyValueExpr 444:35
+                        key: Ident 444:35 lit
+                        value: BasicLit 444:40 STRING ""
+                      elt: KeyValueExpr 444:44
+                        key: Ident 444:44 line
+                        value: SelectorExpr 444:50
+                          x: Ident 444:50 k
+                          sel: Ident 444:52 line
+                      elt: KeyValueExpr 444:58
+                        key: Ident 444:58 col
+                        value: SelectorExpr 444:63
+                          x: Ident 444:63 k
+                          sel: Ident 444:65 col
+                    arg: BasicLit 444:71 STRING "mixed named and unnamed parameters"
+                stmt: ReturnStmt 445:4
+                  result: Ident 445:11 fl
+          stmt: AssignStmt 447:3 =
+            lhs: Ident 447:3 e
+            rhs: Ident 447:7 nx
+      stmt: IfStmt 449:2
+        init: -
+        cond: BinaryExpr 449:5 !=
+          x: Ident 449:5 group
+          y: Ident 449:14 nil
+        body: BlockStmt 449:18
+          stmt: ExprStmt 450:3
+            x: CallExpr 450:3
+              fun: Ident 450:3 errorAt
+              arg: Ident 450:11 p
+              arg: CompositeLit 450:14
+                type: Ident 450:14 Token
+                elt: KeyValueExpr 450:20
+                  key: Ident 450:20 kind
+                  value: Ident 450:26 tokEOF
+                elt: KeyValueExpr 450:34
+                  key: Ident 450:34 lit
+                  value: BasicLit 450:39 STRING ""
+                elt: KeyValueExpr 450:43
+                  key: Ident 450:43 line
+                  value: SelectorExpr 450:49
+                    x: Ident 450:49 group
+                    sel: Ident 450:55 line
+                elt: KeyValueExpr 450:61
+                  key: Ident 450:61 col
+                  value: SelectorExpr 450:66
+                    x: Ident 450:66 group
+                    sel: Ident 450:72 col
+              arg: BasicLit 450:78 STRING "missing parameter type"
+        else: -
+      stmt: ReturnStmt 452:2
+        result: Ident 452:9 fl
+  decl: FuncDecl 455:1
+    name: Ident 455:6 parseBlock
+    params: FieldList
+      field: Field 455:17
+        name: Ident 455:17 p
+        type: StarExpr 455:19
+          x: Ident 455:20 Parser
+    results: FieldList
+      field: Field 455:28
+        type: StarExpr 455:28
+          x: Ident 455:29 Node
+    body: BlockStmt 455:34
+      stmt: AssignStmt 456:2 :=
+        lhs: Ident 456:2 lb
+        rhs: CallExpr 456:8
+          fun: Ident 456:8 expect
+          arg: Ident 456:15 p
+          arg: Ident 456:18 tokLBrace
+      stmt: AssignStmt 457:2 :=
+        lhs: Ident 457:2 b
+        rhs: CallExpr 457:7
+          fun: Ident 457:7 newNode
+          arg: BasicLit 457:15 STRING "BlockStmt"
+          arg: Ident 457:28 lb
+          arg: BasicLit 457:32 STRING ""
+      stmt: ExprStmt 458:2
+        x: CallExpr 458:2
+          fun: Ident 458:2 parseStmtList
+          arg: Ident 458:16 p
+          arg: Ident 458:19 b
+      stmt: ExprStmt 459:2
+        x: CallExpr 459:2
+          fun: Ident 459:2 expect
+          arg: Ident 459:9 p
+          arg: Ident 459:12 tokRBrace
+      stmt: ReturnStmt 460:2
+        result: Ident 460:9 b
+  decl: FuncDecl 463:1
+    name: Ident 463:6 parseStmtList
+    params: FieldList
+      field: Field 463:20
+        name: Ident 463:20 p
+        type: StarExpr 463:22
+          x: Ident 463:23 Parser
+      field: Field 463:31
+        name: Ident 463:31 into
+        type: StarExpr 463:36
+          x: Ident 463:37 Node
+    results: -
+    body: BlockStmt 463:43
+      stmt: ForStmt 464:2
+        init: -
+        cond: BinaryExpr 464:6 &&
+          x: BinaryExpr 464:6 &&
+            x: BinaryExpr 464:6 &&
+              x: BinaryExpr 464:6 !=
+                x: SelectorExpr 464:6
+                  x: SelectorExpr 464:6
+                    x: Ident 464:6 p
+                    sel: Ident 464:8 tok
+                  sel: Ident 464:12 kind
+                y: Ident 464:20 tokCase
+              y: BinaryExpr 464:31 !=
+                x: SelectorExpr 464:31
+                  x: SelectorExpr 464:31
+                    x: Ident 464:31 p
+                    sel: Ident 464:33 tok
+                  sel: Ident 464:37 kind
+                y: Ident 464:45 tokDefault
+            y: BinaryExpr 464:59 !=
+              x: SelectorExpr 464:59
+                x: SelectorExpr 464:59
+                  x: Ident 464:59 p
+                  sel: Ident 464:61 tok
+                sel: Ident 464:65 kind
+              y: Ident 464:73 tokRBrace
+          y: BinaryExpr 464:86 !=
+            x: SelectorExpr 464:86
+              x: SelectorExpr 464:86
+                x: Ident 464:86 p
+                sel: Ident 464:88 tok
+              sel: Ident 464:92 kind
+            y: Ident 464:100 tokEOF
+        post: -
+        body: BlockStmt 464:107
+          stmt: ExprStmt 465:3
+            x: CallExpr 465:3
+              fun: Ident 465:3 addKid
+              arg: Ident 465:10 into
+              arg: BasicLit 465:16 STRING "stmt"
+              arg: CallExpr 465:24
+                fun: Ident 465:24 parseStmt
+                arg: Ident 465:34 p
+  decl: FuncDecl 471:1
+    name: Ident 471:6 parseStmt
+    params: FieldList
+      field: Field 471:16
+        name: Ident 471:16 p
+        type: StarExpr 471:18
+          x: Ident 471:19 Parser
+    results: FieldList
+      field: Field 471:27
+        type: StarExpr 471:27
+          x: Ident 471:28 Node
+    body: BlockStmt 471:33
+      stmt: AssignStmt 472:2 :=
+        lhs: Ident 472:2 t
+        rhs: SelectorExpr 472:7
+          x: Ident 472:7 p
+          sel: Ident 472:9 tok
+      stmt: SwitchStmt 473:2
+        init: -
+        tag: SelectorExpr 473:9
+          x: Ident 473:9 t
+          sel: Ident 473:11 kind
+        body: BlockStmt 473:16
+          clause: CaseClause 474:2 case
+            value: Ident 474:7 tokVar
+            value: Ident 474:15 tokConst
+            value: Ident 474:25 tokType
+            stmt: AssignStmt 475:3 :=
+              lhs: Ident 475:3 s
+              rhs: CallExpr 475:8
+                fun: Ident 475:8 newNode
+                arg: BasicLit 475:16 STRING "DeclStmt"
+                arg: Ident 475:28 t
+                arg: BasicLit 475:31 STRING ""
+            stmt: ExprStmt 476:3
+              x: CallExpr 476:3
+                fun: Ident 476:3 addKid
+                arg: Ident 476:10 s
+                arg: BasicLit 476:13 STRING "decl"
+                arg: CallExpr 476:21
+                  fun: Ident 476:21 parseGenDecl
+                  arg: Ident 476:34 p
+            stmt: ReturnStmt 477:3
+              result: Ident 477:10 s
+          clause: CaseClause 478:2 case
+            value: Ident 478:7 tokIdent
+            value: Ident 478:17 tokInt
+            value: Ident 478:25 tokChar
+            value: Ident 478:34 tokString
+            value: Ident 478:45 tokLParen
+            value: Ident 478:56 tokLBrack
+            value: Ident 478:67 tokStruct
+            value: Ident 478:78 tokAdd
+            value: Ident 478:86 tokSub
+            value: Ident 478:94 tokMul
+            value: Ident 478:102 tokAnd
+            value: Ident 478:110 tokXor
+            value: Ident 478:118 tokNot
+            stmt: AssignStmt 479:3 :=
+              lhs: Ident 479:3 s
+              rhs: CallExpr 479:8
+                fun: Ident 479:8 parseSimpleStmt
+                arg: Ident 479:24 p
+            stmt: ExprStmt 480:3
+              x: CallExpr 480:3
+                fun: Ident 480:3 expectSemi
+                arg: Ident 480:14 p
+            stmt: ReturnStmt 481:3
+              result: Ident 481:10 s
+          clause: CaseClause 482:2 case
+            value: Ident 482:7 tokReturn
+            stmt: ExprStmt 483:3
+              x: CallExpr 483:3
+                fun: Ident 483:3 advance
+                arg: Ident 483:11 p
+            stmt: AssignStmt 484:3 :=
+              lhs: Ident 484:3 s
+              rhs: CallExpr 484:8
+                fun: Ident 484:8 newNode
+                arg: BasicLit 484:16 STRING "ReturnStmt"
+                arg: Ident 484:30 t
+                arg: BasicLit 484:33 STRING ""
+            stmt: IfStmt 485:3
+              init: -
+              cond: BinaryExpr 485:6 &&
+                x: BinaryExpr 485:6 !=
+                  x: SelectorExpr 485:6
+                    x: SelectorExpr 485:6
+                      x: Ident 485:6 p
+                      sel: Ident 485:8 tok
+                    sel: Ident 485:12 kind
+                  y: Ident 485:20 tokSemicolon
+                y: BinaryExpr 485:36 !=
+                  x: SelectorExpr 485:36
+                    x: SelectorExpr 485:36
+                      x: Ident 485:36 p
+                      sel: Ident 485:38 tok
+                    sel: Ident 485:42 kind
+                  y: Ident 485:50 tokRBrace
+              body: BlockStmt 485:60
+                stmt: ExprStmt 486:4
+                  x: CallExpr 486:4
+                    fun: Ident 486:4 moveKids
+                    arg: Ident 486:13 s
+                    arg: BasicLit 486:16 STRING "result"
+                    arg: CallExpr 486:26
+                      fun: Ident 486:26 parseExprList
+                      arg: Ident 486:40 p
+              else: -
+            stmt: ExprStmt 488:3
+              x: CallExpr 488:3
+                fun: Ident 488:3 expectSemi
+                arg: Ident 488:14 p
+            stmt: ReturnStmt 489:3
+              result: Ident 489:10 s
+          clause: CaseClause 490:2 case
+            value: Ident 490:7 tokBreak
+            value: Ident 490:17 tokContinue
+            stmt: ExprStmt 491:3
+              x: CallExpr 491:3
+                fun: Ident 491:3 advance
+                arg: Ident 491:11 p
+            stmt: IfStmt 492:3
+              init: -
+              cond: BinaryExpr 492:6 ==
+                x: SelectorExpr 492:6
+                  x: SelectorExpr 492:6
+                    x: Ident 492:6 p
+                    sel: Ident 492:8 tok
+                  sel: Ident 492:12 kind
+                y: Ident 492:20 tokIdent
+              body: BlockStmt 492:29
+                stmt: ExprStmt 493:4
+                  x: CallExpr 493:4
+                    fun: Ident 493:4 errorAt
+                    arg: Ident 493:12 p
+                    arg: SelectorExpr 493:15
+                      x: Ident 493:15 p
+                      sel: Ident 493:17 tok
+                    arg: BasicLit 493:22 STRING "labels are not in Goo-0"
+              else: -
+            stmt: AssignStmt 495:3 :=
+              lhs: Ident 495:3 s
+              rhs: CallExpr 495:8
+                fun: Ident 495:8 newNode
+                arg: BasicLit 495:16 STRING "BranchStmt"
+                arg: Ident 495:30 t
+                arg: CallExpr 495:33
+                  fun: Ident 495:33 kindName
+                  arg: SelectorExpr 495:42
+                    x: Ident 495:42 t
+                    sel: Ident 495:44 kind
+            stmt: ExprStmt 496:3
+              x: CallExpr 496:3
+                fun: Ident 496:3 expectSemi
+                arg: Ident 496:14 p
+            stmt: ReturnStmt 497:3
+              result: Ident 497:10 s
+          clause: CaseClause 498:2 case
+            value: Ident 498:7 tokLBrace
+            stmt: AssignStmt 499:3 :=
+              lhs: Ident 499:3 s
+              rhs: CallExpr 499:8
+                fun: Ident 499:8 parseBlock
+                arg: Ident 499:19 p
+            stmt: ExprStmt 500:3
+              x: CallExpr 500:3
+                fun: Ident 500:3 expectSemi
+                arg: Ident 500:14 p
+            stmt: ReturnStmt 501:3
+              result: Ident 501:10 s
+          clause: CaseClause 502:2 case
+            value: Ident 502:7 tokIf
+            stmt: ReturnStmt 503:3
+              result: CallExpr 503:10
+                fun: Ident 503:10 parseIf
+                arg: Ident 503:18 p
+          clause: CaseClause 504:2 case
+            value: Ident 504:7 tokFor
+            stmt: ReturnStmt 505:3
+              result: CallExpr 505:10
+                fun: Ident 505:10 parseFor
+                arg: Ident 505:19 p
+          clause: CaseClause 506:2 case
+            value: Ident 506:7 tokSwitch
+            stmt: ReturnStmt 507:3
+              result: CallExpr 507:10
+                fun: Ident 507:10 parseSwitch
+                arg: Ident 507:22 p
+          clause: CaseClause 508:2 case
+            value: Ident 508:7 tokSemicolon
+            stmt: ExprStmt 509:3
+              x: CallExpr 509:3
+                fun: Ident 509:3 advance
+                arg: Ident 509:11 p
+            stmt: ReturnStmt 510:3
+              result: CallExpr 510:10
+                fun: Ident 510:10 newNode
+                arg: BasicLit 510:18 STRING "EmptyStmt"
+                arg: Ident 510:31 t
+                arg: BasicLit 510:34 STRING ""
+          clause: CaseClause 511:2 case
+            value: Ident 511:7 tokFunc
+            stmt: ExprStmt 512:3
+              x: CallExpr 512:3
+                fun: Ident 512:3 errorAt
+                arg: Ident 512:11 p
+                arg: Ident 512:14 t
+                arg: BasicLit 512:17 STRING "function literals are not in Goo-0"
+            stmt: ReturnStmt 513:3
+              result: CallExpr 513:10
+                fun: Ident 513:10 absent
+      stmt: ExprStmt 515:2
+        x: CallExpr 515:2
+          fun: Ident 515:2 expected
+          arg: Ident 515:11 p
+          arg: BasicLit 515:14 STRING "statement"
+      stmt: ReturnStmt 516:2
+        result: CallExpr 516:9
+          fun: Ident 516:9 absent
+  decl: FuncDecl 521:1
+    name: Ident 521:6 parseSimpleStmt
+    params: FieldList
+      field: Field 521:22
+        name: Ident 521:22 p
+        type: StarExpr 521:24
+          x: Ident 521:25 Parser
+    results: FieldList
+      field: Field 521:33
+        type: StarExpr 521:33
+          x: Ident 521:34 Node
+    body: BlockStmt 521:39
+      stmt: AssignStmt 522:2 :=
+        lhs: Ident 522:2 lhs
+        rhs: CallExpr 522:9
+          fun: Ident 522:9 parseExprList
+          arg: Ident 522:23 p
+      stmt: AssignStmt 523:2 :=
+        lhs: Ident 523:2 first
+        rhs: SelectorExpr 523:11
+          x: Ident 523:11 lhs
+          sel: Ident 523:15 first
+      stmt: AssignStmt 524:2 :=
+        lhs: Ident 524:2 k
+        rhs: SelectorExpr 524:7
+          x: SelectorExpr 524:7
+            x: Ident 524:7 p
+            sel: Ident 524:9 tok
+          sel: Ident 524:13 kind
+      stmt: IfStmt 525:2
+        init: -
+        cond: BinaryExpr 525:5 ||
+          x: BinaryExpr 525:5 ||
+            x: BinaryExpr 525:5 ||
+              x: BinaryExpr 525:5 ==
+                x: Ident 525:5 k
+                y: Ident 525:10 tokDefine
+              y: BinaryExpr 525:23 ==
+                x: Ident 525:23 k
+                y: Ident 525:28 tokAssign
+            y: BinaryExpr 525:41 ==
+              x: Ident 525:41 k
+              y: Ident 525:46 tokAddAssign
+          y: BinaryExpr 525:62 ==
+            x: Ident 525:62 k
+            y: Ident 525:67 tokSubAssign
+        body: BlockStmt 525:80
+          stmt: AssignStmt 526:3 :=
+            lhs: Ident 526:3 s
+            rhs: CallExpr 526:8
+              fun: Ident 526:8 at
+              arg: BasicLit 526:11 STRING "AssignStmt"
+              arg: Ident 526:25 first
+              arg: CallExpr 526:32
+                fun: Ident 526:32 kindName
+                arg: Ident 526:41 k
+          stmt: ExprStmt 527:3
+            x: CallExpr 527:3
+              fun: Ident 527:3 advance
+              arg: Ident 527:11 p
+          stmt: ExprStmt 528:3
+            x: CallExpr 528:3
+              fun: Ident 528:3 moveKids
+              arg: Ident 528:12 s
+              arg: BasicLit 528:15 STRING "lhs"
+              arg: Ident 528:22 lhs
+          stmt: ExprStmt 529:3
+            x: CallExpr 529:3
+              fun: Ident 529:3 moveKids
+              arg: Ident 529:12 s
+              arg: BasicLit 529:15 STRING "rhs"
+              arg: CallExpr 529:22
+                fun: Ident 529:22 parseExprList
+                arg: Ident 529:36 p
+          stmt: ReturnStmt 530:3
+            result: Ident 530:10 s
+        else: -
+      stmt: IfStmt 532:2
+        init: -
+        cond: BinaryExpr 532:5 >
+          x: CallExpr 532:5
+            fun: Ident 532:5 countKids
+            arg: Ident 532:15 lhs
+          y: BasicLit 532:22 INT 1
+        body: BlockStmt 532:24
+          stmt: ExprStmt 533:3
+            x: CallExpr 533:3
+              fun: Ident 533:3 expected
+              arg: Ident 533:12 p
+              arg: BasicLit 533:15 STRING "1 expression"
+          stmt: ReturnStmt 534:3
+            result: CallExpr 534:10
+              fun: Ident 534:10 absent
+        else: -
+      stmt: IfStmt 536:2
+        init: -
+        cond: BinaryExpr 536:5 ||
+          x: BinaryExpr 536:5 ==
+            x: Ident 536:5 k
+            y: Ident 536:10 tokInc
+          y: BinaryExpr 536:20 ==
+            x: Ident 536:20 k
+            y: Ident 536:25 tokDec
+        body: BlockStmt 536:32
+          stmt: AssignStmt 537:3 :=
+            lhs: Ident 537:3 s
+            rhs: CallExpr 537:8
+              fun: Ident 537:8 at
+              arg: BasicLit 537:11 STRING "IncDecStmt"
+              arg: Ident 537:25 first
+              arg: CallExpr 537:32
+                fun: Ident 537:32 kindName
+                arg: Ident 537:41 k
+          stmt: ExprStmt 538:3
+            x: CallExpr 538:3
+              fun: Ident 538:3 advance
+              arg: Ident 538:11 p
+          stmt: ExprStmt 539:3
+            x: CallExpr 539:3
+              fun: Ident 539:3 addKid
+              arg: Ident 539:10 s
+              arg: BasicLit 539:13 STRING "x"
+              arg: Ident 539:18 first
+          stmt: ReturnStmt 540:3
+            result: Ident 540:10 s
+        else: -
+      stmt: IfStmt 542:2
+        init: -
+        cond: BinaryExpr 542:5 &&
+          x: BinaryExpr 542:5 ==
+            x: Ident 542:5 k
+            y: Ident 542:10 tokColon
+          y: BinaryExpr 542:22 ==
+            x: SelectorExpr 542:22
+              x: Ident 542:22 first
+              sel: Ident 542:28 kind
+            y: BasicLit 542:36 STRING "Ident"
+        body: BlockStmt 542:44
+          stmt: ExprStmt 543:3
+            x: CallExpr 543:3
+              fun: Ident 543:3 errorAt
+              arg: Ident 543:11 p
+              arg: SelectorExpr 543:14
+                x: Ident 543:14 p
+                sel: Ident 543:16 tok
+              arg: BasicLit 543:21 STRING "labels are not in Goo-0"
+          stmt: ReturnStmt 544:3
+            result: CallExpr 544:10
+              fun: Ident 544:10 absent
+        else: -
+      stmt: AssignStmt 546:2 :=
+        lhs: Ident 546:2 s
+        rhs: CallExpr 546:7
+          fun: Ident 546:7 at
+          arg: BasicLit 546:10 STRING "ExprStmt"
+          arg: Ident 546:22 first
+          arg: BasicLit 546:29 STRING ""
+      stmt: ExprStmt 547:2
+        x: CallExpr 547:2
+          fun: Ident 547:2 addKid
+          arg: Ident 547:9 s
+          arg: BasicLit 547:12 STRING "x"
+          arg: Ident 547:17 first
+      stmt: ReturnStmt 548:2
+        result: Ident 548:9 s
+  decl: FuncDecl 553:1
+    name: Ident 553:6 condOf
+    params: FieldList
+      field: Field 553:13
+        name: Ident 553:13 p
+        type: StarExpr 553:15
+          x: Ident 553:16 Parser
+      field: Field 553:24
+        name: Ident 553:24 s
+        type: StarExpr 553:26
+          x: Ident 553:27 Node
+      field: Field 553:33
+        name: Ident 553:33 what
+        type: Ident 553:38 string
+    results: FieldList
+      field: Field 553:46
+        type: StarExpr 553:46
+          x: Ident 553:47 Node
+    body: BlockStmt 553:52
+      stmt: IfStmt 554:2
+        init: -
+        cond: BinaryExpr 554:5 ==
+          x: SelectorExpr 554:5
+            x: Ident 554:5 s
+            sel: Ident 554:7 kind
+          y: BasicLit 554:15 STRING "-"
+        body: BlockStmt 554:19
+          stmt: ReturnStmt 555:3
+            result: Ident 555:10 s
+        else: -
+      stmt: IfStmt 557:2
+        init: -
+        cond: BinaryExpr 557:5 !=
+          x: SelectorExpr 557:5
+            x: Ident 557:5 s
+            sel: Ident 557:7 kind
+          y: BasicLit 557:15 STRING "ExprStmt"
+        body: BlockStmt 557:26
+          stmt: ExprStmt 558:3
+            x: CallExpr 558:3
+              fun: Ident 558:3 errorAt
+              arg: Ident 558:11 p
+              arg: CompositeLit 558:14
+                type: Ident 558:14 Token
+                elt: KeyValueExpr 558:20
+                  key: Ident 558:20 kind
+                  value: Ident 558:26 tokEOF
+                elt: KeyValueExpr 558:34
+                  key: Ident 558:34 lit
+                  value: BasicLit 558:39 STRING ""
+                elt: KeyValueExpr 558:43
+                  key: Ident 558:43 line
+                  value: SelectorExpr 558:49
+                    x: Ident 558:49 s
+                    sel: Ident 558:51 line
+                elt: KeyValueExpr 558:57
+                  key: Ident 558:57 col
+                  value: SelectorExpr 558:62
+                    x: Ident 558:62 s
+                    sel: Ident 558:64 col
+              arg: BinaryExpr 558:70 +
+                x: BinaryExpr 558:70 +
+                  x: BasicLit 558:70 STRING "expected "
+                  y: Ident 558:82 what
+                y: BasicLit 558:87 STRING ", found simple statement"
+          stmt: ReturnStmt 559:3
+            result: CallExpr 559:10
+              fun: Ident 559:10 absent
+        else: -
+      stmt: ReturnStmt 561:2
+        result: SelectorExpr 561:9
+          x: Ident 561:9 s
+          sel: Ident 561:11 first
+  decl: FuncDecl 565:1
+    name: Ident 565:6 parseIf
+    params: FieldList
+      field: Field 565:14
+        name: Ident 565:14 p
+        type: StarExpr 565:16
+          x: Ident 565:17 Parser
+    results: FieldList
+      field: Field 565:25
+        type: StarExpr 565:25
+          x: Ident 565:26 Node
+    body: BlockStmt 565:31
+      stmt: AssignStmt 566:2 :=
+        lhs: Ident 566:2 kw
+        rhs: CallExpr 566:8
+          fun: Ident 566:8 expect
+          arg: Ident 566:15 p
+          arg: Ident 566:18 tokIf
+      stmt: AssignStmt 567:2 :=
+        lhs: Ident 567:2 s
+        rhs: CallExpr 567:7
+          fun: Ident 567:7 newNode
+          arg: BasicLit 567:15 STRING "IfStmt"
+          arg: Ident 567:25 kw
+          arg: BasicLit 567:29 STRING ""
+      stmt: IfStmt 568:2
+        init: -
+        cond: BinaryExpr 568:5 ==
+          x: SelectorExpr 568:5
+            x: SelectorExpr 568:5
+              x: Ident 568:5 p
+              sel: Ident 568:7 tok
+            sel: Ident 568:11 kind
+          y: Ident 568:19 tokLBrace
+        body: BlockStmt 568:29
+          stmt: ExprStmt 569:3
+            x: CallExpr 569:3
+              fun: Ident 569:3 errorAt
+              arg: Ident 569:11 p
+              arg: SelectorExpr 569:14
+                x: Ident 569:14 p
+                sel: Ident 569:16 tok
+              arg: BasicLit 569:21 STRING "missing condition in if statement"
+          stmt: ReturnStmt 570:3
+            result: Ident 570:10 s
+        else: -
+      stmt: AssignStmt 572:2 :=
+        lhs: Ident 572:2 prev
+        rhs: SelectorExpr 572:10
+          x: Ident 572:10 p
+          sel: Ident 572:12 exprLev
+      stmt: AssignStmt 573:2 =
+        lhs: SelectorExpr 573:2
+          x: Ident 573:2 p
+          sel: Ident 573:4 exprLev
+        rhs: UnaryExpr 573:14 -
+          x: BasicLit 573:15 INT 1
+      stmt: AssignStmt 574:2 :=
+        lhs: Ident 574:2 init
+        rhs: CallExpr 574:10
+          fun: Ident 574:10 absent
+      stmt: IfStmt 575:2
+        init: -
+        cond: BinaryExpr 575:5 !=
+          x: SelectorExpr 575:5
+            x: SelectorExpr 575:5
+              x: Ident 575:5 p
+              sel: Ident 575:7 tok
+            sel: Ident 575:11 kind
+          y: Ident 575:19 tokSemicolon
+        body: BlockStmt 575:32
+          stmt: AssignStmt 576:3 =
+            lhs: Ident 576:3 init
+            rhs: CallExpr 576:10
+              fun: Ident 576:10 parseSimpleStmt
+              arg: Ident 576:26 p
+        else: -
+      stmt: AssignStmt 578:2 :=
+        lhs: Ident 578:2 cond
+        rhs: CallExpr 578:10
+          fun: Ident 578:10 absent
+      stmt: IfStmt 579:2
+        init: -
+        cond: BinaryExpr 579:5 !=
+          x: SelectorExpr 579:5
+            x: SelectorExpr 579:5
+              x: Ident 579:5 p
+              sel: Ident 579:7 tok
+            sel: Ident 579:11 kind
+          y: Ident 579:19 tokLBrace
+        body: BlockStmt 579:29
+          stmt: ExprStmt 580:3
+            x: CallExpr 580:3
+              fun: Ident 580:3 expect
+              arg: Ident 580:10 p
+              arg: Ident 580:13 tokSemicolon
+          stmt: IfStmt 581:3
+            init: -
+            cond: BinaryExpr 581:6 !=
+              x: SelectorExpr 581:6
+                x: SelectorExpr 581:6
+                  x: Ident 581:6 p
+                  sel: Ident 581:8 tok
+                sel: Ident 581:12 kind
+              y: Ident 581:20 tokLBrace
+            body: BlockStmt 581:30
+              stmt: AssignStmt 582:4 =
+                lhs: Ident 582:4 cond
+                rhs: CallExpr 582:11
+                  fun: Ident 582:11 parseSimpleStmt
+                  arg: Ident 582:27 p
+            else: -
+        else: BlockStmt 584:9
+          stmt: AssignStmt 585:3 =
+            lhs: Ident 585:3 cond
+            rhs: Ident 585:10 init
+          stmt: AssignStmt 586:3 =
+            lhs: Ident 586:3 init
+            rhs: CallExpr 586:10
+              fun: Ident 586:10 absent
+      stmt: AssignStmt 588:2 =
+        lhs: SelectorExpr 588:2
+          x: Ident 588:2 p
+          sel: Ident 588:4 exprLev
+        rhs: Ident 588:14 prev
+      stmt: ExprStmt 589:2
+        x: CallExpr 589:2
+          fun: Ident 589:2 addKid
+          arg: Ident 589:9 s
+          arg: BasicLit 589:12 STRING "init"
+          arg: Ident 589:20 init
+      stmt: ExprStmt 590:2
+        x: CallExpr 590:2
+          fun: Ident 590:2 addKid
+          arg: Ident 590:9 s
+          arg: BasicLit 590:12 STRING "cond"
+          arg: CallExpr 590:20
+            fun: Ident 590:20 condOf
+            arg: Ident 590:27 p
+            arg: Ident 590:30 cond
+            arg: BasicLit 590:36 STRING "boolean expression"
+      stmt: ExprStmt 591:2
+        x: CallExpr 591:2
+          fun: Ident 591:2 addKid
+          arg: Ident 591:9 s
+          arg: BasicLit 591:12 STRING "body"
+          arg: CallExpr 591:20
+            fun: Ident 591:20 parseBlock
+            arg: Ident 591:31 p
+      stmt: IfStmt 592:2
+        init: -
+        cond: BinaryExpr 592:5 !=
+          x: SelectorExpr 592:5
+            x: SelectorExpr 592:5
+              x: Ident 592:5 p
+              sel: Ident 592:7 tok
+            sel: Ident 592:11 kind
+          y: Ident 592:19 tokElse
+        body: BlockStmt 592:27
+          stmt: ExprStmt 593:3
+            x: CallExpr 593:3
+              fun: Ident 593:3 addKid
+              arg: Ident 593:10 s
+              arg: BasicLit 593:13 STRING "else"
+              arg: CallExpr 593:21
+                fun: Ident 593:21 absent
+          stmt: ExprStmt 594:3
+            x: CallExpr 594:3
+              fun: Ident 594:3 expectSemi
+              arg: Ident 594:14 p
+          stmt: ReturnStmt 595:3
+            result: Ident 595:10 s
+        else: -
+      stmt: ExprStmt 597:2
+        x: CallExpr 597:2
+          fun: Ident 597:2 advance
+          arg: Ident 597:10 p
+      stmt: IfStmt 598:2
+        init: -
+        cond: BinaryExpr 598:5 ==
+          x: SelectorExpr 598:5
+            x: SelectorExpr 598:5
+              x: Ident 598:5 p
+              sel: Ident 598:7 tok
+            sel: Ident 598:11 kind
+          y: Ident 598:19 tokIf
+        body: BlockStmt 598:25
+          stmt: ExprStmt 599:3
+            x: CallExpr 599:3
+              fun: Ident 599:3 addKid
+              arg: Ident 599:10 s
+              arg: BasicLit 599:13 STRING "else"
+              arg: CallExpr 599:21
+                fun: Ident 599:21 parseIf
+                arg: Ident 599:29 p
+        else: IfStmt 600:9
+          init: -
+          cond: BinaryExpr 600:12 ==
+            x: SelectorExpr 600:12
+              x: SelectorExpr 600:12
+                x: Ident 600:12 p
+                sel: Ident 600:14 tok
+              sel: Ident 600:18 kind
+            y: Ident 600:26 tokLBrace
+          body: BlockStmt 600:36
+            stmt: ExprStmt 601:3
+              x: CallExpr 601:3
+                fun: Ident 601:3 addKid
+                arg: Ident 601:10 s
+                arg: BasicLit 601:13 STRING "else"
+                arg: CallExpr 601:21
+                  fun: Ident 601:21 parseBlock
+                  arg: Ident 601:32 p
+            stmt: ExprStmt 602:3
+              x: CallExpr 602:3
+                fun: Ident 602:3 expectSemi
+                arg: Ident 602:14 p
+          else: BlockStmt 603:9
+            stmt: ExprStmt 604:3
+              x: CallExpr 604:3
+                fun: Ident 604:3 expected
+                arg: Ident 604:12 p
+                arg: BasicLit 604:15 STRING "if statement or block"
+      stmt: ReturnStmt 606:2
+        result: Ident 606:9 s
+  decl: FuncDecl 610:1
+    name: Ident 610:6 parseFor
+    params: FieldList
+      field: Field 610:15
+        name: Ident 610:15 p
+        type: StarExpr 610:17
+          x: Ident 610:18 Parser
+    results: FieldList
+      field: Field 610:26
+        type: StarExpr 610:26
+          x: Ident 610:27 Node
+    body: BlockStmt 610:32
+      stmt: AssignStmt 611:2 :=
+        lhs: Ident 611:2 kw
+        rhs: CallExpr 611:8
+          fun: Ident 611:8 expect
+          arg: Ident 611:15 p
+          arg: Ident 611:18 tokFor
+      stmt: AssignStmt 612:2 :=
+        lhs: Ident 612:2 s
+        rhs: CallExpr 612:7
+          fun: Ident 612:7 newNode
+          arg: BasicLit 612:15 STRING "ForStmt"
+          arg: Ident 612:26 kw
+          arg: BasicLit 612:30 STRING ""
+      stmt: AssignStmt 613:2 :=
+        lhs: Ident 613:2 init
+        rhs: CallExpr 613:10
+          fun: Ident 613:10 absent
+      stmt: AssignStmt 614:2 :=
+        lhs: Ident 614:2 cond
+        rhs: CallExpr 614:10
+          fun: Ident 614:10 absent
+      stmt: AssignStmt 615:2 :=
+        lhs: Ident 615:2 post
+        rhs: CallExpr 615:10
+          fun: Ident 615:10 absent
+      stmt: IfStmt 616:2
+        init: -
+        cond: BinaryExpr 616:5 !=
+          x: SelectorExpr 616:5
+            x: SelectorExpr 616:5
+              x: Ident 616:5 p
+              sel: Ident 616:7 tok
+            sel: Ident 616:11 kind
+          y: Ident 616:19 tokLBrace
+        body: BlockStmt 616:29
+          stmt: AssignStmt 617:3 :=
+            lhs: Ident 617:3 prev
+            rhs: SelectorExpr 617:11
+              x: Ident 617:11 p
+              sel: Ident 617:13 exprLev
+          stmt: AssignStmt 618:3 =
+            lhs: SelectorExpr 618:3
+              x: Ident 618:3 p
+              sel: Ident 618:5 exprLev
+            rhs: UnaryExpr 618:15 -
+              x: BasicLit 618:16 INT 1
+          stmt: IfStmt 619:3
+            init: -
+            cond: BinaryExpr 619:6 !=
+              x: SelectorExpr 619:6
+                x: SelectorExpr 619:6
+                  x: Ident 619:6 p
+                  sel: Ident 619:8 tok
+                sel: Ident 619:12 kind
+              y: Ident 619:20 tokSemicolon
+            body: BlockStmt 619:33
+              stmt: AssignStmt 620:4 =
+                lhs: Ident 620:4 cond
+                rhs: CallExpr 620:11
+                  fun: Ident 620:11 parseSimpleStmt
+                  arg: Ident 620:27 p
+            else: -
+          stmt: IfStmt 622:3
+            init: -
+            cond: BinaryExpr 622:6 ==
+              x: SelectorExpr 622:6
+                x: SelectorExpr 622:6
+                  x: Ident 622:6 p
+                  sel: Ident 622:8 tok
+                sel: Ident 622:12 kind
+              y: Ident 622:20 tokSemicolon
+            body: BlockStmt 622:33
+              stmt: ExprStmt 623:4
+                x: CallExpr 623:4
+                  fun: Ident 623:4 advance
+                  arg: Ident 623:12 p
+              stmt: AssignStmt 624:4 =
+                lhs: Ident 624:4 init
+                rhs: Ident 624:11 cond
+              stmt: AssignStmt 625:4 =
+                lhs: Ident 625:4 cond
+                rhs: CallExpr 625:11
+                  fun: Ident 625:11 absent
+              stmt: IfStmt 626:4
+                init: -
+                cond: BinaryExpr 626:7 !=
+                  x: SelectorExpr 626:7
+                    x: SelectorExpr 626:7
+                      x: Ident 626:7 p
+                      sel: Ident 626:9 tok
+                    sel: Ident 626:13 kind
+                  y: Ident 626:21 tokSemicolon
+                body: BlockStmt 626:34
+                  stmt: AssignStmt 627:5 =
+                    lhs: Ident 627:5 cond
+                    rhs: CallExpr 627:12
+                      fun: Ident 627:12 parseSimpleStmt
+                      arg: Ident 627:28 p
+                else: -
+              stmt: ExprStmt 629:4
+                x: CallExpr 629:4
+                  fun: Ident 629:4 expectSemi
+                  arg: Ident 629:15 p
+              stmt: IfStmt 630:4
+                init: -
+                cond: BinaryExpr 630:7 !=
+                  x: SelectorExpr 630:7
+                    x: SelectorExpr 630:7
+                      x: Ident 630:7 p
+                      sel: Ident 630:9 tok
+                    sel: Ident 630:13 kind
+                  y: Ident 630:21 tokLBrace
+                body: BlockStmt 630:31
+                  stmt: AssignStmt 631:5 =
+                    lhs: Ident 631:5 post
+                    rhs: CallExpr 631:12
+                      fun: Ident 631:12 parseSimpleStmt
+                      arg: Ident 631:28 p
+                else: -
+            else: -
+          stmt: AssignStmt 634:3 =
+            lhs: SelectorExpr 634:3
+              x: Ident 634:3 p
+              sel: Ident 634:5 exprLev
+            rhs: Ident 634:15 prev
+        else: -
+      stmt: ExprStmt 636:2
+        x: CallExpr 636:2
+          fun: Ident 636:2 addKid
+          arg: Ident 636:9 s
+          arg: BasicLit 636:12 STRING "init"
+          arg: Ident 636:20 init
+      stmt: ExprStmt 637:2
+        x: CallExpr 637:2
+          fun: Ident 637:2 addKid
+          arg: Ident 637:9 s
+          arg: BasicLit 637:12 STRING "cond"
+          arg: CallExpr 637:20
+            fun: Ident 637:20 condOf
+            arg: Ident 637:27 p
+            arg: Ident 637:30 cond
+            arg: BasicLit 637:36 STRING "boolean or range expression"
+      stmt: ExprStmt 638:2
+        x: CallExpr 638:2
+          fun: Ident 638:2 addKid
+          arg: Ident 638:9 s
+          arg: BasicLit 638:12 STRING "post"
+          arg: Ident 638:20 post
+      stmt: ExprStmt 639:2
+        x: CallExpr 639:2
+          fun: Ident 639:2 addKid
+          arg: Ident 639:9 s
+          arg: BasicLit 639:12 STRING "body"
+          arg: CallExpr 639:20
+            fun: Ident 639:20 parseBlock
+            arg: Ident 639:31 p
+      stmt: ExprStmt 640:2
+        x: CallExpr 640:2
+          fun: Ident 640:2 expectSemi
+          arg: Ident 640:13 p
+      stmt: ReturnStmt 641:2
+        result: Ident 641:9 s
+  decl: FuncDecl 645:1
+    name: Ident 645:6 parseSwitch
+    params: FieldList
+      field: Field 645:18
+        name: Ident 645:18 p
+        type: StarExpr 645:20
+          x: Ident 645:21 Parser
+    results: FieldList
+      field: Field 645:29
+        type: StarExpr 645:29
+          x: Ident 645:30 Node
+    body: BlockStmt 645:35
+      stmt: AssignStmt 646:2 :=
+        lhs: Ident 646:2 kw
+        rhs: CallExpr 646:8
+          fun: Ident 646:8 expect
+          arg: Ident 646:15 p
+          arg: Ident 646:18 tokSwitch
+      stmt: AssignStmt 647:2 :=
+        lhs: Ident 647:2 s
+        rhs: CallExpr 647:7
+          fun: Ident 647:7 newNode
+          arg: BasicLit 647:15 STRING "SwitchStmt"
+          arg: Ident 647:29 kw
+          arg: BasicLit 647:33 STRING ""
+      stmt: AssignStmt 648:2 :=
+        lhs: Ident 648:2 init
+        rhs: CallExpr 648:10
+          fun: Ident 648:10 absent
+      stmt: AssignStmt 649:2 :=
+        lhs: Ident 649:2 tag
+        rhs: CallExpr 649:9
+          fun: Ident 649:9 absent
+      stmt: IfStmt 650:2
+        init: -
+        cond: BinaryExpr 650:5 !=
+          x: SelectorExpr 650:5
+            x: SelectorExpr 650:5
+              x: Ident 650:5 p
+              sel: Ident 650:7 tok
+            sel: Ident 650:11 kind
+          y: Ident 650:19 tokLBrace
+        body: BlockStmt 650:29
+          stmt: AssignStmt 651:3 :=
+            lhs: Ident 651:3 prev
+            rhs: SelectorExpr 651:11
+              x: Ident 651:11 p
+              sel: Ident 651:13 exprLev
+          stmt: AssignStmt 652:3 =
+            lhs: SelectorExpr 652:3
+              x: Ident 652:3 p
+              sel: Ident 652:5 exprLev
+            rhs: UnaryExpr 652:15 -
+              x: BasicLit 652:16 INT 1
+          stmt: IfStmt 653:3
+            init: -
+            cond: BinaryExpr 653:6 !=
+              x: SelectorExpr 653:6
+                x: SelectorExpr 653:6
+                  x: Ident 653:6 p
+                  sel: Ident 653:8 tok
+                sel: Ident 653:12 kind
+              y: Ident 653:20 tokSemicolon
+            body: BlockStmt 653:33
+              stmt: AssignStmt 654:4 =
+                lhs: Ident 654:4 tag
+                rhs: CallExpr 654:10
+                  fun: Ident 654:10 parseSimpleStmt
+                  arg: Ident 654:26 p
+            else: -
+          stmt: IfStmt 656:3
+            init: -
+            cond: BinaryExpr 656:6 ==
+              x: SelectorExpr 656:6
+                x: SelectorExpr 656:6
+                  x: Ident 656:6 p
+                  sel: Ident 656:8 tok
+                sel: Ident 656:12 kind
+              y: Ident 656:20 tokSemicolon
+            body: BlockStmt 656:33
+              stmt: ExprStmt 657:4
+                x: CallExpr 657:4
+                  fun: Ident 657:4 advance
+                  arg: Ident 657:12 p
+              stmt: AssignStmt 658:4 =
+                lhs: Ident 658:4 init
+                rhs: Ident 658:11 tag
+              stmt: AssignStmt 659:4 =
+                lhs: Ident 659:4 tag
+                rhs: CallExpr 659:10
+                  fun: Ident 659:10 absent
+              stmt: IfStmt 660:4
+                init: -
+                cond: BinaryExpr 660:7 !=
+                  x: SelectorExpr 660:7
+                    x: SelectorExpr 660:7
+                      x: Ident 660:7 p
+                      sel: Ident 660:9 tok
+                    sel: Ident 660:13 kind
+                  y: Ident 660:21 tokLBrace
+                body: BlockStmt 660:31
+                  stmt: AssignStmt 661:5 =
+                    lhs: Ident 661:5 tag
+                    rhs: CallExpr 661:11
+                      fun: Ident 661:11 parseSimpleStmt
+                      arg: Ident 661:27 p
+                else: -
+            else: -
+          stmt: AssignStmt 664:3 =
+            lhs: SelectorExpr 664:3
+              x: Ident 664:3 p
+              sel: Ident 664:5 exprLev
+            rhs: Ident 664:15 prev
+        else: -
+      stmt: ExprStmt 666:2
+        x: CallExpr 666:2
+          fun: Ident 666:2 addKid
+          arg: Ident 666:9 s
+          arg: BasicLit 666:12 STRING "init"
+          arg: Ident 666:20 init
+      stmt: ExprStmt 667:2
+        x: CallExpr 667:2
+          fun: Ident 667:2 addKid
+          arg: Ident 667:9 s
+          arg: BasicLit 667:12 STRING "tag"
+          arg: CallExpr 667:19
+            fun: Ident 667:19 condOf
+            arg: Ident 667:26 p
+            arg: Ident 667:29 tag
+            arg: BasicLit 667:34 STRING "switch expression"
+      stmt: AssignStmt 668:2 :=
+        lhs: Ident 668:2 lb
+        rhs: CallExpr 668:8
+          fun: Ident 668:8 expect
+          arg: Ident 668:15 p
+          arg: Ident 668:18 tokLBrace
+      stmt: AssignStmt 669:2 :=
+        lhs: Ident 669:2 body
+        rhs: CallExpr 669:10
+          fun: Ident 669:10 newNode
+          arg: BasicLit 669:18 STRING "BlockStmt"
+          arg: Ident 669:31 lb
+          arg: BasicLit 669:35 STRING ""
+      stmt: ForStmt 670:2
+        init: -
+        cond: BinaryExpr 670:6 ||
+          x: BinaryExpr 670:6 ==
+            x: SelectorExpr 670:6
+              x: SelectorExpr 670:6
+                x: Ident 670:6 p
+                sel: Ident 670:8 tok
+              sel: Ident 670:12 kind
+            y: Ident 670:20 tokCase
+          y: BinaryExpr 670:31 ==
+            x: SelectorExpr 670:31
+              x: SelectorExpr 670:31
+                x: Ident 670:31 p
+                sel: Ident 670:33 tok
+              sel: Ident 670:37 kind
+            y: Ident 670:45 tokDefault
+        post: -
+        body: BlockStmt 670:56
+          stmt: AssignStmt 671:3 :=
+            lhs: Ident 671:3 ct
+            rhs: SelectorExpr 671:9
+              x: Ident 671:9 p
+              sel: Ident 671:11 tok
+          stmt: ExprStmt 672:3
+            x: CallExpr 672:3
+              fun: Ident 672:3 advance
+              arg: Ident 672:11 p
+          stmt: DeclStmt 673:3
+            decl: GenDecl 673:3 var
+              spec: ValueSpec 673:7
+                name: Ident 673:7 c
+                type: StarExpr 673:9
+                  x: Ident 673:10 Node
+          stmt: IfStmt 674:3
+            init: -
+            cond: BinaryExpr 674:6 ==
+              x: SelectorExpr 674:6
+                x: Ident 674:6 ct
+                sel: Ident 674:9 kind
+              y: Ident 674:17 tokCase
+            body: BlockStmt 674:25
+              stmt: AssignStmt 675:4 =
+                lhs: Ident 675:4 c
+                rhs: CallExpr 675:8
+                  fun: Ident 675:8 newNode
+                  arg: BasicLit 675:16 STRING "CaseClause"
+                  arg: Ident 675:30 ct
+                  arg: BasicLit 675:34 STRING "case"
+              stmt: ExprStmt 676:4
+                x: CallExpr 676:4
+                  fun: Ident 676:4 moveKids
+                  arg: Ident 676:13 c
+                  arg: BasicLit 676:16 STRING "value"
+                  arg: CallExpr 676:25
+                    fun: Ident 676:25 parseExprList
+                    arg: Ident 676:39 p
+            else: BlockStmt 677:10
+              stmt: AssignStmt 678:4 =
+                lhs: Ident 678:4 c
+                rhs: CallExpr 678:8
+                  fun: Ident 678:8 newNode
+                  arg: BasicLit 678:16 STRING "CaseClause"
+                  arg: Ident 678:30 ct
+                  arg: BasicLit 678:34 STRING "default"
+          stmt: ExprStmt 680:3
+            x: CallExpr 680:3
+              fun: Ident 680:3 expect
+              arg: Ident 680:10 p
+              arg: Ident 680:13 tokColon
+          stmt: ExprStmt 681:3
+            x: CallExpr 681:3
+              fun: Ident 681:3 parseStmtList
+              arg: Ident 681:17 p
+              arg: Ident 681:20 c
+          stmt: ExprStmt 682:3
+            x: CallExpr 682:3
+              fun: Ident 682:3 addKid
+              arg: Ident 682:10 body
+              arg: BasicLit 682:16 STRING "clause"
+              arg: Ident 682:26 c
+      stmt: ExprStmt 684:2
+        x: CallExpr 684:2
+          fun: Ident 684:2 expect
+          arg: Ident 684:9 p
+          arg: Ident 684:12 tokRBrace
+      stmt: ExprStmt 685:2
+        x: CallExpr 685:2
+          fun: Ident 685:2 addKid
+          arg: Ident 685:9 s
+          arg: BasicLit 685:12 STRING "body"
+          arg: Ident 685:20 body
+      stmt: ExprStmt 686:2
+        x: CallExpr 686:2
+          fun: Ident 686:2 expectSemi
+          arg: Ident 686:13 p
+      stmt: ReturnStmt 687:2
+        result: Ident 687:9 s
+  decl: FuncDecl 691:1
+    name: Ident 691:6 parseExprList
+    params: FieldList
+      field: Field 691:20
+        name: Ident 691:20 p
+        type: StarExpr 691:22
+          x: Ident 691:23 Parser
+    results: FieldList
+      field: Field 691:31
+        type: StarExpr 691:31
+          x: Ident 691:32 Node
+    body: BlockStmt 691:37
+      stmt: AssignStmt 692:2 :=
+        lhs: Ident 692:2 list
+        rhs: CallExpr 692:10
+          fun: Ident 692:10 absent
+      stmt: ExprStmt 693:2
+        x: CallExpr 693:2
+          fun: Ident 693:2 addKid
+          arg: Ident 693:9 list
+          arg: BasicLit 693:15 STRING "x"
+          arg: CallExpr 693:20
+            fun: Ident 693:20 parseExpr
+            arg: Ident 693:30 p
+      stmt: ForStmt 694:2
+        init: -
+        cond: BinaryExpr 694:6 ==
+          x: SelectorExpr 694:6
+            x: SelectorExpr 694:6
+              x: Ident 694:6 p
+              sel: Ident 694:8 tok
+            sel: Ident 694:12 kind
+          y: Ident 694:20 tokComma
+        post: -
+        body: BlockStmt 694:29
+          stmt: ExprStmt 695:3
+            x: CallExpr 695:3
+              fun: Ident 695:3 advance
+              arg: Ident 695:11 p
+          stmt: ExprStmt 696:3
+            x: CallExpr 696:3
+              fun: Ident 696:3 addKid
+              arg: Ident 696:10 list
+              arg: BasicLit 696:16 STRING "x"
+              arg: CallExpr 696:21
+                fun: Ident 696:21 parseExpr
+                arg: Ident 696:31 p
+      stmt: ReturnStmt 698:2
+        result: Ident 698:9 list
+  decl: FuncDecl 701:1
+    name: Ident 701:6 parseExpr
+    params: FieldList
+      field: Field 701:16
+        name: Ident 701:16 p
+        type: StarExpr 701:18
+          x: Ident 701:19 Parser
+    results: FieldList
+      field: Field 701:27
+        type: StarExpr 701:27
+          x: Ident 701:28 Node
+    body: BlockStmt 701:33
+      stmt: ReturnStmt 702:2
+        result: CallExpr 702:9
+          fun: Ident 702:9 parseBinary
+          arg: Ident 702:21 p
+          arg: BasicLit 702:24 INT 1
+  decl: FuncDecl 706:1
+    name: Ident 706:6 precedence
+    params: FieldList
+      field: Field 706:17
+        name: Ident 706:17 kind
+        type: Ident 706:22 int
+    results: FieldList
+      field: Field 706:27
+        type: Ident 706:27 int
+    body: BlockStmt 706:31
+      stmt: SwitchStmt 707:2
+        init: -
+        tag: Ident 707:9 kind
+        body: BlockStmt 707:14
+          clause: CaseClause 708:2 case
+            value: Ident 708:7 tokLOr
+            stmt: ReturnStmt 709:3
+              result: BasicLit 709:10 INT 1
+          clause: CaseClause 710:2 case
+            value: Ident 710:7 tokLAnd
+            stmt: ReturnStmt 711:3
+              result: BasicLit 711:10 INT 2
+          clause: CaseClause 712:2 case
+            value: Ident 712:7 tokEql
+            value: Ident 712:15 tokNeq
+            value: Ident 712:23 tokLss
+            value: Ident 712:31 tokLeq
+            value: Ident 712:39 tokGtr
+            value: Ident 712:47 tokGeq
+            stmt: ReturnStmt 713:3
+              result: BasicLit 713:10 INT 3
+          clause: CaseClause 714:2 case
+            value: Ident 714:7 tokAdd
+            value: Ident 714:15 tokSub
+            value: Ident 714:23 tokOr
+            value: Ident 714:30 tokXor
+            stmt: ReturnStmt 715:3
+              result: BasicLit 715:10 INT 4
+          clause: CaseClause 716:2 case
+            value: Ident 716:7 tokMul
+            value: Ident 716:15 tokQuo
+            value: Ident 716:23 tokRem
+            value: Ident 716:31 tokShl
+            value: Ident 716:39 tokShr
+            value: Ident 716:47 tokAnd
+            stmt: ReturnStmt 717:3
+              result: BasicLit 717:10 INT 5
+      stmt: ReturnStmt 719:2
+        result: BasicLit 719:9 INT 0
+  decl: FuncDecl 724:1
+    name: Ident 724:6 parseBinary
+    params: FieldList
+      field: Field 724:18
+        name: Ident 724:18 p
+        type: StarExpr 724:20
+          x: Ident 724:21 Parser
+      field: Field 724:29
+        name: Ident 724:29 prec1
+        type: Ident 724:35 int
+    results: FieldList
+      field: Field 724:40
+        type: StarExpr 724:40
+          x: Ident 724:41 Node
+    body: BlockStmt 724:46
+      stmt: AssignStmt 725:2 :=
+        lhs: Ident 725:2 x
+        rhs: CallExpr 725:7
+          fun: Ident 725:7 parseUnary
+          arg: Ident 725:18 p
+      stmt: ForStmt 726:2
+        init: -
+        cond: BinaryExpr 726:6 >=
+          x: CallExpr 726:6
+            fun: Ident 726:6 precedence
+            arg: SelectorExpr 726:17
+              x: SelectorExpr 726:17
+                x: Ident 726:17 p
+                sel: Ident 726:19 tok
+              sel: Ident 726:23 kind
+          y: Ident 726:32 prec1
+        post: -
+        body: BlockStmt 726:38
+          stmt: AssignStmt 727:3 :=
+            lhs: Ident 727:3 op
+            rhs: SelectorExpr 727:9
+              x: SelectorExpr 727:9
+                x: Ident 727:9 p
+                sel: Ident 727:11 tok
+              sel: Ident 727:15 kind
+          stmt: AssignStmt 728:3 :=
+            lhs: Ident 728:3 prec
+            rhs: CallExpr 728:11
+              fun: Ident 728:11 precedence
+              arg: Ident 728:22 op
+          stmt: ExprStmt 729:3
+            x: CallExpr 729:3
+              fun: Ident 729:3 advance
+              arg: Ident 729:11 p
+          stmt: AssignStmt 730:3 :=
+            lhs: Ident 730:3 y
+            rhs: CallExpr 730:8
+              fun: Ident 730:8 parseBinary
+              arg: Ident 730:20 p
+              arg: BinaryExpr 730:23 +
+                x: Ident 730:23 prec
+                y: BasicLit 730:28 INT 1
+          stmt: AssignStmt 731:3 :=
+            lhs: Ident 731:3 b
+            rhs: CallExpr 731:8
+              fun: Ident 731:8 at
+              arg: BasicLit 731:11 STRING "BinaryExpr"
+              arg: Ident 731:25 x
+              arg: CallExpr 731:28
+                fun: Ident 731:28 kindName
+                arg: Ident 731:37 op
+          stmt: ExprStmt 732:3
+            x: CallExpr 732:3
+              fun: Ident 732:3 addKid
+              arg: Ident 732:10 b
+              arg: BasicLit 732:13 STRING "x"
+              arg: Ident 732:18 x
+          stmt: ExprStmt 733:3
+            x: CallExpr 733:3
+              fun: Ident 733:3 addKid
+              arg: Ident 733:10 b
+              arg: BasicLit 733:13 STRING "y"
+              arg: Ident 733:18 y
+          stmt: AssignStmt 734:3 =
+            lhs: Ident 734:3 x
+            rhs: Ident 734:7 b
+      stmt: ReturnStmt 736:2
+        result: Ident 736:9 x
+  decl: FuncDecl 739:1
+    name: Ident 739:6 parseUnary
+    params: FieldList
+      field: Field 739:17
+        name: Ident 739:17 p
+        type: StarExpr 739:19
+          x: Ident 739:20 Parser
+    results: FieldList
+      field: Field 739:28
+        type: StarExpr 739:28
+          x: Ident 739:29 Node
+    body: BlockStmt 739:34
+      stmt: AssignStmt 740:2 :=
+        lhs: Ident 740:2 t
+        rhs: SelectorExpr 740:7
+          x: Ident 740:7 p
+          sel: Ident 740:9 tok
+      stmt: SwitchStmt 741:2
+        init: -
+        tag: SelectorExpr 741:9
+          x: Ident 741:9 t
+          sel: Ident 741:11 kind
+        body: BlockStmt 741:16
+          clause: CaseClause 742:2 case
+            value: Ident 742:7 tokAdd
+            value: Ident 742:15 tokSub
+            value: Ident 742:23 tokNot
+            value: Ident 742:31 tokXor
+            value: Ident 742:39 tokAnd
+            stmt: ExprStmt 743:3
+              x: CallExpr 743:3
+                fun: Ident 743:3 advance
+                arg: Ident 743:11 p
+            stmt: AssignStmt 744:3 :=
+              lhs: Ident 744:3 u
+              rhs: CallExpr 744:8
+                fun: Ident 744:8 newNode
+                arg: BasicLit 744:16 STRING "UnaryExpr"
+                arg: Ident 744:29 t
+                arg: CallExpr 744:32
+                  fun: Ident 744:32 kindName
+                  arg: SelectorExpr 744:41
+                    x: Ident 744:41 t
+                    sel: Ident 744:43 kind
+            stmt: ExprStmt 745:3
+              x: CallExpr 745:3
+                fun: Ident 745:3 addKid
+                arg: Ident 745:10 u
+                arg: BasicLit 745:13 STRING "x"
+                arg: CallExpr 745:18
+                  fun: Ident 745:18 parseUnary
+                  arg: Ident 745:29 p
+            stmt: ReturnStmt 746:3
+              result: Ident 746:10 u
+          clause: CaseClause 747:2 case
+            value: Ident 747:7 tokMul
+            stmt: ExprStmt 748:3
+              x: CallExpr 748:3
+                fun: Ident 748:3 advance
+                arg: Ident 748:11 p
+            stmt: AssignStmt 749:3 :=
+              lhs: Ident 749:3 s
+              rhs: CallExpr 749:8
+                fun: Ident 749:8 newNode
+                arg: BasicLit 749:16 STRING "StarExpr"
+                arg: Ident 749:28 t
+                arg: BasicLit 749:31 STRING ""
+            stmt: ExprStmt 750:3
+              x: CallExpr 750:3
+                fun: Ident 750:3 addKid
+                arg: Ident 750:10 s
+                arg: BasicLit 750:13 STRING "x"
+                arg: CallExpr 750:18
+                  fun: Ident 750:18 parseUnary
+                  arg: Ident 750:29 p
+            stmt: ReturnStmt 751:3
+              result: Ident 751:10 s
+      stmt: ReturnStmt 753:2
+        result: CallExpr 753:9
+          fun: Ident 753:9 parsePrimary
+          arg: Ident 753:22 p
+  decl: FuncDecl 758:1
+    name: Ident 758:6 parsePrimary
+    params: FieldList
+      field: Field 758:19
+        name: Ident 758:19 p
+        type: StarExpr 758:21
+          x: Ident 758:22 Parser
+    results: FieldList
+      field: Field 758:30
+        type: StarExpr 758:30
+          x: Ident 758:31 Node
+    body: BlockStmt 758:36
+      stmt: AssignStmt 759:2 :=
+        lhs: Ident 759:2 x
+        rhs: CallExpr 759:7
+          fun: Ident 759:7 parseOperand
+          arg: Ident 759:20 p
+      stmt: AssignStmt 760:2 :=
+        lhs: Ident 760:2 more
+        rhs: Ident 760:10 true
+      stmt: ForStmt 761:2
+        init: -
+        cond: Ident 761:6 more
+        post: -
+        body: BlockStmt 761:11
+          stmt: SwitchStmt 762:3
+            init: -
+            tag: SelectorExpr 762:10
+              x: SelectorExpr 762:10
+                x: Ident 762:10 p
+                sel: Ident 762:12 tok
+              sel: Ident 762:16 kind
+            body: BlockStmt 762:21
+              clause: CaseClause 763:3 case
+                value: Ident 763:8 tokPeriod
+                stmt: ExprStmt 764:4
+                  x: CallExpr 764:4
+                    fun: Ident 764:4 advance
+                    arg: Ident 764:12 p
+                stmt: IfStmt 765:4
+                  init: -
+                  cond: BinaryExpr 765:7 !=
+                    x: SelectorExpr 765:7
+                      x: SelectorExpr 765:7
+                        x: Ident 765:7 p
+                        sel: Ident 765:9 tok
+                      sel: Ident 765:13 kind
+                    y: Ident 765:21 tokIdent
+                  body: BlockStmt 765:30
+                    stmt: IfStmt 766:5
+                      init: -
+                      cond: BinaryExpr 766:8 ==
+                        x: SelectorExpr 766:8
+                          x: SelectorExpr 766:8
+                            x: Ident 766:8 p
+                            sel: Ident 766:10 tok
+                          sel: Ident 766:14 kind
+                        y: Ident 766:22 tokLParen
+                      body: BlockStmt 766:32
+                        stmt: ExprStmt 767:6
+                          x: CallExpr 767:6
+                            fun: Ident 767:6 errorAt
+                            arg: Ident 767:14 p
+                            arg: SelectorExpr 767:17
+                              x: Ident 767:17 p
+                              sel: Ident 767:19 tok
+                            arg: BasicLit 767:24 STRING "type assertions are not in Goo-0"
+                      else: BlockStmt 768:12
+                        stmt: ExprStmt 769:6
+                          x: CallExpr 769:6
+                            fun: Ident 769:6 expected
+                            arg: Ident 769:15 p
+                            arg: BasicLit 769:18 STRING "selector"
+                    stmt: ReturnStmt 771:5
+                      result: Ident 771:12 x
+                  else: -
+                stmt: AssignStmt 773:4 :=
+                  lhs: Ident 773:4 s
+                  rhs: CallExpr 773:9
+                    fun: Ident 773:9 at
+                    arg: BasicLit 773:12 STRING "SelectorExpr"
+                    arg: Ident 773:28 x
+                    arg: BasicLit 773:31 STRING ""
+                stmt: ExprStmt 774:4
+                  x: CallExpr 774:4
+                    fun: Ident 774:4 addKid
+                    arg: Ident 774:11 s
+                    arg: BasicLit 774:14 STRING "x"
+                    arg: Ident 774:19 x
+                stmt: ExprStmt 775:4
+                  x: CallExpr 775:4
+                    fun: Ident 775:4 addKid
+                    arg: Ident 775:11 s
+                    arg: BasicLit 775:14 STRING "sel"
+                    arg: CallExpr 775:21
+                      fun: Ident 775:21 parseIdent
+                      arg: Ident 775:32 p
+                stmt: AssignStmt 776:4 =
+                  lhs: Ident 776:4 x
+                  rhs: Ident 776:8 s
+              clause: CaseClause 777:3 case
+                value: Ident 777:8 tokLBrack
+                stmt: AssignStmt 778:4 =
+                  lhs: Ident 778:4 x
+                  rhs: CallExpr 778:8
+                    fun: Ident 778:8 parseIndexOrSlice
+                    arg: Ident 778:26 p
+                    arg: Ident 778:29 x
+              clause: CaseClause 779:3 case
+                value: Ident 779:8 tokLParen
+                stmt: AssignStmt 780:4 =
+                  lhs: Ident 780:4 x
+                  rhs: CallExpr 780:8
+                    fun: Ident 780:8 parseCall
+                    arg: Ident 780:18 p
+                    arg: Ident 780:21 x
+              clause: CaseClause 781:3 case
+                value: Ident 781:8 tokLBrace
+                stmt: IfStmt 782:4
+                  init: -
+                  cond: CallExpr 782:7
+                    fun: Ident 782:7 literalType
+                    arg: Ident 782:19 p
+                    arg: Ident 782:22 x
+                  body: BlockStmt 782:25
+                    stmt: AssignStmt 783:5 =
+                      lhs: Ident 783:5 x
+                      rhs: CallExpr 783:9
+                        fun: Ident 783:9 parseLiteral
+                        arg: Ident 783:22 p
+                        arg: Ident 783:25 x
+                  else: BlockStmt 784:11
+                    stmt: AssignStmt 785:5 =
+                      lhs: Ident 785:5 more
+                      rhs: Ident 785:12 false
+              clause: CaseClause 787:3 default
+                stmt: AssignStmt 788:4 =
+                  lhs: Ident 788:4 more
+                  rhs: Ident 788:11 false
+      stmt: ReturnStmt 791:2
+        result: Ident 791:9 x
+  decl: FuncDecl 797:1
+    name: Ident 797:6 literalType
+    params: FieldList
+      field: Field 797:18
+        name: Ident 797:18 p
+        type: StarExpr 797:20
+          x: Ident 797:21 Parser
+      field: Field 797:29
+        name: Ident 797:29 x
+        type: StarExpr 797:31
+          x: Ident 797:32 Node
+    results: FieldList
+      field: Field 797:38
+        type: Ident 797:38 bool
+    body: BlockStmt 797:43
+      stmt: IfStmt 798:2
+        init: -
+        cond: BinaryExpr 798:5 ||
+          x: BinaryExpr 798:5 ==
+            x: SelectorExpr 798:5
+              x: Ident 798:5 x
+              sel: Ident 798:7 kind
+            y: BasicLit 798:15 STRING "ArrayType"
+          y: BinaryExpr 798:30 ==
+            x: SelectorExpr 798:30
+              x: Ident 798:30 x
+              sel: Ident 798:32 kind
+            y: BasicLit 798:40 STRING "StructType"
+        body: BlockStmt 798:53
+          stmt: ReturnStmt 799:3
+            result: Ident 799:10 true
+        else: -
+      stmt: IfStmt 801:2
+        init: -
+        cond: BinaryExpr 801:5 ||
+          x: BinaryExpr 801:5 ||
+            x: BinaryExpr 801:5 ==
+              x: SelectorExpr 801:5
+                x: Ident 801:5 x
+                sel: Ident 801:7 kind
+              y: BasicLit 801:15 STRING "Ident"
+            y: BinaryExpr 801:26 ==
+              x: SelectorExpr 801:26
+                x: Ident 801:26 x
+                sel: Ident 801:28 kind
+              y: BasicLit 801:36 STRING "SelectorExpr"
+          y: BinaryExpr 801:54 ==
+            x: SelectorExpr 801:54
+              x: Ident 801:54 x
+              sel: Ident 801:56 kind
+            y: BasicLit 801:64 STRING "IndexExpr"
+        body: BlockStmt 801:76
+          stmt: ReturnStmt 802:3
+            result: BinaryExpr 802:10 >=
+              x: SelectorExpr 802:10
+                x: Ident 802:10 p
+                sel: Ident 802:12 exprLev
+              y: BasicLit 802:23 INT 0
+        else: -
+      stmt: ReturnStmt 804:2
+        result: Ident 804:9 false
+  decl: FuncDecl 807:1
+    name: Ident 807:6 parseOperand
+    params: FieldList
+      field: Field 807:19
+        name: Ident 807:19 p
+        type: StarExpr 807:21
+          x: Ident 807:22 Parser
+    results: FieldList
+      field: Field 807:30
+        type: StarExpr 807:30
+          x: Ident 807:31 Node
+    body: BlockStmt 807:36
+      stmt: AssignStmt 808:2 :=
+        lhs: Ident 808:2 t
+        rhs: SelectorExpr 808:7
+          x: Ident 808:7 p
+          sel: Ident 808:9 tok
+      stmt: SwitchStmt 809:2
+        init: -
+        tag: SelectorExpr 809:9
+          x: Ident 809:9 t
+          sel: Ident 809:11 kind
+        body: BlockStmt 809:16
+          clause: CaseClause 810:2 case
+            value: Ident 810:7 tokIdent
+            stmt: ExprStmt 811:3
+              x: CallExpr 811:3
+                fun: Ident 811:3 advance
+                arg: Ident 811:11 p
+            stmt: ReturnStmt 812:3
+              result: CallExpr 812:10
+                fun: Ident 812:10 newNode
+                arg: BasicLit 812:18 STRING "Ident"
+                arg: Ident 812:27 t
+                arg: SelectorExpr 812:30
+                  x: Ident 812:30 t
+                  sel: Ident 812:32 lit
+          clause: CaseClause 813:2 case
+            value: Ident 813:7 tokInt
+            stmt: ExprStmt 814:3
+              x: CallExpr 814:3
+                fun: Ident 814:3 advance
+                arg: Ident 814:11 p
+            stmt: ReturnStmt 815:3
+              result: CallExpr 815:10
+                fun: Ident 815:10 newNode
+                arg: BasicLit 815:18 STRING "BasicLit"
+                arg: Ident 815:30 t
+                arg: BinaryExpr 815:33 +
+                  x: BasicLit 815:33 STRING "INT "
+                  y: SelectorExpr 815:40
+                    x: Ident 815:40 t
+                    sel: Ident 815:42 lit
+          clause: CaseClause 816:2 case
+            value: Ident 816:7 tokChar
+            stmt: ExprStmt 817:3
+              x: CallExpr 817:3
+                fun: Ident 817:3 advance
+                arg: Ident 817:11 p
+            stmt: ReturnStmt 818:3
+              result: CallExpr 818:10
+                fun: Ident 818:10 newNode
+                arg: BasicLit 818:18 STRING "BasicLit"
+                arg: Ident 818:30 t
+                arg: BinaryExpr 818:33 +
+                  x: BasicLit 818:33 STRING "CHAR "
+                  y: SelectorExpr 818:41
+                    x: Ident 818:41 t
+                    sel: Ident 818:43 lit
+          clause: CaseClause 819:2 case
+            value: Ident 819:7 tokString
+            stmt: ExprStmt 820:3
+              x: CallExpr 820:3
+                fun: Ident 820:3 advance
+                arg: Ident 820:11 p
+            stmt: ReturnStmt 821:3
+              result: CallExpr 821:10
+                fun: Ident 821:10 newNode
+                arg: BasicLit 821:18 STRING "BasicLit"
+                arg: Ident 821:30 t
+                arg: BinaryExpr 821:33 +
+                  x: BasicLit 821:33 STRING "STRING "
+                  y: SelectorExpr 821:43
+                    x: Ident 821:43 t
+                    sel: Ident 821:45 lit
+          clause: CaseClause 822:2 case
+            value: Ident 822:7 tokLParen
+            stmt: ExprStmt 823:3
+              x: CallExpr 823:3
+                fun: Ident 823:3 advance
+                arg: Ident 823:11 p
+            stmt: IncDecStmt 824:3 ++
+              x: SelectorExpr 824:3
+                x: Ident 824:3 p
+                sel: Ident 824:5 exprLev
+            stmt: AssignStmt 825:3 :=
+              lhs: Ident 825:3 x
+              rhs: CallExpr 825:8
+                fun: Ident 825:8 parseExpr
+                arg: Ident 825:18 p
+            stmt: IncDecStmt 826:3 --
+              x: SelectorExpr 826:3
+                x: Ident 826:3 p
+                sel: Ident 826:5 exprLev
+            stmt: ExprStmt 827:3
+              x: CallExpr 827:3
+                fun: Ident 827:3 expect
+                arg: Ident 827:10 p
+                arg: Ident 827:13 tokRParen
+            stmt: AssignStmt 828:3 :=
+              lhs: Ident 828:3 pe
+              rhs: CallExpr 828:9
+                fun: Ident 828:9 newNode
+                arg: BasicLit 828:17 STRING "ParenExpr"
+                arg: Ident 828:30 t
+                arg: BasicLit 828:33 STRING ""
+            stmt: ExprStmt 829:3
+              x: CallExpr 829:3
+                fun: Ident 829:3 addKid
+                arg: Ident 829:10 pe
+                arg: BasicLit 829:14 STRING "x"
+                arg: Ident 829:19 x
+            stmt: ReturnStmt 830:3
+              result: Ident 830:10 pe
+          clause: CaseClause 831:2 case
+            value: Ident 831:7 tokLBrack
+            stmt: ReturnStmt 832:3
+              result: CallExpr 832:10
+                fun: Ident 832:10 parseSliceType
+                arg: Ident 832:25 p
+          clause: CaseClause 833:2 case
+            value: Ident 833:7 tokStruct
+            stmt: ReturnStmt 834:3
+              result: CallExpr 834:10
+                fun: Ident 834:10 parseStructType
+                arg: Ident 834:26 p
+          clause: CaseClause 835:2 case
+            value: Ident 835:7 tokFunc
+            stmt: ExprStmt 836:3
+              x: CallExpr 836:3
+                fun: Ident 836:3 errorAt
+                arg: Ident 836:11 p
+                arg: Ident 836:14 t
+                arg: BasicLit 836:17 STRING "function literals are not in Goo-0"
+            stmt: ReturnStmt 837:3
+              result: CallExpr 837:10
+                fun: Ident 837:10 absent
+      stmt: ExprStmt 839:2
+        x: CallExpr 839:2
+          fun: Ident 839:2 expected
+          arg: Ident 839:11 p
+          arg: BasicLit 839:14 STRING "expression"
+      stmt: ReturnStmt 840:2
+        result: CallExpr 840:9
+          fun: Ident 840:9 absent
+  decl: FuncDecl 845:1
+    name: Ident 845:6 parseIndexOrSlice
+    params: FieldList
+      field: Field 845:24
+        name: Ident 845:24 p
+        type: StarExpr 845:26
+          x: Ident 845:27 Parser
+      field: Field 845:35
+        name: Ident 845:35 x
+        type: StarExpr 845:37
+          x: Ident 845:38 Node
+    results: FieldList
+      field: Field 845:44
+        type: StarExpr 845:44
+          x: Ident 845:45 Node
+    body: BlockStmt 845:50
+      stmt: ExprStmt 846:2
+        x: CallExpr 846:2
+          fun: Ident 846:2 expect
+          arg: Ident 846:9 p
+          arg: Ident 846:12 tokLBrack
+      stmt: IfStmt 847:2
+        init: -
+        cond: BinaryExpr 847:5 ==
+          x: SelectorExpr 847:5
+            x: SelectorExpr 847:5
+              x: Ident 847:5 p
+              sel: Ident 847:7 tok
+            sel: Ident 847:11 kind
+          y: Ident 847:19 tokRBrack
+        body: BlockStmt 847:29
+          stmt: ExprStmt 848:3
+            x: CallExpr 848:3
+              fun: Ident 848:3 expected
+              arg: Ident 848:12 p
+              arg: BasicLit 848:15 STRING "operand"
+          stmt: ReturnStmt 849:3
+            result: Ident 849:10 x
+        else: -
+      stmt: IncDecStmt 851:2 ++
+        x: SelectorExpr 851:2
+          x: Ident 851:2 p
+          sel: Ident 851:4 exprLev
+      stmt: AssignStmt 852:2 :=
+        lhs: Ident 852:2 low
+        rhs: CallExpr 852:9
+          fun: Ident 852:9 absent
+      stmt: IfStmt 853:2
+        init: -
+        cond: BinaryExpr 853:5 !=
+          x: SelectorExpr 853:5
+            x: SelectorExpr 853:5
+              x: Ident 853:5 p
+              sel: Ident 853:7 tok
+            sel: Ident 853:11 kind
+          y: Ident 853:19 tokColon
+        body: BlockStmt 853:28
+          stmt: AssignStmt 854:3 =
+            lhs: Ident 854:3 low
+            rhs: CallExpr 854:9
+              fun: Ident 854:9 parseExpr
+              arg: Ident 854:19 p
+        else: -
+      stmt: IfStmt 856:2
+        init: -
+        cond: BinaryExpr 856:5 !=
+          x: SelectorExpr 856:5
+            x: SelectorExpr 856:5
+              x: Ident 856:5 p
+              sel: Ident 856:7 tok
+            sel: Ident 856:11 kind
+          y: Ident 856:19 tokColon
+        body: BlockStmt 856:28
+          stmt: IncDecStmt 857:3 --
+            x: SelectorExpr 857:3
+              x: Ident 857:3 p
+              sel: Ident 857:5 exprLev
+          stmt: ExprStmt 858:3
+            x: CallExpr 858:3
+              fun: Ident 858:3 expect
+              arg: Ident 858:10 p
+              arg: Ident 858:13 tokRBrack
+          stmt: AssignStmt 859:3 :=
+            lhs: Ident 859:3 ix
+            rhs: CallExpr 859:9
+              fun: Ident 859:9 at
+              arg: BasicLit 859:12 STRING "IndexExpr"
+              arg: Ident 859:25 x
+              arg: BasicLit 859:28 STRING ""
+          stmt: ExprStmt 860:3
+            x: CallExpr 860:3
+              fun: Ident 860:3 addKid
+              arg: Ident 860:10 ix
+              arg: BasicLit 860:14 STRING "x"
+              arg: Ident 860:19 x
+          stmt: ExprStmt 861:3
+            x: CallExpr 861:3
+              fun: Ident 861:3 addKid
+              arg: Ident 861:10 ix
+              arg: BasicLit 861:14 STRING "index"
+              arg: Ident 861:23 low
+          stmt: ReturnStmt 862:3
+            result: Ident 862:10 ix
+        else: -
+      stmt: ExprStmt 864:2
+        x: CallExpr 864:2
+          fun: Ident 864:2 advance
+          arg: Ident 864:10 p
+      stmt: AssignStmt 865:2 :=
+        lhs: Ident 865:2 high
+        rhs: CallExpr 865:10
+          fun: Ident 865:10 absent
+      stmt: IfStmt 866:2
+        init: -
+        cond: BinaryExpr 866:5 &&
+          x: BinaryExpr 866:5 &&
+            x: BinaryExpr 866:5 !=
+              x: SelectorExpr 866:5
+                x: SelectorExpr 866:5
+                  x: Ident 866:5 p
+                  sel: Ident 866:7 tok
+                sel: Ident 866:11 kind
+              y: Ident 866:19 tokColon
+            y: BinaryExpr 866:31 !=
+              x: SelectorExpr 866:31
+                x: SelectorExpr 866:31
+                  x: Ident 866:31 p
+                  sel: Ident 866:33 tok
+                sel: Ident 866:37 kind
+              y: Ident 866:45 tokRBrack
+          y: BinaryExpr 866:58 !=
+            x: SelectorExpr 866:58
+              x: SelectorExpr 866:58
+                x: Ident 866:58 p
+                sel: Ident 866:60 tok
+              sel: Ident 866:64 kind
+            y: Ident 866:72 tokEOF
+        body: BlockStmt 866:79
+          stmt: AssignStmt 867:3 =
+            lhs: Ident 867:3 high
+            rhs: CallExpr 867:10
+              fun: Ident 867:10 parseExpr
+              arg: Ident 867:20 p
+        else: -
+      stmt: IfStmt 869:2
+        init: -
+        cond: BinaryExpr 869:5 ==
+          x: SelectorExpr 869:5
+            x: SelectorExpr 869:5
+              x: Ident 869:5 p
+              sel: Ident 869:7 tok
+            sel: Ident 869:11 kind
+          y: Ident 869:19 tokColon
+        body: BlockStmt 869:28
+          stmt: ExprStmt 870:3
+            x: CallExpr 870:3
+              fun: Ident 870:3 errorAt
+              arg: Ident 870:11 p
+              arg: SelectorExpr 870:14
+                x: Ident 870:14 p
+                sel: Ident 870:16 tok
+              arg: BasicLit 870:21 STRING "three-index slices are not in Goo-0"
+          stmt: ReturnStmt 871:3
+            result: Ident 871:10 x
+        else: -
+      stmt: IncDecStmt 873:2 --
+        x: SelectorExpr 873:2
+          x: Ident 873:2 p
+          sel: Ident 873:4 exprLev
+      stmt: ExprStmt 874:2
+        x: CallExpr 874:2
+          fun: Ident 874:2 expect
+          arg: Ident 874:9 p
+          arg: Ident 874:12 tokRBrack
+      stmt: AssignStmt 875:2 :=
+        lhs: Ident 875:2 s
+        rhs: CallExpr 875:7
+          fun: Ident 875:7 at
+          arg: BasicLit 875:10 STRING "SliceExpr"
+          arg: Ident 875:23 x
+          arg: BasicLit 875:26 STRING ""
+      stmt: ExprStmt 876:2
+        x: CallExpr 876:2
+          fun: Ident 876:2 addKid
+          arg: Ident 876:9 s
+          arg: BasicLit 876:12 STRING "x"
+          arg: Ident 876:17 x
+      stmt: ExprStmt 877:2
+        x: CallExpr 877:2
+          fun: Ident 877:2 addKid
+          arg: Ident 877:9 s
+          arg: BasicLit 877:12 STRING "low"
+          arg: Ident 877:19 low
+      stmt: ExprStmt 878:2
+        x: CallExpr 878:2
+          fun: Ident 878:2 addKid
+          arg: Ident 878:9 s
+          arg: BasicLit 878:12 STRING "high"
+          arg: Ident 878:20 high
+      stmt: ReturnStmt 879:2
+        result: Ident 879:9 s
+  decl: FuncDecl 884:1
+    name: Ident 884:6 parseCall
+    params: FieldList
+      field: Field 884:16
+        name: Ident 884:16 p
+        type: StarExpr 884:18
+          x: Ident 884:19 Parser
+      field: Field 884:27
+        name: Ident 884:27 fun
+        type: StarExpr 884:31
+          x: Ident 884:32 Node
+    results: FieldList
+      field: Field 884:38
+        type: StarExpr 884:38
+          x: Ident 884:39 Node
+    body: BlockStmt 884:44
+      stmt: ExprStmt 885:2
+        x: CallExpr 885:2
+          fun: Ident 885:2 expect
+          arg: Ident 885:9 p
+          arg: Ident 885:12 tokLParen
+      stmt: IncDecStmt 886:2 ++
+        x: SelectorExpr 886:2
+          x: Ident 886:2 p
+          sel: Ident 886:4 exprLev
+      stmt: AssignStmt 887:2 :=
+        lhs: Ident 887:2 c
+        rhs: CallExpr 887:7
+          fun: Ident 887:7 at
+          arg: BasicLit 887:10 STRING "CallExpr"
+          arg: Ident 887:22 fun
+          arg: BasicLit 887:27 STRING ""
+      stmt: ExprStmt 888:2
+        x: CallExpr 888:2
+          fun: Ident 888:2 addKid
+          arg: Ident 888:9 c
+          arg: BasicLit 888:12 STRING "fun"
+          arg: Ident 888:19 fun
+      stmt: ForStmt 889:2
+        init: -
+        cond: BinaryExpr 889:6 &&
+          x: BinaryExpr 889:6 !=
+            x: SelectorExpr 889:6
+              x: SelectorExpr 889:6
+                x: Ident 889:6 p
+                sel: Ident 889:8 tok
+              sel: Ident 889:12 kind
+            y: Ident 889:20 tokRParen
+          y: BinaryExpr 889:33 !=
+            x: SelectorExpr 889:33
+              x: SelectorExpr 889:33
+                x: Ident 889:33 p
+                sel: Ident 889:35 tok
+              sel: Ident 889:39 kind
+            y: Ident 889:47 tokEOF
+        post: -
+        body: BlockStmt 889:54
+          stmt: ExprStmt 890:3
+            x: CallExpr 890:3
+              fun: Ident 890:3 addKid
+              arg: Ident 890:10 c
+              arg: BasicLit 890:13 STRING "arg"
+              arg: CallExpr 890:20
+                fun: Ident 890:20 parseExpr
+                arg: Ident 890:30 p
+          stmt: IfStmt 891:3
+            init: -
+            cond: BinaryExpr 891:6 !=
+              x: SelectorExpr 891:6
+                x: SelectorExpr 891:6
+                  x: Ident 891:6 p
+                  sel: Ident 891:8 tok
+                sel: Ident 891:12 kind
+              y: Ident 891:20 tokComma
+            body: BlockStmt 891:29
+              stmt: BranchStmt 892:4 break
+            else: -
+          stmt: ExprStmt 894:3
+            x: CallExpr 894:3
+              fun: Ident 894:3 advance
+              arg: Ident 894:11 p
+      stmt: IncDecStmt 896:2 --
+        x: SelectorExpr 896:2
+          x: Ident 896:2 p
+          sel: Ident 896:4 exprLev
+      stmt: ExprStmt 897:2
+        x: CallExpr 897:2
+          fun: Ident 897:2 expect
+          arg: Ident 897:9 p
+          arg: Ident 897:12 tokRParen
+      stmt: ReturnStmt 898:2
+        result: Ident 898:9 c
+  decl: FuncDecl 904:1
+    name: Ident 904:6 parseLiteral
+    params: FieldList
+      field: Field 904:19
+        name: Ident 904:19 p
+        type: StarExpr 904:21
+          x: Ident 904:22 Parser
+      field: Field 904:30
+        name: Ident 904:30 typ
+        type: StarExpr 904:34
+          x: Ident 904:35 Node
+    results: FieldList
+      field: Field 904:41
+        type: StarExpr 904:41
+          x: Ident 904:42 Node
+    body: BlockStmt 904:47
+      stmt: AssignStmt 905:2 :=
+        lhs: Ident 905:2 lb
+        rhs: CallExpr 905:8
+          fun: Ident 905:8 expect
+          arg: Ident 905:15 p
+          arg: Ident 905:18 tokLBrace
+      stmt: DeclStmt 906:2
+        decl: GenDecl 906:2 var
+          spec: ValueSpec 906:6
+            name: Ident 906:6 c
+            type: StarExpr 906:8
+              x: Ident 906:9 Node
+      stmt: IfStmt 907:2
+        init: -
+        cond: BinaryExpr 907:5 ==
+          x: SelectorExpr 907:5
+            x: Ident 907:5 typ
+            sel: Ident 907:9 kind
+          y: BasicLit 907:17 STRING "-"
+        body: BlockStmt 907:21
+          stmt: AssignStmt 908:3 =
+            lhs: Ident 908:3 c
+            rhs: CallExpr 908:7
+              fun: Ident 908:7 newNode
+              arg: BasicLit 908:15 STRING "CompositeLit"
+              arg: Ident 908:31 lb
+              arg: BasicLit 908:35 STRING ""
+        else: BlockStmt 909:9
+          stmt: AssignStmt 910:3 =
+            lhs: Ident 910:3 c
+            rhs: CallExpr 910:7
+              fun: Ident 910:7 at
+              arg: BasicLit 910:10 STRING "CompositeLit"
+              arg: Ident 910:26 typ
+              arg: BasicLit 910:31 STRING ""
+      stmt: ExprStmt 912:2
+        x: CallExpr 912:2
+          fun: Ident 912:2 addKid
+          arg: Ident 912:9 c
+          arg: BasicLit 912:12 STRING "type"
+          arg: Ident 912:20 typ
+      stmt: IncDecStmt 913:2 ++
+        x: SelectorExpr 913:2
+          x: Ident 913:2 p
+          sel: Ident 913:4 exprLev
+      stmt: ForStmt 914:2
+        init: -
+        cond: BinaryExpr 914:6 &&
+          x: BinaryExpr 914:6 !=
+            x: SelectorExpr 914:6
+              x: SelectorExpr 914:6
+                x: Ident 914:6 p
+                sel: Ident 914:8 tok
+              sel: Ident 914:12 kind
+            y: Ident 914:20 tokRBrace
+          y: BinaryExpr 914:33 !=
+            x: SelectorExpr 914:33
+              x: SelectorExpr 914:33
+                x: Ident 914:33 p
+                sel: Ident 914:35 tok
+              sel: Ident 914:39 kind
+            y: Ident 914:47 tokEOF
+        post: -
+        body: BlockStmt 914:54
+          stmt: ExprStmt 915:3
+            x: CallExpr 915:3
+              fun: Ident 915:3 addKid
+              arg: Ident 915:10 c
+              arg: BasicLit 915:13 STRING "elt"
+              arg: CallExpr 915:20
+                fun: Ident 915:20 parseElement
+                arg: Ident 915:33 p
+          stmt: IfStmt 916:3
+            init: -
+            cond: BinaryExpr 916:6 !=
+              x: SelectorExpr 916:6
+                x: SelectorExpr 916:6
+                  x: Ident 916:6 p
+                  sel: Ident 916:8 tok
+                sel: Ident 916:12 kind
+              y: Ident 916:20 tokComma
+            body: BlockStmt 916:29
+              stmt: BranchStmt 917:4 break
+            else: -
+          stmt: ExprStmt 919:3
+            x: CallExpr 919:3
+              fun: Ident 919:3 advance
+              arg: Ident 919:11 p
+      stmt: IncDecStmt 921:2 --
+        x: SelectorExpr 921:2
+          x: Ident 921:2 p
+          sel: Ident 921:4 exprLev
+      stmt: ExprStmt 922:2
+        x: CallExpr 922:2
+          fun: Ident 922:2 expect
+          arg: Ident 922:9 p
+          arg: Ident 922:12 tokRBrace
+      stmt: ReturnStmt 923:2
+        result: Ident 923:9 c
+  decl: FuncDecl 926:1
+    name: Ident 926:6 parseElement
+    params: FieldList
+      field: Field 926:19
+        name: Ident 926:19 p
+        type: StarExpr 926:21
+          x: Ident 926:22 Parser
+    results: FieldList
+      field: Field 926:30
+        type: StarExpr 926:30
+          x: Ident 926:31 Node
+    body: BlockStmt 926:36
+      stmt: AssignStmt 927:2 :=
+        lhs: Ident 927:2 x
+        rhs: CallExpr 927:7
+          fun: Ident 927:7 parseValue
+          arg: Ident 927:18 p
+      stmt: IfStmt 928:2
+        init: -
+        cond: BinaryExpr 928:5 !=
+          x: SelectorExpr 928:5
+            x: SelectorExpr 928:5
+              x: Ident 928:5 p
+              sel: Ident 928:7 tok
+            sel: Ident 928:11 kind
+          y: Ident 928:19 tokColon
+        body: BlockStmt 928:28
+          stmt: ReturnStmt 929:3
+            result: Ident 929:10 x
+        else: -
+      stmt: ExprStmt 931:2
+        x: CallExpr 931:2
+          fun: Ident 931:2 advance
+          arg: Ident 931:10 p
+      stmt: AssignStmt 932:2 :=
+        lhs: Ident 932:2 kv
+        rhs: CallExpr 932:8
+          fun: Ident 932:8 at
+          arg: BasicLit 932:11 STRING "KeyValueExpr"
+          arg: Ident 932:27 x
+          arg: BasicLit 932:30 STRING ""
+      stmt: ExprStmt 933:2
+        x: CallExpr 933:2
+          fun: Ident 933:2 addKid
+          arg: Ident 933:9 kv
+          arg: BasicLit 933:13 STRING "key"
+          arg: Ident 933:20 x
+      stmt: ExprStmt 934:2
+        x: CallExpr 934:2
+          fun: Ident 934:2 addKid
+          arg: Ident 934:9 kv
+          arg: BasicLit 934:13 STRING "value"
+          arg: CallExpr 934:22
+            fun: Ident 934:22 parseValue
+            arg: Ident 934:33 p
+      stmt: ReturnStmt 935:2
+        result: Ident 935:9 kv
+  decl: FuncDecl 938:1
+    name: Ident 938:6 parseValue
+    params: FieldList
+      field: Field 938:17
+        name: Ident 938:17 p
+        type: StarExpr 938:19
+          x: Ident 938:20 Parser
+    results: FieldList
+      field: Field 938:28
+        type: StarExpr 938:28
+          x: Ident 938:29 Node
+    body: BlockStmt 938:34
+      stmt: IfStmt 939:2
+        init: -
+        cond: BinaryExpr 939:5 ==
+          x: SelectorExpr 939:5
+            x: SelectorExpr 939:5
+              x: Ident 939:5 p
+              sel: Ident 939:7 tok
+            sel: Ident 939:11 kind
+          y: Ident 939:19 tokLBrace
+        body: BlockStmt 939:29
+          stmt: ReturnStmt 940:3
+            result: CallExpr 940:10
+              fun: Ident 940:10 parseLiteral
+              arg: Ident 940:23 p
+              arg: CallExpr 940:26
+                fun: Ident 940:26 absent
+        else: -
+      stmt: ReturnStmt 942:2
+        result: CallExpr 942:9
+          fun: Ident 942:9 parseExpr
+          arg: Ident 942:19 p
+  decl: FuncDecl 947:1
+    name: Ident 947:6 appendTree
+    params: FieldList
+      field: Field 947:17
+        name: Ident 947:17 b
+        type: ArrayType 947:19
+          elt: Ident 947:21 byte
+      field: Field 947:27
+        name: Ident 947:27 n
+        type: StarExpr 947:29
+          x: Ident 947:30 Node
+      field: Field 947:36
+        name: Ident 947:36 depth
+        type: Ident 947:42 int
+    results: FieldList
+      field: Field 947:47
+        type: ArrayType 947:47
+          elt: Ident 947:49 byte
+    body: BlockStmt 947:54
+      stmt: ForStmt 948:2
+        init: AssignStmt 948:6 :=
+          lhs: Ident 948:6 i
+          rhs: BasicLit 948:11 INT 0
+        cond: BinaryExpr 948:14 <
+          x: Ident 948:14 i
+          y: Ident 948:18 depth
+        post: IncDecStmt 948:25 ++
+          x: Ident 948:25 i
+        body: BlockStmt 948:29
+          stmt: AssignStmt 949:3 =
+            lhs: Ident 949:3 b
+            rhs: CallExpr 949:7
+              fun: Ident 949:7 appendStr
+              arg: Ident 949:17 b
+              arg: BasicLit 949:20 STRING "  "
+      stmt: AssignStmt 951:2 =
+        lhs: Ident 951:2 b
+        rhs: CallExpr 951:6
+          fun: Ident 951:6 appendStr
+          arg: Ident 951:16 b
+          arg: SelectorExpr 951:19
+            x: Ident 951:19 n
+            sel: Ident 951:21 role
+      stmt: AssignStmt 952:2 =
+        lhs: Ident 952:2 b
+        rhs: CallExpr 952:6
+          fun: Ident 952:6 appendStr
+          arg: Ident 952:16 b
+          arg: BasicLit 952:19 STRING ": "
+      stmt: AssignStmt 953:2 =
+        lhs: Ident 953:2 b
+        rhs: CallExpr 953:6
+          fun: Ident 953:6 appendStr
+          arg: Ident 953:16 b
+          arg: SelectorExpr 953:19
+            x: Ident 953:19 n
+            sel: Ident 953:21 kind
+      stmt: IfStmt 954:2
+        init: -
+        cond: BinaryExpr 954:5 >
+          x: SelectorExpr 954:5
+            x: Ident 954:5 n
+            sel: Ident 954:7 line
+          y: BasicLit 954:14 INT 0
+        body: BlockStmt 954:16
+          stmt: AssignStmt 955:3 =
+            lhs: Ident 955:3 b
+            rhs: CallExpr 955:7
+              fun: Ident 955:7 append
+              arg: Ident 955:14 b
+              arg: BasicLit 955:17 CHAR ' '
+          stmt: AssignStmt 956:3 =
+            lhs: Ident 956:3 b
+            rhs: CallExpr 956:7
+              fun: Ident 956:7 appendInt
+              arg: Ident 956:17 b
+              arg: SelectorExpr 956:20
+                x: Ident 956:20 n
+                sel: Ident 956:22 line
+          stmt: AssignStmt 957:3 =
+            lhs: Ident 957:3 b
+            rhs: CallExpr 957:7
+              fun: Ident 957:7 append
+              arg: Ident 957:14 b
+              arg: BasicLit 957:17 CHAR ':'
+          stmt: AssignStmt 958:3 =
+            lhs: Ident 958:3 b
+            rhs: CallExpr 958:7
+              fun: Ident 958:7 appendInt
+              arg: Ident 958:17 b
+              arg: SelectorExpr 958:20
+                x: Ident 958:20 n
+                sel: Ident 958:22 col
+        else: -
+      stmt: IfStmt 960:2
+        init: -
+        cond: BinaryExpr 960:5 !=
+          x: SelectorExpr 960:5
+            x: Ident 960:5 n
+            sel: Ident 960:7 attr
+          y: BasicLit 960:15 STRING ""
+        body: BlockStmt 960:18
+          stmt: AssignStmt 961:3 =
+            lhs: Ident 961:3 b
+            rhs: CallExpr 961:7
+              fun: Ident 961:7 append
+              arg: Ident 961:14 b
+              arg: BasicLit 961:17 CHAR ' '
+          stmt: AssignStmt 962:3 =
+            lhs: Ident 962:3 b
+            rhs: CallExpr 962:7
+              fun: Ident 962:7 appendStr
+              arg: Ident 962:17 b
+              arg: SelectorExpr 962:20
+                x: Ident 962:20 n
+                sel: Ident 962:22 attr
+        else: -
+      stmt: AssignStmt 964:2 =
+        lhs: Ident 964:2 b
+        rhs: CallExpr 964:6
+          fun: Ident 964:6 append
+          arg: Ident 964:13 b
+          arg: BasicLit 964:16 CHAR '\n'
+      stmt: ForStmt 965:2
+        init: AssignStmt 965:6 :=
+          lhs: Ident 965:6 k
+          rhs: SelectorExpr 965:11
+            x: Ident 965:11 n
+            sel: Ident 965:13 first
+        cond: BinaryExpr 965:20 !=
+          x: Ident 965:20 k
+          y: Ident 965:25 nil
+        post: AssignStmt 965:30 =
+          lhs: Ident 965:30 k
+          rhs: SelectorExpr 965:34
+            x: Ident 965:34 k
+            sel: Ident 965:36 next
+        body: BlockStmt 965:41
+          stmt: AssignStmt 966:3 =
+            lhs: Ident 966:3 b
+            rhs: CallExpr 966:7
+              fun: Ident 966:7 appendTree
+              arg: Ident 966:18 b
+              arg: Ident 966:21 k
+              arg: BinaryExpr 966:24 +
+                x: Ident 966:24 depth
+                y: BasicLit 966:30 INT 1
+      stmt: ReturnStmt 968:2
+        result: Ident 968:9 b

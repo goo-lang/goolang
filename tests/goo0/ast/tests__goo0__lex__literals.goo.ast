@@ -1,0 +1,63 @@
+file: File 1:1 main
+  decl: FuncDecl 4:1
+    name: Ident 4:6 f
+    params: FieldList
+    results: FieldList
+      field: Field 4:10
+        type: Ident 4:10 int
+    body: BlockStmt 4:14
+      stmt: AssignStmt 5:2 :=
+        lhs: Ident 5:2 a
+        rhs: BasicLit 5:7 CHAR '\n'
+      stmt: AssignStmt 6:2 :=
+        lhs: Ident 6:2 b
+        rhs: BasicLit 6:7 CHAR '\t'
+      stmt: AssignStmt 7:2 :=
+        lhs: Ident 7:2 c
+        rhs: BasicLit 7:7 CHAR '\\'
+      stmt: AssignStmt 8:2 :=
+        lhs: Ident 8:2 d
+        rhs: BasicLit 8:7 CHAR '\''
+      stmt: AssignStmt 9:2 :=
+        lhs: Ident 9:2 e
+        rhs: BasicLit 9:7 CHAR '"'
+      stmt: AssignStmt 10:2 :=
+        lhs: Ident 10:2 s
+        rhs: BasicLit 10:7 STRING "a\n\t\\\"'b"
+      stmt: AssignStmt 11:2 :=
+        lhs: Ident 11:2 t
+        rhs: BasicLit 11:7 STRING ""
+      stmt: ReturnStmt 12:2
+        result: BinaryExpr 12:9 +
+          x: BinaryExpr 12:9 +
+            x: BinaryExpr 12:9 +
+              x: BinaryExpr 12:9 +
+                x: BinaryExpr 12:9 +
+                  x: BinaryExpr 12:9 +
+                    x: BinaryExpr 12:9 +
+                      x: BinaryExpr 12:9 +
+                        x: BinaryExpr 12:9 +
+                          x: BasicLit 12:9 INT 0
+                          y: BasicLit 12:13 INT 10
+                        y: BasicLit 12:18 INT 1234567890
+                      y: CallExpr 12:31
+                        fun: Ident 12:31 int
+                        arg: Ident 12:35 a
+                    y: CallExpr 12:40
+                      fun: Ident 12:40 int
+                      arg: Ident 12:44 b
+                  y: CallExpr 12:49
+                    fun: Ident 12:49 int
+                    arg: Ident 12:53 c
+                y: CallExpr 12:58
+                  fun: Ident 12:58 int
+                  arg: Ident 12:62 d
+              y: CallExpr 12:67
+                fun: Ident 12:67 int
+                arg: Ident 12:71 e
+            y: CallExpr 12:76
+              fun: Ident 12:76 len
+              arg: Ident 12:80 s
+          y: CallExpr 12:85
+            fun: Ident 12:85 len
+            arg: Ident 12:89 t

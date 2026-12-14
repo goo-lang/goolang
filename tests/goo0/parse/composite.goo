@@ -1,0 +1,21 @@
+// Composite literals: keyed, positional, elided element types, nested, and
+// the &S{} that is Goo-0's only pointer.
+package main
+
+type T struct {
+	kind int
+	text string
+}
+
+type L struct {
+	ts   []T
+	head *T
+}
+
+func f() L {
+	ts := []T{{kind: 1, text: "a"}, {2, "b"}, T{}, {}}
+	grid := [][]int{{1, 2}, {3}, {}}
+	l := L{ts: ts, head: &T{kind: len(grid)}}
+	l.ts[0].text = "c"
+	return l
+}

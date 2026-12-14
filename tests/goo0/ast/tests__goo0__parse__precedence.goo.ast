@@ -1,0 +1,84 @@
+file: File 2:1 main
+  decl: FuncDecl 4:1
+    name: Ident 4:6 f
+    params: FieldList
+      field: Field 4:8
+        name: Ident 4:8 a
+        type: Ident 4:10 int
+      field: Field 4:15
+        name: Ident 4:15 b
+        type: Ident 4:17 int
+      field: Field 4:22
+        name: Ident 4:22 c
+        type: Ident 4:24 int
+      field: Field 4:29
+        name: Ident 4:29 d
+        type: Ident 4:31 bool
+      field: Field 4:37
+        name: Ident 4:37 e
+        type: Ident 4:39 bool
+    results: FieldList
+      field: Field 4:45
+        type: Ident 4:45 bool
+    body: BlockStmt 4:50
+      stmt: AssignStmt 5:2 :=
+        lhs: Ident 5:2 x
+        rhs: BinaryExpr 5:7 ^
+          x: BinaryExpr 5:7 |
+            x: BinaryExpr 5:7 -
+              x: BinaryExpr 5:7 +
+                x: Ident 5:7 a
+                y: BinaryExpr 5:11 *
+                  x: Ident 5:11 b
+                  y: Ident 5:13 c
+              y: BinaryExpr 5:17 <<
+                x: Ident 5:17 a
+                y: BasicLit 5:20 INT 1
+            y: BinaryExpr 5:24 &
+              x: Ident 5:24 b
+              y: Ident 5:26 c
+          y: BinaryExpr 5:30 >>
+            x: BinaryExpr 5:30 /
+              x: BinaryExpr 5:30 %
+                x: Ident 5:30 a
+                y: Ident 5:32 b
+              y: Ident 5:34 c
+            y: BasicLit 5:39 INT 2
+      stmt: AssignStmt 6:2 :=
+        lhs: Ident 6:2 y
+        rhs: BinaryExpr 6:7 +
+          x: UnaryExpr 6:7 -
+            x: UnaryExpr 6:9 -
+              x: Ident 6:10 a
+          y: UnaryExpr 6:14 ^
+            x: Ident 6:15 b
+      stmt: ReturnStmt 7:2
+        result: BinaryExpr 7:9 ||
+          x: BinaryExpr 7:9 ||
+            x: BinaryExpr 7:9 &&
+              x: BinaryExpr 7:9 ==
+                x: Ident 7:9 x
+                y: Ident 7:14 y
+              y: UnaryExpr 7:19 !
+                x: UnaryExpr 7:20 !
+                  x: Ident 7:21 d
+            y: BinaryExpr 7:26 &&
+              x: Ident 7:26 e
+              y: BinaryExpr 7:31 !=
+                x: Ident 7:31 a
+                y: Ident 7:36 b
+          y: BinaryExpr 7:41 &&
+            x: BinaryExpr 7:41 &&
+              x: BinaryExpr 7:41 &&
+                x: BinaryExpr 7:41 <=
+                  x: Ident 7:41 a
+                  y: Ident 7:46 b
+                y: BinaryExpr 7:51 >=
+                  x: Ident 7:51 a
+                  y: Ident 7:56 c
+              y: BinaryExpr 7:61 <
+                x: Ident 7:61 a
+                y: Ident 7:65 b
+            y: BinaryExpr 7:70 >
+              x: Ident 7:70 a
+              y: Ident 7:74 c
