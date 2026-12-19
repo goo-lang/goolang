@@ -91,6 +91,28 @@ func answer() int {
 }
 EOF
 
+# A directory whose FIRST file (sorted) uses a const and a var that its SECOND
+# file declares. Files are emitted in sorted order, so main.go's body is
+# generated before helper.go's declarations unless every file's const and var
+# declarations are emitted first.
+mkdir -p "$WORK/constdir"
+cat > "$WORK/constdir/a.go" <<'EOF2'
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(N*2, V+1)
+}
+EOF2
+cat > "$WORK/constdir/b.go" <<'EOF2'
+package main
+
+const N = 4
+
+var V = 10
+EOF2
+
 # A directory with no buildable source files must be refused cleanly.
 mkdir -p "$WORK/emptydir"
 
@@ -292,6 +314,8 @@ check dir-binary-runs          0     "hello 42"    empty                "$WORK/d
 # Building ./dirpkg from the PARENT would name the output after the directory
 # that already exists there. Real go1.26.1 refuses with this same wording.
 check dir-output-collision     1     ""            "already exists and is a directory" sh -c "cd '$WORK' && '$COMPILER' build ./dirpkg"
+check dir-const-forward-ref    0     ""            empty                sh -c "cd '$WORK/constdir' && '$COMPILER' build ."
+check dir-const-forward-run    0     "8 11"        empty                "$WORK/constdir/constdir"
 check dir-no-sources           1     ""            "no buildable source files" "$COMPILER" build "$WORK/emptydir"
 # `goo test` on a package with no _test files: Go prints a no-tests line and
 # exits 0 rather than treating it as an error.

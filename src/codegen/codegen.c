@@ -272,6 +272,8 @@ void codegen_free(CodeGenerator* codegen) {
     // module, expressions by the AST, types by the type system) — free only
     // the array itself.
     free(codegen->deferred_global_inits);
+    // Borrowed pointers into the AST: free only the array.
+    free(codegen->value_decls_done);
 
     free(codegen->current_file);
     free(codegen->target_triple);
@@ -519,6 +521,49 @@ int codegen_initialize_target(CodeGenerator* codegen) {
 #endif
 }
 
+static int is_value_decl(const ASTNode* decl) {
+    return decl->type == AST_CONST_DECL || decl->type == AST_VAR_DECL;
+}
+
+// Why a recorded decl list cannot be emitted twice or skipped: the list head
+// is recorded BEFORE its declarations are generated, and the only other writer
+// of those declarations, codegen_generate_program, asks this function first.
+// So whichever call arrives first emits them all, and the other finds the
+// record. A failure ends the whole compile, so an early record never hides a
+// retry that would have run.
+int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decls) {
+    if (!codegen || !checker) {
+        return 0;
+    }
+    if (!decls) {
+        return 1;
+    }
+
+    for (size_t i = 0; i < codegen->value_decls_done_count; i++) {
+        if (codegen->value_decls_done[i] == decls) {
+            return 1;
+        }
+    }
+    if (codegen->value_decls_done_count == codegen->value_decls_done_capacity) {
+        size_t cap = codegen->value_decls_done_capacity * (size_t)2 + (size_t)8;
+        codegen->value_decls_done =
+            xrealloc(codegen->value_decls_done, cap * sizeof(ASTNode*));
+        codegen->value_decls_done_capacity = cap;
+    }
+    GOO_ASSERT(codegen->value_decls_done_count < codegen->value_decls_done_capacity);
+    codegen->value_decls_done[codegen->value_decls_done_count++] = decls;
+
+    for (ASTNode* decl = decls; decl; decl = decl->next) {
+        if (!is_value_decl(decl)) {
+            continue;
+        }
+        if (!codegen_generate_declaration(codegen, checker, decl)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 // Main code generation entry point
 int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
     if (!codegen || !checker || !program) return 0;
@@ -665,14 +710,19 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         return 0;
     }
 
-    // Generate declarations
-    if (prog->decls) {
-        ASTNode* decl = prog->decls;
-        while (decl) {
-            if (!codegen_generate_declaration(codegen, checker, decl)) {
-                return 0;
-            }
-            decl = decl->next;
+    // Generate declarations: every const and var first (a no-op when the
+    // caller already hoisted them across files), then the rest in source
+    // order. A function body may use a const or var declared below it, and
+    // the declaration registers its name when it is generated.
+    if (!codegen_generate_value_decls(codegen, checker, prog->decls)) {
+        return 0;
+    }
+    for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
+        if (is_value_decl(decl)) {
+            continue;
+        }
+        if (!codegen_generate_declaration(codegen, checker, decl)) {
+            return 0;
         }
     }
 
