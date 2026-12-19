@@ -317,6 +317,14 @@ struct CodeGenerator {
     // C1: the callee summaries local_escape was computed from, kept for the
     // pointer-receiver rule: does a method keep or return its receiver?
     struct ParamEscapeResult* param_escape;
+    // The decl lists (ProgramNode::decls) whose const and var declarations are
+    // already emitted. codegen_generate_value_decls reads and writes it, so
+    // that a hoisted call and the later per-file codegen_generate_program call
+    // emit each declaration exactly once. Borrowed pointers. Tail-appended, as
+    // above.
+    ASTNode** value_decls_done;
+    size_t value_decls_done_count;
+    size_t value_decls_done_capacity;
 };
 
 // Function information for code generation
@@ -608,6 +616,14 @@ ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* chec
 // resolves. Mirrors the type checker's hoist_function_signatures. Call once,
 // before the body-emitting declaration loop. Returns 1 on success, 0 on failure.
 int codegen_predeclare_functions(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decls);
+// Emit every package-level const and var declaration of one decl list, in
+// source order, before any function body. A function may use a const or var
+// that the source declares after it. Across the files of one package or main
+// directory, call it for EVERY file before codegen_generate_program runs for
+// ANY file. Idempotent per decl list: the later codegen_generate_program call
+// finds the list recorded and skips the const and var declarations. Returns 1
+// on success, 0 on failure.
+int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decls);
 int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
 // Task 2 / var-init cluster: does `decls` (a program's top-level declaration
