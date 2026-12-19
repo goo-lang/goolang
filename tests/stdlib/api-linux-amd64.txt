@@ -1,4 +1,4 @@
-# go1.27.4 linux-amd64 (go1*.txt, contexts: none, linux-amd64, linux-amd64-cgo)
+# go1.27.5 linux-amd64 (go1*.txt, contexts: none, linux-amd64, linux-amd64-cgo)
 archive/tar	ErrFieldTooLong
 archive/tar	ErrHeader
 archive/tar	ErrInsecurePath
