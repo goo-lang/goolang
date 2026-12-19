@@ -1,0 +1,81 @@
+// narrow_int_probe: run-time arithmetic on the narrow integer types, checked
+// against a C reference.
+//
+// Every other narrow-integer fixture works on compile-time constants, which
+// the checker range-checks and folds. Nothing exercised the RUN-TIME paths a
+// numeric program lives on: `make` of an int8/int16/uint8/uint16/bool slice,
+// wrap on overflow, an arithmetic right shift of a negative int8 and int16,
+// a multiply of widened operands stored back narrow, and the xorshift64 step on uint64.
+// A wrong sign extension or a logical shift in any of them is a silent wrong
+// answer, and -O2 is where such a thing would hide, so the golden suite runs
+// this at -O0 and -O2.
+//
+// The expected line is NOT this program's own output. It is the output of the
+// same loop in C (int8_t and friends, each store cast back to the narrow
+// type, `>>` on a negative value arithmetic as gcc defines it), so the oracle
+// is independent of the compiler under test. Changing `a[j] >> 2` to a
+// logical shift in the C moves the checksum to 11201740260476110754, which is
+// the evidence that the checksum can tell.
+package main
+
+import "fmt"
+
+const N = 4096
+const PRIME = 1099511628211
+
+func xs(s uint64) uint64 {
+	s ^= s << 13
+	s ^= s >> 7
+	s ^= s << 17
+	return s
+}
+
+func clamp4(v int) int8 {
+	if v > 7 {
+		return 7
+	}
+	if v < -8 {
+		return -8
+	}
+	return int8(v)
+}
+
+func main() {
+	a := make([]int8, N)
+	b := make([]int16, N)
+	c := make([]uint8, N)
+	d := make([]uint16, N)
+	m := make([]bool, N)
+	s := uint64(88172645463325252)
+	for i := 0; i < N; i++ {
+		s = xs(s)
+		a[i] = int8(s)
+		b[i] = int16(s >> 8)
+		c[i] = uint8(s >> 24)
+		d[i] = uint16(s >> 32)
+		m[i] = ((s>>48)&1) == 1
+	}
+	var h uint64 = 1469598103934665603
+	for round := 0; round < 50; round++ {
+		for i := 0; i < N; i++ {
+			j := (i*7 + round) % N
+			a[i] = a[i] + a[j]
+			b[i] = (b[i] >> 1) + int16(a[i])*int16(c[j]&15)
+			a[j] = a[j] >> 2
+			c[i] = c[i] + uint8(d[j]>>5)
+			d[i] = d[i]*31 + uint16(c[i])
+			if m[j] {
+				a[i] = clamp4(int(b[i]) >> 9)
+			}
+			m[i] = (b[i] < 0) != m[j]
+			h = (h ^ uint64(uint8(a[i]))) * PRIME
+			h = (h ^ uint64(uint16(b[i]))) * PRIME
+			h = (h ^ uint64(c[i])) * PRIME
+			h = (h ^ uint64(d[i])) * PRIME
+			if m[i] {
+				h = (h ^ 1) * PRIME
+			}
+		}
+	}
+	fmt.Println(h, s, a[17], b[17], c[17], d[17], m[17])
+}
