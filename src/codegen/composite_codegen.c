@@ -263,7 +263,7 @@ ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* chec
                                       base_val->llvm_value, indices, 2, "array_elem");
             } else {
                 // Base is array value, need to create alloca
-                LLVMValueRef array_alloca = codegen_create_alloca(codegen,
+                LLVMValueRef array_alloca = codegen_create_entry_alloca(codegen,
                                                                  codegen_type_to_llvm(codegen, base_type),
                                                                  "array_tmp");
                 LLVMBuildStore(codegen->builder, base_val->llvm_value, array_alloca);
@@ -1022,7 +1022,7 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
                                  base_val->llvm_value, indices, 2, selector->selector);
     } else {
         // Base is a struct value, need to create alloca first
-        LLVMValueRef struct_alloca = codegen_create_alloca(codegen, 
+        LLVMValueRef struct_alloca = codegen_create_entry_alloca(codegen, 
                                                           codegen_type_to_llvm(codegen, base_type), 
                                                           "struct_tmp");
         LLVMBuildStore(codegen->builder, base_val->llvm_value, struct_alloca);
@@ -1250,7 +1250,7 @@ ValueInfo* codegen_generate_struct_lit(CodeGenerator* codegen, TypeChecker* chec
 
         // alloca the whole enum; store tag into field 0; bitcast field-1
         // slot to payload-struct-pointer; store payload; load the enum.
-        LLVMValueRef tmp = codegen_create_alloca(codegen, enum_ty, "enum_tmp");
+        LLVMValueRef tmp = codegen_create_entry_alloca(codegen, enum_ty, "enum_tmp");
         LLVMValueRef tag_ptr =
             LLVMBuildStructGEP2(codegen->builder, enum_ty, tmp, 0, "tag_ptr");
         LLVMBuildStore(codegen->builder,
@@ -1337,7 +1337,7 @@ ValueInfo* codegen_generate_match(CodeGenerator* codegen, TypeChecker* checker, 
     } else {
         // Scrutinee is a value (e.g. result of a pointer deref). Spill to
         // a temporary alloca so we can GEP into the tag and payload fields.
-        scrut_ptr = codegen_create_alloca(codegen, enum_ty, "match_scrut");
+        scrut_ptr = codegen_create_entry_alloca(codegen, enum_ty, "match_scrut");
         LLVMBuildStore(codegen->builder, scrut->llvm_value, scrut_ptr);
     }
     value_info_free(scrut);
@@ -2057,7 +2057,7 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
         }
     }
 
-    LLVMValueRef arr_alloca = codegen_create_alloca(codegen, arr_llvm, "arraylit");
+    LLVMValueRef arr_alloca = codegen_create_entry_alloca(codegen, arr_llvm, "arraylit");
     LLVMValueRef zero = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
 
     // Zero the whole array first: with keyed elements the assigned indices are

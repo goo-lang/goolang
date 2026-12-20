@@ -1,0 +1,17 @@
+package pkg_pass
+
+import "testing"
+
+func send(id int, out chan int) {
+	out <- id
+}
+
+func TestFanIn(t *testing.T) {
+	out := make(chan int)
+	go send(1, out)
+	go send(2, out)
+	sum := <-out + <-out
+	if sum != 3 {
+		t.Fatalf("sum = %d", sum)
+	}
+}

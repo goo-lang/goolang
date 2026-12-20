@@ -1,0 +1,114 @@
+// A parallel VQE for the H2 molecule (2-qubit tapered form, STO-3G, 0.735 A).
+//
+// Each round, 8 goroutines evaluate the energy at 8 angles. The optimiser
+// keeps the FIRST 4 results that arrive, so the goroutine schedule reaches
+// the answer, and each evaluation carries 500-shot noise.
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"quantum"
+)
+
+type result struct {
+	theta  float64
+	energy float64
+}
+
+func hamiltonian() []quantum.Term {
+	return []quantum.Term{
+		{-1.052373245772859, "II"},
+		{0.39793742484318045, "IZ"},
+		{-0.39793742484318045, "ZI"},
+		{-0.01128010425623538, "ZZ"},
+		{0.18093119978423156, "XX"},
+	}
+}
+
+func ansatz(theta float64) *quantum.Circuit {
+	c := quantum.NewCircuit(2)
+	c.X(0)
+	c.RY(1, theta)
+	c.CX(1, 0)
+	return c
+}
+
+func evaluate(theta float64, h []quantum.Term, out chan result) {
+	out <- result{theta, quantum.Expectation(ansatz(theta), h, 500)}
+}
+
+func exactAt(theta float64, h []quantum.Term) float64 {
+	return quantum.ExactExpectation(ansatz(theta), h)
+}
+
+// scan finds the exact optimum of the ansatz: a coarse scan of theta over
+// [-pi, pi] in steps of 1e-4, then a golden-section search in the two steps
+// around the best point, down to a width of 1e-10. It draws nothing. The
+// kernel gate compares the result with the lowest eigenvalue of the
+// Hamiltonian, so a wrong gate matrix or a wrong term shows up as a gap.
+func scan(h []quantum.Term) {
+	const step = 1e-4
+	n := int(2.0 * math.Pi / step)
+	bestTheta := -math.Pi
+	bestE := exactAt(bestTheta, h)
+	for i := 1; i <= n; i++ {
+		t := -math.Pi + step*float64(i)
+		e := exactAt(t, h)
+		if e < bestE {
+			bestE = e
+			bestTheta = t
+		}
+	}
+	lo := bestTheta - step
+	hi := bestTheta + step
+	invPhi := (math.Sqrt(5.0) - 1.0) / 2.0
+	for hi-lo > 1e-10 {
+		a := hi - invPhi*(hi-lo)
+		b := lo + invPhi*(hi-lo)
+		if exactAt(a, h) < exactAt(b, h) {
+			hi = b
+		} else {
+			lo = a
+		}
+	}
+	theta := (lo + hi) / 2.0
+	// %v prints every digit of a float64. The gate compares to 1e-6, and
+	// %f would round to 6 places, which is half of that tolerance.
+	fmt.Printf("scan θ=%v exact=%v\n", theta, exactAt(theta, h))
+}
+
+func main() {
+	h := hamiltonian()
+	if len(os.Args) > 1 && os.Args[1] == "scan" {
+		scan(h)
+		return
+	}
+	centre := 0.0
+	step := 0.4
+	best := result{0.0, 0.0}
+	for round := 1; round <= 30; round++ {
+		// A new channel each round: the 4 late results never block
+		// and never leak into the next round.
+		out := make(chan result, 8)
+		for k := -4; k < 4; k++ {
+			go evaluate(centre+step*float64(k), h, out)
+		}
+		best = <-out
+		for i := 1; i < 4; i++ {
+			r := <-out
+			if r.energy < best.energy {
+				best = r
+			}
+		}
+		centre = best.theta
+		if round == 10 || round == 20 {
+			step = step / 2.0
+		}
+	}
+	// The exact value uses no draw, so replay stays identical.
+	exact := quantum.ExactExpectation(ansatz(centre), h)
+	// %f is Go's %.6f; Goo's Printf has no explicit precision yet.
+	fmt.Printf("final θ=%f estimate=%f exact=%f\n", centre, best.energy, exact)
+}

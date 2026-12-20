@@ -70,6 +70,9 @@ static const ShimParamKind PARAMS_ERROR[]                = { SHIM_PARAM_ERROR };
 // errors.Is(err, target): both operands are errors.
 static const ShimParamKind PARAMS_ERROR_ERROR[]          = { SHIM_PARAM_ERROR, SHIM_PARAM_ERROR };
 static const ShimParamKind PARAMS_INT64_FLOAT64[]        = { SHIM_PARAM_INT64, SHIM_PARAM_FLOAT64 };
+static const ShimParamKind PARAMS_INT64_INT64[]          = { SHIM_PARAM_INT64, SHIM_PARAM_INT64 };
+// qsim.Gate(h, op, a, b, theta).
+static const ShimParamKind PARAMS_QSIM_GATE[]            = { SHIM_PARAM_INT64, SHIM_PARAM_INT64, SHIM_PARAM_INT64, SHIM_PARAM_INT64, SHIM_PARAM_FLOAT64 };
 // qir (Phase 7 M1): linear Qubit and classical Result handle parameter lists.
 static const ShimParamKind PARAMS_QUBIT[]                = { SHIM_PARAM_QUBIT };
 static const ShimParamKind PARAMS_QUBIT_QUBIT[]          = { SHIM_PARAM_QUBIT, SHIM_PARAM_QUBIT };
@@ -154,6 +157,17 @@ static const ShimSignature SHIM_TABLE[] = {
     { "math", "Max",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
     { "math", "Exp",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Log",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
+    { "math", "Sin",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
+    { "math", "Cos",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
+    // qsim (include/qsim.h). NON-RETAINING, all seven: every parameter and
+    // every result is an int or a float64, so there is no pointer to keep.
+    { "qsim", "New",     SHIM_RET_INT64,   PARAMS_INT64,       NPARAMS(PARAMS_INT64),       0, 1, 0 },
+    { "qsim", "Free",    SHIM_RET_VOID,    PARAMS_INT64,       NPARAMS(PARAMS_INT64),       0, 1, 0 },
+    { "qsim", "Gate",    SHIM_RET_VOID,    PARAMS_QSIM_GATE,   NPARAMS(PARAMS_QSIM_GATE),   0, 1, 0 },
+    { "qsim", "Sample",  SHIM_RET_INT64,   PARAMS_INT64_INT64, NPARAMS(PARAMS_INT64_INT64), 0, 1, 0 },
+    { "qsim", "Outcome", SHIM_RET_INT64,   PARAMS_INT64_INT64, NPARAMS(PARAMS_INT64_INT64), 0, 1, 0 },
+    { "qsim", "Count",   SHIM_RET_INT64,   PARAMS_INT64_INT64, NPARAMS(PARAMS_INT64_INT64), 0, 1, 0 },
+    { "qsim", "Prob",    SHIM_RET_FLOAT64, PARAMS_INT64_INT64, NPARAMS(PARAMS_INT64_INT64), 0, 1, 0 },
     // strings: Contains/ToUpper/ToLower/Split/Join stay in this table as
     // the FALLBACK below source exports (goostd/strings) — see
     // is_stdlib_shim_import's doc comment in goo.c for why `strings` walks
@@ -348,6 +362,7 @@ static Type* shim_ret_type(TypeChecker* checker, ShimRetKind kind) {
         case SHIM_RET_STRING:       return type_checker_get_builtin(checker, TYPE_STRING);
         case SHIM_RET_FLOAT64:      return type_checker_get_builtin(checker, TYPE_FLOAT64);
         case SHIM_RET_INT32:        return type_checker_get_builtin(checker, TYPE_INT32);
+        case SHIM_RET_INT64:        return type_checker_get_builtin(checker, TYPE_INT64);
         case SHIM_RET_BOOL:         return type_checker_get_builtin(checker, TYPE_BOOL);
         case SHIM_RET_STRING_SLICE: return type_slice(type_checker_get_builtin(checker, TYPE_STRING));
         case SHIM_RET_ERROR:        return type_checker_error_type(checker);

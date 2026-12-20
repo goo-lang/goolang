@@ -867,6 +867,9 @@ SRC_PROBE_SOURCES = [
     "//src/errors:probe_sources", "//src/lexer:probe_sources",
     "//src/package:probe_sources", "//src/parser:probe_sources",
     "//src/runtime:probe_sources", "//src/types:probe_sources",
+    # A package of its own, so the glob of //src/runtime does not reach it.
+    # Without this row, each gate that scans src/ ran blind to the simulator.
+    "//src/runtime/sim:sources",
     "//:src_orphan_sources",
 ]
 
@@ -1119,9 +1122,11 @@ goo_script_probe(
     script = "//:scripts/release_package_probe.sh",
     data = [
         "//:probe_scripts",
+        "//src/runtime:goo_runtime_sim_archive",
         "//goostd:files",
         "//tests/stdlib:tables",
     ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
 )
 
 # NOT DECLARED HERE. 7 of the 29 script gates are not one of the targets
@@ -1366,6 +1371,7 @@ goo_script_probe(
         "//tests/concurrency:sim_drivers",
         "//third_party:nng-1.12.0.tar.gz",
         "//tools:families.tsv",
+        "//src/runtime/sim:sources",
         "//tests/sim:sources",
     ],
     needs_compiler = False,
@@ -5184,4 +5190,143 @@ goo_script_probe(
     size = "small",
     args = ["--self-test"],
     data = ["//:docs/lanes-race-runbook.md"],
+)
+
+# The gates of the hybrid quantum replay plan (spec section 7), one target for
+# each mode of scripts/sim_quantum_probe.sh. Each builds its programs ONCE with
+# `goo build --sim` and runs the binary for every seed. The simulator archive
+# comes from GOO_RUNTIME_SIM, the quantum package from //goostd:files.
+_SIM_QUANTUM_DATA = [
+    "//demos/hybrid_replay:demo",
+    "//goostd:files",
+    "//src/runtime:goo_runtime_sim_archive",
+    "//tests/sim_quantum:fixtures",
+]
+
+_SIM_QUANTUM_ENV = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"}
+
+goo_script_probe(
+    name = "sim_quantum_replay_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["replay"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+goo_script_probe(
+    name = "sim_quantum_seed_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["seed"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+# The seed reaches the scheduler's choice of the next runnable thread (ruling
+# R20). Its control keeps every draw of the stream but ignores it in the three
+# scheduler choices (runnable_pick, sim_wake_one, seeded preemption), so the
+# arrival order collapses to one value. The pick alone leaves 59 of 64 orders.
+goo_script_probe(
+    name = "sim_quantum_schedule_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["schedule"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+goo_script_probe(
+    name = "sim_quantum_machine_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["machine"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+goo_script_probe(
+    name = "sim_quantum_kernel_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["kernel"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+goo_script_probe(
+    name = "sim_quantum_panic_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["panic"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+goo_script_probe(
+    name = "sim_quantum_hash_probe",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["hash"],
+    data = _SIM_QUANTUM_DATA,
+    env = _SIM_QUANTUM_ENV,
+)
+
+# The canned checks of every mode. No compiler, no runtime archive, no clock:
+# the live half of the hash check is sim_quantum_hash_probe.
+goo_script_probe(
+    name = "sim_quantum_selftest",
+    size = "small",
+    script = "//:scripts/sim_quantum_probe.sh",
+    args = ["--self-test"],
+)
+
+# The final fix wave of the hybrid quantum replay branch
+# (scripts/sim_regression_probe.sh). Each mode has its own target, and the
+# self-test holds the canned checks of every mode.
+
+# The scratch temporaries of a loop (the send temporary, the array index base,
+# and so on) are allocas in the entry block of their function.
+goo_script_probe(
+    name = "alloca_in_entry_probe",
+    size = "small",
+    script = "//:scripts/sim_regression_probe.sh",
+    args = ["alloca"],
+    data = ["//tests/sim_cli:fixtures"],
+)
+
+# The quantum package's own tests, under `goo test` and `goo test --sim`.
+goo_script_probe(
+    name = "goostd_quantum_test_probe",
+    size = "small",
+    script = "//:scripts/sim_regression_probe.sh",
+    args = ["qtests"],
+    data = [
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# A simulator stack overflow faults on the guard page under the stack.
+goo_script_probe(
+    name = "sim_stack_guard_probe",
+    size = "small",
+    script = "//:scripts/sim_regression_probe.sh",
+    args = ["guard"],
+    data = [
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_regression_selftest",
+    size = "small",
+    script = "//:scripts/sim_regression_probe.sh",
+    args = ["--self-test"],
+    data = ["//tests/sim_cli:fixtures"],
+    needs_compiler = False,
 )

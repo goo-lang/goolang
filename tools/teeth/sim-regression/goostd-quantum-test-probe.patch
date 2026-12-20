@@ -1,0 +1,13 @@
+diff --git a/goostd/quantum/quantum.go b/goostd/quantum/quantum.go
+index 3826c1ce..e998b4b2 100644
+--- a/goostd/quantum/quantum.go
++++ b/goostd/quantum/quantum.go
+@@ -87,7 +87,7 @@ func (c *Circuit) one(op int, q int, theta float64) {
+ }
+ 
+ func (c *Circuit) H(q int)                 { c.one(opH, q, 0.0) }
+-func (c *Circuit) X(q int)                 { c.one(opX, q, 0.0) }
++func (c *Circuit) X(q int)                 { c.one(opZ, q, 0.0) }
+ func (c *Circuit) Y(q int)                 { c.one(opY, q, 0.0) }
+ func (c *Circuit) Z(q int)                 { c.one(opZ, q, 0.0) }
+ func (c *Circuit) S(q int)                 { c.one(opS, q, 0.0) }

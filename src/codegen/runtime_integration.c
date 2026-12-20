@@ -450,9 +450,29 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_math_abs", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_exp", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_log", dbl, unary, 1);
+        add_runtime_function(codegen, "goo_math_sin", dbl, unary, 1);
+        add_runtime_function(codegen, "goo_math_cos", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_pow", dbl, binary, 2);
         add_runtime_function(codegen, "goo_math_min", dbl, binary, 2);
         add_runtime_function(codegen, "goo_math_max", dbl, binary, 2);
+    }
+
+    // The qsim shim (include/qsim.h). Every Goo `int` is an i64 here, and
+    // theta is a double. All scalars, so no argument is retained.
+    {
+        LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
+        LLVMTypeRef dbl = LLVMDoubleTypeInContext(codegen->context);
+        LLVMTypeRef void_t = LLVMVoidTypeInContext(codegen->context);
+        LLVMTypeRef p1[] = { i64 };
+        LLVMTypeRef p2[] = { i64, i64 };
+        LLVMTypeRef p5[] = { i64, i64, i64, i64, dbl };
+        add_runtime_function(codegen, "goo_qsim_new", i64, p1, 1);
+        add_runtime_function(codegen, "goo_qsim_free", void_t, p1, 1);
+        add_runtime_function(codegen, "goo_qsim_gate", void_t, p5, 5);
+        add_runtime_function(codegen, "goo_qsim_sample", i64, p2, 2);
+        add_runtime_function(codegen, "goo_qsim_outcome", i64, p2, 2);
+        add_runtime_function(codegen, "goo_qsim_count", i64, p2, 2);
+        add_runtime_function(codegen, "goo_qsim_prob", dbl, p2, 2);
     }
 
     // GooMapSV* goo_map_new_sv(int32_t key_kind, GooKeyEqFn key_eq) — key_kind

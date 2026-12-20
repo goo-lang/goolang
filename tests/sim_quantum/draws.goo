@@ -1,0 +1,16 @@
+// One goroutine, one sample. No schedule can change the answer, so the count
+// of ones depends on the seed and on nothing else. The seed gate needs more
+// than one count over many seeds: it proves that the seed reaches the draws.
+package main
+
+import (
+	"fmt"
+	"quantum"
+)
+
+func main() {
+	c := quantum.NewCircuit(1)
+	c.H(0)
+	counts := quantum.Run(c, 1000)
+	fmt.Println("ones", counts["1"])
+}

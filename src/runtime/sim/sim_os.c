@@ -1,4 +1,4 @@
-/* tests/sim/sim_os.c — the seam (include/goo_os.h) over the simulator's
+/* src/runtime/sim/sim_os.c — the seam (include/goo_os.h) over the simulator's
  * scheduler (spec sections 5-7). It replaces src/runtime/goo_os_posix.c in
  * the sim archive; the two never link together.
  *
@@ -69,9 +69,9 @@ typedef struct sim_mutex_slot {
  * reaches them in a loop. Should one do so, the count of frees is bounded by
  * SIM_QUARANTINE_MAX, and the next free ends the run with the verdict
  * limit-freed-mutexes: memory use then stays bounded, and the run says why
- * it stopped. The generation still decides when the bytes of a
- * freed mutex are written into the new mutex that takes its slot (the free
- * list is last in, first out). */
+ * it stopped. The SLOT is reused (the free list is last in, first out), so
+ * the generation still matters: a free bumps it, and a stale tag that names
+ * the slot then fails the generation check and reads unknown-mutex. */
 typedef struct sim_mutex_tag {
     uint64_t magic;                  /* SIM_MUTEX_MAGIC while the seam owns the mutex */
     uint32_t slot;
@@ -115,6 +115,34 @@ void sim_os_set_faults(bool spurious_wake, bool thread_create_eagain) {
     g_fault_spurious_wake = spurious_wake;
     g_fault_thread_create_eagain = thread_create_eagain;
     g_faults_set = true;
+}
+
+/* ---- the fixed worker count, the seeded stream and the trace note ---- */
+
+static int g_workers = SIM_WORKERS_DEFAULT;
+
+/* Once per process, before the first seam call, like the faults: the worker
+ * count is part of the experiment the seed names. */
+void sim_os_set_workers(int workers) {
+    GOO_ASSERT(workers >= SIM_WORKERS_MIN && workers <= SIM_WORKERS_MAX);
+    GOO_ASSERT(g_handles[0].func == nullptr);  /* no thread made through the seam yet */
+    g_workers = workers;
+}
+
+/* Never GOMAXPROCS or the CPU count: a seed must mean the same run on every
+ * machine. */
+int goo_os_fixed_worker_count(void) {
+    GOO_ASSERT(g_workers >= SIM_WORKERS_MIN && g_workers <= SIM_WORKERS_MAX);
+    return g_workers;
+}
+
+/* A draw of the scheduler's own stream. It does not yield: it orders nothing. */
+uint64_t goo_os_random_u64(void) {
+    return sim_random_u64();
+}
+
+void goo_os_trace_note(const char* what, uint64_t a, uint64_t b) {
+    sim_trace_note(what, a, b);
 }
 
 /* sim_current() asserts that the caller is a coroutine, not the real thread. */
@@ -222,7 +250,8 @@ static void slot_take(sim_mutex_slot_t* slot, goo_mutex_t* mutex, uint32_t id) {
     g_held_count[id]++;
 }
 
-/* The owner and held checks of unlock and wait. */
+/* The held and owner checks of unlock. goo_cond_wait has its own, with its
+ * own verdict name. */
 static void slot_check_owner(const sim_mutex_slot_t* slot, uint32_t id, const char* not_held) {
     GOO_ASSERT(not_held != nullptr);
     if (slot->held == 0) sim_exit_with(SIM_INVARIANT, not_held);

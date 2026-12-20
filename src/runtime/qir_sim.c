@@ -11,6 +11,9 @@
 #include <string.h>
 
 #include "runtime.h"
+#ifdef GOO_SIM_BUILD
+#include "goo_os.h"
+#endif
 
 #define QIR_SIM_MAX_QUBITS GOO_QIR_SIM_MAX_QUBITS
 #define QIR_SIM_DIM        (1u << QIR_SIM_MAX_QUBITS)
@@ -36,6 +39,7 @@ static void qir_sim_ensure_init(void) {
     memset(&g_qir_sim, 0, sizeof(g_qir_sim));
     g_qir_sim.sv[0].re = 1.0;
     g_qir_sim.sv[0].im = 0.0;
+#ifndef GOO_SIM_BUILD
     const char* seed_env = getenv("GOO_QIR_SEED");
     if (seed_env && *seed_env) {
         g_qir_sim.rng_state = (uint64_t)strtoull(seed_env, NULL, 0);
@@ -43,9 +47,18 @@ static void qir_sim_ensure_init(void) {
     if (g_qir_sim.rng_state == 0) {
         g_qir_sim.rng_state = 0x5149523153454544ULL;
     }
+#endif
     g_qir_sim.initialized = 1;
 }
 
+#ifdef GOO_SIM_BUILD
+// Under the simulator the measurement draws come from the run's one seeded
+// stream (the seam), so GOO_SIM_SEED fixes them with the schedule and a trace
+// replay covers them. GOO_QIR_SEED is not read.
+static double qir_sim_rand_unit(void) {
+    return (double)(goo_os_random_u64() >> 11) * (1.0 / 9007199254740992.0);
+}
+#else
 static double qir_sim_rand_unit(void) {
     uint64_t x = g_qir_sim.rng_state;
     x ^= x >> 12;
@@ -55,6 +68,7 @@ static double qir_sim_rand_unit(void) {
     uint64_t r = x * 2685821657736338717ULL;
     return (double)(r >> 11) * (1.0 / 9007199254740992.0);
 }
+#endif
 
 // An id that Goo source or the compiler check cannot produce used to wrap onto
 // a lower qubit or result through the mask, and the program exited 0 with a

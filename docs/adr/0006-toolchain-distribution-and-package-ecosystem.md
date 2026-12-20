@@ -342,6 +342,10 @@ than an earlier draft of this ADR claimed.
 4. Eight package names resolve through a hardcoded C shim
    (`is_stdlib_shim_import()`, `src/compiler/goo.c:719-732`). A fetched
    package must never be able to shadow one.
+   *Note, 2026-12-12: the list now holds ten names. Since that date it also
+   holds `qsim`, the internal shim of goostd/quantum, and the function is at
+   `src/compiler/goo.c:1005-1026`. The line ranges above are those of the
+   first draft.*
 
 ## Why not the alternatives
 

@@ -5,7 +5,7 @@
 // thread functions, and the three clock/sleep functions). The condvar
 // functions and goo_os_tls() are new: they replace every direct
 // pthread_cond_* call in channels.c and sync.c. See include/goo_os.h for
-// the seam this file implements, and tests/sim/sim_os.c for the simulator's
+// the seam this file implements, and src/runtime/sim/sim_os.c for the simulator's
 // implementation of the same header.
 // clock_gettime and nanosleep need POSIX visibility. No explicit
 // _POSIX_C_SOURCE define here: the Makefile's global -D_GNU_SOURCE already
@@ -15,6 +15,10 @@
 #include "runtime.h"
 #include "goo_os.h"
 #include "platform.h"
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -290,4 +294,75 @@ void goo_platform_sleep_ns(uint64_t ns) {
 static _Thread_local goo_worker_tls_t t_worker;
 goo_worker_tls_t* goo_os_tls(void) {
     return &t_worker;
+}
+
+// ---------------------------------------------------------------------------
+// Seeded random stream, trace note and worker count (hybrid-replay task 2).
+// ---------------------------------------------------------------------------
+// SplitMix64 over an atomic counter: each caller adds the golden gamma to the
+// counter and mixes its own copy, so concurrent callers need no lock and no
+// two calls get the same state.
+#define GOO_OS_GOLDEN_GAMMA 0x9e3779b97f4a7c15ULL
+enum { GOO_SEED_UNSET = 0, GOO_SEED_BUSY = 1, GOO_SEED_READY = 2 };
+
+static _Atomic uint64_t g_random_counter;
+static _Atomic int      g_random_state;
+
+// GOO_SEED is decimal uint64. A malformed value ends the process: a typo
+// must not quietly run a different experiment under seed 1.
+static uint64_t goo_os_read_seed(void) {
+    const char* text = getenv("GOO_SEED");
+    if (text == NULL) {
+        return 1;
+    }
+    char* end = NULL;
+    errno = 0;
+    unsigned long long value = strtoull(text, &end, 10);
+    if (text[0] < '0' || text[0] > '9' || end == text || *end != '\0' || errno != 0) {
+        fprintf(stderr, "goo: GOO_SEED must be a decimal uint64, got \"%s\"\n", text);
+        exit(64);
+    }
+    return (uint64_t)value;
+}
+
+// The first caller seeds the counter. A concurrent caller spins until the
+// seed is in place, so no caller draws from an unseeded counter.
+static void goo_os_ensure_seeded(void) {
+    int expected = GOO_SEED_UNSET;
+    // Plain atomic_load and atomic_store (sequentially consistent). The
+    // weaker orders gain nothing on a path that runs its slow half once, and
+    // the cppcheck of CI (2.13) does not know the memory_order names in a
+    // controlling expression.
+    if (atomic_load(&g_random_state) == GOO_SEED_READY) {
+        return;
+    }
+    if (atomic_compare_exchange_strong(&g_random_state, &expected, GOO_SEED_BUSY)) {
+        atomic_store(&g_random_counter, goo_os_read_seed());
+        atomic_store(&g_random_state, GOO_SEED_READY);
+        return;
+    }
+    while (atomic_load(&g_random_state) != GOO_SEED_READY) {
+    }
+    GOO_ASSERT(atomic_load(&g_random_state) == GOO_SEED_READY);
+}
+
+uint64_t goo_os_random_u64(void) {
+    goo_os_ensure_seeded();
+    GOO_ASSERT(atomic_load_explicit(&g_random_state, memory_order_acquire) == GOO_SEED_READY);
+    uint64_t z = atomic_fetch_add(&g_random_counter, GOO_OS_GOLDEN_GAMMA) + GOO_OS_GOLDEN_GAMMA;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
+
+// Production keeps no trace, so a note has nowhere to go.
+void goo_os_trace_note(const char* what, uint64_t a, uint64_t b) {
+    (void)what;
+    (void)a;
+    (void)b;
+}
+
+// 0 = not fixed: concurrency.c falls back to goo_default_thread_count().
+int goo_os_fixed_worker_count(void) {
+    return 0;
 }

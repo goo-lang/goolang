@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/sim/sim_entry_test.sh — judges the simulator's process entry
-# (tests/sim/sim_main.c) through tests/sim/sim_entry_test.c, a program
+# (src/runtime/sim/sim_main.c) through tests/sim/sim_entry_test.c, a program
 # built like every program under test.
 #
 # Three facts, each read from an artefact the run leaves behind:
@@ -14,7 +14,7 @@
 #      the seed picks how.
 #   3. The program's stdio output survives a non-pass verdict, which ends the
 #      process with _exit.
-#   4. Each invariant check of tests/sim/sim_os.c fires on its own violation
+#   4. Each invariant check of src/runtime/sim/sim_os.c fires on its own violation
 #      (spec section 7). Read from the exit status AND the trace header's
 #      verdict and detail, so the check that fired is the one the case broke.
 #      Seeds 1..4 each, because a case with two threads must fire on every
@@ -113,6 +113,18 @@ expect_verdict copied-mutex           11 "verdict=invariant detail=unknown-mutex
 expect_verdict stale-generation       11 "verdict=invariant detail=unknown-mutex"
 expect_verdict limit-mutexes          15 "verdict=limit-mutexes detail=mutexes"
 expect_verdict limit-freed-mutexes    15 "verdict=limit-freed-mutexes detail=freed-mutexes"
+
+# Fact 5. GOO_SIM_WORKERS: 1..16 is the worker count the header names, and
+# anything else is a usage error (exit 64) before the run starts.
+for bad in 0 17 abc ""; do
+    GOO_SIM_WORKERS="$bad" run_case coroutine0 1
+    [ "$RC" -eq 64 ] || fail "GOO_SIM_WORKERS='$bad' exit=$RC (want 64)"
+done
+GOO_SIM_WORKERS=3 run_case coroutine0 1
+[ "$RC" -eq 0 ] || fail "GOO_SIM_WORKERS=3 exit=$RC (want 0)"
+head -1 "$WORK/trace/1.trace" | grep -q ' workers=3 hash=[0-9a-f]\{16\} ' || fail "GOO_SIM_WORKERS=3: header does not name workers=3 and a 16 digit hash: $(head -1 "$WORK/trace/1.trace")"
+run_case coroutine0 1
+head -1 "$WORK/trace/1.trace" | grep -q ' workers=8 hash=' || fail "default header does not name workers=8: $(head -1 "$WORK/trace/1.trace")"
 
 if [ "$FAILS" -ne 0 ]; then
     echo "sim-entry-test: FAIL ($FAILS checks, $BIN, work dir $WORK)"

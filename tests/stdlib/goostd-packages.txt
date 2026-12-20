@@ -23,3 +23,6 @@ structs          goostd/structs          go
 lanes            goostd/lanes            goo-only
 far              -                       goo-only
 qir              -                       goo-only
+# qsim: an internal C shim for the state-vector simulator behind goostd/quantum. Go has no such package.
+qsim             -                       goo-only
+quantum          goostd/quantum          goo-only

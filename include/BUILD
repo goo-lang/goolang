@@ -91,6 +91,13 @@ cc_library(
 # the old glob(["**/*.h"]) never picked it up either -- declaring it here was a
 # missing input, which is how the strict migration found it.
 cc_library(
+    name = "qsim_h",
+    hdrs = ["qsim.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "runtime_h",
     hdrs = [
         "far_transport.h",
@@ -104,7 +111,7 @@ cc_library(
 )
 
 # The OS seam (deterministic-simulation task 1). Two implementations, never
-# linked together: src/runtime/goo_os_posix.c and tests/sim/sim_os.c.
+# linked together: src/runtime/goo_os_posix.c and src/runtime/sim/sim_os.c.
 cc_library(
     name = "goo_os_h",
     hdrs = ["goo_os.h"],
@@ -198,6 +205,13 @@ cc_library(
         ":ast_h",
         ":types_h",
     ],
+)
+
+cc_library(
+    name = "sim_driver_h",
+    hdrs = ["sim_driver.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
 )
 
 cc_library(

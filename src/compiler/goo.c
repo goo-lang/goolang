@@ -34,6 +34,7 @@ static const Position kNoPos = {0};
 #include "runtime.h"
 #include "import_resolver.h"
 #include "test_discovery.h"
+#include "sim_driver.h"
 #include "qir_ownership.h"
 
 // Compiler version. Every build passes -DGOO_VERSION="x.y.z", and the value
@@ -58,10 +59,8 @@ typedef enum {
 
 // Compiler options
 typedef struct CompilerOptions {
-    // Which subcommand is running. compile_file branches on this for the
-    // test-only paths (test-file inclusion, the no-tests exit, _testmain
-    // synthesis); it used to be a parse_arguments parameter only.
-    GooMode mode;
+    // Fields run from the widest to the narrowest, so the struct has no
+    // padding worth the name (clang-tidy's Padding check).
     // The argument as written: a source file, or a DIRECTORY (`goo build .`,
     // `goo build ./cmd/tool`). Borrowed from argv.
     char* input_file;
@@ -72,8 +71,26 @@ typedef struct CompilerOptions {
     // would drift. Owned when input_is_dir, else it points at &input_file.
     char** input_files;
     size_t input_file_count;
-    bool  input_is_dir;
     char* output_file;
+    char** link_libs;
+    char* linker;         // --linker: overrides codegen's platform default
+    char** link_flags;    // --link-flag: extra flags for that linker
+    char* target_cpu;     // --target-cpu: CPU for the backend; NULL is generic
+    uint64_t sim_seed;        // --seed (default 1)
+    uint64_t sim_seeds;       // --seeds, `goo test` only (default 1)
+    uint64_t sim_first_seed;  // --first-seed, `goo test` only (default 1)
+    char* sim_trace_dir;      // --trace-dir; NULL is ./goo-sim-traces
+    char** run_args;      // P5.3: program args after `--` (borrowed from main's argv)
+    // Which subcommand is running. compile_file branches on this for the
+    // test-only paths (test-file inclusion, the no-tests exit, _testmain
+    // synthesis); it used to be a parse_arguments parameter only.
+    GooMode mode;
+    int opt_level;
+    int link_lib_count;
+    int link_flag_count;
+    int sim_workers;          // --sim-workers (default 8)
+    int run_arg_count;
+    bool input_is_dir;
     bool emit_llvm_ir;
     bool emit_qir;
     bool emit_qasm3;
@@ -85,7 +102,6 @@ typedef struct CompilerOptions {
     bool emit_ast_json;   // program dump, parse stage
     bool emit_program;    // program dump, typed stage (+ release plan)
     bool optimize;
-    int opt_level;
     bool debug_info;
     bool verbose;
     bool run_after_compile;
@@ -94,14 +110,13 @@ typedef struct CompilerOptions {
     // generated source is never written to disk, so without this a failure
     // inside it is a diagnostic pointing at a file nobody can open.
     bool emit_testmain;
-    char** link_libs;
-    int link_lib_count;
-    char* linker;         // --linker: overrides codegen's platform default
-    char** link_flags;    // --link-flag: extra flags for that linker
-    int link_flag_count;
-    char* target_cpu;     // --target-cpu: CPU for the backend; NULL is generic
-    char** run_args;      // P5.3: program args after `--` (borrowed from main's argv)
-    int run_arg_count;
+    // --sim: link the deterministic simulator and run under one seed. The
+    // *_set flags tell a flag the user wrote from its default.
+    bool sim;
+    bool sim_seed_set;
+    bool sim_seeds_set;
+    bool sim_first_seed_set;
+    bool sim_workers_set;
     bool delete_output_after_run;  // P5.3: `goo run` temp binary cleanup
 } CompilerOptions;
 
@@ -114,6 +129,8 @@ static char* read_file(const char* filename);
 static char* get_output_filename(const char* input_file, const char* output_file,
                                  const char* ext);
 static int run_program(const char* path, char** args, int arg_count, bool verbose);
+static int run_sim_program(const CompilerOptions* options);
+static int run_sim_tests(const CompilerOptions* options);
 
 int main(int argc, char* argv[]) {
     // P5.3: subcommand dispatch BEFORE getopt — GNU getopt permutes argv, so
@@ -159,8 +176,12 @@ int main(int argc, char* argv[]) {
     // is attempted).
     int exit_code = success ? 0 : 1;
     if (success && options->run_after_compile && !options->emit_llvm_ir) {
-        exit_code = run_program(options->output_file, options->run_args,
-                                options->run_arg_count, options->verbose);
+        exit_code = (options->sim && (options->mode == GOO_MODE_TEST))
+            ? run_sim_tests(options)
+            : options->sim
+            ? run_sim_program(options)
+            : run_program(options->output_file, options->run_args,
+                          options->run_arg_count, options->verbose);
     }
 
     // A refused or failed --emit-qasm3 run must not leave the -o file of an
@@ -186,6 +207,7 @@ int main(int argc, char* argv[]) {
     }
     free(options->linker);
     free(options->target_cpu);
+    free(options->sim_trace_dir);
     if (options->link_flags) {
         for (int i = 0; i < options->link_flag_count; i++) {
             free(options->link_flags[i]);
@@ -222,6 +244,12 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  --link-flag <flag>       Extra flag for that linker (repeatable)\n", out);
     fputs("  --target-cpu <cpu>       CPU to generate code for: an LLVM name such as haswell,\n"
           "                           or native for this machine (default: generic x86-64)\n", out);
+    fputs("  --sim                    Link the deterministic simulator: one seed controls the run\n", out);
+    fputs("  --seed <n>               With --sim: the seed (default 1)\n", out);
+    fputs("  --seeds <n>              With --sim, goo test: run n seeds (1..1000000, default 1)\n", out);
+    fputs("  --first-seed <n>         With --sim, goo test: the first of those seeds (default 1)\n", out);
+    fputs("  --trace-dir <dir>        With --sim: where traces go (default ./goo-sim-traces)\n", out);
+    fputs("  --sim-workers <n>        With --sim: simulated workers, 1..16 (default 8)\n", out);
     fputs("  --emit-llvm              Emit LLVM IR instead of executable\n", out);
     fputs("  --emit-qir               Emit QIR 1.0 Adaptive Profile LLVM IR\n", out);
     fputs("  --emit-qasm3             Emit OpenQASM 3.0 circuit\n", out);
@@ -284,6 +312,72 @@ static char* make_temp_output_path(void) {
     return path;
 }
 
+// --sim limits. They repeat the ones in src/runtime/sim/sim_main.c, which
+// refuses a value outside them at run time; goo refuses it first, naming the
+// flag.
+#define SIM_DEFAULT_WORKERS 8
+#define SIM_MAX_WORKERS 16U
+#define SIM_MAX_SEEDS 1000000U
+#define SIM_TRACE_DIR_MAX 256U
+#define SIM_DEFAULT_TRACE_DIR "./goo-sim-traces"
+
+// Parse an unsigned decimal flag value in [lo, hi]. Anything else, an empty
+// string, a sign, trailing text or overflow, is one error that names the flag.
+static bool parse_sim_number(const char* flag, const char* text, uint64_t lo, uint64_t hi,
+                             uint64_t* out) {
+    char* end = NULL;
+    errno = 0;
+    // strtoull accepts a leading '-' and wraps it, so refuse a non-digit first.
+    bool digits = (text[0] >= '0') && (text[0] <= '9');
+    uint64_t value = digits ? (uint64_t)strtoull(text, &end, 10) : 0U;
+    if (!digits || (errno != 0) || (*end != '\0') || (value < lo) || (value > hi)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s needs a number from %llu to %llu, got '%s'",
+                  flag, (unsigned long long)lo, (unsigned long long)hi, text);
+        return false;
+    }
+    *out = value;
+    return true;
+}
+
+// Free an options block that parse_arguments gives up on.
+static void goo_options_abort(CompilerOptions* options) {
+    free(options->sim_trace_dir);
+    free(options);
+}
+
+// A --sim flag without --sim, or a `goo test` flag on another command, is
+// refused: the flag would otherwise do nothing and look as if it worked.
+static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
+    const char* orphan = options->sim_seed_set ? "--seed"
+                       : options->sim_seeds_set ? "--seeds"
+                       : options->sim_first_seed_set ? "--first-seed"
+                       : options->sim_trace_dir ? "--trace-dir"
+                       : options->sim_workers_set ? "--sim-workers" : NULL;
+    if (!options->sim && (orphan != NULL)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s needs --sim", orphan);
+        return false;
+    }
+    const char* test_only = options->sim_seeds_set ? "--seeds"
+                          : options->sim_first_seed_set ? "--first-seed" : NULL;
+    if ((test_only != NULL) && (mode != GOO_MODE_TEST)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s is for 'goo test' only", test_only);
+        return false;
+    }
+    // `goo build --sim` runs nothing. The binary reads GOO_SIM_SEED,
+    // GOO_SIM_TRACE_DIR and GOO_SIM_WORKERS when it runs, so these flags do
+    // nothing here.
+    const char* run_only = options->sim_seed_set ? "--seed"
+                         : options->sim_trace_dir ? "--trace-dir"
+                         : options->sim_workers_set ? "--sim-workers" : NULL;
+    if ((run_only != NULL) && (mode == GOO_MODE_BUILD)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                  "%s is for 'goo run' and 'goo test' only (a --sim binary reads its seed from the environment)",
+                  run_only);
+        return false;
+    }
+    return true;
+}
+
 static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
     CompilerOptions* options = xcalloc(1, sizeof(CompilerOptions));
     if (!options) {
@@ -293,6 +387,10 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
     
     // Default values
     options->opt_level = 0;
+    options->sim_seed = 1;
+    options->sim_seeds = 1;
+    options->sim_first_seed = 1;
+    options->sim_workers = SIM_DEFAULT_WORKERS;
     
     static struct option long_options[] = {
         {"output", required_argument, 0, 'o'},
@@ -304,6 +402,12 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         {"linker", required_argument, 0, 0},
         {"link-flag", required_argument, 0, 0},
         {"target-cpu", required_argument, 0, 0},
+        {"sim", no_argument, 0, 0},
+        {"seed", required_argument, 0, 0},
+        {"seeds", required_argument, 0, 0},
+        {"first-seed", required_argument, 0, 0},
+        {"trace-dir", required_argument, 0, 0},
+        {"sim-workers", required_argument, 0, 0},
         {"emit-llvm", no_argument, 0, 0},
         {"emit-qir", no_argument, 0, 0},
         {"emit-qasm3", no_argument, 0, 0},
@@ -394,6 +498,46 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
                     }
                     free(options->target_cpu);   // a repeated --target-cpu: last wins
                     options->target_cpu = xstrdup(arg);
+                } else if (strcmp(long_name, "sim") == 0) {
+                    options->sim = true;
+                } else if (strcmp(long_name, "seed") == 0) {
+                    if (!parse_sim_number("--seed", arg, 0, UINT64_MAX, &options->sim_seed)) {
+                        goo_options_abort(options);
+                        return NULL;
+                    }
+                    options->sim_seed_set = true;
+                } else if (strcmp(long_name, "seeds") == 0) {
+                    if (!parse_sim_number("--seeds", arg, 1, SIM_MAX_SEEDS, &options->sim_seeds)) {
+                        goo_options_abort(options);
+                        return NULL;
+                    }
+                    options->sim_seeds_set = true;
+                } else if (strcmp(long_name, "first-seed") == 0) {
+                    if (!parse_sim_number("--first-seed", arg, 0, UINT64_MAX, &options->sim_first_seed)) {
+                        goo_options_abort(options);
+                        return NULL;
+                    }
+                    options->sim_first_seed_set = true;
+                } else if (strcmp(long_name, "sim-workers") == 0) {
+                    uint64_t workers = 0;
+                    if (!parse_sim_number("--sim-workers", arg, 1, SIM_MAX_WORKERS, &workers)) {
+                        goo_options_abort(options);
+                        return NULL;
+                    }
+                    options->sim_workers = (int)workers;
+                    options->sim_workers_set = true;
+                } else if (strcmp(long_name, "trace-dir") == 0) {
+                    // sim_main.c refuses a directory of 256 bytes or more, and
+                    // the trace file name adds to it. Refuse here, where the
+                    // message can name the flag.
+                    if (arg[0] == '\0' || strlen(arg) >= SIM_TRACE_DIR_MAX) {
+                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                                  "--trace-dir needs a value shorter than %u bytes", SIM_TRACE_DIR_MAX);
+                        goo_options_abort(options);
+                        return NULL;
+                    }
+                    free(options->sim_trace_dir);   // a repeated --trace-dir: last wins
+                    options->sim_trace_dir = xstrdup(arg);
                 } else if (strcmp(long_name, "version") == 0) {
                     print_version();
                     free(options);
@@ -489,6 +633,11 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
             options->input_file_count = 1;
             options->input_is_dir = false;
         }
+    }
+
+    if (!check_sim_flags(options, mode)) {
+        goo_options_abort(options);
+        return NULL;
     }
 
     // P5.3: mode-specific argument handling.
@@ -769,6 +918,9 @@ typedef struct {
     // by PkgGraph — points into a buffer that outlives the walk (a stack
     // buffer in compile_file); NULL when no source-dir context applies.
     const char* source_dir;
+
+    // --sim: refuse `far` in every package this walk loads.
+    bool sim;
 } PkgGraph;
 
 static PkgEntry* pkg_graph_find(PkgGraph* g, const char* import_path) {
@@ -878,7 +1030,7 @@ static bool is_stdlib_shim_import(const char* path) {
     // P4.6: "time" joins sync as a method-aware bespoke shim (Duration/Time
     // synthesized below, no GOOROOT source dir) — same reasoning as sync's
     // own entry.
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir"};
+    static const char* const shim[] = {"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }
@@ -932,12 +1084,30 @@ static bool seed_imported_stdlib_markers(TypeChecker* checker, ASTNode* imports)
     return true;
 }
 
+// The simulator has no far transport: its archive leaves it out, so a program
+// that imports `far` would fail at the linker with unresolved symbols. The
+// entry package and every dependency package call this one check. It reports
+// one line and returns true when `imports` names `far`.
+static bool sim_refuses_far(ASTNode* imports) {
+    for (ASTNode* imp = imports; imp; imp = imp->next) {
+        if (imp->type != AST_IMPORT_SPEC) { continue; }
+        const char* path = ((ImportSpecNode*)imp)->path;
+        if ((path != NULL) && (strcmp(normalize_import_path(path), "far") == 0)) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                      "--sim: package far is not available under the simulator");
+            return true;
+        }
+    }
+    return false;
+}
+
 // Walk every import spec in a ProgramNode's import list.
 // `top_level` marks the entry program's own import list. Only there does an
 // alias bind a name, matching seed_imported_stdlib_markers, which has honoured
 // `spec->alias` for shim packages since it was written. A transitive import's
 // alias belongs to the file that wrote it, never to the whole program.
 static int walk_program_imports(PkgGraph* g, ASTNode* imports, bool top_level) {
+    if (g->sim && sim_refuses_far(imports)) { return -1; }
     for (ASTNode* imp = imports; imp; imp = imp->next) {
         if (imp->type != AST_IMPORT_SPEC) continue;
         ImportSpecNode* spec = (ImportSpecNode*)imp;
@@ -1338,6 +1508,17 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         }
     }
 
+    // Refuse `far` in the entry package before type checking. Dependency
+    // packages get the same check in walk_program_imports.
+    if (options->sim) {
+        for (size_t fi = 0; fi < nfiles; fi++) {
+            if (sim_refuses_far(((ProgramNode*)asts[fi])->imports)) {
+                ENTRY_CLEANUP();
+                return false;
+            }
+        }
+    }
+
     // The entry package's first file stands in wherever a single AST is still
     // the right thing to pass (the import-graph dump below).
     ASTNode* ast = asts[0];
@@ -1595,6 +1776,7 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     // codegen_emit_executable) rather than being threaded through call sites.
     codegen->opt_level = options->opt_level;
     codegen->emit_qir = options->emit_qir ? 1 : 0;
+    codegen->sim_link = options->sim ? 1 : 0;
     codegen->qir_sim_linked = (options->emit_llvm_ir || options->emit_qasm3 ||
                                options->emit_mlir || options->emit_sv) ? 0 : 1;
 
@@ -1625,6 +1807,7 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         PkgGraph pkg_graph;
         memset(&pkg_graph, 0, sizeof(pkg_graph));
         pkg_graph.source_dir = source_dir;
+        pkg_graph.sim = options->sim;
         bool pkgs_ok = true;
         for (size_t fi = 0; pkgs_ok && fi < nfiles; fi++) {
             pkgs_ok = (walk_program_imports(&pkg_graph,
@@ -1882,23 +2065,115 @@ static int run_program(const char* path, char** args, int arg_count, bool verbos
     free(child_argv);
 
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0) {
+    if (sim_wait_child(pid, &status) < 0) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "waitpid failed for %s: %s", path, strerror(errno));
         return 127;
     }
 
-    int exit_code;
-    if (WIFEXITED(status)) {
-        exit_code = WEXITSTATUS(status);
-    } else if (WIFSIGNALED(status)) {
-        exit_code = 128 + WTERMSIG(status);
-    } else {
-        exit_code = 127;
-    }
+    const int exit_code = sim_status_code(status);
 
     if (verbose) {
         printf("================\n");
         printf("Exit code: %d\n", exit_code);
     }
     return exit_code;
+}
+
+// The replay line of a failed `goo run --sim`. Pasted into a shell it runs the
+// same program: it keeps the trace directory the user set and the program
+// arguments, and sim_shell_quote protects a path or an argument that a shell
+// would split. The default trace directory is left out, as the default is what
+// a replay uses.
+static void print_sim_replay_line(const CompilerOptions* options, const char* verdict) {
+    fprintf(stderr, "goo: sim: seed %llu ended %s; replay: goo run --sim --seed=%llu --sim-workers=%d",
+            (unsigned long long)options->sim_seed, verdict,
+            (unsigned long long)options->sim_seed, options->sim_workers);
+    if (options->sim_trace_dir != NULL) {
+        fputs(" --trace-dir=", stderr);
+        sim_shell_quote(stderr, options->sim_trace_dir);
+    }
+    fputc(' ', stderr);
+    sim_shell_quote(stderr, options->input_file);
+    if (options->run_arg_count > 0) {
+        fputs(" --", stderr);
+        for (int i = 0; i < options->run_arg_count; i++) {
+            fputc(' ', stderr);
+            sim_shell_quote(stderr, options->run_args[i]);
+        }
+    }
+    fputc('\n', stderr);
+}
+
+// `goo run --sim`: run the linked binary once with the seed in the CHILD's
+// environment only. goo's exit code is the program's, which is the simulator's
+// verdict code (0 is a pass). A non-pass adds one stderr line, after the
+// program's output, that holds the command which replays the run.
+static int run_sim_program(const CompilerOptions* options) {
+    const char* trace_dir = options->sim_trace_dir ? options->sim_trace_dir : SIM_DEFAULT_TRACE_DIR;
+    const char* mkdir_err = NULL;
+    if (!sim_ensure_dir(trace_dir, &mkdir_err)) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--trace-dir: cannot create '%s': %s",
+                  trace_dir, mkdir_err);
+        return 1;
+    }
+
+    // argv[0] is the name `goo build` gives the binary, not the random name of
+    // the temporary file, so that a seed means the same run on every machine.
+    char* name = sim_argv0(options->input_file, options->input_is_dir);
+    char** child_argv = calloc((size_t)options->run_arg_count + 2U, sizeof(char*));
+    if (child_argv == NULL) {
+        free(name);
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "Out of memory");
+        return 127;
+    }
+    child_argv[0] = name;
+    for (int i = 0; i < options->run_arg_count; i++) {
+        child_argv[i + 1] = options->run_args[i];
+    }
+
+    // The compiler's own buffered output goes first, as in run_program.
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid < 0) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot fork to run %s: %s",
+                  options->output_file, strerror(errno));
+        free(child_argv);
+        free(name);
+        return 127;
+    }
+    if (pid == 0) {
+        sim_child_env(options->sim_seed, trace_dir, options->sim_workers);
+        execv(options->output_file, child_argv);
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot execute %s: %s",
+                  options->output_file, strerror(errno));
+        _exit(127);
+    }
+    free(child_argv);
+    free(name);
+
+    int status = 0;
+    if (sim_wait_child(pid, &status) < 0) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "waitpid failed for %s: %s",
+                  options->output_file, strerror(errno));
+        return 127;
+    }
+    const int code = sim_status_code(status);
+    if (code != 0) {
+        char name_buf[32];
+        print_sim_replay_line(options, sim_verdict_name(code, name_buf, sizeof(name_buf)));
+    }
+    return code;
+}
+
+// `goo test --sim`: run the linked test binary once for every seed.
+static int run_sim_tests(const CompilerOptions* options) {
+    const SimDriverOptions driver = {
+        .seeds = options->sim_seeds,
+        .first_seed = options->sim_first_seed,
+        .trace_dir = options->sim_trace_dir ? options->sim_trace_dir : SIM_DEFAULT_TRACE_DIR,
+        .workers = options->sim_workers,
+        .replay_hint_dir = options->input_file,
+    };
+    return sim_driver_run_seeds(options->output_file, &driver);
 }

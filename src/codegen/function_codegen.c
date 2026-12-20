@@ -2786,7 +2786,7 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
                 ? codegen_type_to_llvm(codegen, elem_goo)
                 : LLVMInt32TypeInContext(codegen->context);  // fallback, mirrors codegen_generate_channel_recv
 
-            LLVMValueRef result_alloca = LLVMBuildAlloca(codegen->builder, element_type, "recv_result");
+            LLVMValueRef result_alloca = codegen_create_entry_alloca(codegen, element_type, "recv_result");
             LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
             LLVMValueRef result_ptr = LLVMBuildBitCast(codegen->builder, result_alloca, void_ptr_type, "result_as_void_ptr");
 

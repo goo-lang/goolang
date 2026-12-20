@@ -1,0 +1,29 @@
+diff --git a/src/runtime/qsim.c b/src/runtime/qsim.c
+index 2679eae2..54edca40 100644
+--- a/src/runtime/qsim.c
++++ b/src/runtime/qsim.c
+@@ -20,6 +20,7 @@
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <time.h>
+ 
+ #include "goo_os.h"
+ #include "runtime.h"
+@@ -272,7 +273,15 @@ static void qsim_sample_into(const qsim_state_t* st, int64_t shots, qsim_hist_t*
+     GOO_ASSERT(fabs(run - 1.0) < 1e-9);
+ 
+     for (int64_t s = 0; s < shots; s++) {
+-        double u = (double)(goo_os_random_u64() >> 11) * 0x1.0p-53;
++        uint64_t raw = goo_os_random_u64();
++        if (s == 0) {
++            // CONTROL: a source outside the seam. The wall clock of the host is
++            // not the seed, so two runs of one seed now differ.
++            struct timespec ts;
++            clock_gettime(CLOCK_MONOTONIC, &ts);
++            raw ^= (uint64_t)ts.tv_nsec * 0x9E3779B97F4A7C15ULL;
++        }
++        double u = (double)(raw >> 11) * 0x1.0p-53;
+         g_draws++;
+         // The first index whose cumulative probability exceeds u. The last
+         // index takes any u that rounding leaves above the total.

@@ -1,0 +1,29 @@
+package main
+
+import "fmt"
+
+// A goroutine does 100,000 buffered send/receive pairs. The send temporary and
+// the receive result are scratch stack slots. If the code generator puts them
+// in the loop body, each iteration takes new stack and the 1 MiB goroutine
+// stack overflows ("fatal error: stack overflow"). They must live in the entry
+// block. The element is 32 bytes so that one slot per iteration is enough to
+// overflow.
+
+type Cell struct{ a, b, c, d int }
+
+func work(done chan int) {
+	c := make(chan Cell, 1)
+	sum := 0
+	for i := 0; i < 100000; i++ {
+		c <- Cell{i, 1, 2, 3}
+		v := <-c
+		sum += v.a - i
+	}
+	done <- sum
+}
+
+func main() {
+	done := make(chan int)
+	go work(done)
+	fmt.Println("sum", <-done)
+}

@@ -157,6 +157,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->target_triple = NULL;
     codegen->target_cpu = NULL;
     codegen->target_features = NULL;
+    codegen->sim_link = 0;
 
     // P3.10: driver overwrites this from -O right after codegen_new.
     codegen->opt_level = 0;
@@ -1924,9 +1925,24 @@ void codegen_set_insert_point(CodeGenerator* codegen, LLVMBasicBlockRef block) {
 #endif
 
 // Output generation stubs (to be implemented)
+#if LLVM_AVAILABLE
+// Under --sim the archive's sim_main.o defines the C `main`, and runs the
+// program's own main as coroutine 0 under the name goo_sim_program_main. The
+// rename happens on the module, so --emit-llvm shows what the object holds.
+// A second call finds no `main` and does nothing.
+static void codegen_apply_sim_rename(CodeGenerator* codegen) {
+    if (!codegen->sim_link) { return; }
+    LLVMValueRef main_fn = LLVMGetNamedFunction(codegen->module, "main");
+    if (main_fn) {
+        LLVMSetValueName2(main_fn, "goo_sim_program_main", strlen("goo_sim_program_main"));
+    }
+}
+#endif
+
 int codegen_emit_llvm_ir(CodeGenerator* codegen __attribute__((unused)), const char* filename __attribute__((unused))) {
 #if LLVM_AVAILABLE
     if (!codegen || !filename) return 0;
+    codegen_apply_sim_rename(codegen);
     
     char* error_message = NULL;
     if (LLVMPrintModuleToFile(codegen->module, filename, &error_message)) {
@@ -2024,14 +2040,14 @@ static bool archive_path_in(char* buf, size_t size, const char* dir, const char*
     return true;
 }
 
-// Resolve the runtime archive path independent of cwd so the compiler works
-// when invoked from any directory. Order: $GOO_RUNTIME -> <exe-dir>/../lib ->
-// $GOOROOT/lib ->
-// cwd-relative fallback. Returns a pointer into a static buffer (single-threaded
-// codegen; not reentrant — acceptable here).
-static const char* goo_runtime_archive_path(void) {
+// Resolve an archive path independent of cwd so the compiler works when
+// invoked from any directory. Order: $<env_name> -> <exe-dir>/../lib/<file> ->
+// $GOOROOT/lib/<file> -> cwd-relative fallback. Returns a pointer into a static
+// buffer (single-threaded codegen; not reentrant — acceptable here).
+static const char* goo_archive_path(const char* env_name, const char* file_name) {
     static char buf[4096];
-    const char* env = getenv("GOO_RUNTIME");
+    char rel[256];
+    const char* env = getenv(env_name);
     if (env && env[0] != '\0') { snprintf(buf, sizeof(buf), "%s", env); return buf; }
 #ifdef __linux__
     // A path that does not fit is reported and falls back to the cwd-relative
@@ -2040,13 +2056,15 @@ static const char* goo_runtime_archive_path(void) {
     ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
     if (n >= (ssize_t)sizeof(exe) - 1) {
         diag_emit(DIAG_WARNING, (Position){0}, NULL, NULL,
-                  "the executable path is too long to locate lib/libgoo_runtime.a; trying the working directory (set GOO_RUNTIME to override)");
+                  "the executable path is too long to locate lib/%s; trying the working directory (set %s to override)",
+                  file_name, env_name);
     } else if (n > 0) {
         exe[n] = '\0';
         char* slash = strrchr(exe, '/');        // dir-of-exe
+        snprintf(rel, sizeof(rel), "/../lib/%s", file_name);
         if (slash) {
             *slash = '\0';
-            if (archive_path_in(buf, sizeof(buf), exe, "/../lib/libgoo_runtime.a")) {
+            if (archive_path_in(buf, sizeof(buf), exe, rel)) {
                 struct stat st;
                 if (stat(buf, &st) == 0) return buf; // exists relative to the binary
             }
@@ -2058,15 +2076,26 @@ static const char* goo_runtime_archive_path(void) {
     // checkout. It serves a compiler that was copied away from its lib/.
     const char* root = getenv("GOOROOT");
     if (root && root[0] != '\0') {
-        if (archive_path_in(buf, sizeof(buf), root, "/lib/libgoo_runtime.a")) {
+        snprintf(rel, sizeof(rel), "/lib/%s", file_name);
+        if (archive_path_in(buf, sizeof(buf), root, rel)) {
             struct stat st;
             if (stat(buf, &st) == 0) {
                 return buf;
             }
         }
     }
-    snprintf(buf, sizeof(buf), "lib/libgoo_runtime.a");  // fallback (repo-root cwd)
+    snprintf(buf, sizeof(buf), "lib/%s", file_name);  // fallback (repo-root cwd)
     return buf;
+}
+
+static const char* goo_runtime_archive_path(void) {
+    return goo_archive_path("GOO_RUNTIME", "libgoo_runtime.a");
+}
+
+// The archive the program links: the simulator's under --sim, else the runtime.
+static const char* goo_link_archive_path(const CodeGenerator* codegen) {
+    return codegen->sim_link ? goo_archive_path("GOO_RUNTIME_SIM", "libgoo_runtime_sim.a")
+                             : goo_runtime_archive_path();
 }
 
 // Join an argv vector with spaces for a human-readable link-failure message
@@ -2092,6 +2121,7 @@ static char* codegen_join_argv(char* const argv[]) {
 int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
 #if LLVM_AVAILABLE
     if (!codegen || !filename) return 0;
+    codegen_apply_sim_rename(codegen);
     
     // Verify module first
     if (!codegen_verify_module(codegen)) {
@@ -2206,7 +2236,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     char link_command[2048];
     snprintf(link_command, sizeof(link_command),
              "link.exe /OUT:%s %s %s /ENTRY:main /SUBSYSTEM:CONSOLE",
-             filename, object_filename, goo_runtime_archive_path());
+             filename, object_filename, goo_link_archive_path(codegen));
     int link_result = system(link_command);
     if (link_result != 0) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
@@ -2282,7 +2312,7 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     argv[argn++] = "-o";
     argv[argn++] = (char*)filename;
     argv[argn++] = object_filename;
-    argv[argn++] = (char*)goo_runtime_archive_path();
+    argv[argn++] = (char*)goo_link_archive_path(codegen);
 
     // User-requested libs (-l flags collected by the driver) land AFTER the
     // runtime archive and BEFORE -lm/-lpthread: user libs may depend on

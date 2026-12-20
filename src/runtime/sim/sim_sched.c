@@ -1,4 +1,4 @@
-/* tests/sim/sim_sched.c — the simulator's scheduler, virtual clock and
+/* src/runtime/sim/sim_sched.c — the simulator's scheduler, virtual clock and
  * trace ring (spec section 6). One real thread runs every simulated OS
  * thread as a ucontext coroutine; the seed alone picks the interleaving.
  *
@@ -11,9 +11,11 @@
 
 #include <fcntl.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #define SIM_NONE              UINT32_MAX   /* g_current while the real thread's own context runs */
@@ -23,6 +25,9 @@
 #define SIM_OUT_BUFFER_BYTES  65536u
 #define SIM_OUT_LINE_BYTES_MAX 512u        /* the longest line one out_* sequence appends */
 #define SIM_DETAIL_BYTES_MAX  128u
+#define SIM_NOTE_CHOICE       (UINT32_MAX - 1u)   /* the choice column of a note record */
+#define SIM_FNV_OFFSET        0xcbf29ce484222325ull
+#define SIM_FNV_PRIME         0x100000001b3ull
 
 typedef struct sim_trace_record {
     uint64_t step;
@@ -31,12 +36,18 @@ typedef struct sim_trace_record {
     char     what[SIM_WHAT_BYTES];   /* the seam call, NUL-padded */
     uint32_t choice;                 /* the thread picked or woken; SIM_NONE = back to the real thread */
     uint32_t preempt_ns;             /* a preempt record's d; 0 on every other record */
+    uint64_t note_a;                 /* a note record's two words; 0 on every other record */
+    uint64_t note_b;
 } sim_trace_record_t;
-/* The brief's record is 36 bytes of fields, 40 with alignment; the spec's
- * table says 32. The brief's fields are kept verbatim, so the ring is
- * 2.5 MiB, not 2 MiB. Pinned here so a field change is a visible decision.
- * Task 6a put preempt_ns in the 4 bytes that were alignment padding. */
-static_assert(sizeof(sim_trace_record_t) == 40, "trace record size");
+/* The brief's record was 36 bytes of fields, 40 with alignment; the spec's
+ * table says 32. Task 6a put preempt_ns in the 4 bytes that were alignment
+ * padding. The hybrid-replay plan's trace note carries two 64-bit words (a,
+ * b), which do not fit in a 40-byte record without losing a field, so the
+ * record is 56 bytes and the ring is 3.5 MiB. Pinned here so a field change
+ * is a visible decision. The trace hash reads all 56 bytes. */
+static_assert(sizeof(sim_trace_record_t) == 56, "trace record size");
+static_assert(offsetof(sim_trace_record_t, note_b) + sizeof(uint64_t) == sizeof(sim_trace_record_t),
+              "no padding: the hash reads every byte of a record");
 static_assert(SIM_PREEMPT_NS_MAX <= UINT32_MAX, "a preempt record holds d in 32 bits");
 static_assert(SIM_PREEMPT_EXPONENT_MIN <= SIM_PREEMPT_EXPONENT_MAX, "a non-empty exponent range");
 static_assert(SIM_PREEMPT_PPM_DEFAULT <= SIM_PPM_ONE, "the default is a probability");
@@ -54,7 +65,7 @@ static uint32_t           g_preempt_ppm;                /* 0 = the model is off 
 static ucontext_t         g_sched_ctx;                  /* the real thread's own context */
 static sim_trace_record_t g_trace[SIM_TRACE_ENTRIES];
 static uint64_t           g_trace_count;                /* total appended; the ring keeps the last SIM_TRACE_ENTRIES */
-static char               g_trace_dir[SIM_TRACE_DIR_BYTES];
+static uint64_t           g_trace_hash;                 /* FNV-1a 64 over every record when it is recorded */
 static char               g_trace_path[SIM_TRACE_PATH_BYTES];
 static bool               g_initialized;
 static bool               g_handlers_installed;
@@ -66,11 +77,19 @@ static int                g_out_fd;
 
 /* ---- the seeded generator ---- */
 
-uint32_t sim_random_below(uint32_t n) {
-    GOO_ASSERT(n > 0);
+/* One xorshift64* step. Every draw, whoever asks, is a step of this one
+ * stream, so a seed fixes the scheduling and the program's own randomness
+ * together. */
+uint64_t sim_random_u64(void) {
     GOO_ASSERT(g_rng != 0);
     g_rng ^= g_rng >> 12; g_rng ^= g_rng << 25; g_rng ^= g_rng >> 27;
-    uint64_t r = g_rng * 2685821657736338717ULL;
+    GOO_ASSERT(g_rng != 0);
+    return g_rng * 2685821657736338717ULL;
+}
+
+uint32_t sim_random_below(uint32_t n) {
+    GOO_ASSERT(n > 0);
+    uint64_t r = sim_random_u64();
     uint32_t result = (uint32_t)(r % n);
     GOO_ASSERT(result < n);
     return result;
@@ -78,11 +97,23 @@ uint32_t sim_random_below(uint32_t n) {
 
 /* ---- the trace ring and its writer ---- */
 
-static void trace_append(const char* what, uint32_t choice, uint32_t preempt_ns) {
+/* The hash sees the record at the moment it is recorded, so it covers the
+ * records the ring later drops. The record is zeroed first, so its bytes
+ * (the name's tail included) are a function of its fields alone. */
+static void trace_hash_record(const sim_trace_record_t* rec) {
+    const unsigned char* bytes = (const unsigned char*)rec;
+    uint64_t hash = g_trace_hash;
+    for (size_t i = 0; i < sizeof *rec; i++) {
+        hash ^= bytes[i];
+        hash *= SIM_FNV_PRIME;
+    }
+    g_trace_hash = hash;
+}
+
+static sim_trace_record_t* trace_begin(const char* what, uint32_t choice) {
     GOO_ASSERT(what != nullptr);
-    GOO_ASSERT(choice < g_thread_count || choice == SIM_NONE);
-    GOO_ASSERT(preempt_ns <= SIM_PREEMPT_NS_MAX);
     sim_trace_record_t* rec = &g_trace[g_trace_count % SIM_TRACE_ENTRIES];
+    GOO_ASSERT(rec >= g_trace && rec < g_trace + SIM_TRACE_ENTRIES);
     memset(rec, 0, sizeof *rec);
     rec->step = g_step;
     rec->now_ns = g_now_ns;
@@ -91,9 +122,35 @@ static void trace_append(const char* what, uint32_t choice, uint32_t preempt_ns)
         rec->what[i] = what[i];
     }
     rec->choice = choice;
-    rec->preempt_ns = preempt_ns;
-    g_trace_count++;
+    return rec;
+}
+
+static void trace_commit(const sim_trace_record_t* rec) {
     GOO_ASSERT(rec->what[SIM_WHAT_BYTES - 1] == '\0');
+    trace_hash_record(rec);
+    g_trace_count++;
+}
+
+static void trace_append(const char* what, uint32_t choice, uint32_t preempt_ns) {
+    GOO_ASSERT(choice < g_thread_count || choice == SIM_NONE);
+    GOO_ASSERT(preempt_ns <= SIM_PREEMPT_NS_MAX);
+    sim_trace_record_t* rec = trace_begin(what, choice);
+    rec->preempt_ns = preempt_ns;
+    trace_commit(rec);
+}
+
+/* A record the program asks for (goo_os_trace_note). It takes no step and
+ * moves no thread, so adding notes never changes the schedule. */
+void sim_trace_note(const char* what, uint64_t a, uint64_t b) {
+    GOO_ASSERT(g_initialized);
+    sim_trace_record_t* rec = trace_begin(what, SIM_NOTE_CHOICE);
+    rec->note_a = a;
+    rec->note_b = b;
+    trace_commit(rec);
+}
+
+uint64_t sim_trace_hash(void) {
+    return g_trace_hash;
 }
 
 static void out_flush(void) {
@@ -153,6 +210,18 @@ static void out_u64(uint64_t n) {
     GOO_ASSERT(g_out_len == before + len);
 }
 
+/* Exactly 16 lowercase hex digits. */
+static void out_hex16(uint64_t n) {
+    static const char digits[] = "0123456789abcdef";
+    char buf[17];
+    for (uint32_t i = 0; i < 16; i++) {
+        buf[15 - i] = digits[n & 0xfu];
+        n >>= 4;
+    }
+    buf[16] = '\0';
+    out_str(buf);
+}
+
 static void out_thread(uint32_t id) {
     GOO_ASSERT(id < SIM_THREADS_MAX || id == SIM_NONE);
     if (id == SIM_NONE) {
@@ -193,6 +262,12 @@ static void out_header(const char* label, const char* detail, uint64_t retained)
     out_str(" now_ns=");   out_u64(g_now_ns);
     out_str(" records=");  out_u64(g_trace_count);
     out_str(" retained="); out_u64(retained);
+    /* Before verdict=, not after detail=: a reader anchors on the end of the
+     * line for the detail, and detail text may hold spaces. */
+    int workers = goo_os_fixed_worker_count();
+    GOO_ASSERT(workers >= SIM_WORKERS_MIN && workers <= SIM_WORKERS_MAX);
+    out_str(" workers=");  out_u64((uint64_t)workers);
+    out_str(" hash=");     out_hex16(g_trace_hash);
     out_str(" verdict=");  out_str(label);
     if (strcmp(label, "limit-") == 0) out_text(detail);
     out_str(" detail=");   out_text(detail);
@@ -221,9 +296,14 @@ static void trace_write(const char* label, const char* detail) {
         out_u64(rec->now_ns);   out_str(" ");
         out_thread(rec->thread); out_str(" ");
         out_text(rec->what);    out_str(" ");
-        out_thread(rec->choice);
-        /* Only a preempt record has a d, so a ppm-0 trace keeps its bytes. */
-        if (rec->preempt_ns != 0) { out_str(" d_ns="); out_u64(rec->preempt_ns); }
+        if (rec->choice == SIM_NOTE_CHOICE) {
+            out_str("a="); out_u64(rec->note_a);
+            out_str(" b="); out_u64(rec->note_b);
+        } else {
+            out_thread(rec->choice);
+            /* Only a preempt record has a d, so a ppm-0 trace keeps its bytes. */
+            if (rec->preempt_ns != 0) { out_str(" d_ns="); out_u64(rec->preempt_ns); }
+        }
         out_str("\n");
         if (g_out_len > SIM_OUT_BUFFER_BYTES - SIM_OUT_LINE_BYTES_MAX) out_flush();
     }
@@ -512,19 +592,73 @@ void sim_init(uint64_t seed, uint64_t step_limit, uint64_t time_limit_ns,
     g_time_limit_ns = time_limit_ns;
     g_preempt_ppm = preempt_ppm;
     g_trace_count = 0;
+    g_trace_hash = SIM_FNV_OFFSET;
     g_trace_written = 0;
     g_exit_label = nullptr;
-    memcpy(g_trace_dir, trace_dir, dir_bytes);
-    g_trace_dir[dir_bytes] = '\0';
     char seed_digits[21];
     uint32_t seed_bytes = fmt_u64(seed_digits, seed);
     GOO_ASSERT(dir_bytes + 1 + seed_bytes + sizeof ".trace" <= SIM_TRACE_PATH_BYTES);
-    memcpy(g_trace_path, g_trace_dir, dir_bytes);
+    memcpy(g_trace_path, trace_dir, dir_bytes);
     g_trace_path[dir_bytes] = '/';
     memcpy(g_trace_path + dir_bytes + 1, seed_digits, seed_bytes);
     memcpy(g_trace_path + dir_bytes + 1 + seed_bytes, ".trace", sizeof ".trace");
     g_initialized = true;
     GOO_ASSERT(g_rng != 0);
+}
+
+/* The coroutine stacks: ONE mapping of SIM_THREADS_MAX slots, each a PROT_NONE
+ * guard page below SIM_STACK_BYTES of read-write memory. A stack grows down,
+ * so an overflow hits its guard page and the process dies with SIGSEGV
+ * instead of overwriting memory. Slot 0 (main) lies at the HIGHEST address,
+ * so with the guard pages removed an overflow of main runs into the stack of
+ * coroutine 1 and nothing faults: that is what the control of
+ * sim_stack_guard_probe measures. The mapping stays for the next run of the
+ * same process (sim_init resets the thread count); stacks_release frees it. */
+static unsigned char* g_stack_map;
+static size_t         g_stack_map_bytes;
+static size_t         g_stack_slot_bytes;
+
+static bool stacks_map(void) {
+    if (g_stack_map != nullptr) return true;
+    long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0) return false;
+    size_t guard = (size_t)page;
+    size_t slot = guard + SIM_STACK_BYTES;
+    size_t bytes = slot * SIM_THREADS_MAX;
+    void* m = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK, -1, 0);
+    if (m == MAP_FAILED) return false;
+    bool guarded = true;
+    for (uint32_t i = 0; i < SIM_THREADS_MAX && guarded; i++) {
+        guarded = (mprotect((unsigned char*)m + slot * i, guard, PROT_NONE) == 0);
+    }
+    if (!guarded) {
+        (void)munmap(m, bytes);
+        return false;
+    }
+    g_stack_map = m;
+    g_stack_map_bytes = bytes;
+    g_stack_slot_bytes = slot;
+    return true;
+}
+
+/* The base of the usable stack of coroutine id (just above its guard page). */
+static unsigned char* stack_of(uint32_t id) {
+    GOO_ASSERT(g_stack_map != nullptr);
+    GOO_ASSERT(id < SIM_THREADS_MAX);
+    size_t slot_index = SIM_THREADS_MAX - 1u - id;
+    return g_stack_map + g_stack_slot_bytes * slot_index + (g_stack_slot_bytes - SIM_STACK_BYTES);
+}
+
+/* Called on the real thread after every coroutine exited, so no stack is in
+ * use. */
+static void stacks_release(void) {
+    if (g_stack_map == nullptr) return;
+    int rc = munmap(g_stack_map, g_stack_map_bytes);
+    GOO_ASSERT(rc == 0);
+    g_stack_map = nullptr;
+    g_stack_map_bytes = 0;
+    g_stack_slot_bytes = 0;
+    for (uint32_t i = 0; i < SIM_THREADS_MAX; i++) g_threads[i].stack = nullptr;
 }
 
 uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
@@ -541,6 +675,8 @@ uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
     t->arg = arg;
     t->result = nullptr;
     memset(&t->tls, 0, sizeof t->tls);
+    if (!stacks_map()) sim_exit_with(SIM_LIMIT, "stack mapping");
+    t->stack = stack_of(id);
     int rc = getcontext(&t->ctx);
     GOO_ASSERT(rc == 0);
     t->ctx.uc_stack.ss_sp = t->stack;
@@ -670,4 +806,5 @@ void sim_run_until_done(void) {
     sim_yield_point("start");
     GOO_ASSERT(g_current == SIM_NONE);
     GOO_ASSERT(all_exited());
+    stacks_release();
 }

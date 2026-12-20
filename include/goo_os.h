@@ -1,5 +1,5 @@
 /* include/goo_os.h — the seam. Production: src/runtime/goo_os_posix.c.
- * Simulator: tests/sim/sim_os.c. The two never link together. */
+ * Simulator: src/runtime/sim/sim_os.c. The two never link together. */
 #ifndef GOO_OS_H
 #define GOO_OS_H
 #include <stdint.h>
@@ -43,4 +43,19 @@ typedef struct goo_worker_tls {
     goo_goroutine_t* requeue;
 } goo_worker_tls_t;
 goo_worker_tls_t* goo_os_tls(void);
+
+/* One seeded stream of 64-bit random numbers for the whole process. Production
+ * reads GOO_SEED (decimal uint64, default 1) once. The simulator draws from
+ * the run's scheduling stream, so a seed fixes these values too. Any thread
+ * may call it. */
+uint64_t goo_os_random_u64(void);
+
+/* Adds one note to the run's trace (a, b are caller-chosen words). Production
+ * ignores it. The simulator records it and folds it into the trace hash. */
+void goo_os_trace_note(const char* what, uint64_t a, uint64_t b);
+
+/* The scheduler's worker count when the OS layer fixes it, else 0 ("not
+ * fixed": the runtime then reads GOMAXPROCS or the CPU count). The simulator
+ * fixes it so that a seed does not depend on the machine. */
+int goo_os_fixed_worker_count(void);
 #endif

@@ -3,7 +3,7 @@
  * builds like every program under test: -Dmain=goo_sim_program_main, linked
  * against sim_main.o and the sim archive.
  *
- * The case is unlock-not-owner, the one violation of tests/sim/sim_os.c that
+ * The case is unlock-not-owner, the one violation of src/runtime/sim/sim_os.c that
  * tests/sim/sim_entry_test.c leaves to this file. main locks a sync.Mutex on
  * coroutine 0; a goroutine unlocks it on a worker coroutine. Go allows this,
  * because a Go sync.Mutex has no owner. Goo's does: goo_sync_mutex_lock

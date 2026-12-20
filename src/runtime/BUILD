@@ -39,6 +39,7 @@ RUNTIME_UNITS = [
     ":core",
     ":defer",
     ":qir_sim",
+    ":qsim",
     ":sync_shim",
     ":testing",
     ":time_shim",
@@ -153,6 +154,7 @@ goo_cc_library(
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
+        "//include:goo_os_h",
         "//include:runtime_h",
     ],
 )
@@ -170,6 +172,24 @@ goo_cc_library(
     ],
 )
 
+# The state-vector kernel of the Goo package qsim. ONE object serves both
+# archives: it draws only through goo_os_random_u64() and reports through
+# goo_os_trace_note(), and the seam supplies each in the production and the
+# simulator build. So it is in RUNTIME_UNITS and needs no GOO_SIM_BUILD copy.
+goo_cc_library(
+    name = "qsim",
+    srcs = ["qsim.c"],
+    copts = NO_SANITIZE_COPTS,
+    linkopts = ["-lm"],
+    visibility = ["//tests/unit:__pkg__"],
+    deps = [
+        ":core",
+        "//include:goo_os_h",
+        "//include:qsim_h",
+        "//include:runtime_h",
+    ],
+)
+
 goo_cc_library(
     name = "qir_sim",
     srcs = ["qir_sim.c"],
@@ -177,6 +197,21 @@ goo_cc_library(
     deps = ["//include:runtime_h"],
     linkopts = ["-lm"],
     visibility = ["//tests/unit/runtime:__pkg__"],
+)
+
+# The same file for the simulator's archive: its measurement draws go through
+# goo_os_random_u64() (GOO_SIM_BUILD), so the run's seed fixes them. Only
+# :goo_runtime_sim_archive names it, in place of :qir_sim.
+goo_cc_library(
+    name = "qir_sim_sim",
+    srcs = ["qir_sim.c"],
+    local_defines = ["GOO_SIM_BUILD"],
+    copts = NO_SANITIZE_COPTS,
+    deps = [
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+    linkopts = ["-lm"],
 )
 
 # far_transport.c is the one runtime file that needs NNG. It stays out of
@@ -287,6 +322,39 @@ root=$$PWD
   for f in $(SRCS); do
     case $$f in *.a) echo "addlib $$root/$$f" ;; esac
   done
+  echo "save"
+  echo "end"
+} | ar -D -M
+""",
+    visibility = ["//visibility:public"],
+)
+
+# The simulator's runtime archive, for `goo --sim`: the production runtime
+# objects minus goo_os_posix and far_transport, plus sim_sched, sim_os and
+# sim_main. The same object set as the Makefile's SIM_RUNTIME_OBJS plus
+# sim_main.o. far_transport needs NNG and no program under the simulator calls
+# it, so neither it nor NNG is here (the link of a program proves nothing needs
+# them). goo_os_posix.o is deleted from :core's archive because sim_os.o
+# defines every symbol it defines, and keeping both would be a duplicate.
+# Members keep the order of srcs, and -D zeroes uid, gid and mtime, as above.
+genrule(
+    name = "goo_runtime_sim_archive",
+    srcs = [u for u in RUNTIME_UNITS if u != ":qir_sim"] + [
+        ":qir_sim_sim",
+        ":io",
+        "//src/runtime/sim:sim_sched",
+        "//src/runtime/sim:sim_os",
+        "//src/runtime/sim:sim_main",
+    ],
+    outs = ["libgoo_runtime_sim.a"],
+    cmd = """
+root=$$PWD
+{
+  echo "create $$root/$@"
+  for f in $(SRCS); do
+    case $$f in *.a) echo "addlib $$root/$$f" ;; esac
+  done
+  echo "delete goo_os_posix.pic.o"
   echo "save"
   echo "end"
 } | ar -D -M

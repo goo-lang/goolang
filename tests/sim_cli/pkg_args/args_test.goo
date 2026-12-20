@@ -1,0 +1,11 @@
+package pkg_args
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestArgs(t *testing.T) {
+	fmt.Println("argv0", os.Args[0])
+}

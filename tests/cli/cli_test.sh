@@ -453,5 +453,299 @@ EOF2
 check parse-float-overflow-lit 0 ""           empty                sh -c "'$COMPILER' --emit-ast-json '$WORK/float_overflow_lit.goo' >/dev/null"
 check parse-int-overflow-lit   0 ""           empty                sh -c "'$COMPILER' --emit-ast-json '$WORK/int_overflow_lit.goo' >/dev/null"
 
+# --sim: a program runs on the deterministic simulator (spec 5.1). Each row
+# is one shell script, so a row can compare two runs.
+SIMDIR="$ROOT_ABS/tests/sim_cli"
+cat > "$WORK/sim_run_pass.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces
+plain=\$('$COMPILER' run '$SIMDIR/chan_fanin.goo') || exit 91
+simout=\$('$COMPILER' run --sim --seed=3 '$SIMDIR/chan_fanin.goo') || exit 92
+[ "\$plain" = "\$simout" ] || { echo "stdout differs: '\$plain' vs '\$simout'"; exit 93; }
+head -n 1 goo-sim-traces/3.trace | grep -q 'seed=3' || exit 94
+head -n 1 goo-sim-traces/3.trace | grep -q 'workers=8' || exit 95
+echo sim-ok
+EOS
+check sim_run_pass 0 "sim-ok" empty bash "$WORK/sim_run_pass.sh"
+
+cat > "$WORK/sim_run_replays.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces
+'$COMPILER' run --sim --seed=3 '$SIMDIR/chan_fanin.goo' >/dev/null || exit 91
+cp goo-sim-traces/3.trace first.trace || exit 92
+'$COMPILER' run --sim --seed=3 '$SIMDIR/chan_fanin.goo' >/dev/null || exit 93
+cmp first.trace goo-sim-traces/3.trace || exit 94
+echo replay-ok
+EOS
+check sim_run_replays 0 "replay-ok" empty bash "$WORK/sim_run_replays.sh"
+
+cat > "$WORK/sim_build_binary.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces simbin_traces
+'$COMPILER' run --sim --seed=3 '$SIMDIR/chan_fanin.goo' >/dev/null || exit 91
+'$COMPILER' build --sim -o simbin '$SIMDIR/chan_fanin.goo' || exit 92
+mkdir simbin_traces
+GOO_SIM_SEED=3 GOO_SIM_TRACE_DIR=simbin_traces GOO_SIM_WORKERS=8 ./simbin >/dev/null || exit 93
+cmp goo-sim-traces/3.trace simbin_traces/3.trace || exit 94
+echo build-ok
+EOS
+check sim_build_binary 0 "build-ok" empty bash "$WORK/sim_build_binary.sh"
+
+cat > "$WORK/sim_ir_unchanged.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+# The module id carries the output name, so both runs write ir.ll, in two directories.
+mkdir -p ir_plain ir_sim
+'$COMPILER' --emit-llvm -o ir_plain/ir.ll '$SIMDIR/chan_fanin.goo' || exit 91
+'$COMPILER' --emit-llvm --sim -o ir_sim/ir.ll '$SIMDIR/chan_fanin.goo' || exit 92
+grep -q 'goo_sim_program_main' ir_sim/ir.ll || exit 93
+! grep -q 'goo_sim_program_main' ir_plain/ir.ll || exit 94
+sed 's/goo_sim_program_main/main/g' ir_sim/ir.ll > ir_sim/back.ll
+cmp ir_plain/ir.ll ir_sim/back.ll || exit 95
+echo ir-ok
+EOS
+check sim_ir_unchanged 0 "ir-ok" empty bash "$WORK/sim_ir_unchanged.sh"
+
+check sim_far_refused 1 "" "goo: error: --sim: package far is not available under the simulator" \
+  "$COMPILER" build --sim -o "$WORK/far_bin" "$SIMDIR/far_import.goo"
+cat > "$WORK/sim_far_one_line.sh" <<EOS
+set -u
+n=\$('$COMPILER' build --sim -o '$ROOT_ABS/$WORK/far_bin' '$SIMDIR/far_import.goo' 2>&1 >/dev/null | wc -l)
+[ "\$n" -eq 1 ] || { echo "stderr lines: \$n"; exit 91; }
+echo one-line
+EOS
+check sim_far_one_line 0 "one-line" empty bash "$WORK/sim_far_one_line.sh"
+
+# A dependency package that imports far: the refusal must come from the --sim
+# check of goo, which reads the imports of the dependency, not from the type
+# checker. Without --sim the same program does not compile either, but with a
+# different error ("Undefined variable 'far'"), so the exact stderr line below
+# is what tells the two apart.
+mkdir -p "$WORK/simfar_dep/farpkg"
+cat > "$WORK/simfar_dep/farpkg/farpkg.goo" <<'EOF2'
+package farpkg
+
+import "far"
+
+func Go() {
+	_ = far.Dial
+}
+EOF2
+cat > "$WORK/simfar_dep/main.goo" <<'EOF2'
+package main
+
+import "./farpkg"
+
+func main() {
+	farpkg.Go()
+}
+EOF2
+cat > "$WORK/sim_far_refused_transitive.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK/simfar_dep" || exit 90
+err=\$('$COMPILER' build --sim -o simfar_bin main.goo 2>&1 >/dev/null)
+rc=\$?
+[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; exit 91; }
+[ "\$err" = "goo: error: --sim: package far is not available under the simulator" ] || { echo "stderr: \$err"; exit 92; }
+echo transitive-ok
+EOS
+check sim_far_refused_transitive 0 "transitive-ok" empty bash "$WORK/sim_far_refused_transitive.sh"
+
+check flag_seeds_zero        1 "" "goo: error: --seeds" "$COMPILER" test --sim --seeds=0 "$WORK/goodsig"
+check flag_seed_not_number   1 "" "goo: error: --seed" "$COMPILER" run --sim --seed=abc "$WORK/ok.goo"
+check flag_workers_17        1 "" "goo: error: --sim-workers" "$COMPILER" run --sim --sim-workers=17 "$WORK/ok.goo"
+check flag_seed_without_sim  1 "" "goo: error: --seed" "$COMPILER" run --seed=3 "$WORK/ok.goo"
+check flag_seeds_with_run    1 "" "goo: error: --seeds" "$COMPILER" run --sim --seeds=3 "$WORK/ok.goo"
+# `goo build --sim` makes a binary and runs nothing, so a seed, a trace
+# directory and a worker count do nothing there (the binary reads
+# GOO_SIM_SEED and the other variables when it runs). One diagnostic each.
+check flag_build_seed        1 "" "goo: error: --seed is for" "$COMPILER" build --sim --seed=3 -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_build_trace_dir   1 "" "goo: error: --trace-dir is for" "$COMPILER" build --sim --trace-dir=x -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_build_workers     1 "" "goo: error: --sim-workers is for" "$COMPILER" build --sim --sim-workers=4 -o "$WORK/flag_bin" "$WORK/ok.goo"
+
+cat > "$WORK/sim_deadlock_verdict.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+'$COMPILER' run --sim --seed=5 '$SIMDIR/deadlock.goo' >/dev/null 2>dl_err.txt
+rc=\$?
+case \$rc in 2|10) ;; *) echo "rc=\$rc"; exit 91 ;; esac
+grep -q 'goo: sim: seed 5 ended .*; replay: goo run --sim --seed=5 --sim-workers=8 ' dl_err.txt || { cat dl_err.txt; exit 92; }
+echo deadlock-ok
+EOS
+check sim_deadlock_verdict 0 "deadlock-ok" empty bash "$WORK/sim_deadlock_verdict.sh"
+
+# The replay line of `goo run --sim` is paste-ready: it keeps --trace-dir and
+# the program arguments, and it quotes a path or an argument that a shell
+# would split. Run a failing program (exit 3) with a path that holds a space
+# and with `-- x 'y z'`, paste the printed line into eval, and require the
+# same exit code and stdout.
+mkdir -p "$WORK/replay dir"
+cat > "$WORK/replay dir/args it.goo" <<'EOF2'
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	for i, a := range os.Args[1:] {
+		fmt.Printf("arg%d=<%s>\n", i, a)
+	}
+	os.Exit(3)
+}
+EOF2
+cat > "$WORK/sim_replay_line_pasteable.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf tr3
+out1=\$('$COMPILER' run --sim --trace-dir=tr3 --seed=5 'replay dir/args it.goo' -- x 'y z' 2>rl_err.txt)
+rc1=\$?
+[ \$rc1 -eq 3 ] || { echo "rc1=\$rc1"; cat rl_err.txt; exit 91; }
+line=\$(sed -n 's/^goo: sim: seed 5 ended [^;]*; replay: //p' rl_err.txt)
+[ -n "\$line" ] || { echo "no replay line"; cat rl_err.txt; exit 92; }
+case "\$line" in
+  *"--trace-dir=tr3"*"'replay dir/args it.goo'"*"-- x 'y z'") ;;
+  *) echo "replay line: \$line"; exit 93 ;;
+esac
+rm -rf tr3
+cmd="'$COMPILER' \${line#goo }"
+out2=\$(eval "\$cmd" 2>/dev/null)
+rc2=\$?
+[ \$rc2 -eq 3 ] || { echo "rc2=\$rc2 for: \$cmd"; exit 94; }
+[ "\$out1" = "\$out2" ] || { echo "stdout differs: [\$out1] [\$out2]"; exit 95; }
+case "\$out1" in *"arg1=<y z>"*) ;; *) echo "args lost: \$out1"; exit 96 ;; esac
+echo replay-ok
+EOS
+check sim_replay_line_pasteable 0 "replay-ok" empty bash "$WORK/sim_replay_line_pasteable.sh"
+
+cat > "$WORK/sim_time_limit_busy_main.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf busy_tr
+'$COMPILER' run --sim --seed=1 --trace-dir=busy_tr '$SIMDIR/busy_main.goo' >/dev/null 2>busy_err.txt
+rc=\$?
+[ \$rc -eq 13 ] || { echo "rc=\$rc"; cat busy_err.txt; exit 91; }
+! grep -q 'ASSERT FAILED' busy_err.txt || { cat busy_err.txt; exit 92; }
+head -1 busy_tr/1.trace | grep -q 'verdict=time-limit' || exit 93
+echo busy-ok
+EOS
+check sim_time_limit_busy_main 0 "busy-ok" empty bash "$WORK/sim_time_limit_busy_main.sh"
+
+cat > "$WORK/loop_allocas_in_entry.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+'$COMPILER' --emit-llvm -o loop_scratch.ll '$SIMDIR/loop_scratch.goo' || exit 91
+[ -s loop_scratch.ll ] || exit 92
+python3 -I '$SIMDIR/alloca_in_entry.py' loop_scratch.ll || exit 93
+'$COMPILER' run '$SIMDIR/loop_scratch.goo' > loop_scratch.out 2>&1 || exit 94
+cmp -s loop_scratch.out '$SIMDIR/loop_scratch.expected.txt' || { cat loop_scratch.out; exit 95; }
+echo allocas-ok
+EOS
+check loop_allocas_in_entry 0 "allocas-ok" empty bash "$WORK/loop_allocas_in_entry.sh"
+
+# goo test --sim --seeds N: one process per seed, a replay of each failure.
+cat > "$WORK/sim_test_all_pass.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces
+out=\$('$COMPILER' test --sim --seeds=50 '$SIMDIR/pkg_pass') || exit 91
+printf '%s\n' "\$out" | grep -qx 'sim: 50 seeds: 50 pass' || { echo "\$out"; exit 92; }
+[ "\$(printf '%s\n' "\$out" | grep -cx ok)" -eq 1 ] || { echo "\$out"; exit 93; }
+[ -f goo-sim-traces/1.trace ] && [ -f goo-sim-traces/50.trace ] || exit 94
+echo all-pass-ok
+EOS
+check test_sim_all_pass 0 "all-pass-ok" empty bash "$WORK/sim_test_all_pass.sh"
+
+# pkg_order fails only when the sender of 2 is scheduled first. The row also
+# needs seeds that PASS, or the test would be a test of "always fails".
+cat > "$WORK/sim_test_order_bug.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf goo-sim-traces
+out=\$('$COMPILER' test --sim --seeds=200 '$SIMDIR/pkg_order')
+rc=\$?
+[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; echo "\$out" | tail -5; exit 91; }
+nfail=\$(printf '%s\n' "\$out" | grep -c '^sim: seed ')
+[ "\$nfail" -ge 1 ] && [ "\$nfail" -lt 200 ] || { echo "nfail=\$nfail"; exit 92; }
+echo "failing seeds: \$nfail of 200" >&2
+printf '%s\n' "\$out" | grep -q '^sim: 200 seeds: .* pass' || { echo "\$out" | tail -3; exit 93; }
+line=\$(printf '%s\n' "\$out" | grep -m1 '^ *replay: ')
+seed=\$(printf '%s\n' "\$out" | grep -m1 '^sim: seed ' | cut -d' ' -f3)
+cmd=\${line#*replay: }
+case \$cmd in 'goo test --sim --seeds=1 --first-seed='*) ;; *) echo "line: \$line"; exit 94 ;; esac
+rout=\$(eval "'$COMPILER'" \${cmd#goo })
+rrc=\$?
+[ "\$rrc" -eq 1 ] || { echo "replay rc=\$rrc"; exit 95; }
+printf '%s\n' "\$rout" | grep -q "^sim: seed \$seed " || { echo "\$rout"; exit 96; }
+echo order-bug-ok
+EOS
+check test_sim_order_bug 0 "order-bug-ok" nonempty bash "$WORK/sim_test_order_bug.sh"
+
+cat > "$WORK/sim_test_deadlock_seed.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+out=\$('$COMPILER' test --sim --seeds=20 '$SIMDIR/pkg_deadlock' 2>/dev/null)
+rc=\$?
+[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; exit 91; }
+printf '%s\n' "\$out" | grep -Eq '^sim: seed [0-9]+ (runtime-deadlock-abort|sim-deadlock)\$' || { echo "\$out"; exit 92; }
+echo deadlock-seed-ok
+EOS
+check deadlock_seed 0 "deadlock-seed-ok" empty bash "$WORK/sim_test_deadlock_seed.sh"
+
+cat > "$WORK/sim_test_step_limit_seed.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+# The default step limit is 1,000,000, but a loop on a channel reaches the time
+# limit first (1 us a step plus the cost of every wake-up), so the row lowers
+# the step limit. The driver passes its own environment to the child.
+out=\$(GOO_SIM_STEP_LIMIT=2000 '$COMPILER' test --sim --seeds=1 '$SIMDIR/pkg_step')
+rc=\$?
+[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; exit 91; }
+printf '%s\n' "\$out" | grep -q '^sim: seed 1 step-limit\$' || { echo "\$out"; exit 92; }
+echo step-limit-ok
+EOS
+check step_limit_seed 0 "step-limit-ok" empty bash "$WORK/sim_test_step_limit_seed.sh"
+
+# argv[0] is the last element of the package path as given, so the same seed
+# prints the same text wherever the package sits. "." reads "pkg".
+cat > "$WORK/sim_test_argv0.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+rm -rf argv_a argv_b
+mkdir -p argv_a/deep/pkg_args argv_b/pkg_args
+cp '$SIMDIR'/pkg_args/*.goo argv_a/deep/pkg_args/
+cp '$SIMDIR'/pkg_args/*.goo argv_b/pkg_args/
+a=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 argv_a/deep/pkg_args) || exit 91
+b=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 argv_b/pkg_args/) || exit 92
+[ "\$a" = "\$b" ] || { echo "a=\$a b=\$b"; exit 93; }
+printf '%s\n' "\$a" | grep -qx 'argv0 pkg_args' || { echo "\$a"; exit 94; }
+dot=\$(cd argv_b/pkg_args && '$COMPILER' test --sim --seeds=1 --first-seed=5 .) || exit 95
+printf '%s\n' "\$dot" | grep -qx 'argv0 pkg' || { echo "\$dot"; exit 96; }
+echo argv0-ok
+EOS
+check argv0_stable 0 "argv0-ok" empty bash "$WORK/sim_test_argv0.sh"
+
+# The duration in `--- FAIL: Name (...s)` comes from the virtual clock, so two
+# runs of one seed print the same bytes.
+cat > "$WORK/sim_test_duration.sh" <<EOS
+set -u
+cd "$ROOT_ABS/$WORK" || exit 90
+a=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 '$SIMDIR/pkg_fail')
+b=\$('$COMPILER' test --sim --seeds=1 --first-seed=5 '$SIMDIR/pkg_fail')
+printf '%s\n' "\$a" | grep -q '^--- FAIL: TestAlwaysFails (' || { echo "\$a"; exit 91; }
+[ "\$a" = "\$b" ] || { echo "a=\$a"; echo "b=\$b"; exit 92; }
+# The test sleeps 1.5 s of virtual time, so a zero duration means the clock is not virtual.
+da=\$(printf '%s\n' "\$a" | sed -n 's/^--- FAIL: TestAlwaysFails (\(.*\))\$/\1/p')
+db=\$(printf '%s\n' "\$b" | sed -n 's/^--- FAIL: TestAlwaysFails (\(.*\))\$/\1/p')
+[ -n "\$da" ] && [ "\$da" != "0.00s" ] || { echo "duration=\$da"; exit 93; }
+[ "\$da" = "\$db" ] || { echo "da=\$da db=\$db"; exit 94; }
+echo duration-ok
+EOS
+check testing_duration_virtual 0 "duration-ok" empty bash "$WORK/sim_test_duration.sh"
+
 echo "--- cli_test: $pass passed, $fail failed ---"
 [ "$fail" -eq 0 ]

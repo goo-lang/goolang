@@ -1,0 +1,13 @@
+package main
+
+// main spins on a buffered channel with no goroutine. Each iteration must
+// reuse one stack slot: a send or receive temporary that codegen allocates
+// inside the loop grows the 256 KiB simulator stack until it overwrites the
+// thread table.
+func main() {
+	c := make(chan int, 1)
+	for {
+		c <- 1
+		<-c
+	}
+}
