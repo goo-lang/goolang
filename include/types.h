@@ -1337,7 +1337,7 @@ int goo_math_const(const char* name, double* out);
 // point for cross-package const machinery: the checker-aware folder's
 // selector arm, the shared representability core's shape reconstruction,
 // and codegen's package-const materialization all route through it.
-Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr);
+Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr);
 
 // Go untyped-int-constant representability machinery (type_checker.c): an
 // untyped integer constant (a bare literal, a unary-minus over one, or

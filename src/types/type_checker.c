@@ -3327,7 +3327,7 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
 // (#517). The walk reads identifiers and package selectors under unary and
 // binary operators only. A call is left to the paths that fold it or refuse
 // it, because `len(a)` of an array variable is a constant in Go.
-static const ASTNode* const_value_reads_variable(TypeChecker* checker, ASTNode* expr) {
+static const ASTNode* const_value_reads_variable(TypeChecker* checker, const ASTNode* expr) {
     if (!expr) {
         return NULL;
     }
