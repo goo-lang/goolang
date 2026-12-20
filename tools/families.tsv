@@ -151,13 +151,13 @@ goo-assert-probe	analyser/lint	//tests/probes:goo_assert_probe	tools/teeth/analy
 goo-check-probe	script probe (C unit-harness)	//tests/probes:goo_check_probe	tools/teeth/script-probe/goo-check-probe.patch
 goo-test-probe	script probe	//tests/probes:goo_test_probe	tools/teeth/script-probe/goo-test-probe.patch
 goo-testcase-probe	script probe (C unit-harness)	//tests/probes:goo_testcase_probe	tools/teeth/script-probe/goo-testcase-probe.patch
-goo0-checker-probe	script probe	//tests/probes:goo0_checker_probe	tools/teeth/script-probe/goo0-checker-probe.patch
-goo0-emitter-probe	script probe	//tests/probes:goo0_emitter_probe	tools/teeth/script-probe/goo0-emitter-probe.patch
+goo0-checker-probe	goo0 stage 1 (checker)	//tests/probes:goo0_checker_probe	tools/teeth/script-probe/goo0-checker-probe.patch
+goo0-emitter-probe	goo0 stage 1 (emitter)	//tests/probes:goo0_emitter_probe	tools/teeth/script-probe/goo0-emitter-probe.patch
 goo0-emitter-selftest	self-test	//tests/probes:goo0_emitter_selftest	tools/teeth/self-test/goo0-emitter-selftest.patch
 goo0-goldens-fresh	meta-gate	-	-
-goo0-lexer-probe	script probe	//tests/probes:goo0_lexer_probe	tools/teeth/script-probe/goo0-lexer-probe.patch
+goo0-lexer-probe	goo0 stage 1 (lexer)	//tests/probes:goo0_lexer_probe	tools/teeth/script-probe/goo0-lexer-probe.patch
 goo0-lexer-selftest	self-test	//tests/probes:goo0_lexer_selftest	tools/teeth/self-test/goo0-lexer-selftest.patch
-goo0-parser-probe	script probe	//tests/probes:goo0_parser_probe	tools/teeth/script-probe/goo0-parser-probe.patch
+goo0-parser-probe	goo0 stage 1 (parser)	//tests/probes:goo0_parser_probe	tools/teeth/script-probe/goo0-parser-probe.patch
 goo0-probe	script probe	//tests/probes:goo0_probe	tools/teeth/script-probe/goo0-probe.patch
 goo0-rss-probe	script probe	//tests/probes:goo0_rss_probe	tools/teeth/script-probe/goo0-rss-probe.patch
 goo0-rss-selftest	self-test	//tests/probes:goo0_rss_selftest	tools/teeth/self-test/goo0-rss-selftest.patch

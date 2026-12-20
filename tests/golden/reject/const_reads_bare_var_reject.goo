@@ -1,0 +1,12 @@
+// Issue #514 with no operator: the value of the const is the var itself.
+package main
+
+import "fmt"
+
+var V = "v"
+
+const W = V
+
+func main() {
+	fmt.Println(W)
+}

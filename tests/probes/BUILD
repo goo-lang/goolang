@@ -126,6 +126,13 @@ goo_script_probe(
 # The stage-1 compiler, written in Goo-0 and built by the C compiler, one
 # stage at a time. The lexer: its token stream equals go/scanner's goldens, and
 # every lexer reject is refused.
+#
+# Each of the four stage gates is a family of its own in tools/families.tsv
+# ("goo0 stage 1 (lexer)" and so on). family_parity refuses a control that
+# turns another target of the SAME family red, and no control of a stage can
+# be that specific: every stage1/*.goo is in the corpus of every stage, so an
+# edit to one changes a golden of all three dumps, and a defect in one stage
+# reaches each later stage. A new stage gate needs its own family as well.
 goo_script_probe(
     name = "goo0_lexer_probe",
     script = "//:scripts/goo0_stage1_probe.sh",
