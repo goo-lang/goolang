@@ -740,6 +740,13 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
                     return value_info_new(NULL, v, exp->type);
                 }
             }
+            // A string const of a package has no global in this module, so
+            // emit its bytes here, as the integer leg emits its value.
+            if (exp && exp->has_const_string_value && exp->type) {
+                LLVMValueRef v = codegen_const_string_value(
+                    codegen, exp->const_string_value, exp->const_string_len);
+                return value_info_new(NULL, v, exp->type);
+            }
         }
         double math_value = 0.0;
         // A local, parameter or field named `math` has a value type here. Only

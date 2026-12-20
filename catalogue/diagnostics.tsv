@@ -304,6 +304,7 @@ d4a8f109	type_checker.c	method '%s' has comptime parameters and cannot satisfy a
 852e5bfb	type_checker.c	out of memory checking a declaration
 63a7f040	type_checker.c	out of memory checking an assignment
 cef0dbcb	type_checker.c	out of memory ordering declarations
+d61bb093	type_checker.c	out of memory recording a string constant
 ac9ce408	type_checker.c	out of memory recording declaration order
 40dca5b4	type_checker.c	range over channel permits at most one iteration variable
 31452932	type_checker.c	range over channel: missing element type

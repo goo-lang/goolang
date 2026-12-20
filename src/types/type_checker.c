@@ -291,6 +291,12 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
         copy->has_const_float_value = v->has_const_float_value;
         copy->const_float_value = v->const_float_value;
         copy->const_int_sign = v->const_int_sign;
+        // The string twin: `pkg.K` for a string const has no other source.
+        if (v->has_const_string_value &&
+            !variable_set_const_string(copy, v->const_string_value, v->const_string_len)) {
+            variable_free(copy);
+            continue;
+        }
         if (!scope_add_variable(exports, copy)) {
             // Duplicate name already present in exports — discard the copy.
             variable_free(copy);
@@ -3429,12 +3435,23 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     int has_const_int_value = goo_fold_const_int_signed(checker, const_decl->values, &const_int);
     double const_float_value = 0.0;
     int has_const_float_value = goo_fold_const_float_ctx(checker, const_decl->values, &const_float_value);
+    // The string twin, so a later const can fold `Hello + World` and code
+    // generation can emit `pkg.K`. Only a value the checker typed as a string:
+    // the fold reads no types, and this keeps it off every other decl.
+    char* const_string = NULL;
+    size_t const_string_len = 0;
+    int has_const_string_value = 0;
+    if (value_type && value_type->kind == TYPE_STRING) {
+        has_const_string_value = goo_fold_const_string_ctx(
+            checker, const_decl->values, &const_string, &const_string_len);
+    }
 
     // Add constants to scope (treated as immutable variables)
     for (size_t i = 0; i < const_decl->name_count; i++) {
         Variable* var = variable_new(const_decl->names[i], value_type, const_decl->base.pos);
         if (!var) {
-            if (comptime_val) comptime_value_free(comptime_val);
+            if (comptime_val) { comptime_value_free(comptime_val); }
+            free(const_string);
             return 0;
         }
 
@@ -3445,6 +3462,14 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         var->const_int_sign = const_int.sign;
         var->has_const_float_value = has_const_float_value;
         var->const_float_value = const_float_value;
+        if (has_const_string_value &&
+            !variable_set_const_string(var, const_string, const_string_len)) {
+            type_error(checker, const_decl->base.pos, "out of memory recording a string constant");
+            variable_free(var);
+            free(const_string);
+            if (comptime_val) { comptime_value_free(comptime_val); }
+            return 0;
+        }
         if (comptime_val) {
             // First variable takes ownership of the original copy;
             // subsequent variables get their own copies. The multi-name
@@ -3456,10 +3481,12 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
             type_error(checker, const_decl->base.pos,
                       "Constant '%s' already declared in this scope", const_decl->names[i]);
             variable_free(var);
+            free(const_string);
             return 0;
         }
     }
 
+    free(const_string);
     return 1;
 }
 
