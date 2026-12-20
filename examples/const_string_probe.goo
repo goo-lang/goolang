@@ -1,0 +1,56 @@
+// A string const as an operand of + in the value of a different const
+// (issue #509), and a string const of a package read with a selector
+// (issue #510). The expected output is `go run`'s.
+package main
+
+import (
+	"fmt"
+
+	"./conststr"
+)
+
+const Hello = "hello"
+const World = "world"
+const G = Hello + World
+const H = Hello + ", " + World + "!"
+
+// A later const, so the fold must follow the dependency order of #504.
+const Early = Late + "-early"
+const Late = "late"
+
+// A package const as an operand.
+const P = conststr.Name + "/" + Hello
+const Q = conststr.Full + "!"
+
+const (
+	A = "a"
+	B = A + "b"
+	C = B + "c"
+)
+
+const Empty = ""
+const E = Empty + Hello + Empty
+
+func pick(s string) string { return s + "." }
+
+func main() {
+	fmt.Println(G)
+	fmt.Println(H)
+	fmt.Println(Early)
+	fmt.Println(P)
+	fmt.Println(Q)
+	fmt.Println(C, len(C))
+	fmt.Println(E, len(E))
+	fmt.Println(conststr.Name)
+	fmt.Println(conststr.Full, len(conststr.Full))
+	fmt.Println(pick(conststr.Name))
+	fmt.Println(conststr.Name + "-" + G)
+	fmt.Println(conststr.Name == "pkg", conststr.Count)
+	fmt.Println(conststr.Label())
+	// A local const of literals. A local const cannot name a const yet.
+	const L = "x" + "y"
+	fmt.Println(L + G)
+	s := conststr.Name
+	s += H
+	fmt.Println(s)
+}

@@ -1,0 +1,9 @@
+// Task 6 panic case: Run with no shot
+package main
+
+import "quantum"
+
+func main() {
+	c := quantum.NewCircuit(1)
+	quantum.Run(c, 0)
+}

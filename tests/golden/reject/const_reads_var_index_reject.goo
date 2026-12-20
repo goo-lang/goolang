@@ -1,0 +1,14 @@
+// Issue #514 through an index expression, which the type checker does not
+// walk. Code generation must refuse the load: at package level it has no
+// block to put the load in.
+package main
+
+import "fmt"
+
+var V = "v"
+
+const W = V[0]
+
+func main() {
+	fmt.Println(W)
+}

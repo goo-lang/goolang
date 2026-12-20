@@ -30,6 +30,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -465,6 +466,21 @@ static const struct trace_pin {
     { "t3a", 11, 347,  0xde19fcda8946433aull },
 };
 
+/* Removes " workers=<n> hash=<16 hex>" from the header, which the hybrid-replay
+ * plan added after the pins were measured. The pins then still hold the
+ * pre-model bytes, and a change to any other byte still fails T5. Returns the
+ * new length, or -1 when the header lacks the two fields. */
+static long strip_workers_and_hash(char* buf, long n) {
+    char* w = strstr(buf, " workers=");
+    const char* eol = strchr(buf, '\n');
+    if (w == nullptr || eol == nullptr || w > eol) return -1;
+    const char* end = strstr(w, " verdict=");
+    if (end == nullptr || end > eol) return -1;
+    long cut = (long)(end - w);
+    memmove(w, end, (size_t)(buf + n - end) + 1);
+    return n - cut;
+}
+
 /* T5, off is identical: with ppm 0 the model draws no random number, so
  * T1-T3's traces keep their pre-model bytes. Reads the files T1-T3 wrote. */
 static int test_off_identical(void) {
@@ -474,6 +490,11 @@ static int test_off_identical(void) {
         dir_join(dir, sizeof dir, pin->leaf);
         long n = read_trace(dir, pin->seed, g_file_a);
         if (n < 0) return -1;
+        n = strip_workers_and_hash(g_file_a, n);
+        if (n < 0) {
+            fprintf(stderr, "sim_sched_test: T5 %s: the header has no workers= and hash= fields\n", pin->leaf);
+            return -1;
+        }
         uint64_t h = fnv1a64(g_file_a, n);
         if (n != pin->bytes || h != pin->fnv1a64) {
             fprintf(stderr, "sim_sched_test: T5 %s/%llu.trace is %ld bytes, fnv1a64 0x%016llx; "
@@ -645,6 +666,189 @@ static int test_spin_sleeper(void) {
     return 0;
 }
 
+/* ---- Task 2 of the hybrid-replay plan: one seeded stream, a trace note,
+ * a hash over every record, and a fixed worker count ---- */
+
+enum { RANDOM_DRAWS = 1000, NOTE_EXTRA = 10, FILE_BYTES_MAX = 8 << 20 };
+
+/* Runs fn in a forked child, which writes `bytes` bytes through a pipe and
+ * leaves with _exit, so no atexit trace write runs. Returns 0 on success. */
+static int child_result(void (*fn)(uint64_t seed, const char* dir, int fd), uint64_t seed,
+                        const char* dir, void* out, size_t bytes) {
+    int fds[2];
+    if (pipe(fds) != 0) return -1;
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        close(fds[0]);
+        fn(seed, dir, fds[1]);
+        _exit(3);
+    }
+    close(fds[1]);
+    size_t got = 0;
+    while (got < bytes) {
+        ssize_t n = read(fds[0], (char*)out + got, bytes - got);
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    close(fds[0]);
+    int status = 0;
+    if (waitpid(pid, &status, 0) != pid) return -1;
+    if (got != bytes) {
+        fprintf(stderr, "sim_sched_test: the child sent %zu of %zu bytes\n", got, bytes);
+        return -1;
+    }
+    return 0;
+}
+
+static void write_all(int fd, const void* data, size_t bytes) {
+    size_t done = 0;
+    while (done < bytes) {
+        ssize_t n = write(fd, (const char*)data + done, bytes - done);
+        if (n <= 0) _exit(4);
+        done += (size_t)n;
+    }
+}
+
+static void child_draw(uint64_t seed, const char* dir, int fd) {
+    static uint64_t draws[RANDOM_DRAWS];
+    sim_init(seed, STEP_LIMIT, TIME_LIMIT_NS, 0, dir);
+    for (uint32_t i = 0; i < RANDOM_DRAWS; i++) draws[i] = sim_random_u64();
+    write_all(fd, draws, sizeof draws);
+    _exit(0);
+}
+
+/* T10: sim_random_u64 is the seed's stream: it replays, and it follows the seed. */
+static int test_random_u64_replays(void) {
+    static uint64_t a[RANDOM_DRAWS], b[RANDOM_DRAWS], c[RANDOM_DRAWS];
+    char dir[256];
+    dir_join(dir, sizeof dir, "t10");
+    if (mkdir(dir, 0755) != 0 && errno != EEXIST) return -1;
+    if (child_result(child_draw, 7, dir, a, sizeof a) != 0) return -1;
+    if (child_result(child_draw, 7, dir, b, sizeof b) != 0) return -1;
+    if (child_result(child_draw, 8, dir, c, sizeof c) != 0) return -1;
+    if (memcmp(a, b, sizeof a) != 0) {
+        fprintf(stderr, "sim_sched_test: T10 seed 7 gave two different streams\n");
+        return -1;
+    }
+    uint32_t differ = 0;
+    for (uint32_t i = 0; i < RANDOM_DRAWS; i++) differ += (a[i] != c[i]);
+    if (differ == 0) {
+        fprintf(stderr, "sim_sched_test: T10 seeds 7 and 8 gave the same stream\n");
+        return -1;
+    }
+    printf("sim_sched_test: T10 random_u64 replays: PASS (%u of %d draws differ for seed 8)\n", differ, RANDOM_DRAWS);
+    return 0;
+}
+
+/* Records SIM_TRACE_ENTRIES + NOTE_EXTRA notes. seed 21 changes only note 0. */
+static void child_notes(uint64_t seed, const char* dir, int fd) {
+    uint64_t base_seed = 21;
+    sim_init(base_seed, STEP_LIMIT, TIME_LIMIT_NS, 0, dir);
+    for (uint32_t i = 0; i < SIM_TRACE_ENTRIES + NOTE_EXTRA; i++) {
+        sim_trace_note("note", (i == 0 && seed == 1) ? 1u : 0u, i);
+    }
+    uint64_t hash = sim_trace_hash();
+    write_all(fd, &hash, sizeof hash);
+    sim_exit_with(SIM_PASS, "notes");
+}
+
+static char* slurp(const char* path) {
+    char* buf = malloc(FILE_BYTES_MAX);
+    if (buf == nullptr) return nullptr;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) { free(buf); return nullptr; }
+    size_t total = 0;
+    for (;;) {
+        ssize_t n = read(fd, buf + total, FILE_BYTES_MAX - 1 - total);
+        if (n <= 0) break;
+        total += (size_t)n;
+    }
+    close(fd);
+    buf[total] = '\0';
+    return buf;
+}
+
+/* T11: the hash covers a record that the ring has dropped. */
+static int test_hash_covers_dropped_records(void) {
+    char dir_a[256], dir_b[256];
+    dir_join(dir_a, sizeof dir_a, "t11a");
+    dir_join(dir_b, sizeof dir_b, "t11b");
+    if (mkdir(dir_a, 0755) != 0 && errno != EEXIST) return -1;
+    if (mkdir(dir_b, 0755) != 0 && errno != EEXIST) return -1;
+    uint64_t hash_a = 0, hash_b = 0;
+    /* the child's "seed" argument only picks the note; the run's seed is 21 in both */
+    if (child_result(child_notes, 0, dir_a, &hash_a, sizeof hash_a) != 0) return -1;
+    if (child_result(child_notes, 1, dir_b, &hash_b, sizeof hash_b) != 0) return -1;
+    if (hash_a == hash_b) {
+        fprintf(stderr, "sim_sched_test: T11 a change to a dropped record left the hash equal\n");
+        return -1;
+    }
+    char path_a[300], path_b[300];
+    snprintf(path_a, sizeof path_a, "%s/21.trace", dir_a);
+    snprintf(path_b, sizeof path_b, "%s/21.trace", dir_b);
+    char* file_a = slurp(path_a);
+    char* file_b = slurp(path_b);
+    int rc = -1;
+    if (file_a != nullptr && file_b != nullptr) {
+        const char* body_a = strchr(file_a, '\n');
+        const char* body_b = strchr(file_b, '\n');
+        if (body_a == nullptr || body_b == nullptr || strcmp(body_a, body_b) != 0) {
+            fprintf(stderr, "sim_sched_test: T11 the two rings differ, so the test proves nothing\n");
+        } else if (header_field(file_a, "retained=") != SIM_TRACE_ENTRIES) {
+            fprintf(stderr, "sim_sched_test: T11 the ring did not fill\n");
+        } else {
+            rc = 0;
+        }
+    }
+    free(file_a);
+    free(file_b);
+    if (rc == 0) printf("sim_sched_test: T11 hash covers dropped records: PASS (ring equal, hash %016" PRIx64 " vs %016" PRIx64 ")\n", hash_a, hash_b);
+    return rc;
+}
+
+/* T12: the header names the worker count and a 16 digit hash. */
+static int test_header_names_workers_and_hash(void) {
+    char dir[256];
+    dir_join(dir, sizeof dir, "t12");
+    if (run_child(WORK_YIELD_10, 12, dir) != 0) return -1;
+    if (read_trace(dir, 12, g_file_a) < 0) return -1;
+    const char* eol = strchr(g_file_a, '\n');
+    const char* w = strstr(g_file_a, " workers=8 ");
+    const char* h = strstr(g_file_a, " hash=");
+    if (eol == nullptr || w == nullptr || h == nullptr || w > eol || h > eol) {
+        fprintf(stderr, "sim_sched_test: T12 the header lacks workers=8 or hash=\n");
+        return -1;
+    }
+    for (uint32_t i = 0; i < 16; i++) {
+        char ch = h[6 + i];
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+            fprintf(stderr, "sim_sched_test: T12 hash digit %u is not lowercase hex\n", i);
+            return -1;
+        }
+    }
+    if (h[22] != ' ') {
+        fprintf(stderr, "sim_sched_test: T12 the hash is not exactly 16 digits\n");
+        return -1;
+    }
+    printf("sim_sched_test: T12 header names workers and hash: PASS\n");
+    return 0;
+}
+
+/* T13: the simulated worker count is not the machine's. */
+static int test_fixed_workers_ignores_gomaxprocs(void) {
+    if (setenv("GOMAXPROCS", "3", 1) != 0) return -1;
+    if (unsetenv("GOO_SIM_WORKERS") != 0) return -1;
+    int workers = goo_os_fixed_worker_count();
+    if (workers != 8) {
+        fprintf(stderr, "sim_sched_test: T13 got %d workers with GOMAXPROCS=3, want 8\n", workers);
+        return -1;
+    }
+    printf("sim_sched_test: T13 fixed workers ignore GOMAXPROCS: PASS\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 || strlen(argv[1]) >= sizeof g_base_dir - 8) {
         fprintf(stderr, "usage: sim_sched_test <trace-base-dir>\n");
@@ -665,10 +869,14 @@ int main(int argc, char** argv) {
     if (test_preempt_costs_time() != 0) { printf("sim_sched_test: T7 a preemption costs time: FAIL\n"); failed++; }
     if (test_preempt_bounds() != 0) { printf("sim_sched_test: T8 preemption bounds: FAIL\n"); failed++; }
     if (test_spin_sleeper() != 0) { printf("sim_sched_test: T9 a sleeper under a spinner wakes: FAIL\n"); failed++; }
+    if (test_random_u64_replays() != 0) { printf("sim_sched_test: T10 random_u64 replays: FAIL\n"); failed++; }
+    if (test_hash_covers_dropped_records() != 0) { printf("sim_sched_test: T11 hash covers dropped records: FAIL\n"); failed++; }
+    if (test_header_names_workers_and_hash() != 0) { printf("sim_sched_test: T12 header names workers and hash: FAIL\n"); failed++; }
+    if (test_fixed_workers_ignores_gomaxprocs() != 0) { printf("sim_sched_test: T13 fixed workers ignore GOMAXPROCS: FAIL\n"); failed++; }
     if (failed != 0) {
-        printf("sim_sched_test: %d of 9 FAILED\n", failed);
+        printf("sim_sched_test: %d of 13 FAILED\n", failed);
         return 1;
     }
-    printf("sim_sched_test: 9 of 9 PASS\n");
+    printf("sim_sched_test: 13 of 13 PASS\n");
     return 0;
 }

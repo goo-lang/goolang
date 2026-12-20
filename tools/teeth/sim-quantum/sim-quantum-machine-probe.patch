@@ -1,0 +1,18 @@
+diff --git a/src/runtime/sim/sim_os.c b/src/runtime/sim/sim_os.c
+index c7c5df40..86a76d4c 100644
+--- a/src/runtime/sim/sim_os.c
++++ b/src/runtime/sim/sim_os.c
+@@ -131,9 +131,12 @@ void sim_os_set_workers(int workers) {
+ 
+ /* Never GOMAXPROCS or the CPU count: a seed must mean the same run on every
+  * machine. */
++extern int goo_default_thread_count(void);
+ int goo_os_fixed_worker_count(void) {
+     GOO_ASSERT(g_workers >= SIM_WORKERS_MIN && g_workers <= SIM_WORKERS_MAX);
+-    return g_workers;
++    /* CONTROL: the host count (GOMAXPROCS, else the CPUs) leaks back. */
++    int host = goo_default_thread_count();
++    return host > SIM_WORKERS_MAX ? SIM_WORKERS_MAX : host;
+ }
+ 
+ /* A draw of the scheduler's own stream. It does not yield: it orders nothing. */

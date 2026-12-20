@@ -1,0 +1,15 @@
+package pkg_deadlock
+
+import "testing"
+
+func send(out chan int) {
+	out <- 1
+}
+
+// Every seed deadlocks: the second receive has no sender.
+func TestStuck(t *testing.T) {
+	out := make(chan int)
+	go send(out)
+	<-out
+	<-out
+}

@@ -1,4 +1,4 @@
-/* tests/sim/sim_main.c — the process entry of a program under the simulator
+/* src/runtime/sim/sim_main.c — the process entry of a program under the simulator
  * (spec section 8). The program's own main is renamed goo_sim_program_main
  * at compile time (-Dmain=goo_sim_program_main); this main reads the run
  * from the environment and runs that program as coroutine 0.
@@ -13,6 +13,8 @@
  *   GOO_SIM_PREEMPT_PPM                 decimal 0..1000000, default
  *                                       SIM_PREEMPT_PPM_DEFAULT (15625);
  *                                       0 turns seeded preemption off
+ *   GOO_SIM_WORKERS                     decimal 1..16, default 8: the scheduler's
+ *                                       worker count (GOMAXPROCS is ignored)
  * A malformed value is a usage error, exit 64, before the run starts: a
  * typo must not quietly fall back to a default and run a different test.
  *
@@ -32,7 +34,12 @@
 /* TRACE_DIR_BYTES is sim_sched.c's buffer; sim_init asserts the same bound. */
 enum { USAGE_EXIT = 64, U64_DIGITS_MAX = 20, TRACE_DIR_BYTES = 256 };
 
-extern int goo_sim_program_main(void);
+extern int goo_sim_program_main(int argc, char** argv);
+
+/* The process's own argc and argv, kept for coroutine 0: the program reads
+ * os.Args from them. A program whose main takes no parameters ignores both. */
+static int g_argc;
+static char** g_argv;
 
 [[noreturn]] static void usage_exit(const char* name, const char* want) {
     GOO_ASSERT(name != nullptr);
@@ -73,11 +80,13 @@ static bool env_flag(const char* name) {
 static void* program_thread(void* arg) {
     GOO_ASSERT(arg == nullptr);
     GOO_ASSERT(sim_current()->id == 0);
-    int status = goo_sim_program_main();
+    int status = goo_sim_program_main(g_argc, g_argv);
     sim_exit_program(status);
 }
 
-int main(void) {
+int main(int argc, char** argv) {
+    g_argc = argc;
+    g_argv = argv;
     uint64_t seed = env_u64("GOO_SIM_SEED", 1);
     uint64_t step_limit = env_u64("GOO_SIM_STEP_LIMIT", 1000000);
     uint64_t time_limit_ns = env_u64("GOO_SIM_TIME_LIMIT_NS", 10000000000ull);
@@ -88,10 +97,14 @@ int main(void) {
      * thread (spec section 6, "Seeded preemption"). */
     uint64_t preempt_ppm = env_u64("GOO_SIM_PREEMPT_PPM", SIM_PREEMPT_PPM_DEFAULT);
     if (preempt_ppm > SIM_PPM_ONE) usage_exit("GOO_SIM_PREEMPT_PPM", "at most 1000000");
+    uint64_t workers = env_u64("GOO_SIM_WORKERS", SIM_WORKERS_DEFAULT);
+    if (workers < SIM_WORKERS_MIN || workers > SIM_WORKERS_MAX) usage_exit("GOO_SIM_WORKERS", "between 1 and 16");
+    GOO_ASSERT(workers >= SIM_WORKERS_MIN && workers <= SIM_WORKERS_MAX);
     const char* trace_dir = getenv("GOO_SIM_TRACE_DIR");
     if (trace_dir == nullptr) usage_exit("GOO_SIM_TRACE_DIR", "set to a directory");
     if (trace_dir[0] == '\0') usage_exit("GOO_SIM_TRACE_DIR", "set to a directory");
     if (strnlen(trace_dir, TRACE_DIR_BYTES) >= TRACE_DIR_BYTES) usage_exit("GOO_SIM_TRACE_DIR", "shorter than 256 bytes");
+    sim_os_set_workers((int)workers);
     sim_os_set_faults(env_flag("GOO_SIM_FAULT_SPURIOUS_WAKE"),
                       env_flag("GOO_SIM_FAULT_THREAD_CREATE_EAGAIN"));
 

@@ -1,3 +1,4 @@
+load("//tools:defs.bzl", "goo_cc_test")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 # The shared assertion and verdict surface for the C unit suites.
@@ -45,3 +46,17 @@ cc_library(
 # suites, which link against it instead. ast/ast_free_leak_test.c is exported
 # from //tests/unit/ast, because that directory is its own package.
 exports_files(["goo_check.h"])
+
+# The state-vector kernel behind the Goo package qsim. The refusal and seed
+# rows fork a child, because goo_panic ends the process and the seed is read
+# once for each process.
+goo_cc_test(
+    name = "qsim_test",
+    size = "small",
+    srcs = ["qsim_test.c"],
+    deps = [
+        ":goo_check",
+        "//include:qsim_h",
+        "//src/runtime:qsim",
+    ],
+)

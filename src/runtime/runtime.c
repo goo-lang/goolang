@@ -982,6 +982,14 @@ double goo_math_sqrt(double x) {
     return sqrt(x);
 }
 
+double goo_math_sin(double x) {
+    return sin(x);
+}
+
+double goo_math_cos(double x) {
+    return cos(x);
+}
+
 double goo_math_pow(double x, double y) {
     return pow(x, y);
 }

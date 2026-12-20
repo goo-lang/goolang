@@ -1,12 +1,14 @@
-/* tests/sim/sim.h — the deterministic simulator's scheduler, virtual clock
+/* src/runtime/sim/sim.h — the deterministic simulator's scheduler, virtual clock
  * and trace ring (spec: docs/superpowers/specs/2026-09-03-deterministic-
  * simulation-design.md, section 6). Every simulated OS thread is a ucontext
  * coroutine on ONE real thread; every seam call ends in sim_yield_point(),
  * where a seeded xorshift64* picks the next runnable coroutine. All storage
  * is static and sized by the constants below: nothing is allocated after
- * sim_init(). */
+ * sim_init(), except the one mapping of the guard-paged coroutine stacks (see
+ * sim_thread_t). */
 #ifndef GOO_SIM_H
 #define GOO_SIM_H
+#include <stddef.h>
 #include <stdint.h>
 #include <ucontext.h>
 
@@ -27,6 +29,10 @@
  * The next free past it is the verdict limit-freed-mutexes. */
 #define SIM_QUARANTINE_MAX 16384u
 #define SIM_TRACE_ENTRIES  65536u
+/* The simulated worker count: GOO_SIM_WORKERS, within these bounds. */
+#define SIM_WORKERS_DEFAULT 8
+#define SIM_WORKERS_MIN     1
+#define SIM_WORKERS_MAX     16
 
 /* Seeded preemption (spec section 6, "Seeded preemption"): at each
  * scheduling decision the seed deschedules the picked coroutine with
@@ -63,7 +69,12 @@ typedef struct sim_thread {
     void*          (*func)(void*);
     void*            arg;
     void*            result;
-    unsigned char    stack[SIM_STACK_BYTES];
+    /* The top of this coroutine's stack: SIM_STACK_BYTES (256 KiB, for every
+     * coroutine, main included; production main has 8 MiB) above one
+     * PROT_NONE guard page. An overflow faults on the guard page (SIGSEGV,
+     * exit 139) where an array inside this struct would overwrite the thread
+     * table. Every stack lies in ONE mapping (sim_sched.c, stacks_map). */
+    unsigned char*   stack;
     goo_worker_tls_t tls;            /* goo_os_tls() of this coroutine; zeroed at spawn */
 } sim_thread_t;
 
@@ -85,6 +96,15 @@ uint32_t  sim_wake_all(const void* on, enum sim_state why);
 void      sim_sleep_until(uint64_t wake_at_ns);
 uint64_t  sim_now_ns(void);
 uint32_t  sim_random_below(uint32_t n);          /* seeded; n > 0 */
+/* The same xorshift64* stream as sim_random_below: one draw is one step in
+ * the scheduling sequence, so a seed fixes the program's randomness too. */
+uint64_t  sim_random_u64(void);
+/* One trace record (name, a, b). It takes no step and moves no thread. The
+ * ring keeps the last SIM_TRACE_ENTRIES records. */
+void      sim_trace_note(const char* what, uint64_t a, uint64_t b);
+/* FNV-1a 64 over the bytes of EVERY record at the moment it is recorded, so
+ * it covers records that the ring later drops. The header prints it. */
+uint64_t  sim_trace_hash(void);
 /* Flushes stdio, writes the trace, then _exit: a verdict never runs the
  * atexit handlers, but the program's output survives it. */
 [[noreturn]] void sim_exit_with(enum sim_verdict verdict, const char* detail);
@@ -96,7 +116,11 @@ void      sim_run_until_done(void);              /* Task 5's main loop: returns 
  * other status. Call only from a coroutine. */
 [[noreturn]] void sim_exit_program(int status);
 
-/* tests/sim/sim_os.c, the seam over this scheduler. Faults are off until
+/* src/runtime/sim/sim_os.c, the seam over this scheduler. Faults are off until
  * this call turns one on; sim_main.c reads them from the environment. */
 void      sim_os_set_faults(bool spurious_wake, bool thread_create_eagain);
+/* The simulated scheduler's worker count, 1..16, default 8 (it does not read
+ * GOMAXPROCS, so a seed means the same on every machine). sim_main.c sets it
+ * from GOO_SIM_WORKERS before the first seam call. */
+void      sim_os_set_workers(int workers);
 #endif

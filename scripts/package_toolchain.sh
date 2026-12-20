@@ -8,6 +8,7 @@
 #     <root>/bin/goo
 #     <root>/lib/goostd/<pkg>/...
 #     <root>/lib/libgoo_runtime.a
+#     <root>/lib/libgoo_runtime_sim.a
 #
 # needs no environment variable and no wrapper. See ADR 0006.
 #
@@ -43,9 +44,11 @@ fi
 # what exported it.
 COMPILER="${COMPILER:-$ROOT/bin/goo}"
 RUNTIME="${GOO_RUNTIME:-$ROOT/lib/libgoo_runtime.a}"
+RUNTIME_SIM="${GOO_RUNTIME_SIM:-$ROOT/lib/libgoo_runtime_sim.a}"
 case "$COMPILER" in /*) ;; *) COMPILER="$PWD/$COMPILER" ;; esac
 case "$RUNTIME" in /*) ;; *) RUNTIME="$PWD/$RUNTIME" ;; esac
-for f in "$COMPILER" "$RUNTIME"; do
+case "$RUNTIME_SIM" in /*) ;; *) RUNTIME_SIM="$PWD/$RUNTIME_SIM" ;; esac
+for f in "$COMPILER" "$RUNTIME" "$RUNTIME_SIM"; do
 	[ -f "$f" ] || { echo "package_toolchain: missing $f (run make first)" >&2; exit 1; }
 done
 
@@ -66,6 +69,7 @@ STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/$NAME/bin" "$STAGE/$NAME/lib/goostd"
 cp "$COMPILER" "$STAGE/$NAME/bin/goo"
 cp "$RUNTIME"  "$STAGE/$NAME/lib/libgoo_runtime.a"
+cp "$RUNTIME_SIM" "$STAGE/$NAME/lib/libgoo_runtime_sim.a"
 
 count=0
 for entry in $PKGS; do
@@ -97,6 +101,7 @@ if [ "$STAGE_ONLY" -eq 1 ]; then
 	mkdir -p "$PREFIX/bin" "$PREFIX/lib"
 	cp "$STAGE/$NAME/bin/goo" "$PREFIX/bin/goo"
 	cp "$STAGE/$NAME/lib/libgoo_runtime.a" "$PREFIX/lib/libgoo_runtime.a"
+	cp "$STAGE/$NAME/lib/libgoo_runtime_sim.a" "$PREFIX/lib/libgoo_runtime_sim.a"
 	rm -rf "$PREFIX/lib/goostd"
 	cp -r "$STAGE/$NAME/lib/goostd" "$PREFIX/lib/goostd"
 	[ -f "$STAGE/$NAME/lib/goo-toolchain.txt" ] && \

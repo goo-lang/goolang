@@ -1,0 +1,8 @@
+// Task 6 panic case: NewCircuit above the 20 qubit limit
+package main
+
+import "quantum"
+
+func main() {
+	quantum.NewCircuit(21)
+}

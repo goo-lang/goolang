@@ -1,11 +1,11 @@
 diff --git a/src/compiler/goo.c b/src/compiler/goo.c
-index c41ad944..73d8e189 100644
+index f2741472..355d0ae2 100644
 --- a/src/compiler/goo.c
 +++ b/src/compiler/goo.c
-@@ -160,6 +160,8 @@ int main(int argc, char* argv[]) {
-     if (success && options->run_after_compile && !options->emit_llvm_ir) {
-         exit_code = run_program(options->output_file, options->run_args,
-                                 options->run_arg_count, options->verbose);
+@@ -182,6 +182,8 @@ int main(int argc, char* argv[]) {
+             ? run_sim_program(options)
+             : run_program(options->output_file, options->run_args,
+                           options->run_arg_count, options->verbose);
 +        // CONTROL (run-exit-probe): `goo -r` drops the child exit code.
 +        if (!options->delete_output_after_run) exit_code = 0;
      }

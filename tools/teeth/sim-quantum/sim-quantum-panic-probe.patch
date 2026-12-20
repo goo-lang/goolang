@@ -1,0 +1,13 @@
+diff --git a/goostd/quantum/quantum.go b/goostd/quantum/quantum.go
+index 6cb21b58..fd3106cc 100644
+--- a/goostd/quantum/quantum.go
++++ b/goostd/quantum/quantum.go
+@@ -71,7 +71,7 @@ func (c *Circuit) NumQubits() int {
+ 
+ func (c *Circuit) check(q int) {
+ 	if q < 0 || q >= c.n {
+-		panic(fmt.Sprintf("quantum: qubit %d out of range [0,%d)", q, c.n))
++		panic(fmt.Sprintf("quantum: qubit %d out of range [0,%d) (CONTROL: a suffix)", q, c.n))
+ 	}
+ }
+ 

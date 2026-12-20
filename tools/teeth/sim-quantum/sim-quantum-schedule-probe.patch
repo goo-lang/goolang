@@ -1,0 +1,39 @@
+diff --git a/src/runtime/sim/sim_sched.c b/src/runtime/sim/sim_sched.c
+index 1dfa82b0..217bea7a 100644
+--- a/src/runtime/sim/sim_sched.c
++++ b/src/runtime/sim/sim_sched.c
+@@ -388,7 +388,10 @@ static uint32_t runnable_pick(void) {
+         if (g_threads[i].state == SIM_RUNNABLE) ids[count++] = i;
+     }
+     if (count == 0) return SIM_NONE;
+-    uint32_t pick = ids[sim_random_below(count)];
++    /* CONTROL: the draw is still consumed, so the stream stays aligned, but the
++     * choice ignores it and takes the first runnable thread. */
++    (void)sim_random_below(count);
++    uint32_t pick = ids[0];
+     GOO_ASSERT(pick < g_thread_count);
+     GOO_ASSERT(g_threads[pick].state == SIM_RUNNABLE);
+     return pick;
+@@ -500,7 +503,10 @@ static bool preempt_drawn(void) {
+     if (g_preempt_ppm == 0) return false;
+     uint32_t draw = sim_random_below(SIM_PPM_ONE);
+     GOO_ASSERT(draw < SIM_PPM_ONE);
+-    return draw < g_preempt_ppm;
++    /* CONTROL: the same for the preemption model: the draw is consumed and
++     * no preemption ever hits. */
++    (void)draw;
++    return false;
+ }
+ 
+ /* Log-uniform: an exponent e uniform in [MIN, MAX], then a mantissa
+@@ -684,7 +690,9 @@ uint32_t sim_wake_one(const void* on, enum sim_state why) {
+     uint32_t waiters[SIM_WAITERS_MAX];
+     uint32_t n = collect_waiters(on, why, waiters);
+     if (n == 0) return 0;
+-    uint32_t id = waiters[sim_random_below(n)];
++    /* CONTROL: the same for the choice of the waiter to wake. */
++    (void)sim_random_below(n);
++    uint32_t id = waiters[0];
+     make_runnable(id);
+     trace_append("wake_one", id, 0);
+     GOO_ASSERT(g_threads[id].state == SIM_RUNNABLE);

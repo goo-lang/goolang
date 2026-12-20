@@ -1,0 +1,9 @@
+// Task 6 panic case: a qubit index past the end
+package main
+
+import "quantum"
+
+func main() {
+	c := quantum.NewCircuit(4)
+	c.H(5)
+}

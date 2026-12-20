@@ -129,3 +129,5 @@ __pycache__/
 /template_macro_test
 /user.bazelrc
 /diagnostic_test
+# The default trace directory of goo run --sim and goo test --sim.
+goo-sim-traces/
