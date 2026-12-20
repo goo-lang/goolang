@@ -867,6 +867,9 @@ SRC_PROBE_SOURCES = [
     "//src/errors:probe_sources", "//src/lexer:probe_sources",
     "//src/package:probe_sources", "//src/parser:probe_sources",
     "//src/runtime:probe_sources", "//src/types:probe_sources",
+    # A package of its own, so the glob of //src/runtime does not reach it.
+    # Without this row, each gate that scans src/ ran blind to the simulator.
+    "//src/runtime/sim:sources",
     "//:src_orphan_sources",
 ]
 
