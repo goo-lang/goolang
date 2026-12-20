@@ -108,6 +108,12 @@ int main(void) {
     assert(str_eq(err, "far: closed"));
     pthread_join(t, NULL);
 
+    // Issue #470: a recv that STARTS after the close ended is "far: closed"
+    // too, not a panic. A recv pump that is between two receives when its
+    // socket is closed makes exactly this call (lanes.RunFar's teardown).
+    assert(goo_far_recv_f64(b, &v, &err) == 0);
+    assert(str_eq(err, "far: closed"));
+
     // Hard failure branch: malformed URL.
     int64_t c = -1;
     assert(goo_far_listen("bogus://nope", &c, &err) == 0);
@@ -119,6 +125,11 @@ int main(void) {
     snprintf(url2, sizeof(url2), "ipc://%s/sock2", dir);
     int64_t l = -1;
     assert(goo_far_listen(url2, &l, &err) == 1);
+    // The table gives the slot of the closed b to l. The old handle must stay
+    // closed: it must not read the new socket in that slot.
+    assert(l != b);
+    assert(goo_far_recv_f64(b, &v, &err) == 0);
+    assert(str_eq(err, "far: closed"));
     nng_socket raw;
     assert(nng_pair1_open(&raw) == 0);
     assert(nng_dial(raw, url2, NULL, 0) == 0);
