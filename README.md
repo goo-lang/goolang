@@ -311,6 +311,24 @@ Coverage against Go's official API manifest (`$GOROOT/api/go1*.txt`) is continuo
 - **202 / 202 exported stdlib + runtime symbols** verified across **598 golden fixtures** and **5 `goostd` package test suites**.
 - **142 Go standard-library API symbols** across **17 Go packages** (`docs/stdlib-coverage.json`, matched by name against the `linux/amd64` lines of the Go 1.27.5 API manifest, out of 8,433), led by `math/bits` (**88.0%**), `math/rand` (**78.3%**), `sort` (**63.6%**), `unicode/utf8` (**31.6%**), `strings` (**31.1%**), `errors` (**28.6%**), `path/filepath` (**22.2%**), `strconv` (**15.8%**), and `fmt` (**13.8%**).
 
+### Go Test Corpus Pass Rate
+
+The gate `superset_probe` compiles programs of the Go distribution's own test suite with `bin/goo`. The corpus is `third_party/go-test-corpus/go1.27.4/`: the 794 programs of `test/` and `test/fixedbugs/` in Go 1.27.4 whose first line is exactly `// run`. Programs of other kinds (`// compile`, `// errorcheck`, `// build` and so on) are not in the corpus.
+
+| Level | What passes | Programs |
+| :--- | :--- | :---: |
+| L1 parse | `bin/goo --emit-ast-json` exits 0 | 561 / 794 (70.6%) |
+| L2 compile | `bin/goo -o prog` exits 0 and writes a program | 214 / 794 (27.0%) |
+| L3 run | the program exits 0 within 10 s with no stdin, and its stdout equals the `.out` file when one exists (45 programs have one) | 204 / 794 (25.7%) |
+
+So **Goo compiles and runs correctly 204 of the 794 programs (25.7%)**. Most of these programs check themselves and panic on a wrong result, so L3 means "exit 0", not "output compared", for the 749 programs without a `.out` file. One program (`fixedbugs/issue34395.go`) does not finish compiling and counts as a failure. The corpus is not filtered further. Reproduce the numbers with:
+
+```bash
+tools/bazel_local.sh test //tests/probes:superset_probe --test_output=all   # last line: superset-probe: PASS (L1 561/794, L2 214/794, L3 204/794 ...)
+```
+
+The probe is a ratchet: a program that stops passing fails the gate, and `tests/superset/pass-L{1,2,3}.txt` list the programs recorded as passing (a lower bound until someone runs `--update`).
+
 ---
 
 ## Verification Architecture
