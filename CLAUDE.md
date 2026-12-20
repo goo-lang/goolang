@@ -601,6 +601,12 @@ os.ReadFile(p)` ports unchanged; convert with `string(data)`. It returned
 the result as a string needs `string(...)`. The slice takes over the runtime's
 read buffer (no copy).
 
+`os.ReadLine()` returns one line of standard input as `!string`, without its
+line ending. It removes the `\n` AND a `\r` before it, so a CRLF file and an LF
+file give the same lines. This is by design (owner decision, 2026-12-20): a
+caller that needs the raw bytes reads with `os.ReadFile`. It is a Goo function
+with no Go equivalent.
+
 `math/rand` is a third kind: a Goo-AUTHORED package in `goostd/rand` with Go's
 API, NOT vendored source. Its generator is SplitMix64, so a seed gives a
 different sequence than Go's, and the shared generator starts at seed 1 (Go
