@@ -1,0 +1,11 @@
+// goo0-reject: call of new
+package main
+
+type T struct {
+	n int
+}
+
+func main() {
+	p := new(T)
+	p.n = 1
+}

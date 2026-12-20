@@ -1529,6 +1529,16 @@ static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode*
         case AST_PAREN_EXPR:      // a map literal (MapLitNode)
             return true;
 
+        // `[]byte(s)` COPIES. The checker admits only a string operand here
+        // (expression_checker.c), and codegen lowers every one to
+        // goo_bytes_from_string, which allocates and memcpy's. So the result
+        // aliases nothing, even when s is borrowed. A slice-to-slice
+        // conversion, which would share its array, never reaches this node.
+        case AST_SLICE_CONVERSION:
+            // The grammar's `slice_type ( expression )` always fills operand.
+            GOO_ASSERT(((SliceConvNode*)value)->operand != NULL);
+            return true;
+
         case AST_CALL_EXPR:
             return call_result_is_owned(c, pe, value);
 

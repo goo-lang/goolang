@@ -1,0 +1,12 @@
+diff --git a/scripts/goo0_emit_probe.sh b/scripts/goo0_emit_probe.sh
+index 6800a07d..3e64230f 100755
+--- a/scripts/goo0_emit_probe.sh
++++ b/scripts/goo0_emit_probe.sh
+@@ -73,7 +73,6 @@ check_programs() {
+             "$s1" "$f" "$O" "$W/s1bin" > "$W/build.log" 2>&1 \
+                 || { cat "$W/build.log"; echo "    stage 1 did not build $f at -O$O"; return 1; }
+             run "$W/s1bin" "$W/s1"
+-            same "$W/want" "$W/s1" "$f at -O$O: stage 1's build against the expected result" || return 1
+             "$ref" "$f" "$O" "$W/refbin" > "$W/build.log" 2>&1 \
+                 || { cat "$W/build.log"; echo "    bin/goo did not build $f at -O$O"; return 1; }
+             run "$W/refbin" "$W/ref"

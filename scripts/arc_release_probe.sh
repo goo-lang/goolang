@@ -627,5 +627,69 @@ elif ! diff -q $WORK/arc_tup_off.out $WORK/arc_tup_on.out > /dev/null; then \
 else \
   echo "  tuple ON:   clean, 0 bytes, escaping target untouched, output matches the control (was $tu_off)"; \
 fi; \
+get_fixture_bin arc_rf_off "$WORK/arc_rf_off" examples/arc_release_readfile_probe.goo off || exit 1; \
+BIN_arc_rf_off="$FIXTURE_BIN"; \
+get_fixture_bin arc_rf_on "$WORK/arc_rf_on" examples/arc_release_readfile_probe.goo on || exit 1; \
+BIN_arc_rf_on="$FIXTURE_BIN"; \
+valgrind --leak-check=full "$BIN_arc_rf_off" > $WORK/arc_rf_off.out 2> $WORK/arc_rf_off.vg; \
+rfd=$(grep -oP "definitely lost: \K[0-9,]+" $WORK/arc_rf_off.vg | tr -d , ); \
+rfi=$(grep -oP "indirectly lost: \K[0-9,]+" $WORK/arc_rf_off.vg | tr -d , ); \
+rf_off=$(( ${rfd:-0} + ${rfi:-0} )); \
+if [ "$rf_off" -eq 0 ]; then \
+  echo "  FAIL: ReadFile probe leaked nothing with the release OFF — it measures nothing"; fail=1; \
+else \
+  echo "  ReadFile OFF: $rf_off bytes leaked (${rfd:-0} direct + ${rfi:-0} indirect)"; \
+fi; \
+valgrind --leak-check=full --error-exitcode=99 "$BIN_arc_rf_on" > $WORK/arc_rf_on.out 2> $WORK/arc_rf_on.vg; \
+rc=$?; \
+rfd2=$(grep -oP "definitely lost: \K[0-9,]+" $WORK/arc_rf_on.vg | tr -d , ); \
+rfi2=$(grep -oP "indirectly lost: \K[0-9,]+" $WORK/arc_rf_on.vg | tr -d , ); \
+rf_on=$(( ${rfd2:-0} + ${rfi2:-0} )); \
+: "Access first, then leak, then rc -- see the owned-key block above." ; \
+if grep -qE "Invalid read|Invalid write|Invalid free|double free" $WORK/arc_rf_on.vg; then \
+  echo "  FAIL: a ReadFile result was released while still live"; tail -30 $WORK/arc_rf_on.vg; fail=1; \
+elif [ "$rf_on" -ne 0 ]; then \
+  echo "  FAIL: ReadFile probe still leaked $rf_on bytes"; \
+  grep -A4 "definitely lost in loss record" $WORK/arc_rf_on.vg | head -24; fail=1; \
+elif [ $rc -ne 0 ]; then \
+  echo "  FAIL: valgrind exited $rc with no leak and no invalid access — read the log"; \
+  tail -30 $WORK/arc_rf_on.vg; fail=1; \
+elif ! diff -q $WORK/arc_rf_off.out $WORK/arc_rf_on.out > /dev/null; then \
+  echo "  FAIL: ReadFile probe output differs from the GOO_ARC_RELEASE=0 control"; fail=1; \
+else \
+  echo "  ReadFile ON: clean, 0 bytes, escaping buffer untouched, output matches the control (was $rf_off)"; \
+fi; \
+get_fixture_bin arc_bc_off "$WORK/arc_bc_off" examples/arc_release_bytesconv_probe.goo off || exit 1; \
+BIN_arc_bc_off="$FIXTURE_BIN"; \
+get_fixture_bin arc_bc_on "$WORK/arc_bc_on" examples/arc_release_bytesconv_probe.goo on || exit 1; \
+BIN_arc_bc_on="$FIXTURE_BIN"; \
+valgrind --leak-check=full "$BIN_arc_bc_off" > $WORK/arc_bc_off.out 2> $WORK/arc_bc_off.vg; \
+bcd=$(grep -oP "definitely lost: \K[0-9,]+" $WORK/arc_bc_off.vg | tr -d , ); \
+bci=$(grep -oP "indirectly lost: \K[0-9,]+" $WORK/arc_bc_off.vg | tr -d , ); \
+bc_off=$(( ${bcd:-0} + ${bci:-0} )); \
+if [ "$bc_off" -eq 0 ]; then \
+  echo "  FAIL: []byte(s) probe leaked nothing with the release OFF — it measures nothing"; fail=1; \
+else \
+  echo "  bytesconv OFF: $bc_off bytes leaked (${bcd:-0} direct + ${bci:-0} indirect)"; \
+fi; \
+valgrind --leak-check=full --error-exitcode=99 "$BIN_arc_bc_on" > $WORK/arc_bc_on.out 2> $WORK/arc_bc_on.vg; \
+rc=$?; \
+bcd2=$(grep -oP "definitely lost: \K[0-9,]+" $WORK/arc_bc_on.vg | tr -d , ); \
+bci2=$(grep -oP "indirectly lost: \K[0-9,]+" $WORK/arc_bc_on.vg | tr -d , ); \
+bc_on=$(( ${bcd2:-0} + ${bci2:-0} )); \
+: "Access first, then leak, then rc -- see the owned-key block above." ; \
+if grep -qE "Invalid read|Invalid write|Invalid free|double free" $WORK/arc_bc_on.vg; then \
+  echo "  FAIL: a []byte(s) array was released while still live"; tail -30 $WORK/arc_bc_on.vg; fail=1; \
+elif [ "$bc_on" -ne 0 ]; then \
+  echo "  FAIL: []byte(s) probe still leaked $bc_on bytes"; \
+  grep -A4 "definitely lost in loss record" $WORK/arc_bc_on.vg | head -24; fail=1; \
+elif [ $rc -ne 0 ]; then \
+  echo "  FAIL: valgrind exited $rc with no leak and no invalid access — read the log"; \
+  tail -30 $WORK/arc_bc_on.vg; fail=1; \
+elif ! diff -q $WORK/arc_bc_off.out $WORK/arc_bc_on.out > /dev/null; then \
+  echo "  FAIL: []byte(s) probe output differs from the GOO_ARC_RELEASE=0 control"; fail=1; \
+else \
+  echo "  bytesconv ON: clean, 0 bytes, output matches the control (was $bc_off)"; \
+fi; \
 if [ $fail -ne 0 ]; then echo "arc-release-probe: FAIL"; exit 1; fi; \
 echo "arc-release-probe: PASS"

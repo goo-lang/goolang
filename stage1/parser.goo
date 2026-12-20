@@ -1,0 +1,982 @@
+// The Goo-0 stage-1 compiler's parser, written in Goo-0 (ADR 0008).
+//
+// It builds the syntax tree Go's go/parser builds for the same file, and
+// tools/goo0_ast.go is that reference: scripts/goo0_parser_probe.sh requires
+// `stage1 ast FILE` and the reference to print the same tree, node for node,
+// with go/ast's position for each node. The grammar decisions are go/parser's
+// (which `{` opens a composite literal, how a parameter list splits into
+// names and types, where a statement needs its semicolon), so each function
+// below names the go/parser function it follows.
+//
+// The tree is uniform: every node is a Node with go/ast's type name, its
+// position, one attribute and its children in order. A child knows its role in
+// its parent (x, lhs, body, ...), and an absent optional child is a node of
+// kind "-", so the dump needs no per-kind code. The children are a linked list
+// (first, last, next), the shape the conformance program proves bin/goo
+// compiles.
+//
+// Anything go/parser accepts that Goo-0 leaves out (a method, a label, a
+// struct tag, an array type, a function literal, ...) is an error here, at the
+// token that shows it. Parsing stops at the first error.
+package main
+
+type Node struct {
+	role string // the slot this node fills in its parent
+	kind string // go/ast's type name, or "-" for an absent optional child
+	line int    // go/ast's node.Pos(); 0 when the dump prints no position
+	col  int
+	attr string // the name, literal or operator; "" if none
+	first *Node
+	last  *Node
+	next  *Node
+	// Set by the checker (checker.goo): the file's index, the node's place in
+	// a pre-order walk, the node's expression fact, if it has one, and a
+	// name's object.
+	file int
+	pre  int
+	fact *Fact
+	obj  *Object
+}
+
+type Parser struct {
+	lx  *Lexer
+	tok Token
+	// go/parser's exprLev: < 0 in a control clause, where `x {` opens the
+	// block and not a composite literal; >= 0 elsewhere.
+	exprLev int
+	err     string // the first error, "" if none
+	errLine int
+	errCol  int
+}
+
+func newParser(src []byte) *Parser {
+	p := &Parser{lx: newLexer(src), tok: Token{kind: tokEOF, lit: "", line: 0, col: 0}, exprLev: 0, err: "", errLine: 0, errCol: 0}
+	advance(p)
+	return p
+}
+
+func newNode(kind string, t Token, attr string) *Node {
+	return &Node{role: "", kind: kind, line: t.line, col: t.col, attr: attr, first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil, obj: nil}
+}
+
+// at gives a node the position of another, for the kinds whose go/ast Pos()
+// is their first child's (BinaryExpr, CallExpr, AssignStmt, ...).
+func at(kind string, pos *Node, attr string) *Node {
+	return &Node{role: "", kind: kind, line: pos.line, col: pos.col, attr: attr, first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil, obj: nil}
+}
+
+// fieldList is a FieldList node: go/ast's position for one says nothing
+// about the program (see tools/goo0_ast.go), so it prints none.
+func fieldList() *Node {
+	return &Node{role: "", kind: "FieldList", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil, obj: nil}
+}
+
+func absent() *Node {
+	return &Node{role: "", kind: "-", line: 0, col: 0, attr: "", first: nil, last: nil, next: nil, file: 0, pre: 0, fact: nil, obj: nil}
+}
+
+func addKid(n *Node, role string, k *Node) {
+	k.role = role
+	k.next = nil
+	if n.first == nil {
+		n.first = k
+	} else {
+		n.last.next = k
+	}
+	n.last = k
+}
+
+// moveKids appends every child of from to n, each under role.
+func moveKids(n *Node, role string, from *Node) {
+	k := from.first
+	for k != nil {
+		nx := k.next
+		addKid(n, role, k)
+		k = nx
+	}
+}
+
+func countKids(n *Node) int {
+	c := 0
+	for k := n.first; k != nil; k = k.next {
+		c++
+	}
+	return c
+}
+
+func advance(p *Parser) {
+	p.tok = next(p.lx)
+	if p.lx.err != "" && p.err == "" {
+		p.err = p.lx.err
+		p.errLine = p.lx.errLine
+		p.errCol = p.lx.errCol
+	}
+}
+
+func errorAt(p *Parser, t Token, msg string) {
+	if p.err == "" {
+		p.err = msg
+		p.errLine = t.line
+		p.errCol = t.col
+	}
+	// Every loop below stops at EOF, so the parse ends here.
+	p.tok = Token{kind: tokEOF, lit: "", line: t.line, col: t.col}
+	p.lx.off = len(p.lx.src)
+	p.lx.insertSemi = false
+}
+
+// found describes the current token the way go/parser's errors do.
+func found(t Token) string {
+	if t.kind == tokSemicolon && t.lit == "\n" {
+		return "newline"
+	}
+	if t.kind == tokEOF {
+		return "EOF"
+	}
+	if t.lit != "" {
+		return t.lit
+	}
+	return "'" + kindName(t.kind) + "'"
+}
+
+func expected(p *Parser, what string) {
+	errorAt(p, p.tok, "expected "+what+", found "+found(p.tok))
+}
+
+func expect(p *Parser, kind int) Token {
+	t := p.tok
+	if t.kind != kind {
+		expected(p, "'"+kindName(kind)+"'")
+		return t
+	}
+	advance(p)
+	return t
+}
+
+// expectSemi follows go/parser's: a statement or declaration ends at a
+// semicolon, written or inserted, or just before a closing ) or }.
+func expectSemi(p *Parser) {
+	if p.tok.kind == tokRParen || p.tok.kind == tokRBrace {
+		return
+	}
+	if p.tok.kind == tokSemicolon {
+		advance(p)
+		return
+	}
+	expected(p, "';'")
+}
+
+// parseFile follows go/parser's parseFile: the package clause, the imports,
+// then the other declarations.
+func parseFile(p *Parser) *Node {
+	pkg := expect(p, tokPackage)
+	name := expect(p, tokIdent)
+	expectSemi(p)
+	f := newNode("File", pkg, name.lit)
+	f.role = "file"
+	for p.tok.kind == tokImport {
+		addKid(f, "decl", parseGenDecl(p))
+	}
+	for p.tok.kind != tokEOF {
+		if p.tok.kind == tokFunc {
+			addKid(f, "decl", parseFuncDecl(p))
+		} else if p.tok.kind == tokConst || p.tok.kind == tokType || p.tok.kind == tokVar {
+			addKid(f, "decl", parseGenDecl(p))
+		} else if p.tok.kind == tokImport {
+			errorAt(p, p.tok, "imports must appear before other declarations")
+		} else {
+			expected(p, "declaration")
+		}
+	}
+	return f
+}
+
+// parseGenDecl follows go/parser's: one spec, or a parenthesized list of
+// them, each ending in its own semicolon.
+func parseGenDecl(p *Parser) *Node {
+	kw := p.tok
+	advance(p)
+	d := newNode("GenDecl", kw, kindName(kw.kind))
+	if p.tok.kind != tokLParen {
+		addKid(d, "spec", parseSpec(p, kw.kind))
+		return d
+	}
+	advance(p)
+	for p.tok.kind != tokRParen && p.tok.kind != tokEOF {
+		addKid(d, "spec", parseSpec(p, kw.kind))
+	}
+	expect(p, tokRParen)
+	expectSemi(p)
+	return d
+}
+
+func parseSpec(p *Parser, keyword int) *Node {
+	if keyword == tokImport {
+		if p.tok.kind != tokString {
+			if p.tok.kind == tokIdent {
+				errorAt(p, p.tok, "import names are not in Goo-0")
+			} else {
+				expected(p, "import path")
+			}
+			return absent()
+		}
+		s := newNode("ImportSpec", p.tok, p.tok.lit)
+		advance(p)
+		expectSemi(p)
+		return s
+	}
+	if keyword == tokType {
+		name := expect(p, tokIdent)
+		s := newNode("TypeSpec", name, "")
+		addKid(s, "name", newNode("Ident", name, name.lit))
+		if p.tok.kind == tokAssign {
+			errorAt(p, p.tok, "type aliases are not in Goo-0")
+			return s
+		}
+		if p.tok.kind == tokLBrack {
+			errorAt(p, p.tok, "generic types are not in Goo-0")
+			return s
+		}
+		addKid(s, "type", parseType(p))
+		expectSemi(p)
+		return s
+	}
+	// const or var: go/parser's parseValueSpec. A const spec may repeat the
+	// previous one's value implicitly, so its type and values are optional; a
+	// var spec has a type, values, or both.
+	s := newNode("ValueSpec", p.tok, "")
+	addKid(s, "name", parseIdent(p))
+	for p.tok.kind == tokComma {
+		advance(p)
+		addKid(s, "name", parseIdent(p))
+	}
+	if keyword == tokConst && (p.tok.kind == tokSemicolon || p.tok.kind == tokRParen || p.tok.kind == tokEOF) {
+		addKid(s, "type", absent())
+		expectSemi(p)
+		return s
+	}
+	if p.tok.kind == tokAssign {
+		addKid(s, "type", absent())
+	} else {
+		addKid(s, "type", parseType(p))
+	}
+	if p.tok.kind == tokAssign {
+		advance(p)
+		vals := parseExprList(p)
+		moveKids(s, "value", vals)
+	}
+	expectSemi(p)
+	return s
+}
+
+func parseIdent(p *Parser) *Node {
+	t := expect(p, tokIdent)
+	return newNode("Ident", t, t.lit)
+}
+
+// parseType parses the types Goo-0 has: a name, []T, *S and struct { ... }.
+func parseType(p *Parser) *Node {
+	t := p.tok
+	if t.kind == tokIdent {
+		advance(p)
+		if p.tok.kind == tokPeriod {
+			// Every Goo-0 type is declared in its own one package.
+			errorAt(p, p.tok, "qualified types are not in Goo-0")
+		}
+		return newNode("Ident", t, t.lit)
+	}
+	if t.kind == tokLBrack {
+		return parseSliceType(p)
+	}
+	if t.kind == tokMul {
+		advance(p)
+		s := newNode("StarExpr", t, "")
+		addKid(s, "x", parseType(p))
+		return s
+	}
+	if t.kind == tokStruct {
+		return parseStructType(p)
+	}
+	if t.kind == tokFunc {
+		errorAt(p, t, "function types are not in Goo-0")
+		return absent()
+	}
+	expected(p, "type")
+	return absent()
+}
+
+// parseSliceType parses []T. A length between the brackets makes an array,
+// which Goo-0 leaves out.
+func parseSliceType(p *Parser) *Node {
+	lb := expect(p, tokLBrack)
+	if p.tok.kind != tokRBrack {
+		errorAt(p, lb, "arrays are not in Goo-0")
+		return absent()
+	}
+	advance(p)
+	a := newNode("ArrayType", lb, "")
+	addKid(a, "elt", parseType(p))
+	return a
+}
+
+// parseStructType follows go/parser's: one field declaration per line, each
+// a list of names and a type. An embedded field and a tag are not Goo-0.
+func parseStructType(p *Parser) *Node {
+	kw := expect(p, tokStruct)
+	st := newNode("StructType", kw, "")
+	expect(p, tokLBrace)
+	fl := fieldList()
+	for p.tok.kind == tokIdent {
+		name := p.tok
+		f := newNode("Field", name, "")
+		addKid(f, "name", parseIdent(p))
+		if p.tok.kind == tokSemicolon || p.tok.kind == tokRBrace || p.tok.kind == tokPeriod {
+			errorAt(p, name, "embedded fields are not in Goo-0")
+			return st
+		}
+		for p.tok.kind == tokComma {
+			advance(p)
+			addKid(f, "name", parseIdent(p))
+		}
+		addKid(f, "type", parseType(p))
+		if p.tok.kind == tokString {
+			errorAt(p, p.tok, "struct tags are not in Goo-0")
+			return st
+		}
+		addKid(fl, "field", f)
+		expectSemi(p)
+	}
+	expect(p, tokRBrace)
+	addKid(st, "fields", fl)
+	return st
+}
+
+// parseFuncDecl follows go/parser's parseFuncDecl.
+func parseFuncDecl(p *Parser) *Node {
+	kw := expect(p, tokFunc)
+	if p.tok.kind == tokLParen {
+		errorAt(p, p.tok, "methods are not in Goo-0")
+		return absent()
+	}
+	d := newNode("FuncDecl", kw, "")
+	addKid(d, "name", parseIdent(p))
+	if p.tok.kind == tokLBrack {
+		errorAt(p, p.tok, "generic functions are not in Goo-0")
+		return d
+	}
+	addKid(d, "params", parseParams(p))
+	if p.tok.kind == tokLParen {
+		addKid(d, "results", parseParams(p))
+	} else if p.tok.kind == tokIdent || p.tok.kind == tokLBrack || p.tok.kind == tokMul || p.tok.kind == tokStruct || p.tok.kind == tokFunc {
+		// One unparenthesized result: a field with a type and no name.
+		typ := parseType(p)
+		fl := fieldList()
+		f := at("Field", typ, "")
+		addKid(f, "type", typ)
+		addKid(fl, "field", f)
+		addKid(d, "results", fl)
+	} else {
+		addKid(d, "results", absent())
+	}
+	if p.tok.kind == tokLBrace {
+		addKid(d, "body", parseBlock(p))
+	} else {
+		addKid(d, "body", absent())
+	}
+	expectSemi(p)
+	return d
+}
+
+// parseParams parses ( ... ) into a FieldList, splitting it the way
+// go/parser's parseParameterList does: if any entry is a name followed by a
+// type, every entry is a name, and a run of bare names takes the next type
+// (a, b int); otherwise every entry is a type (int, string).
+func parseParams(p *Parser) *Node {
+	expect(p, tokLParen)
+	// Each entry is a Field: a bare name is a Field whose only child is an
+	// Ident with role "bare"; a name with a type has a "name" and a "type";
+	// a type alone has a "type".
+	entries := absent()
+	named := false
+	for p.tok.kind != tokRParen && p.tok.kind != tokEOF {
+		if p.tok.kind == tokIdent {
+			id := parseIdent(p)
+			e := at("Field", id, "")
+			if p.tok.kind == tokComma || p.tok.kind == tokRParen || p.tok.kind == tokPeriod {
+				if p.tok.kind == tokPeriod {
+					errorAt(p, p.tok, "qualified types are not in Goo-0")
+				}
+				addKid(e, "bare", id)
+			} else {
+				addKid(e, "name", id)
+				addKid(e, "type", parseType(p))
+				named = true
+			}
+			addKid(entries, "entry", e)
+		} else {
+			typ := parseType(p)
+			e := at("Field", typ, "")
+			addKid(e, "type", typ)
+			addKid(entries, "entry", e)
+		}
+		if p.tok.kind != tokComma {
+			break
+		}
+		advance(p)
+	}
+	expect(p, tokRParen)
+	fl := fieldList()
+	if !named {
+		e := entries.first
+		for e != nil {
+			nx := e.next
+			// A bare name here is a type name: its entry's only child.
+			e.first.role = "type"
+			addKid(fl, "field", e)
+			e = nx
+		}
+		return fl
+	}
+	var group *Node
+	e := entries.first
+	for e != nil {
+		nx := e.next
+		k := e.first
+		if group == nil {
+			group = at("Field", k, "")
+		}
+		if k.role == "bare" {
+			addKid(group, "name", k)
+		} else if k.role == "name" {
+			typ := k.next
+			addKid(group, "name", k)
+			addKid(group, "type", typ)
+			addKid(fl, "field", group)
+			group = nil
+		} else {
+			errorAt(p, Token{kind: tokEOF, lit: "", line: k.line, col: k.col}, "mixed named and unnamed parameters")
+			return fl
+		}
+		e = nx
+	}
+	if group != nil {
+		errorAt(p, Token{kind: tokEOF, lit: "", line: group.line, col: group.col}, "missing parameter type")
+	}
+	return fl
+}
+
+func parseBlock(p *Parser) *Node {
+	lb := expect(p, tokLBrace)
+	b := newNode("BlockStmt", lb, "")
+	parseStmtList(p, b)
+	expect(p, tokRBrace)
+	return b
+}
+
+func parseStmtList(p *Parser, into *Node) {
+	for p.tok.kind != tokCase && p.tok.kind != tokDefault && p.tok.kind != tokRBrace && p.tok.kind != tokEOF {
+		addKid(into, "stmt", parseStmt(p))
+	}
+}
+
+// parseStmt follows go/parser's parseStmt, including which statements take
+// their own semicolon.
+func parseStmt(p *Parser) *Node {
+	t := p.tok
+	switch t.kind {
+	case tokVar, tokConst, tokType:
+		s := newNode("DeclStmt", t, "")
+		addKid(s, "decl", parseGenDecl(p))
+		return s
+	case tokIdent, tokInt, tokChar, tokString, tokLParen, tokLBrack, tokStruct, tokAdd, tokSub, tokMul, tokAnd, tokXor, tokNot:
+		s := parseSimpleStmt(p)
+		expectSemi(p)
+		return s
+	case tokReturn:
+		advance(p)
+		s := newNode("ReturnStmt", t, "")
+		if p.tok.kind != tokSemicolon && p.tok.kind != tokRBrace {
+			moveKids(s, "result", parseExprList(p))
+		}
+		expectSemi(p)
+		return s
+	case tokBreak, tokContinue:
+		advance(p)
+		if p.tok.kind == tokIdent {
+			errorAt(p, p.tok, "labels are not in Goo-0")
+		}
+		s := newNode("BranchStmt", t, kindName(t.kind))
+		expectSemi(p)
+		return s
+	case tokLBrace:
+		s := parseBlock(p)
+		expectSemi(p)
+		return s
+	case tokIf:
+		return parseIf(p)
+	case tokFor:
+		return parseFor(p)
+	case tokSwitch:
+		return parseSwitch(p)
+	case tokSemicolon:
+		advance(p)
+		return newNode("EmptyStmt", t, "")
+	case tokFunc:
+		errorAt(p, t, "function literals are not in Goo-0")
+		return absent()
+	}
+	expected(p, "statement")
+	return absent()
+}
+
+// parseSimpleStmt follows go/parser's: an expression list, then an
+// assignment, an increment or nothing.
+func parseSimpleStmt(p *Parser) *Node {
+	lhs := parseExprList(p)
+	first := lhs.first
+	k := p.tok.kind
+	if k == tokDefine || k == tokAssign || k == tokAddAssign || k == tokSubAssign {
+		s := at("AssignStmt", first, kindName(k))
+		advance(p)
+		moveKids(s, "lhs", lhs)
+		moveKids(s, "rhs", parseExprList(p))
+		return s
+	}
+	if countKids(lhs) > 1 {
+		expected(p, "1 expression")
+		return absent()
+	}
+	if k == tokInc || k == tokDec {
+		s := at("IncDecStmt", first, kindName(k))
+		advance(p)
+		addKid(s, "x", first)
+		return s
+	}
+	if k == tokColon && first.kind == "Ident" {
+		errorAt(p, p.tok, "labels are not in Goo-0")
+		return absent()
+	}
+	s := at("ExprStmt", first, "")
+	addKid(s, "x", first)
+	return s
+}
+
+// condOf turns a header's simple statement into its condition expression,
+// as go/parser's makeExpr does.
+func condOf(p *Parser, s *Node, what string) *Node {
+	if s.kind == "-" {
+		return s
+	}
+	if s.kind != "ExprStmt" {
+		errorAt(p, Token{kind: tokEOF, lit: "", line: s.line, col: s.col}, "expected "+what+", found simple statement")
+		return absent()
+	}
+	return s.first
+}
+
+// parseIf follows go/parser's parseIfStmt and parseIfHeader.
+func parseIf(p *Parser) *Node {
+	kw := expect(p, tokIf)
+	s := newNode("IfStmt", kw, "")
+	if p.tok.kind == tokLBrace {
+		errorAt(p, p.tok, "missing condition in if statement")
+		return s
+	}
+	prev := p.exprLev
+	p.exprLev = -1
+	init := absent()
+	if p.tok.kind != tokSemicolon {
+		init = parseSimpleStmt(p)
+	}
+	cond := absent()
+	if p.tok.kind != tokLBrace {
+		expect(p, tokSemicolon)
+		if p.tok.kind != tokLBrace {
+			cond = parseSimpleStmt(p)
+		}
+	} else {
+		cond = init
+		init = absent()
+	}
+	p.exprLev = prev
+	addKid(s, "init", init)
+	addKid(s, "cond", condOf(p, cond, "boolean expression"))
+	addKid(s, "body", parseBlock(p))
+	if p.tok.kind != tokElse {
+		addKid(s, "else", absent())
+		expectSemi(p)
+		return s
+	}
+	advance(p)
+	if p.tok.kind == tokIf {
+		addKid(s, "else", parseIf(p))
+	} else if p.tok.kind == tokLBrace {
+		addKid(s, "else", parseBlock(p))
+		expectSemi(p)
+	} else {
+		expected(p, "if statement or block")
+	}
+	return s
+}
+
+// parseFor follows go/parser's parseForStmt, without range.
+func parseFor(p *Parser) *Node {
+	kw := expect(p, tokFor)
+	s := newNode("ForStmt", kw, "")
+	init := absent()
+	cond := absent()
+	post := absent()
+	if p.tok.kind != tokLBrace {
+		prev := p.exprLev
+		p.exprLev = -1
+		if p.tok.kind != tokSemicolon {
+			cond = parseSimpleStmt(p)
+		}
+		if p.tok.kind == tokSemicolon {
+			advance(p)
+			init = cond
+			cond = absent()
+			if p.tok.kind != tokSemicolon {
+				cond = parseSimpleStmt(p)
+			}
+			expectSemi(p)
+			if p.tok.kind != tokLBrace {
+				post = parseSimpleStmt(p)
+			}
+		}
+		p.exprLev = prev
+	}
+	addKid(s, "init", init)
+	addKid(s, "cond", condOf(p, cond, "boolean or range expression"))
+	addKid(s, "post", post)
+	addKid(s, "body", parseBlock(p))
+	expectSemi(p)
+	return s
+}
+
+// parseSwitch follows go/parser's parseSwitchStmt, for an expression switch.
+func parseSwitch(p *Parser) *Node {
+	kw := expect(p, tokSwitch)
+	s := newNode("SwitchStmt", kw, "")
+	init := absent()
+	tag := absent()
+	if p.tok.kind != tokLBrace {
+		prev := p.exprLev
+		p.exprLev = -1
+		if p.tok.kind != tokSemicolon {
+			tag = parseSimpleStmt(p)
+		}
+		if p.tok.kind == tokSemicolon {
+			advance(p)
+			init = tag
+			tag = absent()
+			if p.tok.kind != tokLBrace {
+				tag = parseSimpleStmt(p)
+			}
+		}
+		p.exprLev = prev
+	}
+	addKid(s, "init", init)
+	addKid(s, "tag", condOf(p, tag, "switch expression"))
+	lb := expect(p, tokLBrace)
+	body := newNode("BlockStmt", lb, "")
+	for p.tok.kind == tokCase || p.tok.kind == tokDefault {
+		ct := p.tok
+		advance(p)
+		var c *Node
+		if ct.kind == tokCase {
+			c = newNode("CaseClause", ct, "case")
+			moveKids(c, "value", parseExprList(p))
+		} else {
+			c = newNode("CaseClause", ct, "default")
+		}
+		expect(p, tokColon)
+		parseStmtList(p, c)
+		addKid(body, "clause", c)
+	}
+	expect(p, tokRBrace)
+	addKid(s, "body", body)
+	expectSemi(p)
+	return s
+}
+
+// parseExprList returns a holder node whose children are the expressions.
+func parseExprList(p *Parser) *Node {
+	list := absent()
+	addKid(list, "x", parseExpr(p))
+	for p.tok.kind == tokComma {
+		advance(p)
+		addKid(list, "x", parseExpr(p))
+	}
+	return list
+}
+
+func parseExpr(p *Parser) *Node {
+	return parseBinary(p, 1)
+}
+
+// precedence is Go's binary operator precedence; 0 is not a binary operator.
+func precedence(kind int) int {
+	switch kind {
+	case tokLOr:
+		return 1
+	case tokLAnd:
+		return 2
+	case tokEql, tokNeq, tokLss, tokLeq, tokGtr, tokGeq:
+		return 3
+	case tokAdd, tokSub, tokOr, tokXor:
+		return 4
+	case tokMul, tokQuo, tokRem, tokShl, tokShr, tokAnd:
+		return 5
+	}
+	return 0
+}
+
+// parseBinary follows go/parser's parseBinaryExpr: operators of equal
+// precedence group to the left.
+func parseBinary(p *Parser, prec1 int) *Node {
+	x := parseUnary(p)
+	for precedence(p.tok.kind) >= prec1 {
+		op := p.tok.kind
+		prec := precedence(op)
+		advance(p)
+		y := parseBinary(p, prec+1)
+		b := at("BinaryExpr", x, kindName(op))
+		addKid(b, "x", x)
+		addKid(b, "y", y)
+		x = b
+	}
+	return x
+}
+
+func parseUnary(p *Parser) *Node {
+	t := p.tok
+	switch t.kind {
+	case tokAdd, tokSub, tokNot, tokXor, tokAnd:
+		advance(p)
+		u := newNode("UnaryExpr", t, kindName(t.kind))
+		addKid(u, "x", parseUnary(p))
+		return u
+	case tokMul:
+		advance(p)
+		s := newNode("StarExpr", t, "")
+		addKid(s, "x", parseUnary(p))
+		return s
+	}
+	return parsePrimary(p)
+}
+
+// parsePrimary follows go/parser's parsePrimaryExpr: an operand, then any
+// number of selectors, indexes, slices, calls and composite literal bodies.
+func parsePrimary(p *Parser) *Node {
+	x := parseOperand(p)
+	more := true
+	for more {
+		switch p.tok.kind {
+		case tokPeriod:
+			advance(p)
+			if p.tok.kind != tokIdent {
+				if p.tok.kind == tokLParen {
+					errorAt(p, p.tok, "type assertions are not in Goo-0")
+				} else {
+					expected(p, "selector")
+				}
+				return x
+			}
+			s := at("SelectorExpr", x, "")
+			addKid(s, "x", x)
+			addKid(s, "sel", parseIdent(p))
+			x = s
+		case tokLBrack:
+			x = parseIndexOrSlice(p, x)
+		case tokLParen:
+			x = parseCall(p, x)
+		case tokLBrace:
+			if literalType(p, x) {
+				x = parseLiteral(p, x)
+			} else {
+				more = false
+			}
+		default:
+			more = false
+		}
+	}
+	return x
+}
+
+// literalType says whether a { after x opens a composite literal, by
+// go/parser's rule: always after a slice or struct type, and after a name or
+// an index only outside a control clause, where the { opens the block.
+func literalType(p *Parser, x *Node) bool {
+	if x.kind == "ArrayType" || x.kind == "StructType" {
+		return true
+	}
+	if x.kind == "Ident" || x.kind == "SelectorExpr" || x.kind == "IndexExpr" {
+		return p.exprLev >= 0
+	}
+	return false
+}
+
+func parseOperand(p *Parser) *Node {
+	t := p.tok
+	switch t.kind {
+	case tokIdent:
+		advance(p)
+		return newNode("Ident", t, t.lit)
+	case tokInt:
+		advance(p)
+		return newNode("BasicLit", t, "INT "+t.lit)
+	case tokChar:
+		advance(p)
+		return newNode("BasicLit", t, "CHAR "+t.lit)
+	case tokString:
+		advance(p)
+		return newNode("BasicLit", t, "STRING "+t.lit)
+	case tokLParen:
+		advance(p)
+		p.exprLev++
+		x := parseExpr(p)
+		p.exprLev--
+		expect(p, tokRParen)
+		pe := newNode("ParenExpr", t, "")
+		addKid(pe, "x", x)
+		return pe
+	case tokLBrack:
+		return parseSliceType(p)
+	case tokStruct:
+		return parseStructType(p)
+	case tokFunc:
+		errorAt(p, t, "function literals are not in Goo-0")
+		return absent()
+	}
+	expected(p, "expression")
+	return absent()
+}
+
+// parseIndexOrSlice follows go/parser's: x[i], x[lo:hi], with either bound
+// of a slice optional. A third index is not Goo-0.
+func parseIndexOrSlice(p *Parser, x *Node) *Node {
+	expect(p, tokLBrack)
+	if p.tok.kind == tokRBrack {
+		expected(p, "operand")
+		return x
+	}
+	p.exprLev++
+	low := absent()
+	if p.tok.kind != tokColon {
+		low = parseExpr(p)
+	}
+	if p.tok.kind != tokColon {
+		p.exprLev--
+		expect(p, tokRBrack)
+		ix := at("IndexExpr", x, "")
+		addKid(ix, "x", x)
+		addKid(ix, "index", low)
+		return ix
+	}
+	advance(p)
+	high := absent()
+	if p.tok.kind != tokColon && p.tok.kind != tokRBrack && p.tok.kind != tokEOF {
+		high = parseExpr(p)
+	}
+	if p.tok.kind == tokColon {
+		errorAt(p, p.tok, "three-index slices are not in Goo-0")
+		return x
+	}
+	p.exprLev--
+	expect(p, tokRBrack)
+	s := at("SliceExpr", x, "")
+	addKid(s, "x", x)
+	addKid(s, "low", low)
+	addKid(s, "high", high)
+	return s
+}
+
+// parseCall follows go/parser's parseCallOrConversion. An argument may be a
+// type (make([]T, n)), which parseExpr accepts through parseOperand.
+func parseCall(p *Parser, fun *Node) *Node {
+	expect(p, tokLParen)
+	p.exprLev++
+	c := at("CallExpr", fun, "")
+	addKid(c, "fun", fun)
+	for p.tok.kind != tokRParen && p.tok.kind != tokEOF {
+		addKid(c, "arg", parseExpr(p))
+		if p.tok.kind != tokComma {
+			break
+		}
+		advance(p)
+	}
+	p.exprLev--
+	expect(p, tokRParen)
+	return c
+}
+
+// parseLiteral follows go/parser's parseLiteralValue. typ is absent for an
+// element whose type is elided ([]T{{...}}), and then the literal's position
+// is its brace's.
+func parseLiteral(p *Parser, typ *Node) *Node {
+	lb := expect(p, tokLBrace)
+	var c *Node
+	if typ.kind == "-" {
+		c = newNode("CompositeLit", lb, "")
+	} else {
+		c = at("CompositeLit", typ, "")
+	}
+	addKid(c, "type", typ)
+	p.exprLev++
+	for p.tok.kind != tokRBrace && p.tok.kind != tokEOF {
+		addKid(c, "elt", parseElement(p))
+		if p.tok.kind != tokComma {
+			break
+		}
+		advance(p)
+	}
+	p.exprLev--
+	expect(p, tokRBrace)
+	return c
+}
+
+func parseElement(p *Parser) *Node {
+	x := parseValue(p)
+	if p.tok.kind != tokColon {
+		return x
+	}
+	advance(p)
+	kv := at("KeyValueExpr", x, "")
+	addKid(kv, "key", x)
+	addKid(kv, "value", parseValue(p))
+	return kv
+}
+
+func parseValue(p *Parser) *Node {
+	if p.tok.kind == tokLBrace {
+		return parseLiteral(p, absent())
+	}
+	return parseExpr(p)
+}
+
+// appendTree writes the dump format of tools/goo0_ast.go: one node per line,
+// indented two spaces per level, `ROLE: KIND LINE:COL ATTR`.
+func appendTree(b []byte, n *Node, depth int) []byte {
+	for i := 0; i < depth; i++ {
+		b = appendStr(b, "  ")
+	}
+	b = appendStr(b, n.role)
+	b = appendStr(b, ": ")
+	b = appendStr(b, n.kind)
+	if n.line > 0 {
+		b = append(b, ' ')
+		b = appendInt(b, n.line)
+		b = append(b, ':')
+		b = appendInt(b, n.col)
+	}
+	if n.attr != "" {
+		b = append(b, ' ')
+		b = appendStr(b, n.attr)
+	}
+	b = append(b, '\n')
+	for k := n.first; k != nil; k = k.next {
+		b = appendTree(b, k, depth+1)
+	}
+	return b
+}

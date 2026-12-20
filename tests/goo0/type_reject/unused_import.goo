@@ -1,0 +1,9 @@
+// goo0-type-reject: "os" imported and not used
+// go/types: refuses
+package main
+
+import "os"
+
+func f() int {
+	return 0
+}

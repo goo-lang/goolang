@@ -1,5 +1,5 @@
 {
-  "go_version": "go1.27.4",
+  "go_version": "go1.27.5",
   "methodology": "top-level exported symbols (func/type/const/var) matched by name against the linux/amd64 lines of $GOROOT/api/go1*.txt; conservative",
   "api_coverage": {
     "note": "symbols a golden fixture or goostd test calls, per scripts/check_stdlib_coverage.sh (gate T-4)",

@@ -1,0 +1,13 @@
+zero: [] 0
+Hello, Goo-0
+len 12, first 72, last 0
+slices: Hello|Goo-0||Hello, Goo-0
+reverse: 0-ooG ,olleH
+count l: 2
+escapes: tab[	] quote["] backslash[\]
+runes: é€😀
+invalid: ��3
+kinds: empty language language word
+cmp: <<=!= >>=!= >>=!= <=>=== <<=!=
+numbers: 0 -42 9223372036854775807
+constant! 8

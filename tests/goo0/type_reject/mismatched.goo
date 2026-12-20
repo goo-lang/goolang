@@ -1,0 +1,7 @@
+// goo0-type-reject: mismatched types int and string
+// go/types: refuses
+package main
+
+func f(n int, s string) int {
+	return n + s
+}

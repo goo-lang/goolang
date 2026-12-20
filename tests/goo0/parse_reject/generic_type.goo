@@ -1,0 +1,6 @@
+// goo0-parse-reject: generic types are not in Goo-0
+package main
+
+type Box[T any] struct {
+	v T
+}

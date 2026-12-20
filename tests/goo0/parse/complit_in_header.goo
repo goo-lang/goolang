@@ -1,0 +1,24 @@
+// go/parser's exprLev rule: in an if, for or switch header a name followed by
+// { opens the block, but a slice type's { and a parenthesized literal's do not.
+package main
+
+type P struct {
+	x int
+}
+
+func f(n int) bool {
+	if n == len([]int{1, 2}) {
+		return true
+	}
+	if (P{x: n}) == (P{x: 1}) {
+		return false
+	}
+	for n < len([]byte{'a'}) {
+		n++
+	}
+	switch (P{x: n}).x {
+	case 1:
+		return true
+	}
+	return n > 0
+}

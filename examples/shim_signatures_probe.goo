@@ -37,8 +37,8 @@ func main() {
 	if tmpdir == "" {
 		tmpdir = "/tmp"
 	}
-	written := os.WriteFile(tmpdir + "/goo_shim_signatures_probe.txt", "hi")
-	fmt.Println(written)
+	werr := os.WriteFile(tmpdir + "/goo_shim_signatures_probe.txt", []byte("hi"), 0644)
+	fmt.Println(werr == nil)
 
 	os.Exit(0)
 }

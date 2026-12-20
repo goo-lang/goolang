@@ -15,6 +15,39 @@ exports_files(glob(["scripts/*.sh"]))
 # ones it reads in `data`, so a missing one fails under --config=hermetic.
 exports_files(glob(["scripts/*.py"]))
 
+# Goo-0 (ADR 0008): the walking skeleton and the subset's reject fixtures,
+# which goo0-probe reads. tests/goo0 has no BUILD of its own.
+filegroup(
+    name = "goo0_sources",
+    srcs = glob(["tests/goo0/*.goo", "tests/goo0/reject/*.goo"]),
+    visibility = ["//tests/probes:__pkg__"],
+)
+
+# The Goo-0 stage-1 compiler and what its lexer, parser and checker are
+# measured on: the corpus lists, Go's goldens (go/scanner's, go/parser's and
+# go/types', kept fresh by the Make gate goo0-goldens-fresh), the edge-case
+# and reject fixtures.
+filegroup(
+    name = "goo0_stage1_files",
+    srcs = glob([
+        "stage1/*.goo",
+        "tests/goo0/token_corpus.txt",
+        "tests/goo0/tokens/*.tokens",
+        "tests/goo0/lex/*.goo",
+        "tests/goo0/lex_reject/*.goo",
+        "tests/goo0/ast_corpus.txt",
+        "tests/goo0/ast/*.ast",
+        "tests/goo0/parse/*.goo",
+        "tests/goo0/parse_reject/*.goo",
+        "tests/goo0/types_corpus.txt",
+        "tests/goo0/types/*.types",
+        "tests/goo0/check/*.goo",
+        "tests/goo0/type_reject/*.goo",
+        "tests/goo0/run/*",
+    ]),
+    visibility = ["//tests/probes:__pkg__"],
+)
+
 # The superset ratchet: the lists that superset-probe compares with the
 # result of a run. tests/superset has no BUILD of its own.
 exports_files(glob(["tests/superset/*.txt"]))
@@ -260,6 +293,16 @@ test_suite(
         "//tests/probes:globalcall_init_probe",
         "//tests/probes:go_probe",
         "//tests/probes:golden_selftest",
+        "//tests/probes:goo0_probe",
+        "//tests/probes:goo0_selftest",
+        "//tests/probes:goo0_lexer_probe",
+        "//tests/probes:goo0_lexer_selftest",
+        "//tests/probes:goo0_parser_probe",
+        "//tests/probes:goo0_checker_probe",
+        "//tests/probes:goo0_emitter_probe",
+        "//tests/probes:goo0_emitter_selftest",
+        "//tests/probes:goo0_rss_probe",
+        "//tests/probes:goo0_rss_selftest",
         "//tests/probes:goo_assert_probe",
         "//tests/probes:goo_check_probe",
         "//tests/probes:goo_test_probe",
@@ -268,6 +311,8 @@ test_suite(
         "//tests/probes:gpu_kernel_reject_probe",
         "//tests/probes:gpu_kernel_reject_selftest",
         "//tests/probes:guard_probe",
+        "//tests/probes:hermetic_link_probe",
+        "//tests/probes:hermetic_link_selftest",
         "//tests/probes:hexesc_probe",
         "//tests/probes:hexesc_reject_probe",
         "//tests/probes:if_init_scope_reject_probe",

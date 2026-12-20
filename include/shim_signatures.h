@@ -40,6 +40,8 @@ typedef enum {
     SHIM_PARAM_ERROR,        // the `error` type (?*int8)
     SHIM_PARAM_QUBIT,        // qir.Qubit (seeded in pkg->exports by seed_qir_package_exports)
     SHIM_PARAM_QRESULT,      // qir.Result (seeded in pkg->exports by seed_qir_package_exports)
+    // []byte, os.WriteFile's data. Appended last so no earlier tag changes value.
+    SHIM_PARAM_BYTE_SLICE,
 } ShimParamKind;
 
 // A call's return type. Most shims return a plain builtin/slice; a few

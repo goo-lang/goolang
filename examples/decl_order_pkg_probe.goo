@@ -1,0 +1,16 @@
+// decl_order_pkg_probe: in a local package of two files, two consts in
+// the file that sorts FIRST use consts that the file that sorts SECOND
+// declares, and the second file uses a const of the first (issue #504,
+// the two-file case). See decl_order_probe for the defect.
+//
+// Expected output derived by reasoning from Go semantics.
+package main
+
+import "fmt"
+import "./declorder"
+
+func main() {
+	fmt.Println(declorder.Half)
+	fmt.Println(declorder.Label())
+	fmt.Println(declorder.Get())
+}

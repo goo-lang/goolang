@@ -1,0 +1,9 @@
+// goo0-reject: type ERROR_UNION_TYPE
+package main
+
+func half(n int) !int {
+	return n / 2
+}
+
+func main() {
+}

@@ -1,0 +1,11 @@
+// goo0-reject: blank identifier
+package main
+
+func two() (int, int) {
+	return 1, 2
+}
+
+func main() {
+	a, _ := two()
+	a++
+}

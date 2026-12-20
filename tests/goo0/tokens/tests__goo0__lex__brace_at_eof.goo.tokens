@@ -1,0 +1,15 @@
+1:1	package	package
+1:9	IDENT	main
+1:13	;	\n
+3:1	func	func
+3:6	IDENT	f
+3:7	(	
+3:8	)	
+3:10	IDENT	int
+3:14	{	
+4:2	return	return
+4:9	INT	1
+4:10	;	\n
+5:1	}	
+5:2	;	\n
+5:2	EOF	

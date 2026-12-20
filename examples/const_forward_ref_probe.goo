@@ -1,0 +1,67 @@
+// const_forward_ref_probe: a function may use a package-level const or var
+// that the source declares AFTER the function.
+//
+// Go resolves package-scope names regardless of source order. Goo type-checked
+// such a program and then code generation failed on the first use:
+//
+//   a.goo:6:21: error: Undefined identifier 'N'
+//   a.goo:6:2: error: Failed to generate initializer for variable 's'
+//
+// codegen_generate_program emitted each declaration in source order, so a
+// function body was generated before the later const or var declaration had
+// registered its name. Functions already worked, because a pre-pass
+// declares every prototype first. The fix emits every const and var
+// declaration before any function body.
+//
+// Not covered here: `const A = B + 1` declared before `const B = 2`. That
+// was a dependency order inside the type checker, a separate defect
+// (issue #504), and examples/decl_order_probe.goo gates it.
+//
+// Expected output derived by reasoning from Go semantics, and confirmed with
+// `go run` on a copy of this program.
+package main
+
+import "fmt"
+
+// double is declared before D. A var initializer that names a LATER function
+// was a separate defect (issue #505): see examples/decl_order_probe.goo.
+func double(x int) int { return x * 2 }
+
+func useInt() int { return N * 2 }
+
+func useStr() string { return S + "!" }
+
+func useFloat() float64 { return F * 2 }
+
+func useVar() int { return V + 1 }
+
+// D has an initializer that calls a function, so it takes the deferred path
+// (goo.global_init) and not a constant initializer.
+func useCalled() int { return D + 1 }
+
+func useMake() int {
+	b := make([]int, Size)
+	return len(b)
+}
+
+func useTyped() int8 { return K + 1 }
+
+func main() {
+	fmt.Println(useInt())
+	fmt.Println(useStr())
+	fmt.Println(useFloat())
+	fmt.Println(useVar())
+	fmt.Println(useCalled())
+	fmt.Println(useMake())
+	fmt.Println(useTyped())
+}
+
+const N = 4
+const S = "hi"
+const F = 1.5
+
+var V = 10
+var D = double(21)
+
+const Size = 6
+const K int8 = 5

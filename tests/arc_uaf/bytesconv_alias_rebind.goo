@@ -1,0 +1,19 @@
+// The use-after-free that making []byte(s) owned could open: c := b names b's
+// first array, and the rebind of b releases what the slot held at the store.
+// Condition 7 must refuse b (RELEASE_NO_ALIASED), or the read of c[0] after
+// the rebind reads freed memory (valgrind: invalid read).
+// Expected output is from `go run` of the same program.
+package main
+
+import "fmt"
+
+func f(s string) int {
+	b := []byte(s)
+	c := b
+	b = []byte(s + "x")
+	return len(b) + int(c[0])
+}
+
+func main() {
+	fmt.Println(f("aliased"))
+}

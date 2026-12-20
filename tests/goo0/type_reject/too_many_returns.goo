@@ -1,0 +1,7 @@
+// goo0-type-reject: too many return values
+// go/types: refuses
+package main
+
+func f() int {
+	return 1, 2
+}

@@ -1,0 +1,13 @@
+diff --git a/stage1/checker.goo b/stage1/checker.goo
+index f1bb2680..19599b8c 100644
+--- a/stage1/checker.goo
++++ b/stage1/checker.goo
+@@ -1731,7 +1731,7 @@ func binary(c *Checker, n *Node, sc *Scope) *Operand {
+ 	}
+ 	binaryOperands(c, x, y)
+ 	if isComparison(op) {
+-		r := operand(mdValue, c.tUBool, n)
++		r := operand(mdValue, c.tBool, n)
+ 		if x.mode == mdConst && y.mode == mdConst {
+ 			r.mode = mdConst
+ 			r.val = boolConst(compare(op, x.val, y.val))

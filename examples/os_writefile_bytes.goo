@@ -1,0 +1,51 @@
+package main
+
+import "fmt"
+import "os"
+import "strings"
+
+// os.WriteFile has Go's signature: WriteFile(name string, data []byte,
+// perm) error, so the Go idiom ports unchanged. The expected output is what
+// Go prints for the same program.
+//
+// The payload holds a NUL byte and non-ASCII text. The old string form wrote
+// with strlen and stopped at the first NUL; a []byte carries its length.
+//
+// The error check compares only the "open <path>: " prefix. The reason after
+// it comes from strerror, whose capitalisation differs from Go's (the same
+// documented divergence as os.ReadFile's).
+func main() {
+	dir := os.Getenv("TEST_TMPDIR")
+	if dir == "" {
+		dir = "/tmp"
+	}
+	path := dir + "/goo_os_writefile_bytes.txt"
+	payload := []byte("héllo\x00world\n")
+
+	err := os.WriteFile(path, payload, 0644)
+	fmt.Println(err == nil)
+
+	data, rerr := os.ReadFile(path)
+	if rerr != nil {
+		fmt.Println("unexpected read error")
+		return
+	}
+	fmt.Println(len(data), len(payload), string(data) == string(payload))
+	fmt.Println(data[6], data[7])
+
+	// Writing again truncates: the file holds only the new bytes.
+	err = os.WriteFile(path, []byte("ab"), 0644)
+	fmt.Println(err == nil)
+	again, _ := os.ReadFile(path)
+	fmt.Println(string(again))
+
+	// An empty slice writes an empty file.
+	err = os.WriteFile(path, []byte{}, 0644)
+	empty, _ := os.ReadFile(path)
+	fmt.Println(err == nil, len(empty))
+
+	missing := dir + "/no_such_dir/file.txt"
+	err = os.WriteFile(missing, payload, 0644)
+	fmt.Println(err != nil)
+	fmt.Println(strings.HasPrefix(err.Error(), "open "+missing+": "))
+}

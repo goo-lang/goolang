@@ -1,0 +1,13 @@
+package main
+
+// Every escape Goo-0 keeps, in both literal forms, and the decimal edge cases.
+func f() int {
+	a := '\n'
+	b := '\t'
+	c := '\\'
+	d := '\''
+	e := '"'
+	s := "a\n\t\\\"'b"
+	t := ""
+	return 0 + 10 + 1234567890 + int(a) + int(b) + int(c) + int(d) + int(e) + len(s) + len(t)
+}

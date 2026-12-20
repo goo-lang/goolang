@@ -1,0 +1,9 @@
+// os.WriteFile takes Go's []byte, not a string: Go rejects
+// os.WriteFile(p, "text", 0644), and so does Goo. Convert with []byte(s).
+package main
+
+import "os"
+
+func main() {
+	os.WriteFile("/tmp/goo_writefile_reject.txt", "text", 0644)
+}

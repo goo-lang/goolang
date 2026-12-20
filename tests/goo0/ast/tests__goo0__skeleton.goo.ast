@@ -1,0 +1,320 @@
+file: File 1:1 main
+  decl: GenDecl 3:1 import
+    spec: ImportSpec 3:8 "os"
+  decl: GenDecl 13:1 type
+    spec: TypeSpec 13:6
+      name: Ident 13:6 Out
+      type: StructType 13:10
+        fields: FieldList
+          field: Field 14:2
+            name: Ident 14:2 b
+            type: ArrayType 14:4
+              elt: Ident 14:6 byte
+  decl: FuncDecl 17:1
+    name: Ident 17:6 put
+    params: FieldList
+      field: Field 17:10
+        name: Ident 17:10 w
+        type: StarExpr 17:12
+          x: Ident 17:13 Out
+      field: Field 17:18
+        name: Ident 17:18 s
+        type: Ident 17:20 string
+    results: -
+    body: BlockStmt 17:28
+      stmt: ForStmt 18:2
+        init: AssignStmt 18:6 :=
+          lhs: Ident 18:6 i
+          rhs: BasicLit 18:11 INT 0
+        cond: BinaryExpr 18:14 <
+          x: Ident 18:14 i
+          y: CallExpr 18:18
+            fun: Ident 18:18 len
+            arg: Ident 18:22 s
+        post: IncDecStmt 18:26 ++
+          x: Ident 18:26 i
+        body: BlockStmt 18:30
+          stmt: AssignStmt 19:3 =
+            lhs: SelectorExpr 19:3
+              x: Ident 19:3 w
+              sel: Ident 19:5 b
+            rhs: CallExpr 19:9
+              fun: Ident 19:9 append
+              arg: SelectorExpr 19:16
+                x: Ident 19:16 w
+                sel: Ident 19:18 b
+              arg: IndexExpr 19:21
+                x: Ident 19:21 s
+                index: Ident 19:23 i
+  decl: FuncDecl 23:1
+    name: Ident 23:6 putInt
+    params: FieldList
+      field: Field 23:13
+        name: Ident 23:13 w
+        type: StarExpr 23:15
+          x: Ident 23:16 Out
+      field: Field 23:21
+        name: Ident 23:21 n
+        type: Ident 23:23 int
+    results: -
+    body: BlockStmt 23:28
+      stmt: IfStmt 24:2
+        init: -
+        cond: BinaryExpr 24:5 >=
+          x: Ident 24:5 n
+          y: BasicLit 24:10 INT 10
+        body: BlockStmt 24:13
+          stmt: ExprStmt 25:3
+            x: CallExpr 25:3
+              fun: Ident 25:3 putInt
+              arg: Ident 25:10 w
+              arg: BinaryExpr 25:13 /
+                x: Ident 25:13 n
+                y: BasicLit 25:15 INT 10
+        else: -
+      stmt: AssignStmt 27:2 =
+        lhs: SelectorExpr 27:2
+          x: Ident 27:2 w
+          sel: Ident 27:4 b
+        rhs: CallExpr 27:8
+          fun: Ident 27:8 append
+          arg: SelectorExpr 27:15
+            x: Ident 27:15 w
+            sel: Ident 27:17 b
+          arg: CallExpr 27:20
+            fun: Ident 27:20 byte
+            arg: BinaryExpr 27:25 +
+              x: BasicLit 27:25 CHAR '0'
+              y: BinaryExpr 27:29 %
+                x: Ident 27:29 n
+                y: BasicLit 27:31 INT 10
+  decl: FuncDecl 32:1
+    name: Ident 32:6 putIRBytes
+    params: FieldList
+      field: Field 32:17
+        name: Ident 32:17 w
+        type: StarExpr 32:19
+          x: Ident 32:20 Out
+      field: Field 32:25
+        name: Ident 32:25 s
+        type: Ident 32:27 string
+    results: -
+    body: BlockStmt 32:35
+      stmt: AssignStmt 33:2 :=
+        lhs: Ident 33:2 hex
+        rhs: BasicLit 33:9 STRING "0123456789ABCDEF"
+      stmt: ForStmt 34:2
+        init: AssignStmt 34:6 :=
+          lhs: Ident 34:6 i
+          rhs: BasicLit 34:11 INT 0
+        cond: BinaryExpr 34:14 <
+          x: Ident 34:14 i
+          y: CallExpr 34:18
+            fun: Ident 34:18 len
+            arg: Ident 34:22 s
+        post: IncDecStmt 34:26 ++
+          x: Ident 34:26 i
+        body: BlockStmt 34:30
+          stmt: AssignStmt 35:3 :=
+            lhs: Ident 35:3 c
+            rhs: IndexExpr 35:8
+              x: Ident 35:8 s
+              index: Ident 35:10 i
+          stmt: IfStmt 36:3
+            init: -
+            cond: BinaryExpr 36:6 &&
+              x: BinaryExpr 36:6 &&
+                x: BinaryExpr 36:6 &&
+                  x: BinaryExpr 36:6 >=
+                    x: Ident 36:6 c
+                    y: BasicLit 36:11 CHAR ' '
+                  y: BinaryExpr 36:18 <=
+                    x: Ident 36:18 c
+                    y: BasicLit 36:23 CHAR '~'
+                y: BinaryExpr 36:30 !=
+                  x: Ident 36:30 c
+                  y: BasicLit 36:35 CHAR '"'
+              y: BinaryExpr 36:42 !=
+                x: Ident 36:42 c
+                y: BasicLit 36:47 CHAR '\\'
+            body: BlockStmt 36:52
+              stmt: AssignStmt 37:4 =
+                lhs: SelectorExpr 37:4
+                  x: Ident 37:4 w
+                  sel: Ident 37:6 b
+                rhs: CallExpr 37:10
+                  fun: Ident 37:10 append
+                  arg: SelectorExpr 37:17
+                    x: Ident 37:17 w
+                    sel: Ident 37:19 b
+                  arg: Ident 37:22 c
+            else: BlockStmt 38:10
+              stmt: AssignStmt 39:4 =
+                lhs: SelectorExpr 39:4
+                  x: Ident 39:4 w
+                  sel: Ident 39:6 b
+                rhs: CallExpr 39:10
+                  fun: Ident 39:10 append
+                  arg: SelectorExpr 39:17
+                    x: Ident 39:17 w
+                    sel: Ident 39:19 b
+                  arg: BasicLit 39:22 CHAR '\\'
+              stmt: AssignStmt 40:4 =
+                lhs: SelectorExpr 40:4
+                  x: Ident 40:4 w
+                  sel: Ident 40:6 b
+                rhs: CallExpr 40:10
+                  fun: Ident 40:10 append
+                  arg: SelectorExpr 40:17
+                    x: Ident 40:17 w
+                    sel: Ident 40:19 b
+                  arg: IndexExpr 40:22
+                    x: Ident 40:22 hex
+                    index: BinaryExpr 40:26 /
+                      x: CallExpr 40:26
+                        fun: Ident 40:26 int
+                        arg: Ident 40:30 c
+                      y: BasicLit 40:33 INT 16
+              stmt: AssignStmt 41:4 =
+                lhs: SelectorExpr 41:4
+                  x: Ident 41:4 w
+                  sel: Ident 41:6 b
+                rhs: CallExpr 41:10
+                  fun: Ident 41:10 append
+                  arg: SelectorExpr 41:17
+                    x: Ident 41:17 w
+                    sel: Ident 41:19 b
+                  arg: IndexExpr 41:22
+                    x: Ident 41:22 hex
+                    index: BinaryExpr 41:26 %
+                      x: CallExpr 41:26
+                        fun: Ident 41:26 int
+                        arg: Ident 41:30 c
+                      y: BasicLit 41:33 INT 16
+  decl: FuncDecl 46:1
+    name: Ident 46:6 emitModule
+    params: FieldList
+      field: Field 46:17
+        name: Ident 46:17 w
+        type: StarExpr 46:19
+          x: Ident 46:20 Out
+      field: Field 46:25
+        name: Ident 46:25 msg
+        type: Ident 46:29 string
+    results: -
+    body: BlockStmt 46:37
+      stmt: AssignStmt 47:2 :=
+        lhs: Ident 47:2 n
+        rhs: CallExpr 47:7
+          fun: Ident 47:7 len
+          arg: Ident 47:11 msg
+      stmt: ExprStmt 48:2
+        x: CallExpr 48:2
+          fun: Ident 48:2 put
+          arg: Ident 48:6 w
+          arg: BasicLit 48:9 STRING "; generated by the Goo-0 walking skeleton\n"
+      stmt: ExprStmt 49:2
+        x: CallExpr 49:2
+          fun: Ident 49:2 put
+          arg: Ident 49:6 w
+          arg: BasicLit 49:9 STRING "@goo_os_stdout_file = external global i8\n"
+      stmt: ExprStmt 50:2
+        x: CallExpr 50:2
+          fun: Ident 50:2 put
+          arg: Ident 50:6 w
+          arg: BasicLit 50:9 STRING "@msg = private unnamed_addr constant ["
+      stmt: ExprStmt 51:2
+        x: CallExpr 51:2
+          fun: Ident 51:2 putInt
+          arg: Ident 51:9 w
+          arg: Ident 51:12 n
+      stmt: ExprStmt 52:2
+        x: CallExpr 52:2
+          fun: Ident 52:2 put
+          arg: Ident 52:6 w
+          arg: BasicLit 52:9 STRING " x i8] c\""
+      stmt: ExprStmt 53:2
+        x: CallExpr 53:2
+          fun: Ident 53:2 putIRBytes
+          arg: Ident 53:13 w
+          arg: Ident 53:16 msg
+      stmt: ExprStmt 54:2
+        x: CallExpr 54:2
+          fun: Ident 54:2 put
+          arg: Ident 54:6 w
+          arg: BasicLit 54:9 STRING "\"\n\n"
+      stmt: ExprStmt 55:2
+        x: CallExpr 55:2
+          fun: Ident 55:2 put
+          arg: Ident 55:6 w
+          arg: BasicLit 55:9 STRING "declare void @goo_os_args_init(i32, ptr)\n"
+      stmt: ExprStmt 56:2
+        x: CallExpr 56:2
+          fun: Ident 56:2 put
+          arg: Ident 56:6 w
+          arg: BasicLit 56:9 STRING "declare i64 @goo_os_file_write(ptr, ptr, i64)\n\n"
+      stmt: ExprStmt 57:2
+        x: CallExpr 57:2
+          fun: Ident 57:2 put
+          arg: Ident 57:6 w
+          arg: BasicLit 57:9 STRING "define i32 @main(i32 %argc, ptr %argv) {\n"
+      stmt: ExprStmt 58:2
+        x: CallExpr 58:2
+          fun: Ident 58:2 put
+          arg: Ident 58:6 w
+          arg: BasicLit 58:9 STRING "entry:\n"
+      stmt: ExprStmt 59:2
+        x: CallExpr 59:2
+          fun: Ident 59:2 put
+          arg: Ident 59:6 w
+          arg: BasicLit 59:9 STRING "  call void @goo_os_args_init(i32 %argc, ptr %argv)\n"
+      stmt: ExprStmt 60:2
+        x: CallExpr 60:2
+          fun: Ident 60:2 put
+          arg: Ident 60:6 w
+          arg: BasicLit 60:9 STRING "  %wrote = call i64 @goo_os_file_write(ptr @goo_os_stdout_file, ptr @msg, i64 "
+      stmt: ExprStmt 61:2
+        x: CallExpr 61:2
+          fun: Ident 61:2 putInt
+          arg: Ident 61:9 w
+          arg: Ident 61:12 n
+      stmt: ExprStmt 62:2
+        x: CallExpr 62:2
+          fun: Ident 62:2 put
+          arg: Ident 62:6 w
+          arg: BasicLit 62:9 STRING ")\n"
+      stmt: ExprStmt 63:2
+        x: CallExpr 63:2
+          fun: Ident 63:2 put
+          arg: Ident 63:6 w
+          arg: BasicLit 63:9 STRING "  ret i32 0\n"
+      stmt: ExprStmt 64:2
+        x: CallExpr 64:2
+          fun: Ident 64:2 put
+          arg: Ident 64:6 w
+          arg: BasicLit 64:9 STRING "}\n"
+  decl: FuncDecl 67:1
+    name: Ident 67:6 main
+    params: FieldList
+    results: -
+    body: BlockStmt 67:13
+      stmt: AssignStmt 68:2 :=
+        lhs: Ident 68:2 w
+        rhs: UnaryExpr 68:7 &
+          x: CompositeLit 68:8
+            type: Ident 68:8 Out
+      stmt: ExprStmt 69:2
+        x: CallExpr 69:2
+          fun: Ident 69:2 emitModule
+          arg: Ident 69:13 w
+          arg: BasicLit 69:16 STRING "hello from Goo-0\n"
+      stmt: ExprStmt 70:2
+        x: CallExpr 70:2
+          fun: SelectorExpr 70:2
+            x: SelectorExpr 70:2
+              x: Ident 70:2 os
+              sel: Ident 70:5 Stdout
+            sel: Ident 70:12 Write
+          arg: SelectorExpr 70:18
+            x: Ident 70:18 w
+            sel: Ident 70:20 b

@@ -6,4 +6,4 @@ true
 42
 boom
 boom
-2
+true

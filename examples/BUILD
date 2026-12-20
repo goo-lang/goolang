@@ -78,6 +78,8 @@ _GOLDEN_ENV = glob(["*.env"])
 # compiler reads next to the source. A fixture missing here fails to compile,
 # which is a red test.
 _GOLDEN_PKG_DIRS = {
+    "const_forward_ref_pkg_probe": ["constfwd"],
+    "decl_order_pkg_probe": ["declorder"],
     "goopkg_probe": ["goopkg"],
     "iface_target_pkg": ["ifacepkg"],
     "iface_target_wide": ["ifacewide"],

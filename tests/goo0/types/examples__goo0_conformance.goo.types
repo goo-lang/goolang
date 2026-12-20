@@ -1,0 +1,1300 @@
+examples/goo0_conformance.goo:13:2 def kindIdent const untyped int = 0
+examples/goo0_conformance.goo:13:14 use iota -> const universe
+examples/goo0_conformance.goo:13:14 expr Ident const untyped int
+examples/goo0_conformance.goo:14:2 def kindNumber const untyped int = 1
+examples/goo0_conformance.goo:15:2 def kindString const untyped int = 2
+examples/goo0_conformance.goo:18:7 def limit const untyped int = 10
+examples/goo0_conformance.goo:18:15 expr BasicLit const untyped int
+examples/goo0_conformance.goo:20:6 def Token type Token
+examples/goo0_conformance.goo:20:12 expr StructType type struct{kind int; text string; next *Token}
+examples/goo0_conformance.goo:21:2 def kind field int
+examples/goo0_conformance.goo:21:7 use int -> type universe
+examples/goo0_conformance.goo:21:7 expr Ident type int
+examples/goo0_conformance.goo:22:2 def text field string
+examples/goo0_conformance.goo:22:7 use string -> type universe
+examples/goo0_conformance.goo:22:7 expr Ident type string
+examples/goo0_conformance.goo:23:2 def next field *Token
+examples/goo0_conformance.goo:23:7 expr StarExpr type *Token
+examples/goo0_conformance.goo:23:8 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:23:8 expr Ident type Token
+examples/goo0_conformance.goo:26:6 def Out type Out
+examples/goo0_conformance.goo:26:10 expr StructType type struct{b []byte}
+examples/goo0_conformance.goo:27:2 def b field []byte
+examples/goo0_conformance.goo:27:4 expr ArrayType type []byte
+examples/goo0_conformance.goo:27:6 use byte -> type universe
+examples/goo0_conformance.goo:27:6 expr Ident type byte
+examples/goo0_conformance.goo:30:6 def put func func(w *Out, s string)
+examples/goo0_conformance.goo:30:10 def w var *Out
+examples/goo0_conformance.goo:30:12 expr StarExpr type *Out
+examples/goo0_conformance.goo:30:13 use Out -> type examples/goo0_conformance.goo:26:6
+examples/goo0_conformance.goo:30:13 expr Ident type Out
+examples/goo0_conformance.goo:30:18 def s var string
+examples/goo0_conformance.goo:30:20 use string -> type universe
+examples/goo0_conformance.goo:30:20 expr Ident type string
+examples/goo0_conformance.goo:31:6 def i var int
+examples/goo0_conformance.goo:31:11 expr BasicLit const int = 0
+examples/goo0_conformance.goo:31:14 use i -> var examples/goo0_conformance.goo:31:6
+examples/goo0_conformance.goo:31:14 expr Ident var int
+examples/goo0_conformance.goo:31:14 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:31:18 use len -> builtin universe
+examples/goo0_conformance.goo:31:18 expr Ident builtin func(string) int
+examples/goo0_conformance.goo:31:18 expr CallExpr value int
+examples/goo0_conformance.goo:31:22 use s -> var examples/goo0_conformance.goo:30:18
+examples/goo0_conformance.goo:31:22 expr Ident var string
+examples/goo0_conformance.goo:31:26 use i -> var examples/goo0_conformance.goo:31:6
+examples/goo0_conformance.goo:31:26 expr Ident var int
+examples/goo0_conformance.goo:32:3 use w -> var examples/goo0_conformance.goo:30:10
+examples/goo0_conformance.goo:32:3 expr Ident var *Out
+examples/goo0_conformance.goo:32:3 expr SelectorExpr var []byte
+examples/goo0_conformance.goo:32:5 use b -> field examples/goo0_conformance.goo:27:2
+examples/goo0_conformance.goo:32:9 use append -> builtin universe
+examples/goo0_conformance.goo:32:9 expr Ident builtin func([]byte, ...byte) []byte
+examples/goo0_conformance.goo:32:9 expr CallExpr value []byte
+examples/goo0_conformance.goo:32:16 use w -> var examples/goo0_conformance.goo:30:10
+examples/goo0_conformance.goo:32:16 expr Ident var *Out
+examples/goo0_conformance.goo:32:16 expr SelectorExpr var []byte
+examples/goo0_conformance.goo:32:18 use b -> field examples/goo0_conformance.goo:27:2
+examples/goo0_conformance.goo:32:21 use s -> var examples/goo0_conformance.goo:30:18
+examples/goo0_conformance.goo:32:21 expr Ident var string
+examples/goo0_conformance.goo:32:21 expr IndexExpr value byte
+examples/goo0_conformance.goo:32:23 use i -> var examples/goo0_conformance.goo:31:6
+examples/goo0_conformance.goo:32:23 expr Ident var int
+examples/goo0_conformance.goo:36:6 def putInt func func(w *Out, n int)
+examples/goo0_conformance.goo:36:13 def w var *Out
+examples/goo0_conformance.goo:36:15 expr StarExpr type *Out
+examples/goo0_conformance.goo:36:16 use Out -> type examples/goo0_conformance.goo:26:6
+examples/goo0_conformance.goo:36:16 expr Ident type Out
+examples/goo0_conformance.goo:36:21 def n var int
+examples/goo0_conformance.goo:36:23 use int -> type universe
+examples/goo0_conformance.goo:36:23 expr Ident type int
+examples/goo0_conformance.goo:37:5 use n -> var examples/goo0_conformance.goo:36:21
+examples/goo0_conformance.goo:37:5 expr Ident var int
+examples/goo0_conformance.goo:37:5 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:37:9 expr BasicLit const int = 0
+examples/goo0_conformance.goo:38:3 use w -> var examples/goo0_conformance.goo:36:13
+examples/goo0_conformance.goo:38:3 expr Ident var *Out
+examples/goo0_conformance.goo:38:3 expr SelectorExpr var []byte
+examples/goo0_conformance.goo:38:5 use b -> field examples/goo0_conformance.goo:27:2
+examples/goo0_conformance.goo:38:9 use append -> builtin universe
+examples/goo0_conformance.goo:38:9 expr Ident builtin func([]byte, ...byte) []byte
+examples/goo0_conformance.goo:38:9 expr CallExpr value []byte
+examples/goo0_conformance.goo:38:16 use w -> var examples/goo0_conformance.goo:36:13
+examples/goo0_conformance.goo:38:16 expr Ident var *Out
+examples/goo0_conformance.goo:38:16 expr SelectorExpr var []byte
+examples/goo0_conformance.goo:38:18 use b -> field examples/goo0_conformance.goo:27:2
+examples/goo0_conformance.goo:38:21 expr BasicLit const byte = 45
+examples/goo0_conformance.goo:39:3 use n -> var examples/goo0_conformance.goo:36:21
+examples/goo0_conformance.goo:39:3 expr Ident var int
+examples/goo0_conformance.goo:39:7 expr UnaryExpr value int
+examples/goo0_conformance.goo:39:8 use n -> var examples/goo0_conformance.goo:36:21
+examples/goo0_conformance.goo:39:8 expr Ident var int
+examples/goo0_conformance.goo:41:5 use n -> var examples/goo0_conformance.goo:36:21
+examples/goo0_conformance.goo:41:5 expr Ident var int
+examples/goo0_conformance.goo:41:5 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:41:10 expr BasicLit const int = 10
+examples/goo0_conformance.goo:42:3 use putInt -> func examples/goo0_conformance.goo:36:6
+examples/goo0_conformance.goo:42:3 expr Ident value func(w *Out, n int)
+examples/goo0_conformance.goo:42:3 expr CallExpr void ()
+examples/goo0_conformance.goo:42:10 use w -> var examples/goo0_conformance.goo:36:13
+examples/goo0_conformance.goo:42:10 expr Ident var *Out
+examples/goo0_conformance.goo:42:13 use n -> var examples/goo0_conformance.goo:36:21
+examples/goo0_conformance.goo:42:13 expr Ident var int
+examples/goo0_conformance.goo:42:13 expr BinaryExpr value int
+examples/goo0_conformance.goo:42:15 expr BasicLit const int = 10
+examples/goo0_conformance.goo:44:2 use w -> var examples/goo0_conformance.goo:36:13
+examples/goo0_conformance.goo:44:2 expr Ident var *Out
+examples/goo0_conformance.goo:44:2 expr SelectorExpr var []byte
+examples/goo0_conformance.goo:44:4 use b -> field examples/goo0_conformance.goo:27:2
+examples/goo0_conformance.goo:44:8 use append -> builtin universe
+examples/goo0_conformance.goo:44:8 expr Ident builtin func([]byte, ...byte) []byte
+examples/goo0_conformance.goo:44:8 expr CallExpr value []byte
+examples/goo0_conformance.goo:44:15 use w -> var examples/goo0_conformance.goo:36:13
+examples/goo0_conformance.goo:44:15 expr Ident var *Out
+examples/goo0_conformance.goo:44:15 expr SelectorExpr var []byte
+examples/goo0_conformance.goo:44:17 use b -> field examples/goo0_conformance.goo:27:2
+examples/goo0_conformance.goo:44:20 use byte -> type universe
+examples/goo0_conformance.goo:44:20 expr Ident type byte
+examples/goo0_conformance.goo:44:20 expr CallExpr value byte
+examples/goo0_conformance.goo:44:25 expr BasicLit const int = 48
+examples/goo0_conformance.goo:44:25 expr BinaryExpr value int
+examples/goo0_conformance.goo:44:29 use n -> var examples/goo0_conformance.goo:36:21
+examples/goo0_conformance.goo:44:29 expr Ident var int
+examples/goo0_conformance.goo:44:29 expr BinaryExpr value int
+examples/goo0_conformance.goo:44:31 expr BasicLit const int = 10
+examples/goo0_conformance.goo:47:6 def putBool func func(w *Out, v bool)
+examples/goo0_conformance.goo:47:14 def w var *Out
+examples/goo0_conformance.goo:47:16 expr StarExpr type *Out
+examples/goo0_conformance.goo:47:17 use Out -> type examples/goo0_conformance.goo:26:6
+examples/goo0_conformance.goo:47:17 expr Ident type Out
+examples/goo0_conformance.goo:47:22 def v var bool
+examples/goo0_conformance.goo:47:24 use bool -> type universe
+examples/goo0_conformance.goo:47:24 expr Ident type bool
+examples/goo0_conformance.goo:48:5 use v -> var examples/goo0_conformance.goo:47:22
+examples/goo0_conformance.goo:48:5 expr Ident var bool
+examples/goo0_conformance.goo:49:3 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:49:3 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:49:3 expr CallExpr void ()
+examples/goo0_conformance.goo:49:7 use w -> var examples/goo0_conformance.goo:47:14
+examples/goo0_conformance.goo:49:7 expr Ident var *Out
+examples/goo0_conformance.goo:49:10 expr BasicLit const string = "true"
+examples/goo0_conformance.goo:51:3 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:51:3 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:51:3 expr CallExpr void ()
+examples/goo0_conformance.goo:51:7 use w -> var examples/goo0_conformance.goo:47:14
+examples/goo0_conformance.goo:51:7 expr Ident var *Out
+examples/goo0_conformance.goo:51:10 expr BasicLit const string = "false"
+examples/goo0_conformance.goo:55:6 def row func func(w *Out, label string, n int)
+examples/goo0_conformance.goo:55:10 def w var *Out
+examples/goo0_conformance.goo:55:12 expr StarExpr type *Out
+examples/goo0_conformance.goo:55:13 use Out -> type examples/goo0_conformance.goo:26:6
+examples/goo0_conformance.goo:55:13 expr Ident type Out
+examples/goo0_conformance.goo:55:18 def label var string
+examples/goo0_conformance.goo:55:24 use string -> type universe
+examples/goo0_conformance.goo:55:24 expr Ident type string
+examples/goo0_conformance.goo:55:32 def n var int
+examples/goo0_conformance.goo:55:34 use int -> type universe
+examples/goo0_conformance.goo:55:34 expr Ident type int
+examples/goo0_conformance.goo:56:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:56:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:56:2 expr CallExpr void ()
+examples/goo0_conformance.goo:56:6 use w -> var examples/goo0_conformance.goo:55:10
+examples/goo0_conformance.goo:56:6 expr Ident var *Out
+examples/goo0_conformance.goo:56:9 use label -> var examples/goo0_conformance.goo:55:18
+examples/goo0_conformance.goo:56:9 expr Ident var string
+examples/goo0_conformance.goo:57:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:57:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:57:2 expr CallExpr void ()
+examples/goo0_conformance.goo:57:6 use w -> var examples/goo0_conformance.goo:55:10
+examples/goo0_conformance.goo:57:6 expr Ident var *Out
+examples/goo0_conformance.goo:57:9 expr BasicLit const string = " "
+examples/goo0_conformance.goo:58:2 use putInt -> func examples/goo0_conformance.goo:36:6
+examples/goo0_conformance.goo:58:2 expr Ident value func(w *Out, n int)
+examples/goo0_conformance.goo:58:2 expr CallExpr void ()
+examples/goo0_conformance.goo:58:9 use w -> var examples/goo0_conformance.goo:55:10
+examples/goo0_conformance.goo:58:9 expr Ident var *Out
+examples/goo0_conformance.goo:58:12 use n -> var examples/goo0_conformance.goo:55:32
+examples/goo0_conformance.goo:58:12 expr Ident var int
+examples/goo0_conformance.goo:59:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:59:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:59:2 expr CallExpr void ()
+examples/goo0_conformance.goo:59:6 use w -> var examples/goo0_conformance.goo:55:10
+examples/goo0_conformance.goo:59:6 expr Ident var *Out
+examples/goo0_conformance.goo:59:9 expr BasicLit const string = "\n"
+examples/goo0_conformance.goo:62:6 def rowBool func func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:62:14 def w var *Out
+examples/goo0_conformance.goo:62:16 expr StarExpr type *Out
+examples/goo0_conformance.goo:62:17 use Out -> type examples/goo0_conformance.goo:26:6
+examples/goo0_conformance.goo:62:17 expr Ident type Out
+examples/goo0_conformance.goo:62:22 def label var string
+examples/goo0_conformance.goo:62:28 use string -> type universe
+examples/goo0_conformance.goo:62:28 expr Ident type string
+examples/goo0_conformance.goo:62:36 def v var bool
+examples/goo0_conformance.goo:62:38 use bool -> type universe
+examples/goo0_conformance.goo:62:38 expr Ident type bool
+examples/goo0_conformance.goo:63:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:63:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:63:2 expr CallExpr void ()
+examples/goo0_conformance.goo:63:6 use w -> var examples/goo0_conformance.goo:62:14
+examples/goo0_conformance.goo:63:6 expr Ident var *Out
+examples/goo0_conformance.goo:63:9 use label -> var examples/goo0_conformance.goo:62:22
+examples/goo0_conformance.goo:63:9 expr Ident var string
+examples/goo0_conformance.goo:64:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:64:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:64:2 expr CallExpr void ()
+examples/goo0_conformance.goo:64:6 use w -> var examples/goo0_conformance.goo:62:14
+examples/goo0_conformance.goo:64:6 expr Ident var *Out
+examples/goo0_conformance.goo:64:9 expr BasicLit const string = " "
+examples/goo0_conformance.goo:65:2 use putBool -> func examples/goo0_conformance.goo:47:6
+examples/goo0_conformance.goo:65:2 expr Ident value func(w *Out, v bool)
+examples/goo0_conformance.goo:65:2 expr CallExpr void ()
+examples/goo0_conformance.goo:65:10 use w -> var examples/goo0_conformance.goo:62:14
+examples/goo0_conformance.goo:65:10 expr Ident var *Out
+examples/goo0_conformance.goo:65:13 use v -> var examples/goo0_conformance.goo:62:36
+examples/goo0_conformance.goo:65:13 expr Ident var bool
+examples/goo0_conformance.goo:66:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:66:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:66:2 expr CallExpr void ()
+examples/goo0_conformance.goo:66:6 use w -> var examples/goo0_conformance.goo:62:14
+examples/goo0_conformance.goo:66:6 expr Ident var *Out
+examples/goo0_conformance.goo:66:9 expr BasicLit const string = "\n"
+examples/goo0_conformance.goo:69:6 def divmod func func(a int, b int) (int, int)
+examples/goo0_conformance.goo:69:13 def a var int
+examples/goo0_conformance.goo:69:15 use int -> type universe
+examples/goo0_conformance.goo:69:15 expr Ident type int
+examples/goo0_conformance.goo:69:20 def b var int
+examples/goo0_conformance.goo:69:22 use int -> type universe
+examples/goo0_conformance.goo:69:22 expr Ident type int
+examples/goo0_conformance.goo:69:28 use int -> type universe
+examples/goo0_conformance.goo:69:28 expr Ident type int
+examples/goo0_conformance.goo:69:33 use int -> type universe
+examples/goo0_conformance.goo:69:33 expr Ident type int
+examples/goo0_conformance.goo:70:9 use a -> var examples/goo0_conformance.goo:69:13
+examples/goo0_conformance.goo:70:9 expr Ident var int
+examples/goo0_conformance.goo:70:9 expr BinaryExpr value int
+examples/goo0_conformance.goo:70:13 use b -> var examples/goo0_conformance.goo:69:20
+examples/goo0_conformance.goo:70:13 expr Ident var int
+examples/goo0_conformance.goo:70:16 use a -> var examples/goo0_conformance.goo:69:13
+examples/goo0_conformance.goo:70:16 expr Ident var int
+examples/goo0_conformance.goo:70:16 expr BinaryExpr value int
+examples/goo0_conformance.goo:70:20 use b -> var examples/goo0_conformance.goo:69:20
+examples/goo0_conformance.goo:70:20 expr Ident var int
+examples/goo0_conformance.goo:73:6 def fib func func(n int) int
+examples/goo0_conformance.goo:73:10 def n var int
+examples/goo0_conformance.goo:73:12 use int -> type universe
+examples/goo0_conformance.goo:73:12 expr Ident type int
+examples/goo0_conformance.goo:73:17 use int -> type universe
+examples/goo0_conformance.goo:73:17 expr Ident type int
+examples/goo0_conformance.goo:74:5 use n -> var examples/goo0_conformance.goo:73:10
+examples/goo0_conformance.goo:74:5 expr Ident var int
+examples/goo0_conformance.goo:74:5 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:74:9 expr BasicLit const int = 2
+examples/goo0_conformance.goo:75:10 use n -> var examples/goo0_conformance.goo:73:10
+examples/goo0_conformance.goo:75:10 expr Ident var int
+examples/goo0_conformance.goo:77:9 use fib -> func examples/goo0_conformance.goo:73:6
+examples/goo0_conformance.goo:77:9 expr Ident value func(n int) int
+examples/goo0_conformance.goo:77:9 expr CallExpr value int
+examples/goo0_conformance.goo:77:9 expr BinaryExpr value int
+examples/goo0_conformance.goo:77:13 use n -> var examples/goo0_conformance.goo:73:10
+examples/goo0_conformance.goo:77:13 expr Ident var int
+examples/goo0_conformance.goo:77:13 expr BinaryExpr value int
+examples/goo0_conformance.goo:77:15 expr BasicLit const int = 1
+examples/goo0_conformance.goo:77:20 use fib -> func examples/goo0_conformance.goo:73:6
+examples/goo0_conformance.goo:77:20 expr Ident value func(n int) int
+examples/goo0_conformance.goo:77:20 expr CallExpr value int
+examples/goo0_conformance.goo:77:24 use n -> var examples/goo0_conformance.goo:73:10
+examples/goo0_conformance.goo:77:24 expr Ident var int
+examples/goo0_conformance.goo:77:24 expr BinaryExpr value int
+examples/goo0_conformance.goo:77:26 expr BasicLit const int = 2
+examples/goo0_conformance.goo:81:6 def Counter type Counter
+examples/goo0_conformance.goo:81:14 expr StructType type struct{n int}
+examples/goo0_conformance.goo:82:2 def n field int
+examples/goo0_conformance.goo:82:4 use int -> type universe
+examples/goo0_conformance.goo:82:4 expr Ident type int
+examples/goo0_conformance.goo:85:6 def touch func func(c *Counter, v bool) bool
+examples/goo0_conformance.goo:85:12 def c var *Counter
+examples/goo0_conformance.goo:85:14 expr StarExpr type *Counter
+examples/goo0_conformance.goo:85:15 use Counter -> type examples/goo0_conformance.goo:81:6
+examples/goo0_conformance.goo:85:15 expr Ident type Counter
+examples/goo0_conformance.goo:85:24 def v var bool
+examples/goo0_conformance.goo:85:26 use bool -> type universe
+examples/goo0_conformance.goo:85:26 expr Ident type bool
+examples/goo0_conformance.goo:85:32 use bool -> type universe
+examples/goo0_conformance.goo:85:32 expr Ident type bool
+examples/goo0_conformance.goo:86:2 use c -> var examples/goo0_conformance.goo:85:12
+examples/goo0_conformance.goo:86:2 expr Ident var *Counter
+examples/goo0_conformance.goo:86:2 expr SelectorExpr var int
+examples/goo0_conformance.goo:86:4 use n -> field examples/goo0_conformance.goo:82:2
+examples/goo0_conformance.goo:87:9 use v -> var examples/goo0_conformance.goo:85:24
+examples/goo0_conformance.goo:87:9 expr Ident var bool
+examples/goo0_conformance.goo:90:6 def keyword func func(s string) int
+examples/goo0_conformance.goo:90:14 def s var string
+examples/goo0_conformance.goo:90:16 use string -> type universe
+examples/goo0_conformance.goo:90:16 expr Ident type string
+examples/goo0_conformance.goo:90:24 use int -> type universe
+examples/goo0_conformance.goo:90:24 expr Ident type int
+examples/goo0_conformance.goo:91:9 use s -> var examples/goo0_conformance.goo:90:14
+examples/goo0_conformance.goo:91:9 expr Ident var string
+examples/goo0_conformance.goo:92:7 expr BasicLit const string = "func"
+examples/goo0_conformance.goo:92:15 expr BasicLit const string = "var"
+examples/goo0_conformance.goo:92:22 expr BasicLit const string = "const"
+examples/goo0_conformance.goo:93:10 expr BasicLit const int = 1
+examples/goo0_conformance.goo:94:7 expr BasicLit const string = "if"
+examples/goo0_conformance.goo:95:10 expr BasicLit const int = 2
+examples/goo0_conformance.goo:97:10 expr BasicLit const int = 0
+examples/goo0_conformance.goo:101:6 def classify func func(c byte) int
+examples/goo0_conformance.goo:101:15 def c var byte
+examples/goo0_conformance.goo:101:17 use byte -> type universe
+examples/goo0_conformance.goo:101:17 expr Ident type byte
+examples/goo0_conformance.goo:101:23 use int -> type universe
+examples/goo0_conformance.goo:101:23 expr Ident type int
+examples/goo0_conformance.goo:102:5 use c -> var examples/goo0_conformance.goo:101:15
+examples/goo0_conformance.goo:102:5 expr Ident var byte
+examples/goo0_conformance.goo:102:5 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:102:5 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:102:10 expr BasicLit const byte = 48
+examples/goo0_conformance.goo:102:17 use c -> var examples/goo0_conformance.goo:101:15
+examples/goo0_conformance.goo:102:17 expr Ident var byte
+examples/goo0_conformance.goo:102:17 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:102:22 expr BasicLit const byte = 57
+examples/goo0_conformance.goo:103:10 use kindNumber -> const examples/goo0_conformance.goo:14:2
+examples/goo0_conformance.goo:103:10 expr Ident const int = 1
+examples/goo0_conformance.goo:104:12 use c -> var examples/goo0_conformance.goo:101:15
+examples/goo0_conformance.goo:104:12 expr Ident var byte
+examples/goo0_conformance.goo:104:12 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:104:17 expr BasicLit const byte = 34
+examples/goo0_conformance.goo:105:10 use kindString -> const examples/goo0_conformance.goo:15:2
+examples/goo0_conformance.goo:105:10 expr Ident const int = 2
+examples/goo0_conformance.goo:107:9 use kindIdent -> const examples/goo0_conformance.goo:13:2
+examples/goo0_conformance.goo:107:9 expr Ident const int = 0
+examples/goo0_conformance.goo:110:6 def main func func()
+examples/goo0_conformance.goo:111:2 def w var *Out
+examples/goo0_conformance.goo:111:7 expr UnaryExpr value *Out
+examples/goo0_conformance.goo:111:8 use Out -> type examples/goo0_conformance.goo:26:6
+examples/goo0_conformance.goo:111:8 expr Ident type Out
+examples/goo0_conformance.goo:111:8 expr CompositeLit value Out
+examples/goo0_conformance.goo:114:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:114:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:114:2 expr CallExpr void ()
+examples/goo0_conformance.goo:114:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:114:6 expr Ident var *Out
+examples/goo0_conformance.goo:114:9 expr BasicLit const string = "iota"
+examples/goo0_conformance.goo:114:17 use kindIdent -> const examples/goo0_conformance.goo:13:2
+examples/goo0_conformance.goo:114:17 expr Ident const untyped int = 0
+examples/goo0_conformance.goo:114:17 expr BinaryExpr const untyped int = 0
+examples/goo0_conformance.goo:114:17 expr BinaryExpr const untyped int = 10
+examples/goo0_conformance.goo:114:17 expr BinaryExpr const int = 12
+examples/goo0_conformance.goo:114:27 expr BasicLit const untyped int = 100
+examples/goo0_conformance.goo:114:31 use kindNumber -> const examples/goo0_conformance.goo:14:2
+examples/goo0_conformance.goo:114:31 expr Ident const untyped int = 1
+examples/goo0_conformance.goo:114:31 expr BinaryExpr const untyped int = 10
+examples/goo0_conformance.goo:114:42 expr BasicLit const untyped int = 10
+examples/goo0_conformance.goo:114:45 use kindString -> const examples/goo0_conformance.goo:15:2
+examples/goo0_conformance.goo:114:45 expr Ident const untyped int = 2
+examples/goo0_conformance.goo:115:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:115:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:115:2 expr CallExpr void ()
+examples/goo0_conformance.goo:115:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:115:6 expr Ident var *Out
+examples/goo0_conformance.goo:115:9 expr BasicLit const string = "limit"
+examples/goo0_conformance.goo:115:18 use limit -> const examples/goo0_conformance.goo:18:7
+examples/goo0_conformance.goo:115:18 expr Ident const int = 10
+examples/goo0_conformance.goo:118:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:118:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:118:2 expr CallExpr void ()
+examples/goo0_conformance.goo:118:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:118:6 expr Ident var *Out
+examples/goo0_conformance.goo:118:9 expr BasicLit const string = "div"
+examples/goo0_conformance.goo:118:16 expr BasicLit const untyped int = 7
+examples/goo0_conformance.goo:118:16 expr BinaryExpr const int = 3
+examples/goo0_conformance.goo:118:18 expr BasicLit const untyped int = 2
+examples/goo0_conformance.goo:119:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:119:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:119:2 expr CallExpr void ()
+examples/goo0_conformance.goo:119:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:119:6 expr Ident var *Out
+examples/goo0_conformance.goo:119:9 expr BasicLit const string = "mod"
+examples/goo0_conformance.goo:119:16 expr BasicLit const untyped int = 7
+examples/goo0_conformance.goo:119:16 expr BinaryExpr const int = 1
+examples/goo0_conformance.goo:119:18 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:120:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:120:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:120:2 expr CallExpr void ()
+examples/goo0_conformance.goo:120:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:120:6 expr Ident var *Out
+examples/goo0_conformance.goo:120:9 expr BasicLit const string = "negdiv"
+examples/goo0_conformance.goo:120:19 expr UnaryExpr const untyped int = -7
+examples/goo0_conformance.goo:120:19 expr BinaryExpr const int = -3
+examples/goo0_conformance.goo:120:20 expr BasicLit const untyped int = 7
+examples/goo0_conformance.goo:120:22 expr BasicLit const untyped int = 2
+examples/goo0_conformance.goo:121:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:121:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:121:2 expr CallExpr void ()
+examples/goo0_conformance.goo:121:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:121:6 expr Ident var *Out
+examples/goo0_conformance.goo:121:9 expr BasicLit const string = "negmod"
+examples/goo0_conformance.goo:121:19 expr UnaryExpr const untyped int = -7
+examples/goo0_conformance.goo:121:19 expr BinaryExpr const int = -1
+examples/goo0_conformance.goo:121:20 expr BasicLit const untyped int = 7
+examples/goo0_conformance.goo:121:22 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:122:2 def q var int
+examples/goo0_conformance.goo:122:5 def r var int
+examples/goo0_conformance.goo:122:10 use divmod -> func examples/goo0_conformance.goo:69:6
+examples/goo0_conformance.goo:122:10 expr Ident value func(a int, b int) (int, int)
+examples/goo0_conformance.goo:122:10 expr CallExpr value (int, int)
+examples/goo0_conformance.goo:122:17 expr BasicLit const int = 17
+examples/goo0_conformance.goo:122:21 expr BasicLit const int = 5
+examples/goo0_conformance.goo:123:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:123:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:123:2 expr CallExpr void ()
+examples/goo0_conformance.goo:123:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:123:6 expr Ident var *Out
+examples/goo0_conformance.goo:123:9 expr BasicLit const string = "divmod"
+examples/goo0_conformance.goo:123:19 use q -> var examples/goo0_conformance.goo:122:2
+examples/goo0_conformance.goo:123:19 expr Ident var int
+examples/goo0_conformance.goo:123:19 expr BinaryExpr value int
+examples/goo0_conformance.goo:123:19 expr BinaryExpr value int
+examples/goo0_conformance.goo:123:21 expr BasicLit const int = 10
+examples/goo0_conformance.goo:123:24 use r -> var examples/goo0_conformance.goo:122:5
+examples/goo0_conformance.goo:123:24 expr Ident var int
+examples/goo0_conformance.goo:126:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:126:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:126:2 expr CallExpr void ()
+examples/goo0_conformance.goo:126:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:126:6 expr Ident var *Out
+examples/goo0_conformance.goo:126:9 expr BasicLit const string = "and"
+examples/goo0_conformance.goo:126:16 expr BasicLit const untyped int = 6
+examples/goo0_conformance.goo:126:16 expr BinaryExpr const int = 2
+examples/goo0_conformance.goo:126:18 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:127:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:127:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:127:2 expr CallExpr void ()
+examples/goo0_conformance.goo:127:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:127:6 expr Ident var *Out
+examples/goo0_conformance.goo:127:9 expr BasicLit const string = "or"
+examples/goo0_conformance.goo:127:15 expr BasicLit const untyped int = 6
+examples/goo0_conformance.goo:127:15 expr BinaryExpr const int = 7
+examples/goo0_conformance.goo:127:17 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:128:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:128:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:128:2 expr CallExpr void ()
+examples/goo0_conformance.goo:128:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:128:6 expr Ident var *Out
+examples/goo0_conformance.goo:128:9 expr BasicLit const string = "xor"
+examples/goo0_conformance.goo:128:16 expr BasicLit const untyped int = 6
+examples/goo0_conformance.goo:128:16 expr BinaryExpr const int = 5
+examples/goo0_conformance.goo:128:18 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:129:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:129:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:129:2 expr CallExpr void ()
+examples/goo0_conformance.goo:129:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:129:6 expr Ident var *Out
+examples/goo0_conformance.goo:129:9 expr BasicLit const string = "shl"
+examples/goo0_conformance.goo:129:16 expr BasicLit const untyped int = 1
+examples/goo0_conformance.goo:129:16 expr BinaryExpr const int = 1024
+examples/goo0_conformance.goo:129:19 expr BasicLit const untyped int = 10
+examples/goo0_conformance.goo:130:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:130:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:130:2 expr CallExpr void ()
+examples/goo0_conformance.goo:130:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:130:6 expr Ident var *Out
+examples/goo0_conformance.goo:130:9 expr BasicLit const string = "shr"
+examples/goo0_conformance.goo:130:16 expr BasicLit const untyped int = 1024
+examples/goo0_conformance.goo:130:16 expr BinaryExpr const int = 128
+examples/goo0_conformance.goo:130:22 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:133:2 def big var int
+examples/goo0_conformance.goo:133:9 expr BasicLit const int = 9223372036854775807
+examples/goo0_conformance.goo:134:2 use big -> var examples/goo0_conformance.goo:133:2
+examples/goo0_conformance.goo:134:2 expr Ident var int
+examples/goo0_conformance.goo:135:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:135:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:135:2 expr CallExpr void ()
+examples/goo0_conformance.goo:135:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:135:10 expr Ident var *Out
+examples/goo0_conformance.goo:135:13 expr BasicLit const string = "wrap"
+examples/goo0_conformance.goo:135:21 use big -> var examples/goo0_conformance.goo:133:2
+examples/goo0_conformance.goo:135:21 expr Ident var int
+examples/goo0_conformance.goo:135:21 expr BinaryExpr value bool
+examples/goo0_conformance.goo:135:27 expr BasicLit const int = 0
+examples/goo0_conformance.goo:138:6 def b var byte
+examples/goo0_conformance.goo:138:8 use byte -> type universe
+examples/goo0_conformance.goo:138:8 expr Ident type byte
+examples/goo0_conformance.goo:139:2 use b -> var examples/goo0_conformance.goo:138:6
+examples/goo0_conformance.goo:139:2 expr Ident var byte
+examples/goo0_conformance.goo:139:6 expr BasicLit const byte = 250
+examples/goo0_conformance.goo:140:2 use b -> var examples/goo0_conformance.goo:138:6
+examples/goo0_conformance.goo:140:2 expr Ident var byte
+examples/goo0_conformance.goo:140:7 expr BasicLit const byte = 10
+examples/goo0_conformance.goo:141:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:141:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:141:2 expr CallExpr void ()
+examples/goo0_conformance.goo:141:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:141:6 expr Ident var *Out
+examples/goo0_conformance.goo:141:9 expr BasicLit const string = "bytewrap"
+examples/goo0_conformance.goo:141:21 use int -> type universe
+examples/goo0_conformance.goo:141:21 expr Ident type int
+examples/goo0_conformance.goo:141:21 expr CallExpr value int
+examples/goo0_conformance.goo:141:25 use b -> var examples/goo0_conformance.goo:138:6
+examples/goo0_conformance.goo:141:25 expr Ident var byte
+examples/goo0_conformance.goo:142:2 def n var int
+examples/goo0_conformance.goo:142:7 expr BasicLit const int = 300
+examples/goo0_conformance.goo:143:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:143:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:143:2 expr CallExpr void ()
+examples/goo0_conformance.goo:143:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:143:6 expr Ident var *Out
+examples/goo0_conformance.goo:143:9 expr BasicLit const string = "byteconv"
+examples/goo0_conformance.goo:143:21 use int -> type universe
+examples/goo0_conformance.goo:143:21 expr Ident type int
+examples/goo0_conformance.goo:143:21 expr CallExpr value int
+examples/goo0_conformance.goo:143:25 use byte -> type universe
+examples/goo0_conformance.goo:143:25 expr Ident type byte
+examples/goo0_conformance.goo:143:25 expr CallExpr value byte
+examples/goo0_conformance.goo:143:30 use n -> var examples/goo0_conformance.goo:142:2
+examples/goo0_conformance.goo:143:30 expr Ident var int
+examples/goo0_conformance.goo:146:2 def c var *Counter
+examples/goo0_conformance.goo:146:7 expr UnaryExpr value *Counter
+examples/goo0_conformance.goo:146:8 use Counter -> type examples/goo0_conformance.goo:81:6
+examples/goo0_conformance.goo:146:8 expr Ident type Counter
+examples/goo0_conformance.goo:146:8 expr CompositeLit value Counter
+examples/goo0_conformance.goo:147:2 def ok var bool
+examples/goo0_conformance.goo:147:8 use touch -> func examples/goo0_conformance.goo:85:6
+examples/goo0_conformance.goo:147:8 expr Ident value func(c *Counter, v bool) bool
+examples/goo0_conformance.goo:147:8 expr CallExpr value bool
+examples/goo0_conformance.goo:147:8 expr BinaryExpr value bool
+examples/goo0_conformance.goo:147:14 use c -> var examples/goo0_conformance.goo:146:2
+examples/goo0_conformance.goo:147:14 expr Ident var *Counter
+examples/goo0_conformance.goo:147:17 use false -> const universe
+examples/goo0_conformance.goo:147:17 expr Ident const bool = false
+examples/goo0_conformance.goo:147:27 use touch -> func examples/goo0_conformance.goo:85:6
+examples/goo0_conformance.goo:147:27 expr Ident value func(c *Counter, v bool) bool
+examples/goo0_conformance.goo:147:27 expr CallExpr value bool
+examples/goo0_conformance.goo:147:33 use c -> var examples/goo0_conformance.goo:146:2
+examples/goo0_conformance.goo:147:33 expr Ident var *Counter
+examples/goo0_conformance.goo:147:36 use true -> const universe
+examples/goo0_conformance.goo:147:36 expr Ident const bool = true
+examples/goo0_conformance.goo:148:2 use ok -> var examples/goo0_conformance.goo:147:2
+examples/goo0_conformance.goo:148:2 expr Ident var bool
+examples/goo0_conformance.goo:148:7 use ok -> var examples/goo0_conformance.goo:147:2
+examples/goo0_conformance.goo:148:7 expr Ident var bool
+examples/goo0_conformance.goo:148:7 expr BinaryExpr value bool
+examples/goo0_conformance.goo:148:7 expr BinaryExpr value bool
+examples/goo0_conformance.goo:148:13 use touch -> func examples/goo0_conformance.goo:85:6
+examples/goo0_conformance.goo:148:13 expr Ident value func(c *Counter, v bool) bool
+examples/goo0_conformance.goo:148:13 expr CallExpr value bool
+examples/goo0_conformance.goo:148:19 use c -> var examples/goo0_conformance.goo:146:2
+examples/goo0_conformance.goo:148:19 expr Ident var *Counter
+examples/goo0_conformance.goo:148:22 use true -> const universe
+examples/goo0_conformance.goo:148:22 expr Ident const bool = true
+examples/goo0_conformance.goo:148:31 use touch -> func examples/goo0_conformance.goo:85:6
+examples/goo0_conformance.goo:148:31 expr Ident value func(c *Counter, v bool) bool
+examples/goo0_conformance.goo:148:31 expr CallExpr value bool
+examples/goo0_conformance.goo:148:37 use c -> var examples/goo0_conformance.goo:146:2
+examples/goo0_conformance.goo:148:37 expr Ident var *Counter
+examples/goo0_conformance.goo:148:40 use false -> const universe
+examples/goo0_conformance.goo:148:40 expr Ident const bool = false
+examples/goo0_conformance.goo:149:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:149:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:149:2 expr CallExpr void ()
+examples/goo0_conformance.goo:149:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:149:10 expr Ident var *Out
+examples/goo0_conformance.goo:149:13 expr BasicLit const string = "logic"
+examples/goo0_conformance.goo:149:22 use ok -> var examples/goo0_conformance.goo:147:2
+examples/goo0_conformance.goo:149:22 expr Ident var bool
+examples/goo0_conformance.goo:149:22 expr BinaryExpr value bool
+examples/goo0_conformance.goo:149:28 expr UnaryExpr const bool = true
+examples/goo0_conformance.goo:149:29 use false -> const universe
+examples/goo0_conformance.goo:149:29 expr Ident const untyped bool = false
+examples/goo0_conformance.goo:150:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:150:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:150:2 expr CallExpr void ()
+examples/goo0_conformance.goo:150:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:150:6 expr Ident var *Out
+examples/goo0_conformance.goo:150:9 expr BasicLit const string = "calls"
+examples/goo0_conformance.goo:150:18 use c -> var examples/goo0_conformance.goo:146:2
+examples/goo0_conformance.goo:150:18 expr Ident var *Counter
+examples/goo0_conformance.goo:150:18 expr SelectorExpr var int
+examples/goo0_conformance.goo:150:20 use n -> field examples/goo0_conformance.goo:82:2
+examples/goo0_conformance.goo:151:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:151:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:151:2 expr CallExpr void ()
+examples/goo0_conformance.goo:151:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:151:10 expr Ident var *Out
+examples/goo0_conformance.goo:151:13 expr BasicLit const string = "cmp"
+examples/goo0_conformance.goo:151:20 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:151:20 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:20 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:20 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:20 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:20 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:20 expr BinaryExpr const bool = true
+examples/goo0_conformance.goo:151:25 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:151:30 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:151:30 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:35 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:151:40 expr BasicLit const untyped int = 2
+examples/goo0_conformance.goo:151:40 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:45 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:151:50 expr BasicLit const untyped int = 2
+examples/goo0_conformance.goo:151:50 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:54 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:151:59 expr BasicLit const untyped int = 3
+examples/goo0_conformance.goo:151:59 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:63 expr BasicLit const untyped int = 2
+examples/goo0_conformance.goo:151:68 expr BasicLit const untyped int = 2
+examples/goo0_conformance.goo:151:68 expr BinaryExpr const untyped bool = true
+examples/goo0_conformance.goo:151:73 expr BasicLit const untyped int = 2
+examples/goo0_conformance.goo:154:2 def s var string
+examples/goo0_conformance.goo:154:7 expr BasicLit const string = "goo-0"
+examples/goo0_conformance.goo:155:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:155:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:155:2 expr CallExpr void ()
+examples/goo0_conformance.goo:155:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:155:6 expr Ident var *Out
+examples/goo0_conformance.goo:155:9 expr BasicLit const string = "strlen"
+examples/goo0_conformance.goo:155:19 use len -> builtin universe
+examples/goo0_conformance.goo:155:19 expr Ident builtin func(string) int
+examples/goo0_conformance.goo:155:19 expr CallExpr value int
+examples/goo0_conformance.goo:155:23 use s -> var examples/goo0_conformance.goo:154:2
+examples/goo0_conformance.goo:155:23 expr Ident var string
+examples/goo0_conformance.goo:156:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:156:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:156:2 expr CallExpr void ()
+examples/goo0_conformance.goo:156:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:156:6 expr Ident var *Out
+examples/goo0_conformance.goo:156:9 expr BasicLit const string = "strindex"
+examples/goo0_conformance.goo:156:21 use int -> type universe
+examples/goo0_conformance.goo:156:21 expr Ident type int
+examples/goo0_conformance.goo:156:21 expr CallExpr value int
+examples/goo0_conformance.goo:156:25 use s -> var examples/goo0_conformance.goo:154:2
+examples/goo0_conformance.goo:156:25 expr Ident var string
+examples/goo0_conformance.goo:156:25 expr IndexExpr value byte
+examples/goo0_conformance.goo:156:27 expr BasicLit const int = 1
+examples/goo0_conformance.goo:157:2 def t var string
+examples/goo0_conformance.goo:157:7 use s -> var examples/goo0_conformance.goo:154:2
+examples/goo0_conformance.goo:157:7 expr Ident var string
+examples/goo0_conformance.goo:157:7 expr SliceExpr value string
+examples/goo0_conformance.goo:157:7 expr BinaryExpr value string
+examples/goo0_conformance.goo:157:9 expr BasicLit const int = 0
+examples/goo0_conformance.goo:157:11 expr BasicLit const int = 3
+examples/goo0_conformance.goo:157:16 expr BasicLit const string = "!"
+examples/goo0_conformance.goo:158:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:158:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:158:2 expr CallExpr void ()
+examples/goo0_conformance.goo:158:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:158:6 expr Ident var *Out
+examples/goo0_conformance.goo:158:9 use t -> var examples/goo0_conformance.goo:157:2
+examples/goo0_conformance.goo:158:9 expr Ident var string
+examples/goo0_conformance.goo:159:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:159:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:159:2 expr CallExpr void ()
+examples/goo0_conformance.goo:159:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:159:6 expr Ident var *Out
+examples/goo0_conformance.goo:159:9 expr BasicLit const string = "\n"
+examples/goo0_conformance.goo:160:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:160:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:160:2 expr CallExpr void ()
+examples/goo0_conformance.goo:160:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:160:10 expr Ident var *Out
+examples/goo0_conformance.goo:160:13 expr BasicLit const string = "streq"
+examples/goo0_conformance.goo:160:22 use t -> var examples/goo0_conformance.goo:157:2
+examples/goo0_conformance.goo:160:22 expr Ident var string
+examples/goo0_conformance.goo:160:22 expr BinaryExpr value bool
+examples/goo0_conformance.goo:160:22 expr BinaryExpr value bool
+examples/goo0_conformance.goo:160:27 expr BasicLit const string = "goo!"
+examples/goo0_conformance.goo:160:37 use t -> var examples/goo0_conformance.goo:157:2
+examples/goo0_conformance.goo:160:37 expr Ident var string
+examples/goo0_conformance.goo:160:37 expr BinaryExpr value bool
+examples/goo0_conformance.goo:160:42 use s -> var examples/goo0_conformance.goo:154:2
+examples/goo0_conformance.goo:160:42 expr Ident var string
+examples/goo0_conformance.goo:161:2 def bs var []byte
+examples/goo0_conformance.goo:161:8 expr ArrayType type []byte
+examples/goo0_conformance.goo:161:8 expr CallExpr value []byte
+examples/goo0_conformance.goo:161:10 use byte -> type universe
+examples/goo0_conformance.goo:161:10 expr Ident type byte
+examples/goo0_conformance.goo:161:15 use s -> var examples/goo0_conformance.goo:154:2
+examples/goo0_conformance.goo:161:15 expr Ident var string
+examples/goo0_conformance.goo:162:2 use bs -> var examples/goo0_conformance.goo:161:2
+examples/goo0_conformance.goo:162:2 expr Ident var []byte
+examples/goo0_conformance.goo:162:2 expr IndexExpr var byte
+examples/goo0_conformance.goo:162:5 expr BasicLit const int = 0
+examples/goo0_conformance.goo:162:10 expr BasicLit const byte = 71
+examples/goo0_conformance.goo:163:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:163:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:163:2 expr CallExpr void ()
+examples/goo0_conformance.goo:163:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:163:6 expr Ident var *Out
+examples/goo0_conformance.goo:163:9 use string -> type universe
+examples/goo0_conformance.goo:163:9 expr Ident type string
+examples/goo0_conformance.goo:163:9 expr CallExpr value string
+examples/goo0_conformance.goo:163:16 use bs -> var examples/goo0_conformance.goo:161:2
+examples/goo0_conformance.goo:163:16 expr Ident var []byte
+examples/goo0_conformance.goo:164:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:164:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:164:2 expr CallExpr void ()
+examples/goo0_conformance.goo:164:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:164:6 expr Ident var *Out
+examples/goo0_conformance.goo:164:9 expr BasicLit const string = "\n"
+examples/goo0_conformance.goo:165:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:165:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:165:2 expr CallExpr void ()
+examples/goo0_conformance.goo:165:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:165:6 expr Ident var *Out
+examples/goo0_conformance.goo:165:9 use s -> var examples/goo0_conformance.goo:154:2
+examples/goo0_conformance.goo:165:9 expr Ident var string
+examples/goo0_conformance.goo:166:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:166:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:166:2 expr CallExpr void ()
+examples/goo0_conformance.goo:166:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:166:6 expr Ident var *Out
+examples/goo0_conformance.goo:166:9 expr BasicLit const string = "\n"
+examples/goo0_conformance.goo:167:2 use put -> func examples/goo0_conformance.goo:30:6
+examples/goo0_conformance.goo:167:2 expr Ident value func(w *Out, s string)
+examples/goo0_conformance.goo:167:2 expr CallExpr void ()
+examples/goo0_conformance.goo:167:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:167:6 expr Ident var *Out
+examples/goo0_conformance.goo:167:9 expr BasicLit const string = "esc[\t\"\\]\n"
+examples/goo0_conformance.goo:168:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:168:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:168:2 expr CallExpr void ()
+examples/goo0_conformance.goo:168:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:168:6 expr Ident var *Out
+examples/goo0_conformance.goo:168:9 expr BasicLit const string = "runes"
+examples/goo0_conformance.goo:168:18 use int -> type universe
+examples/goo0_conformance.goo:168:18 expr Ident type int
+examples/goo0_conformance.goo:168:18 expr CallExpr const int = 10
+examples/goo0_conformance.goo:168:18 expr BinaryExpr const int = 102
+examples/goo0_conformance.goo:168:18 expr BinaryExpr const int = 141
+examples/goo0_conformance.goo:168:22 expr BasicLit const int = 10
+examples/goo0_conformance.goo:168:28 use int -> type universe
+examples/goo0_conformance.goo:168:28 expr Ident type int
+examples/goo0_conformance.goo:168:28 expr CallExpr const int = 92
+examples/goo0_conformance.goo:168:32 expr BasicLit const int = 92
+examples/goo0_conformance.goo:168:38 use int -> type universe
+examples/goo0_conformance.goo:168:38 expr Ident type int
+examples/goo0_conformance.goo:168:38 expr CallExpr const int = 39
+examples/goo0_conformance.goo:168:42 expr BasicLit const int = 39
+examples/goo0_conformance.goo:171:2 def xs var []int
+examples/goo0_conformance.goo:171:8 use make -> builtin universe
+examples/goo0_conformance.goo:171:8 expr Ident builtin func([]int, int) []int
+examples/goo0_conformance.goo:171:8 expr CallExpr value []int
+examples/goo0_conformance.goo:171:13 expr ArrayType type []int
+examples/goo0_conformance.goo:171:15 use int -> type universe
+examples/goo0_conformance.goo:171:15 expr Ident type int
+examples/goo0_conformance.goo:171:20 expr BasicLit const int = 3
+examples/goo0_conformance.goo:172:6 def i var int
+examples/goo0_conformance.goo:172:11 expr BasicLit const int = 0
+examples/goo0_conformance.goo:172:14 use i -> var examples/goo0_conformance.goo:172:6
+examples/goo0_conformance.goo:172:14 expr Ident var int
+examples/goo0_conformance.goo:172:14 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:172:18 expr BasicLit const int = 20
+examples/goo0_conformance.goo:172:22 use i -> var examples/goo0_conformance.goo:172:6
+examples/goo0_conformance.goo:172:22 expr Ident var int
+examples/goo0_conformance.goo:173:3 use xs -> var examples/goo0_conformance.goo:171:2
+examples/goo0_conformance.goo:173:3 expr Ident var []int
+examples/goo0_conformance.goo:173:8 use append -> builtin universe
+examples/goo0_conformance.goo:173:8 expr Ident builtin func([]int, ...int) []int
+examples/goo0_conformance.goo:173:8 expr CallExpr value []int
+examples/goo0_conformance.goo:173:15 use xs -> var examples/goo0_conformance.goo:171:2
+examples/goo0_conformance.goo:173:15 expr Ident var []int
+examples/goo0_conformance.goo:173:19 use i -> var examples/goo0_conformance.goo:172:6
+examples/goo0_conformance.goo:173:19 expr Ident var int
+examples/goo0_conformance.goo:175:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:175:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:175:2 expr CallExpr void ()
+examples/goo0_conformance.goo:175:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:175:6 expr Ident var *Out
+examples/goo0_conformance.goo:175:9 expr BasicLit const string = "slicelen"
+examples/goo0_conformance.goo:175:21 use len -> builtin universe
+examples/goo0_conformance.goo:175:21 expr Ident builtin func([]int) int
+examples/goo0_conformance.goo:175:21 expr CallExpr value int
+examples/goo0_conformance.goo:175:25 use xs -> var examples/goo0_conformance.goo:171:2
+examples/goo0_conformance.goo:175:25 expr Ident var []int
+examples/goo0_conformance.goo:176:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:176:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:176:2 expr CallExpr void ()
+examples/goo0_conformance.goo:176:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:176:6 expr Ident var *Out
+examples/goo0_conformance.goo:176:9 expr BasicLit const string = "sliceat"
+examples/goo0_conformance.goo:176:20 use xs -> var examples/goo0_conformance.goo:171:2
+examples/goo0_conformance.goo:176:20 expr Ident var []int
+examples/goo0_conformance.goo:176:20 expr IndexExpr var int
+examples/goo0_conformance.goo:176:23 expr BasicLit const int = 22
+examples/goo0_conformance.goo:177:2 def ys var []int
+examples/goo0_conformance.goo:177:8 use xs -> var examples/goo0_conformance.goo:171:2
+examples/goo0_conformance.goo:177:8 expr Ident var []int
+examples/goo0_conformance.goo:177:8 expr SliceExpr value []int
+examples/goo0_conformance.goo:177:11 expr BasicLit const int = 3
+examples/goo0_conformance.goo:177:13 expr BasicLit const int = 6
+examples/goo0_conformance.goo:178:2 use ys -> var examples/goo0_conformance.goo:177:2
+examples/goo0_conformance.goo:178:2 expr Ident var []int
+examples/goo0_conformance.goo:178:2 expr IndexExpr var int
+examples/goo0_conformance.goo:178:5 expr BasicLit const int = 0
+examples/goo0_conformance.goo:178:10 expr BasicLit const int = 99
+examples/goo0_conformance.goo:179:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:179:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:179:2 expr CallExpr void ()
+examples/goo0_conformance.goo:179:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:179:6 expr Ident var *Out
+examples/goo0_conformance.goo:179:9 expr BasicLit const string = "shared"
+examples/goo0_conformance.goo:179:19 use xs -> var examples/goo0_conformance.goo:171:2
+examples/goo0_conformance.goo:179:19 expr Ident var []int
+examples/goo0_conformance.goo:179:19 expr IndexExpr var int
+examples/goo0_conformance.goo:179:22 expr BasicLit const int = 3
+examples/goo0_conformance.goo:180:6 def nilslice var []int
+examples/goo0_conformance.goo:180:15 expr ArrayType type []int
+examples/goo0_conformance.goo:180:17 use int -> type universe
+examples/goo0_conformance.goo:180:17 expr Ident type int
+examples/goo0_conformance.goo:181:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:181:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:181:2 expr CallExpr void ()
+examples/goo0_conformance.goo:181:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:181:10 expr Ident var *Out
+examples/goo0_conformance.goo:181:13 expr BasicLit const string = "nilslice"
+examples/goo0_conformance.goo:181:25 use nilslice -> var examples/goo0_conformance.goo:180:6
+examples/goo0_conformance.goo:181:25 expr Ident var []int
+examples/goo0_conformance.goo:181:25 expr BinaryExpr value bool
+examples/goo0_conformance.goo:181:25 expr BinaryExpr value bool
+examples/goo0_conformance.goo:181:37 use nil -> nil universe
+examples/goo0_conformance.goo:181:37 expr Ident nil untyped nil
+examples/goo0_conformance.goo:181:44 use len -> builtin universe
+examples/goo0_conformance.goo:181:44 expr Ident builtin func([]int) int
+examples/goo0_conformance.goo:181:44 expr CallExpr value int
+examples/goo0_conformance.goo:181:44 expr BinaryExpr value bool
+examples/goo0_conformance.goo:181:48 use nilslice -> var examples/goo0_conformance.goo:180:6
+examples/goo0_conformance.goo:181:48 expr Ident var []int
+examples/goo0_conformance.goo:181:61 expr BasicLit const int = 0
+examples/goo0_conformance.goo:182:2 use nilslice -> var examples/goo0_conformance.goo:180:6
+examples/goo0_conformance.goo:182:2 expr Ident var []int
+examples/goo0_conformance.goo:182:13 use append -> builtin universe
+examples/goo0_conformance.goo:182:13 expr Ident builtin func([]int, ...int) []int
+examples/goo0_conformance.goo:182:13 expr CallExpr value []int
+examples/goo0_conformance.goo:182:20 use nilslice -> var examples/goo0_conformance.goo:180:6
+examples/goo0_conformance.goo:182:20 expr Ident var []int
+examples/goo0_conformance.goo:182:30 expr BasicLit const int = 7
+examples/goo0_conformance.goo:183:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:183:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:183:2 expr CallExpr void ()
+examples/goo0_conformance.goo:183:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:183:6 expr Ident var *Out
+examples/goo0_conformance.goo:183:9 expr BasicLit const string = "appendnil"
+examples/goo0_conformance.goo:183:22 use nilslice -> var examples/goo0_conformance.goo:180:6
+examples/goo0_conformance.goo:183:22 expr Ident var []int
+examples/goo0_conformance.goo:183:22 expr IndexExpr var int
+examples/goo0_conformance.goo:183:31 expr BasicLit const int = 0
+examples/goo0_conformance.goo:184:2 def lits var []int
+examples/goo0_conformance.goo:184:10 expr ArrayType type []int
+examples/goo0_conformance.goo:184:10 expr CompositeLit value []int
+examples/goo0_conformance.goo:184:12 use int -> type universe
+examples/goo0_conformance.goo:184:12 expr Ident type int
+examples/goo0_conformance.goo:184:16 expr BasicLit const int = 3
+examples/goo0_conformance.goo:184:19 expr BasicLit const int = 1
+examples/goo0_conformance.goo:184:22 expr BasicLit const int = 2
+examples/goo0_conformance.goo:185:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:185:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:185:2 expr CallExpr void ()
+examples/goo0_conformance.goo:185:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:185:6 expr Ident var *Out
+examples/goo0_conformance.goo:185:9 expr BasicLit const string = "sliceLit"
+examples/goo0_conformance.goo:185:21 use lits -> var examples/goo0_conformance.goo:184:2
+examples/goo0_conformance.goo:185:21 expr Ident var []int
+examples/goo0_conformance.goo:185:21 expr IndexExpr var int
+examples/goo0_conformance.goo:185:21 expr BinaryExpr value int
+examples/goo0_conformance.goo:185:21 expr BinaryExpr value int
+examples/goo0_conformance.goo:185:21 expr BinaryExpr value int
+examples/goo0_conformance.goo:185:26 expr BasicLit const int = 0
+examples/goo0_conformance.goo:185:29 expr BasicLit const int = 100
+examples/goo0_conformance.goo:185:33 use lits -> var examples/goo0_conformance.goo:184:2
+examples/goo0_conformance.goo:185:33 expr Ident var []int
+examples/goo0_conformance.goo:185:33 expr IndexExpr var int
+examples/goo0_conformance.goo:185:33 expr BinaryExpr value int
+examples/goo0_conformance.goo:185:38 expr BasicLit const int = 1
+examples/goo0_conformance.goo:185:41 expr BasicLit const int = 10
+examples/goo0_conformance.goo:185:44 use lits -> var examples/goo0_conformance.goo:184:2
+examples/goo0_conformance.goo:185:44 expr Ident var []int
+examples/goo0_conformance.goo:185:44 expr IndexExpr var int
+examples/goo0_conformance.goo:185:49 expr BasicLit const int = 2
+examples/goo0_conformance.goo:188:6 def zero var Token
+examples/goo0_conformance.goo:188:11 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:188:11 expr Ident type Token
+examples/goo0_conformance.goo:189:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:189:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:189:2 expr CallExpr void ()
+examples/goo0_conformance.goo:189:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:189:10 expr Ident var *Out
+examples/goo0_conformance.goo:189:13 expr BasicLit const string = "zero"
+examples/goo0_conformance.goo:189:21 use zero -> var examples/goo0_conformance.goo:188:6
+examples/goo0_conformance.goo:189:21 expr Ident var Token
+examples/goo0_conformance.goo:189:21 expr SelectorExpr var int
+examples/goo0_conformance.goo:189:21 expr BinaryExpr value bool
+examples/goo0_conformance.goo:189:21 expr BinaryExpr value bool
+examples/goo0_conformance.goo:189:21 expr BinaryExpr value bool
+examples/goo0_conformance.goo:189:26 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:189:34 expr BasicLit const int = 0
+examples/goo0_conformance.goo:189:39 use zero -> var examples/goo0_conformance.goo:188:6
+examples/goo0_conformance.goo:189:39 expr Ident var Token
+examples/goo0_conformance.goo:189:39 expr SelectorExpr var string
+examples/goo0_conformance.goo:189:39 expr BinaryExpr value bool
+examples/goo0_conformance.goo:189:44 use text -> field examples/goo0_conformance.goo:22:2
+examples/goo0_conformance.goo:189:52 expr BasicLit const string = ""
+examples/goo0_conformance.goo:189:58 use zero -> var examples/goo0_conformance.goo:188:6
+examples/goo0_conformance.goo:189:58 expr Ident var Token
+examples/goo0_conformance.goo:189:58 expr SelectorExpr var *Token
+examples/goo0_conformance.goo:189:58 expr BinaryExpr value bool
+examples/goo0_conformance.goo:189:63 use next -> field examples/goo0_conformance.goo:23:2
+examples/goo0_conformance.goo:189:71 use nil -> nil universe
+examples/goo0_conformance.goo:189:71 expr Ident nil untyped nil
+examples/goo0_conformance.goo:190:2 def head var *Token
+examples/goo0_conformance.goo:190:10 expr UnaryExpr value *Token
+examples/goo0_conformance.goo:190:11 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:190:11 expr Ident type Token
+examples/goo0_conformance.goo:190:11 expr CompositeLit value Token
+examples/goo0_conformance.goo:190:17 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:190:23 use kindIdent -> const examples/goo0_conformance.goo:13:2
+examples/goo0_conformance.goo:190:23 expr Ident const int = 0
+examples/goo0_conformance.goo:190:34 use text -> field examples/goo0_conformance.goo:22:2
+examples/goo0_conformance.goo:190:40 expr BasicLit const string = "a"
+examples/goo0_conformance.goo:191:2 use head -> var examples/goo0_conformance.goo:190:2
+examples/goo0_conformance.goo:191:2 expr Ident var *Token
+examples/goo0_conformance.goo:191:2 expr SelectorExpr var *Token
+examples/goo0_conformance.goo:191:7 use next -> field examples/goo0_conformance.goo:23:2
+examples/goo0_conformance.goo:191:14 expr UnaryExpr value *Token
+examples/goo0_conformance.goo:191:15 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:191:15 expr Ident type Token
+examples/goo0_conformance.goo:191:15 expr CompositeLit value Token
+examples/goo0_conformance.goo:191:21 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:191:27 use kindNumber -> const examples/goo0_conformance.goo:14:2
+examples/goo0_conformance.goo:191:27 expr Ident const int = 1
+examples/goo0_conformance.goo:191:39 use text -> field examples/goo0_conformance.goo:22:2
+examples/goo0_conformance.goo:191:45 expr BasicLit const string = "1"
+examples/goo0_conformance.goo:192:2 use head -> var examples/goo0_conformance.goo:190:2
+examples/goo0_conformance.goo:192:2 expr Ident var *Token
+examples/goo0_conformance.goo:192:2 expr SelectorExpr var *Token
+examples/goo0_conformance.goo:192:2 expr SelectorExpr var *Token
+examples/goo0_conformance.goo:192:7 use next -> field examples/goo0_conformance.goo:23:2
+examples/goo0_conformance.goo:192:12 use next -> field examples/goo0_conformance.goo:23:2
+examples/goo0_conformance.goo:192:19 expr UnaryExpr value *Token
+examples/goo0_conformance.goo:192:20 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:192:20 expr Ident type Token
+examples/goo0_conformance.goo:192:20 expr CompositeLit value Token
+examples/goo0_conformance.goo:192:26 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:192:32 use kindString -> const examples/goo0_conformance.goo:15:2
+examples/goo0_conformance.goo:192:32 expr Ident const int = 2
+examples/goo0_conformance.goo:192:44 use text -> field examples/goo0_conformance.goo:22:2
+examples/goo0_conformance.goo:192:50 expr BasicLit const string = "\"s\""
+examples/goo0_conformance.goo:193:2 def count var int
+examples/goo0_conformance.goo:193:11 expr BasicLit const int = 0
+examples/goo0_conformance.goo:194:6 def p var *Token
+examples/goo0_conformance.goo:194:11 use head -> var examples/goo0_conformance.goo:190:2
+examples/goo0_conformance.goo:194:11 expr Ident var *Token
+examples/goo0_conformance.goo:194:17 use p -> var examples/goo0_conformance.goo:194:6
+examples/goo0_conformance.goo:194:17 expr Ident var *Token
+examples/goo0_conformance.goo:194:17 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:194:22 use nil -> nil universe
+examples/goo0_conformance.goo:194:22 expr Ident nil untyped nil
+examples/goo0_conformance.goo:194:27 use p -> var examples/goo0_conformance.goo:194:6
+examples/goo0_conformance.goo:194:27 expr Ident var *Token
+examples/goo0_conformance.goo:194:31 use p -> var examples/goo0_conformance.goo:194:6
+examples/goo0_conformance.goo:194:31 expr Ident var *Token
+examples/goo0_conformance.goo:194:31 expr SelectorExpr var *Token
+examples/goo0_conformance.goo:194:33 use next -> field examples/goo0_conformance.goo:23:2
+examples/goo0_conformance.goo:195:3 use count -> var examples/goo0_conformance.goo:193:2
+examples/goo0_conformance.goo:195:3 expr Ident var int
+examples/goo0_conformance.goo:197:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:197:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:197:2 expr CallExpr void ()
+examples/goo0_conformance.goo:197:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:197:6 expr Ident var *Out
+examples/goo0_conformance.goo:197:9 expr BasicLit const string = "list"
+examples/goo0_conformance.goo:197:17 use count -> var examples/goo0_conformance.goo:193:2
+examples/goo0_conformance.goo:197:17 expr Ident var int
+examples/goo0_conformance.goo:198:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:198:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:198:2 expr CallExpr void ()
+examples/goo0_conformance.goo:198:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:198:6 expr Ident var *Out
+examples/goo0_conformance.goo:198:9 expr BasicLit const string = "deref"
+examples/goo0_conformance.goo:198:18 use head -> var examples/goo0_conformance.goo:190:2
+examples/goo0_conformance.goo:198:18 expr Ident var *Token
+examples/goo0_conformance.goo:198:18 expr SelectorExpr var *Token
+examples/goo0_conformance.goo:198:18 expr SelectorExpr var int
+examples/goo0_conformance.goo:198:23 use next -> field examples/goo0_conformance.goo:23:2
+examples/goo0_conformance.goo:198:28 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:199:2 def toks var []Token
+examples/goo0_conformance.goo:199:10 expr ArrayType type []Token
+examples/goo0_conformance.goo:199:10 expr CompositeLit value []Token
+examples/goo0_conformance.goo:199:12 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:199:12 expr Ident type Token
+examples/goo0_conformance.goo:199:18 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:199:18 expr Ident type Token
+examples/goo0_conformance.goo:199:18 expr CompositeLit value Token
+examples/goo0_conformance.goo:199:24 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:199:30 use kindNumber -> const examples/goo0_conformance.goo:14:2
+examples/goo0_conformance.goo:199:30 expr Ident const int = 1
+examples/goo0_conformance.goo:199:43 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:199:43 expr Ident type Token
+examples/goo0_conformance.goo:199:43 expr CompositeLit value Token
+examples/goo0_conformance.goo:199:49 use text -> field examples/goo0_conformance.goo:22:2
+examples/goo0_conformance.goo:199:55 expr BasicLit const string = "x"
+examples/goo0_conformance.goo:200:2 use toks -> var examples/goo0_conformance.goo:199:2
+examples/goo0_conformance.goo:200:2 expr Ident var []Token
+examples/goo0_conformance.goo:200:2 expr IndexExpr var Token
+examples/goo0_conformance.goo:200:2 expr SelectorExpr var int
+examples/goo0_conformance.goo:200:7 expr BasicLit const int = 1
+examples/goo0_conformance.goo:200:10 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:200:17 use kindString -> const examples/goo0_conformance.goo:15:2
+examples/goo0_conformance.goo:200:17 expr Ident const int = 2
+examples/goo0_conformance.goo:201:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:201:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:201:2 expr CallExpr void ()
+examples/goo0_conformance.goo:201:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:201:6 expr Ident var *Out
+examples/goo0_conformance.goo:201:9 expr BasicLit const string = "structslice"
+examples/goo0_conformance.goo:201:24 use toks -> var examples/goo0_conformance.goo:199:2
+examples/goo0_conformance.goo:201:24 expr Ident var []Token
+examples/goo0_conformance.goo:201:24 expr IndexExpr var Token
+examples/goo0_conformance.goo:201:24 expr SelectorExpr var int
+examples/goo0_conformance.goo:201:24 expr BinaryExpr value int
+examples/goo0_conformance.goo:201:24 expr BinaryExpr value int
+examples/goo0_conformance.goo:201:29 expr BasicLit const int = 0
+examples/goo0_conformance.goo:201:32 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:201:37 expr BasicLit const int = 10
+examples/goo0_conformance.goo:201:40 use toks -> var examples/goo0_conformance.goo:199:2
+examples/goo0_conformance.goo:201:40 expr Ident var []Token
+examples/goo0_conformance.goo:201:40 expr IndexExpr var Token
+examples/goo0_conformance.goo:201:40 expr SelectorExpr var int
+examples/goo0_conformance.goo:201:45 expr BasicLit const int = 1
+examples/goo0_conformance.goo:201:48 use kind -> field examples/goo0_conformance.goo:21:2
+examples/goo0_conformance.goo:202:2 def ptrs var []*Token
+examples/goo0_conformance.goo:202:10 expr ArrayType type []*Token
+examples/goo0_conformance.goo:202:10 expr CompositeLit value []*Token
+examples/goo0_conformance.goo:202:12 expr StarExpr type *Token
+examples/goo0_conformance.goo:202:13 use Token -> type examples/goo0_conformance.goo:20:6
+examples/goo0_conformance.goo:202:13 expr Ident type Token
+examples/goo0_conformance.goo:202:19 use head -> var examples/goo0_conformance.goo:190:2
+examples/goo0_conformance.goo:202:19 expr Ident var *Token
+examples/goo0_conformance.goo:202:25 use head -> var examples/goo0_conformance.goo:190:2
+examples/goo0_conformance.goo:202:25 expr Ident var *Token
+examples/goo0_conformance.goo:202:25 expr SelectorExpr var *Token
+examples/goo0_conformance.goo:202:30 use next -> field examples/goo0_conformance.goo:23:2
+examples/goo0_conformance.goo:203:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:203:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:203:2 expr CallExpr void ()
+examples/goo0_conformance.goo:203:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:203:10 expr Ident var *Out
+examples/goo0_conformance.goo:203:13 expr BasicLit const string = "ptreq"
+examples/goo0_conformance.goo:203:22 use ptrs -> var examples/goo0_conformance.goo:202:2
+examples/goo0_conformance.goo:203:22 expr Ident var []*Token
+examples/goo0_conformance.goo:203:22 expr IndexExpr var *Token
+examples/goo0_conformance.goo:203:22 expr BinaryExpr value bool
+examples/goo0_conformance.goo:203:22 expr BinaryExpr value bool
+examples/goo0_conformance.goo:203:27 expr BasicLit const int = 0
+examples/goo0_conformance.goo:203:33 use head -> var examples/goo0_conformance.goo:190:2
+examples/goo0_conformance.goo:203:33 expr Ident var *Token
+examples/goo0_conformance.goo:203:41 use ptrs -> var examples/goo0_conformance.goo:202:2
+examples/goo0_conformance.goo:203:41 expr Ident var []*Token
+examples/goo0_conformance.goo:203:41 expr IndexExpr var *Token
+examples/goo0_conformance.goo:203:41 expr BinaryExpr value bool
+examples/goo0_conformance.goo:203:46 expr BasicLit const int = 0
+examples/goo0_conformance.goo:203:52 use ptrs -> var examples/goo0_conformance.goo:202:2
+examples/goo0_conformance.goo:203:52 expr Ident var []*Token
+examples/goo0_conformance.goo:203:52 expr IndexExpr var *Token
+examples/goo0_conformance.goo:203:57 expr BasicLit const int = 1
+examples/goo0_conformance.goo:206:2 def i var int
+examples/goo0_conformance.goo:206:7 expr BasicLit const int = 0
+examples/goo0_conformance.goo:208:3 use i -> var examples/goo0_conformance.goo:206:2
+examples/goo0_conformance.goo:208:3 expr Ident var int
+examples/goo0_conformance.goo:209:6 use i -> var examples/goo0_conformance.goo:206:2
+examples/goo0_conformance.goo:209:6 expr Ident var int
+examples/goo0_conformance.goo:209:6 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:209:11 expr BasicLit const int = 5
+examples/goo0_conformance.goo:213:6 use i -> var examples/goo0_conformance.goo:206:2
+examples/goo0_conformance.goo:213:6 expr Ident var int
+examples/goo0_conformance.goo:213:6 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:213:10 expr BasicLit const int = 8
+examples/goo0_conformance.goo:214:3 use i -> var examples/goo0_conformance.goo:206:2
+examples/goo0_conformance.goo:214:3 expr Ident var int
+examples/goo0_conformance.goo:214:8 expr BasicLit const int = 2
+examples/goo0_conformance.goo:216:2 def sum var int
+examples/goo0_conformance.goo:216:9 expr BasicLit const int = 0
+examples/goo0_conformance.goo:217:6 def j var int
+examples/goo0_conformance.goo:217:11 expr BasicLit const int = 0
+examples/goo0_conformance.goo:217:14 use j -> var examples/goo0_conformance.goo:217:6
+examples/goo0_conformance.goo:217:14 expr Ident var int
+examples/goo0_conformance.goo:217:14 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:217:18 use limit -> const examples/goo0_conformance.goo:18:7
+examples/goo0_conformance.goo:217:18 expr Ident const int = 10
+examples/goo0_conformance.goo:217:25 use j -> var examples/goo0_conformance.goo:217:6
+examples/goo0_conformance.goo:217:25 expr Ident var int
+examples/goo0_conformance.goo:218:6 use j -> var examples/goo0_conformance.goo:217:6
+examples/goo0_conformance.goo:218:6 expr Ident var int
+examples/goo0_conformance.goo:218:6 expr BinaryExpr value int
+examples/goo0_conformance.goo:218:6 expr BinaryExpr value untyped bool
+examples/goo0_conformance.goo:218:8 expr BasicLit const int = 2
+examples/goo0_conformance.goo:218:13 expr BasicLit const int = 0
+examples/goo0_conformance.goo:221:3 use sum -> var examples/goo0_conformance.goo:216:2
+examples/goo0_conformance.goo:221:3 expr Ident var int
+examples/goo0_conformance.goo:221:10 use j -> var examples/goo0_conformance.goo:217:6
+examples/goo0_conformance.goo:221:10 expr Ident var int
+examples/goo0_conformance.goo:223:2 use i -> var examples/goo0_conformance.goo:206:2
+examples/goo0_conformance.goo:223:2 expr Ident var int
+examples/goo0_conformance.goo:224:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:224:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:224:2 expr CallExpr void ()
+examples/goo0_conformance.goo:224:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:224:6 expr Ident var *Out
+examples/goo0_conformance.goo:224:9 expr BasicLit const string = "loops"
+examples/goo0_conformance.goo:224:18 use i -> var examples/goo0_conformance.goo:206:2
+examples/goo0_conformance.goo:224:18 expr Ident var int
+examples/goo0_conformance.goo:224:18 expr BinaryExpr value int
+examples/goo0_conformance.goo:224:18 expr BinaryExpr value int
+examples/goo0_conformance.goo:224:20 expr BasicLit const int = 100
+examples/goo0_conformance.goo:224:24 use sum -> var examples/goo0_conformance.goo:216:2
+examples/goo0_conformance.goo:224:24 expr Ident var int
+examples/goo0_conformance.goo:227:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:227:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:227:2 expr CallExpr void ()
+examples/goo0_conformance.goo:227:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:227:6 expr Ident var *Out
+examples/goo0_conformance.goo:227:9 expr BasicLit const string = "switch"
+examples/goo0_conformance.goo:227:19 use keyword -> func examples/goo0_conformance.goo:90:6
+examples/goo0_conformance.goo:227:19 expr Ident value func(s string) int
+examples/goo0_conformance.goo:227:19 expr CallExpr value int
+examples/goo0_conformance.goo:227:19 expr BinaryExpr value int
+examples/goo0_conformance.goo:227:19 expr BinaryExpr value int
+examples/goo0_conformance.goo:227:19 expr BinaryExpr value int
+examples/goo0_conformance.goo:227:27 expr BasicLit const string = "var"
+examples/goo0_conformance.goo:227:34 expr BasicLit const int = 100
+examples/goo0_conformance.goo:227:38 use keyword -> func examples/goo0_conformance.goo:90:6
+examples/goo0_conformance.goo:227:38 expr Ident value func(s string) int
+examples/goo0_conformance.goo:227:38 expr CallExpr value int
+examples/goo0_conformance.goo:227:38 expr BinaryExpr value int
+examples/goo0_conformance.goo:227:46 expr BasicLit const string = "if"
+examples/goo0_conformance.goo:227:52 expr BasicLit const int = 10
+examples/goo0_conformance.goo:227:55 use keyword -> func examples/goo0_conformance.goo:90:6
+examples/goo0_conformance.goo:227:55 expr Ident value func(s string) int
+examples/goo0_conformance.goo:227:55 expr CallExpr value int
+examples/goo0_conformance.goo:227:63 expr BasicLit const string = "x"
+examples/goo0_conformance.goo:228:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:228:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:228:2 expr CallExpr void ()
+examples/goo0_conformance.goo:228:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:228:6 expr Ident var *Out
+examples/goo0_conformance.goo:228:9 expr BasicLit const string = "classify"
+examples/goo0_conformance.goo:228:21 use classify -> func examples/goo0_conformance.goo:101:6
+examples/goo0_conformance.goo:228:21 expr Ident value func(c byte) int
+examples/goo0_conformance.goo:228:21 expr CallExpr value int
+examples/goo0_conformance.goo:228:21 expr BinaryExpr value int
+examples/goo0_conformance.goo:228:21 expr BinaryExpr value int
+examples/goo0_conformance.goo:228:30 expr BasicLit const byte = 55
+examples/goo0_conformance.goo:228:35 expr BasicLit const int = 10
+examples/goo0_conformance.goo:228:38 use classify -> func examples/goo0_conformance.goo:101:6
+examples/goo0_conformance.goo:228:38 expr Ident value func(c byte) int
+examples/goo0_conformance.goo:228:38 expr CallExpr value int
+examples/goo0_conformance.goo:228:47 expr BasicLit const byte = 34
+examples/goo0_conformance.goo:231:2 use row -> func examples/goo0_conformance.goo:55:6
+examples/goo0_conformance.goo:231:2 expr Ident value func(w *Out, label string, n int)
+examples/goo0_conformance.goo:231:2 expr CallExpr void ()
+examples/goo0_conformance.goo:231:6 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:231:6 expr Ident var *Out
+examples/goo0_conformance.goo:231:9 expr BasicLit const string = "fib"
+examples/goo0_conformance.goo:231:16 use fib -> func examples/goo0_conformance.goo:73:6
+examples/goo0_conformance.goo:231:16 expr Ident value func(n int) int
+examples/goo0_conformance.goo:231:16 expr CallExpr value int
+examples/goo0_conformance.goo:231:20 expr BasicLit const int = 15
+examples/goo0_conformance.goo:234:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:234:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:234:2 expr CallExpr void ()
+examples/goo0_conformance.goo:234:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:234:10 expr Ident var *Out
+examples/goo0_conformance.goo:234:13 expr BasicLit const string = "args"
+examples/goo0_conformance.goo:234:21 use len -> builtin universe
+examples/goo0_conformance.goo:234:21 expr Ident builtin func([]string) int
+examples/goo0_conformance.goo:234:21 expr CallExpr value int
+examples/goo0_conformance.goo:234:21 expr BinaryExpr value bool
+examples/goo0_conformance.goo:234:25 use os -> package examples/goo0_conformance.goo:3:8
+examples/goo0_conformance.goo:234:25 expr SelectorExpr var []string
+examples/goo0_conformance.goo:234:28 use Args -> var os
+examples/goo0_conformance.goo:234:37 expr BasicLit const int = 1
+examples/goo0_conformance.goo:237:2 def path var string
+examples/goo0_conformance.goo:237:10 expr BasicLit const string = "goo0_conformance.tmp"
+examples/goo0_conformance.goo:238:2 def payload var []byte
+examples/goo0_conformance.goo:238:13 expr ArrayType type []byte
+examples/goo0_conformance.goo:238:13 expr CallExpr value []byte
+examples/goo0_conformance.goo:238:15 use byte -> type universe
+examples/goo0_conformance.goo:238:15 expr Ident type byte
+examples/goo0_conformance.goo:238:20 expr BasicLit const string = "goo"
+examples/goo0_conformance.goo:239:2 use payload -> var examples/goo0_conformance.goo:238:2
+examples/goo0_conformance.goo:239:2 expr Ident var []byte
+examples/goo0_conformance.goo:239:12 use append -> builtin universe
+examples/goo0_conformance.goo:239:12 expr Ident builtin func([]byte, ...byte) []byte
+examples/goo0_conformance.goo:239:12 expr CallExpr value []byte
+examples/goo0_conformance.goo:239:19 use payload -> var examples/goo0_conformance.goo:238:2
+examples/goo0_conformance.goo:239:19 expr Ident var []byte
+examples/goo0_conformance.goo:239:28 expr BasicLit const byte = 0
+examples/goo0_conformance.goo:240:2 use payload -> var examples/goo0_conformance.goo:238:2
+examples/goo0_conformance.goo:240:2 expr Ident var []byte
+examples/goo0_conformance.goo:240:12 use append -> builtin universe
+examples/goo0_conformance.goo:240:12 expr Ident builtin func([]byte, ...byte) []byte
+examples/goo0_conformance.goo:240:12 expr CallExpr value []byte
+examples/goo0_conformance.goo:240:19 use payload -> var examples/goo0_conformance.goo:238:2
+examples/goo0_conformance.goo:240:19 expr Ident var []byte
+examples/goo0_conformance.goo:240:28 expr BasicLit const byte = 122
+examples/goo0_conformance.goo:241:2 def werr var error
+examples/goo0_conformance.goo:241:10 use os -> package examples/goo0_conformance.goo:3:8
+examples/goo0_conformance.goo:241:10 expr SelectorExpr value func(name string, data []byte, perm os.FileMode) error
+examples/goo0_conformance.goo:241:10 expr CallExpr value error
+examples/goo0_conformance.goo:241:13 use WriteFile -> func os
+examples/goo0_conformance.goo:241:23 use path -> var examples/goo0_conformance.goo:237:2
+examples/goo0_conformance.goo:241:23 expr Ident var string
+examples/goo0_conformance.goo:241:29 use payload -> var examples/goo0_conformance.goo:238:2
+examples/goo0_conformance.goo:241:29 expr Ident var []byte
+examples/goo0_conformance.goo:241:38 expr BasicLit const os.FileMode = 420
+examples/goo0_conformance.goo:242:2 def data var []byte
+examples/goo0_conformance.goo:242:8 def rerr var error
+examples/goo0_conformance.goo:242:16 use os -> package examples/goo0_conformance.goo:3:8
+examples/goo0_conformance.goo:242:16 expr SelectorExpr value func(name string) ([]byte, error)
+examples/goo0_conformance.goo:242:16 expr CallExpr value ([]byte, error)
+examples/goo0_conformance.goo:242:19 use ReadFile -> func os
+examples/goo0_conformance.goo:242:28 use path -> var examples/goo0_conformance.goo:237:2
+examples/goo0_conformance.goo:242:28 expr Ident var string
+examples/goo0_conformance.goo:243:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:243:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:243:2 expr CallExpr void ()
+examples/goo0_conformance.goo:243:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:243:10 expr Ident var *Out
+examples/goo0_conformance.goo:243:13 expr BasicLit const string = "files"
+examples/goo0_conformance.goo:243:22 use werr -> var examples/goo0_conformance.goo:241:2
+examples/goo0_conformance.goo:243:22 expr Ident var error
+examples/goo0_conformance.goo:243:22 expr BinaryExpr value bool
+examples/goo0_conformance.goo:243:22 expr BinaryExpr value bool
+examples/goo0_conformance.goo:243:22 expr BinaryExpr value bool
+examples/goo0_conformance.goo:243:30 use nil -> nil universe
+examples/goo0_conformance.goo:243:30 expr Ident nil untyped nil
+examples/goo0_conformance.goo:243:37 use rerr -> var examples/goo0_conformance.goo:242:8
+examples/goo0_conformance.goo:243:37 expr Ident var error
+examples/goo0_conformance.goo:243:37 expr BinaryExpr value bool
+examples/goo0_conformance.goo:243:45 use nil -> nil universe
+examples/goo0_conformance.goo:243:45 expr Ident nil untyped nil
+examples/goo0_conformance.goo:243:52 use string -> type universe
+examples/goo0_conformance.goo:243:52 expr Ident type string
+examples/goo0_conformance.goo:243:52 expr CallExpr value string
+examples/goo0_conformance.goo:243:52 expr BinaryExpr value bool
+examples/goo0_conformance.goo:243:59 use data -> var examples/goo0_conformance.goo:242:2
+examples/goo0_conformance.goo:243:59 expr Ident var []byte
+examples/goo0_conformance.goo:243:68 use string -> type universe
+examples/goo0_conformance.goo:243:68 expr Ident type string
+examples/goo0_conformance.goo:243:68 expr CallExpr value string
+examples/goo0_conformance.goo:243:75 use payload -> var examples/goo0_conformance.goo:238:2
+examples/goo0_conformance.goo:243:75 expr Ident var []byte
+examples/goo0_conformance.goo:244:2 def missing var []byte
+examples/goo0_conformance.goo:244:11 def merr var error
+examples/goo0_conformance.goo:244:19 use os -> package examples/goo0_conformance.goo:3:8
+examples/goo0_conformance.goo:244:19 expr SelectorExpr value func(name string) ([]byte, error)
+examples/goo0_conformance.goo:244:19 expr CallExpr value ([]byte, error)
+examples/goo0_conformance.goo:244:22 use ReadFile -> func os
+examples/goo0_conformance.goo:244:31 expr BasicLit const string = "goo0_conformance.missing/none"
+examples/goo0_conformance.goo:245:2 use rowBool -> func examples/goo0_conformance.goo:62:6
+examples/goo0_conformance.goo:245:2 expr Ident value func(w *Out, label string, v bool)
+examples/goo0_conformance.goo:245:2 expr CallExpr void ()
+examples/goo0_conformance.goo:245:10 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:245:10 expr Ident var *Out
+examples/goo0_conformance.goo:245:13 expr BasicLit const string = "missing"
+examples/goo0_conformance.goo:245:24 use merr -> var examples/goo0_conformance.goo:244:11
+examples/goo0_conformance.goo:245:24 expr Ident var error
+examples/goo0_conformance.goo:245:24 expr BinaryExpr value bool
+examples/goo0_conformance.goo:245:24 expr BinaryExpr value bool
+examples/goo0_conformance.goo:245:32 use nil -> nil universe
+examples/goo0_conformance.goo:245:32 expr Ident nil untyped nil
+examples/goo0_conformance.goo:245:39 use len -> builtin universe
+examples/goo0_conformance.goo:245:39 expr Ident builtin func([]byte) int
+examples/goo0_conformance.goo:245:39 expr CallExpr value int
+examples/goo0_conformance.goo:245:39 expr BinaryExpr value bool
+examples/goo0_conformance.goo:245:43 use missing -> var examples/goo0_conformance.goo:244:2
+examples/goo0_conformance.goo:245:43 expr Ident var []byte
+examples/goo0_conformance.goo:245:55 expr BasicLit const int = 0
+examples/goo0_conformance.goo:247:2 use os -> package examples/goo0_conformance.goo:3:8
+examples/goo0_conformance.goo:247:2 expr SelectorExpr var *os.File
+examples/goo0_conformance.goo:247:2 expr SelectorExpr value func(b []byte) (n int, err error)
+examples/goo0_conformance.goo:247:2 expr CallExpr value (n int, err error)
+examples/goo0_conformance.goo:247:5 use Stdout -> var os
+examples/goo0_conformance.goo:247:12 use Write -> func os
+examples/goo0_conformance.goo:247:18 use w -> var examples/goo0_conformance.goo:111:2
+examples/goo0_conformance.goo:247:18 expr Ident var *Out
+examples/goo0_conformance.goo:247:18 expr SelectorExpr var []byte
+examples/goo0_conformance.goo:247:20 use b -> field examples/goo0_conformance.goo:27:2
+examples/goo0_conformance.goo:248:2 use os -> package examples/goo0_conformance.goo:3:8
+examples/goo0_conformance.goo:248:2 expr SelectorExpr var *os.File
+examples/goo0_conformance.goo:248:2 expr SelectorExpr value func(b []byte) (n int, err error)
+examples/goo0_conformance.goo:248:2 expr CallExpr value (n int, err error)
+examples/goo0_conformance.goo:248:5 use Stderr -> var os
+examples/goo0_conformance.goo:248:12 use Write -> func os
+examples/goo0_conformance.goo:248:18 expr ArrayType type []byte
+examples/goo0_conformance.goo:248:18 expr CallExpr value []byte
+examples/goo0_conformance.goo:248:20 use byte -> type universe
+examples/goo0_conformance.goo:248:20 expr Ident type byte
+examples/goo0_conformance.goo:248:25 expr BasicLit const string = "goo0: stderr works\n"
+examples/goo0_conformance.goo:249:2 use os -> package examples/goo0_conformance.goo:3:8
+examples/goo0_conformance.goo:249:2 expr SelectorExpr value func(code int)
+examples/goo0_conformance.goo:249:2 expr CallExpr void ()
+examples/goo0_conformance.goo:249:5 use Exit -> func os
+examples/goo0_conformance.goo:249:10 expr BasicLit const int = 3

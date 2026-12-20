@@ -1335,6 +1335,17 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
             ok = codegen_predeclare_functions(codegen, checker, fprog->decls);
         }
 
+        // The same hoist for package-level const and var declarations: a
+        // function in a.go may use a const that b.go declares, and the name
+        // exists in codegen only once its declaration is generated. They are
+        // generated in the type checker's dependency order, across the
+        // files, so a const may also name a const that a later file
+        // declares. Each file is recorded, so the per-file
+        // codegen_generate_program below skips what this call emitted.
+        if (ok) {
+            ok = codegen_generate_unit_value_decls(codegen, checker, e->asts, e->ast_count);
+        }
+
         // Then emit each file, while the package scope from type_check_package
         // is still live (its LIFETIME CONTRACT).
         for (size_t fi = 0; ok && fi < e->ast_count; fi++) {
@@ -1909,6 +1920,11 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     for (size_t fi = 0; main_cg_ok && fi < nfiles; fi++) {
         main_cg_ok = codegen_predeclare_functions(codegen, type_checker,
                                                   ((ProgramNode*)asts[fi])->decls);
+    }
+    // Const and var declarations of every file before any function body, in
+    // dependency order, for the reason given at the package loop above.
+    if (main_cg_ok) {
+        main_cg_ok = codegen_generate_unit_value_decls(codegen, type_checker, asts, nfiles);
     }
     for (size_t fi = 0; main_cg_ok && fi < nfiles; fi++) {
         main_cg_ok = codegen_generate_program(codegen, type_checker, asts[fi]);

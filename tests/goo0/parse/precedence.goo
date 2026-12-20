@@ -1,0 +1,8 @@
+// Five precedence levels, left association, and unary chains.
+package main
+
+func f(a int, b int, c int, d bool, e bool) bool {
+	x := a + b*c - a<<1 | b&c ^ a%b/c >> 2
+	y := - -a + ^b
+	return x == y && !!d || e && a != b || a <= b && a >= c && a < b && a > c
+}

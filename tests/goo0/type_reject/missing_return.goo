@@ -1,0 +1,9 @@
+// goo0-type-reject: missing return
+// go/types: refuses
+package main
+
+func f(n int) int {
+	if n > 0 {
+		return 1
+	}
+}

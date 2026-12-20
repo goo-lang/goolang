@@ -1,0 +1,304 @@
+tests/goo0/check/objects.goo:8:6 def T type T
+tests/goo0/check/objects.goo:8:8 expr StructType type struct{kind int; name string; next *T}
+tests/goo0/check/objects.goo:9:2 def kind field int
+tests/goo0/check/objects.goo:9:7 use int -> type universe
+tests/goo0/check/objects.goo:9:7 expr Ident type int
+tests/goo0/check/objects.goo:10:2 def name field string
+tests/goo0/check/objects.goo:10:7 use string -> type universe
+tests/goo0/check/objects.goo:10:7 expr Ident type string
+tests/goo0/check/objects.goo:11:2 def next field *T
+tests/goo0/check/objects.goo:11:7 expr StarExpr type *T
+tests/goo0/check/objects.goo:11:8 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:11:8 expr Ident type T
+tests/goo0/check/objects.goo:14:6 def L type L
+tests/goo0/check/objects.goo:14:8 expr StructType type struct{ts []T; ps []*T; head *T}
+tests/goo0/check/objects.goo:15:2 def ts field []T
+tests/goo0/check/objects.goo:15:7 expr ArrayType type []T
+tests/goo0/check/objects.goo:15:9 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:15:9 expr Ident type T
+tests/goo0/check/objects.goo:16:2 def ps field []*T
+tests/goo0/check/objects.goo:16:7 expr ArrayType type []*T
+tests/goo0/check/objects.goo:16:9 expr StarExpr type *T
+tests/goo0/check/objects.goo:16:10 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:16:10 expr Ident type T
+tests/goo0/check/objects.goo:17:2 def head field *T
+tests/goo0/check/objects.goo:17:7 expr StarExpr type *T
+tests/goo0/check/objects.goo:17:8 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:17:8 expr Ident type T
+tests/goo0/check/objects.goo:20:6 def pair func func(n int) (int, error)
+tests/goo0/check/objects.goo:20:11 def n var int
+tests/goo0/check/objects.goo:20:13 use int -> type universe
+tests/goo0/check/objects.goo:20:13 expr Ident type int
+tests/goo0/check/objects.goo:20:19 use int -> type universe
+tests/goo0/check/objects.goo:20:19 expr Ident type int
+tests/goo0/check/objects.goo:20:24 use error -> type universe
+tests/goo0/check/objects.goo:20:24 expr Ident type error
+tests/goo0/check/objects.goo:21:9 use n -> var tests/goo0/check/objects.goo:20:11
+tests/goo0/check/objects.goo:21:9 expr Ident var int
+tests/goo0/check/objects.goo:21:12 use nil -> nil universe
+tests/goo0/check/objects.goo:21:12 expr Ident nil untyped nil
+tests/goo0/check/objects.goo:24:6 def pick func func(ts []T, i int) T
+tests/goo0/check/objects.goo:24:11 def ts var []T
+tests/goo0/check/objects.goo:24:14 expr ArrayType type []T
+tests/goo0/check/objects.goo:24:16 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:24:16 expr Ident type T
+tests/goo0/check/objects.goo:24:19 def i var int
+tests/goo0/check/objects.goo:24:21 use int -> type universe
+tests/goo0/check/objects.goo:24:21 expr Ident type int
+tests/goo0/check/objects.goo:24:26 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:24:26 expr Ident type T
+tests/goo0/check/objects.goo:25:9 use ts -> var tests/goo0/check/objects.goo:24:11
+tests/goo0/check/objects.goo:25:9 expr Ident var []T
+tests/goo0/check/objects.goo:25:9 expr IndexExpr var T
+tests/goo0/check/objects.goo:25:12 use i -> var tests/goo0/check/objects.goo:24:19
+tests/goo0/check/objects.goo:25:12 expr Ident var int
+tests/goo0/check/objects.goo:28:6 def main func func()
+tests/goo0/check/objects.goo:29:2 def n var int
+tests/goo0/check/objects.goo:29:5 def err var error
+tests/goo0/check/objects.goo:29:12 use pair -> func tests/goo0/check/objects.goo:20:6
+tests/goo0/check/objects.goo:29:12 expr Ident value func(n int) (int, error)
+tests/goo0/check/objects.goo:29:12 expr CallExpr value (int, error)
+tests/goo0/check/objects.goo:29:17 expr BasicLit const int = 1
+tests/goo0/check/objects.goo:30:2 def m var int
+tests/goo0/check/objects.goo:30:5 use err -> var tests/goo0/check/objects.goo:29:5
+tests/goo0/check/objects.goo:30:12 use pair -> func tests/goo0/check/objects.goo:20:6
+tests/goo0/check/objects.goo:30:12 expr Ident value func(n int) (int, error)
+tests/goo0/check/objects.goo:30:12 expr CallExpr value (int, error)
+tests/goo0/check/objects.goo:30:17 use n -> var tests/goo0/check/objects.goo:29:2
+tests/goo0/check/objects.goo:30:17 expr Ident var int
+tests/goo0/check/objects.goo:31:5 use err -> var tests/goo0/check/objects.goo:29:5
+tests/goo0/check/objects.goo:31:5 expr Ident var error
+tests/goo0/check/objects.goo:31:5 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:31:12 use nil -> nil universe
+tests/goo0/check/objects.goo:31:12 expr Ident nil untyped nil
+tests/goo0/check/objects.goo:32:3 use os -> package tests/goo0/check/objects.goo:6:8
+tests/goo0/check/objects.goo:32:3 expr SelectorExpr value func(code int)
+tests/goo0/check/objects.goo:32:3 expr CallExpr void ()
+tests/goo0/check/objects.goo:32:6 use Exit -> func os
+tests/goo0/check/objects.goo:32:11 expr BasicLit const int = 1
+tests/goo0/check/objects.goo:34:5 def m var int
+tests/goo0/check/objects.goo:34:10 use m -> var tests/goo0/check/objects.goo:30:2
+tests/goo0/check/objects.goo:34:10 expr Ident var int
+tests/goo0/check/objects.goo:34:10 expr BinaryExpr value int
+tests/goo0/check/objects.goo:34:14 expr BasicLit const int = 1
+tests/goo0/check/objects.goo:34:17 use m -> var tests/goo0/check/objects.goo:34:5
+tests/goo0/check/objects.goo:34:17 expr Ident var int
+tests/goo0/check/objects.goo:34:17 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:34:21 expr BasicLit const int = 2
+tests/goo0/check/objects.goo:35:3 use n -> var tests/goo0/check/objects.goo:29:2
+tests/goo0/check/objects.goo:35:3 expr Ident var int
+tests/goo0/check/objects.goo:35:7 use m -> var tests/goo0/check/objects.goo:34:5
+tests/goo0/check/objects.goo:35:7 expr Ident var int
+tests/goo0/check/objects.goo:37:2 def ts var []T
+tests/goo0/check/objects.goo:37:8 expr ArrayType type []T
+tests/goo0/check/objects.goo:37:8 expr CompositeLit value []T
+tests/goo0/check/objects.goo:37:10 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:37:10 expr Ident type T
+tests/goo0/check/objects.goo:37:12 expr CompositeLit value T
+tests/goo0/check/objects.goo:37:13 use kind -> field tests/goo0/check/objects.goo:9:2
+tests/goo0/check/objects.goo:37:19 expr BasicLit const int = 1
+tests/goo0/check/objects.goo:37:22 use name -> field tests/goo0/check/objects.goo:10:2
+tests/goo0/check/objects.goo:37:28 expr BasicLit const string = "a"
+tests/goo0/check/objects.goo:37:34 expr CompositeLit value T
+tests/goo0/check/objects.goo:37:35 expr BasicLit const int = 2
+tests/goo0/check/objects.goo:37:38 expr BasicLit const string = "b"
+tests/goo0/check/objects.goo:37:43 use nil -> nil universe
+tests/goo0/check/objects.goo:37:43 expr Ident nil untyped nil
+tests/goo0/check/objects.goo:37:49 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:37:49 expr Ident type T
+tests/goo0/check/objects.goo:37:49 expr CompositeLit value T
+tests/goo0/check/objects.goo:38:2 def l var L
+tests/goo0/check/objects.goo:38:7 use L -> type tests/goo0/check/objects.goo:14:6
+tests/goo0/check/objects.goo:38:7 expr Ident type L
+tests/goo0/check/objects.goo:38:7 expr CompositeLit value L
+tests/goo0/check/objects.goo:38:9 use ts -> field tests/goo0/check/objects.goo:15:2
+tests/goo0/check/objects.goo:38:13 use ts -> var tests/goo0/check/objects.goo:37:2
+tests/goo0/check/objects.goo:38:13 expr Ident var []T
+tests/goo0/check/objects.goo:38:17 use ps -> field tests/goo0/check/objects.goo:16:2
+tests/goo0/check/objects.goo:38:21 expr ArrayType type []*T
+tests/goo0/check/objects.goo:38:21 expr CompositeLit value []*T
+tests/goo0/check/objects.goo:38:23 expr StarExpr type *T
+tests/goo0/check/objects.goo:38:24 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:38:24 expr Ident type T
+tests/goo0/check/objects.goo:38:26 expr UnaryExpr value *T
+tests/goo0/check/objects.goo:38:27 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:38:27 expr Ident type T
+tests/goo0/check/objects.goo:38:27 expr CompositeLit value T
+tests/goo0/check/objects.goo:38:33 use head -> field tests/goo0/check/objects.goo:17:2
+tests/goo0/check/objects.goo:38:39 expr UnaryExpr value *T
+tests/goo0/check/objects.goo:38:40 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:38:40 expr Ident type T
+tests/goo0/check/objects.goo:38:40 expr CompositeLit value T
+tests/goo0/check/objects.goo:38:42 use kind -> field tests/goo0/check/objects.goo:9:2
+tests/goo0/check/objects.goo:38:48 use n -> var tests/goo0/check/objects.goo:29:2
+tests/goo0/check/objects.goo:38:48 expr Ident var int
+tests/goo0/check/objects.goo:38:51 use name -> field tests/goo0/check/objects.goo:10:2
+tests/goo0/check/objects.goo:38:57 expr BasicLit const string = ""
+tests/goo0/check/objects.goo:39:2 use l -> var tests/goo0/check/objects.goo:38:2
+tests/goo0/check/objects.goo:39:2 expr Ident var L
+tests/goo0/check/objects.goo:39:2 expr SelectorExpr var *T
+tests/goo0/check/objects.goo:39:2 expr SelectorExpr var *T
+tests/goo0/check/objects.goo:39:4 use head -> field tests/goo0/check/objects.goo:17:2
+tests/goo0/check/objects.goo:39:9 use next -> field tests/goo0/check/objects.goo:11:2
+tests/goo0/check/objects.goo:39:16 expr UnaryExpr value *T
+tests/goo0/check/objects.goo:39:17 use T -> type tests/goo0/check/objects.goo:8:6
+tests/goo0/check/objects.goo:39:17 expr Ident type T
+tests/goo0/check/objects.goo:39:17 expr CompositeLit value T
+tests/goo0/check/objects.goo:39:19 use kind -> field tests/goo0/check/objects.goo:9:2
+tests/goo0/check/objects.goo:39:25 expr BasicLit const int = 2
+tests/goo0/check/objects.goo:40:6 def empty var []int
+tests/goo0/check/objects.goo:40:12 expr ArrayType type []int
+tests/goo0/check/objects.goo:40:14 use int -> type universe
+tests/goo0/check/objects.goo:40:14 expr Ident type int
+tests/goo0/check/objects.goo:41:5 use empty -> var tests/goo0/check/objects.goo:40:6
+tests/goo0/check/objects.goo:41:5 expr Ident var []int
+tests/goo0/check/objects.goo:41:5 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:41:5 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:41:5 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:41:14 use nil -> nil universe
+tests/goo0/check/objects.goo:41:14 expr Ident nil untyped nil
+tests/goo0/check/objects.goo:41:21 use l -> var tests/goo0/check/objects.goo:38:2
+tests/goo0/check/objects.goo:41:21 expr Ident var L
+tests/goo0/check/objects.goo:41:21 expr SelectorExpr var *T
+tests/goo0/check/objects.goo:41:21 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:41:23 use head -> field tests/goo0/check/objects.goo:17:2
+tests/goo0/check/objects.goo:41:31 use nil -> nil universe
+tests/goo0/check/objects.goo:41:31 expr Ident nil untyped nil
+tests/goo0/check/objects.goo:41:38 use len -> builtin universe
+tests/goo0/check/objects.goo:41:38 expr Ident builtin func([]*T) int
+tests/goo0/check/objects.goo:41:38 expr CallExpr value int
+tests/goo0/check/objects.goo:41:38 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:41:42 use l -> var tests/goo0/check/objects.goo:38:2
+tests/goo0/check/objects.goo:41:42 expr Ident var L
+tests/goo0/check/objects.goo:41:42 expr SelectorExpr var []*T
+tests/goo0/check/objects.goo:41:44 use ps -> field tests/goo0/check/objects.goo:16:2
+tests/goo0/check/objects.goo:41:50 expr BasicLit const int = 0
+tests/goo0/check/objects.goo:42:3 use l -> var tests/goo0/check/objects.goo:38:2
+tests/goo0/check/objects.goo:42:3 expr Ident var L
+tests/goo0/check/objects.goo:42:3 expr SelectorExpr var []T
+tests/goo0/check/objects.goo:42:5 use ts -> field tests/goo0/check/objects.goo:15:2
+tests/goo0/check/objects.goo:42:10 use append -> builtin universe
+tests/goo0/check/objects.goo:42:10 expr Ident builtin func([]T, ...T) []T
+tests/goo0/check/objects.goo:42:10 expr CallExpr value []T
+tests/goo0/check/objects.goo:42:17 use l -> var tests/goo0/check/objects.goo:38:2
+tests/goo0/check/objects.goo:42:17 expr Ident var L
+tests/goo0/check/objects.goo:42:17 expr SelectorExpr var []T
+tests/goo0/check/objects.goo:42:19 use ts -> field tests/goo0/check/objects.goo:15:2
+tests/goo0/check/objects.goo:42:23 use pick -> func tests/goo0/check/objects.goo:24:6
+tests/goo0/check/objects.goo:42:23 expr Ident value func(ts []T, i int) T
+tests/goo0/check/objects.goo:42:23 expr CallExpr value T
+tests/goo0/check/objects.goo:42:28 use ts -> var tests/goo0/check/objects.goo:37:2
+tests/goo0/check/objects.goo:42:28 expr Ident var []T
+tests/goo0/check/objects.goo:42:32 expr BasicLit const int = 0
+tests/goo0/check/objects.goo:44:2 def buf var []byte
+tests/goo0/check/objects.goo:44:9 use make -> builtin universe
+tests/goo0/check/objects.goo:44:9 expr Ident builtin func([]byte, int) []byte
+tests/goo0/check/objects.goo:44:9 expr CallExpr value []byte
+tests/goo0/check/objects.goo:44:14 expr ArrayType type []byte
+tests/goo0/check/objects.goo:44:16 use byte -> type universe
+tests/goo0/check/objects.goo:44:16 expr Ident type byte
+tests/goo0/check/objects.goo:44:22 expr BasicLit const int = 0
+tests/goo0/check/objects.goo:45:2 use buf -> var tests/goo0/check/objects.goo:44:2
+tests/goo0/check/objects.goo:45:2 expr Ident var []byte
+tests/goo0/check/objects.goo:45:8 use append -> builtin universe
+tests/goo0/check/objects.goo:45:8 expr Ident builtin func([]byte, ...byte) []byte
+tests/goo0/check/objects.goo:45:8 expr CallExpr value []byte
+tests/goo0/check/objects.goo:45:15 use buf -> var tests/goo0/check/objects.goo:44:2
+tests/goo0/check/objects.goo:45:15 expr Ident var []byte
+tests/goo0/check/objects.goo:45:20 expr BasicLit const byte = 120
+tests/goo0/check/objects.goo:46:2 use buf -> var tests/goo0/check/objects.goo:44:2
+tests/goo0/check/objects.goo:46:2 expr Ident var []byte
+tests/goo0/check/objects.goo:46:8 use append -> builtin universe
+tests/goo0/check/objects.goo:46:8 expr Ident builtin func([]byte, ...byte) []byte
+tests/goo0/check/objects.goo:46:8 expr CallExpr value []byte
+tests/goo0/check/objects.goo:46:15 use buf -> var tests/goo0/check/objects.goo:44:2
+tests/goo0/check/objects.goo:46:15 expr Ident var []byte
+tests/goo0/check/objects.goo:46:20 use os -> package tests/goo0/check/objects.goo:6:8
+tests/goo0/check/objects.goo:46:20 expr SelectorExpr var []string
+tests/goo0/check/objects.goo:46:20 expr IndexExpr var string
+tests/goo0/check/objects.goo:46:20 expr IndexExpr value byte
+tests/goo0/check/objects.goo:46:23 use Args -> var os
+tests/goo0/check/objects.goo:46:28 expr BasicLit const int = 0
+tests/goo0/check/objects.goo:46:31 expr BasicLit const int = 0
+tests/goo0/check/objects.goo:47:2 def out var []T
+tests/goo0/check/objects.goo:47:9 use ts -> var tests/goo0/check/objects.goo:37:2
+tests/goo0/check/objects.goo:47:9 expr Ident var []T
+tests/goo0/check/objects.goo:47:9 expr SliceExpr value []T
+tests/goo0/check/objects.goo:47:12 expr BasicLit const int = 1
+tests/goo0/check/objects.goo:48:2 def str var string
+tests/goo0/check/objects.goo:48:9 expr BasicLit const untyped string = "hello"
+tests/goo0/check/objects.goo:48:9 expr SliceExpr value string
+tests/goo0/check/objects.goo:48:17 expr BasicLit const int = 1
+tests/goo0/check/objects.goo:48:19 expr BasicLit const int = 3
+tests/goo0/check/objects.goo:49:9 use l -> var tests/goo0/check/objects.goo:38:2
+tests/goo0/check/objects.goo:49:9 expr Ident var L
+tests/goo0/check/objects.goo:49:9 expr SelectorExpr var []T
+tests/goo0/check/objects.goo:49:9 expr IndexExpr var T
+tests/goo0/check/objects.goo:49:9 expr SelectorExpr var int
+tests/goo0/check/objects.goo:49:11 use ts -> field tests/goo0/check/objects.goo:15:2
+tests/goo0/check/objects.goo:49:14 expr BasicLit const int = 0
+tests/goo0/check/objects.goo:49:17 use kind -> field tests/goo0/check/objects.goo:9:2
+tests/goo0/check/objects.goo:50:7 expr BasicLit const int = 1
+tests/goo0/check/objects.goo:50:10 expr BasicLit const int = 2
+tests/goo0/check/objects.goo:51:3 use os -> package tests/goo0/check/objects.goo:6:8
+tests/goo0/check/objects.goo:51:3 expr SelectorExpr var *os.File
+tests/goo0/check/objects.goo:51:3 expr SelectorExpr value func(b []byte) (n int, err error)
+tests/goo0/check/objects.goo:51:3 expr CallExpr value (n int, err error)
+tests/goo0/check/objects.goo:51:6 use Stdout -> var os
+tests/goo0/check/objects.goo:51:13 use Write -> func os
+tests/goo0/check/objects.goo:51:19 use buf -> var tests/goo0/check/objects.goo:44:2
+tests/goo0/check/objects.goo:51:19 expr Ident var []byte
+tests/goo0/check/objects.goo:53:3 use os -> package tests/goo0/check/objects.goo:6:8
+tests/goo0/check/objects.goo:53:3 expr SelectorExpr var *os.File
+tests/goo0/check/objects.goo:53:3 expr SelectorExpr value func(b []byte) (n int, err error)
+tests/goo0/check/objects.goo:53:3 expr CallExpr value (n int, err error)
+tests/goo0/check/objects.goo:53:6 use Stderr -> var os
+tests/goo0/check/objects.goo:53:13 use Write -> func os
+tests/goo0/check/objects.goo:53:19 expr ArrayType type []byte
+tests/goo0/check/objects.goo:53:19 expr CallExpr value []byte
+tests/goo0/check/objects.goo:53:21 use byte -> type universe
+tests/goo0/check/objects.goo:53:21 expr Ident type byte
+tests/goo0/check/objects.goo:53:26 use str -> var tests/goo0/check/objects.goo:48:2
+tests/goo0/check/objects.goo:53:26 expr Ident var string
+tests/goo0/check/objects.goo:56:7 use len -> builtin universe
+tests/goo0/check/objects.goo:56:7 expr Ident builtin func([]T) int
+tests/goo0/check/objects.goo:56:7 expr CallExpr value int
+tests/goo0/check/objects.goo:56:7 expr BinaryExpr value bool
+tests/goo0/check/objects.goo:56:11 use out -> var tests/goo0/check/objects.goo:47:2
+tests/goo0/check/objects.goo:56:11 expr Ident var []T
+tests/goo0/check/objects.goo:56:18 expr BasicLit const int = 1
+tests/goo0/check/objects.goo:57:3 use n -> var tests/goo0/check/objects.goo:29:2
+tests/goo0/check/objects.goo:57:3 expr Ident var int
+tests/goo0/check/objects.goo:59:2 def data var []byte
+tests/goo0/check/objects.goo:59:8 def rerr var error
+tests/goo0/check/objects.goo:59:16 use os -> package tests/goo0/check/objects.goo:6:8
+tests/goo0/check/objects.goo:59:16 expr SelectorExpr value func(name string) ([]byte, error)
+tests/goo0/check/objects.goo:59:16 expr CallExpr value ([]byte, error)
+tests/goo0/check/objects.goo:59:19 use ReadFile -> func os
+tests/goo0/check/objects.goo:59:28 use os -> package tests/goo0/check/objects.goo:6:8
+tests/goo0/check/objects.goo:59:28 expr SelectorExpr var []string
+tests/goo0/check/objects.goo:59:28 expr IndexExpr var string
+tests/goo0/check/objects.goo:59:31 use Args -> var os
+tests/goo0/check/objects.goo:59:36 expr BasicLit const int = 0
+tests/goo0/check/objects.goo:60:2 def werr var error
+tests/goo0/check/objects.goo:60:10 use os -> package tests/goo0/check/objects.goo:6:8
+tests/goo0/check/objects.goo:60:10 expr SelectorExpr value func(name string, data []byte, perm os.FileMode) error
+tests/goo0/check/objects.goo:60:10 expr CallExpr value error
+tests/goo0/check/objects.goo:60:13 use WriteFile -> func os
+tests/goo0/check/objects.goo:60:23 expr BasicLit const string = "/dev/null"
+tests/goo0/check/objects.goo:60:36 use data -> var tests/goo0/check/objects.goo:59:2
+tests/goo0/check/objects.goo:60:36 expr Ident var []byte
+tests/goo0/check/objects.goo:60:42 expr BasicLit const os.FileMode = 420
+tests/goo0/check/objects.goo:61:5 use rerr -> var tests/goo0/check/objects.goo:59:8
+tests/goo0/check/objects.goo:61:5 expr Ident var error
+tests/goo0/check/objects.goo:61:5 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:61:5 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:61:13 use nil -> nil universe
+tests/goo0/check/objects.goo:61:13 expr Ident nil untyped nil
+tests/goo0/check/objects.goo:61:20 use werr -> var tests/goo0/check/objects.goo:60:2
+tests/goo0/check/objects.goo:61:20 expr Ident var error
+tests/goo0/check/objects.goo:61:20 expr BinaryExpr value untyped bool
+tests/goo0/check/objects.goo:61:28 use nil -> nil universe
+tests/goo0/check/objects.goo:61:28 expr Ident nil untyped nil
+tests/goo0/check/objects.goo:62:3 use n -> var tests/goo0/check/objects.goo:29:2
+tests/goo0/check/objects.goo:62:3 expr Ident var int

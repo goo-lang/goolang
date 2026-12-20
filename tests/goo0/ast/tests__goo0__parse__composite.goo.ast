@@ -1,0 +1,96 @@
+file: File 3:1 main
+  decl: GenDecl 5:1 type
+    spec: TypeSpec 5:6
+      name: Ident 5:6 T
+      type: StructType 5:8
+        fields: FieldList
+          field: Field 6:2
+            name: Ident 6:2 kind
+            type: Ident 6:7 int
+          field: Field 7:2
+            name: Ident 7:2 text
+            type: Ident 7:7 string
+  decl: GenDecl 10:1 type
+    spec: TypeSpec 10:6
+      name: Ident 10:6 L
+      type: StructType 10:8
+        fields: FieldList
+          field: Field 11:2
+            name: Ident 11:2 ts
+            type: ArrayType 11:7
+              elt: Ident 11:9 T
+          field: Field 12:2
+            name: Ident 12:2 head
+            type: StarExpr 12:7
+              x: Ident 12:8 T
+  decl: FuncDecl 15:1
+    name: Ident 15:6 f
+    params: FieldList
+    results: FieldList
+      field: Field 15:10
+        type: Ident 15:10 L
+    body: BlockStmt 15:12
+      stmt: AssignStmt 16:2 :=
+        lhs: Ident 16:2 ts
+        rhs: CompositeLit 16:8
+          type: ArrayType 16:8
+            elt: Ident 16:10 T
+          elt: CompositeLit 16:12
+            type: -
+            elt: KeyValueExpr 16:13
+              key: Ident 16:13 kind
+              value: BasicLit 16:19 INT 1
+            elt: KeyValueExpr 16:22
+              key: Ident 16:22 text
+              value: BasicLit 16:28 STRING "a"
+          elt: CompositeLit 16:34
+            type: -
+            elt: BasicLit 16:35 INT 2
+            elt: BasicLit 16:38 STRING "b"
+          elt: CompositeLit 16:44
+            type: Ident 16:44 T
+          elt: CompositeLit 16:49
+            type: -
+      stmt: AssignStmt 17:2 :=
+        lhs: Ident 17:2 grid
+        rhs: CompositeLit 17:10
+          type: ArrayType 17:10
+            elt: ArrayType 17:12
+              elt: Ident 17:14 int
+          elt: CompositeLit 17:18
+            type: -
+            elt: BasicLit 17:19 INT 1
+            elt: BasicLit 17:22 INT 2
+          elt: CompositeLit 17:26
+            type: -
+            elt: BasicLit 17:27 INT 3
+          elt: CompositeLit 17:31
+            type: -
+      stmt: AssignStmt 18:2 :=
+        lhs: Ident 18:2 l
+        rhs: CompositeLit 18:7
+          type: Ident 18:7 L
+          elt: KeyValueExpr 18:9
+            key: Ident 18:9 ts
+            value: Ident 18:13 ts
+          elt: KeyValueExpr 18:17
+            key: Ident 18:17 head
+            value: UnaryExpr 18:23 &
+              x: CompositeLit 18:24
+                type: Ident 18:24 T
+                elt: KeyValueExpr 18:26
+                  key: Ident 18:26 kind
+                  value: CallExpr 18:32
+                    fun: Ident 18:32 len
+                    arg: Ident 18:36 grid
+      stmt: AssignStmt 19:2 =
+        lhs: SelectorExpr 19:2
+          x: IndexExpr 19:2
+            x: SelectorExpr 19:2
+              x: Ident 19:2 l
+              sel: Ident 19:4 ts
+            index: BasicLit 19:7 INT 0
+          sel: Ident 19:10 text
+        rhs: BasicLit 19:17 STRING "c"
+      stmt: ReturnStmt 20:2
+        result: Ident 20:9 l

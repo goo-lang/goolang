@@ -1,0 +1,7 @@
+// goo0-reject: number literal 0x10
+package main
+
+func main() {
+	n := 0x10
+	n++
+}

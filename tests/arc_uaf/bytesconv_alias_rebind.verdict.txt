@@ -1,0 +1,3 @@
+[arc?] f: s -> RELEASE_NO_NO_BINDING
+[arc?] f: b -> RELEASE_NO_ALIASED
+[arc?] f: c -> RELEASE_NO_NOT_OWNED

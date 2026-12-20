@@ -1,0 +1,8 @@
+package main // the package
+
+func f() {
+	x := 1 // set
+	x++ // bump
+	return // done
+}
+// last

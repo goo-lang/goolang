@@ -1,0 +1,14 @@
+diff --git a/stage1/emitter.goo b/stage1/emitter.goo
+index c3713aa3..9a3fb70b 100644
+--- a/stage1/emitter.goo
++++ b/stage1/emitter.goo
+@@ -794,7 +794,8 @@ func emShift(e *Emitter, n *Node, op string, t *Type, a string, yn *Node, s stri
+ 	if op == "<<" {
+ 		line(e, raw+" = shl "+ll+" "+a+", "+c)
+ 	} else if signed(t) {
+-		line(e, raw+" = ashr "+ll+" "+a+", "+c)
++		// RED CONTROL of goo0-emitter-probe: a signed >> shifts in zeros.
++		line(e, raw+" = lshr "+ll+" "+a+", "+c)
+ 		fill = temp(e)
+ 		line(e, fill+" = ashr "+ll+" "+a+", "+itoa(w-1))
+ 	} else {

@@ -1,0 +1,1 @@
+goo0: stderr works

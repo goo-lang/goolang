@@ -1,0 +1,8 @@
+// goo0-reject: import other than "os"
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(1)
+}

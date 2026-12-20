@@ -1,0 +1,9 @@
+// goo0-reject: named type that is not a struct
+package main
+
+type Shape interface {
+	Area() int
+}
+
+func main() {
+}

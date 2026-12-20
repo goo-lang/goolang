@@ -1,0 +1,14 @@
+// Two package-level consts that name each other have no order in which both
+// can be checked. Go refuses the program with "initialization cycle". Since
+// the type checker checks a later declaration on demand (issue #504), the
+// cycle must be found and refused, not followed without end.
+package main
+
+import "fmt"
+
+const A = B + 1
+const B = A + 1
+
+func main() {
+	fmt.Println(A, B)
+}

@@ -151,11 +151,24 @@ goo-assert-probe	analyser/lint	//tests/probes:goo_assert_probe	tools/teeth/analy
 goo-check-probe	script probe (C unit-harness)	//tests/probes:goo_check_probe	tools/teeth/script-probe/goo-check-probe.patch
 goo-test-probe	script probe	//tests/probes:goo_test_probe	tools/teeth/script-probe/goo-test-probe.patch
 goo-testcase-probe	script probe (C unit-harness)	//tests/probes:goo_testcase_probe	tools/teeth/script-probe/goo-testcase-probe.patch
+goo0-checker-probe	script probe	//tests/probes:goo0_checker_probe	tools/teeth/script-probe/goo0-checker-probe.patch
+goo0-emitter-probe	script probe	//tests/probes:goo0_emitter_probe	tools/teeth/script-probe/goo0-emitter-probe.patch
+goo0-emitter-selftest	self-test	//tests/probes:goo0_emitter_selftest	tools/teeth/self-test/goo0-emitter-selftest.patch
+goo0-goldens-fresh	meta-gate	-	-
+goo0-lexer-probe	script probe	//tests/probes:goo0_lexer_probe	tools/teeth/script-probe/goo0-lexer-probe.patch
+goo0-lexer-selftest	self-test	//tests/probes:goo0_lexer_selftest	tools/teeth/self-test/goo0-lexer-selftest.patch
+goo0-parser-probe	script probe	//tests/probes:goo0_parser_probe	tools/teeth/script-probe/goo0-parser-probe.patch
+goo0-probe	script probe	//tests/probes:goo0_probe	tools/teeth/script-probe/goo0-probe.patch
+goo0-rss-probe	script probe	//tests/probes:goo0_rss_probe	tools/teeth/script-probe/goo0-rss-probe.patch
+goo0-rss-selftest	self-test	//tests/probes:goo0_rss_selftest	tools/teeth/self-test/goo0-rss-selftest.patch
+goo0-selftest	self-test	//tests/probes:goo0_selftest	tools/teeth/self-test/goo0-selftest.patch
 goostd-quantum-test-probe	script probe (sim regression)	//tests/probes:goostd_quantum_test_probe	tools/teeth/sim-regression/goostd-quantum-test-probe.patch
 goostd-resolver-probe	unit test (C)	//tests/package:resolver_probe	tools/teeth/unit-test/goostd-resolver-probe.patch
 gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:gpu_kernel_reject_probe	tools/teeth/fixture-probe-generated-source/gpu-kernel-reject-probe.patch
 gpu-kernel-reject-selftest	self-test	//tests/probes:gpu_kernel_reject_selftest	tools/teeth/self-test/gpu-kernel-reject-selftest.patch
 guard-probe	fixture probe (golden)	//tests/probes:guard_probe	tools/teeth/fixture-probe-golden/guard-probe.patch
+hermetic-link-probe	script probe	//tests/probes:hermetic_link_probe	tools/teeth/script-probe/hermetic-link-probe.patch
+hermetic-link-selftest	self-test	//tests/probes:hermetic_link_selftest	tools/teeth/self-test/hermetic-link-selftest.patch
 hexesc-probe	fixture probe (golden)	//tests/probes:hexesc_probe	tools/teeth/fixture-probe-golden/hexesc-probe.patch
 hexesc-reject-probe	fixture probe (bespoke)	//tests/probes:hexesc_reject_probe	tools/teeth/fixture-probe-bespoke/hexesc-reject-probe.patch
 host-fingerprint-selftest	self-test	//tools:host_fingerprint_gate	tools/teeth/self-test/host-fingerprint-selftest.patch

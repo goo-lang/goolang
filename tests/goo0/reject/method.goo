@@ -1,0 +1,13 @@
+// goo0-reject: method
+package main
+
+type T struct {
+	n int
+}
+
+func (t *T) inc() {
+	t.n++
+}
+
+func main() {
+}

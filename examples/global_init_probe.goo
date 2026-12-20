@@ -10,14 +10,13 @@
 // Non-main SOURCE packages still reject non-constant globals (one
 // program-wide init exists; per-package init ordering is P4 scope).
 //
-// DEVIATION FROM GO: initializers run in DECLARATION order, not Go's
-// dependency-resolved order. In practice the difference surfaces as
-// REJECTION, not wrong values: a forward reference (`var p = q` appearing
-// before `var q = 7`) is rejected by the type checker's def-before-use rule
-// ("Undefined variable"), where Go would reorder the initializers and
-// compute 7. So this probe keeps declaration order == dependency order
-// (every line only reads names already declared above it), which is also
-// true Go, verified line-by-line with `go run`.
+// ORDER: an initializer runs after each var that it NAMES, wherever the
+// source declares that var (`var p = q` before `var q = 7` gives 7, as in
+// Go; examples/decl_order_probe.goo gates it). DEVIATION FROM GO: a
+// dependency through a function BODY is not seen, where Go orders by it.
+// This probe keeps declaration order == dependency order (every line only
+// reads names already declared above it), verified line-by-line with
+// `go run`.
 package main
 
 import "fmt"

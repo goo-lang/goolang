@@ -1,0 +1,6 @@
+// goo0-lex-reject: string literal not terminated
+package main
+
+func f() {
+	x := "abc
+}

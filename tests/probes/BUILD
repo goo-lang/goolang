@@ -72,6 +72,154 @@ goo_script_probe(
     name = "link_flags_probe",
     script = "//:scripts/link_flags_probe.sh",
 )
+
+# The hermetic link recipe: the pinned clang, lld and glibc 2.39 sysroot link a
+# Goo program through --linker/--link-flag, and the linker's --trace proves
+# every C start file and shared library came from the sysroot.
+goo_script_probe(
+    name = "hermetic_link_probe",
+    script = "//:scripts/hermetic_link_probe.sh",
+    data = [
+        "@llvm_sysroot//sysroot",
+        "@llvm_toolchain_llvm//:bin/clang",
+        "@llvm_toolchain_llvm//:bin/ld.lld",
+        "@llvm_toolchain_llvm//:bin/lld",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+        "HERMETIC_SYSROOT": "$(rootpath @llvm_sysroot//sysroot)",
+    },
+)
+
+# Goo-0 (ADR 0008): the subset checker accepts the conformance program and the
+# walking skeleton and refuses each reject fixture for its named reason; the
+# skeleton's IR, through the pinned clang, links against the runtime and runs;
+# and the same IR calling a missing runtime symbol fails to link.
+goo_script_probe(
+    name = "goo0_probe",
+    script = "//:scripts/goo0_probe.sh",
+    data = [
+        "//:goo0_sources",
+        "//tools:goo0_subset.py",
+        "@llvm_toolchain_llvm//:bin/clang",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+    },
+)
+
+goo_script_probe(
+    name = "goo0_selftest",
+    size = "small",
+    script = "//:scripts/goo0_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:goo0_sources",
+        "//tools:goo0_subset.py",
+        "@llvm_toolchain_llvm//:bin/clang",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+    },
+)
+
+# The stage-1 compiler, written in Goo-0 and built by the C compiler, one
+# stage at a time. The lexer: its token stream equals go/scanner's goldens, and
+# every lexer reject is refused.
+goo_script_probe(
+    name = "goo0_lexer_probe",
+    script = "//:scripts/goo0_stage1_probe.sh",
+    args = ["--stage", "tokens"],
+    data = [
+        "//:goo0_sources",
+        "//:goo0_stage1_files",
+        "//tools:goo0_subset.py",
+    ],
+)
+
+# The parser: its syntax tree equals go/parser's goldens, node for node with
+# go/ast's positions, and every parse reject is refused.
+goo_script_probe(
+    name = "goo0_parser_probe",
+    script = "//:scripts/goo0_stage1_probe.sh",
+    args = ["--stage", "ast"],
+    data = [
+        "//:goo0_sources",
+        "//:goo0_stage1_files",
+        "//tools:goo0_subset.py",
+    ],
+)
+
+# The checker: what it decides about each package (every name's object, every
+# expression's type, mode and constant value) equals go/types' goldens, and
+# every type reject is refused.
+goo_script_probe(
+    name = "goo0_checker_probe",
+    script = "//:scripts/goo0_stage1_probe.sh",
+    args = ["--stage", "types"],
+    data = [
+        "//:goo0_sources",
+        "//:goo0_stage1_files",
+        "//tools:goo0_subset.py",
+    ],
+)
+
+# The emitter: each program in tests/goo0/run/, built by stage 1 (its IR
+# through the pinned clang) at -O0 and -O2, gives its committed result and
+# bin/goo's build's result.
+goo_script_probe(
+    name = "goo0_emitter_probe",
+    script = "//:scripts/goo0_emit_probe.sh",
+    data = [
+        "//:goo0_stage1_files",
+        "@llvm_toolchain_llvm//:bin/clang",
+    ],
+    env = {
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+    },
+)
+
+goo_script_probe(
+    name = "goo0_emitter_selftest",
+    size = "small",
+    script = "//:scripts/goo0_emit_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+# ADR 0008's memory bound: every stage of stage 1, run over stage 1's own
+# source, peaks at or under 200 MB.
+goo_script_probe(
+    name = "goo0_rss_probe",
+    script = "//:scripts/goo0_rss_probe.sh",
+    data = ["//:goo0_stage1_files"],
+)
+
+goo_script_probe(
+    name = "goo0_rss_selftest",
+    script = "//:scripts/goo0_rss_probe.sh",
+    args = ["--self-test"],
+)
+
+# One self-test serves all three: the stages share every check.
+goo_script_probe(
+    name = "goo0_lexer_selftest",
+    size = "small",
+    script = "//:scripts/goo0_stage1_probe.sh",
+    args = ["--self-test"],
+    # The self-test drives a fake stage 1 over canned files: no compiler.
+    needs_compiler = False,
+)
+
+# Canned --trace logs against a temporary sysroot: a host crt1.o, an empty
+# trace, and a directory and a file symlink out of the sysroot must each turn
+# check_trace red. No toolchain, so the verdict reads no machine state.
+goo_script_probe(
+    name = "hermetic_link_selftest",
+    size = "small",
+    script = "//:scripts/hermetic_link_probe.sh",
+    args = ["--self-test"],
+)
 goo_script_probe(
     name = "nil_deref_probe",
     script = "//:scripts/nil_deref_probe.sh",
@@ -345,7 +493,7 @@ goo_valgrind_probe(
     },
 )
 
-# arc_release_probe: 38 builds of 22 fixtures. The key of each build is the
+# arc_release_probe: 40 builds of 23 fixtures. The key of each build is the
 # name that scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" is
 # an IR check (--emit-llvm), not a program: its "binary" is the .ll text.
 _ARC_RELEASE_BUILDS = {
@@ -391,6 +539,10 @@ _ARC_RELEASE_BUILDS = {
     "arc_mres": ("arc_release_method_result_probe", "on", []),
     "arc_tup_off": ("arc_release_tuple_probe", "off", []),
     "arc_tup_on": ("arc_release_tuple_probe", "on", []),
+    "arc_rf_off": ("arc_release_readfile_probe", "off", []),
+    "arc_rf_on": ("arc_release_readfile_probe", "on", []),
+    "arc_bc_off": ("arc_release_bytesconv_probe", "off", []),
+    "arc_bc_on": ("arc_release_bytesconv_probe", "on", []),
 }
 
 # The text below came from the Make recipe of this gate, deleted in Task 7.

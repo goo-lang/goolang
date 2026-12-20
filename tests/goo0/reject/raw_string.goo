@@ -1,0 +1,7 @@
+// goo0-reject: raw string literal
+package main
+
+func main() {
+	s := `raw`
+	s = s + s
+}

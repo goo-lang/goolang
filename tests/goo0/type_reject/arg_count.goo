@@ -1,0 +1,11 @@
+// goo0-type-reject: not enough arguments in call
+// go/types: refuses
+package main
+
+func g(a int, b int) int {
+	return a + b
+}
+
+func f() int {
+	return g(1)
+}

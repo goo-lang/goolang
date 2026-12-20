@@ -1,0 +1,7 @@
+// goo0-reject: escape \x
+package main
+
+func main() {
+	s := "\x41"
+	s = s + s
+}

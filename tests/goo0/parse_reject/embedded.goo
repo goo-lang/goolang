@@ -1,0 +1,11 @@
+// goo0-parse-reject: embedded fields are not in Goo-0
+package main
+
+type A struct {
+	n int
+}
+
+type B struct {
+	A
+	m int
+}

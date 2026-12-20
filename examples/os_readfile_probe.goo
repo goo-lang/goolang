@@ -4,16 +4,12 @@
 // confirms the missing-file error path is caught with a non-empty,
 // OS-independent message.
 //
-// Embedded NULs are deliberately NOT exercised here: os.WriteFile takes a
-// NUL-terminated C string (codegen extracts only the string's pointer
-// field; the runtime backing then calls strlen on it) — a pre-existing
-// WriteFile limitation, out of scope for P4.8's ReadFile/ReadLine work —
-// and the golden runner's own comparison (`$(cat ...)` in run_golden.sh)
-// can't hold an embedded NUL either, since bash command substitution
-// truncates at the first NUL. goo_os_read_file itself IS byte-length
-// honest (fstat's st_size + a read loop, never strlen) for whatever a file
-// actually contains, but nothing in this fixture's toolchain can WRITE or
-// COMPARE an embedded NUL to prove that end-to-end.
+// Embedded NULs are not exercised here: this fixture compares the payload
+// through its printed output, and the golden runner's comparison (`$(cat
+// ...)` in run_golden.sh) cannot hold an embedded NUL, since bash command
+// substitution truncates at the first one. examples/os_writefile_bytes.goo
+// round-trips a NUL through os.WriteFile and os.ReadFile and compares it in
+// the program instead.
 package main
 
 import "fmt"
@@ -28,7 +24,7 @@ func main() {
 	}
 	path := tmpdir + "/goo_os_readfile_probe.txt"
 	payload := "line one\nline two\nunicode: café 中文\n"
-	os.WriteFile(path, payload)
+	os.WriteFile(path, []byte(payload), 0644)
 
 	content := os.ReadFile(path) catch e {
 		fmt.Println("FAIL: readfile errored on a file that should exist")

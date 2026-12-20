@@ -1,0 +1,36 @@
+1:1	package	package
+1:9	IDENT	main
+1:13	;	\n
+3:1	func	func
+3:6	IDENT	f
+3:7	(	
+3:8	)	
+3:10	{	
+4:2	IDENT	x
+4:4	:=	
+4:7	INT	0
+4:8	;	;
+4:10	IDENT	x
+4:11	--	
+4:13	;	;
+4:15	IDENT	x
+4:17	+=	
+4:20	INT	2
+4:21	;	;
+4:23	IDENT	x
+4:25	-=	
+4:28	INT	1
+4:29	;	\n
+5:2	if	if
+5:5	IDENT	x
+5:7	==	
+5:10	INT	1
+5:12	{	
+5:14	IDENT	x
+5:16	=	
+5:18	INT	3
+5:20	}	
+5:21	;	\n
+6:1	}	
+6:2	;	\n
+6:3	EOF	

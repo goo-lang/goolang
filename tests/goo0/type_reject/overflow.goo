@@ -1,0 +1,8 @@
+// goo0-type-reject: constant 256 overflows byte
+// go/types: refuses
+package main
+
+const (
+	h byte = 255
+	i      = h + 1
+)

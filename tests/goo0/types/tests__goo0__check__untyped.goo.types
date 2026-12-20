@@ -1,0 +1,199 @@
+tests/goo0/check/untyped.goo:7:2 def a const untyped int = 0
+tests/goo0/check/untyped.goo:7:6 use iota -> const universe
+tests/goo0/check/untyped.goo:7:6 expr Ident const untyped int
+tests/goo0/check/untyped.goo:7:6 expr BinaryExpr const untyped int
+tests/goo0/check/untyped.goo:7:13 expr BasicLit const untyped int
+tests/goo0/check/untyped.goo:8:2 def b const untyped int = 10
+tests/goo0/check/untyped.goo:9:2 def c const int = 7
+tests/goo0/check/untyped.goo:9:4 use int -> type universe
+tests/goo0/check/untyped.goo:9:4 expr Ident type int
+tests/goo0/check/untyped.goo:9:10 expr BasicLit const int
+tests/goo0/check/untyped.goo:10:2 def d const untyped rune = 121
+tests/goo0/check/untyped.goo:10:5 def e const untyped string = "st"
+tests/goo0/check/untyped.goo:10:9 expr BasicLit const untyped rune
+tests/goo0/check/untyped.goo:10:9 expr BinaryExpr const untyped rune
+tests/goo0/check/untyped.goo:10:15 expr BasicLit const untyped rune
+tests/goo0/check/untyped.goo:10:18 expr BasicLit const untyped string
+tests/goo0/check/untyped.goo:10:18 expr BinaryExpr const untyped string
+tests/goo0/check/untyped.goo:10:24 expr BasicLit const untyped string
+tests/goo0/check/untyped.goo:11:2 def f const untyped bool = true
+tests/goo0/check/untyped.goo:11:6 use a -> const tests/goo0/check/untyped.goo:7:2
+tests/goo0/check/untyped.goo:11:6 expr Ident const untyped int
+tests/goo0/check/untyped.goo:11:6 expr BinaryExpr const untyped bool
+tests/goo0/check/untyped.goo:11:10 use b -> const tests/goo0/check/untyped.goo:8:2
+tests/goo0/check/untyped.goo:11:10 expr Ident const untyped int
+tests/goo0/check/untyped.goo:12:2 def g const untyped int = -14
+tests/goo0/check/untyped.goo:12:6 expr UnaryExpr const untyped int
+tests/goo0/check/untyped.goo:12:6 expr BinaryExpr const untyped int
+tests/goo0/check/untyped.goo:12:7 expr ParenExpr const untyped int
+tests/goo0/check/untyped.goo:12:8 expr BasicLit const untyped int
+tests/goo0/check/untyped.goo:12:8 expr BinaryExpr const untyped int
+tests/goo0/check/untyped.goo:12:12 expr BasicLit const untyped int
+tests/goo0/check/untyped.goo:12:17 expr BasicLit const untyped int
+tests/goo0/check/untyped.goo:13:2 def h const byte = 254
+tests/goo0/check/untyped.goo:13:4 use byte -> type universe
+tests/goo0/check/untyped.goo:13:4 expr Ident type byte
+tests/goo0/check/untyped.goo:13:11 expr BasicLit const byte
+tests/goo0/check/untyped.goo:14:2 def i const byte = 255
+tests/goo0/check/untyped.goo:14:6 use h -> const tests/goo0/check/untyped.goo:13:2
+tests/goo0/check/untyped.goo:14:6 expr Ident const byte
+tests/goo0/check/untyped.goo:14:6 expr BinaryExpr const byte
+tests/goo0/check/untyped.goo:14:10 expr BasicLit const byte
+tests/goo0/check/untyped.goo:17:6 def use func func(n int, x byte, s string, ok bool) int
+tests/goo0/check/untyped.goo:17:10 def n var int
+tests/goo0/check/untyped.goo:17:12 use int -> type universe
+tests/goo0/check/untyped.goo:17:12 expr Ident type int
+tests/goo0/check/untyped.goo:17:17 def x var byte
+tests/goo0/check/untyped.goo:17:19 use byte -> type universe
+tests/goo0/check/untyped.goo:17:19 expr Ident type byte
+tests/goo0/check/untyped.goo:17:25 def s var string
+tests/goo0/check/untyped.goo:17:27 use string -> type universe
+tests/goo0/check/untyped.goo:17:27 expr Ident type string
+tests/goo0/check/untyped.goo:17:35 def ok var bool
+tests/goo0/check/untyped.goo:17:38 use bool -> type universe
+tests/goo0/check/untyped.goo:17:38 expr Ident type bool
+tests/goo0/check/untyped.goo:17:44 use int -> type universe
+tests/goo0/check/untyped.goo:17:44 expr Ident type int
+tests/goo0/check/untyped.goo:18:9 use n -> var tests/goo0/check/untyped.goo:17:10
+tests/goo0/check/untyped.goo:18:9 expr Ident var int
+tests/goo0/check/untyped.goo:21:6 def main func func()
+tests/goo0/check/untyped.goo:22:2 def n var int
+tests/goo0/check/untyped.goo:22:7 expr BasicLit const untyped int = 1
+tests/goo0/check/untyped.goo:22:7 expr BinaryExpr const int = 3
+tests/goo0/check/untyped.goo:22:11 expr BasicLit const untyped int = 2
+tests/goo0/check/untyped.goo:23:2 def r var rune
+tests/goo0/check/untyped.goo:23:7 expr BasicLit const untyped rune = 97
+tests/goo0/check/untyped.goo:23:7 expr BinaryExpr const rune = 98
+tests/goo0/check/untyped.goo:23:13 expr BasicLit const untyped rune = 1
+tests/goo0/check/untyped.goo:24:2 def s var string
+tests/goo0/check/untyped.goo:24:7 expr BasicLit const untyped string = "a"
+tests/goo0/check/untyped.goo:24:7 expr BinaryExpr const string = "ab"
+tests/goo0/check/untyped.goo:24:13 expr BasicLit const untyped string = "b"
+tests/goo0/check/untyped.goo:25:2 def ok var bool
+tests/goo0/check/untyped.goo:25:8 expr BasicLit const untyped int = 1
+tests/goo0/check/untyped.goo:25:8 expr BinaryExpr const bool = true
+tests/goo0/check/untyped.goo:25:12 expr BasicLit const untyped int = 2
+tests/goo0/check/untyped.goo:26:2 def k var int
+tests/goo0/check/untyped.goo:26:7 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:26:7 expr Ident var int
+tests/goo0/check/untyped.goo:26:7 expr BinaryExpr value int
+tests/goo0/check/untyped.goo:26:11 expr BasicLit const untyped int = 3
+tests/goo0/check/untyped.goo:26:11 expr BinaryExpr const int = 12
+tests/goo0/check/untyped.goo:26:13 expr BasicLit const untyped int = 4
+tests/goo0/check/untyped.goo:27:6 def x var byte
+tests/goo0/check/untyped.goo:27:8 use byte -> type universe
+tests/goo0/check/untyped.goo:27:8 expr Ident type byte
+tests/goo0/check/untyped.goo:27:15 expr BasicLit const byte = 97
+tests/goo0/check/untyped.goo:28:2 use x -> var tests/goo0/check/untyped.goo:27:6
+tests/goo0/check/untyped.goo:28:2 expr Ident var byte
+tests/goo0/check/untyped.goo:28:6 use x -> var tests/goo0/check/untyped.goo:27:6
+tests/goo0/check/untyped.goo:28:6 expr Ident var byte
+tests/goo0/check/untyped.goo:28:6 expr BinaryExpr value byte
+tests/goo0/check/untyped.goo:28:10 expr BasicLit const byte = 1
+tests/goo0/check/untyped.goo:29:2 def cmp var bool
+tests/goo0/check/untyped.goo:29:9 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:29:9 expr Ident var int
+tests/goo0/check/untyped.goo:29:9 expr BinaryExpr value bool
+tests/goo0/check/untyped.goo:29:9 expr BinaryExpr value bool
+tests/goo0/check/untyped.goo:29:13 expr BasicLit const int = 10
+tests/goo0/check/untyped.goo:29:19 use x -> var tests/goo0/check/untyped.goo:27:6
+tests/goo0/check/untyped.goo:29:19 expr Ident var byte
+tests/goo0/check/untyped.goo:29:19 expr BinaryExpr value bool
+tests/goo0/check/untyped.goo:29:24 expr BasicLit const byte = 98
+tests/goo0/check/untyped.goo:30:5 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:30:5 expr Ident var int
+tests/goo0/check/untyped.goo:30:5 expr BinaryExpr value bool
+tests/goo0/check/untyped.goo:30:5 expr BinaryExpr value bool
+tests/goo0/check/untyped.goo:30:9 expr BasicLit const int = 0
+tests/goo0/check/untyped.goo:30:14 use ok -> var tests/goo0/check/untyped.goo:25:2
+tests/goo0/check/untyped.goo:30:14 expr Ident var bool
+tests/goo0/check/untyped.goo:31:3 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:31:3 expr Ident var int
+tests/goo0/check/untyped.goo:31:7 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:31:7 expr Ident var int
+tests/goo0/check/untyped.goo:31:7 expr BinaryExpr value int
+tests/goo0/check/untyped.goo:31:12 expr BasicLit const untyped int = 2
+tests/goo0/check/untyped.goo:32:3 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:32:3 expr Ident var int
+tests/goo0/check/untyped.goo:32:7 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:32:7 expr Ident var int
+tests/goo0/check/untyped.goo:32:7 expr BinaryExpr value int
+tests/goo0/check/untyped.goo:32:12 expr BasicLit const untyped int = 1
+tests/goo0/check/untyped.goo:34:6 def j var int
+tests/goo0/check/untyped.goo:34:11 expr BasicLit const int = 0
+tests/goo0/check/untyped.goo:34:14 use j -> var tests/goo0/check/untyped.goo:34:6
+tests/goo0/check/untyped.goo:34:14 expr Ident var int
+tests/goo0/check/untyped.goo:34:14 expr BinaryExpr value untyped bool
+tests/goo0/check/untyped.goo:34:18 expr BasicLit const int = 3
+tests/goo0/check/untyped.goo:34:21 use j -> var tests/goo0/check/untyped.goo:34:6
+tests/goo0/check/untyped.goo:34:21 expr Ident var int
+tests/goo0/check/untyped.goo:35:3 use k -> var tests/goo0/check/untyped.goo:26:2
+tests/goo0/check/untyped.goo:35:3 expr Ident var int
+tests/goo0/check/untyped.goo:35:8 use j -> var tests/goo0/check/untyped.goo:34:6
+tests/goo0/check/untyped.goo:35:8 expr Ident var int
+tests/goo0/check/untyped.goo:37:2 use use -> func tests/goo0/check/untyped.goo:17:6
+tests/goo0/check/untyped.goo:37:2 expr Ident value func(n int, x byte, s string, ok bool) int
+tests/goo0/check/untyped.goo:37:2 expr CallExpr value int
+tests/goo0/check/untyped.goo:37:6 expr BasicLit const int = 10
+tests/goo0/check/untyped.goo:37:10 expr BasicLit const byte = 99
+tests/goo0/check/untyped.goo:37:15 expr BasicLit const string = "lit"
+tests/goo0/check/untyped.goo:37:22 use true -> const universe
+tests/goo0/check/untyped.goo:37:22 expr Ident const bool = true
+tests/goo0/check/untyped.goo:38:2 use use -> func tests/goo0/check/untyped.goo:17:6
+tests/goo0/check/untyped.goo:38:2 expr Ident value func(n int, x byte, s string, ok bool) int
+tests/goo0/check/untyped.goo:38:2 expr CallExpr value int
+tests/goo0/check/untyped.goo:38:6 use len -> builtin universe
+tests/goo0/check/untyped.goo:38:6 expr Ident builtin invalid type
+tests/goo0/check/untyped.goo:38:6 expr CallExpr const int = 3
+tests/goo0/check/untyped.goo:38:10 expr BasicLit const untyped string = "abc"
+tests/goo0/check/untyped.goo:38:18 use byte -> type universe
+tests/goo0/check/untyped.goo:38:18 expr Ident type byte
+tests/goo0/check/untyped.goo:38:18 expr CallExpr value byte
+tests/goo0/check/untyped.goo:38:23 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:38:23 expr Ident var int
+tests/goo0/check/untyped.goo:38:27 use string -> type universe
+tests/goo0/check/untyped.goo:38:27 expr Ident type string
+tests/goo0/check/untyped.goo:38:27 expr CallExpr value string
+tests/goo0/check/untyped.goo:38:34 expr ArrayType type []byte
+tests/goo0/check/untyped.goo:38:34 expr CompositeLit value []byte
+tests/goo0/check/untyped.goo:38:36 use byte -> type universe
+tests/goo0/check/untyped.goo:38:36 expr Ident type byte
+tests/goo0/check/untyped.goo:38:41 expr BasicLit const byte = 113
+tests/goo0/check/untyped.goo:38:48 expr UnaryExpr value bool
+tests/goo0/check/untyped.goo:38:49 use cmp -> var tests/goo0/check/untyped.goo:29:2
+tests/goo0/check/untyped.goo:38:49 expr Ident var bool
+tests/goo0/check/untyped.goo:39:2 use use -> func tests/goo0/check/untyped.goo:17:6
+tests/goo0/check/untyped.goo:39:2 expr Ident value func(n int, x byte, s string, ok bool) int
+tests/goo0/check/untyped.goo:39:2 expr CallExpr value int
+tests/goo0/check/untyped.goo:39:6 use int -> type universe
+tests/goo0/check/untyped.goo:39:6 expr Ident type int
+tests/goo0/check/untyped.goo:39:6 expr CallExpr value int
+tests/goo0/check/untyped.goo:39:10 use r -> var tests/goo0/check/untyped.goo:23:2
+tests/goo0/check/untyped.goo:39:10 expr Ident var rune
+tests/goo0/check/untyped.goo:39:14 use x -> var tests/goo0/check/untyped.goo:27:6
+tests/goo0/check/untyped.goo:39:14 expr Ident var byte
+tests/goo0/check/untyped.goo:39:17 use s -> var tests/goo0/check/untyped.goo:24:2
+tests/goo0/check/untyped.goo:39:17 expr Ident var string
+tests/goo0/check/untyped.goo:39:20 use n -> var tests/goo0/check/untyped.goo:22:2
+tests/goo0/check/untyped.goo:39:20 expr Ident var int
+tests/goo0/check/untyped.goo:39:20 expr BinaryExpr value bool
+tests/goo0/check/untyped.goo:39:25 use k -> var tests/goo0/check/untyped.goo:26:2
+tests/goo0/check/untyped.goo:39:25 expr Ident var int
+tests/goo0/check/untyped.goo:40:2 use use -> func tests/goo0/check/untyped.goo:17:6
+tests/goo0/check/untyped.goo:40:2 expr Ident value func(n int, x byte, s string, ok bool) int
+tests/goo0/check/untyped.goo:40:2 expr CallExpr value int
+tests/goo0/check/untyped.goo:40:6 use int -> type universe
+tests/goo0/check/untyped.goo:40:6 expr Ident type int
+tests/goo0/check/untyped.goo:40:6 expr CallExpr const int = 122
+tests/goo0/check/untyped.goo:40:10 expr BasicLit const int = 122
+tests/goo0/check/untyped.goo:40:16 use byte -> type universe
+tests/goo0/check/untyped.goo:40:16 expr Ident type byte
+tests/goo0/check/untyped.goo:40:16 expr CallExpr const byte = 65
+tests/goo0/check/untyped.goo:40:21 expr BasicLit const byte = 65
+tests/goo0/check/untyped.goo:40:26 use s -> var tests/goo0/check/untyped.goo:24:2
+tests/goo0/check/untyped.goo:40:26 expr Ident var string
+tests/goo0/check/untyped.goo:40:26 expr BinaryExpr value string
+tests/goo0/check/untyped.goo:40:28 expr BasicLit const string = "!"
+tests/goo0/check/untyped.goo:40:33 expr BasicLit const untyped int = 2
+tests/goo0/check/untyped.goo:40:33 expr BinaryExpr const bool = true
+tests/goo0/check/untyped.goo:40:37 expr BasicLit const untyped int = 1

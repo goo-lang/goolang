@@ -1,0 +1,615 @@
+// The Goo-0 stage-1 compiler's lexer, written in Goo-0 (ADR 0008).
+//
+// It produces the token stream Go's go/scanner produces for the same file,
+// inserted semicolons included, and tools/goo0_tokens.go is that reference:
+// scripts/goo0_stage1_probe.sh requires the two streams to be equal, byte for
+// byte, on every Goo-0 source in the tree. Positions are Go's: a line from 1,
+// and a column that counts BYTES from 1.
+//
+// Anything Go lexes that Goo-0 leaves out is an error HERE, at the token that
+// shows it (a block comment, a raw string, a hexadecimal literal, `*=`, the
+// keyword `map`, ...), so no later stage ever sees it. Lexing stops at the
+// first error: l.err holds its message and next returns EOF from then on.
+//
+// One known divergence: Go reports invalid UTF-8 inside a string or a comment,
+// and this lexer passes any byte >= 128 through unchecked there.
+package main
+
+// Token kinds. The order is this file's own; kindName gives Go's spelling.
+const (
+	tokEOF = iota
+	tokIdent
+	tokInt
+	tokChar
+	tokString
+	tokAdd       // +
+	tokSub       // -
+	tokMul       // *
+	tokQuo       // /
+	tokRem       // %
+	tokAnd       // &
+	tokOr        // |
+	tokXor       // ^
+	tokShl       // <<
+	tokShr       // >>
+	tokAddAssign // +=
+	tokSubAssign // -=
+	tokLAnd      // &&
+	tokLOr       // ||
+	tokInc       // ++
+	tokDec       // --
+	tokEql       // ==
+	tokLss       // <
+	tokGtr       // >
+	tokAssign    // =
+	tokNot       // !
+	tokNeq       // !=
+	tokLeq       // <=
+	tokGeq       // >=
+	tokDefine    // :=
+	tokLParen    // (
+	tokLBrack    // [
+	tokLBrace    // {
+	tokComma     // ,
+	tokPeriod    // .
+	tokRParen    // )
+	tokRBrack    // ]
+	tokRBrace    // }
+	tokSemicolon // ;
+	tokColon     // :
+	tokBreak
+	tokCase
+	tokConst
+	tokContinue
+	tokDefault
+	tokElse
+	tokFor
+	tokFunc
+	tokIf
+	tokImport
+	tokPackage
+	tokReturn
+	tokStruct
+	tokSwitch
+	tokType
+	tokVar
+)
+
+type Token struct {
+	kind int
+	// The source text of an identifier, a literal or a keyword. An inserted
+	// semicolon holds "\n" and a written one ";", as in go/scanner. Every
+	// other token holds "".
+	lit  string
+	line int
+	col  int
+}
+
+type Lexer struct {
+	src       []byte
+	off       int // offset of the next unread byte
+	line      int // the line src[off] is on, from 1
+	lineStart int // offset of the first byte of that line
+	// The previous line's lineStart. go/token never records a line that
+	// starts at the end of the file, so an EOF after a final newline reads as
+	// a column on the line before it, and eofPos needs that line's start.
+	prevLineStart int
+	// The last token can end a statement, so the next newline (or a comment
+	// before it, or the end of the file) becomes a semicolon.
+	insertSemi bool
+	err        string // the first error, "" if none
+	errLine    int
+	errCol     int
+}
+
+func newLexer(src []byte) *Lexer {
+	return &Lexer{src: src, line: 1}
+}
+
+// peek returns the byte k places after the next unread one, or 0 past the end.
+// No Goo-0 source holds a NUL byte outside a string, so 0 is never a real
+// token's next byte.
+func peek(l *Lexer, k int) byte {
+	if l.off+k < len(l.src) {
+		return l.src[l.off+k]
+	}
+	return 0
+}
+
+func isLetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
+
+// fail records the first error and makes every later next return EOF.
+func fail(l *Lexer, line int, col int, msg string) Token {
+	if l.err == "" {
+		l.err = msg
+		l.errLine = line
+		l.errCol = col
+	}
+	l.off = len(l.src)
+	l.insertSemi = false
+	return Token{kind: tokEOF, lit: "", line: line, col: col}
+}
+
+func skipSpace(l *Lexer) {
+	for l.off < len(l.src) {
+		c := l.src[l.off]
+		if c == '\n' {
+			if l.insertSemi {
+				return
+			}
+			newline(l)
+		} else if c == ' ' || c == '\t' || c == 13 {
+			// 13 is a carriage return, whitespace to Go. Goo-0 has no \r
+			// escape, so the byte is written as its number.
+			l.off++
+		} else {
+			return
+		}
+	}
+}
+
+// newline consumes the '\n' at l.off.
+func newline(l *Lexer) {
+	l.off++
+	l.line++
+	l.prevLineStart = l.lineStart
+	l.lineStart = l.off
+}
+
+func keyword(word string) int {
+	switch word {
+	case "break":
+		return tokBreak
+	case "case":
+		return tokCase
+	case "const":
+		return tokConst
+	case "continue":
+		return tokContinue
+	case "default":
+		return tokDefault
+	case "else":
+		return tokElse
+	case "for":
+		return tokFor
+	case "func":
+		return tokFunc
+	case "if":
+		return tokIf
+	case "import":
+		return tokImport
+	case "package":
+		return tokPackage
+	case "return":
+		return tokReturn
+	case "struct":
+		return tokStruct
+	case "switch":
+		return tokSwitch
+	case "type":
+		return tokType
+	case "var":
+		return tokVar
+	}
+	return tokIdent
+}
+
+// isOtherGoKeyword reports the Go keywords Goo-0 leaves out. They are errors,
+// not identifiers: Go would never accept them as names.
+func isOtherGoKeyword(word string) bool {
+	switch word {
+	case "chan", "defer", "fallthrough", "go", "goto", "interface", "map", "range", "select":
+		return true
+	}
+	return false
+}
+
+// next returns the next token. At the end it returns EOF, and keeps doing so.
+func next(l *Lexer) Token {
+	for {
+		skipSpace(l)
+		line := l.line
+		col := l.off - l.lineStart + 1
+		if l.off >= len(l.src) {
+			if l.insertSemi {
+				l.insertSemi = false
+				return Token{kind: tokSemicolon, lit: "\n", line: line, col: col}
+			}
+			if l.lineStart == len(l.src) && l.line > 1 {
+				// go/token's quirk: see prevLineStart.
+				line = l.line - 1
+				col = len(l.src) - l.prevLineStart + 1
+			}
+			return Token{kind: tokEOF, lit: "", line: line, col: col}
+		}
+		c := l.src[l.off]
+		if c == '\n' {
+			// skipSpace stops at a newline only when it ends a statement.
+			l.insertSemi = false
+			newline(l)
+			return Token{kind: tokSemicolon, lit: "\n", line: line, col: col}
+		}
+		if c == '/' && peek(l, 1) == '/' {
+			// Skipped up to its newline, and insertSemi is kept, so a
+			// semicolon the comment follows lands on that newline, as
+			// go/scanner places it.
+			for l.off < len(l.src) && l.src[l.off] != '\n' {
+				l.off++
+			}
+		} else if c == '/' && peek(l, 1) == '*' {
+			return fail(l, line, col, "block comments are not in Goo-0")
+		} else {
+			return scanToken(l, line, col)
+		}
+	}
+}
+
+func scanToken(l *Lexer, line int, col int) Token {
+	c := l.src[l.off]
+	l.insertSemi = false
+	if isLetter(c) {
+		return scanWord(l, line, col)
+	}
+	if isDigit(c) {
+		return scanNumber(l, line, col)
+	}
+	switch c {
+	case '\'':
+		return scanChar(l, line, col)
+	case '"':
+		return scanString(l, line, col)
+	case '`':
+		return fail(l, line, col, "raw strings are not in Goo-0")
+	}
+	return scanOperator(l, line, col)
+}
+
+func scanWord(l *Lexer, line int, col int) Token {
+	start := l.off
+	for l.off < len(l.src) && (isLetter(l.src[l.off]) || isDigit(l.src[l.off])) {
+		l.off++
+	}
+	word := string(l.src[start:l.off])
+	if isOtherGoKeyword(word) {
+		return fail(l, line, col, "keyword "+word+" is not in Goo-0")
+	}
+	kind := keyword(word)
+	if kind == tokIdent || kind == tokBreak || kind == tokContinue || kind == tokReturn {
+		l.insertSemi = true
+	}
+	return Token{kind: kind, lit: word, line: line, col: col}
+}
+
+func scanNumber(l *Lexer, line int, col int) Token {
+	start := l.off
+	for l.off < len(l.src) && isDigit(l.src[l.off]) {
+		l.off++
+	}
+	if l.off-start > 1 && l.src[start] == '0' {
+		return fail(l, line, col, "octal literals are not in Goo-0")
+	}
+	if l.off < len(l.src) {
+		c := l.src[l.off]
+		if isLetter(c) || c == '.' {
+			return fail(l, line, col, "only decimal integer literals are in Goo-0")
+		}
+	}
+	l.insertSemi = true
+	return Token{kind: tokInt, lit: string(l.src[start:l.off]), line: line, col: col}
+}
+
+// escapeOK reports the escapes Goo-0 keeps. Go allows \' only in a character
+// literal and \" only in a string, and Goo-0 is Go.
+func escapeOK(c byte, quote byte) bool {
+	return c == 'n' || c == 't' || c == '\\' || c == quote
+}
+
+func scanChar(l *Lexer, line int, col int) Token {
+	start := l.off
+	l.off++ // the opening quote
+	c := peek(l, 0)
+	if l.off >= len(l.src) || c == '\n' {
+		return fail(l, line, col, "rune literal not terminated")
+	}
+	if c == '\'' {
+		return fail(l, line, col, "empty rune literal or unescaped ' in rune literal")
+	}
+	if c == '\\' {
+		if !escapeOK(peek(l, 1), '\'') {
+			return fail(l, line, col, "escape sequence not in Goo-0")
+		}
+		l.off += 2
+	} else if c >= 128 {
+		return fail(l, line, col, "a character literal in Goo-0 is one ASCII byte")
+	} else {
+		l.off++
+	}
+	if peek(l, 0) != '\'' || l.off >= len(l.src) {
+		return fail(l, line, col, "rune literal not terminated")
+	}
+	l.off++
+	l.insertSemi = true
+	return Token{kind: tokChar, lit: string(l.src[start:l.off]), line: line, col: col}
+}
+
+func scanString(l *Lexer, line int, col int) Token {
+	start := l.off
+	l.off++ // the opening quote
+	for {
+		if l.off >= len(l.src) || l.src[l.off] == '\n' {
+			return fail(l, line, col, "string literal not terminated")
+		}
+		c := l.src[l.off]
+		if c == '"' {
+			break
+		}
+		if c == '\\' {
+			if !escapeOK(peek(l, 1), '"') {
+				return fail(l, line, col, "escape sequence not in Goo-0")
+			}
+			l.off += 2
+		} else {
+			l.off++
+		}
+	}
+	l.off++ // the closing quote
+	l.insertSemi = true
+	return Token{kind: tokString, lit: string(l.src[start:l.off]), line: line, col: col}
+}
+
+// op consumes an n-byte operator and returns its token.
+func op(l *Lexer, n int, kind int, line int, col int) Token {
+	l.off += n
+	if kind == tokInc || kind == tokDec || kind == tokRParen || kind == tokRBrack || kind == tokRBrace {
+		l.insertSemi = true
+	}
+	lit := ""
+	if kind == tokSemicolon {
+		lit = ";"
+	}
+	return Token{kind: kind, lit: lit, line: line, col: col}
+}
+
+func scanOperator(l *Lexer, line int, col int) Token {
+	c := l.src[l.off]
+	d := peek(l, 1)
+	switch c {
+	case '+':
+		if d == '+' {
+			return op(l, 2, tokInc, line, col)
+		}
+		if d == '=' {
+			return op(l, 2, tokAddAssign, line, col)
+		}
+		return op(l, 1, tokAdd, line, col)
+	case '-':
+		if d == '-' {
+			return op(l, 2, tokDec, line, col)
+		}
+		if d == '=' {
+			return op(l, 2, tokSubAssign, line, col)
+		}
+		return op(l, 1, tokSub, line, col)
+	case '*', '/', '%', '^':
+		if d == '=' {
+			return fail(l, line, col, "operator "+string(l.src[l.off:l.off+2])+" is not in Goo-0")
+		}
+		return op(l, 1, singleOp(c), line, col)
+	case '&':
+		if d == '&' {
+			return op(l, 2, tokLAnd, line, col)
+		}
+		if d == '=' || d == '^' {
+			return fail(l, line, col, "operator "+string(l.src[l.off:l.off+2])+" is not in Goo-0")
+		}
+		return op(l, 1, tokAnd, line, col)
+	case '|':
+		if d == '|' {
+			return op(l, 2, tokLOr, line, col)
+		}
+		if d == '=' {
+			return fail(l, line, col, "operator |= is not in Goo-0")
+		}
+		return op(l, 1, tokOr, line, col)
+	case '<':
+		if d == '<' {
+			if peek(l, 2) == '=' {
+				return fail(l, line, col, "operator <<= is not in Goo-0")
+			}
+			return op(l, 2, tokShl, line, col)
+		}
+		if d == '=' {
+			return op(l, 2, tokLeq, line, col)
+		}
+		if d == '-' {
+			return fail(l, line, col, "operator <- is not in Goo-0")
+		}
+		return op(l, 1, tokLss, line, col)
+	case '>':
+		if d == '>' {
+			if peek(l, 2) == '=' {
+				return fail(l, line, col, "operator >>= is not in Goo-0")
+			}
+			return op(l, 2, tokShr, line, col)
+		}
+		if d == '=' {
+			return op(l, 2, tokGeq, line, col)
+		}
+		return op(l, 1, tokGtr, line, col)
+	case '=':
+		if d == '=' {
+			return op(l, 2, tokEql, line, col)
+		}
+		return op(l, 1, tokAssign, line, col)
+	case '!':
+		if d == '=' {
+			return op(l, 2, tokNeq, line, col)
+		}
+		return op(l, 1, tokNot, line, col)
+	case ':':
+		if d == '=' {
+			return op(l, 2, tokDefine, line, col)
+		}
+		return op(l, 1, tokColon, line, col)
+	case '.':
+		if d == '.' || isDigit(d) {
+			return fail(l, line, col, "'.' may only select a field in Goo-0")
+		}
+		return op(l, 1, tokPeriod, line, col)
+	case '(':
+		return op(l, 1, tokLParen, line, col)
+	case '[':
+		return op(l, 1, tokLBrack, line, col)
+	case '{':
+		return op(l, 1, tokLBrace, line, col)
+	case ')':
+		return op(l, 1, tokRParen, line, col)
+	case ']':
+		return op(l, 1, tokRBrack, line, col)
+	case '}':
+		return op(l, 1, tokRBrace, line, col)
+	case ',':
+		return op(l, 1, tokComma, line, col)
+	case ';':
+		return op(l, 1, tokSemicolon, line, col)
+	}
+	return fail(l, line, col, "unexpected character")
+}
+
+func singleOp(c byte) int {
+	switch c {
+	case '*':
+		return tokMul
+	case '/':
+		return tokQuo
+	case '%':
+		return tokRem
+	}
+	return tokXor
+}
+
+// kindName is Go's token.Token.String() for each kind, so a token dump reads
+// the same as go/scanner's.
+func kindName(kind int) string {
+	switch kind {
+	case tokEOF:
+		return "EOF"
+	case tokIdent:
+		return "IDENT"
+	case tokInt:
+		return "INT"
+	case tokChar:
+		return "CHAR"
+	case tokString:
+		return "STRING"
+	case tokAdd:
+		return "+"
+	case tokSub:
+		return "-"
+	case tokMul:
+		return "*"
+	case tokQuo:
+		return "/"
+	case tokRem:
+		return "%"
+	case tokAnd:
+		return "&"
+	case tokOr:
+		return "|"
+	case tokXor:
+		return "^"
+	case tokShl:
+		return "<<"
+	case tokShr:
+		return ">>"
+	case tokAddAssign:
+		return "+="
+	case tokSubAssign:
+		return "-="
+	case tokLAnd:
+		return "&&"
+	case tokLOr:
+		return "||"
+	case tokInc:
+		return "++"
+	case tokDec:
+		return "--"
+	case tokEql:
+		return "=="
+	case tokLss:
+		return "<"
+	case tokGtr:
+		return ">"
+	case tokAssign:
+		return "="
+	case tokNot:
+		return "!"
+	case tokNeq:
+		return "!="
+	case tokLeq:
+		return "<="
+	case tokGeq:
+		return ">="
+	case tokDefine:
+		return ":="
+	case tokLParen:
+		return "("
+	case tokLBrack:
+		return "["
+	case tokLBrace:
+		return "{"
+	case tokComma:
+		return ","
+	case tokPeriod:
+		return "."
+	case tokRParen:
+		return ")"
+	case tokRBrack:
+		return "]"
+	case tokRBrace:
+		return "}"
+	case tokSemicolon:
+		return ";"
+	case tokColon:
+		return ":"
+	case tokBreak:
+		return "break"
+	case tokCase:
+		return "case"
+	case tokConst:
+		return "const"
+	case tokContinue:
+		return "continue"
+	case tokDefault:
+		return "default"
+	case tokElse:
+		return "else"
+	case tokFor:
+		return "for"
+	case tokFunc:
+		return "func"
+	case tokIf:
+		return "if"
+	case tokImport:
+		return "import"
+	case tokPackage:
+		return "package"
+	case tokReturn:
+		return "return"
+	case tokStruct:
+		return "struct"
+	case tokSwitch:
+		return "switch"
+	case tokType:
+		return "type"
+	case tokVar:
+		return "var"
+	}
+	return "ILLEGAL"
+}

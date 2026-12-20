@@ -1,0 +1,8 @@
+// goo0-type-reject: only var declarations are allowed in a Goo-0 function
+// go/types: accepts
+package main
+
+func f() int {
+	const k = 3
+	return k
+}

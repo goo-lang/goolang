@@ -1,0 +1,44 @@
+iota 12
+limit 10
+div 3
+mod 1
+negdiv -3
+negmod -1
+divmod 32
+and 2
+or 7
+xor 5
+shl 1024
+shr 128
+wrap true
+bytewrap 4
+byteconv 44
+logic true
+calls 2
+cmp true
+strlen 5
+strindex 111
+goo!
+streq true
+Goo-0
+goo-0
+esc[	"\]
+runes 141
+slicelen 23
+sliceat 19
+shared 99
+nilslice true
+appendnil 7
+sliceLit 312
+zero true
+list 3
+deref 1
+structslice 12
+ptreq true
+loops 825
+switch 120
+classify 12
+fib 610
+args true
+files true
+missing true

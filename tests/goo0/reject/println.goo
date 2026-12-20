@@ -1,0 +1,6 @@
+// goo0-reject: call of println
+package main
+
+func main() {
+	println("hi")
+}

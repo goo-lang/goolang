@@ -1,0 +1,9 @@
+// goo0-reject: range
+package main
+
+func main() {
+	xs := []int{1, 2}
+	for i := range xs {
+		xs[i] = 0
+	}
+}

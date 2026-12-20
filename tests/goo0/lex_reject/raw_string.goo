@@ -1,0 +1,6 @@
+// goo0-lex-reject: raw strings are not in Goo-0
+package main
+
+func f() {
+	x := `raw`
+}

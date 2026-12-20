@@ -1,0 +1,9 @@
+// goo0-reject: named type that is not a struct
+package main
+
+type Expr enum {
+	Num{value: int}
+}
+
+func main() {
+}

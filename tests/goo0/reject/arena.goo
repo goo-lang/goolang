@@ -1,0 +1,7 @@
+// goo0-reject: statement ARENA_BLOCK
+package main
+
+func main() {
+	arena {
+	}
+}

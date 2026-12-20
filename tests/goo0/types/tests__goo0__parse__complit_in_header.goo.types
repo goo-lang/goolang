@@ -1,0 +1,70 @@
+tests/goo0/parse/complit_in_header.goo:5:6 def P type P
+tests/goo0/parse/complit_in_header.goo:5:8 expr StructType type struct{x int}
+tests/goo0/parse/complit_in_header.goo:6:2 def x field int
+tests/goo0/parse/complit_in_header.goo:6:4 use int -> type universe
+tests/goo0/parse/complit_in_header.goo:6:4 expr Ident type int
+tests/goo0/parse/complit_in_header.goo:9:6 def f func func(n int) bool
+tests/goo0/parse/complit_in_header.goo:9:8 def n var int
+tests/goo0/parse/complit_in_header.goo:9:10 use int -> type universe
+tests/goo0/parse/complit_in_header.goo:9:10 expr Ident type int
+tests/goo0/parse/complit_in_header.goo:9:15 use bool -> type universe
+tests/goo0/parse/complit_in_header.goo:9:15 expr Ident type bool
+tests/goo0/parse/complit_in_header.goo:10:5 use n -> var tests/goo0/parse/complit_in_header.goo:9:8
+tests/goo0/parse/complit_in_header.goo:10:5 expr Ident var int
+tests/goo0/parse/complit_in_header.goo:10:5 expr BinaryExpr value untyped bool
+tests/goo0/parse/complit_in_header.goo:10:10 use len -> builtin universe
+tests/goo0/parse/complit_in_header.goo:10:10 expr Ident builtin func([]int) int
+tests/goo0/parse/complit_in_header.goo:10:10 expr CallExpr value int
+tests/goo0/parse/complit_in_header.goo:10:14 expr ArrayType type []int
+tests/goo0/parse/complit_in_header.goo:10:14 expr CompositeLit value []int
+tests/goo0/parse/complit_in_header.goo:10:16 use int -> type universe
+tests/goo0/parse/complit_in_header.goo:10:16 expr Ident type int
+tests/goo0/parse/complit_in_header.goo:10:20 expr BasicLit const int = 1
+tests/goo0/parse/complit_in_header.goo:10:23 expr BasicLit const int = 2
+tests/goo0/parse/complit_in_header.goo:11:10 use true -> const universe
+tests/goo0/parse/complit_in_header.goo:11:10 expr Ident const bool = true
+tests/goo0/parse/complit_in_header.goo:13:5 expr ParenExpr value P
+tests/goo0/parse/complit_in_header.goo:13:5 expr BinaryExpr value untyped bool
+tests/goo0/parse/complit_in_header.goo:13:6 use P -> type tests/goo0/parse/complit_in_header.goo:5:6
+tests/goo0/parse/complit_in_header.goo:13:6 expr Ident type P
+tests/goo0/parse/complit_in_header.goo:13:6 expr CompositeLit value P
+tests/goo0/parse/complit_in_header.goo:13:8 use x -> field tests/goo0/parse/complit_in_header.goo:6:2
+tests/goo0/parse/complit_in_header.goo:13:11 use n -> var tests/goo0/parse/complit_in_header.goo:9:8
+tests/goo0/parse/complit_in_header.goo:13:11 expr Ident var int
+tests/goo0/parse/complit_in_header.goo:13:18 expr ParenExpr value P
+tests/goo0/parse/complit_in_header.goo:13:19 use P -> type tests/goo0/parse/complit_in_header.goo:5:6
+tests/goo0/parse/complit_in_header.goo:13:19 expr Ident type P
+tests/goo0/parse/complit_in_header.goo:13:19 expr CompositeLit value P
+tests/goo0/parse/complit_in_header.goo:13:21 use x -> field tests/goo0/parse/complit_in_header.goo:6:2
+tests/goo0/parse/complit_in_header.goo:13:24 expr BasicLit const int = 1
+tests/goo0/parse/complit_in_header.goo:14:10 use false -> const universe
+tests/goo0/parse/complit_in_header.goo:14:10 expr Ident const bool = false
+tests/goo0/parse/complit_in_header.goo:16:6 use n -> var tests/goo0/parse/complit_in_header.goo:9:8
+tests/goo0/parse/complit_in_header.goo:16:6 expr Ident var int
+tests/goo0/parse/complit_in_header.goo:16:6 expr BinaryExpr value untyped bool
+tests/goo0/parse/complit_in_header.goo:16:10 use len -> builtin universe
+tests/goo0/parse/complit_in_header.goo:16:10 expr Ident builtin func([]byte) int
+tests/goo0/parse/complit_in_header.goo:16:10 expr CallExpr value int
+tests/goo0/parse/complit_in_header.goo:16:14 expr ArrayType type []byte
+tests/goo0/parse/complit_in_header.goo:16:14 expr CompositeLit value []byte
+tests/goo0/parse/complit_in_header.goo:16:16 use byte -> type universe
+tests/goo0/parse/complit_in_header.goo:16:16 expr Ident type byte
+tests/goo0/parse/complit_in_header.goo:16:21 expr BasicLit const byte = 97
+tests/goo0/parse/complit_in_header.goo:17:3 use n -> var tests/goo0/parse/complit_in_header.goo:9:8
+tests/goo0/parse/complit_in_header.goo:17:3 expr Ident var int
+tests/goo0/parse/complit_in_header.goo:19:9 expr ParenExpr value P
+tests/goo0/parse/complit_in_header.goo:19:9 expr SelectorExpr value int
+tests/goo0/parse/complit_in_header.goo:19:10 use P -> type tests/goo0/parse/complit_in_header.goo:5:6
+tests/goo0/parse/complit_in_header.goo:19:10 expr Ident type P
+tests/goo0/parse/complit_in_header.goo:19:10 expr CompositeLit value P
+tests/goo0/parse/complit_in_header.goo:19:12 use x -> field tests/goo0/parse/complit_in_header.goo:6:2
+tests/goo0/parse/complit_in_header.goo:19:15 use n -> var tests/goo0/parse/complit_in_header.goo:9:8
+tests/goo0/parse/complit_in_header.goo:19:15 expr Ident var int
+tests/goo0/parse/complit_in_header.goo:19:19 use x -> field tests/goo0/parse/complit_in_header.goo:6:2
+tests/goo0/parse/complit_in_header.goo:20:7 expr BasicLit const int = 1
+tests/goo0/parse/complit_in_header.goo:21:10 use true -> const universe
+tests/goo0/parse/complit_in_header.goo:21:10 expr Ident const bool = true
+tests/goo0/parse/complit_in_header.goo:23:9 use n -> var tests/goo0/parse/complit_in_header.goo:9:8
+tests/goo0/parse/complit_in_header.goo:23:9 expr Ident var int
+tests/goo0/parse/complit_in_header.goo:23:9 expr BinaryExpr value bool
+tests/goo0/parse/complit_in_header.goo:23:13 expr BasicLit const int = 0

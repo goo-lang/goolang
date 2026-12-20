@@ -1143,6 +1143,25 @@ static int type_checker_record_capture(TypeChecker* checker, Variable* var,
     return 1;
 }
 
+// The scope walk of type_check_identifier: the innermost binding of `name`,
+// the scope that holds it, and how many function boundaries the walk left
+// before it found the binding (the capture test needs that count).
+static Variable* lookup_counting_boundaries(TypeChecker* checker, const char* name,
+                                            Scope** found_scope, int* boundaries_crossed) {
+    *found_scope = NULL;
+    *boundaries_crossed = 0;
+    for (Scope* s = checker->current_scope; s; s = s->parent) {
+        Variable* v = s->variables;
+        while (v && strcmp(v->name, name) != 0) v = v->next;
+        if (v) {
+            *found_scope = s;
+            return v;
+        }
+        if (s->is_function_boundary) (*boundaries_crossed)++;
+    }
+    return NULL;
+}
+
 Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_IDENTIFIER) return NULL;
 
@@ -1156,14 +1175,23 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
     // which must stay side-effect-free. Only THIS identifier arm may record
     // a capture. See "Capture" in docs/superpowers/specs/2026-07-03-
     // closures-design.md and the file-level note above type_check_func_lit.
-    Variable* var = NULL;
     Scope* found_scope = NULL;
     int boundaries_crossed = 0;
-    for (Scope* s = checker->current_scope; s; s = s->parent) {
-        Variable* v = s->variables;
-        while (v && strcmp(v->name, ident->name) != 0) v = v->next;
-        if (v) { var = v; found_scope = s; break; }
-        if (s->is_function_boundary) boundaries_crossed++;
+    Variable* var = lookup_counting_boundaries(checker, ident->name,
+                                               &found_scope, &boundaries_crossed);
+
+    // Go resolves a package-level name whatever its position in the source.
+    // A miss can be a const, var or function that the unit declares further
+    // down, or in a later file: check that declaration now, then look again.
+    if (!var) {
+        int resolved = type_checker_resolve_pending_decl(checker, ident->name, expr->pos);
+        if (resolved < 0) {
+            return NULL;
+        }
+        if (resolved > 0) {
+            var = lookup_counting_boundaries(checker, ident->name,
+                                             &found_scope, &boundaries_crossed);
+        }
     }
 
     if (!var) {

@@ -1,0 +1,7 @@
+// goo0-reject: type ARRAY_TYPE
+package main
+
+func main() {
+	var a [3]int
+	a[0] = 1
+}

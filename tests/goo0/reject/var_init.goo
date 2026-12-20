@@ -1,0 +1,7 @@
+// goo0-reject: var with an initializer
+package main
+
+func main() {
+	var n int = 1
+	n++
+}

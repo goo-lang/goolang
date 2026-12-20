@@ -1,0 +1,9 @@
+// goo0-type-reject: package-level variables are not in Goo-0
+// go/types: accepts
+package main
+
+var count int
+
+func f() int {
+	return count
+}

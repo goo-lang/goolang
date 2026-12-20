@@ -152,13 +152,8 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_arena_free", void_type, params, 1);
     }
 
-    // File I/O backing for os.WriteFile / os.ReadByte / os.FileSize.
+    // File I/O backing for os.ReadByte / os.FileSize.
     // Scalar signatures only (char*/int) so they cross the Goo<->C ABI cleanly.
-    // int goo_sys_write_file(const char* path, const char* data)
-    {
-        LLVMTypeRef params[] = { ptr_type, ptr_type };
-        add_runtime_function(codegen, "goo_sys_write_file", i32_type, params, 2);
-    }
     // int goo_sys_read_byte(const char* path, int offset)
     {
         LLVMTypeRef params[] = { ptr_type, i32_type };
@@ -374,6 +369,14 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
     {
         LLVMTypeRef params[] = { LLVMPointerType(slice_type, 0), ptr_type, ptr_type };
         add_runtime_function(codegen, "goo_strings_split", void_type, params, 3);
+    }
+
+    // goo_error_t* goo_os_write_file(const char* path, const goo_slice_t* data,
+    //                                 int64_t perm)   [handle returned as i8*]
+    {
+        LLVMTypeRef params[] = { ptr_type, LLVMPointerType(slice_type, 0),
+                                 LLVMInt64TypeInContext(codegen->context) };
+        add_runtime_function(codegen, "goo_os_write_file", ptr_type, params, 3);
     }
 
     // goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep)

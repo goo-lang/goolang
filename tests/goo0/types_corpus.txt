@@ -1,0 +1,13 @@
+# The packages the Goo-0 type checker is measured on (scripts/goo0_stage1_probe.sh
+# --stage types against committed goldens, scripts/goo0_goldens_fresh.sh against
+# go/types). An entry is one file, or a directory whose *.goo files, sorted,
+# are one package. stage1 must be listed. Each golden is
+# tests/goo0/types/<path with / as __>.types.
+stage1
+examples/goo0_conformance.goo
+tests/goo0/skeleton.goo
+tests/goo0/check/objects.goo
+tests/goo0/check/untyped.goo
+tests/goo0/parse/complit_in_header.goo
+tests/goo0/parse/composite.goo
+tests/goo0/parse/precedence.goo

@@ -1,0 +1,9 @@
+// goo0-reject: os.Getenv
+package main
+
+import "os"
+
+func main() {
+	s := os.Getenv("HOME")
+	s = s + s
+}

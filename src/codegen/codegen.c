@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <fcntl.h>
 #include <errno.h>
 
 // P4.3 (packages-B): the single source of truth for the `goo_pkg__<pkg>__
@@ -272,6 +273,8 @@ void codegen_free(CodeGenerator* codegen) {
     // module, expressions by the AST, types by the type system) — free only
     // the array itself.
     free(codegen->deferred_global_inits);
+    // Borrowed pointers into the AST: free only the array.
+    free(codegen->value_decls_done);
 
     free(codegen->current_file);
     free(codegen->target_triple);
@@ -519,6 +522,100 @@ int codegen_initialize_target(CodeGenerator* codegen) {
 #endif
 }
 
+static int is_value_decl(const ASTNode* decl) {
+    return decl->type == AST_CONST_DECL || decl->type == AST_VAR_DECL;
+}
+
+// Why a recorded decl list cannot be emitted twice or skipped: the list head
+// is recorded BEFORE its declarations are generated, and the only other writer
+// of those declarations, codegen_generate_program, asks this function first.
+// So whichever call arrives first emits them all, and the other finds the
+// record. A failure ends the whole compile, so an early record never hides a
+// retry that would have run.
+// Record `decls` as generated. Returns 1 if it was recorded already.
+static int value_decls_claim(CodeGenerator* codegen, ASTNode* decls) {
+    for (size_t i = 0; i < codegen->value_decls_done_count; i++) {
+        if (codegen->value_decls_done[i] == decls) {
+            return 1;
+        }
+    }
+    if (codegen->value_decls_done_count == codegen->value_decls_done_capacity) {
+        size_t cap = codegen->value_decls_done_capacity * (size_t)2 + (size_t)8;
+        codegen->value_decls_done =
+            xrealloc(codegen->value_decls_done, cap * sizeof(ASTNode*));
+        codegen->value_decls_done_capacity = cap;
+    }
+    GOO_ASSERT(codegen->value_decls_done_count < codegen->value_decls_done_capacity);
+    codegen->value_decls_done[codegen->value_decls_done_count++] = decls;
+    return 0;
+}
+
+int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decls) {
+    if (!codegen || !checker) {
+        return 0;
+    }
+    if (!decls) {
+        return 1;
+    }
+
+    if (value_decls_claim(codegen, decls)) {
+        return 1;
+    }
+
+    for (ASTNode* decl = decls; decl; decl = decl->next) {
+        if (!is_value_decl(decl)) {
+            continue;
+        }
+        if (!codegen_generate_declaration(codegen, checker, decl)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* checker,
+                                      ASTNode** programs, size_t program_count) {
+    if (!codegen || !checker || !programs) {
+        return 0;
+    }
+
+    // The checker's list must be these files' declarations and nothing else.
+    // A list from another unit would generate the wrong declarations and
+    // skip these, so refuse it and do not fall back to source order.
+    size_t expected = 0;
+    Position where = {0};
+    for (size_t i = 0; i < program_count; i++) {
+        ASTNode* decls = ((ProgramNode*)programs[i])->decls;
+        for (const ASTNode* decl = decls; decl; decl = decl->next) {
+            if (is_value_decl(decl)) {
+                expected++;
+            }
+        }
+        if (decls) {
+            where = decls->pos;
+            if (value_decls_claim(codegen, decls)) {
+                codegen_error(codegen, where,
+                              "Internal error: const and var declarations generated twice");
+                return 0;
+            }
+        }
+    }
+    if (expected != checker->value_decl_order_count) {
+        codegen_error(codegen, where,
+                      "Internal error: %zu const and var declaration(s), but the "
+                      "type checker ordered %zu",
+                      expected, checker->value_decl_order_count);
+        return 0;
+    }
+
+    for (size_t i = 0; i < checker->value_decl_order_count; i++) {
+        if (!codegen_generate_declaration(codegen, checker, checker->value_decl_order[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 // Main code generation entry point
 int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
     if (!codegen || !checker || !program) return 0;
@@ -612,33 +709,14 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         return 0;
     }
 
-    // Task 2 / var-init cluster: pre-create goo.global_init's prototype
-    // (no body yet) BEFORE any function body is generated. Without this, a
-    // package-level `var` that ends up deferred but appears textually AFTER
-    // `func main` would mean the call inserted into main's prologue (see
-    // codegen_generate_function_decl's is_entry_main branch) can't find the
-    // symbol yet — LLVMGetNamedFunction would return NULL at that point,
-    // since the actual body-filling pass (codegen_generate_global_init_
-    // function below) only runs after every declaration, including main
-    // itself, has been generated. The prototype-now/body-later split lets
-    // main call it regardless of declaration order.
-    //
-    // MAIN PACKAGE ONLY (Task 2b): codegen_generate_program also runs once
-    // per imported package into this same module. Packages can never defer
-    // (codegen_generate_var_decl rejects package-scope deferral cleanly),
-    // but the pre-pass OVER-approximates — it runs before any declaration
-    // is generated, so it cannot resolve const identifiers, and a goostd
-    // lookup table like utf8's `first` (elements are const identifiers)
-    // would be misread as "needs init". A package pass would then create —
-    // and its fill call below would body-fill — a goo.global_init that
-    // collides with main's own. Gate both the prototype and the fill on
-    // the main pass.
+    // goo.global_init belongs to the MAIN package only (Task 2b):
+    // codegen_generate_program also runs once per imported package into this
+    // same module, and a package can never defer (codegen_generate_var_decl
+    // rejects package-scope deferral cleanly). The prototype is created by
+    // the first deferral (codegen_defer_global_init), which happens while
+    // the const and var declarations are generated, before any function
+    // body, so main's prologue finds it whatever file or line holds the var.
     int is_main_pass = (checker->current_package == NULL);
-    if (is_main_pass && codegen_program_needs_global_init(prog->decls)) {
-        LLVMTypeRef void_ty = LLVMVoidTypeInContext(codegen->context);
-        LLVMTypeRef fn_ty = LLVMFunctionType(void_ty, NULL, 0, 0);
-        LLVMAddFunction(codegen->module, "goo.global_init", fn_ty);
-    }
 
     // Function-generics Task 9: stamp every recorded generic instantiation's
     // specialized function BEFORE the body-emitting declaration loop below.
@@ -657,22 +735,26 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // packages, goo.c) — by the time main's codegen_generate_program call
     // reaches here, every package has already been type-checked (and
     // codegen'd), so the full instantiation list is already present. Gating
-    // on is_main_pass, mirroring the goo.global_init prototype gate just
-    // above, runs the worklist exactly once instead of once per package (the
+    // on is_main_pass, as the goo.global_init fill below is, runs the worklist exactly once instead of once per package (the
     // LLVMGetNamedFunction dedup inside codegen_monomorphize would make a
     // repeat harmless, but there is no reason to redo the work).
     if (is_main_pass && !codegen_monomorphize(codegen, checker)) {
         return 0;
     }
 
-    // Generate declarations
-    if (prog->decls) {
-        ASTNode* decl = prog->decls;
-        while (decl) {
-            if (!codegen_generate_declaration(codegen, checker, decl)) {
-                return 0;
-            }
-            decl = decl->next;
+    // Generate declarations: every const and var first (a no-op when the
+    // caller already hoisted them across files), then the rest in source
+    // order. A function body may use a const or var declared below it, and
+    // the declaration registers its name when it is generated.
+    if (!codegen_generate_value_decls(codegen, checker, prog->decls)) {
+        return 0;
+    }
+    for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
+        if (is_value_decl(decl)) {
+            continue;
+        }
+        if (!codegen_generate_declaration(codegen, checker, decl)) {
+            return 0;
         }
     }
 
@@ -680,7 +762,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // generating the declarations above. Must run after the loop: every
     // global and every function this initializer might call (e.g. `var w =
     // double(x)`) needs to already exist in the module. Main pass only —
-    // see the prototype gate above.
+    // see is_main_pass above.
     if (is_main_pass && !codegen_generate_global_init_function(codegen, checker)) {
         return 0;
     }
@@ -2263,12 +2345,35 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
     // with undefined references.
     argv[argn++] = "-lm";
     argv[argn++] = "-lpthread";
+    // max_argv above is counted by hand; a slot it missed would write past
+    // the allocation here.
+    GOO_ASSERT(argn < max_argv);
     argv[argn] = NULL;
+
+    // A close-on-exec pipe tells an exec failure apart from a linker that
+    // ran and failed: a successful execvp closes it unwritten, a failed one
+    // writes errno. Without it a missing gcc reads as "Linking failed with
+    // command: ...", which never says what is missing. If the pipe cannot be
+    // made, the link still runs and only that distinction is lost.
+    // Every use below is guarded by have_exec_pipe, not by the descriptors'
+    // values: gcc's analyzer follows the flag, but cannot tell that a
+    // successful pipe() leaves both descriptors non-negative.
+    int exec_fds[2] = {-1, -1};
+    bool have_exec_pipe = (pipe(exec_fds) == 0);
+    GOO_ASSERT(!have_exec_pipe || ((exec_fds[0] >= 0) && (exec_fds[1] >= 0)));
+    if (have_exec_pipe) {
+        (void)fcntl(exec_fds[1], F_SETFD, FD_CLOEXEC);
+    }
 
     pid_t link_pid = fork();
     if (link_pid < 0) {
+        int fork_errno = errno;
+        if (have_exec_pipe) {
+            (void)close(exec_fds[0]);
+            (void)close(exec_fds[1]);
+        }
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
-                     "Failed to fork for linking: %s", strerror(errno));
+                     "Failed to fork for linking: %s", strerror(fork_errno));
         for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);
         free(lib_flags);
         free(argv);
@@ -2286,8 +2391,39 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         // distros like Ubuntu default gcc to -pie, which rejects them with
         // "relocation ... can not be used when making a PIE object". execvp
         // only returns on failure (e.g. linker not on PATH).
+        if (have_exec_pipe) {
+            (void)close(exec_fds[0]);
+        }
         execvp(argv[0], argv);
+        if (have_exec_pipe) {
+            // Report errno, then close the pipe before leaving. A report that
+            // did not go through exits 126, so the parent falls back to the
+            // generic message rather than a guessed cause.
+            int exec_errno = errno;
+            ssize_t sent = write(exec_fds[1], &exec_errno, sizeof exec_errno);
+            (void)close(exec_fds[1]);
+            _exit((sent == (ssize_t)sizeof exec_errno) ? 127 : 126);
+        }
         _exit(127);
+    }
+
+    // Both other branches left: a failed fork returned, and the child execs
+    // or _exits. Waiting on anything but a real child pid would be a bug.
+    GOO_ASSERT(link_pid > 0);
+
+    // The parent's read end sees either EOF (the linker started) or the
+    // child's errno (it never did).
+    int exec_errno = 0;
+    if (have_exec_pipe) {
+        (void)close(exec_fds[1]);
+        ssize_t got = read(exec_fds[0], &exec_errno, sizeof exec_errno);
+        while ((got < 0) && interrupted_by_signal()) {
+            got = read(exec_fds[0], &exec_errno, sizeof exec_errno);
+        }
+        if (got != (ssize_t)sizeof exec_errno) {
+            exec_errno = 0;
+        }
+        (void)close(exec_fds[0]);
     }
 
     int link_status = 0;
@@ -2304,11 +2440,31 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         link_failed = !(WIFEXITED(link_status) && WEXITSTATUS(link_status) == 0);
     }
 
-    if (link_failed) {
+    // One ENOENT test for both branches below: cppcheck reports each use of
+    // the macro as a misra-config gap.
+    bool exec_not_found = (exec_errno == ENOENT);
+    if (link_failed && exec_not_found && (strchr(argv[0], '/') != NULL)
+        && (access(argv[0], F_OK) == 0)) {
+        // execvp also says ENOENT when the file exists but its #! interpreter
+        // does not; for a path we can tell the two apart. A bare name found
+        // on PATH with a missing interpreter still reads as not found.
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "cannot run linker '%s': its #! interpreter was not found", argv[0]);
+    } else if (link_failed && exec_not_found) {
+        // ADR 0006: the C toolchain is a named prerequisite, so name it.
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "linker '%s' not found%s; install a C toolchain, or name one with --linker",
+                     argv[0], (strchr(argv[0], '/') == NULL) ? " on PATH" : "");
+    } else if (link_failed && (exec_errno != 0)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
+                     "cannot run linker '%s': %s", argv[0], strerror(exec_errno));
+    } else if (link_failed) {
         char* joined = codegen_join_argv(argv);
         codegen_error(codegen, (Position){0, 0, 0, "codegen"},
                      "Linking failed with command: %s", joined ? joined : "(link command)");
         free(joined);
+    } else {
+        // linked
     }
 
     for (size_t i = 0; i < codegen->link_lib_count; i++) free(lib_flags[i]);

@@ -1,0 +1,8 @@
+// goo0-parse-reject: import names are not in Goo-0
+package main
+
+import o "os"
+
+func main() {
+	o.Exit(0)
+}

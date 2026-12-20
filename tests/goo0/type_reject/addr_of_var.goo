@@ -1,0 +1,12 @@
+// goo0-type-reject: &x is not in Goo-0; only &S{...}
+// go/types: accepts
+package main
+
+type T struct {
+	n int
+}
+
+func f() *T {
+	t := T{n: 1}
+	return &t
+}

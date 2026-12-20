@@ -1688,8 +1688,9 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // initializers before any user code runs — must run ahead of the escape
     // pre-pass below (which emits no IR, so ordering against it doesn't
     // matter) and everything else user-authored. The symbol only exists if
-    // codegen_generate_program's pre-pass (codegen_program_needs_global_init)
-    // found a deferrable global initializer anywhere in the program — main's
+    // a package-level var initializer was deferred (codegen_defer_global_init
+    // creates the prototype at the first one, and every const and var
+    // declaration is generated before this body) — main's
     // own prologue never creates it, only looks it up, so a program with no
     // such initializer emits no call and no goo.global_init at all. (goo_init
     // in runtime_integration.c is a separate, still-unrelated symbol: it is
@@ -2001,22 +2002,15 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
 // package-scope clean rejection (imported packages, where nothing needs it
 // today).
 //
-// `codegen == NULL` selects PRE-PASS mode (codegen_program_needs_global_init
-// runs before ANY declaration is generated, so the value table holds no
-// consts yet): identifiers count as NOT constant. That makes the pre-pass a
-// strict over-approximation of the decl-time answer — it may predict
-// deferral for a composite the decl-time check keeps immediate (worst case:
-// an empty goo.global_init is synthesized and called), but it can never
-// predict "no deferral" when decl time defers, which is the direction that
-// would lose initializers (main couldn't call a prototype that was never
-// created).
+// An identifier is constant only when its const is ALREADY generated, so the
+// const and var declarations must be generated in dependency order
+// (codegen_generate_unit_value_decls).
 static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e) {
     if (!e) return 0;
     switch (e->type) {
         case AST_LITERAL:
             return 1;
         case AST_IDENTIFIER: {
-            if (!codegen) return 0;  // pre-pass: consts not registered yet
             ValueInfo* vi = codegen_lookup_value(codegen, ((IdentifierNode*)e)->name);
             if (!vi || vi->is_lvalue || !vi->llvm_value) return 0;
             if (!LLVMIsAGlobalVariable(vi->llvm_value) ||
@@ -2078,8 +2072,6 @@ static int global_init_elem_is_const(CodeGenerator* codegen, ASTNode* e) {
 // codegen_create_nullable_with_value, which width- and kind-coerces first.
 // `?T = nil` stays immediate: the nil intercept in codegen_generate_var_decl
 // builds the {has_value=0, zero} constant without the builder.
-//
-// `codegen == NULL` selects pre-pass mode — see global_init_elem_is_const.
 static int global_init_should_defer(CodeGenerator* codegen, ASTNode* expr, Type* var_type) {
     if (!expr) return 0;
 
@@ -2108,8 +2100,23 @@ static int global_init_should_defer(CodeGenerator* codegen, ASTNode* expr, Type*
 // codegen_generate_global_init_function. Growable array; mirrors
 // codegen_add_value's realloc pattern in codegen.c. Returns 0 on allocation
 // failure.
+//
+// The FIRST deferral creates the prototype of goo.global_init (issue #506).
+// main's prologue calls the function only if LLVMGetNamedFunction finds it,
+// so the prototype must exist before main's body is generated. It does:
+// every const and var declaration of every file is generated before any
+// function body, and this is the only place a deferral is recorded. An
+// earlier design predicted the need from one file's AST before generation.
+// The prediction read only the file in hand, so a var in a LATER file than
+// main got no prototype, and it had to over-approximate. Creating the
+// prototype here needs no prediction.
 static int codegen_defer_global_init(CodeGenerator* codegen, LLVMValueRef global,
                                      ASTNode* expr, Type* declared_type, Position pos) {
+    if (!LLVMGetNamedFunction(codegen->module, "goo.global_init")) {
+        LLVMTypeRef fn_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context),
+                                             NULL, 0, 0);
+        LLVMAddFunction(codegen->module, "goo.global_init", fn_ty);
+    }
     if (codegen->deferred_global_init_count >= codegen->deferred_global_init_capacity) {
         size_t new_cap = codegen->deferred_global_init_capacity == 0
                         ? 8 : codegen->deferred_global_init_capacity * 2;
@@ -2236,24 +2243,55 @@ static int codegen_apply_local_init_pipeline(CodeGenerator* codegen, TypeChecker
 }
 #endif
 
-int codegen_program_needs_global_init(ASTNode* decls) {
-#if !LLVM_AVAILABLE
-    (void)decls;
-    return 0;
-#else
-    for (ASTNode* d = decls; d; d = d->next) {
-        if (d->type != AST_VAR_DECL) continue;
-        VarDeclNode* vd = (VarDeclNode*)d;
-        if (!vd->values) continue;
-        // codegen == NULL: pre-pass mode — no declaration has been generated
-        // yet, so const identifiers can't be resolved; the classifier
-        // over-approximates (may predict deferral the decl-time check avoids;
-        // never the reverse). See global_init_elem_is_const.
-        if (global_init_should_defer(NULL, vd->values, d->node_type)) return 1;
+#if LLVM_AVAILABLE
+// Is `value` a call whose !T error arm is a fresh message that nothing else
+// holds? The destructure below boxes that arm with goo_error_from_string,
+// which COPIES it, so a fresh arm is garbage once boxed and an unfreed one
+// leaks on every failed call.
+//
+// Only os.ReadFile qualifies today. Each of goo_os_read_file's error paths
+// builds its message with goo_os_io_error, a goo_alloc block (src/runtime/
+// io.c). The other !T shims do not: ReadLine's EOF message is a static C
+// string with no ARC header. A user !T function may return a string it
+// shares, so a Goo callee never qualifies.
+//
+// The checks mirror the call's own lowering: the identifier must be the
+// IMPORT of "os" (a local named os does not count), and a source package's
+// goo_pkg__<pkg>__ReadFile, which codegen_generate_pkg_selector_call prefers
+// over the shim, must not exist.
+static bool error_arm_is_fresh_message(CodeGenerator* codegen, TypeChecker* checker,
+                                       const ASTNode* value) {
+    if (!value || value->type != AST_CALL_EXPR) {
+        return false;
     }
-    return 0;
-#endif
+    const CallExprNode* call = (const CallExprNode*)value;
+    if (!call->function || call->function->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
+    const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
+    if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector ||
+        strcmp(sel->selector, "ReadFile") != 0) {
+        return false;
+    }
+
+    const char* ident = ((const IdentifierNode*)sel->expr)->name;
+    // The parser never builds a nameless identifier; the lookup and the
+    // symbol name below both read it.
+    GOO_ASSERT(ident != NULL);
+    const Variable* marker = type_checker_lookup_variable(checker, ident);
+    if (!marker || !marker->package || !marker->package->import_path ||
+        strcmp(marker->package->import_path, "os") != 0) {
+        return false;
+    }
+
+    char sym[256];
+    int n = snprintf(sym, sizeof sym, "goo_pkg__%s__ReadFile", ident);
+    if ((n < 0) || ((size_t)n >= sizeof sym)) {
+        return false;
+    }
+    return LLVMGetNamedFunction(codegen->module, sym) == NULL;
 }
+#endif
 
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
 #if !LLVM_AVAILABLE
@@ -2453,6 +2491,21 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
             if (!from_str) { codegen_error(codegen, decl->pos, "goo_error_from_string not found in module"); value_info_free(rhs); return 0; }
             LLVMValueRef fargs[] = { arm };
             boxed = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(from_str), from_str, fargs, 1, "err.boxed");
+            // The error now holds a copy of the message. A NULL release plan is
+            // the GOO_ARC_RELEASE=0 kill switch, which emits no release at all.
+            if (codegen->release_plan && error_arm_is_fresh_message(codegen, checker, var_decl->values)) {
+                LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
+                LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
+                if (!rel_fn) {
+                    rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
+                }
+                GOO_ASSERT(rel_fn != NULL);  // the call below needs the callee
+                // Field 0 is the data pointer only of the {data, length} string
+                // shape that default_arm promised; anything else is a bug here.
+                GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
+                LLVMValueRef msg_data = LLVMBuildExtractValue(codegen->builder, arm, 0, "err.msg.data");
+                LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &msg_data, 1, "");
+            }
         } else {
             // Explicit non-string error arm: not goo_string, can't box a message in v1.
             // Keep a non-null marker so `err != nil` holds; .Error() yields "" (no message).
@@ -2875,13 +2928,11 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
             // function's header comment for the SIGSEGV root cause. Queue
             // it and let codegen_generate_global_init_function evaluate it
             // later, with a real positioned builder, in a synthesized
-            // goo.global_init() called before user main. Declaration order
-            // becomes the evaluation order. Deviation from Go: a forward
-            // reference (`var p = q` before `var q = 7`) never reaches this
-            // path — the type checker's def-before-use rule rejects it
-            // ("Undefined variable") — where Go would reorder and compute
-            // 7. Rejection-where-Go-reorders, not wrong values (documented
-            // in examples/global_init_probe.goo).
+            // goo.global_init() called before user main. The order in
+            // which the type checker finished the declarations becomes the
+            // evaluation order, so `var p = q` before `var q = f()` runs q
+            // first, as Go does. Deviation from Go: a dependency through a
+            // function BODY is not seen (examples/decl_order_probe.goo).
             if (!codegen->current_function &&
                 global_init_should_defer(codegen, var_decl->values, var_type)) {
                 if (checker->current_package) {
@@ -3028,12 +3079,10 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
 // pipeline an ordinary function-body var-decl uses
 // (codegen_apply_local_init_pipeline), just against a fresh entry generated
 // here instead of one inlined in codegen_generate_var_decl. Entries run in
-// DECLARATION order — not Go's dependency-resolved order. In practice the
-// difference surfaces as REJECTION, not wrong values: a forward reference
-// (`var p = q` before `var q = 7`) is stopped much earlier by the type
-// checker's def-before-use rule ("Undefined variable"), where Go would
-// reorder and compute 7 (documented in examples/global_init_probe.goo's
-// header).
+// the order they were deferred, which is the order in which the type checker
+// finished the declarations: a var comes after each var its initializer
+// names. A dependency through a function body is not seen, where Go would
+// order by it (examples/decl_order_probe.goo's header).
 int codegen_generate_global_init_function(CodeGenerator* codegen, TypeChecker* checker) {
 #if !LLVM_AVAILABLE
     (void)checker;
@@ -3043,17 +3092,14 @@ int codegen_generate_global_init_function(CodeGenerator* codegen, TypeChecker* c
 
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
     if (!fn) {
-        // The pre-pass (codegen_program_needs_global_init) found nothing
-        // deferrable, so the prototype was never pre-created. Nothing to
-        // fill in — and nothing can have been deferred: the pre-pass
-        // over-approximates the decl-time classifier (identifiers count as
-        // non-constant there), so decl-time deferral implies a pre-pass
-        // "needs init" answer. Assert that direction anyway (Task 2b m6):
-        // silently returning with pending entries would DROP initializers.
+        // Nothing was deferred, so no prototype exists and there is nothing
+        // to fill in: codegen_defer_global_init creates the prototype with
+        // the first entry. Assert that anyway (Task 2b m6): silently
+        // returning with pending entries would DROP initializers.
         if (codegen->deferred_global_init_count > 0) {
             codegen_error(codegen, codegen->deferred_global_inits[0].pos,
                 "Internal error: %zu deferred global initializer(s) with no "
-                "goo.global_init prototype (pre-pass under-approximated)",
+                "goo.global_init prototype",
                 codegen->deferred_global_init_count);
             return 0;
         }

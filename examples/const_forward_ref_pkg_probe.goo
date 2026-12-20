@@ -1,0 +1,17 @@
+// const_forward_ref_pkg_probe: a function in the file that sorts FIRST of a
+// local package uses a const and a var that the file that sorts SECOND
+// declares. See const_forward_ref_probe for the defect. Within one file a
+// reorder is enough, but across files each file was emitted completely before
+// the next, so a.go's bodies ran before b.go's names existed.
+//
+// Expected output derived by reasoning from Go semantics.
+package main
+
+import "fmt"
+import "./constfwd"
+
+func main() {
+	fmt.Println(constfwd.Scaled(14))
+	fmt.Println(constfwd.Label())
+	fmt.Println(constfwd.Counter())
+}

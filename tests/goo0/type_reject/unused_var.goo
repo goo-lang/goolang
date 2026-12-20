@@ -1,0 +1,9 @@
+// goo0-type-reject: declared and not used: x
+// go/types: refuses
+package main
+
+func f() int {
+	x := 1
+	x = 2
+	return 0
+}

@@ -1,0 +1,2 @@
+bounds check failed at tests/goo0/run/index_out_of_range.goo:8: index 5 >= length 5
+panic: bounds check failed

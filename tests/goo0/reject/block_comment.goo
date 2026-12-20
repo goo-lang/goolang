@@ -1,0 +1,6 @@
+// goo0-reject: block comment
+package main
+
+/* not in Goo-0 */
+func main() {
+}
