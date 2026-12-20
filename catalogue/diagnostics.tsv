@@ -289,6 +289,7 @@ cd7cba4b	type_checker.c	function '%s' has comptime parameters and cannot be %s
 23d274ef	type_checker.c	if-let requires a nullable expression
 f7427084	type_checker.c	impossible type assertion: %s does not implement %s (%s method %s)
 da86b8e8	type_checker.c	init functions are not supported in v1 (the body would silently never run); initialize package-level vars in their declarations or call a setup function from main
+85d7036a	type_checker.c	initialization cycle: '%s' depends on itself
 10a0cdd6	type_checker.c	internal: struct field with no name survived parsing
 8a77721a	type_checker.c	invalid case value: %s does not match switch expression type %s
 ef869b45	type_checker.c	invalid map key type %s (not comparable)
@@ -301,6 +302,7 @@ d4a8f109	type_checker.c	method '%s' has comptime parameters and cannot satisfy a
 6226c241	type_checker.c	multiple defaults in type switch
 30f6d318	type_checker.c	not enough return values: bare return is only allowed when the function has named results
 63a7f040	type_checker.c	out of memory checking an assignment
+ac9ce408	type_checker.c	out of memory recording declaration order
 40dca5b4	type_checker.c	range over channel permits at most one iteration variable
 31452932	type_checker.c	range over channel: missing element type
 4e6b2746	type_checker.c	range over integer permits only one iteration variable

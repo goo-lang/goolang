@@ -1,0 +1,1 @@
+initialization cycle: 'A' depends on itself

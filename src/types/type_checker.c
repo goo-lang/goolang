@@ -83,6 +83,7 @@ void type_checker_free(TypeChecker* checker) {
 
     scope_free(checker->current_scope);
     free(checker->decl_struct_types);  // the array only: the Types are borrowed
+    free(checker->value_decl_order);   // the array only: the nodes are borrowed
 
     // Free builtin types
     if (checker->builtin_types) {
@@ -731,6 +732,207 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func);
 // declare_function_signature enables forward function references.
 static int declare_type_shells(TypeChecker* checker, ASTNode* decls);
 
+// ---------------------------------------------------------------------------
+// Dependency order of package-level declarations (issues #504, #505)
+//
+// Go lets a package-level const, var or function be used above its
+// declaration, and in a file that sorts before its own. The signature pass
+// walks the declarations in source order, so by itself it sees such a use
+// before the name exists.
+//
+// The fix is the one go/types uses: a use that finds no binding asks whether
+// the unit declares the name further on, and if so that declaration is
+// checked at once, in the package scope, before the use continues. Source
+// order stays the default, so a program with no forward use is checked in
+// exactly the order it always was. A declaration that is asked for while its
+// own check is running depends on itself, which is Go's "initialization
+// cycle".
+//
+// The order in which the const and var checks FINISH is a dependency order,
+// and it is recorded in checker->value_decl_order for code generation.
+//
+// What this does not see: a dependency through a function BODY (`var a =
+// f()` where f reads a later `var b = g()`). Bodies are checked after every
+// signature, so the names in them never reach this table.
+// ---------------------------------------------------------------------------
+
+typedef enum {
+    DECL_PENDING = 0,   // not checked yet
+    DECL_ACTIVE,        // its check is running: a use of it now is a cycle
+    DECL_DONE,
+    DECL_FAILED,        // checked, and its diagnostic was printed
+} DeclState;
+
+typedef struct {
+    ASTNode* decl;
+    size_t file;        // index of the file that holds it
+    DeclState state;
+} UnitDecl;
+
+struct DeclUnit {
+    UnitDecl* decls;        // every top-level declaration, files in order
+    size_t count;
+    Scope* scope;           // the package-level scope of the unit
+    Scope** file_scopes;    // per-file import scopes of a package; NULL for main
+};
+
+// Does `decl` bind `name` at package level in a way a bare identifier can
+// reach? A method is reached through its receiver, never by its bare name.
+static int decl_binds_name(const ASTNode* decl, const char* name) {
+    char* const* names = NULL;
+    size_t name_count = 0;
+    if (decl->type == AST_FUNC_DECL) {
+        const FuncDeclNode* func = (const FuncDeclNode*)decl;
+        return !func->receiver && func->name && strcmp(func->name, name) == 0;
+    }
+    if (decl->type == AST_CONST_DECL) {
+        names = ((const ConstDeclNode*)decl)->names;
+        name_count = ((const ConstDeclNode*)decl)->name_count;
+    } else if (decl->type == AST_VAR_DECL) {
+        names = ((const VarDeclNode*)decl)->names;
+        name_count = ((const VarDeclNode*)decl)->name_count;
+    }
+    for (size_t i = 0; i < name_count; i++) {
+        if (names[i] && strcmp(names[i], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int record_value_decl(TypeChecker* checker, ASTNode* decl) {
+    if (checker->value_decl_order_count == checker->value_decl_order_cap) {
+        size_t cap = checker->value_decl_order_cap * (size_t)2 + (size_t)16;
+        ASTNode** grown = realloc(checker->value_decl_order, cap * sizeof(ASTNode*));
+        if (!grown) {
+            type_error(checker, decl->pos, "out of memory recording declaration order");
+            return 0;
+        }
+        checker->value_decl_order = grown;
+        checker->value_decl_order_cap = cap;
+    }
+    checker->value_decl_order[checker->value_decl_order_count++] = decl;
+    return 1;
+}
+
+// Check one declaration of the unit, once. Safe to call from inside the
+// check of another declaration: it runs in the package scope, under the
+// imports of the declaration's own file, with a clean function context, and
+// puts all of that back.
+static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t index) {
+    UnitDecl* entry = &unit->decls[index];
+    if (entry->state != DECL_PENDING) {
+        return entry->state == DECL_DONE;
+    }
+    entry->state = DECL_ACTIVE;
+
+    Scope* saved_scope = checker->current_scope;
+    Scope* saved_file_scope = unit->scope->parent;
+    Type* saved_return_type = checker->current_return_type;
+    FallthroughContext saved_fallthrough = checker->fallthrough_ctx;
+    int saved_call_position = checker->selector_call_position;
+    TcFunctionContext saved_fctx;
+    tc_fctx_save(&saved_fctx, &checker->tc_fctx);
+    // A use inside a function literal reaches here with that literal on the
+    // stack. The declaration is not inside the literal.
+    if (saved_scope != unit->scope) {
+        memset(&checker->tc_fctx, 0, sizeof(checker->tc_fctx));
+        checker->current_return_type = NULL;
+        checker->fallthrough_ctx = FALLTHROUGH_CTX_NONE;
+        checker->selector_call_position = 0;
+    }
+    checker->current_scope = unit->scope;
+    if (unit->file_scopes) {
+        unit->scope->parent = unit->file_scopes[entry->file];
+    }
+
+    int ok = (entry->decl->type == AST_FUNC_DECL)
+        ? declare_function_signature(checker, (FuncDeclNode*)entry->decl)
+        : type_check_declaration(checker, entry->decl);
+
+    unit->scope->parent = saved_file_scope;
+    checker->current_scope = saved_scope;
+    checker->current_return_type = saved_return_type;
+    checker->fallthrough_ctx = saved_fallthrough;
+    checker->selector_call_position = saved_call_position;
+    tc_fctx_restore(&checker->tc_fctx, &saved_fctx);
+
+    if (ok && (entry->decl->type == AST_CONST_DECL || entry->decl->type == AST_VAR_DECL)) {
+        ok = record_value_decl(checker, entry->decl);
+    }
+    entry->state = ok ? DECL_DONE : DECL_FAILED;
+    return ok;
+}
+
+int type_checker_resolve_pending_decl(TypeChecker* checker, const char* name,
+                                      Position use_pos) {
+    if (!checker || !name) {
+        return 0;
+    }
+    struct DeclUnit* unit = checker->decl_unit;
+    if (!unit) {
+        return 0;   // not in a signature pass: every declaration is checked
+    }
+    for (size_t i = 0; i < unit->count; i++) {
+        const UnitDecl* entry = &unit->decls[i];
+        if (entry->state == DECL_DONE || entry->state == DECL_FAILED) {
+            continue;
+        }
+        if (!decl_binds_name(entry->decl, name)) {
+            continue;
+        }
+        if (entry->state == DECL_ACTIVE) {
+            type_error(checker, use_pos,
+                       "initialization cycle: '%s' depends on itself", name);
+            return -1;
+        }
+        return unit_check_decl(checker, unit, i) ? 1 : -1;
+    }
+    return 0;
+}
+
+// The signature pass of one unit: every type, const and var declaration in
+// full and every function signature, over ALL files, in source order except
+// where a use pulls a later declaration forward. `file_scopes` is the
+// per-file import scope array of a package, or NULL for main.
+static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
+                                 size_t program_count, Scope** file_scopes) {
+    struct DeclUnit unit = {0};
+    unit.scope = checker->current_scope;
+    unit.file_scopes = file_scopes;
+    for (size_t i = 0; i < program_count; i++) {
+        for (const ASTNode* d = ((ProgramNode*)programs[i])->decls; d; d = d->next) {
+            unit.count++;
+        }
+    }
+    checker->value_decl_order_count = 0;
+    if (unit.count == (size_t)0) {
+        return 1;
+    }
+    unit.decls = calloc(unit.count, sizeof(UnitDecl));
+    if (!unit.decls) {
+        return 0;
+    }
+    size_t n = 0;
+    for (size_t i = 0; i < program_count; i++) {
+        for (ASTNode* d = ((ProgramNode*)programs[i])->decls; d; d = d->next) {
+            unit.decls[n].decl = d;
+            unit.decls[n].file = i;
+            n++;
+        }
+    }
+
+    struct DeclUnit* saved_unit = checker->decl_unit;
+    checker->decl_unit = &unit;
+    int ok = 1;
+    for (size_t i = 0; ok && i < unit.count; i++) {
+        ok = unit_check_decl(checker, &unit, i);
+    }
+    checker->decl_unit = saved_unit;
+    free(unit.decls);
+    return ok;
+}
+
 // Single-AST wrapper, kept so the three non-driver callers (src/main.c,
 // src/main_simple.c, attic/src/ide/lsp_enhanced.c) are untouched. The entry package
 // can now be several files, so the compiler driver calls the N-file form below.
@@ -808,16 +1010,7 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     //   signature still resolves the types declared before it, exactly as Go
     //   requires.
     //   Pass 2: check function BODIES, with every sibling signature now visible.
-    for (size_t i = 0; i < program_count; i++) {
-        ProgramNode* prog = (ProgramNode*)programs[i];
-        for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
-            if (decl->type == AST_FUNC_DECL) {
-                if (!declare_function_signature(checker, (FuncDeclNode*)decl)) return 0;
-            } else if (!type_check_declaration(checker, decl)) {
-                return 0;
-            }
-        }
-    }
+    if (!check_unit_signatures(checker, programs, program_count, NULL)) return 0;
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
@@ -1498,20 +1691,9 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // bits.LeadingZeros calls Len, defined far below it). With N files the same
     // argument applies across file boundaries, which is why each of these two
     // loops completes over every file before the next one starts.
-    for (size_t i = 0; i < program_count; i++) {
-        ProgramNode* prog = (ProgramNode*)programs[i];
-        pkg_scope->parent = file_scopes[i];
-        for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
-            if (decl->type == AST_FUNC_DECL) {
-                if (!declare_function_signature(checker, (FuncDeclNode*)decl)) {
-                    PKG_FILE_SCOPE_CLEANUP();
-                    return 0;  // scope/current_package left set; caller aborts
-                }
-            } else if (!type_check_declaration(checker, decl)) {
-                PKG_FILE_SCOPE_CLEANUP();
-                return 0;  // scope/current_package left set; caller aborts
-            }
-        }
+    if (!check_unit_signatures(checker, programs, program_count, file_scopes)) {
+        PKG_FILE_SCOPE_CLEANUP();
+        return 0;  // scope/current_package left set; caller aborts
     }
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];

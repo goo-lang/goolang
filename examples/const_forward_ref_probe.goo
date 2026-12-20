@@ -13,8 +13,9 @@
 // declares every prototype first. The fix emits every const and var
 // declaration before any function body.
 //
-// Not covered: `const A = B + 1` declared before `const B = 2`. That is a
-// dependency order inside the type checker, a separate defect.
+// Not covered here: `const A = B + 1` declared before `const B = 2`. That
+// was a dependency order inside the type checker, a separate defect
+// (issue #504), and examples/decl_order_probe.goo gates it.
 //
 // Expected output derived by reasoning from Go semantics, and confirmed with
 // `go run` on a copy of this program.
@@ -22,8 +23,8 @@ package main
 
 import "fmt"
 
-// double is declared before D: a var initializer that names a LATER function
-// is rejected by the type checker, a separate defect.
+// double is declared before D. A var initializer that names a LATER function
+// was a separate defect (issue #505): see examples/decl_order_probe.goo.
 func double(x int) int { return x * 2 }
 
 func useInt() int { return N * 2 }
