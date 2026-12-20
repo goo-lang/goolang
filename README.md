@@ -6,11 +6,11 @@
 
 [![License: Apache-2.0 WITH LLVM-exception](https://img.shields.io/badge/License-Apache--2.0%20WITH%20LLVM--exception-blue.svg)](LICENSE)
 [![Implementation: C23](https://img.shields.io/badge/Implementation-C23-00599C.svg)](https://en.cppreference.com/w/c/23)
-[![Backend: LLVM 22+](https://img.shields.io/badge/Backend-LLVM%2022%2B-orange.svg)](https://llvm.org/)
+[![Backend: LLVM 23.1.5](https://img.shields.io/badge/Backend-LLVM%2023.1.5-orange.svg)](https://llvm.org/)
 [![Quantum: QIR 1.0 & OpenQASM 3](https://img.shields.io/badge/Quantum-QIR%201.0%20%7C%20OpenQASM%203-6929C4.svg)](#quantum-computing--hardware-verification)
-[![Verification: 187 Probes | 497 Goldens](https://img.shields.io/badge/Verified-187%20Probes%20%C2%B7%20497%20Goldens%20%C2%B7%20165%20Rejects-2ea44f.svg)](#verification-architecture)
+[![Verification: 187 Probes | 598 Goldens](https://img.shields.io/badge/Verified-187%20Probes%20%C2%B7%20598%20Goldens%20%C2%B7%20229%20Rejects-2ea44f.svg)](#verification-architecture)
 
-[Overview](#overview) · [Features](#what-goo-adds-to-go) · [Quick Start](#quick-start) · [Language Tour](#language-tour) · [Quantum Computing](#quantum-computing--hardware-verification) · [Stdlib Coverage](#standard-library-coverage) · [Verification](#verification-architecture)
+[Overview](#overview) · [Features](#what-goo-adds-to-go) · [Quick Start](#quick-start) · [Known Limits](#known-limits) · [Language Tour](#language-tour) · [Quantum Computing](#quantum-computing--hardware-verification) · [Stdlib Coverage](#standard-library-coverage) · [Verification](#verification-architecture)
 
 </div>
 
@@ -32,7 +32,7 @@ Instead of stitching together Python for circuits, C++ for host decoders, Verilo
 
 | Target Hardware | Goo Backend | Compile-Time Contract Enforced |
 | :--- | :--- | :--- |
-| **CPU** *(Host / ms-cycle QEC)* | LLVM 22+ native (`-O2`) | No-GC ARC + escape-analysis elision + lexical `arena {}` regions |
+| **CPU** *(Host / ms-cycle QEC)* | LLVM 23.1.5 native (`-O2`) | No-GC ARC + escape-analysis elision + lexical `arena {}` regions |
 | **QPU** *(Trapped-Ion / Superconducting)* | `--emit-qir` / `--emit-qasm3` | Linear `qir.Qubit` (no cloning, no aliasing, safe uncomputation) |
 | **FPGA** *(Sub-µs QEC / Control — roadmap)* | `--emit-mlir` → CIRCT → `.sv` | Zero-alloc, fixed arrays, statically bounded loops |
 | **Laptop** *(Pre-Flight Verification)* | Embedded `qir_sim.c` & `AerSimulator` | Deterministic native & noisy-ISA execution before touching hardware |
@@ -62,17 +62,27 @@ Every capability below is enforced by automated probes in `make verify-core`:
 
 ### Prerequisites
 
-- **C23 compiler** (`gcc >= 14` or `clang >= 18`)
-- **LLVM** (`22` or `23`, with `llvm-config`)
-- **Bison** (`>= 3.8`) and **GNU Make**
+Goo builds on **Linux x86-64**. The pinned LLVM toolchain and sysroot name only `linux-x86_64` (`MODULE.bazel`), and CI runs on Ubuntu 24.04 only. The build is not tested on macOS or on another CPU.
+
+- **`git`** and **GNU Make** (4.3 or later: the `Makefile` uses grouped targets).
+- **Bazel through [`bazelisk`](https://github.com/bazelbuild/bazelisk)**, installed as `bazel` on `PATH`. `make lexer` is a wrapper over Bazel and stops with `bazel not found; install bazelisk` without it. `.bazelversion` pins Bazel 9.2.0.
+- **Bison** (the Bazel build runs `bison` on `src/parser/parser.y`; the grammar comments name 3.8).
+- **A host C toolchain (`gcc` on Linux) on `PATH`.** The compiler itself needs none to build, but `bin/goo` forks `gcc` to link every program that it compiles. `--linker <prog>` names another one.
+- **No host LLVM.** Bazel downloads a pinned LLVM 23.1.5 and a pinned Ubuntu 24.04 sysroot, and the compiler links that LLVM. A host `llvm-config` is not read.
+- **Network access, disk and time for the first build.** The first build downloads a pinned LLVM archive of about 2 GB, which extracts to about 12 GB in Bazel's cache under `~/.cache/bazel`, plus the 14 MiB sysroot. A later build in the same cache does not download again.
+- **glibc 2.38 or later at run time.** `bin/goo` and the programs that it links need it.
+
+`python3` is only a tool for the verification gates (`make verify-core`), which also need valgrind, clang, go, cmake, cppcheck and clang-tidy. A plain `make lexer` does not need them.
 
 ### Build the Compiler
 
 ```bash
 git clone https://github.com/goo-lang/goolang.git
 cd goolang
-make -j$(nproc) lexer   # builds bin/goo and lib/libgoo_runtime.a
+make lexer   # runs Bazel; installs bin/goo and lib/libgoo_runtime.a
 ```
+
+`make lexer` is a wrapper over `bazel build //src/compiler:goo //src/runtime:goo_runtime_archive`, so `bin/goo` is the Bazel binary. The first run downloads the toolchain (see above) and takes the longest. A second run with no change copies nothing.
 
 ### Compile, Run, and Test
 
@@ -94,9 +104,32 @@ make -j$(nproc) lexer   # builds bin/goo and lib/libgoo_runtime.a
 
 ---
 
+## Known Limits
+
+These limits come from `CLAUDE.md` and the open GitHub issues. They hold today.
+
+- **Reference cycles leak.** Memory is ARC, and no cycle collector exists.
+- **A local whose type has a method set is not released** (`sync.Mutex`, `bytes.Buffer`, `os.File`, a user struct with methods). A call to a function that the escape analysis cannot see also keeps its arguments alive. Both leak memory and are sound.
+- **No local of a method is released**, and an unbound temporary (`len(strings.ToUpper(x))`) has no release site.
+- **`arena {}` reaches only allocations that the compiler emits in the block** (`new`, `&T{}`). `append`, slice and map literals, string operations and every stdlib call are not in the arena.
+- **`goo test` has no subtests (`t.Run`), no benchmarks, no `-run` filter, no `-v`, no example tests and no coverage.** `TestMain` is rejected. A `package foo_test` file is compiled as part of `foo`.
+- **Interface-target assertions** (`x.(I)`) match a closed list of struct implementers. An assertion inside a package cannot see a struct that `main` declares. `main` cannot see the methods of an unexported type of a package.
+- **`bin/goo` links with the host C toolchain**, so a program needs `gcc` on `PATH` and glibc 2.38 or later.
+- **The Task #22-era type-system frameworks** (constraint inference, concept generics, HKT, type-level programming) are not in `bin/goo`.
+
+Open compiler defects (each links to its issue):
+
+- [#518](https://github.com/goo-lang/goolang/issues/518): the parser refuses a composite literal of a named map type, `Table{"k": 3}`.
+- [#525](https://github.com/goo-lang/goolang/issues/525): an empty literal and a name-keyed literal of a named map type are refused.
+- [#524](https://github.com/goo-lang/goolang/issues/524): a local `comptime const` reads the package-level `comptime const` of the same name.
+- [#523](https://github.com/goo-lang/goolang/issues/523): a `const` in a `case` body stays visible after the `switch` statement.
+- [#517](https://github.com/goo-lang/goolang/issues/517): a `const` that reads a `var` of an imported package gives a misleading error (`Undefined identifier`).
+
+---
+
 ## Language Tour
 
-All examples below compile and run today; see [`examples/`](examples/) for the full 497-program golden suite.
+All examples below compile and run today; see [`examples/`](examples/) for the full 598-program golden suite.
 
 ### 1. Error Unions (`!T`) and Nullables (`?T`)
 
@@ -275,8 +308,8 @@ Goo vendors unmodified Go standard-library source in [`goostd/`](goostd/) (`byte
 
 Coverage against Go's official API manifest (`$GOROOT/api/go1*.txt`) is continuously measured and gated by `make stdlib-coverage-drift` and the Bazel test `//tests/probes:stdlib_smoke_coverage`:
 
-- **202 / 202 exported stdlib + runtime symbols** verified across **497 golden fixtures** and **5 `goostd` package test suites**.
-- **112 Go standard-library API symbols** across **12 Go packages** (`docs/stdlib-coverage.json`), led by `math/bits` (**88.0%**), `sort` (**63.6%**), `strings` (**31.7%**), `unicode/utf8` (**31.6%**), `errors` (**28.6%**), `path/filepath` (**22.2%**), `strconv` (**15.8%**), and `fmt` (**13.8%**).
+- **202 / 202 exported stdlib + runtime symbols** verified across **598 golden fixtures** and **5 `goostd` package test suites**.
+- **142 Go standard-library API symbols** across **17 Go packages** (`docs/stdlib-coverage.json`, matched by name against the `linux/amd64` lines of the Go 1.27.5 API manifest, out of 8,433), led by `math/bits` (**88.0%**), `math/rand` (**78.3%**), `sort` (**63.6%**), `unicode/utf8` (**31.6%**), `strings` (**31.1%**), `errors` (**28.6%**), `path/filepath` (**22.2%**), `strconv` (**15.8%**), and `fmt` (**13.8%**).
 
 ---
 
@@ -287,20 +320,20 @@ Goo enforces a strict engineering invariant: **`src/` contains only what ships i
 ```bash
 make lexer                  # Build compiler (bin/goo) and deterministic runtime archive
 make verify-core            # Run the full 187-probe verification net + golden suites
-bazel test //examples:test_golden                 # 497 golden execution fixtures at -O0
-bazel test //examples:test_golden_o2              # 497 golden execution fixtures at -O2 (differential parity)
-bazel test //tests/golden/reject:test_golden_reject  # 165 compile-reject fixtures with exact diagnostic checks
+bazel test //examples:test_golden                 # 598 golden execution fixtures at -O0
+bazel test //examples:test_golden_o2              # 598 golden execution fixtures at -O2 (differential parity)
+bazel test //tests/golden/reject:test_golden_reject  # 229 compile-reject fixtures with exact diagnostic checks
 bash tools/verify_layering.sh # Bazel strict header-layering and package visibility gate
 ```
 
 | Verification Gate | What It Enforces |
 | :--- | :--- |
-| `//examples:test_golden` & `:test_golden_o2` | 497 end-to-end programs compiled, executed, and diffed at `-O0` and `-O2` |
-| `//tests/golden/reject:test_golden_reject` | 165 negative fixtures verifying exact line/column rejection diagnostics |
+| `//examples:test_golden` & `:test_golden_o2` | 598 end-to-end programs compiled, executed, and diffed at `-O0` and `-O2` |
+| `//tests/golden/reject:test_golden_reject` | 229 negative fixtures verifying exact line/column rejection diagnostics |
 | `escape-teeth` & `release-decision-teeth` | Mutation-tested unit suites for parameter/block/local escape and ARC elision |
 | `//tests/probes:ast_free_leak_probe` | Valgrind zero-leak verification over AST construction and teardown |
 | `alloc-doors-probe` | Enforces `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` across all 76 `src/` files |
-| `//tests/probes:archive_determinism_probe` | Verifies zeroed mtime/uid/gid across all 104 members of `lib/libgoo_runtime.a` |
+| `//tests/probes:archive_determinism_probe` | Verifies zeroed mtime/uid/gid across all 106 members of `lib/libgoo_runtime.a` |
 | `tools/verify_layering.sh` | Bazel `layering_check` ensuring zero undeclared header dependencies across 22 headers |
 | `//tests/probes:doc_claims_probe` | Re-verifies architectural claims in `docs/adr/` against live source files |
 
@@ -315,12 +348,12 @@ src/
   ast/          Typed AST nodes and deterministic teardown (ast_node_free)
   types/        Type checker, generics, escape analysis, ARC release decisions, linear qir_ownership
   comptime/     Compile-time AST interpreter and constant folder
-  codegen/      LLVM 22+ IR backend, QIR 1.0 Adaptive emitter, and OpenQASM 3.0 emitter
+  codegen/      LLVM IR backend (pinned LLVM 23.1.5), QIR 1.0 Adaptive emitter, and OpenQASM 3.0 emitter
   runtime/      No-GC ARC allocator, lexical arenas, CSP scheduler/channels, NNG transport, 16-qubit QIR simulator
   package/      Multi-package import resolver and symbol export filter
 goostd/         Vendored Go standard-library packages compiled from source
-examples/       497 golden test programs (.goo + .expected.txt)
-tests/golden/   165 compile-reject fixtures (tests/golden/reject/)
+examples/       598 golden test programs (.goo + .expected.txt)
+tests/golden/   229 compile-reject fixtures (tests/golden/reject/)
 scripts/        Verification probes, coverage ratchets, and QPU submission utilities
 docs/           Language specification, ADRs, MISRA C:2023 deviations, and design specs
 ```
