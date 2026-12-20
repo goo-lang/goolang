@@ -3359,9 +3359,14 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
     {
         char* sbuf = NULL;
         size_t slen = 0;
-        if (goo_fold_const_string(const_decl->values, &sbuf, &slen)) {
+        // A const NAME as an operand folds at package level only. In a
+        // function body the checker's scope chain here is not the body's: a
+        // local that shadows a package const is not in it, so the fold would
+        // read the wrong const. There the literal-only fold stays, and a
+        // local const that names a const is refused below, as before.
+        TypeChecker* fold_ctx = codegen->current_function ? NULL : checker;
+        if (goo_fold_const_string_ctx(fold_ctx, const_decl->values, &sbuf, &slen)) {
             LLVMValueRef sval = codegen_const_string_value(codegen, sbuf, slen);
-            free(sbuf);
             Type* st = type_checker_get_builtin(checker, TYPE_STRING);
             LLVMTypeRef lt = codegen_type_to_llvm(codegen, st);
             for (size_t i = 0; i < const_decl->name_count; i++) {
@@ -3370,13 +3375,14 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                 LLVMSetInitializer(g, sval);
                 LLVMSetGlobalConstant(g, 1);
                 ValueInfo* vi = value_info_new(const_name, g, st);
-                if (!vi) { codegen_error(codegen, decl->pos, "value info alloc failed"); return 0; }
+                if (!vi) { codegen_error(codegen, decl->pos, "value info alloc failed"); free(sbuf); return 0; }
                 vi->is_lvalue = 0;
                 vi->is_initialized = 1;
                 if (!vscope_add(codegen, vi)) {
                     codegen_error(codegen, decl->pos,
                                   "Failed to add constant '%s' to symbol table", const_name);
                     value_info_free(vi);
+                    free(sbuf);
                     return 0;
                 }
                 if (!type_checker_lookup_variable(checker, const_name)) {
@@ -3387,6 +3393,7 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                     }
                 }
             }
+            free(sbuf);
             return 1;
         }
     }

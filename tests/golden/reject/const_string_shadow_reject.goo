@@ -1,0 +1,14 @@
+// A local that shadows a package string const is not a constant, so a const
+// cannot use it. The compiler must refuse the const: it must not fold the
+// package const of the same name into it (issue #509).
+package main
+
+import "fmt"
+
+const Hello = "hello"
+
+func main() {
+	Hello := "zzz"
+	const G = Hello + "x"
+	fmt.Println(G, Hello)
+}

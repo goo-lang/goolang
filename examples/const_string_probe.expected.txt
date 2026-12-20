@@ -1,0 +1,15 @@
+helloworld
+hello, world!
+late-early
+pkg/hello
+pkg-full!
+abc 3
+hello 5
+pkg
+pkg-full 8
+pkg.
+pkg-helloworld
+true 3
+pkg-full
+xyhelloworld
+pkghello, world!
