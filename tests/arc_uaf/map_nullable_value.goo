@@ -1,0 +1,42 @@
+// Issue #535: a plain value stored in a map whose value type is nullable
+// (map[string]?int) went into the box RAW, not wrapped as { has_value, v }.
+// The read then took the int's low bit as the flag and the rest of the box
+// as the value: `cash 0` for a stored 1. The store also wrote 8 bytes of a
+// 16-byte box, so the read used memory that nothing wrote.
+package main
+
+import "fmt"
+
+func show(m map[string]?int, k string) {
+	if let v = m[k] {
+		fmt.Println(k, v)
+	} else {
+		fmt.Println(k, "nil")
+	}
+}
+
+func main() {
+	seen := map[string]?int{"cash": 1, "ghost": nil, "neg": -7}
+	show(seen, "cash")
+	show(seen, "ghost")
+	show(seen, "neg")
+
+	seen["late"] = 42
+	seen["cash"] = nil
+	n := 1000000
+	seen["var"] = n
+	show(seen, "late")
+	show(seen, "cash")
+	show(seen, "var")
+
+	names := map[int]?string{1: "one", 2: nil}
+	if let s = names[1] {
+		fmt.Println(s)
+	}
+	if let s = names[2] {
+		fmt.Println(s)
+	} else {
+		fmt.Println("no name")
+	}
+	fmt.Println(len(seen), len(names))
+}
