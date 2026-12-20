@@ -831,11 +831,20 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
     Type* saved_return_type = checker->current_return_type;
     FallthroughContext saved_fallthrough = checker->fallthrough_ctx;
     int saved_call_position = checker->selector_call_position;
-    TcFunctionContext saved_fctx;
-    tc_fctx_save(&saved_fctx, &checker->tc_fctx);
     // A use inside a function literal reaches here with that literal on the
-    // stack. The declaration is not inside the literal.
+    // stack. The declaration is not inside the literal, so it gets a clean
+    // function context. The saved copy is on the heap: it is about 10 KB,
+    // and one level of this function is live for each link of a chain of
+    // forward uses.
+    TcFunctionContext* saved_fctx = NULL;
     if (saved_scope != unit->scope) {
+        saved_fctx = malloc(sizeof(*saved_fctx));
+        if (!saved_fctx) {
+            type_error(checker, entry->decl->pos, "out of memory checking a declaration");
+            entry->state = DECL_FAILED;
+            return 0;
+        }
+        tc_fctx_save(saved_fctx, &checker->tc_fctx);
         memset(&checker->tc_fctx, 0, sizeof(checker->tc_fctx));
         checker->current_return_type = NULL;
         checker->fallthrough_ctx = FALLTHROUGH_CTX_NONE;
@@ -855,7 +864,10 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
     checker->current_return_type = saved_return_type;
     checker->fallthrough_ctx = saved_fallthrough;
     checker->selector_call_position = saved_call_position;
-    tc_fctx_restore(&checker->tc_fctx, &saved_fctx);
+    if (saved_fctx) {
+        tc_fctx_restore(&checker->tc_fctx, saved_fctx);
+        free(saved_fctx);
+    }
 
     if (ok && (entry->decl->type == AST_CONST_DECL || entry->decl->type == AST_VAR_DECL)) {
         ok = record_value_decl(checker, entry->decl);
@@ -875,11 +887,11 @@ int type_checker_resolve_pending_decl(TypeChecker* checker, const char* name,
     }
     for (size_t i = 0; i < unit->count; i++) {
         const UnitDecl* entry = &unit->decls[i];
-        if (entry->state == DECL_DONE || entry->state == DECL_FAILED) {
+        if (entry->state == DECL_DONE || !decl_binds_name(entry->decl, name)) {
             continue;
         }
-        if (!decl_binds_name(entry->decl, name)) {
-            continue;
+        if (entry->state == DECL_FAILED) {
+            return -1;   // its diagnostic was printed: add no "Undefined"
         }
         if (entry->state == DECL_ACTIVE) {
             type_error(checker, use_pos,
@@ -911,6 +923,7 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
     }
     unit.decls = calloc(unit.count, sizeof(UnitDecl));
     if (!unit.decls) {
+        type_error(checker, programs[0]->pos, "out of memory ordering declarations");
         return 0;
     }
     size_t n = 0;

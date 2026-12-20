@@ -301,7 +301,9 @@ d4a8f109	type_checker.c	method '%s' has comptime parameters and cannot satisfy a
 6e8a44f5	type_checker.c	missing return
 6226c241	type_checker.c	multiple defaults in type switch
 30f6d318	type_checker.c	not enough return values: bare return is only allowed when the function has named results
+852e5bfb	type_checker.c	out of memory checking a declaration
 63a7f040	type_checker.c	out of memory checking an assignment
+cef0dbcb	type_checker.c	out of memory ordering declarations
 ac9ce408	type_checker.c	out of memory recording declaration order
 40dca5b4	type_checker.c	range over channel permits at most one iteration variable
 31452932	type_checker.c	range over channel: missing element type
