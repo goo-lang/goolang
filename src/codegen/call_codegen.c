@@ -128,23 +128,42 @@ static int make_emit_panic_branch(CodeGenerator* codegen, LLVMValueRef bad, cons
 }
 
 #if LLVM_AVAILABLE
-// Materialize a call argument as a C string pointer (char*): evaluate it,
-// load through any lvalue, then extract the data pointer (field 0) of a
-// goo_string value. Used by the strings.* lowerings whose runtime symbols
-// take `const char*`. Returns NULL on failure.
-static LLVMValueRef codegen_arg_as_cstr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* arg) {
+// Split a Goo string value into the (pointer, length) pair that a runtime
+// shim takes. A substring shares the buffer of its parent and no NUL byte
+// ends it, so a bare char* names bytes that are not in the string (issue
+// #529): the runtime reads exactly `length` bytes, and copies when a C call
+// needs a NUL-terminated name (goo_os_name_copy).
+static void codegen_string_parts(CodeGenerator* codegen, LLVMValueRef str_val,
+                                 LLVMValueRef* ptr, LLVMValueRef* len) {
+    *ptr = LLVMBuildExtractValue(codegen->builder, str_val, 0, "str_ptr");
+    *len = LLVMBuildExtractValue(codegen->builder, str_val, 1, "str_len");
+}
+
+// Evaluate a string-typed call argument and give its (pointer, length) pair:
+// load through any lvalue, then split. Returns 0 on failure (error reported
+// when the argument is not a string, NULL expression otherwise), 1 on success.
+static int codegen_arg_as_ptr_len(CodeGenerator* codegen, TypeChecker* checker, ASTNode* arg,
+                                  LLVMValueRef* ptr, LLVMValueRef* len) {
     ValueInfo* v = codegen_generate_expression(codegen, checker, arg);
-    if (!v) return NULL;
+    if (!v) {
+        return 0;
+    }
     LLVMValueRef val = v->llvm_value;
     if (v->is_lvalue && v->goo_type) {
         LLVMTypeRef at = codegen_type_to_llvm(codegen, v->goo_type);
-        if (at) val = LLVMBuildLoad2(codegen->builder, at, val, "argval");
+        if (at) {
+            val = LLVMBuildLoad2(codegen->builder, at, val, "argval");
+        }
     }
-    if (v->goo_type && v->goo_type->kind == TYPE_STRING) {
-        val = LLVMBuildExtractValue(codegen->builder, val, 0, "str_ptr");
-    }
+    // Read the kind before the free: v owns nothing that outlives it.
+    const TypeKind arg_kind = (v->goo_type != NULL) ? v->goo_type->kind : TYPE_VOID;
     value_info_free(v);
-    return val;
+    if (arg_kind != TYPE_STRING) {
+        codegen_error(codegen, arg->pos, "internal: a string argument was expected");
+        return 0;
+    }
+    codegen_string_parts(codegen, val, ptr, len);
+    return 1;
 }
 
 // stdlib Phase 0 (Task 5): lower a call into a source-compiled package, e.g.
@@ -1315,15 +1334,19 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
         }
         if (strcmp(func_name->name, "panic") == 0) {
             // panic(v) -> goo_panic(message); the runtime prints "panic: <msg>"
-            // and abort()s. A string arg passes its data pointer; any other arg
-            // uses a generic message (structured panic values are future work).
-            // goo_panic never returns, so terminate the block with `unreachable`.
+            // and abort()s. A string arg goes to goo_panic_n as (pointer,
+            // length), so a substring prints only its own bytes (#529). Any
+            // other arg uses a generic message (structured panic values are
+            // future work). goo_panic never returns, so terminate the block
+            // with `unreachable`.
             LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_panic");
-            if (!fn) {
+            LLVMValueRef fn_n = LLVMGetNamedFunction(codegen->module, "goo_panic_n");
+            if (!fn || !fn_n) {
                 codegen_error(codegen, expr->pos, "goo_panic not found in module");
                 return NULL;
             }
             LLVMValueRef msg = NULL;
+            LLVMValueRef msg_len = NULL;
             if (call->args) {
                 ValueInfo* v = codegen_generate_expression(codegen, checker, call->args);
                 if (v && v->goo_type && v->goo_type->kind == TYPE_STRING) {
@@ -1332,14 +1355,17 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                         LLVMTypeRef st = codegen_type_to_llvm(codegen, v->goo_type);
                         if (st) sv = LLVMBuildLoad2(codegen->builder, st, sv, "panic_load");
                     }
-                    msg = LLVMBuildExtractValue(codegen->builder, sv, 0, "panic_msg");
+                    codegen_string_parts(codegen, sv, &msg, &msg_len);
                 }
                 if (v) value_info_free(v);
             }
-            if (!msg) {
+            if (msg) {
+                LLVMValueRef panic_args[] = { msg, msg_len };
+                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn_n), fn_n, panic_args, 2, "");
+            } else {
                 msg = LLVMBuildGlobalStringPtr(codegen->builder, "panic", "panic_generic");
+                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, &msg, 1, "");
             }
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, &msg, 1, "");
             // goo_panic abort()s at runtime, so code after it is dead — but we do
             // NOT emit `unreachable` here: the surrounding statement (if-body,
             // function epilogue) adds the block terminator, and a second
@@ -2175,7 +2201,7 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                                                     "goo_strings_trim_space", TYPE_STRING, 0);
             }
             if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Split") == 0) {
-                // void goo_strings_split(goo_slice_t* out, const char* s, const char* sep)
+                // void goo_strings_split(goo_slice_t* out, s, s_len, sep, sep_len)
                 // The []string result returns through an out-pointer: a 3-field
                 // slice can't cross the C ABI by value from hand-emitted IR.
                 // Spill a result slot, call, then load the populated slice.
@@ -2186,13 +2212,20 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                 }
                 LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_strings_split");
                 if (!fn) { codegen_error(codegen, expr->pos, "goo_strings_split not found in module"); return NULL; }
-                LLVMValueRef s_ptr = codegen_arg_as_cstr(codegen, checker, call->args);
-                LLVMValueRef sep_ptr = codegen_arg_as_cstr(codegen, checker, call->args->next);
-                if (!s_ptr || !sep_ptr) return NULL;
+                LLVMValueRef s_ptr = NULL;
+                LLVMValueRef s_len = NULL;
+                LLVMValueRef sep_ptr = NULL;
+                LLVMValueRef sep_len = NULL;
+                if (!codegen_arg_as_ptr_len(codegen, checker, call->args, &s_ptr, &s_len)) {
+                    return NULL;
+                }
+                if (!codegen_arg_as_ptr_len(codegen, checker, call->args->next, &sep_ptr, &sep_len)) {
+                    return NULL;
+                }
                 LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, ret_type);
                 LLVMValueRef out = codegen_create_entry_alloca(codegen, slice_llvm, "split_out");
-                LLVMValueRef args[] = { out, s_ptr, sep_ptr };
-                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 3, "");
+                LLVMValueRef args[] = { out, s_ptr, s_len, sep_ptr, sep_len };
+                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 5, "");
                 LLVMValueRef slice_val = LLVMBuildLoad2(codegen->builder, slice_llvm, out, "split_slice");
                 return value_info_new(NULL, slice_val, ret_type);
             }
@@ -2325,7 +2358,7 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                 return value_info_new(NULL, uw_err_val, uw_err_type);
             }
             if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Join") == 0) {
-                // goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep)
+                // goo_string_t goo_strings_join(const goo_slice_t* parts, sep, sep_len)
                 // Spill the []string value to a slot and pass its address — a
                 // 3-field slice can't cross the C ABI by value from hand-emitted IR.
                 if (!call->args || !call->args->next) {
@@ -2343,10 +2376,13 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                 LLVMValueRef slot = codegen_create_entry_alloca(codegen, slice_llvm, "join_parts");
                 LLVMBuildStore(codegen->builder, parts_val, slot);
                 value_info_free(parts);
-                LLVMValueRef sep_ptr = codegen_arg_as_cstr(codegen, checker, call->args->next);
-                if (!sep_ptr) return NULL;
-                LLVMValueRef args[] = { slot, sep_ptr };
-                LLVMValueRef result = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 2, "join");
+                LLVMValueRef sep_ptr = NULL;
+                LLVMValueRef sep_len = NULL;
+                if (!codegen_arg_as_ptr_len(codegen, checker, call->args->next, &sep_ptr, &sep_len)) {
+                    return NULL;
+                }
+                LLVMValueRef args[] = { slot, sep_ptr, sep_len };
+                LLVMValueRef result = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 3, "join");
                 return value_info_new(NULL, result, type_checker_get_builtin(checker, TYPE_STRING));
             }
             // P4.6 (packages-C, C1): time.Sleep(Duration) / time.Now() Time —
@@ -3911,10 +3947,13 @@ static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, Ty
 
     LLVMValueRef ok;
     if (path_arg) {
-        LLVMValueRef path_ptr = codegen_arg_as_cstr(codegen, checker, path_arg);
-        if (!path_ptr) return NULL;
-        LLVMValueRef call_args[] = { path_ptr, out_ptr };
-        ok = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, call_args, 2, "str_result_ok");
+        LLVMValueRef path_ptr = NULL;
+        LLVMValueRef path_len = NULL;
+        if (!codegen_arg_as_ptr_len(codegen, checker, path_arg, &path_ptr, &path_len)) {
+            return NULL;
+        }
+        LLVMValueRef call_args[] = { path_ptr, path_len, out_ptr };
+        ok = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, call_args, 3, "str_result_ok");
     } else {
         LLVMValueRef call_args[] = { out_ptr };
         ok = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, call_args, 1, "str_result_ok");
@@ -3983,7 +4022,7 @@ static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, Ty
 // success type is not a string: ok=1 -> load *out_val, wrap success;
 // ok=0 -> load *out_err, wrap error. `arg` is the single ASTNode* argument
 // (the caller passes call->args directly, ReadFile-arm style); arg_is_string
-// selects codegen_arg_as_cstr (Listen/Dial's url) vs a plain
+// selects codegen_arg_as_ptr_len (Listen/Dial's url) vs a plain
 // codegen_generate_expression + lvalue-load (RecvF64's int handle).
 // FarResultKind and this signature are forward-declared near the top of the
 // file (see comment there for why).
@@ -4019,9 +4058,11 @@ static ValueInfo* codegen_generate_far_result_call(CodeGenerator* codegen, TypeC
     LLVMValueRef out_err_ptr = codegen_create_entry_alloca(codegen, string_llvm, "far_result_err_out");
 
     LLVMValueRef first;
+    LLVMValueRef first_len = NULL;  // the url length, for a string argument only
     if (arg_is_string) {
-        first = codegen_arg_as_cstr(codegen, checker, arg);
-        if (!first) return NULL;
+        if (!codegen_arg_as_ptr_len(codegen, checker, arg, &first, &first_len)) {
+            return NULL;
+        }
     } else {
         ValueInfo* vi = codegen_generate_expression(codegen, checker, arg);
         if (!vi) {
@@ -4034,9 +4075,20 @@ static ValueInfo* codegen_generate_far_result_call(CodeGenerator* codegen, TypeC
         }
         value_info_free(vi);
     }
-    LLVMValueRef call_args[] = { first, out_val_ptr, out_err_ptr };
+    LLVMValueRef call_args[4] = { first, NULL, NULL, NULL };
+    unsigned call_argc = 0;
+    if (first_len) {
+        call_args[1] = first_len;
+        call_args[2] = out_val_ptr;
+        call_args[3] = out_err_ptr;
+        call_argc = 4;
+    } else {
+        call_args[1] = out_val_ptr;
+        call_args[2] = out_err_ptr;
+        call_argc = 3;
+    }
     LLVMValueRef ok = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn,
-                                     call_args, 3, "far_result_ok");
+                                     call_args, call_argc, "far_result_ok");
 
     LLVMValueRef zero_i32 = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
     LLVMValueRef cond = LLVMBuildICmp(codegen->builder, LLVMIntNE, ok, zero_i32, "far_result_cond");
@@ -4075,8 +4127,8 @@ static ValueInfo* codegen_generate_far_result_call(CodeGenerator* codegen, TypeC
 // into the signature without a refactor; pass 0 for now.
 //
 // Behaviour notes:
-//   - TYPE_STRING arguments have their pointer field extracted before
-//     being passed (matches goo_strings_contains / goo_println, etc.).
+//   - A TYPE_STRING argument is passed as TWO values, its pointer and its
+//     length (goo_strings_contains, goo_os_getenv, ...). See issue #529.
 //   - The return-type kind drives the LLVM result. Callers that want a
 //     non-primitive return (e.g. a string-builder) need their own path.
 static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeChecker* checker,
@@ -4099,7 +4151,9 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
         return NULL;
     }
 
-    // Count + materialise args
+    // Count + materialise args. A string argument takes TWO runtime
+    // parameters, (pointer, length): the runtime must not find its end with
+    // strlen, because a substring has no NUL byte after it (issue #529).
     size_t arg_count = 0;
     for (ASTNode* a = call->args; a; a = a->next) arg_count++;
 
@@ -4112,7 +4166,9 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
     if (param_count > 8) param_count = 8;
     if (param_count) LLVMGetParamTypes(fn_type, param_types);
 
-    LLVMValueRef* args = arg_count ? malloc(sizeof(LLVMValueRef) * arg_count) : NULL;
+    // A string argument adds one value, so the vector holds up to 2x.
+    LLVMValueRef* args = arg_count ? malloc(sizeof(LLVMValueRef) * arg_count * 2U) : NULL;
+    size_t argc = 0;
     ASTNode* a = call->args;
     for (size_t i = 0; i < arg_count; i++, a = a->next) {
         ValueInfo* v = codegen_generate_expression(codegen, checker, a);
@@ -4132,37 +4188,43 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
         }
         LLVMValueRef val = v->llvm_value;
         if (v->goo_type && v->goo_type->kind == TYPE_STRING) {
-            val = LLVMBuildExtractValue(codegen->builder, val, 0, "str_ptr");
+            LLVMValueRef str_len = NULL;
+            codegen_string_parts(codegen, val, &val, &str_len);
+            args[argc++] = val;
+            args[argc++] = str_len;
+            value_info_free(v);
+            continue;
         }
-        if (i < param_count &&
-            LLVMGetTypeKind(param_types[i]) == LLVMDoubleTypeKind &&
+        const size_t pi = argc;  // the runtime parameter this value fills
+        if (pi < param_count &&
+            LLVMGetTypeKind(param_types[pi]) == LLVMDoubleTypeKind &&
             LLVMGetTypeKind(LLVMTypeOf(val)) == LLVMIntegerTypeKind) {
-            val = LLVMBuildSIToFP(codegen->builder, val, param_types[i], "sitofp");
+            val = LLVMBuildSIToFP(codegen->builder, val, param_types[pi], "sitofp");
         }
         // Coerce an integer arg to the runtime param's width. Now that untyped
         // literals default to i64, a literal like the offset in
         // os.ReadByte(path, 0) must narrow to a runtime fn's i32 param (and a
         // narrow value widens with the arg's signedness).
-        else if (i < param_count &&
-                 LLVMGetTypeKind(param_types[i]) == LLVMIntegerTypeKind &&
+        else if (pi < param_count &&
+                 LLVMGetTypeKind(param_types[pi]) == LLVMIntegerTypeKind &&
                  LLVMGetTypeKind(LLVMTypeOf(val)) == LLVMIntegerTypeKind) {
-            unsigned pw = LLVMGetIntTypeWidth(param_types[i]);
+            unsigned pw = LLVMGetIntTypeWidth(param_types[pi]);
             unsigned vw = LLVMGetIntTypeWidth(LLVMTypeOf(val));
             if (vw > pw) {
-                val = LLVMBuildTrunc(codegen->builder, val, param_types[i], "arg_trunc");
+                val = LLVMBuildTrunc(codegen->builder, val, param_types[pi], "arg_trunc");
             } else if (vw < pw) {
                 val = (v->goo_type && !type_is_signed(v->goo_type))
-                    ? LLVMBuildZExt(codegen->builder, val, param_types[i], "arg_zext")
-                    : LLVMBuildSExt(codegen->builder, val, param_types[i], "arg_sext");
+                    ? LLVMBuildZExt(codegen->builder, val, param_types[pi], "arg_zext")
+                    : LLVMBuildSExt(codegen->builder, val, param_types[pi], "arg_sext");
             }
         }
-        args[i] = val;
+        args[argc++] = val;
         value_info_free(v);
     }
 
     LLVMValueRef result = LLVMBuildCall2(codegen->builder,
                                          LLVMGlobalGetValueType(func),
-                                         func, args, (unsigned)arg_count,
+                                         func, args, (unsigned)argc,
                                          return_kind == TYPE_VOID ? "" : "stdlib_ret");
     free(args);
 
@@ -5879,8 +5941,9 @@ static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen,
         return NULL;
     }
 
-    LLVMValueRef path_ptr = codegen_arg_as_cstr(codegen, checker, path_arg);
-    if (!path_ptr) {
+    LLVMValueRef path_ptr = NULL;
+    LLVMValueRef path_len = NULL;
+    if (!codegen_arg_as_ptr_len(codegen, checker, path_arg, &path_ptr, &path_len)) {
         return NULL;
     }
 
@@ -5921,9 +5984,9 @@ static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen,
         perm_val = LLVMBuildIntCast2(codegen->builder, perm_val, i64, 1, "wf_perm64");
     }
 
-    LLVMValueRef args[] = { path_ptr, slot, perm_val };
+    LLVMValueRef args[] = { path_ptr, path_len, slot, perm_val };
     LLVMValueRef handle = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn,
-                                         args, 3, "wf_err");
+                                         args, 4, "wf_err");
     LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
     LLVMValueRef has_value = LLVMBuildICmp(codegen->builder, LLVMIntNE, handle,
                                            LLVMConstNull(i8pt), "wf_err.has_value");

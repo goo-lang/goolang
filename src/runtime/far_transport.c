@@ -262,11 +262,27 @@ static const goo_far_transport_ops nng_ops = {
 // transport milestone swaps this pointer, nothing else.
 static const goo_far_transport_ops* far_ops = &nng_ops;
 
-int goo_far_listen(const char* url, int64_t* out_handle, goo_string_t* out_err) {
-    return far_ops->listen(url, out_handle, out_err);
+// The url arrives as (pointer, length) because a substring has no NUL byte
+// after it (issue #529), and the transport needs a C string. The copy lives
+// only for the call: nng_listen/nng_dial parse it and keep no pointer to it.
+static int far_open_url(int (*open_fn)(const char*, int64_t*, goo_string_t*), const char* op,
+                        const char* url, int64_t url_len, int64_t* out_handle,
+                        goo_string_t* out_err) {
+    char* copy = goo_os_name_copy(url, url_len);
+    if (!copy) {
+        *out_err = far_errf(op, NULL, NNG_EINVAL);
+        return 0;
+    }
+    int ok = open_fn(copy, out_handle, out_err);
+    goo_free(copy);
+    return ok;
 }
-int goo_far_dial(const char* url, int64_t* out_handle, goo_string_t* out_err) {
-    return far_ops->dial(url, out_handle, out_err);
+
+int goo_far_listen(const char* url, int64_t url_len, int64_t* out_handle, goo_string_t* out_err) {
+    return far_open_url(far_ops->listen, "listen", url, url_len, out_handle, out_err);
+}
+int goo_far_dial(const char* url, int64_t url_len, int64_t* out_handle, goo_string_t* out_err) {
+    return far_open_url(far_ops->dial, "dial", url, url_len, out_handle, out_err);
 }
 void goo_far_send_f64(int64_t handle, double v) {
     far_ops->send_f64(handle, v);

@@ -78,8 +78,8 @@ int main(void) {
     int64_t a = -1, b = -1;
 
     // listen/dial roundtrip
-    assert(goo_far_listen(url, &a, &err) == 1);
-    assert(goo_far_dial(url, &b, &err) == 1);
+    assert(goo_far_listen(url, (int64_t)strlen(url), &a, &err) == 1);
+    assert(goo_far_dial(url, (int64_t)strlen(url), &b, &err) == 1);
 
     // Buffering envelope pin: 8 sends complete with NO receiver progress.
     // (Protocol in-flight max is per-sub-exchange 1 for halos and `count`
@@ -116,7 +116,7 @@ int main(void) {
 
     // Hard failure branch: malformed URL.
     int64_t c = -1;
-    assert(goo_far_listen("bogus://nope", &c, &err) == 0);
+    assert(goo_far_listen("bogus://nope", 12, &c, &err) == 0);
     assert(str_starts(err, "far: listen failed: "));
 
     // M5: a peer that sends a 9-byte message is a recoverable error, not a
@@ -124,7 +124,7 @@ int main(void) {
     char url2[256];
     snprintf(url2, sizeof(url2), "ipc://%s/sock2", dir);
     int64_t l = -1;
-    assert(goo_far_listen(url2, &l, &err) == 1);
+    assert(goo_far_listen(url2, (int64_t)strlen(url2), &l, &err) == 1);
     // The table gives the slot of the closed b to l. The old handle must stay
     // closed: it must not read the new socket in that slot.
     assert(l != b);
