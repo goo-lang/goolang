@@ -51,7 +51,11 @@ static goo_mutex_t* qsim_lock(void) {
     }
     goo_mutex_t* fresh = goo_mutex_new();
     goo_mutex_t* expected = NULL;
-    if (atomic_compare_exchange_strong(&g_lock, &expected, fresh)) {
+    // The exchange is outside the condition: the cppcheck of CI (2.13) does
+    // not resolve a name declared with `_Atomic(T)` in a controlling
+    // expression.
+    const bool installed = atomic_compare_exchange_strong(&g_lock, &expected, fresh);
+    if (installed) {
         return fresh;
     }
     goo_mutex_free(fresh);

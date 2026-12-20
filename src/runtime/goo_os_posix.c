@@ -329,17 +329,21 @@ static uint64_t goo_os_read_seed(void) {
 // seed is in place, so no caller draws from an unseeded counter.
 static void goo_os_ensure_seeded(void) {
     int expected = GOO_SEED_UNSET;
-    if (atomic_load_explicit(&g_random_state, memory_order_acquire) == GOO_SEED_READY) {
+    // Plain atomic_load and atomic_store (sequentially consistent). The
+    // weaker orders gain nothing on a path that runs its slow half once, and
+    // the cppcheck of CI (2.13) does not know the memory_order names in a
+    // controlling expression.
+    if (atomic_load(&g_random_state) == GOO_SEED_READY) {
         return;
     }
     if (atomic_compare_exchange_strong(&g_random_state, &expected, GOO_SEED_BUSY)) {
         atomic_store(&g_random_counter, goo_os_read_seed());
-        atomic_store_explicit(&g_random_state, GOO_SEED_READY, memory_order_release);
+        atomic_store(&g_random_state, GOO_SEED_READY);
         return;
     }
-    while (atomic_load_explicit(&g_random_state, memory_order_acquire) != GOO_SEED_READY) {
+    while (atomic_load(&g_random_state) != GOO_SEED_READY) {
     }
-    GOO_ASSERT(atomic_load_explicit(&g_random_state, memory_order_acquire) == GOO_SEED_READY);
+    GOO_ASSERT(atomic_load(&g_random_state) == GOO_SEED_READY);
 }
 
 uint64_t goo_os_random_u64(void) {

@@ -154,6 +154,7 @@ goo_cc_library(
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
+        "//include:goo_os_h",
         "//include:runtime_h",
     ],
 )
