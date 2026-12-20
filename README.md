@@ -119,11 +119,9 @@ These limits come from `CLAUDE.md` and the open GitHub issues. They hold today.
 
 Open compiler defects (each links to its issue):
 
-- [#518](https://github.com/goo-lang/goolang/issues/518): the parser refuses a composite literal of a named map type, `Table{"k": 3}`.
-- [#525](https://github.com/goo-lang/goolang/issues/525): an empty literal and a name-keyed literal of a named map type are refused.
+- [#525](https://github.com/goo-lang/goolang/issues/525) (the rest of [#518](https://github.com/goo-lang/goolang/issues/518)): the empty literal `Table{}` and a literal with name keys only, `Table{k: 3}`, of a named map type are refused. A literal with any other key (`Table{"k": 3}`) compiles.
 - [#524](https://github.com/goo-lang/goolang/issues/524): a local `comptime const` reads the package-level `comptime const` of the same name.
 - [#523](https://github.com/goo-lang/goolang/issues/523): a `const` in a `case` body stays visible after the `switch` statement.
-- [#517](https://github.com/goo-lang/goolang/issues/517): a `const` that reads a `var` of an imported package gives a misleading error (`Undefined identifier`).
 
 ---
 
