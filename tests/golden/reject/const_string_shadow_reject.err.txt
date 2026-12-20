@@ -1,1 +1,1 @@
-Constant value must be compile-time constant
+Constant value is not constant: 'Hello' is a variable

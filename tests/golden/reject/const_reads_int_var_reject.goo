@@ -1,0 +1,13 @@
+// The integer form of issue #514, with the var on the right of the operator
+// and under a unary operator.
+package main
+
+import "fmt"
+
+var N = 3
+
+const K = 1 + -N
+
+func main() {
+	fmt.Println(K)
+}

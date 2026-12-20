@@ -3314,6 +3314,44 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     return 1;
 }
 
+// The name of the first VARIABLE that a const value reads, or NULL. Go
+// refuses such a const ("is not constant"), and code generation cannot emit
+// it: at package level there is no block to load the variable in, and the
+// compiler stopped with a segmentation fault (issue #514).
+//
+// A variable is a Variable that a VarDeclNode backs (decl_node), and a
+// `comptime` parameter is not one: its value is a constant in each
+// specialized body. The walk reads identifiers under unary and binary
+// operators only. A call is left to the paths that fold it or refuse it,
+// because `len(a)` of an array variable is a constant in Go.
+static const char* const_value_reads_variable(TypeChecker* checker, const ASTNode* expr) {
+    if (!expr) {
+        return NULL;
+    }
+    switch (expr->type) {
+        case AST_IDENTIFIER: {
+            const char* name = ((const IdentifierNode*)expr)->name;
+            const Variable* var = type_checker_lookup_variable(checker, name);
+            if (!var || !var->decl_node || var->decl_node->type != AST_VAR_DECL) {
+                return NULL;
+            }
+            if (((const VarDeclNode*)var->decl_node)->is_comptime_param) {
+                return NULL;
+            }
+            return name;
+        }
+        case AST_UNARY_EXPR:
+            return const_value_reads_variable(checker, ((const UnaryExprNode*)expr)->operand);
+        case AST_BINARY_EXPR: {
+            const BinaryExprNode* b = (const BinaryExprNode*)expr;
+            const char* left = const_value_reads_variable(checker, b->left);
+            return left ? left : const_value_reads_variable(checker, b->right);
+        }
+        default:
+            return NULL;
+    }
+}
+
 int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_CONST_DECL) return 0;
     
@@ -3431,6 +3469,14 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     // resolve the real length instead of the placeholder-10 fallback. This is
     // independent of (and does not replace) the goo_fold_const_int call
     // above, which only decides int64-vs-uint64 for an untyped const's Type.
+    const char* read_variable = const_value_reads_variable(checker, const_decl->values);
+    if (read_variable) {
+        type_error(checker, const_decl->values->pos,
+                   "Constant value is not constant: '%s' is a variable", read_variable);
+        if (comptime_val) { comptime_value_free(comptime_val); }
+        return 0;
+    }
+
     GooConstInt const_int = { 0, GOO_CONST_SIGN_UNKNOWN };
     int has_const_int_value = goo_fold_const_int_signed(checker, const_decl->values, &const_int);
     double const_float_value = 0.0;
