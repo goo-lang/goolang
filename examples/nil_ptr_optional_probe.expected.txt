@@ -12,4 +12,11 @@ arg nil absent
 arg set present 2
 field nil absent
 field set present 2
+nil map absent
+set map present 1
+nil named map absent
+set named map present 3
+nil chan absent
+set chan present 5
+compare true false true false
 int zero present 0
