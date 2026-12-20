@@ -16,6 +16,10 @@
 
 static nng_socket     far_socks[FAR_MAX_SOCKETS];
 static int            far_used[FAR_MAX_SOCKETS];
+// How many times each slot was freed. A handle carries the generation its
+// slot had at the open, so a handle that outlives its close is told apart
+// from the next socket in the same slot (issue #470).
+static uint64_t       far_gens[FAR_MAX_SOCKETS];
 static pthread_mutex_t far_mu = PTHREAD_MUTEX_INITIALIZER;
 
 // Send/recv buffer depth (messages). Configured explicitly so the
@@ -36,11 +40,13 @@ static goo_string_t far_errf(const char* op, const char* url, int rv) {
     return goo_string_new(buf);
 }
 
-static int far_slot_alloc(void) {
+// Take a free slot. *out_gen is the generation the slot has for this open.
+static int far_slot_alloc(uint64_t* out_gen) {
     pthread_mutex_lock(&far_mu);
     for (int i = 0; i < FAR_MAX_SOCKETS; i++) {
         if (!far_used[i]) {
             far_used[i] = 1;
+            *out_gen = far_gens[i];
             pthread_mutex_unlock(&far_mu);
             return i;
         }
@@ -52,7 +58,48 @@ static int far_slot_alloc(void) {
 static void far_slot_free(int i) {
     pthread_mutex_lock(&far_mu);
     far_used[i] = 0;
+    far_gens[i]++;
     pthread_mutex_unlock(&far_mu);
+}
+
+// A handle is `generation * FAR_MAX_SOCKETS + slot`: the slot is the
+// remainder, and the generation of the slot at the open is the quotient.
+static int64_t far_handle_make(int slot, uint64_t gen) {
+    const uint64_t uh = (gen * (uint64_t)FAR_MAX_SOCKETS) + (uint64_t)slot;
+    return (int64_t)uh;
+}
+
+typedef enum {
+    FAR_HANDLE_OPEN,     // the handle names the socket in its slot
+    FAR_HANDLE_CLOSED,   // the handle was open once, and its socket is closed
+    FAR_HANDLE_INVALID,  // no open ever gave this handle
+} FarHandleState;
+
+// Classify `h`, and for an open handle give its slot and socket. The slot's
+// generation counts its frees, so an older generation is a handle whose
+// socket was closed, and a newer one was never given out.
+static FarHandleState far_lookup(int64_t h, int* out_slot, nng_socket* out_sock) {
+    if (h < 0) {
+        return FAR_HANDLE_INVALID;
+    }
+    const uint64_t uh = (uint64_t)h;
+    const uint64_t slot = uh % (uint64_t)FAR_MAX_SOCKETS;
+    const uint64_t gen = uh / (uint64_t)FAR_MAX_SOCKETS;
+    FarHandleState state = FAR_HANDLE_INVALID;
+    pthread_mutex_lock(&far_mu);
+    const uint64_t now = far_gens[slot];
+    if (gen < now) {
+        state = FAR_HANDLE_CLOSED;
+    } else if ((gen == now) && (far_used[slot] != 0)) {
+        state = FAR_HANDLE_OPEN;
+        *out_slot = (int)slot;
+        *out_sock = far_socks[slot];
+    } else {
+        // A generation the slot did not reach, or a slot that is free now
+        // with no close between: no open gave this handle.
+    }
+    pthread_mutex_unlock(&far_mu);
+    return state;
 }
 
 // Safety envelope this lookup relies on (review-mandated, T2 round 2):
@@ -67,21 +114,27 @@ static void far_slot_free(int i) {
 // lock protects is different and narrower: our own slot bookkeeping
 // (far_used[]/far_socks[]), so a *new* far_sock(h) lookup never races a
 // concurrent far_slot_alloc/far_slot_free touching the same index.
-static nng_socket far_sock(int64_t h) {
-    pthread_mutex_lock(&far_mu);
-    if (h < 0 || h >= FAR_MAX_SOCKETS || !far_used[h]) {
-        pthread_mutex_unlock(&far_mu);
+//
+// far_sock is for the callers that need an OPEN handle (send, close). A
+// closed or an invalid handle is a defect of the caller there, so it stops
+// the process. recv does not use it: see nng_far_recv_f64.
+static nng_socket far_sock(int64_t h, int* out_slot) {
+    nng_socket s = NNG_SOCKET_INITIALIZER;
+    const FarHandleState state = far_lookup(h, out_slot, &s);
+    if (state == FAR_HANDLE_CLOSED) {
+        goo_panic("far: socket handle is closed");
+    }
+    if (state != FAR_HANDLE_OPEN) {
         goo_panic("far: invalid socket handle");
     }
-    nng_socket s = far_socks[h];
-    pthread_mutex_unlock(&far_mu);
     return s;
 }
 
 static int far_open_common(const char* op, const char* url,
                            int64_t* out_handle, goo_string_t* out_err,
                            int is_listen) {
-    int slot = far_slot_alloc();
+    uint64_t gen = 0;
+    int slot = far_slot_alloc(&gen);
     if (slot < 0) {
         char buf[128];
         snprintf(buf, sizeof(buf), "far: %s failed: %s: socket table full", op, url);
@@ -124,7 +177,7 @@ static int far_open_common(const char* op, const char* url,
         *out_err = far_errf(op, url, rv);
         return 0;
     }
-    *out_handle = slot;
+    *out_handle = far_handle_make(slot, gen);
     return 1;
 }
 
@@ -137,7 +190,8 @@ static int nng_far_dial(const char* url, int64_t* out_handle, goo_string_t* out_
 }
 
 static void nng_far_send_f64(int64_t h, double v) {
-    int rv = nng_send(far_sock(h), &v, sizeof(v), 0);
+    int slot = 0;
+    int rv = nng_send(far_sock(h, &slot), &v, sizeof(v), 0);
     if (rv != 0) {
         char buf[256];
         snprintf(buf, sizeof(buf), "far: send failed: %s", nng_strerror(rv));
@@ -148,7 +202,23 @@ static void nng_far_send_f64(int64_t h, double v) {
 static int nng_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
     double tmp = 0.0;
     size_t sz = sizeof(tmp);
-    int rv = nng_recv(far_sock(h), &tmp, &sz, 0);
+    // A recv on a handle that is closed gives "far: closed", whether the
+    // close came during the recv (NNG_ECLOSED below) or ended before it
+    // started. A recv pump cannot tell these apart: between two receives it
+    // does not hold the socket, and its owner may close it then. Before
+    // issue #470 the second case stopped the process with "invalid socket
+    // handle", about one run in some hundreds under load.
+    int slot = 0;
+    nng_socket s = NNG_SOCKET_INITIALIZER;
+    FarHandleState state = far_lookup(h, &slot, &s);
+    if (state == FAR_HANDLE_CLOSED) {
+        *out_err = goo_string_new("far: closed");
+        return 0;
+    }
+    if (state == FAR_HANDLE_INVALID) {
+        goo_panic("far: invalid socket handle");
+    }
+    int rv = nng_recv(s, &tmp, &sz, 0);
     if (rv == NNG_ECLOSED) {
         *out_err = goo_string_new("far: closed");
         return 0;
@@ -170,8 +240,9 @@ static int nng_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
 }
 
 static void nng_far_close(int64_t h) {
-    nng_close(far_sock(h));
-    far_slot_free((int)h);
+    int slot = 0;
+    nng_close(far_sock(h, &slot));
+    far_slot_free(slot);
 }
 
 static const goo_far_transport_ops nng_ops = {
