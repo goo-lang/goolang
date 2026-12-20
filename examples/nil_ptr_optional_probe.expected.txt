@@ -1,0 +1,22 @@
+literal absent
+return nil var absent
+return set var present 1
+catch nil absent
+catch value present 7
+compare true false
+decl nil absent
+decl set present 2
+assign set present 2
+assign nil absent
+arg nil absent
+arg set present 2
+field nil absent
+field set present 2
+nil map absent
+set map present 1
+nil named map absent
+set named map present 3
+nil chan absent
+set chan present 5
+compare true false true false
+int zero present 0

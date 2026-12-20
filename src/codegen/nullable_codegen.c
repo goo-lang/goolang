@@ -14,9 +14,26 @@ LLVMValueRef codegen_create_nullable_with_value(CodeGenerator* codegen, LLVMType
     
     // Nullable structure: { i1 has_value, value_type value }
     LLVMValueRef nullable_val = LLVMGetUndef(nullable_type);
-    
+
+    // A value is present, with one exception: a pointer, map or channel
+    // VALUE that is nil at run time. `if let` is the nil check of ?*T, so a
+    // nil pointer must be absent however it got here (`var p *T; return p`,
+    // a `catch => nil` default). With the constant flag, `if let` entered
+    // its block and the block read through nil (issue #515). A nil map and a
+    // nil channel are the same case: each is one pointer whose nil means "no
+    // value", and `f() == nil` must agree with `if let`. Every wrap site
+    // (return, declaration, assignment, argument, field) comes through this
+    // function. The test is on the SOURCE type, and a slice, a function value
+    // and an interface are not in it: they are not one pointer.
+    LLVMValueRef has_value = codegen_nullable_flag_const(codegen, 0);
+    const bool nil_is_absent = value_type &&
+        (value_type->kind == TYPE_POINTER || value_type->kind == TYPE_MAP ||
+         value_type->kind == TYPE_CHANNEL);
+    if (nil_is_absent && LLVMGetTypeKind(LLVMTypeOf(value)) == LLVMPointerTypeKind) {
+        has_value = LLVMBuildIsNotNull(codegen->builder, value, "nullable.ptr.has_value");
+    }
     nullable_val = LLVMBuildInsertValue(codegen->builder, nullable_val,
-                                        codegen_nullable_flag_const(codegen, 0), 0, "nullable.has_value");
+                                        has_value, 0, "nullable.has_value");
     
     // Coerce the value to match the expected element type of slot 1 before
     // inserting.  Without this, a value whose LLVM type differs from the

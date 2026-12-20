@@ -1,0 +1,148 @@
+// A *T value that is nil at run time converts to an ABSENT ?*T at each place
+// that wraps it: a return, a declaration, an assignment, a call argument and
+// a struct field. A nil map and a nil channel are absent in the same way. `if let` is the nil check of ?*T, so its block must never
+// see a nil pointer (issue #515). ?*T is not Go, so no Go program gives the
+// expected output: each line names what it must print.
+package main
+
+import "fmt"
+
+type Box struct {
+	v int
+}
+
+type Holder struct {
+	b ?*Box
+}
+
+func make1(ok bool) !*Box {
+	if !ok {
+		return error("no box")
+	}
+	return &Box{v: 7}
+}
+
+func literal() ?*Box {
+	return nil
+}
+
+func viaVar(ok bool) ?*Box {
+	var p *Box
+	if ok {
+		p = &Box{v: 1}
+	}
+	return p
+}
+
+func viaCatch(ok bool) ?*Box {
+	b := make1(ok) catch => nil
+	return b
+}
+
+type Table map[string]int
+
+func mapOf(ok bool) ?map[string]int {
+	var m map[string]int
+	if ok {
+		m = make(map[string]int)
+		m["a"] = 1
+	}
+	return m
+}
+
+func tableOf(ok bool) ?Table {
+	var t Table
+	if ok {
+		t = make(Table)
+		t["k"] = 3
+	}
+	return t
+}
+
+func chanOf(ok bool) ?chan int {
+	var c chan int
+	if ok {
+		c = make(chan int, 1)
+		c <- 5
+	}
+	return c
+}
+
+func show(name string, o ?*Box) {
+	if let b = o {
+		fmt.Println(name, "present", b.v)
+	} else {
+		fmt.Println(name, "absent")
+	}
+}
+
+func main() {
+	show("literal", literal())
+	show("return nil var", viaVar(false))
+	show("return set var", viaVar(true))
+	show("catch nil", viaCatch(false))
+	show("catch value", viaCatch(true))
+	fmt.Println("compare", viaVar(false) == nil, viaVar(true) == nil)
+
+	var np *Box
+	sp := &Box{v: 2}
+
+	var d1 ?*Box = np
+	var d2 ?*Box = sp
+	show("decl nil", d1)
+	show("decl set", d2)
+
+	var a ?*Box
+	a = sp
+	show("assign set", a)
+	a = np
+	show("assign nil", a)
+
+	show("arg nil", np)
+	show("arg set", sp)
+
+	h1 := Holder{b: np}
+	h2 := Holder{b: sp}
+	show("field nil", h1.b)
+	show("field set", h2.b)
+
+	if let m = mapOf(false) {
+		fmt.Println("nil map present", len(m))
+	} else {
+		fmt.Println("nil map absent")
+	}
+	if let m = mapOf(true) {
+		fmt.Println("set map present", m["a"])
+	} else {
+		fmt.Println("set map absent")
+	}
+	if let t = tableOf(false) {
+		fmt.Println("nil named map present", len(t))
+	} else {
+		fmt.Println("nil named map absent")
+	}
+	if let t = tableOf(true) {
+		fmt.Println("set named map present", t["k"])
+	} else {
+		fmt.Println("set named map absent")
+	}
+	if let c = chanOf(false) {
+		fmt.Println("nil chan present", c == nil)
+	} else {
+		fmt.Println("nil chan absent")
+	}
+	if let c = chanOf(true) {
+		fmt.Println("set chan present", <-c)
+	} else {
+		fmt.Println("set chan absent")
+	}
+	fmt.Println("compare", mapOf(false) == nil, mapOf(true) == nil, chanOf(false) == nil, chanOf(true) == nil)
+
+	// An optional of a value type is not affected: a zero int is present.
+	var z ?int = 0
+	if let n = z {
+		fmt.Println("int zero present", n)
+	} else {
+		fmt.Println("int zero absent")
+	}
+}
