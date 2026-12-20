@@ -882,6 +882,10 @@ struct goo_channel {
     // rv_full. Reuses not_empty (receivers wait) and not_full (senders wait).
     void* rv_slot;
     int rv_full;
+    // The receivers that wait in goo_chan_recv for a value to be parked.
+    // A non-blocking send (a select case) may hand over only when one is
+    // there to take the value: read and written under ::mutex.
+    int rv_recv_waiting;
     
     // Pattern-specific data
     union {
