@@ -286,11 +286,13 @@ the concrete behavioral quirks discovered while building it:
   returns false and the loop breaks. This is documented in `lanes.go`'s
   `Step` doc comment and verified directly (see Degenerate-shape probes
   below) — do not assume `steps=0` is a no-op.
-- **A non-divisor `count` silently truncates the tail.** `Partition`'s
-  width is `floor(len(arr)/count)`; if `count` does not evenly divide
-  `len(arr)`, the trailing `len(arr) % count` elements are outside every
-  lane's view and are never written by `Run`. This is documented on
-  `Partition` in `lanes.go`, not enforced as a compile error.
+- **A non-divisor `count` panics.** `Partition`'s width is
+  `floor(len(arr)/count)`; if `count` does not evenly divide `len(arr)`,
+  `Partition` panics with `lanes.Partition: count must divide len(arr)`
+  (issue #556). Before that fix the trailing `len(arr) % count` elements
+  were outside every lane's view and were never written by `Run`, with no
+  message. A compile error for the case where both arguments are constants
+  is the second step of #556 and is not implemented.
 - **`Lane.boundary` is fixed at `0.0`** (the Dirichlet constant used by edge
   lanes' missing-neighbor halo) — there is no setter in v1. A non-zero
   boundary would need a new `Partition`/`Run` parameter, out of scope for
