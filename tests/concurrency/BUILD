@@ -43,6 +43,7 @@ goo_cc_test(
     timeout = "short",
     srcs = ["default_thread_count_test.c"],
     deps = [
+        "//include:goo_os_h",
         "//include:runtime_h",
         "//src/runtime",
     ],
