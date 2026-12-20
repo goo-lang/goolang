@@ -237,6 +237,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 // Goo Extensions
 %type <node> error_union_type nullable_type try_expr catch_expr
 %type <node> comptime_block ownership_qualifier if_let_stmt
+%type <node> else_if
 %type <node> attribute attribute_list volatile_expr
 %type <node> match_expr match_case_list match_case pattern guard_condition
 %type <token> chan_pattern
@@ -1277,7 +1278,7 @@ if_stmt:
         if_node->else_stmt = $5;
         $$ = (ASTNode*)if_node;
     }
-    | IF expression block ELSE if_stmt {
+    | IF expression block ELSE else_if {
         IfStmtNode* if_node = (IfStmtNode*)malloc(sizeof(IfStmtNode));
         if_node->base.type = AST_IF_STMT;
         if_node->base.pos = get_current_position();
@@ -1325,7 +1326,7 @@ if_stmt:
         ast_add_child($2, (ASTNode*)if_node);
         $$ = (ASTNode*)wrapper;
     }
-    | IF simple_stmt SEMICOLON expression block ELSE if_stmt {
+    | IF simple_stmt SEMICOLON expression block ELSE else_if {
         IfStmtNode* if_node = (IfStmtNode*)malloc(sizeof(IfStmtNode));
         if_node->base.type = AST_IF_STMT;
         if_node->base.pos = get_current_position();
@@ -1342,6 +1343,15 @@ if_stmt:
     }
     ;
 
+// What may follow `else` other than a block: an `if` or an `if let`, in any
+// mix (issue #507). Before this rule each kind chained only to itself, so
+// `else if let` after a plain `if` was a syntax error. The first token after
+// IF (LET or not) selects the arm, so the rule adds no conflict.
+else_if:
+    if_stmt { $$ = $1; }
+    | if_let_stmt { $$ = $1; }
+    ;
+
 if_let_stmt:
     IF LET identifier ASSIGN expression block {
         IdentifierNode* var_ident = (IdentifierNode*)$3;
@@ -1355,7 +1365,7 @@ if_let_stmt:
         ast_node_free($3);  // Free the temporary identifier node
         $$ = (ASTNode*)if_let_node;
     }
-    | IF LET identifier ASSIGN expression block ELSE if_let_stmt {
+    | IF LET identifier ASSIGN expression block ELSE else_if {
         IdentifierNode* var_ident = (IdentifierNode*)$3;
         IfLetStmtNode* if_let_node = ast_if_let_stmt_new(var_ident->name, $5, $6, $8, get_current_position());
         ast_node_free($3);  // Free the temporary identifier node
