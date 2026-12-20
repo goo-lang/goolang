@@ -198,8 +198,11 @@ ValueInfo* codegen_generate_try_expr_impl(CodeGenerator* codegen, TypeChecker* c
         LLVMTypeRef enclosing_union = codegen_type_to_llvm(codegen, cur->goo_type);
         LLVMValueRef rewrapped =
             codegen_create_error_union_error(codegen, enclosing_union, err_val);
-        // `try` returns early from inside any enclosing map range.
-        codegen_emit_map_iter_ends(codegen, 0, NULL);
+        // `try` that propagates is a function exit like any return: leave
+        // the enclosing map ranges, run the deferred calls, release the
+        // locals. It emitted only the first, so a `defer wg.Done()` never
+        // ran on this path and the waiter hung (#534).
+        codegen_emit_deferred_calls(codegen, checker);
         LLVMBuildRet(codegen->builder, rewrapped);
     } else {
         codegen_error(codegen, expr->pos,
@@ -616,6 +619,10 @@ int codegen_generate_error_union_function(CodeGenerator* codegen, TypeChecker* c
     // Enter function scope
     codegen_enter_function(codegen, func_info);
     codegen_set_insert_point(codegen, func_info->entry_block);
+    // A `defer` in a loop needs the stack mode, as in an ordinary function.
+    // Without this call it reached the static path and stopped the compile
+    // with an internal error.
+    codegen_setup_defer_stack_mode(codegen, func_info, func_decl->body);
 
     // Mirror the type-checker scope for the function body (same pattern
     // as function_codegen.c — without this, type_check_* invocations
