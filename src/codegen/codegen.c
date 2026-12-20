@@ -1064,7 +1064,19 @@ LLVMValueRef codegen_map_value_to_slot(CodeGenerator* codegen, LLVMValueRef valu
         if (!vt) return NULL;
         LLVMValueRef size = LLVMSizeOf(vt);
         LLVMValueRef box = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
-        LLVMBuildStore(codegen->builder, value, box);
+        // `nil` arrives as a null POINTER constant, one word. A boxed type
+        // (slice, interface, funcval) is wider, so a plain store would leave
+        // the rest of the box unwritten: `m[k] = nil; append(m[k], v)` then
+        // read a length and capacity that nothing set (#530). The zero value
+        // of every boxed type that accepts nil is all zero bits.
+        LLVMValueRef stored = value;
+        if (LLVMIsAConstantPointerNull(value) && LLVMGetTypeKind(vt) != LLVMPointerTypeKind) {
+            stored = LLVMConstNull(vt);
+        }
+        // The box has the size of vt. A value of another type would leave
+        // part of it unwritten, or write past its end.
+        GOO_ASSERT(LLVMTypeOf(stored) == vt);
+        LLVMBuildStore(codegen->builder, stored, box);
         return LLVMBuildPtrToInt(codegen->builder, box, i64, "map_slot");
     }
     // Sign-extend a SIGNED integer when widening into the slot, so a negative
