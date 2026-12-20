@@ -1102,8 +1102,28 @@ void variable_free(Variable* var) {
     if (var) {
         free(var->name);
         if (var->comptime_value) comptime_value_free(var->comptime_value);
+        free(var->const_string_value);
         free(var);
     }
+}
+
+int variable_set_const_string(Variable* var, const char* bytes, size_t len) {
+    if (!var || (!bytes && len > (size_t)0)) {
+        return 0;
+    }
+    char* copy = (char*)malloc(len + (size_t)1);
+    if (!copy) {
+        return 0;
+    }
+    if (len > (size_t)0) {
+        memcpy(copy, bytes, len);
+    }
+    copy[len] = '\0';
+    free(var->const_string_value);
+    var->const_string_value = copy;
+    var->const_string_len = len;
+    var->has_const_string_value = 1;
+    return 1;
 }
 
 // Scope management

@@ -423,6 +423,15 @@ typedef struct Variable {
     // main-pass monomorphizer runs. Not owned — the Package is owned by
     // TypeChecker.packages. Tail-appended per the no-header-deps convention.
     struct Package* owner_pkg;
+    // The string twin of the integer cache above, set by type_check_const_decl
+    // when the RHS folds through goo_fold_const_string_ctx. A later const reads
+    // it to fold `Hello + World`, and code generation reads it to emit `pkg.K`
+    // for a string const, which has no global in the importing module.
+    // const_string_value is OWNED (variable_free frees it), holds
+    // const_string_len bytes plus a NUL, and may contain NUL bytes.
+    int has_const_string_value;
+    char* const_string_value;
+    size_t const_string_len;
 } Variable;
 
 // Closures Task 2: cap on simultaneously-open func-literal nesting tracked by
@@ -1424,6 +1433,17 @@ int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr);
 // (e.g. the math/bits len8tab), which otherwise lower to a runtime
 // goo_string_concat call that is not a compile-time constant.
 int goo_fold_const_string(ASTNode* expr, char** out, size_t* out_len);
+
+// Checker-aware sibling of goo_fold_const_string, as goo_fold_const_int_ctx is
+// of goo_fold_const_int: an identifier or a `pkg.K` selector that names a
+// string const folds to its cached bytes (Variable.const_string_value). With a
+// NULL checker it is goo_fold_const_string.
+int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, size_t* out_len);
+
+// Give `var` its own copy of the `len` bytes at `bytes` as its cached string
+// const value. Returns 0 when the allocation fails, and then `var` has no
+// cached value.
+int variable_set_const_string(Variable* var, const char* bytes, size_t len);
 
 // Error reporting
 void type_error(TypeChecker* checker, Position pos, const char* format, ...);

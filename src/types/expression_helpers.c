@@ -696,8 +696,47 @@ int goo_fold_const_float_ctx(TypeChecker* checker, ASTNode* expr, double* out) {
 // stored length. Returns 0 (and allocates nothing kept) for any non-string-
 // literal-concatenation node, so callers fall back to ordinary codegen.
 int goo_fold_const_string(ASTNode* expr, char** out, size_t* out_len) {
+    return goo_fold_const_string_ctx(NULL, expr, out, out_len);
+}
+
+// A malloc'd copy of `len` bytes with a NUL after them, or NULL.
+static char* const_string_dup(const char* bytes, size_t len) {
+    char* buf = (char*)malloc(len + (size_t)1);
+    if (!buf) {
+        return NULL;
+    }
+    if (len > (size_t)0) {
+        memcpy(buf, bytes, len);
+    }
+    buf[len] = '\0';
+    return buf;
+}
+
+int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, size_t* out_len) {
     if (!expr || !out || !out_len) return 0;
     switch (expr->type) {
+        case AST_IDENTIFIER:
+        case AST_SELECTOR_EXPR: {
+            if (!checker) {
+                return 0;
+            }
+            const Variable* var = expr->type == AST_IDENTIFIER
+                ? type_checker_lookup_variable(checker, ((IdentifierNode*)expr)->name)
+                : goo_lookup_pkg_const(checker, expr);
+            if (!var || !var->has_const_string_value) {
+                return 0;
+            }
+            // The flag and the buffer are set together
+            // (variable_set_const_string), and the copy below reads the buffer.
+            GOO_ASSERT(var->const_string_value != NULL);
+            char* buf = const_string_dup(var->const_string_value, var->const_string_len);
+            if (!buf) {
+                return 0;
+            }
+            *out = buf;
+            *out_len = var->const_string_len;
+            return 1;
+        }
         case AST_LITERAL: {
             LiteralNode* lit = (LiteralNode*)expr;
             if (lit->literal_type != TOKEN_STRING) return 0;
@@ -714,8 +753,8 @@ int goo_fold_const_string(ASTNode* expr, char** out, size_t* out_len) {
             if (b->operator != TOKEN_PLUS) return 0; // only concatenation folds
             char *lbuf = NULL, *rbuf = NULL;
             size_t llen = 0, rlen = 0;
-            if (!goo_fold_const_string(b->left, &lbuf, &llen)) return 0;
-            if (!goo_fold_const_string(b->right, &rbuf, &rlen)) { free(lbuf); return 0; }
+            if (!goo_fold_const_string_ctx(checker, b->left, &lbuf, &llen)) return 0;
+            if (!goo_fold_const_string_ctx(checker, b->right, &rbuf, &rlen)) { free(lbuf); return 0; }
             char* buf = (char*)malloc(llen + rlen + 1);
             if (!buf) { free(lbuf); free(rbuf); return 0; }
             if (llen > 0) memcpy(buf, lbuf, llen);
