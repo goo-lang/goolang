@@ -1,4 +1,7 @@
-7
-64
-100
-5
+loc! shadow? 4
+innerloc!
+loc/shadow
+20 301 5
+14
+30 10
+pkg! 6 3 3
