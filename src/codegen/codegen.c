@@ -1073,6 +1073,9 @@ LLVMValueRef codegen_map_value_to_slot(CodeGenerator* codegen, LLVMValueRef valu
         if (LLVMIsAConstantPointerNull(value) && LLVMGetTypeKind(vt) != LLVMPointerTypeKind) {
             stored = LLVMConstNull(vt);
         }
+        // The box has the size of vt. A value of another type would leave
+        // part of it unwritten, or write past its end.
+        GOO_ASSERT(LLVMTypeOf(stored) == vt);
         LLVMBuildStore(codegen->builder, stored, box);
         return LLVMBuildPtrToInt(codegen->builder, box, i64, "map_slot");
     }
