@@ -19,7 +19,7 @@
 # assertion-density-probe.patch, so tools/check_control_patches.sh still
 # proves that it applies.
 set -euo pipefail
-# A hook that exports GIT_DIR would point git at another repository.
+# A hook that exports GIT_DIR would point `git apply` at another repository.
 unset GIT_DIR GIT_WORK_TREE
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 [ "$#" -eq 2 ] || { echo "usage: $0 apply|revert <gate>" >&2; exit 2; }
@@ -27,8 +27,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 
 PATCH=tools/teeth/analyser/assertion-density-probe.patch
 FLOOR=scripts/assertion-density-baseline.txt
-# Outside the work tree, so no gate that scans the tree sees the copy.
-SAVED="$(git rev-parse --absolute-git-dir)/assertion-density-control.floor"
+# Next to the floor, and not ignored by git: a run that was killed before its
+# revert then shows in `git status`. No gate reads a file of this name.
+SAVED="$FLOOR.control-saved"
 
 case "$1" in
     apply)
