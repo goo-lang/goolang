@@ -1,0 +1,32 @@
+package main
+
+import "fmt"
+
+// A nil stored as a map value of a boxed type (#530). The box has the size
+// of the value type, so a nil must fill all of it: a slice header is three
+// words, and the store wrote one.
+
+type shape interface{ area() int }
+
+func main() {
+	m := map[string][]string{}
+	m["a"] = nil
+	m["a"] = append(m["a"], "x")
+	fmt.Println(len(m["a"]), m["a"][0])
+
+	lit := map[string][]int{"k": nil}
+	lit["k"] = append(lit["k"], 7)
+	fmt.Println(len(lit["k"]), cap(lit["k"]) >= 1, lit["k"][0])
+
+	n := map[int][]int{}
+	n[1] = nil
+	fmt.Println(len(n[1]), cap(n[1]), n[1] == nil)
+
+	f := map[string]func() int{}
+	f["z"] = nil
+	fmt.Println(f["z"] == nil)
+
+	s := map[string]shape{}
+	s["q"] = nil
+	fmt.Println(s["q"] == nil)
+}
