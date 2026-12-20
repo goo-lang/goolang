@@ -282,6 +282,7 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
         copy->is_builtin = v->is_builtin;
         copy->func_decl_node = v->func_decl_node;
         copy->owner_pkg = owner;
+        copy->is_package_var = (v->decl_node != NULL) && (v->decl_node->type == AST_VAR_DECL);
         // Arc 12 (p): carry the folded-constant cache — this export copy is
         // what goo_lookup_pkg_const resolves `pkg.K` through, so without it
         // every cross-package const was unfoldable: the representability
@@ -3314,17 +3315,19 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     return 1;
 }
 
-// The name of the first VARIABLE that a const value reads, or NULL. Go
+// The node of the first VARIABLE that a const value reads, or NULL. Go
 // refuses such a const ("is not constant"), and code generation cannot emit
 // it: at package level there is no block to load the variable in, and the
 // compiler stopped with a segmentation fault (issue #514).
 //
 // A variable is a Variable that a VarDeclNode backs (decl_node), and a
 // `comptime` parameter is not one: its value is a constant in each
-// specialized body. The walk reads identifiers under unary and binary
-// operators only. A call is left to the paths that fold it or refuse it,
-// because `len(a)` of an array variable is a constant in Go.
-static const char* const_value_reads_variable(TypeChecker* checker, const ASTNode* expr) {
+// specialized body. A variable of an imported package (`pkg.Name`) is one
+// too: its export copy has no decl_node and carries is_package_var instead
+// (#517). The walk reads identifiers and package selectors under unary and
+// binary operators only. A call is left to the paths that fold it or refuse
+// it, because `len(a)` of an array variable is a constant in Go.
+static const ASTNode* const_value_reads_variable(TypeChecker* checker, ASTNode* expr) {
     if (!expr) {
         return NULL;
     }
@@ -3338,13 +3341,19 @@ static const char* const_value_reads_variable(TypeChecker* checker, const ASTNod
             if (((const VarDeclNode*)var->decl_node)->is_comptime_param) {
                 return NULL;
             }
-            return name;
+            return expr;
+        }
+        case AST_SELECTOR_EXPR: {
+            // goo_lookup_pkg_const answers only for `pkg.Name` with pkg an
+            // imported package, so a struct field selector is never matched.
+            const Variable* exported = goo_lookup_pkg_const(checker, expr);
+            return (exported && exported->is_package_var) ? expr : NULL;
         }
         case AST_UNARY_EXPR:
             return const_value_reads_variable(checker, ((const UnaryExprNode*)expr)->operand);
         case AST_BINARY_EXPR: {
             const BinaryExprNode* b = (const BinaryExprNode*)expr;
-            const char* left = const_value_reads_variable(checker, b->left);
+            const ASTNode* left = const_value_reads_variable(checker, b->left);
             return left ? left : const_value_reads_variable(checker, b->right);
         }
         default:
@@ -3469,10 +3478,21 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     // resolve the real length instead of the placeholder-10 fallback. This is
     // independent of (and does not replace) the goo_fold_const_int call
     // above, which only decides int64-vs-uint64 for an untyped const's Type.
-    const char* read_variable = const_value_reads_variable(checker, const_decl->values);
+    const ASTNode* read_variable = const_value_reads_variable(checker, const_decl->values);
     if (read_variable) {
-        type_error(checker, const_decl->values->pos,
-                   "Constant value is not constant: '%s' is a variable", read_variable);
+        if (read_variable->type == AST_SELECTOR_EXPR) {
+            const SelectorExprNode* sel = (const SelectorExprNode*)read_variable;
+            // The walk returns a selector only when its base is an identifier
+            // that names an imported package (goo_lookup_pkg_const).
+            GOO_ASSERT(sel->expr != NULL && sel->expr->type == AST_IDENTIFIER);
+            type_error(checker, const_decl->values->pos,
+                       "Constant value is not constant: '%s.%s' is a variable",
+                       ((const IdentifierNode*)sel->expr)->name, sel->selector);
+        } else {
+            type_error(checker, const_decl->values->pos,
+                       "Constant value is not constant: '%s' is a variable",
+                       ((const IdentifierNode*)read_variable)->name);
+        }
         if (comptime_val) { comptime_value_free(comptime_val); }
         return 0;
     }

@@ -432,6 +432,10 @@ typedef struct Variable {
     int has_const_string_value;
     char* const_string_value;
     size_t const_string_len;
+    // Set on the EXPORT COPY of a package-level `var` (package_export_filter).
+    // The copy has no decl_node, so this flag is the only way a reader of
+    // `pkg.Name` can tell a variable from a constant (#517).
+    int is_package_var;
 } Variable;
 
 // Closures Task 2: cap on simultaneously-open func-literal nesting tracked by
