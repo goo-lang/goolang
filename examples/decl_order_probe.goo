@@ -1,0 +1,85 @@
+// decl_order_probe: a package-level const or var may use a const, a var or
+// a function that the source declares AFTER it (issues #504 and #505).
+//
+// Go checks package-level declarations in dependency order, not source
+// order. Goo checked them in source order, so each of these lines failed
+// with "Undefined variable":
+//
+//   const A = B + 1      // B is below
+//   var D = f()          // f is below
+//
+// The type checker now checks a later declaration on demand, at its first
+// use, and code generation emits the const and var declarations in the order
+// in which the checker finished them. A cycle is an error (see
+// tests/golden/reject/decl_order_cycle_reject.goo).
+//
+// NOT covered, and still a deviation from Go: a dependency that exists only
+// through a function BODY (`var a = f()` where f reads `var b = g()`). Go
+// initialises b first. Goo initialises in the order above, which sees only
+// the names in the initialiser itself.
+//
+// Expected output confirmed with `go run` on a copy of this program.
+package main
+
+import "fmt"
+
+// A const that names a later const, and a chain of three.
+const A = B + 1
+const B = 2
+const C1 = C2 * 2
+const C2 = C3 + 1
+const C3 = 10
+
+// A typed const and a string const, each from a later one. (A const that
+// CONCATENATES two string consts is refused in any order, a separate defect.)
+const K int8 = KBase + 1
+const Greeting = Hello
+const KBase = 4
+const Hello = "hello"
+
+// A later const group with iota.
+const Last = Blue + 1
+
+const (
+	Red = iota
+	Green
+	Blue
+)
+
+// A var that calls a later function (#505), with and without a type.
+var D = f()
+var E int = f() + A
+
+// A var that names a later var. Go gives 7 and 8.
+var P = Q
+var Q = 7
+var R = S + 1
+var S = f()
+
+// A function literal that names a later const and a later var.
+var Lit = func() int { return Late + LateVar }
+
+const Late = 30
+
+var LateVar = 12
+
+// A composite literal with later elements.
+var Table = []int{T0, T1, f()}
+
+const T0 = 100
+const T1 = 200
+
+func f() int {
+	return 7
+}
+
+func main() {
+	fmt.Println(A, B)
+	fmt.Println(C1, C2, C3)
+	fmt.Println(K, Greeting)
+	fmt.Println(Last)
+	fmt.Println(D, E)
+	fmt.Println(P, Q, R, S)
+	fmt.Println(Lit())
+	fmt.Println(Table[0], Table[1], Table[2])
+}

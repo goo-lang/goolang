@@ -857,6 +857,22 @@ struct TypeChecker {
     Type** decl_struct_types;
     size_t decl_struct_count;
     size_t decl_struct_cap;
+
+    // Dependency order of package-level declarations (issues #504, #505).
+    // decl_unit is the set of top-level declarations of the unit (main, or
+    // one package) whose signatures are being checked. It is non-NULL only
+    // during that pass, and it is what lets a use of a later const, var or
+    // function check that declaration on demand
+    // (type_checker_resolve_pending_decl).
+    //
+    // value_decl_order lists the const and var declarations of the LAST
+    // unit checked, in the order in which their checks finished: each one
+    // comes after every declaration its value names. Codegen emits them in
+    // this order (codegen_generate_unit_value_decls). The nodes are borrowed.
+    struct DeclUnit* decl_unit;
+    struct ASTNode** value_decl_order;
+    size_t value_decl_order_count;
+    size_t value_decl_order_cap;
 };
 
 // Type creation functions
@@ -1029,6 +1045,16 @@ Variable* variable_new(const char* name, Type* type, Position pos);
 void variable_free(Variable* var);
 int scope_add_variable(Scope* scope, Variable* var);
 Variable* scope_lookup_variable(Scope* scope, const char* name);
+
+// Check, now, a package-level const, var or function named `name` that the
+// current unit declares but has not checked yet. `use_pos` is the position
+// of the use, for the cycle diagnostic.
+//   1  a declaration of `name` was checked: look the name up again.
+//   0  no unchecked declaration has this name.
+//  -1  the declaration failed, or it is being checked already (a cycle).
+//      The diagnostic was printed.
+int type_checker_resolve_pending_decl(TypeChecker* checker, const char* name,
+                                      Position use_pos);
 Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name);
 
 // P4.3 (packages-B, cross-package methods): resolve a method Variable for

@@ -624,20 +624,21 @@ int codegen_predeclare_functions(CodeGenerator* codegen, TypeChecker* checker, A
 // finds the list recorded and skips the const and var declarations. Returns 1
 // on success, 0 on failure.
 int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decls);
+// The same, for ALL files of one unit (a package, or the main directory) in
+// one call, in DEPENDENCY order: the order in which the type checker
+// finished the const and var declarations (checker->value_decl_order), so
+// `const A = B + 1` is generated after a later `const B`. Call it right
+// after the unit is type-checked and before codegen_generate_program runs
+// for any of its files. It is an error if the checker's list is not exactly
+// the const and var declarations of `programs`.
+int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* checker,
+                                      ASTNode** programs, size_t program_count);
 int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
-// Task 2 / var-init cluster: does `decls` (a program's top-level declaration
-// list) contain any package-level `var` whose initializer will be deferred
-// to goo.global_init() (see codegen_generate_var_decl's module-scope path)?
-// codegen_generate_program calls this BEFORE generating any function body,
-// so goo.global_init's prototype can be pre-created — a call to it inserted
-// into `main`'s prologue then resolves via LLVMGetNamedFunction regardless
-// of main's position in source order relative to the deferred var(s).
-int codegen_program_needs_global_init(ASTNode* decls);
 // Synthesize (fill in the body of the already-prototyped) goo.global_init()
 // from the deferred global-initializer list collected while generating every
-// top-level declaration. No-op (returns 1) if codegen_program_needs_global_init
-// found nothing to defer — the prototype was never created, so there is
+// top-level declaration. No-op (returns 1) if nothing was deferred — the
+// first deferral creates the prototype, so without one there is
 // nothing to fill in. Must be called once, after every top-level declaration
 // has been generated (codegen_generate_program) so every global and every
 // function this initializer might reference already exists in the module.

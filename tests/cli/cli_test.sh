@@ -113,6 +113,49 @@ const N = 4
 var V = 10
 EOF2
 
+# Issue #504: a const in the FIRST file (sorted) names a const that the
+# SECOND file declares. The type checker must check Whole on demand.
+mkdir -p "$WORK/constorder"
+cat > "$WORK/constorder/a.go" <<'EOF2'
+package main
+
+const Half = Whole / 2
+EOF2
+cat > "$WORK/constorder/b.go" <<'EOF2'
+package main
+
+import "fmt"
+
+const Whole = 64
+
+func main() {
+	fmt.Println(Half)
+}
+EOF2
+
+# Issue #506: main is in the FIRST file and a LATER file has a var with a
+# call in its initialiser. The call from main to goo.global_init needs the
+# prototype before main's body is generated, whichever file has the var.
+mkdir -p "$WORK/initorder"
+cat > "$WORK/initorder/a.go" <<'EOF2'
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(D)
+}
+EOF2
+cat > "$WORK/initorder/b.go" <<'EOF2'
+package main
+
+func f() int {
+	return 7
+}
+
+var D = f()
+EOF2
+
 # A directory with no buildable source files must be refused cleanly.
 mkdir -p "$WORK/emptydir"
 
@@ -316,6 +359,10 @@ check dir-binary-runs          0     "hello 42"    empty                "$WORK/d
 check dir-output-collision     1     ""            "already exists and is a directory" sh -c "cd '$WORK' && '$COMPILER' build ./dirpkg"
 check dir-const-forward-ref    0     ""            empty                sh -c "cd '$WORK/constdir' && '$COMPILER' build ."
 check dir-const-forward-run    0     "8 11"        empty                "$WORK/constdir/constdir"
+check dir-const-order-build    0     ""            empty                sh -c "cd '$WORK/constorder' && '$COMPILER' build ."
+check dir-const-order-run      0     "32"          empty                "$WORK/constorder/constorder"
+check dir-init-order-build     0     ""            empty                sh -c "cd '$WORK/initorder' && '$COMPILER' build ."
+check dir-init-order-run       0     "7"           empty                "$WORK/initorder/initorder"
 check dir-no-sources           1     ""            "no buildable source files" "$COMPILER" build "$WORK/emptydir"
 # `goo test` on a package with no _test files: Go prints a no-tests line and
 # exits 0 rather than treating it as an error.

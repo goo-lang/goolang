@@ -531,14 +531,8 @@ static int is_value_decl(const ASTNode* decl) {
 // So whichever call arrives first emits them all, and the other finds the
 // record. A failure ends the whole compile, so an early record never hides a
 // retry that would have run.
-int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decls) {
-    if (!codegen || !checker) {
-        return 0;
-    }
-    if (!decls) {
-        return 1;
-    }
-
+// Record `decls` as generated. Returns 1 if it was recorded already.
+static int value_decls_claim(CodeGenerator* codegen, ASTNode* decls) {
     for (size_t i = 0; i < codegen->value_decls_done_count; i++) {
         if (codegen->value_decls_done[i] == decls) {
             return 1;
@@ -552,12 +546,69 @@ int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, A
     }
     GOO_ASSERT(codegen->value_decls_done_count < codegen->value_decls_done_capacity);
     codegen->value_decls_done[codegen->value_decls_done_count++] = decls;
+    return 0;
+}
+
+int codegen_generate_value_decls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decls) {
+    if (!codegen || !checker) {
+        return 0;
+    }
+    if (!decls) {
+        return 1;
+    }
+
+    if (value_decls_claim(codegen, decls)) {
+        return 1;
+    }
 
     for (ASTNode* decl = decls; decl; decl = decl->next) {
         if (!is_value_decl(decl)) {
             continue;
         }
         if (!codegen_generate_declaration(codegen, checker, decl)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* checker,
+                                      ASTNode** programs, size_t program_count) {
+    if (!codegen || !checker || !programs) {
+        return 0;
+    }
+
+    // The checker's list must be these files' declarations and nothing else.
+    // A list from another unit would generate the wrong declarations and
+    // skip these, so refuse it and do not fall back to source order.
+    size_t expected = 0;
+    Position where = {0};
+    for (size_t i = 0; i < program_count; i++) {
+        ASTNode* decls = ((ProgramNode*)programs[i])->decls;
+        for (const ASTNode* decl = decls; decl; decl = decl->next) {
+            if (is_value_decl(decl)) {
+                expected++;
+            }
+        }
+        if (decls) {
+            where = decls->pos;
+            if (value_decls_claim(codegen, decls)) {
+                codegen_error(codegen, where,
+                              "Internal error: const and var declarations generated twice");
+                return 0;
+            }
+        }
+    }
+    if (expected != checker->value_decl_order_count) {
+        codegen_error(codegen, where,
+                      "Internal error: %zu const and var declaration(s), but the "
+                      "type checker ordered %zu",
+                      expected, checker->value_decl_order_count);
+        return 0;
+    }
+
+    for (size_t i = 0; i < checker->value_decl_order_count; i++) {
+        if (!codegen_generate_declaration(codegen, checker, checker->value_decl_order[i])) {
             return 0;
         }
     }
@@ -657,33 +708,14 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         return 0;
     }
 
-    // Task 2 / var-init cluster: pre-create goo.global_init's prototype
-    // (no body yet) BEFORE any function body is generated. Without this, a
-    // package-level `var` that ends up deferred but appears textually AFTER
-    // `func main` would mean the call inserted into main's prologue (see
-    // codegen_generate_function_decl's is_entry_main branch) can't find the
-    // symbol yet — LLVMGetNamedFunction would return NULL at that point,
-    // since the actual body-filling pass (codegen_generate_global_init_
-    // function below) only runs after every declaration, including main
-    // itself, has been generated. The prototype-now/body-later split lets
-    // main call it regardless of declaration order.
-    //
-    // MAIN PACKAGE ONLY (Task 2b): codegen_generate_program also runs once
-    // per imported package into this same module. Packages can never defer
-    // (codegen_generate_var_decl rejects package-scope deferral cleanly),
-    // but the pre-pass OVER-approximates — it runs before any declaration
-    // is generated, so it cannot resolve const identifiers, and a goostd
-    // lookup table like utf8's `first` (elements are const identifiers)
-    // would be misread as "needs init". A package pass would then create —
-    // and its fill call below would body-fill — a goo.global_init that
-    // collides with main's own. Gate both the prototype and the fill on
-    // the main pass.
+    // goo.global_init belongs to the MAIN package only (Task 2b):
+    // codegen_generate_program also runs once per imported package into this
+    // same module, and a package can never defer (codegen_generate_var_decl
+    // rejects package-scope deferral cleanly). The prototype is created by
+    // the first deferral (codegen_defer_global_init), which happens while
+    // the const and var declarations are generated, before any function
+    // body, so main's prologue finds it whatever file or line holds the var.
     int is_main_pass = (checker->current_package == NULL);
-    if (is_main_pass && codegen_program_needs_global_init(prog->decls)) {
-        LLVMTypeRef void_ty = LLVMVoidTypeInContext(codegen->context);
-        LLVMTypeRef fn_ty = LLVMFunctionType(void_ty, NULL, 0, 0);
-        LLVMAddFunction(codegen->module, "goo.global_init", fn_ty);
-    }
 
     // Function-generics Task 9: stamp every recorded generic instantiation's
     // specialized function BEFORE the body-emitting declaration loop below.
@@ -702,8 +734,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // packages, goo.c) — by the time main's codegen_generate_program call
     // reaches here, every package has already been type-checked (and
     // codegen'd), so the full instantiation list is already present. Gating
-    // on is_main_pass, mirroring the goo.global_init prototype gate just
-    // above, runs the worklist exactly once instead of once per package (the
+    // on is_main_pass, as the goo.global_init fill below is, runs the worklist exactly once instead of once per package (the
     // LLVMGetNamedFunction dedup inside codegen_monomorphize would make a
     // repeat harmless, but there is no reason to redo the work).
     if (is_main_pass && !codegen_monomorphize(codegen, checker)) {
@@ -730,7 +761,7 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // generating the declarations above. Must run after the loop: every
     // global and every function this initializer might call (e.g. `var w =
     // double(x)`) needs to already exist in the module. Main pass only —
-    // see the prototype gate above.
+    // see is_main_pass above.
     if (is_main_pass && !codegen_generate_global_init_function(codegen, checker)) {
         return 0;
     }

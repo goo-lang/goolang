@@ -1,0 +1,14 @@
+// A package-level var whose initialiser names itself through a later var.
+// Go refuses the program with "initialization cycle".
+package main
+
+import "fmt"
+
+var X = Y
+var Y = next(X)
+
+func next(n int) int { return n + 1 }
+
+func main() {
+	fmt.Println(X, Y)
+}
