@@ -1,0 +1,13 @@
+// The value of a const cannot read a var. The compiler stopped with a
+// segmentation fault on this program (issue #514).
+package main
+
+import "fmt"
+
+var V = "v"
+
+const W = V + "x"
+
+func main() {
+	fmt.Println(W)
+}
