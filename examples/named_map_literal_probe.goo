@@ -1,0 +1,54 @@
+package main
+
+import "fmt"
+
+type Table map[string]int
+
+type Grid map[int]string
+
+type Point struct {
+	X int
+	Y int
+}
+
+type Places map[string]Point
+
+type Nested map[string][]int
+
+func total(t Table) int {
+	n := 0
+	for _, v := range t {
+		n += v
+	}
+	return n
+}
+
+func main() {
+	t := Table{"k": 3}
+	fmt.Println(t["k"], len(t))
+
+	u := Table{
+		"a": 1,
+		"b": 2,
+		"c": 3,
+	}
+	fmt.Println(len(u), total(u))
+
+	key := "var"
+	w := Table{"lit": 1, key: 2}
+	fmt.Println(w["lit"], w["var"], len(w))
+
+	g := Grid{1: "one", 2 + 3: "five"}
+	fmt.Println(g[1], g[5], len(g))
+
+	p := Places{"origin": {0, 0}, "far": {X: 7, Y: 9}}
+	fmt.Println(p["origin"].X, p["far"].Y, len(p))
+
+	n := Nested{"a": {1, 2, 3}, "b": {}}
+	fmt.Println(len(n["a"]), len(n["b"]))
+
+	fmt.Println(total(Table{"x": 40, "y": 2}))
+
+	q := Point{X: 1, Y: 2}
+	fmt.Println(q.X, q.Y)
+}

@@ -1,0 +1,12 @@
+package main
+
+// A map literal of a named type cannot mix `key: value` and bare values (#518).
+
+import "fmt"
+
+type Table map[string]int
+
+func main() {
+	t := Table{"a": 1, 2}
+	fmt.Println(len(t))
+}
