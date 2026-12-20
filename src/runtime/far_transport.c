@@ -65,6 +65,11 @@ static void far_slot_free(int i) {
 // A handle is `generation * FAR_MAX_SOCKETS + slot`: the slot is the
 // remainder, and the generation of the slot at the open is the quotient.
 static int64_t far_handle_make(int slot, uint64_t gen) {
+    // The lookup takes the slot back as the remainder, so a slot outside the
+    // table would name a different slot. A generation past this limit would
+    // make a negative handle, which the lookup refuses as never opened.
+    GOO_ASSERT((slot >= 0) && (slot < FAR_MAX_SOCKETS));
+    GOO_ASSERT(gen <= ((uint64_t)INT64_MAX / (uint64_t)FAR_MAX_SOCKETS));
     const uint64_t uh = (gen * (uint64_t)FAR_MAX_SOCKETS) + (uint64_t)slot;
     return (int64_t)uh;
 }
