@@ -3231,6 +3231,31 @@ int codegen_generate_global_init_function(CodeGenerator* codegen, TypeChecker* c
 #endif
 }
 
+#if LLVM_AVAILABLE
+// The checker Variable of the const that is declared HERE, or NULL.
+//
+// At package level that is the Variable the type checker made, found through
+// the scope chain. In a function body the checker's own scopes are gone by
+// codegen time, and codegen registers each local const again in the scope it
+// pushed for the enclosing block. There only that scope counts: a lookup
+// through the chain finds a package const (or a const of an outer block) of
+// the same name, and the local then took its type, and a later
+// `const m = N * 2` folded the outer value.
+static Variable* const_decl_own_variable(const CodeGenerator* codegen, TypeChecker* checker,
+                                         const char* name) {
+    if (!codegen->current_function) {
+        return type_checker_lookup_variable(checker, name);
+    }
+    GOO_ASSERT(checker->current_scope != NULL);
+    for (Variable* v = checker->current_scope->variables; v != NULL; v = v->next) {
+        if (strcmp(v->name, name) == 0) {
+            return v;
+        }
+    }
+    return NULL;
+}
+#endif
+
 int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, decl->pos, "LLVM support not available");
@@ -3258,7 +3283,7 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
             const uint64_t folded = folded_ci.bits;
             for (size_t i = 0; i < const_decl->name_count; i++) {
                 const char* const_name = const_decl->names[i];
-                Variable* known = type_checker_lookup_variable(checker, const_name);
+                Variable* known = const_decl_own_variable(codegen, checker, const_name);
                 Type* ct = known ? known->type : NULL;
                 // Arc 11 (q): honor the DECLARED type before falling back
                 // to the untyped default — a LOCAL typed const's checker
@@ -3359,13 +3384,12 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
     {
         char* sbuf = NULL;
         size_t slen = 0;
-        // A const NAME as an operand folds at package level only. In a
-        // function body the checker's scope chain here is not the body's: a
-        // local that shadows a package const is not in it, so the fold would
-        // read the wrong const. There the literal-only fold stays, and a
-        // local const that names a const is refused below, as before.
-        TypeChecker* fold_ctx = codegen->current_function ? NULL : checker;
-        if (goo_fold_const_string_ctx(fold_ctx, const_decl->values, &sbuf, &slen)) {
+        // A const NAME as an operand resolves through the checker's scope
+        // chain. In a function body that chain is the one codegen rebuilt,
+        // and every local const is registered in it (below, and on the two
+        // other paths of this function), so a local that shadows a package
+        // const is found first.
+        if (goo_fold_const_string_ctx(checker, const_decl->values, &sbuf, &slen)) {
             LLVMValueRef sval = codegen_const_string_value(codegen, sbuf, slen);
             Type* st = type_checker_get_builtin(checker, TYPE_STRING);
             LLVMTypeRef lt = codegen_type_to_llvm(codegen, st);
@@ -3385,12 +3409,23 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
                     free(sbuf);
                     return 0;
                 }
-                if (!type_checker_lookup_variable(checker, const_name)) {
+                if (!const_decl_own_variable(codegen, checker, const_name)) {
                     Variable* tcv = variable_new(const_name, st, decl->pos);
-                    if (tcv) {
-                        tcv->is_initialized = 1;
-                        scope_add_variable(checker->current_scope, tcv);
+                    // The cache is what lets a later const name this one. A
+                    // Variable with no cache would shadow the outer const and
+                    // then refuse the fold, so register both or neither.
+                    if (tcv && !variable_set_const_string(tcv, sbuf, slen)) {
+                        variable_free(tcv);
+                        tcv = NULL;
                     }
+                    if (!tcv) {
+                        codegen_error(codegen, decl->pos,
+                                      "out of memory recording string constant '%s'", const_name);
+                        free(sbuf);
+                        return 0;
+                    }
+                    tcv->is_initialized = 1;
+                    scope_add_variable(checker->current_scope, tcv);
                 }
             }
             free(sbuf);
@@ -3492,7 +3527,7 @@ fallback:;
         // type-checker Variable; a LOCAL const (inside a function body) does not
         // — its type-check scope was torn down after that function was checked —
         // so fall back to the type inferred for the initializer during codegen.
-        Variable* var = type_checker_lookup_variable(checker, const_name);
+        Variable* var = const_decl_own_variable(codegen, checker, const_name);
         Type* const_type = var ? var->type : const_value->goo_type;
         if (!const_type) {
             codegen_error(codegen, decl->pos, "Cannot determine type for constant '%s'", const_name);
@@ -3538,8 +3573,10 @@ fallback:;
         // function entry — a LOCAL const would otherwise read as "Undefined
         // variable". A package-level const's Variable already persists from the
         // type-check pass, so only register when the name is not already in
-        // scope (avoids a duplicate).
-        if (!type_checker_lookup_variable(checker, const_name)) {
+        // scope (avoids a duplicate). "In scope" is the const's OWN scope: a
+        // local that shadows an outer const must be registered too, or a
+        // later const that names it folds the outer value.
+        if (!var) {
             Variable* tcv = variable_new(const_name, const_type, decl->pos);
             if (tcv) {
                 tcv->is_initialized = 1;
