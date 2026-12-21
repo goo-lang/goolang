@@ -1,0 +1,12 @@
+// Issue #528: a write to a nil map runs the deferred calls, then exits with
+// code 2.
+package main
+
+import "fmt"
+
+func main() {
+	defer fmt.Println("main deferred")
+	var m map[string]int
+	m["a"] = 1
+	fmt.Println("unreachable")
+}

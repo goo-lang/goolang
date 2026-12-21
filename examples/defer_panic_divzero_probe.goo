@@ -1,0 +1,16 @@
+// Issue #528: an integer division by zero runs the deferred calls, then exits
+// with code 2. The divisor is a run-time value.
+package main
+
+import "fmt"
+
+func div(a int, b int) int {
+	defer fmt.Println("div deferred")
+	return a / b
+}
+
+func main() {
+	defer fmt.Println("main deferred")
+	zero := 0
+	fmt.Println(div(10, zero))
+}

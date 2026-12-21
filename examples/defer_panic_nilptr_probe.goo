@@ -1,0 +1,20 @@
+// Issue #528: a nil pointer dereference runs the deferred calls, then exits
+// with code 2.
+package main
+
+import "fmt"
+
+type node struct {
+	val int
+}
+
+func read(p *node) int {
+	defer fmt.Println("read deferred")
+	return p.val
+}
+
+func main() {
+	defer fmt.Println("main deferred")
+	var p *node
+	fmt.Println(read(p))
+}

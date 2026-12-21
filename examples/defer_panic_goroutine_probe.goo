@@ -1,0 +1,18 @@
+// Issue #528: a panic in a goroutine runs the deferred calls of THAT goroutine
+// only. main waits on a channel that nothing sends to, so the process ends
+// through the panic and main's own deferred call never runs.
+package main
+
+import "fmt"
+
+func worker() {
+	defer fmt.Println("worker deferred")
+	panic("worker failed")
+}
+
+func main() {
+	defer fmt.Println("main deferred")
+	done := make(chan int)
+	go worker()
+	<-done
+}

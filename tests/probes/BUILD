@@ -673,6 +673,41 @@ goo_valgrind_probe(
     env = {"ARENA_FREE_PROBE_NAMES": " ".join(_ARENA_FREE_PROBE_NAMES)},
 )
 
+# The #528 matrix: each program is a golden fixture whose -O0 build comes from
+# //examples. The row is NAME:EXIT, the exit code the program has by design (a
+# panic program exits 2). One list, shared by the target and the script.
+_DEFER_PANIC_ROWS = [
+    "defer_panic_explicit_probe:2",
+    "defer_panic_index_array_probe:2",
+    "defer_panic_index_slice_probe:2",
+    "defer_panic_nilmap_probe:2",
+    "defer_panic_nilptr_probe:2",
+    "defer_panic_divzero_probe:2",
+    "defer_panic_nested_probe:2",
+    "defer_panic_loop_probe:2",
+    "defer_panic_goroutine_probe:2",
+    "defer_panic_wg_done_probe:2",
+    "defer_panic_errorunion_probe:2",
+    "defer_inline_env_recursion_probe:0",
+    "defer_loop_closure_probe:0",
+    "defer_panic_in_defer_probe:2",
+    "defer_panic_waitgroup_probe:2",
+]
+
+# #528: a panic runs the deferred calls. Valgrind must see no memory error in
+# any of them: an inline env that is freed, a frame read after it went, or a
+# deferred call that runs twice.
+goo_valgrind_probe(
+    name = "defer_panic_valgrind_probe",
+    script = "//:scripts/defer_panic_valgrind_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    prebuilt = {
+        row.split(":")[0]: "//examples:golden_build__" + row.split(":")[0]
+        for row in _DEFER_PANIC_ROWS
+    },
+    env = {"DEFER_PANIC_PROBE_ROWS": " ".join(_DEFER_PANIC_ROWS)},
+)
+
 # The --self-test of the three scripts that 7A moved out of the Makefile. Each
 # runs the script on C programs with a known result (a clean one, a leaking
 # one, a use-after-free one), so the gate runs themselves carry no self-test

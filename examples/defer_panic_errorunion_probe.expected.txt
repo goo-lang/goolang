@@ -1,0 +1,6 @@
+inner deferred
+risky deferred
+a = 1
+inner deferred
+risky deferred
+main deferred

@@ -1,0 +1,25 @@
+// Issue #528: `defer wg.Done()` in a goroutine that panics. The deferred
+// calls run innermost first: the print, then Done, which wakes main. main
+// then blocks on a channel that nothing sends to, so the only way out is the
+// exit of the panic (code 2), with the same stdout on every run.
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func worker(wg *sync.WaitGroup) {
+	defer wg.Done()
+	defer fmt.Println("worker deferred")
+	panic("worker failed")
+}
+
+func main() {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go worker(&wg)
+	wg.Wait()
+	block := make(chan int)
+	<-block
+}
