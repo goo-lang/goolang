@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "runtime.h"
@@ -339,8 +340,9 @@ static goo_gmutex_t* stdin_lock(void) {
     }
     goo_gmutex_t* fresh = goo_gmutex_new();
     goo_gmutex_t* expected = NULL;
-    if (atomic_compare_exchange_strong_explicit(&g_stdin_lock, &expected, fresh,
-                                                memory_order_acq_rel, memory_order_acquire)) {
+    // Outside the condition for the cppcheck of CI (2.13), as in qsim_lock.
+    const bool installed = atomic_compare_exchange_strong(&g_stdin_lock, &expected, fresh);
+    if (installed) {
         return fresh;
     }
     goo_gmutex_free(fresh);

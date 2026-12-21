@@ -1708,6 +1708,8 @@ test_suite(
 # checks that). Each row runs `spin -a` and a host cc build of pan.c, so the
 # test needs `cc` on PATH, as the needs_cc probes do. The gate and its
 # --self-test are two targets, as the Make recipe ran the script twice.
+# The parking rows (FIX=2) take the run to about 55 s on a 4-core CI runner, so
+# the 60 s limit of a small test is too close, and the size is medium.
 goo_script_probe(
     name = "spin_deadlock_model_run",
     script = "spin_deadlock_model.sh",
@@ -1720,7 +1722,7 @@ goo_script_probe(
     ],
     env = {"SPIN_BUILT": "$(rootpath //third_party:spin)"},
     needs_compiler = False,
-    size = "small",
+    size = "medium",
 )
 goo_script_probe(
     name = "spin_deadlock_model_selftest",
@@ -1735,7 +1737,7 @@ goo_script_probe(
     ],
     env = {"SPIN_BUILT": "$(rootpath //third_party:spin)"},
     needs_compiler = False,
-    size = "small",
+    size = "medium",
 )
 test_suite(
     name = "spin_deadlock_model_probe",
