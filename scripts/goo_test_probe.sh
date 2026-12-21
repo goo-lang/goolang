@@ -45,6 +45,10 @@ case "${GOO_RUNTIME:-}" in
   "" | /*) ;;
   *) GOO_RUNTIME="$PWD/$GOO_RUNTIME"; export GOO_RUNTIME ;;
 esac
+case "${GOO_RUNTIME_SIM:-}" in
+  "" | /*) ;;
+  *) GOO_RUNTIME_SIM="$PWD/$GOO_RUNTIME_SIM"; export GOO_RUNTIME_SIM ;;
+esac
 
 # A runfiles tree is not a place to write, and nothing reads these files
 # after the run — the failure paths below already print the diff inline.

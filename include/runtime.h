@@ -282,7 +282,7 @@ void goo_defer_unwind_all(void);
 // in between. Call it BEFORE the longjmp: the frames are stack memory of the
 // functions the jump abandons, and a call after the jump overwrites them.
 // `saved` must be a frame of the current chain, or NULL for its bottom.
-void goo_defer_unwind_to(goo_defer_frame_t* saved);
+void goo_defer_unwind_to(const goo_defer_frame_t* saved);
 
 // The chain head and the unwinding flag of the current goroutine. For tests.
 goo_defer_frame_t* goo_defer_head(void);

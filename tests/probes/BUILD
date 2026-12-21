@@ -730,6 +730,7 @@ goo_valgrind_probe(
         "arc_loop_carried",
         "arc_release",
         "arena_valgrind",
+        "defer_panic_valgrind",
     ]
 ]
 
@@ -806,7 +807,12 @@ goo_script_probe(
 goo_script_probe(
     name = "goo_test_probe",
     script = "//:scripts/goo_test_probe.sh",
-    data = ["//examples:test_packages"],
+    # The --sim run of testdeferpkg links the simulator runtime archive.
+    data = [
+        "//examples:test_packages",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
 )
 
 # Its generated source imports only fmt, a C shim, and it never changes

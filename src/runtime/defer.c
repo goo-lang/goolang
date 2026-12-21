@@ -143,7 +143,7 @@ void goo_defer_unwind_all(void) {
     }
 }
 
-void goo_defer_unwind_to(goo_defer_frame_t* saved) {
+void goo_defer_unwind_to(const goo_defer_frame_t* saved) {
     goo_defer_state_t* st = current_state();
     while (st->head != saved) {
         // A NULL head before `saved` means `saved` is not in this chain, which

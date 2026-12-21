@@ -26,7 +26,28 @@ mkdir -p "$WORK"
 # shellcheck source=scripts/prebuilt_fixture.sh
 . "$ROOT/scripts/prebuilt_fixture.sh" || exit 2
 
-if [ -z "${DEFER_PANIC_PROBE_ROWS:-}" ]; then
+# --self-test runs this script on C programs with a known result. A probe that
+# has only ever passed has not shown it can fail. Four children: a clean
+# program that exits as wanted, a use-after-free, a clean program with the
+# wrong exit code, and a failed compile. The last three must each fail.
+self_test() {
+    local w="$WORK/selftest.$$" me="defer-panic-valgrind-probe self-test"
+    rm -rf "$w"; mkdir -p "$w"
+    make_fakes "$w" || return 1
+    fake_build "$w/good" "$w/good"; fake_build "$w/bad" "$w/bad"
+    fake_build "$w/failed" "$w/good"; printf '1\n' > "$w/failed.compile_exit"
+    run_child() {  # run_child NAME WANT: the script on the prebuilt fixture NAME
+        env "DEFER_PANIC_PROBE_ROWS=$1:$2" "PREBUILT_$1=$w/$1.bin" \
+            TEST_TMPDIR="$w" bash "$0" > "$w/$1.$2.out" 2>&1
+    }
+    run_child good 0 || { echo "$me: FAIL (a clean program reported as failure)"; cat "$w/good.0.out"; return 1; }
+    run_child bad 0 && { echo "$me: FAIL (a use-after-free program reported as pass)"; return 1; }
+    run_child good 2 && { echo "$me: FAIL (an unexpected exit code reported as pass)"; return 1; }
+    run_child failed 0 && { echo "$me: FAIL (a failed compile reported as pass)"; return 1; }
+    echo "$me: PASS"
+}
+
+if [ -z "${DEFER_PANIC_PROBE_ROWS:-}" ] && [ "${1:-}" != "--self-test" ]; then
     echo "defer-panic-valgrind-probe: FAIL (DEFER_PANIC_PROBE_ROWS is empty: no program to run)"
     exit 1
 fi
@@ -37,6 +58,11 @@ if ! command -v valgrind > /dev/null 2>&1; then
         exit 1
     fi
     echo "valgrind not found — SKIPPED"
+    exit 0
+fi
+
+if [ "${1:-}" = "--self-test" ]; then
+    self_test || exit 1
     exit 0
 fi
 
