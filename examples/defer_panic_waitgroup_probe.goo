@@ -1,0 +1,22 @@
+// Issue #528: goo_waitgroup_add used to call goo_panic while it held the
+// WaitGroup mutex. A panic now runs deferred calls, and the deferred Add and Wait
+// below then blocked on that mutex for ever. The panic must leave the mutex
+// first, so the deferred call runs and the process exits with code 2.
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	defer func() {
+		wg.Add(1) // counter -1 -> 0, so Wait below returns (as in Go)
+		wg.Wait()
+		fmt.Println("deferred ran")
+	}()
+	wg.Done()
+	wg.Done()
+}
