@@ -1,0 +1,50 @@
+# Language features
+
+Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`, when the facts change.
+
+## Key Features (verified — every item is probe-gated in make verify-core)
+
+- **Go-compatible core**: functions/methods/interfaces (method-set
+  enforcement), structs + embedding (incl. qualified `sync.Mutex` and an
+  embedded INTERFACE, which promotes its method set and dispatches
+  dynamically — Go's `sort.Reverse` shape),
+  packages (shim + vendored + local), goroutines/channels/select/close,
+  defer (incl. in-loop), switch/type-switch, slices/maps/strings, os.Args,
+  Go-parity nil and exit semantics.
+- **Defer runs on panic** (#528): each function with a `defer` owns a
+  `goo_defer_frame_t`, linked into a per-goroutine chain at entry and unlinked
+  by `goo_defer_run` at each exit (`src/runtime/defer.c`). `goo_panic` and
+  `goo_panic_n` end in `goo_panic_finish`, which runs the chain
+  (`goo_defer_unwind_all`) and exits with code 2. There is no `recover()`. A
+  panic inside a deferred call exits at once, and `os.Exit`, the deadlock
+  abort, a stack overflow, a failed `GOO_ASSERT` and `GOO_PANIC_ABORT=1` run
+  none. A runtime function MUST release its lock before it calls `goo_panic`,
+  or a deferred call that takes the lock hangs. Gated by
+  `//tests/probes:defer_panic_valgrind_probe` (15 programs under valgrind),
+  the `defer_panic_*` golden fixtures and `//tests/unit/runtime:defer_test`.
+- **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
+- **Nullable types** `?T` with `if let` / nil comparison
+- **Comptime** blocks/values and inference-only monomorphized generics
+- **Arena regions** `arena { ... }` with escape-analysis auto-promotion
+- **Interface-target assertions** (`x.(I)`, `v, ok := x.(I)`, `case I:`)
+  match against a closed-world list of struct implementers: the root scope
+  plus every struct declared so far in any package (the checker's
+  `decl_struct_types`). TWO KNOWN GAPS: packages compile before main, so an
+  assertion inside a package cannot see a struct that main declares; and
+  main finds a package type's methods through the package's exports, which
+  leave out the methods of an UNEXPORTED type, so main's assertion on such a
+  value misses. Go answers true in both. examples/iface_target_pkg.goo.
+- **`goo test`**: runs `func TestXxx(t *testing.T)` in a package's `_test`
+  files, with Go's output format and exit status (see the section above)
+- **`io.Writer`**: `os.Stdout`/`os.Stderr` are real `*os.File` values, and
+  `bytes.Buffer` is the second implementation. `fmt.Fprint/Fprintln/Fprintf`
+  take any writer, including a user-defined one. Conversion to a named
+  non-struct type (`IntSlice(x)`) works, so a named slice can carry a method
+  set the way Go's does.
+- **LLVM-based code generation** with real -O1/2/3 pipelines (differential
+  gate proves -O2 IR differs and behavior matches)
+
+The Task #22-era type-system frameworks (constraint inference, concept
+generics, HKT, type-level programming, protocol-oriented programming) are
+NOT in `bin/goo` (unlinked in P5.6, kept only behind standalone test
+targets) — do not describe them as shipped features.
