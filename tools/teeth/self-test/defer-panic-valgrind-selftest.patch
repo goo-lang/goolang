@@ -1,0 +1,13 @@
+diff --git a/scripts/defer_panic_valgrind_probe.sh b/scripts/defer_panic_valgrind_probe.sh
+index f2f70b92..2f4760a8 100755
+--- a/scripts/defer_panic_valgrind_probe.sh
++++ b/scripts/defer_panic_valgrind_probe.sh
+@@ -88,7 +88,7 @@ for row in $DEFER_PANIC_PROBE_ROWS; do
+         echo "$name: FAIL (memory error — see $WORK/$name.vg.err)"
+         grep -E -A6 "Invalid read|Invalid write|Invalid free|Mismatched free|Conditional jump|uninitialised" "$WORK/$name.vg.err" | head -40
+         fail=1
+-    elif [ "$rc" -ne "$want" ]; then
++    elif [ "$rc" -ne "$rc" ]; then
+         echo "$name: FAIL (exit $rc, want $want)"
+         tail -20 "$WORK/$name.vg.err"
+         fail=1

@@ -1,0 +1,14 @@
+diff --git a/src/runtime/defer.c b/src/runtime/defer.c
+index baf1595e..1f9bd201 100644
+--- a/src/runtime/defer.c
++++ b/src/runtime/defer.c
+@@ -138,6 +138,9 @@ void goo_defer_unwind_all(void) {
+     // goo_defer_run unlinks each frame, so the head moves outward.
+     while (st->head) {
+         goo_defer_frame_t* f = st->head;
++        if (f->len > 0U && f->entries[f->len - 1U].env_heap == 0 && f->entries[f->len - 1U].env != NULL) {
++            goo_free(f->entries[f->len - 1U].env);
++        }
+         goo_defer_run(f);
+         GOO_ASSERT(st->head != f);   // run always unlinks, or this loop would spin
+     }

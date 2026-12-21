@@ -1,0 +1,16 @@
+// Issue #528: a panic inside a deferred call, during a panic. Both messages
+// print, and the exit follows at once with code 2. The deferred call that
+// sits OUTSIDE the one that panics does not run. This differs from Go, which
+// runs it, so the expected output is NOT the output of `go run`.
+package main
+
+import "fmt"
+
+func main() {
+	defer fmt.Println("outer deferred")
+	defer func() {
+		panic("second")
+	}()
+	defer fmt.Println("inner deferred")
+	panic("first")
+}

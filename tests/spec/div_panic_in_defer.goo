@@ -1,0 +1,17 @@
+// Spec: Handling panics — DIVERGENT: a panic inside a deferred call during a
+// panic ends the process at once (exit 2, both messages printed). Go goes on
+// and runs the deferred calls that are still pending, so it prints
+// "outer deferred" too. Pinned Goo behavior; documented in
+// docs/02-LANGUAGE-SPECIFICATION.md.
+package main
+
+import "fmt"
+
+func main() {
+	defer fmt.Println("outer deferred")
+	defer func() {
+		panic("second")
+	}()
+	defer fmt.Println("inner deferred")
+	panic("first")
+}

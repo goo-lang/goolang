@@ -1,11 +1,11 @@
 diff --git a/src/codegen/function_codegen.c b/src/codegen/function_codegen.c
-index 926fb667..d844a377 100644
+index 471dd3f5..26978f9f 100644
 --- a/src/codegen/function_codegen.c
 +++ b/src/codegen/function_codegen.c
-@@ -1946,6 +1946,12 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
+@@ -2007,6 +2007,12 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
          //
          // Run any registered defers (LIFO) on the fall-off-the-end exit path.
-         codegen_emit_deferred_calls(codegen, checker);
+         codegen_emit_deferred_calls(codegen);
 +        if (!func_decl->receiver && strcmp(func_decl->name, "main") == 0) {
 +            LLVMTypeRef wait_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
 +            LLVMValueRef wait_fn = LLVMGetNamedFunction(codegen->module, "goo_scheduler_wait");

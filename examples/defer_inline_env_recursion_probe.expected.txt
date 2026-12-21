@@ -1,0 +1,5 @@
+deferred 4
+deferred 3
+deferred 2
+deferred 1
+done

@@ -1,0 +1,17 @@
+// Issue #528: an index out of range on a slice runs the deferred calls of the
+// active functions, then exits with code 2.
+package main
+
+import "fmt"
+
+func pick(s []int, i int) int {
+	defer fmt.Println("pick deferred")
+	return s[i]
+}
+
+func main() {
+	defer fmt.Println("main deferred")
+	s := []int{1, 2, 3}
+	i := 5
+	fmt.Println(pick(s, i))
+}

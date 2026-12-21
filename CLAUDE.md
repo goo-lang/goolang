@@ -372,7 +372,11 @@ synthesizes an entry point, runs the result, and exits on its verdict.
   the call frame and `longjmp` out of `t.Fatal`.
 - **`testing.T` methods:** `Error`, `Errorf`, `Log`, `Logf`, `Fail`, `Fatal`,
   `Fatalf`, `FailNow`. The `Fatal` family stops that test only; the run
-  continues with the next one.
+  continues with the next one. The `Fatal` family must be called from the
+  goroutine that runs the test: from any other goroutine it is a panic (exit
+  2), because the `longjmp` would land on the stack of the test's thread. A test that `Fatal`
+  stops still runs its deferred calls, as in Go (`goo_defer_unwind_to`, called
+  before the `longjmp`).
 - **Output** matches `go test` without `-v`: a passing test prints nothing, a
   failing one prints `--- FAIL: Name (0.00s)` followed by its indented
   `file:line: message` log lines. Exit 0 when all pass, 1 on any failure. A
@@ -905,6 +909,17 @@ name for a PROVEN region, which is not yet implemented.
   packages (shim + vendored + local), goroutines/channels/select/close,
   defer (incl. in-loop), switch/type-switch, slices/maps/strings, os.Args,
   Go-parity nil and exit semantics.
+- **Defer runs on panic** (#528): each function with a `defer` owns a
+  `goo_defer_frame_t`, linked into a per-goroutine chain at entry and unlinked
+  by `goo_defer_run` at each exit (`src/runtime/defer.c`). `goo_panic` and
+  `goo_panic_n` end in `goo_panic_finish`, which runs the chain
+  (`goo_defer_unwind_all`) and exits with code 2. There is no `recover()`. A
+  panic inside a deferred call exits at once, and `os.Exit`, the deadlock
+  abort, a stack overflow, a failed `GOO_ASSERT` and `GOO_PANIC_ABORT=1` run
+  none. A runtime function MUST release its lock before it calls `goo_panic`,
+  or a deferred call that takes the lock hangs. Gated by
+  `//tests/probes:defer_panic_valgrind_probe` (15 programs under valgrind),
+  the `defer_panic_*` golden fixtures and `//tests/unit/runtime:defer_test`.
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics

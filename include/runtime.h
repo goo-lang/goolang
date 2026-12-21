@@ -207,42 +207,86 @@ void* goo_arena_alloc(GooArena* a, size_t size);
 void goo_arena_reset(GooArena* a);
 void goo_arena_free(GooArena* a);
 
-// Runtime defer stack (P3.4): backs a "stack-mode" function's defer
-// registrations — a function with at least one loop-nested `defer` routes
-// ALL of its defers through this instead of the static per-lexical-defer
-// active-flag machinery (statement_codegen.c), because a single loop
-// iteration can register more than one dynamic defer and only a growable
-// runtime stack can hold an unbounded, per-iteration count of them.
+// Runtime defer chain (#528). EVERY function with a `defer` owns one
+// goo_defer_frame_t (entry-block alloca). goo_defer_enter links it at the head
+// of the running goroutine's chain on entry, each executed `defer` statement
+// pushes {thunk, env} (executing the statement IS the registration, so a
+// loop registers once per iteration), and every exit path calls
+// goo_defer_run exactly once. goo_panic walks the same chain from the head,
+// so a panic runs the deferred calls of every active function, innermost
+// first, before the process exits with code 2.
 //
-// A function's frame is a single goo_defer_frame_t, entry-block-allocated
-// and zero-initialized by codegen (function_codegen.c). Each `defer`
-// statement reached at runtime evaluates its args/receiver on the spot
-// (Go's defer-time evaluation), heap-allocates an env cell holding that
-// snapshot, and pushes {thunk, env} — so "executing the statement IS the
-// registration" and per-iteration snapshots fall out for free. Every
-// function-exit path calls goo_defer_run exactly once (LIFO unwind);
-// goo_defer_run is safe on a never-pushed (zeroed) frame.
+// ENV OWNERSHIP. A `defer` outside any loop keeps its env in an alloca of its
+// function (env_heap == 0): one execution per call, and each active call --
+// recursion included -- has its own slot. A `defer` in a loop keeps a
+// goo_alloc'd env (env_heap == 1), because one slot cannot hold the values of
+// several iterations. goo_defer_run frees ONLY a heap env, so it never passes
+// stack memory to goo_free.
+#define GOO_DEFER_INLINE_ENTRIES 4
+
 typedef struct goo_defer_entry {
     void (*fn)(void* env);  // thunk: unpacks env and makes the deferred call
-    void* env;              // goo_alloc'd snapshot cell, or NULL for a no-arg defer
+    void* env;              // snapshot of receiver and arguments, or NULL
+    int env_heap;           // 1: goo_alloc'd, freed after the call. 0: not owned.
 } goo_defer_entry_t;
 
-typedef struct goo_defer_frame {
-    goo_defer_entry_t* entries;  // goo_realloc'd growable array
+typedef struct goo_defer_frame goo_defer_frame_t;
+
+// The chain head of one goroutine (a field of struct goo_goroutine) or of one
+// thread that runs no goroutine (a field of goo_worker_tls_t, which is also
+// what each simulated thread owns). `unwinding` is set when a panic starts to
+// run the chain: a second panic then exits at once.
+typedef struct goo_defer_state {
+    goo_defer_frame_t* head;
+    int unwinding;
+} goo_defer_state_t;
+
+struct goo_defer_frame {
+    goo_defer_frame_t* prev;        // the next outer frame of the chain
+    goo_defer_state_t* state;       // the chain this frame is linked into; NULL = not linked
+    goo_defer_entry_t* entries;     // NULL, inline_entries, or a goo_realloc'd array
     size_t len;
     size_t cap;
-} goo_defer_frame_t;
+    goo_defer_entry_t inline_entries[GOO_DEFER_INLINE_ENTRIES];
+};
 
-// Push one deferred call onto `f` (grows `entries` via goo_realloc; panics
-// via goo_realloc's own out-of-memory handling — never returns NULL to a
-// caller that then dereferences it).
-void goo_defer_push(goo_defer_frame_t* f, void (*fn)(void* env), void* env);
+// The chain state of the running goroutine (or of the thread, off a goroutine).
+// Codegen calls this once at function entry and links the frame itself in IR,
+// because the call and the three runtime functions of the first version were
+// the whole cost of #528's budget (the runtime is built without -O).
+goo_defer_state_t* goo_defer_current_state(void);
 
-// Run every entry in `f` in LIFO (last-pushed-first) order, freeing each
-// env right after its call and freeing the entries array afterward. Leaves
-// `f` zeroed (len=0, cap=0, entries=NULL) — safe to call again (a no-op) or
-// on a frame that was never pushed to at all.
+// Reset `f` and link it at the head of the current goroutine's chain. The
+// result is the same as the IR codegen emits after goo_defer_current_state, and
+// the unit test uses this form. `entries` points at the inline array from the
+// start, so push never meets a NULL array.
+void goo_defer_enter(goo_defer_frame_t* f);
+
+// Register one deferred call. Never returns with the entry lost: a grow that
+// cannot allocate ends in goo_realloc's own panic.
+void goo_defer_push(goo_defer_frame_t* f, void (*fn)(void* env), void* env, int env_heap);
+
+// Run every entry of `f` last-first, removing each one BEFORE its call, then
+// unlink `f`. A no-op for a frame that goo_defer_enter never linked (a zeroed
+// frame), and safe to reach again from inside a deferred call.
 void goo_defer_run(goo_defer_frame_t* f);
+
+// Run every frame of the current goroutine's chain, head first. This is what
+// goo_panic calls. It returns at once if an unwind is already running, so a
+// panic inside a deferred call ends the process without more deferred calls.
+void goo_defer_unwind_all(void);
+
+// Run and unlink every frame above `saved`, innermost first, and leave `saved`
+// as the head. `goo testing.Run` saves the head before a test and calls this
+// when t.Fatal stops the test with a longjmp, which skips every goo_defer_run
+// in between. Call it BEFORE the longjmp: the frames are stack memory of the
+// functions the jump abandons, and a call after the jump overwrites them.
+// `saved` must be a frame of the current chain, or NULL for its bottom.
+void goo_defer_unwind_to(const goo_defer_frame_t* saved);
+
+// The chain head and the unwinding flag of the current goroutine. For tests.
+goo_defer_frame_t* goo_defer_head(void);
+int goo_defer_unwinding(void);
 
 // Error handling
 void goo_panic(const char* message) __attribute__((noreturn));
@@ -842,6 +886,7 @@ struct goo_goroutine {
 #endif
     
     struct goo_goroutine* next;
+    goo_defer_state_t defer;   // chain of the defer frames this goroutine is inside
     uint64_t id;
     uint64_t creation_time;
     

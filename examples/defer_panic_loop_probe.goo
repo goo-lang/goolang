@@ -1,0 +1,12 @@
+// Issue #528: a defer in a loop registers one call for each iteration, and
+// each call keeps the values of its own iteration. A panic runs all three.
+package main
+
+import "fmt"
+
+func main() {
+	for i := 0; i < 3; i++ {
+		defer fmt.Println("loop", i)
+	}
+	panic("after loop")
+}

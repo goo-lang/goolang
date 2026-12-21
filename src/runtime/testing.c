@@ -19,18 +19,22 @@
 // is not known until the test has returned, so the lines cannot be printed as
 // they arrive.
 //
-// TWO KNOWN LIMITATIONS of the longjmp stop, both measured rather than assumed:
+// DEFERRED CALLS RUN. Go stops a test with runtime.Goexit, which runs the
+// deferred calls of the stopped test. A longjmp runs none, so t.Fatal runs the
+// frames of the defer chain above the head that goo_testing_run saved (#528)
+// BEFORE it jumps: those frames are stack memory of the functions the jump
+// abandons, and the first call after the jump would overwrite them.
 //
-//   1. DEFERS DO NOT RUN. Go stops a test with runtime.Goexit, which unwinds the
-//      stack and runs deferred calls. A longjmp does neither.
-//   2. AN OPEN `arena { }` BLOCK IS NOT RECLAIMED. Its free is emitted at block
+// ONE KNOWN LIMITATION of the longjmp stop, measured rather than assumed:
+//
+//   AN OPEN `arena { }` BLOCK IS NOT RECLAIMED. Its free is emitted at block
 //      exit (statement_codegen.c), and a longjmp is not an exit path codegen
 //      knows about, so the jump skips it. Measured: a t.Fatal inside an arena
 //      produces correct output, the following test still runs, and nothing is
 //      corrupted — the arena simply leaks, bounded by one per such test.
 //
-// Both are v1 limitations documented here and in the arc's design record, not
-// silent behavior. Fixing either needs a real unwind mechanism, which is the
+// It is a v1 limitation documented here and in the arc's design record, not
+// silent behavior. Fixing it needs a real unwind mechanism, which is the
 // same machinery a `recover()` implementation would need (roadmap P3.5).
 //
 // ONE DELIBERATE DIVERGENCE from Go: the package summary line is a bare `FAIL`
@@ -57,6 +61,11 @@ typedef struct {
     // has already gone.
     jmp_buf     abort_to;
     int         abort_valid;
+    // The defer chain head when the test began: t.Fatal runs every frame above it.
+    goo_defer_frame_t* saved_head;
+    // The chain that the test's own goroutine runs on. t.Fatal from any other
+    // goroutine has a different chain, and it must not take the jump.
+    const goo_defer_state_t* owner;
 } GooTest;
 
 // Whole-run tallies. `goo test` compiles exactly one package into one binary,
@@ -85,13 +94,29 @@ void goo_testing_fail(void* handle) {
 //
 // The longjmp lands back in goo_testing_run, which owns the frame the test is
 // running in. Go stops a test with runtime.Goexit, which unwinds and runs
-// defers; this does not run them. That difference is documented rather than
-// hidden — see this file's header and the arc's design record.
+// defers, so the deferred calls run here, before the jump (see this file's
+// header for why before).
 void goo_testing_failnow(void* handle) {
     GooTest* t = (GooTest*)handle;
     if (!t) return;
     t->failed = 1;
-    if (t->abort_valid) longjmp(t->abort_to, 1);
+    if (!t->abort_valid) return;
+    // Go's rule: FailNow must be called from the goroutine that runs the test.
+    // A longjmp from a second goroutine would land on the stack of the test's
+    // thread and leave that thread's defer chain pointing at dead frames, which
+    // a later panic then walks (#528 review). Refuse it with a panic, which
+    // runs this goroutine's deferred calls and ends the process.
+    if (goo_defer_current_state() != t->owner) {
+        goo_panic("testing: t.Fatal called from a goroutine that does not run the test; "
+                  "use t.Error and return");
+    }
+    // A t.Fatal inside a deferred call below returns normally, so the rest of
+    // that deferred function runs. Go stops it there (Goexit). The jump is
+    // armed again only by the next test. Documented in the language
+    // specification with the other differences of the defer chain.
+    t->abort_valid = 0;
+    goo_defer_unwind_to(t->saved_head);
+    longjmp(t->abort_to, 1);
 }
 
 // Append one already-rendered message as a Go-shaped log line:
@@ -141,6 +166,8 @@ void goo_testing_run(goo_string_t name, void (*fn)(void*, void*), void* env) {
     t.log_len = 0;
 
     t.abort_valid = 0;
+    t.saved_head = goo_defer_head();
+    t.owner = goo_defer_current_state();
 
     double start = goo_testing_now_sec();
     // setjmp must run in THIS frame, which is exactly why the runtime performs

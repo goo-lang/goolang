@@ -41,6 +41,9 @@ void goo_waitgroup_add(goo_waitgroup_t* wg, int delta) {
         // Go's exact message (sync/waitgroup.go) — review parity fix: the
         // earlier "WaitGroup counter went negative" wording diverged from
         // upstream. Pinned by sync_wg_negative (golden, exit 2 + stderr).
+        // Leave the mutex first: goo_panic runs deferred calls, and a deferred
+        // wg.Add or wg.Wait would block on a mutex that this thread holds.
+        goo_mutex_unlock(wg->mutex);
         goo_panic("sync: negative WaitGroup counter");
     }
 

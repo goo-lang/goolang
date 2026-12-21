@@ -1,0 +1,10 @@
+// Issue #528: a deferred call must run when a panic stops the program.
+// Go runs every deferred call of the panicking goroutine, then exits with 2.
+package main
+
+import "fmt"
+
+func main() {
+	defer fmt.Println("deferred ran")
+	panic("x")
+}

@@ -35,21 +35,20 @@ goo_cc_test(
     ],
 )
 
-# The runtime defer stack. Two exported functions, and nothing exercised them
-# before the runtime package was split.
+# The runtime defer chain (include/runtime.h). It is in //:verify_core.
 #
-# RUN THIS UNDER --config=valgrind AS WELL. goo_defer_run frees each entry's
-# env and then the entries array, and nothing in-process can observe that
+# RUN THIS UNDER --config=valgrind AS WELL. goo_defer_run frees each heap env
+# and the grown entries array, and nothing in-process can observe that
 # without an allocation-interception harness this repo does not have. A run
 # that stopped freeing shows up under valgrind as a leak and here as nothing.
-# The suite allocates every env with goo_alloc so that check is meaningful.
+# The suite allocates every heap env with goo_alloc so that check is meaningful.
 goo_cc_test(
     name = "defer_test",
     size = "small",
     srcs = ["defer_test.c"],
     deps = [
         "//include:runtime_h",
-        "//src/runtime:defer",
+        "//src/runtime:core",
         "//tests/unit:goo_check",
     ],
 )

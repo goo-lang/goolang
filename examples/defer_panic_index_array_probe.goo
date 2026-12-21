@@ -1,0 +1,18 @@
+// Issue #528: an index out of range on an array runs the deferred calls of the
+// active functions, then exits with code 2. The index is a run-time value, so
+// the check is not folded away at compile time.
+package main
+
+import "fmt"
+
+func pick(a [3]int, i int) int {
+	defer fmt.Println("pick deferred")
+	return a[i]
+}
+
+func main() {
+	defer fmt.Println("main deferred")
+	arr := [3]int{1, 2, 3}
+	i := 3
+	fmt.Println(pick(arr, i))
+}

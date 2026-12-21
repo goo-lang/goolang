@@ -1,0 +1,20 @@
+// Issue #528 guardrail: a defer outside a loop keeps its arguments in a slot
+// of its own function, and each active call of a recursive function has its
+// own slot. Every deferred call prints the n of ITS call, and n changes after
+// the defer statement, so the print must show the value at defer time.
+package main
+
+import "fmt"
+
+func f(n int) {
+	defer fmt.Println("deferred", n)
+	n = n * 10
+	if n < 40 {
+		f(n/10 + 1)
+	}
+}
+
+func main() {
+	f(1)
+	fmt.Println("done")
+}

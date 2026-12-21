@@ -1,0 +1,31 @@
+// Issue #528: a function that returns !int has a defer, and the function it
+// calls panics. The deferred calls of both functions run, then the exit
+// follows with code 2.
+package main
+
+import "fmt"
+
+func inner(n int) int {
+	defer fmt.Println("inner deferred")
+	if n > 2 {
+		panic("inner failed")
+	}
+	return n
+}
+
+func risky(n int) !int {
+	defer fmt.Println("risky deferred")
+	return inner(n)
+}
+
+func main() {
+	defer fmt.Println("main deferred")
+	a := risky(1) catch e {
+		fmt.Println("unexpected error", e)
+	}
+	fmt.Println("a =", a)
+	b := risky(5) catch e {
+		fmt.Println("unexpected error", e)
+	}
+	fmt.Println("b =", b)
+}

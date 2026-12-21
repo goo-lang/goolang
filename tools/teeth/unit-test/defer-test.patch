@@ -1,0 +1,13 @@
+diff --git a/src/runtime/defer.c b/src/runtime/defer.c
+index 5d316eff..f4dc26b9 100644
+--- a/src/runtime/defer.c
++++ b/src/runtime/defer.c
+@@ -121,7 +121,7 @@ void goo_defer_run(goo_defer_frame_t* f) {
+     }
+     f->entries = NULL;
+     f->cap = 0U;
+-    st->head = f->prev;
++    st->head = f;
+     f->prev = NULL;
+     f->state = NULL;
+ }
