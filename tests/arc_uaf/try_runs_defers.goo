@@ -1,0 +1,86 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+)
+
+// A `try` that propagates an error is a function exit (#534): the deferred
+// calls run, in reverse order, as on a return. The locals that a return
+// would release are released here too, and the error that goes to the caller
+// must stay readable after that.
+
+func parse(s string) !int {
+	if s == "" {
+		return error("empty " + strings.ToUpper("input"))
+	}
+	return len(s)
+}
+
+func job(s string) !int {
+	defer fmt.Println("deferred ran for", s)
+	defer fmt.Println("second defer for", s)
+	v := try parse(s)
+	return v
+}
+
+func held(s string) !int {
+	parts := strings.Split("a,b,c", ",")
+	defer fmt.Println("held defer", len(parts))
+	v := try parse(s)
+	return v + len(parts)
+}
+
+// parts is released at each exit, the `try` exit included.
+func rel(s string) !int {
+	parts := strings.Split("a,b,c", ",")
+	n := len(parts)
+	v := try parse(s)
+	return v + n
+}
+
+func loop(n int) !int {
+	total := 0
+	for i := 0; i < n; i++ {
+		defer fmt.Println("loop defer", i)
+		s := "x"
+		if i == 1 {
+			s = ""
+		}
+		total += try parse(s)
+	}
+	return total
+}
+
+func worker(wg *sync.WaitGroup, s string) !int {
+	defer wg.Done()
+	v := try parse(s)
+	return v
+}
+
+func main() {
+	a := job("abc") catch => -1
+	b := job("") catch => -1
+	fmt.Println(a, b)
+	c := held("zz") catch => -1
+	d := held("") catch e {
+		fmt.Println("held error:", e)
+		-2
+	}
+	fmt.Println(c, d)
+	e := loop(3) catch => -3
+	fmt.Println(e)
+	f := rel("zz") catch => -4
+	g := rel("") catch x {
+		fmt.Println("rel error:", x)
+		-5
+	}
+	fmt.Println(f, g)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { worker(&wg, "") catch => 0 }()
+	go func() { worker(&wg, "ok") catch => 0 }()
+	wg.Wait()
+	fmt.Println("done")
+}
