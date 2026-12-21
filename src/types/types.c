@@ -735,14 +735,54 @@ int type_equals(const Type* a, const Type* b) {
 // declarations, so it holds no TYPE_PARAM and is shared unchanged. A tuple
 // with no field to replace is shared unchanged too, so type identity holds
 // for every non-generic call.
+// Fix round 7 (I-r6): does `t` contain a TYPE_PARAM anywhere in its
+// structure? Checker-side sibling of the monomorphizer's static
+// args_contain_typeparam (monomorphize.c) — same Tier-A shapes unify_types
+// recurses, plus arrays/nullables for completeness. Used by
+// type_check_generic_call to detect a parameter position that would BIND a
+// type parameter from an argument (as opposed to a fully concrete position).
+// Non-static (declared in types.h): sub-project 2 reuses it from
+// type_checker.c's declare_function_signature for the `comptime n T`
+// declaration wall — see that call site's comment for why. It lives here,
+// next to type_substitute, which also calls it: a target that links types.c
+// without expression_checker.c (shim_signatures_test) must still link.
+int type_contains_type_param(const Type* t) {
+    if (!t) {
+        return 0;
+    }
+    switch (t->kind) {
+        case TYPE_PARAM:
+            return 1;
+        case TYPE_SLICE:
+            return type_contains_type_param(t->data.slice.element_type);
+        case TYPE_POINTER:
+            return type_contains_type_param(t->data.pointer.pointee_type);
+        case TYPE_ARRAY:
+            return type_contains_type_param(t->data.array.element_type);
+        case TYPE_NULLABLE:
+            return type_contains_type_param(t->data.nullable.base_type);
+        case TYPE_FUNCTION: {
+            for (size_t i = 0U; i < t->data.function.param_count; i++) {
+                if (type_contains_type_param(t->data.function.param_types[i])) {
+                    return 1;
+                }
+            }
+            return type_contains_type_param(t->data.function.return_type);
+        }
+        default:
+            return 0;
+    }
+}
+
 static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
     GOO_ASSERT(t != NULL && t->kind == TYPE_STRUCT);
     if (t->data.struct_type.name != NULL) {
         return t;
     }
     const size_t fc = t->data.struct_type.field_count;
-    const StructField* old = t->data.struct_type.fields;
-    if (fc == 0U || old == NULL) {
+    // Read the fields through t: a pointer-to-const alias of them made
+    // cppcheck 2.13 (CI) report MISRA 11.8 where t->data.struct_type.fields[i].type was passed on.
+    if (fc == 0U || t->data.struct_type.fields == NULL) {
         return t;
     }
 
@@ -753,7 +793,7 @@ static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
     // a non-struct.
     int changed = 0;
     for (size_t i = 0U; i < fc; i++) {
-        if (type_contains_type_param(old[i].type)) {
+        if (type_contains_type_param(t->data.struct_type.fields[i].type)) {
             changed = 1;
         }
     }
@@ -766,7 +806,7 @@ static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
         return t;
     }
     for (size_t i = 0U; i < fc; i++) {
-        subs[i] = type_substitute(old[i].type, bindings, n);
+        subs[i] = type_substitute(t->data.struct_type.fields[i].type, bindings, n);
     }
 
     Type* r = type_new(TYPE_STRUCT);
@@ -777,8 +817,8 @@ static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
         return t;
     }
     for (size_t i = 0U; i < fc; i++) {
-        fields[i] = old[i];
-        fields[i].name = old[i].name ? str_dup(old[i].name) : NULL;
+        fields[i] = t->data.struct_type.fields[i];
+        fields[i].name = t->data.struct_type.fields[i].name ? str_dup(t->data.struct_type.fields[i].name) : NULL;
         fields[i].type = subs[i];
     }
     free(subs);
