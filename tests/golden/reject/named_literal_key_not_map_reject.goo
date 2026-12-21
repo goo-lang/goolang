@@ -1,0 +1,14 @@
+package main
+
+// A key that is not a field name makes the literal a map literal, and the
+// named type here is a slice (#518). Go accepts an index key for a slice;
+// Goo does not support that form for a named type and must say so.
+
+import "fmt"
+
+type L []int
+
+func main() {
+	l := L{0: 1}
+	fmt.Println(len(l))
+}

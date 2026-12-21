@@ -218,15 +218,27 @@ ASTNode* array_lit_new(ASTNode* elements, ASTNode* array_type);
 // through struct_literal_new above.
 ASTNode* struct_lit_empty_new(ASTNode* type_ident);
 // Task 11: build `pkg.T{inits}` from a parsed selector_expr. Returns NULL
-// when the operand is not exactly `identifier.identifier`, after it frees both
-// arguments; the grammar then reports the parse error.
-ASTNode* qualified_struct_lit_new(ASTNode* selector, ASTNode* inits);
+// when the operand is not exactly `identifier.identifier`, or when
+// composite_lit_new refuses the inits, after it frees both arguments; *error
+// is then the parse error for the grammar to report.
+ASTNode* qualified_struct_lit_new(ASTNode* selector, ASTNode* inits, const char** error);
 
-// struct_lit_init: keyed form `name: expr`. Stashes the owned field-name
-// string on the value's node_type slot (struct_lit's reducer moves it into
-// field_names[] and clears the slot). The positional arm is a 2-line
-// passthrough and is not hoisted.
-ASTNode* struct_lit_init_keyed(ASTNode* key_ident, ASTNode* value);
+// The literal `T{inits}` (type_package_owned NULL), `pkg.T{inits}`, or the
+// elided `{inits}` (type_name_owned NULL). A struct literal when every key is
+// a name or there is none. A MAP literal of the named type when a key is any
+// other expression (`Table{"k": 3}`, #518): its type node is an
+// AST_BASIC_TYPE with the name. Takes all three arguments. Returns NULL and
+// sets *error when a pair has no type name to belong to, or when the list
+// mixes pairs and bare values.
+ASTNode* composite_lit_new(char* type_name_owned, char* type_package_owned, ASTNode* inits,
+                           const char** error);
+
+// struct_lit_init: keyed form `key: value`. For a NAME key it stashes the
+// owned name on the value's node_type slot (struct_lit's reducer moves it
+// into field_names[] and clears the slot). For any other key it returns an
+// AST_KEYED_ELEMENT pair, which composite_lit_new consumes. The positional
+// arm is a 2-line passthrough and is not hoisted.
+ASTNode* struct_lit_init_keyed(ASTNode* key, ASTNode* value);
 
 // map_entry: `key: value`. Stashes value on key->node_type; map_entry_list
 // extracts and re-chains it into a parallel values list.

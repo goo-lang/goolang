@@ -56,6 +56,7 @@ edfaf2ed	expression_checker.c	Use of moved variable '%s' (moved at %s:%d:%d)
 fb499f09	expression_checker.c	Wrong number of initializers for '%s': got %zu, want %zu
 d33a5314	expression_checker.c	[]T(x) conversion is only supported for []byte(string) in v1
 0b254fa0	expression_checker.c	[]byte(x) requires a string operand, got %s
+7843bfcb	expression_checker.c	a composite literal of type '%s' cannot have a key that is not a field name: the type is not a map
 8fa93cc7	expression_checker.c	ambiguous selector '%s' (found via %s and %s)
 38f0d9c1	expression_checker.c	append expects exactly two arguments (slice, element)
 b2e0e5b0	expression_checker.c	append: cannot spread %s into %s
@@ -235,6 +236,7 @@ ea593565	type_checker.c	Concept '%s' already declared
 9aaedc96	type_checker.c	Constant '%s' already declared in this scope
 f6d4619c	type_checker.c	Constant declaration must have initializer
 fc1daac1	type_checker.c	Constant value is not constant: '%s' is a variable
+763a9294	type_checker.c	Constant value is not constant: '%s.%s' is a variable
 0bcd38e9	type_checker.c	Enum variant '%s' already declared
 cb6b5581	type_checker.c	Expected program node
 2799c6c5	type_checker.c	For condition must be boolean

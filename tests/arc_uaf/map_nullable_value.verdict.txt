@@ -1,0 +1,10 @@
+[arc?] show: m -> RELEASE_NO_NO_BINDING
+[arc?] show: k -> RELEASE_NO_NO_BINDING
+[arc?] show: v -> RELEASE_NO_NOT_OWNED
+[arc?] main: seen -> RELEASE_OK
+[arc] main: will release seen at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] main: n -> RELEASE_NO_NOT_OWNED
+[arc?] main: names -> RELEASE_OK
+[arc] main: will release names at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] main: s -> RELEASE_NO_NOT_OWNED
+[arc?] main: s -> RELEASE_NO_NOT_OWNED
