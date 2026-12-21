@@ -60,7 +60,8 @@ mutate() {  # $1 src, $2 sed, $3 expected count, $4 out archive
         echo "park_mutant: the mutant did not compile" >&2; cat "$work/cc.err" >&2
         rm -rf "$work"; return 1
     fi
-    out="$(realpath -m "$out")"
+    # Absolute, because ar runs in $work below.
+    case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
     # The Bazel archive is read-only, and ar rewrites the copy in place.
     { cp "$RUNTIME_LIB" "$out" && chmod u+w "$out"; } || { rm -rf "$work"; return 1; }
     if ! ar t "$out" >"$work/members" 2>"$work/ar.err"; then
