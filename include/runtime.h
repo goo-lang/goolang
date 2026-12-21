@@ -938,6 +938,11 @@ struct goo_goroutine {
     
     struct goo_goroutine* next;
     goo_defer_state_t defer;   // chain of the defer frames this goroutine is inside
+    // The quantum register of this goroutine (qir_sim.c), or NULL before its
+    // first quantum operation. It belongs to the goroutine and not to the OS
+    // thread, because a parked goroutine can resume on another thread. The
+    // worker that reaps the goroutine frees it.
+    void* qir_state;
     uint64_t id;
     uint64_t creation_time;
     

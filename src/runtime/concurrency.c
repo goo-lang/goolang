@@ -1507,6 +1507,7 @@ static void* scheduler_main_loop(void* arg) {
             // A DONE goroutine is never re-enqueued, so tls->reap is ours alone.
             if (reap != NULL) {
                 goo_stack_free(reap);
+                goo_free(reap->qir_state);   // NULL for almost every goroutine
                 goo_free(reap);
                 tls->reap = NULL;
             }

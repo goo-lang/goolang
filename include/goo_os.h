@@ -54,6 +54,7 @@ typedef struct goo_worker_tls {
     goo_goroutine_t* reap;
     goo_goroutine_t* requeue;
     goo_defer_state_t defer;     /* defer chain of code that runs on no goroutine (main) */
+    void*            qir_state;  /* quantum register of code that runs on no goroutine (main) */
     goo_mutex_t*     park_unlock;
     goo_tparker_t    parker;
     int              has_token;   /* this worker holds a run token (design 4c) */

@@ -1,0 +1,57 @@
+// park_quantum_register: a goroutine keeps its own quantum register while it is
+// parked. 40 goroutines each prepare one qubit (|1> for an odd id, |0> for an
+// even id), wait on a channel until every other goroutine did the same, and
+// then measure. A parked goroutine gives its worker away and can resume on
+// another one, so a register that belongs to the worker would give the value
+// of another goroutine, or run out of its 16 qubits.
+package main
+
+import (
+	"fmt"
+	"qir"
+)
+
+func worker(id int, ready chan int, gate chan int, wrong chan int) {
+	q := qir.Alloc()
+	if id%2 == 1 {
+		qir.X(q)
+	}
+	ready <- id
+	<-gate
+	r := qir.ResultAt(0)
+	qir.Mz(q, r)
+	bit := 0
+	if qir.ReadResult(r) {
+		bit = 1
+	}
+	if bit == 1 {
+		qir.X(q)
+	}
+	qir.FreeZero(q)
+	if bit == id%2 {
+		wrong <- 0
+	} else {
+		wrong <- 1
+	}
+}
+
+func main() {
+	const n = 40
+	ready := make(chan int, n)
+	gate := make(chan int, n)
+	wrong := make(chan int, n)
+	for i := 0; i < n; i++ {
+		go worker(i, ready, gate, wrong)
+	}
+	for i := 0; i < n; i++ {
+		<-ready
+	}
+	for i := 0; i < n; i++ {
+		gate <- 1
+	}
+	total := 0
+	for i := 0; i < n; i++ {
+		total = total + <-wrong
+	}
+	fmt.Println("wrong measurements:", total)
+}
