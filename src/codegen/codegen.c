@@ -1064,7 +1064,38 @@ LLVMValueRef codegen_map_value_to_slot(CodeGenerator* codegen, LLVMValueRef valu
         if (!vt) return NULL;
         LLVMValueRef size = LLVMSizeOf(vt);
         LLVMValueRef box = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
-        LLVMBuildStore(codegen->builder, value, box);
+        // `nil` arrives as a null POINTER constant, one word. A boxed type
+        // (slice, interface, funcval) is wider, so a plain store would leave
+        // the rest of the box unwritten: `m[k] = nil; append(m[k], v)` then
+        // read a length and capacity that nothing set (#530). The zero value
+        // of every boxed type that accepts nil is all zero bits.
+        LLVMValueRef stored = value;
+        if (LLVMIsAConstantPointerNull(value) && LLVMGetTypeKind(vt) != LLVMPointerTypeKind) {
+            stored = LLVMConstNull(vt);
+        }
+        // A plain value for a nullable value type (`m[k] = 1` on a
+        // map[K]?int) must be WRAPPED as { has_value, value }. Stored raw,
+        // it filled part of the box only, and the read took its low bit as
+        // the flag (#535). The literal 1 is an i32, so it is widened to the
+        // base type first.
+        if (value_type->kind == TYPE_NULLABLE && LLVMTypeOf(stored) != vt) {
+            Type* base = value_type->data.nullable.base_type;
+            // A nullable type always names the type it wraps.
+            GOO_ASSERT(base != NULL);
+            LLVMTypeRef base_llvm = codegen_type_to_llvm(codegen, base);
+            if (!base_llvm) {
+                return NULL;
+            }
+            LLVMValueRef inner = codegen_coerce_to_type(codegen, stored, 1, base_llvm);
+            stored = codegen_create_nullable_with_value(codegen, vt, inner, base);
+            if (!stored) {
+                return NULL;
+            }
+        }
+        // The box has the size of vt. A value of another type would leave
+        // part of it unwritten, or write past its end.
+        GOO_ASSERT(LLVMTypeOf(stored) == vt);
+        LLVMBuildStore(codegen->builder, stored, box);
         return LLVMBuildPtrToInt(codegen->builder, box, i64, "map_slot");
     }
     // Sign-extend a SIGNED integer when widening into the slot, so a negative

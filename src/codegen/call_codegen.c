@@ -1146,18 +1146,26 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
         }
         if (strcmp(func_name->name, "new") == 0) {
             // new(T) -> heap-allocated *T. The type checker stored the result
-            // type (*T) on the node; allocate sizeof(T) via goo_alloc and
-            // return the raw pointer typed as *T. The buffer is zeroed by
-            // goo_alloc and never freed (the prototype's allocate-and-leak
-            // model, consistent with slice literals).
+            // type (*T) on the node; allocate sizeof(T) and return the raw
+            // pointer typed as *T. Neither goo_alloc (malloc) nor an arena
+            // block is cleared, so the zero value is stored here: without it
+            // new(T) handed back whatever the freed block last held, and a
+            // slice field came up with a garbage length and capacity (#533).
             Type* ptr_type = expr->node_type;
             if (!ptr_type || ptr_type->kind != TYPE_POINTER) {
                 codegen_error(codegen, expr->pos, "new: missing resolved pointer type");
                 return NULL;
             }
             LLVMTypeRef elem_llvm = codegen_type_to_llvm(codegen, ptr_type->data.pointer.pointee_type);
+            if (!elem_llvm) {
+                codegen_error(codegen, expr->pos, "new: cannot lower the element type");
+                return NULL;
+            }
+            // The size and the zero value below both need a complete type.
+            GOO_ASSERT(LLVMTypeIsSized(elem_llvm));
             LLVMValueRef size = LLVMSizeOf(elem_llvm);
             LLVMValueRef p = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, expr);
+            LLVMBuildStore(codegen->builder, LLVMConstNull(elem_llvm), p);
             return value_info_new(NULL, p, ptr_type);
         }
         if (strcmp(func_name->name, "make") == 0) {

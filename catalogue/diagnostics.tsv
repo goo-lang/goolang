@@ -236,6 +236,7 @@ ea593565	type_checker.c	Concept '%s' already declared
 9aaedc96	type_checker.c	Constant '%s' already declared in this scope
 f6d4619c	type_checker.c	Constant declaration must have initializer
 fc1daac1	type_checker.c	Constant value is not constant: '%s' is a variable
+763a9294	type_checker.c	Constant value is not constant: '%s.%s' is a variable
 0bcd38e9	type_checker.c	Enum variant '%s' already declared
 cb6b5581	type_checker.c	Expected program node
 2799c6c5	type_checker.c	For condition must be boolean

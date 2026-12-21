@@ -1,0 +1,18 @@
+[arc?] dirty: xs -> RELEASE_OK
+[arc] dirty: will release xs at function exit (field=0, dtor=none)
+[arc?] dirty: i -> RELEASE_NO_LOOP_SCOPE
+[arc] dirty: releases the array a self-append of xs replaced
+[arc?] dirty: p -> RELEASE_OK
+[arc] dirty: will release p at scope exit (field=-1, dtor=none)
+[arc?] build: root -> RELEASE_NO_ESCAPES
+[arc?] build: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: bad -> RELEASE_NO_NOT_OWNED
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: n -> RELEASE_OK
+[arc] main: will release n at scope exit (field=-1, dtor=none)
+[arc?] main: q -> RELEASE_OK
+[arc] main: will release q at scope exit (field=-1, dtor=none)
+[arc?] main: w -> RELEASE_OK
+[arc] main: will release w at scope exit (field=-1, dtor=none)
+[arc?] main: s -> RELEASE_NO_NOT_OWNED
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
