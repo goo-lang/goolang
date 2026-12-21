@@ -81,6 +81,7 @@ fixedbugs/bug178.go
 fixedbugs/bug180.go
 fixedbugs/bug184.go
 fixedbugs/bug185.go
+fixedbugs/bug194.go
 fixedbugs/bug19403.go
 fixedbugs/bug196.go
 fixedbugs/bug199.go
