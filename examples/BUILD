@@ -32,6 +32,7 @@ filegroup(
         "testpkg/**",
         "testfailpkg/**",
         "testdeferpkg/**",
+        "testgorfatalpkg/**",
     ]),
     visibility = ["//visibility:public"],
 )

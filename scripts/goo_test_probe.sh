@@ -10,6 +10,7 @@
 #                          synthesized _testmain.goo joined the package rather
 #                          than forming a compilation unit of its own.
 #   examples/testdeferpkg — t.Fatal in a test with defers (#528), plain and --sim.
+#   examples/testgorfatalpkg — t.Fatal in a second goroutine is a panic, exit 2.
 #   examples/testfailpkg — a failure plus a t.Fatal. Pins the --- FAIL headers,
 #                          the indented file:line log lines, the silence of a
 #                          passing test, and exit 1.
@@ -101,6 +102,9 @@ check_pkg examples/testfailpkg 1
 # t.Fatal stops a test with a longjmp, so the deferred calls of the stopped
 # test run only if goo_testing_run unwinds the frames the jump skipped (#528).
 check_pkg examples/testdeferpkg 1
+# t.Fatal from a goroutine that does not run the test is refused with a panic
+# (exit 2): the longjmp would land on the stack of the test's thread (#528).
+check_pkg examples/testgorfatalpkg 2
 
 # The same package under the simulator: each of 3 seeds must run each deferred
 # call that t.Fatal skipped past. Counted by line, because the driver adds its

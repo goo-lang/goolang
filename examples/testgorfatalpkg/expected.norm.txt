@@ -1,0 +1,2 @@
+panic: testing: t.Fatal called from a goroutine that does not run the test; use t.Error and return
+goroutine deferred

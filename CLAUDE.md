@@ -372,7 +372,9 @@ synthesizes an entry point, runs the result, and exits on its verdict.
   the call frame and `longjmp` out of `t.Fatal`.
 - **`testing.T` methods:** `Error`, `Errorf`, `Log`, `Logf`, `Fail`, `Fatal`,
   `Fatalf`, `FailNow`. The `Fatal` family stops that test only; the run
-  continues with the next one. A test that `Fatal`
+  continues with the next one. The `Fatal` family must be called from the
+  goroutine that runs the test: from any other goroutine it is a panic (exit
+  2), because the `longjmp` would land on the stack of the test's thread. A test that `Fatal`
   stops still runs its deferred calls, as in Go (`goo_defer_unwind_to`, called
   before the `longjmp`).
 - **Output** matches `go test` without `-v`: a passing test prints nothing, a

@@ -1,0 +1,25 @@
+package testgorfatalpkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+// t.Fatal must be called from the goroutine that runs the test (Go's rule for
+// FailNow). Goo stops a test with a longjmp, and a jump from a second goroutine
+// would land on the stack of the test's thread. The runtime refuses it with a
+// panic. The deferred call of the goroutine runs, as for any panic.
+func TestFatalInGoroutine(t *testing.T) {
+	defer fmt.Println("test deferred")
+	block := make(chan int)
+	go func() {
+		defer fmt.Println("goroutine deferred")
+		t.Fatal("from a goroutine")
+	}()
+	<-block
+}
+
+// Not reached: the panic ends the process.
+func TestAfter(t *testing.T) {
+	defer fmt.Println("after deferred")
+}

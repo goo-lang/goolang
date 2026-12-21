@@ -63,6 +63,9 @@ typedef struct {
     int         abort_valid;
     // The defer chain head when the test began: t.Fatal runs every frame above it.
     goo_defer_frame_t* saved_head;
+    // The chain that the test's own goroutine runs on. t.Fatal from any other
+    // goroutine has a different chain, and it must not take the jump.
+    const goo_defer_state_t* owner;
 } GooTest;
 
 // Whole-run tallies. `goo test` compiles exactly one package into one binary,
@@ -98,8 +101,19 @@ void goo_testing_failnow(void* handle) {
     if (!t) return;
     t->failed = 1;
     if (!t->abort_valid) return;
-    // A t.Fatal inside a deferred call below returns normally: the jump is
-    // armed again only by the next test.
+    // Go's rule: FailNow must be called from the goroutine that runs the test.
+    // A longjmp from a second goroutine would land on the stack of the test's
+    // thread and leave that thread's defer chain pointing at dead frames, which
+    // a later panic then walks (#528 review). Refuse it with a panic, which
+    // runs this goroutine's deferred calls and ends the process.
+    if (goo_defer_current_state() != t->owner) {
+        goo_panic("testing: t.Fatal called from a goroutine that does not run the test; "
+                  "use t.Error and return");
+    }
+    // A t.Fatal inside a deferred call below returns normally, so the rest of
+    // that deferred function runs. Go stops it there (Goexit). The jump is
+    // armed again only by the next test. Documented in the language
+    // specification with the other differences of the defer chain.
     t->abort_valid = 0;
     goo_defer_unwind_to(t->saved_head);
     longjmp(t->abort_to, 1);
@@ -153,6 +167,7 @@ void goo_testing_run(goo_string_t name, void (*fn)(void*, void*), void* env) {
 
     t.abort_valid = 0;
     t.saved_head = goo_defer_head();
+    t.owner = goo_defer_current_state();
 
     double start = goo_testing_now_sec();
     // setjmp must run in THIS frame, which is exactly why the runtime performs

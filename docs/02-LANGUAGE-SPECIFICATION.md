@@ -587,7 +587,12 @@ to both defer mechanisms (static and loop/runtime-stack).
 its message, runs the deferred calls of the panicking goroutine (every active
 function of it, innermost first), and then exits with code 2, as in Go. A
 panic in another goroutine runs only that goroutine's deferred calls. A
-`t.Fatal` in `goo test` runs the deferred calls of the test it stops.
+`t.Fatal` in `goo test` runs the deferred calls of the test it stops. Two
+differences from Go remain. A `t.Fatal` inside a deferred call that runs because
+of an earlier `t.Fatal` returns normally, so the rest of that deferred function
+runs. A `t.Fatal` from a goroutine that does not run the test is a panic
+(`testing: t.Fatal called from a goroutine that does not run the test`), where
+Go requires the test's own goroutine and does not check it.
 Differences from Go:
 
 - There is no `recover()`, so a deferred call cannot stop a panic.
