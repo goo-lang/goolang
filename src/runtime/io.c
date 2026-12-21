@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "runtime.h"
 
@@ -137,6 +138,27 @@ static int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
     return written;
 }
 
+// Read at most cap bytes from fd into buf, retrying EINTR. Returns the count, 0
+// at end of file, or -errno on failure. The one read loop in this file: both
+// os.ReadFile and os.ReadLine call it.
+static int64_t goo_fd_read_some(int fd, void* buf, size_t cap) {
+    GOO_ASSERT(buf != NULL);
+    GOO_ASSERT(cap > 0U);   // read(2) of 0 bytes returns 0, which means EOF here
+    for (;;) {
+        errno = 0;   // MISRA 22.8
+        const ssize_t n = read(fd, buf, cap);
+        if (n >= 0) {
+            // read(2) never reports more than it was asked for.
+            GOO_ASSERT((size_t)n <= cap);
+            return (int64_t)n;
+        }
+        const int e = errno;
+        if (e != EINTR) {   // a signal is not a failure
+            return -(int64_t)e;
+        }
+    }
+}
+
 // os.WriteFile(name, data, perm) -> error, with Go's signature. The op names
 // in the message (open, write, close) are Go's; the reason after them is
 // strerror's text, the divergence goo_os_io_error documents. perm goes to
@@ -232,13 +254,11 @@ static int os_read_file_cstr(const char* path, goo_string_t* out) {
             buf = grown;
             cap = grown_cap;
         }
-        ssize_t n = read(fd, buf + off, cap - 1 - off);
+        const int64_t n = goo_fd_read_some(fd, buf + off, cap - 1 - off);
         if (n < 0) {
-            if (errno == EINTR) continue;
-            int e = errno;
             goo_free(buf);
             close(fd);
-            *out = goo_os_io_error("os.ReadFile", path, e);
+            *out = goo_os_io_error("os.ReadFile", path, (int)-n);
             return 0;
         }
         if (n == 0) break; // genuine EOF
@@ -333,23 +353,18 @@ static int stdin_fill_locked(int* err) {
     if (g_stdin_eof != 0) {
         return 0;
     }
-    for (;;) {
-        errno = 0;   // MISRA 22.8
-        const ssize_t n = read(STDIN_FILENO, g_stdin_buf, sizeof g_stdin_buf);
-        if (n > 0) {
-            g_stdin_pos = 0;
-            g_stdin_end = (size_t)n;
-            return 1;
-        }
-        if (n == 0) {
-            g_stdin_eof = 1;
-            return 0;
-        }
-        if (errno != EINTR) {   // MISRA 22.9: errno tested here
-            *err = errno;
-            return -1;
-        }
+    const int64_t n = goo_fd_read_some(STDIN_FILENO, g_stdin_buf, sizeof g_stdin_buf);
+    if (n < 0) {
+        *err = (int)-n;
+        return -1;
     }
+    if (n == 0) {
+        g_stdin_eof = 1;
+        return 0;
+    }
+    g_stdin_pos = 0;
+    g_stdin_end = (size_t)n;
+    return 1;
 }
 
 int goo_os_read_line(goo_string_t* out) {
@@ -389,7 +404,11 @@ int goo_os_read_line(goo_string_t* out) {
         const unsigned char* start = g_stdin_buf + g_stdin_pos;
         const size_t avail = g_stdin_end - g_stdin_pos;
         const unsigned char* nl = memchr(start, '\n', avail);
-        const size_t take = (nl != NULL) ? (size_t)(nl - start) : avail;
+        size_t take = avail;
+        if (nl != NULL) {
+            const ptrdiff_t line_len = nl - start;
+            take = (size_t)line_len;
+        }
         got_any = 1;
         while (len + take + 1 > cap) {
             if (cap > SIZE_MAX / 2) {
