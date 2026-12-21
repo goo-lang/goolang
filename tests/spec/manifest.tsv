@@ -48,6 +48,7 @@ stmt_switch_init_type	run	works	Statements	switch-init + type switch on any
 stmt_fallthrough	run	works	Statements	fallthrough in expression switch
 stmt_labels_goto	run	works	Statements	labels, goto, labeled break/continue
 stmt_defer_loop	run	works	Statements	defer in loop, LIFO order
+stmt_defer_on_panic	run	works	Statements	a panic runs the deferred calls of every active function, then exits 2
 stmt_go_select	run	works	Statements	goroutine + select recv
 stmt_switch_empty_case	run	works	Statements	empty case/default bodies in expression + type switch
 stmt_select_empty_case	run	works	Statements	empty case/default bodies in select
@@ -65,6 +66,7 @@ pkg_alias_import	run	works	Packages	shim-package alias import (import f "fmt") r
 pkg_init_func	reject	rejected	Packages	v1 decision: init functions cleanly rejected (previously compiled but SILENTLY never ran); real init support is post-v1
 err_interface_bridge	run	works	Errors	(T, error) bridged to !T catch; e.Error() works
 div_named_result_defer	run	divergent	Statements	deferred mutation of named result not returned (Go: 6, Goo: 5); documented in 02-LANGUAGE-SPECIFICATION
+div_panic_in_defer	run	divergent	Statements	a panic in a deferred call during a panic ends the process at once; Go runs the pending deferred calls
 sys_unsafe	reject	rejected	System	package unsafe is a v1 Non-goal (parse reject)
 pkg_multifile	run	works	Packages	a package is the union of its FILES; a decl in one file is visible to the others
 pkg_testing	test	works	Packages	goo test discovers TestXxx in _test files and runs them; per-test output is Go-identical, the package summary line is a bare ok/FAIL (no pkg path, no duration — neither is reproducible)

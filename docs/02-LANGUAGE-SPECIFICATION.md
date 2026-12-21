@@ -583,6 +583,21 @@ function that mutates a NAMED RESULT does not affect the returned value —
 but 5 in Goo, because `return` snapshots the value before defers run. Applies
 to both defer mechanisms (static and loop/runtime-stack).
 
+**Deferred calls run when a panic stops the program** (#528). A panic prints
+its message, runs the deferred calls of the panicking goroutine (every active
+function of it, innermost first), and then exits with code 2, as in Go. A
+panic in another goroutine runs only that goroutine's deferred calls. A
+`t.Fatal` in `goo test` runs the deferred calls of the test it stops.
+Differences from Go:
+
+- There is no `recover()`, so a deferred call cannot stop a panic.
+- A panic inside a deferred call, during a panic, prints its message and the
+  process exits at once with code 2. The remaining deferred calls do not
+  run, an outer `wg.Done()` or `mu.Unlock()` included. Go runs them.
+- `os.Exit`, the deadlock abort, a stack overflow and a failed runtime
+  assertion run no deferred call.
+- `GOO_PANIC_ABORT=1` aborts the process with no deferred call.
+
 ### Goroutines
 
 ```goo

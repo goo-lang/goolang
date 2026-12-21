@@ -1,0 +1,17 @@
+// Spec: Handling panics / Defer statements — a panic runs the deferred calls
+// of every active function, innermost first, then the program exits with
+// code 2. Output and exit code match `go run` (checked 2026-12-21).
+package main
+
+import "fmt"
+
+func inner() {
+	defer fmt.Println("inner deferred")
+	panic("boom")
+}
+
+func main() {
+	defer fmt.Println("main deferred")
+	inner()
+	fmt.Println("unreachable")
+}
