@@ -1,4 +1,5 @@
 alias1.go
+align.go
 closure1.go
 closure7.go
 compos.go
@@ -65,6 +66,7 @@ fixedbugs/bug296.go
 fixedbugs/bug314.go
 fixedbugs/bug321.go
 fixedbugs/bug341.go
+fixedbugs/bug346.go
 fixedbugs/bug352.go
 fixedbugs/bug356.go
 fixedbugs/bug364.go
@@ -79,6 +81,7 @@ fixedbugs/bug440_32.go
 fixedbugs/bug440_64.go
 fixedbugs/bug450.go
 fixedbugs/bug453.go
+fixedbugs/bug473.go
 fixedbugs/bug497.go
 fixedbugs/bug498.go
 fixedbugs/bug501.go
@@ -88,6 +91,7 @@ fixedbugs/issue11369.go
 fixedbugs/issue12133.go
 fixedbugs/issue12226.go
 fixedbugs/issue12411.go
+fixedbugs/issue13171.go
 fixedbugs/issue13684.go
 fixedbugs/issue15042.go
 fixedbugs/issue15902.go
@@ -112,6 +116,8 @@ fixedbugs/issue2615.go
 fixedbugs/issue26153.go
 fixedbugs/issue26438.go
 fixedbugs/issue26495.go
+fixedbugs/issue29013a.go
+fixedbugs/issue29013b.go
 fixedbugs/issue29402.go
 fixedbugs/issue29943.go
 fixedbugs/issue30566a.go
@@ -127,6 +133,7 @@ fixedbugs/issue42703.go
 fixedbugs/issue42876.go
 fixedbugs/issue4313.go
 fixedbugs/issue45175.go
+fixedbugs/issue45851.go
 fixedbugs/issue4748.go
 fixedbugs/issue47771.go
 fixedbugs/issue49100.go
@@ -136,6 +143,8 @@ fixedbugs/issue5056.go
 fixedbugs/issue50671.go
 fixedbugs/issue50854.go
 fixedbugs/issue51101.go
+fixedbugs/issue51913.go
+fixedbugs/issue5244.go
 fixedbugs/issue52953.go
 fixedbugs/issue53702.go
 fixedbugs/issue5373.go
@@ -144,10 +153,13 @@ fixedbugs/issue54959.go
 fixedbugs/issue5515.go
 fixedbugs/issue5820.go
 fixedbugs/issue59404part2.go
+fixedbugs/issue59572.go
 fixedbugs/issue64565.go
 fixedbugs/issue64715.go
 fixedbugs/issue66066b.go
 fixedbugs/issue66261.go
+fixedbugs/issue66575.go
+fixedbugs/issue66585.go
 fixedbugs/issue67255.go
 fixedbugs/issue68809.go
 fixedbugs/issue6902.go

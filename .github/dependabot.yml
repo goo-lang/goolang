@@ -7,3 +7,9 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: ci
+    # CodeQL refuses a run whose init, analyze and upload-sarif steps differ
+    # in version, so one bump of one step can never pass CI (#498-#500).
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
