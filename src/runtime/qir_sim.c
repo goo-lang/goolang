@@ -34,16 +34,17 @@ typedef struct {
 // 0) uses the seed itself. A goroutine mixes its id in, because equal streams
 // would give every goroutine the same measurement results.
 static uint64_t qir_sim_seed(uint64_t owner) {
-    uint64_t seed = 0;
+    static const uint64_t default_seed = 0x5149523153454544ULL;
+    uint64_t seed = 0U;
     const char* seed_env = getenv("GOO_QIR_SEED");
     if (seed_env && *seed_env) {
         seed = (uint64_t)strtoull(seed_env, NULL, 0);
     }
-    if (seed == 0) {
-        seed = 0x5149523153454544ULL;
+    if (seed == 0U) {
+        seed = default_seed;
     }
     seed ^= owner * 0x9E3779B97F4A7C15ULL;
-    return (seed != 0) ? seed : 0x5149523153454544ULL;   // xorshift needs a state that is not 0
+    return (seed != 0U) ? seed : default_seed;   // xorshift needs a state that is not 0
 }
 #endif
 
@@ -362,7 +363,7 @@ void __quantum__qis__reset__body(void* q) {
 }
 
 bool __quantum__rt__read_result(void* r) {
-    QirSimState* const sim = qir_sim_state();
+    const QirSimState* const sim = qir_sim_state();
     unsigned r_idx = qir_sim_result_index(r);
     return sim->results[r_idx];
 }

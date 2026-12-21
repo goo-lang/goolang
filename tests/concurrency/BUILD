@@ -162,8 +162,8 @@ sh_test(
 
 # Makefile fanin-stress (line 764): the unbuffered fan-in lost-wakeup
 # regression (2026-07-10 review finding). `timeout 120`, exit 0. The
-# not_full condvar serves two sender wait-predicates; a single signal could
-# strand a slot-waiter for ever. The gates TSV says this gate needs
+# send_waiters queue serves two sender wait-predicates; a wake of one waiter
+# could strand a slot-waiter for ever. The gates TSV says this gate needs
 # `clang -fblocks`: that note is stale, the recipe uses $(CC) and the Makefile
 # says (line 49-53) that no user of the blocks build remains.
 goo_cc_test(

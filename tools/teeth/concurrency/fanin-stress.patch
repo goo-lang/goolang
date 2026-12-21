@@ -2,7 +2,7 @@ diff --git a/src/runtime/channels.c b/src/runtime/channels.c
 --- a/src/runtime/channels.c
 +++ b/src/runtime/channels.c
 @@ -502,7 +502,7 @@
-         // could wake the already-satisfied delivery-waiter and strand the
+         // could reach the already-satisfied delivery-waiter and strand the
          // slot-waiter forever (the 2-sender unbuffered fan-in lost-wakeup;
          // fanin-stress pins it).
 -        goo_sched_wake_waiters(&ch->send_waiters);

@@ -498,8 +498,8 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
 
         // Release the sender (its "wait until consumed" loop) AND any sender
         // waiting for the slot to free up — two different wait predicates
-        // on the same condvar, so this MUST be a broadcast: a single signal
-        // could wake the already-satisfied delivery-waiter and strand the
+        // on the same queue, so this MUST wake every waiter: a single wake
+        // could reach the already-satisfied delivery-waiter and strand the
         // slot-waiter forever (the 2-sender unbuffered fan-in lost-wakeup;
         // fanin-stress pins it).
         goo_sched_wake_waiters(&ch->send_waiters);
