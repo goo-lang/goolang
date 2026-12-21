@@ -89,6 +89,7 @@ deadlock-probe	fixture probe (abort expected)	//tests/probes:deadlock_probe	tool
 default-thread-count-test	unit test binary	//tests/concurrency:default_thread_count_test	tools/teeth/unit-test/default-thread-count-test.patch
 defer-panic-valgrind-probe	memory-tool probe (valgrind)	//tests/probes:defer_panic_valgrind_probe	tools/teeth/memory-tool-probe-valgrind/defer-panic-valgrind-probe.patch
 defer-panic-valgrind-selftest	self-test	//tests/probes:defer_panic_valgrind_selftest	tools/teeth/self-test/defer-panic-valgrind-selftest.patch
+defer-test	unit test binary	//tests/unit/runtime:defer_test	tools/teeth/unit-test/defer-test.patch
 diag-format-probe	script probe	//tests/probes:diag_format_probe	tools/teeth/script-probe/diag-format-probe.patch
 diag-format-selftest	self-test	//tests/probes:diag_format_selftest	tools/teeth/self-test/diag-format-selftest.patch
 diagnostic-test	unit test binary	//tests/unit/error:diagnostic_test	tools/teeth/unit-test/diagnostic-test.patch
