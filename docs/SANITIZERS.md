@@ -112,6 +112,12 @@ about the goroutine scheduler**, which is where a race would actually live.
 Expect the flip to surface real reports in `concurrency.c`, `deadlock.c` and
 `sync.c`; that work is unbounded until it is tried.
 
+It was tried on 2026-11-27 and stopped (parking plan, ruling 15): a goroutine that
+parks can resume on another OS thread, and TSan's fiber calls failed a CHECK or
+gave false reports for the deferred unlock. So a test program whose goroutines park
+is built with `-fno-sanitize=thread` (`_PARKS_COPTS` in `tests/concurrency/BUILD`).
+With instrumentation, `fanin_stress` crashed in the TSan runtime in 6 of 6 runs.
+
 **2. Leak detection is OFF under asan.** Measured on
 `examples/hello_world.goo` with an asan-built compiler: *1928 byte(s) leaked in
 38 allocation(s)*, with **zero** frames in LLVM — every one is goolang's own
