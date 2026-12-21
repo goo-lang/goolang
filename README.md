@@ -106,7 +106,7 @@ make lexer   # runs Bazel; installs bin/goo and lib/libgoo_runtime.a
 
 ## Known Limits
 
-These limits come from `CLAUDE.md` and the open GitHub issues. They hold today.
+These limits come from `docs/reference/` and the open GitHub issues. They hold today.
 
 - **Reference cycles leak.** Memory is ARC, and no cycle collector exists.
 - **A local whose type has a method set is not released** (`sync.Mutex`, `bytes.Buffer`, `os.File`, a user struct with methods). A call to a function that the escape analysis cannot see also keeps its arguments alive. Both leak memory and are sound.

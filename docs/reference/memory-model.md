@@ -1,0 +1,248 @@
+# Memory model reference
+
+Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`, when the facts change.
+
+## Memory model
+
+**ARC ships and is ON by default.** ADR 0002
+(docs/adr/0002-memory-model-arc-with-escape-analysis-elision.md, accepted
+2026-07-28) chose automatic reference counting with the existing escape
+analysis as the elision pass, and PRs #258–#286 built it.
+`GOO_ARC_RELEASE=0` is the KILL SWITCH, not the default — it leaves the
+release plan NULL and emits no release at all, which is what every "control"
+figure below was measured with.
+
+Measured 2026-08-02, three builds in ONE sitting, on `bench/daemon/daemon.goo`
+(docs/adr/0005-measurements/scale-400k.md):
+
+| 400,000 requests | peak RSS | in use at exit / 2,000 req |
+|---|---|---|
+| `GOO_ARC_RELEASE=0` (control) | 793,248 KB | 2,866,207 bytes / 88,003 blocks |
+| **default, ARC on** | **26,276 KB** | **82,207 bytes / 4,003 blocks** |
+| Go, same program | 8,232 KB | — |
+
+96.7% of peak reclaimed; 1,433 → 41 bytes retained per request; 3.19x Go's
+peak RSS, where ADR 0002's opening measurement was 81x. valgrind: 0 errors.
+
+Re-measured 2026-11-27 for PR #376 (append allocates a new array instead of
+`realloc`), four compilers in ONE sitting, same output-path length. valgrind
+reported 0 errors on every row:
+
+| compiler | ARC on: in use at exit / 2,000 req | ARC on: peak RSS, 400,000 req | `GOO_ARC_RELEASE=0`: in use at exit | `GOO_ARC_RELEASE=0`: peak RSS |
+|---|---|---|---|---|
+| main (`realloc` in append), checkout bin/goo | 82,204 bytes / 4,003 blocks | 26,944 KB | 3,480,204 bytes / 102,003 blocks | 930,676 KB |
+| main, 939f2ffa built fresh | 82,204 bytes / 4,003 blocks | 26,496 KB | 3,480,204 bytes / 102,003 blocks | 932,992 KB |
+| 719a1c58 (no array freed after growth) | 402,204 bytes / 10,003 blocks | 107,200 KB | 3,800,204 bytes / 108,003 blocks | 1,007,552 KB |
+| fix/append-alias-sound (replaced array freed) | 82,204 bytes / 4,003 blocks | 27,008 KB | 3,800,204 bytes / 108,003 blocks | 1,007,552 KB |
+
+THE 2026-08-02 CONTROL ABOVE IS STALE. Its 88,003 blocks are not what main
+measures today: the fresh build of 939f2ffa and the checkout binary agree
+on 102,003, so the binary is not the cause. The 6,000 blocks between main and
+this branch with release OFF are the replaced arrays, which only the ARC
+release frees now. `//tests/probes:arc_daemon_blocks_probe` gates the ARC-on block count
+(budget 4,043, the measured 4,003 + 1%).
+
+**Quote bytes, or re-measure all builds together.** A control drifted 5.6%
+between two sittings, which made cross-session percentages non-comparable.
+Read the BLOCK COUNT first — `main` reads `os.Args` and the runtime copies
+`argv[0]` to the heap unfreed, so the byte total moves with the output path
+length while the block count holds. The figures in this section are for a program with NO goroutines: each scheduler worker now owns a heap `goo_thread_t` that no production path frees (`goo_scheduler_shutdown` is never called), so a program that uses goroutines holds N more blocks in use at exit, one per worker.
+
+### What is NOT reclaimed
+
+- **Reference cycles leak.** ADR 0002 names this as the real cost, with no
+  cheap fix. Swift ships the same way.
+- **Every local with a method set is unreleasable** — `sync.Mutex`,
+  `bytes.Buffer`, `os.File`, any user struct with methods. This is the
+  CALLEE_VALUE ceiling, named at include/escape_core.h and load-bearing
+  (discarding the taint dangled a receiver). **MEASURED 2026-08-02: 138
+  locals, 13.1% of those refused for a named escape cause — fifth, not
+  first.**
+- **A call to a callee the analysis cannot see marks its arguments**, soundly
+  and without evidence. That is `CALL_OPAQUE`, and it is the largest reason in
+  the corpus at **578 locals** — against `CALL_RETAIN`'s **86**, which is the
+  only one backed by a `param_escape` measurement, and `CALL_VARIADIC`'s 12.
+  **87% of what the old single `CALL_RETAIN` bit reported was the analysis
+  declining to answer, not a measured escape.**
+  **216 locals are refused ONLY by a no-evidence mark** (all reading
+  `RELEASE_NO_ESCAPES`), which is the upper bound on what precision here would
+  unlock, against 325 released today (365 before the 2026-11-24 ownership
+  fixes, docs/adr/0005-measurements/2026-11-24-arc-ownership.md).
+  **The reachable fix is NARROWER than 578 suggests**: the dominant opaque
+  callees are builtins and type conversions (`make`, `rune`, `uint64`, `int`),
+  and most of their arguments are integers no release path would free. Decide
+  the whitelist one builtin at a time, with a row each — `panic` genuinely
+  propagates and `copy` writes one buffer into another.
+  **MOSTLY FIXED 2026-12-12 (fix/arc-escape-types), without a whitelist.**
+  Two engine faults inflated it. `make` and `new` take a TYPE as their first
+  argument, and the taint engine had no arm for a type node, so its default
+  answered "every site": ONE `make` refused EVERY local in its function. And
+  the engine was type-blind, so an integer argument to a conversion, or a
+  float stored into a slice, carried the taint of whatever it was computed
+  from. A type node now has no taint, and neither does a bool, integer,
+  float or char VALUE (Goo has no uintptr). The operand of `&` and the base
+  of a selector are places, not values, and keep their taint: the first
+  version of the scalar rule dropped `&y` on an int and left a global
+  pointing at a dead stack slot (four arc_uaf fixtures, valgrind red, caught
+  by verify_core). `make([]T)` and `make(map)` are also OWNED now, as a
+  literal is; `make(chan)` is not. Census of examples/ and bench/, PR B's
+  compiler against this one: RELEASE_OK 398 -> 533, RELEASE_NO_ESCAPES
+  1,263 -> 691, CALL_OPAQUE 717 -> 191, UNCLASSIFIED 669 -> 239,
+  CONTAINER_STORE 48 -> 14, and no local lost a release. The MNIST trainer
+  that found it peaks at 100 MB, down from 139 MB (Go: 94 MB). The figures
+  above this paragraph predate it.
+
+  Full tables, and the severe limit that all of this counts LOCALS and not
+  BYTES, in docs/adr/0005-measurements/reason-census.md. Re-take with
+  `./scripts/arc_reason_census.sh`, or read any one program with
+  `GOO_ARC_DEBUG=1 ./bin/goo -o /dev/null prog.goo`, which prints a verdict
+  AND its reason set for each local.
+- **An address-taken local whose address may escape is heap-promoted.** Both
+  must hold (function_codegen.c:13-30): the address is taken (an explicit
+  `&x`, or an implicit `&t` through a pointer-receiver call), AND it may
+  escape. "May escape" means `local_escape` marks the local, or the receiver's
+  `param_escape` summary says the receiver or result escapes, or the function
+  has a `go` statement, or no verdict applies (a parameter, a function
+  literal). A `go` statement alone, with no address taken, promotes nothing.
+  The slot is allocated at the declaration, so a loop gets one block for each
+  iteration, and no release path frees it (a fact about the code).
+  MEASURED 2026-11-24: the daemon (no `&`) has 0 block delta, 4,003 blocks on
+  both builds. One probe, an explicit `&x` stored in a global, 1,000 calls,
+  leaves 1,000 blocks (24,000 bytes), where `main` left a dangling slot. The
+  pointer-receiver and `go` triggers use the same allocation path and were NOT
+  measured separately.
+  docs/adr/0005-measurements/2026-11-24-addr-promotion.md.
+  **A pointer-receiver METHOD VALUE is promoted like the call it stands for**
+  (fix/method-value-promote, 2026-12-12). `f := t.reg; f()` with
+  `func (t *T) reg() { G = t }` left G pointing at a dead stack slot on main:
+  local_escape never marks a call through a local (`f()`), so the method's
+  retention was invisible, and only the call path asked param_escape. A
+  method value is now forced to the heap when param_escape says the method
+  keeps or returns its receiver (or has no answer), and always when the
+  method is promoted through an embedded field (no summary), or its receiver
+  type is unknown. A method value taken THROUGH A POINTER (`p := &t; g :=
+  p.reg`, `(&t).reg`) is caught by local_escape instead, which marks the
+  base of a function-valued selector on a pointer, since codegen cannot
+  follow p to t. Fixtures tests/arc_uaf/recv_method_value{,_int,_embed,
+  _alias,_paren}.goo, valgrind red before.
+  Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
+  exit on both builds, and a method value whose method keeps nothing emits
+  the same IR on both (t stays on the stack).
+- **A method value's environment is released (fix/method-value-env,
+  2026-12-12).** `g := t.get` heap-allocates a cell holding the receiver (a
+  pointer, or a COPY of T for a value receiver), and until this fix nothing
+  freed it: 1,000 iterations with two method values left 2,000 blocks. A
+  method value is now an OWNED binding (release_decision.c,
+  is_method_value, which mirrors codegen's field-versus-method test, so a
+  func-typed FIELD read `s.cb` is never owned), and the release frees FIELD 1
+  of the `{ thunk, env }` pair. Calling g never hands the cell anywhere: the
+  thunk loads the receiver out of it. Refused as for any owned value: `return
+  g`, `go`, `defer` in a loop, a store, a rebind while another local holds
+  the old env (rows 109-118). Gated by arc_release_probe (560,000 bytes
+  leaked with release off, 0 on). The receiver itself stays refused. An
+  owned method value still counts as HOLDING its receiver in has_alias, as a
+  composite literal counts its elements: a value-receiver method value
+  copies a slice or string header that shares the buffer, so `g := xs.n; xs =
+  L{...}` must not free the array g reads (row 119,
+  tests/arc_uaf/method_value_rebind.goo). CLOSURE environments still leak
+  the same way; a func literal is not an owned binding.
+- **A multi-assign target gets no store release.** `a, b = x, y` stores
+  without freeing what the slots held. A LEAK, never a use-after-free, and
+  untested rather than proven absent.
+- **The earlier arrays of a growing slice are freed only for a RELEASE_OK
+  local.** `append` never frees the old array when it grows (PR #376):
+  another slice may share it. Codegen frees it at `L = append(L, ...)` when L
+  reads RELEASE_OK, and condition 7 now runs for a self-appended local (no
+  other local's value names L, and no `range` over L has the append in its
+  body, and the address `&L` is not taken -- condition 8). EVERY OTHER
+  self-appended slice leaks its earlier arrays: one that escapes (is
+  returned, stored, passed to a retaining call), is aliased, or has its
+  address taken. Whether a FREE is sound rests on the condition 7 and 8
+  argument in release_decision.c's decide(), not on this bullet: the first
+  version of the free had a use-after-free that every gate passed. MEASURED
+  2026-11-27, 1,024 ints appended to
+  an empty slice that is RETURNED: 16,552 bytes in 11 blocks on this branch
+  and on 719a1c58, against main's 8,208 bytes in 1 block. The bound: less
+  than the bytes of the final array, plus one block for each doubling. The
+  daemon's `parts` is RELEASE_OK, so the daemon is back to 4,003 blocks (the
+  table above).
+- **A local with an explicit `&L` or a closure capture is never released
+  (condition 8).** `&L` lets a callee or a pointer write into L's slot a
+  value no binding records.
+  Before fix/append-alias-sound this was a LIVE USE-AFTER-FREE ON MAIN on two
+  paths that predate PR #376: the exit release (`set(&xs, v)` with
+  `*p = v`, then `return len(xs)` freed the caller's v; also `p := &xs;
+  *p = v`) and the store release of a rebound string (`setS(&s, other);
+  s = s + "x"` freed other's buffer). tests/arc_uaf/addr_callee_*.goo and
+  addr_local_exit.goo; all four fail with main's bin/goo. A named holder
+  (`p := &xs`) reads RELEASE_NO_ALIASED, every other explicit `&L` or
+  closure capture reads RELEASE_NO_ADDR_TAKEN. An IMPLICIT address is not
+  seen (see the next bullet). Cost on the 641-program census: RELEASE_OK 366
+  -> 360, all six value-struct literals whose slot codegen never released.
+- **A method value counts as an address of its receiver (condition 8).**
+  A pointer-receiver METHOD VALUE takes `&s` implicitly: `s := L{...};
+  m := s.set; m(v); return len(s)`, with `func (l *L) set(o L) { *l = o }`,
+  freed the caller's v at exit until fix/arc-method-value
+  (tests/arc_uaf/method_value_set.goo, red under valgrind on main). The
+  freshness scan now marks the root local of every selector used as a value
+  whose type is a function (or is unknown): `m := s.set` reads
+  RELEASE_NO_ALIASED, `apply(s.set, v)` RELEASE_NO_ADDR_TAKEN. A direct
+  call `s.set(v)` is not a method value and keeps its verdict. WHAT IT
+  COSTS: value-receiver method values and a pointer local's method value
+  are refused too, because telling them apart needs a method lookup.
+  Measured 2026-12-12 on the census corpus: 3 locals, RELEASE_OK 401 -> 398,
+  all in examples/method_value_probe.goo (`pc`, `c2`, `c3`), and no other
+  verdict changes. No use-after-free class is known open as of this fix.
+- **LATENT: `&s.f` with no index is not an address of s.** `set(&s.f, v)`
+  and `p := &s.f; *p = v` leave s RELEASE_OK (reviewed and measured
+  2026-12-12). Harmless TODAY only because no release frees a struct's
+  fields: a value struct literal is never released, and `s := &S{...}`
+  is released with `dtor=none` (valgrind clean on both). The day a struct
+  release frees its string, slice or map fields, this frees the caller's v.
+  Extend `addr_root_name` (returns_fresh.c) before or with that change.
+- **A slice owns its elements only if nothing else can write its array.**
+  The exit walk of a slice's elements (`owns_elems`) frees every slot, so a
+  value any other path put there is freed with it. Until fix/arc-elem-store
+  each of these freed the caller's v (tests/arc_uaf/elem_*.goo, each red
+  under valgrind on main): an index store `xs[0] = v`; an element address
+  `p := &xs[0]; *p = v` or `set(&xs[0], v)`; an alias or view `ys := xs;
+  ys[0] = v`, or an address through one, `ys := xs[:]; q := &ys[0];
+  *q = v`; an append that is not a self-append, `append(xs[:1], v)`, which
+  writes slot 1 in place; a nested or field store `q[0][0] = v`,
+  `b.f[0] = v`; and a callee that writes its argument, `fill(xs, v)`.
+  release_decision now records every such write, finding calls and appends
+  through returns_fresh_calls, the same complete scan condition 8 uses.
+  WHAT IT COSTS: passing a slice to ANY callee refuses its element
+  ownership, because no summary says what a callee does to a slice's
+  elements. The exceptions are `len`, `cap` and `strings.Join`, each with a
+  release_decision_test row, decided one callee at a time; a Goo callee that
+  only reads still refuses (elem row 26). A bool, number or string argument
+  is skipped by its type, the one type this module reads. Measured
+  2026-12-11 on the census corpus: the same 7 slices own their elements
+  before and after, and the reason census is identical. `&xs[i]` refuses
+  all of xs (RELEASE_NO_ADDR_TAKEN, or RELEASE_NO_ALIASED for a named
+  holder), not only its elements, because a self-append that outgrows the
+  array would free memory the pointer still names.
+- **No local of a METHOD is released.** The release plan is keyed by the
+  bare function name and codegen asks for a method as `Type__name`, so a
+  method never finds an entry. Until fix/arc-registry-method-key the
+  method's entry was found instead by a FREE function of the same name
+  declared after it, which took the method's verdicts and freed live memory
+  (tests/arc_uaf/method_plan_collision.goo). Methods now get no entry; a
+  free function always gets its own.
+- **An unbound temporary has no release site at all.** `return
+  len(strings.ToUpper(x))` leaks 32 bytes with release OFF and ON.
+- **The residual 82,207 is a conditional hand-over** — `f` reaches
+  `counts[strings.ToUpper(f)]` on one arm only, so it is owned on one branch
+  and orphaned on the other, which one release site cannot express.
+
+### Arenas
+
+Opt-in `arena { ... }` regions predate ARC and their reach is NARROWER than
+the syntax suggests. Measured (ADR 0002): an arena reclaims only the
+allocation sites codegen emits directly in the block (`new`, `&T{}`) and that
+`block_escape` proves non-escaping. Every allocation made through a runtime
+helper — `append`, slice/map literals, string operations, and therefore EVERY
+stdlib call — is untouched. Wrapping ordinary code in an arena can measure
+identically to not doing so. ADR 0002 re-specifies `arena` as the user-visible
+name for a PROVEN region, which is not yet implemented.
