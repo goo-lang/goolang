@@ -1,0 +1,9 @@
+cash 1
+ghost nil
+neg -7
+late 42
+cash nil
+var 1000000
+one
+no name
+5 2

@@ -1,0 +1,20 @@
+package main
+
+// A const value that reads a VARIABLE of an imported package is not a
+// constant. Go: `rejvarpkg.Name + "x" (value of type string) is not constant`.
+// Before #517 the type checker accepted it, and code generation then said
+// "Undefined identifier 'rejvarpkg'".
+
+import (
+	"fmt"
+
+	"./rejvarpkg"
+)
+
+const Ok = rejvarpkg.K + "x"
+
+const W = rejvarpkg.Name + "x"
+
+func main() {
+	fmt.Println(Ok, W)
+}

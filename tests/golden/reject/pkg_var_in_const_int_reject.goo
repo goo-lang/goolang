@@ -1,0 +1,15 @@
+package main
+
+// The integer form of pkg_var_in_const_reject, under a unary operator (#517).
+
+import (
+	"fmt"
+
+	"./rejvarpkg"
+)
+
+const N = -rejvarpkg.Count * 2
+
+func main() {
+	fmt.Println(N)
+}

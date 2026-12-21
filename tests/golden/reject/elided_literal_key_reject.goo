@@ -1,0 +1,13 @@
+package main
+
+// A `key: value` pair in a literal with no type name is refused with one
+// clear error (#518): the parser has no type to make a map literal of.
+
+import "fmt"
+
+type Table map[string]int
+
+func main() {
+	m := map[string]Table{"a": {"b": 1}}
+	fmt.Println(len(m))
+}

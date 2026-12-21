@@ -492,12 +492,12 @@ int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr) {
 // that package's exports scope. Anything else — including a struct-field
 // selector whose base variable coincidentally exists — returns NULL
 // because a struct-typed base Variable never carries ->package.
-Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr) {
+Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) return NULL;
-    SelectorExprNode* sel = (SelectorExprNode*)expr;
+    const SelectorExprNode* sel = (const SelectorExprNode*)expr;
     if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector) return NULL;
     Variable* marker = type_checker_lookup_variable(
-        checker, ((IdentifierNode*)sel->expr)->name);
+        checker, ((const IdentifierNode*)sel->expr)->name);
     if (!marker || !marker->package) return NULL;
     return scope_lookup_variable(marker->package->exports, sel->selector);
 }
