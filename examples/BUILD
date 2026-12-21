@@ -148,6 +148,7 @@ _NOSAN_O0 = {
     "lanes_jacobi_probe": _LINK,
     "lanes_monomorphize_probe": _LINK,
     "lanes_partition_probe": _LINK,
+    "lanes_partition_tail_abort_probe": _LINK,
     "lanes_repartition_probe": _LINK,
     "lanes_stencil_probe": _LINK,
     "lanes_stencilstep_probe": _LINK,
