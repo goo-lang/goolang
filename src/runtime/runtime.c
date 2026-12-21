@@ -441,8 +441,28 @@ static void goo_panic_init_abort_flag(void) {
     g_panic_abort = (env != NULL && strcmp(env, "1") == 0);
 }
 
+static size_t goo_bounded_len(const char* p, int64_t len);
+
 void goo_panic(const char* message) {
     fprintf(stderr, "panic: %s\n", message ? message : "unknown error");
+    fflush(stderr);
+    if (g_panic_abort) {
+        abort();
+    }
+    exit(2);
+}
+
+// panic(s) with a Goo string: (pointer, length), because a substring has no
+// NUL byte after it and a C %s would print the rest of the parent string
+// (issue #529). fwrite takes the length, so a NUL inside the message prints
+// as a byte, and no copy is needed.
+void goo_panic_n(const char* message, int64_t len) {
+    const size_t n = goo_bounded_len(message, len);
+    fputs("panic: ", stderr);
+    if (n > 0U) {
+        (void)fwrite(message, 1U, n, stderr);
+    }
+    fputc('\n', stderr);
     fflush(stderr);
     if (g_panic_abort) {
         abort();
@@ -839,16 +859,95 @@ int goo_string_cmp(goo_string_t a, goo_string_t b) {
 
 // Stdlib package backings
 
-int goo_strings_contains(const char* haystack, const char* needle) {
-    if (!haystack || !needle) return 0;
-    return strstr(haystack, needle) != NULL;
+// A Goo string is {data, length}, and a substring shares the buffer of its
+// parent, so no NUL byte follows the last byte of `s[a:b]`. Every string shim
+// below takes the length with the pointer and never calls strlen, strstr or
+// strchr on an argument: those read to the end of the PARENT string, and
+// stop early at a NUL byte inside one (issue #529). A NULL pointer is the
+// empty string, and a negative length reads as zero.
+static size_t goo_bounded_len(const char* p, int64_t len) {
+    if (p == NULL || len <= 0) {
+        return 0U;
+    }
+    return (size_t)len;
 }
 
-// Case-mapping helper shared by ToUpper/ToLower. NULL input yields the
-// empty string rather than a NULL data pointer so downstream printing
-// never has to null-check.
-static goo_string_t goo_strings_map_case(const char* s, int (*mapper)(int)) {
-    size_t n = s ? strlen(s) : 0;
+// Byte offset of `p` from `base`, where p points into the buffer at base.
+static size_t goo_offset(const char* base, const char* p) {
+    const ptrdiff_t d = p - base;
+    return (size_t)d;
+}
+
+static int goo_bytes_equal(const char* a, const char* b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (a[i] != b[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// First occurrence of needle[0..nl) in hay[0..hl), or NULL. memchr finds each
+// candidate start; the GNU memmem is not in C23.
+static const char* goo_mem_find(const char* hay, size_t hl, const char* needle, size_t nl) {
+    if (nl == 0U) {
+        return hay;
+    }
+    if (nl > hl) {
+        return NULL;
+    }
+    const size_t last = hl - nl;
+    size_t i = 0U;
+    while (i <= last) {
+        const char* q = memchr(hay + i, (unsigned char)needle[0], (last - i) + 1U);
+        if (q == NULL) {
+            return NULL;
+        }
+        if (goo_bytes_equal(q, needle, nl) != 0) {
+            return q;
+        }
+        i = goo_offset(hay, q) + 1U;
+    }
+    return NULL;
+}
+
+// Copy `len` bytes of an OS-facing name into a fresh NUL-terminated buffer
+// (free it with goo_free), or return NULL when the name is NULL (a zero-value
+// string, which every caller reports as EINVAL, as before issue #529), holds
+// a NUL byte, or has a negative length. A C call such as open(2) or getenv(3) would read only
+// up to that byte and act on a different name, where Go refuses such a name
+// (open returns EINVAL). The explicit length is what makes the check
+// possible, and it is also why a substring needs the copy at all.
+char* goo_os_name_copy(const char* p, int64_t len) {
+    if (p == NULL || len < 0) {
+        return NULL;
+    }
+    const size_t n = goo_bounded_len(p, len);
+    if (n > 0U && memchr(p, '\0', n) != NULL) {
+        return NULL;
+    }
+    char* copy = goo_alloc(n + 1U);
+    if (n > 0U) {
+        memcpy(copy, p, n);
+    }
+    copy[n] = '\0';
+    return copy;
+}
+
+int goo_strings_contains(const char* haystack, int64_t haystack_len,
+                         const char* needle, int64_t needle_len) {
+    const size_t nl = goo_bounded_len(needle, needle_len);
+    if (nl == 0U) {
+        return 1;  // Go: Contains(s, "") is true, even for an empty s
+    }
+    return goo_mem_find(haystack, goo_bounded_len(haystack, haystack_len), needle, nl) != NULL;
+}
+
+// Case-mapping helper shared by ToUpper/ToLower. A NULL or empty input
+// yields an empty string with a real, NUL-terminated buffer rather than a
+// NULL data pointer, so downstream printing never has to null-check.
+static goo_string_t goo_strings_map_case(const char* s, int64_t len, int (*mapper)(int)) {
+    size_t n = goo_bounded_len(s, len);
     char* out = goo_alloc(n + 1);
     for (size_t i = 0; i < n; i++) {
         out[i] = (char)mapper((unsigned char)s[i]);
@@ -857,18 +956,24 @@ static goo_string_t goo_strings_map_case(const char* s, int (*mapper)(int)) {
     return (goo_string_t){out, n};
 }
 
-goo_string_t goo_strings_to_upper(const char* s) {
-    return goo_strings_map_case(s, toupper);
+goo_string_t goo_strings_to_upper(const char* s, int64_t len) {
+    return goo_strings_map_case(s, len, toupper);
 }
 
-goo_string_t goo_strings_to_lower(const char* s) {
-    return goo_strings_map_case(s, tolower);
+goo_string_t goo_strings_to_lower(const char* s, int64_t len) {
+    return goo_strings_map_case(s, len, tolower);
 }
 
-goo_string_t goo_os_getenv(const char* name) {
-    // Go's Getenv contract: unset (and NULL-name) yields "".
-    const char* v = name ? getenv(name) : NULL;
-    return goo_string_new(v ? v : "");
+goo_string_t goo_os_getenv(const char* name, int64_t name_len) {
+    // Go's Getenv contract: unset (and NULL-name) yields "". A name with a
+    // NUL byte names no variable, so it yields "" too.
+    char* key = goo_os_name_copy(name, name_len);
+    const char* v = key ? getenv(key) : NULL;
+    goo_string_t result = goo_string_new(v ? v : "");
+    if (key != NULL) {
+        goo_free(key);
+    }
+    return result;
 }
 
 // os.Args: raw argc/argv, captured once by the generated executable's
@@ -910,42 +1015,62 @@ void goo_os_args(goo_slice_t* out) {
     *out = (goo_slice_t){built, built_count, built_count};
 }
 
-void goo_strings_split(goo_slice_t* out, const char* s, const char* sep) {
+void goo_strings_split(goo_slice_t* out, const char* s, int64_t s_len,
+                       const char* sep, int64_t sep_len_arg) {
     // MVP contract: empty/NULL sep yields the whole string as a single
     // element (Go's per-rune split for "" is future work). Result is a
     // []string: a 3-field goo_slice_t whose `data` points at a goo_string_t
     // array, with capacity == length (Split allocates exactly `count`).
     // Written through `out` (by pointer) to avoid by-value 24-byte ABI.
-    if (!out) return;
-    if (!s) s = "";
-    size_t sep_len = sep ? strlen(sep) : 0;
-    if (sep_len == 0) {
+    if (out == NULL) {
+        return;
+    }
+    const size_t n = goo_bounded_len(s, s_len);
+    const size_t sep_len = goo_bounded_len(sep, sep_len_arg);
+    if (sep_len == 0U) {
         goo_string_t* one = goo_alloc(sizeof(goo_string_t));
-        one[0] = goo_string_new(s);
+        one[0] = goo_string_new_with_length(s, n);
         *out = (goo_slice_t){one, 1, 1};
         return;
     }
 
-    size_t count = 1;
-    for (const char* p = strstr(s, sep); p; p = strstr(p + sep_len, sep)) count++;
+    size_t count = 1U;
+    size_t pos = 0U;
+    for (;;) {
+        const char* p = goo_mem_find(s + pos, n - pos, sep, sep_len);
+        if (p == NULL) {
+            break;
+        }
+        count++;
+        pos = goo_offset(s, p) + sep_len;
+    }
 
     goo_string_t* parts = goo_alloc(sizeof(goo_string_t) * count);
-    size_t i = 0;
-    const char* start = s;
-    for (const char* p = strstr(start, sep); p; p = strstr(start, sep)) {
-        parts[i++] = goo_string_new_with_length(start, (size_t)(p - start));
-        start = p + sep_len;
+    size_t i = 0U;
+    size_t start = 0U;
+    for (;;) {
+        const char* p = goo_mem_find(s + start, n - start, sep, sep_len);
+        if (p == NULL) {
+            break;
+        }
+        const size_t at = goo_offset(s, p);
+        parts[i] = goo_string_new_with_length(s + start, at - start);
+        i++;
+        start = at + sep_len;
     }
-    parts[i] = goo_string_new(start);
+    // The counting loop and the filling loop find the same separators, so
+    // exactly one slot is left for the final part.
+    GOO_ASSERT(i == (count - 1U));
+    parts[i] = goo_string_new_with_length(s + start, n - start);
     *out = (goo_slice_t){parts, count, count};
 }
 
-goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep) {
+goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep, int64_t sep_len_arg) {
     // parts is a []string (by pointer): data points at a goo_string_t array.
     if (!parts) return goo_string_new("");
     goo_string_t* elems = (goo_string_t*)parts->data;
     if (parts->length == 0 || !elems) return goo_string_new("");
-    size_t sep_len = sep ? strlen(sep) : 0;
+    const size_t sep_len = goo_bounded_len(sep, sep_len_arg);
 
     size_t total = 0;
     for (size_t i = 0; i < parts->length; i++) total += elems[i].length;
@@ -965,15 +1090,21 @@ goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep) {
     return (goo_string_t){out, total};
 }
 
-goo_string_t goo_strings_trim_space(const char* s) {
-    if (!s) return goo_strings_map_case(NULL, toupper);
-    const char* start = s;
-    while (*start && isspace((unsigned char)*start)) start++;
-    const char* end = s + strlen(s);
-    while (end > start && isspace((unsigned char)end[-1])) end--;
-    size_t n = (size_t)(end - start);
+goo_string_t goo_strings_trim_space(const char* s, int64_t len) {
+    const size_t n_all = goo_bounded_len(s, len);
+    size_t first = 0U;
+    size_t last = n_all;  // one past the last byte kept
+    while (first < last && isspace((unsigned char)s[first])) {
+        first++;
+    }
+    while (last > first && isspace((unsigned char)s[last - 1U])) {
+        last--;
+    }
+    const size_t n = last - first;
     char* out = goo_alloc(n + 1);
-    memcpy(out, start, n);
+    if (s != NULL) {  // a NULL s is the empty string, with nothing to copy
+        memcpy(out, s + first, n);
+    }
     out[n] = '\0';
     return (goo_string_t){out, n};
 }

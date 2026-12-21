@@ -2,13 +2,8 @@
 // goo_sys_file_size, goo_os_read_file, goo_os_read_line, goo_os_file_write,
 // and the two os.File globals (goo_os_stdout_file / goo_os_stderr_file).
 //
-// TWO FUNCTIONS HAVE NO PROTOTYPE IN include/runtime.h. goo_sys_read_byte
-// and goo_sys_file_size are declared nowhere in the C
-// headers -- src/codegen/runtime_integration.c registers their LLVM
-// signatures by hand instead, and no C caller in the tree needed a prototype
-// until this suite. Under -std=c23 (.bazelrc, Makefile:23) an undeclared call
-// is a hard compile error, not a warning, so the two are declared below,
-// copied character-for-character from their definitions in io.c.
+// A path is passed as (pointer, length), because a substring has no NUL byte
+// after it (issue #529). The calls below pass strlen(path) for a whole string.
 //
 // WHAT goo_os_file_write IS GIVEN. struct goo_os_file is forward-declared
 // only ("struct goo_os_file;") -- io.c's own comment says the real struct is
@@ -40,10 +35,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-// See the file header comment: not in include/runtime.h, defined in io.c.
-int goo_sys_read_byte(const char* path, int offset);
-int goo_sys_file_size(const char* path);
 
 // ---------------------------------------------------------------------------
 // Fixture helpers. None of these is the code under test.
@@ -84,20 +75,20 @@ static const char* label(const char* fmt, ...) {
 }
 
 int main(void) {
-    goo_check_expect(20);
+    goo_check_expect(21);
 
     // -----------------------------------------------------------------
     goo_check_row(0, "goo_os_write_file refuses a NULL path or NULL data with an error");
     {
         goo_slice_t data = { (void*)"hello", 5, 5 };
-        goo_error_t* e1 = goo_os_write_file(NULL, &data, 0644);
+        goo_error_t* e1 = goo_os_write_file(NULL, 0, &data, 0644);
         goo_check(e1 != NULL && e1->message != NULL,
                   label("write_file(NULL, data) returned %p, want an error", (void*)e1));
         if (e1) goo_error_free(e1);
 
         char p[512];
         tmp_path(p, sizeof p, "row0.txt");
-        goo_error_t* e2 = goo_os_write_file(p, NULL, 0644);
+        goo_error_t* e2 = goo_os_write_file(p, (int64_t)strlen(p), NULL, 0644);
         goo_check(e2 != NULL, label("write_file(path, NULL) returned %p, want an error", (void*)e2));
         if (e2) goo_error_free(e2);
         unlink(p);
@@ -112,7 +103,7 @@ int main(void) {
         const size_t len = sizeof content - 1;    // the NUL in the middle counts
         goo_slice_t data = { (void*)content, len, len };
         mode_t old_mask = umask(022);
-        goo_error_t* e = goo_os_write_file(p, &data, 0640);
+        goo_error_t* e = goo_os_write_file(p, (int64_t)strlen(p), &data, 0640);
         umask(old_mask);
         goo_check(e == NULL, label("write_file returned the error \"%s\", want nil",
                                    (e && e->message) ? e->message : "?"));
@@ -135,7 +126,7 @@ int main(void) {
         char pe[512];
         tmp_path(pe, sizeof pe, "row1_empty.txt");
         goo_slice_t empty = { NULL, 0, 0 };
-        goo_error_t* ee = goo_os_write_file(pe, &empty, 0644);
+        goo_error_t* ee = goo_os_write_file(pe, (int64_t)strlen(pe), &empty, 0644);
         goo_check(ee == NULL, label("an empty write returned an error"));
         if (ee) goo_error_free(ee);
         int esrc = stat(pe, &st);
@@ -152,8 +143,8 @@ int main(void) {
         tmp_path(p, sizeof p, "row2.txt");
         goo_slice_t first = { (void*)"a longer string written first", 29, 29 };
         goo_slice_t second = { (void*)"short", 5, 5 };
-        goo_error_t* e1 = goo_os_write_file(p, &first, 0644);
-        goo_error_t* e2 = goo_os_write_file(p, &second, 0644);
+        goo_error_t* e1 = goo_os_write_file(p, (int64_t)strlen(p), &first, 0644);
+        goo_error_t* e2 = goo_os_write_file(p, (int64_t)strlen(p), &second, 0644);
         goo_check(e1 == NULL && e2 == NULL, label("a write returned an error"));
         if (e1) goo_error_free(e1);
         if (e2) goo_error_free(e2);
@@ -173,7 +164,7 @@ int main(void) {
         char p[512];
         tmp_path(p, sizeof p, "row3_missing_dir/file.txt");
         goo_slice_t data = { (void*)"data", 4, 4 };
-        goo_error_t* e = goo_os_write_file(p, &data, 0644);
+        goo_error_t* e = goo_os_write_file(p, (int64_t)strlen(p), &data, 0644);
         char want[600];
         snprintf(want, sizeof want, "open %s: ", p);
         goo_check(e != NULL && e->message != NULL && strncmp(e->message, want, strlen(want)) == 0,
@@ -185,13 +176,13 @@ int main(void) {
     // -----------------------------------------------------------------
     goo_check_row(4, "goo_sys_read_byte rejects a NULL path and a negative offset");
     {
-        int r1 = goo_sys_read_byte(NULL, 0);
+        int r1 = goo_sys_read_byte(NULL, 0, 0);
         goo_check(r1 == -EINVAL, label("read_byte(NULL, 0) = %d, want %d", r1, -EINVAL));
 
         char p[512];
         tmp_path(p, sizeof p, "row4.txt");
         write_fixture(p, "x", 1);
-        int r2 = goo_sys_read_byte(p, -1);
+        int r2 = goo_sys_read_byte(p, (int64_t)strlen(p), -1);
         goo_check(r2 == -EINVAL, label("read_byte(path, -1) = %d, want %d", r2, -EINVAL));
         unlink(p);
     }
@@ -204,40 +195,40 @@ int main(void) {
         const char* content = "ABCDE";
         write_fixture(p, content, strlen(content));
 
-        int first = goo_sys_read_byte(p, 0);
+        int first = goo_sys_read_byte(p, (int64_t)strlen(p), 0);
         goo_check(first == 'A', label("read_byte(offset 0) = %d, want %d ('A')", first, (int)'A'));
-        int mid = goo_sys_read_byte(p, 2);
+        int mid = goo_sys_read_byte(p, (int64_t)strlen(p), 2);
         goo_check(mid == 'C', label("read_byte(offset 2) = %d, want %d ('C')", mid, (int)'C'));
-        int last = goo_sys_read_byte(p, 4);
+        int last = goo_sys_read_byte(p, (int64_t)strlen(p), 4);
         goo_check(last == 'E', label("read_byte(offset 4) = %d, want %d ('E')", last, (int)'E'));
-        int at_len = goo_sys_read_byte(p, (int)strlen(content));
+        int at_len = goo_sys_read_byte(p, (int64_t)strlen(p), (int)strlen(content));
         goo_check(at_len == -1,
                   label("read_byte(offset == length) = %d, want -1 (past end of file)", at_len));
-        int far = goo_sys_read_byte(p, 999);
+        int far = goo_sys_read_byte(p, (int64_t)strlen(p), 999);
         goo_check(far == -1, label("read_byte(offset 999) = %d, want -1", far));
         unlink(p);
 
         char pm[512];
         tmp_path(pm, sizeof pm, "row5_missing.txt");
-        int miss = goo_sys_read_byte(pm, 0);
+        int miss = goo_sys_read_byte(pm, (int64_t)strlen(pm), 0);
         goo_check(miss == -ENOENT, label("read_byte(missing file) = %d, want %d", miss, -ENOENT));
     }
 
     // -----------------------------------------------------------------
     goo_check_row(6, "goo_sys_file_size reports the byte count, 0 for an empty file, and an error for NULL or missing paths");
     {
-        int null_sz = goo_sys_file_size(NULL);
+        int null_sz = goo_sys_file_size(NULL, 0);
         goo_check(null_sz == -EINVAL, label("file_size(NULL) = %d, want %d", null_sz, -EINVAL));
 
         char pm[512];
         tmp_path(pm, sizeof pm, "row6_missing.txt");
-        int miss_sz = goo_sys_file_size(pm);
+        int miss_sz = goo_sys_file_size(pm, (int64_t)strlen(pm));
         goo_check(miss_sz == -ENOENT, label("file_size(missing) = %d, want %d", miss_sz, -ENOENT));
 
         char pe[512];
         tmp_path(pe, sizeof pe, "row6_empty.txt");
         write_fixture(pe, "", 0);
-        int empty_sz = goo_sys_file_size(pe);
+        int empty_sz = goo_sys_file_size(pe, (int64_t)strlen(pe));
         goo_check(empty_sz == 0, label("file_size(empty file) = %d, want 0", empty_sz));
         unlink(pe);
 
@@ -245,7 +236,7 @@ int main(void) {
         tmp_path(p, sizeof p, "row6.txt");
         const char* content = "twelve bytes";
         write_fixture(p, content, strlen(content));
-        int sz = goo_sys_file_size(p);
+        int sz = goo_sys_file_size(p, (int64_t)strlen(p));
         goo_check((size_t)sz == strlen(content), label("file_size = %d, want %zu", sz, strlen(content)));
         unlink(p);
     }
@@ -253,11 +244,11 @@ int main(void) {
     // -----------------------------------------------------------------
     goo_check_row(7, "goo_os_read_file tolerates a NULL out-param and reports a NULL path as an error");
     {
-        int rc = goo_os_read_file("/anything", NULL);
+        int rc = goo_os_read_file("/anything", (int64_t)strlen("/anything"), NULL);
         goo_check(rc == 0, label("read_file(path, NULL) = %d, want 0", rc));
 
         goo_string_t err;
-        int rc2 = goo_os_read_file(NULL, &err);
+        int rc2 = goo_os_read_file(NULL, 0, &err);
         goo_check(rc2 == 0, label("read_file(NULL, out) = %d, want 0", rc2));
         goo_check(err.data != NULL && strstr(err.data, "os.ReadFile") != NULL,
                   label("error message = \"%s\", want it to name os.ReadFile",
@@ -279,7 +270,7 @@ int main(void) {
         char p[512];
         tmp_path(p, sizeof p, "row8_missing.txt");
         goo_string_t out;
-        int rc = goo_os_read_file(p, &out);
+        int rc = goo_os_read_file(p, (int64_t)strlen(p), &out);
         goo_check(rc == 0, label("read_file(missing) ok=%d, want 0", rc));
         goo_check(out.data != NULL && strstr(out.data, p) != NULL,
                   label("error message = \"%s\", want it to contain the path \"%s\"",
@@ -299,7 +290,7 @@ int main(void) {
         write_fixture(p, content, strlen(content));
 
         goo_string_t out;
-        int rc = goo_os_read_file(p, &out);
+        int rc = goo_os_read_file(p, (int64_t)strlen(p), &out);
         goo_check(rc == 1, label("read_file ok=%d, want 1", rc));
         goo_check(out.length == strlen(content),
                   label("length = %zu, want %zu", out.length, strlen(content)));
@@ -320,7 +311,7 @@ int main(void) {
         write_fixture(p, "", 0);
 
         goo_string_t out;
-        int rc = goo_os_read_file(p, &out);
+        int rc = goo_os_read_file(p, (int64_t)strlen(p), &out);
         goo_check(rc == 1, label("read_file(empty) ok=%d, want 1", rc));
         goo_check(out.length == 0, label("length = %zu, want 0", out.length));
         goo_check(out.data != NULL, "the buffer for an empty file is still non-NULL");
@@ -337,7 +328,7 @@ int main(void) {
         write_fixture(p, raw, sizeof raw);
 
         goo_string_t out;
-        int rc = goo_os_read_file(p, &out);
+        int rc = goo_os_read_file(p, (int64_t)strlen(p), &out);
         goo_check(rc == 1, label("read_file(embedded NUL) ok=%d, want 1", rc));
         goo_check(out.length == sizeof raw,
                   label("length = %zu, want %zu (strlen would stop at 2)", out.length, sizeof raw));
@@ -535,6 +526,33 @@ int main(void) {
         int64_t w_bad = goo_os_file_write(&bad_fd, "x", 1);
         goo_check(w_bad == -EBADF,
                   label("write to fd -1 returned %lld, want %d (-EBADF)", (long long)w_bad, -EBADF));
+    }
+
+    // -----------------------------------------------------------------
+    goo_check_row(20, "a path of fewer bytes than its buffer names the shorter file, and a path with a NUL byte is EINVAL (issue #529)");
+    {
+        char p[512];
+        tmp_path(p, sizeof p, "row20.txt");
+        write_fixture(p, "abc", 3);
+        // A substring of a longer path: the buffer continues past the length.
+        char longer[600];
+        (void)snprintf(longer, sizeof longer, "%s-not-this-file", p);
+        int sz = goo_sys_file_size(longer, (int64_t)strlen(p));
+        goo_check(sz == 3, label("file_size of a path prefix = %d, want 3", sz));
+        int b = goo_sys_read_byte(longer, (int64_t)strlen(p), 1);
+        goo_check(b == 'b', label("read_byte of a path prefix = %d, want %d", b, 'b'));
+
+        // The same bytes with an embedded NUL name no file.
+        char with_nul[600];
+        memcpy(with_nul, p, strlen(p));
+        with_nul[strlen(p)] = '\0';
+        with_nul[strlen(p) + 1] = 'x';
+        int nul_sz = goo_sys_file_size(with_nul, (int64_t)strlen(p) + 2);
+        goo_check(nul_sz == -EINVAL, label("file_size with a NUL byte = %d, want %d", nul_sz, -EINVAL));
+        goo_string_t out;
+        int rc = goo_os_read_file(with_nul, (int64_t)strlen(p) + 2, &out);
+        goo_check(rc == 0, label("read_file with a NUL byte = %d, want 0", rc));
+        unlink(p);
     }
 
     return goo_check_done("io");

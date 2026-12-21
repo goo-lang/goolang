@@ -1,0 +1,8 @@
+got 5
+1
+from b
+4950
+4950
+no receiver
+no sender
+ok

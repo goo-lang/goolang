@@ -122,7 +122,8 @@ static const ShimSignature SHIM_TABLE[] = {
     // NON-RETAINING: Exit, WriteFile and ReadFile (ReadFile audited below).
     // Exit takes an int64 and does not return, so no pointer argument exists
     // to retain. WriteFile is audited against goo_os_write_file (io.c): it
-    // reads the path and the slice's bytes and keeps no pointer to either,
+    // copies the path (goo_os_name_copy) and frees the copy before it
+    // returns, reads the slice's bytes and keeps no pointer to either,
     // and its error is a fresh goo_error. Every
     // other os row stays 0: their runtime bodies were not audited for
     // retention, and 0 is the safe answer.
@@ -137,8 +138,9 @@ static const ShimSignature SHIM_TABLE[] = {
     // ShimRetKind doc comment in shim_signatures.h.
     //
     // NON-RETAINING: ReadFile, audited against goo_os_read_file (io.c). It
-    // reads the path (open, and snprintf into an error message) and keeps no
-    // pointer to it. Each result is fresh: the byte buffer is a goo_alloc
+    // copies the path (goo_os_name_copy), reads the copy (open, and snprintf
+    // into an error message), frees it before it returns, and keeps no
+    // pointer to the argument. Each result is fresh: the byte buffer is a goo_alloc
     // block that only the result slice holds, and each error message comes
     // from goo_os_io_error, also goo_alloc. Without this bit `data, err :=
     // os.ReadFile(p)` read RELEASE_NO_NOT_OWNED and both leaked on every
@@ -175,7 +177,10 @@ static const ShimSignature SHIM_TABLE[] = {
     //
     // NON-RETAINING, all six, and each one COPIES into a fresh goo_alloc
     // buffer, so no result aliases an argument either (src/runtime/runtime.c):
-    //   Contains  -> goo_strings_contains: strstr, returns bool, stores nothing
+    // Every string argument reaches these functions as (pointer, length), and
+    // none calls strlen on one: a substring has no NUL after it (issue #529).
+    //   Contains  -> goo_strings_contains: goo_mem_find (memchr + memcmp over
+    //                the lengths), returns bool, stores nothing
     //   ToUpper   -> goo_strings_map_case: goo_alloc + per-byte write
     //   ToLower   -> goo_strings_map_case, same body
     //   TrimSpace -> goo_strings_trim_space: goo_alloc + memcpy. NOTE this is
@@ -191,19 +196,20 @@ static const ShimSignature SHIM_TABLE[] = {
     // — every other row here returns a bool or a string, and the accessor
     // refuses anything that is not SHIM_RET_STRING_SLICE.
     //
-    // The proof, against goo_strings_split (src/runtime/runtime.c:788):
-    //   - the goo_string_t array itself is one goo_alloc (line 807), which is
+    // The proof, against goo_strings_split (src/runtime/runtime.c:958):
+    //   - the goo_string_t array itself is one goo_alloc (line 982), which is
     //     the BUFFER and is already released today via non_retaining;
     //   - each interior part is goo_string_new_with_length(start, len) at line
-    //     811, which goo_allocs and memcpys — it does not point into `s`;
-    //   - the final part is goo_string_new(start) at line 814, same COPY;
-    //   - the empty-separator early return (lines 797-802) allocates one
+    //     987, which goo_allocs and memcpys — it does not point into `s`;
+    //   - the final part is goo_string_new_with_length at line 990, same COPY;
+    //   - the empty-separator early return (lines 968-972) allocates one
     //     element the same way.
     // So every element slot holds memory this call created, and no other name
-    // holds it. Measured on bench/daemon/daemon.goo at 2,000 requests: 235,982
-    // bytes at line 811 plus 38,000 at line 814 = 273,982, and the line-807
-    // buffer appears in NO leak record, which is what "already released" looks
-    // like from the outside.
+    // holds it. Measured on bench/daemon/daemon.goo at 2,000 requests, before
+    // the length change (the earlier line numbers were 811 and 814):
+    // 235,982 bytes at the interior-part site plus 38,000 at the final-part
+    // site = 273,982, and the array buffer appears in NO leak record, which is
+    // what "already released" looks like from the outside.
     { "strings", "Contains",   SHIM_RET_BOOL,        PARAMS_STRING_STRING,       NPARAMS(PARAMS_STRING_STRING), 0, 1, 0 },
     { "strings", "ToUpper",    SHIM_RET_STRING,       PARAMS_STRING,             NPARAMS(PARAMS_STRING), 0, 1, 0 },
     { "strings", "ToLower",    SHIM_RET_STRING,       PARAMS_STRING,             NPARAMS(PARAMS_STRING), 0, 1, 0 },
