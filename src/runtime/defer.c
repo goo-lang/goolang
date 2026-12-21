@@ -142,3 +142,15 @@ void goo_defer_unwind_all(void) {
         GOO_ASSERT(st->head != f);   // run always unlinks, or this loop would spin
     }
 }
+
+void goo_defer_unwind_to(goo_defer_frame_t* saved) {
+    goo_defer_state_t* st = current_state();
+    while (st->head != saved) {
+        // A NULL head before `saved` means `saved` is not in this chain, which
+        // would make the loop free frames of another goroutine's stack.
+        GOO_ASSERT(st->head != NULL);
+        goo_defer_frame_t* f = st->head;
+        goo_defer_run(f);
+        GOO_ASSERT(st->head != f);   // run always unlinks, or this loop would spin
+    }
+}

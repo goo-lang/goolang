@@ -1,0 +1,38 @@
+// A test that t.Fatal stops must still run its deferred calls, as in Go, and
+// the next test must start from a clean defer chain (#528). The runtime stops
+// a test with a longjmp, so goo_testing_run has to run the frames the jump
+// skipped. Output format and order were checked against `go test` on the
+// same package.
+package testdeferpkg
+
+import (
+	"fmt"
+	"testing"
+)
+
+func helper(t *testing.T) {
+	defer fmt.Println("helper deferred")
+	t.Fatal("stop in helper")
+}
+
+func TestFatalRunsDefers(t *testing.T) {
+	defer fmt.Println("first deferred")
+	defer func() {
+		fmt.Println("second deferred")
+	}()
+	t.Fatal("stop here")
+}
+
+func TestFatalInNestedCall(t *testing.T) {
+	defer fmt.Println("outer deferred")
+	helper(t)
+}
+
+func TestAfterFatal(t *testing.T) {
+	defer fmt.Println("after deferred")
+}
+
+func TestAfterFatalFails(t *testing.T) {
+	defer fmt.Println("failing deferred")
+	t.Errorf("plain failure")
+}

@@ -276,6 +276,14 @@ void goo_defer_run(goo_defer_frame_t* f);
 // panic inside a deferred call ends the process without more deferred calls.
 void goo_defer_unwind_all(void);
 
+// Run and unlink every frame above `saved`, innermost first, and leave `saved`
+// as the head. `goo testing.Run` saves the head before a test and calls this
+// when t.Fatal stops the test with a longjmp, which skips every goo_defer_run
+// in between. Call it BEFORE the longjmp: the frames are stack memory of the
+// functions the jump abandons, and a call after the jump overwrites them.
+// `saved` must be a frame of the current chain, or NULL for its bottom.
+void goo_defer_unwind_to(goo_defer_frame_t* saved);
+
 // The chain head and the unwinding flag of the current goroutine. For tests.
 goo_defer_frame_t* goo_defer_head(void);
 int goo_defer_unwinding(void);

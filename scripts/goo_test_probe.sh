@@ -9,6 +9,7 @@
 #                          sibling NON-test file, which only holds if the
 #                          synthesized _testmain.goo joined the package rather
 #                          than forming a compilation unit of its own.
+#   examples/testdeferpkg — t.Fatal in a test with defers (#528), plain and --sim.
 #   examples/testfailpkg — a failure plus a t.Fatal. Pins the --- FAIL headers,
 #                          the indented file:line log lines, the silence of a
 #                          passing test, and exit 1.
@@ -93,6 +94,36 @@ check_pkg() {
 
 check_pkg examples/testpkg     0
 check_pkg examples/testfailpkg 1
+# t.Fatal stops a test with a longjmp, so the deferred calls of the stopped
+# test run only if goo_testing_run unwinds the frames the jump skipped (#528).
+check_pkg examples/testdeferpkg 1
+
+# The same package under the simulator: each of 3 seeds must run each deferred
+# call that t.Fatal skipped past. Counted by line, because the driver adds its
+# own `sim:` lines and the seed order is not part of the contract.
+check_sim_defers() {
+  local dir="$1" out rc line n
+  out="$WORKDIR/sim-defers.txt"
+  ( cd "$dir" && "$COMPILER" test --sim --seeds=3 --trace-dir="$WORKDIR/sim-traces" . ) > "$out" 2>&1
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "goo-test-probe: FAIL (sim $dir exit $rc, want 1)"
+    sed 's/^/    /' "$out"
+    failures=$((failures + 1))
+    return
+  fi
+  for line in "first deferred" "second deferred" "helper deferred" "outer deferred" "after deferred"; do
+    n="$(grep -c -x "$line" "$out")"
+    if [ "$n" -ne 3 ]; then
+      echo "goo-test-probe: FAIL (sim $dir: '$line' printed $n times, want 3)"
+      sed 's/^/    /' "$out"
+      failures=$((failures + 1))
+      return
+    fi
+  done
+  echo "  ok: sim $dir (every deferred call ran on 3 seeds)"
+}
+check_sim_defers examples/testdeferpkg
 
 if [ "$failures" -ne 0 ]; then
   exit 1

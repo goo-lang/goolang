@@ -1,0 +1,13 @@
+second deferred
+first deferred
+--- FAIL: TestFatalRunsDefers (X.XXs)
+    defer_test.goo:23: stop here
+helper deferred
+outer deferred
+--- FAIL: TestFatalInNestedCall (X.XXs)
+    defer_test.goo:15: stop in helper
+after deferred
+failing deferred
+--- FAIL: TestAfterFatalFails (X.XXs)
+    defer_test.goo:37: plain failure
+FAIL

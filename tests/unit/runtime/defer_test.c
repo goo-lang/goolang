@@ -56,7 +56,7 @@ static void reenter_run(void* env) {
 }
 
 int main(void) {
-    goo_check_expect(9);
+    goo_check_expect(10);
     goo_defer_frame_t f;
     goo_defer_frame_t outer;
 
@@ -197,6 +197,35 @@ int main(void) {
         goo_check(seen_n == 0, "the second unwind ran nothing");
         goo_defer_run(&a);   // the owner of the frame still releases it
         goo_check(seen_n == 1, "a normal run of the frame still works");
+    }
+
+    // ---------------------------------------------------------------------
+    // What goo_testing_failnow calls before its longjmp. The frames below
+    // `saved` belong to the caller and must survive untouched.
+    goo_check_row(9, "unwind_to runs the frames above the saved head and keeps the rest");
+    {
+        goo_defer_frame_t base, a, b;
+        memset(&base, 0, sizeof base);
+        memset(&a, 0, sizeof a);
+        memset(&b, 0, sizeof b);
+        seen_n = 0;
+        goo_defer_enter(&base);
+        push_heap(&base, 9);
+        goo_defer_frame_t* saved = goo_defer_head();
+        goo_defer_enter(&a);
+        push_heap(&a, 1);
+        goo_defer_enter(&b);
+        push_heap(&b, 2);
+        push_heap(&b, 3);
+        goo_defer_unwind_to(saved);
+        const int want[] = {3, 2, 1};
+        goo_check(seq_is(want, 3), "ran 3, 2 of the inner frame, then 1 of the outer, and not 9");
+        goo_check(goo_defer_head() == &base, "the saved frame is the head again");
+        goo_defer_unwind_to(saved);   // already there: nothing to run
+        goo_check(seen_n == 3, "a second call at the saved head ran nothing");
+        goo_defer_run(&base);
+        goo_check(seen_n == 4 && seen[3] == 9, "the saved frame still runs its own entry");
+        goo_check(goo_defer_head() == NULL, "the chain is empty at the end");
     }
 
     return goo_check_done("defer");
