@@ -1,0 +1,50 @@
+// park_readline_slow: os.ReadLine waits for a slow pipe while other goroutines
+// run (goroutine parking, Task B8 fix round). The reader goroutine waits in
+// os.ReadLine. A ticker goroutine counts a tick every 20 ms. Main counts the
+// ticks until the line arrives, then prints the line and "ticks ok" when at
+// least three ticks passed during the wait. Deliberately NOT a golden fixture:
+// park-handoff-probe feeds the stdin pipe with a slow writer.
+package main
+
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+func reader(res chan string) {
+	line := os.ReadLine() catch e {
+		res <- "ERR"
+		return
+	}
+	res <- line
+}
+
+func ticker(t chan int) {
+	for {
+		<-time.After(20 * time.Millisecond)
+		t <- 1
+	}
+}
+
+func main() {
+	res := make(chan string)
+	t := make(chan int)
+	go reader(res)
+	go ticker(t)
+	n := 0
+	for {
+		select {
+		case <-t:
+			n = n + 1
+		case s := <-res:
+			fmt.Println("line=" + s)
+			if n >= 3 {
+				fmt.Println("ticks ok")
+			} else {
+				fmt.Println("ticks few")
+			}
+			return
+		}
+	}
+}

@@ -22,6 +22,11 @@ void         goo_cond_free(goo_cond_t* cond);
 void         goo_cond_wait(goo_cond_t* cond, goo_mutex_t* mutex);
 void         goo_cond_signal(goo_cond_t* cond);
 void         goo_cond_broadcast(goo_cond_t* cond);
+/* A timed wait (Task B5: the timer thread). deadline_ns is absolute on the
+ * goo_platform_time_ns() clock (CLOCK_MONOTONIC). Returns 1 on a timeout, 0
+ * on a signal or a spurious return. goo_cond_new puts every condvar on the
+ * monotonic clock, so a change of the wall clock moves no deadline. */
+int          goo_cond_timedwait(goo_cond_t* cond, goo_mutex_t* mutex, uint64_t deadline_ns);
 
 /* Threads: names unchanged, definitions move from platform.c. */
 goo_thread_t* goo_thread_create(goo_thread_func_t func, void* arg);
@@ -35,13 +40,26 @@ void     goo_platform_sleep_ns(uint64_t ns);
 
 /* The per-worker state that concurrency.c kept in four _Thread_local
  * variables. One real thread per worker in production; one coroutine per
- * worker in the simulator, each with its own copy. */
+ * worker in the simulator, each with its own copy (zeroed at spawn).
+ *
+ * reap, requeue and park_unlock are the three EXCLUSIVE dispositions of a
+ * goroutine that swaps back to its worker: it exited, it yielded, or it
+ * parked. park_unlock is the wait-list lock that the WORKER releases after
+ * the swap saved the goroutine's context (the deferred unlock, design 4a).
+ * parker is the condvar on which this OS thread waits when it is not a
+ * goroutine (main, a C test thread); its cond is made at the first wait. */
 typedef struct goo_worker_tls {
     ucontext_t       sched_ctx;
     goo_goroutine_t* current;
     goo_goroutine_t* reap;
     goo_goroutine_t* requeue;
     goo_defer_state_t defer;     /* defer chain of code that runs on no goroutine (main) */
+    goo_mutex_t*     park_unlock;
+    goo_tparker_t    parker;
+    int              has_token;   /* this worker holds a run token (design 4c) */
+    int              slot;        /* this worker's entry in the slot table */
+    void*            altstack;    /* the alternate signal stack this worker mapped, or NULL */
+    size_t           altstack_size; /* the length of that mapping */
 } goo_worker_tls_t;
 goo_worker_tls_t* goo_os_tls(void);
 

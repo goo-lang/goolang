@@ -29,8 +29,7 @@ goo_channel_t* goo_make_chan(size_t elem_size, size_t buffer_size) {
     ch->capacity = buffer_size;
     ch->pattern = GOO_CHANNEL_BASIC;
     ch->mutex = goo_mutex_new();
-    ch->not_empty = goo_cond_new();
-    ch->not_full = goo_cond_new();
+    // send_waiters and recv_waiters are empty: memset gave the zero value.
 
     if (buffer_size > 0) {
         ch->buffer = goo_alloc(buffer_bytes);
@@ -100,13 +99,12 @@ void goo_chan_close(goo_channel_t* ch) {
     }
     ch->closed = 1;
 
-    // Wake up all waiting goroutines. Both condvars, so both waiter lists
-    // leave the detector's blocked set — before the wake, as everywhere.
+    // Wake every waiter on both queues. Each parked receiver returns the
+    // closed result, and each parked sender panics with "send on closed
+    // channel". A goroutine leaves the blocked set as it is woken.
 #ifdef GOO_PLATFORM_UNIX
     goo_sched_wake_waiters(&ch->recv_waiters);
-    goo_cond_broadcast(ch->not_empty);
     goo_sched_wake_waiters(&ch->send_waiters);
-    goo_cond_broadcast(ch->not_full);
 #endif
 
     goo_mutex_unlock(ch->mutex);
@@ -157,8 +155,6 @@ void goo_chan_free(goo_channel_t* ch) {
             break;
     }
     
-    goo_cond_free(ch->not_empty);
-    goo_cond_free(ch->not_full);
     goo_mutex_free(ch->mutex);
     
     if (g_scheduler) {
@@ -173,22 +169,19 @@ void goo_chan_free(goo_channel_t* ch) {
 // Go parity: send/receive on a NIL channel blocks forever (Go spec,
 // "Channel types" / range clause) — it must never look like a closed
 // channel (which reports ready with a zero value). Blocking here routes
-// through goo_sched_block_begin, so the main-only shape (`var ch chan
+// through goo_sched_park_forever, so the main-only shape (`var ch chan
 // int; <-ch` with no goroutines) gets Go's "all goroutines are asleep -
 // deadlock!" abort from the detector's instant check; with live
-// goroutines it parks forever, which is the detector's documented
+// goroutines main sleeps forever, which is the detector's documented
 // structural gap (concurrency.c), same as any other blocked-main case.
 // select is unaffected: goo_chan_try_send/try_recv keep their own nil
 // guard reporting "not ready", matching Go's nil-case-never-fires rule.
 static void goo_chan_nil_block(void) {
-    // No channel, so no waiter list: nothing can ever wake this, and a
-    // goroutine that lands here stays in the blocked set for good. That is the
-    // truth about it, and it is what lets the detector call the all-parked
-    // state a deadlock.
-    goo_sched_block_begin(NULL);
-    for (;;) {
-        goo_platform_sleep_ns(1000000000);  // 1s; nothing can ever wake this.
-    }
+    // No channel, so no wait queue: nothing can ever wake this. A goroutine
+    // that lands here parks, holds no worker, and stays in the blocked set for
+    // good. That is the truth about it, and it is what lets the detector call
+    // the all-parked state a deadlock.
+    goo_sched_park_forever();
 }
 
 // Channel send operation
@@ -290,10 +283,10 @@ int goo_chan_send(goo_channel_t* ch, void* data) {
         while (ch->length >= ch->capacity && !ch->closed) {
             // Mark the running goroutine as waiting for send. This
             // bookkeeping is diagnostic only: the detector reads the blocked
-            // SET that goo_sched_block_begin below maintains, not these two
-            // fields and not g_scheduler->ready_queue. The separate blocked
-            // set this note once called a future milestone arrived on
-            // 2026-09-02 — see goo_sched_block_begin in concurrency.c.
+            // SET that goo_sched_wait_on below maintains, not these two
+            // fields. The separate blocked set this note once called a
+            // future milestone arrived on 2026-09-02 — see sched_block_begin
+            // in concurrency.c.
             goo_goroutine_t* self = goo_current_goroutine();
             if (self) {
                 self->waiting_on_channel = ch;
@@ -302,9 +295,7 @@ int goo_chan_send(goo_channel_t* ch, void* data) {
             }
 
 #ifdef GOO_PLATFORM_UNIX
-            goo_sched_block_begin(&ch->send_waiters);
-            goo_cond_wait(ch->not_full, ch->mutex);
-            goo_sched_block_end(&ch->send_waiters);
+            goo_sched_wait_on(&ch->send_waiters, ch->mutex);
 #endif
 
             // Clear waiting state when unblocked.
@@ -337,7 +328,6 @@ int goo_chan_send(goo_channel_t* ch, void* data) {
         // the SPIN model found (tests/models/README.md, "Ruling 1").
 #ifdef GOO_PLATFORM_UNIX
         goo_sched_wake_waiters(&ch->recv_waiters);
-        goo_cond_broadcast(ch->not_empty);
 #endif
 
         goo_mutex_unlock(ch->mutex);
@@ -349,9 +339,7 @@ int goo_chan_send(goo_channel_t* ch, void* data) {
 #ifdef GOO_PLATFORM_UNIX
         // Wait until the slot is free (a previous sender's value was consumed).
         while (ch->rv_full && !ch->closed) {
-            goo_sched_block_begin(&ch->send_waiters);
-            goo_cond_wait(ch->not_full, ch->mutex);
-            goo_sched_block_end(&ch->send_waiters);
+            goo_sched_wait_on(&ch->send_waiters, ch->mutex);
         }
         if (ch->closed) {
             // Closed by another goroutine while this send was blocked
@@ -370,13 +358,10 @@ int goo_chan_send(goo_channel_t* ch, void* data) {
         // Wake the waiting receivers. BROADCAST for the accounting reason at
         // the buffered send above (ruling 1).
         goo_sched_wake_waiters(&ch->recv_waiters);
-        goo_cond_broadcast(ch->not_empty);
 
         // Block until the receiver has copied the value out.
         while (ch->rv_full && !ch->closed) {
-            goo_sched_block_begin(&ch->send_waiters);
-            goo_cond_wait(ch->not_full, ch->mutex);
-            goo_sched_block_end(&ch->send_waiters);
+            goo_sched_wait_on(&ch->send_waiters, ch->mutex);
         }
 
         // If the channel was closed before a receiver took the parked value,
@@ -449,9 +434,7 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
             }
 
 #ifdef GOO_PLATFORM_UNIX
-            goo_sched_block_begin(&ch->recv_waiters);
-            goo_cond_wait(ch->not_empty, ch->mutex);
-            goo_sched_block_end(&ch->recv_waiters);
+            goo_sched_wait_on(&ch->recv_waiters, ch->mutex);
 #endif
 
             // Clear waiting state when unblocked.
@@ -480,19 +463,18 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
         ch->head = (ch->head + 1) % ch->capacity;
         ch->length--;
         
-        // Wake senders. BROADCAST, not signal: not_full is waited on by two
+        // Wake senders. BROADCAST, not signal: send_waiters holds two
         // distinct predicate classes (a sender waiting for the rendezvous/
         // buffer slot to free, and a rendezvous sender waiting for its
-        // parked value to be consumed). A single signal can wake the wrong
+        // parked value to be consumed). A single wake can reach the wrong
         // class and strand the other forever — the 2-sender unbuffered
         // fan-in lost-wakeup found by the 2026-07-10 review (fanin-stress
         // pins it). Buffered channels have one class today, but broadcast
-        // keeps every not_full wakeup uniformly safe. Since 2026-09-02 the
+        // keeps every send_waiters wake uniformly safe. Since 2026-09-02 the
         // detector needs the broadcast too, so the set it unregisters equals
         // the set the OS wakes (tests/models/README.md, "Ruling 1").
 #ifdef GOO_PLATFORM_UNIX
         goo_sched_wake_waiters(&ch->send_waiters);
-        goo_cond_broadcast(ch->not_full);
 #endif
         
         goo_mutex_unlock(ch->mutex);
@@ -502,14 +484,7 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
         // parked a value, copy it out, clear the slot, and wake the sender.
 #ifdef GOO_PLATFORM_UNIX
         while (!ch->rv_full && !ch->closed) {
-            // Counted for goo_chan_try_send: a select send case hands over
-            // only to a receiver that is already here.
-            ch->rv_recv_waiting++;
-            goo_sched_block_begin(&ch->recv_waiters);
-            goo_cond_wait(ch->not_empty, ch->mutex);
-            goo_sched_block_end(&ch->recv_waiters);
-            GOO_ASSERT(ch->rv_recv_waiting > 0);
-            ch->rv_recv_waiting--;
+            goo_sched_wait_on(&ch->recv_waiters, ch->mutex);
         }
         if (!ch->rv_full && ch->closed) {
             // Same zero-value contract as the buffered path above.
@@ -528,7 +503,6 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
         // slot-waiter forever (the 2-sender unbuffered fan-in lost-wakeup;
         // fanin-stress pins it).
         goo_sched_wake_waiters(&ch->send_waiters);
-        goo_cond_broadcast(ch->not_full);
 
         goo_mutex_unlock(ch->mutex);
         return 1;
@@ -568,7 +542,6 @@ int goo_chan_try_send(goo_channel_t* ch, void* data) {
         // BROADCAST for the accounting reason at goo_chan_send (ruling 1).
 #ifdef GOO_PLATFORM_UNIX
         goo_sched_wake_waiters(&ch->recv_waiters);
-        goo_cond_broadcast(ch->not_empty);
 #endif
 
         goo_mutex_unlock(ch->mutex);
@@ -576,31 +549,22 @@ int goo_chan_try_send(goo_channel_t* ch, void* data) {
     }
 
 #ifdef GOO_PLATFORM_UNIX
-    // Unbuffered: the send is possible only when a receiver already waits
-    // and the slot is free. Then it is the rendezvous of goo_chan_send: park
-    // the value, wake the receiver, and return after it took the value. The
-    // wait is short, because the receiver was there before the value was.
-    // Without this arm a select send case never met a blocked receiver, and
-    // the select polled forever (#541).
-    if ((ch->capacity == 0U) && !ch->rv_full && (ch->rv_recv_waiting > 0)) {
+    // An UNBUFFERED channel with a parked receiver (ruling 10 of the parking
+    // plan). Every node on recv_waiters is a blocking receive that waits for
+    // rv_full, so the value goes into the rendezvous slot and the receivers
+    // wake (a broadcast, ruling 1): one of them takes it. The send is complete
+    // here, because a parked receive cannot withdraw. With no parked receiver
+    // the case is not ready. LIMIT until select S2: a select does not park,
+    // so a select send never meets a select receive on the same channel.
+    if ((ch->capacity == 0U) && (ch->recv_waiters.head != NULL) && (ch->rv_full == 0)) {
         if (!ch->rv_slot) {
             ch->rv_slot = goo_alloc(ch->elem_size);
         }
+        GOO_ASSERT(ch->rv_slot != NULL);
         memcpy(ch->rv_slot, data, ch->elem_size);
         ch->rv_full = 1;
         goo_sched_wake_waiters(&ch->recv_waiters);
-        goo_cond_broadcast(ch->not_empty);
-        while (ch->rv_full && !ch->closed) {
-            goo_sched_block_begin(&ch->send_waiters);
-            goo_cond_wait(ch->not_full, ch->mutex);
-            goo_sched_block_end(&ch->send_waiters);
-        }
-        if (ch->rv_full) {
-            // Closed before the receiver took the value: the send did not
-            // complete, as in goo_chan_send.
-            goo_mutex_unlock(ch->mutex);
-            goo_panic("send on closed channel");
-        }
+        GOO_ASSERT(ch->recv_waiters.head == NULL);
         goo_mutex_unlock(ch->mutex);
         return 1;
     }
@@ -631,28 +595,31 @@ int goo_chan_try_recv(goo_channel_t* ch, void* data) {
         // Broadcast for the same two-predicate-class reason as the blocking
         // recv above (see that comment; fanin-stress).
         goo_sched_wake_waiters(&ch->send_waiters);
-        goo_cond_broadcast(ch->not_full);
 #endif
 
         goo_mutex_unlock(ch->mutex);
         return 1;  // Success
     }
 
-    // Unbuffered: a blocked sender parked its value in the rendezvous slot.
-    // Take it and release that sender, as goo_chan_recv does. Without this
-    // arm a select receive case never saw the parked value (#541).
-    if ((ch->capacity == 0U) && ch->rv_full) {
-        // A full slot was allocated by the sender that filled it.
+#ifdef GOO_PLATFORM_UNIX
+    // An UNBUFFERED channel with a value in the rendezvous slot (ruling 10 of
+    // the parking plan). A blocking sender puts its value there and parks
+    // under the channel lock until rv_full clears. A select send puts one
+    // there only for a parked receiver, and any receive may take it. Either
+    // way the value is delivered once. Take it and wake the senders, as the
+    // blocking receive does. Before the closed check, so a parked value is
+    // delivered first, as goo_chan_recv does. LIMIT until select S2: a select
+    // does not park, so a select receive never meets a select send on the
+    // same channel.
+    if ((ch->capacity == 0U) && (ch->rv_full != 0)) {
         GOO_ASSERT(ch->rv_slot != NULL);
         memcpy(data, ch->rv_slot, ch->elem_size);
         ch->rv_full = 0;
-#ifdef GOO_PLATFORM_UNIX
         goo_sched_wake_waiters(&ch->send_waiters);
-        goo_cond_broadcast(ch->not_full);
-#endif
         goo_mutex_unlock(ch->mutex);
         return 1;
     }
+#endif
 
     // Go select semantics: a receive on a CLOSED channel is immediately
     // READY and yields the element zero value — checked only after the
@@ -729,15 +696,20 @@ int goo_chan_recv_timeout(goo_channel_t* ch, void* data, uint64_t timeout_ns) {
 //   timeout_ns <  0  : block until some case becomes ready (no default).
 //   timeout_ns >  0  : block until a case is ready or the deadline passes (-1).
 //
-// Blocking is implemented by polling, matching the scheduler's existing
-// sleep-based idiom. A condvar-based wakeup is a future optimization (M9).
+// Blocking is implemented by polling (select S1 of the parking design). A
+// goroutine sleeps between polls with goo_sched_sleep_ns, which parks it on
+// the timer thread and gives its worker back. Main sleeps on its own thread.
+// A select is NOT in the deadlock detector's blocked set: it is live while it
+// polls. Select S2 (a later series) parks on every case's wait queue.
+//
+// An unbuffered case meets a parked plain sender or receiver (ruling 10). A
+// select against a select on the same unbuffered channel cannot meet until S2,
+// because neither side parks on the channel.
 int goo_select(goo_select_case_t* cases, size_t num_cases, int64_t timeout_ns) {
     if (num_cases == 0U && timeout_ns < 0) {
         // `select {}`: no case can ever become ready, so block forever (Go).
-        // The sleep keeps the worker thread from spinning.
-        for (;;) {
-            goo_platform_sleep_ns(1000000000ULL);
-        }
+        // A goroutine parks and gives its worker back.
+        goo_sched_park_forever();
     }
     if (!cases || num_cases == 0) {
         return -1;  // Only a default (or nothing) — caller fires the default.
@@ -769,11 +741,21 @@ int goo_select(goo_select_case_t* cases, size_t num_cases, int64_t timeout_ns) {
         if (timeout_ns == 0) {
             return -1;  // Non-blocking: nothing ready, fire the default.
         }
-        if (timeout_ns > 0 && goo_platform_time_ns() >= deadline) {
-            return -1;  // Timed out.
+        // 0.2 ms between polls, and never past the deadline, so a select with
+        // a timeout returns at its deadline and not up to one pause late.
+        uint64_t pause_ns = 200000U;
+        if (timeout_ns > 0) {
+            uint64_t now_ns = goo_platform_time_ns();
+            if (now_ns >= deadline) {
+                return -1;  // Timed out.
+            }
+            uint64_t left_ns = deadline - now_ns;
+            if (left_ns < pause_ns) {
+                pause_ns = left_ns;
+            }
         }
-
-        goo_platform_sleep_ns(200000);  // 0.2ms between polls.
+        GOO_ASSERT((pause_ns > 0U) && (pause_ns <= 200000U));
+        goo_sched_sleep_ns(pause_ns);  // a goroutine parks; main sleeps
     }
 }
 
