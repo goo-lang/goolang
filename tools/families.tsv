@@ -128,6 +128,7 @@ far-shim-probe	fixture probe (golden, NNG)	//tests/runtime:far_shim_probe	tools/
 far-stencil-r2-probe	fixture probe (multi-process NNG)	//tests/runtime:far_stencil_r2_probe	tools/teeth/nng/far-stencil-r2-probe.patch
 far-transport-asan	sanitizer probe	-	-
 far-transport-test	unit test binary	//tests/runtime:far_transport_test	tools/teeth/unit-test/far-transport-test.patch
+far-world-probe	parking probe (far world)	//tests/probes:far_world_probe	tools/teeth/parking/no-handoff.patch
 file-io-probe	fixture probe (golden)	//tests/probes:file_io_probe	tools/teeth/fixture-probe-golden/file-io-probe.patch
 findings-probe	analyser/lint (aggregate)	//tests/probes:findings_probe	tools/teeth/analyser-lint/findings-probe.patch
 findings-probe-selftest	self-test	//tests/probes:findings_probe_selftest	tools/teeth/self-test/findings-probe-selftest.patch
@@ -235,6 +236,11 @@ parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parall
 parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch
 parallel-timing-selftest	self-test	//tests/probes:parallel_timing_selftest	tools/teeth/self-test/parallel-timing-selftest.patch
 param-escape-test	unit test binary	//tests/unit/types:param_escape_test	tools/teeth/unit-test/param-escape-test.patch
+park-handoff-probe	parking probe (handoff)	//tests/probes:park_handoff_probe	tools/teeth/parking/no-handoff.patch
+park-lost-wake-probe	parking probe (lost wake)	//tests/probes:park_lost_wake_probe	tools/teeth/parking/early-unlock.patch
+park-mutant-selftest	self-test	//tests/probes:park_mutant_selftest	tools/teeth/self-test/park-mutant-selftest.patch
+park-scale-probe	parking probe (scale)	//tests/probes:park_scale_probe	tools/teeth/parking/wait-holds-worker.patch
+park-starvation-probe	parking probe (starvation)	//tests/probes:park_starvation_probe	tools/teeth/parking/wait-holds-worker.patch
 pkg-argcheck-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:pkg_argcheck_probe	tools/teeth/fixture-probe-generated-source/pkg-argcheck-probe.patch
 podman-image-probe	script probe	-	-
 pointer-probe	fixture probe (golden)	//tests/probes:pointer_probe	tools/teeth/fixture-probe-golden/pointer-probe.patch
@@ -272,6 +278,7 @@ selectsend-reject-probe	fixture probe (generated source: reject/abort/behaviour)
 sim-entry-test	unit test binary	//tests/sim:sim_entry_test	tools/teeth/unit-test/sim-entry-test.patch
 sim-false-deadlock-probe	concurrency probe (deterministic sim)	//tests/sim:sim_false_deadlock_probe	tools/teeth/concurrency/sim-false-deadlock-probe.patch
 sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch
+sim-park-probe	parking probe (deterministic sim)	//tests/sim:sim_park_probe	tools/teeth/parking/early-unlock.patch
 sim-quantum-hash-probe	sim-quantum hash probe	//tests/probes:sim_quantum_hash_probe	tools/teeth/sim-quantum/sim-quantum-hash-probe.patch
 sim-quantum-kernel-probe	sim-quantum kernel probe	//tests/probes:sim_quantum_kernel_probe	tools/teeth/sim-quantum/sim-quantum-kernel-probe.patch
 sim-quantum-machine-probe	sim-quantum machine probe	//tests/probes:sim_quantum_machine_probe	tools/teeth/sim-quantum/sim-quantum-machine-probe.patch

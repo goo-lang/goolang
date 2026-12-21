@@ -34,8 +34,9 @@
 #          goroutine gets exactly one line, and the exit status is 0. A waiter
 #          for the stdin lock parks and holds no OS thread, so the A4 stop at
 #          GOO_MAX_THREADS does not fire.
-#   readline-tty: a pty, "abc", Ctrl-D, then no input. The third ReadLine
-#          call returns EOF at once (sticky EOF). A missing python3 or pty is
+#   readline-sticky-eof: stdin gives "abc", one read of 0 bytes (what Ctrl-D
+#          does on a terminal), then no input. The third ReadLine call
+#          returns EOF at once (sticky EOF). A missing python3 is
 #          a FAIL, never a skip.
 #   retire GOMAXPROCS=2: after the blocked reads return, the spare threads
 #          retire within 300 ms (Threads: <= GOMAXPROCS + 2), and
@@ -67,7 +68,7 @@
 #       row times out.
 #   (g) mutant NO_STICKY_EOF (src/runtime/io.c): read(2) returning 0 does not
 #       set the end-of-file flag, so the second os.ReadLine after Ctrl-D reads
-#       again and waits. The readline-tty row must be RED by its timeout.
+#       again and waits. The readline-sticky-eof row must be RED by its timeout.
 #   (h) mutant DOUBLE_READ (src/runtime/io.c): the stdin gmutex lock and unlock are removed. The
 #       readline-two row, which repeats up to 300 runs, must be RED.
 #   (i) mutant NO_MUNMAP: the retiring worker does not unmap its alternate
@@ -78,7 +79,9 @@
 set -u
 
 PROBE="park-handoff-probe"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
 cd "$ROOT" || exit 1
 
 CC_="${CC_PROBE:-gcc}"
@@ -86,7 +89,7 @@ CSTD="${CSTD_PROBE:--std=c23}"
 RUNTIME_LIB="${RUNTIME_LIB_PROBE:-lib/libgoo_runtime.a}"
 TEST_SRC="tests/concurrency/park_handoff_stress.c"
 READLINE_SRC="examples/park_readline.goo"
-COMPILER_="${COMPILER_PROBE:-bin/goo}"
+COMPILER_="${COMPILER_PROBE:-${COMPILER:-bin/goo}}"
 ROW_TIMEOUT=20
 CYCLES_TIMEOUT=60   # the retire-cycles row makes 80 cycles of about 150 ms
 DOUBLE_RUNS_MAX=300   # bound for the DOUBLE_READ mutant
@@ -202,16 +205,16 @@ judge_many() {
     return 0
 }
 
-# judge_tty <binary> <timeout>: 0 GREEN, 1 RED. A pty row. A missing python3 or
-# pty is RED: the row never passes silently.
-judge_tty() {
+# judge_sticky_eof <binary> <timeout>: 0 GREEN, 1 RED. A missing
+# python3 is RED: the row never passes silently.
+judge_sticky_eof() {
     local bin="$1" t="$2" out
     if ! command -v python3 >/dev/null 2>&1; then
-        echo "readline-tty needs python3, which is missing (FAIL, not skip)"
+        echo "readline-sticky-eof needs python3, which is missing (FAIL, not skip)"
         return 1
     fi
-    if ! out="$(python3 -I scripts/park_readline_tty.py "$bin" "$t" 2>&1)"; then
-        echo "readline-tty: $out"
+    if ! out="$(python3 -I scripts/park_readline_sticky_eof.py "$bin" "$t" 2>&1)"; then
+        echo "readline-sticky-eof: $out"
         return 1
     fi
     return 0
@@ -279,7 +282,7 @@ if [ "${1:-}" = "--self-test" ]; then
     NORETIRE_SED='s|^static int spare_may_retire_locked(void) {|& return 0;|'
     OLDSTOP_SED='s|(g_scheduler->tokens_free == g_scheduler->gomaxprocs) \&\& (on_the_way == 0)|(on_the_way == 0)|'
     IOCTL_SED='s|^int goo_os_read_line(goo_string_t\* out) {|& /* io control */|'
-    NOSTICKY_SED='s|^            g_stdin_eof = 1;|            g_stdin_eof = 0; /* NO_STICKY_EOF mutant */|'
+    NOSTICKY_SED='s|^        g_stdin_eof = 1;|        g_stdin_eof = 0; /* NO_STICKY_EOF mutant */|'
     DOUBLE_SED='s|^    goo_gmutex_lock(lock);|    (void)lock; /* DOUBLE_READ mutant */|; s|^    goo_gmutex_unlock(lock);|    (void)lock; /* DOUBLE_READ mutant */|'
     NOMUNMAP_SED='s|^    if (munmap(tls->altstack, tls->altstack_size) != 0) {|    if (0) { /* NO_MUNMAP mutant */|'
     NOSTOP_SED='s|sched_fatal("fatal error: runtime: too many goroutines in blocking calls");|(void)0; /* NO_STOP mutant */|'
@@ -329,8 +332,8 @@ if [ "${1:-}" = "--self-test" ]; then
         build_readline "$WORK/ioctl.a" "$WORK/mioc_two" examples/park_readline_two.goo &&
         build_readline "$WORK/ioctl.a" "$WORK/mioc_eof" examples/park_readline_eof.goo; then
         if msg="$(judge_slow "$WORK/mioc_slow" 10)" && judge_two_repeat "$WORK/mioc_two" 10 >"$WORK/two.msg" &&
-            msg="$(judge_tty "$WORK/mioc_eof" 5)"; then
-            echo "    ok: readline-slow, readline-two (10 runs), readline-tty"
+            msg="$(judge_sticky_eof "$WORK/mioc_eof" 5)"; then
+            echo "    ok: readline-slow, readline-two (10 runs), readline-sticky-eof"
         else
             echo "  CONTROL FAILED on the io.c rows — the pipeline is broken. ${msg:-} $(cat "$WORK/two.msg")"; rc=1; ctl_ok=0
         fi
@@ -392,10 +395,10 @@ if [ "${1:-}" = "--self-test" ]; then
             rc=1
         fi
 
-        echo "--- (g) NO_STICKY_EOF: the second read after EOF reads again -> readline-tty MUST be RED by its timeout ---"
+        echo "--- (g) NO_STICKY_EOF: the second read after EOF reads again -> readline-sticky-eof MUST be RED by its timeout ---"
         if mutant_bin nosticky "$NOSTICKY_SED" 1 "$WORK/mnst" src/runtime/io.c &&
             build_readline "$WORK/nosticky.a" "$WORK/mnst_rl" examples/park_readline_eof.goo; then
-            msg="$(judge_tty "$WORK/mnst_rl" 5)" && stayed=1 || stayed=0
+            msg="$(judge_sticky_eof "$WORK/mnst_rl" 5)" && stayed=1 || stayed=0
             if [ "$stayed" -eq 1 ]; then echo "  NO_STICKY_EOF STAYED GREEN"; rc=1
             elif printf '%s' "$msg" | grep -q 'timed out'; then echo "    ok: $msg"
             else echo "  NO_STICKY_EOF RED FOR THE WRONG REASON: $msg"; rc=1; fi
@@ -434,14 +437,13 @@ if [ "${1:-}" = "--self-test" ]; then
     exit "$rc"
 fi
 
-mkdir -p build
-BIN="build/park_handoff_stress"
+BIN="$WORK/park_handoff_stress"
 if ! build_with "$RUNTIME_LIB" "$BIN"; then
     echo "$PROBE: FAIL ($TEST_SRC did not build against $RUNTIME_LIB)"
     sed 's/^/    /' "$WORK/cc.err"
     exit 1
 fi
-RL_BIN="build/park_readline"
+RL_BIN="$WORK/park_readline"
 if ! build_readline "$RUNTIME_LIB" "$RL_BIN"; then
     echo "$PROBE: FAIL ($READLINE_SRC did not build)"
     sed 's/^/    /' "$WORK/goo.err"
@@ -455,29 +457,29 @@ for shape in readline-gomaxprocs1 readline-eof; do
     echo "    ok: $shape"
 done
 for row in slow two eof many; do
-    if ! build_readline "$RUNTIME_LIB" "build/park_readline_$row" "examples/park_readline_$row.goo"; then
+    if ! build_readline "$RUNTIME_LIB" "$WORK/park_readline_$row" "examples/park_readline_$row.goo"; then
         echo "$PROBE: FAIL (examples/park_readline_$row.goo did not build)"
         sed 's/^/    /' "$WORK/goo.err"
         exit 1
     fi
 done
-if ! msg="$(judge_slow build/park_readline_slow 10)"; then
+if ! msg="$(judge_slow "$WORK/park_readline_slow" 10)"; then
     echo "$PROBE: FAIL ($msg)"; exit 1
 fi
 echo "    ok: readline-slow"
 # No command substitution: TWO_RUNS must reach this shell.
-if ! judge_two_repeat build/park_readline_two "$TWO_RUNS_MAX" >"$WORK/two.msg"; then
+if ! judge_two_repeat "$WORK/park_readline_two" "$TWO_RUNS_MAX" >"$WORK/two.msg"; then
     echo "$PROBE: FAIL ($(cat "$WORK/two.msg"), run $TWO_RUNS of $TWO_RUNS_MAX)"; exit 1
 fi
 echo "    ok: readline-two ($TWO_RUNS runs)"
-if ! msg="$(judge_many build/park_readline_many 20)"; then
+if ! msg="$(judge_many "$WORK/park_readline_many" 20)"; then
     echo "$PROBE: FAIL ($msg)"; exit 1
 fi
 echo "    ok: readline-many"
-if ! msg="$(judge_tty build/park_readline_eof 5)"; then
+if ! msg="$(judge_sticky_eof "$WORK/park_readline_eof" 5)"; then
     echo "$PROBE: FAIL ($msg)"; exit 1
 fi
-echo "    ok: readline-tty"
+echo "    ok: readline-sticky-eof"
 for shape in pipe bound bound-push bound-holder retire retire-cycles; do
     tmo="$ROW_TIMEOUT"
     if [ "$shape" = retire-cycles ]; then tmo="$CYCLES_TIMEOUT"; fi

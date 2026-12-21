@@ -1,0 +1,13 @@
+diff --git a/src/runtime/concurrency.c b/src/runtime/concurrency.c
+--- a/src/runtime/concurrency.c
++++ b/src/runtime/concurrency.c
+@@ -943,7 +943,8 @@
+     GOO_ASSERT(tls->has_token == 1);
+ 
+     self->state = GOO_GOROUTINE_BLOCKED;
+-    tls->park_unlock = lk;
++    goo_mutex_unlock(lk);   // CONTROL: before the swap saved the context
++    tls->park_unlock = NULL;
+     uint64_t delay = goo_test_park_delay_ns();
+     if (delay != 0U) {
+         goo_platform_sleep_ns(delay);

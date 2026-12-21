@@ -162,4 +162,59 @@ sh_test(
         "//:scripts/sim_probe.sh",
     ],
 )
+
+# sim-park-probe: the park shapes under the simulator (design 6.7 of
+# docs/superpowers/specs/2026-11-25-goroutine-parking-design.md). One seed runs
+# every shape of park_lost_wake_stress.c. The self-test half is
+# //tests/probes:sim_park_selftest.
+cc_binary(
+    name = "park_lost_wake_sim_prog",
+    srcs = ["//tests/concurrency:park_lost_wake_stress.c"],
+    copts = PRELUDE_COPTS + [
+        "-DGOO_SIM_BUILD",
+        "-Dmain=goo_sim_program_main",
+    ],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = PRELUDE_DEPS + [
+        ":sim_main",
+        ":sim_os",
+        ":sim_sched",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+        "//src/runtime",
+    ],
+)
+
+sh_test(
+    name = "sim_park_run",
+    size = "small",
+    srcs = ["//tools:with_short_tmpdir.sh"],
+    args = [
+        "--",
+        "$(rootpath :sim_false_deadlock_probe.sh)",
+        "@TMP@",
+        "$(rootpath //:scripts/sim_probe.sh)",
+        "$(rootpath :park_lost_wake_sim_prog)",
+        "128",
+        "park_lost_wake_stress",
+    ],
+    data = [
+        ":park_lost_wake_sim_prog",
+        ":sim_false_deadlock_probe.sh",
+        "//:scripts/sim_probe.sh",
+    ],
+    # More goroutines than run tokens, so most of them park.
+    env = {"GOMAXPROCS": "2"},
+    tags = ["cpu:1"],
+)
+
+test_suite(
+    name = "sim_park_probe",
+    tests = [
+        ":sim_park_run",
+        "//tests/probes:sim_park_selftest",
+    ],
+)
+
 exports_files(["sim_entry_test.sh", "sim_false_deadlock_probe.sh"])

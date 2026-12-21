@@ -2,8 +2,10 @@
 # far_world_probe.sh: run the far_world fixture at world 1, 2, 4 and 8 over
 # ipc:// via scripts/far-probe.sh. Every world must pass.
 #
-#   far_world_probe.sh <binary>              the gate
-#   far_world_probe.sh --self-test <binary>  prove the gate can go RED
+#   far_world_probe.sh              the gate
+#   far_world_probe.sh --self-test  prove the gate can go RED
+#
+# The script builds the fixture with $COMPILER (bin/goo).
 #
 # The fixture contract is `<binary> far <rank> <urlBase> <world> [fault rank]`.
 # `fault` is passed ONLY by --self-test.
@@ -16,13 +18,21 @@
 # whose enter and exit return at once (scripts/park_mutant.sh, relinked with
 # GOO_RUNTIME) must turn world 2 at GOMAXPROCS=2 red by far-probe.sh's 30 s
 # timeout, and a comment-only control archive through the same pipeline must
-# stay green there. Part (d) needs COMPILER_PROBE (the Makefile passes it).
+# stay green there.
 #
-# far-probe.sh puts its sockets under `mktemp -d`, and sun_path holds 108
-# bytes: keep TMPDIR short (the Makefile recipe sets TMPDIR=/tmp).
+# far-probe.sh puts its sockets under /tmp, not TMPDIR, because sun_path holds
+# 107 bytes and refuses a longer path.
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
+cd "$ROOT" || exit 1
+COMPILER="${COMPILER_PROBE:-${COMPILER:-bin/goo}}"
+FIXTURE="examples/far_world_probe.goo"
+W="$(mktemp -d)" || exit 1
+trap 'rm -rf "$W"' EXIT
+OUT="$W/out"
+BIN="$W/far_world"
 WORLDS="1 2 4 8"
 PARK_ROWS="2:1 2:2 2:4 2:8 1:2"   # GOMAXPROCS:world
 
@@ -32,17 +42,20 @@ run_world() { # binary world [fault rank]
   local bin="$1" world="$2"
   shift 2
   if [ -n "${RUN_MAXPROCS:-}" ]; then
-    env GOMAXPROCS="$RUN_MAXPROCS" bash "$HERE/far-probe.sh" "$bin" "$world" "$world" "$@"
+    env GOMAXPROCS="$RUN_MAXPROCS" bash scripts/far-probe.sh "$bin" "$world" "$world" "$@"
   else
-    bash "$HERE/far-probe.sh" "$bin" "$world" "$world" "$@"
+    bash scripts/far-probe.sh "$bin" "$world" "$world" "$@"
   fi
 }
 
+if ! $COMPILER -o "$BIN" "$FIXTURE" > "$W/cc" 2>&1; then
+  echo "far-world-probe: FAIL ($FIXTURE did not build)"
+  sed 's/^/    /' "$W/cc"
+  exit 1
+fi
+
 if [ "${1:-}" = "--self-test" ]; then
-  BIN="${2:?usage: far_world_probe.sh --self-test <binary>}"
   SELF="far-world-selftest"
-  OUT="$(mktemp)"
-  trap 'rm -f "$OUT"' EXIT
   bad=0
 
   # control: no fault. Without it a broken fixture turns every case red
@@ -92,21 +105,15 @@ if [ "${1:-}" = "--self-test" ]; then
   # (d) the handoff (Task B8): enter and exit as no-ops must hang world 2
   # at GOMAXPROCS=2, and a comment-only archive through the same pipeline
   # must not.
-  if [ -z "${COMPILER_PROBE:-}" ]; then
-    echo "$SELF: FAIL (COMPILER_PROBE is not set, so part (d) cannot build the fixture)"
-    exit 1
-  fi
-  W="$(mktemp -d)"
-  trap 'rm -f "$OUT"; rm -rf "$W"' EXIT
   CTL_SED='s|^void goo_sched_enter_blocking(void) {|& /* far-world control */|'
   NOH_SED='s|^void goo_sched_enter_blocking(void) {|& return;|; s|^void goo_sched_exit_blocking(void) {|& return;|'
   # park_bin <label> <sed> <count>: builds $W/<label>.bin, 0 on success.
   park_bin() {
     local label="$1" expr="$2" count="$3"
-    if ! (cd "$ROOT" && bash scripts/park_mutant.sh src/runtime/concurrency.c "$expr" "$count" "$W/$label.a") > "$W/$label.log" 2>&1; then
+    if ! bash scripts/park_mutant.sh src/runtime/concurrency.c "$expr" "$count" "$W/$label.a" > "$W/$label.log" 2>&1; then
       echo "$SELF: FAIL ($label archive not built)"; sed 's/^/        /' "$W/$label.log"; return 1
     fi
-    if ! (cd "$ROOT" && GOO_RUNTIME="$W/$label.a" $COMPILER_PROBE -o "$W/$label.bin" examples/far_world_probe.goo) > "$W/$label.cc" 2>&1; then
+    if ! GOO_RUNTIME="$W/$label.a" $COMPILER -o "$W/$label.bin" "$FIXTURE" > "$W/$label.cc" 2>&1; then
       echo "$SELF: FAIL ($label fixture not linked)"; sed 's/^/        /' "$W/$label.cc"; return 1
     fi
     return 0
@@ -137,7 +144,11 @@ if [ "${1:-}" = "--self-test" ]; then
   exit 0
 fi
 
-BIN="${1:?usage: far_world_probe.sh <binary>}"
+# Near mode: one process, no transport. Every line must say true.
+if ! "$BIN" near > "$OUT" || [ ! -s "$OUT" ] || grep -vqx "true" "$OUT"; then
+  echo "far-world-probe: FAIL (near mode diverged)"
+  exit 1
+fi
 for w in $WORLDS; do
   if ! run_world "$BIN" "$w"; then
     echo "far-world-probe: FAIL (world $w)"

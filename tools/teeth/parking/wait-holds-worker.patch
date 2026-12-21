@@ -1,0 +1,14 @@
+diff --git a/src/runtime/concurrency.c b/src/runtime/concurrency.c
+--- a/src/runtime/concurrency.c
++++ b/src/runtime/concurrency.c
+@@ -965,6 +965,10 @@
+         // A thread waiter is never counted. The instant check runs first.
+         sched_main_instant_check();
+         node.tp = this_thread_parker();
++    }
++    if (self != NULL) {   // CONTROL: the pre-#542 wait, which keeps its worker
++        goo_mutex_unlock(lk);
++        for (;;) { goo_platform_sleep_ns(1000000); }
+     }
+     waitq_link(q, &node);
+     if (self != NULL) {

@@ -22,7 +22,9 @@
 # archive member or bad usage.
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
 cd "$ROOT" || exit 1
 
 CC_="${CC_PROBE:-gcc}"
@@ -32,7 +34,7 @@ RUNTIME_LIB="${RUNTIME_LIB_PROBE:-lib/libgoo_runtime.a}"
 RT_CFLAGS="-D_GNU_SOURCE -I. -Iinclude -Isrc/runtime -include include/xalloc.h -include include/goo_assert.h"
 
 mutate() {  # $1 src, $2 sed, $3 expected count, $4 out archive
-    local src="$1" expr="$2" want="$3" out="$4" work base got before after
+    local src="$1" expr="$2" want="$3" out="$4" work base got before after member
     if [ ! -r "$src" ] || [ ! -r "$RUNTIME_LIB" ]; then
         echo "park_mutant: cannot read $src or $RUNTIME_LIB" >&2
         return 2
@@ -59,15 +61,23 @@ mutate() {  # $1 src, $2 sed, $3 expected count, $4 out archive
         rm -rf "$work"; return 1
     fi
     out="$(realpath -m "$out")"
-    cp "$RUNTIME_LIB" "$out" || { rm -rf "$work"; return 1; }
-    member="${base%.c}.o"
+    # The Bazel archive is read-only, and ar rewrites the copy in place.
+    { cp "$RUNTIME_LIB" "$out" && chmod u+w "$out"; } || { rm -rf "$work"; return 1; }
     if ! ar t "$out" >"$work/members" 2>"$work/ar.err"; then
         echo "park_mutant: ar t failed on $out" >&2; cat "$work/ar.err" >&2
         rm -rf "$work"; return 1
     fi
-    if ! grep -qxF "$member" "$work/members"; then
-        echo "park_mutant: archive $RUNTIME_LIB has no member $member" >&2
+    # Bazel names the member <base>.pic.o, the Make legacy rules <base>.o. Any
+    # other count than one would add a second copy, and the linker would then
+    # choose which of the two runs.
+    grep -xE "${base%.c}(\.pic)?\.o" "$work/members" >"$work/member"
+    if [ "$(wc -l <"$work/member")" -ne 1 ]; then
+        echo "park_mutant: archive $RUNTIME_LIB has no single member ${base%.c}.o or ${base%.c}.pic.o" >&2
         rm -rf "$work"; return 2
+    fi
+    member="$(cat "$work/member")"
+    if [ "$member" != "${base%.c}.o" ]; then
+        mv "$work/${base%.c}.o" "$work/$member" || { rm -rf "$work"; return 1; }
     fi
     if ! (cd "$work" && ar rcs "$out" "$member") 2>"$work/ar.err"; then
         echo "park_mutant: ar failed" >&2; cat "$work/ar.err" >&2
@@ -97,10 +107,13 @@ if [ "${1:-}" = "--self-test" ]; then
 
     echo "--- (b) the signature sed gives a different concurrency.o member ---"
     if "$0" "$SRC" "$SIG" 1 "$WORK/b.a" >"$WORK/b.log" 2>&1; then
-        ar p lib/libgoo_runtime.a concurrency.o >"$WORK/orig.o"
-        ar p "$WORK/b.a" concurrency.o >"$WORK/mut.o"
-        if [ -s "$WORK/mut.o" ] && ! cmp -s "$WORK/orig.o" "$WORK/mut.o"; then
-            echo "    ok: the member differs"
+        MEMBER="$(ar t "$RUNTIME_LIB" | grep -xE 'concurrency(\.pic)?\.o')"
+        ar p "$RUNTIME_LIB" "$MEMBER" >"$WORK/orig.o"
+        ar p "$WORK/b.a" "$MEMBER" >"$WORK/mut.o"
+        if [ "$(ar t "$WORK/b.a" | wc -l)" -ne "$(ar t "$RUNTIME_LIB" | wc -l)" ]; then
+            echo "  FAIL: the mutant archive has a different member count"; rc=1
+        elif [ -s "$WORK/mut.o" ] && ! cmp -s "$WORK/orig.o" "$WORK/mut.o"; then
+            echo "    ok: the member differs, and no member was added"
         else
             echo "  FAIL: the member is empty or equal to the original"; rc=1
         fi

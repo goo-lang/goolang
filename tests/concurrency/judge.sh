@@ -4,7 +4,7 @@
 # with `timeout N`, an exit-status test, and (for two of them) output greps.
 #
 # Usage: judge.sh --timeout N --rc R [--env NAME=VALUE]... [--min-wake-delay-ns F]
-#                 [--stdout-empty] [--stdout-grep RE] [--stderr-grep TEXT] -- BIN
+#                 [--stdout-empty] [--stdout-grep RE] [--stderr-grep TEXT] -- BIN [ARG]...
 #
 #   --timeout N           the bound of the recipe, in seconds. 124 is a HANG.
 #   --rc R                the exit status that the gate expects (0, or 2 for a
@@ -41,8 +41,8 @@ while [ $# -gt 0 ]; do
         *) die "unknown argument '$1'" ;;
     esac
 done
-[ "$#" -eq 1 ] || die "exactly one program after --"
-BIN="$1"
+[ "$#" -ge 1 ] || die "a program after --"
+BIN="$1"; shift
 case "$TIMEOUT" in ''|*[!0-9]*) die "--timeout needs a number of seconds, not '$TIMEOUT'" ;; esac
 case "$WANT_RC" in ''|*[!0-9]*) die "--rc needs a number, not '$WANT_RC'" ;; esac
 [ -x "$BIN" ] || die "program '$BIN' is not executable"
@@ -62,7 +62,7 @@ trap 'rm -rf -- "$W"' EXIT
 
 # `env -u` first, so an ambient hook value cannot change the run. The variables
 # of --env come after it.
-timeout -k 5 "$TIMEOUT" env -u GOO_TEST_WAKE_DELAY_NS "${ENVS[@]}" "$BIN" >"$W/out" 2>"$W/err"
+timeout -k 5 "$TIMEOUT" env -u GOO_TEST_WAKE_DELAY_NS "${ENVS[@]}" "$BIN" "$@" >"$W/out" 2>"$W/err"
 rc=$?
 if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
     echo "judge: FAIL $BIN: HANG, no result in ${TIMEOUT}s (exit $rc)"
@@ -91,5 +91,5 @@ fi
 # The program's own result line (for example fanin-stress's batch count) is
 # the evidence the Make recipe printed, so a pass keeps it in the test log.
 sed 's/^/  stdout: /' "$W/out" | head -20
-echo "judge: PASS $BIN (exit $rc, bound ${TIMEOUT}s)"
+echo "judge: PASS $BIN${*:+ $*} (exit $rc, bound ${TIMEOUT}s)"
 exit 0

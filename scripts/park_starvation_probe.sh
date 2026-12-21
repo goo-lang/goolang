@@ -26,10 +26,12 @@
 set -u
 
 PROBE="park-starvation-probe"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
+# the directory of $0 is not the tree: the runfiles root is.
+if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
 cd "$ROOT" || exit 1
 
-COMPILER="${COMPILER_PROBE:-bin/goo}"
+COMPILER="${COMPILER_PROBE:-${COMPILER:-bin/goo}}"
 FIXTURE="examples/park_starvation.goo"
 PARK_TIMEOUT="${PARK_TIMEOUT:-10}"
 
@@ -192,8 +194,7 @@ if [ "${1:-}" = "--self-test" ]; then
     exit "$rc"
 fi
 
-mkdir -p build
-BIN="build/park_starvation"
+BIN="$WORK/park_starvation"
 if ! compile "$FIXTURE" "$BIN"; then
     echo "$PROBE: FAIL ($FIXTURE did not build)"
     sed 's/^/    /' "$WORK/cc.out"
