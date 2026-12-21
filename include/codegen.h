@@ -420,29 +420,25 @@ struct FunctionInfo {
     char** named_result_names;
     size_t named_result_count;
 
-    // Deferred calls (P3-4). Each `defer <call>` pushes its call AST node
-    // here in source order; at every function-exit path the calls are
-    // emitted in reverse (LIFO) order immediately before the `ret`. MVP:
-    // arguments are evaluated at exit time, which matches Go's defer-time
-    // evaluation for the literal/simple-arg cases the probe covers.
-    ASTNode** deferred_calls;
+    // Number of defer statements emitted so far in this function. It only
+    // makes each thunk and synthetic-name unique within the function.
     size_t deferred_count;
-    size_t deferred_capacity;
 
-    // P3.4 runtime defer stack (per-function fork): non-zero when the
-    // defer-loop pre-pass (function_codegen.c's defer_prepass_needs_stack,
-    // run before body codegen) found a `defer` lexically nested under a
-    // for/range loop. When set, EVERY defer in this function routes through
-    // defer_frame (a goo_defer_frame_t alloca, entry-block-allocated and
-    // zeroed before any body statement runs) via goo_defer_push/
-    // goo_defer_run — never the static deferred_calls[] machinery above.
-    // Per-function, not per-statement: LIFO across a mixed top-level +
-    // loop-nested defer sequence can't be honored if half the entries are
-    // static inline emissions and half live on a runtime stack (see
-    // docs/superpowers/specs/2026-07-10-p3-runtime-b-design.md, B1). A
-    // loop-free function leaves both fields 0/NULL, so its defers take the
-    // untouched static path — byte-identical IR (differential-gated).
-    int defer_stack_mode;
+    // Runtime defer chain (#528). has_defer is non-zero when the function body
+    // holds a `defer` (the pre-pass in function_codegen.c). Such a function owns
+    // defer_frame, a goo_defer_frame_t alloca that goo_defer_enter links into the
+    // goroutine's chain at entry. Every defer statement pushes {thunk, env}
+    // onto it, and every exit path calls goo_defer_run once. A function with
+    // no `defer` has has_defer == 0 and defer_frame == NULL, and its IR does not
+    // change.
+    // defer_inline_env: no `defer` of this function can run twice in one call
+    // (no loop, no goto), so each keeps its env in an alloca of this function.
+    // Otherwise a defer allocates its env on the heap.
+    int has_defer;
+    int defer_inline_env;
+    // defer_inline_push: also at most 4 defer statements, so each push is a
+    // direct store into the frame's own array, with no runtime call.
+    int defer_inline_push;
     LLVMValueRef defer_frame;
 };
 
@@ -662,11 +658,12 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 // Emit the current function's registered defers in LIFO order before a `ret`.
-void codegen_emit_deferred_calls(CodeGenerator* codegen, TypeChecker* checker);
+void codegen_emit_deferred_calls(CodeGenerator* codegen);
 // Decide a function's static/stack defer fork and set up the frame. Every
 // function generator calls it once, with the entry block as the insert point
 // and before any body statement (function_codegen.c).
-void codegen_setup_defer_stack_mode(CodeGenerator* codegen, FunctionInfo* func_info,
+LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen);
+void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info,
                                     ASTNode* body);
 // Ends the map iterators of the range-over-map frames [from_frame, loop_depth),
 // innermost first. A non-NULL goto_label skips the frames whose body declares

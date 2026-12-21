@@ -1,20 +1,17 @@
-// The runtime defer stack: LIFO order, growth, reuse, and the zeroed frame.
-//
-// 43 lines, two exported functions, and nothing exercised them until the
-// runtime package was split. This suite names //src/runtime:defer.
+// The runtime defer chain: enter/run linking, LIFO order, the inline entries,
+// the env ownership flag, and the unwind that goo_panic starts.
 //
 // WHY THE ORDER IS THE POINT. goo_defer_run unwinds last-pushed-first, which
 // is what makes `defer` mean what Go says it means. An implementation that ran
 // them forwards would pass any test that only counted calls, so every order
 // row below records the SEQUENCE and compares it, never the count alone.
 //
-// THE FREE IS ASSERTED BY VALGRIND, NOT BY A CHECK. goo_defer_run frees each
-// entry's env and then the entries array. Nothing in this process can observe
-// that from the outside without an allocation-interception harness this repo
-// does not have. So the suite allocates every env with goo_alloc, and the
-// BUILD comment records that it is run under --config=valgrind: a run that
-// stopped freeing would show up there as a leak, and here as nothing at all.
-// Do not read a green run of this file alone as evidence that the frees happen.
+// THE HEAP FREE IS ASSERTED BY VALGRIND, NOT BY A CHECK. Nothing in this
+// process can observe that goo_free ran without an allocation-interception
+// harness this repo does not have. A heap env here comes from goo_alloc, so a
+// run that stopped freeing shows up under --config=valgrind as a leak. The
+// INLINE env row is the opposite check: the env is a stack object, and a
+// goo_free on it would corrupt memory or abort in this process.
 
 #include "runtime.h"
 #include "../goo_check.h"
@@ -31,22 +28,6 @@ static void record(void* env) {
     }
 }
 
-// A defer whose function pointer is NULL must be skipped, not called.
-static void never_called(void* env) {
-    (void)env;
-    if (seen_n < MAX_SEEN) {
-        seen[seen_n++] = 999;
-    }
-}
-
-// Push one entry carrying `value`, with the env allocated the way codegen
-// allocates it, so goo_defer_run's goo_free is operating on a real ARC block.
-static void push_value(goo_defer_frame_t* f, int value) {
-    int* env = goo_alloc(sizeof(int));
-    *env = value;
-    goo_defer_push(f, record, env);
-}
-
 static int seq_is(const int* want, int n) {
     if (seen_n != n) return 0;
     for (int i = 0; i < n; i++) {
@@ -55,34 +36,68 @@ static int seq_is(const int* want, int n) {
     return 1;
 }
 
+// Push one entry whose env is a goo_alloc'd int (the loop-defer shape).
+static void push_heap(goo_defer_frame_t* f, int value) {
+    int* env = goo_alloc(sizeof(int));
+    *env = value;
+    goo_defer_push(f, record, env, 1);
+}
+
+static goo_defer_frame_t* g_reentrant_frame;
+static int g_reentrant_calls;
+
+// A deferred call that runs its own frame again. The entry that is running
+// is already out of the frame, so the nested run sees only the later ones.
+static void reenter_run(void* env) {
+    (void)env;
+    g_reentrant_calls++;
+    seen[seen_n++] = 100;
+    goo_defer_run(g_reentrant_frame);
+}
+
 int main(void) {
-    goo_check_expect(7);
-
-    // ---------------------------------------------------------------------
-    goo_check_row(0, "NULL is tolerated by both entry points");
-    goo_defer_push(NULL, record, NULL);
-    goo_defer_run(NULL);
-    goo_check(1, "push(NULL, ...) and run(NULL) returned");
-
-    // ---------------------------------------------------------------------
-    // runtime.h states this outright: "goo_defer_run is safe on a never-pushed
-    // (zeroed) frame". Codegen emits the run on every exit path, including
-    // paths where no defer ever executed.
-    goo_check_row(1, "a zeroed frame runs safely and stays zeroed");
+    goo_check_expect(9);
     goo_defer_frame_t f;
+    goo_defer_frame_t outer;
+
+    // ---------------------------------------------------------------------
+    goo_check_row(0, "NULL is tolerated by every entry point");
+    goo_defer_enter(NULL);
+    goo_defer_push(NULL, record, NULL, 0);
+    goo_defer_run(NULL);
+    goo_check(goo_defer_head() == NULL, "the chain is still empty");
+
+    // ---------------------------------------------------------------------
+    // Codegen emits the run on every exit path. A frame that never reached
+    // goo_defer_enter must run as a no-op and must not touch the chain.
+    goo_check_row(1, "a zeroed frame runs safely and leaves the chain alone");
     memset(&f, 0, sizeof f);
     seen_n = 0;
     goo_defer_run(&f);
     goo_check(seen_n == 0, "no deferred function ran");
-    goo_check(f.entries == NULL && f.len == 0 && f.cap == 0, "the frame is still zeroed");
+    goo_check(goo_defer_head() == NULL, "the chain head is unchanged");
+
+    // ---------------------------------------------------------------------
+    goo_check_row(2, "enter links the frame at the head and run unlinks it");
+    memset(&outer, 0, sizeof outer);
+    memset(&f, 0, sizeof f);
+    goo_defer_enter(&outer);
+    goo_check(goo_defer_head() == &outer, "outer is the head after enter");
+    goo_defer_enter(&f);
+    goo_check(goo_defer_head() == &f && f.prev == &outer, "the inner frame links to the outer one");
+    goo_defer_run(&f);
+    goo_check(goo_defer_head() == &outer, "run restores the outer frame as head");
+    goo_defer_run(&outer);
+    goo_check(goo_defer_head() == NULL, "the chain is empty again");
 
     // ---------------------------------------------------------------------
     // THE LOAD-BEARING ROW.
-    goo_check_row(2, "entries unwind last-pushed-first");
+    goo_check_row(3, "entries unwind last-pushed-first");
     memset(&f, 0, sizeof f);
     seen_n = 0;
+    goo_defer_enter(&f);
     for (int i = 1; i <= 3; i++) {
-        push_value(&f, i);
+        push_heap(&f, i);
     }
     goo_defer_run(&f);
     {
@@ -91,60 +106,97 @@ int main(void) {
     }
 
     // ---------------------------------------------------------------------
-    // cap goes 0 -> 4 -> 8, so nine entries force two grows. Order must hold
-    // across the goo_realloc that moves the array.
-    goo_check_row(3, "order survives the growth that reallocates the array");
+    goo_check_row(4, "four entries need no allocation and the fifth grows the array");
     memset(&f, 0, sizeof f);
     seen_n = 0;
-    for (int i = 1; i <= 9; i++) {
-        push_value(&f, i);
+    goo_defer_enter(&f);
+    for (int i = 1; i <= 4; i++) {
+        goo_defer_push(&f, record, NULL, 0);
     }
-    goo_check(f.len == 9, "nine entries were pushed");
-    goo_check(f.cap >= 9, "capacity grew to hold them");
+    goo_check(f.entries == f.inline_entries, "four entries still live in the frame");
+    goo_check(f.cap == 4, "the inline capacity is four");
+    goo_defer_run(&f);
+    goo_check(f.entries == NULL, "run leaves no array behind");
+
+    memset(&f, 0, sizeof f);
+    seen_n = 0;
+    goo_defer_enter(&f);
+    for (int i = 1; i <= 9; i++) {
+        push_heap(&f, i);
+    }
+    goo_check(f.entries != f.inline_entries && f.cap >= 9, "nine entries moved to a grown array");
     goo_defer_run(&f);
     {
         const int want[] = {9, 8, 7, 6, 5, 4, 3, 2, 1};
-        goo_check(seq_is(want, 9), "all nine unwound in reverse");
+        goo_check(seq_is(want, 9), "order survives the growth that moves the array");
     }
 
     // ---------------------------------------------------------------------
-    goo_check_row(4, "run resets the frame, so it can be used again");
-    goo_check(f.entries == NULL && f.len == 0 && f.cap == 0, "the frame is zeroed after run");
-    seen_n = 0;
-    push_value(&f, 42);
-    goo_defer_run(&f);
+    goo_check_row(5, "an inline env is never freed and a heap env is");
     {
-        const int want[] = {42};
-        goo_check(seq_is(want, 1), "a fresh push on the reused frame ran");
+        int inline_env = 77;                 // a stack object, like codegen's alloca
+        memset(&f, 0, sizeof f);
+        seen_n = 0;
+        goo_defer_enter(&f);
+        goo_defer_push(&f, record, &inline_env, 0);
+        push_heap(&f, 5);
+        goo_defer_run(&f);                   // goo_free on &inline_env would abort or corrupt
+        const int want[] = {5, 77};
+        goo_check(seq_is(want, 2), "both entries ran and the process survived");
     }
 
     // ---------------------------------------------------------------------
-    // The env of a zero-argument defer is NULL, and goo_free is a documented
-    // no-op on it. The entry must still run.
-    goo_check_row(5, "an entry with a NULL env still runs");
+    goo_check_row(6, "an entry leaves the frame before it is called");
     memset(&f, 0, sizeof f);
     seen_n = 0;
-    goo_defer_push(&f, record, NULL);
+    g_reentrant_calls = 0;
+    g_reentrant_frame = &f;
+    goo_defer_enter(&f);
+    goo_defer_push(&f, record, NULL, 0);          // runs last, once
+    goo_defer_push(&f, reenter_run, NULL, 0);     // runs first and re-runs the frame
     goo_defer_run(&f);
     {
-        const int want[] = {-1};
-        goo_check(seq_is(want, 1), "the entry ran and reported a NULL env");
+        const int want[] = {100, -1};
+        goo_check(seq_is(want, 2), "the re-entrant call ran once and the other entry ran once");
+    }
+    goo_check(g_reentrant_calls == 1, "the entry was not called a second time");
+    goo_check(goo_defer_head() == NULL, "the frame was unlinked exactly once");
+
+    // ---------------------------------------------------------------------
+    goo_check_row(7, "nested frames unwind innermost first");
+    {
+        goo_defer_frame_t a, b;
+        memset(&a, 0, sizeof a);
+        memset(&b, 0, sizeof b);
+        seen_n = 0;
+        goo_defer_enter(&a);
+        push_heap(&a, 1);
+        push_heap(&a, 2);
+        goo_defer_enter(&b);
+        push_heap(&b, 3);
+        push_heap(&b, 4);
+        goo_defer_unwind_all();                 // what goo_panic calls after it prints
+        const int want[] = {4, 3, 2, 1};
+        goo_check(seq_is(want, 4), "ran 4, 3 of the inner frame, then 2, 1 of the outer");
+        goo_check(goo_defer_head() == NULL, "the chain is empty after the unwind");
     }
 
     // ---------------------------------------------------------------------
-    goo_check_row(6, "an entry with a NULL function is skipped, not called");
-    memset(&f, 0, sizeof f);
-    seen_n = 0;
-    push_value(&f, 7);
-    goo_defer_push(&f, NULL, NULL);
-    goo_defer_push(&f, never_called, NULL);
-    // Overwrite the last entry's fn, so the frame carries a NULL fn in the
-    // middle of a run rather than only at its end.
-    f.entries[2].fn = NULL;
-    goo_defer_run(&f);
+    // The flag is what turns a panic inside a deferred call into an exit at
+    // once. Row 7 started an unwind and the flag never clears (a panic ends
+    // the process), so a further unwind must run nothing.
+    goo_check_row(8, "a second unwind during an unwind runs no entry");
     {
-        const int want[] = {7};
-        goo_check(seq_is(want, 1), "only the entry with a function ran");
+        goo_defer_frame_t a;
+        memset(&a, 0, sizeof a);
+        seen_n = 0;
+        goo_check(goo_defer_unwinding() == 1, "the unwinding flag is set");
+        goo_defer_enter(&a);
+        push_heap(&a, 2);
+        goo_defer_unwind_all();
+        goo_check(seen_n == 0, "the second unwind ran nothing");
+        goo_defer_run(&a);   // the owner of the frame still releases it
+        goo_check(seen_n == 1, "a normal run of the frame still works");
     }
 
     return goo_check_done("defer");

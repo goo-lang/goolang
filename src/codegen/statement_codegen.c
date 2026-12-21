@@ -44,82 +44,6 @@ static void codegen_emit_arena_frees_to_depth(CodeGenerator* codegen, int target
 // end-of-body fall-through.
 void codegen_emit_loop_scope_releases(CodeGenerator* codegen, int min_loop_depth);
 
-// --- defer codegen state -------------------------------------------------
-// Per-defer LLVM state that the header's FunctionInfo cannot carry (it only
-// stores the call AST nodes in `deferred_calls`). This array is kept in
-// lock-step with current_function_info->deferred_calls and is reset when a
-// function registers its first defer (deferred_count == 0). The compiler is
-// single-threaded and emits one function at a time (a function is fully
-// generated — defers registered AND emitted at every exit — before the next
-// begins), so a file-static cache keyed by the owning FunctionInfo is safe.
-//
-// Why snapshots + an active flag (vs. re-walking the stored call at exit):
-//   * arg snapshot at defer-time gives Go's "args evaluated at defer-time"
-//     semantics and lets the deferred call reference defer-time values after
-//     the body block's locals have been truncated out of the value table
-//     (the old re-walk-at-exit emitted "Undefined identifier" for any local
-//     argument on the fall-off-the-end path);
-//   * the runtime active flag makes a defer inside a not-taken branch NOT run
-//     (the old design ran every statically-registered defer unconditionally).
-typedef struct {
-    LLVMValueRef  active_flag;   // i1 alloca, 0 at entry, set to 1 when reached
-    size_t        arg_count;     // number of snapshotted call arguments
-    LLVMValueRef* arg_slots;     // entry-block alloca per snapshotted argument
-    Type**        arg_types;     // goo type of each snapshot (for the exit load)
-    char**        arg_names;     // synthetic identifier names bound at exit
-    // Destructive-splice fix: the synthetic identifier(s) built at defer-time
-    // to stand in for the original call arguments / method receiver. These
-    // are NOT linked into the shared template AST here — codegen_emit_
-    // deferred_calls splices them into the call node ONLY for the duration of
-    // a single emission and restores the originals immediately after (see
-    // that function). Ownership: both fields are allocated once per defer
-    // statement (via ast_identifier_new) and owned by this DeferCodegenInfo;
-    // freed in defer_info_reset. They are never attached to the permanent
-    // template AST, so nothing else can reach or double-free them, and the
-    // ORIGINAL argument/receiver nodes are untouched — still owned by the
-    // template AST exactly as the parser built it.
-    ASTNode*      args_synth_head; // synthetic chain standing in for call->args (NULL if no args)
-    ASTNode*      recv_synth;      // synthetic identifier standing in for the method receiver (NULL if none)
-} DeferCodegenInfo;
-
-static DeferCodegenInfo* g_defer_info = NULL;
-static size_t            g_defer_info_count = 0;
-static size_t            g_defer_info_capacity = 0;
-static FunctionInfo*     g_defer_info_owner = NULL;
-
-static void defer_info_reset(FunctionInfo* owner) {
-    for (size_t i = 0; i < g_defer_info_count; i++) {
-        for (size_t j = 0; j < g_defer_info[i].arg_count; j++)
-            free(g_defer_info[i].arg_names[j]);
-        free(g_defer_info[i].arg_names);
-        free(g_defer_info[i].arg_slots);
-        free(g_defer_info[i].arg_types);
-        // Free the synthetic identifier nodes built for this defer's transient
-        // AST splice (see codegen_emit_deferred_calls and the struct comment
-        // above). They are only ever linked into the call node for the
-        // duration of a single emission and unlinked immediately after, so by
-        // the time we get here nothing references them — this is their sole
-        // owner and sole free site.
-        ast_node_free(g_defer_info[i].args_synth_head);
-        ast_node_free(g_defer_info[i].recv_synth);
-    }
-    g_defer_info_count = 0;
-    g_defer_info_owner = owner;
-}
-
-// Initialise a defer's active flag to 0 unconditionally in the entry block,
-// so a defer placed inside a branch that is never taken stays inactive.
-static void defer_entry_store_zero(CodeGenerator* cg, LLVMValueRef flag, LLVMTypeRef i1) {
-    LLVMBasicBlockRef cur = LLVMGetInsertBlock(cg->builder);
-    LLVMBasicBlockRef entry = cg->current_function_info
-        ? cg->current_function_info->entry_block
-        : LLVMGetEntryBasicBlock(cg->current_function);
-    LLVMValueRef term = entry ? LLVMGetBasicBlockTerminator(entry) : NULL;
-    if (term) LLVMPositionBuilderBefore(cg->builder, term);
-    else      LLVMPositionBuilderAtEnd(cg->builder, entry);
-    LLVMBuildStore(cg->builder, LLVMConstNull(i1), flag);
-    if (cur) LLVMPositionBuilderAtEnd(cg->builder, cur);
-}
 #endif
 
 #if LLVM_AVAILABLE
@@ -2247,7 +2171,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                 agg = LLVMBuildInsertValue(codegen->builder, agg, raw, (unsigned)i, "ret_field");
                 value_info_free(vv);
             }
-            codegen_emit_deferred_calls(codegen, checker);
+            codegen_emit_deferred_calls(codegen);
             LLVMBuildRet(codegen->builder, agg);
             return 1;
         }
@@ -2277,7 +2201,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
             ((LiteralNode*)return_stmt->values)->literal_type == TOKEN_NIL) {
             ValueInfo* nil_vi = codegen_generate_null_literal(codegen, checker, function_return_type);
             if (!nil_vi) return 0;
-            codegen_emit_deferred_calls(codegen, checker);
+            codegen_emit_deferred_calls(codegen);
             LLVMBuildRet(codegen->builder, nil_vi->llvm_value);
             value_info_free(nil_vi);
             return 1;
@@ -2404,7 +2328,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
             }
         }
 
-        codegen_emit_deferred_calls(codegen, checker);
+        codegen_emit_deferred_calls(codegen);
         LLVMBuildRet(codegen->builder, final_return_value);
 #else
         codegen_generate_error_return(codegen, return_value->llvm_value,
@@ -2443,7 +2367,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                 }
                 LLVMTypeRef vt = codegen_type_to_llvm(codegen, rv->goo_type);
                 LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, vt, rv->llvm_value, "named_ret");
-                codegen_emit_deferred_calls(codegen, checker);
+                codegen_emit_deferred_calls(codegen);
                 LLVMBuildRet(codegen->builder, loaded);
                 return 1;
             }
@@ -2460,7 +2384,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                 LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, vt, rv->llvm_value, "named_ret");
                 agg = LLVMBuildInsertValue(codegen->builder, agg, loaded, (unsigned)i, "named_ret_agg");
             }
-            codegen_emit_deferred_calls(codegen, checker);
+            codegen_emit_deferred_calls(codegen);
             LLVMBuildRet(codegen->builder, agg);
             return 1;
         }
@@ -2468,7 +2392,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         // Otherwise: if the enclosing function has a non-void LLVM signature
         // (e.g. the entry-point main, lowered to `i32 @main`), return a zero of
         // that type so the IR stays well-typed; otherwise a plain void return.
-        codegen_emit_deferred_calls(codegen, checker);
+        codegen_emit_deferred_calls(codegen);
         if (LLVMGetTypeKind(fn_ret) != LLVMVoidTypeKind) {
             LLVMBuildRet(codegen->builder, LLVMConstNull(fn_ret));
         } else {
@@ -2953,7 +2877,7 @@ static void codegen_emit_arena_frees_to_depth(CodeGenerator* codegen, int target
 // does not run), splicing the synthetic nodes into the call transactionally
 // for the duration of that one emission and restoring the originals
 // immediately after (see the splice/restore below).
-static void emit_deferred_calls_only(CodeGenerator* codegen, TypeChecker* checker);
+static void emit_deferred_calls_only(CodeGenerator* codegen);
 
 // T4: emit `goo_release` for every local of the current function that the release
 // plan approves.
@@ -3724,12 +3648,12 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 
 // Everything that must happen at a function exit, in the order it must happen.
 // The 8 exit paths call THIS, so the defer-before-release ordering cannot drift.
-void codegen_emit_deferred_calls(CodeGenerator* codegen, TypeChecker* checker) {
+void codegen_emit_deferred_calls(CodeGenerator* codegen) {
     // A return leaves every enclosing map range. Before the defers, so a
     // deferred call that deletes from the map frees at once, as it would
     // outside any loop.
     codegen_emit_map_iter_ends(codegen, 0, NULL);
-    emit_deferred_calls_only(codegen, checker);
+    emit_deferred_calls_only(codegen);
     emit_scope_releases(codegen, 0);   // 0 == every site, loop-scoped included
 }
 
@@ -3832,9 +3756,9 @@ void codegen_emit_loop_scope_releases(CodeGenerator* codegen, int min_loop_depth
     emit_scope_releases(codegen, min_loop_depth);
 }
 
-static void emit_deferred_calls_only(CodeGenerator* codegen, TypeChecker* checker) {
+static void emit_deferred_calls_only(CodeGenerator* codegen) {
 #if LLVM_AVAILABLE
-    if (!codegen || !checker) return;
+    if (!codegen) return;
     // Free the arenas this return is leaving BEFORE running defers. Defers'
     // arguments escaped to the heap (a defer inside an arena block marks its
     // args escaping — see block_escape.c), so they never point into these
@@ -3845,117 +3769,46 @@ static void emit_deferred_calls_only(CodeGenerator* codegen, TypeChecker* checke
     FunctionInfo* fi = codegen->current_function_info;
     if (!fi) return;
 
-    // P3.4 stack mode: every exit path emits the SAME single call,
-    // regardless of how many (if any) defers THIS dynamic execution
-    // actually pushed — goo_defer_run is a no-op on a never-pushed
-    // (zeroed) frame (see its doc comment, include/runtime.h). This
-    // entirely replaces the static active-flag LIFO walk below for a
-    // stack-mode function; the two mechanisms are never combined in one
-    // function (FunctionInfo.defer_stack_mode's doc comment).
-    if (fi->defer_stack_mode) {
-        if (!fi->defer_frame) return;  // defensive: mode set but frame never allocated
-        LLVMContextRef ctx = codegen->context;
-        LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-        LLVMTypeRef run_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
-        LLVMValueRef run_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_run");
-        if (!run_fn) run_fn = LLVMAddFunction(codegen->module, "goo_defer_run", run_ty);
-        LLVMBuildCall2(codegen->builder, run_ty, run_fn, &fi->defer_frame, 1, "");
-        return;
-    }
-
-    if (fi->deferred_count == 0) return;
-    if (g_defer_info_owner != fi || g_defer_info_count < fi->deferred_count) return;
-
-    LLVMTypeRef i1 = LLVMInt1TypeInContext(codegen->context);
-
-    for (size_t i = fi->deferred_count; i > 0; i--) {
-        DeferCodegenInfo* info = &g_defer_info[i - 1];
-        ASTNode* call = fi->deferred_calls[i - 1];
-
-        // Re-bind the defer-time argument snapshots so the rewritten call's
-        // synthetic identifiers resolve to them (LIFO lookup => latest wins,
-        // so re-binding on every exit path is harmless).
-        for (size_t j = 0; j < info->arg_count; j++) {
-            if (!info->arg_slots[j]) continue;
-            ValueInfo* vi = value_info_new(info->arg_names[j], info->arg_slots[j],
-                                           info->arg_types[j]);
-            if (!vi) continue;
-            vi->is_lvalue = 1;
-            vi->is_initialized = 1;
-            vscope_add(codegen, vi);
-        }
-
-        // Guard the call with the runtime active flag.
-        LLVMValueRef live = LLVMBuildLoad2(codegen->builder, i1, info->active_flag,
-                                           "defer_live");
-        LLVMBasicBlockRef run_bb = codegen_create_block(codegen, "defer_run");
-        LLVMBasicBlockRef cont_bb = codegen_create_block(codegen, "defer_cont");
-        LLVMBuildCondBr(codegen->builder, live, run_bb, cont_bb);
-
-        LLVMPositionBuilderAtEnd(codegen->builder, run_bb);
-
-        // Destructive-splice fix: `call` (and its selector base, for a
-        // method-call defer) is a node in the SHARED template AST — this
-        // DeferStmtNode is revisited once per instantiation (comptime,
-        // generic, or composed), so leaving a mutation on it after this
-        // emission would corrupt the next instance's view of the same
-        // statement (the pre-fix bug: instance 2 found instance 1's synthetic
-        // `__goo_defer0_argN` identifiers where its own original argument
-        // expressions used to be). Splice the synthetic identifiers in only
-        // for this one call, and restore the saved originals immediately
-        // after — a transaction fully contained within this loop iteration,
-        // so no code outside it (including this same function's OWN next
-        // iteration, or the next instance's compilation) ever observes the
-        // mutated state. saved_args/saved_recv are borrowed pointers into the
-        // template AST — not owned here, not freed here, just parked for the
-        // duration of the transaction.
-        CallExprNode* call_expr = (CallExprNode*)call;
-        ASTNode* saved_args = call_expr->args;
-        SelectorExprNode* sel = NULL;
-        ASTNode* saved_recv = NULL;
-        if (info->recv_synth && call_expr->function &&
-            call_expr->function->type == AST_SELECTOR_EXPR) {
-            sel = (SelectorExprNode*)call_expr->function;
-            saved_recv = sel->expr;
-            sel->expr = info->recv_synth;
-        }
-        if (info->args_synth_head) call_expr->args = info->args_synth_head;
-
-        ValueInfo* result = codegen_generate_expression(codegen, checker, call);
-        if (result) value_info_free(result);
-
-        call_expr->args = saved_args;
-        if (sel) sel->expr = saved_recv;
-
-        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-            LLVMBuildBr(codegen->builder, cont_bb);
-
-        LLVMPositionBuilderAtEnd(codegen->builder, cont_bb);
-    }
+    // Every exit path emits the SAME single call, however many defers THIS
+    // dynamic execution pushed: goo_defer_run is a no-op on a frame with no
+    // entries, and it unlinks the frame from the goroutine's chain (#528).
+    // A function with no `defer` has no frame and emits nothing.
+    if (!fi->has_defer) return;
+    if (!fi->defer_frame) return;  // defensive: has_defer set but no frame was allocated
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    LLVMTypeRef run_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
+    LLVMValueRef run_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_run");
+    if (!run_fn) run_fn = LLVMAddFunction(codegen->module, "goo_defer_run", run_ty);
+    LLVMBuildCall2(codegen->builder, run_ty, run_fn, &fi->defer_frame, 1, "");
 #else
     (void)codegen;
-    (void)checker;
 #endif
 }
 
 #if LLVM_AVAILABLE
-// P3.4 stack-mode defer: called once per LEXICAL defer statement (per
-// codegen pass) in a stack-mode function. Snapshots the receiver/args at
+// Defer statement codegen (P3.4, #528): called once per LEXICAL defer
+// statement (per codegen pass). Snapshots the receiver/args at
 // the CURRENT insert point (defer-TIME evaluation, Go semantics — NOT
 // entry-hoisted, so a loop body re-runs this on every iteration and each
-// dynamic execution captures its own values), heap-allocates an env cell
-// holding them, synthesizes a private per-statement thunk that unpacks the
-// env and re-emits the original call, and pushes {thunk, env} onto this
-// function's runtime defer stack. Executing this statement at runtime IS
-// the registration, so LIFO + per-iteration snapshots fall out for free —
-// no active-flag needed the way the static path needs one.
+// dynamic execution captures its own values), stores them in an env cell,
+// synthesizes a private per-statement thunk that unpacks the
+// env and re-emits the original call, and pushes {thunk, env, env_heap} onto
+// this function's defer frame. Executing this statement at runtime IS
+// the registration, so LIFO + per-iteration snapshots fall out for free.
+//
+// WHERE THE ENV LIVES. When no defer of the function can run twice in one call
+// (fi->defer_inline_env: no loop, no goto) the env is an entry-block alloca of
+// THIS function: no allocation, and each active call of a recursive function
+// has its own slot. Otherwise it is a goo_alloc'd cell that goo_defer_run
+// frees. The push records which one, so the runtime never frees a stack slot.
 //
 // The thunk body reuses codegen_generate_expression on the ORIGINAL call
 // AST node (transient-splice-and-restore, exactly like
-// codegen_emit_deferred_calls does for the static path — see that
-// function's doc comment for why the splice must be transactional) rather
+// the old inline-emission path did — the splice must be transactional, because
+// the call node is shared template AST) rather
 // than hand-rolling a raw LLVMBuildCall2: that is what makes this path
-// correct for every call shape the static path already supports — builtins
+// correct for every call shape — builtins
 // like fmt.Println, user functions, methods — for free, instead of
 // reimplementing call_codegen.c's builtin/method/vararg resolution here.
 //
@@ -3977,7 +3830,7 @@ static void emit_deferred_calls_only(CodeGenerator* codegen, TypeChecker* checke
 // resolve to module-global symbols from any function (package selectors,
 // named top-level functions, method selectors — the receiver, not the
 // method, is the value there) keep the plain re-emit, which also keeps the
-// static path's exact capability envelope for them.
+// the exact capability envelope the inline emission had for them.
 static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker* checker,
                                              ASTNode* stmt, FunctionInfo* fi,
                                              CallExprNode* call) {
@@ -3985,12 +3838,11 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
 
     if (!fi->defer_frame) {
-        codegen_error(codegen, stmt->pos, "internal: stack-mode function has no defer frame");
+        codegen_error(codegen, stmt->pos, "internal: function has no defer frame");
         return 0;
     }
 
-    // Same receiver-detection as the static path (codegen_generate_defer_stmt
-    // below): `defer x.m(args)` snapshots the selector base at defer-time
+    // Receiver detection: `defer x.m(args)` snapshots the selector base at defer-time
     // UNLESS it's a package selector (fmt.Println) whose base has no
     // runtime value.
     //
@@ -4117,12 +3969,14 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     }
 
     // Build the env struct type (one field per snapshot, receiver first —
-    // same order the values were just evaluated in) and heap-allocate one
-    // instance sized to hold them all (goo_alloc via codegen_emit_alloc —
+    // same order the values were just evaluated in) and place one instance
+    // sized to hold them all: an alloca of this function for a defer that runs
+    // at most once per call, else a heap cell (goo_alloc via codegen_emit_alloc —
     // the same allocator method values' bound-receiver cell uses,
     // composite_codegen.c). A zero-arg, zero-receiver defer (e.g. `defer
     // cleanup()`) needs no env at all — NULL, and the thunk below ignores
     // its env param.
+    int env_heap = 0;
     LLVMTypeRef  env_ty = NULL;
     LLVMTypeRef* field_types = NULL;
     LLVMValueRef env_ptr;
@@ -4143,8 +3997,25 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
         }
         env_ty = LLVMStructTypeInContext(ctx, field_types, (unsigned)total, 0);
 
-        LLVMValueRef size = LLVMSizeOf(env_ty);
-        env_ptr = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
+        if (fi->defer_inline_env) {
+            // Guardrail: an inline slot holds ONE execution. A loop frame here
+            // means the pre-pass missed a container, and a second iteration
+            // would overwrite the env of the first.
+            for (int li = 0; li < codegen->cfctx.loop_depth; li++) {
+                if (codegen->cfctx.loop_is_loop[li]) {
+                    free(field_types); free(vals); free(types);
+                    codegen_error(codegen, stmt->pos,
+                                  "internal: defer in a loop took the inline env "
+                                  "(defer pre-pass coverage bug, see defer_prepass_walk)");
+                    return 0;
+                }
+            }
+            env_ptr = codegen_create_entry_alloca(codegen, env_ty, "defer_env");
+        } else {
+            LLVMValueRef size = LLVMSizeOf(env_ty);
+            env_ptr = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, NULL);
+            env_heap = 1;
+        }
         if (!env_ptr) {
             free(field_types); free(vals); free(types);
             codegen_error(codegen, stmt->pos, "internal: failed to allocate defer env");
@@ -4162,7 +4033,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     // Synthesize the per-statement thunk `void @<fn>.defer<N>_thunk(ptr
     // env)` as its own LLVM function. `fi->deferred_count` is reused purely
     // as a per-function defer-statement counter here (stack mode never
-    // touches fi->deferred_calls[]/g_defer_info — those are the static
+    // touches any other per-defer array — the
     // path's own bookkeeping) so every thunk name is unique within this
     // function, and fi->name is already unique per instantiation (mangled
     // per monomorphized instance), so the full thunk symbol is unique
@@ -4305,12 +4176,37 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     // site is what runs once per dynamic execution (once per loop
     // iteration), giving Go's per-iteration defer semantics — the thunk
     // itself is emitted only once, at compile time.
-    LLVMTypeRef push_params[] = { ptr_ty, ptr_ty, ptr_ty };
-    LLVMTypeRef push_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), push_params, 3, 0);
-    LLVMValueRef push_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_push");
-    if (!push_fn) push_fn = LLVMAddFunction(codegen->module, "goo_defer_push", push_ty);
-    LLVMValueRef push_args[] = { fi->defer_frame, thunk_fn, env_ptr };
-    LLVMBuildCall2(codegen->builder, push_ty, push_fn, push_args, 3, "");
+    LLVMTypeRef i32_ty = LLVMInt32TypeInContext(ctx);
+    LLVMValueRef env_heap_val = LLVMConstInt(i32_ty, (unsigned long long)env_heap, 0);
+    // fi->deferred_count < 4 is a second bound on the same fact: the pre-pass
+    // counts the defer statements of the body, and this counts the emissions.
+    // A statement emitted more than the pre-pass counted falls to the runtime
+    // push, which grows the array, so the direct store never writes past it.
+    if (fi->defer_inline_push && fi->deferred_count < 4) {
+        // At most 4 defer statements, each run at most once: the entry goes
+        // straight into the frame's own array. The runtime push would be a
+        // call that costs more than the rest of a small deferred call.
+        LLVMBuilderRef bld = codegen->builder;
+        LLVMTypeRef frame_ty = codegen_get_defer_frame_type(codegen);
+        LLVMTypeRef i64_ty = LLVMInt64TypeInContext(ctx);
+        LLVMValueRef len_p = LLVMBuildStructGEP2(bld, frame_ty, fi->defer_frame, 3, "defer_len_p");
+        LLVMValueRef len = LLVMBuildLoad2(bld, i64_ty, len_p, "defer_len");
+        LLVMValueRef inl = LLVMBuildStructGEP2(bld, frame_ty, fi->defer_frame, 5, "defer_inline_p");
+        LLVMValueRef gep_idx[] = { LLVMConstInt(i64_ty, 0, 0), len };
+        LLVMValueRef slot = LLVMBuildInBoundsGEP2(bld, LLVMStructGetTypeAtIndex(frame_ty, 5), inl, gep_idx, 2, "defer_slot");
+        LLVMTypeRef entry_ty = LLVMGetElementType(LLVMStructGetTypeAtIndex(frame_ty, 5));
+        LLVMBuildStore(bld, thunk_fn, LLVMBuildStructGEP2(bld, entry_ty, slot, 0, "defer_fn_p"));
+        LLVMBuildStore(bld, env_ptr, LLVMBuildStructGEP2(bld, entry_ty, slot, 1, "defer_env_p"));
+        LLVMBuildStore(bld, env_heap_val, LLVMBuildStructGEP2(bld, entry_ty, slot, 2, "defer_heap_p"));
+        LLVMBuildStore(bld, LLVMBuildAdd(bld, len, LLVMConstInt(i64_ty, 1, 0), "defer_len_next"), len_p);
+    } else {
+        LLVMTypeRef push_params[] = { ptr_ty, ptr_ty, ptr_ty, i32_ty };
+        LLVMTypeRef push_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), push_params, 4, 0);
+        LLVMValueRef push_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_push");
+        if (!push_fn) push_fn = LLVMAddFunction(codegen->module, "goo_defer_push", push_ty);
+        LLVMValueRef push_args[] = { fi->defer_frame, thunk_fn, env_ptr, env_heap_val };
+        LLVMBuildCall2(codegen->builder, push_ty, push_fn, push_args, 4, "");
+    }
 
     fi->deferred_count++;  // per-function thunk/synthetic-name uniquifier only
     return 1;
@@ -4339,225 +4235,17 @@ int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     }
     CallExprNode* call = (CallExprNode*)defer_stmt->call;
 
-    // P3.4: a defer inside a loop accumulates one deferred call PER
-    // ITERATION in Go, which a single static per-lexical-defer slot cannot
-    // model. The pre-pass (function_codegen.c's defer_prepass_needs_stack,
-    // run before body codegen) already decided, for the WHOLE function,
-    // whether any of its defers are loop-nested — if so, EVERY defer here
-    // routes through the runtime stack instead (per-function fork, not
-    // per-statement: see FunctionInfo.defer_stack_mode's doc comment for
-    // why mixing the two mechanisms within one function is unsound). This
-    // used to be an outright rejection; loop-nested defers are now fully
-    // supported.
-    if (fi->defer_stack_mode) {
+    // Every defer goes through the runtime frame (#528): a defer in a loop
+    // registers one call per iteration, and a panic must find every deferred
+    // call of every active function. The pre-pass (function_codegen.c,
+    // codegen_setup_defer_frame) ran before the body and made the frame.
+    if (fi->has_defer) {
         return codegen_generate_defer_stmt_stack(codegen, checker, stmt, fi, call);
     }
 
-    // Fail-closed backstop (defense in depth, review 2026-07-10): the
-    // pre-pass decided this function needs no runtime stack, yet codegen is
-    // NOW inside a real loop (cfctx tracks actual loop frames independently
-    // of the pre-pass — loop_is_loop[i] is 1 only for cfctx_push_loop
-    // frames, 0 for switch/select/type-switch break-scopes, so this never
-    // fires for a defer under a plain switch). That means the pre-pass
-    // walker missed the container this loop is nested under. Emitting the
-    // static single-slot form here would run the defer ONCE with the last
-    // iteration's snapshot — the exact silent-miscompile class the walker's
-    // ARENA_BLOCK/LABEL_STMT gaps produced before they were fixed. Refuse
-    // loudly instead: a compile error is strictly better than wrong output,
-    // and matches pre-P3.4 behavior (which rejected all loop defers).
-    for (int i = 0; i < codegen->cfctx.loop_depth; i++) {
-        if (codegen->cfctx.loop_is_loop[i]) {
-            codegen_error(codegen, stmt->pos,
-                          "internal: loop-nested defer reached the static defer path "
-                          "(defer pre-pass coverage bug — see defer_prepass_walk's "
-                          "maintenance contract, function_codegen.c)");
-            return 0;
-        }
-    }
-
-    // First defer of this function: reset the parallel codegen-info cache.
-    if (fi->deferred_count == 0) defer_info_reset(fi);
-
-    LLVMTypeRef i1 = LLVMInt1TypeInContext(codegen->context);
-
-    // Runtime active flag: 0 at entry, set to 1 here (at the defer site, so it
-    // only becomes 1 if control actually reaches this defer at runtime).
-    LLVMValueRef flag = codegen_create_entry_alloca(codegen, i1, "defer_active");
-    if (!flag) {
-        codegen_error(codegen, stmt->pos, "failed to allocate defer flag");
-        return 0;
-    }
-    defer_entry_store_zero(codegen, flag, i1);
-
-    // Snapshot each argument NOW (defer-time evaluation), store it into an
-    // entry-block alloca, and build (but do not yet link in) a synthetic
-    // identifier node that resolves to that snapshot when the call is
-    // emitted at function exit. The original argument node is left
-    // untouched here — `call` is shared template AST, so a permanent
-    // rewrite would corrupt it for the next instantiation; the synthetic
-    // node is only spliced in transactionally, per emission, by
-    // codegen_emit_deferred_calls.
-    size_t argc = 0;
-    for (ASTNode* a = call->args; a; a = a->next) argc++;
-
-    // Method-call receiver: `defer x.m(args)` evaluates the receiver `x` at
-    // defer-time (Go semantics), but it lives in the selector base (call->func),
-    // not call->args. Snapshot it too so it doesn't dangle at function exit
-    // ("Undefined identifier 'x'"). Skip PACKAGE selectors like `fmt.Println`
-    // (base resolves to TYPE_PACKAGE, not a value) — those need no snapshot.
-    ASTNode* recv_base = NULL;
-    if (call->function && call->function->type == AST_SELECTOR_EXPR) {
-        ASTNode* base = ((SelectorExprNode*)call->function)->expr;
-        if (base && base->node_type && base->node_type->kind != TYPE_PACKAGE)
-            recv_base = base;
-    }
-    size_t total = argc + (recv_base ? 1 : 0);
-
-    DeferCodegenInfo cinfo;
-    memset(&cinfo, 0, sizeof(cinfo));
-    cinfo.active_flag = flag;
-    cinfo.arg_count = total;
-    if (total > 0) {
-        cinfo.arg_slots = calloc(total, sizeof(LLVMValueRef));
-        cinfo.arg_types = calloc(total, sizeof(Type*));
-        cinfo.arg_names = calloc(total, sizeof(char*));
-        if (!cinfo.arg_slots || !cinfo.arg_types || !cinfo.arg_names) {
-            free(cinfo.arg_slots); free(cinfo.arg_types); free(cinfo.arg_names);
-            codegen_error(codegen, stmt->pos, "out of memory snapshotting defer args");
-            return 0;
-        }
-    }
-
-    size_t idx = 0;
-
-    // Snapshot the method receiver (if any) first. A synthetic identifier
-    // that will resolve to the snapshot at exit is built now but NOT linked
-    // into call->function here — call is the shared template AST node (this
-    // DeferStmtNode is revisited once per instantiation), so splicing it in
-    // permanently would corrupt the template for the next instance (the
-    // destructive-splice bug). codegen_emit_deferred_calls links it in only
-    // for the duration of each emission and restores the original receiver
-    // immediately after.
-    if (recv_base) {
-        ValueInfo* rv = codegen_generate_expression(codegen, checker, recv_base);
-        if (!rv) {
-            codegen_error(codegen, recv_base->pos, "failed to evaluate defer receiver");
-            return 0;
-        }
-        LLVMValueRef rval = rv->llvm_value;
-        Type* rt = rv->goo_type;
-        if (rv->is_lvalue && rt) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, rt);
-            if (lt) rval = LLVMBuildLoad2(codegen->builder, lt, rval, "defer_recv");
-        }
-        LLVMTypeRef slot_ty = rt ? codegen_type_to_llvm(codegen, rt) : LLVMTypeOf(rval);
-        LLVMValueRef slot = codegen_create_entry_alloca(codegen, slot_ty, "defer_recv_slot");
-        LLVMBuildStore(codegen->builder, rval, slot);
-        value_info_free(rv);
-
-        char nm[64];
-        snprintf(nm, sizeof(nm), "__goo_defer%zu_recv", fi->deferred_count);
-        cinfo.arg_slots[idx] = slot;
-        cinfo.arg_types[idx] = rt;
-        cinfo.arg_names[idx] = xstrdup(nm);
-        type_checker_declare_synthetic(checker, nm, rt);
-
-        IdentifierNode* rid = ast_identifier_new(nm, recv_base->pos);
-        ((ASTNode*)rid)->node_type = rt;
-        cinfo.recv_synth = (ASTNode*)rid;
-        idx++;
-    }
-
-    // Build (but do not splice) a synthetic identifier chain standing in for
-    // call->args, in original argument order. Same reasoning as the receiver
-    // above: `a` (the original argument nodes) is left completely untouched —
-    // still owned by the template AST, still linked exactly as the parser
-    // built it — and cinfo.args_synth_head is a SEPARATE, independent chain
-    // that codegen_emit_deferred_calls splices into call->args only for the
-    // duration of each emission.
-    ASTNode* prev_synth = NULL;
-    ASTNode* a = call->args;
-    while (a) {
-        ASTNode* nextarg = a->next;
-
-        ValueInfo* av = codegen_generate_expression(codegen, checker, a);
-        if (!av) {
-            codegen_error(codegen, a->pos, "failed to evaluate defer argument");
-            return 0;
-        }
-        LLVMValueRef val = av->llvm_value;
-        Type* gt = av->goo_type;
-        if (av->is_lvalue && gt) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, gt);
-            if (lt) {
-                val = LLVMBuildLoad2(codegen->builder, lt, val, "defer_arg");
-            }
-        }
-        LLVMTypeRef slot_ty = gt ? codegen_type_to_llvm(codegen, gt) : LLVMTypeOf(val);
-        LLVMValueRef slot = codegen_create_entry_alloca(codegen, slot_ty, "defer_arg_slot");
-        LLVMBuildStore(codegen->builder, val, slot);
-        value_info_free(av);
-
-        char nm[64];
-        snprintf(nm, sizeof(nm), "__goo_defer%zu_arg%zu", fi->deferred_count, idx);
-        cinfo.arg_slots[idx] = slot;
-        cinfo.arg_types[idx] = gt;
-        cinfo.arg_names[idx] = xstrdup(nm);
-
-        // Register the synthetic name in the type-checker scope with its real
-        // snapshotted type. codegen_emit_deferred_calls re-type-checks the
-        // rewritten call at function exit (call_codegen invokes
-        // type_check_call_expr to recover the return type); without this binding
-        // a USER-DEFINED deferred call would emit a spurious "Undefined variable
-        // '__goo_deferN_argM'" for each arg. fmt.Println takes a different
-        // codegen path that skips the re-check, which is why the builtin-only
-        // probe never surfaced this.
-        type_checker_declare_synthetic(checker, nm, gt);
-
-        // Chain a synthetic identifier onto cinfo.args_synth_head, standing
-        // in for this argument. NOT linked into call->args here — see the
-        // comment above the `while (a)` loop and codegen_emit_deferred_calls.
-        IdentifierNode* id = ast_identifier_new(nm, a->pos);
-        ASTNode* idn = (ASTNode*)id;
-        if (prev_synth) prev_synth->next = idn; else cinfo.args_synth_head = idn;
-        prev_synth = idn;
-
-        a = nextarg;
-        idx++;
-    }
-
-    // Mark this defer active at runtime (current block; runs only if reached).
-    LLVMBuildStore(codegen->builder, LLVMConstInt(i1, 1, 0), flag);
-
-    // Register the call node (still holding its ORIGINAL args/receiver —
-    // untouched by this function) on the FunctionInfo and its codegen info in
-    // the parallel cache. Both arrays grow in lock-step from index 0.
-    if (fi->deferred_count >= fi->deferred_capacity) {
-        size_t newcap = fi->deferred_capacity ? fi->deferred_capacity * 2 : 4;
-        ASTNode** grown = realloc(fi->deferred_calls, newcap * sizeof(ASTNode*));
-        if (!grown) {
-            codegen_error(codegen, stmt->pos, "out of memory registering defer");
-            return 0;
-        }
-        fi->deferred_calls = grown;
-        fi->deferred_capacity = newcap;
-    }
-    if (g_defer_info_count >= g_defer_info_capacity) {
-        size_t newcap = g_defer_info_capacity ? g_defer_info_capacity * 2 : 4;
-        DeferCodegenInfo* grown = realloc(g_defer_info, newcap * sizeof(DeferCodegenInfo));
-        if (!grown) {
-            codegen_error(codegen, stmt->pos, "out of memory registering defer info");
-            return 0;
-        }
-        g_defer_info = grown;
-        g_defer_info_capacity = newcap;
-    }
-    fi->deferred_calls[fi->deferred_count] = defer_stmt->call;
-    g_defer_info[fi->deferred_count] = cinfo;
-    g_defer_info_count = fi->deferred_count + 1;
-    fi->deferred_count++;
-
-    return 1;
+    codegen_error(codegen, stmt->pos, "internal: defer statement in a function with no defer frame "
+                  "(the defer pre-pass missed it, see defer_prepass_walk)");
+    return 0;
 #endif
 }
 

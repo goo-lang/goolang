@@ -452,6 +452,7 @@ test_suite(
         "//tests/unit/ast:json_writer_test",
         "//tests/unit/codegen:arena_routing_test",
         "//tests/unit/error:diagnostic_test",
+        "//tests/unit/runtime:defer_test",
         "//tests/unit/runtime:obj_header_test",
         "//tests/unit/types:block_escape_test",
         "//tests/unit/types:local_escape_test",

@@ -41,6 +41,7 @@ typedef struct goo_worker_tls {
     goo_goroutine_t* current;
     goo_goroutine_t* reap;
     goo_goroutine_t* requeue;
+    goo_defer_state_t defer;     /* defer chain of code that runs on no goroutine (main) */
 } goo_worker_tls_t;
 goo_worker_tls_t* goo_os_tls(void);
 

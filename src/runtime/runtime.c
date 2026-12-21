@@ -443,13 +443,26 @@ static void goo_panic_init_abort_flag(void) {
 
 static size_t goo_bounded_len(const char* p, int64_t len);
 
-void goo_panic(const char* message) {
-    fprintf(stderr, "panic: %s\n", message ? message : "unknown error");
-    fflush(stderr);
+// The ONE way a Go panic ends the process: every panic path (goo_panic,
+// goo_panic_n, and the helpers that call them) ends here after it printed the
+// message. Go runs the deferred calls of the panicking goroutine first, so the
+// chain runs before exit(2). A panic inside a deferred call reaches this
+// function again with the unwind already running, and exits at once.
+// os.Exit, the deadlock abort, a stack overflow and a failed GOO_ASSERT do not
+// come here, so they run no deferred call.
+static void goo_panic_finish(void) __attribute__((noreturn));
+static void goo_panic_finish(void) {
     if (g_panic_abort) {
         abort();
     }
+    goo_defer_unwind_all();
     exit(2);
+}
+
+void goo_panic(const char* message) {
+    fprintf(stderr, "panic: %s\n", message ? message : "unknown error");
+    fflush(stderr);
+    goo_panic_finish();
 }
 
 // panic(s) with a Goo string: (pointer, length), because a substring has no
@@ -464,10 +477,7 @@ void goo_panic_n(const char* message, int64_t len) {
     }
     fputc('\n', stderr);
     fflush(stderr);
-    if (g_panic_abort) {
-        abort();
-    }
-    exit(2);
+    goo_panic_finish();
 }
 
 goo_error_t* goo_new_error(const char* message) {

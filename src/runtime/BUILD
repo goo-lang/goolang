@@ -17,14 +17,15 @@ NO_SANITIZE_COPTS = ["-fno-sanitize=all"]
 # hiding it. Nothing in this commit changes a line of C.
 #
 #   cycle    concurrency, deadlock, platform, runtime, sync
-#   acyclic  arena, channels, defer, io, sync_shim, testing, time_shim
+#   acyclic  arena, channels, io, sync_shim, testing, time_shim
+#   defer.c  is in core since #528: goo_panic runs the defer chain, and defer.c
+#            calls goo_free, so the two files are one cycle
 #
 # The edges, so the deps below are checkable rather than trusted:
 #
 #   arena      -> core                goo_panic, goo_zerobase
 #   channels   -> core                the sync, concurrency, runtime and
 #                                     platform families
-#   defer      -> core                goo_free, goo_realloc
 #   sync_shim  -> core                the goo_mutex and goo_waitgroup families
 #   testing    -> core                goo_exit
 #   time_shim  -> channels, core      goo_chan_*, goo_platform_*, goo_go
@@ -37,7 +38,6 @@ RUNTIME_UNITS = [
     ":arena",
     ":channels",
     ":core",
-    ":defer",
     ":qir_sim",
     ":qsim",
     ":sync_shim",
@@ -83,6 +83,7 @@ goo_cc_library(
     srcs = [
         "concurrency.c",
         "deadlock.c",
+        "defer.c",
         "float_format.c",
         "goo_os_posix.c",
         "platform.c",
@@ -120,17 +121,6 @@ goo_cc_library(
         ":core",
         ":platform_h",
         "//include:goo_os_h",
-        "//include:runtime_h",
-    ],
-)
-
-goo_cc_library(
-    name = "defer",
-    srcs = ["defer.c"],
-    copts = NO_SANITIZE_COPTS,
-    visibility = ["//tests/unit/runtime:__pkg__"],
-    deps = [
-        ":core",
         "//include:runtime_h",
     ],
 )

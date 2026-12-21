@@ -478,18 +478,22 @@ static bool escape_is_promoted(const CodeGenerator* codegen, const char* name) {
     return escape_local_may_escape(codegen, fd, name);
 }
 
-// ---- P3.4: defer-loop-nesting pre-pass (file-static; mirrors the M8b
-// escape pre-pass immediately above — function codegen is non-reentrant) ---
+// ---- defer pre-pass (file-static; mirrors the M8b escape pre-pass
+// immediately above — function codegen is non-reentrant) ---
 //
-// Decides the per-function static/stack fork (design doc: "B1 (P3.4) —
-// runtime defer stack, per-function fork"): a function containing at least
-// one `defer` lexically nested under a for/range loop routes ALL of its
-// defers through the runtime stack; everything else keeps the untouched
-// static path. Only real iteration counts as "loop-nested" — switch/select/
+// Since #528 EVERY function with a `defer` uses a goo_defer_frame_t, so a
+// panic can find its deferred calls. The pre-pass answers two questions:
+//   1. does the body hold a `defer` at all (then it needs a frame), and
+//   2. can one `defer` statement run more than once in a single call (then
+//      its env must be heap allocated, because one stack slot cannot hold the
+//      values of two executions). That is true for a `defer` lexically nested
+//      under a for/range loop, and for any `defer` in a function that holds a
+//      `goto`, because a backward jump repeats a statement with no loop.
+// Only real iteration counts as "loop-nested" — switch/select/
 // if/match/try/catch/unsafe/arena/label do not repeat their body, so a
 // defer under one of THOSE alone is exactly as expressible as a defer under
 // a plain `if` (one conditional execution, no per-iteration multiplication)
-// and stays on the static path. `for_depth` therefore only increments
+// and keeps the inline env. `for_depth` therefore only increments
 // across AST_FOR_STMT (ForStmtNode covers both C-style and range `for` —
 // range_expr non-NULL selects the range-desugared form — so one case
 // handles both).
@@ -502,22 +506,28 @@ static bool escape_is_promoted(const CodeGenerator* codegen, const char* name) {
 // under it silently take the static single-slot path — historically a
 // silent run-once-with-last-snapshot miscompile (review finding 2026-07-10:
 // AST_ARENA_BLOCK, AST_LABEL_STMT, and CatchExprNode.catch_body were all
-// missing). Two defenses now exist: (1) any NEW node type that carries a
+// missing). Two defenses exist: (1) any NEW node type that carries a
 // statement list, a wrapped statement, or expression children MUST be added
-// to this switch, and (2) the static path in codegen_generate_defer_stmt
-// fail-closes — a loop-nested defer that reaches it anyway (cfctx
-// real-loop check there) is a hard "internal" error, never a silent
-// miscompile — so a future gap here surfaces at compile time.
+// to this switch, and (2) codegen_generate_defer_stmt_stack re-checks the
+// real loop frames of cfctx and refuses an inline env inside a loop — an
+// "internal" error, never a silent miscompile — so a future gap here
+// surfaces at compile time.
 // AST_FUNC_LIT is the one deliberate non-recursion: a literal is codegen'd
 // as its own function with its OWN pre-pass call (codegen_generate_func_lit),
 // so its defers are that function's concern, not the enclosing one's.
-static int g_defer_needs_stack;
+static int g_defer_seen;       // the body holds at least one `defer`
+static int g_defer_count;      // how many `defer` statements the body holds
+static int g_defer_in_loop;    // a `defer` sits under a for/range loop
+static int g_defer_has_goto;   // the body holds a `goto`
 
 static void defer_prepass_walk(ASTNode* n, int for_depth) {
     for (; n; n = n->next) {
         switch (n->type) {
+            case AST_GOTO_STMT: g_defer_has_goto = 1; break;
             case AST_DEFER_STMT:
-                if (for_depth > 0) g_defer_needs_stack = 1;
+                g_defer_seen = 1;
+                g_defer_count++;
+                if (for_depth > 0) g_defer_in_loop = 1;
                 // The deferred call's arguments can themselves contain a
                 // statement-bearing expression (a catch body) — keep walking.
                 defer_prepass_walk(((DeferStmtNode*)n)->call, for_depth);
@@ -672,41 +682,79 @@ static void defer_prepass_walk(ASTNode* n, int for_depth) {
     }
 }
 
-static int defer_prepass_needs_stack(ASTNode* body) {
-    g_defer_needs_stack = 0;
-    defer_prepass_walk(body, 0);
-    return g_defer_needs_stack;
-}
+// Must equal GOO_DEFER_INLINE_ENTRIES (include/runtime.h), which codegen does
+// not include. src/runtime/defer.c holds a _Static_assert on the frame size, so
+// a drift between the two fails the build of the runtime.
+#define DEFER_FRAME_INLINE_ENTRIES 4
 
-// Build the LLVM type for goo_defer_frame_t (include/runtime.h): {entries:
-// ptr, len: size_t, cap: size_t}. Literal (unnamed) struct types are
-// structurally interned per-LLVMContext, so every call site building this
-// exact field list gets back the SAME LLVMTypeRef — no cache needed, unlike
-// the named-struct hazard documented elsewhere in this codebase.
-static LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen) {
+// Build the LLVM type for goo_defer_frame_t (include/runtime.h). Only its
+// size and alignment matter to codegen: the runtime owns every field. A
+// literal (unnamed) struct type is interned per LLVMContext, so every call
+// gets the SAME LLVMTypeRef.
+//   { prev, state, entries : ptr; len, cap : i64;
+//     inline_entries : [DEFER_FRAME_INLINE_ENTRIES x { fn, env : ptr; env_heap : i32 }] }
+LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen) {
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
     LLVMTypeRef size_ty = LLVMInt64TypeInContext(ctx);
-    LLVMTypeRef fields[] = { ptr_ty, size_ty, size_ty };
-    return LLVMStructTypeInContext(ctx, fields, 3, 0);
+    LLVMTypeRef entry_fields[] = { ptr_ty, ptr_ty, LLVMInt32TypeInContext(ctx) };
+    LLVMTypeRef entry_ty = LLVMStructTypeInContext(ctx, entry_fields, 3, 0);
+    LLVMTypeRef fields[] = { ptr_ty, ptr_ty, ptr_ty, size_ty, size_ty,
+                             LLVMArrayType(entry_ty, DEFER_FRAME_INLINE_ENTRIES) };
+    return LLVMStructTypeInContext(ctx, fields, 6, 0);
 }
 
-// Allocate and zero-initialize func_info->defer_frame in the CURRENT insert
-// block (must be the entry block — every caller invokes this immediately
-// after codegen_set_insert_point(entry), before any other body code, so the
-// zero-store is guaranteed to precede every later use, including an early-
-// return exit site generated later in the same linear entry-block prologue).
-// No-op unless the pre-pass decided this function needs stack mode.
-void codegen_setup_defer_stack_mode(CodeGenerator* codegen, FunctionInfo* func_info,
+// Give this function a defer frame when its body holds a `defer`, and link the
+// frame into the goroutine's chain. Must run in the entry block, before any
+// body code, so that every exit site generated later finds the frame.
+// The link stores below reset every header field, so codegen stores no zero
+// over the frame: that would be a 136-byte memset on the path of every call.
+// A function with no `defer` is left unchanged.
+void codegen_setup_defer_frame(CodeGenerator* codegen, FunctionInfo* func_info,
                                     ASTNode* body) {
     // Once for each function: a second call would make a second frame and
     // orphan the records pushed on the first.
     GOO_ASSERT(func_info->defer_frame == NULL);
-    func_info->defer_stack_mode = defer_prepass_needs_stack(body);
-    if (!func_info->defer_stack_mode) return;
+    g_defer_seen = 0;
+    g_defer_count = 0;
+    g_defer_in_loop = 0;
+    g_defer_has_goto = 0;
+    defer_prepass_walk(body, 0);
+    func_info->has_defer = g_defer_seen;
+    func_info->defer_inline_env = g_defer_seen && !g_defer_in_loop && !g_defer_has_goto;
+    // Each defer statement runs at most once, so at most DEFER_FRAME_INLINE_ENTRIES
+    // of them fill the frame's own array and a push never needs to grow it.
+    func_info->defer_inline_push = func_info->defer_inline_env &&
+                                   g_defer_count <= DEFER_FRAME_INLINE_ENTRIES;
+    if (!func_info->has_defer) return;
+
+    LLVMContextRef ctx = codegen->context;
+    LLVMBuilderRef b = codegen->builder;
     LLVMTypeRef frame_ty = codegen_get_defer_frame_type(codegen);
-    func_info->defer_frame = LLVMBuildAlloca(codegen->builder, frame_ty, "defer_frame");
-    LLVMBuildStore(codegen->builder, LLVMConstNull(frame_ty), func_info->defer_frame);
+    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    LLVMTypeRef i64_ty = LLVMInt64TypeInContext(ctx);
+    LLVMValueRef frame = LLVMBuildAlloca(b, frame_ty, "defer_frame");
+    func_info->defer_frame = frame;
+
+    // Link the frame into the chain in IR, the same fields goo_defer_enter sets
+    // (src/runtime/defer.c). One runtime call instead of one call plus a
+    // frame reset: the runtime is built without -O, so each call is expensive.
+    // goo_defer_state_t keeps `head` at offset 0, so a plain ptr load/store
+    // reaches it.
+    LLVMTypeRef state_fn_ty = LLVMFunctionType(ptr_ty, NULL, 0, 0);
+    LLVMValueRef state_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_current_state");
+    if (!state_fn) state_fn = LLVMAddFunction(codegen->module, "goo_defer_current_state", state_fn_ty);
+    LLVMValueRef st = LLVMBuildCall2(b, state_fn_ty, state_fn, NULL, 0, "defer_state");
+
+    LLVMValueRef old_head = LLVMBuildLoad2(b, ptr_ty, st, "defer_old_head");
+    LLVMBuildStore(b, old_head, LLVMBuildStructGEP2(b, frame_ty, frame, 0, "defer_prev"));
+    LLVMBuildStore(b, st, LLVMBuildStructGEP2(b, frame_ty, frame, 1, "defer_state_p"));
+    LLVMBuildStore(b, LLVMBuildStructGEP2(b, frame_ty, frame, 5, "defer_inline"),
+                   LLVMBuildStructGEP2(b, frame_ty, frame, 2, "defer_entries"));
+    LLVMBuildStore(b, LLVMConstInt(i64_ty, 0, 0), LLVMBuildStructGEP2(b, frame_ty, frame, 3, "defer_len"));
+    LLVMBuildStore(b, LLVMConstInt(i64_ty, DEFER_FRAME_INLINE_ENTRIES, 0),
+                   LLVMBuildStructGEP2(b, frame_ty, frame, 4, "defer_cap"));
+    LLVMBuildStore(b, frame, st);
 }
 
 // Allocate storage for a named local: heap (goo_alloc, leaked) if the local
@@ -1102,10 +1150,10 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
     // defer fork, scoped to its own body — a defer inside a loop in the
     // ENCLOSING function is that function's concern, not this nested
     // literal's, and vice versa. Must run before any body statement is
-    // generated (a defer statement checks func_info->defer_stack_mode) and
+    // generated (a defer statement checks func_info->has_defer) and
     // while the entry block is still the insert point (the frame's zero-
     // store must precede every possible exit site).
-    codegen_setup_defer_stack_mode(codegen, func_info, lit->body);
+    codegen_setup_defer_frame(codegen, func_info, lit->body);
 
     // M8b/C1: compute which of the LITERAL's OWN locals must live on the
     // heap — scoped fresh per the doc comment above (restored below, not left
@@ -1219,7 +1267,7 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
     // registered defers (LIFO) then returns void/zero. No is_entry_main
     // case — a literal is never `main`.
     if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
-        codegen_emit_deferred_calls(codegen, checker);
+        codegen_emit_deferred_calls(codegen);
         if (LLVMGetTypeKind(llvm_return_type) == LLVMVoidTypeKind) {
             LLVMBuildRetVoid(codegen->builder);
         } else {
@@ -1708,11 +1756,11 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
 
     // P3.4: decide (and, if needed, set up) this function's static/stack
     // defer fork before any body statement is generated (a defer statement
-    // checks func_info->defer_stack_mode) and while the entry block is
+    // checks func_info->has_defer) and while the entry block is
     // still the insert point (the frame's zero-store must precede every
     // possible exit site, including the global-init call and os.Args
     // prologue above — harmless either way since those never call defer).
-    codegen_setup_defer_stack_mode(codegen, func_info, func_decl->body);
+    codegen_setup_defer_frame(codegen, func_info, func_decl->body);
 
     // M8b/C1: compute which locals' addresses may outlive this frame.
     escape_prepass_compute(codegen, checker, func_decl->body, func_decl);
@@ -1958,7 +2006,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         // (goo_sched_block_begin) is independent of it and still active.
         //
         // Run any registered defers (LIFO) on the fall-off-the-end exit path.
-        codegen_emit_deferred_calls(codegen, checker);
+        codegen_emit_deferred_calls(codegen);
         if (LLVMGetTypeKind(llvm_return_type) == LLVMVoidTypeKind) {
             LLVMBuildRetVoid(codegen->builder);
         } else {

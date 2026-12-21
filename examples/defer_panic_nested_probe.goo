@@ -1,0 +1,26 @@
+// Issue #528: a panic runs the deferred calls of every active function,
+// innermost function first.
+package main
+
+import "fmt"
+
+func c() {
+	defer fmt.Println("c deferred")
+	panic("boom")
+}
+
+func b() {
+	defer fmt.Println("b deferred")
+	c()
+	fmt.Println("b after c")
+}
+
+func a() {
+	defer fmt.Println("a deferred")
+	b()
+	fmt.Println("a after b")
+}
+
+func main() {
+	a()
+}
