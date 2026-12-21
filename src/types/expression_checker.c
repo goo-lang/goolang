@@ -402,7 +402,17 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
             // MapLitNode — `map[K]V{ … }`. Type is just TYPE_MAP(K,V).
             MapLitNode* lit = (MapLitNode*)expr;
             Type* mt = type_from_ast(checker, lit->map_type);
-            if (!mt || mt->kind != TYPE_MAP) return NULL;
+            if (!mt) return NULL;
+            if (mt->kind != TYPE_MAP) {
+                // Only a literal of a NAMED type gets here: the parser made a
+                // map literal of `T{"k": v}` because a key is not a field
+                // name (composite_lit_new), and T is not a map type.
+                type_error(checker, expr->pos,
+                           "a composite literal of type '%s' cannot have a key that "
+                           "is not a field name: the type is not a map",
+                           type_to_string(mt));
+                return NULL;
+            }
             // Check every key against the declared key type K and every value
             // against the declared value type V, so a wrong-typed entry (e.g.
             // map[string]int{"a": "notint"}) is rejected here with a clean

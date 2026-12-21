@@ -1,0 +1,59 @@
+package main
+
+import "fmt"
+import "os"
+import "strings"
+
+// Issue #529: a substring s[a:b] shares the buffer of s, so no NUL byte
+// follows its last byte. The string shims took only a char* and read to
+// the end of the ORIGINAL string. Every line here is valid Go, and the
+// expected output is what `go run` prints for the same source.
+//
+// Not covered: os.Remove does not exist in Goo, so the file case leaves its
+// file in TEST_TMPDIR (or /tmp).
+func main() {
+	line := "set a b"
+	p := line[:3]
+	fmt.Println(strings.ToUpper(p))
+	fmt.Println(strings.ToLower("AB CD"[:2]))
+	fmt.Println(strings.TrimSpace(" x  y "[:3]) + "|")
+
+	fmt.Println(strings.Contains("abc def"[:3], "d"))
+	fmt.Println(strings.Contains("abc def", "dxf"[:1]))
+
+	fmt.Println(strings.Split("a,b,c"[:3], ","))
+	fmt.Println(strings.Split("a,b;c", ",;"[:1]))
+	fmt.Println(strings.Join([]string{"a", "b"}, "-+"[:1]))
+
+	s := "a db 7"
+	t := s[2:4]
+	fmt.Println(len(t), len(strings.ToUpper(t)), len(strings.Repeat(t, 2)))
+
+	text := strings.TrimSuffix("a\nb\nc\n", "\n")
+	fmt.Println(len(text), len(strings.Split(text, "\n")))
+
+	fmt.Println(len(strings.ToUpper("a\x00b")), strings.Contains("a\x00b", "b"))
+	fmt.Println(len(strings.ToLower("A\x00B")), len(strings.TrimSpace(" a\x00b ")))
+
+	h := "a\x00b,c"
+	fmt.Println(len(strings.Split(h, ",")), strings.Contains(h, "c"), len(strings.ToUpper(h)), strings.TrimSpace(h) == h)
+	fmt.Println(len(strings.Split("x\x00y", "\x00")), len(strings.Split("x\x00\x00y", "\x00\x00")))
+
+	fmt.Println(os.Getenv("PATHXYZ"[:4]) != "")
+
+	dir := os.Getenv("TEST_TMPDIR")
+	if dir == "" {
+		dir = "/tmp"
+	}
+	path := dir + "/goo_strings_substring_probe.txt"
+	longer := path + "-not-this-file"
+	short := longer[:len(path)]
+	// Write through the substring, read back through the whole string.
+	err := os.WriteFile(short, []byte("hello"), 0644)
+	fmt.Println(err == nil)
+	data, rerr := os.ReadFile(path)
+	fmt.Println(rerr == nil, string(data))
+	// Read through the substring.
+	data2, rerr2 := os.ReadFile(short)
+	fmt.Println(rerr2 == nil, string(data2))
+}

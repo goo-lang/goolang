@@ -246,6 +246,7 @@ void goo_defer_run(goo_defer_frame_t* f);
 
 // Error handling
 void goo_panic(const char* message) __attribute__((noreturn));
+void goo_panic_n(const char* message, int64_t len) __attribute__((noreturn));
 goo_error_t* goo_new_error(const char* message);
 goo_error_t* goo_new_error_with_code(const char* message, int code);
 goo_error_t* goo_error_from_string(goo_string_t msg);
@@ -323,10 +324,24 @@ goo_string_t goo_string_from_rune(int32_t r);
 
 // Stdlib package backings (used by codegen to lower fmt.*, os.*,
 // strings.*, math.* calls into runtime symbols)
-int goo_strings_contains(const char* haystack, const char* needle);
-goo_string_t goo_strings_to_upper(const char* s);
-goo_string_t goo_strings_to_lower(const char* s);
-goo_string_t goo_strings_trim_space(const char* s);
+//
+// A string argument is a (pointer, length) pair, never a bare char*: a
+// substring `s[a:b]` shares the buffer of `s`, so no NUL byte ends it, and a
+// string may hold a NUL byte inside (issue #529). The shims read exactly
+// `length` bytes and never call strlen on an argument. A NULL pointer is the
+// empty string.
+int goo_strings_contains(const char* haystack, int64_t haystack_len,
+                         const char* needle, int64_t needle_len);
+goo_string_t goo_strings_to_upper(const char* s, int64_t len);
+goo_string_t goo_strings_to_lower(const char* s, int64_t len);
+goo_string_t goo_strings_trim_space(const char* s, int64_t len);
+
+// A fresh NUL-terminated copy (free it with goo_free) of an OS-facing name
+// given as (pointer, length), for the shims that hand a name to open(2),
+// stat(2), getenv(3) or a transport. NULL when the name is NULL, holds a NUL
+// byte, or the length is negative: Go refuses such a name too, and a C call would
+// act on the bytes before the NUL. The caller reports the failure.
+char* goo_os_name_copy(const char* p, int64_t len);
 
 // strings.Split / Join speak the canonical 3-field goo_slice_t (a
 // []string whose `data` points at a goo_string_t array). The slice
@@ -335,9 +350,15 @@ goo_string_t goo_strings_trim_space(const char* s);
 // not reproduce gcc's sret/byval lowering for it (by-value passing
 // silently corrupts — only <=16-byte structs survive in registers).
 // Split writes its result through `out`; Join reads `parts` in place.
-void goo_strings_split(goo_slice_t* out, const char* s, const char* sep);
-goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep);
-goo_string_t goo_os_getenv(const char* name);
+void goo_strings_split(goo_slice_t* out, const char* s, int64_t s_len,
+                       const char* sep, int64_t sep_len);
+goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep, int64_t sep_len);
+goo_string_t goo_os_getenv(const char* name, int64_t name_len);
+
+// os.ReadByte / os.FileSize: scalar results, -errno on failure (-EINVAL for
+// a name with a NUL byte). The path is (pointer, length), as above.
+int goo_sys_read_byte(const char* path, int64_t path_len, int offset);
+int goo_sys_file_size(const char* path, int64_t path_len);
 
 // os.ReadFile(path) -> ![]byte / os.ReadLine() -> !string (P4.8). Same
 // ok-flag + out-param shape as goo_string_to_int above (mirrored deliberately
@@ -348,12 +369,13 @@ goo_string_t goo_os_getenv(const char* name);
 // stay byte-length honest (embedded NULs survive) the same way Split/Args use
 // an out-param for their own >16-byte aggregate, not because goo_string_t
 // itself needs one.
-int goo_os_read_file(const char* path, goo_string_t* out);
+int goo_os_read_file(const char* path, int64_t path_len, goo_string_t* out);
 // os.WriteFile(name, data, perm) -> error: write data's bytes (its length,
 // never strlen, so a NUL is written) to name, created with perm or truncated.
 // Returns NULL on success, or a fresh error reading "<op> <path>: <reason>"
 // with op open, write or close, as Go's PathError does.
-goo_error_t* goo_os_write_file(const char* path, const goo_slice_t* data, int64_t perm);
+goo_error_t* goo_os_write_file(const char* path, int64_t path_len, const goo_slice_t* data,
+                               int64_t perm);
 int goo_os_read_line(goo_string_t* out);
 
 // os.File — the write side (io arc). One opaque word holding the descriptor;
@@ -882,6 +904,10 @@ struct goo_channel {
     // rv_full. Reuses not_empty (receivers wait) and not_full (senders wait).
     void* rv_slot;
     int rv_full;
+    // The receivers that wait in goo_chan_recv for a value to be parked.
+    // A non-blocking send (a select case) may hand over only when one is
+    // there to take the value: read and written under ::mutex.
+    int rv_recv_waiting;
     
     // Pattern-specific data
     union {

@@ -697,8 +697,11 @@ static LLVMTypeRef codegen_get_defer_frame_type(CodeGenerator* codegen) {
 // zero-store is guaranteed to precede every later use, including an early-
 // return exit site generated later in the same linear entry-block prologue).
 // No-op unless the pre-pass decided this function needs stack mode.
-static void codegen_setup_defer_stack_mode(CodeGenerator* codegen, FunctionInfo* func_info,
-                                           ASTNode* body) {
+void codegen_setup_defer_stack_mode(CodeGenerator* codegen, FunctionInfo* func_info,
+                                    ASTNode* body) {
+    // Once for each function: a second call would make a second frame and
+    // orphan the records pushed on the first.
+    GOO_ASSERT(func_info->defer_frame == NULL);
     func_info->defer_stack_mode = defer_prepass_needs_stack(body);
     if (!func_info->defer_stack_mode) return;
     LLVMTypeRef frame_ty = codegen_get_defer_frame_type(codegen);
