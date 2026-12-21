@@ -502,9 +502,14 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
         // parked a value, copy it out, clear the slot, and wake the sender.
 #ifdef GOO_PLATFORM_UNIX
         while (!ch->rv_full && !ch->closed) {
+            // Counted for goo_chan_try_send: a select send case hands over
+            // only to a receiver that is already here.
+            ch->rv_recv_waiting++;
             goo_sched_block_begin(&ch->recv_waiters);
             goo_cond_wait(ch->not_empty, ch->mutex);
             goo_sched_block_end(&ch->recv_waiters);
+            GOO_ASSERT(ch->rv_recv_waiting > 0);
+            ch->rv_recv_waiting--;
         }
         if (!ch->rv_full && ch->closed) {
             // Same zero-value contract as the buffered path above.
@@ -569,7 +574,38 @@ int goo_chan_try_send(goo_channel_t* ch, void* data) {
         goo_mutex_unlock(ch->mutex);
         return 1;  // Success
     }
-    
+
+#ifdef GOO_PLATFORM_UNIX
+    // Unbuffered: the send is possible only when a receiver already waits
+    // and the slot is free. Then it is the rendezvous of goo_chan_send: park
+    // the value, wake the receiver, and return after it took the value. The
+    // wait is short, because the receiver was there before the value was.
+    // Without this arm a select send case never met a blocked receiver, and
+    // the select polled forever (#541).
+    if ((ch->capacity == 0U) && !ch->rv_full && (ch->rv_recv_waiting > 0)) {
+        if (!ch->rv_slot) {
+            ch->rv_slot = goo_alloc(ch->elem_size);
+        }
+        memcpy(ch->rv_slot, data, ch->elem_size);
+        ch->rv_full = 1;
+        goo_sched_wake_waiters(&ch->recv_waiters);
+        goo_cond_broadcast(ch->not_empty);
+        while (ch->rv_full && !ch->closed) {
+            goo_sched_block_begin(&ch->send_waiters);
+            goo_cond_wait(ch->not_full, ch->mutex);
+            goo_sched_block_end(&ch->send_waiters);
+        }
+        if (ch->rv_full) {
+            // Closed before the receiver took the value: the send did not
+            // complete, as in goo_chan_send.
+            goo_mutex_unlock(ch->mutex);
+            goo_panic("send on closed channel");
+        }
+        goo_mutex_unlock(ch->mutex);
+        return 1;
+    }
+#endif
+
     goo_mutex_unlock(ch->mutex);
     return 0;  // Would block
 }
@@ -600,6 +636,22 @@ int goo_chan_try_recv(goo_channel_t* ch, void* data) {
 
         goo_mutex_unlock(ch->mutex);
         return 1;  // Success
+    }
+
+    // Unbuffered: a blocked sender parked its value in the rendezvous slot.
+    // Take it and release that sender, as goo_chan_recv does. Without this
+    // arm a select receive case never saw the parked value (#541).
+    if ((ch->capacity == 0U) && ch->rv_full) {
+        // A full slot was allocated by the sender that filled it.
+        GOO_ASSERT(ch->rv_slot != NULL);
+        memcpy(data, ch->rv_slot, ch->elem_size);
+        ch->rv_full = 0;
+#ifdef GOO_PLATFORM_UNIX
+        goo_sched_wake_waiters(&ch->send_waiters);
+        goo_cond_broadcast(ch->not_full);
+#endif
+        goo_mutex_unlock(ch->mutex);
+        return 1;
     }
 
     // Go select semantics: a receive on a CLOSED channel is immediately
