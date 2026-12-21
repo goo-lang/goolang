@@ -1,0 +1,15 @@
+second defer for abc
+deferred ran for abc
+second defer for 
+deferred ran for 
+3 -1
+held defer 3
+held defer 3
+held error: empty INPUT
+5 -2
+loop defer 1
+loop defer 0
+-3
+rel error: empty INPUT
+5 -5
+done

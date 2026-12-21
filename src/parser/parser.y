@@ -2638,13 +2638,17 @@ map_lit:
 struct_lit:
     identifier LBRACE struct_lit_inits RBRACE {
         IdentifierNode* type_ident = (IdentifierNode*)$1;
-        $$ = struct_literal_new(strdup(type_ident->name), $3);
+        const char* lit_error = NULL;
+        $$ = composite_lit_new(strdup(type_ident->name), NULL, $3, &lit_error);
         ast_node_free($1);
+        if (!$$) { parser_error_at(POS(@1), lit_error); YYERROR; }
     }
     | identifier LBRACE struct_lit_inits COMMA RBRACE {
         IdentifierNode* type_ident = (IdentifierNode*)$1;
-        $$ = struct_literal_new(strdup(type_ident->name), $3);
+        const char* lit_error = NULL;
+        $$ = composite_lit_new(strdup(type_ident->name), NULL, $3, &lit_error);
         ast_node_free($1);
+        if (!$$) { parser_error_at(POS(@1), lit_error); YYERROR; }
     }
     | identifier LBRACE RBRACE {
         $$ = struct_lit_empty_new($1);
@@ -2654,16 +2658,19 @@ struct_lit:
        needed (that shape measured +8 conflicts); the action keeps only
        `identifier.identifier`. */
     | selector_expr LBRACE struct_lit_inits RBRACE {
-        $$ = qualified_struct_lit_new($1, $3);
-        if (!$$) { parser_error_at(POS(@1), "invalid composite literal type"); YYERROR; }
+        const char* lit_error = NULL;
+        $$ = qualified_struct_lit_new($1, $3, &lit_error);
+        if (!$$) { parser_error_at(POS(@1), lit_error); YYERROR; }
     }
     | selector_expr LBRACE struct_lit_inits COMMA RBRACE {
-        $$ = qualified_struct_lit_new($1, $3);
-        if (!$$) { parser_error_at(POS(@1), "invalid composite literal type"); YYERROR; }
+        const char* lit_error = NULL;
+        $$ = qualified_struct_lit_new($1, $3, &lit_error);
+        if (!$$) { parser_error_at(POS(@1), lit_error); YYERROR; }
     }
     | selector_expr LBRACE RBRACE {
-        $$ = qualified_struct_lit_new($1, NULL);
-        if (!$$) { parser_error_at(POS(@1), "invalid composite literal type"); YYERROR; }
+        const char* lit_error = NULL;
+        $$ = qualified_struct_lit_new($1, NULL, &lit_error);
+        if (!$$) { parser_error_at(POS(@1), lit_error); YYERROR; }
     }
     ;
 
@@ -2681,11 +2688,12 @@ struct_lit_init:
         $$ = $1;
         $$->node_type = NULL;
     }
-    | identifier COLON expression {
-        /* Keyed init. Stash the owned field-name string on the init's
-           node_type slot (same parse-time piggyback map_entry_list uses
-           for its values chain); struct_lit's reducer moves it into
-           field_names[] and clears the slot before type-check runs. */
+    | expression COLON composite_value {
+        /* Keyed init. A NAME key is a struct field name, or a variable used
+           as a map key; any other key makes the literal a map literal of a
+           named type (#518). The rule takes `expression`, not `identifier`,
+           so the two forms share one arm with no conflict; the action
+           (struct_lit_init_keyed) tells them apart. */
         $$ = struct_lit_init_keyed($1, $3);
     }
     ;
@@ -2774,8 +2782,16 @@ slice_lit:
    first-sets (no conflict). */
 composite_value:
     expression { $$ = $1; }
-    | LBRACE struct_lit_inits RBRACE { $$ = struct_literal_new(NULL, $2); }
-    | LBRACE struct_lit_inits COMMA RBRACE { $$ = struct_literal_new(NULL, $2); }
+    | LBRACE struct_lit_inits RBRACE {
+        const char* lit_error = NULL;
+        $$ = composite_lit_new(NULL, NULL, $2, &lit_error);
+        if (!$$) { parser_error_at(POS(@1), lit_error); YYERROR; }
+    }
+    | LBRACE struct_lit_inits COMMA RBRACE {
+        const char* lit_error = NULL;
+        $$ = composite_lit_new(NULL, NULL, $2, &lit_error);
+        if (!$$) { parser_error_at(POS(@1), lit_error); YYERROR; }
+    }
     | LBRACE RBRACE { $$ = struct_literal_new(NULL, NULL); }
     ;
 
