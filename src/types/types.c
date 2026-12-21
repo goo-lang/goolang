@@ -1,6 +1,7 @@
 #include "types.h"
 #include "comptime.h"
 #include "diagnostic.h"
+#include "goo_assert.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -726,8 +727,112 @@ int type_equals(const Type* a, const Type* b) {
 // exercise slice/pointer/function/scalar generics), everything else is a
 // concrete type handled via type_equals/identity.
 
+// A function with more than one result has an ANONYMOUS struct as its return
+// type, with fields _0, _1, ... (declare_function_signature). Its T must be
+// replaced like a single result's, or `a, ok := Two(int64(5))` binds a to
+// the type parameter itself and codegen has no LLVM type to load it as
+// (issue #538). A NAMED struct is a declared type: Goo has no generic type
+// declarations, so it holds no TYPE_PARAM and is shared unchanged. A tuple
+// with no field to replace is shared unchanged too, so type identity holds
+// for every non-generic call.
+// Fix round 7 (I-r6): does `t` contain a TYPE_PARAM anywhere in its
+// structure? Checker-side sibling of the monomorphizer's static
+// args_contain_typeparam (monomorphize.c) — same Tier-A shapes unify_types
+// recurses, plus arrays/nullables for completeness. Used by
+// type_check_generic_call to detect a parameter position that would BIND a
+// type parameter from an argument (as opposed to a fully concrete position).
+// Non-static (declared in types.h): sub-project 2 reuses it from
+// type_checker.c's declare_function_signature for the `comptime n T`
+// declaration wall — see that call site's comment for why. It lives here,
+// next to type_substitute, which also calls it: a target that links types.c
+// without expression_checker.c (shim_signatures_test) must still link.
+int type_contains_type_param(const Type* t) {
+    if (!t) {
+        return 0;
+    }
+    switch (t->kind) {
+        case TYPE_PARAM:
+            return 1;
+        case TYPE_SLICE:
+            return type_contains_type_param(t->data.slice.element_type);
+        case TYPE_POINTER:
+            return type_contains_type_param(t->data.pointer.pointee_type);
+        case TYPE_ARRAY:
+            return type_contains_type_param(t->data.array.element_type);
+        case TYPE_NULLABLE:
+            return type_contains_type_param(t->data.nullable.base_type);
+        case TYPE_FUNCTION: {
+            for (size_t i = 0U; i < t->data.function.param_count; i++) {
+                if (type_contains_type_param(t->data.function.param_types[i])) {
+                    return 1;
+                }
+            }
+            return type_contains_type_param(t->data.function.return_type);
+        }
+        default:
+            return 0;
+    }
+}
+
+static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
+    GOO_ASSERT(t != NULL && t->kind == TYPE_STRUCT);
+    if (t->data.struct_type.name != NULL) {
+        return t;
+    }
+    const size_t fc = t->data.struct_type.field_count;
+    // Read the fields through t: a pointer-to-const alias of them made
+    // cppcheck 2.13 (CI) report MISRA 11.8 where t->data.struct_type.fields[i].type was passed on.
+    if (fc == 0U || t->data.struct_type.fields == NULL) {
+        return t;
+    }
+
+    // Test for a TYPE_PARAM first: type_substitute makes a NEW function type
+    // even when nothing in it changes, so "a field came back as a different
+    // pointer" would copy `error` itself (an anonymous struct with a method
+    // field) and lose its identity: `g.Error()` then reads as a selector on
+    // a non-struct.
+    int changed = 0;
+    for (size_t i = 0U; i < fc; i++) {
+        if (type_contains_type_param(t->data.struct_type.fields[i].type)) {
+            changed = 1;
+        }
+    }
+    if (!changed) {
+        return t;
+    }
+
+    Type** subs = calloc(fc, sizeof(Type*));
+    if (!subs) {
+        return t;
+    }
+    for (size_t i = 0U; i < fc; i++) {
+        subs[i] = type_substitute(t->data.struct_type.fields[i].type, bindings, n);
+    }
+
+    Type* r = type_new(TYPE_STRUCT);
+    StructField* fields = r ? calloc(fc, sizeof(StructField)) : NULL;
+    if (!fields) {
+        free(r);
+        free(subs);
+        return t;
+    }
+    for (size_t i = 0U; i < fc; i++) {
+        fields[i] = t->data.struct_type.fields[i];
+        fields[i].name = t->data.struct_type.fields[i].name ? str_dup(t->data.struct_type.fields[i].name) : NULL;
+        fields[i].type = subs[i];
+    }
+    free(subs);
+    r->data.struct_type.fields = fields;
+    r->data.struct_type.field_count = fc;
+    r->data.struct_type.name = NULL;
+    r->size = t->size;
+    r->align = t->align;
+    return r;
+}
+
 // Returns a new Type* with every TYPE_PARAM of index i < n replaced by
-// bindings[i], recursing through slice/pointer/function. A TYPE_PARAM with no
+// bindings[i], recursing through slice/pointer/function/nullable and an
+// anonymous result tuple (substitute_result_tuple). A TYPE_PARAM with no
 // binding (index out of range, or bindings[i] NULL) is returned as-is —
 // callers see an un-substituted param rather than a silent NULL.
 Type* type_substitute(Type* t, Type** bindings, size_t n) {
@@ -752,6 +857,13 @@ Type* type_substitute(Type* t, Type** bindings, size_t n) {
             if (ft) ft->data.function.is_variadic = t->data.function.is_variadic;
             return ft;
         }
+        case TYPE_NULLABLE:
+            if (!type_contains_type_param(t)) {
+                return t;
+            }
+            return type_nullable(type_substitute(t->data.nullable.base_type, bindings, n));
+        case TYPE_STRUCT:
+            return substitute_result_tuple(t, bindings, n);
         default:
             return t; // concrete types are shared unchanged
     }

@@ -1,0 +1,8 @@
+5 true
+goo true
+seven 7
+2 1 true
+empty
+checked
+false
+true

@@ -2891,40 +2891,6 @@ static int interface_covers(Type* have_iface, Type* want_iface) {
     return 1;
 }
 
-// Fix round 7 (I-r6): does `t` contain a TYPE_PARAM anywhere in its
-// structure? Checker-side sibling of the monomorphizer's static
-// args_contain_typeparam (monomorphize.c) — same Tier-A shapes unify_types
-// recurses, plus arrays/nullables for completeness. Used by
-// type_check_generic_call to detect a parameter position that would BIND a
-// type parameter from an argument (as opposed to a fully concrete position).
-// Non-static (declared in types.h): sub-project 2 reuses it from
-// type_checker.c's declare_function_signature for the `comptime n T`
-// declaration wall — see that call site's comment for why.
-int type_contains_type_param(const Type* t) {
-    if (!t) return 0;
-    switch (t->kind) {
-        case TYPE_PARAM:
-            return 1;
-        case TYPE_SLICE:
-            return type_contains_type_param(t->data.slice.element_type);
-        case TYPE_POINTER:
-            return type_contains_type_param(t->data.pointer.pointee_type);
-        case TYPE_ARRAY:
-            return type_contains_type_param(t->data.array.element_type);
-        case TYPE_NULLABLE:
-            return type_contains_type_param(t->data.nullable.base_type);
-        case TYPE_FUNCTION: {
-            for (size_t i = 0; i < t->data.function.param_count; i++) {
-                if (type_contains_type_param(t->data.function.param_types[i]))
-                    return 1;
-            }
-            return type_contains_type_param(t->data.function.return_type);
-        }
-        default:
-            return 0;
-    }
-}
-
 // Comptime value params Task 2: the VarDeclNode at parameter position `idx`
 // in a FuncDeclNode's parameter list (skipping any non-VarDeclNode entries —
 // none are expected today, but declare_function_signature's own param_types

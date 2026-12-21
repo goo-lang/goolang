@@ -1,0 +1,61 @@
+// Issue #538: a generic function with more than one result. The call's
+// type is the result tuple, and its T must be replaced like a single
+// result's. The lines up to "checked" are the output of go run on the same
+// program without First (Go 1.27.5). First is Goo only (?T): its two
+// lines are written by hand.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func Two[T any](x T) (T, bool) {
+	return x, true
+}
+
+func Pair[K any, V any](k K, v V) (V, K) {
+	return v, k
+}
+
+func Head[T any](xs []T) ([]T, T, error) {
+	if len(xs) == 0 {
+		var zero T
+		return nil, zero, errors.New("empty")
+	}
+	return xs[1:], xs[0], nil
+}
+
+func First[T any](xs []T, ok bool) (?T, error) {
+	if !ok {
+		return nil, errors.New("no")
+	}
+	if len(xs) == 0 {
+		return nil, nil
+	}
+	return xs[0], nil
+}
+
+// One result that is not a tuple: the error must keep its identity, so
+// Error() still resolves after the substitution.
+func Check[T any](x T) error {
+	return errors.New("checked")
+}
+
+func main() {
+	a, ok := Two(int64(5))
+	fmt.Println(a, ok)
+	s, ok2 := Two("goo")
+	fmt.Println(s, ok2)
+	v, k := Pair(7, "seven")
+	fmt.Println(v, k)
+	rest, h, err := Head([]int{1, 2, 3})
+	fmt.Println(len(rest), h, err == nil)
+	_, _, err2 := Head([]string{})
+	fmt.Println(err2.Error())
+	fmt.Println(Check(1.5).Error())
+	b, _ := First([]int{1}, true)
+	fmt.Println(b == nil)
+	c, _ := First([]int{}, true)
+	fmt.Println(c == nil)
+}
