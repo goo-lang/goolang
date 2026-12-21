@@ -1,0 +1,1 @@
+Constant value is not constant: 'rejvarpkg.Name' is a variable
