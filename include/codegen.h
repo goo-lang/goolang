@@ -663,6 +663,11 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
 int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 // Emit the current function's registered defers in LIFO order before a `ret`.
 void codegen_emit_deferred_calls(CodeGenerator* codegen, TypeChecker* checker);
+// Decide a function's static/stack defer fork and set up the frame. Every
+// function generator calls it once, with the entry block as the insert point
+// and before any body statement (function_codegen.c).
+void codegen_setup_defer_stack_mode(CodeGenerator* codegen, FunctionInfo* func_info,
+                                    ASTNode* body);
 // Ends the map iterators of the range-over-map frames [from_frame, loop_depth),
 // innermost first. A non-NULL goto_label skips the frames whose body declares
 // that label, because a goto inside the loop does not leave it.

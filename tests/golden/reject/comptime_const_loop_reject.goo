@@ -1,0 +1,26 @@
+package main
+
+import "fmt"
+
+// Issue #537: a comptime const whose value is a call to a function with a
+// loop. The comptime engine has no assignment, so it cannot evaluate pow, and
+// the compiler must refuse the constant with a diagnostic. Before the repair
+// the for statement freed the result of its init clause twice, and the
+// compiler stopped with SIGSEGV and no diagnostic.
+//
+// When the comptime engine can evaluate a loop, move this program to
+// examples/ with the expected output 100.
+
+func pow(n int) int {
+	r := 1
+	for i := 0; i < n; i++ {
+		r = r * 10
+	}
+	return r
+}
+
+comptime const P2 int = pow(2)
+
+func main() {
+	fmt.Println(P2)
+}

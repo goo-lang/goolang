@@ -154,15 +154,16 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
 
     // File I/O backing for os.ReadByte / os.FileSize.
     // Scalar signatures only (char*/int) so they cross the Goo<->C ABI cleanly.
-    // int goo_sys_read_byte(const char* path, int offset)
+    // The path is a (char*, length) pair: a substring has no NUL after it (#529).
+    // int goo_sys_read_byte(const char* path, int64_t path_len, int offset)
     {
-        LLVMTypeRef params[] = { ptr_type, i32_type };
-        add_runtime_function(codegen, "goo_sys_read_byte", i32_type, params, 2);
+        LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context), i32_type };
+        add_runtime_function(codegen, "goo_sys_read_byte", i32_type, params, 3);
     }
-    // int goo_sys_file_size(const char* path)
+    // int goo_sys_file_size(const char* path, int64_t path_len)
     {
-        LLVMTypeRef params[] = { ptr_type };
-        add_runtime_function(codegen, "goo_sys_file_size", i32_type, params, 1);
+        LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context) };
+        add_runtime_function(codegen, "goo_sys_file_size", i32_type, params, 2);
     }
     
     // void goo_free(void* ptr)
@@ -178,6 +179,13 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_panic", void_type, params, 1);
     }
     
+    // void goo_panic_n(const char* message, int64_t len) — panic(string): the
+    // length keeps a substring from printing the rest of its parent (#529).
+    {
+        LLVMTypeRef params[] = { ptr_type, i64_type };
+        add_runtime_function(codegen, "goo_panic_n", void_type, params, 2);
+    }
+
     // goo_error_t* goo_new_error(const char* message)
     {
         LLVMTypeRef params[] = { ptr_type };
@@ -348,55 +356,62 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
     }
 
     // Stdlib package backings
-    // int goo_strings_contains(const char* haystack, const char* needle)
+    // Every string parameter below is a (const char*, int64_t) pair: a
+    // substring has no NUL byte after it, so the runtime needs the length
+    // (issue #529).
+    // int goo_strings_contains(const char* haystack, int64_t haystack_len,
+    //                          const char* needle, int64_t needle_len)
     {
-        LLVMTypeRef params[] = { ptr_type, ptr_type };
+        LLVMTypeRef params[] = { ptr_type, i64_type, ptr_type, i64_type };
         add_runtime_function(codegen, "goo_strings_contains",
-                             LLVMInt32TypeInContext(codegen->context), params, 2);
+                             LLVMInt32TypeInContext(codegen->context), params, 4);
     }
 
-    // goo_string_t goo_strings_to_upper/to_lower/trim_space(const char* s)
+    // goo_string_t goo_strings_to_upper/to_lower/trim_space(const char* s, int64_t len)
     {
-        LLVMTypeRef params[] = { ptr_type };
-        add_runtime_function(codegen, "goo_strings_to_upper", string_type, params, 1);
-        add_runtime_function(codegen, "goo_strings_to_lower", string_type, params, 1);
-        add_runtime_function(codegen, "goo_strings_trim_space", string_type, params, 1);
+        LLVMTypeRef params[] = { ptr_type, i64_type };
+        add_runtime_function(codegen, "goo_strings_to_upper", string_type, params, 2);
+        add_runtime_function(codegen, "goo_strings_to_lower", string_type, params, 2);
+        add_runtime_function(codegen, "goo_strings_trim_space", string_type, params, 2);
     }
 
-    // void goo_strings_split(goo_slice_t* out, const char* s, const char* sep)
+    // void goo_strings_split(goo_slice_t* out, const char* s, int64_t s_len,
+    //                        const char* sep, int64_t sep_len)
     // The []string result crosses by pointer (out-param); see the ABI note
     // on goo_strings_split in include/runtime.h.
     {
-        LLVMTypeRef params[] = { LLVMPointerType(slice_type, 0), ptr_type, ptr_type };
-        add_runtime_function(codegen, "goo_strings_split", void_type, params, 3);
+        LLVMTypeRef params[] = { LLVMPointerType(slice_type, 0), ptr_type, i64_type,
+                                 ptr_type, i64_type };
+        add_runtime_function(codegen, "goo_strings_split", void_type, params, 5);
     }
 
-    // goo_error_t* goo_os_write_file(const char* path, const goo_slice_t* data,
-    //                                 int64_t perm)   [handle returned as i8*]
+    // goo_error_t* goo_os_write_file(const char* path, int64_t path_len,
+    //                                const goo_slice_t* data, int64_t perm)
+    //                                [handle returned as i8*]
     {
-        LLVMTypeRef params[] = { ptr_type, LLVMPointerType(slice_type, 0),
-                                 LLVMInt64TypeInContext(codegen->context) };
-        add_runtime_function(codegen, "goo_os_write_file", ptr_type, params, 3);
+        LLVMTypeRef params[] = { ptr_type, i64_type, LLVMPointerType(slice_type, 0), i64_type };
+        add_runtime_function(codegen, "goo_os_write_file", ptr_type, params, 4);
     }
 
-    // goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep)
+    // goo_string_t goo_strings_join(const goo_slice_t* parts, const char* sep,
+    //                               int64_t sep_len)
     {
-        LLVMTypeRef params[] = { LLVMPointerType(slice_type, 0), ptr_type };
-        add_runtime_function(codegen, "goo_strings_join", string_type, params, 2);
+        LLVMTypeRef params[] = { LLVMPointerType(slice_type, 0), ptr_type, i64_type };
+        add_runtime_function(codegen, "goo_strings_join", string_type, params, 3);
     }
 
-    // goo_string_t goo_os_getenv(const char* name)
+    // goo_string_t goo_os_getenv(const char* name, int64_t name_len)
     {
-        LLVMTypeRef params[] = { ptr_type };
-        add_runtime_function(codegen, "goo_os_getenv", string_type, params, 1);
+        LLVMTypeRef params[] = { ptr_type, i64_type };
+        add_runtime_function(codegen, "goo_os_getenv", string_type, params, 2);
     }
 
     // os.ReadFile(string) ![]byte / os.ReadLine() !string (P4.8): same
     // ok-flag + out-param shape as goo_string_to_int above.
-    // int goo_os_read_file(const char* path, goo_string_t* out)
+    // int goo_os_read_file(const char* path, int64_t path_len, goo_string_t* out)
     {
-        LLVMTypeRef params[] = { ptr_type, LLVMPointerType(string_type, 0) };
-        add_runtime_function(codegen, "goo_os_read_file", i32_type, params, 2);
+        LLVMTypeRef params[] = { ptr_type, i64_type, LLVMPointerType(string_type, 0) };
+        add_runtime_function(codegen, "goo_os_read_file", i32_type, params, 3);
     }
     // int goo_os_read_line(goo_string_t* out)
     {
@@ -405,17 +420,17 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
     }
 
     // M2-B1 far transport (far_transport.h): ok-flag + out-param shims.
-    // int goo_far_listen(const char* url, int64_t* out, goo_string_t* err)
-    // int goo_far_dial(const char* url, int64_t* out, goo_string_t* err)
+    // int goo_far_listen(const char* url, int64_t url_len, int64_t* out, goo_string_t* err)
+    // int goo_far_dial(const char* url, int64_t url_len, int64_t* out, goo_string_t* err)
     // void goo_far_send_f64(int64_t, double)
     // int goo_far_recv_f64(int64_t, double* out, goo_string_t* err)
     // void goo_far_close(int64_t)
     {
         LLVMTypeRef dbl = LLVMDoubleTypeInContext(codegen->context);
-        LLVMTypeRef listen_dial_params[] = { ptr_type, LLVMPointerType(i64_type, 0),
+        LLVMTypeRef listen_dial_params[] = { ptr_type, i64_type, LLVMPointerType(i64_type, 0),
                                               LLVMPointerType(string_type, 0) };
-        add_runtime_function(codegen, "goo_far_listen", i32_type, listen_dial_params, 3);
-        add_runtime_function(codegen, "goo_far_dial", i32_type, listen_dial_params, 3);
+        add_runtime_function(codegen, "goo_far_listen", i32_type, listen_dial_params, 4);
+        add_runtime_function(codegen, "goo_far_dial", i32_type, listen_dial_params, 4);
 
         LLVMTypeRef send_f64_params[] = { i64_type, dbl };
         add_runtime_function(codegen, "goo_far_send_f64", void_type, send_f64_params, 2);

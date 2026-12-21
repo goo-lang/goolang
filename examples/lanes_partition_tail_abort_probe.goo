@@ -1,0 +1,30 @@
+// Issue #556: lanes.Partition with a count that does not divide the length
+// used to drop the tail (10 cells, 3 lanes: cell 9 was never written, and
+// the program printed a wrong number with no message). It must panic.
+// An exact division (the first Partition) stays legal.
+package main
+
+import "fmt"
+import "lanes"
+
+func main() {
+	ok := make([]float64, 9)
+	p := lanes.Partition(ok, 3)
+	out := lanes.Run(p, 1, func(ctx *lanes.Lane) {
+		own := ctx.Own()
+		for i := range own {
+			own[i] = own[i] + 1.0
+		}
+	})
+	fmt.Println(out[8])
+
+	data := make([]float64, 10)
+	q := lanes.Partition(data, 3)
+	bad := lanes.Run(q, 1, func(ctx *lanes.Lane) {
+		own := ctx.Own()
+		for i := range own {
+			own[i] = own[i] + 1.0
+		}
+	})
+	fmt.Println(bad[9])
+}

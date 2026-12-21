@@ -1,0 +1,1 @@
+mixture of key: value and value elements in a map literal

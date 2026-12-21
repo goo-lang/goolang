@@ -752,13 +752,16 @@ static ComptimeResult* comptime_eval_for_stmt(ComptimeContext* ctx, ASTNode* stm
     ComptimeResult* last_result = NULL;
     
     // Execute initialization if present
+    // The init result has its own variable. last_result holds only the result
+    // of a body, and every later path frees or returns it: a freed init result
+    // left in it was freed a second time before the first body (issue #537).
     if (for_stmt->init) {
-        last_result = comptime_eval_statement(loop_ctx, for_stmt->init);
-        if (last_result->error) {
+        ComptimeResult* init_result = comptime_eval_statement(loop_ctx, for_stmt->init);
+        if (init_result->error) {
             comptime_context_free(loop_ctx);
-            return last_result;
+            return init_result;
         }
-        comptime_result_free(last_result);
+        comptime_result_free(init_result);
     }
     
     // Loop execution with iteration limit

@@ -31,10 +31,8 @@
 #include <stdlib.h>
 #include "runtime.h"
 
-// Return the byte at `offset` in `path` as 0..255, or a negative value on
-// failure (-errno, or -1 if the offset is past end-of-file).
-int goo_sys_read_byte(const char* path, int offset) {
-    if (!path || offset < 0) return -EINVAL;
+static int sys_read_byte_cstr(const char* path, int offset) {
+    if (offset < 0) return -EINVAL;
     int fd = open(path, O_RDONLY);
     if (fd < 0) return -errno;
 
@@ -47,12 +45,24 @@ int goo_sys_read_byte(const char* path, int offset) {
     return (int)byte;
 }
 
+// Return the byte at `offset` in `path` as 0..255, or a negative value on
+// failure (-errno, or -1 if the offset is past end-of-file).
+int goo_sys_read_byte(const char* path, int64_t path_len, int offset) {
+    char* name = goo_os_name_copy(path, path_len);
+    if (!name) return -EINVAL;
+    int result = sys_read_byte_cstr(name, offset);
+    goo_free(name);
+    return result;
+}
+
 // Return the size of `path` in bytes, or -errno on failure.
-int goo_sys_file_size(const char* path) {
-    if (!path) return -EINVAL;
+int goo_sys_file_size(const char* path, int64_t path_len) {
+    char* name = goo_os_name_copy(path, path_len);
+    if (!name) return -EINVAL;
     struct stat st;
-    if (stat(path, &st) < 0) return -errno;
-    return (int)st.st_size;
+    int result = (stat(name, &st) < 0) ? -errno : (int)st.st_size;
+    goo_free(name);
+    return result;
 }
 
 // Build a "<op>: <strerror>" (path == NULL) or "<op> <path>: <strerror>"
@@ -130,9 +140,9 @@ static int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
 // strerror's text, the divergence goo_os_io_error documents. perm goes to
 // open(2), so the umask applies, as it does in Go. data's length is the
 // slice's, never strlen: a NUL byte is written like any other.
-goo_error_t* goo_os_write_file(const char* path, const goo_slice_t* data, int64_t perm) {
-    if (!path || !data) {
-        return goo_os_path_error("open", path ? path : "", EINVAL);
+static goo_error_t* os_write_file_cstr(const char* path, const goo_slice_t* data, int64_t perm) {
+    if (!data) {
+        return goo_os_path_error("open", path, EINVAL);
     }
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, (mode_t)(perm & 07777));
     if (fd < 0) {
@@ -155,21 +165,26 @@ goo_error_t* goo_os_write_file(const char* path, const goo_slice_t* data, int64_
     return NULL;
 }
 
+goo_error_t* goo_os_write_file(const char* path, int64_t path_len, const goo_slice_t* data,
+                               int64_t perm) {
+    char* name = goo_os_name_copy(path, path_len);
+    if (!name) {
+        // The name holds a NUL byte, so no C string can carry it into the
+        // message: report the failure with an empty path, as the NULL-path
+        // case did.
+        return goo_os_path_error("open", "", EINVAL);
+    }
+    goo_error_t* err = os_write_file_cstr(name, data, perm);
+    goo_free(name);
+    return err;
+}
+
 // os.ReadFile(path) -> ![]byte: read the whole file into a fresh heap
 // buffer, which codegen hands to the result slice as its backing array. Uses fstat's st_size + a read loop (never strlen) so the returned
 // length is byte-honest — embedded NULs in the file survive in *out.
 // Returns 1 on success (*out holds the content), 0 on failure (*out holds
 // "os.ReadFile <path>: <strerror>").
-int goo_os_read_file(const char* path, goo_string_t* out) {
-    if (!out) return 0;
-    if (!path) {
-        // A zero-value Goo string has data == NULL. The ok=0 contract
-        // REQUIRES *out to hold the error message — codegen's error branch
-        // loads it unconditionally, so returning without writing *out hands
-        // the error union an uninitialized stack slot (was a segfault).
-        *out = goo_os_io_error("os.ReadFile", NULL, EINVAL);
-        return 0;
-    }
+static int os_read_file_cstr(const char* path, goo_string_t* out) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         *out = goo_os_io_error("os.ReadFile", path, errno);
@@ -233,6 +248,23 @@ int goo_os_read_file(const char* path, goo_string_t* out) {
     out->data = buf;
     out->length = off;
     return 1;
+}
+
+int goo_os_read_file(const char* path, int64_t path_len, goo_string_t* out) {
+    if (!out) return 0;
+    char* name = goo_os_name_copy(path, path_len);
+    if (!name) {
+        // The ok=0 contract REQUIRES *out to hold the error message —
+        // codegen's error branch loads it unconditionally, so returning
+        // without writing *out hands the error union an uninitialized stack
+        // slot (was a segfault). A name with a NUL byte cannot go into the
+        // message as a C string, so the message names no path.
+        *out = goo_os_io_error("os.ReadFile", NULL, EINVAL);
+        return 0;
+    }
+    int ok = os_read_file_cstr(name, out);
+    goo_free(name);
+    return ok;
 }
 
 // os.ReadLine() -> !string: read one line from stdin, stripping the

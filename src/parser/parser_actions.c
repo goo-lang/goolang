@@ -835,38 +835,136 @@ ASTNode* struct_lit_empty_new(ASTNode* type_ident) {
     return (ASTNode*)lit;
 }
 
-ASTNode* qualified_struct_lit_new(ASTNode* selector, ASTNode* inits) {
+static void composite_inits_free(ASTNode* inits);
+
+ASTNode* qualified_struct_lit_new(ASTNode* selector, ASTNode* inits, const char** error) {
     SelectorExprNode* sel = (SelectorExprNode*)selector;
     if (!selector || selector->type != AST_SELECTOR_EXPR || !sel->expr
         || sel->expr->type != AST_IDENTIFIER) {
-        // Refused: release what the caller handed over. struct_lit_init_keyed
-        // parked each field-name string on node_type; free it before the node.
-        for (ASTNode* a = inits; a; a = a->next) {
-            free((char*)a->node_type);
-            a->node_type = NULL;
-        }
-        ast_node_free(inits);
+        // Refused: release what the caller handed over.
+        composite_inits_free(inits);
         ast_node_free(selector);
+        *error = "invalid composite literal type";
         return NULL;
     }
     char* pkg = xstrdup(((IdentifierNode*)sel->expr)->name);
     char* name = xstrdup(sel->selector);
-    ASTNode* node = struct_literal_new(name, inits);
-    ((StructLiteralNode*)node)->type_package = pkg;
     ast_node_free(selector);
-    return node;
+    return composite_lit_new(name, pkg, inits, error);
 }
 
-ASTNode* struct_lit_init_keyed(ASTNode* key_ident, ASTNode* value) {
-    // Keyed init. Stash the owned field-name string on the init's node_type
-    // slot (same parse-time piggyback map_entry_list uses for its values
-    // chain); struct_lit's reducer moves it into field_names[] and clears
-    // the slot before type-check runs.
-    IdentifierNode* key = (IdentifierNode*)key_ident;
+ASTNode* struct_lit_init_keyed(ASTNode* key, ASTNode* value) {
+    if (key->type != AST_IDENTIFIER) {
+        // `"k": v`, `1: v`, `a.b: v`: the key is not a field name, so the
+        // literal is not a struct literal. Keep the pair together; the
+        // literal's reducer (composite_lit_new) turns the list into a map
+        // literal of the named type.
+        KeyedElementNode* pair = (KeyedElementNode*)xcalloc(1, sizeof(KeyedElementNode));
+        pair->base.type = AST_KEYED_ELEMENT;
+        pair->base.pos = key->pos;
+        pair->key = key;
+        pair->value = value;
+        return (ASTNode*)pair;
+    }
+    // Keyed init by a name. Stash the owned field-name string on the init's
+    // node_type slot (same parse-time piggyback map_entry_list uses for its
+    // values chain); struct_lit's reducer moves it into field_names[] and
+    // clears the slot before type-check runs.
+    IdentifierNode* ident = (IdentifierNode*)key;
     ASTNode* result = value;
-    result->node_type = (Type*)xstrdup(key->name);
-    ast_node_free(key_ident);
+    result->node_type = (Type*)xstrdup(ident->name);
+    ast_node_free(key);
     return result;
+}
+
+// Release an init list that no literal took: each name that
+// struct_lit_init_keyed parked on node_type, then the nodes.
+static void composite_inits_free(ASTNode* inits) {
+    for (ASTNode* a = inits; a; a = a->next) {
+        free((char*)a->node_type);
+        a->node_type = NULL;
+    }
+    ast_node_free(inits);
+}
+
+ASTNode* composite_lit_new(char* type_name_owned, char* type_package_owned, ASTNode* inits,
+                           const char** error) {
+    GOO_ASSERT(error != NULL);
+    int has_pair = 0;
+    for (const ASTNode* a = inits; a; a = a->next) {
+        if (a->type == AST_KEYED_ELEMENT) {
+            has_pair = 1;
+        }
+    }
+    if (!has_pair) {
+        ASTNode* node = struct_literal_new(type_name_owned, inits);
+        ((StructLiteralNode*)node)->type_package = type_package_owned;
+        return node;
+    }
+
+    // A key that is not a name: the literal is a map literal of a NAMED type
+    // (`Table{"k": 3}`), and from here on it is a MapLitNode whose type node
+    // is the name, so every walker of a map literal reads it unchanged.
+    const char* refusal = NULL;
+    if (!type_name_owned) {
+        refusal = "a key in a composite literal with no type name must be a field name";
+    }
+    for (const ASTNode* a = inits; a && !refusal; a = a->next) {
+        if (a->type != AST_KEYED_ELEMENT && a->node_type == NULL) {
+            refusal = "mixture of key: value and value elements in a map literal";
+        }
+    }
+    if (refusal) {
+        composite_inits_free(inits);
+        free(type_name_owned);
+        free(type_package_owned);
+        *error = refusal;
+        return NULL;
+    }
+
+    BasicTypeNode* named = (BasicTypeNode*)xcalloc(1, sizeof(BasicTypeNode));
+    named->base.type = AST_BASIC_TYPE;
+    named->base.pos = inits->pos;
+    named->name = type_name_owned;
+    named->package = type_package_owned;
+
+    MapLitNode* lit = (MapLitNode*)xcalloc(1, sizeof(MapLitNode));
+    lit->base.type = AST_PAREN_EXPR;
+    lit->base.pos = get_current_position();
+    lit->map_type = (ASTNode*)named;
+
+    ASTNode* next = NULL;
+    for (ASTNode* a = inits; a; a = next) {
+        next = a->next;
+        a->next = NULL;
+        a->tail = NULL;
+        ASTNode* key = NULL;
+        ASTNode* value = NULL;
+        if (a->type == AST_KEYED_ELEMENT) {
+            KeyedElementNode* pair = (KeyedElementNode*)a;
+            key = pair->key;
+            value = pair->value;
+            pair->key = NULL;
+            pair->value = NULL;
+            ast_node_free(a);
+        } else {
+            // `name: v` next to a pair: in a map literal the name is a
+            // variable or a constant, not a field.
+            char* name = (char*)a->node_type;
+            a->node_type = NULL;
+            key = (ASTNode*)ast_identifier_new(name, a->pos);
+            free(name);
+            value = a;
+        }
+        if (lit->keys) {
+            ast_add_child(lit->keys, key);
+            ast_add_child(lit->values, value);
+        } else {
+            lit->keys = key;
+            lit->values = value;
+        }
+    }
+    return (ASTNode*)lit;
 }
 
 ASTNode* map_entry_new(ASTNode* key, ASTNode* value) {

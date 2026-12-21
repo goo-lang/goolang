@@ -23,8 +23,8 @@ typedef struct {
 // return 1 with *out_handle / *out_v filled, or 0 with *out_err filled.
 // Error spellings are API — lanes.go's recv pumps string-compare
 // "far: closed" to tell clean teardown from mid-run transport death.
-int  goo_far_listen(const char* url, int64_t* out_handle, goo_string_t* out_err);
-int  goo_far_dial(const char* url, int64_t* out_handle, goo_string_t* out_err);
+int  goo_far_listen(const char* url, int64_t url_len, int64_t* out_handle, goo_string_t* out_err);
+int  goo_far_dial(const char* url, int64_t url_len, int64_t* out_handle, goo_string_t* out_err);
 void goo_far_send_f64(int64_t handle, double v);
 int  goo_far_recv_f64(int64_t handle, double* out_v, goo_string_t* out_err);
 void goo_far_close(int64_t handle);

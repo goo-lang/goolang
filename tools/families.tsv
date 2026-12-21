@@ -26,7 +26,7 @@ array-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//te
 asi-gocompat-probe	fixture probe (golden)	//tests/probes:asi_gocompat_probe	tools/teeth/fixture-probe-golden/asi-gocompat-probe.patch
 asi-hardening-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:asi_hardening_probe	tools/teeth/fixture-probe-generated-source/asi-hardening-probe.patch
 assert-corpus-selftest	self-test	//tests/probes:assert_corpus_selftest	tools/teeth/self-test/assert-corpus-selftest.patch
-assertion-density-probe	analyser/lint	//tests/probes:assertion_density_probe	tools/teeth/analyser/assertion-density-probe.patch
+assertion-density-probe	analyser/lint	//tests/probes:assertion_density_probe	tools/teeth/analyser/assertion-density-probe.sh
 ast-free-leak-probe	memory-tool probe (valgrind)	//tests/probes:ast_free_leak_probe	tools/teeth/memory-tool-probe-valgrind/ast-free-leak-probe.patch
 ast-free-leak-selftest	self-test	//tests/probes:ast_free_leak_selftest	tools/teeth/self-test/ast-free-leak-selftest.patch
 baremod-reject-probe	fixture probe (example)	//tests/probes:baremod_reject_probe	tools/teeth/fixture-probe-example/reject.sh
