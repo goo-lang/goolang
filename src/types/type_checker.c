@@ -2386,6 +2386,9 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
 
                 if (param_type) {
                     for (size_t i = 0; i < param_decl->name_count; i++) {
+                        // The parser names an unnamed receiver `_`. The body
+                        // cannot read that name.
+                        if (strcmp(param_decl->names[i], "_") == 0) { continue; }
                         Variable* param_var = variable_new(param_decl->names[i], param_type, param_decl->base.pos);
                         if (param_var) {
                             param_var->is_initialized = 1; // Parameters are always initialized
