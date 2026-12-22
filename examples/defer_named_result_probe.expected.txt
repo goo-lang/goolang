@@ -1,0 +1,19 @@
+literal 10 bare 14
+two 2 pos!
+two bare 10 neg!
+swap 20 1
+deferred sees 4
+reads 4
+unnamed 1
+string <mid> slice [1 2 3 4] struct {50 2} pointer 60
+error from body from defer
+order 321 loop 31 uint8 4 float64 2.5
+hidden 106 call 322
+interface changed map 2
+two from a call 6 pos!
+swapped 2 1
+blank 5 blank
+blank bare 0 4
+generic 2 b
+closure 5 6 7
+method 8 address 1001

@@ -937,7 +937,7 @@ FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* g
     info->local_count = 0;
     info->local_capacity = 0;
 
-    info->named_result_names = NULL;
+    info->named_results = NULL;
     info->named_result_count = 0;
 
     info->deferred_count = 0;
@@ -961,11 +961,10 @@ void function_info_free(FunctionInfo* info) {
     
     free(info->name);
 
-    if (info->named_result_names) {
-        for (size_t i = 0; i < info->named_result_count; i++)
-            free(info->named_result_names[i]);
-        free(info->named_result_names);
+    for (size_t i = 0; i < info->named_result_count; i++) {
+        free(info->named_results[i].name);
     }
+    free(info->named_results);
 
     if (info->locals) {
         for (size_t i = 0; i < info->local_count; i++) {

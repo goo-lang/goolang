@@ -202,8 +202,7 @@ ValueInfo* codegen_generate_try_expr_impl(CodeGenerator* codegen, TypeChecker* c
         // the enclosing map ranges, run the deferred calls, release the
         // locals. It emitted only the first, so a `defer wg.Done()` never
         // ran on this path and the waiter hung (#534).
-        codegen_emit_deferred_calls(codegen);
-        LLVMBuildRet(codegen->builder, rewrapped);
+        codegen_emit_return(codegen, rewrapped);
     } else {
         codegen_error(codegen, expr->pos,
                       "try used outside an error-union function "

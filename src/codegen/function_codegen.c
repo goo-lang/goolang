@@ -1936,9 +1936,9 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // Named return parameters (P3-5): bind each named result as a
     // zero-initialized in-scope local (its own alloca), mirror it into the
     // type-checker scope, and record its name on the FunctionInfo in field
-    // order. Assignments in the body write through these allocas; a bare
-    // `return` (see codegen_generate_return_stmt) loads them and rebuilds
-    // the aggregate. The parser encodes named results as an inline
+    // order. Assignments in the body write through these allocas, and every
+    // `return` goes through them (codegen_emit_return). The parser encodes
+    // named results as an inline
     // StructTypeNode; anonymous tuple results use synthetic `_N` names and
     // are skipped (they are produced by explicit `return a, b`).
     if (func_decl->return_type && func_decl->return_type->type == AST_STRUCT_TYPE) {
@@ -1946,7 +1946,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         size_t cap = 0;
         for (ASTNode* f = st->fields; f; f = f->next)
             if (f->type == AST_VAR_DECL) cap++;
-        char** names = cap ? calloc(cap, sizeof(char*)) : NULL;
+        NamedResult* results = xcalloc(cap ? cap : 1U, sizeof(*results));
         size_t nnamed = 0;
         for (ASTNode* f = st->fields; f; f = f->next) {
             if (f->type != AST_VAR_DECL) { continue; }
@@ -1976,14 +1976,10 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
                 rv->decl_node = (struct ASTNode*)fd;  // Closures Task 2 (see param mirror above)
                 scope_add_variable(checker->current_scope, rv);
             }
-            if (names) names[nnamed++] = xstrdup(rname);
+            results[nnamed++] = (NamedResult){ .name = xstrdup(rname), .slot = slot, .type = llvm_ft };
         }
-        if (nnamed > 0) {
-            func_info->named_result_names = names;
-            func_info->named_result_count = nnamed;
-        } else {
-            free(names);
-        }
+        func_info->named_results = results;
+        func_info->named_result_count = nnamed;
     }
 
     // Generate function body

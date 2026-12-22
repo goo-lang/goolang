@@ -380,6 +380,13 @@ typedef struct ArcReleaseSite {
     int          loop_depth;
 } ArcReleaseSite;
 
+// One named result `(x int)`: the variable that holds it, and its LLVM type.
+typedef struct {
+    char*        name;   // owned
+    LLVMValueRef slot;
+    LLVMTypeRef  type;
+} NamedResult;
+
 struct FunctionInfo {
     char* name;
     LLVMValueRef function;
@@ -413,11 +420,9 @@ struct FunctionInfo {
     size_t arc_release_count;
     size_t arc_release_capacity;
 
-    // Named return parameters (P3-5). When the function declares
-    // `(x int, y int)` results, these hold the result names in field
-    // order; a bare `return` loads each named-result local and builds the
-    // aggregate return value from them. NULL / 0 for ordinary functions.
-    char** named_result_names;
+    // Named return parameters (P3-5), in field order. codegen_emit_return
+    // reads and writes them. NULL / 0 for ordinary functions.
+    NamedResult* named_results;
     size_t named_result_count;
 
     // Number of defer statements emitted so far in this function. It only
@@ -659,6 +664,10 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
 int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 // Emit the current function's registered defers in LIFO order before a `ret`.
 void codegen_emit_deferred_calls(CodeGenerator* codegen);
+// Leave the function with a result: store it in the named results, run the
+// deferred calls, and return what the named results then hold. `value` has the
+// function's LLVM return type, or is NULL for a bare `return` of named results.
+void codegen_emit_return(CodeGenerator* codegen, LLVMValueRef value);
 // Decide a function's static/stack defer fork and set up the frame. Every
 // function generator calls it once, with the entry block as the insert point
 // and before any body statement (function_codegen.c).

@@ -131,7 +131,6 @@ Open defects, on 2026-12-21 (each links to its issue):
 **A program compiles or runs differently from Go**
 
 - [#528](https://github.com/goo-lang/goolang/issues/528): a deferred call does not run when a panic stops the program.
-- [#565](https://github.com/goo-lang/goolang/issues/565): a deferred function literal cannot change a named result.
 - [#536](https://github.com/goo-lang/goolang/issues/536): `fmt.Println` prints an argument before it evaluates the next argument.
 - [#531](https://github.com/goo-lang/goolang/issues/531): a typed constant expression that overflows compiles and wraps.
 - [#548](https://github.com/goo-lang/goolang/issues/548): a bare call that drops an `!T` result compiles. It must be a compile error.
