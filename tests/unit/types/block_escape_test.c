@@ -642,6 +642,60 @@ static TestRow rows[] = {
         "}\n",
         2, { false, true }
     },
+    {
+        // The environment is flat and holds the inner `p`. The store is to the
+        // `p` from outside the block, so its object leaves.
+        38, "store to an outer local that a local of the block shadows -> true",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    p := new(int)\n"
+        "    arena {\n"
+        "        if n > 9 {\n"
+        "            p := new(int)\n"
+        "            println(*p)\n"
+        "        }\n"
+        "        p = new(int)\n"
+        "    }\n"
+        "    return *p\n"
+        "}\n",
+        2, { false, true }
+    },
+    {
+        // The control: the store is to the local of the block.
+        39, "store to a local of the block that shadows an outer local -> false",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    p := new(int)\n"
+        "    arena {\n"
+        "        p := new(int)\n"
+        "        if n > 9 {\n"
+        "            p = new(int)\n"
+        "        }\n"
+        "        println(*p)\n"
+        "    }\n"
+        "    return *p\n"
+        "}\n",
+        2, { false, false }
+    },
+    {
+        // The `p` of the outer block is outside the inner one, at depth 1.
+        40, "store from an inner arena to a shadowed local of the outer arena -> true",
+        "package main\n"
+        "func f(n int) {\n"
+        "    arena {\n"
+        "        p := new(int)\n"
+        "        arena {\n"
+        "            if n > 9 {\n"
+        "                p := new(int)\n"
+        "                println(*p)\n"
+        "            }\n"
+        "            p = new(int)\n"
+        "        }\n"
+        "        println(*p)\n"
+        "    }\n"
+        "}\n",
+        3, { false, false, true }
+    },
 };
 
 

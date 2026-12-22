@@ -533,6 +533,7 @@ typedef struct {
 typedef struct {
     ASTNode base;
     struct ASTNode* body;   // Block statement whose allocations use the arena
+    size_t depth;           // set by the checker: 1 for an outermost block, 0 if not checked
 } ArenaBlockNode;
 
 // Inline assembly statement
@@ -563,6 +564,7 @@ typedef struct {
     bool reuses_variable;      // a target of `:=` that this scope already declares
     struct ASTNode* constant;  // see ast_constant_slot
     IdentBinding binding;
+    size_t arena_depth;        // how many arena blocks hold the DECLARATION (Scope.arena_depth)
 } IdentifierNode;
 
 // Literal

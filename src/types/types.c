@@ -1250,6 +1250,7 @@ Scope* scope_new(Scope* parent) {
     scope->parent = parent;
     scope->scope_id = parent ? parent->scope_id + 1 : 0;
     scope->is_function_boundary = 0;  // Closures Task 2: set explicitly by function/literal body pushes
+    scope->arena_depth = parent ? parent->arena_depth : 0;
 
     return scope;
 }

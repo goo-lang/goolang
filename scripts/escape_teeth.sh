@@ -119,7 +119,7 @@ PARAM_MUTATIONS=(
 )
 PARAM_EXPECTED=5
 
-# SOUNDNESS x3, PRECISION x2.
+# SOUNDNESS x4, PRECISION x2.
 BLOCK_MUTATIONS=(
 # PRECISION. new(T) stops being discovered as an alloc site. An undiscovered
 # site answers `true` from the public lookup, so only a row that expects a
@@ -136,6 +136,9 @@ BLOCK_MUTATIONS=(
 # FUNCTION's exit, always after this arena block closed and freed. Flipped to
 # false, a deferred argument is arena-freed before the deferred call reads it.
 "defer-is-like-go	    .defer_is_like_go = true,	    .defer_is_like_go = false,"
+# A variable from outside the block is not a local of the unit, also when a local
+# in the block has its name. Without the depth, block row 38 frees a live object.
+"outer-local-by-depth	        .min_arena_depth = u->depth,"
 # NO retention-return ENTRY HERE, unlike the param table. Not an oversight --
 # MEASURED as impossible to catch, and param_escape_test row 26 is the standing
 # proof. Sink #1 marks a returned value before on_return records the signal, so
@@ -145,7 +148,7 @@ BLOCK_MUTATIONS=(
 # back would make this gate permanently red for a condition no fixture can
 # reach, which teaches readers to ignore UNGUARDED. See block row 33.
 )
-BLOCK_EXPECTED=5
+BLOCK_EXPECTED=6
 
 # SOUNDNESS x3, PRECISION x0 -- see the two dropped entries noted below for why
 # this table is the shortest of the three.

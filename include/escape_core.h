@@ -376,6 +376,12 @@ struct EscapeCtx {
     // `func pick(id func(string) string)` took the top-level id's summary for
     // `id(x)`. NULL keeps the env-only test, which is the old behaviour.
     const FuncDeclNode* func;
+
+    // How many arena blocks hold the DECLARATION of a local of this unit, at
+    // least. 0 for a pass whose unit is a function. block_escape sets the depth
+    // of its block: a variable from outside the block is not a local of the unit,
+    // also when a local in the block has its name.
+    size_t min_arena_depth;
 };
 
 // Mark every slot in `t` as escaping FOR REASON `why`. Bounded by slot_count,

@@ -4456,7 +4456,13 @@ int type_check_statement(TypeChecker* checker, ASTNode* stmt) {
                 checker->tc_fctx.arena_chain[checker->tc_fctx.arena_chain_depth] = ab;
                 checker->tc_fctx.arena_chain_depth++;
             }
+            // A scope of its own, so that each variable of the block, and no
+            // other one, has the new depth (block_escape.c needs the answer).
+            scope_push(checker);
+            checker->current_scope->arena_depth++;
+            ab->depth = checker->current_scope->arena_depth;
             int ok = type_check_statement(checker, ab->body);
+            scope_pop(checker);
             if (pushed) checker->tc_fctx.arena_chain_depth--;
             return ok;
         }

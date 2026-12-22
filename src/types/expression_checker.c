@@ -1327,6 +1327,7 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
     }
 
     ident->binding = binding_of_scope(found_scope);
+    ident->arena_depth = found_scope->arena_depth;
 
     // A capture is a resolution that (a) had to leave at least one
     // function/literal body scope to find the binding, AND (b) landed on a

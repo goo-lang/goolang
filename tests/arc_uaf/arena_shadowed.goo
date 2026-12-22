@@ -1,0 +1,116 @@
+package main
+
+import "fmt"
+
+// A local of an arena block has the name of a variable from outside the block. A
+// store to the outer variable lets the object leave the block, so the object must
+// not live in the arena.
+
+type T struct {
+	x    int
+	next *T
+}
+
+func local(n int) int {
+	p := &T{x: 1}
+	arena {
+		if n > 100 {
+			p := &T{x: 2}
+			n = p.x
+		}
+		p = &T{x: n}
+	}
+	q := &T{x: 77}
+	return p.x + q.x
+}
+
+func param(p *T, n int) int {
+	arena {
+		for i := 0; i < 2; i++ {
+			p := &T{x: i}
+			n = n + p.x
+		}
+		p = &T{x: n}
+	}
+	q := &T{x: 77}
+	return p.x + q.x
+}
+
+func result(n int) (r *T) {
+	arena {
+		if n > 100 {
+			r := &T{x: 2}
+			n = r.x
+		}
+		r = &T{x: n}
+	}
+	return
+}
+
+func element(n int) int {
+	ps := make([]*T, 2)
+	arena {
+		x := &T{x: n}
+		if n > 0 {
+			ps := x
+			n = ps.x
+		}
+		ps[1] = x
+	}
+	q := &T{x: 77}
+	return ps[1].x + q.x
+}
+
+// The outer variable belongs to the outer arena, and the object to the inner one.
+func nested(n int) int {
+	sum := 0
+	arena {
+		p := &T{x: 1}
+		arena {
+			if n > 100 {
+				p := &T{x: 2}
+				n = p.x
+			}
+			p = &T{x: n}
+		}
+		q := &T{x: 77}
+		sum = p.x + q.x
+	}
+	return sum
+}
+
+// The arena is in the body of a function literal, and the outer variable is not.
+func literal(n int) int {
+	p := &T{x: 1}
+	f := func() int {
+		q := &T{x: 5}
+		arena {
+			if n > 100 {
+				q := &T{x: 2}
+				n = q.x
+			}
+			q = &T{x: n}
+		}
+		z := &T{x: 77}
+		return q.x + z.x
+	}
+	return f() + p.x
+}
+
+// The control: every use of the name in the block is the local of the block.
+func inside(n int) int {
+	p := &T{x: 1}
+	sum := 0
+	arena {
+		p := &T{x: n}
+		p = &T{x: n + 1, next: p}
+		sum = p.x + p.next.x
+	}
+	return sum + p.x
+}
+
+func main() {
+	for i := 0; i < 4; i++ {
+		fmt.Println(local(i), param(&T{x: 9}, i), result(i).x, element(i), nested(i), literal(i), inside(i))
+	}
+}

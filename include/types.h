@@ -462,6 +462,9 @@ struct Scope {
     // least one such scope before finding its binding. Tail-appended per
     // the no-header-deps convention (ast.h's M10 note).
     int is_function_boundary;
+    // How many `arena` blocks hold this scope. A new scope takes the number of
+    // its parent, and the scope of an arena block adds one.
+    size_t arena_depth;
 };
 
 // Imported package namespace. Each imported package owns an `exports` scope

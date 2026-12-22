@@ -2171,6 +2171,22 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "s", RELEASE_NO_ESCAPES } }, 1
     },
+    {
+        // The plan knows a local by its name, and the FIRST declaration is
+        // outside. The rebind in the block releases an object with no header.
+        141, "declared outside, and again inside `arena { }` -> refuse, ARENA",
+        "package main\n"
+        "func f() {\n"
+        "    z := new(int)\n"
+        "    println(*z)\n"
+        "    arena {\n"
+        "        z := new(int)\n"
+        "        z = new(int)\n"
+        "        println(*z)\n"
+        "    }\n"
+        "}\n",
+        "f", { { "z", RELEASE_NO_ARENA } }, 1
+    },
 };
 
 // =============================================================================

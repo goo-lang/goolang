@@ -82,6 +82,7 @@
 
 typedef struct {
     ASTNode*  body;         // ArenaBlockNode's ->body (borrowed)
+    size_t    depth;        // ArenaBlockNode's ->depth
     ASTNode** site_nodes;   // owned array of borrowed pointers
     size_t    site_count;
     size_t    site_cap;
@@ -101,11 +102,11 @@ static void unit_list_free(UnitList* list) {
     list->count = list->cap = 0;
 }
 
-// Appends a new (empty) unit for `body` and returns its index, or
+// Appends a new (empty) unit for `block` and returns its index, or
 // BLOCK_ESCAPE_NO_UNIT on allocation failure. Returned index stays valid
 // even if a later push reallocs `list->items` — callers must always index
 // through `list`, never cache a raw Unit* across a call that can grow it.
-static size_t unit_list_push(UnitList* list, ASTNode* body) {
+static size_t unit_list_push(UnitList* list, const ArenaBlockNode* block) {
     if (list->count >= list->cap) {
         size_t new_cap = list->cap ? list->cap * 2 : 8;
         Unit* grown = realloc(list->items, new_cap * sizeof(Unit));
@@ -114,7 +115,10 @@ static size_t unit_list_push(UnitList* list, ASTNode* body) {
         list->cap = new_cap;
     }
     Unit* u = &list->items[list->count];
-    u->body = body;
+    u->body = block->body;
+    // A block that the checker did not see: no variable is deep enough, so each
+    // store lets its value leave the block.
+    u->depth = block->depth ? block->depth : SIZE_MAX;
     u->site_nodes = NULL;
     u->site_count = 0;
     u->site_cap = 0;
@@ -410,8 +414,8 @@ static bool discover_stmt(ASTNode* stmt, UnitList* units, size_t unit_idx) {
                 break;
 
             case AST_ARENA_BLOCK: {
-                ASTNode* body = ((ArenaBlockNode*)stmt)->body;
-                size_t new_idx = unit_list_push(units, body);
+                const ArenaBlockNode* block = (const ArenaBlockNode*)stmt;
+                size_t new_idx = unit_list_push(units, block);
                 if (new_idx == BLOCK_ESCAPE_NO_UNIT) return false;
                 // A site declared textually within this block belongs to
                 // IT, not to whatever unit enclosed it (innermost-block
@@ -419,7 +423,7 @@ static bool discover_stmt(ASTNode* stmt, UnitList* units, size_t unit_idx) {
                 // arena block nested even deeper inside `body` is
                 // discovered by this same recursive call and becomes its
                 // own further-nested unit.
-                if (!discover_stmt(body, units, new_idx)) return false;
+                if (!discover_stmt(block->body, units, new_idx)) return false;
                 break;
             }
 
@@ -574,6 +578,7 @@ static void analyze_unit(const ParamEscapeResult* summaries, Unit* u, EscapeReas
         .reasons = reasons,
         .hooks = &BLOCK_HOOKS,
         .owner = &own,
+        .min_arena_depth = u->depth,
     };
 
     // Defensive backstop, not the termination argument (see
