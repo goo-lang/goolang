@@ -129,8 +129,15 @@ if [ "${1:-}" = "--self-test" ]; then
     bad=1
   fi
   if [ "$bad" -eq 0 ] && park_bin nohandoff "$NOH_SED" 2; then
-    if RUN_MAXPROCS=2 run_world "$W/nohandoff.bin" 2 > "$OUT" 2>&1; then
-      echo "$SELF: FAIL (stayed green with enter and exit as no-ops)"; bad=1
+    # The hang needs both workers to wait at the same time. On a processor that
+    # other work holds, a run misses it by chance (11 of 320 runs on one or two
+    # busy cores, 0 of 560 on a free machine), so a green run gets two more.
+    green=0
+    while [ "$green" -lt 3 ] && RUN_MAXPROCS=2 run_world "$W/nohandoff.bin" 2 > "$OUT" 2>&1; do
+      green=$((green + 1))
+    done
+    if [ "$green" -eq 3 ]; then
+      echo "$SELF: FAIL (stayed green three times with enter and exit as no-ops)"; bad=1
     elif grep -q 'nonzero exit or 30s timeout' "$OUT" && ! grep -q 'output not all-true' "$OUT"; then
       echo "    ok: enter and exit as no-ops hang world 2 at GOMAXPROCS=2 (far-probe timeout)"
     else
