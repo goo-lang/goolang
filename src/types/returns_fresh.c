@@ -647,19 +647,10 @@ static bool name_in(const char* const* arr, size_t n, const char* name) {
     return false;
 }
 
-// A parameter or a named result. Either one holds a value from outside F's own
-// allocations: the caller's argument, or a value the walk has no binding for.
-static bool is_param_or_result(const FreshFunc* f, const char* name) {
-    // Every parameter name, the receiver included: the parser splices it in as
-    // the head of `params`.
-    for (const ASTNode* p = f->decl->params; p; p = p->next) {
-        if (p->type != AST_VAR_DECL) { continue; }
-        const VarDeclNode* vd = (const VarDeclNode*)p;
-        if (name_in((const char* const*)vd->names, vd->name_count, name)) { return true; }
-    }
-    // Named results. A synthetic `_N` is the parser's name for an UNNAMED
-    // result and `_` is a discard; neither is a variable, so neither counts,
-    // the same filter param_escape's collect_result_names applies.
+// A synthetic `_N` is the parser's name for an UNNAMED result and `_` is a
+// discard; neither is a variable, so neither counts, the same filter
+// param_escape's collect_result_names applies.
+static bool is_named_result(const FreshFunc* f, const char* name) {
     const ASTNode* rt = f->decl->return_type;
     if (!rt || rt->type != AST_STRUCT_TYPE) { return false; }
     for (const ASTNode* fld = ((const StructTypeNode*)rt)->fields; fld; fld = fld->next) {
@@ -674,6 +665,30 @@ static bool is_param_or_result(const FreshFunc* f, const char* name) {
     return false;
 }
 
+// A parameter or a named result. Either one holds a value from outside F's own
+// allocations: the caller's argument, or a value the walk has no binding for.
+static bool is_param_or_result(const FreshFunc* f, const char* name) {
+    // Every parameter name, the receiver included: the parser splices it in as
+    // the head of `params`.
+    for (const ASTNode* p = f->decl->params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) { continue; }
+        const VarDeclNode* vd = (const VarDeclNode*)p;
+        if (name_in((const char* const*)vd->names, vd->name_count, name)) { return true; }
+    }
+    return is_named_result(f, name);
+}
+
+// Can code other than the return statements reach a named result? `return v`
+// stores v in the result, and the caller gets what the result holds after the
+// deferred calls. A closure or a pointer that reaches the result can replace
+// the value there, or keep it, so the returned expression proves nothing.
+static bool named_result_is_shared(const FreshFunc* f, const FreshScan* scan) {
+    for (size_t i = 0; i < scan->addr_count; i++) {
+        if (is_named_result(f, scan->addr_taken[i])) { return true; }
+    }
+    return false;
+}
+
 // Any name that is not a package-level one inside F: a callee spelled this way
 // is a closure or a method value, not the function the registry knows.
 static bool names_a_variable(const FreshClassify* c, const char* name) {
@@ -682,6 +697,38 @@ static bool names_a_variable(const FreshClassify* c, const char* name) {
         if (strcmp(c->scan->bindings[i].name, name) == 0) { return true; }
     }
     return false;
+}
+
+// `name.m()`: with a pointer receiver, m can replace the value of the local.
+static bool is_method_call_on(const ASTNode* call_expr, const char* name) {
+    const ASTNode* function = ((const CallExprNode*)call_expr)->function;
+    if (!function || function->type != AST_SELECTOR_EXPR) { return false; }
+    const ASTNode* receiver = ((const SelectorExprNode*)function)->expr;
+    return receiver && receiver->type == AST_IDENTIFIER
+           && strcmp(((const IdentifierNode*)receiver)->name, name) == 0;
+}
+
+const ASTNode* returns_fresh_only_value(FuncDeclNode* decl, const char* name) {
+    if (!decl || !decl->body || !name) { return NULL; }
+    const FreshFunc f = { .name = decl->name, .decl = decl };
+    if (is_param_or_result(&f, name)) { return NULL; }
+
+    FreshScan scan = {0};
+    scan_stmts(&scan, decl->body, decl->return_type != NULL);
+    size_t bindings = 0;
+    const ASTNode* value = NULL;
+    for (size_t i = 0; i < scan.binding_count; i++) {
+        if (strcmp(scan.bindings[i].name, name) != 0) { continue; }
+        bindings++;
+        value = scan.bindings[i].value;
+    }
+    bool proved = !scan.unreadable && bindings == 1U
+                  && !name_in(scan.addr_taken, scan.addr_count, name);
+    for (size_t i = 0; i < scan.call_count; i++) {
+        proved = proved && !is_method_call_on(scan.calls[i], name);
+    }
+    scan_free(&scan);
+    return proved ? value : NULL;
 }
 
 static void facts_add_callee(FreshFacts* facts, const char* name) {
@@ -875,7 +922,7 @@ static void collect_fresh_facts(const FreshFuncs* funcs, const FreshFunc* f,
     FreshScan scan = {0};
     ASTNode* body = f->decl->body;
     scan_stmts(&scan, body, f->decl->return_type != NULL);
-    if (scan.unreadable || scan.bare_return) {
+    if (scan.unreadable || scan.bare_return || named_result_is_shared(f, &scan)) {
         // A bare return gives the named results, which hold values from no
         // binding this walk records: their zero values, or a parameter.
         facts->borrowed = true;

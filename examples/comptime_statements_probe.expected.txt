@@ -1,0 +1,14 @@
+operators 87 87
+expressions 1099511627808 1099511627808
+unsigned 1 1
+assigned 1 1
+found 71097 71097
+not found -22 -22
+collatz 111 111
+forever 103 103
+shadow 2107 2107
+fibonacci 12586269025 12586269025
+several 633 633
+guarded 1 1 2 2
+words 8 8
+thousand 1005 1005

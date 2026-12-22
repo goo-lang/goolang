@@ -41,6 +41,7 @@
 #endif
 #include "runtime.h"
 #include "goo_os.h"
+#include <malloc.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -370,6 +371,11 @@ int main(int argc, char** argv) {
     // RLIMIT_CORE does not stop a handler that core_pattern names with a pipe.
     if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0) {
         return fail(argv[1], "prctl(PR_SET_DUMPABLE) failed");
+    }
+    // One malloc arena. glibc can give a new thread its own arena, which reserves
+    // 64 MB of address space, and retire-cycles would read that as a leak.
+    if (mallopt(M_ARENA_MAX, 1) != 1) {
+        return fail(argv[1], "mallopt(M_ARENA_MAX) failed");
     }
     goo_scheduler_init(goo_default_thread_count());
     for (size_t i = 0; i < sizeof SHAPES / sizeof SHAPES[0]; i++) {

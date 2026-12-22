@@ -1,0 +1,1 @@
+partition_zero_count_reject.goo:9:29: error: lanes.Partition: count 0 must divide the length 10

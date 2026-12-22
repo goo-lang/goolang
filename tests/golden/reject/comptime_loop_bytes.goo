@@ -1,0 +1,25 @@
+package main
+
+import "fmt"
+
+// Issue #561: each read of a string copies it, so a loop that reads a long string
+// must spend the byte budget. With no charge, this program compiled for 15
+// seconds.
+func spin(n int) int {
+	s := "x"
+	for i := 0; i < 20; i++ {
+		s += s
+	}
+	for i := 0; i < 1000; i++ {
+		for j := 0; j < 900; j++ {
+			_ = s
+		}
+	}
+	return n
+}
+
+comptime const SPIN int = spin(3)
+
+func main() {
+	fmt.Println(SPIN)
+}

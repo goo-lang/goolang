@@ -1,0 +1,31 @@
+[arc?] text: s -> RELEASE_NO_NO_BINDING
+[arc?] text: n -> RELEASE_NO_NO_BINDING
+[arc?] total: n -> RELEASE_NO_NO_BINDING
+[arc?] total: k -> RELEASE_NO_ESCAPES
+[arc?] total: t -> RELEASE_NO_ESCAPES
+[arc?] total: e -> RELEASE_OK
+[arc] total: will release e at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] fresh: k -> RELEASE_NO_NO_BINDING
+[arc?] loop: sum -> RELEASE_NO_NOT_OWNED
+[arc?] loop: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] loop: k -> RELEASE_NO_NOT_OWNED
+[arc?] loop: row -> RELEASE_OK
+[arc] loop: will release row at scope exit (field=-1, dtor=goo_map_dtor)
+[arc?] loop: empty -> RELEASE_OK
+[arc] loop: will release empty at scope exit (field=-1, dtor=goo_map_dtor)
+[arc?] keep: list -> RELEASE_NO_NO_BINDING
+[arc?] keep: k -> RELEASE_NO_NO_BINDING
+[arc?] keep: t -> RELEASE_NO_ESCAPES
+[arc?] nested: k -> RELEASE_NO_NO_BINDING
+[arc?] nested: inner -> RELEASE_NO_ESCAPES
+[arc?] wrap: k -> RELEASE_NO_NO_BINDING
+[arc?] wrap: t -> RELEASE_NO_ESCAPES
+[arc?] main: k -> RELEASE_NO_ESCAPES
+[arc?] main: f -> RELEASE_NO_NOT_OWNED
+[arc?] main: list -> RELEASE_NO_ESCAPES
+[arc?] main: n -> RELEASE_NO_NOT_OWNED
+[arc?] main: h -> RELEASE_NO_NOT_OWNED
+[arc?] __goo_lit_0: v -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_0: k -> RELEASE_NO_NO_BINDING
+[arc?] main: add -> RELEASE_NO_NOT_OWNED
+[arc?] main: a -> RELEASE_NO_NOT_OWNED

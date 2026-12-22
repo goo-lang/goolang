@@ -1,0 +1,16 @@
+// Spec: Statements / Defer + named results: `return 5` stores 5 in n, the
+// deferred call changes n, and the caller gets the changed value (#565).
+package main
+
+import "fmt"
+
+func f() (n int) {
+	defer func() {
+		n = n + 1
+	}()
+	return 5
+}
+
+func main() {
+	fmt.Println(f())
+}

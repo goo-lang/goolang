@@ -1,0 +1,1 @@
+comptime_unsupported_statement.goo:10:3: error: Constant 'GRADE' has no compile-time value: comptime cannot evaluate a switch statement

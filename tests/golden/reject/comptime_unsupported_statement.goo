@@ -1,0 +1,24 @@
+package main
+
+import "fmt"
+
+// Issue #561: the message must name the statement that comptime cannot
+// evaluate, and give the position of that statement.
+func grade(n int) int {
+	r := 0
+	for i := 0; i < n; i++ {
+		switch i {
+		case 2:
+			r += 10
+		default:
+			r++
+		}
+	}
+	return r
+}
+
+comptime const GRADE int = grade(4)
+
+func main() {
+	fmt.Println(GRADE)
+}

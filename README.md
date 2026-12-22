@@ -123,24 +123,18 @@ Open defects, on 2026-12-21 (each links to its issue):
 
 - [#538](https://github.com/goo-lang/goolang/issues/538): a generic function with two results (`a, ok := Two(x)`) crashes the compiler.
 - [#539](https://github.com/goo-lang/goolang/issues/539): `catch` on an element of a slice of error unions crashes the compiler.
-- [#537](https://github.com/goo-lang/goolang/issues/537): a `comptime const` whose call has a loop or returns an array crashes the compiler.
 - [#544](https://github.com/goo-lang/goolang/issues/544): `==` on two `interface{}` values fails in code generation.
 - [#543](https://github.com/goo-lang/goolang/issues/543): a typed `float32` constant emits invalid IR.
 - [#532](https://github.com/goo-lang/goolang/issues/532): `strconv.Itoa` of a field read through a pointer receiver emits invalid IR.
 
 **A program compiles or runs differently from Go**
 
-- [#528](https://github.com/goo-lang/goolang/issues/528): a deferred call does not run when a panic stops the program.
-- [#565](https://github.com/goo-lang/goolang/issues/565): a deferred function literal cannot change a named result.
 - [#536](https://github.com/goo-lang/goolang/issues/536): `fmt.Println` prints an argument before it evaluates the next argument.
 - [#531](https://github.com/goo-lang/goolang/issues/531): a typed constant expression that overflows compiles and wraps.
 - [#548](https://github.com/goo-lang/goolang/issues/548): a bare call that drops an `!T` result compiles. It must be a compile error.
 - [#553](https://github.com/goo-lang/goolang/issues/553): `n, _ = strconv.Atoi(s)` is refused (multiple assignment from an `!T` result).
 - [#554](https://github.com/goo-lang/goolang/issues/554): package `main` can use an unexported field of a goostd struct.
-- [#525](https://github.com/goo-lang/goolang/issues/525): the empty literal `Table{}` and a literal with name keys only, `Table{k: 3}`, of a named map type are refused (the rest of [#518](https://github.com/goo-lang/goolang/issues/518)). A literal with any other key (`Table{"k": 3}`) compiles.
 - [#524](https://github.com/goo-lang/goolang/issues/524): a local `comptime const` reads the package-level `comptime const` of the same name.
-- [#523](https://github.com/goo-lang/goolang/issues/523): a `const` in a `case` body stays visible after the `switch` statement.
-- [#561](https://github.com/goo-lang/goolang/issues/561): `comptime` cannot evaluate a function that has an assignment or a loop.
 
 **Runtime and scheduler**
 
@@ -153,7 +147,6 @@ Open defects, on 2026-12-21 (each links to its issue):
 - [#550](https://github.com/goo-lang/goolang/issues/550): `math.Tanh` is absent.
 - [#552](https://github.com/goo-lang/goolang/issues/552): `math.Log`, `Exp`, `Sin`, `Cos` and `Pow` follow the C library, not the bits of Go.
 - [#555](https://github.com/goo-lang/goolang/issues/555): each `lanes.Run` call leaves about 104 blocks in use.
-- [#556](https://github.com/goo-lang/goolang/issues/556): `lanes.Partition` does not panic when the count does not divide the length.
 
 ---
 

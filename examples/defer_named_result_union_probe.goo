@@ -1,0 +1,43 @@
+package main
+
+import "fmt"
+
+// Issue #565 for the result types that Go does not have: `!T`, where `try` can
+// leave the function, and `?T`.
+
+func check(n int) !int {
+	if n < 0 {
+		return error("negative")
+	}
+	return n
+}
+
+func kept(n int) (r !int) {
+	defer func() { fmt.Println("deferred", n) }()
+	v := try check(n)
+	return v + 1
+}
+
+func seen(n int) (r ?int) {
+	defer func() { fmt.Println("has a value", r != nil) }()
+	if n > 0 {
+		return n
+	}
+	return nil
+}
+
+func filled() (r ?int) {
+	defer func() { r = 80 }()
+	return nil
+}
+
+func main() {
+	c := kept(4) catch e { 0 }
+	d := kept(-4) catch e { 0 }
+	fmt.Println("kept", c, d)
+	seen(3)
+	seen(0)
+	if let v = filled() {
+		fmt.Println("filled", v)
+	}
+}

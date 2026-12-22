@@ -8,6 +8,7 @@
 
 #include "lane_ownership.h"
 #include "ownership_checker.h"
+#include "returns_fresh.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -63,6 +64,10 @@ typedef struct {
     // shadows an outer lane-derived name CAN false-reject. Same envelope as
     // obligation 1's flat moved_names table — documented, not accidental.
     const LaneDerivedSet* outer_derived;
+    // The function whose body is walked, and how many function literals enclose
+    // the current node. Only partition_known_length reads them.
+    FuncDeclNode* func;
+    size_t        literal_depth;
 } LaneWalkContext;
 
 static void lane_ctx_init(LaneWalkContext* ctx, TypeChecker* checker) {
@@ -71,6 +76,8 @@ static void lane_ctx_init(LaneWalkContext* ctx, TypeChecker* checker) {
     ctx->bindings = NULL;
     ctx->consumed_count = 0;
     ctx->outer_derived = NULL;
+    ctx->func = NULL;
+    ctx->literal_depth = 0;
 }
 
 // Reset per-function state before/after walking one FuncDeclNode's body.
@@ -173,6 +180,49 @@ static int lane_call_is_partition(TypeChecker* checker, ASTNode* call_expr) {
     const char* selector = NULL;
     if (!lane_call_is_lanes_selector(checker, call_expr, &selector)) return 0;
     return selector && strcmp(selector, "Partition") == 0;
+}
+
+// The length of the slice that `arr` gives, when it is a compile-time constant: a
+// literal, a `make` with a constant length, or a local that holds one of them in
+// all of the function. An element write cannot change the length.
+static bool partition_known_length(const LaneWalkContext* ctx, const ASTNode* arr, uint64_t* len) {
+    if (arr->type == AST_IDENTIFIER) {
+        const char* name = ((const IdentifierNode*)arr)->name;
+        // returns_fresh_only_value does not know a literal's own names, or a
+        // package variable of the same name.
+        TypeChecker* checker = ctx->checker;
+        FuncDeclNode* func = ctx->func;
+        if (ctx->literal_depth > 0U || type_checker_lookup_variable(checker, name)) { return false; }
+        arr = returns_fresh_only_value(func, name);
+        if (!arr) { return false; }
+    }
+    if (arr->type == AST_CALL_EXPR) {
+        const CallExprNode* call = (const CallExprNode*)arr;
+        *len = call->make_len;
+        return call->make_len_known;
+    }
+    if (arr->type != AST_SLICE_EXPR) { return false; }
+    *len = 0;
+    for (const ASTNode* e = ((const SliceLitNode*)arr)->elements; e; e = e->next) {
+        if (e->type == AST_KEYED_ELEMENT) { return false; }
+        (*len)++;
+    }
+    return true;
+}
+
+// Partition panics at run time when the count does not divide the length. When
+// both are constants, that is a compile error (issue #556).
+static void lane_check_partition_length(LaneWalkContext* ctx, const CallExprNode* call) {
+    uint64_t len = 0;
+    if (!call->args || !call->args->next || call->comptime_value_arg_count != 1U
+        || !partition_known_length(ctx, call->args, &len)) {
+        return;
+    }
+    const int64_t count = call->comptime_value_args[0];
+    if (count > 0 && len % (uint64_t)count == 0U) { return; }
+    type_error(ctx->checker, call->args->next->pos,
+               "lanes.Partition: count %lld must divide the length %llu",
+               (long long)count, (unsigned long long)len);
 }
 
 // Same package-identity detection as lane_call_is_partition, for `lanes.Run`
@@ -347,6 +397,7 @@ static void lane_check_reads(LaneWalkContext* ctx, ASTNode* expr) {
                 lane_handle_run_boundary(ctx, call);
                 return;
             }
+            if (lane_call_is_partition(ctx->checker, expr)) { lane_check_partition_length(ctx, call); }
             lane_check_reads(ctx, call->function);
             for (ASTNode* a = call->args; a; a = a->next) lane_check_reads(ctx, a);
             return;
@@ -356,7 +407,9 @@ static void lane_check_reads(LaneWalkContext* ctx, ASTNode* expr) {
             // inside a closure defined later in the same function is still
             // a use-after-move (self-review: nested-block/closure reads
             // must reject too).
+            ctx->literal_depth++;
             lane_walk_stmt(ctx, ((FuncLitNode*)expr)->body);
+            ctx->literal_depth--;
             return;
         default:
             return;  // fail closed: unrecognized shape -> not flagged
@@ -374,6 +427,7 @@ static void lane_handle_var_decl(LaneWalkContext* ctx, VarDeclNode* vd) {
 
     if (vd->values->type == AST_CALL_EXPR && lane_call_is_partition(ctx->checker, vd->values)) {
         CallExprNode* call = (CallExprNode*)vd->values;
+        lane_check_partition_length(ctx, call);
         ASTNode* arr_arg = call->args;                    // arr — the moved source
         ASTNode* count_arg = arr_arg ? arr_arg->next : NULL;  // comptime count
 
@@ -716,7 +770,9 @@ static void lane_handle_run_boundary(LaneWalkContext* ctx, CallExprNode* call) {
     // rule can enforce category (iii).
     const LaneDerivedSet* saved = ctx->outer_derived;
     ctx->outer_derived = &derived;
+    ctx->literal_depth++;
     lane_walk_stmt(ctx, body->body);
+    ctx->literal_depth--;
     ctx->outer_derived = saved;
 }
 
@@ -812,6 +868,7 @@ int lane_ownership_check_program(TypeChecker* checker, ASTNode* program) {
         FuncDeclNode* func = (FuncDeclNode*)decl;
 
         lane_ctx_reset_for_function(&ctx);  // Option A: no cross-function analysis
+        ctx.func = func;
         lane_walk_stmt(&ctx, func->body);
     }
 

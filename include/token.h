@@ -177,6 +177,24 @@ typedef enum {
     TOKEN_COUNT         // Total number of token types
 } TokenType;
 
+// The operator of a compound assignment: TOKEN_PLUS for `+=`. TOKEN_UNKNOWN for
+// any other token.
+static inline TokenType token_compound_base(TokenType op) {
+    switch (op) {
+        case TOKEN_PLUS_ASSIGN:   return TOKEN_PLUS;
+        case TOKEN_MINUS_ASSIGN:  return TOKEN_MINUS;
+        case TOKEN_MUL_ASSIGN:    return TOKEN_MULTIPLY;
+        case TOKEN_DIV_ASSIGN:    return TOKEN_DIVIDE;
+        case TOKEN_MOD_ASSIGN:    return TOKEN_MODULO;
+        case TOKEN_AND_ASSIGN:    return TOKEN_BIT_AND;
+        case TOKEN_OR_ASSIGN:     return TOKEN_BIT_OR;
+        case TOKEN_XOR_ASSIGN:    return TOKEN_BIT_XOR;
+        case TOKEN_LSHIFT_ASSIGN: return TOKEN_LSHIFT;
+        case TOKEN_RSHIFT_ASSIGN: return TOKEN_RSHIFT;
+        default:                  return TOKEN_UNKNOWN;
+    }
+}
+
 // Position information for tokens
 typedef struct {
     int line;

@@ -1,0 +1,1 @@
+comptime_reused_name.goo:11:2: error: Constant 'REUSED' has no compile-time value: the value does not have the type of 'a'

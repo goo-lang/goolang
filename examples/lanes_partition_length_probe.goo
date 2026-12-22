@@ -1,0 +1,162 @@
+package main
+
+import "fmt"
+import "lanes"
+
+// Issue #556: the compile error for a count that does not divide the length must
+// not refuse a program whose length is correct at run time. In each function
+// here a name that looks like a constant length has a different length, or the
+// division is exact.
+
+var data = make([]float64, 8)
+
+func cells(p lanes.Partitioned) int {
+	out := lanes.Run(p, 1, func(ctx *lanes.Lane) {
+		own := ctx.Own()
+		for i := range own {
+			own[i] = own[i] + 1.0
+		}
+	})
+	return len(out)
+}
+
+func exact() int {
+	xs := make([]float64, 9)
+	return cells(lanes.Partition(xs, 3))
+}
+
+func grown() int {
+	xs := make([]float64, 10)
+	xs = append(xs, 1.0)
+	xs = append(xs, 2.0)
+	return cells(lanes.Partition(xs, 3))
+}
+
+func replacedLater() int {
+	total := 0
+	xs := make([]float64, 10)
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			p := lanes.Partition(xs, 3)
+			total = cells(p)
+		}
+		xs = make([]float64, 12)
+	}
+	return total
+}
+
+// The branch that gives a length of 10 does not run.
+func branchNotTaken(replace bool) int {
+	xs := make([]float64, 9)
+	if replace {
+		xs = make([]float64, 10)
+	}
+	return cells(lanes.Partition(xs, 3))
+}
+
+func resize(p *[]float64) { *p = make([]float64, 6) }
+
+func byAddress() int {
+	xs := make([]float64, 10)
+	resize(&xs)
+	return cells(lanes.Partition(xs, 3))
+}
+
+type Cells []float64
+
+func (c *Cells) resize() { *c = make([]float64, 9) }
+
+// A method with a pointer receiver replaces the slice.
+func byMethod() int {
+	var xs Cells = make([]float64, 10)
+	xs.resize()
+	return cells(lanes.Partition(xs, 3))
+}
+
+func byDeferredMethod() int {
+	total := 0
+	var xs Cells = make([]float64, 10)
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			total = cells(lanes.Partition(xs, 3))
+		}
+		defer xs.resize()
+		xs.resize()
+	}
+	return total
+}
+
+func byClosure() int {
+	xs := make([]float64, 10)
+	set := func() { xs = make([]float64, 6) }
+	set()
+	return cells(lanes.Partition(xs, 3))
+}
+
+// The inner data has 10 cells, and the partition reads the package variable.
+func global() int {
+	n := 0
+	if n == 0 {
+		data := make([]float64, 10)
+		n = len(data)
+	}
+	return cells(lanes.Partition(data, 4)) + n
+}
+
+// The inner xs has 10 cells, and the partition reads the parameter.
+func parameter(xs []float64) int {
+	n := 0
+	if n == 0 {
+		xs := make([]float64, 10)
+		n = len(xs)
+	}
+	return cells(lanes.Partition(xs, 4)) + n
+}
+
+// The parameter of the literal hides xs.
+func literalParameter() int {
+	xs := make([]float64, 10)
+	f := func(xs []float64) int { return cells(lanes.Partition(xs, 3)) }
+	return f(make([]float64, 6)) + len(xs)
+}
+
+// The local n is 12 here, and the constant n is 10.
+const n = 10
+
+func hiddenConstant() int {
+	n := 12
+	xs := make([]float64, n)
+	return cells(lanes.Partition(xs, 3))
+}
+
+func max(a int, b int) int { return a + b }
+
+// These are not the builtins, and the lengths are 9 and 12.
+func ownMinMax() int {
+	min := func(a int, b int) int { return a * b }
+	xs := make([]float64, max(4, 5))
+	ys := make([]float64, min(3, 4))
+	return cells(lanes.Partition(xs, 3)) + cells(lanes.Partition(ys, 3))
+}
+
+func empty() int {
+	xs := make([]float64, 0)
+	return cells(lanes.Partition(xs, 3))
+}
+
+func main() {
+	fmt.Println("exact", exact())
+	fmt.Println("grown", grown())
+	fmt.Println("replaced", replacedLater())
+	fmt.Println("branch", branchNotTaken(false))
+	fmt.Println("address", byAddress())
+	fmt.Println("method", byMethod())
+	fmt.Println("deferred", byDeferredMethod())
+	fmt.Println("closure", byClosure())
+	fmt.Println("global", global())
+	fmt.Println("parameter", parameter(make([]float64, 8)))
+	fmt.Println("literal", literalParameter())
+	fmt.Println("hidden", hiddenConstant())
+	fmt.Println("minmax", ownMinMax())
+	fmt.Println("empty", empty())
+}

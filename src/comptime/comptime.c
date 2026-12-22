@@ -9,14 +9,119 @@
 #include <stdarg.h>
 
 static ComptimeResult* comptime_eval_binary_expr(ComptimeContext* ctx, ASTNode* expr);
-static ComptimeResult* comptime_charge_bytes(ComptimeContext* ctx, size_t n, Position pos);
 static ComptimeResult* comptime_eval_unary_expr(ComptimeContext* ctx, ASTNode* expr);
 static ComptimeResult* comptime_eval_identifier(ComptimeContext* ctx, ASTNode* expr);
-// Non-static — also called from the bridge (comptime_types.c, type_checker glue).
-// Forward-declared here because the block walker at line ~1085 calls it before
-// its definition further down the file.
-ComptimeResult* comptime_eval_statement_enhanced(ComptimeContext* ctx, ASTNode* stmt);
 ComptimeResult* comptime_eval_function_call_enhanced(ComptimeContext* ctx, ASTNode* call);
+
+static ComptimeResult* comptime_refuse(const char* message, Position pos) {
+    return comptime_result_new(NULL, comptime_error_new(message, pos), NULL);
+}
+
+static ComptimeResult* comptime_refuse_name(const char* message, const char* name, Position pos) {
+    char text[256];
+    snprintf(text, sizeof(text), "%s '%s'", message, name);
+    return comptime_refuse(text, pos);
+}
+
+// Refuses a node that this engine does not know, by the name that the user knows.
+static ComptimeResult* comptime_refuse_form(const ASTNode* node) {
+    static const char* const names[AST_NODE_COUNT] = {
+        [AST_IF_LET_STMT] = "an if let statement",
+        [AST_DEFER_STMT] = "a defer statement",
+        [AST_GO_STMT] = "a go statement",
+        [AST_SELECT_STMT] = "a select statement",
+        [AST_SWITCH_STMT] = "a switch statement",
+        [AST_TYPE_SWITCH] = "a type switch",
+        [AST_LABEL_STMT] = "a label",
+        [AST_BREAK_LABEL_STMT] = "a break with a label",
+        [AST_CONTINUE_LABEL_STMT] = "a continue with a label",
+        [AST_GOTO_STMT] = "a goto statement",
+        [AST_ARENA_BLOCK] = "an arena block",
+        [AST_INDEX_EXPR] = "an index expression",
+        [AST_SLICE_INDEX_EXPR] = "a slice expression",
+        [AST_SELECTOR_EXPR] = "a field or a name of another package",
+        [AST_ARRAY_LITERAL] = "an array literal",
+        [AST_SLICE_EXPR] = "a slice literal",
+        [AST_STRUCT_LITERAL] = "a struct literal",
+        [AST_FUNC_LIT] = "a function literal",
+        [AST_TYPE_ASSERT] = "a type assertion",
+        [AST_TRY_EXPR] = "a try expression",
+        [AST_CATCH_EXPR] = "a catch expression",
+        [AST_MATCH_EXPR] = "a match expression",
+    };
+    const char* name = names[node->type];
+    char text[256];
+    snprintf(text, sizeof(text), "comptime cannot evaluate %s", name ? name : "this code");
+    return comptime_refuse(text, node->pos);
+}
+
+// The result of a statement that has no value.
+static ComptimeResult* comptime_done(ComptimeFlow flow) {
+    ComptimeResult* result = comptime_result_new(comptime_value_new(COMPTIME_VALUE_NULL), NULL, NULL);
+    result->flow = flow;
+    return result;
+}
+
+// Moves the value out of `result`, and frees the rest.
+static ComptimeValue* comptime_take_value(ComptimeResult* result) {
+    ComptimeValue* value = result->value;
+    result->value = NULL;
+    comptime_result_free(result);
+    return value;
+}
+
+// Charge one step against the evaluation's total budget. Returns an error
+// result once the budget is spent, otherwise NULL.
+static ComptimeResult* comptime_charge_step(ComptimeContext* ctx, Position pos) {
+    if (++ctx->root->steps <= GOO_COMPTIME_STEP_BUDGET) { return NULL; }
+    return comptime_refuse(GOO_COMPTIME_BUDGET_ERROR, pos);
+}
+
+// Charge `n` bytes against the evaluation's byte budget. Returns an error
+// result once the budget is spent, otherwise NULL.
+static ComptimeResult* comptime_charge_bytes(ComptimeContext* ctx, size_t n, Position pos) {
+    // Compare against the remainder so a huge `n` cannot wrap the sum.
+    if (n <= GOO_COMPTIME_BYTE_BUDGET - ctx->root->bytes
+        && ctx->root->bytes <= GOO_COMPTIME_BYTE_BUDGET) {
+        ctx->root->bytes += n;
+        return NULL;
+    }
+    return comptime_refuse(GOO_COMPTIME_BYTE_ERROR, pos);
+}
+
+// Bytes of variable-size payload that copying `v` allocates. Fixed-size
+// values cost nothing here: the step budget already bounds how many exist.
+static size_t comptime_value_bytes(const ComptimeValue* v) {
+    if (!v) { return 0; }
+    size_t n = 0;
+    switch (v->type) {
+        case COMPTIME_VALUE_STRING:
+            if (v->string_value) { n += strlen(v->string_value) + 1u; }
+            break;
+        case COMPTIME_VALUE_ARRAY:
+            for (size_t i = 0; i < v->array_value.count; i++) {
+                n += sizeof(ComptimeValue*) + comptime_value_bytes(v->array_value.elements[i]);
+            }
+            break;
+        case COMPTIME_VALUE_STRUCT:
+            for (size_t i = 0; i < v->struct_value.field_count; i++) {
+                n += sizeof(ComptimeValue*) + comptime_value_bytes(v->struct_value.field_values[i]);
+            }
+            break;
+        default:
+            break;
+    }
+    return n;
+}
+
+// The result `copy`, which it owns. A loop can copy a long string many times, so
+// each copy counts against the byte budget.
+static ComptimeResult* comptime_copied(ComptimeContext* ctx, ComptimeValue* copy, Position pos) {
+    ComptimeResult* over_bytes = comptime_charge_bytes(ctx, comptime_value_bytes(copy), pos);
+    if (!over_bytes) { return comptime_result_new(copy, NULL, NULL); }
+    comptime_value_free(copy);
+    return over_bytes;
+}
 
 // Evaluate an expression at compile time
 ComptimeResult* comptime_eval_expression(ComptimeContext* ctx, ASTNode* expr) {
@@ -30,7 +135,7 @@ ComptimeResult* comptime_eval_expression(ComptimeContext* ctx, ASTNode* expr) {
             if (!value) {
                 return comptime_result_new(NULL, comptime_error_new("Unsupported literal in comptime evaluation", expr->pos), NULL);
             }
-            return comptime_result_new(value, NULL, NULL);
+            return comptime_copied(ctx, value, expr->pos);
         }
         
         case AST_IDENTIFIER: {
@@ -53,11 +158,8 @@ ComptimeResult* comptime_eval_expression(ComptimeContext* ctx, ASTNode* expr) {
             return comptime_eval_function_call_enhanced(ctx, expr);
         }
         
-        default: {
-            char error_msg[256];
-            snprintf(error_msg, sizeof(error_msg), "Unsupported expression type in comptime evaluation: %d", expr->type);
-            return comptime_result_new(NULL, comptime_error_new(error_msg, expr->pos), NULL);
-        }
+        default:
+            return comptime_refuse_form(expr);
     }
 }
 
@@ -67,12 +169,10 @@ static ComptimeResult* comptime_eval_identifier(ComptimeContext* ctx, ASTNode* e
     ComptimeValue* value = comptime_context_lookup_var(ctx, ident->name);
     
     if (!value) {
-        char error_msg[256];
-        snprintf(error_msg, sizeof(error_msg), "Undefined variable in comptime context: %s", ident->name);
-        return comptime_result_new(NULL, comptime_error_new(error_msg, expr->pos), NULL);
+        return comptime_refuse_name("comptime has no value for", ident->name, expr->pos);
     }
     
-    return comptime_result_new(comptime_value_copy(value), NULL, NULL);
+    return comptime_copied(ctx, comptime_value_copy(value), expr->pos);
 }
 
 // Joins the text of two values. At least one is a string.
@@ -95,83 +195,45 @@ static ComptimeResult* comptime_concat(ComptimeContext* ctx, const ComptimeValue
     return result;
 }
 
+// `left op right`, for two values.
+static ComptimeResult* comptime_apply_binary(ComptimeContext* ctx, TokenType op, const ComptimeValue* left,
+                                             const ComptimeValue* right, Position pos) {
+    if (op == TOKEN_PLUS && (left->type == COMPTIME_VALUE_STRING || right->type == COMPTIME_VALUE_STRING)) {
+        return comptime_concat(ctx, left, right, pos);
+    }
+    const char* why = "comptime cannot apply this operator to these operands";
+    ComptimeValue* value = NULL;
+    if (comptime_value_is_numeric(left) && comptime_value_is_numeric(right)) {
+        value = comptime_numeric_binary(op, left, right, &why);
+    } else if (left->type == COMPTIME_VALUE_BOOL && right->type == COMPTIME_VALUE_BOOL) {
+        if (op == TOKEN_EQ) { value = comptime_value_from_bool(left->bool_value == right->bool_value); }
+        if (op == TOKEN_NE) { value = comptime_value_from_bool(left->bool_value != right->bool_value); }
+    } else {
+        // No other pair of values has an operator here.
+    }
+    return value ? comptime_result_new(value, NULL, NULL) : comptime_refuse(why, pos);
+}
+
 // Evaluate a binary expression
 static ComptimeResult* comptime_eval_binary_expr(ComptimeContext* ctx, ASTNode* expr) {
     BinaryExprNode* binary = (BinaryExprNode*)expr;
+    const bool logical = (binary->operator == TOKEN_AND) || (binary->operator == TOKEN_OR);
     
-    // Evaluate left operand
-    ComptimeResult* left_result = comptime_eval_expression(ctx, binary->left);
-    if (left_result->error) {
-        return left_result;
+    ComptimeResult* left = comptime_eval_expression(ctx, binary->left);
+    if (left->error) { return left; }
+    // `false && f()` and `true || f()` do not run the right side.
+    if (logical && comptime_value_is_truthy(left->value) == (binary->operator == TOKEN_OR)) { return left; }
+    
+    ComptimeResult* right = comptime_eval_expression(ctx, binary->right);
+    if (right->error || logical) {
+        comptime_result_free(left);
+        return right;
     }
     
-    // Evaluate right operand
-    ComptimeResult* right_result = comptime_eval_expression(ctx, binary->right);
-    if (right_result->error) {
-        comptime_result_free(left_result);
-        return right_result;
-    }
-    
-    const ComptimeValue* left_val = left_result->value;
-    const ComptimeValue* right_val = right_result->value;
-    ComptimeValue* result_val = NULL;
-    
-    if (binary->operator == TOKEN_PLUS
-        && (left_val->type == COMPTIME_VALUE_STRING || right_val->type == COMPTIME_VALUE_STRING)) {
-        ComptimeResult* joined = comptime_concat(ctx, left_val, right_val, expr->pos);
-        comptime_result_free(left_result);
-        comptime_result_free(right_result);
-        return joined;
-    }
-    
-    const char* why = "Type error in binary operation";
-    const bool both_bool = left_val->type == COMPTIME_VALUE_BOOL && right_val->type == COMPTIME_VALUE_BOOL;
-    
-    switch (binary->operator) {
-        case TOKEN_PLUS:
-        case TOKEN_MINUS:
-        case TOKEN_MULTIPLY:
-        case TOKEN_DIVIDE:
-        case TOKEN_EQ:
-        case TOKEN_NE:
-        case TOKEN_LT:
-        case TOKEN_LE:
-        case TOKEN_GT:
-        case TOKEN_GE:
-            if (comptime_value_is_numeric(left_val) && comptime_value_is_numeric(right_val)) {
-                result_val = comptime_numeric_binary(binary->operator, left_val, right_val, &why);
-            } else if (both_bool && binary->operator == TOKEN_EQ) {
-                result_val = comptime_value_from_bool(left_val->bool_value == right_val->bool_value);
-            } else if (both_bool && binary->operator == TOKEN_NE) {
-                result_val = comptime_value_from_bool(left_val->bool_value != right_val->bool_value);
-            }
-            break;
-            
-        case TOKEN_AND:
-            result_val = comptime_value_from_bool(comptime_value_is_truthy(left_val) && comptime_value_is_truthy(right_val));
-            break;
-            
-        case TOKEN_OR:
-            result_val = comptime_value_from_bool(comptime_value_is_truthy(left_val) || comptime_value_is_truthy(right_val));
-            break;
-            
-        default: {
-            char error_msg[256];
-            snprintf(error_msg, sizeof(error_msg), "Unsupported binary operator in comptime evaluation: %d", binary->operator);
-            comptime_result_free(left_result);
-            comptime_result_free(right_result);
-            return comptime_result_new(NULL, comptime_error_new(error_msg, expr->pos), NULL);
-        }
-    }
-    
-    comptime_result_free(left_result);
-    comptime_result_free(right_result);
-    
-    if (!result_val) {
-        return comptime_result_new(NULL, comptime_error_new(why, expr->pos), NULL);
-    }
-    
-    return comptime_result_new(result_val, NULL, NULL);
+    ComptimeResult* result = comptime_apply_binary(ctx, binary->operator, left->value, right->value, expr->pos);
+    comptime_result_free(left);
+    comptime_result_free(right);
+    return result;
 }
 
 // Evaluate a unary expression
@@ -185,7 +247,7 @@ static ComptimeResult* comptime_eval_unary_expr(ComptimeContext* ctx, ASTNode* e
     
     const ComptimeValue* operand_val = operand_result->value;
     ComptimeValue* result_val = NULL;
-    const char* why = "Type error in unary operation";
+    const char* why = "comptime cannot apply this operator to this operand";
     
     switch (unary->operator) {
         case TOKEN_MINUS:
@@ -209,12 +271,15 @@ static ComptimeResult* comptime_eval_unary_expr(ComptimeContext* ctx, ASTNode* e
             result_val = comptime_value_from_bool(!comptime_value_is_truthy(operand_val));
             break;
             
-        default: {
-            char error_msg[256];
-            snprintf(error_msg, sizeof(error_msg), "Unsupported unary operator in comptime evaluation: %d", unary->operator);
-            comptime_result_free(operand_result);
-            return comptime_result_new(NULL, comptime_error_new(error_msg, expr->pos), NULL);
-        }
+        case TOKEN_BIT_XOR:
+        case TOKEN_BIT_NOT:
+            if (comptime_value_is_numeric(operand_val)) {
+                result_val = comptime_numeric_complement(operand_val, &why);
+            }
+            break;
+            
+        default:
+            break;
     }
     
     comptime_result_free(operand_result);
@@ -355,89 +420,192 @@ static ComptimeResult* comptime_declare(const ComptimeContext* ctx, ComptimeValu
     return comptime_result_new(NULL, comptime_error_new("Value does not have the declared type in comptime evaluation", pos), NULL);
 }
 
-// Evaluate a statement at compile time
-ComptimeResult* comptime_eval_statement(ComptimeContext* ctx, ASTNode* stmt) {
-    if (!ctx || !stmt) {
-        return comptime_result_new(NULL, comptime_error_new("Invalid context or statement", (Position){0}), NULL);
+// The zero value of a declared type, or NULL when comptime has none.
+static ComptimeValue* comptime_zero(const ComptimeContext* ctx, ASTNode* type_node) {
+    const ComptimeContext* root = ctx->root;
+    if (!type_node || !root->resolve_type || comptime_has_type_param(ctx->func, type_node)) { return NULL; }
+    const TypeKind kind = root->resolve_type(root->resolve_env, type_node);
+    if (kind == TYPE_STRING) { return comptime_value_from_string(""); }
+    if (kind == TYPE_BOOL) { return comptime_value_from_bool(false); }
+    return comptime_numeric_zero(kind);
+}
+
+// Declares variable `name` in `ctx` with the value `v`, which it owns. Returns an
+// error result, or NULL.
+static ComptimeResult* comptime_bind(ComptimeContext* ctx, const char* name, ComptimeValue* v, ASTNode* type_node,
+                                     Position pos) {
+    ComptimeResult* refused = comptime_declare(ctx, v, type_node, pos);
+    if (!refused && !comptime_context_bind_var(ctx, name, v)) { refused = comptime_refuse("Failed to bind variable", pos); }
+    if (refused) { comptime_value_free(v); }
+    return refused;
+}
+
+// Gives `v` the type of the variable that has the value `old`.
+static bool comptime_convert_like(ComptimeValue* v, const ComptimeValue* old) {
+    if (comptime_value_is_numeric(old)) { return comptime_numeric_assign(v, old->num_kind); }
+    return v->type == old->type;
+}
+
+// The variable that an assignment names, or NULL for `s[i]`, `p.x` and so on. The
+// engine runs before the checker reads the body, so `:=` can have these too.
+static const char* comptime_target_name(const ASTNode* target) {
+    return (target->type == AST_IDENTIFIER) ? ((const IdentifierNode*)target)->name : NULL;
+}
+
+// `target = v`: the value takes the type of the variable. Owns `v`. Returns an
+// error result, or NULL.
+static ComptimeResult* comptime_assign(const ComptimeContext* ctx, const ASTNode* target, ComptimeValue* v) {
+    const char* name = comptime_target_name(target);
+    ComptimeValue** slot = comptime_context_var_slot(ctx, name);
+    ComptimeResult* refused = NULL;
+    if (!name) {
+        refused = comptime_refuse("comptime can assign to a variable only", target->pos);
+    } else if (strcmp(name, "_") == 0) {
+        slot = NULL;   // the value is dropped below
+    } else if (!slot) {
+        refused = comptime_refuse_name("comptime cannot assign to", name, target->pos);
+    } else if (!comptime_convert_like(v, *slot)) {
+        refused = comptime_refuse_name("the value does not have the type of", name, target->pos);
+    } else {
+        // The variable can take the value.
     }
-    
-    switch (stmt->type) {
-        case AST_EXPR_STMT: {
-            ExprStmtNode* expr_stmt = (ExprStmtNode*)stmt;
-            return comptime_eval_expression(ctx, expr_stmt->expr);
-        }
-        
-        case AST_CONST_DECL: {
-            ConstDeclNode* const_decl = (ConstDeclNode*)stmt;
-            
-            // For simplicity, handle single constant declaration
-            if (const_decl->name_count != 1) {
-                return comptime_result_new(NULL, comptime_error_new("Multiple constants not supported in comptime", stmt->pos), NULL);
-            }
-            
-            // Evaluate the initializer expression
-            ComptimeResult* init_result = comptime_eval_expression(ctx, const_decl->values);
-            if (init_result->error) {
-                return init_result;
-            }
-            if (const_decl->type) {   // `const k = 5` stays untyped
-                ComptimeResult* mismatch = comptime_declare(ctx, init_result->value, const_decl->type, stmt->pos);
-                if (mismatch) {
-                    comptime_result_free(init_result);
-                    return mismatch;
-                }
-            }
-            
-            // Bind the constant in the context
-            if (!comptime_context_bind_var(ctx, const_decl->names[0], comptime_value_copy(init_result->value))) {
-                comptime_result_free(init_result);
-                return comptime_result_new(NULL, comptime_error_new("Failed to bind constant", stmt->pos), NULL);
-            }
-            
-            return init_result;
-        }
-        
-        case AST_VAR_DECL: {
-            VarDeclNode* var_decl = (VarDeclNode*)stmt;
-            
-            // For simplicity, handle single variable declaration
-            if (var_decl->name_count != 1) {
-                return comptime_result_new(NULL, comptime_error_new("Multiple variables not supported in comptime", stmt->pos), NULL);
-            }
-            
-            ComptimeValue* init_val = NULL;
-            if (var_decl->values) {
-                ComptimeResult* init_result = comptime_eval_expression(ctx, var_decl->values);
-                if (init_result->error) {
-                    return init_result;
-                }
-                init_val = init_result->value;
-                init_result->value = NULL; // Transfer ownership
-                comptime_result_free(init_result);
-                ComptimeResult* mismatch = comptime_declare(ctx, init_val, var_decl->type, stmt->pos);
-                if (mismatch) {
-                    comptime_value_free(init_val);
-                    return mismatch;
-                }
-            } else {
-                init_val = comptime_value_new(COMPTIME_VALUE_UNDEFINED);
-            }
-            
-            // Bind the variable in the context
-            if (!comptime_context_bind_var(ctx, var_decl->names[0], init_val)) {
-                comptime_value_free(init_val);
-                return comptime_result_new(NULL, comptime_error_new("Failed to bind variable", stmt->pos), NULL);
-            }
-            
-            return comptime_result_new(comptime_value_copy(init_val), NULL, NULL);
-        }
-        
-        default: {
-            char error_msg[256];
-            snprintf(error_msg, sizeof(error_msg), "Unsupported statement type in comptime evaluation: %d", stmt->type);
-            return comptime_result_new(NULL, comptime_error_new(error_msg, stmt->pos), NULL);
+    if (refused || !slot) {
+        comptime_value_free(v);
+        return refused;
+    }
+    comptime_value_free(*slot);
+    *slot = v;
+    return NULL;
+}
+
+// `target op= right`. Owns `right`.
+static ComptimeResult* comptime_eval_update(ComptimeContext* ctx, ASTNode* target, TokenType op, ComptimeResult* right,
+                                            Position pos) {
+    if (right->error) { return right; }
+    ComptimeResult* left = comptime_eval_expression(ctx, target);
+    if (left->error) {
+        comptime_result_free(right);
+        return left;
+    }
+    ComptimeResult* updated = comptime_apply_binary(ctx, op, left->value, right->value, pos);
+    comptime_result_free(left);
+    comptime_result_free(right);
+    if (updated->error) { return updated; }
+    ComptimeResult* refused = comptime_assign(ctx, target, comptime_take_value(updated));
+    return refused ? refused : comptime_done(COMPTIME_FLOW_NEXT);
+}
+
+// `a, b = b, a+b` and `a, b := 0, 1`.
+static ComptimeResult* comptime_eval_multi_assign(ComptimeContext* ctx, const MultiAssignNode* assign) {
+    ComptimeResult* refused = NULL;
+    ComptimeValue** values = xcalloc(assign->count, sizeof(*values));
+    size_t count = 0;
+    // The right side is complete before the first name changes.
+    for (ASTNode* v = assign->values; v && !refused && count < assign->count; v = v->next) {
+        ComptimeResult* result = comptime_eval_expression(ctx, v);
+        if (result->error) {
+            refused = result;
+        } else {
+            values[count] = comptime_take_value(result);
+            count++;
         }
     }
+    if (!refused && count != assign->count) {
+        refused = comptime_refuse("comptime cannot evaluate a call with several results", assign->base.pos);
+    }
+    const ASTNode* target = assign->targets;
+    for (size_t i = 0; i < count; i++) {
+        if (refused) {
+            comptime_value_free(values[i]);
+        } else {
+            // `:=` declares only the names that this scope does not have. For a
+            // reused name, the run time agrees with Go only when the types are
+            // equal, so an untyped value takes its default type here.
+            if (assign->is_short_decl) { comptime_numeric_default(values[i]); }
+            const char* name = assign->is_short_decl ? comptime_target_name(target) : NULL;
+            const bool declares = name && strcmp(name, "_") != 0 && !comptime_context_binds_var(ctx, name);
+            refused = declares ? comptime_bind(ctx, name, values[i], NULL, target->pos)
+                               : comptime_assign(ctx, target, values[i]);
+        }
+        target = target->next;
+    }
+    free(values);
+    return refused ? refused : comptime_done(COMPTIME_FLOW_NEXT);
+}
+
+// An expression as a statement. The parser gives an assignment this shape too.
+static ComptimeResult* comptime_eval_expr_stmt(ComptimeContext* ctx, ASTNode* expr) {
+    if (expr && expr->type == AST_BINARY_EXPR) {
+        const BinaryExprNode* binary = (const BinaryExprNode*)expr;
+        ASTNode* target = binary->left;
+        ASTNode* source = binary->right;
+        const TokenType op = token_compound_base(binary->operator);
+        if (op != TOKEN_UNKNOWN) {
+            return comptime_eval_update(ctx, target, op, comptime_eval_expression(ctx, source), expr->pos);
+        }
+        if (binary->operator == TOKEN_ASSIGN) {
+            ComptimeResult* right = comptime_eval_expression(ctx, source);
+            if (right->error) { return right; }
+            ComptimeResult* refused = comptime_assign(ctx, target, comptime_take_value(right));
+            return refused ? refused : comptime_done(COMPTIME_FLOW_NEXT);
+        }
+    }
+    if (expr && expr->type == AST_POSTFIX_EXPR) {
+        const PostfixExprNode* postfix = (const PostfixExprNode*)expr;
+        if (postfix->operator == TOKEN_INCREMENT || postfix->operator == TOKEN_DECREMENT) {
+            ASTNode* target = postfix->operand;
+            const TokenType op = (postfix->operator == TOKEN_INCREMENT) ? TOKEN_PLUS : TOKEN_MINUS;
+            ComptimeResult* one = comptime_result_new(comptime_value_from_int(1), NULL, NULL);
+            return comptime_eval_update(ctx, target, op, one, expr->pos);
+        }
+    }
+    return comptime_eval_expression(ctx, expr);
+}
+
+static ComptimeResult* comptime_eval_const_decl(ComptimeContext* ctx, const ConstDeclNode* decl) {
+    if (decl->name_count != 1u) {
+        return comptime_refuse("comptime cannot evaluate a declaration of several constants", decl->base.pos);
+    }
+    ASTNode* source = decl->values;
+    ASTNode* type = decl->type;
+    ComptimeResult* init = comptime_eval_expression(ctx, source);
+    if (init->error) { return init; }
+    ComptimeValue* value = comptime_take_value(init);
+    if (type) {
+        ComptimeResult* refused = comptime_bind(ctx, decl->names[0], value, type, decl->base.pos);
+        return refused ? refused : comptime_done(COMPTIME_FLOW_NEXT);
+    }
+    // `const k = 5` stays untyped.
+    if (!comptime_context_bind_var(ctx, decl->names[0], value)) {
+        comptime_value_free(value);
+        return comptime_refuse("Failed to bind constant", decl->base.pos);
+    }
+    return comptime_done(COMPTIME_FLOW_NEXT);
+}
+
+static ComptimeResult* comptime_eval_var_decl(ComptimeContext* ctx, const VarDeclNode* decl) {
+    if (decl->values && decl->name_count != 1u) {
+        return comptime_refuse("comptime cannot evaluate a call with several results", decl->base.pos);
+    }
+    ASTNode* source = decl->values;
+    ASTNode* type = decl->type;
+    for (size_t i = 0; i < decl->name_count; i++) {
+        ComptimeValue* value = NULL;
+        if (source) {
+            ComptimeResult* init = comptime_eval_expression(ctx, source);
+            if (init->error) { return init; }
+            value = comptime_take_value(init);
+        } else {
+            value = comptime_zero(ctx, type);
+            if (!value) {
+                return comptime_refuse_name("comptime supports numbers, strings and bools, not the type of variable", decl->names[i],
+                                            decl->base.pos);
+            }
+        }
+        ComptimeResult* refused = comptime_bind(ctx, decl->names[i], value, type, decl->base.pos);
+        if (refused) { return refused; }
+    }
+    return comptime_done(COMPTIME_FLOW_NEXT);
 }
 
 // Evaluate a block at compile time
@@ -455,16 +623,13 @@ ComptimeResult* comptime_eval_block(ComptimeContext* ctx, ASTNode* block) {
         return comptime_result_new(NULL, comptime_error_new("Failed to create block context", block->pos), NULL);
     }
     
-    // Walk the statement linked list. Dispatch via _enhanced so IF/FOR/RETURN
-    // statements are evaluated (the non-enhanced switch only knows EXPR/CONST/VAR).
-    // Stop and propagate immediately on error or on a return-statement result so
-    // the function's return value isn't overwritten by a trailing statement.
+    // A return, a break or a continue skips the rest of the block. The function or
+    // the loop around the block acts on it.
     for (ASTNode* stmt = block_node->statements; stmt; stmt = stmt->next) {
         comptime_result_free(last_result);
-        last_result = comptime_eval_statement_enhanced(block_ctx, stmt);
+        last_result = comptime_eval_statement(block_ctx, stmt);
 
-        if (!last_result) break;
-        if (last_result->error || last_result->is_return) {
+        if (last_result->error || last_result->flow != COMPTIME_FLOW_NEXT) {
             comptime_context_free(block_ctx);
             return last_result;
         }
@@ -477,11 +642,7 @@ ComptimeResult* comptime_eval_block(ComptimeContext* ctx, ASTNode* block) {
     
     comptime_context_free(block_ctx);
     
-    if (!last_result) {
-        last_result = comptime_result_new(comptime_value_new(COMPTIME_VALUE_NULL), NULL, NULL);
-    }
-    
-    return last_result;
+    return last_result ? last_result : comptime_done(COMPTIME_FLOW_NEXT);
 }
 
 // Main entry point for compile-time execution
@@ -518,56 +679,6 @@ ComptimeResult* execute_comptime_block(ASTNode* comptime_block, ComptimeContext*
     }
     
     return result;
-}
-
-// Forward declarations for control flow
-static ComptimeResult* comptime_eval_if_stmt(ComptimeContext* ctx, ASTNode* stmt);
-static ComptimeResult* comptime_eval_for_stmt(ComptimeContext* ctx, ASTNode* stmt);
-static ComptimeResult* comptime_eval_return_stmt(ComptimeContext* ctx, ASTNode* stmt);
-
-// Charge one step against the evaluation's total budget. Returns an error
-// result once the budget is spent, otherwise NULL.
-static ComptimeResult* comptime_charge_step(ComptimeContext* ctx, Position pos) {
-    if (++ctx->root->steps <= GOO_COMPTIME_STEP_BUDGET) { return NULL; }
-    return comptime_result_new(NULL, comptime_error_new(
-        GOO_COMPTIME_BUDGET_ERROR, pos), NULL);
-}
-
-// Charge `n` bytes against the evaluation's byte budget. Returns an error
-// result once the budget is spent, otherwise NULL.
-static ComptimeResult* comptime_charge_bytes(ComptimeContext* ctx, size_t n, Position pos) {
-    // Compare against the remainder so a huge `n` cannot wrap the sum.
-    if (n <= GOO_COMPTIME_BYTE_BUDGET - ctx->root->bytes
-        && ctx->root->bytes <= GOO_COMPTIME_BYTE_BUDGET) {
-        ctx->root->bytes += n;
-        return NULL;
-    }
-    return comptime_result_new(NULL, comptime_error_new(GOO_COMPTIME_BYTE_ERROR, pos), NULL);
-}
-
-// Bytes of variable-size payload that copying `v` allocates. Fixed-size
-// values cost nothing here: the step budget already bounds how many exist.
-static size_t comptime_value_bytes(const ComptimeValue* v) {
-    if (!v) { return 0; }
-    size_t n = 0;
-    switch (v->type) {
-        case COMPTIME_VALUE_STRING:
-            if (v->string_value) { n += strlen(v->string_value) + 1u; }
-            break;
-        case COMPTIME_VALUE_ARRAY:
-            for (size_t i = 0; i < v->array_value.count; i++) {
-                n += sizeof(ComptimeValue*) + comptime_value_bytes(v->array_value.elements[i]);
-            }
-            break;
-        case COMPTIME_VALUE_STRUCT:
-            for (size_t i = 0; i < v->struct_value.field_count; i++) {
-                n += sizeof(ComptimeValue*) + comptime_value_bytes(v->struct_value.field_values[i]);
-            }
-            break;
-        default:
-            break;
-    }
-    return n;
 }
 
 // Execute a user-defined function. `ctx` is the context that binds the function
@@ -637,6 +748,10 @@ ComptimeResult* comptime_call_user_function(ComptimeContext* ctx, ASTNode* func_
     
     // Execute function body
     ComptimeResult* result = comptime_eval_block(func_ctx, func->body);
+    if (!result->error && result->flow != COMPTIME_FLOW_RETURN && func->return_type) {
+        comptime_result_free(result);
+        result = comptime_refuse("the call ends without a return", func_node->pos);
+    }
     
     if (result && !result->error && comptime_value_is_numeric(result->value)) {
         ComptimeResult* mismatch = comptime_declare(func_ctx, result->value, func->return_type, func_node->pos);
@@ -707,20 +822,16 @@ ComptimeResult* comptime_eval_function_call_enhanced(ComptimeContext* ctx, ASTNo
                 comptime_value_free(args[i]);
             }
 
-            // A return-statement-carrying result should propagate the *value*
-            // up but not the is_return flag — the call expression is itself a
-            // value-producing expression, not a return inside the caller.
-            if (call_res) call_res->is_return = false;
+            // The return ends the callee, not the caller.
+            if (call_res) { call_res->flow = COMPTIME_FLOW_NEXT; }
             return call_res;
         }
         
         // Function not found
-        char error_msg[256];
-        snprintf(error_msg, sizeof(error_msg), "Undefined function in comptime context: %s", func_ident->name);
-        return comptime_result_new(NULL, comptime_error_new(error_msg, call->pos), NULL);
+        return comptime_refuse_name("comptime cannot call", func_ident->name, call->pos);
     }
     
-    return comptime_result_new(NULL, comptime_error_new("Complex function calls not supported in comptime evaluation", call->pos), NULL);
+    return comptime_refuse("comptime cannot call a method or a function of another package", call->pos);
 }
 
 // Evaluate an if statement
@@ -740,178 +851,96 @@ static ComptimeResult* comptime_eval_if_stmt(ComptimeContext* ctx, ASTNode* stmt
     bool condition_true = comptime_value_is_truthy(cond_result->value);
     comptime_result_free(cond_result);
     
-    // Execute appropriate branch via the enhanced dispatcher so block bodies
-    // (the common case — `if cond { return n }`) and nested if/for/return
-    // statements are handled. The non-enhanced dispatcher only knows
-    // EXPR/CONST/VAR_DECL.
-    if (condition_true) {
-        return comptime_eval_statement_enhanced(ctx, if_stmt->then_stmt);
-    } else if (if_stmt->else_stmt) {
-        return comptime_eval_statement_enhanced(ctx, if_stmt->else_stmt);
-    } else {
-        // No else branch, return null
-        return comptime_result_new(comptime_value_new(COMPTIME_VALUE_NULL), NULL, NULL);
+    ASTNode* branch = condition_true ? if_stmt->then_stmt : if_stmt->else_stmt;
+    return branch ? comptime_eval_statement(ctx, branch) : comptime_done(COMPTIME_FLOW_NEXT);
+}
+
+// Runs the iterations of a loop. `loop_ctx` has the variables of its init clause.
+static ComptimeResult* comptime_run_loop(ComptimeContext* loop_ctx, const ForStmtNode* loop) {
+    ASTNode* test = loop->condition;
+    ASTNode* block = loop->body;
+    ASTNode* step = loop->post;
+    size_t iterations = 0;
+    while (true) {
+        ComptimeResult* over_budget = comptime_charge_step(loop_ctx, loop->base.pos);
+        if (over_budget) { return over_budget; }
+
+        if (test) {
+            ComptimeResult* condition = comptime_eval_expression(loop_ctx, test);
+            if (condition->error) { return condition; }
+            const bool more = comptime_value_is_truthy(condition->value);
+            comptime_result_free(condition);
+            if (!more) { return comptime_done(COMPTIME_FLOW_NEXT); }
+        }
+        if (iterations >= GOO_COMPTIME_LOOP_LIMIT) { return comptime_refuse(GOO_COMPTIME_LOOP_ERROR, loop->base.pos); }
+        iterations++;
+
+        ComptimeResult* body = comptime_eval_statement(loop_ctx, block);
+        if (body->error || body->flow == COMPTIME_FLOW_RETURN) { return body; }
+        const bool leaves = (body->flow == COMPTIME_FLOW_BREAK);
+        comptime_result_free(body);
+        if (leaves) { return comptime_done(COMPTIME_FLOW_NEXT); }
+
+        if (step) {
+            ComptimeResult* post = comptime_eval_statement(loop_ctx, step);
+            if (post->error) { return post; }
+            comptime_result_free(post);
+        }
     }
 }
 
-// Evaluate a for statement (simplified)
-static ComptimeResult* comptime_eval_for_stmt(ComptimeContext* ctx, ASTNode* stmt) {
-    if (!ctx || !stmt || stmt->type != AST_FOR_STMT) {
-        return comptime_result_new(NULL, comptime_error_new("Invalid for statement", (Position){0}), NULL);
-    }
+// Evaluate a for statement
+static ComptimeResult* comptime_eval_for_stmt(ComptimeContext* ctx, const ForStmtNode* loop) {
+    if (loop->range_expr) { return comptime_refuse("comptime cannot evaluate a range loop", loop->base.pos); }
     
-    ForStmtNode* for_stmt = (ForStmtNode*)stmt;
-    
-    // Create new scope for the loop
     ComptimeContext* loop_ctx = comptime_context_new(ctx);
-    if (!loop_ctx) {
-        return comptime_result_new(NULL, comptime_error_new("Failed to create loop context", stmt->pos), NULL);
-    }
+    if (!loop_ctx) { return comptime_refuse("Failed to create loop context", loop->base.pos); }
     
-    ComptimeResult* last_result = NULL;
-    
-    // Execute initialization if present
-    // The init result has its own variable. last_result holds only the result
-    // of a body, and every later path frees or returns it: a freed init result
-    // left in it was freed a second time before the first body (issue #537).
-    if (for_stmt->init) {
-        ComptimeResult* init_result = comptime_eval_statement(loop_ctx, for_stmt->init);
-        if (init_result->error) {
-            comptime_context_free(loop_ctx);
-            return init_result;
-        }
-        comptime_result_free(init_result);
-    }
-    
-    // Loop execution with iteration limit
-    size_t max_iterations = 1000; // Prevent infinite loops
-    size_t iteration_count = 0;
-    
-    while (iteration_count < max_iterations) {
-        ComptimeResult* over_budget = comptime_charge_step(loop_ctx, stmt->pos);
-        if (over_budget) {
-            comptime_result_free(last_result);
-            comptime_context_free(loop_ctx);
-            return over_budget;
-        }
-
-        // Check condition if present
-        if (for_stmt->condition) {
-            ComptimeResult* cond_result = comptime_eval_expression(loop_ctx, for_stmt->condition);
-            if (cond_result->error) {
-                comptime_context_free(loop_ctx);
-                return cond_result;
-            }
-            
-            bool should_continue = comptime_value_is_truthy(cond_result->value);
-            comptime_result_free(cond_result);
-            
-            if (!should_continue) {
-                break;
-            }
-        }
-        
-        // Execute body
-        comptime_result_free(last_result);
-        last_result = comptime_eval_statement(loop_ctx, for_stmt->body);
-        if (last_result->error) {
-            comptime_context_free(loop_ctx);
-            return last_result;
-        }
-        
-        // Execute post statement if present
-        if (for_stmt->post) {
-            ComptimeResult* post_result = comptime_eval_statement(loop_ctx, for_stmt->post);
-            if (post_result->error) {
-                comptime_result_free(last_result);
-                comptime_context_free(loop_ctx);
-                return post_result;
-            }
-            comptime_result_free(post_result);
-        }
-        
-        iteration_count++;
-    }
-    
-    if (iteration_count >= max_iterations) {
-        comptime_result_free(last_result);
-        comptime_context_free(loop_ctx);
-        return comptime_result_new(NULL, comptime_error_new("Loop iteration limit exceeded in comptime evaluation", stmt->pos), NULL);
+    ASTNode* init = loop->init;
+    ComptimeResult* result = init ? comptime_eval_statement(loop_ctx, init) : NULL;
+    if (!result || !result->error) {
+        comptime_result_free(result);
+        result = comptime_run_loop(loop_ctx, loop);
     }
     
     // Copy generated code from loop context
-    if (loop_ctx->generated_code && last_result && !last_result->generated_code) {
-        last_result->generated_code = xstrdup(loop_ctx->generated_code);
+    if (loop_ctx->generated_code && !result->generated_code) {
+        result->generated_code = xstrdup(loop_ctx->generated_code);
     }
-    
     comptime_context_free(loop_ctx);
-    
-    if (!last_result) {
-        last_result = comptime_result_new(comptime_value_new(COMPTIME_VALUE_NULL), NULL, NULL);
-    }
-    
-    return last_result;
+    return result;
 }
 
 // Evaluate a return statement
-static ComptimeResult* comptime_eval_return_stmt(ComptimeContext* ctx, ASTNode* stmt) {
-    if (!ctx || !stmt || stmt->type != AST_RETURN_STMT) {
-        return comptime_result_new(NULL, comptime_error_new("Invalid return statement", (Position){0}), NULL);
-    }
-    
-    ReturnStmtNode* return_stmt = (ReturnStmtNode*)stmt;
-    
-    if (return_stmt->values) {
-        // Evaluate return expression
-        ComptimeResult* expr_result = comptime_eval_expression(ctx, return_stmt->values);
-        if (expr_result->error) {
-            return expr_result;
-        }
-
-        expr_result->is_return = true;
-        return expr_result;
-    } else {
-        ComptimeResult* res = comptime_result_new(comptime_value_new(COMPTIME_VALUE_NULL), NULL, NULL);
-        if (res) res->is_return = true;
-        return res;
-    }
+static ComptimeResult* comptime_eval_return_stmt(ComptimeContext* ctx, const ReturnStmtNode* return_stmt) {
+    ASTNode* value = return_stmt->values;
+    if (!value) { return comptime_done(COMPTIME_FLOW_RETURN); }
+    ComptimeResult* result = comptime_eval_expression(ctx, value);
+    if (!result->error) { result->flow = COMPTIME_FLOW_RETURN; }
+    return result;
 }
 
-// Enhanced statement evaluation with control flow
-ComptimeResult* comptime_eval_statement_enhanced(ComptimeContext* ctx, ASTNode* stmt) {
-    if (!ctx || !stmt) {
-        return comptime_result_new(NULL, comptime_error_new("Invalid context or statement", (Position){0}), NULL);
-    }
+// Evaluate a statement at compile time
+ComptimeResult* comptime_eval_statement(ComptimeContext* ctx, ASTNode* stmt) {
+    if (!ctx || !stmt) { return comptime_refuse("Invalid context or statement", (Position){0}); }
     
     switch (stmt->type) {
-        case AST_BLOCK_STMT:
-            // Blocks (e.g. an if/for body) recurse into comptime_eval_block,
-            // which walks all statements and propagates is_return up.
-            return comptime_eval_block(ctx, stmt);
-
-        case AST_IF_STMT:
-            return comptime_eval_if_stmt(ctx, stmt);
-
-        case AST_FOR_STMT:
-            return comptime_eval_for_stmt(ctx, stmt);
-
-        case AST_RETURN_STMT:
-            return comptime_eval_return_stmt(ctx, stmt);
-
-        case AST_FUNC_DECL: {
-            // Register function in context
-            FuncDeclNode* func_decl = (FuncDeclNode*)stmt;
-            
-            if (!comptime_context_bind_func(ctx, func_decl->name, stmt)) {
-                return comptime_result_new(NULL, comptime_error_new("Failed to bind function", stmt->pos), NULL);
-            }
-            
-            return comptime_result_new(comptime_value_new(COMPTIME_VALUE_NULL), NULL, NULL);
-        }
-        
+        case AST_EXPR_STMT:     return comptime_eval_expr_stmt(ctx, ((ExprStmtNode*)stmt)->expr);
+        case AST_CONST_DECL:    return comptime_eval_const_decl(ctx, (const ConstDeclNode*)stmt);
+        case AST_VAR_DECL:      return comptime_eval_var_decl(ctx, (const VarDeclNode*)stmt);
+        case AST_MULTI_ASSIGN:  return comptime_eval_multi_assign(ctx, (const MultiAssignNode*)stmt);
+        case AST_BLOCK_STMT:    return comptime_eval_block(ctx, stmt);
+        case AST_IF_STMT:       return comptime_eval_if_stmt(ctx, stmt);
+        case AST_FOR_STMT:      return comptime_eval_for_stmt(ctx, (const ForStmtNode*)stmt);
+        case AST_RETURN_STMT:   return comptime_eval_return_stmt(ctx, (const ReturnStmtNode*)stmt);
+        case AST_BREAK_STMT:    return comptime_done(COMPTIME_FLOW_BREAK);
+        case AST_CONTINUE_STMT: return comptime_done(COMPTIME_FLOW_CONTINUE);
+        case AST_FUNC_DECL:
+            return comptime_context_bind_func(ctx, ((FuncDeclNode*)stmt)->name, stmt)
+                       ? comptime_done(COMPTIME_FLOW_NEXT)
+                       : comptime_refuse("Failed to bind function", stmt->pos);
         default:
-            // Fall back to original implementation
-            return comptime_eval_statement(ctx, stmt);
+            return comptime_refuse_form(stmt);
     }
 }
 

@@ -296,7 +296,7 @@ static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, GooConstInt
     if (!is_min && strcmp(fname, "max") != 0) {
         return false;
     }
-    if (!call->args) {
+    if (!call->args || name_is_user_shadowed(checker, fname)) {
         return false;
     }
     GooConstInt acc;

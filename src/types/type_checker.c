@@ -2386,6 +2386,9 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
 
                 if (param_type) {
                     for (size_t i = 0; i < param_decl->name_count; i++) {
+                        // The parser names an unnamed receiver `_`. The body
+                        // cannot read that name.
+                        if (strcmp(param_decl->names[i], "_") == 0) { continue; }
                         Variable* param_var = variable_new(param_decl->names[i], param_type, param_decl->base.pos);
                         if (param_var) {
                             param_var->is_initialized = 1; // Parameters are always initialized
@@ -3423,6 +3426,12 @@ static const ASTNode* const_value_reads_variable(TypeChecker* checker, const AST
     }
 }
 
+static void set_comptime_refusal(ConstDeclNode* decl, const char* reason, Position pos) {
+    free(decl->comptime_refusal);
+    decl->comptime_refusal = xstrdup(reason);
+    decl->comptime_refusal_pos = pos;
+}
+
 int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_CONST_DECL) return 0;
     
@@ -3509,10 +3518,8 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     // result to the Variable so codegen can read it (M11-codegen-const).
     // Engine call uses the raw context directly per the spike's
     // recommendation (lesson-1778811668-591661). Engine failure is
-    // non-fatal here: function-call RHS will return null-value until
-    // M11-engine-recursion lands, and codegen will fail at its
-    // LLVMIsConstant check — same failure mode as before, just one
-    // dispatch layer deeper.
+    // non-fatal here: code generation can fold expressions that the engine
+    // does not know. If it cannot, it prints the reason kept in the node.
     ComptimeValue* comptime_val = NULL;
     if (const_decl->is_comptime && checker->comptime_type_ctx
                                 && checker->comptime_type_ctx->comptime_ctx) {
@@ -3520,8 +3527,7 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         comptime_context_reset_steps(raw_ctx);
         ComptimeResult* res = comptime_eval_expression(raw_ctx, const_decl->values);
         // Other evaluation errors stay non-fatal here (see above), but a
-        // spent budget is a hard error: without it the compile would only
-        // fail later with the generic "must be compile-time constant".
+        // spent budget is a hard error.
         if (res && comptime_error_is_limit(res->error)) {
             type_error(checker, res->error->position, "%s", res->error->message);
             comptime_result_free(res);
@@ -3529,6 +3535,14 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         }
         if (res && res->value && !res->error) {
             comptime_val = comptime_value_copy(res->value);
+        }
+        if (res && res->error) {
+            set_comptime_refusal(const_decl, res->error->message, res->error->position);
+        } else if (comptime_val && comptime_val->type != COMPTIME_VALUE_INT) {
+            // The comptime path of code generation emits integers only.
+            set_comptime_refusal(const_decl, "a comptime call can give an integer constant only", const_decl->values->pos);
+        } else {
+            // A value, or no engine result: code generation needs no reason.
         }
         if (res) comptime_result_free(res);
     }

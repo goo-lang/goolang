@@ -173,6 +173,9 @@ static void ast_node_free_one(ASTNode* node) {
             ast_node_free(var->values);
             break;
         }
+        case AST_CONST_DECL:
+            free(((ConstDeclNode*)node)->comptime_refusal);
+            break;
         case AST_IDENTIFIER: {
             IdentifierNode* ident = (IdentifierNode*)node;
             free(ident->name);

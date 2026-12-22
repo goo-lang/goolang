@@ -1,0 +1,12 @@
+package main
+
+import "fmt"
+import "lanes"
+
+// Issue #556: no length can be divided by 0, and the compiler must not try.
+func main() {
+	data := make([]float64, 10)
+	p := lanes.Partition(data, 0)
+	out := lanes.Run(p, 1, func(ctx *lanes.Lane) {})
+	fmt.Println(len(out))
+}

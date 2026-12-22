@@ -147,7 +147,9 @@ e3c0185c	expression_checker.c	make: capacity must be an integer, got %s
 4a03380c	expression_checker.c	make_chan requires type and capacity arguments
 026001c3	expression_checker.c	method values on interface types are not supported in v1 (call the method directly, or bind from the concrete type)
 73bc2cb0	expression_checker.c	method values on sync.%s are not supported in v1 (call %s directly)
+40993711	expression_checker.c	missing key in map literal
 168cf725	expression_checker.c	missing return
+3789d6cf	expression_checker.c	mixture of key: value and value elements in a map literal
 fc324767	expression_checker.c	new expects exactly one type argument
 0e03299e	expression_checker.c	out of memory checking %s call
 d15813a4	expression_checker.c	out of memory recording comptime argument '%s'
@@ -179,6 +181,7 @@ c96ff42e	expression_helpers.c	operator %s not defined on nullable type %s
 95d4666f	expression_helpers.c	used as value
 0a13c878	lane_ownership.c	lane body may not capture '%s' — a lane body may reach no partition state except its own *Lane context
 d86e1dc7	lane_ownership.c	lane view '%s' (derived from the *Lane context) may not be passed to another goroutine
+e9d0b1ee	lane_ownership.c	lanes.Partition: count %lld must divide the length %llu
 0caed26e	lane_ownership.c	use of '%s' after it was consumed by lanes.Run (consumed at %s:%d:%d)
 f1f54267	lane_ownership.c	use of '%s' after it was moved into lanes.Partition (moved at %s:%d:%d)
 34af450a	ownership_checker.c	Cannot assign %s to %s

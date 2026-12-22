@@ -1,0 +1,6 @@
+deferred 4
+deferred -4
+kept 5 0
+has a value true
+has a value false
+filled 80

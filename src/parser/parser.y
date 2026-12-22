@@ -584,10 +584,7 @@ func_decl:
         FuncDeclNode* func = ast_func_decl_new(ident->name, ident->base.pos);
         func->body = $8;
         func->return_type = NULL;
-        ((ASTNode*)$3)->next = NULL;
-        ((ASTNode*)$3)->tail = NULL;
-        func->params = $3;
-        func->receiver = $3;
+        func_set_receiver(func, $3, NULL);
         ast_node_free($5);
         $$ = (ASTNode*)func;
     }
@@ -597,10 +594,7 @@ func_decl:
         func->body = $9;
         func->return_type = NULL;
         reinterpret_grouped_names($7); // Go grouped params `(x, y int)`
-        ((ASTNode*)$3)->next = $7;
-        ((ASTNode*)$3)->tail = ($7 && ((ASTNode*)$7)->tail) ? ((ASTNode*)$7)->tail : (ASTNode*)$7;
-        func->params = $3;
-        func->receiver = $3;
+        func_set_receiver(func, $3, $7);
         ast_node_free($5);
         $$ = (ASTNode*)func;
     }
@@ -609,10 +603,7 @@ func_decl:
         FuncDeclNode* func = ast_func_decl_new(ident->name, ident->base.pos);
         func->body = $9;
         func->return_type = $8;
-        ((ASTNode*)$3)->next = NULL;
-        ((ASTNode*)$3)->tail = NULL;
-        func->params = $3;
-        func->receiver = $3;
+        func_set_receiver(func, $3, NULL);
         ast_node_free($5);
         $$ = (ASTNode*)func;
     }
@@ -622,10 +613,7 @@ func_decl:
         func->body = $10;
         func->return_type = $9;
         reinterpret_grouped_names($7); // Go grouped params `(x, y int)`
-        ((ASTNode*)$3)->next = $7;
-        ((ASTNode*)$3)->tail = ($7 && ((ASTNode*)$7)->tail) ? ((ASTNode*)$7)->tail : (ASTNode*)$7;
-        func->params = $3;
-        func->receiver = $3;
+        func_set_receiver(func, $3, $7);
         ast_node_free($5);
         $$ = (ASTNode*)func;
     }

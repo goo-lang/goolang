@@ -1,0 +1,14 @@
+package main
+
+import "fmt"
+
+type T struct{ v int }
+
+func (T) m() int {
+	t := _
+	return t.v
+}
+
+func main() {
+	fmt.Println(T{1}.m())
+}

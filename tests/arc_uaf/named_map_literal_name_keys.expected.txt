@@ -1,0 +1,5 @@
+8 12
+fresh1 1
+4 kept2 0 kept2
+inner3 held4
+closure6 8 main5

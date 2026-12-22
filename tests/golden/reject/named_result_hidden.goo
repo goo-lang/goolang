@@ -1,0 +1,17 @@
+package main
+
+import "fmt"
+
+// Issue #565: a bare return gives the named result. Go refuses it where a local
+// hides the result, because the reader sees the local.
+func hidden() (r int) {
+	{
+		r := 7
+		r++
+		return
+	}
+}
+
+func main() {
+	fmt.Println(hidden())
+}

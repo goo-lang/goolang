@@ -1,0 +1,82 @@
+package main
+
+import "fmt"
+
+// Issue #525: the parser cannot know that Table is a map type, so it reads
+// `Table{}` and `Table{k: 3}` as struct literals. The type checker makes map
+// literals of them. A key that is a name is then a variable or a constant.
+type Table map[string]int
+
+type Codes map[int]string
+
+type Nested map[string]Table
+
+type Point struct {
+	x int
+	y int
+}
+
+type Places map[string]Point
+
+const first = "one"
+
+var start = Table{}
+
+var fixed = Table{first: 1}
+
+func (t Table) total() int {
+	sum := 0
+	for _, v := range t {
+		sum += v
+	}
+	return sum
+}
+
+func fresh() Table { return Table{} }
+
+func with(k string, v int) Table { return Table{k: v} }
+
+func count(t Table) int { return len(t) }
+
+func main() {
+	e := Table{}
+	fmt.Println(len(e), e == nil)
+	e["later"] = 7
+	fmt.Println(len(e), e["later"])
+
+	k := "a"
+	second := "b"
+	t := Table{k: 3, second: 4, first: 5}
+	fmt.Println(len(t), t["a"], t["b"], t["one"], t["k"], t.total())
+
+	n := 9
+	c := Codes{n: "nine"}
+	fmt.Println(c[9], len(Codes{}))
+
+	start["s"] = 2
+	fmt.Println(len(start), fixed["one"])
+
+	f := fresh()
+	f["x"] = 1
+	fmt.Println(len(f), len(fresh()), with("q", 6)["q"])
+	fmt.Println(count(Table{}), count(Table{k: 1}), Table{k: 8}.total())
+
+	nested := Nested{k: Table{second: 2}, second: Table{}}
+	fmt.Println(nested["a"]["b"], len(nested["b"]))
+
+	// In Point the key x is a field, also where a variable has the same name.
+	x := "spot"
+	places := Places{x: Point{x: 1, y: 2}}
+	fmt.Println(places["spot"].x, places["spot"].y)
+
+	// The closure uses k only as a key.
+	set := func(v int) Table { return Table{k: v} }
+	k = "changed"
+	fmt.Println(set(5)["changed"])
+
+	for i := 0; i < 2; i++ {
+		row := Table{}
+		row["i"] = i
+		fmt.Println(len(row), row["i"])
+	}
+}
