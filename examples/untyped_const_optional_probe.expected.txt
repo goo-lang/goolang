@@ -1,0 +1,13 @@
+1.5 3
+-1
+none
+some 3
+some 2.5
+some 1.5
+some 7
+some 3
+some 0.5
+some 3
+some 1.25
+some 8
+some 0

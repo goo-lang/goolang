@@ -223,7 +223,8 @@ ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* chec
         return NULL;
     }
     g_expr_gen_depth++;
-    ValueInfo* result = codegen_generate_expression_inner(codegen, checker, expr);
+    ASTNode** constant = ast_constant_slot(expr);
+    ValueInfo* result = codegen_generate_expression_inner(codegen, checker, (constant && *constant) ? *constant : expr);
     g_expr_gen_depth--;
     return result;
 }

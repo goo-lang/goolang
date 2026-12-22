@@ -1201,6 +1201,7 @@ Variable* variable_new(const char* name, Type* type, Position pos) {
     var->has_const_int_value = 0;  // fix/const-array-length: set by type_check_const_decl
     var->has_const_float_value = 0;
     var->const_float_value = 0.0;
+    var->is_untyped_const = false;
     var->const_int_value = 0;
     var->const_int_sign = GOO_CONST_SIGN_UNKNOWN;
     var->is_generic = 0;       // Function generics Task 4: set by declare_function_signature

@@ -1,0 +1,57 @@
+package main
+
+import "fmt"
+
+// The value of an error union and of a nullable type is a context for an
+// untyped constant too. Go has neither type, so these lines are the ones that a
+// Go program with a plain float32 prints.
+
+const seven = 7
+
+func checked(x float32) !float32 {
+	if x > 100 {
+		return error("large")
+	}
+	if x > 10 {
+		return seven / 2
+	}
+	return 1.5
+}
+
+func maybe(n int) ?float32 {
+	if n == 0 {
+		return nil
+	}
+	if n == 1 {
+		return seven / 2
+	}
+	return 2.5
+}
+
+func show(x ?float32) {
+	if let v = x {
+		fmt.Println("some", v)
+	} else {
+		fmt.Println("none")
+	}
+}
+
+func main() {
+	fmt.Println(checked(1.5) catch => -1, checked(20.5) catch => -1)
+	fmt.Println(checked(200.5) catch => -1)
+	show(maybe(0))
+	show(maybe(1))
+	show(maybe(2))
+	show(1.5)
+	show(seven)
+	show(seven / 2)
+	var n ?float32 = 0.5
+	show(n)
+	n = seven / 2
+	show(n)
+	n = 1.25
+	show(n)
+	n = 1 << 3
+	show(n)
+	show(-(0 / 2.5))
+}

@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+const k int = 3
+
+func main() {
+	x := 1.5
+	fmt.Println(x * k)
+}

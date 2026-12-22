@@ -67,6 +67,7 @@ static int adapt_untyped_int_operand(TypeChecker* checker, ASTNode* n, Type* tar
 static int is_untyped_float_rooted(ASTNode* n);
 static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* target,
                                         int negated);
+static Type* adapt_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* context);
 // Comptime value params (fix round 4): goo_expr_references_comptime_param
 // now lives in expression_helpers.c, declared in types.h.
 // Task 3b: the composite-value adaptation helper (defined below, near
@@ -821,6 +822,12 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
     }
 }
 
+// type_compatible lets each number into a float, and codegen puts the bits of the
+// value into the field with no conversion: a float64 in a float32 field reads as 0.
+static bool float_field_mismatch(const Type* value, const Type* field) {
+    return field && type_is_float(field) && type_is_numeric(value) && value->kind != field->kind;
+}
+
 // Composite field-init sink (task 3): adapt an untyped numeric-rooted field
 // value (a bare literal, unary -/+/^, or arithmetic binop composed of those
 // — see is_untyped_int_rooted / is_untyped_float_rooted's doc comments) to
@@ -881,19 +888,7 @@ static Type* adapt_field_init_value(TypeChecker* checker, ASTNode* v, Type* fiel
     }
     if (!field_type || !type_is_numeric(field_type)) return vt;
     if (type_is_float(field_type)) {
-        if (is_untyped_float_rooted(v)) {
-            if (!adapt_untyped_float_operand(checker, v, field_type, 0)) return NULL;
-            return field_type;
-        }
-        // for_float_context=1 on the int-rooted check: no shift, and no /
-        // or % anywhere in the subtree may stamp float (see
-        // is_untyped_int_rooted's doc comment) — `D: 1` (a bare int
-        // literal) takes this leg; `F: 1 + 0.5` (mixed rooted) is already
-        // float-rooted as a whole and takes the leg above it instead.
-        if (is_untyped_int_rooted(checker, v, 1)) {
-            if (!adapt_untyped_int_operand(checker, v, field_type, 0, 1)) return NULL;
-            return field_type;
-        }
+        return adapt_constant_to_float(checker, v, vt, field_type);
     } else if (type_is_integer(field_type)) {
         // for_float_context=0: an integer target, so shifts and /,% are
         // all safe to adapt (see is_untyped_int_rooted's doc comment).
@@ -1143,7 +1138,7 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
                 if (!check_interface_assign(checker, vt, field->type, v->pos)) {
                     return NULL;
                 }
-            } else if (!type_compatible(vt, field->type)) {
+            } else if (!type_compatible(vt, field->type) || float_field_mismatch(vt, field->type)) {
                 type_error(checker, v->pos,
                            "Cannot use %s as field '%s' of type %s",
                            type_to_string(vt), name, type_to_string(field->type));
@@ -1168,7 +1163,7 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
                 if (!check_interface_assign(checker, vt, fields[i].type, v->pos)) {
                     return NULL;
                 }
-            } else if (!type_compatible(vt, fields[i].type)) {
+            } else if (!type_compatible(vt, fields[i].type) || float_field_mismatch(vt, fields[i].type)) {
                 type_error(checker, v->pos,
                            "Cannot use %s as field '%s' of type %s",
                            type_to_string(vt), fields[i].name,
@@ -2117,6 +2112,59 @@ static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* t
     return 1;
 }
 
+// The float type that a context of type `t` gives to a constant, or NULL. For a
+// nullable type it is the type inside: codegen wraps the number after that.
+static Type* float_of_context(Type* t) {
+    Type* inner = (t && t->kind == TYPE_NULLABLE) ? t->data.nullable.base_type : t;
+    return (inner && type_is_float(inner)) ? inner : NULL;
+}
+
+// Does `n` take its type from an operand of the float kind `other`? The two
+// predicates find a constant that has no value, for example `1e308 * 10`, so that
+// the adapters report it. They read the whole of `n`, and a long chain of
+// operands has one kind, so they run only when the kinds differ.
+static bool is_constant_for_float(TypeChecker* checker, ASTNode* n, const Type* type, const Type* other) {
+    if (goo_fold_untyped_const(checker, n, NULL) != GOO_UNTYPED_NONE) { return true; }
+    return type->kind != other->kind && (is_untyped_float_rooted(n) || is_untyped_int_rooted(checker, n, 1));
+}
+
+// Gives an untyped constant `value` the float type of its `context`: the type of
+// a parameter, a result, a field, an operand. Returns the type that the value has
+// after that: the float type, or `type` (its present type) when `value` is no
+// untyped constant or the context no float, or NULL after a diagnostic (`1e39`
+// in a float32).
+//
+// Go computes the constant first and then converts the result, so `7 / 2` is 3
+// in a float32 too. A float type on each part of the expression cannot give
+// that, so the node gets the literal of its result (ast_constant_slot). A bare
+// literal needs none. The two adapters at the end take what the fold leaves,
+// for example a result that is not finite, and report it.
+static Type* adapt_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* context) {
+    Type* target = float_of_context(context);
+    if (!value || !target) { return type; }
+    ASTNode** slot = ast_constant_slot(value);
+    double folded = 0.0;
+    if (slot && !*slot && !checker->in_codegen &&
+        goo_fold_untyped_const(checker, value, &folded) != GOO_UNTYPED_NONE) {
+        *slot = goo_float_literal_of(folded, value->pos);
+    }
+    ASTNode* constant = (slot && *slot) ? *slot : value;
+    if (is_untyped_float_rooted(constant)) {
+        if (!adapt_untyped_float_operand(checker, constant, target, 0)) { return NULL; }
+    } else if (is_untyped_int_rooted(checker, constant, 1)) {
+        if (!adapt_untyped_int_operand(checker, constant, target, 0, 1)) { return NULL; }
+    } else {
+        return type;
+    }
+    value->node_type = target;
+    return target;
+}
+
+// The same for the statements that type_checker.c checks (return, switch).
+Type* type_check_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* target) {
+    return adapt_constant_to_float(checker, value, type, target);
+}
+
 // Task 3 bridge for type_checker.c's type_check_var_decl (:800) — a var-decl
 // initializer is the ONE typed sink in this checker that does NOT already
 // route through the adapters above: type_check_var_decl calls
@@ -2160,14 +2208,7 @@ int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* decla
                                                        : declared;
     if (!target || !type_is_numeric(target)) return 1;
     if (type_is_float(target)) {
-        if (is_untyped_float_rooted(value))
-            return adapt_untyped_float_operand(checker, value, target, 0);
-        // for_float_context=1: no shift, and no / or % anywhere in the
-        // subtree may stamp float (is_untyped_int_rooted's doc comment) —
-        // mirrors adapt_field_init_value's identical gate.
-        if (is_untyped_int_rooted(checker, value, 1))
-            return adapt_untyped_int_operand(checker, value, target, 0, 1);
-        return 1;
+        return adapt_constant_to_float(checker, value, target, target) != NULL;
     }
     if (type_is_integer(target)) {
         if (is_untyped_int_rooted(checker, value, 0))
@@ -2227,32 +2268,7 @@ int adapt_switch_case_float_into_int(TypeChecker* checker, ASTNode* case_expr,
     return 1;
 }
 
-// Arc 14 (g) bridge for type_checker.c's type_check_return_stmt: an untyped
-// FLOAT-literal return value narrowing into (or widening to) a differently-
-// sized float return type had no adapter — float_const_coerce (type_
-// checker.c) only covers an untyped INT constant meeting a float target, so
-// `return 3.9` from a `func() float32` defaulted to float64, failed the
-// width check, and landed in the numeric-mismatch reject block: a Go-legal
-// program (constant conversion with rounding) falsely rejected. Mirrors
-// adapt_var_decl_initializer's float leg above, but for a return
-// statement's single value expression instead of a var-decl initializer —
-// same adapt_untyped_float_operand call, which range-checks (so `return
-// 1e40` from a float32 function still rejects, "overflows float32") and
-// recursively stamps the whole float-rooted subtree (so a mixed `return 1 +
-// 0.5` computes at the target width, not just a leaf literal).
-//
-// Tri-state, same contract as adapt_switch_case_float_into_int just above:
-// 0 when `value` is not float-rooted (gate doesn't apply — caller keeps its
-// ordinary width-mismatch path); 1 when it is and range-checks clean
-// (stamped to `expected`); -1 when it is float-rooted but out of range
-// (diagnostic already emitted).
-int adapt_return_float_literal(TypeChecker* checker, ASTNode* value, Type* expected) {
-    if (!value || !expected || !type_is_float(expected) || !is_untyped_float_rooted(value))
-        return 0;
-    return adapt_untyped_float_operand(checker, value, expected, 0) ? 1 : -1;
-}
-
-// The same bridge for a shift of a constant by a variable: in `return 1 << n` and
+// A bridge for a shift of a constant by a variable: in `return 1 << n` and
 // `uint8(1 << n)`, the constant takes the type of the context (issue #582). A
 // constant such as `1 << K` keeps the path of the caller, after a range check.
 int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected) {
@@ -2423,122 +2439,36 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
         }
     }
 
-    // Float analogue: an untyped float literal (e.g. `2.0` in `g * 2.0`, g
-    // float32) is checker-stamped FLOAT64 by type_check_literal. Without this
-    // adaptation the literal's stamped type never narrows, so
-    // type_check_arithmetic_op's "either side FLOAT64 -> FLOAT64" rule always
-    // wins and the checker stamps a float64 result for an expression codegen
-    // computes at float32 — the checker/codegen disagreement this task fixes.
-    // Adapting BEFORE result-type computation (mirroring the int block above)
-    // makes the result come out float32. Applies to both arithmetic and
-    // comparison operators (this runs before the switch on binary->operator).
+    // An untyped constant that meets a float takes the type of the float: `g * 2.0`
+    // and `g * k` with a float32 g are float32. Two untyped constants of different
+    // kinds, as in `ki + 0.5`, are a float64 together. A constant shift count has a
+    // type of its own, and `%` has no float form: its own check reports the mix.
     //
-    // is_untyped_float_rooted's binop leg (task 2) is what makes this block
-    // handle a CHAINED product like `2.0 * 3.0 * g` (parsed `(2.0*3.0) * g`):
-    // the `2.0*3.0` sub-expression is itself float-rooted now, so it adapts
-    // here as a unit, recursing adapt_untyped_float_operand down into its own
-    // `2.0` and `3.0` leaves — not just a single leaf literal sitting
-    // directly next to `g`.
-    if (type_is_float(left_type) && type_is_float(right_type) &&
-        left_type->kind != right_type->kind) {
-        // An operand adapts if it is untyped-float-constant-rooted: a bare
-        // float literal, a unary -/+ through to one, or an arithmetic binop
-        // through to some mix of those (see is_untyped_float_rooted). A typed
-        // conversion like `float32(0.1)` is NOT literal-rooted (it's a call
-        // expression) and never adapts — only the untyped literal side does.
-        int left_adaptable  = is_untyped_float_rooted(binary->left);
-        int right_adaptable = is_untyped_float_rooted(binary->right);
-        if (right_adaptable && !left_adaptable) {
-            if (!adapt_untyped_float_operand(checker, binary->right, left_type, 0)) return NULL;
-            right_type = left_type;
-        } else if (left_adaptable && !right_adaptable) {
-            if (!adapt_untyped_float_operand(checker, binary->left, right_type, 0)) return NULL;
-            left_type = right_type;
+    // This runs BEFORE the type of the result is computed, so that the checker and
+    // codegen agree on it. An int VARIABLE that meets a float stays as it is, and
+    // the check below refuses the mix.
+    const bool left_float = float_of_context(left_type) != NULL;
+    const bool right_float = float_of_context(right_type) != NULL;
+    if (!is_shift && binary->operator != TOKEN_MODULO && (left_float || right_float)) {
+        const bool left_constant = is_constant_for_float(checker, binary->left, left_type, right_type);
+        const bool right_constant = is_constant_for_float(checker, binary->right, right_type, left_type);
+        if (left_constant && right_float && (!right_constant || type_is_integer(left_type))) {
+            left_type = adapt_constant_to_float(checker, binary->left, left_type, right_type);
+        } else if (right_constant && left_float && (!left_constant || type_is_integer(right_type))) {
+            right_type = adapt_constant_to_float(checker, binary->right, right_type, left_type);
         }
+        if (!left_type || !right_type) { return NULL; }
     }
 
-    // Cross-kind adaptation: an untyped-int-rooted operand (a bare int
-    // literal, unary -/+/^ through to one, or a {+,-,*} binop through to
-    // some mix of those — for_float_context=1: NO shift and NO / or %
-    // anywhere in the subtree, see is_untyped_int_rooted's doc comment for
-    // both exclusions) meeting a float-kind operand (a typed float variable,
-    // or the other side already float-stamped by one of the two blocks
-    // above) adapts to that float type. Without this, `1 < g` (g float32)
-    // reaches codegen as (INT64, FLOAT32) and codegen_generate_binary_expr
-    // emits `icmp slt i64, float`, which the LLVM verifier rejects; `g > 1`
-    // was already a clean type_error before this task (stricter than Go,
-    // which permits both orders). The binop leg (task 2) extends this the
-    // same way: `(1+2) * g` reaches here with binary->left = the whole
-    // `1+2` node, which is now int-rooted as a unit, so it adapts (and
-    // recurses into its own `1`/`2` leaves) instead of computing an integer
-    // add that a float multiply can't consume. An int subtree containing
-    // / or % (e.g. `(1/2) * g`, `(1%2) * g`) is NOT rooted here and falls
-    // through to the operator's own clean rejection — Go truncates that
-    // division/modulo as an INT constant before promotion, which a
-    // stamp-and-compute checker can't reproduce; rejecting beats silently
-    // computing 0.5 where Go gets 0. Reuses adapt_untyped_int_operand — it
-    // never sees a shift, `/`, or `%` node here because
-    // is_untyped_int_rooted(_, 1) excludes those shapes.
-    //
-    // An int VARIABLE (not int-rooted) meeting a float is left alone — the
-    // mismatch falls through to whatever the operator's own check does (e.g.
-    // type_check_comparison_op's "incompatible types" rejection), matching
-    // Go (no implicit int-to-float conversion for typed values).
-    //
-    // Untyped×untyped cross-kind (task 2, e.g. `0.1 * 10`): left_type is
-    // FLOAT64 (from type_check_literal on `0.1`) and right_type is INT64
-    // (from `10`) BEFORE this block runs, so it already lands in the
-    // type_is_float(left)&&type_is_integer(right) arm below with no
-    // additional code — a bare int literal is trivially int-rooted. Verified
-    // this composes correctly as-is; nothing further was needed here.
-    //
-    // Gated against TOKEN_MODULO as the CURRENT operator (final-sweep fix):
-    // the exclusion above only looks at the operand's OWN subtree (does IT
-    // contain a shift/`/`/`%`), so a bare `1` in `1 % g` (g float32) is
-    // trivially int-rooted and would otherwise adapt here, leaving
-    // type_check_arithmetic_op to face a float×float `%` — a pre-existing
-    // hole where it returns FLOAT32 for a modulo codegen can't emit (its
-    // TOKEN_MODULO arm is integer-only), crashing with an opaque "Failed to
-    // generate binary operation" instead of a diagnostic. Go itself rejects
-    // `1 % g` (mismatched types), so skipping adaptation when `%` is the
-    // operator directly combining these two operands lets the mismatch fall
-    // through unchanged to the rejection switch below, which already has a
-    // clean TOKEN_MODULO case. `/` is deliberately NOT gated here — `1 / g`
-    // must keep adapting and computing (see the constdiv/constmod probes for
-    // the DIFFERENT, subtree-shaped exclusion that governs `(1%2) * g`).
-    if (binary->operator != TOKEN_MODULO) {
-        if (type_is_integer(left_type) && type_is_float(right_type) &&
-            is_untyped_int_rooted(checker, binary->left, 1)) {
-            if (!adapt_untyped_int_operand(checker, binary->left, right_type, 0, 1)) return NULL;
-            left_type = right_type;
-        } else if (type_is_float(left_type) && type_is_integer(right_type) &&
-                   is_untyped_int_rooted(checker, binary->right, 1)) {
-            if (!adapt_untyped_int_operand(checker, binary->right, left_type, 0, 1)) return NULL;
-            right_type = left_type;
-        }
-    }
-
-    // Cross-kind mix that did NOT adapt above — an int VARIABLE meeting a
-    // float (`x > g`), a shift-rooted operand (`1<<2 > g`), or an all-int
-    // /,% subtree in a float context (`(1/2) * g`, `(1%2) * g`,
-    // `0.5 * (1/2)`) — must be REJECTED here for arithmetic and comparison
-    // operators, not allowed through to codegen. Before this check, only
-    // the float-LEFT comparison order got a clean rejection
-    // (type_check_comparison_op via type_compatible, which is asymmetric:
-    // float->int rejected, int->float permitted); the int-left comparison
-    // order and EVERY arithmetic mix sailed through
-    // (type_check_arithmetic_op happily returns the promoted float type)
-    // and crashed the LLVM verifier with mismatched-operand-type errors
-    // (`mul i64 0, float %g`, `icmp sgt i64 4, float %g`). Go rejects all
-    // of these shapes ("invalid operation: mismatched types") except the
-    // /,% constant cases, which Go computes by exact constant arithmetic
-    // (truncating int division BEFORE promotion) — a stamp-and-compute
-    // checker can't reproduce that, so rejecting beats silently computing
-    // 0.5 where Go gets 0 (task-2 review adjudication). Only arithmetic and
-    // comparison operators are gated: assignment ops keep their own
-    // type_check_assignment_op/type_compatible path (int->float assignment
-    // stays permitted, codegen coerces), and bitwise/shift/logical ops
-    // already reject non-integer/non-bool operands in their own checks.
+    // Cross-kind mix that did NOT adapt above: an int VARIABLE or an int
+    // constant with a type meets a float (`x > g`, `(k / 2) * g` with
+    // `const k int = 5`). Go refuses it ("mismatched types"), and codegen has no
+    // instruction for it (`mul i64 0, float %g`). type_check_comparison_op
+    // reports only the float-left order, and type_check_arithmetic_op reports
+    // none. Only arithmetic and comparison operators are gated: assignment ops
+    // keep their own type_check_assignment_op/type_compatible path (int->float
+    // assignment stays permitted, codegen coerces), and bitwise/shift/logical
+    // ops already reject non-integer/non-bool operands in their own checks.
     if ((type_is_integer(left_type) && type_is_float(right_type)) ||
         (type_is_float(left_type) && type_is_integer(right_type))) {
         switch (binary->operator) {
@@ -3371,6 +3301,12 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             }
         }
 
+        at = adapt_constant_to_float(checker, a, at, pt);
+        if (!at) {
+            free(bindings);
+            return NULL;
+        }
+
         if (pt && pt->kind == TYPE_PARAM) {
             int idx = pt->data.type_param.index;
             // Task C — explicit-instantiation widening: `f[float64](7)`
@@ -3400,12 +3336,12 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
                         return NULL;
                     }
                     at = bt;
-                } else if (type_is_float(bt) && is_untyped_int_rooted(checker, a, 1)) {
-                    if (!adapt_untyped_int_operand(checker, a, bt, 0, 1)) {
+                } else {
+                    at = adapt_constant_to_float(checker, a, at, bt);
+                    if (!at) {
                         free(bindings);
                         return NULL;
                     }
-                    at = bt;
                 }
             }
             if (idx >= 0 && (size_t)idx < n && bindings[idx] &&
@@ -5010,23 +4946,9 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 is_untyped_int_rooted(checker, arg, 0)) { // for_float_context=0: integer param, shifts and /,% stay valid
                 if (!adapt_untyped_int_operand(checker, arg, param_type, 0, 1)) return NULL;
                 arg_type = param_type;
-            } else if (arg && param_type && type_is_float(param_type) &&
-                       is_untyped_int_rooted(checker, arg, 1)) {
-                // P4.1 finding (latent gap, not a shim-table error): this call-arg
-                // path never adapted an untyped INT literal to a FLOAT parameter —
-                // only the int-target branch above existed. It was never exercised
-                // before shim signatures existed because check_signature never fired
-                // for a package call (math.Sqrt/Pow/...), so `math.Pow(2, 10)`'s
-                // literals stayed int64 and only codegen's separate SIToFP coercion
-                // (codegen_generate_stdlib_call) made it work. Once math.Pow's real
-                // float64 params are checked here, the SAME literals would otherwise
-                // hit the numeric-width mismatch below ("cannot use int64 as
-                // float64") for code that already compiled correctly. Mirrors the
-                // for_float_context=1 adaptation struct fields/binary exprs already
-                // do (see is_untyped_int_rooted's doc comment, which documents this
-                // call-arg site as float-adapting even though, until now, it wasn't).
-                if (!adapt_untyped_int_operand(checker, arg, param_type, 0, 1)) return NULL;
-                arg_type = param_type;
+            } else {
+                arg_type = adapt_constant_to_float(checker, arg, arg_type, param_type);
+                if (!arg_type) { return NULL; }
             }
 
             // type_compatible() no longer permits ANY numeric->numeric pair —
@@ -5563,6 +5485,7 @@ static ASTNode* embed_wrap_base(ASTNode* base, const EmbedResult* r, Position po
         s->base.tail = NULL;
         s->expr = base;
         s->selector = xstrdup(r->path[i]);
+        s->constant = NULL;
         base = (ASTNode*)s;
     }
     return base;

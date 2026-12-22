@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+
+const k float64 = 1.5
+
+func twice(x float32) float32 { return x * 2 }
+
+func main() {
+	fmt.Println(twice(k))
+}

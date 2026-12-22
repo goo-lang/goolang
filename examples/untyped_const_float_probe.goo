@@ -1,0 +1,135 @@
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+// Go computes an untyped constant expression first and then gives the result
+// the type of its context, so `7 / 2` is 3 in a float32 too. Each line below
+// gave an error, a crash of the compiler or a wrong value before issue #596.
+
+const (
+	half  = 0.5
+	seven = 7
+	three = seven / 2
+	big   = 1 << 40
+	minus = -seven / 2
+	odd   = (12 % 5) * 1.5
+)
+
+const (
+	low = iota
+	middle
+	high
+)
+
+const ratio float32 = 1.0 / 3
+
+type wide struct{ v float64 }
+
+type point struct {
+	x, y float32
+}
+
+func (p point) add(d float32) float32 { return p.x + d }
+
+type adder interface {
+	add(d float32) float32
+}
+
+func twice(x float32) float32 { return x * 2 }
+
+func last(n int, xs ...float32) float32 { return xs[len(xs)-1] }
+
+func pick[T any](a T, x float32) float32 { return x }
+
+func same[T any](x T) T { return x }
+
+func quotient() float32 { return 7 / 2 }
+
+func shifted() float64 { return 1 << 3 }
+
+func named() float32 { return seven }
+
+func pair() (float32, int) { return three, 1 }
+
+func send(c chan float32, x float32) { c <- x }
+
+var origin = point{x: half, y: seven}
+
+func arguments() {
+	fmt.Println(twice(1.5), twice(-1.5), twice(1.5+2), twice(1.0/3), twice(7/2), twice(1<<3))
+	fmt.Println(twice(half), twice(half*3), twice(seven), twice(seven/2), twice(three), twice(minus))
+	fmt.Println(twice(big), twice(math.Pi), twice(math.Pi/2), twice('a'), twice(seven/2+half))
+	fmt.Println(twice(low), twice(middle), twice(high), last(1, half, seven), pick("a", 1.5), same[float32](1.5))
+	var a adder = point{1.5, 2}
+	f := func(x float32) float32 { return x + half }
+	fmt.Println(a.add(half), f(2.5), f(seven))
+	c := make(chan float32, 1)
+	go send(c, 2.5)
+	fmt.Println(<-c)
+	defer fmt.Println("after the deferred call")
+	defer send(c, half)
+}
+
+func results() {
+	q, n := pair()
+	fmt.Println(quotient(), shifted(), named(), q, n, ratio, ratio*3)
+}
+
+func fields() {
+	p := point{x: half, y: seven}
+	q := []point{{half, three}, {x: math.Pi}}
+	fmt.Println(p.x, p.y, q[0].x, q[0].y, q[1].x, origin.x, origin.y)
+	d := wide{v: seven}
+	e := wide{1 << 3}
+	fmt.Println(d.v, e.v)
+}
+
+func operands() {
+	var x float32 = 2
+	y := 2.0
+	fmt.Println(-2+x, -2/x, x*math.Pi, math.Pi*x, x+seven, seven-x, x*(7/2), three/x)
+	fmt.Println(y+seven, seven/y, y*(1<<3), y > three, three < y, x == three, x < math.Pi, seven+half)
+	fmt.Println(twice(odd), twice(-(low * half)), y*(-half*0), x*(low/-2.5))
+	fmt.Println(y*(1.0/3), y*(half/3), y/(1<<40+1))
+	fmt.Println((1/2)*x, (1%2)*x, 0.5*(1/2), 1<<2 > x)
+	x += seven
+	y *= three
+	fmt.Println(x, y)
+	x -= math.Pi
+	y /= 7 % 4
+	m := map[string]float32{"k": seven}
+	m["k"] -= half
+	fmt.Println(x, y, m["k"])
+	const local float32 = 0.1
+	fmt.Println(local, float64(local))
+}
+
+func cases(x float32, y float64) {
+	switch x {
+	case 7 / 2:
+		fmt.Println("three")
+	case half:
+		fmt.Println("half")
+	default:
+		fmt.Println("no case")
+	}
+	switch y {
+	case 1 << 3:
+		fmt.Println("eight")
+	case seven:
+		fmt.Println("seven")
+	}
+}
+
+func main() {
+	arguments()
+	results()
+	fields()
+	operands()
+	cases(3, 8)
+	cases(0.5, 7)
+	cases(3.5, 1)
+}

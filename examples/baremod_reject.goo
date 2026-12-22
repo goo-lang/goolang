@@ -1,10 +1,8 @@
 // baremod_reject (final-sweep negative gate): a bare int literal meeting a
 // float operand across `%` must be REJECTED, not silently adapted.
 //
-// Unlike constdiv_reject.goo / constmod_reject.goo (which pin a
-// stricter-than-Go rejection of an all-int `/` or `%` SUBTREE feeding a
-// float multiply, e.g. `(1%2) * g`), `1 % g` here is Go-conformant: real Go
-// also rejects it ("invalid operation: mismatched types untyped int and
+// `(1 % 2) * g` is legal, because the constant is computed first. `1 % g` is
+// not: real Go also rejects it ("invalid operation: mismatched types untyped int and
 // float32"). Before this fix, the checker's cross-kind adaptation block
 // adapted the bare `1` to float32 (it only looks at whether the literal's
 // OWN subtree contains a `/` or `%`, not whether `%` is the CURRENT

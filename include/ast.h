@@ -550,6 +550,7 @@ typedef struct {
     ASTNode base;
     char* name;
     bool reuses_variable;      // a target of `:=` that this scope already declares
+    struct ASTNode* constant;  // see ast_constant_slot
 } IdentifierNode;
 
 // Literal
@@ -578,6 +579,7 @@ typedef struct {
     // its context, as in `var x uint8 = 600/3 + 1<<n`. Its constant operands keep
     // their own type, and codegen converts them.
     bool takes_context_type;
+    struct ASTNode* constant;  // see ast_constant_slot
 } BinaryExprNode;
 
 // Unary expression
@@ -586,6 +588,7 @@ typedef struct {
     TokenType operator;
     struct ASTNode* operand;
     bool takes_context_type; // as in BinaryExprNode
+    struct ASTNode* constant;  // see ast_constant_slot
 } UnaryExprNode;
 
 // Postfix expression (for operators like forced unwrap !)
@@ -680,6 +683,7 @@ typedef struct {
     ASTNode base;
     struct ASTNode* expr;
     char* selector;
+    struct ASTNode* constant;  // see ast_constant_slot
 } SelectorExprNode;
 
 // Basic type
@@ -1392,6 +1396,17 @@ typedef struct {
 // ast_continue_stmt_new / ast_fallthrough_stmt_new below cover the last three
 // bare-ASTNode call sites, in parser.y). No public declaration remains.
 void ast_node_free(ASTNode* node);
+
+// An untyped constant expression that meets a float type, such as `7 / 2` or a
+// named constant, is computed first and converted after that. The type checker
+// attaches the float literal of the result to the node, and codegen emits the
+// literal in place of the node. Returns the place of that literal, or NULL for a
+// kind of node that is no constant expression or is a literal already.
+// One node has one context: the checker refuses a constant whose context is a
+// type parameter, so no two instances of a generic body share a literal. The
+// first check of a node decides, and a later check in codegen adds no literal
+// (TypeChecker.in_codegen).
+ASTNode** ast_constant_slot(ASTNode* node);
 // ast_node_copy was deleted (under-allocated derived structs — a latent
 // heap overflow; see clone_const_value's doc comment in parser_actions.h
 // and ast_type_clone below for the typed-constructor replacement pattern).

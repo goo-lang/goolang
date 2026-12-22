@@ -714,6 +714,7 @@ ASTNode* selector_expr_new(ASTNode* expr, ASTNode* ident_node) {
     selector->base.tail = NULL;
     selector->expr = expr;
     selector->selector = xstrdup(ident->name);
+    selector->constant = NULL;
     ast_node_free(ident_node);
     return (ASTNode*)selector;
 }

@@ -1,0 +1,13 @@
+package main
+
+import "fmt"
+
+func show(x ?float32) {
+	if let v = x {
+		fmt.Println(v)
+	}
+}
+
+func main() {
+	show(1e39)
+}

@@ -1,0 +1,44 @@
+package main
+
+import "fmt"
+
+// Code generation checks `g(x+k) == nil` again. The variable of a select case
+// was not in scope there, so the compiler reported "Undefined variable", or it
+// found the package constant of the same name.
+
+const k = 7
+
+var x float32 = 1
+
+func g(v float32) *int {
+	fmt.Println("got", v)
+	return nil
+}
+
+func half(v float64) float64 { return v / 2 }
+
+func main() {
+	a := make(chan float32, 1)
+	b := make(chan int, 1)
+	a <- 100
+	select {
+	case k := <-a:
+		fmt.Println(g(x+k) == nil)
+	case k := <-b:
+		fmt.Println(half(float64(k)))
+	}
+	b <- 5
+	select {
+	case k := <-a:
+		fmt.Println(g(x+k) == nil)
+	case k := <-b:
+		fmt.Println(k/2, half(float64(k)))
+	}
+	f := make(chan func() float64, 1)
+	f <- func() float64 { return 2.5 }
+	select {
+	case next := <-f:
+		fmt.Println(half(next()), next() == 2.5)
+	}
+	fmt.Println(g(x+k) == nil, k/2, half(k))
+}

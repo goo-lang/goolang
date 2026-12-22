@@ -4438,6 +4438,7 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         // P0.1 miscompile class). recv_spaces[case_index] is NULL for every
         // case this arc's pre-existing fixtures exercise (no bind_name), so
         // this block is a no-op for them.
+        scope_push(checker);
         if (select_case->bind_name && recv_spaces[case_index]) {
             // `_` is a discard, like every other short-decl form (mirrors
             // the type checker's skip-declare-for-`_` above) — the receive
@@ -4463,6 +4464,14 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                     vi->is_lvalue = 1;
                     vi->is_initialized = 1;
                     vscope_add(codegen, vi);
+                    // Keep the checker scope equal, as every other binding
+                    // does. Without it, a later re-check of the name finds an
+                    // outer variable or nothing.
+                    Variable* cv = variable_new(select_case->bind_name, elem_type, case_node->pos);
+                    if (cv) {
+                        cv->is_initialized = 1;
+                        scope_add_variable(checker->current_scope, cv);
+                    }
                 } else {
                     // `=` — store into the existing variable's alloca. The
                     // type checker already proved bind_name is a declared,
@@ -4472,6 +4481,7 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                         codegen_error(codegen, case_node->pos,
                                      "select case: '%s' is not an assignable variable",
                                      select_case->bind_name);
+                        scope_pop(checker);
                         cfctx_pop(&codegen->cfctx);
                         free(case_blocks);
                         free(recv_spaces);
@@ -4491,6 +4501,7 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                         if (!boxed) {
                             codegen_error(codegen, case_node->pos,
                                          "failed to box select-received value into interface");
+                            scope_pop(checker);
                             cfctx_pop(&codegen->cfctx);
                             free(case_blocks);
                             free(recv_spaces);
@@ -4503,7 +4514,9 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
             }
         }
 
-        if (!generate_scoped_statements(codegen, checker, select_case->body)) {
+        const int body_ok = generate_scoped_statements(codegen, checker, select_case->body);
+        scope_pop(checker);
+        if (!body_ok) {
             cfctx_pop(&codegen->cfctx);
             free(case_blocks);
             free(recv_spaces);

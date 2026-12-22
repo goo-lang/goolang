@@ -316,6 +316,7 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
         copy->const_int_value = v->const_int_value;
         copy->has_const_float_value = v->has_const_float_value;
         copy->const_float_value = v->const_float_value;
+        copy->is_untyped_const = v->is_untyped_const;
         copy->const_int_sign = v->const_int_sign;
         // The string twin: `pkg.K` for a string const has no other source.
         if (v->has_const_string_value &&
@@ -2774,13 +2775,13 @@ int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
 extern int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* declared);
 
 // Arc 14 (f/g) bridges into expression_checker.c's untyped-float-constant
-// adapter — see that file's adapt_switch_case_float_into_int and adapt_
-// return_float_literal doc comments. Same forward-declared-`extern`
+// adapters — see that file's adapt_switch_case_float_into_int and
+// adapt_constant_to_float doc comments. Same forward-declared-`extern`
 // convention as adapt_var_decl_initializer just above (one external caller
 // each, no header change).
 extern int adapt_switch_case_float_into_int(TypeChecker* checker, ASTNode* case_expr,
                                              Type* tag_type);
-extern int adapt_return_float_literal(TypeChecker* checker, ASTNode* value, Type* expected);
+extern Type* type_check_constant_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* target);
 
 // Registers a single var-decl name in scope, mirroring the bindings the
 // success path has always set (ownership, is_initialized). Both the
@@ -3536,6 +3537,9 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
                                       declared_type) < 0) {
             return 0;
         }
+        if (!type_check_constant_to_float(checker, const_decl->values, value_type, declared_type)) {
+            return 0;
+        }
         value_type = declared_type;
     }
 
@@ -3625,6 +3629,15 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
     int has_const_int_value = goo_fold_const_int_signed(checker, const_decl->values, &const_int);
     double const_float_value = 0.0;
     int has_const_float_value = goo_fold_const_float_ctx(checker, const_decl->values, &const_float_value);
+    double untyped_value = 0.0;
+    GooUntypedKind untyped = GOO_UNTYPED_NONE;
+    if (!declared_type) { untyped = goo_fold_untyped_const(checker, const_decl->values, &untyped_value); }
+    // The fold above reads each integer as a float: it gives 3.5 for `7 / 2` and
+    // nothing for `7 % 2`. The untyped fold gives the value that Go gives.
+    if (untyped != GOO_UNTYPED_NONE) {
+        has_const_float_value = 1;
+        const_float_value = untyped_value;
+    }
     // The string twin, so a later const can fold `Hello + World` and code
     // generation can emit `pkg.K`. Only a value the checker typed as a string:
     // the fold reads no types, and this keeps it off every other decl.
@@ -3652,6 +3665,7 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
         var->const_int_sign = const_int.sign;
         var->has_const_float_value = has_const_float_value;
         var->const_float_value = const_float_value;
+        var->is_untyped_const = untyped != GOO_UNTYPED_NONE;
         if (has_const_string_value &&
             !variable_set_const_string(var, const_string, const_string_len)) {
             type_error(checker, const_decl->base.pos, "out of memory recording a string constant");
@@ -5015,6 +5029,8 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
         Type* expected = checker->current_return_type;
         if (expected && type_is_error_union(expected)) {
             Type* value_type = expected->data.error_union.value_type;
+            return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, value_type);
+            if (!return_type) { return 0; }
             int is_error_or_forward = type_equals(return_type, expected);
             int is_value = value_type && type_compatible(return_type, value_type);
             if (!is_error_or_forward && !is_value) {
@@ -5067,9 +5083,17 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                     for (; v && i < expected->data.struct_type.field_count;
                          v = v->next, i++) {
                         Type* field_type = expected->data.struct_type.fields[i].type;
+                        Type* vt = type_check_constant_to_float(checker, v, v->node_type, field_type);
+                        if (!vt && v->node_type) { return 0; }
+                        if (type_is_integer(field_type) && vt && type_is_float(vt)) {
+                            type_error(checker, v->pos,
+                                       "return type mismatch: cannot return %s from a "
+                                       "function returning %s",
+                                       type_to_string(vt), type_to_string(field_type));
+                            return 0;
+                        }
                         if (!type_is_error(field_type)) continue;
 
-                        Type* vt = v->node_type;
                         if (!vt) continue;              // unresolved — don't risk a false positive
                         if (type_is_poison(vt)) continue;   // T4.2 cascade suppression
                         if (vt->kind == TYPE_UNKNOWN) continue;  // bare `nil`
@@ -5086,6 +5110,9 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                 }
                 return 1;
             }
+
+            return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, expected);
+            if (!return_type) { return 0; }
 
             // A value returned from a function with no declared return type
             // (void) is always a mismatch (Go: "too many return values").
@@ -5177,72 +5204,6 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                     }
                 }
 
-                // Untyped int constant into a FLOAT return type (`return 1`
-                // from a func() float64/float32 — correctness-followups arc
-                // 3, task 3). Go's representability rule for constants:
-                // EVERY integer value expressible in this AST shape
-                // (is_untyped_int_const_expr — bare literal, unary minus over
-                // one, or constant arithmetic) is representable as a
-                // floating value in BOTH float64 and float32, because Go
-                // defines rounding for a constant that exceeds the target
-                // float type's PRECISION (not its range) — an int64-range
-                // constant is always within range (float64 holds up to
-                // ~1.8e308, float32 up to ~3.4e38; nothing an int64-shaped
-                // literal can spell gets remotely close). So — unlike
-                // int_const_coerce just above — there is no
-                // int_const_fits_expected-style overflow rejection to run
-                // here: accept unconditionally. This is a v1 SCOPE DECISION,
-                // not a general untyped-float-constant implementation —
-                // untyped FLOAT constants (`3.9`) have no folder
-                // (`goo_fold_const_int` is int-only) and are NOT covered by
-                // this gate. Narrowing an untyped FLOAT constant into
-                // func() float32 (e.g. `return 3.9` from a float32 fn) used
-                // to be a KNOWN FALSE-REJECT here (Go accepts: constant
-                // conversion with rounding) — closed by float_lit_coerce
-                // below, arc 14 (g), which reuses expression_checker.c's
-                // is_untyped_float_rooted/adapt_untyped_float_operand (this
-                // gate's own goo_fold_const_int is int-only and was never
-                // going to cover a float-literal-rooted return value).
-                int float_const_coerce =
-                    type_is_float(expected) &&
-                    is_untyped_int_const_expr(ret_stmt->values);
-                if (float_const_coerce) {
-                    // Stamp the whole constant subtree to the float target
-                    // type so codegen_generate_literal's existing cross-kind
-                    // float-adaptation arm (TOKEN_INT case,
-                    // expression_codegen.c — the same one `1 < g` against a
-                    // float32 `g` already stamps into) emits an LLVMConstReal
-                    // identical to what a float literal of this value would
-                    // produce, instead of an int64 LLVMConstInt the return
-                    // path's own width-coercion block (integer-only) has no
-                    // conversion for.
-                    stamp_int_const_expr_type(ret_stmt->values, expected);
-                }
-
-                // Untyped FLOAT constant into a (possibly differently-sized)
-                // FLOAT return type (`return 3.9` from a func() float32 —
-                // correctness burndown arc 14, g). Disjoint from float_
-                // const_coerce above: is_untyped_float_rooted requires a
-                // float-literal LEAF somewhere in the expression, which
-                // is_untyped_int_const_expr's pure-integer-literal shape can
-                // never contain (so `return 1 + 0.5`, mixed and float-
-                // rooted per Go's kind-promotion rule, is caught HERE, not
-                // by the int path above). Bridges into expression_checker.c's
-                // adapt_untyped_float_operand, which range-checks (so
-                // `return 1e40` from a float32 function still rejects,
-                // "overflows float32") and recursively stamps every float-
-                // rooted node in the subtree — including an int-rooted
-                // sibling leaf of a mixed expression — to `expected`, so
-                // codegen_generate_literal emits the constant at the
-                // declared return width directly.
-                int float_lit_coerce = 0;
-                if (type_is_float(expected)) {
-                    int adapted = adapt_return_float_literal(checker, ret_stmt->values,
-                                                              expected);
-                    if (adapted < 0) return 0; // overflow — already reported
-                    float_lit_coerce = (adapted > 0);
-                }
-
                 // Arc 10 (o) rider: like the call-arg guard, a SAME-width
                 // differently-SIGNED pair (uint64 const returned from an
                 // int64 function) slid past the width test untouched and
@@ -5254,7 +5215,7 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
                                        type_is_signed(return_type) !=
                                            type_is_signed(expected);
                 if ((!same_kind || !same_width || ret_sign_differs) &&
-                    !int_const_coerce && !float_const_coerce && !float_lit_coerce) {
+                    !int_const_coerce) {
                     // Arc 10 (o): a const-IDENT-bearing constant return
                     // value is judged by the shared core, mirroring the
                     // call-arg site — `return K` (K = 5) from an int8
@@ -5754,18 +5715,12 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                 continue;
             }
 
-            // Untyped int constant case against a FLOAT tag (`switch f {
-            // case 1: }`, f float64/float32 — correctness-followups arc 3,
-            // task 3; same v1 rule as type_check_return_stmt's
-            // float_const_coerce above, see its doc comment for the
-            // representability rationale). No int_const_fits_expected-style
-            // overflow check applies (unlike the int-int branch just above)
-            // — accept unconditionally and stamp so codegen's switch
-            // lowering compares two floats (fcmp) instead of an int64 case
-            // value against a float tag.
-            if (type_is_float(tag_type) && is_untyped_int_const_expr(e)) {
-                stamp_int_const_expr_type(e, tag_type);
-                continue;
+            // An untyped constant takes the type of a FLOAT tag, so that
+            // codegen compares two floats of the same width.
+            if (type_is_float(tag_type)) {
+                e_type = type_check_constant_to_float(checker, e, e_type, tag_type);
+                if (!e_type) { ok = 0; continue; }
+                if (e_type == tag_type) { continue; }
             }
 
             // Untyped float-literal case against an INTEGER tag (`switch n {
