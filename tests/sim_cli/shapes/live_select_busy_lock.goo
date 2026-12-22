@@ -1,0 +1,29 @@
+// The sender parks while its worker still holds the lock of the channel. A
+// poll that does not get this lock did not look at the channel, so it must not
+// count as a poll without success. Many short rounds make that window common.
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func late(a chan int, v int) {
+	time.Sleep(1000)
+	a <- v
+}
+
+func main() {
+	never := make(chan int)
+	sum := 0
+	for i := 0; i < 60; i++ {
+		a := make(chan int)
+		go late(a, i)
+		select {
+		case v := <-a:
+			sum += v
+		case <-never:
+		}
+	}
+	fmt.Println(sum)
+}

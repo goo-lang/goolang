@@ -1,0 +1,8 @@
+// os.Exit(2) is the program's own exit. It is not a deadlock.
+package main
+
+import "os"
+
+func main() {
+	os.Exit(2)
+}

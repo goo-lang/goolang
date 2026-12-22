@@ -764,24 +764,149 @@ static void ready_push_locked(goo_goroutine_t* goroutine) {
     sched_kick_locked();
 }
 
+// A goroutine or a thread went quiet or ended. Its last act can have changed a
+// channel, so no poll round before this point counts any more. The caller
+// holds the scheduler mutex. The rule is at sched_no_progress_check_locked.
+static void sched_went_quiet_locked(void) {
+    g_scheduler->deadlock_detector.quiet_epoch++;
+    g_scheduler->deadlock_detector.pollers_quiet = 0;
+}
+
 // The main instant check (design 4d). A thread that is not a goroutine is
 // about to wait. If no goroutine exists and none is ready, nothing can ever
 // wake it, and that is a deadlock. KNOWN LIMITATION, structural: if main waits
 // while every goroutine is itself parked (num_goroutines > 0), this check
 // cannot decide, and main is not in the poll loop of goo_scheduler_wait yet.
 // Go avoids the gap because its main is a goroutine (decision 5: unreported).
-static void sched_main_instant_check(void) {
+// The simulator closes it: see sched_no_progress_check_locked.
+static void sched_main_instant_check_locked(void) {
+    if ((g_scheduler->stats.num_goroutines == 0U) && (g_scheduler->ready_queue == NULL)) {
+        goo_deadlock_abort();   // noreturn, with the mutex held, as the poll loop does
+    }
+}
+
+// A thread that is not a goroutine starts a wait. Its waker takes it out of
+// threads_waiting (wake_node_locked), as with the blocked set.
+static void sched_thread_wait_begin(void) {
     if (g_scheduler == NULL) {
         // No scheduler means that no goroutine was ever spawned.
         goo_deadlock_abort();
     }
     goo_mutex_lock(g_scheduler->scheduler_mutex);
-    int deadlock = (g_scheduler->stats.num_goroutines == 0U) &&
-                   (g_scheduler->ready_queue == NULL);
+    sched_main_instant_check_locked();
+    g_scheduler->deadlock_detector.threads_waiting++;
+    sched_went_quiet_locked();
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
-    if (deadlock) {
+}
+
+// NO PROGRESS (#549). A select waits by polling (goo_select), so the clock
+// moves and no thread looks blocked, although nothing can ever change. This
+// check proves that case, and it needs to know every thread of the process
+// (goo_os_live_threads). In production that is not known, so there the check
+// never runs and a select costs no scheduler lock.
+//
+// THE RULE. A goroutine or a thread is QUIET when it waits for a wake, or when
+// it is in a select with no deadline. A quiet one changes no channel, except a
+// select whose round finds a ready case. So the state can never change when
+//   (a) every goroutine is quiet, and every thread outside the runtime is; and
+//   (b) every select failed one whole round that STARTED after the last
+//       goroutine or thread went quiet, and that looked at every channel.
+// (b) needs the epoch: a goroutine can fill a buffered channel and then park,
+// and a round that failed before the send says nothing about the state after
+// it. So quiet_epoch steps whenever a goroutine or a thread goes quiet or ends,
+// and a failed round counts only if the epoch did not step since its start.
+//
+// One failed round counts for the REST of its epoch, although the select polls
+// again. Within an epoch the quiet ones can only become fewer, so if (a) is true
+// now, it was true since the epoch began, and only a select changed a channel
+// since. Take the first select that did: it found a ready case that nobody made
+// ready in this epoch, so it has no failed round in this epoch, and (b) is false
+// until it leaves (goo_sched_select_done), and then (a) is. With a count that
+// each new round cancels, a crowd of selects is never counted at one moment.
+//
+// (b) needs the look: a goroutine that parks is quiet BEFORE its worker releases
+// the channel lock. A poll that does not get that lock did not look at the
+// channel, so goo_select does not report its round.
+//
+// A goroutine that sleeps, that is ready, that runs, or that is in a foreign
+// call is not quiet, so (a) is false while one exists. A thread that ends is in
+// goo_os_live_threads until it is gone, which also makes (a) false: the error is
+// on the safe side, and the next failed round checks again.
+//
+// LIMIT, inherited from select S1: two selects on the two sides of one
+// unbuffered channel never meet, which is correct Go. This check reports that
+// hang of the runtime as a deadlock.
+static void sched_no_progress_check_locked(void) {
+    const int live = goo_os_live_threads();
+    if (live <= 0) {
+        return;
+    }
+    const goo_deadlock_detector_t* d = &g_scheduler->deadlock_detector;
+    GOO_ASSERT((d->pollers_quiet >= 0) && (d->pollers_quiet <= d->pollers));
+    // One sum decides (a) for both kinds, because neither kind can have more
+    // quiet members than members.
+    const int outside = live - g_scheduler->nthreads - d->timer_threads;
+    const int members = (int)g_scheduler->stats.num_goroutines + outside;
+    const int quiet = d->blocked_goroutines + d->threads_waiting + d->pollers;
+    GOO_ASSERT(quiet <= members);
+    if ((quiet == members) && (d->pollers_quiet == d->pollers)) {
+        goo_deadlock_abort();   // noreturn, with the mutex held, as the poll loop does
+    }
+}
+
+void goo_sched_select_round(goo_select_watch_t* w) {
+    GOO_ASSERT(w != NULL);
+    if ((goo_os_live_threads() <= 0) || (g_scheduler == NULL)) {
+        return;
+    }
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    goo_deadlock_detector_t* d = &g_scheduler->deadlock_detector;
+    if (w->joined == 0) {
+        w->joined = 1;
+        d->pollers++;
+        sched_went_quiet_locked();   // so an epoch is never 0
+    }
+    w->round_epoch = d->quiet_epoch;
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+}
+
+void goo_sched_select_failed(goo_select_watch_t* w) {
+    GOO_ASSERT(w != NULL);
+    if (goo_os_live_threads() <= 0) {
+        return;
+    }
+    if (g_scheduler == NULL) {
+        // No goroutine was ever started, so main is the only thread.
         goo_deadlock_abort();
     }
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    goo_deadlock_detector_t* d = &g_scheduler->deadlock_detector;
+    GOO_ASSERT(w->joined != 0);
+    if (w->round_epoch == d->quiet_epoch) {
+        if (w->failed_epoch != d->quiet_epoch) {
+            w->failed_epoch = d->quiet_epoch;
+            d->pollers_quiet++;
+        }
+        sched_no_progress_check_locked();   // each time: a thread can end with no step
+    }
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+}
+
+void goo_sched_select_done(goo_select_watch_t* w) {
+    GOO_ASSERT(w != NULL);
+    if (w->joined == 0) {
+        return;
+    }
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    goo_deadlock_detector_t* d = &g_scheduler->deadlock_detector;
+    if (w->failed_epoch == d->quiet_epoch) {
+        GOO_ASSERT(d->pollers_quiet > 0);
+        d->pollers_quiet--;
+    }
+    GOO_ASSERT(d->pollers > 0);
+    d->pollers--;
+    w->joined = 0;
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
 }
 
 // The condvar of this OS thread, made at its first wait. Only the owner
@@ -824,6 +949,7 @@ static void sched_block_begin(goo_goroutine_t* self) {
     if (already == 0) {
         self->counted_blocked = 1;
         g_scheduler->deadlock_detector.blocked_goroutines++;
+        sched_went_quiet_locked();
     }
     self->state = GOO_GOROUTINE_BLOCKED;
     // The ruling-11 point: counted and BLOCKED together, in this section.
@@ -962,8 +1088,8 @@ void goo_sched_wait_on(goo_waitq_t* q, goo_mutex_t* lk) {
     goo_goroutine_t* self = goo_current_goroutine();
     goo_waiter_t node = { .g = self, .tp = NULL, .next = NULL, .woken = 0 };
     if (self == NULL) {
-        // A thread waiter is never counted. The instant check runs first.
-        sched_main_instant_check();
+        // A thread waiter is not in the blocked set. The instant check runs first.
+        sched_thread_wait_begin();
         node.tp = this_thread_parker();
     }
     waitq_link(q, &node);
@@ -994,6 +1120,8 @@ static void wake_node_locked(goo_waiter_t* node) {
     GOO_ASSERT((g == NULL) != (tp == NULL));   // exactly one waiter kind
     if (g == NULL) {
         node->woken = 1;
+        GOO_ASSERT(g_scheduler->deadlock_detector.threads_waiting > 0);
+        g_scheduler->deadlock_detector.threads_waiting--;
         goo_cond_signal(tp->cond);
         return;
     }
@@ -1062,9 +1190,13 @@ int goo_sched_wake_one(goo_waitq_t* q) {
 void goo_sched_park_forever(void) {
     goo_goroutine_t* self = goo_current_goroutine();
     if (self == NULL) {
-        sched_main_instant_check();
+        sched_thread_wait_begin();
         for (;;) {
             goo_platform_sleep_ns(1000000000);  // 1 s; nothing can ever wake this.
+            // The last goroutine can block after main: look again at each step.
+            goo_mutex_lock(g_scheduler->scheduler_mutex);
+            sched_no_progress_check_locked();
+            goo_mutex_unlock(g_scheduler->scheduler_mutex);
         }
     }
     GOO_ASSERT(g_park_forever_lock != NULL);
@@ -1238,6 +1370,9 @@ static void timer_start_locked(void) {
     if (g_timer.thread == NULL) {
         sched_fatal("fatal error: runtime: failed to create new OS thread");
     }
+    goo_mutex_lock(g_scheduler->scheduler_mutex);   // lock order: mu, then this
+    g_scheduler->deadlock_detector.timer_threads = 1;
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
 }
 
 static void timer_init(void) {
@@ -1361,6 +1496,7 @@ void goo_goroutine_exit(void) {
 
     goo_mutex_lock(g_scheduler->scheduler_mutex);
     g_scheduler->stats.num_goroutines--;
+    sched_went_quiet_locked();
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
 
     // Hand this goroutine to the worker for reaping. Do NOT free current->stack

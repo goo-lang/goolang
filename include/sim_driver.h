@@ -17,10 +17,15 @@ typedef struct {
     const char* trace_dir;     // the traces go to <trace_dir>/<seed>.trace
     int workers;
     const char* replay_hint_dir;  // the package argument, as given, for the replay line
+    bool expect_deadlock;      // a seed succeeds when it ends `deadlock`, not `pass`
 } SimDriverOptions;
 
+// The exit code of the `deadlock` verdict (SIM_DEADLOCK in src/runtime/sim/sim.h).
+#define SIM_EXIT_DEADLOCK 10
+
 // The name of a simulator verdict code. 0 is "pass". A code above 128 is a
-// signal and reads "crash-<n>". Any other code is the program's own exit.
+// signal and reads "crash-<n>". Any other code is the program's own exit: 2 is
+// a panic or os.Exit(2), never a deadlock.
 // `buf` holds the name of a code that has no static string.
 const char* sim_verdict_name(int code, char* buf, size_t buf_size);
 

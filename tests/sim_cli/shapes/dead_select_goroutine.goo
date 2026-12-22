@@ -1,0 +1,17 @@
+// A goroutine waits in a select and main waits on another channel.
+package main
+
+func poll(a chan int, b chan int) {
+	select {
+	case <-a:
+	case <-b:
+	}
+}
+
+func main() {
+	a := make(chan int)
+	b := make(chan int)
+	d := make(chan int)
+	go poll(a, b)
+	<-d
+}

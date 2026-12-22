@@ -1,0 +1,48 @@
+// The sender fills a buffered channel and then parks. A poll round that
+// failed BEFORE the send says nothing about the state after it. Two pollers
+// make the difference: the last one to fail must not use the old round of the
+// other one.
+package main
+
+import "fmt"
+
+func fill(data chan int, stop chan int) {
+	data <- 7
+	<-stop
+}
+
+func other(gate chan int, never chan int, done chan int) {
+	select {
+	case <-gate:
+	case <-never:
+	}
+	done <- 1
+}
+
+func round(never chan int) int {
+	data := make(chan int, 1)
+	stop := make(chan int)
+	gate := make(chan int, 1)
+	done := make(chan int)
+	go other(gate, never, done)
+	go fill(data, stop)
+	got := 0
+	select {
+	case v := <-data:
+		got = v
+	case <-never:
+	}
+	gate <- 1
+	<-done
+	stop <- 1
+	return got
+}
+
+func main() {
+	never := make(chan int)
+	sum := 0
+	for i := 0; i < 20; i++ {
+		sum += round(never)
+	}
+	fmt.Println(sum)
+}

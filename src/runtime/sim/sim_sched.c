@@ -235,8 +235,7 @@ static void out_thread(uint32_t id) {
 static const char* verdict_label(enum sim_verdict verdict) {
     switch (verdict) {
     case SIM_PASS:             return "pass";
-    case SIM_RUNTIME_DEADLOCK: return "runtime-deadlock-abort";
-    case SIM_DEADLOCK:         return "sim-deadlock";
+    case SIM_DEADLOCK:         return "deadlock";
     case SIM_INVARIANT:        return "invariant";
     case SIM_STEP_LIMIT:       return "step-limit";
     case SIM_TIME_LIMIT:       return "time-limit";
@@ -317,7 +316,7 @@ static void trace_write(const char* label, const char* detail) {
 
 /* The label is the program's own verdict when its main returned
  * (sim_exit_program), else "exit": the runtime or the program called exit
- * itself, as goo_deadlock_abort does with status 2. */
+ * itself, as a panic does with status 2. */
 static void on_process_exit(void) {
     GOO_ASSERT(g_handlers_installed);
     if (!g_initialized) return;
@@ -350,6 +349,15 @@ static void install_handlers_once(void) {
 }
 
 /* ---- the thread table ---- */
+
+uint32_t sim_threads_live(void) {
+    GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
+    uint32_t live = 0;
+    for (uint32_t i = 0; i < g_thread_count; i++) {
+        if (g_threads[i].state != SIM_EXITED) live++;
+    }
+    return live;
+}
 
 static bool all_exited(void) {
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
@@ -481,7 +489,7 @@ static void step_begin(const char* what) {
 
 /* The seeded pick, with the clock jump when nothing is runnable. Returns a
  * coroutine, never SIM_NONE: the last exit hands the real thread its own
- * context back, and nothing runnable with no sleeper is sim-deadlock. */
+ * context back, and nothing runnable with no sleeper is a deadlock. */
 static uint32_t pick_or_advance(const char* what) {
     uint32_t next = runnable_pick();
     if (next != SIM_NONE) return next;

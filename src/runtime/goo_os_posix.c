@@ -406,3 +406,12 @@ void goo_os_trace_note(const char* what, uint64_t a, uint64_t b) {
 int goo_os_fixed_worker_count(void) {
     return 0;
 }
+
+// 0 = not known: a thread that the runtime did not make can wake a goroutine.
+int goo_os_live_threads(void) {
+    return 0;
+}
+
+void goo_os_deadlock_exit(void) {
+    exit(2);
+}

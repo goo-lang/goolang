@@ -47,8 +47,8 @@ node on the wait queue of the object, and the worker runs the next goroutine. So
   works.
 - **A main that blocks while every other goroutine is parked hangs with no message.**
   When main blocks and no goroutine is alive, the runtime aborts with code 2
-  (`sched_main_instant_check`). It has no check for the shape with parked
-  goroutines, because main is not a goroutine. `--sim` reports it (`sim-deadlock`).
+  (`sched_main_instant_check_locked`). It has no check for the shape with parked
+  goroutines, because main is not a goroutine. `--sim` reports it (`deadlock`).
 - **A rendezvous sender can panic after its value was taken.** This needs a second
   sender and a `close` of the channel while the first sender wakes. Go also panics
   for the second sender there, but not for the first.

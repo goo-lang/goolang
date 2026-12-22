@@ -252,10 +252,10 @@ static ComptimeResult* comptime_eval_unary_expr(ComptimeContext* ctx, ASTNode* e
     switch (unary->operator) {
         case TOKEN_MINUS:
             if (unary->operand->type == AST_LITERAL && operand_val->num_kind == TYPE_UINT64
-                && operand_val->int_value == INT64_MIN) {
-                // -9223372036854775808. The literal alone needs a uint64, and
-                // with its sign it is the smallest int64.
-                result_val = comptime_value_from_int(INT64_MIN);
+                && (uint64_t)operand_val->int_value == (UINT64_C(1) << 63U)) {
+                // -9223372036854775808. The literal alone needs a uint64. With
+                // its sign it is the smallest int64, which has the same bits.
+                result_val = comptime_value_from_int(operand_val->int_value);
             } else if (comptime_value_is_numeric(operand_val)) {
                 result_val = comptime_numeric_negate(operand_val, &why);
             }
@@ -365,12 +365,13 @@ static ASTNode* comptime_number_type(ASTNode* type_node) {
         } else if (type_node->type == AST_ERROR_UNION_TYPE) {
             type_node = ((ErrorUnionTypeNode*)type_node)->value_type;
         } else if (type_node->type == AST_STRUCT_TYPE && ((StructTypeNode*)type_node)->is_result_tuple) {
-            ASTNode* result = ((StructTypeNode*)type_node)->fields;
-            if (!result || result->next || result->type != AST_VAR_DECL
-                || ((VarDeclNode*)result)->name_count != 1) {
+            const ASTNode* field = ((StructTypeNode*)type_node)->fields;
+            if (!field || field->next || field->type != AST_VAR_DECL) { return NULL; }
+            const VarDeclNode* result = (const VarDeclNode*)field;
+            if (result->name_count != 1) {
                 return NULL;   // several results: a comptime call has one value
             }
-            type_node = ((VarDeclNode*)result)->type;
+            type_node = result->type;
         } else {
             return type_node;
         }

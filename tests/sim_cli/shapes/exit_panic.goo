@@ -1,0 +1,7 @@
+// A panic exits 2. It is not a deadlock.
+package main
+
+func main() {
+	var xs []int
+	println(xs[3])
+}

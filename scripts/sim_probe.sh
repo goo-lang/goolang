@@ -5,8 +5,8 @@
 #        scripts/sim_probe.sh --self-test [--cc "<compiler command>"]
 #
 # Exit 2 is the probe's OWN tool failure (usage, build, broken pipeline). A
-# seed that exits 2 is the verdict runtime-deadlock-abort; it makes the probe
-# exit 1 or 0 by the rules below, never 2.
+# seed that exits 2 is the program's own exit; it makes the probe exit 1 or 0
+# by the rules below, never 2.
 #
 # Task 6 of the 2026-09-03 deterministic-simulation plan
 # (docs/superpowers/specs/2026-09-03-deterministic-simulation-design.md,
@@ -15,10 +15,13 @@
 # sim archive, and this script asks make for build/sim/<program>.
 #
 # VERDICTS are the simulator's exit codes, never the trace header's label: the
-# runtime's own goo_deadlock_abort calls exit(2) on a coroutine, and the trace
-# names that "exit", not runtime-deadlock-abort. The exit code is the one
-# signal every ending carries. A usage error in the simulator exits 64, which
-# is no verdict, and reads as crash-64.
+# exit code is the one signal every ending carries. A usage error in the
+# simulator exits 64, which is no verdict, and reads as crash-64. ONE verdict
+# has two names here. A deadlock (exit 10) that the runtime's own detector
+# reported reads runtime-deadlock-abort, by the header's
+# `detail=runtime-detector`, and one that the simulator found reads deadlock.
+# These gates test that detector, so they need to know which of the two spoke.
+# `goo run --sim` calls both of them deadlock.
 #
 # REPLAY. Every non-pass seed runs a second time, and its trace must be
 # byte-identical to the first run's, with the same exit code. A seed whose
@@ -132,11 +135,11 @@ FAULT_THREAD_CREATE=0
 EXPECT=pass
 # The verdict names --expect accepts: every name verdict_name gives except
 # replay-mismatch, which is the driver's own and never a program's result.
-EXPECTABLE="pass runtime-deadlock-abort sim-deadlock invariant step-limit time-limit (or limit-<name>)"
+EXPECTABLE="pass runtime-deadlock-abort deadlock invariant step-limit time-limit (or limit-<name>)"
 
 # The exit code -> the verdict name, into VERDICT (a global, not an echo: a
 # command substitution forks once per seed).
-verdict_name() { case "$1" in 0) VERDICT="pass";; 2) VERDICT="runtime-deadlock-abort";; 10) VERDICT="sim-deadlock";; 11) VERDICT="invariant";; 12) VERDICT="step-limit";; 13) VERDICT="time-limit";; 14) VERDICT="replay-mismatch";; 15) VERDICT="limit-unnamed";; *) VERDICT="crash-$1";; esac; }
+verdict_name() { case "$1" in 0) VERDICT="pass";; 2) VERDICT="program-exit";; 10) VERDICT="deadlock";; 11) VERDICT="invariant";; 12) VERDICT="step-limit";; 13) VERDICT="time-limit";; 14) VERDICT="replay-mismatch";; 15) VERDICT="limit-unnamed";; *) VERDICT="crash-$1";; esac; }
 
 tool_failure() { echo "$PROBE: TOOL FAILURE $*" >&2; exit 2; }
 
@@ -165,12 +168,13 @@ read_header() {
     local h="" re_steps=' steps=([0-9]+)' re_limit=' verdict=limit-([a-z0-9-]+) '
     local re_model=' preempt_ppm=([0-9]+) preempt_e_min=([0-9]+) preempt_e_max=([0-9]+) step_cost_ns=([0-9]+)'
     local re_verdict=' verdict=([a-z0-9-]+) '
-    HDR_STEPS="?"; HDR_MODEL="?"; HDR_LIMIT=""; HDR_VERDICT=""
+    HDR_STEPS="?"; HDR_MODEL="?"; HDR_LIMIT=""; HDR_VERDICT=""; HDR_DETAIL=""
     [ -f "$1" ] && IFS= read -r h < "$1"
     [ -n "$h" ] || return 0
     [[ $h =~ $re_steps ]] && HDR_STEPS="${BASH_REMATCH[1]}"
     [[ $h =~ $re_limit ]] && HDR_LIMIT="${BASH_REMATCH[1]}"
     [[ $h =~ $re_verdict ]] && HDR_VERDICT="${BASH_REMATCH[1]}"
+    [[ $h == *" detail="* ]] && HDR_DETAIL="${h##* detail=}"
     if [[ $h =~ $re_model ]]; then
         HDR_MODEL="preempt ppm=${BASH_REMATCH[1]} e=${BASH_REMATCH[2]}..${BASH_REMATCH[3]} step_cost_ns=${BASH_REMATCH[4]}"
     elif [[ $h == *preempt_* ]]; then
@@ -269,6 +273,9 @@ run_seeds() {
         if [ "$rc" -eq 15 ]; then
             [ -n "$HDR_LIMIT" ] || tool_failure "seed $seed of $bin exited 15 with no 'verdict=limit-<name>' in its trace header"
             VERDICT="limit-$HDR_LIMIT"
+        fi
+        if [ "$rc" -eq 10 ] && [ "$HDR_DETAIL" = runtime-detector ]; then
+            VERDICT=runtime-deadlock-abort
         fi
         if [ -z "$MODEL" ] || [ "$MODEL" = "?" ]; then MODEL="$HDR_MODEL"
         elif [ "$HDR_MODEL" != "?" ] && [ "$HDR_MODEL" != "$MODEL" ]; then

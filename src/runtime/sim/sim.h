@@ -55,9 +55,12 @@
 #define SIM_STEP_COST_NS          1000u
 
 enum sim_verdict {
-    SIM_PASS = 0, SIM_RUNTIME_DEADLOCK = 2, SIM_DEADLOCK = 10, SIM_INVARIANT = 11,
+    SIM_PASS = 0, SIM_DEADLOCK = 10, SIM_INVARIANT = 11,
     SIM_STEP_LIMIT = 12, SIM_TIME_LIMIT = 13, SIM_REPLAY_MISMATCH = 14, SIM_LIMIT = 15,
 };
+/* The detail of a SIM_DEADLOCK that the runtime reported (goo_deadlock_abort).
+ * A deadlock that the simulator found has the name of the last decision. */
+#define SIM_DETAIL_RUNTIME_DEADLOCK "runtime-detector"
 enum sim_state { SIM_RUNNABLE, SIM_WAIT_COND, SIM_WAIT_MUTEX, SIM_WAIT_JOIN, SIM_SLEEP, SIM_EXITED };
 
 typedef struct sim_thread {
@@ -89,6 +92,8 @@ void      sim_init(uint64_t seed, uint64_t step_limit, uint64_t time_limit_ns,
  * ("limit-threads"): sim_exit_with, never a return. Slots are never reused,
  * so an exited thread's result stays readable for a join. */
 uint32_t  sim_thread_spawn(void* (*func)(void*), void* arg);
+/* The threads that have not ended, coroutine 0 included. */
+uint32_t  sim_threads_live(void);
 sim_thread_t* sim_current(void);
 void      sim_yield_point(const char* what);      /* the scheduling point; every seam call ends here */
 void      sim_block(enum sim_state why, const void* on);   /* park the current thread, then switch */
