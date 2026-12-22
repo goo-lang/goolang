@@ -687,23 +687,12 @@ void codegen_emit_map_iter_ends(CodeGenerator* codegen, int from_frame, const ch
 // passes through. A no-op when there is no plan (GOO_ARC_RELEASE=0), when the
 // slot is not a pointer-typed alloca, or when the plan refuses the name.
 void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info);
+
+// The same point for a parameter or a named result, called from
+// vscope_add_param. It records nothing: the value belongs to the caller. It only
+// prints the refusal under GOO_ARC_DEBUG.
+void codegen_arc_note_param(const CodeGenerator* codegen, const ValueInfo* info);
 #if LLVM_AVAILABLE
-// The shape test codegen_arc_note_local uses to answer "which part of this
-// value is the heap object", pulled out so codegen_generate_global_init_function
-// (Task 2b) can ask the IDENTICAL question when marking a package-level
-// global's value immortal, rather than carry a second, driftable copy of the
-// same four arms. On a match returns true and sets *field_out to -1 (the
-// value itself is the pointer), 0, or 1 (that field of the struct is the
-// pointer); returns false, *field_out untouched, for any other shape.
-bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, Type* goo_type, int* field_out);
-
-// Make a package-level global's value immortal after a store to it. A no-op
-// unless target_ptr is a real module-level global. MUST be called from every
-// path that stores to a global -- there are three today, and patching one of
-// them measured no change. See the definition in statement_codegen.c.
-void codegen_arc_make_global_immortal(CodeGenerator* codegen, LLVMValueRef target_ptr,
-                                      LLVMValueRef stored_val, Type* goo_type);
-
 // T4, the rebound half: release what `slot` holds immediately BEFORE a store
 // overwrites it. This is the release site condition 4 used to say did not exist.
 //
@@ -1166,7 +1155,7 @@ LLVMValueRef codegen_create_nullable_with_value(CodeGenerator* codegen, LLVMType
                                                LLVMValueRef value, Type* value_type);
 int codegen_generate_nullable_assignment(CodeGenerator* codegen, TypeChecker* checker,
                                         LLVMValueRef nullable_target, LLVMValueRef source_value,
-                                        Type* target_type, Type* source_type, Position pos);
+                                        const Type* target_type, Type* source_type, Position pos);
 
 // Error union helpers
 LLVMValueRef codegen_create_error_union_success(CodeGenerator* codegen, LLVMTypeRef union_type, 

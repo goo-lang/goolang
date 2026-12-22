@@ -1,0 +1,14 @@
+[arc?] pick__int64: v -> RELEASE_NO_NO_BINDING
+[arc?] pick__int64: n -> RELEASE_NO_NO_BINDING
+[arc?] pick__int64: t -> RELEASE_NO_NO_BINDING
+[arc?] pick__int64: i -> RELEASE_NO_NO_BINDING
+[arc?] pick__int64: v -> RELEASE_NO_NO_BINDING
+[arc?] parse: s -> RELEASE_NO_NO_BINDING
+[arc?] parse: n -> RELEASE_NO_NO_BINDING
+[arc?] parse: s -> RELEASE_OK
+[arc] parse: will release s at function exit (field=0, dtor=none)
+[arc?] main: s -> RELEASE_NO_ESCAPES
+[arc?] main: v -> RELEASE_NO_ESCAPES
+[arc?] main: i -> RELEASE_NO_ESCAPES
+[arc?] main: e -> RELEASE_NO_NO_BINDING
+[arc?] main: x -> RELEASE_NO_ESCAPES

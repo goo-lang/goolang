@@ -1,0 +1,24 @@
+[arc?] grow: a -> RELEASE_NO_NO_BINDING
+[arc?] grow: n -> RELEASE_NO_NO_BINDING
+[arc?] grow: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] grow: a -> RELEASE_NO_ALIASED
+[arc?] texts: p -> RELEASE_NO_NO_BINDING
+[arc?] texts: n -> RELEASE_NO_NO_BINDING
+[arc?] texts: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] texts: p -> RELEASE_OK
+[arc] texts: will release p at scope exit (field=0, dtor=none)
+[arc] texts: releases the array a self-append of p replaced
+[arc] texts: releases the array a self-append of p replaced
+[arc?] set: s -> RELEASE_NO_NO_BINDING
+[arc?] set: n -> RELEASE_NO_NO_BINDING
+[arc?] set: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] set: s -> RELEASE_OK
+[arc] set: will release s at scope exit (field=0, dtor=none)
+[arc] set: released a nested concat operand
+[arc?] main: v -> RELEASE_OK
+[arc] main: will release v at function exit (field=0, dtor=none)
+[arc?] main: p -> RELEASE_OK
+[arc] main: will release p at function exit (field=0, dtor=none)
+[arc?] main: k -> RELEASE_OK
+[arc] main: will release k at function exit (field=0, dtor=none)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

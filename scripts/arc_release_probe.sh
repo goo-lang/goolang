@@ -32,10 +32,39 @@ if ! command -v valgrind > /dev/null 2>&1; then
   echo "valgrind not found — SKIPPED"
   exit 0
 fi
+# check_global_address_ir FILE: the two functions that store the address of a
+# global (init path and store path) contain no call. Each holds one such store,
+# and that count is the control that the two bodies were found.
+check_global_address_ir() {
+    local body stores calls
+    body="$(sed -n '/^define .*@goo\.global_init(/,/^}/p; /^define .*@setp(/,/^}/p' "$1")"
+    stores="$(grep -cE 'store ptr @base, ptr @[pq],' <<< "$body")"
+    calls="$(grep -cE '\bcall\b' <<< "$body")"
+    if [ "$stores" -ne 2 ]; then
+        echo "  FAIL: found $stores store(s) of the address of a global, not 2 — the check reads the wrong code"
+        return 1
+    fi
+    if [ "$calls" -ne 0 ]; then
+        echo "  FAIL: $calls call(s) next to a store of the address of a global — it has no header"
+        grep -nE '\bcall\b' <<< "$body" | head -3
+        return 1
+    fi
+}
+
 self_test() {
     local w="$WORK/selftest.$$" me="arc-release-probe self-test"
     rm -rf "$w"; mkdir -p "$w"
     make_fakes "$w" || return 1
+    # The gaddr build is IR text and not a program. ir_mark is the clean text
+    # plus one runtime call on the stored address, the defect that leg looks for.
+    local body='  store ptr @base, ptr @%s, align 8\n  ret void\n}\n'
+    # shellcheck disable=SC2059
+    { printf 'define void @setp() {\n'"$body" p
+      printf 'define void @goo.global_init() {\n'"$body" q; } > "$w/ir_good"
+    sed 's/^  ret void/  call void @goo_release(ptr @base)\n&/' "$w/ir_good" > "$w/ir_mark"
+    check_global_address_ir "$w/ir_good" || { echo "$me: FAIL (a clean IR text reported as failure)"; return 1; }
+    check_global_address_ir "$w/ir_mark" > /dev/null && { echo "$me: FAIL (a runtime call on the address of a global reported as pass)"; return 1; }
+    check_global_address_ir "$w/good.c" > /dev/null && { echo "$me: FAIL (a text without the two stores reported as pass)"; return 1; }
     local keys k
     keys="$(grep -oE '^get_fixture_bin [a-z_]+' "$0" | cut -d' ' -f2)"
     [ -n "$keys" ] || { echo "$me: FAIL (found no build key in $0)"; return 1; }
@@ -45,7 +74,7 @@ self_test() {
         local args=()
         for k in $keys; do
             local prog=good
-            case "$k" in *_off) prog=leaky ;; esac
+            case "$k" in *_off) prog=leaky ;; arc_gaddr) prog=ir_good ;; esac
             [ "$k" = "$1" ] && prog="$2"
             fake_build "$w/$k" "$w/$prog"
             args+=("PREBUILT_$k=$w/$k.bin")
@@ -501,8 +530,9 @@ BIN_arc_glob="$FIXTURE_BIN"; \
 valgrind --leak-check=full "$BIN_arc_glob" > /dev/null 2> $WORK/arc_glob.vg; \
 grc=$?; \
 : "LEAKS ARE EXPECTED HERE and must NOT be asserted on. A package-level" ; \
-: "global is immortal BY DESIGN, so its object is never freed. What this" ; \
-: "asserts is that nothing releases it WRONGLY. NO BACKTICKS in these." ; \
+: "global keeps its object for the whole program, and no store releases" ; \
+: "the replaced one. What this asserts is that nothing releases it" ; \
+: "WRONGLY. NO BACKTICKS in these." ; \
 if grep -qE "Invalid read|Invalid write|Invalid free|double free" $WORK/arc_glob.vg; then \
   echo "  FAIL: a value reached through a package-level global was released"; \
   grep -E "Invalid read|Invalid write|Invalid free" $WORK/arc_glob.vg | head -3; \
@@ -550,22 +580,19 @@ elif ! diff -q $WORK/arc_np_off.out $WORK/arc_np_on.out > /dev/null; then \
 else \
   echo "  nptr ON:    clean, 0 bytes, no dtor misfire, output matches the control (was $np_off)"; \
 fi; \
-: "ADDRESS-OF-A-GLOBAL IS NOT AN ARC OBJECT. goo_make_immortal writes the" ; \
-: "sentinel at ptr-16, which for a plain module address is somebody" ; \
-: "else's memory. .data is writable so this is SILENT -- measured with" ; \
-: "gdb, a live libc pointer overwritten at base-16, program exit 0." ; \
+: "ADDRESS-OF-A-GLOBAL IS NOT AN ARC OBJECT. A runtime call on it reads" ; \
+: "or writes a count at ptr-16, which for a plain module address is" ; \
+: "somebody else's memory. .data is writable so a write is SILENT --" ; \
+: "measured with gdb, a live libc pointer overwritten, program exit 0." ; \
 : "AN IR CHECK, NOT A RUN: whether the corruption damages anything" ; \
 : "depends on what the linker placed before base, so a runtime assert" ; \
 : "would pass or fail by layout luck. NO BACKTICKS in these strings." ; \
 get_fixture_bin arc_gaddr "$WORK/arc_gaddr.ll" examples/arc_global_addressof_probe.goo on --emit-llvm || exit 1; \
 BIN_arc_gaddr="$FIXTURE_BIN"; \
-ga=$(grep -cE "call void @goo_make_immortal" "$BIN_arc_gaddr"); \
-if [ "$ga" -ne 0 ]; then \
-  echo "  FAIL: goo_make_immortal emitted $ga time(s) on the address of a global — it has no header"; \
-  grep -nE "call void @goo_make_immortal" "$BIN_arc_gaddr" | head -3; \
-  fail=1; \
+if check_global_address_ir "$BIN_arc_gaddr"; then \
+  echo "  gaddr:      clean — no call on a headerless global address (init and store)"; \
 else \
-  echo "  gaddr:      clean — no immortal call on a headerless global address (init and store)"; \
+  fail=1; \
 fi; \
 : "METHOD RESULT ALIASES RECEIVER. goo_error_message returns e->message" ; \
 : "verbatim, so the string from e.Error is the error's own buffer. A" ; \

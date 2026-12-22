@@ -24,9 +24,6 @@
 # release site. Releasing AT THE STORE is that missing site: the assignment frees
 # what the slot held, and scope exit frees whatever it holds last.
 #
-# NOT WHAT #276 DID. That work made a reassigned package-level GLOBAL immortal
-# (3b4757a, 0f25db9, 9068675) so nothing frees it — the opposite direction.
-#
 # THE ASSERTION IS SCOPED TO `reassigned`. The three refusal functions leak on
 # purpose: each carries a shape that must NOT release, and counting them here
 # would make the probe demand work this change must not do.

@@ -10,10 +10,6 @@
 // release site. Releasing at the STORE is that missing site: the assignment
 // frees what the slot held, and scope exit frees whatever it holds last.
 //
-// NOT WHAT #276 DID. That work made a reassigned package-level GLOBAL immortal
-// (commits 3b4757a, 0f25db9, 9068675) so that nothing frees it — the opposite
-// direction. There is no existing machinery to copy here.
-//
 // THE DANGEROUS DIRECTION IS AN ALIAS, and it is NOT an escape. `p := last`
 // keeps a second pointer to the buffer without making it outlive the function,
 // so condition 1 does not see it and a release at the next store leaves `p`

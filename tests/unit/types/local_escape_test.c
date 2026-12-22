@@ -1208,6 +1208,89 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "t", true, ESCAPE_REASON_CALLEE_VALUE, true } }, 1
     },
+    {
+        // The environment is flat and holds the inner `g`. The store is to the
+        // package variable, so it must mark x and not taint the local.
+        70, "store to a package variable that an inner local shadows -> GLOBAL_STORE",
+        "package main\n"
+        "var g *int\n"
+        "func f(n int) {\n"
+        "    if n > 9 {\n"
+        "        g := 1\n"
+        "        println(g)\n"
+        "    }\n"
+        "    x := new(int)\n"
+        "    g = x\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GLOBAL_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // This pass keeps results out of the environment, so a store to one is
+        // a sink (EscapeCtx.func). A local with its name must not change that.
+        71, "store to a named result that an inner local shadows -> GLOBAL_STORE",
+        "package main\n"
+        "func f(n int) (r *int) {\n"
+        "    if n > 9 {\n"
+        "        r := 1\n"
+        "        println(r)\n"
+        "    }\n"
+        "    x := new(int)\n"
+        "    r = x\n"
+        "    return\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GLOBAL_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // The control of the two rows above: the same names, and the store is to
+        // the local.
+        72, "store to an inner local that shadows a package variable -> does not escape",
+        "package main\n"
+        "var g *int\n"
+        "func f(n int) {\n"
+        "    x := new(int)\n"
+        "    if n > 9 {\n"
+        "        g := new(int)\n"
+        "        g = x\n"
+        "        println(*g)\n"
+        "    }\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 1
+    },
+    {
+        // The self-store rule subtracts what the base holds already. The base is
+        // the package variable, and the taint of the inner `g` says nothing.
+        73, "element store into a package variable that an alias shadows -> CONTAINER_STORE",
+        "package main\n"
+        "var g [][]int\n"
+        "func f(n int) {\n"
+        "    x := []int{n}\n"
+        "    if n > 9 {\n"
+        "        g := x\n"
+        "        println(len(g))\n"
+        "    }\n"
+        "    g[0] = x\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // A read of the parameter is not a read of the local.
+        74, "a parameter read while an inner local has its name -> the local stays",
+        "package main\n"
+        "var g []int\n"
+        "func f(a []int, n int) {\n"
+        "    if n > 9 {\n"
+        "        a := []int{n}\n"
+        "        println(a[0])\n"
+        "    }\n"
+        "    g = a\n"
+        "}\n",
+        "f", { { .name = "a", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true } }, 1
+    },
 };
 
 

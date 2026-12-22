@@ -668,7 +668,7 @@ int codegen_generate_error_union_function(CodeGenerator* codegen, TypeChecker* c
                                                       func_type_info->data.function.param_types[param_index]);
                 param_info->is_lvalue = 1;
                 param_info->is_initialized = 1;
-                vscope_add(codegen, param_info);
+                vscope_add_param(codegen, param_info);
 
                 param_index++;
             }

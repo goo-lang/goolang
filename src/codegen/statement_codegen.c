@@ -375,7 +375,6 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             // Do NOT free `target`: for an identifier it aliases the live
             // value-table entry (freeing it would undefine the variable).
             LLVMBuildStore(codegen->builder, sval, target->llvm_value);
-            codegen_arc_make_global_immortal(codegen, target->llvm_value, sval, target->goo_type);
         }
     }
     return 1;
@@ -3313,91 +3312,15 @@ static bool codegen_arc_zero_slot(CodeGenerator* codegen, LLVMValueRef slot, LLV
 // releasable heap pointer" -- refusing costs a leak; guessing frees the wrong
 // address.
 //
-// Extracted (Task 2b) so codegen_arc_note_local (deciding what a LOCAL's slot
-// releases at function exit) and codegen_generate_global_init_function
-// (deciding what a GLOBAL's stored value must be marked immortal) ask this
-// EXACT question the same way. A second, hand-copied version of these four
-// arms would be exactly the drift include/block_escape.h warns about for its
-// own soundness sibling -- one arm updated and the other forgotten is a
-// silent divergence, not a compile error.
-//
 // On a match, returns true and sets *field_out to -1 (the value itself is the
 // pointer), 0, or 1 (that field of the struct is the pointer). Returns false,
 // *field_out untouched, otherwise.
-// A PACKAGE-LEVEL GLOBAL IS IMMORTAL AT EVERY STORE, NOT ONLY AT INIT.
 //
-// codegen_generate_global_init_function makes a global's INITIAL value
-// immortal, which is what stops a local that aliases it from being freed:
-// return_escapes tracks PARAMETERS only, so a function returning a global looks
-// exactly like one returning a fresh allocation. A value assigned LATER got
-// none of that protection.
-//
-// MEASURED. With `var G error = errors.New(..)` and a reset() doing
-// `G = errors.New(..)`, the existing global-probe shape (getErr/useErr over 100
-// iterations) gave "panic: release of an object with reference count 0", exit 2,
-// 4 valgrind errors from 2 contexts. The reviewer who deferred this recorded
-// that the shape "exits 0 today"; it does not.
-//
-// THIS IS A HELPER BECAUSE A STORE TO A GLOBAL HAS THREE CODEGEN PATHS, and the
-// first attempt at this fix patched only one of them and measured no change.
-// The paths are the general TOKEN_ASSIGN arm (expression_codegen.c), the
-// multi-assign arm (codegen_generate_multi_assign above), and the NULLABLE arm
-// (codegen_generate_nullable_assignment) -- an `error` is a nullable, so it
-// takes the third. Anything that stores to a global must call this, and a
-// fourth path added later must call it too.
-//
-// LLVMIsAGlobalVariable is the whole test. A local's address is an alloca and a
-// field is a GEP, so neither answers true; no symbol-table lookup is needed.
-//
-// Gated on release_plan for the same reason the init path is (549d0bb):
-// GOO_ARC_RELEASE=0 must emit nothing at all.
-void codegen_arc_make_global_immortal(CodeGenerator* codegen, LLVMValueRef target_ptr,
-                                      LLVMValueRef stored_val, Type* goo_type) {
-    if (!codegen || !codegen->release_plan || !target_ptr || !stored_val) return;
-    if (!LLVMIsAGlobalVariable(target_ptr)) return;
-
-    int heap_field;
-    if (!codegen_arc_classify_heap_field(LLVMTypeOf(stored_val), goo_type, &heap_field)) return;
-
-    LLVMValueRef heap_ptr = (heap_field == -1)
-        ? stored_val
-        : LLVMBuildExtractValue(codegen->builder, stored_val,
-                                (unsigned)heap_field, "global.store.immortal.ptr");
-    if (!heap_ptr) return;
-
-    // THE ADDRESS OF A GLOBAL IS NOT AN ARC OBJECT, so it has no header and
-    // `heap_ptr - 16` is somebody else's memory.
-    //
-    // codegen_arc_classify_heap_field's first arm answers true for ANY pointer,
-    // with no check that the pointee was ever allocated by goo_alloc -- it was
-    // written to classify a LOCAL's slot, where that holds. `var p *T = &base`
-    // and `p = &base` both hand this function a bare `@base`.
-    //
-    // MEASURED, and it is silent: .data is writable, so there is no fault. gdb
-    // on `var base T; var p *T; func setp() { p = &base }` read
-    // 0x7ffff7e6f4a0 at `&base - 16` before the call and 0xffffffffffffffff
-    // after it -- a live libc pointer overwritten with the IMMORTAL sentinel.
-    //
-    // LLVMIsAGlobalVariable is the exact discriminator and nothing wider. A
-    // constant GEP into a headered object -- which is what the string-literal
-    // and slice-literal backings are -- is a ConstantExpr, NOT a global
-    // variable, so those keep their immortal call and stay correct.
-    //
-    // RESIDUAL, recorded rather than papered over: this cannot see through a
-    // load. `q = &base; p = q` still reaches here with an instruction operand,
-    // and codegen cannot prove what it points at. Closing that needs a real
-    // "is this pointer ARC-allocated" fact, which is an ADR 0002 phase-2
-    // question, not a guard.
-    if (LLVMIsAGlobalVariable(heap_ptr)) return;
-
-    LLVMTypeRef ip_ty = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-    LLVMTypeRef ifn_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &ip_ty, 1, 0);
-    LLVMValueRef ifn = LLVMGetNamedFunction(codegen->module, "goo_make_immortal");
-    if (!ifn) ifn = LLVMAddFunction(codegen->module, "goo_make_immortal", ifn_ty);
-    if (ifn) LLVMBuildCall2(codegen->builder, ifn_ty, ifn, &heap_ptr, 1, "");
-}
-
-bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, Type* goo_type, int* field_out) {
+// THE ANSWER IS A SHAPE, NOT A PROOF THAT THE POINTER STARTS AN OBJECT. A slice
+// or string can be a VIEW, and then the 16 bytes before its pointer are data of
+// the program. Only a caller with an ownership proof (the release plan) may
+// use the pointer to reach a header.
+static bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, Type* goo_type, int* field_out) {
     if (!value_ty || !field_out) return false;
 
     if (LLVMGetTypeKind(value_ty) == LLVMPointerTypeKind) {
@@ -3491,6 +3414,45 @@ bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, Type* goo_type, int* 
     return false;
 }
 
+#if LLVM_AVAILABLE
+// The GOO_ARC_DEBUG line of one binding, with the verdict that decides its slot.
+static void arc_debug_verdict(const CodeGenerator* codegen, const char* fn,
+                              const char* name, ReleaseVerdict verdict) {
+    if (!getenv("GOO_ARC_DEBUG")) return;
+    // THE REASON SET IS ON THIS LINE ON PURPOSE. `RELEASE_NO_ESCAPES` does
+    // not distinguish "a map-key store marked it" from "it leaves the
+    // function", and those two want OPPOSITE actions -- that conflation is
+    // the whole of ADR 0005. Printing the verdict alone sends a reader back
+    // to write a throwaway probe, which is how the 180,000-byte precision
+    // fix was nearly missed.
+    //
+    // It also makes the CALLEE_VALUE ceiling readable for the first time on
+    // a real program: every local with a method set is unreleasable, and
+    // include/escape_core.h says naming the ceiling does not lift it but
+    // does make it MEASURABLE, which is what a fix would need first.
+    char why[ESCAPE_REASON_NAMES_MAX];
+    fprintf(stderr, "[arc?] %s: %s -> %s (reasons=%s)\n", fn, name,
+            release_verdict_name(verdict),
+            escape_reason_names(
+                release_plan_diagnostic_reasons(codegen->release_plan, fn, name),
+                why, sizeof why));
+}
+#endif
+
+void codegen_arc_note_param(const CodeGenerator* codegen, const ValueInfo* info) {
+#if LLVM_AVAILABLE
+    if (!codegen || !codegen->release_plan || !info || !info->name) return;
+    const FunctionInfo* fi = codegen->current_function_info;
+    if (!fi || !fi->name) return;
+    // Not a question for the plan. It answers by name, so for a parameter that a
+    // local shadows it gives the verdict of the local.
+    arc_debug_verdict(codegen, fi->name, info->name, RELEASE_NO_NO_BINDING);
+#else
+    (void)codegen;
+    (void)info;
+#endif
+}
+
 void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 #if LLVM_AVAILABLE
     if (!codegen || !codegen->release_plan || !info || !info->name || !info->llvm_value) return;
@@ -3507,27 +3469,8 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     // in seconds, after .handoff.md had attributed the refusal to condition 4
     // (loop scope), which `err` never reaches. See
     // docs/superpowers/specs/2026-07-31-arc-loop-scoped-release-design.md.
-    if (getenv("GOO_ARC_DEBUG")) {
-        // THE REASON SET IS ON THIS LINE ON PURPOSE. `RELEASE_NO_ESCAPES` does
-        // not distinguish "a map-key store marked it" from "it leaves the
-        // function", and those two want OPPOSITE actions -- that conflation is
-        // the whole of ADR 0005. Printing the verdict alone sends a reader back
-        // to write a throwaway probe, which is how the 180,000-byte precision
-        // fix was nearly missed.
-        //
-        // It also makes the CALLEE_VALUE ceiling readable for the first time on
-        // a real program: every local with a method set is unreleasable, and
-        // include/escape_core.h says naming the ceiling does not lift it but
-        // does make it MEASURABLE, which is what a fix would need first.
-        char why[ESCAPE_REASON_NAMES_MAX];
-        fprintf(stderr, "[arc?] %s: %s -> %s (reasons=%s)\n", fi->name, info->name,
-                release_verdict_name(release_plan_verdict(codegen->release_plan,
-                                                          fi->name, info->name)),
-                escape_reason_names(
-                    release_plan_diagnostic_reasons(codegen->release_plan,
-                                                    fi->name, info->name),
-                    why, sizeof why));
-    }
+    arc_debug_verdict(codegen, fi->name, info->name,
+                      release_plan_verdict(codegen->release_plan, fi->name, info->name));
 
     if (!release_plan_should_release(codegen->release_plan, fi->name, info->name)) return;
 

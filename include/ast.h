@@ -545,12 +545,24 @@ typedef struct {
     size_t clobber_count;
 } AsmStmtNode;
 
+// Where the variable lives that an identifier names. The checker records it at
+// each resolution. A pass that knows variables by name only (the escape passes,
+// the release plan) needs it, because a local of an inner block can have the
+// name of a package variable or of a parameter.
+typedef enum {
+    IDENT_UNRESOLVED = 0,   // not checked: a pass must assume the worst
+    IDENT_PACKAGE_LEVEL,
+    IDENT_FUNCTION_SCOPE,   // a parameter, a result, or a local of the outermost block
+    IDENT_BLOCK_SCOPE,      // a local of an inner block
+} IdentBinding;
+
 // Identifier
 typedef struct {
     ASTNode base;
     char* name;
     bool reuses_variable;      // a target of `:=` that this scope already declares
     struct ASTNode* constant;  // see ast_constant_slot
+    IdentBinding binding;
 } IdentifierNode;
 
 // Literal

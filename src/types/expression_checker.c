@@ -1278,6 +1278,17 @@ static Variable* lookup_counting_boundaries(TypeChecker* checker, const char* na
     return NULL;
 }
 
+// See IdentBinding. Every scope other than the root or a package's top-level
+// scope has a function-boundary scope in its ancestor-or-self chain, because
+// every other scope_push happens inside a function or literal.
+static IdentBinding binding_of_scope(const Scope* found) {
+    if (found->is_function_boundary) { return IDENT_FUNCTION_SCOPE; }
+    for (const Scope* s = found->parent; s; s = s->parent) {
+        if (s->is_function_boundary) { return IDENT_BLOCK_SCOPE; }
+    }
+    return IDENT_PACKAGE_LEVEL;
+}
+
 Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_IDENTIFIER) return NULL;
 
@@ -1315,28 +1326,17 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
         return NULL;
     }
 
+    ident->binding = binding_of_scope(found_scope);
+
     // A capture is a resolution that (a) had to leave at least one
     // function/literal body scope to find the binding, AND (b) landed on a
     // binding that itself belongs to SOME function activation (a local or
     // param — not a global or package-level symbol, which resolve exactly
-    // as before). For (b): every scope OTHER than the true root or a
-    // package's top-level scope has a function-boundary scope somewhere in
-    // its own ancestor-or-self chain, because every OTHER scope_push
-    // happens while already nested inside one (if/for/switch/etc bodies,
-    // or a literal's own body, are only ever pushed from inside a function
-    // or literal). So walking from found_scope up to the true root and
-    // finding no boundary means found_scope IS that top-level declaration
-    // scope — never a capture, regardless of (a).
-    if (boundaries_crossed > 0) {
-        int found_in_function = 0;
-        for (Scope* s = found_scope; s; s = s->parent) {
-            if (s->is_function_boundary) { found_in_function = 1; break; }
-        }
-        if (found_in_function) {
-            if (!type_checker_record_capture(checker, var, ident->name,
-                                             boundaries_crossed, expr->pos)) {
-                return NULL;  // capture of an unsupported binding form; error already emitted
-            }
+    // as before).
+    if (boundaries_crossed > 0 && ident->binding != IDENT_PACKAGE_LEVEL) {
+        if (!type_checker_record_capture(checker, var, ident->name,
+                                         boundaries_crossed, expr->pos)) {
+            return NULL;  // capture of an unsupported binding form; error already emitted
         }
     }
 

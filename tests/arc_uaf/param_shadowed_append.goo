@@ -1,0 +1,60 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// The companion of param_shadowed.goo for a store. The parameter is reassigned
+// and appended to, and a local with its name is too. Only the stores to the
+// local may release what the slot held before.
+
+func grow(a []int, n int) int {
+	a = append(a, n)
+	for i := 0; i < n; i++ {
+		a := []int{i}
+		a = append(a, i)
+		a = append(a, i)
+		a = append(a, i)
+		a = append(a, i)
+		n = n + a[2] - i
+	}
+	a = append(a, n)
+	a = append(a, n)
+	return a[0] + len(a)
+}
+
+func texts(p []string, n int) int {
+	p = append(p, "x")
+	for i := 0; i < 2; i++ {
+		p := []string{strconv.Itoa(i + 100)}
+		p = append(p, strconv.Itoa(i+200))
+		p = append(p, "z")
+		n = n + len(p[1])
+	}
+	p = append(p, strconv.Itoa(n))
+	p = append(p, "z")
+	p = append(p, "w")
+	return n + len(p) + len(p[0])
+}
+
+func set(s string, n int) int {
+	s = s + "q"
+	for i := 0; i < 2; i++ {
+		s := strconv.Itoa(i + 100)
+		s = s + "w"
+		n = n + len(s)
+	}
+	s = s + strconv.Itoa(n)
+	return len(s) + int(s[0])
+}
+
+func main() {
+	v := []int{10, 20, 30, 40}
+	p := []string{strconv.Itoa(5000), strconv.Itoa(6000)}
+	k := strconv.Itoa(1234567)
+	for i := 0; i < 3; i++ {
+		fmt.Println(grow(v, i), grow(v[2:], i), texts(p, i), texts(p[1:], i), set(k, i), set(k[3:], i))
+	}
+	fmt.Println(v, p, k)
+}

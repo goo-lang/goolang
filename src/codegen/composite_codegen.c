@@ -1535,15 +1535,11 @@ static LLVMValueRef slice_coerce_elem(CodeGenerator* codegen, LLVMValueRef v, LL
 // so the header sits at `payload - GOO_OBJ_HEADER_SIZE` exactly as goo_alloc
 // gives every heap object.
 //
-// THE HEADER IS WHY THIS IS NOT JUST LLVMAddGlobal(arr_type). goo_retain,
-// goo_release_with and goo_make_immortal all read the 16 bytes at `ptr - 16`.
-// A bare constant array in .rodata has no such bytes, so those reads land on
-// whatever symbol the linker happened to place before it. Measured on
-// `var a = []int{1,2,3}; var b = a`: goo_make_immortal was handed the backing
-// array, computed its "header" as `_IO_stdin_used`, read a value that was not
-// GOO_RC_IMMORTAL so the read-before-write guard fell through, and stored into
-// read-only memory — SIGSEGV at runtime.c:294, backtrace
-// main -> goo.global_init -> goo_make_immortal.
+// THE HEADER IS WHY THIS IS NOT JUST LLVMAddGlobal(arr_type). goo_retain and
+// goo_release_with read the 16 bytes at `ptr - 16`. A bare constant array in
+// .rodata has no such bytes, so those reads land on whatever symbol the linker
+// happened to place before it, and a count that is not GOO_RC_IMMORTAL makes
+// the runtime write to read-only memory.
 //
 // codegen_const_string_value already solves this identical problem this
 // identical way for a string literal. Doing the same here keeps the runtime's

@@ -1,0 +1,11 @@
+direct [1 2 3 4] [3 4]
+shrink [1 2 3 4 5 6 7 8] [7 8]
+call [1 2 3 4 5] [4 5]
+local [1 2 3 4 5] [3 4]
+pairs [1 2 3 4 5] [3 4 5] pair-pair-pair-pair-pair-pair-pair-pair- ir-pair-pair-pair-pair-
+string 1234567-abcdefghijklmnopqrstuvwxyz ijklmnopqrstuvwxyz
+element [first-long-element-of-all second] [second] -of-all
+borrow 23 12 10
+borrow 23 12 10
+borrow 23 12 10
+[1 2 3 4 5 6] -of-all [second] [3 4 5 6] replaced 6

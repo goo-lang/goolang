@@ -13,42 +13,22 @@
 // PR #275 made reachable; the bare-pointer form has been reachable since #261
 // and is the reason the fix belongs at the global, not in the error arm.
 //
-// A THIRD SHAPE (fix round 1, Task 2b Critical): a global initialized from a
-// STRING LITERAL, then aliased into a second global (`msgA` / `msgB` below).
-// codegen_const_string_value emits a literal's header as a CONSTANT PRIVATE
-// GLOBAL whose rc field is ALREADY GOO_RC_IMMORTAL at compile time, so it
-// lands in .rodata. Before the fix-round-1 read-before-write guard,
-// goo_make_immortal stored into that read-only memory unconditionally and
-// crashed with SIGSEGV -- measured on the four-line reproduction
-// `var a = "hello"; var b = a; func main() { println(b) }`, exit 139. Unlike
-// the other two shapes, this one fails at PROGRAM INIT, before main ever
-// runs, so it needs no loop to reach.
+// WHAT KEEPS IT SOUND. returns_fresh.c demands a positive proof that a result is
+// a fresh object, and a function that returns a global has no such proof. An
+// earlier compiler instead marked the value of each global as "never free", at
+// init and at every store. That mark wrote to `ptr - 16`, so it needed a header
+// there, and each shape below broke it once. A view of a slice or string has no
+// header at all (tests/arc_uaf/global_view.goo), so the mark is gone.
 //
-// A FOURTH SHAPE (fix round 2): the same .rodata write, reached through a
-// SLICE literal instead of a string one (`numsA` / `numsB` below). The
-// read-before-write guard added in fix round 1 does NOT cover this, because a
-// constant slice backing global had NO ARC HEADER AT ALL -- the string path
-// bakes in GOO_RC_IMMORTAL, the slice path emitted a bare LLVMConstArray. So
-// `goo_obj_header(ptr)` landed on whatever .rodata symbol happened to precede
-// the backing array (measured: `_IO_stdin_used`), the count check read an
-// unrelated value that was not GOO_RC_IMMORTAL, fell through, and stored.
-// Measured before the fix: exit 139, SIGSEGV at runtime.c:294 in
-// goo_make_immortal, backtrace main -> goo.global_init -> goo_make_immortal.
-// This is why the fix gives the backing array a real header rather than
-// widening the guard: it makes the stated invariant TRUE instead of adding a
-// second special case to the runtime.
-// A FIFTH SHAPE (fix round 3): a global REASSIGNED after init. Immortality was
-// applied by codegen_generate_global_init_function only, so a value stored into
-// a global LATER got none of it, and the getErr/useErr shape below then freed
-// it. Measured before the fix: "panic: release of an object with reference
-// count 0", exit 2, 4 valgrind errors from 2 contexts. A reviewer had deferred
-// this as "exits 0 today" -- it does not, and this leg is why that cannot be
-// recorded from memory again.
+// The shapes stay, because they also hold for the release path:
 //
-// It also pins the THREE-PATH property. A store to a global has three codegen
-// paths (general TOKEN_ASSIGN, multi-assign, and NULLABLE); an `error` takes
-// the nullable one, and the first attempt at the fix patched only the general
-// one and measured no change at all.
+//   msgA / msgB     a global from a STRING LITERAL, aliased by a second one. The
+//                   header of a literal is in .rodata, so a write to it is a
+//                   SIGSEGV before main runs.
+//   numsA / numsB   the same through a SLICE literal, whose backing array has
+//                   a header only since codegen gives it one.
+//   ErrLate         a global REASSIGNED after init. An `error` takes the
+//                   NULLABLE store path, which is not the general one.
 package main
 
 import "errors"
@@ -66,8 +46,7 @@ var sink int
 func getErr() error { return ErrSentinel }
 func getPtr() *int  { return GCounter }
 
-// The replacement is built AFTER global init, so goo_make_immortal never saw it
-// until the store site itself started calling it.
+// The replacement is built AFTER global init, at a store site.
 func resetLate()     { ErrLate = errors.New("replacement value, set after init") }
 func getLate() error { return ErrLate }
 

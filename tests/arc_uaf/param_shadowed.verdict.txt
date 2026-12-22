@@ -1,0 +1,44 @@
+[arc?] inLoop: a -> RELEASE_NO_NO_BINDING
+[arc?] inLoop: n -> RELEASE_NO_NO_BINDING
+[arc?] inLoop: t -> RELEASE_OK
+[arc?] inLoop: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] inLoop: a -> RELEASE_OK
+[arc] inLoop: will release a at scope exit (field=0, dtor=none)
+[arc?] inBlock: s -> RELEASE_NO_NO_BINDING
+[arc?] inBlock: n -> RELEASE_NO_NO_BINDING
+[arc?] inBlock: s -> RELEASE_NO_NOT_OWNED
+[arc?] trimmed: s -> RELEASE_NO_NO_BINDING
+[arc?] trimmed: s -> RELEASE_OK
+[arc] trimmed: will release s at function exit (field=0, dtor=none)
+[arc?] inPointer: p -> RELEASE_NO_NO_BINDING
+[arc?] inPointer: n -> RELEASE_NO_NO_BINDING
+[arc?] inPointer: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] inPointer: p -> RELEASE_OK
+[arc] inPointer: will release p at scope exit (field=-1, dtor=none)
+[arc?] inElements: p -> RELEASE_NO_NO_BINDING
+[arc?] inElements: n -> RELEASE_NO_NO_BINDING
+[arc?] inElements: t -> RELEASE_NO_NOT_OWNED
+[arc?] inElements: p -> RELEASE_OK
+[arc] inElements: p owns its elements (stride=16)
+[arc] inElements: will release p at function exit (field=0, dtor=none)
+[arc?] namedResult: n -> RELEASE_NO_NO_BINDING
+[arc?] namedResult: s -> RELEASE_NO_NO_BINDING
+[arc?] namedResult: s -> RELEASE_OK
+[arc] namedResult: will release s at function exit (field=0, dtor=none)
+[arc?] asKey: k -> RELEASE_NO_NO_BINDING
+[arc?] asKey: n -> RELEASE_NO_NO_BINDING
+[arc?] asKey: m -> RELEASE_OK
+[arc] asKey: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] asKey: k -> RELEASE_OK
+[arc] asKey: will release k at function exit (field=0, dtor=none)
+[arc?] main: v -> RELEASE_OK
+[arc] main: will release v at function exit (field=0, dtor=none)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: s -> RELEASE_NO_ESCAPES
+[arc?] main: p -> RELEASE_OK
+[arc] main: will release p at function exit (field=-1, dtor=none)
+[arc?] main: parts -> RELEASE_OK
+[arc] main: will release parts at function exit (field=0, dtor=none)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: r -> RELEASE_NO_NOT_OWNED
+[arc?] main: k -> RELEASE_NO_NOT_OWNED

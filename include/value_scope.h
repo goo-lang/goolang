@@ -52,4 +52,10 @@ void vscope_exit(CodeGenerator* codegen, size_t mark);
 // success, 0 on allocation failure or a NULL argument.
 int vscope_add(CodeGenerator* codegen, ValueInfo* info);
 
+// The same for a PARAMETER or a NAMED RESULT, which never gets a release site.
+// Its value belongs to the caller. The release plan knows locals by name only,
+// so when an inner block declares a local with that name, the plan's answer is
+// about the local, and vscope_add would take it for this binding too.
+int vscope_add_param(CodeGenerator* codegen, ValueInfo* info);
+
 #endif // VALUE_SCOPE_H
