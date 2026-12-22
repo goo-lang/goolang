@@ -2311,6 +2311,24 @@ static int is_const_zero(TypeChecker* checker, ASTNode* node) {
     return 0;
 }
 
+// `x op= e` also needs what `x op e` needs: an operator that the type of x has.
+// `base_op` is TOKEN_UNKNOWN for a plain `=`, which has no such condition.
+static bool check_compound_operator(TypeChecker* checker, TokenType base_op,
+                                    Type* target_type, Type* value_type, Position pos) {
+    switch (base_op) {
+        case TOKEN_UNKNOWN:
+            return true;
+        case TOKEN_PLUS:
+        case TOKEN_MINUS:
+        case TOKEN_MULTIPLY:
+        case TOKEN_DIVIDE:
+        case TOKEN_MODULO:
+            return type_check_arithmetic_op(checker, target_type, value_type, base_op, pos) != NULL;
+        default:
+            return type_check_bitwise_op(checker, target_type, value_type, base_op, pos) != NULL;
+    }
+}
+
 // CHANGE-TOGETHER (task 2, checker/codegen hygiene): this function is the
 // SOLE place that computes a binary expression's result type, and it is the
 // SOLE place that RECORDS it, on `expr->node_type`, at each of its two
@@ -2660,6 +2678,11 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
                 break;
             }
             result_type = type_check_assignment_op(checker, binary->left, left_type, right_type, binary->right, expr->pos);
+            if (result_type &&
+                !check_compound_operator(checker, token_compound_base(binary->operator),
+                                         left_type, right_type, expr->pos)) {
+                result_type = NULL;
+            }
             break;
             
         // Channel send operator

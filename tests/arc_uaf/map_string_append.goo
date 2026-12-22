@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+var log = map[string]string{}
+
+// The map holds the only reference to each new string, and s stays readable
+// after the append copied it.
+func add(k string, n int) int {
+	s := fmt.Sprintf("<%d>", n)
+	log[k] += s
+	log[k] += s + "."
+	return len(s)
+}
+
+func main() {
+	n := 0
+	for i := 0; i < 3; i++ {
+		n += add("a", i)
+		n += add("b", i*10)
+	}
+	fmt.Println(n, log["a"], log["b"])
+}
