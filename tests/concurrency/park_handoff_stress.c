@@ -45,6 +45,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 
 enum { HANDOFF_BOUND_N = 200, RETIRE_N = 20, MAX_THREADS = 144 };
@@ -362,6 +363,13 @@ int main(int argc, char** argv) {
     if (argc != 2) {
         fprintf(stderr, "usage: park_handoff_stress <shape>\n");
         return 2;
+    }
+    // A mutant stops this program with abort(). No core dump, so the kernel
+    // does not run the host's crash handler: Ubuntu's apport takes one crash at
+    // a time and waits up to 30 s for its lock, longer than the row's timeout.
+    // RLIMIT_CORE does not stop a handler that core_pattern names with a pipe.
+    if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0) {
+        return fail(argv[1], "prctl(PR_SET_DUMPABLE) failed");
     }
     goo_scheduler_init(goo_default_thread_count());
     for (size_t i = 0; i < sizeof SHAPES / sizeof SHAPES[0]; i++) {
