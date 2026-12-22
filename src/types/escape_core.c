@@ -424,10 +424,7 @@ static bool func_binds_name(const FuncDeclNode* func, const char* name) {
     if (var_decl_list_has(func->params, name)) {
         return true;
     }
-    if (func->return_type && func->return_type->type == AST_STRUCT_TYPE) {
-        return var_decl_list_has(((const StructTypeNode*)func->return_type)->fields, name);
-    }
-    return false;
+    return var_decl_list_has(result_list_fields(func->return_type), name);
 }
 
 // True when the callee is `base.Sel` and `base` is a LOCAL, not a package.

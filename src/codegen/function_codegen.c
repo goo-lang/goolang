@@ -417,8 +417,7 @@ static bool escape_is_signature_name(const FuncDeclNode* fd, const char* name) {
             if (vd->names[i] && strcmp(vd->names[i], name) == 0) { return true; }
         }
     }
-    if (!fd->return_type || fd->return_type->type != AST_STRUCT_TYPE) { return false; }
-    for (const ASTNode* f = ((const StructTypeNode*)fd->return_type)->fields; f; f = f->next) {
+    for (const ASTNode* f = result_list_fields(fd->return_type); f; f = f->next) {
         if (f->type != AST_VAR_DECL) { continue; }
         const VarDeclNode* vd = (const VarDeclNode*)f;
         for (size_t i = 0; i < vd->name_count; i++) {
@@ -1941,14 +1940,14 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // named results as an inline
     // StructTypeNode; anonymous tuple results use synthetic `_N` names and
     // are skipped (they are produced by explicit `return a, b`).
-    if (func_decl->return_type && func_decl->return_type->type == AST_STRUCT_TYPE) {
-        StructTypeNode* st = (StructTypeNode*)func_decl->return_type;
+    ASTNode* const result_list = result_list_fields(func_decl->return_type);
+    if (result_list) {
         size_t cap = 0;
-        for (ASTNode* f = st->fields; f; f = f->next)
+        for (ASTNode* f = result_list; f; f = f->next)
             if (f->type == AST_VAR_DECL) cap++;
         NamedResult* results = xcalloc(cap ? cap : 1U, sizeof(*results));
         size_t nnamed = 0;
-        for (ASTNode* f = st->fields; f; f = f->next) {
+        for (ASTNode* f = result_list; f; f = f->next) {
             if (f->type != AST_VAR_DECL) { continue; }
             VarDeclNode* fd = (VarDeclNode*)f;
             if (fd->name_count == 0 || !fd->names) continue;

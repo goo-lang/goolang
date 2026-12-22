@@ -651,9 +651,7 @@ static bool name_in(const char* const* arr, size_t n, const char* name) {
 // discard; neither is a variable, so neither counts, the same filter
 // param_escape's collect_result_names applies.
 static bool is_named_result(const FreshFunc* f, const char* name) {
-    const ASTNode* rt = f->decl->return_type;
-    if (!rt || rt->type != AST_STRUCT_TYPE) { return false; }
-    for (const ASTNode* fld = ((const StructTypeNode*)rt)->fields; fld; fld = fld->next) {
+    for (const ASTNode* fld = result_list_fields(f->decl->return_type); fld; fld = fld->next) {
         if (fld->type != AST_VAR_DECL) { continue; }
         const VarDeclNode* vd = (const VarDeclNode*)fld;
         for (size_t i = 0; vd->names && i < vd->name_count; i++) {

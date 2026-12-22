@@ -1,0 +1,8 @@
+package main
+
+import "fmt"
+
+// Go: multiple-value pair() (value of type (int, int)) in argument to fmt.Println
+func pair() (int, int) { return 1, 2 }
+
+func main() { fmt.Println("x", pair()) }

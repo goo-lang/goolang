@@ -1,0 +1,14 @@
+package main
+
+// Legal in Go. The call to pair() depends on the first condition.
+func pair() (int, int)   { return 1, 2 }
+func less(a, b int) bool { return a < b }
+
+func main() {
+	ok := true
+	if ok {
+		println("first")
+	} else if less(pair()) {
+		println("second")
+	}
+}

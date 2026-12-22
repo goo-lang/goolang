@@ -365,6 +365,60 @@ Type* type_check_expression(TypeChecker* checker, ASTNode* expr) {
     return result;
 }
 
+// `S(g(f()))`, where `f` has the results `results`: write it as `r1, r2 := f()`
+// and `S(g(r1, r2))`. Every later pass then sees arguments that it knows.
+static bool bind_results_as_arguments(TypeChecker* checker, CallExprNode* call, const Type* results) {
+    ASTNode* value = call->args;
+    ASTNode** slot = checker->tc_fctx.stmt_slot;
+    if (!slot || !*slot || !stmt_evaluates_first(*slot, value)) {
+        type_error(checker, value->pos,
+                   "a call with several results cannot be the argument here: assign the results to variables first");
+        return false;
+    }
+    const size_t count = results->data.struct_type.field_count;
+    VarDeclNode* decl = ast_var_decl_new(value->pos);
+    decl->is_short_decl = 1;
+    decl->name_count = count;
+    decl->names = xcalloc(count, sizeof(char*));
+    decl->values = value;
+    ASTNode** arg = &call->args;
+    for (size_t i = 0; i < count; i++) {
+        char name[32];
+        checker->result_name_count++;
+        snprintf(name, sizeof name, "result.%u", checker->result_name_count);
+        decl->names[i] = xstrdup(name);
+        *arg = (ASTNode*)ast_identifier_new(name, value->pos);
+        arg = &(*arg)->next;
+    }
+    decl->base.next = *slot;
+    *slot = &decl->base;
+    checker->tc_fctx.stmt_slot = &decl->base.next;
+    return type_check_var_decl(checker, &decl->base) != 0;
+}
+
+// The argument of `g(f())` decides how many arguments the call has, so it is
+// checked before the call. The check of the call then checks it again, which
+// changes nothing: codegen also checks a call again.
+static Type* type_check_call(TypeChecker* checker, ASTNode* expr) {
+    CallExprNode* call = (CallExprNode*)expr;
+    const bool first_check = expr->node_type == NULL;
+    ASTNode* only = (call->args && !call->args->next && !call->has_spread) ? call->args : NULL;
+    if (first_check && only && only->type == AST_CALL_EXPR) {
+        const int errors_before = checker->error_count;
+        const Type* results = type_check_expression(checker, only);
+        if (checker->error_count != errors_before) { return NULL; }
+        if (type_is_result_list(results) && !bind_results_as_arguments(checker, call, results)) { return NULL; }
+    }
+    Type* type = type_check_call_expr(checker, expr);
+    for (const ASTNode* a = first_check ? call->args : NULL; type && a; a = a->next) {
+        if (a->type == AST_CALL_EXPR && type_is_result_list(a->node_type)) {
+            type_error(checker, a->pos, "a call with several results must be the only argument");
+            return NULL;
+        }
+    }
+    return type;
+}
+
 static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
     
     switch (expr->type) {
@@ -377,7 +431,7 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
         case AST_UNARY_EXPR:
             return type_check_unary_expr(checker, expr);
         case AST_CALL_EXPR:
-            return type_check_call_expr(checker, expr);
+            return type_check_call(checker, expr);
         case AST_INDEX_EXPR:
             return type_check_index_expr(checker, expr);
         case AST_SLICE_INDEX_EXPR:

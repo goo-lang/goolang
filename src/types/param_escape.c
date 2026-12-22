@@ -248,10 +248,9 @@ static const EscapeHooks PARAM_HOOKS = {
 // `_` is a discard, so neither is a variable a bare `return` can read.
 static size_t collect_result_names(const FuncDeclNode* decl, char*** out) {
     *out = NULL;
-    if (!decl || !decl->return_type || decl->return_type->type != AST_STRUCT_TYPE) { return 0; }
-    const StructTypeNode* st = (const StructTypeNode*)decl->return_type;
+    const ASTNode* const results = decl ? result_list_fields(decl->return_type) : NULL;
     size_t cap = 0;
-    for (const ASTNode* fld = st->fields; fld; fld = fld->next) {
+    for (const ASTNode* fld = results; fld; fld = fld->next) {
         if (fld->type == AST_VAR_DECL) { cap += ((const VarDeclNode*)fld)->name_count; }
     }
     if (cap == 0U) { return 0; }
@@ -260,7 +259,7 @@ static size_t collect_result_names(const FuncDeclNode* decl, char*** out) {
     // blind. Abort rather than under-mark.
     GOO_ASSERT(names != NULL);
     size_t n = 0;
-    for (const ASTNode* fld = st->fields; fld; fld = fld->next) {
+    for (const ASTNode* fld = results; fld; fld = fld->next) {
         if (fld->type != AST_VAR_DECL) { continue; }
         const VarDeclNode* vd = (const VarDeclNode*)fld;
         for (size_t i = 0; vd->names && i < vd->name_count; i++) {

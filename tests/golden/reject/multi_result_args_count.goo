@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+// Go: too many arguments in call to sum
+func triple() (int, int, int) { return 1, 2, 3 }
+func sum(a, b int) int        { return a + b }
+
+func main() { fmt.Println(sum(triple())) }

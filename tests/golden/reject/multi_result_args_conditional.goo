@@ -1,0 +1,12 @@
+package main
+
+import "fmt"
+
+// Legal in Go. The call to pair() depends on the left operand of `&&`.
+func pair() (int, int)   { return 1, 2 }
+func less(a, b int) bool { return a < b }
+
+func main() {
+	ok := false
+	fmt.Println(ok && less(pair()))
+}

@@ -1,0 +1,1 @@
+a call with several results must be the only argument

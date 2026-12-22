@@ -1,0 +1,11 @@
+package main
+
+// Legal in Go. The condition of a loop calls pair() again for each iteration.
+func pair() (int, int)   { return 1, 2 }
+func less(a, b int) bool { return a < b }
+
+func main() {
+	for less(pair()) {
+		break
+	}
+}

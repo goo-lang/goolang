@@ -1344,10 +1344,7 @@ static bool var_decl_list_has(const ASTNode* list, const char* name) {
 static bool decl_binds_name(const FuncDeclNode* decl, const char* name) {
     if (!decl) return true;
     if (var_decl_list_has(decl->params, name)) return true;
-    if (decl->return_type && decl->return_type->type == AST_STRUCT_TYPE) {
-        return var_decl_list_has(((const StructTypeNode*)decl->return_type)->fields, name);
-    }
-    return false;
+    return var_decl_list_has(result_list_fields(decl->return_type), name);
 }
 
 static bool call_result_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode* expr) {

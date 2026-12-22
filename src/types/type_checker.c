@@ -1296,7 +1296,8 @@ void seed_os_package_exports(const TypeChecker* checker, Package* pkg) {
     ret_t->data.struct_type.fields = xcalloc(2, sizeof(StructField));
     if (!ret_t->data.struct_type.fields) { free(ret_t); return; }
     ret_t->data.struct_type.field_count = 2;
-    ret_t->data.struct_type.name = NULL;   // anonymous: it is a result list
+    ret_t->data.struct_type.name = NULL;
+    ret_t->data.struct_type.is_result_list = true;
     ret_t->data.struct_type.fields[0].name = str_dup("_0");
     ret_t->data.struct_type.fields[0].type = int_t;
     ret_t->data.struct_type.fields[0].offset = 0;
@@ -2436,23 +2437,20 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
     // (`x = ...`) and a bare `return` is valid. The parser encodes named
     // results as an inline StructTypeNode whose fields carry the user
     // names; anonymous tuple results use synthetic `_N` names (skipped).
-    if (func->return_type && func->return_type->type == AST_STRUCT_TYPE) {
-        StructTypeNode* st = (StructTypeNode*)func->return_type;
-        for (ASTNode* f = st->fields; f; f = f->next) {
-            if (f->type != AST_VAR_DECL) continue;
-            VarDeclNode* fd = (VarDeclNode*)f;
-            if (fd->name_count == 0 || !fd->names) continue;
-            if (is_synthetic_result_name(fd->names[0])) continue;
-            Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
-            if (!ft) continue;
-            Variable* rv = variable_new(fd->names[0], ft, fd->base.pos);
-            if (rv) {
-                rv->is_initialized = 1;  // zero-initialized per Go semantics
-                // Closures Task 2: backref for capture stamping (see the
-                // param loop above).
-                rv->decl_node = (struct ASTNode*)fd;
-                scope_add_variable(checker->current_scope, rv);
-            }
+    for (ASTNode* f = result_list_fields(func->return_type); f; f = f->next) {
+        if (f->type != AST_VAR_DECL) continue;
+        VarDeclNode* fd = (VarDeclNode*)f;
+        if (fd->name_count == 0 || !fd->names) continue;
+        if (is_synthetic_result_name(fd->names[0])) continue;
+        Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+        if (!ft) continue;
+        Variable* rv = variable_new(fd->names[0], ft, fd->base.pos);
+        if (rv) {
+            rv->is_initialized = 1;  // zero-initialized per Go semantics
+            // Closures Task 2: backref for capture stamping (see the
+            // param loop above).
+            rv->decl_node = (struct ASTNode*)fd;
+            scope_add_variable(checker->current_scope, rv);
         }
     }
 
@@ -2891,13 +2889,6 @@ static void callee_text(const ASTNode* call, char* buf, size_t cap) {
     snprintf(buf, cap, "the call");
 }
 
-// A multi-value call result is an anonymous struct (see
-// seed_os_package_exports). A named struct is one value.
-static int type_is_result_list(const Type* t) {
-    return t && t->kind == TYPE_STRUCT && t->data.struct_type.name == NULL &&
-           t->data.struct_type.field_count >= 2U;
-}
-
 // Go's count rule for `names = value` and `names := value` with ONE value on
 // the right: the value must be a call with exactly `names` results (or a
 // comma-ok form, which the callers synthesize before calling this). Returns 1
@@ -2934,7 +2925,7 @@ static int check_single_value_count(TypeChecker* checker, const ASTNode* value,
     // A named struct VALUE spread across names is a Goo extension that
     // predates this check (`a, b := p`); keep it while the fields suffice.
     if (vt && vt->kind == TYPE_STRUCT && vt->data.struct_type.field_count > names &&
-        !type_is_result_list(vt)) {
+        vt->data.struct_type.name != NULL) {
         return 1;
     }
     type_error(checker, value->pos,
@@ -4184,12 +4175,16 @@ static int type_check_register_label(TypeChecker* checker, char* name, Position 
 // fallthrough_ctx this function sets for the duration of the walk (see
 // that case's comment) — and only when `is_last_clause` is false (Go: the
 // switch's final clause has nothing to fall through TO).
-static int type_check_switch_like_body(TypeChecker* checker, ASTNode* body,
+static int type_check_switch_like_body(TypeChecker* checker, ASTNode** body,
                                         FallthroughContext kind, int is_last_clause) {
     FallthroughContext saved = checker->fallthrough_ctx;
     checker->fallthrough_ctx = kind;
+    ASTNode** const outer_slot = checker->tc_fctx.stmt_slot;
     int ok = 1;
-    for (ASTNode* s = body; s; s = s->next) {
+    ASTNode** next_slot = body;
+    for (ASTNode* s = *body; s; s = s->next) {
+        checker->tc_fctx.stmt_slot = next_slot;
+        next_slot = &s->next;
         if (s->type == AST_FALLTHROUGH_STMT) {
             if (kind != FALLTHROUGH_CTX_EXPR_SWITCH) {
                 type_error(checker, s->pos,
@@ -4261,6 +4256,7 @@ static int type_check_switch_like_body(TypeChecker* checker, ASTNode* body,
         }
         if (!type_check_statement(checker, s)) ok = 0;
     }
+    checker->tc_fctx.stmt_slot = outer_slot;
     checker->fallthrough_ctx = saved;
     return ok;
 }
@@ -4464,14 +4460,18 @@ int type_check_block_stmt(TypeChecker* checker, ASTNode* stmt) {
     scope_push(checker);
     
     int result = 1;
+    ASTNode** const outer_slot = checker->tc_fctx.stmt_slot;
+    checker->tc_fctx.stmt_slot = &block->statements;
     ASTNode* current = block->statements;
     while (current) {
         if (!type_check_statement(checker, current)) {
             result = 0;
         }
+        checker->tc_fctx.stmt_slot = &current->next;
         current = current->next;
     }
-    
+    checker->tc_fctx.stmt_slot = outer_slot;
+
     scope_pop(checker);
     return result;
 }
@@ -5793,7 +5793,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             }
         }
         scope_push(checker);
-        if (!type_check_switch_like_body(checker, clause->body,
+        if (!type_check_switch_like_body(checker, &clause->body,
                 FALLTHROUGH_CTX_EXPR_SWITCH, c->next == NULL)) ok = 0;
         scope_pop(checker);
     }
@@ -6035,7 +6035,7 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
         // legal in a select case regardless of clause position, so
         // is_last_clause's value here is immaterial (kind !=
         // FALLTHROUGH_CTX_EXPR_SWITCH always wins first).
-        if (!type_check_switch_like_body(checker, sc->body,
+        if (!type_check_switch_like_body(checker, &sc->body,
                 FALLTHROUGH_CTX_SELECT, 0)) ok = 0;
 
         scope_pop(checker);
@@ -6208,7 +6208,7 @@ int type_check_type_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                 scope_add_variable(checker->current_scope, v);
             }
         }
-        if (!type_check_switch_like_body(checker, clause->body,
+        if (!type_check_switch_like_body(checker, &clause->body,
                 FALLTHROUGH_CTX_TYPE_SWITCH, c->next == NULL)) ok = 0;
         scope_pop(checker);
     }
@@ -6508,6 +6508,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             Type* result = type_new(TYPE_STRUCT);
             if (!result) return NULL;
             result->data.struct_type.field_count = count;
+            result->data.struct_type.is_result_list = st->is_result_tuple != 0;
             result->data.struct_type.fields = count ? calloc(count, sizeof(StructField)) : NULL;
             size_t idx = 0;
             size_t total_size = 0;

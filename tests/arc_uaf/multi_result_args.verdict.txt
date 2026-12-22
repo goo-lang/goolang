@@ -1,0 +1,68 @@
+[arc?] make2: n -> RELEASE_NO_NO_BINDING
+[arc?] make2: out -> RELEASE_NO_ESCAPES
+[arc?] make2: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] make2: label -> RELEASE_NO_ESCAPES
+[arc?] keep: items -> RELEASE_NO_NO_BINDING
+[arc?] keep: label -> RELEASE_NO_NO_BINDING
+[arc?] count: items -> RELEASE_NO_NO_BINDING
+[arc?] count: label -> RELEASE_NO_NO_BINDING
+[arc?] wrap: items -> RELEASE_NO_NO_BINDING
+[arc?] wrap: label -> RELEASE_NO_NO_BINDING
+[arc?] same: items -> RELEASE_NO_NO_BINDING
+[arc?] same: label -> RELEASE_NO_NO_BINDING
+[arc?] pair: n -> RELEASE_NO_NO_BINDING
+[arc?] pair: a -> RELEASE_NO_ESCAPES
+[arc?] pair: b -> RELEASE_NO_ESCAPES
+[arc?] add: a -> RELEASE_NO_NO_BINDING
+[arc?] add: b -> RELEASE_NO_NO_BINDING
+[arc?] keepOne: a -> RELEASE_NO_NO_BINDING
+[arc?] keepOne: b -> RELEASE_NO_NO_BINDING
+[arc?] pick: a -> RELEASE_NO_NO_BINDING
+[arc?] pick: b -> RELEASE_NO_NO_BINDING
+[arc?] freed: n -> RELEASE_NO_NO_BINDING
+[arc?] freed: total -> RELEASE_NO_NOT_OWNED
+[arc?] freed: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] freed: result.1 -> RELEASE_OK
+[arc] freed: will release result.1 at scope exit (field=0, dtor=none)
+[arc?] freed: result.2 -> RELEASE_OK
+[arc] freed: will release result.2 at scope exit (field=0, dtor=none)
+[arc?] freedOne: n -> RELEASE_NO_NO_BINDING
+[arc?] freedOne: result.3 -> RELEASE_NO_ESCAPES
+[arc?] freedOne: result.4 -> RELEASE_OK
+[arc] freedOne: will release result.4 at function exit (field=0, dtor=none)
+[arc?] freedOne: x -> RELEASE_NO_NOT_OWNED
+[arc?] freedOne: result.5 -> RELEASE_OK
+[arc] freedOne: will release result.5 at function exit (field=0, dtor=none)
+[arc?] freedOne: result.6 -> RELEASE_OK
+[arc] freedOne: will release result.6 at function exit (field=0, dtor=none)
+[arc?] picked: n -> RELEASE_NO_NO_BINDING
+[arc?] picked: result.7 -> RELEASE_OK
+[arc] picked: will release result.7 at function exit (field=0, dtor=none)
+[arc?] picked: result.8 -> RELEASE_NO_ESCAPES
+[arc?] picked: p -> RELEASE_NO_NOT_OWNED
+[arc?] churn: n -> RELEASE_NO_NO_BINDING
+[arc?] churn: total -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: result.9 -> RELEASE_NO_NOT_OWNED
+[arc?] churn: result.10 -> RELEASE_NO_NOT_OWNED
+[arc?] later: result.11 -> RELEASE_NO_ESCAPES
+[arc?] later: result.12 -> RELEASE_NO_ESCAPES
+[arc?] later.defer0_thunk: __goo_defer0_arg0 -> RELEASE_NO_NO_BINDING
+[arc?] later.defer0_thunk: __goo_defer0_arg1 -> RELEASE_NO_NO_BINDING
+[arc?] later: result.13 -> RELEASE_NO_ESCAPES
+[arc?] later: result.14 -> RELEASE_NO_ESCAPES
+[arc?] main: result.15 -> RELEASE_NO_ESCAPES
+[arc?] main: result.16 -> RELEASE_NO_ESCAPES
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: result.17 -> RELEASE_NO_ESCAPES
+[arc?] main: result.18 -> RELEASE_NO_ESCAPES
+[arc?] main: _ -> RELEASE_NO_NO_BINDING
+[arc?] main: b -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: result.19 -> RELEASE_NO_ESCAPES
+[arc?] main: result.20 -> RELEASE_NO_ESCAPES
+[arc?] main: result.21 -> RELEASE_NO_NOT_OWNED
+[arc?] main: result.22 -> RELEASE_NO_NOT_OWNED
+[arc?] main: result.23 -> RELEASE_NO_ESCAPES
+[arc?] main: result.24 -> RELEASE_NO_ESCAPES
+[arc?] main: result.25 -> RELEASE_NO_ESCAPES
+[arc?] main: result.26 -> RELEASE_NO_ESCAPES
