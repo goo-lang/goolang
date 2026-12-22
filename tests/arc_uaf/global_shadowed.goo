@@ -1,0 +1,183 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+// A local of an inner block has the name of a package variable. The escape
+// passes know a variable by its name, so a store to the package variable looked
+// like a store to the local. The stored value then got a release at the end of
+// the function, while the package variable still held it.
+
+type rec struct {
+	n  int
+	xs []int
+}
+
+var g []int
+var gs string
+var gp *rec
+var ge error = errors.New("none")
+var gm map[string]int
+var rows = make([][]int, 2)
+
+func numbers(n int) []int {
+	xs := make([]int, 4)
+	xs[0] = n
+	return xs
+}
+
+func text(n int) string { return strconv.Itoa(n + 1000000) }
+
+func ofSlice(n int) {
+	if n > 100 {
+		g := 1
+		fmt.Println(g)
+	}
+	x := numbers(n)
+	g = x
+}
+
+func ofString(n int) {
+	for i := 0; i < 1; i++ {
+		gs := text(i)
+		n = n + len(gs) - 7
+	}
+	x := text(n)
+	gs = x
+}
+
+func ofPointer(n int) {
+	{
+		gp := &rec{n: 1}
+		n = n + gp.n - 1
+	}
+	x := &rec{n: n}
+	gp = x
+}
+
+func ofError(n int) {
+	if n > 100 {
+		ge := errors.New("inner")
+		fmt.Println(ge.Error())
+	}
+	x := errors.New("outer " + text(n))
+	ge = x
+}
+
+func ofMap(n int) {
+	for _, gm := range []int{1, 2} {
+		n = n + gm
+	}
+	x := map[string]int{}
+	x["a"] = n
+	gm = x
+}
+
+func inPairs(n int) {
+	switch {
+	case n > 100:
+		g, gs := 1, 2
+		fmt.Println(g, gs)
+	}
+	x := numbers(n)
+	y := text(n)
+	g, gs = x, y
+}
+
+// The callee keeps its argument, so the caller must not release it.
+func keep(p []int) {
+	if len(p) > 100 {
+		g := 1
+		fmt.Println(g)
+	}
+	g = p
+}
+
+func throughCall(n int) {
+	x := numbers(n)
+	keep(x)
+}
+
+// The result is also in the package variable, so it is not a fresh object.
+func both(n int) []int {
+	if n > 100 {
+		g := 1
+		fmt.Println(g)
+	}
+	x := numbers(n)
+	g = x
+	return x
+}
+
+func useBoth(n int) int {
+	x := both(n)
+	return x[0]
+}
+
+func inClosure(n int) {
+	x := numbers(n)
+	f := func(g int) {
+		n = n + g
+	}
+	f(1)
+	h := func() { g = x }
+	h()
+}
+
+// An element of the package variable, while a local with its name holds the
+// same value. The store is not a store of the local's own contents.
+func ofElement(n int) {
+	x := numbers(n)
+	if n >= 0 {
+		rows := x
+		n = n + rows[0]
+	}
+	rows[1] = x
+}
+
+// The value flows through a second local first.
+func throughLocal(n int) {
+	if n > 100 {
+		g := 1
+		fmt.Println(g)
+	}
+	x := numbers(n)
+	y := x
+	g = y
+}
+
+func check(name string) {
+	a := numbers(-1)
+	b := text(-1)
+	c := &rec{n: -1}
+	fmt.Println(name, a[0], b, c.n, g[0], gs, rows[1])
+}
+
+func main() {
+	for i := 1; i < 4; i++ {
+		ofSlice(i)
+		check("slice")
+		ofString(i + 10)
+		check("string")
+		inPairs(i + 20)
+		check("pairs")
+		throughCall(i + 30)
+		check("call")
+		fmt.Println(useBoth(i+40), useBoth(i+41))
+		check("both")
+		inClosure(i + 50)
+		check("closure")
+		ofElement(i + 60)
+		check("element")
+		throughLocal(i + 70)
+		check("local")
+		ofPointer(i)
+		ofError(i)
+		ofMap(i)
+		check("others")
+		fmt.Println(gp.n, ge.Error(), gm["a"], len(gm))
+	}
+}

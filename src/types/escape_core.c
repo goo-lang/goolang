@@ -300,6 +300,61 @@ static void mark_lvalue_subscripts(EscapeCtx* ctx, ASTNode* lhs) {
     }
 }
 
+static bool var_decl_list_has(const ASTNode* list, const char* name) {
+    for (const ASTNode* p = list; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        const VarDeclNode* vd = (const VarDeclNode*)p;
+        for (size_t i = 0; vd->names && i < vd->name_count; i++) {
+            if (vd->names[i] && strcmp(vd->names[i], name) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Is `name` a parameter (the receiver included) or a named result of `func`?
+// A NULL func answers false. That is right for a pass that seeds these names into
+// its own environment (param_escape), or that has no function (block_escape).
+static bool func_binds_name(const FuncDeclNode* func, const char* name) {
+    if (!func) {
+        return false;
+    }
+    if (var_decl_list_has(func->params, name)) {
+        return true;
+    }
+    return var_decl_list_has(result_list_fields(func->return_type), name);
+}
+
+// The environment entry of the variable that `id` names, or NULL when that
+// variable is not a plain local of this unit.
+//
+// THE NAME ALONE DOES NOT ANSWER THIS. The environment is flat, and in
+//
+//     { g := 1; use(g) }
+//     g = x               // the package variable
+//
+// it holds the inner `g`. A store of x that goes to that entry marks nothing,
+// and the release plan then frees x while the package variable holds it. A
+// named result has the same problem in a pass that keeps results out of the
+// environment (EscapeCtx.func).
+static LocalVar* named_local(EscapeCtx* ctx, const IdentifierNode* id) {
+    switch (id->binding) {
+        case IDENT_BLOCK_SCOPE:
+            break;
+        case IDENT_FUNCTION_SCOPE:
+            if (func_binds_name(ctx->func, id->name)) { return NULL; }
+            break;
+        case IDENT_UNRESOLVED:
+        case IDENT_PACKAGE_LEVEL:
+        default:
+            return NULL;
+    }
+    return escape_env_find(ctx->env, id->name);
+}
+
 // THE SELF-STORE RULE — is `lhs` an index of a plain local, and which one?
 //
 // `m[k] = m[k] + 1` stores m's OWN contents back into m. That says nothing
@@ -327,7 +382,7 @@ static LocalVar* self_store_base(EscapeCtx* ctx, ASTNode* lhs) {
     if (!lhs || lhs->type != AST_INDEX_EXPR) return NULL;
     ASTNode* base = ((IndexExprNode*)lhs)->expr;
     if (!base || base->type != AST_IDENTIFIER) return NULL;
-    return escape_env_find(ctx->env, ((IdentifierNode*)base)->name);
+    return named_local(ctx, (const IdentifierNode*)base);
 }
 
 static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_taint, bool* env_changed) {
@@ -340,7 +395,7 @@ static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_t
         if (strcmp(name, "_") == 0) {
             return;
         }
-        LocalVar* lv = escape_env_find(ctx->env, name);
+        LocalVar* lv = named_local(ctx, (const IdentifierNode*)lhs);
         if (lv) {
             if (escape_taint_union_into(&lv->taint, rhs_taint)) *env_changed = true;
             return;
@@ -399,34 +454,6 @@ static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_t
     mark_lvalue_subscripts(ctx, lhs);
 }
 
-
-static bool var_decl_list_has(const ASTNode* list, const char* name) {
-    for (const ASTNode* p = list; p; p = p->next) {
-        if (p->type != AST_VAR_DECL) {
-            continue;
-        }
-        const VarDeclNode* vd = (const VarDeclNode*)p;
-        for (size_t i = 0; vd->names && i < vd->name_count; i++) {
-            if (vd->names[i] && strcmp(vd->names[i], name) == 0) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-// Is `name` a parameter (the receiver included) or a named result of `func`?
-// A NULL func answers false, which keeps the env-only test: every pass that
-// cannot name its function behaves exactly as before.
-static bool func_binds_name(const FuncDeclNode* func, const char* name) {
-    if (!func) {
-        return false;
-    }
-    if (var_decl_list_has(func->params, name)) {
-        return true;
-    }
-    return var_decl_list_has(result_list_fields(func->return_type), name);
-}
 
 // True when the callee is `base.Sel` and `base` is a LOCAL, not a package.
 //
@@ -756,8 +783,12 @@ static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
 
     switch (expr->type) {
         case AST_IDENTIFIER: {
-            const char* name = ((IdentifierNode*)expr)->name;
-            LocalVar* lv = escape_env_find(ctx->env, name);
+            // A read needs the taint, so here a name that nobody resolved takes
+            // the entry of the local. At a store the safe answer is the opposite.
+            const IdentifierNode* id = (const IdentifierNode*)expr;
+            const LocalVar* lv = id->binding == IDENT_UNRESOLVED
+                                     ? escape_env_find(ctx->env, id->name)
+                                     : named_local(ctx, id);
             if (lv) return escape_taint_copy(&lv->taint);
             return escape_taint_new(n); // outer-scope/global/unknown identifier => ∅
         }

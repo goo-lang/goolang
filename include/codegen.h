@@ -687,6 +687,11 @@ void codegen_emit_map_iter_ends(CodeGenerator* codegen, int from_frame, const ch
 // passes through. A no-op when there is no plan (GOO_ARC_RELEASE=0), when the
 // slot is not a pointer-typed alloca, or when the plan refuses the name.
 void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info);
+
+// The same point for a parameter or a named result, called from
+// vscope_add_param. It records nothing: the value belongs to the caller. It only
+// prints the refusal under GOO_ARC_DEBUG.
+void codegen_arc_note_param(const CodeGenerator* codegen, const ValueInfo* info);
 #if LLVM_AVAILABLE
 // The shape test codegen_arc_note_local uses to answer "which part of this
 // value is the heap object", pulled out so codegen_generate_global_init_function

@@ -1,0 +1,95 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// A local in an inner block has the name of a parameter or of a named result.
+// The release plan knows locals by name and approves the local. The outer
+// binding belongs to the caller, so its slot must not get a release too.
+
+type box struct {
+	name string
+}
+
+func inLoop(a []int, n int) int {
+	t := 0
+	for i := 0; i < n; i++ {
+		a := []int{i, i}
+		t = t + a[0]
+	}
+	return t + a[0]
+}
+
+func inBlock(s string, n int) int {
+	if n > 1 {
+		s := strings.Repeat("x", n)
+		return len(s)
+	}
+	return len(s)
+}
+
+func trimmed(s string) int {
+	{
+		s := strings.TrimSpace(s + "  ")
+		return len(s)
+	}
+}
+
+func inPointer(p *box, n int) int {
+	for i := 0; i < n; i++ {
+		p := &box{name: "inner"}
+		n = n - len(p.name)
+	}
+	return len(p.name)
+}
+
+func inElements(p []string, n int) int {
+	t := 0
+	if n > 1 {
+		p := []string{strconv.Itoa(n), strconv.Itoa(n + 1)}
+		t = len(p[1])
+	}
+	return t + len(p)
+}
+
+func namedResult(n int) (s string) {
+	s = strconv.Itoa(n + 1000)
+	if n > 1 {
+		s := strconv.Itoa(n + 2000)
+		fmt.Println("inner", s)
+	}
+	return
+}
+
+// The key of the first store is the parameter. The map must copy it.
+func asKey(k string, n int) int {
+	m := map[string]int{}
+	m[k] = n
+	if n > 1 {
+		k := strconv.Itoa(n)
+		fmt.Println("inner", k)
+	}
+	return m[k]
+}
+
+func main() {
+	v := []int{10, 20, 30, 40}
+	for i := 0; i < 3; i++ {
+		fmt.Println(inLoop(v, 2), inLoop(v[2:], 2))
+	}
+	fmt.Println(v)
+
+	s := strconv.Itoa(1234567)
+	p := &box{name: strconv.Itoa(7654321)}
+	parts := strings.Split("a1,b2,c3", ",")
+	for i := 0; i < 4; i++ {
+		fmt.Println(inBlock(s, i), trimmed(s), inPointer(p, i), inElements(parts, i))
+		r := namedResult(i)
+		k := asKey(s, i)
+		fmt.Println(r, k)
+	}
+	fmt.Println(s, p.name, parts[0], parts[2])
+}

@@ -1198,7 +1198,7 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
                     ValueInfo* param_info = value_info_new(param_name, param_alloca, pgoo_type);
                     param_info->is_lvalue = 1;
                     param_info->is_initialized = 1;
-                    vscope_add(codegen, param_info);
+                    vscope_add_param(codegen, param_info);
 
                     Variable* pv = variable_new(param_name, pgoo_type, param->pos);
                     if (pv) {
@@ -1921,7 +1921,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
                                                       func_type_info->data.function.param_types[param_index]);
                 param_info->is_lvalue = 1;
                 param_info->is_initialized = 1;
-                vscope_add(codegen, param_info);
+                vscope_add_param(codegen, param_info);
 
                 param_index++;
             }
@@ -1966,7 +1966,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
             ValueInfo* vi = value_info_new(rname, slot, ft);
             vi->is_lvalue = 1;
             vi->is_initialized = 1;
-            vscope_add(codegen, vi);
+            vscope_add_param(codegen, vi);
             // Mirror into the type-checker scope so re-checks from codegen
             // (e.g. binary-expr type resolution) can resolve the name.
             Variable* rv = variable_new(rname, ft, fd->base.pos);

@@ -1,0 +1,29 @@
+[arc?] add: a -> RELEASE_NO_NO_BINDING
+[arc?] add: out -> RELEASE_NO_NO_BINDING
+[arc?] add: i -> RELEASE_NO_NO_BINDING
+[arc?] add: wg -> RELEASE_NO_NO_BINDING
+[arc?] size: s -> RELEASE_NO_NO_BINDING
+[arc?] size: out -> RELEASE_NO_NO_BINDING
+[arc?] size: i -> RELEASE_NO_NO_BINDING
+[arc?] size: wg -> RELEASE_NO_NO_BINDING
+[arc?] after: a -> RELEASE_NO_NO_BINDING
+[arc?] after: n -> RELEASE_NO_NO_BINDING
+[arc?] after: out -> RELEASE_NO_NO_BINDING
+[arc?] after: wg -> RELEASE_NO_ESCAPES
+[arc?] after: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] after: a -> RELEASE_OK
+[arc] after: will release a at scope exit (field=0, dtor=none)
+[arc] after: a go call holds a
+[arc?] text: s -> RELEASE_NO_NO_BINDING
+[arc?] text: n -> RELEASE_NO_NO_BINDING
+[arc?] text: out -> RELEASE_NO_NO_BINDING
+[arc?] text: wg -> RELEASE_NO_ESCAPES
+[arc?] text: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] text: s -> RELEASE_OK
+[arc] text: will release s at scope exit (field=0, dtor=none)
+[arc] text: a go call holds s
+[arc?] main: v -> RELEASE_NO_ESCAPES
+[arc] main: released a nested concat operand
+[arc?] main: k -> RELEASE_NO_ESCAPES
+[arc?] main: out -> RELEASE_NO_ESCAPES
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

@@ -3491,6 +3491,45 @@ bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, Type* goo_type, int* 
     return false;
 }
 
+#if LLVM_AVAILABLE
+// The GOO_ARC_DEBUG line of one binding, with the verdict that decides its slot.
+static void arc_debug_verdict(const CodeGenerator* codegen, const char* fn,
+                              const char* name, ReleaseVerdict verdict) {
+    if (!getenv("GOO_ARC_DEBUG")) return;
+    // THE REASON SET IS ON THIS LINE ON PURPOSE. `RELEASE_NO_ESCAPES` does
+    // not distinguish "a map-key store marked it" from "it leaves the
+    // function", and those two want OPPOSITE actions -- that conflation is
+    // the whole of ADR 0005. Printing the verdict alone sends a reader back
+    // to write a throwaway probe, which is how the 180,000-byte precision
+    // fix was nearly missed.
+    //
+    // It also makes the CALLEE_VALUE ceiling readable for the first time on
+    // a real program: every local with a method set is unreleasable, and
+    // include/escape_core.h says naming the ceiling does not lift it but
+    // does make it MEASURABLE, which is what a fix would need first.
+    char why[ESCAPE_REASON_NAMES_MAX];
+    fprintf(stderr, "[arc?] %s: %s -> %s (reasons=%s)\n", fn, name,
+            release_verdict_name(verdict),
+            escape_reason_names(
+                release_plan_diagnostic_reasons(codegen->release_plan, fn, name),
+                why, sizeof why));
+}
+#endif
+
+void codegen_arc_note_param(const CodeGenerator* codegen, const ValueInfo* info) {
+#if LLVM_AVAILABLE
+    if (!codegen || !codegen->release_plan || !info || !info->name) return;
+    const FunctionInfo* fi = codegen->current_function_info;
+    if (!fi || !fi->name) return;
+    // Not a question for the plan. It answers by name, so for a parameter that a
+    // local shadows it gives the verdict of the local.
+    arc_debug_verdict(codegen, fi->name, info->name, RELEASE_NO_NO_BINDING);
+#else
+    (void)codegen;
+    (void)info;
+#endif
+}
+
 void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 #if LLVM_AVAILABLE
     if (!codegen || !codegen->release_plan || !info || !info->name || !info->llvm_value) return;
@@ -3507,27 +3546,8 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     // in seconds, after .handoff.md had attributed the refusal to condition 4
     // (loop scope), which `err` never reaches. See
     // docs/superpowers/specs/2026-07-31-arc-loop-scoped-release-design.md.
-    if (getenv("GOO_ARC_DEBUG")) {
-        // THE REASON SET IS ON THIS LINE ON PURPOSE. `RELEASE_NO_ESCAPES` does
-        // not distinguish "a map-key store marked it" from "it leaves the
-        // function", and those two want OPPOSITE actions -- that conflation is
-        // the whole of ADR 0005. Printing the verdict alone sends a reader back
-        // to write a throwaway probe, which is how the 180,000-byte precision
-        // fix was nearly missed.
-        //
-        // It also makes the CALLEE_VALUE ceiling readable for the first time on
-        // a real program: every local with a method set is unreleasable, and
-        // include/escape_core.h says naming the ceiling does not lift it but
-        // does make it MEASURABLE, which is what a fix would need first.
-        char why[ESCAPE_REASON_NAMES_MAX];
-        fprintf(stderr, "[arc?] %s: %s -> %s (reasons=%s)\n", fi->name, info->name,
-                release_verdict_name(release_plan_verdict(codegen->release_plan,
-                                                          fi->name, info->name)),
-                escape_reason_names(
-                    release_plan_diagnostic_reasons(codegen->release_plan,
-                                                    fi->name, info->name),
-                    why, sizeof why));
-    }
+    arc_debug_verdict(codegen, fi->name, info->name,
+                      release_plan_verdict(codegen->release_plan, fi->name, info->name));
 
     if (!release_plan_should_release(codegen->release_plan, fi->name, info->name)) return;
 

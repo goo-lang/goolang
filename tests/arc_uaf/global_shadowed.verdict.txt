@@ -1,0 +1,57 @@
+[arc?] numbers: n -> RELEASE_NO_NO_BINDING
+[arc?] numbers: xs -> RELEASE_NO_ESCAPES
+[arc?] text: n -> RELEASE_NO_NO_BINDING
+[arc?] ofSlice: n -> RELEASE_NO_NO_BINDING
+[arc?] ofSlice: g -> RELEASE_NO_NOT_OWNED
+[arc?] ofSlice: x -> RELEASE_NO_ESCAPES
+[arc?] ofString: n -> RELEASE_NO_NO_BINDING
+[arc?] ofString: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] ofString: gs -> RELEASE_NO_NOT_OWNED
+[arc?] ofString: x -> RELEASE_NO_ESCAPES
+[arc?] ofPointer: n -> RELEASE_NO_NO_BINDING
+[arc?] ofPointer: gp -> RELEASE_NO_NOT_OWNED
+[arc?] ofPointer: x -> RELEASE_NO_ESCAPES
+[arc?] ofError: n -> RELEASE_NO_NO_BINDING
+[arc?] ofError: ge -> RELEASE_NO_ESCAPES
+[arc] ofError: released a nested concat operand
+[arc?] ofError: x -> RELEASE_NO_ESCAPES
+[arc?] ofMap: n -> RELEASE_NO_NO_BINDING
+[arc?] ofMap: _ -> RELEASE_NO_NO_BINDING
+[arc?] ofMap: gm -> RELEASE_NO_LOOP_SCOPE
+[arc?] ofMap: x -> RELEASE_NO_ESCAPES
+[arc?] inPairs: n -> RELEASE_NO_NO_BINDING
+[arc?] inPairs: g -> RELEASE_NO_NOT_OWNED
+[arc?] inPairs: gs -> RELEASE_NO_NOT_OWNED
+[arc?] inPairs: x -> RELEASE_NO_ESCAPES
+[arc?] inPairs: y -> RELEASE_NO_ESCAPES
+[arc?] keep: p -> RELEASE_NO_NO_BINDING
+[arc?] keep: g -> RELEASE_NO_NOT_OWNED
+[arc?] throughCall: n -> RELEASE_NO_NO_BINDING
+[arc?] throughCall: x -> RELEASE_NO_ESCAPES
+[arc?] both: n -> RELEASE_NO_NO_BINDING
+[arc?] both: g -> RELEASE_NO_NOT_OWNED
+[arc?] both: x -> RELEASE_NO_ESCAPES
+[arc?] useBoth: n -> RELEASE_NO_NO_BINDING
+[arc?] useBoth: x -> RELEASE_NO_NOT_OWNED
+[arc?] inClosure: n -> RELEASE_NO_NO_BINDING
+[arc?] inClosure: x -> RELEASE_NO_ESCAPES
+[arc?] __goo_lit_0: g -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_0: n -> RELEASE_NO_NO_BINDING
+[arc?] inClosure: f -> RELEASE_NO_NOT_OWNED
+[arc?] __goo_lit_1: x -> RELEASE_NO_NO_BINDING
+[arc?] inClosure: h -> RELEASE_NO_NOT_OWNED
+[arc?] ofElement: n -> RELEASE_NO_NO_BINDING
+[arc?] ofElement: x -> RELEASE_NO_ESCAPES
+[arc?] ofElement: rows -> RELEASE_NO_NOT_OWNED
+[arc?] throughLocal: n -> RELEASE_NO_NO_BINDING
+[arc?] throughLocal: g -> RELEASE_NO_NOT_OWNED
+[arc?] throughLocal: x -> RELEASE_NO_ESCAPES
+[arc?] throughLocal: y -> RELEASE_NO_ESCAPES
+[arc?] check: name -> RELEASE_NO_NO_BINDING
+[arc?] check: a -> RELEASE_OK
+[arc] check: will release a at function exit (field=0, dtor=none)
+[arc?] check: b -> RELEASE_OK
+[arc] check: will release b at function exit (field=0, dtor=none)
+[arc?] check: c -> RELEASE_OK
+[arc] check: will release c at function exit (field=-1, dtor=none)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

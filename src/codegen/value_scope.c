@@ -25,12 +25,18 @@ void vscope_exit(CodeGenerator* codegen, size_t mark) {
 
 int vscope_add(CodeGenerator* codegen, ValueInfo* info) {
     int ok = codegen_add_value(codegen, info);
-    // T4: this is the ONE point every local binding passes through, and the only
+    // T4: this is the ONE point every LOCAL binding passes through, and the only
     // place where an approved local's slot is still live and its name still known.
     // The function body is a block statement, so vscope_exit truncates the table
     // before any exit path runs -- reading the table at exit found only the
     // parameters. See codegen_arc_note_local (statement_codegen.c).
     if (ok) codegen_arc_note_local(codegen, info);
+    return ok;
+}
+
+int vscope_add_param(CodeGenerator* codegen, ValueInfo* info) {
+    int ok = codegen_add_value(codegen, info);
+    if (ok) { codegen_arc_note_param(codegen, info); }
     return ok;
 }
 

@@ -1,0 +1,44 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// The companion of param_shadowed.goo for the two functions that Go does not
+// have in this form: a result of type !T has its own codegen path for the
+// parameters, and a generic function makes one copy for each type.
+
+func parse(s string, n int) !int {
+	if n > 2 {
+		return error("too large")
+	}
+	if n > 0 {
+		s := strings.TrimSpace(s + "  ")
+		return len(s)
+	}
+	return len(s)
+}
+
+func pick[T any](v []T, n int) int {
+	t := 0
+	for i := 0; i < n; i++ {
+		v := []int{i, i}
+		t = t + v[1]
+	}
+	return t + len(v)
+}
+
+func main() {
+	s := strconv.Itoa(1234567)
+	v := []int{10, 20, 30}
+	for i := 0; i < 4; i++ {
+		x := parse(s, i) catch e {
+			fmt.Println(e)
+			0
+		}
+		fmt.Println(x, pick(v, i), pick(v[1:], i))
+	}
+	fmt.Println(s, v)
+}

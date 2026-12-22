@@ -158,6 +158,7 @@ IdentifierNode* ast_identifier_new(const char* name, Position pos) {
     node->base.tail = NULL;
     node->name = str_dup(name);
     node->reuses_variable = false;
+    node->binding = IDENT_UNRESOLVED;
     node->constant = NULL;
     
     return node;

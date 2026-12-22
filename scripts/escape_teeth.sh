@@ -213,8 +213,13 @@ CORE_MUTATIONS=(
 "reason-closure-capture	            escape_mark(ctx, &t, ESCAPE_REASON_CLOSURE_CAPTURE);	            escape_mark(ctx, &t, ESCAPE_REASON_UNCLASSIFIED);"
 # DELETED, not renamed. The map-key sink disappears entirely.
 "subscript-mark-deleted	            escape_mark(ctx, &idx, ESCAPE_REASON_SUBSCRIPT_STORE);"
+# A NAME IS NOT A VARIABLE (issue #601). Each entry lets a store go to a local
+# that only has the NAME of the target. Local rows 70, 71 and 73.
+"package-var-as-local	        case IDENT_PACKAGE_LEVEL:	        case IDENT_PACKAGE_LEVEL: break;"
+"named-result-as-local	            if (func_binds_name(ctx->func, id->name)) { return NULL; }"
+"self-store-by-name	    return named_local(ctx, (const IdentifierNode*)base);	    return escape_env_find(ctx->env, ((const IdentifierNode*)base)->name);"
 )
-CORE_EXPECTED=16
+CORE_EXPECTED=19
 
 # The table sizes are PINNED, in the shape of scripts/grammar-tripwire.sh's
 # EXPECTED_SR. This is the #274 defect class, not a style rule: there, one
