@@ -537,23 +537,26 @@ static ComptimeResult* comptime_eval_multi_assign(ComptimeContext* ctx, const Mu
 static ComptimeResult* comptime_eval_expr_stmt(ComptimeContext* ctx, ASTNode* expr) {
     if (expr && expr->type == AST_BINARY_EXPR) {
         const BinaryExprNode* binary = (const BinaryExprNode*)expr;
+        ASTNode* target = binary->left;
+        ASTNode* source = binary->right;
         const TokenType op = token_compound_base(binary->operator);
         if (op != TOKEN_UNKNOWN) {
-            return comptime_eval_update(ctx, binary->left, op, comptime_eval_expression(ctx, binary->right), expr->pos);
+            return comptime_eval_update(ctx, target, op, comptime_eval_expression(ctx, source), expr->pos);
         }
         if (binary->operator == TOKEN_ASSIGN) {
-            ComptimeResult* right = comptime_eval_expression(ctx, binary->right);
+            ComptimeResult* right = comptime_eval_expression(ctx, source);
             if (right->error) { return right; }
-            ComptimeResult* refused = comptime_assign(ctx, binary->left, comptime_take_value(right));
+            ComptimeResult* refused = comptime_assign(ctx, target, comptime_take_value(right));
             return refused ? refused : comptime_done(COMPTIME_FLOW_NEXT);
         }
     }
     if (expr && expr->type == AST_POSTFIX_EXPR) {
         const PostfixExprNode* postfix = (const PostfixExprNode*)expr;
         if (postfix->operator == TOKEN_INCREMENT || postfix->operator == TOKEN_DECREMENT) {
+            ASTNode* target = postfix->operand;
             const TokenType op = (postfix->operator == TOKEN_INCREMENT) ? TOKEN_PLUS : TOKEN_MINUS;
             ComptimeResult* one = comptime_result_new(comptime_value_from_int(1), NULL, NULL);
-            return comptime_eval_update(ctx, postfix->operand, op, one, expr->pos);
+            return comptime_eval_update(ctx, target, op, one, expr->pos);
         }
     }
     return comptime_eval_expression(ctx, expr);
@@ -563,11 +566,13 @@ static ComptimeResult* comptime_eval_const_decl(ComptimeContext* ctx, const Cons
     if (decl->name_count != 1u) {
         return comptime_refuse("comptime cannot evaluate a declaration of several constants", decl->base.pos);
     }
-    ComptimeResult* init = comptime_eval_expression(ctx, decl->values);
+    ASTNode* source = decl->values;
+    ASTNode* type = decl->type;
+    ComptimeResult* init = comptime_eval_expression(ctx, source);
     if (init->error) { return init; }
     ComptimeValue* value = comptime_take_value(init);
-    if (decl->type) {
-        ComptimeResult* refused = comptime_bind(ctx, decl->names[0], value, decl->type, decl->base.pos);
+    if (type) {
+        ComptimeResult* refused = comptime_bind(ctx, decl->names[0], value, type, decl->base.pos);
         return refused ? refused : comptime_done(COMPTIME_FLOW_NEXT);
     }
     // `const k = 5` stays untyped.
@@ -582,20 +587,22 @@ static ComptimeResult* comptime_eval_var_decl(ComptimeContext* ctx, const VarDec
     if (decl->values && decl->name_count != 1u) {
         return comptime_refuse("comptime cannot evaluate a call with several results", decl->base.pos);
     }
+    ASTNode* source = decl->values;
+    ASTNode* type = decl->type;
     for (size_t i = 0; i < decl->name_count; i++) {
         ComptimeValue* value = NULL;
-        if (decl->values) {
-            ComptimeResult* init = comptime_eval_expression(ctx, decl->values);
+        if (source) {
+            ComptimeResult* init = comptime_eval_expression(ctx, source);
             if (init->error) { return init; }
             value = comptime_take_value(init);
         } else {
-            value = comptime_zero(ctx, decl->type);
+            value = comptime_zero(ctx, type);
             if (!value) {
                 return comptime_refuse_name("comptime supports numbers, strings and bools, not the type of variable", decl->names[i],
                                             decl->base.pos);
             }
         }
-        ComptimeResult* refused = comptime_bind(ctx, decl->names[i], value, decl->type, decl->base.pos);
+        ComptimeResult* refused = comptime_bind(ctx, decl->names[i], value, type, decl->base.pos);
         if (refused) { return refused; }
     }
     return comptime_done(COMPTIME_FLOW_NEXT);
@@ -850,13 +857,16 @@ static ComptimeResult* comptime_eval_if_stmt(ComptimeContext* ctx, ASTNode* stmt
 
 // Runs the iterations of a loop. `loop_ctx` has the variables of its init clause.
 static ComptimeResult* comptime_run_loop(ComptimeContext* loop_ctx, const ForStmtNode* loop) {
+    ASTNode* test = loop->condition;
+    ASTNode* block = loop->body;
+    ASTNode* step = loop->post;
     size_t iterations = 0;
     while (true) {
         ComptimeResult* over_budget = comptime_charge_step(loop_ctx, loop->base.pos);
         if (over_budget) { return over_budget; }
 
-        if (loop->condition) {
-            ComptimeResult* condition = comptime_eval_expression(loop_ctx, loop->condition);
+        if (test) {
+            ComptimeResult* condition = comptime_eval_expression(loop_ctx, test);
             if (condition->error) { return condition; }
             const bool more = comptime_value_is_truthy(condition->value);
             comptime_result_free(condition);
@@ -865,14 +875,14 @@ static ComptimeResult* comptime_run_loop(ComptimeContext* loop_ctx, const ForStm
         if (iterations >= GOO_COMPTIME_LOOP_LIMIT) { return comptime_refuse(GOO_COMPTIME_LOOP_ERROR, loop->base.pos); }
         iterations++;
 
-        ComptimeResult* body = comptime_eval_statement(loop_ctx, loop->body);
+        ComptimeResult* body = comptime_eval_statement(loop_ctx, block);
         if (body->error || body->flow == COMPTIME_FLOW_RETURN) { return body; }
         const bool leaves = (body->flow == COMPTIME_FLOW_BREAK);
         comptime_result_free(body);
         if (leaves) { return comptime_done(COMPTIME_FLOW_NEXT); }
 
-        if (loop->post) {
-            ComptimeResult* post = comptime_eval_statement(loop_ctx, loop->post);
+        if (step) {
+            ComptimeResult* post = comptime_eval_statement(loop_ctx, step);
             if (post->error) { return post; }
             comptime_result_free(post);
         }
@@ -886,7 +896,8 @@ static ComptimeResult* comptime_eval_for_stmt(ComptimeContext* ctx, const ForStm
     ComptimeContext* loop_ctx = comptime_context_new(ctx);
     if (!loop_ctx) { return comptime_refuse("Failed to create loop context", loop->base.pos); }
     
-    ComptimeResult* result = loop->init ? comptime_eval_statement(loop_ctx, loop->init) : NULL;
+    ASTNode* init = loop->init;
+    ComptimeResult* result = init ? comptime_eval_statement(loop_ctx, init) : NULL;
     if (!result || !result->error) {
         comptime_result_free(result);
         result = comptime_run_loop(loop_ctx, loop);
@@ -902,8 +913,9 @@ static ComptimeResult* comptime_eval_for_stmt(ComptimeContext* ctx, const ForStm
 
 // Evaluate a return statement
 static ComptimeResult* comptime_eval_return_stmt(ComptimeContext* ctx, const ReturnStmtNode* return_stmt) {
-    if (!return_stmt->values) { return comptime_done(COMPTIME_FLOW_RETURN); }
-    ComptimeResult* result = comptime_eval_expression(ctx, return_stmt->values);
+    ASTNode* value = return_stmt->values;
+    if (!value) { return comptime_done(COMPTIME_FLOW_RETURN); }
+    ComptimeResult* result = comptime_eval_expression(ctx, value);
     if (!result->error) { result->flow = COMPTIME_FLOW_RETURN; }
     return result;
 }
