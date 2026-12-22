@@ -535,6 +535,19 @@ static Type* fmt_text_iface(TypeChecker* checker, Type* probe) {
     return NULL;
 }
 
+// As fmt_text_iface, for a value that is not itself an interface or an `error`.
+static Type* stringer_iface_of(TypeChecker* checker, Type* ty) {
+    if ((ty->kind == TYPE_INTERFACE) || type_is_error(ty)) {
+        return NULL;
+    }
+    return fmt_text_iface(checker, ty);
+}
+
+bool codegen_has_stringer(TypeChecker* checker, Type* ty) {
+    GOO_ASSERT(checker != NULL && ty != NULL);
+    return stringer_iface_of(checker, ty) != NULL;
+}
+
 // Go's fmt calls Error() on an operand whose method set has `Error() string`,
 // else String() on one whose method set has `String() string` (a value of
 // type T uses a value-receiver method only, a *T uses both).
@@ -547,11 +560,7 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
     if (!codegen || !checker || !val || !ty) {
         return NULL;
     }
-    if (ty->kind == TYPE_INTERFACE || type_is_error(ty)) {
-        return NULL;
-    }
-
-    Type* iface = fmt_text_iface(checker, ty);
+    Type* iface = stringer_iface_of(checker, ty);
     if (!iface) {
         return NULL;
     }
@@ -625,16 +634,14 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
 // loads the concrete value from the `data` param and returns its %v
 // string via the matching goo_*_to_string runtime helper.
 //
-// v1 scalar kinds (int/uint widths, bool, float32/64, string) plus, since
-// Task 3 / B5, value-boxed STRUCT concretes — those reuse the exact same
-// struct-formatting machinery fmt.Sprintf's %v verb uses
-// (codegen_fmt_value_to_string, call_codegen.c), so a boxed `any` holding a
-// struct prints Go-style fields ("{1 2}") byte-identically to the unboxed
-// concrete print of the same value, not just its bare type name. A
-// pointer_form concrete or any other kind not yet reused (slice, map, ...)
-// still falls back to a goo_string copy of the type name — the same "T" /
-// "*T" string codegen_get_or_emit_type_desc computes for its type_name
-// field. This is computed independently here (not fetched from the
+// v1 scalar kinds (int/uint widths, bool, float32/64, string) plus
+// value-boxed structs, slices and arrays — those reuse the exact same
+// machinery fmt.Sprintf's %v verb uses (codegen_fmt_value_to_string,
+// call_codegen.c), so a boxed value prints byte-identically to the direct
+// print of the same value. A pointer_form concrete, and a kind that the
+// machinery cannot print (a map, a func, a slice of either), falls back to a
+// goo_string copy of the type name — the same "T" / "*T" string
+// codegen_get_or_emit_type_desc computes for its type_name field. This is computed independently here (not fetched from the
 // descriptor) rather than calling codegen_get_or_emit_type_desc: that
 // function calls INTO this one to fill its fmt_fn field BEFORE the
 // descriptor global exists (LLVMGetNamedGlobal wouldn't find it yet), so a
@@ -741,6 +748,12 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
     // synthesizing an illegal icmp (arc3 Task 2), so this arm IS reached for
     // that shape and formats it.
     int is_struct = !pointer_form && concrete->kind == TYPE_STRUCT;
+    // A slice or an array of an element that has no format keeps the type name,
+    // and it is not an error as for a struct: the program can box such a value
+    // and never print it.
+    const bool is_sequence = !pointer_form &&
+                             ((concrete->kind == TYPE_SLICE) || (concrete->kind == TYPE_ARRAY)) &&
+                             codegen_fmt_value_supported(codegen, checker, concrete);
 
     if (is_sint) {
         LLVMTypeRef ty = codegen_type_to_llvm(codegen, concrete);
@@ -784,20 +797,37 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
         // struct without deep-copying storage).
         LLVMTypeRef ty = codegen_type_to_llvm(codegen, concrete);
         result = LLVMBuildLoad2(codegen->builder, ty, data, "fmt.str");
-    } else if (is_struct) {
-        // Load the concrete struct out of the interface's heap-boxed `data`
+    } else if (is_struct || is_sequence) {
+        // Load the concrete value out of the interface's heap-boxed `data`
         // (same load-then-format shape every scalar arm above already
         // uses), then hand the loaded VALUE + its Type straight to the
         // shared %v formatter — no struct-shape logic lives in this file;
         // "{" / field separators / "}" / recursion into nested struct,
         // string, and scalar fields are ALL codegen_build_fmt_value_string's
         // existing code, unchanged.
-        LLVMTypeRef ty = codegen_type_to_llvm(codegen, concrete);
+        //
+        // An array goes in as a slice of its elements. The formatter prints an
+        // array with one copy of the code for each element, which is too much
+        // for a long one, and it has a loop for a slice.
+        Type* printed = concrete;
+        if (concrete->kind == TYPE_ARRAY) {
+            printed = type_slice(concrete->data.array.element_type);
+        }
+        LLVMTypeRef ty = codegen_type_to_llvm(codegen, printed);
         if (!ty) { LLVMPositionBuilderAtEnd(codegen->builder, saved); return NULL; }
-        LLVMValueRef v = LLVMBuildLoad2(codegen->builder, ty, data, "fmt.struct.load");
+        LLVMValueRef v = NULL;
+        if (concrete->kind == TYPE_ARRAY) {
+            LLVMValueRef n = LLVMConstInt(LLVMInt64TypeInContext(ctx), concrete->data.array.length, 0);
+            v = LLVMGetUndef(ty);
+            v = LLVMBuildInsertValue(codegen->builder, v, data, 0, "fmt.array.data");
+            v = LLVMBuildInsertValue(codegen->builder, v, n, 1, "fmt.array.len");
+            v = LLVMBuildInsertValue(codegen->builder, v, n, 2, "fmt.array.cap");
+        } else {
+            v = LLVMBuildLoad2(codegen->builder, ty, data, "fmt.load");
+        }
 
-        // A struct FIELD of slice type, or of pointer-to-struct type,
-        // recurses through codegen_build_fmt_value_string arms that open
+        // A slice, and a struct FIELD of slice type or of pointer-to-struct
+        // type, go through codegen_build_fmt_value_string arms that open
         // EXTRA basic blocks via codegen_create_block / codegen_create_
         // entry_alloca (function_codegen.c's loop/branch helpers) — both key
         // off codegen->current_function / current_function_info, NOT the
@@ -829,13 +859,16 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
         // call site's position through instead. That is the position an
         // unsupported-field diagnostic below (e.g. a map/func struct field)
         // now reports, instead of "<unknown>:0:0".
-        result = codegen_fmt_value_to_string(codegen, checker, v, concrete, pos);
+        result = codegen_fmt_value_to_string(codegen, checker, v, printed, pos);
+        if (printed != concrete) {
+            type_free(printed);
+        }
 
         codegen->current_function = saved_function;
         codegen->current_function_info = saved_function_info;
     } else {
-        // pointer_form, or any non-scalar/non-struct concrete kind not yet
-        // supported in v1 (slice, map, ...): bounded fallback — a goo_string
+        // pointer_form, or a concrete kind that has no format in v1 (map,
+        // func, a slice of either, ...): bounded fallback — a goo_string
         // copy of this type's own name ("T", or "*T" for pointer_form),
         // matching what codegen_get_or_emit_type_desc's type_name field
         // holds for the same (concrete, pointer_form).

@@ -856,10 +856,10 @@ LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* 
 // Per-type %v formatter reached via the descriptor's fmt_fn field (field
 // index 2). Emits (or reuses) `goo.fmt.<T>` / `goo.fmt.$ptr$<T>` of LLVM
 // type `goo_string(ptr)`: loads the concrete value from the `data` param
-// and returns its %v string. v1 scalar kinds and (Task 3 / B5) value-boxed
-// STRUCT concretes, via codegen_fmt_value_to_string below; pointer_form or
-// any other concrete kind (slice, map, ...) falls back to a goo_string copy
-// of the type name. See interface_codegen.c.
+// and returns its %v string. v1 scalar kinds, and value-boxed structs, slices
+// and arrays via codegen_fmt_value_to_string below; pointer_form or any other
+// concrete kind (map, func, ...) falls back to a goo_string copy of the type
+// name. See interface_codegen.c.
 // `pos`: see codegen_get_or_emit_type_desc's `pos` doc above — threaded down
 // so the unsupported-kind diagnostic codegen_fmt_value_to_string may emit
 // (struct field of an unsupported kind, e.g. map/func) carries a real
@@ -875,6 +875,11 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
 // unsupported shape.
 LLVMValueRef codegen_fmt_value_to_string(CodeGenerator* codegen, TypeChecker* checker,
                                          LLVMValueRef val, Type* ty, Position pos);
+// Whether that formatter has a format for each part of `ty`. When it does not,
+// the formatter gives an error for the program.
+bool codegen_fmt_value_supported(CodeGenerator* codegen, TypeChecker* checker, Type* ty);
+// Whether codegen_stringer_string gives a string for a value of type `ty`.
+bool codegen_has_stringer(TypeChecker* checker, Type* ty);
 // `pos`: see codegen_get_or_emit_type_desc's `pos` doc above — threaded
 // through to it (Arc 15 item l).
 LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* checker,

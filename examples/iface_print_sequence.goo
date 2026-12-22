@@ -1,0 +1,113 @@
+package main
+
+import "fmt"
+
+// fmt prints a slice or an array in an interface{} as its elements. The
+// compiler printed the name of the type, although the direct call was right.
+
+type P struct {
+	N int
+	S string
+}
+
+type Names []string
+
+type Tags []string
+
+func (t Tags) String() string { return "tags:" + fmt.Sprint(len(t)) }
+
+type Level int
+
+func (l Level) String() string { return "level" }
+
+type Tree struct {
+	Name string
+	Kids []P
+}
+
+func show(v interface{}) { fmt.Println(v) }
+
+func direct[T any](v T) {
+	fmt.Println([]T{v}, [1]T{v})
+	fmt.Println(fmt.Sprint([]T{v}))
+}
+
+func boxed[T any](v T) interface{} {
+	var a interface{} = []T{v, v}
+	return a
+}
+
+func one() int { return 1 }
+
+type Table struct{ M map[string]int }
+
+// The compiler has no format for these elements. A program that puts such a
+// value in an interface{} and does not print it must compile.
+func withoutFormat() {
+	n := 4
+	kept := []any{[]func() int{one}, []map[string]int{map[string]int{"a": 1}}, []*int{&n}, []Table{Table{}}}
+	fs, okF := kept[0].([]func() int)
+	ms, okM := kept[1].([]map[string]int)
+	ps, okP := kept[2].([]*int)
+	_, okT := kept[3].([]Table)
+	fmt.Println(okF, okM, okP, okT)
+	fmt.Println(fs[0](), ms[0]["a"], *ps[0])
+}
+
+func main() {
+	show([]int{1, 2, 3})
+	show([]string{"a", "", "c d"})
+	show([]byte("hi"))
+	show([]float64{1.5, 2, 1e21})
+	show([]float32{0.1})
+	show([]bool{true, false})
+	show([]rune{233, 8364})
+	show([]uint64{18446744073709551615})
+	show([]int8{-128, 127})
+	show([]int{})
+	var none []string
+	show(none)
+
+	show([3]int{7, 8, 9})
+	show([2]string{"x", "y"})
+	show([0]int{})
+	show([2][2]int{[2]int{1, 2}, [2]int{3, 4}})
+	show([][]int{[]int{1}, []int{}, []int{2, 3}})
+
+	show([]P{P{N: 1, S: "one"}, P{N: 2, S: "two"}})
+	show([1]P{P{N: 3, S: "three"}})
+	show(Tree{Name: "t", Kids: []P{P{N: 4, S: "k"}}})
+	show([]Tree{Tree{Name: "u"}, Tree{Name: "v", Kids: []P{P{N: 5}}}})
+
+	show(Names{"n", "m"})
+	show(Tags{"n", "m"})
+	show([]Names{Names{"n"}, Names{"m", "o"}})
+	show([]Tags{Tags{"n"}, Tags{}})
+	show([]Level{Level(1), Level(2)})
+
+	show([]error{fmt.Errorf("bad"), nil})
+
+	mixed := []any{1, "two", nil, []int{3, 4}, P{N: 5, S: "five"}}
+	show(mixed)
+
+	direct(6)
+	direct(P{N: 6, S: "s"})
+	show(boxed(6))
+	show(boxed("six"))
+	show(boxed([]int{6}))
+	show(boxed(P{N: 6, S: "s"}))
+
+	var a interface{} = []int{4, 5}
+	fmt.Println("in a list:", a, 6)
+	fmt.Printf("%v|%v\n", a, [2]bool{true, false})
+	s := fmt.Sprintf("%v", a)
+	fmt.Println(len(s), s)
+	fmt.Println(fmt.Sprint(a))
+
+	var wide [5000]int
+	wide[4999] = 7
+	text := fmt.Sprint([]any{wide})
+	fmt.Println(len(text), text[len(text)-5:])
+
+	withoutFormat()
+}
