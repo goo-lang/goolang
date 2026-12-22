@@ -1,0 +1,12 @@
+package comptimenames
+
+func helper() int { return 111 }
+
+// max hides the builtin in this package only.
+func max(a, b int) int { return 1000 + a }
+
+comptime const HELPED int = helper()
+
+func Helped() int { return HELPED }
+
+func Max() int { return max(1, 2) }

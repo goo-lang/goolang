@@ -1,0 +1,26 @@
+package main
+
+import "fmt"
+
+// Issue #561: inner reads the package variable, never the local of its caller.
+// The comptime engine does not read a variable, so it must refuse the constant.
+// Before the repair it used the local of outer, and the constant was 20 where
+// the same call gives 5 at run time.
+
+var limit = 5
+
+func inner() int { return limit }
+
+func outer(n int) int {
+	limit := n * 2
+	if limit == 0 {
+		return 0
+	}
+	return inner()
+}
+
+comptime const C int = outer(10)
+
+func main() {
+	fmt.Println(C, outer(10))
+}

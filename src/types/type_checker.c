@@ -20,6 +20,27 @@ static char* str_dup(const char* str) {
 
 // Type checker initialization and cleanup
 
+// The predeclared types that are one builtin Type. `error` and `any` are not here:
+// each has its own constructor.
+static Type* predeclared_type(const TypeChecker* checker, const char* name) {
+    static const struct { const char* name; TypeKind kind; } table[] = {
+        {"void", TYPE_VOID},       {"bool", TYPE_BOOL},       {"string", TYPE_STRING}, {"char", TYPE_CHAR},
+        {"int8", TYPE_INT8},       {"int16", TYPE_INT16},     {"int32", TYPE_INT32},   {"int64", TYPE_INT64},
+        {"uint8", TYPE_UINT8},     {"uint16", TYPE_UINT16},   {"uint32", TYPE_UINT32}, {"uint64", TYPE_UINT64},
+        {"float32", TYPE_FLOAT32}, {"float64", TYPE_FLOAT64},
+        {"int", TYPE_INT64},       // 64 bits here, as in Go on a 64-bit machine
+        {"uint", TYPE_UINT64},
+        {"rune", TYPE_INT32},      {"byte", TYPE_UINT8},      // Go's aliases
+        {"float", TYPE_FLOAT64},   // not in Go
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strcmp(table[i].name, name) == 0) return type_checker_get_builtin(checker, table[i].kind);
+    }
+    return NULL;
+}
+
+static TypeKind comptime_declared_kind(void* env, ASTNode* type_node);
+
 TypeChecker* type_checker_new(void) {
     // calloc, not malloc: the assignments below name most fields, but a field
     // they miss (current_return_type was one) must read as NULL, not as heap
@@ -68,6 +89,10 @@ TypeChecker* type_checker_new(void) {
     // are torn down in type_checker_free.
     ComptimeContext* raw = comptime_context_new(NULL);
     checker->comptime_type_ctx = raw ? comptime_type_context_new(raw) : NULL;
+    if (raw) {
+        raw->resolve_type = comptime_declared_kind;
+        raw->resolve_env = checker;
+    }
 
     // P3.6 (method values): no selector is being checked as a call callee
     // at construction time — see the field's doc comment (types.h).
@@ -883,6 +908,47 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
     return ok;
 }
 
+// Checks the type `name` now, when the unit declares it but has not come to it
+// yet: a comptime constant can use a type from further down.
+static void check_pending_type(TypeChecker* checker, const char* name) {
+    struct DeclUnit* unit = checker->decl_unit;
+    for (size_t i = 0; unit && i < unit->count; i++) {
+        const UnitDecl* entry = &unit->decls[i];
+        if (entry->state != DECL_PENDING || entry->decl->type != AST_TYPE_DECL) continue;
+        const char* declared = ((const TypeDeclNode*)entry->decl)->name;
+        if (declared && strcmp(declared, name) == 0) {
+            (void)unit_check_decl(checker, unit, i);   // prints its own diagnostic
+            return;
+        }
+    }
+}
+
+// The ComptimeTypeResolver of a type checker. The answer is the type that the name
+// has in the package of the function, not at the constant that is evaluated. It
+// prints nothing: the check of the function body reports a bad name.
+static TypeKind comptime_declared_kind(void* env, ASTNode* type_node) {
+    TypeChecker* checker = env;
+    const bool basic = (type_node->type == AST_BASIC_TYPE);
+    if (!basic && type_node->type != AST_IDENTIFIER) return TYPE_UNKNOWN;
+    const char* name = basic ? ((BasicTypeNode*)type_node)->name : ((IdentifierNode*)type_node)->name;
+    const char* package = basic ? ((BasicTypeNode*)type_node)->package : NULL;
+
+    Scope* scope = checker->comptime_scope;
+    if (package) {
+        const Variable* marker = scope_lookup_variable(scope, package);
+        scope = (marker && marker->package) ? marker->package->exports : NULL;
+    } else {
+        const Type* predeclared = predeclared_type(checker, name);
+        if (predeclared) return predeclared->kind;
+        if (!scope_lookup_variable(scope, name)) {
+            check_pending_type(checker, name);
+        }
+    }
+    const Variable* named = scope_lookup_variable(scope, name);
+    // is_builtin marks a type name: see the qualified arm of type_from_ast.
+    return (named && named->type && named->is_builtin) ? named->type->kind : TYPE_UNKNOWN;
+}
+
 int type_checker_resolve_pending_decl(TypeChecker* checker, const char* name,
                                       Position use_pos) {
     if (!checker || !name) {
@@ -953,6 +1019,28 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
     return ok;
 }
 
+// Makes the functions of one package the functions that comptime can call, in
+// place of those of the package before it. The driver checks and compiles the
+// packages one at a time, with the entry package last. A name belongs to its
+// package: a private `helper` of an import is not the `helper` of main. A method
+// is not callable by its bare name, so it is not bound. The current scope is the
+// scope of the package.
+static void bind_comptime_functions(TypeChecker* checker, ASTNode** programs, size_t program_count) {
+    checker->comptime_scope = checker->current_scope;
+    if (!checker->comptime_type_ctx || !checker->comptime_type_ctx->comptime_ctx) return;
+    ComptimeContext* ctx = checker->comptime_type_ctx->comptime_ctx;
+    comptime_context_clear_funcs(ctx);
+    for (size_t i = 0; i < program_count; i++) {
+        for (ASTNode* d = ((ProgramNode*)programs[i])->decls; d; d = d->next) {
+            if (d->type != AST_FUNC_DECL) continue;
+            FuncDeclNode* func = (FuncDeclNode*)d;
+            if (func->name && !func->receiver) {
+                comptime_context_bind_func(ctx, func->name, d);
+            }
+        }
+    }
+}
+
 // Single-AST wrapper, kept so the three non-driver callers (src/main.c,
 // src/main_simple.c, attic/src/ide/lsp_enhanced.c) are untouched. The entry package
 // can now be several files, so the compiler driver calls the N-file form below.
@@ -995,20 +1083,7 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     // the function to scope before walking its body). Without this, the
     // engine's lookup_func returns NULL and comptime const evaluation falls
     // through to the codegen's "must be compile-time constant" rejection.
-    if (checker->comptime_type_ctx && checker->comptime_type_ctx->comptime_ctx) {
-        ComptimeContext* ctx = checker->comptime_type_ctx->comptime_ctx;
-        for (size_t i = 0; i < program_count; i++) {
-            ProgramNode* prog = (ProgramNode*)programs[i];
-            for (ASTNode* d = prog->decls; d; d = d->next) {
-                if (d->type == AST_FUNC_DECL) {
-                    FuncDeclNode* func = (FuncDeclNode*)d;
-                    if (func->name) {
-                        comptime_context_bind_func(ctx, func->name, d);
-                    }
-                }
-            }
-        }
-    }
+    bind_comptime_functions(checker, programs, program_count);
 
     // P2.3/T1: pre-pass — register every top-level struct/enum's empty shell
     // BEFORE pass 1 resolves any declaration body, so a forward reference
@@ -1674,20 +1749,7 @@ int type_check_package(TypeChecker* checker, Package* pkg,
 
     // Mirror type_check_program's comptime pre-pass so an intra-package
     // `is_comptime` const RHS can resolve forward-declared calls.
-    if (checker->comptime_type_ctx && checker->comptime_type_ctx->comptime_ctx) {
-        ComptimeContext* ctx = checker->comptime_type_ctx->comptime_ctx;
-        for (size_t i = 0; i < program_count; i++) {
-            ProgramNode* prog = (ProgramNode*)programs[i];
-            for (ASTNode* d = prog->decls; d; d = d->next) {
-                if (d->type == AST_FUNC_DECL) {
-                    FuncDeclNode* func = (FuncDeclNode*)d;
-                    if (func->name) {
-                        comptime_context_bind_func(ctx, func->name, d);
-                    }
-                }
-            }
-        }
-    }
+    bind_comptime_functions(checker, programs, program_count);
     // Name binding only — no expression is resolved above, so it needs no
     // file-import context.
 
@@ -6092,25 +6154,8 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             // basic->package-style handling is needed or possible here.
 
             // Map basic type names to TypeKind
-            if (strcmp(ident->name, "void") == 0) return type_checker_get_builtin(checker, TYPE_VOID);
-            if (strcmp(ident->name, "bool") == 0) return type_checker_get_builtin(checker, TYPE_BOOL);
-            if (strcmp(ident->name, "int8") == 0) return type_checker_get_builtin(checker, TYPE_INT8);
-            if (strcmp(ident->name, "int16") == 0) return type_checker_get_builtin(checker, TYPE_INT16);
-            if (strcmp(ident->name, "int32") == 0) return type_checker_get_builtin(checker, TYPE_INT32);
-            if (strcmp(ident->name, "rune") == 0) return type_checker_get_builtin(checker, TYPE_INT32); // Go: rune = int32
-            if (strcmp(ident->name, "int64") == 0) return type_checker_get_builtin(checker, TYPE_INT64);
-            if (strcmp(ident->name, "int") == 0) return type_checker_get_builtin(checker, TYPE_INT64);  // Default int (Go: int is 64-bit here)
-            if (strcmp(ident->name, "uint8") == 0) return type_checker_get_builtin(checker, TYPE_UINT8);
-            if (strcmp(ident->name, "uint16") == 0) return type_checker_get_builtin(checker, TYPE_UINT16);
-            if (strcmp(ident->name, "uint32") == 0) return type_checker_get_builtin(checker, TYPE_UINT32);
-            if (strcmp(ident->name, "uint64") == 0) return type_checker_get_builtin(checker, TYPE_UINT64);
-            if (strcmp(ident->name, "uint") == 0) return type_checker_get_builtin(checker, TYPE_UINT64);  // Default uint (Go: uint is 64-bit here)
-            if (strcmp(ident->name, "float32") == 0) return type_checker_get_builtin(checker, TYPE_FLOAT32);
-            if (strcmp(ident->name, "float64") == 0) return type_checker_get_builtin(checker, TYPE_FLOAT64);
-            if (strcmp(ident->name, "float") == 0) return type_checker_get_builtin(checker, TYPE_FLOAT64);  // Default float
-            if (strcmp(ident->name, "string") == 0) return type_checker_get_builtin(checker, TYPE_STRING);
-            if (strcmp(ident->name, "char") == 0) return type_checker_get_builtin(checker, TYPE_CHAR);
-            if (strcmp(ident->name, "byte") == 0) return type_checker_get_builtin(checker, TYPE_UINT8);
+            Type* predeclared = predeclared_type(checker, ident->name);
+            if (predeclared) return predeclared;
             // F8: Go's `error` interface. v1 represents it as a nullable
             // pointer — nameable in signatures, accepts nil, and `== nil`
             // works. Method dispatch (`.Error()`) is deferred to Phase 6.
@@ -6217,25 +6262,8 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             }
 
             // Map basic type names to TypeKind
-            if (strcmp(basic->name, "void") == 0) return type_checker_get_builtin(checker, TYPE_VOID);
-            if (strcmp(basic->name, "bool") == 0) return type_checker_get_builtin(checker, TYPE_BOOL);
-            if (strcmp(basic->name, "int8") == 0) return type_checker_get_builtin(checker, TYPE_INT8);
-            if (strcmp(basic->name, "int16") == 0) return type_checker_get_builtin(checker, TYPE_INT16);
-            if (strcmp(basic->name, "int32") == 0) return type_checker_get_builtin(checker, TYPE_INT32);
-            if (strcmp(basic->name, "rune") == 0) return type_checker_get_builtin(checker, TYPE_INT32); // Go: rune = int32
-            if (strcmp(basic->name, "int64") == 0) return type_checker_get_builtin(checker, TYPE_INT64);
-            if (strcmp(basic->name, "int") == 0) return type_checker_get_builtin(checker, TYPE_INT64);  // Default int (Go: int is 64-bit here)
-            if (strcmp(basic->name, "uint8") == 0) return type_checker_get_builtin(checker, TYPE_UINT8);
-            if (strcmp(basic->name, "uint16") == 0) return type_checker_get_builtin(checker, TYPE_UINT16);
-            if (strcmp(basic->name, "uint32") == 0) return type_checker_get_builtin(checker, TYPE_UINT32);
-            if (strcmp(basic->name, "uint64") == 0) return type_checker_get_builtin(checker, TYPE_UINT64);
-            if (strcmp(basic->name, "uint") == 0) return type_checker_get_builtin(checker, TYPE_UINT64);  // Default uint (Go: uint is 64-bit here)
-            if (strcmp(basic->name, "float32") == 0) return type_checker_get_builtin(checker, TYPE_FLOAT32);
-            if (strcmp(basic->name, "float64") == 0) return type_checker_get_builtin(checker, TYPE_FLOAT64);
-            if (strcmp(basic->name, "float") == 0) return type_checker_get_builtin(checker, TYPE_FLOAT64);  // Default float
-            if (strcmp(basic->name, "string") == 0) return type_checker_get_builtin(checker, TYPE_STRING);
-            if (strcmp(basic->name, "char") == 0) return type_checker_get_builtin(checker, TYPE_CHAR);
-            if (strcmp(basic->name, "byte") == 0) return type_checker_get_builtin(checker, TYPE_UINT8);
+            Type* predeclared = predeclared_type(checker, basic->name);
+            if (predeclared) return predeclared;
             // F8: Go's `error` interface — see the AST_IDENTIFIER branch above.
             if (strcmp(basic->name, "error") == 0)
                 return type_checker_error_type(checker);
@@ -6571,7 +6599,6 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                     }
                     for (InterfaceMethod* sm = et->data.interface.methods; sm; sm = sm->next) {
                         InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
-                        if (!im) return NULL;
                         im->name = xstrdup(sm->name);
                         im->type = sm->type;
                         im->next = NULL;
@@ -6702,7 +6729,6 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                 // cases building their types via type_new rather than pulling in
                 // the concept/protocol subsystem helpers).
                 InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
-                if (!im) return NULL;
                 im->name = xstrdup(fn->name);
                 im->type = method_fn;
                 im->next = NULL;

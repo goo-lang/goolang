@@ -1,0 +1,20 @@
+package main
+
+import (
+	"./comptimenames"
+	"fmt"
+)
+
+// Issue #561: the functions of a package belong to that package. Before the
+// repair the comptime engine kept one table for the whole program, and its first
+// entry won: HELPED was 111, the value of the private helper of the import. The
+// call of the builtin max did not compile, because the import has its own max.
+
+func helper() int { return 222 }
+
+comptime const HELPED int = helper()
+
+func main() {
+	fmt.Println(HELPED, helper(), comptimenames.Helped())
+	fmt.Println(max(1, 2), comptimenames.Max())
+}

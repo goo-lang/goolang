@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdarg.h>
+#include <errno.h>
 
 
 // Comptime value & context plumbing: ComptimeContext lifecycle and
@@ -47,10 +48,10 @@ ComptimeContext* comptime_context_new(ComptimeContext* parent) {
     ctx->var_capacity = 0;
     
     // Initialize function bindings
-    ctx->func_names = NULL;
-    ctx->func_nodes = NULL;
-    ctx->func_count = 0;
-    ctx->func_capacity = 0;
+    ctx->funcs = (ComptimeFuncTable){0};
+    ctx->func = parent ? parent->func : NULL;
+    ctx->resolve_type = NULL;
+    ctx->resolve_env = NULL;
     
     // Initialize type bindings
     ctx->type_names = NULL;
@@ -94,6 +95,17 @@ void comptime_context_reset_steps(ComptimeContext* ctx) {
     ctx->root->bytes = 0;
 }
 
+void comptime_context_clear_funcs(ComptimeContext* ctx) {
+    if (!ctx) { return; }
+    // The names only: the AST nodes are owned elsewhere.
+    for (size_t i = 0; i < ctx->funcs.count; i++) {
+        free(ctx->funcs.names[i]);
+    }
+    free(ctx->funcs.names);
+    free(ctx->funcs.nodes);
+    ctx->funcs = (ComptimeFuncTable){0};
+}
+
 // Free a compile-time context
 void comptime_context_free(ComptimeContext* ctx) {
     if (!ctx) { return; }
@@ -106,12 +118,7 @@ void comptime_context_free(ComptimeContext* ctx) {
     free(ctx->var_names);
     free(ctx->var_values);
     
-    // Free function bindings (names only, AST nodes are owned elsewhere)
-    for (size_t i = 0; i < ctx->func_count; i++) {
-        free(ctx->func_names[i]);
-    }
-    free(ctx->func_names);
-    free(ctx->func_nodes);
+    comptime_context_clear_funcs(ctx);
     
     // Free type bindings (names only, types are owned elsewhere)
     for (size_t i = 0; i < ctx->type_count; i++) {
@@ -140,6 +147,7 @@ ComptimeValue* comptime_value_new(ComptimeValueType type) {
     if (!value) return NULL;
     
     value->type = type;
+    value->num_kind = TYPE_UNKNOWN;
     
     // Initialize based on type
     switch (type) {
@@ -187,6 +195,7 @@ ComptimeValue* comptime_value_copy(const ComptimeValue* value) {
     
     ComptimeValue* copy = comptime_value_new(value->type);
     if (!copy) return NULL;
+    copy->num_kind = value->num_kind;
     
     switch (value->type) {
         case COMPTIME_VALUE_INT:
@@ -323,49 +332,49 @@ ComptimeValue* comptime_context_lookup_var(ComptimeContext* ctx, const char* nam
 bool comptime_context_bind_func(ComptimeContext* ctx, const char* name, ASTNode* func_node) {
     if (!ctx || !name || !func_node) return false;
     
-    // Check if we need to expand the arrays
-    if (ctx->func_count >= ctx->func_capacity) {
-        size_t new_capacity = ctx->func_capacity == 0 ? 8 : ctx->func_capacity * 2;
+    ComptimeFuncTable* t = &ctx->funcs;
+    if (t->count >= t->capacity) {
+        size_t new_capacity = t->capacity == 0 ? 8 : t->capacity * 2;
         
-        char** new_names = realloc(ctx->func_names, sizeof(char*) * new_capacity);
+        char** new_names = realloc(t->names, sizeof(char*) * new_capacity);
         if (!new_names) return false;
+        t->names = new_names;
         
-        ASTNode** new_nodes = realloc(ctx->func_nodes, sizeof(ASTNode*) * new_capacity);
-        if (!new_nodes) {
-            free(new_names);
-            return false;
-        }
-        
-        ctx->func_names = new_names;
-        ctx->func_nodes = new_nodes;
-        ctx->func_capacity = new_capacity;
+        ASTNode** new_nodes = realloc(t->nodes, sizeof(ASTNode*) * new_capacity);
+        if (!new_nodes) { return false; }
+        t->nodes = new_nodes;
+        t->capacity = new_capacity;
     }
     
     // Add the binding
-    ctx->func_names[ctx->func_count] = xstrdup(name);
-    ctx->func_nodes[ctx->func_count] = func_node;
-    ctx->func_count++;
+    t->names[t->count] = xstrdup(name);
+    t->nodes[t->count] = func_node;
+    t->count++;
     
     return true;
 }
 
-// Lookup a function in the context
-ASTNode* comptime_context_lookup_func(ComptimeContext* ctx, const char* name) {
-    if (!ctx || !name) return NULL;
-    
-    // Search in current context
-    for (size_t i = 0; i < ctx->func_count; i++) {
-        if (strcmp(ctx->func_names[i], name) == 0) {
-            return ctx->func_nodes[i];
+static ASTNode* func_table_find(const ComptimeFuncTable* t, const char* name) {
+    for (size_t i = 0; i < t->count; i++) {
+        if (strcmp(t->names[i], name) == 0) {
+            return t->nodes[i];
         }
     }
-    
-    // Search in parent context
-    if (ctx->parent) {
-        return comptime_context_lookup_func(ctx->parent, name);
-    }
-    
     return NULL;
+}
+
+ComptimeContext* comptime_context_func_scope(ComptimeContext* ctx, const char* name) {
+    if (!name) { return NULL; }
+    for (ComptimeContext* c = ctx; c; c = c->parent) {
+        if (func_table_find(&c->funcs, name)) { return c; }
+    }
+    return NULL;
+}
+
+// Lookup a function in the context
+ASTNode* comptime_context_lookup_func(ComptimeContext* ctx, const char* name) {
+    const ComptimeContext* scope = comptime_context_func_scope(ctx, name);
+    return scope ? func_table_find(&scope->funcs, name) : NULL;
 }
 
 // Create compile-time values from basic types
@@ -408,8 +417,15 @@ ComptimeValue* comptime_value_from_literal(ASTNode* literal) {
     LiteralNode* lit = (LiteralNode*)literal;
     
     switch (lit->literal_type) {
-        case TOKEN_INT:
-            return comptime_value_from_int(atoll(lit->value));
+        case TOKEN_INT: {
+            errno = 0;
+            const unsigned long long bits = strtoull(lit->value, NULL, 10);
+            if (errno != 0) { return NULL; }   // more than 64 bits
+            ComptimeValue* v = comptime_value_from_int((int64_t)bits);
+            // Only a uint64 can hold it, so it starts as one.
+            if (v && (bits > (unsigned long long)INT64_MAX)) { v->num_kind = TYPE_UINT64; }
+            return v;
+        }
         case TOKEN_FLOAT:
             return comptime_value_from_float(atof(lit->value));
         case TOKEN_TRUE:
@@ -456,7 +472,11 @@ char* comptime_value_to_string(const ComptimeValue* value) {
     
     switch (value->type) {
         case COMPTIME_VALUE_INT:
-            asprintf(&result, "%lld", (long long)value->int_value);
+            if (value->num_kind == TYPE_UINT64) {
+                asprintf(&result, "%llu", (unsigned long long)value->int_value);
+            } else {
+                asprintf(&result, "%lld", (long long)value->int_value);
+            }
             break;
         case COMPTIME_VALUE_FLOAT:
             asprintf(&result, "%g", value->float_value);
