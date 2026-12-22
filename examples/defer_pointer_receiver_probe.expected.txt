@@ -1,0 +1,7 @@
+14
+value receiver 1
+named 1
+through a pointer 1
+3
+12 20 35 47 58 0 60
+4

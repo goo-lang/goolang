@@ -5722,17 +5722,19 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
     // P3.6: same call-vs-value fork as that path too — a named-int method in
     // value position (`f := n.double`) yields the receiver-stripped
     // signature, while a call callee keeps the spliced receiver for
-    // type_check_call_expr's recv_offset logic. Only a BARE named type
-    // reaches this arm: a pointer-to-named base (`p.double`, p *MyInt)
-    // carries name "*MyInt" (type_pointer), mangles to a symbol that never
-    // exists, and falls through to the rejection below — a pre-existing
-    // limitation of the method-CALL path (verified 2026-07-10), unchanged
-    // here, so the method-VALUE surface exactly tracks the callable surface.
-    if (expr_type->name) {
-        char* mangled = type_method_mangled_name(expr_type->name, selector->selector);
+    // type_check_call_expr's recv_offset logic. A call can also go through a
+    // pointer to the named type (`p.double()`, p *MyInt), which `defer` needs
+    // (see defer_bind_receiver). A method VALUE through a pointer
+    // falls through to the rejection below.
+    const Type* named = expr_type;
+    if (is_call_callee && expr_type->kind == TYPE_POINTER && expr_type->data.pointer.pointee_type) {
+        named = expr_type->data.pointer.pointee_type;
+    }
+    if (named->name) {
+        char* mangled = type_method_mangled_name(named->name, selector->selector);
         // P4.3: same package-owned-receiver fallback as the struct arm above.
         Variable* m = mangled
-            ? type_checker_lookup_method(checker, expr_type, selector->selector, mangled)
+            ? type_checker_lookup_method(checker, named, selector->selector, mangled)
             : NULL;
         free(mangled);
         if (m && m->type && m->type->kind == TYPE_FUNCTION) {

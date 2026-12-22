@@ -5747,6 +5747,30 @@ int type_check_go_stmt(TypeChecker* checker, ASTNode* stmt) {
     return 1;
 }
 
+// Codegen evaluates the operand x of `defer x.m()` when the statement runs. Go
+// evaluates the RECEIVER then, which is `&x` for a value x and a pointer receiver,
+// and `*x` for a pointer x and a value receiver. Write that operator into the
+// tree: without it, m changes a copy of x, or reads x too late (issue #581). The
+// escape passes read an explicit `&` already.
+static bool defer_bind_receiver(TypeChecker* checker, const CallExprNode* call) {
+    if (!call->function || call->function->type != AST_SELECTOR_EXPR) { return true; }
+    SelectorExprNode* sel = (SelectorExprNode*)call->function;
+    const Type* recv = sel->expr->node_type;
+    if (!recv || recv->kind == TYPE_INTERFACE || recv->kind == TYPE_PACKAGE) { return true; }
+    const char* type_name = type_receiver_name(recv);
+    char* mangled = type_name ? type_method_mangled_name(type_name, sel->selector) : NULL;
+    if (!mangled) { return true; }   // no method set
+    const Variable* method = type_checker_lookup_method(checker, recv, sel->selector, mangled);
+    free(mangled);
+    if (!method || !method->type || method->type->kind != TYPE_FUNCTION) { return true; }   // a field of a function type
+    GOO_ASSERT(method->type->data.function.param_count > 0U);
+    const bool takes_pointer = method->type->data.function.param_types[0]->kind == TYPE_POINTER;
+    const bool has_pointer = recv->kind == TYPE_POINTER;
+    if (takes_pointer == has_pointer) { return true; }
+    sel->expr = (ASTNode*)ast_unary_expr_new(takes_pointer ? TOKEN_BIT_AND : TOKEN_MULTIPLY, sel->expr, sel->expr->pos);
+    return type_check_expression(checker, sel->expr) != NULL;
+}
+
 int type_check_defer_stmt(TypeChecker* checker, ASTNode* stmt) {
     if (!checker || !stmt || stmt->type != AST_DEFER_STMT) return 0;
 
@@ -5764,6 +5788,7 @@ int type_check_defer_stmt(TypeChecker* checker, ASTNode* stmt) {
         }
         Type* call_type = type_check_expression(checker, defer_stmt->call);
         if (!call_type) return 0;
+        if (!defer_bind_receiver(checker, (const CallExprNode*)defer_stmt->call)) { return 0; }
     }
 
     return 1;

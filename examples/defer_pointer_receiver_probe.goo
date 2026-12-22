@@ -1,0 +1,123 @@
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+// Issue #581: `defer x.m()` with a pointer receiver is `defer (&x).m()`. The
+// method must change x, and must see what the function wrote to x after the
+// defer statement. The old code called the method on a copy of x.
+
+type C struct{ n int }
+
+func (c *C) add(k int)      { c.n = c.n + k }
+func (c C) show(tag string) { fmt.Println(tag, c.n) }
+
+type Outer struct {
+	C
+	name string
+}
+
+type Ptr struct {
+	*C
+}
+
+type N int
+
+func (n *N) up(k int) { *n = *n + N(k) }
+func (n N) print()    { fmt.Println("named", n) }
+
+func local() (r int) {
+	c := C{1}
+	defer func() { r = c.n }()
+	defer c.add(4)
+	c = C{10}
+	return 0
+}
+
+func valueReceiver() {
+	c := C{1}
+	defer c.show("value receiver")
+	c.n = 9
+}
+
+// The deferred call has the value that the pointer had at the defer statement.
+func valueThroughPointer() {
+	c := C{1}
+	p := &c
+	n := N(1)
+	q := &n
+	defer p.show("through a pointer")
+	defer q.print()
+	c.n = 9
+	n = 9
+	p = nil
+	q = nil
+}
+
+func loop() int {
+	c := C{}
+	func() {
+		for i := 0; i < 3; i++ {
+			defer c.add(i)
+		}
+	}()
+	return c.n
+}
+
+func places() {
+	xs := []C{{1}, {2}}
+	var arr [2]C
+	o := Outer{C{5}, "o"}
+	p := Ptr{&C{7}}
+	q := &C{8}
+	old := q
+	var n N
+	func() {
+		defer xs[1].add(10)
+		defer arr[0].add(20)
+		defer o.add(30)
+		defer p.add(40)
+		defer q.add(50)
+		defer n.up(60)
+		q = &C{0}
+	}()
+	fmt.Println(xs[1].n, arr[0].n, o.n, p.n, old.n, q.n, n)
+}
+
+type Counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *Counter) inc() {
+	defer c.mu.Unlock()
+	c.mu.Lock()
+	c.n++
+}
+
+func mutex() int {
+	var mu sync.Mutex
+	n := 0
+	for i := 0; i < 2; i++ {
+		func() {
+			defer mu.Unlock()
+			mu.Lock()
+			n++
+		}()
+	}
+	c := Counter{}
+	c.inc()
+	c.inc()
+	return n + c.n
+}
+
+func main() {
+	fmt.Println(local())
+	valueReceiver()
+	valueThroughPointer()
+	fmt.Println(loop())
+	places()
+	fmt.Println(mutex())
+}
