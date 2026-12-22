@@ -163,16 +163,16 @@ static ComptimeValue* float_arithmetic(TokenType op, TypeKind kind, double a, do
     }
 }
 
-// The result of a comparison, from "a < b" and "a == b". A NaN is neither, and
-// no comptime operation makes one: a division by zero is an error.
-static ComptimeValue* ordered(TokenType op, bool less, bool equal) {
+// The result of a comparison, from "a < b", "a == b" and "a > b". All three are
+// false for a NaN, which Inf - Inf makes, so none follows from the other two.
+static ComptimeValue* ordered(TokenType op, bool less, bool equal, bool greater) {
     switch (op) {
         case TOKEN_EQ: return comptime_value_from_bool(equal);
         case TOKEN_NE: return comptime_value_from_bool(!equal);
         case TOKEN_LT: return comptime_value_from_bool(less);
         case TOKEN_LE: return comptime_value_from_bool(less || equal);
-        case TOKEN_GT: return comptime_value_from_bool(!less && !equal);
-        case TOKEN_GE: return comptime_value_from_bool(!less);
+        case TOKEN_GT: return comptime_value_from_bool(greater);
+        case TOKEN_GE: return comptime_value_from_bool(greater || equal);
         default:       return NULL;
     }
 }
@@ -191,12 +191,14 @@ ComptimeValue* comptime_numeric_binary(TokenType op, const ComptimeValue* left, 
     const bool arithmetic = (op == TOKEN_PLUS) || (op == TOKEN_MINUS) || (op == TOKEN_MULTIPLY) || (op == TOKEN_DIVIDE);
     if (a.type == COMPTIME_VALUE_FLOAT) {
         return arithmetic ? float_arithmetic(op, a.num_kind, a.float_value, b.float_value, error)
-                          : ordered(op, a.float_value < b.float_value, a.float_value == b.float_value);
+                          : ordered(op, a.float_value < b.float_value, a.float_value == b.float_value,
+                                    a.float_value > b.float_value);
     }
     if (arithmetic) { return int_arithmetic(op, a.num_kind, a.int_value, b.int_value, error); }
     bool less = a.int_value < b.int_value;
     if (a.num_kind == TYPE_UINT64) { less = (uint64_t)a.int_value < (uint64_t)b.int_value; }
-    return ordered(op, less, a.int_value == b.int_value);
+    const bool equal = (a.int_value == b.int_value);
+    return ordered(op, less, equal, !less && !equal);
 }
 
 ComptimeValue* comptime_numeric_negate(const ComptimeValue* v, const char** error) {

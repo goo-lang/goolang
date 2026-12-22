@@ -195,6 +195,21 @@ func count() int { return 9 }
 
 comptime const COUNT int = count()
 
+// a*a is +Inf, and Inf - Inf is a NaN: each comparison with it is false, but
+// for !=.
+func notANumber(a float64) int {
+	x := a*a - a*a
+	if x > 1 || x >= 1 || x < 1 || x <= 1 || x == x {
+		return 1
+	}
+	if x != x && a*a > 1 {
+		return 2
+	}
+	return 3
+}
+
+comptime const NOT_A_NUMBER int = notANumber(1e200)
+
 func main() {
 	fmt.Println("late", LATE, useLate())
 	fmt.Println("add u8", ADD_U8, addU8(250, 10))
@@ -223,6 +238,7 @@ func main() {
 	fmt.Println("named type", UP, up(250))
 	fmt.Println("generic", GENERIC, throughGeneric(255))
 	fmt.Println("mixed", MIXED, mixedArguments(5))
+	fmt.Println("not a number", NOT_A_NUMBER, notANumber(1e200))
 	fmt.Println("results", RESULTS, results())
 	fmt.Println("count", COUNT, count(), Bag{1}.count())
 }

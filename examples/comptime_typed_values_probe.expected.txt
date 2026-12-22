@@ -25,5 +25,6 @@ rounds 1 1
 named type 4 4
 generic 1 1
 mixed 700 700
+not a number 2 2
 results 1 1
 count 9 9 5
