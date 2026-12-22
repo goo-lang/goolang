@@ -33,7 +33,8 @@ load("//tools:defs.bzl", "goo_cc_library")
 # Until then //tests/unit/types:shim_signatures_test needs linkstatic, and its
 # BUILD comment says why.
 
-# Measured with nm on the built objects, 2026-08-30: this package is four files
+# Measured with nm on the built objects, 2026-08-30, before comptime_numeric.c
+# (a leaf beside comptime_value.c, which holds the arithmetic): four files
 # and six internal edges, and only TWO of them are in a cycle. comptime.c and
 # comptime_intrinsics.c call each other. The other two never did.
 #
@@ -48,7 +49,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 
 goo_cc_library(
     name = "comptime_value",
-    srcs = ["comptime_value.c"],
+    srcs = [
+        "comptime_numeric.c",
+        "comptime_value.c",
+    ],
     deps = [
         "//include:ast_h",
         "//include:comptime_h",

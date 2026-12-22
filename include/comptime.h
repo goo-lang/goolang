@@ -28,6 +28,10 @@ typedef enum {
 // Compile-time value representation
 typedef struct ComptimeValue {
     ComptimeValueType type;
+    // The type of an INT or a FLOAT, TYPE_INT8..TYPE_FLOAT64, or TYPE_UNKNOWN
+    // for an untyped constant. TYPE_UNKNOWN for every other value. The rules are
+    // in src/comptime/comptime_numeric.c.
+    TypeKind num_kind;
     union {
         int64_t int_value;
         double float_value;
@@ -58,6 +62,18 @@ typedef struct ComptimeError {
     struct ComptimeError* next;
 } ComptimeError;
 
+// Resolves a declared type (`uint8`, `T`, `pkg.T`) to its kind. The type checker
+// supplies it, because this engine knows no user-defined types.
+typedef TypeKind (*ComptimeTypeResolver)(void* env, ASTNode* type_node);
+
+// The functions that one context binds, by name.
+typedef struct ComptimeFuncTable {
+    char** names;
+    ASTNode** nodes;
+    size_t count;
+    size_t capacity;
+} ComptimeFuncTable;
+
 // Compile-time execution context
 typedef struct ComptimeContext {
     // Variable bindings
@@ -67,10 +83,7 @@ typedef struct ComptimeContext {
     size_t var_capacity;
     
     // Function bindings
-    char** func_names;
-    ASTNode** func_nodes;
-    size_t func_count;
-    size_t func_capacity;
+    ComptimeFuncTable funcs;
     
     // Type bindings
     char** type_names;
@@ -97,6 +110,15 @@ typedef struct ComptimeContext {
     size_t steps;
     size_t bytes;
     struct ComptimeContext* root;
+
+    // On the root context only. With no resolver, a typed declaration of a
+    // number is refused, because its arithmetic is not known.
+    ComptimeTypeResolver resolve_type;
+    void* resolve_env;
+
+    // The function whose body this context runs. A block or a loop has the
+    // function of its parent. NULL outside a function.
+    ASTNode* func;
     
     // Generated code buffer
     char* generated_code;
@@ -152,6 +174,24 @@ bool comptime_context_bind_type(ComptimeContext* ctx, const char* name, Type* ty
 ComptimeValue* comptime_context_lookup_var(ComptimeContext* ctx, const char* name);
 ASTNode* comptime_context_lookup_func(ComptimeContext* ctx, const char* name);
 Type* comptime_context_lookup_type(ComptimeContext* ctx, const char* name);
+// The context that binds function `name`, or NULL. A call runs the body in a
+// child of this context, not of its caller: a function sees the names of the
+// place that declares it, never the locals of the place that calls it.
+ComptimeContext* comptime_context_func_scope(ComptimeContext* ctx, const char* name);
+// Drops every function that `ctx` itself binds.
+void comptime_context_clear_funcs(ComptimeContext* ctx);
+
+// Numbers (src/comptime/comptime_numeric.c). `error` receives a message when the
+// result is NULL and there is more to say than "type error".
+bool comptime_value_is_numeric(const ComptimeValue* v);
+// Gives `v` the type `to`, as an assignment does. False when `v` is not a number,
+// has another type, or is an untyped constant that `to` cannot hold.
+bool comptime_numeric_assign(ComptimeValue* v, TypeKind to);
+// `x := v`: an untyped integer becomes an int, an untyped float a float64.
+void comptime_numeric_default(ComptimeValue* v);
+ComptimeValue* comptime_numeric_binary(TokenType op, const ComptimeValue* left, const ComptimeValue* right,
+                                       const char** error);
+ComptimeValue* comptime_numeric_negate(const ComptimeValue* v, const char** error);
 
 // Compile-time evaluation
 ComptimeResult* comptime_eval_block(ComptimeContext* ctx, ASTNode* block);
