@@ -301,6 +301,7 @@ goo_cc_library(
         "//include:lane_ownership_h",
         "//include:ownership_checker_h",
         "//include:qir_ownership_h",
+        "//include:returns_fresh_h",
         "//include:shim_signatures_h",
         "//include:types_h",
         "//src/ast",

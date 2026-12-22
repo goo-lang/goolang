@@ -622,6 +622,10 @@ typedef struct {
     // in ast_node_free's AST_CALL_EXPR case.
     int64_t* comptime_value_args;
     size_t   comptime_value_arg_count;
+    // `make([]T, n)` with a constant n: its value, set by the type checker while
+    // the scopes of n are live.
+    bool     make_len_known;
+    uint64_t make_len;
 } CallExprNode;
 
 // Index expression

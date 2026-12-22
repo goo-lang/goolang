@@ -1,0 +1,1 @@
+partition_tail_literal_reject.goo:9:61: error: lanes.Partition: count 2 must divide the length 5

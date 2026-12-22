@@ -3949,6 +3949,17 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                                type_to_string(len_t));
                     return NULL;
                 }
+                // A comptime parameter has only a placeholder value here, and a
+                // negative length panics at run time. The fold does not wrap at
+                // the width of a narrow type, so it can be wrong for one.
+                uint64_t len = 0;
+                if (len_t->kind == TYPE_INT64
+                    && !goo_expr_references_comptime_param(checker, len_arg)
+                    && goo_fold_const_int_ctx(checker, len_arg, &len)
+                    && len <= (uint64_t)INT64_MAX) {
+                    call->make_len_known = true;
+                    call->make_len = len;
+                }
                 if (cap_arg) {
                     Type* cap_t = type_check_expression(checker, cap_arg);
                     if (!cap_t) return NULL;
