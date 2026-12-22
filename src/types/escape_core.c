@@ -1193,20 +1193,16 @@ void escape_walk_stmt(EscapeCtx* ctx, ASTNode* stmt, bool* env_changed) {
                     escape_taint_union_into(&combined, &t);
                     escape_taint_free(&t);
                 }
-                if (n->is_short_decl) {
-                    for (ASTNode* tgt = n->targets; tgt; tgt = tgt->next) {
-                        if (tgt->type == AST_IDENTIFIER) {
-                            const char* nm = ((IdentifierNode*)tgt)->name;
-                            if (strcmp(nm, "_") != 0) {
-                                if (ctx->hooks->bind(ctx, nm, &combined)) *env_changed = true;
-                            }
-                        } else {
-                            escape_mark(ctx, &combined, ESCAPE_REASON_UNCLASSIFIED);
-                        }
-                    }
-                } else {
-                    for (ASTNode* tgt = n->targets; tgt; tgt = tgt->next) {
+                for (ASTNode* tgt = n->targets; tgt; tgt = tgt->next) {
+                    if (!multi_assign_declares(n, tgt)) {
                         assign_to_lvalue(ctx, tgt, &combined, env_changed);
+                    } else if (tgt->type == AST_IDENTIFIER) {
+                        const char* nm = ((IdentifierNode*)tgt)->name;
+                        if (strcmp(nm, "_") != 0) {
+                            if (ctx->hooks->bind(ctx, nm, &combined)) *env_changed = true;
+                        }
+                    } else {
+                        escape_mark(ctx, &combined, ESCAPE_REASON_UNCLASSIFIED);
                     }
                 }
                 escape_taint_free(&combined);

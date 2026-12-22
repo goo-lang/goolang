@@ -2983,10 +2983,67 @@ static bool decl_is_in_function(const TypeChecker* checker) {
     return false;
 }
 
+static const Variable* scope_own_variable(const Scope* scope, const char* name) {
+    for (const Variable* v = scope ? scope->variables : NULL; v; v = v->next) {
+        if (strcmp(v->name, name) == 0) { return v; }
+    }
+    return NULL;
+}
+
+// Whether `:=` finds `name` in the scope it declares into. In Go, the parameters
+// and the named results are in the scope of the function body. Here they are in
+// the scope around the body block.
+static bool short_decl_reuses(const TypeChecker* checker, const char* name) {
+    const Scope* scope = checker->current_scope;
+    GOO_ASSERT(scope != NULL);
+    const Scope* outer = scope->parent;
+    return scope_own_variable(scope, name) != NULL
+           || (outer && outer->is_function_boundary && scope_own_variable(outer, name) != NULL);
+}
+
+// A name that no source can spell and that the current scope does not have. The
+// number makes it unique, so a long name can lose its end.
+static char* short_decl_hidden_name(const TypeChecker* checker, const char* name) {
+    char hidden[256];
+    unsigned n = 0;
+    do {
+        n++;
+        snprintf(hidden, sizeof hidden, "%.200s.%u", name, n);
+    } while (type_name_in_current_scope(checker, hidden));
+    return xstrdup(hidden);
+}
+
+// `a, k := f()` where the scope already has `k` declares `a` and assigns `k`.
+// Write it as `a, k.1 := f()` and `k = k.1`, so that the value passes through
+// the checks, the conversions and the releases of an assignment. With no new
+// name the statement stays as it is, and the binding below refuses it.
+static void short_decl_split_reuse(const TypeChecker* checker, VarDeclNode* decl) {
+    bool has_new = false;
+    for (size_t i = 0; i < decl->name_count; i++) {
+        has_new = has_new || (strcmp(decl->names[i], "_") != 0 && !short_decl_reuses(checker, decl->names[i]));
+    }
+    if (!has_new) { return; }
+    ASTNode* last = &decl->base;
+    for (size_t i = 0; i < decl->name_count; i++) {
+        if (strcmp(decl->names[i], "_") == 0 || !short_decl_reuses(checker, decl->names[i])) { continue; }
+        const Position pos = decl->base.pos;
+        char* hidden = short_decl_hidden_name(checker, decl->names[i]);
+        BinaryExprNode* assign = ast_binary_expr_new((ASTNode*)ast_identifier_new(decl->names[i], pos), TOKEN_ASSIGN,
+                                                     (ASTNode*)ast_identifier_new(hidden, pos), pos);
+        ExprStmtNode* stmt = xmalloc(sizeof(ExprStmtNode));
+        *stmt = (ExprStmtNode){ .base = { .type = AST_EXPR_STMT, .pos = pos, .next = last->next }, .expr = (ASTNode*)assign };
+        free(decl->names[i]);
+        decl->names[i] = hidden;
+        last->next = &stmt->base;
+        last = &stmt->base;
+    }
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
     VarDeclNode* var_decl = (VarDeclNode*)decl;
+    if (var_decl->is_short_decl && var_decl->name_count > 1U) { short_decl_split_reuse(checker, var_decl); }
 
     // Get declared type
     Type* declared_type = NULL;
@@ -3172,7 +3229,7 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         char call_text[160];
         char help[256];
         // `err` as the user's name gives `err, err := ...`, and an `err`
-        // already in this scope fails with "already declared": no help.
+        // already in this scope can have another type: no help.
         if (decl_is_in_function(checker) &&
             strcmp(var_decl->names[0], "err") != 0 &&
             !type_name_in_current_scope(checker, "err") &&
@@ -3966,6 +4023,9 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
                 type_error(checker, t->pos, "Left side of := must be an identifier");
                 return 0;
             }
+            ((IdentifierNode*)t)->reuses_variable = short_decl_reuses(checker, ((IdentifierNode*)t)->name);
+        }
+        if (multi_assign_declares(ma, t)) {
             t->node_type = vt;
             // `_` is a discard, never bound (mirrors bind_var_decl_name), so it
             // can repeat and can never be read back as a value.
@@ -3975,8 +4035,7 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
             Variable* var = variable_new(((IdentifierNode*)t)->name, vt, t->pos);
             if (var) {
                 var->is_initialized = 1;
-                // Tolerate redeclaration in the same scope (Go permits := when
-                // at least one name is new); an existing binding keeps its slot.
+                // Go refuses `a, a := 1, 2`; here the first binding stays.
                 if (!scope_add_variable(checker->current_scope, var)) {
                     variable_free(var);
                 }
@@ -4288,7 +4347,18 @@ int type_check_statement(TypeChecker* checker, ASTNode* stmt) {
             // unwrap (Fix 5b).
             LabelStmtNode* label = (LabelStmtNode*)stmt;
             if (!type_check_register_label(checker, label->name, stmt->pos)) return 0;
-            return label->stmt ? type_check_statement(checker, label->stmt) : 1;
+            if (!label->stmt) { return 1; }
+            const int ok = type_check_statement(checker, label->stmt);
+            // The label owns one statement. Give the block what the check
+            // added after it (see short_decl_split_reuse).
+            ASTNode* last = label->stmt;
+            while (last->next) { last = last->next; }
+            if (last != label->stmt) {
+                last->next = stmt->next;
+                stmt->next = label->stmt->next;
+                label->stmt->next = NULL;
+            }
+            return ok;
         }
         case AST_GOTO_STMT: {
             // gofmt-syntax-b Task 2: `goto L` — L must be one of this

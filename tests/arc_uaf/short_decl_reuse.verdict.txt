@@ -1,0 +1,41 @@
+[arc?] texts: n -> RELEASE_NO_NO_BINDING
+[arc?] pairs: n -> RELEASE_NO_NO_BINDING
+[arc?] pairs: s -> RELEASE_NO_NOT_OWNED
+[arc?] pairs: keep -> RELEASE_NO_NOT_OWNED
+[arc?] pairs: p -> RELEASE_NO_NOT_OWNED
+[arc?] pairs: k -> RELEASE_NO_NOT_OWNED
+[arc?] pairs: t -> RELEASE_NO_NOT_OWNED
+[arc?] pairs: s.1 -> RELEASE_NO_NOT_OWNED
+[arc?] slices: n -> RELEASE_NO_NO_BINDING
+[arc?] slices: xs -> RELEASE_NO_ESCAPES
+[arc?] slices: old -> RELEASE_NO_NOT_OWNED
+[arc?] __goo_lit_0: xs -> RELEASE_NO_NO_BINDING
+[arc?] slices: read -> RELEASE_NO_NOT_OWNED
+[arc?] slices: k -> RELEASE_NO_NOT_OWNED
+[arc?] slices: j -> RELEASE_NO_NOT_OWNED
+[arc?] released: n -> RELEASE_NO_NO_BINDING
+[arc?] released: xs -> RELEASE_OK
+[arc] released: will release xs at function exit (field=0, dtor=none)
+[arc?] released: k -> RELEASE_NO_NOT_OWNED
+[arc?] grown: n -> RELEASE_NO_NO_BINDING
+[arc?] grown: xs -> RELEASE_OK
+[arc] grown: will release xs at function exit (field=0, dtor=none)
+[arc] grown: releases the array a self-append of xs replaced
+[arc?] grown: k -> RELEASE_NO_NOT_OWNED
+[arc?] param: s -> RELEASE_NO_NO_BINDING
+[arc?] param: t -> RELEASE_NO_ESCAPES
+[arc?] param: s.1 -> RELEASE_NO_ESCAPES
+[arc?] Log__add: l -> RELEASE_NO_NO_BINDING
+[arc?] Log__add: s -> RELEASE_NO_NO_BINDING
+[arc?] deferred: n -> RELEASE_NO_NO_BINDING
+[arc?] deferred: r -> RELEASE_NO_NO_BINDING
+[arc?] deferred: l -> RELEASE_NO_ESCAPES
+[arc?] __goo_lit_1: r -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_1: l -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_1: n -> RELEASE_NO_NO_BINDING
+[arc?] deferred.defer0_thunk: __goo_defer0_fn -> RELEASE_NO_NO_BINDING
+[arc?] deferred: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] deferred.defer1_thunk: __goo_defer1_recv -> RELEASE_NO_NO_BINDING
+[arc?] deferred.defer1_thunk: __goo_defer1_arg0 -> RELEASE_NO_NO_BINDING
+[arc?] main: t -> RELEASE_OK
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

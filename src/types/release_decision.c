@@ -1012,7 +1012,7 @@ static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
 
                 ASTNode* v = n->values;
                 for (ASTNode* t = n->targets; t; t = t->next) {
-                    if (n->is_short_decl) {
+                    if (multi_assign_declares(n, t)) {
                         if (t->type == AST_IDENTIFIER) {
                             note_declaration(ctx, ((IdentifierNode*)t)->name,
                                              (tcount == vcount) ? v
@@ -1023,8 +1023,7 @@ static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
                         // Hand the rhs over only when the pairing is real.
                         // Everything else note_assignment does -- the binding
                         // count, the key sites -- still runs.
-                        note_assignment(ctx, t, (tcount == vcount) ? v : NULL,
-                                        !n->is_short_decl);
+                        note_assignment(ctx, t, (tcount == vcount) ? v : NULL, true);
                     }
                     if (v) v = v->next;
                 }

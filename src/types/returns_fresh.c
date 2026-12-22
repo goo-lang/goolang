@@ -495,7 +495,7 @@ static void scan_stmts(FreshScan* s, ASTNode* stmt, bool has_results) {
                 for (ASTNode* t = n->targets; t; t = t->next) {
                     if (t->type == AST_IDENTIFIER) {
                         const char* name = ((IdentifierNode*)t)->name;
-                        if (n->is_short_decl) { scan_declare(s, name); }
+                        if (multi_assign_declares(n, t)) { scan_declare(s, name); }
                         // A mismatch is a multi-result call: see scan_bind_names.
                         scan_bind(s, name, (tcount == vcount) ? v
                                            : multi_result_binding(n->values, vcount));

@@ -1,0 +1,46 @@
+package main
+
+import "fmt"
+
+// Issues #561 and #583: `a, b := 200, 1` assigns a variable a that the scope
+// already has, and a keeps its type. The value of a constant must equal the
+// value of the same call at run time. A parameter belongs to the scope of the
+// function body, and an inner block declares a new variable.
+
+func reuse() int {
+	var a uint8 = 1
+	a, b := 200, 1
+	a += 100
+	if a > 250 {
+		return b
+	}
+	return 2
+}
+
+func param(k uint8) uint8 {
+	b, k := 1, 250
+	k = k + 10
+	if b > 0 {
+		return k / 2
+	}
+	return 0
+}
+
+func inner(k uint8) int {
+	if k > 0 {
+		b, k := 1, 250
+		k = k + 10
+		return k + b
+	}
+	return 0
+}
+
+comptime const REUSED int = reuse()
+comptime const PARAM uint8 = param(3)
+comptime const INNER int = inner(3)
+
+func main() {
+	fmt.Println(REUSED, reuse())
+	fmt.Println(PARAM, param(3))
+	fmt.Println(INNER, inner(3))
+}

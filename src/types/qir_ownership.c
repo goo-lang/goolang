@@ -931,7 +931,7 @@ static void qir_walk_stmt(QirWalkContext* ctx, ASTNode* stmt) {
                         if (strcmp(tname, "_") == 0) {
                             type_error(ctx->checker, stmt->pos,
                                 "linear 'qir.Qubit' cannot be discarded via blank identifier '_'");
-                        } else if (ma->is_short_decl) {
+                        } else if (multi_assign_declares(ma, t)) {
                             qir_add_binding(ctx, tname, stmt->pos, 0, has_static, static_id);
                         } else {
                             QirBinding* tb = qir_find_binding(&ctx->table, tname);
