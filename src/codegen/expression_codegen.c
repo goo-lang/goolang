@@ -31,14 +31,15 @@ static const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_
     bool owned = kind == GOO_MAPKEY_STRUCT
         || (kind == GOO_MAPKEY_STRING
             && release_plan_key_is_owned(codegen->release_plan, fi->name, key_expr));
-    if (!owned) return "goo_map_set_sv";
+    if (!owned) {
+        return "goo_map_set_sv";
+    }
     if (getenv("GOO_ARC_DEBUG")) {
         fprintf(stderr, "[arc] %s: map takes ownership of a key (kind=%d)\n",
                 fi->name, kind);
     }
     return "goo_map_set_sv_owning";
 }
-
 // Release a concat operand that is ITSELF a string `+`.
 //
 // `goo_string_concat` (src/runtime/runtime.c) ALWAYS returns fresh goo_alloc
