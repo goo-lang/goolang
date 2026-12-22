@@ -1,0 +1,43 @@
+[arc?] own: n -> RELEASE_NO_NO_BINDING
+[arc?] fresh: m -> RELEASE_NO_NO_BINDING
+[arc?] fresh: n -> RELEASE_NO_NO_BINDING
+[arc] fresh: map takes ownership of a key (kind=0)
+[arc] fresh: map takes ownership of a key (kind=0)
+[arc?] named: n -> RELEASE_NO_NO_BINDING
+[arc?] named: k -> RELEASE_OK
+[arc] named: will release k at function exit (field=0, dtor=none)
+[arc?] named: j -> RELEASE_OK
+[arc] named: will release j at function exit (field=0, dtor=none)
+[arc?] named: m -> RELEASE_OK
+[arc] named: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] shared: n -> RELEASE_NO_NO_BINDING
+[arc?] shared: k -> RELEASE_OK
+[arc] shared: will release k at function exit (field=0, dtor=none)
+[arc?] shared: a -> RELEASE_OK
+[arc] shared: will release a at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] shared: b -> RELEASE_OK
+[arc] shared: will release b at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] shared: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] values: m -> RELEASE_NO_NO_BINDING
+[arc?] values: n -> RELEASE_NO_NO_BINDING
+[arc?] values: v -> RELEASE_NO_ESCAPES
+[arc?] values: w -> RELEASE_NO_ESCAPES
+[arc?] pair: n -> RELEASE_NO_NO_BINDING
+[arc?] spread: m -> RELEASE_NO_NO_BINDING
+[arc?] spread: n -> RELEASE_NO_NO_BINDING
+[arc?] spread: x -> RELEASE_NO_NOT_OWNED
+[arc] spread: map takes ownership of a key (kind=0)
+[arc?] boxed: n -> RELEASE_NO_NO_BINDING
+[arc?] boxed: k -> RELEASE_NO_ESCAPES
+[arc?] boxed: m -> RELEASE_OK
+[arc] boxed: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc] boxed: map takes ownership of a key (kind=2)
+[arc] boxed: map takes ownership of a key (kind=2)
+[arc?] boxed: a -> RELEASE_OK
+[arc] boxed: will release a at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] main: m -> RELEASE_OK
+[arc] main: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc] main: released a nested concat operand
+[arc?] main: s -> RELEASE_OK
+[arc] main: will release s at function exit (field=-1, dtor=goo_map_dtor)

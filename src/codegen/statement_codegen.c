@@ -51,30 +51,64 @@ static int is_blank_target(const ASTNode* t) {
     return t->type == AST_IDENTIFIER && strcmp(((const IdentifierNode*)t)->name, "_") == 0;
 }
 
+// The type of `m` when `t` is `m[k]` and `m` is a map, or NULL.
+static const Type* map_type_of_target(const ASTNode* t) {
+    if (t->type != AST_INDEX_EXPR) {
+        return NULL;
+    }
+    const ASTNode* base = ((const IndexExprNode*)t)->expr;
+    const Type* type = base ? base->node_type : NULL;
+    return (type && (type->kind == TYPE_MAP)) ? type : NULL;
+}
+
+// A target of a tuple assignment that is not a name: an address, or an element
+// of a map, which has no address. Both fields are empty for a name and for `_`.
+typedef struct {
+    ValueInfo* address;
+    MapElement element;  // in use when element.map is not NULL
+} AssignTarget;
+
 // Phase 1 of Go's assignment for the targets: "the operands of index
 // expressions and pointer indirections on the left ... are evaluated" before
 // any store. `i, x[i] = 1, 100` must store into x[0], so the address of every
 // non-identifier target is computed here, before the right-hand side and
 // before the first store. An identifier's address is its slot, which no store
 // in this statement can move, so it is resolved at its store as before (and
-// emits no IR either way). `addrs[i]` stays NULL for identifiers and `_`.
-static int multi_assign_target_addresses(CodeGenerator* codegen, TypeChecker* checker,
-                                         MultiAssignNode* ma, ValueInfo** addrs) {
+// emits no IR either way).
+static int multi_assign_targets(CodeGenerator* codegen, TypeChecker* checker,
+                                MultiAssignNode* ma, AssignTarget* early) {
     ASTNode* t = ma->targets;
     for (size_t i = 0; i < ma->count; i++) {
         GOO_ASSERT(t != NULL);
-        if (t->type != AST_IDENTIFIER) {
+        const Type* map_type = map_type_of_target(t);
+        if (map_type) {
+            if (!codegen_map_element(codegen, checker, (IndexExprNode*)t, map_type,
+                                     &early[i].element)) {
+                return 0;
+            }
+        } else if (t->type != AST_IDENTIFIER) {
             ValueInfo* target = codegen_emit_lvalue_address(codegen, checker, t);
             if (!target || !target->is_lvalue) {
                 codegen_error(codegen, t->pos,
                               "multi-assign target must be an addressable lvalue");
                 return 0;
             }
-            addrs[i] = target;
+            early[i].address = target;
         }
         t = t->next;
     }
     return 1;
+}
+
+// Between the values and the first store. `m, m["a"] = n, 1` stores into the
+// old map, and `m["a"], x = f(), 1` into the map that `f` leaves in `m`.
+static void multi_assign_read_maps(CodeGenerator* codegen, const MultiAssignNode* ma,
+                                   AssignTarget* early) {
+    for (size_t i = 0; i < ma->count; i++) {
+        if (early[i].element.map) {
+            codegen_map_element_read_map(codegen, &early[i].element);
+        }
+    }
 }
 
 // The address to store target `t` through: the phase-1 address for an
@@ -94,14 +128,14 @@ static ValueInfo* multi_assign_store_address(CodeGenerator* codegen, TypeChecker
 }
 
 static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* checker,
-                                           MultiAssignNode* ma, ValueInfo** addrs,
+                                           MultiAssignNode* ma, AssignTarget* early,
                                            LLVMValueRef* rvals, Type** rtypes,
                                            ASTNode** rnodes);
 #endif
 
 // Multi-name `a, b, c := v1, v2, v3` / `a, b, c = v1, v2, v3` and the
 // one-value destructure `a, b, c = f()`. Simultaneous-evaluation semantics:
-// the target addresses are computed first (see multi_assign_target_addresses),
+// the targets are evaluated first (see multi_assign_targets),
 // pass 1 evaluates EVERY right-hand side to an rvalue (loading lvalue operands
 // now, before any store), pass 2 binds/stores left to right. So `a, b = b, a`
 // swaps — both rvalues are read before either target is written.
@@ -115,19 +149,22 @@ int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, 
     GOO_ASSERT(ma->count >= 2);
 
     // One slot per target for each of the per-statement arrays. calloc so a
-    // target that has no early address (an identifier) reads NULL.
-    ValueInfo** addrs = calloc(ma->count, sizeof(ValueInfo*));
+    // target with nothing to evaluate early (an identifier) reads NULL.
+    AssignTarget* early = calloc(ma->count, sizeof(AssignTarget));
     LLVMValueRef* rvals = calloc(ma->count, sizeof(LLVMValueRef));
     Type** rtypes = calloc(ma->count, sizeof(Type*));
     ASTNode** rnodes = calloc(ma->count, sizeof(ASTNode*));
     int ok = 0;
-    if (!addrs || !rvals || !rtypes || !rnodes) {
+    if (!early || !rvals || !rtypes || !rnodes) {
         codegen_error(codegen, stmt->pos, "out of memory in multi-assign");
     } else {
-        ok = codegen_generate_multi_assign_n(codegen, checker, ma, addrs,
+        ok = codegen_generate_multi_assign_n(codegen, checker, ma, early,
                                              rvals, rtypes, rnodes);
+        for (size_t i = 0; i < ma->count; i++) {
+            value_info_free(early[i].element.map);
+        }
     }
-    free(addrs);
+    free(early);
     free(rvals);
     free(rtypes);
     free(rnodes);
@@ -137,12 +174,12 @@ int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, 
 
 #if LLVM_AVAILABLE
 static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* checker,
-                                           MultiAssignNode* ma, ValueInfo** addrs,
+                                           MultiAssignNode* ma, AssignTarget* early,
                                            LLVMValueRef* rvals, Type** rtypes,
                                            ASTNode** rnodes) {
     const ASTNode* stmt = &ma->base;
     if (!ma->is_short_decl &&
-        !multi_assign_target_addresses(codegen, checker, ma, addrs)) {
+        !multi_assign_targets(codegen, checker, ma, early)) {
         return 0;
     }
 
@@ -160,16 +197,12 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             codegen_error(codegen, stmt->pos, "Failed to evaluate destructure RHS");
             return 0;
         }
+        multi_assign_read_maps(codegen, ma, early);
         size_t i = 0;
         for (ASTNode* t = ma->targets; t; t = t->next, i++) {
             // `_` discards its field — no lvalue to resolve, no store.
             if (is_blank_target(t)) {
                 continue;
-            }
-            ValueInfo* target = multi_assign_store_address(codegen, checker, t, addrs[i]);
-            if (!target) {
-                value_info_free(rhs);
-                return 0;
             }
             LLVMValueRef field = LLVMBuildExtractValue(codegen->builder,
                                                        rhs->llvm_value, (unsigned)i, "destr");
@@ -184,6 +217,19 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
                                i < rhs->goo_type->data.struct_type.field_count)
                               ? rhs->goo_type->data.struct_type.fields[i].type
                               : NULL;
+            if (early[i].element.map) {
+                if (!codegen_map_element_store(codegen, checker, &early[i].element, field,
+                                               field_goo, t->pos)) {
+                    value_info_free(rhs);
+                    return 0;
+                }
+                continue;
+            }
+            ValueInfo* target = multi_assign_store_address(codegen, checker, t, early[i].address);
+            if (!target) {
+                value_info_free(rhs);
+                return 0;
+            }
             // Box a concrete returned field into an interface-typed target's
             // {vtable, data} value (mirrors the two-value pass-2 store
             // below). Without the box the raw struct is stored over the
@@ -264,6 +310,7 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
     }
 
     // Pass 2: bind (`:=`) or store (`=`) each target.
+    multi_assign_read_maps(codegen, ma, early);
     size_t i = 0;
     for (ASTNode* t = ma->targets; t; t = t->next, i++) {
         if (i >= n) {
@@ -300,7 +347,14 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             if (is_blank_target(t)) {
                 continue;
             }
-            ValueInfo* target = multi_assign_store_address(codegen, checker, t, addrs[i]);
+            if (early[i].element.map) {
+                if (!codegen_map_element_store(codegen, checker, &early[i].element, rvals[i],
+                                               rtypes[i], t->pos)) {
+                    return 0;
+                }
+                continue;
+            }
+            ValueInfo* target = multi_assign_store_address(codegen, checker, t, early[i].address);
             if (!target) {
                 return 0;
             }

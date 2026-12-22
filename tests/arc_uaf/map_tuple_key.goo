@@ -1,0 +1,82 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// A map element as a target of a tuple assignment has the rules of `m[k] = v`:
+// the store frees a key that is a fresh temporary, and a named key stays.
+
+type pt struct {
+	name string
+	n    int
+}
+
+func own(n int) string { return strconv.Itoa(n + 1000000) }
+
+// The keys are temporaries that nothing else holds.
+func fresh(m map[string]int, n int) {
+	m[own(n)], m[own(n+1)+"x"] = n, n+1
+}
+
+// The program reads both keys after the stores.
+func named(n int) {
+	k := own(n)
+	j := own(n + 5)
+	m := map[string]int{}
+	m[k], m[j] = 1, 2
+	m[j], m[k] = m[k], m[j]
+	fmt.Println(k, j, m[k], m[j])
+}
+
+// One key for two maps.
+func shared(n int) {
+	k := own(n)
+	a := map[string]int{}
+	b := map[string]int{}
+	for i := 0; i < 3; i++ {
+		a[k], b[k] = i, i*2
+	}
+	fmt.Println(k, a[k], b[k], len(a), len(b))
+}
+
+// The map keeps the values, and the names go out of scope.
+func values(m map[string]string, n int) {
+	v := own(n)
+	w := strings.Repeat("w", n)
+	m["v"], m["w"] = v, w
+	m["v"], m["w"] = m["w"], m["v"]
+}
+
+func pair(n int) (string, int) { return own(n), n }
+
+func spread(m map[string]string, n int) int {
+	x := 0
+	m[own(n)], x = pair(n)
+	return x
+}
+
+func boxed(n int) {
+	k := own(n)
+	m := map[pt]int{}
+	m[pt{name: k, n: 1}], m[pt{name: k, n: 2}] = 1, 2
+	a := map[interface{}]string{}
+	a[k], a[n] = own(n), "n"
+	fmt.Println(k, len(m), m[pt{name: k, n: 2}], a[k], a[n])
+}
+
+func main() {
+	m := map[string]int{}
+	for i := 0; i < 4; i++ {
+		fresh(m, i)
+	}
+	fmt.Println(len(m), m[own(3)], m[own(4)+"x"])
+	named(3)
+	shared(4)
+	s := map[string]string{}
+	values(s, 6)
+	fmt.Println(s["v"], s["w"], spread(s, 8), s[own(8)])
+	boxed(9)
+}

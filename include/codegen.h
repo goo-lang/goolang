@@ -1068,6 +1068,27 @@ int codegen_box_map_key_if_needed(CodeGenerator* codegen, TypeChecker* checker,
 LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val);
 LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checker,
                                      ValueInfo* key_val, Type* key_type);
+
+// The target `m[k]` of a store. It has no address, so it is a map and a key that
+// a call of the runtime takes. The order is Go's: evaluate the target, evaluate
+// the values, read the map, store. A call in a value can replace the map, and
+// the store then goes to the new one.
+typedef struct {
+    ValueInfo* map;       // the caller frees it
+    LLVMValueRef handle;  // NULL until codegen_map_element_read_map
+    LLVMValueRef key;
+    Type* value_type;
+    LLVMValueRef setter;
+} MapElement;
+
+// Evaluates the map and the key of `target`. Returns false after an error.
+bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExprNode* target,
+                         const Type* map_type, MapElement* out);
+void codegen_map_element_read_map(CodeGenerator* codegen, MapElement* element);
+// Stores `value` of type `type`. Returns false after an error.
+bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
+                               const MapElement* element, LLVMValueRef value, Type* type,
+                               Position pos);
 LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, Type* key_type);
 // Struct-typed map keys (Task 2): get (or emit, on first request) the
 // synthesized per-field equality comparator for `struct_type` — an LLVM
