@@ -170,11 +170,9 @@ void goo_release_with(void* ptr, GooObjDtor dtor);
 // other element shape.
 void goo_slice_release_elems(void* buf, int64_t len, int64_t stride);
 
-// GooObjDtor for a map. Frees the entry nodes and NOT the keys or the values:
-// goo_map_set_sv stores both verbatim, so the map owns neither -- a key can be
-// a string literal's constant data. Wraps goo_map_clear_sv, which already
-// applies exactly that rule; an adapter rather than a cast, because calling
-// goo_map_clear_sv through GooObjDtor's type would be undefined behaviour.
+// GooObjDtor for a map. Frees the entry nodes and each key that its entry owns:
+// the copy of a string key, and a key that goo_map_set_sv_owning took. Any other
+// key, and every value, is stored verbatim and stays with its owner.
 void goo_map_dtor(void* obj);
 
 // Bump/arena allocator: a growable block-list bump allocator that the

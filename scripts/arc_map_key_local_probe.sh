@@ -1,59 +1,21 @@
 #!/usr/bin/env bash
-# May a map take ownership of a key that comes from a LOCAL?
+# Does a LOCAL that is used as a map key get its release, and only then?
 #
-# ============================================================================
-# GREEN AND IN verify-core since 2026-08-01 (ADR 0005). It was known-red from
-# PR #281, and the history is worth keeping because the red was closed by a
-# route nobody predicted.
-#
-# THE SPIKE THAT KEPT IT RED: delete the map-key escape mark (escape_core.c,
-# the escape_mark in mark_lvalue_subscripts) and measure. Result, on
-# bench/daemon/daemon.goo:
-#
-#   counts[f] = 1                 -> f IS released
-#   counts[f] = counts[f] + 1     -> f is NOT released      <- the daemon
-#
-# The measurement was correct. The CONCLUSION drawn from it -- that condition 6,
-# the loop-carried store, was the second blocker -- was wrong on both halves:
-#
-#   * deleting the mark was never the way in. The mark is what makes the map
-#     the key's SOLE owner, so removing it was removing the thing that made the
-#     reclamation safe. The actual obstacle was release_plan_key_is_owned
-#     refusing every AST_IDENTIFIER, in a different module entirely.
-#   * condition 6 is not involved. GOO_ARC_DEBUG=1 says `f` reads
-#     RELEASE_NO_ESCAPES -- condition 1 -- and `f` is still refused there today.
-#     It does not need to be released: the MAP frees the key.
-#
-# WHAT ACTUALLY CLOSED IT was the reason SET, so that "escapes only as a
-# subscript" could be told apart from "escapes, and also leaves the function".
-# Measured: 262,205 -> 82,205 bytes on the daemon, 180,000 reclaimed, valgrind
-# clean, output unchanged against release-off and against `go run`.
-#
-# THE LESSON, since this file already carries one: a spike that deletes a rule
-# and measures no change has shown that THAT rule is not the obstacle. It has
-# not identified the obstacle, and naming one from the same experiment is a
-# guess wearing a measurement's clothes.
-# ============================================================================
-#
-# PR #272 gave a map the key it is HANDED as a fresh temporary. It refuses an
-# AST_IDENTIFIER, because an identifier means another name holds the buffer.
 # bench/daemon/daemon.goo writes `counts[f] = counts[f] + 1` with a local, and
 # that shape is 180,000 bytes per 2,000 client messages.
 #
-# The local is never released — `counts[f]` marks it escaping, so condition 1
-# refuses it — and that is exactly what leaves the map free to be its single
-# owner.
+# HISTORY. ADR 0005 (2026-08-01) let the map take the buffer of `f` and free it
+# with the entry. Finding H2 changed the runtime: an entry copies the bytes of a
+# string key, and the owning setter then freed the original AT THE STORE. Each
+# later read of the local was a use after free (issue #602), and this probe did
+# not see it, because no function here read its local after the store. The map
+# takes nothing from a local now. The store marks no escape, and `f` gets the
+# ordinary release at the end of each pass.
 #
-# THE ASSERTION IS SCOPED TO `counted`, the one function whose key is safe to
-# take. The three refusal functions leak their own local on purpose: each is a
-# shape no map may own, and counting them here would make the probe demand work
-# this change must NOT do.
-#
-# The dangerous direction is a map that takes a buffer somebody else still uses.
-# escapesByReturn hands its local back to the caller, twoMaps hands one buffer
-# to two maps, and viewKey hands a window into a buffer it never allocated.
-# Each reads the BYTES afterwards, so a wrong release is an invalid read or a
-# double free rather than a silent pass.
+# THE ASSERTION IS SCOPED TO `counted`. The other functions keep their local
+# alive for a different reason each, and each reads the BYTES afterwards, so a
+# wrong release is an invalid read or a double free rather than a silent pass.
+# tests/arc_uaf/map_key_reuse.goo holds the reads after the store.
 #
 # Usage: scripts/arc_map_key_local_probe.sh
 
@@ -104,7 +66,7 @@ if ! command -v valgrind >/dev/null 2>&1; then
     exit 0
 fi
 
-echo "=== arc-map-key-local-probe: a map owning a key that comes from a local ==="
+echo "=== arc-map-key-local-probe: a local that is a map key gets its release ==="
 
 get_fixture_bin mk_off "$WORK/arc_mk_off" "$SRC" off || exit 1
 MK_OFF="$FIXTURE_BIN"
@@ -177,10 +139,10 @@ else
 fi
 
 if [ "${recs_on:-9}" -ne 0 ] || [ "${lost_on:-1}" -ne 0 ]; then
-    echo "  FAIL: counted still loses $lost_on bytes in $recs_on records — the map is not taking the key"
+    echo "  FAIL: counted still loses $lost_on bytes in $recs_on records — the local that is the key has no release"
     fail=1
 else
-    echo "  reclaimed:   $lost_off -> 0 bytes, the map owns every key it was handed"
+    echo "  reclaimed:   $lost_off -> 0 bytes, each local key is released"
 fi
 
 if ! diff -q "$WORK/arc_mk_off.out" "$WORK/arc_mk_on.out" > /dev/null 2>&1; then

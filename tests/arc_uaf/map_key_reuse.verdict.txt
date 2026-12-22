@@ -1,0 +1,77 @@
+[arc?] own: n -> RELEASE_NO_NO_BINDING
+[arc?] after: n -> RELEASE_NO_NO_BINDING
+[arc?] after: k -> RELEASE_OK
+[arc] after: will release k at function exit (field=0, dtor=none)
+[arc?] after: m -> RELEASE_OK
+[arc] after: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] newMaps: n -> RELEASE_NO_NO_BINDING
+[arc?] newMaps: k -> RELEASE_OK
+[arc] newMaps: will release k at function exit (field=0, dtor=none)
+[arc?] newMaps: sum -> RELEASE_OK
+[arc?] newMaps: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] newMaps: m -> RELEASE_OK
+[arc] newMaps: will release m at scope exit (field=-1, dtor=goo_map_dtor)
+[arc?] sameMap: n -> RELEASE_NO_NO_BINDING
+[arc?] sameMap: k -> RELEASE_OK
+[arc] sameMap: will release k at function exit (field=0, dtor=none)
+[arc?] sameMap: m -> RELEASE_OK
+[arc] sameMap: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] sameMap: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] keyInLoop: m -> RELEASE_OK
+[arc] keyInLoop: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] keyInLoop: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] keyInLoop: k -> RELEASE_OK
+[arc] keyInLoop: will release k at scope exit (field=0, dtor=none)
+[arc?] reboundKey: n -> RELEASE_NO_NO_BINDING
+[arc?] reboundKey: k -> RELEASE_OK
+[arc] reboundKey: will release k at function exit (field=0, dtor=none)
+[arc?] reboundKey: m -> RELEASE_OK
+[arc] reboundKey: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] reboundKey: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] reboundMap: n -> RELEASE_NO_NO_BINDING
+[arc?] reboundMap: k -> RELEASE_OK
+[arc] reboundMap: will release k at function exit (field=0, dtor=none)
+[arc?] reboundMap: m -> RELEASE_OK
+[arc] reboundMap: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] aliases: n -> RELEASE_NO_NO_BINDING
+[arc?] aliases: last -> RELEASE_NO_NOT_OWNED
+[arc?] aliases: view -> RELEASE_NO_NOT_OWNED
+[arc?] aliases: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] aliases: k -> RELEASE_NO_BLOCK_ESCAPE
+[arc?] aliases: m -> RELEASE_OK
+[arc] aliases: will release m at scope exit (field=-1, dtor=goo_map_dtor)
+[arc?] twoMaps: n -> RELEASE_NO_NO_BINDING
+[arc?] twoMaps: k -> RELEASE_NO_ESCAPES
+[arc?] twoMaps: a -> RELEASE_OK
+[arc] twoMaps: will release a at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] twoMaps: b -> RELEASE_OK
+[arc] twoMaps: will release b at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] deleted: n -> RELEASE_NO_NO_BINDING
+[arc?] deleted: k -> RELEASE_NO_ESCAPES
+[arc?] deleted: m -> RELEASE_NO_ESCAPES
+[arc?] ofView: n -> RELEASE_NO_NO_BINDING
+[arc?] ofView: s -> RELEASE_OK
+[arc] ofView: will release s at function exit (field=0, dtor=none)
+[arc?] ofView: v -> RELEASE_NO_NOT_OWNED
+[arc?] ofView: m -> RELEASE_OK
+[arc] ofView: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] put: m -> RELEASE_NO_NO_BINDING
+[arc?] put: k -> RELEASE_NO_NO_BINDING
+[arc?] put: v -> RELEASE_NO_NO_BINDING
+[arc?] throughCall: n -> RELEASE_NO_NO_BINDING
+[arc?] throughCall: m -> RELEASE_OK
+[arc] throughCall: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] throughCall: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] throughCall: k -> RELEASE_OK
+[arc] throughCall: will release k at scope exit (field=0, dtor=none)
+[arc?] returned: n -> RELEASE_NO_NO_BINDING
+[arc?] returned: k -> RELEASE_NO_ESCAPES
+[arc?] returned: m -> RELEASE_OK
+[arc] returned: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] inField: t -> RELEASE_NO_NO_BINDING
+[arc?] inField: n -> RELEASE_NO_NO_BINDING
+[arc?] inField: k -> RELEASE_OK
+[arc] inField: will release k at function exit (field=0, dtor=none)
+[arc?] main: t -> RELEASE_OK
+[arc] main: will release t at function exit (field=-1, dtor=none)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

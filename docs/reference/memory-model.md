@@ -39,8 +39,13 @@ THE 2026-08-02 CONTROL ABOVE IS STALE. Its 88,003 blocks are not what main
 measures today: the fresh build of 939f2ffa and the checkout binary agree
 on 102,003, so the binary is not the cause. The 6,000 blocks between main and
 this branch with release OFF are the replaced arrays, which only the ARC
-release frees now. `//tests/probes:arc_daemon_blocks_probe` gates the ARC-on block count
-(budget 4,043, the measured 4,003 + 1%).
+release frees now.
+
+Measured 2026-12-22 for issue #602 (a local that is a map key gets its own
+release), 2,000 requests, ARC on, 0 valgrind errors: from 82,141 bytes in 4,003
+blocks to 141 bytes in 3 blocks. The 3 blocks are the program arguments and do
+not grow with the number of requests. `//tests/probes:arc_daemon_blocks_probe`
+gates the block count (budget 3).
 
 **Quote bytes, or re-measure all builds together.** A control drifted 5.6%
 between two sittings, which made cross-session percentages non-comparable.
@@ -280,9 +285,13 @@ length while the block count holds. The figures in this section are for a progra
   free function always gets its own.
 - **An unbound temporary has no release site at all.** `return
   len(strings.ToUpper(x))` leaks 32 bytes with release OFF and ON.
-- **The residual 82,207 is a conditional hand-over** — `f` reaches
-  `counts[strings.ToUpper(f)]` on one arm only, so it is owned on one branch
-  and orphaned on the other, which one release site cannot express.
+- **A map copies the bytes of a string key** (`goo_strkey_copy`), so a store
+  takes nothing from the program, and a local that is a key is released as any
+  other local. The owning setter frees a string key AT THE STORE. Codegen may
+  emit it only for a temporary with no name: ADR 0005 also allowed a local, and
+  each later read of that local was a use after free (issue #602). An interface
+  key and a struct key are boxes that keep the pointers in them, so
+  `map_copies_key` (`escape_core.c`) must stay false for both.
 
 ### Arenas
 

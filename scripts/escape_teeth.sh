@@ -188,7 +188,7 @@ LOCAL_EXPECTED=3
 # than renamed, as the edit that dangles a pointer: a rename moves a slot
 # between causes and a consumer's test stops matching, while a deletion removes
 # the mark and the value is freed while live. `subscript-mark-deleted` is that
-# edit, and it must be caught by a SOUNDNESS row (local row 15) rather than by
+# edit, and it must be caught by a SOUNDNESS row (local row 31) rather than by
 # a reason row -- if only the reason rows notice, the suite has no guard on the
 # case that frees live memory.
 # ---------------------------------------------------------------------------
@@ -218,8 +218,13 @@ CORE_MUTATIONS=(
 "package-var-as-local	        case IDENT_PACKAGE_LEVEL:	        case IDENT_PACKAGE_LEVEL: break;"
 "named-result-as-local	            if (func_binds_name(ctx->func, id->name)) { return NULL; }"
 "self-store-by-name	    return named_local(ctx, (const IdentifierNode*)base);	    return escape_env_find(ctx->env, ((const IdentifierNode*)base)->name);"
+# WHICH MAP KEEPS ITS KEY. A map copies the bytes of a string key and keeps the
+# pointers in every other key (issue #602). The first entry is the dangerous
+# direction (rows 31, 39 and 75), the second one costs the release (15 and 40).
+"map-key-never-kept	    return key && key->kind == TYPE_STRING;	    return key != NULL;"
+"map-key-always-kept	    return key && key->kind == TYPE_STRING;	    return key && false;"
 )
-CORE_EXPECTED=19
+CORE_EXPECTED=21
 
 # The table sizes are PINNED, in the shape of scripts/grammar-tripwire.sh's
 # EXPECTED_SR. This is the #274 defect class, not a style rule: there, one

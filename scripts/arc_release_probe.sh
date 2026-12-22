@@ -340,7 +340,7 @@ valgrind --leak-check=no --error-exitcode=99 "$BIN_arc_mapkey" > /dev/null 2> $W
 rc=$?; \
 if [ $rc -ne 0 ] || grep -qE "Invalid read|Invalid write|Invalid free|double free" $WORK/arc_mapkey.vg; then \
   echo "  FAIL: the map destructor freed a KEY (rc=$rc)"; \
-  echo "        goo_map_set_sv stores keys verbatim — the map owns none of them."; \
+  echo "        the map owns only its copy of a string key, never the string of the program."; \
   tail -30 $WORK/arc_mapkey.vg; fail=1; \
 else \
   echo "  map key:  clean — a shared key survived 1000 map destructions"; \

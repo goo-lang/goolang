@@ -1,0 +1,26 @@
+[arc?] own: n -> RELEASE_NO_NO_BINDING
+[arc?] structKeys: n -> RELEASE_NO_NO_BINDING
+[arc?] structKeys: m -> RELEASE_NO_ESCAPES
+[arc?] structKeys: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] structKeys: s -> RELEASE_NO_ESCAPES
+[arc?] structKeys: k -> RELEASE_NO_ESCAPES
+[arc] structKeys: map takes ownership of a key (kind=2)
+[arc] structKeys: map takes ownership of a key (kind=2)
+[arc] structKeys: map takes ownership of a key (kind=2)
+[arc?] anyKeys: n -> RELEASE_NO_NO_BINDING
+[arc?] anyKeys: m -> RELEASE_NO_ESCAPES
+[arc?] anyKeys: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] anyKeys: s -> RELEASE_NO_ESCAPES
+[arc?] newMaps: n -> RELEASE_NO_NO_BINDING
+[arc?] newMaps: k -> RELEASE_NO_ESCAPES
+[arc?] newMaps: sum -> RELEASE_OK
+[arc?] newMaps: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] newMaps: m -> RELEASE_OK
+[arc] newMaps: will release m at scope exit (field=-1, dtor=goo_map_dtor)
+[arc] newMaps: map takes ownership of a key (kind=2)
+[arc] newMaps: map takes ownership of a key (kind=2)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: m -> RELEASE_OK
+[arc] main: will release m at scope exit (field=-1, dtor=goo_map_dtor)
+[arc?] main: a -> RELEASE_OK
+[arc] main: will release a at scope exit (field=-1, dtor=goo_map_dtor)

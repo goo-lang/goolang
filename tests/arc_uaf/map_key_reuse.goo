@@ -1,0 +1,167 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// A map copies the bytes of a string key, so the store takes nothing from the
+// caller. The key stays usable after the store, in each shape below, and the
+// normal rules release it at its own end.
+
+func own(n int) string { return strconv.Itoa(n + 1000000) }
+
+// The smallest program: read the key after the store.
+func after(n int) {
+	k := own(n)
+	m := map[string]int{}
+	m[k] = 1
+	fmt.Println("after", k, m[k])
+}
+
+// A new map in each pass, one key from outside the loop (#602).
+func newMaps(n int) int {
+	k := own(n)
+	sum := 0
+	for i := 0; i < 3; i++ {
+		m := map[string]int{}
+		m[k] = i + 1
+		sum = sum + m[k]
+	}
+	return sum + len(k)
+}
+
+func sameMap(n int) {
+	k := own(n)
+	m := map[string]int{}
+	for i := 0; i < 3; i++ {
+		m[k] = i
+	}
+	fmt.Println("same", k, len(m), m[k])
+}
+
+func keyInLoop() {
+	m := map[string]int{}
+	for i := 0; i < 6; i++ {
+		k := own(i % 3)
+		m[k] = m[k] + i
+		fmt.Println("loop", k, m[k])
+	}
+	fmt.Println(len(m), m[own(0)], m[own(1)], m[own(2)])
+}
+
+func reboundKey(n int) {
+	k := own(n)
+	m := map[string]int{}
+	for i := 0; i < 3; i++ {
+		k = own(i)
+		m[k] = i
+	}
+	fmt.Println("rebound", k, len(m), m[own(1)])
+}
+
+func reboundMap(n int) {
+	k := own(n)
+	m := map[string]int{}
+	m[k] = 1
+	m = map[string]int{}
+	m[k] = 2
+	fmt.Println("newmap", k, len(m), m[k])
+}
+
+func aliases(n int) {
+	last := ""
+	view := ""
+	for i := 0; i < 3; i++ {
+		k := own(n + i)
+		m := map[string]int{}
+		m[k] = i
+		last = k
+		view = k[4:]
+	}
+	fmt.Println("alias", last, view)
+}
+
+func twoMaps(n int) {
+	k := own(n)
+	a := map[string]int{}
+	b := map[string]string{}
+	a[k] = 1
+	b[k] = k
+	a[k] += 4
+	a[k]++
+	fmt.Println("two", k, a[k], b[k])
+}
+
+func deleted(n int) {
+	k := own(n)
+	m := map[string]int{}
+	m[k] = 1
+	delete(m, k)
+	m[k] = 2
+	fmt.Println("deleted", k, len(m), m[k])
+}
+
+func ofView(n int) {
+	s := own(n)
+	v := s[3:]
+	m := map[string]int{}
+	m[v] = 1
+	m[s[5:]] = 2
+	fmt.Println("view", s, v, len(m), m[v])
+}
+
+// The key of a parameter: the callee keeps nothing, so the caller can release.
+func put(m map[string]int, k string, v int) {
+	m[k] = v
+}
+
+func throughCall(n int) {
+	m := map[string]int{}
+	for i := 0; i < 3; i++ {
+		k := own(n + i)
+		put(m, k, i)
+		fmt.Println("call", k, m[k])
+	}
+	fmt.Println(len(m), m[own(n)], m[own(n+2)])
+}
+
+func returned(n int) string {
+	k := own(n)
+	m := map[string]int{}
+	m[k] = 1
+	return k
+}
+
+type table struct {
+	rows map[string]int
+}
+
+var global = map[string]int{}
+
+func inField(t *table, n int) {
+	k := own(n)
+	t.rows[k] = n
+	global[k] = n + 1
+	fmt.Println("field", k, t.rows[k], global[k])
+}
+
+func main() {
+	t := &table{rows: map[string]int{}}
+	for i := 0; i < 3; i++ {
+		after(i)
+		fmt.Println("maps", newMaps(i))
+		sameMap(i)
+		reboundKey(i)
+		reboundMap(i)
+		aliases(i)
+		twoMaps(i)
+		deleted(i)
+		ofView(i)
+		throughCall(i)
+		fmt.Println("returned", returned(i))
+		inField(t, i)
+	}
+	keyInLoop()
+	fmt.Println(len(t.rows), len(global), t.rows[own(1)], global[own(2)])
+}

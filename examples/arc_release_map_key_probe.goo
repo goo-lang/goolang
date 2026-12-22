@@ -1,9 +1,8 @@
 // T4 gate: does a map free the KEYS it owns?
 //
 // PR #269 gave the release path a destructor, so a released map frees its
-// entry CHAIN. It does not free keys, because goo_map_set_sv stores the
-// caller's pointer verbatim (`e->key = k;`) and the map therefore owns no key
-// storage. `goo_map_delete_sv` documents that contract.
+// entry CHAIN, and each entry frees the copy of its string key. The buffer of
+// the program is a different object, and somebody has to free that one too.
 //
 // This probe covers the case where the map CAN own the key: the key expression
 // is a fresh temporary that no other name ever held. strings.ToUpper is

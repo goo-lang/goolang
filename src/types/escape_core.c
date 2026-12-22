@@ -278,13 +278,29 @@ static bool is_assign_op(TokenType op) {
 // which says nothing about whether m itself outlives the boundary — that is
 // decided by how m is used elsewhere. Marking the base would over-mark every
 // container assignment and cost most of the analysis's precision.
+//
+// A MAP WITH STRING KEYS KEEPS NOTHING. Each entry has its own copy of the bytes
+// (goo_strkey_copy, src/runtime/runtime.c), whichever setter made it. The
+// question is about the key type of the MAP. A string in a
+// `map[interface{}]int` is boxed with its pointer, and a struct key keeps the
+// pointers of its fields, so both still mark. The index is walked in any case,
+// because a call in it has sinks of its own.
+static bool map_copies_key(const ASTNode* container) {
+    const Type* t = container ? container->node_type : NULL;
+    if (!t || t->kind != TYPE_MAP) { return false; }
+    const Type* key = t->data.map.key_type;
+    return key && key->kind == TYPE_STRING;
+}
+
 static void mark_lvalue_subscripts(EscapeCtx* ctx, ASTNode* lhs) {
     if (!lhs) return;
     switch (lhs->type) {
         case AST_INDEX_EXPR: {
             IndexExprNode* ie = (IndexExprNode*)lhs;
             TaintSet idx = escape_expr_taint(ctx, ie->index);
-            escape_mark(ctx, &idx, ESCAPE_REASON_SUBSCRIPT_STORE);
+            if (!map_copies_key(ie->expr)) {
+                escape_mark(ctx, &idx, ESCAPE_REASON_SUBSCRIPT_STORE);
+            }
             escape_taint_free(&idx);
             mark_lvalue_subscripts(ctx, ie->expr);
             break;
@@ -367,11 +383,7 @@ static LocalVar* named_local(EscapeCtx* ctx, const IdentifierNode* id) {
 // key, a write in a loop and a write with an import ALL released before this
 // rule existed. Only the compound update refused.
 //
-// Worth 640,000 of 2,209,982 bytes per 2,000 requests (29.0%), MEASURED — not
-// the 822,000 .handoff.md projected. The map's record is 902,000, but 262,000
-// of it is KEY storage, and goo_map_set_sv stores keys verbatim so the map
-// owns none of it. goo_map_dtor correctly leaves keys alone, so they change
-// leak category (indirect -> definite) instead of going away. See
+// Worth 640,000 of 2,209,982 bytes per 2,000 requests (29.0%), MEASURED. See
 // docs/adr/0002-measurements/t4_self_store_findings.md.
 //
 // Returns the base's LocalVar so the caller can subtract its taint, or NULL
@@ -440,17 +452,14 @@ static void assign_to_lvalue(EscapeCtx* ctx, ASTNode* lhs, const TaintSet* rhs_t
 
     // Sink #2b: a SUBSCRIPT of the target is a stored reference too.
     //
-    // `m[k] = v` stores BOTH v and k. goo_map_set_sv keeps the key pointer
-    // verbatim and never frees it (src/runtime/runtime.c), so a map that
+    // `m[k] = v` stores BOTH v and k. Unless the map copies the key (see
+    // map_copies_key), the entry keeps the pointers in it, so a map that
     // outlives the boundary holds k for as long as it lives. Marking only
-    // rhs_taint left k unmarked, which is UNDER-marking — the one bug class
-    // that can dangle a pointer.
+    // rhs_taint leaves k unmarked, which is UNDER-marking — the one bug class
+    // that can dangle a pointer. Pinned by local-escape rows 31, 39 and 75.
     //
-    // Measured before this arm existed: in `m[k] = 1; return m` the map
-    // escaped and k did not. Pinned by local-escape row 15. The slice
-    // equivalent was already sound (row 16), because `append(parts, k)` is an
-    // ordinary call and the call sink covers it — which is why this hole
-    // survived: it exists only in the one position that is not a call.
+    // The slice equivalent (row 16) needs no arm of its own, because
+    // `append(parts, k)` is an ordinary call and the call sink covers it.
     mark_lvalue_subscripts(ctx, lhs);
 }
 
@@ -849,19 +858,8 @@ static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
             // drops the index's bits.
             //
             // A KEY USED IN A **WRITE** IS UNAFFECTED. mark_lvalue_subscripts
-            // marks it SUBSCRIPT_STORE from the lvalue side, which is why local
-            // row 15 stays green and `m[k] = k` still marks k twice over.
-            //
-            // MEASURED: bench/daemon/daemon.goo's `f` goes from
-            // SUBSCRIPT_STORE|CONTAINER_STORE to SUBSCRIPT_STORE alone. The
-            // CONTAINER_STORE came from the read half of
-            // `counts[f] = counts[f] + 1` and named a flow that does not exist:
-            // the value stored is an int.
-            //
-            // .handoff.md records tightening this as worth "~0%", and that was
-            // TRUE while one bit conflated the causes -- the write marked `f`
-            // anyway, so no verdict moved. Under a reason set the same edit is
-            // what makes the map-key consumer reachable at all.
+            // handles it from the lvalue side, and `m[k] = k` still marks k
+            // through the stored value.
             IndexExprNode* ie = (IndexExprNode*)expr;
             TaintSet base = escape_expr_taint(ctx, ie->expr);
             TaintSet idx = escape_expr_taint(ctx, ie->index);

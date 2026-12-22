@@ -9,22 +9,18 @@
 
 #if LLVM_AVAILABLE
 // Which map setter does this write use — the borrowing one or the owning one?
+// It depends on what the key slot points at (codegen_map_key_to_slot):
 //
-// Returns "goo_map_set_sv_owning" only when BOTH halves of the guard agree,
-// and "goo_map_set_sv" (today's behaviour) on every doubt:
-//
-//   1. release_decision proves the KEY EXPRESSION is a fresh temporary, so no
-//      other name ever held it and the map can be its single owner. That module
-//      is pure AST and cannot tell a map write from a slice write, which is why
-//      this second half exists.
-//   2. The key slot is a POINTER. An INLINE key slot holds the key's bits, so
-//      handing one to goo_release would pass an integer to free(). Only STRING
-//      and STRUCT keys are heap pointers — codegen_map_key_kind (codegen.c:831)
-//      is the same classifier the runtime's key_kind comes from.
-//
-// The IFACE kind is deliberately excluded: its slot is a boxed interface value,
-// and whether releasing the box is right is a separate question nobody has
-// costed. Conservative here costs a lost reclamation, never an unsafe free.
+//   STRING  the string of the program. The entry copies the bytes, and the owning
+//           setter then frees the original. That is right only when
+//           release_decision proves that the KEY EXPRESSION is a fresh temporary,
+//           which no name holds. A name keeps its string: the program can read it
+//           after the store (issue #602).
+//   STRUCT  a box that codegen made for this one store. Nothing else ever sees
+//           it, so the map owns it, whatever the key expression is.
+//   INLINE  the bits of the key and no pointer, so there is nothing to own.
+//   IFACE   a box too. Whether releasing it is right is a separate question that
+//           nobody has costed, so it stays with the borrowing setter: a leak.
 static const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_expr,
                                            Type* key_type) {
     if (!codegen || !codegen->release_plan || !key_expr) return "goo_map_set_sv";
@@ -32,18 +28,17 @@ static const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_
     if (!fi || !fi->name) return "goo_map_set_sv";
 
     int kind = codegen_map_key_kind(key_type);
-    if (kind != 0 /*GOO_MAPKEY_STRING*/ && kind != 2 /*GOO_MAPKEY_STRUCT*/) {
-        return "goo_map_set_sv";
-    }
-    if (!release_plan_key_is_owned(codegen->release_plan, fi->name, key_expr)) {
-        return "goo_map_set_sv";
-    }
+    bool owned = kind == GOO_MAPKEY_STRUCT
+        || (kind == GOO_MAPKEY_STRING
+            && release_plan_key_is_owned(codegen->release_plan, fi->name, key_expr));
+    if (!owned) return "goo_map_set_sv";
     if (getenv("GOO_ARC_DEBUG")) {
         fprintf(stderr, "[arc] %s: map takes ownership of a key (kind=%d)\n",
                 fi->name, kind);
     }
     return "goo_map_set_sv_owning";
 }
+
 // Release a concat operand that is ITSELF a string `+`.
 //
 // `goo_string_concat` (src/runtime/runtime.c) ALWAYS returns fresh goo_alloc

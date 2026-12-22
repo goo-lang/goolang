@@ -20,6 +20,11 @@
 #         residual CLAUDE.md names). 719a1c58, which freed no replaced array,
 #         measured 10,003.
 #
+#   3 (fix/map-key-602, 2026-12-22): 3 measured, and 1% of 3 is 0. `f` is a map
+#         key and gets its own release now, on both arms of the daemon's `if`
+#         (issue #602). The 3 blocks do not grow with the number of requests:
+#         they are the arguments of the program.
+#
 # The run is also an ARC soundness check: valgrind must report no invalid
 # access, and the output must be the daemon's.
 #
@@ -40,7 +45,7 @@ COMPILER="${COMPILER:-$ROOT/bin/goo}"
 export GOOROOT="${GOOROOT:-$ROOT}"
 SRC="bench/daemon/daemon.goo"
 REQUESTS=2000
-BUDGET_BLOCKS=4043
+BUDGET_BLOCKS=3
 # len(last) for the fixed request in daemon.goo: "21:5:1|2|3|four|5|six|7".
 EXPECTED_OUT=23
 VG_EXIT=99

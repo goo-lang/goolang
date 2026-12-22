@@ -142,11 +142,7 @@ bool local_escape_local_escapes(const LocalEscapeResult* result,
 //
 // A REASON IS A SOUND OVER-APPROXIMATION, EXACTLY LIKE THE BIT IT REPLACED.
 // The set may name a cause that a more precise engine would drop, and a
-// consumer must treat an EXTRA reason as a refusal rather than a defect. The
-// measured example is the daemon: `counts[f] = counts[f] + 1` gives `f` both
-// SUBSCRIPT_STORE and CONTAINER_STORE, because reading `counts[f]` carries
-// f's taint into the right-hand side. Nothing about f's buffer reaches the
-// map's value slot.
+// consumer must treat an EXTRA reason as a refusal rather than a defect.
 EscapeReasons local_escape_local_reasons(const LocalEscapeResult* result,
                                          const char* fn, const char* local);
 
