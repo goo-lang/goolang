@@ -1,0 +1,121 @@
+package main
+
+import "fmt"
+
+// Two types are one type only when Go calls them identical. The compiler gave
+// each type a name for its error messages, and it used that name as the
+// identity of the type: `[2]P` and `[2]Q` were both `[2]?`, and each interface
+// without a name was `iface`. A type assertion then matched the wrong type and
+// read past the object, and a call went to the method of another interface.
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+func (p P) First() int     { return p.N }
+func (p P) Second() string { return "second" }
+
+type Getter interface{ First() int }
+type Namer interface{ Second() string }
+
+type LongNameThatDoesNotFitInTheOldBufferOfSixtyFourCharactersForAnElementA struct{ N int }
+type LongNameThatDoesNotFitInTheOldBufferOfSixtyFourCharactersForAnElementB struct{ S string }
+
+func first(v interface{ First() int }) int        { return v.First() }
+func second(v interface{ Second() string }) string { return v.Second() }
+
+func kind(v interface{}) string {
+	switch t := v.(type) {
+	case [2]Q:
+		return "[2]Q " + t[1].S
+	case [2]P:
+		return "[2]P"
+	case [3]P:
+		return "[3]P"
+	case []Q:
+		return "[]Q"
+	case []P:
+		return "[]P"
+	case []Getter:
+		return "[]Getter"
+	case []Namer:
+		return "[]Namer"
+	case map[string]P:
+		return "map[string]P"
+	case map[string]Q:
+		return "map[string]Q"
+	case **int:
+		return "**int"
+	case *int:
+		return "*int"
+	}
+	return "other"
+}
+
+func id[T any](v T) T { return v }
+
+func boxed[T any](v T) interface{} {
+	var a interface{} = []T{v}
+	return a
+}
+
+func arrays() {
+	ps := [2]P{P{N: 1}, P{N: 2}}
+	qs := [2]Q{Q{S: "a", K: 5}, Q{S: "b", K: 6}}
+	var a interface{} = ps
+	q, ok := a.([2]Q)
+	fmt.Println(ok, len(q[0].S))
+	p, ok2 := a.([2]P)
+	fmt.Println(ok2, p[1].N)
+	fmt.Println(kind(ps), kind(qs), kind([3]P{}))
+	fmt.Println(id(ps)[1].N, id(qs)[1].S, id(qs)[1].K)
+}
+
+func elements() {
+	fmt.Println(kind([]P{P{N: 1}}), kind([]Q{Q{K: 1}}))
+	var gs []Getter
+	var ns []Namer
+	fmt.Println(kind(gs), kind(ns))
+	fmt.Println(kind(map[string]P{}), kind(map[string]Q{}))
+	n := 4
+	p := &n
+	fmt.Println(kind(p), kind(&p))
+	fmt.Println(kind(make(chan P, 1)))
+
+	var c interface{} = make(chan P, 1)
+	_, okQ := c.(chan Q)
+	_, okP := c.(chan P)
+	fmt.Println(okQ, okP)
+
+	var x []struct{ N int }
+	var s interface{} = x
+	_, okS := s.([]struct{ S string })
+	_, okN := s.([]struct{ N int })
+	fmt.Println(okS, okN)
+
+	var l interface{} = []LongNameThatDoesNotFitInTheOldBufferOfSixtyFourCharactersForAnElementA{}
+	_, okB := l.([]LongNameThatDoesNotFitInTheOldBufferOfSixtyFourCharactersForAnElementB)
+	_, okA := l.([]LongNameThatDoesNotFitInTheOldBufferOfSixtyFourCharactersForAnElementA)
+	fmt.Println(okB, okA)
+}
+
+func instances() {
+	a := boxed(4)
+	b := boxed("text")
+	_, ok := a.([]string)
+	n, ok2 := a.([]int)
+	fmt.Println(ok, ok2, n[0])
+	s, ok3 := b.([]string)
+	fmt.Println(ok3, s[0])
+}
+
+func main() {
+	p := P{N: 4}
+	fmt.Println(first(p), second(p))
+	arrays()
+	elements()
+	instances()
+}

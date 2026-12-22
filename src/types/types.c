@@ -158,7 +158,7 @@ Type* type_array(Type* element_type, size_t length) {
         // Create name like "[10]int"
         char* name = malloc(64);
         if (name) {
-            snprintf(name, 64, "[%zu]%s", length, element_type->name ? element_type->name : "?");
+            snprintf(name, 64, "[%zu]%s", length, type_to_string(element_type));
             type->name = name;
         }
     }
@@ -180,8 +180,7 @@ void type_array_mark_comptime(Type* t, ASTNode* length_expr) {
                        ((IdentifierNode*)length_expr)->name)
                           ? ((IdentifierNode*)length_expr)->name
                           : "comptime";
-    const char* elem = (t->data.array.element_type && t->data.array.element_type->name)
-                           ? t->data.array.element_type->name : "?";
+    const char* elem = t->data.array.element_type ? type_to_string(t->data.array.element_type) : "?";
     size_t cap = strlen(dim) + strlen(elem) + 3;
     char* name = malloc(cap);
     if (!name) return; // keep the old (placeholder-length) name on OOM
@@ -262,7 +261,7 @@ Type* type_channel(Type* element_type, ChannelPattern pattern) {
         char* name = malloc(128);
         if (name) {
             snprintf(name, 128, "%schan %s", pattern_str,
-                    element_type->name ? element_type->name : "?");
+                    type_to_string(element_type));
             type->name = name;
         }
     }

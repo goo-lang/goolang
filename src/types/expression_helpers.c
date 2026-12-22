@@ -999,8 +999,7 @@ Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* righ
 // (struct being the concrete acceptance case) is rejected by the NULLABLE
 // comparison arms below with a positioned diagnostic instead of being
 // silently accepted by type_equals' kind-only struct fallback (a known,
-// out-of-scope gap documented at type_switch_case_type_same in
-// type_checker.c) and left to crash codegen with "Failed to generate
+// out-of-scope gap) and left to crash codegen with "Failed to generate
 // binary operation".
 static int type_nullable_payload_supports_equality(const Type* t) {
     if (!t) return 0;

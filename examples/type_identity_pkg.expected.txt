@@ -1,0 +1,6 @@
+main []Item identpkg []Item b
+main [2]Item identpkg [2]Item d
+other identpkg []Item
+other identpkg [2]Item
+7 a 1
+1 a

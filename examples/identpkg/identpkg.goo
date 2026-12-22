@@ -1,0 +1,26 @@
+package identpkg
+
+// Item and Shape have the names of a type in the importing package.
+type Item struct {
+	S string
+	K int
+}
+
+type Shape interface{ Name() string }
+
+func (i Item) Name() string { return i.S }
+func (i Item) Size() int    { return i.K }
+
+func Items() []Item  { return []Item{Item{S: "a", K: 1}, Item{S: "b", K: 2}} }
+func Pair() [2]Item  { return [2]Item{Item{S: "c", K: 3}, Item{S: "d", K: 4}} }
+func Of(s Shape) string { return s.Name() }
+
+func Kind(v interface{}) string {
+	switch v.(type) {
+	case []Item:
+		return "identpkg []Item"
+	case [2]Item:
+		return "identpkg [2]Item"
+	}
+	return "other"
+}

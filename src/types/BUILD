@@ -171,7 +171,10 @@ goo_cc_library(
 
 goo_cc_library(
     name = "types",
-    srcs = ["types.c"],
+    srcs = [
+        "type_identity.c",
+        "types.c",
+    ],
     visibility = ["//visibility:private"],
     deps = [
         "//include:comptime_h",

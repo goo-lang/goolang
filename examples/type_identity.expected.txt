@@ -1,0 +1,15 @@
+4 second
+false 0
+true 2
+[2]P [2]Q b [3]P
+2 b 6
+[]P []Q
+[]Getter []Namer
+map[string]P map[string]Q
+*int **int
+other
+false true
+false true
+false true
+false true 4
+true text

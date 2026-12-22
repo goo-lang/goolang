@@ -1,0 +1,39 @@
+package main
+
+import "fmt"
+import "./identpkg"
+
+// Two packages can each declare an `Item`. The types are different, and so are
+// each slice, array and generic instance of them.
+type Item struct{ N int }
+
+type Shape interface{ Size() int }
+
+func size(s Shape) int { return s.Size() }
+
+func id[T any](v T) T { return v }
+
+func kind(v interface{}) string {
+	switch t := v.(type) {
+	case []Item:
+		return "main []Item"
+	case []identpkg.Item:
+		return "identpkg []Item " + t[1].S
+	case [2]Item:
+		return "main [2]Item"
+	case [2]identpkg.Item:
+		return "identpkg [2]Item " + t[1].S
+	}
+	return "other"
+}
+
+func main() {
+	fmt.Println(kind([]Item{Item{N: 1}}), kind(identpkg.Items()))
+	fmt.Println(kind([2]Item{}), kind(identpkg.Pair()))
+	fmt.Println(identpkg.Kind([]Item{Item{N: 1}}), identpkg.Kind(identpkg.Items()))
+	fmt.Println(identpkg.Kind([2]Item{}), identpkg.Kind(identpkg.Pair()))
+	a := id(Item{N: 7})
+	b := id(identpkg.Items()[0])
+	fmt.Println(a.N, b.S, b.K)
+	fmt.Println(size(b), identpkg.Of(b))
+}

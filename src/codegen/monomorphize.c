@@ -47,18 +47,8 @@ static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
 
 // A nameable, unique-enough token for a concrete type, suitable for splicing
 // into an LLVM symbol name. Recurses through pointer/slice wrappers so
-// `*[]int` -> "ptr_slice_int"; every other kind falls to the scalar/struct
-// name via type_receiver_name, with type_to_string as a fallback.
-//
-// Both `type_receiver_name` and `type_to_string` are read from
-// src/types/types.c: type_receiver_name returns `type->name` for non-struct
-// kinds, which is NULL only if some Type was built without going through the
-// standard type_int/type_bool/type_float/type_string_type/type_char
-// constructors (those all populate `name`); type_to_string never returns
-// NULL (it falls back to "?"/"struct"/"null"). So the `n ? n : type_to_string(t)`
-// fallback below already guarantees a non-NULL token for every scalar this
-// compiler can construct — the literal "T" is a last-resort belt-and-braces
-// default in case a future Type kind reaches this path with both unset.
+// `*[]int` -> "ptr_slice_int"; every other kind gives its type_identity, so
+// two different types never share an instance.
 char* codegen_type_mangle_token(const Type* t) {
     if (!t) return str_dup("void");
     switch (t->kind) {
@@ -72,11 +62,8 @@ char* codegen_type_mangle_token(const Type* t) {
             char* out = xmalloc(strlen(inner) + 7);
             sprintf(out, "slice_%s", inner); free(inner); return out;
         }
-        default: {
-            const char* n = type_receiver_name(t);
-            if (!n) n = type_to_string(t); // fallback for scalars (never NULL)
-            return str_dup(n ? n : "T");
-        }
+        default:
+            return type_identity(t, NULL, 0);
     }
 }
 
