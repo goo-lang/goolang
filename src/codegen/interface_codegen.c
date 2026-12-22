@@ -34,23 +34,14 @@ static char* type_symbol(const CodeGenerator* codegen, const char* prefix, const
     char* type_id = type_identity(concrete, codegen->active_subst, codegen->active_subst_n);
     char* iface_id = iface ? type_identity(iface, codegen->active_subst, codegen->active_subst_n)
                            : xstrdup("");
-    const char* parts[] = {
-        prefix, pointer_form ? "$ptr$" : "", type_id,
-        iface ? "." : "", iface_id, method ? "." : "", method ? method : "",
-    };
-    const size_t count = sizeof(parts) / sizeof(parts[0]);
-    size_t size = 1U;
-    for (size_t i = 0; i < count; i++) {
-        size += strlen(parts[i]);
-    }
+    const char* form = pointer_form ? "$ptr$" : "";
+    const char* method_name = method ? method : "";
+    // Two dots and the end of the string.
+    const size_t size = strlen(prefix) + strlen(form) + strlen(type_id) + strlen(iface_id) +
+                        strlen(method_name) + 3U;
     char* symbol = xmalloc(size);
-    char* end = symbol;
-    for (size_t i = 0; i < count; i++) {
-        const size_t n = strlen(parts[i]);
-        memcpy(end, parts[i], n);
-        end += n;
-    }
-    *end = '\0';
+    (void)snprintf(symbol, size, "%s%s%s%s%s%s%s", prefix, form, type_id, iface ? "." : "",
+                   iface_id, method ? "." : "", method_name);
     free(type_id);
     free(iface_id);
     return symbol;

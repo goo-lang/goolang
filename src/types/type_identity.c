@@ -196,16 +196,24 @@ static void put_type(IdentityText* out, const Type* t) {
         return;
     }
     const Type* type = bound_type(out, t);
+    const size_t binding_count = out->binding_count;
+    if (type != t) {
+        // The bound type comes from the caller of the instance, so a parameter
+        // in it is not one of `bindings`: with `U = map[string]T`, T and U can
+        // both have the index 0.
+        out->binding_count = 0U;
+    }
     const char* name = declared_name(type);
     if (!name) {
         put_literal(out, type);
-        return;
+    } else {
+        if (type->owner_package && type->owner_package->name) {
+            put(out, type->owner_package->name);
+            put(out, ".");
+        }
+        put(out, name);
     }
-    if (type->owner_package && type->owner_package->name) {
-        put(out, type->owner_package->name);
-        put(out, ".");
-    }
-    put(out, name);
+    out->binding_count = binding_count;
 }
 
 char* type_identity(const Type* t, Type* const* bindings, size_t binding_count) {

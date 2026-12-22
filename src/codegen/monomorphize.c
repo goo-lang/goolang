@@ -282,10 +282,7 @@ int codegen_generate_comptime_function_instance(CodeGenerator* codegen, TypeChec
 }
 
 // Task 10 (Part A — transitivity): does any of args[0..n) still contain an
-// unbound TYPE_PARAM anywhere in its structure? Recurses through the same
-// Tier-A shapes type_substitute/unify_types do (slice element / pointer
-// pointee / function param+return); every other Type kind is a concrete
-// leaf. Two uses below: (1) filter checker->instantiations down to only the
+// unbound TYPE_PARAM anywhere in its structure? Two uses below: (1) filter checker->instantiations down to only the
 // CONCRETE seeds at worklist start — a symbolic entry (e.g. `Id`'s call
 // recorded from inside `Twice`'s still-uninstantiated body, bound to
 // `Twice`'s own TYPE_PARAM rather than a real type) would hand
@@ -296,31 +293,8 @@ int codegen_generate_comptime_function_instance(CodeGenerator* codegen, TypeChec
 // call's just-substituted args are fully concrete before enqueuing it.
 static int args_contain_typeparam(Type* const* args, size_t n) {
     for (size_t i = 0; i < n; i++) {
-        Type* t = args[i];
-        if (!t) continue;
-        switch (t->kind) {
-            case TYPE_PARAM:
-                return 1;
-            case TYPE_SLICE: {
-                Type* elem = t->data.slice.element_type;
-                if (args_contain_typeparam(&elem, 1)) return 1;
-                break;
-            }
-            case TYPE_POINTER: {
-                Type* pointee = t->data.pointer.pointee_type;
-                if (args_contain_typeparam(&pointee, 1)) return 1;
-                break;
-            }
-            case TYPE_FUNCTION: {
-                if (args_contain_typeparam(t->data.function.param_types,
-                                           t->data.function.param_count))
-                    return 1;
-                Type* ret = t->data.function.return_type;
-                if (args_contain_typeparam(&ret, 1)) return 1;
-                break;
-            }
-            default:
-                break; // concrete leaf (scalar, struct, string, ...)
+        if (type_contains_type_param(args[i])) {
+            return 1;
         }
     }
     return 0;

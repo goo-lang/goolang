@@ -12,13 +12,24 @@
 // for any non-TYPE_PARAM type, and identity for a TYPE_PARAM when there is
 // no active env, the index is out of range, or that slot is unbound
 // (NULL) — callers detect "unbound" by comparing the result against `t`.
-const Type* codegen_resolve_type(CodeGenerator* codegen, const Type* t) {
+static Type* active_binding(const CodeGenerator* codegen, const Type* t) {
     if (t && t->kind == TYPE_PARAM && codegen->active_subst) {
-        int i = t->data.type_param.index;
-        if (i >= 0 && (size_t)i < codegen->active_subst_n && codegen->active_subst[i])
+        const int i = t->data.type_param.index;
+        if (i >= 0 && (size_t)i < codegen->active_subst_n) {
             return codegen->active_subst[i];
+        }
     }
-    return t;
+    return NULL;
+}
+
+const Type* codegen_resolve_type(CodeGenerator* codegen, const Type* t) {
+    const Type* bound = active_binding(codegen, t);
+    return bound ? bound : t;
+}
+
+Type* codegen_instance_type(const CodeGenerator* codegen, Type* t) {
+    Type* bound = active_binding(codegen, t);
+    return bound ? bound : t;
 }
 
 LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type) {

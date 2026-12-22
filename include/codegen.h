@@ -990,6 +990,8 @@ LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type);
 // Returns `t` itself (identity) for any non-TYPE_PARAM type, or for a
 // TYPE_PARAM with no active env / an out-of-range or unbound index.
 const Type* codegen_resolve_type(CodeGenerator* codegen, const Type* t);
+// The same, for a caller that needs a Type it can pass on without const.
+Type* codegen_instance_type(const CodeGenerator* codegen, Type* t);
 LLVMTypeRef codegen_get_basic_type(CodeGenerator* codegen, TypeKind kind);
 LLVMTypeRef codegen_get_array_type(CodeGenerator* codegen, const Type* type);
 LLVMTypeRef codegen_get_struct_type(CodeGenerator* codegen, const Type* type);

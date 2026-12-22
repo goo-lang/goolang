@@ -514,7 +514,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             Type* key_type = (expr->node_type && expr->node_type->kind == TYPE_MAP)
                 ? expr->node_type->data.map.key_type : NULL;
             Type* val_type = (expr->node_type && expr->node_type->kind == TYPE_MAP)
-                ? expr->node_type->data.map.value_type : NULL;
+                ? codegen_instance_type(codegen, expr->node_type->data.map.value_type) : NULL;
             if (!val_type) {
                 codegen_error(codegen, expr->pos, "map literal missing resolved value type");
                 return NULL;
@@ -582,6 +582,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
                 // instead of a real {vtable,data} pair — reviewer finding I1.
                 // interface→interface (already-boxed RHS, reviewer probe p13)
                 // needs no re-box: same layout, falls through unchanged.
+                vv->goo_type = codegen_instance_type(codegen, vv->goo_type);
                 if (val_type->kind == TYPE_INTERFACE &&
                     vv->goo_type && vv->goo_type->kind != TYPE_INTERFACE) {
                     LLVMValueRef boxed = codegen_interface_box(codegen, checker,
@@ -1774,7 +1775,7 @@ bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExpr
     out->map = map;
     out->handle = NULL;
     out->key = codegen_map_key_to_slot(codegen, checker, key, key_type);
-    out->value_type = map_type->data.map.value_type;
+    out->value_type = codegen_instance_type(codegen, map_type->data.map.value_type);
     out->setter = setter;
     value_info_free(key);
     return true;
@@ -1786,9 +1787,10 @@ void codegen_map_element_read_map(CodeGenerator* codegen, MapElement* element) {
 }
 
 bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
-                               const MapElement* element, LLVMValueRef value, Type* type,
+                               const MapElement* element, LLVMValueRef value, Type* value_type,
                                Position pos) {
     GOO_ASSERT(element->handle != NULL);
+    Type* type = codegen_instance_type(codegen, value_type);
     Type* to = element->value_type;
     LLVMValueRef stored = value;
     // A concrete value of an interface-typed map is boxed first: the coercion

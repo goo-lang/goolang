@@ -1,0 +1,7 @@
+true true false
+true true false
+true true false
+4 2 st
+5 qr 2
+6 cd
+true false

@@ -4306,7 +4306,7 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
                                    LLVMValueRef val, Type* declared, int depth, Position pos,
                                    int stringer_ok) {
     // An element of a `[]T` in a generic function has the type of the instance.
-    Type* ty = (Type*)codegen_resolve_type(codegen, declared);
+    Type* ty = codegen_instance_type(codegen, declared);
     LLVMValueRef print_func = LLVMGetNamedFunction(codegen->module, "goo_print");
     if (!print_func) {
         codegen_error(codegen, pos, "goo_print function not found in module");
@@ -4652,7 +4652,7 @@ static LLVMValueRef codegen_build_fmt_value_string(CodeGenerator* codegen, TypeC
                                                     LLVMValueRef acc, LLVMValueRef val,
                                                     Type* declared, int depth, Position pos,
                                                     int stringer_ok) {
-    Type* ty = (Type*)codegen_resolve_type(codegen, declared);
+    Type* ty = codegen_instance_type(codegen, declared);
     LLVMValueRef concat_fn = LLVMGetNamedFunction(codegen->module, "goo_string_concat");
     if (!concat_fn) {
         codegen_error(codegen, pos, "goo_string_concat function not found in module");
@@ -4954,7 +4954,7 @@ static LLVMValueRef codegen_build_fmt_value_string(CodeGenerator* codegen, TypeC
 // order of cases, and refuse what it gives an error for.
 static bool fmt_supported(CodeGenerator* codegen, TypeChecker* checker, Type* ty, int depth,
                           bool stringer_ok) {
-    Type* t = (Type*)codegen_resolve_type(codegen, ty);
+    Type* t = codegen_instance_type(codegen, ty);
     if (!t) {
         return false;
     }

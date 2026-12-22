@@ -414,8 +414,8 @@ static bool discover_stmt(ASTNode* stmt, UnitList* units, size_t unit_idx) {
                 break;
 
             case AST_ARENA_BLOCK: {
-                const ArenaBlockNode* block = (const ArenaBlockNode*)stmt;
-                size_t new_idx = unit_list_push(units, block);
+                ASTNode* body = ((ArenaBlockNode*)stmt)->body;
+                size_t new_idx = unit_list_push(units, (const ArenaBlockNode*)stmt);
                 if (new_idx == BLOCK_ESCAPE_NO_UNIT) return false;
                 // A site declared textually within this block belongs to
                 // IT, not to whatever unit enclosed it (innermost-block
@@ -423,7 +423,7 @@ static bool discover_stmt(ASTNode* stmt, UnitList* units, size_t unit_idx) {
                 // arena block nested even deeper inside `body` is
                 // discovered by this same recursive call and becomes its
                 // own further-nested unit.
-                if (!discover_stmt(block->body, units, new_idx)) return false;
+                if (!discover_stmt(body, units, new_idx)) return false;
                 break;
             }
 
