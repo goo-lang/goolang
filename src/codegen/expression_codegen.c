@@ -1377,8 +1377,7 @@ static void take_operation_type(CodeGenerator* codegen, ValueInfo* operand, Type
         return;
     }
     LLVMTypeRef to = codegen_type_to_llvm(codegen, operation);
-    LLVMTypeRef from = LLVMTypeOf(operand->llvm_value);
-    if (!to || LLVMGetTypeKind(to) != LLVMIntegerTypeKind || LLVMGetTypeKind(from) != LLVMIntegerTypeKind) { return; }
+    GOO_ASSERT(to != NULL);
     operand->llvm_value = LLVMBuildIntCast2(codegen->builder, operand->llvm_value, to,
                                             type_is_signed(operand->goo_type), "op.cast");
     operand->goo_type = operation;

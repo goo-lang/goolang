@@ -5822,9 +5822,9 @@ int type_check_go_stmt(TypeChecker* checker, ASTNode* stmt) {
 // and `*x` for a pointer x and a value receiver. Write that operator into the
 // tree: without it, m changes a copy of x, or reads x too late (issue #581). The
 // escape passes read an explicit `&` already.
-static bool defer_bind_receiver(TypeChecker* checker, const CallExprNode* call) {
-    if (!call->function || call->function->type != AST_SELECTOR_EXPR) { return true; }
-    SelectorExprNode* sel = (SelectorExprNode*)call->function;
+static bool defer_bind_receiver(TypeChecker* checker, ASTNode* callee) {
+    if (!callee || callee->type != AST_SELECTOR_EXPR) { return true; }
+    SelectorExprNode* sel = (SelectorExprNode*)callee;
     const Type* recv = sel->expr->node_type;
     if (!recv || recv->kind == TYPE_INTERFACE || recv->kind == TYPE_PACKAGE) { return true; }
     const char* type_name = type_receiver_name(recv);
@@ -5858,7 +5858,7 @@ int type_check_defer_stmt(TypeChecker* checker, ASTNode* stmt) {
         }
         Type* call_type = type_check_expression(checker, defer_stmt->call);
         if (!call_type) return 0;
-        if (!defer_bind_receiver(checker, (const CallExprNode*)defer_stmt->call)) { return 0; }
+        if (!defer_bind_receiver(checker, ((CallExprNode*)defer_stmt->call)->function)) { return 0; }
     }
 
     return 1;
