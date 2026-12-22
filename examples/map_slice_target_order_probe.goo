@@ -1,0 +1,33 @@
+package main
+
+import "fmt"
+
+// `m[key()][index()] = v` runs key, then index, then the value. The compiler
+// ran the index before the map key when the map value was a slice.
+
+func key(s string) string {
+	fmt.Println("key", s)
+	return s
+}
+
+func index(n int) int {
+	fmt.Println("index", n)
+	return n
+}
+
+func value(n int) int {
+	fmt.Println("value", n)
+	return n
+}
+
+func main() {
+	m := map[string][]int{"a": []int{1, 2, 3}}
+	m[key("a")][index(0)] = value(10)
+	m[key("a")][index(1)] += value(20)
+	m[key("a")][index(2)]++
+	fmt.Println(m["a"])
+
+	p := map[string][]string{"s": []string{"x", "y"}}
+	p[key("s")][index(1)] += "z"
+	fmt.Println(p["s"])
+}

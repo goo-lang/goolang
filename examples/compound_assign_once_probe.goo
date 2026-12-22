@@ -1,0 +1,116 @@
+package main
+
+import "fmt"
+
+// `x op= e` evaluates x once. The compiler evaluated it for the address and
+// again for the value, so a call in the target ran twice and the statement
+// read one element and wrote another (#595).
+
+type P struct {
+	n    int
+	tags []string
+}
+
+var calls = 0
+
+func next() int {
+	calls++
+	return calls
+}
+
+func pick(p *int) *int {
+	fmt.Println("pick")
+	return p
+}
+
+func key(s string) string {
+	fmt.Println("key", s)
+	return s
+}
+
+func value(n int) int {
+	fmt.Println("value", n)
+	return n
+}
+
+func main() {
+	a := []int{10, 20, 30, 40}
+	a[next()] += 5
+	a[next()] -= 1
+	fmt.Println(a, calls)
+
+	calls = 0
+	s := []string{"a", "b", "c"}
+	s[next()] += "z"
+	fmt.Println(s, calls)
+
+	calls = 0
+	rows := [][]int{{1, 2}, {3, 4}, {5, 6}}
+	rows[next()][0] *= 10
+	fmt.Println(rows, calls)
+
+	calls = 0
+	ps := []P{P{1, nil}, P{2, []string{"x", "y"}}, P{3, nil}}
+	ps[next()].n <<= 3
+	fmt.Println(ps[0].n, ps[1].n, ps[2].n, calls)
+	calls = 0
+	ps[next()].tags[0] += "!"
+	fmt.Println(ps[1].tags, calls)
+
+	x := 4
+	*pick(&x) += 2
+	fmt.Println(x)
+
+	ch := make(chan int, 2)
+	ch <- 0
+	ch <- 1
+	a[<-ch] += 1
+	fmt.Println(a, <-ch)
+
+	// The target comes before the value.
+	calls = 0
+	a[next()] += value(7)
+	fmt.Println(a, calls)
+
+	// A map value takes each operator that a variable takes.
+	m := map[string]int{"k": 250}
+	m[key("k")] += value(6)
+	m["k"] -= 1
+	m["k"] *= 3
+	m["k"] /= 7
+	fmt.Println(m["k"])
+	m["k"] %= 64
+	m["k"] <<= 2
+	m["k"] |= 3
+	m["k"] &= 254
+	m["k"] ^= 5
+	m["k"] >>= 1
+	m["new"] += 2
+	fmt.Println(m["k"], m["new"], len(m))
+
+	b := map[int]uint8{1: 200}
+	b[1] += 100
+	b[1] <<= 1
+	b[1] /= 3
+	fmt.Println(b[1])
+	i := map[int]int8{1: -128}
+	i[1] -= 1
+	i[1] >>= 2
+	fmt.Println(i[1])
+
+	f := map[string]float64{"f": 1.5}
+	f["f"] /= 2
+	f["f"] += 1
+	fmt.Println(f["f"])
+
+	t := map[string]string{"t": "a"}
+	t["t"] += "b"
+	t[key("t")] += "c" + t["t"]
+	t["new"] += "n"
+	fmt.Println(t["t"], t["new"])
+
+	// The slice in a map value is shared, so its element is a target too.
+	l := map[string][]int{"l": []int{1, 2}}
+	l[key("l")][1] += 5
+	fmt.Println(l["l"])
+}

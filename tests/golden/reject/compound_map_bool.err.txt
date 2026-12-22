@@ -1,0 +1,1 @@
+Arithmetic operation requires numeric operands

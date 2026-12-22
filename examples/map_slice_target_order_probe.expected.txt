@@ -1,0 +1,12 @@
+key a
+index 0
+value 10
+key a
+index 1
+value 20
+key a
+index 2
+[10 22 4]
+key s
+index 1
+[x yz]

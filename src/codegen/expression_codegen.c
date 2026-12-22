@@ -112,66 +112,41 @@ static void codegen_release_temp_concat_operand(CodeGenerator* codegen,
     }
 }
 
-// `a op b` for two values of the numeric type `type`: the float instruction
-// for a float, the integer one otherwise. Returns NULL for an operator other
-// than + - *, which the caller must report.
-static LLVMValueRef codegen_numeric_op(CodeGenerator* codegen, const Type* type,
-                                       TokenType op, LLVMValueRef a, LLVMValueRef b) {
-    const bool is_float = type_is_float(type);
-    switch (op) {
-        case TOKEN_PLUS:
-            return is_float ? LLVMBuildFAdd(codegen->builder, a, b, "num.fadd")
-                            : LLVMBuildAdd(codegen->builder, a, b, "num.add");
-        case TOKEN_MINUS:
-            return is_float ? LLVMBuildFSub(codegen->builder, a, b, "num.fsub")
-                            : LLVMBuildSub(codegen->builder, a, b, "num.sub");
-        case TOKEN_MULTIPLY:
-            return is_float ? LLVMBuildFMul(codegen->builder, a, b, "num.fmul")
-                            : LLVMBuildMul(codegen->builder, a, b, "num.mul");
-        default:
-            return NULL;
+// `old + 1` for `++` and `old - 1` for `--`, in the numeric type of the operand.
+static LLVMValueRef codegen_step(CodeGenerator* codegen, const Type* type, LLVMValueRef old,
+                                 TokenType postfix_op) {
+    LLVMTypeRef llvm_type = LLVMTypeOf(old);
+    const bool up = postfix_op == TOKEN_INCREMENT;
+    if (type_is_float(type)) {
+        LLVMValueRef one = LLVMConstReal(llvm_type, 1.0);
+        return up ? LLVMBuildFAdd(codegen->builder, old, one, "postfix_inc")
+                  : LLVMBuildFSub(codegen->builder, old, one, "postfix_dec");
     }
+    LLVMValueRef one = LLVMConstInt(llvm_type, 1, 0);
+    return up ? LLVMBuildAdd(codegen->builder, old, one, "postfix_inc")
+              : LLVMBuildSub(codegen->builder, old, one, "postfix_dec");
 }
 
-// The constant 1 of the numeric type `type`, for `x++` and `x--`.
-static LLVMValueRef codegen_numeric_one(const Type* type, LLVMTypeRef llvm_type) {
-    return type_is_float(type) ? LLVMConstReal(llvm_type, 1.0) : LLVMConstInt(llvm_type, 1, 0);
-}
+static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                       TokenType op, ValueInfo* left_val);
 
 // Read-modify-write for a map-index target `m[k]`: read the old value via
-// goo_map_get_sv, compute old <op> rhs (or old +/- 1 for postfix, when
-// rhs_or_null is NULL), and write the result back via goo_map_set_sv.
-// Returns a ValueInfo wrapping either the OLD value or the NEW value
-// (rvalue, not addressable) depending on return_old_value — see that
-// parameter's doc below — or NULL on error (a source-located error has
-// already been emitted).
+// goo_map_get_sv, compute the new one, and write it back via goo_map_set_sv.
+// `stmt` is the statement that does it: a PostfixExprNode (`m[k]++`), or a
+// BinaryExprNode with a compound operator (`m[k] += e`). Returns an rvalue, or
+// NULL on error (a source-located error has already been emitted).
 //
 // Mirrors the `m[k] = v` fast path (this file, TOKEN_ASSIGN's AST_INDEX_EXPR
-// arm, ~line 1110) for the map/key/value plumbing, and the plain read fast
-// path (composite_codegen.c's codegen_generate_index_expr TYPE_MAP arm) for
-// the get+slot_to_value half. This lets `m[k]++`/`m[k] += n` reuse the same
-// runtime calls and slot packing instead of resolving an address — map
-// values are never addressable (see codegen_emit_lvalue_address's
-// AST_INDEX_EXPR arm, which still rejects `&m[k]` / `m[k].F = v`
-// unconditionally; only whole-value RMW is new here).
+// arm) for the map/key/value plumbing, and the plain read fast path
+// (composite_codegen.c's codegen_generate_index_expr TYPE_MAP arm) for the
+// get+slot_to_value half. Map values are never addressable (see
+// codegen_emit_lvalue_address's AST_INDEX_EXPR arm, which still rejects
+// `&m[k]` / `m[k].F = v` unconditionally; only whole-value RMW is here).
 //
-// return_old_value: which value the caller gets back. The write-back
-// (goo_map_set_sv) always stores `newv` regardless of this flag — only the
-// RETURNED ValueInfo differs:
-//   - true  (postfix m[k]++/m[k]--): C postfix semantics return the value
-//     BEFORE the op, matching the pre-existing non-map postfix path
-//     (AST_POSTFIX_EXPR below, `return value_info_new(NULL, loaded, ...)`
-//     where `loaded` is read before the store).
-//   - false (compound-assign m[k] += n / -= / *=): matches the non-map
-//     compound-assign arm's `return newval;` (codegen_generate_binary_expr),
-//     which is the value AFTER the op.
-// A named bool is used instead of overloading rhs_or_null==NULL for this,
-// since that already carries a distinct meaning (postfix's implicit +/-1
-// vs. compound-assign's explicit RHS expression) and conflating the two
-// would make call sites harder to read.
+// The result matches the path for an addressable target: `m[k]++` gives the
+// value BEFORE the step, `m[k] += e` the value AFTER the operation.
 static ValueInfo* codegen_map_index_rmw(CodeGenerator* codegen, TypeChecker* checker,
-                                        ASTNode* index_node, TokenType base_op,
-                                        ASTNode* rhs_or_null, bool return_old_value) {
+                                        ASTNode* index_node, ASTNode* stmt) {
     IndexExprNode* idx = (IndexExprNode*)index_node;
     Type* base_t = type_check_expression(checker, idx->expr);
     if (!base_t || base_t->kind != TYPE_MAP) return NULL;
@@ -205,28 +180,20 @@ static ValueInfo* codegen_map_index_rmw(CodeGenerator* codegen, TypeChecker* che
                                            get_fn, gargs, 2, "rmw_get");
     LLVMValueRef old_val = codegen_map_slot_to_value(codegen, old_slot, val_type);
 
-    // rhs value: the RHS expr (loaded to a scalar if it's itself an lvalue,
-    // same auto-load every other RHS site in this file performs), or a
-    // constant 1 for postfix ++/--.
-    LLVMValueRef rhs;
-    if (rhs_or_null) {
-        ValueInfo* rv = codegen_generate_expression(codegen, checker, rhs_or_null);
-        if (!rv) { value_info_free(mv); value_info_free(kv); return NULL; }
-        rhs = rv->is_lvalue && rv->goo_type
-              ? LLVMBuildLoad2(codegen->builder, codegen_type_to_llvm(codegen, rv->goo_type), rv->llvm_value, "rmw_rhs")
-              : rv->llvm_value;
-        value_info_free(rv);
+    LLVMValueRef newv;
+    LLVMValueRef resultv;
+    if (stmt->type == AST_POSTFIX_EXPR) {
+        newv = codegen_step(codegen, val_type, old_val, ((const PostfixExprNode*)stmt)->operator);
+        resultv = old_val;
     } else {
-        rhs = codegen_numeric_one(val_type, codegen_type_to_llvm(codegen, val_type));
-    }
-
-    // new = old <op> rhs. v1 admits + - * on numeric map values; anything else
-    // is an explicit error, not a silent miscompile.
-    LLVMValueRef newv = codegen_numeric_op(codegen, val_type, base_op, old_val, rhs);
-    if (!newv) {
-        codegen_error(codegen, index_node->pos,
-                      "unsupported compound op on map value (v1: + - *)");
-        value_info_free(mv); value_info_free(kv); return NULL;
+        ValueInfo* computed = codegen_binary_op_on(
+            codegen, checker, stmt, token_compound_base(((const BinaryExprNode*)stmt)->operator),
+            value_info_new(NULL, old_val, val_type));
+        if (!computed) { value_info_free(mv); value_info_free(kv); return NULL; }
+        newv = codegen_coerce_to_type(codegen, computed->llvm_value,
+                                      type_is_signed(computed->goo_type), LLVMTypeOf(old_val));
+        resultv = newv;
+        value_info_free(computed);
     }
 
     // goo_map_set_sv(m, kslot, value_to_slot(new))
@@ -236,7 +203,7 @@ static ValueInfo* codegen_map_index_rmw(CodeGenerator* codegen, TypeChecker* che
 
     value_info_free(mv);
     value_info_free(kv);
-    return value_info_new(NULL, return_old_value ? old_val : newv, val_type);
+    return value_info_new(NULL, resultv, val_type);
 }
 #endif
 
@@ -508,8 +475,6 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             ValueInfo* target;
             LLVMTypeRef elem_llvm;
             LLVMValueRef loaded;
-            LLVMValueRef updated;
-            const TokenType op = p->operator == TOKEN_INCREMENT ? TOKEN_PLUS : TOKEN_MINUS;
 
             // `m[k]++` / `m[k]--`: map values are never addressable (see
             // codegen_emit_lvalue_address's AST_INDEX_EXPR arm below), so
@@ -521,14 +486,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
                 IndexExprNode* pidx = (IndexExprNode*)p->operand;
                 const Type* pbase_t = type_check_expression(checker, pidx->expr);
                 if (pbase_t && pbase_t->kind == TYPE_MAP) {
-                    // Postfix returns the PRE-increment (old) value — same
-                    // rule as the addressable-lvalue postfix path just below
-                    // (`loaded` is captured before the store). Without
-                    // return_old_value=true here, `m[k]++` would silently
-                    // diverge from `i++`'s semantics depending on whether
-                    // the operand is a map index or a plain variable.
-                    return codegen_map_index_rmw(codegen, checker, p->operand, op,
-                                                 NULL, /*return_old_value=*/true);
+                    return codegen_map_index_rmw(codegen, checker, p->operand, expr);
                 }
             }
 
@@ -543,9 +501,9 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
                 ? codegen_type_to_llvm(codegen, target->goo_type)
                 : LLVMInt32TypeInContext(codegen->context);
             loaded = LLVMBuildLoad2(codegen->builder, elem_llvm, target->llvm_value, "postfix_load");
-            updated = codegen_numeric_op(codegen, target->goo_type, op, loaded,
-                                         codegen_numeric_one(target->goo_type, elem_llvm));
-            LLVMBuildStore(codegen->builder, updated, target->llvm_value);
+            LLVMBuildStore(codegen->builder,
+                           codegen_step(codegen, target->goo_type, loaded, p->operator),
+                           target->llvm_value);
             return value_info_new(NULL, loaded, target->goo_type);
         }
         case AST_PAREN_EXPR: {
@@ -1171,6 +1129,10 @@ ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* chec
                 inner->expr->node_type->kind == TYPE_MAP) {
                 Type* map_val_type = ix->expr->node_type;
                 if (map_val_type && map_val_type->kind == TYPE_SLICE) {
+                    // The map value first, then the index: Go runs the calls of
+                    // `m[key()][index()] = v` from left to right.
+                    ValueInfo* slice_val = codegen_generate_expression(codegen, checker, ix->expr);
+                    if (!slice_val) return NULL;
                     ValueInfo* index_val = codegen_generate_expression(codegen, checker, ix->index);
                     if (!index_val) return NULL;
                     if (index_val->is_lvalue && index_val->goo_type) {
@@ -1181,9 +1143,6 @@ ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* chec
                         }
                     }
                     LLVMValueRef idx64 = codegen_widen_index(codegen, index_val);
-
-                    ValueInfo* slice_val = codegen_generate_expression(codegen, checker, ix->expr);
-                    if (!slice_val) return NULL;
                     return codegen_emit_slice_elem_lvalue(codegen, map_val_type,
                                                           slice_val->llvm_value, idx64, expr);
                 }
@@ -1739,6 +1698,45 @@ static LLVMValueRef codegen_struct_eq_to_i1(CodeGenerator* codegen, TypeChecker*
                          want_equal ? "seq.eq" : "seq.ne");
 }
 
+#if LLVM_AVAILABLE
+// Compound assignment `x op= e`: load x, apply the operator, store the result
+// back. x is evaluated ONCE, for its address, because a call in it (`a[f()] += 1`)
+// must run once (#595). Returns the new value.
+static ValueInfo* codegen_generate_compound_assign(CodeGenerator* codegen, TypeChecker* checker,
+                                                   ASTNode* expr) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+
+    // A map value has no address, so it goes to the read-modify-write helper.
+    if (binary->left->type == AST_INDEX_EXPR) {
+        IndexExprNode* index = (IndexExprNode*)binary->left;
+        const Type* base_type = type_check_expression(checker, index->expr);
+        if (base_type && base_type->kind == TYPE_MAP) {
+            return codegen_map_index_rmw(codegen, checker, binary->left, expr);
+        }
+    }
+
+    ValueInfo* target = codegen_emit_lvalue_address(codegen, checker, binary->left);
+    LLVMTypeRef target_llvm = (target && target->is_lvalue && target->goo_type)
+        ? codegen_type_to_llvm(codegen, target->goo_type) : NULL;
+    if (!target_llvm) {
+        codegen_error(codegen, expr->pos,
+                      "Compound-assignment target must be an addressable lvalue");
+        return NULL;
+    }
+    LLVMValueRef old = LLVMBuildLoad2(codegen->builder, target_llvm, target->llvm_value, "casn.old");
+    ValueInfo* newval = codegen_binary_op_on(codegen, checker, expr,
+                                             token_compound_base(binary->operator),
+                                             value_info_new(NULL, old, target->goo_type));
+    if (!newval) return NULL;
+    // A mixed-width operation can give a wider value than the target holds.
+    LLVMBuildStore(codegen->builder,
+                   codegen_coerce_to_type(codegen, newval->llvm_value,
+                                          type_is_signed(newval->goo_type), target_llvm),
+                   target->llvm_value);
+    return newval;
+}
+#endif
+
 ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -1748,74 +1746,8 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
     
     BinaryExprNode* binary = (BinaryExprNode*)expr;
 
-    // Compound assignment (x += e, x &= e, ...): lower to load-op-store. Resolve
-    // the target address, then temporarily retype this node to the BASE operator
-    // and recurse — that reuses the full binary-op codegen (operand width
-    // coercion, signedness) to compute `x <op> e`, loading x from the same
-    // lvalue. Store the result back, coerced to the target's width like a plain
-    // assignment.
-    {
-        const TokenType base_op = token_compound_base(binary->operator);
-        if (base_op != TOKEN_UNKNOWN) {
-            // `m[k] += n` (and m[k]-=, m[k]*=, ...): map values are never
-            // addressable (see codegen_emit_lvalue_address's AST_INDEX_EXPR
-            // arm below, which still rejects &m[k] / m[k].F = v
-            // unconditionally), so route to the read-modify-write helper
-            // BEFORE resolving an lvalue address — mirrors the `m[k] = v`
-            // fast path's map detection (type_check_expression + TYPE_MAP)
-            // a few dozen lines down in this same function's TOKEN_ASSIGN
-            // arm. Unsupported ops (anything but + - *) are rejected inside
-            // the helper, not here — v1 admits only + - * on map values.
-            if (binary->left->type == AST_INDEX_EXPR) {
-                IndexExprNode* cidx = (IndexExprNode*)binary->left;
-                Type* cbase_t = type_check_expression(checker, cidx->expr);
-                if (cbase_t && cbase_t->kind == TYPE_MAP) {
-                    // Compound-assign returns the POST-op (new) value — matches
-                    // the non-map compound-assign arm's `return newval;` a few
-                    // dozen lines down, which evaluates `x <op> e` and hands
-                    // back the result already stored into x.
-                    return codegen_map_index_rmw(codegen, checker, binary->left, base_op,
-                                                 binary->right, /*return_old_value=*/false);
-                }
-            }
-
-            ValueInfo* target = codegen_emit_lvalue_address(codegen, checker, binary->left);
-            if (!target || !target->is_lvalue) {
-                codegen_error(codegen, expr->pos,
-                              "Compound-assignment target must be an addressable lvalue");
-                return NULL;
-            }
-            binary->operator = base_op;
-            ValueInfo* newval = codegen_generate_binary_expr(codegen, checker, expr);
-            binary->operator = (base_op == TOKEN_PLUS)     ? TOKEN_PLUS_ASSIGN
-                             : (base_op == TOKEN_MINUS)    ? TOKEN_MINUS_ASSIGN
-                             : (base_op == TOKEN_MULTIPLY) ? TOKEN_MUL_ASSIGN
-                             : (base_op == TOKEN_DIVIDE)   ? TOKEN_DIV_ASSIGN
-                             : (base_op == TOKEN_MODULO)   ? TOKEN_MOD_ASSIGN
-                             : (base_op == TOKEN_BIT_AND)  ? TOKEN_AND_ASSIGN
-                             : (base_op == TOKEN_BIT_OR)   ? TOKEN_OR_ASSIGN
-                             : (base_op == TOKEN_BIT_XOR)  ? TOKEN_XOR_ASSIGN
-                             : (base_op == TOKEN_LSHIFT)   ? TOKEN_LSHIFT_ASSIGN
-                                                           : TOKEN_RSHIFT_ASSIGN;
-            if (!newval) return NULL;
-            LLVMValueRef sval = newval->llvm_value;
-            if (target->goo_type &&
-                LLVMGetTypeKind(LLVMTypeOf(sval)) == LLVMIntegerTypeKind) {
-                LLVMTypeRef tt = codegen_type_to_llvm(codegen, target->goo_type);
-                if (tt && LLVMGetTypeKind(tt) == LLVMIntegerTypeKind) {
-                    unsigned sw = LLVMGetIntTypeWidth(LLVMTypeOf(sval));
-                    unsigned tw = LLVMGetIntTypeWidth(tt);
-                    if (sw > tw)
-                        sval = LLVMBuildTrunc(codegen->builder, sval, tt, "casn.trunc");
-                    else if (sw < tw)
-                        sval = (newval->goo_type && type_is_signed(newval->goo_type))
-                            ? LLVMBuildSExt(codegen->builder, sval, tt, "casn.sext")
-                            : LLVMBuildZExt(codegen->builder, sval, tt, "casn.zext");
-                }
-            }
-            LLVMBuildStore(codegen->builder, sval, target->llvm_value);
-            return newval;
-        }
+    if (token_compound_base(binary->operator) != TOKEN_UNKNOWN) {
+        return codegen_generate_compound_assign(codegen, checker, expr);
     }
 
     // Special handling for assignment
@@ -2533,6 +2465,20 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
         }
     }
 
+    return codegen_binary_op_on(codegen, checker, expr, binary->operator, left_val);
+#endif
+}
+
+#if LLVM_AVAILABLE
+// `left op right`, where `expr` is a BinaryExprNode, `left_val` is the loaded
+// value of its left operand, and the right operand is still to be evaluated.
+// `op` is the operator to apply: for a compound assignment `x op= e` that is
+// the base operator, and `left_val` is what x holds, so x is not evaluated
+// again. Consumes `left_val`.
+static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                       TokenType op, ValueInfo* left_val) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+    if (!left_val) return NULL;
     ValueInfo* right_val = codegen_generate_expression(codegen, checker, binary->right);
     if (!right_val) {
         value_info_free(left_val);
@@ -2553,7 +2499,7 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
     // M3: reconcile an int literal operand's width to the other operand's
     // type so e.g. `int64_var == -1` compares i64-to-i64, not i64-to-i32.
     // The count of a shift has a type of its own (issue #582).
-    const bool is_shift = binary->operator == TOKEN_LSHIFT || binary->operator == TOKEN_RSHIFT;
+    const bool is_shift = op == TOKEN_LSHIFT || op == TOKEN_RSHIFT;
     if (!is_shift) {
         coerce_int_literal_operand(codegen, binary->left, left_val,
                                    binary->right, right_val);
@@ -2676,12 +2622,12 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
         // 2^32 even though the untyped const deBruijn32 is int64 here (the type
         // checker already types the result uint32). Comparisons are excluded —
         // their result is bool, so they keep the widen-narrower-to-wider rule.
-        int is_cmp = (binary->operator == TOKEN_EQ || binary->operator == TOKEN_NE ||
-                      binary->operator == TOKEN_LT || binary->operator == TOKEN_LE ||
-                      binary->operator == TOKEN_GT || binary->operator == TOKEN_GE);
+        int is_cmp = (op == TOKEN_EQ || op == TOKEN_NE ||
+                      op == TOKEN_LT || op == TOKEN_LE ||
+                      op == TOKEN_GT || op == TOKEN_GE);
         unsigned target_w = 0;
         LLVMTypeRef target_t = NULL;
-        if (!is_cmp && result_type && type_is_integer(result_type)) {
+        if (!is_cmp && type_is_integer(result_type)) {
             target_t = codegen_type_to_llvm(codegen, result_type);
             if (target_t && LLVMGetTypeKind(target_t) == LLVMIntegerTypeKind)
                 target_w = LLVMGetIntTypeWidth(target_t);
@@ -2707,7 +2653,7 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
     }
 
     // Generate operation based on operator and types
-    switch (binary->operator) {
+    switch (op) {
         // Arithmetic operators
         case TOKEN_PLUS:
             if (left_val->goo_type && left_val->goo_type->kind == TYPE_STRING) {
@@ -3025,7 +2971,7 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
     // future regression reintroducing a re-check, or a bug in the
     // untyped-operand adapters) that deserves a compiler-bug error, not a
     // silent second guess.
-    if (result_type && !type_is_float(result_type)) {
+    if (!type_is_float(result_type)) {
         LLVMTypeKind result_kind = LLVMGetTypeKind(LLVMTypeOf(result));
         if (result_kind == LLVMFloatTypeKind || result_kind == LLVMDoubleTypeKind) {
             codegen_error(codegen, expr->pos,
@@ -3038,8 +2984,8 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
     }
 
     return value_info_new(NULL, result, result_type);
-#endif
 }
+#endif
 
 ValueInfo* codegen_generate_unary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE

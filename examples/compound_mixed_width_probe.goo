@@ -1,0 +1,31 @@
+package main
+
+import "fmt"
+
+// Goo accepts two forms that Go refuses. The first is a compound assignment
+// with a value of a wider type: the result must have the width of the target.
+// A float64 result was stored into a float32 element and overwrote the next
+// element. The second is `m[k]++` as a value, which is the value before the
+// step. The expected output is from Go with explicit conversions.
+
+func main() {
+	var wide float64 = 2.5
+	a := [2]float32{1, 7}
+	a[0] += wide
+	s := []float32{1, 7}
+	s[0] *= wide
+	var x float32 = 1
+	x -= wide
+	m := map[string]float32{"k": 4}
+	m["k"] /= wide
+	fmt.Println(a, s, x, m["k"])
+
+	var big int64 = 200
+	b := [2]int8{1, 7}
+	b[0] += big
+	fmt.Println(b)
+
+	n := map[string]int{"k": 1}
+	old := n["k"]++
+	fmt.Println(old, n["k"])
+}
