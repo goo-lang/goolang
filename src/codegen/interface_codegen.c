@@ -33,15 +33,16 @@ static char* type_symbol(const CodeGenerator* codegen, const char* prefix, const
                          int pointer_form, const Type* iface, const char* method) {
     char* type_id = type_identity(concrete, codegen->active_subst, codegen->active_subst_n);
     char* iface_id = iface ? type_identity(iface, codegen->active_subst, codegen->active_subst_n)
-                           : xstrdup("");
+                           : NULL;
+    const char* iface_name = iface_id ? iface_id : "";
     const char* form = pointer_form ? "$ptr$" : "";
     const char* method_name = method ? method : "";
     // Two dots and the end of the string.
-    const size_t size = strlen(prefix) + strlen(form) + strlen(type_id) + strlen(iface_id) +
+    const size_t size = strlen(prefix) + strlen(form) + strlen(type_id) + strlen(iface_name) +
                         strlen(method_name) + 3U;
     char* symbol = xmalloc(size);
     (void)snprintf(symbol, size, "%s%s%s%s%s%s%s", prefix, form, type_id, iface ? "." : "",
-                   iface_id, method ? "." : "", method_name);
+                   iface_name, method ? "." : "", method_name);
     free(type_id);
     free(iface_id);
     return symbol;

@@ -509,13 +509,8 @@ char* codegen_pkg_mangled_symbol(const char* pkg_name, const char* base);
 
 // Task 7: monomorphization name mangling (src/codegen/monomorphize.c). Used
 // by Tasks 9-10 to name each concrete instantiation of a generic function.
-// Both return a malloc'd string; caller frees.
-//
-// codegen_type_mangle_token: a nameable token for one concrete type --
-// `int`, `string`, `float64`, `ptr_<tok>`, `slice_<tok>`, etc.
-char* codegen_type_mangle_token(const Type* t);
-// codegen_mangle_instance: `base` + type args -> `base__tok0__tok1...`, e.g.
-// `Map` + {int, string} -> `Map__int__string`.
+// codegen_mangle_instance: `base` + type_identity of each type argument, e.g.
+// `Map` + {int, string} -> `Map__int64__string`. Malloc'd; caller frees.
 char* codegen_mangle_instance(const char* base, Type* const* args, size_t n);
 
 // Comptime+generic composition (sub-project 2), decision 3: `base` + type

@@ -7,6 +7,11 @@ import "fmt"
 
 type list []int
 
+// The name must not be the symbol of an instance for `[]int64`.
+type slice_int64 struct{ s string }
+
+func show[T any](v T) string { return fmt.Sprint(v) }
+
 func box[U any](v U) any { return v }
 
 func boxMap[T any](v T) any {
@@ -67,6 +72,8 @@ func main() {
 	b := arrayOf("q")
 	fmt.Println(a[1]+1, b[0]+"r", len(a))
 	fmt.Println(<-chanOf(5)+1, <-chanOf("c")+"d")
+
+	fmt.Println(show([]int64{1, 2}), show(slice_int64{"x"}))
 
 	var l any = named("x")
 	_, ok10 := l.(list)

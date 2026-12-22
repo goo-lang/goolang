@@ -8,19 +8,6 @@
 // can be unit-probed standalone; Tasks 9-10 call them from the monomorphization
 // worklist to name each concrete instantiation (e.g. `Id[int]` -> `Id__int`).
 
-// Per-file str_dup idiom (see src/types/types.c and friends) rather than a
-// project-wide symbol: no header in this codebase declares a shared
-// non-static str_dup, so every translation unit that wants one defines its
-// own static copy. NULL-safe (mirrors the other copies), even though every
-// call site below already guards against a NULL argument.
-static char* str_dup(const char* str) {
-    if (!str) return NULL;
-    size_t len = strlen(str);
-    char* dup = malloc(len + 1);
-    if (dup) memcpy(dup, str, len + 1);
-    return dup;
-}
-
 // Task C (explicit generic instantiation, f[T](...)): per-file static copy
 // of call_codegen.c's identically-named/identically-bodied helper (same
 // per-TU-duplication convention str_dup above already follows). Recognizes
@@ -45,34 +32,13 @@ static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
     return NULL;
 }
 
-// A nameable, unique-enough token for a concrete type, suitable for splicing
-// into an LLVM symbol name. Recurses through pointer/slice wrappers so
-// `*[]int` -> "ptr_slice_int"; every other kind gives its type_identity, so
-// two different types never share an instance.
-char* codegen_type_mangle_token(const Type* t) {
-    if (!t) return str_dup("void");
-    switch (t->kind) {
-        case TYPE_POINTER: {
-            char* inner = codegen_type_mangle_token(t->data.pointer.pointee_type);
-            char* out = xmalloc(strlen(inner) + 5);
-            sprintf(out, "ptr_%s", inner); free(inner); return out;
-        }
-        case TYPE_SLICE: {
-            char* inner = codegen_type_mangle_token(t->data.slice.element_type);
-            char* out = xmalloc(strlen(inner) + 7);
-            sprintf(out, "slice_%s", inner); free(inner); return out;
-        }
-        default:
-            return type_identity(t, NULL, 0);
-    }
-}
-
 // `base` + `{args[0..n)}` -> `base__tok0__tok1...`, e.g. `Map` + {int,string}
-// -> `Map__int__string`. Caller frees the result.
+// -> `Map__int64__string`. A token is the identity of the type, so two different
+// types never share an instance. Caller frees the result.
 char* codegen_mangle_instance(const char* base, Type* const* args, size_t n) {
     size_t cap = strlen(base) + 1;
     char** toks = xcalloc(n ? n : 1, sizeof(char*));
-    for (size_t i = 0; i < n; i++) { toks[i] = codegen_type_mangle_token(args[i]); cap += strlen(toks[i]) + 2; }
+    for (size_t i = 0; i < n; i++) { toks[i] = type_identity(args[i], NULL, 0U); cap += strlen(toks[i]) + 2; }
     char* out = xmalloc(cap); strcpy(out, base);
     for (size_t i = 0; i < n; i++) { strcat(out, "__"); strcat(out, toks[i]); free(toks[i]); }
     free(toks); return out;
