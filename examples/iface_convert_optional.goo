@@ -1,0 +1,163 @@
+package main
+
+import "fmt"
+
+// An interface value goes into a ?I or a !I slot of another interface type.
+// The wrap must convert the value first (interface_convert.c): each place here
+// stored the method table of the first type, and the call then crashed.
+
+type AB interface {
+	A() int
+	B() string
+}
+
+type B interface{ B() string }
+
+type S struct{ N int }
+
+func (s S) A() int    { return s.N }
+func (s S) B() string { return "S" }
+
+type P struct{ N int }
+
+func (p *P) A() int    { return p.N }
+func (p *P) B() string { return "P" }
+
+type Holder struct {
+	K int
+	V ?B
+}
+
+func show(where string, b ?B) {
+	if let v = b {
+		if v == nil {
+			fmt.Println(where, "nil")
+			return
+		}
+		fmt.Println(where, v.B())
+	} else {
+		fmt.Println(where, "absent")
+	}
+}
+
+func result(x AB) ?B { return x }
+
+func results(x AB) (int, ?B) { return 1, x }
+
+func named(x AB) (b ?B) {
+	b = x
+	return
+}
+
+func pair(x AB) (int, AB) { return 2, x }
+
+func forwarded(x AB) (int, ?B) { return pair(x) }
+
+func each(v ...?B) {
+	for _, b := range v {
+		show("variadic", b)
+	}
+}
+
+func started(b ?B, done chan int) {
+	show("go", b)
+	done <- 1
+}
+
+func optional(x AB) {
+	show("argument", x)
+	show("result", result(x))
+	n, b := results(x)
+	show("results", b)
+	show("named result", named(x))
+	n, b = forwarded(x)
+	show("forwarded result", b)
+	each(x, nil)
+	done := make(chan int)
+	go started(x, done)
+	<-done
+
+	var c ?B = x
+	show("declaration", c)
+	c = nil
+	c = x
+	show("assignment", c)
+	c, b = nil, x
+	show("tuple", c)
+	show("tuple", b)
+	n, c = pair(x)
+	fmt.Println(n)
+	show("spread", c)
+
+	h := Holder{K: 1, V: x}
+	show("field value", h.V)
+	h.V = nil
+	h.V = x
+	show("field", h.V)
+	s := []?B{x, nil}
+	show("slice literal", s[0])
+	s = append(s, x)
+	show("append", s[2])
+	a := [2]?B{x, nil}
+	show("array literal", a[0])
+	m := map[string]?B{"a": x, "b": nil}
+	show("map literal", m["a"])
+	show("map literal", m["b"])
+	m["b"] = x
+	show("map element", m["b"])
+	q := make(chan ?B, 1)
+	q <- x
+	show("send", <-q)
+	r := make(chan AB, 1)
+	r <- x
+	select {
+	case b = <-r:
+	}
+	show("select receive", b)
+}
+
+func value(x AB, fail bool) !B {
+	if fail {
+		return error("failed")
+	}
+	return x
+}
+
+func anyValue(x AB) !any { return x }
+
+func forward(x AB) !B {
+	y := try source(x)
+	return y
+}
+
+func source(x AB) !AB { return x }
+
+func union(x AB) {
+	b := value(x, false) catch e {
+		fmt.Println(e)
+		return
+	}
+	show("union", b)
+	b = value(nil, true) catch e {
+		x
+	}
+	show("catch value", b)
+	b = forward(x) catch e {
+		return
+	}
+	show("try", b)
+	v := anyValue(x) catch e {
+		return
+	}
+	_, isS := v.(S)
+	_, isP := v.(*P)
+	fmt.Println(isS, isP)
+}
+
+func main() {
+	for _, x := range []AB{S{N: 1}, &P{N: 2}, nil} {
+		fmt.Println("---")
+		optional(x)
+		union(x)
+	}
+}

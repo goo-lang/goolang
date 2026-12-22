@@ -1,0 +1,169 @@
+--- S
+argument S Sx
+result S Sx
+1 S
+results S Sx
+2
+named result S Sx
+3
+forwarded result S Sx
+variadic S Sx
+any S ?
+generic S
+method S Sx
+method S Sx
+closure S Sx
+go S Sx
+defer S Sx
+declaration S Sx
+assignment S Sx
+package variable S Sx
+pointer S Sx
+field value S Sx
+field S Sx
+tuple S Sx
+tuple S Sx
+3
+spread S Sx
+range S Sx
+slice literal S Sx
+slice element S Sx
+append S Sx
+array literal S Sx
+array element S Sx
+map literal S Sx
+map element S Sx
+map key 1 2
+send S Sx
+select send S Sx
+select receive S Sx
+other order Sx 7
+switch 7 Sx
+embedded Sx
+--- *P
+argument *P P
+result *P P
+1 *P
+results *P P
+2
+named result *P P
+3
+forwarded result *P P
+variadic *P P
+any *P ?
+generic *P
+method *P P
+method *P P
+closure *P P
+go *P P
+defer *P P
+declaration *P P
+assignment *P P
+package variable *P P
+pointer *P P
+field value *P P
+field *P P
+tuple *P P
+tuple *P P
+3
+spread *P P
+range *P P
+slice literal *P P
+slice element *P P
+append *P P
+array literal *P P
+array element *P P
+map literal *P P
+map element *P P
+map key 1 2
+send *P P
+select send *P P
+select receive *P P
+other order P 4
+switch 5 P
+embedded P
+--- Num
+argument Num Num
+result Num Num
+1 Num
+results Num Num
+2
+named result Num Num
+3
+forwarded result Num Num
+variadic Num Num
+any Num ?
+generic Num
+method Num Num
+method Num Num
+closure Num Num
+go Num Num
+defer Num Num
+declaration Num Num
+assignment Num Num
+package variable Num Num
+pointer Num Num
+field value Num Num
+field Num Num
+tuple Num Num
+tuple Num Num
+3
+spread Num Num
+range Num Num
+slice literal Num Num
+slice element Num Num
+append Num Num
+array literal Num Num
+array element Num Num
+map literal Num Num
+map element Num Num
+map key 1 2
+send Num Num
+select send Num Num
+select receive Num Num
+other order Num 5
+switch 5 Num
+embedded Num
+--- nil
+argument nil
+result nil
+1 nil
+results nil
+2
+named result nil
+3
+forwarded result nil
+variadic nil
+any nil ?
+generic nil
+method nil
+method nil
+closure nil
+go nil
+defer nil
+declaration nil
+assignment nil
+package variable nil
+pointer nil
+field value nil
+field nil
+tuple nil
+tuple nil
+3
+spread nil
+range nil
+slice literal nil
+slice element nil
+append nil
+array literal nil
+array element nil
+map literal nil
+map element nil
+map key 1 2
+send nil
+select send nil
+select receive nil
+nil has no type: false
+false true
+a miss is nil
+false true

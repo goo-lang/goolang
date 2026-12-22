@@ -2,3 +2,11 @@
 4
 get-set get-only
 true false get-set
+true
+8 8
+get-set 2 2
+box no mark no mark no mark
+counter box
+mine no mark in main no mark in main
+b box no named mark
+box no tag no tag in main mine
