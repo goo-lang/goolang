@@ -860,6 +860,55 @@ static Type* adapt_field_init_value(TypeChecker* checker, ASTNode* v, Type* fiel
     return vt;
 }
 
+// The parser reads `Table{}` and `Table{k: 3}` as struct literals, because it
+// cannot know that Table is a map type (issue #525). Make the node a map literal
+// IN PLACE: the parent keeps its pointer, and each later pass, the release
+// analysis too, sees only the map literal that it already knows.
+static Type* type_check_map_from_struct_literal(TypeChecker* checker, ASTNode* expr) {
+    StructLiteralNode lit = *(StructLiteralNode*)expr;
+    if (lit.field_count > 0U && !lit.field_names) {
+        type_error(checker, expr->pos, "missing key in map literal");
+        return NULL;
+    }
+    for (size_t n = 0; n < lit.field_count; n++) {
+        if (!lit.field_names[n]) {
+            type_error(checker, expr->pos,
+                       "mixture of key: value and value elements in a map literal");
+            return NULL;
+        }
+    }
+
+    BasicTypeNode* named = xcalloc(1, sizeof(BasicTypeNode));
+    named->base.type = AST_BASIC_TYPE;
+    named->base.pos = expr->pos;
+    named->name = lit.type_name;
+    named->package = lit.type_package;
+
+    // A key that is a name is a variable or a constant here, not a field.
+    ASTNode* keys = NULL;
+    size_t i = 0;
+    for (const ASTNode* value = lit.field_values; value; value = value->next) {
+        ASTNode* key = (ASTNode*)ast_identifier_new(lit.field_names[i], value->pos);
+        free(lit.field_names[i]);
+        i++;
+        if (keys) {
+            ast_add_child(keys, key);
+        } else {
+            keys = key;
+        }
+    }
+    free(lit.field_names);
+
+    static_assert(sizeof(MapLitNode) <= sizeof(StructLiteralNode),
+                  "a map literal must fit in the node that it replaces");
+    MapLitNode* map = (MapLitNode*)expr;
+    map->base.type = AST_PAREN_EXPR;
+    map->map_type = (ASTNode*)named;
+    map->keys = keys;
+    map->values = lit.field_values;
+    return type_check_expression(checker, expr);
+}
+
 // `Point{x: 3, y: 4}` / `Point{3, 4}`. Omitted keyed fields take their
 // zero value (Go semantics — matches the zero-initializing alloca that
 // `var p Point` already gets in codegen); positional form must cover
@@ -976,9 +1025,12 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
         return struct_type;
     }
 
-    // TODO(follow-up): named map/array composite literals (e.g. `type M map[K]V;
-    // M{k: v}`) fall through to this rejection — supporting them is a deliberate
-    // deferral until the map/array composite-literal lowering path is wired up.
+    if (struct_type->kind == TYPE_MAP) {
+        return type_check_map_from_struct_literal(checker, expr);
+    }
+
+    // TODO(follow-up): a named array composite literal (`type A [2]int; A{1, 2}`)
+    // falls through to this rejection.
     if (struct_type->kind != TYPE_STRUCT) {
         type_error(checker, expr->pos,
                    "'%s' is not a struct type, cannot use composite literal",

@@ -1,0 +1,1 @@
+named_map_literal_unknown_key_reject.goo:9:21: error: Undefined variable 'absent'
