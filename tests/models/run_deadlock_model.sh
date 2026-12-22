@@ -7,13 +7,17 @@
 #   K         asleep_streak threshold, >= 1
 #   DETECTOR  1 (default) detector on, 0 detector never aborts (positive control)
 #   FIX       0 (default) the protocol as it is today, 1 the corrected protocol
-#             (the signaller removes a woken waiter from the blocked set)
+#             (the signaller removes a woken waiter from the blocked set),
+#             2 the parking protocol with a pool of W run tokens (W has no
+#             default: pass it in MODEL_DEFS, for example MODEL_DEFS='-DW=2';
+#             the model refuses to build without it, which exits 2)
 #
 # Environment:
 #   PAN_ARGS    extra flags passed to ./pan (for example "-m100000 -w26")
 #   CC          C compiler, flags allowed (default cc; e.g. CC='cc -DMEMLIM=1')
 #   MODEL_DEFS  extra -D flags for spin, for the teeth mutants and the spurious
-#               wakeup option (for example "-DDOUBLE_DEC=1"). The verdict line
+#               wakeup option (for example "-DDOUBLE_DEC=1"), and W under
+#               FIX=2 (for example "-DW=1 -DHOLD_WORKER=1"). The verdict line
 #               prints the whole define set, so no run is unrecorded.
 #   KEEP_DIR    directory to copy the model, pan sources and any .trail into
 #               (the work directory itself is always a fresh mktemp -d and is
@@ -30,7 +34,7 @@ set -u
 
 usage() {
     echo "usage: $0 N K [DETECTOR] [FIX]" >&2
-    echo "  N in 2..4, K >= 1, DETECTOR in 0..1, FIX in 0..1" >&2
+    echo "  N in 2..4, K >= 1, DETECTOR in 0..1, FIX in 0..2" >&2
 }
 
 die_usage() {
@@ -63,8 +67,8 @@ case "$DETECTOR" in
     *) die_usage "DETECTOR must be 0 or 1 (got '$DETECTOR')" ;;
 esac
 case "$FIX" in
-    0|1) ;;
-    *) die_usage "FIX must be 0 or 1 (got '$FIX')" ;;
+    0|1|2) ;;
+    *) die_usage "FIX must be 0, 1 or 2 (got '$FIX')" ;;
 esac
 
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)

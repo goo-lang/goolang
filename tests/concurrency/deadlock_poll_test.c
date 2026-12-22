@@ -7,7 +7,8 @@
 //
 //   - //tests/probes:deadlock_probe (examples/deadlock_probe.goo) blocks MAIN on an empty
 //     channel with no goroutine alive, so it aborts inside
-//     goo_sched_block_begin's main-thread branch. The poll loop never runs.
+//     the main instant check (sched_main_instant_check). The poll loop never
+//     runs.
 //   - false-deadlock-probe requires the absence of an abort, so it proves the
 //     count can stay BELOW num_goroutines. It cannot show the abort fires.
 //
@@ -24,9 +25,9 @@
 // GOO_DEADLOCK_POLL_STREAK and goo_deadlock_abort() runs: exit 2 with Go's
 // message on stderr.
 //
-// WHICH ABORT SITE. main never blocks on a channel, so it never enters
-// goo_sched_block_begin at all; the two goroutines take the `self` branch
-// there, which has no abort. goo_scheduler_wait holds the only abort this
+// WHICH ABORT SITE. main never blocks on a channel, so it never runs the
+// main instant check; the two goroutines take the goroutine path of
+// goo_sched_wait_on, which has no abort. goo_scheduler_wait holds the only abort this
 // program can reach. scripts/deadlock_poll_probe.sh --self-test proves that
 // claim rather than asserting it: with the threshold raised past the timeout
 // the SAME program hangs, which no other abort site would allow.
@@ -39,12 +40,22 @@
 #endif
 #include "runtime.h"
 #include <stdio.h>
+#include <string.h>
 
 #define PARKERS 2
 
+// The shape comes from argv[1] (Task B4 of the parking plan, design 6.8):
+//   chan   two goroutines receive on an unbuffered channel with no sender
+//          (the default, and the original shape of this gate)
+//   wg     two goroutines Wait on a WaitGroup with counter 1, and nobody
+//          calls Done. Wait is a counted list wait since Task B4
+//   mutex  main locks a sync.Mutex and never unlocks it, and two goroutines
+//          Lock. Mutex.Lock is a counted list wait since Task B4
 static goo_channel_t* g_ch;
+static void* g_wg_slot;
+static void* g_mx_slot;
 
-// Parks on not_empty for ever: the channel is unbuffered and nothing sends.
+// Parks on recv_waiters for ever: the channel is unbuffered and nothing sends.
 static void parker(void* arg) {
     (void)arg;
     int got = 0;
@@ -54,12 +65,38 @@ static void parker(void* arg) {
     printf("deadlock_poll_test: a parked goroutine woke with %d\n", got);
 }
 
-int main(void) {
+static void wg_parker(void* arg) {
+    (void)arg;
+    goo_sync_wg_wait(&g_wg_slot);
+    printf("deadlock_poll_test: a goroutine left WaitGroup.Wait\n");
+}
+
+static void mutex_parker(void* arg) {
+    (void)arg;
+    goo_sync_mutex_lock(&g_mx_slot);
+    printf("deadlock_poll_test: a goroutine took the held Mutex\n");
+}
+
+int main(int argc, char** argv) {
+    const char* shape = (argc > 1) ? argv[1] : "chan";
+    void (*body)(void*) = NULL;
     goo_scheduler_init(4);
-    g_ch = goo_make_chan(sizeof(int), 0);   // UNBUFFERED, and no sender exists
+    if (strcmp(shape, "chan") == 0) {
+        g_ch = goo_make_chan(sizeof(int), 0);   // UNBUFFERED, and no sender exists
+        body = parker;
+    } else if (strcmp(shape, "wg") == 0) {
+        goo_sync_wg_add(&g_wg_slot, 1);         // counter 1 and nobody calls Done
+        body = wg_parker;
+    } else if (strcmp(shape, "mutex") == 0) {
+        goo_sync_mutex_lock(&g_mx_slot);        // main holds it for ever
+        body = mutex_parker;
+    } else {
+        fprintf(stderr, "deadlock_poll_test: unknown shape %s\n", shape);
+        return 3;
+    }
 
     for (int i = 0; i < PARKERS; i++) {
-        goo_go(parker, NULL);
+        goo_go(body, NULL);
     }
 
     goo_scheduler_wait();   // the poll loop lives here, and must not return

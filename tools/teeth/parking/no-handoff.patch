@@ -1,0 +1,21 @@
+diff --git a/src/runtime/concurrency.c b/src/runtime/concurrency.c
+--- a/src/runtime/concurrency.c
++++ b/src/runtime/concurrency.c
+@@ -1307,7 +1307,7 @@
+ 
+ // THE HANDOFF (design 4c). EAGER: each call takes the scheduler mutex once.
+ // The signatures stay on ONE line: the park-handoff self-test edits them.
+-void goo_sched_enter_blocking(void) {
++void goo_sched_enter_blocking(void) { return;   // CONTROL: no handoff
+     goo_worker_tls_t* tls = goo_os_tls();
+     if ((g_scheduler == NULL) || (tls->current == NULL)) {
+         return;   // a thread that is not a goroutine
+@@ -1325,7 +1325,7 @@
+ // The goroutine can RESUME ON ANOTHER OS THREAD: with no free token it waits in
+ // the ready queue, and any worker runs it next. So a caller reads errno (and any
+ // other per-thread state of the foreign call) BEFORE it calls this function.
+-void goo_sched_exit_blocking(void) {
++void goo_sched_exit_blocking(void) { return;   // CONTROL: no handoff
+     goo_worker_tls_t* tls = goo_os_tls();
+     goo_goroutine_t* self = tls->current;
+     if ((g_scheduler == NULL) || (self == NULL)) {

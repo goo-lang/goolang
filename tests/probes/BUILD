@@ -1367,6 +1367,8 @@ goo_script_probe(
 # The two scheduler self-tests link a mutated copy of one runtime unit ahead of
 # the runtime archive, with the host compiler (CC_PROBE).
 _RUNTIME_SELFTEST_DATA = [
+    # park_mutant.sh builds a runtime archive with one mutated unit.
+    "//:scripts/park_mutant.sh",
     "//include:probe_headers",
     "//src/runtime:goo_runtime_archive",
     "//src/runtime:probe_sources",
@@ -1394,6 +1396,115 @@ goo_script_probe(
     needs_compiler = False,
     needs_cc = True,
     tags = ["nosan"],
+)
+
+# ---------------------------------------------------------------------------
+# The goroutine parking gates (#542, design section 6 of
+# docs/superpowers/specs/2026-11-25-goroutine-parking-design.md). A goroutine
+# that blocks must not hold its worker. Each gate is a suite of the run and the
+# --self-test of one script, which turns the script red with runtime mutants.
+# The programs are built in the test, because the self-tests link them against
+# the mutant archives. The simulator half is //tests/sim:sim_park_probe.
+#
+#   park_starvation  more waiting goroutines than workers still finish
+#   park_scale       10,000 parked goroutines need GOMAXPROCS + 2 threads
+#   park_lost_wake   no wake is lost, with the park window held open
+#   park_handoff     a goroutine in a foreign call gives its token away
+#   far_world        a rank that waits for a peer does not hold a worker
+# ---------------------------------------------------------------------------
+_PARK_ENV = {"RUNTIME_LIB_PROBE": "$(rootpath //src/runtime:goo_runtime_archive)"}
+
+# (gate, extra data, needs the compiler, CPUs at the peak)
+_PARK_GATES = [
+    ("park_starvation", [], True, 8),
+    ("park_scale", ["//tests/concurrency:park_scale_stress.c"], False, 2),
+    ("park_lost_wake", [
+        "//tests/concurrency:park_lost_wake_stress.c",
+        "//tests/concurrency:park_timer_test.c",
+    ], False, 4),
+    ("park_handoff", [
+        "//:scripts/park_readline_sticky_eof.py",
+        "//tests/concurrency:park_handoff_stress.c",
+    ], True, 2),
+    ("far_world", [
+        "//:scripts/far-probe.sh",
+        "//goostd:files",
+    ], True, 8),
+]
+
+[
+    goo_script_probe(
+        name = "%s_%s" % (gate, half),
+        args = args,
+        # needs_compiler adds the runtime archive itself, and Bazel refuses a
+        # label that a list names twice.
+        data = [
+            d
+            for d in _RUNTIME_SELFTEST_DATA
+            if not (compiler and d == "//src/runtime:goo_runtime_archive")
+        ] + extra,
+        env = _PARK_ENV,
+        needs_cc = True,
+        needs_compiler = compiler,
+        script = "//:scripts/%s_probe.sh" % gate,
+        size = "medium",
+        # nosan: the host gcc links the runtime archive (the "link" category
+        # of examples/BUILD).
+        tags = [
+            "cpu:%d" % cpus,
+            "nosan",
+        ],
+    )
+    for gate, extra, compiler, cpus in _PARK_GATES
+    for half, args in [
+        ("run", []),
+        ("selftest", ["--self-test"]),
+    ]
+]
+
+[
+    test_suite(
+        name = "%s_probe" % gate,
+        tests = [
+            ":%s_run" % gate,
+            ":%s_selftest" % gate,
+        ],
+    )
+    for gate, _, _, _ in _PARK_GATES
+]
+
+goo_script_probe(
+    name = "sim_park_selftest",
+    size = "small",
+    script = "//:scripts/sim_park_probe.sh",
+    args = ["--self-test"],
+    data = _RUNTIME_SELFTEST_DATA + [
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/concurrency:park_lost_wake_stress.c",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+    needs_compiler = False,
+    needs_cc = True,
+    tags = [
+        "cpu:1",
+        "nosan",
+    ],
+)
+
+# The mutant builder that every parking self-test trusts.
+goo_script_probe(
+    name = "park_mutant_selftest",
+    size = "small",
+    script = "//:scripts/park_mutant.sh",
+    args = ["--self-test"],
+    data = _RUNTIME_SELFTEST_DATA + ["//tests/concurrency:fanin_stress.c"],
+    env = _PARK_ENV,
+    needs_compiler = False,
+    needs_cc = True,
+    tags = [
+        "cpu:5",
+        "nosan",
+    ],
 )
 
 # Builds the simulator runtime with a nested `make build/sim/...`, so it reads
@@ -1597,6 +1708,8 @@ test_suite(
 # checks that). Each row runs `spin -a` and a host cc build of pan.c, so the
 # test needs `cc` on PATH, as the needs_cc probes do. The gate and its
 # --self-test are two targets, as the Make recipe ran the script twice.
+# The parking rows (FIX=2) take the run to about 55 s on a 4-core CI runner, so
+# the 60 s limit of a small test is too close, and the size is medium.
 goo_script_probe(
     name = "spin_deadlock_model_run",
     script = "spin_deadlock_model.sh",
@@ -1609,7 +1722,7 @@ goo_script_probe(
     ],
     env = {"SPIN_BUILT": "$(rootpath //third_party:spin)"},
     needs_compiler = False,
-    size = "small",
+    size = "medium",
 )
 goo_script_probe(
     name = "spin_deadlock_model_selftest",
@@ -1624,7 +1737,7 @@ goo_script_probe(
     ],
     env = {"SPIN_BUILT": "$(rootpath //third_party:spin)"},
     needs_compiler = False,
-    size = "small",
+    size = "medium",
 )
 test_suite(
     name = "spin_deadlock_model_probe",

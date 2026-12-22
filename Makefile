@@ -1125,6 +1125,30 @@ far-jacobi-probe: $(COMPILER) $(RUNTIME_LIB)
 	@echo "far-jacobi-probe: PASS (distributed convergence, twice, bit-identical)"
 .PHONY: far-jacobi-probe
 
+# Distributed Jacobi at world 1, 2, 4 and 8 over the SAME global problem
+# (n=32): the world size is a fixture argument, so a rank-count bug that
+# the 2-rank probes cannot see (edge ranks, middle ranks, world=1) shows
+# up here. The PASS line comes from the script and names the worlds.
+far-world-probe: $(COMPILER) $(RUNTIME_LIB)
+	@mkdir -p build
+	$(COMPILER) -o build/far_world examples/far_world_probe.goo
+	@./build/far_world near > build/far_world_near.txt
+	@if [ ! -s build/far_world_near.txt ] || grep -vqx "true" build/far_world_near.txt; then \
+	  echo "far-world-probe: FAIL (near mode diverged)"; exit 1; fi
+	@TMPDIR=/tmp bash scripts/far_world_probe.sh build/far_world
+.PHONY: far-world-probe
+
+# Teeth for far-world-probe: a wrong value, a wrong round count and a
+# world disagreement must each turn the gate red, and the control green.
+# Since Task B8 of the goroutine parking plan, a runtime whose enter and exit
+# are no-ops must hang world 2 at GOMAXPROCS=2. TMPDIR=/tmp keeps the ipc://
+# socket paths under the 108-byte sun_path limit in a long worktree path.
+far-world-selftest: $(COMPILER) $(RUNTIME_LIB)
+	@mkdir -p build
+	$(COMPILER) -o build/far_world_selftest examples/far_world_probe.goo
+	@TMPDIR=/tmp COMPILER_PROBE="$(abspath $(COMPILER))" CC_PROBE="$(CC)" bash scripts/far_world_probe.sh --self-test build/far_world_selftest
+.PHONY: far-world-selftest
+
 # bin/test_runner was REMOVED on 2026-08-17. Its five unit-test files all
 # tested frameworks that never linked into bin/goo, and it never invoked the
 # compiler. Both the tests and their 35 modules are in attic/. See `test:`.

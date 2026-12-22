@@ -1,14 +1,14 @@
 // sync.Mutex / sync.WaitGroup runtime shim: the five wrappers that codegen
 // calls for every method on a Goo `sync.Mutex` or `sync.WaitGroup` value.
 //
-// WHY THE SLOT IS A void*, NOT A goo_mutex_t*. Each wrapper takes `void**
+// WHY THE SLOT IS A void*, NOT A goo_gmutex_t*. Each wrapper takes `void**
 // slot` -- the address of the struct's one opaque field -- and lazily
-// allocates the real pthread-backed object into *slot on first use, so a
+// allocates the real goroutine-owned object into *slot on first use, so a
 // zero-value `var mu sync.Mutex` (an 8-byte NULL alloca) is usable without
 // any explicit constructor call, matching Go. This suite therefore always
 // starts a slot as a plain `void* slot = NULL;` and passes `&slot`, exactly
 // as call_codegen.c does, then reads the allocated struct back through the
-// (non-opaque) goo_mutex_t / goo_waitgroup_t definitions in runtime.h.
+// (non-opaque) goo_gmutex_t / goo_waitgroup_t definitions in runtime.h.
 //
 // WHY FOUR ROWS FORK. goo_panic (runtime.c) is noreturn: by default it
 // prints to stderr and calls exit(2). Two of this shim's five wrappers
@@ -39,12 +39,12 @@
 
 // ---------------------------------------------------------------------------
 // A FINDING, recorded rather than worked around. goo_sync_mutex_lock allocates
-// a goo_mutex_t into the caller's slot on first use, and the shim exposes only
+// a goo_gmutex_t into the caller's slot on first use, and the shim exposes only
 // lock and unlock -- there is NO destroy entry point. So a Goo `sync.Mutex`
 // allocates once and nothing in the shim API can ever release it. valgrind
-// reported 144 bytes in 3 blocks from goo_mutex_new before this helper existed.
+// reported 144 bytes in 3 blocks from goo_gmutex_new before this helper existed.
 //
-// This suite reaches PAST the shim to goo_mutex_free, which runtime.h does
+// This suite reaches PAST the shim to goo_gmutex_free, which runtime.h does
 // declare, because it holds the slot itself. A Goo program cannot: it never
 // sees the slot. That asymmetry is the finding, and CLAUDE.md's note that a
 // local with a method set is unreleasable is the same ceiling seen from the
@@ -60,7 +60,7 @@
 // ---------------------------------------------------------------------------
 static void free_mutex_slot(void* slot) {
     if (slot) {
-        goo_mutex_free((goo_mutex_t*)slot);
+        goo_gmutex_free((goo_gmutex_t*)slot);
     }
 }
 
@@ -177,7 +177,7 @@ int main(void) {
     snprintf(label, sizeof label, "slot holds a non-NULL mutex pointer (got %p)", mslot);
     goo_check(mslot != NULL, label);
     {
-        goo_mutex_t* m = (goo_mutex_t*)mslot;
+        goo_gmutex_t* m = (goo_gmutex_t*)mslot;
         snprintf(label, sizeof label, "locked == 1 after Lock (got %d)", m->locked);
         goo_check(m->locked == 1, label);
     }
@@ -186,7 +186,7 @@ int main(void) {
     goo_check_row(2, "Unlock after a matching Lock clears locked and does not panic");
     goo_sync_mutex_unlock(&mslot);
     {
-        goo_mutex_t* m = (goo_mutex_t*)mslot;
+        goo_gmutex_t* m = (goo_gmutex_t*)mslot;
         snprintf(label, sizeof label, "locked == 0 after Unlock (got %d)", m->locked);
         goo_check(m->locked == 0, label);
     }
@@ -200,7 +200,7 @@ int main(void) {
                  "sync_mutex_ensure returned the same pointer (before %p, after %p)",
                  before, mslot);
         goo_check(mslot == before, label);
-        goo_mutex_t* m = (goo_mutex_t*)mslot;
+        goo_gmutex_t* m = (goo_gmutex_t*)mslot;
         snprintf(label, sizeof label, "locked == 1 after the second Lock (got %d)", m->locked);
         goo_check(m->locked == 1, label);
         goo_sync_mutex_unlock(&mslot);
