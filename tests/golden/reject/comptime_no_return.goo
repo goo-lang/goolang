@@ -1,0 +1,16 @@
+package main
+
+import "fmt"
+
+// Issue #561: a break outside a loop ends the call with no value. The message
+// must not blame the type of the constant.
+func stop(n int) int {
+	break
+	return n
+}
+
+comptime const STOP int = stop(1)
+
+func main() {
+	fmt.Println(STOP)
+}

@@ -1,0 +1,1 @@
+comptime_loop_limit.goo:8:2: error: Constant 'COUNT' has no compile-time value: a loop makes more than 1000 iterations

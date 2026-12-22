@@ -1,1 +1,1 @@
-Constant value must be compile-time constant
+Constant 'C' has no compile-time value: comptime has no value for 'limit'

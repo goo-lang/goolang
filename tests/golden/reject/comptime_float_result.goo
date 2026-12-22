@@ -1,0 +1,16 @@
+package main
+
+import "fmt"
+
+// Issue #561: comptime computes with floats, strings and bools, but the constant
+// that a call gives must be an integer. The message must say so.
+func half(n float64) float64 {
+	n /= 2
+	return n
+}
+
+comptime const HALF float64 = half(3)
+
+func main() {
+	fmt.Println(HALF)
+}

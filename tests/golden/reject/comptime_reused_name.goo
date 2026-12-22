@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+// Issue #561: `a, b := 200, 1` reuses the uint8 variable a, as in Go. At run time
+// the comparison then reads a as an int, so the call gives 1 and Go gives 2. A
+// constant must equal the run-time call, so comptime refuses a reused name with
+// a value of a different type. Accept this program when the run time is correct.
+func reuse() int {
+	var a uint8 = 1
+	a, b := 200, 1
+	a += 100
+	if a > 250 {
+		return b
+	}
+	return 2
+}
+
+comptime const REUSED int = reuse()
+
+func main() {
+	fmt.Println(REUSED, reuse())
+}

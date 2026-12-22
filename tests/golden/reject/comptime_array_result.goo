@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+// Issues #537 and #561: a comptime constant cannot be an array that a function
+// returns. The message must say so. It must not crash the compiler.
+func table(n int) [4]int {
+	var t [4]int
+	for i := 0; i < 4; i++ {
+		t[i] = i * n
+	}
+	return t
+}
+
+comptime const TABLE [4]int = table(3)
+
+func main() {
+	fmt.Println(TABLE[2])
+}

@@ -194,6 +194,7 @@ ASTNode* const_spec_new(ASTNode* name_ident, ASTNode* type, ASTNode* value) {
     c->type = type;
     c->values = value;
     c->is_comptime = 0;
+    c->comptime_refusal = NULL;
 
     ast_node_free(name_ident);
     return (ASTNode*)c;
@@ -653,6 +654,7 @@ ASTNode* const_decl_new(ASTNode* name_ident, ASTNode* type, ASTNode* value, int 
     const_node->type = type;
     const_node->values = value;
     const_node->is_comptime = is_comptime;
+    const_node->comptime_refusal = NULL;
 
     ast_node_free(name_ident);
     return (ASTNode*)const_node;

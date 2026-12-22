@@ -309,23 +309,30 @@ bool comptime_context_bind_var(ComptimeContext* ctx, const char* name, ComptimeV
     return true;
 }
 
-// Lookup a variable in the context
-ComptimeValue* comptime_context_lookup_var(ComptimeContext* ctx, const char* name) {
-    if (!ctx || !name) return NULL;
-    
-    // Search in current context
+// The place of variable `name` in `ctx` itself, or NULL.
+static ComptimeValue** own_var_slot(const ComptimeContext* ctx, const char* name) {
     for (size_t i = 0; i < ctx->var_count; i++) {
-        if (strcmp(ctx->var_names[i], name) == 0) {
-            return ctx->var_values[i];
-        }
+        if (strcmp(ctx->var_names[i], name) == 0) { return &ctx->var_values[i]; }
     }
-    
-    // Search in parent context
-    if (ctx->parent) {
-        return comptime_context_lookup_var(ctx->parent, name);
-    }
-    
     return NULL;
+}
+
+ComptimeValue** comptime_context_var_slot(const ComptimeContext* ctx, const char* name) {
+    for (const ComptimeContext* c = ctx; c && name; c = c->parent) {
+        ComptimeValue** slot = own_var_slot(c, name);
+        if (slot) { return slot; }
+    }
+    return NULL;
+}
+
+// Lookup a variable in the context
+ComptimeValue* comptime_context_lookup_var(const ComptimeContext* ctx, const char* name) {
+    ComptimeValue** slot = comptime_context_var_slot(ctx, name);
+    return slot ? *slot : NULL;
+}
+
+bool comptime_context_binds_var(const ComptimeContext* ctx, const char* name) {
+    return ctx && name && (own_var_slot(ctx, name) != NULL);
 }
 
 // Bind a function in the context
@@ -549,7 +556,7 @@ ComptimeResult* comptime_result_new(ComptimeValue* value, ComptimeError* error, 
     result->value = value;
     result->error = error;
     result->generated_code = generated_code;
-    result->is_return = false;
+    result->flow = COMPTIME_FLOW_NEXT;
 
     return result;
 }
