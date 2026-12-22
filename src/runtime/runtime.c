@@ -309,9 +309,9 @@ void goo_release_with(void* ptr, GooObjDtor dtor) {
         // release that reached zero -- so an object with a live reference keeps
         // its contents. This is why the map's entry walk is here and not at the
         // codegen call site: emitting `goo_map_clear_sv(m); goo_release(m);`
-        // there is correct only while every count is exactly 1, which holds
-        // today because codegen emits no goo_retain anywhere. It stops holding
-        // the moment ADR 0002's retains arrive, and it would fail silently.
+        // there is correct only while every count is exactly 1. A `go` call
+        // retains the locals that its goroutine reads (issue #597), so a map
+        // can have two holders, and the first release must not empty it.
         if (dtor) dtor(ptr);
 
         goo_free(ptr);

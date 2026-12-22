@@ -1,0 +1,46 @@
+[arc?] total: m -> RELEASE_NO_NO_BINDING
+[arc?] total: n -> RELEASE_OK
+[arc?] total: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] size: s -> RELEASE_NO_NO_BINDING
+[arc?] one: v -> RELEASE_NO_NO_BINDING
+[arc?] one: m -> RELEASE_NO_ESCAPES
+[arc?] one: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] rebind: n -> RELEASE_NO_NO_BINDING
+[arc?] rebind: m -> RELEASE_OK
+[arc] rebind: will release m at function exit (field=0, dtor=none)
+[arc?] rebind: i -> RELEASE_NO_LOOP_SCOPE
+[arc] rebind: a go call holds m
+[arc?] grow: n -> RELEASE_NO_NO_BINDING
+[arc?] grow: m -> RELEASE_OK
+[arc] grow: will release m at function exit (field=0, dtor=none)
+[arc?] grow: i -> RELEASE_NO_LOOP_SCOPE
+[arc] grow: a go call holds m
+[arc?] grow: k -> RELEASE_NO_LOOP_SCOPE
+[arc] grow: releases the array a self-append of m replaced
+[arc?] rebindString: n -> RELEASE_NO_NO_BINDING
+[arc?] rebindString: s -> RELEASE_OK
+[arc] rebindString: will release s at function exit (field=0, dtor=none)
+[arc?] rebindString: i -> RELEASE_NO_LOOP_SCOPE
+[arc] rebindString: a go call holds s
+[arc?] aliasRebind: m -> RELEASE_NO_ALIASED
+[arc?] aliasRebind: v -> RELEASE_NO_NOT_OWNED
+[arc?] afterLoop: n -> RELEASE_NO_NO_BINDING
+[arc?] afterLoop: last -> RELEASE_NO_NOT_OWNED
+[arc?] afterLoop: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] afterLoop: m -> RELEASE_NO_BLOCK_ESCAPE
+[arc?] inLoop: n -> RELEASE_NO_NO_BINDING
+[arc?] inLoop: k -> RELEASE_OK
+[arc?] inLoop: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] inLoop: m -> RELEASE_OK
+[arc] inLoop: will release m at scope exit (field=0, dtor=none)
+[arc] inLoop: a go call holds m
+[arc?] drain: n -> RELEASE_NO_NO_BINDING
+[arc?] drain: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] drain: sum -> RELEASE_OK
+[arc?] drain: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: a -> RELEASE_NO_NOT_OWNED
+[arc?] main: b -> RELEASE_NO_NOT_OWNED
+[arc?] main: c -> RELEASE_NO_NOT_OWNED
+[arc?] main: d -> RELEASE_OK
+[arc?] main: e -> RELEASE_NO_NOT_OWNED
+[arc?] main: f -> RELEASE_NO_NOT_OWNED

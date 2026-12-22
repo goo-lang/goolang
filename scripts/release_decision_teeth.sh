@@ -84,7 +84,15 @@ assert_src_untouched() {
 # such a line does not compile, and an INCONCLUSIVE-build reads almost like an
 # unguarded condition.
 MUTATIONS=(
-"cond1-escapes	    if (local_escape_local_escapes(le, fn, r->name)) return RELEASE_NO_ESCAPES;"
+"cond1-escapes	    if (escapes_uncounted(le, fn, r->name)) return RELEASE_NO_ESCAPES;"
+# CONDITION 1 PERMITS EXACTLY ONE REASON. Widening the mask to GO_ARG releases a
+# local that a goroutine's function keeps. Row 134.
+"cond1-go-arg	    return (local_escape_local_reasons(le, fn, name) & ~ESCAPE_REASON_GO_SHARED)	    return (local_escape_local_reasons(le, fn, name) & ~(ESCAPE_REASON_GO_SHARED | ESCAPE_REASON_GO_ARG))"
+# THE ELEMENTS OF AN ARRAY THAT A GOROUTINE READS have no count. Elem row 30.
+"go-elems	                             && !goroutine_may_hold(le, name, nm);	                             && !(goroutine_may_hold(le, name, nm) && false);"
+# WHICH LOCALS A go CALL HOLDS. A row that reads false loses the retain that
+# makes RELEASE_OK safe. Go rows 1 and 3-7.
+"go-call-holds	                local_escape_go_call_holds(les, call, pf->decisions[i].local_name);	                local_escape_go_call_holds(les, call, pf->decisions[i].local_name) && false;"
 # Condition 2 opens an `else if` block since condition 7 moved below it, so
 # it is relaxed rather than deleted.
 "cond2-owned	    } else if (!binding_is_owned((Collected*)c, pe, r->bound_value)) {	    } else if (!binding_is_owned((Collected*)c, pe, r->bound_value) && false) {"
@@ -166,7 +174,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=15
+EXPECTED_MUTATIONS=18
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 

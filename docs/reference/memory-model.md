@@ -146,6 +146,30 @@ length while the block count holds. The figures in this section are for a progra
   L{...}` must not free the array g reads (row 119,
   tests/arc_uaf/method_value_rebind.goo). CLOSURE environments still leak
   the same way; a func literal is not an owned binding.
+- **A local that goes to a `go` call is released, with a reference for the
+  goroutine (#597, 2026-12-22).** `go fill(m, k)` used to refuse m for the
+  whole function, and nobody else freed it: 200 rounds with a 2 MB buffer and
+  four goroutines peaked at 412 MB, now 6 MB (Go: 14 MB). These are the only
+  retains that codegen emits:
+  - `local_escape` marks the argument `GO_SHARED`, and not `GO_ARG`, when the
+    summary of the function proves that it does not keep that parameter. Both
+    are escapes for every reader except condition 1, which permits a reason
+    set of exactly `GO_SHARED`. Conditions 2 to 8 still apply.
+  - At the `go` statement codegen retains the object of each released local
+    that an argument MAY HOLD (`release_plan_go_call_holds`, from the taint of
+    the arguments). It retains the local's object and not the argument, because
+    `m[1:]` points into an array and has no header. The start function of the
+    goroutine releases each reference when the called function returns.
+  - The retain reads the local's SLOT, so it is correct only while the slot
+    holds the object that the argument was made from. Conditions 6 and 7 give
+    that, and a function with a `goto` is refused completely.
+  - STILL REFUSED (`GO_ARG`), a leak: a method (`go p.run(m)`), a function
+    value or literal, a spread, a parameter that the function stores, returns,
+    captures or gives to another `go` call, and a channel.
+  - STILL LEAKED: the ELEMENTS of a slice that a goroutine may hold
+    (`strings.Split`, then `go show(parts[1])`). The array has a count and its
+    elements do not, so `owns_elems` is false for such a local.
+  Fixtures tests/arc_uaf/go_shared_{release,outlives,rebind,kept,elems}.goo.
 - **A multi-assign target gets no store release.** `a, b = x, y` stores
   without freeing what the slots held. A LEAK, never a use-after-free, and
   untested rather than proven absent.

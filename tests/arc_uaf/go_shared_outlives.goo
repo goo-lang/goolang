@@ -1,0 +1,201 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// Each start function returns BEFORE its goroutine reads the argument: the
+// goroutine waits for the gate, and main opens the gate only after the start
+// function released its own reference. Without a reference for the goroutine,
+// every read below is a use after free.
+
+var gate = make(chan int)
+var out = make(chan int)
+
+type job struct {
+	name string
+	m    []int
+}
+
+func sum(m []int) {
+	<-gate
+	n := 0
+	for i := 0; i < len(m); i++ {
+		n = n + m[i]
+	}
+	fmt.Printf("sum %d\n", n)
+	out <- 1
+}
+
+func text(s string) {
+	<-gate
+	fmt.Println("text", s)
+	out <- 1
+}
+
+func run(j job) {
+	<-gate
+	fmt.Printf("job %s %d\n", j.name, j.m[2])
+	out <- 1
+}
+
+func deref(p *job) {
+	<-gate
+	fmt.Printf("deref %d\n", p.m[1])
+	out <- 1
+}
+
+func lookup(m map[string]int, k string) {
+	<-gate
+	fmt.Printf("lookup %d %d\n", len(m), m[k])
+	out <- 1
+}
+
+func fail(e error) {
+	<-gate
+	fmt.Println("fail", e)
+	out <- 1
+}
+
+func first(rows [][]int) {
+	<-gate
+	fmt.Printf("first %d\n", rows[0][1])
+	out <- 1
+}
+
+func same(m []int) []int {
+	return m
+}
+
+func ints(n int) []int {
+	m := make([]int, n)
+	for i := 0; i < n; i++ {
+		m[i] = i + 1
+	}
+	return m
+}
+
+func startSlice(n int) {
+	m := ints(n)
+	go sum(m)
+}
+
+func startView(n int) {
+	m := ints(n)
+	go sum(m[2:])
+}
+
+func startAlias(n int) {
+	m := ints(n)
+	v := m[1:3]
+	w := v
+	go sum(w)
+}
+
+func startResult(n int) {
+	m := ints(n)
+	go sum(same(m))
+}
+
+func startStruct(n int) {
+	m := ints(n)
+	s := fmt.Sprintf("n%d", n)
+	go run(job{name: s, m: m})
+}
+
+func startStructLocal(n int) {
+	m := ints(n)
+	s := fmt.Sprintf("n%d", n)
+	j := job{name: s, m: m}
+	go run(j)
+}
+
+func startPointer(n int) {
+	m := ints(n)
+	p := &job{name: "p", m: m}
+	go deref(p)
+}
+
+func startString(n int) {
+	s := fmt.Sprintf("s%d", n) + "-end"
+	go text(s)
+}
+
+func startSubstring(n int) {
+	s := fmt.Sprintf("s%d", n) + "-end"
+	go text(s[1:4])
+}
+
+func startMap(n int) {
+	m := map[string]int{}
+	for i := 0; i < n; i++ {
+		m[fmt.Sprintf("k%d", i)] = i * i
+	}
+	k := fmt.Sprintf("k%d", n-1)
+	go lookup(m, k)
+}
+
+func startError(n int) {
+	e := errors.New(fmt.Sprintf("e%d", n))
+	go fail(e)
+}
+
+func startRows(n int) {
+	r := ints(n)
+	rows := [][]int{r, r}
+	go first(rows)
+}
+
+func startBranch(n int) {
+	if n > 2 {
+		m := ints(n)
+		go sum(m)
+	}
+}
+
+func churn() int {
+	n := 0
+	for i := 0; i < 20; i++ {
+		m := make([]int, 5)
+		m[0] = -1
+		s := fmt.Sprintf("junk%d", i)
+		n = n + m[0] + len(s)
+	}
+	return n
+}
+
+func finish() {
+	churn()
+	gate <- 1
+	<-out
+}
+
+func main() {
+	startSlice(5)
+	finish()
+	startView(5)
+	finish()
+	startAlias(5)
+	finish()
+	startResult(5)
+	finish()
+	startStruct(5)
+	finish()
+	startStructLocal(5)
+	finish()
+	startPointer(5)
+	finish()
+	startString(5)
+	finish()
+	startSubstring(5)
+	finish()
+	startMap(5)
+	finish()
+	startError(5)
+	finish()
+	startRows(5)
+	finish()
+	startBranch(5)
+	finish()
+}

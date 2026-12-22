@@ -767,13 +767,94 @@ static TestRow rows[] = {
                  .expected_reasons = ESCAPE_REASON_CALLEE_VALUE, .check_reasons = true } }, 1
     },
     {
-        43, "ADR 0005: goroutine argument -> GO_ARG alone",
+        // A method has no summary, so nobody knows what the goroutine does
+        // with x. The reason a release consumer must refuse.
+        43, "ADR 0005: goroutine argument of an unseen callee -> GO_ARG alone",
+        "package main\n"
+        "type T struct { v int }\n"
+        "func (t *T) sink(p *int) {\n"
+        "}\n"
+        "func f(t *T) {\n"
+        "    x := new(int)\n"
+        "    go t.sink(x)\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GO_ARG, .check_reasons = true } }, 1
+    },
+    {
+        // STILL AN ESCAPE: the goroutine outlives f. The separate name says
+        // only that nothing keeps x after the goroutine's function returns.
+        65, "go sink(x), sink proven to keep nothing -> GO_SHARED alone",
         "package main\n"
         "func sink(p *int) {\n"
         "}\n"
         "func f() {\n"
         "    x := new(int)\n"
         "    go sink(x)\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GO_SHARED, .check_reasons = true } }, 1
+    },
+    {
+        // SOUNDNESS: the callee keeps its first argument and not its second,
+        // so the two must not share an answer.
+        66, "go keep(x, y) where keep stores its first parameter -> x GO_ARG, y GO_SHARED",
+        "package main\n"
+        "var g *int\n"
+        "func keep(a *int, b *int) {\n"
+        "    g = a\n"
+        "}\n"
+        "func f() {\n"
+        "    x := new(int)\n"
+        "    y := new(int)\n"
+        "    go keep(x, y)\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GO_ARG, .check_reasons = true },
+               { .name = "y", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GO_SHARED, .check_reasons = true } }, 2
+    },
+    {
+        // SOUNDNESS: the inner goroutine can outlive the outer one, so a
+        // parameter given to a `go` call is kept by its function.
+        67, "go relay(x) where relay passes it to another go call -> GO_ARG",
+        "package main\n"
+        "func sink(p *int) {\n"
+        "}\n"
+        "func relay(p *int) {\n"
+        "    go sink(p)\n"
+        "}\n"
+        "func f() {\n"
+        "    x := new(int)\n"
+        "    go relay(x)\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GO_ARG, .check_reasons = true } }, 1
+    },
+    {
+        // SOUNDNESS: `sink` here is a parameter that holds a function, and the
+        // summary of the top-level sink says nothing about it.
+        68, "go through a parameter that shadows a function -> GO_ARG",
+        "package main\n"
+        "func sink(p *int) {\n"
+        "}\n"
+        "func f(sink func(*int)) {\n"
+        "    x := new(int)\n"
+        "    go sink(x)\n"
+        "}\n",
+        "f", { { .name = "x", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_GO_ARG, .check_reasons = true } }, 1
+    },
+    {
+        // SOUNDNESS: the summary has one parameter for `xs ...`, and a spread
+        // hands over the array itself.
+        69, "go with a spread argument -> GO_ARG",
+        "package main\n"
+        "func sink(xs ...*int) {\n"
+        "}\n"
+        "func f() {\n"
+        "    x := []*int{nil}\n"
+        "    go sink(x...)\n"
         "}\n",
         "f", { { .name = "x", .expected_escapes = true,
                  .expected_reasons = ESCAPE_REASON_GO_ARG, .check_reasons = true } }, 1
@@ -1161,7 +1242,7 @@ static int check_reason_names(void) {
         { ESCAPE_REASON_ALL,
           "UNCLASSIFIED|RETURN|GLOBAL_STORE|CONTAINER_STORE|SUBSCRIPT_STORE|"
           "CALL_RETAIN|CALLEE_VALUE|GO_ARG|DEFER_ARG|CHAN_SEND|CLOSURE_CAPTURE|"
-          "CALL_OPAQUE|CALL_VARIADIC" },
+          "CALL_OPAQUE|CALL_VARIADIC|GO_SHARED" },
     };
     int bad = 0;
     printf("=== escape_reason_names ===\n");

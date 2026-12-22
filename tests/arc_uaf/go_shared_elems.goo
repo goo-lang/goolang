@@ -1,0 +1,84 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// The strings of parts belong to the array, and the release of owned elements
+// is a plain walk with no count. While a goroutine can read the array, the
+// function must not walk it.
+
+var gate = make(chan int)
+var out = make(chan int)
+
+func join(p []string) {
+	<-gate
+	for i := 0; i < len(p); i++ {
+		fmt.Println(i, p[i])
+	}
+	out <- 1
+}
+
+func show(s string) {
+	<-gate
+	fmt.Println("element", s)
+	out <- 1
+}
+
+func split(s string) int {
+	parts := strings.Split(s, ",")
+	go join(parts)
+	return len(parts)
+}
+
+func appended(s string) int {
+	parts := []string{}
+	parts = append(parts, strings.ToUpper(s))
+	parts = append(parts, strings.TrimSpace(s))
+	go join(parts)
+	return len(parts)
+}
+
+func element(s string) int {
+	parts := strings.Split(s, ",")
+	p := parts[1]
+	go show(p)
+	return len(parts)
+}
+
+func ranged(s string) int {
+	parts := strings.Split(s, ",")
+	for _, p := range parts {
+		go show(p)
+	}
+	return len(parts)
+}
+
+func churn() int {
+	n := 0
+	for i := 0; i < 20; i++ {
+		s := strings.Repeat("z", i)
+		n = n + len(s)
+	}
+	return n
+}
+
+func main() {
+	fmt.Println(split("a1,b2,c3"))
+	churn()
+	gate <- 1
+	<-out
+	fmt.Println(appended(" xy "))
+	churn()
+	gate <- 1
+	<-out
+	fmt.Println(element("d4,e5,f6"))
+	churn()
+	gate <- 1
+	<-out
+	fmt.Println(ranged("g7"))
+	churn()
+	gate <- 1
+	<-out
+}

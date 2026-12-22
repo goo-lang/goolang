@@ -25,6 +25,15 @@
 //
 //   1. NON-ESCAPING. local_escape says the value does not outlive the function.
 //
+//      ONE ESCAPE IS PERMITTED, and only because it is COUNTED. A value whose
+//      whole reason set is ESCAPE_REASON_GO_SHARED goes to a goroutine that
+//      drops it when its function returns. Codegen retains the object at the
+//      `go` statement and releases it at the end of the goroutine, so this
+//      function's release takes away only its own reference (issue #597,
+//      release_plan_go_call_holds). Conditions 2 to 8 still apply: the retain
+//      reads the local's SLOT, so the slot must hold an object that the local
+//      owns, and the object that the argument was made from.
+//
 //   2. OWNED. The local holds a value it owns, not a borrowed view. Measured:
 //      `b := borrowView(s)` where borrowView returns `s[1:]` reads as
 //      non-escaping, and releasing it frees the CALLER's buffer. This is decided
@@ -193,7 +202,8 @@
 // measures nothing, which this arc has now been bitten by twice.
 typedef enum {
     RELEASE_OK = 0,             // all four conditions hold
-    RELEASE_NO_ESCAPES,         // condition 1: may outlive the function
+    RELEASE_NO_ESCAPES,         // condition 1: may outlive the function, with
+                                // no reference of its own that keeps it alive
     RELEASE_NO_NOT_OWNED,       // condition 2: a borrowed view, or an alias
     RELEASE_NO_ARENA,           // condition 3: declared inside `arena { }`
     RELEASE_NO_LOOP_SCOPE,      // condition 4: declared inside a loop body
@@ -245,6 +255,10 @@ typedef struct ReleaseDecision {
     // return_escapes describes the returned VALUE, not its contents, so there
     // is no summary to read and the answer stays false.
     //
+    // ALWAYS FALSE FOR A LOCAL THAT A GOROUTINE MAY HOLD. The array has a
+    // reference count and its elements do not: the element release is a plain
+    // walk at the function's exit, under a goroutine that still reads them.
+    //
     // Independent of `verdict`. A local that refuses to release still gets a
     // meaningful answer here, and the caller must check BOTH -- there is no
     // element release without a buffer release to hang it on.
@@ -269,6 +283,11 @@ typedef struct ReleaseDecision {
     EscapeReasons   diagnostic_reasons;
 } ReleaseDecision;
 
+typedef struct ReleaseGoCall {
+    const ASTNode* call;   // the call node of the `go` statement, borrowed
+    bool*          held;   // owned, one entry per decision
+} ReleaseGoCall;
+
 typedef struct ReleasePlanFunction {
     char*             function_name;  // owned
     ReleaseDecision*  decisions;      // owned, one per local of this function
@@ -291,6 +310,12 @@ typedef struct ReleasePlanFunction {
     // unreachable the instant the call returns.
     ASTNode**         owned_concat_operands;   // owned array, borrowed elements
     size_t            owned_concat_count;
+
+    // Every `go` call of this function, with a flag for each entry of
+    // `decisions`: may an argument hold that local's value? Read it through
+    // release_plan_go_call_holds.
+    ReleaseGoCall*    go_calls;       // owned
+    size_t            go_call_count;
 } ReleasePlanFunction;
 
 typedef struct ReleasePlan {
@@ -387,5 +412,18 @@ bool release_decision_is_self_append(const char* target, ASTNode* rhs);
 
 bool release_plan_concat_operand_is_owned(const ReleasePlan* plan, const char* fn,
                                           const ASTNode* operand);
+
+// Must the goroutine that this `go` call starts hold its own reference to
+// `local`? True when an argument of the call may hold the local's value.
+//
+// THIS IS THE OTHER HALF OF RELEASE_OK FOR SUCH A LOCAL. Condition 1 lets a
+// function release a value that a goroutine still reads, and only because
+// codegen asks this question at each `go` call and retains the object first.
+//
+// THE SAFE ANSWER IS TRUE, unlike every other lookup here: a reference too many
+// keeps an object until the goroutine ends, a reference too few frees it under
+// the goroutine. So an unknown function, call or local answers true.
+bool release_plan_go_call_holds(const ReleasePlan* plan, const char* fn,
+                                const ASTNode* call, const char* local);
 
 #endif // RELEASE_DECISION_H

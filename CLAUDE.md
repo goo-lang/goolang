@@ -73,8 +73,8 @@ Read it before you change `release_decision.c`, `returns_fresh.c`, `local_escape
 `param_escape`, because earlier wrong versions passed every gate that existed.
 
 - Known leaks, all sound: reference cycles, locals with a method set, every local of a
-  method, closure environments, unbound temporaries, and arguments to a callee that
-  the analysis cannot see.
+  method, closure environments, unbound temporaries, arguments to a callee that
+  the analysis cannot see, and the elements of a slice that a goroutine can read.
 - Latent hazard: `&s.f` does not count as an address of `s`. It is harmless only while
   no release frees the fields of a struct. Extend `addr_root_name` (`returns_fresh.c`)
   before or with a change that frees them.

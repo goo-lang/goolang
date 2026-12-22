@@ -1953,8 +1953,10 @@ static bool has_alias(Collected* c, const ParamEscapeResult* pe, const char* nam
 //
 // THE COUPLING TO WATCH. The map is safe as sole owner only because the LOCAL
 // is never released: it reads RELEASE_NO_ESCAPES, since escaping as a subscript
-// is still escaping. If condition 1 ever learns to consult the reason set, this
-// function and key row 6 must change in the same commit or both owners free.
+// is still escaping. Condition 1 consults the reason set since issue #597, and
+// permits GO_SHARED only (escapes_uncounted). If it ever permits
+// SUBSCRIPT_STORE, this function and key row 6 must change in the same commit
+// or both owners free.
 static bool identifier_key_is_owned(Collected* c, const ParamEscapeResult* pe,
                                     const LocalEscapeResult* le, const char* fn,
                                     ASTNode* key) {
@@ -2046,6 +2048,22 @@ static bool address_taken(const Collected* c, const char* name) {
     return false;
 }
 
+// Does the value leave the function through a door that takes no reference?
+//
+// Every reason is such a door except ESCAPE_REASON_GO_SHARED: codegen gives the
+// goroutine its own reference (release_plan_go_call_holds), and the callee's
+// summary proves that nothing else keeps the value. The WHOLE set must be that
+// one reason. A second reason is a second way out, which nobody counts.
+static bool escapes_uncounted(const LocalEscapeResult* le, const char* fn, const char* name) {
+    return (local_escape_local_reasons(le, fn, name) & ~ESCAPE_REASON_GO_SHARED)
+           != ESCAPE_REASON_NONE;
+}
+
+static bool goroutine_may_hold(const LocalEscapeResult* le, const char* fn, const char* name) {
+    return (local_escape_local_reasons(le, fn, name) & ESCAPE_REASON_GO_SHARED)
+           != ESCAPE_REASON_NONE;
+}
+
 static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
                             const ParamEscapeResult* pe,
                             const LocalEscapeResult* le,
@@ -2056,7 +2074,7 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     if (!r->declared) return RELEASE_NO_NO_BINDING;
 
     // NO GOO_TESTCASE ON THE FOUR CALL-BASED REFUSALS in this function
-    // (local_escape_local_escapes, all_values_release_safe, has_alias,
+    // (escapes_uncounted, all_values_release_safe, has_alias,
     // binding_is_owned). A marker re-evaluates its expression, and none of
     // those four is PROVEN side-effect free -- marking them would trade a
     // measurement for a behaviour risk. Giving them markers means hoisting
@@ -2066,7 +2084,7 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     //
     // Condition 1 first: it is the cheapest, and local_escape is conservative on
     // a miss so an unknown name refuses here.
-    if (local_escape_local_escapes(le, fn, r->name)) return RELEASE_NO_ESCAPES;
+    if (escapes_uncounted(le, fn, r->name)) return RELEASE_NO_ESCAPES;
 
     // Condition 3 before 4: an arena local inside a loop is refused for the
     // reason that actually makes it dangerous rather than merely wasteful.
@@ -2169,7 +2187,9 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     //   (a) beyond a local -- a field, an index, a pointer, an appended element,
     //       a return, a global, a channel, a closure, `go`, `defer`, a callee
     //       parameter that is stored. Each is a reason in local_escape, and
-    //       condition 1 above refused the local.
+    //       condition 1 above refused the local. The one it permits, a `go`
+    //       call to a function that keeps nothing, has its own reference, so a
+    //       mid-function free takes away only this function's.
     //   (b) another named local. That local gets L's value either from one of
     //       its own bindings -- in its record, or in held_exprs when the record
     //       has NULL -- or from a write through ITS address (`set(&u, xs)`,
@@ -2222,8 +2242,26 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     // reaching here already implies the local does not escape. That is the
     // point: the assert is what NOTICES if a later edit reorders the conditions
     // or adds a path that skips condition 1.
-    GOO_ASSERT(!local_escape_local_escapes(le, fn, r->name));
+    GOO_ASSERT(!escapes_uncounted(le, fn, r->name));
     return RELEASE_OK;
+}
+
+// Keep the go calls of one function in the plan, which outlives `les`.
+static void copy_go_calls(ReleasePlanFunction* pf, const LocalEscapeSummary* les) {
+    if (!les || les->go_call_count == 0U || pf->count == 0U) {
+        return;     // no row is a miss, and a miss answers "holds"
+    }
+    pf->go_calls = xcalloc(les->go_call_count, sizeof(ReleaseGoCall));
+    pf->go_call_count = les->go_call_count;
+    for (size_t k = 0; k < les->go_call_count; k++) {
+        const ASTNode* call = les->go_calls[k].call;
+        pf->go_calls[k].call = call;
+        pf->go_calls[k].held = xcalloc(pf->count, sizeof(bool));
+        for (size_t i = 0; i < pf->count; i++) {
+            pf->go_calls[k].held[i] =
+                local_escape_go_call_holds(les, call, pf->decisions[i].local_name);
+        }
+    }
 }
 
 static const char* func_decl_name(ASTNode* decl) {
@@ -2335,7 +2373,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
             const char* nm = pf->decisions[i].local_name;
             if (!nm) continue;
             bool any = false;
-            bool all_owned = !addr_taken_holder(&c, les, nm);
+            bool all_owned = !addr_taken_holder(&c, les, nm)
+                             && !goroutine_may_hold(le, name, nm);
             for (size_t j = 0; j < c.elem_count && all_owned; j++) {
                 if (c.elem_sites[j].path) {
                     if (path_may_reach_array(&c, les, c.elem_sites[j].path, nm,
@@ -2400,6 +2439,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
             // A NULL array means no operand is owned, which is the safe answer.
         }
 
+        copy_go_calls(pf, les);
+
         plan->count++;
         collected_free(&c);
     }
@@ -2418,6 +2459,10 @@ void release_plan_free(ReleasePlan* plan) {
         // The elements are borrowed AST nodes; only the array is ours.
         free(pf->owned_keys);
         free(pf->owned_concat_operands);
+        for (size_t k = 0; k < pf->go_call_count; k++) {
+            free(pf->go_calls[k].held);
+        }
+        free(pf->go_calls);
         free(pf->function_name);
     }
     free(plan->functions);
@@ -2502,6 +2547,34 @@ bool release_plan_concat_operand_is_owned(const ReleasePlan* plan, const char* f
         return false;   // the function is known and this node is not owned
     }
     return false;       // unknown function
+}
+
+static const ReleasePlanFunction* plan_function(const ReleasePlan* plan, const char* fn) {
+    for (size_t i = 0; plan && fn && i < plan->count; i++) {
+        if (strcmp(plan->functions[i].function_name, fn) == 0) {
+            return &plan->functions[i];
+        }
+    }
+    return NULL;
+}
+
+bool release_plan_go_call_holds(const ReleasePlan* plan, const char* fn,
+                                const ASTNode* call, const char* local) {
+    const ReleasePlanFunction* pf = plan_function(plan, fn);
+    if (!pf || !call || !local) {
+        return true;
+    }
+    for (size_t k = 0; k < pf->go_call_count; k++) {
+        if (pf->go_calls[k].call != call) {
+            continue;
+        }
+        for (size_t i = 0; i < pf->count; i++) {
+            if (pf->decisions[i].local_name && strcmp(pf->decisions[i].local_name, local) == 0) {
+                return pf->go_calls[k].held[i];
+            }
+        }
+    }
+    return true;
 }
 
 const char* release_verdict_name(ReleaseVerdict v) {

@@ -1,0 +1,92 @@
+[arc?] sum: m -> RELEASE_NO_NO_BINDING
+[arc?] sum: n -> RELEASE_OK
+[arc?] sum: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] text: s -> RELEASE_NO_NO_BINDING
+[arc?] run: j -> RELEASE_NO_NO_BINDING
+[arc?] deref: p -> RELEASE_NO_NO_BINDING
+[arc?] lookup: m -> RELEASE_NO_NO_BINDING
+[arc?] lookup: k -> RELEASE_NO_NO_BINDING
+[arc?] fail: e -> RELEASE_NO_NO_BINDING
+[arc?] first: rows -> RELEASE_NO_NO_BINDING
+[arc?] same: m -> RELEASE_NO_NO_BINDING
+[arc?] ints: n -> RELEASE_NO_NO_BINDING
+[arc?] ints: m -> RELEASE_NO_ESCAPES
+[arc?] ints: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] startSlice: n -> RELEASE_NO_NO_BINDING
+[arc?] startSlice: m -> RELEASE_OK
+[arc] startSlice: will release m at function exit (field=0, dtor=none)
+[arc] startSlice: a go call holds m
+[arc?] startView: n -> RELEASE_NO_NO_BINDING
+[arc?] startView: m -> RELEASE_OK
+[arc] startView: will release m at function exit (field=0, dtor=none)
+[arc] startView: a go call holds m
+[arc?] startAlias: n -> RELEASE_NO_NO_BINDING
+[arc?] startAlias: m -> RELEASE_OK
+[arc] startAlias: will release m at function exit (field=0, dtor=none)
+[arc?] startAlias: v -> RELEASE_NO_NOT_OWNED
+[arc?] startAlias: w -> RELEASE_NO_NOT_OWNED
+[arc] startAlias: a go call holds m
+[arc?] startResult: n -> RELEASE_NO_NO_BINDING
+[arc?] startResult: m -> RELEASE_NO_ESCAPES
+[arc?] startStruct: n -> RELEASE_NO_NO_BINDING
+[arc?] startStruct: m -> RELEASE_OK
+[arc] startStruct: will release m at function exit (field=0, dtor=none)
+[arc?] startStruct: s -> RELEASE_OK
+[arc] startStruct: will release s at function exit (field=0, dtor=none)
+[arc] startStruct: a go call holds m
+[arc] startStruct: a go call holds s
+[arc?] startStructLocal: n -> RELEASE_NO_NO_BINDING
+[arc?] startStructLocal: m -> RELEASE_OK
+[arc] startStructLocal: will release m at function exit (field=0, dtor=none)
+[arc?] startStructLocal: s -> RELEASE_OK
+[arc] startStructLocal: will release s at function exit (field=0, dtor=none)
+[arc?] startStructLocal: j -> RELEASE_OK
+[arc] startStructLocal: a go call holds m
+[arc] startStructLocal: a go call holds s
+[arc?] startPointer: n -> RELEASE_NO_NO_BINDING
+[arc?] startPointer: m -> RELEASE_OK
+[arc] startPointer: will release m at function exit (field=0, dtor=none)
+[arc?] startPointer: p -> RELEASE_OK
+[arc] startPointer: will release p at function exit (field=-1, dtor=none)
+[arc] startPointer: a go call holds m
+[arc] startPointer: a go call holds p
+[arc?] startString: n -> RELEASE_NO_NO_BINDING
+[arc] startString: released a nested concat operand
+[arc?] startString: s -> RELEASE_OK
+[arc] startString: will release s at function exit (field=0, dtor=none)
+[arc] startString: a go call holds s
+[arc?] startSubstring: n -> RELEASE_NO_NO_BINDING
+[arc] startSubstring: released a nested concat operand
+[arc?] startSubstring: s -> RELEASE_OK
+[arc] startSubstring: will release s at function exit (field=0, dtor=none)
+[arc] startSubstring: a go call holds s
+[arc?] startMap: n -> RELEASE_NO_NO_BINDING
+[arc?] startMap: m -> RELEASE_OK
+[arc] startMap: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] startMap: i -> RELEASE_NO_LOOP_SCOPE
+[arc] startMap: map takes ownership of a key (kind=0)
+[arc?] startMap: k -> RELEASE_OK
+[arc] startMap: will release k at function exit (field=0, dtor=none)
+[arc] startMap: a go call holds m
+[arc] startMap: a go call holds k
+[arc?] startError: n -> RELEASE_NO_NO_BINDING
+[arc?] startError: e -> RELEASE_OK
+[arc] startError: will release e at function exit (field=1, dtor=goo_error_dtor)
+[arc] startError: a go call holds e
+[arc?] startRows: n -> RELEASE_NO_NO_BINDING
+[arc?] startRows: r -> RELEASE_OK
+[arc] startRows: will release r at function exit (field=0, dtor=none)
+[arc?] startRows: rows -> RELEASE_OK
+[arc] startRows: will release rows at function exit (field=0, dtor=none)
+[arc] startRows: a go call holds r
+[arc] startRows: a go call holds rows
+[arc?] startBranch: n -> RELEASE_NO_NO_BINDING
+[arc?] startBranch: m -> RELEASE_OK
+[arc] startBranch: will release m at function exit (field=0, dtor=none)
+[arc] startBranch: a go call holds m
+[arc?] churn: n -> RELEASE_OK
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: m -> RELEASE_OK
+[arc] churn: will release m at scope exit (field=0, dtor=none)
+[arc?] churn: s -> RELEASE_OK
+[arc] churn: will release s at scope exit (field=0, dtor=none)

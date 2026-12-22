@@ -171,6 +171,7 @@ const char* escape_reason_names(EscapeReasons why, char* buf, size_t n) {
         { ESCAPE_REASON_CLOSURE_CAPTURE, "CLOSURE_CAPTURE" },
         { ESCAPE_REASON_CALL_OPAQUE,     "CALL_OPAQUE"     },
         { ESCAPE_REASON_CALL_VARIADIC,   "CALL_VARIADIC"   },
+        { ESCAPE_REASON_GO_SHARED,       "GO_SHARED"       },
     };
     if (!buf || n == 0) return "";
     buf[0] = '\0';
@@ -203,7 +204,7 @@ const char* escape_reason_names(EscapeReasons why, char* buf, size_t n) {
 }
 
 void escape_mark(EscapeCtx* ctx, const TaintSet* t, EscapeReasons why) {
-    // ESCAPE_REASON_ALL is (1<<13)-1 (include/escape_core.h). A bit outside it
+    // ESCAPE_REASON_ALL is (1<<14)-1 (include/escape_core.h). A bit outside it
     // is a reason with no row in the name table, so escape_reasons_name() would
     // print a set that does not mention it, and every census taken from that
     // output would undercount in a way no row check can see.
@@ -445,6 +446,12 @@ static bool selector_base_is_local(EscapeCtx* ctx, ASTNode* fn) {
     return escape_env_find(ctx->env, ((IdentifierNode*)base)->name) != NULL;
 }
 
+// Is `name` bound inside the enclosing function? See the callee rule in
+// call_taint for why a bare name must not reach a top-level summary then.
+static bool name_is_local(EscapeCtx* ctx, const char* name) {
+    return escape_env_find(ctx->env, name) != NULL || func_binds_name(ctx->func, name);
+}
+
 static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     size_t n = ctx->slot_count;
 
@@ -504,9 +511,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     // unit", the same test selector_base_is_local uses. A PARAMETER or a NAMED
     // RESULT is a local too, and local_escape's env does not hold them, so
     // the enclosing function's own bindings are asked as well.
-    bool callee_is_local = callee_name
-                           && (escape_env_find(ctx->env, callee_name)
-                               || func_binds_name(ctx->func, callee_name));
+    bool callee_is_local = callee_name && name_is_local(ctx, callee_name);
     const bool* callee_escapes = NULL;
     size_t callee_count = 0;
     bool callee_return_escapes = false;
@@ -626,6 +631,24 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
 }
 
 
+// Is argument `i` of `go f(...)` dead when f returns? Only a summary of f that
+// reaches this argument proves it. The result of f is discarded, so whether f
+// returns the argument does not matter beyond the summary's own answer.
+static bool go_callee_drops_arg(EscapeCtx* ctx, const CallExprNode* call, size_t i) {
+    if (!call->function || call->function->type != AST_IDENTIFIER || call->has_spread) {
+        return false;
+    }
+    const char* name = ((const IdentifierNode*)call->function)->name;
+    if (!name || name_is_local(ctx, name) || !ctx->hooks->callee_retention) {
+        return false;
+    }
+    const bool* escapes = NULL;
+    size_t count = 0;
+    bool return_escapes = false;
+    return ctx->hooks->callee_retention(ctx, name, &escapes, &count, &return_escapes)
+           && i < count && !escapes[i];
+}
+
 static void handle_go_call(EscapeCtx* ctx, ASTNode* call_node, EscapeReasons why) {
     if (!call_node || call_node->type != AST_CALL_EXPR) {
         TaintSet t = escape_expr_taint(ctx, call_node);
@@ -666,11 +689,21 @@ static void handle_go_call(EscapeCtx* ctx, ASTNode* call_node, EscapeReasons why
         escape_taint_free(&ft);
     }
 
+    bool is_go = (why == ESCAPE_REASON_GO_ARG);
+    TaintSet held = escape_taint_new(ctx->slot_count);
+    size_t i = 0;
     for (ASTNode* a = call->args; a; a = a->next) {
         TaintSet t = escape_expr_taint(ctx, a);
-        escape_mark(ctx, &t, why);
+        bool dropped = is_go && go_callee_drops_arg(ctx, call, i);
+        i++;
+        escape_mark(ctx, &t, dropped ? ESCAPE_REASON_GO_SHARED : why);
+        escape_taint_union_into(&held, &t);
         escape_taint_free(&t);
     }
+    if (is_go && ctx->hooks->on_go_call) {
+        ctx->hooks->on_go_call(ctx, call_node, &held);
+    }
+    escape_taint_free(&held);
 }
 
 

@@ -1,0 +1,13 @@
+sum 15
+sum 12
+sum 5
+sum 15
+job n5 3
+job n5 3
+deref 2
+text s5-end
+text 5-e
+lookup 5 16
+fail e5
+first 2
+sum 15

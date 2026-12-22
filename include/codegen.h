@@ -378,6 +378,9 @@ typedef struct ArcReleaseSite {
     // Making the two mechanisms agree is what let the loop-scoped release reuse
     // the arena work's exit-path enumeration instead of rediscovering it.
     int          loop_depth;
+
+    // The local's name, for release_plan_go_call_holds. Owned.
+    char*        name;
 } ArcReleaseSite;
 
 // One named result `(x int)`: the variable that holds it, and its LLVM type.

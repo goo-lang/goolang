@@ -67,6 +67,12 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+// One `go` call of F, and every local that its arguments may hold.
+typedef struct LocalGoCall {
+    const ASTNode* call;   // the AST_CALL_EXPR node, borrowed
+    bool*          held;   // owned, one entry per local, indexed as local_names
+} LocalGoCall;
+
 typedef struct LocalEscapeSummary {
     char*  function_name;  // owned
     char** local_names;    // owned array of owned strings, length local_count
@@ -88,6 +94,10 @@ typedef struct LocalEscapeSummary {
     // never leaving the function. release_decision's condition 6 asks this
     // matrix instead of re-deriving the flow from names (finding C4).
     bool* holds;
+    // Every `go` call in F's own body. Read it through
+    // local_escape_go_call_holds, which fails closed.
+    LocalGoCall* go_calls;  // owned
+    size_t       go_call_count;
     // F has a receiver. A method is stored under its bare name, the same as a
     // free function, so local_escape_find_summary skips it: the free
     // function's name must never reach a method's summary.
@@ -161,5 +171,11 @@ const LocalEscapeSummary* local_escape_find_summary(const LocalEscapeResult* res
 // which under-states the lifetime of a later, shallower local of that name.
 bool local_escape_may_hold(const LocalEscapeSummary* summary,
                            const char* holder, const char* source);
+
+// May an argument of this `go` call hold a value that `local` was bound to?
+// `call` is the call node of the `go` statement. FAILS CLOSED like the lookups
+// above: a call or a local that is not recorded answers TRUE.
+bool local_escape_go_call_holds(const LocalEscapeSummary* summary,
+                                const ASTNode* call, const char* local);
 
 #endif // LOCAL_ESCAPE_H

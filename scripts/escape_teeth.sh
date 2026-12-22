@@ -180,7 +180,7 @@ LOCAL_EXPECTED=3
 #
 # WHY A RENAME IS WORTH TESTING AT ALL. Every entry below leaves `reasons != 0`
 # exactly as it was, so the escape BOOLEAN never moves and every row written
-# before ADR 0005 passes under all eleven. Only a row asserting the whole set
+# before ADR 0005 passes under all of them. Only a row asserting the whole set
 # can tell them apart, which is precisely the claim being gated: that naming the
 # causes bought something a boolean could not express.
 #
@@ -202,13 +202,19 @@ CORE_MUTATIONS=(
 "reason-call-variadic	            why = ESCAPE_REASON_CALL_VARIADIC;   // a spread: no summary reaches it	            why = ESCAPE_REASON_UNCLASSIFIED;"
 "reason-callee-value	        escape_mark(ctx, &callee_taint, ESCAPE_REASON_CALLEE_VALUE);	        escape_mark(ctx, &callee_taint, ESCAPE_REASON_UNCLASSIFIED);"
 "reason-go-arg	                handle_go_call(ctx, ((GoStmtNode*)stmt)->call, ESCAPE_REASON_GO_ARG);	                handle_go_call(ctx, ((GoStmtNode*)stmt)->call, ESCAPE_REASON_UNCLASSIFIED);"
+# WHICH go ARGUMENT IS DEAD WHEN THE CALLEE RETURNS. Each entry breaks one part
+# of the proof, and each wrong answer lets release_decision free what a
+# goroutine's function kept. Local rows 66-69.
+"go-shared-callee-keeps	           && i < count && !escapes[i];	           && i < count;"
+"go-shared-spread	    if (!call->function || call->function->type != AST_IDENTIFIER || call->has_spread) {	    if (!call->function || call->function->type != AST_IDENTIFIER) {"
+"go-shared-shadowed	    if (!name || name_is_local(ctx, name) || !ctx->hooks->callee_retention) {	    if (!name || !ctx->hooks->callee_retention) {"
 "reason-defer-arg	        handle_go_call(ctx, call_node, ESCAPE_REASON_DEFER_ARG);	        handle_go_call(ctx, call_node, ESCAPE_REASON_UNCLASSIFIED);"
 "reason-chan-send	            escape_mark(ctx, &rhs, ESCAPE_REASON_CHAN_SEND);	            escape_mark(ctx, &rhs, ESCAPE_REASON_UNCLASSIFIED);"
 "reason-closure-capture	            escape_mark(ctx, &t, ESCAPE_REASON_CLOSURE_CAPTURE);	            escape_mark(ctx, &t, ESCAPE_REASON_UNCLASSIFIED);"
 # DELETED, not renamed. The map-key sink disappears entirely.
 "subscript-mark-deleted	            escape_mark(ctx, &idx, ESCAPE_REASON_SUBSCRIPT_STORE);"
 )
-CORE_EXPECTED=13
+CORE_EXPECTED=16
 
 # The table sizes are PINNED, in the shape of scripts/grammar-tripwire.sh's
 # EXPECTED_SR. This is the #274 defect class, not a style rule: there, one
@@ -487,7 +493,7 @@ run_reasons() {
 
     # The baseline compiles the UNMUTATED engine through the same rule and the
     # same link line every mutation uses. A fault in this script's own build
-    # path would otherwise read as eleven caught conditions.
+    # path would otherwise read as a table of caught conditions.
     rm -f "$TEETH_DIR/escape_core.o" "$TEETH_DIR/local_core_teeth_test"
     "$MAKE" local_core_teeth_test "TEETH_DIR=$TEETH_DIR" "CORE_ESCAPE_SRC=$CORE_SRC" WERROR= \
         > "$WORK/build_core_base.log" 2>&1 \
