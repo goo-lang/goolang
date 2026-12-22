@@ -1,0 +1,22 @@
+package main
+
+import "fmt"
+
+// A user function or a local with the name max or min hides the builtin. The
+// compiler must not compute the value of the builtin for the call: it then
+// refused these correct programs with a false error about the index and the
+// divisor.
+func max(a int, b int) int { return a - b }
+
+func local() int {
+	min := func(a int, b int) int { return a + b }
+	xs := [6]int{0, 10, 20, 30, 40, 50}
+	return xs[min(2, 3)] / min(0, 5)
+}
+
+func main() {
+	xs := [3]int{10, 20, 30}
+	fmt.Println(xs[max(5, 4)])
+	fmt.Println(local())
+	fmt.Println(1 << max(3, 1))
+}

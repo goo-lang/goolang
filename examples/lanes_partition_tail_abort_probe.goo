@@ -1,7 +1,8 @@
 // Issue #556: lanes.Partition with a count that does not divide the length
 // used to drop the tail (10 cells, 3 lanes: cell 9 was never written, and
 // the program printed a wrong number with no message). It must panic.
-// An exact division (the first Partition) stays legal.
+// An exact division (the first Partition) stays legal. The second length is not
+// a constant, because the compiler refuses a constant that does not divide.
 package main
 
 import "fmt"
@@ -18,7 +19,8 @@ func main() {
 	})
 	fmt.Println(out[8])
 
-	data := make([]float64, 10)
+	cells := 10
+	data := make([]float64, cells)
 	q := lanes.Partition(data, 3)
 	bad := lanes.Run(q, 1, func(ctx *lanes.Lane) {
 		own := ctx.Own()

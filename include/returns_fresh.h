@@ -48,4 +48,12 @@ bool returns_fresh_addr_taken(FuncDeclNode* decl, const char*** names_out,
 bool returns_fresh_calls(FuncDeclNode* decl, ASTNode*** calls_out,
                          size_t* count_out);
 
+// The value that the local `name` holds in all of `decl`, or NULL when the walk
+// cannot prove it: the name has one binding in the whole function, no parameter
+// or result has it, and no address, method call or closure capture can change
+// the variable.
+// A closure body is not walked, so the answer does not hold for a name there.
+// Neither does the walk know a package variable that the local hides.
+const ASTNode* returns_fresh_only_value(FuncDeclNode* decl, const char* name);
+
 #endif // RETURNS_FRESH_H

@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+import "lanes"
+
+// Issue #556: the count and the length of data are constants, and the last two
+// cells would be in no lane. The compiler follows the local, because nothing
+// replaces the slice after its declaration.
+const cells = 10
+
+func main() {
+	const width = cells * 2
+	data := make([]float64, width)
+	for i := range data {
+		data[i] = float64(i)
+	}
+	p := lanes.Partition(data, 3)
+	out := lanes.Run(p, 1, func(ctx *lanes.Lane) {})
+	fmt.Println(len(out))
+}

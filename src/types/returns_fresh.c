@@ -699,6 +699,38 @@ static bool names_a_variable(const FreshClassify* c, const char* name) {
     return false;
 }
 
+// `name.m()`: with a pointer receiver, m can replace the value of the local.
+static bool is_method_call_on(const ASTNode* call_expr, const char* name) {
+    const ASTNode* function = ((const CallExprNode*)call_expr)->function;
+    if (!function || function->type != AST_SELECTOR_EXPR) { return false; }
+    const ASTNode* receiver = ((const SelectorExprNode*)function)->expr;
+    return receiver && receiver->type == AST_IDENTIFIER
+           && strcmp(((const IdentifierNode*)receiver)->name, name) == 0;
+}
+
+const ASTNode* returns_fresh_only_value(FuncDeclNode* decl, const char* name) {
+    if (!decl || !decl->body || !name) { return NULL; }
+    const FreshFunc f = { .name = decl->name, .decl = decl };
+    if (is_param_or_result(&f, name)) { return NULL; }
+
+    FreshScan scan = {0};
+    scan_stmts(&scan, decl->body, decl->return_type != NULL);
+    size_t bindings = 0;
+    const ASTNode* value = NULL;
+    for (size_t i = 0; i < scan.binding_count; i++) {
+        if (strcmp(scan.bindings[i].name, name) != 0) { continue; }
+        bindings++;
+        value = scan.bindings[i].value;
+    }
+    bool proved = !scan.unreadable && bindings == 1U
+                  && !name_in(scan.addr_taken, scan.addr_count, name);
+    for (size_t i = 0; i < scan.call_count; i++) {
+        proved = proved && !is_method_call_on(scan.calls[i], name);
+    }
+    scan_free(&scan);
+    return proved ? value : NULL;
+}
+
 static void facts_add_callee(FreshFacts* facts, const char* name) {
     scan_push_name(&facts->callees, &facts->callee_count, &facts->callee_cap, name);
 }

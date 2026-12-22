@@ -148,7 +148,6 @@ Open defects, on 2026-12-21 (each links to its issue):
 - [#550](https://github.com/goo-lang/goolang/issues/550): `math.Tanh` is absent.
 - [#552](https://github.com/goo-lang/goolang/issues/552): `math.Log`, `Exp`, `Sin`, `Cos` and `Pow` follow the C library, not the bits of Go.
 - [#555](https://github.com/goo-lang/goolang/issues/555): each `lanes.Run` call leaves about 104 blocks in use.
-- [#556](https://github.com/goo-lang/goolang/issues/556): `lanes.Partition` does not panic when the count does not divide the length.
 
 ---
 

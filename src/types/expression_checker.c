@@ -2721,7 +2721,7 @@ Type* type_check_make_chan_call(TypeChecker* checker, CallExprNode* call, ASTNod
 // Codegen mirrors this via type_checker_lookup_variable so the two stages agree
 // (avoids the silent miscompile where the checker calls through but codegen
 // still converts).
-static int name_is_user_shadowed(TypeChecker* checker, const char* name) {
+int name_is_user_shadowed(TypeChecker* checker, const char* name) {
     if (!checker || !name) return 0;
     // fix/builtin-shadow-seeding: exclude is_builtin matches. Type-conversion
     // names (int/string/...) are never registered in scope at all, so any
@@ -3948,6 +3948,17 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                                "make: length must be an integer, got %s",
                                type_to_string(len_t));
                     return NULL;
+                }
+                // A comptime parameter has only a placeholder value here, and a
+                // negative length panics at run time. The fold does not wrap at
+                // the width of a narrow type, so it can be wrong for one.
+                uint64_t len = 0;
+                if (len_t->kind == TYPE_INT64
+                    && !goo_expr_references_comptime_param(checker, len_arg)
+                    && goo_fold_const_int_ctx(checker, len_arg, &len)
+                    && len <= (uint64_t)INT64_MAX) {
+                    call->make_len_known = true;
+                    call->make_len = len;
                 }
                 if (cap_arg) {
                     Type* cap_t = type_check_expression(checker, cap_arg);

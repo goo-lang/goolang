@@ -103,10 +103,12 @@ type Lane struct {
 // params (arr, count) — no package-level globals — per the comptime
 // package-function body-scoping limitation.
 //
-// count must evenly divide len(arr), and Partition panics when it does not
-// (issue #556). width is floor(len(arr)/count), so a non-divisor count would
-// leave the tail len(arr)%count elements out of every lane's view: Run would
-// never write them, and the caller would read a wrong number with no message.
+// count must evenly divide len(arr) (issue #556). When the compiler knows both
+// numbers, a count that does not divide is a compile error (lane_ownership.c).
+// In each other case Partition panics. width is floor(len(arr)/count), so a
+// non-divisor count would leave the tail len(arr)%count elements out of every
+// lane's view: Run would never write them, and the caller would read a wrong
+// number with no message.
 func Partition(arr []float64, comptime count int) Partitioned {
 	if len(arr)%count != 0 {
 		panic("lanes.Partition: count must divide len(arr)")

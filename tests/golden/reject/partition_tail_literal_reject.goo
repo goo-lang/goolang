@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+import "lanes"
+
+// Issue #556: a slice literal has a constant length too, also where the call is
+// an argument of another call.
+func main() {
+	out := lanes.Run(lanes.Partition([]float64{1, 2, 3, 4, 5}, 2), 1, func(ctx *lanes.Lane) {})
+	fmt.Println(len(out))
+}

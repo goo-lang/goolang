@@ -1,0 +1,14 @@
+exact 9
+grown 12
+replaced 12
+branch 9
+address 6
+method 9
+deferred 9
+closure 6
+global 18
+parameter 18
+literal 16
+hidden 12
+minmax 21
+empty 0
