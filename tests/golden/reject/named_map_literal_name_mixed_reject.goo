@@ -1,0 +1,13 @@
+package main
+
+import "fmt"
+
+// Issue #525: each element of a map literal must have a key, also where the
+// other keys are names.
+type Table map[string]int
+
+func main() {
+	k := "a"
+	t := Table{k: 3, 4}
+	fmt.Println(len(t))
+}

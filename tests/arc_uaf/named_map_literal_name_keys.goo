@@ -1,0 +1,73 @@
+// Issue #525: `Table{}` and `Table{k: v}` reach the release analysis as map
+// literals, although the parser reads them as struct literals. So a local that
+// owns one is released (e in total, row and empty in loop), and one that
+// something else still holds is not (keep, nested, wrap). The verdicts are those
+// of the same program with `map[string]string{...}`. The keys and values are strings that the program
+// makes at run time, because a constant string is never released.
+package main
+
+import "fmt"
+
+type Table map[string]string
+
+type Nested map[string]Table
+
+type Holder struct {
+	t Table
+}
+
+func text(s string, n int) string { return s + string(rune(48+n)) }
+
+func total(n int) int {
+	k := text("key", n)
+	t := Table{k: text("value", n)}
+	e := Table{}
+	e[k] = t[k]
+	return len(t) + len(e) + len(e[k])
+}
+
+func fresh(k string) Table { return Table{k: text("fresh", 1)} }
+
+func loop() int {
+	sum := 0
+	for i := 0; i < 3; i++ {
+		k := text("row", i)
+		row := Table{k: k}
+		empty := Table{}
+		sum += len(row[k]) + len(empty)
+	}
+	return sum
+}
+
+func keep(list []Table, k string) []Table {
+	t := Table{k: text("kept", 2)}
+	list = append(list, t)
+	list = append(list, Table{})
+	return list
+}
+
+func nested(k string) Nested {
+	inner := Table{k: text("inner", 3)}
+	return Nested{k: inner}
+}
+
+func wrap(k string) Holder {
+	t := Table{k: text("held", 4)}
+	return Holder{t: t}
+}
+
+func main() {
+	k := text("main", 5)
+	fmt.Println(total(1), loop())
+	f := fresh(k)
+	fmt.Println(f[k], len(f))
+	list := keep([]Table{}, k)
+	list = keep(list, k)
+	fmt.Println(len(list), list[0][k], len(list[1]), list[2][k])
+	n := nested(k)
+	h := wrap(k)
+	fmt.Println(n[k][k], h.t[k])
+	add := func(v string) Table { return Table{k: v} }
+	a := add(text("closure", 6))
+	fmt.Println(a[k], total(2), k)
+}

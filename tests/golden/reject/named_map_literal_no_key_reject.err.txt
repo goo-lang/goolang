@@ -1,0 +1,1 @@
+named_map_literal_no_key_reject.goo:9:7: error: missing key in map literal

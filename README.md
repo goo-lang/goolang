@@ -137,7 +137,6 @@ Open defects, on 2026-12-21 (each links to its issue):
 - [#548](https://github.com/goo-lang/goolang/issues/548): a bare call that drops an `!T` result compiles. It must be a compile error.
 - [#553](https://github.com/goo-lang/goolang/issues/553): `n, _ = strconv.Atoi(s)` is refused (multiple assignment from an `!T` result).
 - [#554](https://github.com/goo-lang/goolang/issues/554): package `main` can use an unexported field of a goostd struct.
-- [#525](https://github.com/goo-lang/goolang/issues/525): the empty literal `Table{}` and a literal with name keys only, `Table{k: 3}`, of a named map type are refused (the rest of [#518](https://github.com/goo-lang/goolang/issues/518)). A literal with any other key (`Table{"k": 3}`) compiles.
 - [#524](https://github.com/goo-lang/goolang/issues/524): a local `comptime const` reads the package-level `comptime const` of the same name.
 - [#523](https://github.com/goo-lang/goolang/issues/523): a `const` in a `case` body stays visible after the `switch` statement.
 - [#561](https://github.com/goo-lang/goolang/issues/561): `comptime` cannot evaluate a function that has an assignment or a loop.

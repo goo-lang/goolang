@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+
+// Issue #525: a name in a map literal is a variable or a constant, not a field.
+type Table map[string]int
+
+func main() {
+	t := Table{absent: 3}
+	fmt.Println(len(t))
+}

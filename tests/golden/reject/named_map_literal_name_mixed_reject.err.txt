@@ -1,0 +1,1 @@
+named_map_literal_name_mixed_reject.goo:11:7: error: mixture of key: value and value elements in a map literal
