@@ -1,0 +1,40 @@
+package main
+
+import "fmt"
+
+// The result type has a field with the name of a package variable. A store in
+// that variable keeps the value, so the caller must not free it.
+
+var Names []string
+
+func keep(names []string) struct{ Names int; N int } {
+	Names = names
+	var p struct{ Names int; N int }
+	p.N = len(names)
+	return p
+}
+
+func build(n int) int {
+	var local []string
+	for i := 0; i < n; i++ {
+		local = append(local, fmt.Sprint("name-", n, "-", i))
+	}
+	return keep(local).N
+}
+
+func churn(n int) int {
+	total := 0
+	for i := 0; i < n; i++ {
+		var tmp []string
+		tmp = append(tmp, fmt.Sprint("other-", i))
+		tmp = append(tmp, fmt.Sprint("more-", i))
+		total += len(tmp)
+	}
+	return total
+}
+
+func main() {
+	fmt.Println(build(4))
+	fmt.Println(churn(200))
+	fmt.Println(Names)
+}

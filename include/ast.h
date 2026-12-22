@@ -801,6 +801,15 @@ typedef struct {
     int is_result_tuple;
 } StructTypeNode;
 
+// The result list of a function that returns `return_type`: two or more
+// results, or one with a name. NULL for a `struct{ X int }` in the source: it
+// is one value, and its fields declare no name in the function.
+static inline struct ASTNode* result_list_fields(const struct ASTNode* return_type) {
+    if (!return_type || return_type->type != AST_STRUCT_TYPE) { return NULL; }
+    const StructTypeNode* st = (const StructTypeNode*)return_type;
+    return st->is_result_tuple ? st->fields : NULL;
+}
+
 // Enum (tagged union) type: `enum { Circle{radius int}  Rect{w int; h int} }`.
 // `variants` is a next-chained list of EnumVariantNode.
 typedef struct {

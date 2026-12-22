@@ -2436,23 +2436,20 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
     // (`x = ...`) and a bare `return` is valid. The parser encodes named
     // results as an inline StructTypeNode whose fields carry the user
     // names; anonymous tuple results use synthetic `_N` names (skipped).
-    if (func->return_type && func->return_type->type == AST_STRUCT_TYPE) {
-        StructTypeNode* st = (StructTypeNode*)func->return_type;
-        for (ASTNode* f = st->fields; f; f = f->next) {
-            if (f->type != AST_VAR_DECL) continue;
-            VarDeclNode* fd = (VarDeclNode*)f;
-            if (fd->name_count == 0 || !fd->names) continue;
-            if (is_synthetic_result_name(fd->names[0])) continue;
-            Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
-            if (!ft) continue;
-            Variable* rv = variable_new(fd->names[0], ft, fd->base.pos);
-            if (rv) {
-                rv->is_initialized = 1;  // zero-initialized per Go semantics
-                // Closures Task 2: backref for capture stamping (see the
-                // param loop above).
-                rv->decl_node = (struct ASTNode*)fd;
-                scope_add_variable(checker->current_scope, rv);
-            }
+    for (ASTNode* f = result_list_fields(func->return_type); f; f = f->next) {
+        if (f->type != AST_VAR_DECL) continue;
+        VarDeclNode* fd = (VarDeclNode*)f;
+        if (fd->name_count == 0 || !fd->names) continue;
+        if (is_synthetic_result_name(fd->names[0])) continue;
+        Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+        if (!ft) continue;
+        Variable* rv = variable_new(fd->names[0], ft, fd->base.pos);
+        if (rv) {
+            rv->is_initialized = 1;  // zero-initialized per Go semantics
+            // Closures Task 2: backref for capture stamping (see the
+            // param loop above).
+            rv->decl_node = (struct ASTNode*)fd;
+            scope_add_variable(checker->current_scope, rv);
         }
     }
 

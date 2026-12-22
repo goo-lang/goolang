@@ -1,0 +1,12 @@
+package main
+
+import "fmt"
+
+// Go: undefined: X
+func f() struct{ X int; Y int } {
+	var p struct{ X int; Y int }
+	X = 9
+	return p
+}
+
+func main() { fmt.Println(f()) }

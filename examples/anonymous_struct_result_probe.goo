@@ -1,0 +1,68 @@
+package main
+
+import "fmt"
+
+// A result of the type `struct{ X, Y int }` is one value. Its fields declare no
+// name in the function, so they hide no variable of the package.
+
+var X = 5
+var Names []string
+
+func grouped() struct{ X, Y int } {
+	var p struct{ X, Y int }
+	p.X, p.Y = 1, 2
+	return p
+}
+
+func oneField() struct{ X int } {
+	var p struct{ X int }
+	p.X = 3
+	return p
+}
+
+func readsGlobal() struct{ X int; Y int } {
+	var p struct{ X int; Y int }
+	p.X = X
+	return p
+}
+
+func writesGlobal() struct{ X int; Y int } {
+	X = 9
+	var p struct{ X int; Y int }
+	return p
+}
+
+func keeps(names []string) struct{ Names int; N int } {
+	Names = names
+	var p struct{ Names int; N int }
+	p.N = len(names)
+	return p
+}
+
+func deferred() struct{ X, Y int } {
+	var p struct{ X, Y int }
+	p.X = 7
+	defer func() { X = X + 1 }()
+	return p
+}
+
+func build(n int) {
+	var local []string
+	for i := 0; i < n; i++ {
+		local = append(local, fmt.Sprint("name-", i))
+	}
+	fmt.Println(keeps(local))
+}
+
+func main() {
+	fmt.Println(grouped())
+	fmt.Println(oneField())
+	fmt.Println(readsGlobal(), X)
+	fmt.Println(writesGlobal())
+	fmt.Println(X)
+	p := deferred()
+	fmt.Println(p, p.X, X)
+	build(3)
+	build(4)
+	fmt.Println(Names)
+}
