@@ -1,0 +1,74 @@
+package main
+
+import "fmt"
+
+// Issue #523: a const that a clause declares ends with the clause. After the
+// statement, the name is the const of the enclosing block again.
+const outer = 1
+
+func value() {
+	const n = 100
+	switch {
+	case true:
+		const n = 7
+		fmt.Println("switch", n)
+	}
+	fmt.Println(n)
+	switch n {
+	case 100:
+		const n = 8
+		const outer = 2
+		fmt.Println("tag", n, outer)
+	default:
+		const n = 9
+		fmt.Println("default", n)
+	}
+	fmt.Println(n, outer)
+}
+
+func kind(i interface{}) {
+	const n = 100
+	switch i.(type) {
+	case int:
+		const n = 10
+		fmt.Println("int", n)
+	default:
+		const n = 11
+		fmt.Println("other", n)
+	}
+	fmt.Println(n)
+}
+
+func channel() {
+	const n = 100
+	ch := make(chan int, 1)
+	ch <- 1
+	select {
+	case v := <-ch:
+		const n = 12
+		fmt.Println("select", n, v)
+	}
+	fmt.Println(n)
+}
+
+func block() {
+	const n = "outer"
+	{
+		const n = "inner"
+		fmt.Println("block", n)
+	}
+	fmt.Println(n)
+	for i := 0; i < 1; i++ {
+		const n = 13.5
+		fmt.Println("for", n)
+	}
+	fmt.Println(n)
+}
+
+func main() {
+	value()
+	kind(1)
+	kind("a")
+	channel()
+	block()
+}
