@@ -1530,9 +1530,10 @@ static LLVMValueRef slice_coerce_elem(CodeGenerator* codegen, LLVMValueRef v, LL
     return codegen_coerce_to_type(codegen, v, src_signed, to);
 }
 
-// Emit a private constant global holding an ARC-HEADERED copy of `arr_const`,
-// and return a constant pointer to its PAYLOAD, so the header sits at
-// `payload - GOO_OBJ_HEADER_SIZE` exactly as goo_alloc gives every heap object.
+// Emit a private global holding an ARC-HEADERED copy of `arr_const`, for a
+// slice literal at package scope, and return a constant pointer to its PAYLOAD,
+// so the header sits at `payload - GOO_OBJ_HEADER_SIZE` exactly as goo_alloc
+// gives every heap object.
 //
 // THE HEADER IS WHY THIS IS NOT JUST LLVMAddGlobal(arr_type). goo_retain,
 // goo_release_with and goo_make_immortal all read the 16 bytes at `ptr - 16`.
@@ -1551,9 +1552,15 @@ static LLVMValueRef slice_coerce_elem(CodeGenerator* codegen, LLVMValueRef v, LL
 // header. The alternative — widening the runtime guard — would trade that one
 // rule for a per-pointer-kind special case, and would still be reading
 // unrelated memory to make the decision.
-static LLVMValueRef slice_lit_const_backing(CodeGenerator* codegen,
-                                            LLVMTypeRef arr_type,
-                                            LLVMValueRef arr_const) {
+//
+// THE GLOBAL IS WRITABLE. The elements of `var a = []int{1, 2, 3}` are
+// variables: `a[0] = 9`, a sort of `a` and an append within the capacity all
+// store through this pointer. Marked constant, it landed in .rodata and each
+// of those stores was a SIGSEGV (#592). For the same reason this must never
+// back a literal INSIDE a function, where each evaluation is a new slice.
+static LLVMValueRef slice_lit_global_backing(CodeGenerator* codegen,
+                                             LLVMTypeRef arr_type,
+                                             LLVMValueRef arr_const) {
     LLVMTypeRef i64_type = LLVMInt64TypeInContext(codegen->context);
     LLVMTypeRef hdr_type = LLVMArrayType(i64_type, 2);   // matches GooObjHeader
     LLVMValueRef hdr_words[2] = {
@@ -1572,7 +1579,6 @@ static LLVMValueRef slice_lit_const_backing(CodeGenerator* codegen,
     LLVMValueRef obj = LLVMAddGlobal(codegen->module, obj_type, "slice_lit");
     LLVMSetInitializer(obj, obj_init);
     LLVMSetLinkage(obj, LLVMPrivateLinkage);
-    LLVMSetGlobalConstant(obj, 1);
     // The payload must keep the alignment goo_alloc's does, and `payload - 16`
     // must be an aligned 8-byte read for the atomic load of rc.
     LLVMSetAlignment(obj, (unsigned)GOO_OBJ_HEADER_SIZE);
@@ -1783,7 +1789,7 @@ static ValueInfo* codegen_build_slice_from_elems_site(CodeGenerator* codegen,
         LLVMValueRef backing;
         if (count > 0) {
             LLVMValueRef arr_const = LLVMConstArray(llvm_elem, elem_vals, (unsigned)count);
-            backing = slice_lit_const_backing(codegen, arr_type, arr_const);
+            backing = slice_lit_global_backing(codegen, arr_type, arr_const);
         } else {
             // Empty slice literal: Go's `[]T{}` is empty-but-non-nil (len 0,
             // but the backing pointer must NOT compare == nil — see the
@@ -1815,35 +1821,16 @@ static ValueInfo* codegen_build_slice_from_elems_site(CodeGenerator* codegen,
         return value_info_new(NULL, slice_const, slice_type);
     }
 
-    LLVMValueRef data_ptr;
-    if (LLVMGetNamedFunction(codegen->module, "goo_alloc")) {
-        LLVMValueRef size = LLVMSizeOf(arr_type);
-        data_ptr = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, alloc_site);
-        LLVMTypeRef i32ty = LLVMInt32TypeInContext(codegen->context);
-        LLVMValueRef zero = LLVMConstInt(i32ty, 0, 0);
-        for (size_t i = 0; i < count; i++) {
-            LLVMValueRef indices[2] = { zero, LLVMConstInt(i32ty, i, 0) };
-            LLVMValueRef ep = LLVMBuildGEP2(codegen->builder, arr_type, data_ptr,
-                                            indices, 2, "slice_elem");
-            elem_vals[i] = slice_coerce_elem(codegen, elem_vals[i], llvm_elem, elem_signed[i]);
-            LLVMBuildStore(codegen->builder, elem_vals[i], ep);
-        }
-    } else {
-        int all_const = 1;
-        for (size_t i = 0; i < count; i++) {
-            if (!LLVMIsConstant(elem_vals[i])) { all_const = 0; break; }
-        }
-        if (all_const && count > 0) {
-            LLVMValueRef arr_const = LLVMConstArray(llvm_elem, elem_vals, (unsigned)count);
-            data_ptr = slice_lit_const_backing(codegen, arr_type, arr_const);
-        } else {
-            free(elem_vals);
-            free(elem_signed);
-            codegen_error(codegen, pos,
-                "slice literal with non-constant elements requires the runtime "
-                "allocator (goo_alloc), which is unavailable in this build");
-            return NULL;
-        }
+    LLVMValueRef size = LLVMSizeOf(arr_type);
+    LLVMValueRef data_ptr = codegen_emit_alloc(codegen, size, ALLOC_KIND_DEFAULT, alloc_site);
+    LLVMTypeRef i32ty = LLVMInt32TypeInContext(codegen->context);
+    LLVMValueRef zero = LLVMConstInt(i32ty, 0, 0);
+    for (size_t i = 0; i < count; i++) {
+        LLVMValueRef indices[2] = { zero, LLVMConstInt(i32ty, i, 0) };
+        LLVMValueRef ep = LLVMBuildGEP2(codegen->builder, arr_type, data_ptr,
+                                        indices, 2, "slice_elem");
+        elem_vals[i] = slice_coerce_elem(codegen, elem_vals[i], llvm_elem, elem_signed[i]);
+        LLVMBuildStore(codegen->builder, elem_vals[i], ep);
     }
     free(elem_vals);
     free(elem_signed);

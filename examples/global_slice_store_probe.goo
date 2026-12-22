@@ -1,0 +1,102 @@
+package main
+
+import "fmt"
+
+// A package-level slice is an ordinary variable, so a program can write to its
+// elements. A literal with constant elements was put in read-only memory, and
+// each of these writes stopped the program (#592).
+
+type P struct{ x int }
+
+type T struct {
+	n  int
+	xs []int
+}
+
+type List []int
+
+var ints = []int{1, 2, 3}
+var bytes = []byte{1, 2, 3}
+var floats = []float64{1, 2}
+var bools = []bool{true, false}
+var names = []string{"b", "a"}
+var points = []P{P{1}, P{2}}
+var pointers = []*int{nil, nil}
+var nested = [][]int{{1, 2}, {3}}
+var inArray = [2][]int{{1, 2}, {3}}
+var inStruct = T{1, []int{1, 2}}
+var list = List{3, 1}
+var first = []int{7, 8}
+var second = []int{7, 8}
+var shared = []int{1, 2, 3}
+var alias = shared
+
+func sortTwo(a []int) {
+	if a[1] < a[0] {
+		a[0], a[1] = a[1], a[0]
+	}
+}
+
+// Each call must give a new slice. Only a package-level literal exists once.
+func fresh() []int {
+	return []int{1, 2}
+}
+
+func main() {
+	ints[2] = 9
+	ints[0]++
+	ints[1] += 5
+	fmt.Println(ints)
+
+	part := ints[1:]
+	part[0] = 4
+	fmt.Println(ints, part)
+
+	bytes[0] = 200
+	floats[0] += 0.5
+	bools[1] = true
+	fmt.Println(bytes, floats, bools)
+
+	names[0], names[1] = names[1], names[0]
+	names[1] = names[1] + "!"
+	fmt.Println(names)
+
+	points[0].x = 5
+	points[1] = P{6}
+	fmt.Println(points)
+
+	n := 5
+	pointers[1] = &n
+	fmt.Println(*pointers[1], pointers[0] == nil)
+
+	nested[0][1] = 9
+	nested[1] = []int{4, 5}
+	inArray[1][0] = 8
+	inStruct.xs[0] = 5
+	fmt.Println(nested, inArray, inStruct)
+
+	sortTwo(list)
+	fmt.Println(list)
+
+	// Two literals with the same elements are two different slices.
+	first[0] = 1
+	fmt.Println(first, second)
+
+	// A copy of the slice variable shares the elements.
+	alias[0] = 10
+	fmt.Println(shared, alias)
+
+	// The capacity permits an append in place.
+	short := append(shared[:1], 77)
+	fmt.Println(shared, short)
+	fmt.Println(copy(shared, []int{8, 9}), shared)
+
+	// An append above the capacity makes a new buffer.
+	grown := append(shared, 4)
+	grown[0] = 0
+	fmt.Println(shared, grown)
+
+	a := fresh()
+	a[0] = 9
+	fmt.Println(a, fresh())
+}

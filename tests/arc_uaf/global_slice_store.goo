@@ -1,0 +1,28 @@
+package main
+
+import "fmt"
+
+type Box struct{ v int }
+
+var boxes = []*Box{nil, nil}
+var names = []string{"a", "b"}
+var rows = [][]int{{1, 2}, {3}}
+
+// The package-level slices hold the only references after fill returns, so a
+// release of b, s or r here makes main read freed memory.
+func fill(n int) {
+	b := &Box{v: n}
+	boxes[0] = b
+	s := fmt.Sprintf("n%d", n)
+	names[1] = s
+	r := []int{n, n + 1}
+	rows[0] = r
+}
+
+func main() {
+	for i := 0; i < 3; i++ {
+		fill(i)
+	}
+	rows[1][0] = 7
+	fmt.Println(boxes[0].v, boxes[1] == nil, names, rows)
+}

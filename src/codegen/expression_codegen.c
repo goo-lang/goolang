@@ -112,6 +112,32 @@ static void codegen_release_temp_concat_operand(CodeGenerator* codegen,
     }
 }
 
+// `a op b` for two values of the numeric type `type`: the float instruction
+// for a float, the integer one otherwise. Returns NULL for an operator other
+// than + - *, which the caller must report.
+static LLVMValueRef codegen_numeric_op(CodeGenerator* codegen, const Type* type,
+                                       TokenType op, LLVMValueRef a, LLVMValueRef b) {
+    const bool is_float = type_is_float(type);
+    switch (op) {
+        case TOKEN_PLUS:
+            return is_float ? LLVMBuildFAdd(codegen->builder, a, b, "num.fadd")
+                            : LLVMBuildAdd(codegen->builder, a, b, "num.add");
+        case TOKEN_MINUS:
+            return is_float ? LLVMBuildFSub(codegen->builder, a, b, "num.fsub")
+                            : LLVMBuildSub(codegen->builder, a, b, "num.sub");
+        case TOKEN_MULTIPLY:
+            return is_float ? LLVMBuildFMul(codegen->builder, a, b, "num.fmul")
+                            : LLVMBuildMul(codegen->builder, a, b, "num.mul");
+        default:
+            return NULL;
+    }
+}
+
+// The constant 1 of the numeric type `type`, for `x++` and `x--`.
+static LLVMValueRef codegen_numeric_one(const Type* type, LLVMTypeRef llvm_type) {
+    return type_is_float(type) ? LLVMConstReal(llvm_type, 1.0) : LLVMConstInt(llvm_type, 1, 0);
+}
+
 // Read-modify-write for a map-index target `m[k]`: read the old value via
 // goo_map_get_sv, compute old <op> rhs (or old +/- 1 for postfix, when
 // rhs_or_null is NULL), and write the result back via goo_map_set_sv.
@@ -191,22 +217,16 @@ static ValueInfo* codegen_map_index_rmw(CodeGenerator* codegen, TypeChecker* che
               : rv->llvm_value;
         value_info_free(rv);
     } else {
-        rhs = LLVMConstInt(codegen_type_to_llvm(codegen, val_type), 1, 0);
+        rhs = codegen_numeric_one(val_type, codegen_type_to_llvm(codegen, val_type));
     }
 
-    // new = old <op> rhs. v1 admits + - * on map values (mirrors the base_op
-    // switch's TOKEN_PLUS/TOKEN_MINUS/TOKEN_MULTIPLY cases used by the
-    // compound-assign desugar above); anything else is an explicit error,
-    // not a silent miscompile.
-    LLVMValueRef newv;
-    switch (base_op) {
-        case TOKEN_PLUS:     newv = LLVMBuildAdd(codegen->builder, old_val, rhs, "rmw_add"); break;
-        case TOKEN_MINUS:    newv = LLVMBuildSub(codegen->builder, old_val, rhs, "rmw_sub"); break;
-        case TOKEN_MULTIPLY: newv = LLVMBuildMul(codegen->builder, old_val, rhs, "rmw_mul"); break;
-        default:
-            codegen_error(codegen, index_node->pos,
-                          "unsupported compound op on map value (v1: + - *)");
-            value_info_free(mv); value_info_free(kv); return NULL;
+    // new = old <op> rhs. v1 admits + - * on numeric map values; anything else
+    // is an explicit error, not a silent miscompile.
+    LLVMValueRef newv = codegen_numeric_op(codegen, val_type, base_op, old_val, rhs);
+    if (!newv) {
+        codegen_error(codegen, index_node->pos,
+                      "unsupported compound op on map value (v1: + - *)");
+        value_info_free(mv); value_info_free(kv); return NULL;
     }
 
     // goo_map_set_sv(m, kslot, value_to_slot(new))
@@ -488,8 +508,8 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             ValueInfo* target;
             LLVMTypeRef elem_llvm;
             LLVMValueRef loaded;
-            LLVMValueRef one;
             LLVMValueRef updated;
+            const TokenType op = p->operator == TOKEN_INCREMENT ? TOKEN_PLUS : TOKEN_MINUS;
 
             // `m[k]++` / `m[k]--`: map values are never addressable (see
             // codegen_emit_lvalue_address's AST_INDEX_EXPR arm below), so
@@ -499,7 +519,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             // TOKEN_ASSIGN arm of codegen_generate_binary_expr.
             if (p->operand->type == AST_INDEX_EXPR) {
                 IndexExprNode* pidx = (IndexExprNode*)p->operand;
-                Type* pbase_t = type_check_expression(checker, pidx->expr);
+                const Type* pbase_t = type_check_expression(checker, pidx->expr);
                 if (pbase_t && pbase_t->kind == TYPE_MAP) {
                     // Postfix returns the PRE-increment (old) value — same
                     // rule as the addressable-lvalue postfix path just below
@@ -507,8 +527,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
                     // return_old_value=true here, `m[k]++` would silently
                     // diverge from `i++`'s semantics depending on whether
                     // the operand is a map index or a plain variable.
-                    return codegen_map_index_rmw(codegen, checker, p->operand,
-                                                 p->operator == TOKEN_INCREMENT ? TOKEN_PLUS : TOKEN_MINUS,
+                    return codegen_map_index_rmw(codegen, checker, p->operand, op,
                                                  NULL, /*return_old_value=*/true);
                 }
             }
@@ -524,12 +543,8 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
                 ? codegen_type_to_llvm(codegen, target->goo_type)
                 : LLVMInt32TypeInContext(codegen->context);
             loaded = LLVMBuildLoad2(codegen->builder, elem_llvm, target->llvm_value, "postfix_load");
-            one = LLVMConstInt(elem_llvm, 1, 0);
-            if (p->operator == TOKEN_INCREMENT) {
-                updated = LLVMBuildAdd(codegen->builder, loaded, one, "postfix_inc");
-            } else {
-                updated = LLVMBuildSub(codegen->builder, loaded, one, "postfix_dec");
-            }
+            updated = codegen_numeric_op(codegen, target->goo_type, op, loaded,
+                                         codegen_numeric_one(target->goo_type, elem_llvm));
             LLVMBuildStore(codegen->builder, updated, target->llvm_value);
             return value_info_new(NULL, loaded, target->goo_type);
         }
