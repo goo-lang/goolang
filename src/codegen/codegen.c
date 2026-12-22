@@ -608,18 +608,16 @@ int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* check
         return 0;
     }
 
-    for (size_t i = 0; i < checker->value_decl_order_count; i++) {
-        if (!codegen_generate_declaration(codegen, checker, checker->value_decl_order[i])) {
-            return 0;
-        }
+    int ok = 1;
+    checker->in_codegen = true;
+    for (size_t i = 0; ok && i < checker->value_decl_order_count; i++) {
+        ok = codegen_generate_declaration(codegen, checker, checker->value_decl_order[i]);
     }
-    return 1;
+    checker->in_codegen = false;
+    return ok;
 }
 
-// Main code generation entry point
-int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
-    if (!codegen || !checker || !program) return 0;
-    
+static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, program->pos, "LLVM support not available");
     return 0;
@@ -787,6 +785,15 @@ int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     }
 
     return codegen->error_count == 0;
+}
+
+// Main code generation entry point
+int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
+    if (!codegen || !checker || !program) { return 0; }
+    checker->in_codegen = true;
+    const int ok = generate_program(codegen, checker, program);
+    checker->in_codegen = false;
+    return ok;
 }
 
 // Comptime value params Task 3: does this (non-method) function declaration

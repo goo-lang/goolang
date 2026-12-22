@@ -387,6 +387,9 @@ typedef struct Variable {
     // print a constant rotation angle (`qir.Rz(theta, q)`).
     int has_const_float_value;
     double const_float_value;
+    // A constant with no type of its own, such as `const k = 3`. It takes the
+    // type of its context, which `const k int = 3` does not.
+    bool is_untyped_const;
     // Sign of the cached constant (a GooConstSign value). const_int_value
     // alone is a 64-bit pattern: -3 and 2^64-3 are the same bits. Division,
     // remainder, right shift and the float conversion need the real sign,
@@ -898,6 +901,11 @@ struct TypeChecker {
 
     // The number of names made for the results of `g(f())`.
     unsigned result_name_count;
+
+    // Code generation runs, and checks some nodes again. Its scope can lack a
+    // binding that the first check had, and a lookup then finds an outer constant
+    // of the same name. So only the first check attaches a constant to a node.
+    bool in_codegen;
 };
 
 // Type creation functions
@@ -1346,6 +1354,15 @@ int goo_fold_const_int_ctx(TypeChecker* checker, ASTNode* expr, uint64_t* out);
 // non-finite result, so a caller never sees a value that the source did not
 // give.
 int goo_fold_const_float_ctx(TypeChecker* checker, ASTNode* expr, double* out);
+// Folds an untyped constant expression with the rules of Go: `7 / 2` is the
+// integer 3, `7 / 2.0` is 3.5. Returns the kind of the constant and sets *out to
+// its value as float64. GOO_UNTYPED_NONE when a part has a type (a variable, a
+// call, `const k int = 3`), or when the value has no finite float64 form.
+typedef enum { GOO_UNTYPED_NONE, GOO_UNTYPED_INT, GOO_UNTYPED_FLOAT } GooUntypedKind;
+GooUntypedKind goo_fold_untyped_const(TypeChecker* checker, ASTNode* expr, double* out);
+// A new float literal that parses to exactly `value`. Its text is the short form
+// where possible, because a diagnostic shows it: 1e+39, not 9.9999999999999994e+38.
+ASTNode* goo_float_literal_of(double value, Position pos);
 // 1 and *out set when name is a float constant of Go's math package (Pi, E, Sqrt2, Phi, Ln2).
 int goo_math_const(const char* name, double* out);
 

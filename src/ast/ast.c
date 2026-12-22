@@ -179,6 +179,7 @@ static void ast_node_free_one(ASTNode* node) {
         case AST_IDENTIFIER: {
             IdentifierNode* ident = (IdentifierNode*)node;
             free(ident->name);
+            ast_node_free(ident->constant);
             break;
         }
         case AST_LITERAL: {
@@ -190,6 +191,7 @@ static void ast_node_free_one(ASTNode* node) {
             BinaryExprNode* binary = (BinaryExprNode*)node;
             ast_node_free(binary->left);
             ast_node_free(binary->right);
+            ast_node_free(binary->constant);
             break;
         }
         case AST_STRUCT_LITERAL: {
@@ -214,6 +216,7 @@ static void ast_node_free_one(ASTNode* node) {
         case AST_UNARY_EXPR: {
             UnaryExprNode* unary = (UnaryExprNode*)node;
             ast_node_free(unary->operand);
+            ast_node_free(unary->constant);
             break;
         }
         case AST_POSTFIX_EXPR: {
@@ -637,6 +640,17 @@ static void ast_node_free_one(ASTNode* node) {
     }
     
     free(node);
+}
+
+ASTNode** ast_constant_slot(ASTNode* node) {
+    if (!node) { return NULL; }
+    switch (node->type) {
+        case AST_IDENTIFIER:    return &((IdentifierNode*)node)->constant;
+        case AST_SELECTOR_EXPR: return &((SelectorExprNode*)node)->constant;
+        case AST_UNARY_EXPR:    return &((UnaryExprNode*)node)->constant;
+        case AST_BINARY_EXPR:   return &((BinaryExprNode*)node)->constant;
+        default:                return NULL;
+    }
 }
 
 void ast_node_free(ASTNode* node) {

@@ -246,15 +246,8 @@ static bool ci_fold_bitwise(int op, GooConstInt l, GooConstInt r, GooConstInt* o
     return true;
 }
 
-static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out);
-
-static bool ci_fold_binary(TypeChecker* checker, BinaryExprNode* b, GooConstInt* out) {
-    GooConstInt l;
-    GooConstInt r;
-    if (!ci_fold(checker, b->left, &l) || !ci_fold(checker, b->right, &r)) {
-        return false;
-    }
-    switch (b->operator) {
+static bool ci_apply_binary(int op, GooConstInt l, GooConstInt r, GooConstInt* out) {
+    switch (op) {
         case TOKEN_PLUS:
             *out = ci_addsub(l, r, false);
             return true;
@@ -277,8 +270,16 @@ static bool ci_fold_binary(TypeChecker* checker, BinaryExprNode* b, GooConstInt*
         case TOKEN_RSHIFT:
             return ci_shift_count_ok(r) && ci_rshift(l, r, out);
         default:
-            return ci_fold_bitwise(b->operator, l, r, out);
+            return ci_fold_bitwise(op, l, r, out);
     }
+}
+
+static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out);
+
+static bool ci_fold_binary(TypeChecker* checker, BinaryExprNode* b, GooConstInt* out) {
+    GooConstInt l;
+    GooConstInt r;
+    return ci_fold(checker, b->left, &l) && ci_fold(checker, b->right, &r) && ci_apply_binary(b->operator, l, r, out);
 }
 
 // min(a, b, ...) / max(a, b, ...) (Go 1.21): a call to the builtin, never a
@@ -608,6 +609,16 @@ static int fold_float_var(const Variable* var, double* out) {
     return 0;
 }
 
+// `math.Pi`. The math shim exports no Variable, so its constants come from the table.
+static int fold_math_selector(TypeChecker* checker, const SelectorExprNode* sel, double* out) {
+    if (checker == NULL || sel->expr == NULL || sel->expr->type != AST_IDENTIFIER) {
+        return 0;
+    }
+    const Variable* marker = type_checker_lookup_variable(checker, ((const IdentifierNode*)sel->expr)->name);
+    return marker != NULL && marker->package != NULL && marker->package->import_path != NULL &&
+           strcmp(marker->package->import_path, "math") == 0 && goo_math_const(sel->selector, out);
+}
+
 // The fold uses float64 arithmetic, not Go's exact (arbitrary precision)
 // constant arithmetic. `0.1+0.2` folds to 0.30000000000000004 here where Go
 // gives exactly 0.3. A caller that prints the result (--emit-qasm3) prints the
@@ -625,19 +636,8 @@ int goo_fold_const_float_ctx(TypeChecker* checker, ASTNode* expr, double* out) {
             return fold_float_var(var, out);
         }
         case AST_SELECTOR_EXPR: {
-            const SelectorExprNode* sel = (const SelectorExprNode*)expr;
-            if (checker != NULL && sel->expr != NULL && sel->expr->type == AST_IDENTIFIER) {
-                // The math shim exports no Variable, so its constants come from the table.
-                const Variable* marker = type_checker_lookup_variable(
-                    checker, ((const IdentifierNode*)sel->expr)->name);
-                if (marker != NULL && marker->package != NULL &&
-                    marker->package->import_path != NULL &&
-                    strcmp(marker->package->import_path, "math") == 0 &&
-                    goo_math_const(sel->selector, out)) {
-                    return 1;
-                }
-            }
-            return fold_float_var(goo_lookup_pkg_const(checker, expr), out);
+            return fold_math_selector(checker, (const SelectorExprNode*)expr, out)
+                   || fold_float_var(goo_lookup_pkg_const(checker, expr), out);
         }
         case AST_UNARY_EXPR: {
             UnaryExprNode* u = (UnaryExprNode*)expr;
@@ -688,6 +688,139 @@ int goo_fold_const_float_ctx(TypeChecker* checker, ASTNode* expr, double* out) {
         default:
             return 0;
     }
+}
+
+// The value of an untyped constant: `integer` for GOO_UNTYPED_INT, `real` for GOO_UNTYPED_FLOAT.
+typedef struct {
+    GooUntypedKind kind;
+    GooConstInt integer;
+    double real;
+} UntypedConst;
+
+static const UntypedConst UNTYPED_NOTHING = { GOO_UNTYPED_NONE, { 0, GOO_CONST_SIGN_UNKNOWN }, 0.0 };
+
+static UntypedConst untyped_of_int(bool folded, GooConstInt value) {
+    UntypedConst c = UNTYPED_NOTHING;
+    if (folded && value.sign != GOO_CONST_SIGN_UNKNOWN) {
+        c.kind = GOO_UNTYPED_INT;
+        c.integer = value;
+    }
+    return c;
+}
+
+static UntypedConst untyped_of_float(double value) {
+    UntypedConst c = UNTYPED_NOTHING;
+    // NaN and infinity both fail the finite test: v - v is not 0.
+    if (value - value == 0.0) {
+        c.kind = GOO_UNTYPED_FLOAT;
+        // A constant has no negative zero: `-(0 / 2.5)` is 0.
+        c.real = (value == 0.0) ? 0.0 : value;
+    }
+    return c;
+}
+
+static double untyped_as_float(UntypedConst c) {
+    if (c.kind == GOO_UNTYPED_FLOAT) { return c.real; }
+    return (c.integer.sign == GOO_CONST_NEG) ? (double)(int64_t)c.integer.bits : (double)c.integer.bits;
+}
+
+static UntypedConst untyped_literal(LiteralNode* lit) {
+    double real = 0.0;
+    if (lit->literal_type == TOKEN_FLOAT) {
+        return fold_float_literal(lit, &real) ? untyped_of_float(real) : UNTYPED_NOTHING;
+    }
+    GooConstInt value = UNTYPED_NOTHING.integer;
+    const bool folded = goo_fold_const_int_signed(NULL, (ASTNode*)lit, &value) != 0;
+    return untyped_of_int(folded, value);
+}
+
+static UntypedConst untyped_variable(const Variable* var) {
+    if (var == NULL || !var->is_untyped_const) { return UNTYPED_NOTHING; }
+    if (var->has_const_int_value) {
+        const GooConstInt value = { var->const_int_value, var->const_int_sign };
+        return untyped_of_int(true, value);
+    }
+    return var->has_const_float_value ? untyped_of_float(var->const_float_value) : UNTYPED_NOTHING;
+}
+
+static UntypedConst untyped_unary(int op, UntypedConst v) {
+    if (v.kind == GOO_UNTYPED_FLOAT) {
+        switch (op) {
+            case TOKEN_MINUS: return untyped_of_float(-v.real);
+            case TOKEN_PLUS:  return v;
+            default:          return UNTYPED_NOTHING;
+        }
+    }
+    GooConstInt value = UNTYPED_NOTHING.integer;
+    const bool folded = v.kind == GOO_UNTYPED_INT && ci_fold_unary(op, v.integer, &value);
+    return untyped_of_int(folded, value);
+}
+
+static UntypedConst untyped_binary(int op, UntypedConst l, UntypedConst r) {
+    if (l.kind == GOO_UNTYPED_INT && r.kind == GOO_UNTYPED_INT) {
+        GooConstInt value = UNTYPED_NOTHING.integer;
+        const bool folded = ci_apply_binary(op, l.integer, r.integer, &value);
+        return untyped_of_int(folded, value);
+    }
+    const double a = untyped_as_float(l);
+    const double b = untyped_as_float(r);
+    switch (op) {
+        case TOKEN_PLUS:     return untyped_of_float(a + b);
+        case TOKEN_MINUS:    return untyped_of_float(a - b);
+        case TOKEN_MULTIPLY: return untyped_of_float(a * b);
+        case TOKEN_DIVIDE:   return (b != 0.0) ? untyped_of_float(a / b) : UNTYPED_NOTHING;
+        default:             return UNTYPED_NOTHING;
+    }
+}
+
+static UntypedConst untyped_fold(TypeChecker* checker, ASTNode* expr);
+
+// The right side first: a long chain is deep on the left, and a variable on the
+// right ends the fold there.
+static UntypedConst untyped_fold_binary(TypeChecker* checker, BinaryExprNode* b) {
+    const UntypedConst r = untyped_fold(checker, b->right);
+    if (r.kind == GOO_UNTYPED_NONE) { return UNTYPED_NOTHING; }
+    const UntypedConst l = untyped_fold(checker, b->left);
+    return (l.kind == GOO_UNTYPED_NONE) ? UNTYPED_NOTHING : untyped_binary(b->operator, l, r);
+}
+
+static UntypedConst untyped_fold(TypeChecker* checker, ASTNode* expr) {
+    if (expr == NULL) { return UNTYPED_NOTHING; }
+    double real = 0.0;
+    switch (expr->type) {
+        case AST_LITERAL:
+            return untyped_literal((LiteralNode*)expr);
+        case AST_IDENTIFIER:
+            return untyped_variable(checker ? type_checker_lookup_variable(checker, ((IdentifierNode*)expr)->name) : NULL);
+        case AST_SELECTOR_EXPR:
+            return fold_math_selector(checker, (const SelectorExprNode*)expr, &real)
+                       ? untyped_of_float(real) : untyped_variable(goo_lookup_pkg_const(checker, expr));
+        case AST_UNARY_EXPR:
+            return untyped_unary(((UnaryExprNode*)expr)->operator, untyped_fold(checker, ((UnaryExprNode*)expr)->operand));
+        case AST_BINARY_EXPR:
+            return untyped_fold_binary(checker, (BinaryExprNode*)expr);
+        default:
+            return UNTYPED_NOTHING;
+    }
+}
+
+GooUntypedKind goo_fold_untyped_const(TypeChecker* checker, ASTNode* expr, double* out) {
+    const UntypedConst c = untyped_fold(checker, expr);
+    if (out != NULL && c.kind != GOO_UNTYPED_NONE) { *out = untyped_as_float(c); }
+    return c.kind;
+}
+
+ASTNode* goo_float_literal_of(double value, Position pos) {
+    char text[32];
+    (void)snprintf(text, sizeof(text), "%.15g", value);
+    LiteralNode* literal = ast_literal_new(TOKEN_FLOAT, text, pos);
+    double parsed = 0.0;
+    if (literal != NULL && fold_float_literal(literal, &parsed) && parsed == value) {
+        return (ASTNode*)literal;
+    }
+    ast_node_free((ASTNode*)literal);
+    (void)snprintf(text, sizeof(text), "%.17g", value);
+    return (ASTNode*)ast_literal_new(TOKEN_FLOAT, text, pos);
 }
 
 // Fold a compile-time string constant — string literals joined by `+` — into a

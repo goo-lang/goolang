@@ -158,6 +158,7 @@ IdentifierNode* ast_identifier_new(const char* name, Position pos) {
     node->base.tail = NULL;
     node->name = str_dup(name);
     node->reuses_variable = false;
+    node->constant = NULL;
     
     return node;
 }
@@ -218,6 +219,7 @@ BinaryExprNode* ast_binary_expr_new(ASTNode* left, TokenType op, ASTNode* right,
     node->operator = op;
     node->right = right;
     node->takes_context_type = false;
+    node->constant = NULL;
     
     return node;
 }
@@ -234,6 +236,7 @@ UnaryExprNode* ast_unary_expr_new(TokenType op, ASTNode* operand, Position pos) 
     node->operator = op;
     node->operand = operand;
     node->takes_context_type = false;
+    node->constant = NULL;
     
     return node;
 }

@@ -3061,8 +3061,7 @@ test_suite(
 # Rationale, moved from the deleted Make recipe:
 # Final-sweep negative gate: a bare int literal meeting a float operand
 # across `%` (`1 % g`, g float32) must be REJECTED, not silently adapted.
-# Unlike constdiv/constmod above (stricter-than-Go subtree exclusions), Go
-# itself also rejects `1 % g` (mismatched types) — this rejection is
+# Go itself also rejects `1 % g` (mismatched types) — this rejection is
 # Go-conformant. See examples/baremod_reject.goo and the TOKEN_MODULO gate
 # on expression_checker.c's cross-kind adaptation block.
 #
@@ -3165,13 +3164,12 @@ goo_fixture(
 )
 
 # Rationale, moved from the deleted Make recipe:
-# Same float-context exclusion, modulo shape: `(1 % 2) * g`. Go legally
-# computes this as 2.5 (constant-folds `1%2` to the int 1 before promoting);
-# Goo rejects for the same reason the migrated constdiv reject fixture does
-# (tests/golden/reject/constdiv-reject-probe.{goo,err.txt}). See
+# An int constant with a type in a float context, modulo shape: `(k % 2) * g`
+# with `const k int = 5`. Go rejects it too. The division shape is
+# tests/golden/reject/constdiv-reject-probe.{goo,err.txt}. See
 # examples/constmod_reject.goo.
 #
-# constmod-reject-probe: (1%2)*g float-context modulo must reject
+# constmod-reject-probe: a typed int modulo in a float context must reject
 goo_fixture(
     name = "constmod_reject_probe",
     src = "//examples:constmod_reject.goo",

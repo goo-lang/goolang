@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+type point struct{ x float32 }
+
+func main() {
+	y := 1.5
+	fmt.Println(point{x: y})
+}
