@@ -80,6 +80,7 @@ _GOLDEN_ENV = glob(["*.env"])
 # compiler reads next to the source. A fixture missing here fails to compile,
 # which is a red test.
 _GOLDEN_PKG_DIRS = {
+    "comptime_pkg_names_probe": ["comptimenames"],
     "const_forward_ref_pkg_probe": ["constfwd"],
     "decl_order_pkg_probe": ["declorder"],
     "const_string_probe": ["conststr"],

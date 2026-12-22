@@ -27,6 +27,9 @@ ComptimeResult* comptime_eval_expression(ComptimeContext* ctx, ASTNode* expr) {
     switch (expr->type) {
         case AST_LITERAL: {
             ComptimeValue* value = comptime_value_from_literal(expr);
+            if (!value) {
+                return comptime_result_new(NULL, comptime_error_new("Unsupported literal in comptime evaluation", expr->pos), NULL);
+            }
             return comptime_result_new(value, NULL, NULL);
         }
         
@@ -72,6 +75,26 @@ static ComptimeResult* comptime_eval_identifier(ComptimeContext* ctx, ASTNode* e
     return comptime_result_new(comptime_value_copy(value), NULL, NULL);
 }
 
+// Joins the text of two values. At least one is a string.
+static ComptimeResult* comptime_concat(ComptimeContext* ctx, const ComptimeValue* left, const ComptimeValue* right,
+                                       Position pos) {
+    char* left_str = comptime_value_to_string(left);
+    char* right_str = comptime_value_to_string(right);
+    const size_t left_len = strlen(left_str);
+    const size_t size = left_len + strlen(right_str) + 1u;
+    ComptimeResult* result = comptime_charge_bytes(ctx, size, pos);
+    if (!result) {
+        char* joined = xmalloc(size);
+        strcpy(joined, left_str);
+        strcpy(joined + left_len, right_str);
+        result = comptime_result_new(comptime_value_from_string(joined), NULL, NULL);
+        free(joined);
+    }
+    free(left_str);
+    free(right_str);
+    return result;
+}
+
 // Evaluate a binary expression
 static ComptimeResult* comptime_eval_binary_expr(ComptimeContext* ctx, ASTNode* expr) {
     BinaryExprNode* binary = (BinaryExprNode*)expr;
@@ -89,142 +112,38 @@ static ComptimeResult* comptime_eval_binary_expr(ComptimeContext* ctx, ASTNode* 
         return right_result;
     }
     
-    ComptimeValue* left_val = left_result->value;
-    ComptimeValue* right_val = right_result->value;
+    const ComptimeValue* left_val = left_result->value;
+    const ComptimeValue* right_val = right_result->value;
     ComptimeValue* result_val = NULL;
     
-    // Perform the operation based on operator type
+    if (binary->operator == TOKEN_PLUS
+        && (left_val->type == COMPTIME_VALUE_STRING || right_val->type == COMPTIME_VALUE_STRING)) {
+        ComptimeResult* joined = comptime_concat(ctx, left_val, right_val, expr->pos);
+        comptime_result_free(left_result);
+        comptime_result_free(right_result);
+        return joined;
+    }
+    
+    const char* why = "Type error in binary operation";
+    const bool both_bool = left_val->type == COMPTIME_VALUE_BOOL && right_val->type == COMPTIME_VALUE_BOOL;
+    
     switch (binary->operator) {
         case TOKEN_PLUS:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_int(left_val->int_value + right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_float(left_f + right_f);
-            } else if (left_val->type == COMPTIME_VALUE_STRING || right_val->type == COMPTIME_VALUE_STRING) {
-                // String concatenation
-                char* left_str = comptime_value_to_string(left_val);
-                char* right_str = comptime_value_to_string(right_val);
-                ComptimeResult* over_bytes = comptime_charge_bytes(ctx, strlen(left_str) + strlen(right_str) + 1u, expr->pos);
-                if (over_bytes) {
-                    free(left_str);
-                    free(right_str);
-                    comptime_result_free(left_result);
-                    comptime_result_free(right_result);
-                    return over_bytes;
-                }
-                char* concat = malloc(strlen(left_str) + strlen(right_str) + 1);
-                strcpy(concat, left_str);
-                strcat(concat, right_str);
-                result_val = comptime_value_from_string(concat);
-                free(left_str);
-                free(right_str);
-                free(concat);
-            }
-            break;
-            
         case TOKEN_MINUS:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_int(left_val->int_value - right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_float(left_f - right_f);
-            }
-            break;
-            
         case TOKEN_MULTIPLY:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_int(left_val->int_value * right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_float(left_f * right_f);
-            }
-            break;
-            
         case TOKEN_DIVIDE:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                if (right_val->int_value == 0) {
-                    comptime_result_free(left_result);
-                    comptime_result_free(right_result);
-                    return comptime_result_new(NULL, comptime_error_new("Division by zero in comptime evaluation", expr->pos), NULL);
-                }
-                result_val = comptime_value_from_int(left_val->int_value / right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                if (right_f == 0.0) {
-                    comptime_result_free(left_result);
-                    comptime_result_free(right_result);
-                    return comptime_result_new(NULL, comptime_error_new("Division by zero in comptime evaluation", expr->pos), NULL);
-                }
-                result_val = comptime_value_from_float(left_f / right_f);
-            }
-            break;
-            
         case TOKEN_EQ:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_bool(left_val->int_value == right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_bool(left_f == right_f);
-            } else if (left_val->type == COMPTIME_VALUE_BOOL && right_val->type == COMPTIME_VALUE_BOOL) {
-                result_val = comptime_value_from_bool(left_val->bool_value == right_val->bool_value);
-            }
-            break;
-            
         case TOKEN_NE:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_bool(left_val->int_value != right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_bool(left_f != right_f);
-            } else if (left_val->type == COMPTIME_VALUE_BOOL && right_val->type == COMPTIME_VALUE_BOOL) {
-                result_val = comptime_value_from_bool(left_val->bool_value != right_val->bool_value);
-            }
-            break;
-            
         case TOKEN_LT:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_bool(left_val->int_value < right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_bool(left_f < right_f);
-            }
-            break;
-            
         case TOKEN_LE:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_bool(left_val->int_value <= right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_bool(left_f <= right_f);
-            }
-            break;
-            
         case TOKEN_GT:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_bool(left_val->int_value > right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_bool(left_f > right_f);
-            }
-            break;
-            
         case TOKEN_GE:
-            if (left_val->type == COMPTIME_VALUE_INT && right_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_bool(left_val->int_value >= right_val->int_value);
-            } else if (left_val->type == COMPTIME_VALUE_FLOAT || right_val->type == COMPTIME_VALUE_FLOAT) {
-                double left_f = (left_val->type == COMPTIME_VALUE_FLOAT) ? left_val->float_value : (double)left_val->int_value;
-                double right_f = (right_val->type == COMPTIME_VALUE_FLOAT) ? right_val->float_value : (double)right_val->int_value;
-                result_val = comptime_value_from_bool(left_f >= right_f);
+            if (comptime_value_is_numeric(left_val) && comptime_value_is_numeric(right_val)) {
+                result_val = comptime_numeric_binary(binary->operator, left_val, right_val, &why);
+            } else if (both_bool && binary->operator == TOKEN_EQ) {
+                result_val = comptime_value_from_bool(left_val->bool_value == right_val->bool_value);
+            } else if (both_bool && binary->operator == TOKEN_NE) {
+                result_val = comptime_value_from_bool(left_val->bool_value != right_val->bool_value);
             }
             break;
             
@@ -249,7 +168,7 @@ static ComptimeResult* comptime_eval_binary_expr(ComptimeContext* ctx, ASTNode* 
     comptime_result_free(right_result);
     
     if (!result_val) {
-        return comptime_result_new(NULL, comptime_error_new("Type error in binary operation", expr->pos), NULL);
+        return comptime_result_new(NULL, comptime_error_new(why, expr->pos), NULL);
     }
     
     return comptime_result_new(result_val, NULL, NULL);
@@ -264,23 +183,25 @@ static ComptimeResult* comptime_eval_unary_expr(ComptimeContext* ctx, ASTNode* e
         return operand_result;
     }
     
-    ComptimeValue* operand_val = operand_result->value;
+    const ComptimeValue* operand_val = operand_result->value;
     ComptimeValue* result_val = NULL;
+    const char* why = "Type error in unary operation";
     
     switch (unary->operator) {
         case TOKEN_MINUS:
-            if (operand_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_int(-operand_val->int_value);
-            } else if (operand_val->type == COMPTIME_VALUE_FLOAT) {
-                result_val = comptime_value_from_float(-operand_val->float_value);
+            if (unary->operand->type == AST_LITERAL && operand_val->num_kind == TYPE_UINT64
+                && operand_val->int_value == INT64_MIN) {
+                // -9223372036854775808. The literal alone needs a uint64, and
+                // with its sign it is the smallest int64.
+                result_val = comptime_value_from_int(INT64_MIN);
+            } else if (comptime_value_is_numeric(operand_val)) {
+                result_val = comptime_numeric_negate(operand_val, &why);
             }
             break;
             
         case TOKEN_PLUS:
-            if (operand_val->type == COMPTIME_VALUE_INT) {
-                result_val = comptime_value_from_int(operand_val->int_value);
-            } else if (operand_val->type == COMPTIME_VALUE_FLOAT) {
-                result_val = comptime_value_from_float(operand_val->float_value);
+            if (comptime_value_is_numeric(operand_val)) {
+                result_val = comptime_value_copy(operand_val);
             }
             break;
             
@@ -299,7 +220,7 @@ static ComptimeResult* comptime_eval_unary_expr(ComptimeContext* ctx, ASTNode* e
     comptime_result_free(operand_result);
     
     if (!result_val) {
-        return comptime_result_new(NULL, comptime_error_new("Type error in unary operation", expr->pos), NULL);
+        return comptime_result_new(NULL, comptime_error_new(why, expr->pos), NULL);
     }
     
     return comptime_result_new(result_val, NULL, NULL);
@@ -370,6 +291,69 @@ ComptimeResult* comptime_eval_function_call(ComptimeContext* ctx, ASTNode* call)
     return comptime_result_new(NULL, comptime_error_new("Complex function calls not supported in comptime evaluation", call->pos), NULL);
 }
 
+// The type of the number in a declared type: T for `?T`, `!T`, and the single named
+// result `(r T)`. Any other type is its own answer.
+static ASTNode* comptime_number_type(ASTNode* type_node) {
+    while (type_node) {
+        if (type_node->type == AST_NULLABLE_TYPE) {
+            type_node = ((NullableTypeNode*)type_node)->base_type;
+        } else if (type_node->type == AST_ERROR_UNION_TYPE) {
+            type_node = ((ErrorUnionTypeNode*)type_node)->value_type;
+        } else if (type_node->type == AST_STRUCT_TYPE && ((StructTypeNode*)type_node)->is_result_tuple) {
+            ASTNode* result = ((StructTypeNode*)type_node)->fields;
+            if (!result || result->next || result->type != AST_VAR_DECL
+                || ((VarDeclNode*)result)->name_count != 1) {
+                return NULL;   // several results: a comptime call has one value
+            }
+            type_node = ((VarDeclNode*)result)->type;
+        } else {
+            return type_node;
+        }
+    }
+    return NULL;
+}
+
+// Whether the number in a declaration of `func` has the type of a type parameter.
+static bool comptime_has_type_param(const ASTNode* func, ASTNode* type_node) {
+    const ASTNode* named = comptime_number_type(type_node);
+    if (!func || !named || (named->type != AST_IDENTIFIER && named->type != AST_BASIC_TYPE)) { return false; }
+    const char* name = (named->type == AST_IDENTIFIER) ? ((const IdentifierNode*)named)->name
+                                                       : ((const BasicTypeNode*)named)->name;
+    for (const ASTNode* p = ((const FuncDeclNode*)func)->type_params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) { continue; }
+        const VarDeclNode* group = (const VarDeclNode*)p;
+        for (size_t i = 0; i < group->name_count; i++) {
+            if (strcmp(group->names[i], name) == 0) { return true; }
+        }
+    }
+    return false;
+}
+
+// Gives `v` the declared type `type_node`, or the default type when there is
+// none (`x := v`). Only a number changes: the checker already accepted the
+// program, so a bool or a string has its type. Returns an error result, or NULL.
+static ComptimeResult* comptime_declare(const ComptimeContext* ctx, ComptimeValue* v, ASTNode* type_node, Position pos) {
+    if (!comptime_value_is_numeric(v)) { return NULL; }
+    if (!type_node) {
+        comptime_numeric_default(v);
+        return NULL;
+    }
+    const ComptimeContext* root = ctx->root;
+    TypeKind kind = TYPE_UNKNOWN;
+    if (comptime_has_type_param(ctx->func, type_node)) {
+        // A type parameter has the type of its argument, which the value brings.
+        // An untyped constant in the body brings none.
+        kind = v->num_kind;
+    } else if (root->resolve_type) {
+        ASTNode* number_type = comptime_number_type(type_node);
+        if (number_type) { kind = root->resolve_type(root->resolve_env, number_type); }
+    } else {
+        // No resolver: the type stays unknown, and the value is refused.
+    }
+    if (kind != TYPE_UNKNOWN && comptime_numeric_assign(v, kind)) { return NULL; }
+    return comptime_result_new(NULL, comptime_error_new("Value does not have the declared type in comptime evaluation", pos), NULL);
+}
+
 // Evaluate a statement at compile time
 ComptimeResult* comptime_eval_statement(ComptimeContext* ctx, ASTNode* stmt) {
     if (!ctx || !stmt) {
@@ -394,6 +378,13 @@ ComptimeResult* comptime_eval_statement(ComptimeContext* ctx, ASTNode* stmt) {
             ComptimeResult* init_result = comptime_eval_expression(ctx, const_decl->values);
             if (init_result->error) {
                 return init_result;
+            }
+            if (const_decl->type) {   // `const k = 5` stays untyped
+                ComptimeResult* mismatch = comptime_declare(ctx, init_result->value, const_decl->type, stmt->pos);
+                if (mismatch) {
+                    comptime_result_free(init_result);
+                    return mismatch;
+                }
             }
             
             // Bind the constant in the context
@@ -422,6 +413,11 @@ ComptimeResult* comptime_eval_statement(ComptimeContext* ctx, ASTNode* stmt) {
                 init_val = init_result->value;
                 init_result->value = NULL; // Transfer ownership
                 comptime_result_free(init_result);
+                ComptimeResult* mismatch = comptime_declare(ctx, init_val, var_decl->type, stmt->pos);
+                if (mismatch) {
+                    comptime_value_free(init_val);
+                    return mismatch;
+                }
             } else {
                 init_val = comptime_value_new(COMPTIME_VALUE_UNDEFINED);
             }
@@ -573,7 +569,8 @@ static size_t comptime_value_bytes(const ComptimeValue* v) {
     return n;
 }
 
-// Execute a user-defined function
+// Execute a user-defined function. `ctx` is the context that binds the function
+// (comptime_context_func_scope), so the body cannot see the caller's locals.
 ComptimeResult* comptime_call_user_function(ComptimeContext* ctx, ASTNode* func_node, 
                                            ComptimeValue** args, size_t arg_count) {
     if (!ctx || !func_node || func_node->type != AST_FUNC_DECL) {
@@ -599,6 +596,8 @@ ComptimeResult* comptime_call_user_function(ComptimeContext* ctx, ASTNode* func_
         return comptime_result_new(NULL, comptime_error_new("Failed to create function context", func_node->pos), NULL);
     }
     
+    func_ctx->func = func_node;
+    
     ctx->root->current_recursion_depth++;
     
     // Bind arguments to parameters using the parameters' real names from
@@ -616,7 +615,17 @@ ComptimeResult* comptime_call_user_function(ComptimeContext* ctx, ASTNode* func_
                 comptime_context_free(func_ctx);
                 return over_bytes;
             }
-            if (!comptime_context_bind_var(func_ctx, pd->names[n], comptime_value_copy(args[arg_idx]))) {
+            ComptimeValue* bound = comptime_value_copy(args[arg_idx]);
+            // The checker infers T from the default type of an untyped argument.
+            if (comptime_has_type_param(func_node, pd->type)) { comptime_numeric_default(bound); }
+            ComptimeResult* mismatch = comptime_declare(func_ctx, bound, pd->type, func_node->pos);
+            if (mismatch) {
+                comptime_value_free(bound);
+                ctx->root->current_recursion_depth--;
+                comptime_context_free(func_ctx);
+                return mismatch;
+            }
+            if (!comptime_context_bind_var(func_ctx, pd->names[n], bound)) {
                 ctx->root->current_recursion_depth--;
                 comptime_context_free(func_ctx);
                 return comptime_result_new(NULL, comptime_error_new("Failed to bind function parameter", func_node->pos), NULL);
@@ -627,6 +636,14 @@ ComptimeResult* comptime_call_user_function(ComptimeContext* ctx, ASTNode* func_
     
     // Execute function body
     ComptimeResult* result = comptime_eval_block(func_ctx, func->body);
+    
+    if (result && !result->error && comptime_value_is_numeric(result->value)) {
+        ComptimeResult* mismatch = comptime_declare(func_ctx, result->value, func->return_type, func_node->pos);
+        if (mismatch) {
+            comptime_result_free(result);
+            result = mismatch;
+        }
+    }
     
     // Copy generated code from function context
     if (func_ctx->generated_code && result && !result->generated_code) {
@@ -657,8 +674,9 @@ ComptimeResult* comptime_eval_function_call_enhanced(ComptimeContext* ctx, ASTNo
         }
         
         // Look up user-defined function
-        ASTNode* func_node = comptime_context_lookup_func(ctx, func_ident->name);
-        if (func_node) {
+        ComptimeContext* func_scope = comptime_context_func_scope(ctx, func_ident->name);
+        if (func_scope) {
+            ASTNode* func_node = comptime_context_lookup_func(func_scope, func_ident->name);
             // Evaluate each argument in the call site's context, threading the
             // resulting ComptimeValue* into a flat args[] array for the callee.
             // Args are a linked list (CallExprNode.args -> next). On any
@@ -680,7 +698,7 @@ ComptimeResult* comptime_eval_function_call_enhanced(ComptimeContext* ctx, ASTNo
                 comptime_result_free(arg_res);
             }
 
-            ComptimeResult* call_res = comptime_call_user_function(ctx, func_node, args, actual_arg_count);
+            ComptimeResult* call_res = comptime_call_user_function(func_scope, func_node, args, actual_arg_count);
 
             // The callee copied each arg into its scope (comptime_value_copy in
             // the bind loop), so the originals here are ours to free.

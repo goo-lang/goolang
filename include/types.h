@@ -798,6 +798,8 @@ struct TypeChecker {
     
     // Compile-time type computation support
     ComptimeTypeContext* comptime_type_ctx;
+    // The scope of the package whose functions comptime can call. Not owned.
+    Scope* comptime_scope;
 
     // Return type of the enclosing function — set when entering a function body
     // so that context-sensitive builtins (e.g. error()) can look it up.
