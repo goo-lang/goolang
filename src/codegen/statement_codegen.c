@@ -61,11 +61,13 @@ static const Type* map_type_of_target(const ASTNode* t) {
     return (type && (type->kind == TYPE_MAP)) ? type : NULL;
 }
 
-// A target of a tuple assignment that is not a name: an address, or an element
-// of a map, which has no address. Both fields are empty for a name and for `_`.
+// The state of one target of a tuple assignment. A target that is not a name has
+// an address, or it is an element of a map, which has no address. Both fields
+// are empty for a name and for `_`.
 typedef struct {
     ValueInfo* address;
-    MapElement element;  // in use when element.map is not NULL
+    MapElement element;   // in use when element.map is not NULL
+    ArcReplaced replaced; // what the store to a name replaced
 } AssignTarget;
 
 // Phase 1 of Go's assignment for the targets: "the operands of index
@@ -75,29 +77,77 @@ typedef struct {
 // before the first store. An identifier's address is its slot, which no store
 // in this statement can move, so it is resolved at its store as before (and
 // emits no IR either way).
+static bool multi_assign_target(CodeGenerator* codegen, TypeChecker* checker, ASTNode* t,
+                                AssignTarget* out) {
+    if (t->type == AST_IDENTIFIER) {
+        return true;
+    }
+    const Type* map_type = map_type_of_target(t);
+    if (map_type) {
+        return codegen_map_element(codegen, checker, (IndexExprNode*)t, map_type, &out->element);
+    }
+    out->address = codegen_emit_lvalue_address(codegen, checker, t);
+    if (!out->address || !out->address->is_lvalue) {
+        codegen_error(codegen, t->pos, "multi-assign target must be an addressable lvalue");
+        return false;
+    }
+    return true;
+}
+
 static int multi_assign_targets(CodeGenerator* codegen, TypeChecker* checker,
                                 MultiAssignNode* ma, AssignTarget* early) {
     ASTNode* t = ma->targets;
     for (size_t i = 0; i < ma->count; i++) {
         GOO_ASSERT(t != NULL);
-        const Type* map_type = map_type_of_target(t);
-        if (map_type) {
-            if (!codegen_map_element(codegen, checker, (IndexExprNode*)t, map_type,
-                                     &early[i].element)) {
-                return 0;
-            }
-        } else if (t->type != AST_IDENTIFIER) {
-            ValueInfo* target = codegen_emit_lvalue_address(codegen, checker, t);
-            if (!target || !target->is_lvalue) {
-                codegen_error(codegen, t->pos,
-                              "multi-assign target must be an addressable lvalue");
-                return 0;
-            }
-            early[i].address = target;
+        if (!multi_assign_target(codegen, checker, t, &early[i])) {
+            return 0;
         }
         t = t->next;
     }
     return 1;
+}
+
+static bool multi_assign_names_twice(const MultiAssignNode* ma, const char* name) {
+    size_t found = 0;
+    for (const ASTNode* t = ma->targets; t; t = t->next) {
+        if ((t->type == AST_IDENTIFIER) &&
+            (strcmp(((const IdentifierNode*)t)->name, name) == 0)) {
+            found++;
+        }
+    }
+    return found > 1U;
+}
+
+// Before the store of `value`, from the expression `source`, into the name `t`:
+// what multi_assign_release_replaced must release. `source` is NULL for a field
+// of a call result.
+static ArcReplaced multi_assign_take_replaced(CodeGenerator* codegen, const MultiAssignNode* ma,
+                                              const ASTNode* t, LLVMValueRef slot,
+                                              LLVMValueRef value, ASTNode* source) {
+    const ArcReplaced nothing = {0};
+    if (t->type != AST_IDENTIFIER) {
+        return nothing;
+    }
+    const char* name = ((const IdentifierNode*)t)->name;
+    // `a, a = []int{7}, append(a, 3)`: the second value can be the array that
+    // the first store replaced. Nobody writes this, so it can leak.
+    if (multi_assign_names_twice(ma, name)) {
+        return nothing;
+    }
+    if (source && release_decision_is_self_append(name, source)) {
+        return codegen_arc_take_replaced_buffer(codegen, slot, value, name);
+    }
+    return codegen_arc_take_replaced(codegen, slot);
+}
+
+// After the last store, and not at the store that replaces the value: a later
+// store can still use it. `k, m[k] = v, 1` copies the bytes of the old k, and
+// `s, s[0] = v, 1` writes into the old array.
+static void multi_assign_release_replaced(CodeGenerator* codegen, const MultiAssignNode* ma,
+                                          AssignTarget* early) {
+    for (size_t i = 0; i < ma->count; i++) {
+        codegen_arc_release_replaced(codegen, &early[i].replaced);
+    }
 }
 
 // Between the values and the first store. `m, m["a"] = n, 1` stores into the
@@ -276,9 +326,11 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             // that changes, which is exactly why it is here -- the day
             // condition 2 learns to read a Goo callee's freshness, this site
             // must not be the one nobody remembered.
-            codegen_arc_release_before_store(codegen, target->llvm_value);
+            early[i].replaced = multi_assign_take_replaced(codegen, ma, t, target->llvm_value,
+                                                           field, NULL);
             LLVMBuildStore(codegen->builder, field, target->llvm_value);
         }
+        multi_assign_release_replaced(codegen, ma, early);
         value_info_free(rhs);
         return 1;
     }
@@ -389,17 +441,16 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
                                                   type_is_signed(rtypes[i]), tt);
                 }
             }
-            // Free what this slot holds before the store drops it -- the same
-            // rule the single-assign arm applies, and the reason `a, b = x, y`
-            // used to leak both previous values. Measured on
+            // Take what this slot holds before the store drops it. The release
+            // comes after the last store (multi_assign_release_replaced).
+            // Without it `a, b = x, y` leaked both previous values. Measured on
             // examples/arc_multi_assign_probe.goo: 44,999 bytes in 2,000 blocks
             // leaked with release ON, which is what release OFF leaks.
             //
-            // POSITION IS THE WHOLE CORRECTNESS ARGUMENT, and it is why this
-            // sits in PASS 2 rather than beside pass 1's evaluation. `a, b = b,
-            // a` reads BOTH rvalues in pass 1, before either store. Releasing
-            // during pass 1 would free a buffer the other target is about to
-            // store, and the swap would read freed memory. Here every rvalue is
+            // POSITION IS THE WHOLE CORRECTNESS ARGUMENT. `a, b = b, a` reads
+            // BOTH rvalues in pass 1, before either store. Releasing during
+            // pass 1 would free a buffer the other target is about to store,
+            // and the swap would read freed memory. Here every rvalue is
             // already in hand, exactly as the single-assign arm relies on for
             // `s = s + "x"`.
             //
@@ -418,19 +469,14 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             // and b keeps it after the free. Condition 7 is what refuses that
             // shape (b's recorded value names a), so `a` has no approved slot
             // here and the call below emits nothing. Release-decision row 84.
-            if (t->type == AST_IDENTIFIER && rnodes[i] &&
-                release_decision_is_self_append(((IdentifierNode*)t)->name,
-                                                rnodes[i])) {
-                codegen_arc_release_replaced_buffer(codegen, target->llvm_value, sval,
-                                                    ((IdentifierNode*)t)->name);
-            } else {
-                codegen_arc_release_before_store(codegen, target->llvm_value);
-            }
+            early[i].replaced = multi_assign_take_replaced(codegen, ma, t, target->llvm_value,
+                                                           sval, rnodes[i]);
             // Do NOT free `target`: for an identifier it aliases the live
             // value-table entry (freeing it would undefine the variable).
             LLVMBuildStore(codegen->builder, sval, target->llvm_value);
         }
     }
+    multi_assign_release_replaced(codegen, ma, early);
     return 1;
 }
 #endif
@@ -3237,13 +3283,8 @@ void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot)
 // The compare is the whole test of "did the append grow": with room left, the
 // data pointer is unchanged and nothing was replaced. goo_release is a no-op on
 // NULL and on goo_zerobase, which is what an empty or zero-sized L holds.
-void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
+static void emit_replaced_buffer_release(CodeGenerator* codegen, const ArcReleaseSite* site,
                                          LLVMValueRef new_value, const char* local) {
-    ArcReleaseSite* site = arc_approved_site(codegen, slot);
-    if (!site || !new_value) {
-        return;
-    }
-
     // Fail closed on any shape that is not a slice header with its array in
     // field 0: no release is a leak, a release built on a guess is not.
     if (site->dtor || site->field != 0 || !site->slot_ty) {
@@ -3300,6 +3341,48 @@ void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef sl
         const FunctionInfo* fi = codegen->current_function_info;
         fprintf(stderr, "[arc] %s: releases the array a self-append of %s replaced\n",
                 (fi && fi->name) ? fi->name : "?", local ? local : "?");
+    }
+}
+
+void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
+                                         LLVMValueRef new_value, const char* local) {
+    const ArcReleaseSite* site = arc_approved_site(codegen, slot);
+    if (site && new_value) {
+        emit_replaced_buffer_release(codegen, site, new_value, local);
+    }
+}
+
+// The site of `slot` again, on a temporary that holds a copy of its value. The
+// release then reads the same shape after `slot` has its new value.
+ArcReplaced codegen_arc_take_replaced(CodeGenerator* codegen, LLVMValueRef slot) {
+    ArcReplaced taken = {0};
+    const ArcReleaseSite* site = arc_approved_site(codegen, slot);
+    if (!site || !site->slot_ty) {
+        return taken;   // no release is a leak, never a use after free
+    }
+    taken.site = *site;
+    taken.site.slot = codegen_create_entry_alloca(codegen, site->slot_ty, "arc.replaced");
+    LLVMValueRef value = LLVMBuildLoad2(codegen->builder, site->slot_ty, slot, "arc.replaced.val");
+    LLVMBuildStore(codegen->builder, value, taken.site.slot);
+    return taken;
+}
+
+ArcReplaced codegen_arc_take_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
+                                             LLVMValueRef new_value, const char* local) {
+    ArcReplaced taken = codegen_arc_take_replaced(codegen, slot);
+    taken.appended = new_value;
+    taken.local = local;
+    return taken;
+}
+
+void codegen_arc_release_replaced(CodeGenerator* codegen, ArcReplaced* taken) {
+    if (!taken->site.slot) {
+        return;
+    }
+    if (taken->appended) {
+        emit_replaced_buffer_release(codegen, &taken->site, taken->appended, taken->local);
+    } else {
+        emit_site_release(codegen, &taken->site, false);
     }
 }
 #else

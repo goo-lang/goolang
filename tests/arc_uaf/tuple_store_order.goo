@@ -1,0 +1,125 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// A tuple assignment evaluates the operands of its targets first and stores
+// from left to right. A later store can thus use the old value of an earlier
+// target, so the old values are released after the last store.
+
+type cell struct {
+	v    int
+	next int
+}
+
+func own(n int) string { return strconv.Itoa(n + 1000000) }
+
+func key(n int) {
+	m := map[string]int{}
+	k := own(n)
+	k, m[k] = own(n+1), 5
+	fmt.Println(k, m[own(n)], m[k], len(m))
+}
+
+func boxedKey(n int) {
+	m := map[interface{}]int{}
+	k := own(n)
+	k, m[k] = own(n+1), 5
+	fmt.Println(k, m[own(n)], len(m))
+}
+
+func wholeMap(n int) {
+	m := map[string]int{"z": n}
+	m, m["a"] = map[string]int{}, 11
+	fmt.Println(len(m))
+}
+
+func element(n int) {
+	s := []int{n, n + 1}
+	s, s[0] = []int{n}, 9
+	fmt.Println(s[0], len(s))
+}
+
+func appended(n int) {
+	s := []int{n, n + 1}
+	s, s[0] = append(s, 3), 9
+	fmt.Println(s[1], s[2], len(s))
+}
+
+// The array has room, so the append gives the same array back.
+func spare(n int) {
+	s := []int{n}
+	s = append(s, 1)
+	s = append(s, 2)
+	x := 0
+	s, x = append(s, 3), 5
+	fmt.Println(s[0], s[3], x)
+}
+
+func field(n int) {
+	p := &cell{v: n}
+	p, p.v = &cell{v: n + 1}, 9
+	fmt.Println(p.v)
+}
+
+func pair(n int) (string, int) { return own(n), n }
+
+func spread(n int) {
+	m := map[string]int{}
+	k := own(n)
+	k, m[k] = pair(n + 1)
+	fmt.Println(k, m[own(n)], len(m))
+}
+
+// The stores stay in order: the last one wins.
+func aliased() {
+	x := 0
+	p := &x
+	x, *p = 1, 2
+	fmt.Println(x)
+	*p, x = 3, 4
+	fmt.Println(x)
+}
+
+func twice(n int) {
+	a := own(n)
+	a, a = own(n+1), own(n+2)
+	fmt.Println(a)
+}
+
+// The second value can be the old array of a, which the first store replaced.
+func twiceAppended(n int) {
+	a := []int{n}
+	a = append(a, 1)
+	a = append(a, 2)
+	a, a = []int{7}, append(a, 3)
+	fmt.Println(len(a), a[0], a[3])
+	a, a = append(a, 4), []int{8}
+	fmt.Println(len(a), a[0])
+}
+
+func loop() {
+	m := map[string]int{}
+	k := own(0)
+	for i := 1; i < 5; i++ {
+		k, m[k] = own(i), i
+	}
+	fmt.Println(k, len(m), m[own(3)])
+}
+
+func main() {
+	key(1)
+	boxedKey(2)
+	wholeMap(3)
+	element(4)
+	appended(5)
+	spare(5)
+	field(6)
+	spread(7)
+	aliased()
+	twice(8)
+	twiceAppended(9)
+	loop()
+}

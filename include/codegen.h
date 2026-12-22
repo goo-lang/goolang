@@ -711,6 +711,19 @@ void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot)
 // before the store, while the slot still holds the old header.
 void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
                                          LLVMValueRef new_value, const char* local);
+
+// T4 in two steps, for a statement with more than one store. `take` goes in the
+// place of the two functions above, immediately before the store, and copies the
+// old value; codegen_arc_release_replaced releases it after the last store.
+typedef struct {
+    ArcReleaseSite site;    // site.slot is NULL when there is nothing to release
+    LLVMValueRef appended;  // the result of a self-append, else NULL
+    const char* local;      // borrowed, for the GOO_ARC_DEBUG line only
+} ArcReplaced;
+ArcReplaced codegen_arc_take_replaced(CodeGenerator* codegen, LLVMValueRef slot);
+ArcReplaced codegen_arc_take_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
+                                             LLVMValueRef new_value, const char* local);
+void codegen_arc_release_replaced(CodeGenerator* codegen, ArcReplaced* taken);
 #endif
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
