@@ -1,0 +1,11 @@
+3
+0 a1
+1 b2
+2 c3
+2
+0  XY 
+1 xy
+3
+element e5
+1
+element g7

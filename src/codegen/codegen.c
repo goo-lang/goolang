@@ -959,7 +959,11 @@ FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* g
 
 void function_info_free(FunctionInfo* info) {
     if (info) {
-        free(info->arc_release_slots);   // T4: the array only; the slots are LLVM values
+        // T4: the slots are LLVM values; the names are ours.
+        for (size_t i = 0; i < info->arc_release_count; i++) {
+            free(info->arc_release_slots[i].name);
+        }
+        free(info->arc_release_slots);
         info->arc_release_slots = NULL;
         info->arc_release_count = 0;
         info->arc_release_capacity = 0;

@@ -2043,6 +2043,134 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "x", RELEASE_OK } }, 1
     },
+    // ---------------- `go`: the goroutine holds its own reference ----------------
+    {
+        // THE SHAPE OF #597. fill keeps nothing, codegen retains m for each
+        // goroutine, so f's own reference is f's to release.
+        133, "go fill(m), fill keeps nothing -> RELEASE",
+        "package main\n"
+        "func fill(m []int, k int) { m[k] = 1 }\n"
+        "func f(n int) int {\n"
+        "    m := make([]int, n)\n"
+        "    go fill(m, 0)\n"
+        "    go fill(m, 1)\n"
+        "    return n\n"
+        "}\n",
+        "f", { { "m", RELEASE_OK } }, 1
+    },
+    {
+        // SOUNDNESS: keep stores its parameter, and the goroutine's reference
+        // ends when keep returns.
+        134, "go keep(m), keep stores its parameter in a global -> refused",
+        "package main\n"
+        "var g []int\n"
+        "func keep(m []int) { g = m }\n"
+        "func f(n int) int {\n"
+        "    m := make([]int, n)\n"
+        "    go keep(m)\n"
+        "    return n\n"
+        "}\n",
+        "f", { { "m", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // SOUNDNESS: the goroutine's reference does not count for the caller.
+        135, "go fill(m); return m -> refused",
+        "package main\n"
+        "func fill(m []int, k int) { m[k] = 1 }\n"
+        "func f(n int) []int {\n"
+        "    m := make([]int, n)\n"
+        "    go fill(m, 0)\n"
+        "    return m\n"
+        "}\n",
+        "f", { { "m", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // SOUNDNESS: codegen retains what m's slot holds AT the go statement.
+        // A rebound m no longer holds the array v views, so the store release
+        // would free it under the goroutine. Condition 7 must still run.
+        136, "v := m[1:]; m = make(...); go fill(v) -> m refused (aliased)",
+        "package main\n"
+        "func fill(m []int, k int) { m[k] = 1 }\n"
+        "func f(n int) int {\n"
+        "    m := make([]int, n)\n"
+        "    v := m[1:]\n"
+        "    m = make([]int, n)\n"
+        "    go fill(v, 0)\n"
+        "    return len(m)\n"
+        "}\n",
+        "f", { { "m", RELEASE_NO_ALIASED }, { "v", RELEASE_NO_NOT_OWNED } }, 2
+    },
+    {
+        // SOUNDNESS: v outlives the iteration that made m, so a later go call
+        // cannot reach m's slot to retain it. Condition 6.
+        137, "loop: go fill(v); m := make(...); v = m -> m refused",
+        "package main\n"
+        "func fill(m []int, k int) { m[k] = 1 }\n"
+        "func f(n int) int {\n"
+        "    v := []int{0}\n"
+        "    for i := 0; i < n; i++ {\n"
+        "        go fill(v, 0)\n"
+        "        m := make([]int, n)\n"
+        "        v = m\n"
+        "    }\n"
+        "    return n\n"
+        "}\n",
+        "f", { { "m", RELEASE_NO_BLOCK_ESCAPE } }, 1
+    },
+    {
+        // SOUNDNESS, the same shape made with goto: no loop raises a depth, so
+        // condition 6 is silent. The walk must refuse the whole function.
+        138, "goto back over go fill(v); m := make(...); v = m -> refused",
+        "package main\n"
+        "func fill(m []int, k int) { m[k] = 1 }\n"
+        "func f(n int) int {\n"
+        "    v := []int{0}\n"
+        "    i := 0\n"
+        "again:\n"
+        "    if i > 0 {\n"
+        "        go fill(v, 0)\n"
+        "        return n\n"
+        "    }\n"
+        "    m := make([]int, n)\n"
+        "    v = m\n"
+        "    i++\n"
+        "    goto again\n"
+        "}\n",
+        "f", { { "m", RELEASE_NO_UNKNOWN } }, 1
+    },
+    // An argument that WRITES to a local which an earlier argument holds. Codegen
+    // reads the slot after the last argument, so the retain would miss the object
+    // that the goroutine got. Both writes are refused by an escape today. These
+    // rows fail if a more precise mark permits one of them.
+    {
+        139, "go show(s, bad() catch e { s = ... }) -> s refused",
+        "package main\n"
+        "func show(s string, k int) int { return len(s) + k }\n"
+        "func bad(n int) !int { return n }\n"
+        "func f(a string) int {\n"
+        "    s := a + \"1\"\n"
+        "    go show(s, bad(1) catch e {\n"
+        "        s = a + \"2\"\n"
+        "        7\n"
+        "    })\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        140, "go show(s, func() int { s = ... }()) -> s refused",
+        "package main\n"
+        "func show(s string, k int) int { return len(s) + k }\n"
+        "func f(a string) int {\n"
+        "    s := a + \"1\"\n"
+        "    go show(s, func() int {\n"
+        "        s = a + \"2\"\n"
+        "        return 8\n"
+        "    }())\n"
+        "    return 0\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ESCAPES } }, 1
+    },
 };
 
 // =============================================================================
@@ -2744,16 +2872,145 @@ static ElemRow elem_rows[] = {
         "}\n",
         "f", "p", false
     },
+    {
+        // SOUNDNESS. The element release is a plain walk at f's exit, with no
+        // count of who else reads the string. A string argument is not an
+        // array the callee can write, so no element site refuses p here.
+        30, "p := []string{fresh, fresh}; go show(p[1]) -> p does NOT own its elements",
+        "package main\n"
+        "func show(s string) int { return len(s) }\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    go show(p[1])\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
 };
 
+// =============================================================================
+// WHICH `go` CALL HOLDS WHICH LOCAL — a FOURTH table
+// =============================================================================
+//
+// RELEASE_OK for a local that a goroutine can read is safe only because codegen
+// retains the local's object at that `go` call. So a wrong `false` here frees
+// live memory, and a wrong `true` only keeps an object until the goroutine
+// ends. `call` is the index of the `go` statement among f's own statements.
+typedef struct {
+    int         row;
+    const char* description;
+    const char* src;
+    int         call;
+    const char* local;
+    bool        expect_holds;
+} GoRow;
+
+#define GO_PRELUDE \
+    "package main\n" \
+    "type Job struct { m []int }\n" \
+    "func fill(m []int, k int) { m[k] = 1 }\n" \
+    "func run(j Job) { j.m[0] = 1 }\n" \
+    "func same(m []int) []int { return m }\n"
+
+static GoRow go_rows[] = {
+    {
+        1, "go fill(m, 0) holds m",
+        GO_PRELUDE
+        "func f(n int) {\n"
+        "    m := make([]int, n)\n"
+        "    go fill(m, 0)\n"
+        "}\n",
+        0, "m", true
+    },
+    {
+        // PRECISION: a long goroutine must not keep a buffer it never sees.
+        2, "go fill(a, 0); go fill(b, 0): the first call does not hold b",
+        GO_PRELUDE
+        "func f(n int) {\n"
+        "    a := make([]int, n)\n"
+        "    b := make([]int, n)\n"
+        "    go fill(a, 0)\n"
+        "    go fill(b, 0)\n"
+        "}\n",
+        0, "b", false
+    },
+    {
+        3, "the second call holds b",
+        GO_PRELUDE
+        "func f(n int) {\n"
+        "    a := make([]int, n)\n"
+        "    b := make([]int, n)\n"
+        "    go fill(a, 0)\n"
+        "    go fill(b, 0)\n"
+        "}\n",
+        1, "b", true
+    },
+    {
+        // SOUNDNESS: the argument is a pointer INTO m's array, which has no
+        // header of its own. m is the local that must be held.
+        4, "go fill(m[1:], 0) holds m",
+        GO_PRELUDE
+        "func f(n int) {\n"
+        "    m := make([]int, n)\n"
+        "    go fill(m[1:], 0)\n"
+        "}\n",
+        0, "m", true
+    },
+    {
+        5, "v := m[1:]; go fill(v, 0) holds m through v",
+        GO_PRELUDE
+        "func f(n int) {\n"
+        "    m := make([]int, n)\n"
+        "    v := m[1:]\n"
+        "    go fill(v, 0)\n"
+        "}\n",
+        0, "m", true
+    },
+    {
+        6, "go run(Job{m: m}) holds m through the struct",
+        GO_PRELUDE
+        "func f(n int) {\n"
+        "    m := make([]int, n)\n"
+        "    go run(Job{m: m})\n"
+        "}\n",
+        0, "m", true
+    },
+    {
+        7, "go fill(same(m), 0) holds m through the callee's result",
+        GO_PRELUDE
+        "func f(n int) {\n"
+        "    m := make([]int, n)\n"
+        "    go fill(same(m), 0)\n"
+        "}\n",
+        0, "m", true
+    },
+};
+
+// The call of the n-th `go` statement in the body of `fn`, or NULL.
+static const ASTNode* nth_go_call(const ASTNode* program, const char* fn, int n) {
+    for (const ASTNode* d = ((const ProgramNode*)program)->decls; d; d = d->next) {
+        if (d->type != AST_FUNC_DECL || strcmp(((const FuncDeclNode*)d)->name, fn) != 0) {
+            continue;
+        }
+        const ASTNode* body = ((const FuncDeclNode*)d)->body;
+        for (const ASTNode* st = ((const BlockStmtNode*)body)->statements; st; st = st->next) {
+            if (st->type == AST_GO_STMT && n-- == 0) {
+                return ((const GoStmtNode*)st)->call;
+            }
+        }
+    }
+    return NULL;
+}
+
 int main(void) {
-    // Three row populations, not one: verdicts, map keys, slice elements.
-    // The declaration adds all three, so dropping a whole loop reports BROKEN
+    // Four row populations, not one: verdicts, map keys, slice elements, and
+    // `go` calls. The declaration adds all four, so dropping a loop reports BROKEN
     // rather than a quietly smaller test.
     size_t nrows  = sizeof(rows) / sizeof(rows[0]);
     size_t nkeys  = sizeof(key_rows) / sizeof(key_rows[0]);
     size_t nelems = sizeof(elem_rows) / sizeof(elem_rows[0]);
-    goo_check_expect((int)(nrows + nkeys + nelems));
+    size_t ngo    = sizeof(go_rows) / sizeof(go_rows[0]);
+    goo_check_expect((int)(nrows + nkeys + nelems + ngo));
 
     char ctx[320];
 
@@ -2890,6 +3147,43 @@ int main(void) {
         // A miss must be conservative, asserted on every row.
         snprintf(ctx, sizeof(ctx), "elem row %d: unknown function returned owns_elems=true", row->row);
         goo_check(!release_plan_slice_owns_elems(plan, "__no_such_function__", row->local), ctx);
+
+        release_plan_free(plan);
+        if (checker) type_checker_free(checker);
+        ast_node_free(ast_root);
+        ast_root = NULL;
+    }
+
+    // ---------------- which go call holds which local ----------------
+    for (size_t i = 0; i < ngo; i++) {
+        GoRow* row = &go_rows[i];
+        snprintf(ctx, sizeof(ctx), "go row: %s", row->description);
+        goo_check_row(row->row, ctx);
+
+        int parse_rc = parse_input(row->src, "gorow.goo");
+        snprintf(ctx, sizeof(ctx), "go row %d: the fixture parses (rc=%d)", row->row, parse_rc);
+        goo_check(parse_rc == 0 && ast_root != NULL, ctx);
+        if (parse_rc != 0 || !ast_root) continue;
+        TypeChecker* checker = type_checker_new();
+        if (checker) type_check_program(checker, ast_root);
+
+        ReleasePlan* plan = release_plan_analyze(ast_root);
+        const ASTNode* call = nth_go_call(ast_root, "f", row->call);
+        goo_check(plan != NULL && call != NULL, "the plan and the fixture's go call exist");
+        if (plan && call) {
+            bool got = release_plan_go_call_holds(plan, "f", call, row->local);
+            snprintf(ctx, sizeof(ctx), "go row %d: call %d holds '%s'=%d, expected %d",
+                     row->row, row->call, row->local, (int)got, (int)row->expect_holds);
+            goo_check(got == row->expect_holds, ctx);
+
+            // A miss must read as HOLDS: codegen retains on true, and a retain
+            // too few is the use-after-free.
+            snprintf(ctx, sizeof(ctx), "go row %d: a miss answered 'does not hold'", row->row);
+            goo_check(release_plan_go_call_holds(plan, "f", ast_root, row->local)
+                      && release_plan_go_call_holds(plan, "f", call, "__no_such_local__")
+                      && release_plan_go_call_holds(plan, "__no_such_function__", call, row->local),
+                      ctx);
+        }
 
         release_plan_free(plan);
         if (checker) type_checker_free(checker);

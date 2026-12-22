@@ -1,0 +1,38 @@
+[arc?] fill: m -> RELEASE_NO_NO_BINDING
+[arc?] fill: id -> RELEASE_NO_NO_BINDING
+[arc?] move: p -> RELEASE_NO_NO_BINDING
+[arc?] move: n -> RELEASE_NO_NO_BINDING
+[arc?] count: m -> RELEASE_NO_NO_BINDING
+[arc?] count: s -> RELEASE_NO_NO_BINDING
+[arc?] round: m -> RELEASE_OK
+[arc] round: will release m at function exit (field=0, dtor=none)
+[arc?] round: k -> RELEASE_NO_LOOP_SCOPE
+[arc] round: a go call holds m
+[arc?] views: m -> RELEASE_OK
+[arc] views: will release m at function exit (field=0, dtor=none)
+[arc?] views: k -> RELEASE_NO_LOOP_SCOPE
+[arc] views: a go call holds m
+[arc?] pointers: n -> RELEASE_NO_NO_BINDING
+[arc?] pointers: p -> RELEASE_OK
+[arc] pointers: will release p at function exit (field=-1, dtor=none)
+[arc] pointers: a go call holds p
+[arc?] strs: n -> RELEASE_NO_NO_BINDING
+[arc?] strs: m -> RELEASE_OK
+[arc] strs: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc] strs: map takes ownership of a key (kind=0)
+[arc] strs: released a nested concat operand
+[arc] strs: released a nested concat operand
+[arc?] strs: k -> RELEASE_OK
+[arc] strs: will release k at function exit (field=0, dtor=none)
+[arc] strs: a go call holds m
+[arc] strs: a go call holds k
+[arc] strs: a go call holds m
+[arc] strs: a go call holds k
+[arc?] loops: n -> RELEASE_NO_NO_BINDING
+[arc?] loops: sum -> RELEASE_OK
+[arc?] loops: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] loops: m -> RELEASE_OK
+[arc] loops: will release m at scope exit (field=0, dtor=none)
+[arc] loops: a go call holds m
+[arc?] main: n -> RELEASE_OK
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

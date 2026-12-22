@@ -1,0 +1,123 @@
+package main
+
+import "fmt"
+
+// The function drops an array in the MIDDLE of its body, at a store or at a
+// growing append, while a goroutine still waits to read that array. The
+// goroutine's reference must keep each one.
+
+var gate = make(chan int)
+var out = make(chan int)
+
+func total(m []int) {
+	<-gate
+	n := 0
+	for i := 0; i < len(m); i++ {
+		n = n + m[i]
+	}
+	out <- n
+}
+
+func size(s string) {
+	<-gate
+	out <- len(s)
+}
+
+func one(v int) []int {
+	m := make([]int, 4)
+	for i := 0; i < 4; i++ {
+		m[i] = v
+	}
+	return m
+}
+
+func rebind(n int) int {
+	m := one(1)
+	for i := 0; i < n; i++ {
+		go total(m)
+		m = one(i + 10)
+	}
+	return m[0]
+}
+
+func grow(n int) int {
+	m := one(3)
+	for i := 0; i < n; i++ {
+		go total(m)
+		for k := 0; k < 5; k++ {
+			m = append(m, 1)
+		}
+	}
+	return len(m)
+}
+
+func rebindString(n int) int {
+	s := fmt.Sprintf("a%d", n)
+	for i := 0; i < n; i++ {
+		go size(s)
+		s = s + "bcd"
+	}
+	return len(s)
+}
+
+// v keeps the first array, and m moved on before the go call. Codegen can only
+// retain what m holds NOW, so the plan must refuse m.
+func aliasRebind() int {
+	m := one(5)
+	v := m
+	m = one(40)
+	go total(v)
+	return m[0]
+}
+
+// last holds the array of the final iteration, and the loop releases m at the
+// end of each one. At the go call the slot of m is empty, so there is nothing to
+// retain, and the plan must refuse m.
+func afterLoop(n int) int {
+	last := one(0)
+	for i := 0; i < n; i++ {
+		m := one(i + 50)
+		last = m
+	}
+	go total(last)
+	return len(last)
+}
+
+func inLoop(n int) int {
+	k := 0
+	for i := 0; i < n; i++ {
+		m := one(i)
+		if i == 1 {
+			continue
+		}
+		go total(m)
+		k = k + m[0]
+	}
+	return k
+}
+
+func drain(n int) int {
+	for i := 0; i < n; i++ {
+		gate <- 1
+	}
+	sum := 0
+	for i := 0; i < n; i++ {
+		sum = sum + <-out
+	}
+	return sum
+}
+
+func main() {
+	a := rebind(4)
+	fmt.Println(a, drain(4))
+	b := grow(4)
+	fmt.Println(b, drain(4))
+	c := rebindString(4)
+	fmt.Println(c, drain(4))
+	d := inLoop(4)
+	fmt.Println(d, drain(3))
+	e := aliasRebind()
+	fmt.Println(e, drain(1))
+	f := afterLoop(3)
+	fmt.Println(f, drain(1))
+}

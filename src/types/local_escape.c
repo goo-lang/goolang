@@ -147,6 +147,7 @@ typedef struct {
     char**    local_names;  // this unit's locals, borrowed, same order as escapes[]
     size_t    local_count;
     Unit*     unit;         // discovery target during pass A; NULL during pass B
+    LocalEscapeSummary* out; // receives the go calls during pass B; NULL in pass A
 } LocalOwner;
 
 // A local's own bit, by NAME. block_escape matched an alloc-site AST node
@@ -207,6 +208,30 @@ static bool local_callee_retention(EscapeCtx* ctx, const char* name,
     return true;
 }
 
+// Unions `held` into this call's row, which the first visit adds. The fixpoint
+// walks the body more than once and taint only grows, so the row ends with
+// everything the arguments may hold.
+static void record_go_call(EscapeCtx* ctx, const ASTNode* call, const TaintSet* held) {
+    LocalEscapeSummary* out = ((LocalOwner*)ctx->owner)->out;
+    if (!out) {
+        return;     // pass A: there is no slot space yet
+    }
+    size_t k = 0;
+    while (k < out->go_call_count && out->go_calls[k].call != call) {
+        k++;
+    }
+    if (k == out->go_call_count) {
+        out->go_calls = xrealloc(out->go_calls, (k + 1U) * sizeof(LocalGoCall));
+        out->go_calls[k].call = call;
+        out->go_calls[k].held = xcalloc(ctx->slot_count, sizeof(bool));
+        out->go_call_count++;
+    }
+    GOO_ASSERT(held->n == ctx->slot_count);
+    for (size_t s = 0; s < ctx->slot_count; s++) {
+        out->go_calls[k].held[s] = out->go_calls[k].held[s] || held->bits[s];
+    }
+}
+
 static const EscapeHooks LOCAL_HOOKS = {
     // seed_local, NOT a plain environment union — a LOCAL is this pass's
     // source, so binding a name must also register it and set its own bit.
@@ -224,6 +249,7 @@ static const EscapeHooks LOCAL_HOOKS = {
     // not yet decided: releases emitted BEFORE the defer block runs would
     // dangle. Tighten it only together with that ordering, and with a row.
     .defer_is_like_go = true,
+    .on_go_call = record_go_call,
 };
 
 // Sink #2 (store to a non-block-local location). Membership in ctx->env IS
@@ -289,7 +315,7 @@ static void record_holds(LocalEnv* env, const Unit* u, bool* holds, bool gave_up
 // pre-existing "parameters" to seed; every local comes from a var/:=/etc.
 // encountered during the walk itself.
 static void analyze_unit(const ParamEscapeResult* summaries, Unit* u, EscapeReasons* reasons,
-                         bool* holds) {
+                         bool* holds, LocalEscapeSummary* out) {
     // PASS A — discovery. Zero-width taint sets, so every sink marks nothing
     // and the walk exists only to drive seed_local, which registers each
     // declared name on the unit. This is why discovery cannot drift away from
@@ -320,7 +346,7 @@ static void analyze_unit(const ParamEscapeResult* summaries, Unit* u, EscapeReas
     // PASS B — the real fixpoint, now that the bit width is known.
     LocalEnv env = {0};
     LocalOwner own = { .summaries = summaries, .local_names = u->local_names,
-                       .local_count = u->local_count, .unit = NULL };
+                       .local_count = u->local_count, .unit = NULL, .out = out };
     EscapeCtx ctx = {
         .env = &env,
         .slot_count = u->local_count,
@@ -347,7 +373,13 @@ static void analyze_unit(const ParamEscapeResult* summaries, Unit* u, EscapeReas
         escape_walk_stmt(&ctx, u->body, &changed);
     }
 
-    record_holds(&env, u, holds, pass > MAX_LOCAL_PASSES);
+    bool gave_up = pass > MAX_LOCAL_PASSES;
+    record_holds(&env, u, holds, gave_up);
+    for (size_t k = 0; gave_up && k < out->go_call_count; k++) {
+        for (size_t s = 0; s < u->local_count; s++) {
+            out->go_calls[k].held[s] = true;    // an incomplete row, as in record_holds
+        }
+    }
     escape_env_free(&env);
 }
 
@@ -421,9 +453,9 @@ LocalEscapeResult* local_escape_analyze(const ASTNode* program,
 
         // analyze_unit re-runs pass A harmlessly (unit_add_local is idempotent
         // by name) and then runs the fixpoint.
-        analyze_unit(summaries, u, reasons, holds);
-
         LocalEscapeSummary* s = &result->summaries[result->count];
+        analyze_unit(summaries, u, reasons, holds, s);
+
         s->function_name = u->fn_name;   // ownership MOVES out of the unit
         u->fn_name = NULL;
         s->is_method = u->decl != NULL && u->decl->receiver != NULL;
@@ -449,6 +481,10 @@ void local_escape_result_free(LocalEscapeResult* result) {
         free(s->local_names);
         free(s->reasons);
         free(s->holds);
+        for (size_t k = 0; k < s->go_call_count; k++) {
+            free(s->go_calls[k].held);
+        }
+        free(s->go_calls);
     }
     free(result->summaries);
     free(result);
@@ -519,4 +555,22 @@ bool local_escape_may_hold(const LocalEscapeSummary* summary,
         return true;
     }
     return summary->holds[(h * summary->local_count) + s];
+}
+
+// Every miss answers true -- see the header.
+bool local_escape_go_call_holds(const LocalEscapeSummary* summary,
+                                const ASTNode* call, const char* local) {
+    if (!summary || !call || !local) {
+        return true;
+    }
+    size_t j = summary_local_index(summary, local);
+    if (j == ESCAPE_NO_SLOT) {
+        return true;
+    }
+    for (size_t k = 0; k < summary->go_call_count; k++) {
+        if (summary->go_calls[k].call == call) {
+            return summary->go_calls[k].held[j];
+        }
+    }
+    return true;
 }

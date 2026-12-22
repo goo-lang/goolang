@@ -146,7 +146,9 @@ typedef uint32_t EscapeReasons;
 // local. Re-take it with ./scripts/arc_reason_census.sh.
 #define ESCAPE_REASON_CALLEE_VALUE    ((EscapeReasons)1u << 6)
 
-// `go f(x)` — the goroutine outlives every boundary the three passes have.
+// `go f(x)` where f may KEEP x, or where nobody knows what f does with it: a
+// method, a function value, a spread, a parameter that f stores. x has no point
+// at which it is known to be dead. See ESCAPE_REASON_GO_SHARED for the rest.
 #define ESCAPE_REASON_GO_ARG          ((EscapeReasons)1u << 7)
 
 // `defer f(x)`, and ONLY where the pass sets defer_is_like_go. At FUNCTION
@@ -205,10 +207,21 @@ typedef uint32_t EscapeReasons;
 // parameters.
 #define ESCAPE_REASON_CALL_VARIADIC   ((EscapeReasons)1u << 12)
 
+// `go f(x)` where f's summary proves that f does NOT keep x. The goroutine
+// still outlives the function that starts it, so this IS an escape: a stack
+// slot, an arena or a caller's parameter must not be given to it. What the name
+// adds is an end: nothing holds x after f returns.
+//
+// ONE CONSUMER MAY ACT ON IT. release_decision releases a local whose set is
+// exactly this, because codegen makes the goroutine hold its own reference from
+// the `go` statement until f returns (issue #597). Every other reader treats it
+// as GO_ARG.
+#define ESCAPE_REASON_GO_SHARED       ((EscapeReasons)1u << 13)
+
 // Every reason. The value a lookup returns when it cannot answer — see
 // local_escape.h's fail-closed contract. Returning this rather than zero is
 // what stops a future "escapes ONLY via X" test passing on a miss.
-#define ESCAPE_REASON_ALL             ((EscapeReasons)((1u << 13) - 1u))
+#define ESCAPE_REASON_ALL             ((EscapeReasons)((1u << 14) - 1u))
 
 // Enough for every name plus its separators, with room to spare. Sized once
 // here so a caller never has to work it out from the table.
@@ -336,6 +349,11 @@ typedef struct EscapeHooks {
     // defer block runs, the precise answer dangles a pointer. Tighten this
     // only together with that ordering, and with a row that pins it.
     bool defer_is_like_go;
+
+    // A `go` call, with everything its arguments may hold. local_escape records
+    // it, so that codegen can give the goroutine a reference to each. The
+    // other two leave it NULL.
+    void (*on_go_call)(EscapeCtx* ctx, const ASTNode* call, const TaintSet* held);
 } EscapeHooks;
 
 struct EscapeCtx {

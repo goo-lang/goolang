@@ -1,0 +1,139 @@
+package main
+
+import "fmt"
+
+// Each callee KEEPS its argument past its own return, so a reference that ends
+// with the goroutine is not enough. The caller must not release.
+
+type box struct {
+	m []int
+}
+
+var kept []int
+var held = &box{}
+var done = make(chan int)
+var gate = make(chan int)
+var ch = make(chan []int, 1)
+
+func ints(n int) []int {
+	m := make([]int, n)
+	for i := 0; i < n; i++ {
+		m[i] = i + n
+	}
+	return m
+}
+
+func toGlobal(m []int) {
+	kept = m
+	done <- 1
+}
+
+func toField(m []int, b *box) {
+	b.m = m[1:]
+	done <- 1
+}
+
+func toChan(m []int) {
+	ch <- m
+	done <- 1
+}
+
+func inner(m []int) {
+	<-gate
+	done <- m[1]
+}
+
+func toGo(m []int) {
+	go inner(m)
+	done <- 1
+}
+
+func toClosure(m []int) {
+	go func() {
+		<-gate
+		done <- m[2]
+	}()
+	done <- 1
+}
+
+func startGlobal(n int) {
+	m := ints(n)
+	go toGlobal(m)
+	<-done
+}
+
+func startField(n int) {
+	m := ints(n)
+	go toField(m, held)
+	<-done
+}
+
+func startChan(n int) {
+	m := ints(n)
+	go toChan(m)
+	<-done
+}
+
+func startGo(n int) {
+	m := ints(n)
+	go toGo(m)
+	<-done
+}
+
+func startClosure(n int) {
+	m := ints(n)
+	go toClosure(m)
+	<-done
+}
+
+func startAndReturn(n int) []int {
+	m := ints(n)
+	go toGo(m)
+	<-done
+	return m
+}
+
+func startAndStore(n int) {
+	m := ints(n)
+	go inner(m)
+	kept = m
+}
+
+func churn() int {
+	n := 0
+	for i := 0; i < 20; i++ {
+		m := make([]int, 4)
+		m[0] = -1
+		n = n + m[0]
+	}
+	return n
+}
+
+func main() {
+	startGlobal(4)
+	churn()
+	fmt.Println(kept[0], kept[3])
+	startField(4)
+	churn()
+	fmt.Println(held.m[0], held.m[2])
+	startChan(4)
+	churn()
+	c := <-ch
+	fmt.Println(c[0], c[3])
+	startGo(4)
+	churn()
+	gate <- 1
+	fmt.Println(<-done)
+	startClosure(4)
+	churn()
+	gate <- 1
+	fmt.Println(<-done)
+	r := startAndReturn(4)
+	churn()
+	gate <- 1
+	fmt.Println(<-done, r[0], r[3])
+	startAndStore(4)
+	churn()
+	gate <- 1
+	fmt.Println(<-done, kept[0], kept[3])
+}

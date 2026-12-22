@@ -1,0 +1,27 @@
+[arc?] join: p -> RELEASE_NO_NO_BINDING
+[arc?] join: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] show: s -> RELEASE_NO_NO_BINDING
+[arc?] split: s -> RELEASE_NO_NO_BINDING
+[arc?] split: parts -> RELEASE_OK
+[arc] split: will release parts at function exit (field=0, dtor=none)
+[arc] split: a go call holds parts
+[arc?] appended: s -> RELEASE_NO_NO_BINDING
+[arc?] appended: parts -> RELEASE_OK
+[arc] appended: will release parts at function exit (field=0, dtor=none)
+[arc] appended: releases the array a self-append of parts replaced
+[arc] appended: releases the array a self-append of parts replaced
+[arc] appended: a go call holds parts
+[arc?] element: s -> RELEASE_NO_NO_BINDING
+[arc?] element: parts -> RELEASE_OK
+[arc] element: will release parts at function exit (field=0, dtor=none)
+[arc?] element: p -> RELEASE_NO_NOT_OWNED
+[arc] element: a go call holds parts
+[arc?] ranged: s -> RELEASE_NO_NO_BINDING
+[arc?] ranged: parts -> RELEASE_OK
+[arc] ranged: will release parts at function exit (field=0, dtor=none)
+[arc?] ranged: _ -> RELEASE_NO_NO_BINDING
+[arc?] ranged: p -> RELEASE_NO_LOOP_SCOPE
+[arc] ranged: a go call holds parts
+[arc?] churn: n -> RELEASE_OK
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: s -> RELEASE_NO_NOT_OWNED

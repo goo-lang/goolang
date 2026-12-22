@@ -2392,6 +2392,130 @@ static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
     return NULL;
 }
 
+#if LLVM_AVAILABLE
+// The address that holds the heap object of this site's slot, or NULL.
+// field == -1: the slot holds the object pointer. field >= 0: the slot holds a
+// fat value and that field holds the object pointer.
+static LLVMValueRef arc_site_object_addr(CodeGenerator* codegen, const ArcReleaseSite* site) {
+    if (site->field < 0) {
+        return site->slot;
+    }
+    if (!site->slot_ty) {
+        return NULL;
+    }
+    return LLVMBuildStructGEP2(codegen->builder, site->slot_ty, site->slot,
+                               (unsigned)site->field, "arc.release.fld");
+}
+
+// Emit one release of `obj`, with the destructor `dtor` or none. Returns false
+// when nothing was emitted: no destructor call means no release at all, rather
+// than a release that leaves the contents unreachable.
+//
+// goo_release is a no-op on NULL, on goo_zerobase and on an immortal header
+// (include/runtime.h), so no guard is emitted for those.
+static bool emit_object_release(CodeGenerator* codegen, LLVMValueRef obj, const char* dtor) {
+    LLVMTypeRef void_ty = LLVMVoidTypeInContext(codegen->context);
+    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMTypeRef one_ptr_ty = LLVMFunctionType(void_ty, &ptr_ty, 1, 0);
+    if (!dtor) {
+        LLVMValueRef rel = LLVMGetNamedFunction(codegen->module, "goo_release");
+        if (!rel) rel = LLVMAddFunction(codegen->module, "goo_release", one_ptr_ty);
+        if (!rel) return false;
+        LLVMBuildCall2(codegen->builder, one_ptr_ty, rel, &obj, 1, "");
+        return true;
+    }
+
+    // The object owns CONTENTS that one goo_free cannot reach. The runtime runs
+    // the destructor only on the release that takes the count to zero, which is
+    // why this is not a clear-then-release pair -- that shape is correct only
+    // while every count is 1, and a goroutine's reference makes it 2.
+    LLVMTypeRef relw_params[] = { ptr_ty, LLVMPointerType(one_ptr_ty, 0) };
+    LLVMTypeRef relw_ty = LLVMFunctionType(void_ty, relw_params, 2, 0);
+    LLVMValueRef dfn = LLVMGetNamedFunction(codegen->module, dtor);
+    if (!dfn) dfn = LLVMAddFunction(codegen->module, dtor, one_ptr_ty);
+    LLVMValueRef relw = LLVMGetNamedFunction(codegen->module, "goo_release_with");
+    if (!relw) relw = LLVMAddFunction(codegen->module, "goo_release_with", relw_ty);
+    if (!dfn || !relw) return false;
+    LLVMValueRef args[] = { obj, dfn };
+    LLVMBuildCall2(codegen->builder, relw_ty, relw, args, 2, "");
+    return true;
+}
+
+typedef struct {
+    LLVMValueRef value;
+    const char*  dtor;       // of a held object: its destructor, or NULL
+} GoBoxItem;
+
+// The heap block that carries a `go` call to its goroutine: the evaluated
+// arguments first, then each object that the goroutine holds a reference to.
+typedef struct {
+    GoBoxItem* items;
+    size_t     count;
+    size_t     arg_count;    // items[arg_count..count) are the held objects
+} GoBox;
+
+static void go_box_push(GoBox* box, LLVMValueRef value, const char* dtor) {
+    box->items = xrealloc(box->items, (box->count + 1U) * sizeof(GoBoxItem));
+    box->items[box->count].value = value;
+    box->items[box->count].dtor = dtor;
+    box->count++;
+}
+
+static LLVMTypeRef go_box_struct_type(LLVMContextRef ctx, const GoBox* box) {
+    LLVMTypeRef* types = xcalloc(box->count, sizeof(LLVMTypeRef));
+    for (size_t i = 0; i < box->count; i++) {
+        types[i] = LLVMTypeOf(box->items[i].value);
+    }
+    LLVMTypeRef type = LLVMStructTypeInContext(ctx, types, (unsigned)box->count, 0);
+    free(types);
+    return type;
+}
+
+// Give the goroutine of `call` its own reference to every object that this
+// function releases and that an argument may hold (issue #597).
+//
+// THE OTHER HALF OF RELEASE_OK for such a local: the plan approved a release
+// that can run while the goroutine still reads, because this retain exists. So
+// it walks the RECORDED release sites and not the arguments. A site that was
+// never recorded has no release, and an argument alone cannot be retained: it
+// can be a view with no header (`m[1:]`), a struct, or a borrowed value.
+//
+// The object comes from the local's slot, which holds the array that the
+// argument was made from: conditions 6 and 7 refuse a local whose slot could
+// have moved on, and an unexecuted declaration left NULL there.
+//
+// Runs after the arguments are evaluated and before goo_go. The goroutine can
+// be finished before goo_go returns.
+static bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBox* box) {
+    const FunctionInfo* fi = codegen->current_function_info;
+    if (!fi) {
+        return true;
+    }
+    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMTypeRef retain_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context),
+                                             &ptr_ty, 1, 0);
+    for (size_t i = 0; i < fi->arc_release_count; i++) {
+        const ArcReleaseSite* site = &fi->arc_release_slots[i];
+        if (!release_plan_go_call_holds(codegen->release_plan, fi->name, call, site->name)) {
+            continue;
+        }
+        LLVMValueRef addr = arc_site_object_addr(codegen, site);
+        LLVMValueRef retain = LLVMGetNamedFunction(codegen->module, "goo_retain");
+        if (!retain) retain = LLVMAddFunction(codegen->module, "goo_retain", retain_ty);
+        if (!addr || !retain) {
+            return false;   // the release exists, so a missing retain is a use after free
+        }
+        LLVMValueRef obj = LLVMBuildLoad2(codegen->builder, ptr_ty, addr, "go.held.obj");
+        LLVMBuildCall2(codegen->builder, retain_ty, retain, &obj, 1, "");
+        go_box_push(box, obj, site->dtor);
+        if (getenv("GOO_ARC_DEBUG")) {
+            fprintf(stderr, "[arc] %s: a go call holds %s\n", fi->name, site->name);
+        }
+    }
+    return true;
+}
+#endif
+
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available for go statements");
@@ -2435,7 +2559,8 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     //
     // `go f(a, b)` lowers to: heap-box the evaluated arguments into an anonymous
     // struct, generate a per-call-site thunk `void __goo_thunk_N(i8*)` that
-    // unboxes the args, calls the real function, frees the box, and returns; then
+    // unboxes the args, calls the real function, releases the references that the
+    // box holds for the goroutine, frees the box, and returns; then
     // spawn the goroutine with goo_go(thunk, box). The runtime goo_go demands a
     // uniform void(*)(void*) entry, so the thunk adapts the user function's
     // arbitrary signature. All LLVM types are built in codegen->context (the
@@ -2641,59 +2766,54 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     }
     LLVMTypeRef callee_ty = LLVMGlobalGetValueType(callee);
 
-    // Count + evaluate the call arguments (in the caller's block).
-    size_t arg_count = 0;
-    for (ASTNode* a = call->args; a; a = a->next) arg_count++;
-
-    LLVMValueRef* arg_vals = NULL;
-    LLVMTypeRef* arg_types = NULL;
-    if (arg_count > 0) {
-        arg_vals = malloc(sizeof(LLVMValueRef) * arg_count);
-        arg_types = malloc(sizeof(LLVMTypeRef) * arg_count);
-        ASTNode* a = call->args;
-        for (size_t i = 0; i < arg_count; i++, a = a->next) {
-            ValueInfo* av = codegen_generate_expression(codegen, checker, a);
-            if (!av) {
-                free(arg_vals);
-                free(arg_types);
-                value_info_free(func_val);
-                return 0;
-            }
-            // Auto-load lvalue args (bare field selectors return the field's
-            // ADDRESS) — box the VALUE, snapshotted at the go statement (Go
-            // semantics), not a pointer into the enclosing frame. Same idiom
-            // as the if/for/unary/receiver load sites.
-            if (av->is_lvalue && av->goo_type) {
-                LLVMTypeRef at = codegen_type_to_llvm(codegen, av->goo_type);
-                if (at) {
-                    av->llvm_value = LLVMBuildLoad2(codegen->builder, at,
-                                                    av->llvm_value, "go_arg_load");
-                    av->is_lvalue = 0;
-                }
-            }
-            arg_vals[i] = av->llvm_value;
-            arg_types[i] = LLVMTypeOf(av->llvm_value);
-            value_info_free(av);
+    // Evaluate the call arguments (in the caller's block).
+    GoBox box = {0};
+    for (ASTNode* a = call->args; a; a = a->next) {
+        ValueInfo* av = codegen_generate_expression(codegen, checker, a);
+        if (!av) {
+            free(box.items);
+            value_info_free(func_val);
+            return 0;
         }
+        // Auto-load lvalue args (bare field selectors return the field's
+        // ADDRESS) — box the VALUE, snapshotted at the go statement (Go
+        // semantics), not a pointer into the enclosing frame. Same idiom
+        // as the if/for/unary/receiver load sites.
+        if (av->is_lvalue && av->goo_type) {
+            LLVMTypeRef at = codegen_type_to_llvm(codegen, av->goo_type);
+            if (at) {
+                av->llvm_value = LLVMBuildLoad2(codegen->builder, at,
+                                                av->llvm_value, "go_arg_load");
+                av->is_lvalue = 0;
+            }
+        }
+        go_box_push(&box, av->llvm_value, NULL);
+        value_info_free(av);
+    }
+    box.arg_count = box.count;
+    if (!go_box_retain_held(codegen, go_stmt->call, &box)) {
+        codegen_error(codegen, stmt->pos,
+                      "internal: cannot retain the arguments of a go statement");
+        free(box.items);
+        value_info_free(func_val);
+        return 0;
     }
 
-    // Heap-box the arguments. boxed stays null for zero-arg calls.
+    // Heap-box them. boxed stays null when there is nothing to carry.
     LLVMValueRef boxed = LLVMConstNull(void_ptr_type);
     LLVMTypeRef box_struct = NULL;
-    if (arg_count > 0) {
-        box_struct = LLVMStructTypeInContext(ctx, arg_types, (unsigned)arg_count, 0);
+    if (box.count > 0) {
+        box_struct = go_box_struct_type(ctx, &box);
 
         LLVMValueRef box_size = LLVMSizeOf(box_struct);  // i64 target-size constant
         boxed = codegen_emit_alloc(codegen, box_size, ALLOC_KIND_DEFAULT, NULL);
 
-        for (size_t i = 0; i < arg_count; i++) {
+        for (size_t i = 0; i < box.count; i++) {
             LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, box_struct, boxed,
                                                      (unsigned)i, "go_arg_ptr");
-            LLVMBuildStore(codegen->builder, arg_vals[i], field);
+            LLVMBuildStore(codegen->builder, box.items[i].value, field);
         }
     }
-    free(arg_vals);
-    free(arg_types);
 
     // Emit the per-call-site thunk in its own function, saving/restoring the
     // shared builder's insert position so the caller's IR stream is untouched.
@@ -2710,26 +2830,35 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     LLVMPositionBuilderAtEnd(codegen->builder, thunk_entry);
 
     LLVMValueRef box_param = LLVMGetParam(thunk_fn, 0);  // i8*
-    LLVMValueRef* call_args = NULL;
-    if (arg_count > 0) {
-        call_args = malloc(sizeof(LLVMValueRef) * arg_count);
-        for (size_t i = 0; i < arg_count; i++) {
-            LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, box_struct, box_param,
-                                                     (unsigned)i, "ld_arg_ptr");
-            LLVMTypeRef fty = LLVMStructGetTypeAtIndex(box_struct, (unsigned)i);
-            call_args[i] = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");
-        }
+    // From here the values are the thunk's own loads, not the caller's.
+    for (size_t i = 0; i < box.count; i++) {
+        LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, box_struct, box_param,
+                                                 (unsigned)i, "ld_arg_ptr");
+        LLVMTypeRef fty = LLVMStructGetTypeAtIndex(box_struct, (unsigned)i);
+        box.items[i].value = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");
+    }
+    // + 1: `go f()` has no argument, and calloc(0) may answer NULL.
+    LLVMValueRef* call_args = xcalloc(box.arg_count + 1U, sizeof(LLVMValueRef));
+    for (size_t i = 0; i < box.arg_count; i++) {
+        call_args[i] = box.items[i].value;
     }
     // Call the real function; any return value is discarded (Go semantics).
-    LLVMBuildCall2(codegen->builder, callee_ty, callee, call_args, (unsigned)arg_count, "");
+    LLVMBuildCall2(codegen->builder, callee_ty, callee, call_args, (unsigned)box.arg_count, "");
     free(call_args);
 
-    if (arg_count > 0) {
+    // The function kept nothing (ESCAPE_REASON_GO_SHARED), so the goroutine's
+    // references end here. A failed release is a leak, never a free too many.
+    for (size_t i = box.arg_count; i < box.count; i++) {
+        (void)emit_object_release(codegen, box.items[i].value, box.items[i].dtor);
+    }
+
+    if (box.count > 0) {
         LLVMTypeRef free_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &void_ptr_type, 1, 0);
         LLVMValueRef free_fn = LLVMGetNamedFunction(codegen->module, "goo_free");
         if (!free_fn) free_fn = LLVMAddFunction(codegen->module, "goo_free", free_ty);
         LLVMBuildCall2(codegen->builder, free_ty, free_fn, &box_param, 1, "");
     }
+    free(box.items);
     LLVMBuildRetVoid(codegen->builder);
 
     // Back to the caller's block to emit the spawn.
@@ -2882,8 +3011,7 @@ static void emit_deferred_calls_only(CodeGenerator* codegen);
 #if LLVM_AVAILABLE
 // Defined below, next to the store-path caller it is shared with.
 static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
-                              LLVMTypeRef rel_ty, LLVMValueRef rel_fn,
-                              LLVMTypeRef relw_ty, bool clear_after);
+                              bool clear_after);
 #endif
 
 static void emit_scope_releases(CodeGenerator* codegen, int min_loop_depth) {
@@ -2897,21 +3025,6 @@ static void emit_scope_releases(CodeGenerator* codegen, int min_loop_depth) {
     LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);
     if (!here || LLVMGetBasicBlockTerminator(here)) return;
 
-    LLVMContextRef ctx = codegen->context;
-    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-    LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
-    LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
-    if (!rel_fn) rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
-    if (!rel_fn) return;
-
-    // goo_release_with(obj, dtor) for a site that names a destructor. Declared
-    // lazily and only when one is used, so a module with no such site emits an
-    // identical prototype set to before.
-    LLVMTypeRef dtor_ty = LLVMPointerType(LLVMFunctionType(LLVMVoidTypeInContext(ctx),
-                                                           &ptr_ty, 1, 0), 0);
-    LLVMTypeRef relw_params[] = { ptr_ty, dtor_ty };
-    LLVMTypeRef relw_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), relw_params, 2, 0);
-
     for (size_t i = 0; i < fi->arc_release_count; i++) {
         ArcReleaseSite* site = &fi->arc_release_slots[i];
         if (!site->slot) continue;
@@ -2920,8 +3033,7 @@ static void emit_scope_releases(CodeGenerator* codegen, int min_loop_depth) {
         // function-scope slot is visited exactly once here, so the store would
         // be dead, and emitting it anyway would churn the IR of every golden
         // that releases anything.
-        emit_site_release(codegen, site, rel_ty, rel_fn, relw_ty,
-                          site->loop_depth > 0);
+        emit_site_release(codegen, site, site->loop_depth > 0);
     }
 #else
     (void)codegen;
@@ -2936,22 +3048,14 @@ static void emit_scope_releases(CodeGenerator* codegen, int min_loop_depth) {
 // a second place for the elem-then-buffer ordering and the fail-closed rules to
 // drift, and both of those are use-after-free rules rather than style.
 static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
-                              LLVMTypeRef rel_ty, LLVMValueRef rel_fn,
-                              LLVMTypeRef relw_ty, bool clear_after) {
+                              bool clear_after) {
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
     {
-        // field == -1: the slot holds the object pointer. field >= 0: the slot
-        // holds a fat value and that field holds the object pointer.
-        LLVMValueRef addr = site->slot;
-        if (site->field >= 0) {
-            // Fail closed, as the loop form did by skipping the site: emit NO
-            // release rather than one built on an address we could not form.
-            if (!site->slot_ty) return;
-            addr = LLVMBuildStructGEP2(codegen->builder, site->slot_ty, site->slot,
-                                       (unsigned)site->field, "arc.release.fld");
-            if (!addr) return;
-        }
+        // Fail closed, as the loop form did by skipping the site: emit NO
+        // release rather than one built on an address we could not form.
+        LLVMValueRef addr = arc_site_object_addr(codegen, site);
+        if (!addr) return;
         LLVMValueRef obj = LLVMBuildLoad2(codegen->builder, ptr_ty, addr, "arc.release.obj");
 
         // ELEMENTS FIRST, then the buffer that holds them. Reversing this would
@@ -2979,42 +3083,12 @@ static void emit_site_release(CodeGenerator* codegen, ArcReleaseSite* site,
             // buffer below: a leak, never a walk through a freed pointer.
         }
 
-        // goo_release is a no-op on NULL, on goo_zerobase and on an immortal
-        // header (include/runtime.h), so no guard is emitted for those here.
-        // Set once a release has actually been emitted for this site. The
-        // fail-closed paths below leave it false, so a slot whose release could
-        // not be built is never cleared -- clearing it would turn a missing free
-        // into an unreachable object.
-        bool released = false;
-
-        if (site->dtor) {
-            // The object owns CONTENTS that one goo_free cannot reach. The
-            // runtime runs the destructor only on the release that takes the
-            // count to zero, which is why this is not a clear-then-release pair
-            // emitted here -- that shape is correct only while every count is 1.
-            LLVMValueRef dfn = LLVMGetNamedFunction(codegen->module, site->dtor);
-            if (!dfn) {
-                LLVMTypeRef dfn_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
-                dfn = LLVMAddFunction(codegen->module, site->dtor, dfn_ty);
-            }
-            LLVMValueRef relw = LLVMGetNamedFunction(codegen->module, "goo_release_with");
-            if (!relw) relw = LLVMAddFunction(codegen->module, "goo_release_with", relw_ty);
-            if (dfn && relw) {
-                LLVMValueRef args[] = { obj, dfn };
-                LLVMBuildCall2(codegen->builder, relw_ty, relw, args, 2, "");
-                released = true;
-            }
-            // Fail closed: no destructor call means no release at all, rather
-            // than a release that leaves the contents unreachable.
-        } else {
-            LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &obj, 1, "");
-            released = true;
-        }
-
         // Clear the slot after a release, so a later sweep finds NULL where this
         // one already freed it. The caller decides: see emit_scope_releases for
         // the loop-scoped rule, and the store path for why it does NOT clear.
-        if (released && clear_after) {
+        // A slot whose release could not be built is never cleared: that would
+        // turn a missing free into an unreachable object.
+        if (emit_object_release(codegen, obj, site->dtor) && clear_after) {
             LLVMBuildStore(codegen->builder, LLVMConstPointerNull(ptr_ty), addr);
         }
     }
@@ -3072,19 +3146,7 @@ void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot)
         return;
     }
 
-    LLVMContextRef ctx = codegen->context;
-    LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-    LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
-    LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
-    if (!rel_fn) rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
-    if (!rel_fn) return;
-
-    LLVMTypeRef dtor_ty = LLVMPointerType(LLVMFunctionType(LLVMVoidTypeInContext(ctx),
-                                                           &ptr_ty, 1, 0), 0);
-    LLVMTypeRef relw_params[] = { ptr_ty, dtor_ty };
-    LLVMTypeRef relw_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), relw_params, 2, 0);
-
-    emit_site_release(codegen, site, rel_ty, rel_fn, relw_ty, false);
+    emit_site_release(codegen, site, false);
 }
 
 // Release the array a SELF-APPEND replaced, `L = append(L, ...)`, immediately
@@ -3601,6 +3663,7 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     // condition 6 is what proved the loop case safe, and its loop-header rule is
     // what keeps the loop's own `i` out of it.
     fi->arc_release_slots[fi->arc_release_count].loop_depth = codegen->cfctx.loop_depth;
+    fi->arc_release_slots[fi->arc_release_count].name = xstrdup(info->name);
     fi->arc_release_count++;
 
     if (getenv("GOO_ARC_DEBUG")) {
