@@ -5476,6 +5476,35 @@ goo_script_probe(
     env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
 )
 
+# Under --sim a real deadlock reads `deadlock`, a select that waits for ever
+# included, and a live program or a panic never does (#549).
+goo_script_probe(
+    name = "sim_deadlock_run",
+    size = "small",
+    script = "//:scripts/sim_deadlock_probe.sh",
+    data = [
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_deadlock_selftest",
+    size = "small",
+    script = "//:scripts/sim_deadlock_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_deadlock_probe",
+    tests = [
+        ":sim_deadlock_run",
+        ":sim_deadlock_selftest",
+    ],
+)
+
 goo_script_probe(
     name = "sim_regression_selftest",
     size = "small",

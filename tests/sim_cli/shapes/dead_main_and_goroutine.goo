@@ -1,0 +1,16 @@
+// Main and a goroutine each wait for the other to receive.
+package main
+
+func send(c chan int, d chan int) {
+	c <- 1
+	d <- 1
+}
+
+func main() {
+	c := make(chan int)
+	d := make(chan int)
+	go send(c, d)
+	d2 := <-d
+	c2 := <-c
+	println(c2 + d2)
+}

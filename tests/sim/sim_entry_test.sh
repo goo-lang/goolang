@@ -79,7 +79,7 @@ head -1 "$WORK/trace/1.trace" | grep -q ' verdict=program-exit ' || fail "nonzer
 
 # Fact 3.
 run_case verdict-output 1
-[ "$RC" -eq 10 ] || fail "verdict-output exit=$RC (want 10, sim-deadlock)"
+[ "$RC" -eq 10 ] || fail "verdict-output exit=$RC (want 10, deadlock)"
 has_line "$WORK/verdict-output.1.out" "output-before-verdict" || fail "verdict-output: the program's stdout line was lost at the verdict"
 
 # Fact 4. $1 case, $2 exit status, $3 the header's "verdict=... detail=..."
@@ -130,4 +130,4 @@ if [ "$FAILS" -ne 0 ]; then
     echo "sim-entry-test: FAIL ($FAILS checks, $BIN, work dir $WORK)"
     exit 1
 fi
-echo "sim-entry-test: PASS ($BIN: main is coroutine 0 on seeds 1-8, 33 and 58, the exit path stays on coroutine 0, status 3 passes through, stdout survives sim-deadlock, 17 violation cases fire their own check on seeds 1-4)"
+echo "sim-entry-test: PASS ($BIN: main is coroutine 0 on seeds 1-8, 33 and 58, the exit path stays on coroutine 0, status 3 passes through, stdout survives a deadlock, 17 violation cases fire their own check on seeds 1-4)"

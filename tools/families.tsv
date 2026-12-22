@@ -275,6 +275,7 @@ runtime-seam-selftest	self-test	//tests/probes:runtime_seam_selftest	tools/teeth
 safety-baseline-check	analyser/lint	//tests/probes:safety_baseline_check	tools/teeth/analyser/safety-baseline-check.patch
 select-probe	fixture probe (golden)	//tests/probes:select_probe	tools/teeth/fixture-probe-golden/select-probe.patch
 selectsend-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:selectsend_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
+sim-deadlock-probe	script probe (sim deadlock)	//tests/probes:sim_deadlock_probe	tools/teeth/sim-deadlock/sim-deadlock-probe.patch
 sim-entry-test	unit test binary	//tests/sim:sim_entry_test	tools/teeth/unit-test/sim-entry-test.patch
 sim-false-deadlock-probe	concurrency probe (deterministic sim)	//tests/sim:sim_false_deadlock_probe	tools/teeth/concurrency/sim-false-deadlock-probe.patch
 sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch

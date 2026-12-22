@@ -19,8 +19,7 @@ static const Position kNoPos = {0};
 // Order of the summary line. A name that is in none of the classes below
 // (limit-<name>, crash-<n>) takes the class of its prefix.
 static const char* const kVerdictOrder[] = {
-    "pass", "runtime-deadlock-abort", "sim-deadlock", "invariant", "step-limit",
-    "time-limit", "replay-mismatch",
+    "pass", "deadlock", "invariant", "step-limit", "time-limit", "replay-mismatch",
 };
 #define VERDICT_ORDER_N (sizeof(kVerdictOrder) / sizeof(kVerdictOrder[0]))
 #define RANK_LIMIT   (VERDICT_ORDER_N)
@@ -37,8 +36,7 @@ static const char* const kVerdictOrder[] = {
 const char* sim_verdict_name(int code, char* buf, size_t buf_size) {
     switch (code) {
     case 0:  return "pass";
-    case 2:  return "runtime-deadlock-abort";
-    case 10: return "sim-deadlock";
+    case SIM_EXIT_DEADLOCK: return "deadlock";
     case 11: return "invariant";
     case 12: return "step-limit";
     case 13: return "time-limit";
@@ -372,6 +370,16 @@ static bool replay_agrees(const char* binary, char* argv0, uint64_t seed,
     return ok;
 }
 
+static void print_failed_seed(uint64_t seed, const char* verdict, const SimDriverOptions* opt) {
+    printf("sim: seed %llu %s%s\n", (unsigned long long)seed, verdict,
+           opt->expect_deadlock ? ", want deadlock" : "");
+    printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s",
+           (unsigned long long)seed, opt->workers,
+           opt->expect_deadlock ? "--expect=deadlock " : "");
+    sim_shell_quote(stdout, opt->replay_hint_dir);
+    printf("\n");
+}
+
 int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt) {
     char replay_dir[PATH_BYTES];
     if (snprintf(replay_dir, sizeof(replay_dir), "%s/replay", opt->trace_dir) >=
@@ -403,8 +411,8 @@ int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt) {
 
         char name_buf[VERDICT_NAME_MAX];
         const char* verdict = sim_verdict_name(run.code, name_buf, sizeof(name_buf));
+        bool met = opt->expect_deadlock ? (run.code == SIM_EXIT_DEADLOCK) : (run.code == 0);
         if (run.code != 0) {
-            any_fail = true;
             if (run.code == EXIT_SIM_LIMIT) {
                 Trace t;
                 if (!trace_read(path, &t)) { result = EXIT_DRIVER_FAILURE; break; }
@@ -420,12 +428,12 @@ int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt) {
             if (!agree) {
                 verdict = "replay-mismatch";
                 any_mismatch = true;
+                met = false;
             }
-            printf("sim: seed %llu %s\n", (unsigned long long)seed, verdict);
-            printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d ",
-                   (unsigned long long)seed, opt->workers);
-            sim_shell_quote(stdout, opt->replay_hint_dir);
-            printf("\n");
+        }
+        if (!met) {
+            any_fail = true;
+            print_failed_seed(seed, verdict, opt);
         }
         if (!tally_add(&tally, verdict)) { result = EXIT_DRIVER_FAILURE; break; }
     }

@@ -1,0 +1,22 @@
+// A select sends on a closed channel, which panics. The deferred call of that
+// goroutine then waits for a value that nobody sends, and so does main.
+package main
+
+func send(closed, never chan int) {
+	defer func() {
+		<-never
+	}()
+	select {
+	case closed <- 1:
+	case <-never:
+	}
+}
+
+func main() {
+	closed, never := make(chan int), make(chan int)
+	close(closed)
+	go send(closed, never)
+	select {
+	case <-never:
+	}
+}

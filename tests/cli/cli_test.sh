@@ -565,14 +565,17 @@ check flag_seeds_with_run    1 "" "goo: error: --seeds" "$COMPILER" run --sim --
 check flag_build_seed        1 "" "goo: error: --seed is for" "$COMPILER" build --sim --seed=3 -o "$WORK/flag_bin" "$WORK/ok.goo"
 check flag_build_trace_dir   1 "" "goo: error: --trace-dir is for" "$COMPILER" build --sim --trace-dir=x -o "$WORK/flag_bin" "$WORK/ok.goo"
 check flag_build_workers     1 "" "goo: error: --sim-workers is for" "$COMPILER" build --sim --sim-workers=4 -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_build_expect      1 "" "goo: error: --expect is for" "$COMPILER" build --sim --expect=deadlock -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_expect_no_sim     1 "" "goo: error: --expect needs --sim" "$COMPILER" run --expect=deadlock "$WORK/ok.goo"
+check flag_expect_value      1 "" "goo: error: --expect takes one value, 'deadlock', got 'pass'" "$COMPILER" run --sim --expect=pass "$WORK/ok.goo"
 
 cat > "$WORK/sim_deadlock_verdict.sh" <<EOS
 set -u
 cd "$ROOT_ABS/$WORK" || exit 90
 '$COMPILER' run --sim --seed=5 '$SIMDIR/deadlock.goo' >/dev/null 2>dl_err.txt
 rc=\$?
-case \$rc in 2|10) ;; *) echo "rc=\$rc"; exit 91 ;; esac
-grep -q 'goo: sim: seed 5 ended .*; replay: goo run --sim --seed=5 --sim-workers=8 ' dl_err.txt || { cat dl_err.txt; exit 92; }
+[ \$rc -eq 10 ] || { echo "rc=\$rc"; exit 91; }
+grep -q 'goo: sim: seed 5 ended deadlock; replay: goo run --sim --seed=5 --sim-workers=8 ' dl_err.txt || { cat dl_err.txt; exit 92; }
 echo deadlock-ok
 EOS
 check sim_deadlock_verdict 0 "deadlock-ok" empty bash "$WORK/sim_deadlock_verdict.sh"
@@ -691,7 +694,7 @@ cd "$ROOT_ABS/$WORK" || exit 90
 out=\$('$COMPILER' test --sim --seeds=20 '$SIMDIR/pkg_deadlock' 2>/dev/null)
 rc=\$?
 [ "\$rc" -eq 1 ] || { echo "rc=\$rc"; exit 91; }
-printf '%s\n' "\$out" | grep -Eq '^sim: seed [0-9]+ (runtime-deadlock-abort|sim-deadlock)\$' || { echo "\$out"; exit 92; }
+printf '%s\n' "\$out" | grep -qx 'sim: 20 seeds: 20 deadlock' || { echo "\$out"; exit 92; }
 echo deadlock-seed-ok
 EOS
 check deadlock_seed 0 "deadlock-seed-ok" empty bash "$WORK/sim_test_deadlock_seed.sh"

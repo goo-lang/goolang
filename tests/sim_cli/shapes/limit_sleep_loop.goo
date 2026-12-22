@@ -1,0 +1,10 @@
+// Main sleeps for ever. It is live, so the time guard ends it.
+package main
+
+import "time"
+
+func main() {
+	for {
+		time.Sleep(1000000)
+	}
+}

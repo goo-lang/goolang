@@ -1,0 +1,34 @@
+// Four goroutines do real work through selects, then all of them and main
+// wait for a value that nobody sends.
+package main
+
+import "fmt"
+
+func relay(in chan int, out chan int, never chan int) {
+	for {
+		select {
+		case v := <-in:
+			out <- v + 1
+		case <-never:
+			return
+		}
+	}
+}
+
+func main() {
+	never := make(chan int)
+	c0 := make(chan int, 1)
+	c1 := make(chan int, 1)
+	c2 := make(chan int, 1)
+	c3 := make(chan int, 1)
+	c4 := make(chan int, 1)
+	go relay(c0, c1, never)
+	go relay(c1, c2, never)
+	go relay(c2, c3, never)
+	go relay(c3, c4, never)
+	for i := 0; i < 5; i++ {
+		c0 <- i
+		fmt.Println(<-c4)
+	}
+	<-c4
+}

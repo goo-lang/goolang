@@ -1,0 +1,19 @@
+// 150 goroutines and main select on two shared channels, and nobody sends. A
+// poll that does not get a channel lock proves nothing, and in a crowd that
+// happens often, so the check must not need all of them at one moment.
+package main
+
+func wait(a, b chan int) {
+	select {
+	case <-a:
+	case <-b:
+	}
+}
+
+func main() {
+	a, b := make(chan int), make(chan int)
+	for i := 0; i < 150; i++ {
+		go wait(a, b)
+	}
+	wait(a, b)
+}

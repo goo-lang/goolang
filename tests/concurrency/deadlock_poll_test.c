@@ -7,7 +7,7 @@
 //
 //   - //tests/probes:deadlock_probe (examples/deadlock_probe.goo) blocks MAIN on an empty
 //     channel with no goroutine alive, so it aborts inside
-//     the main instant check (sched_main_instant_check). The poll loop never
+//     the main instant check (sched_main_instant_check_locked). The poll loop never
 //     runs.
 //   - false-deadlock-probe requires the absence of an abort, so it proves the
 //     count can stay BELOW num_goroutines. It cannot show the abort fires.

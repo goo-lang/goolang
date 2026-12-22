@@ -1,0 +1,34 @@
+// The last act of each goroutine is a send into a buffered channel, and then
+// it ends. The end of a goroutine must void the poll rounds before it.
+package main
+
+import "fmt"
+
+func last(c chan int, v int) {
+	c <- v
+}
+
+func wait(c chan int, never chan int, done chan int) {
+	select {
+	case v := <-c:
+		done <- v
+	case <-never:
+	}
+}
+
+func main() {
+	never := make(chan int)
+	sum := 0
+	for i := 0; i < 20; i++ {
+		c := make(chan int, 1)
+		done := make(chan int, 1)
+		go wait(c, never, done)
+		go last(c, i)
+		select {
+		case v := <-done:
+			sum += v
+		case <-never:
+		}
+	}
+	fmt.Println(sum)
+}

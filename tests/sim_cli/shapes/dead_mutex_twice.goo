@@ -1,0 +1,10 @@
+// Main locks a mutex that it holds.
+package main
+
+import "sync"
+
+func main() {
+	var mu sync.Mutex
+	mu.Lock()
+	mu.Lock()
+}

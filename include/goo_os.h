@@ -78,4 +78,15 @@ void goo_os_trace_note(const char* what, uint64_t a, uint64_t b);
  * fixed": the runtime then reads GOMAXPROCS or the CPU count). The simulator
  * fixes it so that a seed does not depend on the machine. */
 int goo_os_fixed_worker_count(void);
+
+/* The number of threads that have not ended, when the OS layer knows EVERY
+ * thread of the process, else 0. The simulator knows them all, so there the
+ * runtime can prove that nothing will wake a waiter. In production a thread
+ * that the runtime did not make can exist, so the answer is 0. */
+int goo_os_live_threads(void);
+
+/* Ends the process after the runtime reported a deadlock. Production exits 2,
+ * as Go does. The simulator gives its deadlock verdict, so that a deadlock
+ * does not read as a panic or os.Exit(2), which also exit 2. */
+void goo_os_deadlock_exit(void) __attribute__((noreturn));
 #endif

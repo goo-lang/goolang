@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "goo_os.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -43,5 +44,5 @@ int goo_deadlock_detected(void) {
 void goo_deadlock_abort(void) {
     fprintf(stderr, "fatal error: all goroutines are asleep - deadlock!\n");
     fflush(stderr);
-    exit(2);
+    goo_os_deadlock_exit();
 }
