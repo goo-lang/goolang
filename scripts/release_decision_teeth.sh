@@ -97,6 +97,8 @@ MUTATIONS=(
 # it is relaxed rather than deleted.
 "cond2-owned	    } else if (!binding_is_owned((Collected*)c, pe, r->bound_value)) {	    } else if (!binding_is_owned((Collected*)c, pe, r->bound_value) && false) {"
 "cond3-arena	    if (r->arena_depth > 0) return RELEASE_NO_ARENA;"
+# The FIRST declaration of a name decides nothing about a later one. Row 141.
+"arena-any-declaration	    if (ctx->arena_depth > r->arena_depth) { r->arena_depth = ctx->arena_depth; }	    if (r->binding_count == 0) { r->arena_depth = ctx->arena_depth; }"
 "cond6-block-escape	        if (r->block_escapes) return RELEASE_NO_BLOCK_ESCAPE;"
 # CONDITION 4'S LOOP HALF IS GONE, replaced by the two rules above and below.
 # It read `if (r->loop_depth > 0) return RELEASE_NO_LOOP_SCOPE;` and refused
@@ -155,7 +157,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=16
+EXPECTED_MUTATIONS=17
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 

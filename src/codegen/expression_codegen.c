@@ -515,7 +515,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             Type* key_type = (expr->node_type && expr->node_type->kind == TYPE_MAP)
                 ? expr->node_type->data.map.key_type : NULL;
             Type* val_type = (expr->node_type && expr->node_type->kind == TYPE_MAP)
-                ? expr->node_type->data.map.value_type : NULL;
+                ? codegen_instance_type(codegen, expr->node_type->data.map.value_type) : NULL;
             if (!val_type) {
                 codegen_error(codegen, expr->pos, "map literal missing resolved value type");
                 return NULL;
@@ -583,6 +583,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
                 // instead of a real {vtable,data} pair — reviewer finding I1.
                 // interface→interface (already-boxed RHS, reviewer probe p13)
                 // needs no re-box: same layout, falls through unchanged.
+                vv->goo_type = codegen_instance_type(codegen, vv->goo_type);
                 if (val_type->kind == TYPE_INTERFACE &&
                     vv->goo_type && vv->goo_type->kind != TYPE_INTERFACE) {
                     LLVMValueRef boxed = codegen_interface_box(codegen, checker,
@@ -1734,6 +1735,87 @@ static ValueInfo* codegen_generate_compound_assign(CodeGenerator* codegen, TypeC
 }
 #endif
 
+#if LLVM_AVAILABLE
+// The map of `m[k] = v`. A variable gives its address, not its value, so that
+// codegen_map_element_read_map sees a store that a call in `v` makes to it.
+static ValueInfo* map_operand(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+    if (expr->type != AST_IDENTIFIER) {
+        return codegen_generate_expression(codegen, checker, expr);
+    }
+    // The table of the variables owns this entry, so the caller gets a copy.
+    const ValueInfo* variable = codegen_emit_lvalue_address(codegen, checker, expr);
+    if (!variable) {
+        return NULL;
+    }
+    ValueInfo* map = value_info_new(NULL, variable->llvm_value, variable->goo_type);
+    map->is_lvalue = variable->is_lvalue;
+    return map;
+}
+
+bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExprNode* target,
+                         const Type* map_type, MapElement* out) {
+    GOO_ASSERT(map_type != NULL && map_type->kind == TYPE_MAP);
+    Type* key_type = map_type->data.map.key_type;
+    // Compound assignment and the map literal keep the borrowing setter until
+    // each has rows of its own.
+    LLVMValueRef setter = LLVMGetNamedFunction(
+        codegen->module, codegen_map_setter_name(codegen, target->index, key_type));
+    if (!setter) {
+        codegen_error(codegen, target->base.pos, "goo_map_set_sv missing");
+        return false;
+    }
+    ValueInfo* map = map_operand(codegen, checker, target->expr);
+    ValueInfo* key = map ? codegen_generate_expression(codegen, checker, target->index) : NULL;
+    // A concrete key of an interface-typed map is boxed before it is packed
+    // into its slot. This does nothing for the other key types.
+    if (!key || !codegen_box_map_key_if_needed(codegen, checker, key, key_type, target->base.pos)) {
+        value_info_free(map);
+        value_info_free(key);
+        return false;
+    }
+    out->map = map;
+    out->handle = NULL;
+    out->key = codegen_map_key_to_slot(codegen, checker, key, key_type);
+    out->value_type = codegen_instance_type(codegen, map_type->data.map.value_type);
+    out->setter = setter;
+    value_info_free(key);
+    return true;
+}
+
+void codegen_map_element_read_map(CodeGenerator* codegen, MapElement* element) {
+    GOO_ASSERT(element->handle == NULL);
+    element->handle = codegen_map_handle(codegen, element->map);
+}
+
+bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
+                               const MapElement* element, LLVMValueRef value, Type* value_type,
+                               Position pos) {
+    GOO_ASSERT(element->handle != NULL);
+    Type* type = codegen_instance_type(codegen, value_type);
+    Type* to = element->value_type;
+    LLVMValueRef stored = value;
+    // A concrete value of an interface-typed map is boxed first: the coercion
+    // below knows only widths, and the raw struct bits would go in as a vtable.
+    if ((to->kind == TYPE_INTERFACE) && type && (type->kind != TYPE_INTERFACE)) {
+        stored = codegen_interface_box(codegen, checker, to, type, value, pos);
+        if (!stored) {
+            codegen_error(codegen, pos, "failed to box value into interface map value");
+            return false;
+        }
+    }
+    LLVMTypeRef want = codegen_type_to_llvm(codegen, to);
+    if (want && !codegen_map_value_is_inline(to)) {
+        const int is_signed = type && (type->kind >= TYPE_INT8) && (type->kind <= TYPE_INT64);
+        stored = codegen_coerce_to_type(codegen, stored, is_signed, want);
+    }
+    LLVMValueRef args[3] = {element->handle, element->key,
+                            codegen_map_value_to_slot(codegen, stored, to)};
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(element->setter), element->setter,
+                   args, 3, "");
+    return true;
+}
+#endif
+
 ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -1774,85 +1856,27 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
             IndexExprNode* idx = (IndexExprNode*)binary->left;
             Type* base_t = type_check_expression(checker, idx->expr);
             if (base_t && base_t->kind == TYPE_MAP) {
-                Type* key_type = base_t->data.map.key_type;
-                Type* val_type = base_t->data.map.value_type;
-                // The ONE site wired for key ownership in this increment, and
-                // deliberately so: `m[k] = v` is where the measured bytes are
-                // (bench/daemon:33, `counts[strings.ToUpper(f)] = 1`). The
-                // compound-assign path and the map-literal path keep the
-                // borrowing setter until each has rows of its own.
-                const char* setter = codegen_map_setter_name(codegen, idx->index, key_type);
-                LLVMValueRef set_fn = LLVMGetNamedFunction(codegen->module, setter);
-                if (!set_fn) {
-                    codegen_error(codegen, expr->pos, "goo_map_set_sv missing");
+                MapElement element;
+                if (!codegen_map_element(codegen, checker, idx, base_t, &element)) {
                     return NULL;
                 }
-                ValueInfo* mv = codegen_generate_expression(codegen, checker, idx->expr);
-                ValueInfo* kv = codegen_generate_expression(codegen, checker, idx->index);
-                if (!mv || !kv) { value_info_free(mv); value_info_free(kv); return NULL; }
-                // Box a concrete key into an interface-typed map key BEFORE
-                // slot-packing (Task 2) — mirrors the value-boxing step
-                // below for the RHS value; no-op for non-interface keys.
-                if (!codegen_box_map_key_if_needed(codegen, checker, kv, key_type, expr->pos)) {
-                    value_info_free(mv);
-                    value_info_free(kv);
-                    return NULL;
-                }
-                LLVMValueRef kp = codegen_map_key_to_slot(codegen, checker, kv, key_type);
                 ValueInfo* vv = codegen_generate_expression(codegen, checker, binary->right);
-                if (!vv) { value_info_free(mv); value_info_free(kv); return NULL; }
-                if (vv->is_lvalue && vv->goo_type) {
+                if (vv && vv->is_lvalue && vv->goo_type) {
                     LLVMTypeRef vt = codegen_type_to_llvm(codegen, vv->goo_type);
                     if (vt) {
                         vv->llvm_value = LLVMBuildLoad2(codegen->builder, vt, vv->llvm_value, "rval");
                         vv->is_lvalue = 0;
                     }
                 }
-                // Box a concrete implementer into the map's interface-typed
-                // value slot BEFORE slot-boxing/coercion — same helper the
-                // TOKEN_ASSIGN arm below uses for `x = Sq{...}` into an
-                // interface-typed lvalue (codegen_interface_box). Without
-                // this, codegen_coerce_to_type leaves the aggregate unchanged
-                // (it only handles int/float widths), so the raw concrete
-                // struct bits would be written into the slot's box instead of
-                // a real {vtable,data} pair — reviewer finding I1 (read-back
-                // treats those bytes as a vtable pointer -> SIGSEGV).
-                // interface->interface (already-boxed RHS, reviewer probe
-                // p13) needs no re-box: same layout, falls through unchanged.
-                // `stored_val` (not vv->llvm_value/vv->goo_type) carries the
-                // boxed representation into the slot, so the returned `vv`
-                // keeps reporting the concrete RHS type/value — mirrors the
-                // general TOKEN_ASSIGN arm below, which returns the unboxed
-                // `value` even though `sval` (boxed) is what gets stored.
-                LLVMValueRef stored_val = vv->llvm_value;
-                if (val_type->kind == TYPE_INTERFACE &&
-                    vv->goo_type && vv->goo_type->kind != TYPE_INTERFACE) {
-                    LLVMValueRef boxed = codegen_interface_box(codegen, checker,
-                                                               val_type,
-                                                               vv->goo_type,
-                                                               vv->llvm_value, expr->pos);
-                    if (!boxed) {
-                        codegen_error(codegen, expr->pos,
-                                      "failed to box value into interface map value");
-                        value_info_free(mv);
-                        value_info_free(kv);
-                        return NULL;
-                    }
-                    stored_val = boxed;
+                if (vv) {
+                    codegen_map_element_read_map(codegen, &element);
                 }
-                LLVMTypeRef want_vt = codegen_type_to_llvm(codegen, val_type);
-                if (want_vt && !codegen_map_value_is_inline(val_type)) {
-                    int src_signed = vv->goo_type &&
-                        vv->goo_type->kind >= TYPE_INT8 &&
-                        vv->goo_type->kind <= TYPE_INT64;
-                    stored_val = codegen_coerce_to_type(
-                        codegen, stored_val, src_signed, want_vt);
+                if (vv && !codegen_map_element_store(codegen, checker, &element, vv->llvm_value,
+                                                     vv->goo_type, expr->pos)) {
+                    value_info_free(vv);
+                    vv = NULL;
                 }
-                LLVMValueRef slot = codegen_map_value_to_slot(codegen, stored_val, val_type);
-                LLVMValueRef args[3] = { codegen_map_handle(codegen, mv), kp, slot };
-                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(set_fn), set_fn, args, 3, "");
-                value_info_free(mv);
-                value_info_free(kv);
+                value_info_free(element.map);
                 return vv;  // assignment evaluates to the stored value
             }
         }

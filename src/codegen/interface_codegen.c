@@ -1,5 +1,6 @@
 #include "codegen.h"
 #include "embedding.h"
+#include "xalloc.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -22,6 +23,29 @@
 
 static LLVMTypeRef iface_ptr_type(CodeGenerator* codegen) {
     return LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+}
+
+// The symbol of a function or a table that belongs to the type `concrete`, and
+// if they are not NULL to the interface `iface` and to one `method` of it. The
+// module is the cache: a symbol that exists is used again. Two types must not
+// share a symbol, so the types go in by identity. The caller frees the result.
+static char* type_symbol(const CodeGenerator* codegen, const char* prefix, const Type* concrete,
+                         int pointer_form, const Type* iface, const char* method) {
+    char* type_id = type_identity(concrete, codegen->active_subst, codegen->active_subst_n);
+    char* iface_id = iface ? type_identity(iface, codegen->active_subst, codegen->active_subst_n)
+                           : NULL;
+    const char* iface_name = iface_id ? iface_id : "";
+    const char* form = pointer_form ? "$ptr$" : "";
+    const char* method_name = method ? method : "";
+    // Two dots and the end of the string.
+    const size_t size = strlen(prefix) + strlen(form) + strlen(type_id) + strlen(iface_name) +
+                        strlen(method_name) + 3U;
+    char* symbol = xmalloc(size);
+    (void)snprintf(symbol, size, "%s%s%s%s%s%s%s", prefix, form, type_id, iface ? "." : "",
+                   iface_name, method ? "." : "", method_name);
+    free(type_id);
+    free(iface_id);
+    return symbol;
 }
 
 // Build the (ptr data, <method params>) -> <ret> LLVM function type shared by a
@@ -158,7 +182,7 @@ LLVMValueRef codegen_get_or_emit_shim_method_adapter(CodeGenerator* codegen,
 // `im`. Returns the thunk function value (a ptr constant), or NULL on failure.
 static LLVMValueRef build_thunk(CodeGenerator* codegen, TypeChecker* checker,
                                 Type* concrete, const char* concrete_name,
-                                const char* iface_name, InterfaceMethod* im,
+                                const Type* iface, InterfaceMethod* im,
                                 Position pos) {
     // After the C-representation normalization in codegen_interface_box, a
     // pointer concrete must never reach the thunk builder — its thunks are
@@ -170,27 +194,17 @@ static LLVMValueRef build_thunk(CodeGenerator* codegen, TypeChecker* checker,
         return NULL;
     }
 
-    // P4.3 review-fix: the thunk cache key must not alias a same-named MAIN
-    // type's thunk (struct-name-interning hazard class) — qualify with the
-    // owning package when the concrete is package-owned. Purely a module-
-    // internal cache-key choice; the real_fn resolution below is routed
-    // independently.
-    Package* tk_owner = type_receiver_owner_package(concrete);
-    char thunk_name[256];
-    if (tk_owner && tk_owner->name) {
-        snprintf(thunk_name, sizeof(thunk_name), "goo.thunk.%s__%s.%s.%s",
-                 tk_owner->name, concrete_name, iface_name, im->name);
-    } else {
-        snprintf(thunk_name, sizeof(thunk_name), "goo.thunk.%s.%s.%s",
-                 concrete_name, iface_name, im->name);
-    }
-    LLVMValueRef existing = LLVMGetNamedFunction(codegen->module, thunk_name);
-    if (existing) return existing;
-
     LLVMTypeRef ret_llvm = NULL;
     LLVMTypeRef fnty = thunk_fn_type(codegen, im->type, &ret_llvm);
     if (!fnty) return NULL;
-    LLVMValueRef thunk = LLVMAddFunction(codegen->module, thunk_name, fnty);
+
+    char* symbol = type_symbol(codegen, "goo.thunk.", concrete, 0, iface, im->name);
+    LLVMValueRef existing = LLVMGetNamedFunction(codegen->module, symbol);
+    LLVMValueRef thunk = existing ? existing : LLVMAddFunction(codegen->module, symbol, fnty);
+    free(symbol);
+    if (existing) {
+        return existing;
+    }
 
     // Resolve the real method T__m and its registered receiver kind. If T
     // doesn't declare it directly, it is a PROMOTED method: resolve the
@@ -357,7 +371,7 @@ static LLVMValueRef build_thunk(CodeGenerator* codegen, TypeChecker* checker,
             LLVMBuildExtractValue(codegen->builder, iface_val, 1, "embed.data");
 
         // Slot index in the EMBEDDED interface's own declaration order. It need
-        // not match this outer interface's order: `cur` and `iface_name` are
+        // not match this outer interface's order: `cur` and `iface` are
         // different interfaces that merely share this method's signature.
         size_t inner_idx = 0;
         int found_inner = 0;
@@ -513,6 +527,19 @@ static Type* fmt_text_iface(TypeChecker* checker, Type* probe) {
     return NULL;
 }
 
+// As fmt_text_iface, for a value that is not itself an interface or an `error`.
+static Type* stringer_iface_of(TypeChecker* checker, Type* ty) {
+    if ((ty->kind == TYPE_INTERFACE) || type_is_error(ty)) {
+        return NULL;
+    }
+    return fmt_text_iface(checker, ty);
+}
+
+bool codegen_has_stringer(TypeChecker* checker, Type* ty) {
+    GOO_ASSERT(checker != NULL && ty != NULL);
+    return stringer_iface_of(checker, ty) != NULL;
+}
+
 // Go's fmt calls Error() on an operand whose method set has `Error() string`,
 // else String() on one whose method set has `String() string` (a value of
 // type T uses a value-receiver method only, a *T uses both).
@@ -525,11 +552,7 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
     if (!codegen || !checker || !val || !ty) {
         return NULL;
     }
-    if (ty->kind == TYPE_INTERFACE || type_is_error(ty)) {
-        return NULL;
-    }
-
-    Type* iface = fmt_text_iface(checker, ty);
+    Type* iface = stringer_iface_of(checker, ty);
     if (!iface) {
         return NULL;
     }
@@ -543,8 +566,7 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
         return NULL;
     }
     GOO_ASSERT(iface->data.interface.methods != NULL);
-    LLVMValueRef thunk = build_thunk(codegen, checker, concrete, cname,
-                                     iface->data.interface.name,
+    LLVMValueRef thunk = build_thunk(codegen, checker, concrete, cname, iface,
                                      iface->data.interface.methods, pos);
     if (!thunk) {
         return NULL;
@@ -604,16 +626,14 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
 // loads the concrete value from the `data` param and returns its %v
 // string via the matching goo_*_to_string runtime helper.
 //
-// v1 scalar kinds (int/uint widths, bool, float32/64, string) plus, since
-// Task 3 / B5, value-boxed STRUCT concretes — those reuse the exact same
-// struct-formatting machinery fmt.Sprintf's %v verb uses
-// (codegen_fmt_value_to_string, call_codegen.c), so a boxed `any` holding a
-// struct prints Go-style fields ("{1 2}") byte-identically to the unboxed
-// concrete print of the same value, not just its bare type name. A
-// pointer_form concrete or any other kind not yet reused (slice, map, ...)
-// still falls back to a goo_string copy of the type name — the same "T" /
-// "*T" string codegen_get_or_emit_type_desc computes for its type_name
-// field. This is computed independently here (not fetched from the
+// v1 scalar kinds (int/uint widths, bool, float32/64, string) plus
+// value-boxed structs, slices and arrays — those reuse the exact same
+// machinery fmt.Sprintf's %v verb uses (codegen_fmt_value_to_string,
+// call_codegen.c), so a boxed value prints byte-identically to the direct
+// print of the same value. A pointer_form concrete, and a kind that the
+// machinery cannot print (a map, a func, a slice of either), falls back to a
+// goo_string copy of the type name — the same "T" / "*T" string
+// codegen_get_or_emit_type_desc computes for its type_name field. This is computed independently here (not fetched from the
 // descriptor) rather than calling codegen_get_or_emit_type_desc: that
 // function calls INTO this one to fill its fmt_fn field BEFORE the
 // descriptor global exists (LLVMGetNamedGlobal wouldn't find it yet), so a
@@ -633,32 +653,19 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
     const char* cname = type_receiver_name(concrete);
     if (!cname) cname = type_to_string(concrete);
 
-    // P4-C rider (C6): same struct-name-interning hazard class as 8ed66c9's
-    // vtable/thunk fix — qualify the cache-key SYMBOL with the owning
-    // package so a same-named type from another package (or main) can't
-    // silently reuse this formatter (first-boxer-wins). Purely a cache-key
-    // choice: the fallback branch's user-visible type-name TEXT below stays
-    // the bare `cname` — Go's %v never prints a package-qualified name.
-    Package* fmt_owner = type_receiver_owner_package(concrete);
-    char qcname[192];
-    if (fmt_owner && fmt_owner->name) {
-        snprintf(qcname, sizeof(qcname), "%s__%s", fmt_owner->name, cname);
-    } else {
-        snprintf(qcname, sizeof(qcname), "%s", cname);
-    }
-    char fname[256];
-    if (pointer_form) snprintf(fname, sizeof(fname), "goo.fmt.$ptr$%s", qcname);
-    else              snprintf(fname, sizeof(fname), "goo.fmt.%s", qcname);
-    LLVMValueRef existing = LLVMGetNamedFunction(codegen->module, fname);
-    if (existing) return existing;
-
     LLVMTypeRef ptrty = iface_ptr_type(codegen);
     LLVMTypeRef string_ty = codegen_get_basic_type(codegen, TYPE_STRING);
     if (!string_ty) return NULL;
     LLVMTypeRef param_types[1] = { ptrty };
     LLVMTypeRef fnty = LLVMFunctionType(string_ty, param_types, 1, 0);
-    LLVMValueRef fn = LLVMAddFunction(codegen->module, fname, fnty);
-    if (!fn) return NULL;
+
+    char* symbol = type_symbol(codegen, "goo.fmt.", concrete, pointer_form, NULL, NULL);
+    LLVMValueRef existing = LLVMGetNamedFunction(codegen->module, symbol);
+    LLVMValueRef fn = existing ? existing : LLVMAddFunction(codegen->module, symbol, fnty);
+    free(symbol);
+    if (existing) {
+        return existing;
+    }
 
     // Save/restore the outer insert point (see comment above).
     LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
@@ -685,8 +692,7 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
         }
         if (siface) {
             GOO_ASSERT(siface->data.interface.methods != NULL);
-            LLVMValueRef sthunk = build_thunk(codegen, checker, concrete, cname,
-                                              siface->data.interface.name,
+            LLVMValueRef sthunk = build_thunk(codegen, checker, concrete, cname, siface,
                                               siface->data.interface.methods, pos);
             LLVMTypeRef sret = NULL;
             LLVMTypeRef sfn = thunk_fn_type(codegen, siface->data.interface.methods->type, &sret);
@@ -734,6 +740,12 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
     // synthesizing an illegal icmp (arc3 Task 2), so this arm IS reached for
     // that shape and formats it.
     int is_struct = !pointer_form && concrete->kind == TYPE_STRUCT;
+    // A slice or an array of an element that has no format keeps the type name,
+    // and it is not an error as for a struct: the program can box such a value
+    // and never print it.
+    const bool is_sequence = !pointer_form &&
+                             ((concrete->kind == TYPE_SLICE) || (concrete->kind == TYPE_ARRAY)) &&
+                             codegen_fmt_value_supported(codegen, checker, concrete);
 
     if (is_sint) {
         LLVMTypeRef ty = codegen_type_to_llvm(codegen, concrete);
@@ -777,20 +789,37 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
         // struct without deep-copying storage).
         LLVMTypeRef ty = codegen_type_to_llvm(codegen, concrete);
         result = LLVMBuildLoad2(codegen->builder, ty, data, "fmt.str");
-    } else if (is_struct) {
-        // Load the concrete struct out of the interface's heap-boxed `data`
+    } else if (is_struct || is_sequence) {
+        // Load the concrete value out of the interface's heap-boxed `data`
         // (same load-then-format shape every scalar arm above already
         // uses), then hand the loaded VALUE + its Type straight to the
         // shared %v formatter — no struct-shape logic lives in this file;
         // "{" / field separators / "}" / recursion into nested struct,
         // string, and scalar fields are ALL codegen_build_fmt_value_string's
         // existing code, unchanged.
-        LLVMTypeRef ty = codegen_type_to_llvm(codegen, concrete);
+        //
+        // An array goes in as a slice of its elements. The formatter prints an
+        // array with one copy of the code for each element, which is too much
+        // for a long one, and it has a loop for a slice.
+        Type* printed = concrete;
+        if (concrete->kind == TYPE_ARRAY) {
+            printed = type_slice(concrete->data.array.element_type);
+        }
+        LLVMTypeRef ty = codegen_type_to_llvm(codegen, printed);
         if (!ty) { LLVMPositionBuilderAtEnd(codegen->builder, saved); return NULL; }
-        LLVMValueRef v = LLVMBuildLoad2(codegen->builder, ty, data, "fmt.struct.load");
+        LLVMValueRef v = NULL;
+        if (concrete->kind == TYPE_ARRAY) {
+            LLVMValueRef n = LLVMConstInt(LLVMInt64TypeInContext(ctx), concrete->data.array.length, 0);
+            v = LLVMGetUndef(ty);
+            v = LLVMBuildInsertValue(codegen->builder, v, data, 0, "fmt.array.data");
+            v = LLVMBuildInsertValue(codegen->builder, v, n, 1, "fmt.array.len");
+            v = LLVMBuildInsertValue(codegen->builder, v, n, 2, "fmt.array.cap");
+        } else {
+            v = LLVMBuildLoad2(codegen->builder, ty, data, "fmt.load");
+        }
 
-        // A struct FIELD of slice type, or of pointer-to-struct type,
-        // recurses through codegen_build_fmt_value_string arms that open
+        // A slice, and a struct FIELD of slice type or of pointer-to-struct
+        // type, go through codegen_build_fmt_value_string arms that open
         // EXTRA basic blocks via codegen_create_block / codegen_create_
         // entry_alloca (function_codegen.c's loop/branch helpers) — both key
         // off codegen->current_function / current_function_info, NOT the
@@ -822,13 +851,16 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
         // call site's position through instead. That is the position an
         // unsupported-field diagnostic below (e.g. a map/func struct field)
         // now reports, instead of "<unknown>:0:0".
-        result = codegen_fmt_value_to_string(codegen, checker, v, concrete, pos);
+        result = codegen_fmt_value_to_string(codegen, checker, v, printed, pos);
+        if (printed != concrete) {
+            type_free(printed);
+        }
 
         codegen->current_function = saved_function;
         codegen->current_function_info = saved_function_info;
     } else {
-        // pointer_form, or any non-scalar/non-struct concrete kind not yet
-        // supported in v1 (slice, map, ...): bounded fallback — a goo_string
+        // pointer_form, or a concrete kind that has no format in v1 (map,
+        // func, a slice of either, ...): bounded fallback — a goo_string
         // copy of this type's own name ("T", or "*T" for pointer_form),
         // matching what codegen_get_or_emit_type_desc's type_name field
         // holds for the same (concrete, pointer_form).
@@ -852,31 +884,18 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
 // (Go's itab->_type shape). Layout: { ptr eq_fn, ptr type_name, ptr fmt_fn }.
 // eq_fn is FIRST so goo_iface_key_eq's slot-0 hop is a single extra deref.
 // fmt_fn is codegen_get_or_emit_type_fmt's per-type %v formatter (above).
-// Name-deduped by concrete type, like the vtable globals.
+// One for each type identity, like the vtable globals.
 LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* checker,
                                            Type* concrete, int pointer_form, Position pos) {
-    char gname[256];
     const char* cname = type_receiver_name(concrete);
     if (!cname) cname = type_to_string(concrete);
 
-    // P4-C rider (C6): same cache-key qualification as
-    // codegen_get_or_emit_type_fmt above and 8ed66c9's vtable/thunk fix —
-    // the global's SYMBOL is qualified with the owning package; the
-    // type_name FIELD baked below (tname) stays the bare `cname` for Go
-    // parity (%v/%T never print a package-qualified name for the value
-    // itself — only reflection APIs like reflect.Type.String() do, which
-    // Goo doesn't implement).
-    Package* desc_owner = type_receiver_owner_package(concrete);
-    char qcname[192];
-    if (desc_owner && desc_owner->name) {
-        snprintf(qcname, sizeof(qcname), "%s__%s", desc_owner->name, cname);
-    } else {
-        snprintf(qcname, sizeof(qcname), "%s", cname);
+    char* symbol = type_symbol(codegen, "goo.typedesc.", concrete, pointer_form, NULL, NULL);
+    LLVMValueRef existing = LLVMGetNamedGlobal(codegen->module, symbol);
+    if (existing) {
+        free(symbol);
+        return existing;
     }
-    if (pointer_form) snprintf(gname, sizeof(gname), "goo.typedesc.$ptr$%s", qcname);
-    else              snprintf(gname, sizeof(gname), "goo.typedesc.%s", qcname);
-    LLVMValueRef existing = LLVMGetNamedGlobal(codegen->module, gname);
-    if (existing) return existing;
 
     LLVMTypeRef ptrty = iface_ptr_type(codegen);
 
@@ -885,7 +904,10 @@ LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* 
     LLVMValueRef eq_fn = pointer_form
         ? iface_ptr_eq_fn(codegen)
         : codegen_get_or_emit_type_eq(codegen, checker, concrete);
-    if (!eq_fn) return NULL;
+    if (!eq_fn) {
+        free(symbol);
+        return NULL;
+    }
 
     // type_name: a private constant C string. For the pointer form, prefix '*'.
     char tname[256];
@@ -898,13 +920,17 @@ LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* 
     // string global (see codegen_const_string_value in composite_codegen.c).
 
     LLVMValueRef fmt_fn = codegen_get_or_emit_type_fmt(codegen, checker, concrete, pointer_form, pos);
-    if (!fmt_fn) return NULL;
+    if (!fmt_fn) {
+        free(symbol);
+        return NULL;
+    }
 
     LLVMValueRef fields[3] = { eq_fn, name_str, fmt_fn };
     LLVMTypeRef descty = LLVMStructTypeInContext(codegen->context,
                                                  (LLVMTypeRef[]){ptrty, ptrty, ptrty}, 3, 0);
     LLVMValueRef init = LLVMConstNamedStruct(descty, fields, 3);
-    LLVMValueRef g = LLVMAddGlobal(codegen->module, descty, gname);
+    LLVMValueRef g = LLVMAddGlobal(codegen->module, descty, symbol);
+    free(symbol);
     LLVMSetInitializer(g, init);
     LLVMSetLinkage(g, LLVMPrivateLinkage);
     LLVMSetGlobalConstant(g, 1);
@@ -916,33 +942,21 @@ LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* check
                                       Position pos) {
     if (!iface || iface->kind != TYPE_INTERFACE) return NULL;
     const char* cname = type_receiver_name(concrete);
-    const char* iname = iface->data.interface.name ? iface->data.interface.name : "iface";
     if (!cname) {
         codegen_error(codegen, pos,
                       "internal: cannot name concrete type for interface vtable");
         return NULL;
     }
 
-    // P4.3 review-fix: vtable-pointer IDENTITY drives type asserts
-    // (codegen_interface_assert_match compares against this exact global),
-    // so a same-named MAIN type must never alias a package type's vtable —
-    // qualify the global's name with the owning package (struct-name-
-    // interning hazard class; mirrors build_thunk's cache-key rule).
-    Package* vt_owner = type_receiver_owner_package(concrete);
-    char qcname[192];
-    if (vt_owner && vt_owner->name) {
-        snprintf(qcname, sizeof(qcname), "%s__%s", vt_owner->name, cname);
-    } else {
-        snprintf(qcname, sizeof(qcname), "%s", cname);
+    // A type assertion compares the address of this table
+    // (codegen_interface_assert_match), so one table for two types makes the
+    // assertion accept the wrong one.
+    char* symbol = type_symbol(codegen, "goo.vtable.", concrete, pointer_form, iface, NULL);
+    LLVMValueRef existing = LLVMGetNamedGlobal(codegen->module, symbol);
+    if (existing) {
+        free(symbol);
+        return existing;
     }
-    char gname[256];
-    if (pointer_form) {
-        snprintf(gname, sizeof(gname), "goo.vtable.$ptr$%s.%s", qcname, iname);
-    } else {
-        snprintf(gname, sizeof(gname), "goo.vtable.%s.%s", qcname, iname);
-    }
-    LLVMValueRef existing = LLVMGetNamedGlobal(codegen->module, gname);
-    if (existing) return existing;
 
     // Interface-typed map keys, Task 1 (vtable ABI shift): the vtable now
     // carries n+1 slots — slot 0 is the per-concrete-type descriptor
@@ -957,7 +971,10 @@ LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* check
     size_t n = iface->data.interface.method_count;
     LLVMTypeRef ptrty = iface_ptr_type(codegen);
     LLVMValueRef* slots = malloc((n + 1) * sizeof(LLVMValueRef));
-    if (!slots) return NULL;
+    if (!slots) {
+        free(symbol);
+        return NULL;
+    }
 
     // slot-0 is now the type descriptor pointer (eq fn lives inside it). For
     // a POINTER-boxed interface (pointer_form) the data word IS the pointer,
@@ -969,7 +986,11 @@ LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* check
     // wrongly synthesize the pointee comparator if pointer_form weren't
     // threaded through — it is.
     LLVMValueRef desc = codegen_get_or_emit_type_desc(codegen, checker, concrete, pointer_form, pos);
-    if (!desc) { free(slots); return NULL; }
+    if (!desc) {
+        free(slots);
+        free(symbol);
+        return NULL;
+    }
     // Slot 0 is the per-concrete-type descriptor pointer (was the eq fn before
     // the Task-1 refactor). A global's LLVM type is already `ptr` (opaque
     // pointers), same as every thunk placed below — no bitcast needed to
@@ -978,14 +999,19 @@ LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* check
 
     size_t i = 0;
     for (InterfaceMethod* im = iface->data.interface.methods; im; im = im->next, i++) {
-        LLVMValueRef thunk = build_thunk(codegen, checker, concrete, cname, iname, im, pos);
-        if (!thunk) { free(slots); return NULL; }
+        LLVMValueRef thunk = build_thunk(codegen, checker, concrete, cname, iface, im, pos);
+        if (!thunk) {
+            free(slots);
+            free(symbol);
+            return NULL;
+        }
         slots[i + 1] = thunk;  // a function value is a ptr constant
     }
 
     LLVMTypeRef arrty = LLVMArrayType(ptrty, (unsigned)(n + 1));
     LLVMValueRef init = LLVMConstArray(ptrty, slots, (unsigned)(n + 1));
-    LLVMValueRef g = LLVMAddGlobal(codegen->module, arrty, gname);
+    LLVMValueRef g = LLVMAddGlobal(codegen->module, arrty, symbol);
+    free(symbol);
     LLVMSetInitializer(g, init);
     LLVMSetLinkage(g, LLVMPrivateLinkage);
     LLVMSetGlobalConstant(g, 1);

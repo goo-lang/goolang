@@ -73,9 +73,11 @@ length while the block count holds. The figures in this section are for a progra
     counts as the worst case.
   - Codegen binds parameters and named results through `vscope_add_param`, which
     makes no release site.
-
-  `block_escape` still mixes an outer local with a local of the same name inside
-  the `arena` block.
+  - An `arena` block needs one more fact. The checker counts the arena blocks
+    around each declaration (`Scope.arena_depth`), and `block_escape` accepts a
+    local only if its declaration is inside the block. The release plan refuses a
+    name when ANY declaration of it is in an arena, because an arena object has no
+    header.
 
 ### What is NOT reclaimed
 

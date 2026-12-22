@@ -22,17 +22,8 @@
 // EXTRA basic blocks via codegen_create_block / codegen_create_entry_alloca
 // — both key off those two fields, not the builder's insert point).
 //
-// OUT of scope, deliberately still on the fallback (last pair below): a
-// boxed SLICE-of-struct — `concrete` at the top level is TYPE_SLICE, not
-// TYPE_STRUCT, so codegen_get_or_emit_type_fmt's new struct arm never
-// fires; it still prints the bare type name ("[]Point"). Also OUT of
-// scope but NOT representable in a runnable golden at all: a struct with a
-// slice-typed FIELD boxed into `any` hits a separate, PRE-EXISTING,
-// unrelated bug at BOXING time (codegen_get_or_emit_struct_key_eq's
-// per-field equality synthesis emits an illegal `icmp` directly over the
-// slice-aggregate field instead of rejecting or delegating) — a Module
-// verification failure before fmt is ever reached, unrelated to and
-// unchanged by this fix.
+// The last pair is a slice of structs. It was out of scope here and printed the
+// type name; examples/iface_print_sequence.goo has the other shapes.
 package main
 
 import "fmt"
@@ -96,8 +87,7 @@ func main() {
 	fmt.Println(w)
 	fmt.Println(wAny)
 
-	// OUT of scope: boxed slice-of-struct still falls back to the bare
-	// type name (documented above) — NOT a byte-parity pair.
+	// Slice of structs.
 	sl := []Point{{X: 1, Y: 2}, {X: 3, Y: 4}}
 	var slAny any = sl
 	fmt.Println(sl)

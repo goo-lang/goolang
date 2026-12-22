@@ -1,0 +1,19 @@
+3 s true 2.5 2
+3 s true 2.5 2
+2 p 2.5
+8 n 1 1
+25 25 25
+6 6
+4 true false 4 2
+4
+2
+t true false t 2
+t
+2
+1.5 true false 1.5 2
+1.5
+2
+{3 4} true false {3 4} 2
+{3 4}
+2
+x 9

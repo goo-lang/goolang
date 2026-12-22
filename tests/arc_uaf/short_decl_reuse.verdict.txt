@@ -20,8 +20,8 @@
 [arc?] grown: n -> RELEASE_NO_NO_BINDING
 [arc?] grown: xs -> RELEASE_OK
 [arc] grown: will release xs at function exit (field=0, dtor=none)
-[arc] grown: releases the array a self-append of xs replaced
 [arc?] grown: k -> RELEASE_NO_NOT_OWNED
+[arc] grown: releases the array a self-append of xs replaced
 [arc?] param: s -> RELEASE_NO_NO_BINDING
 [arc?] param: t -> RELEASE_NO_ESCAPES
 [arc?] param: s.1 -> RELEASE_NO_ESCAPES

@@ -58,6 +58,9 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
                                    LLVMValueRef val, Type* ty, int depth, Position pos,
                                    int stringer_ok);
 
+// The formatters walk the types at compile time, and a type can contain itself.
+#define FMT_MAX_DEPTH 6
+
 // Go's fmt can call a method on a struct field only when the field is exported,
 // because it reaches the value through reflection. An embedded field takes the
 // exported-ness of its type name.
@@ -4276,7 +4279,7 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
 //   - TYPE_ARRAY (P3.8): same "[...]" shape as TYPE_SLICE, but unrolled
 //     like the struct arm (compile-time-known length, no address needed).
 //
-// `depth` starts at 0 for a top-level Println argument. depth > 6 prints
+// `depth` starts at 0 for a top-level Println argument. A depth past FMT_MAX_DEPTH prints
 // "..." and stops WITHOUT recursing further: this formatter recurses over
 // TYPES at codegen time (there is no runtime value to bottom out on, only
 // the static type shape), so a self-referential struct
@@ -4300,8 +4303,10 @@ static LLVMValueRef fmt_float_bits(CodeGenerator* codegen, TypeKind kind) {
 }
 
 static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
-                                   LLVMValueRef val, Type* ty, int depth, Position pos,
+                                   LLVMValueRef val, Type* declared, int depth, Position pos,
                                    int stringer_ok) {
+    // An element of a `[]T` in a generic function has the type of the instance.
+    Type* ty = codegen_instance_type(codegen, declared);
     LLVMValueRef print_func = LLVMGetNamedFunction(codegen->module, "goo_print");
     if (!print_func) {
         codegen_error(codegen, pos, "goo_print function not found in module");
@@ -4330,7 +4335,7 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
     // struct type recurses over TYPES at codegen time, not over a bounded
     // runtime value, so without this the compiler itself would never
     // terminate on `type Node struct { next *Node }`.
-    if (depth > 6) {
+    if (depth > FMT_MAX_DEPTH) {
         LLVMValueRef dots = LLVMBuildGlobalStringPtr(codegen->builder, "...", "fmt_depth_cap");
         LLVMValueRef dargs[] = { dots };
         LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(print_func),
@@ -4645,8 +4650,9 @@ static LLVMValueRef fmt_sprintf_lit(CodeGenerator* codegen, LLVMTypeRef string_l
 // source-located codegen_error.
 static LLVMValueRef codegen_build_fmt_value_string(CodeGenerator* codegen, TypeChecker* checker,
                                                     LLVMValueRef acc, LLVMValueRef val,
-                                                    Type* ty, int depth, Position pos,
+                                                    Type* declared, int depth, Position pos,
                                                     int stringer_ok) {
+    Type* ty = codegen_instance_type(codegen, declared);
     LLVMValueRef concat_fn = LLVMGetNamedFunction(codegen->module, "goo_string_concat");
     if (!concat_fn) {
         codegen_error(codegen, pos, "goo_string_concat function not found in module");
@@ -4658,7 +4664,7 @@ static LLVMValueRef codegen_build_fmt_value_string(CodeGenerator* codegen, TypeC
     // above for why): mirrors that cap exactly so Sprintf agrees with
     // Println/Printf on where a deeply-nested/self-referential type gets
     // truncated.
-    if (depth > 6) {
+    if (depth > FMT_MAX_DEPTH) {
         LLVMValueRef dots = fmt_sprintf_lit(codegen, string_llvm, "...");
         LLVMValueRef cargs[] = { acc, dots };
         return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
@@ -4944,12 +4950,58 @@ static LLVMValueRef codegen_build_fmt_value_string(CodeGenerator* codegen, TypeC
     }
 }
 
+// Must accept what codegen_build_fmt_value_string (above) formats, in the same
+// order of cases, and refuse what it gives an error for.
+static bool fmt_supported(CodeGenerator* codegen, TypeChecker* checker, Type* ty, int depth,
+                          bool stringer_ok) {
+    Type* t = codegen_instance_type(codegen, ty);
+    if (!t) {
+        return false;
+    }
+    if ((depth > FMT_MAX_DEPTH) || type_is_error(t)) {
+        return true;
+    }
+    if (stringer_ok && codegen_has_stringer(checker, t)) {
+        return true;
+    }
+    switch (t->kind) {
+        case TYPE_STRING:
+        case TYPE_BOOL:
+        case TYPE_INTERFACE:
+            return true;
+        case TYPE_SLICE:
+            return fmt_supported(codegen, checker, t->data.slice.element_type, depth + 1, true);
+        case TYPE_ARRAY:
+            return fmt_supported(codegen, checker, t->data.array.element_type, depth + 1, true);
+        case TYPE_POINTER: {
+            Type* pointee = t->data.pointer.pointee_type;
+            return pointee && (pointee->kind == TYPE_STRUCT) &&
+                   fmt_supported(codegen, checker, pointee, depth + 1, false);
+        }
+        case TYPE_STRUCT: {
+            bool supported = true;
+            for (size_t i = 0; supported && (i < t->data.struct_type.field_count); i++) {
+                const StructField* field = &t->data.struct_type.fields[i];
+                supported = fmt_supported(codegen, checker, field->type, depth + 1,
+                                          fmt_field_exported(field->name));
+            }
+            return supported;
+        }
+        default:
+            return type_is_numeric(t);
+    }
+}
+
+bool codegen_fmt_value_supported(CodeGenerator* codegen, TypeChecker* checker, Type* ty) {
+    return fmt_supported(codegen, checker, ty, 0, true);
+}
+
 // codegen_fmt_value_to_string: public one-shot entry point onto
 // codegen_build_fmt_value_string (above) for callers outside this file.
 // Declared in codegen.h. Currently the only cross-file caller is the
-// boxed-`any` %v formatter (codegen_get_or_emit_type_fmt, interface_codegen.c,
-// Task 3 / B5 aggregate-fmt fix): rather than re-implementing struct
-// formatting a second time for the boxed path, it loads the concrete struct
+// boxed-`any` %v formatter (codegen_get_or_emit_type_fmt, interface_codegen.c):
+// rather than re-implementing the format of a struct, slice or array a second
+// time for the boxed path, it loads the concrete value
 // out of the interface's heap-boxed `data` and routes it through the EXACT
 // SAME recursive struct/pointer-to-struct/slice/array %v machinery
 // fmt.Sprintf's own %v verb already uses below (line ~4203) — byte-identical

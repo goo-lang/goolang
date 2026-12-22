@@ -1,0 +1,163 @@
+package main
+
+import "fmt"
+
+// A map element can be a target of a tuple assignment. Go evaluates the map and
+// the key of each target first, then the values, and stores from left to right.
+
+type P struct {
+	N int
+	S string
+}
+
+type Shape interface{ Area() int }
+
+func (p P) Area() int { return p.N * 2 }
+
+var trace string
+
+func key(s string) string {
+	trace = trace + "k" + s
+	return s
+}
+
+func value(n int) int {
+	trace = trace + "v" + fmt.Sprint(n)
+	return n
+}
+
+func table(m map[string]int, s string) map[string]int {
+	trace = trace + "m" + s
+	return m
+}
+
+func pair() (int, string) { return 41, "pair" }
+
+func scalars() {
+	m := map[string]int{}
+	m["a"], m["b"] = 1, 2
+	fmt.Println(m["a"], m["b"], len(m))
+	m["a"], m["b"] = m["b"], m["a"]
+	fmt.Println(m["a"], m["b"])
+
+	// The second store to one key stays.
+	m["c"], m["c"] = 5, 6
+	fmt.Println(m["c"])
+
+	// The stores do not change the operands of the targets.
+	i := 0
+	n := map[int]int{}
+	i, n[i] = 7, 8
+	fmt.Println(i, n[0], n[7], len(n))
+	x := []int{1, 2, 3}
+	x[0], n[x[0]] = 9, 10
+	fmt.Println(x[0], n[1], n[9])
+}
+
+func order() {
+	m := map[string]int{}
+	table(m, "1")[key("a")], table(m, "2")[key("b")] = value(1), value(2)
+	fmt.Println(trace, m["a"], m["b"])
+
+	// The map of a target is the map before the assignment.
+	old := m
+	m, m["a"] = map[string]int{}, 11
+	fmt.Println(len(m), old["a"])
+}
+
+var shared = map[string]int{}
+
+type Lazy struct{ m map[string]int }
+
+func (l *Lazy) fill() int {
+	l.m = map[string]int{}
+	return 12
+}
+
+func replace() int {
+	shared = map[string]int{}
+	return 13
+}
+
+// A call in a value can replace the map. The store goes to the new map.
+func replaced() {
+	old := shared
+	shared["a"] = replace()
+	fmt.Println(len(old), shared["a"])
+	n := 0
+	old = shared
+	shared["b"], n = replace(), 1
+	fmt.Println(len(old), shared["b"], n)
+	l := &Lazy{}
+	l.m["a"] = l.fill()
+	l.m["b"], n = l.fill(), 2
+	fmt.Println(len(l.m), l.m["b"], n)
+}
+
+func kinds() {
+	ps := map[string]P{}
+	ps["x"], ps["y"] = P{N: 1, S: "x"}, P{N: 2, S: "y"}
+	ps["x"], ps["y"] = ps["y"], ps["x"]
+	fmt.Println(ps["x"].S, ps["y"].N)
+
+	ss := map[int]string{}
+	ss[1], ss[2] = "one", "t"+"wo"
+	ss[1], ss[2] = ss[2], ss[1]
+	fmt.Println(ss[1], ss[2])
+
+	sh := map[string]Shape{}
+	sh["p"], sh["q"] = P{N: 3}, P{N: 4}
+	fmt.Println(sh["p"].Area(), sh["q"].Area())
+
+	small := map[string]int8{}
+	small["a"], small["b"] = -5, 6
+	fmt.Println(small["a"], small["b"])
+
+	fs := map[string]float64{}
+	fs["a"], fs["b"] = 1.5, 2
+	fmt.Println(fs["a"], fs["b"])
+
+	bs := map[P]bool{}
+	bs[P{N: 1}], bs[P{N: 2}] = true, false
+	fmt.Println(bs[P{N: 1}], len(bs))
+
+	any1 := map[interface{}]int{}
+	any1["a"], any1[1] = 1, 2
+	fmt.Println(any1["a"], any1[1])
+
+	sl := map[string][]int{}
+	sl["a"], sl["b"] = []int{1, 2}, []int{3}
+	sl["a"], sl["b"] = append(sl["a"], 4), sl["a"]
+	fmt.Println(len(sl["a"]), len(sl["b"]))
+
+	pp := map[string]*P{}
+	pp["a"], pp["b"] = &P{N: 5}, nil
+	fmt.Println(pp["a"].N, pp["b"] == nil)
+}
+
+func mixed() {
+	m := map[string]int{}
+	names := map[int]string{}
+	m["n"], names[0] = pair()
+	fmt.Println(m["n"], names[0])
+	var n int
+	n, names[1] = pair()
+	_, names[2] = pair()
+	fmt.Println(n, names[1], names[2])
+	p := P{}
+	p.N, m["x"], names[3] = 1, 2, "three"
+	fmt.Println(p.N, m["x"], names[3])
+	keys := []string{"a", "b", "c"}
+	for i := range keys {
+		m[keys[i]], m[keys[i]+"!"] = i, i*10
+	}
+	fmt.Println(m["c"], m["c!"], len(m))
+}
+
+func main() {
+	scalars()
+	order()
+	replaced()
+	kinds()
+	mixed()
+}

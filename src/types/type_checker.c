@@ -372,10 +372,8 @@ void type_checker_init_builtins(TypeChecker* checker) {
 // admit `any` the same as any other TYPE_INTERFACE key. A fresh Type is
 // built on every call, mirroring AST_INTERFACE_TYPE (which does the same for
 // every `interface{}` occurrence) — codegen never keys anything off this
-// Type's pointer IDENTITY, only off its (empty) method list and the
-// vtable's STRING name, which defaults to "iface" for any unnamed interface
-// (codegen_interface_vtable, interface_codegen.c) — so two distinct `any`
-// Type instances never diverge in codegen.
+// Type's pointer, only off its type_identity — so two distinct `any` Type
+// instances never diverge in codegen.
 static Type* type_checker_any_type(void) {
     Type* result = type_new(TYPE_INTERFACE);
     if (!result) return NULL;
@@ -4456,7 +4454,13 @@ int type_check_statement(TypeChecker* checker, ASTNode* stmt) {
                 checker->tc_fctx.arena_chain[checker->tc_fctx.arena_chain_depth] = ab;
                 checker->tc_fctx.arena_chain_depth++;
             }
+            // A scope of its own, so that each variable of the block, and no
+            // other one, has the new depth (block_escape.c needs the answer).
+            scope_push(checker);
+            checker->current_scope->arena_depth++;
+            ab->depth = checker->current_scope->arena_depth;
             int ok = type_check_statement(checker, ab->body);
+            scope_pop(checker);
             if (pushed) checker->tc_fctx.arena_chain_depth--;
             return ok;
         }
@@ -6002,30 +6006,16 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node);
 Type* type_check_expression(TypeChecker* checker, ASTNode* expr);
 
-// Type assertions branch, Task 3: duplicate-case-type comparison.
-// `type_equals` (types.c) falls back to `default: return 1` (kind-only
-// equality) for any kind it doesn't explicitly special-case — which
-// includes TYPE_STRUCT, so it treats ANY two structs as equal (verified
-// live: it falsely flagged Sq/Rect/Circle/Triangle as duplicates of each
-// other in this task's own golden). This is a real, pre-existing gap;
-// RECORDED rather than fixed here — type_equals is shared by several
-// unrelated checkers (channel_checker.c, constraint_inference.c,
-// protocol_oriented_programming.c) whose reliance on that fallback is out
-// of this task's scope to audit. For case-type duplicate detection
-// specifically, comparing by type_receiver_name (the SAME string that
-// keys a concrete's vtable global, goo.vtable.<T>.<I> — see
-// interface_codegen.c) is not just a workaround but the semantically
-// correct notion of "same case" here: two case types are truly duplicates
-// iff they'd resolve to the same vtable global at runtime. Falls back to
-// type_equals for nameless kinds (builtins etc.), where its kind-only
-// default is correct.
-static int type_switch_case_type_same(Type* a, Type* b) {
-    if (!a || !b) return a == b;
-    if (a->kind != b->kind) return 0;
-    const char* na = type_receiver_name(a);
-    const char* nb = type_receiver_name(b);
-    if (na || nb) return na && nb && strcmp(na, nb) == 0;
-    return type_equals(a, b);
+// Two cases are duplicates when they have the same identity, which is also what
+// keys the vtable that the switch compares at run time. type_equals is not that
+// test: it calls any two structs equal.
+static bool type_switch_case_type_same(const Type* a, const Type* b) {
+    char* id_a = type_identity(a, NULL, 0);
+    char* id_b = type_identity(b, NULL, 0);
+    const bool same = strcmp(id_a, id_b) == 0;
+    free(id_a);
+    free(id_b);
+    return same;
 }
 
 // Type assertions branch, Task 3: `switch [v :=] x.(type) { case T1: … case

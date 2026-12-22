@@ -509,13 +509,8 @@ char* codegen_pkg_mangled_symbol(const char* pkg_name, const char* base);
 
 // Task 7: monomorphization name mangling (src/codegen/monomorphize.c). Used
 // by Tasks 9-10 to name each concrete instantiation of a generic function.
-// Both return a malloc'd string; caller frees.
-//
-// codegen_type_mangle_token: a nameable token for one concrete type --
-// `int`, `string`, `float64`, `ptr_<tok>`, `slice_<tok>`, etc.
-char* codegen_type_mangle_token(const Type* t);
-// codegen_mangle_instance: `base` + type args -> `base__tok0__tok1...`, e.g.
-// `Map` + {int, string} -> `Map__int__string`.
+// codegen_mangle_instance: `base` + type_identity of each type argument, e.g.
+// `Map` + {int, string} -> `Map__int64__string`. Malloc'd; caller frees.
 char* codegen_mangle_instance(const char* base, Type* const* args, size_t n);
 
 // Comptime+generic composition (sub-project 2), decision 3: `base` + type
@@ -711,6 +706,19 @@ void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot)
 // before the store, while the slot still holds the old header.
 void codegen_arc_release_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
                                          LLVMValueRef new_value, const char* local);
+
+// T4 in two steps, for a statement with more than one store. `take` goes in the
+// place of the two functions above, immediately before the store, and copies the
+// old value; codegen_arc_release_replaced releases it after the last store.
+typedef struct {
+    ArcReleaseSite site;    // site.slot is NULL when there is nothing to release
+    LLVMValueRef appended;  // the result of a self-append, else NULL
+    const char* local;      // borrowed, for the GOO_ARC_DEBUG line only
+} ArcReplaced;
+ArcReplaced codegen_arc_take_replaced(CodeGenerator* codegen, LLVMValueRef slot);
+ArcReplaced codegen_arc_take_replaced_buffer(CodeGenerator* codegen, LLVMValueRef slot,
+                                             LLVMValueRef new_value, const char* local);
+void codegen_arc_release_replaced(CodeGenerator* codegen, ArcReplaced* taken);
 #endif
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
@@ -856,10 +864,10 @@ LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* 
 // Per-type %v formatter reached via the descriptor's fmt_fn field (field
 // index 2). Emits (or reuses) `goo.fmt.<T>` / `goo.fmt.$ptr$<T>` of LLVM
 // type `goo_string(ptr)`: loads the concrete value from the `data` param
-// and returns its %v string. v1 scalar kinds and (Task 3 / B5) value-boxed
-// STRUCT concretes, via codegen_fmt_value_to_string below; pointer_form or
-// any other concrete kind (slice, map, ...) falls back to a goo_string copy
-// of the type name. See interface_codegen.c.
+// and returns its %v string. v1 scalar kinds, and value-boxed structs, slices
+// and arrays via codegen_fmt_value_to_string below; pointer_form or any other
+// concrete kind (map, func, ...) falls back to a goo_string copy of the type
+// name. See interface_codegen.c.
 // `pos`: see codegen_get_or_emit_type_desc's `pos` doc above — threaded down
 // so the unsupported-kind diagnostic codegen_fmt_value_to_string may emit
 // (struct field of an unsupported kind, e.g. map/func) carries a real
@@ -875,6 +883,11 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
 // unsupported shape.
 LLVMValueRef codegen_fmt_value_to_string(CodeGenerator* codegen, TypeChecker* checker,
                                          LLVMValueRef val, Type* ty, Position pos);
+// Whether that formatter has a format for each part of `ty`. When it does not,
+// the formatter gives an error for the program.
+bool codegen_fmt_value_supported(CodeGenerator* codegen, TypeChecker* checker, Type* ty);
+// Whether codegen_stringer_string gives a string for a value of type `ty`.
+bool codegen_has_stringer(TypeChecker* checker, Type* ty);
 // `pos`: see codegen_get_or_emit_type_desc's `pos` doc above — threaded
 // through to it (Arc 15 item l).
 LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* checker,
@@ -972,6 +985,8 @@ LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type);
 // Returns `t` itself (identity) for any non-TYPE_PARAM type, or for a
 // TYPE_PARAM with no active env / an out-of-range or unbound index.
 const Type* codegen_resolve_type(CodeGenerator* codegen, const Type* t);
+// The same, for a caller that needs a Type it can pass on without const.
+Type* codegen_instance_type(const CodeGenerator* codegen, Type* t);
 LLVMTypeRef codegen_get_basic_type(CodeGenerator* codegen, TypeKind kind);
 LLVMTypeRef codegen_get_array_type(CodeGenerator* codegen, const Type* type);
 LLVMTypeRef codegen_get_struct_type(CodeGenerator* codegen, const Type* type);
@@ -1063,6 +1078,27 @@ int codegen_box_map_key_if_needed(CodeGenerator* codegen, TypeChecker* checker,
 LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val);
 LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checker,
                                      ValueInfo* key_val, Type* key_type);
+
+// The target `m[k]` of a store. It has no address, so it is a map and a key that
+// a call of the runtime takes. The order is Go's: evaluate the target, evaluate
+// the values, read the map, store. A call in a value can replace the map, and
+// the store then goes to the new one.
+typedef struct {
+    ValueInfo* map;       // the caller frees it
+    LLVMValueRef handle;  // NULL until codegen_map_element_read_map
+    LLVMValueRef key;
+    Type* value_type;
+    LLVMValueRef setter;
+} MapElement;
+
+// Evaluates the map and the key of `target`. Returns false after an error.
+bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExprNode* target,
+                         const Type* map_type, MapElement* out);
+void codegen_map_element_read_map(CodeGenerator* codegen, MapElement* element);
+// Stores `value` of type `type`. Returns false after an error.
+bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
+                               const MapElement* element, LLVMValueRef value, Type* type,
+                               Position pos);
 LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, Type* key_type);
 // Struct-typed map keys (Task 2): get (or emit, on first request) the
 // synthesized per-field equality comparator for `struct_type` — an LLVM

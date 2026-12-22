@@ -355,8 +355,10 @@ static bool func_binds_name(const FuncDeclNode* func, const char* name) {
 // it holds the inner `g`. A store of x that goes to that entry marks nothing,
 // and the release plan then frees x while the package variable holds it. A
 // named result has the same problem in a pass that keeps results out of the
-// environment (EscapeCtx.func).
+// environment (EscapeCtx.func), and so has a local from outside an arena block
+// (EscapeCtx.min_arena_depth).
 static LocalVar* named_local(EscapeCtx* ctx, const IdentifierNode* id) {
+    if (id->arena_depth < ctx->min_arena_depth) { return NULL; }
     switch (id->binding) {
         case IDENT_BLOCK_SCOPE:
             break;

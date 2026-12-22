@@ -462,6 +462,9 @@ struct Scope {
     // least one such scope before finding its binding. Tail-appended per
     // the no-header-deps convention (ast.h's M10 note).
     int is_function_boundary;
+    // How many `arena` blocks hold this scope. A new scope takes the number of
+    // its parent, and the scope of an arena block adds one.
+    size_t arena_depth;
 };
 
 // Imported package namespace. Each imported package owns an `exports` scope
@@ -972,6 +975,13 @@ const char* type_receiver_name(const Type* type);
 // type->owner_package after unwrapping a pointer receiver. NULL when the
 // type was declared in main or is anonymous/builtin.
 struct Package* type_receiver_owner_package(const Type* type);
+
+// A string that is equal for two types when Go calls them identical, and for no
+// others. (Two interface literals with the same methods in another order differ
+// here, because their vtables differ.) `bindings` gives the types of the type parameters in a generic instance, and
+// it can be NULL. Use this to compare types or to key a cache, and never
+// Type.name, which is only for messages. The caller frees the result.
+char* type_identity(const Type* t, Type* const* bindings, size_t binding_count);
 
 // P4-3: does `concrete`'s method set satisfy interface `iface`? Returns 1 if so
 // (or for the empty interface). On failure returns 0 and writes the offending

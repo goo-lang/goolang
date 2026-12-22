@@ -1,0 +1,82 @@
+package main
+
+import "fmt"
+
+// A type parameter inside a map, an array or a channel takes the type of the
+// instance, also when the value passes through a second generic function.
+
+type list []int
+
+// The name must not be the symbol of an instance for `[]int64`.
+type slice_int64 struct{ s string }
+
+func show[T any](v T) string { return fmt.Sprint(v) }
+
+func box[U any](v U) any { return v }
+
+func boxMap[T any](v T) any {
+	m := map[string]T{"a": v}
+	return box(m)
+}
+
+func boxArray[T any](v T) any {
+	a := [2]T{v, v}
+	return box(a)
+}
+
+func boxNested[T any](v T) any {
+	m := map[string][]T{"a": []T{v}}
+	return box(m)
+}
+
+func mapOf[T any](v T) map[string]T {
+	m := map[string]T{}
+	m["x"] = v
+	return m
+}
+
+func arrayOf[T any](v T) [2]T { return [2]T{v, v} }
+
+func chanOf[T any](v T) chan T {
+	c := make(chan T, 1)
+	c <- v
+	return c
+}
+
+// A declared result type keeps its name.
+func named[T any](v T) list { return list{1, 2} }
+
+func main() {
+	_, ok1 := boxMap(7).(map[string]int)
+	_, ok2 := boxMap("s").(map[string]string)
+	_, ok3 := boxMap("s").(map[string]int)
+	fmt.Println(ok1, ok2, ok3)
+
+	_, ok4 := boxArray(7).([2]int)
+	_, ok5 := boxArray("s").([2]string)
+	_, ok6 := boxArray("s").([2]int)
+	fmt.Println(ok4, ok5, ok6)
+
+	_, ok7 := boxNested(7).(map[string][]int)
+	_, ok8 := boxNested(true).(map[string][]bool)
+	_, ok9 := boxNested(7).(map[string][]bool)
+	fmt.Println(ok7, ok8, ok9)
+
+	m := mapOf(3)
+	m["y"] = m["x"] + 1
+	n := mapOf("s")
+	n["y"] = n["x"] + "t"
+	fmt.Println(m["y"], len(m), n["y"])
+
+	a := arrayOf(4)
+	b := arrayOf("q")
+	fmt.Println(a[1]+1, b[0]+"r", len(a))
+	fmt.Println(<-chanOf(5)+1, <-chanOf("c")+"d")
+
+	fmt.Println(show([]int64{1, 2}), show(slice_int64{"x"}))
+
+	var l any = named("x")
+	_, ok10 := l.(list)
+	_, ok11 := l.([]int)
+	fmt.Println(ok10, ok11)
+}

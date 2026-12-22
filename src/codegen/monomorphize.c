@@ -8,19 +8,6 @@
 // can be unit-probed standalone; Tasks 9-10 call them from the monomorphization
 // worklist to name each concrete instantiation (e.g. `Id[int]` -> `Id__int`).
 
-// Per-file str_dup idiom (see src/types/types.c and friends) rather than a
-// project-wide symbol: no header in this codebase declares a shared
-// non-static str_dup, so every translation unit that wants one defines its
-// own static copy. NULL-safe (mirrors the other copies), even though every
-// call site below already guards against a NULL argument.
-static char* str_dup(const char* str) {
-    if (!str) return NULL;
-    size_t len = strlen(str);
-    char* dup = malloc(len + 1);
-    if (dup) memcpy(dup, str, len + 1);
-    return dup;
-}
-
 // Task C (explicit generic instantiation, f[T](...)): per-file static copy
 // of call_codegen.c's identically-named/identically-bodied helper (same
 // per-TU-duplication convention str_dup above already follows). Recognizes
@@ -45,47 +32,13 @@ static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
     return NULL;
 }
 
-// A nameable, unique-enough token for a concrete type, suitable for splicing
-// into an LLVM symbol name. Recurses through pointer/slice wrappers so
-// `*[]int` -> "ptr_slice_int"; every other kind falls to the scalar/struct
-// name via type_receiver_name, with type_to_string as a fallback.
-//
-// Both `type_receiver_name` and `type_to_string` are read from
-// src/types/types.c: type_receiver_name returns `type->name` for non-struct
-// kinds, which is NULL only if some Type was built without going through the
-// standard type_int/type_bool/type_float/type_string_type/type_char
-// constructors (those all populate `name`); type_to_string never returns
-// NULL (it falls back to "?"/"struct"/"null"). So the `n ? n : type_to_string(t)`
-// fallback below already guarantees a non-NULL token for every scalar this
-// compiler can construct — the literal "T" is a last-resort belt-and-braces
-// default in case a future Type kind reaches this path with both unset.
-char* codegen_type_mangle_token(const Type* t) {
-    if (!t) return str_dup("void");
-    switch (t->kind) {
-        case TYPE_POINTER: {
-            char* inner = codegen_type_mangle_token(t->data.pointer.pointee_type);
-            char* out = xmalloc(strlen(inner) + 5);
-            sprintf(out, "ptr_%s", inner); free(inner); return out;
-        }
-        case TYPE_SLICE: {
-            char* inner = codegen_type_mangle_token(t->data.slice.element_type);
-            char* out = xmalloc(strlen(inner) + 7);
-            sprintf(out, "slice_%s", inner); free(inner); return out;
-        }
-        default: {
-            const char* n = type_receiver_name(t);
-            if (!n) n = type_to_string(t); // fallback for scalars (never NULL)
-            return str_dup(n ? n : "T");
-        }
-    }
-}
-
 // `base` + `{args[0..n)}` -> `base__tok0__tok1...`, e.g. `Map` + {int,string}
-// -> `Map__int__string`. Caller frees the result.
+// -> `Map__int64__string`. A token is the identity of the type, so two different
+// types never share an instance. Caller frees the result.
 char* codegen_mangle_instance(const char* base, Type* const* args, size_t n) {
     size_t cap = strlen(base) + 1;
     char** toks = xcalloc(n ? n : 1, sizeof(char*));
-    for (size_t i = 0; i < n; i++) { toks[i] = codegen_type_mangle_token(args[i]); cap += strlen(toks[i]) + 2; }
+    for (size_t i = 0; i < n; i++) { toks[i] = type_identity(args[i], NULL, 0U); cap += strlen(toks[i]) + 2; }
     char* out = xmalloc(cap); strcpy(out, base);
     for (size_t i = 0; i < n; i++) { strcat(out, "__"); strcat(out, toks[i]); free(toks[i]); }
     free(toks); return out;
@@ -295,10 +248,7 @@ int codegen_generate_comptime_function_instance(CodeGenerator* codegen, TypeChec
 }
 
 // Task 10 (Part A — transitivity): does any of args[0..n) still contain an
-// unbound TYPE_PARAM anywhere in its structure? Recurses through the same
-// Tier-A shapes type_substitute/unify_types do (slice element / pointer
-// pointee / function param+return); every other Type kind is a concrete
-// leaf. Two uses below: (1) filter checker->instantiations down to only the
+// unbound TYPE_PARAM anywhere in its structure? Two uses below: (1) filter checker->instantiations down to only the
 // CONCRETE seeds at worklist start — a symbolic entry (e.g. `Id`'s call
 // recorded from inside `Twice`'s still-uninstantiated body, bound to
 // `Twice`'s own TYPE_PARAM rather than a real type) would hand
@@ -309,31 +259,8 @@ int codegen_generate_comptime_function_instance(CodeGenerator* codegen, TypeChec
 // call's just-substituted args are fully concrete before enqueuing it.
 static int args_contain_typeparam(Type* const* args, size_t n) {
     for (size_t i = 0; i < n; i++) {
-        Type* t = args[i];
-        if (!t) continue;
-        switch (t->kind) {
-            case TYPE_PARAM:
-                return 1;
-            case TYPE_SLICE: {
-                Type* elem = t->data.slice.element_type;
-                if (args_contain_typeparam(&elem, 1)) return 1;
-                break;
-            }
-            case TYPE_POINTER: {
-                Type* pointee = t->data.pointer.pointee_type;
-                if (args_contain_typeparam(&pointee, 1)) return 1;
-                break;
-            }
-            case TYPE_FUNCTION: {
-                if (args_contain_typeparam(t->data.function.param_types,
-                                           t->data.function.param_count))
-                    return 1;
-                Type* ret = t->data.function.return_type;
-                if (args_contain_typeparam(&ret, 1)) return 1;
-                break;
-            }
-            default:
-                break; // concrete leaf (scalar, struct, string, ...)
+        if (type_contains_type_param(args[i])) {
+            return 1;
         }
     }
     return 0;

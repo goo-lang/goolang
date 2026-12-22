@@ -1056,6 +1056,9 @@ int codegen_map_value_is_inline(Type* v) {
 
 LLVMValueRef codegen_map_value_to_slot(CodeGenerator* codegen, LLVMValueRef value, Type* value_type) {
     if (!codegen || !value || !value_type) return NULL;
+    // The form of the slot follows the type of the instance: code outside the
+    // generic function reads the same map as a `map[string]int`.
+    value_type = codegen_instance_type(codegen, value_type);
     LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
     if (value_type->kind == TYPE_POINTER || value_type->kind == TYPE_MAP ||
         value_type->kind == TYPE_CHANNEL) {
@@ -1115,6 +1118,7 @@ LLVMValueRef codegen_map_value_to_slot(CodeGenerator* codegen, LLVMValueRef valu
 
 LLVMValueRef codegen_map_slot_to_value(CodeGenerator* codegen, LLVMValueRef slot, Type* value_type) {
     if (!codegen || !slot || !value_type) return NULL;
+    value_type = codegen_instance_type(codegen, value_type);
     LLVMTypeRef vt = codegen_type_to_llvm(codegen, value_type);
     if (!vt) return NULL;
     if (value_type->kind == TYPE_POINTER || value_type->kind == TYPE_MAP ||

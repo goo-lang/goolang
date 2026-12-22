@@ -159,6 +159,7 @@ IdentifierNode* ast_identifier_new(const char* name, Position pos) {
     node->name = str_dup(name);
     node->reuses_variable = false;
     node->binding = IDENT_UNRESOLVED;
+    node->arena_depth = 0;
     node->constant = NULL;
     
     return node;
@@ -551,6 +552,7 @@ ArenaBlockNode* ast_arena_block_new(ASTNode* body, Position pos) {
     node->base.next = NULL;
     node->base.tail = NULL;
     node->body = body;
+    node->depth = 0;
     return node;
 }
 

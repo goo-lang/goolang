@@ -59,7 +59,7 @@ typedef struct {
     // switchBreak() reported 3 invalid reads through ToUpper, exit 0, plausible
     // output. If cfctx gains or loses a scope kind, this walk must follow.
     int       block_depth;
-    int       arena_depth;   // arena nesting at the DECLARATION
+    int       arena_depth;   // the deepest arena nesting of all DECLARATIONS of the name
     bool      declared;      // a declaration was seen (not only an assignment)
 
     // CONDITION 6. A local declared at a SHALLOWER depth may hold this local's
@@ -501,7 +501,6 @@ static void note_declaration(WalkCtx* ctx, const char* name, ASTNode* value) {
         r->declared = true;
         r->bound_value = value;
         r->block_depth = ctx->block_depth;
-        r->arena_depth = ctx->arena_depth;
         r->loop_header = ctx->in_loop_header;
         // A slice literal's own elements count as stored values, exactly as
         // appended ones do. `[]string{}` records nothing, which is the usual
@@ -513,6 +512,8 @@ static void note_declaration(WalkCtx* ctx, const char* name, ASTNode* value) {
     // placement that frees a body local at iteration end is wrong for it.
     if (ctx->block_depth < r->min_decl_depth) r->min_decl_depth = ctx->block_depth;
     if (ctx->block_depth > r->max_decl_depth) r->max_decl_depth = ctx->block_depth;
+    // One arena declaration is enough: its object has no header to release.
+    if (ctx->arena_depth > r->arena_depth) { r->arena_depth = ctx->arena_depth; }
     if (ctx->in_loop_header) {
         r->loop_header = true;
         if (ctx->block_depth < r->min_header_depth) r->min_header_depth = ctx->block_depth;

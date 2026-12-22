@@ -158,7 +158,7 @@ Type* type_array(Type* element_type, size_t length) {
         // Create name like "[10]int"
         char* name = malloc(64);
         if (name) {
-            snprintf(name, 64, "[%zu]%s", length, element_type->name ? element_type->name : "?");
+            snprintf(name, 64, "[%zu]%s", length, type_to_string(element_type));
             type->name = name;
         }
     }
@@ -180,8 +180,7 @@ void type_array_mark_comptime(Type* t, ASTNode* length_expr) {
                        ((IdentifierNode*)length_expr)->name)
                           ? ((IdentifierNode*)length_expr)->name
                           : "comptime";
-    const char* elem = (t->data.array.element_type && t->data.array.element_type->name)
-                           ? t->data.array.element_type->name : "?";
+    const char* elem = t->data.array.element_type ? type_to_string(t->data.array.element_type) : "?";
     size_t cap = strlen(dim) + strlen(elem) + 3;
     char* name = malloc(cap);
     if (!name) return; // keep the old (placeholder-length) name on OOM
@@ -262,7 +261,7 @@ Type* type_channel(Type* element_type, ChannelPattern pattern) {
         char* name = malloc(128);
         if (name) {
             snprintf(name, 128, "%schan %s", pattern_str,
-                    element_type->name ? element_type->name : "?");
+                    type_to_string(element_type));
             type->name = name;
         }
     }
@@ -737,8 +736,8 @@ int type_equals(const Type* a, const Type* b) {
 // for every non-generic call.
 // Fix round 7 (I-r6): does `t` contain a TYPE_PARAM anywhere in its
 // structure? Checker-side sibling of the monomorphizer's static
-// args_contain_typeparam (monomorphize.c) — same Tier-A shapes unify_types
-// recurses, plus arrays/nullables for completeness. Used by
+// args_contain_typeparam (monomorphize.c), which calls it, so that both agree
+// with type_substitute on the shapes that can hold a parameter. Used by
 // type_check_generic_call to detect a parameter position that would BIND a
 // type parameter from an argument (as opposed to a fully concrete position).
 // Non-static (declared in types.h): sub-project 2 reuses it from
@@ -759,8 +758,26 @@ int type_contains_type_param(const Type* t) {
             return type_contains_type_param(t->data.pointer.pointee_type);
         case TYPE_ARRAY:
             return type_contains_type_param(t->data.array.element_type);
+        case TYPE_MAP:
+            return type_contains_type_param(t->data.map.key_type) ||
+                   type_contains_type_param(t->data.map.value_type);
+        case TYPE_CHANNEL:
+            return type_contains_type_param(t->data.channel.element_type);
+        case TYPE_ERROR_UNION:
+            return type_contains_type_param(t->data.error_union.value_type);
         case TYPE_NULLABLE:
             return type_contains_type_param(t->data.nullable.base_type);
+        case TYPE_STRUCT: {
+            // Only a literal: a declaration cannot name a type parameter, and
+            // a declared struct can contain itself.
+            const size_t count = t->data.struct_type.name ? 0U : t->data.struct_type.field_count;
+            for (size_t i = 0U; i < count; i++) {
+                if (type_contains_type_param(t->data.struct_type.fields[i].type)) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
         case TYPE_FUNCTION: {
             for (size_t i = 0U; i < t->data.function.param_count; i++) {
                 if (type_contains_type_param(t->data.function.param_types[i])) {
@@ -776,28 +793,10 @@ int type_contains_type_param(const Type* t) {
 
 static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
     GOO_ASSERT(t != NULL && t->kind == TYPE_STRUCT);
-    if (t->data.struct_type.name != NULL) {
-        return t;
-    }
     const size_t fc = t->data.struct_type.field_count;
     // Read the fields through t: a pointer-to-const alias of them made
     // cppcheck 2.13 (CI) report MISRA 11.8 where t->data.struct_type.fields[i].type was passed on.
     if (fc == 0U || t->data.struct_type.fields == NULL) {
-        return t;
-    }
-
-    // Test for a TYPE_PARAM first: type_substitute makes a NEW function type
-    // even when nothing in it changes, so "a field came back as a different
-    // pointer" would copy `error` itself (an anonymous struct with a method
-    // field) and lose its identity: `g.Error()` then reads as a selector on
-    // a non-struct.
-    int changed = 0;
-    for (size_t i = 0U; i < fc; i++) {
-        if (type_contains_type_param(t->data.struct_type.fields[i].type)) {
-            changed = 1;
-        }
-    }
-    if (!changed) {
         return t;
     }
 
@@ -831,13 +830,28 @@ static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
     return r;
 }
 
+static Type* substitute_array(Type* t, Type** bindings, size_t n) {
+    Type* element = type_substitute(t->data.array.element_type, bindings, n);
+    Type* array = type_array(element, t->data.array.length);
+    if (array) {
+        array->data.array.comptime_length = t->data.array.comptime_length;
+    }
+    return array;
+}
+
 // Returns a new Type* with every TYPE_PARAM of index i < n replaced by
-// bindings[i], recursing through slice/pointer/function/nullable and an
-// anonymous result tuple (substitute_result_tuple). A TYPE_PARAM with no
+// bindings[i], recursing through the type literals of
+// type_contains_type_param. A TYPE_PARAM with no
 // binding (index out of range, or bindings[i] NULL) is returned as-is —
 // callers see an un-substituted param rather than a silent NULL.
+//
+// A type with no TYPE_PARAM in it comes back as the same object. A copy loses
+// what only the original has: the name of a declared `type L []int`, or that
+// an anonymous struct is `error`.
 Type* type_substitute(Type* t, Type** bindings, size_t n) {
-    if (!t) return NULL;
+    if (!t || !type_contains_type_param(t)) {
+        return t;
+    }
     switch (t->kind) {
         case TYPE_PARAM: {
             int i = t->data.type_param.index;
@@ -858,10 +872,18 @@ Type* type_substitute(Type* t, Type** bindings, size_t n) {
             if (ft) ft->data.function.is_variadic = t->data.function.is_variadic;
             return ft;
         }
+        case TYPE_ARRAY:
+            return substitute_array(t, bindings, n);
+        case TYPE_MAP:
+            return type_map(type_substitute(t->data.map.key_type, bindings, n),
+                            type_substitute(t->data.map.value_type, bindings, n));
+        case TYPE_CHANNEL:
+            return type_channel(type_substitute(t->data.channel.element_type, bindings, n),
+                                t->data.channel.pattern);
+        case TYPE_ERROR_UNION:
+            return type_error_union(type_substitute(t->data.error_union.value_type, bindings, n),
+                                    t->data.error_union.error_type);
         case TYPE_NULLABLE:
-            if (!type_contains_type_param(t)) {
-                return t;
-            }
             return type_nullable(type_substitute(t->data.nullable.base_type, bindings, n));
         case TYPE_STRUCT:
             return substitute_result_tuple(t, bindings, n);
@@ -1250,6 +1272,7 @@ Scope* scope_new(Scope* parent) {
     scope->parent = parent;
     scope->scope_id = parent ? parent->scope_id + 1 : 0;
     scope->is_function_boundary = 0;  // Closures Task 2: set explicitly by function/literal body pushes
+    scope->arena_depth = parent ? parent->arena_depth : 0U;
 
     return scope;
 }

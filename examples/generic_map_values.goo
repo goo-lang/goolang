@@ -1,0 +1,73 @@
+package main
+
+import "fmt"
+
+type pt struct{ a, b int }
+
+// A map from generic code has the form that other code reads: the slot of a value
+// follows the type of the instance, not the type parameter.
+func mapOf[T any](v T) map[string]T {
+	m := map[string]T{}
+	m["x"] = v
+	return m
+}
+
+func lit[T any](v T) map[string]T { return map[string]T{"x": v} }
+
+func tuple[T any](v T, w T) map[string]T {
+	m := map[string]T{}
+	m["a"], m["b"] = v, w
+	m["a"], m["b"] = m["b"], m["a"]
+	return m
+}
+
+func nested[T any](v T) map[string]map[string]T {
+	return map[string]map[string]T{"o": map[string]T{"i": v}}
+}
+
+func drop[T any](v T) map[string]T {
+	m := mapOf(v)
+	m["gone"] = v
+	delete(m, "gone")
+	return m
+}
+
+type shape interface{ Area() int }
+
+type sq struct{ s int }
+
+func (q sq) Area() int { return q.s * q.s }
+
+func inside[T any](v T) {
+	m := map[string]T{"a": v}
+	m["b"] = v
+	w, ok := m["a"]
+	_, no := m["zz"]
+	fmt.Println(w, ok, no, m["b"], len(m))
+	n := 0
+	for k, x := range m {
+		if k == "a" {
+			fmt.Println(x)
+		}
+		n = n + 1
+	}
+	fmt.Println(n)
+}
+
+func main() {
+	fmt.Println(mapOf(3)["x"], mapOf("s")["x"], mapOf(true)["x"], mapOf(2.5)["x"], mapOf(pt{1, 2})["x"].b)
+	fmt.Println(lit(3)["x"], lit("s")["x"], lit(true)["x"], lit(2.5)["x"], lit(pt{1, 2})["x"].b)
+	fmt.Println(tuple(1, 2)["a"], tuple("p", "q")["b"], tuple(1.5, 2.5)["a"])
+	fmt.Println(nested(8)["o"]["i"], nested("n")["o"]["i"], len(drop(1)), len(drop("d")))
+	var s shape = sq{5}
+	fmt.Println(mapOf(s)["x"].Area(), lit(s)["x"].Area(), tuple(s, s)["b"].Area())
+	var e any = 6
+	fmt.Println(mapOf(e)["x"], lit(e)["x"])
+	inside(4)
+	inside("t")
+	inside(1.5)
+	inside(pt{3, 4})
+	for k, v := range mapOf(9) {
+		fmt.Println(k, v)
+	}
+}
