@@ -223,6 +223,26 @@ int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, 
 }
 
 #if LLVM_AVAILABLE
+// Makes `value` fit a slot of type `to`: a nil gets the form of the slot, a T
+// becomes a ?T, and a value goes into an interface. `source` is the expression
+// of the value, or NULL when it is one result of a call.
+static bool fit_value_to_slot(CodeGenerator* codegen, TypeChecker* checker, Type* to,
+                              const ASTNode* source, ValueInfo* value, Position pos) {
+    const bool is_nil = source && (source->type == AST_LITERAL) &&
+                        (((const LiteralNode*)source)->literal_type == TOKEN_NIL);
+    if (is_nil && to && ((to->kind == TYPE_NULLABLE) || type_is_nilable_ref_kind(to))) {
+        ValueInfo* nil = codegen_generate_null_literal(codegen, checker, to);
+        if (!nil) {
+            return false;
+        }
+        value->llvm_value = nil->llvm_value;
+        value->goo_type = to;
+        value_info_free(nil);
+        return true;
+    }
+    return codegen_coerce_arg_to_param(codegen, checker, to, value, pos) != 0;
+}
+
 static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* checker,
                                            MultiAssignNode* ma, AssignTarget* early,
                                            LLVMValueRef* rvals, Type** rtypes,
@@ -280,23 +300,12 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
                 value_info_free(rhs);
                 return 0;
             }
-            // Box a concrete returned field into an interface-typed target's
-            // {vtable, data} value (mirrors the two-value pass-2 store
-            // below). Without the box the raw struct is stored over the
-            // interface slot and the vtable reads as stack garbage.
-            if (target->goo_type && target->goo_type->kind == TYPE_INTERFACE &&
-                field_goo && field_goo->kind != TYPE_INTERFACE) {
-                LLVMValueRef boxed = codegen_interface_box(codegen, checker,
-                                                           target->goo_type,
-                                                           field_goo, field, t->pos);
-                if (!boxed) {
-                    codegen_error(codegen, t->pos,
-                                  "failed to box value into interface on destructure");
-                    value_info_free(rhs);
-                    return 0;
-                }
-                field = boxed;
+            ValueInfo result = {.llvm_value = field, .goo_type = field_goo};
+            if (!fit_value_to_slot(codegen, checker, target->goo_type, NULL, &result, t->pos)) {
+                value_info_free(rhs);
+                return 0;
             }
+            field = result.llvm_value;
             if (target->goo_type) {
                 LLVMTypeRef tt = codegen_type_to_llvm(codegen, target->goo_type);
                 if (tt) {
@@ -410,23 +419,11 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             if (!target) {
                 return 0;
             }
-            // Box a concrete implementer into the interface's {vtable, data}
-            // value when assigning into an interface-typed lvalue (mirrors the
-            // var-decl init / call-arg boxing). interface→interface needs no
-            // box — same layout, store the struct directly.
-            LLVMValueRef sval = rvals[i];
-            if (target->goo_type && target->goo_type->kind == TYPE_INTERFACE &&
-                rtypes[i] && rtypes[i]->kind != TYPE_INTERFACE) {
-                LLVMValueRef boxed = codegen_interface_box(codegen, checker,
-                                                           target->goo_type,
-                                                           rtypes[i], rvals[i], t->pos);
-                if (!boxed) {
-                    codegen_error(codegen, t->pos,
-                                  "failed to box value into interface on assignment");
-                    return 0;
-                }
-                sval = boxed;
+            ValueInfo value = {.llvm_value = rvals[i], .goo_type = rtypes[i]};
+            if (!fit_value_to_slot(codegen, checker, target->goo_type, rnodes[i], &value, t->pos)) {
+                return 0;
             }
+            LLVMValueRef sval = value.llvm_value;
             // Coerce a mismatched-width RHS to the target's width before
             // storing (mirrors the single-assign TOKEN_ASSIGN arm). An
             // untyped-int rvalue is an i64; storing it raw into an i8/i16/i32
@@ -1221,7 +1218,7 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
                 LLVMValueRef data_eq = LLVMBuildICmp(codegen->builder, LLVMIntEQ, data, zero_data, "tsw.deq");
                 match = LLVMBuildAnd(codegen->builder, vt_eq, data_eq, "tsw.nileq");
             } else {
-                Type* case_type = t->node_type;
+                Type* case_type = codegen_instance_type(codegen, t->node_type);
                 if (!case_type) {
                     codegen_error(codegen, t->pos, "internal: type switch case missing resolved type");
                     free(body_blocks);
@@ -1230,7 +1227,7 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
                 }
                 if (case_type->kind == TYPE_INTERFACE) {
                     // Interface-target RTTI, Task 3: `case Speaker:` routes
-                    // through the closed-world enumeration primitive (Task 1)
+                    // through the conversion table (interface_convert.c)
                     // instead of the concrete-target vtable-pointer compare —
                     // it also hands back the built (T,Speaker) interface
                     // value that IS `v` on a match, so stash it for the
@@ -1238,8 +1235,7 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
                     // the clause's sole case type — see that loop's
                     // single_concrete check).
                     LLVMValueRef built = NULL;
-                    match = codegen_interface_target_match(codegen, checker, iface_val,
-                                                           case_type, &built, t->pos);
+                    match = codegen_interface_target_match(codegen, iface_val, case_type, &built);
                     if (!match) {
                         codegen_error(codegen, t->pos,
                             "internal: cannot build type switch interface-target match");
@@ -1312,7 +1308,8 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
             // mirrors type_check_type_switch_stmt's identical rule exactly.
             int single_type_case = (case_type_count == 1 && clause->types &&
                                     clause->types->type != AST_LITERAL);
-            Type* bind_type = single_type_case ? clause->types->node_type : iface_type;
+            Type* bind_type = single_type_case
+                ? codegen_instance_type(codegen, clause->types->node_type) : iface_type;
             LLVMTypeRef bind_llvm = codegen_type_to_llvm(codegen, bind_type);
             if (!bind_llvm) {
                 codegen_error(codegen, c->pos, "internal: cannot lower type switch bind type");
@@ -2164,6 +2161,34 @@ LLVMValueRef codegen_generate_error_return(CodeGenerator* codegen, LLVMValueRef 
                                          Type* return_type, Type* function_return_type);
 #endif
 
+static bool is_result_tuple(const Type* type) {
+    return type && (type->kind == TYPE_STRUCT) && !type->name && !type->data.struct_type.name;
+}
+
+// `return f()` for a function f with more than one result: each result goes
+// into the result type of this function, which can be another interface.
+static LLVMValueRef forwarded_results(CodeGenerator* codegen, TypeChecker* checker, Type* to,
+                                      const Type* from, LLVMValueRef value, Position pos) {
+    if (!is_result_tuple(to) || !is_result_tuple(from) ||
+        (to->data.struct_type.field_count != from->data.struct_type.field_count)) {
+        return value;
+    }
+    LLVMValueRef results = LLVMGetUndef(codegen_type_to_llvm(codegen, to));
+    for (size_t i = 0; i < to->data.struct_type.field_count; i++) {
+        ValueInfo result = {
+            .llvm_value = LLVMBuildExtractValue(codegen->builder, value, (unsigned)i, "fwd"),
+            .goo_type = from->data.struct_type.fields[i].type,
+        };
+        if (!codegen_coerce_arg_to_param(codegen, checker, to->data.struct_type.fields[i].type,
+                                         &result, pos)) {
+            return NULL;
+        }
+        results = LLVMBuildInsertValue(codegen->builder, results, result.llvm_value, (unsigned)i,
+                                       "fwd.to");
+    }
+    return results;
+}
+
 int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available");
@@ -2223,16 +2248,18 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                 // the field is nullable and x is a bare value).
                 if (field_type && field_type->kind == TYPE_NULLABLE &&
                     vv->goo_type && vv->goo_type->kind != TYPE_NULLABLE) {
-                    LLVMTypeRef nty = codegen_type_to_llvm(codegen, field_type);
-                    if (nty) raw = codegen_create_nullable_with_value(codegen, nty, raw, vv->goo_type);
+                    raw = codegen_create_nullable_with_value(codegen, field_type, raw, vv->goo_type);
+                    if (!raw) {
+                        value_info_free(vv);
+                        return 0;
+                    }
                 }
                 // Box a concrete return value into an interface-typed return
                 // field. Without this the raw concrete bits land in an
                 // interface-shaped slot (empty/garbage output, or a verifier
                 // failure for the variable form). Mirrors the nullable
                 // auto-wrap above and the map/assignment interface-box arms.
-                if (field_type && field_type->kind == TYPE_INTERFACE &&
-                    vv->goo_type && vv->goo_type->kind != TYPE_INTERFACE) {
+                if (codegen_needs_interface_box(codegen, field_type, vv->goo_type)) {
                     LLVMValueRef boxed = codegen_interface_box(codegen, checker,
                                                                field_type,
                                                                vv->goo_type, raw, v->pos);
@@ -2343,29 +2370,33 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         // makes the by-pointer return convention apply to the correct aggregate.
         if (function_return_type && function_return_type->kind == TYPE_NULLABLE &&
             return_value->goo_type && return_value->goo_type->kind != TYPE_NULLABLE) {
-            LLVMTypeRef nullable_llvm = codegen_type_to_llvm(codegen, function_return_type);
-            if (nullable_llvm) {
-                // Delegate to the shared nullable-wrap helper (the same one
-                // the multi-value return, call-arg, and struct/array-literal
-                // wrap sites use) instead of reimplementing the InsertValue
-                // pair inline. The helper's coercion covers both narrow->wide
-                // int widening (what the old inline SExt guard here handled)
-                // and cross-kind int->float coercion (which the old guard
-                // did not) — fixes `return n` (typed int) into a ?float64
-                // return slot, which crashed the LLVM verifier the same way
-                // the var-decl path did before it was routed through this
-                // helper. A `return` always executes inside a function body,
-                // so the builder is guaranteed positioned here.
-                final_return_value = codegen_create_nullable_with_value(
-                    codegen, nullable_llvm, final_return_value, return_value->goo_type);
-            }
+            // Delegate to the shared nullable-wrap helper (the same one
+            // the multi-value return, call-arg, and struct/array-literal
+            // wrap sites use) instead of reimplementing the InsertValue
+            // pair inline. The helper's coercion covers both narrow->wide
+            // int widening (what the old inline SExt guard here handled)
+            // and cross-kind int->float coercion (which the old guard
+            // did not) — fixes `return n` (typed int) into a ?float64
+            // return slot, which crashed the LLVM verifier the same way
+            // the var-decl path did before it was routed through this
+            // helper. A `return` always executes inside a function body,
+            // so the builder is guaranteed positioned here.
+            final_return_value = codegen_create_nullable_with_value(
+                codegen, function_return_type, final_return_value, return_value->goo_type);
+        }
+
+        final_return_value = forwarded_results(codegen, checker, function_return_type,
+                                               return_value->goo_type, final_return_value,
+                                               return_stmt->values->pos);
+        if (!final_return_value) {
+            value_info_free(return_value);
+            return 0;
         }
 
         // Interface return-boxing (P4-5): `return Sq{...}` from a function whose
         // declared return type is an interface — box the concrete value into the
         // {vtable, data} interface value before returning it.
-        if (function_return_type && function_return_type->kind == TYPE_INTERFACE &&
-            return_value->goo_type && return_value->goo_type->kind != TYPE_INTERFACE) {
+        if (codegen_needs_interface_box(codegen, function_return_type, return_value->goo_type)) {
             LLVMValueRef boxed = codegen_interface_box(codegen, checker, function_return_type,
                                                        return_value->goo_type, final_return_value,
                                                        return_stmt->values->pos);
@@ -2614,6 +2645,16 @@ static bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBo
     return true;
 }
 #endif
+
+// The type of parameter `index` of the function that a go statement starts, or
+// NULL when there is no such parameter.
+static Type* go_param_type(const Type* function, size_t index) {
+    if (!function || (function->kind != TYPE_FUNCTION) ||
+        (index >= function->data.function.param_count)) {
+        return NULL;
+    }
+    return function->data.function.param_types[index];
+}
 
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
@@ -2885,6 +2926,13 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
                                                 av->llvm_value, "go_arg_load");
                 av->is_lvalue = 0;
             }
+        }
+        Type* param = go_param_type(func_val->goo_type, box.count);
+        if (!codegen_coerce_arg_to_param(codegen, checker, param, av, a->pos)) {
+            value_info_free(av);
+            free(box.items);
+            value_info_free(func_val);
+            return 0;
         }
         go_box_push(&box, av->llvm_value, NULL);
         value_info_free(av);
@@ -4630,29 +4678,16 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                         free(recv_spaces);
                         return 0;
                     }
-                    // Box a concrete received value into an interface-typed
-                    // target (mirrors the multi-assign '=' path above and
-                    // type_check_assignment_op's ordinary `x = e` path) —
-                    // same layout store otherwise (interface->interface
-                    // needs no box).
-                    LLVMValueRef sval = loaded;
-                    if (existing->goo_type && existing->goo_type->kind == TYPE_INTERFACE &&
-                        elem_type && elem_type->kind != TYPE_INTERFACE) {
-                        LLVMValueRef boxed = codegen_interface_box(codegen, checker,
-                                                                   existing->goo_type,
-                                                                   elem_type, loaded, case_node->pos);
-                        if (!boxed) {
-                            codegen_error(codegen, case_node->pos,
-                                         "failed to box select-received value into interface");
-                            scope_pop(checker);
-                            cfctx_pop(&codegen->cfctx);
-                            free(case_blocks);
-                            free(recv_spaces);
-                            return 0;
-                        }
-                        sval = boxed;
+                    ValueInfo received = {.llvm_value = loaded, .goo_type = elem_type};
+                    if (!fit_value_to_slot(codegen, checker, existing->goo_type, NULL, &received,
+                                           case_node->pos)) {
+                        scope_pop(checker);
+                        cfctx_pop(&codegen->cfctx);
+                        free(case_blocks);
+                        free(recv_spaces);
+                        return 0;
                     }
-                    LLVMBuildStore(codegen->builder, sval, existing->llvm_value);
+                    LLVMBuildStore(codegen->builder, received.llvm_value, existing->llvm_value);
                 }
             }
         }
@@ -4818,6 +4853,12 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
                 Type* chan_goo_s = channel_val->goo_type;
                 Type* elem_goo_s = (chan_goo_s && chan_goo_s->kind == TYPE_CHANNEL)
                                    ? chan_goo_s->data.channel.element_type : NULL;
+                if (!codegen_coerce_arg_to_param(codegen, checker, elem_goo_s, value_val,
+                                                 select_case->comm->pos)) {
+                    value_info_free(channel_val);
+                    value_info_free(value_val);
+                    return 0;
+                }
                 LLVMTypeRef elem_llvm_s = elem_goo_s
                     ? codegen_type_to_llvm(codegen, elem_goo_s)
                     : LLVMTypeOf(value_val->llvm_value);  // fallback: keep value's own type

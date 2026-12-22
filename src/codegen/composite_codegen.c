@@ -1124,19 +1124,19 @@ static LLVMValueRef codegen_build_struct_value(CodeGenerator* codegen, TypeCheck
         // now an aggregate, not an integer).
         if (field_type && field_type->kind == TYPE_NULLABLE &&
             val->goo_type && val->goo_type->kind != TYPE_NULLABLE) {
-            LLVMTypeRef nullable_llvm = codegen_type_to_llvm(codegen, field_type);
-            if (nullable_llvm) {
-                val->llvm_value = codegen_create_nullable_with_value(
-                    codegen, nullable_llvm, val->llvm_value, val->goo_type);
-                val->goo_type = field_type;
+            val->llvm_value = codegen_create_nullable_with_value(
+                codegen, field_type, val->llvm_value, val->goo_type);
+            if (!val->llvm_value) {
+                value_info_free(val);
+                return NULL;
             }
+            val->goo_type = field_type;
         }
 
         // Box a concrete implementer into an interface-typed field's
         // {vtable, data} value (mirrors the nullable wrap above and the
-        // assignment/call-arg boxing). interface→interface needs no box.
-        if (field_type && field_type->kind == TYPE_INTERFACE &&
-            val->goo_type && val->goo_type->kind != TYPE_INTERFACE) {
+        // assignment/call-arg boxing), or convert another interface type.
+        if (codegen_needs_interface_box(codegen, field_type, val->goo_type)) {
             LLVMValueRef boxed = codegen_interface_box(codegen, checker, field_type,
                                                        val->goo_type, val->llvm_value, v->pos);
             if (!boxed) {
@@ -1650,11 +1650,10 @@ static ValueInfo* codegen_build_slice_from_elems_site(CodeGenerator* codegen,
                 }
             }
             v->llvm_value = codegen_create_nullable_with_value(
-                codegen, llvm_elem, v->llvm_value, v->goo_type);
+                codegen, elem_type, v->llvm_value, v->goo_type);
         }
 
-        if (elem_type && elem_type->kind == TYPE_INTERFACE &&
-            v->goo_type && v->goo_type->kind != TYPE_INTERFACE) {
+        if (codegen_needs_interface_box(codegen, elem_type, v->goo_type)) {
             if (v->is_lvalue) {
                 LLVMTypeRef vt = codegen_type_to_llvm(codegen, v->goo_type);
                 if (vt) {
@@ -2072,6 +2071,11 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
         }
         ValueInfo* ev = codegen_generate_expression(codegen, checker, value);
         if (!ev) return NULL;
+        if (!codegen_coerce_arg_to_param(codegen, checker, arr_type->data.array.element_type, ev,
+                                         value->pos)) {
+            value_info_free(ev);
+            return NULL;
+        }
         LLVMValueRef v = ev->llvm_value;
         if (ev->is_lvalue && ev->goo_type) {
             LLVMTypeRef et = codegen_type_to_llvm(codegen, ev->goo_type);

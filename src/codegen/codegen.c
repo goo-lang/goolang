@@ -275,6 +275,7 @@ void codegen_free(CodeGenerator* codegen) {
     free(codegen->deferred_global_inits);
     // Borrowed pointers into the AST: free only the array.
     free(codegen->value_decls_done);
+    codegen_interface_rows_free(codegen->interface_rows);
 
     free(codegen->current_file);
     free(codegen->target_triple);
@@ -1096,7 +1097,7 @@ LLVMValueRef codegen_map_value_to_slot(CodeGenerator* codegen, LLVMValueRef valu
                 return NULL;
             }
             LLVMValueRef inner = codegen_coerce_to_type(codegen, stored, 1, base_llvm);
-            stored = codegen_create_nullable_with_value(codegen, vt, inner, base);
+            stored = codegen_create_nullable_with_value(codegen, value_type, inner, base);
             if (!stored) {
                 return NULL;
             }
@@ -1738,7 +1739,8 @@ LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val) {
 // key_val on to codegen_map_key_to_slot.
 //
 // A no-op (returns 1 immediately) unless key_type is TYPE_INTERFACE and the
-// key expression's OWN static type is a different, non-interface concrete —
+// key expression's OWN static type is another type (a concrete one, or another
+// interface) —
 // covering both existing behaviors unchanged: (a) every non-interface-keyed
 // map (the overwhelming majority of call sites) skips this entirely; (b) a
 // key whose static type is ALREADY that interface (`var s any = 5; m[s] = v`)
@@ -1763,7 +1765,7 @@ LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val) {
 int codegen_box_map_key_if_needed(CodeGenerator* codegen, TypeChecker* checker,
                                   ValueInfo* key_val, Type* key_type, Position pos) {
     if (!key_val || !key_type || key_type->kind != TYPE_INTERFACE) return 1;
-    if (!key_val->goo_type || key_val->goo_type->kind == TYPE_INTERFACE) return 1;
+    if (!codegen_needs_interface_box(codegen, key_type, key_val->goo_type)) return 1;
 
     LLVMValueRef raw = key_val->llvm_value;
     if (key_val->is_lvalue) {

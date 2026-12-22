@@ -786,9 +786,8 @@ static IdentifierNode* codegen_call_ident_callee(ASTNode* func_node) {
 // Mutates arg_val->llvm_value / ->goo_type in place. Returns 1 on success, 0
 // on failure (codegen_interface_box has already emitted the diagnostic); the
 // caller owns arg_val either way.
-static int codegen_coerce_arg_to_param(CodeGenerator* codegen, TypeChecker* checker,
-                                       Type* param_type, ValueInfo* arg_val,
-                                       Position pos) {
+int codegen_coerce_arg_to_param(CodeGenerator* codegen, TypeChecker* checker,
+                                Type* param_type, ValueInfo* arg_val, Position pos) {
     if (!param_type || !arg_val) return 1;
 
     // Auto-wrap a bare value into the param's nullable type. If the
@@ -803,17 +802,16 @@ static int codegen_coerce_arg_to_param(CodeGenerator* codegen, TypeChecker* chec
                 arg_val->is_lvalue = 0;
             }
         }
-        LLVMTypeRef nullable_llvm = codegen_type_to_llvm(codegen, param_type);
-        if (nullable_llvm) {
-            arg_val->llvm_value = codegen_create_nullable_with_value(
-                codegen, nullable_llvm, arg_val->llvm_value, arg_val->goo_type);
-            arg_val->goo_type = param_type;
+        arg_val->llvm_value = codegen_create_nullable_with_value(
+            codegen, param_type, arg_val->llvm_value, arg_val->goo_type);
+        if (!arg_val->llvm_value) {
+            return 0;
         }
+        arg_val->goo_type = param_type;
     }
 
     // Box a concrete argument into an interface parameter (P4-5).
-    if (param_type->kind == TYPE_INTERFACE &&
-        arg_val->goo_type && arg_val->goo_type->kind != TYPE_INTERFACE) {
+    if (codegen_needs_interface_box(codegen, param_type, arg_val->goo_type)) {
         if (arg_val->is_lvalue && arg_val->goo_type) {
             LLVMTypeRef at = codegen_type_to_llvm(codegen, arg_val->goo_type);
             if (at) {
@@ -1630,6 +1628,12 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
 
                 ValueInfo* ev = codegen_generate_expression(codegen, checker, call->args->next);
                 if (!ev) return NULL;
+                if (!codegen_coerce_arg_to_param(codegen, checker,
+                                                 slice_t->data.slice.element_type, ev,
+                                                 call->args->next->pos)) {
+                    value_info_free(ev);
+                    return NULL;
+                }
                 LLVMValueRef elem_val = ev->llvm_value;
                 if (ev->is_lvalue) {
                     LLVMTypeRef et = ev->goo_type ? codegen_type_to_llvm(codegen, ev->goo_type) : elem_llvm;

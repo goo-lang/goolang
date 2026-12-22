@@ -72,6 +72,12 @@ ValueInfo* codegen_generate_channel_send(CodeGenerator* codegen, TypeChecker* ch
         Type* chan_goo_s = channel_val->goo_type;
         Type* elem_goo_s = (chan_goo_s && chan_goo_s->kind == TYPE_CHANNEL)
                            ? chan_goo_s->data.channel.element_type : NULL;
+        if (!codegen_coerce_arg_to_param(codegen, checker, elem_goo_s, value_val,
+                                         binary->right->pos)) {
+            value_info_free(channel_val);
+            value_info_free(value_val);
+            return NULL;
+        }
         LLVMTypeRef elem_llvm_s = elem_goo_s
             ? codegen_type_to_llvm(codegen, elem_goo_s)
             : LLVMTypeOf(value_val->llvm_value);  // fallback: keep value's own type

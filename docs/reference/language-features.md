@@ -51,14 +51,14 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   1,000,000 steps. Gated by the `comptime_*_probe.goo` golden fixtures and
   `tests/golden/reject/comptime_*`.
 - **Arena regions** `arena { ... }` with escape-analysis auto-promotion
-- **Interface-target assertions** (`x.(I)`, `v, ok := x.(I)`, `case I:`)
-  match against a closed-world list of struct implementers: the root scope
-  plus every struct declared so far in any package (the checker's
-  `decl_struct_types`). TWO KNOWN GAPS: packages compile before main, so an
-  assertion inside a package cannot see a struct that main declares; and
-  main finds a package type's methods through the package's exports, which
-  leave out the methods of an UNEXPORTED type, so main's assertion on such a
-  value misses. Go answers true in both. examples/iface_target_pkg.goo.
+- **Interface-target assertions** (`x.(I)`, `v, ok := x.(I)`, `case I:`) and
+  **conversions from one interface type to another** read a table of the dynamic
+  type. Each type descriptor points to a row of vtables, one for each interface
+  that the program converts to (`src/codegen/interface_convert.c`). The compiler
+  fills the rows after the last function body, so a package sees a type that
+  main declares, and main sees a type that a package does not export. A method of
+  a shim type (`sync.Mutex.Lock`) has no function to put in a vtable, so `x.(I)`
+  gives false for it. `os.File.Write` is the exception, through its adapter.
 - **`goo test`**: runs `func TestXxx(t *testing.T)` in a package's `_test`
   files, with Go's output format and exit status (see the section above)
 - **`io.Writer`**: `os.Stdout`/`os.Stderr` are real `*os.File` values, and

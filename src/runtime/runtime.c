@@ -1143,6 +1143,17 @@ int goo_iface_key_eq(int64_t a, int64_t b) {
     return eq((int64_t)(intptr_t)ia[1], (int64_t)(intptr_t)ib[1]); // compare the data words
 }
 
+// The vtable of the same dynamic type for another interface: the entry `column`
+// of the row in field 3 of the type descriptor (codegen/interface_convert.c).
+void* goo_iface_convert(void* vtable, int64_t column) {
+    if (vtable == NULL) {
+        return NULL;
+    }
+    void** desc = ((void**)vtable)[0];
+    void** row = desc[3];
+    return row[column];
+}
+
 // Format an interface value {vtable,data} as its %v string. nil vtable -> "<nil>".
 // Encapsulates the null-check + descriptor hop so both fmt.Println's codegen
 // site (call_codegen.c) and a later fmt.Sprintf site can share it.

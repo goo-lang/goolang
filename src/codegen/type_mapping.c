@@ -28,8 +28,8 @@ const Type* codegen_resolve_type(CodeGenerator* codegen, const Type* t) {
 }
 
 Type* codegen_instance_type(const CodeGenerator* codegen, Type* t) {
-    Type* bound = active_binding(codegen, t);
-    return bound ? bound : t;
+    return codegen->active_subst ? type_substitute(t, codegen->active_subst, codegen->active_subst_n)
+                                 : t;
 }
 
 LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type) {

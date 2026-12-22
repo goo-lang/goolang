@@ -512,6 +512,11 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
                                   LLVMInt64TypeInContext(codegen->context) };
         add_runtime_function(codegen, "goo_iface_key_eq", i32_type, params, 2);
     }
+    // void* goo_iface_convert(void* vtable, int64_t column)
+    {
+        LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context) };
+        add_runtime_function(codegen, "goo_iface_convert", ptr_type, params, 2);
+    }
     // goo_string_t goo_iface_format(void* vtable, void* data) — Task 2:
     // formats a boxed interface value as its %v string (nil vtable ->
     // "<nil>"; else hops vtable slot 0 -> descriptor -> fmt_fn(data)).

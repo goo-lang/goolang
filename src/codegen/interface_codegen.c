@@ -178,11 +178,87 @@ LLVMValueRef codegen_get_or_emit_shim_method_adapter(CodeGenerator* codegen,
     return fn;
 }
 
+// The code behind one method of a concrete type.
+typedef struct {
+    LLVMValueRef fn;              // NULL when no function exists
+    const Variable* declaration;  // tells the kind of the receiver
+    EmbedResult path;             // the way to a promoted method, else empty
+    const Package* package;       // the package that declares it, NULL for main
+    // The method comes from an embedded INTERFACE (`struct { io.Reader }`).
+    // There is no function to name: the implementation is the value that sits in
+    // the field at RUNTIME, so a thunk dispatches through the vtable of that
+    // field. See EmbedResult.via_interface.
+    bool via_interface;
+} MethodCode;
+
+// Fills `code` with the function and the declaration of `owner`.`name`, which
+// `owner` declares itself.
+//
+// Both are owner-routed. A method of a package is DEFINED under
+// goo_pkg__<pkg>__T__m (function_codegen.c), and its Variable lives in the
+// exports of that package. A bare lookup would miss it (which broke `kinds.Rect`
+// boxed into `kinds.Shaper`) or, worse, bind a method of MAIN with the same name
+// (the hijack shape that pkg_method_hijack_probe pins for direct calls).
+static void find_declared_method(CodeGenerator* codegen, TypeChecker* checker, const Type* owner,
+                                 const char* name, MethodCode* code) {
+    const char* type_name = type_receiver_name(owner);
+    char* mangled = type_name ? type_method_mangled_name(type_name, name) : NULL;
+    if (!mangled) {
+        return;
+    }
+    const Package* package = type_receiver_owner_package(owner);
+    char* symbol = package ? codegen_pkg_mangled_symbol(package->name, mangled) : NULL;
+    code->package = package;
+    code->fn = LLVMGetNamedFunction(codegen->module, symbol ? symbol : mangled);
+    code->declaration = type_checker_lookup_method(checker, owner, name, mangled);
+    free(symbol);
+    free(mangled);
+    // A SEEDED SHIM method (os.File.Write) has no compiled function anywhere:
+    // the checker knows the method exists, and no Goo source implements it.
+    // Its adapter takes the ordinary mangled symbol name, so the caller carries
+    // on as if the method had always been there.
+    if (!code->fn && code->declaration && code->declaration->type && package &&
+        package->import_path) {
+        code->fn = codegen_get_or_emit_shim_method_adapter(codegen, package->import_path, type_name,
+                                                           name, code->declaration->type);
+    }
+}
+
+static MethodCode find_method_code(CodeGenerator* codegen, TypeChecker* checker, Type* concrete,
+                                   const char* name) {
+    MethodCode code = {0};
+    find_declared_method(codegen, checker, concrete, name, &code);
+    if (code.fn || (concrete->kind != TYPE_STRUCT)) {
+        return code;
+    }
+    // Not declared by the type itself: a method promoted from an embedded type.
+    const EmbedResult path = embedding_resolve(checker, concrete, name);
+    if (path.kind != EMBED_METHOD) {
+        return code;
+    }
+    code = (MethodCode){.path = path, .via_interface = path.via_interface != 0};
+    if (!code.via_interface) {
+        find_declared_method(codegen, checker, path.owner, name, &code);
+    }
+    return code;
+}
+
+bool codegen_shim_method_lacks_code(CodeGenerator* codegen, TypeChecker* checker, Type* concrete,
+                                    const Type* iface) {
+    for (const InterfaceMethod* m = iface->data.interface.methods; m; m = m->next) {
+        const MethodCode code = find_method_code(codegen, checker, concrete, m->name);
+        const bool from_shim = (code.package != NULL) && (code.package->methods == NULL);
+        if (!code.fn && !code.via_interface && from_shim) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Emit (or reuse) the thunk wrapping concrete method `T__m` for interface method
 // `im`. Returns the thunk function value (a ptr constant), or NULL on failure.
 static LLVMValueRef build_thunk(CodeGenerator* codegen, TypeChecker* checker,
-                                Type* concrete, const char* concrete_name,
-                                const Type* iface, InterfaceMethod* im,
+                                Type* concrete, const Type* iface, InterfaceMethod* im,
                                 Position pos) {
     // After the C-representation normalization in codegen_interface_box, a
     // pointer concrete must never reach the thunk builder — its thunks are
@@ -206,89 +282,15 @@ static LLVMValueRef build_thunk(CodeGenerator* codegen, TypeChecker* checker,
         return existing;
     }
 
-    // Resolve the real method T__m and its registered receiver kind. If T
-    // doesn't declare it directly, it is a PROMOTED method: resolve the
-    // embedding path and re-mangle against the owning embedded type.
-    EmbedResult epath;
-    memset(&epath, 0, sizeof(epath));
-    // P4.3 review-fix (MAJOR + CRITICAL routing): both the LLVM symbol and
-    // the checker Variable are owner-routed — a package-owned concrete's
-    // method is DEFINED under goo_pkg__<pkg>__T__m (function_codegen.c) and
-    // its Variable lives in that package's exports, so the bare lookups
-    // could either miss (breaking `kinds.Rect` boxed into `kinds.Shaper`)
-    // or, worse, bind a same-named MAIN method into the vtable (the same
-    // hijack shape pkg_method_hijack_probe pins for direct calls).
-    char* mangled = type_method_mangled_name(concrete_name, im->name);
-    LLVMValueRef real_fn = NULL;
-    Variable* mvar = NULL;
-    if (mangled) {
-        Package* owner_pkg = type_receiver_owner_package(concrete);
-        if (owner_pkg) {
-            char* pkg_sym = codegen_pkg_mangled_symbol(owner_pkg->name, mangled);
-            if (pkg_sym) {
-                real_fn = LLVMGetNamedFunction(codegen->module, pkg_sym);
-                free(pkg_sym);
-            }
-        } else {
-            real_fn = LLVMGetNamedFunction(codegen->module, mangled);
-        }
-        mvar = type_checker_lookup_method(checker, concrete, im->name, mangled);
-    }
-    free(mangled);
-    // Promoted from an EMBEDDED INTERFACE (`struct { io.Reader }`): there is
-    // no function to name. The method reached here is an InterfaceMethod, and
-    // the implementation is whatever concrete sits in the field at RUNTIME, so
-    // the thunk body below dispatches through that field's own vtable instead
-    // of calling a symbol. See EmbedResult.via_interface.
-    int via_iface = 0;
-    if (!real_fn && concrete->kind == TYPE_STRUCT) {
-        EmbedResult er = embedding_resolve(checker, concrete, im->name);
-        if (er.kind == EMBED_METHOD && er.via_interface) {
-            epath = er;
-            via_iface = 1;
-            real_fn = NULL;
-            mvar = NULL;
-        } else if (er.kind == EMBED_METHOD) {
-            epath = er;
-            const char* otn = type_receiver_name(er.owner);
-            char* om = otn ? type_method_mangled_name(otn, im->name) : NULL;
-            // Same owner-routing for the promoted-method owner.
-            real_fn = NULL;
-            mvar = NULL;
-            if (om) {
-                Package* oowner_pkg = type_receiver_owner_package(er.owner);
-                if (oowner_pkg) {
-                    char* opkg_sym = codegen_pkg_mangled_symbol(oowner_pkg->name, om);
-                    if (opkg_sym) {
-                        real_fn = LLVMGetNamedFunction(codegen->module, opkg_sym);
-                        free(opkg_sym);
-                    }
-                } else {
-                    real_fn = LLVMGetNamedFunction(codegen->module, om);
-                }
-                mvar = type_checker_lookup_method(checker, er.owner, im->name, om);
-            }
-            free(om);
-        }
-    }
-    // A SEEDED SHIM method (os.File.Write) has no compiled function anywhere:
-    // the checker knows the method exists, and no Goo source implements it.
-    // That pair of facts — mvar resolved, real_fn missing — IS the definition
-    // of a seeded method and needs no extra flag. Emit its adapter, which
-    // takes the ordinary mangled symbol name, and carry on as if the method
-    // had always been there.
-    if (!real_fn && !via_iface && mvar && mvar->type) {
-        Package* sowner = type_receiver_owner_package(concrete);
-        if (sowner && sowner->import_path) {
-            real_fn = codegen_get_or_emit_shim_method_adapter(
-                codegen, sowner->import_path, concrete_name, im->name, mvar->type);
-        }
-    }
-    if (!real_fn && !via_iface) {
+    const MethodCode code = find_method_code(codegen, checker, concrete, im->name);
+    if (!code.fn && !code.via_interface) {
         codegen_error(codegen, pos,
                       "internal: missing method implementation for interface thunk");
         return NULL;
     }
+    const EmbedResult epath = code.path;
+    LLVMValueRef real_fn = code.fn;
+    const Variable* mvar = code.declaration;
     Type* recv_param = (mvar && mvar->type && mvar->type->kind == TYPE_FUNCTION &&
                         mvar->type->data.function.param_count > 0)
                            ? mvar->type->data.function.param_types[0] : NULL;
@@ -345,7 +347,7 @@ static LLVMValueRef build_thunk(CodeGenerator* codegen, TypeChecker* checker,
     // (ptr data, params...) -> ret shape as this one, because interface
     // satisfaction already proved the two method signatures equal, so `fnty`
     // is reused rather than rebuilt.
-    if (via_iface) {
+    if (code.via_interface) {
         LLVMTypeRef iface_llvm = codegen_type_to_llvm(codegen, cur);
         if (!iface_llvm) {
             free(call_args);
@@ -483,7 +485,7 @@ static Type* text_method_iface_type(Type** cache, const char* method, const char
         return *cache;
     }
     Type* iface = type_new(TYPE_INTERFACE);
-    InterfaceMethod* im = xmalloc(sizeof(InterfaceMethod));
+    InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
     GOO_ASSERT(iface != NULL);
     im->name = xstrdup(method);
     im->type = type_function(NULL, 0, type_string_type());
@@ -566,7 +568,7 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
         return NULL;
     }
     GOO_ASSERT(iface->data.interface.methods != NULL);
-    LLVMValueRef thunk = build_thunk(codegen, checker, concrete, cname, iface,
+    LLVMValueRef thunk = build_thunk(codegen, checker, concrete, iface,
                                      iface->data.interface.methods, pos);
     if (!thunk) {
         return NULL;
@@ -692,7 +694,7 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
         }
         if (siface) {
             GOO_ASSERT(siface->data.interface.methods != NULL);
-            LLVMValueRef sthunk = build_thunk(codegen, checker, concrete, cname, siface,
+            LLVMValueRef sthunk = build_thunk(codegen, checker, concrete, siface,
                                               siface->data.interface.methods, pos);
             LLVMTypeRef sret = NULL;
             LLVMTypeRef sfn = thunk_fn_type(codegen, siface->data.interface.methods->type, &sret);
@@ -881,7 +883,8 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
 }
 
 // Per-concrete-type descriptor reached behind interface vtable slot 0
-// (Go's itab->_type shape). Layout: { ptr eq_fn, ptr type_name, ptr fmt_fn }.
+// (Go's itab->_type shape). Layout: { ptr eq_fn, ptr type_name, ptr fmt_fn,
+// ptr vtables }, the last one being the row of interface_convert.c.
 // eq_fn is FIRST so goo_iface_key_eq's slot-0 hop is a single extra deref.
 // fmt_fn is codegen_get_or_emit_type_fmt's per-type %v formatter (above).
 // One for each type identity, like the vtable globals.
@@ -925,15 +928,17 @@ LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* 
         return NULL;
     }
 
-    LLVMValueRef fields[3] = { eq_fn, name_str, fmt_fn };
+    // codegen_fill_interface_rows sets the last field.
+    LLVMValueRef fields[4] = { eq_fn, name_str, fmt_fn, LLVMConstNull(ptrty) };
     LLVMTypeRef descty = LLVMStructTypeInContext(codegen->context,
-                                                 (LLVMTypeRef[]){ptrty, ptrty, ptrty}, 3, 0);
-    LLVMValueRef init = LLVMConstNamedStruct(descty, fields, 3);
+                                                 (LLVMTypeRef[]){ptrty, ptrty, ptrty, ptrty}, 4, 0);
+    LLVMValueRef init = LLVMConstNamedStruct(descty, fields, 4);
     LLVMValueRef g = LLVMAddGlobal(codegen->module, descty, symbol);
     free(symbol);
     LLVMSetInitializer(g, init);
     LLVMSetLinkage(g, LLVMPrivateLinkage);
     LLVMSetGlobalConstant(g, 1);
+    codegen_record_boxed_type(codegen, concrete, pointer_form, g);
     return g;
 }
 
@@ -999,7 +1004,7 @@ LLVMValueRef codegen_interface_vtable(CodeGenerator* codegen, TypeChecker* check
 
     size_t i = 0;
     for (InterfaceMethod* im = iface->data.interface.methods; im; im = im->next, i++) {
-        LLVMValueRef thunk = build_thunk(codegen, checker, concrete, cname, iface, im, pos);
+        LLVMValueRef thunk = build_thunk(codegen, checker, concrete, iface, im, pos);
         if (!thunk) {
             free(slots);
             free(symbol);
@@ -1040,6 +1045,12 @@ LLVMValueRef codegen_interface_box(CodeGenerator* codegen, TypeChecker* checker,
         if (!ifacety) return NULL;
         return LLVMConstNull(ifacety);  // { NULL, NULL }
     }
+    // The form of the box follows the type of the instance: a *S that a generic
+    // function boxes as its T must match `x.(*S)` in any other function.
+    concrete = codegen_instance_type(codegen, concrete);
+    if (concrete->kind == TYPE_INTERFACE) {
+        return codegen_interface_convert(codegen, iface, value);
+    }
 
     // C-representation for pointer concretes (Go's own layout): the interface
     // data word IS the pointer. *T's thunks are built against the POINTEE
@@ -1057,7 +1068,7 @@ LLVMValueRef codegen_interface_box(CodeGenerator* codegen, TypeChecker* checker,
     // apart via the vtable-pointer identity check. pointer_form=1 requests
     // the distinctly-named `goo.vtable.$ptr$<T>.<I>` global (same slot
     // contents, different address) so it never aliases `goo.vtable.<T>.<I>`.
-    if (concrete && concrete->kind == TYPE_POINTER &&
+    if (concrete->kind == TYPE_POINTER &&
         concrete->data.pointer.pointee_type &&
         type_receiver_name(concrete->data.pointer.pointee_type)) {
         Type* pointee = concrete->data.pointer.pointee_type;
@@ -1270,310 +1281,6 @@ LLVMValueRef codegen_interface_assert_unbox(CodeGenerator* codegen, Type* target
     LLVMTypeRef target_llvm = codegen_type_to_llvm(codegen, target);
     if (!target_llvm) return NULL;
     return LLVMBuildLoad2(codegen->builder, target_llvm, data, "ta.val");
-}
-
-// Interface-target RTTI, Task 1: enumerate every concrete STRUCT type
-// declared at package (top) scope that implements `iface`, for the
-// closed-world runtime chain `x.(I)` builds (codegen_interface_target_match,
-// below). "Declared at top scope" is detected the same way the type checker
-// itself distinguishes a type declaration from an ordinary variable binding:
-// `type Point struct{}` registers a Variable named "Point" whose ->type is
-// the very struct Type it names (v->type->data.struct_type.name ==
-// v->name); an ordinary `var p Point` registers a DIFFERENT variable ("p")
-// whose ->type is that same struct Type, so name != struct_type.name for
-// it. Walking to the ROOT scope (top-level declarations only) means a
-// struct type declared inside a function body is never a candidate — Goo
-// (like Go) only allows `type` declarations at package scope in practice,
-// so this is not a limitation in v1.
-//
-// Returns the count and writes a malloc'd array of the matching Type*
-// pointers to *out (NULL/0 on failure or no matches) — the caller owns the
-// array (a flat list of borrowed Type* — the Types themselves are owned by
-// the type checker) and must free() it.
-// One candidate: a named struct whose pointer form satisfies `iface`.
-// Receiver-kind soundness (type_checker.c type_interface_satisfied) rejects a
-// VALUE concrete for a pointer-receiver method. But this RTTI collector wants
-// every struct that implements `iface` in EITHER boxing form -- the loop in
-// codegen_interface_target_match (Task 4) emits both the value- and
-// pointer-form descriptors so a pointer-boxed `&C{}` still matches at runtime.
-// Test the POINTER form (`*T`), whose method set is the superset: if `*T`
-// satisfies, `T` is a candidate in some form. Checking the value form here
-// would drop pointer-receiver implementers (examples/iface_target_ptr).
-static bool iface_candidate(TypeChecker* checker, Type* iface, Type* t) {
-    if (!t || t->kind != TYPE_STRUCT || !t->data.struct_type.name) {
-        return false;
-    }
-    Type* ptr_form = type_pointer(t);
-    if (!ptr_form) {
-        return false;
-    }
-    const char* method = NULL;
-    const char* reason = NULL;
-    return type_interface_satisfied(checker, iface, ptr_form, &method, &reason) != 0;
-}
-
-static bool push_candidate(Type*** arr, size_t* count, size_t* cap, Type* t) {
-    for (size_t i = 0; i < *count; i++) {
-        if ((*arr)[i] == t) {
-            return true;  // already listed
-        }
-    }
-    if (*count == *cap) {
-        size_t ncap = (*cap != 0U) ? (*cap * 2U) : 4U;
-        Type** narr = realloc(*arr, ncap * sizeof(Type*));
-        if (!narr) {
-            return false;
-        }
-        *arr = narr;
-        *cap = ncap;
-    }
-    (*arr)[*count] = t;
-    (*count)++;
-    return true;
-}
-
-size_t codegen_collect_iface_implementers(TypeChecker* checker, Type* iface, Type*** out) {
-    if (out) *out = NULL;
-    if (!checker || !iface || iface->kind != TYPE_INTERFACE || !out) return 0;
-    if (!checker->current_scope) return 0;
-
-    Scope* s = checker->current_scope;
-    while (s->parent) s = s->parent;
-
-    size_t count = 0, cap = 0;
-    Type** arr = NULL;
-    for (Variable* v = s->variables; v; v = v->next) {
-        if (!v->type || v->type->kind != TYPE_STRUCT) continue;
-        if (!v->type->data.struct_type.name) continue;
-        if (!v->name || strcmp(v->name, v->type->data.struct_type.name) != 0) continue;
-        if (!iface_candidate(checker, iface, v->type)) {
-            continue;
-        }
-        if (!push_candidate(&arr, &count, &cap, v->type)) {
-            free(arr);
-            *out = NULL;
-            return 0;
-        }
-    }
-    // The root scope holds main's types only. A package's own types live in
-    // its package scope, which the walk above never reaches, so an assertion
-    // compiled inside a package missed every implementer the package
-    // declares (examples/iface_target_pkg.goo). The checker's program-wide
-    // list adds every struct declared so far, in any package. Packages
-    // compile before main, so an assertion inside a package still cannot see
-    // a struct that main declares later: such a value misses there.
-    for (size_t i = 0; i < checker->decl_struct_count; i++) {
-        Type* t = checker->decl_struct_types[i];
-        if (!iface_candidate(checker, iface, t)) {
-            continue;
-        }
-        if (!push_candidate(&arr, &count, &cap, t)) {
-            free(arr);
-            *out = NULL;
-            return 0;
-        }
-    }
-    *out = arr;
-    return count;
-}
-
-// Interface-target RTTI, Task 1: the shared match/build primitive for
-// `x.(I)` where I is itself an INTERFACE (as opposed to
-// codegen_interface_assert_match's concrete-target vtable-pointer compare).
-// Closed-world: every concrete implementer of I is known at compile time
-// (codegen_collect_iface_implementers above), so this builds a straight-
-// line chain comparing `iface_val`'s dynamic-type descriptor (vtable slot 0)
-// against each implementer's descriptor, `select`-ing the matching (T,I)
-// vtable + reusing the SAME data word into a built I-value as it goes — no
-// per-candidate branching, since building a candidate value is side-effect-
-// free (mirrors codegen_interface_box's insertvalue boxing shape). Only the
-// nil-vtable guard branches (mirrors the type switch's `case nil:` null-
-// guard, statement_codegen.c). `iface_val` must already be the LOADED
-// {vtable, data} struct value (same is_lvalue-load contract as
-// codegen_interface_assert_match's caller). Writes the built target-
-// interface value to *built_out (the zero interface value on a miss or a
-// nil operand) and returns the i1 match bit. Self-contained: creates its
-// own nil-guard branch + join and leaves the builder positioned at the join
-// block on return. Returns NULL (and leaves *built_out unset) only on a
-// hard internal failure (e.g. `target_iface`'s LLVM type can't be
-// resolved) — should not happen for a type-checked interface-target
-// assertion.
-// `pos`: the assertion/case expression's own source position — see
-// codegen_interface_assert_match's `pos` doc above (same rationale: the
-// per-candidate loop below calls codegen_get_or_emit_type_desc /
-// codegen_interface_vtable for each closed-world implementer, and either
-// call may be that implementer's FIRST descriptor/formatter synthesis).
-LLVMValueRef codegen_interface_target_match(CodeGenerator* codegen, TypeChecker* checker,
-                                            LLVMValueRef iface_val, Type* target_iface,
-                                            LLVMValueRef* built_out, Position pos) {
-    if (!codegen || !checker || !target_iface || target_iface->kind != TYPE_INTERFACE ||
-        !built_out) {
-        return NULL;
-    }
-
-    LLVMContextRef ctx = codegen->context;
-    LLVMTypeRef i1ty = LLVMInt1TypeInContext(ctx);
-    LLVMTypeRef ptrty = iface_ptr_type(codegen);
-    LLVMTypeRef target_llvm = codegen_type_to_llvm(codegen, target_iface);
-    if (!target_llvm) return NULL;
-    LLVMValueRef zero_built = LLVMConstNull(target_llvm);
-
-    LLVMValueRef vtab = LLVMBuildExtractValue(codegen->builder, iface_val, 0, "itm.vt");
-    LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, iface_val, 1, "itm.data");
-    LLVMValueRef null_vt = LLVMConstNull(ptrty);
-    LLVMValueRef is_null = LLVMBuildICmp(codegen->builder, LLVMIntEQ, vtab, null_vt, "itm.isnull");
-
-    LLVMBasicBlockRef entry_bb   = LLVMGetInsertBlock(codegen->builder);
-    LLVMBasicBlockRef nonnull_bb = codegen_create_block(codegen, "itm.nonnull");
-    LLVMBasicBlockRef join_bb    = codegen_create_block(codegen, "itm.join");
-    if (!nonnull_bb || !join_bb) return NULL;
-    LLVMBuildCondBr(codegen->builder, is_null, join_bb, nonnull_bb);
-
-    codegen_set_insert_point(codegen, nonnull_bb);
-    // desc_have: GEP element 0 of the vtable array, then load the ptr stored
-    // there — vtable slot 0 is the per-concrete-type descriptor pointer
-    // (codegen_get_or_emit_type_desc), which IS the dynamic-type identity.
-    LLVMValueRef zero_idx = LLVMConstInt(LLVMInt64TypeInContext(ctx), 0, 0);
-    LLVMValueRef slot0 = LLVMBuildGEP2(codegen->builder, ptrty, vtab, &zero_idx, 1, "itm.slot0");
-    LLVMValueRef desc_have = LLVMBuildLoad2(codegen->builder, ptrty, slot0, "itm.desc");
-
-    LLVMValueRef match_acc = LLVMConstInt(i1ty, 0, 0);
-    LLVMValueRef built_acc = zero_built;
-
-    if (target_iface->data.interface.method_count == 0) {
-        // Method-less-target short-circuit (empty-interface RTTI fix):
-        // `interface{}`/`any` (or any named interface with zero methods) is
-        // satisfied by EVERY non-nil interface value, including ones whose
-        // dynamic type is NOT a declared struct (int, string, float,
-        // pointer, slice, ...). The enumeration loop below only ever walks
-        // declared TYPE_STRUCT types (codegen_collect_iface_implementers),
-        // so for a method-less target it would enumerate nothing and every
-        // non-struct dynamic value would wrongly miss — running it here
-        // would be at best a no-op and at worst wrong, so skip it entirely.
-        // Reuse the operand's OWN {vtab, data} as the built value rather
-        // than looking up a (T, target) vtable: T is unknown for non-struct
-        // dynamic types, so no such vtable could even be found. This is
-        // still correct because a method-less target never dispatches
-        // through its vtable — the only thing callers rely on is
-        // built.vtable[0], the dynamic-type descriptor, which `vtab`
-        // already carries unchanged.
-        match_acc = LLVMConstInt(i1ty, 1, 0);
-        LLVMValueRef iv_any = LLVMGetUndef(target_llvm);
-        iv_any = LLVMBuildInsertValue(codegen->builder, iv_any, vtab, 0, "itm.anyvt");
-        iv_any = LLVMBuildInsertValue(codegen->builder, iv_any, data, 1, "itm.anydata");
-        built_acc = iv_any;
-    } else {
-        Type** impls = NULL;
-        size_t n = codegen_collect_iface_implementers(checker, target_iface, &impls);
-        for (size_t i = 0; i < n; i++) {
-            Type* T = impls[i];
-            // base_of(T) mirrors codegen_interface_assert_match's pointer-
-            // candidate normalization (interface_codegen.c, above):
-            // codegen_collect_iface_implementers only ever yields TYPE_STRUCT
-            // candidates today, so this is a no-op in practice — kept so a
-            // future pointer-receiver-aware collector needs no change here.
-            Type* base = T;
-            if (base->kind == TYPE_POINTER && base->data.pointer.pointee_type &&
-                type_receiver_name(base->data.pointer.pointee_type)) {
-                base = base->data.pointer.pointee_type;
-            }
-
-            // Task 4 fix: try BOTH the value-form and pointer-form descriptor/
-            // vtable for every candidate, not just value-form. `T`'s presence
-            // in `impls` only means `*T` (the method-set superset) satisfies
-            // target_iface — codegen_collect_iface_implementers deliberately
-            // tests the pointer form so a pointer-receiver implementer is
-            // never dropped from the candidate list (examples/iface_target_
-            // ptr.goo's `&C{n: 5}` shape). Whether `T` itself (the VALUE
-            // form) also satisfies is exactly the receiver-kind question,
-            // now re-checked per-form just below (arc 18) rather than
-            // assumed — so a pointer-receiver implementer contributes only
-            // its pointer-form descriptor/vtable, and a value-boxed `T{...}`
-            // correctly fails to match `x.(I)` / `case I:`. A given runtime
-            // descriptor matches at most one surviving form, so trying both
-            // (once each is confirmed to actually hold) is safe: exactly one
-            // `eq` (or neither, on a genuine miss) is true.
-            for (int form = 0; form <= 1; form++) {
-                // Receiver-kind soundness (arc 18): `impls` was built from the
-                // PERMISSIVE pointer-form check (codegen_collect_iface_
-                // implementers tests `*T`, the method-set superset, so a
-                // pointer-receiver implementer is never dropped from the
-                // list). That is correct for DECIDING T is a candidate in
-                // SOME form, but this inner loop tries both forms
-                // unconditionally — before this gate it built a value-form
-                // (form=0) vtable/descriptor for T even when T's value
-                // method set does NOT actually contain a pointer-receiver
-                // interface method, so a value-boxed `T{}` wrongly matched
-                // `x.(I)` / `case I:` (Go requires `&T{}`). Re-check THIS
-                // form's own type against target_iface via the same
-                // checker-level gate direct/embedded assignment already
-                // uses (type_interface_satisfied, type_checker.c) and skip
-                // building this form's descriptor/vtable when it doesn't
-                // hold — the value form is skipped for a pointer-receiver
-                // method, so its descriptor never appears as a candidate
-                // and the runtime compare against a value-boxed T's
-                // descriptor simply never matches.
-                Type* form_type = base;
-                if (form == 1) {
-                    form_type = type_pointer(base);
-                    if (!form_type) continue;
-                }
-                const char* fmethod = NULL;
-                const char* freason = NULL;
-                if (!type_interface_satisfied(checker, target_iface, form_type,
-                                              &fmethod, &freason)) {
-                    continue;
-                }
-
-                // `pos` (review fix, Arc 15 item l): RTTI enumeration over
-                // already-declared implementer types, not a boxing call
-                // site — but codegen_get_or_emit_type_desc unconditionally
-                // synthesizes `base`'s %v formatter as a side effect
-                // (interface_codegen.c, codegen_get_or_emit_type_desc,
-                // above), so if `x.(target_iface)` / `case target_iface:`
-                // is the FIRST codegen site to ever reach `base` as an
-                // implementer candidate, that formatter (and its
-                // unsupported-field diagnostic, if `base` has one) is
-                // synthesized HERE, not at some later boxing site. Thread
-                // the real position through instead of defaulting to zero.
-                LLVMValueRef desc_T = codegen_get_or_emit_type_desc(codegen, checker, base, form, pos);
-                LLVMValueRef vt_TI = codegen_interface_vtable(codegen, checker, target_iface, base, form, pos);
-                if (!desc_T || !vt_TI) continue;
-
-                LLVMValueRef eq = LLVMBuildICmp(codegen->builder, LLVMIntEQ, desc_have, desc_T, "itm.eq");
-
-                // iv_T = {vt_TI, data} — side-effect-free (insertvalue only), so it's
-                // safe to build for every candidate unconditionally and `select` the
-                // winner, avoiding a basic block per implementer. `data` is reused
-                // AS-IS — it's the same data word the concrete boxing site produced,
-                // and I's thunks read it exactly that way (no re-box/copy).
-                LLVMValueRef iv_T = LLVMGetUndef(target_llvm);
-                iv_T = LLVMBuildInsertValue(codegen->builder, iv_T, vt_TI, 0, "itm.ivvt");
-                iv_T = LLVMBuildInsertValue(codegen->builder, iv_T, data, 1, "itm.ivdata");
-
-                built_acc = LLVMBuildSelect(codegen->builder, eq, iv_T, built_acc, "itm.built");
-                match_acc = LLVMBuildOr(codegen->builder, match_acc, eq, "itm.match");
-            }
-        }
-        free(impls);
-    }
-
-    LLVMBasicBlockRef nonnull_exit_bb = LLVMGetInsertBlock(codegen->builder);
-    LLVMBuildBr(codegen->builder, join_bb);
-
-    codegen_set_insert_point(codegen, join_bb);
-    LLVMValueRef match_phi = LLVMBuildPhi(codegen->builder, i1ty, "itm.match.phi");
-    LLVMValueRef match_vals[2]        = { LLVMConstInt(i1ty, 0, 0), match_acc };
-    LLVMBasicBlockRef match_blocks[2] = { entry_bb, nonnull_exit_bb };
-    LLVMAddIncoming(match_phi, match_vals, match_blocks, 2);
-
-    LLVMValueRef built_phi = LLVMBuildPhi(codegen->builder, target_llvm, "itm.built.phi");
-    LLVMValueRef built_vals[2]        = { zero_built, built_acc };
-    LLVMBasicBlockRef built_blocks[2] = { entry_bb, nonnull_exit_bb };
-    LLVMAddIncoming(built_phi, built_vals, built_blocks, 2);
-
-    *built_out = built_phi;
-    return match_phi;
 }
 
 #endif // LLVM_AVAILABLE
