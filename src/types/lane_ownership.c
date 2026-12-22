@@ -190,8 +190,10 @@ static bool partition_known_length(const LaneWalkContext* ctx, const ASTNode* ar
         const char* name = ((const IdentifierNode*)arr)->name;
         // returns_fresh_only_value does not know a literal's own names, or a
         // package variable of the same name.
-        if (ctx->literal_depth > 0U || type_checker_lookup_variable(ctx->checker, name)) { return false; }
-        arr = returns_fresh_only_value(ctx->func, name);
+        TypeChecker* checker = ctx->checker;
+        FuncDeclNode* func = ctx->func;
+        if (ctx->literal_depth > 0U || type_checker_lookup_variable(checker, name)) { return false; }
+        arr = returns_fresh_only_value(func, name);
         if (!arr) { return false; }
     }
     if (arr->type == AST_CALL_EXPR) {
