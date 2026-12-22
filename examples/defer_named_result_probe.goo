@@ -1,0 +1,217 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// Issue #565: `return v` stores v in the named result, then the deferred calls
+// run, and then the caller gets what the result holds. Every line here is equal
+// to the output of Go.
+
+func lit() (r int) {
+	defer func() { r *= 2 }()
+	return 5
+}
+
+func bare() (r int) {
+	defer func() { r *= 2 }()
+	r = 7
+	return
+}
+
+func two(n int) (a int, b string) {
+	defer func() {
+		a += 1
+		b = b + "!"
+	}()
+	if n > 0 {
+		return n, "pos"
+	}
+	a, b = 9, "neg"
+	return
+}
+
+func swap(n int) (a int, b int) {
+	a, b = n, n+1
+	defer func() { a = a * 10 }()
+	return b, a
+}
+
+func readsResult() (r int) {
+	r = 3
+	defer func() { fmt.Println("deferred sees", r) }()
+	return r + 1
+}
+
+func unnamed() int {
+	r := 1
+	defer func() { r = 100 }()
+	return r
+}
+
+func strs() (s string) {
+	defer func() { s = "<" + s + ">" }()
+	return "mid"
+}
+
+func slice() (xs []int) {
+	defer func() { xs = append(xs, 4) }()
+	return []int{1, 2, 3}
+}
+
+type P struct{ x, y int }
+
+func strct() (p P) {
+	defer func() { p.x = 50 }()
+	return P{1, 2}
+}
+
+func ptr() (p *P) {
+	defer func() { p.y = 60 }()
+	return &P{1, 2}
+}
+
+func errRes(fail bool) (err error) {
+	defer func() {
+		if err == nil {
+			err = errors.New("from defer")
+		}
+	}()
+	if fail {
+		return errors.New("from body")
+	}
+	return nil
+}
+
+func order() (r int) {
+	defer func() { r = r*10 + 1 }()
+	defer func() { r = r*10 + 2 }()
+	return 3
+}
+
+func inLoop() (r int) {
+	for i := 0; i < 3; i++ {
+		defer func() { r += 10 }()
+	}
+	return 1
+}
+
+func narrow() (r uint8) {
+	defer func() { r += 10 }()
+	return 250
+}
+
+func fl() (r float64) {
+	defer func() { r /= 4 }()
+	return 10
+}
+
+func shadowed(n int) (r int) {
+	defer func() { r++ }()
+	{
+		r := 100
+		r += n
+		return r
+	}
+}
+
+func viaCall() (r int) {
+	defer func() { r++ }()
+	return order()
+}
+
+func iface() (v interface{}) {
+	defer func() { v = "changed" }()
+	return 5
+}
+
+func mp() (m map[string]int) {
+	defer func() { m["d"] = 2 }()
+	return map[string]int{"a": 1}
+}
+
+func twoCall() (a int, b string) {
+	defer func() { a++ }()
+	return two(4)
+}
+
+func blank() (_ int, err error) {
+	defer func() { err = errors.New("blank") }()
+	return 5, nil
+}
+
+func blankBare() (_ int, n int) {
+	defer func() { n++ }()
+	for _, v := range []int{3, 4} {
+		n = v
+		return
+	}
+	return
+}
+
+func twoCalls() (a int, b int) {
+	defer func() { a, b = b, a }()
+	return pair()
+}
+
+func pair() (int, int) { return 1, 2 }
+
+func generic[E any](first E, last E) (r E) {
+	defer func() { r = last }()
+	return first
+}
+
+// No deferred call: the closure outlives the call and reads the result.
+func counter() (r int, next func() int) {
+	next = func() int {
+		r++
+		return r
+	}
+	return 5, next
+}
+
+type T struct{ n int }
+
+func (t *T) get() (r int) {
+	defer func() { r += t.n }()
+	return 1
+}
+
+func bump(p *int) { *p += 1000 }
+
+func addr() (r int) {
+	defer bump(&r)
+	return 1
+}
+
+func main() {
+	fmt.Println("literal", lit(), "bare", bare())
+	a, b := two(1)
+	fmt.Println("two", a, b)
+	a, b = two(0)
+	fmt.Println("two bare", a, b)
+	c, d := swap(1)
+	fmt.Println("swap", c, d)
+	e := readsResult()
+	fmt.Println("reads", e)
+	fmt.Println("unnamed", unnamed())
+	fmt.Println("string", strs(), "slice", slice(), "struct", strct(), "pointer", ptr().y)
+	fmt.Println("error", errRes(true), errRes(false))
+	fmt.Println("order", order(), "loop", inLoop(), "uint8", narrow(), "float64", fl())
+	fmt.Println("hidden", shadowed(5), "call", viaCall())
+	fmt.Println("interface", iface(), "map", mp()["d"])
+	a, b = twoCall()
+	fmt.Println("two from a call", a, b)
+	c, d = twoCalls()
+	fmt.Println("swapped", c, d)
+	n, err := blank()
+	fmt.Println("blank", n, err)
+	zero, four := blankBare()
+	fmt.Println("blank bare", zero, four)
+	fmt.Println("generic", generic(1, 2), generic("a", "b"))
+	first, next := counter()
+	fmt.Println("closure", first, next(), next())
+	t := &T{7}
+	fmt.Println("method", t.get(), "address", addr())
+}

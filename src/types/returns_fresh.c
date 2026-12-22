@@ -647,19 +647,10 @@ static bool name_in(const char* const* arr, size_t n, const char* name) {
     return false;
 }
 
-// A parameter or a named result. Either one holds a value from outside F's own
-// allocations: the caller's argument, or a value the walk has no binding for.
-static bool is_param_or_result(const FreshFunc* f, const char* name) {
-    // Every parameter name, the receiver included: the parser splices it in as
-    // the head of `params`.
-    for (const ASTNode* p = f->decl->params; p; p = p->next) {
-        if (p->type != AST_VAR_DECL) { continue; }
-        const VarDeclNode* vd = (const VarDeclNode*)p;
-        if (name_in((const char* const*)vd->names, vd->name_count, name)) { return true; }
-    }
-    // Named results. A synthetic `_N` is the parser's name for an UNNAMED
-    // result and `_` is a discard; neither is a variable, so neither counts,
-    // the same filter param_escape's collect_result_names applies.
+// A synthetic `_N` is the parser's name for an UNNAMED result and `_` is a
+// discard; neither is a variable, so neither counts, the same filter
+// param_escape's collect_result_names applies.
+static bool is_named_result(const FreshFunc* f, const char* name) {
     const ASTNode* rt = f->decl->return_type;
     if (!rt || rt->type != AST_STRUCT_TYPE) { return false; }
     for (const ASTNode* fld = ((const StructTypeNode*)rt)->fields; fld; fld = fld->next) {
@@ -670,6 +661,30 @@ static bool is_param_or_result(const FreshFunc* f, const char* name) {
             if (!nm || strcmp(nm, "_") == 0 || is_synthetic_result_name(nm)) { continue; }
             if (strcmp(nm, name) == 0) { return true; }
         }
+    }
+    return false;
+}
+
+// A parameter or a named result. Either one holds a value from outside F's own
+// allocations: the caller's argument, or a value the walk has no binding for.
+static bool is_param_or_result(const FreshFunc* f, const char* name) {
+    // Every parameter name, the receiver included: the parser splices it in as
+    // the head of `params`.
+    for (const ASTNode* p = f->decl->params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) { continue; }
+        const VarDeclNode* vd = (const VarDeclNode*)p;
+        if (name_in((const char* const*)vd->names, vd->name_count, name)) { return true; }
+    }
+    return is_named_result(f, name);
+}
+
+// Can code other than the return statements reach a named result? `return v`
+// stores v in the result, and the caller gets what the result holds after the
+// deferred calls. A closure or a pointer that reaches the result can replace
+// the value there, or keep it, so the returned expression proves nothing.
+static bool named_result_is_shared(const FreshFunc* f, const FreshScan* scan) {
+    for (size_t i = 0; i < scan->addr_count; i++) {
+        if (is_named_result(f, scan->addr_taken[i])) { return true; }
     }
     return false;
 }
@@ -875,7 +890,7 @@ static void collect_fresh_facts(const FreshFuncs* funcs, const FreshFunc* f,
     FreshScan scan = {0};
     ASTNode* body = f->decl->body;
     scan_stmts(&scan, body, f->decl->return_type != NULL);
-    if (scan.unreadable || scan.bare_return) {
+    if (scan.unreadable || scan.bare_return || named_result_is_shared(f, &scan)) {
         // A bare return gives the named results, which hold values from no
         // binding this walk records: their zero values, or a parameter.
         facts->borrowed = true;

@@ -1,0 +1,1 @@
+named_result_hidden.goo:11:3: error: named result 'r' not in scope for bare return

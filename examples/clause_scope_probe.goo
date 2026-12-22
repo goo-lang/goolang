@@ -1,0 +1,133 @@
+package main
+
+import "fmt"
+
+// A local of a case clause ends with the clause. Every clause here hides a name
+// of the function, and the name must have its own value again after the
+// statement (#565). The output is equal to the output of Go.
+
+func bareAfterSwitch(n int) (r int) {
+	r = 5
+	switch n {
+	case 1:
+		r := 7
+		r++
+	default:
+		var r string
+		_ = r
+	}
+	return
+}
+
+func afterSwitch(n int) int {
+	r := 5
+	switch n {
+	case 1:
+		r := 7
+		r++
+	case 2:
+		r := "two"
+		_ = r
+	}
+	return r
+}
+
+func bareAfterTypeSwitch(x interface{}) (r int) {
+	r = 5
+	switch r := x.(type) {
+	case int:
+		_ = r
+	case string:
+		r = r + "!"
+	}
+	return
+}
+
+func afterTypeSwitch(x interface{}) int {
+	r := 5
+	switch r := x.(type) {
+	case int:
+		_ = r
+	}
+	switch x.(type) {
+	case int:
+		r := 9
+		r++
+	}
+	return r
+}
+
+func afterSelect() int {
+	r := 5
+	c := make(chan int, 1)
+	c <- 1
+	select {
+	case r := <-c:
+		_ = r
+	default:
+		r := "none"
+		_ = r
+	}
+	return r
+}
+
+// The same name holds functions of different types in two clauses.
+func calls(n int) string {
+	switch n {
+	case 1:
+		f := func() int { return 1 }
+		return fmt.Sprint(f() + 1)
+	case 2:
+		f := func() string { return "two" }
+		return f() + "!"
+	}
+	return "none"
+}
+
+func callsInSelect(full bool) string {
+	c := make(chan int, 1)
+	if full {
+		c <- 1
+	}
+	select {
+	case <-c:
+		f := func() int { return 1 }
+		return fmt.Sprint(f() + 1)
+	default:
+		f := func() string { return "two" }
+		return f() + "!"
+	}
+}
+
+func inBlocks(n int) (r int) {
+	r = 5
+	for i := 0; i < 2; i++ {
+		r := i
+		_ = r
+	}
+	for _, r := range []int{8, 9} {
+		_ = r
+	}
+	if r := n; r > 0 {
+		r := 3
+		_ = r
+	} else {
+		r := 4
+		_ = r
+	}
+	switch r := n; r {
+	case 1:
+		r := 6
+		_ = r
+	}
+	return
+}
+
+func main() {
+	fmt.Println("switch", bareAfterSwitch(1), bareAfterSwitch(2), afterSwitch(1), afterSwitch(2))
+	fmt.Println("type switch", bareAfterTypeSwitch(1), bareAfterTypeSwitch("a"), afterTypeSwitch(1))
+	fmt.Println("select", afterSelect())
+	fmt.Println("calls", calls(1), calls(2), calls(3))
+	fmt.Println("calls in select", callsInSelect(true), callsInSelect(false))
+	fmt.Println("blocks", inBlocks(1), inBlocks(0))
+}

@@ -715,15 +715,10 @@ int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, AST
     }
 }
 
-int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, stmt->pos, "LLVM support not available");
-    return 0;
-#else
-    if (!codegen || !checker || !stmt || stmt->type != AST_BLOCK_STMT) return 0;
-
-    BlockStmtNode* block = (BlockStmtNode*)stmt;
-
+#if LLVM_AVAILABLE
+// Generate a statement list in a scope of its own: the statements of a block, or
+// the body of a `case` clause.
+static int generate_scoped_statements(CodeGenerator* codegen, TypeChecker* checker, ASTNode* first) {
     // Block scope: bindings declared inside this block must not outlive it.
     // Snapshot the value-table high-water mark and truncate back to it on the
     // way out, so an inner `x := ...` cannot leak past the block (Go scoping).
@@ -742,8 +737,7 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     scope_push(checker);
 
     int ok = 1;
-    ASTNode* current = block->statements;
-    while (current) {
+    for (ASTNode* current = first; current; current = current->next) {
         // Skip emission once the current block already has a terminator (e.g.
         // an if-let whose branches both return left an `unreachable` exit_bb);
         // appending later statements would put a terminator mid-block.
@@ -753,7 +747,6 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
             ok = 0;
             break;
         }
-        current = current->next;
     }
 
     // Restore on every exit path, the error path included.
@@ -761,6 +754,16 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     GOO_ASSERT(checker->current_scope == block_parent_scope);
     vscope_exit(codegen, pre_block_vt_size);
     return ok;
+}
+#endif
+
+int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, stmt->pos, "LLVM support not available");
+    return 0;
+#else
+    if (!codegen || !checker || !stmt || stmt->type != AST_BLOCK_STMT) return 0;
+    return generate_scoped_statements(codegen, checker, ((BlockStmtNode*)stmt)->statements);
 #endif
 }
 
@@ -987,13 +990,11 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth] =
             (i + 1 < clause_count) ? body_blocks[i + 1] : NULL;
         codegen->cfctx.fallthrough_depth++;
-        for (ASTNode* s = clause->body; s; s = s->next) {
-            if (!codegen_generate_statement(codegen, checker, s)) {
-                codegen->cfctx.fallthrough_depth--;
-                cfctx_pop(&codegen->cfctx);
-                free(body_blocks);
-                return 0;
-            }
+        if (!generate_scoped_statements(codegen, checker, clause->body)) {
+            codegen->cfctx.fallthrough_depth--;
+            cfctx_pop(&codegen->cfctx);
+            free(body_blocks);
+            return 0;
         }
         codegen->cfctx.fallthrough_depth--;
         if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
@@ -1196,6 +1197,7 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
         // registered `v` in codegen's value table and broke exactly this
         // way on a method-call probe.
         scope_push(checker);
+        const size_t clause_mark = vscope_enter(codegen);
         if (tsw->bind_name) {
             const char* vname = ((IdentifierNode*)tsw->bind_name)->name;
             size_t case_type_count = 0;
@@ -1261,18 +1263,17 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
             }
         }
 
-        for (ASTNode* s = clause->body; s; s = s->next) {
-            if (!codegen_generate_statement(codegen, checker, s)) {
-                scope_pop(checker);
-                cfctx_pop(&codegen->cfctx);
-                free(body_blocks);
-                free(built_vals);
-                return 0;
-            }
+        if (!generate_scoped_statements(codegen, checker, clause->body)) {
+            scope_pop(checker);
+            cfctx_pop(&codegen->cfctx);
+            free(body_blocks);
+            free(built_vals);
+            return 0;
         }
         if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
             LLVMBuildBr(codegen->builder, merge_block);
         }
+        vscope_exit(codegen, clause_mark);
         scope_pop(checker);
     }
     cfctx_pop(&codegen->cfctx);
@@ -2171,8 +2172,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                 agg = LLVMBuildInsertValue(codegen->builder, agg, raw, (unsigned)i, "ret_field");
                 value_info_free(vv);
             }
-            codegen_emit_deferred_calls(codegen);
-            LLVMBuildRet(codegen->builder, agg);
+            codegen_emit_return(codegen, agg);
             return 1;
         }
 
@@ -2201,8 +2201,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
             ((LiteralNode*)return_stmt->values)->literal_type == TOKEN_NIL) {
             ValueInfo* nil_vi = codegen_generate_null_literal(codegen, checker, function_return_type);
             if (!nil_vi) return 0;
-            codegen_emit_deferred_calls(codegen);
-            LLVMBuildRet(codegen->builder, nil_vi->llvm_value);
+            codegen_emit_return(codegen, nil_vi->llvm_value);
             value_info_free(nil_vi);
             return 1;
         }
@@ -2328,8 +2327,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
             }
         }
 
-        codegen_emit_deferred_calls(codegen);
-        LLVMBuildRet(codegen->builder, final_return_value);
+        codegen_emit_return(codegen, final_return_value);
 #else
         codegen_generate_error_return(codegen, return_value->llvm_value,
                                     return_value->goo_type, function_return_type);
@@ -2341,51 +2339,21 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         LLVMTypeRef fn_ret = LLVMGetReturnType(LLVMGlobalGetValueType(cur_fn));
 
         // Named return parameters (P3-5): `func f() (x int, y int) { ...; return }`
-        // yields the current values of the named-result locals. Load each in
-        // field order and rebuild the aggregate the function's LLVM signature
-        // expects (the struct return type built by the parser/type checker).
-        FunctionInfo* fi = codegen->current_function_info;
+        // returns what the named results hold. As in Go, a local that hides a
+        // result makes a bare return an error, because it looks like the result.
+        const FunctionInfo* fi = codegen->current_function_info;
         if (fi && fi->named_result_count > 0) {
-            // A SINGLE named result `func f() (r T)` returns T DIRECTLY: the
-            // parser's 1-field result tuple was collapsed to its field type in
-            // type_from_ast, so the function's return ABI *is* T — whether T is
-            // a scalar (i32) or an LLVM aggregate (string `{ptr,i64}`, slice
-            // `{ptr,i64,i64}`, struct). Load the one named local and return it
-            // as-is. The discriminator MUST be arity (count == 1), NOT the LLVM
-            // type kind: an aggregate-typed single result has a StructTypeKind
-            // return type, but it is still a one-value return, so the multi-
-            // result InsertValue path below would emit invalid IR for it
-            // (`insertvalue {ptr,i64} undef, {ptr,i64} %r, 0`). The >=2 named-
-            // result case keeps the struct-aggregate path.
-            if (fi->named_result_count == 1) {
-                ValueInfo* rv = codegen_lookup_value(codegen, fi->named_result_names[0]);
-                if (!rv) {
-                    codegen_error(codegen, stmt->pos,
-                                  "named result '%s' not in scope for bare return",
-                                  fi->named_result_names[0]);
-                    return 0;
-                }
-                LLVMTypeRef vt = codegen_type_to_llvm(codegen, rv->goo_type);
-                LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, vt, rv->llvm_value, "named_ret");
-                codegen_emit_deferred_calls(codegen);
-                LLVMBuildRet(codegen->builder, loaded);
-                return 1;
-            }
-            LLVMValueRef agg = LLVMGetUndef(fn_ret);
             for (size_t i = 0; i < fi->named_result_count; i++) {
-                ValueInfo* rv = codegen_lookup_value(codegen, fi->named_result_names[i]);
-                if (!rv) {
+                const NamedResult* result = &fi->named_results[i];
+                const ValueInfo* visible = codegen_lookup_value(codegen, result->name);
+                if (strcmp(result->name, "_") != 0 && (!visible || visible->llvm_value != result->slot)) {
                     codegen_error(codegen, stmt->pos,
                                   "named result '%s' not in scope for bare return",
-                                  fi->named_result_names[i]);
+                                  result->name);
                     return 0;
                 }
-                LLVMTypeRef vt = codegen_type_to_llvm(codegen, rv->goo_type);
-                LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, vt, rv->llvm_value, "named_ret");
-                agg = LLVMBuildInsertValue(codegen->builder, agg, loaded, (unsigned)i, "named_ret_agg");
             }
-            codegen_emit_deferred_calls(codegen);
-            LLVMBuildRet(codegen->builder, agg);
+            codegen_emit_return(codegen, NULL);
             return 1;
         }
 
@@ -3657,6 +3625,37 @@ void codegen_emit_deferred_calls(CodeGenerator* codegen) {
     emit_scope_releases(codegen, 0);   // 0 == every site, loop-scoped included
 }
 
+// What the named results hold now, in the shape of the LLVM return type. One
+// named result is returned directly, whatever its type: type_from_ast collapses
+// the parser's 1-field tuple, so only two or more results make an aggregate.
+static LLVMValueRef load_named_results(CodeGenerator* codegen, const FunctionInfo* fi) {
+    const NamedResult* results = fi->named_results;
+    if (fi->named_result_count == 1U) {
+        return LLVMBuildLoad2(codegen->builder, results[0].type, results[0].slot, "named_ret");
+    }
+    LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
+    LLVMValueRef agg = LLVMGetUndef(LLVMGetReturnType(LLVMGlobalGetValueType(fn)));
+    for (size_t i = 0; i < fi->named_result_count; i++) {
+        LLVMValueRef held = LLVMBuildLoad2(codegen->builder, results[i].type, results[i].slot, "named_ret");
+        agg = LLVMBuildInsertValue(codegen->builder, agg, held, (unsigned)i, "named_ret_agg");
+    }
+    return agg;
+}
+
+void codegen_emit_return(CodeGenerator* codegen, LLVMValueRef value) {
+    const FunctionInfo* fi = codegen->current_function_info;
+    const size_t count = fi ? fi->named_result_count : 0U;
+    // The store does not depend on a `defer`: a closure that outlives the call
+    // can read the result variable too.
+    for (size_t i = 0; value && i < count; i++) {
+        LLVMValueRef held = (count == 1U)
+            ? value : LLVMBuildExtractValue(codegen->builder, value, (unsigned)i, "result");
+        LLVMBuildStore(codegen->builder, held, fi->named_results[i].slot);
+    }
+    codegen_emit_deferred_calls(codegen);
+    LLVMBuildRet(codegen->builder, (count > 0U) ? load_named_results(codegen, fi) : value);
+}
+
 // Does `stmt` (or a statement nested in it) declare label `name`? Mirrors the
 // statement walk of type_check_collect_goto_labels: it follows statement
 // children only, so a func literal body, which owns its labels, is not entered.
@@ -4504,16 +4503,11 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
             }
         }
 
-        // Generate case body. The body is a ->next statement chain — loop it
-        // like switch codegen does (a single codegen_generate_statement call
-        // silently dropped every statement after the first).
-        for (ASTNode* s = select_case->body; s; s = s->next) {
-            if (!codegen_generate_statement(codegen, checker, s)) {
-                cfctx_pop(&codegen->cfctx);
-                free(case_blocks);
-                free(recv_spaces);
-                return 0;
-            }
+        if (!generate_scoped_statements(codegen, checker, select_case->body)) {
+            cfctx_pop(&codegen->cfctx);
+            free(case_blocks);
+            free(recv_spaces);
+            return 0;
         }
 
         // Branch to end, unless the body already terminated (e.g. return/break).

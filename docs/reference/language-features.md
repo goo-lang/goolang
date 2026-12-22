@@ -22,6 +22,10 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   or a deferred call that takes the lock hangs. Gated by
   `//tests/probes:defer_panic_valgrind_probe` (15 programs under valgrind),
   the `defer_panic_*` golden fixtures and `//tests/unit/runtime:defer_test`.
+- **Named results and defer** (#565): `return v` stores `v` in the named
+  results, runs the deferred calls, and returns what the results then hold
+  (`codegen_emit_return`). A bare return where a local hides a result is an
+  error, as in Go. Gated by the `defer_named_result_*` golden fixtures.
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics
