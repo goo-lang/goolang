@@ -197,21 +197,10 @@ static TestRow rows[] = {
         "f", { { "x", true, 0, false } }, 1
     },
     {
-        // SOUNDNESS. A map KEY is a stored reference, and nothing used to say
-        // so: assign_to_lvalue marks only the RIGHT-hand taint, so the INDEX
-        // expression of a non-identifier lvalue was never tainted.
-        //
-        // Measured before the fix: `m` ESCAPES and `k` did NOT. But
-        // goo_map_set_sv (src/runtime/runtime.c) stores the key pointer
-        // VERBATIM and never frees it, so the returned map genuinely holds
-        // `k`. An ARC release consumer acting on that verdict frees a buffer
-        // a live, returned map still points at.
-        //
-        // Found by docs/superpowers/specs/
-        // 2026-07-28-daemon-alloc-attribution-findings.md. The slice
-        // equivalent (row 16) was already sound, because append is an
-        // ordinary call and the call sink covers it.
-        15, "local used as a MAP KEY, map escapes -> true (key is a stored ref)",
+        // FLIPPED FROM `true` by issue #602. A map with string keys copies the
+        // bytes (goo_strkey_copy), so the returned map holds nothing of `k`.
+        // Rows 39 and 75 are the keys that a map does keep.
+        15, "local used as a STRING map key, map escapes -> false (the map copies it)",
         "package main\n"
         "func f(s string) map[string]int {\n"
         "    m := map[string]int{}\n"
@@ -219,11 +208,11 @@ static TestRow rows[] = {
         "    m[k] = 1\n"
         "    return m\n"
         "}\n",
-        "f", { { "m", true, 0, false }, { "k", true, 0, false } }, 2
+        "f", { { "m", true, 0, false }, { "k", false, 0, false } }, 2
     },
     {
-        // The slice counterpart of row 15, kept as the CONTRAST: this one was
-        // already true before the map-key fix, and it must stay true.
+        // The slice counterpart of row 15, kept as the CONTRAST: a slice keeps
+        // the string that it gets, and a map copies its key.
         16, "local appended to a slice that escapes -> true",
         "package main\n"
         "func f(s string) []string {\n"
@@ -245,9 +234,9 @@ static TestRow rows[] = {
     // pointer once T4 emits a release.
     //
     // Every row below routes the taint THROUGH one arm with NO OTHER PATH to a
-    // sink. That is deliberate and it is why row 15 does not already cover the
-    // binary arm: row 15 contains `k := s + "x"`, but `k`'s verdict comes from
-    // sink #2b (the map key), so under-marking the binary arm leaves row 15
+    // sink. That is deliberate and it is why row 31 does not already cover the
+    // binary arm: row 31 contains `k := s + "x"`, but `k`'s verdict comes from
+    // sink #2b (the map key), so under-marking the binary arm leaves row 31
     // green. A row that passes for a second reason measures nothing.
     //
     // Each row was verified to FAIL under
@@ -340,8 +329,8 @@ static TestRow rows[] = {
         //
         // WHAT CHANGED. escape_expr_taint's AST_INDEX_EXPR arm no longer unions
         // the INDEX's taint into a READ's result. On a WRITE the key is still
-        // marked, from the lvalue side, by mark_lvalue_subscripts -- so row 15
-        // is untouched and goo_map_set_sv's verbatim key is still covered.
+        // marked, from the lvalue side, by mark_lvalue_subscripts, when the map
+        // keeps it (rows 31, 39 and 75).
         //
         // WHY IT IS SOUND. `m[k]` yields the STORED VALUE. No expression makes
         // that value alias the key: goo_map_get stores nothing, and a slice
@@ -533,19 +522,20 @@ static TestRow rows[] = {
         "f", { { "outer", true, 0, false }, { "inner", true, 0, false } }, 2
     },
     {
-        // SOUNDNESS: the KEY path must survive the subtraction. Row 15 records
-        // why this is the dangerous direction — goo_map_set_sv stores the key
-        // pointer verbatim and never frees it, so a released key dangles inside
+        // SOUNDNESS: the KEY path must survive the subtraction. An interface key
+        // is a box that points at the string, so a released `k` dangles inside
         // a live map.
         //
         // mark_lvalue_subscripts runs AFTER the subtraction and on its own
         // path, so `k` is marked by the key sink and not by rhs_taint. A
         // subtraction written over the whole assignment instead of over
-        // rhs_taint alone turns this row red.
-        31, "self-store with a LOCAL key: the key still escapes -> true",
+        // rhs_taint alone turns this row red. The key was a string before issue
+        // #602; a map copies the bytes of a string key, so that shape marks
+        // nothing now and row 40 holds it.
+        31, "self-store with a LOCAL interface key: the key still escapes -> true",
         "package main\n"
-        "func f(s string) map[string]int {\n"
-        "    m := map[string]int{}\n"
+        "func f(s string) map[interface{}]int {\n"
+        "    m := map[interface{}]int{}\n"
         "    k := s + \"x\"\n"
         "    m[k] = m[k] + 1\n"
         "    return m\n"
@@ -694,13 +684,13 @@ static TestRow rows[] = {
                  .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true } }, 1
     },
     {
-        // THE ROW THE WHOLE ADR EXISTS FOR. The value stored is a literal, so
-        // the store sink marks nothing and the subscript is the only cause.
-        // A map may take ownership of a key in exactly this state.
-        39, "ADR 0005: used as a map KEY only -> SUBSCRIPT_STORE alone",
+        // The value stored is a literal, so the store sink marks nothing and the
+        // subscript is the only cause. An interface key is a box with the pointer
+        // of the string in it, so the map keeps the string.
+        39, "ADR 0005: used as an INTERFACE map key only -> SUBSCRIPT_STORE alone",
         "package main\n"
         "import \"strings\"\n"
-        "func f(m map[string]int, s string) {\n"
+        "func f(m map[interface{}]int, s string) {\n"
         "    k := strings.TrimSpace(s)\n"
         "    m[k] = 1\n"
         "}\n",
@@ -708,28 +698,18 @@ static TestRow rows[] = {
                  .expected_reasons = ESCAPE_REASON_SUBSCRIPT_STORE, .check_reasons = true } }, 1
     },
     {
-        // THE DAEMON'S ACTUAL SHAPE. It read SUBSCRIPT_STORE|CONTAINER_STORE
-        // when the reasons were first named, and the extra bit came from the
-        // READ half: `m[k]` on the right carried k's taint into the store sink,
-        // naming a flow that does not exist -- the value stored is an int.
-        //
-        // The AST_INDEX_EXPR arm no longer propagates a read's index, so this
-        // is now SUBSCRIPT_STORE alone and the shape is one a map may own. Row
-        // 22 carries the soundness argument for that change.
-        //
-        // KEEP THIS ROW SEPARATE FROM ROW 39. Row 39's key appears once, in a
-        // plain write. This one appears three times -- twice reading, once
-        // writing -- and reaching the same verdict by a longer path is exactly
-        // what a consumer needs proved.
-        40, "ADR 0005: compound map update -> SUBSCRIPT_STORE alone",
+        // THE DAEMON'S ACTUAL SHAPE. The key appears three times, twice in a
+        // read and once in a write. A read keeps nothing (row 22), the value is
+        // an int, and the write copies the bytes (issue #602).
+        40, "compound update of a map with STRING keys -> no reason at all",
         "package main\n"
         "import \"strings\"\n"
         "func f(m map[string]int, s string) {\n"
         "    k := strings.TrimSpace(s)\n"
         "    m[k] = m[k] + 1\n"
         "}\n",
-        "f", { { .name = "k", .expected_escapes = true,
-                 .expected_reasons = ESCAPE_REASON_SUBSCRIPT_STORE,
+        "f", { { .name = "k", .expected_escapes = false,
+                 .expected_reasons = 0,
                  .check_reasons = true } }, 1
     },
     {
@@ -1290,6 +1270,46 @@ static TestRow rows[] = {
         "}\n",
         "f", { { .name = "a", .expected_escapes = false,
                  .expected_reasons = 0, .check_reasons = true } }, 1
+    },
+    {
+        // The box of a struct key holds the pointer of the string in it.
+        75, "a local inside a STRUCT map key -> SUBSCRIPT_STORE alone",
+        "package main\n"
+        "import \"strings\"\n"
+        "type key struct { name string }\n"
+        "func f(m map[key]int, s string) {\n"
+        "    k := strings.TrimSpace(s)\n"
+        "    m[key{name: k}] = 1\n"
+        "}\n",
+        "f", { { .name = "k", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_SUBSCRIPT_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // The key is copied and the value is not: the same local in both places.
+        76, "a local as the string key AND the value -> CONTAINER_STORE alone",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(m map[string]string, s string) {\n"
+        "    k := strings.TrimSpace(s)\n"
+        "    m[k] = k\n"
+        "}\n",
+        "f", { { .name = "k", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_CONTAINER_STORE, .check_reasons = true } }, 1
+    },
+    {
+        // Only the key of the OUTER map is copied, so `m[a][b]` needs both tests.
+        77, "a nested store: string key outside, interface key inside",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(m map[string]map[interface{}]int, s string) {\n"
+        "    a := strings.TrimSpace(s)\n"
+        "    b := strings.TrimSpace(s)\n"
+        "    m[a][b] = 1\n"
+        "}\n",
+        "f", { { .name = "a", .expected_escapes = false,
+                 .expected_reasons = 0, .check_reasons = true },
+               { .name = "b", .expected_escapes = true,
+                 .expected_reasons = ESCAPE_REASON_SUBSCRIPT_STORE, .check_reasons = true } }, 2
     },
 };
 

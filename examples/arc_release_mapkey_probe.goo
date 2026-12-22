@@ -1,11 +1,9 @@
-// T4 map release, the NEGATIVE case: the destructor must NEVER free a key.
+// T4 map release, the NEGATIVE case: neither the store nor the destructor may
+// free a key that the program still names.
 //
-// goo_map_set_sv stores the caller's key pointer VERBATIM (`e->key = k;`) and
-// never duplicates it, so the map does not own key storage. A key can be a
-// string literal's constant data in .rodata, and freeing one would hand a
-// constant to free(). goo_map_delete_sv records this rule and goo_map_clear_sv
-// applies it to the whole entry chain; goo_map_dtor is the GooObjDtor adapter
-// over that same walk. This probe is what pins the rule at the release site.
+// An entry has its own copy of a string key, and the destructor frees that copy.
+// The buffer of `key` belongs to main. A key can also be a string literal's
+// constant data in .rodata, and freeing one would hand a constant to free().
 //
 // `key` IS A CONCATENATION AND NOT A LITERAL, and that is load-bearing. A
 // literal carries GOO_RC_IMMORTAL and goo_release returns early on one, so a

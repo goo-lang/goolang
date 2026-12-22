@@ -346,7 +346,9 @@ const char* release_verdict_name(ReleaseVerdict v);
 //
 // `key_expr` is the INDEX node of an assignment target — the `k` of `m[k] = v`.
 // True only when that expression is a fresh temporary by condition 2's table,
-// so no other name ever held it and the map can be its single owner.
+// so no name ever held it. An IDENTIFIER is never owned: a map copies the bytes
+// of a string key and the owning setter frees the original at the store, while
+// the program can still read the local (issue #602).
 //
 // HALF THE GUARD, exactly like condition 2 itself. This module holds no type
 // information, so it cannot tell a map write from a slice write, and it cannot

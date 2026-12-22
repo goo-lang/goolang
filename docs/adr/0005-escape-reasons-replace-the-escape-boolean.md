@@ -13,6 +13,14 @@ the one buffer. Counting the key sites is the only thing that refuses it. A
 reason set says WHERE a value went, never HOW MANY TIMES. See
 `identifier_key_is_owned` and key row 8.
 
+**AMENDED 2026-12-22 (issue #602).** The identifier key, which this ADR was
+written for, is gone, and `identifier_key_is_owned` with it. The runtime copies
+the bytes of a string key since finding H2, so the owning setter freed the buffer
+of the local at the store and not with the map. A store with a string key
+gives the key no escape reason now, and a local gets the ordinary release. That also frees the residual
+82,000 bytes below, because both arms of the `if` share the release of `f`. The
+reason set itself stays, with its other consumers.
+
 Measurements: `docs/adr/0005-measurements/baseline-before.md` holds the numbers
 this decision is judged against, each with the command that produced it. Every
 figure quoted below without a command beside it is either from there or is a

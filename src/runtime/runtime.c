@@ -1342,22 +1342,20 @@ void goo_map_set_sv(GooMapSV* m, int64_t k, int64_t v) {
 
 // goo_map_set_sv, and the map TAKES the key.
 //
-// Codegen emits this instead of goo_map_set_sv when the key expression is a
-// fresh temporary that no other name ever held -- release_decision decides
-// that with the same rule it uses for a local's binding site. From here on the
-// map is the key's only owner, and nothing else may free it.
+// Codegen emits this instead of goo_map_set_sv in two cases: the key is a box
+// that codegen made for this store (a struct key), or the key expression is a
+// fresh temporary string with no name (release_plan_key_is_owned). Nothing else
+// may free the key after that.
 //
-// THE DUPLICATE IS THE WHOLE REASON THIS FUNCTION EXISTS. goo_map_set_sv above
-// keeps the entry's existing key and DROPS the caller's `k` on the floor
-// (`{ e->value = v; return; }`). That is fine when the caller still owns k, and
-// it is a LEAK the moment the caller has handed ownership over. So on a
-// duplicate this releases the incoming key and keeps the entry's own -- the
-// entry's key is already equal by goo_map_key_eq, so the map holds an equal
-// value either way.
+// A STRING KEY DIES HERE, and not with the map. The entry copies the bytes, so
+// the caller's buffer has no reader left. A buffer that the program can still
+// name must therefore NEVER come to this function: `m[k] = 1; use(k)` read
+// freed memory while it did (issue #602).
 //
-// Releasing the OTHER one instead would be equally correct and strictly worse:
-// it would have to rewrite e->key, and a concurrent reader holding the old
-// pointer would see it freed.
+// For the other kinds the entry keeps the pointer. On a duplicate, goo_map_set_sv
+// keeps the key of the entry and drops the caller's `k`, which is a LEAK once the
+// caller has handed it over. So this function releases the incoming key and keeps
+// the one in the entry, which is equal by goo_map_key_eq.
 void goo_map_set_sv_owning(GooMapSV* m, int64_t k, int64_t v) {
     if (!m) goo_panic("assignment to entry in nil map");
     if (m->key_kind == GOO_MAPKEY_STRING) {
@@ -1533,16 +1531,10 @@ void goo_map_delete_sv(GooMapSV* m, int64_t k) {
 // Backs clear(m) (Go 1.21) — one linear pass instead of clear's naive "delete
 // every key" O(n^2) equivalent.
 //
-// KEY OWNERSHIP IS PER ENTRY. An entry made by goo_map_set_sv does not own its
-// key and this frees only the node, which is the contract goo_map_delete_sv
-// documents and the behaviour every program had before key ownership existed.
-// An entry made by goo_map_set_sv_owning DOES own its key, and the key dies
-// with the entry.
-//
-// That split is also right for `clear(m)` and not merely convenient. Go's clear
-// drops every entry, and an unreferenced key becomes collectable; releasing a
-// key the map owns is the closest thing to that with no collector, while a
-// borrowed key stays untouched because someone else still holds it.
+// KEY OWNERSHIP IS PER ENTRY (GooMapEntrySV.owns_key). A string entry owns its
+// copy, and an entry of goo_map_set_sv_owning owns the key that it took. Those
+// keys die with the entry. A borrowed key stays, because someone else holds it.
+// Go's clear drops every entry in the same way.
 // GooObjDtor adapter: see include/runtime.h.
 static void goo_map_free_entries(GooMapSV* m);
 void goo_map_dtor(void* obj) {

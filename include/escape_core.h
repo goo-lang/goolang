@@ -111,14 +111,10 @@ typedef uint32_t EscapeReasons;
 // container's own fate is decided elsewhere.
 #define ESCAPE_REASON_CONTAINER_STORE ((EscapeReasons)1u << 3)
 
-// The KEY side of the same store — the subscript, not the value. `m[k] = v`
-// stores k as well, because goo_map_set_sv keeps the key pointer verbatim.
-//
-// THIS IS THE REASON ADR 0005 WAS WRITTEN FOR. A local reaching this sink and
-// NO OTHER is a local the map may take ownership of, worth a measured 180,000
-// bytes on bench/daemon. Note the name says SUBSCRIPT and not MAP_KEY: this
-// engine is purely syntactic and cannot tell a map index from a slice index.
-// A consumer that acts on it must supply the type knowledge itself.
+// The KEY side of the same store — the subscript, not the value. A map with
+// struct or interface keys keeps the pointers in the key, so `m[k] = v` keeps
+// what k points at. A map with STRING keys copies the bytes, and such a store
+// raises no reason (map_copies_key, escape_core.c).
 #define ESCAPE_REASON_SUBSCRIPT_STORE ((EscapeReasons)1u << 4)
 
 // An argument to a call whose callee RETAINS it, per the callee summary. An

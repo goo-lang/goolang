@@ -1,27 +1,15 @@
-// A map taking ownership of a key that comes from a LOCAL, and the three shapes
-// that must refuse it.
-//
-// PR #272 let a map own a key that is a fresh temporary written in the index
-// position: `counts[strings.ToUpper(f)] = 1`. It refuses an AST_IDENTIFIER,
-// because an identifier means another name holds the buffer and only one owner
-// may free it.
+// A LOCAL that is used as a map key, and three shapes where the local must stay
+// alive. A map copies the bytes of a string key, so the store takes nothing from
+// the local (issue #602).
 //
 // bench/daemon/daemon.goo writes `counts[f] = counts[f] + 1`, where `f` is a
-// local. Measured: `f` is 262,000 bytes per 2,000 client messages, all 14,000
-// allocations of it, and the `counts[f]` half is 180,000 of that. The local is
-// never released either — `counts[f]` marks it escaping, so condition 1 refuses
-// it — which is exactly what makes the map safe to be its single owner.
-//
-// THE REFUSALS ARE THE POINT. Each one below frees a buffer somebody else still
-// uses, and each fails for a different reason:
+// local. `f` gets its release at the end of each pass, and `counted` loses no
+// byte.
 //
 //   escapesByReturn  the local LEAVES the function. The map dies at function
-//                    exit and the caller is left reading freed bytes. This is
-//                    the shape that made the rule doubtful, and no map may own
-//                    a local that any other exit site can reach.
-//   twoMaps          TWO maps take the SAME buffer. Each frees it once.
-//   viewKey          a VIEW. `s[1:]` is a window into a buffer this code never
-//                    allocated, so no map may free it.
+//                    exit and the caller still reads the bytes.
+//   twoMaps          TWO maps get the SAME buffer. Neither may free it.
+//   viewKey          a VIEW. `s[1:]` is a window into a buffer that `s` owns.
 //
 // EVERY READ IS OF THE BYTES. A string is a fat value, so `len(x)` touches no
 // heap memory and a probe built on len() alone stays green over a freed buffer.
@@ -33,8 +21,7 @@ import (
 	"strings"
 )
 
-// THE WIN — the daemon's shape. `f` is a fresh temporary, it appears only as a
-// map key and as an argument to a shim that copies, and nothing else names it.
+// The daemon's shape. `f` is fresh in each pass, and it is a map key only.
 func counted(reqs []string) int {
 	counts := map[string]int{}
 	for i := 0; i < len(reqs); i++ {
@@ -44,7 +31,7 @@ func counted(reqs []string) int {
 	return len(counts)
 }
 
-// REFUSAL 1 — the local LEAVES the function through the return.
+// The local LEAVES the function through the return.
 func escapesByReturn(x string) string {
 	m := map[string]int{}
 	s := strings.TrimSpace(x)
@@ -52,7 +39,7 @@ func escapesByReturn(x string) string {
 	return s
 }
 
-// REFUSAL 2 — TWO maps are handed the same buffer.
+// TWO maps get the same buffer.
 func twoMaps(x string) int {
 	a := map[string]int{}
 	b := map[string]int{}
@@ -62,7 +49,7 @@ func twoMaps(x string) int {
 	return len(a) + len(b)
 }
 
-// REFUSAL 3 — a VIEW into a buffer this function never allocated.
+// A VIEW into a buffer this function never allocated.
 func viewKey(x string) int {
 	m := map[string]int{}
 	s := strings.TrimSpace(x)

@@ -402,17 +402,8 @@ goo_valgrind_probe(
 )
 
 # The text below came from the Make recipe of this gate, deleted in Task 7.
-# GREEN AND GATED since 2026-08-01 (ADR 0005). It was known-red from #281, and
-# the red recorded work nobody had done: a spike had shown that taking a map key
-# from a local reclaimed ZERO on its own.
-#
-# THE SPIKE WAS RIGHT AND ITS CONCLUSION WAS WRONG. It deleted the map-key
-# escape MARK and measured no change, then concluded condition 6 was the second
-# blocker. The mark was never the obstacle — `release_plan_key_is_owned`
-# refusing every identifier was — and condition 6 turned out not to be involved
-# at all. What was actually needed was the reason SET, so that "escapes only as
-# a subscript" could be told from "escapes, and also leaves the function".
-# Measured: 262,205 -> 82,205 bytes, 180,000 reclaimed, valgrind clean.
+# A local that is a map key gets the ordinary release, because the map copies the
+# bytes (issue #602). The script has the history.
 goo_valgrind_probe(
     name = "arc_map_key_local_probe",
     script = "//:scripts/arc_map_key_local_probe.sh",
