@@ -56,6 +56,8 @@ edfaf2ed	expression_checker.c	Use of moved variable '%s' (moved at %s:%d:%d)
 fb499f09	expression_checker.c	Wrong number of initializers for '%s': got %zu, want %zu
 d33a5314	expression_checker.c	[]T(x) conversion is only supported for []byte(string) in v1
 0b254fa0	expression_checker.c	[]byte(x) requires a string operand, got %s
+2eeb0da4	expression_checker.c	a call with several results cannot be the argument here: assign the results to variables first
+7f7924f3	expression_checker.c	a call with several results must be the only argument
 7843bfcb	expression_checker.c	a composite literal of type '%s' cannot have a key that is not a field name: the type is not a map
 8fa93cc7	expression_checker.c	ambiguous selector '%s' (found via %s and %s)
 38f0d9c1	expression_checker.c	append expects exactly two arguments (slice, element)

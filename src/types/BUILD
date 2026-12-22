@@ -3,7 +3,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 # VISIBILITY IS THE BOUNDARY, and every value below was measured rather than
 # chosen. `bazel query "rdeps(//..., <target>, 1)"`, 2026-08-30:
 #
-#   private            embedding, escape_core, nonretaining, tc_context,
+#   private            embedding, escape_core, eval_order, nonretaining, tc_context,
 #                      tc_fctx, types -- no consumer outside this package
 #   + unit suites      block_escape, local_escape, param_escape,
 #                      release_decision, shim_signatures, terminating_stmt
@@ -192,6 +192,15 @@ goo_cc_library(
 )
 
 goo_cc_library(
+    name = "eval_order",
+    srcs = ["eval_order.c"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:types_h",
+    ],
+)
+
+goo_cc_library(
     name = "tc_fctx",
     srcs = ["tc_fctx.c"],
     visibility = ["//visibility:private"],
@@ -285,6 +294,7 @@ goo_cc_library(
         ":block_escape",
         ":embedding",
         ":escape_core",
+        ":eval_order",
         ":local_escape",
         ":nonretaining",
         ":param_escape",

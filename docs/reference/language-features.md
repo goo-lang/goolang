@@ -26,6 +26,14 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   results, runs the deferred calls, and returns what the results then hold
   (`codegen_emit_return`). A bare return where a local hides a result is an
   error, as in Go. Gated by the `defer_named_result_*` golden fixtures.
+- **`g(f())` with several results** (#584): the checker writes `S(g(f()))` as
+  `r1, r2 := f()` and `S(g(r1, r2))` (`bind_results_as_arguments`). The call
+  moves in front of its statement, so the statement must evaluate it always,
+  once, and first (`src/types/eval_order.c`). Goo refuses the other legal
+  positions with an error: after another call, behind `&&`, `||` or an
+  `else if`, in the condition of a loop, in a package variable, in a map
+  literal, and in a labelled statement. Gated by `multi_result_args_probe.goo`
+  and `tests/golden/reject/multi_result_arg*`.
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics. A

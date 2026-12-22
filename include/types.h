@@ -176,6 +176,9 @@ struct Type {
             struct StructField* fields;
             size_t field_count;
             char* name;
+            // The results of a function, and not one value of a struct type:
+            // `(int, string)`, not `struct{ X int; Y string }`.
+            bool is_result_list;
         } struct_type;
 
         // Enum (tagged union) type
@@ -751,6 +754,10 @@ typedef struct TcFunctionContext {
     // break/continue already free arenas above the target loop frame.
     void* goto_label_arena_chain[64][16];
     size_t goto_label_arena_depth[64];
+
+    // Where the statement that is being checked hangs in its list, so that the
+    // check can put a declaration in front of it. NULL outside a list.
+    struct ASTNode** stmt_slot;
 } TcFunctionContext;
 
 // Whole-struct save/restore — one assignment each, so type_check_function_decl
@@ -888,6 +895,9 @@ struct TypeChecker {
     struct ASTNode** value_decl_order;
     size_t value_decl_order_count;
     size_t value_decl_order_cap;
+
+    // The number of names made for the results of `g(f())`.
+    unsigned result_name_count;
 };
 
 // Type creation functions
@@ -1007,6 +1017,10 @@ int type_is_nullable(const Type* type);
 int type_is_error_union(const Type* type);
 int type_is_error(const Type* type);
 int type_is_poison(const Type* type);
+// Whether `t` is the results of a function with two or more of them.
+static inline bool type_is_result_list(const Type* t) {
+    return t && t->kind == TYPE_STRUCT && t->data.struct_type.is_result_list;
+}
 int type_is_error_result_tuple(const Type* type);
 int type_struct_fields_comparable(const Type* type);
 // The first leaf type that stops `==` on `type`, or NULL when comparable.
@@ -1233,6 +1247,10 @@ int type_check_type_switch_stmt(TypeChecker* checker, ASTNode* stmt);
 // translation unit — the same cross-file-helper shape as
 // type_check_collect_goto_labels just above.
 int stmt_is_terminating(ASTNode* body);
+
+// Whether `stmt` always evaluates `call`, once, and before anything else that a
+// program can observe. See src/types/eval_order.c.
+bool stmt_evaluates_first(const ASTNode* stmt, const ASTNode* call);
 
 // Helper functions
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node);

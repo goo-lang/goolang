@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+
+// Legal in Go. The results of pair() need variables, and
+// the call in the conversion comes before pair().
+func pair() (int, int) { return 1, 2 }
+func sum(a, b int) int { return a + b }
+func name() string { return "n" }
+
+func main() { fmt.Println([]byte(name()), sum(pair())) }

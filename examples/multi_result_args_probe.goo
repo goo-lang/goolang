@@ -1,0 +1,203 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+// `g(f())` passes each result of `f` as an argument of `g` (issue #584).
+
+type point struct {
+	x int
+	y string
+}
+
+type counter struct{ n int }
+
+func (c *counter) add(a, b int) int {
+	c.n += a + b
+	return c.n
+}
+
+func (c counter) show(label string, n int) { fmt.Println(label, n, c.n) }
+
+type adder interface{ add(a, b int) int }
+
+func two() (int, string)            { return 1, "a" }
+func pair() (int, int)              { return 3, 4 }
+func triple() (int, int, int)       { return 1, 2, 3 }
+func named() (n int, s string)      { n, s = 5, "named"; return }
+func labelled() (string, int)       { return "label", 8 }
+func mixed() (float64, bool)        { return 1.5, true }
+func withSlice() (int, []int)       { return 1, []int{2, 3} }
+func failing() (int, error)         { return 0, errors.New("bad") }
+func passing() (int, error)         { return 6, nil }
+func aStruct() point                { return point{1, "one value"} }
+func anonymous() struct{ X, Y int } { var p struct{ X, Y int }; p.X = 1; p.Y = 2; return p }
+func joined(s string) (string, string) {
+	return s + "-left", s + "-right"
+}
+
+func show(n int, s string)           { fmt.Println("show", n, s) }
+func swap(a, b int) (int, int)       { return b, a }
+func sum(a, b int) int               { return a + b }
+func less(a, b int) bool             { return a < b }
+func rest(first int, more ...int)    { fmt.Println("rest", first, len(more), more) }
+func all(values ...int) int          { return len(values) }
+func anything(v ...interface{}) int  { return len(v) }
+func describe(v interface{}, err error) string {
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return fmt.Sprint("value: ", v)
+}
+func upto(a, b int) []int {
+	var out []int
+	for i := a; i <= b; i++ {
+		out = append(out, i)
+	}
+	return out
+}
+func second[A any, B any](a A, b B) B { return b }
+func twice[T any](x T) (T, T)         { return x, x }
+func apply(f func() int, n int) int   { return f() + n }
+
+func returned() int             { return sum(pair()) }
+func returnedPair() (int, int)  { return swap(pair()) }
+func returnedFirst() (int, int) { return sum(pair()), 9 }
+
+var trace []string
+
+func step(name string, a, b int) (int, int) {
+	trace = append(trace, name)
+	return a, b
+}
+func inner() (int, int) { return step("inner", 1, 2) }
+func outer(a, b int) (int, int) { return step("outer", a+10, b+10) }
+
+func deferred() {
+	i := 1
+	values := func() (int, int) { return i, i * 2 }
+	defer rest(values())
+	i = 50
+	fmt.Println("before the deferred call")
+}
+
+var products = make(chan int)
+
+func product(a, b int) { products <- a * b }
+
+func main() {
+	fmt.Println(two())
+	fmt.Print(pair())
+	fmt.Println()
+	s := fmt.Sprint(mixed())
+	fmt.Println(s)
+	fmt.Print(fmt.Sprintln(withSlice()))
+	fmt.Println(named())
+	fmt.Println(failing())
+	fmt.Println(passing())
+
+	// One value of a struct type is one argument.
+	fmt.Println(aStruct())
+	fmt.Println(anonymous())
+	fmt.Println("n", anonymous())
+
+	show(two())
+	show(named())
+	rest(pair())
+	rest(triple())
+	fmt.Println(all(triple()), anything("x"))
+	fmt.Println(anything(two()))
+	fmt.Println(describe(failing()))
+	fmt.Println(describe(passing()))
+	fmt.Println(second(two()))
+	fmt.Println(twice("t"))
+	fmt.Println(twice[float64](1.5))
+	fmt.Println(second(twice(4)))
+	fmt.Println(os.Stdout.Write([]byte("bytes\n")))
+	fmt.Println(apply(func() int { return 3 }, sum(pair())))
+
+	c := counter{}
+	c.add(pair())
+	c.show(labelled())
+	p := &c
+	fmt.Println(p.add(pair()))
+	var a adder = p
+	fmt.Println(a.add(pair()))
+
+	// Nested calls.
+	fmt.Println(swap(pair()))
+	fmt.Println(swap(swap(pair())))
+	fmt.Println(sum(swap(pair())))
+	fmt.Println(outer(inner()))
+	fmt.Println(trace)
+
+	// Each statement form that evaluates the call first.
+	x := sum(pair())
+	x += sum(pair())
+	x = x + sum(pair())
+	fmt.Println(x)
+	var y int = sum(pair())
+	m, n := swap(pair())
+	fmt.Println(y, m, n)
+	m, n = sum(pair()), 1
+	fmt.Println(m, n)
+	fmt.Println(returned())
+	fmt.Println(returnedPair())
+	fmt.Println(returnedFirst())
+	if less(pair()) {
+		fmt.Println("less")
+	}
+	if z := sum(pair()); z > 6 {
+		fmt.Println("z", z)
+	}
+	switch sum(pair()) {
+	case 7:
+		fmt.Println("seven")
+	default:
+		fmt.Println("other")
+	}
+	for _, v := range upto(pair()) {
+		fmt.Println("range", v)
+	}
+	for _, v := range upto(pair()) {
+		fmt.Println("again", v)
+	}
+	q := point{sum(pair()), "in a literal"}
+	fmt.Println(q)
+	list := []int{sum(pair()), 2}
+	list[1] = sum(pair())
+	list[sum(pair())-7]++
+	fmt.Println(list, -sum(pair()))
+	fmt.Println(upto(pair())[1])
+	if less(pair()) && x > 0 {
+		fmt.Println("both")
+	}
+	switch {
+	case x > 0:
+		show(two())
+		show(named())
+		k := sum(pair())
+		show(k, "in a clause")
+		show(two())
+	}
+
+	// A new scope for each iteration and for each function literal.
+	for i := 0; i < 3; i++ {
+		fmt.Println(joined(fmt.Sprint(i)))
+	}
+	f := func(k int) (int, int) { return swap(k, k+1) }
+	fmt.Println(f(1))
+	func(l, r int) { fmt.Println("literal", l, r) }(pair())
+	g := sum
+	fmt.Println(g(pair()))
+
+	deferred()
+	go product(pair())
+	fmt.Println(<-products)
+	ch := make(chan int, 1)
+	ch <- sum(pair())
+	fmt.Println(<-ch)
+}

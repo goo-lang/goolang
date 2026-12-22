@@ -1,0 +1,91 @@
+package main
+
+import "fmt"
+
+// `g(f())` binds the results of f to hidden locals. A result that g keeps must
+// live after the statement, and one that it does not keep is freed one time.
+
+type box struct{ items []string }
+
+var kept []string
+var boxes []*box
+
+func make2(n int) ([]string, string) {
+	var out []string
+	for i := 0; i < n; i++ {
+		out = append(out, fmt.Sprint("item-", n, "-", i))
+	}
+	label := fmt.Sprint("label-", n)
+	return out, label
+}
+
+func keep(items []string, label string)       { kept = append(items, label) }
+func count(items []string, label string) int  { return len(items) + len(label) }
+func wrap(items []string, label string) *box  { return &box{append(items, label)} }
+func same(items []string, label string) ([]string, string) { return items, label }
+
+// The caller owns both results of pair.
+func pair(n int) ([]int, []int) {
+	a := make([]int, 4)
+	b := make([]int, 4)
+	a[0] = n
+	b[0] = n * 2
+	return a, b
+}
+
+var ints []int
+
+func add(a, b []int) int       { return a[0] + b[0] }
+func keepOne(a, b []int) int   { ints = a; return b[0] }
+func pick(a, b []int) []int    { return b }
+
+func freed(n int) int {
+	total := 0
+	for i := 0; i < n; i++ {
+		total += add(pair(i))
+	}
+	return total
+}
+
+func freedOne(n int) int {
+	x := keepOne(pair(n))
+	return x + add(pair(1))
+}
+
+func picked(n int) int {
+	p := pick(pair(n))
+	return p[0] + freed(3) + p[0]
+}
+
+func churn(n int) int {
+	total := 0
+	for i := 0; i < n; i++ {
+		total += count(make2(i % 5))
+	}
+	return total
+}
+
+func later() {
+	defer fmt.Println(make2(2))
+	keep(make2(3))
+}
+
+func main() {
+	fmt.Println(freed(200), freedOne(7), freed(50), ints)
+	fmt.Println(picked(6), freed(50), ints)
+	keep(make2(4))
+	fmt.Println(churn(200))
+	fmt.Println(kept)
+	for i := 1; i < 4; i++ {
+		boxes = append(boxes, wrap(make2(i)))
+	}
+	fmt.Println(churn(200))
+	for _, b := range boxes {
+		fmt.Println(b.items)
+	}
+	fmt.Println(same(make2(2)))
+	keep(same(make2(2)))
+	fmt.Println(churn(100), kept)
+	later()
+	fmt.Println(churn(100), kept)
+}

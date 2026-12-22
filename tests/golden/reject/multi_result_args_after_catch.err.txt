@@ -1,0 +1,1 @@
+a call with several results cannot be the argument here: assign the results to variables first

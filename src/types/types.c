@@ -825,6 +825,7 @@ static Type* substitute_result_tuple(Type* t, Type** bindings, size_t n) {
     r->data.struct_type.fields = fields;
     r->data.struct_type.field_count = fc;
     r->data.struct_type.name = NULL;
+    r->data.struct_type.is_result_list = t->data.struct_type.is_result_list;
     r->size = t->size;
     r->align = t->align;
     return r;

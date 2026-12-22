@@ -1,0 +1,16 @@
+package main
+
+import "fmt"
+
+// Legal in Go. The results of pair() need variables, and
+// `try` can leave the function before pair().
+func pair() (int, int) { return 1, 2 }
+func sum(a, b int) int { return a + b }
+func src() !int        { return 4 }
+
+func add(e !int) !int { return (try e) + sum(pair()) }
+
+func main() {
+	n := add(src()) catch err { 0 }
+	fmt.Println(n)
+}

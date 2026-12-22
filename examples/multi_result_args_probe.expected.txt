@@ -1,0 +1,64 @@
+1 a
+3 4
+1.5 true
+1 [2 3]
+5 named
+0 bad
+6 <nil>
+{1 one value}
+{1 2}
+n {1 2}
+show 1 a
+show 5 named
+rest 3 1 [4]
+rest 1 2 [2 3]
+3 1
+2
+error: bad
+value: 6
+a
+t t
+1.5 1.5
+4
+bytes
+6 <nil>
+10
+label 8 7
+14
+21
+4 3
+3 4
+7
+11 12
+[inner outer]
+21
+7 4 3
+7 1
+7
+4 3
+7 9
+less
+z 7
+seven
+range 3
+range 4
+again 3
+again 4
+{7 in a literal}
+[8 7] -7
+4
+both
+show 1 a
+show 5 named
+show 7 in a clause
+show 1 a
+0-left 0-right
+1-left 1-right
+2-left 2-right
+2 1
+literal 3 4
+7
+before the deferred call
+rest 1 1 [2]
+12
+7

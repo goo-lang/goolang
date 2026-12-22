@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+
+// Legal in Go. A package variable has no statement for the results.
+func pair() (int, int) { return 1, 2 }
+func sum(a, b int) int { return a + b }
+
+var total = sum(pair())
+
+func main() { fmt.Println(total) }

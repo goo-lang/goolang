@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+// Go: cannot use pair() (value of type int) as string value in argument to show
+func pair() (int, int)     { return 1, 2 }
+func show(n int, s string) { fmt.Println(n, s) }
+
+func main() { show(pair()) }
