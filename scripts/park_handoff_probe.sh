@@ -227,7 +227,8 @@ judge() {
     GOMAXPROCS="$n" timeout "$t" "$bin" "$shape" >"$WORK/run.out" 2>"$WORK/run.err"
     rc=$?
     if [ "$rc" -eq 124 ]; then
-        echo "$shape GOMAXPROCS=$n timed out after $t s"
+        # The first line of stderr tells a slow stop from a lost wake.
+        echo "$shape GOMAXPROCS=$n timed out after $t s; stderr: $(head -n 1 "$WORK/run.err")"
         return 1
     fi
     if [ "$shape" = "bound" ] || [ "$shape" = "bound-push" ]; then
@@ -386,6 +387,8 @@ if [ "${1:-}" = "--self-test" ]; then
         if mutant_bin oldstop "$OLDSTOP_SED" 1 "$WORK/mold"; then
             msg="$(judge "$WORK/mold" bound-holder "$ROW_TIMEOUT")" && stayed=1 || stayed=0
             if [ "$stayed" -eq 1 ]; then echo "  OLD_STOP STAYED GREEN"; rc=1
+            elif grep -q 'dumped core' "$WORK/run.err"; then
+                echo "  OLD_STOP CALLED THE HOST CRASH HANDLER: the abort can wait for its lock, and the row then times out"; rc=1
             elif printf '%s' "$msg" | grep -q 'exit 2' && grep -qxF "$BOUND_MSG" "$WORK/run.err"; then
                 echo "    ok: $msg"
             elif printf '%s' "$msg" | grep -q 'exit 134' && grep -qF 'ASSERT FAILED: g_scheduler->nblocking == g_scheduler->nthreads' "$WORK/run.err"; then
