@@ -1359,6 +1359,11 @@ int is_bare_int_literal(ASTNode* node);
 int int_const_fits_expected(uint64_t raw, Type* expected, int negated,
                              int bare_literal);
 
+// Gives an untyped constant that a variable shifts (`1 << n`) the integer type
+// `expected` of its context. Returns 1 when it did so, 0 when `value` has no
+// such form, and -1 after a diagnostic.
+int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected);
+
 // Stamp an untyped-int-constant-rooted expression subtree (is_untyped_int_
 // const_expr's exact shape) to `target` at every level, so codegen emits the
 // constant at the unified target's width. Only call AFTER int_const_fits_

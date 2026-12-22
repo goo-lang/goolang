@@ -216,6 +216,7 @@ BinaryExprNode* ast_binary_expr_new(ASTNode* left, TokenType op, ASTNode* right,
     node->left = left;
     node->operator = op;
     node->right = right;
+    node->takes_context_type = false;
     
     return node;
 }
@@ -231,6 +232,7 @@ UnaryExprNode* ast_unary_expr_new(TokenType op, ASTNode* operand, Position pos) 
     node->base.tail = NULL;
     node->operator = op;
     node->operand = operand;
+    node->takes_context_type = false;
     
     return node;
 }

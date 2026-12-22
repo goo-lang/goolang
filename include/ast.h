@@ -573,6 +573,10 @@ typedef struct {
     struct ASTNode* left;
     TokenType operator;
     struct ASTNode* right;
+    // The checker gave this integer operation, which is not constant, the type of
+    // its context, as in `var x uint8 = 600/3 + 1<<n`. Its constant operands keep
+    // their own type, and codegen converts them.
+    bool takes_context_type;
 } BinaryExprNode;
 
 // Unary expression
@@ -580,6 +584,7 @@ typedef struct {
     ASTNode base;
     TokenType operator;
     struct ASTNode* operand;
+    bool takes_context_type; // as in BinaryExprNode
 } UnaryExprNode;
 
 // Postfix expression (for operators like forced unwrap !)

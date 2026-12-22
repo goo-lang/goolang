@@ -1,0 +1,12 @@
+package main
+
+import "fmt"
+
+const K = 9
+
+// With a named constant as the count, the shift is a constant.
+func f() uint8 { return 1 << K }
+
+func main() {
+	fmt.Println(f())
+}

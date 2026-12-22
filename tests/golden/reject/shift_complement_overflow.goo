@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+// The operand 300 of the shift does not fit, and the complement does not hide it.
+func main() {
+	n := 2
+	var x uint8 = ^(300 << n)
+	fmt.Println(x)
+}

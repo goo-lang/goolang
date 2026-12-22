@@ -5053,6 +5053,9 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             // (e.g. `return 65` into a byte) gets no trunc and must still be
             // rejected here — gate the exemption on expected being no narrower
             // than the operand, mirroring codegen's widen-only behavior.
+            const int shift_adapted = adapt_int_shift(checker, ret_stmt->values, expected);
+            if (shift_adapted < 0) { return 0; }
+            if (shift_adapted > 0) { return_type = expected; }
             if (type_is_numeric(return_type) && type_is_numeric(expected)) {
                 int same_kind  = (type_is_float(return_type) == type_is_float(expected));
                 int same_width = (type_size(return_type) == type_size(expected));
@@ -5664,6 +5667,9 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                     stamp_int_const_expr_type(e, tag_type);
                     continue;
                 }
+                const int shift_adapted = adapt_int_shift(checker, e, tag_type);
+                if (shift_adapted < 0) { ok = 0; }
+                if (shift_adapted != 0) { continue; }
                 // Non-constant int-kind mismatch (e.g. a typed int64
                 // variable used as a case value against a rune/int32 tag):
                 // only an untyped constant adapts (Go representability
