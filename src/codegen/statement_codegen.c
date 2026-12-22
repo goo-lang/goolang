@@ -715,15 +715,10 @@ int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, AST
     }
 }
 
-int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, stmt->pos, "LLVM support not available");
-    return 0;
-#else
-    if (!codegen || !checker || !stmt || stmt->type != AST_BLOCK_STMT) return 0;
-
-    BlockStmtNode* block = (BlockStmtNode*)stmt;
-
+#if LLVM_AVAILABLE
+// Generate a statement list in a scope of its own: the statements of a block, or
+// the body of a `case` clause.
+static int generate_scoped_statements(CodeGenerator* codegen, TypeChecker* checker, ASTNode* first) {
     // Block scope: bindings declared inside this block must not outlive it.
     // Snapshot the value-table high-water mark and truncate back to it on the
     // way out, so an inner `x := ...` cannot leak past the block (Go scoping).
@@ -742,8 +737,7 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     scope_push(checker);
 
     int ok = 1;
-    ASTNode* current = block->statements;
-    while (current) {
+    for (ASTNode* current = first; current; current = current->next) {
         // Skip emission once the current block already has a terminator (e.g.
         // an if-let whose branches both return left an `unreachable` exit_bb);
         // appending later statements would put a terminator mid-block.
@@ -753,7 +747,6 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
             ok = 0;
             break;
         }
-        current = current->next;
     }
 
     // Restore on every exit path, the error path included.
@@ -761,6 +754,16 @@ int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
     GOO_ASSERT(checker->current_scope == block_parent_scope);
     vscope_exit(codegen, pre_block_vt_size);
     return ok;
+}
+#endif
+
+int codegen_generate_block_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, stmt->pos, "LLVM support not available");
+    return 0;
+#else
+    if (!codegen || !checker || !stmt || stmt->type != AST_BLOCK_STMT) return 0;
+    return generate_scoped_statements(codegen, checker, ((BlockStmtNode*)stmt)->statements);
 #endif
 }
 
@@ -987,13 +990,11 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth] =
             (i + 1 < clause_count) ? body_blocks[i + 1] : NULL;
         codegen->cfctx.fallthrough_depth++;
-        for (ASTNode* s = clause->body; s; s = s->next) {
-            if (!codegen_generate_statement(codegen, checker, s)) {
-                codegen->cfctx.fallthrough_depth--;
-                cfctx_pop(&codegen->cfctx);
-                free(body_blocks);
-                return 0;
-            }
+        if (!generate_scoped_statements(codegen, checker, clause->body)) {
+            codegen->cfctx.fallthrough_depth--;
+            cfctx_pop(&codegen->cfctx);
+            free(body_blocks);
+            return 0;
         }
         codegen->cfctx.fallthrough_depth--;
         if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
@@ -1196,6 +1197,7 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
         // registered `v` in codegen's value table and broke exactly this
         // way on a method-call probe.
         scope_push(checker);
+        const size_t clause_mark = vscope_enter(codegen);
         if (tsw->bind_name) {
             const char* vname = ((IdentifierNode*)tsw->bind_name)->name;
             size_t case_type_count = 0;
@@ -1261,18 +1263,17 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
             }
         }
 
-        for (ASTNode* s = clause->body; s; s = s->next) {
-            if (!codegen_generate_statement(codegen, checker, s)) {
-                scope_pop(checker);
-                cfctx_pop(&codegen->cfctx);
-                free(body_blocks);
-                free(built_vals);
-                return 0;
-            }
+        if (!generate_scoped_statements(codegen, checker, clause->body)) {
+            scope_pop(checker);
+            cfctx_pop(&codegen->cfctx);
+            free(body_blocks);
+            free(built_vals);
+            return 0;
         }
         if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
             LLVMBuildBr(codegen->builder, merge_block);
         }
+        vscope_exit(codegen, clause_mark);
         scope_pop(checker);
     }
     cfctx_pop(&codegen->cfctx);
@@ -4502,16 +4503,11 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
             }
         }
 
-        // Generate case body. The body is a ->next statement chain — loop it
-        // like switch codegen does (a single codegen_generate_statement call
-        // silently dropped every statement after the first).
-        for (ASTNode* s = select_case->body; s; s = s->next) {
-            if (!codegen_generate_statement(codegen, checker, s)) {
-                cfctx_pop(&codegen->cfctx);
-                free(case_blocks);
-                free(recv_spaces);
-                return 0;
-            }
+        if (!generate_scoped_statements(codegen, checker, select_case->body)) {
+            cfctx_pop(&codegen->cfctx);
+            free(case_blocks);
+            free(recv_spaces);
+            return 0;
         }
 
         // Branch to end, unless the body already terminated (e.g. return/break).
