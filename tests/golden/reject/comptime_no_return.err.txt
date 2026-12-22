@@ -1,0 +1,1 @@
+comptime_no_return.goo:7:6: error: Constant 'STOP' has no compile-time value: the call ends without a return

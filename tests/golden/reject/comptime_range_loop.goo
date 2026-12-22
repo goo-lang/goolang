@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+// Issue #561: comptime has no range loop. The message must say so, and the loop
+// must not run as one with no condition.
+func sum(n int) int {
+	total := 0
+	for i := range 5 {
+		total += i * n
+	}
+	return total
+}
+
+comptime const SUM int = sum(2)
+
+func main() {
+	fmt.Println(SUM)
+}

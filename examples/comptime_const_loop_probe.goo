@@ -1,0 +1,22 @@
+package main
+
+import "fmt"
+
+// Issues #537 and #561: a comptime const whose value is a call to a function
+// with a loop. At first the compiler stopped with SIGSEGV, because the for
+// statement freed the result of its init clause twice. Then it refused the
+// constant, because comptime had no assignment. Now comptime runs the loop.
+
+func pow(n int) int {
+	r := 1
+	for i := 0; i < n; i++ {
+		r = r * 10
+	}
+	return r
+}
+
+comptime const P2 int = pow(2)
+
+func main() {
+	fmt.Println(P2)
+}

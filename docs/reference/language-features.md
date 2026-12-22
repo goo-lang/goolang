@@ -24,7 +24,20 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   the `defer_panic_*` golden fixtures and `//tests/unit/runtime:defer_test`.
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
-- **Comptime** blocks/values and inference-only monomorphized generics
+- **Comptime** blocks/values and inference-only monomorphized generics. A
+  `comptime const` can call a function: comptime evaluates numbers, strings and
+  bools, declarations, assignments (`=`, `+=`, `++`, `a, b = b, a`), `if`,
+  `for` with `break`, `continue` and `return`, and calls of functions in the
+  same package. The rule is that the constant equals the same call at run time.
+  Where comptime cannot give that value it refuses the constant, and the error
+  names the cause and its position. The constant that a call gives must be an
+  integer. Comptime refuses arrays, slices, structs, `switch`, `range`, labels,
+  `defer`, conversions, builtin functions, named results, and package variables
+  and constants. It also refuses a `:=` that reuses a name with a value of a
+  different type, because the run time reads that name with the wrong type.
+  One loop has a limit of 1,000 iterations, and one constant has a limit of
+  1,000,000 steps. Gated by the `comptime_*_probe.goo` golden fixtures and
+  `tests/golden/reject/comptime_*`.
 - **Arena regions** `arena { ... }` with escape-analysis auto-promotion
 - **Interface-target assertions** (`x.(I)`, `v, ok := x.(I)`, `case I:`)
   match against a closed-world list of struct implementers: the root scope

@@ -394,6 +394,10 @@ typedef struct {
     struct ASTNode* type;
     struct ASTNode* values;
     int is_comptime;           // Goo extension: compile-time constant
+    // Why comptime gave no value, and the place of the cause. The type checker
+    // sets them. Code generation prints them if it finds no constant either.
+    char* comptime_refusal;    // NULL when there is no reason to print
+    Position comptime_refusal_pos;
 } ConstDeclNode;
 
 // Type declaration

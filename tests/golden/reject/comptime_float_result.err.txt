@@ -1,0 +1,1 @@
+comptime_float_result.goo:12:31: error: Constant 'HALF' has no compile-time value: a comptime call can give an integer constant only

@@ -126,15 +126,20 @@ typedef struct ComptimeContext {
     size_t generated_code_capacity;
 } ComptimeContext;
 
+// Where control goes after a statement.
+typedef enum {
+    COMPTIME_FLOW_NEXT,       // to the next statement
+    COMPTIME_FLOW_BREAK,      // out of the loop
+    COMPTIME_FLOW_CONTINUE,   // to the next iteration of the loop
+    COMPTIME_FLOW_RETURN,     // out of the function, with the value of the result
+} ComptimeFlow;
+
 // Compile-time interpreter result
 typedef struct {
     ComptimeValue* value;
     ComptimeError* error;
     char* generated_code; // For @emit and code generation
-    // True when this result carries a return-statement value. Block walkers
-    // stop iterating and propagate up so subsequent statements in the same
-    // block don't overwrite the function's return value.
-    bool is_return;
+    ComptimeFlow flow;
 } ComptimeResult;
 
 // Core compile-time execution functions
@@ -143,6 +148,10 @@ ComptimeContext* comptime_context_new(ComptimeContext* parent);
 // Maximum calls plus loop iterations for one top-level comptime evaluation.
 #define GOO_COMPTIME_STEP_BUDGET 1000000u
 #define GOO_COMPTIME_BUDGET_ERROR "comptime evaluation exceeded 1000000 steps"
+
+// Maximum iterations of one loop.
+#define GOO_COMPTIME_LOOP_LIMIT 1000u
+#define GOO_COMPTIME_LOOP_ERROR "a loop makes more than 1000 iterations"
 
 #define GOO_COMPTIME_DEPTH_ERROR "Maximum recursion depth exceeded in comptime function"
 
@@ -171,7 +180,12 @@ bool comptime_context_bind_var(ComptimeContext* ctx, const char* name, ComptimeV
 bool comptime_context_bind_func(ComptimeContext* ctx, const char* name, ASTNode* func_node);
 bool comptime_context_bind_type(ComptimeContext* ctx, const char* name, Type* type);
 
-ComptimeValue* comptime_context_lookup_var(ComptimeContext* ctx, const char* name);
+ComptimeValue* comptime_context_lookup_var(const ComptimeContext* ctx, const char* name);
+// Whether `ctx` itself binds variable `name`: its parents do not count.
+bool comptime_context_binds_var(const ComptimeContext* ctx, const char* name);
+// The place that holds the value of the innermost variable `name`, or NULL. An
+// assignment frees the value there and puts its own in that place.
+ComptimeValue** comptime_context_var_slot(const ComptimeContext* ctx, const char* name);
 ASTNode* comptime_context_lookup_func(ComptimeContext* ctx, const char* name);
 Type* comptime_context_lookup_type(ComptimeContext* ctx, const char* name);
 // The context that binds function `name`, or NULL. A call runs the body in a
@@ -192,6 +206,9 @@ void comptime_numeric_default(ComptimeValue* v);
 ComptimeValue* comptime_numeric_binary(TokenType op, const ComptimeValue* left, const ComptimeValue* right,
                                        const char** error);
 ComptimeValue* comptime_numeric_negate(const ComptimeValue* v, const char** error);
+ComptimeValue* comptime_numeric_complement(const ComptimeValue* v, const char** error);
+// The zero value of a type, or NULL when `kind` is not a number.
+ComptimeValue* comptime_numeric_zero(TypeKind kind);
 
 // Compile-time evaluation
 ComptimeResult* comptime_eval_block(ComptimeContext* ctx, ASTNode* block);
@@ -200,7 +217,6 @@ ComptimeResult* comptime_eval_statement(ComptimeContext* ctx, ASTNode* stmt);
 ComptimeResult* comptime_eval_function_call(ComptimeContext* ctx, ASTNode* call);
 // Enhanced variants (M11 recursion engine) — used by the intrinsics
 // unit (comptime_eval_function_call_advanced delegates to enhanced).
-ComptimeResult* comptime_eval_statement_enhanced(ComptimeContext* ctx, ASTNode* stmt);
 ComptimeResult* comptime_eval_function_call_enhanced(ComptimeContext* ctx, ASTNode* call);
 
 // Compile-time intrinsics

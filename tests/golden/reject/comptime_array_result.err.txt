@@ -1,0 +1,1 @@
+comptime_array_result.goo:8:2: error: Constant 'TABLE' has no compile-time value: comptime supports numbers, strings and bools, not the type of variable 't'

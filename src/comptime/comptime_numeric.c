@@ -136,6 +136,24 @@ static ComptimeValue* int_arithmetic(TokenType op, TypeKind kind, int64_t a, int
                 bits = (uint64_t)exact;
             }
             break;
+        case TOKEN_MODULO:
+            if (b == 0) {
+                *error = "Division by zero in comptime evaluation";
+                return NULL;
+            }
+            if (kind == TYPE_UINT64) {
+                bits = (uint64_t)a % (uint64_t)b;
+            } else if (b != -1) {   // the C remainder traps for INT64_MIN and -1: it is 0
+                exact = a % b;
+                bits = (uint64_t)exact;
+            } else {
+                bits = 0;
+            }
+            break;
+        case TOKEN_BIT_AND: bits = (uint64_t)a & (uint64_t)b;  break;
+        case TOKEN_BIT_OR:  bits = (uint64_t)a | (uint64_t)b;  break;
+        case TOKEN_BIT_XOR: bits = (uint64_t)a ^ (uint64_t)b;  break;
+        case TOKEN_AND_NOT: bits = (uint64_t)a & ~(uint64_t)b; break;
         default:
             return NULL;
     }
@@ -177,10 +195,54 @@ static ComptimeValue* ordered(TokenType op, bool less, bool equal, bool greater)
     }
 }
 
+// `value << count` and `value >> count`. The result has the type of `value`, and a
+// count above the width shifts every bit out.
+static ComptimeValue* shift(TokenType op, const ComptimeValue* value, const ComptimeValue* count, const char** error) {
+    if ((value->type != COMPTIME_VALUE_INT) || (count->type != COMPTIME_VALUE_INT)) { return NULL; }
+    if ((count->int_value < 0) && (count->num_kind != TYPE_UINT64)) {
+        *error = "Negative shift count in comptime evaluation";
+        return NULL;
+    }
+    TypeKind kind = value->num_kind;
+    if ((kind == TYPE_UNKNOWN) && (count->num_kind != TYPE_UNKNOWN)) {
+        // `1 << n`. For an int count, the 1 is an int in Go and in this compiler.
+        // For another count they do not agree, so there is no safe answer.
+        if (count->num_kind != TYPE_INT64) {
+            *error = "Shift of an untyped constant by a count that is not an int in comptime evaluation";
+            return NULL;
+        }
+        kind = TYPE_INT64;
+    }
+    const uint64_t n = (uint64_t)count->int_value;
+    const uint64_t v = (uint64_t)value->int_value;
+    const bool negative = (value->int_value < 0) && (kind != TYPE_UINT64);
+    if (op == TOKEN_RSHIFT) {
+        // A negative number shifts as its complement, which brings in ones.
+        const uint64_t magnitude = negative ? ~v : v;
+        const uint64_t shifted = (n < 64u) ? (magnitude >> n) : 0u;
+        return int_value_of_kind(kind, int_wrap(kind, negative ? ~shifted : shifted));
+    }
+    if ((kind == TYPE_UNKNOWN) && (v != 0u)) {
+        // An untyped shift is exact, as the multiplication is.
+        if (n < 63u) {
+            const uint64_t factor = 1uLL << n;
+            return int_arithmetic(TOKEN_MULTIPLY, kind, value->int_value, (int64_t)factor, error);
+        }
+        *error = "Untyped constant overflows 64 bits in comptime evaluation";
+        return NULL;
+    }
+    return int_value_of_kind(kind, int_wrap(kind, (n < 64u) ? (v << n) : 0u));
+}
+
+static bool is_comparison(TokenType op) {
+    return (op == TOKEN_EQ) || (op == TOKEN_NE) || (op == TOKEN_LT) || (op == TOKEN_LE) || (op == TOKEN_GT) || (op == TOKEN_GE);
+}
+
 ComptimeValue* comptime_numeric_binary(TokenType op, const ComptimeValue* left, const ComptimeValue* right,
                                        const char** error) {
     GOO_ASSERT(error != NULL);
     GOO_ASSERT(comptime_value_is_numeric(left) && comptime_value_is_numeric(right));
+    if ((op == TOKEN_LSHIFT) || (op == TOKEN_RSHIFT)) { return shift(op, left, right, error); }
     ComptimeValue a = *left;    // unify can change the type of an operand
     ComptimeValue b = *right;
     if (!unify(&a, &b)) {
@@ -188,13 +250,12 @@ ComptimeValue* comptime_numeric_binary(TokenType op, const ComptimeValue* left, 
         return NULL;
     }
     GOO_ASSERT((a.num_kind == b.num_kind) && (a.type == b.type));
-    const bool arithmetic = (op == TOKEN_PLUS) || (op == TOKEN_MINUS) || (op == TOKEN_MULTIPLY) || (op == TOKEN_DIVIDE);
     if (a.type == COMPTIME_VALUE_FLOAT) {
-        return arithmetic ? float_arithmetic(op, a.num_kind, a.float_value, b.float_value, error)
-                          : ordered(op, a.float_value < b.float_value, a.float_value == b.float_value,
-                                    a.float_value > b.float_value);
+        return is_comparison(op) ? ordered(op, a.float_value < b.float_value, a.float_value == b.float_value,
+                                             a.float_value > b.float_value)
+                                 : float_arithmetic(op, a.num_kind, a.float_value, b.float_value, error);
     }
-    if (arithmetic) { return int_arithmetic(op, a.num_kind, a.int_value, b.int_value, error); }
+    if (!is_comparison(op)) { return int_arithmetic(op, a.num_kind, a.int_value, b.int_value, error); }
     bool less = a.int_value < b.int_value;
     if (a.num_kind == TYPE_UINT64) { less = (uint64_t)a.int_value < (uint64_t)b.int_value; }
     const bool equal = (a.int_value == b.int_value);
@@ -205,4 +266,15 @@ ComptimeValue* comptime_numeric_negate(const ComptimeValue* v, const char** erro
     GOO_ASSERT(comptime_value_is_numeric(v));
     if (v->type == COMPTIME_VALUE_FLOAT) { return float_value_of_kind(v->num_kind, -v->float_value); }
     return int_arithmetic(TOKEN_MINUS, v->num_kind, 0, v->int_value, error);
+}
+
+ComptimeValue* comptime_numeric_complement(const ComptimeValue* v, const char** error) {
+    GOO_ASSERT(comptime_value_is_numeric(v));
+    if (v->type == COMPTIME_VALUE_FLOAT) { return NULL; }
+    return int_arithmetic(TOKEN_BIT_XOR, v->num_kind, v->int_value, -1, error);
+}
+
+ComptimeValue* comptime_numeric_zero(TypeKind kind) {
+    if (kind_is_float(kind)) { return float_value_of_kind(kind, 0.0); }
+    return ((kind >= TYPE_INT8) && (kind <= TYPE_UINT64)) ? int_value_of_kind(kind, 0) : NULL;
 }

@@ -1,0 +1,1 @@
+comptime_range_loop.goo:9:2: error: Constant 'SUM' has no compile-time value: comptime cannot evaluate a range loop

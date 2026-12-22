@@ -1726,20 +1726,7 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
     // lvalue. Store the result back, coerced to the target's width like a plain
     // assignment.
     {
-        TokenType base_op = TOKEN_UNKNOWN;
-        switch (binary->operator) {
-            case TOKEN_PLUS_ASSIGN:   base_op = TOKEN_PLUS; break;
-            case TOKEN_MINUS_ASSIGN:  base_op = TOKEN_MINUS; break;
-            case TOKEN_MUL_ASSIGN:    base_op = TOKEN_MULTIPLY; break;
-            case TOKEN_DIV_ASSIGN:    base_op = TOKEN_DIVIDE; break;
-            case TOKEN_MOD_ASSIGN:    base_op = TOKEN_MODULO; break;
-            case TOKEN_AND_ASSIGN:    base_op = TOKEN_BIT_AND; break;
-            case TOKEN_OR_ASSIGN:     base_op = TOKEN_BIT_OR; break;
-            case TOKEN_XOR_ASSIGN:    base_op = TOKEN_BIT_XOR; break;
-            case TOKEN_LSHIFT_ASSIGN: base_op = TOKEN_LSHIFT; break;
-            case TOKEN_RSHIFT_ASSIGN: base_op = TOKEN_RSHIFT; break;
-            default: break;
-        }
+        const TokenType base_op = token_compound_base(binary->operator);
         if (base_op != TOKEN_UNKNOWN) {
             // `m[k] += n` (and m[k]-=, m[k]*=, ...): map values are never
             // addressable (see codegen_emit_lvalue_address's AST_INDEX_EXPR

@@ -3495,10 +3495,8 @@ int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AS
     // Only int-typed comptime values are handled here for the MVP.
     // Float/bool/string fall through to the existing path. Comptime
     // consts whose RHS the engine couldn't evaluate
-    // (var->comptime_value == NULL — e.g. fib(10) until
-    // M11-engine-recursion lands) also fall through, preserving the
-    // existing "must be compile-time constant" error message rather
-    // than silently miscompiling.
+    // (var->comptime_value == NULL) also fall through, to the error
+    // below rather than to a silent miscompile.
     if (const_decl->is_comptime && const_decl->name_count > 0) {
         Variable* probe = type_checker_lookup_variable(checker, const_decl->names[0]);
         if (probe && probe->comptime_value
@@ -3565,7 +3563,12 @@ fallback:;
     
     // Constants must be compile-time constants
     if (!LLVMIsConstant(const_value->llvm_value)) {
-        codegen_error(codegen, decl->pos, "Constant value must be compile-time constant");
+        if (const_decl->comptime_refusal) {
+            codegen_error(codegen, const_decl->comptime_refusal_pos, "Constant '%s' has no compile-time value: %s",
+                          const_decl->names[0], const_decl->comptime_refusal);
+        } else {
+            codegen_error(codegen, decl->pos, "Constant value must be compile-time constant");
+        }
         value_info_free(const_value);
         return 0;
     }
