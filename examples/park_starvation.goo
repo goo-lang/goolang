@@ -1,0 +1,25 @@
+// park-starvation-probe fixture: the measured starvation shape (design 1.3).
+// 8 goroutines each wait on their OWN unbuffered channel. Main sends one value
+// to each channel in order, then prints done. With a runtime that holds a
+// worker thread for each blocked goroutine, GOMAXPROCS below 8 starves: the
+// goroutines that can run all wait, and the ones that would be sent to never
+// start. No .expected.txt, so the golden suites do not enrol this file.
+package main
+
+import "fmt"
+
+func waiter(c chan int) {
+    <-c
+}
+
+func main() {
+    chans := make([]chan int, 8)
+    for i := 0; i < 8; i = i + 1 {
+        chans[i] = make_chan(int, 0)
+        go waiter(chans[i])
+    }
+    for i := 0; i < 8; i = i + 1 {
+        chans[i] <- i
+    }
+    fmt.Println("done")
+}

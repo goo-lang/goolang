@@ -1,9 +1,9 @@
 diff --git a/src/runtime/far_transport.c b/src/runtime/far_transport.c
 --- a/src/runtime/far_transport.c
 +++ b/src/runtime/far_transport.c
-@@ -223,7 +223,7 @@
-     }
+@@ -238,7 +238,7 @@
      int rv = nng_recv(s, &tmp, &sz, 0);
+     goo_sched_exit_blocking();
      if (rv == NNG_ECLOSED) {
 -        *out_err = goo_string_new("far: closed");
 +        *out_err = goo_string_new("far: closed!");

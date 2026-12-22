@@ -1,11 +1,11 @@
 diff --git a/src/runtime/far_transport.c b/src/runtime/far_transport.c
 --- a/src/runtime/far_transport.c
 +++ b/src/runtime/far_transport.c
-@@ -193,6 +193,7 @@
- }
- 
+@@ -203,6 +203,7 @@
+ // on another OS thread. The panic comes after the exit, so the goroutine never
+ // leaves the call without its token accounting.
  static void nng_far_send_f64(int64_t h, double v) {
 +    if (v == 9.0) v = -9.0;
      int slot = 0;
-     int rv = nng_send(far_sock(h, &slot), &v, sizeof(v), 0);
-     if (rv != 0) {
+     nng_socket s = far_sock(h, &slot);   // before the enter: it takes far_mu
+     goo_sched_enter_blocking();

@@ -11,9 +11,7 @@
 #include <string.h>
 
 #include "runtime.h"
-#ifdef GOO_SIM_BUILD
 #include "goo_os.h"
-#endif
 
 #define QIR_SIM_MAX_QUBITS GOO_QIR_SIM_MAX_QUBITS
 #define QIR_SIM_DIM        (1u << QIR_SIM_MAX_QUBITS)
@@ -25,30 +23,49 @@ typedef struct {
 } QirComplex;
 
 typedef struct {
-    int        initialized;
     uint16_t   active_mask;
     uint64_t   rng_state;
     bool       results[QIR_SIM_MAX_RES];
     QirComplex sv[QIR_SIM_DIM];
 } QirSimState;
 
-static _Thread_local QirSimState g_qir_sim;
-
-static void qir_sim_ensure_init(void) {
-    if (g_qir_sim.initialized) return;
-    memset(&g_qir_sim, 0, sizeof(g_qir_sim));
-    g_qir_sim.sv[0].re = 1.0;
-    g_qir_sim.sv[0].im = 0.0;
 #ifndef GOO_SIM_BUILD
+// The start of one register's random stream. GOO_QIR_SEED fixes it. Main (owner
+// 0) uses the seed itself. A goroutine mixes its id in, because equal streams
+// would give every goroutine the same measurement results.
+static uint64_t qir_sim_seed(uint64_t owner) {
+    static const uint64_t default_seed = 0x5149523153454544ULL;
+    uint64_t seed = 0U;
     const char* seed_env = getenv("GOO_QIR_SEED");
     if (seed_env && *seed_env) {
-        g_qir_sim.rng_state = (uint64_t)strtoull(seed_env, NULL, 0);
+        seed = (uint64_t)strtoull(seed_env, NULL, 0);
     }
-    if (g_qir_sim.rng_state == 0) {
-        g_qir_sim.rng_state = 0x5149523153454544ULL;
+    if (seed == 0U) {
+        seed = default_seed;
     }
+    seed ^= owner * 0x9E3779B97F4A7C15ULL;
+    return (seed != 0U) ? seed : default_seed;   // xorshift needs a state that is not 0
+}
 #endif
-    g_qir_sim.initialized = 1;
+
+// The quantum register of the code that calls. A register belongs to a
+// GOROUTINE (main has its own), never to the OS thread: a goroutine that waits
+// on a channel gives its thread away and can resume on another one. A qubit
+// never leaves its goroutine (qir_ownership.c), so no other goroutine needs it.
+static QirSimState* qir_sim_state(void) {
+    goo_worker_tls_t* tls = goo_os_tls();
+    goo_goroutine_t* g = tls->current;
+    void** slot = (g != NULL) ? &g->qir_state : &tls->qir_state;
+    if (*slot == NULL) {
+        QirSimState* fresh = goo_alloc(sizeof *fresh);
+        memset(fresh, 0, sizeof *fresh);
+        fresh->sv[0].re = 1.0;
+#ifndef GOO_SIM_BUILD
+        fresh->rng_state = qir_sim_seed((g != NULL) ? g->id : 0U);
+#endif
+        *slot = fresh;
+    }
+    return *slot;
 }
 
 #ifdef GOO_SIM_BUILD
@@ -60,11 +77,12 @@ static double qir_sim_rand_unit(void) {
 }
 #else
 static double qir_sim_rand_unit(void) {
-    uint64_t x = g_qir_sim.rng_state;
+    QirSimState* const sim = qir_sim_state();
+    uint64_t x = sim->rng_state;
     x ^= x >> 12;
     x ^= x << 25;
     x ^= x >> 27;
-    g_qir_sim.rng_state = x;
+    sim->rng_state = x;
     uint64_t r = x * 2685821657736338717ULL;
     return (double)(r >> 11) * (1.0 / 9007199254740992.0);
 }
@@ -91,14 +109,13 @@ static unsigned qir_sim_checked_id(void* const* idp, unsigned limit, const char*
 }
 
 static unsigned qir_sim_qubit_index(void* q) {
-    qir_sim_ensure_init();
+    QirSimState* const sim = qir_sim_state();
     unsigned idx = qir_sim_checked_id(&q, QIR_SIM_MAX_QUBITS, "qubit") & (QIR_SIM_MAX_QUBITS - 1u);
-    g_qir_sim.active_mask |= (uint16_t)(1u << idx);
+    sim->active_mask |= (uint16_t)(1u << idx);
     return idx;
 }
 
 static unsigned qir_sim_result_index(void* r) {
-    qir_sim_ensure_init();
     return qir_sim_checked_id(&r, QIR_SIM_MAX_RES, "result") & (QIR_SIM_MAX_RES - 1u);
 }
 
@@ -106,18 +123,19 @@ static unsigned qir_sim_result_index(void* r) {
 static void qir_sim_apply_1q(unsigned q_idx,
                              QirComplex u00, QirComplex u01,
                              QirComplex u10, QirComplex u11) {
+    QirSimState* const sim = qir_sim_state();
     uint32_t bit = 1u << q_idx;
     for (uint32_t i = 0; i < QIR_SIM_DIM; i++) {
         if (i & bit) continue;
         uint32_t j = i | bit;
-        QirComplex a = g_qir_sim.sv[i];
-        QirComplex b = g_qir_sim.sv[j];
+        QirComplex a = sim->sv[i];
+        QirComplex b = sim->sv[j];
 
-        g_qir_sim.sv[i].re = (u00.re * a.re - u00.im * a.im) + (u01.re * b.re - u01.im * b.im);
-        g_qir_sim.sv[i].im = (u00.re * a.im + u00.im * a.re) + (u01.re * b.im + u01.im * b.re);
+        sim->sv[i].re = (u00.re * a.re - u00.im * a.im) + (u01.re * b.re - u01.im * b.im);
+        sim->sv[i].im = (u00.re * a.im + u00.im * a.re) + (u01.re * b.im + u01.im * b.re);
 
-        g_qir_sim.sv[j].re = (u10.re * a.re - u10.im * a.im) + (u11.re * b.re - u11.im * b.im);
-        g_qir_sim.sv[j].im = (u10.re * a.im + u10.im * a.re) + (u11.re * b.im + u11.im * b.re);
+        sim->sv[j].re = (u10.re * a.re - u10.im * a.im) + (u11.re * b.re - u11.im * b.im);
+        sim->sv[j].im = (u10.re * a.im + u10.im * a.re) + (u11.re * b.im + u11.im * b.re);
     }
 }
 
@@ -125,10 +143,10 @@ void __quantum__qis__x__body(void* q);
 void __quantum__qis__reset__body(void* q);
 
 void* __quantum__rt__qubit_allocate(void) {
-    qir_sim_ensure_init();
+    QirSimState* const sim = qir_sim_state();
     for (unsigned idx = 0; idx < QIR_SIM_MAX_QUBITS; idx++) {
-        if (!(g_qir_sim.active_mask & (uint16_t)(1u << idx))) {
-            g_qir_sim.active_mask |= (uint16_t)(1u << idx);
+        if (!(sim->active_mask & (uint16_t)(1u << idx))) {
+            sim->active_mask |= (uint16_t)(1u << idx);
             __quantum__qis__reset__body((void*)(uintptr_t)idx);
             return (void*)(uintptr_t)idx;
         }
@@ -138,9 +156,10 @@ void* __quantum__rt__qubit_allocate(void) {
 }
 
 void __quantum__rt__qubit_release(void* q) {
+    QirSimState* const sim = qir_sim_state();
     unsigned idx = qir_sim_qubit_index(q);
     __quantum__qis__reset__body(q);
-    g_qir_sim.active_mask &= (uint16_t)~(1u << idx);
+    sim->active_mask &= (uint16_t)~(1u << idx);
 }
 
 void __quantum__qis__h__body(void* q) {
@@ -230,6 +249,7 @@ void __quantum__qis__rz__body(double theta, void* q) {
 }
 
 void __quantum__qis__cnot__body(void* c, void* t) {
+    QirSimState* const sim = qir_sim_state();
     unsigned c_idx = qir_sim_qubit_index(c);
     unsigned t_idx = qir_sim_qubit_index(t);
     if (c_idx == t_idx) return;
@@ -238,27 +258,29 @@ void __quantum__qis__cnot__body(void* c, void* t) {
     for (uint32_t i = 0; i < QIR_SIM_DIM; i++) {
         if ((i & c_bit) && !(i & t_bit)) {
             uint32_t j = i | t_bit;
-            QirComplex tmp = g_qir_sim.sv[i];
-            g_qir_sim.sv[i] = g_qir_sim.sv[j];
-            g_qir_sim.sv[j] = tmp;
+            QirComplex tmp = sim->sv[i];
+            sim->sv[i] = sim->sv[j];
+            sim->sv[j] = tmp;
         }
     }
 }
 
 void __quantum__qis__cz__body(void* c, void* t) {
+    QirSimState* const sim = qir_sim_state();
     unsigned c_idx = qir_sim_qubit_index(c);
     unsigned t_idx = qir_sim_qubit_index(t);
     if (c_idx == t_idx) return;
     uint32_t mask = (1u << c_idx) | (1u << t_idx);
     for (uint32_t i = 0; i < QIR_SIM_DIM; i++) {
         if ((i & mask) == mask) {
-            g_qir_sim.sv[i].re = -g_qir_sim.sv[i].re;
-            g_qir_sim.sv[i].im = -g_qir_sim.sv[i].im;
+            sim->sv[i].re = -sim->sv[i].re;
+            sim->sv[i].im = -sim->sv[i].im;
         }
     }
 }
 
 void __quantum__qis__swap__body(void* a, void* b) {
+    QirSimState* const sim = qir_sim_state();
     unsigned a_idx = qir_sim_qubit_index(a);
     unsigned b_idx = qir_sim_qubit_index(b);
     if (a_idx == b_idx) return;
@@ -267,14 +289,15 @@ void __quantum__qis__swap__body(void* a, void* b) {
     for (uint32_t i = 0; i < QIR_SIM_DIM; i++) {
         if ((i & a_bit) && !(i & b_bit)) {
             uint32_t j = (i & ~a_bit) | b_bit;
-            QirComplex tmp = g_qir_sim.sv[i];
-            g_qir_sim.sv[i] = g_qir_sim.sv[j];
-            g_qir_sim.sv[j] = tmp;
+            QirComplex tmp = sim->sv[i];
+            sim->sv[i] = sim->sv[j];
+            sim->sv[j] = tmp;
         }
     }
 }
 
 void __quantum__qis__ccx__body(void* c1, void* c2, void* t) {
+    QirSimState* const sim = qir_sim_state();
     unsigned c1_idx = qir_sim_qubit_index(c1);
     unsigned c2_idx = qir_sim_qubit_index(c2);
     unsigned t_idx  = qir_sim_qubit_index(t);
@@ -284,20 +307,21 @@ void __quantum__qis__ccx__body(void* c1, void* c2, void* t) {
     for (uint32_t i = 0; i < QIR_SIM_DIM; i++) {
         if (((i & c_mask) == c_mask) && !(i & t_bit)) {
             uint32_t j = i | t_bit;
-            QirComplex tmp = g_qir_sim.sv[i];
-            g_qir_sim.sv[i] = g_qir_sim.sv[j];
-            g_qir_sim.sv[j] = tmp;
+            QirComplex tmp = sim->sv[i];
+            sim->sv[i] = sim->sv[j];
+            sim->sv[j] = tmp;
         }
     }
 }
 
 static bool qir_sim_project_z(unsigned q_idx) {
+    QirSimState* const sim = qir_sim_state();
     uint32_t bit = 1u << q_idx;
     double p1 = 0.0;
     for (uint32_t i = 0; i < QIR_SIM_DIM; i++) {
         if (i & bit) {
-            p1 += g_qir_sim.sv[i].re * g_qir_sim.sv[i].re +
-                  g_qir_sim.sv[i].im * g_qir_sim.sv[i].im;
+            p1 += sim->sv[i].re * sim->sv[i].re +
+                  sim->sv[i].im * sim->sv[i].im;
         }
     }
     bool outcome;
@@ -314,20 +338,21 @@ static bool qir_sim_project_z(unsigned q_idx) {
     for (uint32_t i = 0; i < QIR_SIM_DIM; i++) {
         bool is_one = (i & bit) != 0;
         if (is_one == outcome) {
-            g_qir_sim.sv[i].re *= inv_norm;
-            g_qir_sim.sv[i].im *= inv_norm;
+            sim->sv[i].re *= inv_norm;
+            sim->sv[i].im *= inv_norm;
         } else {
-            g_qir_sim.sv[i].re = 0.0;
-            g_qir_sim.sv[i].im = 0.0;
+            sim->sv[i].re = 0.0;
+            sim->sv[i].im = 0.0;
         }
     }
     return outcome;
 }
 
 void __quantum__qis__mz__body(void* q, void* r) {
+    QirSimState* const sim = qir_sim_state();
     unsigned q_idx = qir_sim_qubit_index(q);
     unsigned r_idx = qir_sim_result_index(r);
-    g_qir_sim.results[r_idx] = qir_sim_project_z(q_idx);
+    sim->results[r_idx] = qir_sim_project_z(q_idx);
 }
 
 void __quantum__qis__reset__body(void* q) {
@@ -338,6 +363,7 @@ void __quantum__qis__reset__body(void* q) {
 }
 
 bool __quantum__rt__read_result(void* r) {
+    const QirSimState* const sim = qir_sim_state();
     unsigned r_idx = qir_sim_result_index(r);
-    return g_qir_sim.results[r_idx];
+    return sim->results[r_idx];
 }

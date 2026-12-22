@@ -9,6 +9,7 @@ This file holds what the code does not show. Details are in `docs/reference/`:
 |---|---|
 | the build, toolchain pins, LLVM, sysroot, Make and Bazel | `docs/reference/build.md` |
 | ARC, escape analysis, release decisions, arenas | `docs/reference/memory-model.md` |
+| goroutines, channels, parking, a runtime call that can block | `docs/reference/scheduler.md` |
 | the scheduler simulator, `--sim`, `goostd/quantum` | `docs/reference/simulation.md` |
 | `goo test`, `testing.T` | `docs/reference/goo-test.md` |
 | shim packages, `goostd/`, `math`, `os` | `docs/reference/stdlib-model.md` |

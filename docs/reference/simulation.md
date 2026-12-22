@@ -99,9 +99,11 @@ the owner's approval to install Qiskit.
 
 **Known limits** (each is a fact, not a promise):
 
-- Under `goo test --sim`, a real deadlock reads `time-limit` on about half the
-  seeds (seeds 1..20 of `tests/sim_cli/pkg_deadlock`, 2026-12-12: 10 trace
-  headers read `verdict=exit`, 10 read `time-limit`). Under `goo run --sim`,
+- Under `goo test --sim`, a real deadlock has two names, and both fail the run
+  (seeds 1..20 of `tests/sim_cli/pkg_deadlock`, 2026-12-22: 18 trace headers read
+  `verdict=sim-deadlock`, 2 read `verdict=exit`, which is the runtime's own abort).
+  Before a blocked goroutine parked (#542), 10 of the 20 read `time-limit`. Under
+  `goo run --sim`,
   `tests/sim_cli/deadlock.goo` (a main that waits on an empty channel) exits 2
   on 20 of 20 seeds (gate: `sim_deadlock_verdict` covers one seed only).
 - Goo's `Printf` has no width or precision (`%.6f` is refused). `%f` prints 6

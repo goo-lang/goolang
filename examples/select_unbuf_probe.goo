@@ -1,0 +1,83 @@
+// select on an UNBUFFERED channel, against a plain send and against a plain
+// receive (goroutine parking plan, ruling 10).
+//
+// Expected output is NOT hand-written: it is what `go run` prints for the
+// byte-identical Go program (the golden rule for new accept behaviour).
+//
+// Before the fix this program hung with no output: goo_chan_try_recv and
+// goo_chan_try_send acted only on a buffered channel, so a select never met a
+// sender or a receiver on an unbuffered one.
+//
+// THE LIMIT THAT STAYS until select S2: a select against a select on the same
+// unbuffered channel cannot meet, because neither side parks on the channel.
+// This fixture has no such shape, on purpose.
+package main
+
+import "fmt"
+
+func sendAll(ch chan int, n int) {
+	for i := 1; i <= n; i++ {
+		ch <- i
+	}
+}
+
+func recvAll(ch chan int, n int, done chan int) {
+	sum := 0
+	for i := 0; i < n; i++ {
+		sum += <-ch
+	}
+	done <- sum
+}
+
+func main() {
+	// 1. A select receive against a plain send.
+	a := make(chan int)
+	go sendAll(a, 1)
+	select {
+	case v := <-a:
+		fmt.Println("select recv", v)
+	}
+
+	// 2. Two unbuffered cases, one plain sender on the second.
+	idle := make(chan int)
+	b := make(chan int)
+	go sendAll(b, 1)
+	select {
+	case <-idle:
+		fmt.Println("unreachable")
+	case v := <-b:
+		fmt.Println("second case", v)
+	}
+
+	// 3. Many values, each taken by a select from a plain sender.
+	c := make(chan int)
+	go sendAll(c, 100)
+	total := 0
+	for i := 0; i < 100; i++ {
+		select {
+		case v := <-c:
+			total += v
+		}
+	}
+	fmt.Println("select recv total", total)
+
+	// 4. A select send against a plain receive.
+	d := make(chan int)
+	done := make(chan int)
+	go recvAll(d, 1, done)
+	select {
+	case d <- 42:
+		fmt.Println("select send")
+	}
+	fmt.Println("plain recv got", <-done)
+
+	// 5. Many values, each given by a select to a plain receiver.
+	e := make(chan int)
+	go recvAll(e, 100, done)
+	for i := 1; i <= 100; i++ {
+		select {
+		case e <- i:
+		}
+	}
+	fmt.Println("select send total", <-done)
+}

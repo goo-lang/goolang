@@ -777,7 +777,7 @@ typedef struct goo_deadlock_detector {
     int detected_deadlock;
     // 2026-09-02: the SIZE of the blocked SET, not a tally of block_begin calls.
     // A goroutine joins the set when it parks and leaves it when its WAKER
-    // decides to wake it — never later. See goo_sched_block_begin in
+    // decides to wake it — never later. See sched_block_begin in
     // src/runtime/concurrency.c and tests/models/README.md, "The C-level fix".
     int blocked_goroutines;
 } goo_deadlock_detector_t;
@@ -788,25 +788,74 @@ void goo_deadlock_shutdown(void);
 void goo_deadlock_enable(int enable);
 int goo_deadlock_detected(void);
 
-// The blocked-set protocol. All three take the CHANNEL mutex already held by
-// the caller, and take the scheduler mutex themselves: the lock order is
-// channel, then scheduler, everywhere.
+// THE WAIT PROTOCOL (goroutine parking, design 4a and 4b).
 //
-//   goo_sched_block_begin(&ch->send_waiters)  register, immediately before
-//                                             pthread_cond_wait
-//   goo_sched_block_end(&ch->send_waiters)    idempotent unregister,
-//                                             immediately after it returns
-//   goo_sched_wake_waiters(&ch->send_waiters) unregister EVERY waiter on one
-//                                             condvar, immediately before the
-//                                             pthread_cond_broadcast that
-//                                             wakes them
+// One waiter node for each wait, on the stack of the waiter, and one wait
+// queue for each wait site. A goroutine that waits PARKS: it saves its
+// context with swapcontext and gives its worker thread back, so a blocked
+// goroutine holds no OS thread. An OS thread that waits (main, or a thread
+// of a C test) waits on its own condvar, the thread parker.
 //
-// `waiters` is the head of the waiter list of the condition variable the
-// caller is about to wait on or wake. It is NULL only for a wait that no
-// wake site can ever reach (goo_chan_nil_block).
-void goo_sched_block_begin(goo_goroutine_t** waiters);
-void goo_sched_block_end(goo_goroutine_t** waiters);
-void goo_sched_wake_waiters(goo_goroutine_t** waiters);
+// LOCK ORDER, everywhere: the wait-list lock (a channel mutex, a WaitGroup
+// mutex, the internal lock of a sync.Mutex), then the timer lock, then the
+// scheduler mutex. A thread that holds the scheduler mutex takes no other
+// lock.
+//
+//   goo_sched_wait_on(&q, lk)    the caller holds lk and found its predicate
+//                                false. Links a node at the tail of q,
+//                                joins the detector's blocked set (a
+//                                goroutine only), parks, and returns with lk
+//                                held again after ONE wake. The caller
+//                                checks its predicate again in a while loop.
+//   goo_sched_wake_waiters(&q)   the caller holds lk. Removes EVERY node
+//                                (a broadcast). A goroutine leaves the
+//                                blocked set AND joins the ready queue in one
+//                                scheduler-mutex section.
+//   goo_sched_wake_one(&q)       the same for the head node only.
+//
+// A goroutine is in the blocked set from its registration until the waker
+// that removes its node decides to wake it, never later. Thread waiters are
+// never counted. The instant check for main runs before a thread waits.
+typedef struct goo_tparker {
+    goo_cond_t* cond;      // one for each OS thread, made lazily
+} goo_tparker_t;
+
+typedef struct goo_waiter {
+    goo_goroutine_t*   g;      // non-NULL: a goroutine waits
+    goo_tparker_t*     tp;     // non-NULL: an OS thread waits (main, a C test thread)
+    struct goo_waiter* next;   // the link in ONE wait queue, guarded by the queue's lock
+    int                woken;  // thread waiters only, written under the queue's lock
+} goo_waiter_t;
+
+// The zero value is an empty queue. The lock of the wait site guards it.
+typedef struct goo_waitq {
+    goo_waiter_t* head;
+    goo_waiter_t* tail;
+} goo_waitq_t;
+
+// Caller holds *lk. Links a node at the TAIL of *q and waits for ONE wake.
+// Returns with *lk held again. The caller re-checks its predicate in a while loop.
+void goo_sched_wait_on(goo_waitq_t* q, goo_mutex_t* lk);
+// Caller holds the lock that guards *q. Removes and wakes EVERY node (broadcast).
+void goo_sched_wake_waiters(goo_waitq_t* q);
+// Caller holds the lock that guards *q. Removes and wakes the HEAD node only.
+// Returns 1 if it woke a node, 0 if *q was empty.
+int  goo_sched_wake_one(goo_waitq_t* q);
+// A goroutine: registers with no queue and parks for ever. A thread: the
+// main instant check, then sleeps for ever.
+void goo_sched_park_forever(void) __attribute__((noreturn));
+// A goroutine parks on the timer thread for at least ns nanoseconds and holds
+// no worker while it sleeps. It is NOT in the blocked set: the timer will wake
+// it, so it is live. A thread (main, a C test thread) calls
+// goo_platform_sleep_ns. ns == 0 returns at once.
+void goo_sched_sleep_ns(uint64_t ns);
+// A goroutine calls this immediately before a call that can block in the
+// kernel or in a foreign library. A thread that is not a goroutine: no-op.
+void goo_sched_enter_blocking(void);
+// The same goroutine calls this immediately after that call returns.
+void goo_sched_exit_blocking(void);
+// Rules for a caller (design 4c): hold no runtime lock across the call, and do
+// not park between the enter and the exit.
 void goo_deadlock_abort(void) __attribute__((noreturn));
 
 // Channel pattern operations
@@ -862,10 +911,12 @@ struct goo_cond {
 };
 
 // Wait group structure
+// The wait queue replaces the condvar: a goroutine that calls Wait parks and
+// holds no worker (design 4b, "sync.WaitGroup"). `mutex` is the wait-list lock.
 struct goo_waitgroup {
     goo_mutex_t* mutex;
-    goo_cond_t* cond;
-    int counter;
+    goo_waitq_t waiters;   // guarded by mutex
+    int counter;           // guarded by mutex
 };
 
 // Goroutine structure (simplified for header)
@@ -887,6 +938,11 @@ struct goo_goroutine {
     
     struct goo_goroutine* next;
     goo_defer_state_t defer;   // chain of the defer frames this goroutine is inside
+    // The quantum register of this goroutine (qir_sim.c), or NULL before its
+    // first quantum operation. It belongs to the goroutine and not to the OS
+    // thread, because a parked goroutine can resume on another thread. The
+    // worker that reaps the goroutine frees it.
+    void* qir_state;
     uint64_t id;
     uint64_t creation_time;
     
@@ -895,18 +951,21 @@ struct goo_goroutine {
     int waiting_for_send;  // 1 for send, 0 for receive
 
     // 2026-09-02, the detector's blocked SET. counted_blocked is this
-    // goroutine's membership bit, and it makes registration and unregistration
-    // idempotent: a spurious return from pthread_cond_wait re-checks its
-    // predicate and re-waits, so it reaches goo_sched_block_end and then
-    // goo_sched_block_begin again. next_waiter links the goroutine into ONE
-    // condition variable's waiter list (goo_channel::send_waiters for not_full,
-    // ::recv_waiters for not_empty); a goroutine waits on one condvar at a
-    // time, so one link is enough. Both are written with the channel mutex AND
-    // the scheduler mutex held. A bit alone is not enough: the broadcaster must
-    // clear the bit of each waiter it wakes, so it needs their identities —
-    // see tests/models/README.md, "Ruling 2".
+    // goroutine's membership bit. The goroutine sets it, and sets state to
+    // BLOCKED, in ONE scheduler-mutex section before it parks (ruling 11 of
+    // the parking plan). The waker that removes its wait node clears it in the
+    // scheduler-mutex section that pushes the goroutine to the ready queue.
+    // Written with the wait-list lock AND the scheduler mutex held. A bit
+    // alone is not enough: the waker must clear the bit of each waiter it
+    // wakes, so it needs their identities, which the wait nodes give it — see
+    // tests/models/README.md, "Ruling 2".
     int counted_blocked;
-    struct goo_goroutine* next_waiter;
+
+    // 1 from the moment a worker swaps into this goroutine until that worker
+    // is back on its own stack. A worker asserts 0 before each swap-in: a
+    // second worker that swaps into a context that is not yet saved is the
+    // double run of design risk 1.
+    _Atomic int on_cpu;
 };
 
 // Subscriber node for pub/sub pattern
@@ -929,30 +988,24 @@ struct goo_channel {
     char* endpoint;
     
     goo_mutex_t* mutex;
-    goo_cond_t* not_empty;
-    goo_cond_t* not_full;
-    
+
     int closed;
     uint64_t id;
 
-    // The deadlock detector's waiter lists, one per condition variable, linked
-    // through goo_goroutine::next_waiter and guarded by `mutex` above.
-    // send_waiters holds the goroutines parked on not_full, recv_waiters those
-    // parked on not_empty. main is never on either list, because main is never
-    // counted in blocked_goroutines. Empty until 2026-09-02, when the detector
-    // stopped being a tally and became a set.
-    struct goo_goroutine* send_waiters;
-    struct goo_goroutine* recv_waiters;
+    // The wait queues, guarded by `mutex` above (design 4b). recv_waiters
+    // holds the receivers that wait for a value. send_waiters holds the
+    // senders that wait for a free slot AND the rendezvous senders that wait
+    // for their value to be consumed: both classes are safe because every
+    // wake is a broadcast. Goroutines and thread waiters (main) both link
+    // here; only the goroutines are counted in blocked_goroutines.
+    goo_waitq_t send_waiters;
+    goo_waitq_t recv_waiters;
 
     // Unbuffered (capacity == 0) rendezvous handoff: a sender parks one value in
     // rv_slot (rv_full = 1) and blocks until a receiver copies it out and clears
-    // rv_full. Reuses not_empty (receivers wait) and not_full (senders wait).
+    // rv_full. Receivers wait on recv_waiters, senders on send_waiters.
     void* rv_slot;
     int rv_full;
-    // The receivers that wait in goo_chan_recv for a value to be parked.
-    // A non-blocking send (a select case) may hand over only when one is
-    // there to take the value: read and written under ::mutex.
-    int rv_recv_waiting;
     
     // Pattern-specific data
     union {
@@ -989,18 +1042,31 @@ typedef struct {
 
 // Scheduler structure (simplified for header)
 struct goo_scheduler {
-    goo_goroutine_t* ready_queue;
-    goo_goroutine_t* current_goroutine;
-    
-#ifdef GOO_PLATFORM_UNIX
-    goo_thread_t** os_threads;
-    ucontext_t main_context;
-#endif
+    goo_goroutine_t* ready_queue;   // FIFO: pop at the head, push at ready_tail
+    goo_goroutine_t* ready_tail;
     
     int num_threads;
     int running;
     
     goo_mutex_t* scheduler_mutex;
+    // RUN TOKENS (design 4c), all guarded by scheduler_mutex. A worker thread
+    // runs goroutines only while it holds a token. The worker threads are in
+    // the slot table of concurrency.c, which replaces os_threads.
+    int gomaxprocs;    // the number of tokens, fixed at init
+    int tokens_free;   // tokens that no thread holds
+    int nthreads;      // worker threads that exist, spares included (<= GOO_MAX_THREADS)
+    int nblocking;     // goroutines between enter and exit
+    // TWO condvars (plan ruling 2). A worker WITH a token waits for work on
+    // idle_cond; nidle counts those waiters. A worker WITHOUT a token waits
+    // for a token on token_cond; nspare_wait counts those. idle_signals and
+    // spare_signals count the signals sent and not yet consumed, so that a
+    // kick wakes a waiter that no earlier signal claimed.
+    goo_cond_t* idle_cond;
+    int nidle;
+    int idle_signals;
+    goo_cond_t* token_cond;
+    int nspare_wait;
+    int spare_signals;
     uint64_t next_goroutine_id;
     uint64_t next_channel_id;
     
@@ -1014,6 +1080,23 @@ void goo_mutex_free(goo_mutex_t* mutex);
 void goo_mutex_lock(goo_mutex_t* mutex);
 void goo_mutex_unlock(goo_mutex_t* mutex);
 int goo_mutex_try_lock(goo_mutex_t* mutex);
+
+// The goroutine-owned sync.Mutex (design 4b and 4e). It has NO OS owner, so any
+// goroutine, or main, can unlock it, which Go permits (G6). `lk` is the internal
+// lock of the runtime and it is held for a short time only. A goroutine that
+// waits for the Mutex parks and holds no worker.
+typedef struct goo_gmutex {
+    goo_mutex_t* lk;        // internal, short hold
+    int          locked;    // guarded by lk
+    goo_waitq_t  waiters;   // guarded by lk
+} goo_gmutex_t;
+
+goo_gmutex_t* goo_gmutex_new(void);
+void          goo_gmutex_free(goo_gmutex_t* m);
+void          goo_gmutex_lock(goo_gmutex_t* m);
+// Panics "sync: unlock of unlocked mutex" on an unlocked Mutex. It releases
+// lk before it panics.
+void          goo_gmutex_unlock(goo_gmutex_t* m);
 
 goo_waitgroup_t* goo_waitgroup_new(void);
 void goo_waitgroup_free(goo_waitgroup_t* wg);

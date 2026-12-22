@@ -348,13 +348,17 @@ int main(void) {
     }
 
     // -----------------------------------------------------------------
+    // Rows 13 to 16 read ONE stream in order, as a program does. The runtime
+    // reads descriptor 0 ahead into its own buffer, and end of file is sticky,
+    // so a new file on descriptor 0 between two rows would not be a new stream.
+    const char* const last_line = "no newline at eof";
     goo_check_row(13, "goo_os_read_line returns one line without its trailing newline");
     {
         char p[512];
         tmp_path(p, sizeof p, "row13_stdin.txt");
-        const char* fixture = "first line\nsecond line\n";
+        const char* fixture = "first line\nwindows style\r\nno newline at eof";
         write_fixture(p, fixture, strlen(fixture));
-        goo_check(redirect_stdin_from(p), "stdin was redirected to the row13 fixture");
+        goo_check(redirect_stdin_from(p), "stdin was redirected to the fixture of rows 13 to 16");
 
         goo_string_t out;
         int rc = goo_os_read_line(&out);
@@ -370,12 +374,6 @@ int main(void) {
     // -----------------------------------------------------------------
     goo_check_row(14, "goo_os_read_line strips a trailing \\r from a CRLF line");
     {
-        char p[512];
-        tmp_path(p, sizeof p, "row14_stdin.txt");
-        const char* fixture = "windows style\r\n";
-        write_fixture(p, fixture, strlen(fixture));
-        goo_check(redirect_stdin_from(p), "stdin was redirected to the row14 fixture");
-
         goo_string_t out;
         int rc = goo_os_read_line(&out);
         goo_check(rc == 1, label("read_line ok=%d, want 1", rc));
@@ -384,45 +382,31 @@ int main(void) {
                   label("line = \"%.*s\", want \"windows style\" with the \\r stripped",
                         (int)out.length, out.data ? out.data : ""));
         goo_free(out.data);
-        unlink(p);
     }
 
     // -----------------------------------------------------------------
     goo_check_row(15, "a final line with no trailing newline is still a successful read");
     {
-        char p[512];
-        tmp_path(p, sizeof p, "row15_stdin.txt");
-        const char* fixture = "no newline at eof";
-        write_fixture(p, fixture, strlen(fixture));
-        goo_check(redirect_stdin_from(p), "stdin was redirected to the row15 fixture");
-
         goo_string_t out;
         int rc = goo_os_read_line(&out);
         goo_check(rc == 1, label("read_line ok=%d, want 1 (EOF-terminated read is still success)", rc));
-        goo_check(out.data != NULL && out.length == strlen(fixture) &&
-                      memcmp(out.data, fixture, out.length) == 0,
+        goo_check(out.data != NULL && out.length == strlen(last_line) &&
+                      memcmp(out.data, last_line, out.length) == 0,
                   label("line = \"%.*s\", want \"%s\"",
-                        (int)out.length, out.data ? out.data : "", fixture));
+                        (int)out.length, out.data ? out.data : "", last_line));
         goo_free(out.data);
-        unlink(p);
     }
 
     // -----------------------------------------------------------------
-    goo_check_row(16, "a stream with zero bytes reports EOF and ok=0");
+    goo_check_row(16, "a stream with no bytes left reports EOF and ok=0");
     {
-        char p[512];
-        tmp_path(p, sizeof p, "row16_stdin.txt");
-        write_fixture(p, "", 0);
-        goo_check(redirect_stdin_from(p), "stdin was redirected to the row16 (empty) fixture");
-
         goo_string_t out;
         int rc = goo_os_read_line(&out);
-        goo_check(rc == 0, label("read_line(empty stream) ok=%d, want 0", rc));
+        goo_check(rc == 0, label("read_line(at end of file) ok=%d, want 0", rc));
         // The EOF branch hands back a STATIC message (io.c's eof_msg), not a
         // heap one -- this row must not free(out.data).
         goo_check(out.data != NULL && strstr(out.data, "EOF") != NULL,
                   label("message = \"%s\", want it to mention EOF", out.data ? out.data : "(null)"));
-        unlink(p);
     }
 
     // -----------------------------------------------------------------

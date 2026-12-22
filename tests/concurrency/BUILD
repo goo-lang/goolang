@@ -19,6 +19,23 @@ exports_files(
 
 exports_files(["judge.sh", "soak_run.sh"])
 
+# The C drivers of the parking gates (//tests/probes:park_*), which the scripts
+# compile with the host compiler. //tests/sim builds the first one against the
+# simulator (sim_park_run).
+exports_files(
+    [
+        "park_lost_wake_stress.c",
+        "park_handoff_stress.c",
+        "park_scale_stress.c",
+        "park_timer_test.c",
+        "fanin_stress.c",
+    ],
+    visibility = [
+        "//tests/probes:__pkg__",
+        "//tests/sim:__pkg__",
+    ],
+)
+
 # The C drivers that sim-false-deadlock-selftest builds against the simulator.
 filegroup(
     name = "sim_drivers",
@@ -70,6 +87,23 @@ _STRESS_DEPS = [
     "//src/runtime",
 ]
 
+# A goroutine that parks can resume on another OS thread. ThreadSanitizer keeps
+# one shadow call stack for each OS thread, and it learns of a swapcontext only
+# through its fiber API, which the runtime does not call (Task B9 of the parking
+# plan, deferred by the owner on 2026-11-27). An instrumented program whose
+# goroutines park then corrupts that shadow stack: fanin_stress died in
+# sanitizer_stackdepot.cpp:39 or hung in 6 of 6 runs, and the same source
+# without -fsanitize=thread passed 6 of 6 (2026-12-22). So these programs are
+# not instrumented. They still run under --config=tsan with its interceptors.
+_PARKS_COPTS = ["-fno-sanitize=thread"]
+
+# The counted wait sites that the two detector gates cover, one test for each.
+_WAIT_SHAPES = [
+    "chan",
+    "wg",
+    "mutex",
+]
+
 # Makefile mt-scheduler-stress (recipe line 737): `timeout 60`, exit 0.
 goo_cc_test(
     name = "mt_scheduler_stress_bin",
@@ -104,6 +138,7 @@ sh_test(
 goo_cc_test(
     name = "chan_mt_stress_bin",
     srcs = ["chan_mt_stress.c"],
+    copts = _PARKS_COPTS,
     tags = ["manual"],
     deps = _STRESS_DEPS,
 )
@@ -127,13 +162,14 @@ sh_test(
 
 # Makefile fanin-stress (line 764): the unbuffered fan-in lost-wakeup
 # regression (2026-07-10 review finding). `timeout 120`, exit 0. The
-# not_full condvar serves two sender wait-predicates; a single signal could
-# strand a slot-waiter for ever. The gates TSV says this gate needs
+# send_waiters queue serves two sender wait-predicates; a wake of one waiter
+# could strand a slot-waiter for ever. The gates TSV says this gate needs
 # `clang -fblocks`: that note is stale, the recipe uses $(CC) and the Makefile
 # says (line 49-53) that no user of the blocks build remains.
 goo_cc_test(
     name = "fanin_stress_bin",
     srcs = ["fanin_stress.c"],
+    copts = _PARKS_COPTS,
     tags = ["manual"],
     deps = _STRESS_DEPS,
 )
@@ -164,27 +200,37 @@ sh_test(
 goo_cc_test(
     name = "deadlock_poll_test_bin",
     srcs = ["deadlock_poll_test.c"],
+    copts = _PARKS_COPTS,
     tags = ["manual"],
     deps = _STRESS_DEPS,
 )
 
-sh_test(
+[
+    sh_test(
+        name = "deadlock_poll_%s" % shape,
+        size = "small",
+        srcs = ["judge.sh"],
+        args = [
+            "--timeout",
+            "10",
+            "--rc",
+            "2",
+            "--stdout-empty",
+            "--stderr-grep",
+            "'all goroutines are asleep - deadlock!'",
+            "--",
+            "$(rootpath :deadlock_poll_test_bin)",
+            shape,
+        ],
+        data = [":deadlock_poll_test_bin"],
+        tags = ["cpu:5"],
+    )
+    for shape in _WAIT_SHAPES
+]
+
+test_suite(
     name = "deadlock_poll_probe",
-    size = "small",
-    srcs = ["judge.sh"],
-    args = [
-        "--timeout",
-        "10",
-        "--rc",
-        "2",
-        "--stdout-empty",
-        "--stderr-grep",
-        "'all goroutines are asleep - deadlock!'",
-        "--",
-        "$(rootpath :deadlock_poll_test_bin)",
-    ],
-    data = [":deadlock_poll_test_bin"],
-    tags = ["cpu:5"],
+    tests = [":deadlock_poll_%s" % shape for shape in _WAIT_SHAPES],
 )
 
 # Makefile false-deadlock-probe (line 782), main path. The detector must NOT
@@ -196,31 +242,41 @@ sh_test(
 goo_cc_test(
     name = "false_deadlock_test_bin",
     srcs = ["false_deadlock_test.c"],
+    copts = _PARKS_COPTS,
     tags = ["manual"],
     deps = _STRESS_DEPS + ["//include:goo_os_h"],
 )
 
-sh_test(
+[
+    sh_test(
+        name = "false_deadlock_%s" % shape,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["judge.sh"],
+        args = [
+            "--timeout",
+            "60",
+            "--rc",
+            "0",
+            "--env",
+            "GOO_TEST_WAKE_DELAY_NS=100000000",
+            "--min-wake-delay-ns",
+            "10000000",
+            "--stdout-grep",
+            "'^false-deadlock-probe OK'",
+            "--",
+            "$(rootpath :false_deadlock_test_bin)",
+            shape,
+        ],
+        data = [":false_deadlock_test_bin"],
+        tags = ["cpu:5"],
+    )
+    for shape in _WAIT_SHAPES
+]
+
+test_suite(
     name = "false_deadlock_probe",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["judge.sh"],
-    args = [
-        "--timeout",
-        "60",
-        "--rc",
-        "0",
-        "--env",
-        "GOO_TEST_WAKE_DELAY_NS=100000000",
-        "--min-wake-delay-ns",
-        "10000000",
-        "--stdout-grep",
-        "'^false-deadlock-probe OK'",
-        "--",
-        "$(rootpath :false_deadlock_test_bin)",
-    ],
-    data = [":false_deadlock_test_bin"],
-    tags = ["cpu:5"],
+    tests = [":false_deadlock_%s" % shape for shape in _WAIT_SHAPES],
 )
 
 # ---------------------------------------------------------------------------
