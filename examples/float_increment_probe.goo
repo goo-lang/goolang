@@ -1,0 +1,97 @@
+package main
+
+import "fmt"
+
+// `x++` and `x--` add and subtract one of the operand's type. The integer
+// instruction was used for each type, so a float gave invalid IR (#585).
+
+type P struct {
+	f float64
+	n int
+	u uint8
+}
+
+type Celsius float64
+
+var g = 1.5
+
+func index() int {
+	fmt.Println("index")
+	return 1
+}
+
+func main() {
+	x := 1.5
+	x++
+	fmt.Println(x)
+	x--
+	x--
+	x--
+	fmt.Println(x)
+
+	var y float32 = 0.25
+	y++
+	fmt.Println(y)
+
+	g++
+	fmt.Println(g)
+
+	var c Celsius = 2.5
+	c--
+	fmt.Println(float64(c))
+
+	p := P{1.5, 2, 255}
+	p.f++
+	p.n--
+	p.u++
+	q := &p
+	q.f++
+	fmt.Println(p.f, p.n, p.u)
+
+	ptr := &x
+	(*ptr)++
+	fmt.Println(x)
+
+	s := []float64{1, 2}
+	s[0]--
+	s[index()]++
+	a := [2]float32{1, 2}
+	a[1]++
+	fmt.Println(s, a)
+
+	// A missing key counts from zero.
+	m := map[string]float64{"a": 1.5}
+	m["a"]++
+	m["b"]--
+	m["a"] += 1
+	m["a"] += 0.25
+	m["b"] -= 2
+	m["b"] *= 1.5
+	fmt.Println(m["a"], m["b"], len(m))
+	m32 := map[int]float32{1: 1.5}
+	m32[1]++
+	m32[1] += 0.5
+	fmt.Println(m32[1])
+
+	for t := 0.5; t < 3; t++ {
+		fmt.Println(t)
+	}
+
+	add := func() { x++ }
+	add()
+	add()
+	fmt.Println(x)
+
+	// One more is below the precision of a float32 here, and not of a float64.
+	big := 16777216.0
+	var small float32 = 16777216
+	big++
+	small++
+	fmt.Println(big == 16777217, small == 16777216)
+
+	var b uint8 = 255
+	b++
+	var i int8 = -128
+	i--
+	fmt.Println(b, i)
+}

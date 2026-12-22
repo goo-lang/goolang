@@ -443,12 +443,17 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
         case AST_CATCH_EXPR:
             return type_check_catch_expr(checker, expr);
         case AST_POSTFIX_EXPR: {
-            // `j++` / `j--` — type is the operand's type. Operand must
-            // be an integer-valued lvalue; codegen does the actual
-            // load/inc/store.
+            // `j++` / `j--`: the type is the operand's type, and it must be
+            // numeric. Codegen adds or subtracts one of that type, and it
+            // reports an operand that is not an lvalue.
             PostfixExprNode* p = (PostfixExprNode*)expr;
             Type* t = type_check_expression(checker, p->operand);
             if (!t) return NULL;
+            if (!type_is_poison(t) && !type_is_numeric(t)) {
+                type_error(checker, expr->pos, "%s requires a numeric operand, got %s",
+                           p->operator == TOKEN_INCREMENT ? "++" : "--", type_to_string(t));
+                return NULL;
+            }
             expr->node_type = t;
             return t;
         }

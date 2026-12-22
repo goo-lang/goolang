@@ -1,0 +1,12 @@
+package main
+
+import "fmt"
+
+func next[T any](x T) T {
+	x++
+	return x
+}
+
+func main() {
+	fmt.Println(next(1))
+}
