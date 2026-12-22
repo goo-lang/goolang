@@ -1429,6 +1429,10 @@ void type_array_mark_comptime(Type* t, ASTNode* length_expr);
 // Type.data.array.comptime_length so const-index validation defers too).
 int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr);
 
+// 1 if a variable or a function of the program hides the builtin `name`, so a
+// call through the name is not a call of the builtin.
+int name_is_user_shadowed(TypeChecker* checker, const char* name);
+
 // Fold a compile-time string constant — string literals joined by `+` — into a
 // freshly malloc'd byte buffer. On success returns 1, writes *out (the buffer,
 // which the caller must free) and *out_len (the byte length, embedded NULs

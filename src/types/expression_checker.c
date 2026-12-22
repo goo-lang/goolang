@@ -2721,7 +2721,7 @@ Type* type_check_make_chan_call(TypeChecker* checker, CallExprNode* call, ASTNod
 // Codegen mirrors this via type_checker_lookup_variable so the two stages agree
 // (avoids the silent miscompile where the checker calls through but codegen
 // still converts).
-static int name_is_user_shadowed(TypeChecker* checker, const char* name) {
+int name_is_user_shadowed(TypeChecker* checker, const char* name) {
     if (!checker || !name) return 0;
     // fix/builtin-shadow-seeding: exclude is_builtin matches. Type-conversion
     // names (int/string/...) are never registered in scope at all, so any
