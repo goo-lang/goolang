@@ -67,6 +67,24 @@ void reinterpret_grouped_names(ASTNode* list) {
     }
 }
 
+// Make `func` a method: the receiver is the head of the params, so each pass
+// that walks them handles it as an ordinary parameter. Many of those passes
+// count a parameter by its name, so `func (T) m(a int)` gets the name that
+// `func (_ T) m(a int)` has. Without a name, each later parameter would take the
+// position of the one before it (issue #576).
+void func_set_receiver(FuncDeclNode* func, ASTNode* receiver, ASTNode* params) {
+    VarDeclNode* recv = (VarDeclNode*)receiver;
+    if (recv->name_count == 0U) {
+        recv->names = (char**)xmalloc(sizeof(char*));
+        recv->names[0] = xstrdup("_");
+        recv->name_count = 1;
+    }
+    receiver->next = params;
+    receiver->tail = (params && params->tail) ? params->tail : params;
+    func->params = receiver;
+    func->receiver = receiver;
+}
+
 // F4: correct deep-copy of a constant-expression node. Deliberately NOT
 // ast_node_copy(): that helper allocates only sizeof(ASTNode) and then writes
 // derived-struct fields past the allocation (a latent heap overflow), so it

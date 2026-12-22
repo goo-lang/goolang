@@ -1,0 +1,98 @@
+package main
+
+import "fmt"
+
+// A method can leave out the name of its receiver. The receiver is still the
+// first argument of the call, so each parameter keeps its own position.
+type Empty struct{}
+
+type Pair struct {
+	a int
+	b int
+}
+
+type Number int
+
+type Names []string
+
+type Shape interface {
+	Scale(by int, label string) string
+}
+
+func (Empty) Length(k string) int { return len(k) }
+
+func (*Pair) Join(left string, right string) string { return left + "-" + right }
+
+func (Pair) Digits(x int, y int, z int) int { return x*100 + y*10 + z }
+
+func (Number) Same(v int) int { return v }
+
+func (Number) Scale(by int, label string) string { return label + "!" }
+
+func (Pair) Scale(by int, label string) string {
+	if by > 2 {
+		return label + label
+	}
+	return label
+}
+
+func (Names) Count(more []string, extra int) int { return len(more) + extra }
+
+func (Pair) Result(v float64) (half float64, ok bool) {
+	half = v / 2
+	ok = v > 1
+	return
+}
+
+func (Pair) Sum(first int, rest ...int) int {
+	total := first
+	for _, v := range rest {
+		total += v
+	}
+	return total
+}
+
+func (Empty) Keep(m map[string]int, k string) func() int {
+	return func() int { return m[k] }
+}
+
+func (Pair) Checked(v int, label string) !string {
+	if v < 0 {
+		return error(label + " is negative")
+	}
+	return label
+}
+
+func (Empty) Nothing() int { return 4 }
+
+func (Pair) Skip(_ int, v int) int { return v }
+
+func (_ Pair) Blank(v int) int { return v }
+
+func (p Pair) Named(v int) int { return p.a*10 + v }
+
+func main() {
+	var e Empty
+	p := Pair{a: 7, b: 8}
+	var n Number = 5
+	names := Names{"x"}
+	fmt.Println(e.Length("abc"), e.Nothing())
+	fmt.Println((&p).Join("l", "r"), p.Join("m", "n"))
+	fmt.Println(p.Digits(1, 2, 3), n.Same(3), names.Count([]string{"a", "b"}, 5))
+	for _, s := range []Shape{n, p} {
+		fmt.Println(s.Scale(3, "s"))
+	}
+	half, ok := p.Result(3.0)
+	fmt.Println(half, ok)
+	fmt.Println(p.Sum(1), p.Sum(1, 2, 3))
+	get := e.Keep(map[string]int{"k": 9}, "k")
+	fmt.Println(get())
+	good := p.Checked(1, "one") catch e { "bad" }
+	fmt.Println(good)
+	bad := p.Checked(0-1, "two") catch e { e.Error() }
+	fmt.Println(bad)
+	f := p.Digits
+	fmt.Println(f(4, 5, 6))
+	defer fmt.Println("deferred", p.Digits(9, 8, 7))
+	fmt.Println(p.Blank(2), p.Named(2), p.Skip(1, 6))
+}

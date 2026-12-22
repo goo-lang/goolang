@@ -75,6 +75,7 @@ TokenType bison_token_to_token_type(int bison_token);
 // Go grouped-name shorthand `(x, y int)` == `(x int, y int)` for a parsed
 // parameter/result list. Shared by func params and results.
 void reinterpret_grouped_names(ASTNode* list);
+void func_set_receiver(FuncDeclNode* func, ASTNode* receiver, ASTNode* params);
 
 // F4 grouped-const desugaring -----------------------------------------------
 //   clone_const_value   — correct deep-copy of a const-expr node (NOT
