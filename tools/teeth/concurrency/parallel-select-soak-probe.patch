@@ -1,8 +1,7 @@
 diff --git a/src/runtime/channels.c b/src/runtime/channels.c
-index 4c6a2e33..3f85fcfa 100644
 --- a/src/runtime/channels.c
 +++ b/src/runtime/channels.c
-@@ -704,6 +704,9 @@ int goo_select(goo_select_case_t* cases, size_t num_cases, int64_t timeout_ns) {
+@@ -747,6 +747,9 @@
              if (!case_ptr->channel) {
                  continue;  // Inactive slot (default placeholder).
              }
@@ -10,5 +9,5 @@ index 4c6a2e33..3f85fcfa 100644
 +                continue;   // CONTROL: the second receive case is never polled
 +            }
  
-             int ok = case_ptr->is_send
-                          ? goo_chan_try_send(case_ptr->channel, case_ptr->data)
+             const int polled = case_ptr->is_send
+                                    ? chan_poll_send(case_ptr->channel, case_ptr->data)

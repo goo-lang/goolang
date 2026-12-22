@@ -85,7 +85,8 @@ unset`, or `HAND-SET` when `GOO_TEST_WAKE_DELAY_NS` is in the environment).
 - **`--expect VERDICT`.** A seed succeeds when it reaches this verdict
   (default `pass`). `deadlock_poll_test` is a real deadlock by construction,
   so it runs with `--expect runtime-deadlock-abort`, and a seed that reads
-  `pass` there fails. `replay-mismatch` cannot be expected.
+  `pass` there fails. `replay-mismatch` cannot be expected. That name is the
+  probe's own: a `deadlock` whose header says `detail=runtime-detector`.
 - **Traces.** The trace dir is a fresh `mktemp -d` under `$TMPDIR`. A seed
   that succeeds keeps no trace. A seed that fails keeps its trace (and
   `.out`, `.err`), but only for the first 8 such seeds: a program that fails
@@ -99,8 +100,8 @@ unset`, or `HAND-SET` when `GOO_TEST_WAKE_DELAY_NS` is in the environment).
   is named in the verdict line as `HAND-SET`.
 - **Probe exit:** 0 every seed succeeded; 1 a seed failed; 14 a replay
   differed; 2 a tool failure (usage, build, a broken self-test pipeline).
-  Note that 2 is also the runtime's `runtime-deadlock-abort` code for ONE
-  seed; the probe's own 2 is always a tool failure.
+  A seed can also exit 2 (a panic, for example); the probe's own 2 is always a
+  tool failure.
 - **`--self-test [--cc "<compiler>"]`** proves the probe can go red: (a) the wake-site mutant
   aborts on at least one of seeds 1..256 and replays byte for byte; (b)
   `sim_invariant_test` reads `invariant` with `unlock-not-owner`; (c) the
@@ -157,14 +158,13 @@ The audit table is in
 | Verdict | Exit | Meaning |
 |---|---|---|
 | `pass` | 0 | the program's `main` returned 0 on coroutine 0, and its own result check held |
-| `runtime-deadlock-abort` | 2 | the runtime's `goo_deadlock_abort` (the trace header calls this `exit`; classify by the exit code) |
-| `sim-deadlock` | 10 | nothing runnable, nothing sleeping |
+| `deadlock` | 10 | nothing runnable and nothing sleeping, or the runtime's `goo_deadlock_abort` (`detail=runtime-detector`; before 2026-12-22 that was exit 2, with the header label `exit`) |
 | `invariant` | 11 | a seam check failed; the header's `detail=` names which |
 | `step-limit` | 12 | `GOO_SIM_STEP_LIMIT` reached |
 | `time-limit` | 13 | `GOO_SIM_TIME_LIMIT_NS` reached |
 | `replay-mismatch` | 14 | the driver's replay differed (the driver's verdict, never a process's) |
 | `limit-<name>` | 15 | a static table is full; the header says `verdict=limit-<name>` |
-| `crash-<n>` | other | a signal or another exit code (an assertion is 134, SIGABRT) |
+| `crash-<n>` | other | a signal or another exit code (an assertion is 134, SIGABRT; a panic is 2, which `goo` calls `program-exit`) |
 
 The invariants (`sim_os.c`), by their `detail=` name: `unlock-not-owner`
 (this also covers a double unlock), `recursive-lock`, `wait-without-mutex`
@@ -189,7 +189,7 @@ the user outside this plan.
 `on` clears both and the call returns 0. A clock advance to the deadline
 wakes the thread and the call returns 1. A thread in a timed block counts as
 a sleeper, so the clock can advance to its deadline and the run is not a
-`sim-deadlock`.
+`deadlock`.
 
 ## The limits (`sim.h`, compile-time)
 

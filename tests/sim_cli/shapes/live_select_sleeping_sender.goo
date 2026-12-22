@@ -1,0 +1,24 @@
+// The sender sleeps for 2 s, so the select has no progress for a long time,
+// and it is not a deadlock.
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func late(a chan int) {
+	time.Sleep(2000000000)
+	a <- 1
+}
+
+func main() {
+	a := make(chan int)
+	b := make(chan int)
+	go late(a)
+	select {
+	case v := <-a:
+		fmt.Println("got", v)
+	case <-b:
+	}
+}

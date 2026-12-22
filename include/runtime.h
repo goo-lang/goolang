@@ -780,7 +780,26 @@ typedef struct goo_deadlock_detector {
     // decides to wake it — never later. See sched_block_begin in
     // src/runtime/concurrency.c and tests/models/README.md, "The C-level fix".
     int blocked_goroutines;
+    // NO PROGRESS (#549): the state of sched_no_progress_check_locked in
+    // src/runtime/concurrency.c, where the rule is. The scheduler mutex guards
+    // every field.
+    uint64_t quiet_epoch;      // steps when a goroutine or a thread goes quiet
+    int threads_waiting;       // non-goroutine threads (main) that wait for a wake
+    int pollers;               // goroutines and threads in a select with no deadline
+    int pollers_quiet;         // pollers with a failed round in this epoch
+    int timer_threads;         // 1 after the timer thread started
 } goo_deadlock_detector_t;
+
+// One select with no deadline, as the no-progress check sees it. The caller
+// zeroes it. goo_select calls the three functions around its poll rounds.
+typedef struct goo_select_watch {
+    uint64_t round_epoch;    // quiet_epoch when the current round started
+    uint64_t failed_epoch;   // the epoch in which pollers_quiet counts it, or 0
+    int joined;              // counted in pollers
+} goo_select_watch_t;
+void goo_sched_select_round(goo_select_watch_t* w);    // before each round
+void goo_sched_select_failed(goo_select_watch_t* w);   // it looked at every case, and none was ready
+void goo_sched_select_done(goo_select_watch_t* w);     // the select ends: a case was ready, or a panic
 
 // Deadlock detection functions
 int goo_deadlock_init(void);

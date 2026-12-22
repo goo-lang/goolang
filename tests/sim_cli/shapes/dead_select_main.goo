@@ -1,0 +1,11 @@
+// Main waits in a select that nobody can satisfy.
+package main
+
+func main() {
+	a := make(chan int)
+	b := make(chan int)
+	select {
+	case <-a:
+	case <-b:
+	}
+}

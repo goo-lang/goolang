@@ -1,0 +1,12 @@
+// Main waits in an empty select and the only goroutine waits on a channel.
+package main
+
+func send(c chan int) {
+	c <- 1
+}
+
+func main() {
+	c := make(chan int)
+	go send(c)
+	select {}
+}

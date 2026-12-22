@@ -1,0 +1,12 @@
+--- a/src/runtime/concurrency.c
++++ b/src/runtime/concurrency.c
+@@ -768,8 +768,7 @@ static void ready_push_locked(goo_goroutine_t* goroutine) {
+ // channel, so no poll round before this point counts any more. The caller
+ // holds the scheduler mutex. The rule is at sched_no_progress_check_locked.
+ static void sched_went_quiet_locked(void) {
+-    g_scheduler->deadlock_detector.quiet_epoch++;
+-    g_scheduler->deadlock_detector.pollers_quiet = 0;
++    (void)0;  /* CONTROL: an old poll round still counts */
+ }
+ 
+ // The main instant check (design 4d). A thread that is not a goroutine is

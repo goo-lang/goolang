@@ -911,7 +911,7 @@ static int test_timed_woken(void) {
 }
 
 /* T15, a timed block that nobody wakes returns 1 at the deadline, and the
- * run is a pass, not sim-deadlock. T16, the same seed twice gives the same
+ * run is a pass, not a deadlock. T16, the same seed twice gives the same
  * trace bytes. */
 static int test_timed_deadline(void) {
     char da[256], db[256];

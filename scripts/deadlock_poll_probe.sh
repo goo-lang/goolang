@@ -6,7 +6,7 @@
 #
 #   - //tests/probes:deadlock_probe runs examples/deadlock_probe.goo, where MAIN blocks on an
 #     empty channel with no goroutine alive. That aborts inside
-#     the main instant check (sched_main_instant_check), before any poll. It
+#     the main instant check (sched_main_instant_check_locked), before any poll. It
 #     spawns no goroutine, so blocked_goroutines is never compared with
 #     num_goroutines and GOO_DEADLOCK_POLL_STREAK is never read.
 #   - false-deadlock-probe asserts the ABSENCE of an abort. It proves the count

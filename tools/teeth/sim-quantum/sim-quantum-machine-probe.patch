@@ -1,8 +1,7 @@
 diff --git a/src/runtime/sim/sim_os.c b/src/runtime/sim/sim_os.c
-index c7c5df40..86a76d4c 100644
 --- a/src/runtime/sim/sim_os.c
 +++ b/src/runtime/sim/sim_os.c
-@@ -131,9 +131,12 @@ void sim_os_set_workers(int workers) {
+@@ -131,9 +131,12 @@
  
  /* Never GOMAXPROCS or the CPU count: a seed must mean the same run on every
   * machine. */
@@ -15,4 +14,4 @@ index c7c5df40..86a76d4c 100644
 +    return host > SIM_WORKERS_MAX ? SIM_WORKERS_MAX : host;
  }
  
- /* A draw of the scheduler's own stream. It does not yield: it orders nothing. */
+ int goo_os_live_threads(void) {

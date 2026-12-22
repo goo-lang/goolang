@@ -1,12 +1,17 @@
 # The programs and the IR checker of the sim-regression gates
 # (scripts/sim_regression_probe.sh): loop_scratch.goo and alloca_in_entry.py
-# for the alloca gate, stack_overflow.goo for the guard-page gate.
+# for the alloca gate, stack_overflow.goo for the guard-page gate. The programs
+# in shapes/ and the packages pkg_deadlock and pkg_pass are for
+# scripts/sim_deadlock_probe.sh.
 filegroup(
     name = "fixtures",
     srcs = glob([
         "*.goo",
         "*.py",
         "*.txt",
+        "pkg_deadlock/*.goo",
+        "pkg_pass/*.goo",
+        "shapes/*.goo",
     ]),
     visibility = ["//tests/probes:__pkg__"],
 )
