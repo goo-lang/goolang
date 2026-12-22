@@ -289,7 +289,7 @@ ValueInfo* codegen_generate_nullable_force_unwrap(CodeGenerator* codegen, TypeCh
 // Generate code for nullable assignment
 int codegen_generate_nullable_assignment(CodeGenerator* codegen, TypeChecker* checker,
                                         LLVMValueRef nullable_target, LLVMValueRef source_value,
-                                        Type* target_type, Type* source_type, Position pos) {
+                                        const Type* target_type, Type* source_type, Position pos) {
     if (!codegen || !nullable_target || !source_value) return 0;
     (void)checker;  // Kept for the public signature.
     
@@ -314,9 +314,6 @@ int codegen_generate_nullable_assignment(CodeGenerator* codegen, TypeChecker* ch
     
     // Store the nullable value
     LLVMBuildStore(codegen->builder, nullable_value, nullable_target);
-    // An `error` IS a nullable, so this is the path a reassigned global error
-    // takes -- and the one the first attempt at the immortality fix missed.
-    codegen_arc_make_global_immortal(codegen, nullable_target, nullable_value, target_type);
     return 1;
 }
 
@@ -394,7 +391,7 @@ ValueInfo* codegen_generate_nullable_force_unwrap(CodeGenerator* codegen, TypeCh
 
 int codegen_generate_nullable_assignment(CodeGenerator* codegen, TypeChecker* checker,
                                         void* nullable_target, void* source_value,
-                                        Type* target_type, Type* source_type, Position pos) {
+                                        const Type* target_type, Type* source_type, Position pos) {
     (void)checker; (void)nullable_target; (void)source_value; (void)target_type; (void)source_type;
     codegen_error(codegen, pos, "LLVM support not available for nullable assignment");
     return 0;

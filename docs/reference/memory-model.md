@@ -48,6 +48,30 @@ Read the BLOCK COUNT first — `main` reads `os.Args` and the runtime copies
 `argv[0]` to the heap unfreed, so the byte total moves with the output path
 length while the block count holds. The figures in this section are for a program with NO goroutines: each scheduler worker owns a heap `goo_thread_t`, and `goo_scheduler_shutdown` is never called, so a program that uses goroutines holds more blocks in use at exit. The number follows the workers and not the goroutines: a program with a channel, a Mutex, a WaitGroup and a sleep in each round holds 22 blocks at `GOMAXPROCS=1` after 100 rounds and after 1,000 (measured 2026-12-22).
 
+### What a release may touch
+
+- **A pointer reaches an object header only with an ownership proof.** A slice
+  or string can be a view (`v[2:]`, `s[16:]`), and the 16 bytes before its
+  pointer are then data of the program. The type and the LLVM shape cannot tell
+  a view from an object. Until #601 each store to a package variable wrote a
+  "never free" count there, and `queue = v[2:]` changed `v[0]` to -1. A package
+  variable needs no mark: a value that comes from one is never proven fresh
+  (`returns_fresh.c`), so no local that holds it gets a release. The replaced
+  object of a package variable is not released either, which is a leak.
+- **A name is not a variable.** The escape passes and the release plan know a
+  variable by its name in one flat table for each function, and an inner block
+  can declare a local with the name of a parameter, a named result or a package
+  variable. Two rules keep the verdict on the correct variable:
+  - The checker records where each identifier lives (`IdentBinding`,
+    `include/ast.h`). In `{ g := 1 }; g = x` the store goes to the package
+    variable, so `x` escapes. An identifier that the checker did not resolve
+    counts as the worst case.
+  - Codegen binds parameters and named results through `vscope_add_param`, which
+    makes no release site.
+
+  `block_escape` still mixes an outer local with a local of the same name inside
+  the `arena` block.
+
 ### What is NOT reclaimed
 
 - **Reference cycles leak.** ADR 0002 names this as the real cost, with no

@@ -1,0 +1,26 @@
+[arc?] numbers: n -> RELEASE_NO_NO_BINDING
+[arc?] numbers: xs -> RELEASE_NO_ESCAPES
+[arc?] numbers: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] drop: xs -> RELEASE_NO_NO_BINDING
+[arc?] drop: k -> RELEASE_NO_NO_BINDING
+[arc?] direct: v -> RELEASE_NO_ESCAPES
+[arc?] shrink: all -> RELEASE_NO_NOT_OWNED
+[arc?] fromCall: v -> RELEASE_NO_ESCAPES
+[arc?] fromLocal: v -> RELEASE_NO_ESCAPES
+[arc?] fromLocal: w -> RELEASE_NO_ESCAPES
+[arc?] inPairs: v -> RELEASE_NO_ESCAPES
+[arc?] inPairs: s -> RELEASE_NO_ESCAPES
+[arc?] ofString: n -> RELEASE_NO_NO_BINDING
+[arc] ofString: released a nested concat operand
+[arc?] ofString: s -> RELEASE_NO_ESCAPES
+[arc?] ofElement: p -> RELEASE_NO_ESCAPES
+[arc?] borrow: q -> RELEASE_NO_NOT_OWNED
+[arc?] borrow: t -> RELEASE_NO_NOT_OWNED
+[arc?] borrow: e -> RELEASE_NO_ESCAPES
+[arc?] shadow: q -> RELEASE_NO_NO_BINDING
+[arc?] shadow: n -> RELEASE_OK
+[arc?] shadow: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] shadow: q -> RELEASE_OK
+[arc] shadow: will release q at scope exit (field=0, dtor=none)
+[arc] main: released a nested concat operand
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

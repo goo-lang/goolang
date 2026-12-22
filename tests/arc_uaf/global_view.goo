@@ -1,0 +1,118 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// A package variable holds a VIEW: a part of a slice or string. A view has no
+// object header. The 16 bytes before it are data of the program, so nothing may
+// treat the value of a package variable as the start of an object.
+
+var queue []int
+var text string
+var rest = numbers(6)[2:]
+var words []string
+var last error = errors.New("none")
+
+func numbers(n int) []int {
+	xs := make([]int, n)
+	for i := 0; i < n; i++ {
+		xs[i] = i + 1
+	}
+	return xs
+}
+
+func drop(xs []int, k int) []int {
+	return xs[k:]
+}
+
+func direct() {
+	v := numbers(4)
+	queue = v[2:]
+	fmt.Println("direct", v, queue)
+}
+
+func shrink() {
+	queue = numbers(8)
+	all := queue
+	for len(queue) > 2 {
+		queue = queue[2:]
+	}
+	fmt.Println("shrink", all, queue)
+}
+
+func fromCall() {
+	v := numbers(5)
+	queue = drop(v, 3)
+	fmt.Println("call", v, queue)
+}
+
+func fromLocal() {
+	v := numbers(5)
+	w := v[2:4]
+	queue = w
+	fmt.Println("local", v, queue)
+}
+
+func inPairs() {
+	v := numbers(5)
+	s := strings.Repeat("pair-", 8)
+	queue, text = v[2:], s[17:]
+	fmt.Println("pairs", v, queue, s, text)
+}
+
+func ofString(n int) {
+	s := strconv.Itoa(n) + "-abcdefghijklmnopqrstuvwxyz"
+	text = s[16:]
+	fmt.Println("string", s, text)
+}
+
+func ofElement() {
+	p := strings.Split("first-long-element-of-all,second", ",")
+	words = p[1:]
+	text = p[0][18:]
+	fmt.Println("element", p, words, text)
+}
+
+// The callers below hold a value of a package variable in a local. The local
+// does not own it, so the end of the function must not release it.
+
+func getQueue() []int { return queue }
+func getText() string { return text }
+func getLast() error  { return last }
+
+func borrow() int {
+	q := getQueue()
+	t := getText()
+	e := getLast()
+	return len(q) + len(t) + len(e.Error())
+}
+
+// The parameter has the value of a package variable, and the local has its name.
+func shadow(q []int) int {
+	n := 0
+	for i := 0; i < 2; i++ {
+		q := numbers(3)
+		n = n + q[2]
+	}
+	return n + len(q)
+}
+
+func main() {
+	direct()
+	shrink()
+	fromCall()
+	fromLocal()
+	inPairs()
+	ofString(1234567)
+	ofElement()
+	queue = numbers(6)
+	last = errors.New("replaced " + strconv.Itoa(len(queue)))
+	for i := 0; i < 3; i++ {
+		fmt.Println("borrow", borrow(), shadow(queue), shadow(rest))
+	}
+	fmt.Println(queue, text, words, rest, last)
+}

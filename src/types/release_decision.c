@@ -2142,10 +2142,6 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     // site: the assignment frees what the slot held, and scope exit frees
     // whatever it holds last.
     //
-    // NOT WHAT #276 DID. That made a reassigned package-level GLOBAL immortal
-    // (3b4757a, 0f25db9, 9068675) so that nothing frees it -- the opposite
-    // direction, and no machinery to copy.
-    //
     // CONDITION 2' replaces condition 2 for a rebound local:
     // all_values_release_safe -- EVERY value that reached the slot is safe to
     // free, because the store cannot tell them apart at run time. The ordinary
