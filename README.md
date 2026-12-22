@@ -144,10 +144,8 @@ Open defects, on 2026-12-21 (each links to its issue):
 
 **Runtime and scheduler**
 
-- [#542](https://github.com/goo-lang/goolang/issues/542): a worker pool on unbuffered channels hangs when `GOMAXPROCS` is 1 or 2.
 - [#545](https://github.com/goo-lang/goolang/issues/545): a stack overflow on `main` (deep recursion at `-O0`) ends with SIGSEGV and no message.
 - [#551](https://github.com/goo-lang/goolang/issues/551): a negative index prints as an unsigned number in the panic message.
-- [#549](https://github.com/goo-lang/goolang/issues/549): under `--sim`, a real deadlock can read `time-limit` instead of `deadlock`.
 
 **Standard library**
 

@@ -136,6 +136,16 @@ int goo_os_fixed_worker_count(void) {
     return g_workers;
 }
 
+int goo_os_live_threads(void) {
+    return (int)sim_threads_live();
+}
+
+/* The runtime's detector and the simulator's empty runnable set are one
+ * verdict. The detail tells them apart (scripts/sim_probe.sh reads it). */
+void goo_os_deadlock_exit(void) {
+    sim_exit_with(SIM_DEADLOCK, SIM_DETAIL_RUNTIME_DEADLOCK);
+}
+
 /* A draw of the scheduler's own stream. It does not yield: it orders nothing. */
 uint64_t goo_os_random_u64(void) {
     return sim_random_u64();

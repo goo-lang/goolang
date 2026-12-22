@@ -117,6 +117,7 @@ typedef struct CompilerOptions {
     bool sim_seeds_set;
     bool sim_first_seed_set;
     bool sim_workers_set;
+    bool sim_expect_deadlock;   // --expect=deadlock: the only value there is
     bool delete_output_after_run;  // P5.3: `goo run` temp binary cleanup
 } CompilerOptions;
 
@@ -250,6 +251,7 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  --first-seed <n>         With --sim, goo test: the first of those seeds (default 1)\n", out);
     fputs("  --trace-dir <dir>        With --sim: where traces go (default ./goo-sim-traces)\n", out);
     fputs("  --sim-workers <n>        With --sim: simulated workers, 1..16 (default 8)\n", out);
+    fputs("  --expect deadlock        With --sim: a run succeeds when it ends in a deadlock\n", out);
     fputs("  --emit-llvm              Emit LLVM IR instead of executable\n", out);
     fputs("  --emit-qir               Emit QIR 1.0 Adaptive Profile LLVM IR\n", out);
     fputs("  --emit-qasm3             Emit OpenQASM 3.0 circuit\n", out);
@@ -352,7 +354,8 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                        : options->sim_seeds_set ? "--seeds"
                        : options->sim_first_seed_set ? "--first-seed"
                        : options->sim_trace_dir ? "--trace-dir"
-                       : options->sim_workers_set ? "--sim-workers" : NULL;
+                       : options->sim_workers_set ? "--sim-workers"
+                       : options->sim_expect_deadlock ? "--expect" : NULL;
     if (!options->sim && (orphan != NULL)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s needs --sim", orphan);
         return false;
@@ -368,7 +371,8 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
     // nothing here.
     const char* run_only = options->sim_seed_set ? "--seed"
                          : options->sim_trace_dir ? "--trace-dir"
-                         : options->sim_workers_set ? "--sim-workers" : NULL;
+                         : options->sim_workers_set ? "--sim-workers"
+                         : options->sim_expect_deadlock ? "--expect" : NULL;
     if ((run_only != NULL) && (mode == GOO_MODE_BUILD)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
                   "%s is for 'goo run' and 'goo test' only (a --sim binary reads its seed from the environment)",
@@ -408,6 +412,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         {"first-seed", required_argument, 0, 0},
         {"trace-dir", required_argument, 0, 0},
         {"sim-workers", required_argument, 0, 0},
+        {"expect", required_argument, 0, 0},
         {"emit-llvm", no_argument, 0, 0},
         {"emit-qir", no_argument, 0, 0},
         {"emit-qasm3", no_argument, 0, 0},
@@ -526,6 +531,14 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
                     }
                     options->sim_workers = (int)workers;
                     options->sim_workers_set = true;
+                } else if (strcmp(long_name, "expect") == 0) {
+                    if (strcmp(arg, "deadlock") != 0) {
+                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                                  "--expect takes one value, 'deadlock', got '%s'", arg);
+                        goo_options_abort(options);
+                        return NULL;
+                    }
+                    options->sim_expect_deadlock = true;
                 } else if (strcmp(long_name, "trace-dir") == 0) {
                     // sim_main.c refuses a directory of 256 bytes or more, and
                     // the trace file name adds to it. Refuse here, where the
@@ -2085,9 +2098,13 @@ static int run_program(const char* path, char** args, int arg_count, bool verbos
 // would split. The default trace directory is left out, as the default is what
 // a replay uses.
 static void print_sim_replay_line(const CompilerOptions* options, const char* verdict) {
-    fprintf(stderr, "goo: sim: seed %llu ended %s; replay: goo run --sim --seed=%llu --sim-workers=%d",
+    fprintf(stderr, "goo: sim: seed %llu ended %s%s; replay: goo run --sim --seed=%llu --sim-workers=%d",
             (unsigned long long)options->sim_seed, verdict,
+            options->sim_expect_deadlock ? ", want deadlock" : "",
             (unsigned long long)options->sim_seed, options->sim_workers);
+    if (options->sim_expect_deadlock) {
+        fputs(" --expect=deadlock", stderr);
+    }
     if (options->sim_trace_dir != NULL) {
         fputs(" --trace-dir=", stderr);
         sim_shell_quote(stderr, options->sim_trace_dir);
@@ -2107,7 +2124,8 @@ static void print_sim_replay_line(const CompilerOptions* options, const char* ve
 // `goo run --sim`: run the linked binary once with the seed in the CHILD's
 // environment only. goo's exit code is the program's, which is the simulator's
 // verdict code (0 is a pass). A non-pass adds one stderr line, after the
-// program's output, that holds the command which replays the run.
+// program's output, that holds the command which replays the run. With
+// --expect=deadlock a deadlock returns 0, and a pass returns 1.
 static int run_sim_program(const CompilerOptions* options) {
     const char* trace_dir = options->sim_trace_dir ? options->sim_trace_dir : SIM_DEFAULT_TRACE_DIR;
     const char* mkdir_err = NULL;
@@ -2159,11 +2177,16 @@ static int run_sim_program(const CompilerOptions* options) {
         return 127;
     }
     const int code = sim_status_code(status);
-    if (code != 0) {
+    if (options->sim_expect_deadlock && (code == SIM_EXIT_DEADLOCK)) {
+        fprintf(stderr, "goo: sim: seed %llu ended deadlock, as expected\n",
+                (unsigned long long)options->sim_seed);
+        return 0;
+    }
+    if ((code != 0) || options->sim_expect_deadlock) {
         char name_buf[32];
         print_sim_replay_line(options, sim_verdict_name(code, name_buf, sizeof(name_buf)));
     }
-    return code;
+    return ((code == 0) && options->sim_expect_deadlock) ? 1 : code;
 }
 
 // `goo test --sim`: run the linked test binary once for every seed.
@@ -2174,6 +2197,7 @@ static int run_sim_tests(const CompilerOptions* options) {
         .trace_dir = options->sim_trace_dir ? options->sim_trace_dir : SIM_DEFAULT_TRACE_DIR,
         .workers = options->sim_workers,
         .replay_hint_dir = options->input_file,
+        .expect_deadlock = options->sim_expect_deadlock,
     };
     return sim_driver_run_seeds(options->output_file, &driver);
 }

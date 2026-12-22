@@ -401,6 +401,7 @@ test_suite(
         "//tests/probes:safety_baseline_check",
         "//tests/probes:select_probe",
         "//tests/probes:selectsend_reject_probe",
+        "//tests/probes:sim_deadlock_probe",
         "//tests/probes:sim_false_deadlock_selftest",
         "//tests/probes:sim_quantum_hash_probe",
         "//tests/probes:sim_quantum_kernel_probe",

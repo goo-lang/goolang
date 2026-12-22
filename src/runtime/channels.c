@@ -513,14 +513,21 @@ int goo_chan_recv(goo_channel_t* ch, void* data) {
     }
 }
 
-// Non-blocking operations
-int goo_chan_try_send(goo_channel_t* ch, void* data) {
+// Non-blocking operations. The two chan_poll_* functions return 1 (done),
+// 0 (would block), or one of these two, which goo_select must tell apart (#549):
+//   CHAN_LOCK_BUSY    another thread holds the channel lock, so this poll did not
+//                     look at the channel and proves nothing about it.
+//   CHAN_SEND_CLOSED  a send on a closed channel. The caller panics, and a panic
+//                     runs the deferred calls, so a select must end first.
+enum { CHAN_LOCK_BUSY = -1, CHAN_SEND_CLOSED = -2 };
+
+static int chan_poll_send(goo_channel_t* ch, void* data) {
     if (!ch || !data) {
         return 0;
     }
     
     if (!goo_mutex_try_lock(ch->mutex)) {
-        return 0;  // Could not acquire lock
+        return CHAN_LOCK_BUSY;
     }
 
     // Go parity: try-send on a closed channel panics, same as blocking
@@ -528,7 +535,7 @@ int goo_chan_try_send(goo_channel_t* ch, void* data) {
     // still a send.
     if (ch->closed) {
         goo_mutex_unlock(ch->mutex);
-        goo_panic("send on closed channel");
+        return CHAN_SEND_CLOSED;
     }
 
     if (ch->capacity > 0 && ch->length < ch->capacity) {
@@ -574,13 +581,13 @@ int goo_chan_try_send(goo_channel_t* ch, void* data) {
     return 0;  // Would block
 }
 
-int goo_chan_try_recv(goo_channel_t* ch, void* data) {
+static int chan_poll_recv(goo_channel_t* ch, void* data) {
     if (!ch || !data) {
         return 0;
     }
     
     if (!goo_mutex_try_lock(ch->mutex)) {
-        return 0;  // Could not acquire lock
+        return CHAN_LOCK_BUSY;
     }
     
     if (ch->capacity > 0 && ch->length > 0) {
@@ -644,6 +651,18 @@ int goo_chan_try_recv(goo_channel_t* ch, void* data) {
     return 0;  // Would block
 }
 
+int goo_chan_try_send(goo_channel_t* ch, void* data) {
+    const int polled = chan_poll_send(ch, data);
+    if (polled == CHAN_SEND_CLOSED) {
+        goo_panic("send on closed channel");
+    }
+    return (polled == 1) ? 1 : 0;
+}
+
+int goo_chan_try_recv(goo_channel_t* ch, void* data) {
+    return (chan_poll_recv(ch, data) == 1) ? 1 : 0;
+}
+
 // Channel state queries
 int goo_chan_is_closed(goo_channel_t* ch) {
     if (!ch) return 1;
@@ -700,7 +719,8 @@ int goo_chan_recv_timeout(goo_channel_t* ch, void* data, uint64_t timeout_ns) {
 // goroutine sleeps between polls with goo_sched_sleep_ns, which parks it on
 // the timer thread and gives its worker back. Main sleeps on its own thread.
 // A select is NOT in the deadlock detector's blocked set: it is live while it
-// polls. Select S2 (a later series) parks on every case's wait queue.
+// polls. The simulator proves that polls make no progress with the three
+// goo_sched_select_* calls, which do nothing in production (#549). Select S2 (a later series) parks on every case's wait queue.
 //
 // An unbuffered case meets a parked plain sender or receiver (ruling 10). A
 // select against a select on the same unbuffered channel cannot meet until S2,
@@ -720,7 +740,12 @@ int goo_select(goo_select_case_t* cases, size_t num_cases, int64_t timeout_ns) {
         deadline = goo_platform_time_ns() + (uint64_t)timeout_ns;
     }
 
+    goo_select_watch_t watch = {0};   // used only by a select with no deadline
     for (;;) {
+        int looked = 1;   // this round read the state of every channel
+        if (timeout_ns < 0) {
+            goo_sched_select_round(&watch);
+        }
         for (size_t i = 0; i < num_cases; i++) {
             goo_select_case_t* case_ptr = &cases[i];
             case_ptr->ready = 0;
@@ -729,11 +754,19 @@ int goo_select(goo_select_case_t* cases, size_t num_cases, int64_t timeout_ns) {
                 continue;  // Inactive slot (default placeholder).
             }
 
-            int ok = case_ptr->is_send
-                         ? goo_chan_try_send(case_ptr->channel, case_ptr->data)
-                         : goo_chan_try_recv(case_ptr->channel, case_ptr->data);
-            if (ok) {
+            const int polled = case_ptr->is_send
+                                   ? chan_poll_send(case_ptr->channel, case_ptr->data)
+                                   : chan_poll_recv(case_ptr->channel, case_ptr->data);
+            if (polled == CHAN_LOCK_BUSY) {
+                looked = 0;
+            }
+            if (polled == CHAN_SEND_CLOSED) {
+                goo_sched_select_done(&watch);
+                goo_panic("send on closed channel");
+            }
+            if (polled == 1) {
                 case_ptr->ready = 1;
+                goo_sched_select_done(&watch);
                 return (int)i;
             }
         }
@@ -755,6 +788,9 @@ int goo_select(goo_select_case_t* cases, size_t num_cases, int64_t timeout_ns) {
             }
         }
         GOO_ASSERT((pause_ns > 0U) && (pause_ns <= 200000U));
+        if ((timeout_ns < 0) && (looked != 0)) {
+            goo_sched_select_failed(&watch);
+        }
         goo_sched_sleep_ns(pause_ns);  // a goroutine parks; main sleeps
     }
 }

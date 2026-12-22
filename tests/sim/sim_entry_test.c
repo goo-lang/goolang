@@ -12,7 +12,7 @@
  *                   too, never on the real thread, where sim_current()
  *                   would abort.
  *   nonzero         main returns 3: the exit status passes through unchanged.
- *   verdict-output  a line goes to stdout, then a sim-deadlock: the line must
+ *   verdict-output  a line goes to stdout, then a deadlock: the line must
  *                   survive the verdict's _exit.
  *
  * The violation cases (spec section 7: "a self-test that drives each
@@ -86,7 +86,7 @@ static int case_nonzero(void) {
 }
 
 /* A wait that no thread can end: nothing runnable and nothing sleeping is
- * the verdict sim-deadlock, which ends the process with _exit. */
+ * the verdict deadlock, which ends the process with _exit. */
 static int case_verdict_output(void) {
     printf("output-before-verdict\n");         /* buffered: stdout is a file */
     goo_mutex_t* mutex = goo_mutex_new();

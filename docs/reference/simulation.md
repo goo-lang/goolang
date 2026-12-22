@@ -15,26 +15,44 @@ production runtime. The design is
   absent or the value is out of range; tested by the `flag_*` rows of
   `tests/cli/cli_test.sh` in `make test`, which is not part of `make verify-core` or CI):
   `--seed=<n>` (default 1), `--trace-dir=<dir>` (default `./goo-sim-traces`,
-  the trace is `<dir>/<seed>.trace`), `--sim-workers=<n>` (1..16, default 8).
+  the trace is `<dir>/<seed>.trace`), `--sim-workers=<n>` (1..16, default 8),
+  `--expect=deadlock` (see below).
   `goo test --sim` adds `--seeds=<n>` (1..1,000,000) and `--first-seed=<n>`.
-  `goo build --sim` refuses `--seed`, `--trace-dir` and `--sim-workers` (a
+  `goo build --sim` refuses `--seed`, `--trace-dir`, `--sim-workers` and `--expect` (a
   `--sim` binary reads its seed from `GOO_SIM_SEED`, and so on). Tested by
   `sim_run_pass`, `sim_run_replays`, `sim_build_binary`, `test_sim_all_pass`
-  and `flag_build_seed` (and two more `flag_build_*` rows) in `make test` (the
+  and `flag_build_seed` (and three more `flag_build_*` rows) in `make test` (the
   CLI suite), which is not part of `make verify-core` or CI.
-- **Verdicts.** The exit code is the verdict: 0 pass, 2 runtime deadlock,
-  10 deadlock, 11 invariant, 12 step limit, 13 time limit, 14 replay mismatch,
-  15 table limit. The header label of a trace can differ for a runtime
-  deadlock (it reads `verdict=exit`), so read the exit code. The replay line
-  that `goo run --sim` prints names the verdict from the exit code, and an
-  `os.Exit(2)` reads as `runtime-deadlock-abort` there too. The line is
+- **Verdicts.** The exit code is the verdict: 0 pass, 10 deadlock,
+  11 invariant, 12 step limit, 13 time limit, 14 replay mismatch,
+  15 table limit. Any other code up to 128 is the program's own exit and reads
+  `program-exit`: a panic and `os.Exit(2)` are 2. The driver reads only the
+  code, so an `os.Exit(10)` reads `deadlock`. The replay line
+  that `goo run --sim` prints names the verdict from the exit code. The line is
   paste-ready: it keeps `--trace-dir=<dir>` when the user set it and ` -- <args>`
   when the program has arguments, and it quotes each word that a shell would
   split (`sim_shell_quote`). Tested by `sim_deadlock_verdict`,
   `sim_time_limit_busy_main`, `sim_replay_line_pasteable`, `deadlock_seed` and
   `step_limit_seed` in `make test` (the CLI suite), which is not part of
   `make verify-core` or CI. Gated by `//tests/sim:sim_entry_test`.
-  **Open follow-up:** wrap the CLI suite (`tests/cli/cli_test.sh`) in a Bazel
+- **A real deadlock reads `deadlock`** (exit 10, header `verdict=deadlock`), on
+  every seed. Two parts find it, and the `detail=` of the header tells them apart.
+  The simulator finds a run in which nothing can run and nothing sleeps. The
+  runtime's detector (`detail=runtime-detector`) finds the shapes that Go's
+  detector finds, and also a run in which every goroutine and main wait and the
+  only activity is a `select` that polls without success
+  (`sched_no_progress_check_locked` in `src/runtime/concurrency.c`). That last check
+  needs to know every thread of the process, so it runs only under `--sim`. In
+  production those programs hang. The time guard stays: a program that is live and
+  does not end reads `time-limit`.
+  Gated by `//tests/probes:sim_deadlock_probe` (`tests/sim_cli/shapes/`, 40 seeds
+  for each program: 8 deadlocks, 5 live programs, 2 exits with code 2, 1 time limit).
+- **`--expect=deadlock`** turns the verdict round, for a scenario that shows a
+  deadlock. `goo run --sim` then exits 0 on a deadlock and 1 on a pass, and it keeps
+  the exit code of any other verdict. `goo test --sim` needs a deadlock on EVERY
+  seed. A deadlock ends the process, so the tests after it in the same package do
+  not run: give such a scenario its own package. Gated by the same probe.
+- **Open follow-up:** wrap the CLI suite (`tests/cli/cli_test.sh`) in a Bazel
   gate, so that these rows run in `verify-core`.
 - **Scratch stack slots live in the entry block.** The code generator puts
   the temporaries of a loop body (the channel send temporary, the receive
@@ -99,13 +117,9 @@ the owner's approval to install Qiskit.
 
 **Known limits** (each is a fact, not a promise):
 
-- Under `goo test --sim`, a real deadlock has two names, and both fail the run
-  (seeds 1..20 of `tests/sim_cli/pkg_deadlock`, 2026-12-22: 18 trace headers read
-  `verdict=sim-deadlock`, 2 read `verdict=exit`, which is the runtime's own abort).
-  Before a blocked goroutine parked (#542), 10 of the 20 read `time-limit`. Under
-  `goo run --sim`,
-  `tests/sim_cli/deadlock.goo` (a main that waits on an empty channel) exits 2
-  on 20 of 20 seeds (gate: `sim_deadlock_verdict` covers one seed only).
+- Two `select` statements on the two sides of one unbuffered channel never meet
+  (`docs/reference/scheduler.md`). That program is correct Go, and the runtime hangs
+  on it, so `--sim` reads `deadlock`. The verdict is true for the runtime.
 - Goo's `Printf` has no width or precision (`%.6f` is refused). `%f` prints 6
   decimals, as in Go. `Sprintf` has no `%q` and no `%v` for a map.
 - A shim call nested in a map-index assignment target does not resolve when
