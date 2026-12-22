@@ -271,7 +271,7 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             return 0;
         }
 
-        if (ma->is_short_decl) {
+        if (multi_assign_declares(ma, t)) {
             const char* nm = ((IdentifierNode*)t)->name;
             // `_` is a discard — no slot, no binding (mirrors the typecheck).
             if (strcmp(nm, "_") == 0) {

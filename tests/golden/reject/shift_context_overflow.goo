@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+func main() {
+	n := 3
+	var u uint8 = 1<<n | 300
+	fmt.Println(u)
+}

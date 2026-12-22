@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+// The value -5 does not fit, although a check of each bit pattern finds 251.
+func main() {
+	var x uint8 = -5 | 0
+	fmt.Println(x)
+}

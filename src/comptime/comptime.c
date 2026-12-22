@@ -495,6 +495,15 @@ static ComptimeResult* comptime_eval_update(ComptimeContext* ctx, ASTNode* targe
     return refused ? refused : comptime_done(COMPTIME_FLOW_NEXT);
 }
 
+// Whether `:=` declares `name` here. A name that this scope has is assigned. The
+// parameters are in the scope of the body in Go, and one context above it here.
+static bool comptime_short_decl_declares(const ComptimeContext* ctx, const char* name) {
+    const ComptimeContext* outer = ctx->parent;
+    const bool is_body = outer && outer->parent && outer->func != outer->parent->func;
+    return strcmp(name, "_") != 0 && !comptime_context_binds_var(ctx, name)
+           && !(is_body && comptime_context_binds_var(outer, name));
+}
+
 // `a, b = b, a+b` and `a, b := 0, 1`.
 static ComptimeResult* comptime_eval_multi_assign(ComptimeContext* ctx, const MultiAssignNode* assign) {
     ComptimeResult* refused = NULL;
@@ -518,12 +527,9 @@ static ComptimeResult* comptime_eval_multi_assign(ComptimeContext* ctx, const Mu
         if (refused) {
             comptime_value_free(values[i]);
         } else {
-            // `:=` declares only the names that this scope does not have. For a
-            // reused name, the run time agrees with Go only when the types are
-            // equal, so an untyped value takes its default type here.
-            if (assign->is_short_decl) { comptime_numeric_default(values[i]); }
             const char* name = assign->is_short_decl ? comptime_target_name(target) : NULL;
-            const bool declares = name && strcmp(name, "_") != 0 && !comptime_context_binds_var(ctx, name);
+            const bool declares = name && comptime_short_decl_declares(ctx, name);
+            if (declares) { comptime_numeric_default(values[i]); }
             refused = declares ? comptime_bind(ctx, name, values[i], NULL, target->pos)
                                : comptime_assign(ctx, target, values[i]);
         }

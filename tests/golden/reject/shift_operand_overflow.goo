@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+// The shift is not constant, but its operand 1<<15 is, and it does not fit.
+func main() {
+	n := 8
+	var x uint8 = (1 << 15) << n
+	fmt.Println(x)
+}

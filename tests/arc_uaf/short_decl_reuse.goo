@@ -1,0 +1,71 @@
+package main
+
+import "fmt"
+
+// `:=` assigns a name that the scope already has (#583). The old value can still
+// be in another variable, behind a pointer or in a closure, so a release at the
+// assignment must obey the same rules as a release at `=`. A deferred method
+// with a pointer receiver reads its receiver after the last use in the body
+// (#581).
+
+func texts(n int) (string, string) {
+	return fmt.Sprintf("a%d", n), fmt.Sprintf("b%d", n)
+}
+
+func pairs(n int) int {
+	s := fmt.Sprintf("s%d", n)
+	keep := s
+	p := &s
+	s, k := fmt.Sprintf("t%d", n), 1
+	t, s := texts(n)
+	return len(keep) + len(*p) + len(s) + len(t) + k
+}
+
+func slices(n int) int {
+	xs := []int{n, n}
+	old := xs
+	read := func() int { return xs[0] }
+	xs, k := []int{n + 1}, 1
+	xs, j := append(xs, 5), 2
+	return old[0] + read() + len(xs) + k + j
+}
+
+// Here nothing else holds the old array, so the assignment releases it.
+func released(n int) int {
+	xs := []int{n, n, n}
+	xs, k := []int{n + 1}, 1
+	return xs[0] + len(xs) + k
+}
+
+// A self-append releases only the array that the append replaced.
+func grown(n int) int {
+	xs := []int{n, n}
+	xs, k := append(xs, 3), 2
+	return xs[0] + len(xs) + k
+}
+
+func param(s string) string {
+	t, s := texts(len(s))
+	return s + t
+}
+
+type Log struct{ lines []string }
+
+func (l *Log) add(s string) { l.lines = append(l.lines, s) }
+
+func deferred(n int) (r int) {
+	l := Log{}
+	defer func() { r = len(l.lines[n]) }()
+	for i := 0; i <= n; i++ {
+		defer l.add(fmt.Sprintf("line %d", i))
+	}
+	return 0
+}
+
+func main() {
+	t := 0
+	for i := 0; i < 50; i++ {
+		t = t + pairs(i) + slices(i) + released(i) + grown(i) + deferred(i%3)
+	}
+	fmt.Println(t, param("abc"))
+}

@@ -1,0 +1,22 @@
+125 2
+2 1 true
+text true 3
+2 2 3
+40 40 4
+1 4 125 250 40
+40
+400
+2 <nil>
+3 odd
+0 odd
+1 0 false false
+5 true true
+ false false
+a0a0a1b1a1a2b2a2a3b3 b9 a9
+3 4 5 50
+6 61
+7 70
+3 9 3300
+1
+1
+2 b

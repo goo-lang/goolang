@@ -1,0 +1,54 @@
+package main
+
+import "fmt"
+
+// A call of a method through a pointer to a named type that is not a struct.
+// Go writes `p.up()` for `(*p).up()` when the receiver is a value.
+
+type N int
+type L []int
+type M map[string]int
+
+func (n *N) up(k int)    { *n = *n + N(k) }
+func (n N) get() int     { return int(n) }
+func (l *L) push(v int)  { *l = append(*l, v) }
+func (l L) size() int    { return len(l) }
+func (m M) put(k string) { m[k] = 1 }
+
+func mk() *N {
+	n := N(40)
+	return &n
+}
+
+type H struct {
+	p *N
+	l L
+}
+
+func main() {
+	n := N(1)
+	p := &n
+	l := L{1}
+	q := &l
+	m := M{}
+	r := &m
+	q.push(2)
+	q.push(3)
+	r.put("a")
+	p.up(p.get())
+	mk().up(1)
+	fmt.Println(n, p.get(), mk().get(), l.size(), q.size(), len(m))
+	h := H{p, l}
+	h.p.up(1)
+	h.l.push(5)
+	defer func() { fmt.Println(h.p.get(), h.l.size(), l.size()) }()
+	defer h.p.up(100)
+	defer h.l.push(6)
+	defer q.push(7)
+	for i := 0; i < 2; i++ {
+		defer n.up(1)
+	}
+	ps := []*N{p}
+	ps[0].up(1000)
+	fmt.Println(n)
+}

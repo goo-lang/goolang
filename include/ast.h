@@ -549,6 +549,7 @@ typedef struct {
 typedef struct {
     ASTNode base;
     char* name;
+    bool reuses_variable;      // a target of `:=` that this scope already declares
 } IdentifierNode;
 
 // Literal
@@ -573,6 +574,10 @@ typedef struct {
     struct ASTNode* left;
     TokenType operator;
     struct ASTNode* right;
+    // The checker gave this integer operation, which is not constant, the type of
+    // its context, as in `var x uint8 = 600/3 + 1<<n`. Its constant operands keep
+    // their own type, and codegen converts them.
+    bool takes_context_type;
 } BinaryExprNode;
 
 // Unary expression
@@ -580,6 +585,7 @@ typedef struct {
     ASTNode base;
     TokenType operator;
     struct ASTNode* operand;
+    bool takes_context_type; // as in BinaryExprNode
 } UnaryExprNode;
 
 // Postfix expression (for operators like forced unwrap !)
@@ -661,6 +667,13 @@ typedef struct {
     size_t count;
     int is_short_decl;         // 1 for `:=`, 0 for `=`
 } MultiAssignNode;
+
+// Whether the statement declares `target`. In `a, b := 1, 2`, a name that the
+// scope already has is assigned, as with `=`. The type checker marks it.
+static inline bool multi_assign_declares(const MultiAssignNode* ma, const struct ASTNode* target) {
+    return ma->is_short_decl
+           && !(target->type == AST_IDENTIFIER && ((const IdentifierNode*)target)->reuses_variable);
+}
 
 // Selector expression (dot notation)
 typedef struct {

@@ -2983,10 +2983,67 @@ static bool decl_is_in_function(const TypeChecker* checker) {
     return false;
 }
 
+static const Variable* scope_own_variable(const Scope* scope, const char* name) {
+    for (const Variable* v = scope ? scope->variables : NULL; v; v = v->next) {
+        if (strcmp(v->name, name) == 0) { return v; }
+    }
+    return NULL;
+}
+
+// Whether `:=` finds `name` in the scope it declares into. In Go, the parameters
+// and the named results are in the scope of the function body. Here they are in
+// the scope around the body block.
+static bool short_decl_reuses(const TypeChecker* checker, const char* name) {
+    const Scope* scope = checker->current_scope;
+    GOO_ASSERT(scope != NULL);
+    const Scope* outer = scope->parent;
+    return scope_own_variable(scope, name) != NULL
+           || (outer && outer->is_function_boundary && scope_own_variable(outer, name) != NULL);
+}
+
+// A name that no source can spell and that the current scope does not have. The
+// number makes it unique, so a long name can lose its end.
+static char* short_decl_hidden_name(const TypeChecker* checker, const char* name) {
+    char hidden[256];
+    unsigned n = 0;
+    do {
+        n++;
+        snprintf(hidden, sizeof hidden, "%.200s.%u", name, n);
+    } while (type_name_in_current_scope(checker, hidden));
+    return xstrdup(hidden);
+}
+
+// `a, k := f()` where the scope already has `k` declares `a` and assigns `k`.
+// Write it as `a, k.1 := f()` and `k = k.1`, so that the value passes through
+// the checks, the conversions and the releases of an assignment. With no new
+// name the statement stays as it is, and the binding below refuses it.
+static void short_decl_split_reuse(const TypeChecker* checker, VarDeclNode* decl) {
+    bool has_new = false;
+    for (size_t i = 0; i < decl->name_count; i++) {
+        has_new = has_new || (strcmp(decl->names[i], "_") != 0 && !short_decl_reuses(checker, decl->names[i]));
+    }
+    if (!has_new) { return; }
+    ASTNode* last = &decl->base;
+    for (size_t i = 0; i < decl->name_count; i++) {
+        if (strcmp(decl->names[i], "_") == 0 || !short_decl_reuses(checker, decl->names[i])) { continue; }
+        const Position pos = decl->base.pos;
+        char* hidden = short_decl_hidden_name(checker, decl->names[i]);
+        BinaryExprNode* assign = ast_binary_expr_new((ASTNode*)ast_identifier_new(decl->names[i], pos), TOKEN_ASSIGN,
+                                                     (ASTNode*)ast_identifier_new(hidden, pos), pos);
+        ExprStmtNode* stmt = xmalloc(sizeof(ExprStmtNode));
+        *stmt = (ExprStmtNode){ .base = { .type = AST_EXPR_STMT, .pos = pos, .next = last->next }, .expr = (ASTNode*)assign };
+        free(decl->names[i]);
+        decl->names[i] = hidden;
+        last->next = &stmt->base;
+        last = &stmt->base;
+    }
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
     VarDeclNode* var_decl = (VarDeclNode*)decl;
+    if (var_decl->is_short_decl && var_decl->name_count > 1U) { short_decl_split_reuse(checker, var_decl); }
 
     // Get declared type
     Type* declared_type = NULL;
@@ -3172,7 +3229,7 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
         char call_text[160];
         char help[256];
         // `err` as the user's name gives `err, err := ...`, and an `err`
-        // already in this scope fails with "already declared": no help.
+        // already in this scope can have another type: no help.
         if (decl_is_in_function(checker) &&
             strcmp(var_decl->names[0], "err") != 0 &&
             !type_name_in_current_scope(checker, "err") &&
@@ -3966,6 +4023,9 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
                 type_error(checker, t->pos, "Left side of := must be an identifier");
                 return 0;
             }
+            ((IdentifierNode*)t)->reuses_variable = short_decl_reuses(checker, ((IdentifierNode*)t)->name);
+        }
+        if (multi_assign_declares(ma, t)) {
             t->node_type = vt;
             // `_` is a discard, never bound (mirrors bind_var_decl_name), so it
             // can repeat and can never be read back as a value.
@@ -3975,8 +4035,7 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
             Variable* var = variable_new(((IdentifierNode*)t)->name, vt, t->pos);
             if (var) {
                 var->is_initialized = 1;
-                // Tolerate redeclaration in the same scope (Go permits := when
-                // at least one name is new); an existing binding keeps its slot.
+                // Go refuses `a, a := 1, 2`; here the first binding stays.
                 if (!scope_add_variable(checker->current_scope, var)) {
                     variable_free(var);
                 }
@@ -4288,7 +4347,18 @@ int type_check_statement(TypeChecker* checker, ASTNode* stmt) {
             // unwrap (Fix 5b).
             LabelStmtNode* label = (LabelStmtNode*)stmt;
             if (!type_check_register_label(checker, label->name, stmt->pos)) return 0;
-            return label->stmt ? type_check_statement(checker, label->stmt) : 1;
+            if (!label->stmt) { return 1; }
+            const int ok = type_check_statement(checker, label->stmt);
+            // The label owns one statement. Give the block what the check
+            // added after it (see short_decl_split_reuse).
+            ASTNode* last = label->stmt;
+            while (last->next) { last = last->next; }
+            if (last != label->stmt) {
+                last->next = stmt->next;
+                stmt->next = label->stmt->next;
+                label->stmt->next = NULL;
+            }
+            return ok;
         }
         case AST_GOTO_STMT: {
             // gofmt-syntax-b Task 2: `goto L` — L must be one of this
@@ -5053,6 +5123,9 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             // (e.g. `return 65` into a byte) gets no trunc and must still be
             // rejected here — gate the exemption on expected being no narrower
             // than the operand, mirroring codegen's widen-only behavior.
+            const int shift_adapted = adapt_int_shift(checker, ret_stmt->values, expected);
+            if (shift_adapted < 0) { return 0; }
+            if (shift_adapted > 0) { return_type = expected; }
             if (type_is_numeric(return_type) && type_is_numeric(expected)) {
                 int same_kind  = (type_is_float(return_type) == type_is_float(expected));
                 int same_width = (type_size(return_type) == type_size(expected));
@@ -5664,6 +5737,9 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                     stamp_int_const_expr_type(e, tag_type);
                     continue;
                 }
+                const int shift_adapted = adapt_int_shift(checker, e, tag_type);
+                if (shift_adapted < 0) { ok = 0; }
+                if (shift_adapted != 0) { continue; }
                 // Non-constant int-kind mismatch (e.g. a typed int64
                 // variable used as a case value against a rune/int32 tag):
                 // only an untyped constant adapts (Go representability
@@ -5741,6 +5817,30 @@ int type_check_go_stmt(TypeChecker* checker, ASTNode* stmt) {
     return 1;
 }
 
+// Codegen evaluates the operand x of `defer x.m()` when the statement runs. Go
+// evaluates the RECEIVER then, which is `&x` for a value x and a pointer receiver,
+// and `*x` for a pointer x and a value receiver. Write that operator into the
+// tree: without it, m changes a copy of x, or reads x too late (issue #581). The
+// escape passes read an explicit `&` already.
+static bool defer_bind_receiver(TypeChecker* checker, ASTNode* callee) {
+    if (!callee || callee->type != AST_SELECTOR_EXPR) { return true; }
+    SelectorExprNode* sel = (SelectorExprNode*)callee;
+    const Type* recv = sel->expr->node_type;
+    if (!recv || recv->kind == TYPE_INTERFACE || recv->kind == TYPE_PACKAGE) { return true; }
+    const char* type_name = type_receiver_name(recv);
+    char* mangled = type_name ? type_method_mangled_name(type_name, sel->selector) : NULL;
+    if (!mangled) { return true; }   // no method set
+    const Variable* method = type_checker_lookup_method(checker, recv, sel->selector, mangled);
+    free(mangled);
+    if (!method || !method->type || method->type->kind != TYPE_FUNCTION) { return true; }   // a field of a function type
+    GOO_ASSERT(method->type->data.function.param_count > 0U);
+    const bool takes_pointer = method->type->data.function.param_types[0]->kind == TYPE_POINTER;
+    const bool has_pointer = recv->kind == TYPE_POINTER;
+    if (takes_pointer == has_pointer) { return true; }
+    sel->expr = (ASTNode*)ast_unary_expr_new(takes_pointer ? TOKEN_BIT_AND : TOKEN_MULTIPLY, sel->expr, sel->expr->pos);
+    return type_check_expression(checker, sel->expr) != NULL;
+}
+
 int type_check_defer_stmt(TypeChecker* checker, ASTNode* stmt) {
     if (!checker || !stmt || stmt->type != AST_DEFER_STMT) return 0;
 
@@ -5758,6 +5858,7 @@ int type_check_defer_stmt(TypeChecker* checker, ASTNode* stmt) {
         }
         Type* call_type = type_check_expression(checker, defer_stmt->call);
         if (!call_type) return 0;
+        if (!defer_bind_receiver(checker, ((CallExprNode*)defer_stmt->call)->function)) { return 0; }
     }
 
     return 1;

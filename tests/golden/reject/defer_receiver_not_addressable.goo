@@ -1,0 +1,14 @@
+package main
+
+import "fmt"
+
+type C struct{ n int }
+
+func (c *C) add(k int) { c.n = c.n + k }
+
+func mk() C { return C{1} }
+
+func main() {
+	defer mk().add(1)
+	fmt.Println("x")
+}

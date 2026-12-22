@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+
+func f(n int) (int, string) { return n, "x" }
+
+func main() {
+	b := 1
+	a, b := f(2)
+	fmt.Println(a, b)
+}

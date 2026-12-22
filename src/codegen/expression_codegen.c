@@ -1369,6 +1369,20 @@ static void coerce_int_literal_operand(CodeGenerator* codegen,
     }
 }
 
+// Convert an integer operand to the type of its operation, for a node with
+// takes_context_type.
+static void take_operation_type(CodeGenerator* codegen, ValueInfo* operand, Type* operation) {
+    if (!operand->goo_type || !type_is_integer(operation) || !type_is_integer(operand->goo_type)
+        || operation->kind == operand->goo_type->kind) {
+        return;
+    }
+    LLVMTypeRef to = codegen_type_to_llvm(codegen, operation);
+    GOO_ASSERT(to != NULL);
+    operand->llvm_value = LLVMBuildIntCast2(codegen->builder, operand->llvm_value, to,
+                                            type_is_signed(operand->goo_type), "op.cast");
+    operand->goo_type = operation;
+}
+
 // Codegen-local duplicate of expression_checker.c's static
 // is_untyped_int_rooted called with for_float_context=1 (checker-internal,
 // not exported via a header edit per the task-2 brief — change them
@@ -2523,8 +2537,12 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
 
     // M3: reconcile an int literal operand's width to the other operand's
     // type so e.g. `int64_var == -1` compares i64-to-i64, not i64-to-i32.
-    coerce_int_literal_operand(codegen, binary->left, left_val,
-                               binary->right, right_val);
+    // The count of a shift has a type of its own (issue #582).
+    const bool is_shift = binary->operator == TOKEN_LSHIFT || binary->operator == TOKEN_RSHIFT;
+    if (!is_shift) {
+        coerce_int_literal_operand(codegen, binary->left, left_val,
+                                   binary->right, right_val);
+    }
 
     // Float analogue: reconcile float32/float64 operand widths (untyped
     // literal adapts to typed operand; typed-vs-typed extends the narrower)
@@ -2560,6 +2578,10 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
         return NULL;
     }
     
+    // The left operand decides the sign of the operation, and the width of a shift.
+    // The code below converts the width of the right operand.
+    if (binary->takes_context_type) { take_operation_type(codegen, left_val, result_type); }
+
     LLVMValueRef result = NULL;
     LLVMValueRef left_llvm = left_val->llvm_value;
     LLVMValueRef right_llvm = right_val->llvm_value;
@@ -2569,7 +2591,8 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
     // the shifted value is often 64-bit, e.g. bits.RotateLeft64's `x >> s`).
     // Coerce the count to the shifted value's width — zero-extend or truncate,
     // a shift count is non-negative — so the shift verifies.
-    if ((binary->operator == TOKEN_LSHIFT || binary->operator == TOKEN_RSHIFT) &&
+    LLVMValueRef count_in_range = NULL;
+    if (is_shift &&
         LLVMGetTypeKind(LLVMTypeOf(left_llvm)) == LLVMIntegerTypeKind &&
         LLVMGetTypeKind(LLVMTypeOf(right_llvm)) == LLVMIntegerTypeKind) {
         // Go: a NEGATIVE shift count is a runtime panic ("runtime error:
@@ -2607,6 +2630,11 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
         }
         unsigned lw = LLVMGetIntTypeWidth(LLVMTypeOf(left_llvm));
         unsigned rw = LLVMGetIntTypeWidth(LLVMTypeOf(right_llvm));
+        // Compare BEFORE the truncation: a count of 256 is 0 in 8 bits. Each
+        // integer type of a count can hold the largest width, 64.
+        GOO_ASSERT(rw >= 8U && lw <= 64U);
+        count_in_range = LLVMBuildICmp(codegen->builder, LLVMIntULT, right_llvm,
+                                       LLVMConstInt(LLVMTypeOf(right_llvm), lw, 0), "sh.inrange");
         if (rw < lw) {
             right_llvm = LLVMBuildZExt(codegen->builder, right_llvm,
                                        LLVMTypeOf(left_llvm), "shcnt.zext");
@@ -2912,12 +2940,9 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
         // to distinguish in-range from huge-but-non-negative.
         case TOKEN_LSHIFT: {
             LLVMTypeRef shty = LLVMTypeOf(left_llvm);
-            unsigned width = LLVMGetIntTypeWidth(shty);
-            LLVMValueRef width_c = LLVMConstInt(shty, width, 0);
-            LLVMValueRef in_range = LLVMBuildICmp(codegen->builder, LLVMIntULT,
-                                                  right_llvm, width_c, "shl.inrange");
+            GOO_ASSERT(count_in_range != NULL);
             LLVMValueRef raw = LLVMBuildShl(codegen->builder, left_llvm, right_llvm, "shl");
-            result = LLVMBuildSelect(codegen->builder, in_range, raw,
+            result = LLVMBuildSelect(codegen->builder, count_in_range, raw,
                                      LLVMConstInt(shty, 0, 0), "shl.guarded");
             break;
         }
@@ -2925,9 +2950,7 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
         case TOKEN_RSHIFT: {
             LLVMTypeRef shty = LLVMTypeOf(left_llvm);
             unsigned width = LLVMGetIntTypeWidth(shty);
-            LLVMValueRef width_c = LLVMConstInt(shty, width, 0);
-            LLVMValueRef in_range = LLVMBuildICmp(codegen->builder, LLVMIntULT,
-                                                  right_llvm, width_c, "shr.inrange");
+            GOO_ASSERT(count_in_range != NULL);
             if (type_is_signed(left_val->goo_type)) {
                 LLVMValueRef raw = LLVMBuildAShr(codegen->builder, left_llvm, right_llvm, "ashr");
                 // Out-of-range saturates to the sign fill (0 or -1), exactly
@@ -2935,10 +2958,10 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
                 // valid, non-poison shift amount.
                 LLVMValueRef sat = LLVMBuildAShr(codegen->builder, left_llvm,
                                                  LLVMConstInt(shty, width - 1, 0), "ashr.sat");
-                result = LLVMBuildSelect(codegen->builder, in_range, raw, sat, "ashr.guarded");
+                result = LLVMBuildSelect(codegen->builder, count_in_range, raw, sat, "ashr.guarded");
             } else {
                 LLVMValueRef raw = LLVMBuildLShr(codegen->builder, left_llvm, right_llvm, "lshr");
-                result = LLVMBuildSelect(codegen->builder, in_range, raw,
+                result = LLVMBuildSelect(codegen->builder, count_in_range, raw,
                                          LLVMConstInt(shty, 0, 0), "lshr.guarded");
             }
             break;
@@ -3057,6 +3080,8 @@ ValueInfo* codegen_generate_unary_expr(CodeGenerator* codegen, TypeChecker* chec
         value_info_free(operand);
         return NULL;
     }
+    // The second check above does not know the context of `-(1 << n)`.
+    if (unary->takes_context_type) { result_type = operand->goo_type; }
     
     LLVMValueRef result = NULL;
     LLVMValueRef operand_llvm = operand->llvm_value;
