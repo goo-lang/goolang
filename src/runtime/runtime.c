@@ -1833,8 +1833,8 @@ void goo_nil_deref_fail(const char* file, int line) {
 // writes). Go's rule: 0 <= low <= high <= max, where max is cap(base) for a
 // slice and len(base) for a string (strings have no cap). Signed int64_t
 // params (not size_t) because a negative low must compare as negative, not
-// wrap to a huge unsigned value — the caller widens via sign-extension so a
-// literal -1 arrives here as -1, and low < 0 catches it directly.
+// wrap to a huge unsigned value — the caller widens each bound by its own
+// signedness, so a literal -1 arrives here as -1, and low < 0 catches it.
 void goo_slice_bounds_fail(int64_t low, int64_t high, int64_t max, const char* file, int line) {
     fprintf(stderr,
             "slice bounds out of range at %s:%d: [%lld:%lld] with max %lld\n",
