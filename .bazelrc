@@ -158,8 +158,13 @@ build:asan --linkopt=-fsanitize=address
 # 76 probe tests red for a defect class that already has its own gate
 # (ast-free-leak-probe) and its own baseline. Give leaks a floor of their own
 # before switching this on, or the gate reports the same thing every run.
-test:asan --test_env=ASAN_OPTIONS=detect_leaks=0
-run:asan --run_under="env ASAN_OPTIONS=detect_leaks=0"
+#
+# allow_addr2line: ASan names the functions of a report with llvm-symbolizer,
+# which the CI runner does not have on its PATH. A report then holds addresses
+# only (measured 2026-12-23 with such a PATH, after tools/verify_sanitizers.sh
+# was red in CI). With this option ASan falls back to the addr2line of binutils.
+test:asan --test_env=ASAN_OPTIONS=detect_leaks=0:allow_addr2line=1
+run:asan --run_under="env ASAN_OPTIONS=detect_leaks=0:allow_addr2line=1"
 
 build:ubsan --config=san-base
 test:ubsan --test_tag_filters=-nosan,-noubsan,-analysis

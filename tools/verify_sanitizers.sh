@@ -90,6 +90,8 @@ check_config() {  # $1 = config, $2 = target, $3 = regex of the report
     fi
     if [ "$with" -eq 3 ] && ! grep -Eq "$report" "$with_log"; then
         printf '  NO TEETH      %-6s %s is red, but no report matches: %s\n' "$name" "$target" "$report"
+        # The start of the report shows if only the function names are absent.
+        grep -m 6 -E 'Sanitizer: |runtime error: |^ +#[0-9]+ 0x' "$with_log" | cut -c1-300 | sed 's/^/      | /'
         show_log "$with_log"
         return 1
     fi
