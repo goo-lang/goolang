@@ -6,6 +6,8 @@
 // codegen_hold_calls runs the calls and holds their results. The code of the
 // statement is then generated as if it had no calls: codegen_generate_expression
 // gives back the held value of a node in place of a second call.
+//
+// The arguments of a print are held in the same way (codegen_hold_boxed_args).
 
 #include "codegen.h"
 #include "goo_assert.h"
@@ -25,8 +27,13 @@ static bool hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* ex
     if (!value) {
         return false;
     }
-    // An address would be read later, after the other calls.
-    GOO_ASSERT(!value->is_lvalue);
+    if (value->is_lvalue) {
+        // The address would be read later, after the other calls.
+        LLVMTypeRef type = codegen_type_to_llvm(codegen, value->goo_type);
+        GOO_ASSERT(type != NULL);
+        value->llvm_value = LLVMBuildLoad2(codegen->builder, type, value->llvm_value, "held");
+        value->is_lvalue = 0;
+    }
     HeldValue* held = xmalloc(sizeof(HeldValue));
     held->node = expr;
     held->value = value;
@@ -90,6 +97,9 @@ static bool hold_operands(CodeGenerator* codegen, TypeChecker* checker, ASTNode*
         case AST_CALL_EXPR: {
             const CallExprNode* call = (const CallExprNode*)expr;
             *whole = !codegen_call_is_conversion(checker, call);
+            if (codegen_call_boxes_args(checker, call)) {
+                return true;  // it holds its arguments itself
+            }
             return codegen_hold_calls(codegen, checker, call->function) &&
                    codegen_hold_calls_in_list(codegen, checker, call->args);
         }
@@ -115,6 +125,64 @@ bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* e
     bool whole = false;
     return hold_operands(codegen, checker, expr, &whole) &&
            (!whole || hold_value(codegen, checker, expr));
+}
+
+// True for a result with no address, for example `a == b` or an element of a map.
+static bool is_computed(const ASTNode* expr) {
+    switch (expr->type) {
+        case AST_BINARY_EXPR:
+        case AST_CALL_EXPR:
+        case AST_STRUCT_LITERAL:
+        case AST_ARRAY_LITERAL:
+            return true;
+        case AST_UNARY_EXPR:
+            return ((const UnaryExprNode*)expr)->operator != TOKEN_MULTIPLY;
+        case AST_INDEX_EXPR: {
+            const Type* base = ((const IndexExprNode*)expr)->expr->node_type;
+            return base && ((base->kind == TYPE_MAP) || (base->kind == TYPE_STRING));
+        }
+        default:
+            return false;
+    }
+}
+
+// True when Go needs the address of a value of this type to put it in an interface.
+// It passes a string, a slice, and 2, 4 or 8 bytes with no pointer without an address.
+static bool boxed_by_address(const Type* type) {
+    if (!type) {
+        return false;
+    }
+    switch (type->kind) {
+        case TYPE_BOOL:
+        case TYPE_INT8:
+        case TYPE_UINT8:
+        case TYPE_POINTER:
+            return true;
+        case TYPE_STRUCT:
+        case TYPE_ARRAY:
+            return (type->size != 2U) && (type->size != 4U) && (type->size != 8U);
+        default:
+            return false;
+    }
+}
+
+bool codegen_hold_boxed_args(CodeGenerator* codegen, TypeChecker* checker, ASTNode* args) {
+    for (ASTNode* arg = args; arg; arg = arg->next) {
+        if (!codegen_hold_calls(codegen, checker, arg)) {
+            return false;
+        }
+        const bool copied = is_computed(arg) &&
+                            boxed_by_address(codegen_resolve_type(codegen, arg->node_type));
+        if (copied && !hold_value(codegen, checker, arg)) {
+            return false;
+        }
+    }
+    for (ASTNode* arg = args; arg; arg = arg->next) {
+        if ((arg->type != AST_LITERAL) && !hold_value(codegen, checker, arg)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr) {
