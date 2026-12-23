@@ -99,9 +99,8 @@ static void put_struct(IdentityText* out, const Type* t) {
     put(out, "}");
 }
 
-// Go ignores the order of the methods. Here it is a part of the identity,
-// because the slots of a vtable follow the declaration: two interfaces with
-// another order must not share one.
+// The checker sorts the methods (sort_interface_methods), so the order in the
+// source is not a part of the identity.
 static void put_interface(IdentityText* out, const Type* t) {
     put(out, "interface{");
     for (const InterfaceMethod* m = t->data.interface.methods; m; m = m->next) {

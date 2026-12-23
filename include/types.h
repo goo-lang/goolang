@@ -981,10 +981,9 @@ const char* type_receiver_name(const Type* type);
 struct Package* type_receiver_owner_package(const Type* type);
 
 // A string that is equal for two types when Go calls them identical, and for no
-// others. (Two interface literals with the same methods in another order differ
-// here, because their vtables differ.) `bindings` gives the types of the type parameters in a generic instance, and
-// it can be NULL. Use this to compare types or to key a cache, and never
-// Type.name, which is only for messages. The caller frees the result.
+// others. `bindings` gives the types of the type parameters in a generic
+// instance, and it can be NULL. Use this to compare types or to key a cache, and
+// never Type.name, which is only for messages. The caller frees the result.
 char* type_identity(const Type* t, Type* const* bindings, size_t binding_count);
 
 // P4-3: does `concrete`'s method set satisfy interface `iface`? Returns 1 if so

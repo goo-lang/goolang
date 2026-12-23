@@ -6219,6 +6219,25 @@ static int struct_is_comparable_key(Type* t, const char** why) {
     return 1;
 }
 
+// The methods of an interface type in the order of their names, which are all
+// different. The order in the source has no meaning in Go. One order for each
+// method set makes `interface{ A(); B() }` and `interface{ B(); A() }` the same
+// type, with the same slots in the vtable.
+static InterfaceMethod* sort_interface_methods(InterfaceMethod* methods) {
+    InterfaceMethod* sorted = NULL;
+    while (methods) {
+        InterfaceMethod* const method = methods;
+        methods = method->next;
+        InterfaceMethod** at = &sorted;
+        while (*at && (strcmp((*at)->name, method->name) < 0)) {
+            at = &(*at)->next;
+        }
+        method->next = *at;
+        *at = method;
+    }
+    return sorted;
+}
+
 // Helper function to convert AST type nodes to Type structures
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
@@ -6841,7 +6860,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             // Empty interface (`interface {}`) is valid — every type satisfies it.
             Type* result = type_new(TYPE_INTERFACE);
             if (!result) return NULL;
-            result->data.interface.methods = head;
+            result->data.interface.methods = sort_interface_methods(head);
             result->data.interface.method_count = method_count;
             result->data.interface.name = NULL;  // stamped by type_decl if named
             result->data.interface.is_synthesized = 0;
