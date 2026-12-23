@@ -87,6 +87,8 @@ cd "$ROOT" || exit 1
 CC_="${CC_PROBE:-gcc}"
 CSTD="${CSTD_PROBE:--std=c23}"
 RUNTIME_LIB="${RUNTIME_LIB_PROBE:-lib/libgoo_runtime.a}"
+# shellcheck source=scripts/strip_asan_notice.sh
+. "$ROOT/scripts/strip_asan_notice.sh" || exit 2
 TEST_SRC="tests/concurrency/park_handoff_stress.c"
 READLINE_SRC="examples/park_readline.goo"
 COMPILER_="${COMPILER_PROBE:-${COMPILER:-bin/goo}}"
@@ -95,6 +97,9 @@ CYCLES_TIMEOUT=60   # the retire-cycles row makes 80 cycles of about 150 ms
 DOUBLE_RUNS_MAX=300   # bound for the DOUBLE_READ mutant
 TWO_RUNS_MAX=30   # the readline-two row repeats: a race shows in some runs only
 BOUND_MSG="fatal error: runtime: too many goroutines in blocking calls"
+# ASan gives each thread an alternate signal stack, and the runtime maps its own
+# only if the thread has none. The retire-cycles row measures the runtime's.
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}use_sigaltstack=0"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -226,6 +231,7 @@ judge() {
     case "$shape" in pipe) n=1 ;; *) n=2 ;; esac
     GOMAXPROCS="$n" timeout "$t" "$bin" "$shape" >"$WORK/run.out" 2>"$WORK/run.err"
     rc=$?
+    strip_asan_notice "$WORK/run.err"
     if [ "$rc" -eq 124 ]; then
         # The first line of stderr tells a slow stop from a lost wake.
         echo "$shape GOMAXPROCS=$n timed out after $t s; stderr: $(head -n 1 "$WORK/run.err")"

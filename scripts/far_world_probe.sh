@@ -28,6 +28,8 @@ set -u
 if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}"; else ROOT="$(cd "$(dirname "$0")/.." && pwd)"; fi
 cd "$ROOT" || exit 1
 COMPILER="${COMPILER_PROBE:-${COMPILER:-bin/goo}}"
+# shellcheck source=scripts/strip_asan_notice.sh
+. "$ROOT/scripts/strip_asan_notice.sh" || exit 2
 FIXTURE="examples/far_world_probe.goo"
 W="$(mktemp -d)" || exit 1
 trap 'rm -rf "$W"' EXIT
@@ -78,6 +80,7 @@ if [ "${1:-}" = "--self-test" ]; then
       bad=1
       return
     fi
+    strip_asan_notice "$OUT"
     if ! grep -qE "$want" "$OUT"; then
       echo "$SELF: FAIL ($name went red for the wrong reason; wanted /$want/)"
       sed 's/^/        /' "$OUT"

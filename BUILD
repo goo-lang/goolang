@@ -431,6 +431,7 @@ test_suite(
         "//tests/probes:strindex_reject_probe",
         "//tests/probes:string_bounds_probe",
         "//tests/probes:string_literal_header_probe",
+        "//tests/probes:strip_asan_notice_selftest",
         "//tests/probes:struct_map_key_reject_probe",
         "//tests/probes:subcommand_probe",
         "//tests/probes:subcommand_selftest",

@@ -800,6 +800,7 @@ goo_script_probe(
     script = "//:scripts/goo_test_probe.sh",
     # The --sim run of testdeferpkg links the simulator runtime archive.
     data = [
+        "//:scripts/strip_asan_notice.sh",
         "//examples:test_packages",
         "//src/runtime:goo_runtime_sim_archive",
     ],
@@ -1360,6 +1361,7 @@ goo_script_probe(
 _RUNTIME_SELFTEST_DATA = [
     # park_mutant.sh builds a runtime archive with one mutated unit.
     "//:scripts/park_mutant.sh",
+    "//:scripts/strip_asan_notice.sh",
     "//include:probe_headers",
     "//src/runtime:goo_runtime_archive",
     "//src/runtime:probe_sources",
@@ -1496,6 +1498,15 @@ goo_script_probe(
         "cpu:5",
         "nosan",
     ],
+)
+
+# The filter that the stderr gates trust under --config=asan.
+goo_script_probe(
+    name = "strip_asan_notice_selftest",
+    size = "small",
+    script = "//:scripts/strip_asan_notice.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
 )
 
 # Builds the simulator runtime with a nested `make build/sim/...`, so it reads
