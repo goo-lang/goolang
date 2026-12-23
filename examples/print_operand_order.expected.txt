@@ -1,0 +1,134 @@
+i: 5 | 5
+b1: true | true
+u: 5 | 5
+i8: 5 | 5
+r: 70 | 70
+u32: 5 | 5
+u64: 5 | 5
+fl: 5.5 | 5.5
+fl32: 5.5 | 5.5
+str: new | new
+st: {5 new {5} [5 5] true} | {5 new {5} [5 5] true}
+in: {5} | {5}
+nm: 5 | 5
+nb: true | true
+sh: {5} | {5}
+an: 5 | 5
+er: new | new
+one: [5] | [5]
+ar: [5 5 5] | [5 5 5]
+ab: [true true] | [true true]
+xs: [5 5 5 6] | [5 5 5 6]
+bs: [true true] | [true true]
+by: [5 5] | [5 5]
+*q: 5 | 5
+p.a: 5 | 5
+p.b: new | new
+p.ok: true | true
+p.in: {5} | {5}
+p.xs: [5 5] | [5 5]
+(*p).a: 5 | 5
+(*pp).a: 5 | 5
+st.a: 5 | 5
+st.b: new | new
+st.ok: true | true
+st.in: {5} | {5}
+st.in.v: 5 | 5
+st.xs[0]: 5 | 5
+xs[0]: 5 | 5
+xs[j]: 5 | 5
+bs[0]: true | true
+by[0]: 5 | 5
+ar[0]: 5 | 5
+ab[0]: true | true
+str[0]: 111 | 110
+xs[0:1]: [5] | [5]
+str[0:1]: o | n
+len(xs): 3 | 4
+len(str): 3 | 3
+len(m): 1 | 2
+cap(xs): 3 | 6
+m["a"]: 5 | 5
+mb["a"]: false | true
+mi[i]: 5 | 5
+mi[1]: 5 | 5
+m["b"]: 5 | 5
+i + 1: 6 | 6
+i + j: 6 | 6
+-i: -5 | -5
+^i: -6 | -6
+fl * 2: 11 | 11
+str + "x": newx | newx
+!b1: true | false
+b1 && b2: false | false
+b1 || b2: true | true
+i == 1: true | false
+i != 1: false | true
+i < 3: true | false
+i > 3: false | true
+i <= 1: true | false
+i + 1 == 2: true | false
+u == 1: true | false
+fl == 1.5: true | false
+str == "old": true | false
+str < "o": false | true
+p == nil: false | false
+er == nil: true | false
+er != nil: false | true
+xs == nil: false | false
+b1 == b2: false | false
+st.in == in: true | true
+in == In{1}: true | false
+sh == nil: false | false
+an == nil: false | false
+int64(i): 5 | 5
+float64(i): 5 | 5
+uint8(i): 1 | 5
+int(fl): 5 | 5
+string(r): F | F
+string(by):  | 
+[]byte(str): [111 108 100] | [110 101 119]
+Named(i): 5 | 5
+NamedB(b1): false | true
+In{i}: {5} | {5}
+S{a: i}: {1  {0} [] false} | {5  {0} [] false}
+[]int{i}: [5] | [5]
+[1]int{i}: [5] | [5]
+[]bool{b1}: [true] | [true]
+&In{i}: &{1} | &{5}
+sh.Area(): 1 | 5
+sh.(Sq): {1} | {5}
+sh.(Sq).n: 1 | 5
+an.(int): 1 | 5
+fn(): 1 | 5
+same(i): 1 | 5
+fn() + i: 6 | 10
+i + fn(): 6 | 10
+fn() == i: true | true
+i == fn(): true | true
+min(i, 3): 1 | 3
+max(i, 3): 3 | 5
+i & 3: 1 | 1
+i << 1: 10 | 10
+1 << u: 32 | 32
+i % 2: 1 | 1
+i / 1: 5 | 5
+uint8(i) == 1: true | false
+len(xs) == 3: true | false
+len(xs) + i: 8 | 9
+m["a"] == 1: true | false
+m["a"] + i: 10 | 10
+mb["a"] == b1: true | true
+!mb["a"]: true | false
+xs[0] == 1: true | false
+p.a == 1: true | false
+p.ok == false: true | false
+*q == 1: true | false
+str + "x" == "oldx": true | false
+i == 1 && u == 1: true | false
+!(i == 1): false | true
+nm == 1: true | false
+r == 65: true | false
+string(r) == "A": true | false
+(i == 1) == true: true | false
+append(xs, i): [1 1 1 1] | [5 5 5 6 5]

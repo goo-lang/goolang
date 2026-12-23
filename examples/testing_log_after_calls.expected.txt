@@ -1,0 +1,15 @@
+index 0
+index 1
+index 2
+index 0
+index 3
+--- FAIL: TestReceiver (0.00s)
+    testing_log_after_calls.goo:24: receiver 1 2
+    testing_log_after_calls.goo:25: receiver 3
+--- FAIL: TestOrder (0.00s)
+    testing_log_after_calls.goo:29: log 1 1 1
+    testing_log_after_calls.goo:30: logf 2 1 2
+    testing_log_after_calls.goo:31: error 3 1 3
+    testing_log_after_calls.goo:32: errorf 4 1 4
+    testing_log_after_calls.goo:33: fatalf 5 1 5
+FAIL

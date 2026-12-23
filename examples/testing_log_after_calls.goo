@@ -1,0 +1,40 @@
+// The methods of testing.T read the variables after the calls in their arguments
+// (#536). The values are those of `go test` for the same test function.
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+var total int
+
+func add(n int) int {
+	total += n
+	return n
+}
+
+func index(n int) int {
+	fmt.Println("index", n)
+	return n
+}
+
+func TestReceiver(t *testing.T) {
+	ts := []*testing.T{t}
+	ts[index(0)].Log("receiver", index(1), index(2))
+	ts[index(0)].Errorf("receiver %d", index(3))
+}
+
+func TestOrder(t *testing.T) {
+	t.Log("log", total, add(1), total)
+	t.Logf("logf %d %d %d", total, add(1), total)
+	t.Error("error", total, add(1), total)
+	t.Errorf("errorf %d %d %d", total, add(1), total)
+	t.Fatalf("fatalf %d %d %d", total, add(1), total)
+}
+
+func main() {
+	testing.Run("TestReceiver", TestReceiver)
+	testing.Run("TestOrder", TestOrder)
+	testing.Summary()
+}

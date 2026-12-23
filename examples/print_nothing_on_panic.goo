@@ -1,0 +1,15 @@
+// A bad index in an argument stops the program before the print writes anything (#536).
+package main
+
+import f "fmt"
+
+func next(n int) int {
+	f.Println("next", n)
+	return n + 1
+}
+
+func main() {
+	s := []int{1, 2}
+	f.Println("good", s[1], next(1))
+	f.Println("not printed", s, s[next(4)], next(2))
+}
