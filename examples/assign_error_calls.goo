@@ -1,0 +1,75 @@
+// The calls below try and catch also run before an assignment finds its target.
+// `parse` appends to the slice that each statement stores into. A step runs in
+// the order of the source, as a call does. These forms are Goo only, so the
+// expected output is written by hand.
+package main
+
+import "fmt"
+
+var list []int
+var maybe []?int
+
+func parse(v int) !int {
+	list = append(list, v)
+	if v > 2 {
+		return error("big")
+	}
+	return v * 10
+}
+
+func find(v int) ?int {
+	maybe = append(maybe, nil)
+	if v > 2 {
+		return nil
+	}
+	return v
+}
+
+func at(v int) int {
+	fmt.Println("at", v)
+	return v
+}
+
+func run() !int {
+	list[0] = try parse(1)
+	list[1] += try parse(2)
+	list[0] = try parse(5)
+	return 1
+}
+
+func main() {
+	list = []int{0}
+	list[0] = parse(2) catch => 9
+	fmt.Println(list)
+	list[1] = parse(3) catch => 9
+	fmt.Println(list)
+	list[2] = parse(4) catch e {
+		list = append(list, 99)
+		8
+	}
+	fmt.Println(list)
+
+	var size, value int
+	size, value = len(list), parse(1) catch => 0
+	fmt.Println(size, value, len(list))
+
+	list = []int{0, 0}
+	result := run() catch => -1
+	fmt.Println(result, list)
+
+	maybe = []?int{nil}
+	maybe[0] = find(1)
+	if let v = maybe[0] {
+		fmt.Println("found", v, len(maybe))
+	}
+
+	i := 3
+	list[i] = i++
+	fmt.Println(list, i)
+	list[i++] = at(i)
+	fmt.Println(list, i)
+	result, i = i++, at(i)
+	fmt.Println(result, i)
+	i = list[at(0)]++ + at(1)
+	fmt.Println(list, i)
+}

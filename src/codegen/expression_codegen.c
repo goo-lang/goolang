@@ -213,6 +213,12 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
 
 ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
     if (!codegen || !checker || !expr) return NULL;
+    if (codegen->held) {
+        ValueInfo* held = codegen_held_value(codegen, expr);
+        if (held) {
+            return held;
+        }
+    }
     if (g_expr_gen_depth >= GOO_MAX_EXPR_DEPTH) {
         codegen_error(codegen, expr->pos, "expression nesting exceeds %d levels",
                       GOO_MAX_EXPR_DEPTH);
@@ -1710,22 +1716,6 @@ static ValueInfo* codegen_generate_compound_assign(CodeGenerator* codegen, TypeC
 #endif
 
 #if LLVM_AVAILABLE
-// The map of `m[k] = v`. A variable gives its address, not its value, so that
-// codegen_map_element_read_map sees a store that a call in `v` makes to it.
-static ValueInfo* map_operand(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
-    if (expr->type != AST_IDENTIFIER) {
-        return codegen_generate_expression(codegen, checker, expr);
-    }
-    // The table of the variables owns this entry, so the caller gets a copy.
-    const ValueInfo* variable = codegen_emit_lvalue_address(codegen, checker, expr);
-    if (!variable) {
-        return NULL;
-    }
-    ValueInfo* map = value_info_new(NULL, variable->llvm_value, variable->goo_type);
-    map->is_lvalue = variable->is_lvalue;
-    return map;
-}
-
 bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExprNode* target,
                          const Type* map_type, MapElement* out) {
     GOO_ASSERT(map_type != NULL && map_type->kind == TYPE_MAP);
@@ -1738,7 +1728,7 @@ bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExpr
         codegen_error(codegen, target->base.pos, "goo_map_set_sv missing");
         return false;
     }
-    ValueInfo* map = map_operand(codegen, checker, target->expr);
+    ValueInfo* map = codegen_generate_expression(codegen, checker, target->expr);
     ValueInfo* key = map ? codegen_generate_expression(codegen, checker, target->index) : NULL;
     // A concrete key of an interface-typed map is boxed before it is packed
     // into its slot. This does nothing for the other key types.
@@ -1747,18 +1737,13 @@ bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExpr
         value_info_free(key);
         return false;
     }
-    out->map = map;
-    out->handle = NULL;
+    out->handle = codegen_map_handle(codegen, map);
     out->key = codegen_map_key_to_slot(codegen, checker, key, key_type);
     out->value_type = codegen_instance_type(codegen, map_type->data.map.value_type);
     out->setter = setter;
+    value_info_free(map);
     value_info_free(key);
     return true;
-}
-
-void codegen_map_element_read_map(CodeGenerator* codegen, MapElement* element) {
-    GOO_ASSERT(element->handle == NULL);
-    element->handle = codegen_map_handle(codegen, element->map);
 }
 
 bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
@@ -1796,7 +1781,7 @@ bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
 }
 #endif
 
-ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+static ValueInfo* generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
     return NULL;
@@ -1848,15 +1833,11 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
                         vv->is_lvalue = 0;
                     }
                 }
-                if (vv) {
-                    codegen_map_element_read_map(codegen, &element);
-                }
                 if (vv && !codegen_map_element_store(codegen, checker, &element, vv->llvm_value,
                                                      vv->goo_type, expr->pos)) {
                     value_info_free(vv);
                     vv = NULL;
                 }
-                value_info_free(element.map);
                 return vv;  // assignment evaluates to the stored value
             }
         }
@@ -2465,6 +2446,25 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
 
     return codegen_binary_op_on(codegen, checker, expr, binary->operator, left_val);
 #endif
+}
+
+ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+#if LLVM_AVAILABLE
+    if (!codegen || !checker || !expr || (expr->type != AST_BINARY_EXPR)) {
+        return NULL;
+    }
+    const BinaryExprNode* binary = (const BinaryExprNode*)expr;
+    if ((binary->operator == TOKEN_ASSIGN) ||
+        (token_compound_base(binary->operator) != TOKEN_UNKNOWN)) {
+        const struct HeldValue* outer = codegen->held;
+        const bool held = codegen_hold_calls(codegen, checker, binary->left) &&
+                          codegen_hold_calls(codegen, checker, binary->right);
+        ValueInfo* result = held ? generate_binary_expr(codegen, checker, expr) : NULL;
+        codegen_drop_held(codegen, outer);
+        return result;
+    }
+#endif
+    return generate_binary_expr(codegen, checker, expr);
 }
 
 #if LLVM_AVAILABLE

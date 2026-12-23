@@ -1,0 +1,42 @@
+variable 2 7
+operators 2 7
+conversion 2 7
+named conversion 2 7
+map and fraction 4 7
+len 3 7
+assertion 1 7
+call 1 7
+element of a call 2 50
+negative call 2 -7
+function with the name of a type 10 4
+string new 7
+concatenation new! 7
+not false 7
+and false 7
+slice [1 1] 7
+slice literal [2 5] 7
+array literal [2 5 0] 7
+array literal with indexes [1 0 2] 7
+bytes old 7
+map literal 1 0 7
+struct literal 2 5 7
+make [0] 7
+slice with a call [1 1 1]
+make with a call [0 0]
+201
+step first
+step second
+11012
+step function
+adder 3
+step argument
+7
+step index
+step argument
+25 25
+flag false
+flag true
+true
+receive 1 2
+receive 2 3
+receive 5 6
