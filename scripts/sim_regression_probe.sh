@@ -180,6 +180,10 @@ mode_qtests() {
 
 mode_guard() {
 	local depth code rc=0
+	# The verdict is the exit status of a SIGSEGV. A sanitizer runtime in the
+	# program would catch the signal and exit with its own status.
+	export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}handle_segv=0"
+	export UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}handle_segv=0"
 	"$COMPILER" build --sim -o "$W/so" "$SIMCLI/stack_overflow.goo" >"$W/build.log" 2>&1 </dev/null \
 		|| { sed 's/^/    /' "$W/build.log"; die "goo build --sim of stack_overflow.goo failed"; }
 	mkdir -p "$W/tr"

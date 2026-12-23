@@ -36,7 +36,7 @@ neither gets the toolchain flags. Each lane gets:
   2. The target's own copts, only the preprocessor flags (-include, -I, -D,
      -U, -iquote, -isystem). PRELUDE_COPTS (tools/defs.bzl) is the Make
      prelude, so this gives -I. -Iinclude -D_GNU_SOURCE and the two forced
-     includes. -fno-sanitize=all (src/runtime) is not a preprocessor flag.
+     includes. The sanitizer copts of src/runtime are not preprocessor flags.
   3. From the compilation context: the defines and the local defines as -D,
      the quote includes as -iquote, the includes as -I, and the system
      includes as -isystem.

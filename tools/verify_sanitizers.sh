@@ -3,7 +3,9 @@
 # Prove that each sanitizer config can report a failure.
 #
 # For each deliberate defect in //testing/teeth, assert TWO things:
-#   1. It FAILS when built under its own sanitizer config.
+#   1. It FAILS when built under its own sanitizer config, and the output of the
+#      test holds the report that the defect must cause. A red result alone is
+#      not evidence: a link that fails is red too.
 #   2. It PASSES when built without that config.
 #
 # Assertion 2 matters as much as assertion 1. A defect that fails in both cases
@@ -64,12 +66,12 @@ show_log() {  # $1 = log file
 bazel_status() {  # $1 = log file, then the bazel arguments
     local log=$1; shift
     # shellcheck disable=SC2086
-    "$BAZEL" test "$@" $BAZEL_EXTRA --test_output=summary >"$log" 2>&1
+    "$BAZEL" test "$@" $BAZEL_EXTRA --test_output=errors >"$log" 2>&1 </dev/null
     return $?
 }
 
-check_config() {
-    local name=$1 target=$2 with without with_log without_log
+check_config() {  # $1 = config, $2 = target, $3 = regex of the report
+    local name=$1 target=$2 report=$3 with without with_log without_log
     with_log=$(new_log); without_log=$(new_log)
 
     bazel_status "$with_log" "$target" "--config=$name"; with=$?
@@ -86,8 +88,15 @@ check_config() {
         show_log "$without_log"
         return 2
     fi
+    if [ "$with" -eq 3 ] && ! grep -Eq "$report" "$with_log"; then
+        printf '  NO TEETH      %-6s %s is red, but no report matches: %s\n' "$name" "$target" "$report"
+        # The start of the report shows if only the function names are absent.
+        grep -m 6 -E 'Sanitizer: |runtime error: |^ +#[0-9]+ 0x' "$with_log" | cut -c1-300 | sed 's/^/      | /'
+        show_log "$with_log"
+        return 1
+    fi
     if [ "$with" -eq 3 ] && [ "$without" -eq 0 ]; then
-        printf '  HAS TEETH     %-6s red under --config=%s, green under %s\n' "$name" "$name" "$BASELINE_NAME"
+        printf '  HAS TEETH     %-6s %s: red under --config=%s, green under %s\n' "$name" "$target" "$name" "$BASELINE_NAME"
         return 0
     fi
     if [ "$with" -eq 0 ]; then
@@ -101,26 +110,24 @@ check_config() {
 }
 
 echo "sanitizer teeth:"
-for pair in "asan //testing/teeth:asan_defect" \
-            "ubsan //testing/teeth:ubsan_defect" \
-            "tsan //testing/teeth:tsan_defect"; do
-    # shellcheck disable=SC2086
-    set -- $pair
-    check_config "$1" "$2"
+# The two runtime_defect rows cover src/runtime inside a compiled Goo program
+# (tools/san). Each report must name a line or a function of src/runtime.
+while IFS='|' read -r config target report; do
+    check_config "$config" "$target" "$report"
     r=$?
     if [ "$r" -eq 2 ]; then rc=2; elif [ "$r" -eq 1 ] && [ "$rc" -ne 2 ]; then rc=1; fi
-done
+done <<'EOT'
+asan|//testing/teeth:asan_defect|AddressSanitizer: heap-buffer-overflow
+ubsan|//testing/teeth:ubsan_defect|runtime error: signed integer overflow
+tsan|//testing/teeth:tsan_defect|WARNING: ThreadSanitizer: data race
+asan|//testing/teeth:runtime_defect|#0 0x[0-9a-f]+ in goo_utf8_decode
+ubsan|//testing/teeth:runtime_defect|src/runtime/runtime\.c:[0-9]+:[0-9]+: runtime error: .*misaligned
+EOT
 
-# What the sanitizers actually cover. src/runtime opts out for the linker
-# reason recorded in src/runtime/BUILD, so a green tsan run says nothing about
-# the goroutine scheduler. Printing the count keeps that visible.
-exempt=$(grep -c 'copts = NO_SANITIZE_COPTS' src/runtime/BUILD 2>/dev/null || echo 0)
+# No row covers src/runtime under tsan, because RUNTIME_SANITIZE_COPTS
+# (tools/san/goo_san.bzl) opts it out. Printing it keeps that visible.
 echo "coverage:"
-printf '  %d src/runtime targets opt OUT of instrumentation (linker constraint)\n' "$exempt"
-if [ "$exempt" -eq 0 ]; then
-    echo "  WRONG src/runtime is instrumented; the probe links will fail"
-    rc=1
-fi
+echo "  src/runtime is NOT instrumented under tsan: a green tsan run says nothing about the goroutine scheduler"
 
 [ $rc -eq 0 ] && echo "verify_sanitizers: every config has teeth"
 exit $rc

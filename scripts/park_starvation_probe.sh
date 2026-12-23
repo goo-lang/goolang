@@ -32,6 +32,8 @@ if [ -n "${TEST_SRCDIR:-}" ]; then ROOT="$TEST_SRCDIR/${TEST_WORKSPACE:-_main}";
 cd "$ROOT" || exit 1
 
 COMPILER="${COMPILER_PROBE:-${COMPILER:-bin/goo}}"
+# shellcheck source=scripts/strip_asan_notice.sh
+. "$ROOT/scripts/strip_asan_notice.sh" || exit 2
 FIXTURE="examples/park_starvation.goo"
 PARK_TIMEOUT="${PARK_TIMEOUT:-10}"
 
@@ -45,6 +47,7 @@ judge() {
     local bin="$1" n="$2" rc
     GOMAXPROCS="$n" timeout "$PARK_TIMEOUT" "$bin" >"$WORK/run.out" 2>"$WORK/run.err"
     rc=$?
+    strip_asan_notice "$WORK/run.err"
     if [ "$rc" -eq 124 ]; then
         echo "FAIL (GOMAXPROCS=$n timed out after $PARK_TIMEOUT s)"
         return 1

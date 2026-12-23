@@ -49,6 +49,15 @@
 #include <sys/prctl.h>
 #include <unistd.h>
 
+// gcc defines __SANITIZE_ADDRESS__, and clang answers __has_feature.
+#if defined(__SANITIZE_ADDRESS__)
+#define PARK_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define PARK_ASAN 1
+#endif
+#endif
+
 enum { HANDOFF_BOUND_N = 200, RETIRE_N = 20, MAX_THREADS = 144 };
 static const uint64_t MS = 1000000U;
 
@@ -374,9 +383,13 @@ int main(int argc, char** argv) {
     }
     // One malloc arena. glibc can give a new thread its own arena, which reserves
     // 64 MB of address space, and retire-cycles would read that as a leak.
+    // AddressSanitizer replaces malloc and its mallopt always returns 0. It has no
+    // arena for each thread, so there is nothing to limit.
+#ifndef PARK_ASAN
     if (mallopt(M_ARENA_MAX, 1) != 1) {
         return fail(argv[1], "mallopt(M_ARENA_MAX) failed");
     }
+#endif
     goo_scheduler_init(goo_default_thread_count());
     for (size_t i = 0; i < sizeof SHAPES / sizeof SHAPES[0]; i++) {
         if (strcmp(argv[1], SHAPES[i].name) == 0) {

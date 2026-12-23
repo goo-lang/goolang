@@ -1,0 +1,12 @@
+diff --git a/scripts/strip_asan_notice.sh b/scripts/strip_asan_notice.sh
+--- a/scripts/strip_asan_notice.sh
++++ b/scripts/strip_asan_notice.sh
+@@ -20,7 +20,7 @@
+ strip_asan_notice() {
+     sed -i -E \
+         -e "s/==[0-9]+==WARNING: ASan doesn't fully support makecontext\/swapcontext functions and may produce false positives in some cases!\$//;t cut" \
+-        -e 's/==[0-9]+==WARNING: ASan is ignoring requested __asan_handle_no_return: .*$//;t cut' \
++        -e 's/==[0-9]+==.*$//;t cut' \
+         -e '/^False positive error reports may follow$/d' \
+         -e '/^For details see https:\/\/github\.com\/google\/sanitizers\/issues\/189$/d' \
+         -e b -e ':cut' -e '/^( *rank[0-9]+ stderr: )?$/d' \

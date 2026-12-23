@@ -57,6 +57,9 @@ WORKDIR="$(mktemp -d)"
 trap 'rm -rf "$WORKDIR"' EXIT
 failures=0
 
+# shellcheck source=scripts/strip_asan_notice.sh
+. scripts/strip_asan_notice.sh || exit 2
+
 norm() { sed -E 's/[0-9]+\.[0-9]+s/X.XXs/g'; }
 
 # check_pkg <package-dir> <want-exit>
@@ -78,6 +81,7 @@ check_pkg() {
   # WORKDIR path while the compiler itself runs inside the package directory.
   ( cd "$dir" && "$COMPILER" test . ) > "$raw" 2>&1
   rc=$?
+  strip_asan_notice "$raw"
 
   norm < "$raw" > "$actual"
 

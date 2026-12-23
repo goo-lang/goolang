@@ -111,26 +111,20 @@ build:layering --features=layering_check
 # /usr/lib64/libasan.so.8.0.0", measured 2026-08-30). Do not add --config=host_cc
 # to a sanitizer run: that is the gcc toolchain.
 #
-# src/runtime IS EXCLUDED, and the exclusion is load-bearing.
-# An instrumented libgoo_runtime.a would fail the link that a compiled Goo
-# program performs, with undefined __asan_* symbols, and all 76 probe tests
-# would go red for a reason that is not a defect. The compiler itself IS
-# instrumented, which is the target worth having: 570-plus allocation sites.
+# src/runtime IS INSTRUMENTED UNDER ASAN AND UBSAN, and not under tsan
+# (issue #613). --//tools/san:runtime turns it on. An instrumented
+# libgoo_runtime.a needs the sanitizer runtime at the link of each compiled Goo
+# program, and the compiler's default linker is the host gcc, which has none.
+# So the same flag gives the tests a compiler wrapper that links with the
+# pinned clang. tools/san/goo_san.bzl holds both halves. To see if the runtime
+# instrumentation is the cause of a red test, add --//tools/san:runtime=none.
 #
-# The linker half of that gap is CLOSED: src/codegen/codegen.c no longer
-# hardcodes `gcc`, and goo --linker=clang --link-flag=-fsanitize=thread links
-# the tsan runtime (scripts/link_flags_probe.sh gates it, docs/SANITIZERS.md
-# records the measurement). Lifting the exclusion still needs a select() here
-# and the two flags threaded through the probe runner. Do not lift it without
-# both, or the 76 tests go red again.
-#
-# THE EXCLUSION IS IN src/runtime/BUILD, not here, as NO_SANITIZE_COPTS on
-# each target. --per_file_copt was tried first and abandoned: its regex is
-# matched against a string this build does not document, and three plausible
-# patterns silently instrumented src/runtime anyway while a fourth
-# over-matched src/codegen/runtime_integration.c. A per-target copt is
-# checkable by reading the BUILD file, and `-fno-sanitize=all` comes after the
-# global flag so it wins.
+# THE COPTS ARE ON EACH TARGET (RUNTIME_SANITIZE_COPTS), not here.
+# --per_file_copt was tried first and abandoned: its regex is matched against a
+# string this build does not document, and three plausible patterns silently
+# instrumented src/runtime anyway while a fourth over-matched
+# src/codegen/runtime_integration.c. A per-target copt is checkable by reading
+# the BUILD file, and `-fno-sanitize=all` comes after the global flag so it wins.
 # ---------------------------------------------------------------------------
 build:san-base --copt=-fno-omit-frame-pointer
 build:san-base --copt=-g
@@ -148,6 +142,7 @@ test:san-base --test_output=errors
 build:asan --config=san-base
 test:asan --test_tag_filters=-nosan,-noasan,-analysis
 build:asan --copt=-fsanitize=address
+build:asan --//tools/san:runtime=address
 build:asan --linkopt=-fsanitize=address
 
 # LEAK DETECTION IS OFF, and the number behind that decision is recorded here.
@@ -163,21 +158,27 @@ build:asan --linkopt=-fsanitize=address
 # 76 probe tests red for a defect class that already has its own gate
 # (ast-free-leak-probe) and its own baseline. Give leaks a floor of their own
 # before switching this on, or the gate reports the same thing every run.
-test:asan --test_env=ASAN_OPTIONS=detect_leaks=0
-run:asan --run_under="env ASAN_OPTIONS=detect_leaks=0"
+#
+# allow_addr2line: ASan names the functions of a report with llvm-symbolizer,
+# which the CI runner does not have on its PATH. A report then holds addresses
+# only (measured 2026-12-23 with such a PATH, after tools/verify_sanitizers.sh
+# was red in CI). With this option ASan falls back to the addr2line of binutils.
+test:asan --test_env=ASAN_OPTIONS=detect_leaks=0:allow_addr2line=1
+run:asan --run_under="env ASAN_OPTIONS=detect_leaks=0:allow_addr2line=1"
 
 build:ubsan --config=san-base
 test:ubsan --test_tag_filters=-nosan,-noubsan,-analysis
 build:ubsan --copt=-fsanitize=undefined
+build:ubsan --//tools/san:runtime=undefined
 build:ubsan --copt=-fno-sanitize-recover=all
 build:ubsan --linkopt=-fsanitize=undefined
 
 # TSan needs every linked object instrumented to avoid false negatives, and
-# src/runtime is excluded above for the linker reason. So this config sees the
-# compiler's own threading only, which today is none: bin/goo is single
-# threaded. Kept as a named config because the runtime's scheduler is where a
-# race would live, and closing the codegen link-flag gap is what would let it
-# cover that. Do not read a green tsan run as evidence about goroutines.
+# src/runtime is not: a goroutine that parks can resume on another OS thread,
+# and TSan then crashes or gives false reports (docs/SANITIZERS.md, limit 1).
+# So this config sees the compiler's own threading only, which today is none:
+# bin/goo is single threaded. Do not read a green tsan run as evidence about
+# goroutines.
 build:tsan --config=san-base
 test:tsan --test_tag_filters=-nosan,-notsan,-analysis
 build:tsan --copt=-fsanitize=thread

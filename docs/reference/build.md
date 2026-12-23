@@ -144,8 +144,10 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   are gone. `scripts/run_golden.sh` stays as a local runner for any compiler
   (`COMPILER=`, `GOLDEN_JOBS=<n>`), and the `golden-selftest` gate runs its
   `--self-test`. A fixture that fails
-  under a sanitizer carries the `nosan` tag with a reason in `examples/BUILD`
-  or `tests/golden/reject/BUILD`.
+  under one sanitizer carries `noasan`, `noubsan` or `notsan`, and `nosan` if it
+  fails under all three, with a reason in `examples/BUILD` or
+  `tests/golden/reject/BUILD`. `docs/SANITIZERS.md` says how the sanitizers reach
+  the runtime of a compiled program.
 - `examples/random_*.goo` are generated programs whose expected output Go printed.
   They pin the order in which operands are read in assignments and prints.
   `python3 tools/go_compare.py search` compares new random programs with Go and

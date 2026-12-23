@@ -26,7 +26,7 @@ different: the action fails (ruling R16), so Bazel does not cache it.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
-_COMPILER = "//src/compiler:goo"
+_COMPILER = "//tools/san:goo"
 _ARCHIVE = "//src/runtime:goo_runtime_archive"
 
 def _build_impl(ctx):
@@ -48,11 +48,15 @@ def _build_impl(ctx):
         arguments = [args],
         inputs = depset(
             [ctx.file.src, ctx.file.compiler, ctx.file.archive] + ctx.files.inputs,
-            transitive = [ctx.attr._stdlib[DefaultInfo].files],
+            transitive = [
+                ctx.attr._stdlib[DefaultInfo].files,
+                ctx.attr.compiler[DefaultInfo].default_runfiles.files,
+            ],
         ),
         outputs = [bin, cstderr, cexit],
         env = dict({
-            # The compiler links with the host gcc, and gcc finds its LTO
+            # The compiler links with the host gcc (under asan and ubsan with
+            # the pinned clang, //tools/san), and gcc finds its LTO
             # plugin relative to the path it was started by. Under
             # --config=hermetic the default PATH reaches it as /bin/gcc, where
             # the plugin is not found (measured 2026-12-01, the same rule as

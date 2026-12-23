@@ -38,6 +38,8 @@ cd "$ROOT" || exit 1
 CC_="${CC_PROBE:-gcc}"
 CSTD="${CSTD_PROBE:--std=c23}"
 RUNTIME_LIB="${RUNTIME_LIB_PROBE:-lib/libgoo_runtime.a}"
+# shellcheck source=scripts/strip_asan_notice.sh
+. "$ROOT/scripts/strip_asan_notice.sh" || exit 2
 TEST_SRC="tests/concurrency/park_scale_stress.c"
 PARK_TIMEOUT="${PARK_SCALE_TIMEOUT:-60}"
 GMP=2
@@ -62,6 +64,7 @@ judge() {
     local bin="$1" shape="$2" n="$3" t="$4" rc
     GOMAXPROCS="$GMP" timeout "$t" "$bin" "$shape" "$n" >"$WORK/run.out" 2>"$WORK/run.err"
     rc=$?
+    strip_asan_notice "$WORK/run.err"
     if [ "$rc" -eq 124 ]; then
         echo "$shape n=$n timed out after $t s"
         return 1

@@ -312,6 +312,7 @@ strindex-probe	fixture probe (golden)	//tests/probes:strindex_probe	tools/teeth/
 strindex-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:strindex_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 string-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:string_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 string-literal-header-probe	script probe	//tests/probes:string_literal_header_probe	tools/teeth/script-probe/string-literal-header-probe.patch
+strip-asan-notice-selftest	self-test	//tests/probes:strip_asan_notice_selftest	tools/teeth/self-test/strip-asan-notice-selftest.patch
 struct-map-key-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:struct_map_key_reject_probe	tools/teeth/fixture-probe-generated-source/struct-map-key-reject-probe.patch
 subcommand-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:subcommand_probe	tools/teeth/fixture-probe-generated-source/subcommand-probe.patch
 subcommand-selftest	self-test	//tests/probes:subcommand_selftest	tools/teeth/self-test/subcommand-selftest.patch

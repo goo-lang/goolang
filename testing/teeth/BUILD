@@ -123,3 +123,17 @@ cc_test(
     srcs = ["tsan_defect.c"],
     tags = ["manual"],
 )
+
+# The same check for src/runtime inside a compiled Goo program: the wrapper of
+# tools/san must link the instrumented archive, and the archive must report.
+goo_script_probe(
+    name = "runtime_defect",
+    script = "runtime_defect.sh",
+    data = [
+        "runtime_defect.c",
+        "//goostd:files",
+    ],
+    needs_cc = True,
+    size = "small",
+    tags = ["manual"],
+)

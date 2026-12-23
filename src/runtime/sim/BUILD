@@ -1,4 +1,5 @@
 load("//tools:defs.bzl", "goo_cc_library")
+load("//tools/san:goo_san.bzl", "RUNTIME_SANITIZE_COPTS")
 
 # The deterministic simulator: the scheduler, the OS seam replacement and the
 # process entry. They ship in libgoo_runtime_sim.a (//src/runtime:
@@ -12,15 +13,14 @@ load("//tools:defs.bzl", "goo_cc_library")
 # that goo_os_posix.o defines. A posix mutex would write no trace, so
 # sim_entry_test could not pass on it.
 
-# Shipped code, so it opts out of the sanitizers as every //src/runtime target
-# does (see the comment at the top of src/runtime/BUILD).
-NO_SANITIZE_COPTS = ["-fno-sanitize=all"]
+# Shipped code, so it takes the sanitizer copts of every //src/runtime target
+# (see the comment at the top of src/runtime/BUILD).
 
 goo_cc_library(
     name = "sim_sched",
     srcs = ["sim_sched.c"],
     hdrs = ["sim.h"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     includes = ["."],
     visibility = [
         "//src/runtime:__pkg__",
@@ -32,7 +32,7 @@ goo_cc_library(
 goo_cc_library(
     name = "sim_os",
     srcs = ["sim_os.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     visibility = [
         "//src/runtime:__pkg__",
         "//tests/sim:__pkg__",
@@ -48,7 +48,7 @@ goo_cc_library(
 goo_cc_library(
     name = "sim_main",
     srcs = ["sim_main.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     visibility = [
         "//src/runtime:__pkg__",
         "//tests/sim:__pkg__",

@@ -58,12 +58,11 @@ sh_test(
 # make `mktemp -d /tmp/gfar.XXXXXX` and REFUSE a longer path (FAIL, never a
 # skip). far_refusal_check.sh is the red control of that refusal.
 #
-# NOSAN (R132). Each of these four tests fails at LINK time under
-# --config=asan, ubsan and tsan (12 of 12 runs, task-9-6a-r117-*.log): the
-# sanitized runtime archive holds the NNG objects, which call __asan_*,
-# __ubsan_* and __tsan_*, and the host gcc link of the Goo program has no
-# sanitizer runtime. This is the "link" category of examples/BUILD (_LINK), not
-# a sanitizer finding. The sanitizer configs filter the tag, so they run no test.
+# NOTSAN (R132). Each of these four tests fails at LINK time under
+# --config=tsan: the NNG objects in the runtime archive call __tsan_*, and the
+# host gcc links the Goo program with no tsan runtime. This is the "link"
+# category of examples/BUILD (_LINK), not a sanitizer finding. Under asan and
+# ubsan the pinned clang links the program (tools/san), so the tests run there.
 #
 # THREADS (measured 2026-12-08, strace of one rank): 47 clone calls for each of
 # the 2 ranks (NNG pool plus the lane workers). The CPU use of a rank was 114%
@@ -120,7 +119,7 @@ sh_test(
         tags = [
             "cpu:4",
             # link category of examples/BUILD _LINK (R132)
-            "nosan",
+            "notsan",
         ],
     )
     for n, runs, near in [
@@ -162,6 +161,6 @@ sh_test(
     tags = [
         "cpu:2",
         # link category of examples/BUILD _LINK (R132)
-        "nosan",
+        "notsan",
     ],
 )
