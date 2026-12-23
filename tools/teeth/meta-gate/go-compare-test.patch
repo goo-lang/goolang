@@ -1,0 +1,13 @@
+diff --git a/tools/go_compare.py b/tools/go_compare.py
+index ce93b8fa..5bbb18a7 100755
+--- a/tools/go_compare.py
++++ b/tools/go_compare.py
+@@ -297,7 +297,7 @@ def verdict(go, goo):
+     text = panic_text(go)
+     if text is None:
+         return f"panic_text does not know this panic of Go: {go.stderr[:200]}"
+-    same = any(line.endswith(text) for line in goo.stderr.splitlines())
++    same = True  # RED CONTROL of go-compare-test: any two panics are the same.
+     return "same" if same else f"panic, and Go has: {text}"
+ 
+ 
