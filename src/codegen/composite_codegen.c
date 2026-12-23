@@ -384,6 +384,28 @@ ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* chec
 #endif
 }
 
+#if LLVM_AVAILABLE
+// One bound of `base[low:high]` as an i64, or NULL on an error. A bound follows
+// the same rule as a plain index: an unsigned type is zero-extended. Extending
+// every bound with its sign made `b[:x]` panic for a uint8 of 128 or more.
+static LLVMValueRef slice_bound_i64(CodeGenerator* codegen, TypeChecker* checker,
+                                    ASTNode* bound) {
+    ValueInfo* val = codegen_generate_expression(codegen, checker, bound);
+    if (!val) return NULL;
+    // A struct field (`b[s.lo:]`) is an address here: load it before widening.
+    if (val->is_lvalue && val->goo_type) {
+        LLVMTypeRef ty = codegen_type_to_llvm(codegen, val->goo_type);
+        if (ty) {
+            val->llvm_value = LLVMBuildLoad2(codegen->builder, ty, val->llvm_value, "bound");
+            val->is_lvalue = 0;
+        }
+    }
+    LLVMValueRef wide = codegen_widen_index(codegen, val);
+    value_info_free(val);
+    return wide;
+}
+#endif
+
 // F5: `base[low:high]` slice/substring. Produces a fresh header value that
 // shares the base's backing storage — no copy:
 //   string -> goo_string { data+low,       high-low }
@@ -424,46 +446,17 @@ ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker
 
     // Bounds, widened to i64. An omitted low defaults to 0; an omitted high to
     // the length (open-ended slices `s[low:]`, `s[:high]`, `s[:]`).
-    LLVMValueRef low64, high64;
+    LLVMValueRef low64 = LLVMConstInt(i64, 0, 0);
+    LLVMValueRef high64 = base_len;
     if (sl->low) {
-        ValueInfo* lv = codegen_generate_expression(codegen, checker, sl->low);
-        if (!lv) { value_info_free(base_val); return NULL; }
-        // Arc 16: same missing-load bug as codegen_generate_index_expr — a
-        // bare struct-field selector low bound (`arr[s.lo:]`) is an lvalue
-        // (address), not yet a value; load it before it is widened below.
-        if (lv->is_lvalue && lv->goo_type) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, lv->goo_type);
-            if (lt) {
-                lv->llvm_value = LLVMBuildLoad2(codegen->builder, lt, lv->llvm_value, "low");
-                lv->is_lvalue = 0;
-            }
-        }
-        low64 = lv->llvm_value;
-        unsigned w = LLVMGetIntTypeWidth(LLVMTypeOf(low64));
-        if (w < 64) low64 = LLVMBuildSExt(codegen->builder, low64, i64, "low64");
-        else if (w > 64) low64 = LLVMBuildTrunc(codegen->builder, low64, i64, "low64");
-        value_info_free(lv);
-    } else {
-        low64 = LLVMConstInt(i64, 0, 0);
+        low64 = slice_bound_i64(codegen, checker, sl->low);
     }
-    if (sl->high) {
-        ValueInfo* hv = codegen_generate_expression(codegen, checker, sl->high);
-        if (!hv) { value_info_free(base_val); return NULL; }
-        // Arc 16: same missing-load bug, high-bound arm.
-        if (hv->is_lvalue && hv->goo_type) {
-            LLVMTypeRef ht = codegen_type_to_llvm(codegen, hv->goo_type);
-            if (ht) {
-                hv->llvm_value = LLVMBuildLoad2(codegen->builder, ht, hv->llvm_value, "high");
-                hv->is_lvalue = 0;
-            }
-        }
-        high64 = hv->llvm_value;
-        unsigned w = LLVMGetIntTypeWidth(LLVMTypeOf(high64));
-        if (w < 64) high64 = LLVMBuildSExt(codegen->builder, high64, i64, "high64");
-        else if (w > 64) high64 = LLVMBuildTrunc(codegen->builder, high64, i64, "high64");
-        value_info_free(hv);
-    } else {
-        high64 = base_len;
+    if (low64 && sl->high) {
+        high64 = slice_bound_i64(codegen, checker, sl->high);
+    }
+    if (!low64 || !high64) {
+        value_info_free(base_val);
+        return NULL;
     }
 
     LLVMValueRef data_ptr = LLVMBuildExtractValue(codegen->builder, base_struct, 0, "base_data");
