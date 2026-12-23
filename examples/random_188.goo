@@ -1,0 +1,162 @@
+// Made by tools/go_compare.py, seed 188. Do not edit. The expected output is
+// the output of Go.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+type inner struct{ v int }
+
+type node struct {
+	f    int
+	in   inner
+	xs   []int
+	ar   [3]int
+	next *node
+	s    string
+}
+
+func (n node) get(v int) int { return n.f*2 + v }
+
+func (n *node) bump(v int) int {
+	n.f += v
+	return n.f
+}
+
+func (n *node) self(v int) *node {
+	n.f += v
+	return n
+}
+
+var out = os.Stdout
+var trace int
+
+// note shows when an operand runs.
+func note(v int) int {
+	trace = trace*31 + v
+	fmt.Println("note", v)
+	return v
+}
+
+func twice(v int) int { return v * 2 }
+
+func pick(v int) func(int) int {
+	if note(v)%2 == 0 {
+		return twice
+	}
+	return note
+}
+
+func sum(a int, b int, c int) int { return a*7 + b*3 + c }
+
+func many(vs ...int) int {
+	t := 0
+	for _, v := range vs {
+		t = t*3 + v
+	}
+	return t
+}
+
+// at gives an index in 0..n-1.
+func at(v int, n int) int {
+	if v < 0 {
+		v = -v
+	}
+	if n == 0 {
+		return 0
+	}
+	return v % n
+}
+
+var i int = 1
+var j int = 2
+var k int = 4
+var ok bool = true
+var t string = "c"
+var xs []int = []int{10, 11}
+var xss [][]int = [][]int{[]int{5}}
+var ar [3]int = [3]int{1, 2, 3}
+var n node = node{f: 9, xs: []int{3}, s: "d"}
+var p *node = &node{f: 7}
+var s []node = []node{node{f: 1, xs: []int{1}, next: &node{f: 2}, s: "a"}, node{f: 3, xs: []int{2}, next: &node{f: 4}, s: "b"}}
+var ps []*node = []*node{&node{f: 1}, &node{f: 2}}
+var m map[string]int = map[string]int{"a": 1}
+var fs []func(int) int = []func(int) int{twice, note}
+var q *int = &k
+
+func g0() int {
+	ar[1] = ar[1] + 1
+	i = i + 1
+	return note(10)
+}
+
+func g1() int {
+	ok = !ok
+	ar[1] = ar[1] + 1
+	return note(21)
+}
+
+func g2() int {
+	ar[1] = ar[1] + 1
+	p = &node{f: p.f + 1}
+	n.f = n.f + 4
+	m = map[string]int{"a": m["a"] + 3}
+	return note(32)
+}
+
+func g3() int {
+	t = "w"
+	return note(43)
+}
+
+func word(v int) string {
+	ps = append(ps, &node{f: 3})
+	return fmt.Sprint("h", note(v))
+}
+
+func two() (int, int) {
+	s = append(s, node{f: 5, xs: []int{6}, next: &node{f: 8}, s: "z"})
+	p = &node{f: p.f + 1}
+	t = "w"
+	xss = [][]int{[]int{xss[0][0] + 1}}
+	return note(51), note(52)
+}
+
+func node_at() *node {
+	j = j - 1
+	n = node{f: n.f + 1, xs: []int{4, 5}, s: "y"}
+	s[0].f = s[0].f + 2
+	return p
+}
+
+func show() {
+	fmt.Println("i", i, j, k, ok, t, xs, xss, ar, *q, m["a"], m["b"], len(m), trace)
+	fmt.Println("n", n.f, n.xs, n.ar, n.s, "p", p.f)
+	for x := range s {
+		fmt.Println("s", x, s[x].f, s[x].in, s[x].xs, s[x].ar, s[x].next.f, s[x].s)
+	}
+	for x := range ps {
+		fmt.Println("ps", ps[x].f)
+	}
+}
+
+func main() {
+	fmt.Println(fmt.Sprint(g1(), (3 == ar[1]), g1()), ar, ar, fmt.Sprint((-p.f), (xs[0] != 10 || len(xs) < 3), g0()))
+	show()
+	fmt.Println(fmt.Sprintln(many(len(t), m["a"]), xs[at((-8), len(xs)):]))
+	show()
+	s[at(sum(g1(), 8, g2()), len(s))].next.f, m[(s[0].s+s[0].s)], n.f = len(append(xs, xs[0])), g3(), pick(n.f)(i)
+	show()
+	fmt.Println(fmt.Errorf("%v %v", [3]int{many(ar[1], p.f), (m["a"] + i), pick(len(t))(s[0].f)}, i))
+	show()
+	s[at(len(s[0].s), len(s))].in.v = (n.f * 3)
+	show()
+	fmt.Printf("%v %v %v\n", xs[at(many(j, 3), len(xs)):], inner{v: p.bump(len(t))}, fmt.Sprintf("%d-%v", pick(len(t))(ar[1]), g3()))
+	show()
+	fmt.Println(xs[at(g1(), len(xs)+1)], inner{v: sum(g1(), m["a"], g3())}, g0())
+	show()
+	s = append(s, node{f: len("k"), xs: []int{p.self(ar[1]).self(j).f}, next: &node{f: p.self(len(t)).self(i).f}, s: word(len(xs))})
+	show()
+}

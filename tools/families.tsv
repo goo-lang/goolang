@@ -149,6 +149,7 @@ gen-probe-targets-test	meta-gate	//tools:gen_probe_targets_test	tools/teeth/meta
 generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:generics_bound_reject_probe	tools/teeth/fixture-probe-generated-source/generics-bound-reject-probe.patch
 generics-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:generics_reject_probe	tools/teeth/fixture-probe-generated-source/generics-reject-probe.patch
 globalcall-init-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:globalcall_init_probe	tools/teeth/fixture-probe-generated-source/globalcall-init-probe.patch
+go-compare-test	meta-gate	//tools:go_compare_test	tools/teeth/meta-gate/go-compare-test.patch
 go-probe	fixture probe (golden)	//tests/probes:go_probe	tools/teeth/fixture-probe-golden/go-probe.patch
 golden-selftest	self-test	//tests/probes:golden_selftest	tools/teeth/self-test/golden-selftest.patch
 goo-assert-probe	analyser/lint	//tests/probes:goo_assert_probe	tools/teeth/analyser/goo-assert-probe.patch

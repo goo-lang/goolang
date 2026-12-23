@@ -148,6 +148,11 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
   fails under all three, with a reason in `examples/BUILD` or
   `tests/golden/reject/BUILD`. `docs/SANITIZERS.md` says how the sanitizers reach
   the runtime of a compiled program.
+- `examples/random_*.goo` are generated programs whose expected output Go printed.
+  They pin the order in which operands are read in assignments and prints.
+  `python3 tools/go_compare.py search` compares new random programs with Go and
+  names the seeds that differ (it needs `go` and `bin/goo`). After the repair of
+  such a defect, `python3 tools/go_compare.py add <seed>` stores its program.
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
   ccomp-free gate; safe for pre-push on a Linux machine that has the required
   tools and allows unprivileged user namespaces (the hermetic sandbox).
