@@ -1,0 +1,15 @@
+// mark of this package is not mark of rejmarkpkg, thus a Local is not a Marker.
+package main
+
+import "./rejmarkpkg"
+
+type Local interface{ mark() string }
+
+type T struct{ n int }
+
+func (t T) mark() string { return "mine" }
+
+func main() {
+	var l Local = T{n: 1}
+	println(rejmarkpkg.Use(l))
+}

@@ -234,6 +234,7 @@ dccabd09	qir_ownership.c	result of 'qir.%s' is a linear qubit and cannot be disc
 8899d8eb	type_checker.c	!void (error-only) functions are not yet supported in v1; use !T with a value type for now
 922e355c	type_checker.c	%s
 7fac0317	type_checker.c	%s does not implement %s (%s method %s)
+9dd20a5f	type_checker.c	%s return values: have %zu, want %zu
 85d707f6	type_checker.c	Cannot assign %s to %s
 5db1c7b1	type_checker.c	Cannot assign %s to %s in multiple assignment
 eacc6c60	type_checker.c	Cannot assign %s to %s — error union must be handled: use try, catch, or v, err := destructuring

@@ -1,0 +1,80 @@
+// The order of the methods in an interface has no meaning: both literals are one
+// type, also below a function, a slice, a map and in the signature of a method.
+// The compiler gave each order its own vtable, so a call through the other order
+// ran the wrong method. The expected output is Go's.
+package main
+
+import "fmt"
+
+type T struct{ n int }
+
+func (t T) A() int { return t.n }
+func (t T) B() int { return t.n * 10 }
+func (t T) C() int { return t.n * 100 }
+
+type Reader interface{ A() int }
+type Writer interface{ B() int }
+
+type RW interface {
+	Reader
+	Writer
+}
+
+type WR interface {
+	Writer
+	Reader
+}
+
+type User interface {
+	Use(x interface {
+		C() int
+		A() int
+		B() int
+	}) int
+}
+
+type S struct{ k int }
+
+func (s S) Use(x interface {
+	B() int
+	C() int
+	A() int
+}) int {
+	return x.A() + x.B() + x.C() + s.k
+}
+
+func ab(x interface {
+	A() int
+	B() int
+}) int {
+	return x.A()*1000 + x.B()
+}
+
+func main() {
+	var u User = S{k: 5}
+	fmt.Println(u.Use(T{n: 1}))
+
+	var f func(interface {
+		B() int
+		A() int
+	}) int
+	f = ab
+	fmt.Println(f(T{n: 2}))
+
+	var rw RW = T{n: 3}
+	var wr WR = rw
+	fmt.Println(rw.A(), rw.B(), wr.A(), wr.B())
+
+	fs := []func(interface {
+		B() int
+		A() int
+	}) int{f, ab}
+	fmt.Println(len(fs), fs[1](wr))
+
+	var a any = f
+	g, ok := a.(func(interface {
+		A() int
+		B() int
+	}) int)
+	fmt.Println(ok, g(rw))
+}

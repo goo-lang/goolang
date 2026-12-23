@@ -1,0 +1,20 @@
+// `return f()` is checked result by result.
+package main
+
+import "fmt"
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+func src() (Q, int) { return Q{S: "a", K: 1}, 1 }
+
+func two() (P, int) { return src() }
+
+func main() {
+	p, n := two()
+	fmt.Println(p.N, n)
+}
