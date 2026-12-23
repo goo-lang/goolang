@@ -64,6 +64,7 @@ goo_cc_library(
         "error_union_codegen.c",
         "expression_codegen.c",
         "function_codegen.c",
+        "held_calls.c",
         "interface_codegen.c",
         "interface_convert.c",
         "lowlevel_codegen.c",

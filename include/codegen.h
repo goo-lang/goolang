@@ -332,6 +332,8 @@ struct CodeGenerator {
     size_t value_decls_done_capacity;
     // The boxed types and the conversion targets (interface_convert.c).
     struct InterfaceRows* interface_rows;
+    // The call results of the assignments in progress (held_calls.c).
+    struct HeldValue* held;
 };
 
 // Function information for code generation
@@ -1102,13 +1104,24 @@ LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val);
 LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checker,
                                      ValueInfo* key_val, Type* key_type);
 
+// Runs the calls in `expr`, a target or a value of an assignment, and holds their
+// results until codegen_drop_held. Do this for each part of the statement, in the
+// order of the source, and before any other code of the statement: Go reads the
+// variables of an assignment, and finds the addresses, after its calls. Returns
+// false after an error.
+bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
+bool codegen_hold_calls_in_list(CodeGenerator* codegen, TypeChecker* checker, ASTNode* list);
+// A copy of the held result of `expr`, or NULL. The caller frees it.
+ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr);
+// Drops what was held after `outer`, an earlier value of codegen->held.
+void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer);
+// True for `T(x)` with the name of a type, and false for `pkg.T(x)`.
+bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call);
+
 // The target `m[k]` of a store. It has no address, so it is a map and a key that
-// a call of the runtime takes. The order is Go's: evaluate the target, evaluate
-// the values, read the map, store. A call in a value can replace the map, and
-// the store then goes to the new one.
+// a call of the runtime takes.
 typedef struct {
-    ValueInfo* map;       // the caller frees it
-    LLVMValueRef handle;  // NULL until codegen_map_element_read_map
+    LLVMValueRef handle;  // the map, NULL when the target is not an element
     LLVMValueRef key;
     Type* value_type;
     LLVMValueRef setter;
@@ -1117,7 +1130,6 @@ typedef struct {
 // Evaluates the map and the key of `target`. Returns false after an error.
 bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExprNode* target,
                          const Type* map_type, MapElement* out);
-void codegen_map_element_read_map(CodeGenerator* codegen, MapElement* element);
 // Stores `value` of type `type`. Returns false after an error.
 bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
                                const MapElement* element, LLVMValueRef value, Type* type,
