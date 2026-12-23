@@ -1,0 +1,23 @@
+// An interface value fits an interface that asks for no more methods. The call
+// x.A() went to an empty slot of the method table.
+package main
+
+import "fmt"
+
+type AB interface {
+	A() int
+	B() string
+}
+
+type B interface{ B() string }
+
+type T struct{ N int }
+
+func (t T) A() int    { return t.N }
+func (t T) B() string { return "t" }
+
+func main() {
+	var b B = T{N: 1}
+	var x AB = b
+	fmt.Println(x.A())
+}

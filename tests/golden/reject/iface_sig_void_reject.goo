@@ -1,0 +1,19 @@
+// An interface value fits another interface only when the signatures of the
+// methods are equal: here one method has no result.
+package main
+
+import "fmt"
+
+type Have interface{ F() }
+
+type Want interface{ F() int }
+
+type T struct{ n int }
+
+func (t T) F() { fmt.Println(t.n) }
+
+func main() {
+	var h Have = T{n: 1}
+	var w Want = h
+	fmt.Println(w == nil)
+}

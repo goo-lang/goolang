@@ -1,0 +1,17 @@
+// Two declared structs cannot be compared.
+package main
+
+import "fmt"
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+func main() {
+	p := P{N: 1}
+	q := Q{S: "a", K: 1}
+	fmt.Println(p == q)
+}

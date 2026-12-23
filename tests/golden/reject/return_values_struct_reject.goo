@@ -1,0 +1,18 @@
+// Each value of `return a, b` is checked against its own result.
+package main
+
+import "fmt"
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+func two() (P, int) { return Q{S: "a", K: 1}, 1 }
+
+func main() {
+	p, n := two()
+	fmt.Println(p.N, n)
+}
