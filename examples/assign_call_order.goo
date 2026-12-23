@@ -1,0 +1,228 @@
+// When an assignment reads each kind of operand, next to a call that changes the
+// variables. `a, b = OPERAND, change()` gives the old value for an operand that
+// runs in the order of the source: a call, len, a slice expression, an assertion,
+// && and ||, a receive. It gives the new value for the other operands. Go's
+// specification leaves this open, and the expected output is that of Go's
+// compiler.
+package main
+
+import "fmt"
+
+type Pair struct{ n, m int }
+type Count int
+
+var n int
+var small int32
+var fraction float64
+var text string
+var raw []byte
+var xs []int
+var pair Pair
+var ref *Pair
+var box any
+var table map[string]int
+var ready bool
+var line chan int
+
+func change() int {
+	n, small, fraction, text, ready = 2, 2, 2.5, "new", true
+	raw = []byte("new")
+	xs = []int{2, 2, 2, 2}
+	pair = Pair{2, 2}
+	ref = &Pair{2, 2}
+	box = 2
+	table["k"] = 2
+	return 7
+}
+
+func reset() {
+	n, small, fraction, text, ready = 1, 1, 1.5, "old", false
+	raw = []byte("old")
+	xs = []int{1, 1, 1}
+	pair = Pair{1, 1}
+	ref = &Pair{1, 1}
+	box = 1
+	table = map[string]int{"k": 1}
+}
+
+func same(v int) int { return v }
+
+func made() []int {
+	change()
+	return []int{30, 40, 50}
+}
+
+func flag(v bool) bool {
+	fmt.Println("flag", v)
+	return v
+}
+
+func send(v int) int {
+	line <- v
+	return v
+}
+
+func take() int {
+	v := <-line
+	return v
+}
+
+// A function with the name of a type. A call of it is a call.
+func rune(v int) int { return change() + v }
+
+func grow(v int) int {
+	xs = append(xs, v)
+	return v
+}
+
+func numbers() {
+	var a, b int
+	reset()
+	a, b = n, change()
+	fmt.Println("variable", a, b)
+	reset()
+	a, b = -n+pair.n*ref.n, change()
+	fmt.Println("operators", a, b)
+	reset()
+	a, b = int(small), change()
+	fmt.Println("conversion", a, b)
+	reset()
+	a, b = int(Count(n)), change()
+	fmt.Println("named conversion", a, b)
+	reset()
+	a, b = int(fraction)+table["k"], change()
+	fmt.Println("map and fraction", a, b)
+	reset()
+	a, b = len(xs), change()
+	fmt.Println("len", a, b)
+	reset()
+	a, b = box.(int), change()
+	fmt.Println("assertion", a, b)
+	reset()
+	a, b = same(n), change()
+	fmt.Println("call", a, b)
+	reset()
+	a, b = n, made()[n]
+	fmt.Println("element of a call", a, b)
+	reset()
+	a, b = n, -change()
+	fmt.Println("negative call", a, b)
+	reset()
+	xs[0] = rune(3)
+	fmt.Println("function with the name of a type", xs[0], len(xs))
+}
+
+func others() {
+	var b int
+	var s string
+	var yes bool
+	var list []int
+	var three [3]int
+	reset()
+	s, b = string(raw), change()
+	fmt.Println("string", s, b)
+	reset()
+	s, b = text+"!", change()
+	fmt.Println("concatenation", s, b)
+	reset()
+	yes, b = !ready, change()
+	fmt.Println("not", yes, b)
+	reset()
+	yes, b = ready && n > 0, change()
+	fmt.Println("and", yes, b)
+	reset()
+	list, b = xs[1:], change()
+	fmt.Println("slice", list, b)
+	reset()
+	list, b = []int{n, 5}, change()
+	fmt.Println("slice literal", list, b)
+	reset()
+	three, b = [3]int{n, 5}, change()
+	fmt.Println("array literal", three, b)
+	reset()
+	three, b = [3]int{2: n, 0: same(n)}, change()
+	fmt.Println("array literal with indexes", three, b)
+	reset()
+	raw, b = []byte(text), change()
+	fmt.Println("bytes", string(raw), b)
+	reset()
+	table, b = map[string]int{"m": n}, change()
+	fmt.Println("map literal", table["m"], table["k"], b)
+	reset()
+	pair, b = Pair{n, 5}, change()
+	fmt.Println("struct literal", pair.n, pair.m, b)
+	reset()
+	list, b = make([]int, n), change()
+	fmt.Println("make", list, b)
+	reset()
+	xs = xs[grow(1):]
+	fmt.Println("slice with a call", xs)
+	xs = make([]int, grow(2))
+	fmt.Println("make with a call", xs)
+}
+
+func (p *Pair) add(v int) *Pair {
+	p.n = p.n*10 + v
+	return p
+}
+
+func (p Pair) sum(v int) int { return p.n + p.m + v }
+
+func fresh() *Pair {
+	ref = &Pair{100, 0}
+	return ref
+}
+
+func step(name string, v int) int {
+	fmt.Println("step", name)
+	return v
+}
+
+func adder(v int) func(int) int {
+	fmt.Println("adder", v)
+	return func(w int) int { return v + w }
+}
+
+// The receiver and the function come before the arguments.
+func receivers() {
+	reset()
+	var a int
+	a = fresh().sum(ref.n + same(1))
+	fmt.Println(a)
+	a = fresh().add(ref.n + step("first", 1)).add(step("second", 2)).n
+	fmt.Println(a)
+	a = adder(step("function", 3))(step("argument", 4))
+	fmt.Println(a)
+	pairs := []Pair{Pair{1, 1}, Pair{2, 2}}
+	a = pairs[step("index", 1)].add(step("argument", 5)).n
+	fmt.Println(a, pairs[1].n)
+}
+
+func conditions() {
+	yes := true
+	yes = flag(false) && flag(true)
+	yes = yes || flag(true) || flag(false)
+	fmt.Println(yes)
+}
+
+func receives() {
+	line = make(chan int, 4)
+	send(1)
+	var a, b int
+	a, b = <-line, send(2)
+	fmt.Println("receive", a, b)
+	b, a = send(3), <-line
+	fmt.Println("receive", a, b)
+	a, b = <-line, send(4)
+	a, b = <-line, send(5)+send(6)
+	a, b = <-line, take()
+	fmt.Println("receive", a, b)
+}
+
+func main() {
+	numbers()
+	others()
+	receivers()
+	conditions()
+	receives()
+}
