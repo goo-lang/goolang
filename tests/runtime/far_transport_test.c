@@ -13,6 +13,7 @@
 #include <nng/protocol/pair1/pair.h>
 #include <assert.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,103 @@ static void* closer_thread(void* arg) {
     usleep(200 * 1000);
     goo_far_close(h);
     return NULL;
+}
+
+// THE ORDER OF CLOSE AND RECV (issue #621). NNG's close wakes the receives
+// that wait at that moment, and refuses new ones only some steps later. A
+// receive that joined the queue in between slept for ever. Two rules of
+// far_transport.c prevent it, and one check below holds each of them:
+//   1. a handle is closed before nng_close starts, so a recv that starts later
+//      never reaches NNG;
+//   2. a close cannot start between the lookup of a recv and its submission.
+// The link uses --wrap for nng_close and nng_recv_aio, so the checks run the
+// bad order on every run. A random race found it too rarely on busy cores.
+// Without --wrap the __real_ names do not link, so the checks cannot be lost.
+#define ORDER_CHECK_LIMIT_S 30
+#define RECV_PAUSE_US (200 * 1000)
+
+int __real_nng_close(nng_socket s);
+void __real_nng_recv_aio(nng_socket s, nng_aio* aio);
+int __wrap_nng_close(nng_socket s);
+void __wrap_nng_recv_aio(nng_socket s, nng_aio* aio);
+
+static int64_t g_recv_in_close = -1;   // rule 1: nng_close receives on this handle
+static bool g_recv_was_refused;
+static atomic_bool g_in_close;
+static atomic_bool g_pause_recv;       // rule 2: the next recv stops before NNG
+static atomic_bool g_recv_paused;
+static atomic_int g_closes;
+
+static void order_fail(const char* what) {
+    printf("far_transport_test: FAIL: %s\n", what);
+    exit(1);
+}
+
+int __wrap_nng_close(nng_socket s) {
+    atomic_fetch_add(&g_closes, 1);
+    if (g_recv_in_close >= 0) {
+        double v = 0.0;
+        goo_string_t err;
+        atomic_store(&g_in_close, true);
+        g_recv_was_refused =
+            goo_far_recv_f64(g_recv_in_close, &v, &err) == 0 && str_eq(err, "far: closed");
+        atomic_store(&g_in_close, false);
+        g_recv_in_close = -1;
+    }
+    return __real_nng_close(s);
+}
+
+void __wrap_nng_recv_aio(nng_socket s, nng_aio* aio) {
+    if (atomic_load(&g_in_close)) {
+        order_fail("a recv reached NNG after the close of its handle started");
+    }
+    if (atomic_exchange(&g_pause_recv, false)) {
+        const int before = atomic_load(&g_closes);
+        atomic_store(&g_recv_paused, true);
+        usleep(RECV_PAUSE_US);
+        if (atomic_load(&g_closes) != before) {
+            order_fail("a close started between the lookup of a recv and its submission");
+        }
+    }
+    __real_nng_recv_aio(s, aio);
+}
+
+static void* close_paused_recv_thread(void* arg) {
+    while (!atomic_load(&g_recv_paused)) {
+        usleep(1000);
+    }
+    goo_far_close(*(int64_t*)arg);
+    return NULL;
+}
+
+static int64_t open_order_socket(void) {
+    static const char order_url[] = "inproc://far-close-order";
+    int64_t h = -1;
+    goo_string_t err;
+    assert(goo_far_listen(order_url, (int64_t)strlen(order_url), &h, &err) == 1);
+    return h;
+}
+
+static void check_close_and_recv_order(void) {
+    alarm(ORDER_CHECK_LIMIT_S);   // a recv that sleeps for ever ends here
+
+    int64_t h = open_order_socket();
+    g_recv_in_close = h;
+    goo_far_close(h);
+    assert(g_recv_was_refused);
+
+    h = open_order_socket();
+    double v = 0.0;
+    goo_string_t err;
+    pthread_t t;
+    atomic_store(&g_pause_recv, true);
+    assert(pthread_create(&t, NULL, close_paused_recv_thread, &h) == 0);
+    assert(goo_far_recv_f64(h, &v, &err) == 0);
+    assert(str_eq(err, "far: closed"));
+    assert(pthread_join(t, NULL) == 0);
+    assert(atomic_load(&g_recv_paused));
+
+    alarm(0);
 }
 
 int main(void) {
@@ -146,6 +244,8 @@ int main(void) {
     goo_far_close(l);
 
     goo_far_close(a);
+
+    check_close_and_recv_order();
     printf("far_transport_test: PASS\n");
     return 0;
 }
