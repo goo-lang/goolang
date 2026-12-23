@@ -732,34 +732,3 @@ int parse_input(const char* input, const char* filename) {
 
     return result;
 }
-
-// Parse a file
-int parse_file(const char* filename) {
-    FILE* file = fopen(filename, "r");
-    if (!file) {
-        fprintf(stderr, "Error: Cannot open file %s\n", filename);
-        return -1;
-    }
-    
-    // Get file size
-    fseek(file, 0, SEEK_END);
-    long size = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    
-    // Read file content
-    char* content = malloc(size + 1);
-    if (!content) {
-        fprintf(stderr, "Error: Memory allocation failed\n");
-        fclose(file);
-        return -1;
-    }
-    
-    fread(content, 1, size, file);
-    content[size] = '\0';
-    fclose(file);
-    
-    int result = parse_input(content, filename);
-    free(content);
-    
-    return result;
-}
