@@ -1,0 +1,19 @@
+// The same fields do not make two declared structs the same type.
+package main
+
+import "fmt"
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+type P2 struct{ N int }
+
+func main() {
+	p := P2{N: 1}
+	var q P = p
+	fmt.Println(q.N)
+}

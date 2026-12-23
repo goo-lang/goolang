@@ -107,7 +107,6 @@ void type_checker_free(TypeChecker* checker) {
     if (!checker) return;
 
     scope_free(checker->current_scope);
-    free(checker->decl_struct_types);  // the array only: the Types are borrowed
     free(checker->value_decl_order);   // the array only: the nodes are borrowed
 
     // Free builtin types
@@ -148,6 +147,7 @@ void type_checker_free(TypeChecker* checker) {
         free(pkg->import_path);
         free(pkg->name);
         scope_free(pkg->exports);
+        scope_free(pkg->methods);
         // P6 M1: the package's per-file ASTs, whose ownership
         // compile_resolved_packages transferred here (empty if the graph still
         // owns them). Freed last, after the exports scope whose Variables'
@@ -262,6 +262,7 @@ Package* type_checker_add_package(TypeChecker* checker, const char* import_path,
     pkg->import_path = str_dup(import_path);
     pkg->name = str_dup(name);
     pkg->exports = scope_new(NULL);
+    pkg->methods = NULL;
     pkg->state = 0;  // unvisited
     // P6 M1: all set by compile_resolved_packages on success (one AST and one
     // source path per file).
@@ -297,7 +298,7 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
     if (!pkg_scope || !exports) return;
 
     for (Variable* v = pkg_scope->variables; v; v = v->next) {
-        if (!v->name || v->name[0] < 'A' || v->name[0] > 'Z') {
+        if (!name_is_exported(v->name)) {
             continue;  // only exported (capitalised) top-level symbols
         }
         Variable* copy = variable_new(v->name, v->type, v->declared_pos);
@@ -329,6 +330,27 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
             variable_free(copy);
         }
     }
+}
+
+// The scope of a package is freed after the codegen of the package. See
+// Package.methods for who needs these copies later.
+static Scope* package_methods(const Scope* pkg_scope) {
+    Scope* methods = scope_new(NULL);
+    if (!methods) {
+        return NULL;
+    }
+    for (Variable* v = pkg_scope->variables; v; v = v->next) {
+        const bool is_method = v->name && v->type && (v->type->kind == TYPE_FUNCTION) &&
+                               (strstr(v->name, "__") != NULL);
+        if (!is_method) {
+            continue;
+        }
+        Variable* copy = variable_new(v->name, v->type, v->declared_pos);
+        if (copy && !scope_add_variable(methods, copy)) {
+            variable_free(copy);
+        }
+    }
+    return methods;
 }
 
 void type_checker_init_builtins(TypeChecker* checker) {
@@ -1797,6 +1819,7 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // Ahead of the cleanup below, while no file scope is attached to confuse it.
     pkg_scope->parent = pkg_parent;
     package_export_filter(checker->current_scope, pkg->exports, pkg);
+    pkg->methods = package_methods(checker->current_scope);
 
     // The file scopes are released here, before codegen runs, and deliberately
     // NOT re-seeded as a union into the package scope. Codegen does re-enter the
@@ -2514,6 +2537,36 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
     return result;
 }
 
+// The package of the method that `embedded` promotes from its owner.
+static const struct Package* promoted_method_package(const EmbedResult* embedded,
+                                                     const char* name) {
+    if (embedded->via_interface) {
+        for (const InterfaceMethod* m = embedded->owner->data.interface.methods; m; m = m->next) {
+            if (strcmp(m->name, name) == 0) {
+                return m->package;
+            }
+        }
+    }
+    return type_receiver_owner_package(embedded->owner);
+}
+
+// type_interface_satisfied for a value whose static type is an interface.
+static int interface_satisfied_by_interface(const Type* iface, const Type* source,
+                                            const char** method_out, const char** reason_out) {
+    const InterfaceMethod* missing = type_interface_missing(source, iface);
+    if (!missing) {
+        return 1;
+    }
+    *method_out = missing->name;
+    *reason_out = "missing";
+    for (const InterfaceMethod* m = source->data.interface.methods; m; m = m->next) {
+        if (strcmp(m->name, missing->name) == 0) {
+            *reason_out = (m->package == missing->package) ? "signature mismatch" : "unexported";
+        }
+    }
+    return 0;
+}
+
 // P4-3: does `concrete`'s method set satisfy interface `iface`? A concrete type
 // implements an interface iff, for every interface method, it has a method
 // registered under its mangled name "T__m" whose signature matches (params after
@@ -2524,6 +2577,9 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
                              Type* concrete, const char** method_out,
                              const char** reason_out) {
     if (!iface || iface->kind != TYPE_INTERFACE || !concrete) return 0;
+    if (concrete->kind == TYPE_INTERFACE) {
+        return interface_satisfied_by_interface(iface, concrete, method_out, reason_out);
+    }
 
     const char* tn = type_receiver_name(concrete);
     for (InterfaceMethod* im = iface->data.interface.methods; im; im = im->next) {
@@ -2549,6 +2605,7 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
         // so `impl` is receiver-less and the receiver-kind rule does not
         // apply. See EmbedResult.via_interface.
         int via_embedded_iface = 0;
+        const struct Package* package = type_receiver_owner_package(concrete);
         if (!mv || !mv->type || mv->type->kind != TYPE_FUNCTION) {
             // Not directly declared — promoted method via embedding? Also
             // through a POINTER to a struct: Go's *Outer method set includes
@@ -2569,6 +2626,7 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
                     via_embed = 1;
                     embed_via_pointer = er.via_pointer;
                     via_embedded_iface = er.via_interface;
+                    package = promoted_method_package(&er, im->name);
                 }
             }
             if (!impl_via_embed) {
@@ -2577,6 +2635,9 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
             impl = impl_via_embed;
         } else {
             impl = mv->type;
+        }
+        if (!name_is_exported(im->name) && (package != im->package)) {
+            *method_out = im->name; *reason_out = "unexported"; return 0;
         }
 
         // Fix 2 (comptime-param functions are not first-class values): a
@@ -2743,7 +2804,6 @@ int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
     // TYPE_UNKNOWN guard) — this is purely a type-check routing fix, no
     // codegen change needed.
     if (src && src->kind == TYPE_UNKNOWN) return 1;
-    if (src && src->kind == TYPE_INTERFACE) return 1;  // interface→interface (v1: permissive)
 
     const char* method = NULL;
     const char* reason = NULL;
@@ -3707,20 +3767,6 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
 // type_check_type_decl used to produce on its own (now-removed) inline
 // shell-creation duplicate check, so existing reject fixtures are unaffected
 // by moving the check earlier.
-// Append one top-level struct type to the program-wide list the
-// interface-target RTTI collector reads (types.h, decl_struct_types).
-static void record_decl_struct_type(TypeChecker* checker, Type* t) {
-    GOO_ASSERT((checker != NULL) && (t != NULL));
-    if (checker->decl_struct_count == checker->decl_struct_cap) {
-        checker->decl_struct_cap = (checker->decl_struct_cap != 0U)
-                                       ? (checker->decl_struct_cap * 2U) : 16U;
-        checker->decl_struct_types = xrealloc(checker->decl_struct_types,
-                                              checker->decl_struct_cap * sizeof(Type*));
-    }
-    checker->decl_struct_types[checker->decl_struct_count] = t;
-    checker->decl_struct_count++;
-}
-
 static int declare_type_shells(TypeChecker* checker, ASTNode* decls) {
     for (ASTNode* decl = decls; decl; decl = decl->next) {
         if (decl->type != AST_TYPE_DECL) continue;
@@ -3744,9 +3790,6 @@ static int declare_type_shells(TypeChecker* checker, ASTNode* decls) {
             type_error(checker, decl->pos, "Type '%s' already declared", td->name);
             variable_free(fwd);
             return 0;
-        }
-        if (body_kind == AST_STRUCT_TYPE) {
-            record_decl_struct_type(checker, shell);
         }
     }
     return 1;
@@ -4074,8 +4117,8 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
             if (type_is_poison(vt)) {
                 continue;
             }
-            // An interface-typed target accepts any concrete implementer
-            // (P4-3) and any interface (permissive). check_interface_assign
+            // An interface-typed target accepts a concrete implementer (P4-3)
+            // and an interface that has its methods. check_interface_assign
             // emits its own "X does not implement Y" diagnostic; for non-
             // interface targets it falls back to type_compatible.
             if (tt->kind == TYPE_INTERFACE) {
@@ -4920,6 +4963,104 @@ int int_const_fits_expected(uint64_t raw, Type* expected, int negated,
     }
 }
 
+static int check_result_count(TypeChecker* checker, size_t have, size_t want, Position pos) {
+    if (have == want) {
+        return 1;
+    }
+    type_error(checker, pos, "%s return values: have %zu, want %zu",
+               (have > want) ? "too many" : "not enough", have, want);
+    return 0;
+}
+
+static void report_result_type(TypeChecker* checker, const Type* from, const Type* to,
+                               Position pos) {
+    type_error(checker, pos, "return type mismatch: cannot return %s from a function returning %s",
+               type_to_string(from), type_to_string(to));
+}
+
+// Whether a result of type `from` can go into a declared result of type `to`.
+// Reports the mismatch.
+static int check_result_type(TypeChecker* checker, Type* from, Type* to, Position pos) {
+    if (!from || type_is_poison(from)) {
+        return 1;  // reported before
+    }
+    if (to->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, from, to, pos);
+    }
+    if (type_compatible(from, to)) {
+        return 1;
+    }
+    report_result_type(checker, from, to, pos);
+    return 0;
+}
+
+// `return a, b`: as many values as results, and each value against its own
+// result.
+//
+// A user struct with an Error() method is refused for an `error` result: v1's
+// error value is a goo_error_t*, made only by error(...), errors.New and
+// fmt.Errorf. Boxed as an interface instead, it crashed at the first
+// `err.Error()`.
+static int check_result_values(TypeChecker* checker, ASTNode* values, const Type* results) {
+    size_t count = 0;
+    for (const ASTNode* v = values; v; v = v->next) {
+        count++;
+    }
+    size_t want_count = 1U;
+    if (results->kind == TYPE_VOID) {
+        want_count = 0U;
+    }
+    if (type_is_result_list(results)) {
+        want_count = results->data.struct_type.field_count;
+    }
+    if (!check_result_count(checker, count, want_count, values->pos)) {
+        return 0;
+    }
+    size_t i = 0;
+    for (ASTNode* v = values; v; v = v->next, i++) {
+        Type* want = results->data.struct_type.fields[i].type;
+        Type* have = type_check_constant_to_float(checker, v, v->node_type, want);
+        if (!have && v->node_type) {
+            return 0;
+        }
+        const bool is_custom_error = type_is_error(want) && have && !type_is_poison(have) &&
+                                     (have->kind != TYPE_UNKNOWN) && !type_is_error(have);
+        if (is_custom_error) {
+            type_error(checker, v->pos,
+                       "custom error types are not supported in "
+                       "v1; construct errors with error(\"...\")");
+            return 0;
+        }
+        if (!check_result_type(checker, have, want, v->pos)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// `return f()` for an f with more than one result. No constant is involved, so
+// two numeric results must have the same type.
+static int check_forwarded_results(TypeChecker* checker, const Type* from, const Type* to,
+                                   Position pos) {
+    const size_t have = type_is_result_list(from) ? from->data.struct_type.field_count : 1U;
+    const size_t want = to->data.struct_type.field_count;
+    if (!check_result_count(checker, have, want, pos)) {
+        return 0;
+    }
+    for (size_t i = 0; i < want; i++) {
+        Type* source = from->data.struct_type.fields[i].type;
+        Type* target = to->data.struct_type.fields[i].type;
+        if (type_is_numeric(source) && type_is_numeric(target) && (source->kind != target->kind)) {
+            report_result_type(checker, source, target, pos);
+            return 0;
+        }
+        if (!check_result_type(checker, source, target, pos)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
     if (!checker || !stmt || stmt->type != AST_RETURN_STMT) return 0;
     
@@ -5016,6 +5157,10 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             return 0;
         }
 
+        if (ret_stmt->values->next && checker->current_return_type) {
+            return check_result_values(checker, ret_stmt->values, checker->current_return_type);
+        }
+
         // When the enclosing function returns an error union (!T), the returned
         // expression is valid iff it is an error(...) construction / another !T
         // forwarded whole (its resolved type is THE SAME error union) OR its
@@ -5056,63 +5201,9 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             // before it reaches codegen and crashes the LLVM verifier with a
             // "return type does not match operand type" mismatch.
 
-            // A multi-value `return a, b` targets an anonymous multi-return
-            // struct (parser lowers `(int, int)` to a TYPE_STRUCT). Only the
-            // FIRST value is resolved by type_check_expression above, so a
-            // single-type comparison against the struct would be a false
-            // positive. Per-element multi-return checking is out of scope —
-            // accept and let codegen build the aggregate.
-            //
-            // F2 fix (this is the acceptance point the finding traced to):
-            // the ONE element that must still be checked is a field typed
-            // `error` (the `(T, error)` convention's error slot) — v1's
-            // error value is created exclusively by error(...)/errors.New/
-            // fmt.Errorf (all resolve to type_checker_error_type()) or is
-            // nil/a forwarded `error`-typed value; a user struct satisfying
-            // Error() silently slipping in here was previously UNCHECKED
-            // (this bypass returned 1 before any field was inspected), so it
-            // reached codegen, got boxed as a plain interface value instead
-            // of a goo_error_t*, and SIGSEGV'd at runtime the moment
-            // anything read it back (catch's e.Error(), the destructure
-            // path's err.Error(), and the new try tuple-propagation
-            // readback in error_union_codegen.c all assume field 1 IS a
-            // goo_error_t*). Reject at compile time instead. Every OTHER
-            // field position keeps the pre-existing accept-and-let-codegen-
-            // build-the-aggregate behavior — full per-element checking
-            // stays out of scope.
-            if (ret_stmt->values->next) {
-                if (expected->kind == TYPE_STRUCT) {
-                    ASTNode* v = ret_stmt->values;
-                    size_t i = 0;
-                    for (; v && i < expected->data.struct_type.field_count;
-                         v = v->next, i++) {
-                        Type* field_type = expected->data.struct_type.fields[i].type;
-                        Type* vt = type_check_constant_to_float(checker, v, v->node_type, field_type);
-                        if (!vt && v->node_type) { return 0; }
-                        if (type_is_integer(field_type) && vt && type_is_float(vt)) {
-                            type_error(checker, v->pos,
-                                       "return type mismatch: cannot return %s from a "
-                                       "function returning %s",
-                                       type_to_string(vt), type_to_string(field_type));
-                            return 0;
-                        }
-                        if (!type_is_error(field_type)) continue;
-
-                        if (!vt) continue;              // unresolved — don't risk a false positive
-                        if (type_is_poison(vt)) continue;   // T4.2 cascade suppression
-                        if (vt->kind == TYPE_UNKNOWN) continue;  // bare `nil`
-                        if (type_is_error(vt)) continue;    // already the error
-                                                             // interface: nil-typed
-                                                             // forward, error(...),
-                                                             // errors.New/fmt.Errorf
-
-                        type_error(checker, v->pos,
-                                   "custom error types are not supported in "
-                                   "v1; construct errors with error(\"...\")");
-                        return 0;
-                    }
-                }
-                return 1;
+            if (type_is_result_list(expected)) {
+                return check_forwarded_results(checker, return_type, expected,
+                                               ret_stmt->values->pos);
             }
 
             return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, expected);
@@ -6025,10 +6116,10 @@ static bool type_switch_case_type_same(const Type* a, const Type* b) {
 // (type_interface_satisfied — same "impossible type assertion" message
 // shape as x.(T)); an INTERFACE case type (interface-target RTTI, Task 3 of
 // that follow-on plan) skips that static check — satisfaction is verified
-// at runtime by codegen_interface_target_match's closed-world vtable-
-// descriptor chain instead. Duplicate case types anywhere in the switch are
-// rejected, and at most one `default`. Bound var `v`'s type is the single
-// case type in a single-type case (concrete OR interface), else the
+// at runtime by codegen_interface_target_match instead. Duplicate case types
+// anywhere in the switch are rejected, and at most one `default`. Bound var
+// `v`'s type is the single case type in a single-type case (concrete OR
+// interface), else the
 // operand's own interface type (multi-type case, `default`, or a bare
 // `case nil:` — nil has no Type* to bind to, so it never triggers the
 // single-type rule even when it is the clause's only list entry),
@@ -6093,12 +6184,12 @@ int type_check_type_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                 continue;
             }
             // Interface-target RTTI, Task 3: `case I:` where I is itself an
-            // interface is runtime-checked (codegen_interface_target_match's
-            // closed-world vtable-descriptor chain), not statically provable
-            // the way a concrete case's type_interface_satisfied call below
-            // is — skip that concrete-satisfaction rejection entirely for an
-            // interface case type. Everything else (dup detection, node_type
-            // stamp-back) still applies uniformly.
+            // interface is runtime-checked (codegen_interface_target_match),
+            // not statically provable the way a concrete case's
+            // type_interface_satisfied call below is — skip that
+            // concrete-satisfaction rejection entirely for an interface case
+            // type. Everything else (dup detection, node_type stamp-back) still
+            // applies uniformly.
             if (case_type->kind != TYPE_INTERFACE) {
                 const char* method = NULL;
                 const char* reason = NULL;
@@ -6193,6 +6284,25 @@ static int struct_is_comparable_key(Type* t, const char** why) {
         }
     }
     return 1;
+}
+
+// The methods of an interface type in the order of their names, which are all
+// different. The order in the source has no meaning in Go. One order for each
+// method set makes `interface{ A(); B() }` and `interface{ B(); A() }` the same
+// type, with the same slots in the vtable.
+static InterfaceMethod* sort_interface_methods(InterfaceMethod* methods) {
+    InterfaceMethod* sorted = NULL;
+    while (methods) {
+        InterfaceMethod* const method = methods;
+        methods = method->next;
+        InterfaceMethod** at = &sorted;
+        while (*at && (strcmp((*at)->name, method->name) < 0)) {
+            at = &(*at)->next;
+        }
+        method->next = *at;
+        *at = method;
+    }
+    return sorted;
 }
 
 // Helper function to convert AST type nodes to Type structures
@@ -6662,6 +6772,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                         InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
                         im->name = xstrdup(sm->name);
                         im->type = sm->type;
+                        im->package = sm->package;
                         im->next = NULL;
                         if (tail) tail->next = im; else head = im;
                         tail = im;
@@ -6792,6 +6903,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                 InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
                 im->name = xstrdup(fn->name);
                 im->type = method_fn;
+                im->package = name_is_exported(fn->name) ? NULL : checker->current_package;
                 im->next = NULL;
                 if (tail) tail->next = im; else head = im;
                 tail = im;
@@ -6815,7 +6927,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             // Empty interface (`interface {}`) is valid — every type satisfies it.
             Type* result = type_new(TYPE_INTERFACE);
             if (!result) return NULL;
-            result->data.interface.methods = head;
+            result->data.interface.methods = sort_interface_methods(head);
             result->data.interface.method_count = method_count;
             result->data.interface.name = NULL;  // stamped by type_decl if named
             result->data.interface.is_synthesized = 0;

@@ -50,12 +50,57 @@ func Kind(g Getter) string {
 	}
 }
 
-// Counter is exported. An assertion written in main reaches its methods
-// through the package's exports; box's methods (box__Get) are not exported,
-// so main cannot see them -- a known gap, recorded in CLAUDE.md.
+// Counter is exported, so main can also name the type.
 type Counter struct{ n int }
 
 func (c *Counter) Get() int  { return c.n }
 func (c *Counter) Set(v int) { c.n = v }
 
 func NewCounter(v int) Getter { return &Counter{n: v} }
+
+func (c *Counter) mark() string { return "counter" }
+
+// Marker has a method that is not exported. As in Go, a type of another package
+// cannot have this method, also when it declares one with the same name.
+type Marker interface{ mark() string }
+
+func (b *box) mark() string { return "box" }
+
+func Mark(v any) string {
+	if m, ok := v.(Marker); ok {
+		return m.mark()
+	}
+	return "no mark"
+}
+
+// AsGetter converts from one interface type to another.
+func AsGetter(s GetSetter) Getter { return s }
+
+// NamedMarker gets its method from Marker. Tag asks for the same method through
+// an interface with no name.
+type NamedMarker interface {
+	Marker
+	Name() string
+}
+
+func (b *box) Name() string { return "b" }
+
+func MarkNamed(v any) string {
+	if m, ok := v.(NamedMarker); ok {
+		return m.Name() + " " + m.mark()
+	}
+	return "no named mark"
+}
+
+func Tag(v any) string {
+	if m, ok := v.(interface{ mark() string }); ok {
+		return m.mark()
+	}
+	return "no tag"
+}
+
+// AsMarker gives nil when v has no mark of this package.
+func AsMarker(v any) Marker {
+	m, _ := v.(Marker)
+	return m
+}

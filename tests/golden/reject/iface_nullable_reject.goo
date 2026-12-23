@@ -1,0 +1,30 @@
+// A ?AB is a container of an AB, thus it is not a ?B. An AB value in a ?B is
+// legal, see examples/iface_convert_optional.goo.
+package main
+
+import "fmt"
+
+type AB interface {
+	A() int
+	B() string
+}
+
+type B interface{ B() string }
+
+type T struct{ N int }
+
+func (t T) A() int    { return t.N }
+func (t T) B() string { return "t" }
+
+func f() ?AB {
+	var x AB = T{N: 1}
+	return x
+}
+
+func g() ?B { return f() }
+
+func main() {
+	if let v = g() {
+		fmt.Println(v.B())
+	}
+}

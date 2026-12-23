@@ -1942,6 +1942,7 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     for (size_t fi = 0; main_cg_ok && fi < nfiles; fi++) {
         main_cg_ok = codegen_generate_program(codegen, type_checker, asts[fi]);
     }
+    main_cg_ok = main_cg_ok && codegen_fill_interface_rows(codegen, type_checker);
     if (!main_cg_ok) {
         codegen_free(codegen);
         type_checker_free(type_checker);

@@ -67,6 +67,10 @@ Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name) {
     return scope_lookup_variable(checker->current_scope, name);
 }
 
+bool name_is_exported(const char* name) {
+    return (name != NULL) && (name[0] >= 'A') && (name[0] <= 'Z');
+}
+
 // P4.3 (packages-B): see the doc comment on the declaration (types.h) for the
 // full rationale. Dispatch is decided by the receiver type's OWNER, never by
 // which scope happens to resolve the bare mangled name first (review-fix,
@@ -97,7 +101,10 @@ Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type
     }
     struct Package* owner = type_receiver_owner_package(recv_type);
     if (owner && owner != checker->current_package) {
-        if (!method_name || method_name[0] < 'A' || method_name[0] > 'Z') {
+        if (checker->all_methods_visible && owner->methods) {
+            return scope_lookup_variable(owner->methods, mangled_name);
+        }
+        if (!name_is_exported(method_name)) {
             return NULL;
         }
         return scope_lookup_variable(owner->exports, mangled_name);

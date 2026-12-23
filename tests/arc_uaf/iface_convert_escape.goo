@@ -1,0 +1,136 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// A conversion from one interface type to another copies the data word, so the
+// two values share one box. Each function builds a value from its own string and
+// slice and lets it out through the second interface type. None of them may be
+// released at the end of the function.
+
+type AB interface {
+	A() int
+	B() string
+}
+
+type B interface{ B() string }
+
+type named struct {
+	n    int
+	text string
+	list []int
+}
+
+func (v named) A() int    { return v.n + v.list[1] }
+func (v named) B() string { return v.text }
+
+type holder struct {
+	b B
+	v any
+}
+
+var kept B
+
+func own(n int) string { return strconv.Itoa(n + 1000000) }
+
+func returned(n int) B {
+	text := own(n)
+	list := []int{n, n + 1}
+	var x AB = named{n: n, text: text, list: list}
+	return x
+}
+
+func pair(n int) (B, any) {
+	text := own(n)
+	list := []int{n, n + 1}
+	var x AB = named{n: n, text: text, list: list}
+	return x, x
+}
+
+func optional(n int) ?B {
+	text := own(n)
+	list := []int{n, n + 1}
+	var x AB = named{n: n, text: text, list: list}
+	return x
+}
+
+func union(n int) !B {
+	text := own(n)
+	list := []int{n, n + 1}
+	var x AB = named{n: n, text: text, list: list}
+	return x
+}
+
+func stored(n int) (holder, []B, map[string]B) {
+	text := own(n)
+	list := []int{n, n + 1}
+	var x AB = named{n: n, text: text, list: list}
+	other := own(n + 1)
+	var y AB = named{n: n + 1, text: other, list: []int{n, n + 2}}
+	h := holder{b: x, v: y}
+	s := []B{x}
+	s = append(s, y)
+	m := map[string]B{own(n): x}
+	m[own(n+1)] = y
+	return h, s, m
+}
+
+func replaced(n int) string {
+	text := own(n)
+	list := []int{n, n + 1}
+	var x AB = named{n: n, text: text, list: list}
+	var b B = x
+	other := own(n + 1)
+	x = named{n: n, text: other, list: list}
+	b, x = x, b.(AB)
+	length := own(n)
+	fmt.Println(len(length))
+	return b.B() + " " + x.B()
+}
+
+func sent(n int, c chan B) {
+	text := own(n)
+	list := []int{n, n + 1}
+	var x AB = named{n: n, text: text, list: list}
+	c <- x
+}
+
+func global(n int) {
+	text := own(n)
+	list := []int{n, n + 1}
+	var x AB = named{n: n, text: text, list: list}
+	kept = x
+}
+
+func back(b B) int {
+	if x, ok := b.(AB); ok {
+		return x.A()
+	}
+	return -1
+}
+
+func main() {
+	c := make(chan B, 1)
+	for i := 0; i < 3; i++ {
+		r := returned(i)
+		b, v := pair(i)
+		h, s, m := stored(i)
+		global(i)
+		sent(i, c)
+		q := <-c
+		junk := own(i + 7)
+		fmt.Println(r.B(), b.B(), back(v.(B)), junk)
+		fmt.Println(h.b.B(), back(h.v.(B)), s[0].B(), back(s[1]))
+		fmt.Println(m[own(i)].B(), back(m[own(i+1)]), kept.B(), q.B())
+		fmt.Println(replaced(i))
+		if let o = optional(i) {
+			fmt.Println(o.B(), back(o))
+		}
+		u := union(i) catch e {
+			return
+		}
+		fmt.Println(u.B(), back(u))
+	}
+}

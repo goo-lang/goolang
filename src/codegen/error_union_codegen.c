@@ -278,6 +278,8 @@ static int generate_catch_body_value(CodeGenerator* codegen, TypeChecker* checke
                     vi->is_lvalue = 0;
                 }
             }
+            vi->llvm_value = codegen_interface_payload(codegen, value_type, vi->goo_type,
+                                                       vi->llvm_value);
             LLVMTypeRef from = LLVMTypeOf(vi->llvm_value);
             LLVMTypeRef to = codegen_type_to_llvm(codegen, value_type);
             *out_value = (from == to)
@@ -723,7 +725,9 @@ LLVMValueRef codegen_generate_error_return(CodeGenerator* codegen, LLVMValueRef 
     // If function returns error union but value is not error union, wrap it
     if (type_is_error_union(function_return_type) && !type_is_error_union(return_type)) {
         LLVMTypeRef error_union_type = codegen_type_to_llvm(codegen, function_return_type);
-        return codegen_create_error_union_success(codegen, error_union_type, return_value, return_type);
+        LLVMValueRef value = codegen_interface_payload(
+            codegen, function_return_type->data.error_union.value_type, return_type, return_value);
+        return codegen_create_error_union_success(codegen, error_union_type, value, return_type);
     }
     
     // If both are error unions, just return as-is

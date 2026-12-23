@@ -479,6 +479,10 @@ enum { GOO_MAPKEY_STRING = 0, GOO_MAPKEY_INLINE = 1, GOO_MAPKEY_STRUCT = 2, GOO_
 // out of the `vta != vtb` check — NULL != any real vtable pointer).
 int goo_iface_key_eq(int64_t a, int64_t b);
 
+// The vtable for the dynamic type behind `vtable` and the interface number
+// `column`. NULL for a nil interface, and when the type does not implement it.
+void* goo_iface_convert(void* vtable, int64_t column);
+
 // Format an interface value {vtable,data} as its %v string (fmt.Println/
 // fmt.Sprintf's interface-argument path). nil vtable -> "<nil>"; otherwise
 // hops vtable slot 0 -> descriptor -> descriptor field 2 (fmt_fn) and calls
@@ -503,8 +507,8 @@ void goo_panic_iface_conversion(const char* iface_name, void* vtable,
 // (interface-target RTTI, Task 1) — Go's own wording for this shape differs
 // from goo_panic_iface_conversion's concrete-target "X is Y, not Z": it's
 // "<dynamic> is not <I>" (real Go appends ": missing method M"; v1 omits it
-// since the miss is decided by closed-world descriptor identity across
-// every implementer, not a single missing-method check). Reads the dynamic
+// since the miss is a NULL entry in the row of the dynamic type, which does
+// not name a method). Reads the dynamic
 // type name the same way goo_panic_iface_conversion does (vtable slot 0 ->
 // descriptor field 1); a NULL vtable (nil interface) renders as "<nil>".
 void goo_panic_iface_notimpl(void* vtable, const char* target_name) __attribute__((noreturn));

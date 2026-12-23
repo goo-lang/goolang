@@ -1,0 +1,56 @@
+// strconv.Itoa takes each form of an int: a field, an element, a value through a
+// pointer. The compiler passed the address of the field, which is invalid IR
+// (#532). The expected output is Go's.
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type Event struct {
+	Name    string
+	Latency int
+}
+
+func (e *Event) Describe() string { return "x:" + strconv.Itoa(e.Latency) }
+
+type Log struct {
+	First Event
+	All   []Event
+}
+
+func latest(l Log) Event { return l.All[len(l.All)-1] }
+
+var total int
+var last Event
+
+func main() {
+	e := &Event{Name: "a", Latency: 5}
+	fmt.Println(e.Describe())
+	fmt.Println(strconv.Itoa(e.Latency), strconv.Itoa((*e).Latency), strconv.Itoa((e.Latency)))
+
+	l := Log{First: Event{Latency: -6}, All: []Event{Event{Latency: 7}, *e}}
+	fmt.Println(strconv.Itoa(l.First.Latency), strconv.Itoa(l.All[0].Latency))
+	fmt.Println(strconv.Itoa(latest(l).Latency))
+
+	xs := []int{8, 9}
+	var ar [2]int
+	ar[1] = 10
+	m := map[string]int{"k": 11}
+	es := map[string]Event{"k": Event{Latency: 12}}
+	p := &xs[1]
+	fmt.Println(strconv.Itoa(xs[0]), strconv.Itoa(ar[1]), strconv.Itoa(*p))
+	fmt.Println(strconv.Itoa(m["k"]), strconv.Itoa(m["none"]), strconv.Itoa(es["k"].Latency))
+
+	total = 13
+	last = *e
+	fmt.Println(strconv.Itoa(total), strconv.Itoa(last.Latency))
+
+	// The text goes into a string that is built up in a loop.
+	text := ""
+	for i := range l.All {
+		text += strconv.Itoa(l.All[i].Latency) + ";"
+	}
+	fmt.Println(text, len(strconv.Itoa(e.Latency*1000)))
+}

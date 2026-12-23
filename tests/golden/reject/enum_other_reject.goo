@@ -1,0 +1,19 @@
+// A declared enum is not another declared enum.
+package main
+
+import "fmt"
+
+type Shape enum {
+	Circle{r: int}
+}
+
+type Colour enum {
+	Red{x: int}
+}
+
+func main() {
+	var s Shape = Circle{r: 1}
+	var c Colour = s
+	_ = c
+	fmt.Println("x")
+}

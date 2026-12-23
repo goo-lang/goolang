@@ -90,21 +90,27 @@ static void put_struct(IdentityText* out, const Type* t) {
     put(out, t->data.struct_type.is_result_list ? "results{" : "struct{");
     for (size_t i = 0; i < t->data.struct_type.field_count; i++) {
         const StructField* field = &t->data.struct_type.fields[i];
-        put(out, field->is_embedded ? "embed " : "");
-        put(out, field->name ? field->name : "_");
-        put(out, " ");
+        // `(n int, err error)` and `(int, error)` are the same results.
+        if (!t->data.struct_type.is_result_list) {
+            put(out, field->is_embedded ? "embed " : "");
+            put(out, field->name ? field->name : "_");
+            put(out, " ");
+        }
         put_type(out, field->type);
         put(out, ";");
     }
     put(out, "}");
 }
 
-// Go ignores the order of the methods. Here it is a part of the identity,
-// because the slots of a vtable follow the declaration: two interfaces with
-// another order must not share one.
+// The checker sorts the methods (sort_interface_methods), so the order in the
+// source is not a part of the identity.
 static void put_interface(IdentityText* out, const Type* t) {
     put(out, "interface{");
     for (const InterfaceMethod* m = t->data.interface.methods; m; m = m->next) {
+        if (m->package) {
+            put(out, m->package->name);
+            put(out, ".");
+        }
         put(out, m->name);
         put(out, " ");
         put_type(out, m->type);

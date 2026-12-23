@@ -113,7 +113,7 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **No local of a method is released**, and an unbound temporary (`len(strings.ToUpper(x))`) has no release site.
 - **`arena {}` reaches only allocations that the compiler emits in the block** (`new`, `&T{}`). `append`, slice and map literals, string operations and every stdlib call are not in the arena.
 - **`goo test` has no subtests (`t.Run`), no benchmarks, no `-run` filter, no `-v`, no example tests and no coverage.** `TestMain` is rejected. A `package foo_test` file is compiled as part of `foo`.
-- **Interface-target assertions** (`x.(I)`) match a closed list of struct implementers. An assertion inside a package cannot see a struct that `main` declares. `main` cannot see the methods of an unexported type of a package.
+- **A method of a shim type does not satisfy an interface.** `any(&mu).(Locker)` for a `sync.Mutex` gives `false`, and `var l Locker = &mu` does not compile. The exception is `os.File.Write`.
 - **`bin/goo` links with the host C toolchain**, so a program needs `gcc` on `PATH` and glibc 2.38 or later.
 - **The Task #22-era type-system frameworks** (constraint inference, concept generics, HKT, type-level programming) are not in `bin/goo`.
 
@@ -125,7 +125,6 @@ Open defects, on 2026-12-21 (each links to its issue):
 - [#539](https://github.com/goo-lang/goolang/issues/539): `catch` on an element of a slice of error unions crashes the compiler.
 - [#544](https://github.com/goo-lang/goolang/issues/544): `==` on two `interface{}` values fails in code generation.
 - [#543](https://github.com/goo-lang/goolang/issues/543): a typed `float32` constant emits invalid IR.
-- [#532](https://github.com/goo-lang/goolang/issues/532): `strconv.Itoa` of a field read through a pointer receiver emits invalid IR.
 
 **A program compiles or runs differently from Go**
 

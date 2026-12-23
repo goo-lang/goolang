@@ -2221,7 +2221,7 @@ static int codegen_apply_local_init_pipeline(CodeGenerator* codegen, TypeChecker
             // first (fixes e.g. a typed int value into a float nullable
             // slot).
             init_value->llvm_value = codegen_create_nullable_with_value(
-                codegen, llvm_type, init_value->llvm_value, init_value->goo_type);
+                codegen, var_type, init_value->llvm_value, init_value->goo_type);
         } else {
             // No positioned builder (reachable only via a stale block left
             // by an earlier function — see this function's header comment):
@@ -2238,8 +2238,7 @@ static int codegen_apply_local_init_pipeline(CodeGenerator* codegen, TypeChecker
 
     // 3. Box a concrete value into an interface value (P4-5) when the
     // declared type is an interface.
-    if (var_type && var_type->kind == TYPE_INTERFACE &&
-        init_value->goo_type && init_value->goo_type->kind != TYPE_INTERFACE) {
+    if (codegen_needs_interface_box(codegen, var_type, init_value->goo_type)) {
         LLVMValueRef boxed = codegen_interface_box(codegen, checker, var_type,
                                                    init_value->goo_type,
                                                    init_value->llvm_value, pos);
@@ -2685,7 +2684,7 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
             var_decl->values->type == AST_TYPE_ASSERT) {
             TypeAssertNode* ta = (TypeAssertNode*)var_decl->values;
             Type* iface_type = ta->expr->node_type;
-            Type* target = var_decl->values->node_type;
+            Type* target = codegen_instance_type(codegen, var_decl->values->node_type);
             if (iface_type && target) {
                 ValueInfo* iv = codegen_generate_expression(codegen, checker, ta->expr);
                 if (!iv) {
@@ -2723,8 +2722,7 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
                 // sense when the target itself is an interface).
                 if (target->kind == TYPE_INTERFACE) {
                     LLVMValueRef built = NULL;
-                    ta_match = codegen_interface_target_match(codegen, checker, iface_val, target,
-                                                              &built, decl->pos);
+                    ta_match = codegen_interface_target_match(codegen, iface_val, target, &built);
                     if (!ta_match || !built) {
                         codegen_error(codegen, decl->pos,
                                       "Failed to build comma-ok interface-target assertion");

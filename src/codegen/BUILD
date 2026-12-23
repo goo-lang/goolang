@@ -65,6 +65,7 @@ goo_cc_library(
         "expression_codegen.c",
         "function_codegen.c",
         "interface_codegen.c",
+        "interface_convert.c",
         "lowlevel_codegen.c",
         "monomorphize.c",
         "nullable_codegen.c",

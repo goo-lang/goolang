@@ -1,17 +1,16 @@
-diff --git a/src/codegen/interface_codegen.c b/src/codegen/interface_codegen.c
-index 51c2c0be..c737047d 100644
---- a/src/codegen/interface_codegen.c
-+++ b/src/codegen/interface_codegen.c
-@@ -1449,7 +1449,11 @@ LLVMValueRef codegen_interface_target_match(CodeGenerator* codegen, TypeChecker*
-                 }
-                 const char* fmethod = NULL;
-                 const char* freason = NULL;
--                if (!type_interface_satisfied(checker, target_iface, form_type,
-+                /* RED CONTROL of iface-recv-kind-rtti-probe: the receiver-kind
-+                 * re-check is skipped for the value form, so a value-boxed C
-+                 * matches an interface whose method has a pointer receiver. */
-+                if (form == 1 &&
-+                    !type_interface_satisfied(checker, target_iface, form_type,
-                                               &fmethod, &freason)) {
-                     continue;
-                 }
+diff --git a/src/codegen/interface_convert.c b/src/codegen/interface_convert.c
+index a1ef857c..3bc2d682 100644
+--- a/src/codegen/interface_convert.c
++++ b/src/codegen/interface_convert.c
+@@ -150,7 +150,10 @@ LLVMValueRef codegen_interface_target_match(CodeGenerator* codegen, LLVMValueRef
+ 
+ static bool boxed_type_satisfies(CodeGenerator* codegen, TypeChecker* checker, Type* iface,
+                                  const BoxedType* boxed) {
+-    Type* form = boxed->pointer_form ? type_pointer(boxed->type) : boxed->type;
++    /* RED CONTROL of iface-recv-kind-rtti-probe: the value form is checked as a
++     * pointer, so a value-boxed C matches an interface whose method has a
++     * pointer receiver. */
++    Type* form = type_pointer(boxed->type);
+     const char* method = NULL;
+     const char* reason = NULL;
+     // `x.(I)` for a shim type (sync.Mutex) gives false when a method has no

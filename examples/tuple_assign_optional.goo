@@ -1,0 +1,72 @@
+package main
+
+import "fmt"
+
+// A tuple assignment makes each value fit its target, as a plain assignment
+// does. Before the repair it stored the bits of a T over the flag of a ?T, and
+// one null pointer over a slice, which then kept its old length.
+
+func two() (int, string) { return 7, "seven" }
+
+func show(n ?int, s ?string) {
+	if let v = n {
+		fmt.Print(v)
+	} else {
+		fmt.Print("absent")
+	}
+	if let v = s {
+		fmt.Println("", v)
+	} else {
+		fmt.Println(" absent")
+	}
+}
+
+func main() {
+	var n ?int = nil
+	var s ?string = nil
+	x := 5
+	n, s = x, "five"
+	show(n, s)
+	n, s = nil, nil
+	show(n, s)
+	n, s = two()
+	show(n, s)
+	var m ?int = nil
+	n, m = m, n
+	show(n, s)
+	show(m, nil)
+
+	c := make(chan int, 1)
+	c <- 9
+	select {
+	case n = <-c:
+	}
+	show(n, s)
+
+	list := []int{1, 2, 3}
+	f := func() int { return 1 }
+	table := map[string]int{"a": 1}
+	list, f = nil, nil
+	fmt.Println(len(list), cap(list), list == nil, f == nil)
+	list, table = append(list, 4), nil
+	fmt.Println(list, len(table), table == nil)
+	// A nil is absent for each base type, also for one that has a nil itself.
+	var ptr ?*int = &x
+	var words ?[]string = []string{"a"}
+	var v ?any = nil
+	ptr, words = nil, nil
+	if let p = ptr {
+		fmt.Println("pointer", p == nil)
+	}
+	if let w = words {
+		fmt.Println("slice", len(w))
+	}
+	v, x = nil, 5
+	if let a = v {
+		fmt.Println("interface", a == nil)
+	}
+	fmt.Println("absent")
+	grid := [][]int{{1, 2}, {3}}
+	grid[0], x = nil, 1
+	fmt.Println(len(grid[0]), len(grid[1]), x)
+}

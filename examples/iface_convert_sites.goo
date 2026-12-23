@@ -1,0 +1,232 @@
+package main
+
+import "fmt"
+
+// A value of one interface type goes into a place of another interface type.
+// The two types have other methods, or the same methods in another order.
+// Each place must find the methods of the dynamic type again. The value that
+// was stored before the repair kept the method table of the first type: a call
+// then ran another method, or jumped through a nil. The expected output is Go's.
+
+type AB interface {
+	A() int
+	B() string
+}
+
+type B interface{ B() string }
+
+type BA interface {
+	B() string
+	A() int
+}
+
+type S struct {
+	N int
+	T string
+}
+
+func (s S) A() int    { return s.N }
+func (s S) B() string { return "S" + s.T }
+
+type P struct{ N int }
+
+func (p *P) A() int    { p.N++; return p.N }
+func (p *P) B() string { return "P" }
+
+type Num int
+
+func (n Num) A() int    { return int(n) }
+func (n Num) B() string { return "Num" }
+
+func kind(v any) string {
+	switch v.(type) {
+	case nil:
+		return "nil"
+	case S:
+		return "S"
+	case *P:
+		return "*P"
+	case Num:
+		return "Num"
+	}
+	return "?"
+}
+
+func show(where string, b B) {
+	if b == nil {
+		fmt.Println(where, "nil")
+		return
+	}
+	fmt.Println(where, kind(b), b.B())
+}
+
+func result(x AB) B              { return x }
+func results(x AB) (int, B, any) { return 1, x, x }
+func named(x AB) (n int, b B)    { n, b = 2, x; return }
+func pair(x AB) (int, AB)        { return 3, x }
+func forwarded(x AB) (int, B)    { return pair(x) }
+func each(n int, v ...B)         { show("variadic", v[n]) }
+func anyKinds(v ...any)          { fmt.Println("any", kind(v[0]), kind(v[1])) }
+func boxed[T any](v T) any       { return v }
+func started(b B, done chan int) { show("go", b); done <- 1 }
+
+type Holder struct {
+	K int
+	V B
+}
+
+func (h Holder) take(b B) { show("method", b) }
+
+type Taker interface{ take(b B) }
+
+type Embeds struct {
+	AB
+	K int
+}
+
+var global B
+
+func calls(x AB) {
+	show("argument", x)
+	show("result", result(x))
+	n, b, v := results(x)
+	fmt.Println(n, kind(v))
+	show("results", b)
+	n, b = named(x)
+	fmt.Println(n)
+	show("named result", b)
+	n, b = forwarded(x)
+	fmt.Println(n)
+	show("forwarded result", b)
+	each(1, x, x)
+	anyKinds(x, 1)
+	fmt.Println("generic", kind(boxed(x)))
+	h := Holder{K: 1}
+	h.take(x)
+	var t Taker = h
+	t.take(x)
+	f := func(b B) B { return b }
+	show("closure", f(x))
+	done := make(chan int)
+	go started(x, done)
+	<-done
+	defer show("defer", x)
+}
+
+func stores(x AB) {
+	var b B = x
+	show("declaration", b)
+	b = nil
+	b = x
+	show("assignment", b)
+	global = x
+	show("package variable", global)
+	p := &b
+	*p = x
+	show("pointer", b)
+	h := Holder{K: 1, V: x}
+	show("field value", h.V)
+	h.V = nil
+	h.V = x
+	show("field", h.V)
+	var c B
+	b, c = x, x
+	show("tuple", b)
+	show("tuple", c)
+	n := 0
+	n, c = pair(x)
+	fmt.Println(n)
+	show("spread", c)
+	for _, b = range []AB{x} {
+		show("range", b)
+	}
+}
+
+func containers(x AB) {
+	s := []B{x, nil}
+	show("slice literal", s[0])
+	s[1] = x
+	show("slice element", s[1])
+	s = append(s, x)
+	show("append", s[2])
+	a := [2]B{x, x}
+	show("array literal", a[0])
+	a[1] = x
+	show("array element", a[1])
+	m := map[string]B{"a": x}
+	show("map literal", m["a"])
+	m["b"] = x
+	show("map element", m["b"])
+	k := map[any]int{x: 1}
+	var v any = x
+	k[v] = 2
+	fmt.Println("map key", len(k), k[x])
+	c := make(chan B, 2)
+	c <- x
+	show("send", <-c)
+	select {
+	case c <- x:
+	default:
+	}
+	show("select send", <-c)
+	d := make(chan AB, 1)
+	d <- x
+	var b B
+	select {
+	case b = <-d:
+	}
+	show("select receive", b)
+}
+
+// The same interface value goes through more than one type, and back.
+func chain(x AB) {
+	var v any = x
+	if x == nil {
+		_, ok := v.(B)
+		fmt.Println("nil has no type:", ok)
+		return
+	}
+	var b B = x
+	v = b
+	var o BA = v.(BA)
+	fmt.Println("other order", o.B(), o.A())
+	switch t := v.(type) {
+	case AB:
+		fmt.Println("switch", t.A(), t.B())
+	}
+	e := Embeds{AB: x, K: 1}
+	b = e
+	var ab AB = e
+	b = ab
+	fmt.Println("embedded", b.B())
+}
+
+// A failed assertion gives the nil interface. A pointer to a pointer has no
+// methods.
+func misses() {
+	var a any = 3
+	b, ok := a.(B)
+	fmt.Println(ok, b == nil)
+	switch b.(type) {
+	case nil:
+		fmt.Println("a miss is nil")
+	default:
+		fmt.Println("a miss is not nil")
+	}
+	p := &P{N: 1}
+	var pp any = &p
+	_, isB := pp.(B)
+	_, isPP := pp.(**P)
+	fmt.Println(isB, isPP)
+}
+
+func main() {
+	for _, x := range []AB{S{N: 7, T: "x"}, &P{N: 3}, Num(5), nil} {
+		fmt.Println("---", kind(x))
+		calls(x)
+		stores(x)
+		containers(x)
+		chain(x)
+	}
+	misses()
+}

@@ -1,0 +1,164 @@
+package main
+
+import "fmt"
+
+// A conversion inside a generic function uses the types of the instance.
+
+type AB interface {
+	A() int
+	B() string
+}
+
+type B interface{ B() string }
+
+type S struct{ N int }
+
+func (s S) A() int    { return s.N }
+func (s S) B() string { return "S" }
+
+type Num int
+
+func (n Num) A() int    { return int(n) }
+func (n Num) B() string { return "Num" }
+
+func asB[T any](v T) (B, bool) {
+	var a any = v
+	b, ok := a.(B)
+	return b, ok
+}
+
+func list[T any](v T) []T { return []T{v} }
+
+func boxed[T any](v T) []any {
+	return []any{v, list(v)}
+}
+
+func first[T any](v []T) any {
+	var a any = v[0]
+	return a
+}
+
+func show[T any](v T) {
+	b, ok := asB(v)
+	if !ok {
+		fmt.Println("no B")
+		return
+	}
+	fmt.Println(b.B())
+	if ab, ok := b.(AB); ok {
+		fmt.Println(ab.A())
+	}
+}
+
+// The target of an assertion can be a type parameter that stands for an interface.
+
+func into[V any](a any, z V) V {
+	if v, ok := a.(V); ok {
+		return v
+	}
+	return z
+}
+
+func must[V any](a any, z V) V { return a.(V) }
+
+func which[V any](a any, z V) string {
+	switch a.(type) {
+	case V:
+		return "V"
+	case B:
+		return "B"
+	}
+	return "other"
+}
+
+func bound[V any](a any, z V) V {
+	switch v := a.(type) {
+	case V:
+		return v
+	}
+	return z
+}
+
+func targets() {
+	var a any = S{N: 7}
+	var num any = 3
+	var b B
+	var ab AB
+	fmt.Println(into(a, b).B(), into(a, ab).A(), into(num, b) == nil)
+	fmt.Println(must(a, b).B(), must(a, ab).A())
+	fmt.Println(bound(a, b).B(), bound(a, ab).A(), bound(num, ab) == nil)
+	fmt.Println(which(a, ab), which(a, b), which(num, b), which(num, 4), which(a, 4))
+}
+
+// A box of a pointer has the same form in a generic function and outside it.
+
+type P struct{ N int }
+
+func (p *P) B() string { return "P" }
+
+func box[T any](v T) any { return v }
+
+func addr[T any](v T) any {
+	p := &v
+	return p
+}
+
+func isPointer[T any](a any, z T) bool {
+	_, ok := a.(*T)
+	return ok
+}
+
+func isList[T any](a any, z T) bool {
+	switch a.(type) {
+	case []T:
+		return true
+	}
+	return false
+}
+
+// OnlyAddr is boxed only by addr, so the generic function alone describes it.
+type OnlyAddr struct{ N int }
+
+func (o *OnlyAddr) B() string { return "OnlyAddr" }
+
+func pointers() {
+	o, isO := addr(OnlyAddr{N: 1}).(B)
+	fmt.Println(isO, o != nil)
+	var list any = []int{1}
+	var one any = &P{N: 1}
+	fmt.Println(isPointer(one, P{}), isPointer(one, 1), isList(list, 1), isList(list, "s"))
+	p := &P{N: 2}
+	a := box(p)
+	q, ok := a.(*P)
+	fmt.Println(ok, q.N)
+	b, isB := a.(B)
+	fmt.Println(isB, b.B())
+	_, isP := addr(P{N: 3}).(*P)
+	_, isB2 := addr(P{N: 3}).(B)
+	_, isValue := addr(P{N: 3}).(P)
+	fmt.Println(isP, isB2, isValue)
+	fmt.Println(which(a, p), which(a, S{}), into(a, p).N, must(a, p).N)
+}
+
+func main() {
+	targets()
+	pointers()
+	show(S{N: 1})
+	show(Num(2))
+	show(3)
+	show("s")
+	show(&S{N: 4})
+	var x AB = S{N: 5}
+	var b B = x
+	show(x)
+	show(b)
+	s := list(b)
+	s = append(s, x)
+	fmt.Println(len(s), s[1].B())
+	v := first([]AB{x, Num(6)})
+	_, isS := v.(S)
+	_, isAB := v.(AB)
+	fmt.Println(isS, isAB, len(boxed(x)))
+	var none AB
+	show(none)
+}

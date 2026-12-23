@@ -1,0 +1,87 @@
+---
+argument S
+result S
+results S
+named result S
+forwarded result S
+variadic S
+variadic absent
+go S
+declaration S
+assignment S
+tuple absent
+tuple S
+2
+spread S
+field value S
+field S
+slice literal S
+append S
+array literal S
+map literal S
+map literal absent
+map element S
+send S
+select receive S
+union S
+catch value S
+try S
+true false
+---
+argument P
+result P
+results P
+named result P
+forwarded result P
+variadic P
+variadic absent
+go P
+declaration P
+assignment P
+tuple absent
+tuple P
+2
+spread P
+field value P
+field P
+slice literal P
+append P
+array literal P
+map literal P
+map literal absent
+map element P
+send P
+select receive P
+union P
+catch value P
+try P
+false true
+---
+argument nil
+result nil
+results nil
+named result nil
+forwarded result nil
+variadic nil
+variadic absent
+go nil
+declaration nil
+assignment nil
+tuple absent
+tuple nil
+2
+spread nil
+field value nil
+field nil
+slice literal nil
+append nil
+array literal nil
+map literal nil
+map literal absent
+map element nil
+send nil
+select receive nil
+union nil
+catch value nil
+try nil
+false false

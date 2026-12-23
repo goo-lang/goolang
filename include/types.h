@@ -304,6 +304,10 @@ typedef struct InterfaceMethod {
     char* name;
     Type* type;  // Function type
     struct InterfaceMethod* next;  // For linked lists
+    // A method that is not exported belongs to the package that declares it: a
+    // method of another package with the same name is a different one. NULL for
+    // an exported method and for a method of main.
+    const struct Package* package;
 } InterfaceMethod;
 
 // Variable information for type checking
@@ -511,6 +515,12 @@ typedef struct Package {
     // Positions still pointed at it. Same length as owned_asts, same lifetime.
     char** owned_file_names;
     size_t owned_file_name_count;
+
+    // Copies of every method declaration, also of the ones that `exports`
+    // leaves out (`box__Get`, `T__hidden`). NULL for a shim package, whose
+    // methods are all in `exports`. type_checker_lookup_method reads it only
+    // under TypeChecker.all_methods_visible.
+    Scope* methods;
 } Package;
 
 // Forward declarations for enhanced interface system
@@ -875,16 +885,10 @@ struct TypeChecker {
     // func value). Tail-appended per the M10 convention (ast.h).
     int selector_call_position;
 
-    // Every top-level struct type of the PROGRAM, main and every package, in
-    // declaration order: declare_type_shells appends each shell it makes. The
-    // interface-target RTTI collector (codegen_collect_iface_implementers)
-    // reads it, because a package's own types live in that package's scope,
-    // which the root-scope walk never reaches. The Types are borrowed (no
-    // Variable owns its Type); only the array is freed. Tail-appended per the
-    // M10 convention (ast.h).
-    Type** decl_struct_types;
-    size_t decl_struct_count;
-    size_t decl_struct_cap;
+    // Set while codegen fills the interface rows (interface_convert.c): the
+    // dynamic type of a value can be a type that its package does not export,
+    // and an interface can ask for a method that is not exported.
+    bool all_methods_visible;
 
     // Dependency order of package-level declarations (issues #504, #505).
     // decl_unit is the set of top-level declarations of the unit (main, or
@@ -960,6 +964,10 @@ void type_free(Type* type);
 Type* type_copy(const Type* type);
 int type_equals(const Type* a, const Type* b);
 int type_compatible(const Type* from, const Type* to);
+// The first method of the interface `want` that the interface `have` does not
+// have, or NULL when a value of type `have` can go into a `want`. A `have` that is
+// not an interface has no methods.
+const InterfaceMethod* type_interface_missing(const Type* have, const Type* want);
 const char* type_to_string(const Type* type);
 size_t type_size(const Type* type);
 size_t type_align(const Type* type);
@@ -977,10 +985,9 @@ const char* type_receiver_name(const Type* type);
 struct Package* type_receiver_owner_package(const Type* type);
 
 // A string that is equal for two types when Go calls them identical, and for no
-// others. (Two interface literals with the same methods in another order differ
-// here, because their vtables differ.) `bindings` gives the types of the type parameters in a generic instance, and
-// it can be NULL. Use this to compare types or to key a cache, and never
-// Type.name, which is only for messages. The caller frees the result.
+// others. `bindings` gives the types of the type parameters in a generic
+// instance, and it can be NULL. Use this to compare types or to key a cache, and
+// never Type.name, which is only for messages. The caller frees the result.
 char* type_identity(const Type* t, Type* const* bindings, size_t binding_count);
 
 // P4-3: does `concrete`'s method set satisfy interface `iface`? Returns 1 if so
@@ -1001,8 +1008,8 @@ void report_comptime_method_not_satisfied(TypeChecker* checker, Position pos,
                                           const char* method);
 
 // Validate assigning `src` into a `target`-typed location. For an interface
-// target this accepts any concrete implementer (emitting "X does not implement
-// Y" otherwise) and any interface (permissive); for a non-interface target it
+// target this accepts a concrete type or an interface that has its methods
+// (emitting "X does not implement Y" otherwise); for a non-interface target it
 // falls back to type_compatible. Returns 1 if the assignment is allowed.
 int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
                            Position pos);
@@ -1125,6 +1132,8 @@ Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name);
 // prefixed — callers needing the prefixed LLVM symbol derive it separately
 // (see codegen_pkg_mangled_symbol, codegen.h) with
 // type_receiver_owner_package.
+// Whether another package can use a declaration with this name.
+bool name_is_exported(const char* name);
 Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type,
                                       const char* method_name, const char* mangled_name);
 
