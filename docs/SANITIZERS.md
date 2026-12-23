@@ -35,6 +35,34 @@ clang 23.1.5 and with Fedora's gcc libtsan, and with `_setjmp`, `sigsetjmp` and
 2.44, not the repository. CI's glibc 2.39 is not affected by that finding and
 was not re-measured with the downloaded clang.
 
+Since 2026-12-23 the script also checks `src/runtime` inside a compiled Goo
+program (`//testing/teeth:runtime_defect`, limit 1 below), and it accepts a red
+result only with the report that the defect must cause. A link that fails is red
+too, and is not evidence.
+
+| Config | Error in | Red under its own config | Green under the default config |
+|---|---|---|---|
+| `--config=asan`  | `goo_utf8_decode`, a read past a heap block | yes | yes |
+| `--config=ubsan` | `src/runtime/runtime.c`, a misaligned access | yes | yes |
+
+With `BAZEL_EXTRA=--//tools/san:runtime=none` the same two rows say NO TEETH and
+the script exits 1, so they depend on the instrumented runtime.
+
+Whole-suite results on the same day, with `src/runtime` instrumented under asan
+and ubsan:
+
+```
+bazel test //... --config=asan     2721 of 2721 pass
+bazel test //... --config=ubsan    2750 of 2750 pass
+bazel test //... --config=tsan     2703 of 2704 pass (testing_test, see above)
+bazel test //...                   2776 of 2776 pass
+```
+
+No report named an error in `src/runtime`. The 164 targets whose programs start
+goroutines also passed 10 runs each under asan. The asan run is smaller than the
+ubsan run because 29 targets carry `noasan` for a crash inside the compiler
+(`_ASAN_COMPILER` in `examples/BUILD`).
+
 The record of 2026-08-30 follows. Clang 22.1.8, Bazel 9.2.0, Fedora, x86-64.
 
 | Config | Red under its own config | Green under `--config=clang` | Verdict |
@@ -87,36 +115,54 @@ costs a re-analysis when alternating configs. That is the trade.
 
 ## THREE LIMITS, and each is load-bearing
 
-**1. src/runtime is NOT instrumented, though the linker gap is now closed.**
-`src/codegen/codegen.c` used to hardcode `gcc` to link a compiled Goo program
-and pass no sanitizer flag, so an instrumented `libgoo_runtime.a` failed that
-link with undefined `__asan_report_*` symbols. Measured: without the opt-out,
-46 of 81 tests went red, every one a link failure rather than a defect. The
-opt-out is `NO_SANITIZE_COPTS` on each target in `src/runtime/BUILD`, where a
-reader will look for it.
+**1. src/runtime is instrumented under asan and ubsan, and NOT under tsan.**
+Until 2026-12-23 every target in `src/runtime/BUILD` opted out of all three
+(issue #613). The compiler links each compiled Goo program with the host gcc,
+which has no sanitizer runtime, so an instrumented `libgoo_runtime.a` failed
+that link. Three parts in `tools/san` close the gap:
 
-`--linker` and `--link-flag` now exist, gated by
-`scripts/link_flags_probe.sh`. Measured 2026-08-30 on `hello_world.goo`:
+- `--//tools/san:runtime` names the sanitizer of `src/runtime`. The asan and
+  ubsan configs set it. `RUNTIME_SANITIZE_COPTS` reads it.
+- `//tools/san:goo` is the compiler that the tests run. Under the two configs it
+  is a wrapper that adds `--linker=<the pinned clang>` and
+  `--link-flag=-fsanitize=<name>`. `//tools/san:cc_wrapper` does the same for a
+  probe that links the archive with `CC_PROBE`.
+- `plain_runtime = True` on a `goo_script_probe` keeps the bare compiler and an
+  archive with no sanitizer code. Eight targets use it, each with its reason in
+  `tests/probes/BUILD`. They say nothing about the runtime under a sanitizer.
 
-    goo h.goo -o h --linker=clang --link-flag=-fsanitize=thread
+To see if the instrumentation is the cause of a red test, change one variable:
 
-links and runs, and the binary carries **160** defined `__tsan_*` symbols
-against **0** for the same program with no flag (98 KB to 1.65 MB). asan and
-ubsan behave the same way. So the linker can now resolve an instrumented
-archive.
+    tools/bazel_local.sh test --config=asan --//tools/san:runtime=none <target>
 
-What remains is two edits, neither done here: make `NO_SANITIZE_COPTS`
-conditional on the sanitizer configs via `select()`, and pass the two flags
-from the probe runner. **Until both land, a green tsan run still says nothing
-about the goroutine scheduler**, which is where a race would actually live.
-Expect the flip to surface real reports in `concurrency.c`, `deadlock.c` and
-`sync.c`; that work is unbounded until it is tried.
+A program that imports `lanes` does not link in that mode, because the NNG
+objects in the archive keep their sanitizer code.
 
-It was tried on 2026-11-27 and stopped (parking plan, ruling 15): a goroutine that
-parks can resume on another OS thread, and TSan's fiber calls failed a CHECK or
-gave false reports for the deferred unlock. So a test program whose goroutines park
-is built with `-fno-sanitize=thread` (`_PARKS_COPTS` in `tests/concurrency/BUILD`).
-With instrumentation, `fanin_stress` crashed in the TSan runtime in 6 of 6 runs.
+What a green run does not show:
+
+- Only C code is instrumented. The code that the compiler emits for a Goo
+  program is not, so a wrong access in emitted code gives no report, unless it
+  goes through the runtime or through `memcpy` and `free`, which ASan replaces.
+- The runtime is built with `-fsanitize-address-use-after-return=never`. ASan's
+  fake stack belongs to an OS thread, and a goroutine moves between threads.
+  With the fake stack, `far_world_probe.goo` failed in 19 of 240 runs on a false
+  report, and with this option in 0 of 240 (`tools/san/goo_san.bzl`). So asan
+  misses a use after return in the runtime, and can miss an overflow in a stack
+  frame that was live across a park.
+- ASan writes "ASan doesn't fully support makecontext/swapcontext functions" to
+  stderr at the first goroutine switch. A test that compares stderr removes it
+  with `scripts/strip_asan_notice.sh`.
+- The runtime handles SIGSEGV itself, so a segmentation fault in a Goo program
+  gives the runtime's own message and no ASan report. For the report, run the
+  program with `ASAN_OPTIONS=allow_user_segv_handler=0`.
+
+**tsan keeps the opt-out**, so a green tsan run says nothing about the goroutine
+scheduler, which is where a race would live. It was tried on 2026-11-27 and
+stopped (parking plan, ruling 15): a goroutine that parks can resume on another
+OS thread, and TSan's fiber calls failed a CHECK or gave false reports for the
+deferred unlock. So a test program whose goroutines park is built with
+`-fno-sanitize=thread` (`_PARKS_COPTS` in `tests/concurrency/BUILD`). With
+instrumentation, `fanin_stress` crashed in the TSan runtime in 6 of 6 runs.
 
 **2. Leak detection is OFF under asan.** Measured on
 `examples/hello_world.goo` with an asan-built compiler: *1928 byte(s) leaked in
