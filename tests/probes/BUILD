@@ -70,6 +70,8 @@ goo_script_probe(
 )
 goo_script_probe(
     name = "link_flags_probe",
+    # It tests the default linker, gcc.
+    plain_runtime = True,
     script = "//:scripts/link_flags_probe.sh",
 )
 
@@ -97,6 +99,8 @@ goo_script_probe(
 # and the same IR calling a missing runtime symbol fails to link.
 goo_script_probe(
     name = "goo0_probe",
+    # The script links the archive with gcc.
+    plain_runtime = True,
     script = "//:scripts/goo0_probe.sh",
     data = [
         "//:goo0_sources",
@@ -176,6 +180,8 @@ goo_script_probe(
 # bin/goo's build's result.
 goo_script_probe(
     name = "goo0_emitter_probe",
+    # The script links the archive with gcc.
+    plain_runtime = True,
     script = "//:scripts/goo0_emit_probe.sh",
     data = [
         "//:goo0_stage1_files",
@@ -760,6 +766,8 @@ goo_script_probe(
 # and `small` (60 s) holds it with a wide margin.
 goo_script_probe(
     name = "arena_rss_probe",
+    # ASan keeps freed blocks in its quarantine, so its RSS says nothing.
+    plain_runtime = True,
     script = "//:scripts/arena_rss_probe.sh",
     size = "small",
 )
@@ -1152,14 +1160,16 @@ goo_script_probe(
 # (`find <extracted> -type l | wc -l`).
 goo_script_probe(
     name = "release_package_probe",
+    # The script packages the compiler and runs it from the package.
+    plain_runtime = True,
     script = "//:scripts/release_package_probe.sh",
     data = [
         "//:probe_scripts",
-        "//src/runtime:goo_runtime_sim_archive",
+        "//tools/san:plain_runtime_sim_archive",
         "//goostd:files",
         "//tests/stdlib:tables",
     ],
-    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //tools/san:plain_runtime_sim_archive)"},
 )
 
 # NOT DECLARED HERE. 7 of the 29 script gates are not one of the targets
@@ -1269,6 +1279,8 @@ goo_script_probe(
 # Stub compilers around the real one: each injection must turn the probe red.
 goo_script_probe(
     name = "link_flags_selftest",
+    # It tests the default linker, gcc.
+    plain_runtime = True,
     size = "small",
     script = "//:scripts/link_flags_probe.sh",
     args = ["--self-test"],
@@ -1315,7 +1327,7 @@ goo_script_probe(
     script = "//:scripts/quantum_emit_probe.sh",
     args = ["--self-test"],
     data = ["//tests/quantum_emit:fixtures"],
-    env = {"GOO_BIN": "$(rootpath //src/compiler:goo)"},
+    env = {"GOO_BIN": "$(rootpath //tools/san:goo)"},
 )
 
 goo_script_probe(
@@ -1324,7 +1336,7 @@ goo_script_probe(
     script = "//:scripts/superset_probe.sh",
     args = ["--self-test"],
     # The script defaults to bin/goo, which only the Make build produces.
-    env = {"GOO_BIN": "$(rootpath //src/compiler:goo)"},
+    env = {"GOO_BIN": "$(rootpath //tools/san:goo)"},
 )
 
 # These measure the COMPILED PROGRAM under valgrind, so a sanitizer leg learns
@@ -1376,7 +1388,7 @@ goo_script_probe(
     env = {"RUNTIME_LIB_PROBE": "$(rootpath //src/runtime:goo_runtime_archive)"},
     needs_compiler = False,
     needs_cc = True,
-    tags = ["nosan"],
+    tags = ["notsan"],
 )
 
 goo_script_probe(
@@ -1388,7 +1400,7 @@ goo_script_probe(
     env = {"RUNTIME_LIB_PROBE": "$(rootpath //src/runtime:goo_runtime_archive)"},
     needs_compiler = False,
     needs_cc = True,
-    tags = ["nosan"],
+    tags = ["notsan"],
 )
 
 # ---------------------------------------------------------------------------
@@ -1441,11 +1453,11 @@ _PARK_GATES = [
         needs_compiler = compiler,
         script = "//:scripts/%s_probe.sh" % gate,
         size = "medium",
-        # nosan: the host gcc links the runtime archive (the "link" category
+        # notsan: the host gcc links the runtime archive (the "link" category
         # of examples/BUILD).
         tags = [
             "cpu:%d" % cpus,
-            "nosan",
+            "notsan",
         ],
     )
     for gate, extra, compiler, cpus in _PARK_GATES
@@ -1480,7 +1492,7 @@ goo_script_probe(
     needs_cc = True,
     tags = [
         "cpu:1",
-        "nosan",
+        "notsan",
     ],
 )
 
@@ -1496,7 +1508,7 @@ goo_script_probe(
     needs_cc = True,
     tags = [
         "cpu:5",
-        "nosan",
+        "notsan",
     ],
 )
 
@@ -1530,7 +1542,7 @@ goo_script_probe(
     ],
     needs_compiler = False,
     needs_cc = True,
-    tags = ["nosan"],
+    tags = ["notsan"],
 )
 
 # The analyser lanes as Bazel actions (Task 4 of the stage 2 plan). The lanes
@@ -4355,7 +4367,7 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/quantum_emit_probe.sh",
     data = ["//tests/quantum_emit:fixtures"],
-    env = {"GOO_BIN": "$(rootpath //src/compiler:goo)"},
+    env = {"GOO_BIN": "$(rootpath //tools/san:goo)"},
 )
 
 # The archive that this gate checks is //src/runtime:goo_runtime_archive. Since
@@ -4397,7 +4409,7 @@ goo_script_probe(
         "//third_party:nng-1.12.0.tar.gz",
         "//tools:families.tsv",
     ] + glob(["asi_gocompat/*.goo"]),
-    env = {"GOO": "$(rootpath //src/compiler:goo)"},
+    env = {"GOO": "$(rootpath //tools/san:goo)"},
 )
 
 test_suite(
@@ -4897,6 +4909,8 @@ goo_expect_probe(
 # header. The program must also exit 0 there (stricter).
 goo_script_probe(
     name = "outoftree_probe",
+    # The script copies the compiler: goo finds goostd beside its executable.
+    plain_runtime = True,
     script = "//:scripts/outoftree_probe.sh",
     size = "small",
     args = ["$(rootpath //tests/probes/fixtures:outoftree-probe/prog.goo)"],
@@ -5036,10 +5050,9 @@ goo_script_probe(
 #     src/codegen/monomorphize.c:827 (comptime_instantiate) on `burn`, a
 #     comptime function. The same crash is the _ASAN_COMPILER case in
 #     examples/BUILD. ubsan and tsan pass (4.2s to 6.2s).
-#   stencil_parallel_probe: nosan. `import "lanes"` links the NNG objects of
-#     the sanitized runtime archive, and the host gcc link has no sanitizer
-#     runtime ("undefined reference to __asan_*"). The same link cause as the
-#     `link` case in examples/BUILD. It fails in 0.2s to 1.0s in all three.
+#   stencil_parallel_probe: notsan. `import "lanes"` links the NNG objects of
+#     the runtime archive, and under tsan the host gcc link has no runtime for
+#     them. The same link cause as the `link` case in examples/BUILD.
 goo_script_probe(
     name = "spmd_bench_probe",
     script = "//:scripts/parallel_timing_probe.sh",
@@ -5061,7 +5074,7 @@ goo_script_probe(
     name = "stencil_parallel_probe",
     script = "//:scripts/parallel_timing_probe.sh",
     size = "small",
-    tags = ["cpu:8", "nosan"],
+    tags = ["cpu:8", "notsan"],
     args = [
         "stencil-parallel-probe",
         "$(rootpath //tests/probes/fixtures:stencil-parallel-probe/stencil_parallel_8lane.goo)",
@@ -5305,6 +5318,8 @@ goo_script_probe(
 
 goo_script_probe(
     name = "cwd_link_probe",
+    # The compiler finds the archive from its own place, with no GOO_RUNTIME.
+    plain_runtime = True,
     script = "//:scripts/env_probes.sh",
     size = "small",
     args = ["cwd-link-probe"],

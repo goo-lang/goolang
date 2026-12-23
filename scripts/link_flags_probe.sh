@@ -3,7 +3,7 @@
 # linker to build a compiled Goo program (src/codegen/codegen.c). Until this
 # landed the program name was hardcoded and no flag reached it, so an
 # instrumented libgoo_runtime.a could not link and src/runtime had to opt out
-# of every sanitizer (.bazelrc, NO_SANITIZE_COPTS in src/runtime/BUILD).
+# of every sanitizer. tools/san/goo_san.bzl now depends on both flags.
 #
 # THE NEGATIVE CASES ARE THE POINT. A silently discarded flag still satisfies
 # "the build works", so each passthrough is proven by a value that MUST break

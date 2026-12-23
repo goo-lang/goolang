@@ -1,15 +1,13 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//tools:defs.bzl", "goo_cc_library")
+load("//tools/san:goo_san.bzl", "RUNTIME_SANITIZE_COPTS")
 
-# EVERY TARGET HERE OPTS OUT OF THE SANITIZERS, and it is not optional.
-# src/codegen/codegen.c hardcodes `gcc` to link a compiled Goo program and
-# passes no sanitizer flag, so an instrumented libgoo_runtime.a fails that
-# link with undefined __asan_report_* symbols. Measured 2026-08-30: without
-# this, 46 of 81 tests go red, every one of them a link failure rather than a
-# defect. `-fno-sanitize=all` is appended after the global --copt, so it wins.
-#
-# Removing this is safe only after codegen learns to pass link flags through.
-NO_SANITIZE_COPTS = ["-fno-sanitize=all"]
+# EVERY TARGET HERE TAKES RUNTIME_SANITIZE_COPTS. It leaves the sanitizer code
+# in under --config=asan and --config=ubsan, and takes it out (with
+# -fno-sanitize=all) under every other config, tsan included. A target without
+# it would be instrumented under tsan, and each compiled Goo program would then
+# fail to link: the host gcc brings no tsan runtime. tools/san/goo_san.bzl has
+# the link side.
 
 # src/runtime is 12 files and 21 inter-file edges. Measured with nm on the built
 # objects, 2026-08-30: only FIVE of them are in a cycle. The other seven were
@@ -90,7 +88,7 @@ goo_cc_library(
         "runtime.c",
         "sync.c",
     ],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     linkopts = [
         "-lm",
         "-pthread",
@@ -105,7 +103,7 @@ goo_cc_library(
 goo_cc_library(
     name = "arena",
     srcs = ["arena.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
@@ -116,7 +114,7 @@ goo_cc_library(
 goo_cc_library(
     name = "channels",
     srcs = ["channels.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     deps = [
         ":core",
         ":platform_h",
@@ -128,7 +126,7 @@ goo_cc_library(
 goo_cc_library(
     name = "sync_shim",
     srcs = ["sync_shim.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
@@ -140,7 +138,7 @@ goo_cc_library(
 goo_cc_library(
     name = "testing",
     srcs = ["testing.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",
@@ -152,7 +150,7 @@ goo_cc_library(
 goo_cc_library(
     name = "time_shim",
     srcs = ["time_shim.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":channels",
@@ -169,7 +167,7 @@ goo_cc_library(
 goo_cc_library(
     name = "qsim",
     srcs = ["qsim.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     linkopts = ["-lm"],
     visibility = ["//tests/unit:__pkg__"],
     deps = [
@@ -183,7 +181,7 @@ goo_cc_library(
 goo_cc_library(
     name = "qir_sim",
     srcs = ["qir_sim.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     deps = [
         ":core",
         "//include:goo_os_h",
@@ -200,7 +198,7 @@ goo_cc_library(
     name = "qir_sim_sim",
     srcs = ["qir_sim.c"],
     local_defines = ["GOO_SIM_BUILD"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     deps = [
         "//include:goo_os_h",
         "//include:runtime_h",
@@ -216,7 +214,7 @@ goo_cc_library(
 goo_cc_library(
     name = "far_transport",
     srcs = ["far_transport.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     visibility = [
         "//tests/runtime:__pkg__",
         "//tests/unit/runtime:__pkg__",
@@ -239,7 +237,7 @@ goo_cc_library(
 goo_cc_library(
     name = "io",
     srcs = ["io.c"],
-    copts = NO_SANITIZE_COPTS,
+    copts = RUNTIME_SANITIZE_COPTS,
     visibility = ["//tests/unit/runtime:__pkg__"],
     deps = [
         ":core",

@@ -22,9 +22,15 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 # wrapping closed the quote early.
 
 
-_COMPILER = "//src/compiler:goo"
+_COMPILER = "//tools/san:goo"
 _ARCHIVE = "//src/runtime:goo_runtime_archive"
 _RUNNER = "//tools:run_probe.sh"
+
+# The bare compiler and an archive with no sanitizer code in src/runtime
+# (plain_runtime).
+_PLAIN_COMPILER = "//src/compiler:goo"
+_PLAIN_ARCHIVE = "//tools/san:plain_runtime_archive"
+_SAN_CC = "//tools/san:cc_wrapper"
 
 def _shq(v):
     """Single-quote a value for a shell-tokenized sh_test arg."""
@@ -241,7 +247,7 @@ def goo_reject_probe(name, src, stderr_contains = None, gooflags = None,
 
 def goo_script_probe(name, script, data = [], size = "medium", tags = [],
                      needs_compiler = True, needs_cc = False, args = [],
-                     env = {}):
+                     env = {}, plain_runtime = False):
     """Run one of the Makefile's script-backed probe gates under Bazel.
 
     Task 14. These 29 gates are whole shell scripts, not fixture declarations,
@@ -270,6 +276,17 @@ def goo_script_probe(name, script, data = [], size = "medium", tags = [],
     goo_testcase_probe reads gcov notes, which GNU gcov cannot read from
     clang. `-std=c23` matches the recipes' `CSTD_PROBE`.
 
+    Under --config=asan and --config=ubsan the runtime archive has sanitizer
+    code, and a host gcc cannot link it. So a needs_cc target then gets
+    CC_PROBE = the pinned clang with the sanitizer flag (//tools/san:cc_wrapper).
+    The `env` of a target wins over --test_env (measured 2026-12-23).
+
+    plain_runtime = True gives the script the bare compiler and an archive with
+    no sanitizer code in src/runtime under every config. It is for a script that tests the
+    compiler's default linker, copies the compiler to another place, links the
+    archive with gcc, or measures the memory of a program. Such a script says
+    nothing about src/runtime under a sanitizer, so give a reason beside it.
+
     args is passed straight through to sh_test. The make gates for
     goo_check and goo_testcase run their script TWICE, the second time with
     --self-test, and the self-test is the teeth -- so it gets a target of
@@ -289,6 +306,8 @@ def goo_script_probe(name, script, data = [], size = "medium", tags = [],
     """
     computed_env = {"GOO_PROBE_NO_SKIP": "1"}
     probe_data = list(data)
+    compiler = _PLAIN_COMPILER if plain_runtime else _COMPILER
+    archive = _PLAIN_ARCHIVE if plain_runtime else _ARCHIVE
     if needs_compiler:
         # GOOROOT is deliberately NOT set. It names a DIRECTORY, and
         # //goostd:files is a filegroup that $(rootpath) refuses to expand.
@@ -296,16 +315,18 @@ def goo_script_probe(name, script, data = [], size = "medium", tags = [],
         # to its own `data`: the compiler's last resolver tier is ./goostd
         # relative to the working directory, which under Bazel is the
         # runfiles root, so the filegroup being present there is enough.
-        computed_env["COMPILER"] = "$(rootpath %s)" % _COMPILER
-        computed_env["GOO_RUNTIME"] = "$(rootpath %s)" % _ARCHIVE
+        computed_env["COMPILER"] = "$(rootpath %s)" % compiler
+        computed_env["GOO_RUNTIME"] = "$(rootpath %s)" % archive
         # Fixtures too: these scripts open examples/<name>.goo by NAME, so
         # there is no per-target edge to declare and no way to know which
         # script wants which without auditing 597 files.
-        probe_data += [_COMPILER, _ARCHIVE, "//examples:all_fixtures"]
+        probe_data += [compiler, archive, "//examples:all_fixtures"]
 
     toolchains = []
+    san_env = {}
     if needs_cc:
         computed_env["CSTD_PROBE"] = "-std=c23"
+        san_env = {"CC_PROBE": "$(rootpath %s)" % _SAN_CC}
 
     # The caller's own env is layered on last, so a target can name a
     # variable the contract above does not know about (PARSER_TAB_C, for
@@ -314,9 +335,21 @@ def goo_script_probe(name, script, data = [], size = "medium", tags = [],
     # instead -- COMPILER, say -- with no error, so refuse the collision
     # instead of resolving it in the caller's favour.
     for key in env:
-        if key in computed_env:
+        if key in computed_env or key in san_env:
             fail("goo_script_probe(%s): env cannot override contract key %s" % (name, key))
     computed_env.update(env)
+
+    if san_env:
+        computed_env = computed_env | select({
+            "//tools/san:asan": san_env,
+            "//tools/san:ubsan": san_env,
+            "//conditions:default": {},
+        })
+        probe_data = probe_data + select({
+            "//tools/san:asan": [_SAN_CC],
+            "//tools/san:ubsan": [_SAN_CC],
+            "//conditions:default": [],
+        })
 
     sh_test(
         name = name,
@@ -379,7 +412,10 @@ def _corpus_results_impl(ctx):
         ctx.actions.run(
             executable = ctx.file.script,
             arguments = ctx.attr.tool_args + [by_path[path].path] + [rel] + [o.path for o in outs],
-            inputs = [by_path[path]] + sidecars + inputs_common,
+            inputs = depset(
+                [by_path[path]] + sidecars + inputs_common,
+                transitive = [ctx.attr.compiler[DefaultInfo].default_runfiles.files],
+            ),
             outputs = outs,
             env = {
                 "COMPILER": ctx.file.compiler.path,
@@ -388,7 +424,8 @@ def _corpus_results_impl(ctx):
                 # The leak report of a sanitized compiler is not a fixture
                 # verdict (.bazelrc sets the same for tests).
                 "ASAN_OPTIONS": "detect_leaks=0",
-                # The compiler links with the host gcc, and gcc finds its LTO
+                # The compiler links with the host gcc (under asan and ubsan with
+                # the pinned clang, //tools/san), and gcc finds its LTO
                 # plugin relative to the path it was started by. Under
                 # --config=hermetic the default PATH reaches it as /bin/gcc,
                 # where the plugin is not found (measured 2026-12-01). The

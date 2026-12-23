@@ -446,9 +446,9 @@ jobs:
       # libclang_rt.ubsan_standalone.a, libclang_rt.tsan.a). The host gcc
       # cannot link -fsanitize=address, so that config would disarm the matrix.
       #
-      # No libstdc++, zlib or zstd package: the sysroot holds them. The
-      # probes under test link Goo programs with the host gcc, which is on
-      # the runner image.
+      # No libstdc++, zlib or zstd package: the sysroot holds them. Under asan
+      # and ubsan the probes link Goo programs with the same downloaded clang
+      # (tools/san), and under tsan with the host gcc of the runner image.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v

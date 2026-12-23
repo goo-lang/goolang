@@ -127,22 +127,22 @@ _GOLDEN_STDERR_OF = {s: s + ".stderr.txt" for s in _GOLDEN_STEMS if s + ".stderr
 _GOLDEN_ENV_OF = {s: s + ".env" for s in _GOLDEN_STEMS if s + ".env" in _GOLDEN_ENV}
 
 # Sanitizer exclusions (.bazelrc: each sanitizer config filters its own tags).
-# A link case gets `nosan` (fails under all three). An asan-compiler case gets
-# `noasan` only, so it keeps its ubsan and tsan coverage.
+# A link case gets `notsan`, and an asan-compiler case gets `noasan`. Each keeps
+# its coverage under the other two configs.
 # Each key is a stem, and each value is the REASON. Measured 2026-12-02 on the
 # three CI configs, run to completion with --keep_going (task-6e-report.md).
 # A case gets the tag only in the suites where it fails. Nothing else is
 # tagged, so the other 1,900 cases keep their sanitizer coverage.
 #
-# link: the sanitized runtime archive holds the NNG objects, which call
-#   __asan_*, __ubsan_* and __tsan_* functions, and the host gcc link of the
-#   Goo program has no sanitizer runtime. PR 6-1 tags the NNG probes the same
-#   way. The -O2 build of six lanes_* fixtures does not pull NNG in, so those
-#   six -O2 cases pass and stay untagged.
+# link: under tsan the runtime archive holds NNG objects that call __tsan_*
+#   functions, and the host gcc links the Goo program with no tsan runtime.
+#   Under asan and ubsan the pinned clang links it (tools/san), so these cases
+#   run there. The -O2 build of six lanes_* fixtures does not pull NNG in, so
+#   those six -O2 cases pass and stay untagged.
 # asan-compiler: an asan SEGV INSIDE THE COMPILER at
 #   src/codegen/monomorphize.c:827 (comptime_instantiate). A REAL compiler
 #   defect that only asan sees. Not fixed here: the owner decides on a task.
-_LINK = "link: NNG objects in the sanitized runtime archive; the host gcc link has no sanitizer runtime"
+_LINK = "link: tsan code in the NNG objects of the runtime archive; the host gcc link has no tsan runtime"
 _ASAN_COMPILER = "asan-compiler: asan SEGV in the compiler at src/codegen/monomorphize.c:827 (comptime_instantiate)"
 _NOSAN_O0 = {
     "chan_send_comptime_param": _ASAN_COMPILER,
@@ -230,7 +230,7 @@ _EXCLUSIVE = ["far_shim_probe"]
     env = env,
     timeout_s = 10,
     visibility = ["//tests/probes:__pkg__"],
-    tags = ([("noasan" if nosan[stem] == _ASAN_COMPILER else "nosan")] if stem in nosan else []) +
+    tags = ([("noasan" if nosan[stem] == _ASAN_COMPILER else "notsan")] if stem in nosan else []) +
            (["exclusive"] if stem in _EXCLUSIVE else []),
 ) for stem in _GOLDEN_STEMS for prefix, build, env, nosan in [
     ("golden", "golden_build", {}, _NOSAN_O0),

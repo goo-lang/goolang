@@ -1,6 +1,7 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools:defs.bzl", "goo_cc_test")
 load("//tools:goo_fixture.bzl", "goo_fixture_build")
+load("//tools/san:goo_san.bzl", "PARKING_TEST_COPTS")
 
 # The C drivers of the two scheduler self-tests. The self-test links each
 # driver against the runtime archive, with one runtime unit replaced by a mutant.
@@ -95,7 +96,8 @@ _STRESS_DEPS = [
 # sanitizer_stackdepot.cpp:39 or hung in 6 of 6 runs, and the same source
 # without -fsanitize=thread passed 6 of 6 (2026-12-22). So these programs are
 # not instrumented. They still run under --config=tsan with its interceptors.
-_PARKS_COPTS = ["-fno-sanitize=thread"]
+# PARKING_TEST_COPTS is the ASan half of the same problem.
+_PARKS_COPTS = ["-fno-sanitize=thread"] + PARKING_TEST_COPTS
 
 # The counted wait sites that the two detector gates cover, one test for each.
 _WAIT_SHAPES = [
