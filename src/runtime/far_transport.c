@@ -15,12 +15,16 @@
 // sockets, so 64 covers any plausible single-machine world.
 #define FAR_MAX_SOCKETS 64
 
-static nng_socket     far_socks[FAR_MAX_SOCKETS];
-static int            far_used[FAR_MAX_SOCKETS];
-// How many closes each slot had. A handle carries the generation its slot had
-// at the open, so a handle that outlives its close is told apart from the next
-// socket in the same slot (issue #470).
-static uint64_t       far_gens[FAR_MAX_SOCKETS];
+typedef struct {
+    nng_socket sock;
+    bool       used;
+    // How many closes this slot had. A handle carries the generation its slot
+    // had at the open, so a handle that outlives its close is told apart from
+    // the next socket in the same slot (issue #470).
+    uint64_t   gen;
+} FarSlot;
+
+static FarSlot far_slots[FAR_MAX_SOCKETS];
 static pthread_mutex_t far_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void far_lock(void) {
@@ -57,9 +61,9 @@ static goo_string_t far_errf(const char* op, const char* url, int rv) {
 static int far_slot_alloc(uint64_t* out_gen) {
     far_lock();
     for (int i = 0; i < FAR_MAX_SOCKETS; i++) {
-        if (!far_used[i]) {
-            far_used[i] = 1;
-            *out_gen = far_gens[i];
+        if (!far_slots[i].used) {
+            far_slots[i].used = true;
+            *out_gen = far_slots[i].gen;
             far_unlock();
             return i;
         }
@@ -72,7 +76,7 @@ static int far_slot_alloc(uint64_t* out_gen) {
 // that open gave no handle. A close gives its slot back in far_retire.
 static void far_slot_free(int i) {
     far_lock();
-    far_used[i] = 0;
+    far_slots[i].used = false;
     far_unlock();
 }
 
@@ -98,19 +102,18 @@ typedef enum {
 // so the answer stays true until it unlocks. The slot's generation counts its
 // closes, so an older generation is a handle whose close started, and a newer
 // one was never given out.
-static FarHandleState far_classify(int64_t h, int* out_slot) {
+static FarHandleState far_classify(int64_t h, FarSlot** out_slot) {
     if (h < 0) {
         return FAR_HANDLE_INVALID;
     }
     const uint64_t uh = (uint64_t)h;
-    const uint64_t slot = uh % (uint64_t)FAR_MAX_SOCKETS;
+    FarSlot* slot = &far_slots[uh % (uint64_t)FAR_MAX_SOCKETS];
     const uint64_t gen = uh / (uint64_t)FAR_MAX_SOCKETS;
-    const uint64_t now = far_gens[slot];
-    if (gen < now) {
+    if (gen < slot->gen) {
         return FAR_HANDLE_CLOSED;
     }
-    if ((gen == now) && (far_used[slot] != 0)) {
-        *out_slot = (int)slot;
+    if ((gen == slot->gen) && slot->used) {
+        *out_slot = slot;
         return FAR_HANDLE_OPEN;
     }
     // A generation the slot did not reach, or a slot that is free now with no
@@ -149,11 +152,11 @@ static void far_require_open(FarHandleState state) {
 // Submit a receive on an open handle. It does not wait: the caller waits on
 // `aio` when the result is FAR_HANDLE_OPEN, and `aio` is unused otherwise.
 static FarHandleState far_recv_start(int64_t h, nng_aio* aio) {
-    int slot = 0;
+    FarSlot* slot = NULL;
     far_lock();
     const FarHandleState state = far_classify(h, &slot);
     if (state == FAR_HANDLE_OPEN) {
-        nng_recv_aio(far_socks[slot], aio);
+        nng_recv_aio(slot->sock, aio);
     }
     far_unlock();
     return state;
@@ -163,14 +166,14 @@ static FarHandleState far_recv_start(int64_t h, nng_aio* aio) {
 // nng_close. A new open can take the slot at once: it writes its own socket
 // there, and the generation keeps the old handle closed.
 static nng_socket far_retire(int64_t h) {
-    int slot = 0;
+    FarSlot* slot = NULL;
     nng_socket s = NNG_SOCKET_INITIALIZER;
     far_lock();
     const FarHandleState state = far_classify(h, &slot);
     if (state == FAR_HANDLE_OPEN) {
-        s = far_socks[slot];
-        far_gens[slot]++;
-        far_used[slot] = 0;
+        s = slot->sock;
+        slot->gen++;
+        slot->used = false;
     }
     far_unlock();
     far_require_open(state);
@@ -178,12 +181,12 @@ static nng_socket far_retire(int64_t h) {
 }
 
 static nng_socket far_send_socket(int64_t h) {
-    int slot = 0;
+    FarSlot* slot = NULL;
     nng_socket s = NNG_SOCKET_INITIALIZER;
     far_lock();
     const FarHandleState state = far_classify(h, &slot);
     if (state == FAR_HANDLE_OPEN) {
-        s = far_socks[slot];
+        s = slot->sock;
     }
     far_unlock();
     far_require_open(state);
@@ -202,36 +205,36 @@ static int far_open_common(const char* op, const char* url,
         return 0;
     }
     // `opened` tracks whether nng_pair1_open itself succeeded, separately
-    // from `rv`'s later listen/dial outcome. far_socks[] is a static,
+    // from `rv`'s later listen/dial outcome. far_slots[] is a static,
     // slot-recycled array: on a fresh open failure (e.g. NNG_ENOMEM),
-    // nng_pair1_open leaves far_socks[slot] UNTOUCHED (see NNG's
+    // nng_pair1_open leaves far_slots[slot].sock UNTOUCHED (see NNG's
     // nni_proto_open — *sip is only written on success), so it still holds
     // whatever stale, already-closed socket ID a prior occupant of this
     // slot left behind. Closing on the open-failed path would nng_close()
     // that stale ID, which — since NNG recycles socket IDs — could be a
     // different, currently-live socket elsewhere in the process. Only
-    // nng_close on the listen/dial-failed path, where far_socks[slot]
+    // nng_close on the listen/dial-failed path, where far_slots[slot].sock
     // genuinely holds this call's own freshly opened socket.
-    int rv = nng_pair1_open(&far_socks[slot]);
+    int rv = nng_pair1_open(&far_slots[slot].sock);
     int opened = (rv == 0);
     if (opened) {
-        if (nng_socket_set_int(far_socks[slot], NNG_OPT_SENDBUF, FAR_BUF_DEPTH) != 0) {
+        if (nng_socket_set_int(far_slots[slot].sock, NNG_OPT_SENDBUF, FAR_BUF_DEPTH) != 0) {
             goo_panic("far: failed to set NNG_OPT_SENDBUF (buffering envelope not configurable)");
         }
-        if (nng_socket_set_int(far_socks[slot], NNG_OPT_RECVBUF, FAR_BUF_DEPTH) != 0) {
+        if (nng_socket_set_int(far_slots[slot].sock, NNG_OPT_RECVBUF, FAR_BUF_DEPTH) != 0) {
             goo_panic("far: failed to set NNG_OPT_RECVBUF (buffering envelope not configurable)");
         }
         if (is_listen) {
-            rv = nng_listen(far_socks[slot], url, NULL, 0);
+            rv = nng_listen(far_slots[slot].sock, url, NULL, 0);
         } else {
             // NONBLOCK: the dialer starts async and retries until the
             // listener appears — process start order cannot deadlock setup.
-            rv = nng_dial(far_socks[slot], url, NULL, NNG_FLAG_NONBLOCK);
+            rv = nng_dial(far_slots[slot].sock, url, NULL, NNG_FLAG_NONBLOCK);
         }
     }
     if (rv != 0) {
         if (opened) {
-            nng_close(far_socks[slot]);
+            nng_close(far_slots[slot].sock);
         }
         far_slot_free(slot);
         *out_err = far_errf(op, url, rv);

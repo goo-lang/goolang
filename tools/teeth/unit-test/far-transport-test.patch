@@ -1,7 +1,7 @@
 diff --git a/src/runtime/far_transport.c b/src/runtime/far_transport.c
 --- a/src/runtime/far_transport.c
 +++ b/src/runtime/far_transport.c
-@@ -323,7 +323,8 @@
+@@ -326,7 +326,8 @@
  }
  
  static void nng_far_close(int64_t h) {

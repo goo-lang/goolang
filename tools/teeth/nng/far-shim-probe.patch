@@ -1,7 +1,7 @@
 diff --git a/src/runtime/far_transport.c b/src/runtime/far_transport.c
 --- a/src/runtime/far_transport.c
 +++ b/src/runtime/far_transport.c
-@@ -258,6 +258,7 @@
+@@ -261,6 +261,7 @@
  // on another OS thread. The panic comes after the exit, so the goroutine never
  // leaves the call without its token accounting.
  static void nng_far_send_f64(int64_t h, double v) {
