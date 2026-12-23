@@ -1111,12 +1111,20 @@ LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checke
 // false after an error.
 bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 bool codegen_hold_calls_in_list(CodeGenerator* codegen, TypeChecker* checker, ASTNode* list);
+// Evaluates and holds the arguments of a call for which codegen_call_boxes_args is
+// true. The calls run first, in the order of the source, together with the results
+// that Go copies to put them in an interface, such as `a == b`. Then the other
+// arguments are read, so a bad index stops the program before anything is printed.
+bool codegen_hold_boxed_args(CodeGenerator* codegen, TypeChecker* checker, ASTNode* args);
 // A copy of the held result of `expr`, or NULL. The caller frees it.
 ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr);
 // Drops what was held after `outer`, an earlier value of codegen->held.
 void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer);
 // True for `T(x)` with the name of a type, and false for `pkg.T(x)`.
 bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call);
+// True for a call that formats its arguments, which Go puts in interfaces: print,
+// println, a function of fmt, and a method of testing.T.
+bool codegen_call_boxes_args(TypeChecker* checker, const CallExprNode* call);
 
 // The target `m[k]` of a store. It has no address, so it is a map and a key that
 // a call of the runtime takes.
