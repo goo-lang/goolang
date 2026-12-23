@@ -1,0 +1,13 @@
+// An unsigned bound past the capacity still panics, and the message names the
+// value that the program used, not the same bits read as a negative number.
+package main
+
+import "fmt"
+
+func head(b []byte, x uint32) int { return len(b[:x]) }
+
+func main() {
+	b := make([]byte, 300)
+	fmt.Println(head(b, 300))
+	fmt.Println(head(b, 3000000000))
+}
