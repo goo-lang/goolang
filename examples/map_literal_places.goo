@@ -1,0 +1,45 @@
+package main
+
+import "fmt"
+
+// The value of a map literal can be a field or an element. The literal stored
+// the address in place of the value, and the compiler then stopped.
+
+type point struct{ X, Y int }
+
+type box struct {
+	N int
+	F float64
+	S string
+	P point
+	L []int
+	M map[string]int
+	V any
+	Q *point
+}
+
+func main() {
+	b := box{N: 1, F: 2.5, S: "s", P: point{X: 3, Y: 4}, L: []int{5, 6}, V: 7}
+	b.M = map[string]int{"m": 8}
+	b.Q = &b.P
+	list := []int{9, 10}
+	arr := [2]string{"a0", "a1"}
+	n := map[string]int{"a": b.N, "b": list[1], "c": b.M["m"], "d": b.Q.Y}
+	fmt.Println(n["a"], n["b"], n["c"], n["d"])
+	f := map[string]float64{"a": b.F}
+	fmt.Println(f["a"])
+	s := map[string]string{b.S: arr[1], arr[0]: b.S}
+	fmt.Println(s["s"], s["a0"])
+	p := map[int]point{b.N: b.P, list[0]: *b.Q}
+	fmt.Println(p[1], p[9])
+	slices := map[string][]int{"a": b.L}
+	slices["a"][0] = 50
+	fmt.Println(slices["a"], b.L)
+	values := map[string]any{"a": b.V, "b": b.P, "c": list[0]}
+	fmt.Println(values["a"], values["b"], values["c"])
+	pointers := map[string]*point{"a": b.Q}
+	pointers["a"].X = 30
+	fmt.Println(b.P.X)
+	narrow := map[string]int8{"a": int8(b.N), "b": 2}
+	fmt.Println(narrow["a"], narrow["b"])
+}

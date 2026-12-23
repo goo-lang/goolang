@@ -333,7 +333,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
         case AST_TYPE_ASSERT: {
             TypeAssertNode* ta = (TypeAssertNode*)expr;
             Type* iface_type = ta->expr->node_type;
-            Type* target = expr->node_type;
+            Type* target = codegen_instance_type(codegen, expr->node_type);
             if (!iface_type || !target) {
                 codegen_error(codegen, expr->pos,
                               "internal: type assertion missing resolved types");
@@ -357,17 +357,15 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             value_info_free(iv);
 
             // Interface-target RTTI, Task 1: `x.(I)` where I is itself an
-            // INTERFACE routes through the closed-world enumeration
-            // primitive (codegen_interface_target_match) instead of the
+            // INTERFACE routes through the conversion table
+            // (codegen_interface_target_match) instead of the
             // concrete-target vtable-pointer compare below. On a match the
             // primitive's OWN built (T,I) interface value IS the result —
             // there is no separate unbox step (I's thunks read the data
             // word exactly as the concrete boxing site produced it).
             if (target->kind == TYPE_INTERFACE) {
                 LLVMValueRef built = NULL;
-                LLVMValueRef itm_match = codegen_interface_target_match(codegen, checker,
-                                                                        iface_val, target, &built,
-                                                                        expr->pos);
+                LLVMValueRef itm_match = codegen_interface_target_match(codegen, iface_val, target, &built);
                 if (!itm_match || !built) {
                     codegen_error(codegen, expr->pos,
                                   "internal: cannot build interface-target type assertion");
@@ -573,45 +571,21 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
                     return NULL;
                 }
                 LLVMValueRef kp = codegen_map_key_to_slot(codegen, checker, kv, key_type);
-                // Box a concrete implementer into the map's interface-typed
-                // value slot BEFORE slot-boxing — mirrors the plain-assignment
-                // helper (function_codegen.c's var-decl init boxing / the
-                // TOKEN_ASSIGN arm below) via the same codegen_interface_box.
-                // Without this, codegen_coerce_to_type leaves an aggregate
-                // unchanged (it only handles int/float widths), so the raw
-                // concrete struct bits would be written into the slot's box
-                // instead of a real {vtable,data} pair — reviewer finding I1.
-                // interface→interface (already-boxed RHS, reviewer probe p13)
-                // needs no re-box: same layout, falls through unchanged.
-                vv->goo_type = codegen_instance_type(codegen, vv->goo_type);
-                if (val_type->kind == TYPE_INTERFACE &&
-                    vv->goo_type && vv->goo_type->kind != TYPE_INTERFACE) {
-                    LLVMValueRef boxed = codegen_interface_box(codegen, checker,
-                                                               val_type,
-                                                               vv->goo_type,
-                                                               vv->llvm_value, expr->pos);
-                    if (!boxed) {
-                        codegen_error(codegen, expr->pos,
-                                      "failed to box map literal value into interface");
-                        value_info_free(kv);
-                        value_info_free(vv);
-                        return NULL;
-                    }
-                    vv->llvm_value = boxed;
-                    vv->goo_type = val_type;
+                // A field or an element comes as its address.
+                if (vv->is_lvalue && vv->goo_type) {
+                    vv->llvm_value = LLVMBuildLoad2(codegen->builder,
+                                                    codegen_type_to_llvm(codegen, vv->goo_type),
+                                                    vv->llvm_value, "mapval");
+                    vv->is_lvalue = 0;
                 }
-                LLVMTypeRef want_vt = codegen_type_to_llvm(codegen, val_type);
-                if (want_vt && !codegen_map_value_is_inline(val_type)) {
-                    int src_signed = vv->goo_type &&
-                        vv->goo_type->kind >= TYPE_INT8 &&
-                        vv->goo_type->kind <= TYPE_INT64;
-                    vv->llvm_value = codegen_coerce_to_type(
-                        codegen, vv->llvm_value, src_signed, want_vt);
+                const MapElement element = {.handle = m, .key = kp, .value_type = val_type,
+                                            .setter = set_fn};
+                if (!codegen_map_element_store(codegen, checker, &element, vv->llvm_value,
+                                               vv->goo_type, expr->pos)) {
+                    value_info_free(kv);
+                    value_info_free(vv);
+                    return NULL;
                 }
-                LLVMValueRef slot = codegen_map_value_to_slot(codegen, vv->llvm_value, val_type);
-                LLVMValueRef args[3] = { m, kp, slot };
-                LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(set_fn),
-                              set_fn, args, 3, "");
                 value_info_free(kv);
                 value_info_free(vv);
                 k = k->next;
@@ -1796,10 +1770,16 @@ bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
     LLVMValueRef stored = value;
     // A concrete value of an interface-typed map is boxed first: the coercion
     // below knows only widths, and the raw struct bits would go in as a vtable.
-    if ((to->kind == TYPE_INTERFACE) && type && (type->kind != TYPE_INTERFACE)) {
+    if (codegen_needs_interface_box(codegen, to, type)) {
         stored = codegen_interface_box(codegen, checker, to, type, value, pos);
         if (!stored) {
             codegen_error(codegen, pos, "failed to box value into interface map value");
+            return false;
+        }
+    }
+    if (to->kind == TYPE_NULLABLE) {
+        stored = codegen_interface_payload(codegen, to->data.nullable.base_type, type, stored);
+        if (!stored) {
             return false;
         }
     }
@@ -1995,10 +1975,9 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
 
         // Box a concrete implementer into an interface-typed lvalue's
         // {vtable, data} value (mirrors var-decl init / call-arg boxing).
-        // interface→interface needs no box — same layout, store directly.
+        // Another interface type needs a conversion, the same one does not.
         LLVMValueRef sval = value->llvm_value;
-        if (target->goo_type && target->goo_type->kind == TYPE_INTERFACE &&
-            value->goo_type && value->goo_type->kind != TYPE_INTERFACE) {
+        if (codegen_needs_interface_box(codegen, target->goo_type, value->goo_type)) {
             LLVMValueRef boxed = codegen_interface_box(codegen, checker,
                                                        target->goo_type,
                                                        value->goo_type,

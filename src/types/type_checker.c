@@ -107,7 +107,6 @@ void type_checker_free(TypeChecker* checker) {
     if (!checker) return;
 
     scope_free(checker->current_scope);
-    free(checker->decl_struct_types);  // the array only: the Types are borrowed
     free(checker->value_decl_order);   // the array only: the nodes are borrowed
 
     // Free builtin types
@@ -148,6 +147,7 @@ void type_checker_free(TypeChecker* checker) {
         free(pkg->import_path);
         free(pkg->name);
         scope_free(pkg->exports);
+        scope_free(pkg->methods);
         // P6 M1: the package's per-file ASTs, whose ownership
         // compile_resolved_packages transferred here (empty if the graph still
         // owns them). Freed last, after the exports scope whose Variables'
@@ -262,6 +262,7 @@ Package* type_checker_add_package(TypeChecker* checker, const char* import_path,
     pkg->import_path = str_dup(import_path);
     pkg->name = str_dup(name);
     pkg->exports = scope_new(NULL);
+    pkg->methods = NULL;
     pkg->state = 0;  // unvisited
     // P6 M1: all set by compile_resolved_packages on success (one AST and one
     // source path per file).
@@ -297,7 +298,7 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
     if (!pkg_scope || !exports) return;
 
     for (Variable* v = pkg_scope->variables; v; v = v->next) {
-        if (!v->name || v->name[0] < 'A' || v->name[0] > 'Z') {
+        if (!name_is_exported(v->name)) {
             continue;  // only exported (capitalised) top-level symbols
         }
         Variable* copy = variable_new(v->name, v->type, v->declared_pos);
@@ -329,6 +330,27 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
             variable_free(copy);
         }
     }
+}
+
+// The scope of a package is freed after the codegen of the package. See
+// Package.methods for who needs these copies later.
+static Scope* package_methods(const Scope* pkg_scope) {
+    Scope* methods = scope_new(NULL);
+    if (!methods) {
+        return NULL;
+    }
+    for (Variable* v = pkg_scope->variables; v; v = v->next) {
+        const bool is_method = v->name && v->type && (v->type->kind == TYPE_FUNCTION) &&
+                               (strstr(v->name, "__") != NULL);
+        if (!is_method) {
+            continue;
+        }
+        Variable* copy = variable_new(v->name, v->type, v->declared_pos);
+        if (copy && !scope_add_variable(methods, copy)) {
+            variable_free(copy);
+        }
+    }
+    return methods;
 }
 
 void type_checker_init_builtins(TypeChecker* checker) {
@@ -1797,6 +1819,7 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // Ahead of the cleanup below, while no file scope is attached to confuse it.
     pkg_scope->parent = pkg_parent;
     package_export_filter(checker->current_scope, pkg->exports, pkg);
+    pkg->methods = package_methods(checker->current_scope);
 
     // The file scopes are released here, before codegen runs, and deliberately
     // NOT re-seeded as a union into the package scope. Codegen does re-enter the
@@ -2514,6 +2537,19 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
     return result;
 }
 
+// The package of the method that `embedded` promotes from its owner.
+static const struct Package* promoted_method_package(const EmbedResult* embedded,
+                                                     const char* name) {
+    if (embedded->via_interface) {
+        for (const InterfaceMethod* m = embedded->owner->data.interface.methods; m; m = m->next) {
+            if (strcmp(m->name, name) == 0) {
+                return m->package;
+            }
+        }
+    }
+    return type_receiver_owner_package(embedded->owner);
+}
+
 // P4-3: does `concrete`'s method set satisfy interface `iface`? A concrete type
 // implements an interface iff, for every interface method, it has a method
 // registered under its mangled name "T__m" whose signature matches (params after
@@ -2549,6 +2585,7 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
         // so `impl` is receiver-less and the receiver-kind rule does not
         // apply. See EmbedResult.via_interface.
         int via_embedded_iface = 0;
+        const struct Package* package = type_receiver_owner_package(concrete);
         if (!mv || !mv->type || mv->type->kind != TYPE_FUNCTION) {
             // Not directly declared — promoted method via embedding? Also
             // through a POINTER to a struct: Go's *Outer method set includes
@@ -2569,6 +2606,7 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
                     via_embed = 1;
                     embed_via_pointer = er.via_pointer;
                     via_embedded_iface = er.via_interface;
+                    package = promoted_method_package(&er, im->name);
                 }
             }
             if (!impl_via_embed) {
@@ -2577,6 +2615,9 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
             impl = impl_via_embed;
         } else {
             impl = mv->type;
+        }
+        if (!name_is_exported(im->name) && (package != im->package)) {
+            *method_out = im->name; *reason_out = "unexported"; return 0;
         }
 
         // Fix 2 (comptime-param functions are not first-class values): a
@@ -3707,20 +3748,6 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
 // type_check_type_decl used to produce on its own (now-removed) inline
 // shell-creation duplicate check, so existing reject fixtures are unaffected
 // by moving the check earlier.
-// Append one top-level struct type to the program-wide list the
-// interface-target RTTI collector reads (types.h, decl_struct_types).
-static void record_decl_struct_type(TypeChecker* checker, Type* t) {
-    GOO_ASSERT((checker != NULL) && (t != NULL));
-    if (checker->decl_struct_count == checker->decl_struct_cap) {
-        checker->decl_struct_cap = (checker->decl_struct_cap != 0U)
-                                       ? (checker->decl_struct_cap * 2U) : 16U;
-        checker->decl_struct_types = xrealloc(checker->decl_struct_types,
-                                              checker->decl_struct_cap * sizeof(Type*));
-    }
-    checker->decl_struct_types[checker->decl_struct_count] = t;
-    checker->decl_struct_count++;
-}
-
 static int declare_type_shells(TypeChecker* checker, ASTNode* decls) {
     for (ASTNode* decl = decls; decl; decl = decl->next) {
         if (decl->type != AST_TYPE_DECL) continue;
@@ -3744,9 +3771,6 @@ static int declare_type_shells(TypeChecker* checker, ASTNode* decls) {
             type_error(checker, decl->pos, "Type '%s' already declared", td->name);
             variable_free(fwd);
             return 0;
-        }
-        if (body_kind == AST_STRUCT_TYPE) {
-            record_decl_struct_type(checker, shell);
         }
     }
     return 1;
@@ -6025,10 +6049,10 @@ static bool type_switch_case_type_same(const Type* a, const Type* b) {
 // (type_interface_satisfied — same "impossible type assertion" message
 // shape as x.(T)); an INTERFACE case type (interface-target RTTI, Task 3 of
 // that follow-on plan) skips that static check — satisfaction is verified
-// at runtime by codegen_interface_target_match's closed-world vtable-
-// descriptor chain instead. Duplicate case types anywhere in the switch are
-// rejected, and at most one `default`. Bound var `v`'s type is the single
-// case type in a single-type case (concrete OR interface), else the
+// at runtime by codegen_interface_target_match instead. Duplicate case types
+// anywhere in the switch are rejected, and at most one `default`. Bound var
+// `v`'s type is the single case type in a single-type case (concrete OR
+// interface), else the
 // operand's own interface type (multi-type case, `default`, or a bare
 // `case nil:` — nil has no Type* to bind to, so it never triggers the
 // single-type rule even when it is the clause's only list entry),
@@ -6093,12 +6117,12 @@ int type_check_type_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                 continue;
             }
             // Interface-target RTTI, Task 3: `case I:` where I is itself an
-            // interface is runtime-checked (codegen_interface_target_match's
-            // closed-world vtable-descriptor chain), not statically provable
-            // the way a concrete case's type_interface_satisfied call below
-            // is — skip that concrete-satisfaction rejection entirely for an
-            // interface case type. Everything else (dup detection, node_type
-            // stamp-back) still applies uniformly.
+            // interface is runtime-checked (codegen_interface_target_match),
+            // not statically provable the way a concrete case's
+            // type_interface_satisfied call below is — skip that
+            // concrete-satisfaction rejection entirely for an interface case
+            // type. Everything else (dup detection, node_type stamp-back) still
+            // applies uniformly.
             if (case_type->kind != TYPE_INTERFACE) {
                 const char* method = NULL;
                 const char* reason = NULL;
@@ -6662,6 +6686,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                         InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
                         im->name = xstrdup(sm->name);
                         im->type = sm->type;
+                        im->package = sm->package;
                         im->next = NULL;
                         if (tail) tail->next = im; else head = im;
                         tail = im;
@@ -6792,6 +6817,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                 InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
                 im->name = xstrdup(fn->name);
                 im->type = method_fn;
+                im->package = name_is_exported(fn->name) ? NULL : checker->current_package;
                 im->next = NULL;
                 if (tail) tail->next = im; else head = im;
                 tail = im;

@@ -1,0 +1,51 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"sync"
+)
+
+// A type of a shim package next to an interface that names its methods. The
+// program converts another type to that interface.
+
+type Locker interface {
+	Lock()
+	Unlock()
+}
+
+type Writer interface {
+	Write(b []byte) (int, error)
+}
+
+type own struct{ n int }
+
+func (o *own) Lock()   { o.n++ }
+func (o *own) Unlock() { o.n-- }
+
+type guarded struct {
+	sync.Mutex
+	n int
+}
+
+func main() {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var keep any = &mu
+	var group any = &wg
+	var inner any = &guarded{n: 2}
+	fmt.Println(keep != nil, group != nil, inner != nil)
+
+	var x any = &own{n: 1}
+	l, ok := x.(Locker)
+	fmt.Println(ok)
+	l.Lock()
+	_, isWriter := x.(Writer)
+	fmt.Println(isWriter)
+
+	var f any = os.Stdout
+	w, ok2 := f.(Writer)
+	fmt.Println(ok2)
+	n, _ := w.Write([]byte("written\n"))
+	fmt.Println(n)
+}

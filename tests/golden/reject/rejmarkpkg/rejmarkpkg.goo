@@ -1,0 +1,6 @@
+// Package rejmarkpkg declares an interface that only its own types implement.
+package rejmarkpkg
+
+type Marker interface{ mark() string }
+
+func Use(m Marker) string { return m.mark() }

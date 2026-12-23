@@ -330,6 +330,8 @@ struct CodeGenerator {
     ASTNode** value_decls_done;
     size_t value_decls_done_count;
     size_t value_decls_done_capacity;
+    // The boxed types and the conversion targets (interface_convert.c).
+    struct InterfaceRows* interface_rows;
 };
 
 // Function information for code generation
@@ -850,7 +852,7 @@ ValueInfo* codegen_build_slice_from_elems(CodeGenerator* codegen, TypeChecker* c
 // Per-concrete-type descriptor reached behind interface vtable slot 0 (Go's
 // itab->_type shape): a private-constant global `goo.typedesc.<T>` (or
 // `goo.typedesc.$ptr$<T>` for pointer_form), layout { ptr eq_fn, ptr
-// type_name, ptr fmt_fn }. eq_fn is field 0 so goo_iface_key_eq's slot-0 hop
+// type_name, ptr fmt_fn, ptr vtables }. eq_fn is field 0 so goo_iface_key_eq's slot-0 hop
 // is a single extra deref; type_name is a C string (e.g. "int", "*Point");
 // fmt_fn is null until a later task fills it. Name-deduped by concrete type,
 // like the vtable globals — see interface_codegen.c.
@@ -952,17 +954,37 @@ LLVMValueRef codegen_interface_assert_match(CodeGenerator* codegen, TypeChecker*
                                             Position pos);
 LLVMValueRef codegen_interface_assert_unbox(CodeGenerator* codegen, Type* target,
                                             LLVMValueRef data);
-// Interface-target RTTI, Task 1: `x.(I)` where I is itself an INTERFACE
-// (closed-world enumeration of I's concrete implementers), as opposed to
-// codegen_interface_assert_match's concrete-target vtable-pointer compare.
-// See interface_codegen.c's doc comments on each for the exact contract.
-// `pos`: see codegen_interface_assert_match's `pos` doc above — same
-// rationale (this function also enumerates each implementer through
-// codegen_get_or_emit_type_desc / codegen_interface_vtable).
-size_t codegen_collect_iface_implementers(TypeChecker* checker, Type* iface, Type*** out);
-LLVMValueRef codegen_interface_target_match(CodeGenerator* codegen, TypeChecker* checker,
-                                            LLVMValueRef iface_val, Type* target_iface,
-                                            LLVMValueRef* built_out, Position pos);
+// Makes `arg_val` a value that a slot of type `param_type` can hold: wraps a T
+// for a ?T, and boxes or converts a value for an interface. Other types stay as
+// they are. Gives 0 after an error.
+int codegen_coerce_arg_to_param(CodeGenerator* codegen, TypeChecker* checker,
+                                Type* param_type, ValueInfo* arg_val, Position pos);
+// interface_convert.c: from one interface type to another.
+// Whether a value of type `from` must go through codegen_interface_box before
+// it is stored as a `to`: true for an interface `to` and any other type.
+bool codegen_needs_interface_box(const CodeGenerator* codegen, Type* to, Type* from);
+// The interface value `value` as a value of the interface type `iface`. The
+// caller knows that the dynamic type implements `iface`. A nil stays nil.
+LLVMValueRef codegen_interface_convert(CodeGenerator* codegen, Type* iface, LLVMValueRef value);
+// `value` as it goes into a slot of type `to`: converted when `from` and `to` are
+// different interfaces, else unchanged. For a slot inside a ?T or a !T.
+LLVMValueRef codegen_interface_payload(CodeGenerator* codegen, Type* to, Type* from,
+                                       LLVMValueRef value);
+// `x.(I)` and `case I:` for an interface I. Gives the i1 match bit, and in
+// *built_out the I value, which is nil on a miss.
+LLVMValueRef codegen_interface_target_match(CodeGenerator* codegen, LLVMValueRef iface_val,
+                                            Type* target_iface, LLVMValueRef* built_out);
+// Whether `iface` asks for a method of a shim type that has no function, for
+// example sync.Mutex.Lock, which codegen expands at each direct call.
+bool codegen_shim_method_lacks_code(CodeGenerator* codegen, TypeChecker* checker, Type* concrete,
+                                    const Type* iface);
+// `desc` is the new type descriptor of `type`, which holds no type parameter:
+// the bindings of a generic instance are gone when the rows are filled.
+void codegen_record_boxed_type(CodeGenerator* codegen, Type* type, int pointer_form,
+                               LLVMValueRef desc);
+// Call this one time, after the last function body and before the optimiser.
+int codegen_fill_interface_rows(CodeGenerator* codegen, TypeChecker* checker);
+void codegen_interface_rows_free(struct InterfaceRows* rows);
 
 // Goo extension expression generation
 ValueInfo* codegen_generate_try_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -985,7 +1007,8 @@ LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type);
 // Returns `t` itself (identity) for any non-TYPE_PARAM type, or for a
 // TYPE_PARAM with no active env / an out-of-range or unbound index.
 const Type* codegen_resolve_type(CodeGenerator* codegen, const Type* t);
-// The same, for a caller that needs a Type it can pass on without const.
+// `t` with each type parameter in it replaced by the type of the current
+// instance, at any depth: []T gives []int. `t` itself outside an instance.
 Type* codegen_instance_type(const CodeGenerator* codegen, Type* t);
 LLVMTypeRef codegen_get_basic_type(CodeGenerator* codegen, TypeKind kind);
 LLVMTypeRef codegen_get_array_type(CodeGenerator* codegen, const Type* type);
@@ -1187,7 +1210,9 @@ LLVMValueRef codegen_nullable_has_value(CodeGenerator* codegen, LLVMValueRef nul
 // and call_codegen.c (default-nil locals/globals, reassignment, ?T arg wrap).
 ValueInfo* codegen_generate_null_literal(CodeGenerator* codegen, const TypeChecker* checker, Type* expected_type);
 LLVMValueRef codegen_create_nullable_null(CodeGenerator* codegen, LLVMTypeRef nullable_type, Type* base_type);
-LLVMValueRef codegen_create_nullable_with_value(CodeGenerator* codegen, LLVMTypeRef nullable_type,
+// `value` of type `value_type` as a value of the type `nullable`. It is made to
+// fit the base type first: widened, or converted to another interface.
+LLVMValueRef codegen_create_nullable_with_value(CodeGenerator* codegen, const Type* nullable,
                                                LLVMValueRef value, Type* value_type);
 int codegen_generate_nullable_assignment(CodeGenerator* codegen, TypeChecker* checker,
                                         LLVMValueRef nullable_target, LLVMValueRef source_value,

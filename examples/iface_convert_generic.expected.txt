@@ -1,0 +1,25 @@
+S 7 true
+S 7
+S 7 true
+V V other V B
+true true
+true false true false
+true 2
+true P
+true true false
+V B 2 2
+S
+1
+Num
+2
+no B
+no B
+S
+4
+S
+5
+S
+5
+2 S
+true true 2
+no B

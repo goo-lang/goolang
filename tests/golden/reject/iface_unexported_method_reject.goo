@@ -1,0 +1,14 @@
+// A method that is not exported belongs to its package. main declares a method
+// with the same name, but it is a different method, so its type does not
+// implement the interface of the package.
+package main
+
+import "./rejmarkpkg"
+
+type mine struct{ n int }
+
+func (m mine) mark() string { return "mine" }
+
+func main() {
+	println(rejmarkpkg.Use(mine{n: 1}))
+}

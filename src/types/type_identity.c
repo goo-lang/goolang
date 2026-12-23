@@ -105,6 +105,10 @@ static void put_struct(IdentityText* out, const Type* t) {
 static void put_interface(IdentityText* out, const Type* t) {
     put(out, "interface{");
     for (const InterfaceMethod* m = t->data.interface.methods; m; m = m->next) {
+        if (m->package) {
+            put(out, m->package->name);
+            put(out, ".");
+        }
         put(out, m->name);
         put(out, " ");
         put_type(out, m->type);

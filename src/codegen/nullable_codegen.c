@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "goo_assert.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -8,9 +9,17 @@
 #if LLVM_AVAILABLE
 
 // Generate code for creating a nullable value with a non-null value
-LLVMValueRef codegen_create_nullable_with_value(CodeGenerator* codegen, LLVMTypeRef nullable_type, 
+LLVMValueRef codegen_create_nullable_with_value(CodeGenerator* codegen, const Type* nullable,
                                                LLVMValueRef value, Type* value_type) {
-    if (!codegen || !nullable_type || !value) return NULL;
+    if (!codegen || !nullable || !value) {
+        return NULL;
+    }
+    GOO_ASSERT(nullable->kind == TYPE_NULLABLE);
+    LLVMTypeRef nullable_type = codegen_type_to_llvm(codegen, nullable);
+    value = codegen_interface_payload(codegen, nullable->data.nullable.base_type, value_type, value);
+    if (!nullable_type || !value) {
+        return NULL;
+    }
     
     // Nullable structure: { i1 has_value, value_type value }
     LLVMValueRef nullable_val = LLVMGetUndef(nullable_type);
@@ -308,8 +317,11 @@ int codegen_generate_nullable_assignment(CodeGenerator* codegen, TypeChecker* ch
         nullable_value = source_value;
     } else {
         // Wrap non-nullable value in nullable
-        nullable_value = codegen_create_nullable_with_value(codegen, nullable_llvm_type, 
+        nullable_value = codegen_create_nullable_with_value(codegen, target_type,
                                                           source_value, source_type);
+        if (!nullable_value) {
+            return 0;
+        }
     }
     
     // Store the nullable value
