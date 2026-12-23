@@ -645,6 +645,7 @@ _ARENA_FREE_PROBE_NAMES = [
     "arena_named_result_probe",
     "arena_map_store_probe",
     "arena_go_method_probe",
+    "arena_shadowed_probe",
 ]
 
 # They run on the -O0 builds of the golden corpus (//examples:golden_build__*):

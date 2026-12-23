@@ -448,12 +448,14 @@ fresh_copy "$D"
 printf '# only a comment\nfar - goo-only\n' > "$D/$PKG_TABLE_REL"
 out=$(coverage_in "$D")
 expect_msg "(m) coverage check, empty ship list" $? "$out" 'goostd_pkg_dirs'
-# package_toolchain.sh: a fake compiler and runtime let it reach the list.
+# package_toolchain.sh: a fake compiler and fake archives let it reach the list.
 cp "$ROOT/scripts/package_toolchain.sh" "$D/scripts/"
 printf '#!/bin/sh\necho "Goo Compiler v0.0.0"\n' > "$D/fake_goo"
 chmod +x "$D/fake_goo"
 : > "$D/fake_runtime.a"
+: > "$D/fake_runtime_sim.a"
 out=$(env -i PATH="$SAFE_PATH" COMPILER="$D/fake_goo" GOO_RUNTIME="$D/fake_runtime.a" \
+	GOO_RUNTIME_SIM="$D/fake_runtime_sim.a" \
 	bash "$D/scripts/package_toolchain.sh" --stage "$D/prefix" 2>&1)
 expect_msg "(m) package_toolchain, empty ship list" $? "$out" 'goostd_pkg_dirs'
 if [ -e "$D/prefix/lib/goostd" ]; then
