@@ -1,0 +1,135 @@
+package main
+
+import "fmt"
+
+// `&x` needs the storage of x and not its value. The calls in x must run one time,
+// from left to right. Each call prints its name, so a second call shows.
+
+type inner struct{ v int }
+
+type node struct {
+	x    int
+	in   inner
+	ar   [3]int
+	xs   []int
+	next *node
+}
+
+func at(v int) int {
+	fmt.Println("at", v)
+	return v
+}
+
+func pointer(n *node) *node {
+	fmt.Println("pointer")
+	return n
+}
+
+func show(p *int) int {
+	fmt.Println("show", *p)
+	return *p
+}
+
+func (n *node) add(d int) { n.x += d }
+
+var global = []int{10, 20, 30}
+var globalArray [3]int
+
+// This initialiser runs before main.
+var early = &global[at(1)]
+
+func result(xs []int) *int { return &xs[at(1)] }
+
+func named(xs []int) (p *int) {
+	p = &xs[at(2)]
+	return
+}
+
+func locals() {
+	xs := []int{1, 2, 3}
+	ar := [3]int{4, 5, 6}
+	i := 1
+	a := &xs[at(1)]
+	b := &ar[at(2)]
+	c := &global[at(0)]
+	d := &globalArray[at(1)]
+	*a, *b, *c, *d = 50, 60, 70, 80
+	fmt.Println(xs, ar, global, globalArray)
+	var e *int = &xs[i+at(1)]
+	f, g := &xs[at(0)], &xs[at(1)]
+	*e, *f, *g = 7, 8, 9
+	fmt.Println(xs, *result(xs), *named(xs))
+}
+
+func fields() {
+	ns := []node{node{x: 1, xs: []int{1, 2}}, node{x: 2, xs: []int{3, 4}}}
+	ps := []*node{&ns[0], &ns[1]}
+	a := &ns[at(1)].x
+	b := &ns[at(1)].in.v
+	c := &ns[at(0)].ar[at(2)]
+	d := &ns[at(0)].xs[at(1)]
+	e := &ps[at(0)].x
+	f := &(*pointer(ps[0])).in
+	*a, *b, *c, *d, *e = 10, 20, 30, 40, 50
+	f.v = 60
+	fmt.Println(ns[0].x, ns[0].in, ns[0].ar, ns[0].xs, ns[1].x, ns[1].in)
+	whole := &ns[at(1)]
+	whole.x = 70
+	(&ns[at(1)]).add(5)
+	fmt.Println(ns[1].x, (&ns[at(1)]).x)
+}
+
+// The address is a part of a larger expression.
+func operands() {
+	xs := []int{1, 2, 3}
+	ns := []node{node{x: 1}, node{x: 2, xs: []int{5, 6}}}
+	show(&xs[at(1)])
+	v := *(&xs[at(2)]) + 1
+	list := []*int{&xs[at(0)], &xs[at(1)]}
+	n := node{next: &ns[at(1)]}
+	m := &node{x: at(4), next: &ns[at(0)]}
+	fmt.Println(v, *list[0], *list[1], n.next.x, m.x, m.next.x)
+	var any interface{} = &ns[at(1)]
+	fmt.Println(any.(*node).x)
+	if *(&xs[at(1)]) == 2 {
+		fmt.Println("two")
+	}
+	switch *(&xs[at(0)]) {
+	case 1:
+		fmt.Println("one")
+	}
+	for i := range (&ns[at(1)]).xs {
+		fmt.Println("range", i)
+	}
+	literal := func() *int { return &xs[at(2)] }
+	fmt.Println(*literal())
+	defer show(&xs[at(0)])
+	xs[0] = 100
+}
+
+func element[T any](list []T, i int) *T { return &list[at(i)] }
+
+// A map holds a slice or a pointer, so the element has storage outside the map.
+func mapsAndGenerics() {
+	lists := map[int][]int{4: []int{1, 2}}
+	nodes := map[string]*node{"a": &node{x: 1, ar: [3]int{7, 8, 9}}}
+	p := &lists[at(4)][at(1)]
+	q := &nodes["a"].ar[at(2)]
+	*p, *q = 20, 90
+	fmt.Println(lists[4], nodes["a"].ar)
+	words := []string{"a", "b"}
+	*element(words, 1) = "z"
+	fmt.Println(words, *element([]int{5, 6}, 0))
+}
+
+func main() {
+	fmt.Println("main", *early)
+	locals()
+	fields()
+	operands()
+	mapsAndGenerics()
+	xs := []int{1, 2, 3}
+	fmt.Println(&xs[at(1)] == &xs[at(1)])
+	// The index is out of range: one call, then the panic.
+	fmt.Println(*(&xs[at(3)]))
+}
