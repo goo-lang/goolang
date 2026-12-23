@@ -1,0 +1,166 @@
+// The body of a function with a !T result has the same meaning as the body of a
+// function with the result T. A local or a parameter can outlive the call.
+package main
+
+import "fmt"
+
+type Point struct {
+	x int
+	y int
+}
+
+type Shape interface {
+	Area() int
+}
+
+func (p Point) Area() int { return p.x * p.y }
+
+// Overwrites the stack of a call that returned.
+func scribble(a int, b int) int {
+	t := [16]int{a, b, a, b, a, b, a, b, a, b, a, b, a, b, a, b}
+	s := 0
+	for i := 0; i < 16; i++ {
+		s += t[i]
+	}
+	return s
+}
+
+func local(v int) !*int {
+	x := v * 2
+	return &x
+}
+
+func param(v int) !*int {
+	return &v
+}
+
+func field(p Point) !*int {
+	return &p.y
+}
+
+func inside(v int) !Point {
+	p := &Point{v, 1}
+	q := &p.x
+	*q = *q + 1
+	return *p
+}
+
+func counter(n int) !func() int {
+	return func() int {
+		n = n + 1
+		return n
+	}
+}
+
+func pair(n int) !func() int {
+	count := n * 10
+	step := func() { count += n }
+	step()
+	return func() int {
+		step()
+		return count
+	}
+}
+
+func sum(first int, rest ...int) !int {
+	for _, v := range rest {
+		first += v
+	}
+	return first
+}
+
+func boxed(p Point) !Shape {
+	p.x = p.x + 1
+	var s Shape = p
+	return s
+}
+
+func (p *Point) move(v int) !*Point {
+	p.x += v
+	return p
+}
+
+func (p Point) copied(v int) !*Point {
+	p.x += v
+	return &p
+}
+
+func deferred(v int) !int {
+	defer fmt.Println("defer", v)
+	for i := 0; i < 2; i++ {
+		defer func() { fmt.Println("literal", v) }()
+	}
+	v = v + 1
+	return v
+}
+
+func even(n int) !bool {
+	if n == 0 {
+		return true
+	}
+	return try odd(n - 1)
+}
+
+func odd(n int) !bool {
+	if n == 0 {
+		return false
+	}
+	return try even(n - 1)
+}
+
+var none int
+var nowhere Point
+var nothing Shape
+
+func zero() int { return 0 }
+
+func main() {
+	a := local(21) catch => &none
+	scribble(1, 2)
+	b := local(4) catch => &none
+	scribble(3, 4)
+	fmt.Println("local", *a, *b)
+
+	a = param(5) catch => &none
+	scribble(1, 2)
+	b = param(6) catch => &none
+	scribble(3, 4)
+	fmt.Println("param", *a, *b)
+
+	a = field(Point{1, 7}) catch => &none
+	scribble(1, 2)
+	b = field(Point{1, 8}) catch => &none
+	scribble(3, 4)
+	fmt.Println("field", *a, *b)
+
+	p := inside(3) catch => nowhere
+	fmt.Println("inside", p.x, p.y)
+
+	f := counter(10) catch => zero
+	scribble(1, 2)
+	g := counter(20) catch => zero
+	scribble(3, 4)
+	fmt.Println("counter", f(), f(), g(), f())
+	f = pair(1) catch => zero
+	scribble(1, 2)
+	g = pair(2) catch => zero
+	scribble(3, 4)
+	fmt.Println("pair", f(), g(), f(), g())
+
+	fmt.Println("sum", sum(1) catch => 0, sum(1, 2, 3) catch => 0)
+
+	s := boxed(Point{2, 5}) catch => nothing
+	fmt.Println("boxed", s.Area())
+
+	q := p.move(6) catch => &nowhere
+	r := p.copied(100) catch => &nowhere
+	scribble(1, 2)
+	fmt.Println("methods", p.x, q.x, r.x, r.y)
+
+	n := deferred(1) catch => 0
+	fmt.Println("deferred", n)
+
+	t := even(10) catch => false
+	u := even(7) catch => true
+	fmt.Println("even", t, u)
+}

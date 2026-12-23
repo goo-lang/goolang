@@ -976,6 +976,26 @@ LLVMValueRef codegen_get_method_bound_thunk(CodeGenerator* codegen, Type* stripp
 #endif
 }
 
+#if LLVM_AVAILABLE
+// The end of a body with no `return`. The checker accepts some bodies that get
+// here, for example a loop with a `break` in a catch handler. The zero value of
+// a !T is a success, so a !T function gives an error instead.
+static void return_at_end_of_body(CodeGenerator* codegen, LLVMTypeRef llvm_type,
+                                  const Type* type) {
+    if (LLVMGetTypeKind(llvm_type) == LLVMVoidTypeKind) {
+        LLVMBuildRetVoid(codegen->builder);
+        return;
+    }
+    LLVMValueRef value = LLVMConstNull(llvm_type);
+    if (type_is_error_union(type)) {
+        const char* const message = "function did not return";
+        value = codegen_create_error_union_error(
+            codegen, llvm_type, codegen_const_string_value(codegen, message, strlen(message)));
+    }
+    LLVMBuildRet(codegen->builder, value);
+}
+#endif
+
 // Closures Branch B, Task 1: emit a func literal `func(params) result {body}`
 // as its own LLVM function `__goo_lit_<n>` (module-unique via
 // codegen->func_lit_counter — see its doc comment in codegen.h) with the
@@ -1267,11 +1287,8 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
     // case — a literal is never `main`.
     if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
         codegen_emit_deferred_calls(codegen);
-        if (LLVMGetTypeKind(llvm_return_type) == LLVMVoidTypeKind) {
-            LLVMBuildRetVoid(codegen->builder);
-        } else {
-            LLVMBuildRet(codegen->builder, LLVMConstNull(llvm_return_type));
-        }
+        return_at_end_of_body(codegen, llvm_return_type,
+                              fn_type->data.function.return_type);
     }
 
     // Restore every piece of saved ambient state, in the mirror order of
@@ -1364,10 +1381,6 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
 #endif
 }
 
-// Forward declaration for error union function generation
-int codegen_generate_error_union_function(CodeGenerator* codegen, TypeChecker* checker, 
-                                         FuncDeclNode* func_decl, Type* return_type);
-
 #if LLVM_AVAILABLE
 // os.Args (Task 4): the Goo entry `main` IS the process's actual C entry
 // point — the OS/libc hands argc/argv to whatever function is linked as
@@ -1406,7 +1419,6 @@ static LLVMTypeRef* codegen_append_entry_main_params(CodeGenerator* codegen,
 //
 // An error-union function IS predeclared: its return type lowers to a literal
 // struct {i1, {value, error}}, so the prototype and the later definition agree.
-// codegen_generate_error_union_function find-or-creates the same prototype.
 // A user struct returned by value is predeclared too: the type checker holds
 // one Type* for each named type, so the prototype and the body lower it to
 // the same named LLVM struct, and an unnamed struct lowers to a uniqued
@@ -1607,11 +1619,6 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     if (!return_type) {
         codegen_error(codegen, decl->pos, "Failed to determine function return type");
         return 0;
-    }
-    
-    // Check if this is an error union function
-    if (type_is_error_union(return_type)) {
-        return codegen_generate_error_union_function(codegen, checker, func_decl, return_type);
     }
     
     // Generate LLVM return type
@@ -2002,13 +2009,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         //
         // Run any registered defers (LIFO) on the fall-off-the-end exit path.
         codegen_emit_deferred_calls(codegen);
-        if (LLVMGetTypeKind(llvm_return_type) == LLVMVoidTypeKind) {
-            LLVMBuildRetVoid(codegen->builder);
-        } else {
-            // Return zero/null for non-void functions without explicit return
-            LLVMValueRef zero_val = LLVMConstNull(llvm_return_type);
-            LLVMBuildRet(codegen->builder, zero_val);
-        }
+        return_at_end_of_body(codegen, llvm_return_type, return_type);
     }
     
     // Exit function scope (codegen value table and mirrored type-check scope)
