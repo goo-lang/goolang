@@ -125,7 +125,6 @@ Open defects, on 2026-12-21 (each links to its issue):
 - [#539](https://github.com/goo-lang/goolang/issues/539): `catch` on an element of a slice of error unions crashes the compiler.
 - [#544](https://github.com/goo-lang/goolang/issues/544): `==` on two `interface{}` values fails in code generation.
 - [#543](https://github.com/goo-lang/goolang/issues/543): a typed `float32` constant emits invalid IR.
-- [#532](https://github.com/goo-lang/goolang/issues/532): `strconv.Itoa` of a field read through a pointer receiver emits invalid IR.
 
 **A program compiles or runs differently from Go**
 

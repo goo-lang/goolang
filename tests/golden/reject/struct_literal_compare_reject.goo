@@ -1,0 +1,15 @@
+// A struct type literal compares with a declared struct that has the same fields,
+// but not when a field cannot be compared.
+package main
+
+import "fmt"
+
+type P struct{ x []int }
+
+type W struct{ s struct{ x []int } }
+
+func main() {
+	w := W{}
+	p := P{}
+	fmt.Println(p == w.s)
+}

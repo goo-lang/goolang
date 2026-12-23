@@ -1,0 +1,17 @@
+// A struct type literal goes into a declared struct only when the types of
+// the fields are equal.
+package main
+
+import "fmt"
+
+type P struct {
+	N int
+}
+
+func main() {
+	var s struct {
+		N string
+	}
+	var p P = s
+	fmt.Println(p.N)
+}

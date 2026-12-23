@@ -3,8 +3,8 @@ package main
 import "fmt"
 
 // A value of one interface type goes into a place of another interface type.
-// The two types have other methods, or the same methods in another order, so
-// each place must find the methods of the dynamic type again. The value that
+// The two types have other methods, or the same methods in another order.
+// Each place must find the methods of the dynamic type again. The value that
 // was stored before the repair kept the method table of the first type: a call
 // then ran another method, or jumped through a nil. The expected output is Go's.
 

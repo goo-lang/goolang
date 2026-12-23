@@ -1,0 +1,14 @@
+// `return f()` must give as many results as the function declares.
+package main
+
+import "fmt"
+
+
+func src() (int, string) { return 1, "x" }
+
+func three() (int, string, int) { return src() }
+
+func main() {
+	n, s, m := three()
+	fmt.Println(n, s, m)
+}

@@ -1,0 +1,17 @@
+// A declared struct is not another declared struct. The value went through as
+// raw memory, and p.N printed the address of the string.
+package main
+
+import "fmt"
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+func main() {
+	var p P = Q{S: "a", K: 1}
+	fmt.Println(p.N)
+}

@@ -1113,7 +1113,7 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
     // struct falls through to the generic arm and codegen's struct comparator.
     if ((op == TOKEN_EQ || op == TOKEN_NE) &&
         left_type->kind == TYPE_STRUCT && right_type->kind == TYPE_STRUCT &&
-        type_equals(left_type, right_type)) {
+        type_compatible(left_type, right_type)) {
         int unsupported = 0;
         const Type* bad = type_struct_uncomparable_field(left_type, &unsupported);
         if (bad && unsupported) {
@@ -1303,9 +1303,10 @@ Type* type_check_assignment_op(TypeChecker* checker, ASTNode* target, Type* targ
         return NULL;
     }
 
-    // An interface-typed target accepts any concrete implementer and any
-    // interface (check_interface_assign emits its own diagnostic). Mirrors the
-    // var-decl init path so `s = Sq{}` / `t = s` behave like `var s Shape = …`.
+    // An interface-typed target accepts a concrete implementer and an interface
+    // that has its methods (check_interface_assign emits its own diagnostic).
+    // Mirrors the var-decl init path so `s = Sq{}` / `t = s` behave like
+    // `var s Shape = …`.
     if (target_type->kind == TYPE_INTERFACE) {
         if (!check_interface_assign(checker, value_type, target_type, pos)) {
             return NULL;
