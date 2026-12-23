@@ -1,0 +1,25 @@
+call index
+0 root 1 [b] true
+1 a 4 [] false
+2 b 43 [] false
+3 c 0 [] false
+4 d 0 [] false
+5 e 0 [] false
+[50 60 3 4 40 5 6]
+[9 120 3 4 40 5 6 11 110 12]
+6 f 7
+call target
+call value
+[70 8 3 4 40 5 6 11 110 12 7 9] 90
+206 <a>a<b>b
+208 100
+call index
+[0 7 7]
+7 1 2
+7 1
+0 7 second
+[30 0 0 11 1 22 2 33 3]
+5 4 4
+call each
+call each
+30 [30 0 1 2]

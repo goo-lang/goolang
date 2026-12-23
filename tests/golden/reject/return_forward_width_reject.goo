@@ -1,0 +1,15 @@
+// `return f()` has no constant to adapt, so numeric results must be the same
+// type.
+package main
+
+import "fmt"
+
+
+func src() (int32, string) { return 1, "x" }
+
+func two() (int64, string) { return src() }
+
+func main() {
+	n, s := two()
+	fmt.Println(n, s)
+}

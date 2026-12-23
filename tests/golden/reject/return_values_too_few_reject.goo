@@ -1,0 +1,12 @@
+// The number of values must agree with the number of results.
+package main
+
+import "fmt"
+
+
+func three() (int, string, int) { return 1, "x" }
+
+func main() {
+	n, s, m := three()
+	fmt.Println(n, s, m)
+}

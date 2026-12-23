@@ -8,7 +8,6 @@ extern ASTNode* ast_root;
 
 // Parser interface functions
 int parse_input(const char* input, const char* filename);
-int parse_file(const char* filename);
 
 // Bison-generated functions
 extern int yyparse(void);

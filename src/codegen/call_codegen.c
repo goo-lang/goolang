@@ -362,6 +362,19 @@ static int call_codegen_name_is_user_shadowed(TypeChecker* checker, const char* 
     return v && !v->is_builtin;
 }
 
+bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call) {
+    if (!call->function || (call->function->type != AST_IDENTIFIER)) {
+        return false;
+    }
+    const char* name = ((const IdentifierNode*)call->function)->name;
+    if (call_codegen_name_is_user_shadowed(checker, name)) {
+        return false;
+    }
+    const Variable* named = type_checker_lookup_variable(checker, name);
+    const bool is_type = named && named->type && (named->type->kind != TYPE_FUNCTION);
+    return is_type || is_builtin_conv_name(name) || (strcmp(name, "string") == 0);
+}
+
 // Emit a numeric value conversion `T(x)` (F2). Picks the LLVM cast from the
 // source/target LLVM kinds and the SOURCE signedness (so int(byte(200)) is
 // 200, not -56): widen with SExt for signed sources, ZExt for unsigned;

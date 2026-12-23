@@ -1,0 +1,94 @@
+// A declared struct is equal to itself only. These programs are legal, and they
+// must stay legal: a struct type literal with the same fields, results with and
+// without names, and one type that goes through each kind of result.
+// The refused ones are tests/golden/reject/struct_*_reject.goo and return_*.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type P struct{ N int }
+
+type Two interface{ Two() (int, string) }
+
+type T struct{ n int }
+
+// The result names are not a part of the signature.
+func (t T) Two() (n int, s string) { return t.n, "t" }
+
+type Node struct {
+	V    int
+	Next *Node
+}
+
+func pair() (n int, p P) { return 1, P{N: 2} }
+func again() (int, P)    { return pair() }
+
+func opt(ok bool) (*P, error) {
+	if !ok {
+		return nil, errors.New("no")
+	}
+	return &P{N: 4}, nil
+}
+
+func constants() (float64, int8, any) { return 1, 2, 3 }
+
+func gen[A any, B any](a A, b B) (A, B) { return a, b }
+func fwd[A any](a A) (A, int)           { return gen(a, 5) }
+
+func values() (func(int) int, []int, map[string]int) {
+	return func(x int) int { return x + 1 }, nil, nil
+}
+
+func variadic(ps ...P) int {
+	sum := 0
+	for _, p := range ps {
+		sum += p.N
+	}
+	return sum
+}
+
+func main() {
+	var i Two = T{n: 3}
+	fmt.Println(i.Two())
+	n, p := again()
+	fmt.Println(n, p.N)
+
+	o, e := opt(true)
+	fmt.Println(o.N, e == nil)
+	o, e = opt(false)
+	fmt.Println(o == nil, e != nil)
+
+	f, b, a := constants()
+	fmt.Println(f, b, a)
+	x, y := gen(P{N: 7}, "s")
+	fmt.Println(x.N, y)
+	z, w := fwd("q")
+	fmt.Println(z, w)
+	g, s, m := values()
+	fmt.Println(g(1), len(s), len(m))
+
+	// A struct type literal and a declared struct with the same fields.
+	var literal struct{ N int }
+	literal.N = 9
+	var named P = literal
+	literal = named
+	fmt.Println(named.N, literal.N)
+
+	// Containers of one type.
+	ps := []P{p, P{N: 3}}
+	ps = append(ps, []P{named}...)
+	fmt.Println(variadic(ps...), copy(ps, []P{P{N: 5}}), ps[0].N)
+	byP := map[P]P{p: named}
+	byP[P{N: 5}] = p
+	fmt.Println(byP[P{N: 2}].N, byP[P{N: 5}].N, p == P{N: 2})
+	c := make(chan P, 1)
+	c <- p
+	fmt.Println((<-c).N)
+
+	node := &Node{V: 1}
+	node.Next = &Node{V: 2, Next: node}
+	fmt.Println(node.Next.Next.V, node.Next.Next == node)
+}

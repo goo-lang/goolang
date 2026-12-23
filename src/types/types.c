@@ -634,6 +634,20 @@ Type* type_copy(const Type* type) {
     return copy;
 }
 
+// A struct, an interface and an enum can be a declared type, which is equal to
+// itself only. The checker can make more than one object for one declaration.
+static bool same_identity(const Type* a, const Type* b) {
+    if (a == b) {
+        return true;
+    }
+    char* a_id = type_identity(a, NULL, 0U);
+    char* b_id = type_identity(b, NULL, 0U);
+    const bool same = strcmp(a_id, b_id) == 0;
+    free(a_id);
+    free(b_id);
+    return same;
+}
+
 int type_equals(const Type* a, const Type* b) {
     if (!a || !b) return a == b;
     if (a->kind != b->kind) return 0;
@@ -712,6 +726,11 @@ int type_equals(const Type* a, const Type* b) {
                     return 0;
             }
             return type_equals(a->data.function.return_type, b->data.function.return_type);
+
+        case TYPE_STRUCT:
+        case TYPE_INTERFACE:
+        case TYPE_ENUM:
+            return same_identity(a, b);
 
         default:
             return 1;  // Basic types are equal if kinds match
@@ -928,8 +947,81 @@ int unify_types(Type* param, Type* arg, Type** bindings, size_t n) {
     }
 }
 
+// True if two interface-method function types have identical signatures.
+// Both carry NO receiver (unlike a registered concrete method, whose params[0]
+// is the receiver — see type_interface_satisfied), so params line up directly.
+// A missing return type and TYPE_VOID are treated as equivalent.
+static bool interface_method_sig_equals(const Type* have, const Type* want) {
+    if (!have || (have->kind != TYPE_FUNCTION) || !want || (want->kind != TYPE_FUNCTION) ||
+        (have->data.function.param_count != want->data.function.param_count) ||
+        (have->data.function.is_variadic != want->data.function.is_variadic)) {
+        return false;
+    }
+    for (size_t i = 0; i < want->data.function.param_count; i++) {
+        if (!type_equals(have->data.function.param_types[i], want->data.function.param_types[i])) {
+            return false;
+        }
+    }
+    const Type* have_result = have->data.function.return_type;
+    const Type* want_result = want->data.function.return_type;
+    const bool have_void = !have_result || (have_result->kind == TYPE_VOID);
+    const bool want_void = !want_result || (want_result->kind == TYPE_VOID);
+    if (have_void || want_void) {
+        return have_void && want_void;
+    }
+    return type_equals(have_result, want_result) != 0;
+}
+
+const InterfaceMethod* type_interface_missing(const Type* have, const Type* want) {
+    GOO_ASSERT((want != NULL) && (want->kind == TYPE_INTERFACE));
+    const bool has_methods = have && (have->kind == TYPE_INTERFACE);
+    for (const InterfaceMethod* w = want->data.interface.methods; w; w = w->next) {
+        const InterfaceMethod* h = has_methods ? have->data.interface.methods : NULL;
+        // A name match is not enough: the signatures must be identical, or a
+        // same-named method with a different arity/type would miscompile at the
+        // call.
+        while (h && ((strcmp(h->name, w->name) != 0) || (h->package != w->package) ||
+                     !interface_method_sig_equals(h->type, w->type))) {
+            h = h->next;
+        }
+        if (!h) {
+            return w;
+        }
+    }
+    return NULL;
+}
+
+// Go assigns a struct type literal to a declared struct with the same fields,
+// and the reverse. Two declared structs are never assignable.
+static bool struct_literal_matches(const Type* a, const Type* b) {
+    const bool declared = a->data.struct_type.name && b->data.struct_type.name;
+    if (declared || type_is_result_list(a) || type_is_result_list(b) ||
+        (a->data.struct_type.field_count != b->data.struct_type.field_count)) {
+        return false;
+    }
+    for (size_t i = 0; i < a->data.struct_type.field_count; i++) {
+        const StructField* x = &a->data.struct_type.fields[i];
+        const StructField* y = &b->data.struct_type.fields[i];
+        if ((x->is_embedded != y->is_embedded) || (strcmp(x->name, y->name) != 0) ||
+            !type_equals(x->type, y->type)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int type_compatible(const Type* from, const Type* to) {
     if (type_equals(from, to)) return 1;
+    if (!from || !to) {
+        return 0;
+    }
+
+    if ((from->kind == TYPE_INTERFACE) && (to->kind == TYPE_INTERFACE)) {
+        return type_interface_missing(from, to) == NULL;
+    }
+    if ((from->kind == TYPE_STRUCT) && (to->kind == TYPE_STRUCT)) {
+        return struct_literal_matches(from, to);
+    }
     
     // Handle implicit conversions
     if (type_is_numeric(from) && type_is_numeric(to)) {
@@ -984,6 +1076,18 @@ const char* type_to_string(const Type* type) {
     // anonymous struct.
     if (type->kind == TYPE_STRUCT) {
         return type->data.struct_type.name ? type->data.struct_type.name : "struct";
+    }
+    // The same for an enum and an interface.
+    if ((type->kind == TYPE_ENUM) && type->data.enum_type.name) {
+        return type->data.enum_type.name;
+    }
+    if (type->kind == TYPE_INTERFACE) {
+        if (type->data.interface.name) {
+            return type->data.interface.name;
+        }
+        if (!type->name) {
+            return (type->data.interface.method_count == 0U) ? "any" : "interface";
+        }
     }
     return type->name ? type->name : "?";
 }

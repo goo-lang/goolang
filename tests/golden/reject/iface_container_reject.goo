@@ -1,0 +1,23 @@
+// AB fits B, but a slice of AB is not a slice of B: the elements hold another
+// method table. Go refuses it too.
+package main
+
+import "fmt"
+
+type AB interface {
+	A() int
+	B() string
+}
+
+type B interface{ B() string }
+
+type T struct{ N int }
+
+func (t T) A() int    { return t.N }
+func (t T) B() string { return "t" }
+
+func main() {
+	xs := []AB{}
+	var ys []B = xs
+	fmt.Println(len(ys))
+}

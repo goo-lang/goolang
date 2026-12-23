@@ -1,0 +1,17 @@
+// Two results are not one struct, also when the names of the results are the
+// names of the fields.
+package main
+
+import "fmt"
+
+type P struct {
+	N int
+	K int
+}
+
+func two() (N int, K int) { return 1, 2 }
+
+func main() {
+	var p P = two()
+	fmt.Println(p.K)
+}

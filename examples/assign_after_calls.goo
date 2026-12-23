@@ -1,0 +1,177 @@
+// An assignment runs its calls first, in the order of the source. Then it reads
+// its variables and finds the address of its target. `s[i].f = g()` stores into
+// the slice that g leaves in s, and `s = append(s, g())` keeps what g appended.
+// The compiler found the address first, so the store went into the old array and
+// was lost. The expected output is Go's.
+package main
+
+import "fmt"
+
+type Node struct {
+	child int
+	name  string
+	tags  []string
+	next  *Node
+}
+
+type Tree struct {
+	nodes []Node
+	sizes map[string]int
+}
+
+var nodes []Node
+var list []int
+var total int
+var text string
+var at int
+var key string
+var table map[string]int
+var head *Node
+
+func add(name string) int {
+	nodes = append(nodes, Node{name: name})
+	return len(nodes) - 1
+}
+
+func push(v int) int {
+	list = append(list, v)
+	return v * 10
+}
+
+func count(n int) int {
+	total++
+	if n > 0 {
+		return count(n - 1)
+	}
+	return 100
+}
+
+func word(w string) string {
+	text += "<" + w + ">"
+	return w
+}
+
+func step(name string, v int) int {
+	fmt.Println("call", name)
+	return v
+}
+
+func move() int {
+	at++
+	key = "new"
+	table = map[string]int{"made": 1}
+	head = &Node{name: "second"}
+	return 7
+}
+
+func reset() {
+	at = 0
+	key = "old"
+	table = map[string]int{}
+	head = &Node{name: "first"}
+}
+
+func pair() (int, int) { return push(5), push(6) }
+
+func join(xs []int, v int) []int { return append(xs, v) }
+
+func (t *Tree) grow(name string) int {
+	t.nodes = append(t.nodes, Node{name: name})
+	return len(t.nodes)
+}
+
+func fields() {
+	root := add("root")
+	nodes[root].child = add("a")
+	nodes[root].tags = append(nodes[root].tags, nodes[add("b")].name)
+	nodes[len(nodes)-1].child = add("c") + 40
+	nodes[step("index", 1)].child = add("d")
+	nodes[root].next = &nodes[add("e")]
+	for i := range nodes {
+		fmt.Println(i, nodes[i].name, nodes[i].child, nodes[i].tags, nodes[i].next != nil)
+	}
+}
+
+func elements() {
+	list = []int{1}
+	list[0] = push(2)
+	list[0] += push(3)
+	list = append(list, push(4))
+	list[0], list[1] = pair()
+	fmt.Println(list)
+	list = join(list, push(11))
+	list[0], list[1] = len(list), push(12)
+	fmt.Println(list)
+	nodes[0] = Node{child: len(nodes), name: nodes[add("f")].name}
+	fmt.Println(nodes[0].child, nodes[0].name, len(nodes))
+	var other int
+	other, list[0] = 1, push(7)
+	list[step("target", 1)], other = step("value", 8), push(9)
+	fmt.Println(list, other)
+}
+
+func names() {
+	total = total + count(2)
+	total += count(2)
+	text = text + word("a")
+	text += word("b")
+	fmt.Println(total, text)
+	before, result := total, count(1)
+	fmt.Println(before, result)
+}
+
+func places() {
+	reset()
+	list = []int{0, 0, 0}
+	list[at] = move()
+	list[at+step("index", 0)] = move()
+	fmt.Println(list)
+	reset()
+	table[key] = move()
+	fmt.Println(table["new"], table["made"], len(table))
+	reset()
+	table[key] += move()
+	fmt.Println(table["new"], table["made"])
+	reset()
+	first := head
+	head.child = move()
+	fmt.Println(first.child, head.child, head.name)
+}
+
+func locals() {
+	xs := []int{1}
+	grow := func(v int) int {
+		xs = append(xs, v)
+		return v * 10
+	}
+	for i := 0; i < 4; i++ {
+		xs[0] = grow(i)
+		xs[len(xs)-1] += grow(i)
+	}
+	fmt.Println(xs)
+
+	t := &Tree{sizes: map[string]int{}}
+	t.nodes = append(t.nodes, Node{name: "top"})
+	t.nodes[0].child = t.grow("x") + t.grow("y")
+	t.sizes[t.nodes[0].name] = t.grow("z")
+	fmt.Println(t.nodes[0].child, t.sizes["top"], len(t.nodes))
+}
+
+// One node of the source, and one function of the output for each type.
+func each[T any](v T, depth int) int {
+	if depth == 0 {
+		return push(depth)
+	}
+	list[step("each", 0)] = each("again", depth-1) + push(depth)
+	return list[0]
+}
+
+func main() {
+	fields()
+	elements()
+	names()
+	places()
+	locals()
+	list = []int{1}
+	fmt.Println(each(1, 2), list)
+}

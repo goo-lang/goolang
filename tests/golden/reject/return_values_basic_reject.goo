@@ -1,0 +1,12 @@
+// Each value of `return a, b` is checked against its own result.
+package main
+
+import "fmt"
+
+
+func two() (int, string) { return "x", 2 }
+
+func main() {
+	n, s := two()
+	fmt.Println(n, s)
+}

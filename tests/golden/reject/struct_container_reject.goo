@@ -1,0 +1,17 @@
+// The rule holds for the elements of a slice.
+package main
+
+import "fmt"
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+func n(p []P) int { return p[0].N }
+
+func main() {
+	fmt.Println(n([]Q{Q{S: "a", K: 1}}))
+}

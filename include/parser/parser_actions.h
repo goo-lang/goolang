@@ -23,7 +23,7 @@
 #include "token.h"
 
 // Global AST root, set by the `program` grammar rule's action once parsing
-// completes. Consumed by parse_input/parse_file callers (see
+// completes. Consumed by parse_input callers (see
 // include/parser.h, which also declares this extern for non-parser TUs) —
 // this declaration is the one parser.tab.c's own action code sees.
 extern ASTNode* ast_root;

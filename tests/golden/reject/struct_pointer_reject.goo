@@ -1,0 +1,17 @@
+// The rule holds below a pointer.
+package main
+
+import "fmt"
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+func n(p *P) int { return p.N }
+
+func main() {
+	fmt.Println(n(&Q{S: "a", K: 1}))
+}

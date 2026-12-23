@@ -1,0 +1,12 @@
+// The number of values must agree with the number of results.
+package main
+
+import "fmt"
+
+
+func two() (int, string) { return 1, "x", 2 }
+
+func main() {
+	n, s := two()
+	fmt.Println(n, s)
+}

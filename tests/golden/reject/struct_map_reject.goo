@@ -1,0 +1,16 @@
+// The rule holds for the values of a map.
+package main
+
+import "fmt"
+
+type P struct{ N int }
+
+type Q struct {
+	S string
+	K int
+}
+
+func main() {
+	var m map[string]P = map[string]Q{"a": Q{S: "a", K: 1}}
+	fmt.Println(len(m))
+}
