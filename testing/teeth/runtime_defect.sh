@@ -15,7 +15,9 @@ trap 'rm -rf "$W"' EXIT
 tool_failure() { echo "TOOL FAILURE: $1"; cat "$W/log"; exit 1; }
 
 printf 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("clean")\n}\n' > "$W/p.goo"
-"$CC_PROBE" "$CSTD_PROBE" -c "$HERE/runtime_defect.c" -o "$W/defect.o" >"$W/log" 2>&1 \
+# No CSTD_PROBE: in the sanitizer job of CI, CC_PROBE is gcc 13 for the run with
+# no sanitizer, and gcc 13 refuses -std=c23.
+"$CC_PROBE" -c "$HERE/runtime_defect.c" -o "$W/defect.o" >"$W/log" 2>&1 \
     || tool_failure "the defect does not compile"
 "$COMPILER" --link-flag="$W/defect.o" -o "$W/p" "$W/p.goo" >"$W/log" 2>&1 \
     || tool_failure "the program does not compile"
