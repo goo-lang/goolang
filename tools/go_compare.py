@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""Random programs that must print the same with Goo and with Go.
+
+    python3 tools/go_compare.py search [--first SEED] [--count N] [--goo-flag=-O2]
+                                       [--valgrind] [--jobs N]
+    python3 tools/go_compare.py add SEED...
+
+The regression test is a set of stored programs, examples/random_NNN.goo. They
+are ordinary golden fixtures, so the gates of examples/ compile and run them, and
+those gates need no Go: the expected output, which Go printed, is stored too.
+
+`search` looks for new defects. It makes COUNT programs, runs each one with Go and
+with bin/goo, and names the seeds that differ. It keeps their sources. `add`
+stores the program of a seed. Do this for a seed that found a defect, after the
+repair. `add` refuses a program that still differs at -O0 or at -O2.
+
+A program changes its variables in calls, and it uses these calls inside
+assignments and prints. So the output shows the order in which the operands were
+read. Goo follows the Go compiler where the Go specification leaves this open.
+
+A seed gives the same program only while the tables below stay the same. That is
+why the set holds programs and not seeds.
+"""
+import argparse
+import collections
+import concurrent.futures
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TIMEOUT_S = 60
+
+PRELUDE = """package main
+
+import (
+	"fmt"
+	"os"
+)
+
+type inner struct{ v int }
+
+type node struct {
+	f    int
+	in   inner
+	xs   []int
+	ar   [3]int
+	next *node
+	s    string
+}
+
+func (n node) get(v int) int { return n.f*2 + v }
+
+func (n *node) bump(v int) int {
+	n.f += v
+	return n.f
+}
+
+func (n *node) self(v int) *node {
+	n.f += v
+	return n
+}
+
+var out = os.Stdout
+var trace int
+
+// note shows when an operand runs.
+func note(v int) int {
+	trace = trace*31 + v
+	fmt.Println("note", v)
+	return v
+}
+
+func twice(v int) int { return v * 2 }
+
+func pick(v int) func(int) int {
+	if note(v)%2 == 0 {
+		return twice
+	}
+	return note
+}
+
+func sum(a int, b int, c int) int { return a*7 + b*3 + c }
+
+func many(vs ...int) int {
+	t := 0
+	for _, v := range vs {
+		t = t*3 + v
+	}
+	return t
+}
+
+// at gives an index in 0..n-1.
+func at(v int, n int) int {
+	if v < 0 {
+		v = -v
+	}
+	if n == 0 {
+		return 0
+	}
+	return v % n
+}
+"""
+
+# The state that the calls change: name, type, first value.
+VARIABLES = [
+    ("i", "int", "1"),
+    ("j", "int", "2"),
+    ("k", "int", "4"),
+    ("ok", "bool", "true"),
+    ("t", "string", '"c"'),
+    ("xs", "[]int", "[]int{10, 11}"),
+    ("xss", "[][]int", "[][]int{[]int{5}}"),
+    ("ar", "[3]int", "[3]int{1, 2, 3}"),
+    ("n", "node", 'node{f: 9, xs: []int{3}, s: "d"}'),
+    ("p", "*node", "&node{f: 7}"),
+    ("s", "[]node", '[]node{node{f: 1, xs: []int{1}, next: &node{f: 2}, s: "a"}, '
+                    'node{f: 3, xs: []int{2}, next: &node{f: 4}, s: "b"}}'),
+    ("ps", "[]*node", "[]*node{&node{f: 1}, &node{f: 2}}"),
+    ("m", "map[string]int", 'map[string]int{"a": 1}'),
+    ("fs", "[]func(int) int", "[]func(int) int{twice, note}"),
+    ("q", "*int", "&k"),
+]
+
+# What a call can do to the state before it returns.
+CHANGES = [
+    "i = i + 1",
+    "j = j - 1",
+    "ok = !ok",
+    't = "w"',
+    "*q = *q + 2",
+    "xs = append(xs, len(xs))",
+    "xs = []int{xs[0], 9}",
+    "xss = [][]int{[]int{xss[0][0] + 1}}",
+    "ar[1] = ar[1] + 1",
+    "n.f = n.f + 4",
+    'n = node{f: n.f + 1, xs: []int{4, 5}, s: "y"}',
+    "p = &node{f: p.f + 1}",
+    "s[0].f = s[0].f + 2",
+    "s[0].xs = []int{s[0].xs[0] + 1}",
+    "s = []node{s[0]}",
+    's = append(s, node{f: 5, xs: []int{6}, next: &node{f: 8}, s: "z"})',
+    "ps = append(ps, &node{f: 3})",
+    'm["a"] = m["a"] + 1',
+    'm = map[string]int{"a": m["a"] + 3}',
+]
+
+# Functions that change the state: name, signature, result.
+CALLS = [
+    ("g0", "() int", "note(10)"),
+    ("g1", "() int", "note(21)"),
+    ("g2", "() int", "note(32)"),
+    ("g3", "() int", "note(43)"),
+    ("word", "(v int) string", 'fmt.Sprint("h", note(v))'),
+    ("two", "() (int, int)", "note(51), note(52)"),
+    ("node_at", "() *node", "p"),
+]
+
+SHOW = """	fmt.Println("i", i, j, k, ok, t, xs, xss, ar, *q, m["a"], m["b"], len(m), trace)
+	fmt.Println("n", n.f, n.xs, n.ar, n.s, "p", p.f)
+	for x := range s {
+		fmt.Println("s", x, s[x].f, s[x].in, s[x].xs, s[x].ar, s[x].next.f, s[x].s)
+	}
+	for x := range ps {
+		fmt.Println("ps", ps[x].f)
+	}
+"""
+
+# The grammar. `<name>` in a template is replaced by a template of that name. An
+# entry that occurs more often is chosen more often. When the depth is used up, a
+# name that has an entry in LEAVES takes one of those.
+LEAVES = {
+    "int": ["i", "j", "3", "8", "p.f", "n.f", "len(xs)", "len(s)", "len(t)", "xs[0]",
+            "s[0].f", "*q", 'm["a"]', "ar[1]"],
+    "string": ["t", "n.s", '"k"', "s[0].s"],
+    "bool": ["ok", "!ok", "i == 1", "p.f > 3", 't == "c"', "xs[0] != 10", "len(xs) < 3"],
+}
+RULES = {
+    "int": [
+        "<call>", "<call>", "<call>", "<place>", "<place>",
+        "(<int> + <int>)", "(<int> - <int>)", "(<int> * 3)", "(-<int>)", "note(<int>)",
+        "min(<int>, <int>)", "int(int32(<int>))", "len(<string>)", "len(append(xs, <int>))",
+        "len(xs[at(<int>, len(xs)):])", "node{f: <int>, in: inner{v: <int>}}.f",
+        "<node>.get(<int>)", "p.bump(<int>)", "node_at().self(<int>).bump(<int>)",
+        "p.self(<int>).self(<int>).f", "pick(<int>)(<int>)", "fs[at(<int>, 2)](<int>)",
+        "sum(<int>, <int>, <int>)", "sum(<call>, <int>, <call>)", "many(<int>, <int>)",
+    ],
+    "call": ["g0()", "g1()", "g2()", "g3()"],
+    "node": ["n", "s[at(<int>, len(s))]", "node_at()"],
+    "string": [
+        "(<string> + <string>)", "word(<int>)", "word(<int>)", "s[at(<int>, len(s))].s",
+    ],
+    "bool": [
+        "(<int> == <int>)", "(<int> < <int>)", "(<string> == <string>)", "(p != nil)",
+        "(<bool> && <bool>)", "(<bool> || <bool>)", "(!(<bool>))",
+    ],
+    "place": [
+        "i", "j", "*q", "p.f", "(*p).f", "n.f", "n.xs[0]", "n.ar[at(<int>, 3)]",
+        "xs[at(<int>, len(xs))]", "xs[at(<int>, len(xs))]", "ar[at(<int>, 3)]", "xss[0][0]",
+        "s[at(<int>, len(s))].f", "s[at(<int>, len(s))].in.v", "s[at(<int>, len(s))].xs[0]",
+        "s[at(<int>, len(s))].ar[at(<int>, 3)]", "s[at(<int>, len(s))].next.f",
+        "ps[at(<int>, len(ps))].f", 'm["a"]', "m[<string>]",
+    ],
+    "string_place": ["t", "n.s", "s[at(<int>, len(s))].s"],
+    "arg": [
+        "<int>", "<int>", "<int>", "<int>", "<call>", "<call>", "<string>", "<bool>", "<bool>",
+        "xs", "ar", "inner{v: <int>}", "[]int{<int>, <int>}", "[3]int{<int>, <int>, <int>}",
+        "float64(<int>)", "xs[at(<int>, len(xs)):]", "xs[at(<int>, len(xs)+1)]",
+        "s[at(<int>, len(s))].in", "fmt.Sprint(<int>, <bool>, <call>)",
+        'fmt.Sprintf("%d-%v", <int>, <call>)',
+    ],
+    "args": ["<arg>, <arg>", "<arg>, <arg>, <arg>", "<arg>, <arg>, <arg>, <arg>"],
+    "statement": [
+        "<place> = <int>", "<place> = <int>", "<place> = <int>",
+        "<place> += <int>", "<place> -= <int>",
+        "<string_place> = <string>", "<string_place> += <string>",
+        "xs = append(xs, <int>)", "s[at(<int>, len(s))].xs = append(s[0].xs, <int>)",
+        "s = append(s, node{f: <int>, xs: []int{<int>}, next: &node{f: <int>}, s: <string>})",
+        "<place>, <string_place> = <int>, <string>", "<place>, <place> = two()",
+        "<place>, <place>, <place> = <int>, <int>, <int>",
+        "fmt.Println(<args>)", "fmt.Println(<args>)", "fmt.Println(<args>)",
+        'fmt.Print(<args>, "\\n")', 'fmt.Printf("%v %v %v\\n", <arg>, <arg>, <arg>)',
+        "fmt.Println(fmt.Sprintln(<args>))", 'fmt.Println(fmt.Errorf("%v %v", <arg>, <arg>))',
+        "fmt.Fprintln(out, <args>)",
+    ],
+}
+
+
+def expand(rng, name, depth):
+    """One random text for `name`. Only a name with an entry in LEAVES uses up depth."""
+    templates = LEAVES[name] if (depth <= 0 and name in LEAVES) else RULES[name]
+    left = depth - 1 if name in LEAVES else depth
+    return re.sub(r"<(\w+)>", lambda m: expand(rng, m[1], left), rng.choice(templates))
+
+
+def generate(seed):
+    """The Go source of the program for `seed`. In half of the programs the state is
+    global. In the other half it is local, and the functions are closures over it."""
+    rng = random.Random(seed)
+    local = rng.random() < 0.5
+    state = "".join(f"{name} := {value}\n" if local else f"var {name} {kind} = {value}\n"
+                    for name, kind, value in VARIABLES)
+    functions = []
+    for name, signature, result in CALLS:
+        changes = "".join(f"{change}\n" for change in rng.sample(CHANGES, rng.randint(1, 4)))
+        functions.append((name, signature, f"{changes}return {result}\n"))
+    functions.append(("show", "()", SHOW))
+    functions = "".join(
+        (f"{name} := func{signature}" if local else f"func {name}{signature}")
+        + f" {{\n{body}}}\n\n"
+        for name, signature, body in functions)
+    depth = rng.randint(1, 3)
+    statements = "".join(f"{expand(rng, 'statement', depth)}\nshow()\n"
+                         for _ in range(rng.randint(4, 8)))
+    if not local:
+        return f"{PRELUDE}\n{state}\n{functions}func main() {{\n{statements}}}\n"
+    # Go refuses a local that nothing uses.
+    used = "".join(f"_ = {name}\n" for name, _, _ in CALLS + VARIABLES)
+    return f"{PRELUDE}\nfunc main() {{\n{state}\n{functions}{used}{statements}}}\n"
+
+
+Run = collections.namedtuple("Run", "status stdout stderr")
+
+
+def run(command, env=None):
+    """Runs a command. A command that takes too long gets the status None. The output
+    stays in bytes, because a defect can print anything."""
+    try:
+        done = subprocess.run(command, capture_output=True, timeout=TIMEOUT_S, env=env,
+                              check=False)
+        return Run(done.returncode, done.stdout, done.stderr.decode(errors="replace"))
+    except subprocess.TimeoutExpired:
+        return Run(None, b"", f"more than {TIMEOUT_S} s: {command[0]}")
+
+
+def panic_text(go):
+    """What Goo must say about the panic of the run with Go, or None for a panic that
+    the grammar did not make until now."""
+    index = re.search(r"index out of range \[(\d+)\] with length (\d+)", go.stderr)
+    return f"index {index[1]} >= length {index[2]}" if index else None
+
+
+def verdict(go, goo):
+    """"same", or how the run of the Goo program differs from the run with Go. A panic
+    is a result too: the output before it and its cause must be the same."""
+    if go.status is None or goo.status is None:
+        return "timeout"
+    if go.status != goo.status:
+        return f"exit status {goo.status}, with Go {go.status}"
+    if go.stdout != goo.stdout:
+        return "output"
+    if go.status == 0:
+        return "same"
+    text = panic_text(go)
+    if text is None:
+        return f"panic_text does not know this panic of Go: {go.stderr[:200]}"
+    same = any(line.endswith(text) for line in goo.stderr.splitlines())
+    return "same" if same else f"panic, and Go has: {text}"
+
+
+def compare(source, goo_flags=(), valgrind=False):
+    """Compiles and runs a program with Go and with Goo. Returns the verdict and the
+    run with Go."""
+    with tempfile.TemporaryDirectory(prefix="go_compare.") as folder:
+        base = os.path.join(folder, "program")
+        for suffix in (".go", ".goo"):
+            with open(base + suffix, "w", encoding="utf-8") as file:
+                file.write(source)
+        build = run(["go", "build", "-o", base + ".go.bin", base + ".go"])
+        if build.status != 0:
+            return f"Go refuses it, so the grammar is wrong: {build.stderr.strip()[:300]}", None
+        go = run([base + ".go.bin"])
+        build = run([os.path.join(REPO, "bin/goo"), *goo_flags, "-o", base + ".goo.bin",
+                     base + ".goo"], env=dict(os.environ, GOOROOT=REPO))
+        if build.status != 0:
+            return f"Goo refuses it: {build.stderr.strip()[:300]}", go
+        result = verdict(go, run([base + ".goo.bin"]))
+        if result == "same" and valgrind:
+            # The status 99 is never the status of the run with Go.
+            result = verdict(go, run(["valgrind", "-q", "--error-exitcode=99", base + ".goo.bin"]))
+            result = result if result == "same" else f"with valgrind: {result}"
+        return result, go
+
+
+def search(options):
+    """Compares many programs. Returns 1 when one of them differs."""
+    seeds = range(options.first, options.first + options.count)
+    with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
+        results = list(pool.map(
+            lambda seed: compare(generate(seed), options.goo_flag, options.valgrind)[0], seeds))
+    different = [(seed, result) for seed, result in zip(seeds, results) if result != "same"]
+    if different:
+        folder = tempfile.mkdtemp(prefix="go_compare.")
+        for seed, result in different:
+            path = os.path.join(folder, f"{seed}.goo")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(generate(seed))
+            print(f"seed {seed}: {result}\n    {path}")
+    same = len(seeds) - len(different)
+    print(f"{same} of {len(seeds)} programs do the same with Goo and with Go")
+    return 1 if different else 0
+
+
+def add(options):
+    """Stores programs as fixtures in examples/."""
+    for seed in options.seed:
+        header = (f"// Made by tools/go_compare.py, seed {seed}. Do not edit. The expected output "
+                  "is\n// the output of Go.\n")
+        source = subprocess.run(["gofmt"], input=header + generate(seed), capture_output=True,
+                                text=True, check=True).stdout
+        base = os.path.join(REPO, "examples", f"random_{seed:03}")
+        if os.path.exists(base + ".goo"):
+            with open(base + ".goo", encoding="utf-8") as file:
+                if file.read() != source:
+                    print(f"seed {seed}: not stored: {base}.goo is another program")
+                    return 1
+        for flags in ((), ("-O2",)):
+            result, go = compare(source, flags)
+            if result != "same":
+                print(f"seed {seed}: not stored: {' '.join(flags)} {result}")
+                return 1
+        files = {".goo": source.encode(), ".expected.txt": go.stdout}
+        if go.status != 0:
+            files[".exit"] = f"{go.status}\n".encode()
+            files[".stderr.txt"] = f"{panic_text(go)}\n".encode()
+        for suffix, content in files.items():
+            with open(base + suffix, "wb") as file:
+                file.write(content)
+        print(f"stored {base}.goo")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
+    commands = parser.add_subparsers(required=True)
+    command = commands.add_parser("search", help="look for programs that differ")
+    command.add_argument("--first", type=int, default=random.randrange(10**6), help="first seed")
+    command.add_argument("--count", type=int, default=100)
+    command.add_argument("--jobs", type=int, default=4)
+    command.add_argument("--goo-flag", action="append", default=[], help="for example -O2")
+    command.add_argument("--valgrind", action="store_true")
+    command.set_defaults(run=search)
+    command = commands.add_parser("add", help="store programs as fixtures")
+    command.add_argument("seed", type=int, nargs="+")
+    command.set_defaults(run=add)
+    options = parser.parse_args()
+    return options.run(options)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

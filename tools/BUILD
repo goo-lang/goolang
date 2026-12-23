@@ -102,6 +102,16 @@ sh_test(
     data = ["gen_probe_targets.py"],
 )
 
+# Unit test of the generator of random programs (tools/go_compare.py). It checks the
+# grammar and the verdict only, so it needs neither Go nor the compiler. The stored
+# programs, examples/random_*.goo, are golden fixtures.
+sh_test(
+    name = "go_compare_test",
+    size = "small",
+    srcs = ["go_compare_test.py"],
+    data = ["go_compare.py"],
+)
+
 # Self-test of tools/verdict_compare.py (plan Task 11, rulings R187-R189). The
 # fixtures are trimmed copies of real build event files of
 # `bazel test --build_event_json_file`. Same style as gen_probe_targets_test:
