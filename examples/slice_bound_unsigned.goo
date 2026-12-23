@@ -1,0 +1,50 @@
+// A slice bound of an unsigned type is never negative. The compiler extended
+// every bound with its sign, so `b[:x]` with a uint8 of 200 became b[:-56] and
+// panicked. Each bound here has the top bit of its type set, or sits next to it.
+package main
+
+import "fmt"
+
+type header struct {
+	lo uint8
+	hi uint16
+}
+
+func high8(b []byte, x uint8) int { return len(b[:x]) }
+
+func low8(b []byte, x uint8) int { return len(b[x:]) }
+
+func high16(b []byte, x uint16) int { return len(b[:x]) }
+
+func low16(b []byte, x uint16) int { return len(b[x:]) }
+
+func both(s string, lo uint8, hi uint8) string { return s[lo:hi] }
+
+func fields(b []byte, h header) int { return len(b[h.lo:h.hi]) }
+
+func main() {
+	b := make([]byte, 40000)
+	b[200] = 7
+	fmt.Println(high8(b, 127), high8(b, 128), high8(b, 255))
+	fmt.Println(low8(b, 127), low8(b, 128), low8(b, 255))
+	fmt.Println(high16(b, 32767), high16(b, 32768), high16(b, 40000))
+	fmt.Println(low16(b, 32768), low16(b, 40000))
+
+	// The element at the new start shows that the data pointer moved forward.
+	x := uint8(200)
+	fmt.Println(b[x:][0], cap(b[x:]))
+
+	s := ""
+	for i := 0; i < 30; i++ {
+		s += "0123456789"
+	}
+	fmt.Println(both(s, 131, 136), both(s, 125, 130), both(s, 5, 9))
+	fmt.Println(fields(b, header{200, 33000}))
+
+	// The sum has the type of its operands: 200 fits in a uint8, and 300 wraps.
+	fmt.Println(high8(b, x-72), high8(b, x+100))
+
+	// A signed bound still extends with its sign.
+	n := int8(100)
+	fmt.Println(len(b[n:]), len(b[:n]))
+}

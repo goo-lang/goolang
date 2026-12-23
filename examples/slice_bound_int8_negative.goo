@@ -1,0 +1,14 @@
+// The other half of slice_bound_unsigned: a negative bound of a narrow signed
+// type stays negative and panics. The slice is long enough that the same bits
+// read as unsigned (255) would be a legal bound.
+package main
+
+import "fmt"
+
+func tail(b []byte, x int8) int { return len(b[x:]) }
+
+func main() {
+	b := make([]byte, 300)
+	fmt.Println(tail(b, 1))
+	fmt.Println(tail(b, -1))
+}
