@@ -28,6 +28,7 @@ static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen, TypeChec
 static ValueInfo* codegen_generate_fmt_sprint_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_errorf_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
+static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr);
 static ValueInfo* codegen_generate_atoi_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, TypeChecker* checker,
@@ -373,6 +374,25 @@ bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call) 
     const Variable* named = type_checker_lookup_variable(checker, name);
     const bool is_type = named && named->type && (named->type->kind != TYPE_FUNCTION);
     return is_type || is_builtin_conv_name(name) || (strcmp(name, "string") == 0);
+}
+
+bool codegen_call_boxes_args(TypeChecker* checker, const CallExprNode* call) {
+    if (call->function->type == AST_IDENTIFIER) {
+        const char* name = ((const IdentifierNode*)call->function)->name;
+        return (strcmp(name, "print") == 0) || (strcmp(name, "println") == 0);
+    }
+    if (call->function->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
+    const ASTNode* base = ((const SelectorExprNode*)call->function)->expr;
+    if (base->type == AST_IDENTIFIER) {
+        const char* name = ((const IdentifierNode*)base)->name;
+        if (strcmp(type_checker_pkg_dispatch_name(checker, name), "fmt") == 0) {
+            return true;
+        }
+    }
+    const Package* owner = type_receiver_owner_package(base->node_type);
+    return owner && owner->import_path && (strcmp(owner->import_path, "testing") == 0);
 }
 
 // Emit a numeric value conversion `T(x)` (F2). Picks the LLVM cast from the
@@ -986,14 +1006,31 @@ static int codegen_emit_fixed_call_arg(CodeGenerator* codegen, TypeChecker* chec
 }
 
 ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+#if LLVM_AVAILABLE
+    if (!codegen || !checker || !expr || (expr->type != AST_CALL_EXPR)) {
+        return NULL;
+    }
+    const CallExprNode* call = (const CallExprNode*)expr;
+    if (codegen_call_boxes_args(checker, call)) {
+        // Go evaluates all the arguments before it formats or prints the first (#536).
+        const struct HeldValue* outer = codegen->held;
+        const bool held = codegen_hold_calls(codegen, checker, call->function) &&
+                          codegen_hold_boxed_args(codegen, checker, call->args);
+        ValueInfo* result = held ? generate_call_expr(codegen, checker, expr) : NULL;
+        codegen_drop_held(codegen, outer);
+        return result;
+    }
+#endif
+    return generate_call_expr(codegen, checker, expr);
+}
+
+static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
     return NULL;
 #else
-    if (!codegen || !checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
-    
     CallExprNode* call = (CallExprNode*)expr;
-    
+
     // Check for built-in functions first
     if (call->function->type == AST_IDENTIFIER) {
         IdentifierNode* func_name = (IdentifierNode*)call->function;

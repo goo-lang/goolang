@@ -1,0 +1,383 @@
+// Each line prints an operand, a call that changes all the variables, and the operand
+// again (#536). Go reads most operands after the call. It reads a result that it copies
+// to put it in an interface, such as `i == 1` or `text[0]`, before the call. The Go
+// specification leaves this order open, and Goo follows the Go compiler.
+package main
+
+import "fmt"
+
+type In struct{ v int }
+type S struct {
+	a  int
+	b  string
+	in In
+	xs []int
+	ok bool
+}
+type Named int
+type NamedB bool
+type Shape interface{ Area() int }
+type Sq struct{ n int }
+
+func (s Sq) Area() int { return s.n }
+
+var i, j int
+var b1, b2 bool
+var u uint8
+var i8 int8
+var r rune
+var u32 uint32
+var u64 uint64
+var fl float64
+var fl32 float32
+var str string
+var st S
+var p *S
+var q *int
+var xs []int
+var bs []bool
+var by []byte
+var ar [3]int
+var ab [2]bool
+var one [1]int
+var in In
+var nm Named
+var nb NamedB
+var sh Shape
+var an any
+var er error
+var m map[string]int
+var mb map[string]bool
+var mi map[int]int
+var fn func() int
+var pp **S
+
+func reset() {
+	i, j = 1, 2
+	b1, b2 = false, true
+	u, i8, r, u32, u64 = 1, 1, 65, 1, 1
+	fl, fl32 = 1.5, 1.5
+	str = "old"
+	st = S{1, "old", In{1}, []int{1, 1}, false}
+	p = &S{1, "old", In{1}, []int{1, 1}, false}
+	k := 1
+	q = &k
+	xs = []int{1, 1, 1}
+	bs = []bool{false, false}
+	by = []byte{1, 1}
+	ar = [3]int{1, 1, 1}
+	ab = [2]bool{false, false}
+	one = [1]int{1}
+	in = In{1}
+	nm, nb = 1, false
+	sh = Sq{1}
+	an = 1
+	er = nil
+	m = map[string]int{"a": 1}
+	mb = map[string]bool{"a": false}
+	mi = map[int]int{1: 1, 5: 5}
+	fn = func() int { return 1 }
+	pp = &p
+}
+
+func change() string {
+	i, j = 5, 1
+	b1, b2 = true, false
+	u, i8, r, u32, u64 = 5, 5, 70, 5, 5
+	fl, fl32 = 5.5, 5.5
+	str = "new"
+	st = S{5, "new", In{5}, []int{5, 5}, true}
+	*q = 5
+	xs[0], xs[1], xs[2] = 5, 5, 5
+	xs = append(xs, 6)
+	bs[0], bs[1] = true, true
+	by[0], by[1] = 5, 5
+	ar = [3]int{5, 5, 5}
+	ab = [2]bool{true, true}
+	one = [1]int{5}
+	in = In{5}
+	nm, nb = 5, true
+	sh = Sq{5}
+	an = 5
+	er = fmt.Errorf("new")
+	m["a"] = 5
+	m["b"] = 5
+	mb["a"] = true
+	mi[1] = 5
+	fn = func() int { return 5 }
+	p = &S{5, "new", In{5}, []int{5, 5}, true}
+	return "|"
+}
+
+func same(v int) int { return v }
+
+func main() {
+	reset()
+	fmt.Println("i:", i, change(), i)
+	reset()
+	fmt.Println("b1:", b1, change(), b1)
+	reset()
+	fmt.Println("u:", u, change(), u)
+	reset()
+	fmt.Println("i8:", i8, change(), i8)
+	reset()
+	fmt.Println("r:", r, change(), r)
+	reset()
+	fmt.Println("u32:", u32, change(), u32)
+	reset()
+	fmt.Println("u64:", u64, change(), u64)
+	reset()
+	fmt.Println("fl:", fl, change(), fl)
+	reset()
+	fmt.Println("fl32:", fl32, change(), fl32)
+	reset()
+	fmt.Println("str:", str, change(), str)
+	reset()
+	fmt.Println("st:", st, change(), st)
+	reset()
+	fmt.Println("in:", in, change(), in)
+	reset()
+	fmt.Println("nm:", nm, change(), nm)
+	reset()
+	fmt.Println("nb:", nb, change(), nb)
+	reset()
+	fmt.Println("sh:", sh, change(), sh)
+	reset()
+	fmt.Println("an:", an, change(), an)
+	reset()
+	fmt.Println("er:", er, change(), er)
+	reset()
+	fmt.Println("one:", one, change(), one)
+	reset()
+	fmt.Println("ar:", ar, change(), ar)
+	reset()
+	fmt.Println("ab:", ab, change(), ab)
+	reset()
+	fmt.Println("xs:", xs, change(), xs)
+	reset()
+	fmt.Println("bs:", bs, change(), bs)
+	reset()
+	fmt.Println("by:", by, change(), by)
+	reset()
+	fmt.Println("*q:", *q, change(), *q)
+	reset()
+	fmt.Println("p.a:", p.a, change(), p.a)
+	reset()
+	fmt.Println("p.b:", p.b, change(), p.b)
+	reset()
+	fmt.Println("p.ok:", p.ok, change(), p.ok)
+	reset()
+	fmt.Println("p.in:", p.in, change(), p.in)
+	reset()
+	fmt.Println("p.xs:", p.xs, change(), p.xs)
+	reset()
+	fmt.Println("(*p).a:", (*p).a, change(), (*p).a)
+	reset()
+	fmt.Println("(*pp).a:", (*pp).a, change(), (*pp).a)
+	reset()
+	fmt.Println("st.a:", st.a, change(), st.a)
+	reset()
+	fmt.Println("st.b:", st.b, change(), st.b)
+	reset()
+	fmt.Println("st.ok:", st.ok, change(), st.ok)
+	reset()
+	fmt.Println("st.in:", st.in, change(), st.in)
+	reset()
+	fmt.Println("st.in.v:", st.in.v, change(), st.in.v)
+	reset()
+	fmt.Println("st.xs[0]:", st.xs[0], change(), st.xs[0])
+	reset()
+	fmt.Println("xs[0]:", xs[0], change(), xs[0])
+	reset()
+	fmt.Println("xs[j]:", xs[j], change(), xs[j])
+	reset()
+	fmt.Println("bs[0]:", bs[0], change(), bs[0])
+	reset()
+	fmt.Println("by[0]:", by[0], change(), by[0])
+	reset()
+	fmt.Println("ar[0]:", ar[0], change(), ar[0])
+	reset()
+	fmt.Println("ab[0]:", ab[0], change(), ab[0])
+	reset()
+	fmt.Println("str[0]:", str[0], change(), str[0])
+	reset()
+	fmt.Println("xs[0:1]:", xs[0:1], change(), xs[0:1])
+	reset()
+	fmt.Println("str[0:1]:", str[0:1], change(), str[0:1])
+	reset()
+	fmt.Println("len(xs):", len(xs), change(), len(xs))
+	reset()
+	fmt.Println("len(str):", len(str), change(), len(str))
+	reset()
+	fmt.Println("len(m):", len(m), change(), len(m))
+	reset()
+	fmt.Println("cap(xs):", cap(xs), change(), cap(xs))
+	reset()
+	fmt.Println("m[\"a\"]:", m["a"], change(), m["a"])
+	reset()
+	fmt.Println("mb[\"a\"]:", mb["a"], change(), mb["a"])
+	reset()
+	fmt.Println("mi[i]:", mi[i], change(), mi[i])
+	reset()
+	fmt.Println("mi[1]:", mi[1], change(), mi[1])
+	reset()
+	fmt.Println("m[\"b\"]:", m["b"], change(), m["b"])
+	reset()
+	fmt.Println("i + 1:", i+1, change(), i+1)
+	reset()
+	fmt.Println("i + j:", i+j, change(), i+j)
+	reset()
+	fmt.Println("-i:", -i, change(), -i)
+	reset()
+	fmt.Println("^i:", ^i, change(), ^i)
+	reset()
+	fmt.Println("fl * 2:", fl*2, change(), fl*2)
+	reset()
+	fmt.Println("str + \"x\":", str+"x", change(), str+"x")
+	reset()
+	fmt.Println("!b1:", !b1, change(), !b1)
+	reset()
+	fmt.Println("b1 && b2:", b1 && b2, change(), b1 && b2)
+	reset()
+	fmt.Println("b1 || b2:", b1 || b2, change(), b1 || b2)
+	reset()
+	fmt.Println("i == 1:", i == 1, change(), i == 1)
+	reset()
+	fmt.Println("i != 1:", i != 1, change(), i != 1)
+	reset()
+	fmt.Println("i < 3:", i < 3, change(), i < 3)
+	reset()
+	fmt.Println("i > 3:", i > 3, change(), i > 3)
+	reset()
+	fmt.Println("i <= 1:", i <= 1, change(), i <= 1)
+	reset()
+	fmt.Println("i + 1 == 2:", i+1 == 2, change(), i+1 == 2)
+	reset()
+	fmt.Println("u == 1:", u == 1, change(), u == 1)
+	reset()
+	fmt.Println("fl == 1.5:", fl == 1.5, change(), fl == 1.5)
+	reset()
+	fmt.Println("str == \"old\":", str == "old", change(), str == "old")
+	reset()
+	fmt.Println("str < \"o\":", str < "o", change(), str < "o")
+	reset()
+	fmt.Println("p == nil:", p == nil, change(), p == nil)
+	reset()
+	fmt.Println("er == nil:", er == nil, change(), er == nil)
+	reset()
+	fmt.Println("er != nil:", er != nil, change(), er != nil)
+	reset()
+	fmt.Println("xs == nil:", xs == nil, change(), xs == nil)
+	reset()
+	fmt.Println("b1 == b2:", b1 == b2, change(), b1 == b2)
+	reset()
+	fmt.Println("st.in == in:", st.in == in, change(), st.in == in)
+	reset()
+	fmt.Println("in == In{1}:", in == In{1}, change(), in == In{1})
+	reset()
+	fmt.Println("sh == nil:", sh == nil, change(), sh == nil)
+	reset()
+	fmt.Println("an == nil:", an == nil, change(), an == nil)
+	reset()
+	fmt.Println("int64(i):", int64(i), change(), int64(i))
+	reset()
+	fmt.Println("float64(i):", float64(i), change(), float64(i))
+	reset()
+	fmt.Println("uint8(i):", uint8(i), change(), uint8(i))
+	reset()
+	fmt.Println("int(fl):", int(fl), change(), int(fl))
+	reset()
+	fmt.Println("string(r):", string(r), change(), string(r))
+	reset()
+	fmt.Println("string(by):", string(by), change(), string(by))
+	reset()
+	fmt.Println("[]byte(str):", []byte(str), change(), []byte(str))
+	reset()
+	fmt.Println("Named(i):", Named(i), change(), Named(i))
+	reset()
+	fmt.Println("NamedB(b1):", NamedB(b1), change(), NamedB(b1))
+	reset()
+	fmt.Println("In{i}:", In{i}, change(), In{i})
+	reset()
+	fmt.Println("S{a: i}:", S{a: i}, change(), S{a: i})
+	reset()
+	fmt.Println("[]int{i}:", []int{i}, change(), []int{i})
+	reset()
+	fmt.Println("[1]int{i}:", [1]int{i}, change(), [1]int{i})
+	reset()
+	fmt.Println("[]bool{b1}:", []bool{b1}, change(), []bool{b1})
+	reset()
+	fmt.Println("&In{i}:", &In{i}, change(), &In{i})
+	reset()
+	fmt.Println("sh.Area():", sh.Area(), change(), sh.Area())
+	reset()
+	fmt.Println("sh.(Sq):", sh.(Sq), change(), sh.(Sq))
+	reset()
+	fmt.Println("sh.(Sq).n:", sh.(Sq).n, change(), sh.(Sq).n)
+	reset()
+	fmt.Println("an.(int):", an.(int), change(), an.(int))
+	reset()
+	fmt.Println("fn():", fn(), change(), fn())
+	reset()
+	fmt.Println("same(i):", same(i), change(), same(i))
+	reset()
+	fmt.Println("fn() + i:", fn()+i, change(), fn()+i)
+	reset()
+	fmt.Println("i + fn():", i+fn(), change(), i+fn())
+	reset()
+	fmt.Println("fn() == i:", fn() == i, change(), fn() == i)
+	reset()
+	fmt.Println("i == fn():", i == fn(), change(), i == fn())
+	reset()
+	fmt.Println("min(i, 3):", min(i, 3), change(), min(i, 3))
+	reset()
+	fmt.Println("max(i, 3):", max(i, 3), change(), max(i, 3))
+	reset()
+	fmt.Println("i & 3:", i&3, change(), i&3)
+	reset()
+	fmt.Println("i << 1:", i<<1, change(), i<<1)
+	reset()
+	fmt.Println("1 << u:", 1<<u, change(), 1<<u)
+	reset()
+	fmt.Println("i % 2:", i%2, change(), i%2)
+	reset()
+	fmt.Println("i / 1:", i/1, change(), i/1)
+	reset()
+	fmt.Println("uint8(i) == 1:", uint8(i) == 1, change(), uint8(i) == 1)
+	reset()
+	fmt.Println("len(xs) == 3:", len(xs) == 3, change(), len(xs) == 3)
+	reset()
+	fmt.Println("len(xs) + i:", len(xs)+i, change(), len(xs)+i)
+	reset()
+	fmt.Println("m[\"a\"] == 1:", m["a"] == 1, change(), m["a"] == 1)
+	reset()
+	fmt.Println("m[\"a\"] + i:", m["a"]+i, change(), m["a"]+i)
+	reset()
+	fmt.Println("mb[\"a\"] == b1:", mb["a"] == b1, change(), mb["a"] == b1)
+	reset()
+	fmt.Println("!mb[\"a\"]:", !mb["a"], change(), !mb["a"])
+	reset()
+	fmt.Println("xs[0] == 1:", xs[0] == 1, change(), xs[0] == 1)
+	reset()
+	fmt.Println("p.a == 1:", p.a == 1, change(), p.a == 1)
+	reset()
+	fmt.Println("p.ok == false:", p.ok == false, change(), p.ok == false)
+	reset()
+	fmt.Println("*q == 1:", *q == 1, change(), *q == 1)
+	reset()
+	fmt.Println("str + \"x\" == \"oldx\":", str+"x" == "oldx", change(), str+"x" == "oldx")
+	reset()
+	fmt.Println("i == 1 && u == 1:", i == 1 && u == 1, change(), i == 1 && u == 1)
+	reset()
+	fmt.Println("!(i == 1):", !(i == 1), change(), !(i == 1))
+	reset()
+	fmt.Println("nm == 1:", nm == 1, change(), nm == 1)
+	reset()
+	fmt.Println("r == 65:", r == 65, change(), r == 65)
+	reset()
+	fmt.Println("string(r) == \"A\":", string(r) == "A", change(), string(r) == "A")
+	reset()
+	fmt.Println("(i == 1) == true:", (i == 1) == true, change(), (i == 1) == true)
+	reset()
+	fmt.Println("append(xs, i):", append(xs, i), change(), append(xs, i))
+}
