@@ -2932,10 +2932,8 @@ static int name_is_builtin_conv_name(const char* name) {
 static int slice_or_string_assignable(Type* src_t, Type* dst_t) {
     int byte_dst = dst_t->data.slice.element_type->kind == TYPE_UINT8; // byte kind (Task 2)
     return (src_t->kind == TYPE_SLICE &&
-            type_compatible(src_t->data.slice.element_type,
-                             dst_t->data.slice.element_type) &&
-            src_t->data.slice.element_type->kind ==
-            dst_t->data.slice.element_type->kind)
+            type_equals(src_t->data.slice.element_type,
+                        dst_t->data.slice.element_type))
            || (byte_dst && src_t->kind == TYPE_STRING);
 }
 
@@ -2978,59 +2976,6 @@ static Type* generic_param_constraint(Type* t, int idx) {
         }
         default: return NULL;
     }
-}
-
-// Tier B transitive-bound support: does the abstract constraint interface
-// `have_iface` (a type parameter's OWN bound) structurally cover every
-// method required by `want_iface` (the callee's bound)? Used when a
-// generic call's inferred binding is itself an abstract TYPE_PARAM — e.g.
-// `Inner(x)` called from inside `Outer`'s body, where `x`'s type is
-// `Outer`'s own type parameter `T`, not a concrete type yet. There is no
-// concrete method table to consult in that case (type_interface_satisfied
-// looks up mangled "Concrete__method" names and would always report
-// "missing" for an abstract T), so satisfaction is checked by comparing
-// method names between the two interfaces instead. Name match is
-// sufficient for Tier B. A NULL/non-interface `have_iface` (a bare `any`
-// type parameter, i.e. no constraint) covers only an empty `want_iface`.
-// True if two interface-method function types have identical signatures.
-// Both carry NO receiver (unlike a registered concrete method, whose params[0]
-// is the receiver — see type_interface_satisfied), so params line up directly.
-// A missing return type and TYPE_VOID are treated as equivalent.
-static int iface_method_sig_equals(Type* have_fn, Type* want_fn) {
-    if (!have_fn || have_fn->kind != TYPE_FUNCTION ||
-        !want_fn || want_fn->kind != TYPE_FUNCTION) return 0;
-    if (have_fn->data.function.param_count != want_fn->data.function.param_count)
-        return 0;
-    for (size_t k = 0; k < want_fn->data.function.param_count; k++) {
-        if (!type_equals(have_fn->data.function.param_types[k],
-                         want_fn->data.function.param_types[k]))
-            return 0;
-    }
-    Type* hr = have_fn->data.function.return_type;
-    Type* wr = want_fn->data.function.return_type;
-    int h_void = !hr || hr->kind == TYPE_VOID;
-    int w_void = !wr || wr->kind == TYPE_VOID;
-    if (h_void != w_void) return 0;
-    if (!h_void && !type_equals(hr, wr)) return 0;
-    return 1;
-}
-
-static int interface_covers(Type* have_iface, Type* want_iface) {
-    if (!want_iface || want_iface->kind != TYPE_INTERFACE) return 0;
-    if (want_iface->data.interface.method_count == 0) return 1;
-    if (!have_iface || have_iface->kind != TYPE_INTERFACE) return 0;
-    for (InterfaceMethod* wm = want_iface->data.interface.methods; wm; wm = wm->next) {
-        int found = 0;
-        for (InterfaceMethod* hm = have_iface->data.interface.methods; hm; hm = hm->next) {
-            // A name match is not enough: the signatures must be identical, or a
-            // caller-side bound could smuggle in a same-named method with a
-            // different arity/type and miscompile at the concrete call site.
-            if (hm->name && wm->name && strcmp(hm->name, wm->name) == 0 &&
-                iface_method_sig_equals(hm->type, wm->type)) { found = 1; break; }
-        }
-        if (!found) return 0;
-    }
-    return 1;
 }
 
 // Comptime value params Task 2: the VarDeclNode at parameter position `idx`
@@ -3391,7 +3336,7 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
                 // which would always report "missing" against an abstract
                 // receiver name.
                 Type* have = bindings[i]->data.type_param.constraint;
-                if (!interface_covers(have, bound)) {
+                if (type_interface_missing(have, bound)) {
                     const char* pname = bindings[i]->data.type_param.name;
                     const char* hname = (have && have->kind == TYPE_INTERFACE &&
                                           have->data.interface.name)
@@ -5013,8 +4958,9 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 }
             }
 
-            // Interface parameter (P4-3/P4-5): a concrete implementer may be
-            // passed where an interface is expected. Check satisfaction here so
+            // Interface parameter (P4-3/P4-5): a concrete implementer, or an
+            // interface with the same methods or more, may be passed where an
+            // interface is expected. Check satisfaction here so
             // `f(Sq{})` into `func f(s Shape)` is accepted; codegen boxes it.
             //
             // F3 fix: this call-arg site duplicates check_interface_assign's
@@ -5027,8 +4973,7 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 // accepted: nil is Go's sixth nilable kind for interfaces —
                 // codegen_interface_box already boxes a TYPE_UNKNOWN concrete
                 // to the zero {NULL,NULL} interface value.
-            } else if (param_type && param_type->kind == TYPE_INTERFACE &&
-                arg_type && arg_type->kind != TYPE_INTERFACE) {
+            } else if (param_type && param_type->kind == TYPE_INTERFACE && arg_type) {
                 const char* method = NULL;
                 const char* reason = NULL;
                 if (!type_interface_satisfied(checker, param_type, arg_type,

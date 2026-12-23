@@ -964,6 +964,10 @@ void type_free(Type* type);
 Type* type_copy(const Type* type);
 int type_equals(const Type* a, const Type* b);
 int type_compatible(const Type* from, const Type* to);
+// The first method of the interface `want` that the interface `have` does not
+// have, or NULL when a value of type `have` can go into a `want`. A `have` that is
+// not an interface has no methods.
+const InterfaceMethod* type_interface_missing(const Type* have, const Type* want);
 const char* type_to_string(const Type* type);
 size_t type_size(const Type* type);
 size_t type_align(const Type* type);
@@ -1004,8 +1008,8 @@ void report_comptime_method_not_satisfied(TypeChecker* checker, Position pos,
                                           const char* method);
 
 // Validate assigning `src` into a `target`-typed location. For an interface
-// target this accepts any concrete implementer (emitting "X does not implement
-// Y" otherwise) and any interface (permissive); for a non-interface target it
+// target this accepts a concrete type or an interface that has its methods
+// (emitting "X does not implement Y" otherwise); for a non-interface target it
 // falls back to type_compatible. Returns 1 if the assignment is allowed.
 int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
                            Position pos);

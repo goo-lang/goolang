@@ -2550,6 +2550,23 @@ static const struct Package* promoted_method_package(const EmbedResult* embedded
     return type_receiver_owner_package(embedded->owner);
 }
 
+// type_interface_satisfied for a value whose static type is an interface.
+static int interface_satisfied_by_interface(const Type* iface, const Type* source,
+                                            const char** method_out, const char** reason_out) {
+    const InterfaceMethod* missing = type_interface_missing(source, iface);
+    if (!missing) {
+        return 1;
+    }
+    *method_out = missing->name;
+    *reason_out = "missing";
+    for (const InterfaceMethod* m = source->data.interface.methods; m; m = m->next) {
+        if (strcmp(m->name, missing->name) == 0) {
+            *reason_out = (m->package == missing->package) ? "signature mismatch" : "unexported";
+        }
+    }
+    return 0;
+}
+
 // P4-3: does `concrete`'s method set satisfy interface `iface`? A concrete type
 // implements an interface iff, for every interface method, it has a method
 // registered under its mangled name "T__m" whose signature matches (params after
@@ -2560,6 +2577,9 @@ int type_interface_satisfied(TypeChecker* checker, Type* iface,
                              Type* concrete, const char** method_out,
                              const char** reason_out) {
     if (!iface || iface->kind != TYPE_INTERFACE || !concrete) return 0;
+    if (concrete->kind == TYPE_INTERFACE) {
+        return interface_satisfied_by_interface(iface, concrete, method_out, reason_out);
+    }
 
     const char* tn = type_receiver_name(concrete);
     for (InterfaceMethod* im = iface->data.interface.methods; im; im = im->next) {
@@ -2784,7 +2804,6 @@ int check_interface_assign(TypeChecker* checker, Type* src, Type* target,
     // TYPE_UNKNOWN guard) — this is purely a type-check routing fix, no
     // codegen change needed.
     if (src && src->kind == TYPE_UNKNOWN) return 1;
-    if (src && src->kind == TYPE_INTERFACE) return 1;  // interface→interface (v1: permissive)
 
     const char* method = NULL;
     const char* reason = NULL;
@@ -4098,8 +4117,8 @@ static int type_check_multi_assign_body(TypeChecker* checker, MultiAssignNode* m
             if (type_is_poison(vt)) {
                 continue;
             }
-            // An interface-typed target accepts any concrete implementer
-            // (P4-3) and any interface (permissive). check_interface_assign
+            // An interface-typed target accepts a concrete implementer (P4-3)
+            // and an interface that has its methods. check_interface_assign
             // emits its own "X does not implement Y" diagnostic; for non-
             // interface targets it falls back to type_compatible.
             if (tt->kind == TYPE_INTERFACE) {
@@ -4944,6 +4963,104 @@ int int_const_fits_expected(uint64_t raw, Type* expected, int negated,
     }
 }
 
+static int check_result_count(TypeChecker* checker, size_t have, size_t want, Position pos) {
+    if (have == want) {
+        return 1;
+    }
+    type_error(checker, pos, "%s return values: have %zu, want %zu",
+               (have > want) ? "too many" : "not enough", have, want);
+    return 0;
+}
+
+static void report_result_type(TypeChecker* checker, const Type* from, const Type* to,
+                               Position pos) {
+    type_error(checker, pos, "return type mismatch: cannot return %s from a function returning %s",
+               type_to_string(from), type_to_string(to));
+}
+
+// Whether a result of type `from` can go into a declared result of type `to`.
+// Reports the mismatch.
+static int check_result_type(TypeChecker* checker, Type* from, Type* to, Position pos) {
+    if (!from || type_is_poison(from)) {
+        return 1;  // reported before
+    }
+    if (to->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, from, to, pos);
+    }
+    if (type_compatible(from, to)) {
+        return 1;
+    }
+    report_result_type(checker, from, to, pos);
+    return 0;
+}
+
+// `return a, b`: as many values as results, and each value against its own
+// result.
+//
+// A user struct with an Error() method is refused for an `error` result: v1's
+// error value is a goo_error_t*, made only by error(...), errors.New and
+// fmt.Errorf. Boxed as an interface instead, it crashed at the first
+// `err.Error()`.
+static int check_result_values(TypeChecker* checker, ASTNode* values, const Type* results) {
+    size_t count = 0;
+    for (const ASTNode* v = values; v; v = v->next) {
+        count++;
+    }
+    size_t want_count = 1U;
+    if (results->kind == TYPE_VOID) {
+        want_count = 0U;
+    }
+    if (type_is_result_list(results)) {
+        want_count = results->data.struct_type.field_count;
+    }
+    if (!check_result_count(checker, count, want_count, values->pos)) {
+        return 0;
+    }
+    size_t i = 0;
+    for (ASTNode* v = values; v; v = v->next, i++) {
+        Type* want = results->data.struct_type.fields[i].type;
+        Type* have = type_check_constant_to_float(checker, v, v->node_type, want);
+        if (!have && v->node_type) {
+            return 0;
+        }
+        const bool is_custom_error = type_is_error(want) && have && !type_is_poison(have) &&
+                                     (have->kind != TYPE_UNKNOWN) && !type_is_error(have);
+        if (is_custom_error) {
+            type_error(checker, v->pos,
+                       "custom error types are not supported in "
+                       "v1; construct errors with error(\"...\")");
+            return 0;
+        }
+        if (!check_result_type(checker, have, want, v->pos)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// `return f()` for an f with more than one result. No constant is involved, so
+// two numeric results must have the same type.
+static int check_forwarded_results(TypeChecker* checker, const Type* from, const Type* to,
+                                   Position pos) {
+    const size_t have = type_is_result_list(from) ? from->data.struct_type.field_count : 1U;
+    const size_t want = to->data.struct_type.field_count;
+    if (!check_result_count(checker, have, want, pos)) {
+        return 0;
+    }
+    for (size_t i = 0; i < want; i++) {
+        Type* source = from->data.struct_type.fields[i].type;
+        Type* target = to->data.struct_type.fields[i].type;
+        if (type_is_numeric(source) && type_is_numeric(target) && (source->kind != target->kind)) {
+            report_result_type(checker, source, target, pos);
+            return 0;
+        }
+        if (!check_result_type(checker, source, target, pos)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
     if (!checker || !stmt || stmt->type != AST_RETURN_STMT) return 0;
     
@@ -5040,6 +5157,10 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             return 0;
         }
 
+        if (ret_stmt->values->next && checker->current_return_type) {
+            return check_result_values(checker, ret_stmt->values, checker->current_return_type);
+        }
+
         // When the enclosing function returns an error union (!T), the returned
         // expression is valid iff it is an error(...) construction / another !T
         // forwarded whole (its resolved type is THE SAME error union) OR its
@@ -5080,63 +5201,9 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             // before it reaches codegen and crashes the LLVM verifier with a
             // "return type does not match operand type" mismatch.
 
-            // A multi-value `return a, b` targets an anonymous multi-return
-            // struct (parser lowers `(int, int)` to a TYPE_STRUCT). Only the
-            // FIRST value is resolved by type_check_expression above, so a
-            // single-type comparison against the struct would be a false
-            // positive. Per-element multi-return checking is out of scope —
-            // accept and let codegen build the aggregate.
-            //
-            // F2 fix (this is the acceptance point the finding traced to):
-            // the ONE element that must still be checked is a field typed
-            // `error` (the `(T, error)` convention's error slot) — v1's
-            // error value is created exclusively by error(...)/errors.New/
-            // fmt.Errorf (all resolve to type_checker_error_type()) or is
-            // nil/a forwarded `error`-typed value; a user struct satisfying
-            // Error() silently slipping in here was previously UNCHECKED
-            // (this bypass returned 1 before any field was inspected), so it
-            // reached codegen, got boxed as a plain interface value instead
-            // of a goo_error_t*, and SIGSEGV'd at runtime the moment
-            // anything read it back (catch's e.Error(), the destructure
-            // path's err.Error(), and the new try tuple-propagation
-            // readback in error_union_codegen.c all assume field 1 IS a
-            // goo_error_t*). Reject at compile time instead. Every OTHER
-            // field position keeps the pre-existing accept-and-let-codegen-
-            // build-the-aggregate behavior — full per-element checking
-            // stays out of scope.
-            if (ret_stmt->values->next) {
-                if (expected->kind == TYPE_STRUCT) {
-                    ASTNode* v = ret_stmt->values;
-                    size_t i = 0;
-                    for (; v && i < expected->data.struct_type.field_count;
-                         v = v->next, i++) {
-                        Type* field_type = expected->data.struct_type.fields[i].type;
-                        Type* vt = type_check_constant_to_float(checker, v, v->node_type, field_type);
-                        if (!vt && v->node_type) { return 0; }
-                        if (type_is_integer(field_type) && vt && type_is_float(vt)) {
-                            type_error(checker, v->pos,
-                                       "return type mismatch: cannot return %s from a "
-                                       "function returning %s",
-                                       type_to_string(vt), type_to_string(field_type));
-                            return 0;
-                        }
-                        if (!type_is_error(field_type)) continue;
-
-                        if (!vt) continue;              // unresolved — don't risk a false positive
-                        if (type_is_poison(vt)) continue;   // T4.2 cascade suppression
-                        if (vt->kind == TYPE_UNKNOWN) continue;  // bare `nil`
-                        if (type_is_error(vt)) continue;    // already the error
-                                                             // interface: nil-typed
-                                                             // forward, error(...),
-                                                             // errors.New/fmt.Errorf
-
-                        type_error(checker, v->pos,
-                                   "custom error types are not supported in "
-                                   "v1; construct errors with error(\"...\")");
-                        return 0;
-                    }
-                }
-                return 1;
+            if (type_is_result_list(expected)) {
+                return check_forwarded_results(checker, return_type, expected,
+                                               ret_stmt->values->pos);
             }
 
             return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, expected);

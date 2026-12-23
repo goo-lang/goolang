@@ -90,9 +90,12 @@ static void put_struct(IdentityText* out, const Type* t) {
     put(out, t->data.struct_type.is_result_list ? "results{" : "struct{");
     for (size_t i = 0; i < t->data.struct_type.field_count; i++) {
         const StructField* field = &t->data.struct_type.fields[i];
-        put(out, field->is_embedded ? "embed " : "");
-        put(out, field->name ? field->name : "_");
-        put(out, " ");
+        // `(n int, err error)` and `(int, error)` are the same results.
+        if (!t->data.struct_type.is_result_list) {
+            put(out, field->is_embedded ? "embed " : "");
+            put(out, field->name ? field->name : "_");
+            put(out, " ");
+        }
         put_type(out, field->type);
         put(out, ";");
     }
