@@ -1,0 +1,12 @@
+1 s 2.5
+error not kept
+3
+error not kept
+t
+show [1 2]
+show [x y]
+show {3 4}
+3
+7 seven 7 8
+42 text
+603 1005

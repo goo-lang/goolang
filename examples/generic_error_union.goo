@@ -1,0 +1,89 @@
+// A generic or comptime function with a !T result. Each type and each value gets
+// its own instance, also when the call is in a second generic function. These
+// forms are Goo only, so the expected output is written by hand.
+package main
+
+import "fmt"
+
+type Point struct {
+	x int
+	y int
+}
+
+func keep[T any](v T, ok bool) !T {
+	if !ok {
+		return error("not kept")
+	}
+	return v
+}
+
+func show[T any](v T) !int {
+	fmt.Println("show", v)
+	return 1
+}
+
+func list[T any](v T, n int) ![]T {
+	out := []T{}
+	for i := 0; i < n; i++ {
+		out = append(out, v)
+	}
+	return out
+}
+
+func address[T any](v T) !*T {
+	return &v
+}
+
+func infer[T any](v T, ok bool) T {
+	return keep(v, ok) catch e {
+		fmt.Println("error", e)
+		v
+	}
+}
+
+func explicit[U any](v U) !U {
+	kept := try keep[U](v, true)
+	many := try list[U](kept, 2)
+	return many[1]
+}
+
+func outer[T any](v T) !T {
+	return try explicit(v)
+}
+
+func repeat(comptime n int, v int) !int {
+	var a [n]int
+	for i := 0; i < n; i++ {
+		a[i] = v
+	}
+	total := 0
+	for _, x := range a {
+		total += x
+	}
+	return total*100 + len(a)
+}
+
+func main() {
+	fmt.Println(infer(1, true), infer("s", true), infer(2.5, true))
+	fmt.Println(infer(3, false))
+	fmt.Println(infer("t", false))
+
+	// The two slices have the same layout, but their elements do not.
+	a := show([]int{1, 2}) catch => 0
+	b := show([]string{"x", "y"}) catch => 0
+	c := show(Point{3, 4}) catch => 0
+	fmt.Println(a + b + c)
+
+	n := outer(7) catch => 0
+	s := outer("seven") catch => ""
+	p := outer(Point{7, 8}) catch => Point{0, 0}
+	fmt.Println(n, s, p.x, p.y)
+
+	i := 0
+	t := ""
+	pi := address(41) catch => &i
+	pt := address("text") catch => &t
+	fmt.Println(*pi+1, *pt)
+
+	fmt.Println(repeat(3, 2) catch => 0, repeat(5, 2) catch => 0)
+}

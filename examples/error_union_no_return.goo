@@ -1,0 +1,58 @@
+// The checker accepts these functions, but control gets to the end of each body.
+// The result must be an error, and not the zero value as a success.
+package main
+
+import "fmt"
+
+func limited(i int) !int {
+	if i > 2 {
+		return error("limit")
+	}
+	return i
+}
+
+func catches() !int {
+	defer fmt.Println("deferred")
+	i := 0
+	for {
+		x := limited(i) catch e {
+			break
+		}
+		i = i + x + 1
+	}
+}
+
+func labelled() !string {
+L:
+	{
+		for {
+			break L
+		}
+	}
+}
+
+func main() {
+	n := catches() catch e {
+		fmt.Println("catches:", e)
+		-1
+	}
+	fmt.Println(n)
+	s := labelled() catch e {
+		fmt.Println("labelled:", e)
+		"none"
+	}
+	fmt.Println(s)
+
+	literal := func() !int {
+		for {
+			_ = limited(3) catch e {
+				break
+			}
+		}
+	}
+	n = literal() catch e {
+		fmt.Println("literal:", e)
+		-2
+	}
+	fmt.Println(n)
+}
