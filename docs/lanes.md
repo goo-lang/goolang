@@ -660,50 +660,37 @@ per-rank-pre-combine bug cannot pass by accident.
 
 Setup errors and mid-run transport errors **panic** with an explicit
 message — a torn transport is unrecoverable for lockstep BSP, the same
-process-fatal story as a panicking lane body. A rank whose peer legitimately
-finished and closed sees `"far: closed"` from its own still-blocked
-`far.RecvF64` — string-matched by the recv-pump as the ordinary, expected
-end-of-run signal (not an error path) and forwarded as a clean pump exit.
+process-fatal story as a panicking lane body. A `far.RecvF64` that waits when
+its own rank closes the socket gives `"far: closed"` — string-matched by the
+recv-pump as the ordinary, expected end-of-run signal (not an error path) and
+forwarded as a clean pump exit. A close by the *peer* does not end a receive.
 
-Teardown itself runs a **marker-exchange protocol on every far socket a
-rank holds** (halo and collective alike) before any `far.Close`: each side
-pushes a marker value (`0.0` — its FIFO position is the signal, not the
-number) as that socket's truly-final send, then blocks receiving its
-peer's marker back, before either side proceeds to quit its pumps and
-close. This exists because the local send-pump drain above only proves a
-send has left *this rank's* enqueue step — it says nothing about whether
-the *remote* rank has actually received it. NNG's own documentation for
-`nng_close` is explicit that closing a socket with data still in transit
-"will likely lead to loss of that data" and that there is **no automatic
-linger or flush**: a message can sit in the local send buffer
-(`NNG_OPT_SENDBUF`, `FAR_BUF_DEPTH` below) well after `far.SendF64`
-returns, and NNG's close path unconditionally frees whatever is still
-queued there. A rank's final halo `Publish()` or rank 0's final collective
-broadcast are exactly the sends this could silently drop.
+Teardown closes the two ends of **every far socket a rank holds** (halo and
+collective alike) in a fixed order. NNG's own documentation for `nng_close` is
+explicit that closing a socket with data still in transit "will likely lead to
+loss of that data" and that there is **no automatic linger or flush**: a
+message can sit in the local send buffer (`NNG_OPT_SENDBUF`, `FAR_BUF_DEPTH`
+below) well after `far.SendF64` returns, and the close drops it. So:
 
-State the envelope honestly: completing the marker exchange on a socket
-proves — via NNG's per-direction FIFO delivery — that this rank has now
-received every message its peer ever sent on that socket, *including* the
-peer's own marker, so any real payload sent upstream of a received marker
-is proven delivered. Bit-identity on actual data is therefore airtight;
-the residual is Two-Generals-shaped and scoped **only to the marker token
-itself** — with no linger primitive on either end of a symmetric,
-unconditional-push handshake, neither side gets a mathematical guarantee
-that its *own* last send (the marker) was received before it proceeds to
-close. What the exchange narrows that gap to: a full network round trip
-(send marker, peer receives it and independently sends its own, this rank
-receives that) has provably elapsed before either side reaches its close,
-the same "wait a while first" mitigation NNG's own docs recommend, now
-triggered by a real cross-rank event instead of a blind sleep. Should that
-residual ever fire, it is never silent corruption — the failure mode is
-always **loud**: a panic (an unexpected `far.SendF64`/`far.RecvF64`
-failure) or a probe timeout (`scripts/far-probe.sh`'s 30s-per-rank wrapper
-below), never a quietly-wrong bit. NNG has no flush-on-close primitive at
-all (their docs, not an omission on this side), which is exactly why
-closing this residual for good is a transport-level job — the vtable's
-future AIO-based transport (`include/far_transport.h`'s ops interface)
-is the structural fix, not a Goo-level protocol layered on top of a
-transport that fundamentally can't confirm delivery of its last message.
+1. The end that **dialed** sends a marker (`0.0`: its position is the signal,
+   not the number).
+2. The end that **listens** receives that marker, and only then sends its own.
+   Delivery is FIFO, so it also has every earlier value of its peer.
+3. The dialing end receives the marker of the listener. That proves that its
+   own marker arrived and that it has everything. It closes.
+4. The listening end closes with `far.CloseAfterPeer`, which waits until the
+   dialing end disconnects. That proves that the last marker arrived.
+
+Neither end closes while a value is on its way, so nothing can be lost in an
+orderly teardown. The disconnect is what makes this complete: the transport
+reports it, so no last message needs a confirmation of its own.
+`far.CloseAfterPeer` waits at most 10 s. A peer that is still connected then
+did not follow the order (it hangs, or it runs a different program), so the
+close goes on and writes a line to stderr.
+
+Until 2026-12-24 both ends sent their marker at once and closed when they had
+the marker of the other end. That lost a marker about one time in 6,000 runs on
+busy cores, and the peer then waited for ever (issue #621).
 
 ### The envelope
 

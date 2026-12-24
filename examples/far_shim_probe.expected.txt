@@ -1,5 +1,9 @@
 true
 true
 true
+true
+true
+far: closed
+true
 far: listen failed: bogus://x: Not supported
 true

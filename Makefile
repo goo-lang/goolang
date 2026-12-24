@@ -1103,7 +1103,7 @@ far-transport-asan: $(NNG_LIB)
 	@mkdir -p $(BINDIR)
 	clang $(CFLAGS) -g -fsanitize=address -Iinclude -I$(NNG_BUILD)/include \
 	  tests/runtime/far_transport_test.c src/runtime/far_transport.c src/runtime/defer.c src/runtime/runtime.c src/runtime/float_format.c src/runtime/platform.c src/runtime/goo_os_posix.c src/runtime/deadlock.c src/runtime/concurrency.c src/runtime/sync.c \
-	  $(NNG_LIB) -Wl,--wrap=nng_close -Wl,--wrap=nng_recv_aio -o $(BINDIR)/far_transport_asan -lm -lpthread
+	  $(NNG_LIB) -Wl,--wrap=nng_close -Wl,--wrap=nng_recv_aio -Wl,--wrap=nng_sleep_aio -o $(BINDIR)/far_transport_asan -lm -lpthread
 	@ASAN_OPTIONS=detect_leaks=0 $(BINDIR)/far_transport_asan && echo "far-transport-asan: PASS"
 .PHONY: far-transport-asan
 

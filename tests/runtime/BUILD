@@ -16,6 +16,7 @@ goo_cc_test(
     linkopts = [
         "-Wl,--wrap=nng_close",
         "-Wl,--wrap=nng_recv_aio",
+        "-Wl,--wrap=nng_sleep_aio",
     ],
     linkstatic = True,
     tags = ["manual"],

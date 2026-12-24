@@ -1,13 +1,14 @@
 diff --git a/src/runtime/far_transport.c b/src/runtime/far_transport.c
 --- a/src/runtime/far_transport.c
 +++ b/src/runtime/far_transport.c
-@@ -323,7 +323,8 @@
+@@ -392,8 +392,8 @@
  }
  
  static void nng_far_close(int64_t h) {
--    nng_close(far_retire(h));   // retire first: see CLOSE AGAINST RECV
+-    FarSlot* slot = far_retire(h);   // retire first: see CLOSE AGAINST RECV
+-    nng_close(slot->sock);
 +    nng_close(far_send_socket(h));
-+    (void)far_retire(h);
++    FarSlot* slot = far_retire(h);
+     far_slot_free(slot);
  }
  
- static const goo_far_transport_ops nng_ops = {

@@ -425,6 +425,7 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
     // void goo_far_send_f64(int64_t, double)
     // int goo_far_recv_f64(int64_t, double* out, goo_string_t* err)
     // void goo_far_close(int64_t)
+    // void goo_far_close_after_peer(int64_t)
     {
         LLVMTypeRef dbl = LLVMDoubleTypeInContext(codegen->context);
         LLVMTypeRef listen_dial_params[] = { ptr_type, i64_type, LLVMPointerType(i64_type, 0),
@@ -441,6 +442,7 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
 
         LLVMTypeRef close_params[] = { i64_type };
         add_runtime_function(codegen, "goo_far_close", void_type, close_params, 1);
+        add_runtime_function(codegen, "goo_far_close_after_peer", void_type, close_params, 1);
     }
 
     // void goo_os_args_init(int argc, char** argv) — called once from the
