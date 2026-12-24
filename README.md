@@ -22,7 +22,7 @@
 
 - **Strict Go Superset:** Standard `.go` files and vendored Go standard-library packages (`goostd/`) compile unmodified alongside `.goo` sources.
 - **Deterministic No-GC Runtime:** Automatic Reference Counting (ARC) paired with compile-time parameter, block, and local escape analysis (`src/types/*_escape.c`) elides retain/release traffic on non-escaping values, complemented by zero-overhead lexical `arena {}` regions.
-- **Compile-Time Metaprogramming (`comptime`):** Zig-style compile-time function evaluation and value-specialized monomorphization (`func kernel[T any](comptime N int, ...)`), folding recursive and structural computations before LLVM IR emission.
+- **Compile-Time Evaluation (`comptime`):** a `comptime const` can call a function with loops and recursion on numbers, strings and bools, and the call gives an integer. A function can have `comptime` integer parameters, and each value gets its own instance (`func kernel[T any](comptime n int, ...)`). `comptime` refuses arrays, slices, structs, `switch`, `range` and a compare of strings, and a type is not a value.
 - **Type-Safe Error Unions & Nullables:** Explicit `!T` error unions (`try` / `catch`) and `?T` optional types (`if let`) eliminate unchecked `nil` dereferences and boilerplate `if err != nil` chains.
 - **First-Class Hybrid Quantum–Classical Compilation:** Compile-time linear `qir.Qubit` ownership (`src/types/qir_ownership.c`) enforces the quantum no-cloning theorem, distinct multi-qubit operands, and safe uncomputation, lowering directly to **QIR 1.0 Adaptive Profile** (`--emit-qir`), **OpenQASM 3.0** (`--emit-qasm3`), or native binaries linked against an embedded 16-qubit deterministic statevector simulator (`src/runtime/qir_sim.c`).
 
@@ -183,7 +183,7 @@ func main() {
 
 ### 2. Compile-Time Execution (`comptime`) and Value Specialization
 
-Goo's AST evaluator executes pure functions, loops, and recursion at compile time and monomorphizes functions parameterized by `comptime` constants:
+Goo's AST evaluator runs functions with loops and recursion at compile time, and makes one instance of a function for each value of a `comptime` integer parameter. The limits are in [language-features.md](docs/reference/language-features.md):
 
 ```goo
 package main
