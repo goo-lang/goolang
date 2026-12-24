@@ -88,3 +88,5 @@ ordinary identifier, and `gofmt` rejects such a file. The rules are in
   type in the checker, so a 64-bit value is written `int64(x)` or `uint64(x)`.
 - The symbol is the C name, also in an imported package. A C function can only be called.
 - A pointer that goes to C escapes, and Goo does not release a result of C.
+- C runs outside the scheduler: a C function that blocks holds its worker thread, and
+  `--sim` neither orders nor replays what it does.

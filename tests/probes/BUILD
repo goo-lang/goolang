@@ -2622,6 +2622,11 @@ goo_reject_probe(
     stderr_contains = "argument 2 has type float64, and a float cannot cross a C call",
 )
 goo_reject_probe(
+    name = "extern_c_reject_probe__variadic_huge_part",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/variadic_huge_part.goo",
+    stderr_contains = "a constant in the variable part has 32 bits",
+)
+goo_reject_probe(
     name = "extern_c_reject_probe__variadic_int",
     src = "//tests/probes/fixtures:extern-c-reject-probe/variadic_int.goo",
     stderr_contains = "argument 2 has type int or int64, which are one type. Write int32(x) for 32 bits or int64(x) for 64 bits.",
@@ -2684,6 +2689,7 @@ test_suite(
         ":extern_c_reject_probe__uint_param",
         ":extern_c_reject_probe__variadic_alone",
         ":extern_c_reject_probe__variadic_float",
+        ":extern_c_reject_probe__variadic_huge_part",
         ":extern_c_reject_probe__variadic_int",
         ":extern_c_reject_probe__variadic_large_constant",
         ":extern_c_reject_probe__variadic_other_type",

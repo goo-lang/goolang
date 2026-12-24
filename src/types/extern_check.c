@@ -304,16 +304,18 @@ static bool check_fixed_argument(TypeChecker* checker, ASTNode* arg, Type* param
     } else {
         matches = type_compatible(type, param) != 0;
     }
-    if (matches) {
+    // A named constant, such as `const k = 5` for an int32: 1 if it fits, -1 if the
+    // check reported that it does not.
+    const int fit = (!matches && type_is_integer(param)) ? check_const_int_expr_fits(checker, arg, param) : 0;
+    if (matches || (fit > 0)) {
+        store_int_constant(checker, arg, param);
         return true;
     }
-    // A named constant that fits, such as `const k = 5` for an int32.
-    const int fit = type_is_integer(param) ? check_const_int_expr_fits(checker, arg, param) : 0;
     if (fit == 0) {
         type_error(checker, arg->pos, "extern \"C\": argument %zu has type %s, and the parameter has type %s", number,
                    type_to_string(type), type_to_string(param));
     }
-    return fit > 0;
+    return false;
 }
 
 // Is `arg` written as `int64(x)` or `uint64(x)`? int and int64 are one type in the

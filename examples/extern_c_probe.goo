@@ -13,6 +13,7 @@ extern "C" func snprintf(dst *uint8, n size_t, format string, args ...any) int32
 
 const greeting = "hello"
 const big int64 = 1099511627776
+const large = 3000000000
 
 func text(buf []uint8, n int32) string {
 	return string(buf[:int(n)])
@@ -49,4 +50,11 @@ func main() {
 	fmt.Println(text(buf, n))
 	n = snprintf(&buf[0], 128, "no arguments")
 	fmt.Println(text(buf, n))
+
+	// A constant is exact before it becomes 32 bits, so a part of it can be larger.
+	n = snprintf(&buf[0], 128, "%d %d %d %d", large/2, 100000*100000/100000, (1<<40)/(1<<20), 10-large/2)
+	fmt.Println(text(buf, n))
+	n = snprintf(&buf[0], 128, "%u %d", large*2-large, -(large*2)/3)
+	fmt.Println(text(buf, n))
+	fmt.Println(abs(large/2), abs(100000*100000/100000), abs(100000*100000/-100000))
 }

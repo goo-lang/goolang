@@ -2261,13 +2261,25 @@ int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* decla
     return 1;
 }
 
+// Go computes a constant exactly and then converts the result. A type on each part of
+// the expression cannot give that (`100000*100000/100000` in an int32), so the node gets
+// the literal of its result, as in adapt_constant_to_float.
+void store_int_constant(TypeChecker* checker, ASTNode* value, Type* target) {
+    ASTNode** slot = ast_constant_slot(value);
+    if (!slot || *slot || checker->in_codegen || !is_constant_int(checker, value)) { return; }
+    GooConstInt folded;
+    if (goo_fold_const_int_signed(checker, value, &folded) && folded.sign != GOO_CONST_SIGN_UNKNOWN) {
+        *slot = goo_int_literal_of(&folded, target, value->pos);
+    }
+}
+
 int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
     if (untyped_int_shape(checker, value, 0) == 0U || !is_constant_int(checker, value)) { return 0; }
     GooConstInt folded;
     if (!goo_fold_const_int_signed(checker, value, &folded)) { return 0; }
     // int32 and uint32 together: -2147483648 to 4294967295.
     const bool negative = folded.sign == GOO_CONST_NEG;
-    bool fits = folded.bits <= (uint64_t)UINT32_MAX;
+    bool fits = (folded.sign == GOO_CONST_NONNEG) && (folded.bits <= (uint64_t)UINT32_MAX);
     if (negative) {
         fits = (int64_t)folded.bits >= INT32_MIN;
     }
@@ -2277,7 +2289,9 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
         return -1;
     }
     const bool is_unsigned = !negative && folded.bits > (uint64_t)INT32_MAX;
-    value->node_type = type_checker_get_builtin(checker, is_unsigned ? TYPE_UINT32 : TYPE_INT32);
+    Type* word = type_checker_get_builtin(checker, is_unsigned ? TYPE_UINT32 : TYPE_INT32);
+    store_int_constant(checker, value, word);
+    value->node_type = word;
     return 1;
 }
 

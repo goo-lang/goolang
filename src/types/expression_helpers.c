@@ -823,6 +823,21 @@ ASTNode* goo_float_literal_of(double value, Position pos) {
     return (ASTNode*)ast_literal_new(TOKEN_FLOAT, text, pos);
 }
 
+ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos) {
+    const bool is_negative = value->sign == GOO_CONST_NEG;
+    const uint64_t magnitude = is_negative ? (UINT64_C(0) - value->bits) : value->bits;
+    char text[32];
+    (void)snprintf(text, sizeof(text), "%llu", (unsigned long long)magnitude);
+    ASTNode* literal = (ASTNode*)ast_literal_new(TOKEN_INT, text, pos);
+    literal->node_type = type;
+    if (!is_negative) {
+        return literal;
+    }
+    ASTNode* negation = (ASTNode*)ast_unary_expr_new(TOKEN_MINUS, literal, pos);
+    negation->node_type = type;
+    return negation;
+}
+
 // Fold a compile-time string constant — string literals joined by `+` — into a
 // freshly malloc'd byte buffer (see header). Recurses over `+` binary nodes and
 // concatenates the decoded bytes, preserving embedded NULs via each literal's

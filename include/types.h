@@ -1352,6 +1352,8 @@ typedef struct {
 // goo_fold_const_int and goo_fold_const_int_ctx return the `bits` of this.
 int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr,
                               GooConstInt* out);
+// A new literal of `value`, below a minus if it is negative, with the type `type`.
+ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos);
 
 // Does the folded value need uint64 as its default type (a value above
 // INT64_MAX)? When the sign is UNKNOWN, falls back to the old rule that a
@@ -1470,6 +1472,9 @@ int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* decla
 // An untyped integer constant in the variable part of a C call has 32 bits. 0: `value`
 // is no untyped integer constant. 1: it has 32 bits now. -1: too large, reported.
 int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value);
+// Give an integer constant that fits `target` the literal of its result, so that no
+// part of it is computed in the width of `target`. Any other value stays as it is.
+void store_int_constant(TypeChecker* checker, ASTNode* value, Type* target);
 
 // Comptime value params Task 3 (fix round 2): does `t` contain a TYPE_ARRAY
 // anywhere in its structure (through nested arrays, slices, pointers,
