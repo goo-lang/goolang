@@ -1,0 +1,165 @@
+// far_numbers: one rank sends the numbers 1..400, one in each millisecond, and
+// the other rank counts what is wrong with them. It prints one line:
+//
+//	lost 0 repeated 0 disordered 0 late 0 after 0
+//
+// late: the pause before a number was more than 100 ms.
+// after: the numbers that came after the first loss.
+//
+// os.Args[1] "trust": anything wrong is a panic. "one": one goroutine opens both
+// sockets, so there is one rank. "both": the two ranks send and read, and the line
+// has the sum. "slow": the reader starts after 2 s, when both buffers are full.
+// "pairs": two more ranks do the same at another URL, and the line does not have them.
+package main
+
+import (
+	"far"
+	"fmt"
+	"os"
+	"time"
+)
+
+const count = 400
+
+func openListen(url string) int {
+	h := far.Listen(url) catch e {
+		panic(e.Error())
+	}
+	return h
+}
+
+func openDial(url string) int {
+	h := far.Dial(url) catch e {
+		panic(e.Error())
+	}
+	return h
+}
+
+// The next number, or -1 when the socket closed.
+func readNumber(l int) int {
+	v := far.RecvF64(l) catch e {
+		-1.0
+	}
+	return int(v)
+}
+
+// Counts how many times each number comes, until the socket closes. The result
+// is in seen[0] (disordered) and late[0].
+func readAll(l int, wait time.Duration, seen []int, late []int, done chan bool) {
+	time.Sleep(wait)
+	high := 0
+	before := time.Now().UnixNano()
+	for n := readNumber(l); n > 0; n = readNumber(l) {
+		now := time.Now().UnixNano()
+		if now-before > 100000000 {
+			late[0]++
+		}
+		before = now
+		if n < high {
+			seen[0]++
+		}
+		if n > high {
+			high = n
+		}
+		seen[n]++
+	}
+	done <- true
+}
+
+func sendAll(d int, done chan bool) {
+	for i := 1; i <= count; i++ {
+		far.SendF64(d, float64(i))
+		time.Sleep(time.Millisecond)
+	}
+	done <- true
+}
+
+// One end: opens its socket at the URL, then sends or reads, or does both.
+func rank(open func(string) int, url string, up chan int, reads bool, sends bool, wait time.Duration, seen []int, late []int, read chan bool, sent chan bool) {
+	h := open(url)
+	up <- h
+	if reads {
+		go readAll(h, wait, seen, late, read)
+	}
+	if sends {
+		sendAll(h, sent)
+	}
+}
+
+func main() {
+	seen := make([]int, count+1)
+	seenBack := make([]int, count+1)
+	late := make([]int, 1)
+	sent := make(chan bool, 2)
+	read := make(chan bool, 2)
+	up := make(chan int, 2)
+	mode := ""
+	if len(os.Args) > 1 {
+		mode = os.Args[1]
+	}
+	both := mode == "both"
+	wait := 0 * time.Second
+	if mode == "slow" {
+		wait = 2 * time.Second
+	}
+	l := 0
+	d := 0
+	if mode == "one" {
+		l = openListen("ipc://sim")
+		d = openDial("ipc://sim")
+		go readAll(l, wait, seen, late, read)
+		go sendAll(d, sent)
+	} else {
+		go rank(openListen, "ipc://sim", up, true, both, wait, seen, late, read, sent)
+		l = <-up
+		go rank(openDial, "ipc://sim", up, both, true, wait, seenBack, late, read, sent)
+		d = <-up
+	}
+	if mode == "pairs" {
+		other := make([]int, count+1)
+		go rank(openListen, "ipc://other", up, true, false, wait, other, make([]int, 1), make(chan bool, 1), sent)
+		<-up
+		go rank(openDial, "ipc://other", up, false, true, wait, other, late, read, sent)
+		<-up
+	}
+	<-sent
+	if both || mode == "pairs" {
+		<-sent
+	}
+	time.Sleep(4 * time.Second)
+	far.Close(l)
+	<-read
+	far.Close(d)
+	if both {
+		<-read
+	} else {
+		seenBack = seen
+	}
+
+	lost := 0
+	repeated := 0
+	after := 0
+	for i := 1; i <= count; i++ {
+		if seen[i] == 0 {
+			lost++
+		} else {
+			repeated = repeated + seen[i] - 1
+			if lost > 0 {
+				after++
+			}
+		}
+	}
+	disordered := seen[0]
+	if both {
+		disordered = disordered + seenBack[0]
+		for i := 1; i <= count; i++ {
+			if seenBack[i] == 0 {
+				lost++
+			}
+		}
+	}
+	fmt.Println("lost", lost, "repeated", repeated, "disordered", disordered, "late", late[0], "after", after)
+	if mode == "trust" && lost+repeated+disordered+late[0] > 0 {
+		panic("a number is lost, repeated or late")
+	}
+}

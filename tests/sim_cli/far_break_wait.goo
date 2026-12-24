@@ -1,0 +1,35 @@
+// far_break_wait: CloseAfterPeer ends when the connection breaks, also while the
+// peer does nothing. The dialer puts 100 messages in its send buffer and stops.
+// With no break the wait is 10 s, which is the time limit of a run.
+package main
+
+import (
+	"far"
+	"fmt"
+	"time"
+)
+
+func dialer(ready chan bool, never chan bool) {
+	d := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	ready <- true
+	time.Sleep(100 * time.Millisecond)
+	for i := 0; i < 100; i++ {
+		far.SendF64(d, 1.0)
+	}
+	<-never
+}
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	ready := make(chan bool)
+	never := make(chan bool)
+	go dialer(ready, never)
+	<-ready
+	time.Sleep(50 * time.Millisecond)
+	far.CloseAfterPeer(l)
+	fmt.Println("closed")
+}

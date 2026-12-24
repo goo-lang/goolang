@@ -1,0 +1,72 @@
+// far_two_senders: the first dialer sends 100 messages and closes. The second dialer
+// then has the listener, and it sends nothing. Its connection works only after the
+// late messages of the first arrived. A split that another pair of ranks starts can
+// break it before that, and those messages must still arrive.
+package main
+
+import (
+	"far"
+	"fmt"
+	"time"
+)
+
+func openDial(url string) int {
+	h := far.Dial(url) catch e {
+		panic(e.Error())
+	}
+	return h
+}
+
+func openListen(url string) int {
+	h := far.Listen(url) catch e {
+		panic(e.Error())
+	}
+	return h
+}
+
+func countAll(l int, got chan int) {
+	n := 0
+	for {
+		far.RecvF64(l) catch e {
+			got <- n
+			return
+		}
+		n++
+	}
+}
+
+// One rank with the two dialers after each other.
+func dialers(opened chan int) {
+	first := openDial("ipc://sim")
+	opened <- first
+	for i := 0; i < 100; i++ {
+		far.SendF64(first, float64(i))
+	}
+	time.Sleep(50 * time.Millisecond)
+	far.Close(first)
+	opened <- openDial("ipc://sim")
+}
+
+func otherSender() {
+	d := openDial("ipc://other")
+	for {
+		far.SendF64(d, 1.0)
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func main() {
+	l := openListen("ipc://sim")
+	got := make(chan int, 1)
+	go countAll(l, got)
+	opened := make(chan int)
+	go dialers(opened)
+	<-opened
+	go countAll(openListen("ipc://other"), make(chan int, 1))
+	go otherSender()
+	second := <-opened
+	time.Sleep(4 * time.Second)
+	far.Close(l)
+	far.Close(second)
+	fmt.Println("got", <-got)
+}

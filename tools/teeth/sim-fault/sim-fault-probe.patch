@@ -1,0 +1,13 @@
+diff --git a/src/runtime/sim/sim_sched.c b/src/runtime/sim/sim_sched.c
+index b87772bf..283d6b1a 100644
+--- a/src/runtime/sim/sim_sched.c
++++ b/src/runtime/sim/sim_sched.c
+@@ -179,7 +179,7 @@ bool sim_fault_on(sim_fault_t fault) {
+ }
+ 
+ bool sim_fault_draw(sim_fault_t fault) {
+-    return sim_fault_on(fault) && sim_random_below(SIM_FAULT_ONE_IN) == 0;
++    return sim_fault_on(fault) && false;   /* CONTROL: no fault ever occurs */
+ }
+ 
+ uint64_t sim_trace_hash(void) {

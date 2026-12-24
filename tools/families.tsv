@@ -281,6 +281,7 @@ sim-entry-test	unit test binary	//tests/sim:sim_entry_test	tools/teeth/unit-test
 sim-false-deadlock-probe	concurrency probe (deterministic sim)	//tests/sim:sim_false_deadlock_probe	tools/teeth/concurrency/sim-false-deadlock-probe.patch
 sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch
 sim-far-probe	script probe (sim far)	//tests/probes:sim_far_probe	tools/teeth/sim-far/sim-far-probe.patch
+sim-fault-probe	script probe (sim fault)	//tests/probes:sim_fault_probe	tools/teeth/sim-fault/sim-fault-probe.patch
 sim-park-probe	parking probe (deterministic sim)	//tests/sim:sim_park_probe	tools/teeth/parking/early-unlock.patch
 sim-quantum-hash-probe	sim-quantum hash probe	//tests/probes:sim_quantum_hash_probe	tools/teeth/sim-quantum/sim-quantum-hash-probe.patch
 sim-quantum-kernel-probe	sim-quantum kernel probe	//tests/probes:sim_quantum_kernel_probe	tools/teeth/sim-quantum/sim-quantum-kernel-probe.patch

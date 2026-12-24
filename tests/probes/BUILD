@@ -5588,6 +5588,66 @@ test_suite(
     ],
 )
 
+# The network faults of --fault. The control of the gate turns every fault off.
+goo_script_probe(
+    name = "sim_fault_effects",
+    # medium: 32 s under asan here, and CI needs 1.6 times longer.
+    size = "medium",
+    script = "//:scripts/sim_fault_probe.sh",
+    args = ["effects"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_recover",
+    size = "small",
+    script = "//:scripts/sim_fault_probe.sh",
+    args = ["recover"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_report",
+    size = "small",
+    script = "//:scripts/sim_fault_probe.sh",
+    args = ["report"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_selftest",
+    size = "small",
+    script = "//:scripts/sim_fault_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_fault_probe",
+    tests = [
+        ":sim_fault_effects",
+        ":sim_fault_recover",
+        ":sim_fault_report",
+        ":sim_fault_selftest",
+    ],
+)
+
 goo_script_probe(
     name = "sim_regression_selftest",
     size = "small",

@@ -1,0 +1,83 @@
+// far_resend: a program that no network fault can break. The sender repeats each
+// number until the receiver confirms it, and the receiver ignores a number that it
+// has. The sum must be 1 + 2 + ... + 60 = 1830.
+package main
+
+import (
+	"far"
+	"fmt"
+	"time"
+)
+
+const count = 60
+
+// The next number, or -1 when the socket closed.
+func readNumber(h int) int {
+	v := far.RecvF64(h) catch e {
+		-1.0
+	}
+	return int(v)
+}
+
+// Confirms each number that comes, and adds it one time only.
+func receiver(url string, up chan int, sum chan int) {
+	l := far.Listen(url) catch e {
+		panic(e.Error())
+	}
+	up <- l
+	total := 0
+	next := 1
+	for next <= count {
+		n := readNumber(l)
+		if n == next {
+			total = total + n
+			next++
+		}
+		far.SendF64(l, float64(next-1))
+	}
+	sum <- total
+	// The last confirmation can be lost, so confirm until the socket closes.
+	for readNumber(l) > 0 {
+		far.SendF64(l, float64(count))
+	}
+}
+
+func readConfirmed(d int, confirmed chan int) {
+	for {
+		confirmed <- readNumber(d)
+	}
+}
+
+func sender(url string, done chan bool) {
+	d := far.Dial(url) catch e {
+		panic(e.Error())
+	}
+	confirmed := make(chan int, 64)
+	go readConfirmed(d, confirmed)
+	for i := 1; i <= count; i++ {
+		have := 0
+		for have < i {
+			far.SendF64(d, float64(i))
+			waiting := true
+			for waiting && have < i {
+				select {
+				case have = <-confirmed:
+				case <-time.After(60 * time.Millisecond):
+					waiting = false
+				}
+			}
+		}
+	}
+	done <- true
+}
+
+func main() {
+	up := make(chan int)
+	sum := make(chan int, 1)
+	done := make(chan bool)
+	go receiver("ipc://sim", up, sum)
+	<-up
+	go sender("ipc://sim", done)
+	<-done
+	fmt.Println("sum", <-sum)
+}
