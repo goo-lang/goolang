@@ -1,0 +1,14 @@
+// A map of ?int has the rule of a map of int: codegen extended a uint8 200
+// with its sign before it wrapped the value.
+package main
+
+import "fmt"
+
+func main() {
+	var x uint8 = 200
+	m := map[string]?int{}
+	m["a"] = x
+	if let v = m["a"] {
+		fmt.Println(v)
+	}
+}

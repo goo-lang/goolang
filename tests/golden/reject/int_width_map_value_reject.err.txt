@@ -1,0 +1,1 @@
+Map literal value 0 type 'uint8' is not compatible with declared value type 'int64'

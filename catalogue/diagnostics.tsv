@@ -13,6 +13,7 @@ f8906dfa	expression_checker.c	%s is marked generic but has no function signature
 04326273	expression_checker.c	'%s' is not a variant of enum '%s'
 cd910274	expression_checker.c	Array index must be integer, got %s
 dd33eb60	expression_checker.c	Bitwise not requires integer type, got %s
+9396c435	expression_checker.c	Cannot assign %s to %s
 d07b2217	expression_checker.c	Cannot borrow moved variable '%s'
 1c4e9f3c	expression_checker.c	Cannot call non-function type %s
 81b839ff	expression_checker.c	Cannot compare incompatible types %s and %s

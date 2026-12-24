@@ -553,12 +553,16 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
                     if (!check_interface_assign(checker, vt, want_val, v->pos)) {
                         return NULL;
                     }
-                } else if (!type_compatible(vt, want_val)) {
-                    type_error(checker, v->pos,
-                               "Map literal value %zu type '%s' is not compatible "
-                               "with declared value type '%s'",
-                               vi, type_to_string(vt), type_to_string(want_val));
-                    return NULL;
+                } else {
+                    const int width = int_width_mismatch(checker, v, vt, want_val);
+                    if (width < 0) { return NULL; }
+                    if (width > 0 || !type_compatible(vt, want_val)) {
+                        type_error(checker, v->pos,
+                                   "Map literal value %zu type '%s' is not compatible "
+                                   "with declared value type '%s'",
+                                   vi, type_to_string(vt), type_to_string(want_val));
+                        return NULL;
+                    }
                 }
             }
             expr->node_type = mt;
@@ -826,6 +830,23 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
 // value into the field with no conversion: a float64 in a float32 field reads as 0.
 static bool float_field_mismatch(const Type* value, const Type* field) {
     return field && type_is_float(field) && type_is_numeric(value) && value->kind != field->kind;
+}
+
+// Whether one value of a struct literal can go into its field. Reports why not.
+static bool check_field_value(TypeChecker* checker, ASTNode* value, Type* value_type,
+                              const char* name, Type* field_type) {
+    if (field_type && field_type->kind == TYPE_INTERFACE) {
+        return check_interface_assign(checker, value_type, field_type, value->pos) != 0;
+    }
+    const int width = int_width_mismatch(checker, value, value_type, field_type);
+    if (width < 0) { return false; }
+    if (width > 0 || !type_compatible(value_type, field_type) ||
+        float_field_mismatch(value_type, field_type)) {
+        type_error(checker, value->pos, "Cannot use %s as field '%s' of type %s",
+                   type_to_string(value_type), name, type_to_string(field_type));
+        return false;
+    }
+    return true;
 }
 
 // Composite field-init sink (task 3): adapt an untyped numeric-rooted field
@@ -1134,16 +1155,7 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
             // literal (error already emitted).
             vt = adapt_field_init_value(checker, v, field->type, vt);
             if (!vt) return NULL;
-            if (field->type && field->type->kind == TYPE_INTERFACE) {
-                if (!check_interface_assign(checker, vt, field->type, v->pos)) {
-                    return NULL;
-                }
-            } else if (!type_compatible(vt, field->type) || float_field_mismatch(vt, field->type)) {
-                type_error(checker, v->pos,
-                           "Cannot use %s as field '%s' of type %s",
-                           type_to_string(vt), name, type_to_string(field->type));
-                return NULL;
-            }
+            if (!check_field_value(checker, v, vt, name, field->type)) { return NULL; }
         }
     } else if (lit->field_count > 0) {
         if (lit->field_count != decl_count) {
@@ -1159,17 +1171,7 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
             // Task 3: same field-value adaptation as the keyed loop above.
             vt = adapt_field_init_value(checker, v, fields[i].type, vt);
             if (!vt) return NULL;
-            if (fields[i].type && fields[i].type->kind == TYPE_INTERFACE) {
-                if (!check_interface_assign(checker, vt, fields[i].type, v->pos)) {
-                    return NULL;
-                }
-            } else if (!type_compatible(vt, fields[i].type) || float_field_mismatch(vt, fields[i].type)) {
-                type_error(checker, v->pos,
-                           "Cannot use %s as field '%s' of type %s",
-                           type_to_string(vt), fields[i].name,
-                           type_to_string(fields[i].type));
-                return NULL;
-            }
+            if (!check_field_value(checker, v, vt, fields[i].name, fields[i].type)) { return NULL; }
         }
     }
     // Empty literal `Point{}` — all fields zero-valued, nothing to check.
@@ -2284,6 +2286,23 @@ int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected) {
     return adapt_untyped_int_operand(checker, value, expected, 0, 1) ? 1 : -1;
 }
 
+// type_compatible takes each pair of integers, and codegen extends a narrower
+// value with its sign, so a uint8 200 arrives in an int as -56. Arguments and
+// results without `!` refuse this in their own checks; the other sinks that
+// refuse it call this.
+int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target) {
+    if (target && target->kind == TYPE_NULLABLE) { target = target->data.nullable.base_type; }
+    if (!type_is_integer(type) || !type_is_integer(target) || type_size(type) == type_size(target)) {
+        return 0;
+    }
+    // `1 << n` takes its type from the target (issue #582).
+    const int shift = adapt_int_shift(checker, value, target);
+    if (shift != 0) { return shift < 0 ? -1 : 0; }
+    const int fit = check_const_int_expr_fits(checker, value, target);
+    if (fit != 0) { return fit < 0 ? -1 : 0; }
+    return 1;
+}
+
 // Go rejects a CONSTANT negative shift count at compile time ("invalid
 // negative shift count"); a runtime-value count panics instead (codegen's
 // shneg guard). Returns 0 (and reports) iff the count folds to a constant
@@ -2344,6 +2363,13 @@ static bool check_compound_operator(TypeChecker* checker, TokenType base_op,
         default:
             return type_check_bitwise_op(checker, target_type, value_type, base_op, pos) != NULL;
     }
+}
+
+// Is `target` the `m[k]` of a map store?
+static bool is_map_element(const ASTNode* target) {
+    if (target->type != AST_INDEX_EXPR) { return false; }
+    const Type* base = ((const IndexExprNode*)target)->expr->node_type;
+    return base && base->kind == TYPE_MAP;
 }
 
 // CHANGE-TOGETHER (task 2, checker/codegen hygiene): this function is the
@@ -2607,6 +2633,17 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
                 check_const_int_expr_fits(checker, binary->right, left_type) < 0) {
                 result_type = NULL;
                 break;
+            }
+            if (binary->operator == TOKEN_ASSIGN && is_map_element(binary->left)) {
+                const int width = int_width_mismatch(checker, binary->right, right_type, left_type);
+                if (width > 0) {
+                    type_error(checker, expr->pos, "Cannot assign %s to %s",
+                               type_to_string(right_type), type_to_string(left_type));
+                }
+                if (width != 0) {
+                    result_type = NULL;
+                    break;
+                }
             }
             result_type = type_check_assignment_op(checker, binary->left, left_type, right_type, binary->right, expr->pos);
             if (result_type &&
@@ -5869,14 +5906,16 @@ Type* type_check_catch_expr(TypeChecker* checker, ASTNode* expr) {
     // expression (e.g. `fmt.Println(e)`) is a side-effect-only handler that
     // recovers with the zero value of T — that is allowed and not checked here.
     ASTNode* trailing = ast_block_trailing_expr(catch_expr->catch_body);
-    if (trailing && trailing->node_type &&
-        trailing->node_type->kind != TYPE_VOID &&
-        !type_compatible(trailing->node_type, value_type)) {
-        type_error(checker, trailing->pos,
-                   "catch handler value of type %s is not assignable to %s",
-                   type_to_string(trailing->node_type),
-                   type_to_string(value_type));
-        return NULL;
+    if (trailing && trailing->node_type && trailing->node_type->kind != TYPE_VOID) {
+        const int width = int_width_mismatch(checker, trailing, trailing->node_type, value_type);
+        if (width < 0) { return NULL; }
+        if (width > 0 || !type_compatible(trailing->node_type, value_type)) {
+            type_error(checker, trailing->pos,
+                       "catch handler value of type %s is not assignable to %s",
+                       type_to_string(trailing->node_type),
+                       type_to_string(value_type));
+            return NULL;
+        }
     }
 
     expr->node_type = value_type;

@@ -1,0 +1,143 @@
+// The legal forms of the integer width rule (gap 34). A struct field, a map
+// value, the value of a !T result and the value of a catch handler refuse an
+// integer of another width that is not a constant. Each form below stays
+// legal. The reject side is tests/golden/reject/int_width_*.
+package main
+
+import "fmt"
+
+type M int8
+
+type S struct{ n int }
+
+type Narrow struct{ n uint8 }
+
+type Signed struct{ n int32 }
+
+type Unsigned struct{ n uint32 }
+
+type Wide struct{ n int64 }
+
+type Opt struct{ n ?uint8 }
+
+const small = 200
+
+func literal() !uint8 {
+	return 200
+}
+
+func named() !uint8 {
+	return small
+}
+
+func shifted(n int) !uint8 {
+	return 1 << n
+}
+
+func converted(x uint8) !int {
+	return int(x)
+}
+
+func same(x uint8) !uint8 {
+	return x
+}
+
+// A type parameter has no width until the instance gives it one.
+func generic[T any](x T) !T {
+	return x
+}
+
+func fail() !uint8 {
+	return error("e")
+}
+
+func failInt() !int {
+	return error("e")
+}
+
+func fields() {
+	var x uint8 = 200
+	var m M = 5
+	var u uint32 = 7
+	var i int32 = -1
+	var w int = 9
+	var b byte = 65
+	var r rune = 66
+	a := S{200}
+	c := S{n: small}
+	d := S{int(x)}
+	e := S{int(m)}
+	fmt.Println(a.n, c.n, d.n, e.n)
+	f := Narrow{x}
+	g := Narrow{b}
+	h := Signed{r}
+	fmt.Println(f.n, g.n, h.n)
+	// The same width with the other sign, and int64 with int.
+	j := Signed{u}
+	k := Unsigned{i}
+	l := Wide{w}
+	fmt.Println(j.n, k.n, l.n)
+	n := 3
+	p := Narrow{1 << n}
+	fmt.Println(p.n)
+	q := Opt{small}
+	if let v = q.n {
+		fmt.Println(v)
+	}
+	o := Opt{1 << n}
+	if let v = o.n {
+		fmt.Println(v)
+	}
+}
+
+func maps() {
+	var x uint8 = 200
+	lit := map[string]int{"a": 200, "b": small, "c": int(x)}
+	fmt.Println(lit["a"], lit["b"], lit["c"])
+	set := map[string]uint8{"same": x}
+	n := 3
+	set["lit"] = 100
+	set["const"] = small
+	set["shift"] = 1 << n
+	set["conv"] = uint8(n)
+	fmt.Println(set["same"], set["lit"], set["const"], set["shift"], set["conv"])
+	nested := map[string][]S{"a": []S{S{int(x)}}}
+	fmt.Println(nested["a"][0].n)
+	opt := map[string]?uint8{}
+	opt["a"] = small
+	opt["b"] = 1 << n
+	if let v = opt["a"] {
+		fmt.Println(v)
+	}
+	if let v = opt["b"] {
+		fmt.Println(v)
+	}
+}
+
+func results() {
+	var x uint8 = 200
+	fmt.Println(literal() catch e { 0 })
+	fmt.Println(named() catch e { 0 })
+	fmt.Println(shifted(3) catch e { 0 })
+	fmt.Println(converted(x) catch e { 0 })
+	fmt.Println(same(x) catch e { 0 })
+	fmt.Println(generic(x) catch e { x })
+	fmt.Println(generic(5000000000) catch e { 0 })
+}
+
+func handlers() {
+	var x uint8 = 200
+	n := 3
+	fmt.Println(fail() catch e { 100 })
+	fmt.Println(fail() catch e { small })
+	fmt.Println(fail() catch e { 1 << n })
+	fmt.Println(fail() catch e { x })
+	fmt.Println(failInt() catch e { int(x) })
+}
+
+func main() {
+	fields()
+	maps()
+	results()
+	handlers()
+}
