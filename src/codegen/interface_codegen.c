@@ -922,7 +922,11 @@ LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* 
     // If a builder-free path ever calls this, switch to a module-level constant
     // string global (see codegen_const_string_value in composite_codegen.c).
 
-    LLVMValueRef fmt_fn = codegen_get_or_emit_type_fmt(codegen, checker, concrete, pointer_form, pos);
+    // Only the runtime calls the formatter, and the formatter allocates strings. A
+    // freestanding object has neither.
+    LLVMValueRef fmt_fn = codegen->freestanding
+        ? LLVMConstNull(ptrty)
+        : codegen_get_or_emit_type_fmt(codegen, checker, concrete, pointer_form, pos);
     if (!fmt_fn) {
         free(symbol);
         return NULL;

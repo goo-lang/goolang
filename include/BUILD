@@ -354,6 +354,24 @@ cc_library(
 # ---------------------------------------------------------------------------
 
 cc_library(
+    name = "freestanding_h",
+    hdrs = ["freestanding.h"],
+    includes = ["."],
+    visibility = [
+        "//src/codegen:__pkg__",
+        "//src/compiler:__pkg__",
+    ],
+    deps = [":codegen_h"],
+)
+
+# The contract that the C program of a freestanding object includes. No file of the
+# compiler includes it, and the probe compiles it with the pinned clang.
+exports_files(
+    ["goo_freestanding.h"],
+    visibility = ["//tests/probes:__pkg__"],
+)
+
+cc_library(
     name = "codegen_h",
     hdrs = [
         "codegen.h",

@@ -56,12 +56,15 @@ jobs:
       # python3-jsonschema: //tests/probes:findings_probe validates its merged
       #   SARIF with it (sarif_merge.py --validate). The owner approved this
       #   one package from the Ubuntu 24.04 archive (2026-12-01).
+      # qemu-user: //tests/probes:freestanding_run_{arm,riscv64} run their program
+      #   in qemu-arm and qemu-riscv64. The owner approved this one package
+      #   (2026-12-24).
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
@@ -260,7 +263,7 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
@@ -449,12 +452,13 @@ jobs:
       # No libstdc++, zlib or zstd package: the sysroot holds them. Under asan
       # and ubsan the probes link Goo programs with the same downloaded clang
       # (tools/san), and under tsan with the host gcc of the runner image.
+      # qemu-user: as in the `bazel test //...` job.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bison clang
+            bison clang qemu-user
 
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached

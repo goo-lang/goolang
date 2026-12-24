@@ -129,6 +129,8 @@ jobs:
         #   merged SARIF against the vendored schema (task 17); apt, not pip,
         #   since Ubuntu 24.04's system pip is externally managed (PEP 668)
         #   and every other tool here already comes from apt.
+        # qemu-user: the freestanding_run_arm and freestanding_run_riscv64 Bazel tests
+        #   run their program in it.
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
@@ -136,7 +138,7 @@ jobs:
             make gcc-14 libstdc++-14-dev bison clang libblocksruntime-dev \
             valgrind cmake \
             libjson-c-dev libcurl4-openssl-dev zlib1g-dev libzstd-dev \
-            cppcheck python3-jsonschema
+            cppcheck python3-jsonschema qemu-user
 
       - name: Tool versions
         run: |

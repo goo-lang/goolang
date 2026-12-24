@@ -142,6 +142,7 @@ floatmod-reject-probe	fixture probe (example)	//tests/probes:floatmod_reject_pro
 forward-ref-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:forward_ref_probe	tools/teeth/fixture-probe-generated-source/forward-ref-probe.patch
 fpga-equiv-probe	behaviour probe	//tests/probes:fpga_equiv_probe	tools/teeth/behaviour-probe/fpga-equiv-probe.patch
 fpga-equiv-selftest	self-test	//tests/probes:fpga_equiv_selftest	tools/teeth/self-test/fpga-equiv-selftest.patch
+freestanding-probe	script probe (freestanding)	//tests/probes:freestanding_probe	tools/teeth/freestanding/freestanding-probe.patch
 frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/teeth/self-test/frontend-diff-selftest.patch
 funcnil-abort-probe	fixture probe (example)	//tests/probes:funcnil_abort_probe	tools/teeth/fixture-probe-example/run.sh
 funcval-nilcmp-probe	fixture probe (example)	//tests/probes:funcval_nilcmp_probe	tools/teeth/fixture-probe-example/run.sh

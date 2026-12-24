@@ -27,6 +27,44 @@ must use ymm registers in `axpy`, and the default and `x86-64` builds must
 not. `target_cpu_selftest` proves the probe can go red. Both need an x86_64
 host with AVX2 to run the haswell build.
 
+## `--target`
+
+`goo build --target i386-unknown-none-elf -O 2 -o frames.o frames.goo` writes one ELF
+object for a C kernel. There is no Goo runtime, no libc and no start code, and nothing
+is linked. The targets are `i386-unknown-none-elf`, `armv5te-none-eabi` and
+`riscv64-unknown-none-elf` (`rv64imac`, ABI `lp64`). The design is
+`docs/superpowers/specs/2026-12-24-freestanding-object-design.md`.
+
+- **The contract is one rule.** The object may refer only to the five failure hooks of
+  `include/goo_freestanding.h`, which the kernel defines. `freestanding_check_object`
+  reads the symbol table of the finished object, so it also sees the calls that the
+  back end adds (`__udivdi3` for a division of two 64-bit integers on i386). When the
+  check fails, no file is written.
+- One addition for `armv5te-none-eabi`: the processor has no divide instruction, so the
+  object may also call the `__aeabi_` division functions of libgcc. The kernel links them.
+- The rule refuses each form that allocates or needs the runtime: `append`, a map, a
+  goroutine, `defer`, `println`, a local whose address escapes, a closure that captures,
+  `error("...")`, and `==` on two strings.
+- The target has soft floats, so the object never uses the floating-point registers.
+  Arithmetic on a float is a call (`__muldf3`), and the rule refuses it.
+- Refused at the source: `func main`, and a package variable whose initialiser needs
+  code at start. Codegen folds only a literal and a composite of literals, so
+  `var level int8 = -5` and `var size uint64 = 4 * 1024` are refused. A top-level name
+  with the prefix `goo_` is refused too, because the runtime uses it.
+- C sees a top-level function if each parameter and the result is an integer, a `bool` or
+  a pointer, and a package variable of these types, or of arrays and structs of them.
+  Everything else is internal, so a wrong call from C is a link error. `int` is
+  `int64_t` in C on each target.
+- A clear or a copy of a large value is a loop in the object (`goo.fill`, `goo.copy`),
+  because the back end turns the LLVM intrinsic into a call of `memset` or `memcpy`.
+- The target table in `src/codegen/freestanding.c` is closed: one row for each triple
+  that the gate runs.
+
+Gated by `//tests/probes:freestanding_probe` (`scripts/freestanding_probe.sh`). It links
+`tests/freestanding/frames.goo` with `caller.c`, a C program with no libc, for each target
+and runs it. The machine must run 32-bit programs and have `qemu-arm` and `qemu-riscv64`
+(package `qemu-user`). If one of these is missing, the gate fails.
+
 ## Linking
 
 `bin/goo` links a program by forking the system C toolchain: `gcc` on Linux,

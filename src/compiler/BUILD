@@ -73,6 +73,7 @@ cc_binary(
         "//include:diagnostic_h",
         "//include:error_h",
         "//include:escape_core_h",
+        "//include:freestanding_h",
         "//include:import_resolver_h",
         "//include:json_writer_h",
         "//include:lexer_h",

@@ -1,0 +1,19 @@
+// An imported package. Its functions are no C symbols, and Listed, which nothing calls,
+// must not bring the allocator into the object.
+package bits
+
+// The names of a variable and of a function of package frames. C must not get these.
+var signed_byte int8 = 1
+var primes_sum uint32 = 2
+
+func Low(x uint8) bool {
+	return (x & 1) != 0
+}
+
+func Listed(x int32) []int32 {
+	return append([]int32{}, x)
+}
+
+func Own() int32 {
+	return int32(signed_byte) + int32(primes_sum)
+}
