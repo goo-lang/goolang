@@ -2267,7 +2267,10 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
     if (!goo_fold_const_int_signed(checker, value, &folded)) { return 0; }
     // int32 and uint32 together: -2147483648 to 4294967295.
     const bool negative = folded.sign == GOO_CONST_NEG;
-    const bool fits = negative ? ((int64_t)folded.bits >= INT32_MIN) : (folded.bits <= UINT32_MAX);
+    bool fits = folded.bits <= (uint64_t)UINT32_MAX;
+    if (negative) {
+        fits = (int64_t)folded.bits >= (int64_t)INT32_MIN;
+    }
     if (!fits) {
         type_error(checker, value->pos,
                    "extern \"C\": a constant in the variable part has 32 bits. Write int64(x) or uint64(x).");
