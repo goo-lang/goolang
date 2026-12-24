@@ -153,7 +153,8 @@ static LLVMValueRef c_string(CodeGenerator* codegen, TypeChecker* checker, ASTNo
 
 // Convert an integer or a bool to `to`, with the sign of its Goo type.
 static LLVMValueRef to_width(CodeGenerator* codegen, LLVMValueRef value, const Type* from, LLVMTypeRef to) {
-    if (LLVMGetTypeKind(to) != LLVMIntegerTypeKind) {
+    const bool is_integer_target = LLVMGetTypeKind(to) == LLVMIntegerTypeKind;
+    if (!is_integer_target) {
         return value;
     }
     const bool is_signed = type_is_integer(from) && type_is_signed(from);

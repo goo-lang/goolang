@@ -1677,7 +1677,9 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // call resolution.
     LLVMValueRef function = LLVMGetNamedFunction(codegen->module, symbol_name);
     if (codegen_takes_extern_symbol(codegen, function, func_decl->base.pos)) {
-        if (param_types) free(param_types);
+        if (param_types) {
+            free(param_types);
+        }
         free(mangled);
         free(pkg_mangled);
         return 0;

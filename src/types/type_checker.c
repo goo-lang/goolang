@@ -876,9 +876,13 @@ ASTNode* type_checker_declared_type_node(const TypeChecker* checker, const char*
     const struct DeclUnit* unit = checker->decl_unit;
     for (size_t i = 0; unit && i < unit->count; i++) {
         const ASTNode* decl = unit->decls[i].decl;
-        if (decl->type != AST_TYPE_DECL) continue;
+        if (decl->type != AST_TYPE_DECL) {
+            continue;
+        }
         const TypeDeclNode* type = (const TypeDeclNode*)decl;
-        if (type->name && strcmp(type->name, name) == 0) return type->type;
+        if (type->name && strcmp(type->name, name) == 0) {
+            return type->type;
+        }
     }
     return NULL;
 }
@@ -1944,12 +1948,17 @@ static int name_is_shadowable_call_builtin(const char* name) {
 }
 
 void type_checker_evict_builtin(TypeChecker* checker, const char* name) {
-    if (!name_is_shadowable_call_builtin(name)) return;
+    if (!name_is_shadowable_call_builtin(name)) {
+        return;
+    }
     Variable* prev = NULL;
     for (Variable* v = checker->current_scope->variables; v; v = v->next) {
         if (v->is_builtin && strcmp(v->name, name) == 0) {
-            if (prev) prev->next = v->next;
-            else checker->current_scope->variables = v->next;
+            if (prev) {
+                prev->next = v->next;
+            } else {
+                checker->current_scope->variables = v->next;
+            }
             variable_free(v);
             break;
         }
@@ -5919,9 +5928,13 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
 
 // go and defer make a value of the function, and a C function has none.
 static bool reject_extern_statement(TypeChecker* checker, const ASTNode* call, const char* statement) {
-    if (call->type != AST_CALL_EXPR) return true;
+    if (call->type != AST_CALL_EXPR) {
+        return true;
+    }
     const Variable* function = type_check_extern_callee(checker, ((const CallExprNode*)call)->function);
-    if (!function) return true;
+    if (!function) {
+        return true;
+    }
     type_error(checker, call->pos, "extern \"C\": %s cannot run '%s'. Call it in a Goo function, and use %s on that.",
                statement, function->name, statement);
     return false;
@@ -5934,7 +5947,9 @@ int type_check_go_stmt(TypeChecker* checker, ASTNode* stmt) {
     
     // Type check the function call expression
     if (go_stmt->call) {
-        if (!reject_extern_statement(checker, go_stmt->call, "go")) return 0;
+        if (!reject_extern_statement(checker, go_stmt->call, "go")) {
+            return 0;
+        }
         Type* call_type = type_check_expression(checker, go_stmt->call);
         if (!call_type) return 0;
         
@@ -5983,7 +5998,9 @@ int type_check_defer_stmt(TypeChecker* checker, ASTNode* stmt) {
             type_error(checker, stmt->pos, "defer requires a function call");
             return 0;
         }
-        if (!reject_extern_statement(checker, defer_stmt->call, "defer")) return 0;
+        if (!reject_extern_statement(checker, defer_stmt->call, "defer")) {
+            return 0;
+        }
         Type* call_type = type_check_expression(checker, defer_stmt->call);
         if (!call_type) return 0;
         if (!defer_bind_receiver(checker, ((CallExprNode*)defer_stmt->call)->function)) { return 0; }

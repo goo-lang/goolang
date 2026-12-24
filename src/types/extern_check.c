@@ -128,7 +128,8 @@ static int check_params(TypeChecker* checker, ExternDeclNode* decl, Type** types
             (void)snprintf(what, sizeof(what), "parameter %zu", index + 1U);
         }
         bool is_size = false;
-        types[index] = crossing_type(checker, param->type, what, true, &is_size);
+        ASTNode* type_node = param->type;
+        types[index] = crossing_type(checker, type_node, what, true, &is_size);
         if (!types[index]) {
             return 0;
         }
@@ -221,7 +222,9 @@ int type_check_extern_decl(TypeChecker* checker, ExternDeclNode* decl) {
     if (!type) {
         return 0;
     }
-    type->data.function.is_variadic = variadic ? 1 : 0;
+    if (variadic) {
+        type->data.function.is_variadic = 1;
+    }
     type->data.function.extern_decl = (ASTNode*)decl;
     return declare_function(checker, decl, type);
 }
@@ -247,7 +250,10 @@ Variable* type_check_extern_callee(TypeChecker* checker, const ASTNode* callee) 
         if (selector->expr->type == AST_IDENTIFIER) {
             const Variable* package = type_checker_lookup_variable(checker, ((const IdentifierNode*)selector->expr)->name);
             const bool is_package = package && package->package && package->type->kind == TYPE_PACKAGE;
-            found = is_package ? scope_lookup_variable(package->package->exports, selector->selector) : NULL;
+            if (is_package) {
+                Scope* exports = package->package->exports;
+                found = scope_lookup_variable(exports, selector->selector);
+            }
         }
     }
     return is_extern_function(found) ? found : NULL;
