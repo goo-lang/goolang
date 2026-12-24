@@ -1,0 +1,31 @@
+// extern, from, asm, volatile, inline and size_t are ordinary names.
+package main
+
+import "fmt"
+
+type size_t struct {
+	from, asm int
+}
+
+type extern struct {
+	volatile int
+	inline   string
+}
+
+func from(extern int, asm int) (volatile int) {
+	inline := extern * asm
+	return inline
+}
+
+func main() {
+	var s size_t
+	s.from = 3
+	s.asm = 4
+	e := extern{volatile: from(s.from, s.asm), inline: "C"}
+	fmt.Println(e.volatile, e.inline)
+	extern := 2
+	asm := extern + 1
+	volatile := asm * asm
+	inline := volatile - 1
+	fmt.Println(extern, asm, volatile, inline)
+}

@@ -99,6 +99,7 @@ doc-claims-probe	meta-gate	//tests/probes:doc_claims_probe	tools/teeth/meta-gate
 embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_ambiguous_reject_probe	tools/teeth/fixture-probe-generated-source/embed-ambiguous-reject-probe.patch
 embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_badtype_reject_probe	tools/teeth/fixture-probe-generated-source/embed-badtype-reject-probe.patch
 embed-dup-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_dup_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
+extern-c-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:extern_c_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-enum-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_enum_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-iface-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_iface_probe	tools/teeth/fixture-probe-generated-source/embed-iface-probe.patch
 embed-literal-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_literal_reject_probe	tools/teeth/fixture-probe-generated-source/embed-literal-reject-probe.patch

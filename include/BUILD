@@ -354,6 +354,33 @@ cc_library(
 # ---------------------------------------------------------------------------
 
 cc_library(
+    name = "c_abi_h",
+    hdrs = ["c_abi.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [":types_h"],
+)
+
+cc_library(
+    name = "extern_check_h",
+    hdrs = ["extern_check.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":ast_h",
+        ":types_h",
+    ],
+)
+
+cc_library(
+    name = "extern_codegen_h",
+    hdrs = ["extern_codegen.h"],
+    includes = ["."],
+    visibility = ["//src/codegen:__pkg__"],
+    deps = [":codegen_h"],
+)
+
+cc_library(
     name = "freestanding_h",
     hdrs = ["freestanding.h"],
     includes = ["."],

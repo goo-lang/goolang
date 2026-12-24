@@ -158,6 +158,9 @@ struct Type {
             // (type_new), so every OTHER creation site defaults this to 0
             // with no explicit initialization needed.
             int has_comptime_params;
+            // The ExternDeclNode of an extern "C" function, else NULL. Such a function
+            // is only called, so no other value has this type. Borrowed from the AST.
+            struct ASTNode* extern_decl;
         } function;
         
         // Pointer type
@@ -1453,6 +1456,17 @@ int chan_send_const_int_gate(TypeChecker* checker, ASTNode* value_expr,
 // "constant %lld overflows %s" diagnostic already emitted at expr's
 // position). See the definition (type_checker.c) for the negated/
 // bare_literal reconstruction rules per shape class.
+// The type node of the `type name ...` declaration of the unit that is checked now,
+// or NULL.
+struct ASTNode* type_checker_declared_type_node(const TypeChecker* checker, const char* name);
+// A declaration of a program can take the name of a builtin such as len or close:
+// remove the builtin from the current scope.
+void type_checker_evict_builtin(TypeChecker* checker, const char* name);
+// Adapt a constant initializer to the declared type. 0 after a diagnostic.
+int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* declared);
+// An untyped integer constant in the variable part of a C call has 32 bits. 0: `value`
+// is no untyped integer constant. 1: it has 32 bits now. -1: too large, reported.
+int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value);
 int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
                               Type* target);
 

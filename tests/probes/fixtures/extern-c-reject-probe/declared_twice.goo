@@ -1,0 +1,8 @@
+// want: 'f' already declared
+package main
+
+extern "C" func f(n int32)
+extern "C" func f(n int64)
+
+func main() {
+}

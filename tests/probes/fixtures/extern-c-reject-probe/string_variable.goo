@@ -1,0 +1,9 @@
+// want: argument 1 must be a constant string, because C needs a NUL at the end. Use *uint8 for a buffer.
+package main
+
+extern "C" func f(s string)
+
+func main() {
+	s := "a"
+	f(s)
+}

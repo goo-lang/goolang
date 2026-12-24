@@ -1,0 +1,8 @@
+// want: wrong number of arguments to 'f': want 1, got 2
+package main
+
+extern "C" func f(n int32)
+
+func main() {
+	f(1, 2)
+}

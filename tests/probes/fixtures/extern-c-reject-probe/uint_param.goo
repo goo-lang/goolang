@@ -1,0 +1,7 @@
+// want: parameter 'n' has type uint, and C unsigned int has 32 bits. Use uint32 or uint64.
+package main
+
+extern "C" func f(n uint)
+
+func main() {
+}

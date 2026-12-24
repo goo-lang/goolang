@@ -771,6 +771,8 @@ ExternDeclNode* ast_extern_decl_new(const char* name, const char* abi, ASTNode* 
     node->library = str_dup(library);
     node->params = params;
     node->return_type = return_type;
+    node->size_params = 0;
+    node->size_result = false;
     
     return node;
 }

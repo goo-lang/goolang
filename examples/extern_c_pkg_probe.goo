@@ -1,0 +1,15 @@
+// An extern "C" declaration in an imported package.
+package main
+
+import (
+	"fmt"
+	"./externpkg"
+)
+
+// The same C function again, in another package.
+extern "C" func toupper(c int32) int32
+
+func main() {
+	fmt.Println(externpkg.Upper('q'), toupper('r'))
+	fmt.Println(externpkg.Length())
+}

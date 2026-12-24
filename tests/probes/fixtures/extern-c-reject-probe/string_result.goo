@@ -1,0 +1,7 @@
+// want: the result has type string, which cannot cross a C call
+package main
+
+extern "C" func f() string
+
+func main() {
+}

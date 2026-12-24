@@ -11,7 +11,7 @@
 //                          argument is not referenced after the call returns.
 // A user function of the same name is never routed here (callers check the
 // user-function registry first), so shadowing is analysed by its real body.
-static bool is_nonretaining_builtin(const char* name) {
+bool goo_name_is_nonretaining_builtin(const char* name) {
     if (!name) return false;
     return strcmp(name, "len") == 0
         || strcmp(name, "cap") == 0
@@ -38,7 +38,7 @@ bool goo_callee_is_non_retaining(const ASTNode* call_function) {
     if (!call_function) return false;
 
     if (call_function->type == AST_IDENTIFIER) {
-        return is_nonretaining_builtin(((const IdentifierNode*)call_function)->name);
+        return goo_name_is_nonretaining_builtin(((const IdentifierNode*)call_function)->name);
     }
 
     if (call_function->type == AST_SELECTOR_EXPR) {

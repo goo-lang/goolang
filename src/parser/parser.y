@@ -153,7 +153,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 
 // Goo Extension Keywords
 %token COMPTIME "'comptime'" CONCEPT "'concept'" PUB "'pub'" SUB "'sub'" REQ "'req'" REP "'rep'" PUSH "'push'" PULL "'pull'" TRY "'try'" CATCH "'catch'" UNSAFE "'unsafe'" ASM "'asm'" ARENA "'arena'"
-%token EXTERN "'extern'" FROM "'from'" VOLATILE "'volatile'" INLINE "'inline'" NO_STD "'no_std'"
+%token VOLATILE "'volatile'" INLINE "'inline'" NO_STD "'no_std'"
 %token PARALLEL "'parallel'" REDUCE "'reduce'" BARRIER "'barrier'" ATOMIC "'atomic'" THREAD_LOCAL "'thread_local'"
 %token OWNED "'owned'" BORROWED "'borrowed'" SHARED "'shared'" LET "'let'" MATCH "'match'"
 // P5.10: the GPU (KERNEL DEVICE HOST GLOBAL SHARED_MEM CONSTANT LOCAL) and
@@ -206,7 +206,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %type <node> package_clause import_decl_list import_decl import_spec import_spec_list
 %type <node> opt_import_decl_list opt_top_level_decl_list
 %type <node> top_level_decl_list top_level_decl
-%type <node> declaration func_decl var_decl const_decl type_decl concept_decl short_var_decl extern_decl
+%type <node> declaration func_decl var_decl const_decl type_decl concept_decl short_var_decl extern_c_decl
 %type <node> const_spec_t const_spec_last const_spec_list_t const_spec_list
 %type <node> var_spec var_spec_list var_member
 %type <node> concept_body concept_requirement_list concept_requirement type_param_list type_param
@@ -416,6 +416,28 @@ top_level_decl:
     | func_decl SEMICOLON { $$ = $1; }
     | concept_decl { $$ = $1; }
     | concept_decl SEMICOLON { $$ = $1; }
+    | extern_c_decl { $$ = $1; }
+    ;
+
+// `extern "C" func name(params) result`. `extern` is an ordinary identifier, so the
+// action checks the word. The lexer gives the semicolon at the end of the line.
+extern_c_decl:
+    identifier STRING_LITERAL FUNC identifier LPAREN RPAREN SEMICOLON {
+        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, NULL, NULL, POS(@1));
+        if (!$$) { YYERROR; }
+    }
+    | identifier STRING_LITERAL FUNC identifier LPAREN func_params RPAREN SEMICOLON {
+        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, $6, NULL, POS(@1));
+        if (!$$) { YYERROR; }
+    }
+    | identifier STRING_LITERAL FUNC identifier LPAREN RPAREN func_result SEMICOLON {
+        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, NULL, $7, POS(@1));
+        if (!$$) { YYERROR; }
+    }
+    | identifier STRING_LITERAL FUNC identifier LPAREN func_params RPAREN func_result SEMICOLON {
+        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, $6, $8, POS(@1));
+        if (!$$) { YYERROR; }
+    }
     ;
 
 
@@ -423,7 +445,6 @@ declaration:
     var_decl { $$ = $1; if ($$) $$->pos = POS(@1); }
     | const_decl { $$ = $1; if ($$) $$->pos = POS(@1); }
     | type_decl { $$ = $1; if ($$) $$->pos = POS(@1); }
-    | extern_decl { $$ = $1; if ($$) $$->pos = POS(@1); }
     ;
 
 // Function declaration
@@ -639,7 +660,7 @@ func_signature:
     | LPAREN func_params RPAREN func_result {
         reinterpret_grouped_names($2); // Go grouped params `(x, y int)`
         // TODO: still drops the result for func_signature's OTHER callers
-        // (attribute/comptime/unsafe/extern/kernel decls going through this
+        // (attribute/comptime/unsafe/kernel decls going through this
         // rule) — pre-existing, tracked separately. func_type reads the
         // side-channel above instead of $$, so it isn't affected by this gap.
         $$ = $2;
@@ -3053,26 +3074,6 @@ ownership_qualifier:
     OWNED { $$ = NULL; /* TODO: Create ownership node */ }
     | BORROWED { $$ = NULL; }
     | SHARED { $$ = NULL; }
-    ;
-
-extern_decl:
-    EXTERN STRING_LITERAL identifier func_signature {
-        // extern "C" function_name(params) -> return_type
-        IdentifierNode* ident = (IdentifierNode*)$3;
-        ExternDeclNode* extern_node = ast_extern_decl_new(ident->name, $2.data, $4, NULL, NULL, get_current_position());
-        free($2.data);
-        ast_node_free($3);
-        $$ = (ASTNode*)extern_node;
-    }
-    | EXTERN STRING_LITERAL identifier func_signature FROM STRING_LITERAL {
-        // extern "C" function_name(params) -> return_type from "library"
-        IdentifierNode* ident = (IdentifierNode*)$3;
-        ExternDeclNode* extern_node = ast_extern_decl_new(ident->name, $2.data, $4, NULL, $6.data, get_current_position());
-        free($2.data);
-        free($6.data);
-        ast_node_free($3);
-        $$ = (ASTNode*)extern_node;
-    }
     ;
 
 attribute:

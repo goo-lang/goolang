@@ -1,0 +1,9 @@
+// want: parameter 'n' has type int, and C int has 32 bits
+package main
+
+type Count int
+type Total Count
+extern "C" func f(n Total)
+
+func main() {
+}

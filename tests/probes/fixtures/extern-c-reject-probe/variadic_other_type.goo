@@ -1,0 +1,7 @@
+// want: a variadic C function has ...any, and no other ...T
+package main
+
+extern "C" func f(n int32, v ...int32)
+
+func main() {
+}

@@ -1,0 +1,15 @@
+// An imported package that declares C functions. The C symbol has no package prefix.
+package externpkg
+
+extern "C" func toupper(c int32) int32
+extern "C" func strlen(s string) size_t
+extern "C" func Abs(n int32) int32
+
+func Upper(c int32) int32 {
+	return toupper(c)
+}
+
+func Length() uint64 {
+	const word = "package"
+	return strlen(word)
+}

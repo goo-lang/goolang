@@ -999,6 +999,10 @@ typedef struct {
     struct ASTNode* params;     // Parameter list
     struct ASTNode* return_type; // Return type
     char* library;              // Optional library name
+    // The checker sets these. C size_t is uint64 in Goo, and it has the width of a
+    // pointer of the target at the call: bit i is the parameter i.
+    uint64_t size_params;
+    bool size_result;
 } ExternDeclNode;
 
 // Attribute node

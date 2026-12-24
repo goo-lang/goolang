@@ -1,0 +1,9 @@
+// want: a C function cannot take a spread slice
+package main
+
+extern "C" func f(s string, v ...any)
+
+func main() {
+	v := []any{}
+	f("%d", v...)
+}

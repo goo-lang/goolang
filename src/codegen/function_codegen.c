@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "extern_codegen.h"
 #include "comptime.h"
 #include "value_scope.h"
 #include "local_escape.h"
@@ -1675,6 +1676,12 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // LLVMAddFunction under the same name would make LLVM rename it and break
     // call resolution.
     LLVMValueRef function = LLVMGetNamedFunction(codegen->module, symbol_name);
+    if (codegen_takes_extern_symbol(codegen, function, func_decl->base.pos)) {
+        if (param_types) free(param_types);
+        free(mangled);
+        free(pkg_mangled);
+        return 0;
+    }
     if (!function) {
         function = LLVMAddFunction(codegen->module, symbol_name, function_type);
     }

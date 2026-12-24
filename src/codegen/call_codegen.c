@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "extern_codegen.h"
 #include "embedding.h"
 #include "goo_assert.h"
 #include "runtime.h"
@@ -1011,6 +1012,9 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
         return NULL;
     }
     const CallExprNode* call = (const CallExprNode*)expr;
+    if (codegen_is_extern_call(call)) {
+        return codegen_generate_extern_call(codegen, checker, expr);
+    }
     if (codegen_call_boxes_args(checker, call)) {
         // Go evaluates all the arguments before it formats or prints the first (#536).
         const struct HeldValue* outer = codegen->held;

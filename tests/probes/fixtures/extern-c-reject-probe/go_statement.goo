@@ -1,0 +1,8 @@
+// want: go cannot run 'f'
+package main
+
+extern "C" func f(n int32)
+
+func main() {
+	go f(1)
+}
