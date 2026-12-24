@@ -5528,6 +5528,8 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/sim_far_probe.sh",
     args = ["contract"],
+    # notsan: the reference program links the NNG objects, as stencil_parallel_probe.
+    tags = ["notsan"],
     data = [
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
