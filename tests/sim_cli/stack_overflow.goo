@@ -7,7 +7,7 @@ import (
 )
 
 // Recursion N frames deep (N is the first program argument), each frame with a
-// 64-byte local, on main. The simulator gives every coroutine, main included,
+// 128-byte local, on main. The simulator gives every coroutine, main included,
 // a 256 KiB stack, so a depth of 2,500 or more overflows it. (A goroutine runs
 // on its own 1 MiB stack, which the runtime checks, so it is not tested here.) The overflow must end the
 // run with SIGSEGV on the guard page (exit 139), never a printed result and
@@ -16,12 +16,12 @@ import (
 // stack and nothing noticed.
 
 func deep(n int) int {
-	var pad [8]int
-	pad[n%8] = n
+	var pad [16]int
+	pad[n%16] = n
 	if n == 0 {
 		return pad[0]
 	}
-	return deep(n-1) + pad[n%8] - n + 1
+	return deep(n-1) + pad[n%16] - n + 1
 }
 
 func main() {

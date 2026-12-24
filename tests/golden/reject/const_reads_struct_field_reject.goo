@@ -1,0 +1,16 @@
+// Issue #514 with a field of a struct variable.
+package main
+
+import "fmt"
+
+type S struct {
+	v int
+}
+
+var s S
+
+const c = s.v
+
+func main() {
+	fmt.Println(c)
+}

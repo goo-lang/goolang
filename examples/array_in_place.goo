@@ -1,0 +1,249 @@
+package main
+
+import "fmt"
+
+// An index, a field selector or len of an array must use the storage of the
+// array and not a copy of it (issue #615). With a copy, a large array crashes
+// the compiler, and each read takes the size of the array from the stack.
+// The small arrays at the end make sure that each place where Go copies an
+// array still copies it. The expected output is the output of `go run`.
+
+const size = 1 << 20
+
+type cell struct {
+	id int
+	q  int
+}
+
+func (c cell) get() int { return c.id }
+
+type holder struct {
+	n   int
+	buf [size]byte
+}
+
+var bytes [size]byte
+var cells [size / 16]cell
+var grid [size / 64][64]byte
+var held holder
+
+func large() {
+	i := 3
+	fmt.Println(bytes[3], bytes[i])
+	bytes[i] = 7
+	bytes[i] += 7
+	bytes[i]++
+	fmt.Println(bytes[i], len(bytes), cap(bytes))
+
+	cells[i].id = 7
+	fmt.Println(cells[i].id, cells[3].get(), len(cells))
+
+	grid[i][i] = 7
+	fmt.Println(grid[i][i], len(grid), len(grid[i]))
+
+	held.n = 9
+	held.buf[i] = 8
+	fmt.Println(held.buf[i], held.n, len(held.buf))
+
+	last := 0
+	for k := range bytes {
+		last = k
+	}
+	fmt.Println(last)
+	for k := range held.buf {
+		last = k + 1
+	}
+	fmt.Println(last)
+
+	p := &bytes[i]
+	*p = 5
+	fmt.Println(bytes[3])
+
+	h := &holder{}
+	h.buf[i] = 6
+	fmt.Println(h.buf[i], h.n, len(h.buf))
+	fmt.Println((*h).buf[i], (*h).n)
+}
+
+func largeLocal() {
+	var local [size]byte
+	i := 3
+	local[i] = 4
+	fmt.Println(local[i], local[0], len(local))
+}
+
+var tasks [1024]cell
+
+// Each level reads one element. A read that copies the array overflows the stack.
+func sum(i int) int {
+	if i < 0 {
+		return 0
+	}
+	return tasks[i%len(tasks)].id + sum(i-1)
+}
+
+type row struct {
+	a [3]int
+	x int
+}
+
+var small [3]int
+
+func take(a [3]int) int {
+	a[0] = 99
+	return a[0]
+}
+
+func give() [3]int {
+	small = [3]int{1, 2, 3}
+	return small
+}
+
+// for with a value variable ranges over a copy of the array.
+func rangeCopies() {
+	a := [3]int{1, 2, 3}
+	for _, v := range a {
+		a[2] = 50
+		fmt.Print(v, " ")
+	}
+	fmt.Println(a[2])
+
+	small = [3]int{1, 2, 3}
+	for i, v := range small {
+		small[2] = 60
+		fmt.Print(i, v, " ")
+	}
+	fmt.Println(small[2])
+
+	r := row{a: [3]int{1, 2, 3}}
+	for _, v := range r.a {
+		r.a[2] = 70
+		fmt.Print(v, " ")
+	}
+	fmt.Println(r.a[2])
+
+	p := &row{a: [3]int{1, 2, 3}}
+	for _, v := range p.a {
+		p.a[2] = 80
+		fmt.Print(v, " ")
+	}
+	fmt.Println(p.a[2])
+
+	m := [2][3]int{[3]int{1, 2, 3}, [3]int{4, 5, 6}}
+	for _, v := range m[0] {
+		m[0][2] = 90
+		fmt.Print(v, " ")
+	}
+	fmt.Println(m[0][2])
+}
+
+func valueSemantics() {
+	a := [3]int{1, 2, 3}
+	a[0], a[1] = a[1], a[0]
+	fmt.Println(a[0], a[1])
+
+	x := a
+	var y [3]int
+	y = a
+	a[0] = 40
+	fmt.Println(x[0], y[0], a[0])
+
+	z := give()
+	small[0] = 41
+	fmt.Println(z[0], small[0], give()[1])
+
+	fmt.Println(take(a), a[0])
+
+	m := [2][3]int{[3]int{1, 2, 3}, [3]int{4, 5, 6}}
+	m[0], m[1] = m[1], m[0]
+	fmt.Println(m[0][0], m[1][0])
+	line := m[0]
+	m[0][0] = 42
+	fmt.Println(line[0], m[0][0])
+
+	r := row{a: [3]int{1, 2, 3}, x: 4}
+	s := r
+	inner := r.a
+	r.a[0] = 43
+	r.x = 44
+	fmt.Println(s.a[0], s.x, inner[0])
+}
+
+func print2(x int, y int) { fmt.Println(x, y) }
+func print1(x int)        { fmt.Println(x) }
+
+// An element that was read must not change when a later call stores into the
+// array, and an index that stores into the array reads the new element.
+func readTimes() {
+	a := [3]int{1, 2, 3}
+	set := func() int {
+		a[0] = 100
+		return 0
+	}
+	fmt.Println(a[set()])
+
+	a[0] = 1
+	before := a[0]
+	set()
+	fmt.Println(before, a[0])
+
+	a[0] = 1
+	x, y := a[0], set()
+	fmt.Println(x, y)
+
+	a[0] = 1
+	kept := func() (int, int) {
+		defer set()
+		return a[0], a[1]
+	}
+	k0, k1 := kept()
+	fmt.Println(k0, k1, a[0])
+
+	a[0] = 1
+	func() {
+		defer print1(a[0])
+		set()
+	}()
+
+	a[0] = 1
+	read := func() int { return a[0] }
+	set()
+	fmt.Println(read())
+
+	a[0] = 1
+	ch := make(chan int, 1)
+	ch <- a[0]
+	set()
+	fmt.Println(<-ch)
+
+	r := row{a: [3]int{1, 2, 3}, x: 1}
+	bump := func() int {
+		r.a[0] = 100
+		r.x = 100
+		return 0
+	}
+	fmt.Println(r.a[bump()])
+	r.x = 1
+	old := func() int {
+		defer bump()
+		return r.x
+	}()
+	fmt.Println(old, r.x)
+	r.x = 1
+	func() {
+		defer print2(r.x, r.a[1])
+		bump()
+	}()
+}
+
+func main() {
+	large()
+	largeLocal()
+	for i := range tasks {
+		tasks[i].id = i
+	}
+	fmt.Println(sum(9999))
+	rangeCopies()
+	valueSemantics()
+	readTimes()
+}
