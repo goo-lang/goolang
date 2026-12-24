@@ -35,7 +35,10 @@ bool codegen_is_extern_name(const CodeGenerator* codegen, const char* name) {
 static void record_symbol(CodeGenerator* codegen, const char* name, LLVMTypeRef type) {
     const size_t count = codegen->extern_symbol_count + 1U;
     codegen->extern_symbols = xrealloc(codegen->extern_symbols, count * sizeof(ExternSymbol));
-    codegen->extern_symbols[count - 1U] = (ExternSymbol){xstrdup(name), type};
+    // Field by field from a variable: for a shorter form, GCC 14 or cppcheck 2.13 reports a leak.
+    char* copy = xstrdup(name);
+    codegen->extern_symbols[count - 1U].name = copy;
+    codegen->extern_symbols[count - 1U].type = type;
     codegen->extern_symbol_count = count;
 }
 
