@@ -83,10 +83,14 @@ ordinary identifier, and `gofmt` rejects such a file. The rules are in
 - The types that cross are the integers with a fixed width, `bool`, `*T`, and named types
   over these. `size_t` is a type of an extern declaration only: `uint64` in Goo, with the
   width of a pointer at the call. A value that does not fit panics.
+  `int`, and a pointer to it, is refused, because C `int` has 32 bits. The checker does
+  not look into a struct, or at a pointer in the variable part: an `int` there has 64 bits.
 - A `string` parameter takes only a constant string.
 - `args ...any` makes a C variadic call. A constant has 32 bits. `int` and `int64` are one
   type in the checker, so a 64-bit value is written `int64(x)` or `uint64(x)`.
 - The symbol is the C name, also in an imported package. A C function can only be called.
-- A pointer that goes to C escapes, and Goo does not release a result of C.
+- A pointer that goes to C escapes, and Goo does not release a result of C. In a
+  freestanding object, take the address of a package variable: a local that escapes needs
+  the heap.
 - C runs outside the scheduler: a C function that blocks holds its worker thread, and
   `--sim` neither orders nor replays what it does.

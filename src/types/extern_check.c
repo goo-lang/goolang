@@ -26,17 +26,23 @@ static const char* plain_type_name(const ASTNode* node) {
     return NULL;
 }
 
-// "int" or "uint" if the source means that type, also through `type T int`, else NULL.
-// The checker cannot tell int from int64 by the Type, so read the words.
-static const char* goo_word_name(const TypeChecker* checker, const ASTNode* node) {
-    const char* name = plain_type_name(node);
-    // A cycle of names was refused before, so the limit is never reached.
-    for (int depth = 0; name && (depth < 64); depth++) {
-        if ((strcmp(name, "int") == 0) || (strcmp(name, "uint") == 0)) {
+// "int" or "uint" if the source means that type, also through `type T int` and behind
+// pointers, else NULL. The checker cannot tell int from int64 by the Type, so read the
+// words.
+static const char* goo_word_name(const TypeChecker* checker, const ASTNode* node, bool* is_pointer) {
+    *is_pointer = false;
+    // `type P *P` has no end, so there is a limit.
+    for (int depth = 0; node && (depth < 64); depth++) {
+        if (node->type == AST_POINTER_TYPE) {
+            *is_pointer = true;
+            node = ((const PointerTypeNode*)node)->element_type;
+            continue;
+        }
+        const char* name = plain_type_name(node);
+        if (name && ((strcmp(name, "int") == 0) || (strcmp(name, "uint") == 0))) {
             return name;
         }
-        const ASTNode* declared = type_checker_declared_type_node(checker, name);
-        name = declared ? plain_type_name(declared) : NULL;
+        node = name ? type_checker_declared_type_node(checker, name) : NULL;
     }
     return NULL;
 }
@@ -64,11 +70,13 @@ static Type* crossing_type(TypeChecker* checker, ASTNode* node, const char* what
     if (!type) {
         return NULL;
     }
-    const char* word = goo_word_name(checker, node);
+    bool is_pointer = false;
+    const char* word = goo_word_name(checker, node, &is_pointer);
     if (word) {
-        const bool is_signed = word[0] == 'i';
-        type_error(checker, node->pos, "extern \"C\": %s has type %s, and C %s has 32 bits. Use %s or %s.", what, word,
-                   is_signed ? "int" : "unsigned int", is_signed ? "int32" : "uint32", is_signed ? "int64" : "uint64");
+        const char* star = is_pointer ? "*" : "";
+        type_error(checker, node->pos, "extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.", what,
+                   is_pointer ? "points to" : "has type", word, (word[0] == 'i') ? "int" : "unsigned int", star, word,
+                   star, word);
         return NULL;
     }
     const bool is_string_param = is_param && (type->kind == TYPE_STRING);

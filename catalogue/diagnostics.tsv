@@ -186,7 +186,7 @@ b9b6e712	expression_helpers.c	invalid operation: %s %s %s (struct containing %s 
 c96ff42e	expression_helpers.c	operator %s not defined on nullable type %s
 95d4666f	expression_helpers.c	used as value
 c58b3aeb	extern_check.c	'%s' already declared
-c9d36110	extern_check.c	extern \"C\": %s has type %s, and C %s has 32 bits. Use %s or %s.
+e67c47ed	extern_check.c	extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.
 63f9b3ff	extern_check.c	extern \"C\": %s has type %s, which cannot cross a C call
 de9fa92c	extern_check.c	extern \"C\": ...any must be the last parameter
 dbb09d0d	extern_check.c	extern \"C\": a C function cannot have the name '%s', which Goo uses

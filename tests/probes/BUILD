@@ -2537,6 +2537,21 @@ goo_reject_probe(
     stderr_contains = "extern \"C\": parameter 'n' has type int, and C int has 32 bits. Use int32 or int64.",
 )
 goo_reject_probe(
+    name = "extern_c_reject_probe__int_pointer",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/int_pointer.goo",
+    stderr_contains = "parameter 'fds' points to int, and C int has 32 bits. Use *int32 or *int64.",
+)
+goo_reject_probe(
+    name = "extern_c_reject_probe__int_pointer_named",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/int_pointer_named.goo",
+    stderr_contains = "parameter 'argv' points to uint, and C unsigned int has 32 bits. Use *uint32 or *uint64.",
+)
+goo_reject_probe(
+    name = "extern_c_reject_probe__int_pointer_result",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/int_pointer_result.goo",
+    stderr_contains = "the result points to int, and C int has 32 bits. Use *int32 or *int64.",
+)
+goo_reject_probe(
     name = "extern_c_reject_probe__int_result",
     src = "//tests/probes/fixtures:extern-c-reject-probe/int_result.goo",
     stderr_contains = "the result has type int, and C int has 32 bits",
@@ -2672,6 +2687,9 @@ test_suite(
         ":extern_c_reject_probe__go_statement",
         ":extern_c_reject_probe__int_named",
         ":extern_c_reject_probe__int_param",
+        ":extern_c_reject_probe__int_pointer",
+        ":extern_c_reject_probe__int_pointer_named",
+        ":extern_c_reject_probe__int_pointer_result",
         ":extern_c_reject_probe__int_result",
         ":extern_c_reject_probe__interface_param",
         ":extern_c_reject_probe__main_name",
