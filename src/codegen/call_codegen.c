@@ -2168,7 +2168,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             }
             // M2-B1: far transport shims. Listen/Dial/RecvF64 are !T results
             // (codegen_generate_far_result_call, ReadFile-arm style single-
-            // arg check); SendF64/Close are plain void calls, so they reuse
+            // arg check); SendF64 and the two closes are plain void calls, so they reuse
             // codegen_generate_stdlib_call exactly like os.Exit above.
             if (strcmp(dispatch_pkg, "far") == 0) {
                 if (strcmp(sel->selector, "Listen") == 0 || strcmp(sel->selector, "Dial") == 0) {
@@ -2193,6 +2193,9 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
                 }
                 if (strcmp(sel->selector, "Close") == 0) {
                     return codegen_generate_stdlib_call(codegen, checker, expr, "goo_far_close", TYPE_VOID, 0);
+                }
+                if (strcmp(sel->selector, "CloseAfterPeer") == 0) {
+                    return codegen_generate_stdlib_call(codegen, checker, expr, "goo_far_close_after_peer", TYPE_VOID, 0);
                 }
             }
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Sqrt") == 0) {

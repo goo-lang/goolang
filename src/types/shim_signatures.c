@@ -250,6 +250,7 @@ static const ShimSignature SHIM_TABLE[] = {
     { "far", "SendF64", SHIM_RET_VOID,        PARAMS_INT64_FLOAT64, NPARAMS(PARAMS_INT64_FLOAT64), 0, 0, 0 },
     { "far", "RecvF64", SHIM_RET_F64_RESULT,  PARAMS_INT64,         NPARAMS(PARAMS_INT64), 0, 0, 0 },
     { "far", "Close",   SHIM_RET_VOID,        PARAMS_INT64,         NPARAMS(PARAMS_INT64), 0, 0, 0 },
+    { "far", "CloseAfterPeer", SHIM_RET_VOID, PARAMS_INT64,         NPARAMS(PARAMS_INT64), 0, 0, 0 },
     // qir (Phase 7 M1): Quantum Intermediate Representation (QIR 1.0 Adaptive Profile)
     // intrinsics. Every row is NON-RETAINING (1): Qubit and Result handles are
     // non-ARC opaque hardware/simulator tokens, and scalar args (int64, float64)

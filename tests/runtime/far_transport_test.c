@@ -150,6 +150,95 @@ static void check_close_and_recv_order(void) {
     alarm(0);
 }
 
+// CLOSE AFTER THE PEER (issue #621). A plain close drops what is still in the
+// send buffer. goo_far_close_after_peer waits until the peer disconnects, so
+// the peer decides when it has everything. The wait has a limit, and --wrap
+// checks that limit and makes it short.
+#define LATE_VALUES 100
+#define PEER_LIMIT_MS 10000
+
+void __real_nng_sleep_aio(nng_duration ms, nng_aio* aio);
+void __wrap_nng_sleep_aio(nng_duration ms, nng_aio* aio);
+
+static bool g_shorten_limit;
+static atomic_bool g_peer_closes;
+
+void __wrap_nng_sleep_aio(nng_duration ms, nng_aio* aio) {
+    assert(ms == PEER_LIMIT_MS);
+    __real_nng_sleep_aio(g_shorten_limit ? 100 : ms, aio);
+}
+
+static void* read_late_and_close_thread(void* arg) {
+    const int64_t h = *(int64_t*)arg;
+    goo_string_t err;
+    usleep(RECV_PAUSE_US);
+    for (int i = 0; i < LATE_VALUES; i++) {
+        double v = -1.0;
+        assert(goo_far_recv_f64(h, &v, &err) == 1);
+        assert(v == (double)i);
+    }
+    atomic_store(&g_peer_closes, true);
+    goo_far_close(h);
+    return NULL;
+}
+
+static void* pump_until_closed_thread(void* arg) {
+    double v = 0.0;
+    goo_string_t err;
+    assert(goo_far_recv_f64(*(int64_t*)arg, &v, &err) == 0);
+    assert(str_eq(err, "far: closed"));
+    return NULL;
+}
+
+// A connected pair: the listener has a message of the dialer.
+static void open_pair(int64_t* listener, int64_t* dialer) {
+    static const char order_url[] = "inproc://far-close-order";
+    goo_string_t err;
+    double v = 0.0;
+    *listener = open_order_socket();
+    assert(goo_far_dial(order_url, (int64_t)strlen(order_url), dialer, &err) == 1);
+    goo_far_send_f64(*dialer, 1.0);
+    assert(goo_far_recv_f64(*listener, &v, &err) == 1);
+}
+
+static void check_close_after_peer(void) {
+    int64_t a = -1;
+    int64_t b = -1;
+    pthread_t reader;
+    pthread_t pump;
+    alarm(ORDER_CHECK_LIMIT_S);
+
+    // The peer reads late, and it gets each value. A pump that receives on the
+    // closed side ends with "far: closed".
+    open_pair(&a, &b);
+    assert(pthread_create(&reader, NULL, read_late_and_close_thread, &b) == 0);
+    assert(pthread_create(&pump, NULL, pump_until_closed_thread, &a) == 0);
+    for (int i = 0; i < LATE_VALUES; i++) {
+        goo_far_send_f64(a, (double)i);
+    }
+    goo_far_close_after_peer(a);
+    assert(atomic_load(&g_peer_closes));
+    assert(pthread_join(reader, NULL) == 0);
+    assert(pthread_join(pump, NULL) == 0);
+
+    // The peer is gone already, and no peer ever came: no wait. The full limit
+    // would be longer than the test takes, and the alarm bounds both.
+    open_pair(&a, &b);
+    goo_far_close(b);
+    goo_far_close_after_peer(a);
+    goo_far_close_after_peer(open_order_socket());
+
+    // The peer stays: the limit ends the wait, and the handle is closed.
+    open_pair(&a, &b);
+    g_shorten_limit = true;
+    goo_far_close_after_peer(a);
+    g_shorten_limit = false;
+    pump_until_closed_thread(&a);
+    goo_far_close(b);
+
+    alarm(0);
+}
+
 int main(void) {
     // GOO_SHORT_TMPDIR comes from tools/with_short_tmpdir.sh (a `mktemp -d
     // /tmp/goo.XXXXXX` directory, removed by the script). Without it, make
@@ -246,6 +335,7 @@ int main(void) {
     goo_far_close(a);
 
     check_close_and_recv_order();
+    check_close_after_peer();
     printf("far_transport_test: PASS\n");
     return 0;
 }
