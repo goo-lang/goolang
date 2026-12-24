@@ -284,9 +284,9 @@ func correctBitFlip(d0 qir.Qubit, d1 qir.Qubit, d2 qir.Qubit, a0 qir.Qubit, a1 q
 | `qir_teleport_probe.goo` | Embedded `qir_sim.c` (`-O0` / `-O2`) | Native LLVM | 16 | **100.0%** (16/16) | `local` |
 | `qir_bitflip_qec_probe.goo` | Embedded `qir_sim.c` (`-O0` / `-O2`) | Native LLVM | 4 fault modes | **100.0%** (4/4) | `local` |
 | `qir_comptime_stabilizer_probe.goo` | Embedded `qir_sim.c` (`-O0` / `-O2`) | Native LLVM | 4 fault modes | **100.0%** (4/4) | `local` |
-| `qir_teleport_probe.goo` | Qiskit `AerSimulator` (`SamplerV2`) | OpenQASM 3.0 | 1024 | **100.00%** (1024/1024) | `a867b5c5-20f2-45e3-acc8-6f67e88cf24a` |
+| `qir_teleport_probe.goo` | Qiskit `AerSimulator` (`SamplerV2`) | OpenQASM 3.0 | 1024 | **VOID** (see below; recorded 100.00%, 1024/1024) | `a867b5c5-20f2-45e3-acc8-6f67e88cf24a` |
 | `qir_comptime_stabilizer_probe.goo` | Qiskit `AerSimulator` (`SamplerV2`) | OpenQASM 3.0 | 1024 (4096 rounds) | **100.00%** (4096/4096) | `a867b5c5-20f2-45e3-acc8-6f67e88cf24a` |
-| `qir_teleport_probe.goo` | **IBM Heron r2 `ibm_marrakesh` (Live QPU, `12 cz`)** | OpenQASM 3.0 | 1024 | **91.02%** (932/1024) | `dc2n70inj2vs73dh0mag` |
+| `qir_teleport_probe.goo` | **IBM Heron r2 `ibm_marrakesh` (Live QPU, `12 cz`)** | OpenQASM 3.0 | 1024 | **VOID** (see below; recorded 91.02%, 932/1024) | `dc2n70inj2vs73dh0mag` |
 | `qir_comptime_stabilizer_probe.goo` | **IBM Heron r2 `ibm_marrakesh` (Live QPU, `78 cz`)** | OpenQASM 3.0 | 1024 (4096 rounds) | **82.79%** logical $\|1\rangle_L$ (`67.09%` 3-bit) | `dc2n70inj2vs73dh0mag` |
 | `qir_bitflip_qec_probe.goo` | **IBM Heron r2 `ibm_marrakesh` (Live QPU, `83 cz`)** | OpenQASM 3.0 | 1024 (4096 rounds) | **79.05%** logical $\|1\rangle_L$ (`59.47%` 3-bit) | `dc2n70inj2vs73dh0mag` |
 | `qir_arq_canary_probe.goo` | **IBM Heron r2 `ibm_fez` (Live QPU, `18 cz`, 0 SWAPs)** | OpenQASM 3.0 | 1024 (4 regimes) | **0.53%** per-qubit tax; **27.15%** $R_z(\pi/4)$ drift; **99.41%** `CZ` attack (`0.00%` clean coincident FA) | `dc2o7nts2omc738cabp0` |
@@ -294,11 +294,13 @@ func correctBitFlip(d0 qir.Qubit, d1 qir.Qubit, d2 qir.Qubit, a0 qir.Qubit, a1 q
 | `qir_dynamic_ghz_probe.goo` | **IBM Heron r2 `ibm_fez` (Live QPU, 6Q, `12 cz`, `1 if_else`)** | OpenQASM 3.0 | 1024 | **88.16%** per-qubit (**86.33%** 4Q stitched GHZ) | `dc2o7nts2omc738cabp0` |
 | `qir_12q_ghz_crossover_probe.goo` | IBM Heron r2 `FakeMarrakesh` (12Q, `28 cz`, `3 if_else`, snapshot) | OpenQASM 3.0 | 1024 | **98.27%** per-qubit (**87.79%** strict 9Q $Z+X^{\otimes 9}$ GHZ) | `snapshot` |
 | `fpga_qec_decoder_probe.goo` | **`-O2` LLVM vs SystemVerilog model, MLIR structure check** | Native / MLIR / `.sv` | Decode, canary exhaustive; accum 3 sampled vectors | `-O2` output matches a Python model of the `--emit-sv` assigns (`fpga-equiv-probe`). No RTL simulator or `circt-opt` runs yet. | `local` |
-| `qir_teleport_probe.goo` | IBM Heron r2 `FakeMarrakesh` (`12 cz`, snapshot) | OpenQASM 3.0 | 1024 | **98.44%** (1008/1024) | `9d6130fa-7313-4196-8901-c90496e4968e` |
+| `qir_teleport_probe.goo` | IBM Heron r2 `FakeMarrakesh` (`12 cz`, snapshot) | OpenQASM 3.0 | 1024 | **VOID** (see below; recorded 98.44%, 1008/1024) | `9d6130fa-7313-4196-8901-c90496e4968e` |
 | `qir_comptime_stabilizer_probe.goo` | IBM Heron r2 `FakeMarrakesh` (`78 cz`, snapshot) | OpenQASM 3.0 | 1024 (4096 rounds) | **95.43%** per-round (83.50% all-4) | `9d6130fa-7313-4196-8901-c90496e4968e` |
 | `qir_comptime_stabilizer_probe.goo` | IBM Heron r2 `FakeKingston` (`78 cz`, snapshot) | OpenQASM 3.0 | 1024 (4096 rounds) | **93.82%** per-round (77.44% all-4) | `b541e64c-19b8-4a05-8ed2-f78a82c7168f` |
 | `qir_comptime_stabilizer_probe.goo` | IBM Heron r2 `FakeFez` (`78 cz`, snapshot) | OpenQASM 3.0 | 1024 (4096 rounds) | **91.70%** per-round (72.46% all-4) | `337cdad3-67a2-4872-a5b4-2801b5a25e67` |
 | `qir_bitflip_qec_probe.goo` | Quantinuum `h2-1sc` (56Q Trapped-Ion Compiler / Syntax Pass) | QIR 1.0 Adaptive | 50 | **Verified QIR** (`0.000 HQC` syntax pass / `6.37 HQC` `h2-1e`) | `pre-flight` |
+
+**The three OpenQASM results of `qir_teleport_probe.goo` are void.** They date from 2026-11-24. At that time the emitter dropped the condition `if qir.MeasureReset(bob)`, so the submitted circuit did not measure or reset Bob's qubit after the teleport, and it was not the circuit of the source program. Commit `58d565f2` (2026-11-27) repaired the emitter. The table has no run of the repaired circuit yet. The local row is not affected, because it does not use the OpenQASM emitter. No other program in the table has a `MeasureReset` condition, and the repair did not change its OpenQASM output.
 
 ### Quota-Safe QPU Submission Workflows
 
