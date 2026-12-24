@@ -1,0 +1,8 @@
+package main
+
+import "fmt"
+
+// Go refuses this too: the length of a slice is not a constant.
+const X int = len([]int{1})
+
+func main() { fmt.Println(X) }

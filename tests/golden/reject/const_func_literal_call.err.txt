@@ -1,0 +1,1 @@
+5:1: error: Constant value must be compile-time constant

@@ -1,0 +1,11 @@
+package main
+
+import "fmt"
+
+type R struct{ a int }
+
+func p() R { return R{a: 3} }
+
+const X int = p().a
+
+func main() { fmt.Println(X) }

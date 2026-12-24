@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+func xs() []int { return []int{1} }
+
+const X int = xs()[0]
+
+func main() { fmt.Println(X) }

@@ -1,0 +1,7 @@
+package main
+
+import "fmt"
+
+const X int = func() int { return 1 }()
+
+func main() { fmt.Println(X) }

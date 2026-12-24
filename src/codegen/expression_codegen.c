@@ -715,11 +715,10 @@ ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* chec
         LLVMTypeRef load_type = value_info->goo_type
             ? codegen_type_to_llvm(codegen, value_info->goo_type)
             : LLVMTypeOf(value_info->llvm_value);
-        // A load needs a block. With none, this is a package-level constant
-        // expression that reads a variable, and LLVMBuildLoad2 would read a
-        // null block (issue #514). The checker refuses the forms it sees
-        // (type_check_const_decl), and this refuses each other form.
-        if (!LLVMGetInsertBlock(codegen->builder)) {
+        // A package constant cannot read a variable (issue #514). The checker
+        // refuses the forms it sees (type_check_const_decl), and this refuses
+        // each other form.
+        if (codegen->in_package_constant) {
             codegen_error(codegen, expr->pos,
                           "Cannot read variable '%s' in a constant expression", ident->name);
             return NULL;

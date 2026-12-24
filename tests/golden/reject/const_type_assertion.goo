@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+func i() interface{} { return 1 }
+
+const X int = i().(int)
+
+func main() { fmt.Println(X) }
