@@ -1,0 +1,7 @@
+// want: cannot have the name 'init'
+package main
+
+extern "C" func init()
+
+func main() {
+}

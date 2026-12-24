@@ -1,0 +1,8 @@
+// want: argument 2 has type []int32, which cannot cross a C call
+package main
+
+extern "C" func f(s string, v ...any)
+
+func main() {
+	f("%d", []int32{1})
+}

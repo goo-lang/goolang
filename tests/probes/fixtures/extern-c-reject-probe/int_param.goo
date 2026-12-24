@@ -1,0 +1,7 @@
+// want: extern "C": parameter 'n' has type int, and C int has 32 bits. Use int32 or int64.
+package main
+
+extern "C" func f(n int)
+
+func main() {
+}

@@ -1,0 +1,9 @@
+// want: argument 2 has type int or int64, which are one type. Write int32(x) for 32 bits or int64(x) for 64 bits.
+package main
+
+extern "C" func f(s string, v ...any)
+
+func main() {
+	n := 1
+	f("%d", n)
+}

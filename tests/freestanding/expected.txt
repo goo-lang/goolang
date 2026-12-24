@@ -26,6 +26,56 @@ name length 4
 next is the first 1
 older 1
 not older 0
+c int8 ffffffffffffff81
+c uint8 81
+c int16 7f81
+c uint16 7f81
+c bool 0
+c int32 7fff7f81
+c uint32 80000001
+c int64 1234567880000001
+c pointer 2
+a constant string
+va int ffffffffffffff81
+va int 81
+va int 7f81
+va int 7f81
+va int 0
+va unsigned 80000001
+va long long 1234567880000001
+va pointer 2
+more
+c int8 fffffffffffffffe
+c uint8 fe
+c int16 fffffffffffffffe
+c uint16 fffe
+c bool 1
+c int32 fffffffffffffffe
+c uint32 7
+c int64 7
+c pointer 2
+a constant string
+va int fffffffffffffffe
+va int fe
+va int fffffffffffffffe
+va int fffe
+va int 1
+va unsigned 7
+va long long 7
+va pointer 2
+more
+results ffff9e65d49124ac
+cell 2a
+cell again 2b
+size 65
+largest size ffffffff
+constant size 1001
+large size 1
+triple fffffffffffffff1
+same label 1
+other label 0
+equal bytes 0
+other bytes 1
 large local 7
 divide e
 index 20 of 20 in frames.goo

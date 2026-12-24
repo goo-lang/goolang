@@ -1,0 +1,42 @@
+// One constant has one value on each path: a variable, a channel, a switch case, and a
+// fixed and a variadic argument of a C function. All of them take the exact result from
+// store_int_constant. A part of each constant is larger than 32 bits, so a path that
+// does not use it prints a different number.
+package main
+
+import "fmt"
+
+extern "C" func abs(n int32) int32
+extern "C" func snprintf(dst *uint8, n size_t, format string, args ...any) int32
+
+const large = 3000000000
+
+func text(buf []uint8, n int32) string {
+	return string(buf[:int(n)])
+}
+
+func main() {
+	buf := make([]uint8, 64)
+	c := make(chan int32, 1)
+
+	var product int32 = 100000 * 100000 / 100000
+	c <- 100000 * 100000 / 100000
+	n := snprintf(&buf[0], 64, "%d", 100000*100000/100000)
+	fmt.Println(product, <-c, abs(100000*100000/100000), text(buf, n))
+	switch abs(100000) {
+	case 100000 * 100000 / 100000:
+		fmt.Println("the case matches")
+	default:
+		fmt.Println("the case does not match")
+	}
+
+	var named int32 = large / 2
+	c <- large / 2
+	n = snprintf(&buf[0], 64, "%d", large/2)
+	fmt.Println(named, <-c, abs(large/2), text(buf, n))
+
+	var negative int32 = -(1 << 40) / (1 << 20)
+	c <- -(1 << 40) / (1 << 20)
+	n = snprintf(&buf[0], 64, "%d", -(1<<40)/(1<<20))
+	fmt.Println(negative, <-c, -abs(-(1<<40)/(1<<20)), text(buf, n))
+}

@@ -126,6 +126,8 @@ f55b4fcc	expression_checker.c	elided composite literal '{...}' requires a struct
 4813e230	expression_checker.c	error.Error() takes no arguments
 ec6fc387	expression_checker.c	error: argument must be a string, got %s
 cc9fd316	expression_checker.c	expression nesting exceeds %d levels
+73c69287	expression_checker.c	extern \"C\": '%s' can only be called
+86ea72f1	expression_checker.c	extern \"C\": a constant in the variable part has 32 bits. Write int64(x) or uint64(x).
 c78f5eed	expression_checker.c	floating-point constant overflow
 aebba07d	expression_checker.c	fmt.%s: %s is not a writer (needs a Write([]byte) (int, error) method)
 82166315	expression_checker.c	fmt.%s: missing writer argument
@@ -183,6 +185,26 @@ b9b6e712	expression_helpers.c	invalid operation: %s %s %s (struct containing %s 
 0f4884e7	expression_helpers.c	operator %% not defined on %s
 c96ff42e	expression_helpers.c	operator %s not defined on nullable type %s
 95d4666f	expression_helpers.c	used as value
+c58b3aeb	extern_check.c	'%s' already declared
+e67c47ed	extern_check.c	extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.
+63f9b3ff	extern_check.c	extern \"C\": %s has type %s, which cannot cross a C call
+de9fa92c	extern_check.c	extern \"C\": ...any must be the last parameter
+dbb09d0d	extern_check.c	extern \"C\": a C function cannot have the name '%s', which Goo uses
+e187b86a	extern_check.c	extern \"C\": a C function cannot take a spread slice
+d03e79c7	extern_check.c	extern \"C\": a C function has at most 64 parameters here
+7f549e8d	extern_check.c	extern \"C\": a C function has no comptime parameter
+2a53dbfc	extern_check.c	extern \"C\": a C function has one result or none
+a0501768	extern_check.c	extern \"C\": a variadic C function has ...any, and no other ...T
+740ecab6	extern_check.c	extern \"C\": a variadic C function needs a parameter before ...any
+9310e3b8	extern_check.c	extern \"C\": argument %zu contains a NUL byte, so C would see a shorter string
+cc3f5ef0	extern_check.c	extern \"C\": argument %zu has type %s or %s, which are one type. Write %s(x) for 32 bits or %s(x) for 64 bits.
+bc80e382	extern_check.c	extern \"C\": argument %zu has type %s, and a float cannot cross a C call. Use int32 or int64.
+d5d47419	extern_check.c	extern \"C\": argument %zu has type %s, and the parameter has type %s
+47de85ff	extern_check.c	extern \"C\": argument %zu has type %s, and the parameter has type string
+d848ec5c	extern_check.c	extern \"C\": argument %zu has type %s, which cannot cross a C call
+8adf1440	extern_check.c	extern \"C\": argument %zu must be a constant string, because C needs a NUL at the end. Use *uint8 for a buffer.
+b9f88c23	extern_check.c	extern \"C\": the name '%s' is reserved, because the Goo runtime uses the prefix goo_
+dd765f84	extern_check.c	wrong number of arguments to '%s': want %s%zu, got %zu
 0a13c878	lane_ownership.c	lane body may not capture '%s' — a lane body may reach no partition state except its own *Lane context
 d86e1dc7	lane_ownership.c	lane view '%s' (derived from the *Lane context) may not be passed to another goroutine
 e9d0b1ee	lane_ownership.c	lanes.Partition: count %lld must divide the length %llu
@@ -290,6 +312,7 @@ a6adfc4c	type_checker.c	embedded field type cannot be a pointer to an interface
 b69d1dea	type_checker.c	embedded type '%s' is not an interface
 7bf1551f	type_checker.c	error union must be handled: use try, catch, or v, err := destructuring
 aae34df1	type_checker.c	error union of nullable type is not supported in v1
+ee30e3ac	type_checker.c	extern \"C\": %s cannot run '%s'. Call it in a Goo function, and use %s on that.
 3a67586f	type_checker.c	fallthrough statement is not permitted in a select statement
 97ece4dd	type_checker.c	fallthrough statement is not permitted in a type switch
 67d552a8	type_checker.c	fallthrough statement must be the final statement in a case clause

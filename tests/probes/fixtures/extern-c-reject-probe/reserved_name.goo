@@ -1,0 +1,7 @@
+// want: the name 'goo_alloc' is reserved
+package main
+
+extern "C" func goo_alloc(n size_t) *uint8
+
+func main() {
+}

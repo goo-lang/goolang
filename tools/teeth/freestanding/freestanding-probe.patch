@@ -1,12 +1,12 @@
 diff --git a/src/codegen/freestanding.c b/src/codegen/freestanding.c
 --- a/src/codegen/freestanding.c
 +++ b/src/codegen/freestanding.c
-@@ -418,7 +418,7 @@
-         for (size_t symbol = first + elf->symbol_size; symbol < end; symbol += elf->symbol_size) {
-             const char* name = &names[read_field(object, symbol, 4)];
+@@ -385,7 +385,7 @@ bool freestanding_check_object(CodeGenerator* codegen, const char* object, size_
              const bool undefined = read_field(object, symbol + elf->symbol_section, 2) == 0U;
--            if (undefined && !is_in(k_hooks, name) && !is_in(codegen->freestanding->division, name)) {
-+            if (undefined && !is_in(k_hooks, name) && !is_in(codegen->freestanding->division, name) && false) {
+             const bool permitted = is_in(k_hooks, name) || is_in(codegen->freestanding->division, name) ||
+                                    codegen_is_extern_name(codegen, name);
+-            if (undefined && !permitted) {
++            if (undefined && !permitted && false) {
                  codegen_error(codegen, (Position){0},
                                "the object needs '%s', and a freestanding object has only the hooks of "
-                               "goo_freestanding.h", name);
+                               "goo_freestanding.h and the functions that extern \"C\" declares", name);

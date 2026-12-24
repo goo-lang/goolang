@@ -1,0 +1,9 @@
+// want: the object needs 'goo_string_eq'
+// extern "C" permits the names that it declares, and no other name.
+package refused
+
+extern "C" func strlen(s string) size_t
+
+func both(p *string, q *string) bool {
+	return *p == *q && strlen("x") == 1
+}

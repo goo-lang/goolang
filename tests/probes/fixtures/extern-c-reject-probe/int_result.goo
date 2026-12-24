@@ -1,0 +1,7 @@
+// want: the result has type int, and C int has 32 bits
+package main
+
+extern "C" func f() int
+
+func main() {
+}

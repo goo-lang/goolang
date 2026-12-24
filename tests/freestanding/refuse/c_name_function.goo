@@ -1,0 +1,13 @@
+// want: 'c_triple' is declared as extern "C", so no Goo function can have this name
+// Package cnames declares the C function, and one object has one symbol of a name.
+package refused
+
+import "./cnames"
+
+func c_triple(x int32) int32 {
+	return x
+}
+
+func both(x int32) int32 {
+	return cnames.Triple(x) + c_triple(x)
+}

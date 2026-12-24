@@ -1,5 +1,8 @@
 #include "freestanding.h"
 
+#include "c_abi.h"
+#include "extern_codegen.h"
+
 #include <llvm-c/Transforms/PassBuilder.h>
 #include <stdint.h>
 #include <string.h>
@@ -72,26 +75,6 @@ void freestanding_select(CodeGenerator* codegen, const FreestandingTarget* targe
 
 // ---- What C can use ----
 
-// One machine word or a 64-bit integer. A string, a slice and the other kinds have two
-// or more words, and C and Goo do not pass them in the same way.
-static bool is_c_scalar(const Type* type) {
-    switch (type->kind) {
-        case TYPE_BOOL:
-        case TYPE_INT8:
-        case TYPE_INT16:
-        case TYPE_INT32:
-        case TYPE_INT64:
-        case TYPE_UINT8:
-        case TYPE_UINT16:
-        case TYPE_UINT32:
-        case TYPE_UINT64:
-        case TYPE_POINTER:
-            return true;
-        default:
-            return false;
-    }
-}
-
 static bool is_c_data(const Type* type) {
     if (type->kind == TYPE_ARRAY) {
         return is_c_data(type->data.array.element_type);
@@ -104,7 +87,7 @@ static bool is_c_data(const Type* type) {
         }
         return true;
     }
-    return is_c_scalar(type);
+    return c_abi_is_scalar(type);
 }
 
 static bool is_c_function(const Type* type) {
@@ -112,36 +95,18 @@ static bool is_c_function(const Type* type) {
         return false;
     }
     for (size_t i = 0; i < type->data.function.param_count; i++) {
-        if (!is_c_scalar(type->data.function.param_types[i])) {
+        if (!c_abi_is_scalar(type->data.function.param_types[i])) {
             return false;
         }
     }
     const Type* result = type->data.function.return_type;
-    return !result || (result->kind == TYPE_VOID) || is_c_scalar(result);
+    return !result || (result->kind == TYPE_VOID) || c_abi_is_scalar(result);
 }
 
-// A C caller trusts the upper bits of a register that holds a small result, and LLVM
-// leaves them undefined with no attribute. A small parameter needs nothing: with no
-// attribute, the function does not trust its upper bits.
-static const char* result_extension(const FreestandingTarget* target, const Type* result) {
-    switch (result->kind) {
-        case TYPE_BOOL:
-        case TYPE_UINT8:
-        case TYPE_UINT16:
-            return "zeroext";
-        case TYPE_INT8:
-        case TYPE_INT16:
-            return "signext";
-        case TYPE_INT32:
-        case TYPE_UINT32:
-            return target->extends_words ? "signext" : NULL;
-        default:
-            return NULL;
-    }
-}
-
+// A small parameter of an exported function needs nothing: with no attribute, the
+// function does not trust its upper bits.
 static void extend_result(CodeGenerator* codegen, LLVMValueRef function, const Type* result) {
-    const char* name = result ? result_extension(codegen->freestanding, result) : NULL;
+    const char* name = result ? c_abi_extension(result, codegen->freestanding->extends_words) : NULL;
     if (name) {
         const unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
         LLVMAddAttributeAtIndex(function, LLVMAttributeReturnIndex, LLVMCreateEnumAttribute(codegen->context, kind, 0));
@@ -218,6 +183,15 @@ static bool is_allowed_function(CodeGenerator* codegen, const FuncDeclNode* func
     return is_allowed_name(codegen, function->base.pos, function->name);
 }
 
+// One object has one symbol of a name. LLVM renames the variable, and C gets the function.
+static bool is_allowed_variable(CodeGenerator* codegen, Position pos, const char* name) {
+    if (codegen_is_extern_name(codegen, name)) {
+        codegen_error(codegen, pos, "'%s' is declared as extern \"C\", so C cannot get this variable", name);
+        return false;
+    }
+    return is_allowed_name(codegen, pos, name);
+}
+
 static bool check_names(CodeGenerator* codegen, ASTNode* const* files, size_t file_count) {
     bool ok = true;
     for (size_t i = 0; i < file_count; i++) {
@@ -228,7 +202,7 @@ static bool check_names(CodeGenerator* codegen, ASTNode* const* files, size_t fi
             if (decl->type == AST_VAR_DECL) {
                 const VarDeclNode* variables = (const VarDeclNode*)decl;
                 for (size_t n = 0; n < variables->name_count; n++) {
-                    ok = is_allowed_name(codegen, decl->pos, variables->names[n]) && ok;
+                    ok = is_allowed_variable(codegen, decl->pos, variables->names[n]) && ok;
                 }
             }
         }
@@ -418,10 +392,12 @@ bool freestanding_check_object(CodeGenerator* codegen, const char* object, size_
         for (size_t symbol = first + elf->symbol_size; symbol < end; symbol += elf->symbol_size) {
             const char* name = &names[read_field(object, symbol, 4)];
             const bool undefined = read_field(object, symbol + elf->symbol_section, 2) == 0U;
-            if (undefined && !is_in(k_hooks, name) && !is_in(codegen->freestanding->division, name)) {
+            const bool permitted = is_in(k_hooks, name) || is_in(codegen->freestanding->division, name) ||
+                                   codegen_is_extern_name(codegen, name);
+            if (undefined && !permitted) {
                 codegen_error(codegen, (Position){0},
                               "the object needs '%s', and a freestanding object has only the hooks of "
-                              "goo_freestanding.h", name);
+                              "goo_freestanding.h and the functions that extern \"C\" declares", name);
                 ok = false;
             }
         }

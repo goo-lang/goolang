@@ -278,11 +278,23 @@ goo_cc_library(
 #
 # So this cycle is the type checker's own mutual recursion, not an accessor
 # that leaked. The tc_context extraction already took the part that was.
+# The rules of a C call, which the checker and codegen share. A leaf.
+goo_cc_library(
+    name = "c_abi",
+    srcs = ["c_abi.c"],
+    visibility = ["//src/codegen:__pkg__"],
+    deps = [
+        "//include:c_abi_h",
+        "//include:types_h",
+    ],
+)
+
 goo_cc_library(
     name = "frontend",
     srcs = [
         "expression_checker.c",
         "expression_helpers.c",
+        "extern_check.c",
         "lane_ownership.c",
         "ownership_checker.c",
         "qir_ownership.c",
@@ -295,6 +307,7 @@ goo_cc_library(
     ],
     deps = [
         ":block_escape",
+        ":c_abi",
         ":embedding",
         ":escape_core",
         ":eval_order",
@@ -308,10 +321,13 @@ goo_cc_library(
         ":tc_fctx",
         ":terminating_stmt",
         ":types",
+        "//include:c_abi_h",
         "//include:comptime_h",
         "//include:diagnostic_h",
         "//include:embedding_h",
+        "//include:extern_check_h",
         "//include:lane_ownership_h",
+        "//include:nonretaining_h",
         "//include:ownership_checker_h",
         "//include:qir_ownership_h",
         "//include:returns_fresh_h",

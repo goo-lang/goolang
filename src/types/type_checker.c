@@ -1,4 +1,5 @@
 #include "types.h"
+#include "extern_check.h"
 #include "comptime.h"
 #include "embedding.h"
 #include "lane_ownership.h"
@@ -838,6 +839,9 @@ static int decl_binds_name(const ASTNode* decl, const char* name) {
         const FuncDeclNode* func = (const FuncDeclNode*)decl;
         return !func->receiver && func->name && strcmp(func->name, name) == 0;
     }
+    if (decl->type == AST_EXTERN_DECL) {
+        return strcmp(((const ExternDeclNode*)decl)->name, name) == 0;
+    }
     if (decl->type == AST_CONST_DECL) {
         names = ((const ConstDeclNode*)decl)->names;
         name_count = ((const ConstDeclNode*)decl)->name_count;
@@ -866,6 +870,21 @@ static int record_value_decl(TypeChecker* checker, ASTNode* decl) {
     }
     checker->value_decl_order[checker->value_decl_order_count++] = decl;
     return 1;
+}
+
+ASTNode* type_checker_declared_type_node(const TypeChecker* checker, const char* name) {
+    const struct DeclUnit* unit = checker->decl_unit;
+    for (size_t i = 0; unit && i < unit->count; i++) {
+        const ASTNode* decl = unit->decls[i].decl;
+        if (decl->type != AST_TYPE_DECL) {
+            continue;
+        }
+        const TypeDeclNode* type = (const TypeDeclNode*)decl;
+        if (type->name && strcmp(type->name, name) == 0) {
+            return type->type;
+        }
+    }
+    return NULL;
 }
 
 // Check one declaration of the unit, once. Safe to call from inside the
@@ -1850,6 +1869,8 @@ int type_check_declaration(TypeChecker* checker, ASTNode* decl) {
             return type_check_type_decl(checker, decl);
         case AST_CONCEPT_DECL:
             return type_check_concept_decl(checker, decl);
+        case AST_EXTERN_DECL:
+            return type_check_extern_decl(checker, (ExternDeclNode*)decl);
         default:
             type_error(checker, decl->pos, "Unknown declaration type");
             return 0;
@@ -1924,6 +1945,25 @@ static int name_is_shadowable_call_builtin(const char* name) {
         if (strcmp(name, kNames[i]) == 0) return 1;
     }
     return 0;
+}
+
+void type_checker_evict_builtin(TypeChecker* checker, const char* name) {
+    if (!name_is_shadowable_call_builtin(name)) {
+        return;
+    }
+    Variable* prev = NULL;
+    for (Variable* v = checker->current_scope->variables; v; v = v->next) {
+        if (v->is_builtin && strcmp(v->name, name) == 0) {
+            if (prev) {
+                prev->next = v->next;
+            } else {
+                checker->current_scope->variables = v->next;
+            }
+            variable_free(v);
+            break;
+        }
+        prev = v;
+    }
 }
 
 static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) {
@@ -2169,17 +2209,8 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) 
     // the seeded builtin here so the user's declaration can take its place.
     // Methods are excluded (mangled names never collide with a bare builtin
     // identifier; name_is_user_shadowed excludes them for the same reason).
-    if (!func->receiver && func->name && name_is_shadowable_call_builtin(func->name)) {
-        Variable* prev = NULL;
-        for (Variable* v = checker->current_scope->variables; v; v = v->next) {
-            if (v->is_builtin && strcmp(v->name, func->name) == 0) {
-                if (prev) prev->next = v->next;
-                else checker->current_scope->variables = v->next;
-                variable_free(v);
-                break;
-            }
-            prev = v;
-        }
+    if (!func->receiver && func->name) {
+        type_checker_evict_builtin(checker, func->name);
     }
     Variable* func_var = variable_new(reg_name, func_type, func->base.pos);
     free(mangled);  // variable_new copied the name
@@ -5905,6 +5936,20 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
 }
 #undef SWITCH_DUP_CASE_MAX_VALUES
 
+// go and defer make a value of the function, and a C function has none.
+static bool reject_extern_statement(TypeChecker* checker, const ASTNode* call, const char* statement) {
+    if (call->type != AST_CALL_EXPR) {
+        return true;
+    }
+    const Variable* function = type_check_extern_callee(checker, ((const CallExprNode*)call)->function);
+    if (!function) {
+        return true;
+    }
+    type_error(checker, call->pos, "extern \"C\": %s cannot run '%s'. Call it in a Goo function, and use %s on that.",
+               statement, function->name, statement);
+    return false;
+}
+
 int type_check_go_stmt(TypeChecker* checker, ASTNode* stmt) {
     if (!checker || !stmt || stmt->type != AST_GO_STMT) return 0;
     
@@ -5912,6 +5957,9 @@ int type_check_go_stmt(TypeChecker* checker, ASTNode* stmt) {
     
     // Type check the function call expression
     if (go_stmt->call) {
+        if (!reject_extern_statement(checker, go_stmt->call, "go")) {
+            return 0;
+        }
         Type* call_type = type_check_expression(checker, go_stmt->call);
         if (!call_type) return 0;
         
@@ -5958,6 +6006,9 @@ int type_check_defer_stmt(TypeChecker* checker, ASTNode* stmt) {
     if (defer_stmt->call) {
         if (defer_stmt->call->type != AST_CALL_EXPR) {
             type_error(checker, stmt->pos, "defer requires a function call");
+            return 0;
+        }
+        if (!reject_extern_statement(checker, defer_stmt->call, "defer")) {
             return 0;
         }
         Type* call_type = type_check_expression(checker, defer_stmt->call);

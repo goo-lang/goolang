@@ -1,0 +1,7 @@
+// want: parameter 's' has type []uint8, which cannot cross a C call
+package main
+
+extern "C" func f(s []uint8)
+
+func main() {
+}

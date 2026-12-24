@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "extern_codegen.h"
 #include "goo_assert.h"
 #include "diagnostic.h"
 #include "freestanding.h"
@@ -232,6 +233,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
 
 void codegen_free(CodeGenerator* codegen) {
     if (!codegen) return;
+    codegen_free_externs(codegen);
     
 #if LLVM_AVAILABLE
     if (codegen->builder) {
@@ -887,6 +889,8 @@ int codegen_generate_declaration(CodeGenerator* codegen, TypeChecker* checker, A
             return codegen_generate_var_decl(codegen, checker, decl);
         case AST_CONST_DECL:
             return codegen_generate_const_decl(codegen, checker, decl);
+        case AST_EXTERN_DECL:
+            return codegen_declare_extern(codegen, checker, (const ExternDeclNode*)decl);
         case AST_CONCEPT_DECL:
             // Concepts are compile-time only and don't generate runtime code
             return 1;
@@ -1273,10 +1277,13 @@ static LLVMValueRef codegen_emit_string_eq(CodeGenerator* codegen, LLVMValueRef 
     LLVMTypeRef i8p = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
     LLVMTypeRef i32 = LLVMInt32TypeInContext(ctx);
     LLVMTypeRef i64 = LLVMInt64TypeInContext(ctx);
+    // The call has its own type: an extern "C" declaration of the program can give the
+    // symbol another one.
+    LLVMTypeRef params[3] = { i8p, i8p, i64 };
+    LLVMTypeRef memcmp_type = LLVMFunctionType(i32, params, 3, 0);
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "memcmp");
     if (!fn) {
-        LLVMTypeRef params[3] = { i8p, i8p, i64 };
-        fn = LLVMAddFunction(codegen->module, "memcmp", LLVMFunctionType(i32, params, 3, 0));
+        fn = LLVMAddFunction(codegen->module, "memcmp", memcmp_type);
     }
     LLVMBuilderRef b = codegen->builder;
     LLVMValueRef pa = LLVMBuildExtractValue(b, va, 0, "seq.pa");
@@ -1286,7 +1293,7 @@ static LLVMValueRef codegen_emit_string_eq(CodeGenerator* codegen, LLVMValueRef 
     LLVMValueRef len_eq = LLVMBuildICmp(b, LLVMIntEQ, la, lb, "seq.leneq");
     LLVMValueRef n = LLVMBuildSelect(b, len_eq, la, LLVMConstInt(i64, 0, 0), "seq.n");
     LLVMValueRef args[3] = { pa, pb, n };
-    LLVMValueRef r = LLVMBuildCall2(b, LLVMGlobalGetValueType(fn), fn, args, 3, "seq.memcmp");
+    LLVMValueRef r = LLVMBuildCall2(b, memcmp_type, fn, args, 3, "seq.memcmp");
     LLVMValueRef bytes_eq = LLVMBuildICmp(b, LLVMIntEQ, r, LLVMConstInt(i32, 0, 0), "seq.bytes");
     return LLVMBuildAnd(b, len_eq, bytes_eq, "seq.eq");
 }

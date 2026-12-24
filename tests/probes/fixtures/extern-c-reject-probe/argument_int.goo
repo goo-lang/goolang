@@ -1,0 +1,9 @@
+// want: argument 1 has type int64, and the parameter has type int32
+package main
+
+extern "C" func f(n int32)
+
+func main() {
+	n := 1
+	f(n)
+}

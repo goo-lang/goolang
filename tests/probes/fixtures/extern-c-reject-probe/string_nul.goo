@@ -1,0 +1,8 @@
+// want: argument 1 contains a NUL byte
+package main
+
+extern "C" func f(s string)
+
+func main() {
+	f("a\x00b")
+}

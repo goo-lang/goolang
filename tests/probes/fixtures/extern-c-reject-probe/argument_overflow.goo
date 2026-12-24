@@ -1,0 +1,8 @@
+// want: overflows int8
+package main
+
+extern "C" func f(n int8)
+
+func main() {
+	f(200)
+}

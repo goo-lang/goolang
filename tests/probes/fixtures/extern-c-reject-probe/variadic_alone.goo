@@ -1,0 +1,7 @@
+// want: a variadic C function needs a parameter before ...any
+package main
+
+extern "C" func f(v ...any)
+
+func main() {
+}

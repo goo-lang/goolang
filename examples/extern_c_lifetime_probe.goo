@@ -1,0 +1,48 @@
+// C keeps the pointer that it gets, so the memory must stay. A C result is not
+// owned by Goo, so Goo must not release it.
+package main
+
+import "fmt"
+
+extern "C" func putenv(entry *uint8) int32
+extern "C" func getenv(name string) *uint8
+
+func install() {
+	entry := make([]uint8, 16)
+	entry[0] = 'G'
+	entry[1] = 'O'
+	entry[2] = 'X'
+	entry[3] = '='
+	entry[4] = 'y'
+	putenv(&entry[0])
+}
+
+// Take the memory that install left, if install released it.
+func churn() int {
+	total := 0
+	for i := 0; i < 100; i++ {
+		other := make([]uint8, 16)
+		for j := range other {
+			other[j] = 'z'
+		}
+		total = total + len(other)
+	}
+	return total
+}
+
+func read() uint8 {
+	value := getenv("GOX")
+	return *value
+}
+
+func main() {
+	install()
+	fmt.Println(churn())
+	for i := 0; i < 100; i++ {
+		if read() != 'y' {
+			fmt.Println("lost at", i)
+			return
+		}
+	}
+	fmt.Println(read())
+}

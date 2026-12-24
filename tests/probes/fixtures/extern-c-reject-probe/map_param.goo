@@ -1,0 +1,7 @@
+// want: parameter 'm' has type map
+package main
+
+extern "C" func f(m map[int32]int32)
+
+func main() {
+}

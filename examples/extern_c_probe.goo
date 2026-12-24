@@ -1,0 +1,60 @@
+// extern "C": calls into the C library of the host.
+package main
+
+import "fmt"
+
+type Code int32
+
+extern "C" func toupper(c int32) int32
+extern "C" func abs(n Code) Code
+extern "C" func strlen(s string) size_t
+extern "C" func memset(dst *uint8, c int32, n size_t) *uint8
+extern "C" func snprintf(dst *uint8, n size_t, format string, args ...any) int32
+
+const greeting = "hello"
+const big int64 = 1099511627776
+const large = 3000000000
+
+func text(buf []uint8, n int32) string {
+	return string(buf[:int(n)])
+}
+
+func letter(c int32) int32 {
+	return toupper(c)
+}
+
+func main() {
+	fmt.Println(toupper('a'), letter('z'))
+	fmt.Println(abs(-7), abs(Code(-9)))
+	fmt.Println(strlen(greeting), strlen(""), strlen("a" + "bc"))
+
+	buf := make([]uint8, 128)
+	var count uint64 = 5
+	memset(&buf[0], 'x', count)
+	fmt.Println(text(buf, 5))
+	fmt.Println(strlen(greeting) + 1)
+
+	name := []uint8{'g', 'o', 0}
+	var small int8 = -3
+	var short int16 = -300
+	var wide uint16 = 65535
+	var byteValue uint8 = 200
+	var yes bool = true
+	var signed int32 = -5
+	var unsigned uint32 = 4000000000
+	n := snprintf(&buf[0], 128, "%d %lld %u %d %d %s %s", signed, int64(big), unsigned, byteValue, yes, greeting, &name[0])
+	fmt.Println(text(buf, n))
+	n = snprintf(&buf[0], 128, "%d %d %d %d %u %d %d", small, short, wide, 7, 4294967295, -1, 'a')
+	fmt.Println(text(buf, n))
+	n = snprintf(&buf[0], 128, "%llu %llu %lld", uint64(strlen(greeting)), uint64(count), int64(signed))
+	fmt.Println(text(buf, n))
+	n = snprintf(&buf[0], 128, "no arguments")
+	fmt.Println(text(buf, n))
+
+	// A constant is exact before it becomes 32 bits, so a part of it can be larger.
+	n = snprintf(&buf[0], 128, "%d %d %d %d", large/2, 100000*100000/100000, (1<<40)/(1<<20), 10-large/2)
+	fmt.Println(text(buf, n))
+	n = snprintf(&buf[0], 128, "%u %d", large*2-large, -(large*2)/3)
+	fmt.Println(text(buf, n))
+	fmt.Println(abs(large/2), abs(100000*100000/100000), abs(100000*100000/-100000))
+}

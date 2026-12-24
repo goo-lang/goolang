@@ -259,6 +259,7 @@ test_suite(
         "//tests/probes:embed_ambiguous_reject_probe",
         "//tests/probes:embed_badtype_reject_probe",
         "//tests/probes:embed_dup_reject_probe",
+        "//tests/probes:extern_c_reject_probe",
         "//tests/probes:embed_enum_reject_probe",
         "//tests/probes:embed_iface_probe",
         "//tests/probes:embed_literal_reject_probe",

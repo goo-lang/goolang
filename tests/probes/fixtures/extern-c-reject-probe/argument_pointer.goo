@@ -1,0 +1,9 @@
+// want: argument 1 has type *int32, and the parameter has type *uint8
+package main
+
+extern "C" func f(p *uint8)
+
+func main() {
+	var n int32
+	f(&n)
+}

@@ -1,0 +1,7 @@
+// want: cannot have the name 'println'
+package main
+
+extern "C" func println(s string)
+
+func main() {
+}

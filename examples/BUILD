@@ -83,6 +83,7 @@ _GOLDEN_PKG_DIRS = {
     "comptime_pkg_names_probe": ["comptimenames"],
     "const_forward_ref_pkg_probe": ["constfwd"],
     "decl_order_pkg_probe": ["declorder"],
+    "extern_c_pkg_probe": ["externpkg"],
     "const_string_probe": ["conststr"],
     "goopkg_probe": ["goopkg"],
     "iface_target_pkg": ["ifacepkg"],

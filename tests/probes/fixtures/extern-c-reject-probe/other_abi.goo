@@ -1,0 +1,7 @@
+// want: the only ABI that extern knows is "C"
+package main
+
+extern "stdcall" func f()
+
+func main() {
+}

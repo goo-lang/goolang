@@ -352,6 +352,12 @@ Token* lexer_next_token(Lexer* lexer) {
 
     switch (lexer->ch) {
         case 0:
+            // Go ends the last statement here as at a newline, so a file needs no
+            // newline at its end.
+            if (token_ends_value(lexer->prev_token_type)) {
+                lexer->prev_token_type = TOKEN_SEMICOLON;
+                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
+            }
             token = token_new(TOKEN_EOF, NULL, 0, current_pos);
             break;
             

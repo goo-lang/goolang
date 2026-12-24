@@ -69,4 +69,7 @@
 // param_escape row 23.
 bool goo_callee_is_non_retaining(const ASTNode* call_function);
 
+// Is `name` a builtin that the answer above knows by its name?
+bool goo_name_is_nonretaining_builtin(const char* name);
+
 #endif // NONRETAINING_H

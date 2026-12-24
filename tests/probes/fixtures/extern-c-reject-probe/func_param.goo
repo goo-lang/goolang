@@ -1,0 +1,7 @@
+// want: cannot cross a C call
+package main
+
+extern "C" func f(v func())
+
+func main() {
+}

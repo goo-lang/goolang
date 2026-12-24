@@ -140,6 +140,11 @@ struct CodeGenerator {
     // different value on each run.
     unsigned long func_lit_counter;
 
+    // The C functions that the sources declare with extern "C". A freestanding object
+    // may refer to them. Owned.
+    struct ExternSymbol* extern_symbols;
+    size_t extern_symbol_count;
+
     // Struct-typed map keys (Task 2): cache of synthesized per-field
     // equality comparators, Goo Type* -> the `goo.structeq.<id>` LLVM
     // function value. Keyed by TYPE IDENTITY (pointer equality), exactly

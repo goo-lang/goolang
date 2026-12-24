@@ -1,0 +1,7 @@
+// want: extern "C": parameter 'fds' points to int, and C int has 32 bits. Use *int32 or *int64.
+package main
+
+extern "C" func pipe(fds *int) int32
+
+func main() {
+}

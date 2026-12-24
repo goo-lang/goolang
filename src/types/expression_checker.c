@@ -1,4 +1,5 @@
 #include "types.h"
+#include "extern_check.h"
 #include "embedding.h"
 #include "shim_signatures.h"  // P4.1: declarative stdlib-shim call signatures
 #include "comptime.h"  // comptime_context_lookup_func: order-independent func registry
@@ -1330,6 +1331,11 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
         return NULL;
     }
 
+    if (var->type && var->type->kind == TYPE_FUNCTION && var->type->data.function.extern_decl) {
+        type_error(checker, expr->pos, "extern \"C\": '%s' can only be called", ident->name);
+        return NULL;
+    }
+
     ident->binding = binding_of_scope(found_scope);
     ident->arena_depth = found_scope->arena_depth;
 
@@ -2260,6 +2266,28 @@ int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* decla
         if (check_const_int_expr_fits(checker, value, target) < 0)
             return 0;
     }
+    return 1;
+}
+
+int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
+    if (untyped_int_shape(checker, value, 0) == 0U || !is_constant_int(checker, value)) { return 0; }
+    GooConstInt folded;
+    if (!goo_fold_const_int_signed(checker, value, &folded)) { return 0; }
+    // int32 and uint32 together: -2147483648 to 4294967295.
+    const bool negative = folded.sign == GOO_CONST_NEG;
+    bool fits = (folded.sign == GOO_CONST_NONNEG) && (folded.bits <= (uint64_t)UINT32_MAX);
+    if (negative) {
+        fits = (int64_t)folded.bits >= INT32_MIN;
+    }
+    if (!fits) {
+        type_error(checker, value->pos,
+                   "extern \"C\": a constant in the variable part has 32 bits. Write int64(x) or uint64(x).");
+        return -1;
+    }
+    const bool is_unsigned = !negative && folded.bits > (uint64_t)INT32_MAX;
+    Type* word = type_checker_get_builtin(checker, is_unsigned ? TYPE_UINT32 : TYPE_INT32);
+    (void)store_int_constant(checker, value, word);
+    value->node_type = word;
     return 1;
 }
 
@@ -3800,6 +3828,12 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         free(call->comptime_value_args);
         call->comptime_value_args = NULL;
         call->comptime_value_arg_count = 0;
+    }
+
+    // A C function has its own rules, also when its name is that of a builtin.
+    const Variable* extern_function = type_check_extern_callee(checker, call->function);
+    if (extern_function) {
+        return type_check_extern_call(checker, expr, extern_function);
     }
 
     // Task C: explicit generic instantiation `f[T](...)` parses as
@@ -5583,6 +5617,10 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
         if (pkg_marker && pkg_marker->package) {
             Variable* exp = scope_lookup_variable(pkg_marker->package->exports,
                                                   selector->selector);
+            if (exp && exp->type && exp->type->kind == TYPE_FUNCTION && exp->type->data.function.extern_decl) {
+                type_error(checker, expr->pos, "extern \"C\": '%s' can only be called", selector->selector);
+                return NULL;
+            }
             if (exp && exp->type) {
                 expr->node_type = exp->type;
                 return exp->type;

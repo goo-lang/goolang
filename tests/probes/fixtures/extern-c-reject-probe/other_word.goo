@@ -1,0 +1,7 @@
+// want: a declaration cannot start with a name
+package main
+
+export "C" func f()
+
+func main() {
+}

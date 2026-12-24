@@ -1,0 +1,7 @@
+// want: a C function has one result or none
+package main
+
+extern "C" func f() (int32, int32)
+
+func main() {
+}

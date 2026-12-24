@@ -1,0 +1,9 @@
+// want: a constant in the variable part has 32 bits
+// A part has more than 64 bits, so the compiler does not know the exact value.
+package main
+
+extern "C" func f(s string, v ...any)
+
+func main() {
+	f("%d", (1<<62)*8-(1<<62)*8+5)
+}

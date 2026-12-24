@@ -4,6 +4,22 @@ package frames
 
 import "./bits"
 
+// The C functions of caller.c. Each small value has garbage above it in a register
+// unless the caller extends it, and C reads the register.
+extern "C" func c_small(a int8, b uint8, c int16, d uint16, e bool)
+extern "C" func c_wide(a int32, b uint32, c int64, p *uint32, s string)
+extern "C" func c_int8(x int32) int8
+extern "C" func c_uint8(x int32) uint8
+extern "C" func c_int16(x int32) int16
+extern "C" func c_uint16(x int32) uint16
+extern "C" func c_bool(x int32) bool
+extern "C" func c_int32(x int32) int32
+extern "C" func c_uint32(x int32) uint32
+extern "C" func c_int64(x int32) int64
+extern "C" func c_cell() *uint32
+extern "C" func c_size(n size_t) size_t
+extern "C" func c_variadic(kinds string, args ...any)
+
 const base uint32 = 0x00200000
 const count uint32 = 1024
 const frame_size uint32 = 4096
@@ -205,3 +221,56 @@ func devices_init() {
 func device_read(index int32, port uint32) uint32 {
 	return devices[index].read(port)
 }
+
+// x and y come from C, so no value here is a constant.
+func call_c(x int32, y uint64) {
+	c_small(int8(x), uint8(x), int16(x), uint16(x), x%2 == 0)
+	c_wide(x, uint32(y), int64(y), &bitmap[0], "a constant string")
+	c_variadic("iiiiiulps", int8(x), uint8(x), int16(x), uint16(x), x%2 == 0, uint32(y), int64(y), &bitmap[0], "more")
+}
+
+func results_c(x int32) int64 {
+	total := int64(c_int8(x)) + int64(c_uint8(x))*int64(1000)
+	total = total + int64(c_int16(x))*int64(1000000) + int64(c_uint16(x))*int64(1000000000)
+	total = total + int64(c_int32(x)) + int64(c_uint32(x)) + c_int64(x)
+	if c_bool(x) {
+		total = total + int64(1)
+	}
+	return total
+}
+
+func cell_c() uint32 {
+	cell := c_cell()
+	*cell = *cell + 1
+	return *cell
+}
+
+func size_of_c(n uint64) uint64 {
+	return c_size(n)
+}
+
+// A constant needs no check of its width.
+func size_constant() uint64 {
+	return c_size(4096)
+}
+
+func triple(x int32) int32 {
+	return bits.Triple(x)
+}
+
+type Label struct {
+	text string
+	id   int32
+}
+
+// The compiler calls memcmp for the text, before the line below declares it, and with
+// a 64-bit length.
+func same_label(id int32) bool {
+	return Label{text: "cpu", id: 1} == Label{text: "cpu", id: id}
+}
+
+func compare_bytes(a *uint8, b *uint8, n uint64) int32 {
+	return memcmp(a, b, n)
+}
+
+extern "C" func memcmp(a *uint8, b *uint8, n size_t) int32

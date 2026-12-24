@@ -731,6 +731,30 @@ ASTNode* type_assert_expr_new(ASTNode* expr, ASTNode* asserted_type) {
     return (ASTNode*)ta;
 }
 
+ASTNode* extern_c_decl_new(ASTNode* word, char* abi, size_t abi_len, ASTNode* name, ASTNode* params,
+                           ASTNode* result, Position pos, const char** why) {
+    const IdentifierNode* first = (const IdentifierNode*)word;
+    const bool is_extern = strcmp(first->name, "extern") == 0;
+    const bool is_c = (abi_len == 1U) && (abi[0] == 'C');
+    ExternDeclNode* node = NULL;
+    if (!is_extern) {
+        *why = "a declaration cannot start with a name; a C function starts with extern \"C\" func";
+    } else if (!is_c) {
+        *why = "the only ABI that extern knows is \"C\"";
+    } else {
+        reinterpret_grouped_names(params);  // `(a, b int32)`
+        node = ast_extern_decl_new(((const IdentifierNode*)name)->name, abi, params, result, NULL, pos);
+        params = NULL;
+        result = NULL;
+    }
+    free(abi);
+    ast_node_free(word);
+    ast_node_free(name);
+    ast_node_free(params);
+    ast_node_free(result);
+    return (ASTNode*)node;
+}
+
 ASTNode* func_param_new(ASTNode* name_ident, ASTNode* type, int is_variadic, int is_comptime) {
     VarDeclNode* param = ast_var_decl_new(get_current_position());
     if (name_ident) {

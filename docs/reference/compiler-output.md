@@ -36,7 +36,8 @@ is linked. The targets are `i386-unknown-none-elf`, `armv5te-none-eabi` and
 `docs/superpowers/specs/2026-12-24-freestanding-object-design.md`.
 
 - **The contract is one rule.** The object may refer only to the five failure hooks of
-  `include/goo_freestanding.h`, which the kernel defines. `freestanding_check_object`
+  `include/goo_freestanding.h`, which the kernel defines, and to the functions that the
+  sources declare with `extern "C"`. `freestanding_check_object`
   reads the symbol table of the finished object, so it also sees the calls that the
   back end adds (`__udivdi3` for a division of two 64-bit integers on i386). When the
   check fails, no file is written.
