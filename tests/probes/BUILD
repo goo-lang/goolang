@@ -5535,6 +5535,21 @@ goo_script_probe(
     env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
 )
 
+# lanes.RunFar with worlds of 1, 2 and 4 ranks. The control of the gate removes
+# the wait for the peer from its teardown (issue #621).
+goo_script_probe(
+    name = "sim_far_world",
+    size = "small",
+    script = "//:scripts/sim_far_probe.sh",
+    args = ["world"],
+    data = [
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
 goo_script_probe(
     name = "sim_far_selftest",
     size = "small",
@@ -5548,6 +5563,7 @@ test_suite(
     tests = [
         ":sim_far_contract",
         ":sim_far_selftest",
+        ":sim_far_world",
     ],
 )
 

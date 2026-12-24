@@ -3,6 +3,7 @@
 # (src/runtime/sim/sim_far.c).
 #
 # Usage: scripts/sim_far_probe.sh contract
+#        scripts/sim_far_probe.sh world
 #        scripts/sim_far_probe.sh --self-test
 #
 # contract  The model obeys the rules of the real transport.
@@ -11,6 +12,13 @@
 #           the reference. Then it runs under --sim on seeds 1..CONTRACT_SEEDS,
 #           and stdout, stderr and the exit code must be equal each time. The
 #           same holds for each act that the transport refuses with a panic.
+#
+# world     lanes.RunFar gives the serial result, bit for bit, for worlds of 1, 2
+#           and 4 ranks on many seeds, and it never hangs. Before PR #623 its
+#           teardown lost a message in about 1 of 6,000 real runs (issue #621).
+#           Here the first seeds find that. The control patch of this gate puts
+#           the old teardown back. The first seeds also run a second time, and
+#           the two traces must be equal.
 #
 # --self-test drives the comparisons with stub programs. It needs no compiler.
 #
@@ -35,6 +43,10 @@ unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKE
 CONTRACT_SEEDS=40
 CONTRACT_ROWS_MIN=26   # fewer lines than this and the reference shows too little
 REFUSED_ACTS="send_invalid recv_invalid send_closed close_closed after_peer_closed"
+
+# World and number of seeds, in pairs.
+WORLDS="1:20 2:300 4:60"
+REPLAY_SEEDS=5
 
 die() { echo "$PROBE: TOOL FAILURE: $*" >&2; exit 2; }
 red() { echo "$PROBE: FAIL: $*"; }
@@ -68,11 +80,55 @@ check_contract() {
 	echo "    ok: $label: $CONTRACT_SEEDS seeds agree with the real transport"
 }
 
+# $1 world, $2 seeds, $3 binary: 0 when every seed gives the serial result. The
+# FAIL line has the count, the verdict of the first bad seed, and what its
+# sockets lost.
+check_world() {
+	local world="$1" n="$2" bin="$3" seed code header label lost bad=0 first=""
+	for ((seed = 1; seed <= n; seed++)); do
+		# Empty before the run, so that an old trace is never read, and empty after
+		# a good run: a trace has up to 2 MB, and $W is in memory.
+		: >"$W/tr/$seed.trace"
+		GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$W/tr" capture "$W/sim" "$bin" "$world"
+		code="$(cat "$W/sim.rc")"
+		if [ "$code" -eq 0 ] && grep -q "^ranks correct: $world " "$W/sim.out"; then
+			: >"$W/tr/$seed.trace"
+			continue
+		fi
+		bad=$((bad + 1))
+		[ -z "$first" ] || continue
+		header=""; label="no-trace"; lost=0
+		if [ -s "$W/tr/$seed.trace" ]; then
+			IFS= read -r header <"$W/tr/$seed.trace"
+			[[ $header =~ \ verdict=([a-z0-9-]+)\  ]] && label="${BASH_REMATCH[1]}"
+			lost="$(awk '$4 == "far_close" && $6 ~ /^b=/ { sub("b=", "", $6); n += $6 } END { print n + 0 }' "$W/tr/$seed.trace")"
+		fi
+		first="seed $seed: exit $code, verdict=$label, $lost message(s) lost at a close: $(head -2 "$W/sim.out" "$W/sim.err" | tr '\n' '|')"
+	done
+	[ "$bad" -eq 0 ] || { red "world $world: $bad of $n seeds, first $first"; return 1; }
+	echo "    ok: world $world: $n seeds give the serial result"
+}
+
+# $1 world, $2 seeds, $3 binary: 0 when each seed writes one trace, two times.
+check_replay() {
+	local world="$1" n="$2" bin="$3" seed
+	for ((seed = 1; seed <= n; seed++)); do
+		: >"$W/tr/$seed.trace"
+		: >"$W/tr2/$seed.trace"
+		GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$W/tr" capture "$W/sim" "$bin" "$world"
+		GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$W/tr2" capture "$W/sim" "$bin" "$world"
+		[ -s "$W/tr/$seed.trace" ] && cmp -s "$W/tr/$seed.trace" "$W/tr2/$seed.trace" && continue
+		red "world $world, seed $seed: two runs wrote different traces, or none"
+		return 1
+	done
+	echo "    ok: world $world: $n seeds replay byte for byte"
+}
+
 if [ "${1:-}" = "--self-test" ]; then
 	SELF="$PROBE --self-test"
 	W="$(mktemp -d)" || die "mktemp -d failed"
 	trap 'rm -rf "$W"' EXIT
-	mkdir "$W/tr"
+	mkdir "$W/tr" "$W/tr2"
 	fails=0
 	expect() { # label want-rc rc
 		if [ "$3" -eq "$2" ]; then echo "    ok: $1"; else echo "$SELF: FAIL: $1 (rc $3, want $2)"; fails=$((fails + 1)); fi
@@ -90,17 +146,34 @@ if [ "${1:-}" = "--self-test" ]; then
 	check_contract err "$W/ref" "$W/bad_err" >/dev/null; expect "another stderr is red" 1 $?
 	check_contract rc "$W/ref" "$W/bad_rc" >/dev/null; expect "another exit code is red" 1 $?
 	check_contract late "$W/ref" "$W/bad_late" >/dev/null; expect "a difference in the last seed is red" 1 $?
+	# shellcheck disable=SC2016 # the stubs expand it
+	{
+		trace='printf "# goo-sim trace v1 seed=%s verdict=%s detail=x\n1 2 3 far_close a=4 b=5\n%s\n" "$GOO_SIM_SEED"'
+		put='>"$GOO_SIM_TRACE_DIR/$GOO_SIM_SEED.trace"'
+		stub "$W/w_good" "$trace pass x $put; echo \"ranks correct: 2 rounds: 9\""
+		stub "$W/w_hang" "$trace deadlock x $put; [ \$GOO_SIM_SEED = 3 ] && exit 10; echo \"ranks correct: 2 rounds: 9\""
+		stub "$W/w_wrong" "$trace pass x $put; echo \"ranks correct: 1 rounds: 9\""
+		stub "$W/w_random" "$trace pass \$\$ $put; echo \"ranks correct: 2 rounds: 9\""
+		stub "$W/w_none" 'echo "ranks correct: 2 rounds: 9"'
+	}
+	check_world 2 3 "$W/w_good" >/dev/null; expect "a world with the serial result is green" 0 $?
+	check_world 2 3 "$W/w_wrong" >/dev/null; expect "a wrong rank is red" 1 $?
+	check_world 2 3 "$W/w_hang" >"$W/said"; expect "a hang in one seed is red" 1 $?
+	grep -q 'world 2: 1 of 3 seeds, first seed 3: exit 10, verdict=deadlock, 5 message(s) lost' "$W/said"; expect "the FAIL line has the verdict and the loss" 0 $?
+	check_replay 2 2 "$W/w_good" >/dev/null; expect "equal traces are green" 0 $?
+	check_replay 2 2 "$W/w_random" >/dev/null; expect "traces that differ are red" 1 $?
+	check_replay 2 2 "$W/w_none" >/dev/null; expect "no trace is red" 1 $?
 	if [ "$fails" -ne 0 ]; then echo "$SELF: $fails check(s) failed"; exit 1; fi
 	echo "$SELF: PASS"
 	exit 0
 fi
-[ "$#" -eq 1 ] || die "usage: $0 contract | --self-test"
+[ "$#" -eq 1 ] || die "usage: $0 contract | world | --self-test"
 
 [ -x "$COMPILER" ] || die "compiler not found at $COMPILER"
 # An ipc path has at most 107 bytes, so the directory is a short one in /tmp.
 W="$(mktemp -d /tmp/goo.XXXXXX)" || die "mktemp -d failed"
 trap 'rm -rf "$W"' EXIT
-mkdir "$W/tr"
+mkdir "$W/tr" "$W/tr2"
 rc=0
 
 build() { # output, source, then extra flags
@@ -123,6 +196,13 @@ contract)
 		[ "$(cat "$W/ref.rc")" -eq 2 ] || die "the real transport did not refuse $act"
 		check_contract "$act" "$W/ref" "$W/model" "ipc://$W/s" "$act" || rc=1
 	done
+	;;
+world)
+	build "$W/model" "$SIMCLI/far_world.goo" --sim -O 2
+	for pair in $WORLDS; do
+		check_world "${pair%:*}" "${pair#*:}" "$W/model" || rc=1
+	done
+	check_replay 2 "$REPLAY_SEEDS" "$W/model" || rc=1
 	;;
 *) die "unknown mode '$1'" ;;
 esac
