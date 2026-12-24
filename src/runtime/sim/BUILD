@@ -26,7 +26,10 @@ goo_cc_library(
         "//src/runtime:__pkg__",
         "//tests/sim:__pkg__",
     ],
-    deps = ["//include:goo_os_h"],
+    deps = [
+        "//include:goo_os_h",
+        "//include:sim_faults_h",
+    ],
 )
 
 goo_cc_library(

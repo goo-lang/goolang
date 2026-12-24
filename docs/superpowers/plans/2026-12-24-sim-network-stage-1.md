@@ -129,10 +129,23 @@ This is not a list of the last events, as the design shows. It names the cause.
 - [ ] `docs/reference/simulation.md`: what `far` does under `--sim`, how to write a test with ranks as goroutines, the limits of section 5. `src/runtime/sim/README.md`: the limits table, the new source file, the numbers of Task 4. `docs/lanes.md`: one paragraph on the test.
 - [ ] Run the complete local checks, a review of the diff, and open the PR.
 
-### Task 7: `--fault=disconnect` (second PR)
+### Task 7: `--fault` with five network faults (second PR)
 
-**Files:** `src/compiler/goo.c`, `src/runtime/sim/sim_main.c`, `src/runtime/sim/sim_far.c`, `scripts/sim_far_probe.sh`
+The owner approved the fault design on 2026-12-24: a command-line option first, always with `--sim`, and no fault switch in the normal runtime. This task is its first group.
 
-- [ ] **Step 1: Failing test.** A program that sends 200 numbered values and receives until the number 200, under `goo run --sim --fault=disconnect`. The values that arrive keep their sequence, at least one seed of 40 loses a value, and at least one seed connects again. Without the option no seed loses one. `--fault=other` and `--fault` without `--sim` are errors of the command line.
-- [ ] **Step 2:** Implement it: with the fault on, one departure in 64 breaks the connection. The messages that departed and did not arrive are lost, both ends see the disconnect, and the dialing end connects again.
-- [ ] **Step 3:** Commit `feat(sim): --fault=disconnect breaks a connection`, and open the PR.
+**Files:**
+- Create: `include/sim_faults.h` (the names and the parser of the list, for the compiler and the simulator), `scripts/sim_fault_probe.sh`, `tests/sim_cli/far_numbers.goo`, `tests/sim_cli/far_resend.goo`
+- Modify: `src/runtime/sim/sim_far.c`, `sim_sched.c` (the draw, and `faults=` in the header), `sim_main.c` (`GOO_SIM_FAULTS`), `src/compiler/goo.c`, `sim_driver.c`, `sim_network_report.c`
+
+**Rules:**
+- Each fault that is on occurs at 1 departure in 64, from the seed. A run without `--fault` draws nothing, so its trace keeps its bytes.
+- `loss`: the message does not arrive. `repeat`: it arrives two times. `late`: it takes 100 times longer, and the messages after it wait, because a connection keeps the sequence.
+- `disconnect`: the connection breaks. What did not arrive is lost, both ends see it later, and what they send until then is lost. The two connect again.
+- `split`: the ranks are in two groups for 1 ms to 537 ms. Each connection between the groups breaks, and it connects again only after that time. A rank is the goroutine that opened the socket. One split occurs at a time.
+- Each fault is an event `fault_<name>` in the trace. The report of a failed seed prints the last four.
+
+- [ ] **Step 1: Failing tests.** `sim_fault_probe.sh effects`: `far_numbers.goo` sends 400 numbers and counts those that are lost, repeated, out of sequence or late. Over 40 seeds each fault changes its own counts and no other, and a run with no fault has zeros. `recover`: `far_resend.goo` (a number, a confirmation and a time limit) gives the correct sum under each fault and under all five. `report`: the lines `fault loss: message N of socket 1`, and the option in the replay line. `make test`: the errors of the option.
+- [ ] **Step 2:** Run them. Expected: FAIL.
+- [ ] **Step 3:** Implement the rules.
+- [ ] **Step 4:** All three modes, `sim_far_probe` and `sim_deadlock_probe` are green. The traces of `far_world` without `--fault` are equal to those before this task.
+- [ ] **Step 5:** The control patch (`sim_fault_draw` is always false), the families row, the documents, and the PR.

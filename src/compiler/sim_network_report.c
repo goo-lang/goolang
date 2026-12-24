@@ -12,10 +12,12 @@
 #include <string.h>
 
 #include "goo_assert.h"
+#include "sim_faults.h"
 
 #define PATH_BYTES 4096U
 #define LINE_BYTES 256U
 #define SOCKETS 64U          // FAR_SOCKETS of sim_far.c: a handle is generation * 64 + slot
+#define NS_PER_MS 1000000ULL
 #define LINES_MAX 4U         // of each kind
 
 typedef struct {
@@ -23,9 +25,10 @@ typedef struct {
     uint64_t handle;
     bool has_peer;           // `peer` is connected
     uint64_t peer;
-    bool lost_peer;          // `gone` is the last peer that closed
+    bool lost_peer;          // `gone` is the last peer whose connection ended
     uint64_t gone;
-    uint64_t gone_step;      // when it closed, or 0: the trace dropped the record
+    bool broke;              // a fault ended it, and `gone` did not close
+    uint64_t gone_step;      // when it ended, or 0: the trace dropped the record
 } Socket;
 
 typedef enum {
@@ -41,7 +44,15 @@ typedef struct {
     uint64_t number;         // how many messages, or for LOST_ON_WAY which one
     bool has_other;          // `other` is the other end
     uint64_t other;
+    bool broke;              // LOST_ON_WAY: the connection broke
 } Loss;
+
+typedef struct {
+    sim_fault_t fault;
+    uint64_t step;
+    uint64_t a;
+    uint64_t b;
+} Fault;
 
 // far_wait_kind_t of sim_far.c: what the socket waits for, and the word before
 // the number of its peer.
@@ -57,6 +68,8 @@ typedef struct {
 
 typedef struct {
     Socket sockets[SOCKETS];
+    Fault faults[LINES_MAX];  // the last ones
+    uint64_t fault_count;
     Loss losses[LINES_MAX];   // the last ones
     uint64_t loss_count;
     Wait waits[LINES_MAX];    // the first ones
@@ -117,12 +130,25 @@ static Socket* socket_of(Network* net, uint64_t handle) {
     return s;
 }
 
-static void add_loss(Network* net, const Event* ev, LossKind kind, bool has_other, uint64_t other) {
-    net->losses[net->loss_count % LINES_MAX] = (Loss){
+static Loss* add_loss(Network* net, const Event* ev, LossKind kind, bool has_other, uint64_t other) {
+    Loss* loss = &net->losses[net->loss_count % LINES_MAX];
+    *loss = (Loss){
         .kind = kind, .step = ev->step, .socket = ev->a, .number = ev->b,
         .has_other = has_other, .other = other,
     };
     net->loss_count++;
+    return loss;
+}
+
+// True when the event is a fault.
+static bool add_fault(Network* net, const Event* ev) {
+    sim_fault_t fault = SIM_FAULT_DISCONNECT;
+    while ((fault != SIM_FAULT_COUNT) && (strcmp(ev->what, sim_fault_event(fault)) != 0)) { fault++; }
+    if (fault == SIM_FAULT_COUNT) { return false; }
+    net->faults[net->fault_count % LINES_MAX] =
+        (Fault){.fault = fault, .step = ev->step, .a = ev->a, .b = ev->b};
+    net->fault_count++;
+    return true;
 }
 
 static void set_peer(Network* net, uint64_t handle, uint64_t peer) {
@@ -131,34 +157,41 @@ static void set_peer(Network* net, uint64_t handle, uint64_t peer) {
     s->peer = peer;
 }
 
-// The peer of `handle` closed at `step`.
-static void set_gone(Network* net, uint64_t handle, uint64_t peer, uint64_t step) {
+// The connection of `handle` and `peer` ended at `step`. 0 is a record of the
+// verdict, which has no step: the one that came before it can have the step.
+static void set_gone(Network* net, uint64_t handle, uint64_t peer, uint64_t step, bool broke) {
     Socket* s = socket_of(net, handle);
-    if (s->lost_peer && (s->gone == peer)) { return; }   // far_close gave the step
     s->has_peer = false;
+    if ((step == 0U) && s->lost_peer && (s->gone == peer) && (s->broke == broke)) { return; }
     s->lost_peer = true;
     s->gone = peer;
+    s->broke = broke;
     s->gone_step = step;
 }
 
 static void apply_event(Network* net, const Event* ev) {
-    if (strncmp(ev->what, "far_", 4U) != 0) { return; }
+    if (add_fault(net, ev) || (strncmp(ev->what, "far_", 4U) != 0)) { return; }
     const char* what = ev->what + 4;
     const Socket* s = socket_of(net, ev->a);
     if (strcmp(what, "connect") == 0) {
         set_peer(net, ev->a, ev->b);
         set_peer(net, ev->b, ev->a);
     } else if (strcmp(what, "close") == 0) {
-        if (ev->b > 0U) { add_loss(net, ev, LOST_IN_BUFFER, s->has_peer, s->peer); }
-        if (s->has_peer) { set_gone(net, s->peer, ev->a, ev->step); }
+        if (ev->b > 0U) { (void)add_loss(net, ev, LOST_IN_BUFFER, s->has_peer, s->peer); }
+        if (s->has_peer) { set_gone(net, s->peer, ev->a, ev->step, false); }
+    } else if (strcmp(what, "break") == 0) {
+        set_gone(net, ev->a, ev->b, ev->step, true);
+        set_gone(net, ev->b, ev->a, ev->step, true);
     } else if (strcmp(what, "unread") == 0) {
-        add_loss(net, ev, LOST_UNREAD, s->has_peer, s->peer);
+        (void)add_loss(net, ev, LOST_UNREAD, s->has_peer, s->peer);
     } else if (strcmp(what, "lost") == 0) {
-        add_loss(net, ev, LOST_ON_WAY, s->lost_peer, s->gone);
+        add_loss(net, ev, LOST_ON_WAY, s->lost_peer, s->gone)->broke = s->broke;
     } else if (strcmp(what, "peer") == 0) {
         set_peer(net, ev->a, ev->b);
     } else if (strcmp(what, "gone") == 0) {
-        set_gone(net, ev->a, ev->b, 0U);
+        set_gone(net, ev->a, ev->b, 0U, false);
+    } else if (strcmp(what, "cut") == 0) {
+        set_gone(net, ev->a, ev->b, 0U, true);
     } else if ((strcmp(what, "waiting") == 0) && (ev->b < WAIT_KINDS)) {
         if (net->wait_count < LINES_MAX) {
             net->waits[net->wait_count] = (Wait){.socket = ev->a, .kind = (size_t)ev->b};
@@ -187,7 +220,9 @@ static void print_loss(FILE* out, const char* prefix, const Loss* loss) {
     case LOST_ON_WAY:
     default:
         fprintf(out, "lost message %llu, because ", number);
-        if (loss->has_other) {
+        if (loss->has_other && loss->broke) {
+            fprintf(out, "its connection to socket %llu broke", other);
+        } else if (loss->has_other) {
             fprintf(out, "socket %llu closed", other);
         } else {
             fputs("its peer closed", out);
@@ -195,6 +230,20 @@ static void print_loss(FILE* out, const char* prefix, const Loss* loss) {
         break;
     }
     fputc('\n', out);
+}
+
+static void print_fault(FILE* out, const char* prefix, const Fault* f) {
+    const unsigned long long a = f->a;
+    const unsigned long long b = f->b;
+    fprintf(out, "%sstep %llu: fault %s: ", prefix, (unsigned long long)f->step, sim_fault_name(f->fault));
+    if (f->fault == SIM_FAULT_DISCONNECT) {
+        fprintf(out, "sockets %llu and %llu\n", a, b);
+    } else if (f->fault == SIM_FAULT_SPLIT) {
+        fprintf(out, "the ranks are in two groups for %llu ms, and %llu connection%s broke\n", b / NS_PER_MS, a,
+                (a == 1U) ? "" : "s");
+    } else {
+        fprintf(out, "message %llu of socket %llu\n", b, a);
+    }
 }
 
 static void print_wait(FILE* out, const char* prefix, const Network* net, const Wait* wait) {
@@ -206,7 +255,8 @@ static void print_wait(FILE* out, const char* prefix, const Network* net, const 
     if (s->has_peer) {
         fprintf(out, " %s socket %llu", words[1], (unsigned long long)s->peer);
     } else if (s->lost_peer) {
-        fprintf(out, " %s socket %llu, which closed", words[1], (unsigned long long)s->gone);
+        fprintf(out, " %s socket %llu, %s", words[1], (unsigned long long)s->gone,
+                s->broke ? "whose connection broke" : "which closed");
         if (s->gone_step > 0U) { fprintf(out, " at step %llu", (unsigned long long)s->gone_step); }
     } else {
         fputs(", and it never had a peer", out);
@@ -231,6 +281,13 @@ void sim_print_network_report(FILE* out, const char* prefix, const char* trace_d
     }
     fclose(f);
 
+    const uint64_t first_fault = (net.fault_count > LINES_MAX) ? (net.fault_count - LINES_MAX) : 0U;
+    if (first_fault > 0U) {
+        fprintf(out, "%s%llu earlier faults are in the trace\n", prefix, (unsigned long long)first_fault);
+    }
+    for (uint64_t i = first_fault; i < net.fault_count; i++) {
+        print_fault(out, prefix, &net.faults[i % LINES_MAX]);
+    }
     const uint64_t first = (net.loss_count > LINES_MAX) ? (net.loss_count - LINES_MAX) : 0U;
     if (first > 0U) {
         fprintf(out, "%s%llu earlier losses are in the trace\n", prefix, (unsigned long long)first);

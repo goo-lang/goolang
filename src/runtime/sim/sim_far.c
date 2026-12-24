@@ -52,6 +52,12 @@
 #define FAR_DELAY_EXPONENT_MIN 10u
 #define FAR_DELAY_EXPONENT_MAX 23u
 
+/* --fault=late, and the time of a --fault=split: 2^20 ns (1 ms) to 2^29 ns
+ * (537 ms), log-uniform too. */
+#define FAR_LATE_FACTOR        100u
+#define FAR_SPLIT_EXPONENT_MIN 20u
+#define FAR_SPLIT_EXPONENT_MAX 28u
+
 typedef struct {
     double   value;
     uint64_t number;        /* 1 for the first message of the sending socket */
@@ -71,6 +77,7 @@ typedef struct {
     bool        open;
     bool        dialer;
     char*       url;
+    uint64_t    rank;           /* the goroutine that opened it, for --fault=split */
     uint64_t    generation;     /* opens of this slot that ended; see far_handle */
     far_queue_t out;
     far_queue_t in;
@@ -83,6 +90,7 @@ typedef struct {
     uint32_t    waits[FAR_WAIT_KINDS];   /* the threads in wait_on */
     bool        had_peer;
     uint64_t    last_peer;      /* the handle of `peer`, or of the last one */
+    bool        broke;          /* a fault ended the last connection, not a close */
 } far_socket_t;
 
 static far_socket_t g_sockets[FAR_SOCKETS];
@@ -107,13 +115,15 @@ static void queue_pop(far_queue_t* q) {
 }
 
 static uint64_t max_ns(uint64_t a, uint64_t b) { return a > b ? a : b; }
+static uint64_t min_ns(uint64_t a, uint64_t b) { return a < b ? a : b; }
 
-static uint64_t delay_ns(void) {
-    const uint32_t exponent = FAR_DELAY_EXPONENT_MIN
-        + sim_random_below(FAR_DELAY_EXPONENT_MAX - FAR_DELAY_EXPONENT_MIN + 1u);
-    const uint32_t base_ns = 1u << exponent;
+/* Log-uniform, from 2^min to 2^(max + 1). */
+static uint64_t random_ns(uint32_t exponent_min, uint32_t exponent_max) {
+    const uint32_t base_ns = 1u << (exponent_min + sim_random_below(exponent_max - exponent_min + 1u));
     return (uint64_t)base_ns + sim_random_below(base_ns);
 }
+
+static uint64_t delay_ns(void) { return random_ns(FAR_DELAY_EXPONENT_MIN, FAR_DELAY_EXPONENT_MAX); }
 
 /* ---- handles, as in far_transport.c ---- */
 
@@ -175,27 +185,60 @@ static void schedule_departure(far_socket_t* s, uint64_t from_ns) {
     s->departs_ns = max_ns(from_ns, s->up_ns) + delay_ns();
 }
 
-/* Moves each message of `s` whose time to depart came. Every function calls it
- * before it reads the buffers of `s` or of its peer. */
-static void settle_until(far_socket_t* s, uint64_t until_ns) {
-    while (s->departs_ns <= until_ns) {
-        const uint64_t departed_ns = s->departs_ns;
-        far_message_t m = *queue_front(&s->out);
-        queue_pop(&s->out);
-        far_socket_t* p = peer_of(s);
-        if (departed_ns < s->sees_close_ns) {
-            sim_trace_event("far_lost", (uint64_t)far_handle(s), m.number);
-        } else {
-            GOO_ASSERT(p != nullptr);
-            m.arrives_ns = max_ns(departed_ns + delay_ns(), p->last_arrival_ns);
-            p->last_arrival_ns = m.arrives_ns;
-            queue_push(&p->in, m);
-        }
-        schedule_departure(s, departed_ns);
+static void connection_fault(far_socket_t* s);
+
+/* A fault of one message, with its record. */
+static bool message_fault(sim_fault_t fault, const far_socket_t* s, uint64_t number) {
+    if (!sim_fault_draw(fault)) return false;
+    sim_trace_event(sim_fault_event(fault), (uint64_t)far_handle(s), number);
+    return true;
+}
+
+/* Puts a message of `s` on its way to `p`. */
+static void deliver(const far_socket_t* s, far_socket_t* p, far_message_t m, uint64_t departed_ns, bool faults) {
+    if (faults && message_fault(SIM_FAULT_LOSS, s, m.number)) return;
+    uint64_t on_way_ns = delay_ns();
+    if (faults && message_fault(SIM_FAULT_LATE, s, m.number)) on_way_ns *= FAR_LATE_FACTOR;
+    m.arrives_ns = max_ns(departed_ns + on_way_ns, p->last_arrival_ns);
+    p->last_arrival_ns = m.arrives_ns;
+    queue_push(&p->in, m);
+    if (faults && p->in.count < FAR_BUFFER && message_fault(SIM_FAULT_REPEAT, s, m.number)) {
+        queue_push(&p->in, m);
     }
 }
 
-static void settle(far_socket_t* s) { settle_until(s, sim_now_ns()); }
+/* Moves each message of `s` whose time to depart came. With `faults`, `until_ns`
+ * is the present time, and a departure can have a fault. */
+static void settle_until(far_socket_t* s, uint64_t until_ns, bool faults) {
+    while (s->departs_ns <= until_ns) {
+        const uint64_t departed_ns = s->departs_ns;
+        const far_message_t m = *queue_front(&s->out);
+        queue_pop(&s->out);
+        if (departed_ns < s->sees_close_ns) {
+            sim_trace_event("far_lost", (uint64_t)far_handle(s), m.number);
+            schedule_departure(s, departed_ns);
+            continue;
+        }
+        far_socket_t* p = peer_of(s);
+        GOO_ASSERT(p != nullptr);
+        deliver(s, p, m, departed_ns, faults);
+        schedule_departure(s, departed_ns);
+        if (faults) connection_fault(s);
+    }
+}
+
+/* Every function calls this before it reads the buffers of `s` or of its peer.
+ * With --fault it can break connections, so a peer that the caller read before
+ * the call can be another one after it. */
+static void settle(far_socket_t* s) { settle_until(s, sim_now_ns(), true); }
+
+/* Settles both ends, and returns the peer of `s` after that, or null. */
+static far_socket_t* settle_pair(far_socket_t* s) {
+    settle(s);
+    far_socket_t* p = peer_of(s);
+    if (p != nullptr) settle(p);
+    return peer_of(s);
+}
 
 /* Everyone who waits on `s` checks again: a message can come, room can be
  * free, or a socket closed. */
@@ -236,9 +279,10 @@ static void trace_at_verdict(void) {
     for (uint32_t i = 0; i < FAR_SOCKETS; i++) {
         far_socket_t* s = &g_sockets[i];
         if (!s->open) continue;
-        if (s->sees_close_ns > 0) settle_until(s, s->sees_close_ns - 1u);
+        if (s->sees_close_ns > 0) settle_until(s, s->sees_close_ns - 1u, false);
         if (s->had_peer) {
-            sim_trace_event(s->peer != FAR_NO_PEER ? "far_peer" : "far_gone", (uint64_t)far_handle(s), s->last_peer);
+            const char* what = s->peer != FAR_NO_PEER ? "far_peer" : s->broke ? "far_cut" : "far_gone";
+            sim_trace_event(what, (uint64_t)far_handle(s), s->last_peer);
         }
         for (uint32_t kind = 0; kind < FAR_WAIT_KINDS; kind++) {
             if (s->waits[kind] > 0) sim_trace_event("far_waiting", (uint64_t)far_handle(s), kind);
@@ -247,6 +291,21 @@ static void trace_at_verdict(void) {
 }
 
 /* ---- connections ---- */
+
+/* A --fault=split puts the ranks in two groups until `end_ns`. The two ranks of
+ * the message that started it are in different groups, and the salt puts each
+ * other rank in one of the two. */
+static struct { uint64_t end_ns, left, right, salt; } g_split;
+
+static bool in_right_group(uint64_t rank) {
+    if (rank == g_split.left) return false;
+    if (rank == g_split.right) return true;
+    return (((rank + g_split.salt) * 0x9E3779B97F4A7C15ull) >> 63) != 0;
+}
+
+static bool split_apart(const far_socket_t* s, const far_socket_t* p) {
+    return sim_now_ns() < g_split.end_ns && in_right_group(s->rank) != in_right_group(p->rank);
+}
 
 /* Connects `s` with an open socket of the other kind that has the same URL and
  * no peer, if one exists. A pair socket has one peer at a time. */
@@ -261,7 +320,9 @@ static void find_peer(far_socket_t* s) {
         if (sim_random_below(candidates) == 0) found = o;   /* each candidate with the same probability */
     }
     if (found == nullptr) return;
-    const uint64_t up_ns = max_ns(sim_now_ns(), max_ns(s->sees_close_ns, found->sees_close_ns)) + delay_ns();
+    const uint64_t apart_until_ns = split_apart(s, found) ? g_split.end_ns : 0;
+    const uint64_t from_ns = max_ns(max_ns(sim_now_ns(), apart_until_ns), max_ns(s->sees_close_ns, found->sees_close_ns));
+    const uint64_t up_ns = from_ns + delay_ns();
     s->peer = (int)(found - g_sockets);
     found->peer = (int)(s - g_sockets);
     s->had_peer = found->had_peer = true;
@@ -280,15 +341,85 @@ static bool is_connected(const far_socket_t* s) {
     return now_ns < s->sees_close_ns || (s->peer != FAR_NO_PEER && s->up_ns <= now_ns);
 }
 
-/* The peer of `p` closed. `p` sees that after what is on its way to it arrived. */
-static void lose_peer(far_socket_t* p) {
+/* The connection of `p` ended. `p` sees that after what is on its way to it
+ * arrived. */
+static void end_connection(far_socket_t* p, bool broke) {
     const uint64_t now_ns = sim_now_ns();
     p->peer = FAR_NO_PEER;
+    p->broke = broke;
     if (p->up_ns <= now_ns) p->sees_close_ns = max_ns(now_ns, p->last_arrival_ns) + delay_ns();
     /* What departs before that is lost, and the rest waits for the next peer. */
     if (p->departs_ns >= p->sees_close_ns) p->departs_ns = FAR_NEVER;
+}
+
+/* The peer of `p` closed. */
+static void lose_peer(far_socket_t* p) {
+    end_connection(p, false);
     find_peer(p);
     wake_waiters(p);
+}
+
+/* ---- the faults of a connection ---- */
+
+/* Drops the messages of `from` that did not arrive at `to`. */
+static void drop_on_way(const far_socket_t* from, far_socket_t* to) {
+    const uint64_t now_ns = sim_now_ns();
+    uint32_t arrived = 0;
+    while (arrived < to->in.count && to->in.slot[(to->in.head + arrived) % FAR_BUFFER].arrives_ns <= now_ns) arrived++;
+    for (uint32_t i = arrived; i < to->in.count; i++) {
+        sim_trace_event("far_lost", (uint64_t)far_handle(from), to->in.slot[(to->in.head + i) % FAR_BUFFER].number);
+    }
+    to->in.count = arrived;
+    if (to->last_arrival_ns > now_ns) to->last_arrival_ns = now_ns;
+}
+
+/* Ends the connection of `s` and its peer now. Both stay open, so they connect
+ * again, with each other or with another socket that waits. */
+static void break_connection(far_socket_t* s) {
+    far_socket_t* p = peer_of(s);
+    GOO_ASSERT(p != nullptr && peer_of(p) == s);
+    settle_until(s, sim_now_ns(), false);
+    settle_until(p, sim_now_ns(), false);
+    sim_trace_event("far_break", (uint64_t)far_handle(s), (uint64_t)far_handle(p));
+    if (s->up_ns <= sim_now_ns()) {
+        drop_on_way(s, p);
+        drop_on_way(p, s);
+    }   /* else the connection does not work yet, and what is on its way is from the last peer */
+    end_connection(s, true);
+    end_connection(p, true);
+    find_peer(s->dialer ? p : s);   /* the listener: several dialers can wait for it */
+    wake_waiters(s);
+    wake_waiters(p);
+}
+
+/* Starts a split between the ranks of `s` and its peer. */
+static void split_ranks(const far_socket_t* s) {
+    const far_socket_t* p = peer_of(s);
+    const uint64_t duration_ns = random_ns(FAR_SPLIT_EXPONENT_MIN, FAR_SPLIT_EXPONENT_MAX);
+    g_split.end_ns = sim_now_ns() + duration_ns;
+    g_split.left = s->rank;
+    g_split.right = p->rank;
+    g_split.salt = sim_random_u64();
+    /* The pairs first, because each break connects sockets again. */
+    far_socket_t* pairs[FAR_SOCKETS / 2u];
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < FAR_SOCKETS; i++) {
+        far_socket_t* a = &g_sockets[i];
+        if (a->open && a->peer > (int)i && split_apart(a, peer_of(a))) pairs[count++] = a;
+    }
+    sim_trace_event(sim_fault_event(SIM_FAULT_SPLIT), count, duration_ns);
+    for (uint32_t i = 0; i < count; i++) break_connection(pairs[i]);
+}
+
+/* A message of `s` departed. That is the moment of a fault of its connection. */
+static void connection_fault(far_socket_t* s) {
+    const far_socket_t* p = peer_of(s);
+    if (sim_fault_draw(SIM_FAULT_DISCONNECT)) {
+        sim_trace_event(sim_fault_event(SIM_FAULT_DISCONNECT), (uint64_t)far_handle(s), (uint64_t)far_handle(p));
+        break_connection(s);
+    } else if (s->rank != p->rank && sim_now_ns() >= g_split.end_ns && sim_fault_draw(SIM_FAULT_SPLIT)) {
+        split_ranks(s);
+    }
 }
 
 /* ---- open ---- */
@@ -350,6 +481,8 @@ static int far_open(bool dialer, const char* url, int64_t url_len, int64_t* out_
     s->dialer = dialer;
     s->url = copy;
     s->generation = generation;
+    const goo_goroutine_t* opener = goo_os_tls()->current;
+    s->rank = opener != nullptr ? opener->id : 0;   /* 0 is main */
     s->departs_ns = FAR_NEVER;
     s->peer = FAR_NO_PEER;
     sim_at_verdict(trace_at_verdict);
@@ -442,9 +575,7 @@ int goo_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
 
 void goo_far_close(int64_t h) {
     far_socket_t* s = far_require_open(h);
-    far_socket_t* p = peer_of(s);
-    settle(s);
-    if (p != nullptr) settle(p);
+    far_socket_t* p = settle_pair(s);
     sim_trace_event("far_close", (uint64_t)h, s->out.count);
     if (s->in.count > 0) sim_trace_event("far_unread", (uint64_t)h, s->in.count);
     s->open = false;   /* first, so that the peer does not connect to `s` again */
@@ -464,11 +595,18 @@ void goo_far_close_after_peer(int64_t h) {
         bool gone = false;   /* the first disconnect counts, also when a next peer connects */
         goo_sched_enter_blocking();
         while (far_classify(h, &s) == FAR_HANDLE_OPEN) {
+            /* A break comes with a departure, so with those faults this wait
+             * must also look at each departure. */
+            const bool breaks = sim_fault_on(SIM_FAULT_DISCONNECT) || sim_fault_on(SIM_FAULT_SPLIT);
+            const far_socket_t* p = breaks ? settle_pair(s) : nullptr;
             const uint64_t now_ns = sim_now_ns();
             const uint64_t sees_ns = s->sees_close_ns;
             gone = sees_ns > start_ns && sees_ns <= now_ns;
             if (gone || now_ns >= limit_ns) break;
-            wait_on(s, FAR_WAIT_CLOSE, (sees_ns > now_ns && sees_ns < limit_ns) ? sees_ns : limit_ns);
+            uint64_t until_ns = (sees_ns > now_ns) ? min_ns(sees_ns, limit_ns) : limit_ns;
+            if (breaks) until_ns = min_ns(until_ns, s->departs_ns);
+            if (p != nullptr) until_ns = min_ns(until_ns, p->departs_ns);
+            wait_on(s, FAR_WAIT_CLOSE, until_ns);
         }
         goo_sched_exit_blocking();
         s = far_require_open(h);

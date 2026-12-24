@@ -43,7 +43,7 @@ case "$COMPILER" in /*) ;; *) COMPILER="$PWD/$COMPILER" ;; esac
 case "${GOO_RUNTIME_SIM:-/}" in /*) ;; *) export GOO_RUNTIME_SIM="$PWD/$GOO_RUNTIME_SIM" ;; esac
 SIMCLI="$ROOT/tests/sim_cli"
 export GOOROOT="${GOOROOT:-$ROOT}"
-unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS
+unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS GOO_SIM_FAULTS
 
 # shellcheck source=scripts/strip_asan_notice.sh
 . "$ROOT/scripts/strip_asan_notice.sh" || exit 2

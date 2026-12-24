@@ -16,9 +16,9 @@ production runtime. The design is
   `tests/cli/cli_test.sh` in `make test`, which is not part of `make verify-core` or CI):
   `--seed=<n>` (default 1), `--trace-dir=<dir>` (default `./goo-sim-traces`,
   the trace is `<dir>/<seed>.trace`), `--sim-workers=<n>` (1..16, default 8),
-  `--expect=deadlock` (see below).
+  `--fault=<list>` and `--expect=deadlock` (see below).
   `goo test --sim` adds `--seeds=<n>` (1..1,000,000) and `--first-seed=<n>`.
-  `goo build --sim` refuses `--seed`, `--trace-dir`, `--sim-workers` and `--expect` (a
+  `goo build --sim` refuses `--seed`, `--trace-dir`, `--sim-workers`, `--fault` and `--expect` (a
   `--sim` binary reads its seed from `GOO_SIM_SEED`, and so on). Tested by
   `sim_run_pass`, `sim_run_replays`, `sim_build_binary`, `test_sim_all_pass`
   and `flag_build_seed` (and three more `flag_build_*` rows) in `make test` (the
@@ -57,6 +57,28 @@ production runtime. The design is
   `//tests/probes:sim_far_world` runs `lanes.RunFar` with 1, 2 and 4 ranks
   against the serial result. The teardown of issue #621 deadlocks on 40 % of the
   seeds with 2 ranks. On real processes that was 1 run in about 6,000.
+- **`--fault=<list>` adds network faults** that the seed selects, for example
+  `--fault=loss,late`. The names and the parser are in `include/sim_faults.h`. Each
+  fault in the list occurs at 1 departure of a message in 64. `split` occurs only at
+  a message between two ranks, and not while another split lasts.
+
+  | Fault | Effect |
+  |---|---|
+  | `disconnect` | the connection breaks; what did not arrive is lost, both ends see it later, and what they send until then is lost; the two sockets connect again |
+  | `late` | the message takes 100 times longer, and the messages after it wait, because a connection keeps the sequence |
+  | `loss` | the message does not arrive |
+  | `repeat` | the message arrives two times |
+  | `split` | the ranks are in two groups for 1 ms to 537 ms; each connection between the groups breaks, and it connects again after that time |
+
+  A rank is the goroutine that opened the socket, so a program that opens all its
+  sockets in one goroutine never sees a `split`. The option always needs `--sim`: the
+  normal runtime has no fault switch. The replay line has the option, and the report
+  of a failed seed names the last four faults: `step 412: fault loss: message 7 of
+  socket 1`. `lanes.RunFar` trusts its network, so most seeds deadlock under each
+  fault except `late`: that is a property of `RunFar`, not a defect of the simulator.
+  A program that numbers, confirms and repeats its messages passes under all five
+  (`tests/sim_cli/far_resend.goo`). Gated by `//tests/probes:sim_fault_probe`, and by
+  the `flag_fault_*` rows of `make test`.
 - **A wait for a message that nobody sent is a deadlock**, also while other
   goroutines poll in a `select`. The report of a failed seed names the cause:
   `step 137: socket 1 closed and lost 3 messages for socket 0`, then

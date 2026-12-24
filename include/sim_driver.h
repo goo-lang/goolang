@@ -17,6 +17,7 @@ typedef struct {
     const char* trace_dir;     // the traces go to <trace_dir>/<seed>.trace
     int workers;
     const char* replay_hint_dir;  // the package argument, as given, for the replay line
+    const char* faults;        // the value of --fault, or NULL
     bool expect_deadlock;      // a seed succeeds when it ends `deadlock`, not `pass`
 } SimDriverOptions;
 
@@ -30,7 +31,9 @@ typedef struct {
 const char* sim_verdict_name(int code, char* buf, size_t buf_size);
 
 // Set the simulator's variables in the CURRENT process, for a child before exec.
-void sim_child_env(uint64_t seed, const char* trace_dir, int workers);
+// `faults` is the value of --fault. NULL removes a GOO_SIM_FAULTS of the shell,
+// because the replay line would not have it.
+void sim_child_env(uint64_t seed, const char* trace_dir, int workers, const char* faults);
 
 // Write `text` to `out` so that a POSIX shell reads it back as ONE word with
 // the same bytes: bare when every byte is safe, else in single quotes with each
@@ -56,10 +59,10 @@ bool sim_ensure_dir(const char* dir, const char** err);
 // frees it. A directory gives its last path element, or "pkg" for ".".
 char* sim_argv0(const char* input, bool is_dir);
 
-// Write what the simulated network did in the run of `seed`: the messages that
-// were lost, and the sockets that wait at the end. Each line starts with
+// Write what the simulated network did in the run of `seed`: the faults of
+// --fault, the messages that were lost, and the sockets that wait at the end. Each line starts with
 // `prefix`. A run with neither writes nothing. For a verdict that says that the
-// program did not end (sim_verdict_is_hang).
+// program did not end (sim_verdict_is_hang), and for each failure under --fault.
 void sim_print_network_report(FILE* out, const char* prefix, const char* trace_dir, uint64_t seed);
 
 // deadlock, step-limit or time-limit: the program did not end by itself.

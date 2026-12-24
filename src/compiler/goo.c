@@ -35,6 +35,7 @@ static const Position kNoPos = {0};
 #include "import_resolver.h"
 #include "test_discovery.h"
 #include "sim_driver.h"
+#include "sim_faults.h"
 #include "qir_ownership.h"
 
 // Compiler version. Every build passes -DGOO_VERSION="x.y.z", and the value
@@ -117,6 +118,7 @@ typedef struct CompilerOptions {
     bool sim_seeds_set;
     bool sim_first_seed_set;
     bool sim_workers_set;
+    char* sim_faults;           // --fault: a list that sim_faults_parse accepts, or NULL
     bool sim_expect_deadlock;   // --expect=deadlock: the only value there is
     bool delete_output_after_run;  // P5.3: `goo run` temp binary cleanup
 } CompilerOptions;
@@ -208,6 +210,7 @@ int main(int argc, char* argv[]) {
     }
     free(options->linker);
     free(options->target_cpu);
+    free(options->sim_faults);
     free(options->sim_trace_dir);
     if (options->link_flags) {
         for (int i = 0; i < options->link_flag_count; i++) {
@@ -251,6 +254,8 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  --first-seed <n>         With --sim, goo test: the first of those seeds (default 1)\n", out);
     fputs("  --trace-dir <dir>        With --sim: where traces go (default ./goo-sim-traces)\n", out);
     fputs("  --sim-workers <n>        With --sim: simulated workers, 1..16 (default 8)\n", out);
+    fputs("  --fault <list>           With --sim: network faults that the seed selects, a list of\n"
+          "                           " SIM_FAULT_NAMES "\n", out);
     fputs("  --expect deadlock        With --sim: a run succeeds when it ends in a deadlock\n", out);
     fputs("  --emit-llvm              Emit LLVM IR instead of executable\n", out);
     fputs("  --emit-qir               Emit QIR 1.0 Adaptive Profile LLVM IR\n", out);
@@ -344,6 +349,7 @@ static bool parse_sim_number(const char* flag, const char* text, uint64_t lo, ui
 // Free an options block that parse_arguments gives up on.
 static void goo_options_abort(CompilerOptions* options) {
     free(options->sim_trace_dir);
+    free(options->sim_faults);
     free(options);
 }
 
@@ -355,6 +361,7 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                        : options->sim_first_seed_set ? "--first-seed"
                        : options->sim_trace_dir ? "--trace-dir"
                        : options->sim_workers_set ? "--sim-workers"
+                       : options->sim_faults ? "--fault"
                        : options->sim_expect_deadlock ? "--expect" : NULL;
     if (!options->sim && (orphan != NULL)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s needs --sim", orphan);
@@ -372,6 +379,7 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
     const char* run_only = options->sim_seed_set ? "--seed"
                          : options->sim_trace_dir ? "--trace-dir"
                          : options->sim_workers_set ? "--sim-workers"
+                         : options->sim_faults ? "--fault"
                          : options->sim_expect_deadlock ? "--expect" : NULL;
     if ((run_only != NULL) && (mode == GOO_MODE_BUILD)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
@@ -412,6 +420,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         {"first-seed", required_argument, 0, 0},
         {"trace-dir", required_argument, 0, 0},
         {"sim-workers", required_argument, 0, 0},
+        {"fault", required_argument, 0, 0},
         {"expect", required_argument, 0, 0},
         {"emit-llvm", no_argument, 0, 0},
         {"emit-qir", no_argument, 0, 0},
@@ -531,6 +540,16 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
                     }
                     options->sim_workers = (int)workers;
                     options->sim_workers_set = true;
+                } else if (strcmp(long_name, "fault") == 0) {
+                    uint32_t set = 0;
+                    if (!sim_faults_parse(arg, &set)) {
+                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                                  "--fault takes a list of " SIM_FAULT_NAMES ", got '%s'", arg);
+                        goo_options_abort(options);
+                        return NULL;
+                    }
+                    free(options->sim_faults);   // a repeated --fault: last wins
+                    options->sim_faults = xstrdup(arg);
                 } else if (strcmp(long_name, "expect") == 0) {
                     if (strcmp(arg, "deadlock") != 0) {
                         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
@@ -2077,6 +2096,9 @@ static void print_sim_replay_line(const CompilerOptions* options, const char* ve
             (unsigned long long)options->sim_seed, verdict,
             options->sim_expect_deadlock ? ", want deadlock" : "",
             (unsigned long long)options->sim_seed, options->sim_workers);
+    if (options->sim_faults != NULL) {
+        fprintf(stderr, " --fault=%s", options->sim_faults);
+    }
     if (options->sim_expect_deadlock) {
         fputs(" --expect=deadlock", stderr);
     }
@@ -2136,7 +2158,7 @@ static int run_sim_program(const CompilerOptions* options) {
         return 127;
     }
     if (pid == 0) {
-        sim_child_env(options->sim_seed, trace_dir, options->sim_workers);
+        sim_child_env(options->sim_seed, trace_dir, options->sim_workers, options->sim_faults);
         execv(options->output_file, child_argv);
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot execute %s: %s",
                   options->output_file, strerror(errno));
@@ -2157,7 +2179,7 @@ static int run_sim_program(const CompilerOptions* options) {
                 (unsigned long long)options->sim_seed);
         return 0;
     }
-    if (sim_verdict_is_hang(code)) {
+    if (sim_verdict_is_hang(code) || ((code != 0) && (options->sim_faults != NULL))) {
         sim_print_network_report(stderr, "goo: sim: ", trace_dir, options->sim_seed);
     }
     if ((code != 0) || options->sim_expect_deadlock) {
@@ -2175,6 +2197,7 @@ static int run_sim_tests(const CompilerOptions* options) {
         .trace_dir = options->sim_trace_dir ? options->sim_trace_dir : SIM_DEFAULT_TRACE_DIR,
         .workers = options->sim_workers,
         .replay_hint_dir = options->input_file,
+        .faults = options->sim_faults,
         .expect_deadlock = options->sim_expect_deadlock,
     };
     return sim_driver_run_seeds(options->output_file, &driver);

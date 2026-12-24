@@ -83,6 +83,7 @@ cc_binary(
         "//include:release_decision_h",
         "//include:runtime_h",
         "//include:sim_driver_h",
+        "//include:sim_faults_h",
         "//include:test_discovery_h",
         "//include:token_h",
         "//include:types_h",

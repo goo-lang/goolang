@@ -1,0 +1,47 @@
+// far_cut: a deadlock after a break. Two dialers want the one listener. When the
+// connection of the first breaks, the second can take the listener, and the first
+// then waits with no peer.
+//
+// os.Args[1] "close": the dialers send, and then each socket closes. No deadlock.
+package main
+
+import (
+	"far"
+	"os"
+	"time"
+)
+
+func openDial(url string) int {
+	h := far.Dial(url) catch e {
+		panic(e.Error())
+	}
+	return h
+}
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	first := openDial("ipc://sim")
+	second := openDial("ipc://sim")
+	if len(os.Args) > 1 && os.Args[1] == "close" {
+		for i := 0; i < 100; i++ {
+			far.SendF64(first, float64(i))
+			far.SendF64(second, float64(i))
+		}
+		time.Sleep(100 * time.Millisecond)
+		far.Close(l)
+		time.Sleep(100 * time.Millisecond)
+		far.Close(second)
+		far.Close(first)
+		return
+	}
+	for i := 0; i < 100; i++ {
+		far.SendF64(l, float64(i))
+	}
+	for {
+		far.RecvF64(first) catch e {
+			panic(e.Error())
+		}
+	}
+}
