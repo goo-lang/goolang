@@ -269,7 +269,7 @@ goo_script_probe(
 )
 
 # `goo build --target`: the object links with a C program that has no libc, the program runs,
-# and each program that needs a runtime is refused. The pinned clang, ld.lld and llvm-nm do
+# and each program that needs a runtime is refused. The pinned clang and LLVM tools do
 # the C part. The ARM and riscv64 programs run in qemu-arm and qemu-riscv64 (package
 # qemu-user).
 _FREESTANDING_DATA = [
@@ -280,6 +280,7 @@ _FREESTANDING_DATA = [
     "@llvm_toolchain_llvm//:bin/ld.lld",
     "@llvm_toolchain_llvm//:bin/lld",
     "@llvm_toolchain_llvm//:bin/llvm-nm",
+    "@llvm_toolchain_llvm//:bin/llvm-readelf",
 ]
 
 [goo_script_probe(
@@ -294,6 +295,7 @@ _FREESTANDING_DATA = [
         "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
         "HERMETIC_LLD": "$(rootpath @llvm_toolchain_llvm//:bin/ld.lld)",
         "HERMETIC_NM": "$(rootpath @llvm_toolchain_llvm//:bin/llvm-nm)",
+        "HERMETIC_READELF": "$(rootpath @llvm_toolchain_llvm//:bin/llvm-readelf)",
     },
 ) for name, args in [
     ("run_arm", ["run", "armv5te-none-eabi"]),

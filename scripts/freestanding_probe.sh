@@ -22,6 +22,7 @@ HEADER_DIR="$(dirname "${FREESTANDING_HEADER:-$ROOT/include/goo_freestanding.h}"
 CLANG="${HERMETIC_CLANG:-$(command -v clang || true)}"
 LLD="${HERMETIC_LLD:-$(command -v ld.lld || true)}"
 NM="${HERMETIC_NM:-$(command -v llvm-nm || true)}"
+READELF="${HERMETIC_READELF:-$(command -v llvm-readelf || true)}"
 TARGETS="i386-unknown-none-elf armv5te-none-eabi riscv64-unknown-none-elf"
 
 # The C compiler flags, the linker flags and the emulator of a target.
@@ -29,7 +30,7 @@ set_target() {
     TRIPLE="$1"
     case "$TRIPLE" in
         i386-unknown-none-elf) CFLAGS=(-march=i686); LDFLAGS=(-m elf_i386); RUN=() ;;
-        armv5te-none-eabi) CFLAGS=(-mcpu=arm926ej-s); LDFLAGS=(-m armelf_linux_eabi); RUN=(qemu-arm) ;;
+        armv5te-none-eabi) CFLAGS=(-mcpu=arm926ej-s); LDFLAGS=(-m armelf_linux_eabi); RUN=(qemu-arm -cpu arm926) ;;
         # A riscv64 kernel runs above 2 GiB, where only the medium code model works.
         riscv64-unknown-none-elf) CFLAGS=(-mcmodel=medany); LDFLAGS=(-m elf64lriscv --image-base=0x100000000)
             RUN=(qemu-riscv64) ;;
@@ -40,7 +41,7 @@ set_target() {
 set_target i386-unknown-none-elf
 
 [ -x "$COMPILER" ] || fail "compiler not found at $COMPILER"
-for tool in "$CLANG" "$LLD" "$NM"; do [ -x "$tool" ] || fail "a pinned tool is missing: clang='$CLANG' ld.lld='$LLD' llvm-nm='$NM'"; done
+for tool in "$CLANG" "$LLD" "$NM" "$READELF"; do [ -x "$tool" ] || fail "a pinned tool is missing: clang='$CLANG' ld.lld='$LLD' llvm-nm='$NM' llvm-readelf='$READELF'"; done
 [ -f "$DIR/frames.goo" ] || fail "no fixtures in $DIR"
 
 W="$(mktemp -d)" || fail "mktemp"
@@ -55,6 +56,15 @@ compile_c() {
 
 link_program() { "$LLD" "${LDFLAGS[@]}" -static -o "$1" "$2" "$3" > "$W/ld.log" 2>&1; }
 
+# What an object says about its processor: the architecture, the ABI and unaligned access.
+# The emulators permit an unaligned access that the ARM926EJ-S does wrongly, so running the
+# program cannot show such an error. clang built caller.o for the same processor.
+processor_of() {
+    "$READELF" -h -A "$1" | awk '/Flags:/ { $1 = $1; print }
+        /TagName:/ { tag = $2 }
+        /Value:|Description:/ && tag ~ /^(CPU_name|CPU_arch|CPU_unaligned_access|arch|stack_align|unaligned_access)$/ { $1 = $1; print tag, $0 }'
+}
+
 mode_run() {
     local level rc
     compile_c "$W/caller.o" || { cat "$W/cc.log"; fail "caller.c does not compile"; }
@@ -63,6 +73,9 @@ mode_run() {
             || { cat "$W/goo.log"; fail "-O$level: the compiler refused frames.goo"; }
         "$NM" --defined-only --extern-only --format=just-symbols "$W/frames$level.o" | LC_ALL=C sort > "$W/symbols"
         cmp -s "$W/symbols" "$DIR/symbols.txt" || { diff "$DIR/symbols.txt" "$W/symbols"; fail "-O$level: the symbols for C differ"; }
+        processor_of "$W/caller.o" > "$W/processor.c"; processor_of "$W/frames$level.o" > "$W/processor.goo"
+        grep -q Flags "$W/processor.c" || fail "llvm-readelf shows no processor of caller.o"
+        cmp -s "$W/processor.c" "$W/processor.goo" || { diff "$W/processor.c" "$W/processor.goo"; fail "-O$level: the processor differs from the one of clang"; }
         # A kernel has no use for an unwind table, and its linker script has no place for one.
         if grep -q eh_frame "$W/frames$level.o"; then fail "-O$level: the object has an unwind table"; fi
         link_program "$W/program$level" "$W/caller.o" "$W/frames$level.o" || { cat "$W/ld.log"; fail "-O$level: the link failed"; }
@@ -85,7 +98,11 @@ refuse_programs() {
     local file only want rc n=0
     for file in "$DIR"/refuse/*.goo; do
         only="$(comment "$file" only)"
-        [ -z "$only" ] || [ "$only" = "$TRIPLE" ] || continue
+        if [ -n "$only" ] && [ "$only" != "$TRIPLE" ]; then
+            "$COMPILER" build --target "$TRIPLE" -O 2 -o "$W/accepted.o" "$file" > "$W/goo.log" 2>&1 \
+                || { cat "$W/goo.log"; fail "$TRIPLE: refused $(basename "$file"), which only $only refuses"; }
+            continue
+        fi
         want="$(comment "$file" "want $TRIPLE" want)"
         [ -n "$want" ] || fail "$file has no '// want:' line"
         "$COMPILER" build --target "$TRIPLE" -O 2 -o "$W/refused.o" "$file" > "$W/goo.log" 2>&1; rc=$?

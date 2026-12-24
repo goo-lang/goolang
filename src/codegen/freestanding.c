@@ -33,11 +33,13 @@ static const char* const k_arm_division[] = {
 // Each row has soft floats: a kernel does not save the floating-point registers of the
 // program that it interrupts, and with hard floats even the copy of a struct with a float
 // uses them. Arithmetic on a float is then a call (__muldf3), and the contract refuses it.
-// ARM has soft floats from its triple. riscv64 has them because the features have no f
-// and no d, as clang does for this triple. The medium code model is for a kernel above
-// 2 GiB.
+// ARM has soft floats from its triple. riscv64 has them because the features have no f and
+// no d, as clang does for this triple.
+//
+// strict-align: the ARM926EJ-S reads a wrong value from an unaligned address, and without
+// the feature LLVM makes such a load. The medium code model is for a kernel above 2 GiB.
 static const FreestandingTarget k_targets[] = {
-    {"armv5te-none-eabi", "arm926ej-s", "", LLVMRelocStatic, LLVMCodeModelDefault, false, k_arm_division,
+    {"armv5te-none-eabi", "arm926ej-s", "+strict-align", LLVMRelocStatic, LLVMCodeModelDefault, false, k_arm_division,
      initialise_arm},
     {"i386-unknown-none-elf", "i686", "+soft-float", LLVMRelocStatic, LLVMCodeModelDefault, false, NULL,
      initialise_x86},

@@ -46,7 +46,7 @@ model, code model, the extension of a 32-bit result, and the permitted division 
 
 | Triple | CPU and features | Code model | Division functions |
 |---|---|---|---|
-| `armv5te-none-eabi` | `arm926ej-s` | default | `__aeabi_idiv`, `__aeabi_uidiv`, `__aeabi_idivmod`, `__aeabi_uidivmod`, `__aeabi_ldivmod`, `__aeabi_uldivmod` |
+| `armv5te-none-eabi` | `arm926ej-s`, strict alignment | default | `__aeabi_idiv`, `__aeabi_uidiv`, `__aeabi_idivmod`, `__aeabi_uidivmod`, `__aeabi_ldivmod`, `__aeabi_uldivmod` |
 | `i386-unknown-none-elf` | `i686`, soft floats | default | none |
 | `riscv64-unknown-none-elf` | `rv64imac` | medium | none |
 
@@ -54,6 +54,9 @@ model, code model, the extension of a 32-bit result, and the permitted division 
   variable `b` is a call. A rule that refuses it would refuse most kernel code. The kernel
   links libgcc or writes the functions. i386 needs a helper only for 64 bits, and the rule
   stays strict there.
+- **ARMv5 alignment.** The processor reads a wrong value from an unaligned address, with no
+  trap. QEMU permits such an access, so a run cannot show the error. The gate compares the
+  processor attributes of the object with those of an object that clang wrote.
 - **riscv64 ABI.** The object has the ABI `lp64`, the default of clang for this triple. The
   plan said `lp64d`. That ABI passes floats in floating-point registers, and a kernel does
   not save them. ld.lld refuses to link an object of the other ABI, so a mistake is loud.
