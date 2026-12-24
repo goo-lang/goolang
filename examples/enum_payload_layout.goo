@@ -1,0 +1,280 @@
+// Each payload of an enum has room for all its fields, with their padding. The sum of
+// the field sizes is too small for each enum here, and a payload that is too large for
+// its place overwrites the value next to it.
+package main
+
+import "fmt"
+
+type Point struct {
+	name string
+	x    int
+}
+
+type Text enum {
+	S{s: string, n: int}
+}
+
+type Mixed enum {
+	M{a: int8, b: int64, c: int8, d: int64}
+}
+
+type Narrow enum {
+	W{a: int8, b: int32}
+}
+
+type List enum {
+	L{xs: []int, n: int}
+}
+
+type Nested enum {
+	P{p: Point, n: int}
+}
+
+type Any enum {
+	A{v: interface{}, n: int}
+}
+
+type Fixed enum {
+	F{a: [3]int32, n: int}
+}
+
+// The largest variant has the alignment 1, and the other one has the alignment 8.
+type Odd enum {
+	Bytes{a: [15]int8}
+	Wide{n: int64}
+}
+
+type Maybe enum {
+	Q{q: ?int, n: int}
+	Nothing{}
+}
+
+type Fn enum {
+	G{f: func(int) int, n: int}
+}
+
+type Outer enum {
+	O{t: Text, n: int}
+}
+
+// A cycle through pointers, a slice and a struct that holds the enum by value.
+type Tree enum {
+	Leaf{name: string, n: int}
+	Node{l: *Tree, kids: []Tree, box: *Box, n: int}
+}
+
+type Box struct {
+	t    Tree
+	next int
+}
+
+// The same cycle from the other side: the struct holds the pointer, the slice and the
+// channel, the enum holds the struct by value, and the compiler meets the struct first.
+type Link struct {
+	next  *Chain
+	rest  []Chain
+	ch    chan Chain
+	call  func(Chain) Chain
+	table map[string]Chain
+	n     int
+}
+
+type Chain enum {
+	End{n: int}
+	Item{link: Link, n: int}
+}
+
+// An enum with no name has one type for each equal shape, as a struct with no name has.
+type Unnamed struct {
+	e enum {
+		U{s: string, n: int}
+	}
+}
+
+type Holder struct {
+	t    Text
+	m    Mixed
+	next int
+}
+
+func text(t Text) string {
+	match t {
+	case S{s, n}:
+		return fmt.Sprintf("%s %d", s, n)
+	}
+	return "?"
+}
+
+func mixed(m Mixed) string {
+	match m {
+	case M{a, b, c, d}:
+		return fmt.Sprintf("%d %d %d %d", a, b, c, d)
+	}
+	return "?"
+}
+
+func sum(t Tree) int {
+	match t {
+	case Leaf{name, n}:
+		return n + len(name)
+	case Node{l, kids, box, n}:
+		total := n + sum(*l) + sum(box.t) + box.next
+		for _, k := range kids {
+			total = total + sum(k)
+		}
+		return total
+	}
+	return 0
+}
+
+func inc(x int) int {
+	return x + 1
+}
+
+func others() {
+	var w Narrow = W{a: 1, b: 2}
+	match w {
+	case W{a, b}:
+		fmt.Println("narrow", a, b)
+	}
+	var l List = L{xs: []int{7, 8, 9}, n: 6}
+	match l {
+	case L{xs, n}:
+		fmt.Println("list", len(xs), xs[2], n)
+	}
+	var p Nested = P{p: Point{name: "origin", x: 3}, n: 7}
+	match p {
+	case P{q, n}:
+		fmt.Println("nested", q.name, q.x, n)
+	}
+	var a Any = A{v: 42, n: 8}
+	match a {
+	case A{v, n}:
+		fmt.Println("any", v.(int), n)
+	}
+	var f Fixed = F{a: [3]int32{1, 2, 3}, n: 9}
+	match f {
+	case F{xs, n}:
+		fmt.Println("fixed", xs[0], xs[2], n)
+	}
+	odds := [2]Odd{Bytes{a: [15]int8{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}}, Wide{n: -1}}
+	match odds[0] {
+	case Bytes{xs}:
+		fmt.Println("odd", xs[0], xs[8], xs[14])
+	default:
+		fmt.Println("odd: wrong variant")
+	}
+	var g Fn = G{f: inc, n: 11}
+	match g {
+	case G{call, n}:
+		fmt.Println("fn", call(1), n)
+	}
+	var o Outer = O{t: S{s: "in", n: 12}, n: 13}
+	match o {
+	case O{t, n}:
+		fmt.Println("outer", text(t), n)
+	}
+}
+
+func maybe(m Maybe) {
+	match m {
+	case Q{q, n}:
+		if q != nil {
+			fmt.Println("maybe", n)
+		}
+	default:
+		fmt.Println("nothing")
+	}
+}
+
+func length(l Link) int {
+	total := l.n
+	if l.next != nil {
+		match *l.next {
+		case End{n}:
+			total = total + n
+		case Item{link, n}:
+			total = total + n + length(link)
+		}
+	}
+	return total + len(l.rest)
+}
+
+func unnamed(u Unnamed) enum {
+	U{s: string, n: int}
+} {
+	return u.e
+}
+
+func mayFail(ok bool) !Text {
+	if !ok {
+		return error("no")
+	}
+	return S{s: "checked", n: 14}
+}
+
+func pair() (Text, int) {
+	return S{s: "pair", n: 15}, 16
+}
+
+func first[T any](xs []T) T {
+	return xs[0]
+}
+
+func send(c chan int, t Text) {
+	fmt.Println(text(t))
+	c <- 1
+}
+
+func passed() {
+	t := mayFail(true) catch err {
+		fmt.Println(err)
+		return
+	}
+	p, n := pair()
+	fmt.Println(text(t), text(p), n, text(first([]Text{p, t})))
+	f := func() string {
+		return text(p)
+	}
+	fmt.Println(f())
+	c := make(chan int)
+	go send(c, t)
+	<-c
+}
+
+func main() {
+	before := 11
+	var t Text = S{s: "hello", n: 5}
+	after := 22
+	fmt.Println(text(t), before, after)
+
+	h := Holder{t: S{s: "held", n: 6}, m: M{a: 1, b: 2, c: 3, d: 4}, next: 77}
+	fmt.Println(text(h.t), mixed(h.m), h.next)
+
+	ts := []Text{S{s: "zero", n: 0}, S{s: "one", n: 1}}
+	ts = append(ts, S{s: "two", n: 2})
+	fmt.Println(text(ts[0]), text(ts[1]), text(ts[2]))
+
+	ms := map[string]Mixed{}
+	ms["k"] = M{a: 5, b: 6, c: 7, d: 8}
+	fmt.Println(mixed(ms["k"]))
+
+	c := make(chan Text, 2)
+	c <- S{s: "sent", n: 3}
+	c <- S{s: "again", n: 4}
+	fmt.Println(text(<-c), text(<-c))
+
+	others()
+	passed()
+
+	var end Chain = End{n: 1}
+	var item Chain = Item{link: Link{next: &end, rest: []Chain{end, end}, n: 10}, n: 100}
+	fmt.Println(length(Link{next: &item, n: 1000}))
+	maybe(Q{q: 4, n: 10})
+	maybe(Nothing{})
+
+	var leaf Tree = Leaf{name: "abc", n: 1}
+	b := &Box{t: leaf, next: 100}
+	var root Tree = Node{l: &leaf, kids: []Tree{leaf, leaf}, box: b, n: 1000}
+	fmt.Println(sum(root))
+}

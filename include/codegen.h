@@ -99,9 +99,7 @@ struct CodeGenerator {
     size_t type_cache_capacity;
 
     // Struct-type cache: maps Goo Type* -> LLVMTypeRef for named struct
-    // types. Pre-populated with an opaque struct before resolving fields so
-    // that recursive pointer fields (`next *Node`) can reference the opaque
-    // type without infinite recursion in codegen_get_struct_type.
+    // and enum types, so that one Goo type gives one LLVM type.
     const Type** struct_cache_keys;
     LLVMTypeRef* struct_cache_vals;
     size_t struct_cache_size;

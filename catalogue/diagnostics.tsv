@@ -305,6 +305,7 @@ da86b8e8	type_checker.c	init functions are not supported in v1 (the body would s
 8a77721a	type_checker.c	invalid case value: %s does not match switch expression type %s
 ef869b45	type_checker.c	invalid map key type %s (not comparable)
 2ce9b8ac	type_checker.c	invalid map key type: struct has a non-comparable field (slice/map/func/interface fields are never comparable)
+ab3b3473	type_checker.c	invalid recursive type '%s'
 ad324004	type_checker.c	invalid type assertion: operand is not an interface type
 6acf745f	type_checker.c	invalid type switch case: cannot resolve type
 1377e307	type_checker.c	map key type %s is not yet supported in v1 (comparable key types so far: string, integers, bool, rune, byte, pointers)

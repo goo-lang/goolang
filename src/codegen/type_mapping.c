@@ -78,17 +78,13 @@ LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type) {
             // capacity) to match the runtime goo_slice_t (include/runtime.h).
             // The capacity field lets append() grow in place; field order is
             // load-bearing: ptr=0, len=1, cap=2.
-            {
-                LLVMTypeRef element_type = codegen_type_to_llvm(codegen, type->data.slice.element_type);
-                if (!element_type) return NULL;
-
-                return LLVMStructTypeInContext(codegen->context,
-                    (LLVMTypeRef[]){
-                        LLVMPointerType(element_type, 0),
-                        LLVMInt64TypeInContext(codegen->context),
-                        LLVMInt64TypeInContext(codegen->context)
-                    }, 3, 0);
-            }
+            // The element is not lowered, for the reason in codegen_get_pointer_type.
+            return LLVMStructTypeInContext(codegen->context,
+                (LLVMTypeRef[]){
+                    LLVMPointerTypeInContext(codegen->context, 0),
+                    LLVMInt64TypeInContext(codegen->context),
+                    LLVMInt64TypeInContext(codegen->context)
+                }, 3, 0);
             
         case TYPE_MAP:
             // Map is represented as an opaque pointer for now
@@ -192,6 +188,36 @@ LLVMTypeRef codegen_get_array_type(CodeGenerator* codegen, const Type* type) {
     return LLVMArrayType(element_type, (unsigned)type->data.array.length);
 }
 
+static LLVMTypeRef struct_cache_find(const CodeGenerator* codegen, const Type* type) {
+    for (size_t i = 0; i < codegen->struct_cache_size; i++) {
+        if (codegen->struct_cache_keys[i] == type) {
+            return codegen->struct_cache_vals[i];
+        }
+    }
+    return NULL;
+}
+
+static bool struct_cache_add(CodeGenerator* codegen, const Type* type, LLVMTypeRef llvm_type) {
+    if (codegen->struct_cache_size == codegen->struct_cache_cap) {
+        size_t new_cap = codegen->struct_cache_cap ? codegen->struct_cache_cap * 2 : 8;
+        const Type** new_keys = realloc(codegen->struct_cache_keys, new_cap * sizeof(const Type*));
+        if (!new_keys) {
+            return false;
+        }
+        codegen->struct_cache_keys = new_keys;
+        LLVMTypeRef* new_vals = realloc(codegen->struct_cache_vals, new_cap * sizeof(LLVMTypeRef));
+        if (!new_vals) {
+            return false;
+        }
+        codegen->struct_cache_vals = new_vals;
+        codegen->struct_cache_cap = new_cap;
+    }
+    codegen->struct_cache_keys[codegen->struct_cache_size] = type;
+    codegen->struct_cache_vals[codegen->struct_cache_size] = llvm_type;
+    codegen->struct_cache_size++;
+    return true;
+}
+
 LLVMTypeRef codegen_get_struct_type(CodeGenerator* codegen, const Type* type) {
     if (!codegen || !type || type->kind != TYPE_STRUCT) return NULL;
 
@@ -223,38 +249,19 @@ LLVMTypeRef codegen_get_struct_type(CodeGenerator* codegen, const Type* type) {
         return lit;
     }
 
-    // Consult the struct cache first. The cache stores (Type* -> LLVMTypeRef)
-    // pairs. For recursive struct types (e.g. `type Node struct { next *Node }`)
-    // the cache entry is inserted BEFORE resolving the field types, so that
-    // when codegen_type_to_llvm is called recursively for `*Node` it finds the
-    // opaque named struct in the cache and returns it immediately instead of
-    // recursing infinitely.
-    for (size_t i = 0; i < codegen->struct_cache_size; i++) {
-        if (codegen->struct_cache_keys[i] == type)
-            return codegen->struct_cache_vals[i];
+    // One Type* gives one LLVM struct, from the struct cache.
+    LLVMTypeRef cached = struct_cache_find(codegen, type);
+    if (cached) {
+        return cached;
     }
 
-    // Create an opaque named struct and insert it into the cache BEFORE
-    // resolving the body. This breaks potential cycles.
     // An unnamed struct returned above as a literal, so the name is set here.
     const char* name = type->data.struct_type.name;
     LLVMTypeRef opaque = LLVMStructCreateNamed(codegen->context, name);
     if (!opaque) return NULL;
-
-    // Grow the cache if needed.
-    if (codegen->struct_cache_size == codegen->struct_cache_cap) {
-        size_t new_cap = codegen->struct_cache_cap ? codegen->struct_cache_cap * 2 : 8;
-        const Type** new_keys = realloc(codegen->struct_cache_keys, new_cap * sizeof(const Type*));
-        if (!new_keys) return NULL;
-        codegen->struct_cache_keys = new_keys;
-        LLVMTypeRef* new_vals = realloc(codegen->struct_cache_vals, new_cap * sizeof(LLVMTypeRef));
-        if (!new_vals) return NULL;
-        codegen->struct_cache_vals = new_vals;
-        codegen->struct_cache_cap = new_cap;
+    if (!struct_cache_add(codegen, type, opaque)) {
+        return NULL;
     }
-    codegen->struct_cache_keys[codegen->struct_cache_size] = type;
-    codegen->struct_cache_vals[codegen->struct_cache_size] = opaque;
-    codegen->struct_cache_size++;
 
     if (type->data.struct_type.field_count == 0) {
         // Empty struct: leave the named struct body-less (zero fields).
@@ -262,7 +269,6 @@ LLVMTypeRef codegen_get_struct_type(CodeGenerator* codegen, const Type* type) {
         return opaque;
     }
 
-    // Resolve field types now that the opaque entry is in the cache.
     LLVMTypeRef* field_types = malloc(sizeof(LLVMTypeRef) * type->data.struct_type.field_count);
     if (!field_types) return NULL;
 
@@ -281,16 +287,65 @@ LLVMTypeRef codegen_get_struct_type(CodeGenerator* codegen, const Type* type) {
     return opaque;
 }
 
+// The body of an enum is { i32 tag, [n x iA] payload }. The integer iA has the
+// largest alignment of the variants, so a payload starts at an offset that each
+// variant permits, and n of them hold the largest variant.
+static bool enum_body(CodeGenerator* codegen, const Type* type, const char* name, LLVMTypeRef body[2]) {
+    LLVMTargetDataRef layout = LLVMGetModuleDataLayout(codegen->module);
+    unsigned long long size = 0;
+    unsigned align = 1;
+    for (size_t i = 0; i < type->data.enum_type.variant_count; i++) {
+        LLVMTypeRef payload = codegen_type_to_llvm(codegen, type->data.enum_type.variants[i].payload);
+        if (!payload) {
+            return false;
+        }
+        const unsigned long long payload_size = LLVMABISizeOfType(layout, payload);
+        const unsigned payload_align = LLVMABIAlignmentOfType(layout, payload);
+        if (payload_size > size) {
+            size = payload_size;
+        }
+        if (payload_align > align) {
+            align = payload_align;
+        }
+    }
+    LLVMTypeRef unit = LLVMIntTypeInContext(codegen->context, align * 8U);
+    if (LLVMABIAlignmentOfType(layout, unit) != align) {
+        codegen_error(codegen, (Position){0}, "enum '%s': no integer has the alignment %u of its payload", name, align);
+        return false;
+    }
+    body[0] = LLVMInt32TypeInContext(codegen->context);
+    body[1] = LLVMArrayType2(unit, (size + align - 1U) / align);
+    return true;
+}
+
+// As for a struct, an enum with no name is a literal type, and an enum with a name is
+// a named struct in the struct cache. The checker refuses an enum that holds itself by
+// value, and pointers and slices do not lower their elements, so each payload has a
+// size and the lowering of an enum never meets the same enum again.
 LLVMTypeRef codegen_get_enum_type(CodeGenerator* codegen, const Type* type) {
-    if (!codegen || !type || type->kind != TYPE_ENUM) return NULL;
-    // { i32 tag, [N x i8] payload } where N covers the largest variant.
-    size_t tag_slot = (type->align > 4) ? type->align : 4;
-    size_t payload_bytes = (type->size > tag_slot) ? (type->size - tag_slot) : 0;
-    LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
-    LLVMTypeRef i8 = LLVMInt8TypeInContext(codegen->context);
-    LLVMTypeRef payload = LLVMArrayType(i8, (unsigned)payload_bytes);
-    LLVMTypeRef members[2] = { i32, payload };
-    return LLVMStructTypeInContext(codegen->context, members, 2, 0);
+    if (!codegen || !type || type->kind != TYPE_ENUM) {
+        return NULL;
+    }
+    LLVMTypeRef enum_type = struct_cache_find(codegen, type);
+    if (enum_type) {
+        return enum_type;
+    }
+
+    const char* name = type->data.enum_type.name;
+    LLVMTypeRef body[2] = {NULL, NULL};
+    if (!enum_body(codegen, type, name ? name : "enum", body)) {
+        return NULL;
+    }
+    if (!name) {
+        return LLVMStructTypeInContext(codegen->context, body, 2, 0);
+    }
+
+    enum_type = LLVMStructCreateNamed(codegen->context, name);
+    if (!enum_type || !struct_cache_add(codegen, type, enum_type)) {
+        return NULL;
+    }
+    LLVMStructSetBody(enum_type, body, 2, 0);
+    return enum_type;
 }
 
 LLVMTypeRef codegen_get_function_type(CodeGenerator* codegen, const Type* type) {
@@ -384,10 +439,10 @@ LLVMTypeRef codegen_get_funcval_call_type(CodeGenerator* codegen, const Type* fn
 LLVMTypeRef codegen_get_pointer_type(CodeGenerator* codegen, const Type* type) {
     if (!codegen || !type || type->kind != TYPE_POINTER) return NULL;
     
-    LLVMTypeRef pointee_type = codegen_type_to_llvm(codegen, type->data.pointer.pointee_type);
-    if (!pointee_type) return NULL;
-    
-    return LLVMPointerType(pointee_type, 0);
+    // An LLVM pointer has no pointee, and this must not lower the Goo one: for
+    // `Link{next *Chain}` and `Chain{Item{link Link}}` it would lower Chain while Link
+    // is still opaque, and the enum could not compute its size.
+    return LLVMPointerTypeInContext(codegen->context, 0);
 }
 
 // Special Goo type mappings
