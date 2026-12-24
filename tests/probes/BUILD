@@ -289,6 +289,9 @@ _FREESTANDING_DATA = [
     script = "//:scripts/freestanding_probe.sh",
     args = args,
     data = _FREESTANDING_DATA,
+    # The object has no runtime and the compiler links nothing, so the wrapper that adds
+    # --linker for a sanitizer does not fit. The compiler itself stays instrumented.
+    plain_runtime = True,
     env = {
         "FREESTANDING_FIXTURE": "$(rootpath //tests/freestanding:frames.goo)",
         "FREESTANDING_HEADER": "$(rootpath //include:goo_freestanding.h)",
