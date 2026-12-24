@@ -1,12 +1,13 @@
 diff --git a/src/runtime/far_transport.c b/src/runtime/far_transport.c
 --- a/src/runtime/far_transport.c
 +++ b/src/runtime/far_transport.c
-@@ -238,7 +238,7 @@
-     int rv = nng_recv(s, &tmp, &sz, 0);
-     goo_sched_exit_blocking();
-     if (rv == NNG_ECLOSED) {
--        *out_err = goo_string_new("far: closed");
-+        *out_err = goo_string_new("far: closed!");
-         return 0;
-     }
-     if (rv != 0) {
+@@ -323,7 +323,8 @@
+ }
+ 
+ static void nng_far_close(int64_t h) {
+-    nng_close(far_retire(h));   // retire first: see CLOSE AGAINST RECV
++    nng_close(far_send_socket(h));
++    (void)far_retire(h);
+ }
+ 
+ static const goo_far_transport_ops nng_ops = {

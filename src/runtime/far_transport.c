@@ -8,6 +8,7 @@
 #include <nng/protocol/pair1/pair.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <string.h>
 
 // Handle table: small, mutex-guarded, index-stable. FAR_MAX_SOCKETS bounds
 // sockets per PROCESS: a rank needs at most 2 halo + (world-1 or 1) coll
@@ -16,11 +17,23 @@
 
 static nng_socket     far_socks[FAR_MAX_SOCKETS];
 static int            far_used[FAR_MAX_SOCKETS];
-// How many times each slot was freed. A handle carries the generation its
-// slot had at the open, so a handle that outlives its close is told apart
-// from the next socket in the same slot (issue #470).
+// How many closes each slot had. A handle carries the generation its slot had
+// at the open, so a handle that outlives its close is told apart from the next
+// socket in the same slot (issue #470).
 static uint64_t       far_gens[FAR_MAX_SOCKETS];
 static pthread_mutex_t far_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void far_lock(void) {
+    if (pthread_mutex_lock(&far_mu) != 0) {
+        goo_panic("far: cannot lock the socket table");
+    }
+}
+
+static void far_unlock(void) {
+    if (pthread_mutex_unlock(&far_mu) != 0) {
+        goo_panic("far: cannot unlock the socket table");
+    }
+}
 
 // Send/recv buffer depth (messages). Configured explicitly so the
 // "sends never block on remote progress" envelope is a property we set,
@@ -42,24 +55,25 @@ static goo_string_t far_errf(const char* op, const char* url, int rv) {
 
 // Take a free slot. *out_gen is the generation the slot has for this open.
 static int far_slot_alloc(uint64_t* out_gen) {
-    pthread_mutex_lock(&far_mu);
+    far_lock();
     for (int i = 0; i < FAR_MAX_SOCKETS; i++) {
         if (!far_used[i]) {
             far_used[i] = 1;
             *out_gen = far_gens[i];
-            pthread_mutex_unlock(&far_mu);
+            far_unlock();
             return i;
         }
     }
-    pthread_mutex_unlock(&far_mu);
+    far_unlock();
     return -1;
 }
 
+// Give back the slot of a failed open. The generation does not change, because
+// that open gave no handle. A close gives its slot back in far_retire.
 static void far_slot_free(int i) {
-    pthread_mutex_lock(&far_mu);
+    far_lock();
     far_used[i] = 0;
-    far_gens[i]++;
-    pthread_mutex_unlock(&far_mu);
+    far_unlock();
 }
 
 // A handle is `generation * FAR_MAX_SOCKETS + slot`: the slot is the
@@ -80,58 +94,99 @@ typedef enum {
     FAR_HANDLE_INVALID,  // no open ever gave this handle
 } FarHandleState;
 
-// Classify `h`, and for an open handle give its slot and socket. The slot's
-// generation counts its frees, so an older generation is a handle whose
-// socket was closed, and a newer one was never given out.
-static FarHandleState far_lookup(int64_t h, int* out_slot, nng_socket* out_sock) {
+// Classify `h`, and for an open handle give its slot. The caller holds far_mu,
+// so the answer stays true until it unlocks. The slot's generation counts its
+// closes, so an older generation is a handle whose close started, and a newer
+// one was never given out.
+static FarHandleState far_classify(int64_t h, int* out_slot) {
     if (h < 0) {
         return FAR_HANDLE_INVALID;
     }
     const uint64_t uh = (uint64_t)h;
     const uint64_t slot = uh % (uint64_t)FAR_MAX_SOCKETS;
     const uint64_t gen = uh / (uint64_t)FAR_MAX_SOCKETS;
-    FarHandleState state = FAR_HANDLE_INVALID;
-    pthread_mutex_lock(&far_mu);
     const uint64_t now = far_gens[slot];
     if (gen < now) {
-        state = FAR_HANDLE_CLOSED;
-    } else if ((gen == now) && (far_used[slot] != 0)) {
-        state = FAR_HANDLE_OPEN;
-        *out_slot = (int)slot;
-        *out_sock = far_socks[slot];
-    } else {
-        // A generation the slot did not reach, or a slot that is free now
-        // with no close between: no open gave this handle.
+        return FAR_HANDLE_CLOSED;
     }
-    pthread_mutex_unlock(&far_mu);
-    return state;
+    if ((gen == now) && (far_used[slot] != 0)) {
+        *out_slot = (int)slot;
+        return FAR_HANDLE_OPEN;
+    }
+    // A generation the slot did not reach, or a slot that is free now with no
+    // close between: no open gave this handle.
+    return FAR_HANDLE_INVALID;
 }
 
-// Safety envelope this lookup relies on (review-mandated, T2 round 2):
-// handles are closed only at teardown, after every caller that might still
-// be using them has stopped — quit pumps, then close, then join — with one
-// sanctioned exception: far.Close may run concurrently with a thread
-// already blocked inside this same handle's nng_recv/nng_send, to unblock
-// it (that's the whole point of the "far: closed" path). That specific
-// close-while-blocked race is safe because NNG's sockets are internally
-// thread-safe — nng_close is documented to wake blocked callers with
-// NNG_ECLOSED rather than racing their in-flight I/O. What this table
-// lock protects is different and narrower: our own slot bookkeeping
-// (far_used[]/far_socks[]), so a *new* far_sock(h) lookup never races a
-// concurrent far_slot_alloc/far_slot_free touching the same index.
-//
-// far_sock is for the callers that need an OPEN handle (send, close). A
-// closed or an invalid handle is a defect of the caller there, so it stops
-// the process. recv does not use it: see nng_far_recv_f64.
-static nng_socket far_sock(int64_t h, int* out_slot) {
-    nng_socket s = NNG_SOCKET_INITIALIZER;
-    const FarHandleState state = far_lookup(h, out_slot, &s);
+// Send and close need an OPEN handle. A closed or an invalid handle is a
+// defect of the caller there, so it stops the process. The caller does not
+// hold far_mu: a panic runs deferred calls. recv handles a closed handle first,
+// because that is an ordinary result there.
+static void far_require_open(FarHandleState state) {
     if (state == FAR_HANDLE_CLOSED) {
         goo_panic("far: socket handle is closed");
     }
     if (state != FAR_HANDLE_OPEN) {
         goo_panic("far: invalid socket handle");
     }
+}
+
+// CLOSE AGAINST RECV (issue #621). far.Close may run while another thread
+// receives on the same handle: that is how RunFar ends its recv pumps. NNG
+// alone does not make this safe. Its close wakes the receives that wait at
+// that moment, and refuses new ones only some steps later. A receive that
+// joins the queue between the two is never woken.
+//
+// far_mu closes that window. far_recv_start submits a receive under far_mu,
+// and far_retire marks the handle closed under far_mu before nng_close starts.
+// So each receive finds a closed handle and never reaches NNG, or NNG has it
+// before the close starts: it takes a buffered message, or the close wakes it.
+//
+// A send has no such protection. RunFar waits until its send pumps are done
+// before it closes, and a send that races with a close is a defect of the
+// caller.
+
+// Submit a receive on an open handle. It does not wait: the caller waits on
+// `aio` when the result is FAR_HANDLE_OPEN, and `aio` is unused otherwise.
+static FarHandleState far_recv_start(int64_t h, nng_aio* aio) {
+    int slot = 0;
+    far_lock();
+    const FarHandleState state = far_classify(h, &slot);
+    if (state == FAR_HANDLE_OPEN) {
+        nng_recv_aio(far_socks[slot], aio);
+    }
+    far_unlock();
+    return state;
+}
+
+// Mark an open handle closed, give its slot back, and return its socket for
+// nng_close. A new open can take the slot at once: it writes its own socket
+// there, and the generation keeps the old handle closed.
+static nng_socket far_retire(int64_t h) {
+    int slot = 0;
+    nng_socket s = NNG_SOCKET_INITIALIZER;
+    far_lock();
+    const FarHandleState state = far_classify(h, &slot);
+    if (state == FAR_HANDLE_OPEN) {
+        s = far_socks[slot];
+        far_gens[slot]++;
+        far_used[slot] = 0;
+    }
+    far_unlock();
+    far_require_open(state);
+    return s;
+}
+
+static nng_socket far_send_socket(int64_t h) {
+    int slot = 0;
+    nng_socket s = NNG_SOCKET_INITIALIZER;
+    far_lock();
+    const FarHandleState state = far_classify(h, &slot);
+    if (state == FAR_HANDLE_OPEN) {
+        s = far_socks[slot];
+    }
+    far_unlock();
+    far_require_open(state);
     return s;
 }
 
@@ -196,15 +251,14 @@ static int nng_far_dial(const char* url, int64_t* out_handle, goo_string_t* out_
 
 // THE HANDOFF (goroutine parking design 4c, Task B8). Each NNG call sits
 // between one goo_sched_enter_blocking and one goo_sched_exit_blocking, so a
-// goroutine that waits for a peer gives its run token to another thread.
-// far_sock(h) runs BEFORE the enter: it takes and releases far_mu, and no
-// runtime lock may be held across the call. The result is an int from NNG, not
+// goroutine that waits for a peer gives its run token to another thread. The
+// handle lookup runs BEFORE the enter: it takes and releases far_mu, and no
+// runtime lock may be held across the wait. The result is an int from NNG, not
 // errno, so it is safe to read after the exit, which can resume the goroutine
 // on another OS thread. The panic comes after the exit, so the goroutine never
 // leaves the call without its token accounting.
 static void nng_far_send_f64(int64_t h, double v) {
-    int slot = 0;
-    nng_socket s = far_sock(h, &slot);   // before the enter: it takes far_mu
+    nng_socket s = far_send_socket(h);   // before the enter: it takes far_mu
     goo_sched_enter_blocking();
     int rv = nng_send(s, &v, sizeof(v), 0);
     goo_sched_exit_blocking();
@@ -216,27 +270,38 @@ static void nng_far_send_f64(int64_t h, double v) {
 }
 
 static int nng_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
-    double tmp = 0.0;
-    size_t sz = sizeof(tmp);
+    nng_aio* aio = NULL;
+    int rv = nng_aio_alloc(&aio, NULL, NULL);
+    if (rv != 0) {
+        *out_err = far_errf("recv", NULL, rv);
+        return 0;
+    }
     // A recv on a handle that is closed gives "far: closed", whether the
-    // close came during the recv (NNG_ECLOSED below) or ended before it
-    // started. A recv pump cannot tell these apart: between two receives it
-    // does not hold the socket, and its owner may close it then. Before
-    // issue #470 the second case stopped the process with "invalid socket
-    // handle", about one run in some hundreds under load.
-    int slot = 0;
-    nng_socket s = NNG_SOCKET_INITIALIZER;
-    FarHandleState state = far_lookup(h, &slot, &s);
+    // close came during the recv (NNG_ECLOSED below) or started before it.
+    // A recv pump cannot tell these apart: between two receives it does not
+    // hold the socket, and its owner may close it then (issue #470).
+    const FarHandleState state = far_recv_start(h, aio);
     if (state == FAR_HANDLE_CLOSED) {
+        nng_aio_free(aio);
         *out_err = goo_string_new("far: closed");
         return 0;
     }
-    if (state == FAR_HANDLE_INVALID) {
-        goo_panic("far: invalid socket handle");
-    }
+    far_require_open(state);   // only an invalid handle is left to refuse
     goo_sched_enter_blocking();
-    int rv = nng_recv(s, &tmp, &sz, 0);
+    nng_aio_wait(aio);
     goo_sched_exit_blocking();
+    double tmp = 0.0;
+    size_t sz = 0;
+    rv = nng_aio_result(aio);
+    if (rv == 0) {
+        nng_msg* msg = nng_aio_get_msg(aio);
+        sz = nng_msg_len(msg);
+        if (sz == sizeof(tmp)) {
+            memcpy(&tmp, nng_msg_body(msg), sizeof(tmp));
+        }
+        nng_msg_free(msg);
+    }
+    nng_aio_free(aio);
     if (rv == NNG_ECLOSED) {
         *out_err = goo_string_new("far: closed");
         return 0;
@@ -258,9 +323,7 @@ static int nng_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
 }
 
 static void nng_far_close(int64_t h) {
-    int slot = 0;
-    nng_close(far_sock(h, &slot));
-    far_slot_free(slot);
+    nng_close(far_retire(h));   // retire first: see CLOSE AGAINST RECV
 }
 
 static const goo_far_transport_ops nng_ops = {

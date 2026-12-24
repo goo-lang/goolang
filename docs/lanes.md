@@ -733,7 +733,7 @@ and gated.
 
 | Gate | What it pins |
 |---|---|
-| `//tests/runtime:far_transport_test` | Bazel C unit test: shim ABI, FIFO ordering, the buffering envelope, the `"far: closed"` split |
+| `//tests/runtime:far_transport_test` | Bazel C unit test: shim ABI, FIFO ordering, the buffering envelope, the `"far: closed"` split, the order of a close and a recv that starts during it |
 | `far-transport-asan` | Same C unit test under AddressSanitizer (leak detection off — v1's documented no-GC memory model; corruption checks stay fully active) |
 | `//tests/runtime:far_shim_probe` | End-to-end `far` shim: listen+dial to self over `ipc://`, send/recv both directions, both error-union branches |
 | `//tests/runtime:far_halo_probe` | 2-rank radius-1 halo exchange, bit-identical to the serial reference (near mode pins `Run` against the same reference first) |
