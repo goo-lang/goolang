@@ -2269,7 +2269,7 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
     const bool negative = folded.sign == GOO_CONST_NEG;
     bool fits = folded.bits <= (uint64_t)UINT32_MAX;
     if (negative) {
-        fits = (int64_t)folded.bits >= (int64_t)INT32_MIN;
+        fits = (int64_t)folded.bits >= INT32_MIN;
     }
     if (!fits) {
         type_error(checker, value->pos,
