@@ -232,6 +232,7 @@ test_suite(
         "//tests/probes:const_index_reject_probe",
         "//tests/probes:constconv_reject_probe",
         "//tests/probes:constelem_reject_probe",
+        "//tests/probes:constexact_reject_probe",
         "//tests/probes:constf32_reject_probe",
         "//tests/probes:constf64_reject_probe",
         "//tests/probes:constint8_reject_probe",

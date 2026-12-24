@@ -1964,67 +1964,75 @@ static int adapt_untyped_int_rec(TypeChecker* checker, ASTNode* n, Type* target,
     return 1;
 }
 
-// Arc 13 (s): entry wrapper — fold-then-check the WHOLE compound against
-// the target ONCE, then run the per-leaf adaptation. Each leaf of
-// `100 + 100` individually fits int8, so the leaf checks alone silently
-// truncated the folded 200 at every adapter sink (var decls, assignments,
-// call args, composite slots, arc-9 map keys). Top-level only — judging
-// interior nodes would false-reject `(100 + 100) - 100` (= 100, fits) on
-// its inner subtree. Judged only when UNAMBIGUOUS: a negated caller
-// context (the fold here is of the unnegated subtree — the wrong value
-// to judge) or a fold in the modular window [2^63, 2^64) (where `0 - 1`
-// and `1 << 63` are indistinguishable post-fold) skips the check and
-// keeps the per-leaf laxness — so every newly rejected value is genuinely
-// unrepresentable and no Go-legal shape gains a false reject. The
-// returns/chan-send/const-decl gates judge the window via the
-// negated-shape heuristic instead (their documented `0 - 1` deviation);
-// this sink family deliberately stays lax there. goo_fold_const_int is
-// the context-free folder: rooted shapes have no identifier leaves, and
-// it returns 0 on anything it can't fold (e.g. division by zero),
-// falling back to the per-leaf pass unchanged.
+// Is `n` an operation on constants, below any number of signs? A bare literal or a
+// signed one is none: the check of the literal judges it and names it.
+static bool is_compound_constant(TypeChecker* checker, ASTNode* n) {
+    const ASTNode* top = n;
+    while (top->type == AST_UNARY_EXPR) {
+        top = ((const UnaryExprNode*)top)->operand;
+    }
+    return top->type == AST_BINARY_EXPR && is_constant_int(checker, n);
+}
+
+static bool constant_fits(const GooConstInt* value, Type* target) {
+    if (value->sign == GOO_CONST_SIGN_UNKNOWN) {
+        // A part left the 64 bits of the folder, so `bits` can be wrong. Refuse only
+        // what no reading of them permits.
+        return value->bits > (uint64_t)INT64_MAX || int_const_fits_expected(value->bits, target, 0, 0);
+    }
+    const bool is_negative = value->sign == GOO_CONST_NEG;
+    return int_const_fits_expected(value->bits, target, is_negative, !is_negative) != 0;
+}
+
+// Name the expression as well as its value, because the value is nowhere in the source.
+static void report_constant_overflow(TypeChecker* checker, const ASTNode* n, const GooConstInt* value, Type* target) {
+    ASTNode* literal = goo_int_literal_of(value, target, n->pos);
+    char* number = ast_expr_to_source(literal);
+    char* source = ast_expr_to_source(n);
+    if (source) {
+        type_error(checker, n->pos, "constant %s (%s) overflows %s", source, number, type_to_string(target));
+    } else {
+        type_error(checker, n->pos, "constant %s overflows %s", number, type_to_string(target));
+    }
+    free(source);
+    free(number);
+    ast_node_free(literal);
+}
+
+bool store_int_constant(TypeChecker* checker, ASTNode* value, Type* target) {
+    GooConstInt folded;
+    ASTNode** slot = ast_constant_slot(value);
+    if (!slot || !is_constant_int(checker, value) || !goo_fold_const_int_signed(checker, value, &folded) ||
+        folded.sign == GOO_CONST_SIGN_UNKNOWN) {
+        return false;
+    }
+    if (!*slot && !checker->in_codegen) {
+        *slot = goo_int_literal_of(&folded, target, value->pos);
+    }
+    return true;
+}
+
+// Go computes a constant exactly and then converts the result, so `300 - 200` fits a
+// uint8, and `100000*100000/100000` is 100000 in an int32. A type on each part of the
+// expression cannot give that. So the value of the whole is judged, and the node gets the
+// literal of its result, as in adapt_constant_to_float. The parts get their type too,
+// for a reader of the tree that is not codegen, but they are not judged.
+//
+// `^` of a constant that does not fit keeps the old rule: `^(1 << 3)` in a uint32 gives
+// the inverted bits, where Go refuses the negative number.
 static int adapt_untyped_int_operand(TypeChecker* checker, ASTNode* n, Type* target,
                                       int negated, int checkable) {
-    // Peel leading unary `+` (identity — never changes the value) so
-    // `+(100 + 100)` reaches the same whole-fold gate as the bare
-    // compound (arc-13 review find). `-` stays behind the negated logic
-    // and `^` is the documented task-3 exclusion — neither is peeled.
-    ASTNode* top = n;
-    while (top && top->type == AST_UNARY_EXPR &&
-           ((UnaryExprNode*)top)->operator == TOKEN_PLUS) {
-        top = ((UnaryExprNode*)top)->operand;
-    }
-    if (top && top->type == AST_BINARY_EXPR && checkable && !negated &&
-        type_is_integer(target)) {
-        uint64_t folded;
-        if (goo_fold_const_int(top, &folded) &&
-            folded <= (uint64_t)INT64_MAX &&
-            !int_const_fits_expected(folded, target, 0, 0)) {
-            // Name the EXPRESSION as well as the value it folded to: the
-            // folded number appears nowhere in the user's source, so on its
-            // own it gives no way to find the offending operand. `top` is
-            // the very node the fold ran on, so the unfolded shape is still
-            // available here. ast_expr_to_source returns NULL for anything
-            // it cannot render faithfully — fall back to the value-only
-            // wording rather than print something misleading.
-            //
-            // The single-LITERAL path (check_literal_range) is deliberately
-            // left alone: there the rendered text and the folded value are
-            // the same string, so naming both would be pure noise.
-            char* src_text = ast_expr_to_source(top);
-            if (src_text) {
-                type_error(checker, top->pos, "constant %s (%lld) overflows %s",
-                           src_text, (long long)(int64_t)folded,
-                           type_to_string(target));
-                free(src_text);
-            } else {
-                type_error(checker, top->pos, "constant %lld overflows %s",
-                           (long long)(int64_t)folded, type_to_string(target));
-            }
+    GooConstInt folded;
+    if (type_is_integer(target) && is_compound_constant(checker, n) &&
+        goo_fold_const_int_signed(checker, n, &folded)) {
+        const bool fits = constant_fits(&folded, target);
+        const bool is_inverted = n->type == AST_UNARY_EXPR && ((const UnaryExprNode*)n)->operator == TOKEN_BIT_XOR;
+        if (!fits && !is_inverted) {
+            report_constant_overflow(checker, n, &folded, target);
             return 0;
         }
-        // `1 << K` with a named constant K: the folder above reads literals only.
-        if (!goo_fold_const_int(top, &folded) && check_const_int_expr_fits(checker, top, target) < 0) {
-            return 0;
+        if (fits && store_int_constant(checker, n, target)) {
+            return adapt_untyped_int_rec(checker, n, target, negated, 0);
         }
     }
     return adapt_untyped_int_rec(checker, n, target, negated, checkable);
@@ -2286,7 +2294,7 @@ int adapt_switch_case_float_into_int(TypeChecker* checker, ASTNode* case_expr,
     if (!case_expr || !tag_type || !is_untyped_float_rooted(case_expr)) return 0;
     if (!check_conversion_operand_range(checker, case_expr, tag_type, 0))
         return -1; // overflow or truncation — diagnostic already emitted
-    stamp_int_const_expr_type(case_expr, tag_type);
+    stamp_int_const_expr_type(checker, case_expr, tag_type);
     return 1;
 }
 

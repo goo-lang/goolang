@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Red control of the 18 reject gates of family 'fixture probe (example)': the
+# Red control of the 19 reject gates of family 'fixture probe (example)': the
 # gate's own source gets a line that does not parse. The compile then fails
 # with a syntax error instead of the diagnostic the gate wants, so the check on
 # that diagnostic fails. The source is the only copy (examples/), so the Make
@@ -32,6 +32,7 @@ STEMS = {
     "variadic-reject-probe": "variadic_reject",
     "constconv-reject-probe": "constconv_reject",
     "constelem-reject-probe": "constelem_reject",
+    "constexact-reject-probe": "constexact_reject",
     "constf32-reject-probe": "constf32_reject",
     "constf64-reject-probe": "constf64_reject",
     "constint8-reject-probe": "constint8_reject",

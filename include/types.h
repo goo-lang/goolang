@@ -1349,6 +1349,8 @@ typedef struct {
 // goo_fold_const_int and goo_fold_const_int_ctx return the `bits` of this.
 int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr,
                               GooConstInt* out);
+// A new literal of `value`, below a minus if it is negative, with the type `type`.
+ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos);
 
 // Does the folded value need uint64 as its default type (a value above
 // INT64_MAX)? When the sign is UNKNOWN, falls back to the old rule that a
@@ -1432,7 +1434,11 @@ int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, T
 // expected has confirmed representability — see type_check_switch_stmt
 // (type_checker.c) for the full rationale; promoted alongside the
 // predicates above for the same cross-TU reuse (Task 1).
-void stamp_int_const_expr_type(ASTNode* node, Type* target);
+void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target);
+// Give an integer constant that fits `target` the literal of its result (see
+// ast_constant_slot), so that no part of it is computed in the width of `target`.
+// False if `value` is no such constant or if its exact value is unknown.
+bool store_int_constant(TypeChecker* checker, ASTNode* value, Type* target);
 
 // Correctness arc 4 (j): the shared chan-send representability gate — the
 // arc-3 literal gate deduped from its two send-sink copies and extended to

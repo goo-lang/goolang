@@ -868,8 +868,9 @@ static int expr_render(const ASTNode* n, char** buf, size_t* len, size_t* cap,
             const UnaryExprNode* u = (const UnaryExprNode*)n;
             const char* op = expr_op_text(u->operator);
             if (!op) return 0;
-            return src_append(buf, len, cap, op) &&
-                   expr_render(u->operand, buf, len, cap, depth + 1);
+            const bool paren = u->operand && u->operand->type == AST_BINARY_EXPR;
+            return src_append(buf, len, cap, op) && (!paren || src_append(buf, len, cap, "(")) &&
+                   expr_render(u->operand, buf, len, cap, depth + 1) && (!paren || src_append(buf, len, cap, ")"));
         }
         case AST_BINARY_EXPR: {
             const BinaryExprNode* b = (const BinaryExprNode*)n;

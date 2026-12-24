@@ -3231,6 +3231,20 @@ goo_fixture(
     stderr_contains = "overflows int8",
 )
 
+# The value of a whole constant is judged. Before, only its parts were, so `3 - 5` gave
+# 254 in a uint8 with no message.
+goo_reject_probe(
+    name = "constexact_reject_probe",
+    src = "//examples:constexact_reject.goo",
+    stderr_contains = [
+        "constant 3 - 5 (-2) overflows uint8",
+        "constant -(100 + 100) (-200) overflows int8",
+        "constant (100000 * 100000) / 2 (5000000000) overflows int32",
+        "constant 100000 * 100000 (10000000000) overflows int32",
+        "constant (-(1 << 40) / (1 << 39)) + 1 (-1) overflows uint32",
+    ],
+)
+
 # Rationale, moved from the deleted Make recipe:
 # An int constant with a type in a float context, modulo shape: `(k % 2) * g`
 # with `const k int = 5`. Go rejects it too. The division shape is
