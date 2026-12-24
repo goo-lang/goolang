@@ -503,11 +503,16 @@ static LLVMTargetMachineRef create_target_machine(CodeGenerator* codegen, LLVMCo
         LLVMDisposeMessage(error);
         return NULL;
     }
-    const FreestandingTarget* row = codegen->freestanding;
+    LLVMRelocMode reloc = LLVMRelocDefault;
+    LLVMCodeModel code_model = LLVMCodeModelDefault;
+    if (codegen->freestanding) {
+        reloc = codegen->freestanding->reloc;
+        code_model = codegen->freestanding->code_model;
+    }
     LLVMTargetMachineRef machine = LLVMCreateTargetMachine(
         target, triple, codegen->target_cpu ? codegen->target_cpu : "generic",
         codegen->target_features ? codegen->target_features : "", level,
-        row ? row->reloc : LLVMRelocDefault, row ? row->code_model : LLVMCodeModelDefault);
+        reloc, code_model);
     if (!machine) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to create target machine");
     }
@@ -2066,7 +2071,7 @@ int codegen_emit_object_file(CodeGenerator* codegen, const char* filename) {
     }
     const char* bytes = LLVMGetBufferStart(object);
     const size_t size = LLVMGetBufferSize(object);
-    int ok = !codegen->freestanding || freestanding_check_object(codegen, bytes, size);
+    bool ok = !codegen->freestanding || freestanding_check_object(codegen, bytes, size);
     if (ok) {
         FILE* file = fopen(filename, "wb");
         ok = file && (fwrite(bytes, 1, size, file) == size);
@@ -2076,7 +2081,7 @@ int codegen_emit_object_file(CodeGenerator* codegen, const char* filename) {
         }
     }
     LLVMDisposeMemoryBuffer(object);
-    return ok;
+    return ok ? 1 : 0;
 #else
     return 0;
 #endif
