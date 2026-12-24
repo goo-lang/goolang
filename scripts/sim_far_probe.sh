@@ -33,7 +33,7 @@ export GOOROOT="${GOOROOT:-$ROOT}"
 unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS
 
 CONTRACT_SEEDS=40
-CONTRACT_ROWS_MIN=24   # fewer lines than this and the reference shows too little
+CONTRACT_ROWS_MIN=26   # fewer lines than this and the reference shows too little
 REFUSED_ACTS="send_invalid recv_invalid send_closed close_closed after_peer_closed"
 
 die() { echo "$PROBE: TOOL FAILURE: $*" >&2; exit 2; }

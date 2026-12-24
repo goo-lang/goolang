@@ -104,8 +104,9 @@ func noPeer(url string) {
 	far.Close(d)
 }
 
+// So late that the receive buffer of the model (128) is full.
 func lateReader(h int, n int, done chan bool) {
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(1000 * time.Millisecond)
 	done <- recvMany(h, n)
 }
 
@@ -179,6 +180,22 @@ func reuse(url string) {
 	fmt.Println("reuse", recvMany(l2, 2))
 	far.Close(d)
 	far.Close(l2)
+}
+
+// A listener has one peer at a time. The next dialer waits for its turn.
+func nextDialer(url string) {
+	l := openListen(url)
+	d1 := openDial(url)
+	sendMany(d1, 2)
+	fmt.Println("next_dialer", recvMany(l, 2))
+	d2 := openDial(url)
+	time.Sleep(200 * time.Millisecond)
+	far.Close(d1)
+	time.Sleep(700 * time.Millisecond)
+	sendMany(d2, 2)
+	fmt.Println("next_dialer", recvMany(l, 2))
+	far.Close(d2)
+	far.Close(l)
 }
 
 func inUse(url string) {
@@ -273,4 +290,5 @@ func main() {
 	badURL()
 	table(prefix + "10")
 	afterPeer(prefix + "11")
+	nextDialer(prefix + "12")
 }
