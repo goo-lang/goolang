@@ -5181,7 +5181,9 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
             return_type = type_check_constant_to_float(checker, ret_stmt->values, return_type, value_type);
             if (!return_type) { return 0; }
             int is_error_or_forward = type_equals(return_type, expected);
-            int is_value = value_type && type_compatible(return_type, value_type);
+            const int width = int_width_mismatch(checker, ret_stmt->values, return_type, value_type);
+            if (width < 0) { return 0; }
+            int is_value = (width == 0) && value_type && type_compatible(return_type, value_type);
             if (!is_error_or_forward && !is_value) {
                 type_error(checker, stmt->pos,
                            "return type mismatch: cannot return %s from a function "

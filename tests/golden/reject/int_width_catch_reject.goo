@@ -1,0 +1,14 @@
+// The value of a catch handler has the width of the result, or it is a
+// constant. A uint8 200 recovered as -56.
+package main
+
+import "fmt"
+
+func f() !int {
+	return error("e")
+}
+
+func main() {
+	var x uint8 = 200
+	fmt.Println(f() catch e { x })
+}

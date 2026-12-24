@@ -1807,8 +1807,10 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
     // length, then loop k from 0..len. If value_name is set, load
     // the element via the slice's underlying pointer + GEP.
     if (for_stmt->range_expr) {
-        // Evaluate range expression once.
-        ValueInfo* range_val = codegen_generate_expression(codegen, checker, for_stmt->range_expr);
+        // Evaluate range expression once. An array stays in place here; only a
+        // loop with a value variable copies it (below).
+        ValueInfo* range_val = codegen_generate_operand_in_place(codegen, checker,
+                                                                 for_stmt->range_expr);
         if (!range_val) return 0;
         // Auto-load if lvalue — EXCEPT for TYPE_ARRAY. An array lowers to a
         // raw LLVM [N x T] value, not a {ptr,len} struct like slices/strings,
@@ -1889,20 +1891,21 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
             llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
             len64 = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
                                  (unsigned long long)arr_type->data.array.length, 0);
-            if (ptr_arr) {
-                data_ptr = raw;
-            } else if (range_val->is_lvalue) {
-                // Addressable (a variable): `raw` above skipped the load for
-                // arrays, so it's still the pointer to the array.
+            if (ptr_arr || (range_val->is_lvalue && !for_stmt->value_name)) {
+                // `raw` is the address of the array. With no value variable
+                // the loop reads no element, so it needs no copy.
                 data_ptr = raw;
             } else {
-                // Rvalue (e.g. an inline `[3]int{...}` composite literal):
-                // no address to reuse, so spill the value into a temp
-                // alloca and GEP off of that instead.
+                // The loop reads from its own array. Go ranges over a copy, so
+                // a store in the body does not change the values that it reads.
+                // An rvalue (`[3]int{...}`) has no address until it is here.
                 LLVMTypeRef arr_llvm = codegen_type_to_llvm(codegen, arr_type);
-                LLVMValueRef tmp_alloca = codegen_create_entry_alloca(codegen, arr_llvm, "range_arr_tmp");
-                LLVMBuildStore(codegen->builder, raw, tmp_alloca);
-                data_ptr = tmp_alloca;
+                data_ptr = codegen_create_entry_alloca(codegen, arr_llvm, "range_arr_tmp");
+                if (range_val->is_lvalue) {
+                    LLVMBuildMemCpy(codegen->builder, data_ptr, 1, raw, 1, LLVMSizeOf(arr_llvm));
+                } else {
+                    LLVMBuildStore(codegen->builder, raw, data_ptr);
+                }
             }
         } else {
             // Extract data pointer (field 0) and length (field 1) — both

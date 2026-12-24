@@ -1418,6 +1418,14 @@ int int_const_fits_expected(uint64_t raw, Type* expected, int negated,
 // such form, and -1 after a diagnostic.
 int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected);
 
+// Whether `value`, of type `type`, is an integer of another width than `target`
+// (or than the base type of a `?T` target) and is not a constant that fits.
+// The `?T` rule serves the map value and map store checks. A `?T` struct field
+// does not call this function, because its value keeps its own sign there.
+// Returns 0 = no, 1 = yes (the caller reports), -1 = a constant that does not
+// fit (reported here).
+int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target);
+
 // Stamp an untyped-int-constant-rooted expression subtree (is_untyped_int_
 // const_expr's exact shape) to `target` at every level, so codegen emits the
 // constant at the unified target's width. Only call AFTER int_const_fits_

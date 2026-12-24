@@ -1,0 +1,12 @@
+// `m[k] = v` takes no integer of another width that is not a constant. A
+// uint8 200 read as -56 from a map of int.
+package main
+
+import "fmt"
+
+func main() {
+	var x uint8 = 200
+	m := map[string]int{}
+	m["a"] = x
+	fmt.Println(m["a"])
+}

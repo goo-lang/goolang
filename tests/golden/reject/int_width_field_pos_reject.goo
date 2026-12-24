@@ -1,0 +1,14 @@
+// A struct field takes no integer of another width that is not a constant.
+// The checker accepted it, and codegen extended the value with its sign: a
+// uint8 200 read as -56 in the int field.
+package main
+
+import "fmt"
+
+type S struct{ n int }
+
+func main() {
+	var x uint8 = 200
+	s := S{x}
+	fmt.Println(s.n)
+}
