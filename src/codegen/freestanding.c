@@ -185,8 +185,8 @@ static void set_linkage(CodeGenerator* codegen, TypeChecker* checker, ASTNode* c
         LLVMSetInitializer(zerobase, LLVMConstNull(LLVMGlobalGetValueType(zerobase)));
     }
     for (LLVMValueRef g = LLVMGetFirstGlobal(codegen->module); g; g = LLVMGetNextGlobal(g)) {
-        const LLVMLinkage linkage = LLVMGetLinkage(g);
-        if (!LLVMIsDeclaration(g) && (linkage == LLVMExternalLinkage)) {
+        const bool is_exported = !LLVMIsDeclaration(g) && (LLVMGetLinkage(g) == LLVMExternalLinkage);
+        if (is_exported) {
             LLVMSetLinkage(g, LLVMInternalLinkage);
         }
     }
