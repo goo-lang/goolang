@@ -654,6 +654,15 @@ int codegen_generate_global_init_function(CodeGenerator* codegen, TypeChecker* c
 int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 // Address of an assignable lvalue (identifier/field/index), unloaded.
 ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
+#if LLVM_AVAILABLE
+// The operand of an index, a field selector, len, cap or range. An operand that
+// names the storage of an array or a struct stays in place: the result is its
+// address and no load is emitted. Each other operand is generated as usual.
+ValueInfo* codegen_generate_operand_in_place(CodeGenerator* codegen, TypeChecker* checker,
+                                             ASTNode* expr);
+// LLVMBuildStore, but a large zero array or struct becomes a memset.
+void codegen_build_store(CodeGenerator* codegen, LLVMValueRef value, LLVMValueRef ptr);
+#endif
 int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
 
 // Statement generation
