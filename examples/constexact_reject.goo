@@ -1,0 +1,14 @@
+// The value of the whole constant is judged, and the message names it. Go refuses each
+// of these lines too.
+package main
+
+func take(x int32) {}
+
+func main() {
+	var a uint8 = 3 - 5
+	var b int8 = -(100 + 100)
+	var c int32 = 100000 * 100000 / 2
+	take(100000 * 100000)
+	var d uint32 = -(1<<40)/(1<<39) + 1
+	println(a, b, c, d)
+}
