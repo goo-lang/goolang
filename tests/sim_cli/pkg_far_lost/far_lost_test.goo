@@ -1,0 +1,27 @@
+package pkg_far_lost
+
+import (
+	"far"
+	"testing"
+	"time"
+)
+
+// Every seed loses 3 messages at the close. See ../far_lost.goo.
+func TestLost(t *testing.T) {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	for i := 0; i < 131; i++ {
+		far.SendF64(d, float64(i))
+	}
+	time.Sleep(5 * time.Second)
+	far.Close(d)
+	for i := 0; i < 131; i++ {
+		far.RecvF64(l) catch e {
+			panic(e.Error())
+		}
+	}
+}

@@ -30,7 +30,7 @@ in ONE process is out of the sim build's reach: more seeds explore more
 interleavings, but not a longer run. Only the wall-clock `//tests/concurrency:fanin_stress` gate
 covers that class.
 
-The four simulator sources live here, in `src/runtime/sim/`, because they ship
+The five simulator sources live here, in `src/runtime/sim/`, because they ship
 in `lib/libgoo_runtime_sim.a`. The tests stay in `tests/sim/`; the paths below
 that name no directory are in `tests/sim/`.
 
@@ -39,8 +39,9 @@ that name no directory are in `tests/sim/`.
 | `src/runtime/sim/sim.h` | the constants, the verdict codes, the scheduler's interface |
 | `src/runtime/sim/sim_sched.c` | coroutines, the seeded pick, the virtual clock, seeded preemption, the trace ring |
 | `src/runtime/sim/sim_os.c` | the seam (`goo_os.h`) over the simulator, plus the invariant checks |
+| `src/runtime/sim/sim_far.c` | the simulated network: package `far` (`goo_far_*`) in place of `far_transport.c` |
 | `src/runtime/sim/sim_main.c` | process entry: reads the environment, runs the program's `main` as coroutine 0 |
-| `sim_sched_test.c` | scheduler tests T1-T9 (`bazel test //tests/sim:sim_sched_test`) |
+| `sim_sched_test.c` | scheduler tests T1-T18 (`bazel test //tests/sim:sim_sched_test`) |
 | `sim_entry_test.c`, `sim_entry_test.sh` | process-entry facts and the 17 violation cases (`bazel test //tests/sim:sim_entry_test`) |
 | `sim_invariant_test.c` | a `sync.Mutex` unlocked on a thread that does not own it; the driver's self-test part (b) |
 | `tests/sim/evidence/` | the scripts and logs behind the numbers below (see `tests/sim/evidence/README.md`) |
@@ -195,12 +196,13 @@ a sleeper, so the clock can advance to its deadline and the run is not a
 
 | Constant | Value | Verdict when exceeded |
 |---|---|---|
-| `SIM_THREADS_MAX` | 18 (16 workers + main + the timer thread) | `limit-threads` |
+| `SIM_THREADS_MAX` | 146 (16 workers + main + the timer thread, and 128 workers that the scheduler starts while others are in a foreign call) at one moment. A detached thread that ended gives its place, and its number in the trace, to a new one | `limit-threads` |
 | `SIM_STACK_BYTES` | 262,144 (256 KiB) per coroutine, main included, above a `PROT_NONE` guard page | an overflow ends the run with SIGSEGV (exit 139, `crash-139`) |
-| `SIM_WAITERS_MAX` | 18 per wait object | none: a `static_assert` keeps it at least `SIM_THREADS_MAX`, so it cannot fill |
+| `SIM_WAITERS_MAX` | 146 per wait object | none: a `static_assert` keeps it at least `SIM_THREADS_MAX`, so it cannot fill |
 | `SIM_MUTEXES_MAX` | 16,384 LIVE mutexes (64 until Task 7 fix round 1) | `limit-mutexes` |
 | `SIM_QUARANTINE_MAX` | 16,384 mutexes FREED over a run (their storage is kept) | `limit-freed-mutexes` |
 | `SIM_TRACE_ENTRIES` | 65,536 records; older records roll off, the count is kept | none |
+| `SIM_EVENTS_MAX` | 4,096 events (`sim_trace_event`) that stay in the trace when the ring drops them; older events roll off | none |
 
 **The stack size.** Every simulated thread has 256 KiB of stack, the main
 coroutine included. Production gives main 8 MiB (the process stack) and a
@@ -265,6 +267,54 @@ The `limit-mutexes` case makes 16,385 mutexes in about 3 ms; the
   `wait_cond`), the wakes (`wake_one`), and `preempt`, which names the
   descheduled coroutine and its duration. A wake is a record of its own,
   so two records can share a step.
+
+## The simulated network (`sim_far.c`)
+
+Package `far` calls `goo_far_*`. In production `src/runtime/far_transport.c`
+implements them over NNG, and here one process holds both ends. The design is
+`docs/superpowers/specs/2026-12-24-simulated-network-design.md`.
+
+A message goes from the send buffer (128) of one socket to the receive buffer
+(128) of its peer after a delay. The delay is log-uniform, 2^10 to 2^24 ns, as a
+preemption is, and a message never passes an earlier one. A close drops the
+send buffer: that is the loss of issue #621.
+
+These records are events, so a long run keeps them. `a` is the socket.
+
+| Record | `b` |
+|---|---|
+| `far_listen`, `far_dial` | 0 |
+| `far_connect` | the peer |
+| `far_close` | the number of messages that the close lost |
+| `far_unread` | the number of messages that came to a socket and that it did not read before it closed |
+| `far_lost` | the number of a message that the socket sent and that found its peer closed |
+| `far_peer`, `far_gone` | written at the verdict for each open socket: its peer, or its last peer, which closed |
+| `far_waiting` | written at the verdict for each socket that a thread waits on: 0 for a message, 1 for room in the send buffer, 2 for the close of the peer |
+
+`far_send` and `far_recv` (`b` is the number of the message) and `far_wait` are
+plain notes, which the ring can drop.
+
+One known difference: when a second dialer waits for its turn, the real
+`CloseAfterPeer` can count its attempts as a peer. It then waits the full 10 s and
+prints its warning (11 of 20 runs of `far_close_next_peer.goo`). The model ends
+the wait at the first disconnect.
+
+**What it finds** (measured 2026-12-24 with `tests/sim_cli/far_world.goo` at
+`-O 2`). "Before #623" is the teardown of `lanes.go` at `eec43cfe`. "Control" is
+`tools/teeth/sim-far/sim-far-probe.patch`: the present teardown without its wait
+for the peer. In the spike each hung run lost a message at a close, and no other
+run did.
+
+| Delay | Teardown | Ranks | Seeds | Verdicts | Max virtual time | Max steps |
+|---|---|---|---|---|---|---|
+| all log-uniform (used) | present | 2 | 1..300 | pass 300 | 0.95 s | 48,805 |
+| all log-uniform (used) | present | 4 | 1..60 | pass 60 | 1.58 s | 121,328 |
+| all log-uniform (used) | before #623 | 2 | 1..1000 | deadlock 402 (first seed 1), pass 598 | 0.95 s | 51,131 |
+| all log-uniform (used) | before #623 | 4 | 1..100 | deadlock 39, pass 61 | 1.58 s | 122,766 |
+| all log-uniform (used) | control | 2 | 1..1000 | deadlock 576, pass 424 | | |
+| all log-uniform (used) | control | 4 | 1..100 | deadlock 57, pass 43 | | |
+| one in four, others below 16 us | present | 2 | 1..300 | pass 300 | 0.59 s | 33,313 |
+| one in four, others below 16 us | before #623 | 2 | 1..1000 | deadlock 159 (first seed 1), pass 841 | 0.61 s | 34,192 |
 
 ## Replay a seed
 

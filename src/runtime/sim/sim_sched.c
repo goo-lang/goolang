@@ -65,11 +65,15 @@ static uint32_t           g_preempt_ppm;                /* 0 = the model is off 
 static ucontext_t         g_sched_ctx;                  /* the real thread's own context */
 static sim_trace_record_t g_trace[SIM_TRACE_ENTRIES];
 static uint64_t           g_trace_count;                /* total appended; the ring keeps the last SIM_TRACE_ENTRIES */
+/* The events (sim_trace_event), and the number of each in g_trace_count. */
+static struct { uint64_t number; sim_trace_record_t rec; } g_events[SIM_EVENTS_MAX];
+static uint64_t           g_event_count;                /* total; the ring keeps the last SIM_EVENTS_MAX */
 static uint64_t           g_trace_hash;                 /* FNV-1a 64 over every record when it is recorded */
 static char               g_trace_path[SIM_TRACE_PATH_BYTES];
 static bool               g_initialized;
 static bool               g_handlers_installed;
 static volatile sig_atomic_t g_trace_written;
+static void             (*g_verdict_hook)(void);        /* sim_at_verdict */
 static const char*        g_exit_label;                 /* set by sim_exit_program for the atexit write */
 static char               g_out[SIM_OUT_BUFFER_BYTES];
 static uint32_t           g_out_len;
@@ -141,12 +145,24 @@ static void trace_append(const char* what, uint32_t choice, uint32_t preempt_ns)
 
 /* A record the program asks for (goo_os_trace_note). It takes no step and
  * moves no thread, so adding notes never changes the schedule. */
-void sim_trace_note(const char* what, uint64_t a, uint64_t b) {
+static const sim_trace_record_t* note_append(const char* what, uint64_t a, uint64_t b) {
     GOO_ASSERT(g_initialized);
     sim_trace_record_t* rec = trace_begin(what, SIM_NOTE_CHOICE);
     rec->note_a = a;
     rec->note_b = b;
     trace_commit(rec);
+    return rec;
+}
+
+void sim_trace_note(const char* what, uint64_t a, uint64_t b) {
+    (void)note_append(what, a, b);
+}
+
+void sim_trace_event(const char* what, uint64_t a, uint64_t b) {
+    const uint64_t slot = g_event_count % SIM_EVENTS_MAX;
+    g_events[slot].number = g_trace_count;
+    g_events[slot].rec = *note_append(what, a, b);
+    g_event_count++;
 }
 
 uint64_t sim_trace_hash(void) {
@@ -245,6 +261,18 @@ static const char* verdict_label(enum sim_verdict verdict) {
     return nullptr;
 }
 
+/* The first event that the event ring still holds, and the first one that the
+ * trace ring holds too. The events between the two are in the event ring only. */
+static uint64_t events_oldest(void) {
+    return g_event_count > SIM_EVENTS_MAX ? g_event_count - SIM_EVENTS_MAX : 0;
+}
+
+static uint64_t events_in_ring_from(uint64_t retained) {
+    uint64_t i = events_oldest();
+    while (i < g_event_count && g_events[i % SIM_EVENTS_MAX].number < g_trace_count - retained) i++;
+    return i;
+}
+
 static void out_header(const char* label, const char* detail, uint64_t retained) {
     GOO_ASSERT(label != nullptr);
     GOO_ASSERT(detail != nullptr);
@@ -261,6 +289,10 @@ static void out_header(const char* label, const char* detail, uint64_t retained)
     out_str(" now_ns=");   out_u64(g_now_ns);
     out_str(" records=");  out_u64(g_trace_count);
     out_str(" retained="); out_u64(retained);
+    /* Only a run that dropped an event has the field, so every other trace
+     * keeps its bytes. */
+    const uint64_t kept_events = events_in_ring_from(retained) - events_oldest();
+    if (kept_events != 0) { out_str(" kept_events="); out_u64(kept_events); }
     /* Before verdict=, not after detail=: a reader anchors on the end of the
      * line for the detail, and detail text may hold spaces. */
     int workers = goo_os_fixed_worker_count();
@@ -273,8 +305,26 @@ static void out_header(const char* label, const char* detail, uint64_t retained)
     out_str("\n# step now_ns thread what choice\n");
 }
 
-/* Writes the ring, oldest retained record first, once per process. Called
- * by sim_exit_with, the atexit handler and the SIGABRT handler. */
+static void out_record(const sim_trace_record_t* rec) {
+    out_u64(rec->step);     out_str(" ");
+    out_u64(rec->now_ns);   out_str(" ");
+    out_thread(rec->thread); out_str(" ");
+    out_text(rec->what);    out_str(" ");
+    if (rec->choice == SIM_NOTE_CHOICE) {
+        out_str("a="); out_u64(rec->note_a);
+        out_str(" b="); out_u64(rec->note_b);
+    } else {
+        out_thread(rec->choice);
+        /* Only a preempt record has a d, so a ppm-0 trace keeps its bytes. */
+        if (rec->preempt_ns != 0) { out_str(" d_ns="); out_u64(rec->preempt_ns); }
+    }
+    out_str("\n");
+    if (g_out_len > SIM_OUT_BUFFER_BYTES - SIM_OUT_LINE_BYTES_MAX) out_flush();
+}
+
+/* Writes the events that the ring dropped and then the ring, oldest record
+ * first, once per process. Called by sim_exit_with, the atexit handler and the
+ * SIGABRT handler. */
 static void trace_write(const char* label, const char* detail) {
     GOO_ASSERT(label != nullptr);
     GOO_ASSERT(g_initialized);
@@ -289,22 +339,12 @@ static void trace_write(const char* label, const char* detail) {
     uint64_t retained = g_trace_count < SIM_TRACE_ENTRIES ? g_trace_count : SIM_TRACE_ENTRIES;
     g_out_len = 0;
     out_header(label, detail, retained);
+    const uint64_t in_ring_from = events_in_ring_from(retained);
+    for (uint64_t i = events_oldest(); i < in_ring_from; i++) {
+        out_record(&g_events[i % SIM_EVENTS_MAX].rec);
+    }
     for (uint64_t i = g_trace_count - retained; i < g_trace_count; i++) {
-        const sim_trace_record_t* rec = &g_trace[i % SIM_TRACE_ENTRIES];
-        out_u64(rec->step);     out_str(" ");
-        out_u64(rec->now_ns);   out_str(" ");
-        out_thread(rec->thread); out_str(" ");
-        out_text(rec->what);    out_str(" ");
-        if (rec->choice == SIM_NOTE_CHOICE) {
-            out_str("a="); out_u64(rec->note_a);
-            out_str(" b="); out_u64(rec->note_b);
-        } else {
-            out_thread(rec->choice);
-            /* Only a preempt record has a d, so a ppm-0 trace keeps its bytes. */
-            if (rec->preempt_ns != 0) { out_str(" d_ns="); out_u64(rec->preempt_ns); }
-        }
-        out_str("\n");
-        if (g_out_len > SIM_OUT_BUFFER_BYTES - SIM_OUT_LINE_BYTES_MAX) out_flush();
+        out_record(&g_trace[i % SIM_TRACE_ENTRIES]);
     }
     out_flush();
     if (close(g_out_fd) != 0) {
@@ -350,6 +390,15 @@ static void install_handlers_once(void) {
 
 /* ---- the thread table ---- */
 
+/* A sleeper has a deadline on the clock: a SIM_SLEEP thread, or a thread in
+ * a wait state that sim_block_until gave a deadline. A wake clears the
+ * deadline (make_runnable), so a non-zero wake_at_ns means "still timed". */
+static bool is_timed(const sim_thread_t* t) {
+    if (t->state == SIM_SLEEP) return true;
+    if (t->state == SIM_RUNNABLE || t->state == SIM_EXITED) return false;
+    return t->wake_at_ns != 0;
+}
+
 uint32_t sim_threads_live(void) {
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
     uint32_t live = 0;
@@ -359,6 +408,15 @@ uint32_t sim_threads_live(void) {
     return live;
 }
 
+uint32_t sim_threads_waiting(enum sim_state why) {
+    GOO_ASSERT(why != SIM_RUNNABLE && why != SIM_SLEEP && why != SIM_EXITED);
+    uint32_t waiting = 0;
+    for (uint32_t i = 0; i < g_thread_count; i++) {
+        waiting += (g_threads[i].state == why && !is_timed(&g_threads[i])) ? 1u : 0u;
+    }
+    return waiting;
+}
+
 static bool all_exited(void) {
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
     for (uint32_t i = 0; i < g_thread_count; i++) {
@@ -366,15 +424,6 @@ static bool all_exited(void) {
     }
     GOO_ASSERT(g_thread_count > 0);
     return true;
-}
-
-/* A sleeper has a deadline on the clock: a SIM_SLEEP thread, or a thread in
- * a wait state that sim_block_until gave a deadline. A wake clears the
- * deadline (make_runnable), so a non-zero wake_at_ns means "still timed". */
-static bool is_timed(const sim_thread_t* t) {
-    if (t->state == SIM_SLEEP) return true;
-    if (t->state == SIM_RUNNABLE || t->state == SIM_EXITED) return false;
-    return t->wake_at_ns != 0;
 }
 
 static bool any_sleeper(void) {
@@ -610,6 +659,7 @@ void sim_init(uint64_t seed, uint64_t step_limit, uint64_t time_limit_ns,
     g_time_limit_ns = time_limit_ns;
     g_preempt_ppm = preempt_ppm;
     g_trace_count = 0;
+    g_event_count = 0;
     g_trace_hash = SIM_FNV_OFFSET;
     g_trace_written = 0;
     g_exit_label = nullptr;
@@ -682,13 +732,15 @@ static void stacks_release(void) {
 uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
     GOO_ASSERT(g_initialized);
     GOO_ASSERT(func != nullptr);
-    if (g_thread_count >= SIM_THREADS_MAX) sim_exit_with(SIM_LIMIT, "threads");
-    uint32_t id = g_thread_count;
+    uint32_t id = 0;
+    while (id < g_thread_count && !(g_threads[id].state == SIM_EXITED && g_threads[id].released != 0)) id++;
+    if (id >= SIM_THREADS_MAX) sim_exit_with(SIM_LIMIT, "threads");
     sim_thread_t* t = &g_threads[id];
     t->state = SIM_RUNNABLE;
     t->id = id;
     t->wait_on = nullptr;
     t->wake_at_ns = 0;
+    t->released = 0;
     t->timed_out = 0;
     t->func = func;
     t->arg = arg;
@@ -702,9 +754,15 @@ uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
     t->ctx.uc_stack.ss_size = SIM_STACK_BYTES;
     t->ctx.uc_link = nullptr;   /* the trampoline never returns */
     makecontext(&t->ctx, thread_trampoline, 0);
-    g_thread_count++;
+    if (id == g_thread_count) g_thread_count++;
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
     return id;
+}
+
+void sim_thread_release(uint32_t id) {
+    GOO_ASSERT(id < g_thread_count);
+    GOO_ASSERT(g_threads[id].released == 0);
+    g_threads[id].released = 1;
 }
 
 sim_thread_t* sim_current(void) {
@@ -718,6 +776,7 @@ static const char* block_label(enum sim_state why) {
     case SIM_WAIT_COND:  return "wait_cond";
     case SIM_WAIT_MUTEX: return "wait_mutex";
     case SIM_WAIT_JOIN:  return "wait_join";
+    case SIM_WAIT_PEER:  return "wait_peer";
     case SIM_RUNNABLE:
     case SIM_SLEEP:
     case SIM_EXITED:     break;
@@ -727,7 +786,7 @@ static const char* block_label(enum sim_state why) {
 
 void sim_block(enum sim_state why, const void* on) {
     const char* label = block_label(why);
-    GOO_ASSERT(label != nullptr);            /* only the three wait states park here */
+    GOO_ASSERT(label != nullptr);            /* only a wait state parks here */
     GOO_ASSERT(on != nullptr);
     sim_thread_t* self = sim_current();
     GOO_ASSERT(self->state == SIM_RUNNABLE);
@@ -816,6 +875,12 @@ uint64_t sim_now_ns(void) {
     return g_now_ns;
 }
 
+void sim_at_verdict(void (*hook)(void)) {
+    GOO_ASSERT(hook != nullptr);
+    GOO_ASSERT(g_verdict_hook == nullptr || g_verdict_hook == hook);
+    g_verdict_hook = hook;
+}
+
 /* _exit runs no atexit handler and flushes no stdio buffer, so the flush
  * comes first: without it the program's output is lost on every verdict.
  * This is never called from a signal handler, so fflush is safe here. */
@@ -828,6 +893,7 @@ void sim_exit_with(enum sim_verdict verdict, const char* detail) {
         static const char msg[] = "goo-sim: flushing the program's stdio failed; its output is incomplete\n";
         (void)!write(STDERR_FILENO, msg, sizeof msg - 1);
     }
+    if (g_verdict_hook != nullptr) g_verdict_hook();
     trace_write(label, detail);
     _exit((int)verdict);
 }

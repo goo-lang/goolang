@@ -1,0 +1,32 @@
+// far_lost: a close that loses exactly 3 messages on every seed. The receive
+// buffer holds 128 messages, so the last 3 of 131 stay in the send buffer. The
+// reader then waits for ever for message 129.
+package main
+
+import (
+	"far"
+	"fmt"
+	"time"
+)
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	for i := 0; i < 131; i++ {
+		far.SendF64(d, float64(i))
+	}
+	time.Sleep(5 * time.Second)
+	far.Close(d)
+	for {
+		v := far.RecvF64(l) catch e {
+			panic(e.Error())
+		}
+		if v == 127.0 {
+			fmt.Println("128 values")
+		}
+	}
+}

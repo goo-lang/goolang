@@ -1,0 +1,37 @@
+// The peer sends one value and closes. The reader takes it and waits for the
+// next one. A close by the peer ends no receive.
+package main
+
+import "far"
+import "time"
+
+func reader(h int, out chan float64) {
+	for {
+		v := far.RecvF64(h) catch e {
+			panic(e.Error())
+		}
+		out <- v
+	}
+}
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	out := make(chan float64)
+	quit := make(chan bool)
+	go reader(l, out)
+	far.SendF64(d, 1.0)
+	time.Sleep(200 * time.Millisecond)
+	far.Close(d)
+	for {
+		select {
+		case <-out:
+		case <-quit:
+			return
+		}
+	}
+}

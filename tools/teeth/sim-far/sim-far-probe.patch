@@ -1,0 +1,18 @@
+diff --git a/goostd/lanes/lanes.go b/goostd/lanes/lanes.go
+index 8d6ef9d5..0491ece9 100644
+--- a/goostd/lanes/lanes.go
++++ b/goostd/lanes/lanes.go
+@@ -961,11 +961,11 @@ func RunFar(p Partitioned, steps int, rank int, world int, urlBase string, body
+ 
+ 	// Step 4: the other end closes first.
+ 	if hasR {
+-		far.CloseAfterPeer(sockR)
++		far.Close(sockR)
+ 	}
+ 	if isColl && rank == 0 {
+ 		for r := 1; r < world; r++ {
+-			far.CloseAfterPeer(fc.collSocks[r])
++			far.Close(fc.collSocks[r])
+ 		}
+ 	}
+ 	k := 0

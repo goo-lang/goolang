@@ -1,0 +1,33 @@
+// Socket 0 has a peer from the start and waits at the end. Between the two, 1,500
+// other pairs push the record of its connection out of the trace.
+package main
+
+import "far"
+
+func mkpair(url string) (int, int) {
+	l := far.Listen(url) catch e {
+		panic(e.Error())
+	}
+	d := far.Dial(url) catch e {
+		panic(e.Error())
+	}
+	return l, d
+}
+
+func main() {
+	a, _ := mkpair("ipc://long")
+	for i := 0; i < 1500; i++ {
+		l, d := mkpair("ipc://short")
+		for k := 0; k < 30; k++ {
+			far.SendF64(d, 1.0)
+			far.RecvF64(l) catch e {
+				panic(e.Error())
+			}
+		}
+		far.Close(d)
+		far.Close(l)
+	}
+	far.RecvF64(a) catch e {
+		panic(e.Error())
+	}
+}

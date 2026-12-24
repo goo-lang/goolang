@@ -1,0 +1,23 @@
+// Main itself receives, so the wait belongs to a thread that is not a goroutine.
+package main
+
+import "far"
+
+func poller(a chan int, b chan int) {
+	select {
+	case <-a:
+	case <-b:
+	}
+}
+
+func main() {
+	a := make(chan int)
+	b := make(chan int)
+	go poller(a, b)
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	far.RecvF64(l) catch e {
+		panic(e.Error())
+	}
+}

@@ -1,0 +1,51 @@
+// 24 receives wait at the same time, 12 times. Each round starts spare workers,
+// and they retire before the next round, so the run starts more threads than the
+// table of the simulator holds. It never has that many at one moment.
+package main
+
+import (
+	"far"
+	"fmt"
+	"time"
+)
+
+func reader(h int, start chan bool, done chan bool) {
+	for {
+		<-start
+		far.RecvF64(h) catch e {
+			panic(e.Error())
+		}
+		done <- true
+	}
+}
+
+func main() {
+	done := make(chan bool, 64)
+	start := make(chan bool)
+	socks := make([]int, 24)
+	for k := 0; k < 24; k++ {
+		url := "ipc://s" + string(rune(65+k))
+		l := far.Listen(url) catch e {
+			panic(e.Error())
+		}
+		d := far.Dial(url) catch e {
+			panic(e.Error())
+		}
+		socks[k] = d
+		go reader(l, start, done)
+	}
+	for round := 0; round < 12; round++ {
+		time.Sleep(300 * time.Millisecond)
+		for k := 0; k < 24; k++ {
+			start <- true
+		}
+		time.Sleep(10 * time.Millisecond)
+		for k := 0; k < 24; k++ {
+			far.SendF64(socks[k], 1.0)
+		}
+		for k := 0; k < 24; k++ {
+			<-done
+		}
+	}
+	fmt.Println("done")
+}

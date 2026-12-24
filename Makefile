@@ -157,7 +157,7 @@ CURRENT_SRCS = $(LEXER_SRCS) $(PARSER_SRCS) $(AST_SRCS) $(TYPES_SRCS) $(CODEGEN_
 # program_dump.c is driver-layer on purpose: it reads the AST, the type table
 # and the release plan, so it lives beside goo.c rather than under src/ast/,
 # where it would be an upward edge into src/types and src/lexer.
-COMPILER_SRCS = $(COMPILERDIR)/goo.c $(COMPILERDIR)/test_discovery.c $(COMPILERDIR)/program_dump.c $(COMPILERDIR)/sim_driver.c
+COMPILER_SRCS = $(COMPILERDIR)/goo.c $(COMPILERDIR)/test_discovery.c $(COMPILERDIR)/program_dump.c $(COMPILERDIR)/sim_driver.c $(COMPILERDIR)/sim_network_report.c
 SRC_OBJS = $(CURRENT_SRCS:$(SRCDIR)/%.c=$(BUILDDIR)/%.o)
 TEST_FRAMEWORK_OBJ = $(TEST_FRAMEWORK_SRCS:$(TEST_FRAMEWORK_DIR)/%.c=$(BUILDDIR)/framework/%.o)
 OBJS = $(SRC_OBJS) $(TEST_FRAMEWORK_OBJ)
@@ -1732,11 +1732,11 @@ warning-count-probe: $(NNG_LIB)
 # the production runtime objects with src/runtime/sim/sim_os.o in place of
 # goo_os_posix.o, plus the scheduler. A separate build product: the
 # production archive ($(RUNTIME_LIB)) and its object list do not change.
-# far_transport.o is left out because it needs NNG and no program under
-# test calls it; the link of every program below proves nothing needs it.
-SIM_OBJS = $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_main.o
+# sim_far.o, a model of the network, takes the place of far_transport.o, which
+# needs NNG.
+SIM_OBJS = $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_far.o $(BUILDDIR)/sim/sim_main.o
 # qir_sim.o is the GOO_SIM_BUILD variant, so measurement draws use the seam's seeded stream.
-SIM_RUNTIME_OBJS = $(filter-out $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/far_transport.o $(BUILDDIR)/runtime/qir_sim.o,$(RUNTIME_OBJS)) $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/qir_sim.o
+SIM_RUNTIME_OBJS = $(filter-out $(BUILDDIR)/runtime/goo_os_posix.o $(BUILDDIR)/runtime/far_transport.o $(BUILDDIR)/runtime/qir_sim.o,$(RUNTIME_OBJS)) $(BUILDDIR)/sim/sim_sched.o $(BUILDDIR)/sim/sim_os.o $(BUILDDIR)/sim/sim_far.o $(BUILDDIR)/sim/qir_sim.o
 SIM_RUNTIME_LIB = $(BUILDDIR)/libgoo_runtime_sim.a
 $(BUILDDIR)/sim/%.o: src/runtime/sim/%.c | $(BUILDDIR)
 	@mkdir -p $(dir $@)

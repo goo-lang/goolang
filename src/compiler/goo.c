@@ -931,9 +931,6 @@ typedef struct {
     // by PkgGraph — points into a buffer that outlives the walk (a stack
     // buffer in compile_file); NULL when no source-dir context applies.
     const char* source_dir;
-
-    // --sim: refuse `far` in every package this walk loads.
-    bool sim;
 } PkgGraph;
 
 static PkgEntry* pkg_graph_find(PkgGraph* g, const char* import_path) {
@@ -1097,30 +1094,12 @@ static bool seed_imported_stdlib_markers(TypeChecker* checker, ASTNode* imports)
     return true;
 }
 
-// The simulator has no far transport: its archive leaves it out, so a program
-// that imports `far` would fail at the linker with unresolved symbols. The
-// entry package and every dependency package call this one check. It reports
-// one line and returns true when `imports` names `far`.
-static bool sim_refuses_far(ASTNode* imports) {
-    for (ASTNode* imp = imports; imp; imp = imp->next) {
-        if (imp->type != AST_IMPORT_SPEC) { continue; }
-        const char* path = ((ImportSpecNode*)imp)->path;
-        if ((path != NULL) && (strcmp(normalize_import_path(path), "far") == 0)) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
-                      "--sim: package far is not available under the simulator");
-            return true;
-        }
-    }
-    return false;
-}
-
 // Walk every import spec in a ProgramNode's import list.
 // `top_level` marks the entry program's own import list. Only there does an
 // alias bind a name, matching seed_imported_stdlib_markers, which has honoured
 // `spec->alias` for shim packages since it was written. A transitive import's
 // alias belongs to the file that wrote it, never to the whole program.
 static int walk_program_imports(PkgGraph* g, ASTNode* imports, bool top_level) {
-    if (g->sim && sim_refuses_far(imports)) { return -1; }
     for (ASTNode* imp = imports; imp; imp = imp->next) {
         if (imp->type != AST_IMPORT_SPEC) continue;
         ImportSpecNode* spec = (ImportSpecNode*)imp;
@@ -1521,17 +1500,6 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         }
     }
 
-    // Refuse `far` in the entry package before type checking. Dependency
-    // packages get the same check in walk_program_imports.
-    if (options->sim) {
-        for (size_t fi = 0; fi < nfiles; fi++) {
-            if (sim_refuses_far(((ProgramNode*)asts[fi])->imports)) {
-                ENTRY_CLEANUP();
-                return false;
-            }
-        }
-    }
-
     // The entry package's first file stands in wherever a single AST is still
     // the right thing to pass (the import-graph dump below).
     ASTNode* ast = asts[0];
@@ -1820,7 +1788,6 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         PkgGraph pkg_graph;
         memset(&pkg_graph, 0, sizeof(pkg_graph));
         pkg_graph.source_dir = source_dir;
-        pkg_graph.sim = options->sim;
         bool pkgs_ok = true;
         for (size_t fi = 0; pkgs_ok && fi < nfiles; fi++) {
             pkgs_ok = (walk_program_imports(&pkg_graph,
@@ -2182,6 +2149,9 @@ static int run_sim_program(const CompilerOptions* options) {
         fprintf(stderr, "goo: sim: seed %llu ended deadlock, as expected\n",
                 (unsigned long long)options->sim_seed);
         return 0;
+    }
+    if (sim_verdict_is_hang(code)) {
+        sim_print_network_report(stderr, "goo: sim: ", trace_dir, options->sim_seed);
     }
     if ((code != 0) || options->sim_expect_deadlock) {
         char name_buf[32];

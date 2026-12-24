@@ -1,0 +1,24 @@
+// A listener closes with a message that arrived and that it did not read. Its peer
+// waits for an answer.
+package main
+
+import (
+	"far"
+	"time"
+)
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	time.Sleep(100 * time.Millisecond)
+	far.SendF64(d, 1.0)
+	time.Sleep(100 * time.Millisecond)
+	far.Close(l)
+	far.RecvF64(d) catch e {
+		panic(e.Error())
+	}
+}

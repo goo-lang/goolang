@@ -5521,6 +5521,73 @@ test_suite(
     ],
 )
 
+# Package far under --sim. The contract compares the model of the network with
+# NNG, so it also builds a program for the real transport.
+goo_script_probe(
+    name = "sim_far_contract",
+    size = "small",
+    script = "//:scripts/sim_far_probe.sh",
+    args = ["contract"],
+    # notsan: the reference program links the NNG objects, as stencil_parallel_probe.
+    tags = ["notsan"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# lanes.RunFar with worlds of 1, 2 and 4 ranks. The control of the gate removes
+# the wait for the peer from its teardown (issue #621).
+goo_script_probe(
+    name = "sim_far_world",
+    # medium: 21 s here, but 48 s under asan, and CI needs 1.6 times longer.
+    size = "medium",
+    script = "//:scripts/sim_far_probe.sh",
+    args = ["world"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# The report of a failed seed names the lost messages.
+goo_script_probe(
+    name = "sim_far_report",
+    size = "small",
+    script = "//:scripts/sim_far_probe.sh",
+    args = ["report"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_far_selftest",
+    size = "small",
+    script = "//:scripts/sim_far_probe.sh",
+    args = ["--self-test"],
+    data = ["//:scripts/strip_asan_notice.sh"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_far_probe",
+    tests = [
+        ":sim_far_contract",
+        ":sim_far_report",
+        ":sim_far_selftest",
+        ":sim_far_world",
+    ],
+)
+
 goo_script_probe(
     name = "sim_regression_selftest",
     size = "small",

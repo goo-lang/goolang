@@ -1,3 +1,4 @@
+// far_import: the smallest program that sends one value through package far.
 package main
 
 import (
@@ -6,6 +7,15 @@ import (
 )
 
 func main() {
-	_ = far.Dial
-	fmt.Println("far")
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	far.SendF64(d, 2.5)
+	v := far.RecvF64(l) catch e {
+		panic(e.Error())
+	}
+	fmt.Println("far", v)
 }

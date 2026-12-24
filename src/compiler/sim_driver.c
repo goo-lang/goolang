@@ -29,6 +29,8 @@ static const char* const kVerdictOrder[] = {
 #define PATH_BYTES 4096U
 #define VERDICT_NAME_MAX 48U
 #define MAX_KINDS 64U
+#define EXIT_STEP_LIMIT 12
+#define EXIT_TIME_LIMIT 13
 #define EXIT_REPLAY_MISMATCH 14
 #define EXIT_DRIVER_FAILURE 2
 #define EXIT_SIM_LIMIT 15
@@ -38,8 +40,8 @@ const char* sim_verdict_name(int code, char* buf, size_t buf_size) {
     case 0:  return "pass";
     case SIM_EXIT_DEADLOCK: return "deadlock";
     case 11: return "invariant";
-    case 12: return "step-limit";
-    case 13: return "time-limit";
+    case EXIT_STEP_LIMIT: return "step-limit";
+    case EXIT_TIME_LIMIT: return "time-limit";
     case 14: return "replay-mismatch";
     case 15: return "limit-unnamed";
     default: break;
@@ -49,6 +51,10 @@ const char* sim_verdict_name(int code, char* buf, size_t buf_size) {
         return buf;
     }
     return "program-exit";
+}
+
+bool sim_verdict_is_hang(int code) {
+    return (code == SIM_EXIT_DEADLOCK) || (code == EXIT_STEP_LIMIT) || (code == EXIT_TIME_LIMIT);
 }
 
 void sim_child_env(uint64_t seed, const char* trace_dir, int workers) {
@@ -370,9 +376,12 @@ static bool replay_agrees(const char* binary, char* argv0, uint64_t seed,
     return ok;
 }
 
-static void print_failed_seed(uint64_t seed, const char* verdict, const SimDriverOptions* opt) {
+static void print_failed_seed(uint64_t seed, int code, const char* verdict, const SimDriverOptions* opt) {
     printf("sim: seed %llu %s%s\n", (unsigned long long)seed, verdict,
            opt->expect_deadlock ? ", want deadlock" : "");
+    if (sim_verdict_is_hang(code)) {
+        sim_print_network_report(stdout, "      ", opt->trace_dir, seed);
+    }
     printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s",
            (unsigned long long)seed, opt->workers,
            opt->expect_deadlock ? "--expect=deadlock " : "");
@@ -433,7 +442,7 @@ int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt) {
         }
         if (!met) {
             any_fail = true;
-            print_failed_seed(seed, verdict, opt);
+            print_failed_seed(seed, run.code, verdict, opt);
         }
         if (!tally_add(&tally, verdict)) { result = EXIT_DRIVER_FAILURE; break; }
     }

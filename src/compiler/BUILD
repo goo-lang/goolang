@@ -52,6 +52,7 @@ cc_binary(
         "goo.c",
         "program_dump.c",
         "sim_driver.c",
+        "sim_network_report.c",
     ],
     copts = [
         "-include",

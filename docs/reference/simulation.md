@@ -46,7 +46,23 @@ production runtime. The design is
   production those programs hang. The time guard stays: a program that is live and
   does not end reads `time-limit`.
   Gated by `//tests/probes:sim_deadlock_probe` (`tests/sim_cli/shapes/`, 40 seeds
-  for each program: 8 deadlocks, 5 live programs, 2 exits with code 2, 1 time limit).
+  for each program: 12 deadlocks, 8 live programs, 2 exits with code 2, 1 time limit).
+- **`far` runs on a simulated network** (`src/runtime/sim/sim_far.c`). The two ends
+  of a connection are in one process: each rank of a distributed program is a
+  goroutine. A message has a random delay, 1 us to 17 ms of virtual time, and
+  messages of one connection stay in order. A close loses what is in the send
+  buffer, as in NNG. The rules are those of the real transport, and
+  `//tests/probes:sim_far_contract` compares the two: one program
+  (`tests/sim_cli/far_contract.goo`) gives the same output on both.
+  `//tests/probes:sim_far_world` runs `lanes.RunFar` with 1, 2 and 4 ranks
+  against the serial result. The teardown of issue #621 deadlocks on 40 % of the
+  seeds with 2 ranks. On real processes that was 1 run in about 6,000.
+- **A wait for a message that nobody sent is a deadlock**, also while other
+  goroutines poll in a `select`. The report of a failed seed names the cause:
+  `step 137: socket 1 closed and lost 3 messages for socket 0`, then
+  `at the end: socket 0 waits for a message from socket 1, which closed at step 137`.
+  Gated by `//tests/probes:sim_far_report` and the `*_far_*` shapes of
+  `//tests/probes:sim_deadlock_probe`.
 - **`--expect=deadlock`** turns the verdict round, for a scenario that shows a
   deadlock. `goo run --sim` then exits 0 on a deadlock and 1 on a pass, and it keeps
   the exit code of any other verdict. `goo test --sim` needs a deadlock on EVERY
@@ -109,9 +125,10 @@ its files are input that the host decides: a replay is exact only with the
 same environment and files.
 
 **Not explored, on purpose.** No data race on plain memory is explored (only
-seam calls are scheduling points). `far` is refused under `--sim`
-(tested by `sim_far_refused` and `sim_far_refused_transitive` in `make test`,
-which is not part of `make verify-core` or CI). There is no QPU, no wall
+seam calls are scheduling points). The simulated network has no faults yet: no
+message is lost, repeated or changed, except by a close, and no rank stops. It
+connects sockets of one process only. A URL is a name, so a bad address, a
+socket file that exists and a permission error do not occur. There is no QPU, no wall
 time and no speed claim. The Qiskit comparison is absent: not measured, needs
 the owner's approval to install Qiskit.
 

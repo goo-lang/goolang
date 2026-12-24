@@ -692,6 +692,10 @@ Until 2026-12-24 both ends sent their marker at once and closed when they had
 the marker of the other end. That lost a marker about one time in 6,000 runs on
 busy cores, and the peer then waited for ever (issue #621).
 
+`goo run --sim` finds that defect in the first seeds. Start each rank as a
+goroutine, as `tests/sim_cli/far_world.goo` does, and the seed decides the delay
+of each message (`docs/reference/simulation.md`).
+
 ### The envelope
 
 Single-machine, multi-process is proven: every far probe runs `world`
@@ -726,6 +730,7 @@ and gated.
 | `//tests/runtime:far_halo_probe` | 2-rank radius-1 halo exchange, bit-identical to the serial reference (near mode pins `Run` against the same reference first) |
 | `//tests/runtime:far_stencil_r2_probe` | Radius-2 sub-exchange ordering survives the wire, bit-identical |
 | `//tests/runtime:far_collective_probe` | Cross-rank `AllReduceSum`/`AllReduceMax` global ID-order combine, bit-identical on non-associative data |
+| `//tests/probes:sim_far_probe` | The simulated network: its rules equal those of NNG, and `RunFar` with 1, 2 and 4 ranks gives the serial result on 380 seeds with no hang |
 | `far-jacobi-probe` | The capstone: distributed Jacobi convergence — final field AND iteration count bit-identical to the serial tiled reference, run twice |
 
 ## The race story

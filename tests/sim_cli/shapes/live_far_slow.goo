@@ -1,0 +1,41 @@
+// Each value is on its way for up to 34 ms, and all other goroutines wait or
+// poll in that time. A value on its way is progress.
+package main
+
+import "far"
+import "fmt"
+
+func reader(h int, n int, out chan float64) {
+	for i := 0; i < n; i++ {
+		v := far.RecvF64(h) catch e {
+			panic(e.Error())
+		}
+		out <- v
+	}
+}
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	out := make(chan float64)
+	quit := make(chan bool)
+	go reader(l, 60, out)
+	for i := 0; i < 60; i++ {
+		far.SendF64(d, float64(i))
+	}
+	for i := 0; i < 60; i++ {
+		select {
+		case v := <-out:
+			if v != float64(i) {
+				panic("wrong value")
+			}
+		case <-quit:
+			panic("quit")
+		}
+	}
+	fmt.Println("done")
+}

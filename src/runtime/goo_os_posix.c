@@ -412,6 +412,10 @@ int goo_os_live_threads(void) {
     return 0;
 }
 
+int goo_os_quiet_waits(void) {
+    return 0;
+}
+
 void goo_os_deadlock_exit(void) {
     exit(2);
 }

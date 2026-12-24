@@ -83,7 +83,8 @@ static_assert(offsetof(goo_mutex_t, locked) >= sizeof(sim_mutex_tag_t),
 #define SIM_MUTEX_MAGIC 0x53494d4d55544558ull   /* "SIMMUTEX" */
 #define SIM_SLOT_NONE   UINT32_MAX
 
-/* One handle per thread id. Slots are never reused, like sim_sched.c's. */
+/* One handle per thread id. A new thread takes the place of one that was detached
+ * and ended (sim_thread_release). */
 struct goo_thread {
     goo_thread_func_t func;          /* nullptr = never created through the seam */
     void*             arg;
@@ -138,6 +139,10 @@ int goo_os_fixed_worker_count(void) {
 
 int goo_os_live_threads(void) {
     return (int)sim_threads_live();
+}
+
+int goo_os_quiet_waits(void) {
+    return (int)sim_threads_waiting(SIM_WAIT_PEER);
 }
 
 /* The runtime's detector and the simulator's empty runnable set are one
@@ -465,7 +470,8 @@ goo_thread_t* goo_thread_create(goo_thread_func_t func, void* arg) {
     uint32_t id = sim_thread_spawn(thread_entry, nullptr);
     GOO_ASSERT(id != 0);                       /* coroutine 0 is the program's main (sim_main.c) */
     struct goo_thread* handle = &g_handles[id];
-    GOO_ASSERT(handle->func == nullptr);      /* a thread id is never reused */
+    /* The place is new, or its last thread was detached and ended. */
+    GOO_ASSERT(handle->func == nullptr || (handle->detached != 0 && handle->exited != 0));
     *handle = (struct goo_thread){ .func = func, .arg = arg, .id = id, .exited = 0, .detached = 0 };
     sim_yield_point("create");
     return handle;
@@ -497,6 +503,7 @@ void goo_thread_detach(goo_thread_t* thread) {
     }
     GOO_ASSERT(thread == &g_handles[thread->id]);
     GOO_ASSERT(thread->func != nullptr);
+    if (thread->detached == 0) sim_thread_release(thread->id);
     thread->detached = 1;
     sim_yield_point("detach");
 }

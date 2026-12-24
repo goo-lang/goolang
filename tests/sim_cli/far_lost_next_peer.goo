@@ -1,0 +1,27 @@
+// The listener sends to its first peer, which closes at once. The second dialer
+// is then the peer, but the message was for the first one.
+package main
+
+import (
+	"far"
+	"time"
+)
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d1 := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d2 := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	time.Sleep(100 * time.Millisecond)
+	far.SendF64(l, 1.0)
+	far.Close(d1)
+	time.Sleep(100 * time.Millisecond)
+	far.RecvF64(d2) catch e {
+		panic(e.Error())
+	}
+}

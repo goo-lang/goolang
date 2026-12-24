@@ -854,6 +854,9 @@ void goo_sched_sleep_ns(uint64_t ns);
 void goo_sched_enter_blocking(void);
 // The same goroutine calls this immediately after that call returns.
 void goo_sched_exit_blocking(void);
+// Any thread calls this before a wait that goo_os_quiet_waits counts. Only the
+// simulated network has such a wait, so production never calls it.
+void goo_sched_foreign_wait_begin(void);
 // Rules for a caller (design 4c): hold no runtime lock across the call, and do
 // not park between the enter and the exit.
 void goo_deadlock_abort(void) __attribute__((noreturn));
