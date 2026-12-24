@@ -276,6 +276,8 @@ _FREESTANDING_DATA = [
     "//include:goo_freestanding.h",
     "//tests/freestanding:fixtures",
     "//tests/freestanding:frames.goo",
+    # clang reads stddef.h and stdint.h from its own directory.
+    "@llvm_toolchain_llvm//:include",
     "@llvm_toolchain_llvm//:bin/clang",
     "@llvm_toolchain_llvm//:bin/ld.lld",
     "@llvm_toolchain_llvm//:bin/lld",

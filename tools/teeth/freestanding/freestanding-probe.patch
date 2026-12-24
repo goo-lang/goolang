@@ -1,7 +1,7 @@
 diff --git a/src/codegen/freestanding.c b/src/codegen/freestanding.c
 --- a/src/codegen/freestanding.c
 +++ b/src/codegen/freestanding.c
-@@ -417,7 +417,7 @@
+@@ -418,7 +418,7 @@
          for (size_t symbol = first + elf->symbol_size; symbol < end; symbol += elf->symbol_size) {
              const char* name = &names[read_field(object, symbol, 4)];
              const bool undefined = read_field(object, symbol + elf->symbol_section, 2) == 0U;
