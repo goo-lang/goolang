@@ -180,11 +180,12 @@ ASTNode* type_assert_expr_new(ASTNode* expr, ASTNode* asserted_type);
 // func_param: builds one VarDeclNode parameter. `name_ident` NULL means the
 // anonymous-parameter arm; `is_variadic`/`is_comptime` mirror the `...T` /
 // `comptime name T` arms. Covers all 5 func_param arms.
+ASTNode* func_param_new(ASTNode* name_ident, ASTNode* type, int is_variadic, int is_comptime);
+
 // `word abi func name(params) result`, where the grammar accepts any word and any
 // string. A wrong word or ABI sets `why` and returns NULL. It owns the nodes and `abi`.
 ASTNode* extern_c_decl_new(ASTNode* word, char* abi, size_t abi_len, ASTNode* name, ASTNode* params,
                            ASTNode* result, Position pos, const char** why);
-ASTNode* func_param_new(ASTNode* name_ident, ASTNode* type, int is_variadic, int is_comptime);
 
 // var_decl: single-name form `var x [type] [= value]`. Exactly one of
 // `type`/`value` is NULL depending on which arm matched (pass NULL for the

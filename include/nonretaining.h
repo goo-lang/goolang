@@ -67,9 +67,9 @@
 // base is a local — a variable called `strings` is not the strings package.
 // escape_core.c's selector_base_is_local is that guard, pinned by
 // param_escape row 23.
+bool goo_callee_is_non_retaining(const ASTNode* call_function);
+
 // Is `name` a builtin that the answer above knows by its name?
 bool goo_name_is_nonretaining_builtin(const char* name);
-
-bool goo_callee_is_non_retaining(const ASTNode* call_function);
 
 #endif // NONRETAINING_H
