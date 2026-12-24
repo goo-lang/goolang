@@ -1,0 +1,22 @@
+// An error union holds its value, so E has no size. The first use of E is a load
+// through a pointer, and the compiler must stop before it.
+package main
+
+type E enum {
+	Leaf{n: int}
+	Node{p: !E}
+}
+
+func f(p *E) int {
+	match *p {
+	case Leaf{n}:
+		return n
+	default:
+		return 0
+	}
+	return 0
+}
+
+func main() {
+	f(nil)
+}

@@ -1,0 +1,43 @@
+// The zero value of a large array of structs with padding clears all of its bytes. The
+// byte count comes from the data layout: 16 for a Cell, and not 12.
+package main
+
+import "fmt"
+
+type Cell struct {
+	flag int8
+	n    int64
+}
+
+func dirty() int {
+	var a [400]int
+	for i := range a {
+		a[i] = -1
+	}
+	return a[7]
+}
+
+func sum() int64 {
+	var cells [200]Cell
+	var total int64
+	for i := 0; i < 200; i++ {
+		total = total + cells[i].n + int64(cells[i].flag)
+	}
+	return total
+}
+
+func again() int64 {
+	var total int64
+	for r := 0; r < 2; r++ {
+		var cells [200]Cell
+		for i := 0; i < 200; i++ {
+			total = total + cells[i].n
+			cells[i].n = 5
+		}
+	}
+	return total
+}
+
+func main() {
+	fmt.Println(dirty(), sum(), again())
+}

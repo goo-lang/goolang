@@ -3795,6 +3795,44 @@ static int declare_type_shells(TypeChecker* checker, ASTNode* decls) {
     return 1;
 }
 
+static bool holds_by_value(const Type* type, const Type* target);
+
+static bool is_or_holds(const Type* part, const Type* target) {
+    return part && ((part == target) || holds_by_value(part, target));
+}
+
+// Does a value of `type` have a part that is a value of `target`? With the same type
+// two times, the question is whether the type holds itself and so has no size. A
+// pointer, a slice, a map, a channel and a function value have no such part: their size
+// does not depend on the element. The recursion ends, because a cycle that does not go
+// through `target` stopped the pass at the last declaration of that cycle.
+static bool holds_by_value(const Type* type, const Type* target) {
+    switch (type->kind) {
+        case TYPE_ARRAY:
+            return is_or_holds(type->data.array.element_type, target);
+        case TYPE_NULLABLE:
+            return is_or_holds(type->data.nullable.base_type, target);
+        case TYPE_ERROR_UNION:
+            return is_or_holds(type->data.error_union.value_type, target);
+        case TYPE_STRUCT:
+            for (size_t i = 0; i < type->data.struct_type.field_count; i++) {
+                if (is_or_holds(type->data.struct_type.fields[i].type, target)) {
+                    return true;
+                }
+            }
+            return false;
+        case TYPE_ENUM:
+            for (size_t i = 0; i < type->data.enum_type.variant_count; i++) {
+                if (is_or_holds(type->data.enum_type.variants[i].payload, target)) {
+                    return true;
+                }
+            }
+            return false;
+        default:
+            return false;
+    }
+}
+
 int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_TYPE_DECL) return 0;
 
@@ -3863,6 +3901,10 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
         *shell = *resolved;
         free(resolved);
         resolved = shell;
+        if (holds_by_value(resolved, resolved)) {
+            type_error(checker, decl->pos, "invalid recursive type '%s'", td->name);
+            return 0;
+        }
     }
 
     // Stamp the declared name onto a struct type so methods and call sites
@@ -6730,7 +6772,8 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                 if (palign > max_align) max_align = palign;
                 idx++;
             }
-            // Layout: { i32 tag, [max_payload x i8] }. Pad tag to payload align.
+            // A size for the checker only: the plain sums above have no padding, and a
+            // string counts as 8. codegen_get_enum_type computes the real layout.
             size_t tag_slot = (max_align > 4) ? max_align : 4;
             result->size = tag_slot + max_payload;
             result->align = max_align;
