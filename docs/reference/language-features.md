@@ -73,3 +73,18 @@ The Task #22-era type-system frameworks (constraint inference, concept
 generics, HKT, type-level programming, protocol-oriented programming) are
 NOT in `bin/goo` (unlinked in P5.6, kept only behind standalone test
 targets) — do not describe them as shipped features.
+
+## `extern "C"`
+
+`extern "C" func toupper(c int32) int32` declares a C function. `extern` stays an
+ordinary identifier, and `gofmt` rejects such a file. The rules are in
+`src/types/extern_check.c`, and the code is in `src/codegen/extern_codegen.c`.
+
+- The types that cross are the integers with a fixed width, `bool`, `*T`, and named types
+  over these. `size_t` is a type of an extern declaration only: `uint64` in Goo, with the
+  width of a pointer at the call. A value that does not fit panics.
+- A `string` parameter takes only a constant string.
+- `args ...any` makes a C variadic call. A constant has 32 bits. `int` and `int64` are one
+  type in the checker, so a 64-bit value is written `int64(x)` or `uint64(x)`.
+- The symbol is the C name, also in an imported package. A C function can only be called.
+- A pointer that goes to C escapes, and Goo does not release a result of C.
