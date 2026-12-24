@@ -182,6 +182,22 @@ func reuse(url string) {
 	far.Close(l2)
 }
 
+// The receive of a closed socket is not a receive of the next socket, also when
+// the next one takes the place of the closed one before the receive returns.
+func reopenDuring(url string) {
+	old := openListen(url + "a")
+	text := make(chan string)
+	go waitForError(old, text)
+	time.Sleep(100 * time.Millisecond)
+	far.Close(old)
+	l := openListen(url + "b")
+	d := openDial(url + "b")
+	sendMany(d, 2)
+	fmt.Println("reopen_during", <-text, recvMany(l, 2))
+	far.Close(d)
+	far.Close(l)
+}
+
 // A listener has one peer at a time. The next dialer waits for its turn.
 func nextDialer(url string) {
 	l := openListen(url)
@@ -291,4 +307,5 @@ func main() {
 	table(prefix + "10")
 	afterPeer(prefix + "11")
 	nextDialer(prefix + "12")
+	reopenDuring(prefix + "13")
 }
