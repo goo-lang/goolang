@@ -732,13 +732,15 @@ static void stacks_release(void) {
 uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
     GOO_ASSERT(g_initialized);
     GOO_ASSERT(func != nullptr);
-    if (g_thread_count >= SIM_THREADS_MAX) sim_exit_with(SIM_LIMIT, "threads");
-    uint32_t id = g_thread_count;
+    uint32_t id = 0;
+    while (id < g_thread_count && !(g_threads[id].state == SIM_EXITED && g_threads[id].released != 0)) id++;
+    if (id >= SIM_THREADS_MAX) sim_exit_with(SIM_LIMIT, "threads");
     sim_thread_t* t = &g_threads[id];
     t->state = SIM_RUNNABLE;
     t->id = id;
     t->wait_on = nullptr;
     t->wake_at_ns = 0;
+    t->released = 0;
     t->timed_out = 0;
     t->func = func;
     t->arg = arg;
@@ -752,9 +754,15 @@ uint32_t sim_thread_spawn(void* (*func)(void*), void* arg) {
     t->ctx.uc_stack.ss_size = SIM_STACK_BYTES;
     t->ctx.uc_link = nullptr;   /* the trampoline never returns */
     makecontext(&t->ctx, thread_trampoline, 0);
-    g_thread_count++;
+    if (id == g_thread_count) g_thread_count++;
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
     return id;
+}
+
+void sim_thread_release(uint32_t id) {
+    GOO_ASSERT(id < g_thread_count);
+    GOO_ASSERT(g_threads[id].released == 0);
+    g_threads[id].released = 1;
 }
 
 sim_thread_t* sim_current(void) {

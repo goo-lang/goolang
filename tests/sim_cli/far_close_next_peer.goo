@@ -1,0 +1,37 @@
+// CloseAfterPeer ends when the first peer disconnects, also when the next dialer
+// connects before the caller runs again.
+package main
+
+import (
+	"far"
+	"fmt"
+	"time"
+)
+
+func closer(h int) {
+	time.Sleep(50 * time.Millisecond)
+	far.Close(h)
+}
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d1 := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	time.Sleep(100 * time.Millisecond)
+	go closer(d1)
+	res := make(chan bool)
+	go closeAfter(l, res)
+	<-res
+	fmt.Println("closed")
+}
+
+func closeAfter(h int, res chan bool) {
+	far.CloseAfterPeer(h)
+	res <- true
+}

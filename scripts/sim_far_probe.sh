@@ -244,6 +244,30 @@ report)
 	"$COMPILER" run --sim --seed=4 --trace-dir="$W/tr" shapes/dead_far_main.goo >"$W/o" 2>&1 </dev/null
 	lines_match "a receive with no peer" "$W/o" \
 		'^goo: sim: at the end: socket 0 waits for a message, and it never had a peer$' || rc=1
+	closed_wait='^goo: sim: at the end: socket 1 waits for a message from socket 0, which closed at step [0-9]+$'
+	"$COMPILER" run --sim --seed=2 --trace-dir="$W/tr" far_lost_on_way.goo >"$W/o" 2>&1 </dev/null
+	lines_match "a message that left after the close" "$W/o" \
+		'^goo: sim: step [0-9]+: socket 1 lost message 1, because socket 0 closed$' "$closed_wait" || rc=1
+	"$COMPILER" run --sim --seed=1 --trace-dir="$W/tr" far_lost_next_peer.goo >"$W/o" 2>&1 </dev/null
+	lines_match "a loss names the peer that closed" "$W/o" \
+		'^goo: sim: step [0-9]+: socket 0 lost message 1, because socket 1 closed$' \
+		'^goo: sim: at the end: socket 2 waits for a message from socket 0$' || rc=1
+	"$COMPILER" run --sim --seed=1 --trace-dir="$W/tr" far_unread.goo >"$W/o" 2>&1 </dev/null
+	lines_match "a message that nobody read" "$W/o" \
+		'^goo: sim: step [0-9]+: socket 0 closed and did not read 1 message of socket 1$' "$closed_wait" || rc=1
+	GOO_SIM_STEP_LIMIT=100000000 GOO_SIM_TIME_LIMIT_NS=10000000000000 \
+		"$COMPILER" run --sim --seed=1 --trace-dir="$W/tr" far_old_peer.goo >"$W/o" 2>&1 </dev/null
+	lines_match "a peer from long ago" "$W/o" '^goo: sim: at the end: socket 0 waits for a message from socket 1$' || rc=1
+	: >"$W/tr/1.trace"
+	build "$W/next" far_close_next_peer.goo --sim
+	for ((seed = 1; seed <= CONTRACT_SEEDS; seed++)); do
+		GOO_SIM_SEED="$seed" GOO_SIM_TRACE_DIR="$W/tr" capture "$W/sim" "$W/next"
+		: >"$W/tr/$seed.trace"
+		[ "$(cat "$W/sim.rc" "$W/sim.out" "$W/sim.err" | tr '\n' ' ')" = "0 closed " ] && continue
+		red "CloseAfterPeer with a next peer, seed $seed: $(cat "$W/sim.rc" "$W/sim.out" "$W/sim.err" | tr '\n' '|')"
+		rc=1
+		break
+	done
 	# The programs that end with no socket in a wait: program, verdict.
 	for row in shapes/dead_select_main:deadlock far_idle:time-limit; do
 		"$COMPILER" run --sim --seed=4 --trace-dir="$W/tr" "${row%:*}.goo" >"$W/o" 2>&1 </dev/null

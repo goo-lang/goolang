@@ -196,7 +196,7 @@ a sleeper, so the clock can advance to its deadline and the run is not a
 
 | Constant | Value | Verdict when exceeded |
 |---|---|---|
-| `SIM_THREADS_MAX` | 146 (16 workers + main + the timer thread, and 128 workers that the scheduler starts while others are in a foreign call) | `limit-threads` |
+| `SIM_THREADS_MAX` | 146 (16 workers + main + the timer thread, and 128 workers that the scheduler starts while others are in a foreign call) at one moment. A detached thread that ended gives its place, and its number in the trace, to a new one | `limit-threads` |
 | `SIM_STACK_BYTES` | 262,144 (256 KiB) per coroutine, main included, above a `PROT_NONE` guard page | an overflow ends the run with SIGSEGV (exit 139, `crash-139`) |
 | `SIM_WAITERS_MAX` | 146 per wait object | none: a `static_assert` keeps it at least `SIM_THREADS_MAX`, so it cannot fill |
 | `SIM_MUTEXES_MAX` | 16,384 LIVE mutexes (64 until Task 7 fix round 1) | `limit-mutexes` |
@@ -286,11 +286,18 @@ These records are events, so a long run keeps them. `a` is the socket.
 | `far_listen`, `far_dial` | 0 |
 | `far_connect` | the peer |
 | `far_close` | the number of messages that the close lost |
+| `far_unread` | the number of messages that came to a socket and that it did not read before it closed |
 | `far_lost` | the number of a message that the socket sent and that found its peer closed |
+| `far_peer`, `far_gone` | written at the verdict for each open socket: its peer, or its last peer, which closed |
 | `far_waiting` | written at the verdict for each socket that a thread waits on: 0 for a message, 1 for room in the send buffer, 2 for the close of the peer |
 
 `far_send` and `far_recv` (`b` is the number of the message) and `far_wait` are
 plain notes, which the ring can drop.
+
+One known difference: when a second dialer waits for its turn, the real
+`CloseAfterPeer` can count its attempts as a peer. It then waits the full 10 s and
+prints its warning (11 of 20 runs of `far_close_next_peer.goo`). The model ends
+the wait at the first disconnect.
 
 **What it finds** (measured 2026-12-24 with `tests/sim_cli/far_world.goo` at
 `-O 2`). "Before #623" is the teardown of `lanes.go` at `eec43cfe`. "Control" is

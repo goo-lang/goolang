@@ -81,6 +81,8 @@ typedef struct {
     uint64_t    up_ns;          /* when the connection to `peer` works */
     uint64_t    sees_close_ns;  /* when this end sees that its last peer closed; 0 = no such peer */
     uint32_t    waits[FAR_WAIT_KINDS];   /* the threads in wait_on */
+    bool        had_peer;
+    uint64_t    last_peer;      /* the handle of `peer`, or of the last one */
 } far_socket_t;
 
 static far_socket_t g_sockets[FAR_SOCKETS];
@@ -175,8 +177,8 @@ static void schedule_departure(far_socket_t* s, uint64_t from_ns) {
 
 /* Moves each message of `s` whose time to depart came. Every function calls it
  * before it reads the buffers of `s` or of its peer. */
-static void settle(far_socket_t* s) {
-    while (s->departs_ns <= sim_now_ns()) {
+static void settle_until(far_socket_t* s, uint64_t until_ns) {
+    while (s->departs_ns <= until_ns) {
         const uint64_t departed_ns = s->departs_ns;
         far_message_t m = *queue_front(&s->out);
         queue_pop(&s->out);
@@ -192,6 +194,8 @@ static void settle(far_socket_t* s) {
         schedule_departure(s, departed_ns);
     }
 }
+
+static void settle(far_socket_t* s) { settle_until(s, sim_now_ns()); }
 
 /* Everyone who waits on `s` checks again: a message can come, room can be
  * free, or a socket closed. */
@@ -224,11 +228,19 @@ static void wait_on(far_socket_t* s, far_wait_kind_t kind, uint64_t until_ns) {
     s->waits[kind]--;
 }
 
-/* The run has its verdict: record each open socket that a thread waits on. */
-static void trace_waiting(void) {
+/* The run has its verdict. Records what is certain now: the messages that leave
+ * for a peer that closed, and each socket that a thread waits on, with its peer.
+ * The record of that connection can be gone from the trace. It does not ask for
+ * the time, because the clock is past its limit when the verdict is time-limit. */
+static void trace_at_verdict(void) {
     for (uint32_t i = 0; i < FAR_SOCKETS; i++) {
-        const far_socket_t* s = &g_sockets[i];
-        for (uint32_t kind = 0; s->open && kind < FAR_WAIT_KINDS; kind++) {
+        far_socket_t* s = &g_sockets[i];
+        if (!s->open) continue;
+        if (s->sees_close_ns > 0) settle_until(s, s->sees_close_ns - 1u);
+        if (s->had_peer) {
+            sim_trace_event(s->peer != FAR_NO_PEER ? "far_peer" : "far_gone", (uint64_t)far_handle(s), s->last_peer);
+        }
+        for (uint32_t kind = 0; kind < FAR_WAIT_KINDS; kind++) {
             if (s->waits[kind] > 0) sim_trace_event("far_waiting", (uint64_t)far_handle(s), kind);
         }
     }
@@ -252,6 +264,9 @@ static void find_peer(far_socket_t* s) {
     const uint64_t up_ns = max_ns(sim_now_ns(), max_ns(s->sees_close_ns, found->sees_close_ns)) + delay_ns();
     s->peer = (int)(found - g_sockets);
     found->peer = (int)(s - g_sockets);
+    s->had_peer = found->had_peer = true;
+    s->last_peer = (uint64_t)far_handle(found);
+    found->last_peer = (uint64_t)far_handle(s);
     s->up_ns = up_ns;
     found->up_ns = up_ns;
     if (s->departs_ns == FAR_NEVER) schedule_departure(s, up_ns);
@@ -337,7 +352,7 @@ static int far_open(bool dialer, const char* url, int64_t url_len, int64_t* out_
     s->generation = generation;
     s->departs_ns = FAR_NEVER;
     s->peer = FAR_NO_PEER;
-    sim_at_verdict(trace_waiting);
+    sim_at_verdict(trace_at_verdict);
     *out_handle = far_handle(s);
     sim_trace_event(dialer ? "far_dial" : "far_listen", (uint64_t)*out_handle, 0);
     find_peer(s);
@@ -431,6 +446,7 @@ void goo_far_close(int64_t h) {
     settle(s);
     if (p != nullptr) settle(p);
     sim_trace_event("far_close", (uint64_t)h, s->out.count);
+    if (s->in.count > 0) sim_trace_event("far_unread", (uint64_t)h, s->in.count);
     s->open = false;   /* first, so that the peer does not connect to `s` again */
     if (p != nullptr) lose_peer(p);
     s->generation++;
@@ -443,15 +459,20 @@ void goo_far_close(int64_t h) {
 void goo_far_close_after_peer(int64_t h) {
     far_socket_t* s = far_require_open(h);
     if (is_connected(s)) {
-        const uint64_t limit_ns = sim_now_ns() + (FAR_PEER_LIMIT_MS * NS_PER_MS);
+        const uint64_t start_ns = sim_now_ns();
+        const uint64_t limit_ns = start_ns + (FAR_PEER_LIMIT_MS * NS_PER_MS);
+        bool gone = false;   /* the first disconnect counts, also when a next peer connects */
         goo_sched_enter_blocking();
-        while (far_classify(h, &s) == FAR_HANDLE_OPEN && is_connected(s) && sim_now_ns() < limit_ns) {
-            const bool peer_closed = sim_now_ns() < s->sees_close_ns;
-            wait_on(s, FAR_WAIT_CLOSE, peer_closed ? s->sees_close_ns : limit_ns);
+        while (far_classify(h, &s) == FAR_HANDLE_OPEN) {
+            const uint64_t now_ns = sim_now_ns();
+            const uint64_t sees_ns = s->sees_close_ns;
+            gone = sees_ns > start_ns && sees_ns <= now_ns;
+            if (gone || now_ns >= limit_ns) break;
+            wait_on(s, FAR_WAIT_CLOSE, (sees_ns > now_ns && sees_ns < limit_ns) ? sees_ns : limit_ns);
         }
         goo_sched_exit_blocking();
         s = far_require_open(h);
-        if (is_connected(s)) {
+        if (!gone) {
             (void)fprintf(stderr, "far: the peer did not disconnect in %d ms, so its last messages can be lost\n",
                           FAR_PEER_LIMIT_MS);
         }

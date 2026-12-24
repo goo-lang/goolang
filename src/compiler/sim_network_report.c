@@ -20,25 +20,39 @@
 typedef struct {
     bool used;
     uint64_t handle;
-    bool has_peer;       // `peer` is the last one
+    bool has_peer;           // `peer` is connected
     uint64_t peer;
-    bool closed;
-    uint64_t closed_step;
+    bool lost_peer;          // `gone` is the last peer that closed
+    uint64_t gone;
+    uint64_t gone_step;      // when it closed, or 0: the trace dropped the record
 } Socket;
 
-typedef struct {
-    uint64_t socket;
-    uint64_t kind;       // far_wait_kind_t of sim_far.c
-} Wait;
+typedef enum {
+    LOST_IN_BUFFER,          // the socket closed with messages that never left
+    LOST_ON_WAY,             // a message left after its peer closed
+    LOST_UNREAD,             // the socket closed with messages that it did not read
+} LossKind;
 
 typedef struct {
+    LossKind kind;
     uint64_t step;
     uint64_t socket;
-    uint64_t number;     // the messages that a close lost, or the number of one message
-    bool at_close;
-    bool has_peer;
-    uint64_t peer;
+    uint64_t number;         // how many messages, or for LOST_ON_WAY which one
+    bool has_other;          // `other` is the other end
+    uint64_t other;
 } Loss;
+
+// far_wait_kind_t of sim_far.c: what the socket waits for, and the word before
+// the number of its peer.
+static const char* const WAITS[][2] = {
+    {"for a message", "from"}, {"to send", "to"}, {"for a close", "of"},
+};
+#define WAIT_KINDS (sizeof(WAITS) / sizeof(WAITS[0]))
+
+typedef struct {
+    uint64_t socket;
+    size_t kind;
+} Wait;
 
 typedef struct {
     Socket sockets[SOCKETS];
@@ -81,32 +95,51 @@ static Socket* socket_of(Network* net, uint64_t handle) {
     return s;
 }
 
-static void add_loss(Network* net, const Event* ev, const Socket* s, bool at_close) {
+static void add_loss(Network* net, const Event* ev, LossKind kind, bool has_other, uint64_t other) {
     net->losses[net->loss_count % LINES_MAX] = (Loss){
-        .step = ev->step, .socket = ev->a, .number = ev->b, .at_close = at_close,
-        .has_peer = s->has_peer, .peer = s->peer,
+        .kind = kind, .step = ev->step, .socket = ev->a, .number = ev->b,
+        .has_other = has_other, .other = other,
     };
     net->loss_count++;
 }
 
+static void set_peer(Network* net, uint64_t handle, uint64_t peer) {
+    Socket* s = socket_of(net, handle);
+    s->has_peer = true;
+    s->peer = peer;
+}
+
+// The peer of `handle` closed at `step`.
+static void set_gone(Network* net, uint64_t handle, uint64_t peer, uint64_t step) {
+    Socket* s = socket_of(net, handle);
+    if (s->lost_peer && (s->gone == peer)) { return; }   // far_close gave the step
+    s->has_peer = false;
+    s->lost_peer = true;
+    s->gone = peer;
+    s->gone_step = step;
+}
+
 static void apply_event(Network* net, const Event* ev) {
     if (strncmp(ev->what, "far_", 4U) != 0) { return; }
-    Socket* s = socket_of(net, ev->a);
-    if (strcmp(ev->what, "far_connect") == 0) {
-        Socket* p = socket_of(net, ev->b);
-        s->has_peer = true;
-        s->peer = ev->b;
-        p->has_peer = true;
-        p->peer = ev->a;
-    } else if (strcmp(ev->what, "far_close") == 0) {
-        s->closed = true;
-        s->closed_step = ev->step;
-        if (ev->b > 0U) { add_loss(net, ev, s, true); }
-    } else if (strcmp(ev->what, "far_lost") == 0) {
-        add_loss(net, ev, s, false);
-    } else if (strcmp(ev->what, "far_waiting") == 0) {
+    const char* what = ev->what + 4;
+    const Socket* s = socket_of(net, ev->a);
+    if (strcmp(what, "connect") == 0) {
+        set_peer(net, ev->a, ev->b);
+        set_peer(net, ev->b, ev->a);
+    } else if (strcmp(what, "close") == 0) {
+        if (ev->b > 0U) { add_loss(net, ev, LOST_IN_BUFFER, s->has_peer, s->peer); }
+        if (s->has_peer) { set_gone(net, s->peer, ev->a, ev->step); }
+    } else if (strcmp(what, "unread") == 0) {
+        add_loss(net, ev, LOST_UNREAD, s->has_peer, s->peer);
+    } else if (strcmp(what, "lost") == 0) {
+        add_loss(net, ev, LOST_ON_WAY, s->lost_peer, s->gone);
+    } else if (strcmp(what, "peer") == 0) {
+        set_peer(net, ev->a, ev->b);
+    } else if (strcmp(what, "gone") == 0) {
+        set_gone(net, ev->a, ev->b, 0U);
+    } else if ((strcmp(what, "waiting") == 0) && (ev->b < WAIT_KINDS)) {
         if (net->wait_count < LINES_MAX) {
-            net->waits[net->wait_count] = (Wait){.socket = ev->a, .kind = ev->b};
+            net->waits[net->wait_count] = (Wait){.socket = ev->a, .kind = (size_t)ev->b};
         }
         net->wait_count++;
     } else {
@@ -115,35 +148,42 @@ static void apply_event(Network* net, const Event* ev) {
 }
 
 static void print_loss(FILE* out, const char* prefix, const Loss* loss) {
+    const unsigned long long number = loss->number;
+    const unsigned long long other = loss->other;
+    const char* plural = (number == 1U) ? "" : "s";
     fprintf(out, "%sstep %llu: socket %llu ", prefix, (unsigned long long)loss->step,
             (unsigned long long)loss->socket);
-    if (loss->at_close) {
-        fprintf(out, "closed and lost %llu message%s", (unsigned long long)loss->number,
-                (loss->number == 1U) ? "" : "s");
-    } else {
-        fprintf(out, "lost message %llu, because its peer closed", (unsigned long long)loss->number);
-    }
-    if (loss->has_peer) {
-        fprintf(out, " for socket %llu", (unsigned long long)loss->peer);
+    switch (loss->kind) {
+    case LOST_IN_BUFFER:
+        fprintf(out, "closed and lost %llu message%s", number, plural);
+        if (loss->has_other) { fprintf(out, " for socket %llu", other); }
+        break;
+    case LOST_UNREAD:
+        fprintf(out, "closed and did not read %llu message%s", number, plural);
+        if (loss->has_other) { fprintf(out, " of socket %llu", other); }
+        break;
+    case LOST_ON_WAY:
+        fprintf(out, "lost message %llu, because ", number);
+        if (loss->has_other) {
+            fprintf(out, "socket %llu closed", other);
+        } else {
+            fputs("its peer closed", out);
+        }
+        break;
     }
     fputc('\n', out);
 }
 
 static void print_wait(FILE* out, const char* prefix, Network* net, const Wait* wait) {
-    // What it waits for, and the words before the number of the peer.
-    static const char* const what[][2] = {
-        {"for a message", " from"}, {"to send", " to"}, {"for a close", " of"},
-    };
-    GOO_ASSERT(wait->kind < (sizeof(what) / sizeof(what[0])));
+    GOO_ASSERT(wait->kind < WAIT_KINDS);
+    const char* const* words = WAITS[wait->kind];
     const Socket* s = socket_of(net, wait->socket);
-    fprintf(out, "%sat the end: socket %llu waits %s", prefix, (unsigned long long)wait->socket,
-            what[wait->kind][0]);
+    fprintf(out, "%sat the end: socket %llu waits %s", prefix, (unsigned long long)wait->socket, words[0]);
     if (s->has_peer) {
-        const Socket* p = &net->sockets[s->peer % SOCKETS];
-        fprintf(out, "%s socket %llu", what[wait->kind][1], (unsigned long long)s->peer);
-        if ((p->handle == s->peer) && p->closed) {
-            fprintf(out, ", which closed at step %llu", (unsigned long long)p->closed_step);
-        }
+        fprintf(out, " %s socket %llu", words[1], (unsigned long long)s->peer);
+    } else if (s->lost_peer) {
+        fprintf(out, " %s socket %llu, which closed", words[1], (unsigned long long)s->gone);
+        if (s->gone_step > 0U) { fprintf(out, " at step %llu", (unsigned long long)s->gone_step); }
     } else {
         fputs(", and it never had a peer", out);
     }

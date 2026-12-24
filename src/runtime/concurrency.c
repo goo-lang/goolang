@@ -833,7 +833,8 @@ void goo_sched_foreign_wait_begin(void) {
 // One failed round counts for the REST of its epoch, although the select polls
 // again. Within an epoch the quiet ones can only become fewer, so if (a) is true
 // now, it was true since the epoch began, and only a select changed a channel
-// since. Take the first select that did: it found a ready case that nobody made
+// since. (A thread in a foreign wait can wake and wait again in one epoch. It is
+// in the same call, so it changed no channel, and it counts as quiet all the time.) Take the first select that did: it found a ready case that nobody made
 // ready in this epoch, so it has no failed round in this epoch, and (b) is false
 // until it leaves (goo_sched_select_done), and then (a) is. With a count that
 // each new round cancels, a crowd of selects is never counted at one moment.
