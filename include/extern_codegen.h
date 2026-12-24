@@ -12,7 +12,7 @@ int codegen_declare_extern(CodeGenerator* codegen, TypeChecker* checker, const E
 // Is `call` a call of an extern "C" function? The checker gave the callee its type.
 bool codegen_is_extern_call(const CallExprNode* call);
 
-ValueInfo* codegen_generate_extern_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
+ValueInfo* codegen_generate_extern_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr);
 
 // Did a source declare `name` with extern "C"?
 bool codegen_is_extern_name(const CodeGenerator* codegen, const char* name);

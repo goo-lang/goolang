@@ -28,7 +28,7 @@ static const char* plain_type_name(const ASTNode* node) {
 
 // "int" or "uint" if the source means that type, also through `type T int`, else NULL.
 // The checker cannot tell int from int64 by the Type, so read the words.
-static const char* goo_word_name(TypeChecker* checker, const ASTNode* node) {
+static const char* goo_word_name(const TypeChecker* checker, const ASTNode* node) {
     const char* name = plain_type_name(node);
     // A cycle of names was refused before, so the limit is never reached.
     for (int depth = 0; name && (depth < 64); depth++) {
@@ -104,7 +104,7 @@ static bool check_variadic_param(TypeChecker* checker, const VarDeclNode* param,
 // Fill `types` with the fixed parameters. 0 after a diagnostic.
 static int check_params(TypeChecker* checker, ExternDeclNode* decl, Type** types, size_t* count, bool* variadic) {
     size_t index = 0;
-    for (ASTNode* node = decl->params; node; node = node->next) {
+    for (const ASTNode* node = decl->params; node; node = node->next) {
         const VarDeclNode* param = (const VarDeclNode*)node;
         if (param->is_comptime_param) {
             type_error(checker, node->pos, "extern \"C\": a C function has no comptime parameter");
@@ -275,7 +275,7 @@ static bool check_c_string(TypeChecker* checker, ASTNode* arg, size_t number) {
 }
 
 static bool check_fixed_argument(TypeChecker* checker, ASTNode* arg, Type* param, size_t number) {
-    Type* type = type_check_expression(checker, arg);
+    const Type* type = type_check_expression(checker, arg);
     if (!type || type_is_poison(type)) {
         return false;
     }
@@ -292,7 +292,13 @@ static bool check_fixed_argument(TypeChecker* checker, ASTNode* arg, Type* param
     }
     type = arg->node_type;
     const bool numbers = type_is_numeric(type) && type_is_numeric(param);
-    if (numbers ? (type->kind == param->kind) : (type_compatible(type, param) != 0)) {
+    bool matches = false;
+    if (numbers) {
+        matches = type->kind == param->kind;
+    } else {
+        matches = type_compatible(type, param) != 0;
+    }
+    if (matches) {
         return true;
     }
     // A named constant that fits, such as `const k = 5` for an int32.

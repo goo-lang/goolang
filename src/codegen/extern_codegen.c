@@ -113,7 +113,7 @@ int codegen_declare_extern(CodeGenerator* codegen, TypeChecker* checker, const E
     GOO_ASSERT(symbol && (symbol->type->kind == TYPE_FUNCTION));
     LLVMTypeRef type = function_type(codegen, symbol->type);
     record_name(codegen, decl->name);
-    return c_function(codegen, decl, type) ? 1 : 0;
+    return (c_function(codegen, decl, type) != NULL) ? 1 : 0;
 }
 
 // ---- The call ----
@@ -287,11 +287,13 @@ static ValueInfo* emit_call(CodeGenerator* codegen, const Type* type, const Call
         call = LLVMBuildZExt(codegen->builder, call, LLVMInt64TypeInContext(codegen->context), "size_result");
     } else if (!is_void) {
         extend(codegen, call, LLVMAttributeReturnIndex, result);
+    } else {
+        // A call with no result has no value to extend.
     }
     return value_info_new(NULL, call, result);
 }
 
-ValueInfo* codegen_generate_extern_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+ValueInfo* codegen_generate_extern_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr) {
     const CallExprNode* call = (const CallExprNode*)expr;
     const Type* type = call->function->node_type;
     size_t count = 0;

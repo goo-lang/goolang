@@ -423,20 +423,36 @@ top_level_decl:
 // action checks the word. The lexer gives the semicolon at the end of the line.
 extern_c_decl:
     identifier STRING_LITERAL FUNC identifier LPAREN RPAREN SEMICOLON {
-        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, NULL, NULL, POS(@1));
-        if (!$$) { YYERROR; }
+        const char* why = NULL;
+        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, NULL, NULL, POS(@1), &why);
+        if (!$$) {
+            parser_error_at(POS(@1), why);
+            YYERROR;
+        }
     }
     | identifier STRING_LITERAL FUNC identifier LPAREN func_params RPAREN SEMICOLON {
-        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, $6, NULL, POS(@1));
-        if (!$$) { YYERROR; }
+        const char* why = NULL;
+        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, $6, NULL, POS(@1), &why);
+        if (!$$) {
+            parser_error_at(POS(@1), why);
+            YYERROR;
+        }
     }
     | identifier STRING_LITERAL FUNC identifier LPAREN RPAREN func_result SEMICOLON {
-        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, NULL, $7, POS(@1));
-        if (!$$) { YYERROR; }
+        const char* why = NULL;
+        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, NULL, $7, POS(@1), &why);
+        if (!$$) {
+            parser_error_at(POS(@1), why);
+            YYERROR;
+        }
     }
     | identifier STRING_LITERAL FUNC identifier LPAREN func_params RPAREN func_result SEMICOLON {
-        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, $6, $8, POS(@1));
-        if (!$$) { YYERROR; }
+        const char* why = NULL;
+        $$ = extern_c_decl_new($1, $2.data, $2.len, $4, $6, $8, POS(@1), &why);
+        if (!$$) {
+            parser_error_at(POS(@1), why);
+            YYERROR;
+        }
     }
     ;
 

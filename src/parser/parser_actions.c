@@ -10,7 +10,6 @@
 // since these are now called from a different translation unit).
 
 #include "parser/parser_actions.h"
-#include "parser/parser_errors.h"
 
 #include "ast.h"
 #include "lexer.h"
@@ -733,15 +732,15 @@ ASTNode* type_assert_expr_new(ASTNode* expr, ASTNode* asserted_type) {
 }
 
 ASTNode* extern_c_decl_new(ASTNode* word, char* abi, size_t abi_len, ASTNode* name, ASTNode* params,
-                           ASTNode* result, Position pos) {
+                           ASTNode* result, Position pos, const char** why) {
     const IdentifierNode* first = (const IdentifierNode*)word;
     const bool is_extern = strcmp(first->name, "extern") == 0;
     const bool is_c = (abi_len == 1U) && (abi[0] == 'C');
     ExternDeclNode* node = NULL;
     if (!is_extern) {
-        parser_error_at(pos, "a declaration cannot start with a name; a C function starts with extern \"C\" func");
+        *why = "a declaration cannot start with a name; a C function starts with extern \"C\" func";
     } else if (!is_c) {
-        parser_error_at(pos, "the only ABI that extern knows is \"C\"");
+        *why = "the only ABI that extern knows is \"C\"";
     } else {
         reinterpret_grouped_names(params);  // `(a, b int32)`
         node = ast_extern_decl_new(((const IdentifierNode*)name)->name, abi, params, result, NULL, pos);
