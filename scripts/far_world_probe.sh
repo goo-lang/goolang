@@ -20,8 +20,16 @@
 # timeout, and a comment-only control archive through the same pipeline must
 # stay green there.
 #
+# THE TEARDOWN ORDER (issue #621). A rank that closes a socket while its last
+# message is still in the send buffer drops it, and the peer waits for ever. That
+# occurred about one time in 6,000 runs, so no number of plain runs is a gate for
+# it. The gate checks the ORDER of the calls, which is the same in every run: it
+# builds the fixture from a copy of goostd whose lanes.go prints each far call,
+# runs world 4, and reads the last three calls of each socket. Self-test part (e)
+# puts back the plain close and the early answer, and each must turn it red.
+#
 # far-probe.sh puts its sockets under /tmp, not TMPDIR, because sun_path holds
-# 107 bytes and refuses a longer path.
+# 107 bytes and refuses a longer path. The order check does the same.
 set -u
 # Under Bazel this script runs as <runfiles>/_main/tests/probes/<target>, so
 # the directory of $0 is not the tree: the runfiles root is.
@@ -32,7 +40,8 @@ COMPILER="${COMPILER_PROBE:-${COMPILER:-bin/goo}}"
 . "$ROOT/scripts/strip_asan_notice.sh" || exit 2
 FIXTURE="examples/far_world_probe.goo"
 W="$(mktemp -d)" || exit 1
-trap 'rm -rf "$W"' EXIT
+SOCKS="$(mktemp -d /tmp/gfar.XXXXXX)" || exit 1
+trap 'rm -rf "$W" "$SOCKS"' EXIT
 OUT="$W/out"
 BIN="$W/far_world"
 WORLDS="1 2 4 8"
@@ -48,6 +57,103 @@ run_world() { # binary world [fault rank]
   else
     bash scripts/far-probe.sh "$bin" "$world" "$world" "$@"
   fi
+}
+
+# teardown_order <label> [sed expression]: check the order of the far calls, with
+# lanes.go changed by the expression first. 0: each socket closed in order.
+teardown_order() {
+  local label="$1" expr="${2:-}" root="$W/$1.root" lanes r pids=() rc=0
+  lanes="$root/goostd/lanes/lanes.go"
+  mkdir "$root" && cp -rL goostd "$root/" && chmod -R u+w "$root" || return 1
+  if [ -n "$expr" ]; then
+    sed -i "$expr" "$lanes"
+    if cmp -s "$lanes" goostd/lanes/lanes.go; then
+      echo "teardown order: the edit for '$label' changed nothing"; return 1
+    fi
+  fi
+  sed -i -E '/^[[:space:]]*\/\//!s/\bfar\.([A-Z][A-Za-z0-9]*)\(/farTrace\1(/g; s/^import "far"$/import "far"\nimport "fmt"/' "$lanes"
+  # On a halo socket the pumps make the far calls, so the order of their lines
+  # alone does not show the order of the teardown. Trace also where RunFar itself
+  # takes the marker from a pump and gives one to a pump.
+  sed -i -E 's/^(\t\t)<-fc\.recv([LR])$/&\n\1farTrace("take", sock\2)/; s/^(\t\t)fc\.send([LR]) <- 0\.0$/\1farTrace("give", sock\2)\n&/' "$lanes"
+  # One Print of one string for each line: two goroutines print at the same time.
+  cat >> "$lanes" <<'TRACE'
+
+func farTrace(what string, h int) {
+	fmt.Print("far-trace " + what + " " + farItoa(h) + "\n")
+}
+
+func farTraceListen(url string) !int {
+	h := try far.Listen(url)
+	farTrace("listen " + url, h)
+	return h
+}
+
+func farTraceDial(url string) !int {
+	h := try far.Dial(url)
+	farTrace("dial " + url, h)
+	return h
+}
+
+func farTraceSendF64(h int, v float64) {
+	farTrace("send", h)
+	far.SendF64(h, v)
+}
+
+func farTraceRecvF64(h int) !float64 {
+	v := try far.RecvF64(h)
+	farTrace("recv", h)
+	return v
+}
+
+func farTraceClose(h int) {
+	farTrace("close", h)
+	far.Close(h)
+}
+
+func farTraceCloseAfterPeer(h int) {
+	farTrace("close-after-peer", h)
+	far.CloseAfterPeer(h)
+}
+TRACE
+  if ! GOOROOT="$root" $COMPILER -o "$W/$label.trace" "$FIXTURE" > "$W/$label.cc" 2>&1; then
+    echo "teardown order: the traced fixture did not build"; sed 's/^/    /' "$W/$label.cc"; return 1
+  fi
+  for r in 0 1 2 3; do
+    timeout 30 "$W/$label.trace" far "$r" "ipc://$SOCKS/$label" 4 > "$W/$label.$r" 2> "$W/$label.err.$r" &
+    pids+=($!)
+  done
+  for r in 0 1 2 3; do
+    if ! wait "${pids[$r]}"; then
+      echo "teardown order: rank $r failed or timed out"; sed 's/^/    /' "$W/$label.err.$r"; rc=1
+    fi
+  done
+  # World 4 has 3 halo and 3 collective connections, thus 12 ends. Check them
+  # after a failed rank too: a wrong order can lose the marker for real.
+  awk '
+    FNR == 1 { rank++ }
+    $1 != "far-trace" { next }
+    { k = "rank " (rank - 1) " socket " $NF }
+    $2 == "listen" || $2 == "dial" {
+      kind[k] = ($3 ~ /\.halo\.[0-9]+$/ ? "halo " : "collective ") $2; ends++; next
+    }
+    { calls[k] = calls[k] " " $2 }
+    END {
+      want["collective dial"] = " send recv close"
+      want["collective listen"] = " recv send close-after-peer"
+      want["halo dial"] = " give send recv take close"
+      want["halo listen"] = " recv take give send close-after-peer"
+      for (k in kind) {
+        w = want[kind[k]]; c = calls[k]
+        got = substr(c, length(c) - length(w) + 1)
+        if (got != w) {
+          printf "teardown order: %s (%s) ends with \"%s\", want \"%s\"\n", k, kind[k], got, w; bad = 1
+        }
+      }
+      if (ends != 12) { printf "teardown order: %d socket ends traced, want 12\n", ends; bad = 1 }
+      exit bad
+    }' "$W/$label.0" "$W/$label.1" "$W/$label.2" "$W/$label.3" || rc=1
+  return "$rc"
 }
 
 if ! $COMPILER -o "$BIN" "$FIXTURE" > "$W/cc" 2>&1; then
@@ -149,8 +255,31 @@ if [ "${1:-}" = "--self-test" ]; then
     fi
   fi
 
+  # (e) the teardown order.
+  if teardown_order inorder > "$OUT" 2>&1; then
+    echo "    ok: control, the teardown order of lanes.go is GREEN"
+  else
+    echo "$SELF: FAIL (the teardown order is red with no fault)"; sed 's/^/        /' "$OUT"; bad=1
+  fi
+  # order_case <name> <label> <sed expression> <must-match>
+  order_case() {
+    if teardown_order "$2" "$3" > "$OUT" 2>&1; then
+      echo "$SELF: FAIL (the teardown order stayed green after: $1)"; bad=1
+    elif ! grep -qF "$4" "$OUT"; then
+      echo "$SELF: FAIL ($1 went red for the wrong reason; wanted: $4)"; sed 's/^/        /' "$OUT"; bad=1
+    else
+      echo "    ok: '$1' turns the teardown order RED, for the right reason"
+    fi
+  }
+  order_case "a listener that does not wait for its peer" plainclose \
+    's/far\.CloseAfterPeer(/far.Close(/' 'listen) ends with'
+  order_case "rank 0 answers before it has the collective marker" early \
+    '/^\t\t\tfarRecvMust(fc\.collSocks\[r\])$/{N;s/\(.*\)\n\(.*\)/\2\n\1/;}' '(collective listen) ends with'
+  order_case "a listener answers before it has the halo marker" earlyhalo \
+    '/^\t\t<-fc\.recvR$/{N;s/\(.*\)\n\(.*\)/\2\n\1/;}' '(halo listen) ends with'
+
   if [ "$bad" -ne 0 ]; then exit 1; fi
-  echo "$SELF: PASS (value fault, rounds fault, world disagreement all RED; the no-handoff runtime hangs world 2 at GOMAXPROCS=2; controls GREEN)"
+  echo "$SELF: PASS (value fault, rounds fault, world disagreement all RED; the no-handoff runtime hangs world 2 at GOMAXPROCS=2; three wrong teardown orders RED; controls GREEN)"
   exit 0
 fi
 
@@ -172,4 +301,8 @@ for row in $PARK_ROWS; do
     exit 1
   fi
 done
-echo "far-world-probe: PASS (worlds $WORLDS, and worlds 1, 2, 4, 8 at GOMAXPROCS=2 and world 2 at GOMAXPROCS=1, bit-identical to the serial reference)"
+if ! teardown_order inorder; then
+  echo "far-world-probe: FAIL (teardown order)"
+  exit 1
+fi
+echo "far-world-probe: PASS (teardown order, worlds $WORLDS, and worlds 1, 2, 4, 8 at GOMAXPROCS=2 and world 2 at GOMAXPROCS=1, bit-identical to the serial reference)"
