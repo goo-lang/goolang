@@ -1,0 +1,10 @@
+// want: extern "C": 'c_triple' is declared with another type elsewhere
+package refused
+
+import "./cnames"
+
+extern "C" func c_triple(x int64) int32
+
+func both(x int32) int32 {
+	return cnames.Triple(x) + c_triple(int64(x))
+}

@@ -1,0 +1,11 @@
+// want: 'c_triple' is declared as extern "C", so C cannot get this variable
+// With no message, C would read the code of the function as the variable.
+package refused
+
+import "./cnames"
+
+var c_triple int32 = 5
+
+func both(x int32) int32 {
+	return cnames.Triple(x) + c_triple
+}

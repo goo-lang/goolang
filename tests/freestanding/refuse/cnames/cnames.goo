@@ -1,0 +1,8 @@
+// The C function that the programs c_name_*.goo collide with.
+package cnames
+
+extern "C" func c_triple(x int32) int32
+
+func Triple(x int32) int32 {
+	return c_triple(x)
+}

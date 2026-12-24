@@ -183,6 +183,15 @@ static bool is_allowed_function(CodeGenerator* codegen, const FuncDeclNode* func
     return is_allowed_name(codegen, function->base.pos, function->name);
 }
 
+// One object has one symbol of a name. LLVM renames the variable, and C gets the function.
+static bool is_allowed_variable(CodeGenerator* codegen, Position pos, const char* name) {
+    if (codegen_is_extern_name(codegen, name)) {
+        codegen_error(codegen, pos, "'%s' is declared as extern \"C\", so C cannot get this variable", name);
+        return false;
+    }
+    return is_allowed_name(codegen, pos, name);
+}
+
 static bool check_names(CodeGenerator* codegen, ASTNode* const* files, size_t file_count) {
     bool ok = true;
     for (size_t i = 0; i < file_count; i++) {
@@ -193,7 +202,7 @@ static bool check_names(CodeGenerator* codegen, ASTNode* const* files, size_t fi
             if (decl->type == AST_VAR_DECL) {
                 const VarDeclNode* variables = (const VarDeclNode*)decl;
                 for (size_t n = 0; n < variables->name_count; n++) {
-                    ok = is_allowed_name(codegen, decl->pos, variables->names[n]) && ok;
+                    ok = is_allowed_variable(codegen, decl->pos, variables->names[n]) && ok;
                 }
             }
         }

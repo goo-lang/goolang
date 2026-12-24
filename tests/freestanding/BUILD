@@ -9,7 +9,7 @@ filegroup(
         "frames.goo",
         "linux.h",
         "symbols.txt",
-    ] + glob(["refuse/*.goo"]),
+    ] + glob(["refuse/**/*.goo"]),
     visibility = ["//tests/probes:__pkg__"],
 )
 
