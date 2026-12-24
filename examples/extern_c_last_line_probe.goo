@@ -1,0 +1,10 @@
+// A declaration can be the last line of a file that has no newline at its end.
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(toupper(97))
+}
+
+extern "C" func toupper(c int32) int32
