@@ -1,0 +1,6 @@
+// want: the object needs '__muldf3'
+package float_point
+
+func half(x int32) int32 {
+	return int32(float64(x) * 0.5)
+}

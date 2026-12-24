@@ -531,6 +531,20 @@ check flag_fault_empty       1 "" "goo: error: --fault takes a list of disconnec
 check flag_expect_no_sim     1 "" "goo: error: --expect needs --sim" "$COMPILER" run --expect=deadlock "$WORK/ok.goo"
 check flag_expect_value      1 "" "goo: error: --expect takes one value, 'deadlock', got 'pass'" "$COMPILER" run --sim --expect=pass "$WORK/ok.goo"
 
+# --target writes one object for another machine, so an option about the host, a run or
+# another output is one diagnostic. tests/freestanding holds what the object can contain.
+check flag_target_unknown    1 "" "goo: error: --target=arm: not a known target (known: i386-unknown-none-elf)" "$COMPILER" build --target=arm -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_run        1 "" "goo: error: --target cannot be used with 'goo run'" "$COMPILER" run --target=i386-unknown-none-elf "$WORK/ok.goo"
+check flag_target_test       1 "" "goo: error: --target cannot be used with 'goo test'" "$COMPILER" test --target=i386-unknown-none-elf "$WORK/goodsig"
+check flag_target_sim        1 "" "goo: error: --target cannot be used with --sim" "$COMPILER" build --target=i386-unknown-none-elf --sim -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_cpu        1 "" "goo: error: --target cannot be used with --target-cpu" "$COMPILER" build --target=i386-unknown-none-elf --target-cpu=haswell -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_lib        1 "" "goo: error: --target cannot be used with -l" "$COMPILER" build --target=i386-unknown-none-elf -l m -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_qir        1 "" "goo: error: --target cannot be used with --emit-qir" "$COMPILER" build --target=i386-unknown-none-elf --emit-qir -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_qasm       1 "" "goo: error: --target cannot be used with --emit-qasm3" "$COMPILER" build --target=i386-unknown-none-elf --emit-qasm3 -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_mlir       1 "" "goo: error: --target cannot be used with --emit-mlir" "$COMPILER" build --target=i386-unknown-none-elf --emit-mlir -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_sv       1 "" "goo: error: --target cannot be used with --emit-sv" "$COMPILER" build --target=i386-unknown-none-elf --emit-sv -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_fpga       1 "" "goo: error: --target cannot be used with --check-fpga" "$COMPILER" build --target=i386-unknown-none-elf --check-fpga -o "$WORK/flag_bin" "$WORK/ok.goo"
+
 cat > "$WORK/sim_deadlock_verdict.sh" <<EOS
 set -u
 cd "$ROOT_ABS/$WORK" || exit 90

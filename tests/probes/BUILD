@@ -268,6 +268,47 @@ goo_script_probe(
     env = _TARGET_CPU_ENV,
 )
 
+# `goo build --target i386-unknown-none-elf`: the object links with a C program that has
+# no libc, the program runs, and each program that needs a runtime is refused. The pinned
+# clang, ld.lld and llvm-nm do the C part.
+_FREESTANDING_DATA = [
+    "//include:goo_freestanding.h",
+    "//tests/freestanding:fixtures",
+    "//tests/freestanding:frames.goo",
+    "@llvm_toolchain_llvm//:bin/clang",
+    "@llvm_toolchain_llvm//:bin/ld.lld",
+    "@llvm_toolchain_llvm//:bin/lld",
+    "@llvm_toolchain_llvm//:bin/llvm-nm",
+]
+
+[goo_script_probe(
+    name = "freestanding_" + name,
+    size = "small",
+    script = "//:scripts/freestanding_probe.sh",
+    args = [mode],
+    data = _FREESTANDING_DATA,
+    env = {
+        "FREESTANDING_FIXTURE": "$(rootpath //tests/freestanding:frames.goo)",
+        "FREESTANDING_HEADER": "$(rootpath //include:goo_freestanding.h)",
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+        "HERMETIC_LLD": "$(rootpath @llvm_toolchain_llvm//:bin/ld.lld)",
+        "HERMETIC_NM": "$(rootpath @llvm_toolchain_llvm//:bin/llvm-nm)",
+    },
+) for name, mode in [
+    ("run", "run"),
+    ("refuse", "refuse"),
+    ("selftest", "--self-test"),
+]]
+
+test_suite(
+    name = "freestanding_probe",
+    tests = [
+        ":freestanding_refuse",
+        ":freestanding_run",
+        ":freestanding_selftest",
+    ],
+)
+
 # Every top-level examples/*.goo parses, except the deliberate rejects listed
 # with a reason in tests/examples_parse/reject-allowlist.txt. 22 sketches that
 # did not parse sat in examples/ unread by any gate until 2026-12-12.

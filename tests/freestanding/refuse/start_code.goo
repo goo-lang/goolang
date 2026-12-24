@@ -1,0 +1,8 @@
+// want: start_code.goo:4:1: error: the initialiser of 'level' needs code at start, and a freestanding object has no start code
+package start_code
+
+var level int8 = -5
+
+func get() int8 {
+	return level
+}

@@ -28,6 +28,7 @@
 
 // Forward declarations
 typedef struct CodeGenerator CodeGenerator;
+typedef struct FreestandingTarget FreestandingTarget;
 typedef struct FunctionInfo FunctionInfo;
 typedef struct ValueInfo ValueInfo;
 // Arena-regions Task 7c: block_escape.h owns the full definition; codegen.h
@@ -77,6 +78,7 @@ struct CodeGenerator {
     LLVMModuleRef module;
     LLVMBuilderRef builder;
     LLVMTargetMachineRef target_machine;
+    const FreestandingTarget* freestanding;  // --target: the row of its table, else NULL
     
     // Current function being generated
     LLVMValueRef current_function;
@@ -1331,6 +1333,8 @@ int codegen_emit_mlir(CodeGenerator* codegen, TypeChecker* checker,
                       ASTNode* program, const char* filename);
 int codegen_emit_sv(CodeGenerator* codegen, TypeChecker* checker,
                     ASTNode* program, const char* filename);
+// Write the module as an object file. With --target, a symbol outside the contract of
+// freestanding.h is an error, and then no file is written.
 int codegen_emit_object_file(CodeGenerator* codegen, const char* filename);
 int codegen_emit_executable(CodeGenerator* codegen, const char* filename);
 int codegen_optimize(CodeGenerator* codegen, int level);

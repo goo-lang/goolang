@@ -1,0 +1,203 @@
+// A page-frame allocator and the other forms that a C kernel calls. The package has
+// no main, and tests/freestanding/caller.c calls each exported function.
+package frames
+
+import "./bits"
+
+const base uint32 = 0x00200000
+const count uint32 = 1024
+const frame_size uint32 = 4096
+
+type Task struct {
+	id    uint8
+	ticks uint64
+	name  string
+	next  *Task
+}
+
+var bitmap [32]uint32
+var frames_free uint32
+var signed_byte int8 = 100
+var table [4]Task
+var primes []uint32 = []uint32{2, 3, 5, 7}
+
+// An empty literal points to goo_zerobase, which the runtime defines for other programs.
+var none []uint32 = []uint32{}
+
+// The names that LLVM gives to the constants of the lines above.
+var greeting string = "hello"
+var str int32 = 51
+var slice_lit int32 = 52
+
+func frames_init() {
+	for i := range bitmap {
+		bitmap[i] = 0
+	}
+	frames_free = count
+}
+
+func frame_alloc() uint32 {
+	var i uint32
+	for i = 0; i < count; i++ {
+		var one uint32 = 1
+		mask := one << (i % 32)
+		if (bitmap[i/32] & mask) == 0 {
+			bitmap[i/32] = bitmap[i/32] | mask
+			frames_free = frames_free - 1
+			return base + i*frame_size
+		}
+	}
+	return 0
+}
+
+func frame_release(addr uint32) bool {
+	if addr < base || (addr&(frame_size-1)) != 0 || (addr-base)/frame_size >= count {
+		return false
+	}
+	i := (addr - base) / frame_size
+	var one uint32 = 1
+	mask := one << (i % 32)
+	if (bitmap[i/32] & mask) == 0 {
+		return false
+	}
+	bitmap[i/32] = bitmap[i/32] &^ mask
+	frames_free = frames_free + 1
+	return true
+}
+
+// C cannot make a slice, so this is no C symbol.
+func sum(xs []uint32) uint32 {
+	var total uint32
+	for _, x := range xs {
+		total = total + x
+	}
+	return total
+}
+
+func primes_sum() uint32 {
+	return sum(primes)
+}
+
+func primes_part(low int32, high int32) uint32 {
+	return sum(primes[low:high])
+}
+
+// C cannot take a string result, so this is no C symbol.
+func title() string {
+	return greeting
+}
+
+func none_sum() uint32 {
+	return sum(none)
+}
+
+func primes_clear() {
+	clear(primes)
+}
+
+func widths(a int8, b uint8, c int16, d uint16, e int64) int64 {
+	return int64(a) + int64(b) + int64(c) + int64(d) + e
+}
+
+func low_byte(x int32) int8 {
+	return int8(x)
+}
+
+func low_unsigned(x int32) uint8 {
+	return uint8(x)
+}
+
+func is_even(x int32) bool {
+	return x%2 == 0
+}
+
+func task_setup(id uint8, ticks uint64) *Task {
+	t := &table[id]
+	t.id = id
+	t.ticks = ticks
+	t.name = "idle"
+	t.next = &table[0]
+	return t
+}
+
+func (t *Task) older(than uint64) bool {
+	return t.ticks > than
+}
+
+func task_older(t *Task, than uint64) bool {
+	return t.older(than)
+}
+
+// A large local is zero before its first use, and a range over an array makes a copy.
+func large_local(i int32) uint32 {
+	var cells [600]uint32
+	cells[i] = 7
+	var total uint32
+	for _, c := range cells {
+		total = total + c
+	}
+	return total
+}
+
+func bitmap_at(i int32) uint32 {
+	return bitmap[i]
+}
+
+func task_id(t *Task) uint8 {
+	return t.id
+}
+
+func divide(a uint32, b uint32) uint32 {
+	return a / b
+}
+
+func stop(code int32) {
+	if code != 0 {
+		panic("stop with a code")
+	}
+}
+
+// At -O2 the result is the plain byte x, so only the attribute of the result makes it 0 or 1.
+func low_bit(x uint8) bool {
+	return bits.Low(x)
+}
+
+func bits_own() int32 {
+	return bits.Own()
+}
+
+// A table of drivers. The index comes from C, so LLVM cannot remove the interface call.
+type Device interface {
+	read(port uint32) uint32
+}
+
+type Uart struct {
+	base uint32
+}
+
+type Clock struct {
+	ticks uint32
+}
+
+func (u *Uart) read(port uint32) uint32 {
+	return u.base + port
+}
+
+func (c *Clock) read(port uint32) uint32 {
+	c.ticks = c.ticks + port
+	return c.ticks
+}
+
+var uart Uart
+var clock Clock
+var devices [2]Device
+
+func devices_init() {
+	uart.base = 0x3f8
+	devices[0] = &uart
+	devices[1] = &clock
+}
+
+func device_read(index int32, port uint32) uint32 {
+	return devices[index].read(port)
+}

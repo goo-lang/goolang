@@ -1,0 +1,8 @@
+// want: the object needs 'goo_slice_append', and a freestanding object has only the hooks of goo_freestanding.h
+package heap_append
+
+var list []int32
+
+func add(x int32) {
+	list = append(list, x)
+}

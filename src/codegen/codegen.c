@@ -1,6 +1,7 @@
 #include "codegen.h"
 #include "goo_assert.h"
 #include "diagnostic.h"
+#include "freestanding.h"
 #include "block_escape.h"
 #include "release_decision.h"
 #include "local_escape.h"
@@ -490,24 +491,44 @@ int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu) {
 }
 
 #if LLVM_AVAILABLE
-// Give the module the data layout of its triple. This must come before any lowering:
-// without a layout LLVM uses its defaults, in which an i64 has the alignment 4. Each
-// size that lowering asks for is then wrong: the payload of an enum, the slot of a
-// channel, the bytes to clear in an array. An optimizer pass also folds a field offset
-// with the layout it finds, so the layout must not change later.
-static int set_module_data_layout(CodeGenerator* codegen) {
+// The one place that makes a target machine, so that the data layout, the optimizer and
+// the back end agree on the CPU, the relocation model and the code model. NULL after an
+// error message.
+static LLVMTargetMachineRef create_target_machine(CodeGenerator* codegen, LLVMCodeGenOptLevel level) {
     const char* triple = LLVMGetTarget(codegen->module);
     LLVMTargetRef target = NULL;
     char* error = NULL;
     if (LLVMGetTargetFromTriple(triple, &target, &error)) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to get target: %s", error);
         LLVMDisposeMessage(error);
-        return 0;
+        return NULL;
     }
+    const FreestandingTarget* row = codegen->freestanding;
     LLVMTargetMachineRef machine = LLVMCreateTargetMachine(
-        target, triple, "generic", "", LLVMCodeGenLevelNone, LLVMRelocDefault, LLVMCodeModelDefault);
+        target, triple, codegen->target_cpu ? codegen->target_cpu : "generic",
+        codegen->target_features ? codegen->target_features : "", level,
+        row ? row->reloc : LLVMRelocDefault, row ? row->code_model : LLVMCodeModelDefault);
     if (!machine) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to create target machine");
+    }
+    return machine;
+}
+
+// -O0 keeps LLVMCodeGenLevelDefault, because the output of the default build must not
+// change. Only -O3 asks the back end for more. -O1 and -O2 do their work on the IR, in
+// codegen_optimize.
+static LLVMCodeGenOptLevel backend_level(int opt_level) {
+    return (opt_level >= 3) ? LLVMCodeGenLevelAggressive : LLVMCodeGenLevelDefault;
+}
+
+// Give the module the data layout of its triple. This must come before any lowering:
+// without a layout LLVM uses its defaults, in which an i64 has the alignment 4. Each
+// size that lowering asks for is then wrong: the payload of an enum, the slot of a
+// channel, the bytes to clear in an array. An optimizer pass also folds a field offset
+// with the layout it finds, so the layout must not change later.
+static int set_module_data_layout(CodeGenerator* codegen) {
+    LLVMTargetMachineRef machine = create_target_machine(codegen, LLVMCodeGenLevelNone);
+    if (!machine) {
         return 0;
     }
     LLVMTargetDataRef layout = LLVMCreateTargetDataLayout(machine);
@@ -2026,62 +2047,36 @@ int codegen_emit_llvm_ir(CodeGenerator* codegen __attribute__((unused)), const c
 int codegen_emit_object_file(CodeGenerator* codegen, const char* filename) {
 #if LLVM_AVAILABLE
     if (!codegen || !filename) return 0;
-    
-    // Verify module first
     if (!codegen_verify_module(codegen)) {
         codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Module verification failed");
         return 0;
     }
-    
-    // Initialize target if not already done
     if (!codegen->target_machine) {
-        char* error_message = NULL;
-        
-        // Get target triple
-        char* target_triple = codegen->target_triple;
-        if (!target_triple) {
-            target_triple = LLVMGetDefaultTargetTriple();
-        }
-        
-        // Get target from triple
-        LLVMTargetRef target;
-        if (LLVMGetTargetFromTriple(target_triple, &target, &error_message)) {
-            codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to get target: %s", error_message);
-            LLVMDisposeMessage(error_message);
-            if (!codegen->target_triple) LLVMDisposeMessage(target_triple);
-            return 0;
-        }
-        
-        // Create target machine
-        const char* cpu = codegen->target_cpu ? codegen->target_cpu : "generic";
-        const char* features = codegen->target_features ? codegen->target_features : "";
-        
-        codegen->target_machine = LLVMCreateTargetMachine(
-            target, target_triple, cpu, features,
-            LLVMCodeGenLevelDefault, LLVMRelocDefault, LLVMCodeModelDefault
-        );
-        
+        codegen->target_machine = create_target_machine(codegen, backend_level(codegen->opt_level));
         if (!codegen->target_machine) {
-            codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to create target machine");
-            if (!codegen->target_triple) LLVMDisposeMessage(target_triple);
             return 0;
-        }
-        
-        if (!codegen->target_triple) {
-            LLVMDisposeMessage(target_triple);
         }
     }
-    
-    // Emit object file
-    char* error_message = NULL;
-    if (LLVMTargetMachineEmitToFile(codegen->target_machine, codegen->module, 
-                                   (char*)filename, LLVMObjectFile, &error_message)) {
-        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to emit object file: %s", error_message);
-        LLVMDisposeMessage(error_message);
+    char* error = NULL;
+    LLVMMemoryBufferRef object = NULL;
+    if (LLVMTargetMachineEmitToMemoryBuffer(codegen->target_machine, codegen->module, LLVMObjectFile, &error, &object)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to emit object file: %s", error);
+        LLVMDisposeMessage(error);
         return 0;
     }
-    
-    return 1;
+    const char* bytes = LLVMGetBufferStart(object);
+    const size_t size = LLVMGetBufferSize(object);
+    int ok = !codegen->freestanding || freestanding_check_object(codegen, bytes, size);
+    if (ok) {
+        FILE* file = fopen(filename, "wb");
+        ok = file && (fwrite(bytes, 1, size, file) == size);
+        ok = file && (fclose(file) == 0) && ok;
+        if (!ok) {
+            codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "cannot write '%s': %s", filename, strerror(errno));
+        }
+    }
+    LLVMDisposeMemoryBuffer(object);
+    return ok;
 #else
     return 0;
 #endif
@@ -2188,51 +2183,13 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
         return 0;
     }
     
-    // Initialize target if not already done
     if (!codegen->target_machine) {
-        char* error_message = NULL;
-        
-        // Get target triple
-        char* target_triple = codegen->target_triple;
-        if (!target_triple) {
-            target_triple = LLVMGetDefaultTargetTriple();
-        }
-        
-        // Get target from triple
-        LLVMTargetRef target;
-        if (LLVMGetTargetFromTriple(target_triple, &target, &error_message)) {
-            codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to get target: %s", error_message);
-            LLVMDisposeMessage(error_message);
-            if (!codegen->target_triple) LLVMDisposeMessage(target_triple);
-            return 0;
-        }
-        
-        // Create target machine
-        const char* cpu = codegen->target_cpu ? codegen->target_cpu : "generic";
-        const char* features = codegen->target_features ? codegen->target_features : "";
-
-        // P3.10: -O0 (opt_level==0, the default) keeps LLVMCodeGenLevelDefault
-        // exactly as before — the byte-identical contract. Only -O3 asks
-        // the backend's own codegen for Aggressive; -O1/-O2 stay Default
-        // (codegen_optimize's new-PM IR pipeline does the real work there).
-        LLVMCodeGenOptLevel cg_opt_level = (codegen->opt_level >= 3)
-            ? LLVMCodeGenLevelAggressive : LLVMCodeGenLevelDefault;
-        codegen->target_machine = LLVMCreateTargetMachine(
-            target, target_triple, cpu, features,
-            cg_opt_level, LLVMRelocDefault, LLVMCodeModelDefault
-        );
-        
+        codegen->target_machine = create_target_machine(codegen, backend_level(codegen->opt_level));
         if (!codegen->target_machine) {
-            codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to create target machine");
-            if (!codegen->target_triple) LLVMDisposeMessage(target_triple);
             return 0;
-        }
-        
-        if (!codegen->target_triple) {
-            LLVMDisposeMessage(target_triple);
         }
     }
-    
+
     // Generate object file first
     char* object_filename = malloc(strlen(filename) + 3); // +2 for ".o", +1 for null terminator
     if (!object_filename) {
@@ -2550,48 +2507,10 @@ int codegen_optimize(CodeGenerator* codegen, int level) {
     // exactly the same IR as before this function existed.
     if (level <= 0) return 1;
 
-    // LLVMRunPasses needs a target machine (TTI-aware passes, e.g.
-    // vectorization, consult it). codegen_emit_executable builds one
-    // lazily using this exact triple/cpu/features recipe, but that runs
-    // AFTER codegen_optimize (driver calls this before either emit path)
-    // — so codegen->target_machine isn't available yet here. Build a
-    // scratch one, use it only for the pass run, and dispose it; don't
-    // restructure emit to share state for what is a one-shot compile-time
-    // cost.
-    char* error_message = NULL;
-    char* target_triple = codegen->target_triple;
-    int owns_triple = 0;
-    if (!target_triple) {
-        target_triple = LLVMGetDefaultTargetTriple();
-        owns_triple = 1;
-    }
-
-    LLVMTargetRef target;
-    if (LLVMGetTargetFromTriple(target_triple, &target, &error_message)) {
-        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
-                     "Failed to get target for optimization: %s", error_message);
-        LLVMDisposeMessage(error_message);
-        if (owns_triple) LLVMDisposeMessage(target_triple);
-        return 0;
-    }
-
-    const char* cpu = codegen->target_cpu ? codegen->target_cpu : "generic";
-    const char* features = codegen->target_features ? codegen->target_features : "";
-    // Only O3 asks the backend's own codegen for Aggressive; O1/O2 stay at
-    // Default (the new-PM IR pipeline below is what does the real
-    // optimization work at those levels — this mirrors the identical
-    // mapping applied to the "real" target machine in
-    // codegen_emit_executable).
-    LLVMCodeGenOptLevel cg_level = (level >= 3) ? LLVMCodeGenLevelAggressive
-                                                 : LLVMCodeGenLevelDefault;
-    LLVMTargetMachineRef tm = LLVMCreateTargetMachine(
-        target, target_triple, cpu, features,
-        cg_level, LLVMRelocDefault, LLVMCodeModelDefault);
-    if (owns_triple) LLVMDisposeMessage(target_triple);
-
+    // The passes ask the target machine for costs (vectorization does). The driver runs
+    // this before it emits, so codegen->target_machine does not exist yet.
+    LLVMTargetMachineRef tm = create_target_machine(codegen, backend_level(level));
     if (!tm) {
-        codegen_error(codegen, (Position){0, 0, 0, "codegen"},
-                     "Failed to create target machine for optimization");
         return 0;
     }
 

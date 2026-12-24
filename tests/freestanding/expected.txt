@@ -1,0 +1,36 @@
+free 400
+first 200000
+second 201000
+bitmap 3
+primes 11
+part 8
+none 0
+low bit 1
+own 3
+uart 3fd
+clock e
+release 1
+release again 0
+free 3ff
+widths 10000ffd1
+low byte ffffffffffffff80
+low unsigned 80
+even 1
+odd 0
+variable 64
+str 33
+slice_lit 34
+ticks 123456789a
+name length 4
+next is the first 1
+older 1
+not older 0
+large local 7
+divide e
+index 20 of 20 in frames.goo
+slice 3:28 of 4 in frames.goo
+cleared 0
+nil pointer in frames.goo
+panic: integer divide by zero
+panic: stop with a code
+end
