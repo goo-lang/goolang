@@ -140,6 +140,10 @@ int goo_os_live_threads(void) {
     return (int)sim_threads_live();
 }
 
+int goo_os_quiet_waits(void) {
+    return (int)sim_threads_waiting(SIM_WAIT_PEER);
+}
+
 /* The runtime's detector and the simulator's empty runnable set are one
  * verdict. The detail tells them apart (scripts/sim_probe.sh reads it). */
 void goo_os_deadlock_exit(void) {

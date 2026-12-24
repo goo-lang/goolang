@@ -445,7 +445,7 @@ void goo_scheduler_wait(void) {
         // Every live goroutine is parked, none is runnable, and no waker has
         // released any of them.
         int all_asleep = (g_scheduler->stats.num_goroutines > 0) &&
-                         (g_scheduler->deadlock_detector.blocked_goroutines ==
+                         ((g_scheduler->deadlock_detector.blocked_goroutines + goo_os_quiet_waits()) ==
                           (int)g_scheduler->stats.num_goroutines) &&
                          (g_scheduler->ready_queue == NULL);
         if (all_asleep) {
@@ -799,14 +799,28 @@ static void sched_thread_wait_begin(void) {
     goo_mutex_unlock(g_scheduler->scheduler_mutex);
 }
 
+// The caller is about to wait in a foreign call that goo_os_quiet_waits can
+// count. The call itself changes no channel, so the thread's last change came
+// before this point: one step of the epoch covers the whole wait, also when the
+// thread wakes and waits again in the same call.
+void goo_sched_foreign_wait_begin(void) {
+    if (g_scheduler == NULL) {
+        return;   // no goroutine, so no select of another thread can poll
+    }
+    goo_mutex_lock(g_scheduler->scheduler_mutex);
+    sched_went_quiet_locked();
+    goo_mutex_unlock(g_scheduler->scheduler_mutex);
+}
+
 // NO PROGRESS (#549). A select waits by polling (goo_select), so the clock
 // moves and no thread looks blocked, although nothing can ever change. This
 // check proves that case, and it needs to know every thread of the process
 // (goo_os_live_threads). In production that is not known, so there the check
 // never runs and a select costs no scheduler lock.
 //
-// THE RULE. A goroutine or a thread is QUIET when it waits for a wake, or when
-// it is in a select with no deadline. A quiet one changes no channel, except a
+// THE RULE. A goroutine or a thread is QUIET when it waits for a wake, when it
+// is in a foreign call that only another thread can end (goo_os_quiet_waits), or
+// when it is in a select with no deadline. A quiet one changes no channel, except a
 // select whose round finds a ready case. So the state can never change when
 //   (a) every goroutine is quiet, and every thread outside the runtime is; and
 //   (b) every select failed one whole round that STARTED after the last
@@ -828,8 +842,8 @@ static void sched_thread_wait_begin(void) {
 // the channel lock. A poll that does not get that lock did not look at the
 // channel, so goo_select does not report its round.
 //
-// A goroutine that sleeps, that is ready, that runs, or that is in a foreign
-// call is not quiet, so (a) is false while one exists. A thread that ends is in
+// A goroutine that sleeps, that is ready, that runs, or that is in any other
+// foreign call is not quiet, so (a) is false while one exists. A thread that ends is in
 // goo_os_live_threads until it is gone, which also makes (a) false: the error is
 // on the safe side, and the next failed round checks again.
 //
@@ -847,7 +861,7 @@ static void sched_no_progress_check_locked(void) {
     // quiet members than members.
     const int outside = live - g_scheduler->nthreads - d->timer_threads;
     const int members = (int)g_scheduler->stats.num_goroutines + outside;
-    const int quiet = d->blocked_goroutines + d->threads_waiting + d->pollers;
+    const int quiet = d->blocked_goroutines + d->threads_waiting + d->pollers + goo_os_quiet_waits();
     GOO_ASSERT(quiet <= members);
     if ((quiet == members) && (d->pollers_quiet == d->pollers)) {
         goo_deadlock_abort();   // noreturn, with the mutex held, as the poll loop does

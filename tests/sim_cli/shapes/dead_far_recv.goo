@@ -1,0 +1,28 @@
+// Nobody sends on the socket, and a goroutine polls a select. The receive waits
+// in a foreign call and not in the scheduler, and the select moves the clock.
+package main
+
+import "far"
+
+func reader(h int, out chan float64) {
+	v := far.RecvF64(h) catch e {
+		panic(e.Error())
+	}
+	out <- v
+}
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	out := make(chan float64)
+	quit := make(chan bool)
+	go reader(l, out)
+	select {
+	case <-out:
+	case <-quit:
+	}
+}

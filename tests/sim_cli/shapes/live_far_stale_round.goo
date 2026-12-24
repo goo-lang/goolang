@@ -1,0 +1,31 @@
+// A goroutine fills a buffered channel and then waits for ever in a receive.
+// The select that polls the channel can have looked before the send, so that
+// round says nothing about the state after it.
+package main
+
+import "far"
+import "fmt"
+
+func fill(h int, c chan int) {
+	c <- 1
+	far.RecvF64(h) catch e {
+		panic(e.Error())
+	}
+}
+
+func main() {
+	quit := make(chan bool)
+	for i := 0; i < 20; i++ {
+		l := far.Listen("ipc://sim" + string(rune(65+i))) catch e {
+			panic(e.Error())
+		}
+		c := make(chan int, 1)
+		go fill(l, c)
+		select {
+		case <-c:
+		case <-quit:
+			panic("quit")
+		}
+	}
+	fmt.Println("done")
+}

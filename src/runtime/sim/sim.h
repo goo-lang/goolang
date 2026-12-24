@@ -100,6 +100,8 @@ void      sim_init(uint64_t seed, uint64_t step_limit, uint64_t time_limit_ns,
 uint32_t  sim_thread_spawn(void* (*func)(void*), void* arg);
 /* The threads that have not ended, coroutine 0 included. */
 uint32_t  sim_threads_live(void);
+/* The threads that wait in the state `why` with no deadline. */
+uint32_t  sim_threads_waiting(enum sim_state why);
 sim_thread_t* sim_current(void);
 void      sim_yield_point(const char* what);      /* the scheduling point; every seam call ends here */
 void      sim_block(enum sim_state why, const void* on);   /* park the current thread, then switch */

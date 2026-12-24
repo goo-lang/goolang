@@ -7,9 +7,10 @@
 #
 # SHAPES. tests/sim_cli/shapes/ holds one program for each shape, and the
 # prefix of its name states the verdict that every seed must give:
-#   dead_   exit 10, header `verdict=deadlock`. No thread can go on. Four of
+#   dead_   exit 10, header `verdict=deadlock`. No thread can go on. Many of
 #           these wait in a `select`, which polls: the clock moves, so the
-#           simulator alone never sees an empty runnable set.
+#           simulator alone never sees an empty runnable set. A dead_far_ one
+#           waits in package far for a message that nobody sent.
 #   live_   exit 0, header `verdict=pass`. Each one stays quiet for a while,
 #           or goes quiet right after a send, so a detector that counts polls
 #           and not changes stops it by mistake.
@@ -44,7 +45,7 @@ case "$COMPILER" in /*) ;; *) COMPILER="$PWD/$COMPILER" ;; esac
 case "${GOO_RUNTIME_SIM:-/}" in /*) ;; *) export GOO_RUNTIME_SIM="$PWD/$GOO_RUNTIME_SIM" ;; esac
 SIMCLI="$ROOT/tests/sim_cli"
 SEEDS=40
-SHAPES_MIN=16   # a glob that finds fewer programs reads too little
+SHAPES_MIN=23   # a glob that finds fewer programs reads too little
 export GOOROOT="${GOOROOT:-$ROOT}"
 unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS
 

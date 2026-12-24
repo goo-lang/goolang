@@ -195,8 +195,17 @@ static void wake_waiters(const far_socket_t* s) {
     (void)sim_wake_all(s, SIM_WAIT_PEER);
 }
 
+/* A send and a receive start here. The deadlock check of the runtime must know
+ * that the caller changes no channel until far_wait_leave. */
+static void far_wait_enter(void) {
+    goo_sched_foreign_wait_begin();
+    goo_sched_enter_blocking();
+}
+
+static void far_wait_leave(void) { goo_sched_exit_blocking(); }
+
 /* Waits on `s` until a wake or `until_ns`. With FAR_NEVER only another thread
- * can end the wait, and the deadlock check counts it as such. */
+ * can end the wait, and goo_os_quiet_waits counts it. */
 static void wait_on(const far_socket_t* s, uint64_t until_ns) {
     if (until_ns == FAR_NEVER) {
         sim_trace_note("far_wait", (uint64_t)far_handle(s), 0);
@@ -329,7 +338,7 @@ int goo_far_dial(const char* url, int64_t url_len, int64_t* out_handle, goo_stri
 /* A full buffer makes a send wait, as in NNG. */
 void goo_far_send_f64(int64_t h, double v) {
     far_socket_t* s = far_require_open(h);
-    goo_sched_enter_blocking();
+    far_wait_enter();
     far_handle_state_t state = far_classify(h, &s);
     while (state == FAR_HANDLE_OPEN) {
         settle(s);
@@ -346,7 +355,7 @@ void goo_far_send_f64(int64_t h, double v) {
         if (p != nullptr) wake_waiters(p);
         sim_yield_point("far_send");
     }
-    goo_sched_exit_blocking();
+    far_wait_leave();
     if (state != FAR_HANDLE_OPEN) goo_panic("far: send failed: Object closed");
 }
 
@@ -375,7 +384,7 @@ int goo_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
     far_handle_state_t state = far_classify(h, &s);
     if (state == FAR_HANDLE_INVALID) (void)far_require_open(h);   /* panics */
     if (state == FAR_HANDLE_OPEN) {
-        goo_sched_enter_blocking();
+        far_wait_enter();
         state = far_classify(h, &s);
         while (state == FAR_HANDLE_OPEN) {
             far_socket_t* p = peer_of(s);
@@ -387,7 +396,7 @@ int goo_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
             wait_on(s, next_message_ns(s));
             state = far_classify(h, &s);
         }
-        goo_sched_exit_blocking();
+        far_wait_leave();
     }
     if (state != FAR_HANDLE_OPEN) {
         *out_err = goo_string_new("far: closed");

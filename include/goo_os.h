@@ -85,6 +85,12 @@ int goo_os_fixed_worker_count(void);
  * that the runtime did not make can exist, so the answer is 0. */
 int goo_os_live_threads(void);
 
+/* The number of threads in a foreign call that only another thread of this
+ * process can end. The simulated network knows them: a receive with no message
+ * on its way. In production a peer process can end such a call, so the answer
+ * is 0. */
+int goo_os_quiet_waits(void);
+
 /* Ends the process after the runtime reported a deadlock. Production exits 2,
  * as Go does. The simulator gives its deadlock verdict, so that a deadlock
  * does not read as a panic or os.Exit(2), which also exit 2. */

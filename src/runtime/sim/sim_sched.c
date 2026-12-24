@@ -389,6 +389,15 @@ static void install_handlers_once(void) {
 
 /* ---- the thread table ---- */
 
+/* A sleeper has a deadline on the clock: a SIM_SLEEP thread, or a thread in
+ * a wait state that sim_block_until gave a deadline. A wake clears the
+ * deadline (make_runnable), so a non-zero wake_at_ns means "still timed". */
+static bool is_timed(const sim_thread_t* t) {
+    if (t->state == SIM_SLEEP) return true;
+    if (t->state == SIM_RUNNABLE || t->state == SIM_EXITED) return false;
+    return t->wake_at_ns != 0;
+}
+
 uint32_t sim_threads_live(void) {
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
     uint32_t live = 0;
@@ -398,6 +407,15 @@ uint32_t sim_threads_live(void) {
     return live;
 }
 
+uint32_t sim_threads_waiting(enum sim_state why) {
+    GOO_ASSERT(why != SIM_RUNNABLE && why != SIM_SLEEP && why != SIM_EXITED);
+    uint32_t waiting = 0;
+    for (uint32_t i = 0; i < g_thread_count; i++) {
+        waiting += (g_threads[i].state == why && !is_timed(&g_threads[i])) ? 1u : 0u;
+    }
+    return waiting;
+}
+
 static bool all_exited(void) {
     GOO_ASSERT(g_thread_count <= SIM_THREADS_MAX);
     for (uint32_t i = 0; i < g_thread_count; i++) {
@@ -405,15 +423,6 @@ static bool all_exited(void) {
     }
     GOO_ASSERT(g_thread_count > 0);
     return true;
-}
-
-/* A sleeper has a deadline on the clock: a SIM_SLEEP thread, or a thread in
- * a wait state that sim_block_until gave a deadline. A wake clears the
- * deadline (make_runnable), so a non-zero wake_at_ns means "still timed". */
-static bool is_timed(const sim_thread_t* t) {
-    if (t->state == SIM_SLEEP) return true;
-    if (t->state == SIM_RUNNABLE || t->state == SIM_EXITED) return false;
-    return t->wake_at_ns != 0;
 }
 
 static bool any_sleeper(void) {
