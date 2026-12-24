@@ -1,0 +1,9 @@
+// want: the object needs 'goo_alloc'
+package heap_local
+
+var kept *int32
+
+func keep(x int32) {
+	local := x
+	kept = &local
+}

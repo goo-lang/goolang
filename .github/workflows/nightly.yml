@@ -78,7 +78,7 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
@@ -201,7 +201,7 @@ jobs:
             make gcc-14 libstdc++-14-dev bison clang libblocksruntime-dev \
             valgrind cmake \
             libjson-c-dev libcurl4-openssl-dev zlib1g-dev libzstd-dev \
-            cppcheck python3-jsonschema
+            cppcheck python3-jsonschema qemu-user
 
       - name: Tool versions
         run: |
@@ -398,7 +398,7 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
@@ -466,7 +466,7 @@ jobs:
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
           gcc-14 --version | head -1
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'

@@ -1,0 +1,10 @@
+// want: the object needs 'goo_string_eq'
+package string_compare
+
+func same(a string, b string) bool {
+	return a == b
+}
+
+func both(p *string, q *string) bool {
+	return same(*p, *q)
+}

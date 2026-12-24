@@ -1,0 +1,5 @@
+// want: a freestanding object has no func main, because nothing calls it
+package has_main
+
+func main() {
+}

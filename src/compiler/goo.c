@@ -30,6 +30,7 @@ static const char kTestMainName[] = "_testmain.goo";
 // source position, so diag_emit prints them in the `goo: error:` form.
 static const Position kNoPos = {0};
 #include "codegen.h"
+#include "freestanding.h"
 // #include "errors/error.h"  // TODO: Update to use new error API
 #include "runtime.h"
 #include "import_resolver.h"
@@ -77,6 +78,7 @@ typedef struct CompilerOptions {
     char* linker;         // --linker: overrides codegen's platform default
     char** link_flags;    // --link-flag: extra flags for that linker
     char* target_cpu;     // --target-cpu: CPU for the backend; NULL is generic
+    const FreestandingTarget* freestanding;  // --target: write one object; NULL is the host
     uint64_t sim_seed;        // --seed (default 1)
     uint64_t sim_seeds;       // --seeds, `goo test` only (default 1)
     uint64_t sim_first_seed;  // --first-seed, `goo test` only (default 1)
@@ -246,6 +248,8 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  -l, --link <lib>         Link with library\n", out);
     fputs("  --linker <prog>          Program that links the executable (default: gcc)\n", out);
     fputs("  --link-flag <flag>       Extra flag for that linker (repeatable)\n", out);
+    fprintf(out, "  --target <triple>        Write one object for a C kernel: no runtime, no main.\n"
+                 "                           Known: %s\n", freestanding_target_names());
     fputs("  --target-cpu <cpu>       CPU to generate code for: an LLVM name such as haswell,\n"
           "                           or native for this machine (default: generic x86-64)\n", out);
     fputs("  --sim                    Link the deterministic simulator: one seed controls the run\n", out);
@@ -390,6 +394,32 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
     return true;
 }
 
+// --target writes an object for a machine that is not this one. Nothing links it or
+// runs it here, so an option about the host, the linker or a run is a mistake.
+static bool check_target_flags(const CompilerOptions* options, GooMode mode) {
+    if (options->freestanding == NULL) {
+        return true;
+    }
+    const char* conflict = (mode == GOO_MODE_RUN) ? "'goo run'"
+                         : (mode == GOO_MODE_TEST) ? "'goo test'"
+                         : options->run_after_compile ? "--run"
+                         : options->sim ? "--sim"
+                         : options->emit_qir ? "--emit-qir"
+                         : options->emit_qasm3 ? "--emit-qasm3"
+                         : options->emit_mlir ? "--emit-mlir"
+                         : options->emit_sv ? "--emit-sv"
+                         : options->check_fpga ? "--check-fpga"
+                         : (options->target_cpu != NULL) ? "--target-cpu"
+                         : (options->link_lib_count > 0) ? "-l"
+                         : (options->linker != NULL) ? "--linker"
+                         : (options->link_flag_count > 0) ? "--link-flag" : NULL;
+    if (conflict != NULL) {
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target cannot be used with %s", conflict);
+        return false;
+    }
+    return true;
+}
+
 static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
     CompilerOptions* options = xcalloc(1, sizeof(CompilerOptions));
     if (!options) {
@@ -413,6 +443,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         {"link", required_argument, 0, 'l'},
         {"linker", required_argument, 0, 0},
         {"link-flag", required_argument, 0, 0},
+        {"target", required_argument, 0, 0},
         {"target-cpu", required_argument, 0, 0},
         {"sim", no_argument, 0, 0},
         {"seed", required_argument, 0, 0},
@@ -501,6 +532,14 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
                     size_t flag_slots = (size_t)options->link_flag_count + 1U;
                     options->link_flags = xrealloc(options->link_flags, flag_slots * sizeof(char*));
                     options->link_flags[options->link_flag_count++] = xstrdup(arg);
+                } else if (strcmp(long_name, "target") == 0) {
+                    options->freestanding = freestanding_target_find(arg);
+                    if (!options->freestanding) {
+                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "--target=%s: not a known target (known: %s)",
+                                  arg, freestanding_target_names());
+                        goo_options_abort(options);
+                        return NULL;
+                    }
                 } else if (strcmp(long_name, "target-cpu") == 0) {
                     // An empty value would quietly mean the generic CPU, so a
                     // script whose variable came out empty would get a
@@ -667,7 +706,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         }
     }
 
-    if (!check_sim_flags(options, mode)) {
+    if (!check_sim_flags(options, mode) || !check_target_flags(options, mode)) {
         goo_options_abort(options);
         return NULL;
     }
@@ -744,7 +783,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
                     const char* slash = strrchr(options->input_file, '/');
                     stem = slash ? slash + 1 : options->input_file;
                 }
-                options->output_file = get_output_filename(stem, NULL, "");
+                options->output_file = get_output_filename(stem, NULL, options->freestanding ? ".o" : "");
                 // `goo build ./myapp` from the parent directory would name the
                 // output "myapp" in the cwd — which is the package directory
                 // itself. Go hits the identical collision and refuses with a
@@ -785,7 +824,8 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
                                                            options->emit_qasm3 ? ".qasm"
                                                            : options->emit_mlir ? ".mlir"
                                                            : options->emit_sv ? ".sv"
-                                                           : (options->emit_llvm_ir ? ".ll" : ".out"));
+                                                           : (options->emit_llvm_ir ? ".ll"
+                                                              : options->freestanding ? ".o" : ".out"));
                 break;
         }
     }
@@ -1795,6 +1835,9 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         ENTRY_CLEANUP();
         return false;
     }
+    if (options->freestanding != NULL) {
+        freestanding_select(codegen, options->freestanding);
+    }
     // Before the first declaration, because lowering asks for the size of types.
     if (!codegen_initialize_target(codegen)) {
         codegen_free(codegen);
@@ -1936,6 +1979,9 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         main_cg_ok = codegen_generate_program(codegen, type_checker, asts[fi]);
     }
     main_cg_ok = main_cg_ok && codegen_fill_interface_rows(codegen, type_checker);
+    if (options->freestanding != NULL) {
+        main_cg_ok = main_cg_ok && freestanding_prepare(codegen, type_checker, asts, nfiles);
+    }
     if (!main_cg_ok) {
         codegen_free(codegen);
         type_checker_free(type_checker);
@@ -1996,6 +2042,16 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         }
         if (options->verbose) {
             printf("LLVM IR written to: %s\n", options->output_file);
+        }
+    } else if (options->freestanding != NULL) {
+        if (!codegen_emit_object_file(codegen, options->output_file)) {
+            codegen_free(codegen);
+            type_checker_free(type_checker);
+            ENTRY_CLEANUP();
+            return false;
+        }
+        if (options->verbose) {
+            printf("Object written to: %s\n", options->output_file);
         }
     } else {
         if (!codegen_emit_executable(codegen, options->output_file)) {

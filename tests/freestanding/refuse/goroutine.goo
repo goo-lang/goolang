@@ -1,0 +1,9 @@
+// want: and a freestanding object has only the hooks of goo_freestanding.h
+package goroutine
+
+func work() {
+}
+
+func start() {
+	go work()
+}

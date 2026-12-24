@@ -288,6 +288,7 @@ test_suite(
         "//tests/probes:forward_ref_probe",
         "//tests/probes:fpga_equiv_probe",
         "//tests/probes:fpga_equiv_selftest",
+        "//tests/probes:freestanding_probe",
         "//tests/probes:frontend_diff_selftest",
         "//tests/probes:funcnil_abort_probe",
         "//tests/probes:funcval_nilcmp_probe",

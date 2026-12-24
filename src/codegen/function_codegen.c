@@ -2941,8 +2941,17 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
                 }
             }
         } else {
-            // Global variable
-            alloca_inst = LLVMAddGlobal(codegen->module, llvm_type, var_name);
+            // The symbol of a package variable is its name, and C can read it (--target).
+            // A constant that LLVM named first ("str") gives way.
+            LLVMValueRef holder = LLVMGetNamedGlobal(codegen->module, var_name);
+            if (holder && (LLVMGetLinkage(holder) != LLVMExternalLinkage)) {
+                LLVMSetValueName2(holder, "", 0);
+            }
+            // The variables of an imported package get its prefix, as its functions do.
+            // Two packages can have the same name, and C must read the one of main.
+            char* symbol = codegen_package_symbol_name(checker, var_name);
+            alloca_inst = LLVMAddGlobal(codegen->module, llvm_type, symbol ? symbol : var_name);
+            free(symbol);
             // Same nil-default rule as locals, but globals need a *constant*
             // initializer, so build {has_value=0, zero_of_base} directly.
             if (var_type && var_type->kind == TYPE_NULLABLE) {
@@ -2996,6 +3005,14 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
                         "constant initializer (non-constant globals are supported in the "
                         "main package only; per-package init is not yet implemented)",
                         var_name);
+                    return 0;
+                }
+                if (codegen->freestanding) {
+                    // Nothing would call goo.global_init, and the variable would
+                    // stay zero with no message.
+                    codegen_error(codegen, decl->pos,
+                        "the initialiser of '%s' needs code at start, and a freestanding "
+                        "object has no start code", var_name);
                     return 0;
                 }
                 if (!codegen_defer_global_init(codegen, alloca_inst, var_decl->values,

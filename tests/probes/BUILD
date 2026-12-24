@@ -268,6 +268,59 @@ goo_script_probe(
     env = _TARGET_CPU_ENV,
 )
 
+# `goo build --target`: the object links with a C program that has no libc, the program runs,
+# and each program that needs a runtime is refused. The pinned clang and LLVM tools do
+# the C part. The ARM and riscv64 programs run in qemu-arm and qemu-riscv64 (package
+# qemu-user).
+_FREESTANDING_DATA = [
+    "//include:goo_freestanding.h",
+    "//tests/freestanding:fixtures",
+    "//tests/freestanding:frames.goo",
+    # clang reads stddef.h and stdint.h from its own directory.
+    "@llvm_toolchain_llvm//:include",
+    "@llvm_toolchain_llvm//:bin/clang",
+    "@llvm_toolchain_llvm//:bin/ld.lld",
+    "@llvm_toolchain_llvm//:bin/lld",
+    "@llvm_toolchain_llvm//:bin/llvm-nm",
+    "@llvm_toolchain_llvm//:bin/llvm-readelf",
+]
+
+[goo_script_probe(
+    name = "freestanding_" + name,
+    size = "small",
+    script = "//:scripts/freestanding_probe.sh",
+    args = args,
+    data = _FREESTANDING_DATA,
+    # The object has no runtime and the compiler links nothing, so the wrapper that adds
+    # --linker for a sanitizer does not fit. The compiler itself stays instrumented.
+    plain_runtime = True,
+    env = {
+        "FREESTANDING_FIXTURE": "$(rootpath //tests/freestanding:frames.goo)",
+        "FREESTANDING_HEADER": "$(rootpath //include:goo_freestanding.h)",
+        "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
+        "HERMETIC_LLD": "$(rootpath @llvm_toolchain_llvm//:bin/ld.lld)",
+        "HERMETIC_NM": "$(rootpath @llvm_toolchain_llvm//:bin/llvm-nm)",
+        "HERMETIC_READELF": "$(rootpath @llvm_toolchain_llvm//:bin/llvm-readelf)",
+    },
+) for name, args in [
+    ("run_arm", ["run", "armv5te-none-eabi"]),
+    ("run_i386", ["run", "i386-unknown-none-elf"]),
+    ("run_riscv64", ["run", "riscv64-unknown-none-elf"]),
+    ("refuse", ["refuse"]),
+    ("selftest", ["--self-test"]),
+]]
+
+test_suite(
+    name = "freestanding_probe",
+    tests = [
+        ":freestanding_refuse",
+        ":freestanding_run_arm",
+        ":freestanding_run_i386",
+        ":freestanding_run_riscv64",
+        ":freestanding_selftest",
+    ],
+)
+
 # Every top-level examples/*.goo parses, except the deliberate rejects listed
 # with a reason in tests/examples_parse/reject-allowlist.txt. 22 sketches that
 # did not parse sat in examples/ unread by any gate until 2026-12-12.

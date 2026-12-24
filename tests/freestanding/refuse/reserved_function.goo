@@ -1,0 +1,6 @@
+// want: the name 'goo_print' is reserved, because the Goo runtime uses the prefix goo_
+package reserved_function
+
+func goo_print(x int32) int32 {
+	return x + 1
+}

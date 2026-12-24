@@ -45,7 +45,8 @@ DEFAULT_TARGETS="//tests/probes:arc_uaf_selftest //tests/probes:ast_free_leak_se
  //tests/probes:arc_reassign_probe //tests/probes:arc_release_probe
  //tests/probes:arc_uaf_probe //tests/probes:arena_valgrind_probe
  //tests/probes:ast_free_leak_probe //tests/probes:arc_daemon_blocks_probe
- //tests/probes:archive_determinism_probe@ar //tests/probes:arena_rss_probe@time"
+ //tests/probes:archive_determinism_probe@ar //tests/probes:arena_rss_probe@time
+ //tests/probes:freestanding_run_arm@qemu-arm //tests/probes:freestanding_run_riscv64@qemu-riscv64"
 
 # build_path DIR OMIT: symlink every tool of TOOL_DIRS into DIR, except OMIT
 # (and its companions, valgrind-listener and so on). The match is OMIT or
