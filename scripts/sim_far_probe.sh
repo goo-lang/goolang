@@ -45,6 +45,9 @@ SIMCLI="$ROOT/tests/sim_cli"
 export GOOROOT="${GOOROOT:-$ROOT}"
 unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS
 
+# shellcheck source=scripts/strip_asan_notice.sh
+. "$ROOT/scripts/strip_asan_notice.sh" || exit 2
+
 CONTRACT_SEEDS=40
 CONTRACT_ROWS_MIN=27   # fewer lines than this and the reference shows too little
 REFUSED_ACTS="send_invalid recv_invalid send_closed close_closed after_peer_closed"
@@ -61,6 +64,7 @@ capture() {
 	local to="$1"; shift
 	timeout 60 "$@" >"$to.out" 2>"$to.err" </dev/null
 	echo "$?" >"$to.rc"
+	strip_asan_notice "$to.err"
 }
 
 # $1 label, $2 reference prefix, $3 actual prefix: 0 when all three files agree.

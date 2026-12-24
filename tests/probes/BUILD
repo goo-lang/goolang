@@ -5531,6 +5531,7 @@ goo_script_probe(
     # notsan: the reference program links the NNG objects, as stencil_parallel_probe.
     tags = ["notsan"],
     data = [
+        "//:scripts/strip_asan_notice.sh",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],
@@ -5545,6 +5546,7 @@ goo_script_probe(
     script = "//:scripts/sim_far_probe.sh",
     args = ["world"],
     data = [
+        "//:scripts/strip_asan_notice.sh",
         "//goostd:files",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
@@ -5559,6 +5561,7 @@ goo_script_probe(
     script = "//:scripts/sim_far_probe.sh",
     args = ["report"],
     data = [
+        "//:scripts/strip_asan_notice.sh",
         "//src/runtime:goo_runtime_sim_archive",
         "//tests/sim_cli:fixtures",
     ],
@@ -5570,6 +5573,7 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/sim_far_probe.sh",
     args = ["--self-test"],
+    data = ["//:scripts/strip_asan_notice.sh"],
     needs_compiler = False,
 )
 
