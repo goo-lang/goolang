@@ -5542,7 +5542,8 @@ goo_script_probe(
 # the wait for the peer from its teardown (issue #621).
 goo_script_probe(
     name = "sim_far_world",
-    size = "small",
+    # medium: 21 s here, but 48 s under asan, and CI needs 1.6 times longer.
+    size = "medium",
     script = "//:scripts/sim_far_probe.sh",
     args = ["world"],
     data = [
