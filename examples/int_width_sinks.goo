@@ -135,9 +135,95 @@ func handlers() {
 	fmt.Println(failInt() catch e { int(x) })
 }
 
+// An untyped constant with a name takes the type of the context, as the literal
+// does, when the shift count is not constant (issue #582).
+const one = 1
+
+const high = 200
+
+const bit = 1
+
+const (
+	first = iota + 1
+	second
+)
+
+type Pair struct{ a, b uint8 }
+
+func namedResult(n uint) !uint8 {
+	return one << n
+}
+
+func highResult(n uint) !uint8 {
+	return high << n >> 1
+}
+
+func namedArg(v uint8) {
+	fmt.Println(v)
+}
+
+func namedShifts() {
+	var one1 uint = 1
+	g := Narrow{high << one1 >> 1}
+	fmt.Println(g.n)
+	var n uint = 3
+	a := Narrow{one << n}
+	b := Narrow{n: 1<<n + one}
+	c := Narrow{high << n >> 1}
+	d := Narrow{1<<n + high}
+	fmt.Println(a.n, b.n, c.n, d.n)
+	const local = 3
+	e := Pair{local << n, high>>n | bit}
+	f := Pair{a: second << n, b: (high << n >> 4) + first}
+	fmt.Println(e.a, e.b, f.a, f.b)
+	m := map[string]uint8{"lit": one<<n | bit}
+	m["or"] = 1<<n | bit
+	m["xor"] = bit ^ high<<n
+	fmt.Println(m["lit"], m["or"], m["xor"])
+	var two uint = 2
+	fmt.Println(namedResult(two) catch e { 0 })
+	fmt.Println(highResult(n) catch e { 0 })
+	fmt.Println(fail() catch e { one << n })
+	fmt.Println(fail() catch e { high << n >> 1 })
+	namedArg(one << n)
+	namedArg(high << n >> 1)
+}
+
+// A statement has no value in Go, so the width rule does not apply to a handler
+// that ends in one. The failed call gives no value to these handlers.
+func statements() {
+	var errs int32
+	failInt() catch e { errs++ }
+	failInt() catch e { errs++ }
+	failInt() catch e { errs-- }
+	fmt.Println(errs)
+	failInt() catch e { errs += 10 }
+	fmt.Println(errs)
+	failInt() catch e { errs = 5 }
+	fmt.Println(errs)
+}
+
+// A `?T` field takes each integer. The value goes in with its own sign.
+type OptInt struct{ n ?int }
+
+func nullableFields() {
+	var x uint8 = 200
+	keyed := OptInt{n: x}
+	positional := OptInt{x}
+	if let v = keyed.n {
+		fmt.Println(v)
+	}
+	if let v = positional.n {
+		fmt.Println(v)
+	}
+}
+
 func main() {
 	fields()
 	maps()
 	results()
 	handlers()
+	namedShifts()
+	statements()
+	nullableFields()
 }

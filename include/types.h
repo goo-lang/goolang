@@ -1420,6 +1420,8 @@ int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected);
 
 // Whether `value`, of type `type`, is an integer of another width than `target`
 // (or than the base type of a `?T` target) and is not a constant that fits.
+// The `?T` rule serves the map value and map store checks. A `?T` struct field
+// does not call this function, because its value keeps its own sign there.
 // Returns 0 = no, 1 = yes (the caller reports), -1 = a constant that does not
 // fit (reported here).
 int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target);

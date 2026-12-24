@@ -838,7 +838,9 @@ static bool check_field_value(TypeChecker* checker, ASTNode* value, Type* value_
     if (field_type && field_type->kind == TYPE_INTERFACE) {
         return check_interface_assign(checker, value_type, field_type, value->pos) != 0;
     }
-    const int width = int_width_mismatch(checker, value, value_type, field_type);
+    // A `?T` field takes each integer: codegen wraps the value with its own sign.
+    const bool nullable = field_type && field_type->kind == TYPE_NULLABLE;
+    const int width = nullable ? 0 : int_width_mismatch(checker, value, value_type, field_type);
     if (width < 0) { return false; }
     if (width > 0 || !type_compatible(value_type, field_type) ||
         float_field_mismatch(value_type, field_type)) {
@@ -1481,6 +1483,7 @@ static bool is_bitwise_op(TokenType op) {
 #define INT_SHAPE_ROOTED 1U
 #define INT_SHAPE_VARIABLE 2U   // a shift by a count that is not constant
 #define INT_SHAPE_BITWISE 4U
+#define INT_SHAPE_NAMED 8U      // a leaf is an untyped constant with a name
 
 // Is `n` constant? Named constants count, as in `1 << K`. A comptime parameter does
 // not: its value differs for each instance.
@@ -1490,10 +1493,25 @@ static bool is_constant_int(TypeChecker* checker, ASTNode* n) {
     return goo_fold_const_int_signed(checker, n, &folded) != 0;
 }
 
+// `const k = 1`, not `const k int = 1`: only the first takes the type of its context.
+static bool is_untyped_int_const(TypeChecker* checker, const ASTNode* n) {
+    if (checker == NULL) { return false; }
+    const Variable* var = NULL;
+    if (n->type == AST_IDENTIFIER) {
+        var = type_checker_lookup_variable(checker, ((const IdentifierNode*)n)->name);
+    } else if (n->type == AST_SELECTOR_EXPR) {
+        var = goo_lookup_pkg_const(checker, n);
+    } else {
+        return false;
+    }
+    return var != NULL && var->is_untyped_const && var->has_const_int_value && type_is_integer(var->type);
+}
+
 static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_float_context) {
     if (!n) return 0U;
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_INT)
         return INT_SHAPE_ROOTED;
+    if (is_untyped_int_const(checker, n)) { return INT_SHAPE_ROOTED | INT_SHAPE_NAMED; }
     if (n->type == AST_UNARY_EXPR) {
         // Unary -/+/^ result type is the operand's type, so `-1`, `^0` are
         // untyped-rooted through the operand (lets a negative literal arg like
@@ -1526,7 +1544,8 @@ static unsigned untyped_int_shape(TypeChecker* checker, ASTNode* n, int for_floa
 static int is_untyped_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context) {
     const unsigned shape = untyped_int_shape(checker, n, for_float_context);
     const bool constant_bits = (shape & INT_SHAPE_BITWISE) != 0U && (shape & INT_SHAPE_VARIABLE) == 0U;
-    return (shape != 0U && !constant_bits) ? 1 : 0;
+    // A name has no literal to stamp. Only adapt_named_const_shift takes one.
+    return (shape != 0U && !constant_bits && (shape & INT_SHAPE_NAMED) == 0U) ? 1 : 0;
 }
 
 // Is `f` finite (not +-inf, not NaN)? Equivalent to the standard `isfinite`
@@ -2286,6 +2305,14 @@ int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected) {
     return adapt_untyped_int_operand(checker, value, expected, 0, 1) ? 1 : -1;
 }
 
+// adapt_int_shift for `k << n`, with the same results. A constant operand keeps
+// its type here, and codegen converts it to the type of the operation.
+static int adapt_named_const_shift(TypeChecker* checker, ASTNode* value, Type* expected) {
+    const unsigned wanted = INT_SHAPE_NAMED | INT_SHAPE_VARIABLE;
+    if ((untyped_int_shape(checker, value, 0) & wanted) != wanted) { return 0; }
+    return adapt_untyped_int_operand(checker, value, expected, 0, 1) ? 1 : -1;
+}
+
 // type_compatible takes each pair of integers, and codegen extends a narrower
 // value with its sign, so a uint8 200 arrives in an int as -56. Arguments and
 // results without `!` refuse this in their own checks; the other sinks that
@@ -2295,8 +2322,9 @@ int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, T
     if (!type_is_integer(type) || !type_is_integer(target) || type_size(type) == type_size(target)) {
         return 0;
     }
-    // `1 << n` takes its type from the target (issue #582).
-    const int shift = adapt_int_shift(checker, value, target);
+    // `1 << n` and `k << n` take their type from the target (issue #582).
+    int shift = adapt_int_shift(checker, value, target);
+    if (shift == 0) { shift = adapt_named_const_shift(checker, value, target); }
     if (shift != 0) { return shift < 0 ? -1 : 0; }
     const int fit = check_const_int_expr_fits(checker, value, target);
     if (fit != 0) { return fit < 0 ? -1 : 0; }
@@ -2363,6 +2391,18 @@ static bool check_compound_operator(TypeChecker* checker, TokenType base_op,
         default:
             return type_check_bitwise_op(checker, target_type, value_type, base_op, pos) != NULL;
     }
+}
+
+// Go gives `x++` and `x = y` no value, so a handler that ends in one recovers
+// with none, and the width rule does not apply to it.
+static bool is_assignment(const ASTNode* n) {
+    if (n->type == AST_POSTFIX_EXPR) {
+        const TokenType op = ((const PostfixExprNode*)n)->operator;
+        return op == TOKEN_INCREMENT || op == TOKEN_DECREMENT;
+    }
+    if (n->type != AST_BINARY_EXPR) { return false; }
+    const TokenType op = ((const BinaryExprNode*)n)->operator;
+    return op == TOKEN_ASSIGN || token_compound_base(op) != TOKEN_UNKNOWN;
 }
 
 // Is `target` the `m[k]` of a map store?
@@ -4980,6 +5020,9 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                     int fit = type_is_integer(param_type)
                               ? check_const_int_expr_fits(checker, arg, param_type)
                               : 0;
+                    if (fit == 0 && !same_width && type_is_integer(param_type)) {
+                        fit = adapt_named_const_shift(checker, arg, param_type);
+                    }
                     if (fit < 0) return NULL;
                     if (fit > 0) {
                         arg_type = param_type;
@@ -5907,7 +5950,8 @@ Type* type_check_catch_expr(TypeChecker* checker, ASTNode* expr) {
     // recovers with the zero value of T — that is allowed and not checked here.
     ASTNode* trailing = ast_block_trailing_expr(catch_expr->catch_body);
     if (trailing && trailing->node_type && trailing->node_type->kind != TYPE_VOID) {
-        const int width = int_width_mismatch(checker, trailing, trailing->node_type, value_type);
+        const int width = is_assignment(trailing)
+            ? 0 : int_width_mismatch(checker, trailing, trailing->node_type, value_type);
         if (width < 0) { return NULL; }
         if (width > 0 || !type_compatible(trailing->node_type, value_type)) {
             type_error(checker, trailing->pos,
