@@ -3524,8 +3524,9 @@ fallback:;
         return 0;
     }
     
-    // Constants must be compile-time constants
-    if (!LLVMIsConstant(const_value->llvm_value)) {
+    // Constants must be compile-time constants. The address of a package
+    // variable is a constant for LLVM, but the value at the address is not.
+    if (const_value->is_lvalue || !LLVMIsConstant(const_value->llvm_value)) {
         if (const_decl->comptime_refusal) {
             codegen_error(codegen, const_decl->comptime_refusal_pos, "Constant '%s' has no compile-time value: %s",
                           const_decl->names[0], const_decl->comptime_refusal);

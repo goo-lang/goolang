@@ -149,6 +149,11 @@ static bool is_array_or_struct(const Type* type) {
 ValueInfo* codegen_generate_operand_in_place(CodeGenerator* codegen, TypeChecker* checker,
                                              ASTNode* expr) {
     GOO_ASSERT(codegen && expr);  // each caller has the node that it reads
+    // With no block, this is the value of a package constant. Nothing can load
+    // from an address there, so the general path refuses the variable (#514).
+    if (!LLVMGetInsertBlock(codegen->builder)) {
+        return codegen_generate_expression(codegen, checker, expr);
+    }
     if (expr->type == AST_IDENTIFIER) {
         const ValueInfo* var = codegen_lookup_value(codegen, ((IdentifierNode*)expr)->name);
         if (var && var->is_lvalue && is_array_or_struct(var->goo_type)) {
