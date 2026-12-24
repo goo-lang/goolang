@@ -758,6 +758,7 @@ static const char* block_label(enum sim_state why) {
     case SIM_WAIT_COND:  return "wait_cond";
     case SIM_WAIT_MUTEX: return "wait_mutex";
     case SIM_WAIT_JOIN:  return "wait_join";
+    case SIM_WAIT_PEER:  return "wait_peer";
     case SIM_RUNNABLE:
     case SIM_SLEEP:
     case SIM_EXITED:     break;
@@ -767,7 +768,7 @@ static const char* block_label(enum sim_state why) {
 
 void sim_block(enum sim_state why, const void* on) {
     const char* label = block_label(why);
-    GOO_ASSERT(label != nullptr);            /* only the three wait states park here */
+    GOO_ASSERT(label != nullptr);            /* only a wait state parks here */
     GOO_ASSERT(on != nullptr);
     sim_thread_t* self = sim_current();
     GOO_ASSERT(self->state == SIM_RUNNABLE);

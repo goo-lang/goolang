@@ -43,6 +43,22 @@ goo_cc_library(
     ],
 )
 
+# package far: a model of the network in place of //src/runtime:far_transport.
+goo_cc_library(
+    name = "sim_far",
+    srcs = ["sim_far.c"],
+    copts = RUNTIME_SANITIZE_COPTS,
+    visibility = [
+        "//src/runtime:__pkg__",
+        "//tests/sim:__pkg__",
+    ],
+    deps = [
+        ":sim_sched",
+        "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
 # main of every simulated program. Its own main runs the program under test as
 # coroutine 0; the program's main is renamed with -Dmain=goo_sim_program_main.
 goo_cc_library(
@@ -64,4 +80,4 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
-exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_main.c"])
+exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_main.c"])

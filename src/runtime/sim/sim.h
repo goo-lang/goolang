@@ -64,7 +64,10 @@ enum sim_verdict {
 /* The detail of a SIM_DEADLOCK that the runtime reported (goo_deadlock_abort).
  * A deadlock that the simulator found has the name of the last decision. */
 #define SIM_DETAIL_RUNTIME_DEADLOCK "runtime-detector"
-enum sim_state { SIM_RUNNABLE, SIM_WAIT_COND, SIM_WAIT_MUTEX, SIM_WAIT_JOIN, SIM_SLEEP, SIM_EXITED };
+/* SIM_WAIT_PEER: a wait for the simulated network (sim_far.c). */
+enum sim_state {
+    SIM_RUNNABLE, SIM_WAIT_COND, SIM_WAIT_MUTEX, SIM_WAIT_JOIN, SIM_WAIT_PEER, SIM_SLEEP, SIM_EXITED,
+};
 
 typedef struct sim_thread {
     ucontext_t       ctx;

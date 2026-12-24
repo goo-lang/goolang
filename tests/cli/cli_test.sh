@@ -509,50 +509,8 @@ echo ir-ok
 EOS
 check sim_ir_unchanged 0 "ir-ok" empty bash "$WORK/sim_ir_unchanged.sh"
 
-check sim_far_refused 1 "" "goo: error: --sim: package far is not available under the simulator" \
-  "$COMPILER" build --sim -o "$WORK/far_bin" "$SIMDIR/far_import.goo"
-cat > "$WORK/sim_far_one_line.sh" <<EOS
-set -u
-n=\$('$COMPILER' build --sim -o '$ROOT_ABS/$WORK/far_bin' '$SIMDIR/far_import.goo' 2>&1 >/dev/null | wc -l)
-[ "\$n" -eq 1 ] || { echo "stderr lines: \$n"; exit 91; }
-echo one-line
-EOS
-check sim_far_one_line 0 "one-line" empty bash "$WORK/sim_far_one_line.sh"
-
-# A dependency package that imports far: the refusal must come from the --sim
-# check of goo, which reads the imports of the dependency, not from the type
-# checker. Without --sim the same program does not compile either, but with a
-# different error ("Undefined variable 'far'"), so the exact stderr line below
-# is what tells the two apart.
-mkdir -p "$WORK/simfar_dep/farpkg"
-cat > "$WORK/simfar_dep/farpkg/farpkg.goo" <<'EOF2'
-package farpkg
-
-import "far"
-
-func Go() {
-	_ = far.Dial
-}
-EOF2
-cat > "$WORK/simfar_dep/main.goo" <<'EOF2'
-package main
-
-import "./farpkg"
-
-func main() {
-	farpkg.Go()
-}
-EOF2
-cat > "$WORK/sim_far_refused_transitive.sh" <<EOS
-set -u
-cd "$ROOT_ABS/$WORK/simfar_dep" || exit 90
-err=\$('$COMPILER' build --sim -o simfar_bin main.goo 2>&1 >/dev/null)
-rc=\$?
-[ "\$rc" -eq 1 ] || { echo "rc=\$rc"; exit 91; }
-[ "\$err" = "goo: error: --sim: package far is not available under the simulator" ] || { echo "stderr: \$err"; exit 92; }
-echo transitive-ok
-EOS
-check sim_far_refused_transitive 0 "transitive-ok" empty bash "$WORK/sim_far_refused_transitive.sh"
+# Package far under --sim is the simulated network. sim-far-probe holds its rules.
+check sim_far_runs 0 "far 2.5" "" "$COMPILER" run --sim --trace-dir="$WORK/far_tr" "$SIMDIR/far_import.goo"
 
 check flag_seeds_zero        1 "" "goo: error: --seeds" "$COMPILER" test --sim --seeds=0 "$WORK/goodsig"
 check flag_seed_not_number   1 "" "goo: error: --seed" "$COMPILER" run --sim --seed=abc "$WORK/ok.goo"

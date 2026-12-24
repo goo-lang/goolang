@@ -5521,6 +5521,36 @@ test_suite(
     ],
 )
 
+# Package far under --sim. The contract compares the model of the network with
+# NNG, so it also builds a program for the real transport.
+goo_script_probe(
+    name = "sim_far_contract",
+    size = "small",
+    script = "//:scripts/sim_far_probe.sh",
+    args = ["contract"],
+    data = [
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_far_selftest",
+    size = "small",
+    script = "//:scripts/sim_far_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_far_probe",
+    tests = [
+        ":sim_far_contract",
+        ":sim_far_selftest",
+    ],
+)
+
 goo_script_probe(
     name = "sim_regression_selftest",
     size = "small",

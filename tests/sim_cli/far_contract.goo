@@ -1,0 +1,276 @@
+// far_contract: the rules of the far transport that a program can see. The same
+// program runs on NNG and on the simulated network, and scripts/sim_far_probe.sh
+// compares the two outputs. A row prints its name and what it saw.
+//
+// os.Args[1] is a prefix for the URLs. os.Args[2] names one act that the
+// transport refuses with a panic, and then no row runs.
+package main
+
+import "far"
+import "fmt"
+import "os"
+import "time"
+
+func openListen(url string) int {
+	h := far.Listen(url) catch e {
+		panic(e.Error())
+	}
+	return h
+}
+
+func openDial(url string) int {
+	h := far.Dial(url) catch e {
+		panic(e.Error())
+	}
+	return h
+}
+
+func mustRecv(h int) float64 {
+	v := far.RecvF64(h) catch e {
+		panic(e.Error())
+	}
+	return v
+}
+
+// The error text of a receive that must fail.
+func recvError(h int) string {
+	text := "no error"
+	far.RecvF64(h) catch e {
+		text = e.Error()
+		0.0
+	}
+	return text
+}
+
+func openError(isDial bool, url string) string {
+	text := "no error"
+	if isDial {
+		far.Dial(url) catch e {
+			text = e.Error()
+			-1
+		}
+	} else {
+		far.Listen(url) catch e {
+			text = e.Error()
+			-1
+		}
+	}
+	return text
+}
+
+func sendMany(h int, n int) {
+	for i := 0; i < n; i++ {
+		far.SendF64(h, float64(i))
+	}
+}
+
+// True when the next n values are 0, 1, 2 and so on.
+func recvMany(h int, n int) bool {
+	ok := true
+	for i := 0; i < n; i++ {
+		if mustRecv(h) != float64(i) {
+			ok = false
+		}
+	}
+	return ok
+}
+
+func fifo(url string) {
+	l := openListen(url)
+	d := openDial(url)
+	sendMany(l, 5)
+	sendMany(d, 5)
+	fmt.Println("fifo", recvMany(d, 5), recvMany(l, 5))
+	far.Close(l)
+	far.Close(d)
+}
+
+func dialFirst(url string) {
+	d := openDial(url)
+	sendMany(d, 3)
+	l := openListen(url)
+	fmt.Println("dial_first", recvMany(l, 3))
+	far.Close(d)
+	far.Close(l)
+}
+
+// The send buffer holds 128 values with no peer.
+func noPeer(url string) {
+	l := openListen(url)
+	sendMany(l, 128)
+	d := openDial(url)
+	fmt.Println("no_peer", recvMany(d, 128))
+	far.Close(l)
+	far.Close(d)
+}
+
+func lateReader(h int, n int, done chan bool) {
+	time.Sleep(50 * time.Millisecond)
+	done <- recvMany(h, n)
+}
+
+func backlog(url string) {
+	l := openListen(url)
+	d := openDial(url)
+	done := make(chan bool, 1)
+	go lateReader(d, 300, done)
+	sendMany(l, 300)
+	fmt.Println("backlog", <-done)
+	far.Close(l)
+	far.Close(d)
+}
+
+func closedAfter(url string) {
+	l := openListen(url)
+	far.Close(l)
+	fmt.Println("closed_after", recvError(l))
+}
+
+func waitForError(h int, text chan string) {
+	text <- recvError(h)
+}
+
+func closedDuring(url string) {
+	l := openListen(url)
+	d := openDial(url)
+	text := make(chan string, 1)
+	go waitForError(d, text)
+	time.Sleep(50 * time.Millisecond)
+	far.Close(d)
+	fmt.Println("closed_during", <-text)
+	far.Close(l)
+}
+
+// A close by the peer ends no receive, and the values that arrived stay.
+func peerClosed(url string) {
+	l := openListen(url)
+	d := openDial(url)
+	sendMany(d, 3)
+	time.Sleep(300 * time.Millisecond)
+	far.Close(d)
+	time.Sleep(300 * time.Millisecond)
+	fmt.Println("peer_closed", recvMany(l, 3))
+	text := make(chan string, 1)
+	go waitForError(l, text)
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case early := <-text:
+		fmt.Println("peer_closed did not wait:", early)
+	default:
+		fmt.Println("peer_closed waits")
+	}
+	far.Close(l)
+	fmt.Println("peer_closed", <-text)
+}
+
+// One end closes, and a new socket takes its place. The old handle stays closed.
+func reuse(url string) {
+	l := openListen(url)
+	d := openDial(url)
+	sendMany(d, 2)
+	fmt.Println("reuse", recvMany(l, 2))
+	far.Close(l)
+	l2 := openListen(url)
+	fmt.Println("reuse", recvError(l), l == l2)
+	time.Sleep(500 * time.Millisecond)
+	far.SendF64(l2, 7.0)
+	fmt.Println("reuse", mustRecv(d))
+	sendMany(d, 2)
+	fmt.Println("reuse", recvMany(l2, 2))
+	far.Close(d)
+	far.Close(l2)
+}
+
+func inUse(url string) {
+	l := openListen(url)
+	fmt.Println("in_use", openError(false, url))
+	far.Close(l)
+}
+
+func badURL() {
+	fmt.Println("bad_url", openError(false, "bogus://x"))
+	fmt.Println("bad_url", openError(true, "bogus://x"))
+	fmt.Println("bad_url", openError(false, ""))
+	fmt.Println("bad_url", openError(true, "no-scheme"))
+}
+
+func table(url string) {
+	handles := make([]int, 0)
+	for i := 0; i < 64; i++ {
+		handles = append(handles, openDial(url))
+	}
+	fmt.Println("table", openError(true, url))
+	fmt.Println("table", openError(false, "bogus://x"))
+	for i := 0; i < 64; i++ {
+		far.Close(handles[i])
+	}
+	fmt.Println("table", openError(false, "bogus://x"))
+}
+
+func readLastAndClose(h int, last chan float64) {
+	v := mustRecv(h)
+	time.Sleep(20 * time.Millisecond)
+	last <- v
+	far.Close(h)
+}
+
+func afterPeer(url string) {
+	l := openListen(url)
+	d := openDial(url)
+	far.SendF64(d, 4.0)
+	fmt.Println("after_peer", mustRecv(l))
+	last := make(chan float64, 1)
+	go readLastAndClose(d, last)
+	far.SendF64(l, 9.0)
+	far.CloseAfterPeer(l)
+	select {
+	case v := <-last:
+		fmt.Println("after_peer", v, recvError(l))
+	default:
+		fmt.Println("after_peer returned before the peer closed")
+	}
+	alone := openListen(url)
+	far.CloseAfterPeer(alone)
+	fmt.Println("after_peer_alone", recvError(alone))
+}
+
+func refused(act string, url string) {
+	h := openListen(url)
+	if act == "send_invalid" {
+		far.SendF64(h+64, 1.0)
+	}
+	if act == "recv_invalid" {
+		mustRecv(-1)
+	}
+	far.Close(h)
+	if act == "send_closed" {
+		far.SendF64(h, 1.0)
+	}
+	if act == "close_closed" {
+		far.Close(h)
+	}
+	if act == "after_peer_closed" {
+		far.CloseAfterPeer(h)
+	}
+	fmt.Println("not refused:", act)
+}
+
+func main() {
+	prefix := os.Args[1]
+	if len(os.Args) > 2 {
+		refused(os.Args[2], prefix+"r")
+		return
+	}
+	fifo(prefix + "1")
+	dialFirst(prefix + "2")
+	noPeer(prefix + "3")
+	backlog(prefix + "4")
+	closedAfter(prefix + "5")
+	closedDuring(prefix + "6")
+	peerClosed(prefix + "7")
+	reuse(prefix + "8")
+	inUse(prefix + "9")
+	badURL()
+	table(prefix + "10")
+	afterPeer(prefix + "11")
+}
