@@ -2937,7 +2937,7 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
                     else
                         LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_type), alloca_inst);
                 } else {
-                    LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_type), alloca_inst);
+                    codegen_build_store(codegen, LLVMConstNull(llvm_type), alloca_inst);
                 }
             }
         } else {
@@ -3062,7 +3062,7 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
 
                 // Store the initial value
                 if (codegen->current_function) {
-                    LLVMBuildStore(codegen->builder, init_value->llvm_value, alloca_inst);
+                    codegen_build_store(codegen, init_value->llvm_value, alloca_inst);
                 } else {
                     // Global initializer
                     if (LLVMIsConstant(init_value->llvm_value)) {

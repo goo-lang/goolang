@@ -1,6 +1,8 @@
 // goroutine_stack_overflow (H1): an unbounded recursion in a goroutine must
 // stop on the stack guard with "fatal error: stack overflow" and exit 2,
 // not write into the heap beyond the stack (no guard before H1).
+// The division makes sure that the optimizer cannot turn the recursion into a
+// loop, which would never overflow the stack.
 package main
 
 import "fmt"
@@ -8,7 +10,7 @@ import "fmt"
 func down(n int) int {
 	var a [64]int
 	a[n%64] = n
-	return down(n+1) + a[n%64]
+	return down(n+1)/2 + a[n%64]
 }
 
 var done chan int

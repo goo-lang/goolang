@@ -342,7 +342,7 @@ The gate `superset_probe` compiles programs of the Go distribution's own test su
 | L2 compile | `bin/goo -o prog` exits 0 and writes a program | 214 / 794 (27.0%) |
 | L3 run | the program exits 0 within 10 s with no stdin, and its stdout equals the `.out` file when one exists (45 programs have one) | 204 / 794 (25.7%) |
 
-So **Goo compiles and runs correctly 204 of the 794 programs (25.7%)**. Most of these programs check themselves and panic on a wrong result, so L3 means "exit 0", not "output compared", for the 749 programs without a `.out` file. One program (`fixedbugs/issue34395.go`) does not finish compiling and counts as a failure. The corpus is not filtered further. Reproduce the numbers with:
+So **Goo compiles and runs correctly 204 of the 794 programs (25.7%)**. Most of these programs check themselves and panic on a wrong result, so L3 means "exit 0", not "output compared", for the 749 programs without a `.out` file. The table counts `fixedbugs/issue34395.go` as a failure, because that program did not finish compiling when the table was measured. It compiles and runs after the repair of issue #615. The corpus is not filtered further. Reproduce the numbers with:
 
 ```bash
 tools/bazel_local.sh test //tests/probes:superset_probe --test_output=all   # last line: superset-probe: PASS (L1 562/794, L2 214/794, L3 204/794 ...)

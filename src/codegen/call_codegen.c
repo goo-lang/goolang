@@ -1438,7 +1438,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             // string struct. Both share the `{ ptr, i64 }` layout, so
             // a single InsertValue path covers them. Array len could
             // be constant-folded; deferred until needed.
-            ValueInfo* arg = codegen_generate_expression(codegen, checker, call->args);
+            ValueInfo* arg = codegen_generate_operand_in_place(codegen, checker, call->args);
             if (!arg) return NULL;
             // Array: len is the static element count (a compile-time constant).
             // An array is a raw [N x T] value, not a {ptr,len} aggregate, so
@@ -1594,7 +1594,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
             // cap(slice) — extract field 2 (capacity) from the 3-field slice
             // header. Mirrors len() but reads field 2 instead of field 1.
-            ValueInfo* arg = codegen_generate_expression(codegen, checker, call->args);
+            ValueInfo* arg = codegen_generate_operand_in_place(codegen, checker, call->args);
             if (!arg) return NULL;
             // Array: cap == len == the static element count (a compile-time
             // constant); no {ptr,len,cap} header to extract. Return before the
