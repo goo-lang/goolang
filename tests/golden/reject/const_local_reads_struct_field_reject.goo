@@ -1,0 +1,15 @@
+// A local const that reads a field of a package struct variable.
+package main
+
+import "fmt"
+
+type S struct {
+	v int
+}
+
+var s S
+
+func main() {
+	const c = s.v
+	fmt.Println(c)
+}

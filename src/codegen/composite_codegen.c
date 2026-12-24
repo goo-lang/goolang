@@ -1,5 +1,6 @@
 #include "codegen.h"
 #include "value_scope.h"
+#include "goo_assert.h"
 #include "runtime.h"   // GOO_RC_IMMORTAL / GOO_OBJ_HEADER_SIZE, for the headered slice backing
 #include <stdlib.h>
 #include <string.h>
@@ -138,6 +139,59 @@ LLVMValueRef codegen_widen_index(CodeGenerator* codegen, ValueInfo* idx) {
 }
 #endif
 
+#if LLVM_AVAILABLE
+static bool is_array_or_struct(const Type* type) {
+    return type && ((type->kind == TYPE_ARRAY) || (type->kind == TYPE_STRUCT));
+}
+
+// A field selector and an index expression give an address already when their
+// base does. So only a name and a dereference need an arm here.
+ValueInfo* codegen_generate_operand_in_place(CodeGenerator* codegen, TypeChecker* checker,
+                                             ASTNode* expr) {
+    GOO_ASSERT(codegen && expr);  // each caller has the node that it reads
+    // With no block, this is the value of a package constant. Nothing can load
+    // from an address there, so the general path refuses the variable (#514).
+    if (!LLVMGetInsertBlock(codegen->builder)) {
+        return codegen_generate_expression(codegen, checker, expr);
+    }
+    if (expr->type == AST_IDENTIFIER) {
+        const ValueInfo* var = codegen_lookup_value(codegen, ((IdentifierNode*)expr)->name);
+        if (var && var->is_lvalue && is_array_or_struct(var->goo_type)) {
+            // A copy: the caller frees its result, and the value table owns `var`.
+            ValueInfo* out = value_info_new(var->name, var->llvm_value, var->goo_type);
+            out->is_lvalue = 1;
+            return out;
+        }
+    } else if (expr->type == AST_UNARY_EXPR &&
+               ((UnaryExprNode*)expr)->operator == TOKEN_MULTIPLY &&
+               is_array_or_struct(codegen_resolve_type(codegen, expr->node_type))) {
+        return codegen_emit_lvalue_address(codegen, checker, expr);
+    }
+    return codegen_generate_expression(codegen, checker, expr);
+}
+
+// LLVM splits the store of a whole array into one node for each element, and
+// its backend crashes on a large one. A memset has no such limit.
+#define MEMSET_MIN_BYTES 1024U
+
+void codegen_build_store(CodeGenerator* codegen, LLVMValueRef value, LLVMValueRef ptr) {
+    LLVMTypeRef type = LLVMTypeOf(value);
+    LLVMTypeKind kind = LLVMGetTypeKind(type);
+    if (((kind == LLVMArrayTypeKind) || (kind == LLVMStructTypeKind)) &&
+        LLVMIsConstant(value) && LLVMIsNull(value)) {
+        unsigned long long bytes =
+            LLVMABISizeOfType(LLVMGetModuleDataLayout(codegen->module), type);
+        if (bytes >= MEMSET_MIN_BYTES) {
+            LLVMBuildMemSet(codegen->builder, ptr,
+                            LLVMConstInt(LLVMInt8TypeInContext(codegen->context), 0, 0),
+                            LLVMConstInt(LLVMInt64TypeInContext(codegen->context), bytes, 0), 1);
+            return;
+        }
+    }
+    LLVMBuildStore(codegen->builder, value, ptr);
+}
+#endif
+
 ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -147,8 +201,9 @@ ValueInfo* codegen_generate_index_expr(CodeGenerator* codegen, TypeChecker* chec
     
     IndexExprNode* index_expr = (IndexExprNode*)expr;
     
-    // Generate code for the base expression (array/slice/map)
-    ValueInfo* base_val = codegen_generate_expression(codegen, checker, index_expr->expr);
+    // Generate code for the base expression (array/slice/map). An array stays
+    // in place: a copy of it is slow, and a large one crashes the backend.
+    ValueInfo* base_val = codegen_generate_operand_in_place(codegen, checker, index_expr->expr);
     if (!base_val) {
         codegen_error(codegen, expr->pos, "Failed to generate base expression for index");
         return NULL;
@@ -938,8 +993,9 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
         // reaches here).
     }
 
-    // Generate code for the base expression
-    ValueInfo* base_val = codegen_generate_expression(codegen, checker, selector->expr);
+    // Generate code for the base expression. A struct stays in place, because
+    // a copy of it also copies each array that it contains.
+    ValueInfo* base_val = codegen_generate_operand_in_place(codegen, checker, selector->expr);
     if (!base_val) {
         codegen_error(codegen, expr->pos, "Failed to generate base expression for selector");
         return NULL;
