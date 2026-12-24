@@ -1,0 +1,15 @@
+// A typed constant keeps its type, also as the left operand of a shift by a
+// variable. int_width_sinks has the untyped form, which is legal.
+package main
+
+import "fmt"
+
+type S struct{ n uint8 }
+
+const k int = 1
+
+func main() {
+	var n uint = 3
+	s := S{k << n}
+	fmt.Println(s.n)
+}

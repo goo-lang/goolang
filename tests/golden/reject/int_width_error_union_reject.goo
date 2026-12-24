@@ -1,0 +1,13 @@
+// The value of a !T result has the width of T, or it is a constant. A uint8
+// 200 came out of an !int function as -56.
+package main
+
+import "fmt"
+
+func f(x uint8) !int {
+	return x
+}
+
+func main() {
+	fmt.Println(f(200) catch e { 0 })
+}

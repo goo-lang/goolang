@@ -1,0 +1,13 @@
+// A constant that does not fit the value type of !T was cut to size in
+// silence: `return 300` from a !uint8 function gave 44.
+package main
+
+import "fmt"
+
+func f() !uint8 {
+	return 300
+}
+
+func main() {
+	fmt.Println(f() catch e { 0 })
+}

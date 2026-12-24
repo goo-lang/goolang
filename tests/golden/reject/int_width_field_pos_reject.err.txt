@@ -1,0 +1,1 @@
+Cannot use uint8 as field 'n' of type int64

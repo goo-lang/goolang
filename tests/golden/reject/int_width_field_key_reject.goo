@@ -1,0 +1,13 @@
+// The keyed form of int_width_field_pos_reject, with the narrowing pair: an
+// int64 5000000000 read as 705032704 in the int32 field.
+package main
+
+import "fmt"
+
+type S struct{ n int32 }
+
+func main() {
+	var x int64 = 5000000000
+	s := S{n: x}
+	fmt.Println(s.n)
+}
