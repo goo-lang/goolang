@@ -2,6 +2,13 @@
 // must not bring the allocator into the object.
 package bits
 
+// A C function that only an imported package declares.
+extern "C" func c_triple(x int32) int32
+
+func Triple(x int32) int32 {
+	return c_triple(x)
+}
+
 // The names of a variable and of a function of package frames. C must not get these.
 var signed_byte int8 = 1
 var primes_sum uint32 = 2

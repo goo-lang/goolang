@@ -1,6 +1,8 @@
 bitmap
 bitmap_at
 bits_own
+call_c
+cell_c
 clock
 device_read
 devices_init
@@ -19,12 +21,16 @@ none_sum
 primes_clear
 primes_part
 primes_sum
+results_c
 signed_byte
+size_constant
+size_of_c
 slice_lit
 stop
 str
 task_id
 task_older
 task_setup
+triple
 uart
 widths
