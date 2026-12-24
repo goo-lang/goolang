@@ -7,6 +7,7 @@
 
 #include "sim_driver.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -69,27 +70,48 @@ typedef struct {
     uint64_t b;
 } Event;
 
-// Split one line into an event. False for every line that is not a note.
-static bool parse_event(char* line, Event* ev) {
+// A whole word that is a decimal uint64.
+static bool parse_u64(const char* word, uint64_t* value) {
+    if ((word == NULL) || (*word < '0') || (*word > '9')) { return false; }
     char* rest = NULL;
-    ev->step = strtoull(line, &rest, 10);
-    if ((rest == line) || (*rest != ' ')) { return false; }
-    (void)strtok_r(rest, " ", &rest);   // the time
-    (void)strtok_r(NULL, " ", &rest);   // the thread
-    ev->what = strtok_r(NULL, " ", &rest);
-    const char* a = strtok_r(NULL, " ", &rest);
-    const char* b = strtok_r(NULL, " ", &rest);
-    if ((b == NULL) || (strncmp(a, "a=", 2U) != 0) || (strncmp(b, "b=", 2U) != 0)) { return false; }
-    ev->a = strtoull(a + 2, NULL, 10);
-    ev->b = strtoull(b + 2, NULL, 10);
+    errno = 0;
+    const unsigned long long parsed = strtoull(word, &rest, 10);
+    if ((errno != 0) || (*rest != '\0')) { return false; }
+    *value = parsed;
     return true;
+}
+
+// `<name>=<decimal uint64>`, with a name of one letter.
+static bool parse_field(const char* word, char name, uint64_t* value) {
+    return (word != NULL) && (word[0] == name) && (word[1] == '=') && parse_u64(word + 2, value);
+}
+
+// Split one line into an event. False for every line that is not a note, and for
+// a line that is cut.
+static bool parse_event(char* line, Event* ev) {
+    enum { STEP, TIME, THREAD, WHAT, A, B, WORDS };
+    const char* word[WORDS];
+    char* rest = line;
+    for (size_t i = 0; i < WORDS; i++) {
+        word[i] = strtok_r(rest, " \n", &rest);
+        if (word[i] == NULL) { return false; }
+    }
+    ev->what = word[WHAT];
+    return parse_u64(word[STEP], &ev->step) && parse_field(word[A], 'a', &ev->a) &&
+           parse_field(word[B], 'b', &ev->b);
+}
+
+// The entry of a handle, or NULL.
+static const Socket* find_socket(const Network* net, uint64_t handle) {
+    const Socket* s = &net->sockets[handle % SOCKETS];
+    return (s->used && (s->handle == handle)) ? s : NULL;
 }
 
 // The entry of a handle. A new socket takes the entry of the closed one that had
 // its slot before.
 static Socket* socket_of(Network* net, uint64_t handle) {
     Socket* s = &net->sockets[handle % SOCKETS];
-    if (!s->used || (s->handle != handle)) {
+    if (find_socket(net, handle) == NULL) {
         *s = (Socket){.used = true, .handle = handle};
     }
     return s;
@@ -163,6 +185,7 @@ static void print_loss(FILE* out, const char* prefix, const Loss* loss) {
         if (loss->has_other) { fprintf(out, " of socket %llu", other); }
         break;
     case LOST_ON_WAY:
+    default:
         fprintf(out, "lost message %llu, because ", number);
         if (loss->has_other) {
             fprintf(out, "socket %llu closed", other);
@@ -174,10 +197,11 @@ static void print_loss(FILE* out, const char* prefix, const Loss* loss) {
     fputc('\n', out);
 }
 
-static void print_wait(FILE* out, const char* prefix, Network* net, const Wait* wait) {
+static void print_wait(FILE* out, const char* prefix, const Network* net, const Wait* wait) {
     GOO_ASSERT(wait->kind < WAIT_KINDS);
     const char* const* words = WAITS[wait->kind];
-    const Socket* s = socket_of(net, wait->socket);
+    const Socket* s = find_socket(net, wait->socket);
+    GOO_ASSERT(s != NULL);   // apply_event made it
     fprintf(out, "%sat the end: socket %llu waits %s", prefix, (unsigned long long)wait->socket, words[0]);
     if (s->has_peer) {
         fprintf(out, " %s socket %llu", words[1], (unsigned long long)s->peer);
