@@ -64,6 +64,9 @@ typedef struct {
     uint32_t      count;
 } far_queue_t;
 
+/* What a thread waits for. The values are in the trace: b of far_waiting. */
+typedef enum { FAR_WAIT_MESSAGE = 0, FAR_WAIT_ROOM = 1, FAR_WAIT_CLOSE = 2, FAR_WAIT_KINDS } far_wait_kind_t;
+
 typedef struct {
     bool        open;
     bool        dialer;
@@ -77,6 +80,7 @@ typedef struct {
     int         peer;           /* a slot, or FAR_NO_PEER */
     uint64_t    up_ns;          /* when the connection to `peer` works */
     uint64_t    sees_close_ns;  /* when this end sees that its last peer closed; 0 = no such peer */
+    uint32_t    waits[FAR_WAIT_KINDS];   /* the threads in wait_on */
 } far_socket_t;
 
 static far_socket_t g_sockets[FAR_SOCKETS];
@@ -206,12 +210,27 @@ static void far_wait_leave(void) { goo_sched_exit_blocking(); }
 
 /* Waits on `s` until a wake or `until_ns`. With FAR_NEVER only another thread
  * can end the wait, and goo_os_quiet_waits counts it. */
-static void wait_on(const far_socket_t* s, uint64_t until_ns) {
+static void wait_on(far_socket_t* s, far_wait_kind_t kind, uint64_t until_ns) {
+    const uint64_t generation = s->generation;
+    s->waits[kind]++;
     if (until_ns == FAR_NEVER) {
-        sim_trace_note("far_wait", (uint64_t)far_handle(s), 0);
+        sim_trace_note("far_wait", (uint64_t)far_handle(s), kind);
         sim_block(SIM_WAIT_PEER, s);
     } else {
         (void)sim_block_until(SIM_WAIT_PEER, s, until_ns);
+    }
+    if (s->generation != generation) return;   /* closed: the counts are of another socket */
+    GOO_ASSERT(s->waits[kind] > 0);
+    s->waits[kind]--;
+}
+
+/* The run has its verdict: record each open socket that a thread waits on. */
+static void trace_waiting(void) {
+    for (uint32_t i = 0; i < FAR_SOCKETS; i++) {
+        const far_socket_t* s = &g_sockets[i];
+        for (uint32_t kind = 0; s->open && kind < FAR_WAIT_KINDS; kind++) {
+            if (s->waits[kind] > 0) sim_trace_event("far_waiting", (uint64_t)far_handle(s), kind);
+        }
     }
 }
 
@@ -318,6 +337,7 @@ static int far_open(bool dialer, const char* url, int64_t url_len, int64_t* out_
     s->generation = generation;
     s->departs_ns = FAR_NEVER;
     s->peer = FAR_NO_PEER;
+    sim_at_verdict(trace_waiting);
     *out_handle = far_handle(s);
     sim_trace_event(dialer ? "far_dial" : "far_listen", (uint64_t)*out_handle, 0);
     find_peer(s);
@@ -343,7 +363,7 @@ void goo_far_send_f64(int64_t h, double v) {
     while (state == FAR_HANDLE_OPEN) {
         settle(s);
         if (s->out.count < FAR_BUFFER) break;
-        wait_on(s, s->departs_ns);
+        wait_on(s, FAR_WAIT_ROOM, s->departs_ns);
         state = far_classify(h, &s);
     }
     if (state == FAR_HANDLE_OPEN) {
@@ -393,7 +413,7 @@ int goo_far_recv_f64(int64_t h, double* out_v, goo_string_t* out_err) {
                 *out_v = take_message(s);
                 break;
             }
-            wait_on(s, next_message_ns(s));
+            wait_on(s, FAR_WAIT_MESSAGE, next_message_ns(s));
             state = far_classify(h, &s);
         }
         far_wait_leave();
@@ -427,7 +447,7 @@ void goo_far_close_after_peer(int64_t h) {
         goo_sched_enter_blocking();
         while (far_classify(h, &s) == FAR_HANDLE_OPEN && is_connected(s) && sim_now_ns() < limit_ns) {
             const bool peer_closed = sim_now_ns() < s->sees_close_ns;
-            wait_on(s, peer_closed ? s->sees_close_ns : limit_ns);
+            wait_on(s, FAR_WAIT_CLOSE, peer_closed ? s->sees_close_ns : limit_ns);
         }
         goo_sched_exit_blocking();
         s = far_require_open(h);

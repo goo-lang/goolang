@@ -5550,6 +5550,19 @@ goo_script_probe(
     env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
 )
 
+# The report of a failed seed names the lost messages.
+goo_script_probe(
+    name = "sim_far_report",
+    size = "small",
+    script = "//:scripts/sim_far_probe.sh",
+    args = ["report"],
+    data = [
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
 goo_script_probe(
     name = "sim_far_selftest",
     size = "small",
@@ -5562,6 +5575,7 @@ test_suite(
     name = "sim_far_probe",
     tests = [
         ":sim_far_contract",
+        ":sim_far_report",
         ":sim_far_selftest",
         ":sim_far_world",
     ],

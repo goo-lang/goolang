@@ -73,6 +73,7 @@ static char               g_trace_path[SIM_TRACE_PATH_BYTES];
 static bool               g_initialized;
 static bool               g_handlers_installed;
 static volatile sig_atomic_t g_trace_written;
+static void             (*g_verdict_hook)(void);        /* sim_at_verdict */
 static const char*        g_exit_label;                 /* set by sim_exit_program for the atexit write */
 static char               g_out[SIM_OUT_BUFFER_BYTES];
 static uint32_t           g_out_len;
@@ -866,6 +867,12 @@ uint64_t sim_now_ns(void) {
     return g_now_ns;
 }
 
+void sim_at_verdict(void (*hook)(void)) {
+    GOO_ASSERT(hook != nullptr);
+    GOO_ASSERT(g_verdict_hook == nullptr || g_verdict_hook == hook);
+    g_verdict_hook = hook;
+}
+
 /* _exit runs no atexit handler and flushes no stdio buffer, so the flush
  * comes first: without it the program's output is lost on every verdict.
  * This is never called from a signal handler, so fflush is safe here. */
@@ -878,6 +885,7 @@ void sim_exit_with(enum sim_verdict verdict, const char* detail) {
         static const char msg[] = "goo-sim: flushing the program's stdio failed; its output is incomplete\n";
         (void)!write(STDERR_FILENO, msg, sizeof msg - 1);
     }
+    if (g_verdict_hook != nullptr) g_verdict_hook();
     trace_write(label, detail);
     _exit((int)verdict);
 }

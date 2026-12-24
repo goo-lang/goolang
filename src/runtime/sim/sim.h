@@ -128,6 +128,10 @@ void      sim_trace_event(const char* what, uint64_t a, uint64_t b);
 /* FNV-1a 64 over the bytes of EVERY record at the moment it is recorded, so
  * it covers records that the ring later drops. The header prints it. */
 uint64_t  sim_trace_hash(void);
+/* `hook` runs one time, when sim_exit_with starts and before it writes the
+ * trace. A model says there what its threads wait for: the notes of the waits
+ * themselves can be gone from the ring. One hook per process. */
+void      sim_at_verdict(void (*hook)(void));
 /* Flushes stdio, writes the trace, then _exit: a verdict never runs the
  * atexit handlers, but the program's output survives it. */
 [[noreturn]] void sim_exit_with(enum sim_verdict verdict, const char* detail);

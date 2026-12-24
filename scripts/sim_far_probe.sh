@@ -4,6 +4,7 @@
 #
 # Usage: scripts/sim_far_probe.sh contract
 #        scripts/sim_far_probe.sh world
+#        scripts/sim_far_probe.sh report
 #        scripts/sim_far_probe.sh --self-test
 #
 # contract  The model obeys the rules of the real transport.
@@ -19,6 +20,10 @@
 #           Here the first seeds find that. The control patch of this gate puts
 #           the old teardown back. The first seeds also run a second time, and
 #           the two traces must be equal.
+#
+# report    `goo run --sim` and `goo test --sim` name the messages that a close
+#           lost, and the socket that waits for them. A deadlock with no socket
+#           says nothing about the network.
 #
 # --self-test drives the comparisons with stub programs. It needs no compiler.
 #
@@ -124,6 +129,21 @@ check_replay() {
 	echo "    ok: world $world: $n seeds replay byte for byte"
 }
 
+# $1 label, $2 file, then regular expressions: 0 when each one matches a line, in
+# this sequence.
+lines_match() {
+	local label="$1" file="$2" from=1 re at; shift 2
+	for re in "$@"; do
+		at="$(tail -n "+$from" "$file" | grep -nE -m1 -- "$re" | cut -d: -f1)"
+		if [ -z "$at" ]; then
+			red "$label: no line from line $from on matches /$re/: $(head -c 700 "$file" | tr '\n' '|')"
+			return 1
+		fi
+		from=$((from + at))
+	done
+	echo "    ok: $label"
+}
+
 if [ "${1:-}" = "--self-test" ]; then
 	SELF="$PROBE --self-test"
 	W="$(mktemp -d)" || die "mktemp -d failed"
@@ -163,11 +183,15 @@ if [ "${1:-}" = "--self-test" ]; then
 	check_replay 2 2 "$W/w_good" >/dev/null; expect "equal traces are green" 0 $?
 	check_replay 2 2 "$W/w_random" >/dev/null; expect "traces that differ are red" 1 $?
 	check_replay 2 2 "$W/w_none" >/dev/null; expect "no trace is red" 1 $?
+	printf 'one\ntwo\nthree\n' >"$W/lines"
+	lines_match seq "$W/lines" '^one$' '^three$' >/dev/null; expect "lines in sequence are green" 0 $?
+	lines_match seq "$W/lines" '^three$' '^one$' >/dev/null; expect "lines in another sequence are red" 1 $?
+	lines_match seq "$W/lines" '^four$' >/dev/null; expect "a missing line is red" 1 $?
 	if [ "$fails" -ne 0 ]; then echo "$SELF: $fails check(s) failed"; exit 1; fi
 	echo "$SELF: PASS"
 	exit 0
 fi
-[ "$#" -eq 1 ] || die "usage: $0 contract | world | --self-test"
+[ "$#" -eq 1 ] || die "usage: $0 contract | world | report | --self-test"
 
 [ -x "$COMPILER" ] || die "compiler not found at $COMPILER"
 # An ipc path has at most 107 bytes, so the directory is a short one in /tmp.
@@ -203,6 +227,29 @@ world)
 		check_world "${pair%:*}" "${pair#*:}" "$W/model" || rc=1
 	done
 	check_replay 2 "$REPLAY_SEEDS" "$W/model" || rc=1
+	;;
+report)
+	lost='step [0-9]+: socket 1 closed and lost 3 messages for socket 0$'
+	waits='at the end: socket 0 waits for a message from socket 1, which closed at step [0-9]+$'
+	"$COMPILER" run --sim --seed=4 --trace-dir="$W/tr" "$SIMCLI/far_lost.goo" >"$W/o" 2>&1 </dev/null
+	lines_match "goo run --sim names the lost messages" "$W/o" '^128 values$' "^goo: sim: $lost" "^goo: sim: $waits" \
+		'^goo: sim: seed 4 ended deadlock; replay: ' || rc=1
+	cd "$SIMCLI" || die "cannot enter $SIMCLI"
+	"$COMPILER" test --sim --seeds=2 --trace-dir="$W/tr" pkg_far_lost >"$W/o" 2>&1 </dev/null
+	lines_match "goo test --sim names them for each seed" "$W/o" '^sim: seed 1 deadlock$' "^      $lost" "^      $waits" \
+		'^      replay: ' '^sim: seed 2 deadlock$' "^      $lost" '^sim: 2 seeds: 2 deadlock$' || rc=1
+	"$COMPILER" run --sim --seed=4 --trace-dir="$W/tr" shapes/dead_far_send_full.goo >"$W/o" 2>&1 </dev/null
+	lines_match "a send that waits is not a receive" "$W/o" \
+		'^goo: sim: at the end: socket 0 waits to send, and it never had a peer$' || rc=1
+	"$COMPILER" run --sim --seed=4 --trace-dir="$W/tr" shapes/dead_far_main.goo >"$W/o" 2>&1 </dev/null
+	lines_match "a receive with no peer" "$W/o" \
+		'^goo: sim: at the end: socket 0 waits for a message, and it never had a peer$' || rc=1
+	# The programs that end with no socket in a wait: program, verdict.
+	for row in shapes/dead_select_main:deadlock far_idle:time-limit; do
+		"$COMPILER" run --sim --seed=4 --trace-dir="$W/tr" "${row%:*}.goo" >"$W/o" 2>&1 </dev/null
+		lines_match "${row%:*} names no socket" "$W/o" "^goo: sim: seed 4 ended ${row#*:}; replay: " || rc=1
+		if grep -q socket "$W/o"; then red "${row%:*} names a socket: $(tr '\n' '|' <"$W/o")"; rc=1; fi
+	done
 	;;
 *) die "unknown mode '$1'" ;;
 esac

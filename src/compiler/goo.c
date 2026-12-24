@@ -2150,6 +2150,9 @@ static int run_sim_program(const CompilerOptions* options) {
                 (unsigned long long)options->sim_seed);
         return 0;
     }
+    if (sim_verdict_is_hang(code)) {
+        sim_print_network_report(stderr, "goo: sim: ", trace_dir, options->sim_seed);
+    }
     if ((code != 0) || options->sim_expect_deadlock) {
         char name_buf[32];
         print_sim_replay_line(options, sim_verdict_name(code, name_buf, sizeof(name_buf)));

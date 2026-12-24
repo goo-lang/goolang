@@ -1,0 +1,30 @@
+// far_idle: a receive waits and gets its message. The program then sleeps until
+// the time limit, so long that the trace drops the record of the receive. No
+// socket waits at the end.
+package main
+
+import (
+	"far"
+	"time"
+)
+
+func sendLate(d int) {
+	time.Sleep(50 * time.Millisecond)
+	far.SendF64(d, 1.0)
+}
+
+func main() {
+	l := far.Listen("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	d := far.Dial("ipc://sim") catch e {
+		panic(e.Error())
+	}
+	go sendLate(d)
+	far.RecvF64(l) catch e {
+		panic(e.Error())
+	}
+	for {
+		time.Sleep(50 * time.Microsecond)
+	}
+}

@@ -57,7 +57,7 @@
 
 **Interfaces:**
 - Consumes: `sim_block`, `sim_block_until`, `sim_wake_all`, `sim_now_ns`, `sim_random_below`, `sim_trace_event`, `goo_sched_enter_blocking`, `goo_sched_exit_blocking`.
-- Produces: the six functions of `include/far_transport.h`. `SIM_WAIT_PEER` in `enum sim_state`, before `SIM_SLEEP`: the state of a wait that no message on its way can end. A wait with a deadline uses the same state with `sim_block_until`. Events: `far_listen`, `far_dial`, `far_up`, `far_send`, `far_recv`, `far_lost`, `far_close`, `far_wait`, `far_gone`. The first number is the handle, the second is the message number or the count.
+- Produces: the six functions of `include/far_transport.h`. `SIM_WAIT_PEER` in `enum sim_state`, before `SIM_SLEEP`: the state of a wait that no message on its way can end. A wait with a deadline uses the same state with `sim_block_until`. Events: `far_listen`, `far_dial`, `far_connect`, `far_lost`, `far_close`, `far_wait`. Notes: `far_send`, `far_recv`. The first number is the handle. The second is the message number, the count, or the handle of the peer.
 
 The rules that the tests do not fix:
 
@@ -65,10 +65,10 @@ The rules that the tests do not fix:
 - Only the front message of `out` has a departure time. It gets one when it is at the front, the connection is up, and `in` of the peer has fewer than 128 messages.
 - `settle(e)` processes each departure of `e` that is due. Each public function calls it for the endpoint and its peer before it decides.
 - A closed peer is seen after the last arrival plus a delay. A message that departs between the close and that moment is lost. Later messages stay for the next peer.
-- A delay is log-uniform from 1 µs to 16.8 ms. Task 4 measures if one in four is sufficient.
+- A delay is log-uniform from 1 µs to 16.8 ms.
 
-- [ ] **Step 1: Failing test.** `far_contract.goo` prints one line for each row, and takes the URL prefix from `os.Args[1]`. Rows: `fifo` (5 values each way), `dial_first`, `no_peer` (128 sends with no peer return), `backlog` (300 sends to a reader that starts after 50 ms), `closed_after`, `closed_during`, `peer_closed` (values that arrived stay readable), `reuse`, `in_use` (second listen on one URL), `bad_url` (`bogus://x`, the empty string), `table` (the 65th socket), `after_peer` (the last value arrives), `after_peer_alone` (returns at once). With `os.Args[2]` it does one refused act instead: `send_closed`, `close_closed`, `bad_handle`.
-- [ ] **Step 2:** `sim_far_probe.sh contract` builds it two times, with and without `--sim`. It compares stdout, stderr and exit code of the production run with seeds 1 to 40, for the row run and for the three refused acts. Run it. Expected: FAIL, `package far is not available under the simulator`.
+- [ ] **Step 1: Failing test.** `far_contract.goo` prints one line for each row, and takes the URL prefix from `os.Args[1]`. Rows: `fifo` (5 values each way), `dial_first`, `no_peer` (128 sends with no peer return), `backlog` (300 sends to a reader that starts after 1 s), `closed_after`, `closed_during`, `peer_closed` (values that arrived stay readable), `reuse`, `in_use` (second listen on one URL), `bad_url` (`bogus://x`, the empty string), `table` (the 65th socket), `after_peer` (the last value arrives), `after_peer_alone` (returns at once), `next_dialer` (a second dialer waits for its turn). With `os.Args[2]` it does one refused act instead: `send_invalid`, `recv_invalid`, `send_closed`, `close_closed`, `after_peer_closed`.
+- [ ] **Step 2:** `sim_far_probe.sh contract` builds it two times, with and without `--sim`. It compares stdout, stderr and exit code of the production run with seeds 1 to 40, for the row run and for each refused act. Run it. Expected: FAIL, `package far is not available under the simulator`.
 - [ ] **Step 3:** Write `sim_far.c`. Remove the refusal and its rows, and change the two CLI tests into one that builds and runs `far_import.goo` under `--sim`.
 - [ ] **Step 4:** Run the probe, `make test`, and `//tests/sim/...`. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(sim): a model of the far transport`.
@@ -102,24 +102,27 @@ The rules that the tests do not fix:
 
 - [ ] **Step 1:** `far_world.goo` runs each rank as a goroutine and compares each value and the number of rounds with the serial result, bit for bit. The mode `world` runs world 1 (20 seeds), world 2 (300 seeds) and world 4 (60 seeds). Each must exit 0. Seeds 1 to 5 run two times, and the traces must be equal.
 - [ ] **Step 2: The control.** The patch puts the teardown of `lanes.go` from before PR #623 back. Under it the mode must be red, and the FAIL line must say `deadlock`. The trace of the first red seed must contain a `far_close` with a second number above 0.
-- [ ] **Step 3:** Measure two distributions of the delay (all long, one in four long): hangs in 1,000 seeds under the control, virtual time and wall time under the present teardown. Keep the one with the shorter virtual time if it finds the hang within 20 seeds. Record the numbers in the README of the simulator.
+- [ ] **Step 3:** Measure two distributions of the delay (all log-uniform, one in four): hangs in 1,000 seeds under the control, virtual time and wall time under the present teardown. Record the numbers in the README of the simulator. Result: one in four saves 40 % of the virtual time and finds 159 hangs in place of 402, so all delays stay log-uniform.
 - [ ] **Step 4:** Run `./tools/family_parity.sh 'script probe (sim far)' --bazel-only`. Expected: green, red under the control, green.
 - [ ] **Step 5:** Commit `test(sim): run RunFar worlds under the simulated network`.
 
-### Task 5: The report shows the network events
+### Task 5: The report names the lost messages
 
 **Files:**
-- Modify: `src/compiler/sim_driver.c`, `include/sim_driver.h`, `src/compiler/goo.c` (`print_sim_replay_line`)
-- Test: `scripts/sim_far_probe.sh`
+- Create: `src/compiler/sim_network_report.c`
+- Modify: `include/sim_driver.h`, `src/compiler/sim_driver.c` (`print_failed_seed`), `src/compiler/goo.c` (`print_sim_replay_line`), `src/compiler/BUILD`, `src/runtime/sim/sim_far.c` (`far_wait` becomes an event)
+- Test: mode `report` of `scripts/sim_far_probe.sh`
 
 **Interfaces:**
-- Produces: `void sim_print_network_events(const char* trace_dir, uint64_t seed)`. It prints to stderr the last 6 of the events `far_lost`, `far_close`, `far_wait` and `far_gone` in the trace. It prints nothing when there are none.
+- Produces: `void sim_print_network_report(FILE* out, const char* prefix, const char* trace_dir, uint64_t seed)`. It reads the trace and prints at most 4 losses and at most 4 waits, and nothing when there are none. The driver calls it for the verdicts `deadlock`, `step-limit` and `time-limit`.
 
-- [ ] **Step 1: Failing test.** `goo run --sim --seed=1` of `dead_far_peer_closed.goo` must print these lines before the replay line: `goo: sim: the last network events of seed 1:`, then one line for each one, in the form `  step 1204: close of socket 1, 1 message lost` or `  step 1206: receive on socket 0 waits, and no message is on its way`.
+This is not a list of the last events, as the design shows. It names the cause.
+
+- [ ] **Step 1: Failing test.** `far_lost.goo` loses 3 messages at a close, and its reader then waits. `goo run --sim` prints a line that matches `^goo: sim: step [0-9]+: socket 1 closed and lost 3 messages for socket 0$`, and a line that matches `^goo: sim: at the end: socket 0 waits for a message from socket 1, which closed at step [0-9]+$`. `goo test --sim` prints the same two facts under the line of the seed. A deadlock with no socket prints neither.
 - [ ] **Step 2:** Run it. Expected: FAIL, no such line.
-- [ ] **Step 3:** Implement it, and call it for each failed seed of `goo run --sim` and `goo test --sim`.
-- [ ] **Step 4:** Run the probe and `sim_probe`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(cli): show the network events of a failed seed`.
+- [ ] **Step 3:** Implement it.
+- [ ] **Step 4:** Run the probe, `sim_deadlock_probe` and `make test`. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(cli): name the lost messages of a failed seed`.
 
 ### Task 6: Documentation and the complete checks
 

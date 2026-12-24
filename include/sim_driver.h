@@ -56,6 +56,15 @@ bool sim_ensure_dir(const char* dir, const char** err);
 // frees it. A directory gives its last path element, or "pkg" for ".".
 char* sim_argv0(const char* input, bool is_dir);
 
+// Write what the simulated network did in the run of `seed`: the messages that
+// were lost, and the sockets that wait at the end. Each line starts with
+// `prefix`. A run with neither writes nothing. For a verdict that says that the
+// program did not end (sim_verdict_is_hang).
+void sim_print_network_report(FILE* out, const char* prefix, const char* trace_dir, uint64_t seed);
+
+// deadlock, step-limit or time-limit: the program did not end by itself.
+bool sim_verdict_is_hang(int code);
+
 // Run the binary once for every seed. Returns goo's exit code: 0 all pass,
 // 1 a seed failed, 14 a replay differed, 2 the driver failed.
 int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt);
