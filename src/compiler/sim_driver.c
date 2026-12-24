@@ -57,13 +57,18 @@ bool sim_verdict_is_hang(int code) {
     return (code == SIM_EXIT_DEADLOCK) || (code == EXIT_STEP_LIMIT) || (code == EXIT_TIME_LIMIT);
 }
 
-void sim_child_env(uint64_t seed, const char* trace_dir, int workers) {
+void sim_child_env(uint64_t seed, const char* trace_dir, int workers, const char* faults) {
     char number[32];
     snprintf(number, sizeof(number), "%llu", (unsigned long long)seed);
     setenv("GOO_SIM_SEED", number, 1);
     setenv("GOO_SIM_TRACE_DIR", trace_dir, 1);
     snprintf(number, sizeof(number), "%d", workers);
     setenv("GOO_SIM_WORKERS", number, 1);
+    if (faults != NULL) {
+        setenv("GOO_SIM_FAULTS", faults, 1);
+    } else {
+        unsetenv("GOO_SIM_FAULTS");
+    }
 }
 
 bool sim_ensure_dir(const char* dir, const char** err) {
@@ -162,7 +167,7 @@ static void run_failure(const char* what, const char* binary) {
 // Run the binary under one seed. A `quiet` run sends its output to /dev/null
 // (the replay of a failed seed, whose output is the first run's again).
 static RunResult run_one(const char* binary, char* argv0, uint64_t seed,
-                         const char* trace_dir, int workers, bool quiet) {
+                         const char* trace_dir, const SimDriverOptions* opt, bool quiet) {
     RunResult res = {0, false};
     fflush(stdout);
     fflush(stderr);
@@ -177,7 +182,7 @@ static RunResult run_one(const char* binary, char* argv0, uint64_t seed,
                       (freopen("/dev/null", "w", stderr) == NULL))) {
             _exit(127);
         }
-        sim_child_env(seed, trace_dir, workers);
+        sim_child_env(seed, trace_dir, opt->workers, opt->faults);
         // The test binary prints its own `ok` and `FAIL`; the driver prints
         // one of them after the summary instead.
         setenv("GOO_TEST_QUIET", "1", 1);
@@ -357,7 +362,7 @@ static bool replay_agrees(const char* binary, char* argv0, uint64_t seed,
     trace_path(again_path, sizeof(again_path), replay_dir, seed);
     (void)unlink(again_path);
 
-    const RunResult again = run_one(binary, argv0, seed, replay_dir, opt->workers, true);
+    const RunResult again = run_one(binary, argv0, seed, replay_dir, opt, true);
     if (again.failed) { return false; }
 
     Trace a;
@@ -379,11 +384,13 @@ static bool replay_agrees(const char* binary, char* argv0, uint64_t seed,
 static void print_failed_seed(uint64_t seed, int code, const char* verdict, const SimDriverOptions* opt) {
     printf("sim: seed %llu %s%s\n", (unsigned long long)seed, verdict,
            opt->expect_deadlock ? ", want deadlock" : "");
-    if (sim_verdict_is_hang(code)) {
+    if (sim_verdict_is_hang(code) || ((code != 0) && (opt->faults != NULL))) {
         sim_print_network_report(stdout, "      ", opt->trace_dir, seed);
     }
-    printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s",
+    printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s%s%s%s",
            (unsigned long long)seed, opt->workers,
+           (opt->faults != NULL) ? "--fault=" : "", (opt->faults != NULL) ? opt->faults : "",
+           (opt->faults != NULL) ? " " : "",
            opt->expect_deadlock ? "--expect=deadlock " : "");
     sim_shell_quote(stdout, opt->replay_hint_dir);
     printf("\n");
@@ -415,7 +422,7 @@ int sim_driver_run_seeds(const char* binary, const SimDriverOptions* opt) {
         trace_path(path, sizeof(path), opt->trace_dir, seed);
         (void)unlink(path);
 
-        const RunResult run = run_one(binary, argv0, seed, opt->trace_dir, opt->workers, false);
+        const RunResult run = run_one(binary, argv0, seed, opt->trace_dir, opt, false);
         if (run.failed) { result = EXIT_DRIVER_FAILURE; break; }
 
         char name_buf[VERDICT_NAME_MAX];

@@ -13,6 +13,8 @@
  *   GOO_SIM_PREEMPT_PPM                 decimal 0..1000000, default
  *                                       SIM_PREEMPT_PPM_DEFAULT (15625);
  *                                       0 turns seeded preemption off
+ *   GOO_SIM_FAULTS                      the network faults, for example loss,late
+ *                                       (sim_faults.h); default none
  *   GOO_SIM_WORKERS                     decimal 1..16, default 8: the scheduler's
  *                                       worker count (GOMAXPROCS is ignored)
  * A malformed value is a usage error, exit 64, before the run starts: a
@@ -104,6 +106,10 @@ int main(int argc, char** argv) {
     if (trace_dir == nullptr) usage_exit("GOO_SIM_TRACE_DIR", "set to a directory");
     if (trace_dir[0] == '\0') usage_exit("GOO_SIM_TRACE_DIR", "set to a directory");
     if (strnlen(trace_dir, TRACE_DIR_BYTES) >= TRACE_DIR_BYTES) usage_exit("GOO_SIM_TRACE_DIR", "shorter than 256 bytes");
+    uint32_t faults = 0;
+    const char* fault_list = getenv("GOO_SIM_FAULTS");
+    if (fault_list != nullptr && !sim_faults_parse(fault_list, &faults)) usage_exit("GOO_SIM_FAULTS", "a list of " SIM_FAULT_NAMES);
+    sim_set_faults(faults);
     sim_os_set_workers((int)workers);
     sim_os_set_faults(env_flag("GOO_SIM_FAULT_SPURIOUS_WAKE"),
                       env_flag("GOO_SIM_FAULT_THREAD_CREATE_EAGAIN"));

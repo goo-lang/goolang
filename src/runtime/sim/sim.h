@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <ucontext.h>
 
+#include "sim_faults.h"
 #include "goo_os.h"         /* goo_worker_tls_t: each coroutine holds its own copy */
 
 /* GOO_MAX_THREADS (144: 16 workers, and a spare for each goroutine that waits
@@ -34,6 +35,7 @@
 #define SIM_EVENTS_MAX     4096u    /* sim_trace_event */
 /* The simulated worker count: GOO_SIM_WORKERS, within these bounds. */
 #define SIM_WORKERS_DEFAULT 8
+#define SIM_FAULT_ONE_IN    64u
 #define SIM_WORKERS_MIN     1
 #define SIM_WORKERS_MAX     16
 
@@ -123,6 +125,13 @@ uint32_t  sim_random_below(uint32_t n);          /* seeded; n > 0 */
 /* The same xorshift64* stream as sim_random_below: one draw is one step in
  * the scheduling sequence, so a seed fixes the program's randomness too. */
 uint64_t  sim_random_u64(void);
+/* The faults of the run, one bit for each sim_fault_t (sim_faults.h). Once per
+ * process, before sim_init. The trace header names them. */
+void      sim_set_faults(uint32_t set);
+bool      sim_fault_on(sim_fault_t fault);
+/* True in 1 call of SIM_FAULT_ONE_IN, from the seed. A fault that is off draws
+ * nothing, so a run without it keeps its schedule. */
+bool      sim_fault_draw(sim_fault_t fault);
 /* One trace record (name, a, b). It takes no step and moves no thread. The
  * ring keeps the last SIM_TRACE_ENTRIES records. */
 void      sim_trace_note(const char* what, uint64_t a, uint64_t b);

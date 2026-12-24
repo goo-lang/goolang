@@ -47,7 +47,7 @@ SIMCLI="$ROOT/tests/sim_cli"
 SEEDS=40
 SHAPES_MIN=24   # a glob that finds fewer programs reads too little
 export GOOROOT="${GOOROOT:-$ROOT}"
-unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS
+unset GOO_SIM_PREEMPT_PPM GOO_SIM_STEP_LIMIT GOO_SIM_TIME_LIMIT_NS GOO_SIM_WORKERS GOO_SIM_FAULTS
 
 die() { echo "$PROBE: TOOL FAILURE: $*" >&2; exit 2; }
 red() { echo "$PROBE: FAIL: $*"; }

@@ -524,6 +524,10 @@ check flag_build_seed        1 "" "goo: error: --seed is for" "$COMPILER" build 
 check flag_build_trace_dir   1 "" "goo: error: --trace-dir is for" "$COMPILER" build --sim --trace-dir=x -o "$WORK/flag_bin" "$WORK/ok.goo"
 check flag_build_workers     1 "" "goo: error: --sim-workers is for" "$COMPILER" build --sim --sim-workers=4 -o "$WORK/flag_bin" "$WORK/ok.goo"
 check flag_build_expect      1 "" "goo: error: --expect is for" "$COMPILER" build --sim --expect=deadlock -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_build_fault       1 "" "goo: error: --fault is for" "$COMPILER" build --sim --fault=loss -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_fault_no_sim      1 "" "goo: error: --fault needs --sim" "$COMPILER" run --fault=loss "$WORK/ok.goo"
+check flag_fault_unknown     1 "" "goo: error: --fault takes a list of disconnect, late, loss, repeat, split, got 'loss,lost'" "$COMPILER" run --sim --fault=loss,lost "$WORK/ok.goo"
+check flag_fault_empty       1 "" "goo: error: --fault takes a list of disconnect, late, loss, repeat, split, got ''" "$COMPILER" run --sim --fault= "$WORK/ok.goo"
 check flag_expect_no_sim     1 "" "goo: error: --expect needs --sim" "$COMPILER" run --expect=deadlock "$WORK/ok.goo"
 check flag_expect_value      1 "" "goo: error: --expect takes one value, 'deadlock', got 'pass'" "$COMPILER" run --sim --expect=pass "$WORK/ok.goo"
 

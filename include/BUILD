@@ -214,6 +214,14 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+# The names of the simulator's faults, for the compiler and the simulator.
+cc_library(
+    name = "sim_faults_h",
+    hdrs = ["sim_faults.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)
+
 cc_library(
     name = "test_discovery_h",
     hdrs = ["test_discovery.h"],

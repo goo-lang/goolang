@@ -73,6 +73,7 @@ static char               g_trace_path[SIM_TRACE_PATH_BYTES];
 static bool               g_initialized;
 static bool               g_handlers_installed;
 static volatile sig_atomic_t g_trace_written;
+static uint32_t           g_faults;                     /* sim_set_faults */
 static void             (*g_verdict_hook)(void);        /* sim_at_verdict */
 static const char*        g_exit_label;                 /* set by sim_exit_program for the atexit write */
 static char               g_out[SIM_OUT_BUFFER_BYTES];
@@ -159,10 +160,26 @@ void sim_trace_note(const char* what, uint64_t a, uint64_t b) {
 }
 
 void sim_trace_event(const char* what, uint64_t a, uint64_t b) {
+    GOO_ASSERT(strnlen(what, SIM_WHAT_BYTES) < SIM_WHAT_BYTES);   /* a reader matches the whole name */
     const uint64_t slot = g_event_count % SIM_EVENTS_MAX;
     g_events[slot].number = g_trace_count;
     g_events[slot].rec = *note_append(what, a, b);
     g_event_count++;
+}
+
+void sim_set_faults(uint32_t set) {
+    GOO_ASSERT(!g_initialized);
+    GOO_ASSERT((set >> SIM_FAULT_COUNT) == 0);
+    g_faults = set;
+}
+
+bool sim_fault_on(sim_fault_t fault) {
+    GOO_ASSERT(fault < SIM_FAULT_COUNT);
+    return ((g_faults >> fault) & 1u) != 0;
+}
+
+bool sim_fault_draw(sim_fault_t fault) {
+    return sim_fault_on(fault) && sim_random_below(SIM_FAULT_ONE_IN) == 0;
 }
 
 uint64_t sim_trace_hash(void) {
@@ -284,6 +301,14 @@ static void out_header(const char* label, const char* detail, uint64_t retained)
         out_str(" preempt_e_min="); out_u64(SIM_PREEMPT_EXPONENT_MIN);
         out_str(" preempt_e_max="); out_u64(SIM_PREEMPT_EXPONENT_MAX);
         out_str(" step_cost_ns=");  out_u64(SIM_STEP_COST_NS);
+    }
+    /* Only a run with a fault has the field, for the reason of kept_events. */
+    const char* before = " faults=";
+    for (sim_fault_t f = SIM_FAULT_DISCONNECT; f < SIM_FAULT_COUNT; f++) {
+        if (!sim_fault_on(f)) continue;
+        out_str(before);
+        out_str(sim_fault_name(f));
+        before = ",";
     }
     out_str(" steps=");    out_u64(g_step);
     out_str(" now_ns=");   out_u64(g_now_ns);

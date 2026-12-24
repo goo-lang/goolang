@@ -124,11 +124,13 @@ unset`, or `HAND-SET` when `GOO_TEST_WAKE_DELAY_NS` is in the environment).
 | `GOO_SIM_STEP_LIMIT` | decimal uint64 > 0 | 1,000,000 |
 | `GOO_SIM_TIME_LIMIT_NS` | decimal uint64 > 0, virtual ns | 10,000,000,000 (10 s) |
 | `GOO_SIM_PREEMPT_PPM` | 0..1,000,000; 0 turns seeded preemption off | 15,625 (1 decision in 64) |
+| `GOO_SIM_FAULTS` | the network faults, a list such as `loss,late` (`include/sim_faults.h`); `--fault` sets it | none |
 | `GOO_SIM_FAULT_SPURIOUS_WAKE` | 0 or 1: `goo_cond_wait` may return spuriously | 0 |
 | `GOO_SIM_FAULT_THREAD_CREATE_EAGAIN` | 0 or 1: one thread create in 16 fails with `EAGAIN` | 0 |
 
-A malformed value is a usage error, exit 64, before the run starts. The
-fault flags are not recorded in the trace header (a known gap).
+A malformed value is a usage error, exit 64, before the run starts. The trace
+header has ` faults=<list>` when `GOO_SIM_FAULTS` is set. The two other fault
+flags are not recorded in it (a known gap).
 
 **Seeded preemption** (spec section 6) is ON by default: at each scheduling
 decision the seed deschedules the picked coroutine with probability ppm/10^6,
@@ -287,12 +289,26 @@ These records are events, so a long run keeps them. `a` is the socket.
 | `far_connect` | the peer |
 | `far_close` | the number of messages that the close lost |
 | `far_unread` | the number of messages that came to a socket and that it did not read before it closed |
-| `far_lost` | the number of a message that the socket sent and that found its peer closed |
-| `far_peer`, `far_gone` | written at the verdict for each open socket: its peer, or its last peer, which closed |
+| `far_lost` | the number of a message that the socket sent and that found its peer closed or its connection broken |
+| `far_break` | the peer: a fault broke the connection |
+| `fault_loss`, `fault_late`, `fault_rep` | the number of the message that `--fault=loss`, `late` or `repeat` changed |
+| `fault_disc` | the peer: `--fault=disconnect` breaks this connection |
+| `fault_split` | the duration in ns; `a` is the number of connections that break |
+| `far_peer`, `far_gone`, `far_cut` | written at the verdict for each open socket: its peer, or its last peer, which closed (`gone`) or whose connection broke (`cut`) |
 | `far_waiting` | written at the verdict for each socket that a thread waits on: 0 for a message, 1 for room in the send buffer, 2 for the close of the peer |
 
 `far_send` and `far_recv` (`b` is the number of the message) and `far_wait` are
 plain notes, which the ring can drop.
+
+**Faults** (`--fault`) occur at the departure of a message. The model processes a
+departure at the first call on one of the two sockets after its time, and the fault
+gets the time of that call. Each fault draws from the seed only when it is in the
+list, so a run without faults keeps its trace. A break drops what is on its way in
+the two directions, and it keeps what arrived. The departures that are due at a
+break get no other fault. The listener
+then selects one of the dialers that wait for it. In a split, the two ranks of the
+message that started it are in different groups, and a random bit puts each other
+rank in one of the two. One split occurs at a time.
 
 One known difference: when a second dialer waits for its turn, the real
 `CloseAfterPeer` can count its attempts as a peer. It then waits the full 10 s and
