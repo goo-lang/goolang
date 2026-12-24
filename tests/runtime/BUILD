@@ -11,6 +11,14 @@ load("//tools:goo_fixture.bzl", "goo_fixture_build")
 goo_cc_test(
     name = "far_transport_test_bin",
     srcs = ["far_transport_test.c"],
+    # The checks of the close order replace these two calls. --wrap rewrites
+    # only references that the static link resolves, so linkstatic is required.
+    linkopts = [
+        "-Wl,--wrap=nng_close",
+        "-Wl,--wrap=nng_recv_aio",
+        "-Wl,--wrap=nng_sleep_aio",
+    ],
+    linkstatic = True,
     tags = ["manual"],
     # @nng//:nng directly: the test includes nng/nng.h itself, and
     # --config=layering refuses a header that comes only through a dep.

@@ -693,70 +693,33 @@ func farItoa(n int) string {
 // and per-rank lane count (equal-count is a documented contract; the
 // bit-identity probes enforce it empirically).
 //
-// Teardown order (T6 review I1: marker exchange added on EVERY far
-// socket, halo and coll, before any close). The sendDoneL/R drain
-// (below) only protects against a send racing Close ON THIS RANK'S OWN
-// enqueue step — it says nothing about whether the REMOTE rank has
-// actually received what we sent. That gap is real and source-confirmed:
-// far.SendF64/far.Close wrap NNG's nng_send/nng_close, and NNG's own
-// nng_close(3) documents "closing the socket while data is in
-// transmission will likely lead to loss of that data... there is no
-// automatic linger or flush" — a message can sit in the local send
-// buffer (NNG_OPT_SENDBUF, FAR_BUF_DEPTH=128) well after far.SendF64
-// returns, and nni_msgq_close (traced in vendored NNG 1.11.0,
-// src/core/msgqueue.c) unconditionally frees whatever is still queued
-// there. Two concrete instances: rank 0's final collective broadcast
-// (allReduce's `far.SendF64(l.collSocks[r], acc)`) and a rank's final
-// halo Publish() are both susceptible — a peer still blocked reading
-// either would get "far: closed" instead of the value.
+// Teardown order. NNG drops what is still in a send buffer at a close, and it
+// has no flush (nng_close(3)). So the two ends of every far socket, halo and
+// collective, close in a fixed order:
 //
-// The fix: before touching any close, every far socket this rank holds
-// exchanges a MARKER (0.0 — its FIFO position is the signal, not the
-// value) with its peer: push the marker as this socket's truly-final
-// send (halo: through sendL/sendR, so the still-running send-pump
-// forwards it after any already-buffered final Publish; coll: direct
-// far.SendF64, mirroring allReduce's own usage), then block receiving
-// the peer's marker back (halo: one read of recvL/recvR — the BSP
-// receive-every-round contract already guarantees nothing real is left
-// unread there, so the next delivered value IS the peer's marker; coll:
-// farRecvMust). Pushes for every socket happen first (both halo edges,
-// then every coll socket) before any receive — see the exchange's own
-// inline comment for why serializing edge-by-edge would still be
-// deadlock-free but needlessly chains latency across a multi-rank halo
-// run.
+//  1. The end that DIALED sends a marker (0.0: its position is the signal, not
+//     its value).
+//  2. The end that LISTENS receives that marker, and only then sends its own.
+//     Delivery is FIFO, so it has every earlier value of the peer too.
+//  3. The dialing end receives the marker of the listener. That proves that
+//     its own marker arrived, and that it has all that the listener sent. It
+//     closes.
+//  4. The listening end closes with far.CloseAfterPeer, which waits until the
+//     dialing end disconnects. That proves that the last marker arrived.
 //
-// What this proves, precisely: completing the exchange on a socket
-// proves (via NNG's per-direction FIFO delivery) that THIS rank has now
-// received every message its peer ever sent on that socket, including
-// the peer's own marker. It does NOT, by itself, give either side a
-// mathematical guarantee that ITS OWN last send (the marker) was
-// received before it proceeds to close — with no linger primitive on
-// either end of a symmetric, unconditional-push handshake, that residual
-// question is a Two-Generals-shaped one no finite protocol eliminates
-// outright. What the exchange DOES give: a full network round trip (send
-// marker, peer receives it and independently sends its own, we receive
-// that) has provably elapsed before either side reaches its close — the
-// SAME "wait a while first" mitigation nng_close(3) itself recommends,
-// now triggered by a real cross-rank event instead of a blind sleep, and
-// applied on top of the existing local sendDoneL/R drain. This closes
-// the window from "always exposed, sub-microsecond, on every far run" to
-// "requires the local write aio to be starved for longer than a full
-// round trip plus the rest of this rank's teardown". Chain-deadlock
-// argument, summarized: every marker push this rank issues (both halo
-// edges, then every coll socket) is unconditional and buffered, and ALL
-// of a rank's pushes are issued before ANY of its receives — so no rank's
-// marker receive is ever gated behind another rank's still-pending
-// receive; the wait graph has no cycle, for any world size. Full
-// derivation and the honest accounting of what remains unproven:
-// docs/superpowers/specs/2026-07-24-p6-lanes-m2-b1-design.md,
-// "Amendments (2026-07-24, execution round)".
+// So neither end closes while a value is on its way. Before issue #621 both
+// ends sent their marker at once, and each closed when it had the marker of the
+// other end. Its own marker could still be in its send buffer then, and the
+// peer waited for it for ever: about one run in 6,000 on busy cores.
 //
-// After the marker exchange: quit send-pumps and WAIT for each to
-// confirm it has forwarded anything left in its channel and will touch
-// its socket no more (see sendDoneL/R's doc comment below). Only THEN
-// far.Close the halo sockets (which unblocks each recv-pump with the
-// "far: closed" error they string-match), join the recv-pumps, then
-// far.Close the coll sockets.
+// No deadlock: a rank does step 1 for all its sockets, then step 2, then step
+// 3, then closes the sockets that it dialed, and only then does step 4. Step 1
+// waits for nothing, and each later step waits only for the step before it on
+// another rank. This holds for any world size.
+//
+// Before a close, the send-pump of the socket must quit and confirm that it
+// forwarded what was left in its channel (see sendDoneL/R below). The close
+// then ends the recv-pump, which is still in far.RecvF64, with "far: closed".
 //
 // Failure model: setup errors and mid-run transport errors panic with
 // explicit messages (a torn transport is unrecoverable for lockstep BSP;
@@ -944,75 +907,43 @@ func RunFar(p Partitioned, steps int, rank int, world int, urlBase string, body 
 
 	out := runCore(p, steps, body, fc)
 
-	// M2-B1 (T6 review I1 fix): teardown marker exchange, BEFORE any quit
-	// or close — see RunFar's doc comment above for the full argument.
-	// Push phase: every socket this rank holds gets its marker pushed
-	// FIRST (both halo edges, then every coll socket) — not push-then-
-	// immediately-wait one socket at a time. Deadlock/latency
-	// re-derivation (see RunFar's doc comment above, and the spec's
-	// "Amendments (2026-07-24, execution round)" section, for the full
-	// per-rank-chain trace): a per-edge push is always unconditional here
-	// (never gated on having received anything first), so pushing both
-	// edges up front means EVERY rank's halo pushes fire independently of
-	// every other rank's progress — the round trip each recv below waits
-	// on resolves in one hop for every rank simultaneously. Serializing
-	// instead (push L, recv L, push R, recv R) would still terminate
-	// (rank 0's boundary push is unconditional with no left neighbor to
-	// wait on, so the R-marker wave ripples rightward and always
-	// completes — no cycle), just with latency proportional to a rank's
-	// distance from the nearest boundary instead of O(1); overlapping the
-	// pushes avoids that chain entirely, so it's what's implemented.
+	// Teardown: the four steps of RunFar's doc comment, each for all sockets
+	// of this rank before the next. This rank dialed sockL and, above rank 0,
+	// collSock. It listens on sockR and, at rank 0, on collSocks.
+	isColl := world > 1
+
+	// Step 1: the marker on each socket that this rank dialed.
 	if hasL {
 		fc.sendL <- 0.0
 	}
-	if hasR {
-		fc.sendR <- 0.0
+	if isColl && rank > 0 {
+		far.SendF64(fc.collSock, 0.0)
 	}
-	if world > 1 {
-		if rank == 0 {
-			for r := 1; r < world; r++ {
-				far.SendF64(fc.collSocks[r], 0.0)
-			}
-		}
-		if rank > 0 {
-			far.SendF64(fc.collSock, 0.0)
-		}
-	}
-	// Receive phase: the peer's marker on every socket this rank holds.
-	// Halo: a single read of recvL/recvR — the BSP receive-every-round
-	// contract already guarantees nothing real is left unread there (see
-	// runCore's per-lane HaloLeft/HaloRight contract), so the next
-	// delivered value IS the peer's marker. Coll: farRecvMust, matching
-	// allReduce's own error-handling discipline (a torn transport
-	// mid-teardown is exactly as unrecoverable as one mid-collective).
-	if hasL {
-		<-fc.recvL
-	}
+
+	// Step 2: answer each marker on the sockets where this rank listens. The
+	// single read of recvR is the marker: the receive-every-round contract
+	// leaves nothing else unread there (see runCore).
 	if hasR {
 		<-fc.recvR
+		fc.sendR <- 0.0
 	}
-	if world > 1 {
-		if rank == 0 {
-			for r := 1; r < world; r++ {
-				farRecvMust(fc.collSocks[r])
-			}
-		}
-		if rank > 0 {
-			farRecvMust(fc.collSock)
+	if isColl && rank == 0 {
+		for r := 1; r < world; r++ {
+			farRecvMust(fc.collSocks[r])
+			far.SendF64(fc.collSocks[r], 0.0)
 		}
 	}
 
-	// Teardown order (review-round fix): quit send-pumps THEN WAIT for each
-	// one's completion ack BEFORE closing its socket — see sendDoneL/R's
-	// doc comment above for why the wait is load-bearing, not defensive
-	// padding. Only once both send-pumps are provably done touching their
-	// sockets is it safe to Close, which then unblocks each recv-pump
-	// (still legitimately blocked in far.RecvF64, per the BSP protocol's
-	// receive-every-round contract) with the "far: closed" error they
-	// string-match. The marker exchange above has already run by this
-	// point, so this Close is no longer the FIRST event that could race
-	// an undelivered send (see RunFar's doc comment for what that does
-	// and doesn't prove).
+	// Step 3: the answers. Then nothing is on its way on a dialed socket.
+	if hasL {
+		<-fc.recvL
+	}
+	if isColl && rank > 0 {
+		farRecvMust(fc.collSock)
+	}
+
+	// Each send-pump confirms that it is done before its socket closes: see
+	// sendDoneL/R above for why this wait is needed.
 	if hasL {
 		quitL <- 1
 		<-sendDoneL
@@ -1024,29 +955,23 @@ func RunFar(p Partitioned, steps int, rank int, world int, urlBase string, body 
 	if hasL {
 		far.Close(sockL)
 	}
+	if isColl && rank > 0 {
+		far.Close(fc.collSock)
+	}
+
+	// Step 4: the other end closes first.
 	if hasR {
-		far.Close(sockR)
+		far.CloseAfterPeer(sockR)
+	}
+	if isColl && rank == 0 {
+		for r := 1; r < world; r++ {
+			far.CloseAfterPeer(fc.collSocks[r])
+		}
 	}
 	k := 0
 	for k < recvPumps {
 		<-pumpDone
 		k = k + 1
-	}
-
-	// M2-B1 (Task 6, T6 review I1 fix): close collective sockets AFTER the
-	// halo pumps have joined AND after the marker exchange above has
-	// already confirmed this rank received every marker its coll peers
-	// sent. Collectives make direct blocking calls from lane goroutines
-	// (no pump goroutines involved), so there is nothing to quit here.
-	if world > 1 {
-		if rank == 0 {
-			for r := 1; r < world; r++ {
-				far.Close(fc.collSocks[r])
-			}
-		}
-		if rank > 0 {
-			far.Close(fc.collSock)
-		}
 	}
 	return out
 }
