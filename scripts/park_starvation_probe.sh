@@ -2,8 +2,8 @@
 # park-starvation-probe — a blocked goroutine must not hold a worker thread.
 #
 # WHAT IS ASSERTED, on examples/park_starvation.goo (design 1.3, goal G4): 8
-# goroutines each wait on their own unbuffered channel, main sends to each and
-# prints "done". At GOMAXPROCS=1, 2 and 8 the program must print exactly
+# goroutines each wait on their own unbuffered channel, a ninth sends to each, and
+# main prints "done". At GOMAXPROCS=1, 2 and 8 the program must print exactly
 # "done", print nothing on stderr, and exit 0 within PARK_TIMEOUT seconds.
 # Exit 124 (timeout) is FAIL, never PASS.
 #
