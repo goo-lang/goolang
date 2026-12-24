@@ -1,0 +1,18 @@
+// The value of E needs the space of two more values of E, so it has no size. The
+// indirect form goes through the struct Pair.
+package main
+
+type Pair struct {
+	left  E
+	right E
+}
+
+type E enum {
+	Leaf{n: int}
+	Node{p: Pair}
+}
+
+func main() {
+	var e E = Leaf{n: 1}
+	_ = e
+}

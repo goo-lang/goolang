@@ -1,0 +1,19 @@
+// A cycle through an array, a nullable and a second struct. The type of the field `ok`
+// is legal, because a pointer, a slice and a map have a size of their own.
+package main
+
+type A struct {
+	ok  *A
+	oks []A
+	okm map[string]A
+	bs  [2]B
+}
+
+type B struct {
+	a ?A
+}
+
+func main() {
+	var a A
+	_ = a
+}
