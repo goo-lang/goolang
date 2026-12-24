@@ -14,9 +14,11 @@
 
 #include "goo_os.h"         /* goo_worker_tls_t: each coroutine holds its own copy */
 
-#define SIM_THREADS_MAX    18u      /* GOO_MAX_OS_THREADS (16) workers + main + the timer thread (Task B5) */
+/* GOO_MAX_THREADS (144: 16 workers, and a spare for each goroutine that waits
+ * in a foreign call) + main + the timer thread. */
+#define SIM_THREADS_MAX    146u
 #define SIM_STACK_BYTES    262144u
-#define SIM_WAITERS_MAX    18u
+#define SIM_WAITERS_MAX    146u
 /* Live mutexes. The scheduler mutex plus one per channel, and codegen frees
  * no channel, so a program that makes many channels holds many mutexes. The
  * sim build of the heaviest program (fanin_stress) needs about 129; 16,384
@@ -29,6 +31,7 @@
  * The next free past it is the verdict limit-freed-mutexes. */
 #define SIM_QUARANTINE_MAX 16384u
 #define SIM_TRACE_ENTRIES  65536u
+#define SIM_EVENTS_MAX     4096u    /* sim_trace_event */
 /* The simulated worker count: GOO_SIM_WORKERS, within these bounds. */
 #define SIM_WORKERS_DEFAULT 8
 #define SIM_WORKERS_MIN     1
@@ -113,6 +116,10 @@ uint64_t  sim_random_u64(void);
 /* One trace record (name, a, b). It takes no step and moves no thread. The
  * ring keeps the last SIM_TRACE_ENTRIES records. */
 void      sim_trace_note(const char* what, uint64_t a, uint64_t b);
+/* A note that the trace file keeps when the ring drops it: the last
+ * SIM_EVENTS_MAX of them. For the rare record that explains a verdict, such as
+ * a message that a close lost long before the end of the run. */
+void      sim_trace_event(const char* what, uint64_t a, uint64_t b);
 /* FNV-1a 64 over the bytes of EVERY record at the moment it is recorded, so
  * it covers records that the ring later drops. The header prints it. */
 uint64_t  sim_trace_hash(void);

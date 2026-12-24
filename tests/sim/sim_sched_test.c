@@ -940,6 +940,88 @@ static int test_timed_deadline(void) {
     return 0;
 }
 
+/* T17's child: the seed is the number of threads that it starts. */
+static void child_spawn_many(uint64_t threads, const char* dir, int fd) {
+    static uint32_t count = 1;
+    char ready = 1;
+    write_all(fd, &ready, sizeof ready);
+    sim_init(threads, STEP_LIMIT, TIME_LIMIT_NS, 0, dir);
+    for (uint64_t i = 0; i < threads; i++) (void)sim_thread_spawn(yield_n, &count);
+    sim_run_until_done();
+    sim_exit_with(SIM_PASS, "spawn-many");
+}
+
+/* Runs a child of child_result and returns its trace, which the caller
+ * frees, or NULL. */
+static char* child_trace(void (*fn)(uint64_t seed, const char* dir, int fd), uint64_t seed, const char* leaf) {
+    char dir[256], path[300], ready = 0;
+    dir_join(dir, sizeof dir, leaf);
+    if (mkdir(dir, 0755) != 0 && errno != EEXIST) return nullptr;
+    if (child_result(fn, seed, dir, &ready, sizeof ready) != 0) return nullptr;
+    snprintf(path, sizeof path, "%s/%llu.trace", dir, (unsigned long long)seed);
+    return slurp(path);
+}
+
+/* T17: the table holds each thread that the scheduler can make (GOO_MAX_THREADS
+ * is 144), main and the timer thread. One more is limit-threads. */
+static int test_thread_table(void) {
+    char* full = child_trace(child_spawn_many, 146, "t17a");
+    char* over = child_trace(child_spawn_many, 147, "t17b");
+    int rc = -1;
+    if (full == nullptr || strstr(full, " verdict=pass ") == nullptr) {
+        fprintf(stderr, "sim_sched_test: T17 146 threads did not run: %.200s\n", full ? full : "no trace");
+    } else if (over == nullptr || strstr(over, " verdict=limit-threads ") == nullptr) {
+        fprintf(stderr, "sim_sched_test: T17 147 threads are not limit-threads: %.200s\n", over ? over : "no trace");
+    } else {
+        rc = 0;
+    }
+    free(full);
+    free(over);
+    if (rc == 0) printf("sim_sched_test: T17 thread table: PASS (146 run, 147 are limit-threads)\n");
+    return rc;
+}
+
+/* T18's child: one event, and then as many notes as the seed says. */
+static void child_event(uint64_t notes, const char* dir, int fd) {
+    char ready = 1;
+    write_all(fd, &ready, sizeof ready);
+    sim_init(notes, STEP_LIMIT, TIME_LIMIT_NS, 0, dir);
+    sim_trace_event("mark", 7, 9);
+    for (uint64_t i = 0; i < notes; i++) sim_trace_note("note", i, 0);
+    sim_exit_with(SIM_PASS, "event");
+}
+
+/* The lines of a trace that hold the event of T18. */
+static uint32_t count_marks(const char* trace) {
+    uint32_t n = 0;
+    for (const char* p = trace; (p = strstr(p, " mark a=7 b=9\n")) != nullptr; p++) n++;
+    return n;
+}
+
+/* T18: the trace keeps an event that the ring dropped, one time and before the
+ * ring. With no dropped event the header does not have the field. */
+static int test_kept_events(void) {
+    char* dropped = child_trace(child_event, SIM_TRACE_ENTRIES + NOTE_EXTRA, "t18a");
+    char* held = child_trace(child_event, NOTE_EXTRA, "t18b");
+    int rc = -1;
+    if (dropped == nullptr || held == nullptr) {
+        fprintf(stderr, "sim_sched_test: T18 no trace\n");
+    } else if (strstr(dropped, " kept_events=1 ") == nullptr || count_marks(dropped) != 1 ||
+               header_field(dropped, "retained=") != SIM_TRACE_ENTRIES) {
+        fprintf(stderr, "sim_sched_test: T18 the dropped event is not in the trace: %.250s\n", dropped);
+    } else if (strstr(dropped, " mark ") > strstr(dropped, " note ")) {
+        fprintf(stderr, "sim_sched_test: T18 the event is not before the ring\n");
+    } else if (strstr(held, "kept_events") != nullptr || count_marks(held) != 1) {
+        fprintf(stderr, "sim_sched_test: T18 an event in the ring is not there one time: %.250s\n", held);
+    } else {
+        rc = 0;
+    }
+    free(dropped);
+    free(held);
+    if (rc == 0) printf("sim_sched_test: T18 kept events: PASS\n");
+    return rc;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 || strlen(argv[1]) >= sizeof g_base_dir - 8) {
         fprintf(stderr, "usage: sim_sched_test <trace-base-dir>\n");
@@ -966,10 +1048,12 @@ int main(int argc, char** argv) {
     if (test_fixed_workers_ignores_gomaxprocs() != 0) { printf("sim_sched_test: T13 fixed workers ignore GOMAXPROCS: FAIL\n"); failed++; }
     if (test_timed_woken() != 0) { printf("sim_sched_test: T14 timed block, woken first: FAIL\n"); failed++; }
     if (test_timed_deadline() != 0) { printf("sim_sched_test: T15/T16 timed block, deadline and replay: FAIL\n"); failed++; }
+    if (test_thread_table() != 0) { printf("sim_sched_test: T17 thread table: FAIL\n"); failed++; }
+    if (test_kept_events() != 0) { printf("sim_sched_test: T18 kept events: FAIL\n"); failed++; }
     if (failed != 0) {
-        printf("sim_sched_test: %d of 16 FAILED\n", failed);
+        printf("sim_sched_test: %d of 18 FAILED\n", failed);
         return 1;
     }
-    printf("sim_sched_test: 16 of 16 PASS\n");
+    printf("sim_sched_test: 18 of 18 PASS\n");
     return 0;
 }

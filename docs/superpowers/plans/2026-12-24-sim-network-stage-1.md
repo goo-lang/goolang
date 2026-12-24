@@ -31,23 +31,23 @@
 
 ---
 
-### Task 1: The simulator holds each thread of the scheduler, and keeps each note
+### Task 1: The simulator holds each thread of the scheduler, and keeps the events
 
 **Files:**
 - Modify: `src/runtime/sim/sim.h`, `src/runtime/sim/sim_sched.c`, `src/runtime/sim/README.md`
 - Test: `tests/sim/sim_sched_test.c`
 
 **Interfaces:**
-- Produces: `SIM_THREADS_MAX` = `SIM_WAITERS_MAX` = `146u`. `SIM_NOTES_MAX` = `4096u`. The trace header gets the field ` kept_notes=N` after `retained=`, only when N is not 0. The trace body starts with those N notes, oldest first, then the ring.
+- Produces: `SIM_THREADS_MAX` = `SIM_WAITERS_MAX` = `146u`. `SIM_EVENTS_MAX` = `4096u`. `void sim_trace_event(const char* what, uint64_t a, uint64_t b)`: a note that the trace keeps when the ring drops it. The header gets the field ` kept_events=N` after `retained=`, only when N is not 0. The trace body starts with those N events, oldest first, then the ring. `sim_trace_note` does not change, because `sim_quantum_probe` needs a note that the ring drops.
 
 - [ ] **Step 1: Failing tests** in `sim_sched_test.c`, in the style of the file (one child process for each case):
   - `thread_table`: spawn 145 threads that end at once, exit 0. Spawn 146 threads, exit 15 and header `verdict=limit-threads`.
-  - `kept_notes`: write `sim_trace_note("mark", 7, 9)`, then 70,000 yield points. The trace has a line that ends in `mark a=7 b=9`, the header has `kept_notes=1`, and `records - retained` is more than 0.
-  - `no_kept_notes`: the same with 10 yield points. The header does not contain `kept_notes`.
+  - `kept_events`: write `sim_trace_event("mark", 7, 9)`, then 70,000 yield points. The first line after the header block ends in `mark - a=7 b=9` or its equal, the header has `kept_events=1`, and `records` is more than `retained`.
+  - `no_kept_events`: the same with 10 yield points. The header does not contain `kept_events`, and the event is in the trace one time.
 - [ ] **Step 2:** Run `tools/bazel_local.sh test //tests/sim:sim_sched_test`. Expected: FAIL in `thread_table`.
-- [ ] **Step 3:** Set the two constants. Add a second ring for note records, filled by `sim_trace_note`. `trace_write` writes each note whose record index is below `g_trace_count - retained` before the ring.
+- [ ] **Step 3:** Set the two constants. Add a second ring, filled by `sim_trace_event`. `trace_write` writes each event whose record index is below `g_trace_count - retained` before the ring.
 - [ ] **Step 4:** Run `//tests/sim/...` and `//tests/probes:sim_quantum_probe`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(sim): hold 146 threads and keep the notes of a long run`.
+- [ ] **Step 5:** Commit `feat(sim): hold 146 threads and keep the events of a long run`.
 
 ### Task 2: The model of the network
 
@@ -56,8 +56,8 @@
 - Modify: `src/runtime/sim/BUILD`, `src/runtime/BUILD` (`goo_runtime_sim_archive`), `Makefile` (`SIM_RUNTIME_OBJS`), `src/compiler/goo.c` (remove `sim_refuses_far` and its two calls), `catalogue/diagnostics.tsv`, `tests/cli/cli_test.sh`, `tests/probes/BUILD`
 
 **Interfaces:**
-- Consumes: `sim_block`, `sim_block_until`, `sim_wake_all`, `sim_now_ns`, `sim_random_below`, `sim_trace_note`, `goo_sched_enter_blocking`, `goo_sched_exit_blocking`.
-- Produces: the six functions of `include/far_transport.h`. `SIM_WAIT_PEER` in `enum sim_state`, before `SIM_SLEEP`: the state of a wait that no message on its way can end. A wait with a deadline uses the same state with `sim_block_until`. Notes: `far_listen`, `far_dial`, `far_up`, `far_send`, `far_recv`, `far_lost`, `far_close`, `far_wait`, `far_gone`. The first number is the handle, the second is the message number or the count.
+- Consumes: `sim_block`, `sim_block_until`, `sim_wake_all`, `sim_now_ns`, `sim_random_below`, `sim_trace_event`, `goo_sched_enter_blocking`, `goo_sched_exit_blocking`.
+- Produces: the six functions of `include/far_transport.h`. `SIM_WAIT_PEER` in `enum sim_state`, before `SIM_SLEEP`: the state of a wait that no message on its way can end. A wait with a deadline uses the same state with `sim_block_until`. Events: `far_listen`, `far_dial`, `far_up`, `far_send`, `far_recv`, `far_lost`, `far_close`, `far_wait`, `far_gone`. The first number is the handle, the second is the message number or the count.
 
 The rules that the tests do not fix:
 
@@ -113,9 +113,9 @@ The rules that the tests do not fix:
 - Test: `scripts/sim_far_probe.sh`
 
 **Interfaces:**
-- Produces: `void sim_print_network_events(const char* trace_dir, uint64_t seed)`. It prints to stderr the last 6 of the notes `far_lost`, `far_close`, `far_wait` and `far_gone` in the trace. It prints nothing when there are none.
+- Produces: `void sim_print_network_events(const char* trace_dir, uint64_t seed)`. It prints to stderr the last 6 of the events `far_lost`, `far_close`, `far_wait` and `far_gone` in the trace. It prints nothing when there are none.
 
-- [ ] **Step 1: Failing test.** `goo run --sim --seed=1` of `dead_far_peer_closed.goo` must print these lines before the replay line: `goo: sim: the last network events of seed 1:`, then one line for each event, in the form `  step 1204: close of socket 1, 1 message lost` or `  step 1206: receive on socket 0 waits, and no message is on its way`.
+- [ ] **Step 1: Failing test.** `goo run --sim --seed=1` of `dead_far_peer_closed.goo` must print these lines before the replay line: `goo: sim: the last network events of seed 1:`, then one line for each one, in the form `  step 1204: close of socket 1, 1 message lost` or `  step 1206: receive on socket 0 waits, and no message is on its way`.
 - [ ] **Step 2:** Run it. Expected: FAIL, no such line.
 - [ ] **Step 3:** Implement it, and call it for each failed seed of `goo run --sim` and `goo test --sim`.
 - [ ] **Step 4:** Run the probe and `sim_probe`. Expected: PASS.
