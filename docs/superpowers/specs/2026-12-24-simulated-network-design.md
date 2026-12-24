@@ -74,9 +74,9 @@ Each rule copies a behaviour of NNG pair sockets that our code depends on.
 | `CloseAfterPeer` | Waits for the disconnect of the peer, with the limit of 10 s on the virtual clock. With no connected peer it closes at once. |
 | Dial before listen | The dial tries again until a listener exists. |
 
-A message is never lost in the middle of a connection, because an `ipc://` socket does not lose one. So the model has no option for random loss.
+A message is never lost in the middle of a connection, because an `ipc://` socket does not lose one. So the model loses one only at a close, or with `--fault`.
 
-Faults are off by default. One fault exists in stage 1: `--fault=disconnect` breaks a connection at an event from the seed. `RunFar` does not promise to survive a disconnect, so this fault is for other programs.
+Faults are off by default. `--fault=<list>` turns them on: `disconnect`, `late`, `loss`, `repeat` and `split`. The rules are in `docs/reference/simulation.md`. `RunFar` does not promise to survive a fault, so they are for other programs.
 
 Each send, delivery, loss, receive and close writes one trace record with the rank handle and the message number.
 
