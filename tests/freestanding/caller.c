@@ -54,6 +54,8 @@ uint32_t cell_c(void);
 uint64_t size_of_c(uint64_t n);
 uint64_t size_constant(void);
 int32_t triple(int32_t x);
+bool same_label(int32_t id);
+int32_t compare_bytes(const uint8_t *a, const uint8_t *b, uint64_t n);
 void stop(int32_t code);
 #ifdef CALL_SLICE
 uint32_t sum(uint32_t *data, int64_t length, int64_t capacity);
@@ -114,6 +116,15 @@ void c_variadic(const char *kinds, ...) {
         }
     }
     va_end(args);
+}
+
+int memcmp(const void *a, const void *b, size_t n);
+int memcmp(const void *a, const void *b, size_t n) {
+    const uint8_t *x = a, *y = b;
+    for (size_t i = 0; i < n; i++) {
+        if (x[i] != y[i]) { return x[i] - y[i]; }
+    }
+    return 0;
 }
 
 int8_t c_int8(int32_t x);
@@ -245,6 +256,10 @@ _Noreturn void run(void) {
     show("constant size", size_constant());
     show("large size", large_size());
     signed_show("triple", triple(-5));
+    show("same label", same_label(1));
+    show("other label", same_label(2));
+    show("equal bytes", (uint64_t)compare_bytes((const uint8_t *)"abc", (const uint8_t *)"abd", 2));
+    show("other bytes", compare_bytes((const uint8_t *)"abc", (const uint8_t *)"abd", 3) < 0);
     show("large local", large_local(599));
     show("divide", divide(100, 7));
     probe(bitmap_at(32));

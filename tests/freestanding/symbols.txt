@@ -4,6 +4,7 @@ bits_own
 call_c
 cell_c
 clock
+compare_bytes
 device_read
 devices_init
 divide
@@ -22,6 +23,7 @@ primes_clear
 primes_part
 primes_sum
 results_c
+same_label
 signed_byte
 size_constant
 size_of_c

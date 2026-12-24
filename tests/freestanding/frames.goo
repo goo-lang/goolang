@@ -257,3 +257,20 @@ func size_constant() uint64 {
 func triple(x int32) int32 {
 	return bits.Triple(x)
 }
+
+type Label struct {
+	text string
+	id   int32
+}
+
+// The compiler calls memcmp for the text, before the line below declares it, and with
+// a 64-bit length.
+func same_label(id int32) bool {
+	return Label{text: "cpu", id: 1} == Label{text: "cpu", id: id}
+}
+
+func compare_bytes(a *uint8, b *uint8, n uint64) int32 {
+	return memcmp(a, b, n)
+}
+
+extern "C" func memcmp(a *uint8, b *uint8, n size_t) int32

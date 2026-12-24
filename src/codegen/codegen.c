@@ -233,10 +233,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
 
 void codegen_free(CodeGenerator* codegen) {
     if (!codegen) return;
-    for (size_t i = 0; i < codegen->extern_name_count; i++) {
-        free(codegen->extern_names[i]);
-    }
-    free(codegen->extern_names);
+    codegen_free_externs(codegen);
     
 #if LLVM_AVAILABLE
     if (codegen->builder) {

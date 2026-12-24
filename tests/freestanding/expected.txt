@@ -72,6 +72,10 @@ largest size ffffffff
 constant size 1001
 large size 1
 triple fffffffffffffff1
+same label 1
+other label 0
+equal bytes 0
+other bytes 1
 large local 7
 divide e
 index 20 of 20 in frames.goo

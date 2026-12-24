@@ -14,6 +14,8 @@ bool codegen_is_extern_call(const CallExprNode* call);
 
 ValueInfo* codegen_generate_extern_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr);
 
+void codegen_free_externs(CodeGenerator* codegen);
+
 // Did a source declare `name` with extern "C"?
 bool codegen_is_extern_name(const CodeGenerator* codegen, const char* name);
 

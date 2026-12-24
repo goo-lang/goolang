@@ -11,40 +11,48 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The mark of a function that a source declares, not the runtime or codegen.
-static const char k_mark[] = "goo-extern";
+// The declared type is kept here, because the symbol can have another one: codegen itself
+// declares memcmp, and perhaps before it comes to the line of the program.
+typedef struct ExternSymbol {
+    char* name;
+    LLVMTypeRef type;
+} ExternSymbol;
 
-static bool is_marked(LLVMValueRef function) {
-    const unsigned length = (unsigned)(sizeof(k_mark) - 1U);
-    return LLVMGetStringAttributeAtIndex(function, LLVMAttributeFunctionIndex, k_mark, length) != NULL;
+static const ExternSymbol* find_symbol(const CodeGenerator* codegen, const char* name) {
+    for (size_t i = 0; i < codegen->extern_symbol_count; i++) {
+        const ExternSymbol* symbol = &codegen->extern_symbols[i];
+        if (strcmp(symbol->name, name) == 0) {
+            return symbol;
+        }
+    }
+    return NULL;
 }
 
 bool codegen_is_extern_name(const CodeGenerator* codegen, const char* name) {
-    for (size_t i = 0; i < codegen->extern_name_count; i++) {
-        if (strcmp(codegen->extern_names[i], name) == 0) {
-            return true;
-        }
-    }
-    return false;
+    return find_symbol(codegen, name) != NULL;
 }
 
-static void record_name(CodeGenerator* codegen, const char* name) {
-    if (codegen_is_extern_name(codegen, name)) {
-        return;
+static void record_symbol(CodeGenerator* codegen, const char* name, LLVMTypeRef type) {
+    const size_t count = codegen->extern_symbol_count + 1U;
+    codegen->extern_symbols = xrealloc(codegen->extern_symbols, count * sizeof(ExternSymbol));
+    codegen->extern_symbols[count - 1U] = (ExternSymbol){xstrdup(name), type};
+    codegen->extern_symbol_count = count;
+}
+
+void codegen_free_externs(CodeGenerator* codegen) {
+    for (size_t i = 0; i < codegen->extern_symbol_count; i++) {
+        free(codegen->extern_symbols[i].name);
     }
-    const size_t count = codegen->extern_name_count + 1U;
-    codegen->extern_names = xrealloc(codegen->extern_names, count * sizeof(char*));
-    codegen->extern_names[count - 1U] = xstrdup(name);
-    codegen->extern_name_count = count;
+    free(codegen->extern_symbols);
 }
 
 bool codegen_takes_extern_symbol(CodeGenerator* codegen, LLVMValueRef function, Position pos) {
-    if (!function || !is_marked(function)) {
+    size_t length = 0;
+    const char* name = function ? LLVMGetValueName2(function, &length) : NULL;
+    if (!name || !codegen_is_extern_name(codegen, name)) {
         return false;
     }
-    size_t length = 0;
-    codegen_error(codegen, pos, "'%s' is declared as extern \"C\", so no Goo function can have this name",
-                  LLVMGetValueName2(function, &length));
+    codegen_error(codegen, pos, "'%s' is declared as extern \"C\", so no Goo function can have this name", name);
     return true;
 }
 
@@ -95,25 +103,23 @@ static LLVMValueRef c_function(CodeGenerator* codegen, const ExternDeclNode* dec
         codegen_error(codegen, decl->base.pos, "extern \"C\": the program already uses the symbol '%s'", decl->name);
         return NULL;
     }
-    if (function && is_marked(function) && (LLVMGlobalGetValueType(function) != type)) {
+    const ExternSymbol* declared = find_symbol(codegen, decl->name);
+    if (!declared) {
+        record_symbol(codegen, decl->name, type);
+    } else if (declared->type != type) {
         codegen_error(codegen, decl->base.pos, "extern \"C\": '%s' is declared with another type elsewhere",
                       decl->name);
         return NULL;
+    } else {
+        // The same declaration again, or a call of it.
     }
-    if (!function) {
-        function = LLVMAddFunction(codegen->module, decl->name, type);
-    }
-    LLVMAddAttributeAtIndex(function, LLVMAttributeFunctionIndex,
-                            LLVMCreateStringAttribute(codegen->context, k_mark, (unsigned)(sizeof(k_mark) - 1U), "", 0));
-    return function;
+    return function ? function : LLVMAddFunction(codegen->module, decl->name, type);
 }
 
 int codegen_declare_extern(CodeGenerator* codegen, TypeChecker* checker, const ExternDeclNode* decl) {
     const Variable* symbol = type_checker_lookup_variable(checker, decl->name);
     GOO_ASSERT(symbol && (symbol->type->kind == TYPE_FUNCTION));
-    LLVMTypeRef type = function_type(codegen, symbol->type);
-    record_name(codegen, decl->name);
-    return (c_function(codegen, decl, type) != NULL) ? 1 : 0;
+    return (c_function(codegen, decl, function_type(codegen, symbol->type)) != NULL) ? 1 : 0;
 }
 
 // ---- The call ----
