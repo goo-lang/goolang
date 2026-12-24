@@ -1776,6 +1776,13 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         ENTRY_CLEANUP();
         return false;
     }
+    // Before the first declaration, because lowering asks for the size of types.
+    if (!codegen_initialize_target(codegen)) {
+        codegen_free(codegen);
+        type_checker_free(type_checker);
+        ENTRY_CLEANUP();
+        return false;
+    }
 
     // stdlib Phase 0 (Task 4): if main imports non-shim packages, resolve+parse
     // them (topological, leaves-first) and compile each INTO THIS module before

@@ -489,6 +489,35 @@ int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu) {
     return ok;
 }
 
+#if LLVM_AVAILABLE
+// Give the module the data layout of its triple. This must come before any lowering:
+// without a layout LLVM uses its defaults, in which an i64 has the alignment 4. Each
+// size that lowering asks for is then wrong: the payload of an enum, the slot of a
+// channel, the bytes to clear in an array. An optimizer pass also folds a field offset
+// with the layout it finds, so the layout must not change later.
+static int set_module_data_layout(CodeGenerator* codegen) {
+    const char* triple = LLVMGetTarget(codegen->module);
+    LLVMTargetRef target = NULL;
+    char* error = NULL;
+    if (LLVMGetTargetFromTriple(triple, &target, &error)) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to get target: %s", error);
+        LLVMDisposeMessage(error);
+        return 0;
+    }
+    LLVMTargetMachineRef machine = LLVMCreateTargetMachine(
+        target, triple, "generic", "", LLVMCodeGenLevelNone, LLVMRelocDefault, LLVMCodeModelDefault);
+    if (!machine) {
+        codegen_error(codegen, (Position){0, 0, 0, "codegen"}, "Failed to create target machine");
+        return 0;
+    }
+    LLVMTargetDataRef layout = LLVMCreateTargetDataLayout(machine);
+    LLVMSetModuleDataLayout(codegen->module, layout);
+    LLVMDisposeTargetData(layout);
+    LLVMDisposeTargetMachine(machine);
+    return 1;
+}
+#endif
+
 int codegen_initialize_target(CodeGenerator* codegen) {
     if (!codegen) return 0;
     
@@ -517,7 +546,7 @@ int codegen_initialize_target(CodeGenerator* codegen) {
         LLVMDisposeMessage(default_triple);
     }
     
-    return 1;
+    return set_module_data_layout(codegen);
 #else
     return 0;
 #endif
@@ -683,12 +712,6 @@ static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNod
         }
     }
 
-    // Initialize target
-    if (!codegen_initialize_target(codegen)) {
-        codegen_error(codegen, program->pos, "Failed to initialize target");
-        return 0;
-    }
-    
     ProgramNode* prog = (ProgramNode*)program;
     
     // Generate imports (TODO)
@@ -2044,13 +2067,6 @@ int codegen_emit_object_file(CodeGenerator* codegen, const char* filename) {
             return 0;
         }
         
-        // Set target data layout
-        LLVMTargetDataRef target_data = LLVMCreateTargetDataLayout(codegen->target_machine);
-        char* data_layout = LLVMCopyStringRepOfTargetData(target_data);
-        LLVMSetDataLayout(codegen->module, data_layout);
-        LLVMDisposeMessage(data_layout);
-        LLVMDisposeTargetData(target_data);
-        
         if (!codegen->target_triple) {
             LLVMDisposeMessage(target_triple);
         }
@@ -2212,13 +2228,6 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
             return 0;
         }
         
-        // Set target data layout
-        LLVMTargetDataRef target_data = LLVMCreateTargetDataLayout(codegen->target_machine);
-        char* data_layout = LLVMCopyStringRepOfTargetData(target_data);
-        LLVMSetDataLayout(codegen->module, data_layout);
-        LLVMDisposeMessage(data_layout);
-        LLVMDisposeTargetData(target_data);
-        
         if (!codegen->target_triple) {
             LLVMDisposeMessage(target_triple);
         }
@@ -2234,10 +2243,9 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
 
     // Defensive backstop, not a live gate today: the verify at this
     // function's entry already rejects any verifier-visible IR, and nothing
-    // mutates the module between there and here (target-machine setup only
-    // stamps a data layout), so this second check can only fire if a future
-    // refactor removes/reorders the entry check or adds IR mutation in
-    // between. Know its limits either way: LLVMVerifyModule accepts some
+    // mutates the module between there and here, so this second check can only
+    // fire if a future refactor removes/reorders the entry check or adds IR
+    // mutation in between. Know its limits either way: LLVMVerifyModule accepts some
     // shapes that still crash SelectionDAG — the error-union-of-nullable
     // (!?T) module SIGILLs in llvm::EVT::getExtendedSizeInBits despite
     // verifying clean. That class is closed upstream by the type checker's
@@ -2586,25 +2594,6 @@ int codegen_optimize(CodeGenerator* codegen, int level) {
                      "Failed to create target machine for optimization");
         return 0;
     }
-
-    // The module has no datalayout yet — codegen_emit_executable is the only
-    // other place that sets one, and it now runs AFTER this function. Without
-    // it, layout-sensitive folds (e.g. InstCombine collapsing a struct GEP to
-    // a raw byte offset) size and place fields using LLVM's generic default
-    // alignment (i64 ABI-aligned to 4 bytes) instead of this target's real
-    // x86-64 layout (i64 aligned to 8) — the GEP then freezes in the WRONG
-    // (smaller) offset for any field after a narrower one (e.g. `int` after
-    // `bool`), while the struct's actual in-memory layout at runtime still
-    // follows the real target's rules. That mismatch is a silent
-    // misaligned-read miscompile, not a missed optimization: confirmed by
-    // reading back an unrelated pad byte as the value's low word (observed
-    // as `value * 2^32` on affected fixtures). Set it from the same scratch
-    // target machine before any pass runs so folds agree with reality.
-    LLVMTargetDataRef opt_target_data = LLVMCreateTargetDataLayout(tm);
-    char* opt_data_layout = LLVMCopyStringRepOfTargetData(opt_target_data);
-    LLVMSetDataLayout(codegen->module, opt_data_layout);
-    LLVMDisposeMessage(opt_data_layout);
-    LLVMDisposeTargetData(opt_target_data);
 
     const char* pipeline = "default<O1>";
     if (level == 2) pipeline = "default<O2>";
