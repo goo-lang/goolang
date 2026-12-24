@@ -105,8 +105,8 @@ a2f2a453	expression_checker.c	clear expects exactly one argument (map or slice)
 44a7e298	expression_checker.c	comptime call to '%s' from within a package is not yet supported
 05608833	expression_checker.c	comptime parameters are only supported on named functions
 0eb92812	expression_checker.c	comptime-length array cannot bind a generic type parameter (not yet supported)
-5ea25604	expression_checker.c	constant %lld overflows %s
-6d7ca72a	expression_checker.c	constant %s (%lld) overflows %s
+a254a8ab	expression_checker.c	constant %s (%s) overflows %s
+01239384	expression_checker.c	constant %s overflows %s
 8bcce530	expression_checker.c	constant %s%s overflows %s
 8a404ade	expression_checker.c	constant %s%s truncated to integer
 0827c7e0	expression_checker.c	conversion %s() expects exactly one argument

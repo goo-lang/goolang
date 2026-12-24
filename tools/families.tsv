@@ -67,6 +67,7 @@ const-array-bounds-probe	fixture probe (generated source: reject/abort/behaviour
 const-index-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:const_index_reject_probe	tools/teeth/fixture-probe-generated-source/const-index-reject-probe.patch
 constconv-reject-probe	fixture probe (example)	//tests/probes:constconv_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 constelem-reject-probe	fixture probe (example)	//tests/probes:constelem_reject_probe	tools/teeth/fixture-probe-example/reject.sh
+constexact-reject-probe	fixture probe (example)	//tests/probes:constexact_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 constf32-reject-probe	fixture probe (example)	//tests/probes:constf32_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 constf64-reject-probe	fixture probe (example)	//tests/probes:constf64_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 constint8-reject-probe	fixture probe (example)	//tests/probes:constint8_reject_probe	tools/teeth/fixture-probe-example/reject.sh

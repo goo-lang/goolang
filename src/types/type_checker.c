@@ -5456,16 +5456,26 @@ int type_check_return_stmt(TypeChecker* checker, ASTNode* stmt) {
 // whole subtree — not just top-level — is what makes a compound case
 // expression (`-5`, `1+2`) emit at the switch tag's width, matching a bare
 // literal case (`'\n'`, `300`).
-void stamp_int_const_expr_type(ASTNode* node, Type* target) {
-    if (!node) return;
+//
+// A part can be larger than the target although the whole fits it, so the node gets the
+// literal of its result also.
+static void stamp_parts(ASTNode* node, Type* target) {
+    if (!node) { return; }
     node->node_type = target;
     if (node->type == AST_UNARY_EXPR) {
-        stamp_int_const_expr_type(((UnaryExprNode*)node)->operand, target);
+        stamp_parts(((UnaryExprNode*)node)->operand, target);
     } else if (node->type == AST_BINARY_EXPR) {
         BinaryExprNode* b = (BinaryExprNode*)node;
-        stamp_int_const_expr_type(b->left, target);
-        stamp_int_const_expr_type(b->right, target);
+        stamp_parts(b->left, target);
+        stamp_parts(b->right, target);
+    } else {
+        // A leaf has no parts.
     }
+}
+
+void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target) {
+    (void)store_int_constant(checker, node, target);
+    stamp_parts(node, target);
 }
 
 // Correctness arc 4 (j): the shared chan-send representability gate, deduped
@@ -5523,7 +5533,7 @@ int chan_send_const_int_gate(TypeChecker* checker, ASTNode* value_expr,
         return 0;
     int fit = check_const_int_expr_fits(checker, value_expr, elem_type);
     if (fit > 0 && is_untyped_int_const_expr(value_expr))
-        stamp_int_const_expr_type(value_expr, elem_type);
+        stamp_int_const_expr_type(checker, value_expr, elem_type);
     return fit;
 }
 
@@ -5865,7 +5875,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                     // case-expr subtree to the tag's type so codegen emits
                     // the constant at that width directly, closing the
                     // width-mismatched ICmp this fix targets.
-                    stamp_int_const_expr_type(e, tag_type);
+                    stamp_int_const_expr_type(checker, e, tag_type);
                     continue;
                 }
                 const int shift_adapted = adapt_int_shift(checker, e, tag_type);

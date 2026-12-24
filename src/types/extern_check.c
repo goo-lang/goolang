@@ -308,7 +308,7 @@ static bool check_fixed_argument(TypeChecker* checker, ASTNode* arg, Type* param
     // check reported that it does not.
     const int fit = (!matches && type_is_integer(param)) ? check_const_int_expr_fits(checker, arg, param) : 0;
     if (matches || (fit > 0)) {
-        store_int_constant(checker, arg, param);
+        (void)store_int_constant(checker, arg, param);
         return true;
     }
     if (fit == 0) {

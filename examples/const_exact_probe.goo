@@ -1,0 +1,66 @@
+// A constant is computed exactly, and only its result becomes the narrow type: a part
+// of it can be larger. Go printed the expected output.
+package main
+
+import "fmt"
+
+type S struct{ v int32 }
+type N int16
+
+const big = 3000000000
+const tiny int32 = 7
+
+func id(x int32) int32         { return x }
+func ret() int8                { return 1000 * 1000 / 100000 }
+func pair() (int32, uint8)     { return 100000 * 100000 / 100000, 1000 * 1000 / 10000 }
+func vari(xs ...int32) int32   { return xs[0] }
+
+func main() {
+	var a int32 = 100000 * 100000 / 100000
+	var b int32
+	b = 100000 * 100000 / 100000
+	b += 100000 * 100000 / 100000
+	c := S{v: 100000 * 100000 / 100000}
+	d := []int32{100000 * 100000 / 100000}
+	e := [2]int32{1: 100000 * 100000 / 100000}
+	f := map[int32]int32{100000 * 100000 / 100000: 100000 * 100000 / 100000}
+	fmt.Println(a, b, c.v, d[0], e[1], f[100000], f[100000*100000/100000], id(100000*100000/100000), vari(100000*100000/100000))
+	fmt.Println(ret())
+	p, q := pair()
+	fmt.Println(p, q)
+	one := int32(1)
+	fmt.Println(one+100000*100000/100000, 100000*100000/100000-one, one == 100000*100000/10000000000+0, one+big/2, one < 100000*100000/100000)
+	fmt.Println(one<<(1000*1000/100000), one+(1<<40)/(1<<38), one|(1<<40)>>38, one&(-(1<<40)/(1<<39)))
+	var u8 uint8 = 1000 * 1000 / 10000
+	var u8b uint8 = 300 - 200
+	var u8c uint8 = 300 % 256
+	var i8 int8 = -1000 * 1000 / 10000
+	var i8b int8 = 1000 - 1001
+	var n N = 1000 * 1000 / 100
+	var u32 uint32 = 100000 * 100000 / 5
+	var i64 int64 = 100000 * 100000 / 100000
+	fmt.Println(u8, u8b, u8c, i8, i8b, n, u32, i64)
+	ch := make(chan int32, 1)
+	ch <- 100000 * 100000 / 100000
+	fmt.Println(<-ch)
+	switch a {
+	case 100000 * 100000 / 100000:
+		fmt.Println("case")
+	default:
+		fmt.Println("default")
+	}
+	var ip *int32 = &a
+	*ip = 100000 * 100000 / 50000
+	fmt.Println(a)
+	d[0] = 100000 * 100000 / 100000
+	d = append(d, 100000*100000/100000)
+	c.v = 100000 * 100000 / 100000
+	fmt.Println(d[0], d[1], c.v, tiny*(100000*100000/10000000000))
+	g := func(x int32) int32 { return x + 100000*100000/100000 }
+	fmt.Println(g(100000 * 100000 / 100000))
+	var h int32 = int32(100000*100000/100000) + 100000*100000/100000
+	fmt.Println(h, max(one, 100000*100000/100000), min(100000*100000/100000, one))
+	for i := int32(100000 * 100000 / 5000000000); i < 100000*100000/2500000000; i++ {
+		fmt.Println(i)
+	}
+}

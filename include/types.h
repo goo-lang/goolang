@@ -1437,7 +1437,12 @@ int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, T
 // expected has confirmed representability — see type_check_switch_stmt
 // (type_checker.c) for the full rationale; promoted alongside the
 // predicates above for the same cross-TU reuse (Task 1).
-void stamp_int_const_expr_type(ASTNode* node, Type* target);
+void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target);
+// Give an integer constant that fits `target` the literal of its result (see
+// ast_constant_slot), so that no part of it is computed in the width of `target`.
+// False if `value` is no such constant or if its exact value is unknown. Each path that
+// makes a constant narrow calls this one, also an argument of a C function.
+bool store_int_constant(TypeChecker* checker, ASTNode* value, Type* target);
 
 // Correctness arc 4 (j): the shared chan-send representability gate — the
 // arc-3 literal gate deduped from its two send-sink copies and extended to
@@ -1472,9 +1477,6 @@ int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* decla
 // An untyped integer constant in the variable part of a C call has 32 bits. 0: `value`
 // is no untyped integer constant. 1: it has 32 bits now. -1: too large, reported.
 int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value);
-// Give an integer constant that fits `target` the literal of its result, so that no
-// part of it is computed in the width of `target`. Any other value stays as it is.
-void store_int_constant(TypeChecker* checker, ASTNode* value, Type* target);
 
 // Comptime value params Task 3 (fix round 2): does `t` contain a TYPE_ARRAY
 // anywhere in its structure (through nested arrays, slices, pointers,
