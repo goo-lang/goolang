@@ -1,7 +1,8 @@
 // The contract between a freestanding Goo object (`goo build --target`) and the C
 // program that links it. The object refers to these five functions and to no other
 // symbol, and the C program defines them. None of them may return: the Goo code after
-// the call does not exist.
+// the call does not exist. (On ARMv5 it can also need the __aeabi_ division functions of
+// libgcc, because that processor has no divide instruction.)
 //
 // The numbers have 64 bits on each target, because a Goo int has 64 bits. Do not use
 // size_t for them: on a 32-bit target the arguments after it are then wrong.

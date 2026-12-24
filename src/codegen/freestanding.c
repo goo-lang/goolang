@@ -4,11 +4,45 @@
 #include <stdint.h>
 #include <string.h>
 
-// soft-float: a kernel does not save the floating-point registers of the program that it
-// interrupts, and without it even the copy of a struct with a float uses them.
-// Arithmetic on a float is then a call (__muldf3), and the contract refuses it.
+static void initialise_x86(void) {
+    LLVMInitializeX86TargetInfo();
+    LLVMInitializeX86Target();
+    LLVMInitializeX86TargetMC();
+    LLVMInitializeX86AsmPrinter();
+}
+
+static void initialise_arm(void) {
+    LLVMInitializeARMTargetInfo();
+    LLVMInitializeARMTarget();
+    LLVMInitializeARMTargetMC();
+    LLVMInitializeARMAsmPrinter();
+}
+
+static void initialise_riscv(void) {
+    LLVMInitializeRISCVTargetInfo();
+    LLVMInitializeRISCVTarget();
+    LLVMInitializeRISCVTargetMC();
+    LLVMInitializeRISCVAsmPrinter();
+}
+
+// The ARM926EJ-S has no divide instruction, so each division by a variable is a call.
+static const char* const k_arm_division[] = {
+    "__aeabi_idiv", "__aeabi_idivmod", "__aeabi_uidiv", "__aeabi_uidivmod", "__aeabi_ldivmod", "__aeabi_uldivmod", NULL,
+};
+
+// Each row has soft floats: a kernel does not save the floating-point registers of the
+// program that it interrupts, and with hard floats even the copy of a struct with a float
+// uses them. Arithmetic on a float is then a call (__muldf3), and the contract refuses it.
+// ARM has soft floats from its triple. riscv64 has them because the features have no f
+// and no d, as clang does for this triple. The medium code model is for a kernel above
+// 2 GiB.
 static const FreestandingTarget k_targets[] = {
-    {"i386-unknown-none-elf", "i686", "+soft-float", LLVMRelocStatic, LLVMCodeModelDefault},
+    {"armv5te-none-eabi", "arm926ej-s", "", LLVMRelocStatic, LLVMCodeModelDefault, false, k_arm_division,
+     initialise_arm},
+    {"i386-unknown-none-elf", "i686", "+soft-float", LLVMRelocStatic, LLVMCodeModelDefault, false, NULL,
+     initialise_x86},
+    {"riscv64-unknown-none-elf", "generic-rv64", "+m,+a,+c", LLVMRelocStatic, LLVMCodeModelMedium, true, NULL,
+     initialise_riscv},
 };
 
 const FreestandingTarget* freestanding_target_find(const char* triple) {
@@ -21,7 +55,17 @@ const FreestandingTarget* freestanding_target_find(const char* triple) {
 }
 
 const char* freestanding_target_names(void) {
-    return "i386-unknown-none-elf";
+    return "armv5te-none-eabi, i386-unknown-none-elf, riscv64-unknown-none-elf";
+}
+
+void freestanding_select(CodeGenerator* codegen, const FreestandingTarget* target) {
+    target->initialise();
+    codegen->freestanding = target;
+    // LLVM reads the ABI from the fourth part of a triple, and "armv5te-none-eabi" has
+    // three. Without this step the ARM object has other names for its support functions.
+    char* triple = LLVMNormalizeTargetTriple(target->triple);
+    (void)codegen_set_target(codegen, triple, target->cpu, target->features);
+    LLVMDisposeMessage(triple);
 }
 
 // ---- What C can use ----
@@ -74,13 +118,31 @@ static bool is_c_function(const Type* type) {
     return !result || (result->kind == TYPE_VOID) || is_c_scalar(result);
 }
 
-// C trusts that a bool in a register is 0 or 1, and LLVM trusts only the lowest bit. A
-// smaller integer needs nothing here, because an i386 caller extends it. A target whose
-// callers do not (ARM) must add signext and zeroext.
-static void extend_bool_result(CodeGenerator* codegen, LLVMValueRef function, const Type* result) {
-    if (result && (result->kind == TYPE_BOOL)) {
-        const unsigned zeroext = LLVMGetEnumAttributeKindForName("zeroext", strlen("zeroext"));
-        LLVMAddAttributeAtIndex(function, LLVMAttributeReturnIndex, LLVMCreateEnumAttribute(codegen->context, zeroext, 0));
+// A C caller trusts the upper bits of a register that holds a small result, and LLVM
+// leaves them undefined with no attribute. A small parameter needs nothing: with no
+// attribute, the function does not trust its upper bits.
+static const char* result_extension(const FreestandingTarget* target, const Type* result) {
+    switch (result->kind) {
+        case TYPE_BOOL:
+        case TYPE_UINT8:
+        case TYPE_UINT16:
+            return "zeroext";
+        case TYPE_INT8:
+        case TYPE_INT16:
+            return "signext";
+        case TYPE_INT32:
+        case TYPE_UINT32:
+            return target->extends_words ? "signext" : NULL;
+        default:
+            return NULL;
+    }
+}
+
+static void extend_result(CodeGenerator* codegen, LLVMValueRef function, const Type* result) {
+    const char* name = result ? result_extension(codegen->freestanding, result) : NULL;
+    if (name) {
+        const unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
+        LLVMAddAttributeAtIndex(function, LLVMAttributeReturnIndex, LLVMCreateEnumAttribute(codegen->context, kind, 0));
     }
 }
 
@@ -91,9 +153,10 @@ static void export_declaration(CodeGenerator* codegen, TypeChecker* checker, con
         const Variable* symbol = type_checker_lookup_variable(checker, function->name);
         if (value && symbol && is_c_function(symbol->type)) {
             LLVMSetLinkage(value, LLVMExternalLinkage);
-            extend_bool_result(codegen, value, symbol->type->data.function.return_type);
+            extend_result(codegen, value, symbol->type->data.function.return_type);
         }
-    } else if (decl->type == AST_VAR_DECL) {
+    }
+    if (decl->type == AST_VAR_DECL) {
         const VarDeclNode* variables = (const VarDeclNode*)decl;
         for (size_t i = 0; i < variables->name_count; i++) {
             LLVMValueRef value = LLVMGetNamedGlobal(codegen->module, variables->names[i]);
@@ -158,7 +221,8 @@ static bool check_names(CodeGenerator* codegen, ASTNode* const* files, size_t fi
         for (const ASTNode* decl = ((const ProgramNode*)files[i])->decls; decl; decl = decl->next) {
             if (decl->type == AST_FUNC_DECL) {
                 ok = is_allowed_function(codegen, (const FuncDeclNode*)decl) && ok;
-            } else if (decl->type == AST_VAR_DECL) {
+            }
+            if (decl->type == AST_VAR_DECL) {
                 const VarDeclNode* variables = (const VarDeclNode*)decl;
                 for (size_t n = 0; n < variables->name_count; n++) {
                     ok = is_allowed_name(codegen, decl->pos, variables->names[n]) && ok;
@@ -311,25 +375,27 @@ typedef struct ElfLayout {
 static const ElfLayout k_elf32 = {4, 0x20, 0x2E, 0x30, 0x10, 0x14, 0x18, 16, 14};
 static const ElfLayout k_elf64 = {8, 0x28, 0x3A, 0x3C, 0x18, 0x20, 0x28, 24, 6};
 
-static bool is_hook(const char* name) {
-    static const char* const k_hooks[] = {
-        "goo_panic", "goo_panic_n", "goo_bounds_fail", "goo_slice_bounds_fail", "goo_nil_deref_fail",
-    };
-    for (size_t i = 0; i < sizeof(k_hooks) / sizeof(k_hooks[0]); i++) {
-        if (strcmp(k_hooks[i], name) == 0) {
+static bool is_in(const char* const* names, const char* name) {
+    for (size_t i = 0; names && names[i]; i++) {
+        if (strcmp(names[i], name) == 0) {
             return true;
         }
     }
     return false;
 }
 
+static const char* const k_hooks[] = {
+    "goo_panic", "goo_panic_n", "goo_bounds_fail", "goo_slice_bounds_fail", "goo_nil_deref_fail", NULL,
+};
+
 bool freestanding_check_object(CodeGenerator* codegen, const char* object, size_t size) {
-    if ((size < 0x40U) || (memcmp(object, "\177ELF", 4) != 0)) {
+    const uint64_t magic = 0x464C457FU;  // 0x7F and "ELF"
+    if ((size < 0x40U) || (read_field(object, 0, 4) != magic)) {
         codegen_error(codegen, (Position){0}, "internal: the freestanding object is not an ELF file");
         return false;
     }
     const uint64_t symbol_table = 2;  // SHT_SYMTAB
-    const ElfLayout* elf = (object[4] == 1) ? &k_elf32 : &k_elf64;
+    const ElfLayout* elf = (read_field(object, 4, 1) == 1U) ? &k_elf32 : &k_elf64;
     const size_t sections = (size_t)read_field(object, elf->section_offset, elf->word);
     const size_t header = (size_t)read_field(object, elf->section_size, 2);
     const size_t count = (size_t)read_field(object, elf->section_count, 2);
@@ -349,7 +415,7 @@ bool freestanding_check_object(CodeGenerator* codegen, const char* object, size_
         for (size_t symbol = first + elf->symbol_size; symbol < end; symbol += elf->symbol_size) {
             const char* name = &names[read_field(object, symbol, 4)];
             const bool undefined = read_field(object, symbol + elf->symbol_section, 2) == 0U;
-            if (undefined && !is_hook(name)) {
+            if (undefined && !is_in(k_hooks, name) && !is_in(codegen->freestanding->division, name)) {
                 codegen_error(codegen, (Position){0},
                               "the object needs '%s', and a freestanding object has only the hooks of "
                               "goo_freestanding.h", name);

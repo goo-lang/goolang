@@ -1,3 +1,4 @@
+// want armv5te-none-eabi: the object needs '__aeabi_dmul'
 // want: the object needs '__muldf3'
 package float_point
 

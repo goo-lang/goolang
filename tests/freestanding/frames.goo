@@ -103,6 +103,10 @@ func low_byte(x int32) int8 {
 	return int8(x)
 }
 
+func low_word(x uint64) uint32 {
+	return uint32(x)
+}
+
 func low_unsigned(x int32) uint8 {
 	return uint8(x)
 }

@@ -1,4 +1,4 @@
-// The C half of the freestanding probe: a program for i386 Linux with no libc. It calls
+// The C half of the freestanding probe: a Linux program with no libc. It calls
 // each function of frames.goo, and it supplies the five hooks. HOOK_LENGTH is int64_t.
 // The self-test sets it to size_t to show that the probe sees a wrong contract.
 #include <stddef.h>
@@ -8,6 +8,7 @@
 #define goo_bounds_fail goo_bounds_fail_of_the_contract
 #endif
 #include "goo_freestanding.h"
+#include "linux.h"
 #undef goo_bounds_fail
 #ifndef HOOK_LENGTH
 #define HOOK_LENGTH int64_t
@@ -38,6 +39,7 @@ void primes_clear(void);
 int64_t widths(int8_t a, uint8_t b, int16_t c, uint16_t d, int64_t e);
 int8_t low_byte(int32_t x);
 uint8_t low_unsigned(int32_t x);
+uint32_t low_word(uint64_t x);
 bool is_even(int32_t x);
 Task *task_setup(uint8_t id, uint64_t ticks);
 bool task_older(Task *t, uint64_t than);
@@ -50,16 +52,10 @@ void stop(int32_t code);
 uint32_t sum(uint32_t *data, int64_t length, int64_t capacity);
 #endif
 
-static int sys(int number, int a, const void *b, int c) {
-    int result;
-    __asm__ volatile("int $0x80" : "=a"(result) : "a"(number), "b"(a), "c"(b), "d"(c) : "memory");
-    return result;
-}
-
 static void text(const char *s) {
     int n = 0;
     while (s[n] != '\0') { n++; }
-    (void)sys(4, 1, s, n);
+    (void)sys(SYS_WRITE, 1, s, n);
 }
 
 static void hex(uint64_t v) {
@@ -73,7 +69,7 @@ static void hex(uint64_t v) {
 static void show(const char *name, uint64_t v) { text(name); text(" "); hex(v); text("\n"); }
 
 // Each hook reports its arguments and goes back to `probe`, because it must not return.
-static void *back[5];
+static Mark back;
 
 static const char *base_name(const char *path) {
     const char *base = path;
@@ -84,12 +80,12 @@ static const char *base_name(const char *path) {
 _Noreturn static void leave(const char *file) {
     if (file != 0) { text(" in "); text(base_name(file)); }
     text("\n");
-    __builtin_longjmp(back, 1);
+    go_back(&back);
 }
 
 void goo_panic(const char *message) { text("panic: "); text(message); leave(0); }
 void goo_panic_n(const char *message, int64_t length) {
-    text("panic: "); (void)sys(4, 1, message, (int)length); leave(0);
+    text("panic: "); (void)sys(SYS_WRITE, 1, message, (long)length); leave(0);
 }
 _Noreturn void goo_bounds_fail(HOOK_LENGTH index, HOOK_LENGTH length, const char *file, int32_t line) {
     text("index "); hex((uint64_t)index); text(" of "); hex((uint64_t)length);
@@ -101,9 +97,11 @@ void goo_slice_bounds_fail(int64_t low, int64_t high, int64_t max, const char *f
 }
 void goo_nil_deref_fail(const char *file, int32_t line) { text("nil pointer"); (void)line; leave(file); }
 
-#define probe(call) do { if (__builtin_setjmp(back) == 0) { (void)(call); text("no failure: " #call "\n"); } } while (0)
+#define probe(call) do { if (set_mark(&back) == 0) { (void)(call); text("no failure: " #call "\n"); } } while (0)
 
-static void run(void) {
+_Noreturn void run(void);
+
+_Noreturn void run(void) {
     frames_init();
     show("free", frames_free);
     uint32_t first = frame_alloc();
@@ -126,6 +124,8 @@ static void run(void) {
     show("widths", (uint64_t)widths(-1, 255, -300, 65535, 0x100000000));
     show("low byte", (uint64_t)(int64_t)low_byte(0x7fffff80));
     show("low unsigned", low_unsigned(0x7fffff80));
+    // A riscv64 caller trusts that the function extended bit 31 to the upper half.
+    show("low word", low_word(0x1234567880000000) == 0x80000000U);
     show("even", is_even(0x7ffffffe));
     show("odd", is_even(0x7fffffff));
     show("variable", (uint64_t)(int64_t)signed_byte);
@@ -150,12 +150,6 @@ static void run(void) {
     show("slice", sum(&first, 1, 1));
 #endif
     text("end\n");
-}
-
-_Noreturn void _start(void) {
-    // Linux gives a stack with the alignment 16, and _start has no return address.
-    __asm__ volatile("andl $-16, %%esp" ::: "memory");
-    run();
-    (void)sys(1, 0, 0, 0);
+    (void)sys(SYS_EXIT, 0, 0, 0);
     __builtin_unreachable();
 }

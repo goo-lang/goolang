@@ -15,6 +15,12 @@ struct FreestandingTarget {
     const char* features;
     LLVMRelocMode reloc;
     LLVMCodeModel code_model;
+    // A C caller trusts that a 32-bit result fills a 64-bit register with its sign.
+    bool extends_words;
+    // The division functions that the kernel takes from libgcc, up to a NULL, or NULL if the
+    // processor divides itself. The object may refer to them besides the hooks.
+    const char* const* division;
+    void (*initialise)(void);
 };
 
 // The row of the target table for a triple, or NULL. The table is closed: each row is
@@ -24,6 +30,9 @@ const FreestandingTarget* freestanding_target_find(const char* triple);
 
 // The triples of the table, for an error message.
 const char* freestanding_target_names(void);
+
+// Make the module one for this target. Call it before the first lowering.
+void freestanding_select(CodeGenerator* codegen, const FreestandingTarget* target);
 
 // Between lowering and the optimizer: refuse func main and the reserved names, give C the
 // symbols that it can use, and remove each call that LLVM would add for a memory intrinsic. `files` are the

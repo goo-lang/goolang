@@ -268,9 +268,10 @@ goo_script_probe(
     env = _TARGET_CPU_ENV,
 )
 
-# `goo build --target i386-unknown-none-elf`: the object links with a C program that has
-# no libc, the program runs, and each program that needs a runtime is refused. The pinned
-# clang, ld.lld and llvm-nm do the C part.
+# `goo build --target`: the object links with a C program that has no libc, the program runs,
+# and each program that needs a runtime is refused. The pinned clang, ld.lld and llvm-nm do
+# the C part. The ARM and riscv64 programs run in qemu-arm and qemu-riscv64 (package
+# qemu-user).
 _FREESTANDING_DATA = [
     "//include:goo_freestanding.h",
     "//tests/freestanding:fixtures",
@@ -285,7 +286,7 @@ _FREESTANDING_DATA = [
     name = "freestanding_" + name,
     size = "small",
     script = "//:scripts/freestanding_probe.sh",
-    args = [mode],
+    args = args,
     data = _FREESTANDING_DATA,
     env = {
         "FREESTANDING_FIXTURE": "$(rootpath //tests/freestanding:frames.goo)",
@@ -294,17 +295,21 @@ _FREESTANDING_DATA = [
         "HERMETIC_LLD": "$(rootpath @llvm_toolchain_llvm//:bin/ld.lld)",
         "HERMETIC_NM": "$(rootpath @llvm_toolchain_llvm//:bin/llvm-nm)",
     },
-) for name, mode in [
-    ("run", "run"),
-    ("refuse", "refuse"),
-    ("selftest", "--self-test"),
+) for name, args in [
+    ("run_arm", ["run", "armv5te-none-eabi"]),
+    ("run_i386", ["run", "i386-unknown-none-elf"]),
+    ("run_riscv64", ["run", "riscv64-unknown-none-elf"]),
+    ("refuse", ["refuse"]),
+    ("selftest", ["--self-test"]),
 ]]
 
 test_suite(
     name = "freestanding_probe",
     tests = [
         ":freestanding_refuse",
-        ":freestanding_run",
+        ":freestanding_run_arm",
+        ":freestanding_run_i386",
+        ":freestanding_run_riscv64",
         ":freestanding_selftest",
     ],
 )

@@ -15,6 +15,7 @@ free 3ff
 widths 10000ffd1
 low byte ffffffffffffff80
 low unsigned 80
+low word 1
 even 1
 odd 0
 variable 64

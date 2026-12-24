@@ -14,6 +14,7 @@ large_local
 low_bit
 low_byte
 low_unsigned
+low_word
 none_sum
 primes_clear
 primes_part

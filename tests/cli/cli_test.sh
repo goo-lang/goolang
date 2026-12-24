@@ -533,7 +533,7 @@ check flag_expect_value      1 "" "goo: error: --expect takes one value, 'deadlo
 
 # --target writes one object for another machine, so an option about the host, a run or
 # another output is one diagnostic. tests/freestanding holds what the object can contain.
-check flag_target_unknown    1 "" "goo: error: --target=arm: not a known target (known: i386-unknown-none-elf)" "$COMPILER" build --target=arm -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_target_unknown    1 "" "goo: error: --target=arm: not a known target (known: armv5te-none-eabi, i386-unknown-none-elf, riscv64-unknown-none-elf)" "$COMPILER" build --target=arm -o "$WORK/flag_bin" "$WORK/ok.goo"
 check flag_target_run        1 "" "goo: error: --target cannot be used with 'goo run'" "$COMPILER" run --target=i386-unknown-none-elf "$WORK/ok.goo"
 check flag_target_test       1 "" "goo: error: --target cannot be used with 'goo test'" "$COMPILER" test --target=i386-unknown-none-elf "$WORK/goodsig"
 check flag_target_sim        1 "" "goo: error: --target cannot be used with --sim" "$COMPILER" build --target=i386-unknown-none-elf --sim -o "$WORK/flag_bin" "$WORK/ok.goo"

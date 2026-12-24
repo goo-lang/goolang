@@ -2,10 +2,14 @@
 # readers, so the two builds link the same archives:
 #   third_party/llvm/llvm.bzl  `llvm-config --link-static --libs <these>`
 #   Makefile LLVM_COMPONENTS   the same command, for `make lexer-legacy`
-# native and webassembly are the two targets src/codegen/codegen.c initialises.
+# native and webassembly are the two targets src/codegen/codegen.c initialises. x86, arm
+# and riscv are the targets of goo --target (src/codegen/freestanding.c).
 core
 analysis
 passes
 native
 bitwriter
 webassembly
+x86
+arm
+riscv

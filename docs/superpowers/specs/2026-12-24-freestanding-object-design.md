@@ -15,7 +15,8 @@ goes to C, static data beyond what the compiler has now.
 
 ## The contract
 
-**A freestanding object refers only to the five failure hooks.** The compiler reads
+**A freestanding object refers only to the five failure hooks.** (ARMv5 has one addition,
+the division functions, see the target table.) The compiler reads
 the undefined symbols of the object that it wrote, and refuses each other symbol.
 
 The check reads the object and not the IR, because the back end of LLVM adds library
@@ -41,7 +42,28 @@ hook reads a wrong length and a bad file pointer (measured).
 ## The target table
 
 `src/codegen/freestanding.c` holds a closed table: triple, CPU, features, relocation
-model, code model. Stage 1 has one row, `i386-unknown-none-elf` (CPU `i686`, soft floats, static).
+model, code model, the extension of a 32-bit result, and the permitted division functions.
+
+| Triple | CPU and features | Code model | Division functions |
+|---|---|---|---|
+| `armv5te-none-eabi` | `arm926ej-s` | default | `__aeabi_idiv`, `__aeabi_uidiv`, `__aeabi_idivmod`, `__aeabi_uidivmod`, `__aeabi_ldivmod`, `__aeabi_uldivmod` |
+| `i386-unknown-none-elf` | `i686`, soft floats | default | none |
+| `riscv64-unknown-none-elf` | `rv64imac` | medium | none |
+
+- **ARMv5 division.** The ARM926EJ-S has no divide instruction, so each `a / b` with a
+  variable `b` is a call. A rule that refuses it would refuse most kernel code. The kernel
+  links libgcc or writes the functions. i386 needs a helper only for 64 bits, and the rule
+  stays strict there.
+- **riscv64 ABI.** The object has the ABI `lp64`, the default of clang for this triple. The
+  plan said `lp64d`. That ABI passes floats in floating-point registers, and a kernel does
+  not save them. ld.lld refuses to link an object of the other ABI, so a mistake is loud.
+- **riscv64 code model.** A kernel runs above 2 GiB, where the default model cannot reach
+  its data. The gate links the program at 4 GiB.
+- **Small results.** A C caller trusts the upper bits of the register, so a function gets
+  `signext` or `zeroext` on its result. On riscv64 a 32-bit result, also `uint32`, is
+  extended with its sign.
+- **ARM triple.** LLVM reads the ABI from the fourth part of a triple. The compiler
+  normalises the name first, or the object calls `__udivsi3` in place of `__aeabi_uidiv`.
 
 A closed table has one tested set of values for each row. Free flags for the features
 and the code model would permit a wrong combination that gives bad code with no error.
@@ -79,7 +101,7 @@ of two `int` variables therefore calls `__divdi3` on i386, and the check refuses
 
 | Cause | Message |
 |---|---|
-| An unknown triple | `--target=<triple>: not a known target (known: i386-unknown-none-elf)` |
+| An unknown triple | `--target=<triple>: not a known target (known: <the rows>)` |
 | `--target` with a host mode | `--target cannot be used with <option>` |
 | `func main` | `a freestanding object has no func main, because nothing calls it` |
 | An initialiser that needs code | `the initialiser of '<name>' needs code at start, and a freestanding object has no start code` |
@@ -91,10 +113,11 @@ instruction (stage 4).
 
 ## The gate
 
-`//tests/probes:freestanding_probe` compiles a Goo file for i386, links it with a C
+`//tests/probes:freestanding_probe` compiles a Goo file for each target, links it with a C
 file that includes the contract header, runs the program and compares its output. The
 pinned `clang` and `ld.lld` do the C part. The C file has its own `_start` and makes
-its system calls directly, so the program needs no 32-bit libc.
+its system calls directly, so the program needs no libc of the target. The ARM and riscv64
+programs run in `qemu-arm` and `qemu-riscv64` (package `qemu-user`).
 
 The gate must be able to fail. Its self-test has three controls:
 
@@ -103,13 +126,11 @@ The gate must be able to fail. Its self-test has three controls:
 3. A C file that calls a Goo function with a slice parameter. The link fails.
 
 An i386 program runs on an x86-64 machine only if the kernel permits it. If it does not,
-the gate fails and says so. It does not skip.
+or if an emulator is missing, the gate fails and says so. It does not skip.
 
 ## Later stages
 
-2. ARMv5 and riscv64: two rows and their back ends. A narrow integer result then needs
-   `signext` or `zeroext`. An i386 caller extends it itself, so stage 1 has only the
-   attribute for `bool`.
+2. ARMv5 and riscv64: done, in the target table above.
 3. `extern "C" func`, with a type for `size_t` and variadic calls.
 4. Locals whose address goes to C, and source positions in the messages.
 5. Static data for more initialisers. Today a constant expression such as `4 * 1024`

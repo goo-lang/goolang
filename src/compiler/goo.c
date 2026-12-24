@@ -1836,9 +1836,7 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         return false;
     }
     if (options->freestanding != NULL) {
-        codegen->freestanding = options->freestanding;
-        (void)codegen_set_target(codegen, options->freestanding->triple, options->freestanding->cpu,
-                                 options->freestanding->features);
+        freestanding_select(codegen, options->freestanding);
     }
     // Before the first declaration, because lowering asks for the size of types.
     if (!codegen_initialize_target(codegen)) {

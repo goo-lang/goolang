@@ -7,6 +7,7 @@ filegroup(
         "caller.c",
         "expected.txt",
         "frames.goo",
+        "linux.h",
         "symbols.txt",
     ] + glob(["refuse/*.goo"]),
     visibility = ["//tests/probes:__pkg__"],

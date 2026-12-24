@@ -31,7 +31,8 @@ host with AVX2 to run the haswell build.
 
 `goo build --target i386-unknown-none-elf -O 2 -o frames.o frames.goo` writes one ELF
 object for a C kernel. There is no Goo runtime, no libc and no start code, and nothing
-is linked. The design is
+is linked. The targets are `i386-unknown-none-elf`, `armv5te-none-eabi` and
+`riscv64-unknown-none-elf` (`rv64imac`, ABI `lp64`). The design is
 `docs/superpowers/specs/2026-12-24-freestanding-object-design.md`.
 
 - **The contract is one rule.** The object may refer only to the five failure hooks of
@@ -39,6 +40,8 @@ is linked. The design is
   reads the symbol table of the finished object, so it also sees the calls that the
   back end adds (`__udivdi3` for a division of two 64-bit integers on i386). When the
   check fails, no file is written.
+- One addition for `armv5te-none-eabi`: the processor has no divide instruction, so the
+  object may also call the `__aeabi_` division functions of libgcc. The kernel links them.
 - The rule refuses each form that allocates or needs the runtime: `append`, a map, a
   goroutine, `defer`, `println`, a local whose address escapes, a closure that captures,
   `error("...")`, and `==` on two strings.
@@ -58,8 +61,9 @@ is linked. The design is
   that the gate runs.
 
 Gated by `//tests/probes:freestanding_probe` (`scripts/freestanding_probe.sh`). It links
-`tests/freestanding/frames.goo` with `caller.c`, a C program with no libc, and runs the
-i386 program. The machine must run 32-bit programs. If it does not, the gate fails.
+`tests/freestanding/frames.goo` with `caller.c`, a C program with no libc, for each target
+and runs it. The machine must run 32-bit programs and have `qemu-arm` and `qemu-riscv64`
+(package `qemu-user`). If one of these is missing, the gate fails.
 
 ## Linking
 

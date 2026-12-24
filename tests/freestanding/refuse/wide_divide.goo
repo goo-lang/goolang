@@ -1,3 +1,4 @@
+// only: i386-unknown-none-elf
 // want: the object needs '__udivdi3'
 package wide_divide
 
