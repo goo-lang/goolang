@@ -321,6 +321,7 @@ goo_cc_library(
         ":tc_fctx",
         ":terminating_stmt",
         ":types",
+        "//include:c_abi_h",
         "//include:comptime_h",
         "//include:diagnostic_h",
         "//include:embedding_h",
