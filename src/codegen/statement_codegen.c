@@ -2639,16 +2639,6 @@ static bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBo
 }
 #endif
 
-// The type of parameter `index` of the function that a go statement starts, or
-// NULL when there is no such parameter.
-static Type* go_param_type(const Type* function, size_t index) {
-    if (!function || (function->kind != TYPE_FUNCTION) ||
-        (index >= function->data.function.param_count)) {
-        return NULL;
-    }
-    return function->data.function.param_types[index];
-}
-
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available for go statements");
@@ -2899,37 +2889,21 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     }
     LLVMTypeRef callee_ty = LLVMGlobalGetValueType(callee);
 
-    // Evaluate the call arguments (in the caller's block).
-    GoBox box = {0};
-    for (ASTNode* a = call->args; a; a = a->next) {
-        ValueInfo* av = codegen_generate_expression(codegen, checker, a);
-        if (!av) {
-            free(box.items);
-            value_info_free(func_val);
-            return 0;
-        }
-        // Auto-load lvalue args (bare field selectors return the field's
-        // ADDRESS) — box the VALUE, snapshotted at the go statement (Go
-        // semantics), not a pointer into the enclosing frame. Same idiom
-        // as the if/for/unary/receiver load sites.
-        if (av->is_lvalue && av->goo_type) {
-            LLVMTypeRef at = codegen_type_to_llvm(codegen, av->goo_type);
-            if (at) {
-                av->llvm_value = LLVMBuildLoad2(codegen->builder, at,
-                                                av->llvm_value, "go_arg_load");
-                av->is_lvalue = 0;
-            }
-        }
-        Type* param = go_param_type(func_val->goo_type, box.count);
-        if (!codegen_coerce_arg_to_param(codegen, checker, param, av, a->pos)) {
-            value_info_free(av);
-            free(box.items);
-            value_info_free(func_val);
-            return 0;
-        }
-        go_box_push(&box, av->llvm_value, NULL);
-        value_info_free(av);
+    // Evaluate the call arguments (in the caller's block), with the conversions
+    // of a plain call. Each one is a value, taken now (Go semantics). A variadic
+    // pack is on the heap, because the goroutine can live longer than this
+    // function.
+    LLVMValueRef* args = NULL;
+    size_t argc = 0;
+    if (!codegen_emit_call_args(codegen, checker, call, func_val->goo_type, &args, &argc)) {
+        value_info_free(func_val);
+        return 0;
     }
+    GoBox box = {0};
+    for (size_t i = 0; i < argc; i++) {
+        go_box_push(&box, args[i], NULL);
+    }
+    free(args);
     box.arg_count = box.count;
     if (!go_box_retain_held(codegen, go_stmt->call, &box)) {
         codegen_error(codegen, stmt->pos,
