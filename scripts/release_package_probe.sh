@@ -69,8 +69,19 @@ func main() {
 }
 GOO
 
+# The files that a public package must not miss: its own licence, the text of
+# each licence that it carries, and what a person needs before the first run.
+DOCS="LICENSE README.md licenses/README.md licenses/go.txt licenses/llvm.txt licenses/nng.txt licenses/zlib.txt licenses/zstd.txt"
+
 # Run the extracted toolchain: unrelated cwd, both variables unset.
 run_extracted() {
+	local doc
+	for doc in $DOCS; do
+		if [ ! -s "$WORK/root/share/doc/goo/$doc" ]; then
+			echo "$PROBE: the release package holds no share/doc/goo/$doc" >"$WORK/run.log"
+			return 1
+		fi
+	done
 	# The sim archive ships beside the production one: `goo --sim` links it.
 	# Checked here so the self-test's victim loop reaches it.
 	if [ ! -s "$WORK/root/lib/libgoo_runtime_sim.a" ]; then
@@ -125,10 +136,11 @@ if [ "$SELFTEST" -eq 0 ]; then
 	exit 0
 fi
 
-# --- self-test: THREE injections, because one lookup passing does not prove the
-# --- others run at all. Each asserts the removal landed before trusting red.
+# --- self-test: one injection for each lookup and each document, because one that
+# --- passes does not prove that the others run at all. Each asserts the removal
+# --- landed before trusting red.
 fail=0
-for victim in lib/goostd lib/libgoo_runtime.a lib/libgoo_runtime_sim.a; do
+for victim in lib/goostd lib/libgoo_runtime.a lib/libgoo_runtime_sim.a $(printf 'share/doc/goo/%s ' $DOCS); do
 	extract
 	rm -rf "${WORK:?}/root/$victim"
 	if [ -e "$WORK/root/$victim" ]; then
@@ -146,5 +158,5 @@ for victim in lib/goostd lib/libgoo_runtime.a lib/libgoo_runtime_sim.a; do
 	fi
 done
 [ $fail -ne 0 ] && exit 1
-echo "$PROBE --self-test: PASS (both tier-2 lookups and the sim archive are load-bearing)"
+echo "$PROBE --self-test: PASS (both tier-2 lookups, the sim archive and each document are load-bearing)"
 exit 0

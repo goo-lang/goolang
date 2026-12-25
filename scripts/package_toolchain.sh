@@ -9,6 +9,7 @@
 #     <root>/lib/goostd/<pkg>/...
 #     <root>/lib/libgoo_runtime.a
 #     <root>/lib/libgoo_runtime_sim.a
+#     <root>/share/doc/goo/{LICENSE,README.md,licenses/}
 #
 # needs no environment variable and no wrapper. See ADR 0006.
 #
@@ -93,17 +94,27 @@ for entry in $PKGS; do
 done
 [ "$count" -ge 9 ] || { echo "package_toolchain: only $count stdlib packages staged" >&2; exit 1; }
 
+# The licences. bin/goo holds LLVM, zlib and zstd, the runtime archive holds
+# NNG, and lib/goostd holds source from Go. All but the zlib licence ask for their
+# text in a binary copy, and a complete list is simpler to check.
+DOC="$STAGE/$NAME/share/doc/goo"
+mkdir -p "$DOC/licenses"
+cp -L "$ROOT/LICENSE" "$ROOT/tools/release/README.md" "$DOC/"
+cp -L "$ROOT"/third_party/licenses/*.txt "$ROOT/third_party/licenses/README.md" "$DOC/licenses/"
+
 # The toolchain record, when a container build produced one (ADR 0006 wants a
 # published artifact to name what built it). Absent on a native build.
 [ -f /etc/goo-toolchain.txt ] && cp /etc/goo-toolchain.txt "$STAGE/$NAME/lib/goo-toolchain.txt"
 
 if [ "$STAGE_ONLY" -eq 1 ]; then
-	mkdir -p "$PREFIX/bin" "$PREFIX/lib"
+	mkdir -p "$PREFIX/bin" "$PREFIX/lib" "$PREFIX/share/doc"
 	cp "$STAGE/$NAME/bin/goo" "$PREFIX/bin/goo"
 	cp "$STAGE/$NAME/lib/libgoo_runtime.a" "$PREFIX/lib/libgoo_runtime.a"
 	cp "$STAGE/$NAME/lib/libgoo_runtime_sim.a" "$PREFIX/lib/libgoo_runtime_sim.a"
 	rm -rf "$PREFIX/lib/goostd"
 	cp -r "$STAGE/$NAME/lib/goostd" "$PREFIX/lib/goostd"
+	rm -rf "$PREFIX/share/doc/goo"
+	cp -r "$DOC" "$PREFIX/share/doc/goo"
 	[ -f "$STAGE/$NAME/lib/goo-toolchain.txt" ] && \
 	    cp "$STAGE/$NAME/lib/goo-toolchain.txt" "$PREFIX/lib/goo-toolchain.txt"
 	echo "installed: $PREFIX/bin/goo with $count stdlib packages at $PREFIX/lib/goostd"
