@@ -39,6 +39,14 @@ node on the wait queue of the object, and the worker runs the next goroutine. So
 - **Lock order:** wait-queue lock, then timer lock, then scheduler mutex.
 - **Test hook.** `GOO_TEST_PARK_DELAY_NS` adds a delay before a park, to make the
   window of a lost wake wide.
+- **Each value of an unbuffered channel has a number.** A sender waits until the
+  count of the taken values gets to its own number (`rv_sent` and `rv_taken` in
+  `goo_channel_t`). It must not wait for an empty slot: a receiver that answers on the
+  same channel, or a second sender, fills the slot again before the first sender runs.
+  Then the first sender waited for ever, or panicked after a `close` although its value
+  arrived. Gated by the golden fixture `chan_both_directions` and by the two `live_chan_`
+  programs of `//tests/probes:sim_deadlock_probe`, where the earlier code deadlocked on
+  half of the seeds.
 
 ## Known limits
 
@@ -49,9 +57,6 @@ node on the wait queue of the object, and the worker runs the next goroutine. So
   When main blocks and no goroutine is alive, the runtime aborts with code 2
   (`sched_main_instant_check_locked`). It has no check for the shape with parked
   goroutines, because main is not a goroutine. `--sim` reports it (`deadlock`).
-- **A rendezvous sender can panic after its value was taken.** This needs a second
-  sender and a `close` of the channel while the first sender wakes. Go also panics
-  for the second sender there, but not for the first.
 - **ThreadSanitizer does not see goroutine switches.** The runtime has no TSan fiber
   calls, so a program whose goroutines park is built with `-fno-sanitize=thread`
   (`_PARKS_COPTS` in `tests/concurrency/BUILD`). See `docs/SANITIZERS.md`.
