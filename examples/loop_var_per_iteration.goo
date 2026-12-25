@@ -1,0 +1,221 @@
+// Each iteration of a loop has its own variables, as in Go 1.22. The address of a
+// loop variable therefore stays the address of that iteration's variable. The
+// expected output is the output of Go.
+package main
+
+import "fmt"
+
+type Node struct {
+	v    int
+	next *Node
+}
+
+type List struct {
+	all []*int
+}
+
+func id(p *int) *int { return p }
+
+func show(p *int) { fmt.Println("deferred", *p) }
+
+func list(name string, ps []*int) {
+	fmt.Print(name)
+	for _, p := range ps {
+		fmt.Print(" ", *p)
+	}
+	fmt.Println()
+}
+
+// The next variable starts with the value from before the post statement, and the
+// post statement changes the new variable only.
+func threeClauses() {
+	var ps []*int
+	for i := 0; i < 3; i++ {
+		ps = append(ps, &i)
+	}
+	list("three", ps)
+	ps = nil
+	for i, j := 0, 10; i < j; i, j = i+1, j-2 {
+		ps = append(ps, &i)
+		ps = append(ps, &j)
+	}
+	list("two names", ps)
+	ps = nil
+	for i := 0; i < 10; i++ {
+		ps = append(ps, &i)
+		i = i + 2
+		if i == 5 {
+			continue
+		}
+		*ps[0] = 100
+	}
+	list("body writes", ps)
+	ps = nil
+	for i := 0; i < 3; {
+		ps = append(ps, &i)
+		i++
+	}
+	list("no post", ps)
+}
+
+// The address stays in the function, but it lives longer than its iteration.
+func heldByLocal() {
+	var last *int
+	for i := 0; i < 3; i++ {
+		x := id(&i)
+		y := x
+		if last != nil {
+			fmt.Println("last", *last, last == y)
+		}
+		last = y
+	}
+	for i := 0; i < 3; i++ {
+		x := i * 10
+		fmt.Println("body local", *last)
+		last = &x
+	}
+	fmt.Println("body local", *last)
+	for n := (Node{}); n.v < 3; n.v++ {
+		if n.next != nil {
+			fmt.Println("self", n.v, n.next.v, n.next == &n)
+		}
+		n.next = &n
+	}
+	var word *string
+	for s := "a"; len(s) < 7; s = s + "b" {
+		s = s + "c"
+		if word != nil {
+			fmt.Println("string", *word, s)
+		}
+		word = &s
+	}
+}
+
+func ranges() {
+	var ps []*int
+	var words []*string
+	for i, w := range []string{"a", "bb"} {
+		ps = append(ps, &i)
+		words = append(words, &w)
+	}
+	list("slice", ps)
+	fmt.Println(*words[0], *words[1])
+	ps = nil
+	for i, v := range [2]int{40, 50} {
+		ps = append(ps, &i)
+		ps = append(ps, &v)
+	}
+	list("array", ps)
+	ps = nil
+	for i := range 3 {
+		ps = append(ps, &i)
+	}
+	list("integer", ps)
+	ps = nil
+	for i := range "xyz" {
+		ps = append(ps, &i)
+	}
+	list("text", ps)
+	ps = nil
+	c := make(chan int, 2)
+	c <- 7
+	c <- 8
+	close(c)
+	for v := range c {
+		ps = append(ps, &v)
+	}
+	list("channel", ps)
+	ps = nil
+	for k, v := range map[int]int{1: 10, 2: 20} {
+		ps = append(ps, &k)
+		ps = append(ps, &v)
+	}
+	fmt.Println("map", *ps[0]+*ps[2], *ps[1]+*ps[3])
+}
+
+func labels() {
+	var ps []*int
+outer:
+	for i := 0; i < 4; i++ {
+		for j := 0; j < 4; j++ {
+			ps = append(ps, &j)
+			if j == i {
+				ps = append(ps, &i)
+				continue outer
+			}
+			if i == 3 {
+				break outer
+			}
+		}
+	}
+	list("labels", ps)
+}
+
+func deferred() {
+	for i := 0; i < 2; i++ {
+		defer show(&i)
+	}
+	for _, v := range []int{7, 8} {
+		defer show(&v)
+	}
+}
+
+// A header variable keeps its value for the next iteration, so it can hold the
+// address of a body variable of the iteration before.
+func carried() {
+	first := -1
+	for i, p := 0, &first; i < 3; i++ {
+		v := i * 10
+		fmt.Println("carried", i, *p)
+		p = &v
+	}
+}
+
+// The holder lives in the outer loop, so it lives longer than one iteration of the
+// inner loop, but its address does not leave the outer iteration.
+func heldByOuterLoop() {
+	for i := 0; i < 2; i++ {
+		first := -1
+		last := &first
+		for j := 0; j < 3; j++ {
+			fmt.Println("nested", i, j, *last)
+			last = &j
+		}
+		fmt.Println("nested", i, "end", *last)
+	}
+}
+
+func (l *List) fill() {
+	for i := 0; i < 3; i++ {
+		l.all = append(l.all, &i)
+	}
+}
+
+func pointers[T any](xs []T) []*T {
+	var out []*T
+	for _, x := range xs {
+		out = append(out, &x)
+	}
+	return out
+}
+
+func main() {
+	threeClauses()
+	heldByLocal()
+	ranges()
+	labels()
+	deferred()
+	carried()
+	heldByOuterLoop()
+	var l List
+	l.fill()
+	list("method", l.all)
+	list("generic", pointers([]int{4, 5}))
+	list("literal", func() []*int {
+		var ps []*int
+		for i := 0; i < 2; i++ {
+			ps = append(ps, &i)
+		}
+		return ps
+	}())
+}

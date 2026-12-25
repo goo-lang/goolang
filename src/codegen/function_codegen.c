@@ -29,6 +29,11 @@
 // string passed to fmt.Println, on the stack. No release path frees a
 // promoted slot, so promoting those would leak in almost every program.
 //
+// A local that a LOOP declares has a second way to (2): Go gives it a new
+// variable in each iteration, and one stack slot cannot be two variables. So it
+// also moves when its address may outlive the ITERATION, that is, when a local
+// that lives longer may hold it (escape_outlives_iteration).
+//
 // SOUNDNESS IS ASYMMETRIC, as in include/escape_core.h. An extra promotion
 // leaks one slot. A missed one dangles. So this walk must reach every node
 // that can hold `&x`, and an unknown node kind sets `all_roots` rather than
@@ -39,6 +44,18 @@
 // struct around its own pre-pass.
 
 #define ESCAPE_MAX_NAMES 256
+#define ESCAPE_NO_LOOP (-1)
+typedef struct {
+    const char* name;  // borrowed from the AST
+    // The innermost loop that makes this variable again in each iteration, as an
+    // index into loop_parent, or ESCAPE_NO_LOOP.
+    int loop;
+    // A header variable of a three-clause loop: the next iteration starts with
+    // its value, so what it holds lives as long as the loop.
+    bool carried;
+    bool may_hold_address;
+} EscapeDecl;
+
 typedef struct {
     const char* names[ESCAPE_MAX_NAMES];  // roots of `&x`, borrowed from the AST
     // The root goes to the heap whatever local_escape says. Set for the
@@ -50,6 +67,16 @@ typedef struct {
     // or `names` overflowed. Either way a root may be missing.
     bool all_roots;
     bool has_go;
+    // Every local that the walk saw a declaration of. A name that is absent, and
+    // every name once a table is full (decls_incomplete), counts as a variable
+    // of a loop when it is a root and as a longer-lived one when it is a holder.
+    EscapeDecl decls[ESCAPE_MAX_NAMES];
+    size_t decl_count;
+    int loop_parent[ESCAPE_MAX_NAMES];
+    int loop_count;
+    int loop;             // the loop that the walk is in, or ESCAPE_NO_LOOP
+    bool in_loop_init;
+    bool decls_incomplete;
     // The declaration whose local_escape verdicts apply, or NULL when there is
     // none (a function literal, which local_escape does not analyse as a unit).
     // NULL makes every root escape.
@@ -90,6 +117,68 @@ static void escape_add(const char* name, bool forced) {
     }
     g_escape.forced[g_escape.count] = forced;
     g_escape.names[g_escape.count++] = name;
+}
+
+static bool type_may_hold_address(const Type* type) {
+    if (!type) { return true; }
+    switch (type->kind) {
+        case TYPE_BOOL:
+        case TYPE_INT8:
+        case TYPE_INT16:
+        case TYPE_INT32:
+        case TYPE_INT64:
+        case TYPE_UINT8:
+        case TYPE_UINT16:
+        case TYPE_UINT32:
+        case TYPE_UINT64:
+        case TYPE_FLOAT32:
+        case TYPE_FLOAT64:
+        case TYPE_STRING:
+        case TYPE_CHAR:
+            return false;
+        case TYPE_ARRAY:
+            return type_may_hold_address(type->data.array.element_type);
+        default:
+            return true;
+    }
+}
+
+static void escape_note_decl(const char* name, const Type* type) {
+    if (!name) { return; }
+    if (g_escape.decl_count >= (size_t)ESCAPE_MAX_NAMES) {
+        g_escape.decls_incomplete = true;
+        return;
+    }
+    g_escape.decls[g_escape.decl_count++] = (EscapeDecl){
+        .name = name,
+        .loop = g_escape.loop,
+        .carried = g_escape.in_loop_init,
+        .may_hold_address = type_may_hold_address(type),
+    };
+}
+
+static void escape_walk(ASTNode* n);
+
+static void escape_walk_loop(ForStmtNode* s) {
+    const int outer_loop = g_escape.loop;
+    const bool outer_init = g_escape.in_loop_init;
+    escape_walk(s->range_expr);
+    if (g_escape.loop_count < ESCAPE_MAX_NAMES) {
+        g_escape.loop_parent[g_escape.loop_count] = outer_loop;
+        g_escape.loop = g_escape.loop_count++;
+    } else {
+        g_escape.decls_incomplete = true;
+    }
+    g_escape.in_loop_init = true;
+    escape_walk(s->init);
+    g_escape.in_loop_init = false;
+    escape_note_decl(s->key_name, NULL);
+    escape_note_decl(s->value_name, NULL);
+    escape_walk(s->condition);
+    escape_walk(s->post);
+    escape_walk(s->body);
+    g_escape.loop = outer_loop;
+    g_escape.in_loop_init = outer_init;
 }
 
 // Does the method `sel`, called on a receiver of type `recv`, keep or return
@@ -212,17 +301,20 @@ static void escape_walk(ASTNode* n) {
             }
             case AST_IF_LET_STMT: {
                 IfLetStmtNode* s = (IfLetStmtNode*)n;
+                escape_note_decl(s->var_name, NULL);
                 escape_walk(s->nullable_expr); escape_walk(s->then_stmt); escape_walk(s->else_stmt);
                 break;
             }
-            case AST_FOR_STMT: {
-                ForStmtNode* s = (ForStmtNode*)n;
-                escape_walk(s->init); escape_walk(s->condition); escape_walk(s->post);
-                escape_walk(s->range_expr); escape_walk(s->body);
+            case AST_FOR_STMT: escape_walk_loop((ForStmtNode*)n); break;
+            case AST_RETURN_STMT: escape_walk(((ReturnStmtNode*)n)->values); break;
+            case AST_VAR_DECL: {
+                VarDeclNode* v = (VarDeclNode*)n;
+                for (size_t i = 0; i < v->name_count; i++) {
+                    escape_note_decl(v->names[i], v->name_count == 1U ? n->node_type : NULL);
+                }
+                escape_walk(v->values);
                 break;
             }
-            case AST_RETURN_STMT: escape_walk(((ReturnStmtNode*)n)->values); break;
-            case AST_VAR_DECL:    escape_walk(((VarDeclNode*)n)->values); break;
             case AST_DEFER_STMT:  escape_walk(((DeferStmtNode*)n)->call); break;
             case AST_BINARY_EXPR: {
                 BinaryExprNode* b = (BinaryExprNode*)n;
@@ -266,6 +358,7 @@ static void escape_walk(ASTNode* n) {
             case AST_SELECT_STMT: escape_walk(((SelectStmtNode*)n)->cases); break;
             case AST_SELECT_CASE: {
                 SelectCaseNode* c = (SelectCaseNode*)n;
+                if (c->is_declare == 1) { escape_note_decl(c->bind_name, NULL); }
                 escape_walk(c->comm); escape_walk(c->body);
                 break;
             }
@@ -285,6 +378,7 @@ static void escape_walk(ASTNode* n) {
             case AST_TRY_EXPR:  escape_walk(((TryExprNode*)n)->expr); break;
             case AST_CATCH_EXPR: {
                 CatchExprNode* ce = (CatchExprNode*)n;
+                escape_note_decl(ce->error_var, NULL);
                 escape_walk(ce->expr); escape_walk(ce->catch_body);
                 break;
             }
@@ -308,6 +402,11 @@ static void escape_walk(ASTNode* n) {
             // and it would now leave `a, b := &x, 1` or `[]*T{&x}` dangling.
             case AST_MULTI_ASSIGN: {
                 MultiAssignNode* m = (MultiAssignNode*)n;
+                for (const ASTNode* t = m->is_short_decl ? m->targets : NULL; t; t = t->next) {
+                    if (t->type == AST_IDENTIFIER) {
+                        escape_note_decl(((const IdentifierNode*)t)->name, t->node_type);
+                    }
+                }
                 escape_walk(m->targets); escape_walk(m->values);
                 break;
             }
@@ -331,6 +430,9 @@ static void escape_walk(ASTNode* n) {
             case AST_SLICE_CONVERSION: escape_walk(((SliceConvNode*)n)->operand); break;
             case AST_TYPE_SWITCH: {
                 TypeSwitchNode* ts = (TypeSwitchNode*)n;
+                if (ts->bind_name && ts->bind_name->type == AST_IDENTIFIER) {
+                    escape_note_decl(((const IdentifierNode*)ts->bind_name)->name, NULL);
+                }
                 escape_walk(ts->expr); escape_walk(ts->cases);
                 break;
             }
@@ -388,6 +490,11 @@ static void escape_prepass_compute(CodeGenerator* codegen, TypeChecker* checker,
     g_escape.count = 0;
     g_escape.all_roots = false;
     g_escape.has_go = false;
+    g_escape.decl_count = 0;
+    g_escape.loop_count = 0;
+    g_escape.loop = ESCAPE_NO_LOOP;
+    g_escape.in_loop_init = false;
+    g_escape.decls_incomplete = false;
     g_escape.decl = decl;
     g_escape.codegen = codegen;
     g_escape.checker = checker;
@@ -462,6 +569,62 @@ static bool escape_local_may_escape(const CodeGenerator* codegen, const FuncDecl
     return !found;
 }
 
+static bool escape_loop_is_inside(int loop, int outer) {
+    while (loop != ESCAPE_NO_LOOP && loop != outer) { loop = g_escape.loop_parent[loop]; }
+    return loop != ESCAPE_NO_LOOP;
+}
+
+// Is every variable `holder` unable to keep the address of `source` after the
+// iteration that made `source`? `source` is NULL for a declaration that the walk
+// did not see.
+static bool escape_holder_is_harmless(const char* holder, const EscapeDecl* source) {
+    if (!source || g_escape.decls_incomplete) { return false; }
+    bool found = false;
+    for (size_t i = 0; i < g_escape.decl_count; i++) {
+        const EscapeDecl* d = &g_escape.decls[i];
+        if (strcmp(d->name, holder) != 0) { continue; }
+        found = true;
+        if (!d->may_hold_address) { continue; }
+        const int lives_in = d->carried ? g_escape.loop_parent[d->loop] : d->loop;
+        if (!escape_loop_is_inside(lives_in, source->loop)) { return false; }
+    }
+    return found;
+}
+
+static bool escape_is_held_past_iteration(const CodeGenerator* codegen, const FuncDeclNode* fd,
+                                          const char* name, const EscapeDecl* source) {
+    const LocalEscapeResult* le = codegen->local_escape;
+    for (size_t i = 0; i < le->count; i++) {
+        const LocalEscapeSummary* s = &le->summaries[i];
+        if (!s->function_name || strcmp(s->function_name, fd->name) != 0) { continue; }
+        for (size_t j = 0; j < s->local_count; j++) {
+            if (local_escape_may_hold(s, s->local_names[j], name) &&
+                !escape_holder_is_harmless(s->local_names[j], source)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Does a loop declare `name`, and may the address of `name` outlive the iteration
+// that made it? local_escape cannot say so: its boundary is the function.
+static bool escape_outlives_iteration(const CodeGenerator* codegen, const FuncDeclNode* fd,
+                                      const char* name) {
+    if (g_escape.loop_count == 0) { return false; }
+    bool seen = false;
+    for (size_t i = 0; i < g_escape.decl_count; i++) {
+        const EscapeDecl* d = &g_escape.decls[i];
+        if (strcmp(d->name, name) != 0) { continue; }
+        seen = true;
+        if (d->loop != ESCAPE_NO_LOOP && escape_is_held_past_iteration(codegen, fd, name, d)) {
+            return true;
+        }
+    }
+    return (!seen || g_escape.decls_incomplete) &&
+           escape_is_held_past_iteration(codegen, fd, name, NULL);
+}
+
 // Should the local `name` of the function now being emitted live on the heap?
 static bool escape_is_forced(const char* name) {
     for (size_t i = 0; i < g_escape.count; i++) {
@@ -475,7 +638,8 @@ static bool escape_is_promoted(const CodeGenerator* codegen, const char* name) {
     if (g_escape.has_go || escape_is_forced(name)) { return true; }
     const FuncDeclNode* fd = g_escape.decl;
     if (!fd || escape_is_signature_name(fd, name)) { return true; }
-    return escape_local_may_escape(codegen, fd, name);
+    return escape_local_may_escape(codegen, fd, name) ||
+           escape_outlives_iteration(codegen, fd, name);
 }
 
 // ---- defer pre-pass (file-static; mirrors the M8b escape pre-pass

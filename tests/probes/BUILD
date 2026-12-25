@@ -550,9 +550,9 @@ goo_valgrind_probe(
     },
 )
 
-# arc_release_probe: 40 builds of 23 fixtures. The key of each build is the
-# name that scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" is
-# an IR check (--emit-llvm), not a program: its "binary" is the .ll text.
+# arc_release_probe: one row for each build. The key is the name that
+# scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" and "lvslot" are
+# IR checks (--emit-llvm), not programs: their "binary" is the .ll text.
 _ARC_RELEASE_BUILDS = {
     "arc_off": ("arc_release_probe", "off", []),
     "arc_on": ("arc_release_probe", "on", []),
@@ -593,6 +593,7 @@ _ARC_RELEASE_BUILDS = {
     "arc_np_off": ("arc_release_nullable_ptr_probe", "off", []),
     "arc_np_on": ("arc_release_nullable_ptr_probe", "on", []),
     "arc_gaddr": ("arc_global_addressof_probe", "on", ["--emit-llvm"]),
+    "arc_lvslot": ("arc_loop_var_slot_probe", "on", ["--emit-llvm"]),
     "arc_mres": ("arc_release_method_result_probe", "on", []),
     "arc_tup_off": ("arc_release_tuple_probe", "off", []),
     "arc_tup_on": ("arc_release_tuple_probe", "on", []),

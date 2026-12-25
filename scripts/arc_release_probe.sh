@@ -51,6 +51,23 @@ check_global_address_ir() {
     fi
 }
 
+# check_loop_var_slot_ir FILE: onStack allocates no slot, because no address
+# outlives an iteration. onHeap does, and that is the control that the pattern finds
+# an allocation.
+check_loop_var_slot_ir() {
+    local stack heap
+    stack="$(sed -n '/^define .*@onStack(/,/^}/p' "$1" | grep -c 'call .*@goo_alloc')"
+    heap="$(sed -n '/^define .*@onHeap(/,/^}/p' "$1" | grep -c 'call .*@goo_alloc')"
+    if [ "$heap" -eq 0 ] || ! grep -q '^define .*@onStack(' "$1"; then
+        echo "  FAIL: found no onStack, or no allocation in onHeap — the check reads the wrong code"
+        return 1
+    fi
+    if [ "$stack" -ne 0 ]; then
+        echo "  FAIL: $stack heap slot(s) for loop variables whose address dies with the iteration — each iteration leaks"
+        return 1
+    fi
+}
+
 self_test() {
     local w="$WORK/selftest.$$" me="arc-release-probe self-test"
     rm -rf "$w"; mkdir -p "$w"
@@ -65,6 +82,18 @@ self_test() {
     check_global_address_ir "$w/ir_good" || { echo "$me: FAIL (a clean IR text reported as failure)"; return 1; }
     check_global_address_ir "$w/ir_mark" > /dev/null && { echo "$me: FAIL (a runtime call on the address of a global reported as pass)"; return 1; }
     check_global_address_ir "$w/good.c" > /dev/null && { echo "$me: FAIL (a text without the two stores reported as pass)"; return 1; }
+    # The onStack body and then the onHeap body.
+    local fn='define i64 @%s(i64 %%0) {\n%s  ret i64 0\n}\n' slot='  %p = call ptr @goo_alloc(i64 8)
+'
+    # shellcheck disable=SC2059
+    { printf "$fn" onStack ""; printf "$fn" onHeap "$slot"; } > "$w/slot_good"
+    # shellcheck disable=SC2059
+    { printf "$fn" onStack "$slot"; printf "$fn" onHeap "$slot"; } > "$w/slot_leak"
+    # shellcheck disable=SC2059
+    { printf "$fn" onStack ""; printf "$fn" onHeap ""; } > "$w/slot_blind"
+    check_loop_var_slot_ir "$w/slot_good" || { echo "$me: FAIL (loop variables on the stack reported as failure)"; return 1; }
+    check_loop_var_slot_ir "$w/slot_leak" > /dev/null && { echo "$me: FAIL (a heap slot for each iteration reported as pass)"; return 1; }
+    check_loop_var_slot_ir "$w/slot_blind" > /dev/null && { echo "$me: FAIL (a text with no allocation in onHeap reported as pass)"; return 1; }
     local keys k
     keys="$(grep -oE '^get_fixture_bin [a-z_]+' "$0" | cut -d' ' -f2)"
     [ -n "$keys" ] || { echo "$me: FAIL (found no build key in $0)"; return 1; }
@@ -74,7 +103,7 @@ self_test() {
         local args=()
         for k in $keys; do
             local prog=good
-            case "$k" in *_off) prog=leaky ;; arc_gaddr) prog=ir_good ;; esac
+            case "$k" in *_off) prog=leaky ;; arc_gaddr) prog=ir_good ;; arc_lvslot) prog=slot_good ;; esac
             [ "$k" = "$1" ] && prog="$2"
             fake_build "$w/$k" "$w/$prog"
             args+=("PREBUILT_$k=$w/$k.bin")
@@ -85,6 +114,7 @@ self_test() {
     run_child arc_on bad && { echo "$me: FAIL (an invalid read in a release build reported as pass)"; return 1; }
     run_child arc_sl_on leaky && { echo "$me: FAIL (a release build that leaks reported as pass)"; return 1; }
     run_child arc_off good && { echo "$me: FAIL (a control that leaks nothing reported as pass)"; return 1; }
+    run_child arc_lvslot slot_leak && { echo "$me: FAIL (a build with a heap slot for each iteration reported as pass)"; return 1; }
     run_child arc_sub bad && { echo "$me: FAIL (an invalid read in the sub-slice build reported as pass)"; return 1; }
     echo "$me: PASS"
 }
@@ -591,6 +621,16 @@ get_fixture_bin arc_gaddr "$WORK/arc_gaddr.ll" examples/arc_global_addressof_pro
 BIN_arc_gaddr="$FIXTURE_BIN"; \
 if check_global_address_ir "$BIN_arc_gaddr"; then \
   echo "  gaddr:      clean — no call on a headerless global address (init and store)"; \
+else \
+  fail=1; \
+fi; \
+: "LOOP VARIABLE SLOTS. A slot on the heap is never freed, so a loop" ; \
+: "variable gets one only when its address outlives the iteration. An IR" ; \
+: "check, because a wrong slot changes no output. NO BACKTICKS here." ; \
+get_fixture_bin arc_lvslot "$WORK/arc_lvslot.ll" examples/arc_loop_var_slot_probe.goo on --emit-llvm || exit 1; \
+BIN_arc_lvslot="$FIXTURE_BIN"; \
+if check_loop_var_slot_ir "$BIN_arc_lvslot"; then \
+  echo "  lvslot:     clean — no heap slot for a loop variable whose address dies with the iteration"; \
 else \
   fail=1; \
 fi; \

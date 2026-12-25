@@ -1,0 +1,46 @@
+// PRECISION gate: a loop variable gets a heap slot for each iteration only when its
+// address outlives the iteration. No release path frees such a slot, so a wrong
+// "yes" leaks one block for each iteration, and no output shows it.
+//
+// scripts/arc_release_probe.sh reads the IR: `onStack` must allocate nothing, and
+// `onHeap` must allocate. The second one proves that the check can see an
+// allocation.
+//
+// IMPORT-FREE, for the same reason as arc_release_probe.goo.
+package main
+
+func inc(p *int) { *p = *p + 1 }
+
+func size(p *string) int { return len(*p) }
+
+func onStack(n int, words []string) int {
+	total := 0
+	longest := ""
+	for i := 0; i < n; i++ {
+		v := i
+		inc(&v)
+		inc(&i)
+		total = total + v
+	}
+	for k, w := range words {
+		inc(&k)
+		if size(&w) > len(longest) {
+			longest = w
+		}
+		total = total + k
+	}
+	return total + len(longest)
+}
+
+func onHeap(n int) int {
+	var last *int
+	for i := 0; i < n; i++ {
+		last = &i
+	}
+	return *last
+}
+
+func main() {
+	words := []string{"a", "bcd"}
+	println(onStack(4, words), onHeap(3))
+}

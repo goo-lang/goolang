@@ -1,0 +1,40 @@
+three 0 1 2
+two names 0 10 1 8 2 6 3 4
+body writes 100
+no post 1 2 3
+last 0 false
+last 1 false
+body local 2
+body local 0
+body local 10
+body local 20
+self 1 0 false
+self 2 1 false
+string ac acbc
+string acbc acbcbc
+slice 0 1
+a bb
+array 0 40 1 50
+integer 0 1 2
+text 0 1 2
+channel 7 8
+map 3 30
+labels 0 0 0 1 1 0 1 2 2 0
+deferred 8
+deferred 7
+deferred 1
+deferred 0
+carried 0 -1
+carried 1 0
+carried 2 10
+nested 0 0 -1
+nested 0 1 0
+nested 0 2 1
+nested 0 end 2
+nested 1 0 -1
+nested 1 1 0
+nested 1 2 1
+nested 1 end 2
+method 0 1 2
+generic 4 5
+literal 0 1

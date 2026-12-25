@@ -369,11 +369,11 @@ typedef struct Variable {
     // type_check_for_stmt's registration/marking sites (type_checker.c).
     // Capturing such a variable in a closure is REJECTED by
     // type_checker_record_capture (expression_checker.c): modern Go (1.22+)
-    // gives each iteration its OWN variable, but this compiler's promotion
-    // model has exactly one slot per declaration, which would silently
-    // compute pre-1.22 shared-slot results (the classic loop-capture bug)
-    // — reject-rather-than-deviate, per the #101 precedent. Per-iteration
-    // slots are the recorded follow-up; the `i := i` body-local copy is the
+    // gives each iteration its OWN variable. Codegen does so for a variable
+    // whose ADDRESS is taken (escape_outlives_iteration, function_codegen.c),
+    // and that rule does not see a capture. Until it does, a capture would
+    // silently compute pre-1.22 shared-slot results (the classic loop-capture
+    // bug), so it is refused; the `i := i` body-local copy is the
     // supported workaround (an ordinary local — capturable, and its slot is
     // minted per execution of the declaration; see
     // codegen_alloc_local_promoted's decl-site allocation note,

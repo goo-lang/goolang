@@ -1371,6 +1371,76 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
 #endif
 }
 
+#if LLVM_AVAILABLE
+// Makes the slot of a range variable, and binds the name. Returns NULL when the
+// clause has no such variable. Go 1.22 gives each iteration its own variable, so
+// call this where the iteration starts and not in front of the loop: a slot on
+// the heap comes from an allocation at this point. A stack slot goes to the entry
+// block, and it is only used when no address outlives an iteration.
+static LLVMValueRef bind_range_var(CodeGenerator* codegen, const char* name, Type* type,
+                                   LLVMTypeRef llvm_type) {
+    if (!name) { return NULL; }
+    LLVMValueRef slot = codegen_alloc_local(codegen, llvm_type, name);
+    ValueInfo* var = value_info_new(name, slot, type);
+    var->is_lvalue = 1;
+    var->is_initialized = 1;
+    vscope_add(codegen, var);
+    return slot;
+}
+
+// ---- The header variables of `for i := 0; i < n; i++` ----
+//
+// Each iteration has its own variables (Go 1.22). They start with the values that
+// the variables of the iteration before had in front of the post statement, and
+// the post statement works on the new ones. A stack slot can serve every
+// iteration, because codegen_alloc_local uses one only when no address outlives
+// an iteration. A slot on the heap must be new each time:
+//
+//   cond:  slot = phi [first slot, init] [next slot, post]
+//   post:  next slot = allocate; *next slot = *slot; <post statement>
+//
+// The variables are the entries [first, end) of the value table.
+static bool has_heap_slot(const ValueInfo* var) {
+    return var->is_lvalue && !LLVMIsAAllocaInst(var->llvm_value);
+}
+
+static void loop_slots_enter_iteration(CodeGenerator* codegen, size_t first, size_t end,
+                                       LLVMBasicBlockRef init_end) {
+    for (size_t i = first; i < end; i++) {
+        ValueInfo* var = codegen->value_table[i];
+        if (!has_heap_slot(var)) { continue; }
+        LLVMValueRef phi = LLVMBuildPhi(codegen->builder, LLVMTypeOf(var->llvm_value), var->name);
+        LLVMAddIncoming(phi, &var->llvm_value, &init_end, 1);
+        var->llvm_value = phi;
+    }
+}
+
+static void loop_slots_copy_for_next(CodeGenerator* codegen, size_t first, size_t end) {
+    for (size_t i = first; i < end; i++) {
+        ValueInfo* var = codegen->value_table[i];
+        if (!has_heap_slot(var)) { continue; }
+        LLVMTypeRef type = codegen_type_to_llvm(codegen, var->goo_type);
+        LLVMValueRef value = LLVMBuildLoad2(codegen->builder, type, var->llvm_value, var->name);
+        var->llvm_value = codegen_emit_alloc(codegen, LLVMSizeOf(type), ALLOC_KIND_DEFAULT, NULL);
+        LLVMBuildStore(codegen->builder, value, var->llvm_value);
+    }
+}
+
+// The phis are the first instructions of `cond`, in the order of the table.
+static void loop_slots_close_iteration(CodeGenerator* codegen, size_t first, size_t end,
+                                       LLVMBasicBlockRef cond) {
+    LLVMBasicBlockRef post_end = LLVMGetInsertBlock(codegen->builder);
+    LLVMValueRef phi = LLVMGetFirstInstruction(cond);
+    for (size_t i = first; i < end; i++) {
+        ValueInfo* var = codegen->value_table[i];
+        if (!has_heap_slot(var)) { continue; }
+        GOO_ASSERT(phi != NULL && LLVMIsAPHINode(phi) != NULL);
+        LLVMAddIncoming(phi, &var->llvm_value, &post_end, 1);
+        phi = LLVMGetNextInstruction(phi);
+    }
+}
+#endif
+
 // Range-over-map codegen: cursor-based walk of the runtime's linked-list
 // map via goo_map_iter_next_sv (include/runtime.h). Mirrors the
 // slice/array/string range skeleton in codegen_generate_for_stmt below
@@ -1454,25 +1524,6 @@ static int codegen_generate_map_range_loop(CodeGenerator* codegen, TypeChecker* 
         return 0;
     }
 
-    // Allocate key/value vars (per-iteration) and register with codegen's
-    // value table. `_` is bound like any other name (never looked up) —
-    // matches the slice/array/string arm's convention just above.
-    LLVMValueRef key_alloca = NULL, val_alloca = NULL;
-    if (for_stmt->key_name) {
-        key_alloca = codegen_alloc_local(codegen, key_llvm, for_stmt->key_name);
-        ValueInfo* kv = value_info_new(for_stmt->key_name, key_alloca, key_type);
-        kv->is_lvalue = 1;
-        kv->is_initialized = 1;
-        vscope_add(codegen, kv);
-    }
-    if (for_stmt->value_name) {
-        val_alloca = codegen_alloc_local(codegen, val_llvm, for_stmt->value_name);
-        ValueInfo* vv = value_info_new(for_stmt->value_name, val_alloca, value_type);
-        vv->is_lvalue = 1;
-        vv->is_initialized = 1;
-        vscope_add(codegen, vv);
-    }
-
     // Mirror loop vars to type-checker scope (parallels the slice/array/
     // string arm below).
     scope_push(checker);
@@ -1513,6 +1564,8 @@ static int codegen_generate_map_range_loop(CodeGenerator* codegen, TypeChecker* 
     // keys just cast back) and value (cast the int64 slot to the declared V,
     // same convention as m[k] reads), then run the loop body.
     codegen_set_insert_point(codegen, rbody);
+    LLVMValueRef key_alloca = bind_range_var(codegen, for_stmt->key_name, key_type, key_llvm);
+    LLVMValueRef val_alloca = bind_range_var(codegen, for_stmt->value_name, value_type, val_llvm);
     if (key_alloca) {
         LLVMValueRef kslot = LLVMBuildLoad2(codegen->builder, i64, key_slot_alloca, "map_kslot");
         LLVMValueRef kval = codegen_map_slot_to_key(codegen, kslot, key_type);
@@ -1583,7 +1636,7 @@ static int codegen_generate_map_range_loop(CodeGenerator* codegen, TypeChecker* 
 // codegen->diagnostics via codegen_error on failure, else the body's
 // success flag — same convention as the map/slice/array/string arms.
 static int codegen_generate_channel_range_loop(CodeGenerator* codegen, TypeChecker* checker,
-                                                ForStmtNode* for_stmt, ASTNode* stmt,
+                                                ForStmtNode* for_stmt, const ASTNode* stmt,
                                                 LLVMValueRef chan_ptr, Type* chan_type) {
     Type* elem_type = chan_type->data.channel.element_type;
     if (!elem_type) {
@@ -1613,17 +1666,6 @@ static int codegen_generate_channel_range_loop(CodeGenerator* codegen, TypeCheck
         recv_func = LLVMAddFunction(codegen->module, "goo_chan_recv", recv_func_type);
     }
 
-    // Element slot: allocated ONCE outside the loop and reused every
-    // iteration — goo_chan_recv writes into it by pointer each call.
-    LLVMValueRef elem_alloca = codegen_alloc_local(codegen, elem_llvm,
-                                                   for_stmt->key_name ? for_stmt->key_name : "range_cv");
-    if (for_stmt->key_name) {
-        ValueInfo* vv = value_info_new(for_stmt->key_name, elem_alloca, elem_type);
-        vv->is_lvalue = 1;
-        vv->is_initialized = 1;
-        vscope_add(codegen, vv);
-    }
-
     // Mirror the loop var to type-checker scope (parallels the map/slice/
     // array/string arms).
     scope_push(checker);
@@ -1645,6 +1687,11 @@ static int codegen_generate_channel_range_loop(CodeGenerator* codegen, TypeCheck
     // in elem_slot, or 0 (closed+drained, elem_slot zeroed by the runtime's
     // P3.1 contract) which is the loop-exit condition.
     codegen_set_insert_point(codegen, rcond);
+    // goo_chan_recv writes the element into its slot, so the slot exists before
+    // the receive. A slot on the heap is thus made one time more than the body runs.
+    LLVMValueRef elem_alloca =
+        for_stmt->key_name ? bind_range_var(codegen, for_stmt->key_name, elem_type, elem_llvm)
+                           : codegen_alloc_local(codegen, elem_llvm, "range_cv");
     LLVMValueRef elem_ptr = LLVMBuildBitCast(codegen->builder, elem_alloca, void_ptr_type, "chanrange_elem_ptr");
     LLVMValueRef recv_args[2] = { chan_ptr, elem_ptr };
     LLVMValueRef status = LLVMBuildCall2(codegen->builder, recv_func_type, recv_func,
@@ -1732,14 +1779,6 @@ static int codegen_generate_int_range_loop(CodeGenerator* codegen, TypeChecker* 
 
     LLVMValueRef counter = codegen_alloc_local(codegen, it, "range_n");
     LLVMBuildStore(codegen->builder, LLVMConstInt(it, 0, 0), counter);
-    LLVMValueRef key_slot = NULL;
-    if (for_stmt->key_name) {
-        key_slot = codegen_alloc_local(codegen, it, for_stmt->key_name);
-        ValueInfo* kv = value_info_new(for_stmt->key_name, key_slot, int_type);
-        kv->is_lvalue = 1;
-        kv->is_initialized = 1;
-        vscope_add(codegen, kv);
-    }
 
     scope_push(checker);
     if (for_stmt->key_name) {
@@ -1763,6 +1802,7 @@ static int codegen_generate_int_range_loop(CodeGenerator* codegen, TypeChecker* 
     LLVMBuildCondBr(codegen->builder, cond_v, rbody, rexit);
 
     codegen_set_insert_point(codegen, rbody);
+    LLVMValueRef key_slot = bind_range_var(codegen, for_stmt->key_name, int_type, it);
     if (key_slot) {
         LLVMBuildStore(codegen->builder, i_cur, key_slot);
     }
@@ -1936,27 +1976,6 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
         // byte offset and the key is the offset of the current rune.
         LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i64t, "range_i");
         LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), idx_alloca);
-        LLVMValueRef key_slot = NULL;
-        if (for_stmt->key_name) {
-            key_slot = codegen_alloc_local(codegen, i64t, for_stmt->key_name);
-            ValueInfo* kv = value_info_new(for_stmt->key_name, key_slot,
-                                          type_checker_get_builtin(checker, TYPE_INT64));
-            kv->is_lvalue = 1;
-            kv->is_initialized = 1;
-            vscope_add(codegen, kv);
-        }
-        GOO_ASSERT(idx_alloca != NULL && (for_stmt->key_name == NULL || key_slot != idx_alloca));
-
-        // Allocate value var (per-iteration). Mirrored to type-check
-        // scope below.
-        LLVMValueRef val_alloca = NULL;
-        if (for_stmt->value_name && llvm_elem && elem_type) {
-            val_alloca = codegen_alloc_local(codegen, llvm_elem, for_stmt->value_name);
-            ValueInfo* vv = value_info_new(for_stmt->value_name, val_alloca, elem_type);
-            vv->is_lvalue = 1;
-            vv->is_initialized = 1;
-            vscope_add(codegen, vv);
-        }
 
         // Rune-aware string range (Go semantics): each iteration decodes the
         // UTF-8 rune at the current byte index and advances by its byte width,
@@ -2000,6 +2019,11 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
 
         // body: optionally load element, then run body
         codegen_set_insert_point(codegen, rbody);
+        LLVMValueRef key_slot = bind_range_var(codegen, for_stmt->key_name,
+                                               type_checker_get_builtin(checker, TYPE_INT64), i64t);
+        GOO_ASSERT(idx_alloca != NULL && (for_stmt->key_name == NULL || key_slot != idx_alloca));
+        LLVMValueRef val_alloca = (llvm_elem && elem_type)
+            ? bind_range_var(codegen, for_stmt->value_name, elem_type, llvm_elem) : NULL;
         if (is_string_range) {
             // Rune-aware (Go): decode the UTF-8 rune at data_ptr[i]. Always run
             // (even with no value var) because the post block advances i by the
@@ -2079,15 +2103,19 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
     
     // Generate init block
     codegen_set_insert_point(codegen, init_block);
+    const size_t first_header_var = codegen->value_table_size;
     if (for_stmt->init) {
         if (!codegen_generate_statement(codegen, checker, for_stmt->init)) {
             return 0;
         }
     }
+    const size_t header_var_end = codegen->value_table_size;
+    LLVMBasicBlockRef init_end = LLVMGetInsertBlock(codegen->builder);
     LLVMBuildBr(codegen->builder, cond_block);
     
     // Generate condition block
     codegen_set_insert_point(codegen, cond_block);
+    loop_slots_enter_iteration(codegen, first_header_var, header_var_end, init_end);
     if (for_stmt->condition) {
         ValueInfo* condition = codegen_generate_expression(codegen, checker, for_stmt->condition);
         if (!condition) {
@@ -2134,11 +2162,13 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
 
     // Generate post block
     codegen_set_insert_point(codegen, post_block);
+    loop_slots_copy_for_next(codegen, first_header_var, header_var_end);
     if (for_stmt->post) {
         if (!codegen_generate_statement(codegen, checker, for_stmt->post)) {
             return 0;
         }
     }
+    loop_slots_close_iteration(codegen, first_header_var, header_var_end, cond_block);
     LLVMBuildBr(codegen->builder, cond_block);
     
     // Continue with exit block

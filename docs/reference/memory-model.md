@@ -129,7 +129,8 @@ length while the block count holds. The figures in this section are for a progra
   `GOO_ARC_DEBUG=1 ./bin/goo -o /dev/null prog.goo`, which prints a verdict
   AND its reason set for each local.
 - **An address-taken local whose address may escape is heap-promoted.** Both
-  must hold (function_codegen.c:13-30): the address is taken (an explicit
+  must hold (the comment above `EscapePrepass`, function_codegen.c): the address is
+  taken (an explicit
   `&x`, or an implicit `&t` through a pointer-receiver call), AND it may
   escape. "May escape" means `local_escape` marks the local, or the receiver's
   `param_escape` summary says the receiver or result escapes, or the function
@@ -159,6 +160,18 @@ length while the block count holds. The figures in this section are for a progra
   Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
   exit on both builds, and a method value whose method keeps nothing emits
   the same IR on both (t stays on the stack).
+- **A variable of a loop is a new variable in each iteration (Go 1.22).** Its
+  address can outlive the iteration and still stay in the function (`last = &i`),
+  and `local_escape` answers for the function only. So a local that a loop
+  declares, in its header or its body, also moves to the heap when a local that
+  lives longer than one iteration may hold its address
+  (`escape_outlives_iteration`, on the `holds` matrix of `local_escape`). A holder
+  of a type with no pointer does not count, so `total += v; f(&v)` keeps `v` on
+  the stack. A range loop allocates the slot at the start of the body. A
+  three-clause loop allocates the next slot before the post statement and copies
+  the value. No release path frees these slots: a loop that keeps `&i` leaves one
+  block for each iteration, where Go has a collector. MEASURED 2026-12-25: the
+  same 2,847 allocation sites in the IR of 778 example programs before and after.
 - **A method value's environment is released (fix/method-value-env,
   2026-12-12).** `g := t.get` heap-allocates a cell holding the receiver (a
   pointer, or a COPY of T for a value receiver), and until this fix nothing
