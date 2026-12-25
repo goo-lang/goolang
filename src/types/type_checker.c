@@ -949,18 +949,51 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
 }
 
 // Checks the type `name` now, when the unit declares it but has not come to it
-// yet: a comptime constant can use a type from further down.
-static void check_pending_type(TypeChecker* checker, const char* name) {
+// yet: another type or a comptime constant can use a type from further down. The
+// result is false only when that check failed, and then its diagnostic is printed.
+static bool check_pending_type(TypeChecker* checker, const char* name) {
     struct DeclUnit* unit = checker->decl_unit;
     for (size_t i = 0; unit && i < unit->count; i++) {
         const UnitDecl* entry = &unit->decls[i];
         if (entry->state != DECL_PENDING || entry->decl->type != AST_TYPE_DECL) continue;
         const char* declared = ((const TypeDeclNode*)entry->decl)->name;
         if (declared && strcmp(declared, name) == 0) {
-            (void)unit_check_decl(checker, unit, i);   // prints its own diagnostic
-            return;
+            return unit_check_decl(checker, unit, i) != 0;
         }
     }
+    return true;
+}
+
+// The type that `name` is bound to, or NULL when the name is not bound to a type.
+static Type* bound_type(TypeChecker* checker, const char* name) {
+    const Variable* named = type_checker_lookup_variable(checker, name);
+    if (!named || !named->type || (named->type->kind == TYPE_PACKAGE) ||
+        (named->type->kind == TYPE_FUNCTION)) {
+        return NULL;
+    }
+    return named->type;
+}
+
+// The type that the program declares as `name`. Go gives the order of the
+// declarations no meaning, so a type that comes later is checked at once. NULL means
+// that no such type exists, or that its own check failed: `*failed` tells which.
+static Type* find_declared_type(TypeChecker* checker, const char* name, bool* failed) {
+    *failed = false;
+    Type* type = bound_type(checker, name);
+    if (!type) {
+        *failed = !check_pending_type(checker, name);
+        type = *failed ? NULL : bound_type(checker, name);
+    }
+    return type;
+}
+
+static Type* type_of_name(TypeChecker* checker, const char* name, Position pos) {
+    bool failed = false;
+    Type* declared = find_declared_type(checker, name, &failed);
+    if (!declared && !failed) {
+        type_error(checker, pos, "Unknown type '%s'", name);
+    }
+    return declared;
 }
 
 // The ComptimeTypeResolver of a type checker. The answer is the type that the name
@@ -981,7 +1014,7 @@ static TypeKind comptime_declared_kind(void* env, ASTNode* type_node) {
         const Type* predeclared = predeclared_type(checker, name);
         if (predeclared) return predeclared->kind;
         if (!scope_lookup_variable(scope, name)) {
-            check_pending_type(checker, name);
+            (void)check_pending_type(checker, name);
         }
     }
     const Variable* named = scope_lookup_variable(scope, name);
@@ -1017,9 +1050,10 @@ int type_checker_resolve_pending_decl(TypeChecker* checker, const char* name,
 }
 
 // The signature pass of one unit: every type, const and var declaration in
-// full and every function signature, over ALL files, in source order except
-// where a use pulls a later declaration forward. `file_scopes` is the
-// per-file import scope array of a package, or NULL for main.
+// full and every function signature, over ALL files. The types come first. The
+// types, and then the others, are in source order except where a use pulls a
+// later declaration forward. `file_scopes` is the per-file import scope array of
+// a package, or NULL for main.
 static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
                                  size_t program_count, Scope** file_scopes) {
     struct DeclUnit unit = {0};
@@ -1051,6 +1085,13 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
     struct DeclUnit* saved_unit = checker->decl_unit;
     checker->decl_unit = &unit;
     int ok = 1;
+    // The types first: a value, a function signature or a method can stand above the
+    // type that it uses, and it needs the complete type.
+    for (size_t i = 0; ok && i < unit.count; i++) {
+        if (unit.decls[i].decl->type == AST_TYPE_DECL) {
+            ok = unit_check_decl(checker, &unit, i);
+        }
+    }
     for (size_t i = 0; ok && i < unit.count; i++) {
         ok = unit_check_decl(checker, &unit, i);
     }
@@ -6459,15 +6500,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             // registered as a Variable whose `type` field is the named Type
             // (see the AST_BASIC_TYPE branch below). Exclude package/function
             // names, which are not user types.
-            Variable* named = type_checker_lookup_variable(checker, ident->name);
-            if (named && named->type &&
-                named->type->kind != TYPE_PACKAGE &&
-                named->type->kind != TYPE_FUNCTION) {
-                return named->type;
-            }
-
-            type_error(checker, type_node->pos, "Unknown type '%s'", ident->name);
-            return NULL;
+            return type_of_name(checker, ident->name, type_node->pos);
         }
         case AST_BASIC_TYPE: {
             BasicTypeNode* basic = (BasicTypeNode*)type_node;
@@ -6561,15 +6594,7 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             // Exclude TYPE_PACKAGE / TYPE_FUNCTION — those names came
             // from stdlib-package vars or function decls, not from
             // user `type` declarations.
-            Variable* named = type_checker_lookup_variable(checker, basic->name);
-            if (named && named->type &&
-                named->type->kind != TYPE_PACKAGE &&
-                named->type->kind != TYPE_FUNCTION) {
-                return named->type;
-            }
-
-            type_error(checker, type_node->pos, "Unknown type '%s'", basic->name);
-            return NULL;
+            return type_of_name(checker, basic->name, type_node->pos);
         }
         
         case AST_ARRAY_TYPE: {
@@ -6862,17 +6887,18 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                     // Embedded interface `Reader`: resolve the name to a
                     // TYPE_INTERFACE and union its methods into this set.
                     // Resolution uses the same named-type lookup as a normal
-                    // type reference, so the embedded interface must be
-                    // declared before this one (forward refs unsupported in
-                    // v1). Duplicate method names are caught by the scan after
-                    // this loop; the shared function Type is reused, as the
-                    // direct-method arm below also does.
+                    // type reference, so the embedded interface can be
+                    // declared after this one. Duplicate method names are
+                    // caught by the scan after this loop; the shared function
+                    // Type is reused, as the direct-method arm below also does.
                     IdentifierNode* emb = (IdentifierNode*)m;
-                    Variable* named = type_checker_lookup_variable(checker, emb->name);
-                    Type* et = (named && named->type) ? named->type : NULL;
+                    bool failed = false;
+                    const Type* et = find_declared_type(checker, emb->name, &failed);
                     if (!et) {
-                        type_error(checker, m->pos,
-                                   "undeclared embedded interface '%s'", emb->name);
+                        if (!failed) {
+                            type_error(checker, m->pos,
+                                       "undeclared embedded interface '%s'", emb->name);
+                        }
                         return NULL;
                     }
                     if (et->kind != TYPE_INTERFACE) {

@@ -1,10 +1,9 @@
 diff --git a/src/types/type_checker.c b/src/types/type_checker.c
-index 6bda9278..98edb43f 100644
 --- a/src/types/type_checker.c
 +++ b/src/types/type_checker.c
-@@ -926,6 +926,14 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
-     checker->decl_unit = &unit;
-     int ok = 1;
+@@ -1084,6 +1084,14 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
+         }
+     }
      for (size_t i = 0; ok && i < unit.count; i++) {
 +        /* RED CONTROL of forward-ref-probe: no signature of a PACKAGE is
 +         * hoisted here. The body pass declares each one just before its
@@ -17,7 +16,7 @@ index 6bda9278..98edb43f 100644
          ok = unit_check_decl(checker, &unit, i);
      }
      checker->decl_unit = saved_unit;
-@@ -1700,7 +1708,8 @@ int type_check_package(TypeChecker* checker, Package* pkg,
+@@ -1855,7 +1863,8 @@ int type_check_package(TypeChecker* checker, Package* pkg,
          pkg_scope->parent = file_scopes[i];
          for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
              if (decl->type == AST_FUNC_DECL) {
