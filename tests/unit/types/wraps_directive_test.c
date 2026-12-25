@@ -59,7 +59,7 @@ static const Row rows[] = {
     {"a wrong name", "package main\n//goo:wrap\nfunc f() {}\n", "", "unknown directive //goo:wrap"},
     {"no name", "package main\n//goo:\nfunc f() {}\n", "", "unknown directive //goo:"},
     {"the position of the comment", "package main\n\n  //goo:wraps\n\nfunc f() {}\n", "",
-     "row.goo:3:3: error: " MISPLACED},
+     "row.goo:3:3"},   // no format text: diagnostic_test owns it
 };
 
 #define NROWS (sizeof(rows) / sizeof(rows[0]))
