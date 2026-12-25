@@ -75,6 +75,19 @@ _REJECT_PKG_DIRS = {
     if k not in _REJECT_STEMS
 ]
 
+# The number of stderr lines with "error" that a refusal can have. The .err.txt of
+# a fixture proves that the right diagnostic is there, and not that a second, wrong
+# one is absent.
+_REJECT_MAX_ERROR_LINES = {
+    "type_later_has_error_reject": 3,
+}
+
+[
+    fail("reject: the key '%s' of _REJECT_MAX_ERROR_LINES is not a fixture" % k)
+    for k in _REJECT_MAX_ERROR_LINES
+    if k not in _REJECT_STEMS
+]
+
 # Sanitizer exclusions (.bazelrc: test:tsan --test_tag_filters).
 # The key is a stem and the value is the REASON. Measured 2026-12-02 on the
 # three CI configs, run to completion with --keep_going.
@@ -133,6 +146,7 @@ _NOT_UNDER_TSAN = select({
     build = ":golden_reject_build__" + stem,
     reject = True,
     stderr_contains_file = stem + ".err.txt",
+    max_error_lines = _REJECT_MAX_ERROR_LINES.get(stem),
     # Only tsan: asan and ubsan keep this case (F2, ruling R37).
     tags = ["notsan"] if stem in _NOSAN else [],
     target_compatible_with = _NOT_UNDER_TSAN if stem in _NOSAN else [],

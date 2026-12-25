@@ -1,0 +1,105 @@
+// A struct can embed a struct that the source declares later, and a struct can embed
+// a pointer to itself. The order of the declarations has no meaning in Go.
+package main
+
+import "fmt"
+
+type Outer struct {
+	small int8
+	Middle
+	name string
+}
+
+type Middle struct {
+	flag bool
+	Inner
+	*Tail
+}
+
+type Inner struct {
+	small int8
+	total int64
+	text  string
+}
+
+type Tail struct {
+	last int
+}
+
+func (in Inner) Twice() int64 { return in.total * 2 }
+func (t *Tail) Bump()         { t.last++ }
+
+// Each struct holds a pointer to the other one.
+type Left struct {
+	*Right
+	l int
+}
+type Right struct {
+	*Left
+	r int
+}
+
+type List struct {
+	*List
+	n int
+}
+
+// Back holds Front by value, and Front holds a pointer to Back.
+type Front struct {
+	*Back
+	f int
+}
+type Back struct {
+	Front
+	b int
+}
+
+func make1(n int64) Outer {
+	return Outer{
+		small: 1,
+		Middle: Middle{
+			flag:  true,
+			Inner: Inner{small: 2, total: n, text: "in"},
+			Tail:  &Tail{last: 40},
+		},
+		name: "out",
+	}
+}
+
+func main() {
+	o := make1(21)
+	o.Bump()
+	fmt.Println(o.small, o.Inner.small, o.total, o.text, o.last, o.name, o.Twice())
+
+	// The compiler must know the full size of each struct: a slice, a map, a channel
+	// and an array hold them side by side.
+	var all []Outer
+	for i := 0; i < 20; i++ {
+		all = append(all, make1(int64(i)))
+	}
+	sum := int64(0)
+	for _, x := range all {
+		sum = sum + x.Twice()
+	}
+	fmt.Println(sum, all[19].text, all[19].name, all[0].last)
+	byName := map[string]Outer{"a": make1(7)}
+	fmt.Println(byName["a"].Twice(), byName["a"].name)
+	c := make(chan Outer, 2)
+	c <- make1(8)
+	c <- make1(9)
+	fmt.Println((<-c).total, (<-c).name)
+	var pair [2]Outer
+	pair[1] = make1(5)
+	fmt.Println(pair[0].total, pair[0].name == "", pair[1].total, pair[1].name)
+
+	left := Left{l: 1}
+	right := Right{Left: &left, r: 2}
+	left.Right = &right
+	fmt.Println(right.l, left.r, left.Right.Left.l)
+	first := List{n: 1}
+	second := List{List: &first, n: 2}
+	fmt.Println(second.n, second.List.n, first.List == nil)
+	back := Back{Front: Front{f: 3}, b: 4}
+	front := Front{Back: &back, f: 5}
+	fmt.Println(back.f, front.b, front.f)
+}
