@@ -6717,8 +6717,14 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
                         free(result);
                         return NULL;
                     }
+                    // The grammar gives an embedded field a type NAME, so a struct here
+                    // is always a declared one. Its own name is absent until its
+                    // declaration is complete: the struct comes later in the source, or
+                    // it is the struct that is being declared (`type T struct { *T }`).
+                    // A struct that holds itself by value is refused at the end of the
+                    // declaration (holds_by_value).
                     int named = base_t &&
-                        ((base_t->kind == TYPE_STRUCT && base_t->data.struct_type.name) ||
+                        (base_t->kind == TYPE_STRUCT ||
                          (base_t->kind == TYPE_INTERFACE && base_t->data.interface.name) ||
                          base_t->name);
                     if (!named) {

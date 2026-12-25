@@ -4035,15 +4035,16 @@ test_suite(
 )
 
 # Makefile recipe `embed-badtype-reject-probe` (Makefile:2094 at base c1f580e5, now deleted).
-# Embedding: only named types / pointers to named types can be embedded.
-# The recipe also fails on rc 124 (`timeout 10`: a compiler hang). The runner
-# has no compile timeout, so a hang here ends at the Bazel test timeout of the
-# `small` size, and the test fails the same way.
+# Embedding: two structs that hold each other by value have no size. The recipe
+# accepted ANY refusal, so the gate was green because of a defect: the compiler
+# refused to embed a struct that is declared after its use. The gate names the
+# diagnostic now, and it refuses the message of that defect. The rule for a type that
+# is not a named type has its own fixture, tests/golden/reject/embed_enum_type_reject.goo.
 goo_reject_probe(
     name = "embed_badtype_reject_probe__embed_badtype_reject",
     src = "//tests/probes/fixtures:embed-badtype-reject-probe/embed_badtype_reject.goo",
-    reject_only = True,
-    reason = "Makefile:2094 asserts a non-zero exit that is not a hang, and names no diagnostic",
+    stderr_contains = "invalid recursive type 'B'",
+    stderr_excludes = "must be a named type",
 )
 test_suite(
     name = "embed_badtype_reject_probe",
