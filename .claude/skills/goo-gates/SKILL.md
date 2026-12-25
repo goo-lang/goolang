@@ -62,6 +62,38 @@ Background on the build and on `make verify-core` is in `docs/reference/build.md
   `tools/no_skip_bazel_probe.sh` proves that `archive_determinism_probe` fails
   when `ar` is missing.
 
+## Red controls in CI, and quarantine
+
+Each pull request runs `family_parity.sh <family> --bazel-only` for every
+family (`tools/family_ci.py`, jobs `family parity (N of 4)` and `family parity`
+in `.github/workflows/bazel.yml`). The nightly runs the same tool. Only the job
+`family parity` has a stable name. It gives one line for each family:
+
+- `PASS`.
+- `FAIL`: the job is red. Exit status 2 of `family_parity.sh` is always `FAIL`.
+- `QUARANTINED`: each failed gate has a row in `tools/family_quarantine.tsv`.
+- `BROKEN ON MAIN` (pull requests only): the same gate also fails on the base
+  commit. The pull request is not blocked. Repair `main`.
+
+**Fix path.** Repeat the failure with
+`./tools/family_parity.sh '<family>' --bazel-only`. Then do one of these repairs:
+
+- (a) The patch is stale. Refresh the patch.
+- (b) The gate does not catch its defect now. Repair the gate.
+- (c) The result changes between runs. Open an issue and add a row to
+  `tools/family_quarantine.tsv`.
+
+**A quarantine row** has five columns with tabs: `gate`, `issue` (`#123`),
+`added`, `last_day` (a maximum of 14 days after `added`) and `reason`. It stops
+only the red-control verdict: the gate's own test stays in `bazel test //...`.
+After `last_day` the nightly fails and pull requests do not. When the gate
+passes again, the report tells you to remove the row. Check the file with
+`python3 -I tools/family_ci.py quarantine --nightly`.
+
+`tools/family_times.tsv` holds the seconds of each family, which divide the
+families into the parts. A new family needs no row there, because it gets the
+median time. `python3 -I tools/family_ci.py plan --parts 4` shows the parts.
+
 ## Weekly comparison
 
 **Weekly local comparison (spec 8).** Nightly CI compares cached and uncached
