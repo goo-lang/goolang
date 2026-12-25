@@ -7,7 +7,8 @@
 // statement is then generated as if it had no calls: codegen_generate_expression
 // gives back the held value of a node in place of a second call.
 //
-// The arguments of a print are held in the same way (codegen_hold_boxed_args).
+// The arguments of a print are held in the same way (codegen_hold_boxed_args),
+// and the tag of a switch, which each case reads (codegen_hold_value).
 
 #include "codegen.h"
 #include "goo_assert.h"
@@ -22,7 +23,7 @@ typedef struct HeldValue {
     struct HeldValue* outer;
 } HeldValue;
 
-static bool hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+bool codegen_hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
     ValueInfo* value = codegen_generate_expression(codegen, checker, expr);
     if (!value) {
         return false;
@@ -124,7 +125,7 @@ bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* e
     }
     bool whole = false;
     return hold_operands(codegen, checker, expr, &whole) &&
-           (!whole || hold_value(codegen, checker, expr));
+           (!whole || codegen_hold_value(codegen, checker, expr));
 }
 
 // True for a result with no address, for example `a == b` or an element of a map.
@@ -173,12 +174,12 @@ bool codegen_hold_boxed_args(CodeGenerator* codegen, TypeChecker* checker, ASTNo
         }
         const bool copied = is_computed(arg) &&
                             boxed_by_address(codegen_resolve_type(codegen, arg->node_type));
-        if (copied && !hold_value(codegen, checker, arg)) {
+        if (copied && !codegen_hold_value(codegen, checker, arg)) {
             return false;
         }
     }
     for (ASTNode* arg = args; arg; arg = arg->next) {
-        if ((arg->type != AST_LITERAL) && !hold_value(codegen, checker, arg)) {
+        if ((arg->type != AST_LITERAL) && !codegen_hold_value(codegen, checker, arg)) {
             return false;
         }
     }
@@ -192,6 +193,15 @@ ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr)
         }
     }
     return NULL;
+}
+
+void codegen_resolve_held_type(CodeGenerator* codegen, const ASTNode* expr) {
+    for (HeldValue* held = codegen->held; held != NULL; held = held->outer) {
+        if (held->node == expr) {
+            held->value->goo_type = (Type*)codegen_resolve_type(codegen, held->value->goo_type);
+            return;
+        }
+    }
 }
 
 void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer) {

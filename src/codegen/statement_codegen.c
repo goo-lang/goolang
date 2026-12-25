@@ -937,16 +937,45 @@ int codegen_generate_if_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
 }
 
 #if LLVM_AVAILABLE
-// Load an rvalue from a ValueInfo, dereferencing if it is an lvalue. Mirrors
-// the load logic used by the if-let lowering so switch tags and case
-// expressions that resolve to variables compare by value, not by address.
-static LLVMValueRef switch_rvalue(CodeGenerator* codegen, ValueInfo* vi) {
-    LLVMValueRef v = vi->llvm_value;
-    if (vi->is_lvalue && vi->goo_type) {
-        LLVMTypeRef lt = codegen_type_to_llvm(codegen, vi->goo_type);
-        if (lt) v = LLVMBuildLoad2(codegen->builder, lt, v, "switch.load");
+// `tag == value`, as the program would write it. A switch must not have its own
+// equality: it then accepts other operands than `==` and compares them in
+// another way. Returns an i1, or NULL after a diagnostic.
+static LLVMValueRef switch_case_equal(CodeGenerator* codegen, TypeChecker* checker,
+                                      ASTNode* tag, ASTNode* value) {
+    BinaryExprNode equal = {
+        .base = {.type = AST_BINARY_EXPR, .pos = value->pos,
+                 .node_type = type_checker_get_builtin(checker, TYPE_BOOL)},
+        .left = tag,
+        .operator = TOKEN_EQ,
+        .right = value,
+    };
+    ValueInfo* result = codegen_generate_binary_expr(codegen, checker, &equal.base);
+    if (!result) {
+        return NULL;
     }
-    return v;
+    LLVMValueRef bit = result->llvm_value;
+    value_info_free(result);
+    return bit;
+}
+
+// Tests each case value in the order of the source, and branches to the body of
+// the first one that equals the tag.
+static bool switch_case_tests(CodeGenerator* codegen, TypeChecker* checker, const SwitchStmtNode* sw,
+                              LLVMBasicBlockRef* body_blocks) {
+    size_t i = 0;
+    for (ASTNode* c = sw->cases; c != NULL; c = c->next, i++) {
+        const CaseClauseNode* clause = (const CaseClauseNode*)c;
+        for (ASTNode* e = clause->exprs; e != NULL; e = e->next) {
+            LLVMValueRef cmp = switch_case_equal(codegen, checker, sw->tag, e);
+            if (cmp == NULL) {
+                return false;
+            }
+            LLVMBasicBlockRef next_test = codegen_create_block(codegen, "switch.test");
+            LLVMBuildCondBr(codegen->builder, cmp, body_blocks[i], next_test);
+            codegen_set_insert_point(codegen, next_test);
+        }
+    }
+    return true;
 }
 #endif
 
@@ -964,37 +993,19 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 
     SwitchStmtNode* sw = (SwitchStmtNode*)stmt;
 
-    // Evaluate the tag once, up front.
-    ValueInfo* tag_vi = codegen_generate_expression(codegen, checker, sw->tag);
-    if (!tag_vi) return 0;
-    LLVMValueRef tag_val = switch_rvalue(codegen, tag_vi);
-    // P1-4: a string tag can't be compared with icmp ({ptr,i64} is an invalid
-    // ICmp operand); each case is matched with goo_string_eq instead.
-    int tag_is_string = tag_vi->goo_type && tag_vi->goo_type->kind == TYPE_STRING;
-    // Correctness-followups arc 3, task 3 (found during implementation, not
-    // pre-existing scope): a float tag ALSO can't be compared with icmp —
-    // LLVM's ICmp requires integer/pointer operands, so `switch f { case
-    // 2.5: }` (f float64, case a SAME-KIND float — already type-checked as
-    // comparable before this task touched anything) crashed the verifier
-    // ("Invalid operand types for ICmp instruction") on every path, not just
-    // the untyped-int-constant-case shape this task's checker fix newly
-    // accepts. Confirmed via a same-kind float/float probe at this arc's
-    // HEAD, pre-dating any change in this commit — a pre-existing, never-
-    // triggered gap (no float-tag switch golden existed). Without this fix,
-    // the checker fix above would turn the untyped-int-into-float-tag case
-    // from a clean reject back into a verifier crash — the exact regression
-    // class this arc's Global Constraints forbid ("no LLVM verifier text may
-    // reach users"). Matched with LLVMBuildFCmp/LLVMRealOEQ, the same pair
-    // used for `==` on float operands elsewhere in codegen (see
-    // expression_codegen.c's binary-expr float arm).
-    int tag_is_float = tag_vi->goo_type && type_is_float(tag_vi->goo_type);
-    value_info_free(tag_vi);
+    // The tag runs one time, before each case.
+    const struct HeldValue* outer = codegen->held;
+    if (!codegen_hold_value(codegen, checker, sw->tag)) {
+        return 0;
+    }
+    codegen_resolve_held_type(codegen, sw->tag);
 
     LLVMBasicBlockRef merge_block = codegen_create_block(codegen, "switch.merge");
 
     size_t clause_count = 0;
     for (ASTNode* c = sw->cases; c; c = c->next) clause_count++;
     if (clause_count == 0) {
+        codegen_drop_held(codegen, outer);
         LLVMBuildBr(codegen->builder, merge_block);
         codegen_set_insert_point(codegen, merge_block);
         return 1;
@@ -1002,7 +1013,10 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 
     // One body block per clause; remember the default clause's body if any.
     LLVMBasicBlockRef* body_blocks = malloc(sizeof(LLVMBasicBlockRef) * clause_count);
-    if (!body_blocks) return 0;
+    if (!body_blocks) {
+        codegen_drop_held(codegen, outer);
+        return 0;
+    }
     LLVMBasicBlockRef default_body = NULL;
     size_t i = 0;
     for (ASTNode* c = sw->cases; c; c = c->next, i++) {
@@ -1011,36 +1025,11 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
     }
 
     // Comparison chain: test each non-default clause's expressions in order.
-    i = 0;
-    for (ASTNode* c = sw->cases; c; c = c->next, i++) {
-        CaseClauseNode* clause = (CaseClauseNode*)c;
-        if (clause->exprs == NULL) continue;  // default tested last
-        for (ASTNode* e = clause->exprs; e; e = e->next) {
-            ValueInfo* ev = codegen_generate_expression(codegen, checker, e);
-            if (!ev) { free(body_blocks); return 0; }
-            LLVMValueRef ev_rv = switch_rvalue(codegen, ev);
-            value_info_free(ev);
-            LLVMValueRef cmp;
-            if (tag_is_string) {
-                // P1-4: match via goo_string_eq (returns i32 0/1) -> i1.
-                LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_string_eq");
-                if (!fn) { codegen_error(codegen, stmt->pos, "goo_string_eq not found in module"); free(body_blocks); return 0; }
-                LLVMValueRef args[2] = { tag_val, ev_rv };
-                LLVMValueRef eqi = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn),
-                                                  fn, args, 2, "switch.streq");
-                LLVMValueRef z = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
-                cmp = LLVMBuildICmp(codegen->builder, LLVMIntNE, eqi, z, "switch.cmp");
-            } else if (tag_is_float) {
-                // See tag_is_float's doc comment above: ICmp is invalid on
-                // floating-point operands, so a float tag needs FCmp.
-                cmp = LLVMBuildFCmp(codegen->builder, LLVMRealOEQ, tag_val, ev_rv, "switch.cmp");
-            } else {
-                cmp = LLVMBuildICmp(codegen->builder, LLVMIntEQ, tag_val, ev_rv, "switch.cmp");
-            }
-            LLVMBasicBlockRef next_test = codegen_create_block(codegen, "switch.test");
-            LLVMBuildCondBr(codegen->builder, cmp, body_blocks[i], next_test);
-            codegen_set_insert_point(codegen, next_test);
-        }
+    const bool tested = switch_case_tests(codegen, checker, sw, body_blocks);
+    codegen_drop_held(codegen, outer);
+    if (!tested) {
+        free(body_blocks);
+        return 0;
     }
     // Fell through every test: go to default body, else merge.
     LLVMBuildBr(codegen->builder, default_body ? default_body : merge_block);
@@ -1098,7 +1087,7 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 // Type switch lowering (Task 3 of type assertions): `switch [v :=] x.(type)
 // { case T1: … case Tn, Tm: … default: … }` desugars to an ordered chain of
 // vtable-pointer-identity compares, exactly mirroring
-// codegen_generate_switch_stmt's icmp-chain shape above but comparing
+// codegen_generate_switch_stmt's chain shape above but comparing
 // vtable pointers (via the shared codegen_interface_assert_match /
 // codegen_interface_assert_unbox helpers from Task 2, NOT reimplemented
 // here) instead of tag values.

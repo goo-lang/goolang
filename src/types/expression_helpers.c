@@ -1046,6 +1046,15 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
     // Comparison operations return boolean
     Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
 
+    // An int and a float never compare: Go has no implicit conversion, and
+    // codegen has one instruction for two ints or two floats.
+    if ((type_is_integer(left_type) && type_is_float(right_type)) ||
+        (type_is_float(left_type) && type_is_integer(right_type))) {
+        type_error(checker, pos, "Cannot compare incompatible types %s and %s",
+                   type_to_string(left_type), type_to_string(right_type));
+        return NULL;
+    }
+
     // ?T == nil / nil == ?T: nil (TYPE_UNKNOWN) is always comparable to
     // any nullable type. Codegen reads the is_null flag directly — no
     // struct-to-nil LLVM comparison is emitted.
