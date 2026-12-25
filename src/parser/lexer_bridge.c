@@ -7,6 +7,8 @@
 #include <string.h>
 #include "parser.tab.h"
 #include "parser/parser_actions.h"
+#include "parser.h"
+#include "diagnostic.h"
 
 // current_lexer (declared in lexer.h) is DEFINED in parser_state.c, so that
 // parser_actions.c and parser_errors.c can read it without taking an edge
@@ -246,6 +248,145 @@ bool bridge_int_literal_overflowed(int line, int column) {
     return false;
 }
 
+// `//goo:` comments. A directive applies to a function only when the function
+// starts directly below it. The bridge sees the tokens, so it finds the name of
+// that function: its position is the position of the FuncDeclNode, which the
+// parse builds later.
+typedef enum {
+    DIRECTIVE_IDLE,
+    DIRECTIVE_WANT_FUNC,      // after `unsafe` or `comptime`
+    DIRECTIVE_WANT_NAME,      // after `func`
+    DIRECTIVE_IN_RECEIVER,
+    DIRECTIVE_AFTER_RECEIVER,
+} DirectiveState;
+
+static DirectiveState s_directive_state = DIRECTIVE_IDLE;
+static size_t s_directive_seen = 0;   // directives that a token followed
+static size_t s_directive_first = 0;  // [first, seen) wait for one name
+static int    s_directive_depth = 0;  // parentheses of the receiver
+
+static void bridge_directive_name(Lexer* lexer, const Position* pos) {
+    for (size_t i = s_directive_first; i < s_directive_seen; i++) {
+        lexer->directives[i].func_line = pos->line;
+        lexer->directives[i].func_column = pos->column;
+    }
+}
+
+// Move from `state` to the next state for one token of the function header.
+// Each token test is a switch: an `==` between an int and a bison enum constant
+// is a MISRA 10.4 finding.
+static DirectiveState bridge_directive_step(Lexer* lexer, DirectiveState state,
+                                            int token, const Position* pos) {
+    DirectiveState next = DIRECTIVE_IDLE;
+    switch (state) {
+        case DIRECTIVE_WANT_FUNC:
+            switch (token) {
+                case FUNC: next = DIRECTIVE_WANT_NAME; break;
+                default: break;
+            }
+            break;
+        case DIRECTIVE_WANT_NAME:
+            switch (token) {
+                case IDENTIFIER:
+                    bridge_directive_name(lexer, pos);
+                    break;
+                case LPAREN:
+                    s_directive_depth = 1;
+                    next = DIRECTIVE_IN_RECEIVER;
+                    break;
+                default: break;   // a func literal or a func type: no name
+            }
+            break;
+        case DIRECTIVE_IN_RECEIVER:
+            switch (token) {
+                case LPAREN: s_directive_depth++; break;
+                case RPAREN: s_directive_depth--; break;
+                default: break;
+            }
+            next = (s_directive_depth == 0) ? DIRECTIVE_AFTER_RECEIVER : DIRECTIVE_IN_RECEIVER;
+            break;
+        case DIRECTIVE_AFTER_RECEIVER:
+            // A literal with a named result type also gets here. No FuncDeclNode
+            // has the position of that type, so the match refuses it.
+            switch (token) {
+                case IDENTIFIER: bridge_directive_name(lexer, pos); break;
+                default: break;
+            }
+            break;
+        case DIRECTIVE_IDLE:
+        default:
+            break;
+    }
+    return next;
+}
+
+static void bridge_follow_directives(Lexer* lexer, int token, const Position* pos) {
+    if (lexer->directive_count == 0u) {
+        return;
+    }
+    DirectiveState start = DIRECTIVE_IDLE;
+    switch (token) {
+        case SEMICOLON: return;   // added at a line end, so it ends no header
+        case FUNC: start = DIRECTIVE_WANT_NAME; break;
+        case UNSAFE:
+        case COMPTIME: start = DIRECTIVE_WANT_FUNC; break;
+        default: break;
+    }
+    size_t first_new = s_directive_seen;
+    s_directive_seen = lexer->directive_count;
+    if (s_directive_state != DIRECTIVE_IDLE) {
+        // A directive inside a function header stays without a function.
+        s_directive_state = bridge_directive_step(lexer, s_directive_state, token, pos);
+        return;
+    }
+    if (start == DIRECTIVE_IDLE) {
+        return;
+    }
+    // Leave out each directive that a blank line or code separates from here.
+    while ((first_new < s_directive_seen)
+            && (!lexer->directives[first_new].own_line
+                || (lexer->directives[first_new].line < lexer->comment_run_first_line)
+                || (pos->line > (lexer->comment_run_last_line + 1)))) {
+        first_new++;
+    }
+    if (first_new < s_directive_seen) {
+        s_directive_first = first_new;
+        s_directive_state = start;
+    }
+}
+
+// Set FuncDeclNode.wraps from the directives, and refuse each wrong one. The
+// directives and the declarations are both in source order. Returns the number
+// of errors.
+static int bridge_apply_directives(const Lexer* lexer, ASTNode* root) {
+    int errors = 0;
+    ASTNode* decl = (root && (root->type == AST_PROGRAM)) ? ((ProgramNode*)root)->decls : NULL;
+    for (size_t i = 0; i < lexer->directive_count; i++) {
+        const LexerDirective* d = &lexer->directives[i];
+        Position pos = {d->line, d->column, 0, lexer->filename};
+        if ((d->word_length != strlen("wraps"))
+                || (strncmp(&lexer->input[d->word], "wraps", d->word_length) != 0)) {
+            diag_emit(DIAG_ERROR, pos, NULL, NULL, "unknown directive //goo:%.*s",
+                      (int)d->word_length, &lexer->input[d->word]);
+            errors++;
+            continue;
+        }
+        while (decl && (d->func_line != 0)
+                && ((decl->type != AST_FUNC_DECL) || (decl->pos.line < d->func_line)
+                    || ((decl->pos.line == d->func_line) && (decl->pos.column < d->func_column)))) {
+            decl = decl->next;
+        }
+        if (decl && (d->func_line != 0) && (decl->pos.line == d->func_line)
+                && (decl->pos.column == d->func_column)) {
+            ((FuncDeclNode*)decl)->wraps = true;
+        } else {
+            diag_emit(DIAG_ERROR, pos, NULL, NULL, "//goo:wraps must be directly above a function");
+            errors++;
+        }
+    }
+    return errors;
+}
+
 // Reset the M10 state. Called from parse_input on entry so a parse error
 // in a prior invocation doesn't leak frames into the next. Also exposed
 // for LSP use (the only such caller, lsp_enhanced.c, is in attic/src/ide/).
@@ -257,6 +398,8 @@ void bridge_reset_cond_state(void) {
     s_last_emitted = 0;
     s_last_token_line = 0;
     bridge_int_overflow_clear();
+    s_directive_state = DIRECTIVE_IDLE;
+    s_directive_seen = 0;
 }
 
 // Map our tokens to Bison tokens
@@ -627,6 +770,7 @@ static int bridge_next_mapped(void) {
         return bridge_next_mapped();
     }
 
+    bridge_follow_directives(current_lexer, bison_token, &token->pos);
     token_free(token);
 
     return bison_token;
@@ -726,6 +870,13 @@ int parse_input(const char* input, const char* filename) {
 
     int result = yyparse();
     bridge_int_overflow_clear();
+
+    // A failed parse has no complete tree to match.
+    if ((result == 0) && (bridge_apply_directives(current_lexer, ast_root) != 0)) {
+        ast_node_free(ast_root);
+        ast_root = NULL;
+        result = 1;
+    }
 
     lexer_free(current_lexer);
     current_lexer = NULL;

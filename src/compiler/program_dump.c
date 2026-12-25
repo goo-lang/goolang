@@ -471,6 +471,11 @@ static void emit_node(JsonW* w, ASTNode* n) {
             emit_str(w, "name", f->name);
             emit_bool(w, "is_comptime", f->is_comptime);
             emit_bool(w, "is_unsafe", f->is_unsafe);
+            // Only when set, so the dump of a program without the comment stays
+            // the same.
+            if (f->wraps) {
+                emit_bool(w, "wraps", true);
+            }
             emit_bool(w, "has_receiver", f->receiver != NULL);   // receiver is params[0]
             emit_list(w, "type_params", f->type_params);
             emit_list(w, "params", f->params);

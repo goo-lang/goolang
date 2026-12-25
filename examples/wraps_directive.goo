@@ -1,0 +1,40 @@
+// Each permitted place for the comment //goo:wraps. The comment changes no
+// result without --check=overflow, so the output is the output of `go run`.
+package main
+
+import (
+	"fmt"
+
+	"./wrapspkg"
+)
+
+type hash struct{ h uint32 }
+
+// add mixes one value.
+//
+//goo:wraps
+//goo:wraps
+// Text below the directive belongs to the same comment.
+func (s *hash) add(x uint32) {
+	s.h = (s.h ^ x) * 16777619
+}
+
+//goo:wraps
+func sum[T any](xs []T) int {
+	step := func(n int) int { return n + 1 }
+	n := 0
+	for range xs {
+		n = step(n)
+	}
+	return n
+}
+
+// An ordinary comment: // goo:wraps and /*goo:wraps*/ are not directives.
+func main() {
+	s := &hash{h: 2166136261}
+	s.add(7)
+	fmt.Println(s.h)
+	fmt.Println(sum([]string{"a", "b"}))
+	fmt.Println(wrapspkg.Mix(2166136261, 7), wrapspkg.Twice(1 << 30))
+	fmt.Println("//goo:wraps")
+}
