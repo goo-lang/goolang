@@ -83,6 +83,18 @@ length while the block count holds. The figures in this section are for a progra
 
 - **Reference cycles leak.** ADR 0002 names this as the real cost, with no
   cheap fix. Swift ships the same way.
+- **A loop variable whose address a function literal takes leaks one slot for
+  each iteration.** `local_escape` does not analyse a literal, so codegen cannot
+  prove that an address dies with its iteration. The variable gets a new slot in
+  each iteration, and nothing releases it. This is a leak and never a use after
+  free. A variable that a closure captures needs the new slot in any case.
+  MEASURED 2026-12-25, blocks in use at exit for
+  `for i := 0; i < n; i++ { inc(&i) }` in a literal (the body adds 2 to `i`):
+  with n = 10, 1 block before the per-iteration change and 6 after it. With
+  n = 1,000, 1 before and 501 after. An analysis of the literal as a unit of its
+  own removes the limit. The `__goo_lit_0` row of `LOOP_VAR_SLOTS`
+  (scripts/arc_release_probe.sh) holds the present result: when it turns red,
+  change this note.
 - **Every local with a method set is unreleasable** — `sync.Mutex`,
   `bytes.Buffer`, `os.File`, any user struct with methods. This is the
   CALLEE_VALUE ceiling, named at include/escape_core.h and load-bearing
@@ -166,10 +178,15 @@ length while the block count holds. The figures in this section are for a progra
   declares, in its header or its body, also moves to the heap when a local that
   lives longer than one iteration may hold its address
   (`escape_outlives_iteration`, on the `holds` matrix of `local_escape`). A holder
-  of a type with no pointer does not count, so `total += v; f(&v)` keeps `v` on
-  the stack. A range loop allocates the slot at the start of the body. A
-  three-clause loop allocates the next slot before the post statement and copies
-  the value. No release path frees these slots: a loop that keeps `&i` leaves one
+  of a type with no pointer does not count (a struct counts only if a field can
+  hold one), and a holder that a disjoint loop declares does not count either, so
+  `total += v; f(&v)` keeps `v` on the stack. A range loop allocates the slot at
+  the start of the body. A three-clause loop allocates the next slot before the
+  post statement and copies the value. In a function with a `go` statement each
+  address is on the heap, but a range or header variable gets a slot for each
+  iteration only when its address outlives one. The receiver of `go v.m()`, a
+  pointer-receiver method, always moves to the heap, because the method runs
+  later. No release path frees these slots: a loop that keeps `&i` leaves one
   block for each iteration, where Go has a collector. MEASURED 2026-12-25: the
   same 2,847 allocation sites in the IR of 778 example programs before and after.
 - **A method value's environment is released (fix/method-value-env,
