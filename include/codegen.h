@@ -1022,6 +1022,9 @@ ValueInfo* codegen_generate_addr_of(CodeGenerator* codegen, TypeChecker* checker
 ValueInfo* codegen_generate_port_io(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_mmio_access(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 
+// Whether a loop variable with a heap slot needs a new one in each iteration.
+bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* name);
+
 #if LLVM_AVAILABLE
 // Type mapping functions
 LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type);

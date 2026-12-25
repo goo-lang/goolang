@@ -51,6 +51,62 @@ check_global_address_ir() {
     fi
 }
 
+# Each row is a function of examples/arc_loop_var_slot_probe.goo, its allocations,
+# and those of them that a loop repeats. A function with 0 rows out of a loop
+# proves nothing alone, so the rows that must allocate are the controls.
+# __goo_lit_0 is the KNOWN LIMIT of a function literal: its row states the present
+# result, not the goal.
+LOOP_VAR_SLOTS="onStack 0 0
+shadowed 0 0
+twoNames 0 0
+structHeader 0 0
+inGeneric__string 0 0
+onHeap 2 1
+selfHeld 2 1
+inGo 8 0
+goKeeps 3 2
+goRange 2 2
+goMethod 3 2
+__goo_lit_0 2 1"
+
+# count_allocs FILE: "function total in-loop" for each function of an IR text. A
+# block that a loop repeats is known by its label.
+count_allocs() {
+    awk '
+        /^define / { fn = $0; sub(/\(.*/, "", fn); sub(/.*@/, "", fn); loop = 0; total[fn] = 0; inloop[fn] = 0; next }
+        /^[A-Za-z_][A-Za-z_.0-9]*:/ { loop = /^(for|range|intrange|maprange|chanrange)\.(cond|body|post)[0-9]*:/; next }
+        /call .*@goo_alloc\(/ { total[fn]++; if (loop) inloop[fn]++ }
+        END { for (f in total) print f, total[f], inloop[f] }
+    ' "$1"
+}
+
+check_loop_var_slot_ir() {
+    local counts fn total inloop got bad=0
+    counts="$(count_allocs "$1")"
+    while read -r fn total inloop; do
+        got="$(awk -v f="$fn" '$1 == f { print $2, $3 }' <<< "$counts")"
+        if [ "$got" != "$total $inloop" ]; then
+            echo "  FAIL: $fn allocates '${got:-nothing, it is absent}' (total, in a loop), not '$total $inloop'"
+            bad=1
+        fi
+    done <<< "$LOOP_VAR_SLOTS"
+    return "$bad"
+}
+
+# fake_slot_ir FUNCTION TOTAL INLOOP: an IR text that agrees with the table, but
+# for one function, which gets these numbers. For the self-test.
+fake_slot_ir() {
+    local fn total inloop i
+    while read -r fn total inloop; do
+        [ "$fn" = "$1" ] && { total="$2"; inloop="$3"; }
+        printf 'define i64 @%s(i64 %%0) {\nentry:\n' "$fn"
+        for ((i = inloop; i < total; i++)); do printf '  %%p = call ptr @goo_alloc(i64 8)\n'; done
+        printf 'for.body:\n'
+        for ((i = 0; i < inloop; i++)); do printf '  %%q = call ptr @goo_alloc(i64 8)\n'; done
+        printf '  ret i64 0\n}\n'
+    done <<< "$LOOP_VAR_SLOTS"
+}
+
 self_test() {
     local w="$WORK/selftest.$$" me="arc-release-probe self-test"
     rm -rf "$w"; mkdir -p "$w"
@@ -65,6 +121,16 @@ self_test() {
     check_global_address_ir "$w/ir_good" || { echo "$me: FAIL (a clean IR text reported as failure)"; return 1; }
     check_global_address_ir "$w/ir_mark" > /dev/null && { echo "$me: FAIL (a runtime call on the address of a global reported as pass)"; return 1; }
     check_global_address_ir "$w/good.c" > /dev/null && { echo "$me: FAIL (a text without the two stores reported as pass)"; return 1; }
+    fake_slot_ir none 0 0 > "$w/slot_good"
+    fake_slot_ir onStack 1 1 > "$w/slot_leak"
+    fake_slot_ir onHeap 0 0 > "$w/slot_blind"
+    fake_slot_ir inGo 8 1 > "$w/slot_moved"
+    fake_slot_ir __goo_lit_0 0 0 > "$w/slot_stale"
+    check_loop_var_slot_ir "$w/slot_good" || { echo "$me: FAIL (the counts of the table reported as failure)"; return 1; }
+    check_loop_var_slot_ir "$w/slot_leak" > /dev/null && { echo "$me: FAIL (a heap slot for each iteration reported as pass)"; return 1; }
+    check_loop_var_slot_ir "$w/slot_blind" > /dev/null && { echo "$me: FAIL (a text with no allocation in onHeap reported as pass)"; return 1; }
+    check_loop_var_slot_ir "$w/slot_moved" > /dev/null && { echo "$me: FAIL (an allocation that moved into a loop reported as pass)"; return 1; }
+    check_loop_var_slot_ir "$w/slot_stale" > /dev/null && { echo "$me: FAIL (a changed limit of a function literal reported as pass)"; return 1; }
     local keys k
     keys="$(grep -oE '^get_fixture_bin [a-z_]+' "$0" | cut -d' ' -f2)"
     [ -n "$keys" ] || { echo "$me: FAIL (found no build key in $0)"; return 1; }
@@ -74,7 +140,7 @@ self_test() {
         local args=()
         for k in $keys; do
             local prog=good
-            case "$k" in *_off) prog=leaky ;; arc_gaddr) prog=ir_good ;; esac
+            case "$k" in *_off) prog=leaky ;; arc_gaddr) prog=ir_good ;; arc_lvslot) prog=slot_good ;; esac
             [ "$k" = "$1" ] && prog="$2"
             fake_build "$w/$k" "$w/$prog"
             args+=("PREBUILT_$k=$w/$k.bin")
@@ -85,6 +151,7 @@ self_test() {
     run_child arc_on bad && { echo "$me: FAIL (an invalid read in a release build reported as pass)"; return 1; }
     run_child arc_sl_on leaky && { echo "$me: FAIL (a release build that leaks reported as pass)"; return 1; }
     run_child arc_off good && { echo "$me: FAIL (a control that leaks nothing reported as pass)"; return 1; }
+    run_child arc_lvslot slot_leak && { echo "$me: FAIL (a build with a heap slot for each iteration reported as pass)"; return 1; }
     run_child arc_sub bad && { echo "$me: FAIL (an invalid read in the sub-slice build reported as pass)"; return 1; }
     echo "$me: PASS"
 }
@@ -591,6 +658,16 @@ get_fixture_bin arc_gaddr "$WORK/arc_gaddr.ll" examples/arc_global_addressof_pro
 BIN_arc_gaddr="$FIXTURE_BIN"; \
 if check_global_address_ir "$BIN_arc_gaddr"; then \
   echo "  gaddr:      clean — no call on a headerless global address (init and store)"; \
+else \
+  fail=1; \
+fi; \
+: "LOOP VARIABLE SLOTS. A slot on the heap is never freed, so a loop" ; \
+: "variable gets one only when its address outlives the iteration. An IR" ; \
+: "check, because a wrong slot changes no output. NO BACKTICKS here." ; \
+get_fixture_bin arc_lvslot "$WORK/arc_lvslot.ll" examples/arc_loop_var_slot_probe.goo on --emit-llvm || exit 1; \
+BIN_arc_lvslot="$FIXTURE_BIN"; \
+if check_loop_var_slot_ir "$BIN_arc_lvslot"; then \
+  echo "  lvslot:     clean — each function allocates the loop variable slots that the table states"; \
 else \
   fail=1; \
 fi; \

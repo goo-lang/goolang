@@ -83,6 +83,25 @@ length while the block count holds. The figures in this section are for a progra
 
 - **Reference cycles leak.** ADR 0002 names this as the real cost, with no
   cheap fix. Swift ships the same way.
+- **A loop variable whose address a function literal takes leaks one slot for
+  each iteration.** `local_escape` does not analyse a literal, so codegen cannot
+  prove that an address dies with its iteration. The variable gets a new slot in
+  each iteration, and nothing releases it. This is a leak and never a use after
+  free. A variable that a closure captures needs the new slot in any case.
+  MEASURED 2026-12-25, blocks in use at exit for
+  `for i := 0; i < n; i++ { inc(&i) }` in a literal (the body adds 2 to `i`):
+  with n = 10, 1 block before the per-iteration change and 6 after it. With
+  n = 1,000, 1 before and 501 after. An analysis of the literal as a unit of its
+  own removes the limit. The `__goo_lit_0` row of `LOOP_VAR_SLOTS`
+  (scripts/arc_release_probe.sh) holds the present result: when it turns red,
+  change this note.
+- **A header variable of a pointer or slice type whose address is taken leaks one
+  slot for each iteration.** In `for p := head; p != nil; p = p.next { see(&p) }`,
+  `p` could hold its own address, and `local_escape` does not say that it does not
+  (`t.self = &t` is the case where it does). MEASURED 2026-12-25, blocks in use at
+  exit: with n = 10, 2 before the per-iteration change and 13 after it. With
+  n = 1,000, 2 before and 1,003 after. A range variable of such a type, and a
+  header variable of a type with no pointer, do not have this limit.
 - **Every local with a method set is unreleasable** — `sync.Mutex`,
   `bytes.Buffer`, `os.File`, any user struct with methods. This is the
   CALLEE_VALUE ceiling, named at include/escape_core.h and load-bearing
@@ -129,7 +148,8 @@ length while the block count holds. The figures in this section are for a progra
   `GOO_ARC_DEBUG=1 ./bin/goo -o /dev/null prog.goo`, which prints a verdict
   AND its reason set for each local.
 - **An address-taken local whose address may escape is heap-promoted.** Both
-  must hold (function_codegen.c:13-30): the address is taken (an explicit
+  must hold (the comment above `EscapePrepass`, function_codegen.c): the address is
+  taken (an explicit
   `&x`, or an implicit `&t` through a pointer-receiver call), AND it may
   escape. "May escape" means `local_escape` marks the local, or the receiver's
   `param_escape` summary says the receiver or result escapes, or the function
@@ -159,6 +179,23 @@ length while the block count holds. The figures in this section are for a progra
   Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
   exit on both builds, and a method value whose method keeps nothing emits
   the same IR on both (t stays on the stack).
+- **A variable of a loop is a new variable in each iteration (Go 1.22).** Its
+  address can outlive the iteration and still stay in the function (`last = &i`),
+  and `local_escape` answers for the function only. So a local that a loop
+  declares, in its header or its body, also moves to the heap when a local that
+  lives longer than one iteration may hold its address
+  (`escape_outlives_iteration`, on the `holds` matrix of `local_escape`). A holder
+  of a type with no pointer does not count (a struct counts only if a field can
+  hold one), and a holder that a disjoint loop declares does not count either, so
+  `total += v; f(&v)` keeps `v` on the stack. A range loop allocates the slot at
+  the start of the body. A three-clause loop allocates the next slot before the
+  post statement and copies the value. In a function with a `go` statement each
+  address is on the heap, but a range or header variable gets a slot for each
+  iteration only when its address outlives one. The receiver of `go v.m()`, a
+  pointer-receiver method, always moves to the heap, because the method runs
+  later. No release path frees these slots: a loop that keeps `&i` leaves one
+  block for each iteration, where Go has a collector. MEASURED 2026-12-25: the
+  same 2,847 allocation sites in the IR of 778 example programs before and after.
 - **A method value's environment is released (fix/method-value-env,
   2026-12-12).** `g := t.get` heap-allocates a cell holding the receiver (a
   pointer, or a COPY of T for a value receiver), and until this fix nothing
