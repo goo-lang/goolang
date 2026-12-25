@@ -1372,24 +1372,31 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
 }
 
 #if LLVM_AVAILABLE
+// Makes a slot at the end of `preheader`, the block in front of a loop, and puts
+// the builder back where it was.
+static LLVMValueRef alloc_in_preheader(CodeGenerator* codegen, const char* name,
+                                       LLVMTypeRef llvm_type, LLVMBasicBlockRef preheader) {
+    LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);
+    LLVMValueRef end = LLVMGetBasicBlockTerminator(preheader);
+    GOO_ASSERT(end != NULL);
+    LLVMPositionBuilderBefore(codegen->builder, end);
+    LLVMValueRef slot = codegen_alloc_local(codegen, llvm_type, name);
+    codegen_set_insert_point(codegen, here);
+    return slot;
+}
+
 // Makes the slot of a range variable, and binds the name. Returns NULL when the
 // clause has no such variable. Go 1.22 gives each iteration its own variable, so
 // call this where the iteration starts: a slot on the heap comes from an
 // allocation at this point. When no address outlives an iteration, one slot
-// serves all of them, and it is made at the end of `preheader`, the block in
-// front of the loop. A stack slot goes to the entry block in both cases.
+// serves all of them, and it is made in the preheader. A stack slot goes to the
+// entry block in both cases.
 static LLVMValueRef bind_range_var(CodeGenerator* codegen, const char* name, Type* type,
                                    LLVMTypeRef llvm_type, LLVMBasicBlockRef preheader) {
     if (!name) { return NULL; }
-    LLVMBasicBlockRef here = LLVMGetInsertBlock(codegen->builder);
-    const bool shared = !codegen_loop_var_needs_new_slot(codegen, name);
-    if (shared) {
-        LLVMValueRef end = LLVMGetBasicBlockTerminator(preheader);
-        GOO_ASSERT(end != NULL);
-        LLVMPositionBuilderBefore(codegen->builder, end);
-    }
-    LLVMValueRef slot = codegen_alloc_local(codegen, llvm_type, name);
-    if (shared) { codegen_set_insert_point(codegen, here); }
+    LLVMValueRef slot = codegen_loop_var_needs_new_slot(codegen, name)
+        ? codegen_alloc_local(codegen, llvm_type, name)
+        : alloc_in_preheader(codegen, name, llvm_type, preheader);
     ValueInfo* var = value_info_new(name, slot, type);
     var->is_lvalue = 1;
     var->is_initialized = 1;
