@@ -25,9 +25,9 @@ production runtime. The design is
   CLI suite), which is not part of `make verify-core` or CI.
 - **Verdicts.** The exit code is the verdict: 0 pass, 10 deadlock,
   11 invariant, 12 step limit, 13 time limit, 14 replay mismatch,
-  15 table limit. Any other code up to 128 is the program's own exit and reads
+  15 table limit, 16 integer overflow (`--check=overflow`). Any other code up to 128 is the program's own exit and reads
   `program-exit`: a panic and `os.Exit(2)` are 2. The driver reads only the
-  code, so an `os.Exit(10)` reads `deadlock`. The replay line
+  code, so an `os.Exit(10)` reads `deadlock` and an `os.Exit(16)` reads `overflow`. The replay line
   that `goo run --sim` prints names the verdict from the exit code. The line is
   paste-ready: it keeps `--trace-dir=<dir>` when the user set it and ` -- <args>`
   when the program has arguments, and it quotes each word that a shell would

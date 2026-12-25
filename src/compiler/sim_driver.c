@@ -20,6 +20,7 @@ static const Position kNoPos = {0};
 // (limit-<name>, crash-<n>) takes the class of its prefix.
 static const char* const kVerdictOrder[] = {
     "pass", "deadlock", "invariant", "step-limit", "time-limit", "replay-mismatch",
+    "overflow",
 };
 #define VERDICT_ORDER_N (sizeof(kVerdictOrder) / sizeof(kVerdictOrder[0]))
 #define RANK_LIMIT   (VERDICT_ORDER_N)
@@ -34,6 +35,7 @@ static const char* const kVerdictOrder[] = {
 #define EXIT_REPLAY_MISMATCH 14
 #define EXIT_DRIVER_FAILURE 2
 #define EXIT_SIM_LIMIT 15
+#define EXIT_OVERFLOW 16
 
 const char* sim_verdict_name(int code, char* buf, size_t buf_size) {
     switch (code) {
@@ -44,6 +46,7 @@ const char* sim_verdict_name(int code, char* buf, size_t buf_size) {
     case EXIT_TIME_LIMIT: return "time-limit";
     case 14: return "replay-mismatch";
     case 15: return "limit-unnamed";
+    case EXIT_OVERFLOW: return "overflow";
     default: break;
     }
     if (code > 128) {

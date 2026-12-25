@@ -135,11 +135,11 @@ FAULT_THREAD_CREATE=0
 EXPECT=pass
 # The verdict names --expect accepts: every name verdict_name gives except
 # replay-mismatch, which is the driver's own and never a program's result.
-EXPECTABLE="pass runtime-deadlock-abort deadlock invariant step-limit time-limit (or limit-<name>)"
+EXPECTABLE="pass runtime-deadlock-abort deadlock invariant step-limit time-limit overflow (or limit-<name>)"
 
 # The exit code -> the verdict name, into VERDICT (a global, not an echo: a
 # command substitution forks once per seed).
-verdict_name() { case "$1" in 0) VERDICT="pass";; 2) VERDICT="program-exit";; 10) VERDICT="deadlock";; 11) VERDICT="invariant";; 12) VERDICT="step-limit";; 13) VERDICT="time-limit";; 14) VERDICT="replay-mismatch";; 15) VERDICT="limit-unnamed";; *) VERDICT="crash-$1";; esac; }
+verdict_name() { case "$1" in 0) VERDICT="pass";; 2) VERDICT="program-exit";; 10) VERDICT="deadlock";; 11) VERDICT="invariant";; 12) VERDICT="step-limit";; 13) VERDICT="time-limit";; 14) VERDICT="replay-mismatch";; 15) VERDICT="limit-unnamed";; 16) VERDICT="overflow";; *) VERDICT="crash-$1";; esac; }
 
 tool_failure() { echo "$PROBE: TOOL FAILURE $*" >&2; exit 2; }
 
