@@ -1,3 +1,4 @@
+#include "init_order.h"
 #include "types.h"
 #include "extern_check.h"
 #include "comptime.h"
@@ -109,6 +110,7 @@ void type_checker_free(TypeChecker* checker) {
 
     scope_free(checker->current_scope);
     free(checker->value_decl_order);   // the array only: the nodes are borrowed
+    init_order_discard(checker);       // a failed check leaves its unit open
 
     // Free builtin types
     if (checker->builtin_types) {
@@ -805,9 +807,9 @@ static int declare_type_shells(TypeChecker* checker, ASTNode* decls);
 // The order in which the const and var checks FINISH is a dependency order,
 // and it is recorded in checker->value_decl_order for code generation.
 //
-// What this does not see: a dependency through a function BODY (`var a =
-// f()` where f reads a later `var b = g()`). Bodies are checked after every
-// signature, so the names in them never reach this table.
+// Bodies are checked after every signature, so this order does not see a use
+// in a function body. init_order.c puts the variables in Go's order after the
+// bodies.
 // ---------------------------------------------------------------------------
 
 typedef enum {
@@ -927,9 +929,11 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
         unit->scope->parent = unit->file_scopes[entry->file];
     }
 
+    const ASTNode* saved_user = init_order_enter(checker, entry->decl);
     int ok = (entry->decl->type == AST_FUNC_DECL)
         ? declare_function_signature(checker, (FuncDeclNode*)entry->decl)
         : type_check_declaration(checker, entry->decl);
+    (void)init_order_enter(checker, saved_user);
 
     unit->scope->parent = saved_file_scope;
     checker->current_scope = saved_scope;
@@ -1186,6 +1190,9 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     //   signature still resolves the types declared before it, exactly as Go
     //   requires.
     //   Pass 2: check function BODIES, with every sibling signature now visible.
+    if (!init_order_begin(checker, programs, program_count)) {
+        return 0;
+    }
     if (!check_unit_signatures(checker, programs, program_count, NULL)) return 0;
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
@@ -1194,6 +1201,9 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
                 if (!type_check_function_decl(checker, decl)) return 0;
             }
         }
+    }
+    if (!init_order_finish(checker)) {
+        return 0;
     }
 
     // P6 M1 Task 5: lanes-specific ownership checks (lane_ownership.c,
@@ -1855,7 +1865,8 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // bits.LeadingZeros calls Len, defined far below it). With N files the same
     // argument applies across file boundaries, which is why each of these two
     // loops completes over every file before the next one starts.
-    if (!check_unit_signatures(checker, programs, program_count, file_scopes)) {
+    if (!init_order_begin(checker, programs, program_count) ||
+        !check_unit_signatures(checker, programs, program_count, file_scopes)) {
         PKG_FILE_SCOPE_CLEANUP();
         return 0;  // scope/current_package left set; caller aborts
     }
@@ -1870,6 +1881,11 @@ int type_check_package(TypeChecker* checker, Package* pkg,
                 }
             }
         }
+    }
+
+    if (!init_order_finish(checker)) {
+        PKG_FILE_SCOPE_CLEANUP();
+        return 0;  // scope/current_package left set; caller aborts
     }
 
     // Publish the package's exported (capitalised) top-level symbols so
@@ -2579,7 +2595,9 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
     // Type check function body
     int result = 1;
     if (func->body) {
+        const ASTNode* saved_user = init_order_enter(checker, decl);
         result = type_check_statement(checker, func->body);
+        (void)init_order_enter(checker, saved_user);
     }
 
     // P2.4: missing-return analysis. Only a value-returning function needs
@@ -3790,6 +3808,7 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
 
         var->mutability = MUTABILITY_IMMUTABLE;
         var->is_initialized = 1;
+        var->decl_node = (struct ASTNode*)const_decl;
         var->has_const_int_value = has_const_int_value;
         var->const_int_value = const_int.bits;
         var->const_int_sign = const_int.sign;

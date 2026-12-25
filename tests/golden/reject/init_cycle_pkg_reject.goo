@@ -1,0 +1,7 @@
+// An imported package has a cycle through a function body.
+package main
+
+import "fmt"
+import "./rejinitcycle"
+
+func main() { fmt.Println(rejinitcycle.Get()) }
