@@ -288,9 +288,15 @@ if [ "${1:-}" = "--self-test" ]; then
     NOHANDOFF_SED='s|^void goo_sched_enter_blocking(void) {|& return;|; s|^void goo_sched_exit_blocking(void) {|& return;|'
     NORETIRE_SED='s|^static int spare_may_retire_locked(void) {|& return 0;|'
     OLDSTOP_SED='s|(g_scheduler->tokens_free == g_scheduler->gomaxprocs) \&\& (on_the_way == 0)|(on_the_way == 0)|'
-    IOCTL_SED='s|^int goo_os_read_line(goo_string_t\* out) {|& /* io control */|'
+    # The io.c control and DOUBLE_READ both wait between the read and the update of
+    # the buffer position, so two readers with no lock take the same line. A run stays
+    # green only when the second reader waits in read(2) while the first one takes the
+    # whole input (11 of 30 runs). With no such wait, the race needed up to 126 runs,
+    # and one asan job of CI missed it in 300 (2026-12-25).
+    WINDOW_SED='s|^        g_stdin_pos += take;|        (void)usleep(1000); g_stdin_pos += take; /* window */|'
+    IOCTL_SED='s|^int goo_os_read_line(goo_string_t\* out) {|& /* io control */|; '"$WINDOW_SED"
     NOSTICKY_SED='s|^        g_stdin_eof = 1;|        g_stdin_eof = 0; /* NO_STICKY_EOF mutant */|'
-    DOUBLE_SED='s|^    goo_gmutex_lock(lock);|    (void)lock; /* DOUBLE_READ mutant */|; s|^    goo_gmutex_unlock(lock);|    (void)lock; /* DOUBLE_READ mutant */|'
+    DOUBLE_SED='s|^    goo_gmutex_lock(lock);|    (void)lock; /* DOUBLE_READ mutant */|; s|^    goo_gmutex_unlock(lock);|    (void)lock; /* DOUBLE_READ mutant */|; '"$WINDOW_SED"
     NOMUNMAP_SED='s|^    if (munmap(tls->altstack, tls->altstack_size) != 0) {|    if (0) { /* NO_MUNMAP mutant */|'
     NOSTOP_SED='s|sched_fatal("fatal error: runtime: too many goroutines in blocking calls");|(void)0; /* NO_STOP mutant */|'
 
@@ -334,7 +340,7 @@ if [ "${1:-}" = "--self-test" ]; then
         rc=1; ctl_ok=0
     fi
     echo "--- control: a comment-only mutant of src/runtime/io.c, readline-slow, -two and -tty -> MUST be GREEN ---"
-    if mutant_bin ioctl "$IOCTL_SED" 1 "$WORK/mioc" src/runtime/io.c &&
+    if mutant_bin ioctl "$IOCTL_SED" 2 "$WORK/mioc" src/runtime/io.c &&
         build_readline "$WORK/ioctl.a" "$WORK/mioc_slow" examples/park_readline_slow.goo &&
         build_readline "$WORK/ioctl.a" "$WORK/mioc_two" examples/park_readline_two.goo &&
         build_readline "$WORK/ioctl.a" "$WORK/mioc_eof" examples/park_readline_eof.goo; then
@@ -416,7 +422,7 @@ if [ "${1:-}" = "--self-test" ]; then
         fi
 
         echo "--- (h) DOUBLE_READ: the stdin lock is removed -> readline-two MUST be RED within $DOUBLE_RUNS_MAX runs ---"
-        if mutant_bin doubleread "$DOUBLE_SED" 2 "$WORK/mdbl" src/runtime/io.c &&
+        if mutant_bin doubleread "$DOUBLE_SED" 3 "$WORK/mdbl" src/runtime/io.c &&
             build_readline "$WORK/doubleread.a" "$WORK/mdbl_rl" examples/park_readline_two.goo; then
             judge_two_repeat "$WORK/mdbl_rl" "$DOUBLE_RUNS_MAX" >"$WORK/two.msg" && stayed=1 || stayed=0
             if [ "$stayed" -eq 1 ]; then echo "  DOUBLE_READ STAYED GREEN in $TWO_RUNS runs"; rc=1
