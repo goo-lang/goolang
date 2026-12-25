@@ -152,6 +152,18 @@ Open defects, on 2026-12-21 (each links to its issue):
 
 All examples below compile and run today; see [`examples/`](examples/) for the full 602-program golden suite.
 
+### Find a rare deadlock and replay it
+
+[`demos/replay`](demos/replay/) has a test that passes almost each time and hangs once in a while. The simulator tries 500 schedules in about one second, and each seed that deadlocks comes with the command that repeats it:
+
+```bash
+$ bin/goo test --sim --seeds=500 demos/replay/bank
+sim: seed 10 deadlock
+      replay: goo test --sim --seeds=1 --first-seed=10 --sim-workers=8 demos/replay/bank
+...
+sim: 500 seeds: 447 pass, 53 deadlock
+```
+
 ### 1. Error Unions (`!T`) and Nullables (`?T`)
 
 Functions that can fail return `!T`; callers must handle failure via `catch` or propagate it via `try`. Optional values use `?T` and unwrap safely with `if let`:
