@@ -132,6 +132,9 @@ production runtime. The design is
   `goo test --sim --seeds=3` of the package). The kernel gate `//tests/probes:sim_quantum_kernel_probe`
   checks the demo's scan optimum against the smallest eigenvalue of the
   Hamiltonian within 1e-6 (-1.857275).
+- **The short demo** `demos/replay/` finds a deadlock that a normal test almost
+  never shows, replays it from its seed, and tries the repaired code. Gated by
+  `//tests/probes:sim_replay_demo_probe`, which runs the demo's own script.
 - **The demo** `demos/hybrid_replay/` (a parallel VQE for H2, 100 seeds take
   about 13 s on the development machine) replays from one seed. See its
   README. Gated by the five `sim_quantum_*` probes above and

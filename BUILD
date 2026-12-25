@@ -417,6 +417,7 @@ test_suite(
         "//tests/probes:sim_quantum_seed_probe",
         "//tests/probes:sim_quantum_selftest",
         "//tests/probes:sim_regression_selftest",
+        "//tests/probes:sim_replay_demo_probe",
         "//tests/probes:sim_stack_guard_probe",
         "//tests/probes:slice_expr_bounds_probe",
         "//tests/probes:slice_write_bounds_probe",
