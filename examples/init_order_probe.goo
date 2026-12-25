@@ -201,7 +201,14 @@ var p2 = trace("p2", p1[1]+twice)
 
 const twice = size * 2
 
+// A constant that is declared after a variable does not delay it.
+var j1 = trace("j1", late)
+var j2 = trace("j2", 1)
+
+const late = 5
+
 func main() {
+	fmt.Println(j1, j2)
 	fmt.Println(p1, p2)
 	fmt.Println(h1v, h2, e1, e2)
 	fmt.Println(a1, a2, v1, v2, d1, d2, d3)

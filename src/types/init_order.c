@@ -224,6 +224,8 @@ static bool depends_on_itself(InitOrder* order, size_t start) {
 }
 
 // The first constant that waits for nothing, or else the first such variable.
+// Go gives constants priority: a constant that is declared late does not delay
+// a variable that names it.
 static size_t first_ready(const InitOrder* order) {
     size_t variable = NONE;
     for (size_t i = 0U; i < order->count; i++) {
