@@ -561,9 +561,9 @@ goo_valgrind_probe(
     },
 )
 
-# arc_release_probe: 40 builds of 23 fixtures. The key of each build is the
-# name that scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" is
-# an IR check (--emit-llvm), not a program: its "binary" is the .ll text.
+# arc_release_probe: one row for each build. The key is the name that
+# scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" and "lvslot" are
+# IR checks (--emit-llvm), not programs: their "binary" is the .ll text.
 _ARC_RELEASE_BUILDS = {
     "arc_off": ("arc_release_probe", "off", []),
     "arc_on": ("arc_release_probe", "on", []),
@@ -604,6 +604,7 @@ _ARC_RELEASE_BUILDS = {
     "arc_np_off": ("arc_release_nullable_ptr_probe", "off", []),
     "arc_np_on": ("arc_release_nullable_ptr_probe", "on", []),
     "arc_gaddr": ("arc_global_addressof_probe", "on", ["--emit-llvm"]),
+    "arc_lvslot": ("arc_loop_var_slot_probe", "on", ["--emit-llvm"]),
     "arc_mres": ("arc_release_method_result_probe", "on", []),
     "arc_tup_off": ("arc_release_tuple_probe", "off", []),
     "arc_tup_on": ("arc_release_tuple_probe", "on", []),
@@ -709,6 +710,7 @@ _ARENA_FREE_PROBE_NAMES = [
     "arena_named_result_probe",
     "arena_map_store_probe",
     "arena_go_method_probe",
+    "arena_go_args_probe",
     "arena_shadowed_probe",
 ]
 
@@ -5823,7 +5825,9 @@ goo_script_probe(
 # included, and a live program or a panic never does (#549).
 goo_script_probe(
     name = "sim_deadlock_run",
-    size = "small",
+    # 24 programs on 40 seeds each. The asan job of CI needs 28 to 52 s for them,
+    # and one run reached the 60 s of "small" (2026-12-25).
+    size = "medium",
     script = "//:scripts/sim_deadlock_probe.sh",
     data = [
         "//src/runtime:goo_runtime_sim_archive",

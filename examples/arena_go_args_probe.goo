@@ -1,0 +1,85 @@
+package main
+
+import "fmt"
+
+// A go statement in an arena block. The array that packs the arguments, and each
+// object that it holds, must be on the heap, because the goroutine reads them after
+// the block freed its region. tests/arc_uaf/go_pack.goo is the same without an arena:
+// this half is here because the red control of arena-valgrind-probe frees each arena
+// object too early, and it must not turn arc-uaf-probe red.
+
+type cell struct {
+	n int
+}
+
+func fill(s []int, n int) {
+	for i := 0; i < len(s); i++ {
+		s[i] = n
+	}
+}
+
+func total(start chan bool, out chan int, v ...int) {
+	<-start
+	sum := 0
+	for _, x := range v {
+		sum = sum + x
+	}
+	out <- sum
+}
+
+func firsts(start chan bool, out chan int, v ...[]int) {
+	<-start
+	sum := 0
+	for _, x := range v {
+		sum = sum + x[0]
+	}
+	out <- sum
+}
+
+func cells(start chan bool, out chan int, v ...*cell) {
+	<-start
+	out <- v[0].n + v[1].n
+}
+
+func startArena(start chan bool, out chan int, i int) {
+	arena {
+		m := make([]int, 64)
+		fill(m, i)
+		go total(start, out, m[0], m[1])
+		go firsts(start, out, []int{i}, []int{i})
+	}
+}
+
+func startCells(start chan bool, out chan int, i int) {
+	arena {
+		go cells(start, out, &cell{n: i}, &cell{n: i + 1})
+	}
+}
+
+func churn(n int) int {
+	sum := 0
+	for i := 0; i < n; i++ {
+		m := make([]int, 64)
+		fill(m, 1000+i)
+		sum = sum + m[63]
+	}
+	return sum
+}
+
+func main() {
+	start := make(chan bool, 100)
+	out := make(chan int, 100)
+	for i := 0; i < 3; i++ {
+		startArena(start, out, i)
+		fmt.Println(churn(20))
+		start <- true
+		start <- true
+		a := <-out
+		b := <-out
+		fmt.Println(a + b)
+	}
+	startCells(start, out, 40)
+	fmt.Println(churn(20))
+	start <- true
+	fmt.Println(<-out)
+}

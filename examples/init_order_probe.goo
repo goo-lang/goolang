@@ -1,0 +1,221 @@
+// init_order_probe: Go initialises package variables in dependency order.
+// A reference counts when it is in the initialiser, or in the body of a
+// function, a method or a function literal that the initialiser refers to.
+// Each initialiser prints its name, so the output is the order.
+//
+// Expected output from `go run` of this file.
+package main
+
+import "fmt"
+
+func trace(name string, v int) int {
+	fmt.Println(name, v)
+	return v
+}
+
+// Through a function body, and through two functions.
+var a1 = trace("a1", get1())
+var a2 = trace("a2", 5)
+
+func get1() int { return mid1() + 1 }
+func mid1() int { return a2 }
+
+// The brief's case: the value of a is the value of b.
+var v1 = f1()
+var v2 = h1()
+
+func f1() int { return v2 }
+func h1() int { return 7 }
+
+// No function body: b comes before a, and c must not come before b only
+// because a walk from a finds b first.
+var d1 = d3
+var d2 = trace("d2", 2)
+var d3 = trace("d3", 3)
+
+// A method through a value, and through the type.
+type T struct{ n int }
+
+func (t T) val() int { return t.n + m2 }
+
+var m1 = trace("m1", T{n: 1}.val())
+var m2 = trace("m2", 10)
+
+type U struct{ n int }
+
+func (u *U) ptr() int { return u.n + u2 }
+
+var u0 = &U{n: 2}
+var u1 = trace("u1", viaPtr())
+var u2 = trace("u2", 20)
+
+func viaPtr() int { return u0.ptr() }
+
+// A method of a named type that is not a struct, and a promoted method.
+type N int
+
+func (n N) val() int { return int(n) + h2 }
+
+var h0 N = 1
+var h1v = trace("h1v", h0.val())
+var h2 = trace("h2", 25)
+
+type In struct{}
+
+func (i In) deep() int { return e2 }
+
+type Out struct {
+	In
+}
+
+var e1 = trace("e1", Out{}.deep())
+var e2 = trace("e2", 26)
+
+// A method value, not called where it is made.
+type W struct{}
+
+func (w W) read() int { return w2 }
+
+var w1 = trace("w1", call(W{}.read))
+var w2 = trace("w2", 30)
+
+func call(f func() int) int { return f() }
+
+// A function value, a function literal, and a literal in a body.
+var l1 = trace("l1", call(l1get))
+var l2 = trace("l2", 40)
+
+func l1get() int { return l2 }
+
+var n1 = trace("n1", func() int { return n2 }())
+var n2 = trace("n2", 50)
+
+var o1 = trace("o1", nested())
+var o2 = trace("o2", 60)
+
+func nested() int {
+	f := func() int {
+		g := func() int { return o2 }
+		return g()
+	}
+	return f()
+}
+
+// A reference counts when the statement never runs. An assignment is one.
+var r1 = trace("r1", never(false))
+var r2 = trace("r2", 70)
+var r3 = trace("r3", writes(false))
+var r4 = 71
+
+func never(do bool) int {
+	if do {
+		return r2
+	}
+	return 1
+}
+
+func writes(do bool) int {
+	if do {
+		r4 = 0
+	}
+	return 2
+}
+
+// A local name hides the package variable, so there is no reference.
+var s1 = trace("s1", shadow())
+var s2 = trace("s2", 80)
+
+func shadow() int {
+	s2 := 8
+	for s2 := range 1 {
+		_ = s2
+	}
+	return s2
+}
+
+// A variable with a constant value, and one with no value, take a place in
+// the order too.
+var k1 = trace("k1", kget())
+var k2 = trace("k2", 90)
+var k3 = 3
+
+func kget() int { return k3 }
+
+var z1 = trace("z1", zget())
+var z2 = trace("z2", 91)
+var z3 int
+
+func zget() int { return z3 }
+
+// A generic function, and recursion that reads a variable.
+func pick[T any](x T) T {
+	g1hit++
+	return x
+}
+
+var g1 = trace("g1", pick(g2))
+var g2 = trace("g2", 100)
+var g1hit int
+
+var q1 = trace("q1", even(4))
+var q2 = trace("q2", 0)
+
+func even(n int) int {
+	if n == 0 {
+		return q2
+	}
+	return odd(n - 1)
+}
+
+func odd(n int) int { return even(n - 1) }
+
+// A call through an interface gives no reference.
+type Getter interface{ get() int }
+
+type G struct{}
+
+func (G) get() int { return i2 }
+
+var i0 = getter()
+
+func getter() Getter { return G{} }
+var i1 = trace("i1", i0.get())
+var i2 = trace("i2", 110)
+
+// A grouped block, and the key of a struct literal is not a reference.
+var (
+	y1 = trace("y1", y2+1)
+	y2 = trace("y2", T{n: 4}.n)
+)
+
+var x1 = trace("x1", T{n: 3}.n)
+var n = trace("n", 120)
+
+// Constants keep their places before the variables, so a constant composite
+// literal that names one still needs no code.
+var p1 = []int{size, size}
+
+const size = 4
+
+var p2 = trace("p2", p1[1]+twice)
+
+const twice = size * 2
+
+// A constant that is declared after a variable does not delay it.
+var j1 = trace("j1", late)
+var j2 = trace("j2", 1)
+
+const late = 5
+
+func main() {
+	fmt.Println(j1, j2)
+	fmt.Println(p1, p2)
+	fmt.Println(h1v, h2, e1, e2)
+	fmt.Println(a1, a2, v1, v2, d1, d2, d3)
+	fmt.Println(m1, m2, u1, u2, w1, w2)
+	fmt.Println(l1, l2, n1, n2, o1, o2)
+	fmt.Println(r1, r2, r3, r4, s1, s2)
+	fmt.Println(k1, k2, k3, z1, z2, z3)
+	fmt.Println(g1, g2, g1hit, q1, q2, i1, i2)
+	fmt.Println(y1, y2, x1, n)
+}

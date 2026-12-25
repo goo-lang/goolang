@@ -1,0 +1,13 @@
+// Two values of one kind are not always comparable.
+package main
+
+func main() {
+	n := 1
+	s := "x"
+	p := &n
+	q := &s
+	switch p {
+	case q:
+		println("match")
+	}
+}

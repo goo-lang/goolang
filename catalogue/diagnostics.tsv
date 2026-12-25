@@ -16,7 +16,6 @@ dd33eb60	expression_checker.c	Bitwise not requires integer type, got %s
 9396c435	expression_checker.c	Cannot assign %s to %s
 d07b2217	expression_checker.c	Cannot borrow moved variable '%s'
 1c4e9f3c	expression_checker.c	Cannot call non-function type %s
-81b839ff	expression_checker.c	Cannot compare incompatible types %s and %s
 82a91fdc	expression_checker.c	Cannot dereference non-pointer/reference type %s
 3b3a965c	expression_checker.c	Cannot index type %s
 fa24bf4b	expression_checker.c	Cannot mix keyed and positional initializers in '%s' literal
@@ -205,6 +204,8 @@ d848ec5c	extern_check.c	extern \"C\": argument %zu has type %s, which cannot cro
 8adf1440	extern_check.c	extern \"C\": argument %zu must be a constant string, because C needs a NUL at the end. Use *uint8 for a buffer.
 b9f88c23	extern_check.c	extern \"C\": the name '%s' is reserved, because the Goo runtime uses the prefix goo_
 dd765f84	extern_check.c	wrong number of arguments to '%s': want %s%zu, got %zu
+6ba8d8af	init_order.c	initialization cycle: '%s' depends on itself
+62fbc0a2	init_order.c	out of memory ordering declarations
 0a13c878	lane_ownership.c	lane body may not capture '%s' — a lane body may reach no partition state except its own *Lane context
 d86e1dc7	lane_ownership.c	lane view '%s' (derived from the *Lane context) may not be passed to another goroutine
 e9d0b1ee	lane_ownership.c	lanes.Partition: count %lld must divide the length %llu
@@ -286,6 +287,7 @@ c760c5cf	type_checker.c	Unknown statement type
 971b3543	type_checker.c	Unknown type '%s'
 109b2109	type_checker.c	Variable '%s' already declared in this scope
 ee362ec4	type_checker.c	Variable declaration must have either type or initializer
+5da4287a	type_checker.c	a switch tag must be one value, and this call has more than one
 0b5b545f	type_checker.c	array length must be a constant expression
 f8f90762	type_checker.c	array length must be non-negative
 bb0ab9e6	type_checker.c	assignment mismatch: %zu variables but %s returns %zu value%s
@@ -356,10 +358,9 @@ c6403aa5	type_checker.c	select case: cannot assign %s to %s variable '%s'
 6ea50be7	type_checker.c	select case: undefined variable '%s'
 0035989a	type_checker.c	select send requires a channel, got %s
 1c08af2b	type_checker.c	select send: cannot use %s as %s channel element
-1871cb96	type_checker.c	switch on %s %s-typed value is not supported (%s is not comparable, so Go would reject this too)
-c904ac47	type_checker.c	switch on %s %s-typed value is not supported (v1 limitation: %s-tag switch lowering is not implemented; Go allows this)
-94374615	type_checker.c	switch on a struct-typed value is not supported (%s is additionally non-comparable, so Go would reject this too)
-8322f608	type_checker.c	switch on a struct-typed value is not supported (v1 limitation: struct-tag switch lowering is not implemented; Go allows this for a comparable struct)
+2b845091	type_checker.c	switch cannot compare two enum values yet (%s). Use match.
+36040bcd	type_checker.c	switch cannot compare two interface values yet (%s and %s). Use a type switch.
+4f7fcefd	type_checker.c	switch on an array-typed value is not supported (v1 limitation: array-tag switch lowering is not implemented; Go allows this)
 fae6bbfe	type_checker.c	too many labels in one function (max 64)
 0fab7095	type_checker.c	type constraint must be an interface
 37c6aa28	type_checker.c	type parameter %s is never used in a parameter; cannot be inferred

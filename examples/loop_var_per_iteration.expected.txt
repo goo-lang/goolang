@@ -1,0 +1,98 @@
+three 0 1 2
+two names 0 10 1 8 2 6 3 4
+body writes 100
+no post 1 2 3
+last 0 false
+last 1 false
+body local 2
+body local 0
+body local 10
+body local 20
+self 1 0 false
+self 2 1 false
+string ac acbc
+string acbc acbcbc
+slice 0 1
+a bb
+array 0 40 1 50
+integer 0 1 2
+text 0 1 2
+channel 7 8
+map 3 30
+labels 0 0 0 1 1 0 1 2 2 0
+deferred 8
+deferred 7
+deferred 1
+deferred 0
+carried 0 -1
+carried 1 0
+carried 2 10
+nested 0 0 -1
+nested 0 1 0
+nested 0 2 1
+nested 0 end 2
+nested 1 0 -1
+nested 1 1 0
+nested 1 2 1
+nested 1 end 2
+range pointer 0 false
+range pointer 10 false
+range pointer end 20
+range pointer 0 false
+range pointer 10 false
+range pointer end 20
+range map 0 1
+range map 10 2
+range channel 0
+range channel 10
+range struct 0
+range struct 10
+range nested struct 0
+range nested struct 10
+range array 0
+range array 10
+range to outer slice 7 0 10
+struct holder 0
+struct holder 10
+struct holder 0
+struct holder 10
+self struct 1 0 false
+self struct 2 1 false
+outer 0 false
+outer 10 false
+through 20
+through 20
+shared name 0
+inner name 0
+inner name 1
+generic holder 0
+generic holder 10
+generic holder 0
+generic holder 10
+continue 1 3 5
+labelled continue 0 0 1 0 2 0
+go closure 0 1 2
+go keeps 33
+go reads 3
+2000
+go method 3
+2000
+go method parameter 4
+2000
+go method receiver 5
+2000
+go method field 6
+go method body 6
+go method header 33
+go method range 41
+2000
+go method literal 30
+defer method 21
+defer method 20
+defer method 12
+defer method 11
+defer method 10
+defer method 7
+method 0 1 2
+generic 4 5
+literal 0 1

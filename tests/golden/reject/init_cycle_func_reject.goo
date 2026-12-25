@@ -1,0 +1,12 @@
+// The initialiser of a refers to a function, and its body reads a.
+package main
+
+import "fmt"
+
+var a = f()
+
+func f() int { return g() }
+
+func g() int { return a }
+
+func main() { fmt.Println(a) }

@@ -1,0 +1,131 @@
+// The arguments of a go statement get the same conversion as the arguments of
+// a plain call: a variadic callee gets one slice, and a nil gets the type of
+// its parameter. Each goroutine ends before the next one starts, so the output
+// has one order.
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() int
+}
+
+type Sq struct {
+	n int
+}
+
+func (s Sq) Area() int { return s.n * s.n }
+
+type P struct {
+	a int
+	b string
+}
+
+func ints(d chan bool, v ...int) {
+	fmt.Println(len(v), v)
+	d <- true
+}
+
+func anys(d chan bool, v ...any) {
+	fmt.Println(len(v))
+	for i := 0; i < len(v); i++ {
+		if v[i] == nil {
+			fmt.Println("nil")
+		} else {
+			fmt.Println(v[i])
+		}
+	}
+	d <- true
+}
+
+func ptrs(d chan bool, v ...*int) {
+	fmt.Println(len(v), v[0] == nil)
+	d <- true
+}
+
+func floats(d chan bool, v ...float64) {
+	fmt.Println(v[0]/2, v[1])
+	d <- true
+}
+
+func narrows(d chan bool, v ...int8) {
+	fmt.Println(v[0], v[1])
+	d <- true
+}
+
+func shapes(d chan bool, v ...Shape) {
+	for _, s := range v {
+		fmt.Println(s.Area())
+	}
+	d <- true
+}
+
+func structs(d chan bool, a [3]int, v ...P) {
+	fmt.Println(a)
+	for _, p := range v {
+		fmt.Println(p.a, p.b)
+	}
+	d <- true
+}
+
+func nils(d chan bool, s []int, m map[string]int, p *int, f func(), e error, a any, c chan int) {
+	fmt.Println(s == nil, len(s), m == nil, p == nil, f == nil, e == nil, a == nil, c == nil)
+	d <- true
+}
+
+func converts(d chan bool, a any, s Shape, n int8, u uint8, f float64, g float32) {
+	fmt.Println(a, s.Area(), n, u, f/2, g/2)
+	d <- true
+}
+
+func mixed(d chan bool, a any, f float64, v ...any) {
+	fmt.Println(a, f, len(v))
+	d <- true
+}
+
+func main() {
+	d := make(chan bool)
+
+	go ints(d)
+	<-d
+	go ints(d, 7)
+	<-d
+	go ints(d, 1, 2, 3)
+	<-d
+	xs := []int{4, 5}
+	go ints(d, xs...)
+	<-d
+	p := P{8, "y"}
+	go ints(d, xs[1], p.a)
+	<-d
+
+	go anys(d)
+	<-d
+	go anys(d, 1, "a", true, 2.5)
+	<-d
+	go anys(d, nil, xs[0])
+	<-d
+	boxed := []any{1, "b"}
+	go anys(d, boxed...)
+	<-d
+
+	go ptrs(d, nil)
+	<-d
+	go floats(d, 3, 4.5)
+	<-d
+	go narrows(d, 100, -5)
+	<-d
+	sq := Sq{3}
+	go shapes(d, sq, Sq{4})
+	<-d
+	ar := [3]int{1, 2, 3}
+	go structs(d, ar, p, P{9, "z"})
+	<-d
+
+	go nils(d, nil, nil, nil, nil, nil, nil, nil)
+	<-d
+	go converts(d, xs[0], sq, 100, 200, 3, 3)
+	<-d
+	go mixed(d, 1, 2, nil, 3)
+	<-d
+}

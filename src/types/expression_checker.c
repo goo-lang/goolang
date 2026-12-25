@@ -1,3 +1,4 @@
+#include "init_order.h"
 #include "types.h"
 #include "extern_check.h"
 #include "embedding.h"
@@ -1218,11 +1219,11 @@ static int type_checker_record_capture(TypeChecker* checker, Variable* var,
     // fall through to the generic "unsupported form" message below). Modern
     // Go (1.22+) gives each loop iteration its OWN variable, so `for i := 0;
     // i < 3; i = i + 1 { fs = append(fs, func() int { return i }) }` sums to
-    // 3 there — but this compiler's promotion model has exactly ONE slot per
-    // declaration and the for-init/range slot is minted once per loop ENTRY,
-    // so it would silently compute the pre-Go-1.22 shared-slot answer (9).
-    // Reject-rather-than-silently-deviate, per the #101 precedent;
-    // per-iteration slots are the recorded follow-up. The suggested `i := i`
+    // 3 there. Codegen makes a slot for each iteration only when the ADDRESS of
+    // the variable outlives one (escape_outlives_iteration, function_codegen.c).
+    // A capture is not in that rule, so it would silently compute the
+    // pre-Go-1.22 shared-slot answer (9). Reject-rather-than-silently-deviate,
+    // per the #101 precedent. The suggested `i := i`
     // body-local copy works because an ordinary local's captured slot is
     // minted per EXECUTION of its declaration — once per iteration inside a
     // loop body (see codegen_alloc_local_promoted, function_codegen.c).
@@ -1336,6 +1337,7 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
         return NULL;
     }
 
+    init_order_use(checker, var);
     ident->binding = binding_of_scope(found_scope);
     ident->arena_depth = found_scope->arena_depth;
 
@@ -2293,11 +2295,8 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
 
 // Arc 14 (f) bridge for type_checker.c's type_check_switch_stmt: a float-
 // literal case expression compared against an INTEGER switch tag (`switch n
-// { case 2.5: }`, n an int) had no adapter — the checker fell through to
-// type_check_comparison_op, which accepts a float-vs-int comparison, and
-// codegen_generate_switch_stmt's fallback LLVMBuildICmp(IntEQ) then took a
-// float operand, crashing the LLVM verifier instead of reporting a clean
-// diagnostic. Go's rule for a float CONSTANT meeting an integer context is
+// { case 2.5: }`, n an int) needs an adapter, because the constant can be
+// integral (`case 2.0:`). Go's rule for a float CONSTANT meeting an integer context is
 // the conversion rule (`int(2.5)`'s rule): magnitude must fit AND the value
 // must be integral — reuse check_conversion_operand_range (the exact check
 // a conversion already gets) instead of duplicating it, then stamp the case
@@ -2564,30 +2563,17 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
     }
 
     // Cross-kind mix that did NOT adapt above: an int VARIABLE or an int
-    // constant with a type meets a float (`x > g`, `(k / 2) * g` with
+    // constant with a type meets a float (`x + g`, `(k / 2) * g` with
     // `const k int = 5`). Go refuses it ("mismatched types"), and codegen has no
-    // instruction for it (`mul i64 0, float %g`). type_check_comparison_op
-    // reports only the float-left order, and type_check_arithmetic_op reports
-    // none. Only arithmetic and comparison operators are gated: assignment ops
-    // keep their own type_check_assignment_op/type_compatible path (int->float
-    // assignment stays permitted, codegen coerces), and bitwise/shift/logical
-    // ops already reject non-integer/non-bool operands in their own checks.
+    // instruction for it (`mul i64 0, float %g`). type_check_arithmetic_op
+    // reports none, and type_check_comparison_op reports a comparison. Only
+    // arithmetic operators are gated here: assignment ops keep their own
+    // type_check_assignment_op/type_compatible path (int->float assignment stays
+    // permitted, codegen coerces), and bitwise/shift/logical ops already reject
+    // non-integer/non-bool operands in their own checks.
     if ((type_is_integer(left_type) && type_is_float(right_type)) ||
         (type_is_float(left_type) && type_is_integer(right_type))) {
         switch (binary->operator) {
-            case TOKEN_EQ:
-            case TOKEN_NE:
-            case TOKEN_LT:
-            case TOKEN_LE:
-            case TOKEN_GT:
-            case TOKEN_GE:
-                // Same wording type_check_comparison_op produces for the
-                // float-left order, so the diagnostic is consistent across
-                // operand orders.
-                type_error(checker, expr->pos,
-                          "Cannot compare incompatible types %s and %s",
-                          type_to_string(left_type), type_to_string(right_type));
-                return NULL;
             case TOKEN_PLUS:
             case TOKEN_MINUS:
             case TOKEN_MULTIPLY:
@@ -3862,6 +3848,7 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
             IdentifierNode* base_ident = (IdentifierNode*)idx_expr->expr;
             Variable* base_var = type_checker_lookup_variable(checker, base_ident->name);
             if (base_var && base_var->is_generic) {
+                init_order_use(checker, base_var);
                 return type_check_generic_call_explicit(checker, expr, call,
                                                          base_var, base_ident->name,
                                                          idx_expr->index);
@@ -5681,6 +5668,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
                 : NULL;
             free(mangled);
             if (m && m->type && m->type->kind == TYPE_FUNCTION) {
+                init_order_use(checker, m);
                 if (is_call_callee) {
                     // Existing method-CALL path, byte-for-byte unchanged:
                     // the receiver stays spliced as params[0] — see
@@ -5815,6 +5803,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
             : NULL;
         free(mangled);
         if (m && m->type && m->type->kind == TYPE_FUNCTION) {
+            init_order_use(checker, m);
             if (is_call_callee) {
                 expr->node_type = m->type;
                 return m->type;

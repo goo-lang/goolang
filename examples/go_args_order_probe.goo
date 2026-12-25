@@ -1,0 +1,41 @@
+// The go statement evaluates its arguments from left to right, before the
+// goroutine starts. A later change of a variable does not change an argument.
+package main
+
+import "fmt"
+
+func arg(n int) int {
+	fmt.Println("eval", n)
+	return n
+}
+
+func show(start chan bool, done chan bool, v ...any) {
+	<-start
+	fmt.Println("in goroutine", v[0], v[1], v[2])
+	done <- true
+}
+
+func first(start chan bool, done chan bool, a int, v ...int) {
+	<-start
+	fmt.Println("in goroutine", a, v)
+	done <- true
+}
+
+func main() {
+	start := make(chan bool)
+	done := make(chan bool)
+
+	go show(start, done, arg(1), arg(2), arg(3))
+	fmt.Println("after go")
+	start <- true
+	<-done
+
+	x := 10
+	xs := []int{x, 20}
+	go first(start, done, arg(4), x, xs[0], arg(5))
+	x = 11
+	xs[0] = 12
+	fmt.Println("after change", x)
+	start <- true
+	<-done
+}

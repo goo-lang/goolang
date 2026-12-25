@@ -1,0 +1,20 @@
+// Two variables that need each other through methods. No call ever occurs.
+package main
+
+import "fmt"
+
+type T struct{}
+
+func (t T) first() int {
+	if false {
+		return b
+	}
+	return 1
+}
+
+func (t *T) second() int { return a }
+
+var a = T{}.first()
+var b = (&T{}).second()
+
+func main() { fmt.Println(a, b) }
