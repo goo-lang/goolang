@@ -51,6 +51,26 @@ var u2 = trace("u2", 20)
 
 func viaPtr() int { return u0.ptr() }
 
+// A method of a named type that is not a struct, and a promoted method.
+type N int
+
+func (n N) val() int { return int(n) + h2 }
+
+var h0 N = 1
+var h1v = trace("h1v", h0.val())
+var h2 = trace("h2", 25)
+
+type In struct{}
+
+func (i In) deep() int { return e2 }
+
+type Out struct {
+	In
+}
+
+var e1 = trace("e1", Out{}.deep())
+var e2 = trace("e2", 26)
+
 // A method value, not called where it is made.
 type W struct{}
 
@@ -183,6 +203,7 @@ const twice = size * 2
 
 func main() {
 	fmt.Println(p1, p2)
+	fmt.Println(h1v, h2, e1, e2)
 	fmt.Println(a1, a2, v1, v2, d1, d2, d3)
 	fmt.Println(m1, m2, u1, u2, w1, w2)
 	fmt.Println(l1, l2, n1, n2, o1, o2)
