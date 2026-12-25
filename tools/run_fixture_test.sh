@@ -6,6 +6,7 @@
 #       [--expected FILE] [--exit N] [--stdout-contains S] [--stderr-contains S]
 #       [--stderr-ignorecase] [--reject | --accept] [--run-args 'A B'] [--timeout SECONDS]
 #       [--max-error-lines N] [--exit-file F] [--stderr-contains-file F] [--env-file F]
+#       [--test-times]
 #   run_fixture_test.sh --self-test
 #
 # The three -file options read a sidecar of the golden corpus AT RUN TIME
@@ -20,6 +21,12 @@
 #                             grep -F with an empty pattern matches anything.
 #   --env-file F              F holds KEY=VAL lines. They are exported for the
 #                             run of the binary only, never for this script.
+#
+# --test-times is for a program that runs tests with testing.T. The line of a failed
+# test has its measured time, "--- FAIL: TestX (0.01s)", so a slow computer
+# gives another output. The option compares that time as 0.00s. Each other byte
+# stays exact, also the format of the time. An expected file with such a line
+# needs the option, because without it the test is red only on a slow run.
 #
 # The test never sees the compiler. It sees the built binary, so a compiler
 # change that leaves the binary byte-identical leaves this verdict cached.
@@ -342,6 +349,40 @@ t.goo:3:1: Error: titled"
     run_rft "$d" --reject --stderr-contains-file "$d/e" --max-error-lines two
     row "--max-error-lines: a malformed value is a harness error" 2 "malformed --max-error-lines"
 
+    # --test-times
+    printf -- '--- FAIL: TestX (0.00s)\n    x.goo:3: text\n' > "$W/times.exp"
+    for secs in 0.01 12.34; do
+        case_dir "times_$secs" "echo '--- FAIL: TestX (${secs}s)'; echo '    x.goo:3: text'"
+        run_rft "$d" --expected "$W/times.exp" --test-times
+        row "--test-times: a test of $secs s passes" 0 "PASS"
+    done
+
+    case_dir times_name "echo '--- FAIL: TestY (0.00s)'; echo '    x.goo:3: text'"
+    run_rft "$d" --expected "$W/times.exp" --test-times
+    row "--test-times: a wrong test name fails" 1 "output mismatch"
+
+    case_dir times_format "echo '--- FAIL: TestX (0.0s)'; echo '    x.goo:3: text'"
+    run_rft "$d" --expected "$W/times.exp" --test-times
+    row "--test-times: a wrong format of the time fails" 1 "output mismatch"
+
+    printf -- '--- FAIL: TestX (0.00s)\n    x.goo:3: took (0.00s)\n' > "$W/body.exp"
+    case_dir times_body "echo '--- FAIL: TestX (0.00s)'; echo '    x.goo:3: took (0.01s)'"
+    run_rft "$d" --expected "$W/body.exp" --test-times
+    row "--test-times: a time in another line stays exact" 1 "output mismatch"
+
+    # Without the option, such a fixture is red only on a slow run. So it is an
+    # error on each run.
+    case_dir times_absent "echo '--- FAIL: TestX (0.00s)'; echo '    x.goo:3: text'"
+    run_rft "$d" --expected "$W/times.exp"
+    row "a measured time without --test-times is a harness error" 2 "needs --test-times"
+
+    case_dir times_stale 'echo hi'; printf 'hi\n' > "$d/exp"
+    run_rft "$d" --expected "$d/exp" --test-times
+    row "--test-times: an expected file with no time is a harness error" 2 "has no measured time"
+
+    run_rft "$d" --exit 0 --test-times
+    row "--test-times without --expected is a harness error" 2 "requires --expected"
+
     [ "$bad_self" -ne 0 ] && exit 1
     echo "$SELF: PASS ($rows rows; the control is green and each failure mode turns it red)"
     exit 0
@@ -352,7 +393,7 @@ EXIT_FILE=""; STDERR_FILE=""; ENV_FILE=""
 # 30 s is a hang guard, not a verdict: the Make recipes of the family had no
 # timeout, so a fixture that runs for seconds under load must not turn red.
 MAX_ERRORS=""
-TIMEOUT=30; REJECT=0; ACCEPT=0; IGNORECASE=0; RUN_ARGS=""
+TIMEOUT=30; REJECT=0; ACCEPT=0; IGNORECASE=0; RUN_ARGS=""; TEST_TIMES=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -372,6 +413,7 @@ while [ $# -gt 0 ]; do
         --stderr-contains-file) STDERR_FILE="$2"; shift 2 ;;
         --env-file)        ENV_FILE="$2"; shift 2 ;;
         --timeout)         TIMEOUT="$2"; shift 2 ;;
+        --test-times)      TEST_TIMES=1; shift ;;
         *) echo "run_fixture_test: unknown argument '$1'"; exit 2 ;;
     esac
 done
@@ -417,6 +459,18 @@ if [ "$REJECT" -eq 0 ] && [ "$ACCEPT" -eq 0 ] && [ -z "$EXPECTED" ] && [ -z "$WA
 fi
 if [ -n "$EXPECTED" ] && [ ! -r "$EXPECTED" ]; then
     echo "run_fixture_test: expected file '$EXPECTED' is missing"; exit 2
+fi
+TIME_LINE='^(--- FAIL: [^ ]+) \([0-9]+\.[0-9]{2}s\)$'
+has_time=0
+if [ -n "$EXPECTED" ] && grep -qE -- "$TIME_LINE" "$EXPECTED"; then has_time=1; fi
+if [ "$TEST_TIMES" -eq 1 ]; then
+    if [ -z "$EXPECTED" ]; then echo "run_fixture_test: --test-times requires --expected"; exit 2; fi
+    if [ "$has_time" -eq 0 ]; then
+        echo "run_fixture_test: --test-times, but '$EXPECTED' has no measured time"; exit 2
+    fi
+elif [ "$has_time" -eq 1 ]; then
+    echo "run_fixture_test: '$EXPECTED' has the measured time of a test, so it needs --test-times (test_times in tools/goo_fixture.bzl)"
+    exit 2
 fi
 if [ -n "$WANT_RC" ]; then
     case "$WANT_RC" in ''|*[!0-9]*) echo "run_fixture_test: malformed --exit '$WANT_RC'"; exit 2 ;; esac
@@ -540,7 +594,14 @@ rc=$?
 if [ "$rc" -eq 124 ]; then echo "run_fixture_test: FAIL $name (timeout after ${TIMEOUT}s)"; exit 1; fi
 
 if [ -n "$EXPECTED" ]; then
-    if ! diff -u "$EXPECTED" "$work/stdout" > "$work/diff"; then
+    printed="$work/stdout"
+    if [ "$TEST_TIMES" -eq 1 ]; then
+        printed="$work/stdout.times"
+        if ! sed -E "s/$TIME_LINE/\\1 (0.00s)/" "$work/stdout" > "$printed"; then
+            echo "run_fixture_test: cannot rewrite the measured times"; exit 2
+        fi
+    fi
+    if ! diff -u "$EXPECTED" "$printed" > "$work/diff"; then
         echo "run_fixture_test: FAIL $name (output mismatch)"
         head -20 "$work/diff"; exit 1
     fi

@@ -113,7 +113,8 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
                      stderr_ignorecase = False, size = "small", tags = [],
                      exit_file = None, stderr_contains_file = None,
                      env_file = None, env = None, visibility = None,
-                     target_compatible_with = [], max_error_lines = None):
+                     target_compatible_with = [], max_error_lines = None,
+                     test_times = False):
     """Check the result of a goo_fixture_build. The compiler is not in `data`.
 
     `build` is the label of a goo_fixture_build. A test with no assertion is
@@ -126,6 +127,10 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
     exit_file, stderr_contains_file and env_file name a sidecar that the test
     READS AT RUN TIME (Starlark cannot read a file at load time). The caller
     decides from a glob() whether the sidecar exists.
+
+    test_times = True compares the measured time of a failed test
+    ("--- FAIL: TestX (0.01s)") as 0.00s. `expected` must have such a line, and
+    an expected file with one needs this attribute.
 
     max_error_lines (reject only) bounds the compile stderr lines that contain
     the text "error" (grep -c 'error': case sensitive). A reject test also
@@ -158,6 +163,8 @@ def goo_fixture_test(name, build, expected = None, exit_code = None,
     if expected:
         args += ["--expected", "$(rootpath %s)" % expected]
         data.append(expected)
+    if test_times:
+        args.append("--test-times")
     if exit_code != None:
         args += ["--exit", str(exit_code)]
     if stdout_contains:
