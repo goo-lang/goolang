@@ -65,6 +65,10 @@ through 20
 shared name 0
 inner name 0
 inner name 1
+generic holder 0
+generic holder 10
+generic holder 0
+generic holder 10
 continue 1 3 5
 labelled continue 0 0 1 0 2 0
 go closure 0 1 2

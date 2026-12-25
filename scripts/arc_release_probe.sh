@@ -60,6 +60,7 @@ LOOP_VAR_SLOTS="onStack 0 0
 shadowed 0 0
 twoNames 0 0
 structHeader 0 0
+inGeneric__string 0 0
 onHeap 2 1
 selfHeld 2 1
 inGo 8 0

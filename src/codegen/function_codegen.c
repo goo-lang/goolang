@@ -161,14 +161,13 @@ static void escape_note_decl(const char* name, const Type* type) {
         g_escape.decls_incomplete = true;
         return;
     }
-    // The instances of a generic function share one AST, so the type on a node
-    // can be that of another instance.
-    const bool shared_ast = g_escape.codegen && g_escape.codegen->active_subst_n > 0U;
+    // The instances of a generic function share one AST. A node keeps the type
+    // parameter there, which counts as "holds an address".
     g_escape.decls[g_escape.decl_count++] = (EscapeDecl){
         .name = name,
         .loop = g_escape.loop,
         .carried = g_escape.in_loop_init,
-        .may_hold_address = shared_ast || type_may_hold_address(type, 0),
+        .may_hold_address = type_may_hold_address(type, 0),
     };
 }
 

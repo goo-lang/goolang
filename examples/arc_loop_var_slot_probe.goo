@@ -152,6 +152,18 @@ func selfHeld(n int) int {
 	return s
 }
 
+// The type of `i` is known in a generic function too.
+func inGeneric[T any](z T, n int) int {
+	s := 0
+	for i := 0; i < n; i++ {
+		h := z
+		_ = h
+		inc(&i)
+		s = s + i
+	}
+	return s
+}
+
 // With a `go` statement each address is on the heap. One slot serves all
 // iterations when the address dies with the iteration.
 func inGo(n int, xs []int, m map[int]int, c chan int) int {
@@ -214,5 +226,5 @@ func main() {
 		return s
 	}
 	words := []string{"a", "bcd"}
-	println(onStack(4, words), onHeap(3), g(3))
+	println(onStack(4, words), onHeap(3), g(3), inGeneric("", 3))
 }

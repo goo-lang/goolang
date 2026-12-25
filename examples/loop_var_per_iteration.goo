@@ -334,6 +334,24 @@ func sameNames() {
 	}
 }
 
+// A holder of a type parameter holds an address when the instance is a pointer.
+func genericHolder[T any](z T) {
+	for i := 0; i < 2; i++ {
+		h := z
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			var b any = h
+			if q, ok := b.(*int); ok && q != nil {
+				fmt.Println("generic holder", *q)
+			}
+			var a any = &x
+			if r, ok := a.(T); ok {
+				h = r
+			}
+		}
+	}
+}
+
 func continues() {
 	var ps []*int
 	for i := 0; i < 6; i++ {
@@ -514,6 +532,9 @@ func main() {
 	heldByRangeVar()
 	heldByStruct()
 	sameNames()
+	genericHolder(1)
+	var noPointer *int
+	genericHolder(noPointer)
 	continues()
 	goroutines()
 	methodCalls()
