@@ -1149,7 +1149,9 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     //   signature still resolves the types declared before it, exactly as Go
     //   requires.
     //   Pass 2: check function BODIES, with every sibling signature now visible.
-    if (!init_order_begin(checker, programs, program_count)) return 0;
+    if (!init_order_begin(checker, programs, program_count)) {
+        return 0;
+    }
     if (!check_unit_signatures(checker, programs, program_count, NULL)) return 0;
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
@@ -1160,7 +1162,9 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
             }
         }
     }
-    if (!init_order_finish(checker)) return 0;
+    if (!init_order_finish(checker)) {
+        return 0;
+    }
 
     // P6 M1 Task 5: lanes-specific ownership checks (lane_ownership.c,
     // Component 4 of docs/superpowers/specs/2026-07-11-p6-lanes-m1-design.md).
