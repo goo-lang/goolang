@@ -5810,7 +5810,9 @@ goo_script_probe(
 # included, and a live program or a panic never does (#549).
 goo_script_probe(
     name = "sim_deadlock_run",
-    size = "small",
+    # 24 programs on 40 seeds each. The asan job of CI needs 28 to 52 s for them,
+    # and one run reached the 60 s of "small" (2026-12-25).
+    size = "medium",
     script = "//:scripts/sim_deadlock_probe.sh",
     data = [
         "//src/runtime:goo_runtime_sim_archive",
