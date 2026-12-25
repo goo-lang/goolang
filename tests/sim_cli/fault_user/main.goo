@@ -1,0 +1,11 @@
+// A package of the user with the name fault. It needs no --sim.
+package main
+
+import (
+	"fault"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(fault.Int(1, 2), fault.Name())
+}

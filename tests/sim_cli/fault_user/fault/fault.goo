@@ -1,0 +1,9 @@
+package fault
+
+func Int(low int, high int) int {
+	return 40 + low + high
+}
+
+func Name() string {
+	return "user"
+}

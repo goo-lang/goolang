@@ -189,3 +189,24 @@ the owner's approval to install Qiskit.
   `//tests/probes:sim_stack_guard_probe`.
 - `goo test` does not test an imported goostd package as an import. The demo
   gate covers `quantum` as an import.
+
+## Fault values: `testing/fault`
+
+`fault.Int(low, high)` gives a value from `low` to `high`, the two included. The
+seed selects the value, so a run repeats exactly. In one of two calls the value
+is `low`, `low+1`, `high-1` or `high`. `low > high` is a panic.
+
+The package compiles only with `--sim`: `testing/fault needs --sim`. Put the
+tests that use it in their own directory, because a plain `goo test` refuses
+them.
+
+The report of a failed seed gives the last four values. Each value is an event
+in the trace, and it shares the 4,096 events of the ring with the network faults.
+The trace file also keeps the last 65,536 records. A program with more draws than
+that can thus remove an older fault from the report.
+
+Limits:
+
+- A program cannot have `testing/fault` and a package of its own that are both
+  named `fault`. The compiler refuses it.
+- `go fault.Int(...)` and `f := fault.Int` do not compile, as with `math`.

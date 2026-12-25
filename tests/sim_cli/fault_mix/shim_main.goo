@@ -1,0 +1,12 @@
+// main has testing/fault, and an imported package has the user's fault.
+package main
+
+import (
+	"fmt"
+	"testing/fault"
+	"usesuser"
+)
+
+func main() {
+	fmt.Println(fault.Int(7, 7), usesuser.Draw())
+}

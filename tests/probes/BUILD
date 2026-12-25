@@ -5952,6 +5952,65 @@ goo_script_probe(
     needs_compiler = False,
 )
 
+# The package testing/fault (scripts/sim_fault_int_probe.sh).
+goo_script_probe(
+    name = "sim_fault_int_values",
+    # 1,000 runs of one program, and CI needs 1.6 times longer under asan.
+    size = "medium",
+    script = "//:scripts/sim_fault_int_probe.sh",
+    args = ["values"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_int_refuse",
+    size = "small",
+    script = "//:scripts/sim_fault_int_probe.sh",
+    args = ["refuse"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_int_report",
+    size = "small",
+    script = "//:scripts/sim_fault_int_probe.sh",
+    args = ["report"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_int_selftest",
+    size = "small",
+    script = "//:scripts/sim_fault_int_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_fault_int_probe",
+    tests = [
+        ":sim_fault_int_refuse",
+        ":sim_fault_int_report",
+        ":sim_fault_int_selftest",
+        ":sim_fault_int_values",
+    ],
+)
+
 test_suite(
     name = "sim_fault_probe",
     tests = [
