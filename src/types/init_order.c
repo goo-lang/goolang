@@ -57,7 +57,7 @@ static bool is_node_decl(const ASTNode* decl) {
 // never full, so the search ends.
 static size_t slot_of(const InitOrder* order, const ASTNode* decl) {
     // A multiplier spreads addresses, which differ mostly in their middle bits.
-    uint64_t hash = (uint64_t)(uintptr_t)decl * UINT64_C(0x9E3779B97F4A7C15);
+    uint64_t hash = (uint64_t)(uintptr_t)decl * (uint64_t)0x9E3779B97F4A7C15U;
     size_t slot = (size_t)(hash >> 32) & order->slot_mask;
     while ((order->slots[slot] != 0U) && (order->nodes[order->slots[slot] - 1U].decl != decl)) {
         slot = (slot + 1U) & order->slot_mask;
