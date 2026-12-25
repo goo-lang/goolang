@@ -14,5 +14,7 @@ different
 same
 different
 same
-empty
-empty
+tag
+empty 1
+tag
+empty a

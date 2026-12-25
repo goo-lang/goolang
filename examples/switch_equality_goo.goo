@@ -54,11 +54,16 @@ func same[T any](a, b T) {
 	}
 }
 
-// The tag of a switch with no case, in two instances of one function.
+func tell() int {
+	fmt.Println("tag")
+	return 1
+}
+
+// The tag of a switch with no case runs in each instance of the function.
 func empty[T any](a T) {
-	switch a {
+	switch tell() {
 	}
-	fmt.Println("empty")
+	fmt.Println("empty", a)
 }
 
 func main() {
