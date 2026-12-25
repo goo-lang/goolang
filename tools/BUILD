@@ -112,6 +112,22 @@ sh_test(
     data = ["go_compare.py"],
 )
 
+# Unit test of tools/family_ci.py, the CI runner of the control families. A stub
+# stands in for family_parity.sh, so no Bazel runs. It reads the real tables too:
+# the parts must hold each family, and the quarantine file must be valid. It
+# makes scratch git repositories, so it needs git from the host.
+sh_test(
+    name = "family_ci_test",
+    size = "small",
+    srcs = ["family_ci_test.py"],
+    data = [
+        "families.tsv",
+        "family_ci.py",
+        "family_quarantine.tsv",
+        "family_times.tsv",
+    ],
+)
+
 # Self-test of tools/verdict_compare.py (plan Task 11, rulings R187-R189). The
 # fixtures are trimmed copies of real build event files of
 # `bazel test --build_event_json_file`. Same style as gen_probe_targets_test:
