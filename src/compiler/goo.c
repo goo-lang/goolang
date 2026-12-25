@@ -1003,6 +1003,11 @@ typedef struct {
     // by PkgGraph — points into a buffer that outlives the walk (a stack
     // buffer in compile_file); NULL when no source-dir context applies.
     const char* source_dir;
+
+    // The build links the simulator, so testing/fault is permitted.
+    bool sim;
+    // Some file imports testing/fault with the name `fault`.
+    bool fault_shim;
 } PkgGraph;
 
 static PkgEntry* pkg_graph_find(PkgGraph* g, const char* import_path) {
@@ -1112,7 +1117,7 @@ static bool is_stdlib_shim_import(const char* path) {
     // P4.6: "time" joins sync as a method-aware bespoke shim (Duration/Time
     // synthesized below, no GOOROOT source dir) — same reasoning as sync's
     // own entry.
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
+    static const char* const shim[] = {"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir", "qsim", "testing/fault"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }
@@ -1138,9 +1143,10 @@ static bool seed_imported_stdlib_markers(TypeChecker* checker, ASTNode* imports)
         if (imp->type != AST_IMPORT_SPEC) continue;
         ImportSpecNode* spec = (ImportSpecNode*)imp;
         if (!spec->path || !is_stdlib_shim_import(spec->path)) continue;
-        // Shim import paths are single-word (fmt, os, ...) so path == name;
+        // The name is the last segment of the path (testing/fault is `fault`);
         // honour an explicit alias if the program wrote one.
-        const char* short_name = spec->alias ? spec->alias : spec->path;
+        const char* slash = strrchr(spec->path, '/');
+        const char* short_name = spec->alias ? spec->alias : slash ? slash + 1 : spec->path;
         Package* p = type_checker_add_package(checker, spec->path, short_name);
         if (!p) return false;
         if (strcmp(normalize_import_path(spec->path), "sync") == 0) {
@@ -1176,6 +1182,14 @@ static int walk_program_imports(PkgGraph* g, ASTNode* imports, bool top_level) {
         if (imp->type != AST_IMPORT_SPEC) continue;
         ImportSpecNode* spec = (ImportSpecNode*)imp;
         if (!spec->path) continue;
+        if (strcmp(spec->path, "testing/fault") == 0) {
+            // Its runtime function is only in the simulator's archive.
+            if (!g->sim) {
+                diag_emit(DIAG_ERROR, imp->pos, NULL, NULL, "testing/fault needs --sim");
+                return -1;
+            }
+            if (!spec->alias || strcmp(spec->alias, "fault") == 0) { g->fault_shim = true; }
+        }
         if (is_stdlib_shim_import(spec->path)) continue;  // handled by the shim
         if (walk_import(g, spec->path, top_level ? spec->alias : NULL) != 0) return -1;
     }
@@ -1326,6 +1340,21 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
     return 0;
 }
 
+// The names of packages are global in codegen. When testing/fault and a package
+// of the user both have the name `fault`, a call can go to the wrong one with no
+// message, so the program is refused.
+static bool check_fault_name(const PkgGraph* g) {
+    for (size_t i = 0; g->fault_shim && i < g->ordered_count; i++) {
+        const PkgEntry* e = g->ordered[i];
+        if (strcmp(e->alias ? e->alias : e->name, "fault") == 0) {
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                      "testing/fault and the package \"%s\" both have the name 'fault'", e->import_path);
+            return false;
+        }
+    }
+    return true;
+}
+
 // Drive the import-graph walk from main's import list and, for --dump-packages,
 // print the resolved packages in topological order (leaves first) followed by
 // "main". Returns true on success. `source_dir` (P4.5) is the main .goo
@@ -1338,6 +1367,7 @@ static bool dump_package_graph(ProgramNode* main_prog, const char* source_dir) {
 
     // top_level: this mirrors the real compile path so --dump-packages
     // reports the same graph it would build.
+    g.sim = true;   // a dump builds nothing, so no runtime function can be absent
     bool ok = (walk_program_imports(&g, main_prog->imports, true) == 0);
     if (ok) {
         for (size_t i = 0; i < g.ordered_count; i++) {
@@ -1880,13 +1910,14 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         PkgGraph pkg_graph;
         memset(&pkg_graph, 0, sizeof(pkg_graph));
         pkg_graph.source_dir = source_dir;
+        pkg_graph.sim = options->sim;
         bool pkgs_ok = true;
         for (size_t fi = 0; pkgs_ok && fi < nfiles; fi++) {
             pkgs_ok = (walk_program_imports(&pkg_graph,
                                             ((ProgramNode*)asts[fi])->imports,
                                             true) == 0);
         }
-        pkgs_ok = pkgs_ok
+        pkgs_ok = pkgs_ok && check_fault_name(&pkg_graph)
             && compile_resolved_packages(&pkg_graph, type_checker, codegen);
         pkg_graph_free(&pkg_graph);
         if (!pkgs_ok) {
@@ -2261,10 +2292,9 @@ static int run_sim_program(const CompilerOptions* options) {
                 (unsigned long long)options->sim_seed);
         return 0;
     }
-    if (sim_verdict_is_hang(code) || ((code != 0) && (options->sim_faults != NULL))) {
-        sim_print_network_report(stderr, "goo: sim: ", trace_dir, options->sim_seed);
-    }
     if ((code != 0) || options->sim_expect_deadlock) {
+        const bool network = sim_verdict_is_hang(code) || ((code != 0) && (options->sim_faults != NULL));
+        sim_print_network_report(stderr, "goo: sim: ", trace_dir, options->sim_seed, network);
         char name_buf[32];
         print_sim_replay_line(options, sim_verdict_name(code, name_buf, sizeof(name_buf)));
     }

@@ -336,6 +336,7 @@ genrule(
         "//src/runtime/sim:sim_sched",
         "//src/runtime/sim:sim_os",
         "//src/runtime/sim:sim_far",
+        "//src/runtime/sim:sim_fault",
         "//src/runtime/sim:sim_overflow",
         "//src/runtime/sim:sim_main",
     ],

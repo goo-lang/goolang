@@ -387,9 +387,8 @@ static bool replay_agrees(const char* binary, char* argv0, uint64_t seed,
 static void print_failed_seed(uint64_t seed, int code, const char* verdict, const SimDriverOptions* opt) {
     printf("sim: seed %llu %s%s\n", (unsigned long long)seed, verdict,
            opt->expect_deadlock ? ", want deadlock" : "");
-    if (sim_verdict_is_hang(code) || ((code != 0) && (opt->faults != NULL))) {
-        sim_print_network_report(stdout, "      ", opt->trace_dir, seed);
-    }
+    const bool network = sim_verdict_is_hang(code) || ((code != 0) && (opt->faults != NULL));
+    sim_print_network_report(stdout, "      ", opt->trace_dir, seed, network);
     printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s%s%s%s%s",
            (unsigned long long)seed, opt->workers,
            (opt->faults != NULL) ? "--fault=" : "", (opt->faults != NULL) ? opt->faults : "",

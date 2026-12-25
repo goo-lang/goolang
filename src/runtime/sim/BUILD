@@ -74,6 +74,18 @@ goo_cc_library(
     ],
 )
 
+# package testing/fault: the values that a test gets from the seed.
+goo_cc_library(
+    name = "sim_fault",
+    srcs = ["sim_fault.c"],
+    copts = RUNTIME_SANITIZE_COPTS,
+    visibility = ["//src/runtime:__pkg__"],
+    deps = [
+        ":sim_sched",
+        "//include:runtime_h",
+    ],
+)
+
 # main of every simulated program. Its own main runs the program under test as
 # coroutine 0; the program's main is renamed with -Dmain=goo_sim_program_main.
 goo_cc_library(
@@ -95,4 +107,4 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
-exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_main.c", "sim_overflow.c"])
+exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_fault.c", "sim_main.c", "sim_overflow.c"])
