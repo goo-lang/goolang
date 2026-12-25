@@ -1016,6 +1016,9 @@ ValueInfo* codegen_generate_addr_of(CodeGenerator* codegen, TypeChecker* checker
 ValueInfo* codegen_generate_port_io(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_mmio_access(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 
+// Whether a loop variable with a heap slot needs a new one in each iteration.
+bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* name);
+
 #if LLVM_AVAILABLE
 // Type mapping functions
 LLVMTypeRef codegen_type_to_llvm(CodeGenerator* codegen, const Type* type);
@@ -1060,8 +1063,6 @@ void codegen_exit_function(CodeGenerator* codegen);
 LLVMValueRef codegen_create_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
 LLVMValueRef codegen_create_entry_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
 LLVMValueRef codegen_alloc_local(CodeGenerator* codegen, LLVMTypeRef type, const char* name);
-// Whether a loop variable with a heap slot needs a new one in each iteration.
-bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* name);
 // Get-or-create the value-thunk for named function `name` (Goo type
 // `fn_type`, LLVM global `named_fn`): `<name>.__thunk(env, params...) =
 // named_fn(params...)`. See its definition (function_codegen.c) for the
