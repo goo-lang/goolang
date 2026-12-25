@@ -1157,7 +1157,6 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
         ProgramNode* prog = (ProgramNode*)programs[i];
         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
             if (decl->type == AST_FUNC_DECL) {
-                (void)init_order_enter(checker, decl);
                 if (!type_check_function_decl(checker, decl)) return 0;
             }
         }
@@ -1835,7 +1834,6 @@ int type_check_package(TypeChecker* checker, Package* pkg,
         pkg_scope->parent = file_scopes[i];
         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
             if (decl->type == AST_FUNC_DECL) {
-                (void)init_order_enter(checker, decl);
                 if (!type_check_function_decl(checker, decl)) {
                     PKG_FILE_SCOPE_CLEANUP();
                     return 0;  // scope/current_package left set; caller aborts
@@ -2556,7 +2554,9 @@ int type_check_function_decl(TypeChecker* checker, ASTNode* decl) {
     // Type check function body
     int result = 1;
     if (func->body) {
+        const ASTNode* saved_user = init_order_enter(checker, decl);
         result = type_check_statement(checker, func->body);
+        (void)init_order_enter(checker, saved_user);
     }
 
     // P2.4: missing-return analysis. Only a value-returning function needs
