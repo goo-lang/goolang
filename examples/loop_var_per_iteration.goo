@@ -199,6 +199,310 @@ func pointers[T any](xs []T) []*T {
 	return out
 }
 
+type Box struct{ p *int }
+
+type Outer struct{ in Box }
+
+type Self struct {
+	n    int
+	self *Self
+}
+
+// A range variable that can hold an address is a holder like any other local: it
+// lives for one iteration of ITS loop, which is longer than one iteration of a
+// loop inside it.
+func heldByRangeVar() {
+	for _, p := range []*int{nil, nil} {
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			if p != nil {
+				fmt.Println("range pointer", *p, p == &x)
+			}
+			p = &x
+		}
+		fmt.Println("range pointer end", *p)
+	}
+	for p, v := range map[*int]*int{nil: nil} {
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			y := j + 1
+			if v != nil {
+				fmt.Println("range map", *p, *v)
+			}
+			p = &x
+			v = &y
+		}
+	}
+	c := make(chan *int, 1)
+	c <- nil
+	close(c)
+	for p := range c {
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			if p != nil {
+				fmt.Println("range channel", *p)
+			}
+			p = &x
+		}
+	}
+	for _, b := range []Box{{nil}} {
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			if b.p != nil {
+				fmt.Println("range struct", *b.p)
+			}
+			b = Box{&x}
+		}
+	}
+	for _, o := range []Outer{{Box{nil}}} {
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			if o.in.p != nil {
+				fmt.Println("range nested struct", *o.in.p)
+			}
+			o = Outer{Box{&x}}
+		}
+	}
+	for _, a := range [1][2]Box{} {
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			if a[0].p != nil {
+				fmt.Println("range array", *a[0].p)
+			}
+			a = [2]Box{{&x}, {nil}}
+		}
+	}
+	var out []*int
+	first := 7
+	for _, p := range []*int{&first} {
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			out = append(out, p)
+			p = &x
+		}
+	}
+	list("range to outer slice", out)
+}
+
+// A struct with a pointer in it holds an address.
+func heldByStruct() {
+	for i := 0; i < 2; i++ {
+		var o Outer
+		for j := 0; j < 3; j++ {
+			x := j * 10
+			if o.in.p != nil {
+				fmt.Println("struct holder", *o.in.p)
+			}
+			o = Outer{Box{&x}}
+		}
+	}
+	for t := (Self{}); t.n < 3; t.n++ {
+		if t.self != nil {
+			fmt.Println("self struct", t.n, t.self.n, t.self == &t)
+		}
+		t = Self{t.n, &t}
+	}
+}
+
+// Two loops declare `p`. A variable outside them carries the address from one to
+// the other, so the outer variable decides.
+func sameNames() {
+	var q *int
+	for i := 0; i < 3; i++ {
+		x := i * 10
+		p := &x
+		if q != nil {
+			fmt.Println("outer", *q, q == p)
+		}
+		q = p
+	}
+	for i := 0; i < 2; i++ {
+		p := q
+		fmt.Println("through", *p)
+	}
+	var r *int
+	for i := 0; i < 2; i++ {
+		x := i * 10
+		if r != nil {
+			fmt.Println("shared name", *r)
+		}
+		r = &x
+	}
+	for i := 0; i < 2; i++ {
+		r := i
+		fmt.Println("inner name", r)
+	}
+}
+
+func continues() {
+	var ps []*int
+	for i := 0; i < 6; i++ {
+		ps = append(ps, &i)
+		if i%2 == 0 {
+			i++
+			continue
+		}
+	}
+	list("continue", ps)
+	ps = nil
+outer:
+	for i := 0; i < 3; i++ {
+		ps = append(ps, &i)
+		for j := 0; j < 3; j++ {
+			ps = append(ps, &j)
+			continue outer
+		}
+	}
+	list("labelled continue", ps)
+}
+
+func nothing() {}
+
+func keep(p *int, c chan *int) { c <- p }
+
+func read(p *int, start chan int, res chan int) {
+	<-start
+	res <- *p
+}
+
+func release(start chan int, res chan int, n int) int {
+	for i := 0; i < n; i++ {
+		start <- 1
+	}
+	s := 0
+	for i := 0; i < n; i++ {
+		s = s*1 + <-res
+	}
+	return s
+}
+
+// In a function with a `go` statement each address is on the heap. A header
+// variable still needs a new slot when its address outlives the iteration.
+func goroutines() {
+	go nothing()
+	var fs []func() int
+	for i := 0; i < 3; i++ {
+		p := &i
+		fs = append(fs, func() int { return *p })
+	}
+	fmt.Println("go closure", fs[0](), fs[1](), fs[2]())
+
+	c := make(chan *int, 8)
+	for i := 0; i < 3; i++ {
+		go keep(&i, c)
+	}
+	for _, v := range []int{10, 20} {
+		go keep(&v, c)
+	}
+	s := 0
+	for i := 0; i < 5; i++ {
+		s = s + *<-c
+	}
+	fmt.Println("go keeps", s)
+
+	start := make(chan int)
+	res := make(chan int, 8)
+	for i := 0; i < 3; i++ {
+		go read(&i, start, res)
+	}
+	fmt.Println("go reads", release(start, res, 3))
+}
+
+type Sender struct{ n int }
+
+var sendStart = make(chan int)
+var sendRes = make(chan int, 8)
+
+func (t *Sender) send() {
+	<-sendStart
+	sendRes <- t.n
+}
+
+func (t *Sender) show() { fmt.Println("defer method", t.n) }
+
+type Wrap struct{ in Sender }
+
+// `go v.send()` takes &v and the method runs later.
+func sendOnce() {
+	var v Sender
+	v.n = 3
+	go v.send()
+}
+
+func sendParam(v Sender) {
+	go v.send()
+}
+
+func (t Sender) spawn() {
+	go t.send()
+}
+
+func sendField() {
+	var w Wrap
+	w.in.n = 6
+	go w.in.send()
+}
+
+// Writes over the stack that the function before this used.
+func clobber(k int) int {
+	var a [64]int
+	for i := range a {
+		a[i] = k
+	}
+	return a[3] + a[60]
+}
+
+func methodCalls() {
+	sendOnce()
+	fmt.Println(clobber(1000))
+	fmt.Println("go method", release(sendStart, sendRes, 1))
+	sendParam(Sender{4})
+	fmt.Println(clobber(1000))
+	fmt.Println("go method parameter", release(sendStart, sendRes, 1))
+	Sender{5}.spawn()
+	fmt.Println(clobber(1000))
+	fmt.Println("go method receiver", release(sendStart, sendRes, 1))
+	sendField()
+	fmt.Println(clobber(1000))
+	fmt.Println("go method field", release(sendStart, sendRes, 1))
+	for i := 0; i < 3; i++ {
+		var v Sender
+		v.n = i + 1
+		go v.send()
+	}
+	fmt.Println("go method body", release(sendStart, sendRes, 3))
+	for v := (Sender{10}); v.n < 13; v.n++ {
+		go v.send()
+	}
+	fmt.Println("go method header", release(sendStart, sendRes, 3))
+	for _, v := range []Sender{{20}, {21}} {
+		go v.send()
+	}
+	fmt.Println("go method range", release(sendStart, sendRes, 2))
+	func() {
+		var v Sender
+		v.n = 30
+		go v.send()
+	}()
+	fmt.Println(clobber(1000))
+	fmt.Println("go method literal", release(sendStart, sendRes, 1))
+}
+
+func deferMethods() {
+	var once Sender
+	defer once.show()
+	once.n = 7
+	for i := 0; i < 3; i++ {
+		var v Sender
+		v.n = i
+		defer v.show()
+		v.n = v.n + 10
+	}
+	for v := (Sender{20}); v.n < 22; v.n++ {
+		defer v.show()
+	}
+}
+
 func main() {
 	threeClauses()
 	heldByLocal()
@@ -207,6 +511,13 @@ func main() {
 	deferred()
 	carried()
 	heldByOuterLoop()
+	heldByRangeVar()
+	heldByStruct()
+	sameNames()
+	continues()
+	goroutines()
+	methodCalls()
+	deferMethods()
 	var l List
 	l.fill()
 	list("method", l.all)

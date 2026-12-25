@@ -119,8 +119,11 @@ static void escape_add(const char* name, bool forced) {
     g_escape.names[g_escape.count++] = name;
 }
 
-static bool type_may_hold_address(const Type* type) {
-    if (!type) { return true; }
+// A nesting limit for the walk over struct fields. Past it, the answer is "yes".
+#define ESCAPE_MAX_TYPE_DEPTH 32
+
+static bool type_may_hold_address(const Type* type, int depth) {
+    if (!type || depth >= ESCAPE_MAX_TYPE_DEPTH) { return true; }
     switch (type->kind) {
         case TYPE_BOOL:
         case TYPE_INT8:
@@ -137,7 +140,16 @@ static bool type_may_hold_address(const Type* type) {
         case TYPE_CHAR:
             return false;
         case TYPE_ARRAY:
-            return type_may_hold_address(type->data.array.element_type);
+            return type_may_hold_address(type->data.array.element_type, depth + 1);
+        case TYPE_STRUCT:
+            // No field can also mean a type that is not complete here.
+            if (type->data.struct_type.field_count == 0U) { return true; }
+            for (size_t i = 0; i < type->data.struct_type.field_count; i++) {
+                if (type_may_hold_address(type->data.struct_type.fields[i].type, depth + 1)) {
+                    return true;
+                }
+            }
+            return false;
         default:
             return true;
     }
@@ -149,12 +161,60 @@ static void escape_note_decl(const char* name, const Type* type) {
         g_escape.decls_incomplete = true;
         return;
     }
+    // The instances of a generic function share one AST, so the type on a node
+    // can be that of another instance.
+    const bool shared_ast = g_escape.codegen && g_escape.codegen->active_subst_n > 0U;
     g_escape.decls[g_escape.decl_count++] = (EscapeDecl){
         .name = name,
         .loop = g_escape.loop,
         .carried = g_escape.in_loop_init,
-        .may_hold_address = type_may_hold_address(type),
+        .may_hold_address = shared_ast || type_may_hold_address(type, 0),
     };
+}
+
+// Rule 1: the range variables, with the types that type_check_for_stmt gives
+// them. A type that is not known stays NULL, which counts as "holds an address".
+static void escape_note_range_decls(const ForStmtNode* s) {
+    const Type* key = NULL;
+    const Type* value = NULL;
+    const Type* range = s->range_expr ? s->range_expr->node_type : NULL;
+    if (range) {
+        const Type* index = type_checker_get_builtin(g_escape.checker, TYPE_INT64);
+        switch (range->kind) {
+            case TYPE_SLICE:
+                key = index;
+                value = range->data.slice.element_type;
+                break;
+            case TYPE_ARRAY:
+                key = index;
+                value = range->data.array.element_type;
+                break;
+            case TYPE_STRING:
+                key = index;
+                value = type_checker_get_builtin(g_escape.checker, TYPE_INT32);
+                break;
+            case TYPE_MAP:
+                key = range->data.map.key_type;
+                value = range->data.map.value_type;
+                break;
+            case TYPE_CHANNEL:
+                key = range->data.channel.element_type;
+                break;
+            case TYPE_POINTER: {
+                const Type* array = range->data.pointer.pointee_type;
+                if (array && array->kind == TYPE_ARRAY) {
+                    key = index;
+                    value = array->data.array.element_type;
+                }
+                break;
+            }
+            default:
+                if (type_is_integer(range)) { key = range; }
+                break;
+        }
+    }
+    escape_note_decl(s->key_name, key);
+    escape_note_decl(s->value_name, value);
 }
 
 static void escape_walk(ASTNode* n);
@@ -172,8 +232,7 @@ static void escape_walk_loop(ForStmtNode* s) {
     g_escape.in_loop_init = true;
     escape_walk(s->init);
     g_escape.in_loop_init = false;
-    escape_note_decl(s->key_name, NULL);
-    escape_note_decl(s->value_name, NULL);
+    escape_note_range_decls(s);
     escape_walk(s->condition);
     escape_walk(s->post);
     escape_walk(s->body);
@@ -219,10 +278,13 @@ static bool escape_method_keeps_receiver(const Type* recv, const char* sel) {
 // receiver is invisible there: `f := t.reg; f()` with `G = t` dangled.
 // So the value is forced exactly when the call would be: param_escape says
 // the method keeps or returns its receiver, or has no answer.
+// `go x.m()` runs the method after the statement, and possibly after the function
+// returns, so it keeps the receiver whatever the method does (runs_later).
+//
 // A CALL is decided by param_escape, not by local_escape: local_escape marks
 // every receiver CALLEE_VALUE without evidence, and promoting on that would
 // leak almost every local with a method call.
-static void escape_note_receiver(SelectorExprNode* sel, bool called) {
+static void escape_note_receiver(SelectorExprNode* sel, bool called, bool runs_later) {
     const char* root = escape_root_local(sel->expr);
     if (!root || !g_escape.checker) { return; }
     Type* ast_recv = sel->expr->node_type;
@@ -254,7 +316,7 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called) {
         if (mv->type->data.function.param_count == 0U) { return; }
         const Type* rp = mv->type->data.function.param_types[0];
         if (!rp || rp->kind != TYPE_POINTER) { return; }  // a value receiver copies
-        const bool keeps = escape_method_keeps_receiver(recv, sel->selector);
+        const bool keeps = runs_later || escape_method_keeps_receiver(recv, sel->selector);
         if (!called) { escape_add(root, keeps); return; }
         if (keeps) { escape_add(root, true); }
         return;
@@ -282,6 +344,12 @@ static void escape_walk(ASTNode* n) {
         switch (n->type) {
             case AST_GO_STMT: {
                 g_escape.has_go = true;
+                ASTNode* call = ((GoStmtNode*)n)->call;
+                ASTNode* callee = (call && call->type == AST_CALL_EXPR)
+                    ? ((CallExprNode*)call)->function : NULL;
+                if (callee && callee->type == AST_SELECTOR_EXPR) {
+                    escape_note_receiver((SelectorExprNode*)callee, true, true);
+                }
                 escape_walk(((GoStmtNode*)n)->call);
                 break;
             }
@@ -326,7 +394,7 @@ static void escape_walk(ASTNode* n) {
                 CallExprNode* c = (CallExprNode*)n;
                 if (c->function && c->function->type == AST_SELECTOR_EXPR) {
                     SelectorExprNode* sel = (SelectorExprNode*)c->function;
-                    escape_note_receiver(sel, true);
+                    escape_note_receiver(sel, true, false);
                     escape_walk(sel->expr);
                 } else {
                     escape_walk(c->function);
@@ -341,7 +409,7 @@ static void escape_walk(ASTNode* n) {
             }
             case AST_SELECTOR_EXPR: {
                 SelectorExprNode* sel = (SelectorExprNode*)n;
-                escape_note_receiver(sel, false);
+                escape_note_receiver(sel, false, false);
                 escape_walk(sel->expr);
                 break;
             }
@@ -478,8 +546,10 @@ static void escape_walk(ASTNode* n) {
             case AST_UNSAFE_PTR_TYPE:
                 break;
             default:
-                // A kind this walk does not know may hold `&x`.
+                // A kind this walk does not know may hold `&x`, or a
+                // declaration.
                 g_escape.all_roots = true;
+                g_escape.decls_incomplete = true;
                 break;
         }
     }
@@ -577,6 +647,14 @@ static bool escape_loop_is_inside(int loop, int outer) {
 // Is every variable `holder` unable to keep the address of `source` after the
 // iteration that made `source`? `source` is NULL for a declaration that the walk
 // did not see.
+//
+// local_escape merges the variables of one name, so this examines each
+// declaration of `holder`. One can harm only when its scope ENCLOSES the loop of
+// `source`. A declaration in a loop inside that one dies before the iteration
+// does. In a DISJOINT loop, no expression can see both variables, and a value
+// that goes from one to the other passes through a longer-lived variable. That
+// variable is a holder too (the taint is transitive), and this function examines
+// it under its own name.
 static bool escape_holder_is_harmless(const char* holder, const EscapeDecl* source) {
     if (!source || g_escape.decls_incomplete) { return false; }
     bool found = false;
@@ -585,8 +663,11 @@ static bool escape_holder_is_harmless(const char* holder, const EscapeDecl* sour
         if (strcmp(d->name, holder) != 0) { continue; }
         found = true;
         if (!d->may_hold_address) { continue; }
-        const int lives_in = d->carried ? g_escape.loop_parent[d->loop] : d->loop;
-        if (!escape_loop_is_inside(lives_in, source->loop)) { return false; }
+        const bool encloses =
+            (d->loop == ESCAPE_NO_LOOP) || escape_loop_is_inside(source->loop, d->loop);
+        // In the loop of `source` itself, only a header variable gives its value
+        // to the next iteration.
+        if (encloses && ((d->loop != source->loop) || d->carried)) { return false; }
     }
     return found;
 }
@@ -633,13 +714,27 @@ static bool escape_is_forced(const char* name) {
     return false;
 }
 
-static bool escape_is_promoted(const CodeGenerator* codegen, const char* name) {
-    if (!name || !escape_is_root(name)) { return false; }
-    if (g_escape.has_go || escape_is_forced(name)) { return true; }
+// May the address of the root `name` be in use after the function, or after the
+// iteration that made the variable?
+static bool escape_address_lives_on(const CodeGenerator* codegen, const char* name) {
+    if (escape_is_forced(name)) { return true; }
     const FuncDeclNode* fd = g_escape.decl;
     if (!fd || escape_is_signature_name(fd, name)) { return true; }
     return escape_local_may_escape(codegen, fd, name) ||
            escape_outlives_iteration(codegen, fd, name);
+}
+
+static bool escape_is_promoted(const CodeGenerator* codegen, const char* name) {
+    if (!name || !escape_is_root(name)) { return false; }
+    return g_escape.has_go || escape_address_lives_on(codegen, name);
+}
+
+// A slot on the heap for a loop variable: must each iteration get a new one? A
+// name that is no root is on the heap because a closure captures it. A function
+// with a `go` statement puts each root on the heap, also one whose address dies
+// with the iteration, and that one slot serves all iterations.
+bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* name) {
+    return !escape_is_root(name) || escape_address_lives_on(codegen, name);
 }
 
 // ---- defer pre-pass (file-static; mirrors the M8b escape pre-pass
