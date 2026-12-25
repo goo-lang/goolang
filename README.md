@@ -2,13 +2,13 @@
 
 # Goo Programming Language
 
-**A deterministic, no-GC superset of Go that molds to the hardware it runs on — across CPUs, QPUs, and FPGAs.**
+**A Go-compatible language with no garbage collector that replays concurrent and quantum programs exactly.**
 
 [![License: Apache-2.0 WITH LLVM-exception](https://img.shields.io/badge/License-Apache--2.0%20WITH%20LLVM--exception-blue.svg)](LICENSE)
 [![Implementation: C23](https://img.shields.io/badge/Implementation-C23-00599C.svg)](https://en.cppreference.com/w/c/23)
 [![Backend: LLVM 23.1.5](https://img.shields.io/badge/Backend-LLVM%2023.1.5-orange.svg)](https://llvm.org/)
 [![Quantum: QIR 1.0 & OpenQASM 3](https://img.shields.io/badge/Quantum-QIR%201.0%20%7C%20OpenQASM%203-6929C4.svg)](#quantum-computing--hardware-verification)
-[![Verification: 187 Probes | 602 Goldens](https://img.shields.io/badge/Verified-187%20Probes%20%C2%B7%20602%20Goldens%20%C2%B7%20235%20Rejects-2ea44f.svg)](#verification-architecture)
+[![CI](https://github.com/goo-lang/goolang/actions/workflows/bazel.yml/badge.svg?branch=main)](https://github.com/goo-lang/goolang/actions/workflows/bazel.yml)
 
 [Overview](#overview) · [Features](#what-goo-adds-to-go) · [Quick Start](#quick-start) · [Known Limits](#known-limits) · [Language Tour](#language-tour) · [Quantum Computing](#quantum-computing--hardware-verification) · [Stdlib Coverage](#standard-library-coverage) · [Verification](#verification-architecture)
 
@@ -18,17 +18,18 @@
 
 ## Overview
 
-**Goo** takes Go's clean syntax, fast compilation model, and CSP concurrency as a strict foundation, then replaces the stop-the-world garbage collector and fills the expressive gaps required for hard real-time systems, high-throughput parallel pipelines, and hybrid quantum–classical control:
+**Goo** keeps Go's syntax, fast compilation and CSP concurrency. It replaces the garbage collector with reference counting, and it adds a simulator that replays a concurrent program from a seed, error unions, compile-time evaluation and quantum circuits:
 
-- **Strict Go Superset:** Standard `.go` files and vendored Go standard-library packages (`goostd/`) compile unmodified alongside `.goo` sources.
-- **Deterministic No-GC Runtime:** Automatic Reference Counting (ARC) paired with compile-time parameter, block, and local escape analysis (`src/types/*_escape.c`) elides retain/release traffic on non-escaping values, complemented by zero-overhead lexical `arena {}` regions.
+- **Exact replay:** `goo test --sim --seeds=500` runs a test under 500 schedules. One seed gives one schedule and one trace, byte for byte, so a deadlock that occurs once in a thousand runs occurs each time that you use its seed. The simulator covers goroutines, channels, locks, timers, the network of package `far` and the sampling of package `quantum`. It does not look for data races on plain memory. The rules are in [simulation.md](docs/reference/simulation.md).
+- **Go superset, in progress:** the goal is that valid Go is valid Goo, with a few [deliberate exceptions](docs/GO_SPEC_CONFORMANCE.md). Goo is not there yet: it compiles and runs [204 of 794 programs](#go-test-corpus-pass-rate) of Go's own tests, and the [known limits](#known-limits) name the everyday Go that it refuses. `.go` and `.goo` files can be in one program.
+- **No garbage collector:** Automatic Reference Counting (ARC) paired with compile-time parameter, block, and local escape analysis (`src/types/*_escape.c`) elides retain/release traffic on non-escaping values, complemented by lexical `arena {}` regions.
 - **Compile-Time Evaluation (`comptime`):** a `comptime const` can call a function with loops and recursion on numbers, strings and bools, and the call gives an integer. A function can have `comptime` integer parameters, and each value gets its own instance (`func kernel[T any](comptime n int, ...)`). `comptime` refuses arrays, slices, structs, `switch`, `range` and a compare of strings, and a type is not a value.
 - **Type-Safe Error Unions & Nullables:** Explicit `!T` error unions (`try` / `catch`) and `?T` optional types (`if let`) eliminate unchecked `nil` dereferences and boilerplate `if err != nil` chains.
 - **First-Class Hybrid Quantum–Classical Compilation:** Compile-time linear `qir.Qubit` ownership (`src/types/qir_ownership.c`) enforces the quantum no-cloning theorem, distinct multi-qubit operands, and safe uncomputation, lowering directly to **QIR 1.0 Adaptive Profile** (`--emit-qir`), **OpenQASM 3.0** (`--emit-qasm3`), or native binaries linked against an embedded 16-qubit deterministic statevector simulator (`src/runtime/qir_sim.c`).
 
 ### One Front-End, Poured Into Each Hardware Mold
 
-Instead of stitching together Python for circuits, C++ for host decoders, Verilog/HLS for FPGAs, and OpenQASM/QIR for the QPU, Goo enforces target-specific physical and memory contracts once at the front-end and lowers cleanly to each hardware backend:
+Instead of Python for circuits, C++ for host decoders and OpenQASM or QIR for the QPU, one Goo front-end checks the contract of each target and lowers to its backend. The FPGA backend is a prototype on the roadmap, and no tool has made hardware from its output yet:
 
 | Target Hardware | Goo Backend | Compile-Time Contract Enforced |
 | :--- | :--- | :--- |
@@ -44,7 +45,7 @@ Instead of stitching together Python for circuits, C++ for host decoders, Verilo
 
 ## What Goo Adds to Go
 
-Every capability below is enforced by automated probes in `make verify-core`:
+Automated gates in `make verify-core` check every capability below:
 
 | Capability | Surface Syntax | Compiler Pass / Lowering | Status |
 | :--- | :--- | :--- | :---: |
@@ -53,6 +54,7 @@ Every capability below is enforced by automated probes in `make verify-core`:
 | **Compile-Time Evaluation** | `comptime const`, `func f(comptime N int)` | `src/comptime/`, `src/codegen/monomorphize.c` | ✅ Verified |
 | **Generics** | `func Map[T, U any](s []T, fn func(T) U) []U` | `src/codegen/monomorphize.c` | ✅ Verified |
 | **No-GC Ownership & Escape Elision** | Automatic ARC + `owned` / `borrowed` + `arena {}` | `src/types/param_escape.c`, `block_escape.c`, `release_decision.c` | ✅ Verified |
+| **Exact Replay** | `goo run --sim --seed=7`, `goo test --sim --seeds=500` | `src/runtime/sim/` | ✅ Verified |
 | **CSP & Data-Parallel Lanes** | `go`, `chan`, `select`, `lanes.Map`, `lanes.RunFar` | `src/runtime/concurrency.c`, `far_transport.c`, `goostd/lanes/` | ✅ Verified |
 | **Linear Quantum Types & QIR/QASM3** | `import "qir"`, `--emit-qir`, `--emit-qasm3` | `src/types/qir_ownership.c`, `call_codegen.c`, `qasm3_codegen.c` | ✅ Verified |
 
@@ -114,14 +116,20 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **`arena {}` reaches only allocations that the compiler emits in the block** (`new`, `&T{}`). `append`, slice and map literals, string operations and every stdlib call are not in the arena.
 - **`goo test` has no subtests (`t.Run`), no benchmarks, no `-run` filter, no `-v`, no example tests and no coverage.** `TestMain` is rejected. A `package foo_test` file is compiled as part of `foo`.
 - **A method of a shim type does not satisfy an interface.** `any(&mu).(Locker)` for a `sync.Mutex` gives `false`, and `var l Locker = &mu` does not compile. The exception is `os.File.Write`.
+- **Everyday Go that the compiler refuses today**, each with an error and not with a wrong result:
+  - a type declaration in a function, a generic type (`type Box[T any]`), `init()` and `recover()`
+  - a channel type with a direction (`<-chan int`), a slice of an array (`a[1:3]`) and a slice with three indexes (`s[0:2:3]`)
+  - a closure that uses a loop variable (copy it first: `i := i`), and `range` over a function
+  - `var a, b = 1, 2`, a composite literal without its type as a map key (`map[K]int{{1, 2}: 3}`), and an embedded field on one line (`struct{ A }`)
+  - each verb of `fmt.Printf` except `%v`, `%d`, `%s`, `%t`, `%f` and `%%`, and each width, precision and flag (`%5d`, `%.2f`, `%+v`)
+- **Most of the standard library is absent**, for example `bufio`, `context`, `encoding/json`, `flag`, `net/http`, `regexp`, `slices` and `sync/atomic`. [Standard Library Coverage](#standard-library-coverage) has the numbers.
 - **`bin/goo` links with the host C toolchain**, so a program needs `gcc` on `PATH` and glibc 2.38 or later.
 - **The Task #22-era type-system frameworks** (constraint inference, concept generics, HKT, type-level programming) are not in `bin/goo`.
 
-Open defects, on 2026-12-21 (each links to its issue):
+Open defects, on 2026-12-25 (each links to its issue):
 
 **The compiler crashes or emits invalid IR**
 
-- [#538](https://github.com/goo-lang/goolang/issues/538): a generic function with two results (`a, ok := Two(x)`) crashes the compiler.
 - [#539](https://github.com/goo-lang/goolang/issues/539): `catch` on an element of a slice of error unions crashes the compiler.
 - [#544](https://github.com/goo-lang/goolang/issues/544): `==` on two `interface{}` values fails in code generation.
 - [#543](https://github.com/goo-lang/goolang/issues/543): a typed `float32` constant emits invalid IR.
@@ -132,11 +140,17 @@ Open defects, on 2026-12-21 (each links to its issue):
 - [#548](https://github.com/goo-lang/goolang/issues/548): a bare call that drops an `!T` result compiles. It must be a compile error.
 - [#553](https://github.com/goo-lang/goolang/issues/553): `n, _ = strconv.Atoi(s)` is refused (multiple assignment from an `!T` result).
 - [#554](https://github.com/goo-lang/goolang/issues/554): package `main` can use an unexported field of a goostd struct.
+- [#587](https://github.com/goo-lang/goolang/issues/587): the compiler refuses more forms of legal Go. The issue has the list.
+- [#588](https://github.com/goo-lang/goolang/issues/588): the compiler accepts four forms of illegal Go.
+- [#590](https://github.com/goo-lang/goolang/issues/590): an untyped constant with `1 << 63` gives a wrong signed value.
+- [#593](https://github.com/goo-lang/goolang/issues/593): a program cannot use an exported variable of an imported package.
+- [#603](https://github.com/goo-lang/goolang/issues/603): a private constant of an imported package hides a function of the program.
 - [#524](https://github.com/goo-lang/goolang/issues/524): a local `comptime const` reads the package-level `comptime const` of the same name.
 
 **Runtime and scheduler**
 
 - [#545](https://github.com/goo-lang/goolang/issues/545): a stack overflow on `main` (deep recursion at `-O0`) ends with SIGSEGV and no message.
+- [#572](https://github.com/goo-lang/goolang/issues/572): `os.ReadLine` returns a part of a line as a full line when stdin is non-blocking.
 - [#551](https://github.com/goo-lang/goolang/issues/551): a negative index prints as an unsigned number in the panic message.
 
 **Standard library**
@@ -150,7 +164,7 @@ Open defects, on 2026-12-21 (each links to its issue):
 
 ## Language Tour
 
-All examples below compile and run today; see [`examples/`](examples/) for the full 602-program golden suite.
+All examples below compile and run today. [`examples/`](examples/) holds the golden suite, with more than 700 programs.
 
 ### 1. Error Unions (`!T`) and Nullables (`?T`)
 
@@ -205,21 +219,28 @@ func main() {
 
 ### 3. Deterministic Memory (`arena {}` + Escape-Elided ARC)
 
-Without a garbage collector, sub-microsecond hot loops stay pause-free. Values that do not escape a function or block have their reference-count traffic elided at compile time, and `arena {}` regions bulk-free temporary allocations on scope exit:
+Goo has no garbage collector and so no collection pauses. Values that do not escape a function or block have their reference-count traffic elided at compile time, and an `arena {}` region frees its allocations together at the closing brace. It reaches `new` and `&T{}` in the block. It does not reach `append`, a slice or map literal, or an allocation in a function that the block calls:
 
 ```goo
 package main
 
 import "fmt"
 
+type reading struct {
+    value int
+    next  *reading
+}
+
 func processBatch() int {
     total := 0
     arena {
-        // Temporary composite allocations inside the arena are reclaimed
-        // deterministically at the closing brace with zero GC pause.
-        items := []int{10, 20, 12}
-        for _, v := range items {
-            total = total + v
+        // A linked list in the arena. The closing brace frees all of it.
+        var head *reading
+        for i := 1; i <= 6; i++ {
+            head = &reading{value: i * 2, next: head}
+        }
+        for r := head; r != nil; r = r.next {
+            total = total + r.value
         }
     }
     return total
@@ -327,11 +348,11 @@ bazel test //tests/probes:fpga_equiv_probe
 
 ## Standard Library Coverage
 
-Goo vendors unmodified Go standard-library source in [`goostd/`](goostd/) (`bytes`, `errors`, `io`, `lanes`, `math/bits`, `path/filepath`, `sort`, `strconv`, `strings`, `unicode/utf8`) and provides low-level compiler shims for nine runtime-integrated packages (`fmt`, `os`, `math`, `errors`, `sync`, `time`, `far`, `testing`, `qir`).
+Goo covers a small part of Go's standard library. [`goostd/`](goostd/) holds packages in source form: `bytes`, `container/list`, `container/ring`, `encoding`, `io`, `math/bits`, `math/rand`, `path/filepath`, `sort`, `strconv`, `strings`, `structs` and `unicode/utf8`, and the Goo packages `lanes` and `quantum`. Some files are copies from Go, and others are a subset of the Go code or a version for Goo. The header of each file describes it. Nine more packages are part of the compiler and the runtime: `fmt`, `os`, `math`, `errors`, `sync`, `time`, `far`, `testing` and `qir`.
 
 Coverage against Go's official API manifest (`$GOROOT/api/go1*.txt`) is continuously measured and gated by `make stdlib-coverage-drift` and the Bazel test `//tests/probes:stdlib_smoke_coverage`:
 
-- **202 / 202 exported stdlib + runtime symbols** verified across **602 golden fixtures** and **5 `goostd` package test suites**.
+- **Each exported symbol of these packages** has a call in a golden fixture or in the test of its package. `scripts/check_stdlib_coverage.sh` checks this and lists the few exceptions.
 - **142 Go standard-library API symbols** across **17 Go packages** (`docs/stdlib-coverage.json`, matched by name against the `linux/amd64` lines of the Go 1.27.5 API manifest, out of 8,433), led by `math/bits` (**88.0%**), `math/rand` (**78.3%**), `sort` (**63.6%**), `unicode/utf8` (**31.6%**), `strings` (**31.1%**), `errors` (**28.6%**), `path/filepath` (**22.2%**), `strconv` (**15.8%**), and `fmt` (**13.8%**).
 
 ### Go Test Corpus Pass Rate
@@ -360,22 +381,22 @@ Goo enforces a strict engineering invariant: **`src/` contains only what ships i
 
 ```bash
 make lexer                  # Build compiler (bin/goo) and deterministic runtime archive
-make verify-core            # Run the full 187-probe verification net + golden suites
-bazel test //examples:test_golden                 # 602 golden execution fixtures at -O0
-bazel test //examples:test_golden_o2              # 602 golden execution fixtures at -O2 (differential parity)
-bazel test //tests/golden/reject:test_golden_reject  # 235 compile-reject fixtures with exact diagnostic checks
+make verify-core            # Run all gates and the golden suites
+bazel test //examples:test_golden                 # golden programs at -O0
+bazel test //examples:test_golden_o2              # golden programs at -O2 (differential parity)
+bazel test //tests/golden/reject:test_golden_reject  # compile-reject programs with exact diagnostic checks
 bash tools/verify_layering.sh # Bazel strict header-layering and package visibility gate
 ```
 
 | Verification Gate | What It Enforces |
 | :--- | :--- |
-| `//examples:test_golden` & `:test_golden_o2` | 602 end-to-end programs compiled, executed, and diffed at `-O0` and `-O2` |
-| `//tests/golden/reject:test_golden_reject` | 235 negative fixtures verifying exact line/column rejection diagnostics |
+| `//examples:test_golden` & `:test_golden_o2` | More than 700 programs compiled, executed, and diffed at `-O0` and `-O2` |
+| `//tests/golden/reject:test_golden_reject` | More than 340 programs that the compiler must refuse, with the exact line, column and text |
 | `escape-teeth` & `release-decision-teeth` | Mutation-tested unit suites for parameter/block/local escape and ARC elision |
 | `//tests/probes:ast_free_leak_probe` | Valgrind zero-leak verification over AST construction and teardown |
-| `alloc-doors-probe` | Enforces `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` across all 76 `src/` files |
-| `//tests/probes:archive_determinism_probe` | Verifies zeroed mtime/uid/gid across all 106 members of `lib/libgoo_runtime.a` |
-| `tools/verify_layering.sh` | Bazel `layering_check` ensuring zero undeclared header dependencies across 22 headers |
+| `alloc-doors-probe` | Enforces `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` across all `src/` files |
+| `//tests/probes:archive_determinism_probe` | Verifies zeroed mtime/uid/gid across all members of `lib/libgoo_runtime.a` |
+| `tools/verify_layering.sh` | Bazel `layering_check` ensuring zero undeclared header dependencies |
 | `//tests/probes:doc_claims_probe` | Re-verifies architectural claims in `docs/adr/` against live source files |
 
 ---
@@ -392,9 +413,9 @@ src/
   codegen/      LLVM IR backend (pinned LLVM 23.1.5), QIR 1.0 Adaptive emitter, and OpenQASM 3.0 emitter
   runtime/      No-GC ARC allocator, lexical arenas, CSP scheduler/channels, NNG transport, 16-qubit QIR simulator
   package/      Multi-package import resolver and symbol export filter
-goostd/         Vendored Go standard-library packages compiled from source
-examples/       602 golden test programs (.goo + .expected.txt)
-tests/golden/   235 compile-reject fixtures (tests/golden/reject/)
+goostd/         Standard-library packages in source form
+examples/       Golden test programs (.goo + .expected.txt)
+tests/golden/   Compile-reject fixtures (tests/golden/reject/)
 scripts/        Verification probes, coverage ratchets, and QPU submission utilities
 docs/           Language specification, ADRs, MISRA C:2023 deviations, and design specs
 ```
