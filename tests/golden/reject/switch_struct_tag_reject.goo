@@ -1,5 +1,5 @@
-// A switch compares as `==` does, so a struct with a slice field is no tag for
-// a case value of its own type.
+// A switch compares as `==` does, so a struct with a slice field is no tag,
+// also when no case reads it.
 package main
 
 type Bag struct {
@@ -8,10 +8,7 @@ type Bag struct {
 
 func main() {
 	p := Bag{}
-	other := Bag{}
 	switch p {
-	case other:
-		println("match")
 	default:
 		println("no match")
 	}

@@ -54,6 +54,13 @@ func same[T any](a, b T) {
 	}
 }
 
+// The tag of a switch with no case, in two instances of one function.
+func empty[T any](a T) {
+	switch a {
+	}
+	fmt.Println("empty")
+}
+
 func main() {
 	number(nil)
 	number(3)
@@ -71,4 +78,6 @@ func main() {
 	same("a", "a")
 	same("a", "b")
 	same(1.5, 1.5)
+	empty(1)
+	empty("a")
 }
