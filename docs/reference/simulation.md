@@ -16,7 +16,7 @@ production runtime. The design is
   `tests/cli/cli_test.sh` in `make test`, which is not part of `make verify-core` or CI):
   `--seed=<n>` (default 1), `--trace-dir=<dir>` (default `./goo-sim-traces`,
   the trace is `<dir>/<seed>.trace`), `--sim-workers=<n>` (1..16, default 8),
-  `--fault=<list>` and `--expect=deadlock` (see below).
+  `--fault=<list>`, `--check=overflow` and `--expect=deadlock` (see below).
   `goo test --sim` adds `--seeds=<n>` (1..1,000,000) and `--first-seed=<n>`.
   `goo build --sim` refuses `--seed`, `--trace-dir`, `--sim-workers`, `--fault` and `--expect` (a
   `--sim` binary reads its seed from `GOO_SIM_SEED`, and so on). Tested by
@@ -79,6 +79,23 @@ production runtime. The design is
   A program that numbers, confirms and repeats its messages passes under all five
   (`tests/sim_cli/far_resend.goo`). Gated by `//tests/probes:sim_fault_probe`, and by
   the `flag_fault_*` rows of `make test`.
+- **`--check=overflow` stops at the first integer `+`, `-` or `*` that wraps**, also
+  in `x += y`, `x++` and `x--`. The program ends with exit code 16 and one line, for
+  example `overflow: counter.goo:14:9: 2147483647 + 1 does not fit int32`. The values
+  are those before the wrap, and the column is the start of the expression or statement.
+  - It is an option of `goo run`, `goo test` and `goo build`, and it always needs
+    `--sim`. It changes the compiled code. Without it, the code is the same as before.
+  - The line gives the type name that every message of the compiler uses. `int` is the
+    same type as `int64` in Goo and prints as `int64`, `uint` prints as `uint64`, `byte`
+    as `uint8` and `rune` as `int32`. That is a naming rule, not a conversion: the
+    check uses the width that the source declares.
+  - A comment `//goo:wraps` directly above a function turns the check off in it and in
+    its function literals, for a hash or a random number generator. An unknown name after
+    `//goo:` is an error. Code in `goostd/` has no check, but `goo test goostd/<pkg>`
+    compiles that package as the program, so its functions have the check there.
+  - Not checked: `-x`, a shift, a division, and a conversion such as `int8(300)`.
+  - A program that calls `os.Exit(16)` also reads `overflow`. The trace tells them
+    apart: `verdict=overflow` against `verdict=exit`, and only an overflow prints the line.
 - **A wait for a message that nobody sent is a deadlock**, also while other
   goroutines poll in a `select`. The report of a failed seed names the cause:
   `step 137: socket 1 closed and lost 3 messages for socket 0`, then
