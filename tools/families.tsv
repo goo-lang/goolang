@@ -345,4 +345,5 @@ vendor-drift-selftest	self-test	//tests/probes:vendor_drift_selftest	tools/teeth
 verify-core-split-probe	meta-gate	-	-
 warning-count-probe	analyser/lint (full rebuild)	-	-
 workflow-targets-probe	meta-gate	//tests/probes:workflow_targets_probe	tools/teeth/meta-gate/workflow-targets-probe.patch
+wraps-directive-test	unit test binary	//tests/unit/types:wraps_directive_test	tools/teeth/unit-test/wraps-directive-test.patch
 yield-stress	concurrency stress (C unit)	-	-
