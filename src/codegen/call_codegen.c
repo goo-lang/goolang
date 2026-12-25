@@ -1030,12 +1030,12 @@ bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
     const bool is_function = (func_type != NULL) && (func_type->kind == TYPE_FUNCTION);
     const bool is_variadic = is_function && func_type->data.function.is_variadic
                              && (func_type->data.function.param_types != NULL)
-                             && (func_type->data.function.param_count > 0);
+                             && (func_type->data.function.param_count > 0U);
     const size_t fixed_count = is_variadic
-        ? func_type->data.function.param_count - 1 : arg_count;
+        ? func_type->data.function.param_count - 1U : arg_count;
     const size_t llvm_argc = is_variadic
         ? func_type->data.function.param_count : arg_count;
-    if (llvm_argc == 0) {
+    if (llvm_argc == 0U) {
         return true;
     }
 
