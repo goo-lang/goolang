@@ -158,7 +158,7 @@ EOF2
 
 # The initialisation order across the files of main. The first variable is in
 # the FIRST file, and it depends, through a function body in that file, on a
-# variable of the SECOND file. Go initialises b, then c, then a.
+# variable of the SECOND file. Go initialises c, then b, then a.
 mkdir -p "$WORK/bodyorder"
 cat > "$WORK/bodyorder/a.go" <<'EOF2'
 package main
