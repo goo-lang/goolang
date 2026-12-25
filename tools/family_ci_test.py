@@ -182,12 +182,32 @@ class RunAndReport(unittest.TestCase):
         self.assertIn("::warning", result.stdout)
         self.assertEqual(repo.git("worktree", "list").count("\n"), 0)
 
-    def test_broken_on_main_applies_to_a_pull_request_only(self):
+    def test_which_events_compare_with_the_base(self):
         repo = Repo(self)
         repo.behaviour("gamma", red("g1"))
         repo.base = repo.commit()
-        repo.run_parts(event="push")
-        self.assertEqual(repo.states()["gamma"], "FAIL")
+        for event, state in (("pull_request", "BROKEN ON MAIN"), ("merge_group", "BROKEN ON MAIN"),
+                             ("push", "FAIL"), ("schedule", "FAIL")):
+            with self.subTest(event=event):
+                repo.run_parts(event=event)
+                self.assertEqual(repo.states()["gamma"], state)
+
+    def test_the_base_tree_is_next_to_the_results(self):
+        repo = Repo(self)
+        repo.behaviour("gamma", 'echo "tree=$root"\n' + red("g1"))
+        repo.base = repo.commit()
+        done = repo.tool("run", "--part", "1", "--parts", "1", "--out", repo.out, "--base", repo.base,
+                         event="pull_request")
+        trees = [line[len("tree="):] for line in done.stdout.splitlines() if line.startswith("tree=")]
+        self.assertEqual(len(trees), 2, done.stdout)
+        self.assertEqual(os.path.commonpath([trees[1], repo.out]), repo.out)
+        self.assertEqual(os.listdir(repo.out), ["part-1-of-1.json"])
+
+    def test_a_run_that_compares_needs_the_base(self):
+        repo = Repo(self)
+        for event in ("pull_request", "merge_group"):
+            with self.subTest(event=event):
+                self.assertEqual(repo.run_parts(event=event, base=False), [2, 2])
 
     def test_a_gate_that_the_base_does_not_have_is_a_failure(self):
         repo = Repo(self)

@@ -213,7 +213,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On a pull request HEAD is a merge commit, and HEAD^1 is its base.
+          # On a pull request and in the merge queue HEAD is a merge commit, and
+          # HEAD^1 is its base.
           fetch-depth: 2
 
       # The same packages as the `bazel test //...` job, for the same reasons.
@@ -249,9 +250,9 @@ jobs:
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: |
           base=""
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            base="$(git rev-parse --verify HEAD^1)"
-          fi
+          case "$GITHUB_EVENT_NAME" in
+            pull_request | merge_group) base="$(git rev-parse --verify HEAD^1)" ;;
+          esac
           python3 -I tools/family_ci.py run --part ${{ matrix.part }} --parts 4 \
             --out "$RUNNER_TEMP/family-parity" ${base:+--base "$base"}
 
@@ -279,7 +280,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On a pull request HEAD is a merge commit, and HEAD^1 is its base.
+          # On a pull request and in the merge queue HEAD is a merge commit, and
+          # HEAD^1 is its base.
           fetch-depth: 2
 
       - name: Download the results of the parts
@@ -293,9 +295,9 @@ jobs:
         if: always()
         run: |
           base=""
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            base="$(git rev-parse --verify HEAD^1)"
-          fi
+          case "$GITHUB_EVENT_NAME" in
+            pull_request | merge_group) base="$(git rev-parse --verify HEAD^1)" ;;
+          esac
           python3 -I tools/family_ci.py report "$RUNNER_TEMP/family-parity" --parts 4 \
             ${base:+--base "$base"}
 

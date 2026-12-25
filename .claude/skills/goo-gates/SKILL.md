@@ -72,8 +72,8 @@ in `.github/workflows/bazel.yml`). The nightly runs the same tool. Only the job
 - `PASS`.
 - `FAIL`: the job is red. Exit status 2 of `family_parity.sh` is always `FAIL`.
 - `QUARANTINED`: each failed gate has a row in `tools/family_quarantine.tsv`.
-- `BROKEN ON MAIN` (pull requests only): the same gate also fails on the base
-  commit. The pull request is not blocked. Repair `main`.
+- `BROKEN ON MAIN` (pull requests and the merge queue): the same gate also fails
+  on the base commit. The pull request is not blocked. Repair `main`.
 
 **Fix path.** Repeat the failure with
 `./tools/family_parity.sh '<family>' --bazel-only`. Then do one of these repairs:

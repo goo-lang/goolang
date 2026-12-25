@@ -24,6 +24,9 @@ import time
 
 PASS, FAIL, QUARANTINED, BROKEN = "PASS", "FAIL", "QUARANTINED", "BROKEN ON MAIN"
 STATES = (PASS, FAIL, QUARANTINED, BROKEN)
+# The events that test a change before it is on main, so a base commit exists.
+# On a push to main a red gate is always a failure.
+COMPARED_EVENTS = ("pull_request", "merge_group")
 MAX_QUARANTINE_DAYS = 14
 TAIL_LINES = 15
 QUARANTINE_COLUMNS = ["gate", "issue", "added", "last_day", "reason"]
@@ -223,8 +226,8 @@ def named_failures(rc, output):
 class BaseTree:
     """A worktree of the base commit, made at the first failure and used for each later one."""
 
-    def __init__(self, root, commit):
-        self.root, self.commit, self.parent, self.path = root, commit, None, None
+    def __init__(self, root, commit, out):
+        self.root, self.commit, self.out, self.parent, self.path = root, commit, out, None, None
 
     def git(self, *args):
         done = subprocess.run(["git", "-C", self.root, *args], env=clean_env(),
@@ -235,7 +238,8 @@ class BaseTree:
     def failures(self, family):
         """The gates that fail on the base commit. Empty when the base gives no clear answer."""
         if self.path is None:
-            self.parent = tempfile.mkdtemp(prefix="family-base.")
+            # Not in /tmp, which can be RAM: Bazel builds in this tree.
+            self.parent = tempfile.mkdtemp(prefix="family-base.", dir=self.out)
             path = os.path.join(self.parent, "tree")
             self.git("worktree", "add", "--detach", path, self.commit)
             self.path = path
@@ -314,10 +318,11 @@ def cmd_run(args):
     quarantine, _ = read_quarantine(os.path.join(root, "tools", "family_quarantine.tsv"), families_path)
 
     base = None
-    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if event in COMPARED_EVENTS:
         if not args.base:
-            raise ToolError("a pull_request run needs --base")
-        base = BaseTree(root, args.base)
+            raise ToolError(f"a {event} run needs --base")
+        base = BaseTree(root, args.base, os.path.abspath(args.out))
 
     os.makedirs(args.out, exist_ok=True)
     path = result_path(args.out, args.part, args.parts)
@@ -541,7 +546,7 @@ def main(argv):
     p.add_argument("--part", type=int, required=True)
     p.add_argument("--parts", type=int, required=True)
     p.add_argument("--out", required=True)
-    p.add_argument("--base", help="base commit of a pull request")
+    p.add_argument("--base", help="base commit of a pull request or a queued merge")
     p.set_defaults(func=cmd_run)
     p = sub.add_parser("report")
     p.add_argument("dir")
