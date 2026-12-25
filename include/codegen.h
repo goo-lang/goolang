@@ -975,7 +975,7 @@ LLVMValueRef codegen_interface_assert_unbox(CodeGenerator* codegen, Type* target
 // packed for its parameters. The caller frees `*args_out`. Gives false after an
 // error.
 bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
-                            const CallExprNode* call, const Type* func_type,
+                            const CallExprNode* call, Type* func_type,
                             LLVMValueRef** args_out, size_t* count_out);
 // Makes `arg_val` a value that a slot of type `param_type` can hold: wraps a T
 // for a ?T, and boxes or converts a value for an interface. Other types stay as

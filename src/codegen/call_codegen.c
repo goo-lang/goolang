@@ -1012,7 +1012,7 @@ static int codegen_emit_fixed_call_arg(CodeGenerator* codegen, TypeChecker* chec
 // different ways. `*args_out` is the caller's to free. It stays NULL when there
 // is no argument.
 bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
-                            const CallExprNode* call, const Type* func_type,
+                            const CallExprNode* call, Type* func_type,
                             LLVMValueRef** args_out, size_t* count_out) {
     GOO_ASSERT((codegen != NULL) && (checker != NULL) && (call != NULL));
     GOO_ASSERT((args_out != NULL) && (count_out != NULL));
