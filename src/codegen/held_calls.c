@@ -198,7 +198,7 @@ ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr)
 void codegen_resolve_held_type(CodeGenerator* codegen, const ASTNode* expr) {
     for (HeldValue* held = codegen->held; held != NULL; held = held->outer) {
         if (held->node == expr) {
-            held->value->goo_type = (Type*)codegen_resolve_type(codegen, held->value->goo_type);
+            held->value->goo_type = codegen_instance_type(codegen, held->value->goo_type);
             return;
         }
     }
