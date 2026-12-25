@@ -144,6 +144,7 @@ struct CodeGenerator {
     // may refer to them. Owned.
     struct ExternSymbol* extern_symbols;
     size_t extern_symbol_count;
+    bool in_package_constant;      // the value of a package constant: no variable can be read
 
     // Struct-typed map keys (Task 2): cache of synthesized per-field
     // equality comparators, Goo Type* -> the `goo.structeq.<id>` LLVM

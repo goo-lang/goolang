@@ -1,0 +1,12 @@
+package main
+
+import "fmt"
+
+// The value needs an instruction, and there was no block for it: LLVM crashed.
+type Profile struct{ loss int }
+
+func p() Profile { return Profile{loss: 3} }
+
+comptime const X int = p().loss
+
+func main() { fmt.Println(X) }

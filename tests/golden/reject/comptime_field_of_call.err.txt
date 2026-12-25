@@ -1,0 +1,1 @@
+10:24: error: Constant 'X' has no compile-time value: comptime cannot evaluate a field or a name of another package

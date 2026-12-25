@@ -3294,6 +3294,47 @@ static Variable* const_decl_own_variable(const CodeGenerator* codegen, TypeCheck
     }
     return NULL;
 }
+
+// The value of a constant, or NULL after an error.
+static ValueInfo* constant_value(CodeGenerator* codegen, TypeChecker* checker, const ConstDeclNode* decl) {
+    ValueInfo* value = codegen_generate_expression(codegen, checker, decl->values);
+    if (!value) {
+        codegen_error(codegen, decl->base.pos, "Failed to generate constant value");
+        return NULL;
+    }
+    // The address of a package variable is a constant for LLVM, but the value at
+    // the address is not.
+    if (!value->is_lvalue && LLVMIsConstant(value->llvm_value)) {
+        return value;
+    }
+    if (decl->comptime_refusal) {
+        codegen_error(codegen, decl->comptime_refusal_pos, "Constant '%s' has no compile-time value: %s",
+                      decl->names[0], decl->comptime_refusal);
+    } else {
+        codegen_error(codegen, decl->base.pos, "Constant value must be compile-time constant");
+    }
+    value_info_free(value);
+    return NULL;
+}
+
+// A value that is not constant needs instructions, and LLVM crashes on an instruction
+// with no block. So a temporary function holds them until the check refuses the value.
+static ValueInfo* package_constant_value(CodeGenerator* codegen, TypeChecker* checker, const ConstDeclNode* decl) {
+    LLVMTypeRef type = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
+    LLVMValueRef holder = LLVMAddFunction(codegen->module, "goo.constant_value", type);
+    FunctionInfo* info = function_info_new("goo.constant_value", holder, NULL);
+    info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, holder, "entry");
+    codegen_enter_function(codegen, info);
+    LLVMPositionBuilderAtEnd(codegen->builder, info->entry_block);
+    codegen->in_package_constant = true;
+    ValueInfo* value = constant_value(codegen, checker, decl);
+    codegen->in_package_constant = false;
+    LLVMClearInsertionPosition(codegen->builder);
+    codegen_exit_function(codegen);
+    function_info_free(info);
+    LLVMDeleteFunction(holder);
+    return value;
+}
 #endif
 
 int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
@@ -3543,26 +3584,13 @@ fallback:;
     // below is a declaration, so without this `;` ccomp rejects the
     // file (clang/C23 allow label-before-decl, ccomp does not).
 
-    // Generate the constant value
-    ValueInfo* const_value = codegen_generate_expression(codegen, checker, const_decl->values);
+    ValueInfo* const_value = LLVMGetInsertBlock(codegen->builder)
+        ? constant_value(codegen, checker, const_decl)
+        : package_constant_value(codegen, checker, const_decl);
     if (!const_value) {
-        codegen_error(codegen, decl->pos, "Failed to generate constant value");
         return 0;
     }
-    
-    // Constants must be compile-time constants. The address of a package
-    // variable is a constant for LLVM, but the value at the address is not.
-    if (const_value->is_lvalue || !LLVMIsConstant(const_value->llvm_value)) {
-        if (const_decl->comptime_refusal) {
-            codegen_error(codegen, const_decl->comptime_refusal_pos, "Constant '%s' has no compile-time value: %s",
-                          const_decl->names[0], const_decl->comptime_refusal);
-        } else {
-            codegen_error(codegen, decl->pos, "Constant value must be compile-time constant");
-        }
-        value_info_free(const_value);
-        return 0;
-    }
-    
+
     // Generate code for each constant
     for (size_t i = 0; i < const_decl->name_count; i++) {
         const char* const_name = const_decl->names[i];
