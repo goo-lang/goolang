@@ -3763,6 +3763,7 @@ int type_check_const_decl(TypeChecker* checker, ASTNode* decl) {
 
         var->mutability = MUTABILITY_IMMUTABLE;
         var->is_initialized = 1;
+        var->decl_node = (struct ASTNode*)const_decl;
         var->has_const_int_value = has_const_int_value;
         var->const_int_value = const_int.bits;
         var->const_int_sign = const_int.sign;

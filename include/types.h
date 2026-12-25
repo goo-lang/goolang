@@ -354,6 +354,7 @@ typedef struct Variable {
     // when a capture is detected is rejected with a clear error instead of
     // silently under-promoting (see type_checker_record_capture).
     // Tail-appended per the no-header-deps convention (ast.h's M10 note).
+    // A package constant has its ConstDeclNode here (init_order.c).
     struct ASTNode* decl_node;
     // Closures Task 2: set alongside decl_node's VarDeclNode->is_captured
     // (type_checker_record_capture) when a nested func literal reads or
@@ -902,8 +903,8 @@ struct TypeChecker {
     //
     // value_decl_order lists the const and var declarations of the LAST
     // unit checked: first in the order in which their checks finished, and
-    // then, after the function bodies, constants first and variables in Go's
-    // order (init_order.c). Codegen emits them in this order
+    // then, after the function bodies, in Go's initialisation order, constants
+    // first where they can be (init_order.c). Codegen emits them in this order
     // (codegen_generate_unit_value_decls). The nodes are borrowed.
     struct DeclUnit* decl_unit;
     struct ASTNode** value_decl_order;
