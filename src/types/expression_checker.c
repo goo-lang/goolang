@@ -2293,11 +2293,8 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
 
 // Arc 14 (f) bridge for type_checker.c's type_check_switch_stmt: a float-
 // literal case expression compared against an INTEGER switch tag (`switch n
-// { case 2.5: }`, n an int) had no adapter — the checker fell through to
-// type_check_comparison_op, which accepts a float-vs-int comparison, and
-// codegen_generate_switch_stmt's fallback LLVMBuildICmp(IntEQ) then took a
-// float operand, crashing the LLVM verifier instead of reporting a clean
-// diagnostic. Go's rule for a float CONSTANT meeting an integer context is
+// { case 2.5: }`, n an int) needs an adapter, because the constant can be
+// integral (`case 2.0:`). Go's rule for a float CONSTANT meeting an integer context is
 // the conversion rule (`int(2.5)`'s rule): magnitude must fit AND the value
 // must be integral — reuse check_conversion_operand_range (the exact check
 // a conversion already gets) instead of duplicating it, then stamp the case
@@ -2564,30 +2561,17 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
     }
 
     // Cross-kind mix that did NOT adapt above: an int VARIABLE or an int
-    // constant with a type meets a float (`x > g`, `(k / 2) * g` with
+    // constant with a type meets a float (`x + g`, `(k / 2) * g` with
     // `const k int = 5`). Go refuses it ("mismatched types"), and codegen has no
-    // instruction for it (`mul i64 0, float %g`). type_check_comparison_op
-    // reports only the float-left order, and type_check_arithmetic_op reports
-    // none. Only arithmetic and comparison operators are gated: assignment ops
-    // keep their own type_check_assignment_op/type_compatible path (int->float
-    // assignment stays permitted, codegen coerces), and bitwise/shift/logical
-    // ops already reject non-integer/non-bool operands in their own checks.
+    // instruction for it (`mul i64 0, float %g`). type_check_arithmetic_op
+    // reports none, and type_check_comparison_op reports a comparison. Only
+    // arithmetic operators are gated here: assignment ops keep their own
+    // type_check_assignment_op/type_compatible path (int->float assignment stays
+    // permitted, codegen coerces), and bitwise/shift/logical ops already reject
+    // non-integer/non-bool operands in their own checks.
     if ((type_is_integer(left_type) && type_is_float(right_type)) ||
         (type_is_float(left_type) && type_is_integer(right_type))) {
         switch (binary->operator) {
-            case TOKEN_EQ:
-            case TOKEN_NE:
-            case TOKEN_LT:
-            case TOKEN_LE:
-            case TOKEN_GT:
-            case TOKEN_GE:
-                // Same wording type_check_comparison_op produces for the
-                // float-left order, so the diagnostic is consistent across
-                // operand orders.
-                type_error(checker, expr->pos,
-                          "Cannot compare incompatible types %s and %s",
-                          type_to_string(left_type), type_to_string(right_type));
-                return NULL;
             case TOKEN_PLUS:
             case TOKEN_MINUS:
             case TOKEN_MULTIPLY:

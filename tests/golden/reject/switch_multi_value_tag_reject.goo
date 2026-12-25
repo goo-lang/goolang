@@ -1,0 +1,11 @@
+// The two results of a call are no tag, also when no case reads it.
+package main
+
+func two() (int, int) { return 1, 2 }
+
+func main() {
+	switch two() {
+	default:
+		println("default")
+	}
+}

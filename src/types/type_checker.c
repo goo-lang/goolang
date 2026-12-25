@@ -5657,52 +5657,43 @@ int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
     return 1;
 }
 
+static bool is_nil_literal(const ASTNode* node) {
+    return node->type == AST_LITERAL && ((const LiteralNode*)node)->literal_type == TOKEN_NIL;
+}
+
+// True if a switch can compare a tag of `tag` with a case value of `value`.
+// `==` accepts two interfaces and two enums here, and codegen then has no
+// instruction for them. A switch gives the reason and the form to use.
+static bool check_switch_pair(TypeChecker* checker, Type* tag, Type* value, Position pos) {
+    if (!type_check_comparison_op(checker, tag, value, TOKEN_EQ, pos)) {
+        return false;
+    }
+    if (tag->kind == TYPE_INTERFACE && value->kind == TYPE_INTERFACE) {
+        type_error(checker, pos,
+                   "switch cannot compare two interface values yet (%s and %s). Use a type switch.",
+                   type_to_string(tag), type_to_string(value));
+        return false;
+    }
+    if (tag->kind == TYPE_ENUM && value->kind == TYPE_ENUM) {
+        type_error(checker, pos, "switch cannot compare two enum values yet (%s). Use match.",
+                   type_to_string(tag));
+        return false;
+    }
+    return true;
+}
+
 // Expression switch: type-check the tag, then every case expression and
 // clause body. Case bodies are raw statement lists (linked via next), so
 // they are walked here rather than dispatched as blocks. Each clause gets
 // its own scope, matching Go's per-clause scoping.
 //
-// B3 fix (correctness-burndown arc 2, task 2): a switch is definitionally a
-// chain of `tag == case` equality tests (see codegen_generate_switch_stmt's
-// own doc comment), but until this fix the checker never related a case
-// expression's type to the tag's at all — it merely type-checked each case
-// expression IN ISOLATION. Two failure modes followed, both reaching
-// codegen and crashing the LLVM verifier with a raw, unpositioned
-// "Module verification failed" instead of a clean diagnostic:
-//   1. A rune/int32 tag against a char-literal case (`'\a'`, `'\n'`, ...):
-//      the lexer bridge emits every char/rune literal as a plain TOKEN_INT
-//      carrying its decimal value (see lexer.c's `'\''` arm), which
-//      type_check_literal defaults to int64 — the same untyped-constant
-//      default a bare `10` gets. The tag stays i32 (rune); codegen ended up
-//      comparing `icmp eq i32 %r, i64 10` (this bug's exact reported
-//      symptom).
-//   2. A wrong-KIND case value (`case "x":` on an int tag) or a non-constant
-//      wrong-WIDTH case value (a typed int64 variable against a rune/int32
-//      tag) sailed through unchecked and crashed codegen's switch lowering
-//      with a mismatched-operand-type icmp the same way.
+// A switch is a chain of `tag == case` tests, and codegen generates each test
+// as `==`. So each pair goes through the rule of `==`
+// (type_check_comparison_op), with one kind or two. First, an untyped constant
+// takes the type of the tag if it fits (`case 300:` on an int8 tag is refused,
+// not truncated). A typed integer of another width is refused.
 //
-// Fix: for every case expression whose type's `kind` differs from the tag's,
-// route it through the SAME machinery a `tag == case` comparison already
-// uses. An untyped int constant (kind mismatch, const-rooted) unifies with
-// the tag's type iff representable — reusing int_const_fits_expected/
-// is_negated_int_const_expr, the exact representability gate Task 1 added
-// for `return`'s untyped-constant coercion, so `case 300:` on an int8 tag
-// still rejects as overflow instead of truncating. A non-constant int-kind
-// mismatch, or any other kind mismatch (string/bool/etc. against a
-// differently-kinded tag), is rejected via type_check_comparison_op — the
-// exact function `==` itself calls, so the diagnostic ("Cannot compare
-// incompatible types %s and %s") is worded identically to what `tag == case`
-// would produce by hand.
-//
-// A tagless switch (`switch { case cond: }` — goostd/strconv.go's own
-// workaround for this bug, see appendEscapedRune's comment) has no tag to
-// unify against (sw->tag is NULL); tag_type stays NULL and every case
-// expression's own (already-checked) bool type is left untouched, exactly
-// as before this fix — the tagless-switch shape is not a wall this task
-// adds.
-//
-// Correctness-followups arc 3, task 4 — two independent additions layered
-// onto the fix above, both scoped to what this function can already see:
+// A switch with no tag has the tag `true`, so its case values are conditions.
 //
 // Mandate A (duplicate constant case values): Go rejects two case clauses
 // whose constant VALUES coincide, even after folding (`case 1:` and
@@ -5747,24 +5738,7 @@ int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
 // duplicate, never a false one — the same safe direction lane_ownership.c
 // chose for its own per-function tables).
 //
-// Mandate B (struct-typed switch tag wall): codegen_generate_switch_stmt
-// (statement_codegen.c) special-cases string tags (goo_string_eq) and
-// float tags (FCmp) but falls through to a plain LLVMBuildICmp(IntEQ) for
-// anything else — including a struct-typed tag, which is neither an
-// integer nor a pointer LLVM operand. Empirically confirmed at this arc's
-// HEAD: `switch p { case other: }` (p, other both `Point` structs, a
-// COMPARABLE struct type) crashes module verification with "Invalid
-// operand types for ICmp instruction  %switch.cmp = icmp eq %Point ...",
-// and a struct with a slice field (non-comparable) crashes identically —
-// struct-tag switch lowering is simply unwritten, for comparable and
-// non-comparable structs alike. This is a v1 WALL for an unimplemented
-// feature, NOT Go parity: Go allows switching on a comparable struct
-// value (and would itself reject a non-comparable one, or panic on `==`
-// at runtime for the interface-boxed case). A future lowering task should
-// REMOVE this wall — likely routing struct-tag comparison through the
-// same field-by-field equality codegen.c's boxed-`any` equality path
-// already builds for comparable structs — rather than treat the wall as
-// spec.
+// Each case compares its value with the tag as `==` does.
 int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
     if (!checker || !stmt || stmt->type != AST_SWITCH_STMT) return 0;
 
@@ -5776,70 +5750,30 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
         if (!tag_type) ok = 0;
     }
 
-    // Mandate B: wall off a struct-typed tag before any case is examined —
-    // see the doc comment above. Falls through (does not early-return) so
-    // clause bodies still get checked, matching this function's existing
-    // cascade-suppression convention (a bad tag doesn't block reporting
-    // unrelated errors inside case bodies).
-    if (tag_type && !type_is_poison(tag_type) && tag_type->kind != TYPE_UNKNOWN &&
-        tag_type->kind == TYPE_STRUCT) {
-        if (type_struct_fields_comparable(tag_type)) {
-            type_error(checker, sw->tag->pos,
-                       "switch on a struct-typed value is not supported "
-                       "(v1 limitation: struct-tag switch lowering is not "
-                       "implemented; Go allows this for a comparable struct)");
-        } else {
-            type_error(checker, sw->tag->pos,
-                       "switch on a struct-typed value is not supported "
-                       "(%s is additionally non-comparable, so Go would "
-                       "reject this too)",
-                       type_to_string(tag_type));
-        }
+    // Two results are no tag, although their type is a struct.
+    if (tag_type && tag_type->kind == TYPE_STRUCT && tag_type->data.struct_type.is_result_list) {
+        type_error(checker, sw->tag->pos,
+                   "a switch tag must be one value, and this call has more than one");
+        tag_type = NULL;
         ok = 0;
     }
 
-    // Mandate B extension (arc 14, k): the struct wall above covers only
-    // TYPE_STRUCT, but codegen_generate_switch_stmt's fallback
-    // LLVMBuildICmp(IntEQ) is exactly as illegal for a slice/map/function/
-    // array/channel-typed tag — the same raw "Invalid operand types for
-    // ICmp instruction" verifier leak the struct wall exists to close.
-    // Slice/map/function are genuinely NON-comparable in Go (`==` itself is
-    // a compile error on them: "invalid operation: slice can only be
-    // compared to nil") — a real language restriction, same wording shape
-    // as the struct wall's non-comparable leg. Array and channel ARE
-    // comparable in Go (switching on either is legal there); walling them
-    // off here is a v1 LOWERING gap, not a language restriction — same
-    // wording shape as the struct wall's comparable leg, and removable by
-    // the same future task. Falls through (no early return), matching the
-    // struct wall's cascade-suppression convention just above.
-    if (tag_type && !type_is_poison(tag_type) && tag_type->kind != TYPE_UNKNOWN) {
-        const char* kind_word = NULL;
-        const char* article = "a";  // "an array" is the one vowel-led kind below
-        int go_comparable = 0;
-        switch (tag_type->kind) {
-            case TYPE_SLICE:    kind_word = "slice";    go_comparable = 0; break;
-            case TYPE_MAP:      kind_word = "map";      go_comparable = 0; break;
-            case TYPE_FUNCTION: kind_word = "function"; go_comparable = 0; break;
-            case TYPE_ARRAY:    kind_word = "array";    go_comparable = 1; article = "an"; break;
-            case TYPE_CHANNEL:  kind_word = "channel";  go_comparable = 1; break;
-            default: break;
-        }
-        if (kind_word) {
-            if (go_comparable) {
-                type_error(checker, sw->tag->pos,
-                           "switch on %s %s-typed value is not supported "
-                           "(v1 limitation: %s-tag switch lowering is not "
-                           "implemented; Go allows this)",
-                           article, kind_word, kind_word);
-            } else {
-                type_error(checker, sw->tag->pos,
-                           "switch on %s %s-typed value is not supported "
-                           "(%s is not comparable, so Go would reject this "
-                           "too)",
-                           article, kind_word, type_to_string(tag_type));
-            }
-            ok = 0;
-        }
+    // Each case compares with `==`, so the pair check below refuses what `==`
+    // refuses. Go also refuses a struct tag that cannot be compared when no case
+    // reads it. The cases of a refused tag get no second diagnostic.
+    if (tag_type && tag_type->kind == TYPE_STRUCT &&
+        !type_check_comparison_op(checker, tag_type, tag_type, TOKEN_EQ, sw->tag->pos)) {
+        tag_type = NULL;
+        ok = 0;
+    }
+
+    // An array is the exception: Go compares it, and `==` has no lowering for
+    // it, which only codegen reports.
+    if (tag_type && tag_type->kind == TYPE_ARRAY) {
+        type_error(checker, sw->tag->pos,
+                   "switch on an array-typed value is not supported (v1 limitation: "
+                   "array-tag switch lowering is not implemented; Go allows this)");
+        ok = 0;
     }
 
     // Mandate A's per-switch dup table — see the doc comment above.
@@ -5854,12 +5788,12 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             Type* e_type = type_check_expression(checker, e);
             if (!e_type) { ok = 0; continue; }
 
-            // No tag (tagless switch), or an unresolved/poisoned operand on
-            // either side (T4.2 cascade-suppression convention used
-            // throughout this file): defer rather than risk a false-positive
-            // reject on something the checker couldn't pin down.
+            // No tag (tagless switch), or a poisoned operand on either side
+            // (T4.2 cascade-suppression convention used throughout this file).
+            // nil has the unknown type, and the pair check below judges it.
             if (!tag_type || type_is_poison(tag_type) || type_is_poison(e_type) ||
-                tag_type->kind == TYPE_UNKNOWN || e_type->kind == TYPE_UNKNOWN) {
+                (tag_type->kind == TYPE_UNKNOWN && !is_nil_literal(sw->tag)) ||
+                (e_type->kind == TYPE_UNKNOWN && !is_nil_literal(e))) {
                 continue;
             }
 
@@ -5895,7 +5829,13 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                 }
             }
 
-            if (tag_type->kind == e_type->kind) continue; // already comparable today
+            // One kind does not make two values comparable: *int and *string.
+            if (tag_type->kind == e_type->kind) {
+                if (!check_switch_pair(checker, tag_type, e_type, e->pos)) {
+                    ok = 0;
+                }
+                continue;
+            }
 
             if (type_is_integer(tag_type) && type_is_integer(e_type)) {
                 if (is_untyped_int_const_expr(e)) {
@@ -5936,13 +5876,11 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
                 continue;
             }
 
-            // An untyped constant takes the type of a FLOAT tag, so that
-            // codegen compares two floats of the same width.
-            if (type_is_float(tag_type)) {
-                e_type = type_check_constant_to_float(checker, e, e_type, tag_type);
-                if (!e_type) { ok = 0; continue; }
-                if (e_type == tag_type) { continue; }
-            }
+            // An untyped constant takes the type of a FLOAT tag, or of the
+            // number in a ?float tag, so that codegen compares two floats of
+            // the same width.
+            e_type = type_check_constant_to_float(checker, e, e_type, tag_type);
+            if (!e_type) { ok = 0; continue; }
 
             // Untyped float-literal case against an INTEGER tag (`switch n {
             // case 2.5: }`, n an int — correctness burndown arc 14, f).
@@ -5964,7 +5902,7 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
 
             // Any other kind mismatch (e.g. a string case against an int tag)
             // — reject via the same check `tag == case` would perform.
-            if (!type_check_comparison_op(checker, tag_type, e_type, TOKEN_EQ, e->pos)) {
+            if (!check_switch_pair(checker, tag_type, e_type, e->pos)) {
                 ok = 0;
             }
         }
