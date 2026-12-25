@@ -1,0 +1,74 @@
+// The forms of a switch that Go has no spelling for: a nullable tag or case
+// value, and a generic function with an `any` constraint. Each one compares as
+// `==` does.
+package main
+
+import "fmt"
+
+func number(o ?int) {
+	switch o {
+	case nil:
+		fmt.Println("nil")
+	case 3:
+		fmt.Println("three")
+	default:
+		fmt.Println("other")
+	}
+}
+
+func half(o ?float32) {
+	switch o {
+	case 2:
+		fmt.Println("two")
+	case 2.5:
+		fmt.Println("two and a half")
+	default:
+		fmt.Println("no half")
+	}
+}
+
+func text(o ?string, want ?string) {
+	switch o {
+	case want:
+		fmt.Println("same")
+	default:
+		fmt.Println("different")
+	}
+}
+
+func plain(n int, o ?int) {
+	switch n {
+	case o:
+		fmt.Println("equal")
+	default:
+		fmt.Println("not equal")
+	}
+}
+
+func same[T any](a, b T) {
+	switch a {
+	case b:
+		fmt.Println("same")
+	default:
+		fmt.Println("different")
+	}
+}
+
+func main() {
+	number(nil)
+	number(3)
+	number(4)
+	half(2)
+	half(2.5)
+	half(nil)
+	text("a", "a")
+	text("a", "b")
+	text(nil, nil)
+	plain(1, 1)
+	plain(1, nil)
+	same(1, 1)
+	same(1, 2)
+	same("a", "a")
+	same("a", "b")
+	same(1.5, 1.5)
+}

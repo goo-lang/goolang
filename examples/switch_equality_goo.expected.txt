@@ -1,0 +1,16 @@
+nil
+three
+other
+two
+two and a half
+no half
+same
+different
+same
+equal
+not equal
+same
+different
+same
+different
+same

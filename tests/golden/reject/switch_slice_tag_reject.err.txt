@@ -1,1 +1,1 @@
-switch on a slice-typed value is not supported
+slice can only be compared to nil
