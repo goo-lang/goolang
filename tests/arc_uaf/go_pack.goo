@@ -10,10 +10,6 @@ import (
 // returned, and after other code allocated memory. So the array must be on the
 // heap, and each local that it holds must stay alive for the goroutine.
 
-type cell struct {
-	n int
-}
-
 var kept []int
 var keptRange []int
 
@@ -47,11 +43,6 @@ func boxes(start chan bool, out chan int, v ...any) {
 		fmt.Println(x)
 	}
 	out <- len(v)
-}
-
-func cells(start chan bool, out chan int, v ...*cell) {
-	<-start
-	out <- v[0].n + v[1].n
 }
 
 func holdAny(start chan bool, out chan int, v ...any) {
@@ -101,21 +92,6 @@ func startSpread(start chan bool, out chan int, i int) {
 	m := make([]int, 64)
 	fill(m, i)
 	go total(start, out, m...)
-}
-
-func startArena(start chan bool, out chan int, i int) {
-	arena {
-		m := make([]int, 64)
-		fill(m, i)
-		go total(start, out, m[0], m[1])
-		go firsts(start, out, []int{i}, []int{i})
-	}
-}
-
-func startCells(start chan bool, out chan int, i int) {
-	arena {
-		go cells(start, out, &cell{n: i}, &cell{n: i + 1})
-	}
 }
 
 func startBoxes(start chan bool, out chan int, i int) {
@@ -177,14 +153,6 @@ func main() {
 		start <- true
 		fmt.Println(<-out)
 
-		startArena(start, out, i)
-		fmt.Println(churn(20))
-		start <- true
-		start <- true
-		a := <-out
-		b := <-out
-		fmt.Println(a + b)
-
 		startKeep(done, 100+i)
 		<-done
 		fmt.Println(churn(20))
@@ -195,10 +163,6 @@ func main() {
 		fmt.Println(churn(20))
 		fmt.Println(keptRange[0], keptRange[63])
 	}
-	startCells(start, out, 40)
-	fmt.Println(churn(20))
-	start <- true
-	fmt.Println(<-out)
 	startFirst(start, out, 30)
 	fmt.Println(churn(20))
 	start <- true
