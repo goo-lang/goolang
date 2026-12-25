@@ -1,0 +1,79 @@
+package main
+
+import "fmt"
+
+// One unbuffered channel carries values in the two directions. Each side sends as
+// soon as it received, so its value is in the channel before the first sender runs
+// again. The first sender must know that its own value arrived.
+func echo(c chan int, rounds int) {
+	for i := 0; i < rounds; i++ {
+		v := <-c
+		c <- v + 1
+	}
+}
+
+// Two senders and one receiver that needs a second channel between the values. A
+// sender that waits for the value of the other sender never gets to `done`.
+func twoSenders() int {
+	res := make(chan int)
+	done := make(chan bool)
+	for w := 0; w < 2; w++ {
+		go func() {
+			res <- 1
+			done <- true
+		}()
+	}
+	a := <-res
+	<-done
+	b := <-res
+	<-done
+	return a + b
+}
+
+// The value goes around a ring of three goroutines that share one channel. Any of
+// them can take it, and the sum does not depend on the order.
+func relay(c chan int, end chan bool, steps int) {
+	for i := 0; i < steps; i++ {
+		v := <-c
+		c <- v + 1
+	}
+	end <- true
+}
+
+func main() {
+	c := make(chan int)
+	go echo(c, 1)
+	c <- 1
+	fmt.Println(<-c)
+
+	many := make(chan int)
+	go echo(many, 2000)
+	sum := 0
+	for i := 0; i < 2000; i++ {
+		many <- i
+		sum = sum + <-many
+	}
+	fmt.Println(sum)
+
+	total := 0
+	for i := 0; i < 500; i++ {
+		total = total + twoSenders()
+	}
+	fmt.Println(total)
+
+	ring := make(chan int)
+	end := make(chan bool, 3)
+	for i := 0; i < 3; i++ {
+		go relay(ring, end, 100)
+	}
+	ring <- 0
+	v := <-ring
+	for v < 300 {
+		ring <- v
+		v = <-ring
+	}
+	fmt.Println(v)
+	for i := 0; i < 3; i++ {
+		<-end
+	}
+}

@@ -1004,11 +1004,15 @@ struct goo_channel {
     goo_waitq_t send_waiters;
     goo_waitq_t recv_waiters;
 
-    // Unbuffered (capacity == 0) rendezvous handoff: a sender parks one value in
-    // rv_slot (rv_full = 1) and blocks until a receiver copies it out and clears
-    // rv_full. Receivers wait on recv_waiters, senders on send_waiters.
+    // Unbuffered (capacity == 0) rendezvous handoff: a sender puts one value in
+    // rv_slot and blocks until a receiver copies it out. Receivers wait on
+    // recv_waiters, senders on send_waiters. The counters number the values: the
+    // slot is full while rv_sent is one more than rv_taken, and value n arrived
+    // when rv_taken is n or more. A flag is not sufficient, because the slot can
+    // hold the value of ANOTHER sender before the first sender runs again.
     void* rv_slot;
-    int rv_full;
+    uint64_t rv_sent;
+    uint64_t rv_taken;
     
     // Pattern-specific data
     union {
