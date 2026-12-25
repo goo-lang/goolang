@@ -1,0 +1,24 @@
+case fnv_marked_pass
+4172238156
+case fnv_plain_trap
+4172238156
+case poly_marked_pass
+-665741556
+case poly_plain_trap
+-665741556
+case method_marked_pass
+-2147483648
+case method_plain_trap
+-2147483648
+case generic_marked_pass
+-2147483648
+case generic_plain_trap
+-2147483648
+case literal_marked_pass
+2147483647
+case literal_plain_trap
+2147483647
+case steps_marked_pass
+2147483636
+case callee_trap
+-2147483648

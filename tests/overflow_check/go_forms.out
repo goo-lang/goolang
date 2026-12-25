@@ -1,0 +1,116 @@
+case map_add_pass
+2147483647
+case map_add_trap
+-2147483648
+case map_inc_pass
+2147483647
+case map_inc_trap
+-2147483648
+case map_read_pass
+2147483647
+case map_read_trap
+-2147483648
+case field_pass
+2147483647
+case field_trap
+-2147483648
+case field_dec_pass
+-2147483648
+case field_dec_trap
+2147483647
+case slice_pass
+-2147483648
+case slice_trap
+2147483647
+case slice_inc_pass
+2147483647
+case slice_inc_trap
+-2147483648
+case pointer_pass
+1610612736
+case pointer_trap
+-2147483648
+case pointer_inc_pass
+2147483647
+case pointer_inc_trap
+-2147483648
+case const_add_right_pass
+2147483647
+case const_add_right_trap
+-2147483648
+case const_add_left_pass
+2147483647
+case const_add_left_trap
+-2147483648
+case const_sub_right_pass
+-2147483648
+case const_sub_right_trap
+2147483647
+case const_sub_left_pass
+-2147483648
+case const_sub_left_trap
+2147483647
+case const_mul_right_pass
+2147483646
+case const_mul_right_trap
+-2147483648
+case const_mul_left_pass
+2147483646
+case const_mul_left_trap
+-2147483648
+case const_narrow_pass
+255
+case const_narrow_trap
+0
+case method_pass
+2147483647
+case method_trap
+-2147483648
+case pmethod_pass
+2147483647
+case pmethod_trap
+-2147483648
+case generic_pass
+2147483647
+s
+case generic_trap
+-2147483648
+s
+case generic_int8_pass
+126
+true
+case generic_int8_trap
+-67
+true
+case closure_pass
+2147483647
+case closure_trap
+-2147483648
+case goroutine_pass
+2147483647
+case goroutine_trap
+-2147483648
+case defer_call_pass
+body
+-2147483648
+case defer_call_trap
+body
+2147483647
+case defer_lit_pass
+body
+1610612736
+case defer_lit_trap
+body
+-2147483648
+case package_add_pass
+2147483647
+case package_add_trap
+-2147483648
+case package_inc_pass
+2147483647
+case package_inc_trap
+-2147483648
+case two_lines_pass
+2147483647
+case two_lines_trap
+-2147483648

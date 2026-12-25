@@ -96,6 +96,8 @@ production runtime. The design is
   - Not checked: `-x`, a shift, a division, and a conversion such as `int8(300)`.
   - A program that calls `os.Exit(16)` also reads `overflow`. The trace tells them
     apart: `verdict=overflow` against `verdict=exit`, and only an overflow prints the line.
+  - Gated by `//tests/probes:overflow_check_probe` (one target for each mode of
+    `scripts/overflow_check_probe.sh`) and `//tests/sim:sim_overflow_test`.
 - **A wait for a message that nobody sent is a deadlock**, also while other
   goroutines poll in a `select`. The report of a failed seed names the cause:
   `step 137: socket 1 closed and lost 3 messages for socket 0`, then

@@ -235,6 +235,7 @@ opt-differs-selftest	self-test	//tests/probes:opt_differs_selftest	tools/teeth/s
 osargs-probe	fixture probe (golden)	//tests/probes:osargs_probe	tools/teeth/fixture-probe-golden/osargs-probe.patch
 outoftree-probe	fixture probe (generated, out-of-tree)	//tests/probes:outoftree_probe	tools/teeth/fixture-probe-generated-out-of-tree/outoftree-probe.patch
 outoftree-selftest	self-test	//tests/probes:outoftree_selftest	tools/teeth/self-test/outoftree-selftest.patch
+overflow-check-probe	script probe (overflow check)	//tests/probes:overflow_check_probe	tools/teeth/overflow-check/overflow-check-probe.patch
 panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:panic_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_select_soak_probe	tools/teeth/concurrency/parallel-select-soak-probe.patch
 parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch
@@ -286,6 +287,7 @@ sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest
 sim-far-probe	script probe (sim far)	//tests/probes:sim_far_probe	tools/teeth/sim-far/sim-far-probe.patch
 sim-fault-int-probe	script probe (sim fault int)	//tests/probes:sim_fault_int_probe	tools/teeth/sim-fault-int/sim-fault-int-probe.patch
 sim-fault-probe	script probe (sim fault)	//tests/probes:sim_fault_probe	tools/teeth/sim-fault/sim-fault-probe.patch
+sim-overflow-test	unit test binary	//tests/sim:sim_overflow_test	tools/teeth/unit-test/sim-overflow-test.patch
 sim-park-probe	parking probe (deterministic sim)	//tests/sim:sim_park_probe	tools/teeth/parking/early-unlock.patch
 sim-quantum-hash-probe	sim-quantum hash probe	//tests/probes:sim_quantum_hash_probe	tools/teeth/sim-quantum/sim-quantum-hash-probe.patch
 sim-quantum-kernel-probe	sim-quantum kernel probe	//tests/probes:sim_quantum_kernel_probe	tools/teeth/sim-quantum/sim-quantum-kernel-probe.patch
