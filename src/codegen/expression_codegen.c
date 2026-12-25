@@ -108,9 +108,110 @@ static void codegen_release_temp_concat_operand(CodeGenerator* codegen,
     }
 }
 
+// The call into the runtime that ends the run for --check=overflow, declared at
+// its first use. NULL after a codegen_error.
+static LLVMValueRef codegen_overflow_fail_fn(CodeGenerator* codegen, const ASTNode* node) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef i32 = LLVMInt32TypeInContext(ctx);
+    LLVMTypeRef i64 = LLVMInt64TypeInContext(ctx);
+    LLVMTypeRef ptr = LLVMPointerTypeInContext(ctx, 0);
+    LLVMTypeRef params[] = { ptr, i32, i64, i64, ptr, i32 };
+    LLVMTypeRef type = LLVMFunctionType(LLVMVoidTypeInContext(ctx), params, 6, 0);
+    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_overflow_fail");
+    if (!fn) {
+        fn = LLVMAddFunction(codegen->module, "goo_overflow_fail", type);
+    }
+    if (!fn || (LLVMGlobalGetValueType(fn) != type)) {
+        codegen_error(codegen, node->pos, "cannot declare goo_overflow_fail for --check=overflow");
+        return NULL;
+    }
+    return fn;
+}
+
+// `left + right`, `left - right` or `left * right` of two integers, named
+// `name` in the IR. `type` is the type of the result: it gives the width and
+// the sign. With --check=overflow, a result that does not fit ends the run at
+// `node`. NULL after a codegen_error.
+static LLVMValueRef codegen_int_op(CodeGenerator* codegen, TokenType op, LLVMValueRef left,
+                                   LLVMValueRef right, const Type* type, const ASTNode* node,
+                                   const char* name) {
+    const Type* resolved = codegen_resolve_type(codegen, type);
+    const FunctionInfo* fi = codegen->current_function_info;
+    // Two constants keep the plain operation: a package constant cannot hold a
+    // call, and the checker folds and tests constant expressions.
+    const bool checked = codegen->check_overflow && fi && !fi->wraps && type_is_integer(resolved) &&
+                         !(LLVMIsConstant(left) && LLVMIsConstant(right));
+    if (!checked) {
+        if (op == TOKEN_PLUS) {
+            return LLVMBuildAdd(codegen->builder, left, right, name);
+        }
+        if (op == TOKEN_MINUS) {
+            return LLVMBuildSub(codegen->builder, left, right, name);
+        }
+        return LLVMBuildMul(codegen->builder, left, right, name);
+    }
+
+    LLVMValueRef fail = codegen_overflow_fail_fn(codegen, node);
+    LLVMTypeRef int_type = codegen_type_to_llvm(codegen, resolved);
+    if (!fail || !int_type) {
+        return NULL;
+    }
+    const bool is_signed = type_is_signed(resolved) != 0;
+    // An untyped constant can arrive wider than the result (int64 beside an
+    // int8). The plain operation drops those bits too, so that is no overflow.
+    left = LLVMBuildIntCast2(codegen->builder, left, int_type, is_signed, "ov.left");
+    right = LLVMBuildIntCast2(codegen->builder, right, int_type, is_signed, "ov.right");
+
+    const char* intrinsic = is_signed ? "llvm.smul.with.overflow" : "llvm.umul.with.overflow";
+    unsigned long long symbol = (unsigned long long)'*';
+    if (op == TOKEN_PLUS) {
+        intrinsic = is_signed ? "llvm.sadd.with.overflow" : "llvm.uadd.with.overflow";
+        symbol = (unsigned long long)'+';
+    } else if (op == TOKEN_MINUS) {
+        intrinsic = is_signed ? "llvm.ssub.with.overflow" : "llvm.usub.with.overflow";
+        symbol = (unsigned long long)'-';
+    }
+    const unsigned id = LLVMLookupIntrinsicID(intrinsic, strlen(intrinsic));
+    LLVMValueRef fn = LLVMGetIntrinsicDeclaration(codegen->module, id, &int_type, 1);
+    LLVMValueRef args[2] = { left, right };
+    LLVMValueRef pair = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 2,
+                                       "ov.pair");
+    LLVMValueRef result = LLVMBuildExtractValue(codegen->builder, pair, 0, name);
+    LLVMValueRef overflowed = LLVMBuildExtractValue(codegen->builder, pair, 1, "ov.bit");
+
+    LLVMValueRef function = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
+    LLVMBasicBlockRef fail_bb = LLVMAppendBasicBlockInContext(codegen->context, function,
+                                                              "overflow_fail");
+    LLVMBasicBlockRef cont_bb = LLVMAppendBasicBlockInContext(codegen->context, function,
+                                                              "overflow_ok");
+    LLVMBuildCondBr(codegen->builder, overflowed, fail_bb, cont_bb);
+
+    LLVMPositionBuilderAtEnd(codegen->builder, fail_bb);
+    const char* file = node->pos.filename ? node->pos.filename : "<input>";
+    char where[4096];
+    // A path that does not fit is cut. The report then still names the values.
+    (void)snprintf(where, sizeof(where), "%s:%d:%d", file, node->pos.line, node->pos.column);
+    LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
+    LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
+    LLVMValueRef report[6] = {
+        LLVMBuildGlobalStringPtr(codegen->builder, where, "ov.where"),
+        LLVMConstInt(i32, symbol, 0),
+        LLVMBuildIntCast2(codegen->builder, left, i64, is_signed, "ov.lhs"),
+        LLVMBuildIntCast2(codegen->builder, right, i64, is_signed, "ov.rhs"),
+        LLVMBuildGlobalStringPtr(codegen->builder, type_to_string(resolved), "ov.type"),
+        LLVMConstInt(i32, is_signed ? 1U : 0U, 0),
+    };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fail), fail, report, 6, "");
+    LLVMBuildUnreachable(codegen->builder);
+
+    LLVMPositionBuilderAtEnd(codegen->builder, cont_bb);
+    return result;
+}
+
 // `old + 1` for `++` and `old - 1` for `--`, in the numeric type of the operand.
+// NULL after a codegen_error.
 static LLVMValueRef codegen_step(CodeGenerator* codegen, const Type* type, LLVMValueRef old,
-                                 TokenType postfix_op) {
+                                 TokenType postfix_op, const ASTNode* node) {
     LLVMTypeRef llvm_type = LLVMTypeOf(old);
     const bool up = postfix_op == TOKEN_INCREMENT;
     if (type_is_float(type)) {
@@ -119,8 +220,8 @@ static LLVMValueRef codegen_step(CodeGenerator* codegen, const Type* type, LLVMV
                   : LLVMBuildFSub(codegen->builder, old, one, "postfix_dec");
     }
     LLVMValueRef one = LLVMConstInt(llvm_type, 1, 0);
-    return up ? LLVMBuildAdd(codegen->builder, old, one, "postfix_inc")
-              : LLVMBuildSub(codegen->builder, old, one, "postfix_dec");
+    return codegen_int_op(codegen, up ? TOKEN_PLUS : TOKEN_MINUS, old, one, type, node,
+                          up ? "postfix_inc" : "postfix_dec");
 }
 
 static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
@@ -179,7 +280,9 @@ static ValueInfo* codegen_map_index_rmw(CodeGenerator* codegen, TypeChecker* che
     LLVMValueRef newv;
     LLVMValueRef resultv;
     if (stmt->type == AST_POSTFIX_EXPR) {
-        newv = codegen_step(codegen, val_type, old_val, ((const PostfixExprNode*)stmt)->operator);
+        newv = codegen_step(codegen, val_type, old_val, ((const PostfixExprNode*)stmt)->operator,
+                            stmt);
+        if (!newv) { value_info_free(mv); value_info_free(kv); return NULL; }
         resultv = old_val;
     } else {
         ValueInfo* computed = codegen_binary_op_on(
@@ -502,9 +605,12 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
                 ? codegen_type_to_llvm(codegen, target->goo_type)
                 : LLVMInt32TypeInContext(codegen->context);
             loaded = LLVMBuildLoad2(codegen->builder, elem_llvm, target->llvm_value, "postfix_load");
-            LLVMBuildStore(codegen->builder,
-                           codegen_step(codegen, target->goo_type, loaded, p->operator),
-                           target->llvm_value);
+            LLVMValueRef stepped = codegen_step(codegen, target->goo_type, loaded, p->operator,
+                                                expr);
+            if (!stepped) {
+                return NULL;
+            }
+            LLVMBuildStore(codegen->builder, stepped, target->llvm_value);
             return value_info_new(NULL, loaded, target->goo_type);
         }
         case AST_PAREN_EXPR: {
@@ -2674,7 +2780,8 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
                 codegen_release_temp_concat_operand(codegen, binary->left, left_llvm);
                 codegen_release_temp_concat_operand(codegen, binary->right, right_llvm);
             } else if (type_is_integer(left_val->goo_type)) {
-                result = LLVMBuildAdd(codegen->builder, left_llvm, right_llvm, "add");
+                result = codegen_int_op(codegen, TOKEN_PLUS, left_llvm, right_llvm, result_type,
+                                        expr, "add");
             } else if (type_is_float(left_val->goo_type)) {
                 result = LLVMBuildFAdd(codegen->builder, left_llvm, right_llvm, "fadd");
             }
@@ -2682,7 +2789,8 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             
         case TOKEN_MINUS:
             if (type_is_integer(left_val->goo_type)) {
-                result = LLVMBuildSub(codegen->builder, left_llvm, right_llvm, "sub");
+                result = codegen_int_op(codegen, TOKEN_MINUS, left_llvm, right_llvm, result_type,
+                                        expr, "sub");
             } else if (type_is_float(left_val->goo_type)) {
                 result = LLVMBuildFSub(codegen->builder, left_llvm, right_llvm, "fsub");
             }
@@ -2690,7 +2798,8 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
             
         case TOKEN_MULTIPLY:
             if (type_is_integer(left_val->goo_type)) {
-                result = LLVMBuildMul(codegen->builder, left_llvm, right_llvm, "mul");
+                result = codegen_int_op(codegen, TOKEN_MULTIPLY, left_llvm, right_llvm, result_type,
+                                        expr, "mul");
             } else if (type_is_float(left_val->goo_type)) {
                 result = LLVMBuildFMul(codegen->builder, left_llvm, right_llvm, "fmul");
             }

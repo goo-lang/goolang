@@ -1,6 +1,7 @@
 #ifndef IMPORT_RESOLVER_H
 #define IMPORT_RESOLVER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 // A resolved Go-style package: a directory of *.go source files (Go
@@ -11,6 +12,7 @@ typedef struct {
     size_t file_count;
     char* name;           // package short name (last path segment of import_path)
     char* import_path;    // strdup'd copy of the import path passed to resolve_import
+    bool from_goostd;     // resolve_import found it under GOOROOT/goostd
 } PackageSource;
 
 // Resolve `import_path` (e.g. "greet" or "encoding/json") to its source

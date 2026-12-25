@@ -121,6 +121,7 @@ typedef struct CompilerOptions {
     bool sim_first_seed_set;
     bool sim_workers_set;
     char* sim_faults;           // --fault: a list that sim_faults_parse accepts, or NULL
+    bool check_overflow;        // --check=overflow: it changes the compiled code
     bool sim_expect_deadlock;   // --expect=deadlock: the only value there is
     bool delete_output_after_run;  // P5.3: `goo run` temp binary cleanup
 } CompilerOptions;
@@ -260,6 +261,8 @@ static void print_usage(FILE* out, const char* program_name) {
     fputs("  --sim-workers <n>        With --sim: simulated workers, 1..16 (default 8)\n", out);
     fputs("  --fault <list>           With --sim: network faults that the seed selects, a list of\n"
           "                           " SIM_FAULT_NAMES "\n", out);
+    fputs("  --check overflow         With --sim: an integer + - * that does not fit its type\n"
+          "                           ends the run\n", out);
     fputs("  --expect deadlock        With --sim: a run succeeds when it ends in a deadlock\n", out);
     fputs("  --emit-llvm              Emit LLVM IR instead of executable\n", out);
     fputs("  --emit-qir               Emit QIR 1.0 Adaptive Profile LLVM IR\n", out);
@@ -366,6 +369,7 @@ static bool check_sim_flags(const CompilerOptions* options, GooMode mode) {
                        : options->sim_trace_dir ? "--trace-dir"
                        : options->sim_workers_set ? "--sim-workers"
                        : options->sim_faults ? "--fault"
+                       : options->check_overflow ? "--check"
                        : options->sim_expect_deadlock ? "--expect" : NULL;
     if (!options->sim && (orphan != NULL)) {
         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "%s needs --sim", orphan);
@@ -453,6 +457,7 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
         {"sim-workers", required_argument, 0, 0},
         {"fault", required_argument, 0, 0},
         {"expect", required_argument, 0, 0},
+        {"check", required_argument, 0, 0},
         {"emit-llvm", no_argument, 0, 0},
         {"emit-qir", no_argument, 0, 0},
         {"emit-qasm3", no_argument, 0, 0},
@@ -589,6 +594,14 @@ static CompilerOptions* parse_arguments(int argc, char* argv[], GooMode mode) {
                     }
                     free(options->sim_faults);   // a repeated --fault: last wins
                     options->sim_faults = xstrdup(arg);
+                } else if (strcmp(long_name, "check") == 0) {
+                    if (strcmp(arg, "overflow") != 0) {
+                        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
+                                  "--check takes overflow, got '%s'", arg);
+                        goo_options_abort(options);
+                        return NULL;
+                    }
+                    options->check_overflow = true;
                 } else if (strcmp(long_name, "expect") == 0) {
                     if (strcmp(arg, "deadlock") != 0) {
                         diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
@@ -1284,6 +1297,15 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
         e->ast_count = fi + 1;   // keep in step so a later failure frees exactly
                                   // the slots already filled
         ast_root = NULL;
+        // The standard library wraps on purpose (hashes, generators), so
+        // --check=overflow does not test it.
+        if (ps.from_goostd && (e->asts[fi]->type == AST_PROGRAM)) {
+            for (ASTNode* d = ((ProgramNode*)e->asts[fi])->decls; d; d = d->next) {
+                if (d->type == AST_FUNC_DECL) {
+                    ((FuncDeclNode*)d)->wraps = true;
+                }
+            }
+        }
     }
     package_source_free(&ps);
 
@@ -1817,6 +1839,7 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
     codegen->opt_level = options->opt_level;
     codegen->emit_qir = options->emit_qir ? 1 : 0;
     codegen->sim_link = options->sim ? 1 : 0;
+    codegen->check_overflow = options->check_overflow;
     codegen->qir_sim_linked = (options->emit_llvm_ir || options->emit_qasm3 ||
                                options->emit_mlir || options->emit_sv) ? 0 : 1;
 
@@ -2155,6 +2178,9 @@ static void print_sim_replay_line(const CompilerOptions* options, const char* ve
     if (options->sim_faults != NULL) {
         fprintf(stderr, " --fault=%s", options->sim_faults);
     }
+    if (options->check_overflow) {
+        fputs(" --check=overflow", stderr);
+    }
     if (options->sim_expect_deadlock) {
         fputs(" --expect=deadlock", stderr);
     }
@@ -2254,6 +2280,7 @@ static int run_sim_tests(const CompilerOptions* options) {
         .workers = options->sim_workers,
         .replay_hint_dir = options->input_file,
         .faults = options->sim_faults,
+        .check_overflow = options->check_overflow,
         .expect_deadlock = options->sim_expect_deadlock,
     };
     return sim_driver_run_seeds(options->output_file, &driver);

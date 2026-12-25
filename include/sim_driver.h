@@ -18,6 +18,7 @@ typedef struct {
     int workers;
     const char* replay_hint_dir;  // the package argument, as given, for the replay line
     const char* faults;        // the value of --fault, or NULL
+    bool check_overflow;       // --check=overflow, for the replay line
     bool expect_deadlock;      // a seed succeeds when it ends `deadlock`, not `pass`
 } SimDriverOptions;
 

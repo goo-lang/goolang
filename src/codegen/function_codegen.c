@@ -1118,6 +1118,8 @@ ValueInfo* codegen_generate_func_lit(CodeGenerator* codegen, TypeChecker* checke
         return NULL;
     }
     func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, lit_fn, "entry");
+    // A literal is a part of its function's text, so it takes that bit.
+    func_info->wraps = codegen->current_function_info && codegen->current_function_info->wraps;
 
     // Save every piece of ambient state this nested emission touches.
     LLVMValueRef saved_function = codegen->current_function;
@@ -1727,6 +1729,8 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         return 0;
     }
     
+    func_info->wraps = func_decl->wraps;
+
     // Create entry basic block
     func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, function, "entry");
     

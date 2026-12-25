@@ -390,10 +390,11 @@ static void print_failed_seed(uint64_t seed, int code, const char* verdict, cons
     if (sim_verdict_is_hang(code) || ((code != 0) && (opt->faults != NULL))) {
         sim_print_network_report(stdout, "      ", opt->trace_dir, seed);
     }
-    printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s%s%s%s",
+    printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s%s%s%s%s",
            (unsigned long long)seed, opt->workers,
            (opt->faults != NULL) ? "--fault=" : "", (opt->faults != NULL) ? opt->faults : "",
            (opt->faults != NULL) ? " " : "",
+           opt->check_overflow ? "--check=overflow " : "",
            opt->expect_deadlock ? "--expect=deadlock " : "");
     sim_shell_quote(stdout, opt->replay_hint_dir);
     printf("\n");
