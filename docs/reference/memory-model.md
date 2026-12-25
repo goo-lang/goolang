@@ -95,6 +95,13 @@ length while the block count holds. The figures in this section are for a progra
   own removes the limit. The `__goo_lit_0` row of `LOOP_VAR_SLOTS`
   (scripts/arc_release_probe.sh) holds the present result: when it turns red,
   change this note.
+- **A header variable of a pointer or slice type whose address is taken leaks one
+  slot for each iteration.** In `for p := head; p != nil; p = p.next { see(&p) }`,
+  `p` could hold its own address, and `local_escape` does not say that it does not
+  (`t.self = &t` is the case where it does). MEASURED 2026-12-25, blocks in use at
+  exit: with n = 10, 2 before the per-iteration change and 13 after it. With
+  n = 1,000, 2 before and 1,003 after. A range variable of such a type, and a
+  header variable of a type with no pointer, do not have this limit.
 - **Every local with a method set is unreleasable** — `sync.Mutex`,
   `bytes.Buffer`, `os.File`, any user struct with methods. This is the
   CALLEE_VALUE ceiling, named at include/escape_core.h and load-bearing
