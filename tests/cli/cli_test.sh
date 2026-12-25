@@ -156,6 +156,40 @@ func f() int {
 var D = f()
 EOF2
 
+# The initialisation order across the files of main. The first variable is in
+# the FIRST file, and it depends, through a function body in that file, on a
+# variable of the SECOND file. Go initialises b, then c, then a.
+mkdir -p "$WORK/bodyorder"
+cat > "$WORK/bodyorder/a.go" <<'EOF2'
+package main
+
+import "fmt"
+
+var a = show("a", get())
+
+func get() int {
+	return b
+}
+
+func main() {
+	fmt.Println(a)
+}
+EOF2
+cat > "$WORK/bodyorder/b.go" <<'EOF2'
+package main
+
+import "fmt"
+
+var c = show("c", 3)
+
+var b = show("b", 2)
+
+func show(name string, v int) int {
+	fmt.Println(name)
+	return v
+}
+EOF2
+
 # A directory with no buildable source files must be refused cleanly.
 mkdir -p "$WORK/emptydir"
 
@@ -361,6 +395,8 @@ check dir-const-forward-ref    0     ""            empty                sh -c "c
 check dir-const-forward-run    0     "8 11"        empty                "$WORK/constdir/constdir"
 check dir-const-order-build    0     ""            empty                sh -c "cd '$WORK/constorder' && '$COMPILER' build ."
 check dir-const-order-run      0     "32"          empty                "$WORK/constorder/constorder"
+check dir-body-order-build     0     ""            empty                sh -c "cd '$WORK/bodyorder' && '$COMPILER' build ."
+check dir-body-order-run       0     $'c\nb\na\n2'  empty                "$WORK/bodyorder/bodyorder"
 check dir-init-order-build     0     ""            empty                sh -c "cd '$WORK/initorder' && '$COMPILER' build ."
 check dir-init-order-run       0     "7"           empty                "$WORK/initorder/initorder"
 check dir-no-sources           1     ""            "no buildable source files" "$COMPILER" build "$WORK/emptydir"

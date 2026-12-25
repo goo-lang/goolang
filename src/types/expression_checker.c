@@ -1,3 +1,4 @@
+#include "init_order.h"
 #include "types.h"
 #include "extern_check.h"
 #include "embedding.h"
@@ -1336,6 +1337,7 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
         return NULL;
     }
 
+    init_order_use(checker, var);
     ident->binding = binding_of_scope(found_scope);
     ident->arena_depth = found_scope->arena_depth;
 
@@ -3862,6 +3864,7 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
             IdentifierNode* base_ident = (IdentifierNode*)idx_expr->expr;
             Variable* base_var = type_checker_lookup_variable(checker, base_ident->name);
             if (base_var && base_var->is_generic) {
+                init_order_use(checker, base_var);
                 return type_check_generic_call_explicit(checker, expr, call,
                                                          base_var, base_ident->name,
                                                          idx_expr->index);
@@ -5681,6 +5684,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
                 : NULL;
             free(mangled);
             if (m && m->type && m->type->kind == TYPE_FUNCTION) {
+                init_order_use(checker, m);
                 if (is_call_callee) {
                     // Existing method-CALL path, byte-for-byte unchanged:
                     // the receiver stays spliced as params[0] — see
@@ -5815,6 +5819,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
             : NULL;
         free(mangled);
         if (m && m->type && m->type->kind == TYPE_FUNCTION) {
+            init_order_use(checker, m);
             if (is_call_callee) {
                 expr->node_type = m->type;
                 return m->type;
