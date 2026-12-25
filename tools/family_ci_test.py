@@ -68,11 +68,12 @@ class Repo:
             f.write(text)
         os.chmod(full, mode)
 
-    def families(self, families):
+    def families(self, families, uncontrolled=("m1",)):
         rows = "".join(f"{g}\t{f}\t//t:{g}\ttools/teeth/{g}.patch\n"
                        for f, gates in families.items() for g in gates)
         self.write("tools/families.tsv",
-                   "gate\tfamily\tbazel_target\tred_control\n" + rows + "m1\tmake only\t-\t-\n")
+                   "gate\tfamily\tbazel_target\tred_control\n" + rows
+                   + "".join(f"{g}\tmake only\t-\t-\n" for g in uncontrolled))
 
     def quarantine(self, rows):
         self.write("tools/family_quarantine.tsv",
@@ -102,8 +103,9 @@ class Repo:
         return [self.tool("run", "--part", str(i), "--parts", str(parts), "--out", self.out, *extra,
                           event=event).returncode for i in range(1, parts + 1)]
 
-    def report(self, parts=2):
-        return self.tool("report", self.out, "--parts", str(parts))
+    def report(self, parts=2, base=None):
+        extra = ["--base", base] if base else []
+        return self.tool("report", self.out, "--parts", str(parts), *extra)
 
     def states(self, parts=2):
         found = {}
@@ -280,6 +282,51 @@ class RunAndReport(unittest.TestCase):
         result = repo.report(parts=1)
         self.assertEqual(result.returncode, 1)
         self.assertIn("did not complete", result.stdout)
+
+
+class Uncontrolled(unittest.TestCase):
+    """The gates that no red control checks. They must be in the summary, not only in a log."""
+
+    def test_the_summary_counts_and_names_them(self):
+        repo = Repo(self)
+        repo.run_parts()
+        result = repo.report()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Gates: 5, with a red control: 4, SKIP: 1.", result.stdout)
+        self.assertIn("SKIP (no red control): m1", result.stdout)
+
+    def test_no_change_gives_no_warning(self):
+        repo = Repo(self)
+        repo.run_parts()
+        result = repo.report(base=repo.base)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("SKIP: 1. The base has 1.", result.stdout)
+        self.assertNotIn("::warning", result.stdout)
+
+    def test_a_new_one_is_a_warning_also_when_the_count_does_not_change(self):
+        repo = Repo(self)
+        repo.families(FAMILIES, uncontrolled=("m2",))
+        repo.run_parts()
+        result = repo.report(base=repo.base)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("SKIP: 1. The base has 1.", result.stdout)
+        self.assertIn("New SKIP: m2", result.stdout)
+        self.assertEqual(result.stdout.count("::warning"), 1)
+
+    def test_a_gate_that_loses_its_control_is_a_warning(self):
+        repo = Repo(self)
+        repo.families(dict(FAMILIES, alpha=["a1"]), uncontrolled=("m1", "a2"))
+        repo.run_parts()
+        result = repo.report(base=repo.base)
+        self.assertIn("New SKIP: a2", result.stdout)
+        self.assertIn("SKIP: 2. The base has 1.", result.stdout)
+
+    def test_a_base_that_git_cannot_read_is_a_tool_failure(self):
+        repo = Repo(self)
+        repo.run_parts()
+        result = repo.report(base="0" * 40)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("::error::family_ci: ", result.stdout)
 
 
 class Quarantine(unittest.TestCase):

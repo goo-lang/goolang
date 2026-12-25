@@ -90,6 +90,10 @@ After `last_day` the nightly fails and pull requests do not. When the gate
 passes again, the report tells you to remove the row. Check the file with
 `python3 -I tools/family_ci.py quarantine --nightly`.
 
+**A gate with no red control** has `-` in its row of `tools/families.tsv`. It
+prints `SKIP` and never counts as a pass. The report counts these gates, names
+them, and gives a warning for each one that the base commit does not have.
+
 `tools/family_times.tsv` holds the seconds of each family, which divide the
 families into the parts. A new family needs no row there, because it gets the
 median time. `python3 -I tools/family_ci.py plan --parts 4` shows the parts.

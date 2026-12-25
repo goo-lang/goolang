@@ -48,20 +48,42 @@ def read_rows(path):
     """The rows of a TSV file, without blank lines and comments. The first is the header."""
     try:
         with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
+            return split_rows(f.read())
     except (OSError, UnicodeDecodeError) as e:
         raise ToolError(f"cannot read {path}: {e}") from e
+
+
+def split_rows(text):
+    lines = text.splitlines()
     return [line.split("\t") for line in lines if line.strip() and not line.startswith("#")]
 
 
 def read_gates(path):
     """gate -> (family, bazel_target, red_control)."""
+    return gate_table(read_rows(path), path)
+
+
+def gate_table(rows, path):
     gates = {}
-    for row in read_rows(path)[1:]:
+    for row in rows[1:]:
         if len(row) != 4:
             raise ToolError(f"{path}: a row needs 4 columns: {row}")
         gates[row[0]] = tuple(row[1:])
     return gates
+
+
+def read_gates_of(root, commit):
+    """The gates of another commit of the repository."""
+    name = f"{commit}:tools/families.tsv"
+    done = subprocess.run(["git", "-C", root, "show", name], env=clean_env(),
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        raise ToolError(f"cannot read {name}: {done.stderr.strip()}")
+    return gate_table(split_rows(done.stdout), name)
+
+
+def uncontrolled_gates(gates):
+    return sorted(gate for gate, row in gates.items() if not is_migrated(row))
 
 
 def is_migrated(row):
@@ -427,6 +449,22 @@ def quarantine_notes(entries, families, quarantine):
     return notes
 
 
+def uncontrolled_lines(gates, base):
+    """(summary lines, warnings) about the gates that no red control checks."""
+    skipped = uncontrolled_gates(gates)
+    tally = f"Gates: {len(gates)}, with a red control: {len(gates) - len(skipped)}, SKIP: {len(skipped)}."
+    warnings = []
+    if base is not None:
+        before = uncontrolled_gates(base)
+        tally += f" The base has {len(before)}."
+        # By name: a count hides a new gap when an old one closes.
+        new = sorted(set(skipped) - set(before))
+        if new:
+            warnings.append(f"New SKIP: {', '.join(new)}. No red control shows that these gates can "
+                            "fail. Add a control to tools/teeth/ and to tools/families.tsv.")
+    return [tally, f"SKIP (no red control): {', '.join(skipped) or 'none'}"], warnings
+
+
 def cmd_report(args):
     families_path = os.path.join(args.root, "tools", "families.tsv")
     families = migrated_families(families_path)
@@ -436,16 +474,18 @@ def cmd_report(args):
     entries, problems = collect(args.dir, args.parts, families)
     problems += errors
     notes = quarantine_notes(entries, families, quarantine)
+    skip_lines, warnings = uncontrolled_lines(read_gates(families_path),
+                                              read_gates_of(args.root, args.base) if args.base else None)
 
     names = sorted(set(families) | set(entries))
     counts = {s: sum(e["state"] == s for e in entries.values()) for s in STATES}
     summary = ["### family parity, all families", "",
-               ", ".join(f"{s}: {n}" for s, n in counts.items()), "",
+               ", ".join(f"{s}: {n}" for s, n in counts.items()), "", *skip_lines, "",
                "| State | Family | Gate | Patch | Command to repeat |", "|---|---|---|---|---|"]
     summary += [summary_row(name, entries.get(name)) for name in names]
     summary.append("")
     summary.append(f"Not run, no migrated gate: {len(not_run)} families. {', '.join(not_run)}")
-    summary += [f"- {line}" for line in problems + notes]
+    summary += [f"- {line}" for line in problems + warnings + notes]
     if counts[FAIL]:
         summary += ["", *REPAIRS]
     text = "\n".join(summary) + "\n"
@@ -456,6 +496,8 @@ def cmd_report(args):
             print(annotation(name, entry, quarantine))
     for problem in problems:
         print(f"::error::{escape(problem)}")
+    for warning in warnings:
+        print(f"::warning::{escape(warning)}")
     for note in notes:
         print(f"::notice::{escape(note)}")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -504,6 +546,7 @@ def main(argv):
     p = sub.add_parser("report")
     p.add_argument("dir")
     p.add_argument("--parts", type=int, required=True)
+    p.add_argument("--base", help="commit to compare the gates without a red control with")
     p.set_defaults(func=cmd_report)
     p = sub.add_parser("quarantine")
     p.add_argument("--nightly", action="store_true")
