@@ -1,0 +1,11 @@
+--- a/src/runtime/runtime.c
++++ b/src/runtime/runtime.c
+@@ -1433,7 +1433,7 @@
+ // Does the map need an index, or a larger one?
+ static bool goo_map_needs_index(const GooMapSV* m) {
+     if (m->buckets != NULL) { return m->count > (int64_t)m->bucket_mask; }
+-    return goo_map_has_hash(m) && ((m->count + m->dead_count) > GOO_MAP_INDEX_MIN);
++    return false; /* mutation: no map gets an index */
+ }
+ 
+ // A new entry at the head of the list. The caller found no entry for the key.

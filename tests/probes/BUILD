@@ -473,6 +473,17 @@ goo_valgrind_probe(
     },
 )
 
+# The work of a map operation does not grow with the size of the map. The probe
+# counts instructions, and a slice search in the same program is its control.
+goo_valgrind_probe(
+    name = "map_work_probe",
+    script = "//:scripts/map_work_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "mw": ("map_work.goo", "on", []),
+    },
+)
+
 # The text below came from the Make recipe of this gate, deleted in Task 7.
 # A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
 #
@@ -782,6 +793,7 @@ goo_valgrind_probe(
         "arc_release",
         "arena_valgrind",
         "defer_panic_valgrind",
+        "map_work",
     ]
 ]
 

@@ -1348,48 +1348,16 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             }
             // The optional size hint is evaluated for side effects (Go
             // allows an arbitrary expression there) and discarded — the
-            // list-backed map runtime has no pre-sizing to apply it to.
+            // map runtime has no pre-sizing to apply it to.
             if (call->args && call->args->next) {
                 ValueInfo* hint = codegen_generate_expression(codegen, checker, call->args->next);
                 if (!hint) return NULL;
                 value_info_free(hint);
             }
-            LLVMValueRef new_fn = LLVMGetNamedFunction(codegen->module, "goo_map_new_sv");
-            if (!new_fn) {
-                codegen_error(codegen, expr->pos, "make: goo_map_new_sv unavailable");
+            LLVMValueRef m = codegen_emit_map_new(codegen, checker, made_type->data.map.key_type, expr->pos);
+            if (!m) {
                 return NULL;
             }
-            LLVMValueRef key_kind = LLVMConstInt(LLVMInt32TypeInContext(codegen->context),
-                                                 codegen_map_key_kind(made_type->data.map.key_type), 0);
-            // A struct key needs the synthesized per-field comparator so the
-            // runtime's key_kind==STRUCT arm can call it (goo_map_key_eq,
-            // runtime.c); an interface key needs the runtime's
-            // goo_iface_key_eq (Task 2, key_kind==IFACE); every other key
-            // kind passes NULL (unused by the runtime for STRING/INLINE).
-            LLVMValueRef keyeq_ptr;
-            LLVMTypeRef keyeq_ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-            if (made_type->data.map.key_type && made_type->data.map.key_type->kind == TYPE_STRUCT) {
-                LLVMValueRef cmp_fn = codegen_get_or_emit_struct_key_eq(
-                    codegen, checker, made_type->data.map.key_type);
-                if (!cmp_fn) {
-                    codegen_error(codegen, expr->pos,
-                                  "make: failed to synthesize struct key comparator");
-                    return NULL;
-                }
-                keyeq_ptr = LLVMBuildBitCast(codegen->builder, cmp_fn, keyeq_ptr_ty, "keyeq_ptr");
-            } else if (made_type->data.map.key_type && made_type->data.map.key_type->kind == TYPE_INTERFACE) {
-                LLVMValueRef cmp_fn = LLVMGetNamedFunction(codegen->module, "goo_iface_key_eq");
-                if (!cmp_fn) {
-                    codegen_error(codegen, expr->pos, "make: goo_iface_key_eq unavailable");
-                    return NULL;
-                }
-                keyeq_ptr = LLVMBuildBitCast(codegen->builder, cmp_fn, keyeq_ptr_ty, "keyeq_ptr");
-            } else {
-                keyeq_ptr = LLVMConstPointerNull(keyeq_ptr_ty);
-            }
-            LLVMValueRef new_args[] = { key_kind, keyeq_ptr };
-            LLVMValueRef m = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(new_fn),
-                                            new_fn, new_args, 2, "make_map");
             return value_info_new(NULL, m, made_type);
         }
         if (strcmp(func_name->name, "println") == 0) {

@@ -294,6 +294,14 @@ length while the block count holds. The figures in this section are for a progra
   each later read of that local was a use after free (issue #602). An interface
   key and a struct key are boxes that keep the pointers in them, so
   `map_copies_key` (`escape_core.c`) must stay false for both.
+- **The entries of a map are a linked list, and the hash index only finds one.**
+  The list fixes the iteration order (newest first), so a replay reads nothing
+  else. The index (`goo_map_index_*`, `runtime.c`) starts at 9 entries and can be
+  dropped and built again at any time. A deleted entry stays in the list while a
+  range loop runs, but it leaves the index at once. A map with an INTERFACE key
+  has no index, because a type descriptor holds no hash function, so its lookups
+  walk the list. The hash has no random seed. `map_work_probe` counts
+  instructions to hold the cost, and `map_test` compares with a plain list.
 
 ### Arenas
 

@@ -441,10 +441,9 @@ double goo_math_max(double x, double y);
 // Both key and value travel as 8-byte slots (`int64_t`): the key slot holds
 // either a char* (STRING) or the key's raw bits (INLINE — int/uint/bool/
 // rune/byte/pointer); the value slot holds an integer or any pointer.
-// Codegen casts each slot to/from the declared K/V types. Linear-scan
-// linked list — performance is not the point; correctness is. Richer key
-// kinds (struct/float) and comma-ok presence reads beyond what's below are
-// future work; on a miss `get` returns 0.
+// Codegen casts each slot to/from the declared K/V types. The entries are in a
+// linked list, and a hash index finds one (runtime.c, "The index of a map"). On
+// a miss `get` returns 0.
 //
 // Map key kind: how goo_map_key_eq compares two int64 key slots. STRING = the
 // slot holds a GooStrKey*, compared by length then memcmp; INLINE = the slot holds the key's
@@ -455,6 +454,15 @@ double goo_math_max(double x, double y);
 // below (also reached through the per-map key_eq comparator). New kinds
 // (float) append here later.
 typedef int (*GooKeyEqFn)(int64_t a, int64_t b);
+
+// The hash of a struct key slot. The compiler makes one next to the comparator
+// (codegen/map_key.c), and keys that the comparator calls equal must have equal
+// hashes. It starts from GOO_HASH_SEED and puts each field into goo_hash_word or
+// goo_hash_bytes.
+typedef uint64_t (*GooKeyHashFn)(int64_t key);
+#define GOO_HASH_SEED 0x8A5CD789635D2DFFULL
+uint64_t goo_hash_word(uint64_t h, uint64_t word);
+uint64_t goo_hash_bytes(uint64_t h, const char* bytes, int64_t len);
 
 // A string map key. The key slot of a STRING map holds a pointer to one of
 // these, never a bare char*: a char* loses the length, so strcmp saw "x\0y"
@@ -523,11 +531,20 @@ typedef struct GooMapSV {
     struct GooMapEntrySV* head;
     int32_t key_kind;
     GooKeyEqFn key_eq;   // per-map struct-key comparator; NULL for string/inline maps
+    // Per-map struct-key hash. NULL for string/inline maps, which the runtime
+    // hashes itself, and for interface maps, which have no index.
+    GooKeyHashFn key_hash;
     // Range loops currently walking this map. While > 0, delete and clear mark
     // entries dead and free nothing (goo_map_iter_end_sv frees them).
     int32_t active_iters;
+    // The index (runtime.c, "The index of a map"). NULL for a small map. The
+    // number of buckets is a power of two, and bucket_mask is one less.
+    uint32_t bucket_mask;
+    struct GooMapEntrySV** buckets;
+    int64_t count;        // live entries
+    int64_t dead_count;   // entries marked dead and not free yet
 } GooMapSV;
-GooMapSV* goo_map_new_sv(int32_t key_kind, GooKeyEqFn key_eq);
+GooMapSV* goo_map_new_sv(int32_t key_kind, GooKeyEqFn key_eq, GooKeyHashFn key_hash);
 void goo_map_set_sv(GooMapSV* m, int64_t k, int64_t v);
 // goo_map_set_sv, and the map TAKES ownership of the key.
 //
@@ -546,12 +563,12 @@ void goo_map_set_sv(GooMapSV* m, int64_t k, int64_t v);
 // must never reach here — codegen refuses that, and the runtime checks the key
 // kind as a second layer.
 void goo_map_set_sv_owning(GooMapSV* m, int64_t k, int64_t v);
-int64_t goo_map_get_sv(GooMapSV* m, int64_t k);
+int64_t goo_map_get_sv(const GooMapSV* m, int64_t k);
 // Presence-returning read: *found=1 and *out=value if k is present, else
 // *found=0 and *out=0. Backs comma-ok map reads (v, ok := m[k]).
-void goo_map_get_sv_ok(GooMapSV* m, int64_t k, int64_t* out, int* found);
-// Entry count. Backs len(m); linear scan of the linked list.
-int64_t goo_map_len_sv(GooMapSV* m);
+void goo_map_get_sv_ok(const GooMapSV* m, int64_t k, int64_t* out, int* found);
+// Entry count. Backs len(m).
+int64_t goo_map_len_sv(const GooMapSV* m);
 // Map iteration: cursor-based walk of the entry list. Init the cursor to
 // m->head (NULL map ⇒ NULL cursor ⇒ immediate end). Iteration order is the
 // list order — HEAD insertion makes that REVERSE INSERTION ORDER, which is

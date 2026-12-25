@@ -4124,7 +4124,7 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 }
                 if (call->args->next) {
                     // Size hint: type-checked and required to be an integer,
-                    // but otherwise ignored — the list-backed map runtime
+                    // but otherwise ignored — the map runtime
                     // has no notion of pre-sizing.
                     Type* hint_t = type_check_expression(checker, call->args->next);
                     if (!hint_t) return NULL;

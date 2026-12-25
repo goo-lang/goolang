@@ -1158,6 +1158,9 @@ bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
                                const MapElement* element, LLVMValueRef value, Type* type,
                                Position pos);
 LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, Type* key_type);
+// map_key.c: make an empty map with keys of `key_type`, with the comparison and the
+// hash function that the runtime needs for it. NULL after a diagnostic.
+LLVMValueRef codegen_emit_map_new(CodeGenerator* codegen, TypeChecker* checker, Type* key_type, Position pos);
 // Struct-typed map keys (Task 2): get (or emit, on first request) the
 // synthesized per-field equality comparator for `struct_type` — an LLVM
 // function `i32 @goo.structeq.<id>(i64 a, i64 b)` that casts both i64 slots
@@ -1167,9 +1170,8 @@ LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, 
 // comparator), returning 1 iff every field matches, else 0. Cached by struct
 // Type* identity (see CodeGenerator's structeq_cache_keys/vals) so it is
 // emitted exactly once per distinct struct type no matter how many map
-// creation sites request it. Pass the result (bit-cast to the opaque `ptr`
-// param type) as goo_map_new_sv's key_eq argument when the map's key type is
-// a struct; NULL for every other key kind. Returns NULL on failure (e.g.
+// creation sites request it. codegen_emit_map_new passes it to the runtime for a
+// struct key. Returns NULL on failure (e.g.
 // `struct_type` isn't TYPE_STRUCT, or a field's LLVM type can't be resolved).
 LLVMValueRef codegen_get_or_emit_struct_key_eq(CodeGenerator* codegen, TypeChecker* checker,
                                                Type* struct_type);

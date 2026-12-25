@@ -492,16 +492,21 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_qsim_prob", dbl, p2, 2);
     }
 
-    // GooMapSV* goo_map_new_sv(int32_t key_kind, GooKeyEqFn key_eq) — key_kind
-    // selects the runtime's key-comparison strategy (GOO_MAPKEY_STRING=0 ->
-    // strcmp, GOO_MAPKEY_INLINE=1 -> ==, GOO_MAPKEY_STRUCT=2 -> key_eq,
-    // GOO_MAPKEY_IFACE=3 -> key_eq); codegen_map_key_kind (codegen.c) derives
-    // it from the map's key type at every creation site. key_eq is the
-    // per-map struct/interface-key comparator (opaque ptr; NULL for
-    // string/inline maps).
+    // GooMapSV* goo_map_new_sv(int32_t key_kind, GooKeyEqFn key_eq, GooKeyHashFn key_hash)
+    // codegen_emit_map_new (map_key.c) makes each call.
     {
-        LLVMTypeRef params[] = { i32_type, ptr_type };
-        add_runtime_function(codegen, "goo_map_new_sv", ptr_type, params, 2);
+        LLVMTypeRef params[] = { i32_type, ptr_type, ptr_type };
+        add_runtime_function(codegen, "goo_map_new_sv", ptr_type, params, 3);
+    }
+    // uint64_t goo_hash_word(uint64_t h, uint64_t word)
+    // uint64_t goo_hash_bytes(uint64_t h, const char* bytes, int64_t len)
+    // The hash function of a struct key calls them.
+    {
+        LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
+        LLVMTypeRef word[] = { i64, i64 };
+        add_runtime_function(codegen, "goo_hash_word", i64, word, 2);
+        LLVMTypeRef bytes[] = { i64, ptr_type, i64 };
+        add_runtime_function(codegen, "goo_hash_bytes", i64, bytes, 3);
     }
     // int32_t goo_iface_key_eq(int64_t a, int64_t b) — the runtime's
     // interface-key comparator (Task 2). Declared here (never called
