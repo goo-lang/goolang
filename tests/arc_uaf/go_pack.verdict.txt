@@ -1,0 +1,94 @@
+[arc?] fill: s -> RELEASE_NO_NO_BINDING
+[arc?] fill: n -> RELEASE_NO_NO_BINDING
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] total: start -> RELEASE_NO_NO_BINDING
+[arc?] total: out -> RELEASE_NO_NO_BINDING
+[arc?] total: v -> RELEASE_NO_NO_BINDING
+[arc?] total: sum -> RELEASE_OK
+[arc?] total: _ -> RELEASE_NO_NO_BINDING
+[arc?] total: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] firsts: start -> RELEASE_NO_NO_BINDING
+[arc?] firsts: out -> RELEASE_NO_NO_BINDING
+[arc?] firsts: v -> RELEASE_NO_NO_BINDING
+[arc?] firsts: sum -> RELEASE_OK
+[arc?] firsts: _ -> RELEASE_NO_NO_BINDING
+[arc?] firsts: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] boxes: start -> RELEASE_NO_NO_BINDING
+[arc?] boxes: out -> RELEASE_NO_NO_BINDING
+[arc?] boxes: v -> RELEASE_NO_NO_BINDING
+[arc?] boxes: _ -> RELEASE_NO_NO_BINDING
+[arc?] boxes: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] cells: start -> RELEASE_NO_NO_BINDING
+[arc?] cells: out -> RELEASE_NO_NO_BINDING
+[arc?] cells: v -> RELEASE_NO_NO_BINDING
+[arc?] holdAny: start -> RELEASE_NO_NO_BINDING
+[arc?] holdAny: out -> RELEASE_NO_NO_BINDING
+[arc?] holdAny: v -> RELEASE_NO_NO_BINDING
+[arc?] holdAny: s -> RELEASE_NO_NOT_OWNED
+[arc?] holdAny: ok -> RELEASE_NO_NOT_OWNED
+[arc?] lengths: start -> RELEASE_NO_NO_BINDING
+[arc?] lengths: out -> RELEASE_NO_NO_BINDING
+[arc?] lengths: v -> RELEASE_NO_NO_BINDING
+[arc?] keep: done -> RELEASE_NO_NO_BINDING
+[arc?] keep: v -> RELEASE_NO_NO_BINDING
+[arc?] keepRange: done -> RELEASE_NO_NO_BINDING
+[arc?] keepRange: v -> RELEASE_NO_NO_BINDING
+[arc?] keepRange: _ -> RELEASE_NO_NO_BINDING
+[arc?] keepRange: x -> RELEASE_NO_ESCAPES
+[arc?] startFirsts: start -> RELEASE_NO_NO_BINDING
+[arc?] startFirsts: out -> RELEASE_NO_NO_BINDING
+[arc?] startFirsts: i -> RELEASE_NO_NO_BINDING
+[arc?] startFirsts: m -> RELEASE_OK
+[arc] startFirsts: will release m at function exit (field=0, dtor=none)
+[arc?] startFirsts: n -> RELEASE_NO_ESCAPES
+[arc] startFirsts: a go call holds m
+[arc?] startTotal: start -> RELEASE_NO_NO_BINDING
+[arc?] startTotal: out -> RELEASE_NO_NO_BINDING
+[arc?] startTotal: i -> RELEASE_NO_NO_BINDING
+[arc?] startTotal: m -> RELEASE_OK
+[arc] startTotal: will release m at function exit (field=0, dtor=none)
+[arc?] startSpread: start -> RELEASE_NO_NO_BINDING
+[arc?] startSpread: out -> RELEASE_NO_NO_BINDING
+[arc?] startSpread: i -> RELEASE_NO_NO_BINDING
+[arc?] startSpread: m -> RELEASE_NO_ESCAPES
+[arc?] startArena: start -> RELEASE_NO_NO_BINDING
+[arc?] startArena: out -> RELEASE_NO_NO_BINDING
+[arc?] startArena: i -> RELEASE_NO_NO_BINDING
+[arc?] startArena: m -> RELEASE_NO_ARENA
+[arc?] startCells: start -> RELEASE_NO_NO_BINDING
+[arc?] startCells: out -> RELEASE_NO_NO_BINDING
+[arc?] startCells: i -> RELEASE_NO_NO_BINDING
+[arc?] startBoxes: start -> RELEASE_NO_NO_BINDING
+[arc?] startBoxes: out -> RELEASE_NO_NO_BINDING
+[arc?] startBoxes: i -> RELEASE_NO_NO_BINDING
+[arc?] startBoxes: m -> RELEASE_NO_ESCAPES
+[arc?] startFirst: start -> RELEASE_NO_NO_BINDING
+[arc?] startFirst: out -> RELEASE_NO_NO_BINDING
+[arc?] startFirst: i -> RELEASE_NO_NO_BINDING
+[arc?] startFirst: m -> RELEASE_OK
+[arc] startFirst: will release m at function exit (field=0, dtor=none)
+[arc] startFirst: a go call holds m
+[arc?] startLengths: start -> RELEASE_NO_NO_BINDING
+[arc?] startLengths: out -> RELEASE_NO_NO_BINDING
+[arc?] startLengths: i -> RELEASE_NO_NO_BINDING
+[arc] startLengths: released a nested concat operand
+[arc?] startLengths: k -> RELEASE_OK
+[arc] startLengths: will release k at function exit (field=0, dtor=none)
+[arc] startLengths: a go call holds k
+[arc?] startKeep: done -> RELEASE_NO_NO_BINDING
+[arc?] startKeep: i -> RELEASE_NO_NO_BINDING
+[arc?] startKeep: m -> RELEASE_NO_ESCAPES
+[arc?] startKeepRange: done -> RELEASE_NO_NO_BINDING
+[arc?] startKeepRange: i -> RELEASE_NO_NO_BINDING
+[arc?] startKeepRange: m -> RELEASE_NO_ESCAPES
+[arc?] churn: n -> RELEASE_NO_NO_BINDING
+[arc?] churn: sum -> RELEASE_OK
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: m -> RELEASE_OK
+[arc] churn: will release m at scope exit (field=0, dtor=none)
+[arc?] main: start -> RELEASE_NO_ESCAPES
+[arc?] main: out -> RELEASE_NO_ESCAPES
+[arc?] main: done -> RELEASE_NO_ESCAPES
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] main: a -> RELEASE_NO_NOT_OWNED
+[arc?] main: b -> RELEASE_NO_NOT_OWNED
