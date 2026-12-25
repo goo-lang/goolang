@@ -220,6 +220,23 @@ _NOSAN_O2 = {
 # checkouts on one host can still race, as `make -j` can.
 _EXCLUSIVE = ["far_shim_probe"]
 
+# A fixture that runs a failing test prints the measured time of that test:
+# "--- FAIL: TestX (0.01s)". The runner compares that time as 0.00s. Measured
+# 2026-12-25: golden_poison__testing_fatal_probe was red in CI (asan) because one
+# test took 0.01 s. The runner refuses a fixture that needs this and is not here.
+_TEST_TIMES = [
+    "testing_errorf_probe",
+    "testing_fatal_probe",
+    "testing_log_after_calls",
+    "testing_shim_probe",
+]
+
+[
+    fail("examples golden: '%s' of _TEST_TIMES is not a golden fixture" % k)
+    for k in _TEST_TIMES
+    if k not in _GOLDEN_STEMS
+]
+
 # The run limit is the 10 s of scripts/run_golden.sh (GOLDEN_TIMEOUT).
 [goo_fixture_test(
     name = prefix + "__" + stem,
@@ -233,6 +250,7 @@ _EXCLUSIVE = ["far_shim_probe"]
     visibility = ["//tests/probes:__pkg__"],
     tags = ([("noasan" if nosan[stem] == _ASAN_COMPILER else "notsan")] if stem in nosan else []) +
            (["exclusive"] if stem in _EXCLUSIVE else []),
+    test_times = stem in _TEST_TIMES,
 ) for stem in _GOLDEN_STEMS for prefix, build, env, nosan in [
     ("golden", "golden_build", {}, _NOSAN_O0),
     ("golden_o2", "golden_o2_build", {}, _NOSAN_O2),
