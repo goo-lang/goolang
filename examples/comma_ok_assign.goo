@@ -1,0 +1,315 @@
+package main
+
+// The comma-ok forms with `=`: a map read, a type assertion and a receive store both
+// values into existing targets. The expected output is from Go 1.27.5.
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Entry struct {
+	name  string
+	count int
+	found bool
+}
+
+type Shape interface{ Area() int }
+
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+type Flag bool
+
+type Box struct {
+	in  chan int
+	any any
+}
+
+var total int
+var present bool
+
+func key(name string) string {
+	fmt.Println("key", name)
+	return name
+}
+
+func at(i int) int {
+	fmt.Println("index", i)
+	return i
+}
+
+// lookup returns a string that only the map holds after the assignment.
+func lookup(names map[int]string, id int) string {
+	found := strings.Repeat("-", 3)
+	ok := false
+	found, ok = names[id]
+	if !ok {
+		return "none"
+	}
+	return found
+}
+
+func names() map[int]string {
+	m := make(map[int]string)
+	for i := 0; i < 3; i++ {
+		m[i] = strings.Repeat("n", i+1)
+	}
+	return m
+}
+
+// kept outlives the map that it comes from.
+func kept() string {
+	m := names()
+	s, ok := "", false
+	s, ok = m[2]
+	delete(m, 2)
+	m[1] = strings.Repeat("x", 9)
+	if !ok {
+		return "lost"
+	}
+	return s
+}
+
+// as is a generic function: the type of the assertion is a type parameter.
+func as[T any](v any, other T) (T, bool) {
+	got := other
+	ok := true
+	got, ok = v.(T)
+	return got, ok
+}
+
+var table = map[int]int{1: 11, 2: 22}
+var tableKey = 1
+var lines []chan int
+var items []any
+
+// These four change what the statement reads. Go runs them before it reads.
+func newTable() int {
+	table = map[int]int{1: 999}
+	return 1
+}
+
+func nextKey() int {
+	tableKey = 2
+	return 0
+}
+
+func swapItems() int {
+	items = []any{items[1], items[0]}
+	return 0
+}
+
+func swapLines() int {
+	lines = []chan int{lines[1], lines[0]}
+	return 0
+}
+
+// box stores a value of the type parameter in an interface.
+func box[T any](v any, other T) (any, bool) {
+	var out any = other
+	ok := true
+	out, ok = v.(T)
+	return out, ok
+}
+
+func describe(v any) string {
+	var n int
+	var s string
+	var sh Shape
+	var ok bool
+	if n, ok = v.(int); ok {
+		return fmt.Sprintf("int %d", n)
+	}
+	if s, ok = v.(string); ok {
+		return "string " + s
+	}
+	if sh, ok = v.(Shape); ok {
+		return fmt.Sprintf("shape %d", sh.Area())
+	}
+	return fmt.Sprintf("other %d [%s]", n, s)
+}
+
+func drain(in chan string) (last string, count int) {
+	var word string
+	open := true
+	for {
+		word, open = <-in
+		if !open {
+			return last, count
+		}
+		last = word
+		count++
+	}
+}
+
+func main() {
+	m := map[string]int{"a": 1, "b": 2}
+
+	// A hit and a miss: a miss stores the zero value.
+	v, ok := 9, false
+	v, ok = m["a"]
+	fmt.Println(v, ok)
+	v, ok = m["z"]
+	fmt.Println(v, ok)
+
+	// The blank identifier on each side.
+	v = 7
+	_, ok = m["b"]
+	fmt.Println(v, ok)
+	v, _ = m["b"]
+	fmt.Println(v, ok)
+	_, _ = m["b"]
+
+	// In the header of an if and a for, and in the post statement.
+	if v, ok = m["a"]; ok {
+		fmt.Println("found", v)
+	}
+	next := map[int]int{1: 2, 2: 3, 3: 5}
+	step, more := 1, true
+	for ; more; step, more = next[step] {
+		fmt.Print(step, " ")
+	}
+	fmt.Println(step, more)
+
+	// Each kind of target: package variables, fields, elements, a pointer, a map.
+	total, present = m["b"]
+	fmt.Println(total, present)
+	e := Entry{name: "e"}
+	e.count, e.found = m["b"]
+	fmt.Println(e.name, e.count, e.found)
+	p := &e
+	p.count, p.found = m["none"]
+	fmt.Println(e.count, e.found)
+	xs := []int{0, 0, 0}
+	seen := [2]bool{}
+	xs[1], seen[1] = m["b"]
+	fmt.Println(xs[0], xs[1], seen[0], seen[1])
+	q := &xs[2]
+	*q, ok = m["a"]
+	fmt.Println(xs[2], ok)
+	copied := map[string]int{}
+	state := map[string]bool{}
+	copied["b"], state["b"] = m["b"]
+	fmt.Println(copied["b"], state["b"], len(copied))
+	m["c"], ok = m["a"]
+	fmt.Println(m["c"], ok, len(m))
+
+	// The target is also in the key.
+	k := 1
+	k, ok = next[k]
+	fmt.Println(k, ok)
+	k, xs[k] = 5, 6
+	fmt.Println(k, xs[2])
+
+	// The order of the calls.
+	xs[at(0)], ok = m[key("b")]
+	fmt.Println(xs[0], ok)
+
+	// A conversion to an interface, and a named bool.
+	var any1, any2 any
+	any1, any2 = m["b"]
+	fmt.Println(any1.(int), any2.(bool))
+	var flag Flag
+	v, flag = m["a"]
+	if flag {
+		fmt.Println(v, "flag")
+	}
+
+	// Strings, slices and structs as values.
+	fmt.Println(lookup(names(), 1), lookup(names(), 8), kept())
+	lists := map[string][]int{"p": {1, 2}}
+	var list []int
+	list, ok = lists["p"]
+	list = append(list, 3)
+	fmt.Println(len(list), len(lists["p"]), ok)
+	list, ok = lists["q"]
+	fmt.Println(list == nil, ok)
+	entries := map[int]Entry{4: {"four", 4, true}}
+	e, ok = entries[4]
+	fmt.Println(e.name, e.count, e.found, ok)
+	e, ok = entries[5]
+	fmt.Println(e.name == "", e.count, e.found, ok)
+
+	// A type assertion to a concrete type and to an interface.
+	fmt.Println(describe(3), describe("s"), describe(Square{4}), describe(1.5))
+	var x any = Square{2}
+	var sq Square
+	sq, ok = x.(Square)
+	fmt.Println(sq.side, ok)
+	sq, ok = any1.(Square)
+	fmt.Println(sq.side, ok)
+
+	cast, isInt := as(x, 5)
+	fmt.Println(cast, isInt)
+	x = 8
+	cast, isInt = as(x, 5)
+	fmt.Println(cast, isInt)
+	text, isText := as(x, "t")
+	fmt.Println(text == "", isText)
+
+	// The operand is a field, and the key is an interface.
+	b := Box{in: make(chan int, 1), any: 11}
+	b.in <- 12
+	v, ok = <-b.in
+	fmt.Println(v, ok)
+	v, ok = b.any.(int)
+	fmt.Println(v, ok)
+	keys := map[any]int{"a": 1, 2: 3}
+	v, ok = keys[2]
+	fmt.Println(v, ok)
+	v, ok = keys["b"]
+	fmt.Println(v, ok)
+
+	// A call in an operand runs before the map, the key or the channel is read.
+	v, ok = table[tableKey+nextKey()]
+	fmt.Println(v, ok)
+	v, ok = table[newTable()]
+	fmt.Println(v, ok)
+	table = map[int]int{1: 11, 2: 22}
+	fresh, hasFresh := table[newTable()]
+	fmt.Println(fresh, hasFresh)
+	lines = []chan int{make(chan int, 1), make(chan int, 1)}
+	lines[0] <- 5
+	lines[1] <- 6
+	v, ok = <-lines[swapLines()]
+	fmt.Println(v, ok)
+	line, lineOpen := <-lines[swapLines()]
+	fmt.Println(line, lineOpen)
+	items = []any{"first", 13}
+	v, ok = items[swapItems()].(int)
+	fmt.Println(v, ok)
+	item, isItem := items[swapItems()].(string)
+	fmt.Println(item, isItem)
+	boxed, isBoxed := box(x, 5)
+	fmt.Println(describe(boxed), isBoxed)
+
+	// A receive: a value, the values that stay after close, and a closed channel.
+	c := make(chan int, 2)
+	c <- 4
+	c <- 5
+	close(c)
+	v, ok = <-c
+	fmt.Println(v, ok)
+	xs[0], ok = <-c
+	fmt.Println(xs[0], ok)
+	v, ok = <-c
+	fmt.Println(v, ok)
+	words := make(chan string)
+	go func() {
+		for i := 0; i < 3; i++ {
+			words <- strings.Repeat("w", i+1)
+		}
+		close(words)
+	}()
+	last, count := drain(words)
+	fmt.Println(last, count)
+
+	// A closure sees the store.
+	number := 0
+	exists := false
+	show := func() { fmt.Println("closure", number, exists) }
+	number, exists = m["b"]
+	show()
+}

@@ -170,6 +170,14 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
                                            MultiAssignNode* ma, AssignTarget* early,
                                            LLVMValueRef* rvals, Type** rtypes,
                                            ASTNode** rnodes);
+
+// The type of the pair when the one value of `ma` is a comma-ok form, or NULL.
+static Type* comma_ok_pair_of(const TypeChecker* checker, const MultiAssignNode* ma) {
+    if (ma->values->next || (ma->count != 2U) || !type_check_is_comma_ok_form(ma->values)) {
+        return NULL;
+    }
+    return type_check_comma_ok_pair(checker, ma->values->node_type);
+}
 #endif
 
 // Multi-name `a, b, c := v1, v2, v3` / `a, b, c = v1, v2, v3` and the
@@ -199,8 +207,10 @@ int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, 
         codegen_error(codegen, stmt->pos, "out of memory in multi-assign");
     } else {
         const struct HeldValue* outer = codegen->held;
+        Type* pair = comma_ok_pair_of(checker, ma);
         if (codegen_hold_calls_in_list(codegen, checker, ma->targets) &&
-            codegen_hold_calls_in_list(codegen, checker, ma->values)) {
+            (pair ? codegen_hold_comma_ok(codegen, checker, ma->values, pair)
+                  : codegen_hold_calls_in_list(codegen, checker, ma->values))) {
             ok = codegen_generate_multi_assign_n(codegen, checker, ma, early,
                                                  rvals, rtypes, rnodes);
         }
@@ -250,10 +260,11 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
     // than the target count. Evaluate the struct once, ExtractValue each
     // field, and store into the corresponding target lvalue. (The `:=`
     // single-value form is a VarDeclNode, handled elsewhere — this is the `=`
-    // assignment form.)
+    // assignment form.) A comma-ok form such as `v, ok = m[k]` is a pair too.
     size_t vcount = 0;
     for (ASTNode* v = ma->values; v; v = v->next) vcount++;
     if (vcount == 1 && !ma->is_short_decl) {
+        // A comma-ok form is held already, so this gives its pair.
         ValueInfo* rhs = codegen_generate_expression(codegen, checker, ma->values);
         if (!rhs) {
             codegen_error(codegen, stmt->pos, "Failed to evaluate destructure RHS");
@@ -313,12 +324,13 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
             // NO SELF-APPEND GUARD IS NEEDED HERE, and the reason is
             // structural rather than lucky: this arm runs only when ONE value
             // feeds TWO targets, so that value is a single call returning a
-            // struct. `append(a, x)` returns a slice, not a two-field
-            // multi-return, and could never be spread across two targets.
+            // struct, or a comma-ok form. `append(a, x)` returns a slice, not a
+            // two-field multi-return, and could never be spread across two targets.
             //
             // UNPROBED TODAY, and that is stated rather than implied. Nothing
-            // reaches this store with a RELEASE_OK verdict: the value comes
-            // from a Goo callee, and condition 2 refuses it because
+            // reaches this store with a RELEASE_OK verdict: a comma-ok form gives
+            // a value that something else owns, and a value
+            // from a Goo callee is refused by condition 2 because
             // param_escape's return_escapes describes the returned VALUE and
             // not whether the callee allocated it fresh. Measured on
             // examples/arc_multi_assign_probe.goo's `destructured`, which reads

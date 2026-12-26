@@ -1257,6 +1257,8 @@ void type_check_collect_goto_labels(TypeChecker* checker, ASTNode* stmt);
 int type_check_function_decl(TypeChecker* checker, ASTNode* decl);
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl);
 int type_check_multi_assign(TypeChecker* checker, ASTNode* stmt);
+bool type_check_is_comma_ok_form(const ASTNode* value);
+Type* type_check_comma_ok_pair(const TypeChecker* checker, Type* value_type);
 int type_check_const_decl(TypeChecker* checker, ASTNode* decl);
 int type_check_type_decl(TypeChecker* checker, ASTNode* decl);
 int type_check_concept_decl(TypeChecker* checker, ASTNode* decl);
