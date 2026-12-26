@@ -923,6 +923,20 @@ goo_script_probe(
     tags = ["nosan"],
 )
 
+# A function with 400 locals compiles in a short time (#694). The limit is CPU
+# time, so the probe needs no quiet computer.
+goo_script_probe(
+    name = "release_plan_scaling_probe",
+    script = "//:scripts/release_plan_scaling_probe.sh",
+)
+
+goo_script_probe(
+    name = "release_plan_scaling_selftest",
+    size = "small",
+    script = "//:scripts/release_plan_scaling_probe.sh",
+    args = ["--self-test"],
+)
+
 # The Make gate runs the script twice: the main path (the _run target) and
 # `--self-test` (the _selftest target). The suite is the gate's Bazel target.
 test_suite(

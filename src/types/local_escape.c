@@ -543,34 +543,32 @@ const LocalEscapeSummary* local_escape_find_summary(const LocalEscapeResult* res
     return NULL;
 }
 
-// Every miss answers true -- see the header.
-bool local_escape_may_hold(const LocalEscapeSummary* summary,
-                           const char* holder, const char* source) {
-    if (!summary || !holder || !source || !summary->holds) {
-        return true;
+size_t local_escape_local_index(const LocalEscapeSummary* summary, const char* local) {
+    if (!summary || !local) {
+        return ESCAPE_NO_SLOT;
     }
-    size_t h = summary_local_index(summary, holder);
-    size_t s = summary_local_index(summary, source);
-    if (h == ESCAPE_NO_SLOT || s == ESCAPE_NO_SLOT) {
-        return true;
-    }
-    return summary->holds[(h * summary->local_count) + s];
+    return summary_local_index(summary, local);
 }
 
 // Every miss answers true -- see the header.
-bool local_escape_go_call_holds(const LocalEscapeSummary* summary,
-                                const ASTNode* call, const char* local) {
-    if (!summary || !call || !local) {
+bool local_escape_may_hold_at(const LocalEscapeSummary* summary, size_t holder, size_t source) {
+    if (!summary || !summary->holds || holder == ESCAPE_NO_SLOT || source == ESCAPE_NO_SLOT) {
         return true;
     }
-    size_t j = summary_local_index(summary, local);
-    if (j == ESCAPE_NO_SLOT) {
+    GOO_ASSERT(holder < summary->local_count && source < summary->local_count);
+    return summary->holds[(holder * summary->local_count) + source];
+}
+
+bool local_escape_may_hold(const LocalEscapeSummary* summary,
+                           const char* holder, const char* source) {
+    return local_escape_may_hold_at(summary, local_escape_local_index(summary, holder),
+                                    local_escape_local_index(summary, source));
+}
+
+// Every miss answers true -- see the header.
+bool local_escape_go_call_holds(const LocalEscapeSummary* summary, size_t go_call, size_t local) {
+    if (!summary || go_call >= summary->go_call_count || local >= summary->local_count) {
         return true;
     }
-    for (size_t k = 0; k < summary->go_call_count; k++) {
-        if (summary->go_calls[k].call == call) {
-            return summary->go_calls[k].held[j];
-        }
-    }
-    return true;
+    return summary->go_calls[go_call].held[local];
 }

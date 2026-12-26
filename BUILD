@@ -395,6 +395,8 @@ test_suite(
         "//tests/probes:readline_probe",
         "//tests/probes:reldir_import_probe",
         "//tests/probes:release_package_probe",
+        "//tests/probes:release_plan_scaling_probe",
+        "//tests/probes:release_plan_scaling_selftest",
         "//tests/probes:return_mismatch_probe",
         "//tests/probes:return_type_erru_probe",
         "//tests/probes:rtti_assert_panic_probe",

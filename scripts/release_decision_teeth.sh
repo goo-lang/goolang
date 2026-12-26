@@ -89,10 +89,13 @@ MUTATIONS=(
 # local that a goroutine's function keeps. Row 134.
 "cond1-go-arg	    return (local_escape_local_reasons(le, fn, name) & ~ESCAPE_REASON_GO_SHARED)	    return (local_escape_local_reasons(le, fn, name) & ~(ESCAPE_REASON_GO_SHARED | ESCAPE_REASON_GO_ARG))"
 # THE ELEMENTS OF AN ARRAY THAT A GOROUTINE READS have no count. Elem row 30.
-"go-elems	                             && !goroutine_may_hold(le, name, nm);	                             && !(goroutine_may_hold(le, name, nm) && false);"
+"go-elems	            bool all_owned = r && !r->elems_shared && !goroutine_may_hold(le, name, nm);	            bool all_owned = r && !r->elems_shared && !(goroutine_may_hold(le, name, nm) && false);"
+# AN ARRAY THAT ANOTHER LOCAL OR A CALLEE CAN WRITE has elements that nobody
+# recorded. See mark_shared_elems.
+"shared-elems	            bool all_owned = r && !r->elems_shared && !goroutine_may_hold(le, name, nm);	            bool all_owned = r && !(r->elems_shared && false) && !goroutine_may_hold(le, name, nm);"
 # WHICH LOCALS A go CALL HOLDS. A row that reads false loses the retain that
 # makes RELEASE_OK safe. Go rows 1 and 3-7.
-"go-call-holds	                local_escape_go_call_holds(les, call, pf->decisions[i].local_name);	                local_escape_go_call_holds(les, call, pf->decisions[i].local_name) && false;"
+"go-call-holds	            pf->go_calls[k].held[i] = local_escape_go_call_holds(les, k, slot);	            pf->go_calls[k].held[i] = local_escape_go_call_holds(les, k, slot) && false;"
 # Condition 2 opens an `else if` block since condition 7 moved below it, so
 # it is relaxed rather than deleted.
 "cond2-owned	    } else if (!binding_is_owned((Collected*)c, pe, r->bound_value)) {	    } else if (!binding_is_owned((Collected*)c, pe, r->bound_value) && false) {"
@@ -157,7 +160,7 @@ MUTATIONS=(
 # them run. A gate whose work can shrink to nothing while its verdict holds
 # still is not a gate. Change this number in the same commit that adds or
 # removes a mutation, and give the reason in the message.
-EXPECTED_MUTATIONS=17
+EXPECTED_MUTATIONS=18
 [ "${#MUTATIONS[@]}" -eq "$EXPECTED_MUTATIONS" ] \
     || die "mutation table holds ${#MUTATIONS[@]} entries, expected $EXPECTED_MUTATIONS"
 

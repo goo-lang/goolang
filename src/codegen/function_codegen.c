@@ -677,8 +677,9 @@ static bool escape_is_held_past_iteration(const CodeGenerator* codegen, const Fu
     for (size_t i = 0; i < le->count; i++) {
         const LocalEscapeSummary* s = &le->summaries[i];
         if (!s->function_name || strcmp(s->function_name, fd->name) != 0) { continue; }
+        const size_t held = local_escape_local_index(s, name);
         for (size_t j = 0; j < s->local_count; j++) {
-            if (local_escape_may_hold(s, s->local_names[j], name) &&
+            if (local_escape_may_hold_at(s, j, held) &&
                 !escape_holder_is_harmless(s->local_names[j], source)) {
                 return true;
             }
