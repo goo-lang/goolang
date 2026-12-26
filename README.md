@@ -128,7 +128,7 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **`bin/goo` links with the host C toolchain**, so a program needs `gcc` on `PATH` and glibc 2.38 or later.
 - **The Task #22-era type-system frameworks** (constraint inference, concept generics, HKT, type-level programming) are not in `bin/goo`.
 
-Open defects, on 2026-12-25 (each links to its issue):
+Open defects, on 2026-12-26 (each links to its issue):
 
 **The compiler crashes or emits invalid IR**
 
@@ -139,6 +139,7 @@ Open defects, on 2026-12-25 (each links to its issue):
 **A program compiles or runs differently from Go**
 
 - [#531](https://github.com/goo-lang/goolang/issues/531): a typed constant expression that overflows compiles and wraps.
+- [#646](https://github.com/goo-lang/goolang/issues/646): an operation or an assignment with two integer types compiles, and can cut the value (`int8 + int64`).
 - [#548](https://github.com/goo-lang/goolang/issues/548): a bare call that drops an `!T` result compiles. It must be a compile error.
 - [#553](https://github.com/goo-lang/goolang/issues/553): `n, _ = strconv.Atoi(s)` is refused (multiple assignment from an `!T` result).
 - [#554](https://github.com/goo-lang/goolang/issues/554): package `main` can use an unexported field of a goostd struct.
