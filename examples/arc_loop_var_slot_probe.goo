@@ -1,0 +1,230 @@
+// PRECISION gate: a loop variable gets a heap slot for each iteration only when its
+// address outlives the iteration. No release path frees such a slot, so a wrong
+// "yes" leaks one block for each iteration, and no output shows it.
+//
+// scripts/arc_release_probe.sh reads the IR and holds the number of allocations of
+// each function, in total and in the blocks that a loop repeats. A function that
+// must allocate is also the proof that the check can see an allocation.
+//
+// IMPORT-FREE, for the same reason as arc_release_probe.goo.
+package main
+
+func inc(p *int) { *p = *p + 1 }
+
+func size(p *string) int { return len(*p) }
+
+func noop() {}
+
+func keep(p *int, c chan *int) { c <- p }
+
+type T struct{ n int }
+
+func (t *T) bump() { t.n = t.n + 1 }
+
+func bumpT(p *T) { p.n = p.n + 1 }
+
+type Self struct {
+	n    int
+	self *Self
+}
+
+// The loop variables, and ranges of each kind after a header variable of the same
+// name.
+func onStack(n int, words []string) int {
+	total := 0
+	longest := ""
+	for i := 0; i < n; i++ {
+		v := i
+		inc(&v)
+		inc(&i)
+		total = total + v
+	}
+	for i, w := range words {
+		inc(&i)
+		if size(&w) > len(longest) {
+			longest = w
+		}
+		total = total + i
+	}
+	return total + len(longest)
+}
+
+// A range variable of an outer loop and a variable of an inner loop share a name.
+// The range variable cannot hold an address, so it holds nothing.
+func shadowed(n int, xs []int, m map[int]int, c chan int) int {
+	total := 0
+	for i := range n {
+		for j := 0; j < 2; j++ {
+			i := j
+			inc(&i)
+			total = total + i
+		}
+		total = total + i
+	}
+	for k, v := range xs {
+		for j := 0; j < 2; j++ {
+			k := j
+			v := j
+			inc(&k)
+			inc(&v)
+		}
+		total = total + k + v
+	}
+	for k, v := range [2]int{1, 2} {
+		for j := 0; j < 2; j++ {
+			k := j
+			v := j
+			inc(&k)
+			inc(&v)
+		}
+		total = total + k + v
+	}
+	for k, r := range "ab" {
+		for j := 0; j < 2; j++ {
+			k := j
+			r := j
+			inc(&k)
+			inc(&r)
+		}
+		total = total + k + int(r)
+	}
+	for k, v := range m {
+		for j := 0; j < 2; j++ {
+			k := j
+			v := j
+			inc(&k)
+			inc(&v)
+		}
+		total = total + k + v
+	}
+	for w := range c {
+		for j := 0; j < 2; j++ {
+			w := j
+			inc(&w)
+		}
+		total = total + w
+	}
+	return total
+}
+
+// Two loops declare `p`, and no expression can see both.
+func twoNames(n int) int {
+	s := 0
+	for x := 0; x < n; x++ {
+		p := &x
+		s = s + *p
+	}
+	for y := 0; y < n; y++ {
+		p := &y
+		s = s + *p
+	}
+	return s
+}
+
+// The header variable is a struct that holds no address.
+func structHeader(n int) int {
+	s := 0
+	for t := (T{0}); t.n < n; {
+		bumpT(&t)
+		s = s + t.n
+	}
+	return s
+}
+
+func onHeap(n int) int {
+	var last *int
+	for i := 0; i < n; i++ {
+		last = &i
+	}
+	return *last
+}
+
+// The next variable starts with the address of the one before, so each iteration
+// needs its own.
+func selfHeld(n int) int {
+	s := 0
+	for t := (Self{}); t.n < n; t.n++ {
+		if t.self != nil {
+			s = s + t.self.n
+		}
+		t = Self{t.n, &t}
+	}
+	return s
+}
+
+// The type of `i` is known in a generic function too.
+func inGeneric[T any](z T, n int) int {
+	s := 0
+	for i := 0; i < n; i++ {
+		h := z
+		_ = h
+		inc(&i)
+		s = s + i
+	}
+	return s
+}
+
+// With a `go` statement each address is on the heap. One slot serves all
+// iterations when the address dies with the iteration.
+func inGo(n int, xs []int, m map[int]int, c chan int) int {
+	go noop()
+	s := 0
+	for i := 0; i < n; i++ {
+		inc(&i)
+		s = s + i
+	}
+	for i, v := range xs {
+		inc(&i)
+		inc(&v)
+		s = s + v
+	}
+	for k := range 3 {
+		inc(&k)
+	}
+	for k := range "ab" {
+		inc(&k)
+	}
+	for k, v := range m {
+		inc(&k)
+		inc(&v)
+	}
+	for w := range c {
+		inc(&w)
+	}
+	return s
+}
+
+// A goroutine gets the address, so each iteration needs its own slot.
+func goKeeps(n int, out chan *int) {
+	for i := 0; i < n; i++ {
+		go keep(&i, out)
+	}
+}
+
+func goRange(xs []int, out chan *int) {
+	for _, v := range xs {
+		go keep(&v, out)
+	}
+}
+
+func goMethod(n int) {
+	for t := (T{0}); t.n < n; t.n++ {
+		go t.bump()
+	}
+}
+
+// KNOWN LIMIT, not a goal: local_escape does not analyse a function literal, so
+// a loop variable in one gets a new slot in each iteration and each one leaks
+// (docs/reference/memory-model.md). When this row turns red, change that note.
+func main() {
+	g := func(n int) int {
+		s := 0
+		for i := 0; i < n; i++ {
+			inc(&i)
+			s = s + i
+		}
+		return s
+	}
+	words := []string{"a", "bcd"}
+	println(onStack(4, words), onHeap(3), g(3), inGeneric("", 3))
+}

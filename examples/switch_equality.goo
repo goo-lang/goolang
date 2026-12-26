@@ -1,0 +1,257 @@
+// A switch compares its tag with each case value as `==` does. Before this, it
+// used an integer comparison for each tag that was no string and no float, and
+// an error, nil or struct operand made LLVM refuse the module.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var ErrA = errors.New("A")
+var ErrB = errors.New("B")
+
+type Point struct {
+	X    int
+	Name string
+}
+
+type Color string
+
+type Level int
+
+const High Level = 2
+
+type Shape interface{ Area() int }
+
+type Square struct{ Side int }
+
+func (s Square) Area() int { return s.Side * s.Side }
+
+func which(err error) {
+	switch err {
+	case nil:
+		fmt.Println("nil")
+	case ErrA:
+		fmt.Println("A")
+	case ErrB:
+		fmt.Println("B")
+	default:
+		fmt.Println("other")
+	}
+}
+
+func list(err error) {
+	switch err {
+	case ErrA, ErrB:
+		fmt.Println("sentinel")
+		fallthrough
+	case nil:
+		fmt.Println("sentinel or nil")
+	case errors.New("A"):
+		fmt.Println("never")
+	default:
+		fmt.Println("new")
+	}
+}
+
+func tag(err error) error {
+	fmt.Println("tag")
+	return err
+}
+
+func value(name string, err error) error {
+	fmt.Println("case", name)
+	return err
+}
+
+// The tag runs one time, and a case runs only if no earlier value matched.
+func order() {
+	switch tag(ErrB) {
+	case value("a", ErrA), value("b", ErrB), value("c", ErrA):
+		fmt.Println("matched")
+	case value("d", ErrB):
+		fmt.Println("never")
+	}
+}
+
+// A case value can change the variable of the tag. The switch keeps the value
+// that the tag had at its start.
+func held() {
+	current := ErrA
+	change := func() error {
+		current = ErrB
+		return ErrB
+	}
+	switch current {
+	case change():
+		fmt.Println("changed")
+	case ErrA:
+		fmt.Println("kept")
+	}
+}
+
+func interfaces() {
+	var empty any
+	var full any = 1
+	var shape Shape
+	for _, v := range []any{empty, full} {
+		switch v {
+		case nil:
+			fmt.Println("any nil")
+		default:
+			fmt.Println("any value")
+		}
+	}
+	switch shape {
+	case nil:
+		fmt.Println("shape nil")
+	}
+	shape = Square{2}
+	switch shape {
+	case nil:
+		fmt.Println("never")
+	default:
+		fmt.Println(shape.Area())
+	}
+}
+
+func structs(p Point) {
+	switch p {
+	case Point{1, "a"}:
+		fmt.Println("first")
+	case Point{2, "b"}:
+		fmt.Println("second")
+	default:
+		fmt.Println("no point")
+	}
+}
+
+func references() {
+	n := 1
+	p := &n
+	var q *int
+	c := make(chan int)
+	var d chan int
+	var s []int
+	var m map[int]int
+	var f func()
+	switch p {
+	case nil:
+		fmt.Println("never")
+	case &n:
+		fmt.Println("address")
+	}
+	switch q {
+	case p:
+		fmt.Println("never")
+	case nil:
+		fmt.Println("nil pointer")
+	}
+	switch c {
+	case nil, d:
+		fmt.Println("never")
+	case c:
+		fmt.Println("same channel")
+	}
+	switch d {
+	case nil:
+		fmt.Println("nil channel")
+	}
+	switch s {
+	case nil:
+		fmt.Println("nil slice")
+	}
+	s = []int{1}
+	switch s {
+	case nil:
+		fmt.Println("never")
+	default:
+		fmt.Println("slice", len(s))
+	}
+	switch m {
+	case nil:
+		fmt.Println("nil map")
+	}
+	switch f {
+	case nil:
+		fmt.Println("nil func")
+	}
+}
+
+func scalars() {
+	b := true
+	n := 3
+	switch b {
+	case n > 5:
+		fmt.Println("never")
+	case n > 1:
+		fmt.Println("bool")
+	}
+	color := Color("red")
+	switch color {
+	case "blue":
+		fmt.Println("never")
+	case "r" + "ed":
+		fmt.Println("named string")
+	}
+	level := Level(2)
+	switch level {
+	case High:
+		fmt.Println("named int")
+	}
+	word := "ab"
+	switch word {
+	case "a" + "b":
+		fmt.Println("string")
+	}
+	half := float32(2.5)
+	switch half {
+	case 2:
+		fmt.Println("never")
+	case 2.5:
+		fmt.Println("float")
+	}
+	var small int8 = -3
+	switch small {
+	case -3:
+		fmt.Println("int8")
+	}
+	var wide uint64 = 1 << 63
+	switch wide {
+	case 1 << 63:
+		fmt.Println("uint64")
+	}
+	letter := "x"[0]
+	switch letter {
+	case 'x':
+		fmt.Println("byte")
+	}
+	switch r := '\n'; r {
+	case '\n':
+		fmt.Println("rune")
+	}
+}
+
+func main() {
+	which(nil)
+	which(ErrA)
+	which(ErrB)
+	which(errors.New("A"))
+	list(ErrA)
+	list(ErrB)
+	list(nil)
+	list(errors.New("A"))
+	order()
+	held()
+	switch err := tag(nil); err {
+	case nil:
+		fmt.Println("init nil")
+	}
+	interfaces()
+	structs(Point{1, "a"})
+	structs(Point{2, "b"})
+	structs(Point{2, "a"})
+	references()
+	scalars()
+}

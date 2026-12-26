@@ -1,0 +1,14 @@
+// An instance of a generic function can have a type that `==` cannot compare.
+// The switch reports it at the position of the case value.
+package main
+
+func same[T any](a, b T) {
+	switch a {
+	case b:
+		println("same")
+	}
+}
+
+func main() {
+	same([]int{1}, []int{1})
+}

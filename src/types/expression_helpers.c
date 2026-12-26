@@ -322,6 +322,17 @@ static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, GooConstInt
     return true;
 }
 
+// The binding of a name. The signature pass checks the types before the constants, so
+// the length of an array type can name a constant that is not checked yet. It is
+// checked at once then, as in type_check_identifier.
+static const Variable* declared_value(TypeChecker* checker, const IdentifierNode* ident) {
+    const Variable* var = type_checker_lookup_variable(checker, ident->name);
+    if (!var && (type_checker_resolve_pending_decl(checker, ident->name, ident->base.pos) > 0)) {
+        var = type_checker_lookup_variable(checker, ident->name);
+    }
+    return var;
+}
+
 // Fold with an optional checker. A NULL checker resolves no identifiers or
 // selectors, which is the context-free folder.
 static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
@@ -339,8 +350,8 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
             return true;
         }
         case AST_IDENTIFIER: {
-            Variable* var = checker
-                ? type_checker_lookup_variable(checker, ((IdentifierNode*)expr)->name)
+            const Variable* var = checker
+                ? declared_value(checker, (const IdentifierNode*)expr)
                 : NULL;
             if (!var || !var->has_const_int_value) {
                 return false;
@@ -1045,6 +1056,15 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
 
     // Comparison operations return boolean
     Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
+
+    // An int and a float never compare: Go has no implicit conversion, and
+    // codegen has one instruction for two ints or two floats.
+    if ((type_is_integer(left_type) && type_is_float(right_type)) ||
+        (type_is_float(left_type) && type_is_integer(right_type))) {
+        type_error(checker, pos, "Cannot compare incompatible types %s and %s",
+                   type_to_string(left_type), type_to_string(right_type));
+        return NULL;
+    }
 
     // ?T == nil / nil == ?T: nil (TYPE_UNKNOWN) is always comparable to
     // any nullable type. Codegen reads the is_null flag directly — no

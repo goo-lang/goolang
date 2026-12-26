@@ -1,0 +1,15 @@
+// One unbuffered channel carries a value in each direction. The answer is in the
+// channel before the first sender runs again.
+package main
+
+import "fmt"
+
+func main() {
+	c := make(chan int)
+	go func() {
+		v := <-c
+		c <- v + 1
+	}()
+	c <- 1
+	fmt.Println(<-c)
+}

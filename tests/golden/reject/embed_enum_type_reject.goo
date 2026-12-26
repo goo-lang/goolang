@@ -1,0 +1,15 @@
+// An enum cannot be embedded. It is declared below the struct, so its type is not
+// complete when the struct is checked.
+package main
+
+type A struct {
+	E
+	x int
+}
+
+type E enum {
+	Leaf{n: int}
+	None{}
+}
+
+func main() { _ = A{x: 1} }

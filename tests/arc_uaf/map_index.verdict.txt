@@ -1,0 +1,14 @@
+[arc?] ints: n -> RELEASE_NO_NO_BINDING
+[arc?] ints: m -> RELEASE_OK
+[arc] ints: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] ints: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] ints: sum -> RELEASE_OK
+[arc?] ints: _ -> RELEASE_NO_NO_BINDING
+[arc?] ints: v -> RELEASE_NO_LOOP_SCOPE
+[arc?] points: n -> RELEASE_NO_NO_BINDING
+[arc?] points: m -> RELEASE_OK
+[arc] points: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] points: i -> RELEASE_NO_LOOP_SCOPE
+[arc] points: map takes ownership of a key (kind=2)
+[arc] points: map takes ownership of a key (kind=2)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE

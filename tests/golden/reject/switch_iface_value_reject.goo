@@ -1,0 +1,10 @@
+// `==` cannot compare an interface with a concrete value yet, so a switch cannot.
+package main
+
+func main() {
+	var x any = 1
+	switch x {
+	case 1:
+		println("match")
+	}
+}

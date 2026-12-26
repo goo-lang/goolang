@@ -1,0 +1,9 @@
+eval 1
+eval 2
+eval 3
+after go
+in goroutine 1 2 3
+eval 4
+eval 5
+after change 11
+in goroutine 4 [10 10 5]

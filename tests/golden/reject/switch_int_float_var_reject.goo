@@ -1,0 +1,11 @@
+// A float variable is no case value for an integer tag.
+package main
+
+func main() {
+	n := 1
+	f := 1.0
+	switch n {
+	case f:
+		println("match")
+	}
+}

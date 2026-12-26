@@ -1,0 +1,147 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+// The program of scripts/map_work_probe.sh: `map_work KIND N` does a fixed number
+// of map operations for each of N keys. The probe counts instructions.
+
+type Point struct {
+	x, y int
+}
+
+func intKey(i int) int { return i * 7919 }
+
+func ints(n int) int {
+	m := make(map[int]int)
+	sum := 0
+	for i := 0; i < n; i++ {
+		m[intKey(i)] = i
+		sum = sum + len(m)
+	}
+	for i := 0; i < n; i++ {
+		_, ok := m[intKey(i)+1]
+		if !ok {
+			m[intKey(i)] = m[intKey(i)] + 1
+		}
+	}
+	for i := 0; i < n/2; i++ {
+		delete(m, intKey(i))
+	}
+	return sum + pop(m)
+}
+
+// Take the entries out one at a time. Each pass starts a new range loop.
+func pop(m map[int]int) int {
+	n := 0
+	for len(m) > 0 {
+		for k := range m {
+			delete(m, k)
+			n++
+			break
+		}
+	}
+	return n
+}
+
+func stringKeys(n int) int {
+	var keys []string
+	for i := 0; i < n; i++ {
+		keys = append(keys, "key"+strconv.Itoa(i))
+	}
+	m := make(map[string]int)
+	for i := 0; i < n; i++ {
+		m[keys[i]] = i
+	}
+	hits := 0
+	for i := 0; i < n; i++ {
+		if _, ok := m[keys[i]]; ok {
+			hits++
+		}
+		if _, ok := m[keys[i][1:]]; ok {
+			hits++
+		}
+	}
+	for i := 0; i < n; i++ {
+		delete(m, keys[i])
+	}
+	return hits + len(m)
+}
+
+func points(n int) int {
+	m := map[Point]int{}
+	for i := 0; i < n; i++ {
+		m[Point{i % 50, i / 50}] = i
+	}
+	hits := 0
+	for i := 0; i < n; i++ {
+		if _, ok := m[Point{i % 50, i / 50}]; ok {
+			hits++
+		}
+		if _, ok := m[Point{i % 50, -1 - i/50}]; ok {
+			hits++
+		}
+	}
+	for i := 0; i < n; i++ {
+		delete(m, Point{i % 50, i / 50})
+	}
+	return hits + len(m)
+}
+
+// One range loop that inserts and deletes a key N times. A deleted entry stays in
+// the list until the loop ends, and no operation may walk over those entries.
+func churn(n int) int {
+	m := map[int]int{1: 1, 2: 2}
+	sum := 0
+	for range m {
+		for i := 0; i < n; i++ {
+			m[-1] = i
+			sum = sum + len(m)
+			delete(m, -1)
+		}
+		break
+	}
+	return sum / 3
+}
+
+// The control: a search in a slice, which must show quadratic work.
+func scan(n int) int {
+	var keys []int
+	for i := 0; i < n; i++ {
+		keys = append(keys, i)
+	}
+	hits := 0
+	for i := 0; i < n; i++ {
+		for j := 0; j < len(keys); j++ {
+			if keys[j] == i {
+				hits++
+				break
+			}
+		}
+	}
+	return hits
+}
+
+func main() {
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "int":
+		fmt.Println(ints(n))
+	case "string":
+		fmt.Println(stringKeys(n))
+	case "struct":
+		fmt.Println(points(n))
+	case "churn":
+		fmt.Println(churn(n))
+	case "scan":
+		fmt.Println(scan(n))
+	default:
+		os.Exit(2)
+	}
+}

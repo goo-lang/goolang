@@ -1,0 +1,21 @@
+// Two senders share one unbuffered channel, and the receiver waits on a second
+// channel between the two values. The first sender must not wait for the second.
+package main
+
+import "fmt"
+
+func main() {
+	res := make(chan int)
+	done := make(chan bool)
+	for w := 0; w < 2; w++ {
+		go func() {
+			res <- 1
+			done <- true
+		}()
+	}
+	a := <-res
+	<-done
+	b := <-res
+	<-done
+	fmt.Println(a + b)
+}

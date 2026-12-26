@@ -64,6 +64,19 @@ goo_cc_test(
     ],
 )
 
+# The map runtime against a plain model: random operations, the iteration order,
+# and changes in a range loop. The sanitizer configs run it too.
+goo_cc_test(
+    name = "map_test",
+    size = "small",
+    srcs = ["map_test.c"],
+    deps = [
+        "//include:runtime_h",
+        "//src/runtime:core",
+        "//tests/unit:goo_check",
+    ],
+)
+
 goo_cc_test(
     name = "sync_shim_test",
     size = "small",
