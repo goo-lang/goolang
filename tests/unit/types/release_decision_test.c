@@ -2187,6 +2187,163 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "z", RELEASE_NO_ARENA } }, 1
     },
+    {
+        // A FIELD OF A STRUCT VALUE is part of the variable's own slot, so its
+        // address is an address of the variable: the callee puts the CALLER's v
+        // into s.
+        142, "s := T{f: d}; slot(&s.f, PARAMETER) -> s ADDR_TAKEN",
+        "package main\n"
+        "type in struct { n int }\n"
+        "type T struct {\n"
+        "    f []int\n"
+        "    i in\n"
+        "    q *in\n"
+        "}\n"
+        "func slot(p *[]int, v []int) { *p = v }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f(v []int) int {\n"
+        "    d := []int{1, 2}\n"
+        "    s := T{f: d}\n"
+        "    slot(&s.f, v)\n"
+        "    return len(s.f)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // The same with a field inside a field.
+        143, "s := T{}; put(&s.i.n, 3) -> s ADDR_TAKEN",
+        "package main\n"
+        "type in struct { n int }\n"
+        "type T struct {\n"
+        "    f []int\n"
+        "    i in\n"
+        "    q *in\n"
+        "}\n"
+        "func slot(p *[]int, v []int) { *p = v }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f() int {\n"
+        "    s := T{}\n"
+        "    put(&s.i.n, 3)\n"
+        "    return s.i.n\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // CONTROL: `&p.f` through a POINTER local points into the object, and
+        // not into the slot of p. A write through it cannot change which object
+        // p owns, so p keeps its release. A rule that counts it leaks each object
+        // of `for { p := &T{}; read(&p.n) }`.
+        144, "p := &T{}; put(&p.i.n, 3) -> p OK",
+        "package main\n"
+        "type in struct { n int }\n"
+        "type T struct {\n"
+        "    f []int\n"
+        "    i in\n"
+        "    q *in\n"
+        "}\n"
+        "func slot(p *[]int, v []int) { *p = v }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f() int {\n"
+        "    p := &T{}\n"
+        "    put(&p.i.n, 3)\n"
+        "    return p.i.n\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
+    {
+        // CONTROL: a pointer FIELD ends the chain in the same way: the address
+        // is in the object that s.q points to.
+        145, "s := T{q: b}; put(&s.q.n, 3) -> s OK",
+        "package main\n"
+        "type in struct { n int }\n"
+        "type T struct {\n"
+        "    f []int\n"
+        "    i in\n"
+        "    q *in\n"
+        "}\n"
+        "func slot(p *[]int, v []int) { *p = v }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f(b *in) int {\n"
+        "    s := T{q: b}\n"
+        "    put(&s.q.n, 3)\n"
+        "    return s.q.n\n"
+        "}\n",
+        "f", { { "s", RELEASE_OK } }, 1
+    },
+    {
+        // An INDEX in the chain keeps its answer, also when a pointer follows:
+        // the slice can own its elements, and the address is in one of them.
+        146, "xs := []*T{&T{}}; put(&xs[0].n, 3) -> xs ADDR_TAKEN",
+        "package main\n"
+        "type T struct { n int }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f() int {\n"
+        "    xs := []*T{&T{}}\n"
+        "    put(&xs[0].n, 3)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // NO COST FOR A CONSTRUCTOR. The field address of s says nothing about p,
+        // and the caller still owns the object that p names.
+        147, "p, s := mk(), and mk takes &s.n of its struct result -> p OK",
+        "package main\n"
+        "type T struct { n int }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func mk() (*T, T) {\n"
+        "    p := &T{}\n"
+        "    s := T{}\n"
+        "    put(&s.n, 3)\n"
+        "    return p, s\n"
+        "}\n"
+        "func f() int {\n"
+        "    p, s := mk()\n"
+        "    return p.n + s.n\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
+    {
+        // The result of mk is still a fresh value, so it is not an alias of its
+        // argument, and the rebound string keeps its releases.
+        148, "h := mk(s), mk takes &r.n of its struct result; s rebound -> s OK",
+        "package main\n"
+        "type T struct { n int }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func mk(x string) T {\n"
+        "    r := T{}\n"
+        "    put(&r.n, len(x))\n"
+        "    return r\n"
+        "}\n"
+        "func f(a string) int {\n"
+        "    s := a + \"1\"\n"
+        "    h := mk(s)\n"
+        "    s = a + \"2\"\n"
+        "    return h.n + len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_OK } }, 1
+    },
+    {
+        // KNOWN LIMIT, a safe leak. Both variables named s share one record, so the
+        // field address of the first one refuses the second one too.
+        149, "read(&s.n) of a struct s, and s := &T{} in another block -> s refused",
+        "package main\n"
+        "type T struct { n int }\n"
+        "func read(p *int) int { return *p }\n"
+        "func f() int {\n"
+        "    t := 0\n"
+        "    {\n"
+        "        s := T{n: 1}\n"
+        "        t = t + read(&s.n)\n"
+        "    }\n"
+        "    {\n"
+        "        s := &T{n: 2}\n"
+        "        t = t + s.n\n"
+        "    }\n"
+        "    return t\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
 };
 
 // =============================================================================

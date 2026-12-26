@@ -75,9 +75,9 @@ Read it before you change `release_decision.c`, `returns_fresh.c`, `local_escape
 - Known leaks, all sound: reference cycles, locals with a method set, every local of a
   method, closure environments, unbound temporaries, arguments to a callee that
   the analysis cannot see, and the elements of a slice that a goroutine can read.
-- Latent hazard: `&s.f` does not count as an address of `s`. It is harmless only while
-  no release frees the fields of a struct. Extend `addr_root_name` (`returns_fresh.c`)
-  before or with a change that frees them.
+- Latent hazard: `&p.f` through a pointer `p` does not count as an address of `p`.
+  That is correct for the release of the object, and wrong for a release of its
+  fields. Count these addresses before or with a change that frees the fields of `*p`.
 - `arena {}` reclaims only allocations that codegen emits directly in the block
   (`new`, `&T{}`). It does not reach `append`, literals, strings or a stdlib call.
 - To compare memory use, measure all builds in one sitting and read the valgrind block

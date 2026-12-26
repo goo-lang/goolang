@@ -259,6 +259,10 @@ typedef struct {
     const char** addr_names;
     size_t       addr_count;
     bool         addr_unknown;
+    // The struct values with a field address `&s.f`, from
+    // returns_fresh_field_addr_taken. Only decide() reads it, for s itself.
+    const char** field_addr_names;
+    size_t       field_addr_count;
 } Collected;
 
 typedef struct {
@@ -1953,6 +1957,9 @@ static void collected_free(Collected* c) {
     free(c->addr_names);
     c->addr_names = NULL;
     c->addr_count = 0;
+    free(c->field_addr_names);
+    c->field_addr_names = NULL;
+    c->field_addr_count = 0;
 }
 
 // Is `&name` taken anywhere in the function? Fails closed: an unreadable walk
@@ -1965,6 +1972,15 @@ static bool address_taken(const Collected* c, const char* name) {
     GOO_ASSERT(c->addr_count == 0U || c->addr_names != NULL);
     for (size_t i = 0; i < c->addr_count; i++) {
         if (strcmp(c->addr_names[i], name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool field_address_taken(const Collected* c, const char* name) {
+    for (size_t i = 0; i < c->field_addr_count; i++) {
+        if (strcmp(c->field_addr_names[i], name) == 0) {
             return true;
         }
     }
@@ -2122,7 +2138,13 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     // free: the right-hand side is complete when the release runs.
     //
     // local_escape cannot see (b) or (c), so nothing else refuses them.
-    bool addr_taken = address_taken(c, r->name);
+    // A FIELD ADDRESS `&s.f` OF A STRUCT VALUE counts here for s only. It says
+    // nothing about the freshness of s or about a slice that s holds, so
+    // addr_names does not contain it. No release frees the fields of a struct
+    // today, and this refusal must be in place before one does. ITS COST: a
+    // record is one NAME, so another variable s in another block is refused too
+    // (row 149).
+    bool addr_taken = address_taken(c, r->name) || field_address_taken(c, r->name);
     if (r->binding_count > 1 || r->self_appended || addr_taken) {
         if (has_alias((Collected*)c, pe, r->name)) return RELEASE_NO_ALIASED;
     }
@@ -2236,7 +2258,9 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
                         .in_loop_header = false, };
         walk_stmts(&ctx, ((FuncDeclNode*)d)->body);
         c.addr_unknown = !returns_fresh_addr_taken((FuncDeclNode*)d, &c.addr_names,
-                                                   &c.addr_count);
+                                                   &c.addr_count)
+                         || !returns_fresh_field_addr_taken((FuncDeclNode*)d, &c.field_addr_names,
+                                                            &c.field_addr_count);
         note_calls(&c, (FuncDeclNode*)d);
         mark_block_escapes(&c, local_escape_find_summary(le, name));
 
