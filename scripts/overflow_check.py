@@ -409,6 +409,35 @@ def seams():
         # The comment has its effect in an imported package too.
         Seam("import_marked", main("\tprintln(ovfdep.Mix(4294967295))\n", "", dep),
              stdout="%d\n" % ((4294967295 * 16777619 + 7) % (1 << 32))),
+        # Typed constants. Go refuses these programs. This compiler folds the
+        # operation, so only the check can show the lost bits.
+        Seam("const_named", main("\tx := a + a\n\tprintln(x)\n", "const a int8 = 100\n\n"),
+             at=("const_named.goo", "a + a"), line="100 + 100 does not fit int8", **stop),
+        Seam("const_conversion", main("\tx := uint8(200) + uint8(100)\n\tprintln(x)\n"),
+             at=("const_conversion.goo", "uint8(200) +"), line="200 + 100 does not fit uint8", **stop),
+        Seam("const_below_zero", main("\tx := z - 1\n\tprintln(x)\n", "const z uint64 = 0\n\n"),
+             at=("const_below_zero.goo", "z - 1"), line="0 - 1 does not fit uint64", **stop),
+        Seam("const_int64", main("\tx := m - 2\n\tprintln(x)\n", "const m int64 = -9223372036854775807\n\n"),
+             at=("const_int64.goo", "m - 2"), line="-9223372036854775807 - 2 does not fit int64", **stop),
+        Seam("const_lowest", main("\tx := lo - 1\n\tprintln(x)\n", "const lo int8 = -128\n\n"),
+             at=("const_lowest.goo", "lo - 1"), line="-128 - 1 does not fit int8", **stop),
+        Seam("const_product", main("\tx := b * b\n\tprintln(x)\n", "const b int32 = 2000000000\n\n"),
+             at=("const_product.goo", "b * b"), line="2000000000 * 2000000000 does not fit int32", **stop),
+        # The report comes when the program gets to the operation, as for a variable.
+        Seam("const_not_reached", main("\tif len(os.Args) > 5 {\n\t\tprintln(a + a)\n\t}\n",
+                                       "const a int8 = 100\n\n", 'import "os"\n\n')),
+        Seam("const_marked", main("\tfmt.Println(mix())\n",
+                                  "const a uint8 = 200\n\n//goo:wraps\nfunc mix() uint8 {\n\treturn a + a\n}\n\n", fmt),
+             stdout="144\n"),
+        # At each limit, and where the language needs a constant.
+        Seam("const_fits", main("\tvar n [hi - 120]int\n\tswitch int8(len(n)) {\n\tcase lo + 127 + 8:\n\t\tfmt.Println(\"seven\")\n\t}\n"
+                                "\tfmt.Println(hi+0, hi-127, lo+0, lo*1, top-0, top*1, hi-1+1)\n",
+                                "const hi int8 = 127\nconst lo int8 = -128\nconst top uint64 = 18446744073709551615\n\n", fmt),
+             stdout="seven\n127 0 -128 -128 18446744073709551615 18446744073709551615 127\n"),
+        Seam("const_case", main("\tvar x int8 = 5\n\tswitch x {\n\tcase a + a:\n\t\tprintln(1)\n\t}\n", "const a int8 = 100\n\n"),
+             at=("const_case.goo", "a + a"), line="100 + 100 does not fit int8", **stop),
+        Seam("const_package", main(ran, "const a int8 = 100\n\nvar bad = a + a\n\n"),
+             at=("const_package.goo", "a + a"), line="100 + 100 does not fit int8", **stop),
         # os.Exit(16) has the status of the verdict. The trace tells them apart.
         Seam("exit16", main("\tos.Exit(16)\n", "", 'import "os"\n\n'), status=OVERFLOW, verdict="exit"),
         # The output before the stop must be complete, also a line without its end.

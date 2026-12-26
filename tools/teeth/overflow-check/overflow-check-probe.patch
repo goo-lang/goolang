@@ -1,13 +1,13 @@
 diff --git a/src/codegen/expression_codegen.c b/src/codegen/expression_codegen.c
-index fc09fb53..acb7a26a 100644
+index 7b924590..eba3ee67 100644
 --- a/src/codegen/expression_codegen.c
 +++ b/src/codegen/expression_codegen.c
-@@ -139,7 +139,7 @@ static LLVMValueRef codegen_int_op(CodeGenerator* codegen, TokenType op, LLVMVal
+@@ -226,7 +226,7 @@ static LLVMValueRef codegen_int_op(CodeGenerator* codegen, TokenType op, LLVMVal
+                                    const char* name) {
+     const Type* resolved = codegen_resolve_type(codegen, type);
      const FunctionInfo* fi = codegen->current_function_info;
-     // Two constants keep the plain operation: a package constant cannot hold a
-     // call, and the checker folds and tests constant expressions.
--    const bool checked = codegen->check_overflow && fi && !fi->wraps && type_is_integer(resolved) &&
-+    const bool checked = (fi == NULL) && codegen->check_overflow && fi && !fi->wraps && type_is_integer(resolved) &&
-                          !(LLVMIsConstant(left) && LLVMIsConstant(right));
-     if (!checked) {
-         if (op == TOKEN_PLUS) {
+-    if (!codegen->check_overflow || (fi && fi->wraps) || !type_is_integer(resolved)) {
++    if ((fi != NULL) || !codegen->check_overflow || (fi && fi->wraps) || !type_is_integer(resolved)) {
+         return codegen_plain_int_op(codegen, op, left, right, name);
+     }
+     LLVMTypeRef int_type = codegen_type_to_llvm(codegen, resolved);

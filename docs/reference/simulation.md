@@ -94,6 +94,13 @@ production runtime. The design is
     `//goo:` is an error. Code in `goostd/` has no check, but `goo test goostd/<pkg>`
     compiles that package as the program, so its functions have the check there.
   - Not checked: `-x`, a shift, a division, and a conversion such as `int8(300)`.
+    Also not checked is what the type checker calculates itself: a constant
+    declaration (`const c = a + a`) and an array length.
+  - An operation on two typed constants is checked (`x := a + a` with
+    `const a int8 = 100`). Go refuses such a program, and this compiler accepts it (#531).
+  - The compiler also accepts operands of two integer types, which Go refuses. It cuts
+    the wider operand to the type of the result first, and the check does not see that:
+    an `int8` of 1 plus an `int64` of 256 gives 1 with no report.
   - A program that calls `os.Exit(16)` also reads `overflow`. The trace tells them
     apart: `verdict=overflow` against `verdict=exit`, and only an overflow prints the line.
   - Gated by `//tests/probes:overflow_check_probe` (one target for each mode of

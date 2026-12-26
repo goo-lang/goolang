@@ -1,6 +1,7 @@
 #include "codegen.h"
 #include "goo_assert.h"
 #include "release_decision.h"   // release_plan_key_is_owned, for map key ownership
+#include <stdckdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -128,57 +129,65 @@ static LLVMValueRef codegen_overflow_fail_fn(CodeGenerator* codegen, const ASTNo
     return fn;
 }
 
-// `left + right`, `left - right` or `left * right` of two integers, named
-// `name` in the IR. `type` is the type of the result: it gives the width and
-// the sign. With --check=overflow, a result that does not fit ends the run at
-// `node`. NULL after a codegen_error.
-static LLVMValueRef codegen_int_op(CodeGenerator* codegen, TokenType op, LLVMValueRef left,
-                                   LLVMValueRef right, const Type* type, const ASTNode* node,
-                                   const char* name) {
-    const Type* resolved = codegen_resolve_type(codegen, type);
-    const FunctionInfo* fi = codegen->current_function_info;
-    // Two constants keep the plain operation: a package constant cannot hold a
-    // call, and the checker folds and tests constant expressions.
-    const bool checked = codegen->check_overflow && fi && !fi->wraps && type_is_integer(resolved) &&
-                         !(LLVMIsConstant(left) && LLVMIsConstant(right));
-    if (!checked) {
-        if (op == TOKEN_PLUS) {
-            return LLVMBuildAdd(codegen->builder, left, right, name);
-        }
-        if (op == TOKEN_MINUS) {
-            return LLVMBuildSub(codegen->builder, left, right, name);
-        }
-        return LLVMBuildMul(codegen->builder, left, right, name);
+static LLVMValueRef codegen_plain_int_op(CodeGenerator* codegen, TokenType op, LLVMValueRef left,
+                                         LLVMValueRef right, const char* name) {
+    if (op == TOKEN_PLUS) {
+        return LLVMBuildAdd(codegen->builder, left, right, name);
     }
+    if (op == TOKEN_MINUS) {
+        return LLVMBuildSub(codegen->builder, left, right, name);
+    }
+    return LLVMBuildMul(codegen->builder, left, right, name);
+}
 
+// True when the exact result of `left op right`, two constants, does not fit
+// `width` bits. LLVM folds such an operation and drops the bits, and the checker
+// refuses the untyped ones only, not `a + a` with `const a int8 = 100`.
+static bool codegen_constant_op_wraps(TokenType op, LLVMValueRef left, LLVMValueRef right,
+                                      unsigned width, bool is_signed) {
+    if (!LLVMIsAConstantInt(left) || !LLVMIsAConstantInt(right) || (width == 0U) || (width > 64U)) {
+        return false;
+    }
+    if (is_signed) {
+        const int64_t a = (int64_t)LLVMConstIntGetSExtValue(left);
+        const int64_t b = (int64_t)LLVMConstIntGetSExtValue(right);
+        int64_t exact = 0;
+        const bool lost = (op == TOKEN_PLUS) ? ckd_add(&exact, a, b)
+                        : (op == TOKEN_MINUS) ? ckd_sub(&exact, a, b) : ckd_mul(&exact, a, b);
+        const uint64_t magnitude = (UINT64_C(1) << (width - 1U)) - 1U;
+        const int64_t max = (int64_t)magnitude;
+        return lost || (exact > max) || (exact < (-max - 1));
+    }
+    const uint64_t a = (uint64_t)LLVMConstIntGetZExtValue(left);
+    const uint64_t b = (uint64_t)LLVMConstIntGetZExtValue(right);
+    uint64_t exact = 0;
+    const bool lost = (op == TOKEN_PLUS) ? ckd_add(&exact, a, b)
+                    : (op == TOKEN_MINUS) ? ckd_sub(&exact, a, b) : ckd_mul(&exact, a, b);
+    const unsigned spare = 64U - width;
+    const uint64_t max = UINT64_MAX >> spare;
+    return lost || (exact > max);
+}
+
+// Ends the run with a report when `overflowed` is true. The builder is then at the
+// start of the block for a result that fits. False after a codegen_error.
+static bool codegen_stop_on_overflow(CodeGenerator* codegen, LLVMValueRef overflowed, TokenType op,
+                                     LLVMValueRef left, LLVMValueRef right, const Type* type,
+                                     const ASTNode* node) {
+    // The initialiser of a package variable runs in a function too
+    // (global_init_should_defer), so there is always a place in which to stop.
+    GOO_ASSERT(codegen->current_function_info != NULL);
     LLVMValueRef fail = codegen_overflow_fail_fn(codegen, node);
-    LLVMTypeRef int_type = codegen_type_to_llvm(codegen, resolved);
-    if (!fail || !int_type) {
-        return NULL;
+    if (!fail) {
+        return false;
     }
-    const bool is_signed = type_is_signed(resolved) != 0;
-    // An untyped constant can arrive wider than the result (int64 beside an
-    // int8). The plain operation drops those bits too, so that is no overflow.
-    left = LLVMBuildIntCast2(codegen->builder, left, int_type, is_signed, "ov.left");
-    right = LLVMBuildIntCast2(codegen->builder, right, int_type, is_signed, "ov.right");
-
-    const char* intrinsic = is_signed ? "llvm.smul.with.overflow" : "llvm.umul.with.overflow";
+    const bool is_signed = type_is_signed(type) != 0;
     unsigned long long symbol = (unsigned long long)'*';
     if (op == TOKEN_PLUS) {
-        intrinsic = is_signed ? "llvm.sadd.with.overflow" : "llvm.uadd.with.overflow";
         symbol = (unsigned long long)'+';
-    } else if (op == TOKEN_MINUS) {
-        intrinsic = is_signed ? "llvm.ssub.with.overflow" : "llvm.usub.with.overflow";
+    }
+    if (op == TOKEN_MINUS) {
         symbol = (unsigned long long)'-';
     }
-    const unsigned id = LLVMLookupIntrinsicID(intrinsic, strlen(intrinsic));
-    LLVMValueRef fn = LLVMGetIntrinsicDeclaration(codegen->module, id, &int_type, 1);
-    LLVMValueRef args[2] = { left, right };
-    LLVMValueRef pair = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 2,
-                                       "ov.pair");
-    LLVMValueRef result = LLVMBuildExtractValue(codegen->builder, pair, 0, name);
-    LLVMValueRef overflowed = LLVMBuildExtractValue(codegen->builder, pair, 1, "ov.bit");
-
     LLVMValueRef function = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
     LLVMBasicBlockRef fail_bb = LLVMAppendBasicBlockInContext(codegen->context, function,
                                                               "overflow_fail");
@@ -198,14 +207,61 @@ static LLVMValueRef codegen_int_op(CodeGenerator* codegen, TokenType op, LLVMVal
         LLVMConstInt(i32, symbol, 0),
         LLVMBuildIntCast2(codegen->builder, left, i64, is_signed, "ov.lhs"),
         LLVMBuildIntCast2(codegen->builder, right, i64, is_signed, "ov.rhs"),
-        LLVMBuildGlobalStringPtr(codegen->builder, type_to_string(resolved), "ov.type"),
+        LLVMBuildGlobalStringPtr(codegen->builder, type_to_string(type), "ov.type"),
         LLVMConstInt(i32, is_signed ? 1U : 0U, 0),
     };
     LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fail), fail, report, 6, "");
     LLVMBuildUnreachable(codegen->builder);
 
     LLVMPositionBuilderAtEnd(codegen->builder, cont_bb);
-    return result;
+    return true;
+}
+
+// `left + right`, `left - right` or `left * right` of two integers, named
+// `name` in the IR. `type` is the type of the result: it gives the width and
+// the sign. With --check=overflow, a result that does not fit ends the run at
+// `node`. NULL after a codegen_error.
+static LLVMValueRef codegen_int_op(CodeGenerator* codegen, TokenType op, LLVMValueRef left,
+                                   LLVMValueRef right, const Type* type, const ASTNode* node,
+                                   const char* name) {
+    const Type* resolved = codegen_resolve_type(codegen, type);
+    const FunctionInfo* fi = codegen->current_function_info;
+    if (!codegen->check_overflow || (fi && fi->wraps) || !type_is_integer(resolved)) {
+        return codegen_plain_int_op(codegen, op, left, right, name);
+    }
+    LLVMTypeRef int_type = codegen_type_to_llvm(codegen, resolved);
+    if (!int_type) {
+        return NULL;
+    }
+    const bool is_signed = type_is_signed(resolved) != 0;
+    if (LLVMIsConstant(left) && LLVMIsConstant(right)) {
+        LLVMValueRef always = LLVMConstInt(LLVMInt1TypeInContext(codegen->context), 1, 0);
+        if (codegen_constant_op_wraps(op, left, right, LLVMGetIntTypeWidth(int_type), is_signed) &&
+            !codegen_stop_on_overflow(codegen, always, op, left, right, resolved, node)) {
+            return NULL;
+        }
+        // The result stays a constant, because a `case` can need one.
+        return codegen_plain_int_op(codegen, op, left, right, name);
+    }
+    // An untyped constant can arrive wider than the result (int64 beside an
+    // int8). The plain operation drops those bits too, so that is no overflow.
+    left = LLVMBuildIntCast2(codegen->builder, left, int_type, is_signed, "ov.left");
+    right = LLVMBuildIntCast2(codegen->builder, right, int_type, is_signed, "ov.right");
+
+    const char* intrinsic = is_signed ? "llvm.smul.with.overflow" : "llvm.umul.with.overflow";
+    if (op == TOKEN_PLUS) {
+        intrinsic = is_signed ? "llvm.sadd.with.overflow" : "llvm.uadd.with.overflow";
+    } else if (op == TOKEN_MINUS) {
+        intrinsic = is_signed ? "llvm.ssub.with.overflow" : "llvm.usub.with.overflow";
+    }
+    const unsigned id = LLVMLookupIntrinsicID(intrinsic, strlen(intrinsic));
+    LLVMValueRef fn = LLVMGetIntrinsicDeclaration(codegen->module, id, &int_type, 1);
+    LLVMValueRef args[2] = { left, right };
+    LLVMValueRef pair = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 2,
+                                       "ov.pair");
+    LLVMValueRef result = LLVMBuildExtractValue(codegen->builder, pair, 0, name);
+    LLVMValueRef overflowed = LLVMBuildExtractValue(codegen->builder, pair, 1, "ov.bit");
+    return codegen_stop_on_overflow(codegen, overflowed, op, left, right, resolved, node) ? result : NULL;
 }
 
 // `old + 1` for `++` and `old - 1` for `--`, in the numeric type of the operand.
