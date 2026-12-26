@@ -190,6 +190,68 @@ func show(name string, v int) int {
 }
 EOF2
 
+# The second file of main declares functions with the names of builtins, and each
+# one keeps its argument (#656). The first file calls them. Taken for the builtin,
+# `cap(s)` and `append(w, ...)` let ARC free a slice that is still in use, which
+# GOO_ARC_POISON makes visible, and `len(&a)` leaves `a` on the stack.
+mkdir -p "$WORK/builtinfiles"
+cat > "$WORK/builtinfiles/a.go" <<'EOF2'
+package main
+
+import "fmt"
+
+func toCap(n int) {
+	s := []int{n, n + 1}
+	cap(s)
+}
+
+func toAppend(n int) {
+	w := []string{fmt.Sprint("word ", n)}
+	append(w, "unused")
+}
+
+func generic[X any](n int, x X) {
+	var a A
+	a.v[0] = n
+	len(&a)
+}
+
+func clobber() int {
+	var a [64]int
+	for i := range a {
+		a[i] = 900 + i
+	}
+	return a[7]
+}
+
+func main() {
+	toCap(1)
+	fmt.Println(ints[0], ints[1])
+	toAppend(3)
+	fmt.Println(words[0])
+	generic[string](4, "x")
+	clobber()
+	fmt.Println(kept.v[0])
+}
+EOF2
+cat > "$WORK/builtinfiles/b.go" <<'EOF2'
+package main
+
+type A struct{ v [4]int }
+
+var (
+	kept  *A
+	ints  []int
+	words []string
+)
+
+func len(a *A) { kept = a }
+
+func cap(p []int) { ints = p }
+
+func append(p []string, w string) { words = p }
+EOF2
+
 # A directory with no buildable source files must be refused cleanly.
 mkdir -p "$WORK/emptydir"
 
@@ -399,6 +461,8 @@ check dir-body-order-build     0     ""            empty                sh -c "c
 check dir-body-order-run       0     $'c\nb\na\n2'  empty                "$WORK/bodyorder/bodyorder"
 check dir-init-order-build     0     ""            empty                sh -c "cd '$WORK/initorder' && '$COMPILER' build ."
 check dir-init-order-run       0     "7"           empty                "$WORK/initorder/initorder"
+check dir-builtin-files-build  0     ""            empty                sh -c "cd '$WORK/builtinfiles' && '$COMPILER' build ."
+check dir-builtin-files-run    0     $'1 2\nword 3\n4' empty            env GOO_ARC_POISON=1 "$WORK/builtinfiles/builtinfiles"
 check dir-no-sources           1     ""            "no buildable source files" "$COMPILER" build "$WORK/emptydir"
 # `goo test` on a package with no _test files: Go prints a no-tests line and
 # exits 0 rather than treating it as an error.

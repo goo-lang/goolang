@@ -558,9 +558,11 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
                                                   &callee_escapes, &callee_count,
                                                   &callee_return_escapes);
     // 7a' non-retaining whitelist: only for calls that do NOT resolve to a user
-    // function (callee == NULL) — a user body, even one shadowing a builtin
-    // name, is analysed by its real summary above.
-    bool whitelisted = !callee && !callee_is_local
+    // function. The summary above describes a function of this file. A function
+    // of another file has none, so `len(&t)` with a user `len` there must take
+    // the opaque arm and not the rule of the builtin.
+    const bool callee_is_user = callee || callee_is_local || call->callee_is_declared;
+    bool whitelisted = !callee_is_user
                        && !selector_base_is_local(ctx, call->function)
                        && goo_callee_is_non_retaining(call->function);
 
@@ -582,7 +584,7 @@ static TaintSet call_taint(EscapeCtx* ctx, CallExprNode* call) {
     //
     // Guarded the same way the whitelist is: a user function named `append`, or a
     // local shadowing the name, must not collect this rule.
-    bool is_append = !callee && !whitelisted && !callee_is_local && callee_name
+    bool is_append = !callee_is_user && !whitelisted && callee_name
                      && strcmp(callee_name, "append") == 0
                      && !selector_base_is_local(ctx, call->function);
 
