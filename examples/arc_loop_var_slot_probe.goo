@@ -21,6 +21,13 @@ type T struct{ n int }
 
 func (t *T) bump() { t.n = t.n + 1 }
 
+// K shares the method name of T, and its method keeps the receiver (#656).
+type K struct{ n int }
+
+var kept *K
+
+func (k *K) bump() { kept = k }
+
 func bumpT(p *T) { p.n = p.n + 1 }
 
 type Self struct {
@@ -211,6 +218,18 @@ func goMethod(n int) {
 	for t := (T{0}); t.n < n; t.n++ {
 		go t.bump()
 	}
+}
+
+// T.bump keeps nothing, so t stays on the stack. K.bump must not answer for it.
+func sharedName(n int) int {
+	t := T{n}
+	t.bump()
+	return t.n
+}
+
+func sharedKeeps(n int) {
+	k := K{n}
+	k.bump()
 }
 
 // KNOWN LIMIT, not a goal: local_escape does not analyse a function literal, so

@@ -239,30 +239,17 @@ static void escape_walk_loop(ForStmtNode* s) {
     g_escape.in_loop_init = outer_init;
 }
 
-// Does the method `sel`, called on a receiver of type `recv`, keep or return
-// its receiver? param_escape answers for a method of the program being
-// emitted: parameter 0 is the receiver, and return_escapes covers `return t`.
-// Its summaries are keyed by bare method name, so this unions every method
-// with that name. A method of another package has no summary here, and a miss
-// answers true.
-static bool escape_method_keeps_receiver(const Type* recv, const char* sel) {
+// Does `method` keep or return its receiver? param_escape answers for a method of
+// the FILE being emitted: parameter 0 is the receiver, and return_escapes covers
+// `return t`. A method of another file or of another package, and a runtime method
+// with no declaration, has no summary here and answers true. The lookup must not
+// go by name: the name of a method says nothing about its type (#656).
+static bool escape_method_keeps_receiver(const Variable* method) {
     const CodeGenerator* cg = g_escape.codegen;
-    const ParamEscapeResult* pe = cg ? cg->param_escape : NULL;
-    const ASTNode* prog = cg ? cg->local_escape_program : NULL;
-    if (!pe || !prog || prog->type != AST_PROGRAM) { return true; }
-    const char* pkg = ((const ProgramNode*)prog)->package_name;
-    const Package* owner = type_receiver_owner_package(recv);
-    // A NULL owner means the type is declared in main.
-    const char* owner_pkg = owner ? owner->name : "main";
-    if (!pkg || !owner_pkg || strcmp(pkg, owner_pkg) != 0) { return true; }
-    bool found = false;
-    for (size_t i = 0; i < pe->count; i++) {
-        const ParamEscapeSummary* ps = &pe->summaries[i];
-        if (!ps->function_name || strcmp(ps->function_name, sel) != 0) { continue; }
-        if (ps->param_count == 0U || ps->escapes[0] || ps->return_escapes) { return true; }
-        found = true;
-    }
-    return !found;
+    const ParamEscapeSummary* summary =
+        param_escape_of_decl(cg ? cg->param_escape : NULL, method->func_decl_node);
+    return !summary || (summary->param_count == 0U) || summary->escapes[0]
+        || summary->return_escapes;
 }
 
 // `x.m()` or `x.m` where m has a pointer receiver and `x` is an addressable
@@ -315,7 +302,7 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called, bool runs_l
         if (mv->type->data.function.param_count == 0U) { return; }
         const Type* rp = mv->type->data.function.param_types[0];
         if (!rp || rp->kind != TYPE_POINTER) { return; }  // a value receiver copies
-        const bool keeps = runs_later || escape_method_keeps_receiver(recv, sel->selector);
+        const bool keeps = runs_later || escape_method_keeps_receiver(mv);
         if (!called) { escape_add(root, keeps); return; }
         if (keeps) { escape_add(root, true); }
         return;

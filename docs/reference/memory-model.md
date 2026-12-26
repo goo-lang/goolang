@@ -163,6 +163,13 @@ length while the block count holds. The figures in this section are for a progra
   pointer-receiver and `go` triggers use the same allocation path and were NOT
   measured separately.
   docs/adr/0005-measurements/2026-11-24-addr-promotion.md.
+  **The summary of a method is found by its declaration, never by its name**
+  (#656, 2026-12-26). The analysis covers one file at a time. A method of another
+  file or of another package has no summary there, so its receiver goes to the
+  heap. The lookup used the bare name before, and a method of the same name on a
+  different type answered for it: with `T.reg` in one file and `U.reg` in the
+  other, `t.reg()` left a dangling pointer to `t`. In one file, the methods of a
+  name no longer share one answer. Fixture: examples/method_two_files.goo.
   **The name `len` is not always the builtin** (#656). A program can declare a
   function named `len`, `cap`, `append`, `byte` and so on. The escape and release
   rules for a builtin apply only when `CallExprNode.callee_is_declared` is false.

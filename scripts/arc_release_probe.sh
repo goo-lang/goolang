@@ -67,6 +67,8 @@ inGo 8 0
 goKeeps 3 2
 goRange 2 2
 goMethod 3 2
+sharedName 0 0
+sharedKeeps 1 0
 __goo_lit_0 2 1"
 
 # count_allocs FILE: "function total in-loop" for each function of an IR text. A
