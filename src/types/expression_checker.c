@@ -3816,6 +3816,13 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         call->comptime_value_arg_count = 0;
     }
 
+    // For the escape and release analyses, which read one file and see no scope.
+    // Never cleared: codegen checks some calls again, with other scopes.
+    if (call->function && (call->function->type == AST_IDENTIFIER) &&
+        name_is_user_shadowed(checker, ((const IdentifierNode*)call->function)->name)) {
+        call->callee_is_declared = true;
+    }
+
     // A C function has its own rules, also when its name is that of a builtin.
     const Variable* extern_function = type_check_extern_callee(checker, call->function);
     if (extern_function) {

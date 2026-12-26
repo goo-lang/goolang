@@ -53,6 +53,9 @@ typedef struct ParamEscapeSummary {
     // F has a receiver. A bare call `name()` never calls a method, so the
     // ownership lookup skips a method summary that shares the name.
     bool   is_method;
+
+    // The declaration that this summary describes. Borrowed from the program.
+    const ASTNode* decl;
 } ParamEscapeSummary;
 
 typedef struct ParamEscapeResult {
@@ -82,6 +85,13 @@ const ParamEscapeSummary* param_escape_lookup(const ParamEscapeResult* result, c
 const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult* result,
                                                         const char* fn);
 bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn, size_t param_idx);
+
+// The summary of the function or method that the node `decl` declares. Two methods
+// of one name are two declarations, so this lookup does not mix their answers.
+// NULL when the analyzed program does not hold `decl` (another file or package
+// declares it). Then nothing is known, and the caller must read it as "escapes".
+const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
+                                               const ASTNode* decl);
 
 // Is every value that a bare call `fn()` returns fresh memory? Only a summary
 // with no receiver can match, because a bare call never calls a method. The

@@ -653,6 +653,10 @@ typedef struct {
     // the scopes of n are live.
     bool     make_len_known;
     uint64_t make_len;
+    // The program declares the function or the variable that the callee names.
+    // The type checker sets it. A name alone does not say so: `len` can be the
+    // builtin, or a function that another file of the package declares.
+    bool     callee_is_declared;
 } CallExprNode;
 
 // Index expression

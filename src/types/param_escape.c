@@ -430,6 +430,7 @@ ParamEscapeResult* param_escape_analyze(ASTNode* program) {
         s->param_count = reg.items[i].param_count;
         s->return_escapes = reg.items[i].return_escapes;
         s->is_method = reg.items[i].decl->receiver != NULL;
+        s->decl = &reg.items[i].decl->base;
         s->escapes = NULL;
         if (s->param_count > 0) {
             s->escapes = calloc(s->param_count, sizeof(bool));
@@ -481,6 +482,15 @@ const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult*
         const ParamEscapeSummary* s = &result->summaries[i];
         if (s->is_method) { continue; }
         if (s->function_name && strcmp(s->function_name, fn) == 0) { return s; }
+    }
+    return NULL;
+}
+
+const ParamEscapeSummary* param_escape_of_decl(const ParamEscapeResult* result,
+                                               const ASTNode* decl) {
+    if (!result) { return NULL; }
+    for (size_t i = 0; i < result->count; i++) {
+        if (result->summaries[i].decl == decl) { return &result->summaries[i]; }
     }
     return NULL;
 }

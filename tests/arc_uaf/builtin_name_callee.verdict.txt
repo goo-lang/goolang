@@ -1,0 +1,9 @@
+[arc?] append: p -> RELEASE_NO_NO_BINDING
+[arc?] append: n -> RELEASE_NO_NO_BINDING
+[arc?] cap: p -> RELEASE_NO_NO_BINDING
+[arc?] grow: n -> RELEASE_NO_NO_BINDING
+[arc?] grow: s -> RELEASE_NO_NOT_OWNED
+[arc?] second: line -> RELEASE_NO_NO_BINDING
+[arc?] second: parts -> RELEASE_OK
+[arc] second: will release parts at function exit (field=0, dtor=none)
+[arc?] second: n -> RELEASE_OK

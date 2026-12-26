@@ -561,6 +561,9 @@ static bool is_self_append(const char* target, ASTNode* rhs) {
     if (!target || !rhs || rhs->type != AST_CALL_EXPR) return false;
     CallExprNode* call = (CallExprNode*)rhs;
     if (!call->function || call->function->type != AST_IDENTIFIER) return false;
+    if (call->callee_is_declared) {
+        return false;   // a user function named append
+    }
     if (strcmp(((IdentifierNode*)call->function)->name, "append") != 0) return false;
     ASTNode* first = call->args;
     if (!first || first->type != AST_IDENTIFIER) return false;
@@ -680,6 +683,9 @@ static bool call_is_named(Collected* c, CallExprNode* call, const char* pkg,
     }
     if ((pkg == NULL) != (base == NULL)) {
         return false;
+    }
+    if (!pkg && call->callee_is_declared) {
+        return false;   // a function of the program with the name of a builtin
     }
     if (pkg && strcmp(base, pkg) != 0) {
         return false;

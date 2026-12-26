@@ -1,0 +1,4 @@
+len 1
+byte 2
+append 3
+len in a method 4

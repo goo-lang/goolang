@@ -163,6 +163,22 @@ length while the block count holds. The figures in this section are for a progra
   pointer-receiver and `go` triggers use the same allocation path and were NOT
   measured separately.
   docs/adr/0005-measurements/2026-11-24-addr-promotion.md.
+  **The summary of a method is found by its declaration, never by its name**
+  (#656, 2026-12-26). The analysis covers one file at a time. A method of another
+  file or of another package has no summary there, so its receiver goes to the
+  heap. The lookup used the bare name before, and a method of the same name on a
+  different type answered for it: with `T.reg` in one file and `U.reg` in the
+  other, `t.reg()` left a dangling pointer to `t`. In one file, the methods of a
+  name no longer share one answer. Fixture: examples/method_two_files.goo.
+  **The name `len` is not always the builtin** (#656). A program can declare a
+  function named `len`, `cap`, `append`, `byte` and so on. The escape and release
+  rules for a builtin apply only when `CallExprNode.callee_is_declared` is false.
+  The type checker sets it, because an analysis of one file does not see a
+  declaration in another. Fixtures: examples/builtin_name_two_files.goo and
+  tests/arc_uaf/builtin_name_callee.goo.
+  KNOWN HAZARD: the table of non-retaining package functions still goes by the
+  package name, so a user package named `fmt` or `strings`, or imported under
+  that alias, gets the facts of the standard package.
   **A pointer-receiver METHOD VALUE is promoted like the call it stands for**
   (fix/method-value-promote, 2026-12-12). `f := t.reg; f()` with
   `func (t *T) reg() { G = t }` left G pointing at a dead stack slot on main:

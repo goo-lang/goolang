@@ -1,0 +1,21 @@
+// A method that keeps its receiver, in a package of two files (#656).
+//
+// The compiler moves a local to the heap when a method keeps the pointer to it.
+// It read the facts of the method by name, from one file only. The second file
+// has a method of the same name on a different type, which keeps nothing. So the
+// local stayed on the stack, and each line below printed a value of clobber.
+//
+// Expected output: `go run` of the same program (Go 1.27.5).
+package main
+
+import (
+	"./methodfiles"
+	"fmt"
+)
+
+func show(name string, n int) { fmt.Println(name, n) }
+
+func main() {
+	methodfiles.Run(show)
+	fmt.Println(methodfiles.Counter())
+}
