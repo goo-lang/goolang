@@ -134,7 +134,7 @@ func main() {
 EOF2
 
 # Issue #506: main is in the FIRST file and a LATER file has a var with a
-# call in its initialiser. The call from main to goo.global_init needs the
+# call in its initialiser. The call from main to goo.start needs the
 # prototype before main's body is generated, whichever file has the var.
 mkdir -p "$WORK/initorder"
 cat > "$WORK/initorder/a.go" <<'EOF2'
@@ -188,6 +188,52 @@ func show(name string, v int) int {
 	fmt.Println(name)
 	return v
 }
+EOF2
+
+# The init functions of a package run in the order of the file names, and in `goo test` the
+# test files come last, although a_test.go sorts before b.go. The variables of ALL files
+# come before the first init function.
+mkdir -p "$WORK/initfuncs"
+cat > "$WORK/initfuncs/b.go" <<'EOF2'
+package main
+
+import "fmt"
+
+var fromB = show("var b", 1)
+
+func init() { fmt.Println("init b", fromA) }
+
+func main() { fmt.Println("main") }
+EOF2
+cat > "$WORK/initfuncs/a.go" <<'EOF2'
+package main
+
+import "fmt"
+
+func init() { fmt.Println("init a 1", fromB) }
+
+var fromA = show("var a", 2)
+
+func show(name string, v int) int {
+	fmt.Println(name)
+	return v
+}
+
+func init() { fmt.Println("init a 2") }
+EOF2
+cat > "$WORK/initfuncs/a0_test.go" <<'EOF2'
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+var fromTest = show("var test", 3)
+
+func init() { fmt.Println("init test", fromB) }
+
+func TestAll(t *testing.T) { fmt.Println("test") }
 EOF2
 
 # A directory with no buildable source files must be refused cleanly.
@@ -399,6 +445,9 @@ check dir-body-order-build     0     ""            empty                sh -c "c
 check dir-body-order-run       0     $'c\nb\na\n2'  empty                "$WORK/bodyorder/bodyorder"
 check dir-init-order-build     0     ""            empty                sh -c "cd '$WORK/initorder' && '$COMPILER' build ."
 check dir-init-order-run       0     "7"           empty                "$WORK/initorder/initorder"
+check dir-init-funcs-build     0     ""            empty                sh -c "cd '$WORK/initfuncs' && '$COMPILER' build ."
+check dir-init-funcs-run       0     $'var a\nvar b\ninit a 1 1\ninit a 2\ninit b 2\nmain' empty "$WORK/initfuncs/initfuncs"
+check test-init-funcs          0     $'var a\nvar b\nvar test\ninit a 1 1\ninit a 2\ninit b 2\ninit test 1\ntest\nok' empty sh -c "cd '$WORK/initfuncs' && '$COMPILER' test ."
 check dir-no-sources           1     ""            "no buildable source files" "$COMPILER" build "$WORK/emptydir"
 # `goo test` on a package with no _test files: Go prints a no-tests line and
 # exits 0 rather than treating it as an error.

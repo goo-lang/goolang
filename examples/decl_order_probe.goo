@@ -13,10 +13,8 @@
 // in which the checker finished them. A cycle is an error (see
 // tests/golden/reject/decl_order_cycle_reject.goo).
 //
-// NOT covered, and still a deviation from Go: a dependency that exists only
-// through a function BODY (`var a = f()` where f reads `var b = g()`). Go
-// initialises b first. Goo initialises in the order above, which sees only
-// the names in the initialiser itself.
+// A dependency through a function BODY (`var a = f()` where f reads `var b`) has
+// its own fixture, init_order_probe.goo.
 //
 // Expected output confirmed with `go run` on a copy of this program.
 package main

@@ -1,0 +1,5 @@
+package mid
+
+import "rejinitname/b/util"
+
+func Get() int { return util.Get() }

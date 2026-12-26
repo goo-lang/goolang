@@ -59,10 +59,9 @@ typedef enum {
 // — codegen_generate_expression may issue LLVMBuildXxx calls that require a
 // positioned builder, which module scope does not have (the SIGSEGV this
 // task fixes). Such initializers are queued here during
-// codegen_generate_var_decl's module-scope pass and evaluated, in
-// declaration order, inside a synthesized goo.global_init() function called
-// as user main's first instruction. See codegen_generate_global_init_function
-// (function_codegen.c). `global`/`expr`/`declared_type` are all borrowed
+// codegen_generate_var_decl's module-scope pass and evaluated, in the order
+// of init_order.c, by the start code of the unit (start_codegen.c).
+// `global`/`expr`/`declared_type` are all borrowed
 // (owned by the module / AST / type system respectively) — the array itself
 // owns no memory beyond its own storage.
 typedef struct {
@@ -71,6 +70,11 @@ typedef struct {
     Type* declared_type;   // the var's declared/inferred Goo type
     Position pos;          // for diagnostics
 } DeferredGlobalInit;
+
+typedef struct {
+    LLVMValueRef function;  // prototype or body, owned by the module
+    Position pos;
+} InitFunction;
 
 // LLVM-based code generator
 struct CodeGenerator {
@@ -121,11 +125,20 @@ struct CodeGenerator {
     int wasm_configured;
     int is_wasm_target;
 
-    // Deferred global initializers awaiting evaluation in goo.global_init()
-    // (Task 2 / var-init cluster). Growable array; see DeferredGlobalInit.
+    // The start code of the unit in hand (start_codegen.c): variables that wait for
+    // their value, and init functions. Both lists are empty between two units.
     DeferredGlobalInit* deferred_global_inits;
     size_t deferred_global_init_count;
     size_t deferred_global_init_capacity;
+    InitFunction* init_functions;
+    size_t init_function_count;
+    // The goo.start functions of the packages, in the order in which they run.
+    LLVMValueRef* package_starts;
+    size_t package_start_count;
+    // The program has an init function or a package with start code: code that a walk
+    // from main does not reach. The position is that of the first one.
+    bool has_hidden_start;
+    Position hidden_start_pos;
 
     // Closures Branch B, Task 1: module-unique counter for func-literal LLVM
     // symbol names (`__goo_lit_<n>`, codegen_generate_func_lit in
@@ -649,14 +662,30 @@ int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* check
                                       ASTNode** programs, size_t program_count);
 int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl);
-// Synthesize (fill in the body of the already-prototyped) goo.global_init()
-// from the deferred global-initializer list collected while generating every
-// top-level declaration. No-op (returns 1) if nothing was deferred — the
-// first deferral creates the prototype, so without one there is
-// nothing to fill in. Must be called once, after every top-level declaration
-// has been generated (codegen_generate_program) so every global and every
-// function this initializer might reference already exists in the module.
-int codegen_generate_global_init_function(CodeGenerator* codegen, TypeChecker* checker);
+// The code that runs before main (start_codegen.c). For each unit, call these in order:
+// codegen_collect_init_functions after the prototypes of all its files and before any
+// body, then codegen_finish_package_start or codegen_finish_program_start after the
+// bodies. Between the packages and main, codegen_run_at_start gives the order.
+int codegen_collect_init_functions(CodeGenerator* codegen, TypeChecker* checker,
+                                   ASTNode** programs, size_t program_count);
+#if LLVM_AVAILABLE
+// Gives `global` its value at start, and not now.
+void codegen_defer_global_init(CodeGenerator* codegen, const TypeChecker* checker,
+                               LLVMValueRef global, ASTNode* expr, Type* declared_type,
+                               Position pos);
+// Sets *start to the start function of the package, or to NULL when it needs none.
+int codegen_finish_package_start(CodeGenerator* codegen, TypeChecker* checker, LLVMValueRef* start);
+// Runs `package_start` after those of the earlier calls, and before the code of main.
+void codegen_run_at_start(CodeGenerator* codegen, LLVMValueRef package_start);
+// Emits the call of the start code, if the program has any, at the insert point.
+void codegen_call_program_start(CodeGenerator* codegen);
+// Changes `init_value` in place into a value of `var_type` that is ready to store. On
+// failure it frees `init_value` and returns 0.
+int codegen_apply_local_init_pipeline(CodeGenerator* codegen, TypeChecker* checker,
+                                      Type* var_type, LLVMTypeRef llvm_type,
+                                      ValueInfo* init_value, Position pos);
+#endif
+int codegen_finish_program_start(CodeGenerator* codegen, TypeChecker* checker);
 int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
 // Address of an assignable lvalue (identifier/field/index), unloaded.
 ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);

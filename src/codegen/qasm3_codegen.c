@@ -1012,6 +1012,13 @@ int codegen_emit_qasm3(CodeGenerator* codegen, TypeChecker* checker,
     memset(&ctx, 0, sizeof(ctx));
     ctx.checker = checker;
 
+    // The circuit starts at main. A gate in the start code would be absent from it.
+    if (codegen->has_hidden_start) {
+        qasm3_refuse(&ctx, codegen->hidden_start_pos,
+                     "--emit-qasm3 cannot emit an init function or the start code of a package");
+        return 0;
+    }
+
     ProgramNode* prog = (ProgramNode*)program;
     FuncDeclNode* main_fd = NULL;
     for (ASTNode* d = prog->decls; d; d = d->next) {

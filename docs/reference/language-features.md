@@ -34,6 +34,16 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   `else if`, in the condition of a loop, in a package variable, in a map
   literal, and in a labelled statement. Gated by `multi_result_args_probe.goo`
   and `tests/golden/reject/multi_result_arg*`.
+- **Code before main**: a package can have many `init` functions. The start code
+  (`src/codegen/start_codegen.c`, function `goo.start`) gives the variables of a
+  package their values, in the order of `init_order.c`, and then runs its `init`
+  functions, files in name order, test files last. The packages follow Go's rule: again
+  and again, the package with the smallest import path among those whose imports are
+  complete. `import _ "p"` runs the code of `p` and binds no name. Two differences
+  from Go: two packages with one short name are an error when both have such code,
+  because a symbol has only the short name, and so are two spellings of one path
+  (`"p"` and `"./p"`). A freestanding object and `--emit-qasm3` refuse an `init`
+  function and the start code of a package. Gated by the `init_func_*` and `pkg_var_init_*` golden fixtures.
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics. A

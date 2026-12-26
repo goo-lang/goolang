@@ -954,6 +954,9 @@ typedef struct {
     // file's business, so a transitive import must not rename anything for the
     // program that pulled it in. See walk_program_imports' top_level flag.
     char* alias;
+    // An import other than `import _ "path"` reaches the package. A package with
+    // blank imports only runs its start code, and no name in the program reaches it.
+    bool is_named;
     // One parsed ProgramNode per FILE of the package (owned). A package is the
     // union of its files, and each file is parsed separately under its own real
     // filename — the filename reaches every diagnostic raised while checking
@@ -970,6 +973,10 @@ typedef struct {
     // the Package together with them (see Package.owned_file_names, types.h).
     char** file_names;
     PkgState state;
+    bool started;           // placed in the start order (pkg_graph_start_order)
+#if LLVM_AVAILABLE
+    LLVMValueRef start;     // its start function, or NULL when it needs none
+#endif
 } PkgEntry;
 
 typedef struct {
@@ -1073,6 +1080,23 @@ static void pkg_graph_free(PkgGraph* g) {
 // diagnostic positions, which is why it is deleted rather than repaired —
 // walk_import now parses each file under its own real filename.
 
+static bool is_blank_alias(const char* alias) {
+    return alias && (strcmp(alias, "_") == 0);
+}
+
+// Records the name that one import gives to the package. FIRST alias wins, because
+// the marker is seeded once into a single global scope and cannot hold two names (see
+// the limit recorded in ADR 0006 on per-file import scope). Returns false on OOM.
+static bool pkg_entry_add_name(PkgEntry* e, const char* alias) {
+    if (is_blank_alias(alias)) { return true; }
+    e->is_named = true;
+    if (alias && !e->alias) {
+        e->alias = str_dup(alias);
+        return e->alias != NULL;
+    }
+    return true;
+}
+
 // Forward decl for mutual recursion.
 static int walk_import(PkgGraph* g, const char* import_path, const char* alias);
 
@@ -1164,7 +1188,8 @@ static int walk_program_imports(PkgGraph* g, ASTNode* imports, bool top_level) {
         ImportSpecNode* spec = (ImportSpecNode*)imp;
         if (!spec->path) continue;
         if (is_stdlib_shim_import(spec->path)) continue;  // handled by the shim
-        if (walk_import(g, spec->path, top_level ? spec->alias : NULL) != 0) return -1;
+        const bool keeps_alias = top_level || is_blank_alias(spec->alias);
+        if (walk_import(g, spec->path, keeps_alias ? spec->alias : NULL) != 0) return -1;
     }
     return 0;
 }
@@ -1174,11 +1199,8 @@ static int walk_program_imports(PkgGraph* g, ASTNode* imports, bool top_level) {
 static int walk_import(PkgGraph* g, const char* import_path, const char* alias) {
     PkgEntry* existing = pkg_graph_find(g, import_path);
     if (existing) {
-        // A diamond can reach the same package twice, once aliased and once
-        // not. FIRST alias wins, because the marker is seeded once into a
-        // single global scope and cannot hold two names (see the limit
-        // recorded in ADR 0006 on per-file import scope).
-        if (alias && !existing->alias) existing->alias = str_dup(alias);
+        // A diamond can reach the same package twice, once aliased and once not.
+        if (!pkg_entry_add_name(existing, alias)) { diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory resolving imports"); return -1; }
         if (existing->state == PKG_DONE) return 0;        // diamond: already placed
         if (existing->state == PKG_IN_PROGRESS) {
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
@@ -1190,10 +1212,7 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
 
     PkgEntry* e = pkg_graph_add(g, import_path);
     if (!e) { diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory resolving imports"); return -1; }
-    if (alias) {
-        e->alias = str_dup(alias);
-        if (!e->alias) { diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory resolving imports"); return -1; }
-    }
+    if (!pkg_entry_add_name(e, alias)) { diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory resolving imports"); return -1; }
     e->state = PKG_IN_PROGRESS;
 
     // P4.5 review fix: a ".." segment is an explicit rejection, not a
@@ -1304,6 +1323,43 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
     return 0;
 }
 
+// True when each package that `e` imports has its place in the start order.
+static bool pkg_is_ready(PkgGraph* g, const PkgEntry* e) {
+    for (size_t fi = 0; fi < e->ast_count; fi++) {
+        for (const ASTNode* imp = ((const ProgramNode*)e->asts[fi])->imports; imp; imp = imp->next) {
+            if (imp->type != AST_IMPORT_SPEC) { continue; }
+            const char* path = ((const ImportSpecNode*)imp)->path;
+            if (!path || is_stdlib_shim_import(path)) { continue; }
+            const PkgEntry* used = pkg_graph_find(g, path);
+            if (used && !used->started) { return false; }
+        }
+    }
+    return true;
+}
+
+// The order in which the start code of the packages runs, as Go gives it: again and
+// again, the package with the smallest import path among those whose imports all come
+// earlier. `ordered` is also such an order, but its choice among the ready packages
+// follows the import lists. The caller frees the result, which has ordered_count
+// entries. It must run while the graph still owns the syntax trees.
+static PkgEntry** pkg_graph_start_order(PkgGraph* g) {
+    PkgEntry** order = xcalloc(g->ordered_count + 1U, sizeof(PkgEntry*));
+    for (size_t placed = 0; placed < g->ordered_count; placed++) {
+        PkgEntry* next = NULL;
+        for (size_t i = 0; i < g->ordered_count; i++) {
+            PkgEntry* e = g->ordered[i];
+            if (!e->started && (!next || (strcmp(e->import_path, next->import_path) < 0)) &&
+                pkg_is_ready(g, e)) {
+                next = e;
+            }
+        }
+        GOO_ASSERT(next != NULL);  // the walk refuses an import cycle
+        next->started = true;
+        order[placed] = next;
+    }
+    return order;
+}
+
 // Drive the import-graph walk from main's import list and, for --dump-packages,
 // print the resolved packages in topological order (leaves first) followed by
 // "main". Returns true on success. `source_dir` (P4.5) is the main .goo
@@ -1355,7 +1411,7 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
         // resolution can reach p->exports. Conditional on a REAL import (only
         // resolved packages reach here). Uses the same single seeding path as
         // the stdlib-shim markers (see seed_imported_stdlib_markers).
-        type_checker_seed_package_marker(checker, short_name, p);
+        if (e->is_named) { type_checker_seed_package_marker(checker, short_name, p); }
 
         // type_check_package leaves the package scope pushed and current_package
         // set (its LIFETIME CONTRACT) so codegen can recover each function's
@@ -1385,6 +1441,7 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
             ProgramNode* fprog = (ProgramNode*)e->asts[fi];
             ok = codegen_predeclare_functions(codegen, checker, fprog->decls);
         }
+        ok = ok && codegen_collect_init_functions(codegen, checker, e->asts, e->ast_count);
 
         // The same hoist for package-level const and var declarations: a
         // function in a.go may use a const that b.go declares, and the name
@@ -1402,6 +1459,7 @@ static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
         for (size_t fi = 0; ok && fi < e->ast_count; fi++) {
             ok = codegen_generate_program(codegen, checker, e->asts[fi]);
         }
+        ok = ok && codegen_finish_package_start(codegen, checker, &e->start);
         scope_pop(checker);
         checker->current_package = NULL;
         if (!ok) {
@@ -1863,8 +1921,16 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
                                             ((ProgramNode*)asts[fi])->imports,
                                             true) == 0);
         }
-        pkgs_ok = pkgs_ok
-            && compile_resolved_packages(&pkg_graph, type_checker, codegen);
+        if (pkgs_ok) {
+            PkgEntry** start_order = pkg_graph_start_order(&pkg_graph);
+            pkgs_ok = compile_resolved_packages(&pkg_graph, type_checker, codegen);
+            for (size_t i = 0; pkgs_ok && i < pkg_graph.ordered_count; i++) {
+                if (start_order[i]->start) {
+                    codegen_run_at_start(codegen, start_order[i]->start);
+                }
+            }
+            free(start_order);
+        }
         pkg_graph_free(&pkg_graph);
         if (!pkgs_ok) {
             codegen_free(codegen);
@@ -1970,6 +2036,7 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         main_cg_ok = codegen_predeclare_functions(codegen, type_checker,
                                                   ((ProgramNode*)asts[fi])->decls);
     }
+    main_cg_ok = main_cg_ok && codegen_collect_init_functions(codegen, type_checker, asts, nfiles);
     // Const and var declarations of every file before any function body, in
     // dependency order, for the reason given at the package loop above.
     if (main_cg_ok) {

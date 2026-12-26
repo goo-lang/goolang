@@ -1,7 +1,7 @@
 # Go Spec Conformance Matrix
 
 <!-- spec-conformance:headline:begin -->
-**Snapshot:** 2026-12-22, post-v1.0.0 — **91% construct coverage** (55 works / 60 tested constructs, excluding 3 deliberate rejections).
+**Snapshot:** 2026-12-26, post-v1.0.0 — **91% construct coverage** (56 works / 61 tested constructs, excluding 2 deliberate rejections).
 <!-- spec-conformance:headline:end -->
 
 **Method.** One tiny fixture per Go-spec construct under `tests/spec/`,
@@ -44,7 +44,7 @@ percentage moves only with evidence.
 | Statements | 16 | 1 | – | – | if-init, for (3 forms), for with init/condition/post OMITTED (all seven combinations), range (slices, string→**runes**, channels), range that assigns with `=`, switch-init + type switch, case lists (`case a, b:`), fallthrough, labels/goto, defer-in-loop, a deferred change of a named result, go+select, empty case/default bodies (switch/type-switch/select); **divergent:** a panic in a deferred call during a panic |
 | Builtins | 5 | – | 1 | – | len/cap/make/new/append/delete, copy, panic (exit 2), min/max (Go 1.21, NaN-propagating), clear (Go 1.21, map+slice); **rejected:** recover (clean v1 diagnostic) |
 | Generics | 2 | – | – | 2 | `[T any]` inference-only funcs; explicit instantiation `f[T](...)` (single type param — Task C); **absent:** union constraints (P2.10), generic types |
-| Packages | 4 | – | 1 | – | shim-package alias imports (`import f "fmt"`, Task B); `io.Writer` with two implementations (`*os.File`, `bytes.Buffer`); multi-file packages (a package is the union of its files); `goo test` (discovers `TestXxx` in `_test` files, synthesizes the entry point, runs them); **rejected:** `init()` — clean diagnostic since the post-v1.0.0 fix (previously compiled but silently never ran) |
+| Packages | 5 | – | – | – | shim-package alias imports (`import f "fmt"`, Task B); `io.Writer` with two implementations (`*os.File`, `bytes.Buffer`); multi-file packages (a package is the union of its files); `goo test` (discovers `TestXxx` in `_test` files, synthesizes the entry point, runs them); `init()` functions |
 | Errors | 1 | – | – | – | (T, error) ↔ !T bridging, e.Error() |
 | System | – | – | 1 | – | **rejected:** unsafe (v1 Non-goal) |
 <!-- spec-conformance:table:end -->
@@ -62,10 +62,9 @@ percentage moves only with evidence.
    `GOO_PANIC_ABORT=1` aborts with none. Documented in
    `docs/02-LANGUAGE-SPECIFICATION.md`.
 
-(Resolved: `init()` previously compiled but silently never ran — the matrix
-caught it at v1.0.0; it is now a clean compile reject with a positioned
-diagnostic, pinned by `pkg_init_func`. Methods named `init` remain legal,
-as in Go. Real init support is post-v1.)
+(Resolved: `init()` compiled at v1.0.0 but silently never ran — the matrix
+caught it. It was then a compile error, and it now runs as in Go, pinned by
+`pkg_init_func` and the `init_func_*` golden fixtures.)
 
 ## Corrections this matrix has already produced
 

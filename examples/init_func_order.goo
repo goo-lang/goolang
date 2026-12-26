@@ -1,0 +1,41 @@
+// The init functions of one file. They run after all variables have their values and
+// before main, from top to bottom. A method, a field or a local can also be named init.
+package main
+
+import "fmt"
+
+var a = step("var a", b)
+
+func init() {
+	fmt.Println("init 1", a, b, table["x"])
+	defer fmt.Println("deferred in init 1")
+	table["y"] = 2
+}
+
+var b = step("var b", 1)
+
+type T struct{ n int }
+
+func (t T) init() int { return t.n }
+
+func init() {
+	fmt.Println("init 2", len(table))
+	if a > 0 {
+		return
+	}
+	fmt.Println("not reached")
+}
+
+var table = map[string]int{"x": 1}
+
+func step(name string, v int) int {
+	fmt.Println(name)
+	return v + 1
+}
+
+func main() {
+	init := 3
+	fmt.Println("main", a, b, len(table), init, T{4}.init())
+}
+
+func init() { fmt.Println("init 3") }

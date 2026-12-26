@@ -1,0 +1,5 @@
+package late
+
+import "fmt"
+
+func init() { fmt.Println("late init") }

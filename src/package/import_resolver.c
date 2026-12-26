@@ -72,17 +72,25 @@ const char* goo_gooroot_dir(void) {
     return buf;
 }
 
-// qsort comparator for the collected *.go filenames — determinism, not
-// filesystem readdir() order (which is unspecified).
-static int cmp_str_ptr(const void* a, const void* b) {
-    const char* const* sa = (const char* const*)a;
-    const char* const* sb = (const char* const*)b;
-    return strcmp(*sa, *sb);
-}
-
 static int has_suffix(const char* s, size_t s_len, const char* suffix, size_t suffix_len) {
     if (s_len < suffix_len) return 0;
     return memcmp(s + s_len - suffix_len, suffix, suffix_len) == 0;
+}
+
+static int is_test_file_name(const char* fname, size_t len) {
+    return has_suffix(fname, len, "_test.go", 8) || has_suffix(fname, len, "_test.goo", 9);
+}
+
+// qsort comparator for the collected source file names — determinism, not
+// filesystem readdir() order (which is unspecified). Test files come after all
+// the others, as in Go: the order of the files is the order of the init functions.
+static int cmp_source_name(const void* a, const void* b) {
+    const char* left = *(const char* const*)a;
+    const char* right = *(const char* const*)b;
+    const int left_is_test = is_test_file_name(left, strlen(left));
+    const int right_is_test = is_test_file_name(right, strlen(right));
+    if (left_is_test != right_is_test) { return left_is_test - right_is_test; }
+    return strcmp(left, right);
 }
 
 static void free_str_array(char** arr, size_t count) {
@@ -115,9 +123,7 @@ static void free_str_array(char** arr, size_t count) {
 // (L5). A stat that fails returns 1, so the later open reports the real error
 // instead of the file vanishing from the package without a message.
 static int is_buildable_source(int dirfd, const char* fname, size_t len, int include_tests) {
-    int is_test = has_suffix(fname, len, "_test.go", 8) ||
-                  has_suffix(fname, len, "_test.goo", 9);
-    if (is_test && !include_tests) { return 0; }
+    if (is_test_file_name(fname, len) && !include_tests) { return 0; }
     if (!has_suffix(fname, len, ".go", 3) && !has_suffix(fname, len, ".goo", 4)) { return 0; }
 
     struct stat st;
@@ -215,7 +221,7 @@ static int resolve_package_dir(const char* pkg_dir, const char* import_path,
         return 1; // no non-_test.go *.go files — nothing to compile
     }
 
-    qsort(names, count, sizeof(char*), cmp_str_ptr);
+    qsort(names, count, sizeof(char*), cmp_source_name);
 
     // Pass 2: turn each filename into a full (pkg_dir-relative) path.
     char** files = malloc(count * sizeof(char*));

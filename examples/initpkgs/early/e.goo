@@ -1,0 +1,8 @@
+package early
+
+import (
+	"fmt"
+	"initpkgs/zeta"
+)
+
+func init() { fmt.Println("early init", zeta.Get()) }
