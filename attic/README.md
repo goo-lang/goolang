@@ -152,3 +152,15 @@ tested, or shipped**, and none of it is part of the v1 surface.
 If you resurrect anything from here, it must come with a parse/type/run
 probe wired into `make verify-core` — that is the bar everything shipped
 has to meet.
+
+- `templates/`, `demo-project/` and `tools/project_wizard/` (moved 2026-12-25)
+  — three program templates from June 2025, the wizard that copies them, and one
+  project that it made. No template parses with today's grammar, and they import
+  packages that Goo does not have (`flag`, `context`, `database/sql`).
+  Their READMEs call them "production-ready" and use a command `goo new` that
+  does not exist. The `wizard` target of the Makefile went with them.
+
+- `tests/auto_parallel/` (9 files, moved from the repository root 2026-12-25) —
+  the tests of the auto-parallel code in `src/`. No build file reads them.
+  `status-docs/auto_parallel_performance_report.txt` is the output of one of them.
+  Its loop counts and speedups are constants in that test, not measurements.

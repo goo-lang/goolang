@@ -1177,7 +1177,6 @@ clean:
 
 
 # Development Workflow Tools
-PROJECT_WIZARD = $(BINDIR)/goo-wizard
 PROFILER_TOOL = $(BINDIR)/goo-profiler
 DOC_GENERATOR = $(BINDIR)/goo-docs
 HEALTH_DASHBOARD = $(BINDIR)/goo-health
@@ -1185,14 +1184,7 @@ HEALTH_DASHBOARD = $(BINDIR)/goo-health
 # Complete development workflow toolchain
 # (test-tool removed: its source tools/test_runner/main.c was never created;
 # the pipeline is asserted by the golden suites and tests/cli/cli_test.sh.)
-dev-tools: wizard profiler doc-generator health-dashboard
-
-# Project template wizard
-wizard: $(PROJECT_WIZARD)
-
-$(PROJECT_WIZARD): tools/project_wizard/main.c
-	@mkdir -p $(BINDIR)
-	$(CC) $(CFLAGS) -o $@ $<
+dev-tools: profiler doc-generator health-dashboard
 
 # Integrated profiler
 profiler: $(PROFILER_TOOL)
