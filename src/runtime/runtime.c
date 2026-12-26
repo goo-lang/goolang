@@ -1277,6 +1277,10 @@ typedef struct GooMapEntrySV {
     int64_t key;
     int64_t value;
     struct GooMapEntrySV* next;
+    struct GooMapEntrySV* prev;
+    // The next entry of the same bucket (goo_map_index_add).
+    struct GooMapEntrySV* chain;
+    uint32_t hash;
     // Does THIS entry own its key storage? Per-entry, not per-map, and that is
     // the whole reason key ownership works at all: one map can be written from
     // several sites, and only some of them hand over a fresh temporary. The
@@ -1288,13 +1292,10 @@ typedef struct GooMapEntrySV {
     // For a STRING map the flag is always 1: the entry holds its own GooStrKey
     // copy (goo_strkey_copy), whichever setter made it. For a STRUCT map it is
     // set ONLY by goo_map_set_sv_owning, and goo_map_set_sv leaves it 0.
-    //
-    // Costs no memory in practice: the node was 24 bytes plus a 16-byte object
-    // header, and malloc rounds 40 and 48 into the same bucket.
-    int64_t owns_key;
+    bool owns_key;
     // Deleted while a range loop held a cursor into the list. The entry stays
-    // linked so the cursor never dangles; lookup, len and the iterator skip it,
-    // and goo_map_iter_end_sv frees it when the last iterator ends.
+    // linked so the cursor never dangles; lookup and the iterator skip it, and
+    // goo_map_iter_end_sv frees it when the last iterator ends.
     bool dead;
 } GooMapEntrySV;
 
@@ -1312,12 +1313,163 @@ static void goo_map_entry_release_key(const GooMapSV* m, GooMapEntrySV* e) {
     // goo_release is a no-op on NULL, on a headerless pointer, and on an
     // IMMORTAL one, so a string literal that reached here frees nothing.
     goo_release((void*)(intptr_t)e->key);
-    e->owns_key = 0;
+    e->owns_key = false;
 }
 
-GooMapSV* goo_map_new_sv(int32_t key_kind, GooKeyEqFn key_eq) {
+// ---------------------------------------------------------------------------
+// The index of a map.
+//
+// THE LIST IS THE MAP. It holds each entry, it fixes the iteration order (newest
+// first), and so a replay of a program reads nothing else. The index only finds
+// an entry in less work than a walk of the list: a table of buckets, each the
+// head of a chain through GooMapEntrySV.chain. It can be dropped at any time and
+// built again from the list, and no result of a program changes.
+//
+// The hash has no random seed. A program that gets hostile keys can thus have
+// long chains, which cost what the list alone costs.
+// ---------------------------------------------------------------------------
+
+// A list of this many entries or fewer has no index. The walk is short, and a
+// small map then needs no second block of memory. The dead entries count too: a
+// range loop that deletes and inserts keeps them in the list until it ends.
+#define GOO_MAP_INDEX_MIN 8
+
+// An odd constant with an even mix of bits (2^64 divided by the golden ratio).
+#define GOO_HASH_FACTOR 0x9E3779B97F4A7C15ULL
+
+uint64_t goo_hash_word(uint64_t h, uint64_t word) {
+    h = (h ^ word) * GOO_HASH_FACTOR;
+    // The product mixes upwards only, and a bucket number takes the low bits.
+    return h ^ (h >> 32U);
+}
+
+// `count` bytes (8 or fewer) as one word. Shifts and not memcpy, so a hash is the
+// same on each byte order. The compiler makes one load of it when `count` is 8.
+static inline uint64_t goo_hash_load(const char* bytes, int64_t count) {
+    uint64_t word = 0;
+    for (int64_t i = 0; i < count; i++) {
+        word |= (uint64_t)(unsigned char)bytes[i] << ((uint64_t)i * 8U);
+    }
+    return word;
+}
+
+uint64_t goo_hash_bytes(uint64_t h, const char* bytes, int64_t len) {
+    // The length goes in first: the last word of "a" and of "a\0" is the same.
+    h = goo_hash_word(h, (uint64_t)len);
+    int64_t i = 0;
+    for (; (len - i) >= 8; i += 8) { h = goo_hash_word(h, goo_hash_load(bytes + i, 8)); }
+    return (i < len) ? goo_hash_word(h, goo_hash_load(bytes + i, len - i)) : h;
+}
+
+// Keys that are equal (goo_map_key_eq) have equal hashes. A kind that has no hash
+// function gives 0 for each key, and goo_map_has_hash keeps its map on the list.
+static uint32_t goo_map_hash(const GooMapSV* m, int64_t k) {
+    uint64_t h = 0;
+    if (m->key_kind == GOO_MAPKEY_INLINE) {
+        h = goo_hash_word(GOO_HASH_SEED, (uint64_t)k);
+    } else if (m->key_kind == GOO_MAPKEY_STRING) {
+        const GooStrKey* s = (const GooStrKey*)(intptr_t)k;
+        h = (s != NULL) ? goo_hash_bytes(GOO_HASH_SEED, s->ptr, s->len) : 0U;
+    } else {
+        h = (m->key_hash != NULL) ? m->key_hash(k) : 0U;
+    }
+    return (uint32_t)h;
+}
+
+static bool goo_map_has_hash(const GooMapSV* m) {
+    return (m->key_kind == GOO_MAPKEY_INLINE) || (m->key_kind == GOO_MAPKEY_STRING) ||
+           (m->key_hash != NULL);
+}
+
+// The live entry of the key `k` with the hash `h`, or NULL. It writes nothing:
+// goroutines can read one map at the same time.
+static GooMapEntrySV* goo_map_find(const GooMapSV* m, int64_t k, uint32_t h) {
+    if (m->buckets != NULL) {
+        GooMapEntrySV* e = m->buckets[h & m->bucket_mask];
+        while ((e != NULL) && ((e->hash != h) || !goo_map_key_eq(m, e->key, k))) { e = e->chain; }
+        return e;
+    }
+    GooMapEntrySV* e = m->head;
+    // A dead entry is a deleted key: re-inserting it makes a NEW entry.
+    while ((e != NULL) && (e->dead || (e->hash != h) || !goo_map_key_eq(m, e->key, k))) { e = e->next; }
+    return e;
+}
+
+static void goo_map_index_add(GooMapSV* m, GooMapEntrySV* e) {
+    GooMapEntrySV** bucket = &m->buckets[e->hash & m->bucket_mask];
+    e->chain = *bucket;
+    *bucket = e;
+}
+
+static void goo_map_index_remove(const GooMapSV* m, const GooMapEntrySV* e) {
+    if (m->buckets == NULL) { return; }
+    GooMapEntrySV** at = &m->buckets[e->hash & m->bucket_mask];
+    while (*at != e) {
+        GOO_ASSERT(*at != NULL);   // each live entry is in the index
+        at = &(*at)->chain;
+    }
+    *at = e->chain;
+}
+
+static void goo_map_index_drop(GooMapSV* m) {
+    goo_free(m->buckets);
+    m->buckets = NULL;
+    m->bucket_mask = 0;
+}
+
+// Make the index from the list, with two buckets or more for each entry.
+static void goo_map_index_build(GooMapSV* m) {
+    size_t buckets = (size_t)GOO_MAP_INDEX_MIN * 4U;
+    while (buckets < (size_t)m->count * 2U) { buckets *= 2U; }
+    goo_map_index_drop(m);
+    m->buckets = goo_alloc(buckets * sizeof(*m->buckets));
+    for (size_t i = 0; i < buckets; i++) { m->buckets[i] = NULL; }
+    m->bucket_mask = (uint32_t)(buckets - 1U);
+    for (GooMapEntrySV* e = m->head; e != NULL; e = e->next) {
+        if (!e->dead) { goo_map_index_add(m, e); }
+    }
+}
+
+// Does the map need an index, or a larger one?
+static bool goo_map_needs_index(const GooMapSV* m) {
+    if (m->buckets != NULL) { return m->count > (int64_t)m->bucket_mask; }
+    return goo_map_has_hash(m) && ((m->count + m->dead_count) > GOO_MAP_INDEX_MIN);
+}
+
+// A new entry at the head of the list. The caller found no entry for the key.
+static void goo_map_insert(GooMapSV* m, int64_t k, uint32_t h, int64_t v, bool owns_key) {
+    GooMapEntrySV* e = goo_alloc(sizeof(*e));
+    e->key = k;
+    e->value = v;
+    e->next = m->head;
+    e->prev = NULL;
+    e->chain = NULL;
+    e->hash = h;
+    e->owns_key = owns_key;
+    e->dead = false;
+    // The index first: the list then holds the entry when this function ends.
+    if (m->buckets != NULL) { goo_map_index_add(m, e); }
+    if (e->next != NULL) { e->next->prev = e; }
+    m->head = e;
+    m->count++;
+    if (goo_map_needs_index(m)) { goo_map_index_build(m); }
+    // A lookup now finds the entry. Only a key with a NaN in it is not equal to
+    // itself, and no lookup finds that one. A map with no hash has no index to
+    // check, and the comparison of two interface keys can panic.
+    GOO_ASSERT(!goo_map_has_hash(m) || (goo_map_find(m, k, h) == e) || !goo_map_key_eq(m, k, k));
+}
+
+// Take an entry out of the list, and free it with the key that it owns.
+static void goo_map_free_entry(GooMapSV* m, GooMapEntrySV* e) {
+    if (e->prev != NULL) { e->prev->next = e->next; } else { m->head = e->next; }
+    if (e->next != NULL) { e->next->prev = e->prev; }
+    goo_map_entry_release_key(m, e);
+    goo_free(e);
+}
+
+GooMapSV* goo_map_new_sv(int32_t key_kind, GooKeyEqFn key_eq, GooKeyHashFn key_hash) {
     GooMapSV* m = goo_alloc(sizeof(GooMapSV));
-    if (m) { m->head = NULL; m->key_kind = key_kind; m->key_eq = key_eq; m->active_iters = 0; }
+    *m = (GooMapSV){ .key_kind = key_kind, .key_eq = key_eq, .key_hash = key_hash };
     return m;
 }
 
@@ -1329,26 +1481,19 @@ void goo_map_set_sv(GooMapSV* m, int64_t k, int64_t v) {
     // and compound writes without touching codegen. Message is Go's exact
     // wording (see nil_map_write_abort_probe).
     if (!m) goo_panic("assignment to entry in nil map");
-    GooMapEntrySV* e = (GooMapEntrySV*)m->head;
-    while (e) {
-        // A dead entry is a deleted key: re-inserting it makes a NEW entry.
-        if (!e->dead && goo_map_key_eq(m, e->key, k)) { e->value = v; return; }
-        e = e->next;
+    const uint32_t h = goo_map_hash(m, k);
+    GooMapEntrySV* e = goo_map_find(m, k, h);
+    if (e != NULL) {
+        e->value = v;
+        return;
     }
-    e = goo_alloc(sizeof(GooMapEntrySV));
-    if (!e) return;
     if (m->key_kind == GOO_MAPKEY_STRING) {
         // The caller keeps its own key; the entry owns a copy.
-        e->key = (int64_t)(intptr_t)goo_strkey_copy((const GooStrKey*)(intptr_t)k);
-        e->owns_key = 1;
+        const GooStrKey* copy = goo_strkey_copy((const GooStrKey*)(intptr_t)k);
+        goo_map_insert(m, (int64_t)(intptr_t)copy, h, v, true);
     } else {
-        e->key = k;
-        e->owns_key = 0;
+        goo_map_insert(m, k, h, v, false);
     }
-    e->value = v;
-    e->dead = false;
-    e->next = (GooMapEntrySV*)m->head;
-    m->head = e;
 }
 
 // goo_map_set_sv, and the map TAKES the key.
@@ -1380,67 +1525,40 @@ void goo_map_set_sv_owning(GooMapSV* m, int64_t k, int64_t v) {
         goo_release(data);
         return;
     }
-    GooMapEntrySV* e = (GooMapEntrySV*)m->head;
-    while (e) {
-        if (!e->dead && goo_map_key_eq(m, e->key, k)) {
-            e->value = v;
-            // The map already holds an equal key. We were handed ownership of
-            // this one, so it is ours to free and nobody else will.
-            if (m->key_kind == GOO_MAPKEY_STRUCT) {
-                if ((void*)(intptr_t)k != (void*)(intptr_t)e->key) {
-                    goo_release((void*)(intptr_t)k);
-                }
-            }
-            return;
-        }
-        e = e->next;
+    const uint32_t h = goo_map_hash(m, k);
+    GooMapEntrySV* e = goo_map_find(m, k, h);
+    if (e == NULL) {
+        goo_map_insert(m, k, h, v, true);
+        return;
     }
-    e = goo_alloc(sizeof(GooMapEntrySV));
-    if (!e) return;
-    e->key = k;
     e->value = v;
-    e->owns_key = 1;
-    e->dead = false;
-    e->next = (GooMapEntrySV*)m->head;
-    m->head = e;
-}
-
-int64_t goo_map_get_sv(GooMapSV* m, int64_t k) {
-    if (!m) return 0;
-    GooMapEntrySV* e = (GooMapEntrySV*)m->head;
-    while (e) {
-        if (!e->dead && goo_map_key_eq(m, e->key, k)) { return e->value; }
-        e = e->next;
+    // The map already holds an equal key. We were handed ownership of this one,
+    // so it is ours to free and nobody else will.
+    if ((m->key_kind == GOO_MAPKEY_STRUCT) && (k != e->key)) {
+        goo_release((void*)(intptr_t)k);
     }
-    return 0;  // zero-value default (no comma-ok presence signal yet)
 }
 
-void goo_map_get_sv_ok(GooMapSV* m, int64_t k, int64_t* out, int* found) {
+int64_t goo_map_get_sv(const GooMapSV* m, int64_t k) {
+    if (!m) return 0;
+    const GooMapEntrySV* e = goo_map_find(m, k, goo_map_hash(m, k));
+    return (e != NULL) ? e->value : 0;  // zero-value default (goo_map_get_sv_ok tells the two apart)
+}
+
+void goo_map_get_sv_ok(const GooMapSV* m, int64_t k, int64_t* out, int* found) {
     *out = 0;
     *found = 0;
     if (!m) { return; }
-    GooMapEntrySV* e = (GooMapEntrySV*)m->head;
-    while (e) {
-        if (!e->dead && goo_map_key_eq(m, e->key, k)) {
-            *out = e->value;
-            *found = 1;
-            return;
-        }
-        e = e->next;
+    const GooMapEntrySV* e = goo_map_find(m, k, goo_map_hash(m, k));
+    if (e != NULL) {
+        *out = e->value;
+        *found = 1;
     }
 }
 
-// Entry count: backs len(m). Linear scan (same cost model as the rest of
-// this list-based map — correctness over performance).
-int64_t goo_map_len_sv(GooMapSV* m) {
-    if (!m) return 0;
-    int64_t n = 0;
-    GooMapEntrySV* e = (GooMapEntrySV*)m->head;
-    while (e) {
-        if (!e->dead) { n++; }
-        e = e->next;
-    }
-    return n;
+// Entry count: backs len(m).
+int64_t goo_map_len_sv(const GooMapSV* m) {
+    return m ? m->count : 0;
 }
 
 // Map iteration cursor advance. See include/runtime.h for the full contract
@@ -1488,16 +1606,15 @@ GooMapEntrySV* goo_map_iter_init_sv(GooMapSV* m) {
 void goo_map_iter_end_sv(GooMapSV* m) {
     if (!m || m->active_iters <= 0) { return; }
     if (--m->active_iters > 0) { return; }
-    GooMapEntrySV* prev = NULL;
-    GooMapEntrySV* e = (GooMapEntrySV*)m->head;
-    while (e) {
+    // The count stops the walk at the last dead entry. A loop that takes one
+    // entry and breaks deletes at the head, so it does not walk the list.
+    GooMapEntrySV* e = m->head;
+    while (m->dead_count > 0) {
+        GOO_ASSERT(e != NULL);
         GooMapEntrySV* next = e->next;
         if (e->dead) {
-            if (prev) { prev->next = next; } else { m->head = next; }
-            goo_map_entry_release_key(m, e);
-            goo_free(e);
-        } else {
-            prev = e;
+            goo_map_free_entry(m, e);
+            m->dead_count--;
         }
         e = next;
     }
@@ -1511,31 +1628,21 @@ void goo_map_iter_end_sv(GooMapSV* m) {
 // release it only if goo_map_set_sv_owning made the entry.
 void goo_map_delete_sv(GooMapSV* m, int64_t k) {
     if (!m) { return; }
-    GooMapEntrySV* prev = NULL;
-    GooMapEntrySV* e = (GooMapEntrySV*)m->head;
-    while (e) {
-        if (!e->dead && goo_map_key_eq(m, e->key, k)) {
-            if (m->active_iters > 0) {
-                // A range loop may hold a cursor on this entry. Free it at
-                // goo_map_iter_end_sv instead.
-                e->dead = true;
-                return;
-            }
-            if (prev) {
-                prev->next = e->next;
-            } else {
-                m->head = e->next;
-            }
-            // An owned key dies with its entry. Without this, delete(m, k) on
-            // an owning map leaks the key -- a lost reclamation, never an
-            // unsafe free, but there is no reason to accept it.
-            goo_map_entry_release_key(m, e);
-            goo_free(e);
-            return;
-        }
-        prev = e;
-        e = e->next;
+    GooMapEntrySV* e = goo_map_find(m, k, goo_map_hash(m, k));
+    if (e == NULL) { return; }
+    goo_map_index_remove(m, e);
+    m->count--;
+    if (m->active_iters > 0) {
+        // A range loop may hold a cursor on this entry. Free it at
+        // goo_map_iter_end_sv instead.
+        e->dead = true;
+        m->dead_count++;
+        return;
     }
+    // An owned key dies with its entry. Without this, delete(m, k) on an owning
+    // map leaks the key -- a lost reclamation, never an unsafe free, but there is
+    // no reason to accept it.
+    goo_map_free_entry(m, e);
 }
 
 // Unlinks and frees every entry (no-op if m is NULL or already empty).
@@ -1554,7 +1661,8 @@ void goo_map_dtor(void* obj) {
 
 static void goo_map_free_entries(GooMapSV* m) {
     if (!m) { return; }
-    GooMapEntrySV* e = (GooMapEntrySV*)m->head;
+    goo_map_index_drop(m);
+    GooMapEntrySV* e = m->head;
     while (e) {
         GooMapEntrySV* next = e->next;
         goo_map_entry_release_key(m, e);
@@ -1562,13 +1670,18 @@ static void goo_map_free_entries(GooMapSV* m) {
         e = next;
     }
     m->head = NULL;
+    m->count = 0;
+    m->dead_count = 0;
 }
 
 void goo_map_clear_sv(GooMapSV* m) {
     if (!m) { return; }
     if (m->active_iters > 0) {
         // Same deferral as goo_map_delete_sv: a cursor may point anywhere.
-        for (GooMapEntrySV* e = (GooMapEntrySV*)m->head; e; e = e->next) { e->dead = true; }
+        for (GooMapEntrySV* e = m->head; e; e = e->next) { e->dead = true; }
+        m->dead_count += m->count;
+        m->count = 0;
+        if (m->buckets != NULL) { goo_map_index_build(m); }
         return;
     }
     goo_map_free_entries(m);

@@ -1,0 +1,3 @@
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] fill: name -> RELEASE_NO_LOOP_SCOPE
+[arc] fill: map takes ownership of a key (kind=2)
