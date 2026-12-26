@@ -5979,6 +5979,48 @@ test_suite(
     ],
 )
 
+# bench/lattice: an event loop and 1,000 goroutines give one log.
+goo_script_probe(
+    name = "lattice_report",
+    size = "small",
+    script = "//:scripts/lattice_probe.sh",
+    args = ["report"],
+    data = [
+        "//bench/lattice",
+        "//goostd:files",  # strconv
+    ],
+)
+
+goo_script_probe(
+    name = "lattice_sim",
+    size = "medium",
+    script = "//:scripts/lattice_probe.sh",
+    args = ["sim"],
+    data = [
+        "//bench/lattice",
+        "//goostd:files",  # strconv
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "lattice_selftest",
+    size = "small",
+    script = "//:scripts/lattice_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "lattice_probe",
+    tests = [
+        ":lattice_report",
+        ":lattice_selftest",
+        ":lattice_sim",
+    ],
+)
+
 goo_script_probe(
     name = "sim_regression_selftest",
     size = "small",

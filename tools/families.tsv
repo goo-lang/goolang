@@ -195,6 +195,7 @@ json-writer-test	unit test binary	//tests/unit/ast:json_writer_test	tools/teeth/
 lane-count-probe	analyser/lint	-	-
 lanes-kernel-ir-pin	IR-pin probe	//tests/probes:lanes_kernel_ir_pin	tools/teeth/ir-pin-probe/lanes-kernel-ir-pin.patch
 lanes-monomorphize-ir-pin	IR-pin probe	//tests/probes:lanes_monomorphize_ir_pin	tools/teeth/ir-pin-probe/lanes-monomorphize-ir-pin.patch
+lattice-probe	script probe (lattice)	//tests/probes:lattice_probe	tools/teeth/lattice/lattice-probe.patch
 lexer-keyword-probe	script probe	//tests/probes:lexer_keyword_probe	tools/teeth/script-probe/lexer-keyword-probe.patch
 link-cleanup-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:link_cleanup_probe	tools/teeth/fixture-probe-generated-source/link-cleanup-probe.patch
 link-cleanup-selftest	self-test	//tests/probes:link_cleanup_selftest	tools/teeth/self-test/link-cleanup-selftest.patch

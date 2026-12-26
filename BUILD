@@ -333,6 +333,7 @@ test_suite(
         "//tests/probes:ir_pin_selftest",
         "//tests/probes:lanes_kernel_ir_pin",
         "//tests/probes:lanes_monomorphize_ir_pin",
+        "//tests/probes:lattice_probe",
         "//tests/probes:lexer_keyword_probe",
         "//tests/probes:link_cleanup_probe",
         "//tests/probes:link_cleanup_selftest",
