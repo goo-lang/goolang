@@ -1402,23 +1402,10 @@ static bool call_result_is_owned(Collected* c, const ParamEscapeResult* pe, ASTN
 // does not compute -- return_escapes is about the slice VALUE, not its
 // contents. So a Goo call reaches the final `return false` here, and row 10
 // pins that.
-//
-// BOUND ONCE IS REQUIRED, not inherited. The verdict's condition 4 already
-// refuses a rebound local, and codegen emits no element release without a
-// buffer release to hang it on -- but owns_elems is documented as INDEPENDENT
-// of the verdict, so it must answer honestly on its own. A local rebound away
-// from its Split result no longer holds those elements.
-static bool binding_returns_owned_elems(Collected* c, const char* name) {
-    if (!c || !name) return false;
-
-    LocalRecord* r = find_record(c, name);
-    if (!r || !r->declared) return false;
-    if (r->binding_count != 1) return false;   // see the comment above
-
-    ASTNode* v = r->bound_value;
+static bool call_returns_owned_elems(Collected* c, const ASTNode* v) {
     if (!v || v->type != AST_CALL_EXPR) return false;
 
-    ASTNode* fn = ((CallExprNode*)v)->function;
+    ASTNode* fn = ((const CallExprNode*)v)->function;
     if (!fn || fn->type != AST_SELECTOR_EXPR) return false;
 
     // A method call on a LOCAL is not a package call, and the table is keyed by
@@ -1430,6 +1417,22 @@ static bool binding_returns_owned_elems(Collected* c, const char* name) {
 
     const char* pkg = ((IdentifierNode*)sel->expr)->name;
     return shim_signature_returns_owned_elems(pkg, sel->selector) != 0;
+}
+
+// Does `name` hold the elements of such a call?
+//
+// BOUND ONCE IS REQUIRED, not inherited. The verdict's condition 4 already
+// refuses a rebound local, and codegen emits no element release without a
+// buffer release to hang it on -- but owns_elems is documented as INDEPENDENT
+// of the verdict, so it must answer honestly on its own. A local rebound away
+// from its Split result no longer holds those elements.
+static bool binding_returns_owned_elems(Collected* c, const char* name) {
+    if (!c || !name) return false;
+
+    const LocalRecord* r = find_record(c, name);
+    if (!r || !r->declared) return false;
+    if (r->binding_count != 1) return false;   // see the comment above
+    return call_returns_owned_elems(c, r->bound_value);
 }
 
 // `make([]T, n)` and `make(map[K]V)` are fresh allocations, lowered through
@@ -1609,6 +1612,47 @@ static bool value_is_release_safe(Collected* c, const ParamEscapeResult* pe,
     if (!value) return false;
     if (value->type == AST_LITERAL) return true;
     return binding_is_owned(c, pe, value);
+}
+
+// Does `value`, given to a whole slice local, bring only elements that the local
+// owns? nil brings none. A value whose elements this module cannot read, such as
+// the result of a Goo callee, answers false: the element release walks the whole
+// buffer, so one borrowed element is a use after free (#698).
+static bool value_elems_are_owned(Collected* c, const ParamEscapeResult* pe,
+                                  const ASTNode* value) {
+    if (!value) {
+        return false;
+    }
+    if (value->type == AST_LITERAL) {
+        return true;
+    }
+    if (value->type != AST_SLICE_EXPR) {
+        return call_returns_owned_elems(c, value);
+    }
+    for (ASTNode* e = ((const SliceLitNode*)value)->elements; e; e = e->next) {
+        if (!binding_is_owned(c, pe, e)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// EVERY value that `name` ever held, not only the first. The appends and the
+// index stores are element sites, and they say nothing about the elements that
+// an assignment or a second declaration of the name brought. A received value
+// (`case xs = <-c`) has no node here, only the flag has_unsafe_value.
+static bool bound_elems_are_owned(Collected* c, const ParamEscapeResult* pe,
+                                  const char* name) {
+    const LocalRecord* r = find_record(c, name);
+    if (!r || !r->declared || r->has_unsafe_value) {
+        return false;
+    }
+    for (size_t i = 0; i < r->value_count; i++) {
+        if (!value_elems_are_owned(c, pe, r->values[i])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Every value that ever reached this slot is safe to release.
@@ -2293,7 +2337,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
             if (!nm) continue;
             bool any = false;
             bool all_owned = !addr_taken_holder(&c, les, nm)
-                             && !goroutine_may_hold(le, name, nm);
+                             && !goroutine_may_hold(le, name, nm)
+                             && bound_elems_are_owned(&c, pe, nm);
             for (size_t j = 0; j < c.elem_count && all_owned; j++) {
                 if (c.elem_sites[j].path) {
                     if (path_may_reach_array(&c, les, c.elem_sites[j].path, nm,

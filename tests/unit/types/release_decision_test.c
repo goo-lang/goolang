@@ -2850,6 +2850,160 @@ static ElemRow elem_rows[] = {
         "}\n",
         "f", "p", false
     },
+    {
+        // EACH VALUE COUNTS, not only the first (#698). The caller owns s.
+        50, "p = []string{PARAMETER} after p := []string{} -> p does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = []string{s}\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // No fact says who owns the elements of a Goo callee's slice (#698).
+        51, "p := g(), then a fresh append -> p does NOT own (the elements of g are unknown)",
+        "package main\n"
+        "var kept string\n"
+        "func g() []string { return []string{kept} }\n"
+        "func f(s string) int {\n"
+        "    p := g()\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The same value through an assignment.
+        52, "p = g() after p := []string{} -> p does NOT own",
+        "package main\n"
+        "var kept string\n"
+        "func g() []string { return []string{kept} }\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = g()\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // Two declarations of one name share one record, so both values count.
+        53, "a second p := []string{PARAMETER} in another block -> p does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    n := 0\n"
+        "    {\n"
+        "        p := []string{}\n"
+        "        p = append(p, s + \"1\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    {\n"
+        "        p := []string{s}\n"
+        "        p = append(p, s + \"2\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    return n\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A parallel assignment binds p too.
+        54, "p, n = []string{PARAMETER}, 1 -> p does NOT own",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    n := 0\n"
+        "    p, n = []string{s}, 1\n"
+        "    p = append(p, s + \"1\")\n"
+        "    p = append(p, strings.Repeat(\"a\", n))\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // CONTROL. The value of the assignment is readable, and its elements are fresh.
+        55, "p = []string{fresh}, then a fresh append -> owns its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = []string{s + \"1\"}\n"
+        "    p = append(p, s + \"2\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // KNOWN LIMIT, a safe leak. The type argument of make reads as a path that
+        // nobody can name, so no slice of the function owns its elements.
+        56, "p = make([]string, 0), then a fresh append -> p does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = make([]string, 0)\n"
+        "    p = append(p, s + \"2\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // CONTROL. The table says that the caller owns each part of a Split.
+        57, "p = strings.Split(..), then a fresh append -> owns its elements",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = strings.Split(s, \",\")\n"
+        "    p = append(p, s + \"2\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // CONTROL. nil brings no element.
+        58, "p = nil, then a fresh append -> owns its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"0\"}\n"
+        "    p = nil\n"
+        "    p = append(p, s + \"2\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // A range loop binds p, and the walk records NULL for a value that it cannot
+        // name. The elements belong to the slice that the loop reads.
+        59, "for _, p := range PARAMETER, then a fresh append -> p does NOT own",
+        "package main\n"
+        "func f(all [][]string, s string) int {\n"
+        "    n := 0\n"
+        "    for _, p := range all {\n"
+        "        p = append(p, s + \"1\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    return n\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A select assigns a received value, which the record keeps as a flag
+        // (has_unsafe_value) and not as a value.
+        60, "select { case p = <-c: }, then a fresh append -> p does NOT own",
+        "package main\n"
+        "func f(c chan []string, s string) int {\n"
+        "    p := []string{}\n"
+        "    select {\n"
+        "    case p = <-c:\n"
+        "    }\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
 };
 
 // =============================================================================
