@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+// A value in a map can move, so nothing can share its memory.
+func main() {
+	m := map[string][3]int{}
+	fmt.Println(m["a"][:])
+}

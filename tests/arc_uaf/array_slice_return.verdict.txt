@@ -1,0 +1,10 @@
+[arc?] churn: x -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: b -> RELEASE_OK
+[arc] churn: will release b at scope exit (field=0, dtor=none)
+[arc?] churn: s -> RELEASE_OK
+[arc] churn: will release s at scope exit (field=0, dtor=none)
+[arc?] f: a -> RELEASE_NO_ESCAPES
+[arc?] f: s -> RELEASE_NO_ESCAPES
+[arc?] f: t -> RELEASE_NO_ESCAPES
+[arc?] main: s -> RELEASE_NO_NOT_OWNED

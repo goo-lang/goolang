@@ -179,6 +179,14 @@ length while the block count holds. The figures in this section are for a progra
   Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
   exit on both builds, and a method value whose method keeps nothing emits
   the same IR on both (t stays on the stack).
+- **A slice of an array keeps the array alive through `&a`.** The checker rewrites
+  `a[1:3]` to a slice of `&a`, so the rule above decides: when the slice can escape,
+  `a` is on the heap, and nothing releases that slot. For `s.arr[1:3]` the root of the
+  address is `s`. A new pass that looks for the address of a local needs no case for a
+  slice of an array, but it must follow a slice expression to its base. The LATENT
+  hazard below for `&s.f` applies to `s.arr[1:3]` in the same way: a release that
+  frees the fields of a struct must first learn about both. Fixtures
+  tests/arc_uaf/array_slice_*.goo.
 - **A variable of a loop is a new variable in each iteration (Go 1.22).** Its
   address can outlive the iteration and still stay in the function (`last = &i`),
   and `local_escape` answers for the function only. So a local that a loop

@@ -460,10 +460,46 @@ static LLVMValueRef slice_bound_i64(CodeGenerator* codegen, TypeChecker* checker
 }
 #endif
 
+#if LLVM_AVAILABLE
+// The storage that a slice expression divides, in the terms of its result.
+typedef struct {
+    LLVMValueRef data;
+    LLVMValueRef len;
+    LLVMValueRef cap;  // NULL for a string, which has no capacity
+    Type* result;      // the type of the slice expression
+} SliceSource;
+
+// Reads the header of a string or a slice. A pointer to an array has no header: its
+// length and its capacity are the length of the array.
+static SliceSource slice_source(CodeGenerator* codegen, const ValueInfo* base) {
+    LLVMTypeRef base_llvm = codegen_type_to_llvm(codegen, base->goo_type);
+    LLVMValueRef value = base->llvm_value;
+    if (base->is_lvalue) {
+        value = LLVMBuildLoad2(codegen->builder, base_llvm, value, "slice_base_load");
+    }
+    if (base->goo_type->kind == TYPE_POINTER) {
+        const Type* array = base->goo_type->data.pointer.pointee_type;
+        GOO_ASSERT(array->kind == TYPE_ARRAY);
+        LLVMValueRef length = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
+                                           (unsigned long long)array->data.array.length, 0);
+        return (SliceSource){value, length, length, type_slice(array->data.array.element_type)};
+    }
+    SliceSource source = {.result = base->goo_type};
+    source.data = LLVMBuildExtractValue(codegen->builder, value, 0, "base_data");
+    source.len = LLVMBuildExtractValue(codegen->builder, value, 1, "base_len");
+    if (base->goo_type->kind != TYPE_STRING) {
+        source.cap = LLVMBuildExtractValue(codegen->builder, value, 2, "old_cap");
+    }
+    return source;
+}
+#endif
+
 // F5: `base[low:high]` slice/substring. Produces a fresh header value that
 // shares the base's backing storage — no copy:
-//   string -> goo_string { data+low,       high-low }
-//   slice  -> goo_slice  { data+low*esize, high-low, cap-low }
+//   string    -> goo_string { data+low,       high-low }
+//   slice     -> goo_slice  { data+low*esize, high-low, cap-low }
+//   *[N]T     -> goo_slice  { data+low*esize, high-low, N-low }
+// The checker gives a slice of an array `a` the base `&a`.
 // The element GEP scales `low` by the element size for slices (i8 for
 // strings). Bounds are widened to i64 to match the size_t header fields.
 // Bounds-checked via goo_slice_bounds_check before the new header is built:
@@ -483,25 +519,16 @@ ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker
         codegen_error(codegen, expr->pos, "Failed to generate slice base");
         return NULL;
     }
-    Type* base_type = base_val->goo_type;
+    const bool base_is_pointer = (base_val->goo_type->kind == TYPE_POINTER);
+    const SliceSource source = slice_source(codegen, base_val);
+    Type* base_type = source.result;
     LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
     LLVMTypeRef struct_ty = codegen_type_to_llvm(codegen, base_type);
-
-    // Load the base struct (string/slice) value if the base is an lvalue,
-    // mirroring the index path.
-    LLVMValueRef base_struct = base_val->llvm_value;
-    if (base_val->is_lvalue) {
-        base_struct = LLVMBuildLoad2(codegen->builder, struct_ty,
-                                     base_val->llvm_value, "slice_base_load");
-    }
-    // Length is field 1 in both the string and slice headers — the default for
-    // an omitted high bound (`s[low:]`).
-    LLVMValueRef base_len = LLVMBuildExtractValue(codegen->builder, base_struct, 1, "base_len");
 
     // Bounds, widened to i64. An omitted low defaults to 0; an omitted high to
     // the length (open-ended slices `s[low:]`, `s[:high]`, `s[:]`).
     LLVMValueRef low64 = LLVMConstInt(i64, 0, 0);
-    LLVMValueRef high64 = base_len;
+    LLVMValueRef high64 = source.len;
     if (sl->low) {
         low64 = slice_bound_i64(codegen, checker, sl->low);
     }
@@ -513,19 +540,17 @@ ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker
         return NULL;
     }
 
-    LLVMValueRef data_ptr = LLVMBuildExtractValue(codegen->builder, base_struct, 0, "base_data");
+    // Go evaluates the bounds before it reads through a nil pointer.
+    if (base_is_pointer) { codegen_emit_nil_check(codegen, source.data, expr); }
+
+    LLVMValueRef data_ptr = source.data;
     LLVMValueRef new_len = LLVMBuildSub(codegen->builder, high64, low64, "new_len");
     LLVMValueRef result = LLVMGetUndef(struct_ty);
 
     // MAX for the bounds check: cap(base) for a slice (high may run up to
     // cap, past len — that's what lets a reslice recover previously-truncated
     // capacity), len(base) for a string (strings have no cap field at all).
-    LLVMValueRef old_cap = NULL;
-    LLVMValueRef max64 = base_len;
-    if (base_type->kind != TYPE_STRING) {
-        old_cap = LLVMBuildExtractValue(codegen->builder, base_struct, 2, "old_cap");
-        max64 = old_cap;
-    }
+    LLVMValueRef max64 = source.cap ? source.cap : source.len;
     // arc-17: same inline-compare-and-branch treatment as
     // codegen_emit_bounds_check above, specialized to the three-way OR'd
     // slice-bounds test (low < 0 || high < low || high > max) instead of a
@@ -574,7 +599,7 @@ ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker
         LLVMTypeRef elem_ty = codegen_type_to_llvm(codegen, elem);
         LLVMValueRef new_data = LLVMBuildGEP2(codegen->builder, elem_ty,
                                               data_ptr, &low64, 1, "resl_data");
-        LLVMValueRef new_cap = LLVMBuildSub(codegen->builder, old_cap, low64, "new_cap");
+        LLVMValueRef new_cap = LLVMBuildSub(codegen->builder, source.cap, low64, "new_cap");
         result = LLVMBuildInsertValue(codegen->builder, result, new_data, 0, "sl_data");
         result = LLVMBuildInsertValue(codegen->builder, result, new_len, 1, "sl_len");
         result = LLVMBuildInsertValue(codegen->builder, result, new_cap, 2, "sl_cap");

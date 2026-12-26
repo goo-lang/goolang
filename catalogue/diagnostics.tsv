@@ -22,7 +22,7 @@ fa24bf4b	expression_checker.c	Cannot mix keyed and positional initializers in '%
 235b4ff2	expression_checker.c	Cannot receive from non-channel type %s
 dca472df	expression_checker.c	Cannot send %s to channel of %s
 bc07bc98	expression_checker.c	Cannot send to non-channel type %s
-e3615c7e	expression_checker.c	Cannot slice type %s (v1 supports string and slice)
+71d74138	expression_checker.c	Cannot slice type %s (only a string, a slice, an array or a pointer to an array)
 f0bad884	expression_checker.c	Cannot use %s as field '%s' of type %s
 559302fb	expression_checker.c	Channel capacity must be an integer
 24dcbe45	expression_checker.c	Duplicate field '%s' in '%s' literal
@@ -87,6 +87,7 @@ e58e2c2c	expression_checker.c	cannot convert %s to string (only integer-kind con
 042e2c29	expression_checker.c	cannot infer %s: conflicting types %s and %s
 69a61292	expression_checker.c	cannot infer type arguments for %s: argument %zu (%s) does not match
 e807eba8	expression_checker.c	cannot infer type parameter %zu of %s
+92b6e388	expression_checker.c	cannot slice an array that is not in a variable (type %s)
 83e32644	expression_checker.c	cannot spread %s into variadic parameter ...%s
 585f5e14	expression_checker.c	cannot take the address of a %s composite literal (only struct literals are supported)
 626916c2	expression_checker.c	cannot take the address of a %s literal (only struct literals are supported)
@@ -134,6 +135,7 @@ ad39190f	expression_checker.c	fmt.Fprintf: the format must be a string
 46f91576	expression_checker.c	impossible type assertion: %s does not implement %s (%s method %s)
 1e213422	expression_checker.c	integer constant overflow
 caee9522	expression_checker.c	invalid negative shift count: %lld
+c731ac0b	expression_checker.c	invalid slice bounds: %llu is less than %llu
 8492db87	expression_checker.c	invalid type assertion: cannot resolve target type
 a34c7b60	expression_checker.c	invalid type assertion: operand is not an interface type
 f969862f	expression_checker.c	keyed elements in slice literals are not yet supported (use an array literal `[N]T{...}`)
@@ -160,6 +162,9 @@ fc324767	expression_checker.c	new expects exactly one type argument
 d15813a4	expression_checker.c	out of memory recording comptime argument '%s'
 7c5ffc3c	expression_checker.c	out of memory recording comptime instantiation of '%s'
 d780ddfe	expression_checker.c	recover() is not supported in v1; panics terminate the program (use !T error unions for recoverable errors)
+cd5d5062	expression_checker.c	slice bound %lld must not be negative
+373a9233	expression_checker.c	slice bound %llu out of range for an array of length %zu
+848bca85	expression_checker.c	slice bound is a constant that needs more than 64 bits
 8f95dcde	expression_checker.c	spread argument requires a variadic function
 cb246e2a	expression_checker.c	spread call must supply exactly the fixed arguments then one slice (want %zu args, got %zu)
 9b8ce6d2	expression_checker.c	try can only be used with error union types, got %s
@@ -220,6 +225,7 @@ e4f74d18	ownership_checker.c	Undefined variable '%s'
 f0db1e2a	ownership_checker.c	Use of moved variable '%s'
 71c0b7ed	ownership_checker.c	Use of moved variable '%s' (moved at %s:%d:%d)
 d3908c93	ownership_checker.c	Use of uninitialized variable '%s'
+7ff5493b	qir_ownership.c	FPGA synthesis subset forbids a slice expression in '%s'; use an index
 00b67e46	qir_ownership.c	FPGA synthesis subset forbids dynamic parameter type in '%s'; use fixed-size arrays or value structs
 58704720	qir_ownership.c	FPGA synthesis subset forbids dynamic return type in '%s'; use fixed-size arrays or value structs
 25806e1d	qir_ownership.c	FPGA synthesis subset forbids dynamic type in '%s'; use fixed-size arrays or value structs

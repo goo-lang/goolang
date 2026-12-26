@@ -1,0 +1,26 @@
+[arc?] churn: x -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: b -> RELEASE_OK
+[arc] churn: will release b at scope exit (field=0, dtor=none)
+[arc?] churn: s -> RELEASE_OK
+[arc] churn: will release s at scope exit (field=0, dtor=none)
+[arc?] put: m -> RELEASE_NO_NO_BINDING
+[arc?] put: a -> RELEASE_NO_ESCAPES
+[arc?] lit: a -> RELEASE_NO_ESCAPES
+[arc?] field: h -> RELEASE_NO_NO_BINDING
+[arc?] field: a -> RELEASE_NO_ESCAPES
+[arc?] list: a -> RELEASE_NO_ESCAPES
+[arc?] app: out -> RELEASE_NO_ESCAPES
+[arc?] app: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] app: a -> RELEASE_NO_ESCAPES
+[arc?] box: a -> RELEASE_NO_ESCAPES
+[arc?] main: m -> RELEASE_OK
+[arc] main: will release m at function exit (field=-1, dtor=goo_map_dtor)
+[arc?] main: h -> RELEASE_OK
+[arc?] main: h2 -> RELEASE_NO_NOT_OWNED
+[arc?] main: l -> RELEASE_OK
+[arc] main: will release l at function exit (field=0, dtor=none)
+[arc?] main: o -> RELEASE_NO_NOT_OWNED
+[arc?] main: b -> RELEASE_NO_NOT_OWNED
+[arc?] main: v -> RELEASE_NO_NOT_OWNED
+[arc?] main: ok -> RELEASE_NO_NOT_OWNED
