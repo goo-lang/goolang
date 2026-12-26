@@ -1,0 +1,3 @@
+# Gates whose red control does not block a pull request. Rules: .claude/skills/goo-gates/SKILL.md.
+# Columns, with tabs: gate, issue (#N), added (YYYY-MM-DD), last_day (a maximum of 14 days after added), reason.
+gate	issue	added	last_day	reason

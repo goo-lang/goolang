@@ -1,0 +1,11 @@
+--- a/scripts/map_work_probe.sh
++++ b/scripts/map_work_probe.sh
+@@ -122,7 +122,7 @@
+ echo "=== map-work-probe: the work of a map operation does not grow with the map ==="
+ if ! measure scan "$SMALL" "$LARGE"; then
+     fail=1
+-elif [ "$RATIO" -lt 100 ]; then
++elif [ "$RATIO" -lt 0 ]; then # mutation: the control never fails
+     echo "  FAIL: the control has a ratio below 10, so this probe measures nothing"
+     fail=1
+ fi

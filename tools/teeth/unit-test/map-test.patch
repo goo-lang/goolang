@@ -1,0 +1,11 @@
+--- a/src/runtime/runtime.c
++++ b/src/runtime/runtime.c
+@@ -1408,7 +1408,7 @@
+         GOO_ASSERT(*at != NULL);   // each live entry is in the index
+         at = &(*at)->chain;
+     }
+-    *at = e->chain;
++    (void)at; /* mutation: a deleted entry stays in the index */
+ }
+ 
+ static void goo_map_index_drop(GooMapSV* m) {

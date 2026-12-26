@@ -1,0 +1,9 @@
+// A case of a switch with no tag is a condition, and nil is none.
+package main
+
+func main() {
+	switch {
+	case nil:
+		println("match")
+	}
+}

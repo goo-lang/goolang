@@ -6,9 +6,9 @@
 #
 # Each gate in tools/families.tsv has a red control under tools/teeth/.
 # tools/family_parity.sh proves that a control turns its own target red, but
-# CI runs it for some families only. On 2026-12-07 the control patch of one
-# family stopped applying after a change to another family, and no check saw
-# it. This script needs no Bazel and no build. It runs
+# that takes long, and on 2026-12-07 CI ran it for some families only: the
+# control patch of one family stopped applying after a change to another
+# family, and no check saw it. This script needs no Bazel and no build. It runs
 # `git apply --check` on the plain tree for:
 #   - every .patch or .diff file under tools/teeth/, and
 #   - every red_control path in tools/families.tsv that ends in .patch or .diff.

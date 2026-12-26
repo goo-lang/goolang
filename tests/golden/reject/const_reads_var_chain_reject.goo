@@ -1,0 +1,15 @@
+// d names c, and c reads a variable. Code generation must come to c before d,
+// so that the message is about the variable.
+package main
+
+import "fmt"
+
+var t [3]int
+
+const d = c
+
+const c = t[1]
+
+func main() {
+	fmt.Println(d)
+}

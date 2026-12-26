@@ -46,7 +46,7 @@ production runtime. The design is
   production those programs hang. The time guard stays: a program that is live and
   does not end reads `time-limit`.
   Gated by `//tests/probes:sim_deadlock_probe` (`tests/sim_cli/shapes/`, 40 seeds
-  for each program: 12 deadlocks, 8 live programs, 2 exits with code 2, 1 time limit).
+  for each program: 12 deadlocks, 11 live programs, 2 exits with code 2, 1 time limit).
 - **`far` runs on a simulated network** (`src/runtime/sim/sim_far.c`). The two ends
   of a connection are in one process: each rank of a distributed program is a
   goroutine. A message has a random delay, 1 us to 17 ms of virtual time, and

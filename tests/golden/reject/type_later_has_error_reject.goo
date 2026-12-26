@@ -1,0 +1,9 @@
+// The use of S checks S at once. The error is the one of S, and not of its use.
+package main
+
+type A struct {
+	s S
+}
+type S []Nope
+
+func main() { _ = A{} }

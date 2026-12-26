@@ -1,0 +1,20 @@
+// In a local package of two files, the types of the file that sorts first use types
+// and a constant of the file that sorts second.
+package main
+
+import "fmt"
+import "./typeorder"
+
+type Wrapped struct {
+	typeorder.Record
+	extra Extra
+}
+
+type Extra []string
+
+func main() {
+	r := typeorder.New("r")
+	fmt.Println(r.Name, r.Title(), r.Sum())
+	w := Wrapped{Record: r, extra: Extra{"e"}}
+	fmt.Println(w.Name, w.Title(), w.Sum(), len(w.extra))
+}

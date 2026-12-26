@@ -1,0 +1,9 @@
+// nil has no type, so no value compares with it.
+package main
+
+func main() {
+	switch nil {
+	case 1:
+		println("match")
+	}
+}

@@ -70,6 +70,7 @@ goo_cc_library(
         "interface_codegen.c",
         "interface_convert.c",
         "lowlevel_codegen.c",
+        "map_key.c",
         "monomorphize.c",
         "nullable_codegen.c",
         "qasm3_codegen.c",
