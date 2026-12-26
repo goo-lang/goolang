@@ -1,0 +1,41 @@
+nil
+A
+B
+other
+sentinel
+sentinel or nil
+sentinel
+sentinel or nil
+sentinel or nil
+new
+tag
+case a
+case b
+matched
+kept
+tag
+init nil
+any nil
+any value
+shape nil
+4
+first
+second
+no point
+address
+nil pointer
+same channel
+nil channel
+nil slice
+slice 1
+nil map
+nil func
+bool
+named string
+named int
+string
+float
+int8
+uint64
+byte
+rune

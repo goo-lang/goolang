@@ -1,0 +1,40 @@
+package main
+
+import "fmt"
+
+// A map that is large enough for a hash index (runtime.c, "The index of a map").
+// The index is a second block of memory. The release of the map must free it, and
+// each growth step must free the one before. The .leakcheck file makes a leak red.
+//
+// tests/unit/runtime/map_test.c covers delete, clear and the range loops.
+
+type Point struct {
+	x, y int
+}
+
+func ints(n int) int {
+	m := make(map[int]int)
+	for i := 0; i < n; i++ {
+		m[i*7] = i
+	}
+	sum := 0
+	for _, v := range m {
+		sum = sum + v
+	}
+	return sum + len(m) + m[7]
+}
+
+func points(n int) int {
+	m := make(map[Point]int)
+	for i := 0; i < n; i++ {
+		m[Point{i % 20, i / 20}] = i
+		m[Point{i % 20, i / 20}] = i + 1
+	}
+	return len(m)
+}
+
+func main() {
+	for i := 0; i < 5; i++ {
+		fmt.Println(ints(300), points(300))
+	}
+}

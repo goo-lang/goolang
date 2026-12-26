@@ -1,0 +1,16 @@
+// `==` has no lowering for two enum values, so a switch has none.
+package main
+
+type C enum {
+	Red{}
+	Green{}
+}
+
+func main() {
+	var a C = Red{}
+	var b C = Red{}
+	switch a {
+	case b:
+		println("match")
+	}
+}

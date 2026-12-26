@@ -1,15 +1,14 @@
 diff --git a/src/types/type_checker.c b/src/types/type_checker.c
-index 2bc91765..cad7ef02 100644
 --- a/src/types/type_checker.c
 +++ b/src/types/type_checker.c
-@@ -6085,7 +6085,9 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
-                         ((base_t->kind == TYPE_STRUCT && base_t->data.struct_type.name) ||
-                          (base_t->kind == TYPE_INTERFACE && base_t->data.interface.name) ||
-                          base_t->name);
--                    if (!named) {
-+                    /* RED CONTROL of embed-badtype-reject-probe: a by-value embedding
-+                     * whose type is still unresolved (the A <-> B cycle) counts as named. */
-+                    if (!named && !(base_t == NULL || base_t->kind == TYPE_STRUCT)) {
-                         type_error(checker, f->pos,
-                                    "embedded field '%s' must be a named type or pointer to a named type",
-                                    fd->names[0]);
+@@ -3964,7 +3964,9 @@ int type_check_type_decl(TypeChecker* checker, ASTNode* decl) {
+         *shell = *resolved;
+         free(resolved);
+         resolved = shell;
+-        if (holds_by_value(resolved, resolved)) {
++        // RED CONTROL of embed-badtype-reject-probe: a struct that holds itself by value
++        // through an embedded field is not refused.
++        if (false && holds_by_value(resolved, resolved)) {
+             type_error(checker, decl->pos, "invalid recursive type '%s'", td->name);
+             return 0;
+         }

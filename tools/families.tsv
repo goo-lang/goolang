@@ -211,6 +211,9 @@ m10-probe	fixture probe (golden)	//tests/probes:m10_probe	tools/teeth/fixture-pr
 map-addr-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:map_addr_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 map-nilfunc-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:map_nilfunc_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 map-probe	fixture probe (golden)	//tests/probes:map_probe	tools/teeth/fixture-probe-golden/map-probe.patch
+map-test	unit test binary	//tests/unit/runtime:map_test	tools/teeth/unit-test/map-test.patch
+map-work-probe	memory-tool probe (valgrind)	//tests/probes:map_work_probe	tools/teeth/memory-tool-probe-valgrind/map-work-probe.patch
+map-work-selftest	self-test	//tests/probes:map_work_selftest	tools/teeth/self-test/map-work-selftest.patch
 mapkey-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:mapkey_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixture-probe-golden/match-probe.patch
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch

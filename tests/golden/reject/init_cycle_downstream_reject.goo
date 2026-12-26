@@ -1,0 +1,13 @@
+// c waits for a, but only a depends on itself. The message names a.
+package main
+
+import "fmt"
+
+var c = g()
+var a = f()
+
+func g() int { return a }
+
+func f() int { return a }
+
+func main() { fmt.Println(c, a) }

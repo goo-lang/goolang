@@ -1,0 +1,15 @@
+// A generic function with an explicit type argument reads a.
+package main
+
+import "fmt"
+
+func pick[T any](x T) T {
+	if false {
+		a = 2
+	}
+	return x
+}
+
+var a = pick[int](1)
+
+func main() { fmt.Println(a) }

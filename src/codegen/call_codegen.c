@@ -1007,6 +1007,78 @@ static int codegen_emit_fixed_call_arg(CodeGenerator* codegen, TypeChecker* chec
     return 1;
 }
 
+// The LLVM arguments of a call to a function of the Goo type `func_type`: one for
+// each fixed parameter, then one slice for a variadic parameter. A plain call and
+// a go statement share it, so that the two cannot convert an argument in
+// different ways. `*args_out` is the caller's to free. It stays NULL when there
+// is no argument.
+bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
+                            const CallExprNode* call, Type* func_type,
+                            LLVMValueRef** args_out, size_t* count_out) {
+    GOO_ASSERT((codegen != NULL) && (checker != NULL) && (call != NULL));
+    GOO_ASSERT((args_out != NULL) && (count_out != NULL));
+    *args_out = NULL;
+    *count_out = 0;
+
+    size_t arg_count = 0;
+    for (const ASTNode* a = call->args; a != NULL; a = a->next) {
+        arg_count++;
+    }
+
+    // Goo variadic parameters are not C varargs. The function gets one slice, so
+    // the number of LLVM arguments does not depend on the number of values.
+    // Only a declared signature sets is_variadic.
+    const bool is_function = (func_type != NULL) && (func_type->kind == TYPE_FUNCTION);
+    const bool is_variadic = is_function && func_type->data.function.is_variadic
+                             && (func_type->data.function.param_types != NULL)
+                             && (func_type->data.function.param_count > 0U);
+    const size_t fixed_count = is_variadic
+        ? func_type->data.function.param_count - 1U : arg_count;
+    const size_t llvm_argc = is_variadic
+        ? func_type->data.function.param_count : arg_count;
+    if (llvm_argc == 0U) {
+        return true;
+    }
+
+    LLVMValueRef* args = xmalloc(sizeof(LLVMValueRef) * llvm_argc);
+    ASTNode* arg = call->args;
+    for (size_t i = 0; i < fixed_count; i++) {
+        Type* param_type = NULL;
+        if (is_function && (i < func_type->data.function.param_count)) {
+            param_type = func_type->data.function.param_types[i];
+        }
+
+        // The width coercion targets the lowered declared type. See
+        // codegen_emit_fixed_call_arg for the other callers.
+        if (!codegen_emit_fixed_call_arg(codegen, checker, arg, param_type,
+                (param_type != NULL) ? codegen_type_to_llvm(codegen, param_type) : NULL,
+                &args[i])) {
+            free(args);
+            return false;
+        }
+        arg = arg->next;
+    }
+
+    // `arg` now points at the first trailing actual, or NULL if none were
+    // given. See codegen_emit_variadic_pack (shared with the method-call loop)
+    // for the pack-vs-spread split.
+    if (is_variadic) {
+        ValueInfo* packed = codegen_emit_variadic_pack(
+            codegen, checker, arg, call->has_spread,
+            func_type->data.function.param_types[fixed_count], call->base.pos);
+        if (packed == NULL) {
+            free(args);
+            return false;
+        }
+        args[fixed_count] = packed->llvm_value;
+        value_info_free(packed);
+    }
+
+    *args_out = args;
+    *count_out = llvm_argc;
+    return true;
+}
+
 ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if LLVM_AVAILABLE
     if (!codegen || !checker || !expr || (expr->type != AST_CALL_EXPR)) {
@@ -1349,48 +1421,16 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             }
             // The optional size hint is evaluated for side effects (Go
             // allows an arbitrary expression there) and discarded — the
-            // list-backed map runtime has no pre-sizing to apply it to.
+            // map runtime has no pre-sizing to apply it to.
             if (call->args && call->args->next) {
                 ValueInfo* hint = codegen_generate_expression(codegen, checker, call->args->next);
                 if (!hint) return NULL;
                 value_info_free(hint);
             }
-            LLVMValueRef new_fn = LLVMGetNamedFunction(codegen->module, "goo_map_new_sv");
-            if (!new_fn) {
-                codegen_error(codegen, expr->pos, "make: goo_map_new_sv unavailable");
+            LLVMValueRef m = codegen_emit_map_new(codegen, checker, made_type->data.map.key_type, expr->pos);
+            if (!m) {
                 return NULL;
             }
-            LLVMValueRef key_kind = LLVMConstInt(LLVMInt32TypeInContext(codegen->context),
-                                                 codegen_map_key_kind(made_type->data.map.key_type), 0);
-            // A struct key needs the synthesized per-field comparator so the
-            // runtime's key_kind==STRUCT arm can call it (goo_map_key_eq,
-            // runtime.c); an interface key needs the runtime's
-            // goo_iface_key_eq (Task 2, key_kind==IFACE); every other key
-            // kind passes NULL (unused by the runtime for STRING/INLINE).
-            LLVMValueRef keyeq_ptr;
-            LLVMTypeRef keyeq_ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-            if (made_type->data.map.key_type && made_type->data.map.key_type->kind == TYPE_STRUCT) {
-                LLVMValueRef cmp_fn = codegen_get_or_emit_struct_key_eq(
-                    codegen, checker, made_type->data.map.key_type);
-                if (!cmp_fn) {
-                    codegen_error(codegen, expr->pos,
-                                  "make: failed to synthesize struct key comparator");
-                    return NULL;
-                }
-                keyeq_ptr = LLVMBuildBitCast(codegen->builder, cmp_fn, keyeq_ptr_ty, "keyeq_ptr");
-            } else if (made_type->data.map.key_type && made_type->data.map.key_type->kind == TYPE_INTERFACE) {
-                LLVMValueRef cmp_fn = LLVMGetNamedFunction(codegen->module, "goo_iface_key_eq");
-                if (!cmp_fn) {
-                    codegen_error(codegen, expr->pos, "make: goo_iface_key_eq unavailable");
-                    return NULL;
-                }
-                keyeq_ptr = LLVMBuildBitCast(codegen->builder, cmp_fn, keyeq_ptr_ty, "keyeq_ptr");
-            } else {
-                keyeq_ptr = LLVMConstPointerNull(keyeq_ptr_ty);
-            }
-            LLVMValueRef new_args[] = { key_kind, keyeq_ptr };
-            LLVMValueRef m = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(new_fn),
-                                            new_fn, new_args, 2, "make_map");
             return value_info_new(NULL, m, made_type);
         }
         if (strcmp(func_name->name, "println") == 0) {
@@ -3561,93 +3601,11 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
     // lowered to the {i1,T} nullable struct, not stored raw.
     Type* func_goo_type = func_val->goo_type;
 
-    // Generate arguments
-    size_t arg_count = 0;
-    ASTNode* arg = call->args;
-    while (arg) {
-        arg_count++;
-        arg = arg->next;
-    }
-
-    // Task 2 (variadic ...T params, pack-only — Go's slice-sugar model, NOT
-    // C varargs): a variadic callee's LLVM call site has one arg per FIXED
-    // (non-variadic) param plus exactly ONE packed-slice arg built from
-    // however many trailing actuals were given (0 or more) — never a 1:1
-    // mapping with arg_count like the ordinary path below. param_types is
-    // guaranteed non-NULL and param_count >= 1 here: is_variadic is only
-    // ever set (declare_function_signature) alongside a real signature whose
-    // last entry is the TYPE_SLICE element wrapper; the NULL-param
-    // println/print/panic builtins are user-callable only by their own
-    // dedicated codegen paths (dispatched earlier in this function), never
-    // reaching this generic call path.
-    int callee_is_variadic = func_goo_type && func_goo_type->kind == TYPE_FUNCTION
-                              && func_goo_type->data.function.is_variadic
-                              && func_goo_type->data.function.param_types
-                              && func_goo_type->data.function.param_count > 0;
-    size_t fixed_count = callee_is_variadic
-        ? func_goo_type->data.function.param_count - 1 : arg_count;
-    size_t llvm_argc = callee_is_variadic
-        ? func_goo_type->data.function.param_count : arg_count;
-
     LLVMValueRef* args = NULL;
-    if (llvm_argc > 0) {
-        args = malloc(sizeof(LLVMValueRef) * llvm_argc);
-        if (!args) {
-            value_info_free(func_val);
-            return NULL;
-        }
-
-        arg = call->args;
-        for (size_t i = 0; i < fixed_count; i++) {
-            Type* param_type = NULL;
-            if (func_goo_type && func_goo_type->kind == TYPE_FUNCTION &&
-                i < func_goo_type->data.function.param_count) {
-                param_type = func_goo_type->data.function.param_types[i];
-            }
-
-            // All five per-argument steps (nil literal, evaluate, comptime
-            // array-length enforcement, nullable-wrap/interface-box, lvalue
-            // load + width coercion) live in codegen_emit_fixed_call_arg,
-            // shared with the method-call and interface-dispatch loops. The
-            // width coercion targets the LOWERED declared param type here; see
-            // that helper's doc comment for why the loops differ on that.
-            if (!codegen_emit_fixed_call_arg(codegen, checker, arg, param_type,
-                                             param_type ? codegen_type_to_llvm(codegen, param_type) : NULL,
-                                             &args[i])) {
-                free(args);
-                value_info_free(func_val);
-                return NULL;
-            }
-            arg = arg->next;
-        }
-
-        // Task 2: pack every remaining trailing actual (0 or more — `arg`
-        // now points at the first trailing node, or NULL if none were
-        // given) into the variadic param's slice. Reuses the SAME
-        // construction helper the `[]T{...}` literal path uses
-        // (codegen_build_slice_from_elems, exposed non-static in codegen.h
-        // for this call site) instead of duplicating the alloca/store/
-        // insertvalue sequence: it evaluates each trailing arg expression
-        // itself (once — not double-evaluated here), applying the identical
-        // nullable-wrap / interface-box / constant-width-normalize /
-        // slice_coerce_elem rules a `[]int{...}` literal's elements get.
-        // Zero trailing args (`sum()`) is exactly the `first_elem == NULL`
-        // case that path already handles for an empty literal.
-        if (callee_is_variadic) {
-            // `arg` now points at the first trailing actual, or NULL if none
-            // were given. See codegen_emit_variadic_pack (shared with the
-            // method-call loop) for the pack-vs-spread split.
-            ValueInfo* packed = codegen_emit_variadic_pack(
-                codegen, checker, arg, call->has_spread,
-                func_goo_type->data.function.param_types[fixed_count], expr->pos);
-            if (!packed) {
-                free(args);
-                value_info_free(func_val);
-                return NULL;
-            }
-            args[fixed_count] = packed->llvm_value;
-            value_info_free(packed);
-        }
+    size_t llvm_argc = 0;
+    if (!codegen_emit_call_args(codegen, checker, call, func_goo_type, &args, &llvm_argc)) {
+        value_info_free(func_val);
+        return NULL;
     }
 
     // Generate the call. A direct callee (LLVMIsAFunction — the bare-call

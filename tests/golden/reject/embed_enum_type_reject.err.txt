@@ -1,0 +1,1 @@
+embedded field 'E' must be a named type or pointer to a named type

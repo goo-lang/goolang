@@ -1,0 +1,72 @@
+// A type of any kind can stand below its first use: in a struct, in another type, in
+// an interface, in a signature, in a method and in a package variable (issue #587,
+// rows 4 to 8). An array length can name a constant above or below the type.
+package main
+
+import "fmt"
+
+const Above = 2
+
+var table = Table{"a": 1, "b": 2}
+var limit Level = 9
+var point = Point{Pair: Pair{x: 3, y: 4}, tag: Tag("p")}
+
+func (l Level) Double() Level { return l * 2 }
+
+func describe(l Level, tags Tags, s Shape) string {
+	if int(l) > len(tags) {
+		return s.Name() + "!"
+	}
+	return s.Name()
+}
+
+type Point struct {
+	Pair
+	tag Tag
+}
+
+type Alias Pair
+
+type Board struct {
+	cells [Above][Below + 1]Level
+	tags  Tags
+	shape Shape
+	Named
+}
+
+type Shape interface {
+	Named
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Square struct {
+	side Level
+}
+
+func (s Square) Name() string { return "square" }
+func (s Square) Area() int    { return int(s.side * s.side) }
+
+type Table map[string]Level
+type Tags []Tag
+type Tag string
+type Level int
+type Pair struct {
+	x, y int
+}
+
+const Below = 3
+
+func main() {
+	fmt.Println(len(table), int(table["b"]), int(limit), int(limit.Double()))
+	fmt.Println(point.x, point.y, point.tag == "p")
+	b := Board{tags: Tags{"t", "u"}, shape: Square{side: 5}, Named: Square{side: 1}}
+	b.cells[1][3] = 6
+	fmt.Println(len(b.cells), len(b.cells[0]), int(b.cells[1][3]), len(b.tags), b.shape.Area(), b.Name())
+	fmt.Println(describe(1, b.tags, b.shape), describe(3, b.tags, b.shape))
+	a := Alias{x: 1, y: 2}
+	fmt.Println(a.x + a.y)
+}

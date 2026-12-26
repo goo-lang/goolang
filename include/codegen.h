@@ -974,6 +974,12 @@ LLVMValueRef codegen_interface_assert_match(CodeGenerator* codegen, TypeChecker*
                                             Position pos);
 LLVMValueRef codegen_interface_assert_unbox(CodeGenerator* codegen, Type* target,
                                             LLVMValueRef data);
+// The LLVM arguments of a call to a function of type `func_type`, converted and
+// packed for its parameters. The caller frees `*args_out`. Gives false after an
+// error.
+bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
+                            const CallExprNode* call, Type* func_type,
+                            LLVMValueRef** args_out, size_t* count_out);
 // Makes `arg_val` a value that a slot of type `param_type` can hold: wraps a T
 // for a ?T, and boxes or converts a value for an interface. Other types stay as
 // they are. Gives 0 after an error.
@@ -1018,6 +1024,9 @@ ValueInfo* codegen_generate_ptr_deref(CodeGenerator* codegen, TypeChecker* check
 ValueInfo* codegen_generate_addr_of(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_port_io(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_mmio_access(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
+
+// Whether a loop variable with a heap slot needs a new one in each iteration.
+bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* name);
 
 #if LLVM_AVAILABLE
 // Type mapping functions
@@ -1129,6 +1138,8 @@ LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checke
 // false after an error.
 bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 bool codegen_hold_calls_in_list(CodeGenerator* codegen, TypeChecker* checker, ASTNode* list);
+// Evaluates `expr` now, loads it, and holds the value until codegen_drop_held.
+bool codegen_hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 // Evaluates and holds the arguments of a call for which codegen_call_boxes_args is
 // true. The calls run first, in the order of the source, together with the results
 // that Go copies to put them in an interface, such as `a == b`. Then the other
@@ -1136,6 +1147,9 @@ bool codegen_hold_calls_in_list(CodeGenerator* codegen, TypeChecker* checker, AS
 bool codegen_hold_boxed_args(CodeGenerator* codegen, TypeChecker* checker, ASTNode* args);
 // A copy of the held result of `expr`, or NULL. The caller frees it.
 ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr);
+// In a generic function a held value can have the name of a type parameter, and
+// `==` selects its instruction by the type. Gives it the type of the instance.
+void codegen_resolve_held_type(CodeGenerator* codegen, const ASTNode* expr);
 // Drops what was held after `outer`, an earlier value of codegen->held.
 void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer);
 // True for `T(x)` with the name of a type, and false for `pkg.T(x)`.
@@ -1161,6 +1175,9 @@ bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
                                const MapElement* element, LLVMValueRef value, Type* type,
                                Position pos);
 LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, Type* key_type);
+// map_key.c: make an empty map with keys of `key_type`, with the comparison and the
+// hash function that the runtime needs for it. NULL after a diagnostic.
+LLVMValueRef codegen_emit_map_new(CodeGenerator* codegen, TypeChecker* checker, Type* key_type, Position pos);
 // Struct-typed map keys (Task 2): get (or emit, on first request) the
 // synthesized per-field equality comparator for `struct_type` — an LLVM
 // function `i32 @goo.structeq.<id>(i64 a, i64 b)` that casts both i64 slots
@@ -1170,9 +1187,8 @@ LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, 
 // comparator), returning 1 iff every field matches, else 0. Cached by struct
 // Type* identity (see CodeGenerator's structeq_cache_keys/vals) so it is
 // emitted exactly once per distinct struct type no matter how many map
-// creation sites request it. Pass the result (bit-cast to the opaque `ptr`
-// param type) as goo_map_new_sv's key_eq argument when the map's key type is
-// a struct; NULL for every other key kind. Returns NULL on failure (e.g.
+// creation sites request it. codegen_emit_map_new passes it to the runtime for a
+// struct key. Returns NULL on failure (e.g.
 // `struct_type` isn't TYPE_STRUCT, or a field's LLVM type can't be resolved).
 LLVMValueRef codegen_get_or_emit_struct_key_eq(CodeGenerator* codegen, TypeChecker* checker,
                                                Type* struct_type);

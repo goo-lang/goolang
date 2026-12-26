@@ -1,0 +1,10 @@
+// nil is a case value only for a tag that can be nil.
+package main
+
+func main() {
+	n := 0
+	switch n {
+	case nil:
+		println("match")
+	}
+}
