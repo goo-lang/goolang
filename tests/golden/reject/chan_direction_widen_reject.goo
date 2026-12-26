@@ -1,0 +1,11 @@
+// A channel with one direction never gets the other one back.
+// Go 1.27.5: cannot use in as chan int value in return statement.
+package main
+
+func both(in <-chan int) chan int {
+	return in
+}
+
+func main() {
+	both(make(chan int, 1)) <- 1
+}

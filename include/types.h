@@ -129,6 +129,7 @@ struct Type {
             Type* element_type;
             ChannelPattern pattern;
             char* endpoint;  // Optional network endpoint
+            ChannelDirection direction;
         } channel;
         
         // Function type
@@ -938,6 +939,8 @@ Type* type_array(Type* element_type, size_t length);
 Type* type_slice(Type* element_type);
 Type* type_map(Type* key_type, Type* value_type);
 Type* type_channel(Type* element_type, ChannelPattern pattern);
+// `chan<- T` or `<-chan T`. With CHANNEL_BOTH the same as type_channel.
+Type* type_directed_channel(Type* element_type, ChannelDirection direction);
 Type* type_function(Type** param_types, size_t param_count, Type* return_type);
 
 // The signature a method selector yields in VALUE position: `method_type`
@@ -1321,6 +1324,10 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
 // value_expr above.
 Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type* value_type, ASTNode* value_expr, Position pos);
 Type* type_check_channel_receive_op(TypeChecker* checker, Type* channel_type, Position pos);
+// The direction of `channel` permits a send, or a receive. If not, they report an error:
+// `use` is the verb, for example "send to" or "close".
+bool type_check_can_send(TypeChecker* checker, const Type* channel, const char* use, Position pos);
+bool type_check_can_receive(TypeChecker* checker, const Type* channel, const char* use, Position pos);
 Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // `value_expr` is the RHS expression node (Fix 2: supplies a captured

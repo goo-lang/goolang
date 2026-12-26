@@ -1,0 +1,11 @@
+// A send-only channel gives no value.
+// Go 1.27.5: cannot receive from send-only channel chan<- int out.
+package main
+
+func use(out chan<- int) int {
+	return <-out
+}
+
+func main() {
+	println(use(make(chan int, 1)))
+}

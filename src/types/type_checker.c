@@ -1623,18 +1623,10 @@ void seed_time_package_exports(const TypeChecker* checker, Package* pkg) {
     shim_export_func(pkg, "Sleep", sleep_params, 1, void_t);
     shim_export_func(pkg, "Now", NULL, 0, time_t_ty);
 
-    // time.After(Duration) <-chan Time. Go's return is a RECEIVE-ONLY channel;
-    // this checker has no directional channel type, so it is an ordinary
-    // `chan Time`. The difference only shows if a program sends to the result,
-    // which Go rejects and this accepts — a divergence worth the simplicity
-    // until directional channels exist, and recorded here rather than silently.
-    //
-    // CHAN_PATTERN_BASIC is the pattern make(chan T) uses
-    // (expression_checker.c:2510), so a `case <-time.After(d)` arm reaches the
-    // ordinary select receive path with no special case anywhere.
+    // time.After(Duration) <-chan Time
     Type* after_params[] = { duration_t };
     shim_export_func(pkg, "After", after_params, 1,
-                     type_channel(time_t_ty, CHAN_PATTERN_BASIC));
+                     type_directed_channel(time_t_ty, CHANNEL_RECEIVE_ONLY));
 
     time_export_method(pkg, time_t_ty, "UnixNano", NULL, 0, int64_t_ty);
 
@@ -4781,6 +4773,10 @@ int type_check_for_stmt(TypeChecker* checker, ASTNode* stmt) {
                 scope_pop(checker);
                 return 0;
             }
+            if (!type_check_can_receive(checker, range_type, "range over", for_stmt->range_expr->pos)) {
+                scope_pop(checker);
+                return 0;
+            }
             elem_type = range_type->data.channel.element_type;
             if (!elem_type) {
                 type_error(checker, for_stmt->range_expr->pos,
@@ -6129,6 +6125,8 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
                     type_error(checker, send->left->pos,
                                "select send requires a channel, got %s", type_to_string(chan_t));
                     ok = 0;
+                } else if (!type_check_can_send(checker, chan_t, "send to", send->left->pos)) {
+                    ok = 0;
                 } else {
                     Type* val_t = type_check_expression(checker, send->right);
                     Type* elem_t = chan_t->data.channel.element_type;
@@ -7105,7 +7103,8 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             ChanTypeNode* chan = (ChanTypeNode*)type_node;
             Type* element_type = type_from_ast(checker, chan->element_type);
             if (!element_type) return NULL;
-            return type_channel(element_type, chan->pattern);
+            return (chan->direction == CHANNEL_BOTH) ? type_channel(element_type, chan->pattern)
+                                                     : type_directed_channel(element_type, chan->direction);
         }
         
         case AST_POINTER_TYPE: {

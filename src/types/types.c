@@ -235,6 +235,10 @@ Type* type_map(Type* key_type, Type* value_type) {
     return type;
 }
 
+static bool is_receive_only(const Type* type) {
+    return (type->kind == TYPE_CHANNEL) && (type->data.channel.direction == CHANNEL_RECEIVE_ONLY);
+}
+
 Type* type_channel(Type* element_type, ChannelPattern pattern) {
     if (!element_type) return NULL;
     
@@ -260,11 +264,27 @@ Type* type_channel(Type* element_type, ChannelPattern pattern) {
         
         char* name = malloc(128);
         if (name) {
-            snprintf(name, 128, "%schan %s", pattern_str,
+            // `chan <-chan T` is a different type: a send-only channel of `chan T`.
+            snprintf(name, 128, is_receive_only(element_type) ? "%schan (%s)" : "%schan %s", pattern_str,
                     type_to_string(element_type));
             type->name = name;
         }
     }
+    return type;
+}
+
+Type* type_directed_channel(Type* element_type, ChannelDirection direction) {
+    Type* type = type_channel(element_type, CHAN_PATTERN_BASIC);
+    if (!type || (direction == CHANNEL_BOTH)) {
+        return type;
+    }
+    type->data.channel.direction = direction;
+    const char* element = type_to_string(element_type);
+    const size_t size = strlen(element) + sizeof("chan<- ");
+    char* name = xmalloc(size);
+    (void)snprintf(name, size, "%s%s", (direction == CHANNEL_SEND_ONLY) ? "chan<- " : "<-chan ", element);
+    free(type->name);
+    type->name = name;
     return type;
 }
 
@@ -666,6 +686,7 @@ int type_equals(const Type* a, const Type* b) {
         
         case TYPE_CHANNEL:
             return a->data.channel.pattern == b->data.channel.pattern &&
+                   a->data.channel.direction == b->data.channel.direction &&
                    type_equals(a->data.channel.element_type, b->data.channel.element_type);
         
         case TYPE_POINTER:
@@ -896,9 +917,12 @@ Type* type_substitute(Type* t, Type** bindings, size_t n) {
         case TYPE_MAP:
             return type_map(type_substitute(t->data.map.key_type, bindings, n),
                             type_substitute(t->data.map.value_type, bindings, n));
-        case TYPE_CHANNEL:
-            return type_channel(type_substitute(t->data.channel.element_type, bindings, n),
-                                t->data.channel.pattern);
+        case TYPE_CHANNEL: {
+            Type* element = type_substitute(t->data.channel.element_type, bindings, n);
+            return (t->data.channel.direction == CHANNEL_BOTH)
+                       ? type_channel(element, t->data.channel.pattern)
+                       : type_directed_channel(element, t->data.channel.direction);
+        }
         case TYPE_ERROR_UNION:
             return type_error_union(type_substitute(t->data.error_union.value_type, bindings, n),
                                     t->data.error_union.error_type);
@@ -1021,6 +1045,12 @@ int type_compatible(const Type* from, const Type* to) {
     }
     if ((from->kind == TYPE_STRUCT) && (to->kind == TYPE_STRUCT)) {
         return struct_literal_matches(from, to);
+    }
+    if ((from->kind == TYPE_CHANNEL) && (to->kind == TYPE_CHANNEL)) {
+        // A channel with both directions converts to one with fewer, never the reverse.
+        return (from->data.channel.direction == CHANNEL_BOTH) &&
+               (from->data.channel.pattern == to->data.channel.pattern) &&
+               type_equals(from->data.channel.element_type, to->data.channel.element_type);
     }
     
     // Handle implicit conversions

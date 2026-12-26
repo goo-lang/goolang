@@ -1,0 +1,1 @@
+Cannot compare incompatible types <-chan int64 and chan<- int64

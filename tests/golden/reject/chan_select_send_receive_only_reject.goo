@@ -1,0 +1,14 @@
+// The checker has its own code for a send in a select case.
+// Go 1.27.5: cannot send to receive-only channel <-chan int in.
+package main
+
+func use(in <-chan int) {
+	select {
+	case in <- 1:
+	default:
+	}
+}
+
+func main() {
+	use(make(chan int, 1))
+}

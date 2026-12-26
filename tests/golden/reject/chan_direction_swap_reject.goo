@@ -1,0 +1,8 @@
+// Go 1.27.5: cannot use out as <-chan int value in variable declaration.
+package main
+
+func main() {
+	var out chan<- int = make(chan int, 1)
+	var in <-chan int = out
+	println(<-in)
+}

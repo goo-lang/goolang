@@ -1,0 +1,9 @@
+// Only the channel itself converts, not a slice of channels.
+// Go 1.27.5: cannot use all as []<-chan int value in variable declaration.
+package main
+
+func main() {
+	all := []chan int{make(chan int, 1)}
+	var in []<-chan int = all
+	println(len(in))
+}

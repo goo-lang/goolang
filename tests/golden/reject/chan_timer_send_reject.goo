@@ -1,0 +1,10 @@
+// time.After gives a receive-only channel. Before channel directions, Goo accepted
+// this program.
+// Go 1.27.5: cannot send to receive-only channel <-chan time.Time.
+package main
+
+import "time"
+
+func main() {
+	time.After(time.Millisecond) <- time.Now()
+}

@@ -221,6 +221,14 @@ typedef enum {
     CHAN_PATTERN_PULL
 } ChannelPattern;
 
+// What a program can do with a channel. The runtime has one kind of channel, so only
+// the checker uses this.
+typedef enum {
+    CHANNEL_BOTH,          // chan T
+    CHANNEL_SEND_ONLY,     // chan<- T
+    CHANNEL_RECEIVE_ONLY   // <-chan T
+} ChannelDirection;
+
 // Ownership kinds for Goo extensions
 typedef enum {
     OWNERSHIP_NONE,
@@ -738,6 +746,7 @@ typedef struct {
     struct ASTNode* element_type;
     ChannelPattern pattern;     // Goo extension: channel pattern
     char* endpoint;             // Goo extension: network endpoint
+    ChannelDirection direction;
 } ChanTypeNode;
 
 // Function type
@@ -1505,6 +1514,7 @@ TryExprNode* ast_try_expr_new(ASTNode* expr, Position pos);
 CatchExprNode* ast_catch_expr_new(ASTNode* expr, const char* error_var, ASTNode* catch_body, Position pos);
 ComptimeBlockNode* ast_comptime_block_new(ASTNode* body, Position pos);
 ChanTypeNode* ast_chan_type_new(ASTNode* element_type, ChannelPattern pattern, Position pos);
+ChanTypeNode* ast_directed_chan_type_new(ASTNode* element_type, ChannelDirection direction, Position pos);
 ReferenceTypeNode* ast_reference_type_new(ASTNode* element_type, int is_mutable, Position pos);
 UnsafePtrTypeNode* ast_unsafe_ptr_type_new(ASTNode* element_type, Position pos);
 PtrArithmeticNode* ast_ptr_arithmetic_new(ASTNode* pointer, TokenType operation, ASTNode* offset, Position pos);
