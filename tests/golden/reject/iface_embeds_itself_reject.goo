@@ -1,0 +1,14 @@
+// Two interfaces that embed each other have no method set. The check must end.
+package main
+
+type R interface {
+	W
+}
+type W interface {
+	R
+}
+
+func main() {
+	var r R
+	_ = r
+}

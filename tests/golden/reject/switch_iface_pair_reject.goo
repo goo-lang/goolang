@@ -1,0 +1,11 @@
+// Issue #544: `==` has no lowering for two interface values, so a switch has none.
+package main
+
+func main() {
+	var x any = 1
+	var y any = 1
+	switch x {
+	case y:
+		println("match")
+	}
+}

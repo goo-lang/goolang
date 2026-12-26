@@ -1,0 +1,14 @@
+// A holds the cycle of B and C but is not part of it. The check must end.
+package main
+
+type A struct {
+	B
+}
+type B struct {
+	C
+}
+type C struct {
+	B
+}
+
+func main() { _ = A{} }

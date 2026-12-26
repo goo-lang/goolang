@@ -1,0 +1,53 @@
+package main
+
+import "fmt"
+
+// An interface key that holds a struct with array fields. Such a map has no hash
+// index (runtime.c, "The index of a map"), so each lookup compares the keys in the
+// list, and the result must be the same as with an index.
+
+// The map type makes the compiler emit the hash of Tile too.
+type Tiles map[Tile]int
+
+type Tile struct {
+	size [2]float64
+	name [2]string
+}
+
+func tile(i int) Tile {
+	t := Tile{}
+	t.size[0] = float64(i)
+	t.name[1] = "n"
+	return t
+}
+
+func main() {
+	m := make(map[any]int)
+	direct := make(Tiles)
+	for i := 0; i < 40; i++ {
+		m[tile(i%20)] = i
+		m[i] = -i
+		direct[tile(i%20)] = i
+	}
+	_, ok := m[tile(30)]
+	fmt.Println(len(m), m[tile(7)], m[7], ok, direct[tile(7)])
+	delete(m, tile(7))
+	n := 0
+	for range m {
+		n++
+	}
+	fmt.Println(len(m), n)
+
+	// +0 and -0 are one key, and a NaN is a new key each time.
+	z := make(map[any]int)
+	zero := 0.0
+	minus := tile(0)
+	minus.size[0] = -zero
+	nan := tile(0)
+	nan.size[1] = zero / zero
+	z[tile(0)] = 1
+	z[minus] = 2
+	z[nan] = 3
+	z[nan] = 4
+	fmt.Println(len(z), z[tile(0)])
+}

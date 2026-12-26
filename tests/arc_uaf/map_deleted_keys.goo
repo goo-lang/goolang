@@ -1,0 +1,41 @@
+package main
+
+import "fmt"
+
+// A deleted entry releases the key that it owns: its copy of a string, or the box
+// of a struct key. The maps are package variables, so they are reachable at the
+// end of the program, and the .leakcheck file makes only a lost key red.
+
+type Point struct {
+	x, y int
+}
+
+var names = []string{"ab", "cd", "ef", "gh", "ij", "kl", "mn", "op", "qr", "st"}
+
+var byName = make(map[string]int)
+var byPoint = make(map[Point]int)
+
+func fill() {
+	for i, name := range names {
+		byName[name] = i
+		byPoint[Point{i, -i}] = i
+	}
+}
+
+func main() {
+	fill()
+	clear(byName)
+	clear(byPoint)
+	fmt.Println(len(byName), len(byPoint))
+
+	// A range loop keeps the deleted entries until it ends. The end of the loop and
+	// delete free an entry with the same function.
+	fill()
+	for range byName {
+		clear(byName)
+	}
+	for range byPoint {
+		clear(byPoint)
+	}
+	fmt.Println(len(byName), len(byPoint))
+}

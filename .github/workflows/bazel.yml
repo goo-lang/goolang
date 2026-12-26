@@ -21,11 +21,11 @@ jobs:
 
       # FIRST, because it needs no package and no Bazel, so it fails in
       # seconds. Every red-control patch of tools/teeth (and each one that
-      # tools/families.tsv names) must still apply to this tree. This job runs
-      # family_parity for five families only, so a control of any other family
-      # could stop applying unseen (2026-12-07). The nightly workflow runs
-      # family_parity for all families. The self-test proves that a patch that
-      # does not apply, a missing patch and zero patches each fail.
+      # tools/families.tsv names) must still apply to this tree. The jobs
+      # `family parity` below run family_parity for all families and take much
+      # longer, and this step gives the answer in seconds. The self-test proves
+      # that a patch that does not apply, a missing patch and zero patches each
+      # fail.
       - name: Check that every red-control patch applies
         run: |
           ./tools/check_control_patches.sh --self-test
@@ -183,59 +183,6 @@ jobs:
           ./tools/family_parity.sh --self-test
           ./tools/no_skip_bazel_probe.sh --self-test
 
-      # The red controls of the self-test family (tools/teeth/self-test). Each
-      # one must turn its own Bazel target red and leave the family's other
-      # targets green, or a target could pass while asserting nothing. This
-      # replaces the Make half of the parity run, which ends with the Make
-      # recipes. plain bazel and FP_BAZEL_FLAGS: tools/bazel_local.sh adds
-      # --config=local, which is not this job's config.
-      - name: Prove the red controls of the self-test family
-        env:
-          FP_BAZEL: bazel
-          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
-        run: ./tools/family_parity.sh self-test --bazel-only
-
-      # The red controls of the analyser/lint family (tools/teeth/analyser).
-      # Each control adds a defect to a source file that one scan reads.
-      - name: Prove the red controls of the analyser/lint family
-        env:
-          FP_BAZEL: bazel
-          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
-        run: ./tools/family_parity.sh 'analyser/lint' --bazel-only
-
-      # The red control of findings-probe
-      # (tools/teeth/analyser-lint/findings-probe.patch). It needs
-      # python3-jsonschema and the analyser lanes, which this job has.
-      # findings-probe is a family of its own because it AGGREGATES other
-      # gates: scripts/findings_probe.sh runs pthread_return_probe.sh and reads
-      # the analyser lanes, so the pthread-return control must turn it red as
-      # well. In one family, family_parity would refuse that overlap.
-      - name: Prove the red control of the analyser/lint (aggregate) family
-        env:
-          FP_BAZEL: bazel
-          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
-        run: ./tools/family_parity.sh 'analyser/lint (aggregate)' --bazel-only
-
-      # The red controls of the whole-corpus run family
-      # (tools/teeth/whole-corpus-run). The four Make recipes are deleted, so
-      # only --bazel-only can prove that a broken fixture turns its Bazel
-      # test red.
-      - name: family_parity whole-corpus run (Bazel only)
-        env:
-          FP_BAZEL: bazel
-          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
-        run: ./tools/family_parity.sh 'whole-corpus run' --bazel-only
-
-      # The red controls of the golden fixture family
-      # (tools/teeth/fixture-probe-golden, made by
-      # tools/gen_fixture_golden_teeth.sh). One byte of each gate's expected
-      # file changes, and only that gate may turn red.
-      - name: family_parity fixture probe (golden) (Bazel only)
-        env:
-          FP_BAZEL: bazel
-          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
-        run: ./tools/family_parity.sh 'fixture probe (golden)' --bazel-only
-
       # Two self-test gates that once skipped without valgrind run as Bazel
       # targets now. With valgrind off the test PATH, each must FAIL, and the
       # control with valgrind on the PATH must pass.
@@ -244,6 +191,125 @@ jobs:
           BAZEL: bazel
           BAZEL_EXTRA: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/no_skip_bazel_probe.sh
+
+  # THE RED CONTROLS OF EVERY FAMILY of tools/families.tsv (tools/family_ci.py,
+  # which runs tools/family_parity.sh --bazel-only for each one). The families
+  # are divided into 4 parts by their time (tools/family_times.tsv). A part goes
+  # on after a failed family. The job `family parity` below judges all parts.
+  # The setup steps copy the `bazel test //...` job.
+  family-parity-part:
+    runs-on: ubuntu-24.04
+    name: family parity (${{ matrix.part }} of 4)
+    permissions:
+      contents: read
+    # A part takes about 15 minutes. A failed family runs a second time on the
+    # base commit. The step below has a shorter limit than the job, so that the
+    # upload still runs after a part that hangs.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a pull request and in the merge queue HEAD is a merge commit, and
+          # HEAD^1 is its base.
+          fetch-depth: 2
+
+      # The same packages as the `bazel test //...` job, for the same reasons.
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
+          gcc-14 --version | head -1
+          cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
+
+      # The same tool identity step as the `bazel test //...` job.
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: ${{ github.workflow }}
+          cache-save: false
+
+      # plain bazel and FP_BAZEL_FLAGS: tools/bazel_local.sh adds
+      # --config=local, which is not this job's config.
+      - name: family parity, part ${{ matrix.part }}
+        timeout-minutes: 120
+        env:
+          FP_BAZEL: bazel
+          FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
+        run: |
+          base=""
+          case "$GITHUB_EVENT_NAME" in
+            pull_request | merge_group) base="$(git rev-parse --verify HEAD^1)" ;;
+          esac
+          python3 -I tools/family_ci.py run --part ${{ matrix.part }} --parts 4 \
+            --out "$RUNNER_TEMP/family-parity" ${base:+--base "$base"}
+
+      - name: Upload the result of the part
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: family-parity-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/family-parity/part-*.json
+          # A second run of a failed job writes the same name.
+          overwrite: true
+          retention-days: 14
+
+  # THE ONE STABLE CHECK NAME of the family parts, so only this job can be a
+  # required check. It is red when a part failed, was cancelled or was skipped,
+  # and when a family has no result. `if: always()` is necessary: a skipped job
+  # counts as passed for a required check.
+  family-parity:
+    runs-on: ubuntu-24.04
+    name: family parity
+    needs: family-parity-part
+    if: always()
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a pull request and in the merge queue HEAD is a merge commit, and
+          # HEAD^1 is its base.
+          fetch-depth: 2
+
+      - name: Download the results of the parts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: family-parity-part-*
+          path: ${{ runner.temp }}/family-parity
+          merge-multiple: true
+
+      - name: Report each family
+        if: always()
+        run: |
+          base=""
+          case "$GITHUB_EVENT_NAME" in
+            pull_request | merge_group) base="$(git rev-parse --verify HEAD^1)" ;;
+          esac
+          python3 -I tools/family_ci.py report "$RUNNER_TEMP/family-parity" --parts 4 \
+            ${base:+--base "$base"}
+
+      - name: Fail unless each part passed
+        if: always()
+        env:
+          PARTS_RESULT: ${{ needs.family-parity-part.result }}
+        run: |
+          if [ "$PARTS_RESULT" != success ]; then
+            echo "::error::the family parity parts ended with '$PARTS_RESULT', not 'success'"
+            exit 1
+          fi
 
   # NOT a required check. It runs ALL of //:verify_core under --config=hermetic
   # (.bazelrc), where the sandbox mounts only /usr, /bin, /lib64, /lib and

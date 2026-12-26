@@ -114,6 +114,8 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **A local whose type has a method set is not released** (`sync.Mutex`, `bytes.Buffer`, `os.File`, a user struct with methods). A call to a function that the escape analysis cannot see also keeps its arguments alive. Both leak memory and are sound.
 - **No local of a method is released**, and an unbound temporary (`len(strings.ToUpper(x))`) has no release site.
 - **`arena {}` reaches only allocations that the compiler emits in the block** (`new`, `&T{}`). `append`, slice and map literals, string operations and every stdlib call are not in the arena.
+- **A map with an interface key type (`map[any]V`) has no hash index.** Each lookup, store and delete reads the entries one by one, so its time grows with the size of the map. Each other map with more than 8 entries has an index.
+- **Map hashing is deterministic.** Go gives each map a random seed, and Goo has one fixed seed, so a program does the same work in each run. A person who chooses the keys can thus make them collide, and a lookup then reads the entries one by one. Do not fill a large map with keys from an untrusted source.
 - **`goo test` has no subtests (`t.Run`), no benchmarks, no `-run` filter, no `-v`, no example tests and no coverage.** `TestMain` is rejected. A `package foo_test` file is compiled as part of `foo`.
 - **A method of a shim type does not satisfy an interface.** `any(&mu).(Locker)` for a `sync.Mutex` gives `false`, and `var l Locker = &mu` does not compile. The exception is `os.File.Write`.
 - **Everyday Go that the compiler refuses today**, each with an error and not with a wrong result:

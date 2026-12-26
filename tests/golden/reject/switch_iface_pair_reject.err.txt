@@ -1,0 +1,1 @@
+switch_iface_pair_reject.goo:8:7: error: switch cannot compare two interface values yet (any and any). Use a type switch.

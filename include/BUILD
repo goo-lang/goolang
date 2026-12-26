@@ -262,6 +262,14 @@ cc_library(
 )
 
 cc_library(
+    name = "init_order_h",
+    hdrs = ["init_order.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [":types_h"],
+)
+
+cc_library(
     name = "lane_ownership_h",
     hdrs = ["lane_ownership.h"],
     includes = ["."],

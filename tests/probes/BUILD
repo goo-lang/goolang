@@ -473,6 +473,17 @@ goo_valgrind_probe(
     },
 )
 
+# The work of a map operation does not grow with the size of the map. The probe
+# counts instructions, and a slice search in the same program is its control.
+goo_valgrind_probe(
+    name = "map_work_probe",
+    script = "//:scripts/map_work_probe.sh",
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "mw": ("map_work.goo", "on", []),
+    },
+)
+
 # The text below came from the Make recipe of this gate, deleted in Task 7.
 # A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
 #
@@ -550,9 +561,9 @@ goo_valgrind_probe(
     },
 )
 
-# arc_release_probe: 40 builds of 23 fixtures. The key of each build is the
-# name that scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" is
-# an IR check (--emit-llvm), not a program: its "binary" is the .ll text.
+# arc_release_probe: one row for each build. The key is the name that
+# scripts/arc_release_probe.sh passes to get_fixture_bin. "gaddr" and "lvslot" are
+# IR checks (--emit-llvm), not programs: their "binary" is the .ll text.
 _ARC_RELEASE_BUILDS = {
     "arc_off": ("arc_release_probe", "off", []),
     "arc_on": ("arc_release_probe", "on", []),
@@ -593,6 +604,7 @@ _ARC_RELEASE_BUILDS = {
     "arc_np_off": ("arc_release_nullable_ptr_probe", "off", []),
     "arc_np_on": ("arc_release_nullable_ptr_probe", "on", []),
     "arc_gaddr": ("arc_global_addressof_probe", "on", ["--emit-llvm"]),
+    "arc_lvslot": ("arc_loop_var_slot_probe", "on", ["--emit-llvm"]),
     "arc_mres": ("arc_release_method_result_probe", "on", []),
     "arc_tup_off": ("arc_release_tuple_probe", "off", []),
     "arc_tup_on": ("arc_release_tuple_probe", "on", []),
@@ -698,6 +710,7 @@ _ARENA_FREE_PROBE_NAMES = [
     "arena_named_result_probe",
     "arena_map_store_probe",
     "arena_go_method_probe",
+    "arena_go_args_probe",
     "arena_shadowed_probe",
 ]
 
@@ -782,6 +795,7 @@ goo_valgrind_probe(
         "arc_release",
         "arena_valgrind",
         "defer_panic_valgrind",
+        "map_work",
     ]
 ]
 
@@ -4035,15 +4049,16 @@ test_suite(
 )
 
 # Makefile recipe `embed-badtype-reject-probe` (Makefile:2094 at base c1f580e5, now deleted).
-# Embedding: only named types / pointers to named types can be embedded.
-# The recipe also fails on rc 124 (`timeout 10`: a compiler hang). The runner
-# has no compile timeout, so a hang here ends at the Bazel test timeout of the
-# `small` size, and the test fails the same way.
+# Embedding: two structs that hold each other by value have no size. The recipe
+# accepted ANY refusal, so the gate was green because of a defect: the compiler
+# refused to embed a struct that is declared after its use. The gate names the
+# diagnostic now, and it refuses the message of that defect. The rule for a type that
+# is not a named type has its own fixture, tests/golden/reject/embed_enum_type_reject.goo.
 goo_reject_probe(
     name = "embed_badtype_reject_probe__embed_badtype_reject",
     src = "//tests/probes/fixtures:embed-badtype-reject-probe/embed_badtype_reject.goo",
-    reject_only = True,
-    reason = "Makefile:2094 asserts a non-zero exit that is not a hang, and names no diagnostic",
+    stderr_contains = "invalid recursive type 'B'",
+    stderr_excludes = "must be a named type",
 )
 test_suite(
     name = "embed_badtype_reject_probe",
@@ -5810,7 +5825,9 @@ goo_script_probe(
 # included, and a live program or a panic never does (#549).
 goo_script_probe(
     name = "sim_deadlock_run",
-    size = "small",
+    # 24 programs on 40 seeds each. The asan job of CI needs 28 to 52 s for them,
+    # and one run reached the 60 s of "small" (2026-12-25).
+    size = "medium",
     script = "//:scripts/sim_deadlock_probe.sh",
     data = [
         "//src/runtime:goo_runtime_sim_archive",

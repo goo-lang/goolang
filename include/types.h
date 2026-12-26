@@ -354,6 +354,7 @@ typedef struct Variable {
     // when a capture is detected is rejected with a clear error instead of
     // silently under-promoting (see type_checker_record_capture).
     // Tail-appended per the no-header-deps convention (ast.h's M10 note).
+    // A package constant has its ConstDeclNode here (init_order.c).
     struct ASTNode* decl_node;
     // Closures Task 2: set alongside decl_node's VarDeclNode->is_captured
     // (type_checker_record_capture) when a nested func literal reads or
@@ -369,11 +370,11 @@ typedef struct Variable {
     // type_check_for_stmt's registration/marking sites (type_checker.c).
     // Capturing such a variable in a closure is REJECTED by
     // type_checker_record_capture (expression_checker.c): modern Go (1.22+)
-    // gives each iteration its OWN variable, but this compiler's promotion
-    // model has exactly one slot per declaration, which would silently
-    // compute pre-1.22 shared-slot results (the classic loop-capture bug)
-    // — reject-rather-than-deviate, per the #101 precedent. Per-iteration
-    // slots are the recorded follow-up; the `i := i` body-local copy is the
+    // gives each iteration its OWN variable. Codegen does so for a variable
+    // whose ADDRESS is taken (escape_outlives_iteration, function_codegen.c),
+    // and that rule does not see a capture. Until it does, a capture would
+    // silently compute pre-1.22 shared-slot results (the classic loop-capture
+    // bug), so it is refused; the `i := i` body-local copy is the
     // supported workaround (an ordinary local — capturable, and its slot is
     // minted per execution of the declaration; see
     // codegen_alloc_local_promoted's decl-site allocation note,
@@ -901,13 +902,18 @@ struct TypeChecker {
     // (type_checker_resolve_pending_decl).
     //
     // value_decl_order lists the const and var declarations of the LAST
-    // unit checked, in the order in which their checks finished: each one
-    // comes after every declaration its value names. Codegen emits them in
-    // this order (codegen_generate_unit_value_decls). The nodes are borrowed.
+    // unit checked: first in the order in which their checks finished, and
+    // then, after the function bodies, in Go's initialisation order, constants
+    // first where they can be (init_order.c). Codegen emits them in this order
+    // (codegen_generate_unit_value_decls). The nodes are borrowed.
     struct DeclUnit* decl_unit;
     struct ASTNode** value_decl_order;
     size_t value_decl_order_count;
     size_t value_decl_order_cap;
+
+    // The uses of the unit whose signatures and bodies are being checked
+    // (src/types/init_order.c). NULL outside that check.
+    struct InitOrder* init_order;
 
     // The number of names made for the results of `g(f())`.
     unsigned result_name_count;
