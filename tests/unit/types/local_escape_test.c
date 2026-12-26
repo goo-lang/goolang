@@ -17,6 +17,7 @@
 #include "types.h"
 #include "local_escape.h"
 #include "../goo_check.h"
+#include "seed_imports.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -1403,6 +1404,7 @@ int main(void) {
         // fail type-checking, which must not stop the analysis.
         TypeChecker* checker = type_checker_new();
         if (checker) {
+            seed_imports(checker, ast_root);
             type_check_program(checker, ast_root);
         }
 

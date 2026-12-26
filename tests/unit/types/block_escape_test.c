@@ -29,6 +29,7 @@
 #include "param_escape.h"
 #include "block_escape.h"
 #include "../goo_check.h"
+#include "seed_imports.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -298,6 +299,7 @@ static TestRow rows[] = {
         // the analysis decision is exercised here.
         18, "passed only to fmt.Println -> false (7a' whitelist, arena-eligible)",
         "package main\n"
+        "import \"fmt\"\n"
         "func f() {\n"
         "    arena {\n"
         "        p := new(int)\n"
@@ -349,6 +351,7 @@ static TestRow rows[] = {
         // callee-taint change must not leak into the plain-call path.
         21, "plain call is unaffected by the go-callee fix -> false",
         "package main\n"
+        "import \"fmt\"\n"
         "func f() {\n"
         "    arena {\n"
         "        p := new(int)\n"
@@ -776,6 +779,7 @@ int main(void) {
         // resulting (partially-checked) AST.
         TypeChecker* checker = type_checker_new();
         if (checker) {
+            seed_imports(checker, ast_root);
             type_check_program(checker, ast_root);
         }
 

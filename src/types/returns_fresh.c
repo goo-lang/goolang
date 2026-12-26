@@ -790,9 +790,8 @@ static void classify_value(FreshClassify* c, const ASTNode* v) {
         // as call_result_is_owned in release_decision.c.
         if (sel->expr && sel->expr->type == AST_IDENTIFIER && sel->selector
             && !names_a_variable(c, ((const IdentifierNode*)sel->expr)->name)
-            && strcmp(((const IdentifierNode*)sel->expr)->name, "qir") != 0
-            && shim_signature_is_non_retaining(((const IdentifierNode*)sel->expr)->name,
-                                               sel->selector) != 0) {
+            && sel->package_path && strcmp(sel->package_path, "qir") != 0
+            && shim_signature_is_non_retaining(sel->package_path, sel->selector) != 0) {
             return;
         }
     }

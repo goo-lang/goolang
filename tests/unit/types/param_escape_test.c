@@ -27,6 +27,7 @@
 #include "local_escape.h"
 #include "returns_fresh.h"
 #include "../goo_check.h"
+#include "seed_imports.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -250,6 +251,7 @@ static TestRow rows[] = {
         // a param only passed to it does NOT escape (was `true` pre-whitelist).
         17, "param passed to fmt.Println -> false (7a' whitelist, non-retaining)",
         "package main\n"
+        "import \"fmt\"\n"
         "func f(p *int) {\n"
         "    fmt.Println(p)\n"
         "}\n",
@@ -362,6 +364,25 @@ static TestRow rows[] = {
         "func f(p *int) {\n"
         "    strings := &Splitter{}\n"
         "    strings.Split(p)\n"
+        "}\n",
+        { { "f", 1, { true }, false, false } }, 1
+    },
+    {
+        35, "the standard package under an ALIAS -> false (the path decides, #657)",
+        "package main\n"
+        "import st \"strings\"\n"
+        "func f(s string) string {\n"
+        "    return st.TrimSpace(s)\n"
+        "}\n",
+        { { "f", 1, { false }, false, false } }, 1
+    },
+    {
+        36, "a user package under a STANDARD NAME -> true (the path decides, #657)",
+        // Before #657 the name `strings` was sufficient, so p did not escape.
+        "package main\n"
+        "import strings \"p/mine\"\n"
+        "func f(p *int) {\n"
+        "    strings.TrimSpace(p)\n"
         "}\n",
         { { "f", 1, { true }, false, false } }, 1
     },
@@ -769,7 +790,10 @@ static void run_fresh_row(const FreshRow* row) {
         return;
     }
     TypeChecker* checker = type_checker_new();
-    if (checker) type_check_program(checker, ast_root);
+    if (checker) {
+        seed_imports(checker, ast_root);
+        type_check_program(checker, ast_root);
+    }
 
     ParamEscapeResult* result = param_escape_analyze(ast_root);
     goo_check(result != NULL, "param_escape_analyze returned a result");
@@ -844,6 +868,7 @@ int main(void) {
         // (partially-checked) AST.
         TypeChecker* checker = type_checker_new();
         if (checker) {
+            seed_imports(checker, ast_root);
             type_check_program(checker, ast_root);
         }
 

@@ -112,6 +112,9 @@ int shim_signature_is_known_call(const char* package, const char* name);
 // — see the `non_retaining` field's comment in shim_signatures.c for the
 // soundness rule and the per-package proofs.
 //
+// `package` is the import path (SelectorExprNode.package_path), not the name
+// before the dot, which can be the name or the alias of a user package.
+//
 // The escape analyses reach this through goo_callee_is_non_retaining
 // (nonretaining.h), which is the single predicate they both consult.
 int shim_signature_is_non_retaining(const char* package, const char* name);

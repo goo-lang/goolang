@@ -54,13 +54,11 @@ bool goo_callee_is_non_retaining(const ASTNode* call_function) {
         // call was marked escaping purely because a C shim has no Goo body,
         // which made the whole ARC leg unable to reclaim anything.
         //
-        // Matching is on BOTH the package identifier and the selector, so
-        // `other.Println` is not whitelisted.
-        if (sel->expr && sel->expr->type == AST_IDENTIFIER) {
-            const char* pkg = ((const IdentifierNode*)sel->expr)->name;
-            return shim_signature_is_non_retaining(pkg, sel->selector) != 0;
-        }
-        return false;
+        // Matching is on BOTH the package and the selector, so `other.Println`
+        // is not whitelisted. The package is the one that the type checker
+        // found, not the name before the dot: with `import fmt "p/mine"`,
+        // fmt.Println is a function of p/mine and can keep its argument.
+        return shim_signature_is_non_retaining(sel->package_path, sel->selector) != 0;
     }
 
     return false;
