@@ -299,6 +299,7 @@ sim-quantum-schedule-probe	sim-quantum schedule probe	//tests/probes:sim_quantum
 sim-quantum-seed-probe	sim-quantum seed probe	//tests/probes:sim_quantum_seed_probe	tools/teeth/sim-quantum/sim-quantum-seed-probe.patch
 sim-quantum-selftest	self-test	//tests/probes:sim_quantum_selftest	tools/teeth/self-test/sim-quantum-selftest.patch
 sim-regression-selftest	self-test (sim regression)	//tests/probes:sim_regression_selftest	tools/teeth/self-test/sim-regression-selftest.patch
+sim-replay-demo-probe	script probe (sim replay demo)	//tests/probes:sim_replay_demo_probe	tools/teeth/sim-replay-demo/sim-replay-demo-probe.patch
 sim-sched-test	unit test binary	//tests/sim:sim_sched_test	tools/teeth/unit-test/sim-sched-test.patch
 sim-stack-guard-probe	script probe (sim regression)	//tests/probes:sim_stack_guard_probe	tools/teeth/sim-guard/sim-stack-guard-probe.patch
 slice-expr-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:slice_expr_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh

@@ -1,0 +1,27 @@
+package bank
+
+import (
+	"sync"
+	"testing"
+)
+
+func TestTwoTransfers(t *testing.T) {
+	alice := &account{id: 1, balance: 100}
+	bob := &account{id: 2, balance: 100}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		transfer(alice, bob, 30)
+	}()
+	go func() {
+		defer wg.Done()
+		transfer(bob, alice, 10)
+	}()
+	wg.Wait()
+
+	if alice.balance != 80 || bob.balance != 120 {
+		t.Errorf("alice has %d and bob has %d, want 80 and 120", alice.balance, bob.balance)
+	}
+}

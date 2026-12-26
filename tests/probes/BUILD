@@ -5852,6 +5852,19 @@ test_suite(
     ],
 )
 
+# The short demo of --sim. Its script checks each claim of demos/replay/README.md:
+# a rare deadlock, its replay with an identical trace, and the repaired code.
+goo_script_probe(
+    name = "sim_replay_demo_probe",
+    size = "small",
+    script = "//demos/replay:run_demo.sh",
+    data = [
+        "//demos/replay:packages",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
 # Package far under --sim. The contract compares the model of the network with
 # NNG, so it also builds a program for the real transport.
 goo_script_probe(
