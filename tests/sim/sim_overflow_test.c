@@ -23,7 +23,7 @@ typedef struct {
     uint64_t    right;
     const char* type;
     int32_t     is_signed;
-    const char* line;    /* the whole of stderr */
+    const char* line;    /* the whole of stderr, without the notices of ASan */
     const char* detail;  /* the end of the trace header */
 } overflow_case_t;
 
@@ -59,6 +59,39 @@ static void read_text(const char* path, char* buf, size_t size) {
     close(fd);
 }
 
+/* ASan writes a notice to stderr at the first coroutine switch, and a second one
+ * when a function that does not return runs on a coroutine stack. This removes
+ * only those lines, the same ones as scripts/strip_asan_notice.sh. An error
+ * report starts with "==PID==ERROR", so it stays and fails the test. */
+static void drop_asan_notices(char* text) {
+    static const char* const NOTICES[] = {
+        "WARNING: ASan doesn't fully support makecontext/swapcontext functions",
+        "WARNING: ASan is ignoring requested __asan_handle_no_return: ",
+        "False positive error reports may follow\n",
+        "For details see https://github.com/google/sanitizers/issues/189\n",
+    };
+    char* out = text;
+    for (char* line = text; *line != '\0';) {
+        size_t length = strcspn(line, "\n");
+        if (line[length] == '\n') length++;
+        const char* body = line;
+        if (strncmp(line, "==", 2) == 0) {
+            const char* pid_end = line + 2 + strspn(line + 2, "0123456789");
+            if (strncmp(pid_end, "==", 2) == 0) body = pid_end + 2;
+        }
+        bool notice = false;
+        for (size_t i = 0; i < sizeof(NOTICES) / sizeof(NOTICES[0]); i++) {
+            notice = notice || strncmp(body, NOTICES[i], strlen(NOTICES[i])) == 0;
+        }
+        if (!notice) {
+            memmove(out, line, length);
+            out += length;
+        }
+        line += length;
+    }
+    *out = '\0';
+}
+
 static int run_case(const char* base, const overflow_case_t* c) {
     char dir[DIR_MAX], err_path[DIR_MAX + 16], trace_path[DIR_MAX + 16];
     if (snprintf(dir, sizeof(dir), "%s/%s", base, c->leaf) >= (int)sizeof(dir) ||
@@ -89,6 +122,7 @@ static int run_case(const char* base, const overflow_case_t* c) {
     }
     static char err[TEXT_MAX], trace[TEXT_MAX];
     read_text(err_path, err, sizeof(err));
+    drop_asan_notices(err);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != SIM_OVERFLOW) {
         fprintf(stderr, "sim_overflow_test: %s: status 0x%x, want exit %d; stderr: %s\n",
                 c->leaf, status, (int)SIM_OVERFLOW, err);
