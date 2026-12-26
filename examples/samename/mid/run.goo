@@ -1,0 +1,33 @@
+// This package has two files, and each gives the name `util` to another package.
+package mid
+
+import (
+	"./samename/b/util"
+	f "fmt"
+)
+
+func Run() string {
+	t := util.New(5)
+	t.Add(1)
+	var u util.T
+	u.Add(3)
+	get := u.String
+	return f.Sprint(t.String(), get(), t.N, u.N, util.Count(), util.K, util.Name)
+}
+
+func Box() any { return util.New(8) }
+
+func Is(v any) bool { return util.Is(v) }
+
+func Secret(v any) int { return util.Secret(v) }
+
+// A constant of the other file calls this function when the program compiles. `util` is
+// the package of this file there too, so 200 + 100 does not fit in Small.
+func fits(n int) int {
+	var t util.Small = 200
+	t += 100
+	if t > 200 {
+		return n
+	}
+	return 0
+}

@@ -1,0 +1,59 @@
+// One of two packages with the name `util` (examples/pkg_same_name.goo). The other has
+// the same functions with other results, and a T with another layout.
+package util
+
+import other "./samename/a/util"
+
+const K = 20
+
+const Name = "b"
+
+type T struct {
+	First, Second string
+	N int
+}
+
+type Small uint8
+
+type hidden interface{ secret() int }
+
+var count int
+
+func New(n int) T {
+	count += 100
+	return T{First: "x", Second: "y", N: n}
+}
+
+func Count() int { return count }
+
+func (t T) String() string { return Name + t.First + t.Second }
+
+func (t *T) Add(n int) { t.N += n * 20 }
+
+func (t T) secret() int { return t.N + K }
+
+func Box(n int) any { return New(n) }
+
+func Is(v any) bool {
+	_, ok := v.(T)
+	return ok
+}
+
+func Secret(v any) int {
+	if h, ok := v.(hidden); ok {
+		return h.secret()
+	}
+	return -1
+}
+
+func Fill(comptime n int, x int) int { return n*x + 20 }
+
+type Node struct{ uses int }
+
+func (n *Node) Keep() { n.uses++ }
+
+func KeepOther() {
+	n := other.Node{}
+	n.Values[0] = 7
+	n.Keep()
+}

@@ -119,24 +119,15 @@ static int type_returns_any_qubit(const Type* ret) {
     return 0;
 }
 
-// Resolve `<pkg>.<sel>(...)` against the persistent top-level `TYPE_PACKAGE`
-// marker for `"qir"` (alias-safe, identical to `lane_call_is_lanes_selector`).
-static int qir_call_is_qir_selector(TypeChecker* checker, ASTNode* call_expr,
-                                    const char** out_selector) {
+// True when the type checker found that `call_expr` calls a function of "qir", as
+// lane_call_is_lanes_selector does for "lanes".
+static int qir_call_is_qir_selector(ASTNode* call_expr, const char** out_selector) {
     if (!call_expr || call_expr->type != AST_CALL_EXPR) return 0;
     CallExprNode* call = (CallExprNode*)call_expr;
     if (!call->function || call->function->type != AST_SELECTOR_EXPR) return 0;
 
-    SelectorExprNode* sel = (SelectorExprNode*)call->function;
-    if (!sel->expr || sel->expr->type != AST_IDENTIFIER) return 0;
-    IdentifierNode* pkg_ident = (IdentifierNode*)sel->expr;
-
-    Variable* pkg_marker = type_checker_lookup_variable(checker, pkg_ident->name);
-    if (!pkg_marker || !pkg_marker->package) return 0;
-    if (!pkg_marker->package->import_path ||
-        strcmp(pkg_marker->package->import_path, "qir") != 0) {
-        return 0;
-    }
+    const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
+    if (!sel->package_path || strcmp(sel->package_path, "qir") != 0) return 0;
 
     if (out_selector) *out_selector = sel->selector;
     return 1;
@@ -304,7 +295,7 @@ static int qir_consume_qubit_rhs(QirWalkContext* ctx, ASTNode* rhs,
     if (rhs->type == AST_CALL_EXPR) {
         CallExprNode* call = (CallExprNode*)rhs;
         const char* sel = NULL;
-        if (qir_call_is_qir_selector(ctx->checker, rhs, &sel)) {
+        if (qir_call_is_qir_selector(rhs, &sel)) {
             if (sel && strcmp(sel, "Alloc") == 0) {
                 return 1;
             }
@@ -358,7 +349,7 @@ static void qir_error_overwrite_live(QirWalkContext* ctx, Position pos,
 static void qir_check_call_expr(QirWalkContext* ctx, ASTNode* expr, int result_is_bound) {
     CallExprNode* call = (CallExprNode*)expr;
     const char* qir_sel = NULL;
-    int is_qir = qir_call_is_qir_selector(ctx->checker, expr, &qir_sel);
+    int is_qir = qir_call_is_qir_selector(expr, &qir_sel);
 
     if (is_qir && qir_selector_is_producer(qir_sel)) {
         if (!result_is_bound) {

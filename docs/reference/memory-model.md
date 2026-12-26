@@ -163,6 +163,15 @@ length while the block count holds. The figures in this section are for a progra
   pointer-receiver and `go` triggers use the same allocation path and were NOT
   measured separately.
   docs/adr/0005-measurements/2026-11-24-addr-promotion.md.
+  **The facts of a standard function are found by the path of its package**
+  (#657, 2026-12-26). The table in `shim_signatures.c` says that `fmt.Println`
+  keeps no argument and that `strings.Split` gives new memory. The analyses read
+  `SelectorExprNode.package_path`, which the type checker writes, and never the
+  name before the dot. A user package can have the name or the alias `strings`,
+  and its functions can keep what they get. The standard package can have an alias
+  too, and it keeps its facts. A selector with no path gets the safe answer.
+  Fixtures: examples/pkg_named_strings.goo, examples/pkg_alias_fmt.goo and
+  tests/arc_uaf/std_package_alias.goo.
   **A pointer-receiver METHOD VALUE is promoted like the call it stands for**
   (fix/method-value-promote, 2026-12-12). `f := t.reg; f()` with
   `func (t *T) reg() { G = t }` left G pointing at a dead stack slot on main:

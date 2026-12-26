@@ -747,12 +747,12 @@ static int comptime_instantiate(CodeGenerator* codegen, TypeChecker* checker,
     // `Fill__n4`) and `cpkg.Fill` can never share an instance
     // (struct-interning-hazard discipline, applied to function symbols). The
     // call site (codegen_generate_pkg_selector_call, call_codegen.c) rebuilds
-    // the identical string from the same package name + selector + values. A
+    // the identical string from the same import path + selector + values. A
     // local (non-package) comptime function has owner_pkg == NULL and keeps its
     // bare `<name>__n<v>` mangling, byte-identical to before this task.
     char* pkg_base = NULL;
-    if (fn_var->owner_pkg && fn_var->owner_pkg->name) {
-        pkg_base = codegen_pkg_mangled_symbol(fn_var->owner_pkg->name, fn_var->name);
+    if (fn_var->owner_pkg) {
+        pkg_base = codegen_pkg_mangled_symbol(fn_var->owner_pkg->import_path, fn_var->name);
         if (!pkg_base) return 0;
     }
     char* sym = codegen_mangle_comptime_instance(pkg_base ? pkg_base : fn_var->name,

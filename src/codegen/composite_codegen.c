@@ -761,18 +761,10 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
     // Package value-members (math.Pi, later os.Args): the base is a bare
     // package identifier, which has no value to generate — intercept
     // before the general base-expression path.
-    if (selector->expr && selector->expr->type == AST_IDENTIFIER) {
-        IdentifierNode* pkg = (IdentifierNode*)selector->expr;
-        // Task B (alias imports): canonical dispatch key, matching the
-        // call-dispatch chain in call_codegen.c — see that site's comment.
-        const char* dispatch_pkg = type_checker_pkg_dispatch_name(checker, pkg->name);
+    if (selector->package_path) {
+        const char* dispatch_pkg = selector->package_path;
         // Arc 12 (p) rider: the GENERAL exports-backed const leg runs
-        // FIRST — the shim intercepts below match on the bare name
-        // string, so a USER source package that happens to be named
-        // `math` otherwise gets the hardcoded ConstReal pi emitted into
-        // whatever type the checker resolved from its REAL export (a
-        // silent checker/codegen divergence; found by the arc-12 review's
-        // shadowing probes). Genuine shim packages carry no folded
+        // FIRST. Genuine shim packages carry no folded
         // integer exports (empty or type-only exports scopes), so this
         // leg no-ops for them and the intercepts behave as before.
         {
@@ -796,11 +788,7 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
             }
         }
         double math_value = 0.0;
-        // A local, parameter or field named `math` has a value type here. Only
-        // a base that the checker typed as a package may read the math table.
-        const bool base_is_package = pkg->base.node_type == NULL ||
-                                     pkg->base.node_type->kind == TYPE_PACKAGE;
-        if (base_is_package && strcmp(dispatch_pkg, "math") == 0 &&
+        if (strcmp(dispatch_pkg, "math") == 0 &&
             goo_math_const(selector->selector, &math_value)) {
             LLVMValueRef pi = LLVMConstReal(LLVMDoubleTypeInContext(codegen->context),
                                             math_value);
@@ -950,7 +938,7 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
             : NULL;
         if (mvar && mvar->type && mvar->type->kind == TYPE_FUNCTION) {
             // P4.3: package-owned receiver methods are DEFINED under a
-            // goo_pkg__<pkg>__ prefixed symbol (function_codegen.c). Pass
+            // goo_pkg__<path>__ prefixed symbol (function_codegen.c). Pass
             // that prefixed name — not the bare one — into
             // codegen_generate_method_value: it both looks up the
             // DEFINITION under this name (LLVMGetNamedFunction) and derives
@@ -963,7 +951,7 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
             char* pkg_emit_name = NULL;
             Package* owner_pkg = type_receiver_owner_package(lookup_type);
             if (owner_pkg) {
-                pkg_emit_name = codegen_pkg_mangled_symbol(owner_pkg->name, mangled);
+                pkg_emit_name = codegen_pkg_mangled_symbol(owner_pkg->import_path, mangled);
                 if (!pkg_emit_name) {
                     // Review-fix (CRITICAL hardening): never degrade a
                     // package-owned bind to the bare name — a same-named

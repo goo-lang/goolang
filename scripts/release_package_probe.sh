@@ -13,7 +13,7 @@
 #
 #   1. The test program MUST import a vendored goostd package. A `fmt`-only
 #      hello-world compiles and runs with lib/goostd DELETED, because the eight
-#      shim packages (is_stdlib_shim_import, src/compiler/goo.c) are inside
+#      shim packages (type_checker_is_shim_import, src/types/type_checker.c) are inside
 #      bin/goo and never call goo_gooroot_dir(). The obvious probe passes
 #      forever while testing nothing.
 #   2. It MUST run from an unrelated cwd. From the repo root the cwd fallback

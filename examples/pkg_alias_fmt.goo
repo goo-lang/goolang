@@ -1,0 +1,31 @@
+// A user package under the alias of a standard package (#657). See
+// examples/pkg_named_strings.goo. The local t must go to the heap, because this
+// Println keeps the pointer to it.
+//
+// Expected output: `go run` of the same program (Go 1.27.5).
+package main
+
+import (
+	fmt "./stdnames/strings"
+	std "fmt"
+)
+
+func clobber() int {
+	var a [64]int
+	for i := range a {
+		a[i] = 900 + i
+	}
+	return a[7]
+}
+
+func f(n int) {
+	var t fmt.T
+	t.V[0] = n
+	fmt.Println(&t)
+}
+
+func main() {
+	f(41)
+	clobber()
+	std.Println(fmt.First())
+}

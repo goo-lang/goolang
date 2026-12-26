@@ -250,11 +250,11 @@ static bool escape_method_keeps_receiver(const Type* recv, const char* sel) {
     const ParamEscapeResult* pe = cg ? cg->param_escape : NULL;
     const ASTNode* prog = cg ? cg->local_escape_program : NULL;
     if (!pe || !prog || prog->type != AST_PROGRAM) { return true; }
+    // Both are NULL for main. Not the names, because two packages can have one name.
+    if (type_receiver_owner_package(recv) != g_escape.checker->current_package) { return true; }
+    // The entry package of `goo test` has no owner either, and it keeps the safe answer.
     const char* pkg = ((const ProgramNode*)prog)->package_name;
-    const Package* owner = type_receiver_owner_package(recv);
-    // A NULL owner means the type is declared in main.
-    const char* owner_pkg = owner ? owner->name : "main";
-    if (!pkg || !owner_pkg || strcmp(pkg, owner_pkg) != 0) { return true; }
+    if (!g_escape.checker->current_package && (!pkg || (strcmp(pkg, "main") != 0))) { return true; }
     bool found = false;
     for (size_t i = 0; i < pe->count; i++) {
         const ParamEscapeSummary* ps = &pe->summaries[i];
@@ -1063,6 +1063,24 @@ LLVMValueRef codegen_alloc_local(CodeGenerator* codegen, LLVMTypeRef type, const
     return codegen_alloc_local_promoted(codegen, type, name, 0);
 }
 
+#if LLVM_AVAILABLE
+// The function `<base><suffix>`, which has no body when this call made it. The name is
+// the only key of a thunk, so it must be complete: a symbol holds an import path and
+// has no longest length.
+static LLVMValueRef get_or_add_thunk(CodeGenerator* codegen, const char* base, const char* suffix,
+                                     LLVMTypeRef type) {
+    char* name = xmalloc(strlen(base) + strlen(suffix) + 1U);
+    (void)stpcpy(stpcpy(name, base), suffix);
+    LLVMValueRef thunk = LLVMGetNamedFunction(codegen->module, name);
+    if (!thunk) {
+        thunk = LLVMAddFunction(codegen->module, name, type);
+        LLVMSetLinkage(thunk, LLVMInternalLinkage);
+    }
+    free(name);
+    return thunk;
+}
+#endif
+
 // Get-or-create the value-thunk for named function `name` (Goo type
 // `fn_type`, LLVM global `named_fn`): `<name>.__thunk(env, params...) =
 // named_fn(params...)`. `env` (thunk param 0) is ignored — a named function
@@ -1085,7 +1103,7 @@ LLVMValueRef codegen_alloc_local(CodeGenerator* codegen, LLVMTypeRef type, const
 // a second call for the same function returns the existing thunk, matching
 // the spec's "once per (function, module)" requirement. The thunk's base
 // name is taken from named_fn's OWN LLVM symbol (not the bare `name` param)
-// so a package-mangled function (goo_pkg__<pkg>__<base>) gets a correctly
+// so a package-mangled function (goo_pkg__<path>__<base>) gets a correctly
 // disambiguated thunk instead of colliding with a same-named function in
 // another package; `name` is used only as a defensive fallback if that
 // lookup is empty.
@@ -1106,17 +1124,12 @@ LLVMValueRef codegen_get_func_thunk(CodeGenerator* codegen, TypeChecker* checker
     const char* llvm_name = LLVMGetValueName2(named_fn, &base_len);
     const char* base_name = (llvm_name && base_len > 0) ? llvm_name : name;
 
-    char thunk_name[256];
-    snprintf(thunk_name, sizeof(thunk_name), "%s.__thunk", base_name);
-    LLVMValueRef existing = LLVMGetNamedFunction(codegen->module, thunk_name);
-    if (existing) return existing;
-
     LLVMTypeRef thunk_ty = codegen_get_funcval_call_type(codegen, fn_type);
     LLVMTypeRef named_fn_ty = codegen_get_function_type(codegen, fn_type);
     if (!thunk_ty || !named_fn_ty) return NULL;
 
-    LLVMValueRef thunk = LLVMAddFunction(codegen->module, thunk_name, thunk_ty);
-    LLVMSetLinkage(thunk, LLVMInternalLinkage);
+    LLVMValueRef thunk = get_or_add_thunk(codegen, base_name, ".__thunk", thunk_ty);
+    if (LLVMCountBasicBlocks(thunk) > 0U) return thunk;
 
     // Emit the thunk body, saving/restoring the outer insert point.
     LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
@@ -1180,17 +1193,12 @@ LLVMValueRef codegen_get_method_bound_thunk(CodeGenerator* codegen, Type* stripp
     if (method_type->kind != TYPE_FUNCTION || stripped_type->kind != TYPE_FUNCTION) return NULL;
     if (method_type->data.function.param_count == 0) return NULL;  // no receiver: not a method
 
-    char thunk_name[300];
-    snprintf(thunk_name, sizeof(thunk_name), "%s.__bound_thunk", mangled_name);
-    LLVMValueRef existing = LLVMGetNamedFunction(codegen->module, thunk_name);
-    if (existing) return existing;
-
     LLVMTypeRef thunk_ty = codegen_get_funcval_call_type(codegen, stripped_type);
     LLVMTypeRef method_llvm_ty = codegen_get_function_type(codegen, method_type);
     if (!thunk_ty || !method_llvm_ty) return NULL;
 
-    LLVMValueRef thunk = LLVMAddFunction(codegen->module, thunk_name, thunk_ty);
-    LLVMSetLinkage(thunk, LLVMInternalLinkage);
+    LLVMValueRef thunk = get_or_add_thunk(codegen, mangled_name, ".__bound_thunk", thunk_ty);
+    if (LLVMCountBasicBlocks(thunk) > 0U) return thunk;
 
     LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
     LLVMBasicBlockRef entry = LLVMAppendBasicBlockInContext(codegen->context, thunk, "entry");
@@ -1751,7 +1759,7 @@ static int codegen_predeclare_function(CodeGenerator* codegen, TypeChecker* chec
     LLVMTypeRef lowered_ret = codegen_type_to_llvm(codegen, return_type);
     if (!lowered_ret) return 1;
 
-    // Method mangling (T__m) then package prefixing (goo_pkg__<pkg>__...).
+    // Method mangling (T__m) then package prefixing (goo_pkg__<path>__...).
     char* mangled = NULL;
     const char* emit_name = func_decl->name;
     if (func_decl->receiver) {
@@ -1845,7 +1853,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     }
 
     // stdlib Phase 0 (Task 4): a non-main package's top-level functions (plain
-    // AND methods) are emitted under a mangled symbol `goo_pkg__<pkg>__<base>`
+    // AND methods) are emitted under a mangled symbol `goo_pkg__<path>__<base>`
     // so they never collide with main's bare names in the shared module. The
     // main package (checker->current_package == NULL) is UNCHANGED — bare names
     // — which keeps the no-import path byte-identical. `emit_name` (the bare
@@ -2568,12 +2576,7 @@ static int codegen_apply_local_init_pipeline(CodeGenerator* codegen, TypeChecker
 // string with no ARC header. A user !T function may return a string it
 // shares, so a Goo callee never qualifies.
 //
-// The checks mirror the call's own lowering: the identifier must be the
-// IMPORT of "os" (a local named os does not count), and a source package's
-// goo_pkg__<pkg>__ReadFile, which codegen_generate_pkg_selector_call prefers
-// over the shim, must not exist.
-static bool error_arm_is_fresh_message(CodeGenerator* codegen, TypeChecker* checker,
-                                       const ASTNode* value) {
+static bool error_arm_is_fresh_message(const ASTNode* value) {
     if (!value || value->type != AST_CALL_EXPR) {
         return false;
     }
@@ -2582,27 +2585,8 @@ static bool error_arm_is_fresh_message(CodeGenerator* codegen, TypeChecker* chec
         return false;
     }
     const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
-    if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector ||
-        strcmp(sel->selector, "ReadFile") != 0) {
-        return false;
-    }
-
-    const char* ident = ((const IdentifierNode*)sel->expr)->name;
-    // The parser never builds a nameless identifier; the lookup and the
-    // symbol name below both read it.
-    GOO_ASSERT(ident != NULL);
-    const Variable* marker = type_checker_lookup_variable(checker, ident);
-    if (!marker || !marker->package || !marker->package->import_path ||
-        strcmp(marker->package->import_path, "os") != 0) {
-        return false;
-    }
-
-    char sym[256];
-    int n = snprintf(sym, sizeof sym, "goo_pkg__%s__ReadFile", ident);
-    if ((n < 0) || ((size_t)n >= sizeof sym)) {
-        return false;
-    }
-    return LLVMGetNamedFunction(codegen->module, sym) == NULL;
+    return sel->package_path && strcmp(sel->package_path, "os") == 0 &&
+           strcmp(sel->selector, "ReadFile") == 0;
 }
 #endif
 
@@ -2806,7 +2790,7 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
             boxed = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(from_str), from_str, fargs, 1, "err.boxed");
             // The error now holds a copy of the message. A NULL release plan is
             // the GOO_ARC_RELEASE=0 kill switch, which emits no release at all.
-            if (codegen->release_plan && error_arm_is_fresh_message(codegen, checker, var_decl->values)) {
+            if (codegen->release_plan && error_arm_is_fresh_message(var_decl->values)) {
                 LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
                 LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
                 if (!rel_fn) {

@@ -221,6 +221,7 @@ static ASTNode* clone_const_type(const ASTNode* n) {
     basic->base.tail = NULL;
     basic->name = xstrdup(src->name);
     basic->package = src->package ? xstrdup(src->package) : NULL;
+    basic->package_path = src->package_path;
     return (ASTNode*)basic;
 }
 
@@ -715,6 +716,7 @@ ASTNode* selector_expr_new(ASTNode* expr, ASTNode* ident_node) {
     selector->expr = expr;
     selector->selector = xstrdup(ident->name);
     selector->constant = NULL;
+    selector->package_path = NULL;
     ast_node_free(ident_node);
     return (ASTNode*)selector;
 }

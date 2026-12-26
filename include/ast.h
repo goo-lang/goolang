@@ -319,6 +319,10 @@ typedef struct {
     ASTNode base;
     char* path;
     char* alias;    // Optional alias
+    // The path that identifies the package, also when two files spell it in two
+    // ways ("p" and "./p"). The driver writes it when it resolves the import. NULL
+    // for a package with no source, such as "fmt", whose `path` identifies it.
+    char* package_path;
 } ImportSpecNode;
 
 // Function declaration
@@ -698,6 +702,11 @@ typedef struct {
     struct ASTNode* expr;
     char* selector;
     struct ASTNode* constant;  // see ast_constant_slot
+    // The import path of the package that `expr` names, set by the type checker.
+    // NULL when `expr` is anything else. The text of `expr` does not say this:
+    // `strings` can be a variable, an alias, or a user package. Borrowed from the
+    // Package, which the type checker owns.
+    const char* package_path;
 } SelectorExprNode;
 
 // Basic type
@@ -710,6 +719,9 @@ typedef struct {
     // site (parser.y's type_name arms, the embedded-field helper,
     // ast_type_clone) must initialize/clone this explicitly.
     char* package;
+    // The import path of `package`, which the type checker writes when it finds the
+    // type. Codegen has no scope with the imports of the file. The Package owns it.
+    const char* package_path;
 } BasicTypeNode;
 
 // Array type
@@ -916,6 +928,7 @@ typedef struct {
     char** field_names;           // NULL if positional; otherwise parallel array
     size_t field_count;
     char* type_package;           // Task 11: `pkg` of `pkg.T{...}`, owned; NULL for a local type (TAIL field)
+    const char* package_path;     // import path of type_package, as in BasicTypeNode
 } StructLiteralNode;
 
 // Goo Extensions

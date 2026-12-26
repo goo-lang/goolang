@@ -19,42 +19,51 @@
 #include <fcntl.h>
 #include <errno.h>
 
-// P4.3 (packages-B): the single source of truth for the `goo_pkg__<pkg>__
-// <base>` mangling scheme, taking the package NAME directly rather than
-// reading it off checker->current_package. codegen_package_symbol_name
-// (below) covers the DEFINITION side, where the current package being
-// codegen'd IS the owner. Cross-package method CALL/VALUE sites need the
-// opposite direction: codegen'ing main (current_package == NULL) but
-// calling a method whose RECEIVER type is owned by some OTHER, already-
-// compiled package (type_receiver_owner_package, types.h) — this variant
-// lets those call sites build the exact same symbol from that package's own
-// name. Returns NULL if either argument is NULL/empty; malloc'd, caller frees.
-char* codegen_pkg_mangled_symbol(const char* pkg_name, const char* base) {
-    if (!pkg_name || !pkg_name[0] || !base) return NULL;
-    size_t need = strlen("goo_pkg__") + strlen(pkg_name) + strlen("__")
-                + strlen(base) + 1;
-    char* out = malloc(need);
-    if (!out) return NULL;
-    snprintf(out, need, "goo_pkg__%s__%s", pkg_name, base);
-    return out;
+// The symbol of `base` in the package with the import path `path`:
+// `goo_pkg__<path>__<base>`. The path and not the name of the package, because a
+// program can import `a/util` and `b/util`. The caller frees the result.
+//
+// Two different pairs never give one symbol. The first `__` after the prefix ends
+// the path, so each `_` that could make an earlier one goes in as `%5f`, and `%`
+// goes in as `%25`.
+char* codegen_pkg_mangled_symbol(const char* path, const char* base) {
+    if (!path || !path[0] || !base) { return NULL; }
+    static const char prefix[] = "goo_pkg__";
+    static const char escaped_underscore[] = "%5f";
+    static const char escaped_percent[] = "%25";
+    const size_t path_len = strlen(path);
+    char* symbol = xmalloc(sizeof(prefix) + (path_len * (sizeof(escaped_percent) - 1U)) + strlen(base) + 2U);
+    char* out = stpcpy(symbol, prefix);
+    for (size_t i = 0; i < path_len; i++) {
+        const bool can_end_path = (path[i] == '_') && ((path[i + 1U] == '_') || (path[i + 1U] == '\0'));
+        if (can_end_path) {
+            out = stpcpy(out, escaped_underscore);
+        } else if (path[i] == '%') {
+            out = stpcpy(out, escaped_percent);
+        } else {
+            *out = path[i];
+            out++;
+        }
+    }
+    (void)stpcpy(stpcpy(out, "__"), base);
+    return symbol;
 }
 
 // stdlib Phase 0 (Task 4): compute the LLVM symbol name for a top-level symbol
 // emitted while codegenning a non-main package. For the main package
 // (checker->current_package == NULL) this returns NULL and callers keep the
 // BARE name, so the no-import path is byte-identical. Otherwise it returns a
-// malloc'd `goo_pkg__<pkg>__<base>` (caller frees). `base` is the type-checker
+// malloc'd `goo_pkg__<path>__<base>` (caller frees). `base` is the type-checker
 // lookup key — the bare function name for a plain/top-level function, or the
 // method-mangled `T__m` for a method — so BOTH plain functions and methods (and
 // any future top-level symbol) get the package prefix and never collide with
 // main's bare symbols. This is the single source of truth for cross-package
 // mangling, shared by function_codegen.c and error_union_codegen.c.
 char* codegen_package_symbol_name(TypeChecker* checker, const char* base) {
-    if (!checker || !checker->current_package
-                 || !checker->current_package->name || !base) {
+    if (!checker || !checker->current_package) {
         return NULL;
     }
-    return codegen_pkg_mangled_symbol(checker->current_package->name, base);
+    return codegen_pkg_mangled_symbol(checker->current_package->import_path, base);
 }
 
 // Code generator initialization and cleanup
@@ -667,15 +676,15 @@ int codegen_generate_unit_value_decls(CodeGenerator* codegen, TypeChecker* check
     }
 
     int ok = 1;
-    checker->in_codegen = true;
     for (size_t i = 0; ok && i < checker->value_decl_order_count; i++) {
         ok = codegen_generate_declaration(codegen, checker, checker->value_decl_order[i]);
     }
-    checker->in_codegen = false;
     return ok;
 }
 
-static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
+// Main code generation entry point
+int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
+    if (!codegen || !checker || !program) { return 0; }
 #if !LLVM_AVAILABLE
     codegen_error(codegen, program->pos, "LLVM support not available");
     return 0;
@@ -837,15 +846,6 @@ static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNod
     }
 
     return codegen->error_count == 0;
-}
-
-// Main code generation entry point
-int codegen_generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNode* program) {
-    if (!codegen || !checker || !program) { return 0; }
-    checker->in_codegen = true;
-    const int ok = generate_program(codegen, checker, program);
-    checker->in_codegen = false;
-    return ok;
 }
 
 // Comptime value params Task 3: does this (non-method) function declaration

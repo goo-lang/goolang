@@ -1,0 +1,16 @@
+// The standard packages, for a program that also has user packages with their names.
+package usestd
+
+import (
+	"errors"
+	"strings"
+)
+
+func Words(text string) string { return strings.Join(strings.Split(text, "-"), "+") }
+
+func Upper(text string) string { return strings.ToUpper(text) }
+
+func Same() bool {
+	err := errors.New("x")
+	return errors.Is(err, err)
+}

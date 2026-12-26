@@ -172,7 +172,7 @@ static const ShimSignature SHIM_TABLE[] = {
     { "qsim", "Prob",    SHIM_RET_FLOAT64, PARAMS_INT64_INT64, NPARAMS(PARAMS_INT64_INT64), 0, 1, 0 },
     // strings: Contains/ToUpper/ToLower/Split/Join stay in this table as
     // the FALLBACK below source exports (goostd/strings) — see
-    // is_stdlib_shim_import's doc comment in goo.c for why `strings` walks
+    // type_checker_is_shim_import (type_checker.c): `strings` is not in it, so it walks
     // as a source package while still routing some symbols through here.
     //
     // NON-RETAINING, all six, and each one COPIES into a fresh goo_alloc

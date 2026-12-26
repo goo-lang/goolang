@@ -6,7 +6,7 @@
 // P4.1: a single declarative table of every stdlib-shim CALLABLE symbol
 // (fmt/os/math/strings/strconv/errors — the four hardcoded-shim packages
 // plus the two source packages that still fall back to a shim per-symbol,
-// see is_stdlib_shim_import's doc comment in goo.c). This replaces the old
+// see type_checker_is_shim_import in type_checker.c). This replaces the old
 // param-less `type_function(NULL, 0, ret)` stubs in stdlib_package_lookup
 // (expression_checker.c) with REAL parameter lists, so the ordinary call
 // checker (check_signature) can validate arity and argument types for a
@@ -111,6 +111,9 @@ int shim_signature_is_known_call(const char* package, const char* name);
 // unknown pair, and 0 for every shim whose runtime body has not been audited
 // — see the `non_retaining` field's comment in shim_signatures.c for the
 // soundness rule and the per-package proofs.
+//
+// `package` is the import path (SelectorExprNode.package_path), not the name
+// before the dot, which can be the name or the alias of a user package.
 //
 // The escape analyses reach this through goo_callee_is_non_retaining
 // (nonretaining.h), which is the single predicate they both consult.

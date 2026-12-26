@@ -1,0 +1,18 @@
+// One directory is one package, however an import spells its path (#654).
+//
+// With one package for each spelling, each has its own `count`, and `x.T` is not `y.T`.
+// Go refuses the path of `y`, so the expected output is by hand: the same program with
+// the path of `x` in each import gives these values in Go 1.27.5.
+package main
+
+import (
+	x "./samename/a/util"
+	y "./samename//a/./util/"
+	z "samename/a/util"
+)
+
+func main() {
+	var t x.T = y.New(5)
+	t = z.New(6)
+	println(t.N, x.Count(), y.Count(), z.Count())
+}

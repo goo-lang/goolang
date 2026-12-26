@@ -1,0 +1,32 @@
+// The escape analysis must not take a method for the method of another package (#654).
+//
+// `n.Keep()` in the function KeepOther of `b/util` calls the Keep of `a/util`, which
+// keeps `n`. The analysis compared the names of the two packages, which are equal, and
+// read the summary of the Keep of `b/util`. So `n` stayed on the stack, and a later call
+// wrote over it.
+//
+// Expected output: Go 1.27.5.
+package main
+
+import (
+	"./samename/a/util"
+	other "./samename/b/util"
+	"fmt"
+)
+
+func fill() []int {
+	xs := make([]int, 4)
+	for i := range xs {
+		xs[i] = 900 + i
+	}
+	return xs
+}
+
+func main() {
+	other.KeepOther()
+	xs := fill()
+	fmt.Println(util.Kept(), xs[0])
+	var own other.Node
+	own.Keep()
+	fmt.Println(util.Kept())
+}

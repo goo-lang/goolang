@@ -309,6 +309,13 @@ the list above. The alias binds only for the ENTRY program's own imports —
 pulled it in. Markers are seeded into one global scope, so where a diamond
 reaches the same package both aliased and plain, the first alias wins.
 
+> **Note, 2026-12-26 (issue #654).** That constraint is gone. An import now binds a
+> name in the scope of its own file, for the entry program and for each package
+> (`bind_file_imports`, `src/types/type_checker.c`). An alias works in each file, and
+> two files can give one name to two packages. The names
+> `seed_imported_stdlib_markers`, `is_stdlib_shim_import` and `top_level` in this
+> document are history.
+
 ## What sub-project B will cost
 
 Recorded here so this ADR does not imply the package manager is as cheap as
@@ -338,6 +345,9 @@ than an earlier draft of this ADR claimed.
    per-file import scope and rename imports (`import foo "host/a/pkg"`);
    Goo seeds globally and has neither. **So item 2 is a type-checker change,
    not a resolver change** — which is not where the first draft looked.
+   *Note, 2026-12-26: issue #654 made this change. The scope of an import is its
+   file, and a symbol holds the full import path (`codegen_pkg_mangled_symbol`,
+   `src/codegen/codegen.c`), so two packages with one name do not collide.*
 3. Nothing reads `goo.mod`. A parser and a resolver are new.
 4. Eight package names resolve through a hardcoded C shim
    (`is_stdlib_shim_import()`, `src/compiler/goo.c:719-732`). A fetched

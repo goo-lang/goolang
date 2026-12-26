@@ -1,0 +1,33 @@
+// A variable with the name of an imported package is not that package (#654).
+//
+// The ownership pass of `lanes` found a call by the name before the dot, after the scope
+// of the function was closed. So `lanes.Partition(xs, 2)` of this local variable moved
+// `xs`, and the compiler refused the next use of it.
+package main
+
+import (
+	"fmt"
+	"lanes"
+)
+
+type Cutter struct{ from int }
+
+func (c Cutter) Partition(xs []int, n int) []int { return xs[c.from : c.from+n] }
+
+func cut(xs []int) int {
+	lanes := Cutter{1}
+	part := lanes.Partition(xs, 2)
+	return part[0]*10 + part[1] + len(xs)
+}
+
+func main() {
+	fmt.Println(cut([]int{1, 2, 3, 4}))
+
+	data := []float64{1.0, 2.0, 3.0, 4.0}
+	p := lanes.Partition(data, 2)
+	lanes.Run(p, 1, func(ctx *lanes.Lane) {
+		own := ctx.Own()
+		own[0] = own[0] + 1.0
+	})
+	fmt.Println("done")
+}

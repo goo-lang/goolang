@@ -1,0 +1,68 @@
+// The name of an import belongs to the file that has the import (#654).
+//
+// This file has no name `util` or `utf8`, but its packages do. A blank import gives none. Their names were
+// visible here: the compiler refused `func util` and `var utf8`, and `util.Run()` of a
+// local variable called a package. So a new import inside a package could break or
+// change a program that uses it.
+//
+// Expected output: Go 1.27.5.
+package main
+
+import (
+	_ "./samename/a/util"
+	_ "./samename/b/util"
+	"./samename/mid"
+	"fmt"
+	"strings"
+)
+
+type runner struct{ n int }
+
+func (r runner) Run() int { return r.n }
+
+func (r runner) Get() int { return r.n + 1 }
+
+func util(n int) int { return n + 1 }
+
+var utf8 = runner{40}
+
+// A parameter hides an import.
+func run(mid runner) int { return mid.Run() }
+
+func main() {
+	fmt.Println(util(4), utf8.Get(), strings.ToUpper("a"), strings.HasPrefix("ab", "a"))
+	fmt.Println(run(runner{7}), mid.Is(mid.Box()))
+	{
+		mid := runner{8}
+		util := runner{9}
+		fmt.Println(mid.Run(), util.Get())
+	}
+	shadows()
+}
+
+func apply(f func(runner) int) int { return f(runner{9}) }
+
+func both() (runner, bool) { return runner{6}, true }
+
+func result() (mid runner) {
+	mid.n = 12
+	fmt.Println(mid.Run())
+	return
+}
+
+// Each form that declares a variable hides the import, and only in its own block.
+func shadows() {
+	fmt.Println(apply(func(mid runner) int { return mid.Run() }))
+	for _, mid := range []runner{{1}, {2}} {
+		fmt.Println(mid.Run())
+	}
+	if mid, ok := both(); ok {
+		fmt.Println(mid.Run(), strings.ToUpper("in"))
+	}
+	var held any = runner{8}
+	switch mid := held.(type) {
+	case runner:
+		fmt.Println(mid.Run())
+	}
+	fmt.Println(result().Run(), len(mid.Run()) > 0)
+}

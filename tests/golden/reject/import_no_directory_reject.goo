@@ -1,0 +1,11 @@
+// "./" names no directory below this file. The driver removes the parts of a path
+// that change nothing, and an empty path would look like the entry package: the
+// error then named an import cycle that does not exist (#654).
+//
+// Go 1.27.5 also refuses it.
+package main
+
+import "./"
+
+func main() {
+}

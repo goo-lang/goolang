@@ -173,7 +173,7 @@ static int codegen_arg_as_ptr_len(CodeGenerator* codegen, TypeChecker* checker, 
 
 // stdlib Phase 0 (Task 5): lower a call into a source-compiled package, e.g.
 // `mypkg.Double(21)`. A package's exported functions are emitted into this
-// module under the mangled symbol goo_pkg__<pkg>__<name> (see
+// module under the mangled symbol goo_pkg__<path>__<name> (see
 // codegen_package_symbol_name). If that symbol exists this is a real package
 // call: evaluate the args and emit a direct call. If it does NOT exist we are
 // not a source-package selector — `*handled` stays 0 so the caller falls
@@ -183,23 +183,17 @@ static int codegen_arg_as_ptr_len(CodeGenerator* codegen, TypeChecker* checker, 
 static ValueInfo* codegen_generate_pkg_selector_call(CodeGenerator* codegen,
                                                      TypeChecker* checker,
                                                      ASTNode* expr,
-                                                     const char* pkg_name,
-                                                     const char* sel_name,
+                                                     const SelectorExprNode* sel,
                                                      int* handled) {
     *handled = 0;
     CallExprNode* call = (CallExprNode*)expr;
-    size_t n = strlen("goo_pkg__") + strlen(pkg_name) + strlen("__")
-             + strlen(sel_name) + 1;
-    char* sym = malloc(n);
-    if (!sym) return NULL;
-    snprintf(sym, n, "goo_pkg__%s__%s", pkg_name, sel_name);
+    char* sym = codegen_pkg_mangled_symbol(sel->package_path, sel->selector);
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, sym);
-    free(sym);
 
     // P6 M1 (comptime-wall lift): a comptime-param package function has NO
-    // bare `goo_pkg__<pkg>__<sel>` body in the module — the template is never
+    // bare `goo_pkg__<path>__<sel>` body in the module — the template is never
     // emitted directly (codegen.c skips it), only per-value monomorphized
-    // INSTANCES are, under `goo_pkg__<pkg>__<sel>__n<v>...`
+    // INSTANCES are, under `goo_pkg__<path>__<sel>__n<v>...`
     // (comptime_instantiate, monomorphize.c). Rewire `cpkg.Fill(4, 10)` to its
     // instance symbol here — the SAME construction the emitter used, so the two
     // sites always agree. The comptime parameter stays a real ABI argument on
@@ -208,17 +202,14 @@ static ValueInfo* codegen_generate_pkg_selector_call(CodeGenerator* codegen,
     // before main's body is emitted since codegen_monomorphize completes at the
     // top of the main-pass codegen_generate_program (codegen.c).
     if (!fn && call->comptime_value_arg_count > 0) {
-        char* base = codegen_pkg_mangled_symbol(pkg_name, sel_name);
-        char* inst_sym = base
-            ? codegen_mangle_comptime_instance(base, call->comptime_value_args,
-                                               call->comptime_value_arg_count)
-            : NULL;
-        free(base);
+        char* inst_sym = codegen_mangle_comptime_instance(sym, call->comptime_value_args,
+                                                          call->comptime_value_arg_count);
         if (inst_sym) {
             fn = LLVMGetNamedFunction(codegen->module, inst_sym);
             free(inst_sym);
         }
     }
+    free(sym);
     if (!fn) return NULL;  // not a real package symbol → shim fallback
 
     *handled = 1;
@@ -377,7 +368,7 @@ bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call) 
     return is_type || is_builtin_conv_name(name) || (strcmp(name, "string") == 0);
 }
 
-bool codegen_call_boxes_args(TypeChecker* checker, const CallExprNode* call) {
+bool codegen_call_boxes_args(const CallExprNode* call) {
     if (call->function->type == AST_IDENTIFIER) {
         const char* name = ((const IdentifierNode*)call->function)->name;
         return (strcmp(name, "print") == 0) || (strcmp(name, "println") == 0);
@@ -385,13 +376,11 @@ bool codegen_call_boxes_args(TypeChecker* checker, const CallExprNode* call) {
     if (call->function->type != AST_SELECTOR_EXPR) {
         return false;
     }
-    const ASTNode* base = ((const SelectorExprNode*)call->function)->expr;
-    if (base->type == AST_IDENTIFIER) {
-        const char* name = ((const IdentifierNode*)base)->name;
-        if (strcmp(type_checker_pkg_dispatch_name(checker, name), "fmt") == 0) {
-            return true;
-        }
+    const SelectorExprNode* callee = (const SelectorExprNode*)call->function;
+    if (callee->package_path) {
+        return strcmp(callee->package_path, "fmt") == 0;
     }
+    const ASTNode* base = callee->expr;
     const Package* owner = type_receiver_owner_package(base->node_type);
     return owner && owner->import_path && (strcmp(owner->import_path, "testing") == 0);
 }
@@ -1087,7 +1076,7 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
     if (codegen_is_extern_call(call)) {
         return codegen_generate_extern_call(codegen, checker, expr);
     }
-    if (codegen_call_boxes_args(checker, call)) {
+    if (codegen_call_boxes_args(call)) {
         // Go evaluates all the arguments before it formats or prints the first (#536).
         const struct HeldValue* outer = codegen->held;
         const bool held = codegen_hold_calls(codegen, checker, call->function) &&
@@ -1952,28 +1941,16 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
     // so package method calls become direct runtime intrinsic emits.
     if (call->function->type == AST_SELECTOR_EXPR) {
         SelectorExprNode* sel = (SelectorExprNode*)call->function;
-        if (sel->expr && sel->expr->type == AST_IDENTIFIER) {
-            IdentifierNode* pkg = (IdentifierNode*)sel->expr;
-            // Task B (alias imports): every shim-dispatch strcmp below keys
-            // off the package's canonical import_path (resolved once here
-            // via type_checker_pkg_dispatch_name), not the use-site
-            // identifier text — so `import f "fmt"; f.Println(...)` matches
-            // the same "fmt" arms as an unaliased `fmt.Println(...)`.
-            // codegen_generate_pkg_selector_call just below is deliberately
-            // NOT switched to this: it looks up a SOURCE package's mangled
-            // `goo_pkg__<name>__<sel>` symbol, keyed by the package's own
-            // declared name (not its import path — those differ for a
-            // nested import like "unicode/utf8" -> "utf8"), a distinct
-            // identity from the shim table's canonical-import-path key.
-            const char* dispatch_pkg = type_checker_pkg_dispatch_name(checker, pkg->name);
+        if (sel->package_path) {
+            const char* dispatch_pkg = sel->package_path;
             // stdlib Phase 0 (Task 5): a call into a source-compiled package
-            // (exports emitted as goo_pkg__<pkg>__<name>) routes here FIRST. If
+            // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
             // no such symbol exists we fall through to the hardcoded stdlib shim
             // arms below (the per-symbol FALLBACK, left untouched).
             {
                 int handled = 0;
                 ValueInfo* pv = codegen_generate_pkg_selector_call(
-                    codegen, checker, expr, pkg->name, sel->selector, &handled);
+                    codegen, checker, expr, sel, &handled);
                 if (handled) return pv;
             }
             if (strcmp(dispatch_pkg, "fmt") == 0 && strcmp(sel->selector, "Println") == 0) {
@@ -2093,7 +2070,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
                     if (wmangled) {
                         Package* wowner = type_receiver_owner_package(wbase);
                         if (wowner) {
-                            char* wsym = codegen_pkg_mangled_symbol(wowner->name, wmangled);
+                            char* wsym = codegen_pkg_mangled_symbol(wowner->import_path, wmangled);
                             if (wsym) { wfn = LLVMGetNamedFunction(codegen->module, wsym); free(wsym); }
                         } else {
                             wfn = LLVMGetNamedFunction(codegen->module, wmangled);
@@ -3039,17 +3016,15 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
 
         // P4.7 (packages-B, B3): sync.Mutex / sync.WaitGroup methods have no
         // goo_pkg__sync__ symbol to resolve — sync has no Goo source body
-        // (is_stdlib_shim_import), so the generic mangled-symbol lookup and
+        // (type_checker_is_shim_import), so the generic mangled-symbol lookup and
         // its P4.3 package-prefix retry below would both miss and this call
         // would misdiagnose through the embedding-promotion fallback as "no
         // such method". Intercept before any of that.
         {
             Package* sync_owner = type_receiver_owner_package(recv_type);
-            // import_path, not ->name: ->name is the call-site identifier
-            // (`import s "sync"` sets it to "s"), which would silently miss
-            // this check under an alias. import_path is the canonical
-            // path, alias-independent (mirrors the checker-side guard in
-            // expression_checker.c's method-value rejection).
+            // import_path, not ->name: a user package can have the name `sync` too
+            // (mirrors the checker-side guard in expression_checker.c's
+            // method-value rejection).
             if (sync_owner && sync_owner->import_path && strcmp(sync_owner->import_path, "sync") == 0) {
                 return codegen_generate_sync_method_call(codegen, checker, expr, call, msel, recv_type);
             }
@@ -3061,7 +3036,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
 
         // P4.6 (packages-C, C1): time.Time methods (UnixNano) have no
         // goo_pkg__time__ symbol either, for the same reason sync's don't —
-        // "time" is a bespoke shim package (is_stdlib_shim_import), never
+        // "time" is a bespoke shim package (type_checker_is_shim_import), never
         // source-compiled. Intercept before the generic owner-routed path
         // for the same reason as the sync block just above.
         {
@@ -3077,7 +3052,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
         // P4.3 (packages-B, review-fix CRITICAL): the emitted symbol is
         // decided by the receiver type's OWNER, never by whichever module
         // symbol happens to exist under the bare name. A package-owned
-        // receiver (e.g. shapes.Point) resolves the goo_pkg__<pkg>__
+        // receiver (e.g. shapes.Point) resolves the goo_pkg__<path>__
         // prefixed symbol ONLY — the DEFINITION side always emits package
         // methods under that prefix (function_codegen.c), for intra- and
         // cross-package callers alike — while a main-owned receiver
@@ -3097,7 +3072,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
         if (mangled) {
             Package* owner_pkg = type_receiver_owner_package(recv_type);
             if (owner_pkg) {
-                char* pkg_sym = codegen_pkg_mangled_symbol(owner_pkg->name, mangled);
+                char* pkg_sym = codegen_pkg_mangled_symbol(owner_pkg->import_path, mangled);
                 if (pkg_sym) {
                     fn = LLVMGetNamedFunction(codegen->module, pkg_sym);
                     free(pkg_sym);
@@ -3159,7 +3134,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
                 if (omangled) {
                     Package* oowner_pkg = type_receiver_owner_package(er.owner);
                     if (oowner_pkg) {
-                        char* opkg_sym = codegen_pkg_mangled_symbol(oowner_pkg->name, omangled);
+                        char* opkg_sym = codegen_pkg_mangled_symbol(oowner_pkg->import_path, omangled);
                         if (opkg_sym) {
                             ofn = LLVMGetNamedFunction(codegen->module, opkg_sym);
                             free(opkg_sym);

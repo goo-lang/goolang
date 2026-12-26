@@ -61,7 +61,8 @@ ImportSpecNode* ast_import_spec_new(const char* path, const char* alias, Positio
     node->base.tail = NULL;
     node->path = str_dup(path);
     node->alias = str_dup(alias);
-    
+    node->package_path = NULL;
+
     return node;
 }
 

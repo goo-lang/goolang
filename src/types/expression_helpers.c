@@ -504,14 +504,11 @@ int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr) {
 // that package's exports scope. Anything else — including a struct-field
 // selector whose base variable coincidentally exists — returns NULL
 // because a struct-typed base Variable never carries ->package.
-Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr) {
+Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) return NULL;
-    const SelectorExprNode* sel = (const SelectorExprNode*)expr;
-    if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector) return NULL;
-    Variable* marker = type_checker_lookup_variable(
-        checker, ((const IdentifierNode*)sel->expr)->name);
-    if (!marker || !marker->package) return NULL;
-    return scope_lookup_variable(marker->package->exports, sel->selector);
+    SelectorExprNode* sel = (SelectorExprNode*)expr;
+    Package* package = type_checker_selector_package(checker, sel);
+    return package ? scope_lookup_variable(package->exports, sel->selector) : NULL;
 }
 
 // Checker-aware sibling of goo_fold_const_int (see header): additionally
@@ -621,13 +618,9 @@ static int fold_float_var(const Variable* var, double* out) {
 }
 
 // `math.Pi`. The math shim exports no Variable, so its constants come from the table.
-static int fold_math_selector(TypeChecker* checker, const SelectorExprNode* sel, double* out) {
-    if (checker == NULL || sel->expr == NULL || sel->expr->type != AST_IDENTIFIER) {
-        return 0;
-    }
-    const Variable* marker = type_checker_lookup_variable(checker, ((const IdentifierNode*)sel->expr)->name);
-    return marker != NULL && marker->package != NULL && marker->package->import_path != NULL &&
-           strcmp(marker->package->import_path, "math") == 0 && goo_math_const(sel->selector, out);
+static int fold_math_selector(TypeChecker* checker, SelectorExprNode* sel, double* out) {
+    const Package* package = checker ? type_checker_selector_package(checker, sel) : NULL;
+    return package != NULL && strcmp(package->import_path, "math") == 0 && goo_math_const(sel->selector, out);
 }
 
 // The fold uses float64 arithmetic, not Go's exact (arbitrary precision)
@@ -647,7 +640,7 @@ int goo_fold_const_float_ctx(TypeChecker* checker, ASTNode* expr, double* out) {
             return fold_float_var(var, out);
         }
         case AST_SELECTOR_EXPR: {
-            return fold_math_selector(checker, (const SelectorExprNode*)expr, out)
+            return fold_math_selector(checker, (SelectorExprNode*)expr, out)
                    || fold_float_var(goo_lookup_pkg_const(checker, expr), out);
         }
         case AST_UNARY_EXPR: {
@@ -804,7 +797,7 @@ static UntypedConst untyped_fold(TypeChecker* checker, ASTNode* expr) {
         case AST_IDENTIFIER:
             return untyped_variable(checker ? type_checker_lookup_variable(checker, ((IdentifierNode*)expr)->name) : NULL);
         case AST_SELECTOR_EXPR:
-            return fold_math_selector(checker, (const SelectorExprNode*)expr, &real)
+            return fold_math_selector(checker, (SelectorExprNode*)expr, &real)
                        ? untyped_of_float(real) : untyped_variable(goo_lookup_pkg_const(checker, expr));
         case AST_UNARY_EXPR:
             return untyped_unary(((UnaryExprNode*)expr)->operator, untyped_fold(checker, ((UnaryExprNode*)expr)->operand));

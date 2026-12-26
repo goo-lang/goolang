@@ -505,17 +505,15 @@ int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu);
 int codegen_initialize_target(CodeGenerator* codegen);
 
 // stdlib Phase 0 (Task 4): cross-package symbol mangling. Returns a malloc'd
-// `goo_pkg__<pkg>__<base>` when codegenning a non-main package, or NULL for the
+// `goo_pkg__<path>__<base>` when codegenning a non-main package, or NULL for the
 // main package (callers keep the bare `base`). Single source of truth shared by
 // the plain-function and error-union codegen paths. Caller frees the result.
 char* codegen_package_symbol_name(TypeChecker* checker, const char* base);
 
-// P4.3 (packages-B): same `goo_pkg__<pkg>__<base>` scheme, taking the
-// package name directly (for a cross-package method call/value site, where
-// the OWNING package of the receiver type is not checker->current_package —
-// see type_receiver_owner_package, types.h). Malloc'd; caller frees. NULL if
-// either argument is NULL/empty.
-char* codegen_pkg_mangled_symbol(const char* pkg_name, const char* base);
+// The symbol of `base` in the package with this import path, for a use from another
+// package. Two packages never share a symbol, also when they have one name. The caller
+// frees the result. NULL if an argument is NULL or the path is empty.
+char* codegen_pkg_mangled_symbol(const char* path, const char* base);
 
 // Task 7: monomorphization name mangling (src/codegen/monomorphize.c). Used
 // by Tasks 9-10 to name each concrete instantiation of a generic function.
@@ -761,7 +759,7 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
 ValueInfo* codegen_generate_identifier(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 #if LLVM_AVAILABLE
 // Resolve a bare identifier to its module-level (non-local) function global,
-// if any — an intra-package symbol goo_pkg__<pkg>__<name> first, then the
+// if any — an intra-package symbol goo_pkg__<path>__<name> first, then the
 // bare name. Shared by codegen_generate_identifier's value-position fallback
 // (expression_codegen.c, which wraps the result into the universal
 // fat-pointer VALUE) and codegen_resolve_callee's direct-call bypass
@@ -1153,7 +1151,7 @@ void codegen_drop_held(CodeGenerator* codegen, const struct HeldValue* outer);
 bool codegen_call_is_conversion(TypeChecker* checker, const CallExprNode* call);
 // True for a call that formats its arguments, which Go puts in interfaces: print,
 // println, a function of fmt, and a method of testing.T.
-bool codegen_call_boxes_args(TypeChecker* checker, const CallExprNode* call);
+bool codegen_call_boxes_args(const CallExprNode* call);
 
 // The target `m[k]` of a store. It has no address, so it is a map and a key that
 // a call of the runtime takes.

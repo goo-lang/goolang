@@ -259,6 +259,8 @@ dccabd09	qir_ownership.c	result of 'qir.%s' is a linear qubit and cannot be disc
 922e355c	type_checker.c	%s
 7fac0317	type_checker.c	%s does not implement %s (%s method %s)
 9dd20a5f	type_checker.c	%s return values: have %zu, want %zu
+1caeb24b	type_checker.c	'%s' is declared here, and it is also the name of the import \"%s\"
+cbcceb88	type_checker.c	'%s' names two imported packages in this file: \"%s\" and \"%s\"
 85d707f6	type_checker.c	Cannot assign %s to %s
 5db1c7b1	type_checker.c	Cannot assign %s to %s in multiple assignment
 eacc6c60	type_checker.c	Cannot assign %s to %s — error union must be handled: use try, catch, or v, err := destructuring

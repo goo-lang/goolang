@@ -63,13 +63,8 @@
 // is no longer on this list.) This is the safe direction for a rejection
 // pass (under-reject; the KNOWN false-reject surfaces are (a) name
 // shadowing, since every table here is flat and shadow-unaware — Option A
-// envelope, documented at LaneWalkContext.outer_derived; (b) DETECTION-
-// level shadowing: lane_call_is_lanes_selector resolves the qualifier via
-// type_checker_lookup_variable after function-local scopes are popped, so
-// a LOCAL VARIABLE named `lanes` with its own Partition/Run method is
-// misattributed as the package call and its argument move-poisoned —
-// exotic, clean diagnostic, no crash; a code fix needs parse-time scope
-// info, out of Option A scope; and (c) flow-insensitivity: a Partition
+// envelope, documented at LaneWalkContext.outer_derived; and
+// (b) flow-insensitivity: a Partition
 // inside a conditional branch poisons post-branch reads even when the
 // branch may not execute at runtime — conservative move-checker behavior),
 // but
@@ -88,32 +83,10 @@
 // as a move; an ExprStmt-level bare call reaches lane_check_reads/
 // lane_handle_expr_stmt as an ordinary (non-move) read site.
 //
-// DETECTION MECHANISM (spike-verified — see
-// docs/superpowers/specs/2026-07-11-p6-lanes-m1-spike-findings.md
-// Section 2.1, citing expression_checker.c:4300-4307 / 3630-3642): a
-// `lanes.Partition(...)` call is recognized by resolving the callee
-// selector's package-qualifier identifier through the checker's TYPE_
-// PACKAGE marker (type_checker_lookup_variable -> Variable.package) and
-// matching Package.import_path against "lanes" — NOT by comparing the
-// literal source-level identifier text used at the call site.
-//
-// IMPORT-ALIAS SUBTLETY (found while implementing this task; a pre-existing
-// gap, not fixed here): the Goo grammar DOES support import aliasing
-// (`import lns "lanes"` — parser.y's `import_spec: identifier
-// STRING_LITERAL`, ImportSpecNode.alias in ast.h). But src/compiler/goo.c's
-// real-package resolution path (compile_resolved_packages, ~goo.c:1018-
-// 1034) seeds the TYPE_PACKAGE marker under the resolved package's OWN
-// declared name (PkgEntry.name, from its `package lanes` clause) and never
-// consults spec->alias for a non-stdlib-shim import — only
-// seed_imported_stdlib_markers (goo.c:877-895) honours ->alias, and that
-// path is for the hardcoded stdlib shims, not vendored source packages like
-// `lanes`. So an aliased `import lns "lanes"` cannot resolve `lns.Partition`
-// at all today; the source must literally write `lanes.Partition(...)` to
-// compile at all. Consequence for THIS pass: keying on Package.import_path
-// (resolved package identity) rather than source-level identifier text is
-// still the right design — it is correct today, and remains correct if that
-// aliasing gap is ever fixed, since the marker Variable's ->package
-// identity is unaffected either way.
+// DETECTION MECHANISM: the checker writes the import path of a package into each
+// selector on it (SelectorExprNode.package_path). A `lanes.Partition(...)` call is a
+// selector with the path "lanes". So an alias (`import lns "lanes"`) is found, and a
+// local variable with the name `lanes` is not.
 //
 // WIRING: called once from type_check_program (type_checker.c), AFTER the
 // pass-2 body-checking loop. That timing is chosen for Task 6's sake —
@@ -135,10 +108,7 @@
 // the rare case the moved name is a package-level global (still resolvable
 // in the persistent top-level scope), and to keep Variable.is_moved
 // consistent for any future consumer that might run earlier in the
-// pipeline. Package markers themselves ARE still resolvable here (unlike
-// ordinary locals) because they live in the top-level scope, seeded before
-// any function body is checked and never popped until the whole compile
-// finishes — see the DETECTION MECHANISM note above.
+// pipeline.
 
 #include "types.h"
 

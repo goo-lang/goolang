@@ -18,6 +18,11 @@ static Type* named_struct(const char* name) {
     return t;
 }
 
+static Type* in_package(Type* t, Package* package) {
+    t->owner_package = package;
+    return t;
+}
+
 static Type* one_field(const char* field, Type* type) {
     Type* t = type_new(TYPE_STRUCT);
     t->data.struct_type.fields = calloc(1U, sizeof(StructField));
@@ -45,7 +50,7 @@ static void check_pair(int row, const char* label, const Type* a, const Type* b,
 }
 
 int main(void) {
-    goo_check_expect(13);
+    goo_check_expect(16);
 
     Type* integer = type_new(TYPE_INT64);
     Type* string = type_new(TYPE_STRING);
@@ -106,6 +111,21 @@ int main(void) {
                one_method("A", type_function(NULL, 0U, string)), false);
     check_pair(13, "two objects for one interface literal", one_method("A", get),
                one_method("A", get), true);
+
+    // The name of a package is not unique in a program, but its import path is (#654).
+    Package a = {.name = "util", .import_path = "a/util"};
+    Package b = {.name = "util", .import_path = "b/util"};
+    check_pair(14, "one type name in two packages with one name", in_package(named_struct("T"), &a),
+               in_package(named_struct("T"), &b), false);
+    check_pair(15, "two objects for one type of a package", in_package(named_struct("T"), &a),
+               in_package(named_struct("T"), &a), true);
+
+    // Two packages can each have an unexported method `get`, and no type has both.
+    Type* get_of_a = one_method("get", get);
+    Type* get_of_b = one_method("get", get);
+    get_of_a->data.interface.methods->package = &a;
+    get_of_b->data.interface.methods->package = &b;
+    check_pair(16, "an unexported method in two packages with one name", get_of_a, get_of_b, false);
 
     return goo_check_done("type_identity");
 }
