@@ -1,0 +1,4 @@
+// want: extern "C": a float32 cannot cross a C call for the target
+package refused
+
+extern "C" func scale(n int32) float32

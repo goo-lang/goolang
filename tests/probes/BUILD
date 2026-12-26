@@ -321,6 +321,34 @@ test_suite(
     ],
 )
 
+# float32 and float64 cross extern "C" by value. CC_PROBE builds the C file: GCC, or the
+# pinned clang under a sanitizer.
+[goo_script_probe(
+    name = "extern_c_float_" + name,
+    size = "small",
+    script = "//:scripts/extern_c_float_probe.sh",
+    args = args,
+    data = [
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/extern_c_float:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+    needs_cc = True,
+) for name, args in [
+    ("run", ["run"]),
+    ("sim", ["sim"]),
+    ("selftest", ["--self-test"]),
+]]
+
+test_suite(
+    name = "extern_c_float_probe",
+    tests = [
+        ":extern_c_float_run",
+        ":extern_c_float_selftest",
+        ":extern_c_float_sim",
+    ],
+)
+
 # Every top-level examples/*.goo parses, except the deliberate rejects listed
 # with a reason in tests/examples_parse/reject-allowlist.txt. 22 sketches that
 # did not parse sat in examples/ unread by any gate until 2026-12-12.
@@ -2521,9 +2549,24 @@ goo_reject_probe(
     stderr_contains = "defer cannot run 'f'",
 )
 goo_reject_probe(
-    name = "extern_c_reject_probe__float_param",
-    src = "//tests/probes/fixtures:extern-c-reject-probe/float_param.goo",
-    stderr_contains = "parameter 'x' has type float64, which cannot cross a C call",
+    name = "extern_c_reject_probe__float_argument",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/float_argument.goo",
+    stderr_contains = "argument 1 has type float32, and the parameter has type float64",
+)
+goo_reject_probe(
+    name = "extern_c_reject_probe__float_int_argument",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/float_int_argument.goo",
+    stderr_contains = "argument 1 has type int64, and the parameter has type float64",
+)
+goo_reject_probe(
+    name = "extern_c_reject_probe__float_overflow",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/float_overflow.goo",
+    stderr_contains = "constant 1e+300 overflows float32",
+)
+goo_reject_probe(
+    name = "extern_c_reject_probe__float_to_integer",
+    src = "//tests/probes/fixtures:extern-c-reject-probe/float_to_integer.goo",
+    stderr_contains = "argument 1 has type float64, and the parameter has type int32",
 )
 goo_reject_probe(
     name = "extern_c_reject_probe__func_param",
@@ -2646,11 +2689,6 @@ goo_reject_probe(
     stderr_contains = "a variadic C function needs a parameter before ...any",
 )
 goo_reject_probe(
-    name = "extern_c_reject_probe__variadic_float",
-    src = "//tests/probes/fixtures:extern-c-reject-probe/variadic_float.goo",
-    stderr_contains = "argument 2 has type float64, and a float cannot cross a C call",
-)
-goo_reject_probe(
     name = "extern_c_reject_probe__variadic_huge_part",
     src = "//tests/probes/fixtures:extern-c-reject-probe/variadic_huge_part.goo",
     stderr_contains = "a constant in the variable part has 32 bits",
@@ -2695,7 +2733,10 @@ test_suite(
         ":extern_c_reject_probe__builtin_name",
         ":extern_c_reject_probe__declared_twice",
         ":extern_c_reject_probe__defer_statement",
-        ":extern_c_reject_probe__float_param",
+        ":extern_c_reject_probe__float_argument",
+        ":extern_c_reject_probe__float_int_argument",
+        ":extern_c_reject_probe__float_overflow",
+        ":extern_c_reject_probe__float_to_integer",
         ":extern_c_reject_probe__func_param",
         ":extern_c_reject_probe__function_value",
         ":extern_c_reject_probe__go_statement",
@@ -2720,7 +2761,6 @@ test_suite(
         ":extern_c_reject_probe__two_results",
         ":extern_c_reject_probe__uint_param",
         ":extern_c_reject_probe__variadic_alone",
-        ":extern_c_reject_probe__variadic_float",
         ":extern_c_reject_probe__variadic_huge_part",
         ":extern_c_reject_probe__variadic_int",
         ":extern_c_reject_probe__variadic_large_constant",

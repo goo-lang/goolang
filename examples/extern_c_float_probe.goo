@@ -1,0 +1,47 @@
+// Floats by value across extern "C", with the C library of the host.
+package main
+
+import "fmt"
+
+type Angle float64
+type Small float32
+
+extern "C" func hypot(x float64, y float64) float64
+extern "C" func hypotf(x float32, y float32) float32
+extern "C" func ldexp(x float64, exponent int32) float64
+extern "C" func frexp(x float64, exponent *int32) float64
+extern "C" func fmaf(x Small, y Small, z Small) Small
+extern "C" func fabs(x Angle) Angle
+extern "C" func snprintf(dst *uint8, n size_t, format string, args ...any) int32
+
+const quarter = 0.25
+const typed float32 = 0.75
+
+func show(buf []uint8, n int32) { fmt.Println(string(buf[:int(n)])) }
+
+func halves() (float64, float32) { return 0.5, 1.5 }
+
+func main() {
+	fmt.Println(hypot(3, 4), hypotf(3, 4), hypot(quarter*3, 1), ldexp(quarter, 10), ldexp(1.5, -1))
+	var exponent int32
+	part := frexp(-40, &exponent)
+	fmt.Println(part, exponent)
+	var a Small = 1.5
+	fmt.Println(fmaf(a, 2, -0.5), fmaf(Small(typed), a, a), fabs(-2.5), fabs(Angle(part)))
+
+	// In the variable part C gets a double, also for a float32.
+	buf := make([]uint8, 128)
+	var narrow float32 = 0.1
+	wide := 0.1
+	show(buf, snprintf(&buf[0], 128, "%.10f %.10f", narrow, wide))
+	show(buf, snprintf(&buf[0], 128, "%.2f %g %g %g %.3e", 1.5, quarter, typed, 1.0, -2e300))
+	show(buf, snprintf(&buf[0], 128, "%d %.1f %s %.1f %lld", 7, a, "text", fabs(-3), int64(1099511627776)))
+	show(buf, snprintf(&buf[0], 128, "%g %g %g %g %g %g %g %g %g %d %g", 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10, narrow*2))
+
+	// A result is an ordinary value: in an expression, a slice, a struct and an interface.
+	values := []float64{hypot(6, 8), ldexp(1, 3)}
+	values = append(values, hypot(values[0], 0)+1)
+	var any1 any = hypotf(6, 8)
+	x, y := halves()
+	fmt.Println(values, any1, hypot(x, 0)*2, hypotf(y, 0) > 1)
+}

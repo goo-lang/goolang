@@ -1,0 +1,8 @@
+// want: extern "C": a float64 cannot cross a C call for the target
+package refused
+
+extern "C" func printk(format string, args ...any) int32
+
+func show() {
+	printk("%f", 1.5)
+}

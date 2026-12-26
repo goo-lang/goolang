@@ -119,9 +119,31 @@ static LLVMValueRef c_function(CodeGenerator* codegen, const ExternDeclNode* dec
     return function ? function : LLVMAddFunction(codegen->module, decl->name, type);
 }
 
+// False after a diagnostic. See c_abi_is_float for the reason.
+static bool can_pass(CodeGenerator* codegen, const Type* type, Position pos) {
+    if (!codegen->freestanding || !c_abi_is_float(type)) {
+        return true;
+    }
+    codegen_error(codegen, pos, "extern \"C\": a %s cannot cross a C call for the target %s, which has soft floats",
+                  type_to_string(type), codegen->freestanding->triple);
+    return false;
+}
+
+static bool can_pass_all(CodeGenerator* codegen, const Type* function, Position pos) {
+    for (size_t i = 0; i < function->data.function.param_count; i++) {
+        if (!can_pass(codegen, function->data.function.param_types[i], pos)) {
+            return false;
+        }
+    }
+    return can_pass(codegen, function->data.function.return_type, pos);
+}
+
 int codegen_declare_extern(CodeGenerator* codegen, TypeChecker* checker, const ExternDeclNode* decl) {
     const Variable* symbol = type_checker_lookup_variable(checker, decl->name);
     GOO_ASSERT(symbol && (symbol->type->kind == TYPE_FUNCTION));
+    if (!can_pass_all(codegen, symbol->type, decl->base.pos)) {
+        return 0;
+    }
     return (c_function(codegen, decl, function_type(codegen, symbol->type)) != NULL) ? 1 : 0;
 }
 
@@ -212,8 +234,9 @@ static LLVMValueRef fixed_argument(CodeGenerator* codegen, TypeChecker* checker,
     return is_size ? to_size(codegen, value, arg) : value;
 }
 
-// An argument of the variable part. C promotes a small value to 32 bits. `passed` is
-// the Goo type of the value that C gets, or NULL for a pointer.
+// An argument of the variable part. C promotes a small value to 32 bits, and a float to a
+// double. `passed` is the Goo type of the value that C gets, or NULL if it needs no
+// extension.
 static LLVMValueRef variadic_argument(CodeGenerator* codegen, TypeChecker* checker, ASTNode* arg,
                                       const Type** passed) {
     *passed = NULL;
@@ -232,6 +255,10 @@ static LLVMValueRef variadic_argument(CodeGenerator* codegen, TypeChecker* check
     }
     if (declared->kind == TYPE_POINTER) {
         return value;
+    }
+    if (c_abi_is_float(declared)) {
+        LLVMTypeRef wide = LLVMDoubleTypeInContext(codegen->context);
+        return can_pass(codegen, declared, arg->pos) ? LLVMBuildFPCast(codegen->builder, value, wide, "cdouble") : NULL;
     }
     // These keep their kind. Each other value is an int for C.
     const bool keeps_kind = (declared->kind == TYPE_INT64) || (declared->kind == TYPE_UINT64) ||
