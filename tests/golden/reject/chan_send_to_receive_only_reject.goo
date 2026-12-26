@@ -1,0 +1,10 @@
+// Go 1.27.5: cannot send to receive-only channel <-chan int in.
+package main
+
+func use(in <-chan int) {
+	in <- 1
+}
+
+func main() {
+	use(make(chan int, 1))
+}

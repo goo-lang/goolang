@@ -171,6 +171,10 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %token AND_NOT "'&^'"  // &^  (Go bit-clear / and-not)
 %token INCREMENT "'++'" DECREMENT "'--'"
 %token ARROW "'<-'"
+// `chan` and `<-` in sequence, in either order: the lexer bridge joins them
+// (join_channel_arrow). `chan <-chan T` is a send-only channel in Go, and the parser
+// cannot decide that with one token of lookahead.
+%token CHAN_SEND "'chan<-'" CHAN_RECEIVE "'<-chan'"
 
 // Goo Extension Operators
 %token BANG "'!'" QUESTION "'?'" TRY_OP "try operator" CATCH_OP "catch operator" DEREF "'@'"
@@ -221,7 +225,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %type <node> parallel_reduce_expr barrier_call atomic_expr thread_local_decl
 %type <node> expression primary_expr unary_expr postfix_expr binary_expr
 %type <node> call_expr index_expr selector_expr
-%type <node> type type_name array_type slice_type map_type chan_type
+%type <node> type type_name array_type slice_type map_type chan_type chan_element
 %type <node> type_call_arg
 %type <node> func_type pointer_type reference_type unsafe_ptr_type
 %type <node> struct_type struct_field_list struct_field field_name_tail
@@ -2320,7 +2324,8 @@ call_expr:
 // slice_type/chan_type are the type forms make() needs (make(chan T[, n])
 // mirrors make([]T, n)'s capacity-arg shape); other type forms (struct_type,
 // ...) are deliberately not included here. CHAN is not in primary_expr's
-// first set (no expression production starts with it), so this addition is
+// first set (no expression production starts with it, nor with CHAN_SEND or
+// CHAN_RECEIVE), so this addition is
 // disjoint from make()'s ordinary-call alternatives on the first token —
 // unlike map_type/slice_type, which need the LALR lookahead split described
 // above.
@@ -2928,7 +2933,7 @@ map_type:
     ;
 
 chan_type:
-    CHAN type {
+    CHAN chan_element {
         ChanTypeNode* chan = ast_chan_type_new($2, CHAN_PATTERN_BASIC, POS(@$));
         $$ = (ASTNode*)chan;
     }
@@ -2936,6 +2941,19 @@ chan_type:
         ChanTypeNode* chan = ast_chan_type_new($3, (ChannelPattern)$1, POS(@$));
         $$ = (ASTNode*)chan;
     }
+    | CHAN_SEND chan_element {
+        $$ = (ASTNode*)ast_directed_chan_type_new($2, CHANNEL_SEND_ONLY, POS(@$));
+    }
+    | CHAN_RECEIVE chan_element {
+        $$ = (ASTNode*)ast_directed_chan_type_new($2, CHANNEL_RECEIVE_ONLY, POS(@$));
+    }
+    ;
+
+// The parentheses let a program write `chan (<-chan T)`. No type begins with `(`, so
+// they cause no conflict here.
+chan_element:
+    type { $$ = $1; }
+    | LPAREN type RPAREN { $$ = $2; }
     ;
 
 chan_pattern:

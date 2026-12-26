@@ -1,0 +1,10 @@
+// `<-` belongs to the leftmost `chan`: `chan <-chan int` is a send-only channel of
+// `chan int`. The element of `chan (<-chan int)` is a different type.
+// Go 1.27.5: cannot use readers as chan<- chan int value in variable declaration.
+package main
+
+func main() {
+	readers := make(chan (<-chan int), 1)
+	var out chan <-chan int = readers
+	println(out == nil)
+}

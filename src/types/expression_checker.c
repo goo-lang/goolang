@@ -3346,6 +3346,14 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             }
         }
 
+        // A channel converts to one with a single direction here too, as in an
+        // assignment. All directions have the same representation, so the code
+        // generation passes the value as it is.
+        if (pt && (pt->kind == TYPE_CHANNEL) && (at->kind == TYPE_CHANNEL) &&
+            !type_contains_type_param(pt) && type_compatible(at, pt)) {
+            continue;
+        }
+
         at = adapt_constant_to_float(checker, a, at, pt);
         if (!at) {
             free(bindings);
@@ -4368,6 +4376,9 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
             if (chan_t->kind != TYPE_CHANNEL) {
                 type_error(checker, expr->pos,
                            "close: argument must be a channel, got %s", type_to_string(chan_t));
+                return NULL;
+            }
+            if (!type_check_can_send(checker, chan_t, "close", expr->pos)) {
                 return NULL;
             }
             expr->node_type = checker->builtin_types[TYPE_VOID];
@@ -6002,6 +6013,22 @@ Type* type_check_catch_expr(TypeChecker* checker, ASTNode* expr) {
 }
 
 // Channel operation type checking
+bool type_check_can_send(TypeChecker* checker, const Type* channel, const char* use, Position pos) {
+    if (channel->data.channel.direction != CHANNEL_RECEIVE_ONLY) {
+        return true;
+    }
+    type_error(checker, pos, "Cannot %s a receive-only channel (%s)", use, type_to_string(channel));
+    return false;
+}
+
+bool type_check_can_receive(TypeChecker* checker, const Type* channel, const char* use, Position pos) {
+    if (channel->data.channel.direction != CHANNEL_SEND_ONLY) {
+        return true;
+    }
+    type_error(checker, pos, "Cannot %s a send-only channel (%s)", use, type_to_string(channel));
+    return false;
+}
+
 Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type* value_type, ASTNode* value_expr, Position pos) {
     if (!checker || !channel_type || !value_type) return NULL;
 
@@ -6013,6 +6040,9 @@ Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type*
     // Left operand must be a channel
     if (channel_type->kind != TYPE_CHANNEL) {
         type_error(checker, pos, "Cannot send to non-channel type %s", type_to_string(channel_type));
+        return NULL;
+    }
+    if (!type_check_can_send(checker, channel_type, "send to", pos)) {
         return NULL;
     }
 
@@ -6051,6 +6081,9 @@ Type* type_check_channel_receive_op(TypeChecker* checker, Type* channel_type, Po
     // Operand must be a channel
     if (channel_type->kind != TYPE_CHANNEL) {
         type_error(checker, pos, "Cannot receive from non-channel type %s", type_to_string(channel_type));
+        return NULL;
+    }
+    if (!type_check_can_receive(checker, channel_type, "receive from", pos)) {
         return NULL;
     }
 

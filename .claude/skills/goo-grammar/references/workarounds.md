@@ -91,3 +91,14 @@ Each entry answers: what breaks if you don't know this.
 - If you add a field to a parser-allocated node, audit every
   `malloc(sizeof(<Node>))` site to initialize it — malloc garbage in a flag is a
   heisenbug factory (the has_spread audit precedent, §7).
+
+## 9. Joined channel arrows — `chan<- T`, `<-chan T`, `chan <-chan T`
+- Where: `join_channel_arrow` in `src/parser/lexer_bridge.c`; `chan_type` and
+  `chan_element` in `src/parser/parser.y`.
+- The bridge joins `chan` `<-` to CHAN_SEND and `<-` `chan` to CHAN_RECEIVE, whatever
+  space or comment is between them. `<-` belongs to the leftmost `chan`, as in Go. With
+  separate tokens, `CHAN ARROW CHAN type` has two readings that need more lookahead.
+- It reads raw tokens, below the `[]` lookahead of §2. So `[]<-chan T` works, and no
+  token reaches `map_token_to_bison` early, where the brace frames would change.
+- Breaks if ignored: a new production that puts an expression directly after `<-` and
+  that can start with `chan` never sees the ARROW token.

@@ -173,6 +173,20 @@ goo_cc_test(
     ],
 )
 
+# Each pair of channel directions: equality, conversion, identity and text.
+goo_cc_test(
+    name = "channel_direction_test",
+    size = "small",
+    srcs = ["channel_direction_test.c"],
+    linkstatic = True,
+    deps = [
+        "//include:types_h",
+        "//src/parser",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+    ],
+)
+
 # type_checker_new() must define every field even when the allocator returns a
 # dirty block: current_return_type was left unset, and a `try` or `error(...)`
 # outside a function reads it (the 2026-12-11 xmalloc audit). Same shape and

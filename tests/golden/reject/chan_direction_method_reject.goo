@@ -1,0 +1,16 @@
+// The result of a method must have the same type, so a channel does not convert here.
+// Go 1.27.5: T does not implement Source (wrong type for method Values).
+package main
+
+type Source interface {
+	Values() <-chan int
+}
+
+type T struct{ c chan int }
+
+func (t T) Values() chan int { return t.c }
+
+func main() {
+	var s Source = T{c: make(chan int, 1)}
+	println(<-s.Values())
+}

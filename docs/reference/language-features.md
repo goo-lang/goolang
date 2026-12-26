@@ -74,6 +74,31 @@ generics, HKT, type-level programming, protocol-oriented programming) are
 NOT in `bin/goo` (unlinked in P5.6, kept only behind standalone test
 targets) — do not describe them as shipped features.
 
+## Channel directions
+
+`chan<- T` is a send-only channel and `<-chan T` is a receive-only channel, with the
+rules of Go. Only the checker knows a direction: the runtime has one kind of channel.
+
+- A `chan T` converts to a channel with one direction where a value gets a type: an
+  assignment, an argument, a result, a field, or an element. The reverse is an error, and
+  so is `[]chan T` for `[]<-chan T`.
+- A receive or a `range` needs a channel that is not send-only. A send or `close` needs a
+  channel that is not receive-only.
+- `<-` belongs to the leftmost `chan`: `chan <-chan T` is `chan<- (chan T)`. Write
+  `chan (<-chan T)` for the other type. Goo accepts parentheses only around the element
+  of a channel, and not around other types.
+- The direction is a part of the type in an interface value, a type switch and a method
+  signature.
+- `time.After` gives `<-chan time.Time`.
+- Not supported: a conversion with parentheses, `(<-chan T)(c)`. Assign the channel to a
+  variable of that type.
+- A type parameter gets its type from the first argument, and a later argument does not
+  convert: `f(r, c)` is refused for `func f[T any](a, b T)` if `r` is a `<-chan int` and
+  `c` is a `chan int`. Assign `c` to a `<-chan int` first.
+
+Gated by `examples/chan_directions.goo`, `tests/golden/reject/chan_*` and
+`//tests/unit/types:channel_direction_test`.
+
 ## `extern "C"`
 
 `extern "C" func toupper(c int32) int32` declares a C function. `extern` stays an

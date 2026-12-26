@@ -120,7 +120,7 @@ static int bridge_prev_is_type_brace_owner(int bt) {
 static int bridge_token_continues_type(int bt) {
     switch (bt) {
         case IDENTIFIER: case LBRACKET: case RBRACKET: case RBRACKET_SLICE:
-        case MAP: case CHAN: case MULTIPLY: case DOT:
+        case MAP: case CHAN: case CHAN_SEND: case CHAN_RECEIVE: case MULTIPLY: case DOT:
         case STRUCT: case FUNC: case ENUM: case BANG: case QUESTION:
             return 1;
         default:
@@ -193,7 +193,7 @@ static Position s_last_token_pos = {1, 1, 0, NULL};
 // `type` nonterminal's alternatives in parser.y.
 static int bridge_token_starts_type(int bt) {
     switch (bt) {
-        case IDENTIFIER: case LBRACKET: case MAP: case CHAN:
+        case IDENTIFIER: case LBRACKET: case MAP: case CHAN: case CHAN_SEND: case CHAN_RECEIVE:
         case FUNC: case STRUCT: case ENUM:
         case PUB: case SUB: case REQ: case REP: case PUSH: case PULL:
         case MULTIPLY: case BIT_AND: case UNSAFE: case BANG: case QUESTION:
@@ -527,6 +527,40 @@ static void bridge_refuse_unmapped(const Token* token) {
             file, token->pos.line, token->pos.column, (int)token->type);
 }
 
+// A token that join_channel_arrow read and did not use, or NULL.
+static Token* s_peeked_token = NULL;
+
+static Token* bridge_next_token(void) {
+    Token* token = s_peeked_token ? s_peeked_token : lexer_next_token(current_lexer);
+    s_peeked_token = NULL;
+    return token;
+}
+
+// Joins `chan <-` to CHAN_SEND and `<- chan` to CHAN_RECEIVE, and returns the given
+// bison token for any other pair. `<-` belongs to the leftmost `chan`, as in Go. This works on the
+// tokens of the lexer, because the state of this bridge depends on the order in which
+// it maps them. No valid program had these pairs before: `chan` starts no expression.
+static int join_channel_arrow(TokenType first, int bison_token) {
+    TokenType second;
+    int joined;
+    if (first == TOKEN_CHAN) {
+        second = TOKEN_ARROW;
+        joined = CHAN_SEND;
+    } else if (first == TOKEN_ARROW) {
+        second = TOKEN_CHAN;
+        joined = CHAN_RECEIVE;
+    } else {
+        return bison_token;
+    }
+    Token* next = bridge_next_token();
+    if (!next || (next->type != second)) {
+        s_peeked_token = next;
+        return bison_token;
+    }
+    token_free(next);
+    return joined;
+}
+
 // Fetch + map the next token, setting yylval. Refuses unmapped tokens. Returns
 // the bison token id (0 = EOF). This is the raw stream; the `[]` lookahead
 // in yylex() is layered on top.
@@ -535,7 +569,7 @@ static int bridge_next_mapped(void) {
         return 0; // EOF
     }
 
-    Token* token = lexer_next_token(current_lexer);
+    Token* token = bridge_next_token();
     if (!token) {
         return 0; // EOF
     }
@@ -554,7 +588,7 @@ static int bridge_next_mapped(void) {
     // nested inside the type's own brackets — e.g. the size `3` in `[3]int` —
     // are recognized as not-at-frame-level and do NOT clear literal_pending.
     int depth_before = m10_paren_depth;
-    int bison_token = map_token_to_bison(token->type);
+    int bison_token = join_channel_arrow(token->type, map_token_to_bison(token->type));
 
     // Clear a stale literal_pending: it was armed by a type-position `[`/`map`
     // at cond-frame level, but if a token AT THAT LEVEL can't continue a type
@@ -726,6 +760,11 @@ int parse_input(const char* input, const char* filename) {
 
     int result = yyparse();
     bridge_int_overflow_clear();
+    if (s_peeked_token) {
+        // A syntax error ended the parse early.
+        token_free(s_peeked_token);
+        s_peeked_token = NULL;
+    }
 
     lexer_free(current_lexer);
     current_lexer = NULL;
