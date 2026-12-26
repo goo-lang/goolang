@@ -5218,6 +5218,20 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     return func_type->data.function.return_type;
 }
 
+// The array type when `type` is a pointer to an array, else NULL.
+static const Type* pointed_array(const Type* type) {
+    if (type->kind != TYPE_POINTER) { return NULL; }
+    const Type* pointee = type->data.pointer.pointee_type;
+    return (pointee && (pointee->kind == TYPE_ARRAY)) ? pointee : NULL;
+}
+
+// `op operand`, a node that the checker adds, with its type already known.
+static ASTNode* typed_unary(TokenType op, ASTNode* operand, Type* type) {
+    ASTNode* node = (ASTNode*)ast_unary_expr_new(op, operand, operand->pos);
+    node->node_type = type;
+    return node;
+}
+
 Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_INDEX_EXPR) return NULL;
     
@@ -5248,6 +5262,13 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
         return NULL;
     }
     
+    // `p[i]` for a pointer to an array is `(*p)[i]` in Go. The rewrite leaves each
+    // later pass with a form that it knows.
+    if (pointed_array(expr_type)) {
+        expr_type = expr_type->data.pointer.pointee_type;
+        index->expr = typed_unary(TOKEN_MULTIPLY, index->expr, expr_type);
+    }
+
     Type* element_type = NULL;
     
     switch (expr_type->kind) {
@@ -5358,11 +5379,87 @@ Type* type_check_index_expr(TypeChecker* checker, ASTNode* expr) {
     return element_type;
 }
 
-// F5: `base[low:high]` slice/substring. Result keeps the base's type — a
-// substring is a string, a reslice is the same slice type. Array slicing
-// (which yields a slice in Go) is deferred: the by-value array codegen needs
-// the array materialised to a pointer first, so it is rejected cleanly here
-// rather than accepted and then failing in codegen.
+// True when `expr`, already checked, names storage that stays valid after the
+// expression, so Go permits `&expr`. A map value can move, and the result of a
+// call is a temporary.
+static bool names_storage(const ASTNode* expr) {
+    while (expr) {
+        const ASTNode* base = NULL;
+        if (expr->type == AST_IDENTIFIER) {
+            return true;
+        } else if (expr->type == AST_UNARY_EXPR) {
+            return ((const UnaryExprNode*)expr)->operator == TOKEN_MULTIPLY;
+        } else if (expr->type == AST_SELECTOR_EXPR) {
+            base = ((const SelectorExprNode*)expr)->expr;
+            if (base->node_type && (base->node_type->kind == TYPE_POINTER)) { return true; }
+        } else if (expr->type == AST_INDEX_EXPR) {
+            base = ((const IndexExprNode*)expr)->expr;
+            if (!base->node_type || (base->node_type->kind == TYPE_MAP)) { return false; }
+            if (base->node_type->kind == TYPE_SLICE) { return true; }
+        } else {
+            return false;
+        }
+        expr = base;
+    }
+    return false;
+}
+
+// True in the body of a function with a comptime parameter. The checker reads such a
+// body one time, before any call gives the parameter its value.
+static bool in_comptime_body(const TypeChecker* checker) {
+    for (const Scope* scope = checker->current_scope; scope; scope = scope->parent) {
+        for (const Variable* var = scope->variables; var; var = var->next) {
+            const ASTNode* decl = var->decl_node;
+            if (decl && (decl->type == AST_VAR_DECL) && ((const VarDeclNode*)decl)->is_comptime_param) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Go refuses a constant bound of an array slice that is negative, above the length
+// or out of order. False after an error. The bounds check of the generated code judges
+// what is not known here: the length of a comptime array, and in a comptime body each
+// name, because a constant there can depend on the parameter (`const k = n - 1`).
+static bool check_const_array_bounds(TypeChecker* checker, const SliceIndexExprNode* slice,
+                                     const Type* array) {
+    ASTNode* const bounds[] = {slice->low, slice->high};
+    const uint64_t length = array->data.array.length;
+    GooConstInt values[] = {{0, GOO_CONST_NONNEG}, {length, GOO_CONST_NONNEG}};
+    bool known[] = {true, false};
+    TypeChecker* const names = in_comptime_body(checker) ? NULL : checker;
+    for (size_t i = 0; i < 2U; i++) {
+        if (!bounds[i]) { continue; }
+        known[i] = goo_fold_const_int_signed(names, bounds[i], &values[i]) != 0;
+        if (!known[i]) { continue; }
+        if (values[i].sign == GOO_CONST_SIGN_UNKNOWN) {
+            type_error(checker, bounds[i]->pos, "slice bound is a constant that needs more than 64 bits");
+            return false;
+        }
+        if (values[i].sign == GOO_CONST_NEG) {
+            type_error(checker, bounds[i]->pos, "slice bound %lld must not be negative",
+                       (long long)values[i].bits);
+            return false;
+        }
+        if (!array->data.array.comptime_length && (values[i].bits > length)) {
+            type_error(checker, bounds[i]->pos, "slice bound %llu out of range for an array of length %zu",
+                       (unsigned long long)values[i].bits, array->data.array.length);
+            return false;
+        }
+    }
+    if (known[0] && known[1] && (values[0].bits > values[1].bits)) {
+        type_error(checker, slice->high->pos, "invalid slice bounds: %llu is less than %llu",
+                   (unsigned long long)values[1].bits, (unsigned long long)values[0].bits);
+        return false;
+    }
+    return true;
+}
+
+// F5: `base[low:high]` slice/substring. A substring is a string and a reslice is
+// the same slice type. A slice of an array shares the memory of the array, and Go
+// defines `a[low:high]` as a slice of `&a`. The rewrite says so in the tree, so each
+// pass that decides how long `a` lives sees its address taken.
 Type* type_check_slice_index_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_SLICE_INDEX_EXPR) return NULL;
 
@@ -5404,17 +5501,31 @@ Type* type_check_slice_index_expr(TypeChecker* checker, ASTNode* expr) {
         }
     }
 
-    switch (base_type->kind) {
-        case TYPE_STRING:   // substring shares the byte buffer
-        case TYPE_SLICE:    // reslice shares the backing array
-            expr->node_type = base_type;
-            return base_type;
-        default:
+    if ((base_type->kind == TYPE_STRING) || (base_type->kind == TYPE_SLICE)) {
+        expr->node_type = base_type;
+        return base_type;
+    }
+    if (base_type->kind == TYPE_ARRAY) {
+        if (!names_storage(slice->expr)) {
             type_error(checker, slice->expr->pos,
-                       "Cannot slice type %s (v1 supports string and slice)",
+                       "cannot slice an array that is not in a variable (type %s)",
                        type_to_string(base_type));
             return NULL;
+        }
+        base_type = type_pointer(base_type);
+        slice->expr = typed_unary(TOKEN_BIT_AND, slice->expr, base_type);
     }
+    const Type* array = pointed_array(base_type);
+    if (!array) {
+        type_error(checker, slice->expr->pos,
+                   "Cannot slice type %s (only a string, a slice, an array or a pointer to an array)",
+                   type_to_string(base_type));
+        return NULL;
+    }
+    if (!check_const_array_bounds(checker, slice, array)) { return NULL; }
+    Type* element = array->data.array.element_type;
+    expr->node_type = type_slice(element);
+    return expr->node_type;
 }
 
 // stdlib_package_lookup returns a Type for a (package, name) pair drawn from

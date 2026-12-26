@@ -1,0 +1,16 @@
+package main
+
+import "fmt"
+import "qir"
+
+// A slice of the register reaches each qubit under a second name, which the ownership
+// check does not follow.
+func main() {
+	var q [2]qir.Qubit
+	q[0] = qir.Alloc()
+	q[1] = qir.Alloc()
+	for _, x := range q[:] {
+		qir.X(x)
+	}
+	fmt.Println(qir.MeasureReset(q[0]), qir.MeasureReset(q[1]))
+}

@@ -1,0 +1,55 @@
+// A slice of an array, and an index through a pointer to one, in code that the compiler
+// makes one time for each type or for each `comptime` length.
+package main
+
+import "fmt"
+
+func tail[T any](x, y, z T) []T {
+	a := [3]T{x, y, z}
+	return a[1:]
+}
+
+func at[T any](x, y, z T, i int) T {
+	a := [3]T{x, y, z}
+	p := &a
+	return p[i]
+}
+
+func last(comptime n int, low int) int {
+	var a [n]int
+	a[n-1] = 7
+	s := a[low:]
+	return s[len(s)-1]*100 + len(s)*10 + cap(a[:1])
+}
+
+// The constant bound 3 is correct for each length that main uses.
+func firstThree(comptime n int) int {
+	var a [n]int
+	a[2] = 8
+	return a[:3][2] + cap(a[:3])
+}
+
+// The checker reads this body one time, with no value for n. So each bound is judged in
+// the instance: 2 is above n-1 for the placeholder, and correct for each call in main.
+func bounds(comptime n int) int {
+	const k = n - 1
+	var a [8]int
+	inner := func() int { return len(a[2:n]) }
+	return len(a[2:n])*1000 + len(a[n-2:])*100 + len(a[2:k])*10 + inner()
+}
+
+func throughPointer(comptime n int) int {
+	var a [n]int
+	p := &a
+	p[n-1] = 3
+	return p[n-1] + len(p[1:])
+}
+
+func main() {
+	fmt.Println(tail(1, 2, 3), tail("a", "b", "c")[1])
+	fmt.Println(at(4, 5, 6, 2), at("d", "e", "f", 0))
+	fmt.Println(last(4, 1), last(6, 2))
+	fmt.Println(throughPointer(6), throughPointer(4))
+	fmt.Println(firstThree(4), firstThree(6))
+	fmt.Println(bounds(3), bounds(5))
+}

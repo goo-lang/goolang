@@ -34,6 +34,15 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   `else if`, in the condition of a loop, in a package variable, in a map
   literal, and in a labelled statement. Gated by `multi_result_args_probe.goo`
   and `tests/golden/reject/multi_result_arg*`.
+- **A slice of an array** (`a[1:3]`, `s.arr[1:3]`) shares the memory of the array, and
+  `p[i]` and `p[1:3]` work for a pointer `p` to an array. The checker writes `a[1:3]`
+  as a slice of `&a`, and `p[i]` as `(*p)[i]`, as the Go specification defines them. An
+  array with no storage of its own is refused, as in Go: the result of a call, a
+  literal, and a value in a map. A slice of qubits is refused, and so is a slice in an
+  `fpga_` function. Not supported: `len(p)` for a pointer to an array (use `len(*p)`),
+  `new([3]int)`, an assignment through a slice expression (`s[1:][0] = v`), and a path
+  that starts at a call, a channel receive or a type assertion (`f().arr[1:3]`, as for
+  `&f().arr`). Give the slice or the result a name first.
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics. A

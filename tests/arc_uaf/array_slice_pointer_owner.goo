@@ -1,0 +1,36 @@
+// The slice comes from a pointer to an array, and the pointer goes away first.
+package main
+
+import "fmt"
+
+func churn() int {
+	x := 0
+	for i := 0; i < 50; i++ {
+		b := make([]int, 4)
+		b[i%4] = i
+		x += b[i%4]
+		s := fmt.Sprintf("churn%d", i)
+		x += len(s)
+	}
+	return x
+}
+func get() *[3]int { a := [3]int{1, 2, 3}; return &a }
+func f() []int     { return get()[1:] }
+func g() int       { return get()[2] }
+func h() []int {
+	p := get()
+	q := p[:]
+	p = get()
+	p[0] = 50
+	churn()
+	return q
+}
+func k() int {
+	p := get()
+	p[1] = 6
+	v := p[1:]
+	p = nil
+	churn()
+	return v[0]
+}
+func main() { a, b := f(), h(); churn(); fmt.Println(a[0], g(), b[0], k()) }

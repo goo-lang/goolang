@@ -555,6 +555,12 @@ static void qir_check_expr(QirWalkContext* ctx, ASTNode* expr, int allow_qubit_v
         }
         case AST_SLICE_INDEX_EXPR: {
             SliceIndexExprNode* s = (SliceIndexExprNode*)expr;
+            // A slice of a register reaches its qubits under a second name.
+            if (type_is_illegal_qubit_container(expr->node_type)) {
+                type_error(ctx->checker, expr->pos,
+                    "linear type 'qir.Qubit' cannot be stored in a struct, slice, array, map, channel, or pointer");
+                return;
+            }
             qir_check_expr(ctx, s->expr, 0);
             qir_check_expr(ctx, s->low, 0);
             qir_check_expr(ctx, s->high, 0);
@@ -1373,6 +1379,19 @@ static void fpga_walk_expr(TypeChecker* checker, const char* fn_name, ASTNode* e
         case AST_POSTFIX_EXPR:
             fpga_walk_expr(checker, fn_name, ((PostfixExprNode*)expr)->operand);
             return;
+        case AST_SLICE_INDEX_EXPR: {
+            SliceIndexExprNode* slice = (SliceIndexExprNode*)expr;
+            if (type_is_fpga_forbidden(expr->node_type)) {
+                type_error(checker, expr->pos,
+                    "FPGA synthesis subset forbids a slice expression in '%s'; use an index",
+                    fn_name);
+                return;
+            }
+            fpga_walk_expr(checker, fn_name, slice->expr);
+            fpga_walk_expr(checker, fn_name, slice->low);
+            fpga_walk_expr(checker, fn_name, slice->high);
+            return;
+        }
         case AST_INDEX_EXPR: {
             IndexExprNode* idx = (IndexExprNode*)expr;
             fpga_walk_expr(checker, fn_name, idx->expr);

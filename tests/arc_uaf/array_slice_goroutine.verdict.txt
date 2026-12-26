@@ -1,0 +1,31 @@
+[arc?] churn: x -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: b -> RELEASE_OK
+[arc] churn: will release b at scope exit (field=0, dtor=none)
+[arc?] churn: s -> RELEASE_OK
+[arc] churn: will release s at scope exit (field=0, dtor=none)
+[arc?] send: c -> RELEASE_NO_NO_BINDING
+[arc?] send: a -> RELEASE_NO_ESCAPES
+[arc?] work: s -> RELEASE_NO_NO_BINDING
+[arc?] work: done -> RELEASE_NO_NO_BINDING
+[arc?] work: t -> RELEASE_NO_NOT_OWNED
+[arc?] work: _ -> RELEASE_NO_NO_BINDING
+[arc?] work: x -> RELEASE_NO_LOOP_SCOPE
+[arc?] start: done -> RELEASE_NO_NO_BINDING
+[arc?] start: a -> RELEASE_NO_ADDR_TAKEN
+[arc?] clo: done -> RELEASE_NO_NO_BINDING
+[arc?] clo: a -> RELEASE_NO_ESCAPES
+[arc?] clo: s -> RELEASE_NO_ESCAPES
+[arc?] __goo_lit_0: done -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_0: s -> RELEASE_NO_NO_BINDING
+[arc?] capt: done -> RELEASE_NO_NO_BINDING
+[arc?] capt: a -> RELEASE_NO_ESCAPES
+[arc?] __goo_lit_1: a -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_1: done -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_1: s -> RELEASE_NO_NO_BINDING
+[arc?] main: c -> RELEASE_NO_NOT_OWNED
+[arc?] main: s -> RELEASE_NO_NOT_OWNED
+[arc?] main: d -> RELEASE_NO_ESCAPES
+[arc?] main: x -> RELEASE_NO_NOT_OWNED
+[arc?] main: y -> RELEASE_NO_NOT_OWNED
+[arc?] main: z -> RELEASE_NO_NOT_OWNED

@@ -1,0 +1,13 @@
+package main
+
+import "fmt"
+
+type T struct {
+	arr [3]int
+}
+
+// The struct is a value in the map, and so is its field.
+func main() {
+	m := map[string]T{}
+	fmt.Println(m["a"].arr[:])
+}
