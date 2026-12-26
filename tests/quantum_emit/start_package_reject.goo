@@ -1,0 +1,18 @@
+// The value of a package variable comes from code that runs before main. Its gate would be
+// absent from the circuit.
+package main
+
+import (
+	"fmt"
+	"qir"
+	_ "startpkg"
+)
+
+func main() {
+	q := qir.Alloc()
+	r := qir.ResultAt(0)
+	qir.Mz(q, r)
+	fmt.Println(qir.ReadResult(r))
+	qir.Reset(q)
+	qir.FreeZero(q)
+}

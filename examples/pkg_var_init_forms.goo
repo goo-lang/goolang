@@ -1,0 +1,32 @@
+// The variables of an imported package can need code for their values. They get them
+// before the init functions of the package, in an order that follows their dependencies,
+// also across files and through function bodies. The values stay valid, and the package
+// and main can change them later.
+package main
+
+import (
+	"fmt"
+	"varpkgs/lib"
+	"varpkgs/dep"
+)
+
+var fromDep = dep.Tag("main")
+
+func churn() int {
+	x := 0
+	for i := 0; i < 300; i++ {
+		s := fmt.Sprintf("churn%d", i)
+		b := make([]string, 3)
+		b[i%3] = s
+		x += len(b[i%3])
+	}
+	return x
+}
+
+func main() {
+	fmt.Println(churn() > 0, fromDep)
+	lib.Report()
+	lib.Change()
+	fmt.Println(churn() > 0)
+	lib.Report()
+}

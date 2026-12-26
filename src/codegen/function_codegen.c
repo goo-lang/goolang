@@ -3197,14 +3197,6 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
             // order, and init_order.c made it the order of Go.
             if (!codegen->current_function &&
                 global_init_should_defer(codegen, var_decl->values, var_type)) {
-                if (checker->current_package) {
-                    codegen_error(codegen, decl->pos,
-                        "Package-level variable '%s' in an imported package requires a "
-                        "constant initializer (non-constant globals are supported in the "
-                        "main package only; per-package init is not yet implemented)",
-                        var_name);
-                    return 0;
-                }
                 if (codegen->freestanding) {
                     // Nothing would call the start code, and the variable would
                     // stay zero with no message.

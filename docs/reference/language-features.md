@@ -43,7 +43,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   from Go: two packages with one short name are an error when both have such code,
   because a symbol has only the short name, and so are two spellings of one path
   (`"p"` and `"./p"`). A freestanding object and `--emit-qasm3` refuse an `init`
-  function and the start code of a package. Gated by the `init_func_*` golden fixtures.
+  function and the start code of a package. Gated by the `init_func_*` and `pkg_var_init_*` golden fixtures.
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics. A

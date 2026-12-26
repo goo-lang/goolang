@@ -1,0 +1,11 @@
+// Two spellings of one path give one package two times. Its variable would get its value
+// two times, so this is an error.
+package main
+
+import (
+	"fmt"
+	"./rejinitname/tick"
+	"rejinitname/other"
+)
+
+func main() { fmt.Println(tick.Get(), other.Get()) }

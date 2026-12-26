@@ -96,6 +96,8 @@ _GOLDEN_PKG_DIRS = {
     "pkg_const_probe": ["constpkg"],
     "pkg_shim_name_collision_probe": ["math"],
     "pkg_shim_share_probe": ["shimshare"],
+    "pkg_var_init_forms": ["varpkgs"],
+    "pkg_var_init_order": ["varpkgs"],
     "sync_own_import_probe": ["syncimport"],
     "type_identity_pkg": ["identpkg"],
 }
