@@ -315,6 +315,17 @@ length while the block count holds. The figures in this section are for a progra
   all of xs (RELEASE_NO_ADDR_TAKEN, or RELEASE_NO_ALIASED for a named
   holder), not only its elements, because a self-append that outgrows the
   array would free memory the pointer still names.
+- **Each value that a slice variable receives must bring owned elements**
+  (`bound_elems_are_owned`, release_decision.c). Until #698 only the elements of
+  the FIRST literal counted, so `xs = []string{s}` or `xs := g()` and then an
+  append of a fresh value freed s, or the elements of g. nil, a literal with
+  fresh elements and a shim with a `returns_owned_elems` row are readable. Any
+  other value answers false. Fixtures: tests/arc_uaf/slice_rebind_elems.goo and
+  the leak control slice_rebind_owned.goo.
+  WHAT IT COSTS: a Goo callee that returns fresh elements, followed by an append,
+  leaks them (`xs := nodes(n); xs = append(xs, &T{})`), because no summary says
+  who owns the elements of a result. Measured 2026-12-26: no program of the
+  repository changes (IR identical for 1,255).
 - **No local of a METHOD is released.** The release plan is keyed by the
   bare function name and codegen asks for a method as `Type__name`, so a
   method never finds an entry. Until fix/arc-registry-method-key the
