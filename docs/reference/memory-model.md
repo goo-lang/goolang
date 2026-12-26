@@ -292,6 +292,15 @@ length while the block count holds. The figures in this section are for a progra
   is released with `dtor=none` (valgrind clean on both). The day a struct
   release frees its string, slice or map fields, this frees the caller's v.
   Extend `addr_root_name` (returns_fresh.c) before or with that change.
+- **`var xs []T` starts as an owned slice**, the same as `xs := []T{}`: a
+  release of the nil slice does nothing. The record holds the declaration
+  itself as the first value (`declares_nil_slice`, release_decision.c). A NULL
+  value still means "not readable" and refuses, because a `select` or a type
+  switch binds a real value that way.
+  LIMITS: only slices do this. `var s string`, `var p *T` and `var m map[K]V`
+  still read NOT_OWNED after an assignment. And `returns_fresh` does not know
+  the declaration, so the caller of a function that returns its `var out []T`
+  does not release the result. `out := []T{}` has no such limit.
 - **A slice owns its elements only if nothing else can write its array.**
   The exit walk of a slice's elements (`owns_elems`) frees every slot, so a
   value any other path put there is freed with it. Until fix/arc-elem-store

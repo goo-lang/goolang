@@ -1,0 +1,2 @@
+# Presence makes a definite leak a valgrind error (scripts/arc_uaf_probe.sh).
+# Without the release of a slice declared with no value, 98 arrays and strings are definitely lost.

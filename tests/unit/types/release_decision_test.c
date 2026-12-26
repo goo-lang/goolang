@@ -2187,6 +2187,145 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "z", RELEASE_NO_ARENA } }, 1
     },
+    {
+        // A DECLARATION WITH NO VALUE HOLDS NOTHING, so it is as good a start as
+        // `xs := []int{}`. The release of a nil slice does nothing.
+        150, "var xs []int, then xs self-appends -> xs OK",
+        "package main\n"
+        "func f() int {\n"
+        "    var xs []int\n"
+        "    xs = append(xs, 1)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // The same for a named slice type, and with a value from make.
+        151, "type L []int; var xs L; xs = make([]int, 3) -> xs OK",
+        "package main\n"
+        "type L []int\n"
+        "func f() int {\n"
+        "    var xs L\n"
+        "    xs = make([]int, 3)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // In a loop, each iteration declares a new slice and releases it.
+        152, "for { var xs []int; self-append } -> xs OK",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    t := 0\n"
+        "    for i := 0; i < n; i++ {\n"
+        "        var xs []int\n"
+        "        xs = append(xs, i)\n"
+        "        t += len(xs)\n"
+        "    }\n"
+        "    return t\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // THE DANGEROUS SHAPE: the array is the CALLER's.
+        153, "var xs []int; xs = PARAMETER -> xs NOT_OWNED",
+        "package main\n"
+        "func f(v []int) int {\n"
+        "    var xs []int\n"
+        "    xs = v\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // The append frees the array that ys still reads.
+        154, "var xs []int; ys := xs; xs self-appends -> xs ALIASED",
+        "package main\n"
+        "func f() int {\n"
+        "    var xs []int\n"
+        "    xs = append(xs, 1)\n"
+        "    ys := xs\n"
+        "    xs = append(xs, 2)\n"
+        "    return len(xs) + ys[0]\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        155, "var xs []int; set(&xs, PARAMETER) -> xs ADDR_TAKEN",
+        "package main\n"
+        "func set(p *[]int, v []int) { *p = v }\n"
+        "func f(v []int) int {\n"
+        "    var xs []int\n"
+        "    set(&xs, v)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // A receive that stores into the declared slice gives it a value that no
+        // binding describes.
+        156, "var xs []int; case xs = <-c -> xs NOT_OWNED",
+        "package main\n"
+        "func f(c chan []int) int {\n"
+        "    var xs []int\n"
+        "    select {\n"
+        "    case xs = <-c:\n"
+        "    }\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // A goroutine keeps the slice after f returns.
+        157, "var xs []int; go keep(xs), keep stores it -> xs ESCAPES",
+        "package main\n"
+        "var g []int\n"
+        "func keep(v []int) { g = v }\n"
+        "func f() int {\n"
+        "    var xs []int\n"
+        "    xs = append(xs, 1)\n"
+        "    go keep(xs)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // A closure reads the variable itself, so it is address-taken.
+        158, "var xs []int; go func() { use(xs) }() -> xs ESCAPES",
+        "package main\n"
+        "func use(v []int) int { return len(v) }\n"
+        "func f() int {\n"
+        "    var xs []int\n"
+        "    xs = append(xs, 1)\n"
+        "    go func() { use(xs) }()\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // CONTROL: only slices changed. A string starts as "" in the same way, and
+        // it still waits for its own row.
+        159, "var s string; s = s + PARAMETER -> s NOT_OWNED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    var s string\n"
+        "    s = s + a\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // Each name of the declaration gets the value, not only the first.
+        160, "var xs, ys []int; both grow -> both OK",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    var xs, ys []int\n"
+        "    xs = append(xs, n)\n"
+        "    ys = append(ys, n)\n"
+        "    return len(xs) + len(ys)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK }, { "ys", RELEASE_OK } }, 2
+    },
 };
 
 // =============================================================================
@@ -3001,6 +3140,71 @@ static ElemRow elem_rows[] = {
         "    }\n"
         "    p = append(p, s + \"1\")\n"
         "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A declaration with no value has no elements, so the appends decide.
+        40, "var p []string; appends of fresh strings -> owns its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    var p []string\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        41, "var p []string; append of a PARAMETER -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    var p []string\n"
+        "    p = append(p, s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The declaration brings no element, and the literal brings a borrowed one.
+        42, "var p []string; p = []string{PARAMETER}; a fresh append -> p does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    var p []string\n"
+        "    p = []string{s}\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        43, "var p []string; p = g(); a fresh append -> p does NOT own",
+        "package main\n"
+        "var kept string\n"
+        "func g() []string { return []string{kept} }\n"
+        "func f(s string) int {\n"
+        "    var p []string\n"
+        "    p = g()\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        44, "var p []string in one block, p := []string{PARAMETER} in the next -> does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    n := 0\n"
+        "    {\n"
+        "        var p []string\n"
+        "        p = append(p, s + \"1\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    {\n"
+        "        p := []string{s}\n"
+        "        p = append(p, s + \"2\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    return n\n"
         "}\n",
         "f", "p", false
     },
