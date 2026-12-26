@@ -36,8 +36,9 @@ trap 'rm -rf "$W"' EXIT
 # build OUT OPTIONS... : floats.goo with the C file. CFLAGS_PROBE is for the self-test.
 build() {
 	local out="$1"; shift
+	# C17 and not CSTD_PROBE: the TSan job of CI has gcc-13, which rejects -std=c23.
 	# shellcheck disable=SC2086 # CC_PROBE and CFLAGS_PROBE can have more than one word
-	$CC "${CSTD_PROBE:--std=c23}" -O2 -Wall -Wextra -Werror ${CFLAGS_PROBE:-} -c -o "$W/floats.o" "$DIR/floats.c" >"$W/cc.log" 2>&1 \
+	$CC -std=c17 -O2 -Wall -Wextra -Werror ${CFLAGS_PROBE:-} -c -o "$W/floats.o" "$DIR/floats.c" >"$W/cc.log" 2>&1 \
 		|| { cat "$W/cc.log" >&2; die "$CC cannot compile floats.c"; }
 	"$COMPILER" build "$@" --link-flag "$W/floats.o" -o "$out" "$DIR/floats.goo" >"$W/goo.log" 2>&1 \
 		|| { cat "$W/goo.log"; fail "$*: the compiler refused floats.goo"; }
