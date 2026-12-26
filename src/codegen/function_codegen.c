@@ -1063,6 +1063,24 @@ LLVMValueRef codegen_alloc_local(CodeGenerator* codegen, LLVMTypeRef type, const
     return codegen_alloc_local_promoted(codegen, type, name, 0);
 }
 
+#if LLVM_AVAILABLE
+// The function `<base><suffix>`, which has no body when this call made it. The name is
+// the only key of a thunk, so it must be complete: a symbol holds an import path and
+// has no longest length.
+static LLVMValueRef get_or_add_thunk(CodeGenerator* codegen, const char* base, const char* suffix,
+                                     LLVMTypeRef type) {
+    char* name = xmalloc(strlen(base) + strlen(suffix) + 1U);
+    (void)stpcpy(stpcpy(name, base), suffix);
+    LLVMValueRef thunk = LLVMGetNamedFunction(codegen->module, name);
+    if (!thunk) {
+        thunk = LLVMAddFunction(codegen->module, name, type);
+        LLVMSetLinkage(thunk, LLVMInternalLinkage);
+    }
+    free(name);
+    return thunk;
+}
+#endif
+
 // Get-or-create the value-thunk for named function `name` (Goo type
 // `fn_type`, LLVM global `named_fn`): `<name>.__thunk(env, params...) =
 // named_fn(params...)`. `env` (thunk param 0) is ignored — a named function
@@ -1106,17 +1124,12 @@ LLVMValueRef codegen_get_func_thunk(CodeGenerator* codegen, TypeChecker* checker
     const char* llvm_name = LLVMGetValueName2(named_fn, &base_len);
     const char* base_name = (llvm_name && base_len > 0) ? llvm_name : name;
 
-    char thunk_name[256];
-    snprintf(thunk_name, sizeof(thunk_name), "%s.__thunk", base_name);
-    LLVMValueRef existing = LLVMGetNamedFunction(codegen->module, thunk_name);
-    if (existing) return existing;
-
     LLVMTypeRef thunk_ty = codegen_get_funcval_call_type(codegen, fn_type);
     LLVMTypeRef named_fn_ty = codegen_get_function_type(codegen, fn_type);
     if (!thunk_ty || !named_fn_ty) return NULL;
 
-    LLVMValueRef thunk = LLVMAddFunction(codegen->module, thunk_name, thunk_ty);
-    LLVMSetLinkage(thunk, LLVMInternalLinkage);
+    LLVMValueRef thunk = get_or_add_thunk(codegen, base_name, ".__thunk", thunk_ty);
+    if (LLVMCountBasicBlocks(thunk) > 0U) return thunk;
 
     // Emit the thunk body, saving/restoring the outer insert point.
     LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
@@ -1180,17 +1193,12 @@ LLVMValueRef codegen_get_method_bound_thunk(CodeGenerator* codegen, Type* stripp
     if (method_type->kind != TYPE_FUNCTION || stripped_type->kind != TYPE_FUNCTION) return NULL;
     if (method_type->data.function.param_count == 0) return NULL;  // no receiver: not a method
 
-    char thunk_name[300];
-    snprintf(thunk_name, sizeof(thunk_name), "%s.__bound_thunk", mangled_name);
-    LLVMValueRef existing = LLVMGetNamedFunction(codegen->module, thunk_name);
-    if (existing) return existing;
-
     LLVMTypeRef thunk_ty = codegen_get_funcval_call_type(codegen, stripped_type);
     LLVMTypeRef method_llvm_ty = codegen_get_function_type(codegen, method_type);
     if (!thunk_ty || !method_llvm_ty) return NULL;
 
-    LLVMValueRef thunk = LLVMAddFunction(codegen->module, thunk_name, thunk_ty);
-    LLVMSetLinkage(thunk, LLVMInternalLinkage);
+    LLVMValueRef thunk = get_or_add_thunk(codegen, mangled_name, ".__bound_thunk", thunk_ty);
+    if (LLVMCountBasicBlocks(thunk) > 0U) return thunk;
 
     LLVMBasicBlockRef saved = LLVMGetInsertBlock(codegen->builder);
     LLVMBasicBlockRef entry = LLVMAppendBasicBlockInContext(codegen->context, thunk, "entry");
