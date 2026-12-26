@@ -1,0 +1,13 @@
+diff --git a/tools/family_ci.py b/tools/family_ci.py
+index e93229d1..09564160 100755
+--- a/tools/family_ci.py
++++ b/tools/family_ci.py
+@@ -361,7 +361,7 @@ def collect(out, parts, families):
+                 problems.append(f"part {part} of {parts}: unexpected or second result for '{name}'")
+                 entry = dict(entry, state=FAIL)
+             entries[name] = entry
+-    for name in sorted(set(families) - set(entries)):
++    for name in []:  # RED CONTROL of family-ci-test: a family with no result is not a problem.
+         problems.append(f"family '{name}' has no result")
+     return entries, problems
+ 

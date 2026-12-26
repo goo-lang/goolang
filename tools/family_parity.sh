@@ -8,9 +8,9 @@
 # deleted (spec 6.3). It never calls make and never searches for callers.
 # For each migrated row it requires the row's Bazel target GREEN on the plain
 # tree, then RED under the row's red control, and the family's other targets
-# GREEN under that control. The tree is restored after each row. CI runs it in
-# the `bazel test //...` job, so a red control that stops turning its target
-# red fails a check there.
+# GREEN under that control. The tree is restored after each row. CI runs it for
+# every family (tools/family_ci.py, the `family parity` jobs of bazel.yml), so
+# a red control that stops turning its target red fails a check there.
 #
 # parity.sh proves that a Make gate has a Bazel target with a matching NAME.
 # That does not prove the target checks the same thing. For each migrated gate
