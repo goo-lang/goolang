@@ -1,0 +1,12 @@
+diff --git a/src/lexer/token.c b/src/lexer/token.c
+index 3fb9c487..c34b87da 100644
+--- a/src/lexer/token.c
++++ b/src/lexer/token.c
+@@ -157,7 +157,6 @@ static const char* token_strings[] = {
+     [TOKEN_ERROR] = "ERROR",
+     [TOKEN_UNKNOWN] = "UNKNOWN",
+ 
+-    [TOKEN_AND_NOT] = "AND_NOT",
+     [TOKEN_FAT_ARROW] = "FAT_ARROW",
+ };
+ 

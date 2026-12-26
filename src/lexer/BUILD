@@ -14,7 +14,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 goo_cc_library(
     name = "token",
     srcs = ["token.c"],
-    visibility = ["//src/ast:__pkg__"],
+    visibility = [
+        "//src/ast:__pkg__",
+        "//tests/unit/lexer:__pkg__",
+    ],
     deps = ["//include:token_h"],
 )
 

@@ -337,6 +337,7 @@ test-golden	whole-corpus run	//examples:test_golden	tools/teeth/whole-corpus-run
 test-golden-o2	whole-corpus run	//examples:test_golden_o2	tools/teeth/whole-corpus-run/test-golden-o2.patch
 test-golden-poison	whole-corpus run	//examples:test_golden_poison	tools/teeth/whole-corpus-run/test-golden-poison.patch
 test-golden-reject	whole-corpus run	//tests/golden/reject:test_golden_reject	tools/teeth/whole-corpus-run/test-golden-reject.patch
+token-names-test	unit test binary	//tests/unit/lexer:token_names_test	tools/teeth/unit-test/token-names-test.patch
 try-nonerru-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:try_nonerru_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 typeassert-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:typeassert_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 typeswitch-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:typeswitch_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh

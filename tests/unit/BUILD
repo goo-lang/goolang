@@ -19,6 +19,7 @@ cc_library(
         "//tests/unit/ast:__pkg__",
         "//tests/unit/codegen:__pkg__",
         "//tests/unit/error:__pkg__",
+        "//tests/unit/lexer:__pkg__",
         "//tests/unit/runtime:__pkg__",
         "//tests/unit/types:__pkg__",
     ],

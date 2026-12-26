@@ -156,7 +156,15 @@ static const char* token_strings[] = {
     [TOKEN_NEWLINE] = "NEWLINE",
     [TOKEN_ERROR] = "ERROR",
     [TOKEN_UNKNOWN] = "UNKNOWN",
+
+    [TOKEN_AND_NOT] = "AND_NOT",
+    [TOKEN_FAT_ARROW] = "FAT_ARROW",
 };
+
+// This pins the length only. A type before the last one that has no name here
+// is a NULL entry, and tests/unit/lexer/token_names_test.c catches that.
+#define TOKEN_STRING_COUNT (sizeof(token_strings) / sizeof(token_strings[0]))
+static_assert(TOKEN_STRING_COUNT == TOKEN_COUNT, "token_strings must name every TokenType");
 
 // Keyword lookup table
 typedef struct {
@@ -250,7 +258,7 @@ static const KeywordEntry keywords[] = {
 };
 
 const char* token_type_string(TokenType type) {
-    if (type >= 0 && type < TOKEN_COUNT) {
+    if ((size_t)type < TOKEN_STRING_COUNT) {
         return token_strings[type];
     }
     return "INVALID";
