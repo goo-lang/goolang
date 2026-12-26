@@ -1,0 +1,9 @@
+// want: argument 1 has type int64, and the parameter has type float64
+package main
+
+extern "C" func fabs(x float64) float64
+
+func main() {
+	n := 3
+	fabs(n)
+}
