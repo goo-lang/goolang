@@ -244,7 +244,7 @@ static bool is_extern_function(const Variable* variable) {
            variable->type->data.function.extern_decl;
 }
 
-Variable* type_check_extern_callee(TypeChecker* checker, const ASTNode* callee) {
+Variable* type_check_extern_callee(TypeChecker* checker, ASTNode* callee) {
     Variable* found = NULL;
     if (callee && (callee->type == AST_IDENTIFIER)) {
         const char* name = ((const IdentifierNode*)callee)->name;
@@ -254,15 +254,9 @@ Variable* type_check_extern_callee(TypeChecker* checker, const ASTNode* callee) 
         }
     }
     if (callee && (callee->type == AST_SELECTOR_EXPR)) {
-        const SelectorExprNode* selector = (const SelectorExprNode*)callee;
-        if (selector->expr->type == AST_IDENTIFIER) {
-            const Variable* package = type_checker_lookup_variable(checker, ((const IdentifierNode*)selector->expr)->name);
-            const bool is_package = package && package->package && package->type->kind == TYPE_PACKAGE;
-            if (is_package) {
-                Scope* exports = package->package->exports;
-                found = scope_lookup_variable(exports, selector->selector);
-            }
-        }
+        SelectorExprNode* selector = (SelectorExprNode*)callee;
+        Package* package = type_checker_selector_package(checker, selector);
+        found = package ? scope_lookup_variable(package->exports, selector->selector) : NULL;
     }
     return is_extern_function(found) ? found : NULL;
 }

@@ -156,6 +156,33 @@ func f() int {
 var D = f()
 EOF2
 
+# The two files of main give the name `util` to two packages. An import belongs to its
+# file, so each file must call its own package.
+mkdir -p "$WORK/importscope/one/util" "$WORK/importscope/two/util"
+cat > "$WORK/importscope/a.go" <<'EOF2'
+package main
+
+import (
+	"./one/util"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(util.F(), other())
+}
+EOF2
+cat > "$WORK/importscope/b.go" <<'EOF2'
+package main
+
+import "./two/util"
+
+func other() int {
+	return util.F()
+}
+EOF2
+printf 'package util\n\nfunc F() int { return 1 }\n' > "$WORK/importscope/one/util/util.go"
+printf 'package util\n\nfunc F() int { return 2 }\n' > "$WORK/importscope/two/util/util.go"
+
 # The initialisation order across the files of main. The first variable is in
 # the FIRST file, and it depends, through a function body in that file, on a
 # variable of the SECOND file. Go initialises c, then b, then a.
@@ -399,6 +426,8 @@ check dir-body-order-build     0     ""            empty                sh -c "c
 check dir-body-order-run       0     $'c\nb\na\n2'  empty                "$WORK/bodyorder/bodyorder"
 check dir-init-order-build     0     ""            empty                sh -c "cd '$WORK/initorder' && '$COMPILER' build ."
 check dir-init-order-run       0     "7"           empty                "$WORK/initorder/initorder"
+check dir-import-scope-build   0     ""            empty                sh -c "cd '$WORK/importscope' && '$COMPILER' build ."
+check dir-import-scope-run     0     "1 2"         empty                "$WORK/importscope/importscope"
 check dir-no-sources           1     ""            "no buildable source files" "$COMPILER" build "$WORK/emptydir"
 # `goo test` on a package with no _test files: Go prints a no-tests line and
 # exits 0 rather than treating it as an error.

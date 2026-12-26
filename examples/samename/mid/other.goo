@@ -1,0 +1,13 @@
+package mid
+
+// `samename/a/util` and the `./samename/a/util` of main are one package, with one count.
+import (
+	"samename/a/util"
+	v "./samename/b/util"
+)
+
+func Other() (int, int) { return util.New(1).N + util.K, v.New(1).N + v.K }
+
+comptime const fitsAll int = fits(1)
+
+func Fits() (int, int) { return fitsAll, fits(1) }

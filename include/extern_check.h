@@ -9,7 +9,7 @@
 int type_check_extern_decl(TypeChecker* checker, ExternDeclNode* decl);
 
 // The extern "C" function that a callee expression names (`f` or `pkg.F`), or NULL.
-Variable* type_check_extern_callee(TypeChecker* checker, const ASTNode* callee);
+Variable* type_check_extern_callee(TypeChecker* checker, ASTNode* callee);
 
 // Check a call of `function`, which type_check_extern_callee gave. The result type, or
 // NULL after a diagnostic.

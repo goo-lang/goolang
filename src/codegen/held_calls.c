@@ -98,7 +98,7 @@ static bool hold_operands(CodeGenerator* codegen, TypeChecker* checker, ASTNode*
         case AST_CALL_EXPR: {
             const CallExprNode* call = (const CallExprNode*)expr;
             *whole = !codegen_call_is_conversion(checker, call);
-            if (codegen_call_boxes_args(checker, call)) {
+            if (codegen_call_boxes_args(call)) {
                 return true;  // it holds its arguments itself
             }
             return codegen_hold_calls(codegen, checker, call->function) &&

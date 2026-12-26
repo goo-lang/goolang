@@ -1,0 +1,55 @@
+// One of two packages with the name `util` (examples/pkg_same_name.goo). The other has
+// the same functions with other results, and a T with another layout.
+package util
+
+const K = 10
+
+const Name = "a"
+
+type T struct {
+	N int
+}
+
+type Small int64
+
+type hidden interface{ secret() int }
+
+var count int
+
+func New(n int) T {
+	count += 1
+	return T{N: n}
+}
+
+func Count() int { return count }
+
+func (t T) String() string { return Name }
+
+func (t *T) Add(n int) { t.N += n * 10 }
+
+func (t T) secret() int { return t.N + K }
+
+func Box(n int) any { return New(n) }
+
+func Is(v any) bool {
+	_, ok := v.(T)
+	return ok
+}
+
+func Secret(v any) int {
+	if h, ok := v.(hidden); ok {
+		return h.secret()
+	}
+	return -1
+}
+
+func Fill(comptime n int, x int) int { return n*x + 10 }
+
+type Node struct{ Values [4]int }
+
+var kept *Node
+
+// Keep keeps its receiver. The Keep of the other package does not.
+func (n *Node) Keep() { kept = n }
+
+func Kept() int { return kept.Values[0] }

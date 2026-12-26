@@ -195,7 +195,7 @@ typedef struct {
 // `owner` declares itself.
 //
 // Both are owner-routed. A method of a package is DEFINED under
-// goo_pkg__<pkg>__T__m (function_codegen.c), and its Variable lives in the
+// goo_pkg__<path>__T__m (function_codegen.c), and its Variable lives in the
 // exports of that package. A bare lookup would miss it (which broke `kinds.Rect`
 // boxed into `kinds.Shaper`) or, worse, bind a method of MAIN with the same name
 // (the hijack shape that pkg_method_hijack_probe pins for direct calls).
@@ -207,7 +207,7 @@ static void find_declared_method(CodeGenerator* codegen, TypeChecker* checker, c
         return;
     }
     const Package* package = type_receiver_owner_package(owner);
-    char* symbol = package ? codegen_pkg_mangled_symbol(package->name, mangled) : NULL;
+    char* symbol = package ? codegen_pkg_mangled_symbol(package->import_path, mangled) : NULL;
     code->package = package;
     code->fn = LLVMGetNamedFunction(codegen->module, symbol ? symbol : mangled);
     code->declaration = type_checker_lookup_method(checker, owner, name, mangled);

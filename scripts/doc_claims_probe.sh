@@ -41,7 +41,7 @@ if [ "${1:-}" = "--self-test" ]; then
 	SELF="$PROBE --self-test"
 	mk_tree() {
 		local t="$1"
-		mkdir -p "$t/scripts" "$t/src/compiler" "$t/src/codegen" "$t/src/package"
+		mkdir -p "$t/scripts" "$t/src/compiler" "$t/src/codegen" "$t/src/package" "$t/src/types"
 		# -L: under Bazel $ROOT/goostd holds symlinks to the source tree, and a copy of a
 		# symlink would send the injections below through it into the real files.
 		cp -rL "$ROOT/goostd" "$t/goostd"
@@ -50,6 +50,7 @@ if [ "${1:-}" = "--self-test" ]; then
 		cp "$ROOT/tests/stdlib/goostd-packages.txt" "$t/tests/stdlib/"
 		cp "$ROOT/src/compiler/goo.c" "$t/src/compiler/"
 		cp "$ROOT/src/codegen/codegen.c" "$t/src/codegen/"
+		cp "$ROOT/src/types/type_checker.c" "$t/src/types/"
 		cp "$ROOT/src/package/import_resolver.c" "$t/src/package/"
 		cp "$ROOT/Makefile" "$t/"
 	}
@@ -104,7 +105,7 @@ if [ "${1:-}" = "--self-test" ]; then
 		echo "    ok: 'an empty ship list' turns the probe red, for its own reason"
 	fi
 	inject "the shim list changes" \
-		'sed -i "s/\"qsim\"};/\"qsim\", \"json\"};/" src/compiler/goo.c'
+		'sed -i "s/\"qsim\"};/\"qsim\", \"json\"};/" src/types/type_checker.c'
 	inject "a third /proc/self/exe site" \
 		'printf "// /proc/self/exe\n" >> src/package/import_resolver.c && cp src/package/import_resolver.c src/compiler/third.c'
 	inject "make install regresses to a bare cp" \
@@ -179,9 +180,9 @@ EXPECTED_SHIMS='"fmt", "os", "math", "errors", "sync", "time", "far", "testing",
 # substring match, and its own self-test caught the hole: adding an extra shim
 # leaves the prefix string present as a substring, so an ADDITION -- the
 # likeliest change of all -- passed silently.
-ACTUAL_SHIMS="$(sed -n 's/.*static const char\* const shim\[\] = {\(.*\)};.*/\1/p' "$ROOT/src/compiler/goo.c" | head -1)"
+ACTUAL_SHIMS="$(sed -n 's/.*static const char\* const shim\[\] = {\(.*\)};.*/\1/p' "$ROOT/src/types/type_checker.c" | head -1)"
 if [ "$ACTUAL_SHIMS" != "$EXPECTED_SHIMS" ]; then
-	bad "the shim list in goo.c no longer matches the ten names ADR 0006 states"
+	bad "the shim list in type_checker.c no longer matches the ten names ADR 0006 states"
 	note "expected: $EXPECTED_SHIMS"
 	note "found   : ${ACTUAL_SHIMS:-<no shim[] initialiser found>}"
 else

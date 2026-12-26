@@ -1,7 +1,8 @@
 diff --git a/src/types/type_checker.c b/src/types/type_checker.c
+index 52f58dfe..25aedd1d 100644
 --- a/src/types/type_checker.c
 +++ b/src/types/type_checker.c
-@@ -1084,6 +1084,14 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
+@@ -1100,6 +1100,14 @@ static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
          }
      }
      for (size_t i = 0; ok && i < unit.count; i++) {
@@ -10,19 +11,19 @@ diff --git a/src/types/type_checker.c b/src/types/type_checker.c
 +         * body, so only a call to a package function declared LATER fails
 +         * to resolve (fwdref.Triple calls Double). Calls in source order
 +         * still work, and so does main. */
-+        if (file_scopes && unit.decls[i].decl->type == AST_FUNC_DECL) {
++        if (checker->current_package && unit.decls[i].decl->type == AST_FUNC_DECL) {
 +            continue;
 +        }
          ok = unit_check_decl(checker, &unit, i);
      }
      checker->decl_unit = saved_unit;
-@@ -1855,7 +1863,8 @@ int type_check_package(TypeChecker* checker, Package* pkg,
-         pkg_scope->parent = file_scopes[i];
+@@ -1875,7 +1883,8 @@ int type_check_package(TypeChecker* checker, Package* pkg,
+         pkg_scope->parent = checker->files->scopes[i];
          for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
              if (decl->type == AST_FUNC_DECL) {
 -                if (!type_check_function_decl(checker, decl)) {
 +                if (!declare_function_signature(checker, (FuncDeclNode*)decl) ||
 +                    !type_check_function_decl(checker, decl)) {
-                     PKG_FILE_SCOPE_CLEANUP();
+                     file_scopes_close(checker, pkg_scope, pkg_parent);
                      return 0;  // scope/current_package left set; caller aborts
                  }

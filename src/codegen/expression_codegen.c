@@ -579,7 +579,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
 
 // Resolve a bare identifier to its module-level (non-local) function global,
 // if any. Inside a package (current_package set) a package-local function is
-// emitted under its mangled symbol goo_pkg__<pkg>__<name>, so an
+// emitted under its mangled symbol goo_pkg__<path>__<name>, so an
 // intra-package reference must resolve the mangled symbol FIRST; the bare
 // name is the fallback for the main package and for runtime/shim symbols.
 // (Without this, any package whose functions call each other — every real

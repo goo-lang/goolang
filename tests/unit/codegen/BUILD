@@ -22,6 +22,18 @@ goo_cc_test(
     ],
 )
 
+# Two (import path, name) pairs must give two symbols (#654).
+goo_cc_test(
+    name = "package_symbol_test",
+    size = "small",
+    srcs = ["package_symbol_test.c"],
+    deps = [
+        "//include:codegen_h",
+        "//src/codegen",
+        "//tests/unit:goo_check",
+    ],
+)
+
 # function_info_new() must define every field even when the allocator returns
 # a dirty block: the ARC release fields were set only by
 # codegen_enter_function() (the 2026-12-11 xmalloc audit). linkstatic puts

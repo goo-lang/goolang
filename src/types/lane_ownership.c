@@ -149,36 +149,24 @@ static void lane_clear_moved(LaneWalkContext* ctx, const char* name) {
     ctx->moved_count = write;
 }
 
-// Detection contract (spike-verified, see lane_ownership.h's DETECTION
-// MECHANISM note): `call_expr` is `<pkg-ident>.<selector>(...)` where
-// <pkg-ident> resolves through the checker's (persistent, never-popped-by-
-// this-point) top-level scope to a TYPE_PACKAGE marker whose
-// Package.import_path is "lanes". Returns the selector name on match so
-// callers can further compare it against "Partition"/"Run"/etc.
-static int lane_call_is_lanes_selector(TypeChecker* checker, ASTNode* call_expr,
-                                        const char** out_selector) {
+// True when `call_expr` is `<name>.<selector>(...)` and the type checker found that
+// <name> is the package "lanes" there. Gives the selector name, so callers can
+// compare it with "Partition", "Run" and so on.
+static int lane_call_is_lanes_selector(ASTNode* call_expr, const char** out_selector) {
     if (!call_expr || call_expr->type != AST_CALL_EXPR) return 0;
     CallExprNode* call = (CallExprNode*)call_expr;
     if (!call->function || call->function->type != AST_SELECTOR_EXPR) return 0;
 
-    SelectorExprNode* sel = (SelectorExprNode*)call->function;
-    if (!sel->expr || sel->expr->type != AST_IDENTIFIER) return 0;
-    IdentifierNode* pkg_ident = (IdentifierNode*)sel->expr;
-
-    Variable* pkg_marker = type_checker_lookup_variable(checker, pkg_ident->name);
-    if (!pkg_marker || !pkg_marker->package) return 0;
-    if (!pkg_marker->package->import_path ||
-        strcmp(pkg_marker->package->import_path, "lanes") != 0) {
-        return 0;
-    }
+    const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
+    if (!sel->package_path || strcmp(sel->package_path, "lanes") != 0) return 0;
 
     if (out_selector) *out_selector = sel->selector;
     return 1;
 }
 
-static int lane_call_is_partition(TypeChecker* checker, ASTNode* call_expr) {
+static int lane_call_is_partition(ASTNode* call_expr) {
     const char* selector = NULL;
-    if (!lane_call_is_lanes_selector(checker, call_expr, &selector)) return 0;
+    if (!lane_call_is_lanes_selector(call_expr, &selector)) return 0;
     return selector && strcmp(selector, "Partition") == 0;
 }
 
@@ -229,9 +217,9 @@ static void lane_check_partition_length(LaneWalkContext* ctx, const CallExprNode
 // — the goroutine-spawning consumer of a Partitioned. Recognized by resolved
 // package identity, never by source identifier text (see the DETECTION
 // MECHANISM note in lane_ownership.h).
-static int lane_call_is_run(TypeChecker* checker, ASTNode* call_expr) {
+static int lane_call_is_run(ASTNode* call_expr) {
     const char* selector = NULL;
-    if (!lane_call_is_lanes_selector(checker, call_expr, &selector)) return 0;
+    if (!lane_call_is_lanes_selector(call_expr, &selector)) return 0;
     return selector && strcmp(selector, "Run") == 0;
 }
 
@@ -393,11 +381,11 @@ static void lane_check_reads(LaneWalkContext* ctx, ASTNode* expr) {
             // FULLY processes it (obligation 1 inside the body included), so
             // do NOT fall through to the generic arg walk below — that would
             // walk the body FuncLit a second time.
-            if (lane_call_is_run(ctx->checker, expr)) {
+            if (lane_call_is_run(expr)) {
                 lane_handle_run_boundary(ctx, call);
                 return;
             }
-            if (lane_call_is_partition(ctx->checker, expr)) { lane_check_partition_length(ctx, call); }
+            if (lane_call_is_partition(expr)) { lane_check_partition_length(ctx, call); }
             lane_check_reads(ctx, call->function);
             for (ASTNode* a = call->args; a; a = a->next) lane_check_reads(ctx, a);
             return;
@@ -425,7 +413,7 @@ static void lane_check_reads(LaneWalkContext* ctx, ASTNode* expr) {
 static void lane_handle_var_decl(LaneWalkContext* ctx, VarDeclNode* vd) {
     if (!vd->values) return;
 
-    if (vd->values->type == AST_CALL_EXPR && lane_call_is_partition(ctx->checker, vd->values)) {
+    if (vd->values->type == AST_CALL_EXPR && lane_call_is_partition(vd->values)) {
         CallExprNode* call = (CallExprNode*)vd->values;
         lane_check_partition_length(ctx, call);
         ASTNode* arr_arg = call->args;                    // arr — the moved source

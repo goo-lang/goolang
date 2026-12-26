@@ -58,8 +58,8 @@ This file holds what the code does not show. Details are in `docs/reference/`:
   equal to the source, because a second front end matches the text exactly. A `help:`
   line is a fix that compiles when pasted, or it is absent.
 - A shim package that exports a type with methods needs its own
-  `seed_<pkg>_package_exports`, wired into both the main-import path and the
-  vendored-import path. The signature table cannot spell a receiver.
+  `seed_<pkg>_package_exports`, and `imported_package` (`type_checker.c`) must call
+  it. The signature table cannot spell a receiver.
 - A claim about a feature counts only if a gate in `make verify-core` passes on it.
   `.taskmaster/` statuses are history, and some tasks marked `done` do not work.
 - Constraint inference, concept generics, HKT and type-level programming are not in

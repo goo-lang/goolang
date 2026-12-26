@@ -74,6 +74,21 @@ generics, HKT, type-level programming, protocol-oriented programming) are
 NOT in `bin/goo` (unlinked in P5.6, kept only behind standalone test
 targets) — do not describe them as shipped features.
 
+## Imports and package names
+
+The name of a package is not unique in a program. Its import path is.
+
+- An import binds a name in its own file only. Two files can give one name to two
+  packages. A second package with the same name in one file, and a declaration with the
+  name of an import, are errors, as in Go.
+- `p`, `./p` and `.//p/` are one package, and so are `unicode/utf8` and `utf8`. A user
+  directory with the path of a standard package keeps its `./`: `./strings`.
+- The checker writes the import path into each node that names a package, and code
+  generation reads only that path (`type_checker_named_package`). A pass that compares the
+  name before a dot, or `Package.name`, takes one package for another (#654, #657, #659).
+- A symbol is `goo_pkg__<import path>__<name>` (`codegen_pkg_mangled_symbol`). A `_` in the
+  path that could look like the separator is `%5f`, and `%` is `%25`.
+
 ## `extern "C"`
 
 `extern "C" func toupper(c int32) int32` declares a C function. `extern` stays an

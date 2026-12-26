@@ -947,13 +947,8 @@ static char* str_dup(const char* str) {
 typedef enum { PKG_UNVISITED = 0, PKG_IN_PROGRESS = 1, PKG_DONE = 2 } PkgState;
 
 typedef struct {
-    char* import_path;   // registry key (owned)
+    char* import_path;   // registry key: canonical_import_path (owned)
     char* name;          // package short name (owned)
-    // The local name a TOP-LEVEL `import foo "path"` binds, or NULL (owned).
-    // Only the entry package's own imports set this: an alias is the importing
-    // file's business, so a transitive import must not rename anything for the
-    // program that pulled it in. See walk_program_imports' top_level flag.
-    char* alias;
     // One parsed ProgramNode per FILE of the package (owned). A package is the
     // union of its files, and each file is parsed separately under its own real
     // filename — the filename reaches every diagnostic raised while checking
@@ -1056,7 +1051,6 @@ static void pkg_graph_free(PkgGraph* g) {
         free(e->file_names);
         free(e->import_path);
         free(e->name);
-        free(e->alias);
         free(e);
     }
     free(g->entries);
@@ -1073,127 +1067,90 @@ static void pkg_graph_free(PkgGraph* g) {
 // diagnostic positions, which is why it is deleted rather than repaired —
 // walk_import now parses each file under its own real filename.
 
-// Forward decl for mutual recursion.
-static int walk_import(PkgGraph* g, const char* import_path, const char* alias);
-
-// The stdlib packages served by the hardcoded C shim (stdlib_package_lookup +
-// the codegen goo_* if-chain). These have NO source under GOOROOT, so the
-// import-graph walk must SKIP them — otherwise every existing program that does
-// `import "fmt"` would fail to resolve. This preserves the sacred backward-compat
-// guarantee: a program importing only shim packages walks to an empty graph and
-// the per-package pre-pass is a no-op. Keep in sync with the marker list in
-// type_checker.c and stdlib_package_lookup in expression_checker.c.
-static bool is_stdlib_shim_import(const char* path) {
-    // `strings` is NOT here: it now has a source package (goostd/strings/) with
-    // vendored functions (HasPrefix/HasSuffix). It is walked as a source package
-    // so those resolve via its exports; the codegen/type-check shim path stays a
-    // per-symbol FALLBACK for the functions still implemented as shims
-    // (Contains/ToUpper/Split/Join) — resolution is exports-first, then shim.
-    //
-    // P4.4: normalize first so a nested spelling of a (currently hypothetical)
-    // shim alias can never slip past this comparison — a no-op today since
-    // neither table entry (unicode/utf8, math/bits) names a shim package, but
-    // keeps every raw-import-path comparison funneled through the same single
-    // choke point (see normalize_import_path's doc comment).
-    path = normalize_import_path(path);
-    // P4.6: "time" joins sync as a method-aware bespoke shim (Duration/Time
-    // synthesized below, no GOOROOT source dir) — same reasoning as sync's
-    // own entry.
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
-    for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
-        if (strcmp(path, shim[i]) == 0) return true;
-    }
-    return false;
-}
-
-// stdlib Phase 0 (Task 4): seed a TYPE_PACKAGE marker for each stdlib-shim
-// package that main ACTUALLY imports. This replaces the former always-on
-// seeding in type_checker.c — markers are now CONDITIONAL on a real `import`
-// (Go semantics) and carry a Package* (created via type_checker_add_package),
-// unifying stdlib and user-package marker handling. Must run BEFORE main is
-// type-checked so `fmt.Println` etc. resolve. Selector resolution for shim
-// packages still flows through stdlib_package_lookup (by name), so the empty
-// exports scope on the seeded Package is harmless for fmt/os/math/errors.
-// P4.7: sync is the one shim package whose exports scope is NOT left empty
-// — seed_sync_package_exports/seed_time_package_exports (src/types/
-// type_checker.c, shared with that file's own-import seeding path) populate
-// it — because sync exports TYPES with METHODS, which stdlib_package_lookup's
-// per-symbol table cannot model (it only ever returns a bare Type for a
-// (package, name) pair, never a method set). Returns false on OOM.
-static bool seed_imported_stdlib_markers(TypeChecker* checker, ASTNode* imports) {
-    for (ASTNode* imp = imports; imp; imp = imp->next) {
-        if (imp->type != AST_IMPORT_SPEC) continue;
-        ImportSpecNode* spec = (ImportSpecNode*)imp;
-        if (!spec->path || !is_stdlib_shim_import(spec->path)) continue;
-        // Shim import paths are single-word (fmt, os, ...) so path == name;
-        // honour an explicit alias if the program wrote one.
-        const char* short_name = spec->alias ? spec->alias : spec->path;
-        Package* p = type_checker_add_package(checker, spec->path, short_name);
-        if (!p) return false;
-        if (strcmp(normalize_import_path(spec->path), "sync") == 0) {
-            seed_sync_package_exports(checker, p);
-        } else if (strcmp(normalize_import_path(spec->path), "time") == 0) {
-            seed_time_package_exports(checker, p);
-        } else if (strcmp(normalize_import_path(spec->path), "os") == 0) {
-            // os joined the bespoke seeders when os.File gained a method set
-            // (the io arc). os.Args / os.Stdout / os.Stderr still resolve
-            // through stdlib_package_lookup as VALUE members; this seeding adds
-            // only the File type and its Write method.
-            seed_os_package_exports(checker, p);
-        } else if (strcmp(normalize_import_path(spec->path), "testing") == 0) {
-            // Same bespoke-shim reason as sync/time: testing exports a TYPE
-            // with a method set, which stdlib_package_lookup's per-symbol
-            // table cannot model.
-            seed_testing_package_exports(checker, p);
-        } else if (strcmp(normalize_import_path(spec->path), "qir") == 0) {
-            seed_qir_package_exports(checker, p);
+// `path` without the parts that do not change the directory: "." and an empty part.
+// "./a//b/" gives "./a/b", because "./" at the start says that the path is local. The
+// caller frees the result.
+static char* clean_import_path(const char* path) {
+    char* clean = xcalloc(strlen(path) + 1U, sizeof(char));
+    char* parts = xstrdup(path);
+    char* rest = NULL;
+    char* out = clean;
+    const char* separator = (strncmp(path, "./", 2U) == 0) ? "./" : "";
+    const char* part = strtok_r(parts, "/", &rest);
+    while (part) {
+        if (strcmp(part, ".") != 0) {
+            out = stpcpy(stpcpy(out, separator), part);
+            separator = "/";
         }
-        type_checker_seed_package_marker(checker, short_name, p);
+        part = strtok_r(NULL, "/", &rest);
     }
-    return true;
+    if (out == clean) {
+        // The path has no part that names a directory. The resolver reports it.
+        (void)stpcpy(clean, path);
+    }
+    free(parts);
+    return clean;
 }
 
-// Walk every import spec in a ProgramNode's import list.
-// `top_level` marks the entry program's own import list. Only there does an
-// alias bind a name, matching seed_imported_stdlib_markers, which has honoured
-// `spec->alias` for shim packages since it was written. A transitive import's
-// alias belongs to the file that wrote it, never to the whole program.
-static int walk_program_imports(PkgGraph* g, ASTNode* imports, bool top_level) {
+// The path that identifies the package of an import. One directory has one path, in
+// every file that imports it: `p` and `./p` are the same package, and so are
+// `unicode/utf8` and `utf8`. "./" stays only when the bare path means a standard
+// package, so a user directory `strings` is "./strings". The caller frees the result.
+static char* canonical_import_path(const char* path) {
+    char* clean = clean_import_path(path);
+    const char* identity = clean;
+    if (strncmp(clean, "./", 2U) != 0) {
+        identity = normalize_import_path(clean);
+    } else if (clean[2] != '\0') {
+        const char* bare = &clean[2];
+        PackageSource standard;
+        bool is_standard = type_checker_is_shim_import(bare);
+        if (!is_standard && (resolve_import(bare, NULL, &standard) == 0)) {
+            package_source_free(&standard);
+            is_standard = true;
+        }
+        identity = is_standard ? clean : bare;
+    } else {
+        // "./" stays, and the resolver reports it.
+    }
+    char* result = xstrdup(identity);
+    free(clean);
+    return result;
+}
+
+static int walk_import(PkgGraph* g, const ImportSpecNode* spec);
+
+// Walks every import spec of one file, and records in each spec which package it names.
+static int walk_program_imports(PkgGraph* g, ASTNode* imports) {
     for (ASTNode* imp = imports; imp; imp = imp->next) {
         if (imp->type != AST_IMPORT_SPEC) continue;
         ImportSpecNode* spec = (ImportSpecNode*)imp;
-        if (!spec->path) continue;
-        if (is_stdlib_shim_import(spec->path)) continue;  // handled by the shim
-        if (walk_import(g, spec->path, top_level ? spec->alias : NULL) != 0) return -1;
+        // `strings` has a source package, so it is not a shim import, although the
+        // compiler still implements a part of its functions.
+        if (!spec->path || type_checker_is_shim_import(spec->path)) continue;
+        spec->package_path = canonical_import_path(spec->path);
+        if (walk_import(g, spec) != 0) return -1;
     }
     return 0;
 }
 
-// Resolve, parse, and topologically place `import_path`. Returns 0 on success,
+// Resolve, parse, and topologically place the package of `spec`. Returns 0 on success,
 // -1 on cycle / resolve / parse failure (message already printed to stderr).
-static int walk_import(PkgGraph* g, const char* import_path, const char* alias) {
+static int walk_import(PkgGraph* g, const ImportSpecNode* spec) {
+    const char* import_path = spec->package_path;
     PkgEntry* existing = pkg_graph_find(g, import_path);
     if (existing) {
-        // A diamond can reach the same package twice, once aliased and once
-        // not. FIRST alias wins, because the marker is seeded once into a
-        // single global scope and cannot hold two names (see the limit
-        // recorded in ADR 0006 on per-file import scope).
-        if (alias && !existing->alias) existing->alias = str_dup(alias);
         if (existing->state == PKG_DONE) return 0;        // diamond: already placed
         if (existing->state == PKG_IN_PROGRESS) {
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
                     "import cycle detected involving package \"%s\"",
-                    import_path);
+                    spec->path);
             return -1;
         }
     }
 
     PkgEntry* e = pkg_graph_add(g, import_path);
     if (!e) { diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory resolving imports"); return -1; }
-    if (alias) {
-        e->alias = str_dup(alias);
-        if (!e->alias) { diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory resolving imports"); return -1; }
-    }
     e->state = PKG_IN_PROGRESS;
 
     // P4.5 review fix: a ".." segment is an explicit rejection, not a
@@ -1210,7 +1167,7 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
             if (len == 2 && seg[0] == '.' && seg[1] == '.') {
                 diag_emit(DIAG_ERROR, kNoPos, NULL, NULL,
                         "invalid import path \"%s\" (\"..\" segments are not allowed)",
-                        import_path);
+                        spec->path);
                 return -1;
             }
             seg = slash ? slash + 1 : NULL;
@@ -1219,7 +1176,7 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
 
     PackageSource ps;
     if (resolve_import(import_path, g->source_dir, &ps) != 0) {
-        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot resolve import \"%s\"", import_path);
+        diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot resolve import \"%s\"", spec->path);
         return -1;
     }
     e->name = str_dup(ps.name);
@@ -1258,7 +1215,7 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
         char* buf = read_file(ps.files[fi]);
         if (!buf) {
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "cannot read source file \"%s\" of package \"%s\"",
-                    ps.files[fi], import_path);
+                    ps.files[fi], spec->path);
             package_source_free(&ps);
             return -1;
         }
@@ -1276,7 +1233,7 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
         // single-file path used).
         ast_root = NULL;
         if (parse_input(buf, e->file_names[fi]) != 0 || !ast_root) {
-            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "failed to parse package \"%s\"", import_path);
+            diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "failed to parse package \"%s\"", spec->path);
             package_source_free(&ps);
             return -1;
         }
@@ -1293,7 +1250,7 @@ static int walk_import(PkgGraph* g, const char* import_path, const char* alias) 
     for (size_t fi = 0; fi < e->ast_count; fi++) {
         if (e->asts[fi]->type != AST_PROGRAM) continue;
         ProgramNode* prog = (ProgramNode*)e->asts[fi];
-        if (walk_program_imports(g, prog->imports, false) != 0) return -1;
+        if (walk_program_imports(g, prog->imports) != 0) return -1;
     }
 
     e->state = PKG_DONE;
@@ -1314,9 +1271,7 @@ static bool dump_package_graph(ProgramNode* main_prog, const char* source_dir) {
     memset(&g, 0, sizeof(g));
     g.source_dir = source_dir;
 
-    // top_level: this mirrors the real compile path so --dump-packages
-    // reports the same graph it would build.
-    bool ok = (walk_program_imports(&g, main_prog->imports, true) == 0);
+    bool ok = (walk_program_imports(&g, main_prog->imports) == 0);
     if (ok) {
         for (size_t i = 0; i < g.ordered_count; i++) {
             printf("%s\n", g.ordered[i]->import_path);
@@ -1331,31 +1286,20 @@ static bool dump_package_graph(ProgramNode* main_prog, const char* source_dir) {
 // stdlib Phase 0 (Task 4): type-check and codegen every resolved package (in
 // topological, leaves-first order) INTO THE SHARED module. Each package's
 // top-level (non-method) functions land under a mangled symbol
-// goo_pkg__<pkg>__<name> (see function_codegen.c) and its A-Z top-level symbols
-// are published into pkg->exports. A TYPE_PACKAGE marker carrying the Package*
-// is registered in the current (global) scope so cross-package selector
-// resolution (Task 5) can find it. Returns true on success. With zero resolved
-// packages the caller never invokes this, keeping the no-import path identical.
+// goo_pkg__<path>__<name> (see function_codegen.c) and its A-Z top-level symbols
+// are published into pkg->exports. The type checker binds the name of the package in
+// each file that imports it. Returns true on success. With zero resolved packages the
+// caller never invokes this, keeping the no-import path identical.
 static bool compile_resolved_packages(PkgGraph* g, TypeChecker* checker,
                                       CodeGenerator* codegen) {
     for (size_t i = 0; i < g->ordered_count; i++) {
         PkgEntry* e = g->ordered[i];
-        // Go binds the LOCAL name: `import str "strings"` declares str and
-        // does not declare strings. Same expression the shim path uses.
-        const char* short_name = e->alias ? e->alias : e->name;
-        Package* p = type_checker_add_package(checker, e->import_path, short_name);
+        Package* p = type_checker_add_package(checker, e->import_path, e->name);
         if (!p) {
             diag_emit(DIAG_ERROR, kNoPos, NULL, NULL, "out of memory registering package \"%s\"",
                     e->import_path);
             return false;
         }
-
-        // Register the package identifier as a TYPE_PACKAGE marker in the
-        // current (global) scope, carrying the Package* so Task 5's selector
-        // resolution can reach p->exports. Conditional on a REAL import (only
-        // resolved packages reach here). Uses the same single seeding path as
-        // the stdlib-shim markers (see seed_imported_stdlib_markers).
-        type_checker_seed_package_marker(checker, short_name, p);
 
         // type_check_package leaves the package scope pushed and current_package
         // set (its LIFETIME CONTRACT) so codegen can recover each function's
@@ -1784,21 +1728,6 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         return false;
     }
     
-    // stdlib Phase 0 (Task 4): seed TYPE_PACKAGE markers for the stdlib-shim
-    // packages main actually imports, BEFORE type-checking main (so its
-    // `fmt.Println` etc. resolve). Conditional on real imports — a no-import
-    // program seeds nothing and type-checks exactly as before.
-    bool markers_ok = true;
-    for (size_t fi = 0; markers_ok && fi < nfiles; fi++) {
-        markers_ok = seed_imported_stdlib_markers(type_checker,
-                                                  ((ProgramNode*)asts[fi])->imports);
-    }
-    if (!markers_ok) {
-        type_checker_free(type_checker);
-        ENTRY_CLEANUP();
-        return false;
-    }
-
 #if LLVM_AVAILABLE
     // stdlib Phase 0 (Task 5): create the output module and compile the packages
     // main imports BEFORE main is type-checked, so main can resolve cross-package
@@ -1860,8 +1789,7 @@ static bool compile_file(const char* filename, CompilerOptions* options) {
         bool pkgs_ok = true;
         for (size_t fi = 0; pkgs_ok && fi < nfiles; fi++) {
             pkgs_ok = (walk_program_imports(&pkg_graph,
-                                            ((ProgramNode*)asts[fi])->imports,
-                                            true) == 0);
+                                            ((ProgramNode*)asts[fi])->imports) == 0);
         }
         pkgs_ok = pkgs_ok
             && compile_resolved_packages(&pkg_graph, type_checker, codegen);
