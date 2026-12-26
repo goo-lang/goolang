@@ -621,6 +621,12 @@ Variable* type_checker_seed_package_marker(TypeChecker* checker,
     marker->is_builtin = 1;
     marker->is_initialized = 1;
     marker->package = package;  // resolved Package* (may be NULL for pure markers)
+    // Codegen runs without the file's import scope, so the name `fault` does not
+    // lead back to testing/fault there. The checker leaves this type on the
+    // identifier, and codegen reads the path from it.
+    if (package && package->import_path && strcmp(package->import_path, "testing/fault") == 0) {
+        pkg_type->name = str_dup(package->import_path);
+    }
     if (!scope_add_variable(checker->current_scope, marker)) {
         variable_free(marker);  // duplicate import of same name — harmless
         return NULL;
@@ -1660,7 +1666,7 @@ void seed_time_package_exports(const TypeChecker* checker, Package* pkg) {
 // ever consulting this table. Keep in sync with is_stdlib_shim_import
 // (src/compiler/goo.c) for the entries this list DOES cover.
 static bool type_checker_is_plain_shim_import(const char* path) {
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "far", "qsim"};
+    static const char* const shim[] = {"fmt", "os", "math", "errors", "far", "qsim", "testing/fault"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }
@@ -1732,7 +1738,8 @@ static bool seed_package_own_shim_imports(TypeChecker* checker, ASTNode* imports
             continue;
         }
         if (!spec->path || !type_checker_is_plain_shim_import(spec->path)) continue;
-        const char* short_name = spec->alias ? spec->alias : spec->path;
+        const char* slash = strrchr(spec->path, '/');
+        const char* short_name = spec->alias ? spec->alias : slash ? slash + 1 : spec->path;
         Package* p = type_checker_add_package(checker, spec->path, short_name);
         if (!p) {
             return false;

@@ -1,0 +1,11 @@
+diff --git a/src/runtime/sim/sim_overflow.c b/src/runtime/sim/sim_overflow.c
+index 7acf7284..97ff2f7f 100644
+--- a/src/runtime/sim/sim_overflow.c
++++ b/src/runtime/sim/sim_overflow.c
+@@ -37,5 +37,5 @@ void goo_overflow_fail(const char* where, int32_t op, uint64_t left, uint64_t ri
+         (void)fprintf(stderr, "overflow: %s: %" PRIu64 " %c %" PRIu64 " does not fit %s\n",
+                       where, left, (int)op, right, type);
+     }
+-    sim_exit_with(SIM_OVERFLOW, op_name(op));
++    sim_exit_with(SIM_INVARIANT, op_name(op));
+ }

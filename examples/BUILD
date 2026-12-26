@@ -96,6 +96,7 @@ _GOLDEN_PKG_DIRS = {
     "pkg_shim_share_probe": ["shimshare"],
     "sync_own_import_probe": ["syncimport"],
     "type_identity_pkg": ["identpkg"],
+    "wraps_directive": ["wrapspkg"],
 }
 
 [

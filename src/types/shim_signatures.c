@@ -88,6 +88,10 @@ static const ShimParamKind PARAMS_QRESULT[]              = { SHIM_PARAM_QRESULT 
 // see shim_signatures.h's doc comment. Value members (math.Pi, os.Args)
 // are deliberately absent; stdlib_package_lookup keeps handling those.
 static const ShimSignature SHIM_TABLE[] = {
+    // testing/fault: the pkg is the whole import path, which is what
+    // type_checker_pkg_dispatch_name gives. Two scalars, so nothing is retained.
+    { "testing/fault", "Int", SHIM_RET_INT64, PARAMS_INT64_INT64, NPARAMS(PARAMS_INT64_INT64), 0, 1, 0 },
+
     // fmt: Println/Print/Sprint/Sprintln are variadic-any with ZERO fixed
     // params — param_count=0, params=NULL below builds a Type with
     // param_types=NULL, which the call checker's existing

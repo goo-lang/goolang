@@ -420,7 +420,11 @@ goo_script_probe(
     name = "probe_teeth_probe",
     script = "//:scripts/probe_teeth_probe.sh",
     needs_compiler = False,
-    data = ["//:probe_scripts"],
+    data = [
+        "//:probe_scripts",
+        # The file that a `# TEETH:` line names.
+        "//:scripts/overflow_check.py",
+    ],
 )
 
 goo_script_probe(
@@ -4938,7 +4942,10 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/probe_teeth_probe.sh",
     args = ["--self-test"],
-    data = ["//:probe_scripts"],
+    data = [
+        "//:probe_scripts",
+        "//:scripts/overflow_check.py",
+    ],
     needs_compiler = False,
 )
 
@@ -5967,6 +5974,176 @@ goo_script_probe(
     script = "//:scripts/sim_fault_probe.sh",
     args = ["--self-test"],
     needs_compiler = False,
+)
+
+# --check=overflow and //goo:wraps (scripts/overflow_check_probe.sh). One target for
+# each mode, so they run at the same time.
+goo_script_probe(
+    name = "overflow_check_forms",
+    size = "small",
+    script = "//:scripts/overflow_check_probe.sh",
+    args = ["forms"],
+    data = [
+        "//:scripts/overflow_check.py",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/overflow_check:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "overflow_check_limits",
+    size = "small",
+    script = "//:scripts/overflow_check_probe.sh",
+    args = ["limits"],
+    data = [
+        "//:scripts/overflow_check.py",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/overflow_check:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "overflow_check_off",
+    size = "small",
+    script = "//:scripts/overflow_check_probe.sh",
+    args = ["off"],
+    data = [
+        "//:scripts/overflow_check.py",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/overflow_check:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "overflow_check_replay",
+    size = "small",
+    script = "//:scripts/overflow_check_probe.sh",
+    args = ["replay"],
+    data = [
+        "//:scripts/overflow_check.py",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/overflow_check:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "overflow_check_seams",
+    size = "small",
+    script = "//:scripts/overflow_check_probe.sh",
+    args = ["seams"],
+    data = [
+        "//:scripts/overflow_check.py",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/overflow_check:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "overflow_check_wraps",
+    size = "small",
+    script = "//:scripts/overflow_check_probe.sh",
+    args = ["wraps"],
+    data = [
+        "//:scripts/overflow_check.py",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/overflow_check:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "overflow_check_selftest",
+    size = "small",
+    script = "//:scripts/overflow_check_probe.sh",
+    args = ["--self-test"],
+    data = [
+        "//:scripts/overflow_check.py",
+        "//tests/overflow_check:fixtures",
+    ],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "overflow_check_probe",
+    tests = [
+        ":overflow_check_forms",
+        ":overflow_check_limits",
+        ":overflow_check_off",
+        ":overflow_check_replay",
+        ":overflow_check_seams",
+        ":overflow_check_selftest",
+        ":overflow_check_wraps",
+    ],
+)
+
+# The package testing/fault (scripts/sim_fault_int_probe.sh).
+goo_script_probe(
+    name = "sim_fault_int_values",
+    # 1,000 runs of one program, and CI needs 1.6 times longer under asan.
+    size = "medium",
+    script = "//:scripts/sim_fault_int_probe.sh",
+    args = ["values"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_int_refuse",
+    size = "small",
+    script = "//:scripts/sim_fault_int_probe.sh",
+    args = ["refuse"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_int_report",
+    size = "small",
+    script = "//:scripts/sim_fault_int_probe.sh",
+    args = ["report"],
+    data = [
+        "//:scripts/strip_asan_notice.sh",
+        "//src/runtime:goo_runtime_sim_archive",
+        "//tests/sim_cli:fixtures",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+goo_script_probe(
+    name = "sim_fault_int_selftest",
+    size = "small",
+    script = "//:scripts/sim_fault_int_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
+)
+
+test_suite(
+    name = "sim_fault_int_probe",
+    tests = [
+        ":sim_fault_int_refuse",
+        ":sim_fault_int_report",
+        ":sim_fault_int_selftest",
+        ":sim_fault_int_values",
+    ],
 )
 
 test_suite(

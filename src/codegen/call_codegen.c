@@ -31,6 +31,7 @@ static ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, Typ
 static ValueInfo* codegen_generate_errorf_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr);
+static ValueInfo* codegen_generate_fault_int_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_atoi_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, TypeChecker* checker,
                                                        ASTNode* expr, const char* runtime_symbol,
@@ -1966,6 +1967,14 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             // nested import like "unicode/utf8" -> "utf8"), a distinct
             // identity from the shim table's canonical-import-path key.
             const char* dispatch_pkg = type_checker_pkg_dispatch_name(checker, pkg->name);
+            // testing/fault comes first, and goes by the type that the checker
+            // put on the identifier and not by the name: in an imported package
+            // the name has no import here (type_checker_seed_package_marker).
+            const Type* marker = sel->expr->node_type;
+            if (marker && marker->kind == TYPE_PACKAGE && marker->name &&
+                strcmp(marker->name, "testing/fault") == 0 && strcmp(sel->selector, "Int") == 0) {
+                return codegen_generate_fault_int_call(codegen, checker, expr);
+            }
             // stdlib Phase 0 (Task 5): a call into a source-compiled package
             // (exports emitted as goo_pkg__<pkg>__<name>) routes here FIRST. If
             // no such symbol exists we fall through to the hardcoded stdlib shim
@@ -4095,6 +4104,19 @@ static ValueInfo* codegen_generate_far_result_call(CodeGenerator* codegen, TypeC
 
     return value_info_new(NULL, phi, result_type);
 #endif
+}
+
+// fault.Int(low, high). The runtime function is declared here, at its first use,
+// so the IR of a program without the package does not change.
+static ValueInfo* codegen_generate_fault_int_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+#if LLVM_AVAILABLE
+    if (!LLVMGetNamedFunction(codegen->module, "goo_fault_int")) {
+        LLVMTypeRef i64 = LLVMInt64TypeInContext(codegen->context);
+        LLVMTypeRef params[] = { i64, i64 };
+        LLVMAddFunction(codegen->module, "goo_fault_int", LLVMFunctionType(i64, params, 2, 0));
+    }
+#endif
+    return codegen_generate_stdlib_call(codegen, checker, expr, "goo_fault_int", TYPE_INT64, 0);
 }
 
 // Built-in function implementations

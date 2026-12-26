@@ -1,0 +1,1 @@
+:3:16: error: //goo:wraps must be directly above a function

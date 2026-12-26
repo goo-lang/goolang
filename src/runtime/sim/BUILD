@@ -46,6 +46,18 @@ goo_cc_library(
     ],
 )
 
+# goo_overflow_fail, which --check=overflow calls. Only the sim archive holds it.
+goo_cc_library(
+    name = "sim_overflow",
+    srcs = ["sim_overflow.c"],
+    copts = RUNTIME_SANITIZE_COPTS,
+    visibility = [
+        "//src/runtime:__pkg__",
+        "//tests/sim:__pkg__",
+    ],
+    deps = [":sim_sched"],
+)
+
 # package far: a model of the network in place of //src/runtime:far_transport.
 goo_cc_library(
     name = "sim_far",
@@ -58,6 +70,18 @@ goo_cc_library(
     deps = [
         ":sim_sched",
         "//include:goo_os_h",
+        "//include:runtime_h",
+    ],
+)
+
+# package testing/fault: the values that a test gets from the seed.
+goo_cc_library(
+    name = "sim_fault",
+    srcs = ["sim_fault.c"],
+    copts = RUNTIME_SANITIZE_COPTS,
+    visibility = ["//src/runtime:__pkg__"],
+    deps = [
+        ":sim_sched",
         "//include:runtime_h",
     ],
 )
@@ -83,4 +107,4 @@ filegroup(
     visibility = ["//tests/probes:__pkg__"],
 )
 
-exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_main.c"])
+exports_files(["sim.h", "sim_sched.c", "sim_os.c", "sim_far.c", "sim_fault.c", "sim_main.c", "sim_overflow.c"])

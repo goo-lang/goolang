@@ -1,0 +1,12 @@
+diff --git a/src/parser/lexer_bridge.c b/src/parser/lexer_bridge.c
+--- a/src/parser/lexer_bridge.c
++++ b/src/parser/lexer_bridge.c
+@@ -378,7 +378,7 @@
+         }
+         if (decl && (d->func_line != 0) && (decl->pos.line == d->func_line)
+                 && (decl->pos.column == d->func_column)) {
+-            ((FuncDeclNode*)decl)->wraps = true;
++            ((FuncDeclNode*)decl)->wraps = false;
+         } else {
+             diag_emit(DIAG_ERROR, pos, NULL, NULL, "//goo:wraps must be directly above a function");
+             errors++;

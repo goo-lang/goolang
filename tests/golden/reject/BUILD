@@ -68,6 +68,7 @@ _REJECT_PKG_DIRS = {
     "pkg_const_var_overflow_reject": ["rejconstpkg"],
     "pkg_var_in_const_int_reject": ["rejvarpkg"],
     "pkg_var_in_const_reject": ["rejvarpkg"],
+    "wraps_imported_package_reject": ["wrapsbadpkg"],
 }
 
 [

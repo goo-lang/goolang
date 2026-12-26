@@ -1,0 +1,80 @@
+// The values of testing/fault (scripts/sim_fault_int_probe.sh).
+package main
+
+import (
+	"fmt"
+	"os"
+	"testing/fault"
+)
+
+const lowest = -9223372036854775807 - 1
+const highest = 9223372036854775807
+
+const calls = 1000
+
+// One line: the limits, how often each of the four values at and next to them
+// came, how often one of the four came, and how often a negative value came. A
+// value outside the limits ends the program.
+func sample(low int, high int) {
+	atLow := 0
+	overLow := 0
+	underHigh := 0
+	atHigh := 0
+	edges := 0
+	negative := 0
+	for i := 0; i < calls; i++ {
+		n := fault.Int(low, high)
+		if n < low || n > high {
+			fmt.Println("outside", low, high, n)
+			os.Exit(1)
+		}
+		if n == low {
+			atLow++
+		}
+		if n == low+1 {
+			overLow++
+		}
+		if n == high-1 {
+			underHigh++
+		}
+		if n == high {
+			atHigh++
+		}
+		if n == low || n == low+1 || n == high-1 || n == high {
+			edges++
+		}
+		if n < 0 {
+			negative++
+		}
+	}
+	fmt.Println(low, high, atLow, overLow, underHigh, atHigh, edges, negative)
+}
+
+func main() {
+	mode := "one"
+	if len(os.Args) > 1 {
+		mode = os.Args[1]
+	}
+	if mode == "one" {
+		fmt.Println(fault.Int(0, 4096))
+	} else if mode == "ranges" {
+		sample(7, 7)
+		sample(7, 8)
+		sample(7, 9)
+		sample(-10, -5)
+		sample(lowest, highest)
+		sample(lowest, lowest+2)
+		sample(highest-2, highest)
+	} else if mode == "bad" {
+		fmt.Println("before")
+		fmt.Println(fault.Int(5, -4))
+	} else {
+		// "seq" ends well, and "report" fails after the same draws.
+		for i := 0; i < 6; i++ {
+			fmt.Println(fault.Int(-1000000, 1000000))
+		}
+		if mode == "report" {
+			os.Exit(1)
+		}
+	}
+}

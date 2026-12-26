@@ -1,0 +1,6 @@
+package main
+
+//goo:wraps
+var mask = 255
+
+func main() { _ = mask }

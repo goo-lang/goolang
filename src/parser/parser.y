@@ -365,12 +365,12 @@ import_spec_list:
 
 import_spec:
     STRING_LITERAL {
-        ImportSpecNode* imp = ast_import_spec_new($1.data, NULL, get_current_position());
+        ImportSpecNode* imp = ast_import_spec_new($1.data, NULL, POS(@1));
         free($1.data);
         $$ = (ASTNode*)imp;
     }
     | STRING_LITERAL SEMICOLON {
-        ImportSpecNode* imp = ast_import_spec_new($1.data, NULL, get_current_position());
+        ImportSpecNode* imp = ast_import_spec_new($1.data, NULL, POS(@1));
         free($1.data);
         $$ = (ASTNode*)imp;
     }

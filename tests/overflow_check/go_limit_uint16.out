@@ -1,0 +1,36 @@
+case bin_add_hi_pass
+65535
+case assign_add_hi_pass
+65535 1
+case bin_add_hi_trap
+0
+case assign_add_hi_trap
+0 1
+case bin_sub_lo_pass
+0
+case assign_sub_lo_pass
+0 1
+case bin_sub_lo_trap
+65535
+case assign_sub_lo_trap
+65535 1
+case bin_sub_far_trap
+65535
+case assign_sub_far_trap
+65535 6
+case bin_mul_hi_pass
+65535
+case assign_mul_hi_pass
+65535 3
+case bin_mul_hi_trap
+0
+case assign_mul_hi_trap
+0 2
+case inc_pass
+65535
+case inc_trap
+0
+case dec_pass
+0
+case dec_trap
+65535

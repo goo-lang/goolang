@@ -313,6 +313,8 @@ struct CodeGenerator {
     // included), because the archive's own `main` runs it as coroutine 0.
     // 0 leaves the module as it always was.
     int sim_link;
+    // --check=overflow: codegen_int_op tests each integer + - *.
+    bool check_overflow;
     uint64_t qir_num_qubits;
     uint64_t qir_num_results;
 
@@ -405,6 +407,7 @@ struct FunctionInfo {
     LLVMValueRef function;
     LLVMTypeRef function_type;
     Type* goo_type;
+    bool wraps;          // --check=overflow does not test this function
     
     // Basic blocks
     LLVMBasicBlockRef entry_block;

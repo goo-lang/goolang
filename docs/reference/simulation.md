@@ -16,7 +16,7 @@ production runtime. The design is
   `tests/cli/cli_test.sh` in `make test`, which is not part of `make verify-core` or CI):
   `--seed=<n>` (default 1), `--trace-dir=<dir>` (default `./goo-sim-traces`,
   the trace is `<dir>/<seed>.trace`), `--sim-workers=<n>` (1..16, default 8),
-  `--fault=<list>` and `--expect=deadlock` (see below).
+  `--fault=<list>`, `--check=overflow` and `--expect=deadlock` (see below).
   `goo test --sim` adds `--seeds=<n>` (1..1,000,000) and `--first-seed=<n>`.
   `goo build --sim` refuses `--seed`, `--trace-dir`, `--sim-workers`, `--fault` and `--expect` (a
   `--sim` binary reads its seed from `GOO_SIM_SEED`, and so on). Tested by
@@ -25,9 +25,9 @@ production runtime. The design is
   CLI suite), which is not part of `make verify-core` or CI.
 - **Verdicts.** The exit code is the verdict: 0 pass, 10 deadlock,
   11 invariant, 12 step limit, 13 time limit, 14 replay mismatch,
-  15 table limit. Any other code up to 128 is the program's own exit and reads
+  15 table limit, 16 integer overflow (`--check=overflow`). Any other code up to 128 is the program's own exit and reads
   `program-exit`: a panic and `os.Exit(2)` are 2. The driver reads only the
-  code, so an `os.Exit(10)` reads `deadlock`. The replay line
+  code, so an `os.Exit(10)` reads `deadlock` and an `os.Exit(16)` reads `overflow`. The replay line
   that `goo run --sim` prints names the verdict from the exit code. The line is
   paste-ready: it keeps `--trace-dir=<dir>` when the user set it and ` -- <args>`
   when the program has arguments, and it quotes each word that a shell would
@@ -79,6 +79,32 @@ production runtime. The design is
   A program that numbers, confirms and repeats its messages passes under all five
   (`tests/sim_cli/far_resend.goo`). Gated by `//tests/probes:sim_fault_probe`, and by
   the `flag_fault_*` rows of `make test`.
+- **`--check=overflow` stops at the first integer `+`, `-` or `*` that wraps**, also
+  in `x += y`, `x++` and `x--`. The program ends with exit code 16 and one line, for
+  example `overflow: counter.goo:14:9: 2147483647 + 1 does not fit int32`. The values
+  are those before the wrap, and the column is the start of the expression or statement.
+  - It is an option of `goo run`, `goo test` and `goo build`, and it always needs
+    `--sim`. It changes the compiled code. Without it, the code is the same as before.
+  - The line gives the type name that every message of the compiler uses. `int` is the
+    same type as `int64` in Goo and prints as `int64`, `uint` prints as `uint64`, `byte`
+    as `uint8` and `rune` as `int32`. That is a naming rule, not a conversion: the
+    check uses the width that the source declares.
+  - A comment `//goo:wraps` directly above a function turns the check off in it and in
+    its function literals, for a hash or a random number generator. An unknown name after
+    `//goo:` is an error. Code in `goostd/` has no check, but `goo test goostd/<pkg>`
+    compiles that package as the program, so its functions have the check there.
+  - Not checked: `-x`, a shift, a division, and a conversion such as `int8(300)`.
+    Also not checked is what the type checker calculates itself: a constant
+    declaration (`const c = a + a`) and an array length.
+  - An operation on two typed constants is checked (`x := a + a` with
+    `const a int8 = 100`). Go refuses such a program, and this compiler accepts it (#531).
+  - The compiler also accepts operands of two integer types, which Go refuses. It cuts
+    the wider operand to the type of the result first, and the check does not see that:
+    an `int8` of 1 plus an `int64` of 256 gives 1 with no report.
+  - A program that calls `os.Exit(16)` also reads `overflow`. The trace tells them
+    apart: `verdict=overflow` against `verdict=exit`, and only an overflow prints the line.
+  - Gated by `//tests/probes:overflow_check_probe` (one target for each mode of
+    `scripts/overflow_check_probe.sh`) and `//tests/sim:sim_overflow_test`.
 - **A wait for a message that nobody sent is a deadlock**, also while other
   goroutines poll in a `select`. The report of a failed seed names the cause:
   `step 137: socket 1 closed and lost 3 messages for socket 0`, then
@@ -172,3 +198,24 @@ the owner's approval to install Qiskit.
   `//tests/probes:sim_stack_guard_probe`.
 - `goo test` does not test an imported goostd package as an import. The demo
   gate covers `quantum` as an import.
+
+## Fault values: `testing/fault`
+
+`fault.Int(low, high)` gives a value from `low` to `high`, the two included. The
+seed selects the value, so a run repeats exactly. In one of two calls the value
+is `low`, `low+1`, `high-1` or `high`. `low > high` is a panic.
+
+The package compiles only with `--sim`: `testing/fault needs --sim`. Put the
+tests that use it in their own directory, because a plain `goo test` refuses
+them.
+
+The report of a failed seed gives the last four values. Each value is an event
+in the trace, and it shares the 4,096 events of the ring with the network faults.
+The trace file also keeps the last 65,536 records. A program with more draws than
+that can thus remove an older fault from the report.
+
+Limits:
+
+- A program cannot have `testing/fault` and a package of its own that are both
+  named `fault`. The compiler refuses it.
+- `go fault.Int(...)` and `f := fault.Int` do not compile, as with `math`.

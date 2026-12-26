@@ -274,6 +274,7 @@ static const char* verdict_label(enum sim_verdict verdict) {
     case SIM_TIME_LIMIT:       return "time-limit";
     case SIM_REPLAY_MISMATCH:  return "replay-mismatch";
     case SIM_LIMIT:            return "limit-";
+    case SIM_OVERFLOW:         return "overflow";
     }
     return nullptr;
 }
