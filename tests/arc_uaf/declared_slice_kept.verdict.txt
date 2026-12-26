@@ -1,0 +1,43 @@
+[arc?] set: p -> RELEASE_NO_NO_BINDING
+[arc?] set: v -> RELEASE_NO_NO_BINDING
+[arc?] fromParameter: v -> RELEASE_NO_NO_BINDING
+[arc?] fromParameter: xs -> RELEASE_NO_NOT_OWNED
+[arc?] throughAddress: v -> RELEASE_NO_NO_BINDING
+[arc?] throughAddress: xs -> RELEASE_NO_ADDR_TAKEN
+[arc?] borrowedElement: s -> RELEASE_NO_NO_BINDING
+[arc?] borrowedElement: xs -> RELEASE_OK
+[arc] borrowedElement: will release xs at function exit (field=0, dtor=none)
+[arc] borrowedElement: releases the array a self-append of xs replaced
+[arc?] viewOfOld: xs -> RELEASE_NO_ALIASED
+[arc?] viewOfOld: old -> RELEASE_NO_NOT_OWNED
+[arc?] returned: n -> RELEASE_NO_NO_BINDING
+[arc?] returned: xs -> RELEASE_NO_ESCAPES
+[arc?] outlivesIteration: last -> RELEASE_NO_NOT_OWNED
+[arc?] outlivesIteration: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] outlivesIteration: xs -> RELEASE_NO_BLOCK_ESCAPE
+[arc?] keep: xs -> RELEASE_NO_NO_BINDING
+[arc?] keep: c -> RELEASE_NO_NO_BINDING
+[arc?] goKeeps: c -> RELEASE_NO_NO_BINDING
+[arc?] goKeeps: xs -> RELEASE_NO_ESCAPES
+[arc?] goCaptures: gate -> RELEASE_NO_NO_BINDING
+[arc?] goCaptures: c -> RELEASE_NO_NO_BINDING
+[arc?] goCaptures: xs -> RELEASE_NO_ESCAPES
+[arc?] __goo_lit_0: gate -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_0: c -> RELEASE_NO_NO_BINDING
+[arc?] __goo_lit_0: xs -> RELEASE_NO_NO_BINDING
+[arc?] received: c -> RELEASE_NO_NO_BINDING
+[arc?] received: xs -> RELEASE_NO_NOT_OWNED
+[arc?] churn: n -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: xs -> RELEASE_OK
+[arc] churn: will release xs at scope exit (field=0, dtor=none)
+[arc] churn: releases the array a self-append of xs replaced
+[arc?] main: v -> RELEASE_NO_ESCAPES
+[arc?] main: one -> RELEASE_NO_NOT_OWNED
+[arc?] main: name -> RELEASE_NO_ESCAPES
+[arc?] main: other -> RELEASE_OK
+[arc] main: will release other at function exit (field=0, dtor=none)
+[arc?] main: r -> RELEASE_NO_NOT_OWNED
+[arc?] main: c -> RELEASE_NO_ESCAPES
+[arc?] main: gate -> RELEASE_NO_ESCAPES
+[arc?] main: cs -> RELEASE_NO_NOT_OWNED

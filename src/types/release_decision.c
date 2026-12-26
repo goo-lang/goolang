@@ -109,13 +109,14 @@ typedef struct {
 
     // EVERY value ever bound to this name, in source order, borrowed AST nodes.
     //
-    // A NULL ENTRY IS REFUSED, NOT TRUSTED. It is tempting to read NULL as "no
-    // initialiser, so the slot is zeroed and a release is a no-op", and for
-    // `var s string` that is true. But note_declaration ALSO takes NULL for a
-    // select/type-switch bind (`v := <-ch`), where the slot holds a real value
-    // this walk simply did not describe. The two are indistinguishable here, so
-    // the rebound path treats NULL as unsafe and `var s string` + reassign waits
-    // for a row that separates them.
+    // A NULL ENTRY IS REFUSED, NOT TRUSTED. note_declaration takes NULL for a
+    // select or type-switch bind (`v := <-ch`), where the slot holds a real value
+    // that this walk did not describe.
+    //
+    // `var xs []T` has no value either, and there the slot is zero: a release of
+    // it does nothing. That declaration records ITSELF, its AST_VAR_DECL node, so
+    // the two cases stay apart. Only a slice does this. `var s string` and the
+    // other types still record NULL and wait for rows of their own.
     //
     // `bound_value` above is the FIRST of these and stays, because conditions 2
     // and owns_elems ask about the declaration specifically. This list is what
@@ -959,6 +960,12 @@ static void seed_names(WalkCtx* ctx, char** names, size_t name_count, ASTNode* v
     for (size_t i = 0; i < name_count; i++) note_declaration(ctx, names[i], single);
 }
 
+// `var xs []T`: a slice declared with no value.
+static bool declares_nil_slice(const VarDeclNode* n) {
+    const Type* t = n->base.node_type;
+    return !n->values && t && t->kind == TYPE_SLICE;
+}
+
 static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
     for (; stmt; stmt = stmt->next) {
         switch (stmt->type) {
@@ -981,6 +988,12 @@ static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
 
             case AST_VAR_DECL: {
                 VarDeclNode* n = (VarDeclNode*)stmt;
+                if (declares_nil_slice(n)) {
+                    for (size_t i = 0; i < n->name_count; i++) {
+                        note_declaration(ctx, n->names[i], stmt);
+                    }
+                    break;
+                }
                 note_concat_operand_list(ctx, n->values);
                 seed_names(ctx, n->names, n->name_count, n->values);
                 break;
@@ -1402,23 +1415,10 @@ static bool call_result_is_owned(Collected* c, const ParamEscapeResult* pe, ASTN
 // does not compute -- return_escapes is about the slice VALUE, not its
 // contents. So a Goo call reaches the final `return false` here, and row 10
 // pins that.
-//
-// BOUND ONCE IS REQUIRED, not inherited. The verdict's condition 4 already
-// refuses a rebound local, and codegen emits no element release without a
-// buffer release to hang it on -- but owns_elems is documented as INDEPENDENT
-// of the verdict, so it must answer honestly on its own. A local rebound away
-// from its Split result no longer holds those elements.
-static bool binding_returns_owned_elems(Collected* c, const char* name) {
-    if (!c || !name) return false;
-
-    LocalRecord* r = find_record(c, name);
-    if (!r || !r->declared) return false;
-    if (r->binding_count != 1) return false;   // see the comment above
-
-    ASTNode* v = r->bound_value;
+static bool call_returns_owned_elems(Collected* c, const ASTNode* v) {
     if (!v || v->type != AST_CALL_EXPR) return false;
 
-    ASTNode* fn = ((CallExprNode*)v)->function;
+    ASTNode* fn = ((const CallExprNode*)v)->function;
     if (!fn || fn->type != AST_SELECTOR_EXPR) return false;
 
     // A method call on a LOCAL is not a package call, and the table is keyed by
@@ -1430,6 +1430,22 @@ static bool binding_returns_owned_elems(Collected* c, const char* name) {
 
     const char* pkg = ((IdentifierNode*)sel->expr)->name;
     return shim_signature_returns_owned_elems(pkg, sel->selector) != 0;
+}
+
+// Does `name` hold the elements of such a call?
+//
+// BOUND ONCE IS REQUIRED, not inherited. The verdict's condition 4 already
+// refuses a rebound local, and codegen emits no element release without a
+// buffer release to hang it on -- but owns_elems is documented as INDEPENDENT
+// of the verdict, so it must answer honestly on its own. A local rebound away
+// from its Split result no longer holds those elements.
+static bool binding_returns_owned_elems(Collected* c, const char* name) {
+    if (!c || !name) return false;
+
+    const LocalRecord* r = find_record(c, name);
+    if (!r || !r->declared) return false;
+    if (r->binding_count != 1) return false;   // see the comment above
+    return call_returns_owned_elems(c, r->bound_value);
 }
 
 // `make([]T, n)` and `make(map[K]V)` are fresh allocations, lowered through
@@ -1519,6 +1535,11 @@ static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode*
     }
 
     switch (value->type) {
+        // `var xs []T`, see LocalRecord.values. The local owns the nil slice as
+        // it owns the empty one of `xs := []T{}`: nobody else can free it.
+        case AST_VAR_DECL:
+            return true;
+
         // A fresh composite is a fresh allocation, so the local owns it.
         case AST_STRUCT_LITERAL:
         case AST_SLICE_EXPR:      // a slice literal (SliceLitNode)
@@ -1609,6 +1630,48 @@ static bool value_is_release_safe(Collected* c, const ParamEscapeResult* pe,
     if (!value) return false;
     if (value->type == AST_LITERAL) return true;
     return binding_is_owned(c, pe, value);
+}
+
+// Does `value`, given to a whole slice local, bring only elements that the local
+// owns? nil and a declaration with no value bring none. A value whose elements
+// this module cannot read, such as the result of a Goo callee, answers false: the
+// element release walks the whole buffer, so one borrowed element is a use after
+// free (#698).
+static bool value_elems_are_owned(Collected* c, const ParamEscapeResult* pe,
+                                  const ASTNode* value) {
+    if (!value) {
+        return false;
+    }
+    if (value->type == AST_LITERAL || value->type == AST_VAR_DECL) {
+        return true;
+    }
+    if (value->type != AST_SLICE_EXPR) {
+        return call_returns_owned_elems(c, value);
+    }
+    for (ASTNode* e = ((const SliceLitNode*)value)->elements; e; e = e->next) {
+        if (!binding_is_owned(c, pe, e)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// EVERY value that `name` ever held, not only the first. The appends and the
+// index stores are element sites, and they say nothing about the elements that
+// an assignment or a second declaration of the name brought. A received value
+// (`case xs = <-c`) has no node here, only the flag has_unsafe_value.
+static bool bound_elems_are_owned(Collected* c, const ParamEscapeResult* pe,
+                                  const char* name) {
+    const LocalRecord* r = find_record(c, name);
+    if (!r || !r->declared || r->has_unsafe_value) {
+        return false;
+    }
+    for (size_t i = 0; i < r->value_count; i++) {
+        if (!value_elems_are_owned(c, pe, r->values[i])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Every value that ever reached this slot is safe to release.
@@ -2246,15 +2309,17 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
         ReleasePlanFunction* pf = &plan->functions[plan->count];
         pf->function_name = xstrdup(name);
         pf->count = 0;
-        pf->decisions = c.count ? calloc(c.count, sizeof(ReleaseDecision)) : NULL;
-        if (!pf->function_name || (c.count && !pf->decisions)) {
+        // The walk is complete, so no local is added below. One entry for each.
+        const size_t local_count = c.count;
+        pf->decisions = local_count ? calloc(local_count, sizeof(ReleaseDecision)) : NULL;
+        if (!pf->function_name || (local_count && !pf->decisions)) {
             free(pf->function_name);
             free(pf->decisions);
             collected_free(&c);
             continue;   // drop this function; a missing entry refuses, which is safe
         }
 
-        for (size_t i = 0; i < c.count; i++) {
+        for (size_t i = 0; i < local_count; i++) {
             pf->decisions[i].local_name = xstrdup(c.items[i].name);
             if (!pf->decisions[i].local_name) continue;
             pf->decisions[i].verdict = decide(&c, &c.items[i], pe, le, name);
@@ -2293,7 +2358,8 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
             if (!nm) continue;
             bool any = false;
             bool all_owned = !addr_taken_holder(&c, les, nm)
-                             && !goroutine_may_hold(le, name, nm);
+                             && !goroutine_may_hold(le, name, nm)
+                             && bound_elems_are_owned(&c, pe, nm);
             for (size_t j = 0; j < c.elem_count && all_owned; j++) {
                 if (c.elem_sites[j].path) {
                     if (path_may_reach_array(&c, les, c.elem_sites[j].path, nm,

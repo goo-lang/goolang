@@ -1,0 +1,36 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// CONTROL for slice_rebind_elems.goo. Here each value of the variable brings only
+// fresh elements, so the slice still owns them. slice_rebind_owned.leakcheck
+// makes a leak an error.
+
+func assignedLiteral(s string) int {
+	xs := []string{}
+	xs = []string{s + "0"}
+	xs = append(xs, s+"1")
+	return len(xs)
+}
+
+func assignedNil(s string) int {
+	xs := []string{}
+	xs = nil
+	xs = append(xs, s+"1")
+	return len(xs)
+}
+
+func split(s string) int {
+	xs := strings.Split(s, "-")
+	xs = append(xs, s+"1")
+	return len(xs)
+}
+
+func main() {
+	for i := 0; i < 5; i++ {
+		fmt.Println(assignedLiteral("a-b"), assignedNil("a-b"), split("a-b"))
+	}
+}

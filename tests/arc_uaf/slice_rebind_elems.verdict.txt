@@ -1,0 +1,39 @@
+[arc?] assignedLiteral: s -> RELEASE_NO_NO_BINDING
+[arc?] assignedLiteral: xs -> RELEASE_OK
+[arc] assignedLiteral: will release xs at function exit (field=0, dtor=none)
+[arc] assignedLiteral: releases the array a self-append of xs replaced
+[arc?] assignedPointer: p -> RELEASE_NO_NO_BINDING
+[arc?] assignedPointer: xs -> RELEASE_OK
+[arc] assignedPointer: will release xs at function exit (field=0, dtor=none)
+[arc] assignedPointer: releases the array a self-append of xs replaced
+[arc?] secondDeclaration: s -> RELEASE_NO_NO_BINDING
+[arc?] secondDeclaration: n -> RELEASE_NO_NOT_OWNED
+[arc?] secondDeclaration: xs -> RELEASE_OK
+[arc] secondDeclaration: will release xs at function exit (field=0, dtor=none)
+[arc] secondDeclaration: releases the array a self-append of xs replaced
+[arc?] secondDeclaration: xs -> RELEASE_OK
+[arc] secondDeclaration: will release xs at function exit (field=0, dtor=none)
+[arc] secondDeclaration: releases the array a self-append of xs replaced
+[arc?] parallel: s -> RELEASE_NO_NO_BINDING
+[arc?] parallel: xs -> RELEASE_OK
+[arc] parallel: will release xs at function exit (field=0, dtor=none)
+[arc?] parallel: n -> RELEASE_OK
+[arc] parallel: releases the array a self-append of xs replaced
+[arc?] boundCall: s -> RELEASE_NO_NO_BINDING
+[arc?] boundCall: xs -> RELEASE_OK
+[arc] boundCall: will release xs at function exit (field=0, dtor=none)
+[arc] boundCall: releases the array a self-append of xs replaced
+[arc?] assignedCall: xs -> RELEASE_OK
+[arc] assignedCall: will release xs at function exit (field=0, dtor=none)
+[arc] assignedCall: releases the array a self-append of xs replaced
+[arc?] churn: k -> RELEASE_NO_NOT_OWNED
+[arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] churn: s -> RELEASE_OK
+[arc] churn: will release s at scope exit (field=0, dtor=none)
+[arc?] churn: p -> RELEASE_OK
+[arc] churn: will release p at scope exit (field=-1, dtor=none)
+[arc?] main: one -> RELEASE_NO_NOT_OWNED
+[arc?] main: s -> RELEASE_NO_ESCAPES
+[arc?] main: p -> RELEASE_OK
+[arc] main: will release p at function exit (field=-1, dtor=none)
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
