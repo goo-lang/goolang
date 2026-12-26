@@ -178,11 +178,16 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->wasm_configured = 0;
     codegen->is_wasm_target = 0;
 
-    // Deferred global initializers (Task 2 / var-init cluster) — empty
-    // until codegen_generate_var_decl's module-scope path defers one.
+    // The start code (start_codegen.c) is empty until a unit adds to it.
     codegen->deferred_global_inits = NULL;
     codegen->deferred_global_init_count = 0;
     codegen->deferred_global_init_capacity = 0;
+    codegen->init_functions = NULL;
+    codegen->init_function_count = 0;
+    codegen->package_starts = NULL;
+    codegen->package_start_count = 0;
+    codegen->has_hidden_start = false;
+    codegen->hidden_start_pos = (Position){0};
 
     // Function-generics Task 8: substitution environment — unset (NULL/0)
     // until Task 9/10 populate it around a monomorphized instantiation's
@@ -272,10 +277,12 @@ void codegen_free(CodeGenerator* codegen) {
     free(codegen->typeeq_cache_keys);
     free(codegen->typeeq_cache_vals);
 
-    // The deferred-init array holds borrowed pointers (globals owned by the
-    // module, expressions by the AST, types by the type system) — free only
-    // the array itself.
+    // The start code lists hold borrowed pointers (globals and functions owned
+    // by the module, expressions by the AST, types by the type system) — free
+    // only the arrays.
     free(codegen->deferred_global_inits);
+    free(codegen->init_functions);
+    free(codegen->package_starts);
     // Borrowed pointers into the AST: free only the array.
     free(codegen->value_decls_done);
     codegen_interface_rows_free(codegen->interface_rows);
@@ -759,13 +766,8 @@ static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNod
         return 0;
     }
 
-    // goo.global_init belongs to the MAIN package only (Task 2b):
-    // codegen_generate_program also runs once per imported package into this
-    // same module, and a package can never defer (codegen_generate_var_decl
-    // rejects package-scope deferral cleanly). The prototype is created by
-    // the first deferral (codegen_defer_global_init), which happens while
-    // the const and var declarations are generated, before any function
-    // body, so main's prologue finds it whatever file or line holds the var.
+    // This function also runs once for each file of each imported package,
+    // into this same module.
     int is_main_pass = (checker->current_package == NULL);
 
     // Function-generics Task 9: stamp every recorded generic instantiation's
@@ -785,7 +787,7 @@ static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNod
     // packages, goo.c) — by the time main's codegen_generate_program call
     // reaches here, every package has already been type-checked (and
     // codegen'd), so the full instantiation list is already present. Gating
-    // on is_main_pass, as the goo.global_init fill below is, runs the worklist exactly once instead of once per package (the
+    // on is_main_pass runs the worklist exactly once instead of once per package (the
     // LLVMGetNamedFunction dedup inside codegen_monomorphize would make a
     // repeat harmless, but there is no reason to redo the work).
     if (is_main_pass && !codegen_monomorphize(codegen, checker)) {
@@ -808,12 +810,10 @@ static int generate_program(CodeGenerator* codegen, TypeChecker* checker, ASTNod
         }
     }
 
-    // Fill in goo.global_init's body from whatever was deferred while
-    // generating the declarations above. Must run after the loop: every
-    // global and every function this initializer might call (e.g. `var w =
-    // double(x)`) needs to already exist in the module. Main pass only —
-    // see is_main_pass above.
-    if (is_main_pass && !codegen_generate_global_init_function(codegen, checker)) {
+    // Must run after the loop: each global and each function that the start
+    // code uses must exist in the module. The driver does the same for a
+    // package, after the last of its files.
+    if (is_main_pass && !codegen_finish_program_start(codegen, checker)) {
         return 0;
     }
 

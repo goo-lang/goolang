@@ -1,0 +1,8 @@
+// want: init_function.goo:4:6: error: an init function needs code at start, and a freestanding object has no start code
+package init_function
+
+func init() {}
+
+func get() int32 {
+	return 1
+}

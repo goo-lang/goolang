@@ -1,3 +1,4 @@
+#include "init_functions.h"
 #include "init_order.h"
 #include "types.h"
 #include "extern_check.h"
@@ -1161,6 +1162,8 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     // next pass starts, so a declaration in one file of the entry package is
     // visible to every other file regardless of filename order.
 
+    if (!init_functions_name(checker, programs, program_count)) { return 0; }
+
     // Pre-pass: register every top-level function in the comptime engine
     // context so an `is_comptime` const RHS like `fib(10)` can resolve user-
     // defined calls regardless of decl ordering. Mirrors the type checker's
@@ -1775,6 +1778,8 @@ int type_check_package(TypeChecker* checker, Package* pkg,
         }
     }
 
+    if (!init_functions_name(checker, programs, program_count)) { return 0; }
+
     // EVERY pass below runs over ALL FILES before the next pass begins. That is
     // the whole content of "the package is the compilation unit": a signature in
     // one file may name a type declared in another, and a body in one file may
@@ -2024,20 +2029,6 @@ void type_checker_evict_builtin(TypeChecker* checker, const char* name) {
 }
 
 static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) {
-    // v1: package-level `func init()` is a HARD REJECT with a clear message.
-    // Before this guard the declaration compiled but the initializer was
-    // SILENTLY never executed (Go runs it before main) — the worst
-    // divergence class. Methods named init (func (t T) init()) stay legal,
-    // as in Go. Real init support (declaration order, multiple inits,
-    // imports-first) is post-v1; spec fixture pkg_init_func pins the reject.
-    if (!func->receiver && func->name && strcmp(func->name, "init") == 0) {
-        type_error(checker, func->base.pos,
-                   "init functions are not supported in v1 (the body would "
-                   "silently never run); initialize package-level vars in "
-                   "their declarations or call a setup function from main");
-        return 0;
-    }
-
     size_t param_count = 0;
     for (ASTNode* p = func->params; p; p = p->next) {
         if (p->type == AST_VAR_DECL) param_count++;

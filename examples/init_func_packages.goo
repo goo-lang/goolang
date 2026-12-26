@@ -1,0 +1,20 @@
+// The init functions of packages. A package comes after its imports. Of the packages
+// that are ready, the one with the smallest import path is first, so the order of the
+// import list has no effect. Two blank imports are here only for their init functions,
+// and they bind no name: main has a variable with the name of one of the packages.
+package main
+
+import (
+	"fmt"
+	_ "initpkgs/late"
+	"initpkgs/mid"
+	_ "initpkgs/early"
+	"initpkgs/zeta"
+	"initpkgs/m/alpha"
+)
+
+var late = "a variable of main"
+
+func init() { fmt.Println("main init", mid.Get(), zeta.Get(), alpha.Get()) }
+
+func main() { fmt.Println("main", late) }

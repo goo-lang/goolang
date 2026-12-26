@@ -48,8 +48,8 @@ is linked. The targets are `i386-unknown-none-elf`, `armv5te-none-eabi` and
   `error("...")`, and `==` on two strings.
 - The target has soft floats, so the object never uses the floating-point registers.
   Arithmetic on a float is a call (`__muldf3`), and the rule refuses it.
-- Refused at the source: `func main`, and a package variable whose initialiser needs
-  code at start. Codegen folds only a literal and a composite of literals, so
+- Refused at the source: `func main`, `func init`, and a package variable whose
+  initialiser needs code at start. Codegen folds only a literal and a composite of literals, so
   `var level int8 = -5` and `var size uint64 = 4 * 1024` are refused. A top-level name
   with the prefix `goo_` is refused too, because the runtime uses it.
 - C sees a top-level function if each parameter and the result is an integer, a `bool` or

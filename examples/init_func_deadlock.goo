@@ -1,0 +1,13 @@
+// A receive in an init function that nothing can complete is a deadlock.
+package main
+
+import "fmt"
+
+var c = make(chan int)
+
+func init() {
+	fmt.Println("wait")
+	<-c
+}
+
+func main() { fmt.Println("not reached") }

@@ -1,0 +1,12 @@
+package zeta
+
+import "fmt"
+
+var v int
+
+func init() {
+	v = 7
+	fmt.Println("zeta init")
+}
+
+func Get() int { return v }

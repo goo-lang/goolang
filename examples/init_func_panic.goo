@@ -1,0 +1,15 @@
+// A panic in an init function runs its deferred calls and ends the program with status 2.
+package main
+
+import "fmt"
+
+func init() {
+	defer fmt.Println("deferred")
+	var m map[string]int
+	fmt.Println("before")
+	m["a"] = 1
+}
+
+func init() { fmt.Println("not reached") }
+
+func main() { fmt.Println("not reached") }

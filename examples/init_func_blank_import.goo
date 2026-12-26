@@ -1,0 +1,9 @@
+// A program whose only start code is the init function of a blank import.
+package main
+
+import (
+	"fmt"
+	_ "initpkgs/late"
+)
+
+func main() { fmt.Println("main") }

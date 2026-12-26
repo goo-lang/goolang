@@ -37,7 +37,7 @@ fi
 # and that count is the control that the two bodies were found.
 check_global_address_ir() {
     local body stores calls
-    body="$(sed -n '/^define .*@goo\.global_init(/,/^}/p; /^define .*@setp(/,/^}/p' "$1")"
+    body="$(sed -n '/^define .*@goo\.start(/,/^}/p; /^define .*@setp(/,/^}/p' "$1")"
     stores="$(grep -cE 'store ptr @base, ptr @[pq],' <<< "$body")"
     calls="$(grep -cE '\bcall\b' <<< "$body")"
     if [ "$stores" -ne 2 ]; then
@@ -116,7 +116,7 @@ self_test() {
     local body='  store ptr @base, ptr @%s, align 8\n  ret void\n}\n'
     # shellcheck disable=SC2059
     { printf 'define void @setp() {\n'"$body" p
-      printf 'define void @goo.global_init() {\n'"$body" q; } > "$w/ir_good"
+      printf 'define void @goo.start() {\n'"$body" q; } > "$w/ir_good"
     sed 's/^  ret void/  call void @goo_release(ptr @base)\n&/' "$w/ir_good" > "$w/ir_mark"
     check_global_address_ir "$w/ir_good" || { echo "$me: FAIL (a clean IR text reported as failure)"; return 1; }
     check_global_address_ir "$w/ir_mark" > /dev/null && { echo "$me: FAIL (a runtime call on the address of a global reported as pass)"; return 1; }

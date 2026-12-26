@@ -1,0 +1,21 @@
+// The circuit starts at main, so the gate of the init function would be absent from it.
+package main
+
+import "fmt"
+import "qir"
+
+func init() {
+	q := qir.Alloc()
+	qir.X(q)
+	qir.Reset(q)
+	qir.FreeZero(q)
+}
+
+func main() {
+	q := qir.Alloc()
+	r := qir.ResultAt(0)
+	qir.Mz(q, r)
+	fmt.Println(qir.ReadResult(r))
+	qir.Reset(q)
+	qir.FreeZero(q)
+}

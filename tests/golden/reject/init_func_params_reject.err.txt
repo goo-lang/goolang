@@ -1,0 +1,1 @@
+func init must have no arguments and no return values

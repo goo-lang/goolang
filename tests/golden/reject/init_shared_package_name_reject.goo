@@ -1,0 +1,11 @@
+// A symbol has only the short name of its package. The init function of the second util
+// would be lost with no message, so this is an error. Go accepts the program.
+package main
+
+import (
+	"fmt"
+	"rejinitname/a/util"
+	"rejinitname/mid"
+)
+
+func main() { fmt.Println(util.Get(), mid.Get()) }

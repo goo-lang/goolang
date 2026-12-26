@@ -5203,7 +5203,7 @@ goo_expect_probe(
 # An early AST_CALL_EXPR check used to reject this cleanly instead of
 # crashing. Task 2 (var-init cluster) replaced that guard: a call — including
 # a builtin — in a global initializer is now DEFERRED to a synthesized
-# goo.global_init(), evaluated (with a real positioned builder) before user
+# goo.start(), evaluated (with a real positioned builder) before user
 # main, so it compiles AND runs correctly instead of being rejected. This
 # probe now asserts the new behavior; the rc!=139 assertion stays as the
 # regression guard for the original crash.
