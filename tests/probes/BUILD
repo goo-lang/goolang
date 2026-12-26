@@ -1233,6 +1233,7 @@ goo_script_probe(
     script = "//:scripts/release_package_probe.sh",
     data = [
         "//:probe_scripts",
+        "//:release_docs",
         "//tools/san:plain_runtime_sim_archive",
         "//goostd:files",
         "//tests/stdlib:tables",

@@ -58,6 +58,17 @@ exports_files(["docs/GO_SPEC_CONFORMANCE.md"])
 # The runbook that stencil-race-runbook-probe checks for its section headings.
 exports_files(["docs/lanes-race-runbook.md"])
 
+# The documents that scripts/package_toolchain.sh puts into a release package.
+filegroup(
+    name = "release_docs",
+    srcs = [
+        "LICENSE",
+        "//third_party/licenses:texts",
+        "//tools/release:README.md",
+    ],
+    visibility = ["//tests/probes:__pkg__"],
+)
+
 # Task 14 needs whole-directory reads as sh_test data.
 #
 # THERE IS NO //:c_sources, and there cannot be one from here. A glob does not

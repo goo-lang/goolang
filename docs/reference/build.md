@@ -219,3 +219,21 @@ later front-end swap is measured by — and is itself gated by
 checker's diagnostic strings live in `catalogue/diagnostics.tsv`, kept
 equal to the source by `//tests/probes:diagnostics_drift_probe`, because the Haskell
 front end matches reject fixtures on verbatim stderr text.
+
+**Release package.** `make GOO_VERSION=0.2.0 dist` writes
+`build/dist/goo-0.2.0-x86_64-unknown-linux-gnu.tar.gz` and its `.sha256`
+(`scripts/package_toolchain.sh`). `make install` writes the same files below
+`PREFIX`. Without `GOO_VERSION` the name holds the version of
+`src/compiler/version.bzl`, so two builds of different commits have the same name.
+The package holds the compiler, both runtime archives, `goostd` and
+`share/doc/goo`: the README for users (`tools/release/README.md`), `LICENSE` and
+the licence text of each library (`third_party/licenses/`). No script publishes it.
+Gated by `//tests/probes:release_package_probe`. That gate runs on the build
+machine, so try a new package on a clean system before you publish it. This image
+has `gcc` and nothing of Goo:
+
+    podman run --rm --network=none --security-opt label=disable \
+        -v "$PWD/build/dist:/dist:ro" docker.io/library/golang:1.26 bash -c '
+        cd /tmp && tar xzf /dist/goo-*.tar.gz && cd goo-* &&
+        printf "package main\n\nfunc main() { println(\"hello\") }\n" > hello.goo &&
+        bin/goo run hello.goo'
