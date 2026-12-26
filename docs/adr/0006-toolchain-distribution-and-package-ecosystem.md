@@ -346,6 +346,9 @@ than an earlier draft of this ADR claimed.
    holds `qsim`, the internal shim of goostd/quantum, and the function is at
    `src/compiler/goo.c:1005-1026`. The line ranges above are those of the
    first draft.*
+   *Note, 2026-12-26: the list now holds eleven names. It also holds
+   `testing/fault`, the first shim whose path has two parts. A program can
+   import it only in a build with `--sim`.*
 
 ## Why not the alternatives
 

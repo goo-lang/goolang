@@ -24,6 +24,8 @@
 # The modes share no file, so they can run at the same time.
 # Exit: 0 every part holds; 1 a part does not; 2 the check could not run.
 # Environment: COMPILER (default bin/goo), GOO_RUNTIME_SIM, as in the sim probes.
+#
+# TEETH: scripts/overflow_check.py
 set -uo pipefail
 ulimit -c 0 2>/dev/null
 

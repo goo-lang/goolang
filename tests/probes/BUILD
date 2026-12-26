@@ -420,7 +420,11 @@ goo_script_probe(
     name = "probe_teeth_probe",
     script = "//:scripts/probe_teeth_probe.sh",
     needs_compiler = False,
-    data = ["//:probe_scripts"],
+    data = [
+        "//:probe_scripts",
+        # The file that a `# TEETH:` line names.
+        "//:scripts/overflow_check.py",
+    ],
 )
 
 goo_script_probe(
@@ -4923,7 +4927,10 @@ goo_script_probe(
     size = "small",
     script = "//:scripts/probe_teeth_probe.sh",
     args = ["--self-test"],
-    data = ["//:probe_scripts"],
+    data = [
+        "//:probe_scripts",
+        "//:scripts/overflow_check.py",
+    ],
     needs_compiler = False,
 )
 
