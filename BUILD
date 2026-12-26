@@ -470,6 +470,7 @@ test_suite(
         "//tests/unit/ast:json_writer_test",
         "//tests/unit/codegen:arena_routing_test",
         "//tests/unit/error:diagnostic_test",
+        "//tests/unit/lexer:token_names_test",
         "//tests/unit/runtime:defer_test",
         "//tests/unit/runtime:map_test",
         "//tests/unit/runtime:obj_header_test",
