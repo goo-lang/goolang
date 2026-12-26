@@ -655,42 +655,31 @@ static bool decl_binds_name(const FuncDeclNode* decl, const char* name);
 // Does `call` name `want`, a builtin or package function, and not a local,
 // parameter or named result that shadows it? A shadowed name answers false,
 // which only refuses more.
-static bool call_is_named(Collected* c, CallExprNode* call, const char* pkg,
+static bool call_is_named(Collected* c, const CallExprNode* call, const char* pkg,
                           const char* want) {
-    ASTNode* fn = call->function;
+    const ASTNode* fn = call->function;
     if (!fn) {
         return false;
     }
-    const char* base = NULL;
-    const char* name = NULL;
-    if (fn->type == AST_IDENTIFIER) {
-        name = ((IdentifierNode*)fn)->name;
-    } else if (fn->type == AST_SELECTOR_EXPR) {
-        SelectorExprNode* sel = (SelectorExprNode*)fn;
-        if (!sel->expr || sel->expr->type != AST_IDENTIFIER) {
-            return false;
-        }
-        base = ((IdentifierNode*)sel->expr)->name;
-        name = sel->selector;
-    } else {
+    if (fn->type == AST_SELECTOR_EXPR) {
+        // The type checker found the package, so no local can shadow it here.
+        const SelectorExprNode* sel = (const SelectorExprNode*)fn;
+        return pkg && sel->package_path && sel->selector
+            && strcmp(sel->package_path, pkg) == 0 && strcmp(sel->selector, want) == 0;
+    }
+    if (pkg || fn->type != AST_IDENTIFIER) {
         return false;
     }
+    const char* name = ((const IdentifierNode*)fn)->name;
     if (!name || strcmp(name, want) != 0) {
-        return false;
-    }
-    if ((pkg == NULL) != (base == NULL)) {
-        return false;
-    }
-    if (pkg && strcmp(base, pkg) != 0) {
         return false;
     }
     // A parameter or named result of that name shadows it too, and has no
     // record unless the body assigns it.
-    const char* bound = pkg ? pkg : want;
-    if (decl_binds_name(c->decl, bound)) {
+    if (decl_binds_name(c->decl, want)) {
         return false;
     }
-    const LocalRecord* shadow = find_record(c, bound);
+    const LocalRecord* shadow = find_record(c, want);
     return !(shadow && shadow->declared);
 }
 
@@ -699,7 +688,7 @@ static bool call_is_named(Collected* c, CallExprNode* call, const char* pkg,
 // row: no summary says what a callee does to a slice's elements, so every
 // other call is assumed to write them. strings.Join is here because the
 // daemon's parts and bench/text's kept reach it and own their elements.
-static bool call_reads_slices_only(Collected* c, CallExprNode* call) {
+static bool call_reads_slices_only(Collected* c, const CallExprNode* call) {
     return call_is_named(c, call, NULL, "len")
         || call_is_named(c, call, NULL, "cap")
         || call_is_named(c, call, "strings", "Join");
@@ -1372,13 +1361,13 @@ static bool call_result_is_owned(Collected* c, const ParamEscapeResult* pe, ASTN
 
     if (call->function->type == AST_SELECTOR_EXPR) {
         if (selector_base_is_local(c, call->function)) return false;
-        SelectorExprNode* sel = (SelectorExprNode*)call->function;
+        const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
         if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector) return false;
-        const char* pkg = ((IdentifierNode*)sel->expr)->name;
+        const char* pkg = sel->package_path;
         // `qir.Qubit` and `qir.Result` are non-ARC opaque QIR handles (no
         // GOO_OBJ_HEADER_SIZE prefix); never classify a `qir.*` call result as
         // an ARC-owned heap buffer.
-        if (strcmp(pkg, "qir") == 0) {
+        if (!pkg || strcmp(pkg, "qir") == 0) {
             return false;
         }
         return shim_signature_is_non_retaining(pkg, sel->selector) != 0;
@@ -1425,11 +1414,10 @@ static bool binding_returns_owned_elems(Collected* c, const char* name) {
     // package. Same guard call_result_is_owned makes, for the same reason.
     if (selector_base_is_local(c, fn)) return false;
 
-    SelectorExprNode* sel = (SelectorExprNode*)fn;
+    const SelectorExprNode* sel = (const SelectorExprNode*)fn;
     if (!sel->expr || sel->expr->type != AST_IDENTIFIER || !sel->selector) return false;
 
-    const char* pkg = ((IdentifierNode*)sel->expr)->name;
-    return shim_signature_returns_owned_elems(pkg, sel->selector) != 0;
+    return shim_signature_returns_owned_elems(sel->package_path, sel->selector) != 0;
 }
 
 // `make([]T, n)` and `make(map[K]V)` are fresh allocations, lowered through

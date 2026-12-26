@@ -5541,6 +5541,7 @@ static ASTNode* embed_wrap_base(ASTNode* base, const EmbedResult* r, Position po
         s->expr = base;
         s->selector = xstrdup(r->path[i]);
         s->constant = NULL;
+        s->package_path = NULL;
         base = (ASTNode*)s;
     }
     return base;
@@ -5555,6 +5556,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) return NULL;
 
     SelectorExprNode* selector = (SelectorExprNode*)expr;
+    selector->package_path = NULL;   // only this check of the node decides
 
     // P3.6 (method values): capture-and-clear the call-position flag the
     // caller (type_check_call_expr) set for us, immediately. Cleared before
@@ -5602,6 +5604,8 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
         // packages, whose markers carry an empty exports scope.
         Variable* pkg_marker = type_checker_lookup_variable(checker, pkg_ident->name);
         if (pkg_marker && pkg_marker->package) {
+            // For the escape and release analyses, which see no scope.
+            selector->package_path = pkg_marker->package->import_path;
             Variable* exp = scope_lookup_variable(pkg_marker->package->exports,
                                                   selector->selector);
             if (exp && exp->type && exp->type->kind == TYPE_FUNCTION && exp->type->data.function.extern_decl) {

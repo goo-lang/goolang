@@ -8,7 +8,10 @@ load("//tools:defs.bzl", "goo_cc_test")
 goo_cc_test(
     name = "release_decision_test",
     size = "small",
-    srcs = ["release_decision_test.c"],
+    srcs = [
+        "release_decision_test.c",
+        "seed_imports.h",
+    ],
     deps = [
         "//include:ast_h",
         "//include:parser_h",
@@ -24,7 +27,10 @@ goo_cc_test(
 goo_cc_test(
     name = "param_escape_test",
     size = "small",
-    srcs = ["param_escape_test.c"],
+    srcs = [
+        "param_escape_test.c",
+        "seed_imports.h",
+    ],
     deps = [
         "//include:ast_h",
         "//include:local_escape_h",
@@ -45,7 +51,10 @@ goo_cc_test(
 goo_cc_test(
     name = "block_escape_test",
     size = "small",
-    srcs = ["block_escape_test.c"],
+    srcs = [
+        "block_escape_test.c",
+        "seed_imports.h",
+    ],
     deps = [
         "//include:ast_h",
         "//include:block_escape_h",
@@ -121,7 +130,10 @@ goo_cc_test(
 goo_cc_test(
     name = "local_escape_test",
     size = "small",
-    srcs = ["local_escape_test.c"],
+    srcs = [
+        "local_escape_test.c",
+        "seed_imports.h",
+    ],
     deps = [
         "//include:ast_h",
         "//include:local_escape_h",
