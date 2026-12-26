@@ -1,0 +1,8 @@
+package main
+
+func main() {
+	var x any = 1
+	var a, b, c int
+	a, b, c = x.(int)
+	println(a, b, c)
+}

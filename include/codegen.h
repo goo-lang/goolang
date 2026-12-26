@@ -658,6 +658,10 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
 // function this initializer might reference already exists in the module.
 int codegen_generate_global_init_function(CodeGenerator* codegen, TypeChecker* checker);
 int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
+// The {V, bool} value of a comma-ok form (type_check_is_comma_ok_form). `pair` is its type,
+// from type_check_comma_ok_pair. NULL after an error.
+ValueInfo* codegen_generate_comma_ok(CodeGenerator* codegen, TypeChecker* checker,
+                                     ASTNode* form, Type* pair);
 // Address of an assignable lvalue (identifier/field/index), unloaded.
 ValueInfo* codegen_emit_lvalue_address(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 #if LLVM_AVAILABLE
@@ -1137,6 +1141,9 @@ bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* e
 bool codegen_hold_calls_in_list(CodeGenerator* codegen, TypeChecker* checker, ASTNode* list);
 // Evaluates `expr` now, loads it, and holds the value until codegen_drop_held.
 bool codegen_hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
+// The same for a comma-ok form with two targets, which gives a pair.
+bool codegen_hold_comma_ok(CodeGenerator* codegen, TypeChecker* checker, ASTNode* form,
+                           Type* pair);
 // Evaluates and holds the arguments of a call for which codegen_call_boxes_args is
 // true. The calls run first, in the order of the source, together with the results
 // that Go copies to put them in an interface, such as `a == b`. Then the other

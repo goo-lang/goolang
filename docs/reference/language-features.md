@@ -34,6 +34,13 @@ Moved verbatim from `CLAUDE.md` on 2026-12-22. Update this file, not `CLAUDE.md`
   `else if`, in the condition of a loop, in a package variable, in a map
   literal, and in a labelled statement. Gated by `multi_result_args_probe.goo`
   and `tests/golden/reject/multi_result_arg*`.
+- **Comma-ok forms**: `v, ok := form` and `v, ok = form`, where the form is `m[k]`,
+  `x.(T)` or `<-c`. With `=`, each target can be a name, `_`, a field, an element or
+  `*p`. `codegen_generate_comma_ok` makes the pair for both. The calls in the targets
+  run first, then the calls in the operands of the form, then the form, then the
+  stores, as in Go. Gated by `comma_ok_assign.goo` and
+  `tests/golden/reject/comma_ok_assign_*`. Not supported: `case v, ok = <-c` in a
+  `select` (#587).
 - **Error unions** `!T` with `try`/`catch` (incl. value-yielding `catch =>`)
 - **Nullable types** `?T` with `if let` / nil comparison
 - **Comptime** blocks/values and inference-only monomorphized generics. A

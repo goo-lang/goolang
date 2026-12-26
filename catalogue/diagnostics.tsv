@@ -295,7 +295,6 @@ bb0ab9e6	type_checker.c	assignment mismatch: %zu variables but %s returns %zu va
 e6bac1a8	type_checker.c	assignment mismatch: %zu variables but 1 value
 4f0c6da7	type_checker.c	cannot assign to a non-addressable expression
 0cf3a44b	type_checker.c	cannot fallthrough final case in switch
-2bff9867	type_checker.c	comma-ok assignment with = is not supported yet; use :=
 82764154	type_checker.c	comptime parameter type cannot be a type parameter (not yet supported)
 b1f1631f	type_checker.c	comptime parameters are not supported on interface methods
 64bc4f9c	type_checker.c	comptime parameters are not yet supported on methods
