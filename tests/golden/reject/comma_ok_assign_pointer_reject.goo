@@ -1,0 +1,10 @@
+package main
+
+func main() {
+	x := 1
+	p := &x
+	var v int
+	var ok bool
+	v, ok = *p
+	println(v, ok)
+}

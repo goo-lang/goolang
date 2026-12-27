@@ -8,7 +8,8 @@
 // gives back the held value of a node in place of a second call.
 //
 // The arguments of a print are held in the same way (codegen_hold_boxed_args),
-// and the tag of a switch, which each case reads (codegen_hold_value).
+// the calls in the operands of a comma-ok form (codegen_generate_comma_ok), and
+// the tag of a switch, which each case reads (codegen_hold_value).
 
 #include "codegen.h"
 #include "goo_assert.h"
@@ -23,6 +24,14 @@ typedef struct HeldValue {
     struct HeldValue* outer;
 } HeldValue;
 
+static void hold(CodeGenerator* codegen, const ASTNode* expr, ValueInfo* value) {
+    HeldValue* held = xmalloc(sizeof(HeldValue));
+    held->node = expr;
+    held->value = value;
+    held->outer = codegen->held;
+    codegen->held = held;
+}
+
 bool codegen_hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
     ValueInfo* value = codegen_generate_expression(codegen, checker, expr);
     if (!value) {
@@ -35,11 +44,7 @@ bool codegen_hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* e
         value->llvm_value = LLVMBuildLoad2(codegen->builder, type, value->llvm_value, "held");
         value->is_lvalue = 0;
     }
-    HeldValue* held = xmalloc(sizeof(HeldValue));
-    held->node = expr;
-    held->value = value;
-    held->outer = codegen->held;
-    codegen->held = held;
+    hold(codegen, expr, value);
     return true;
 }
 
@@ -126,6 +131,16 @@ bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* e
     bool whole = false;
     return hold_operands(codegen, checker, expr, &whole) &&
            (!whole || codegen_hold_value(codegen, checker, expr));
+}
+
+bool codegen_hold_comma_ok(CodeGenerator* codegen, TypeChecker* checker, ASTNode* form,
+                           Type* pair) {
+    ValueInfo* value = codegen_generate_comma_ok(codegen, checker, form, pair);
+    if (!value) {
+        return false;
+    }
+    hold(codegen, form, value);
+    return true;
 }
 
 // True for a result with no address, for example `a == b` or an element of a map.

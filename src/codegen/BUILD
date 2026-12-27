@@ -60,6 +60,7 @@ goo_cc_library(
     srcs = [
         "call_codegen.c",
         "codegen.c",
+        "comma_ok_codegen.c",
         "composite_codegen.c",
         "error_union_codegen.c",
         "expression_codegen.c",

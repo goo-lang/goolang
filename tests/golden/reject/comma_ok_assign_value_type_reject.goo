@@ -1,0 +1,9 @@
+package main
+
+func main() {
+	m := map[string]int{"a": 1}
+	var v string
+	var ok bool
+	v, ok = m["a"]
+	println(v, ok)
+}

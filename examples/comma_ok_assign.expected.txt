@@ -1,0 +1,48 @@
+1 true
+0 false
+7 true
+2 true
+found 1
+1 2 3 5 0 false
+2 true
+e 2 true
+0 false
+0 2 false true
+1 true
+2 true 1
+1 true 3
+2 true
+5 6
+index 0
+key b
+2 true
+2 true
+1 flag
+nn none nnn
+3 2 true
+true false
+four 4 true true
+true 0 false false
+int 3 string s shape 16 other 0 []
+2 true
+0 false
+0 false
+8 true
+true false
+12 true
+11 true
+3 true
+0 false
+22 true
+999 true
+999 true
+6 true
+5 true
+13 true
+first true
+int 8 true
+4 true
+5 true
+0 false
+www 3
+closure 2 true
