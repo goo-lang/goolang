@@ -159,7 +159,7 @@ jobs:
           disk-cache: bazel
           cache-save: false
 
-      # By name, so that a new test joins the list. The second loop makes a change of
+      # By name, so that a new test joins the list. The loop makes a change of
       # the names red: each of these tests failed at random before.
       - name: List the tests
         run: |

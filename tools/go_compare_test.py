@@ -50,7 +50,9 @@ class SlicesGrammar(unittest.TestCase):
             self.assertEqual(source.count("\nfunc f"), g.go_compare_slices.FUNCTIONS + 2)
 
     def test_each_part_of_an_element_occurs(self):
-        text = "".join(self.PROGRAMS)
+        # The prelude contains some of the parts too.
+        prelude = g.go_compare_slices.PRELUDE
+        text = "".join(source.removeprefix(prelude) for source in self.PROGRAMS)
         for element in (g.go_compare_slices.TEXT, g.go_compare_slices.ITEM):
             for part in element.fresh + element.calls:
                 self.assertIn(part, text)

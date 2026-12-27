@@ -77,11 +77,11 @@ jobs:
             --test_env=CC_PROBE=/usr/bin/gcc-14 \
             --test_output=errors
 
-      # The saved cache holds what this run used, and nothing older. Without this
-      # step it grew by about 60 MB for each merge, and each job of each run restores
-      # it. Bazel sets the time of a cache file when it writes the file, and also when
-      # it uses the file. After red tests the step does not run, because they
-      # can stop before Bazel uses the rest.
+      # The saved cache holds what this run used, and nothing older. Without this step
+      # a new cache also holds each file of the caches before it (3900, 3958 and 4015 MB
+      # on 2026-12-26 and 27), and each job of each run restores it. Bazel sets the time
+      # of a cache file when it writes the file, and also when it uses the file. After
+      # red tests the step does not run, because they can stop before Bazel uses the rest.
       - name: Remove the cache files that this run did not use
         run: |
           cache="$HOME/.cache/bazel-disk"
