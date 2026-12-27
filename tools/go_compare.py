@@ -20,9 +20,12 @@ those gates need no Go: the expected output, which Go printed, is stored too.
 
 `search` looks for new defects. It makes COUNT programs, runs each one with Go and
 with bin/goo, and names the seeds that differ. It keeps their sources in DIR. A
-program that takes too long differs too. `add` stores the program of a seed. Do this
-for a seed that found a defect, after the repair. `add` refuses a program that still
-differs at -O0 or at -O2. nightly.yml runs `search` with new seeds each night.
+program that takes too long differs too. For the first programs that differ, it also
+keeps a smaller program that differs in the same way (go_compare_shrink.py).
+
+`add` stores the program of a seed. Do this for a seed that found a defect, after the
+repair. `add` refuses a program that still differs at -O0 or at -O2. nightly.yml runs
+`search` with new seeds each night.
 
 A seed gives the same program only while the tables of its grammar stay the same. That is
 why the set holds programs and not seeds.
@@ -39,10 +42,14 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import go_compare_shrink  # noqa: E402  pylint: disable=wrong-import-position
 import go_compare_slices  # noqa: E402  pylint: disable=wrong-import-position
 
 REPO = os.path.dirname(HERE)
 TIMEOUT_S = 60
+# A defect can make many programs differ, and each candidate needs two compilers.
+SHRINK_PROGRAMS = 3
+SHRINK_S = 120
 
 PRELUDE = """package main
 
@@ -246,16 +253,15 @@ def expand(rng, name, depth):
     return re.sub(r"<(\w+)>", lambda m: expand(rng, m[1], left), rng.choice(templates))
 
 
-def generate(seed):
-    """The Go source of the program for `seed`. In half of the programs the state is
-    global. In the other half it is local, and the functions are closures over it."""
-    rng = random.Random(seed)
-    local = rng.random() < 0.5
+def generate(rng):
+    """The Go source of one program. In half of the programs the state is global. In the
+    other half it is local, and the functions are closures over it."""
+    local = rng.random() >= 0.5
     state = "".join(f"{name} := {value}\n" if local else f"var {name} {kind} = {value}\n"
                     for name, kind, value in VARIABLES)
     functions = []
     for name, signature, result in CALLS:
-        changes = "".join(f"{change}\n" for change in rng.sample(CHANGES, rng.randint(1, 4)))
+        changes = "".join(f"{rng.choice(CHANGES)}\n" for _ in rng.repeat(1, 4, 0.25))
         functions.append((name, signature, f"{changes}return {result}\n"))
     functions.append(("show", "()", SHOW))
     functions = "".join(
@@ -264,7 +270,7 @@ def generate(seed):
         for name, signature, body in functions)
     depth = rng.randint(1, 3)
     statements = "".join(f"{expand(rng, 'statement', depth)}\nshow()\n"
-                         for _ in range(rng.randint(4, 8)))
+                         for _ in rng.repeat(1, 8, 0.1))
     if not local:
         return f"{PRELUDE}\n{state}\n{functions}func main() {{\n{statements}}}\n"
     # Go refuses a local that nothing uses.
@@ -273,6 +279,12 @@ def generate(seed):
 
 
 GRAMMARS = {"state": generate, "slices": go_compare_slices.generate}
+
+
+def program(grammar, seed):
+    """The Go source of the program for `seed`."""
+    return GRAMMARS[grammar](go_compare_shrink.Draws(seed))
+
 
 Run = collections.namedtuple("Run", "status stdout stderr")
 
@@ -323,12 +335,14 @@ def compare(source, goo_flags=(), valgrind=False):
                 file.write(source)
         build = run(["go", "build", "-o", base + ".go.bin", base + ".go"])
         if build.status != 0:
-            return f"Go refuses it, so the grammar is wrong: {build.stderr.strip()[:300]}", None
+            text = build.stderr.removeprefix("# command-line-arguments\n").strip()[:300]
+            return f"Go refuses it, so the grammar is wrong: {text}", None
         go = run([base + ".go.bin"])
         build = run([os.path.join(REPO, "bin/goo"), *goo_flags, "-o", base + ".goo.bin",
                      base + ".goo"], env=dict(os.environ, GOOROOT=REPO))
         if build.status != 0:
-            return f"Goo refuses it: {build.stderr.strip()[:300]}", go
+            # A crash of the compiler has no text, but its status names the signal.
+            return f"Goo refuses it, status {build.status}: {build.stderr.strip()[:300]}", go
         result = verdict(go, run([base + ".goo.bin"]))
         if result == "same" and valgrind:
             # The status 99 is never the status of the run with Go.
@@ -337,22 +351,44 @@ def compare(source, goo_flags=(), valgrind=False):
         return result, go
 
 
+def kind_of(result):
+    """What a smaller program must have in common: the verdict without its places and
+    numbers."""
+    return re.sub(r"\S*/program\.go\w*:\d+:\d+|index \d+ >= length \d+", "",
+                  result).splitlines()[0]
+
+
 def search(options):
     """Compares many programs. Returns 1 when one of them differs."""
-    source = GRAMMARS[options.grammar]
     seeds = range(options.first, options.first + options.count)
+
+    def result_of(source):
+        return compare(source, options.goo_flag, options.valgrind)[0]
+
+    def smaller(item):
+        seed, result = item
+        return go_compare_shrink.shrink(
+            GRAMMARS[options.grammar], seed,
+            lambda source: kind_of(result_of(source)) == kind_of(result), SHRINK_S)
+
+    def store(name, source):
+        path = os.path.join(folder, f"{options.grammar}_{name}.goo")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(source)
+        print(f"    {path}: {len(source.splitlines())} lines")
+
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
-        results = list(pool.map(
-            lambda seed: compare(source(seed), options.goo_flag, options.valgrind)[0], seeds))
-    different = [(seed, result) for seed, result in zip(seeds, results) if result != "same"]
-    if different:
-        folder = options.out or tempfile.mkdtemp(prefix="go_compare.")
-        os.makedirs(folder, exist_ok=True)
+        results = pool.map(lambda seed: result_of(program(options.grammar, seed)), seeds)
+        different = [item for item in zip(seeds, results) if item[1] != "same"]
+        if different:
+            folder = options.out or tempfile.mkdtemp(prefix="go_compare.")
+            os.makedirs(folder, exist_ok=True)
         for seed, result in different:
-            path = os.path.join(folder, f"{options.grammar}_{seed}.goo")
-            with open(path, "w", encoding="utf-8") as file:
-                file.write(source(seed))
-            print(f"{options.grammar} seed {seed}: {result}\n    {path}")
+            print(f"{options.grammar} seed {seed}: {result}")
+            store(seed, program(options.grammar, seed))
+        first = different[:SHRINK_PROGRAMS]
+        for (seed, _), source in zip(first, pool.map(smaller, first)):
+            store(f"{seed}.small", source)
     same = len(seeds) - len(different)
     print(f"{options.grammar}: {same} of {len(seeds)} programs from seed {options.first} "
           "do the same with Goo and with Go")
@@ -366,7 +402,7 @@ def add(options):
     for seed in options.seed:
         header = (f"// Made by tools/go_compare.py, {kind}seed {seed}. Do not edit. The expected "
                   "output is\n// the output of Go.\n")
-        source = subprocess.run(["gofmt"], input=header + GRAMMARS[options.grammar](seed),
+        source = subprocess.run(["gofmt"], input=header + program(options.grammar, seed),
                                 capture_output=True, text=True, check=True).stdout
         base = os.path.join(REPO, "examples", f"random_{kind}{seed:03}")
         if os.path.exists(base + ".goo"):
