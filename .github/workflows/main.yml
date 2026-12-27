@@ -29,8 +29,9 @@ jobs:
   save:
     runs-on: ubuntu-24.04
     name: save the caches and upload the findings
-    # About 18 minutes with a warm cache. A new pin starts cold.
-    timeout-minutes: 90
+    # A bound well above a cold run, as in nightly.yml: a job that hits it is
+    # cancelled and saves nothing.
+    timeout-minutes: 120
     # security-events: write is what code scanning requires for an upload.
     permissions:
       contents: read
@@ -106,11 +107,13 @@ jobs:
         # and it treats a moved finding as old. The Security tab shows main.
         #
         # One category: a re-upload replaces the earlier analysis and does not
-        # add to it. The name stays the one that tests.yml used until 2026-12-27,
-        # so the old alerts stay the same alerts. findings-probe has already
-        # checked the GitHub limits (20 runs, 25,000 results per run, 10 MB
-        # gzipped) on this exact file and marked the suppressed results, which the
-        # Security tab shows as suppressed.
+        # add to it. GitHub also records the workflow and the job of an upload
+        # (analysis_key). An upload from another workflow can thus count as a new
+        # configuration, and the old one then keeps its alerts open until a person
+        # removes it on the Security tab. So do not move or rename this job without
+        # that step. findings-probe has already checked the GitHub limits (20 runs,
+        # 25,000 results per run, 10 MB gzipped) on this exact file and marked the
+        # suppressed results, which the Security tab shows as suppressed.
         #
         # Pinned to a commit SHA because this job holds security-events: write.
         # A moving tag could run other code with that token.

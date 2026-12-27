@@ -30,9 +30,9 @@
 #   - the action file does not hold exactly one setup-bazel step, or its two
 #     lists differ;
 #   - no workflow uses the composite action (a count of zero is not a pass);
-#   - not exactly one step saves the caches, or its workflow runs on an event
-#     other than push (a save from a pull request uses the budget of main's
-#     caches);
+#   - not exactly one step saves the caches, its workflow runs on an event
+#     other than a push to main (a save from a pull request uses the budget of
+#     main's caches), or it names no disk cache;
 #   - the disk-cache names are not all the same literal. A cache under a name
 #     that nobody saves is only slow, never red.
 # DIR is the workflows directory. The action file is
@@ -182,18 +182,23 @@ check_workflows() {
     fi
 
     # (d) one saver, on a push only, and one disk-cache name for all.
-    local saver events names
+    local saver on_block names
     saver="$(awk '/^[[:space:]]*cache-save:/ && $2 != "false" { print FILENAME }' "${files[@]}")" || return 2
     c="$(grep -c . <<<"$saver")" || [ $? -eq 1 ] || return 2
     if [ "$c" -ne 1 ]; then
         echo "cache_key_changed: exactly one job must save the caches, found $c"
         bad=$((bad + 1))
     else
-        # `on: [push]` gives no event here, so it is refused and not passed unread.
-        events="$(awk '/^on:/ { f = 1; next } /^[^ #]/ { f = 0 }
-            f && /^  [a-z_]+:/ { sub(/:.*/, ""); print $1 }' "$saver")" || return 2
-        if [ "$events" != push ]; then
-            echo "cache_key_changed: $saver: the job that saves the caches must run on push only, found: ${events//$'\n'/ }"
+        # The whole block is compared, so a form that is not known is refused and
+        # not passed unread.
+        on_block="$(awk '/^on:/ { f = 1; next } /^[^ #]/ { f = 0 } f && !/^ *(#|$)/' "$saver")" || return 2
+        if [ "$on_block" != $'  push:\n    branches: [main]' ]; then
+            echo "cache_key_changed: $saver: the job that saves the caches must run on a push to main only"
+            bad=$((bad + 1))
+        fi
+        # The action has the default "no disk cache", so a missing name saves none.
+        if ! grep -qE '^[[:space:]]*disk-cache:' "$saver"; then
+            echo "cache_key_changed: $saver: the job that saves the caches names no disk cache"
             bad=$((bad + 1))
         fi
     fi
@@ -303,7 +308,7 @@ self_test() {
     }
     cw_wf() {  # case: a workflow with one reader, and a workflow with the saver
         printf 'on:\n  pull_request:\njobs:\n a:\n  steps:\n  - uses: ./.github/actions/setup-bazel-cached\n    with:\n      disk-cache: d # note\n      cache-save: false\n' >"$t/cw/$1/workflows/ci.yml"
-        printf 'on:\n  push:\njobs:\n a:\n  steps:\n  - uses: ./.github/actions/setup-bazel-cached\n    with:\n      disk-cache: d\n      cache-save: true\n' >"$t/cw/$1/workflows/main.yml"
+        printf 'on:\n  push:\n    branches: [main]\njobs:\n a:\n  steps:\n  - uses: ./.github/actions/setup-bazel-cached\n    with:\n      disk-cache: d\n      cache-save: true\n' >"$t/cw/$1/workflows/main.yml"
     }
     cw_edit() {  # case file sed-expression: change one fixture, and prove that it changed
         local f="$t/cw/$1/workflows/$2"
@@ -313,7 +318,7 @@ self_test() {
     }
     local good="1-\${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/llvm/sysroot_lock.bzl') }}"
     local L1=MODULE.bazel L2=MODULE.bazel.lock L3=third_party/llvm/sysroot_lock.bzl c
-    for c in agree direct nocv nohash diff order two zero named nocomposite nosaver twosavers prsaver inlineon othername exprname; do cw_action $c "$good" $L1 $L2 $L3; cw_wf $c; done
+    for c in agree direct nocv nohash diff order two zero named nocomposite nosaver twosavers prsaver inlineon anybranch savernocache othername exprname; do cw_action $c "$good" $L1 $L2 $L3; cw_wf $c; done
     cw_action nocv ""  $L1 $L2 $L3
     cw_action nohash "1" $L1 $L2 $L3
     cw_action diff "$good" $L1 $L2
@@ -331,6 +336,8 @@ self_test() {
     cw_edit othername ci.yml 's/disk-cache: d/disk-cache: e/'
     for c in ci.yml main.yml; do cw_edit exprname $c 's/disk-cache: d/disk-cache: ${{ github.workflow }}/'; done
     cw_edit inlineon main.yml 's/^on:/on: [push, pull_request]/; /^  push:/d'
+    cw_edit anybranch main.yml '/branches:/d'
+    cw_edit savernocache main.yml '/disk-cache:/d'
     mkdir -p "$t/cw/noaction/workflows"; cw_wf noaction
 
     run --check-workflows cw/agree/workflows
@@ -372,10 +379,16 @@ self_test() {
     expect "two jobs save the caches: exit 1" 1 "exactly one job must save the caches, found 2" "$rc" "$out"
 
     run --check-workflows cw/prsaver/workflows
-    expect "the saver runs on a pull request: exit 1, file named" 1 "main.yml: the job that saves the caches must run on push only, found: push pull_request" "$rc" "$out"
+    expect "the saver runs on a pull request: exit 1, file named" 1 "main.yml: the job that saves the caches must run on a push to main only" "$rc" "$out"
 
     run --check-workflows cw/inlineon/workflows
-    expect "the events of the saver are not readable: exit 1, not a pass" 1 "must run on push only, found: " "$rc" "$out"
+    expect "the events of the saver are not readable: exit 1, not a pass" 1 "must run on a push to main only" "$rc" "$out"
+
+    run --check-workflows cw/anybranch/workflows
+    expect "the saver runs on a push to each branch: exit 1" 1 "must run on a push to main only" "$rc" "$out"
+
+    run --check-workflows cw/savernocache/workflows
+    expect "the saver names no disk cache: exit 1, file named" 1 "main.yml: the job that saves the caches names no disk cache" "$rc" "$out"
 
     run --check-workflows cw/othername/workflows
     expect "a reader names a disk cache that no job saves: exit 1" 1 "every disk-cache name must be the same literal, found: d e" "$rc" "$out"
@@ -390,7 +403,7 @@ self_test() {
     expect "a missing action file: exit 2" 2 "cannot read" "$rc" "$out"
 
     # A check that is skipped must not pass unseen.
-    local expected_checks=30
+    local expected_checks=32
     [ "$checks" -eq "$expected_checks" ] ||
         { echo "FAIL  checks that ran: $checks, expected $expected_checks"; fails=$((fails + 1)); }
     echo "cache_key_changed self-test: $((checks - fails)) of $checks checks passed"
