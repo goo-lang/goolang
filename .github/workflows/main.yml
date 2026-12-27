@@ -1,0 +1,125 @@
+name: main
+
+# The work that only main can do: save the caches that every other run
+# restores, and upload the findings to the Security tab.
+#
+# IT IS NOT A GATE. main moves only through the merge queue: the ruleset has no
+# bypass actor, and the queue pushes exactly the commit that its merge_group run
+# tested. A second full run on that commit gave no new verdict and used about a
+# third of the runner time of a change (2026-12-27: bazel.yml and tests.yml ran
+# on the pull request, in the queue and again here). The nightly still tests
+# main with nothing from the disk cache (nightly.yml).
+on:
+  push:
+    branches: [main]
+
+# A run in progress goes on, because a cancelled run saves nothing. GitHub keeps
+# one waiting run for the group, so a newer merge replaces an older one that did
+# not start. That is correct here: only the newest cache and upload count.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+# Default token is read-only. A job that needs a write sets its own
+# job-level permissions.
+permissions:
+  contents: read
+
+jobs:
+  save:
+    runs-on: ubuntu-24.04
+    name: save the caches and upload the findings
+    # A bound well above a cold run, as in nightly.yml: a job that hits it is
+    # cancelled and saves nothing.
+    timeout-minutes: 120
+    # security-events: write is what code scanning requires for an upload.
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The packages, the tool identity and the flags of the test command must
+      # stay equal to the `bazel test //...` job of bazel.yml, or its action keys
+      # differ and the cache that this job saves gives it no hits.
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
+          gcc-14 --version | head -1
+          cppcheck --version
+          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
+
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+
+      # THE ONLY STEP THAT SAVES the caches (see the comments in the action).
+      # The disk-cache name is a literal and not github.workflow: the readers are
+      # in other workflows, and a cache under another name is never read, with no
+      # error. tools/cache_key_changed.sh --check-workflows compares the names.
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: true
+
+      - name: bazel test //...
+        id: verify
+        run: |
+          bazel test //... --config=ci \
+            --test_env=CC_PROBE=/usr/bin/gcc-14 \
+            --test_output=errors
+
+      - name: Collect the findings from the Bazel test outputs
+        # //tests/probes:findings_probe writes findings.sarif to its undeclared
+        # test outputs, also when the disk cache holds its result. When the tests
+        # passed, the file must exist: a changed directory layout would otherwise
+        # stop the upload below with no error. When they failed, it may be absent,
+        # and this step stays green so that the test step is the red one.
+        if: always()
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          out=bazel-testlogs/tests/probes/findings_probe/test.outputs
+          mkdir -p build
+          if [ -d "$out" ]; then cp -rL "$out"/. build/; fi
+          if [ -f "$out/outputs.zip" ]; then unzip -o -q "$out/outputs.zip" -d build; fi
+          ls -l build/findings.sarif 2>/dev/null || true
+          if [ "$VERIFY_OUTCOME" = success ] && [ ! -f build/findings.sarif ]; then
+            echo "::error::the tests passed, but build/findings.sarif is absent (looked in $out)"
+            exit 1
+          fi
+
+      - name: Upload the findings to code scanning
+        # Runs with always(), so a red test still uploads what the probe found.
+        # hashFiles skips the step when the run died before findings-probe wrote
+        # the file.
+        #
+        # Only main uploads. GitHub matches an alert by its own fingerprint, so a
+        # finding that only moved to a new line became a "new" alert on a pull
+        # request, and the review bot commented on each one (2026-11-27: many
+        # emails for old fprintf findings in json_writer.c and goo.c). The
+        # findings gate in verify-core already blocks a new finding on each PR,
+        # and it treats a moved finding as old. The Security tab shows main.
+        #
+        # One category: a re-upload replaces the earlier analysis and does not
+        # add to it. GitHub also records the workflow and the job of an upload
+        # (analysis_key). An upload from another workflow can thus count as a new
+        # configuration, and the old one then keeps its alerts open until a person
+        # removes it on the Security tab. So do not move or rename this job without
+        # that step. findings-probe has already checked the GitHub limits (20 runs,
+        # 25,000 results per run, 10 MB gzipped) on this exact file and marked the
+        # suppressed results, which the Security tab shows as suppressed.
+        #
+        # Pinned to a commit SHA because this job holds security-events: write.
+        # A moving tag could run other code with that token.
+        if: always() && hashFiles('build/findings.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: build/findings.sarif
+          category: goolang-findings
+          wait-for-processing: true

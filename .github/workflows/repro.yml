@@ -67,8 +67,7 @@ jobs:
       # The gate (scripts/podman_build.sh) mounts the host Bazel repository
       # cache read-only into each container and refuses to run when that
       # directory is absent. This step makes the cache. It restores the cache
-      # that the `bazel test //...` job of bazel.yml saves on a push to main,
-      # and it never saves. Same step as the `hermetic` job there, without a
+      # that main.yml saves on a push to main, and it never saves. It names no
       # disk cache: a disk cache must not reach the gate.
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
