@@ -1,0 +1,73 @@
+// math.Float64bits, Float64frombits, Float32bits and Float32frombits give the
+// IEEE 754 bits of a value and the value of the bits. The bits go through
+// unchanged: the sign of a zero, a subnormal, and the payload of a NaN.
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type sample struct {
+	f64 float64
+	u64 uint64
+	f32 float32
+	u32 uint32
+}
+
+func calls(n *int) float64 {
+	*n = *n + 1
+	return 1.5
+}
+
+func sign(x float64) uint64 { return math.Float64bits(x) >> 63 }
+
+func main() {
+	zero := 0.0
+	inf := 1.0 / zero
+	values := []float64{0.0, 1.0, -1.0, 0.1, 1.5, -2.25, 3.141592653589793, 1e308, 5e-324, 2.2250738585072014e-308, inf, -inf}
+	for _, v := range values {
+		b := math.Float64bits(v)
+		fmt.Println(v, b, math.Float64frombits(b) == v)
+	}
+	fmt.Println("negative zero", sign(-1.0/inf), sign(zero), math.Float64bits(-1.0/inf))
+
+	nan := math.Float64frombits(0x7FF8000000000001)
+	fmt.Println("nan", nan != nan, math.Float64bits(nan) == 0x7FF8000000000001)
+	payload := math.Float64frombits(0xFFF8000000ABCDEF)
+	fmt.Println("payload", payload != payload, math.Float64bits(payload) == 0xFFF8000000ABCDEF)
+
+	small := []float32{0.0, 1.0, -1.0, 0.1, 1.5, -2.25, 3.4e38, 1e-45}
+	for _, v := range small {
+		b := math.Float32bits(v)
+		fmt.Println(v, b, math.Float32frombits(b) == v)
+	}
+	quiet := math.Float32frombits(0x7FC00123)
+	fmt.Println("nan32", quiet != quiet, math.Float32bits(quiet) == 0x7FC00123)
+
+	// Constants, and the first and the last value of each integer type.
+	fmt.Println(math.Float64bits(1), math.Float32bits(1), math.Float64bits(0.1), math.Float32bits(0.1))
+	fmt.Println(math.Float32bits(-1), math.Float32bits(-1)>>31, math.Float64bits(-1)>>63)
+	fmt.Println(math.Float64frombits(0), math.Float64frombits(1), math.Float32frombits(1))
+	fmt.Println(math.Float64frombits(4607182418800017408), math.Float32frombits(1065353216))
+	fmt.Println(math.Float64bits(math.Pi), math.Float64bits(math.Sqrt(2)))
+
+	// The types of the results take part in later operations.
+	var u uint64 = math.Float64bits(-3.5)
+	var w uint32 = math.Float32bits(-3.5)
+	fmt.Println(u>>63, (u>>52)&0x7FF, w>>31, (w>>23)&0xFF)
+	fmt.Println(math.Float64frombits(u&(uint64Sign()-1)), math.Float64frombits(u^uint64Sign()))
+
+	// An argument is a field, an element, a call or a nested conversion.
+	s := sample{f64: 2.5, u64: 4611686018427387904, f32: 2.5, u32: 1073741824}
+	fmt.Println(math.Float64bits(s.f64), math.Float64frombits(s.u64), math.Float32bits(s.f32), math.Float32frombits(s.u32))
+	fmt.Println(math.Float64bits(values[4]), math.Float64bits(math.Float64frombits(math.Float64bits(values[5]))))
+	n := 0
+	fmt.Println(math.Float64bits(calls(&n)), n)
+
+	// The next larger float64, as math.Nextafter calculates it.
+	x := 1.0
+	fmt.Println(math.Float64frombits(math.Float64bits(x)+1) > x, math.Float64frombits(math.Float64bits(x)+1)-x)
+}
+
+func uint64Sign() uint64 { return 1 << 63 }

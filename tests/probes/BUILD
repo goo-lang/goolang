@@ -512,6 +512,18 @@ goo_valgrind_probe(
     },
 )
 
+# math.Float64bits and its companions allocate nothing. The copy of a package of
+# Go's library gets a target like this one, with its own program.
+goo_valgrind_probe(
+    name = "math_float_bits_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = ["tests/probes/math_float_bits_heap.goo", "round64", "round32"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("math_float_bits_heap.goo", "on", []),
+    },
+)
+
 # The text below came from the Make recipe of this gate, deleted in Task 7.
 # A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
 #
@@ -823,6 +835,7 @@ goo_valgrind_probe(
         "arc_release",
         "arena_valgrind",
         "defer_panic_valgrind",
+        "heap_growth",
         "map_work",
     ]
 ]

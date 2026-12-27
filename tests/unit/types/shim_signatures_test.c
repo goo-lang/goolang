@@ -87,6 +87,8 @@ static TestRow rows[] = {
       Q_NON_RETAINING, "os", "Getenv", 0 },
     { 12, "os.ReadFile is audited non-retaining -- goo_os_read_file keeps no path pointer",
       Q_NON_RETAINING, "os", "ReadFile", 1 },
+    { 13, "math.Float64frombits is non-retaining -- its parameter is a number",
+      Q_NON_RETAINING, "math", "Float64frombits", 1 },
     { 7, "an unknown pair gets the conservative 0, not a table miss",
       Q_NON_RETAINING, "nosuchpackage", "Whatever", 0 },
 
