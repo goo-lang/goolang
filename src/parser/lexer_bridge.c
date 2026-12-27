@@ -370,6 +370,7 @@ static int map_token_to_bison(TokenType type) {
         case TOKEN_XOR_ASSIGN: return XOR_ASSIGN;
         case TOKEN_LSHIFT_ASSIGN: return LSHIFT_ASSIGN;
         case TOKEN_RSHIFT_ASSIGN: return RSHIFT_ASSIGN;
+        case TOKEN_AND_NOT_ASSIGN: return AND_NOT_ASSIGN;
         
         case TOKEN_EQ: return EQ;
         case TOKEN_NE: return NE;

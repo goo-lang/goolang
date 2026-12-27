@@ -31,6 +31,7 @@ int main(void) {
     goo_check_row(2, "the operators at the tail of the enum have their own names");
     check_name(TOKEN_AND_NOT, "AND_NOT");
     check_name(TOKEN_FAT_ARROW, "FAT_ARROW");
+    check_name(TOKEN_AND_NOT_ASSIGN, "AND_NOT_ASSIGN");
 
     goo_check_row(3, "a value that is not a token type is INVALID");
     check_name(TOKEN_COUNT, "INVALID");

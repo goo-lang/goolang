@@ -159,6 +159,7 @@ static const char* token_strings[] = {
 
     [TOKEN_AND_NOT] = "AND_NOT",
     [TOKEN_FAT_ARROW] = "FAT_ARROW",
+    [TOKEN_AND_NOT_ASSIGN] = "AND_NOT_ASSIGN",
 };
 
 // This pins the length only. A type before the last one that has no name here

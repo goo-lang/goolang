@@ -703,8 +703,14 @@ Token* lexer_next_token(Lexer* lexer) {
                 // Go's bit-clear operator `&^` (AND NOT). Lexed as one token so
                 // it does not split into `&` then unary `^`.
                 lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_AND_NOT, "&^", 2, current_pos);
+                if (lexer_peek_char(lexer) == '=') {
+                    lexer_read_char(lexer);
+                    lexer_read_char(lexer);
+                    token = token_new(TOKEN_AND_NOT_ASSIGN, "&^=", 3, current_pos);
+                } else {
+                    lexer_read_char(lexer);
+                    token = token_new(TOKEN_AND_NOT, "&^", 2, current_pos);
+                }
             } else if (lexer_peek_char(lexer) == '=') {
                 lexer_read_char(lexer);
                 lexer_read_char(lexer);

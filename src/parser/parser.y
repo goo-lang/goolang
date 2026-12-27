@@ -164,7 +164,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 // Operators and punctuation
 %token PLUS "'+'" MINUS "'-'" MULTIPLY "'*'" DIVIDE "'/'" MODULO "'%'"
 %token ASSIGN "'='" SHORT_ASSIGN "':='" PLUS_ASSIGN "'+='" MINUS_ASSIGN "'-='" MUL_ASSIGN "'*='" DIV_ASSIGN "'/='" MOD_ASSIGN "'%='"
-%token AND_ASSIGN "'&='" OR_ASSIGN "'|='" XOR_ASSIGN "'^='" LSHIFT_ASSIGN "'<<='" RSHIFT_ASSIGN "'>>='"
+%token AND_ASSIGN "'&='" OR_ASSIGN "'|='" XOR_ASSIGN "'^='" LSHIFT_ASSIGN "'<<='" RSHIFT_ASSIGN "'>>='" AND_NOT_ASSIGN "'&^='"
 %token EQ "'=='" NE "'!='" LT "'<'" LE "'<='" GT "'>'" GE "'>='"
 %token AND "'&&'" OR "'||'" NOT "logical not"
 %token BIT_AND "'&'" BIT_OR "'|'" BIT_XOR "'^'" BIT_NOT "'~'" LSHIFT "'<<'" RSHIFT "'>>'"
@@ -249,7 +249,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 // Operator precedence (lowest to highest)
 %left COMMA
 %right TRY CATCH  // Try/catch expressions (low precedence)
-%right ASSIGN SHORT_ASSIGN PLUS_ASSIGN MINUS_ASSIGN MUL_ASSIGN DIV_ASSIGN MOD_ASSIGN AND_ASSIGN OR_ASSIGN XOR_ASSIGN LSHIFT_ASSIGN RSHIFT_ASSIGN
+%right ASSIGN SHORT_ASSIGN PLUS_ASSIGN MINUS_ASSIGN MUL_ASSIGN DIV_ASSIGN MOD_ASSIGN AND_ASSIGN OR_ASSIGN XOR_ASSIGN LSHIFT_ASSIGN RSHIFT_ASSIGN AND_NOT_ASSIGN
 %right QUESTION COLON  // Ternary operator (if we add it)
 // Binary operator precedence matches Go exactly (go.dev/ref/spec#Operator_precedence),
 // lowest to highest. Getting this right is a hard requirement for compiling real
@@ -1266,6 +1266,7 @@ simple_stmt:
     | expression XOR_ASSIGN expression    { $$ = compound_assign_stmt($1, TOKEN_XOR_ASSIGN, $3, POS(@$)); }
     | expression LSHIFT_ASSIGN expression { $$ = compound_assign_stmt($1, TOKEN_LSHIFT_ASSIGN, $3, POS(@$)); }
     | expression RSHIFT_ASSIGN expression { $$ = compound_assign_stmt($1, TOKEN_RSHIFT_ASSIGN, $3, POS(@$)); }
+    | expression AND_NOT_ASSIGN expression { $$ = compound_assign_stmt($1, TOKEN_AND_NOT_ASSIGN, $3, POS(@$)); }
     // Assignment and short declaration with two or more names on the left:
     // `a, b = b, a`, `s[i], s[j] = s[j], s[i]`, `a, b, c := 1, 2, 3`,
     // `x, ok, s := f()`. Targets are full expressions, so the LHS shares the
