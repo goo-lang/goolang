@@ -772,28 +772,12 @@ ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* c
         // `math` otherwise gets the hardcoded ConstReal pi emitted into
         // whatever type the checker resolved from its REAL export (a
         // silent checker/codegen divergence; found by the arc-12 review's
-        // shadowing probes). Genuine shim packages carry no folded
-        // integer exports (empty or type-only exports scopes), so this
-        // leg no-ops for them and the intercepts behave as before.
-        {
-            Variable* exp = goo_lookup_pkg_const(checker, expr);
-            if (exp && exp->has_const_int_value && exp->type &&
-                type_is_integer(exp->type)) {
-                LLVMTypeRef lt = codegen_type_to_llvm(codegen, exp->type);
-                if (lt) {
-                    LLVMValueRef v = LLVMConstInt(
-                        lt, (unsigned long long)exp->const_int_value,
-                        type_is_signed(exp->type));
-                    return value_info_new(NULL, v, exp->type);
-                }
-            }
-            // A string const of a package has no global in this module, so
-            // emit its bytes here, as the integer leg emits its value.
-            if (exp && exp->has_const_string_value && exp->type) {
-                LLVMValueRef v = codegen_const_string_value(
-                    codegen, exp->const_string_value, exp->const_string_len);
-                return value_info_new(NULL, v, exp->type);
-            }
+        // shadowing probes). No code is generated for a genuine shim
+        // package, so its exports have no emitted constant, and the
+        // intercepts behave as before.
+        const Variable* exported = goo_lookup_pkg_const(checker, expr);
+        if (exported && exported->emitted_constant) {
+            return value_info_new(NULL, exported->emitted_constant, exported->type);
         }
         double math_value = 0.0;
         // A local, parameter or field named `math` has a value type here. Only

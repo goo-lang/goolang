@@ -91,6 +91,7 @@ _GOLDEN_PKG_DIRS = {
     "iface_target_wide": ["ifacewide"],
     "multifile_probe": ["multifile"],
     "phase4_capstone_probe": ["p4pkg"],
+    "package_const_value_probe": ["constother", "constvalue"],
     "pkg_const_probe": ["constpkg"],
     "pkg_shim_name_collision_probe": ["math"],
     "pkg_shim_share_probe": ["shimshare"],

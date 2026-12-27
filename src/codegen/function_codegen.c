@@ -3594,13 +3594,8 @@ static ValueInfo* package_constant_value(CodeGenerator* codegen, TypeChecker* ch
     LLVMDeleteFunction(holder);
     return value;
 }
-#endif
 
-int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, decl->pos, "LLVM support not available");
-    return 0;
-#else
+static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
     if (!codegen || !checker || !decl || decl->type != AST_CONST_DECL) return 0;
 
     ConstDeclNode* const_decl = (ConstDeclNode*)decl;
@@ -3917,6 +3912,31 @@ fallback:;
     }
 
     value_info_free(const_value);
+    return 1;
+}
+
+// See Variable.emitted_constant.
+static void publish_constants(CodeGenerator* codegen, const Package* package, const ConstDeclNode* decl) {
+    for (size_t i = 0; i < decl->name_count; i++) {
+        Variable* exported = scope_lookup_variable(package->exports, decl->names[i]);
+        if (!exported) { continue; }  // the name is not exported
+        const ValueInfo* constant = codegen_lookup_value(codegen, decl->names[i]);
+        GOO_ASSERT(constant != NULL && LLVMIsAGlobalVariable(constant->llvm_value));
+        exported->emitted_constant = LLVMGetInitializer(constant->llvm_value);
+    }
+}
+#endif
+
+int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, decl->pos, "LLVM support not available");
+    return 0;
+#else
+    if (!generate_const_decl(codegen, checker, decl)) { return 0; }
+    const bool is_package_level = codegen->current_function == NULL;
+    if (is_package_level && checker->current_package) {
+        publish_constants(codegen, checker->current_package, (const ConstDeclNode*)decl);
+    }
     return 1;
 #endif
 }
