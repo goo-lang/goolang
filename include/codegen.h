@@ -832,6 +832,8 @@ void codegen_emit_nil_check_cond_pos(CodeGenerator* codegen, LLVMValueRef is_nil
 // LLVMConstInt/LLVMConstReal rebuilds instead of calling this.
 LLVMValueRef codegen_coerce_to_type(CodeGenerator* codegen, LLVMValueRef v,
                                     int src_signed, LLVMTypeRef to);
+// `value`, or 0.0 if it is the LLVM constant -0.0, which no Go constant can be.
+LLVMValueRef codegen_drop_zero_sign(LLVMValueRef value);
 ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_struct_lit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
