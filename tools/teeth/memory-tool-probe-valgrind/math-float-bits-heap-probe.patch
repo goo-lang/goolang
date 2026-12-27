@@ -1,0 +1,14 @@
+--- a/src/codegen/call_codegen.c
++++ b/src/codegen/call_codegen.c
+@@ -1132,7 +1132,10 @@
+                                      codegen_type_to_llvm(codegen, from), &value)) {
+         return NULL;
+     }
+-    value = LLVMBuildBitCast(codegen->builder, value, codegen_type_to_llvm(codegen, to), "bits");
++    // mutation: the value goes through a block on the heap
++    LLVMValueRef block = LLVMBuildMalloc(codegen->builder, LLVMTypeOf(value), "block");
++    LLVMSetVolatile(LLVMBuildStore(codegen->builder, value, block), 1);
++    value = LLVMBuildLoad2(codegen->builder, codegen_type_to_llvm(codegen, to), block, "bits");
+     return value_info_new(NULL, value, to);
+ }
+ 

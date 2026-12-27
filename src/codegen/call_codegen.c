@@ -1100,6 +1100,43 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
     return generate_call_expr(codegen, checker, expr);
 }
 
+// math.Float64bits and its three companions: a value and the integer with the same
+// bits. Goo source cannot read the bits of a float, because it has no unsafe.Pointer.
+typedef struct {
+    const char* name;
+    TypeKind from;
+    TypeKind to;
+} FloatBitsCall;
+
+static const FloatBitsCall* find_float_bits_call(const char* name) {
+    static const FloatBitsCall calls[] = {
+        { "Float64bits",     TYPE_FLOAT64, TYPE_UINT64 },
+        { "Float64frombits", TYPE_UINT64,  TYPE_FLOAT64 },
+        { "Float32bits",     TYPE_FLOAT32, TYPE_UINT32 },
+        { "Float32frombits", TYPE_UINT32,  TYPE_FLOAT32 },
+    };
+    for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
+        if (strcmp(name, calls[i].name) == 0) {
+            return &calls[i];
+        }
+    }
+    return NULL;
+}
+
+static ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
+                                           const ASTNode* expr, const FloatBitsCall* bits) {
+    ASTNode* arg = ((const CallExprNode*)expr)->args;
+    Type* from = type_checker_get_builtin(checker, bits->from);
+    Type* to = type_checker_get_builtin(checker, bits->to);
+    LLVMValueRef value = NULL;
+    if (!codegen_emit_fixed_call_arg(codegen, checker, arg, from,
+                                     codegen_type_to_llvm(codegen, from), &value)) {
+        return NULL;
+    }
+    value = LLVMBuildBitCast(codegen->builder, value, codegen_type_to_llvm(codegen, to), "bits");
+    return value_info_new(NULL, value, to);
+}
+
 static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -2239,6 +2276,12 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
                 }
                 if (strcmp(sel->selector, "CloseAfterPeer") == 0) {
                     return codegen_generate_stdlib_call(codegen, checker, expr, "goo_far_close_after_peer", TYPE_VOID, 0);
+                }
+            }
+            if (strcmp(dispatch_pkg, "math") == 0) {
+                const FloatBitsCall* bits = find_float_bits_call(sel->selector);
+                if (bits) {
+                    return generate_float_bits_call(codegen, checker, expr, bits);
                 }
             }
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Sqrt") == 0) {
