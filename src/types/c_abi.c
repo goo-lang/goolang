@@ -20,6 +20,10 @@ bool c_abi_is_scalar(const Type* type) {
     }
 }
 
+bool c_abi_is_float(const Type* type) {
+    return (type->kind == TYPE_FLOAT32) || (type->kind == TYPE_FLOAT64);
+}
+
 const char* c_abi_extension(const Type* type, bool extends_words) {
     switch (type->kind) {
         case TYPE_BOOL:

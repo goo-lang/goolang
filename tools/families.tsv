@@ -100,6 +100,7 @@ doc-claims-probe	meta-gate	//tests/probes:doc_claims_probe	tools/teeth/meta-gate
 embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_ambiguous_reject_probe	tools/teeth/fixture-probe-generated-source/embed-ambiguous-reject-probe.patch
 embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_badtype_reject_probe	tools/teeth/fixture-probe-generated-source/embed-badtype-reject-probe.patch
 embed-dup-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_dup_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
+extern-c-float-probe	script probe (extern C)	//tests/probes:extern_c_float_probe	tools/teeth/extern-c/extern-c-float-probe.patch
 extern-c-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:extern_c_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-enum-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_enum_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-iface-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_iface_probe	tools/teeth/fixture-probe-generated-source/embed-iface-probe.patch
@@ -270,6 +271,8 @@ reldir-import-probe	fixture probe (generated multi-file)	//tests/probes:reldir_i
 release-decision-teeth	mutation teeth	-	-
 release-decision-test	unit test binary	//tests/unit/types:release_decision_test	tools/teeth/unit-test/release-decision-test.patch
 release-package-probe	script probe	//tests/probes:release_package_probe	tools/teeth/script-probe/release-package-probe.patch
+release-plan-scaling-probe	script probe	//tests/probes:release_plan_scaling_probe	tools/teeth/script-probe/release-plan-scaling-probe.patch
+release-plan-scaling-selftest	self-test	//tests/probes:release_plan_scaling_selftest	tools/teeth/self-test/release-plan-scaling-selftest.patch
 repro-build-probe	script probe	-	-
 return-mismatch-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_mismatch_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_type_erru_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh

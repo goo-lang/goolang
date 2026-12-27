@@ -2990,6 +2990,31 @@ static ElemRow elem_rows[] = {
         "f", "p", false
     },
     {
+        // The path of the argument names p itself, and no other local holds p.
+        31, "put([][]string{p}, PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func put(a [][]string, v string) { a[0][0] = v }\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    put([][]string{p}, s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A path that expr_names_local cannot read counts as naming p.
+        32, "fill(e.([]string), PARAMETER), e holds p -> p does NOT own its elements",
+        "package main\n"
+        "func fill(a []string, v string) { a[0] = v }\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    var e interface{} = p\n"
+        "    fill(e.([]string), s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
         // EACH VALUE COUNTS, not only the first (#698). The caller owns s.
         50, "p = []string{PARAMETER} after p := []string{} -> p does NOT own",
         "package main\n"
