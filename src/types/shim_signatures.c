@@ -133,7 +133,7 @@ static const ShimSignature SHIM_TABLE[] = {
     // with perm an int until Goo has os.FileMode, so `0644` ports unchanged.
     { "os", "WriteFile", SHIM_RET_ERROR, PARAMS_STRING_BYTES_INT64, NPARAMS(PARAMS_STRING_BYTES_INT64), 0, 1, 0 },
     { "os", "ReadByte",  SHIM_RET_INT32, PARAMS_STRING_INT64, NPARAMS(PARAMS_STRING_INT64), 0, 0, 0 },
-    { "os", "FileSize",  SHIM_RET_INT32, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
+    { "os", "FileSize",  SHIM_RET_INT64, PARAMS_STRING,       NPARAMS(PARAMS_STRING), 0, 0, 0 },
     // P4.8: os.ReadFile(string) ![]byte, os.ReadLine() !string — see the
     // ShimRetKind doc comment in shim_signatures.h.
     //

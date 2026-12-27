@@ -2196,7 +2196,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             }
             if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "FileSize") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
-                                                    "goo_sys_file_size", TYPE_INT32, 0);
+                                                    "goo_sys_file_size", TYPE_INT64, 0);
             }
             if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "ReadFile") == 0) {
                 if (!call->args) {
@@ -4178,10 +4178,9 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
             LLVMGetTypeKind(LLVMTypeOf(val)) == LLVMIntegerTypeKind) {
             val = LLVMBuildSIToFP(codegen->builder, val, param_types[pi], "sitofp");
         }
-        // Coerce an integer arg to the runtime param's width. Now that untyped
-        // literals default to i64, a literal like the offset in
-        // os.ReadByte(path, 0) must narrow to a runtime fn's i32 param (and a
-        // narrow value widens with the arg's signedness).
+        // Coerce an integer arg to the runtime param's width. Untyped literals
+        // default to i64, so a literal must narrow to a runtime fn's i32 param
+        // (and a narrow value widens with the arg's signedness).
         else if (pi < param_count &&
                  LLVMGetTypeKind(param_types[pi]) == LLVMIntegerTypeKind &&
                  LLVMGetTypeKind(LLVMTypeOf(val)) == LLVMIntegerTypeKind) {

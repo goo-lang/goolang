@@ -378,8 +378,8 @@ goo_string_t goo_os_getenv(const char* name, int64_t name_len);
 
 // os.ReadByte / os.FileSize: scalar results, -errno on failure (-EINVAL for
 // a name with a NUL byte). The path is (pointer, length), as above.
-int goo_sys_read_byte(const char* path, int64_t path_len, int offset);
-int goo_sys_file_size(const char* path, int64_t path_len);
+int goo_sys_read_byte(const char* path, int64_t path_len, int64_t offset);
+int64_t goo_sys_file_size(const char* path, int64_t path_len);
 
 // os.ReadFile(path) -> ![]byte / os.ReadLine() -> !string (P4.8). Same
 // ok-flag + out-param shape as goo_string_to_int above (mirrored deliberately
