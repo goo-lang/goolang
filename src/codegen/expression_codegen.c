@@ -30,7 +30,7 @@ static const char* codegen_map_setter_name(CodeGenerator* codegen, ASTNode* key_
     int kind = codegen_map_key_kind(key_type);
     bool owned = kind == GOO_MAPKEY_STRUCT
         || (kind == GOO_MAPKEY_STRING
-            && release_plan_key_is_owned(codegen->release_plan, fi->name, key_expr));
+            && release_plan_key_is_owned(codegen->release_plan, codegen_plan_key(codegen), key_expr));
     if (!owned) {
         return "goo_map_set_sv";
     }
@@ -79,7 +79,7 @@ static void codegen_release_temp_concat_operand(CodeGenerator* codegen,
         FunctionInfo* fi = codegen->current_function_info;
         if (!fi || !fi->name) return;
         if (!release_plan_concat_operand_is_owned(codegen->release_plan,
-                                                  fi->name, operand)) {
+                                                  codegen_plan_key(codegen), operand)) {
             return;
         }
     }
@@ -578,10 +578,10 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
 }
 
 // Resolve a bare identifier to its module-level (non-local) function global,
-// if any. Inside a package (current_package set) a package-local function is
-// emitted under its mangled symbol goo_pkg__<pkg>__<name>, so an
-// intra-package reference must resolve the mangled symbol FIRST; the bare
-// name is the fallback for the main package and for runtime/shim symbols.
+// if any. A function is emitted under the symbol of codegen_symbol_name
+// (goo_pkg__<pkg>__<name>, or goo_main.<name>), so a reference must resolve that
+// symbol FIRST; the bare name is the fallback for main itself, for an object of
+// --target and for runtime/shim symbols.
 // (Without this, any package whose functions call each other — every real
 // stdlib leaf — fails codegen with "Undefined identifier".)
 //
@@ -592,7 +592,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
 LLVMValueRef codegen_lookup_global_function(CodeGenerator* codegen, TypeChecker* checker,
                                             const char* name) {
     LLVMValueRef func_val = NULL;
-    char* pkg_sym = codegen_package_symbol_name(checker, name);
+    char* pkg_sym = codegen_symbol_name(codegen, checker, name);
     if (pkg_sym) {
         func_val = LLVMGetNamedFunction(codegen->module, pkg_sym);
         free(pkg_sym);

@@ -1,0 +1,16 @@
+// The names of C functions, as the names of a package that is not main (#723).
+package cnamespkg
+
+const write = 1
+const text = "text"
+const puts = 2.5
+
+var read = 3
+
+extern "C" func strlen(s string) uint64
+
+func malloc(x int) int { return x + write + read }
+
+func Sum() float64 { return float64(malloc(10)) + puts }
+
+func Length() uint64 { return strlen("package") + uint64(len(text)) }
