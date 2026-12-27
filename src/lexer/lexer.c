@@ -37,6 +37,11 @@ Lexer* lexer_new(const char* input, const char* filename) {
     lexer->prev_token_type = TOKEN_SEMICOLON; // as if after a separator
     lexer->asi_depth = 0;
     lexer->literal_error = NULL;
+    lexer->directives = NULL;
+    lexer->directive_count = 0;
+    lexer->directive_capacity = 0;
+    lexer->comment_run_first_line = 0;
+    lexer->comment_run_last_line = 0;
     memset(lexer->asi_ctx, 0, sizeof(lexer->asi_ctx));
 
     // Read first character
@@ -47,8 +52,47 @@ Lexer* lexer_new(const char* input, const char* filename) {
 
 void lexer_free(Lexer* lexer) {
     if (lexer) {
+        free(lexer->directives);
         free(lexer);
     }
+}
+
+// A comment on `first_line` to `last_line` belongs to the run before it unless a
+// blank line separates them.
+static void lexer_note_comment(Lexer* lexer, int first_line, int last_line) {
+    if (first_line > (lexer->comment_run_last_line + 1)) {
+        lexer->comment_run_first_line = first_line;
+    }
+    lexer->comment_run_last_line = last_line;
+}
+
+// Record the line comment that starts at `start` when it starts with "//goo:".
+// Every other comment costs only this comparison.
+static void lexer_note_directive(Lexer* lexer, size_t start, const Position* pos) {
+    static const char prefix[] = "//goo:";
+    const size_t prefix_length = sizeof(prefix) - 1u;
+    if (strncmp(&lexer->input[start], prefix, prefix_length) != 0) {
+        return;
+    }
+    size_t before = start;
+    while ((before > 0u) && ((lexer->input[before - 1u] == ' ')
+            || (lexer->input[before - 1u] == '\t') || (lexer->input[before - 1u] == '\r'))) {
+        before--;
+    }
+    if (lexer->directive_count == lexer->directive_capacity) {
+        size_t capacity = (lexer->directive_capacity == 0u) ? 8u : (lexer->directive_capacity * 2u);
+        lexer->directives = xrealloc(lexer->directives, capacity * sizeof(*lexer->directives));
+        lexer->directive_capacity = capacity;
+    }
+    const size_t word = start + prefix_length;
+    lexer->directives[lexer->directive_count] = (LexerDirective){
+        .line = pos->line,
+        .column = pos->column,
+        .word = word,
+        .word_length = strcspn(&lexer->input[word], " \t\r\n"),
+        .own_line = (before == 0u) || (lexer->input[before - 1u] == '\n'),
+    };
+    lexer->directive_count++;
 }
 
 // Invariant: on return, lexer->pos describes lexer->ch — pos.column is the
@@ -563,6 +607,8 @@ Token* lexer_next_token(Lexer* lexer) {
                 token = token_new(TOKEN_DIV_ASSIGN, "/=", 2, current_pos);
             } else if (lexer_peek_char(lexer) == '/') {
                 // Line comment - skip to end of line
+                lexer_note_comment(lexer, current_pos.line, current_pos.line);
+                lexer_note_directive(lexer, lexer->position, &current_pos);
                 while (lexer->ch != '\n' && lexer->ch != 0) {
                     lexer_read_char(lexer);
                 }
@@ -591,6 +637,7 @@ Token* lexer_next_token(Lexer* lexer) {
                     }
                     lexer_read_char(lexer);
                 }
+                lexer_note_comment(lexer, current_pos.line, lexer->pos.line);
                 // See the P0-5 note above the `//` case: same iterate-not-
                 // recurse fix, same prev_token_type preservation. A block
                 // comment may itself span newlines (e.g. `/* line1\nline2 */`);

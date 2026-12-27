@@ -323,8 +323,8 @@ root=$$PWD
 
 # The simulator's runtime archive, for `goo --sim`: the production runtime
 # objects minus goo_os_posix and far_transport, plus sim_sched, sim_os, sim_far
-# and sim_main. The same object set as the Makefile's SIM_RUNTIME_OBJS plus
-# sim_main.o. sim_far, a model of the network, takes the place of far_transport,
+# sim_overflow and sim_main. The same object set as the Makefile's
+# SIM_RUNTIME_OBJS plus sim_main.o. sim_far, a model of the network, takes the place of far_transport,
 # so NNG is not here. goo_os_posix.o is deleted from :core's archive because sim_os.o
 # defines every symbol it defines, and keeping both would be a duplicate.
 # Members keep the order of srcs, and -D zeroes uid, gid and mtime, as above.
@@ -336,6 +336,8 @@ genrule(
         "//src/runtime/sim:sim_sched",
         "//src/runtime/sim:sim_os",
         "//src/runtime/sim:sim_far",
+        "//src/runtime/sim:sim_fault",
+        "//src/runtime/sim:sim_overflow",
         "//src/runtime/sim:sim_main",
     ],
     outs = ["libgoo_runtime_sim.a"],

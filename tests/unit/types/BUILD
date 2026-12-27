@@ -60,6 +60,21 @@ goo_cc_test(
     ],
 )
 
+# The parser only: the comment //goo:wraps and the bit that it sets.
+goo_cc_test(
+    name = "wraps_directive_test",
+    size = "small",
+    srcs = ["wraps_directive_test.c"],
+    deps = [
+        "//include:ast_h",
+        "//include:diagnostic_h",
+        "//include:parser_h",
+        "//src/errors:diagnostic",
+        "//src/parser",
+        "//tests/unit:goo_check",
+    ],
+)
+
 # Neither the parser NOR the type checker. The three predicates under test take
 # two const char* and consult a static table, so nothing else is needed. This
 # only became expressible when the accessor extraction freed shim_signatures.c

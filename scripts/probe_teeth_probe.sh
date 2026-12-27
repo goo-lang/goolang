@@ -57,7 +57,8 @@ if [ "${1:-}" = "--self-test" ]; then
 	# 15 files the temp tree did not contain, and the control went red with
 	# "baseline names run_golden.sh, which is not in scripts/". What the
 	# self-test copies has to match what the scan covers.
-	mk() { rm -rf "$W/t"; mkdir -p "$W/t/scripts"; cp "$ROOT"/scripts/*.sh "$W/t/scripts/" 2>/dev/null
+	# A `# TEETH:` line can name a Python file, so these are in the copy too.
+	mk() { rm -rf "$W/t"; mkdir -p "$W/t/scripts"; cp "$ROOT"/scripts/*.sh "$ROOT"/scripts/*.py "$W/t/scripts/" 2>/dev/null
 	       cp "$BASELINE" "$W/t/scripts/probe-teeth-baseline.txt"; }
 	run() { PROBE_TEETH_ROOT="$W/t" PROBE_TEETH_BASELINE="$W/t/scripts/probe-teeth-baseline.txt" \
 	        "$0" >"$W/out.log" 2>&1; }

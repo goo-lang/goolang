@@ -1,0 +1,8 @@
+// The import of testing/fault is in a package that the program imports.
+package faultdep
+
+import "testing/fault"
+
+func Draw() int {
+	return fault.Int(7, 7)
+}

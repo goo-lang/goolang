@@ -2,8 +2,21 @@
 #define LEXER_H
 
 #include "token.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+
+// One `//goo:` comment. It makes no token: the lexer records it here, and
+// parse_input matches it with a function after the parse.
+typedef struct {
+    int line;           // position of the first '/'
+    int column;
+    size_t word;        // offset in `input` of the name after "//goo:"
+    size_t word_length;
+    bool own_line;      // only white space comes before it on its line
+    int func_line;      // position of the name of the function directly below,
+    int func_column;    // or 0. The parser bridge sets it.
+} LexerDirective;
 
 // Lexer state structure
 typedef struct {
@@ -40,6 +53,12 @@ typedef struct {
     // lexer_read_char_literal, or NULL for the generic cause (unterminated).
     // Points at a string literal, so it is never freed.
     const char* literal_error;
+    LexerDirective* directives;
+    size_t directive_count;
+    size_t directive_capacity;
+    // The last run of comments with no blank line between them.
+    int comment_run_first_line;
+    int comment_run_last_line;
 } Lexer;
 
 // Lexer functions

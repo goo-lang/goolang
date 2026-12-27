@@ -1,0 +1,10 @@
+package main
+
+import (
+	"faultdep"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(faultdep.Draw())
+}

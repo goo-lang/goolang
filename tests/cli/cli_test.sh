@@ -564,6 +564,10 @@ check flag_build_fault       1 "" "goo: error: --fault is for" "$COMPILER" build
 check flag_fault_no_sim      1 "" "goo: error: --fault needs --sim" "$COMPILER" run --fault=loss "$WORK/ok.goo"
 check flag_fault_unknown     1 "" "goo: error: --fault takes a list of disconnect, late, loss, repeat, split, got 'loss,lost'" "$COMPILER" run --sim --fault=loss,lost "$WORK/ok.goo"
 check flag_fault_empty       1 "" "goo: error: --fault takes a list of disconnect, late, loss, repeat, split, got ''" "$COMPILER" run --sim --fault= "$WORK/ok.goo"
+check flag_check_no_sim      1 "" "goo: error: --check needs --sim" "$COMPILER" run --check=overflow "$WORK/ok.goo"
+# --check was a short form of --check-fpga before it was an option of its own.
+check flag_check_fpga        0 "" empty "$COMPILER" build --check-fpga -o "$WORK/flag_bin" "$WORK/ok.goo"
+check flag_check_value       1 "" "goo: error: --check takes overflow, got 'bounds'" "$COMPILER" run --sim --check=bounds "$WORK/ok.goo"
 check flag_expect_no_sim     1 "" "goo: error: --expect needs --sim" "$COMPILER" run --expect=deadlock "$WORK/ok.goo"
 check flag_expect_value      1 "" "goo: error: --expect takes one value, 'deadlock', got 'pass'" "$COMPILER" run --sim --expect=pass "$WORK/ok.goo"
 
@@ -580,6 +584,32 @@ check flag_target_qasm       1 "" "goo: error: --target cannot be used with --em
 check flag_target_mlir       1 "" "goo: error: --target cannot be used with --emit-mlir" "$COMPILER" build --target=i386-unknown-none-elf --emit-mlir -o "$WORK/flag_bin" "$WORK/ok.goo"
 check flag_target_sv       1 "" "goo: error: --target cannot be used with --emit-sv" "$COMPILER" build --target=i386-unknown-none-elf --emit-sv -o "$WORK/flag_bin" "$WORK/ok.goo"
 check flag_target_fpga       1 "" "goo: error: --target cannot be used with --check-fpga" "$COMPILER" build --target=i386-unknown-none-elf --check-fpga -o "$WORK/flag_bin" "$WORK/ok.goo"
+
+# --check=overflow: the run ends with 16 at the line, and both replay lines carry
+# the option. --check changes the compiled code, so `goo build --sim` takes it.
+mkdir -p "$WORK/overflow" "$WORK/overflow_pkg"
+cat > "$WORK/overflow/o.goo" <<'EOF2'
+package main
+
+func main() {
+	var x int32 = 2147483647
+	x++
+	println(x)
+}
+EOF2
+cat > "$WORK/overflow_pkg/o_test.goo" <<'EOF2'
+package main
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	var x uint8 = 255
+	x += 1
+}
+EOF2
+check sim_overflow_run   16 "" "goo: sim: seed 1 ended overflow; replay: goo run --sim --seed=1 --sim-workers=8 --check=overflow " "$COMPILER" run --sim --check=overflow --trace-dir="$WORK/ov_tr" "$WORK/overflow/o.goo"
+check sim_overflow_test   1 "~--sim-workers=8 --check=overflow " "does not fit uint8" "$COMPILER" test --sim --check=overflow --trace-dir="$WORK/ov_tr2" "$WORK/overflow_pkg"
+check sim_overflow_build  0 "" empty "$COMPILER" build --sim --check=overflow -o "$WORK/overflow_bin" "$WORK/overflow/o.goo"
 
 cat > "$WORK/sim_deadlock_verdict.sh" <<EOS
 set -u

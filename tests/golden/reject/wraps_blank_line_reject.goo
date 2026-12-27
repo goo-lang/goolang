@@ -1,0 +1,5 @@
+package main
+
+//goo:wraps
+
+func main() {}

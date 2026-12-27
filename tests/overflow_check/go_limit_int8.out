@@ -1,0 +1,68 @@
+case bin_add_hi_pass
+127
+case assign_add_hi_pass
+127 1
+case bin_add_hi_trap
+-128
+case assign_add_hi_trap
+-128 1
+case bin_add_lo_pass
+-128
+case assign_add_lo_pass
+-128 -1
+case bin_add_lo_trap
+127
+case assign_add_lo_trap
+127 -1
+case bin_sub_hi_pass
+127
+case assign_sub_hi_pass
+127 -1
+case bin_sub_hi_trap
+-128
+case assign_sub_hi_trap
+-128 -1
+case bin_sub_lo_pass
+-128
+case assign_sub_lo_pass
+-128 1
+case bin_sub_lo_trap
+127
+case assign_sub_lo_trap
+127 1
+case bin_mul_hi_pass
+127
+case assign_mul_hi_pass
+127 1
+case bin_mul_hi_trap
+-128
+case assign_mul_hi_trap
+-128 2
+case bin_mul_lo_pass
+-128
+case assign_mul_lo_pass
+-128 2
+case bin_mul_lo_trap
+126
+case assign_mul_lo_trap
+126 2
+case bin_mul_neg_pass
+-127
+case assign_mul_neg_pass
+-127 -1
+case bin_mul_neg_trap
+-128
+case assign_mul_neg_trap
+-128 -1
+case bin_mul_neg2_trap
+-128
+case assign_mul_neg2_trap
+-128 -128
+case inc_pass
+127
+case inc_trap
+-128
+case dec_pass
+-128
+case dec_trap
+127

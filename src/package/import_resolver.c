@@ -248,6 +248,7 @@ int resolve_package_dir_path(const char* pkg_dir, int include_tests, PackageSour
     out->file_count = 0;
     out->name = NULL;
     out->import_path = NULL;
+    out->from_goostd = false;
     if (!pkg_dir) return 1;
 
     // Go names a directory build after the DIRECTORY, so ".", "./" and a
@@ -272,6 +273,7 @@ int resolve_import(const char* import_path, const char* source_dir, PackageSourc
     out->file_count = 0;
     out->name = NULL;
     out->import_path = NULL;
+    out->from_goostd = false;
     if (!import_path) return 1;
 
     // P4.5 (source-dir-relative imports): "./name" is the EXPLICIT local
@@ -299,7 +301,10 @@ int resolve_import(const char* import_path, const char* source_dir, PackageSourc
     const char* resolved_path = normalize_import_path(import_path);
     char gooroot_pkg_dir[4096];
     snprintf(gooroot_pkg_dir, sizeof(gooroot_pkg_dir), "%s/%s", goo_gooroot_dir(), resolved_path);
-    if (resolve_package_dir(gooroot_pkg_dir, import_path, 0, out) == 0) return 0;
+    if (resolve_package_dir(gooroot_pkg_dir, import_path, 0, out) == 0) {
+        out->from_goostd = true;
+        return 0;
+    }
 
     // LAST tier: the main .goo file's own directory, bare-name fallback.
     // Deliberately tried only after GOOROOT has already failed.
@@ -321,4 +326,5 @@ void package_source_free(PackageSource* p) {
     p->file_count = 0;
     p->name = NULL;
     p->import_path = NULL;
+    p->from_goostd = false;
 }

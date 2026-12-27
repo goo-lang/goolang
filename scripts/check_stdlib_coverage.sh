@@ -327,10 +327,14 @@ sed "s#^#$STRIP_ROOT/#" "$COVERAGE_LIST" > "$MIRROR_LIST"
 #   //tests/runtime:far_halo_probe (near-mode single-process reference check plus the
 #   real 2-rank far-mode run via scripts/far-probe.sh).
 #
+#   testing/fault.Int compiles only with --sim, and run_golden.sh does not pass
+#   it. Covered by //tests/probes:sim_fault_int_probe.
+#
 # Listed explicitly (not silently dropped) so each exception is visible to
 # any reader/reviewer of this script.
 NON_GOLDEN_COVERABLE="os.ReadLine:readline-probe
-lanes.RunFar:far-halo-probe"
+lanes.RunFar:far-halo-probe
+testing/fault.Int:sim-fault-int-probe"
 
 # covering_files PATTERN: every coverage source whose STRIPPED copy matches the
 # extended regex. The output names the real file. Go/Goo identifiers are
@@ -424,7 +428,7 @@ record() {
 # --- 1. SHIM_TABLE rows (shim_signatures.c) ------------------------------
 shim_pairs="$(awk '/static const ShimSignature SHIM_TABLE\[\] = \{/{flag=1; next} /^\};/{flag=0} flag' "$SHIM_SRC" \
     | grep -E '^[[:space:]]*\{[[:space:]]*"' \
-    | sed -E 's/^[[:space:]]*\{[[:space:]]*"([A-Za-z0-9_]+)",[[:space:]]*"([A-Za-z0-9_]+)".*/\1 \2/')"
+    | sed -E 's/^[[:space:]]*\{[[:space:]]*"([A-Za-z0-9_\/]+)",[[:space:]]*"([A-Za-z0-9_]+)".*/\1 \2/')"
 
 SHIM_MIN=25
 shim_count="$(printf '%s\n' "$shim_pairs" | grep -c . || true)"

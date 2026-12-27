@@ -25,6 +25,7 @@ goo_cc_library(
         "//src/parser:__pkg__",
         "//src/types:__pkg__",
         "//tests/unit/error:__pkg__",
+        "//tests/unit/types:__pkg__",
     ],
     deps = [
         "//include:diagnostic_h",

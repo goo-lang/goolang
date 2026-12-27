@@ -1,0 +1,13 @@
+diff --git a/src/codegen/expression_codegen.c b/src/codegen/expression_codegen.c
+index 7b924590..eba3ee67 100644
+--- a/src/codegen/expression_codegen.c
++++ b/src/codegen/expression_codegen.c
+@@ -226,7 +226,7 @@ static LLVMValueRef codegen_int_op(CodeGenerator* codegen, TokenType op, LLVMVal
+                                    const char* name) {
+     const Type* resolved = codegen_resolve_type(codegen, type);
+     const FunctionInfo* fi = codegen->current_function_info;
+-    if (!codegen->check_overflow || (fi && fi->wraps) || !type_is_integer(resolved)) {
++    if ((fi != NULL) || !codegen->check_overflow || (fi && fi->wraps) || !type_is_integer(resolved)) {
+         return codegen_plain_int_op(codegen, op, left, right, name);
+     }
+     LLVMTypeRef int_type = codegen_type_to_llvm(codegen, resolved);

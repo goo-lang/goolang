@@ -20,6 +20,7 @@ static const Position kNoPos = {0};
 // (limit-<name>, crash-<n>) takes the class of its prefix.
 static const char* const kVerdictOrder[] = {
     "pass", "deadlock", "invariant", "step-limit", "time-limit", "replay-mismatch",
+    "overflow",
 };
 #define VERDICT_ORDER_N (sizeof(kVerdictOrder) / sizeof(kVerdictOrder[0]))
 #define RANK_LIMIT   (VERDICT_ORDER_N)
@@ -34,6 +35,7 @@ static const char* const kVerdictOrder[] = {
 #define EXIT_REPLAY_MISMATCH 14
 #define EXIT_DRIVER_FAILURE 2
 #define EXIT_SIM_LIMIT 15
+#define EXIT_OVERFLOW 16
 
 const char* sim_verdict_name(int code, char* buf, size_t buf_size) {
     switch (code) {
@@ -44,6 +46,7 @@ const char* sim_verdict_name(int code, char* buf, size_t buf_size) {
     case EXIT_TIME_LIMIT: return "time-limit";
     case 14: return "replay-mismatch";
     case 15: return "limit-unnamed";
+    case EXIT_OVERFLOW: return "overflow";
     default: break;
     }
     if (code > 128) {
@@ -384,13 +387,13 @@ static bool replay_agrees(const char* binary, char* argv0, uint64_t seed,
 static void print_failed_seed(uint64_t seed, int code, const char* verdict, const SimDriverOptions* opt) {
     printf("sim: seed %llu %s%s\n", (unsigned long long)seed, verdict,
            opt->expect_deadlock ? ", want deadlock" : "");
-    if (sim_verdict_is_hang(code) || ((code != 0) && (opt->faults != NULL))) {
-        sim_print_network_report(stdout, "      ", opt->trace_dir, seed);
-    }
-    printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s%s%s%s",
+    const bool network = sim_verdict_is_hang(code) || ((code != 0) && (opt->faults != NULL));
+    sim_print_network_report(stdout, "      ", opt->trace_dir, seed, network);
+    printf("      replay: goo test --sim --seeds=1 --first-seed=%llu --sim-workers=%d %s%s%s%s%s",
            (unsigned long long)seed, opt->workers,
            (opt->faults != NULL) ? "--fault=" : "", (opt->faults != NULL) ? opt->faults : "",
            (opt->faults != NULL) ? " " : "",
+           opt->check_overflow ? "--check=overflow " : "",
            opt->expect_deadlock ? "--expect=deadlock " : "");
     sim_shell_quote(stdout, opt->replay_hint_dir);
     printf("\n");

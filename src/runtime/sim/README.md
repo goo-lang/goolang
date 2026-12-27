@@ -167,6 +167,7 @@ The audit table is in
 | `time-limit` | 13 | `GOO_SIM_TIME_LIMIT_NS` reached |
 | `replay-mismatch` | 14 | the driver's replay differed (the driver's verdict, never a process's) |
 | `limit-<name>` | 15 | a static table is full; the header says `verdict=limit-<name>` |
+| `overflow` | 16 | an integer `+ - *` does not fit its type, in a program compiled with `--check=overflow` (`goo_overflow_fail`, `sim_overflow.c`); `detail=` is `add`, `sub` or `mul` |
 | `crash-<n>` | other | a signal or another exit code (an assertion is 134, SIGABRT; a panic is 2, which `goo` calls `program-exit`) |
 
 The invariants (`sim_os.c`), by their `detail=` name: `unlock-not-owner`

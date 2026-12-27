@@ -1,0 +1,8 @@
+package helper
+
+import f "testing/fault"
+
+// The call is an operand, because codegen checks some operands again.
+func Draw() int {
+	return f.Int(4, 4) + f.Int(4, 4)
+}

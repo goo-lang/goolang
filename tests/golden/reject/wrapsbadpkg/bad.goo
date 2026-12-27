@@ -1,0 +1,4 @@
+package wrapsbadpkg
+
+//goo:wraps
+const Mask = 255

@@ -62,6 +62,7 @@
 enum sim_verdict {
     SIM_PASS = 0, SIM_DEADLOCK = 10, SIM_INVARIANT = 11,
     SIM_STEP_LIMIT = 12, SIM_TIME_LIMIT = 13, SIM_REPLAY_MISMATCH = 14, SIM_LIMIT = 15,
+    SIM_OVERFLOW = 16,
 };
 /* The detail of a SIM_DEADLOCK that the runtime reported (goo_deadlock_abort).
  * A deadlock that the simulator found has the name of the last decision. */
@@ -156,6 +157,13 @@ void      sim_run_until_done(void);              /* Task 5's main loop: returns 
  * thread. The trace header names verdict=pass for 0, program-exit for any
  * other status. Call only from a coroutine. */
 [[noreturn]] void sim_exit_program(int status);
+
+/* src/runtime/sim/sim_overflow.c. Compiled code calls this when an integer
+ * + - * of --check=overflow does not fit. `where` is file:line:column, `op` is
+ * the character '+', '-' or '*', and each operand is extended to 64 bits by
+ * its sign (`is_signed`). Prints one line on stderr, then SIM_OVERFLOW. */
+[[noreturn]] void goo_overflow_fail(const char* where, int32_t op, uint64_t left, uint64_t right,
+                                    const char* type, int32_t is_signed);
 
 /* src/runtime/sim/sim_os.c, the seam over this scheduler. Faults are off until
  * this call turns one on; sim_main.c reads them from the environment. */

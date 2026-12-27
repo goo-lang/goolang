@@ -71,6 +71,36 @@ sh_test(
     data = [":sim_sched_test_bin"],
 )
 
+# goo_overflow_fail (--check=overflow): the report line, the exit code and the
+# trace header. Linked as sim_sched_test_bin, with sim_overflow.
+goo_cc_test(
+    name = "sim_overflow_test_bin",
+    srcs = ["sim_overflow_test.c"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        ":sim_os",
+        ":sim_sched",
+        "//include:goo_os_h",
+        "//src/runtime",
+        "//src/runtime/sim:sim_overflow",
+    ],
+)
+
+sh_test(
+    name = "sim_overflow_test",
+    size = "small",
+    srcs = ["//tools:with_short_tmpdir.sh"],
+    # One real thread, and one forked child at a time.
+    tags = ["cpu:1"],
+    args = [
+        "--",
+        "$(rootpath :sim_overflow_test_bin)",
+        "@TMP@/overflow_test_traces",
+    ],
+    data = [":sim_overflow_test_bin"],
+)
+
 # Makefile sim-entry-test: the program under test, built like the Makefile's
 # build/sim/% rule: -Dmain=goo_sim_program_main, sim_main, the sim runtime.
 # linkstatic: a shared libcore.so would resolve the seam inside the .so and

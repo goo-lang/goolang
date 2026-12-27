@@ -1,0 +1,8 @@
+// The first file of wrapspkg. Its last comment has no function below it in this
+// file, which the compiler must not confuse with the next file.
+package wrapspkg
+
+//goo:wraps
+func Mix(h, x uint32) uint32 {
+	return (h ^ x) * 16777619
+}

@@ -1,0 +1,13 @@
+diff --git a/src/runtime/sim/sim_fault.c b/src/runtime/sim/sim_fault.c
+index f29f3c49..1ab346a4 100644
+--- a/src/runtime/sim/sim_fault.c
++++ b/src/runtime/sim/sim_fault.c
+@@ -28,7 +28,7 @@ int64_t goo_fault_int(int64_t low, int64_t high) {
+     const uint64_t pick = sim_random_u64();
+     const uint64_t span = (uint64_t)high - (uint64_t)low;
+     uint64_t offset;
+-    if ((kind >> 63) != 0U) {
++    if (((kind >> 63) != 0U) && (span == 0U)) {   /* CONTROL: no value at a limit */
+         const uint64_t next = (span == 0U) ? 0U : 1U;
+         const uint64_t at_limit[4] = {0U, next, span - next, span};
+         offset = at_limit[pick >> 62];

@@ -1,0 +1,6 @@
+package main
+
+//goo:wraps
+type count int
+
+func main() {}
