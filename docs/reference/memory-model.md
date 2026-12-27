@@ -304,6 +304,10 @@ length while the block count holds. The figures in this section are for a progra
   `b.f[0] = v`; and a callee that writes its argument, `fill(xs, v)`.
   release_decision now records every such write, finding calls and appends
   through returns_fresh_calls, the same complete scan condition 8 uses.
+  `mark_shared_elems` visits each local that can write such an array one time.
+  Do not ask about each write again for each slice: that made
+  a function with 400 variables compile for more than a minute (#694), and
+  `release_plan_scaling_probe` holds the cost.
   WHAT IT COSTS: passing a slice to ANY callee refuses its element
   ownership, because no summary says what a callee does to a slice's
   elements. The exceptions are `len`, `cap` and `strings.Join`, each with a
