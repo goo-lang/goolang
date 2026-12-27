@@ -2,6 +2,8 @@
 #include "float_format.h"
 #include <ctype.h>
 #include <errno.h>
+#include <poll.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
@@ -560,62 +562,94 @@ void goo_error_dtor(void* obj) {
 
 // I/O functions
 
+int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
+    // Each caller rejects a NULL buffer with bytes to write before this.
+    GOO_ASSERT((n <= 0) || (p != NULL));
+    int64_t written = 0;
+    while (written < n) {
+        ssize_t w = write(fd, p + written, (size_t)(n - written));
+        if (w < 0) {
+            int e = errno;
+            if (e == EINTR) {
+                continue;  // a signal, not a failure
+            }
+            if (e == EAGAIN) {
+                // The descriptor is non-blocking and full. Go waits for it too.
+                struct pollfd full = { .fd = fd, .events = POLLOUT };
+                if ((poll(&full, 1, -1) > 0) || (errno == EINTR)) {
+                    continue;
+                }
+            }
+            return -(int64_t)e;
+        }
+        if (w == 0) {
+            break;  // no progress; report what was written
+        }
+        // write(2) never reports more than it was asked for.
+        GOO_ASSERT((int64_t)w <= (n - written));
+        written += (int64_t)w;
+    }
+    return written;
+}
+
+// Write n bytes to stdout, zero bytes included. It does not go through the stdio
+// buffer: after an error, fwrite and fflush do not say how many bytes arrived, so
+// a full non-blocking pipe lost text. The flush keeps the order with text that C
+// code printed, and the lock keeps the text of two goroutines apart.
+//
+// An error has no reader. fmt.Print gives no result in Goo, and a Go program that
+// ignores the result continues too.
+static void print_bytes(const char* data, size_t n) {
+    flockfile(stdout);
+    fflush(stdout);
+    (void)goo_fd_write_all(fileno(stdout), data, (int64_t)n);
+    funlockfile(stdout);
+}
+
+// For a number and its newline, which are shorter than the buffer.
+__attribute__((format(printf, 1, 2)))
+static void print_number(const char* format, ...) {
+    char text[64];
+    va_list args;
+    va_start(args, format);
+    const int n = vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    GOO_ASSERT((n > 0) && ((size_t)n < sizeof text));
+    print_bytes(text, (size_t)n);
+}
+
 void goo_print(const char* message) {
     if (message) {
-        printf("%s", message);
-        fflush(stdout);
+        print_bytes(message, strlen(message));
     }
 }
 
 void goo_println(const char* message) {
-    if (message) {
-        printf("%s\n", message);
-    } else {
-        printf("\n");
-    }
-    fflush(stdout);
+    flockfile(stdout);  // no other text comes between the message and its newline
+    goo_print(message);
+    print_bytes("\n", 1);
+    funlockfile(stdout);
 }
 
 void goo_print_string(goo_string_t str) {
-    if (str.data && str.length > 0) {
-        printf("%.*s", (int)str.length, str.data);
-        fflush(stdout);
+    if (str.data) {
+        print_bytes(str.data, str.length);
     }
 }
 
 void goo_println_string(goo_string_t str) {
+    flockfile(stdout);
     goo_print_string(str);
-    printf("\n");
-    fflush(stdout);
-}
-
-// Write an already-formatted string to a chosen stream. The fmt.Fprint family
-// lowers to this: codegen reuses fmt.Sprint/Sprintln/Sprintf to build the
-// string, so there is exactly ONE implementation of %-verb semantics, and this
-// only has to choose the destination.
-//
-// `fd` comes from os.Stdout (1) or os.Stderr (2), and the CHECKER guarantees it
-// is one of those two — fmt.Fprint* rejects any other writer expression. The
-// else-branch is therefore unreachable from Goo source; it defends against a
-// future caller reaching this symbol directly rather than trusting that.
-// Flushed eagerly, matching the other print primitives, so interleaved stdout
-// and stderr keep their relative order under redirection.
-void goo_fwrite_string(int64_t fd, goo_string_t str) {
-    FILE* out = (fd == 2) ? stderr : stdout;
-    if (str.data && str.length > 0) {
-        fprintf(out, "%.*s", (int)str.length, str.data);
-    }
-    fflush(out);
+    print_bytes("\n", 1);
+    funlockfile(stdout);
 }
 
 void goo_println_int(int64_t value) {
-    printf("%lld\n", (long long)value);
-    fflush(stdout);
+    print_number("%lld\n", (long long)value);
 }
 
 void goo_println_bool(int value) {
-    printf("%s\n", value ? "true" : "false");
-    fflush(stdout);
+    goo_println(value ? "true" : "false");
 }
 
 // Unsigned integer printers: a uint64 value above INT64_MAX would print as a
@@ -623,13 +657,11 @@ void goo_println_bool(int value) {
 // (uint/uint8/16/32/64, byte) route here. Codegen zero-extends the value to
 // u64 before the call.
 void goo_println_uint(uint64_t value) {
-    printf("%llu\n", (unsigned long long)value);
-    fflush(stdout);
+    print_number("%llu\n", (unsigned long long)value);
 }
 
 void goo_println_float(double value) {
-    printf("%g\n", value);
-    fflush(stdout);
+    print_number("%g\n", value);
 }
 
 // Print-without-newline variants, used by variadic fmt.Println codegen
@@ -637,25 +669,21 @@ void goo_println_float(double value) {
 // newline. Without these, codegen had to call the println variant per
 // arg, producing N newlines for an N-arg call — wrong shape.
 void goo_print_int(int64_t value) {
-    printf("%lld", (long long)value);
-    fflush(stdout);
+    print_number("%lld", (long long)value);
 }
 
 void goo_print_bool(int value) {
-    printf("%s", value ? "true" : "false");
-    fflush(stdout);
+    goo_print(value ? "true" : "false");
 }
 
 void goo_print_uint(uint64_t value) {
-    printf("%llu", (unsigned long long)value);
-    fflush(stdout);
+    print_number("%llu", (unsigned long long)value);
 }
 
 // bits is 32 for a float32 widened to double, else 64.
 void goo_print_float(double value, int32_t bits) {
     goo_string_t s = goo_format_float(value, 'g', -1, bits);
     goo_print_string(s);
-    fflush(stdout);
 }
 
 // String operations

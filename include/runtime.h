@@ -292,11 +292,11 @@ void goo_print(const char* message);
 void goo_println(const char* message);
 void goo_print_string(goo_string_t str);
 void goo_println_string(goo_string_t str);
-// fmt.Fprint/Fprintln/Fprintf lower to this: the string is already formatted by
-// the reused Sprint lowering, so this only picks the stream. fd is 1 (stdout)
-// or 2 (stderr) — os.Stdout / os.Stderr, which the checker restricts the
-// fmt.Fprint family to.
-void goo_fwrite_string(int64_t fd, goo_string_t str);
+// Write all n bytes of p to fd, also after a short write or a signal, and wait
+// while a non-blocking fd is full. Returns the count written, which is less than
+// n only if write(2) stopped making progress, or -errno on failure. The one write
+// loop of the runtime: the print functions, os.File.Write and os.WriteFile use it.
+int64_t goo_fd_write_all(int fd, const char* p, int64_t n);
 
 // `goo test` runtime (src/runtime/testing.c). testing.Run takes the test
 // FUNCTION as a value so the frame belongs to the runtime — that is what makes

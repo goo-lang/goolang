@@ -112,33 +112,6 @@ static goo_error_t* goo_os_path_error(const char* op, const char* path, int err)
     return boxed;
 }
 
-// Write all n bytes of p to fd, retrying EINTR and short writes. Returns the
-// count written, which is less than n only if write(2) stopped making
-// progress, or -errno on failure. The one write loop in this file: both
-// os.File.Write and os.WriteFile call it.
-static int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
-    // Both callers reject a NULL buffer with bytes to write before this.
-    GOO_ASSERT((n <= 0) || (p != NULL));
-    int64_t written = 0;
-    while (written < n) {
-        ssize_t w = write(fd, p + written, (size_t)(n - written));
-        if (w < 0) {
-            int e = errno;
-            if (e == EINTR) {
-                continue;  // a signal, not a failure
-            }
-            return -(int64_t)e;
-        }
-        if (w == 0) {
-            break;  // no progress; report what was written
-        }
-        // write(2) never reports more than it was asked for.
-        GOO_ASSERT((int64_t)w <= (n - written));
-        written += (int64_t)w;
-    }
-    return written;
-}
-
 // Read at most cap bytes from fd into buf, retrying EINTR. Returns the count, 0
 // at end of file, or -errno on failure. The one read loop in this file: both
 // os.ReadFile and os.ReadLine call it.

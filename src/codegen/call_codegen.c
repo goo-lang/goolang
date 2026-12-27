@@ -2038,8 +2038,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
                 // lowering above, and the WRITE becomes an ordinary interface
                 // dispatch on the Goo side, where codegen_interface_dispatch
                 // already works. The writer used to be a compile-time constant
-                // file descriptor, so this arm emitted a direct call to
-                // goo_fwrite_string; now any io.Writer is accepted and the
+                // file descriptor; now any io.Writer is accepted and the
                 // implementation is whatever the value holds.
                 ValueInfo* wv = codegen_generate_expression(codegen, checker, writer);
                 if (!wv) { value_info_free(msg); return NULL; }
@@ -5214,7 +5213,7 @@ static LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMVal
 // Parameters:
 //   c            — the active CodeGenerator
 //   tc           — the active TypeChecker
-//   fmt_str      — the already-escape-processed format string (from LiteralNode->value)
+//   format       — the format string literal, with its escapes already processed
 //   args         — the ASTNode list of verb arguments (format arg NOT included)
 //   sprintf_mode — 0 for Printf, 1 for Sprintf
 //   out_str      — (sprintf_mode=1 only) receives the built goo_string_t
@@ -5225,7 +5224,7 @@ static LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMVal
 // Returns 1 on success, 0 after codegen_error on any mismatch.
 #if LLVM_AVAILABLE
 static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
-                              const char* fmt_str, ASTNode* args,
+                              const LiteralNode* format, ASTNode* args,
                               int sprintf_mode, LLVMValueRef* out_str,
                               LLVMValueRef* wrap_out,
                               Position call_pos) {
@@ -5281,7 +5280,8 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
         acc = LLVMBuildInsertValue(c->builder, acc, zero64, 1, "sp_acc_len");
     }
 
-    size_t fmt_len = strlen(fmt_str);
+    const char* fmt_str = format->value;
+    const size_t fmt_len = format->length;  // not strlen: a zero byte is ordinary text
     // chunk accumulates consecutive literal (non-verb) characters.
     // Escapes are already processed by the lexer so this is pure byte-copy.
     char* chunk = malloc(fmt_len + 1);
@@ -5297,32 +5297,23 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
     int ok = 1;
 
     for (size_t i = 0; i <= fmt_len && ok; i++) {
-        char ch = (i < fmt_len) ? fmt_str[i] : '\0';
+        const bool at_end = i == fmt_len;
 
         // Accumulate non-verb characters into the current literal chunk.
-        if (ch != '%' && ch != '\0') {
-            chunk[chunk_len++] = ch;
+        if (!at_end && fmt_str[i] != '%') {
+            chunk[chunk_len++] = fmt_str[i];
             continue;
         }
 
         // Flush the current literal chunk (if any).
         if (chunk_len > 0) {
-            chunk[chunk_len] = '\0';
+            LLVMValueRef text = codegen_const_string_value(c, chunk, chunk_len);
             if (!sprintf_mode) {
-                // Printf: emit goo_print(cstr)
-                LLVMValueRef cstr = LLVMBuildGlobalStringPtr(c->builder, chunk, "pf_chunk");
-                LLVMValueRef pargs[] = { cstr };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_fn),
-                               print_fn, pargs, 1, "");
+                LLVMValueRef pargs[] = { text };
+                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
+                               print_str_fn, pargs, 1, "");
             } else {
-                // Sprintf: build a goo_string_t from the literal chunk and concat.
-                LLVMValueRef cstr = LLVMBuildGlobalStringPtr(c->builder, chunk, "sp_chunk");
-                LLVMValueRef clen = LLVMConstInt(LLVMInt64TypeInContext(c->context),
-                                                  chunk_len, 0);
-                LLVMValueRef chunk_str = LLVMGetUndef(string_llvm);
-                chunk_str = LLVMBuildInsertValue(c->builder, chunk_str, cstr, 0, "");
-                chunk_str = LLVMBuildInsertValue(c->builder, chunk_str, clen, 1, "");
-                LLVMValueRef cargs[] = { acc, chunk_str };
+                LLVMValueRef cargs[] = { acc, text };
                 acc = LLVMBuildCall2(c->builder,
                                      LLVMGlobalGetValueType(concat_fn),
                                      concat_fn, cargs, 2, "sp_acc");
@@ -5330,9 +5321,9 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
             chunk_len = 0;
         }
 
-        if (ch == '\0') break;  // end of format string
+        if (at_end) break;
 
-        // ch == '%': consume the verb character.
+        // A '%': consume the verb character.
         i++;
         if (i >= fmt_len) {
             codegen_error(c, call_pos,
@@ -5808,11 +5799,11 @@ static ValueInfo* codegen_generate_printf_call(CodeGenerator* codegen,
         return NULL;
     }
 
-    const char* fmt_str = ((LiteralNode*)fmt_arg)->value;
+    const LiteralNode* format = (const LiteralNode*)fmt_arg;
 
     // Walk the format string, emitting print calls for each segment.
     // Pass fmt_arg->next so the walker sees only the verb arguments.
-    if (!fmt_emit_segments(codegen, checker, fmt_str, fmt_arg->next, 0, NULL, NULL, expr->pos)) {
+    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 0, NULL, NULL, expr->pos)) {
         return NULL;
     }
 
@@ -5846,11 +5837,11 @@ static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen,
         return NULL;
     }
 
-    const char* fmt_str = ((LiteralNode*)fmt_arg)->value;
+    const LiteralNode* format = (const LiteralNode*)fmt_arg;
 
     // Walk the format string, accumulating a goo_string_t in sprintf_mode=1.
     LLVMValueRef result = NULL;
-    if (!fmt_emit_segments(codegen, checker, fmt_str, fmt_arg->next, 1, &result, NULL, expr->pos)) {
+    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 1, &result, NULL, expr->pos)) {
         return NULL;
     }
 
@@ -6046,10 +6037,10 @@ static ValueInfo* codegen_generate_errorf_call(CodeGenerator* codegen,
         codegen_error(codegen, expr->pos, "fmt.Errorf: format must be a string literal");
         return NULL;
     }
-    const char* fmt_str = ((LiteralNode*)fmt_arg)->value;
+    const LiteralNode* format = (const LiteralNode*)fmt_arg;
     LLVMValueRef msg_str = NULL;
     LLVMValueRef cause = NULL;
-    if (!fmt_emit_segments(codegen, checker, fmt_str, fmt_arg->next, 1, &msg_str, &cause, expr->pos)) {
+    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 1, &msg_str, &cause, expr->pos)) {
         return NULL;
     }
     LLVMValueRef handle;
