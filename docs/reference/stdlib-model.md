@@ -32,9 +32,20 @@ Measured 2026-12-20 on main at 904f5475, 100,000 inputs: 7,322 results of
 of them. This is an expected library difference, not a defect (owner decision
 D4, 2026-12-20). A test compares with a tolerance, never bit for bit, unless
 a fixture says that it needs identical bits. A port of Go's algorithms is
-tracked in #552, and that change must update this paragraph. `math` has nine
-such functions (`Sqrt`, `Pow`, `Abs`, `Min`, `Max`, `Exp`, `Log`, `Sin`, `Cos`);
-`Tanh` and the others are absent (#550).
+tracked in #552, and that change must update this paragraph. `math` has seven
+such functions (`Sqrt`, `Pow`, `Abs`, `Exp`, `Log`, `Sin`, `Cos`); `Tanh` and
+the others are absent (#550).
+
+`math` is part source and part shim. `goostd/math` holds the functions whose
+result is exact by definition (`Floor`, `Round`, `Mod`, `Min`, `Max`, `Frexp`,
+`FMA` and so on), copied from Go, so they equal Go bit for bit. The functions of
+the C library and the four bit conversions stay in the shim. A name resolves to
+an export of the source first, then to the shim. Inside such a package a bare
+call of a shim function works (`Float64bits(x)` in `goostd/math`), because
+`qualify_own_shim_call` makes it `math.Float64bits(x)`. The shim half is absent
+when the package is the entry package, so its tests are external, in
+`tests/stdlib/math`. The gate `package_test_probe` runs the tests of every
+library package.
 
 `math.Float64bits`, `Float64frombits`, `Float32bits` and `Float32frombits` have
 no runtime function. Codegen emits one LLVM `bitcast`, so the bits are exact,

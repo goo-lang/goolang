@@ -1127,14 +1127,6 @@ double goo_math_abs(double x) {
     return fabs(x);
 }
 
-double goo_math_min(double x, double y) {
-    return fmin(x, y);
-}
-
-double goo_math_max(double x, double y) {
-    return fmax(x, y);
-}
-
 // C's exp and log give Go's results on the edge cases too: log(0) is -Inf,
 // log of a negative number is NaN, and exp overflows to +Inf and underflows
 // to 0. examples/math_exp_log.goo pins each against Go's output.

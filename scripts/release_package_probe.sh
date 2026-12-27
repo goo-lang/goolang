@@ -12,7 +12,7 @@
 # THREE THINGS THIS PROBE MUST NOT GET WRONG, each measured rather than assumed:
 #
 #   1. The test program MUST import a vendored goostd package. A `fmt`-only
-#      hello-world compiles and runs with lib/goostd DELETED, because the eight
+#      hello-world compiles and runs with lib/goostd DELETED, because the
 #      shim packages (is_stdlib_shim_import, src/compiler/goo.c) are inside
 #      bin/goo and never call goo_gooroot_dir(). The obvious probe passes
 #      forever while testing nothing.

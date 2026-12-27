@@ -524,6 +524,17 @@ goo_valgrind_probe(
     },
 )
 
+# The functions of goostd/math, copied from Go's library, allocate nothing.
+goo_valgrind_probe(
+    name = "math_exact_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = ["tests/probes/math_exact_heap.goo", "round", "parts", "two", "special"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("math_exact_heap.goo", "on", []),
+    },
+)
+
 # The text below came from the Make recipe of this gate, deleted in Task 7.
 # A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
 #
@@ -4863,6 +4874,18 @@ goo_script_probe(
         "//tools:goo_reserved.py",
     ],
     needs_compiler = False,
+)
+
+# `goo test` on each library package that has tests, in goostd/ and in
+# tests/stdlib/. The coverage gate below counts the symbols in those files.
+goo_script_probe(
+    name = "package_test_probe",
+    size = "small",
+    script = "//:scripts/package_test_probe.sh",
+    data = [
+        "//goostd:files",
+        "//tests/stdlib:package_tests",
+    ],
 )
 
 # P4.11 shim-table drift catch: every stdlib symbol needs smoke coverage. It

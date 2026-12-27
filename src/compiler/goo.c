@@ -1089,6 +1089,8 @@ static bool is_stdlib_shim_import(const char* path) {
     // so those resolve via its exports; the codegen/type-check shim path stays a
     // per-symbol FALLBACK for the functions still implemented as shims
     // (Contains/ToUpper/Split/Join) — resolution is exports-first, then shim.
+    // `math` is the same: goostd/math/ has the exact functions, and the shim keeps
+    // the functions of the C library.
     //
     // P4.4: normalize first so a nested spelling of a (currently hypothetical)
     // shim alias can never slip past this comparison — a no-op today since
@@ -1099,7 +1101,7 @@ static bool is_stdlib_shim_import(const char* path) {
     // P4.6: "time" joins sync as a method-aware bespoke shim (Duration/Time
     // synthesized below, no GOOROOT source dir) — same reasoning as sync's
     // own entry.
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
+    static const char* const shim[] = {"fmt", "os", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }

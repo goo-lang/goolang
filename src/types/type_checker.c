@@ -1,5 +1,6 @@
 #include "init_order.h"
 #include "types.h"
+#include "shim_signatures.h"
 #include "extern_check.h"
 #include "comptime.h"
 #include "embedding.h"
@@ -1650,7 +1651,10 @@ void seed_time_package_exports(const TypeChecker* checker, Package* pkg) {
 // seed_time_package_exports, defined above in this file) rather than a bare
 // marker, so seed_package_own_shim_imports below special-cases them before
 // ever consulting this table. Keep in sync with is_stdlib_shim_import
-// (src/compiler/goo.c) for the entries this list DOES cover.
+// (src/compiler/goo.c) for the entries this list DOES cover. `math` is here and not
+// there: goostd/math has source, so the driver compiles it first, and the marker of an
+// importer then finds the registered package. Without the entry, `import m "math"` in
+// the main program would take the name `math` away from each package.
 static bool type_checker_is_plain_shim_import(const char* path) {
     static const char* const shim[] = {"fmt", "os", "math", "errors", "far", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
@@ -1758,6 +1762,11 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // clears current_package, so the push/pop must always balance.
     checker->current_package = pkg;
     scope_push(checker);
+    // For qualify_own_shim_call (expression_checker.c). The code generator checks some
+    // expressions again, and only this scope is still there then.
+    if (shim_signature_has_package(pkg->import_path)) {
+        type_checker_seed_package_marker(checker, pkg->import_path, pkg);
+    }
 
     for (size_t i = 0; i < program_count; i++) {
         if (!programs[i] || programs[i]->type != AST_PROGRAM) {

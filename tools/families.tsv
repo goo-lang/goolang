@@ -219,6 +219,7 @@ map-work-probe	memory-tool probe (valgrind)	//tests/probes:map_work_probe	tools/
 map-work-selftest	self-test	//tests/probes:map_work_selftest	tools/teeth/self-test/map-work-selftest.patch
 mapkey-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:mapkey_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixture-probe-golden/match-probe.patch
+math-exact-heap-probe	memory-tool probe (valgrind)	//tests/probes:math_exact_heap_probe	tools/teeth/memory-tool-probe-valgrind/math-exact-heap-probe.patch
 math-float-bits-heap-probe	memory-tool probe (valgrind)	//tests/probes:math_float_bits_heap_probe	tools/teeth/memory-tool-probe-valgrind/math-float-bits-heap-probe.patch
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch
 misra-r3-2-probe	analyser/lint	//tests/probes:misra_r3_2_probe	tools/teeth/analyser/misra-r3-2-probe.patch
@@ -242,6 +243,7 @@ opt-differs-selftest	self-test	//tests/probes:opt_differs_selftest	tools/teeth/s
 osargs-probe	fixture probe (golden)	//tests/probes:osargs_probe	tools/teeth/fixture-probe-golden/osargs-probe.patch
 outoftree-probe	fixture probe (generated, out-of-tree)	//tests/probes:outoftree_probe	tools/teeth/fixture-probe-generated-out-of-tree/outoftree-probe.patch
 outoftree-selftest	self-test	//tests/probes:outoftree_selftest	tools/teeth/self-test/outoftree-selftest.patch
+package-test-probe	script probe	//tests/probes:package_test_probe	tools/teeth/script-probe/package-test-probe.patch
 panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:panic_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_select_soak_probe	tools/teeth/concurrency/parallel-select-soak-probe.patch
 parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch

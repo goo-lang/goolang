@@ -2322,14 +2322,6 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_abs", TYPE_FLOAT64, 0);
             }
-            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Min") == 0) {
-                return codegen_generate_stdlib_call(codegen, checker, expr,
-                                                    "goo_math_min", TYPE_FLOAT64, 0);
-            }
-            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Max") == 0) {
-                return codegen_generate_stdlib_call(codegen, checker, expr,
-                                                    "goo_math_max", TYPE_FLOAT64, 0);
-            }
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Exp") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_exp", TYPE_FLOAT64, 0);

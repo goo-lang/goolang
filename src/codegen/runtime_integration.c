@@ -470,8 +470,6 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_math_sin", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_cos", dbl, unary, 1);
         add_runtime_function(codegen, "goo_math_pow", dbl, binary, 2);
-        add_runtime_function(codegen, "goo_math_min", dbl, binary, 2);
-        add_runtime_function(codegen, "goo_math_max", dbl, binary, 2);
     }
 
     // The qsim shim (include/qsim.h). Every Goo `int` is an i64 here, and

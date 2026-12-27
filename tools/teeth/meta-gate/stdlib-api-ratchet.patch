@@ -3,5 +3,5 @@ index 4aae04ad..2b8d5269 100644
 --- a/tests/stdlib/api-floor.txt
 +++ b/tests/stdlib/api-floor.txt
 @@ -1 +1 @@
--linux-amd64 170 application 170
-+linux-amd64 171 application 170
+-linux-amd64 193 application 193
++linux-amd64 194 application 193
