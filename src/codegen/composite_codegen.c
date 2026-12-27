@@ -1935,6 +1935,71 @@ ValueInfo* codegen_generate_slice_lit(CodeGenerator* codegen, TypeChecker* check
 #endif
 }
 
+#if LLVM_AVAILABLE
+static void free_values(ValueInfo** values, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        value_info_free(values[i]);
+    }
+    free(values);
+}
+
+// Stores each element of `lit` in `arr_alloca`. `values` has one entry for each element,
+// in source order. An entry that is not NULL is the value that the caller generated, and
+// this function uses it: a second generation would run the calls of the element again,
+// also for a constant such as `len(f())` (#717). It fills the other entries. The caller
+// frees all of them. Returns 0 after an error.
+static int store_array_elements(CodeGenerator* codegen, TypeChecker* checker, ArrayLitNode* lit,
+                                Type* arr_type, LLVMValueRef arr_alloca, ValueInfo** values) {
+    size_t n = arr_type->data.array.length;
+    LLVMTypeRef llvm_elem = codegen_type_to_llvm(codegen, arr_type->data.array.element_type);
+    LLVMTypeRef arr_llvm = LLVMArrayType(llvm_elem, (unsigned)n);
+    LLVMValueRef zero = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
+
+    int64_t cur = -1;  // effective index: keyed sets it, unkeyed is prev+1
+    size_t position = 0;  // place in the source, which is not the index of a keyed element
+    for (ASTNode* e = lit->elements; e; e = e->next) {
+        ASTNode* value = e;
+        if (e->type == AST_KEYED_ELEMENT) {
+            KeyedElementNode* ke = (KeyedElementNode*)e;
+            uint64_t k = 0;
+            if (!goo_fold_const_int(ke->key, &k)) {
+                codegen_error(codegen, e->pos, "array literal: non-constant element index");
+                return 0;
+            }
+            cur = (int64_t)k;
+            value = ke->value;
+        } else {
+            cur += 1;
+        }
+        if (cur < 0 || (uint64_t)cur >= n) {
+            codegen_error(codegen, e->pos, "array literal: element index out of bounds");
+            return 0;
+        }
+        if (!values[position]) {
+            values[position] = codegen_generate_expression(codegen, checker, value);
+        }
+        ValueInfo* ev = values[position];
+        position++;
+        if (!ev) return 0;
+        if (!codegen_coerce_arg_to_param(codegen, checker, arr_type->data.array.element_type, ev,
+                                         value->pos)) {
+            return 0;
+        }
+        LLVMValueRef v = ev->llvm_value;
+        if (ev->is_lvalue && ev->goo_type) {
+            LLVMTypeRef et = codegen_type_to_llvm(codegen, ev->goo_type);
+            if (et) v = LLVMBuildLoad2(codegen->builder, et, v, "elem_load");
+        }
+        v = slice_coerce_elem(codegen, v, llvm_elem,
+                              ev->goo_type ? type_is_signed(ev->goo_type) : 1);
+        LLVMValueRef idx[2] = { zero, LLVMConstInt(LLVMInt32TypeInContext(codegen->context), (unsigned long long)cur, 0) };
+        LLVMValueRef gep = LLVMBuildGEP2(codegen->builder, arr_llvm, arr_alloca, idx, 2, "arr_elem");
+        LLVMBuildStore(codegen->builder, v, gep);
+    }
+    return 1;
+}
+#endif
+
 // Array composite literal `[N]T{e...}`. Lowers to an alloca of [N x T], stores
 // each element (coerced to T's width) at its index, and zero-fills the omitted
 // trailing elements (Go semantics). Returns the array BY VALUE (a load of the
@@ -1995,6 +2060,16 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
     // which is BUILDER-FREE and therefore valid at global scope (a package-level
     // `var tab = [256]byte{...}`, the table shape). Falls back to the alloca
     // path below if any element is not an LLVM constant (local literals only).
+    // That path uses the values which this attempt generated.
+    size_t element_count = 0;
+    for (const ASTNode* e = lit->elements; e; e = e->next) {
+        element_count++;
+    }
+    ValueInfo** values = calloc(element_count + 1, sizeof(ValueInfo*));
+    if (!values) {
+        codegen_error(codegen, expr->pos, "out of memory in array literal");
+        return NULL;
+    }
     {
         LLVMValueRef* consts = (LLVMValueRef*)malloc(sizeof(LLVMValueRef) * (n ? n : 1));
         if (consts) {
@@ -2005,6 +2080,7 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
             unsigned ew = (LLVMGetTypeKind(llvm_elem) == LLVMIntegerTypeKind)
                         ? LLVMGetIntTypeWidth(llvm_elem) : 0;
             int64_t cur = -1;  // effective index: keyed sets it, unkeyed is prev+1
+            size_t position = 0;
             for (ASTNode* e = lit->elements; e; e = e->next) {
                 ASTNode* value = e;
                 if (e->type == AST_KEYED_ELEMENT) {
@@ -2019,6 +2095,8 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
                 if (cur < 0 || (uint64_t)cur >= n) { all_const = 0; break; }
                 ValueInfo* ev = codegen_generate_expression(codegen, checker, value);
                 if (!ev) { all_const = 0; break; }
+                values[position] = ev;
+                position++;
                 LLVMValueRef v = ev->llvm_value;
                 int is_c = v && LLVMIsConstant(v) && !ev->is_lvalue;
                 if (is_c && ew && LLVMGetTypeKind(LLVMTypeOf(v)) == LLVMIntegerTypeKind
@@ -2072,13 +2150,13 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
                         v = LLVMConstReal(llvm_elem, d);
                     }
                 }
-                value_info_free(ev);
                 if (!is_c) { all_const = 0; break; }
                 consts[cur] = v;
             }
             if (all_const) {
                 LLVMValueRef arr = LLVMConstArray(llvm_elem, consts, (unsigned)n);
                 free(consts);
+                free_values(values, element_count);
                 ValueInfo* out = value_info_new(NULL, arr, arr_type);
                 if (out) out->is_lvalue = 0;
                 return out;
@@ -2098,43 +2176,10 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
         LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_elem), gep);
     }
 
-    int64_t cur = -1;  // effective index: keyed sets it, unkeyed is prev+1
-    for (ASTNode* e = lit->elements; e; e = e->next) {
-        ASTNode* value = e;
-        if (e->type == AST_KEYED_ELEMENT) {
-            KeyedElementNode* ke = (KeyedElementNode*)e;
-            uint64_t k = 0;
-            if (!goo_fold_const_int(ke->key, &k)) {
-                codegen_error(codegen, e->pos, "array literal: non-constant element index");
-                return NULL;
-            }
-            cur = (int64_t)k;
-            value = ke->value;
-        } else {
-            cur += 1;
-        }
-        if (cur < 0 || (uint64_t)cur >= n) {
-            codegen_error(codegen, e->pos, "array literal: element index out of bounds");
-            return NULL;
-        }
-        ValueInfo* ev = codegen_generate_expression(codegen, checker, value);
-        if (!ev) return NULL;
-        if (!codegen_coerce_arg_to_param(codegen, checker, arr_type->data.array.element_type, ev,
-                                         value->pos)) {
-            value_info_free(ev);
-            return NULL;
-        }
-        LLVMValueRef v = ev->llvm_value;
-        if (ev->is_lvalue && ev->goo_type) {
-            LLVMTypeRef et = codegen_type_to_llvm(codegen, ev->goo_type);
-            if (et) v = LLVMBuildLoad2(codegen->builder, et, v, "elem_load");
-        }
-        v = slice_coerce_elem(codegen, v, llvm_elem,
-                              ev->goo_type ? type_is_signed(ev->goo_type) : 1);
-        LLVMValueRef idx[2] = { zero, LLVMConstInt(LLVMInt32TypeInContext(codegen->context), (unsigned long long)cur, 0) };
-        LLVMValueRef gep = LLVMBuildGEP2(codegen->builder, arr_llvm, arr_alloca, idx, 2, "arr_elem");
-        LLVMBuildStore(codegen->builder, v, gep);
-        value_info_free(ev);
+    int stored = store_array_elements(codegen, checker, lit, arr_type, arr_alloca, values);
+    free_values(values, element_count);
+    if (!stored) {
+        return NULL;
     }
 
     LLVMValueRef arr_val = LLVMBuildLoad2(codegen->builder, arr_llvm, arr_alloca, "arrval");

@@ -1,0 +1,115 @@
+// Issue #717: an array literal ran the calls of some elements two times, and the array
+// got the second result. Go printed the expected output.
+package main
+
+import "fmt"
+
+type point struct{ x, y int }
+
+const seven = 7
+
+var count int
+var numbers = []int{10, 20, 30, 40, 50, 60}
+var byNumber = map[int]int{1: 11, 2: 22}
+var byText = map[string]int{"ch1": 5}
+var prefix = "c"
+
+var global = [2]int{next(), 7}
+var globalNested = [2][1]int{[1]int{next()}, [1]int{7}}
+var globalPoints = [1]point{point{next(), 7}}
+var globalConstants = [3]int{1, seven, 3}
+var globalLength = [2]int{len(three()), next()}
+
+func next() int {
+	count++
+	return count
+}
+
+func word() string { return fmt.Sprint("h", next()) }
+func pair() point  { return point{next(), 9} }
+func sum(xs [2]int) int {
+	return xs[0]*10 + xs[1]
+}
+func twoCalls() [2]int { return [2]int{next(), next()} }
+func three() [3]int    { return [3]int{next(), 0, 0} }
+
+// calls gives the number of calls since the last report.
+func calls() int {
+	n := count
+	count = 0
+	return n
+}
+
+func main() {
+	fmt.Println("global", global, globalNested, globalPoints[0].x, globalConstants, globalLength, calls())
+
+	fmt.Println("call", [2]int{next(), 0}[0], calls())
+	a := [2]int{next(), 0}
+	fmt.Println("local", a, calls())
+	b := [3]int{1, seven, next()}
+	fmt.Println("after constants", b, calls())
+	// The length of an array is a constant for the compiler, but its call must run once.
+	u := [2]int{len(three()), next()}
+	fmt.Println("length", u, calls())
+	v := [4]int{1, len(three()), cap(three()), next()}
+	fmt.Println("lengths", v, calls())
+	w := [2]int{len(three()), len(three())}
+	fmt.Println("only lengths", w, calls())
+	y := [2][2]int{[2]int{len(three()), next()}, [2]int{len(three()), 1}}
+	fmt.Println("nested lengths", y, calls())
+	z := [3]int{2: len(three()), 0: next()}
+	fmt.Println("keyed length", z, calls())
+	c := [2]int{next() + 1, -next()}
+	fmt.Println("operators", c, calls())
+	d := [2]bool{next() == 1, false}
+	fmt.Println("comparison", d, calls())
+	e := [2]float32{float32(next()), 0.5}
+	fmt.Println("conversion", e, calls())
+	f := [3]int{byNumber[next()], numbers[next()], len(numbers[next():])}
+	fmt.Println("index", f, calls())
+	g := [2]int{pair().x, pair().y}
+	fmt.Println("field", g, calls())
+	h := [4]int{2: byNumber[next()], 3: next()}
+	fmt.Println("keyed", h, calls())
+	i := [2]string{word(), "w"}
+	fmt.Println("text", i, calls())
+	j := [2]int{func() int { return next() }(), 0}
+	fmt.Println("function literal", j, calls())
+	k := [2]point{point{next(), 0}, pair()}
+	fmt.Println("struct", k, calls())
+	l := [1][1][1]int{[1][1]int{[1]int{next()}}}
+	fmt.Println("nested", l, calls())
+	m := [2][]int{[]int{next()}, nil}
+	fmt.Println("slice", m, calls())
+	q := [2]*point{&point{next(), 3}, nil}
+	fmt.Println("pointer", q[0].x, q[1] == nil, calls())
+	fmt.Println("argument", sum([2]int{next(), next()}), calls())
+	r := twoCalls()
+	fmt.Println("result", r, calls())
+	var s [2]int
+	s = [2]int{numbers[next()], next()}
+	fmt.Println("assignment", s, calls())
+
+	results := make(chan int, 3)
+	results <- 1
+	results <- 2
+	results <- 3
+	t := [2]int{<-results, <-results}
+	fmt.Println("receive", t, <-results)
+
+	total := 0
+	for x := 0; x < 3; x++ {
+		row := [2]int{next(), x}
+		total += row[0]*10 + row[1]
+	}
+	fmt.Println("loop", total, calls())
+	for _, v := range [2]int{next(), 5} {
+		total += v
+	}
+	fmt.Println("range", total, calls())
+
+	// In a print, the two copies released the text of word() two times.
+	fmt.Println("print", [2]int{byText[prefix+word()], 0}, calls())
+	fmt.Println(fmt.Sprint("sprint ", [2]int{0, byText[prefix+word()]}), calls())
+	fmt.Printf("printf %v %v\n", [2]int{byText[prefix+word()], next()}, calls())
+}
