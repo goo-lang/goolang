@@ -695,29 +695,33 @@ Token* lexer_next_token(Lexer* lexer) {
             break;
             
         case '&':
-            if (lexer_peek_char(lexer) == '&') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_AND, "&&", 2, current_pos);
-            } else if (lexer_peek_char(lexer) == '^') {
-                // Go's bit-clear operator `&^` (AND NOT). Lexed as one token so
-                // it does not split into `&` then unary `^`.
-                lexer_read_char(lexer);
-                if (lexer_peek_char(lexer) == '=') {
+            switch (lexer_peek_char(lexer)) {
+                case '&':
                     lexer_read_char(lexer);
                     lexer_read_char(lexer);
-                    token = token_new(TOKEN_AND_NOT_ASSIGN, "&^=", 3, current_pos);
-                } else {
+                    token = token_new(TOKEN_AND, "&&", 2, current_pos);
+                    break;
+                case '^':
+                    // Go's bit-clear operator `&^` (AND NOT). Lexed as one token so
+                    // it does not split into `&` then unary `^`.
                     lexer_read_char(lexer);
-                    token = token_new(TOKEN_AND_NOT, "&^", 2, current_pos);
-                }
-            } else if (lexer_peek_char(lexer) == '=') {
-                lexer_read_char(lexer);
-                lexer_read_char(lexer);
-                token = token_new(TOKEN_AND_ASSIGN, "&=", 2, current_pos);
-            } else {
-                token = token_new(TOKEN_BIT_AND, "&", 1, current_pos);
-                lexer_read_char(lexer);
+                    lexer_read_char(lexer);
+                    if (lexer->ch == '=') {
+                        lexer_read_char(lexer);
+                        token = token_new(TOKEN_AND_NOT_ASSIGN, "&^=", 3, current_pos);
+                    } else {
+                        token = token_new(TOKEN_AND_NOT, "&^", 2, current_pos);
+                    }
+                    break;
+                case '=':
+                    lexer_read_char(lexer);
+                    lexer_read_char(lexer);
+                    token = token_new(TOKEN_AND_ASSIGN, "&=", 2, current_pos);
+                    break;
+                default:
+                    token = token_new(TOKEN_BIT_AND, "&", 1, current_pos);
+                    lexer_read_char(lexer);
+                    break;
             }
             break;
             

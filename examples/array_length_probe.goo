@@ -27,6 +27,13 @@ func total(a [5]int) int {
 
 func pair() [2]string { return [...]string{"left", "right"} }
 
+// The element type has a comptime length, so each instance reads the type again.
+func corner(comptime n int) int {
+	a := [...][n]int{[n]int{}, [n]int{}, [n]int{}}
+	a[2][n-1] = 5
+	return len(a)*100 + len(a[2])*10 + a[2][n-1]
+}
+
 func main() {
 	fmt.Println(primes, len(primes), sum, names, len(names))
 
@@ -70,4 +77,5 @@ func main() {
 	w := func() [2]int { return [...]int{8, 9} }
 	fmt.Println(w())
 	fmt.Println(total([...]int{1, 1, 1, 1, 1}))
+	fmt.Println(corner(2), corner(4))
 }

@@ -643,7 +643,7 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
             // `[...]T{e...}`: the elements give the length. Codegen gives LLVM a
             // length of 32 bits, so a larger index is out of bounds.
             const bool open = at->length == NULL;
-            uint64_t n = open ? UINT32_MAX : 0;
+            uint64_t n = UINT32_MAX;
             if (!open && !goo_fold_const_int_ctx(checker, at->length, &n)) {
                 type_error(checker, expr->pos,
                            "array literal: length must be a constant expression");
@@ -729,7 +729,7 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
                 char length[24];
                 snprintf(length, sizeof(length), "%llu", (unsigned long long)max_idx_plus1);
                 at->length = (ASTNode*)ast_literal_new(TOKEN_INT, length, at->base.pos);
-                if (!at->length) return NULL;
+                if (!at->length) { return NULL; }
                 n = max_idx_plus1;
             }
             Type* arr = type_array(want, (size_t)n);
