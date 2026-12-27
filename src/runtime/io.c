@@ -35,7 +35,7 @@
 #include <stdint.h>
 #include "runtime.h"
 
-static int sys_read_byte_cstr(const char* path, int offset) {
+static int sys_read_byte_cstr(const char* path, int64_t offset) {
     if (offset < 0) return -EINVAL;
     int fd = open(path, O_RDONLY);
     if (fd < 0) return -errno;
@@ -51,7 +51,7 @@ static int sys_read_byte_cstr(const char* path, int offset) {
 
 // Return the byte at `offset` in `path` as 0..255, or a negative value on
 // failure (-errno, or -1 if the offset is past end-of-file).
-int goo_sys_read_byte(const char* path, int64_t path_len, int offset) {
+int goo_sys_read_byte(const char* path, int64_t path_len, int64_t offset) {
     char* name = goo_os_name_copy(path, path_len);
     if (!name) return -EINVAL;
     int result = sys_read_byte_cstr(name, offset);
@@ -60,11 +60,11 @@ int goo_sys_read_byte(const char* path, int64_t path_len, int offset) {
 }
 
 // Return the size of `path` in bytes, or -errno on failure.
-int goo_sys_file_size(const char* path, int64_t path_len) {
+int64_t goo_sys_file_size(const char* path, int64_t path_len) {
     char* name = goo_os_name_copy(path, path_len);
     if (!name) return -EINVAL;
     struct stat st;
-    int result = (stat(name, &st) < 0) ? -errno : (int)st.st_size;
+    const int64_t result = (stat(name, &st) < 0) ? -errno : st.st_size;
     goo_free(name);
     return result;
 }

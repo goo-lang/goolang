@@ -1,0 +1,72 @@
+// Issue #708: os.FileSize and the offset of os.ReadByte had 32 bits. A file of 4 GiB
+// had the size 0, and offset 4 GiB + 5 read the byte at offset 5. The files are sparse,
+// so they use almost no disk space.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+extern "C" func truncate(path *byte, size int64) int32
+extern "C" func open(path *byte, flags int32, mode ...any) int32
+extern "C" func pwrite(fd int32, data *byte, n size_t, offset int64) int64
+extern "C" func close(fd int32) int32
+extern "C" func unlink(path *byte) int32
+
+const writeOnly = 1
+
+func kind(v any) string {
+	switch v.(type) {
+	case int32:
+		return "int32"
+	case int64:
+		return "int64"
+	}
+	return "other"
+}
+
+func main() {
+	dir := os.Getenv("TEST_TMPDIR")
+	if dir == "" {
+		dir = "/tmp"
+	}
+	path := dir + "/goo_file_large_probe.bin"
+	name := []byte(path + "\x00")
+	fmt.Println("absent", os.FileSize(path), os.ReadByte(path, 0))
+	if err := os.WriteFile(path, []byte{}, 0644); err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+
+	for _, size := range []int64{0, 2147483647, 2147483648, 3000000000, 4294967296, 5000000000} {
+		if truncate(&name[0], size) != 0 {
+			fmt.Println("truncate failed")
+			os.Exit(1)
+		}
+		fmt.Println("size", os.FileSize(path), os.FileSize(path) == size)
+	}
+
+	// Each byte has its own value, so a read at an incorrect offset shows.
+	offsets := []int64{5, 200, 2147483647, 2147483648, 3000000000, 4294967301}
+	fd := open(&name[0], writeOnly)
+	for i, offset := range offsets {
+		mark := []byte{byte(65 + i)}
+		if pwrite(fd, &mark[0], 1, offset) != 1 {
+			fmt.Println("pwrite failed")
+			os.Exit(1)
+		}
+	}
+	close(fd)
+	for _, offset := range offsets {
+		fmt.Println("offset", offset, os.ReadByte(path, offset))
+	}
+	fmt.Println("constant offset", os.ReadByte(path, 4294967301))
+	fmt.Println("no such byte", os.ReadByte(path, 5000000000), os.ReadByte(path, -1), os.ReadByte(path, -4294967291))
+
+	// The size is an int64, as os.FileInfo.Size of Go, also where no type is written.
+	size := os.FileSize(path)
+	fmt.Println("half", size/2)
+	fmt.Println("boxed", kind(size), kind(os.FileSize(path)))
+	unlink(&name[0])
+}

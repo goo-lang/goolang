@@ -155,15 +155,15 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
     // File I/O backing for os.ReadByte / os.FileSize.
     // Scalar signatures only (char*/int) so they cross the Goo<->C ABI cleanly.
     // The path is a (char*, length) pair: a substring has no NUL after it (#529).
-    // int goo_sys_read_byte(const char* path, int64_t path_len, int offset)
+    // int goo_sys_read_byte(const char* path, int64_t path_len, int64_t offset)
     {
-        LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context), i32_type };
+        LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context), LLVMInt64TypeInContext(codegen->context) };
         add_runtime_function(codegen, "goo_sys_read_byte", i32_type, params, 3);
     }
-    // int goo_sys_file_size(const char* path, int64_t path_len)
+    // int64_t goo_sys_file_size(const char* path, int64_t path_len)
     {
         LLVMTypeRef params[] = { ptr_type, LLVMInt64TypeInContext(codegen->context) };
-        add_runtime_function(codegen, "goo_sys_file_size", i32_type, params, 2);
+        add_runtime_function(codegen, "goo_sys_file_size", LLVMInt64TypeInContext(codegen->context), params, 2);
     }
     
     // void goo_free(void* ptr)
