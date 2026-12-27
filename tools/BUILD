@@ -109,7 +109,10 @@ sh_test(
     name = "go_compare_test",
     size = "small",
     srcs = ["go_compare_test.py"],
-    data = ["go_compare.py"],
+    data = [
+        "go_compare.py",
+        "go_compare_slices.py",
+    ],
 )
 
 # Unit test of tools/family_ci.py, the CI runner of the control families. A stub

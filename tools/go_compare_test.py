@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Unit test of tools/go_compare.py. It needs neither Go nor bin/goo."""
 import importlib.util
+import io
 import os
 import re
 import sys
+import tempfile
 import unittest
 import unittest.mock
 
@@ -33,6 +35,29 @@ class Grammar(unittest.TestCase):
         local = ["\nvar i int" not in g.generate(seed) for seed in range(20)]
         self.assertIn(True, local)
         self.assertIn(False, local)
+
+
+class SlicesGrammar(unittest.TestCase):
+    PROGRAMS = [g.GRAMMARS["slices"](seed) for seed in range(50)]
+
+    def test_a_seed_names_one_program(self):
+        self.assertEqual(g.GRAMMARS["slices"](7), self.PROGRAMS[7])
+        self.assertEqual(len(set(self.PROGRAMS)), len(self.PROGRAMS))
+
+    def test_each_program_is_complete(self):
+        for source in self.PROGRAMS:
+            self.assertEqual(source.count("{"), source.count("}"))
+            self.assertEqual(source.count("\nfunc f"), g.go_compare_slices.FUNCTIONS + 2)
+
+    def test_each_part_of_an_element_occurs(self):
+        text = "".join(self.PROGRAMS)
+        for element in (g.go_compare_slices.TEXT, g.go_compare_slices.ITEM):
+            for part in element.fresh + element.calls:
+                self.assertIn(part, text)
+            for borrowed in element.borrowed:
+                self.assertRegex(text, rf"append\(\w, {borrowed}\)")
+                self.assertRegex(text, rf"\[\]{re.escape(element.type)}\{{{borrowed}[,}}]")
+            self.assertRegex(text, rf"\b{element.show}\([xy]\)")
 
 
 GO_PANIC = "panic: runtime error: index out of range [2] with length 3\n"
@@ -91,6 +116,45 @@ class Compare(unittest.TestCase):
             for status in (1, 99, -11, None):
                 with self.subTest(step=step, status=status):
                     self.assertNotEqual(self.compare(**{step: g.Run(status, b"a", "")}), "same")
+
+
+class Search(unittest.TestCase):
+    """search() with a replaced compare(): seed 11 differs, and seed 12 takes too long."""
+
+    def search(self, *arguments):
+        verdicts = {g.generate(11): "output", g.generate(12): "timeout",
+                    g.GRAMMARS["slices"](11): "output"}
+        output = io.StringIO()
+        with unittest.mock.patch.object(g, "compare",
+                                        lambda source, *_: (verdicts.get(source, "same"), None)), \
+             unittest.mock.patch.object(sys, "argv", ["go_compare.py", "search", *arguments]), \
+             unittest.mock.patch.object(sys, "stdout", output):
+            return g.main(), output.getvalue()
+
+    def test_no_difference(self):
+        status, output = self.search("--first=0", "--count=5")
+        self.assertEqual(status, 0)
+        self.assertIn("state: 5 of 5 programs from seed 0 do the same", output)
+
+    def test_a_difference_and_a_timeout_are_red_and_keep_their_programs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = os.path.join(folder, "new")
+            status, output = self.search("--first=10", "--count=5", f"--out={out}")
+            self.assertEqual(status, 1)
+            self.assertIn("state seed 11: output", output)
+            self.assertIn("state seed 12: timeout", output)
+            self.assertIn("state: 3 of 5 programs from seed 10 do the same", output)
+            self.assertEqual(sorted(os.listdir(out)), ["state_11.goo", "state_12.goo"])
+            with open(os.path.join(out, "state_12.goo"), encoding="utf-8") as file:
+                self.assertEqual(file.read(), g.generate(12))
+
+    def test_the_other_grammar(self):
+        with tempfile.TemporaryDirectory() as folder:
+            status, output = self.search("--grammar=slices", "--first=11", "--count=2",
+                                         f"--out={folder}")
+            self.assertEqual(status, 1)
+            self.assertIn("slices seed 11: output", output)
+            self.assertEqual(os.listdir(folder), ["slices_11.goo"])
 
 
 class RunCommand(unittest.TestCase):
