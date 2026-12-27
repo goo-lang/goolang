@@ -4045,12 +4045,24 @@ goo_reject_probe(
     src = "//tests/probes/fixtures:const-index-reject-probe/cir_oob.goo",
     stderr_contains = "out of bounds",
 )
+goo_reject_probe(
+    name = "const_index_reject_probe__cir_open_index",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_open_index.goo",
+    stderr_contains = "out of bounds",
+)
+goo_reject_probe(
+    name = "const_index_reject_probe__cir_open_type",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_open_type.goo",
+    stderr_contains = "unexpected '...'",
+)
 test_suite(
     name = "const_index_reject_probe",
     tests = [
         ":const_index_reject_probe__cir_neg",
         ":const_index_reject_probe__cir_ok",
         ":const_index_reject_probe__cir_oob",
+        ":const_index_reject_probe__cir_open_index",
+        ":const_index_reject_probe__cir_open_type",
     ],
 )
 

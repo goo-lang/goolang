@@ -1,0 +1,73 @@
+// `[...]T{...}` is an array. The compiler finds its length: the highest index + 1.
+package main
+
+import "fmt"
+
+type point struct{ x, y int }
+
+type table struct{ rows [2]string }
+
+var primes = [...]int{2, 3, 5, 7, 11}
+
+var names = [...]string{
+	"zero",
+	"one",
+	"two",
+}
+
+var sum = total(primes)
+
+func total(a [5]int) int {
+	t := 0
+	for _, v := range a {
+		t += v
+	}
+	return t
+}
+
+func pair() [2]string { return [...]string{"left", "right"} }
+
+func main() {
+	fmt.Println(primes, len(primes), sum, names, len(names))
+
+	// The length is part of the type: this array has the type [3]int.
+	var a [3]int = [...]int{1, 2, 3}
+	b := [...]int{1, 2, 3}
+	fmt.Println(a[2] == b[2], len(b), cap(b))
+	b[2] = 9
+	c := b
+	c[0] = 7
+	fmt.Println(a, b, c)
+
+	// Keys: the length comes from the highest index, not from the count.
+	d := [...]string{2: "c", 0: "a"}
+	e := [...]int{5: 50, 60, 1: 10}
+	f := [...]int{1, 4: 5, 6}
+	fmt.Println(len(d), d[2], d[0], len(e), e, len(f), f)
+
+	// Other element types, an empty list, and arrays in arrays.
+	h := [...]point{{1, 2}, {x: 3}, point{5, 6}}
+	i := [...][]int{{1}, {2, 3}, nil}
+	j := [...][2]int{[2]int{1, 2}, [...]int{3, 4}}
+	k := [...]*point{&h[0], nil}
+	l := [...]float64{1, 2.5}
+	m := [...]byte{'a', 'b'}
+	o := [...]bool{true}
+	q := [...]int{}
+	r := [...]func(int) int{func(x int) int { return x * 2 }}
+	fmt.Println(len(h), h[1].x, h[2].y, len(i), i[1], len(j), j, len(k), k[0].y, l, m, o, len(q), r[0](21))
+
+	// A loop can range over the literal, and an index can read it.
+	for n, v := range [...]string{"x", "y"} {
+		fmt.Println(n, v)
+	}
+	if [...]int{1, 2}[1] == 2 {
+		fmt.Println("index of a literal")
+	}
+
+	t := table{rows: [...]string{"r0", "r1"}}
+	fmt.Println(t.rows[1], pair()[0], len(pair()), len([...]int{1, 2, 3, 4}))
+	w := func() [2]int { return [...]int{8, 9} }
+	fmt.Println(w())
+	fmt.Println(total([...]int{1, 1, 1, 1, 1}))
+}

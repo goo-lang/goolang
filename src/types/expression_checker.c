@@ -640,8 +640,11 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
                 type_error(checker, expr->pos, "array literal: unknown element type");
                 return NULL;
             }
-            uint64_t n = 0;
-            if (!at->length || !goo_fold_const_int_ctx(checker, at->length, &n)) {
+            // `[...]T{e...}`: the elements give the length. Codegen gives LLVM a
+            // length of 32 bits, so a larger index is out of bounds.
+            const bool open = at->length == NULL;
+            uint64_t n = open ? UINT32_MAX : 0;
+            if (!open && !goo_fold_const_int_ctx(checker, at->length, &n)) {
                 type_error(checker, expr->pos,
                            "array literal: length must be a constant expression");
                 return NULL;
@@ -719,6 +722,15 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
                                (long long)cur, type_to_string(et), type_to_string(want));
                     return NULL;
                 }
+            }
+            if (open) {
+                // Each later reader resolves the type node again, so the node gets
+                // the length that the elements give.
+                char length[24];
+                snprintf(length, sizeof(length), "%llu", (unsigned long long)max_idx_plus1);
+                at->length = (ASTNode*)ast_literal_new(TOKEN_INT, length, at->base.pos);
+                if (!at->length) return NULL;
+                n = max_idx_plus1;
             }
             Type* arr = type_array(want, (size_t)n);
             // Fix round 4: mark a comptime-length literal's type so

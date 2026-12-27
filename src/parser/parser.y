@@ -225,7 +225,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %type <node> parallel_reduce_expr barrier_call atomic_expr thread_local_decl
 %type <node> expression primary_expr unary_expr postfix_expr binary_expr
 %type <node> call_expr index_expr selector_expr
-%type <node> type type_name array_type slice_type map_type chan_type chan_element
+%type <node> type type_name array_type open_array_type slice_type map_type chan_type chan_element
 %type <node> type_call_arg
 %type <node> func_type pointer_type reference_type unsafe_ptr_type
 %type <node> struct_type struct_field_list struct_field field_name_tail
@@ -2802,6 +2802,17 @@ slice_lit:
     | array_type LBRACE RBRACE {
         $$ = array_lit_new(NULL, $1);
     }
+    /* `[...]T{e...}`: open_array_type is no `type`, so `var a [...]int` stays a
+       syntax error, as it is an error in Go. */
+    | open_array_type LBRACE composite_elem_list RBRACE {
+        $$ = array_lit_new($3, $1);
+    }
+    | open_array_type LBRACE composite_elem_list COMMA RBRACE {
+        $$ = array_lit_new($3, $1);
+    }
+    | open_array_type LBRACE RBRACE {
+        $$ = array_lit_new(NULL, $1);
+    }
     ;
 
 /* The VALUE of a typed array/slice composite-literal element: either an
@@ -2889,17 +2900,12 @@ type_name:
     ;
 
 array_type:
-    LBRACKET expression RBRACKET type {
-        ArrayTypeNode* array = (ArrayTypeNode*)malloc(sizeof(ArrayTypeNode));
-        array->base.type = AST_ARRAY_TYPE;
-        array->base.pos = POS(@$);
-        array->base.node_type = NULL;
-        array->base.next = NULL;
-        array->base.tail = NULL;
-        array->length = $2;
-        array->element_type = $4;
-        $$ = (ASTNode*)array;
-    }
+    LBRACKET expression RBRACKET type { $$ = array_type_new($2, $4, POS(@$)); }
+    ;
+
+/* The checker finds the length from the elements (AST_ARRAY_LITERAL). */
+open_array_type:
+    LBRACKET ELLIPSIS RBRACKET type { $$ = array_type_new(NULL, $4, POS(@$)); }
     ;
 
 slice_type:
