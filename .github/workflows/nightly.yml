@@ -67,7 +67,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'random-programs'
     timeout-minutes: 60
     env:
-      PROGRAMS: 1000   # for each grammar
+      # For each grammar. 1000 took 7.5 minutes for both, and the whole job 12.
+      PROGRAMS: 3000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -134,6 +135,7 @@ jobs:
   # parking tests and the log tests. One of them removed a correct pull request from
   # the merge queue. There is no retry on a pull request, because it hides the defect.
   # This job finds the test, and the log says how many of the 20 runs failed.
+  # The slowest of the 4 parts took 59 minutes on 2026-12-27.
   timing-tests:
     runs-on: ubuntu-24.04
     name: timing tests, 20 times (asan, ${{ matrix.part }} of 4)
