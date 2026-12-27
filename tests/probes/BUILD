@@ -86,6 +86,7 @@ goo_script_probe(
         "@llvm_toolchain_llvm//:bin/clang",
         "@llvm_toolchain_llvm//:bin/ld.lld",
         "@llvm_toolchain_llvm//:bin/lld",
+        "//goostd:files",
     ],
     env = {
         "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
@@ -4786,7 +4787,10 @@ goo_script_probe(
     name = "quantum_emit_probe",
     size = "small",
     script = "//:scripts/quantum_emit_probe.sh",
-    data = ["//tests/quantum_emit:fixtures"],
+    data = [
+        "//goostd:files",
+        "//tests/quantum_emit:fixtures",
+    ],
     env = {"GOO_BIN": "$(rootpath //tools/san:goo)"},
 )
 
@@ -4886,6 +4890,14 @@ goo_script_probe(
         "//goostd:files",
         "//tests/stdlib:package_tests",
     ],
+)
+
+goo_script_probe(
+    name = "package_test_selftest",
+    size = "small",
+    script = "//:scripts/package_test_probe.sh",
+    args = ["--self-test"],
+    needs_compiler = False,
 )
 
 # P4.11 shim-table drift catch: every stdlib symbol needs smoke coverage. It

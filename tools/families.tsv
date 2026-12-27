@@ -244,6 +244,7 @@ osargs-probe	fixture probe (golden)	//tests/probes:osargs_probe	tools/teeth/fixt
 outoftree-probe	fixture probe (generated, out-of-tree)	//tests/probes:outoftree_probe	tools/teeth/fixture-probe-generated-out-of-tree/outoftree-probe.patch
 outoftree-selftest	self-test	//tests/probes:outoftree_selftest	tools/teeth/self-test/outoftree-selftest.patch
 package-test-probe	script probe	//tests/probes:package_test_probe	tools/teeth/script-probe/package-test-probe.patch
+package-test-selftest	self-test	//tests/probes:package_test_selftest	tools/teeth/self-test/package-test-selftest.patch
 panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:panic_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_select_soak_probe	tools/teeth/concurrency/parallel-select-soak-probe.patch
 parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch

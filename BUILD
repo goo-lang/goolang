@@ -375,6 +375,8 @@ test_suite(
         "//tests/probes:osargs_probe",
         "//tests/probes:outoftree_probe",
         "//tests/probes:outoftree_selftest",
+        "//tests/probes:package_test_probe",
+        "//tests/probes:package_test_selftest",
         "//tests/probes:panic_abort_probe",
         "//tests/probes:parallel_timing_selftest",
         "//tests/probes:park_handoff_probe",
