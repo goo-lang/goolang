@@ -88,8 +88,7 @@ jobs:
           echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
           echo "analyser tool identity: $id"
 
-      # Restore only. The disk-cache name is the name of the bazel.yml
-      # workflow, so this job reads the cache that a push to main saved.
+      # Restore only: the disk cache that a push to main saved (main.yml).
       - uses: ./.github/actions/setup-bazel-cached
         with:
           disk-cache: bazel
@@ -194,7 +193,7 @@ jobs:
       # Makefile's LLVM_CONFIG both use.
       #
       # This job RESTORES the repository cache and never saves it, for the
-      # reason given at the same step in tests.yml: one saver (bazel.yml, on
+      # reason given at the same step in tests.yml: one saver (main.yml, on
       # a push to main) keeps one downloads-only cache inside the 10 GB
       # budget. The key files are the same as in bazel.yml.
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
@@ -206,7 +205,7 @@ jobs:
       # names the linux-sandbox strategy. Ubuntu 24.04 blocks unprivileged user
       # namespaces through AppArmor, and the run then FAILS instead of falling
       # back. Allow them for this job, then prove that one can be made (the
-      # same step as the `bazel test (hermetic sandbox)` job of bazel.yml).
+      # same step as in tests.yml).
       - name: Allow user namespaces for linux-sandbox
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -332,7 +331,7 @@ jobs:
   # THE NIGHTLY COMPARISON OF CACHED AND UNCACHED VERDICTS (plan Task 11,
   # spec 8). A cached PASS is trusted only if the same tests, run from nothing,
   # give the same verdict. Job 1 runs //:verify_core the way a pull request
-  # does, with the disk cache that bazel.yml saves on main. Job 2 runs it again
+  # does, with the disk cache that main.yml saves. Job 2 runs it again
   # on the same commit with no cache at any level, and tools/verdict_compare.py
   # compares the two build event files.
   #
@@ -370,7 +369,7 @@ jobs:
           echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
           echo "analyser tool identity: $id"
 
-      # Restore only: the disk cache that a push to main saved (bazel.yml).
+      # Restore only: the disk cache that a push to main saved (main.yml).
       - uses: ./.github/actions/setup-bazel-cached
         with:
           disk-cache: bazel

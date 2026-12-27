@@ -2,11 +2,16 @@ name: bazel
 
 on:
   # merge_group: the merge queue runs the required checks on the queued
-  # merge before it updates main.
+  # merge before it updates main. There is no push trigger: main moves to
+  # exactly the commit that the queue tested (see main.yml).
   merge_group:
-  push:
-    branches: [main]
   pull_request:
+
+# A new push to a pull request cancels the run of the old commit. Each entry of
+# the merge queue has its own ref, so two entries never share a group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -86,11 +91,10 @@ jobs:
           grep -n 'tools/analysis:gcc' .bazelrc
 
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
-      # THE ONLY JOB THAT SAVES the caches, and only on a push to main (see the comments in the action).
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
-          cache-save: ${{ github.event_name == 'push' }}
+          disk-cache: bazel
+          cache-save: false
 
       # PROOF THAT A PULL REQUEST DOWNLOADS NOTHING. A restored cache shows the
       # bytes are on the runner, not that Bazel used them, and the log cannot
@@ -108,8 +112,8 @@ jobs:
       # ran with the new download (PR #424, the first LLVM pin change, was red
       # here for that reason alone). tools/cache_key_changed.sh reads the key
       # files from the repository-cache list of the composite action, so the list has one
-      # source. Every other pull request keeps the proof. On push this step
-      # does not run, because the push job is the one that downloads and saves.
+      # source. Every other pull request keeps the proof. The job of main.yml
+      # has no such step, because it is the one that downloads and saves.
       - name: Prove the restored cache holds every download
         if: github.event_name == 'pull_request'
         env:
@@ -238,7 +242,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # plain bazel and FP_BAZEL_FLAGS: tools/bazel_local.sh adds
@@ -311,94 +315,6 @@ jobs:
             exit 1
           fi
 
-  # NOT a required check. It runs ALL of //:verify_core under --config=hermetic
-  # (.bazelrc), where the sandbox mounts only /usr, /bin, /lib64, /lib and
-  # /etc/alternatives, so a test cannot reach an undeclared workspace file
-  # through a symlink. This is the CI proof of the default that
-  # `make verify-core-bazel` uses (plan Task 12). The setup steps copy the
-  # `bazel test //...` job.
-  hermetic:
-    runs-on: ubuntu-24.04
-    name: bazel test (hermetic sandbox)
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # The same packages as the `bazel test //...` job, for the same reasons.
-      - name: Install toolchain
-        run: |
-          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
-          gcc-14 --version | head -1
-          cppcheck --version
-          python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
-
-      # The same tool identity step as the `bazel test //...` job: the analyser
-      # lanes in //:verify_core stop without it.
-      - name: Set the analyser tool identity
-        run: |
-          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
-          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
-          echo "analyser tool identity: $id"
-
-      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
-      - uses: ./.github/actions/setup-bazel-cached
-        with:
-          disk-cache: ${{ github.workflow }}
-          cache-save: false
-
-      # ALL of //:verify_core (2316 tests on 2026-12-10). The job ran a
-      # measured subset until plan Task 12 measured //:verify_core under
-      # --config=hermetic on the workstation, twice, with 0 failures in 2316
-      # (logs r195b_run1 and r195b_run2). The old subset, kept so a first red
-      # run can bisect against it:
-      #   //tests/unit/... //tests/probes:arc_reassign_probe
-      #   //tests/probes:ast_free_leak_probe //tests/probes:arc_map_key_local_probe
-      #   //tests/probes:exit_code_probe //tests/probes:goo_test_probe
-      #   //tests/probes:file_io_probe //tests/probes:chan_probe
-      #   //tests/probes:map_probe //tests/probes:link_flags_probe
-      #   //tests/probes:array_bounds_probe__arb_oob //tests/teeth:symlink_escape
-      # //tests/teeth:symlink_escape is NOT in //:verify_core (`bazel query
-      # 'tests(//:verify_core)'` lists 2316 tests and none of it), so the
-      # command names it. It PASSES only when three symlink escapes all fail.
-      # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor, so
-      # linux-sandbox cannot start on this runner. Before this step, Bazel ran
-      # every action in processwrapper-sandbox, and the teeth target read the
-      # real Makefile through all three escapes (PR 398, 2026-11-29). Allow
-      # the namespaces in this job only, then prove that one can be made.
-      - name: Allow user namespaces for linux-sandbox
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          unshare --user --map-root-user true \
-            || { echo "::error::unprivileged user namespaces are still blocked"; exit 1; }
-      - name: bazel test --config=hermetic
-        run: |
-          bazel test --config=ci --config=hermetic \
-            --test_env=CC_PROBE=/usr/bin/gcc-14 \
-            --test_output=errors \
-            //:verify_core \
-            //tests/teeth:symlink_escape
-
-      # The other direction. Under the default sandbox the same target must
-      # FAIL, or a PASS above would not show that --config=hermetic closed
-      # anything. Bazel exits 3 when a test fails; any other status means
-      # bazel itself broke.
-      - name: The default sandbox must fail the teeth target
-        run: |
-          set +e
-          bazel test --config=ci \
-            --test_env=CC_PROBE=/usr/bin/gcc-14 \
-            --test_output=errors \
-            //tests/teeth:symlink_escape
-          rc=$?
-          if [ "$rc" -ne 3 ]; then
-            echo "::error::expected exit 3 (test failed) under the default sandbox, got $rc"
-            exit 1
-          fi
-
   parity:
     runs-on: ubuntu-24.04
     name: gate parity (informational until phase 7)
@@ -407,7 +323,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # parity.sh exits 1 by design until every gate is migrated, so this job
@@ -479,7 +395,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # FIRST, because a gate nobody has watched fail is not a gate. Asserts
@@ -529,7 +445,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # FIRST, because a sanitizer that cannot report a failure is worth
@@ -568,7 +484,7 @@ jobs:
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
       - uses: ./.github/actions/setup-bazel-cached
         with:
-          disk-cache: ${{ github.workflow }}
+          disk-cache: bazel
           cache-save: false
 
       # Both compilers, then the comparison, in ONE step.
