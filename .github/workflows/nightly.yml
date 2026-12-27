@@ -26,17 +26,18 @@ name: nightly
 on:
   schedule:
     - cron: '0 16 * * *'
-  # The `jobs` input exists so that the controller can test the two verdict
-  # jobs on a branch without the long jobs (family-parity, verify-nightly).
-  # On `schedule` the input is empty, so the long jobs always run there.
+  # The `jobs` input runs one part of the nightly on a branch without the long
+  # jobs. On `schedule` the input is empty, and each job runs.
   workflow_dispatch:
     inputs:
       jobs:
-        description: 'Which jobs to run: all, or only the two verdict jobs'
+        description: 'Which jobs to run'
         type: choice
         options:
           - all
           - verdict
+          - random-programs
+          - timing-tests
         default: all
 
 # One nightly run at a time. A new run does not cancel a running one, because
@@ -51,6 +52,133 @@ permissions:
   contents: read
 
 jobs:
+  # NEW RANDOM PROGRAMS, GOO AGAINST GO (tools/go_compare.py). Each night has new
+  # seeds, which come from the run number, so a person can repeat a night. The
+  # programs in examples/random_*.goo are the ones that found a defect before, and
+  # they run on each pull request. This job looks for the next defect.
+  #
+  # A program that differs, that Goo refuses, or that takes too long makes the job
+  # red. The log names its seed, and the artifact holds its source. The summary of the
+  # run holds the number of programs that do the same, so it shows how close Goo is to
+  # Go for these two grammars, and for nothing else.
+  random-programs:
+    runs-on: ubuntu-24.04
+    name: random programs, Goo against Go
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'random-programs'
+    timeout-minutes: 60
+    env:
+      PROGRAMS: 1000   # for each grammar
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Goo follows the Go release of the API snapshot, as in verify-nightly.
+      - name: Read the snapshot's Go version
+        id: snapshot-go
+        run: |
+          v=$(sed -nE '1s/^# go([0-9]+\.[0-9]+(\.[0-9]+)?) .*/\1/p' tests/stdlib/api-linux-amd64.txt)
+          [ -n "$v" ] || { echo "::error::no Go version in the header of tests/stdlib/api-linux-amd64.txt"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.snapshot-go.outputs.version }}
+          cache: false
+
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bison valgrind
+
+      # Restore only: the disk cache that a push to main saved (main.yml).
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: false
+
+      # --config=ci and not `make lexer`, whose --config=local has another disk cache.
+      - name: Build the compiler
+        run: |
+          bazel build //src/compiler:goo //src/runtime:goo_runtime_archive --config=ci
+          install -D bazel-bin/src/compiler/goo bin/goo
+          install -D bazel-bin/src/runtime/libgoo_runtime.a lib/libgoo_runtime.a
+
+      # Both searches run, also when the first one is red. Half of the seeds run at -O2.
+      - name: Compare new programs with Go
+        run: |
+          half=$((PROGRAMS / 2)); first=$((GITHUB_RUN_NUMBER * PROGRAMS)); red=0
+          for grammar in state slices; do
+            python3 tools/go_compare.py search --grammar "$grammar" --first "$first" \
+              --count "$half" --jobs "$(nproc)" --valgrind --out differ >> search.txt 2>&1 || red=1
+            python3 tools/go_compare.py search --grammar "$grammar" --first "$((first + half))" \
+              --count "$half" --jobs "$(nproc)" --valgrind --out differ --goo-flag=-O2 >> search.txt 2>&1 || red=1
+          done
+          cat search.txt
+          { echo '### Random programs, Goo against Go'; echo '```'; grep -v '^    ' search.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # A search that stopped with an error has no last line.
+          [ "$(grep -c 'programs from seed' search.txt)" -eq 4 ] || { echo "::error::a search did not end"; red=1; }
+          exit "$red"
+
+      - name: Upload the numbers and the programs that differ
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: random-programs
+          path: |
+            search.txt
+            differ
+          retention-days: 90
+
+  # THE TESTS THAT DEPEND ON TIME, 20 TIMES EACH, under the address sanitizer. In the
+  # 400 runs up to 2026-12-27, 8 of the 17 red jobs were such tests: the simulator, the
+  # parking tests and the log tests. One of them removed a correct pull request from
+  # the merge queue. There is no retry on a pull request, because it hides the defect.
+  # This job finds the test, and the log says how many of the 20 runs failed.
+  timing-tests:
+    runs-on: ubuntu-24.04
+    name: timing tests, 20 times (asan, ${{ matrix.part }} of 4)
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'timing-tests'
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The packages of the sanitizer jobs of bazel.yml.
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bison clang qemu-user
+
+      # Restore only: the disk cache that a push to main saved (main.yml).
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: false
+
+      # By name, so that a new test joins the list. The second loop makes a change of
+      # the names red: each of these tests failed at random before.
+      - name: List the tests
+        run: |
+          bazel query 'tests(//...) except attr("tags", "manual|nosan|noasan|analysis", tests(//...))' > all.txt
+          grep -E '^//tests/(sim|concurrency|runtime):|:(sim_|park_|far_)|deadlock|testing_log' all.txt > timing.txt
+          wc -l timing.txt
+          for test in sim_quantum_replay_probe sim_deadlock_run sim_far_world park_mutant_selftest \
+                      golden__testing_log_after_calls; do
+            grep -q ":$test\$" timing.txt || { echo "::error::$test is not in the list"; exit 1; }
+          done
+          awk 'NR % 4 == ${{ matrix.part }} % 4' timing.txt > part.txt
+          cat part.txt
+
+      - name: Run each test 20 times
+        run: |
+          bazel test --config=ci --config=asan --build_tag_filters=-analysis \
+            --runs_per_test=20 --keep_going --test_output=errors \
+            --target_pattern_file=part.txt
+
   # family_parity for EVERY family of tools/families.tsv, one after another,
   # with the tool and the report of the `family parity` jobs of bazel.yml
   # (tools/family_ci.py). Only this job fails on an expired row of
@@ -59,7 +187,7 @@ jobs:
   # bazel.yml.
   family-parity:
     runs-on: ubuntu-24.04
-    if: github.event_name != 'workflow_dispatch' || inputs.jobs != 'verdict'
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all'
     name: family_parity (all families, Bazel only)
     # Each family is one Bazel run for the plain tree plus one for each of its
     # gates. The golden and generated-source families hold about 90 gates.
@@ -112,7 +240,7 @@ jobs:
 
   verify-nightly:
     runs-on: ubuntu-24.04
-    if: github.event_name != 'workflow_dispatch' || inputs.jobs != 'verdict'
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all'
     # Job level on purpose, as in tests.yml: only this job uploads SARIF.
     permissions:
       contents: read
@@ -343,6 +471,7 @@ jobs:
   verdict-cached:
     runs-on: ubuntu-24.04
     name: verdicts, cached (CI disk cache)
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'verdict'
     # Same as the `bazel test //...` job of bazel.yml, which has no explicit
     # timeout. 120 minutes is a bound well above a cold run, so a hung job
     # does not hold the runner for the 6 hour default.

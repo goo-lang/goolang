@@ -16,11 +16,16 @@ concurrency:
 permissions:
   contents: read
 
+# EACH JOB HAS A TIME LIMIT. Without one, a job that hangs holds a runner for 6
+# hours, and the merge queue waits 3 hours for it. A job that reaches its limit is
+# red.
 jobs:
   test:
     # ubuntu-24.04, not ubuntu-latest, to match tests.yml.
     runs-on: ubuntu-24.04
     name: bazel test //...
+    # The longest green run took 72 minutes (60 runs up to 2026-12-27).
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -277,6 +282,7 @@ jobs:
   family-parity:
     runs-on: ubuntu-24.04
     name: family parity
+    timeout-minutes: 60
     needs: family-parity-part
     if: always()
     permissions:
@@ -317,7 +323,8 @@ jobs:
 
   parity:
     runs-on: ubuntu-24.04
-    name: gate parity (informational until phase 7)
+    name: gate parity
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
@@ -326,48 +333,20 @@ jobs:
           disk-cache: bazel
           cache-save: false
 
-      # parity.sh exits 1 by design until every gate is migrated, so this job
-      # PUBLISHES the count rather than gating on it, and exits 0.
-      #
-      # It deliberately does NOT use continue-on-error. That leaves a red X on
-      # every single PR for the length of the migration, and a check that is
-      # always red trains reviewers to ignore red checks -- which costs more
-      # than this number is worth. The count goes to the job summary instead,
-      # where it is visible without being alarming.
-      #
-      # PHASE 7: delete the `|| true` and the `exit 0` below. From that point a
-      # non-zero parity.sh must fail this job, because reaching zero is what
-      # licenses deleting the Makefile.
-      - name: Report unmapped gates
+      # A gate of the Makefile must have a Bazel test of the same name, or an entry
+      # with a reason in tools/parity-allowlist.txt.
+      - name: Each Make gate has a Bazel test or a reason
         run: |
-          set +e
-          out="$(./tools/parity.sh)"
-          rc=$?
-          set -e
-          printf '%s\n' "$out"
-          unmapped="$(printf '%s\n' "$out" | sed -n 's/^unmapped:[[:space:]]*//p')"
-          mapped="$(printf '%s\n' "$out" | sed -n 's/^mapped:[[:space:]]*//p')"
-          total="$(printf '%s\n' "$out" | sed -n 's/^make gates:[[:space:]]*//p')"
-          {
-            echo "### Gate parity"
-            echo ""
-            echo "| | |"
-            echo "|---|---|"
-            echo "| Make gates | ${total:-?} |"
-            echo "| Mapped to a Bazel test | ${mapped:-?} |"
-            echo "| **Unmapped** | **${unmapped:-?}** |"
-            echo ""
-            if [ "$rc" -eq 0 ]; then
-              echo "Every gate has a Bazel test. Phase 7 may delete the Makefile."
-            else
-              echo "Informational until phase 7. The Makefile stays until this reaches 0."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 0
+          rc=0
+          ./tools/parity.sh > parity.txt || rc=$?
+          cat parity.txt
+          { echo '### Gate parity'; echo '```'; cat parity.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
   boundaries:
     runs-on: ubuntu-24.04
     name: header layering and visibility
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -418,6 +397,7 @@ jobs:
   sanitizers:
     runs-on: ubuntu-24.04
     name: sanitizers (${{ matrix.config }})
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -465,6 +445,7 @@ jobs:
     # Builds BOTH build systems, because comparing them is the whole point.
     # This job is migration-time only: phase 7 deletes it along with the
     # Makefile and tools/compiler_differential.sh.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
