@@ -1,0 +1,16 @@
+[arc?] assignedLiteral: s -> RELEASE_NO_NO_BINDING
+[arc?] assignedLiteral: xs -> RELEASE_OK
+[arc] assignedLiteral: xs owns its elements (stride=16)
+[arc] assignedLiteral: will release xs at function exit (field=0, dtor=none)
+[arc] assignedLiteral: releases the array a self-append of xs replaced
+[arc?] assignedNil: s -> RELEASE_NO_NO_BINDING
+[arc?] assignedNil: xs -> RELEASE_OK
+[arc] assignedNil: xs owns its elements (stride=16)
+[arc] assignedNil: will release xs at function exit (field=0, dtor=none)
+[arc] assignedNil: releases the array a self-append of xs replaced
+[arc?] split: s -> RELEASE_NO_NO_BINDING
+[arc?] split: xs -> RELEASE_OK
+[arc] split: xs owns its elements (stride=16)
+[arc] split: will release xs at function exit (field=0, dtor=none)
+[arc] split: releases the array a self-append of xs replaced
+[arc?] main: i -> RELEASE_NO_LOOP_SCOPE
