@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
 """Random programs that must print the same with Goo and with Go.
 
-    python3 tools/go_compare.py search [--first SEED] [--count N] [--goo-flag=-O2]
-                                       [--valgrind] [--jobs N]
-    python3 tools/go_compare.py add SEED...
+    python3 tools/go_compare.py search [--grammar NAME] [--first SEED] [--count N]
+                                       [--goo-flag=-O2] [--valgrind] [--jobs N] [--out DIR]
+    python3 tools/go_compare.py add [--grammar NAME] SEED...
+
+There are two grammars:
+
+    state   A program changes its variables in calls, and it uses these calls inside
+            assignments and prints. So the output shows the order in which the
+            operands were read. Goo follows the Go compiler where the Go specification
+            leaves this open. The tables are in this file.
+    slices  A program fills slices with elements that other names own too. So it finds
+            memory that the compiler frees too early (go_compare_slices.py).
 
 The regression test is a set of stored programs, examples/random_NNN.goo. They
 are ordinary golden fixtures, so the gates of examples/ compile and run them, and
 those gates need no Go: the expected output, which Go printed, is stored too.
 
 `search` looks for new defects. It makes COUNT programs, runs each one with Go and
-with bin/goo, and names the seeds that differ. It keeps their sources. `add`
-stores the program of a seed. Do this for a seed that found a defect, after the
-repair. `add` refuses a program that still differs at -O0 or at -O2.
+with bin/goo, and names the seeds that differ. It keeps their sources in DIR. A
+program that takes too long differs too. `add` stores the program of a seed. Do this
+for a seed that found a defect, after the repair. `add` refuses a program that still
+differs at -O0 or at -O2. nightly.yml runs `search` with new seeds each night.
 
-A program changes its variables in calls, and it uses these calls inside
-assignments and prints. So the output shows the order in which the operands were
-read. Goo follows the Go compiler where the Go specification leaves this open.
-
-A seed gives the same program only while the tables below stay the same. That is
+A seed gives the same program only while the tables of its grammar stay the same. That is
 why the set holds programs and not seeds.
 """
 import argparse
@@ -31,7 +37,11 @@ import subprocess
 import sys
 import tempfile
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import go_compare_slices  # noqa: E402  pylint: disable=wrong-import-position
+
+REPO = os.path.dirname(HERE)
 TIMEOUT_S = 60
 
 PRELUDE = """package main
@@ -262,6 +272,8 @@ def generate(seed):
     return f"{PRELUDE}\nfunc main() {{\n{state}\n{functions}{used}{statements}}}\n"
 
 
+GRAMMARS = {"state": generate, "slices": go_compare_slices.generate}
+
 Run = collections.namedtuple("Run", "status stdout stderr")
 
 
@@ -327,31 +339,36 @@ def compare(source, goo_flags=(), valgrind=False):
 
 def search(options):
     """Compares many programs. Returns 1 when one of them differs."""
+    source = GRAMMARS[options.grammar]
     seeds = range(options.first, options.first + options.count)
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         results = list(pool.map(
-            lambda seed: compare(generate(seed), options.goo_flag, options.valgrind)[0], seeds))
+            lambda seed: compare(source(seed), options.goo_flag, options.valgrind)[0], seeds))
     different = [(seed, result) for seed, result in zip(seeds, results) if result != "same"]
     if different:
-        folder = tempfile.mkdtemp(prefix="go_compare.")
+        folder = options.out or tempfile.mkdtemp(prefix="go_compare.")
+        os.makedirs(folder, exist_ok=True)
         for seed, result in different:
-            path = os.path.join(folder, f"{seed}.goo")
+            path = os.path.join(folder, f"{options.grammar}_{seed}.goo")
             with open(path, "w", encoding="utf-8") as file:
-                file.write(generate(seed))
-            print(f"seed {seed}: {result}\n    {path}")
+                file.write(source(seed))
+            print(f"{options.grammar} seed {seed}: {result}\n    {path}")
     same = len(seeds) - len(different)
-    print(f"{same} of {len(seeds)} programs do the same with Goo and with Go")
+    print(f"{options.grammar}: {same} of {len(seeds)} programs from seed {options.first} "
+          "do the same with Goo and with Go")
     return 1 if different else 0
 
 
 def add(options):
     """Stores programs as fixtures in examples/."""
+    # The first stored programs came from `state`, and their names do not hold it.
+    kind = "" if options.grammar == "state" else f"{options.grammar}_"
     for seed in options.seed:
-        header = (f"// Made by tools/go_compare.py, seed {seed}. Do not edit. The expected output "
-                  "is\n// the output of Go.\n")
-        source = subprocess.run(["gofmt"], input=header + generate(seed), capture_output=True,
-                                text=True, check=True).stdout
-        base = os.path.join(REPO, "examples", f"random_{seed:03}")
+        header = (f"// Made by tools/go_compare.py, {kind}seed {seed}. Do not edit. The expected "
+                  "output is\n// the output of Go.\n")
+        source = subprocess.run(["gofmt"], input=header + GRAMMARS[options.grammar](seed),
+                                capture_output=True, text=True, check=True).stdout
+        base = os.path.join(REPO, "examples", f"random_{kind}{seed:03}")
         if os.path.exists(base + ".goo"):
             with open(base + ".goo", encoding="utf-8") as file:
                 if file.read() != source:
@@ -377,13 +394,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
     commands = parser.add_subparsers(required=True)
     command = commands.add_parser("search", help="look for programs that differ")
+    command.add_argument("--grammar", choices=GRAMMARS, default="state")
     command.add_argument("--first", type=int, default=random.randrange(10**6), help="first seed")
     command.add_argument("--count", type=int, default=100)
     command.add_argument("--jobs", type=int, default=4)
     command.add_argument("--goo-flag", action="append", default=[], help="for example -O2")
     command.add_argument("--valgrind", action="store_true")
+    command.add_argument("--out", help="folder for the programs that differ")
     command.set_defaults(run=search)
     command = commands.add_parser("add", help="store programs as fixtures")
+    command.add_argument("--grammar", choices=GRAMMARS, default="state")
     command.add_argument("seed", type=int, nargs="+")
     command.set_defaults(run=add)
     options = parser.parse_args()

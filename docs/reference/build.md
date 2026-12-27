@@ -151,8 +151,14 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
 - `examples/random_*.goo` are generated programs whose expected output Go printed.
   They pin the order in which operands are read in assignments and prints.
   `python3 tools/go_compare.py search` compares new random programs with Go and
-  names the seeds that differ (it needs `go` and `bin/goo`). After the repair of
-  such a defect, `python3 tools/go_compare.py add <seed>` stores its program.
+  names the seeds that differ (it needs `go` and `bin/goo`). `--grammar slices`
+  makes programs whose slices share elements, which find memory that is freed too
+  early. After the repair of a defect, `python3 tools/go_compare.py add <seed>`
+  stores its program.
+- `nightly.yml` runs both searches with new seeds each night, and it runs the tests
+  that depend on time 20 times each under the address sanitizer. To run one of these
+  jobs on a branch: `gh workflow run nightly.yml --ref <branch> -f jobs=random-programs`
+  (or `jobs=timing-tests`).
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
   ccomp-free gate; safe for pre-push on a Linux machine that has the required
   tools and allows unprivileged user namespaces (the hermetic sandbox).
