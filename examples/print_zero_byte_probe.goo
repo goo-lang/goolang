@@ -1,0 +1,41 @@
+// Issue #709: the print functions stopped at the first zero byte of a string, and the
+// compiler stopped at the first zero byte of a format string. Go printed the expected
+// output, which contains the zero bytes.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+type pair struct{ left, right string }
+
+type named struct{ text string }
+
+func (n named) String() string { return n.text }
+
+func main() {
+	s := "a\x00b"
+	fmt.Print(s)
+	fmt.Print("|")
+	fmt.Println(s, len(s))
+	fmt.Println("\x00first", "last\x00", "\x00\x00")
+	fmt.Println(pair{s, s}, []string{s, s}, named{s}, &pair{s, s})
+	var boxed any = s
+	fmt.Println(boxed, string([]byte{65, 0, 66}))
+
+	fmt.Printf("%s|%v\n", s, s)
+	fmt.Printf("c\x00d\n")
+	fmt.Printf("\x00e %d\x00 f%%\x00%s\n", 1, s)
+	text := fmt.Sprintf("g\x00h %d\x00", 2)
+	fmt.Println(text, len(text), text == "g\x00h 2\x00")
+
+	fmt.Fprint(os.Stdout, s)
+	fmt.Fprintln(os.Stdout, s)
+	fmt.Fprintf(os.Stdout, "i\x00j %s\n", s)
+
+	// No zero byte follows a substring, so its length is the only limit.
+	long := "0123456789"
+	fmt.Print(long[2:5], long[:0], long[9:], "\n")
+	fmt.Printf("%s\n", long[2:5])
+}
