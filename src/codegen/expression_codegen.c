@@ -211,6 +211,21 @@ static thread_local int g_expr_gen_depth = 0;
 
 static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 
+LLVMValueRef codegen_drop_zero_sign(LLVMValueRef value) {
+    if (!value || !LLVMIsAConstantFP(value)) { return value; }
+    LLVMBool loses_info = 0;
+    const double number = LLVMConstRealGetDouble(value, &loses_info);
+    return (number == 0.0) ? LLVMConstReal(LLVMTypeOf(value), 0.0) : value;
+}
+
+// A Go constant is an exact number, so it has no negative zero. LLVM computes `-0.0` and
+// `0 * -1.0` as IEEE 754 does. Each expression passes here, so the correction reaches a
+// constant in every context. A later step can still make a zero of a small constant in a
+// float32: see codegen_coerce_to_type.
+//
+// The value of a variable, a call or a composite literal comes from an instruction, so it
+// is no LLVM constant, and `-x` and `-P{0.0}.X` keep their sign as in Go. The fixture
+// negative_zero_const_probe fails if codegen starts to fold one of them.
 ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
     if (!codegen || !checker || !expr) return NULL;
     if (codegen->held) {
@@ -228,6 +243,7 @@ ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* chec
     ASTNode** constant = ast_constant_slot(expr);
     ValueInfo* result = codegen_generate_expression_inner(codegen, checker, (constant && *constant) ? *constant : expr);
     g_expr_gen_depth--;
+    if (result) { result->llvm_value = codegen_drop_zero_sign(result->llvm_value); }
     return result;
 }
 

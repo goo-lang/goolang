@@ -2693,7 +2693,8 @@ LLVMValueRef codegen_coerce_to_type(CodeGenerator* codegen, LLVMValueRef v,
         if (fk == LLVMFloatTypeKind && tk == LLVMDoubleTypeKind)
             return LLVMBuildFPExt(codegen->builder, v, to, "coerce_fpext");
         if (fk == LLVMDoubleTypeKind && tk == LLVMFloatTypeKind)
-            return LLVMBuildFPTrunc(codegen->builder, v, to, "coerce_fptrunc");
+            // Go narrows only a constant here, and `-1e-50` is 0 in a float32.
+            return codegen_drop_zero_sign(LLVMBuildFPTrunc(codegen->builder, v, to, "coerce_fptrunc"));
     }
     return v;
 }
