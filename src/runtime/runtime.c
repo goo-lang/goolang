@@ -567,7 +567,8 @@ int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
     GOO_ASSERT((n <= 0) || (p != NULL));
     int64_t written = 0;
     while (written < n) {
-        ssize_t w = write(fd, p + written, (size_t)(n - written));
+        const int64_t left = n - written;
+        ssize_t w = write(fd, p + written, (size_t)left);
         if (w < 0) {
             int e = errno;
             if (e == EINTR) {
@@ -575,10 +576,10 @@ int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
             }
             if (e == EAGAIN) {
                 // The descriptor is non-blocking and full. Go waits for it too.
+                // If poll fails, the next write decides.
                 struct pollfd full = { .fd = fd, .events = POLLOUT };
-                if ((poll(&full, 1, -1) > 0) || (errno == EINTR)) {
-                    continue;
-                }
+                (void)poll(&full, 1, -1);
+                continue;
             }
             return -(int64_t)e;
         }
@@ -586,7 +587,7 @@ int64_t goo_fd_write_all(int fd, const char* p, int64_t n) {
             break;  // no progress; report what was written
         }
         // write(2) never reports more than it was asked for.
-        GOO_ASSERT((int64_t)w <= (n - written));
+        GOO_ASSERT((int64_t)w <= left);
         written += (int64_t)w;
     }
     return written;

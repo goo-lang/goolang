@@ -3549,10 +3549,10 @@ Cppcheck	misra-config	src/runtime/concurrency.c	200		Variable 'SS_DISABLE' is un
 Cppcheck	misra-config	src/runtime/concurrency.c	204		Variable 'SIGSTKSZ' is unknown	0fe9125b15faf5037cfa3c5db0c204fa5e7d7740e97fa9ed3e871aaacccc4193
 Cppcheck	misra-config	src/runtime/concurrency.c	505		Variable '__func__' is unknown	772ca25541311b34aa6b2fdb0450bdd26c4cd2b8632168aef9cfa5f2eb7b8709
 Cppcheck	misra-config	src/runtime/io.c	179		Variable 'EINTR' is unknown	29ae2267ca997992b8f338339afcefdbaaba2a9bbf48dcfc8bfe2b7d36395c21
-Cppcheck	misra-config	src/runtime/io.c	292		Variable 'EINTR' is unknown	b30bc0b49db7c95acaee4359d447e63ad34111ece9ece421f8d376799a191e49
 Cppcheck	misra-config	src/runtime/runtime.c	256		Variable '__ATOMIC_RELAXED' is unknown	428ce4d4032536360d88a2f32830bffce8eaf6eaefb8dea3e497797b33a8ba1c
 Cppcheck	misra-config	src/runtime/runtime.c	276		Variable '__ATOMIC_RELAXED' is unknown	f733273bfa56a47336bdcbcc8192111375376bcc2f3bbc4cf7bf938a9db0f2ff
 Cppcheck	misra-config	src/runtime/runtime.c	360		Variable '__ATOMIC_RELAXED' is unknown	428ce4d4032536360d88a2f32830bffce8eaf6eaefb8dea3e497797b33a8ba1c
+Cppcheck	misra-config	src/runtime/runtime.c	574		Variable 'EINTR' is unknown	f05012fbf5ee3e23d0dce4427add041ef8b4c5e65176a5886538a2b4d88a6f4a
 Cppcheck	nullPointerRedundantCheck	src/runtime/channels.c	199		Either the condition '!ch' is redundant or there is possible null pointer dereference: ch.	2311941e19c684c9dfed8fe038878b080ad3dd7ce16a6b677e075a73906460c4
 Cppcheck	nullPointerRedundantCheck	src/runtime/channels.c	405		Either the condition '!ch' is redundant or there is possible null pointer dereference: ch.	2311941e19c684c9dfed8fe038878b080ad3dd7ce16a6b677e075a73906460c4
 Cppcheck	readdirCalled	src/package/import_resolver.c	192		Non reentrant function 'readdir' called. For threadsafe applications it is recommended to use the reentrant replacement function 'readdir_r'.	342b776c469370bd7e4787daf673bbb8156c4b86a35071df9fa839159c4253bb
