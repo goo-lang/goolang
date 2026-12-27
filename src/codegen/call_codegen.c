@@ -1998,10 +1998,13 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             // the same "fmt" arms as an unaliased `fmt.Println(...)`.
             // codegen_generate_pkg_selector_call just below is deliberately
             // NOT switched to this: it looks up a SOURCE package's mangled
-            // `goo_pkg__<name>__<sel>` symbol, keyed by the package's own
-            // declared name (not its import path — those differ for a
+            // `goo_pkg__<name>__<sel>` symbol, keyed by the name of the
+            // registered package (not its import path — those differ for a
             // nested import like "unicode/utf8" -> "utf8"), a distinct
-            // identity from the shim table's canonical-import-path key.
+            // identity from the shim table's canonical-import-path key. That
+            // name is not the use-site identifier either: main's `import m
+            // "math"` gives the symbols of math the name `m`, and another
+            // package still writes `math.Max`.
             const char* dispatch_pkg = type_checker_pkg_dispatch_name(checker, pkg->name);
             // stdlib Phase 0 (Task 5): a call into a source-compiled package
             // (exports emitted as goo_pkg__<pkg>__<name>) routes here FIRST. If
@@ -2009,8 +2012,10 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             // arms below (the per-symbol FALLBACK, left untouched).
             {
                 int handled = 0;
+                const Variable* marker = type_checker_lookup_variable(checker, pkg->name);
+                const char* symbol_pkg = marker && marker->package ? marker->package->name : pkg->name;
                 ValueInfo* pv = codegen_generate_pkg_selector_call(
-                    codegen, checker, expr, pkg->name, sel->selector, &handled);
+                    codegen, checker, expr, symbol_pkg, sel->selector, &handled);
                 if (handled) return pv;
             }
             if (strcmp(dispatch_pkg, "fmt") == 0 && strcmp(sel->selector, "Println") == 0) {

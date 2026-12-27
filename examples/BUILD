@@ -89,6 +89,7 @@ _GOLDEN_PKG_DIRS = {
     "goopkg_probe": ["goopkg"],
     "iface_target_pkg": ["ifacepkg"],
     "iface_target_wide": ["ifacewide"],
+    "math_alias_probe": ["mathuser"],
     "multifile_probe": ["multifile"],
     "phase4_capstone_probe": ["p4pkg"],
     "package_const_value_probe": ["constother", "constvalue"],

@@ -1,8 +1,10 @@
 // The package math is part source and part shim. The alias of an import is only a name
-// of this file: `m` is also a local variable in goostd/math/fma.go.
+// of this file: `m` is also a local variable in goostd/math/fma.go, and mathuser
+// imports the same package with the name `math`.
 package main
 
 import (
+	"./mathuser"
 	"fmt"
 	m "math"
 )
@@ -10,4 +12,5 @@ import (
 func main() {
 	fmt.Println(m.Floor(-1.5), m.FMA(2, 3, 4), m.Nextafter32(1, 2) > 1, m.Sqrt(16), m.Float64bits(2)+1)
 	fmt.Println(m.Pi, m.MaxInt16, m.MaxFloat64)
+	fmt.Println(mathuser.Limit, mathuser.Clamp(3), mathuser.Clamp(-9), mathuser.Clamp(500), mathuser.Next(1))
 }

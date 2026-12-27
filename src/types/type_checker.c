@@ -1743,6 +1743,17 @@ static bool seed_package_own_shim_imports(TypeChecker* checker, ASTNode* imports
     return true;
 }
 
+static void seed_unaliased_shim_markers(TypeChecker* checker, const ASTNode* imports) {
+    for (const ASTNode* node = imports; node; node = node->next) {
+        const ImportSpecNode* spec = (const ImportSpecNode*)node;
+        if (node->type != AST_IMPORT_SPEC || !spec->path || spec->alias ||
+            !type_checker_is_plain_shim_import(spec->path)) {
+            continue;
+        }
+        type_checker_seed_package_marker(checker, spec->path, type_checker_find_package(checker, spec->path));
+    }
+}
+
 // stdlib Phase 0 (Task 4): type-check one imported package in its own scope,
 // then publish its exported (A-Z) top-level symbols into pkg->exports.
 //
@@ -1898,18 +1909,16 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     package_export_filter(checker->current_scope, pkg->exports, pkg);
     pkg->methods = package_methods(checker->current_scope);
 
-    // The file scopes are released here, before codegen runs, and deliberately
-    // NOT re-seeded as a union into the package scope. Codegen does re-enter the
-    // checker for some expressions, so re-seeding looked necessary — it is not.
-    // Measured, not assumed: with the union removed, a package function calling
-    // fmt.Println compiles and runs, examples/pkg_shim_share_probe (a package
-    // importing sync and time) passes, and far-halo-probe (goostd/lanes, which
-    // needs its own `import "far"`) passes. A package-qualified selector
-    // resolves through stdlib_package_lookup by name at codegen time, not
-    // through this scope chain. Re-seeding would have been dead code carrying a
-    // false claim.
+    // The file scopes are released here, before codegen runs. Codegen checks some
+    // expressions again, and a selector of a shim function resolves by name then. An
+    // export of a package that also has source (math.Max) needs the marker, and the main
+    // program can have given the global marker another name (`import m "math"`). So the
+    // package scope gets the marker of each import with no alias.
     PKG_FILE_SCOPE_CLEANUP();
 #undef PKG_FILE_SCOPE_CLEANUP
+    for (size_t i = 0; i < program_count; i++) {
+        seed_unaliased_shim_markers(checker, ((const ProgramNode*)programs[i])->imports);
+    }
     return checker->error_count == 0;
 }
 
