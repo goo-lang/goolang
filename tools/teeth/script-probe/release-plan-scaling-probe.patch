@@ -1,0 +1,20 @@
+diff --git a/src/types/release_decision.c b/src/types/release_decision.c
+index 26fa3b58..a338aa74 100644
+--- a/src/types/release_decision.c
++++ b/src/types/release_decision.c
+@@ -1667,7 +1667,14 @@ static void note_elem_writes(Collected* c, const LocalEscapeSummary* les) {
+         for (size_t i = 0; i < c->count; i++) {
+             LocalRecord* t = &c->items[i];
+             bool unknown = false;
+-            if (!expr_names_local(path, t->name, &unknown) && !unknown) {
++            const bool named = expr_names_local(path, t->name, &unknown) || unknown;
++            for (size_t k = 0; k < c->count; k++) {
++                LocalRecord* source = &c->items[k];
++                if (local_escape_may_hold(les, t->name, source->name) && named && t->declared && source != t) {
++                    source->elems_shared = true;
++                }
++            }
++            if (!named) {
+                 continue;
+             }
+             t->written_through_path = true;

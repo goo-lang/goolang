@@ -70,6 +70,20 @@ typedef struct {
     // the value changes nothing about when that exit happens.
     bool      block_escapes;
 
+    // The index of this name in the local_escape summary of the function, or
+    // ESCAPE_NO_SLOT. The tests below ask about pairs of locals, and a search by
+    // name for each pair made the plan slow (#694).
+    size_t    taint_slot;
+
+    // Something other than a direct store into this local can write into its
+    // array. Set by mark_shared_elems after the walk.
+    bool      elems_shared;
+
+    // For mark_shared_elems only: an element site stores into this local's
+    // slots, or writes through a path that names it.
+    bool      stored_into;
+    bool      written_through_path;
+
     // Declared by the loop HEADER -- the `i` of `for i := 0; ...`, or a range
     // clause's key/value name -- rather than by the body.
     //
@@ -109,13 +123,14 @@ typedef struct {
 
     // EVERY value ever bound to this name, in source order, borrowed AST nodes.
     //
-    // A NULL ENTRY IS REFUSED, NOT TRUSTED. It is tempting to read NULL as "no
-    // initialiser, so the slot is zeroed and a release is a no-op", and for
-    // `var s string` that is true. But note_declaration ALSO takes NULL for a
-    // select/type-switch bind (`v := <-ch`), where the slot holds a real value
-    // this walk simply did not describe. The two are indistinguishable here, so
-    // the rebound path treats NULL as unsafe and `var s string` + reassign waits
-    // for a row that separates them.
+    // A NULL ENTRY IS REFUSED, NOT TRUSTED. note_declaration takes NULL for a
+    // select or type-switch bind (`v := <-ch`), where the slot holds a real value
+    // that this walk did not describe.
+    //
+    // `var xs []T` has no value either, and there the slot is zero: a release of
+    // it does nothing. That declaration records ITSELF, its AST_VAR_DECL node, so
+    // the two cases stay apart. Only a slice does this. `var s string` and the
+    // other types still record NULL and wait for rows of their own.
     //
     // `bound_value` above is the FIRST of these and stays, because conditions 2
     // and owns_elems ask about the declaration specifically. This list is what
@@ -259,6 +274,10 @@ typedef struct {
     const char** addr_names;
     size_t       addr_count;
     bool         addr_unknown;
+    // The struct values with a field address `&s.f`, from
+    // returns_fresh_field_addr_taken. Only decide() reads it, for s itself.
+    const char** field_addr_names;
+    size_t       field_addr_count;
 } Collected;
 
 typedef struct {
@@ -297,6 +316,10 @@ static LocalRecord* intern_record(Collected* c, const char* name) {
     r->arena_depth = 0;
     r->declared = false;
     r->block_escapes = false;
+    r->taint_slot = ESCAPE_NO_SLOT;
+    r->elems_shared = false;
+    r->stored_into = false;
+    r->written_through_path = false;
     r->loop_header = false;
     r->min_decl_depth = INT_MAX;
     r->max_decl_depth = 0;
@@ -959,6 +982,12 @@ static void seed_names(WalkCtx* ctx, char** names, size_t name_count, ASTNode* v
     for (size_t i = 0; i < name_count; i++) note_declaration(ctx, names[i], single);
 }
 
+// `var xs []T`: a slice declared with no value.
+static bool declares_nil_slice(const VarDeclNode* n) {
+    const Type* t = n->base.node_type;
+    return !n->values && t && t->kind == TYPE_SLICE;
+}
+
 static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
     for (; stmt; stmt = stmt->next) {
         switch (stmt->type) {
@@ -981,6 +1010,12 @@ static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
 
             case AST_VAR_DECL: {
                 VarDeclNode* n = (VarDeclNode*)stmt;
+                if (declares_nil_slice(n)) {
+                    for (size_t i = 0; i < n->name_count; i++) {
+                        note_declaration(ctx, n->names[i], stmt);
+                    }
+                    break;
+                }
                 note_concat_operand_list(ctx, n->values);
                 seed_names(ctx, n->names, n->name_count, n->values);
                 break;
@@ -1244,6 +1279,13 @@ static void walk_stmts(WalkCtx* ctx, ASTNode* stmt) {
     }
 }
 
+// May `holder` hold the value of `source`? Two array reads: the slots replace a
+// search by name, which made the time of the plan grow too fast (#694).
+static bool record_may_hold(const LocalEscapeSummary* les, const LocalRecord* holder,
+                            const LocalRecord* source) {
+    return local_escape_may_hold_at(les, holder->taint_slot, source->taint_slot);
+}
+
 // ---------------------------------------------------------------------------
 // Condition 6 — the loop-carried store, read from local_escape's taint
 // ---------------------------------------------------------------------------
@@ -1293,7 +1335,7 @@ static void mark_block_escapes(Collected* c, const LocalEscapeSummary* les) {
             bool outlives = holder->declared
                             && (holder->min_decl_depth < r->max_decl_depth
                                 || holder->min_header_depth <= r->max_decl_depth);
-            if (outlives && local_escape_may_hold(les, holder->name, r->name)) {
+            if (outlives && record_may_hold(les, holder, r)) {
                 r->block_escapes = true;
             }
         }
@@ -1522,6 +1564,11 @@ static bool binding_is_owned(Collected* c, const ParamEscapeResult* pe, ASTNode*
     }
 
     switch (value->type) {
+        // `var xs []T`, see LocalRecord.values. The local owns the nil slice as
+        // it owns the empty one of `xs := []T{}`: nobody else can free it.
+        case AST_VAR_DECL:
+            return true;
+
         // A fresh composite is a fresh allocation, so the local owns it.
         case AST_STRUCT_LITERAL:
         case AST_SLICE_EXPR:      // a slice literal (SliceLitNode)
@@ -1615,15 +1662,16 @@ static bool value_is_release_safe(Collected* c, const ParamEscapeResult* pe,
 }
 
 // Does `value`, given to a whole slice local, bring only elements that the local
-// owns? nil brings none. A value whose elements this module cannot read, such as
-// the result of a Goo callee, answers false: the element release walks the whole
-// buffer, so one borrowed element is a use after free (#698).
+// owns? nil and a declaration with no value bring none. A value whose elements
+// this module cannot read, such as the result of a Goo callee, answers false: the
+// element release walks the whole buffer, so one borrowed element is a use after
+// free (#698).
 static bool value_elems_are_owned(Collected* c, const ParamEscapeResult* pe,
                                   const ASTNode* value) {
     if (!value) {
         return false;
     }
-    if (value->type == AST_LITERAL) {
+    if (value->type == AST_LITERAL || value->type == AST_VAR_DECL) {
         return true;
     }
     if (value->type != AST_SLICE_EXPR) {
@@ -1670,79 +1718,88 @@ static bool all_values_release_safe(Collected* c, const ParamEscapeResult* pe,
     return true;
 }
 
-// Can a store into local `holder`'s slots land in local `source`'s array?
+static bool address_taken(const Collected* c, const char* name);
+static bool expr_names_local(ASTNode* e, const char* target, bool* unknown);
+
+// Record how the element sites reach each local. A path that the scanner cannot
+// read counts as naming every local.
+static void note_elem_writes(Collected* c, const LocalEscapeSummary* les) {
+    for (size_t j = 0; j < c->elem_count; j++) {
+        ASTNode* path = c->elem_sites[j].path;
+        if (!path) {
+            LocalRecord* target = find_record(c, c->elem_sites[j].target);
+            if (target) {
+                target->stored_into = true;
+            }
+            continue;
+        }
+        for (size_t i = 0; i < c->count; i++) {
+            LocalRecord* t = &c->items[i];
+            bool unknown = false;
+            if (!expr_names_local(path, t->name, &unknown) && !unknown) {
+                continue;
+            }
+            t->written_through_path = true;
+            // A holders-only site hands over an element of t, see
+            // Collected.elem_sites. It is still a write into the array of t when
+            // t may hold itself, and local_escape says so for a declared local.
+            if (!c->elem_sites[j].holders_only || (t->declared && record_may_hold(les, t, t))) {
+                t->elems_shared = true;
+            }
+        }
+    }
+}
+
+// Mark each local whose array something other than a store into that local can
+// write. Such an array can take an element that no element site of the local
+// records, so a release of its elements could free memory that others own.
 //
-// Only if holder may share that array, and local_escape's taint is the sound
-// answer to "may holder hold source". It is also a coarse one: it cannot tell
-// holding the ARRAY from holding a value BUILT FROM an element, so a new slice
-// filled with `strings.ToUpper(w)` for each w of source reads as a holder. The
-// second test removes exactly that case: a holder whose every binding is a
-// fresh allocation only ever writes an array of its own, because its appends
-// grow that array and nothing rebinds it to another.
+// EACH HOLDER GETS ONE VISIT, whatever the number of element sites. The plan
+// once asked about each holder again for each site and each source, and a
+// function with 400 locals compiled for more than a minute (#694).
 //
 // WHY AN UNDECLARED HOLDER IS SKIPPED, as in mark_block_escapes: a parameter,
 // named result or global holding source's array makes source escape, and
 // condition 1 already refuses it.
-static bool store_may_reach_array(Collected* c, const ParamEscapeResult* pe,
-                                  const LocalEscapeSummary* les,
-                                  const char* holder, const char* source) {
-    const LocalRecord* h = find_record(c, holder);
-    if (!h || !h->declared) {
-        return false;
-    }
-    if (!local_escape_may_hold(les, holder, source)) {
-        return false;
-    }
-    return !all_values_release_safe(c, pe, h);
-}
-
-// Does another local whose address is taken hold `source`'s value? `q := p[:];
-// r := &q[0]; *r = v` writes p's slot 0 through r, a store no element site
-// records: condition 8 refuses q, but p reads as unaliased. So the address of
-// any holder of p counts against p's elements, exactly as the address of p
-// itself does (where condition 8 refuses p outright).
-static bool address_taken(const Collected* c, const char* name);
-
-static bool addr_taken_holder(Collected* c, const LocalEscapeSummary* les,
-                              const char* source) {
+//
+// A declared holder writes into the arrays that it may hold in three ways:
+//
+// 1. ITS ADDRESS IS TAKEN. `q := p[:]; r := &q[0]; *r = v` writes p's slot 0
+//    through r, a store no element site records: condition 8 refuses q, but p
+//    reads as unaliased. So the address of any holder of p counts against p's
+//    elements, exactly as the address of p itself does (where condition 8
+//    refuses p outright).
+//
+// 2. A WRITE THROUGH A PATH THAT NAMES IT (`q[0]`, `b.f`). No fresh-holder
+//    exemption here: b being a fresh struct literal says nothing about the array
+//    in its field b.f.
+//
+// 3. A STORE INTO ITS SLOTS (`q := nm`, `q := nm[:1]`). It lands in source's
+//    array only if the holder may share that array, and local_escape's taint is
+//    the sound answer to "may holder hold source". It is also a coarse one: it
+//    cannot tell holding the ARRAY from holding a value BUILT FROM an element,
+//    so a new slice filled with `strings.ToUpper(w)` for each w of source reads
+//    as a holder. The test of the holder's values removes exactly that case: a
+//    holder whose every binding is a fresh allocation only ever writes an array
+//    of its own, because its appends grow that array and nothing rebinds it to
+//    another.
+static void mark_shared_elems(Collected* c, const ParamEscapeResult* pe,
+                              const LocalEscapeSummary* les) {
+    note_elem_writes(c, les);
     for (size_t i = 0; i < c->count; i++) {
-        const LocalRecord* t = &c->items[i];
-        if (!t->declared || strcmp(t->name, source) == 0) {
+        const LocalRecord* holder = &c->items[i];
+        const bool writes = holder->written_through_path || address_taken(c, holder->name)
+                            || (holder->stored_into && !all_values_release_safe(c, pe, holder));
+        if (!holder->declared || !writes) {
             continue;
         }
-        if (address_taken(c, t->name) && local_escape_may_hold(les, t->name, source)) {
-            return true;
+        for (size_t k = 0; k < c->count; k++) {
+            LocalRecord* source = &c->items[k];
+            if (source != holder && record_may_hold(les, holder, source)) {
+                source->elems_shared = true;
+            }
         }
     }
-    return false;
-}
-
-// Can a write into the array reached through `path` (`q[0]`, `b.f`) land in
-// local `source`'s array? Yes when the path names source itself, or names a
-// declared local that may hold it. No fresh-holder exemption here: b being a
-// fresh struct literal says nothing about the array in its field b.f.
-static bool expr_names_local(ASTNode* e, const char* target, bool* unknown);
-
-static bool path_may_reach_array(Collected* c, const LocalEscapeSummary* les,
-                                 ASTNode* path, const char* source,
-                                 bool holders_only) {
-    bool unknown = false;
-    if (!holders_only && (expr_names_local(path, source, &unknown) || unknown)) {
-        return true;
-    }
-    for (size_t i = 0; i < c->count; i++) {
-        const LocalRecord* t = &c->items[i];
-        if (!t->declared) {
-            continue;
-        }
-        if (!local_escape_may_hold(les, t->name, source)) {
-            continue;
-        }
-        if (expr_names_local(path, t->name, &unknown) || unknown) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // Does any expression under `e` name `target`?
@@ -1997,6 +2054,9 @@ static void collected_free(Collected* c) {
     free(c->addr_names);
     c->addr_names = NULL;
     c->addr_count = 0;
+    free(c->field_addr_names);
+    c->field_addr_names = NULL;
+    c->field_addr_count = 0;
 }
 
 // Is `&name` taken anywhere in the function? Fails closed: an unreadable walk
@@ -2009,6 +2069,15 @@ static bool address_taken(const Collected* c, const char* name) {
     GOO_ASSERT(c->addr_count == 0U || c->addr_names != NULL);
     for (size_t i = 0; i < c->addr_count; i++) {
         if (strcmp(c->addr_names[i], name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool field_address_taken(const Collected* c, const char* name) {
+    for (size_t i = 0; i < c->field_addr_count; i++) {
+        if (strcmp(c->field_addr_names[i], name) == 0) {
             return true;
         }
     }
@@ -2166,7 +2235,13 @@ static ReleaseVerdict decide(const Collected* c, const LocalRecord* r,
     // free: the right-hand side is complete when the release runs.
     //
     // local_escape cannot see (b) or (c), so nothing else refuses them.
-    bool addr_taken = address_taken(c, r->name);
+    // A FIELD ADDRESS `&s.f` OF A STRUCT VALUE counts here for s only. It says
+    // nothing about the freshness of s or about a slice that s holds, so
+    // addr_names does not contain it. No release frees the fields of a struct
+    // today, and this refusal must be in place before one does. ITS COST: a
+    // record is one NAME, so another variable s in another block is refused too
+    // (row 149).
+    bool addr_taken = address_taken(c, r->name) || field_address_taken(c, r->name);
     if (r->binding_count > 1 || r->self_appended || addr_taken) {
         if (has_alias((Collected*)c, pe, r->name)) return RELEASE_NO_ALIASED;
     }
@@ -2217,12 +2292,13 @@ static void copy_go_calls(ReleasePlanFunction* pf, const LocalEscapeSummary* les
     pf->go_calls = xcalloc(les->go_call_count, sizeof(ReleaseGoCall));
     pf->go_call_count = les->go_call_count;
     for (size_t k = 0; k < les->go_call_count; k++) {
-        const ASTNode* call = les->go_calls[k].call;
-        pf->go_calls[k].call = call;
+        pf->go_calls[k].call = les->go_calls[k].call;
         pf->go_calls[k].held = xcalloc(pf->count, sizeof(bool));
-        for (size_t i = 0; i < pf->count; i++) {
-            pf->go_calls[k].held[i] =
-                local_escape_go_call_holds(les, call, pf->decisions[i].local_name);
+    }
+    for (size_t i = 0; i < pf->count; i++) {
+        const size_t slot = local_escape_local_index(les, pf->decisions[i].local_name);
+        for (size_t k = 0; k < les->go_call_count; k++) {
+            pf->go_calls[k].held[i] = local_escape_go_call_holds(les, k, slot);
         }
     }
 }
@@ -2280,9 +2356,16 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
                         .in_loop_header = false, };
         walk_stmts(&ctx, ((FuncDeclNode*)d)->body);
         c.addr_unknown = !returns_fresh_addr_taken((FuncDeclNode*)d, &c.addr_names,
-                                                   &c.addr_count);
+                                                   &c.addr_count)
+                         || !returns_fresh_field_addr_taken((FuncDeclNode*)d, &c.field_addr_names,
+                                                            &c.field_addr_count);
         note_calls(&c, (FuncDeclNode*)d);
-        mark_block_escapes(&c, local_escape_find_summary(le, name));
+        const LocalEscapeSummary* les = local_escape_find_summary(le, name);
+        for (size_t i = 0; i < c.count; i++) {
+            c.items[i].taint_slot = local_escape_local_index(les, c.items[i].name);
+        }
+        mark_block_escapes(&c, les);
+        mark_shared_elems(&c, pe, les);
 
         // fn_count counted this same list of declarations, less the methods
         // skipped above, and plan->count rises at most once per one of them.
@@ -2290,15 +2373,17 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
         ReleasePlanFunction* pf = &plan->functions[plan->count];
         pf->function_name = xstrdup(name);
         pf->count = 0;
-        pf->decisions = c.count ? calloc(c.count, sizeof(ReleaseDecision)) : NULL;
-        if (!pf->function_name || (c.count && !pf->decisions)) {
+        // The walk is complete, so no local is added below. One entry for each.
+        const size_t local_count = c.count;
+        pf->decisions = local_count ? calloc(local_count, sizeof(ReleaseDecision)) : NULL;
+        if (!pf->function_name || (local_count && !pf->decisions)) {
             free(pf->function_name);
             free(pf->decisions);
             collected_free(&c);
             continue;   // drop this function; a missing entry refuses, which is safe
         }
 
-        for (size_t i = 0; i < c.count; i++) {
+        for (size_t i = 0; i < local_count; i++) {
             pf->decisions[i].local_name = xstrdup(c.items[i].name);
             if (!pf->decisions[i].local_name) continue;
             pf->decisions[i].verdict = decide(&c, &c.items[i], pe, le, name);
@@ -2331,29 +2416,17 @@ ReleasePlan* release_plan_analyze(ASTNode* program) {
         // the appended one is not, and one walk cannot tell them apart at
         // runtime. Refusing the whole local is the only safe answer, and elem
         // row 8 pins it.
-        const LocalEscapeSummary* les = local_escape_find_summary(le, name);
         for (size_t i = 0; i < pf->count; i++) {
             const char* nm = pf->decisions[i].local_name;
             if (!nm) continue;
+            const LocalRecord* r = find_record(&c, nm);
             bool any = false;
-            bool all_owned = !addr_taken_holder(&c, les, nm)
+            bool all_owned = r && !r->elems_shared
                              && !goroutine_may_hold(le, name, nm)
                              && bound_elems_are_owned(&c, pe, nm);
             for (size_t j = 0; j < c.elem_count && all_owned; j++) {
-                if (c.elem_sites[j].path) {
-                    if (path_may_reach_array(&c, les, c.elem_sites[j].path, nm,
-                                             c.elem_sites[j].holders_only)) {
-                        all_owned = false;
-                    }
-                    continue;
-                }
-                const char* target = c.elem_sites[j].target;
-                if (strcmp(target, nm) != 0) {
-                    // A store into ANOTHER local lands in nm's array when that
-                    // local shares it (`q := nm`, `q := nm[:1]`).
-                    if (store_may_reach_array(&c, pe, les, target, nm)) {
-                        all_owned = false;
-                    }
+                // note_elem_writes read the sites of the other locals.
+                if (c.elem_sites[j].path || strcmp(c.elem_sites[j].target, nm) != 0) {
                     continue;
                 }
                 any = true;

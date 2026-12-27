@@ -285,13 +285,29 @@ length while the block count holds. The figures in this section are for a progra
   Measured 2026-12-12 on the census corpus: 3 locals, RELEASE_OK 401 -> 398,
   all in examples/method_value_probe.goo (`pc`, `c2`, `c3`), and no other
   verdict changes. No use-after-free class is known open as of this fix.
-- **LATENT: `&s.f` with no index is not an address of s.** `set(&s.f, v)`
-  and `p := &s.f; *p = v` leave s RELEASE_OK (reviewed and measured
-  2026-12-12). Harmless TODAY only because no release frees a struct's
-  fields: a value struct literal is never released, and `s := &S{...}`
-  is released with `dtor=none` (valgrind clean on both). The day a struct
-  release frees its string, slice or map fields, this frees the caller's v.
-  Extend `addr_root_name` (returns_fresh.c) before or with that change.
+- **`&s.f` is an address of s when s is a struct VALUE.** `set(&s.f, v)` and
+  `p := &s.f; *p = v` change what s holds, so s never reads RELEASE_OK
+  (`addr_target`, returns_fresh.c). It counts for the verdict
+  of s only: a constructor that fills `&s.f` of its result still returns a fresh
+  object, and its caller keeps its releases. Through a pointer,
+  `&p.f` or `&s.q.f`, the address is in the object and not in the variable. It
+  does not count, and p keeps its release: a rule that counts it leaks each
+  object of `for { p := &T{}; read(&p.n) }`.
+  COSTS: verdicts are for a name, so a different variable s in another block of
+  the function is refused too and leaks. No program of the repository has this.
+  STILL LATENT for the fields of `*p`: `p := &S{f: d}; set(&p.f, v)` puts the
+  caller's v into the object, and p is released with `dtor=none`. The day that
+  release frees the fields too, it frees v. Such a change must refuse the
+  fields of a p that has a field address taken.
+- **`var xs []T` starts as an owned slice**, the same as `xs := []T{}`: a
+  release of the nil slice does nothing. The record holds the declaration
+  itself as the first value (`declares_nil_slice`, release_decision.c). A NULL
+  value still means "not readable" and refuses, because a `select` or a type
+  switch binds a real value that way.
+  LIMITS: only slices do this. `var s string`, `var p *T` and `var m map[K]V`
+  still read NOT_OWNED after an assignment. And `returns_fresh` does not know
+  the declaration, so the caller of a function that returns its `var out []T`
+  does not release the result. `out := []T{}` has no such limit.
 - **A slice owns its elements only if nothing else can write its array.**
   The exit walk of a slice's elements (`owns_elems`) frees every slot, so a
   value any other path put there is freed with it. Until fix/arc-elem-store
@@ -304,6 +320,10 @@ length while the block count holds. The figures in this section are for a progra
   `b.f[0] = v`; and a callee that writes its argument, `fill(xs, v)`.
   release_decision now records every such write, finding calls and appends
   through returns_fresh_calls, the same complete scan condition 8 uses.
+  `mark_shared_elems` visits each local that can write such an array one time.
+  Do not ask about each write again for each slice: that made
+  a function with 400 variables compile for more than a minute (#694), and
+  `release_plan_scaling_probe` holds the cost.
   WHAT IT COSTS: passing a slice to ANY callee refuses its element
   ownership, because no summary says what a callee does to a slice's
   elements. The exceptions are `len`, `cap` and `strings.Join`, each with a

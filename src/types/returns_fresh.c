@@ -78,6 +78,8 @@ typedef struct {
     size_t        binding_count, binding_cap;
     const char**  addr_taken;   // every name that `&name` or a closure reaches
     size_t        addr_count, addr_cap;
+    const char**  field_addr;   // every struct value s with a `&s.f`
+    size_t        field_addr_count, field_addr_cap;
     ASTNode**     calls;        // every call expression, at any depth
     size_t        call_count, call_cap;
     FreshReturn*  returns;
@@ -96,34 +98,56 @@ static void scan_push_name(const char*** arr, size_t* len, size_t* cap, const ch
     (*arr)[(*len)++] = name;
 }
 
-// The local whose storage `&operand` points into, or NULL for none.
+// What `&operand` points into.
+typedef enum {
+    ADDR_OF_NOTHING,   // no local's own storage
+    ADDR_OF_LOCAL,     // the local's slot, or the array that the local owns
+    ADDR_OF_FIELD      // a field of a local that is a struct VALUE
+} AddrTarget;
+
+// The kind of the storage that `&operand` points into, and the local in *name.
 //
 // `&x` is x's own slot. `&xs[i]` (and `&xs[i].f`, `&xs[i][j]`) points into
 // xs's array, which is xs's to free: a write through it puts a value in a slot
 // no element site records, and a self-append that outgrows the array frees
 // memory the pointer still names. Both are condition 8's case, so the root
-// counts as address-taken. A chain with no index (`&s.f`) keeps its old
-// answer, none: this change is about arrays.
-static const char* addr_root_name(ASTNode* operand) {
+// counts as address-taken.
+//
+// `&s.f` is a part of s's slot when s is a struct VALUE. A write through it
+// changes what s holds, but it cannot replace s, so it is a kind of its own.
+//
+// A FIELD THROUGH A POINTER IS NOT IN THE VARIABLE. `&p.f` with p a pointer (and
+// `&s.q.f` with s.q one) points into the object, so a write through it cannot
+// change which object p owns, and p keeps its release. local_escape follows the
+// address itself and refuses p when the address outlives p. A release of the
+// FIELDS of *p is a different question, which this answer does not cover: such a
+// change must count these addresses too. An operand of unknown type counts as a
+// value.
+static AddrTarget addr_target(ASTNode* operand, const char** name) {
     bool through_index = false;
+    bool through_pointer = false;
     ASTNode* n = operand;
     while (n) {
         if (n->type == AST_IDENTIFIER) {
+            *name = ((IdentifierNode*)n)->name;
             if (n == operand || through_index) {
-                return ((IdentifierNode*)n)->name;
+                return ADDR_OF_LOCAL;
             }
-            return NULL;
+            return through_pointer ? ADDR_OF_NOTHING : ADDR_OF_FIELD;
         }
         if (n->type == AST_INDEX_EXPR) {
             through_index = true;
             n = ((IndexExprNode*)n)->expr;
         } else if (n->type == AST_SELECTOR_EXPR) {
             n = ((SelectorExprNode*)n)->expr;
+            if (n && n->node_type && n->node_type->kind == TYPE_POINTER) {
+                through_pointer = true;
+            }
         } else {
-            return NULL;
+            return ADDR_OF_NOTHING;
         }
     }
-    return NULL;
+    return ADDR_OF_NOTHING;
 }
 
 // A selector used as a VALUE whose type is a function is a method value (or a
@@ -230,9 +254,18 @@ static void scan_expr(FreshScan* s, ASTNode* e) {
         case AST_UNARY_EXPR: {
             UnaryExprNode* u = (UnaryExprNode*)e;
             if (u->operator == TOKEN_BIT_AND) {
-                const char* name = addr_root_name(u->operand);
-                if (name) {
-                    scan_push_name(&s->addr_taken, &s->addr_count, &s->addr_cap, name);
+                const char* name = NULL;
+                switch (addr_target(u->operand, &name)) {
+                    case ADDR_OF_LOCAL:
+                        scan_push_name(&s->addr_taken, &s->addr_count, &s->addr_cap, name);
+                        break;
+                    case ADDR_OF_FIELD:
+                        scan_push_name(&s->field_addr, &s->field_addr_count, &s->field_addr_cap,
+                                       name);
+                        break;
+                    case ADDR_OF_NOTHING:
+                    default:
+                        break;
                 }
             }
             scan_expr(s, u->operand);
@@ -582,6 +615,7 @@ static void scan_free(FreshScan* s) {
     free(s->scope);
     free(s->bindings);
     free(s->addr_taken);
+    free(s->field_addr);
     free(s->calls);
     free(s->returns);
 }
@@ -602,6 +636,24 @@ bool returns_fresh_addr_taken(FuncDeclNode* decl, const char*** names_out,
     *names_out = scan.addr_taken;
     *count_out = scan.addr_count;
     scan.addr_taken = NULL;
+    scan_free(&scan);
+    return readable;
+}
+
+bool returns_fresh_field_addr_taken(FuncDeclNode* decl, const char*** names_out,
+                                    size_t* count_out) {
+    *names_out = NULL;
+    *count_out = 0U;
+    if (!decl || !decl->body) {
+        return true;
+    }
+    FreshScan scan = {0};
+    scan_stmts(&scan, decl->body, decl->return_type != NULL);
+    bool readable = !scan.unreadable;
+    // The array moves to the caller; scan_free then frees the rest.
+    *names_out = scan.field_addr;
+    *count_out = scan.field_addr_count;
+    scan.field_addr = NULL;
     scan_free(&scan);
     return readable;
 }
