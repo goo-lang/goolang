@@ -27,10 +27,10 @@
 #   2. Package VALUE members            (os.Args, os.Stdout — expression_checker.c)
 #   2b. math constants                  (expression_helpers.c: the goo_math_const table,
 #                                        which expression_checker.c reads for math.<Name>)
-#   3. time.Duration constants          (type_checker.c: time_export_value calls)
-#   4. Seeded package funcs             (type_checker.c: shim_export_func calls, package
+#   3. time.Duration constants          (package_exports.c: time_export_value calls)
+#   4. Seeded package funcs             (package_exports.c: shim_export_func calls, package
 #                                        taken from the enclosing seed_<pkg>_package_exports)
-#   5. Seeded methods                   (type_checker.c: sync_export_method + time_export_method)
+#   5. Seeded methods                   (package_exports.c: sync_export_method + time_export_method)
 #   6a. goostd exported funcs           (^func [A-Z] in the REAL stdlib source
 #      dirs, listed in tests/stdlib/goostd-packages.txt; test-only goostd packages like
 #      kinds/shapes/mypkg/pkgcheck/fwdref/cpkg are compiler-test fixtures, not
@@ -40,7 +40,7 @@
 #      `func` and the name — so they used to be extracted not at all.
 #
 # Robustness: every extraction step asserts a sane MINIMUM count and dies
-# loudly if it comes up short — a shim_signatures.c/type_checker.c rename or
+# loudly if it comes up short — a shim_signatures.c/package_exports.c rename or
 # move that broke the awk/sed/grep patterns below must be a hard failure,
 # never a silent "extracted zero symbols, vacuously PASS".
 #
@@ -117,11 +117,9 @@ fi
 cd "$REPO_ROOT" || exit 1
 
 SHIM_SRC="src/types/shim_signatures.c"
-# P6 M2-B1 Task 10: seed_sync_package_exports/seed_time_package_exports (and
-# the time_export_*/sync_export_method calls inside them) moved from goo.c
-# to type_checker.c so a vendored/local package's own `import "sync"`/`"time"`
-# can seed them too (not just main's). Sections 3/4/5 below grep this file.
-SEED_SRC="src/types/type_checker.c"
+# The seed_<pkg>_package_exports functions and their export calls are here.
+# Sections 3/4/5 below grep this file.
+SEED_SRC="src/types/package_exports.c"
 EXPR_CHECKER="src/types/expression_checker.c"
 MATH_CONST_SRC="src/types/expression_helpers.c"
 EXAMPLES_DIR="examples"
@@ -485,7 +483,7 @@ while IFS= read -r name; do
     record "math.${name}" "\\bmath\\.${name}\\b" "math.${name}"
 done <<< "$math_names"
 
-# --- 3. time.Duration constants (type_checker.c: time_export_value calls) --
+# --- 3. time.Duration constants (package_exports.c: time_export_value calls) --
 time_value_pairs="$(grep -oE 'time_export_value\(pkg, "[A-Za-z0-9_]+"' "$SEED_SRC" \
     | sed -E 's/time_export_value\(pkg, "([A-Za-z0-9_]+)"/time \1/')"
 
@@ -502,7 +500,7 @@ while IFS=' ' read -r pkg name; do
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\b" "${pkg}.${name}"
 done <<< "$time_value_pairs"
 
-# --- 4. Seeded package-level funcs (type_checker.c: shim_export_func calls) -
+# --- 4. Seeded package-level funcs (package_exports.c: shim_export_func calls) -
 # The package is taken from the ENCLOSING seed_<pkg>_package_exports function,
 # never assumed: shim_export_func is shared by every bespoke shim (time and
 # testing today), and hard-coding "time" here silently filed testing.Run and
@@ -532,7 +530,7 @@ while IFS=' ' read -r pkg name; do
     record "${pkg}.${name}" "\\b${pkg}\\.${name}\\(" "${pkg}.${name}"
 done <<< "$time_func_pairs"
 
-# --- 5. Seeded methods (type_checker.c: sync_export_method + time_export_method) -
+# --- 5. Seeded methods (package_exports.c: sync_export_method + time_export_method) -
 # "pkg name" pairs. The receiver package is the one of the ENCLOSING
 # seed_<pkg>_package_exports (as in section 4), not the prefix of the export
 # call: sync_export_method also seeds os.File.Write, which has no os_ prefix.

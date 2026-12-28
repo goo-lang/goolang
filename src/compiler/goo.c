@@ -32,6 +32,7 @@ static const Position kNoPos = {0};
 #include "codegen.h"
 #include "freestanding.h"
 #include "src/codegen/backend.h"
+#include "src/types/package_exports.h"
 // #include "errors/error.h"  // TODO: Update to use new error API
 #include "runtime.h"
 #include "import_resolver.h"
@@ -1117,8 +1118,8 @@ static bool is_stdlib_shim_import(const char* path) {
 // exports scope on the seeded Package is harmless for fmt/os/math/errors.
 // P4.7: sync is the one shim package whose exports scope is NOT left empty
 // — seed_sync_package_exports/seed_time_package_exports (src/types/
-// type_checker.c, shared with that file's own-import seeding path) populate
-// it — because sync exports TYPES with METHODS, which stdlib_package_lookup's
+// package_exports.c, shared with type_checker.c's own-import seeding path)
+// populate it — because sync exports TYPES with METHODS, which stdlib_package_lookup's
 // per-symbol table cannot model (it only ever returns a bare Type for a
 // (package, name) pair, never a method set). Returns false on OOM.
 static bool seed_imported_stdlib_markers(TypeChecker* checker, ASTNode* imports) {

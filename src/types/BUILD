@@ -252,6 +252,19 @@ goo_cc_library(
     ],
 )
 
+# What the shim packages with method sets export. type_checker.c and goo.c use it.
+goo_cc_library(
+    name = "package_exports",
+    srcs = ["package_exports.c"],
+    hdrs = ["package_exports.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+    ],
+)
+
 # The full front-end type checker: Makefile:119 GOO_TYPES_SRCS, minus the five
 # units already declared above as their own libraries, which are picked up as
 # deps instead. Splitting them out is deliberate -- it is the fine-grained
@@ -314,6 +327,7 @@ goo_cc_library(
         ":eval_order",
         ":local_escape",
         ":nonretaining",
+        ":package_exports",
         ":param_escape",
         ":release_decision",
         ":returns_fresh",
