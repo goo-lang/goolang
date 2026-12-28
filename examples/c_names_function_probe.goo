@@ -1,0 +1,98 @@
+// The names of C functions are ordinary names in Goo (#723). A function of the program
+// must not replace the C function, and the C function must not replace it: the
+// optimiser knows sqrt, exp and abs by their names.
+package main
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+)
+
+func write(x int) int { return x + 0 }
+func read(x int) int { return x + 1 }
+func open(x int) int { return x + 2 }
+func close(x int) int { return x + 3 }
+func send(x int) int { return x + 4 }
+func recv(x int) int { return x + 5 }
+func poll(x int) int { return x + 6 }
+func strlen(x int) int { return x + 7 }
+func strcmp(x int) int { return x + 8 }
+func memcpy(x int) int { return x + 9 }
+func memmove(x int) int { return x + 10 }
+func memset(x int) int { return x + 11 }
+func memcmp(x int) int { return x + 12 }
+func malloc(x int) int { return x + 13 }
+func calloc(x int) int { return x + 14 }
+func realloc(x int) int { return x + 15 }
+func free(x int) int { return x + 16 }
+func printf(x int) int { return x + 17 }
+func puts(x int) int { return x + 18 }
+func fwrite(x int) int { return x + 19 }
+func exit(x int) int { return x + 20 }
+func abort(x int) int { return x + 21 }
+func getenv(x int) int { return x + 22 }
+func qsort(x int) int { return x + 23 }
+func signal(x int) int { return x + 24 }
+func time(x int) int { return x + 25 }
+func nanosleep(x int) int { return x + 26 }
+func pthread_create(x int) int { return x + 27 }
+func sqrt(x float64) float64 { return x + 100 }
+func exp(x float64) float64 { return x + 100 }
+func log(x float64) float64 { return x + 100 }
+func sin(x float64) float64 { return x + 100 }
+func cos(x float64) float64 { return x + 100 }
+func pow(x float64) float64 { return x + 100 }
+func floor(x float64) float64 { return x + 100 }
+func fabs(x float64) float64 { return x + 100 }
+func abs(x int32) int32 { return x + 100 }
+func stdout() string { return "mine" }
+
+// The runtime has functions with these names, and codegen calls them.
+var released int
+
+func goo_alloc(n int) *int       { return &released }
+func goo_release(p *int)         { released++ }
+func goo_print_int(x int) string { return "own" }
+
+type file struct{ n int }
+
+func (f *file) write(x int) { f.n = f.n + x }
+
+// work uses the runtime: text, slices, maps, strings, conversions and math.
+func work() {
+	s := "a"
+	for i := 0; i < 3; i++ {
+		s += "b"
+	}
+	x := []int{3, 1, 2}
+	x = append(x, len(s))
+	m := map[string]int{s: 7}
+	n, err := strconv.Atoi("12")
+	big := [40]int{1, 2}
+	copied := big
+	fmt.Println(s, s == "abbb", x, m["abbb"], n, err == nil, strings.ToUpper(s), copied[1])
+	fmt.Println(math.Sqrt(16), math.Pow(2, 3), math.Exp(0), math.Log(1), math.Sin(0), math.Cos(0))
+	fmt.Printf("%d %s\n", 5, s)
+}
+
+func main() {
+	work()
+	fmt.Println(write(1), read(1), open(1), close(1), send(1), recv(1), poll(1))
+	fmt.Println(strlen(1), strcmp(1), memcpy(1), memmove(1), memset(1), memcmp(1), malloc(1))
+	fmt.Println(calloc(1), realloc(1), free(1), printf(1), puts(1), fwrite(1), exit(1))
+	fmt.Println(abort(1), getenv(1), qsort(1), signal(1), time(1), nanosleep(1), pthread_create(1))
+	fmt.Println(sqrt(4), exp(4), log(1), sin(0), cos(0), pow(2), floor(1.5), fabs(-1))
+	fmt.Println(abs(1), abs(-1), stdout())
+	f := file{}
+	f.write(3)
+	g := write
+	fmt.Println(f.n, g(5))
+	done := make(chan int)
+	go func() { done <- read(1) }()
+	fmt.Println(<-done)
+	goo_release(goo_alloc(1))
+	fmt.Println(released, *goo_alloc(2), goo_print_int(3))
+	defer free(1)
+}

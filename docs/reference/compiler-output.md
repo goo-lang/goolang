@@ -66,6 +66,24 @@ Gated by `//tests/probes:freestanding_probe` (`scripts/freestanding_probe.sh`). 
 and runs it. The machine must run 32-bit programs and have `qemu-arm` and `qemu-riscv64`
 (package `qemu-user`). If one of these is missing, the gate fails.
 
+## Symbol names
+
+A top-level name `x` of package `main` has the symbol `goo_main.x`, and a name of
+another package `p` has `goo_pkg__p__x`. `objdump`, `gdb`, `valgrind` and `--emit-llvm`
+show these names. With the bare name, the program and C shared one name space: a function
+`write` of the program replaced the C function inside the runtime, and the optimiser took a
+function `exp` for the C function (#723).
+
+`codegen_symbol_name` gives the name when codegen makes the symbol. So the program can also
+have a function with the name of a runtime function (`goo_alloc`). Four kinds of symbol keep
+their names: `main`, an `extern "C"` declaration, a method (`T__m`) or an instance of a generic
+function (`f__int64`), and each name of package `main` in an object of `--target`.
+
+A gate that looks for a function of a fixture must use the symbol, not the source name. A gate
+that proves an absence needs a control for this reason, because a wrong name is always absent.
+
+Gated by the fixtures `examples/c_names_*_probe.goo` and `extern_c_memcmp_probe.goo`.
+
 ## Linking
 
 `bin/goo` links a program by forking the system C toolchain: `gcc` on Linux,

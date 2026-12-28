@@ -1714,8 +1714,7 @@ static int func_decl_has_comptime_param(FuncDeclNode* fd) {
 // 0.02 s and leaves ONE function, because Repeat then inlines into main.
 //
 // Two things are deliberately NOT touched. `main` and everything in the main
-// package: codegen_package_symbol_name returns NULL there
-// (checker->current_package is NULL), so this is a no-op for them. And a
+// package (checker->current_package is NULL), so this is a no-op for them. And a
 // symbol_override — the seeded-shim method adapters — whose name is chosen to
 // be resolvable under the ordinary mangled symbol, which is why the guard
 // compares the pointer rather than just testing pkg_mangled for NULL.
@@ -1723,11 +1722,18 @@ static int func_decl_has_comptime_param(FuncDeclNode* fd) {
 // ONE owner for this rule, called from both the predeclare pass and the
 // definition site. Gated by scripts/dead_package_code_probe.sh, which fails if
 // a known-unreachable package function reappears in the -O2 IR.
-static void codegen_set_package_linkage(LLVMValueRef fn,
+static void codegen_set_package_linkage(const TypeChecker* checker, LLVMValueRef fn,
                                         const char* pkg_mangled,
                                         const char* symbol_name) {
-    if (!fn || !pkg_mangled || symbol_name != pkg_mangled) return;
+    if (!checker->current_package || !fn || !pkg_mangled || symbol_name != pkg_mangled) return;
     LLVMSetLinkage(fn, LLVMInternalLinkage);
+}
+
+// NULL: the symbol is EMIT_NAME, the name of the function or `T__m` for a method.
+static char* function_symbol_name(const CodeGenerator* codegen, TypeChecker* checker, const FuncDeclNode* func_decl,
+                                  const char* emit_name) {
+    return func_decl->receiver ? codegen_package_symbol_name(checker, emit_name)
+                               : codegen_symbol_name(codegen, checker, emit_name);
 }
 
 static int codegen_predeclare_function(CodeGenerator* codegen, TypeChecker* checker,
@@ -1768,7 +1774,7 @@ static int codegen_predeclare_function(CodeGenerator* codegen, TypeChecker* chec
         }
     }
     const char* symbol_name = emit_name;
-    char* pkg_mangled = codegen_package_symbol_name(checker, emit_name);
+    char* pkg_mangled = function_symbol_name(codegen, checker, func_decl, emit_name);
     if (pkg_mangled) symbol_name = pkg_mangled;
 
     // Idempotent: only create if not already present (a later reached decl, or a
@@ -1799,7 +1805,7 @@ static int codegen_predeclare_function(CodeGenerator* codegen, TypeChecker* chec
             LLVMTypeRef function_type =
                 LLVMFunctionType(llvm_return_type, param_types, param_count, 0);
             LLVMValueRef predecl = LLVMAddFunction(codegen->module, symbol_name, function_type);
-            codegen_set_package_linkage(predecl, pkg_mangled, symbol_name);
+            codegen_set_package_linkage(checker, predecl, pkg_mangled, symbol_name);
         }
         if (param_types) free(param_types);
     }
@@ -1850,15 +1856,14 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
 
     // stdlib Phase 0 (Task 4): a non-main package's top-level functions (plain
     // AND methods) are emitted under a mangled symbol `goo_pkg__<pkg>__<base>`
-    // so they never collide with main's bare names in the shared module. The
-    // main package (checker->current_package == NULL) is UNCHANGED — bare names
-    // — which keeps the no-import path byte-identical. `emit_name` (the bare
+    // so they never collide with main's names in the shared module. For the main
+    // package (checker->current_package == NULL), see codegen_symbol_name. `emit_name` (the bare
     // function name, or the method-mangled `T__m`) stays the type-checker lookup
     // key below; only the LLVM SYMBOL name is package-prefixed. Using emit_name
     // as the base means methods are prefixed too (fixes the earlier gap where a
     // package method emitted under the bare `T__m` and collided with main).
     const char* symbol_name = emit_name;
-    char* pkg_mangled = codegen_package_symbol_name(checker, emit_name);
+    char* pkg_mangled = function_symbol_name(codegen, checker, func_decl, emit_name);
     if (pkg_mangled) symbol_name = pkg_mangled;
     // Function-generics Task 9: a monomorphized instance overrides whatever
     // symbol name was just computed with its mangled instance name (e.g.
@@ -1952,7 +1957,7 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
     // Set here as well as in the predeclare pass: a function the pre-pass did
     // not reach is created for the first time right above, and one it DID
     // reach is re-set to the same value, which is harmless.
-    codegen_set_package_linkage(function, pkg_mangled, symbol_name);
+    codegen_set_package_linkage(checker, function, pkg_mangled, symbol_name);
 
     // Handle WebAssembly exports/imports based on function attributes
     if (codegen_is_wasm_target(codegen)) {
@@ -1978,9 +1983,9 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         }
     }
     
-    // Create function info under the SAME (possibly mangled) symbol name used
-    // for LLVMAddFunction, so intra-package call resolution stays consistent.
-    FunctionInfo* func_info = function_info_new(symbol_name, function, return_type);
+    // The release plan finds a plain function of package main by its name in the source.
+    const bool is_planned = !checker->current_package && !func_decl->receiver && !codegen->symbol_override;
+    FunctionInfo* func_info = function_info_new(is_planned ? emit_name : symbol_name, function, return_type);
     free(mangled);     // emit_name was copied by LLVMAddFunction / function_info_new
     free(pkg_mangled); // symbol_name likewise copied; safe to free the mangled buffer
     if (!func_info) {
@@ -1989,6 +1994,8 @@ int codegen_generate_function_decl(CodeGenerator* codegen, TypeChecker* checker,
         return 0;
     }
     
+    func_info->is_planned = is_planned;
+
     // Create entry basic block
     func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, function, "entry");
     
@@ -3220,7 +3227,7 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
             }
             // The variables of an imported package get its prefix, as its functions do.
             // Two packages can have the same name, and C must read the one of main.
-            char* symbol = codegen_package_symbol_name(checker, var_name);
+            char* symbol = codegen_symbol_name(codegen, checker, var_name);
             alloca_inst = LLVMAddGlobal(codegen->module, llvm_type, symbol ? symbol : var_name);
             free(symbol);
             // Same nil-default rule as locals, but globals need a *constant*
@@ -3598,6 +3605,16 @@ static ValueInfo* package_constant_value(CodeGenerator* codegen, TypeChecker* ch
     return value;
 }
 
+static LLVMValueRef add_constant_global(CodeGenerator* codegen, TypeChecker* checker, LLVMTypeRef type,
+                                        const char* name, LLVMValueRef value) {
+    char* symbol = codegen_symbol_name(codegen, checker, name);
+    LLVMValueRef global = LLVMAddGlobal(codegen->module, type, symbol ? symbol : name);
+    free(symbol);
+    LLVMSetInitializer(global, value);
+    LLVMSetGlobalConstant(global, 1);
+    return global;
+}
+
 static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
     if (!codegen || !checker || !decl || decl->type != AST_CONST_DECL) return 0;
 
@@ -3675,9 +3692,7 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
                     cv = LLVMConstInt(lt, (unsigned long long)(uint64_t)folded,
                                       type_is_signed(ct));
                 }
-                LLVMValueRef g = LLVMAddGlobal(codegen->module, lt, const_name);
-                LLVMSetInitializer(g, cv);
-                LLVMSetGlobalConstant(g, 1);
+                LLVMValueRef g = add_constant_global(codegen, checker, lt, const_name, cv);
                 ValueInfo* vi = value_info_new(const_name, g, ct);
                 if (!vi) { codegen_error(codegen, decl->pos, "value info alloc failed"); return 0; }
                 vi->is_lvalue = 0;
@@ -3733,9 +3748,7 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
             LLVMTypeRef lt = codegen_type_to_llvm(codegen, st);
             for (size_t i = 0; i < const_decl->name_count; i++) {
                 const char* const_name = const_decl->names[i];
-                LLVMValueRef g = LLVMAddGlobal(codegen->module, lt, const_name);
-                LLVMSetInitializer(g, sval);
-                LLVMSetGlobalConstant(g, 1);
+                LLVMValueRef g = add_constant_global(codegen, checker, lt, const_name, sval);
                 ValueInfo* vi = value_info_new(const_name, g, st);
                 if (!vi) { codegen_error(codegen, decl->pos, "value info alloc failed"); free(sbuf); return 0; }
                 vi->is_lvalue = 0;
@@ -3811,9 +3824,7 @@ static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, AST
                     llvm_type,
                     (unsigned long long)var->comptime_value->int_value,
                     1 /* sign-extend */);
-                LLVMValueRef global_const = LLVMAddGlobal(codegen->module, llvm_type, const_name);
-                LLVMSetInitializer(global_const, llvm_const);
-                LLVMSetGlobalConstant(global_const, 1);
+                LLVMValueRef global_const = add_constant_global(codegen, checker, llvm_type, const_name, llvm_const);
 
                 ValueInfo* value_info = value_info_new(const_name, global_const, var->type);
                 if (!value_info) {
@@ -3873,9 +3884,8 @@ fallback:;
         }
 
         // Create global constant
-        LLVMValueRef global_const = LLVMAddGlobal(codegen->module, llvm_type, const_name);
-        LLVMSetInitializer(global_const, const_value->llvm_value);
-        LLVMSetGlobalConstant(global_const, 1);  // Mark as constant
+        LLVMValueRef global_const =
+            add_constant_global(codegen, checker, llvm_type, const_name, const_value->llvm_value);
 
         // Add to symbol table
         ValueInfo* value_info = value_info_new(const_name, global_const, const_type);

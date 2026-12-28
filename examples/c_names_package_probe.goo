@@ -1,0 +1,17 @@
+// A package and the main package can have the names of C functions (#723). The
+// package declares strlen with extern "C", and strlen of main is a Goo function.
+package main
+
+import (
+	"fmt"
+	"./cnamespkg"
+)
+
+func strlen(s string) int { return len(s) + 100 }
+
+const read = 7
+
+func main() {
+	fmt.Println(cnamespkg.Sum(), cnamespkg.Length())
+	fmt.Println(strlen("abc"), read)
+}
