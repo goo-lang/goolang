@@ -440,8 +440,7 @@ typedef struct Variable {
     struct Package* owner_pkg;
     // The string twin of the integer cache above, set by type_check_const_decl
     // when the RHS folds through goo_fold_const_string_ctx. A later const reads
-    // it to fold `Hello + World`, and code generation reads it to emit `pkg.K`
-    // for a string const, which has no global in the importing module.
+    // it to fold `Hello + World`.
     // const_string_value is OWNED (variable_free frees it), holds
     // const_string_len bytes plus a NUL, and may contain NUL bytes.
     int has_const_string_value;
@@ -451,6 +450,10 @@ typedef struct Variable {
     // The copy has no decl_node, so this flag is the only way a reader of
     // `pkg.Name` can tell a variable from a constant (#517).
     int is_package_var;
+    // Set on the EXPORT COPY of a constant when its package is generated: the
+    // LLVMValueRef that the package itself uses for the constant. An importer has
+    // no other source for the value of `pkg.K`. The LLVM context owns it.
+    void* emitted_constant;
 } Variable;
 
 // Closures Task 2: cap on simultaneously-open func-literal nesting tracked by

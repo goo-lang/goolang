@@ -1,11 +1,21 @@
 load("//tools:defs.bzl", "goo_cc_library")
 
-# Makefile:85 CODEGEN_SRCS. The first target in this repo to take
-# //third_party/llvm:llvm_c.
+# Makefile CODEGEN_SRCS. This package is the whole LLVM surface of the compiler apart from
+# src/compiler/goo.c.
 #
-# All 15 reach LLVM: 14 include codegen.h or codegen_cfctx.h directly, and
-# value_scope.c reaches it through include/value_scope.h. That is the whole
-# LLVM surface of the compiler apart from src/compiler/goo.c.
+# THE MODULES, from the bottom. Each target is one module: hdrs is its interface, a header in
+# srcs is private to it, and deps names all that it can call. Bazel refuses a cycle between
+# targets, and layering_check refuses the header of a target that deps does not name.
+#
+#   :codegen_context, :extern_symbols, :type_mapping   the leaves
+#   :cfctx, :runtime_integration                       on :codegen_context
+#   :backend                                           module -> IR, object, executable
+#   :freestanding                                      --target
+#   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
+#   :codegen                                           the lowering, 16 files in one cycle
+#
+# C has no namespaces, so a function that a module exports has the prefix of the module.
+#
 # The two helpers that were closing cycles. See codegen_context.c's header for
 # why these two and not the other 29 that codegen.c exports.
 #
@@ -55,6 +65,77 @@ goo_cc_library(
     ],
 )
 
+# A leaf: the table of the extern "C" names. Its header is beside the code, so one label
+# gives the interface and the implementation.
+goo_cc_library(
+    name = "extern_symbols",
+    srcs = ["extern_symbols.c"],
+    hdrs = ["extern_symbols.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# From a finished LLVM module to LLVM IR, an object file or an executable. backend.h is its
+# interface. backend_internal.h is in srcs, so layering_check refuses it in any other target.
+goo_cc_library(
+    name = "backend",
+    srcs = [
+        "backend_emit.c",
+        "backend_freestanding.c",
+        "backend_internal.h",
+        "backend_link.c",
+        "backend_target.c",
+    ],
+    hdrs = ["backend.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":codegen_context",
+        ":extern_symbols",
+        "//include:codegen_h",
+        "//include:diagnostic_h",
+        "//include:freestanding_h",
+        "//src/errors:diagnostic",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The target table of --target and the passes that make a module freestanding.
+goo_cc_library(
+    name = "freestanding",
+    srcs = ["freestanding.c"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":backend",
+        ":codegen_context",
+        ":extern_symbols",
+        "//include:c_abi_h",
+        "//include:codegen_h",
+        "//include:freestanding_h",
+        "//src/types:c_abi",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# Writes text from the syntax tree. It makes no LLVM value and calls no lowering code.
+goo_cc_library(
+    name = "qasm3",
+    srcs = ["qasm3_codegen.c"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        "//include:codegen_h",
+        "//include:comptime_h",
+        "//include:diagnostic_h",
+        "//src/comptime",
+        "//src/errors:diagnostic",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -64,7 +145,6 @@ goo_cc_library(
         "error_union_codegen.c",
         "expression_codegen.c",
         "extern_codegen.c",
-        "freestanding.c",
         "function_codegen.c",
         "held_calls.c",
         "interface_codegen.c",
@@ -73,7 +153,6 @@ goo_cc_library(
         "map_key.c",
         "monomorphize.c",
         "nullable_codegen.c",
-        "qasm3_codegen.c",
         "statement_codegen.c",
         "value_scope.c",
     ],
@@ -84,13 +163,13 @@ goo_cc_library(
     deps = [
         ":cfctx",
         ":codegen_context",
+        ":extern_symbols",
         ":runtime_integration",
         ":type_mapping",
         "//include:block_escape_h",
         "//include:c_abi_h",
         "//include:codegen_h",
         "//include:comptime_h",
-        "//include:diagnostic_h",
         "//include:embedding_h",
         "//include:extern_codegen_h",
         "//include:freestanding_h",
@@ -102,7 +181,6 @@ goo_cc_library(
         "//src/ast",
         "//src/comptime",
         "//src/errors",
-        "//src/errors:diagnostic",
         "//src/parser",
         "//src/types:c_abi",
         "//src/types:frontend",

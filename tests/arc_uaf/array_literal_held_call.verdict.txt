@@ -1,0 +1,4 @@
+[arc?] word: n -> RELEASE_NO_NO_BINDING
+[arc] held: released a nested concat operand
+[arc] held: released a nested concat operand
+[arc] held: released a nested concat operand

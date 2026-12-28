@@ -2875,9 +2875,14 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
                 Type* key_type = idx_expr->expr->node_type->data.map.key_type;
                 Type* val_type = idx_expr->expr->node_type->data.map.value_type;
 
-                // Evaluate the map pointer and the key expression.
+                // Evaluate the map pointer and the key expression, after their calls.
+                const struct HeldValue* outer = codegen->held;
+                if (!codegen_hold_operands(codegen, checker, var_decl->values)) {
+                    return 0;
+                }
                 ValueInfo* map_val = codegen_generate_expression(codegen, checker, idx_expr->expr);
                 ValueInfo* key_val = codegen_generate_expression(codegen, checker, idx_expr->index);
+                codegen_drop_held(codegen, outer);
                 if (!map_val || !key_val) {
                     codegen_error(codegen, decl->pos, "Failed to evaluate comma-ok map operands");
                     value_info_free(map_val);
@@ -3594,13 +3599,8 @@ static ValueInfo* package_constant_value(CodeGenerator* codegen, TypeChecker* ch
     LLVMDeleteFunction(holder);
     return value;
 }
-#endif
 
-int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, decl->pos, "LLVM support not available");
-    return 0;
-#else
+static int generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
     if (!codegen || !checker || !decl || decl->type != AST_CONST_DECL) return 0;
 
     ConstDeclNode* const_decl = (ConstDeclNode*)decl;
@@ -3917,6 +3917,31 @@ fallback:;
     }
 
     value_info_free(const_value);
+    return 1;
+}
+
+// See Variable.emitted_constant.
+static void publish_constants(CodeGenerator* codegen, const Package* package, const ConstDeclNode* decl) {
+    for (size_t i = 0; i < decl->name_count; i++) {
+        Variable* exported = scope_lookup_variable(package->exports, decl->names[i]);
+        if (!exported) { continue; }  // the name is not exported
+        const ValueInfo* constant = codegen_lookup_value(codegen, decl->names[i]);
+        GOO_ASSERT(constant != NULL && LLVMIsAGlobalVariable(constant->llvm_value));
+        exported->emitted_constant = LLVMGetInitializer(constant->llvm_value);
+    }
+}
+#endif
+
+int codegen_generate_const_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, decl->pos, "LLVM support not available");
+    return 0;
+#else
+    if (!generate_const_decl(codegen, checker, decl)) { return 0; }
+    const bool is_package_level = codegen->current_function == NULL;
+    if (is_package_level && checker->current_package) {
+        publish_constants(codegen, checker->current_package, (const ConstDeclNode*)decl);
+    }
     return 1;
 #endif
 }

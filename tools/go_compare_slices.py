@@ -9,9 +9,8 @@ returns. If it frees a borrowed one, the caller prints freed memory.
 because it has no slice of strings or of pointers.
 """
 import collections
-import random
 
-FUNCTIONS = 8  # in one program
+FUNCTIONS = 8  # in one program, at most
 
 PRELUDE = """package main
 
@@ -122,7 +121,7 @@ class Function:
         self.write(depth, "}")
 
     def statements(self, depth, names):
-        for _ in range(self.rng.randint(2, 5)):
+        for _ in self.rng.repeat(1, 5, 0.15):
             name = self.rng.choice(names)
             choice = self.rng.random()
             if choice < 0.5:
@@ -151,15 +150,14 @@ class Function:
         return f"func f{index}(s string, p *item, n int) {{\n{body}\n}}\n\n"
 
 
-def generate(seed):
-    """The Go source of the program for `seed`."""
-    rng = random.Random(seed)
-    functions = "".join(Function(rng).source(index) for index in range(FUNCTIONS))
+def generate(rng):
+    """The Go source of one program."""
+    functions = [Function(rng).source(index) for index in rng.repeat(1, FUNCTIONS, 0.02)]
     calls = "".join(
         f"\tf{index}(s, p, one)\n"
         f"\tfmt.Println({index}, keptText, keptItem.n, s, p.n, churn())\n"
-        for index in range(FUNCTIONS))
-    return (f"{PRELUDE}{functions}func main() {{\n"
+        for index in range(len(functions)))
+    return (f"{PRELUDE}{''.join(functions)}func main() {{\n"
             "\tone := 1\n"
             '\tkeptText = fmt.Sprint("ke-pt", one)\n'
             "\tkeptItem = &item{n: 7}\n"
