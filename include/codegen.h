@@ -498,23 +498,6 @@ struct ValueInfo {
 CodeGenerator* codegen_new(const char* module_name);
 void codegen_free(CodeGenerator* codegen);
 
-// stdlib Phase 0 (Task 4): cross-package symbol mangling. Returns a malloc'd
-// `goo_pkg__<pkg>__<base>` when codegenning a non-main package, or NULL for the
-// main package (callers keep the bare `base`). Single source of truth shared by
-// the plain-function and error-union codegen paths. Caller frees the result.
-char* codegen_package_symbol_name(TypeChecker* checker, const char* base);
-
-// The LLVM symbol of a top-level function, variable or constant NAME (not a method).
-// NULL: the symbol is the bare name. Malloc'd, caller frees.
-char* codegen_symbol_name(const CodeGenerator* codegen, TypeChecker* checker, const char* name);
-
-// P4.3 (packages-B): same `goo_pkg__<pkg>__<base>` scheme, taking the
-// package name directly (for a cross-package method call/value site, where
-// the OWNING package of the receiver type is not checker->current_package —
-// see type_receiver_owner_package, types.h). Malloc'd; caller frees. NULL if
-// either argument is NULL/empty.
-char* codegen_pkg_mangled_symbol(const char* pkg_name, const char* base);
-
 // Task 7: monomorphization name mangling (src/codegen/monomorphize.c). Used
 // by Tasks 9-10 to name each concrete instantiation of a generic function.
 // codegen_mangle_instance: `base` + type_identity of each type argument, e.g.
@@ -802,21 +785,6 @@ LLVMValueRef codegen_widen_index(CodeGenerator* codegen, ValueInfo* idx);
 // path and expression_codegen.c's slice-write lvalue path).
 void codegen_emit_bounds_check(CodeGenerator* codegen, LLVMValueRef index,
                                LLVMValueRef length, ASTNode* expr);
-// ADR 0001: emit an INLINE `ptr == null` compare + conditional branch to a
-// cold fail block calling the noreturn goo_nil_deref_fail(file, line) — the
-// exact bounds-check shape above, applied to nil. The cond variant exists
-// because some sites start from an extracted value or an existing i1 rather
-// than a raw pointer. Both split the current block; the builder is left in
-// the continue block.
-void codegen_emit_nil_check_cond(CodeGenerator* codegen, LLVMValueRef is_nil,
-                                 ASTNode* expr);
-void codegen_emit_nil_check(CodeGenerator* codegen, LLVMValueRef ptr,
-                            ASTNode* expr);
-// Position-taking core of the cond variant, for a SYNTHESIZED body that has
-// no ASTNode to take a position from (build_thunk's embedded-interface
-// dispatch). Prefer the ASTNode forms everywhere an expression exists.
-void codegen_emit_nil_check_cond_pos(CodeGenerator* codegen, LLVMValueRef is_nil,
-                                     Position pos);
 ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_struct_lit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -1038,12 +1006,6 @@ LLVMTypeRef codegen_get_error_union_type(CodeGenerator* codegen, const Type* typ
 LLVMTypeRef codegen_get_nullable_type(CodeGenerator* codegen, const Type* type);
 LLVMTypeRef codegen_get_channel_type(CodeGenerator* codegen, const Type* type);
 
-// Value management
-ValueInfo* value_info_new(const char* name, LLVMValueRef llvm_value, Type* goo_type);
-void value_info_free(ValueInfo* info);
-ValueInfo* codegen_lookup_value(CodeGenerator* codegen, const char* name);
-int codegen_add_value(CodeGenerator* codegen, ValueInfo* info);
-
 // Function management
 FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* goo_type);
 // The key of the current function in the release plan, or NULL if the plan does not have it.
@@ -1085,9 +1047,7 @@ int codegen_map_value_is_inline(Type* value_type);
 // a string key must extract-and-PtrToInt its char* directly rather than
 // going through codegen_map_value_to_slot, which heap-boxes strings (that
 // would make each key a distinct box address and break the runtime's
-// strcmp-based key identity). codegen_map_key_kind feeds goo_map_new_sv's
-// key_kind argument at map-creation sites (GOO_MAPKEY_STRING=0/INLINE=1,
-// include/runtime.h).
+// strcmp-based key identity).
 // `key_val` is the ValueInfo produced by generating the key expression, NOT
 // a bare LLVMValueRef: an lvalue key (a[i], p.X, s[i] — index/selector reads
 // always return is_lvalue=1 with llvm_value as the element/field ADDRESS,
@@ -1097,7 +1057,6 @@ int codegen_map_value_is_inline(Type* value_type);
 // or, for string keys, ExtractValue a raw address (SIGSEGV). Threading the
 // ValueInfo lets this one helper do that load for all 5 call sites.
 // `key_type` may be NULL — falls back to key_val->goo_type.
-int codegen_map_key_kind(Type* key_type);
 // Interface-typed map keys (Task 2): box a concrete key into `key_type` when
 // (and only when) key_type is TYPE_INTERFACE and the key expression's own
 // type isn't already that interface — call this BEFORE codegen_map_key_to_
@@ -1159,9 +1118,6 @@ bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
                                const MapElement* element, LLVMValueRef value, Type* type,
                                Position pos);
 LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, Type* key_type);
-// map_key.c: make an empty map with keys of `key_type`, with the comparison and the
-// hash function that the runtime needs for it. NULL after a diagnostic.
-LLVMValueRef codegen_emit_map_new(CodeGenerator* codegen, TypeChecker* checker, Type* key_type, Position pos);
 // Wrap a raw `char*` into the goo string aggregate `{i8*, i64}` via
 // goo_string_new. Shared by codegen_map_slot_to_key's STRING arm and the
 // map-range loop's key bind (statement_codegen.c).

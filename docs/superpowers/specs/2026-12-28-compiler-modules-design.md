@@ -53,11 +53,10 @@ a cycle of files is a coarse fact. At the level of functions, the recursive core
 533 functions, in 9 files. 415 functions cannot reach it. (The count comes from the text of the
 code, with a name as a call, so a function pointer counts too.)
 
-Four files of the cycle have no function of the core, and `nullable_codegen.c` has only one:
+These files of the cycle have no function of the core, and `nullable_codegen.c` has only one:
 
 | File | What keeps it in the cycle |
 |---|---|
-| `map_key.c` | `codegen_map_key_kind` (5 lines, in `codegen.c`) |
 | `interface_convert.c` | only `interface_codegen.c`, so the two are one module |
 | `interface_codegen.c` | `codegen_pkg_mangled_symbol`, `codegen_create_entry_alloca`, `value_info_new`, the nil checks of `composite_codegen.c`, the formatting of a value in `call_codegen.c` |
 | `nullable_codegen.c` | one of its functions generates statements; the constructors need only the interfaces |
@@ -87,8 +86,10 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:equality` | `==` of strings, structs and type descriptors | 420 | done |
 | `:alloc` | the arena stack and the routing of an allocation | 80 | done |
 | `:wasm` | imports and exports | 80 | done |
-| `:symbols` | the names of the symbols of a package | 40 | after #725 |
-| `:values` | the value table and the function frame | 200 | after #725 |
+| `:symbols` | the names of the symbols of a package | 70 | done |
+| `:values` | the value table | 60 | done |
+| `:nil_check` | the test for a nil pointer, from `composite_codegen.c` | 60 | done |
+| `:map_key` | the kind of a map key, and `map_key.c` | 180 | done |
 | `:interfaces` | `interface_codegen.c` and `interface_convert.c` | 1,230 | after `:symbols` |
 | `:map_slots` | keys and values of a map | 370 | after `:interfaces` |
 | `:codegen` | the program driver, then the lowering | 550 | stays |

@@ -1145,7 +1145,7 @@ Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name);
 // own leading letter (package_export_filter's check) is not sufficient here.
 // `mangled_name` is always the BARE "T__m" string, never package-symbol-
 // prefixed — callers needing the prefixed LLVM symbol derive it separately
-// (see codegen_pkg_mangled_symbol, codegen.h) with
+// (see codegen_pkg_mangled_symbol, symbols.h) with
 // type_receiver_owner_package.
 // Whether another package can use a declaration with this name.
 bool name_is_exported(const char* name);

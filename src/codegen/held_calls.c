@@ -13,6 +13,7 @@
 #include "codegen.h"
 #include "goo_assert.h"
 #include "xalloc.h"
+#include "src/codegen/values.h"
 #include <stdlib.h>
 
 #if LLVM_AVAILABLE

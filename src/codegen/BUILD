@@ -8,22 +8,19 @@ load("//tools:defs.bzl", "goo_cc_library")
 # targets, and layering_check refuses the header of a target that deps does not name.
 #
 #   :codegen_context, :extern_symbols, :type_mapping   the leaves
-#   :coerce, :wasm, :alloc                             more leaves
+#   :coerce, :wasm, :alloc, :symbols, :values,
+#   :nil_check                                         more leaves
 #   :equality                                          on :type_mapping
 #   :cfctx, :runtime_integration                       on :codegen_context
+#   :map_key                                           on :equality
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
-#   :codegen                                           the lowering, 16 files in one cycle
+#   :codegen                                           the lowering, 15 files
 #
 # C has no namespaces, so a function that a module exports has the prefix of the module.
 #
-# The two helpers that were closing cycles. See codegen_context.c's header for
-# why these two and not the other 29 that codegen.c exports.
-#
-# Measured with nm, 2026-08-30: cfctx.c reached into codegen.c for exactly
-# codegen_create_block, and runtime_integration.c for exactly codegen_error.
-# Moving the pair frees both files and takes the cycle from 14 to 12.
+# Helpers on CodeGenerator that decide nothing: diagnostics, blocks and stack slots.
 goo_cc_library(
     name = "codegen_context",
     srcs = ["codegen_context.c"],
@@ -187,6 +184,56 @@ goo_cc_library(
     ],
 )
 
+# Leaves too: the small helpers that other modules of the lowering code share.
+goo_cc_library(
+    name = "symbols",
+    srcs = ["symbols.c"],
+    hdrs = ["symbols.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "values",
+    srcs = ["values.c"],
+    hdrs = ["values.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "nil_check",
+    srcs = ["nil_check.c"],
+    hdrs = ["nil_check.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# How a map treats its key type. It hashes a struct key and calls :equality to compare one.
+goo_cc_library(
+    name = "map_key",
+    srcs = ["map_key.c"],
+    hdrs = ["map_key.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":equality",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -201,7 +248,6 @@ goo_cc_library(
         "interface_codegen.c",
         "interface_convert.c",
         "lowlevel_codegen.c",
-        "map_key.c",
         "monomorphize.c",
         "nullable_codegen.c",
         "statement_codegen.c",
@@ -218,8 +264,12 @@ goo_cc_library(
         ":coerce",
         ":equality",
         ":extern_symbols",
+        ":map_key",
+        ":nil_check",
         ":runtime_integration",
+        ":symbols",
         ":type_mapping",
+        ":values",
         ":wasm",
         "//include:block_escape_h",
         "//include:c_abi_h",

@@ -7,6 +7,8 @@
 #include "embedding.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/symbols.h"
+#include "src/codegen/values.h"
 #include "src/codegen/wasm.h"
 #include <stdlib.h>
 #include <string.h>
@@ -2423,7 +2425,7 @@ static int global_init_should_defer(CodeGenerator* codegen, ASTNode* expr, Type*
 // Append a module-scope initializer that global_init_should_defer flagged to
 // the deferred list, to be evaluated later by
 // codegen_generate_global_init_function. Growable array; mirrors
-// codegen_add_value's realloc pattern in codegen.c. Returns 0 on allocation
+// codegen_add_value's realloc pattern in values.c. Returns 0 on allocation
 // failure.
 //
 // The FIRST deferral creates the prototype of goo.global_init (issue #506).
