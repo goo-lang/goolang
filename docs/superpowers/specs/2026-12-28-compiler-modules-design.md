@@ -17,7 +17,9 @@ A module is one Bazel target in `src/codegen` or `src/types`.
 | the dependencies of a crate | `deps` |
 
 `layering_check` (the CI job `layering`) refuses the header of a target that `deps` does not
-name, and an internal header outside its module. Bazel refuses a cycle.
+name, and an internal header outside its module. Bazel refuses a cycle in `deps`. Neither sees a
+call to a function that `codegen.h` declares, because every module includes that header. `nm` on
+the archives of the targets shows these calls.
 
 C has no namespaces. A function that a module exports has the prefix of the module. A move
 keeps the names that other files use already.
@@ -48,10 +50,10 @@ stay in `include/` until their module moves.
 
 ## 4. The cycles
 
-Before this work, 17 files of `src/codegen` were in one cycle, and 16 are after the leaves. But
-a cycle of files is a coarse fact. At the level of functions, the recursive core is only 105 of
-533 functions, in 9 files. 415 functions cannot reach it. (The count comes from the text of the
-code, with a name as a call, so a function pointer counts too.)
+Before this work, 17 files of `src/codegen` were in one cycle. After the leaves there were 16, and
+after `:interfaces` there are 13. But a cycle of files is a coarse fact. At the level of functions,
+the recursive core is only 105 of 533 functions, in 9 files. 415 functions cannot reach it. (The
+count comes from the text of the code, with a name as a call, so a function pointer counts too.)
 
 `value_scope.c` has no function of the core, and `nullable_codegen.c` has only one:
 
