@@ -55,6 +55,19 @@ goo_cc_library(
     ],
 )
 
+# A leaf: the table of the extern "C" names. Its header is beside the code, so one label
+# gives the interface and the implementation.
+goo_cc_library(
+    name = "extern_symbols",
+    srcs = ["extern_symbols.c"],
+    hdrs = ["extern_symbols.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -84,6 +97,7 @@ goo_cc_library(
     deps = [
         ":cfctx",
         ":codegen_context",
+        ":extern_symbols",
         ":runtime_integration",
         ":type_mapping",
         "//include:block_escape_h",

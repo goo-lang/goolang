@@ -1,7 +1,7 @@
 #include "freestanding.h"
 
 #include "c_abi.h"
-#include "extern_codegen.h"
+#include "src/codegen/extern_symbols.h"
 
 #include <llvm-c/Transforms/PassBuilder.h>
 #include <stdint.h>

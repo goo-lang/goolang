@@ -5,49 +5,12 @@
 #include "c_abi.h"
 #include "freestanding.h"
 #include "goo_assert.h"
+#include "src/codegen/extern_symbols.h"
 #include "xalloc.h"
 
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-// The declared type is kept here, because the symbol can have another one: codegen itself
-// declares memcmp, and perhaps before it comes to the line of the program.
-typedef struct ExternSymbol {
-    char* name;
-    LLVMTypeRef type;
-} ExternSymbol;
-
-static const ExternSymbol* find_symbol(const CodeGenerator* codegen, const char* name) {
-    for (size_t i = 0; i < codegen->extern_symbol_count; i++) {
-        const ExternSymbol* symbol = &codegen->extern_symbols[i];
-        if (strcmp(symbol->name, name) == 0) {
-            return symbol;
-        }
-    }
-    return NULL;
-}
-
-bool codegen_is_extern_name(const CodeGenerator* codegen, const char* name) {
-    return find_symbol(codegen, name) != NULL;
-}
-
-static void record_symbol(CodeGenerator* codegen, const char* name, LLVMTypeRef type) {
-    const size_t count = codegen->extern_symbol_count + 1U;
-    codegen->extern_symbols = xrealloc(codegen->extern_symbols, count * sizeof(ExternSymbol));
-    // Field by field from a variable: for a shorter form, GCC 14 or cppcheck 2.13 reports a leak.
-    char* copy = xstrdup(name);
-    codegen->extern_symbols[count - 1U].name = copy;
-    codegen->extern_symbols[count - 1U].type = type;
-    codegen->extern_symbol_count = count;
-}
-
-void codegen_free_externs(CodeGenerator* codegen) {
-    for (size_t i = 0; i < codegen->extern_symbol_count; i++) {
-        free(codegen->extern_symbols[i].name);
-    }
-    free(codegen->extern_symbols);
-}
 
 bool codegen_takes_extern_symbol(CodeGenerator* codegen, LLVMValueRef function, Position pos) {
     size_t length = 0;
@@ -106,9 +69,9 @@ static LLVMValueRef c_function(CodeGenerator* codegen, const ExternDeclNode* dec
         codegen_error(codegen, decl->base.pos, "extern \"C\": the program already uses the symbol '%s'", decl->name);
         return NULL;
     }
-    const ExternSymbol* declared = find_symbol(codegen, decl->name);
+    const ExternSymbol* declared = extern_symbol_find(codegen, decl->name);
     if (!declared) {
-        record_symbol(codegen, decl->name, type);
+        extern_symbol_record(codegen, decl->name, type);
     } else if (declared->type != type) {
         codegen_error(codegen, decl->base.pos, "extern \"C\": '%s' is declared with another type elsewhere",
                       decl->name);

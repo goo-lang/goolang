@@ -7,11 +7,11 @@
 #include "release_decision.h"
 #include "local_escape.h"
 #include "param_escape.h"
+#include "src/codegen/extern_symbols.h"
 #include "value_scope.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include <stdarg.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -904,20 +904,6 @@ int codegen_generate_declaration(CodeGenerator* codegen, TypeChecker* checker, A
             codegen_error(codegen, decl->pos, "Unknown declaration type for code generation");
             return 0;
     }
-}
-
-// Error reporting
-// codegen_error moved to codegen_context.c. runtime_integration.c reached in
-// here for it, and that was one of two edges closing this package's cycle.
-
-void codegen_warning(CodeGenerator* codegen, Position pos, const char* format, ...) {
-    if (!codegen) return;
-    
-    va_list args;
-    va_start(args, format);
-    diag_vemit(DIAG_WARNING, pos, NULL, NULL, format, args);
-    va_end(args);
-    codegen->warning_count++;
 }
 
 #if LLVM_AVAILABLE
