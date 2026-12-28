@@ -17,8 +17,8 @@ import (
 //
 //   - the list and each element are one block
 //   - a value in an `any` is one more block, but a pointer needs none
-//   - a method with `&l.root` or `&e.list.root` moves its pointer parameter to the heap,
-//     one block for each call: New, PushFront, MoveToFront, Next and Prev
+//
+// Next, Prev and the two moves make no object, so nothing stays.
 
 type item struct {
 	a int

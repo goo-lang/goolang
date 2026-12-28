@@ -1,0 +1,6 @@
+direct 7
+named 7
+boxed 7
+both 8
+rebound 7
+loop 3

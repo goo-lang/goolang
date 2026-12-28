@@ -155,6 +155,18 @@ length while the block count holds. The figures in this section are for a progra
   `param_escape` summary says the receiver or result escapes, or the function
   has a `go` statement, or no verdict applies (a parameter, a function
   literal). A `go` statement alone, with no address taken, promotes nothing.
+  `&p.f` with a pointer p and `&s[i]` with a slice s take no address of p or s:
+  the storage is in the object behind it, so p or s stays on the stack
+  (`escape_root_local`). Until 2026-12-28 they promoted p or s, which leaked one
+  block for each call.
+  THE OLD PROMOTION ALSO HID WRONG VERDICTS. ARC releases no promoted slot, and
+  the plan read RELEASE_OK for an object that a method still held:
+  `*p.f.m() = v`, or `q := &p.f; g := q.in.m; g()` beside a `go` statement
+  (`tests/arc_uaf/addr_through_pointer_kept.goo`). `local_escape` sees these
+  addresses now (`mark_lvalue_parts`, `method_value_may_keep_base`). Codegen still
+  refuses the release in the same cases (`codegen_object_address_lives_on`) as a
+  second barrier. MEASURED 2026-12-28: without it, no release changes in 1,895
+  programs, and 327 programs that keep addresses stay clean under valgrind.
   The slot is allocated at the declaration, so a loop gets one block for each
   iteration, and no release path frees it (a fact about the code).
   MEASURED 2026-11-24: the daemon (no `&`) has 0 block delta, 4,003 blocks on

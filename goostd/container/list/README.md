@@ -12,6 +12,6 @@ Check: compare `sha256sum goostd/container/list/*.go` with `sha256sum $GOROOT/sr
 
 ## Memory
 
-This package leaks in Goo. ARC does not free an object that a field holds, so each element stays until the program ends, also after `Remove`. A program that uses a list as a queue thus needs more and more memory. `Next`, `Prev`, `PushFront` and `MoveToFront` leave one more small block for each call.
+This package leaks in Goo. ARC does not free an object that a field holds, so each element stays until the program ends, also after `Remove`. A program that uses a list as a queue thus needs more and more memory.
 
 `//tests/probes:container_list_heap_probe` holds the exact number of blocks for each operation.

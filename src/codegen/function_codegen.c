@@ -25,8 +25,8 @@
 // dangling stack pointer.
 //
 // A local moves to the heap when BOTH are true:
-//   1. Its address is taken: `&x`, `&x.f` or `&x[i]` appears in the body.
-//      This walk collects those roots.
+//   1. Its address is taken: `&x`, `&x.f` or `&x[i]` appears in the body, and
+//      no pointer and no slice is on the path. This walk collects those roots.
 //   2. The address may outlive the frame. local_escape gives `&x` the taint
 //      of `x` itself, so "x escapes for any reason" over-approximates "the
 //      address of x escapes". A function with a `go` statement promotes every
@@ -44,6 +44,11 @@
 // leaks one slot. A missed one dangles. So this walk must reach every node
 // that can hold `&x`, and an unknown node kind sets `all_roots` rather than
 // being skipped.
+//
+// AN ADDRESS BEHIND A POINTER OR A SLICE. `&p.f` and `&s[i]` are addresses in the
+// object behind p or s, so p or s stays on the stack. The walk still records the
+// name, because the object must not be released while such an address is in use
+// (codegen_object_address_lives_on).
 //
 // File-static, because function codegen does not re-enter except for a
 // function literal, and codegen_generate_func_lit saves and restores the whole
@@ -64,6 +69,9 @@ typedef struct {
 
 typedef struct {
     const char* names[ESCAPE_MAX_NAMES];  // roots of `&x`, borrowed from the AST
+    // An address is in the slot of the root. False: each one is in an object that
+    // the root points to.
+    bool in_slot[ESCAPE_MAX_NAMES];
     // The root goes to the heap whatever local_escape says. Set for the
     // receiver of a pointer-receiver method call when param_escape gives
     // evidence (or no answer) that the method keeps or returns the receiver.
@@ -93,27 +101,51 @@ typedef struct {
 } EscapePrepass;
 static EscapePrepass g_escape;
 
-// Root local name of an lvalue whose address is taken: descend through selector
-// (`x.f`) and index (`x[i]`) to the underlying identifier. (Parens are folded
-// away by the parser — there is no paren-expr node — and AST_PAREN_EXPR is a
-// repurposed slot for map literals, which are not addressable lvalues.)
-static const char* escape_root_local(ASTNode* lv) {
-    while (lv) {
-        switch (lv->type) {
-            case AST_IDENTIFIER: return ((IdentifierNode*)lv)->name;
-            case AST_SELECTOR_EXPR: lv = ((SelectorExprNode*)lv)->expr; break;
-            case AST_INDEX_EXPR:    lv = ((IndexExprNode*)lv)->expr; break;
-            default: return NULL;
-        }
-    }
-    return NULL;
+// Is a field or an element of `base` in an object that `base` only points to?
+// A type that is not known, or that is a type parameter, answers false: the
+// caller then promotes, which leaks and never dangles.
+static bool escape_is_indirect(const ASTNode* base) {
+    const Type* type = base ? base->node_type : NULL;
+    return type && (type->kind == TYPE_POINTER || type->kind == TYPE_SLICE);
 }
 
-static void escape_add(const char* name, bool forced) {
-    if (!name) return;
+// The root of an lvalue whose address is taken: descend through selector (`x.f`)
+// and index (`x[i]`) to the underlying identifier. (Parens are folded away by the
+// parser — there is no paren-expr node — and AST_PAREN_EXPR is a repurposed slot
+// for map literals, which are not addressable lvalues.) `name` is NULL when there
+// is no root.
+//
+// addr_target (returns_fresh.c) answers a different question, the owner of the
+// storage, so it counts `&s[i]` for s.
+typedef struct {
+    const char* name;
+    bool in_slot;
+} EscapeRoot;
+
+static EscapeRoot escape_root_local(const ASTNode* lv) {
+    EscapeRoot root = {.name = NULL, .in_slot = true};
+    while (lv) {
+        const ASTNode* base = NULL;
+        switch (lv->type) {
+            case AST_IDENTIFIER:
+                root.name = ((const IdentifierNode*)lv)->name;
+                return root;
+            case AST_SELECTOR_EXPR: base = ((const SelectorExprNode*)lv)->expr; break;
+            case AST_INDEX_EXPR:    base = ((const IndexExprNode*)lv)->expr; break;
+            default: return root;
+        }
+        if (escape_is_indirect(base)) { root.in_slot = false; }
+        lv = base;
+    }
+    return root;
+}
+
+static void escape_add(EscapeRoot root, bool forced) {
+    if (!root.name) return;
     for (size_t i = 0; i < g_escape.count; i++) {
-        if (strcmp(g_escape.names[i], name) != 0) { continue; }
+        if (strcmp(g_escape.names[i], root.name) != 0) { continue; }
         g_escape.forced[i] = g_escape.forced[i] || forced;  // dedup
+        g_escape.in_slot[i] = g_escape.in_slot[i] || root.in_slot;
         return;
     }
     if (g_escape.count >= (size_t)ESCAPE_MAX_NAMES) {
@@ -122,7 +154,8 @@ static void escape_add(const char* name, bool forced) {
         return;
     }
     g_escape.forced[g_escape.count] = forced;
-    g_escape.names[g_escape.count++] = name;
+    g_escape.in_slot[g_escape.count] = root.in_slot;
+    g_escape.names[g_escape.count++] = root.name;
 }
 
 // A nesting limit for the walk over struct fields. Past it, the answer is "yes".
@@ -264,8 +297,8 @@ static void escape_walk_loop(ForStmtNode* s) {
 // every receiver CALLEE_VALUE without evidence, and promoting on that would
 // leak almost every local with a method call.
 static void escape_note_receiver(SelectorExprNode* sel, bool called, bool runs_later) {
-    const char* root = escape_root_local(sel->expr);
-    if (!root || !g_escape.checker) { return; }
+    const EscapeRoot root = escape_root_local(sel->expr);
+    if (!root.name || !g_escape.checker) { return; }
     Type* ast_recv = sel->expr->node_type;
     const Type* recv = ast_recv;
     if (recv && g_escape.codegen) {
@@ -553,7 +586,17 @@ static void escape_prepass_compute(CodeGenerator* codegen, TypeChecker* checker,
     escape_walk(body);
 }
 
+// Is an address in the slot of `name` taken?
 static bool escape_is_root(const char* name) {
+    if (g_escape.all_roots) { return true; }
+    for (size_t i = 0; i < g_escape.count; i++) {
+        if (g_escape.in_slot[i] && strcmp(g_escape.names[i], name) == 0) { return true; }
+    }
+    return false;
+}
+
+// Is an address in the slot of `name`, or in the object behind it, taken?
+static bool escape_is_root_or_behind(const char* name) {
     if (g_escape.all_roots) { return true; }
     for (size_t i = 0; i < g_escape.count; i++) {
         if (strcmp(g_escape.names[i], name) == 0) { return true; }
@@ -710,6 +753,18 @@ static bool escape_address_lives_on(const CodeGenerator* codegen, const char* na
 static bool escape_is_promoted(const CodeGenerator* codegen, const char* name) {
     if (!name || !escape_is_root(name)) { return false; }
     return g_escape.has_go || escape_address_lives_on(codegen, name);
+}
+
+// May an address in the object behind the pointer or slice `name` be in use after
+// the variable? Then ARC must not release the object with the variable.
+//
+// This is a second barrier behind release_decision. `*p.f.m() = v` and
+// `q := &p.f; g := q.in.m` read RELEASE_OK until local_escape saw the call in an
+// assignment target and the base of each method value. The fixture
+// addr_through_pointer_kept has the shapes, and no known program needs both checks.
+bool codegen_object_address_lives_on(const CodeGenerator* codegen, const char* name) {
+    return name && escape_is_root_or_behind(name) &&
+           (g_escape.has_go || escape_address_lives_on(codegen, name));
 }
 
 // A slot on the heap for a loop variable: must each iteration get a new one? A
