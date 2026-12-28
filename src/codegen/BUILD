@@ -4,14 +4,14 @@ load("//tools:defs.bzl", "goo_cc_library")
 # src/compiler/goo.c.
 #
 # THE MODULES, from the bottom. Each target is one module: hdrs is its interface, a header in
-# srcs is private to it, and deps names all that it can call. Bazel refuses a cycle between
-# targets, and layering_check refuses the header of a target that deps does not name.
+# srcs is private to it, and deps names the modules that it calls. Bazel refuses a cycle in deps,
+# and layering_check refuses the header of a target that deps does not name. Neither sees a call
+# to a function that codegen.h declares: nm on the archives shows those.
 #
-#   :codegen_context, :extern_symbols, :type_mapping   the leaves
-#   :coerce, :wasm, :alloc, :symbols, :values,
-#   :nil_check                                         more leaves
+#   :codegen_context, :extern_symbols, :coerce, :wasm,
+#   :alloc, :symbols, :values, :nil_check              the leaves
+#   :type_mapping, :cfctx, :runtime_integration        on :codegen_context
 #   :equality                                          on :type_mapping
-#   :cfctx, :runtime_integration                       on :codegen_context
 #   :map_key                                           on :equality
 #   :interfaces                                        interface values, and the %v format
 #   :backend                                           module -> IR, object, executable
@@ -33,12 +33,12 @@ goo_cc_library(
     ],
 )
 
-# Already a leaf before this change, with no outgoing edge inside the package.
-# The coarse target was the only thing hiding that. No source change.
+# The LLVM type of each Goo type.
 goo_cc_library(
     name = "type_mapping",
     srcs = ["type_mapping.c"],
     deps = [
+        ":codegen_context",
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",
     ],
