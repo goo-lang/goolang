@@ -95,3 +95,12 @@ This is the last step of a package, because each earlier step makes it smaller.
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,
 `type_from_ast`) wait until the open PRs that change them are in `main`.
+
+## 6. The modules of `src/types`
+
+| Module | Functions | Lines | State |
+|---|---|---|---|
+| `:package_exports` | what `sync`, `os`, `qir`, `testing` and `time` export to the type checker | 420 | done |
+
+`:package_exports` uses only `:types` and `:tc_context` of this package, so it is in no cycle.
+(`nm` on the objects shows this.)

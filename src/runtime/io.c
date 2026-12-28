@@ -432,7 +432,7 @@ int goo_os_read_line(goo_string_t* out) {
 //
 // An os.File value is one opaque machine word holding the file descriptor.
 // The compiler seeds a matching one-field struct for the TYPE (see
-// seed_os_package_exports in src/types/type_checker.c), so the two agree on
+// seed_os_package_exports in src/types/package_exports.c), so the two agree on
 // exactly one thing: the fd sits at offset 0. Nothing else about the layout is
 // shared, and no Goo program can name the field.
 //

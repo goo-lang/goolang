@@ -54,7 +54,7 @@ before 1.20). `Read`, `ExpFloat64`, `NormFloat64` and `NewZipf` are absent.
 A shim package that exports a TYPE WITH A METHOD SET (`sync.Mutex`,
 `time.Time`, `testing.T`, `os.File`) cannot use the signature table — it has
 no way to spell a receiver — so it gets a bespoke `seed_<pkg>_package_exports`
-in `src/types/type_checker.c`, wired into BOTH the main-import path (`goo.c`)
+in `src/types/package_exports.c`, wired into BOTH the main-import path (`goo.c`)
 and the vendored-own-import path.
 
 A seeded method has no Goo source, so nothing implements it. Codegen emits an
