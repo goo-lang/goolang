@@ -1235,21 +1235,6 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
 // package's functions from codegen and drop their parameters.
 int type_check_package(TypeChecker* checker, Package* pkg,
                        ASTNode** programs, size_t program_count);
-// P4.6/P4.7, moved to type_checker.c under P6 M2-B1 Task 10: populate the
-// sync/time shim packages' bespoke struct+method exports on `pkg`. Called
-// from BOTH goo.c's seed_imported_stdlib_markers (main's own import) and
-// type_checker.c's seed_package_own_shim_imports (a vendored/local
-// package's own import) — see either call site's doc comment.
-void seed_sync_package_exports(const TypeChecker* checker, Package* pkg);
-// `goo test`: testing.T plus Run/Summary. Bespoke like sync (a type with a
-// method set) and impossible in SHIM_TABLE (no func ParamKind for Run's callback).
-void seed_testing_package_exports(const TypeChecker* checker, Package* pkg);
-void seed_time_package_exports(const TypeChecker* checker, Package* pkg);
-// os.File plus its Write method. Bespoke for the same reason as sync: a TYPE
-// with a method set, which stdlib_package_lookup cannot model. Write's
-// implementation is a codegen-emitted adapter, not a Goo function.
-void seed_os_package_exports(const TypeChecker* checker, Package* pkg);
-void seed_qir_package_exports(const TypeChecker* checker, Package* pkg);
 Type* type_check_expression(TypeChecker* checker, ASTNode* expr);
 int type_check_statement(TypeChecker* checker, ASTNode* stmt);
 int type_check_declaration(TypeChecker* checker, ASTNode* decl);

@@ -96,6 +96,7 @@ cc_binary(
         "//src/codegen:qasm3",
         "//src/errors:diagnostic",
         "//src/types:frontend",
+        "//src/types:package_exports",
     ],
 )
 
