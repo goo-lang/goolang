@@ -8,7 +8,7 @@
 #     is an allowlist, so the reject list is what proves it refuses anything.
 #  2. THE WALKING SKELETON. tests/goo0/skeleton.goo, compiled by the C
 #     compiler, writes LLVM IR; clang turns it into an object, which links
-#     against the runtime archive the way bin/goo links (codegen.c: -no-pie,
+#     against the runtime archive the way bin/goo links (backend_link.c: -no-pie,
 #     the archive, -lm, -lpthread). The binary must print its one line.
 #  3. A MISSING RUNTIME SYMBOL FAILS THE LINK. The same IR with the runtime
 #     call renamed must not link, and the linker must name the symbol, so a
