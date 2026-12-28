@@ -2,10 +2,10 @@ package main
 
 import "fmt"
 
-// A method keeps the address of a part of an object, and no variable holds it in
-// a way that local_escape sees. So the plan says RELEASE_OK for p and s, and the
-// refusal in codegen_arc_note_local is all that keeps the object
-// (codegen_object_address_lives_on). Without it, each line prints -1.
+// A method keeps the address of a part of an object, and no variable holds it.
+// local_escape must see each of these calls. When it did not, p and s moved to the
+// heap by mistake, and only that move kept the object. Each line then printed -1 as
+// soon as p and s stayed on the stack.
 
 type inner struct {
 	pad int

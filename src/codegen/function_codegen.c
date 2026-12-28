@@ -758,10 +758,10 @@ static bool escape_is_promoted(const CodeGenerator* codegen, const char* name) {
 // May an address in the object behind the pointer or slice `name` be in use after
 // the variable? Then ARC must not release the object with the variable.
 //
-// release_decision refuses most of these objects, but local_escape does not see
-// each method that keeps an address: `*p.f.m() = v` and `q := &p.f; g := q.in.m`
-// read RELEASE_OK. The fixture addr_through_pointer_kept has the shapes. This
-// check can go when local_escape sees them.
+// This is a second barrier behind release_decision. `*p.f.m() = v` and
+// `q := &p.f; g := q.in.m` read RELEASE_OK until local_escape saw the call in an
+// assignment target and the base of each method value. The fixture
+// addr_through_pointer_kept has the shapes, and no known program needs both checks.
 bool codegen_object_address_lives_on(const CodeGenerator* codegen, const char* name) {
     return name && escape_is_root_or_behind(name) &&
            (g_escape.has_go || escape_address_lives_on(codegen, name));

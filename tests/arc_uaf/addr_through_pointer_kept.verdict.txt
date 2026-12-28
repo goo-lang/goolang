@@ -1,14 +1,14 @@
 [arc?] inner__num: i -> RELEASE_NO_NO_BINDING
 [arc?] inner__keep: i -> RELEASE_NO_NO_BINDING
 [arc?] inner__self: i -> RELEASE_NO_NO_BINDING
-[arc?] target: p -> RELEASE_OK
+[arc?] target: p -> RELEASE_NO_ESCAPES
 [arc?] targetInLoop: i -> RELEASE_NO_LOOP_SCOPE
-[arc?] targetInLoop: p -> RELEASE_OK
-[arc?] targetOfSlice: s -> RELEASE_OK
+[arc?] targetInLoop: p -> RELEASE_NO_ESCAPES
+[arc?] targetOfSlice: s -> RELEASE_NO_ESCAPES
 [arc?] nothing: c -> RELEASE_NO_NO_BINDING
 [arc?] besideGo: c -> RELEASE_NO_NOT_OWNED
-[arc?] besideGo: p -> RELEASE_OK
-[arc?] besideGo: q -> RELEASE_NO_NOT_OWNED
+[arc?] besideGo: p -> RELEASE_NO_ESCAPES
+[arc?] besideGo: q -> RELEASE_NO_ESCAPES
 [arc?] besideGo: g -> RELEASE_OK
 [arc] besideGo: will release g at function exit (field=1, dtor=none)
 [arc?] get: q -> RELEASE_NO_NO_BINDING
@@ -19,7 +19,7 @@
 [arc?] reader: done -> RELEASE_NO_NO_BINDING
 [arc?] argument: start -> RELEASE_NO_NO_BINDING
 [arc?] argument: done -> RELEASE_NO_NO_BINDING
-[arc?] argument: p -> RELEASE_OK
+[arc?] argument: p -> RELEASE_NO_ESCAPES
 [arc?] churn: sum -> RELEASE_OK
 [arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
 [arc?] churn: p -> RELEASE_OK
