@@ -2719,7 +2719,7 @@ static bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBo
                                              &ptr_ty, 1, 0);
     for (size_t i = 0; i < fi->arc_release_count; i++) {
         const ArcReleaseSite* site = &fi->arc_release_slots[i];
-        if (!release_plan_go_call_holds(codegen->release_plan, fi->name, call, site->name)) {
+        if (!release_plan_go_call_holds(codegen->release_plan, codegen_plan_key(codegen), call, site->name)) {
             continue;
         }
         LLVMValueRef addr = arc_site_object_addr(codegen, site);
@@ -3722,9 +3722,9 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     // (loop scope), which `err` never reaches. See
     // docs/superpowers/specs/2026-07-31-arc-loop-scoped-release-design.md.
     arc_debug_verdict(codegen, fi->name, info->name,
-                      release_plan_verdict(codegen->release_plan, fi->name, info->name));
+                      release_plan_verdict(codegen->release_plan, codegen_plan_key(codegen), info->name));
 
-    if (!release_plan_should_release(codegen->release_plan, fi->name, info->name)) return;
+    if (!release_plan_should_release(codegen->release_plan, codegen_plan_key(codegen), info->name)) return;
 
     if (LLVMGetValueKind(info->llvm_value) != LLVMInstructionValueKind) return;
     if (LLVMGetInstructionOpcode(info->llvm_value) != LLVMAlloca) return;
@@ -3822,7 +3822,7 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     // pointer to release at all.
     int64_t elem_stride = 0;
     if (info->goo_type && info->goo_type->kind == TYPE_SLICE && field == 0 &&
-        release_plan_slice_owns_elems(codegen->release_plan, fi->name, info->name)) {
+        release_plan_slice_owns_elems(codegen->release_plan, codegen_plan_key(codegen), info->name)) {
         Type* et = info->goo_type->data.slice.element_type;
         LLVMTypeRef ellvm = et ? codegen_type_to_llvm(codegen, et) : NULL;
         if (ellvm && et) {

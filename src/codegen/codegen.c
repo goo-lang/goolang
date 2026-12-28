@@ -36,8 +36,8 @@ char* codegen_pkg_mangled_symbol(const char* pkg_name, const char* base) {
 
 // stdlib Phase 0 (Task 4): compute the LLVM symbol name for a top-level symbol
 // emitted while codegenning a non-main package. For the main package
-// (checker->current_package == NULL) this returns NULL and callers keep the
-// BARE name, so the no-import path is byte-identical. Otherwise it returns a
+// (checker->current_package == NULL) this returns NULL and a method keeps the
+// BARE name `T__m` (codegen_symbol_name has the other names). Otherwise it returns a
 // malloc'd `goo_pkg__<pkg>__<base>` (caller frees). `base` is the type-checker
 // lookup key — the bare function name for a plain/top-level function, or the
 // method-mangled `T__m` for a method — so BOTH plain functions and methods (and
@@ -50,6 +50,26 @@ char* codegen_package_symbol_name(TypeChecker* checker, const char* base) {
         return NULL;
     }
     return codegen_pkg_mangled_symbol(checker->current_package->name, base);
+}
+
+// A bare name of package main is also a C name (issue #723): the linker gives a
+// function `write` of the program to the runtime, and the optimiser takes a function
+// `sqrt` for the C function. So the main package has a prefix too, with a dot, which no
+// name in C or Goo has. A method (T__m) and a generic instance (f__int64) keep their names.
+// The names in an object of --target stay, because C calls them.
+char* codegen_symbol_name(const CodeGenerator* codegen, TypeChecker* checker, const char* name) {
+    GOO_ASSERT(codegen != NULL && checker != NULL && name != NULL);
+    if (checker->current_package) {
+        return codegen_package_symbol_name(checker, name);
+    }
+    if (codegen->freestanding || (strcmp(name, "main") == 0)) {
+        return NULL;
+    }
+    static const char prefix[] = "goo_main.";
+    const size_t size = sizeof(prefix) + strlen(name);
+    char* symbol = xmalloc(size);
+    snprintf(symbol, size, "%s%s", prefix, name);
+    return symbol;
 }
 
 // Code generator initialization and cleanup
@@ -704,6 +724,11 @@ FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* g
     info->defer_frame = NULL;
 
     return info;
+}
+
+const char* codegen_plan_key(const CodeGenerator* codegen) {
+    const FunctionInfo* info = codegen->current_function_info;
+    return (info && info->is_planned) ? info->name : NULL;
 }
 
 void function_info_free(FunctionInfo* info) {

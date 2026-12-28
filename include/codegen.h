@@ -405,6 +405,9 @@ typedef struct {
 
 struct FunctionInfo {
     char* name;
+    // True for a plain function of package main. Only that name is a key of the release
+    // plan: the name of a method, an instance or a literal can equal the name of a function.
+    bool is_planned;
     LLVMValueRef function;
     LLVMTypeRef function_type;
     Type* goo_type;
@@ -503,6 +506,10 @@ void codegen_free(CodeGenerator* codegen);
 // main package (callers keep the bare `base`). Single source of truth shared by
 // the plain-function and error-union codegen paths. Caller frees the result.
 char* codegen_package_symbol_name(TypeChecker* checker, const char* base);
+
+// The LLVM symbol of a top-level function, variable or constant NAME (not a method).
+// NULL: the symbol is the bare name. Malloc'd, caller frees.
+char* codegen_symbol_name(const CodeGenerator* codegen, TypeChecker* checker, const char* name);
 
 // P4.3 (packages-B): same `goo_pkg__<pkg>__<base>` scheme, taking the
 // package name directly (for a cross-package method call/value site, where
@@ -1042,6 +1049,8 @@ int codegen_add_value(CodeGenerator* codegen, ValueInfo* info);
 
 // Function management
 FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* goo_type);
+// The key of the current function in the release plan, or NULL if the plan does not have it.
+const char* codegen_plan_key(const CodeGenerator* codegen);
 void function_info_free(FunctionInfo* info);
 int codegen_enter_function(CodeGenerator* codegen, FunctionInfo* func_info);
 void codegen_exit_function(CodeGenerator* codegen);

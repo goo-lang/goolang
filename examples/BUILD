@@ -84,6 +84,7 @@ _GOLDEN_PKG_DIRS = {
     "const_forward_ref_pkg_probe": ["constfwd"],
     "decl_order_pkg_probe": ["declorder"],
     "type_order_pkg": ["typeorder"],
+    "c_names_package_probe": ["cnamespkg"],
     "extern_c_pkg_probe": ["externpkg"],
     "const_string_probe": ["conststr"],
     "goopkg_probe": ["goopkg"],
