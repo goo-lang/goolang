@@ -1,5 +1,5 @@
 [arc?] N__keep: y -> RELEASE_NO_NO_BINDING
-[arc?] mk: y -> RELEASE_NO_NOT_OWNED
+[arc?] mk: y -> RELEASE_NO_ESCAPES
 [arc?] mk: k -> RELEASE_OK
 [arc] mk: will release k at function exit (field=1, dtor=none)
 [arc?] fill: a -> RELEASE_NO_NOT_OWNED

@@ -1269,6 +1269,16 @@ const Type* type_struct_uncomparable_field(const Type* type, int* unsupported) {
     return type_uncomparable_part(type, unsupported);
 }
 
+bool type_struct_has_field(const Type* type, const char* name) {
+    if (!type || type->kind != TYPE_STRUCT || !name) { return false; }
+    GOO_ASSERT(type->data.struct_type.field_count == 0U || type->data.struct_type.fields != NULL);
+    for (size_t i = 0; i < type->data.struct_type.field_count; i++) {
+        const char* field = type->data.struct_type.fields[i].name;
+        if (field && strcmp(field, name) == 0) { return true; }
+    }
+    return false;
+}
+
 // Can a value comparator (`==`) be synthesized for this STRUCT? True iff
 // type_struct_uncomparable_field finds nothing: every field (nested struct and
 // array element included) is comparator-safe. A slice/map/func/interface

@@ -1522,17 +1522,8 @@ static bool is_method_value(const ASTNode* expr) {
     }
     if (bt->kind == TYPE_STRUCT) {
         // A missed field would read a func FIELD as an owned method value
-        // and free the struct's closure environment, so the list must be
-        // there whenever the count says it is.
-        GOO_ASSERT(bt->data.struct_type.field_count == 0U ||
-                   bt->data.struct_type.fields != NULL);
-        for (size_t i = 0; i < bt->data.struct_type.field_count; i++) {
-            const char* fname = bt->data.struct_type.fields[i].name;
-            if (fname && strcmp(fname, sel->selector) == 0) {
-                return false;
-            }
-        }
-        return true;
+        // and free the struct's closure environment.
+        return !type_struct_has_field(bt, sel->selector);
     }
     // A named non-struct type has no fields, so an accepted selector on it is
     // a method. Only kinds that can carry a method set qualify; a package, an
