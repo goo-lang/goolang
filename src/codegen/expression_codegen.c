@@ -1,6 +1,9 @@
 #include "codegen.h"
 #include "goo_assert.h"
 #include "release_decision.h"   // release_plan_key_is_owned, for map key ownership
+#include "src/codegen/alloc.h"
+#include "src/codegen/coerce.h"
+#include "src/codegen/equality.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -210,13 +213,6 @@ static ValueInfo* codegen_map_index_rmw(CodeGenerator* codegen, TypeChecker* che
 static thread_local int g_expr_gen_depth = 0;
 
 static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-
-LLVMValueRef codegen_drop_zero_sign(LLVMValueRef value) {
-    if (!value || !LLVMIsAConstantFP(value)) { return value; }
-    LLVMBool loses_info = 0;
-    const double number = LLVMConstRealGetDouble(value, &loses_info);
-    return (number == 0.0) ? LLVMConstReal(LLVMTypeOf(value), 0.0) : value;
-}
 
 // A Go constant is an exact number, so it has no negative zero. LLVM computes `-0.0` and
 // `0 * -1.0` as IEEE 754 does. Each expression passes here, so the correction reaches a

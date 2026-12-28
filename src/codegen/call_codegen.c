@@ -3,6 +3,8 @@
 #include "embedding.h"
 #include "goo_assert.h"
 #include "runtime.h"
+#include "src/codegen/alloc.h"
+#include "src/codegen/coerce.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

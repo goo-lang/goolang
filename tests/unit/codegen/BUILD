@@ -1,8 +1,8 @@
 load("//tools:defs.bzl", "goo_cc_test")
 
 # Makefile arena-routing-test. The Make rule links $(SRC_OBJS), the whole
-# compiler, because the predicate under test (codegen_arena_eligible) lives in
-# codegen.c. The test also parses and type-checks source, so it takes the same
+# compiler. Here the test links the module of the predicate under test
+# (codegen_arena_eligible), //src/codegen:alloc. The test also parses and type-checks source, so it takes the same
 # headers as block_escape_test, and takes the parser, the type checker and the
 # escape passes through //src/codegen, the SAME cc_library that //:goo links.
 # Nothing is compiled a second time.
@@ -18,6 +18,7 @@ goo_cc_test(
         "//include:parser_h",
         "//include:types_h",
         "//src/codegen",
+        "//src/codegen:alloc",
         "//tests/unit:goo_check",
     ],
 )
