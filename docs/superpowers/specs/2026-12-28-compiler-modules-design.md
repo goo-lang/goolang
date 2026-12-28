@@ -83,10 +83,10 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:extern_symbols` | the table of the `extern "C"` names | 40 | done |
 | `:backend` | target, IR, object, executable, optimizer | 850 | done |
 | `:freestanding`, `:qasm3` | no change of code | | done |
-| `:coerce` | conversion of a value to an LLVM type | 40 | next |
-| `:equality` | `==` of strings, structs and type descriptors | 420 | next |
-| `:alloc` | the arena stack and the routing of an allocation | 80 | next |
-| `:wasm` | imports and exports | 80 | next |
+| `:coerce` | conversion of a value to an LLVM type | 40 | done |
+| `:equality` | `==` of strings, structs and type descriptors | 420 | done |
+| `:alloc` | the arena stack and the routing of an allocation | 80 | done |
+| `:wasm` | imports and exports | 80 | done |
 | `:symbols` | the names of the symbols of a package | 40 | after #725 |
 | `:values` | the value table and the function frame | 200 | after #725 |
 | `:interfaces` | `interface_codegen.c` and `interface_convert.c` | 1,230 | after `:symbols` |

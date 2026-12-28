@@ -132,7 +132,7 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
     // Arena allocator (bump allocator; src/runtime/arena.c). Registered up
     // front like every other runtime extern in this file, even though
     // codegen doesn't emit calls to goo_arena_new/goo_arena_free yet — the
-    // arena-region routing task (codegen_emit_alloc, codegen.c) needs
+    // arena-region routing task (codegen_emit_alloc, alloc.c) needs
     // goo_arena_alloc declared into the module now, and goo_arena_new/
     // goo_arena_free are declared alongside it for consistency ahead of the
     // `arena{}` block-lowering follow-up that will call them.

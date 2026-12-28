@@ -761,7 +761,7 @@ typedef struct TcFunctionContext {
     // arena_stack cap (codegen.h) since that is what ultimately emits the
     // frees this chain drives; nesting past it silently stops being
     // recorded (same "silently drop past the fixed depth" convention as
-    // codegen_arena_push, codegen.c), not a hard error.
+    // codegen_arena_push, alloc.c), not a hard error.
     void* arena_chain[16];
     size_t arena_chain_depth;
 

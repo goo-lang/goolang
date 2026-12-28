@@ -4,6 +4,9 @@
 #include "comptime.h"
 #include "value_scope.h"
 #include "goo_assert.h"
+#include "src/codegen/alloc.h"
+#include "src/codegen/coerce.h"
+#include "src/codegen/wasm.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

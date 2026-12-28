@@ -2,6 +2,8 @@
 #include "value_scope.h"
 #include "goo_assert.h"
 #include "runtime.h"   // GOO_RC_IMMORTAL / GOO_OBJ_HEADER_SIZE, for the headered slice backing
+#include "src/codegen/alloc.h"
+#include "src/codegen/coerce.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

@@ -4462,7 +4462,7 @@ test_suite(
 # key type (`any`) is always comparable, so `map[any]int{}` and `m[k] = v` must
 # COMPILE even when k's dynamic value is a slice. The first `m[k] = 1` inserts,
 # and the second `m[k] = 2` must panic at run time while it probes for an
-# existing entry (the shared goo.uncmpeq stub in codegen.c), as Go does.
+# existing entry (the shared goo.uncmpeq stub in equality.c), as Go does.
 # An uncomparable dynamic key must compile and then panic at run time. The
 # recipe asserts a run exit that is not 0 (any code) and the message
 # "comparing uncomparable" (grep -qi). exit_nonzero also refuses 124 and 128 or

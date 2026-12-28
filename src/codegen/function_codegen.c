@@ -5,6 +5,9 @@
 #include "local_escape.h"
 #include "param_escape.h"
 #include "embedding.h"
+#include "src/codegen/alloc.h"
+#include "src/codegen/coerce.h"
+#include "src/codegen/wasm.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
