@@ -1,8 +1,8 @@
-diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
-index 725e6eef..424e3690 100644
---- a/src/codegen/codegen.c
-+++ b/src/codegen/codegen.c
-@@ -1979,7 +1979,7 @@ static const char* goo_archive_path(const char* env_name, const char* file_name)
+diff --git a/src/codegen/backend_link.c b/src/codegen/backend_link.c
+index 9f3a33b6..69ad879c 100644
+--- a/src/codegen/backend_link.c
++++ b/src/codegen/backend_link.c
+@@ -47,7 +47,7 @@ static const char* goo_archive_path(const char* env_name, const char* file_name)
      } else if (n > 0) {
          exe[n] = '\0';
          char* slash = strrchr(exe, '/');        // dir-of-exe

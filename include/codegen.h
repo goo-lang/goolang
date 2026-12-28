@@ -495,15 +495,6 @@ struct ValueInfo {
 CodeGenerator* codegen_new(const char* module_name);
 void codegen_free(CodeGenerator* codegen);
 
-// Target configuration
-int codegen_set_target(CodeGenerator* codegen, const char* triple, const char* cpu, const char* features);
-// --target-cpu: set the CPU every target machine is built for. "native" means
-// this machine: its CPU name AND its feature string, as clang's -march=native
-// does, since the name alone can leave out features the host has. Returns 1,
-// or 0 with a diagnostic.
-int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu);
-int codegen_initialize_target(CodeGenerator* codegen);
-
 // stdlib Phase 0 (Task 4): cross-package symbol mangling. Returns a malloc'd
 // `goo_pkg__<pkg>__<base>` when codegenning a non-main package, or NULL for the
 // main package (callers keep the bare `base`). Single source of truth shared by
@@ -1350,19 +1341,12 @@ void* codegen_generate_error_return_stub(CodeGenerator* codegen, void* return_va
 #endif
 
 // Output generation
-int codegen_emit_llvm_ir(CodeGenerator* codegen, const char* filename);
 int codegen_emit_qasm3(CodeGenerator* codegen, TypeChecker* checker,
                        ASTNode* program, const char* filename);
 int codegen_emit_mlir(CodeGenerator* codegen, TypeChecker* checker,
                       ASTNode* program, const char* filename);
 int codegen_emit_sv(CodeGenerator* codegen, TypeChecker* checker,
                     ASTNode* program, const char* filename);
-// Write the module as an object file. With --target, a symbol outside the contract of
-// freestanding.h is an error, and then no file is written.
-int codegen_emit_object_file(CodeGenerator* codegen, const char* filename);
-int codegen_emit_executable(CodeGenerator* codegen, const char* filename);
-int codegen_optimize(CodeGenerator* codegen, int level);
-int codegen_verify_module(CodeGenerator* codegen);
 
 // WebAssembly target support
 #if LLVM_AVAILABLE
