@@ -649,14 +649,18 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
 // fallback-path call back into codegen_get_or_emit_type_desc for the same
 // (concrete, pointer_form) would recurse forever instead of hitting its
 // dedup cache.
+// `pos`: see codegen_get_or_emit_type_desc's `pos` doc below — threaded down
+// so the unsupported-kind diagnostic codegen_fmt_value_to_string may emit
+// (struct field of an unsupported kind, e.g. map/func) carries a real
+// file:line instead of a hardcoded zero position (Arc 15 item l).
 //
 // Mirrors build_thunk's function-creation + save/restore-builder pattern
 // (this file, above): a NEW function is created and its body emitted
 // while codegen may be mid-emitting another function (descriptor
 // synthesis happens during interface boxing), so the caller's insert
 // point must survive the call.
-LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* checker,
-                                          Type* concrete, int pointer_form, Position pos) {
+static LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* checker,
+                                                 Type* concrete, int pointer_form, Position pos) {
     if (!codegen || !concrete) return NULL;
 
     const char* cname = type_receiver_name(concrete);
@@ -894,9 +898,15 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
 // ptr vtables }, the last one being the row of interface_convert.c.
 // eq_fn is FIRST so goo_iface_key_eq's slot-0 hop is a single extra deref.
 // fmt_fn is codegen_get_or_emit_type_fmt's per-type %v formatter (above).
-// One for each type identity, like the vtable globals.
-LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* checker,
-                                           Type* concrete, int pointer_form, Position pos) {
+// One for each type identity, like the vtable globals. The global is a private
+// constant; type_name is a C string (e.g. "int", "*Point").
+// `pos`: the boxing call site that first requests this concrete type's
+// descriptor (Arc 15 item l). The per-type descriptor/formatter is cached
+// (dedup by concrete+pointer_form), so `pos` is only the FIRST box site's
+// position — acceptable, since the goal is a real file:line reaching the
+// user instead of none, not attribution to every box site.
+static LLVMValueRef codegen_get_or_emit_type_desc(CodeGenerator* codegen, TypeChecker* checker,
+                                                  Type* concrete, int pointer_form, Position pos) {
     const char* cname = type_receiver_name(concrete);
     if (!cname) cname = type_to_string(concrete);
 
