@@ -57,6 +57,7 @@ goo_cc_library(
     srcs = ["nonretaining.c"],
     visibility = ["//visibility:private"],
     deps = [
+        ":shim_signatures",
         "//include:nonretaining_h",
         "//include:shim_signatures_h",
     ],
@@ -176,12 +177,12 @@ goo_cc_library(
         "type_identity.c",
         "types.c",
     ],
-    visibility = ["//visibility:private"],
+    visibility = ["//src/comptime:__pkg__"],
     deps = [
         "//include:comptime_h",
         "//include:diagnostic_h",
         "//include:types_h",
-        "//src/comptime",
+        "//src/comptime:comptime_value",
         "//src/errors:diagnostic",
     ],
 )
@@ -354,6 +355,7 @@ goo_cc_library(
         "//src/comptime",
         "//src/errors",
         "//src/errors:diagnostic",
+        "//src/lexer",
         "//src/package",
     ],
 )

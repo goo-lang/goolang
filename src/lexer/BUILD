@@ -35,7 +35,10 @@ goo_cc_library(
 # The name the rest of the tree already uses.
 cc_library(
     name = "lexer",
-    visibility = ["//src/parser:__pkg__"],
+    visibility = [
+        "//src/parser:__pkg__",
+        "//src/types:__pkg__",
+    ],
     deps = [
         ":lexer_impl",
         ":token",
