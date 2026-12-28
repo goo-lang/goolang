@@ -1028,18 +1028,6 @@ LLVMValueRef codegen_check_nullable_null(CodeGenerator* codegen, LLVMValueRef nu
 LLVMValueRef codegen_nullable_flag_const(CodeGenerator* codegen, int is_nil);
 LLVMValueRef codegen_nullable_has_value(CodeGenerator* codegen, LLVMValueRef nullable_value);
 
-// Nullable codegen — used across expression_codegen.c, function_codegen.c,
-// and call_codegen.c (default-nil locals/globals, reassignment, ?T arg wrap).
-ValueInfo* codegen_generate_null_literal(CodeGenerator* codegen, const TypeChecker* checker, Type* expected_type);
-LLVMValueRef codegen_create_nullable_null(CodeGenerator* codegen, LLVMTypeRef nullable_type, Type* base_type);
-// `value` of type `value_type` as a value of the type `nullable`. It is made to
-// fit the base type first: widened, or converted to another interface.
-LLVMValueRef codegen_create_nullable_with_value(CodeGenerator* codegen, const Type* nullable,
-                                               LLVMValueRef value, Type* value_type);
-int codegen_generate_nullable_assignment(CodeGenerator* codegen, TypeChecker* checker,
-                                        LLVMValueRef nullable_target, LLVMValueRef source_value,
-                                        const Type* target_type, Type* source_type, Position pos);
-
 // Error union helpers
 LLVMValueRef codegen_create_error_union_success(CodeGenerator* codegen, LLVMTypeRef union_type, 
                                                LLVMValueRef value, Type* value_type);

@@ -2,6 +2,7 @@
 #include "goo_assert.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/nullable.h"
 #include "src/codegen/values.h"
 
 // Nullable type code generation implementation

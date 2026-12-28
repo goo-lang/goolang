@@ -8,6 +8,7 @@
 #include "src/codegen/coerce.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/nil_check.h"
+#include "src/codegen/nullable.h"
 #include "src/codegen/values.h"
 #include "src/codegen/wasm.h"
 #include <stdlib.h>

@@ -8,6 +8,7 @@
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/interfaces.h"
+#include "src/codegen/nullable.h"
 #include "src/codegen/symbols.h"
 #include "src/codegen/values.h"
 #include "src/codegen/wasm.h"
