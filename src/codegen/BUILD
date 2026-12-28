@@ -4,26 +4,24 @@ load("//tools:defs.bzl", "goo_cc_library")
 # src/compiler/goo.c.
 #
 # THE MODULES, from the bottom. Each target is one module: hdrs is its interface, a header in
-# srcs is private to it, and deps names all that it can call. Bazel refuses a cycle between
-# targets, and layering_check refuses the header of a target that deps does not name.
+# srcs is private to it, and deps names the modules that it calls. Bazel refuses a cycle in deps,
+# and layering_check refuses the header of a target that deps does not name. Neither sees a call
+# to a function that codegen.h declares: nm on the archives shows those.
 #
-#   :codegen_context, :extern_symbols, :type_mapping   the leaves
-#   :coerce, :wasm, :alloc                             more leaves
+#   :codegen_context, :extern_symbols, :coerce, :wasm,
+#   :alloc, :symbols, :values, :nil_check              the leaves
+#   :type_mapping, :cfctx, :runtime_integration        on :codegen_context
 #   :equality                                          on :type_mapping
-#   :cfctx, :runtime_integration                       on :codegen_context
+#   :map_key                                           on :equality
+#   :interfaces                                        interface values, and the %v format
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
-#   :codegen                                           the lowering, 16 files in one cycle
+#   :codegen                                           the lowering, 13 files
 #
 # C has no namespaces, so a function that a module exports has the prefix of the module.
 #
-# The two helpers that were closing cycles. See codegen_context.c's header for
-# why these two and not the other 29 that codegen.c exports.
-#
-# Measured with nm, 2026-08-30: cfctx.c reached into codegen.c for exactly
-# codegen_create_block, and runtime_integration.c for exactly codegen_error.
-# Moving the pair frees both files and takes the cycle from 14 to 12.
+# Helpers on CodeGenerator that decide nothing: diagnostics, blocks and stack slots.
 goo_cc_library(
     name = "codegen_context",
     srcs = ["codegen_context.c"],
@@ -188,6 +186,82 @@ goo_cc_library(
     ],
 )
 
+# Leaves too: the small helpers that other modules of the lowering code share.
+goo_cc_library(
+    name = "symbols",
+    srcs = ["symbols.c"],
+    hdrs = ["symbols.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "values",
+    srcs = ["values.c"],
+    hdrs = ["values.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "nil_check",
+    srcs = ["nil_check.c"],
+    hdrs = ["nil_check.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# How a map treats its key type. It hashes a struct key and calls :equality to compare one.
+goo_cc_library(
+    name = "map_key",
+    srcs = ["map_key.c"],
+    hdrs = ["map_key.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":equality",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# Interface values and the %v format of a value. The two need each other: the format of a
+# value calls its String method, and the descriptor of a type holds its format.
+goo_cc_library(
+    name = "interfaces",
+    srcs = [
+        "interface_codegen.c",
+        "interface_convert.c",
+        "interfaces_internal.h",
+        "value_format.c",
+    ],
+    hdrs = ["interfaces.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":alloc",
+        ":codegen_context",
+        ":equality",
+        ":nil_check",
+        ":symbols",
+        ":type_mapping",
+        ":values",
+        "//include:codegen_h",
+        "//include:embedding_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -199,10 +273,7 @@ goo_cc_library(
         "extern_codegen.c",
         "function_codegen.c",
         "held_calls.c",
-        "interface_codegen.c",
-        "interface_convert.c",
         "lowlevel_codegen.c",
-        "map_key.c",
         "monomorphize.c",
         "nullable_codegen.c",
         "statement_codegen.c",
@@ -219,8 +290,13 @@ goo_cc_library(
         ":coerce",
         ":equality",
         ":extern_symbols",
+        ":interfaces",
+        ":map_key",
+        ":nil_check",
         ":runtime_integration",
+        ":symbols",
         ":type_mapping",
+        ":values",
         ":wasm",
         "//include:block_escape_h",
         "//include:c_abi_h",

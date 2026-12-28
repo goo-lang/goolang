@@ -17,7 +17,9 @@ A module is one Bazel target in `src/codegen` or `src/types`.
 | the dependencies of a crate | `deps` |
 
 `layering_check` (the CI job `layering`) refuses the header of a target that `deps` does not
-name, and an internal header outside its module. Bazel refuses a cycle.
+name, and an internal header outside its module. Bazel refuses a cycle in `deps`. Neither sees a
+call to a function that `codegen.h` declares, because every module includes that header. `nm` on
+the archives of the targets shows these calls.
 
 C has no namespaces. A function that a module exports has the prefix of the module. A move
 keeps the names that other files use already.
@@ -48,20 +50,17 @@ stay in `include/` until their module moves.
 
 ## 4. The cycles
 
-Before this work, 17 files of `src/codegen` were in one cycle, and 16 are after the leaves. But
-a cycle of files is a coarse fact. At the level of functions, the recursive core is only 105 of
-533 functions, in 9 files. 415 functions cannot reach it. (The count comes from the text of the
-code, with a name as a call, so a function pointer counts too.)
+Before this work, 17 files of `src/codegen` were in one cycle. After the leaves there were 16, and
+after `:interfaces` there are 13. But a cycle of files is a coarse fact. At the level of functions,
+the recursive core is only 105 of 533 functions, in 9 files. 415 functions cannot reach it. (The
+count comes from the text of the code, with a name as a call, so a function pointer counts too.)
 
-Four files of the cycle have no function of the core, and `nullable_codegen.c` has only one:
+`value_scope.c` has no function of the core, and `nullable_codegen.c` has only one:
 
 | File | What keeps it in the cycle |
 |---|---|
-| `map_key.c` | `codegen_map_key_kind` (5 lines, in `codegen.c`) |
-| `interface_convert.c` | only `interface_codegen.c`, so the two are one module |
-| `interface_codegen.c` | `codegen_pkg_mangled_symbol`, `codegen_create_entry_alloca`, `value_info_new`, the nil checks of `composite_codegen.c`, the formatting of a value in `call_codegen.c` |
 | `nullable_codegen.c` | one of its functions generates statements; the constructors need only the interfaces |
-| `value_scope.c` | `codegen_add_value`, and the notes for ARC in `statement_codegen.c` |
+| `value_scope.c` | the notes for ARC in `statement_codegen.c` |
 
 So the next step is not to break the recursion. It is to move the small helpers down. Then whole
 files leave the cycle without a change of their own.
@@ -87,10 +86,12 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:equality` | `==` of strings, structs and type descriptors | 420 | done |
 | `:alloc` | the arena stack and the routing of an allocation | 80 | done |
 | `:wasm` | imports and exports | 80 | done |
-| `:symbols` | the names of the symbols of a package | 40 | after #725 |
-| `:values` | the value table and the function frame | 200 | after #725 |
-| `:interfaces` | `interface_codegen.c` and `interface_convert.c` | 1,230 | after `:symbols` |
-| `:map_slots` | keys and values of a map | 370 | after `:interfaces` |
+| `:symbols` | the names of the symbols of a package | 60 | done |
+| `:values` | the value table | 60 | done |
+| `:nil_check` | the test for a nil pointer, from `composite_codegen.c` | 60 | done |
+| `:map_key` | the kind of a map key, and `map_key.c` | 180 | done |
+| `:interfaces` | `interface_codegen.c`, `interface_convert.c` and `value_format.c` | 1,970 | done |
+| `:map_slots` | keys and values of a map | 370 | next |
 | `:codegen` | the program driver, then the lowering | 550 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,

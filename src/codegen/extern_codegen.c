@@ -6,6 +6,7 @@
 #include "freestanding.h"
 #include "goo_assert.h"
 #include "src/codegen/extern_symbols.h"
+#include "src/codegen/values.h"
 #include "xalloc.h"
 
 #include <stdint.h>

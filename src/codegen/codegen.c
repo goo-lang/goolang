@@ -9,68 +9,12 @@
 #include "src/codegen/alloc.h"
 #include "src/codegen/coerce.h"
 #include "src/codegen/extern_symbols.h"
+#include "src/codegen/interfaces.h"
+#include "src/codegen/values.h"
 #include "src/codegen/wasm.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-
-// P4.3 (packages-B): the single source of truth for the `goo_pkg__<pkg>__
-// <base>` mangling scheme, taking the package NAME directly rather than
-// reading it off checker->current_package. codegen_package_symbol_name
-// (below) covers the DEFINITION side, where the current package being
-// codegen'd IS the owner. Cross-package method CALL/VALUE sites need the
-// opposite direction: codegen'ing main (current_package == NULL) but
-// calling a method whose RECEIVER type is owned by some OTHER, already-
-// compiled package (type_receiver_owner_package, types.h) — this variant
-// lets those call sites build the exact same symbol from that package's own
-// name. Returns NULL if either argument is NULL/empty; malloc'd, caller frees.
-char* codegen_pkg_mangled_symbol(const char* pkg_name, const char* base) {
-    if (!pkg_name || !pkg_name[0] || !base) return NULL;
-    size_t need = strlen("goo_pkg__") + strlen(pkg_name) + strlen("__")
-                + strlen(base) + 1;
-    char* out = malloc(need);
-    if (!out) return NULL;
-    snprintf(out, need, "goo_pkg__%s__%s", pkg_name, base);
-    return out;
-}
-
-// stdlib Phase 0 (Task 4): compute the LLVM symbol name for a top-level symbol
-// emitted while codegenning a non-main package. For the main package
-// (checker->current_package == NULL) this returns NULL and a method keeps the
-// BARE name `T__m` (codegen_symbol_name has the other names). Otherwise it returns a
-// malloc'd `goo_pkg__<pkg>__<base>` (caller frees). `base` is the type-checker
-// lookup key — the bare function name for a plain/top-level function, or the
-// method-mangled `T__m` for a method — so BOTH plain functions and methods (and
-// any future top-level symbol) get the package prefix and never collide with
-// main's bare symbols. This is the single source of truth for cross-package
-// mangling, shared by function_codegen.c and error_union_codegen.c.
-char* codegen_package_symbol_name(TypeChecker* checker, const char* base) {
-    if (!checker || !checker->current_package
-                 || !checker->current_package->name || !base) {
-        return NULL;
-    }
-    return codegen_pkg_mangled_symbol(checker->current_package->name, base);
-}
-
-// A bare name of package main is also a C name (issue #723): the linker gives a
-// function `write` of the program to the runtime, and the optimiser takes a function
-// `sqrt` for the C function. So the main package has a prefix too, with a dot, which no
-// name in C or Goo has. A method (T__m) and a generic instance (f__int64) keep their names.
-// The names in an object of --target stay, because C calls them.
-char* codegen_symbol_name(const CodeGenerator* codegen, TypeChecker* checker, const char* name) {
-    GOO_ASSERT(codegen != NULL && checker != NULL && name != NULL);
-    if (checker->current_package) {
-        return codegen_package_symbol_name(checker, name);
-    }
-    if (codegen->freestanding || (strcmp(name, "main") == 0)) {
-        return NULL;
-    }
-    static const char prefix[] = "goo_main.";
-    const size_t size = sizeof(prefix) + strlen(name);
-    char* symbol = xmalloc(size);
-    snprintf(symbol, size, "%s%s", prefix, name);
-    return symbol;
-}
 
 // Code generator initialization and cleanup
 
@@ -637,62 +581,6 @@ int codegen_generate_declaration(CodeGenerator* codegen, TypeChecker* checker, A
 
 #if LLVM_AVAILABLE
 
-// Value management
-ValueInfo* value_info_new(const char* name, LLVMValueRef llvm_value, Type* goo_type) {
-    ValueInfo* info = xmalloc(sizeof(ValueInfo));
-    if (!info) return NULL;
-    
-    info->name = name ? xstrdup(name) : NULL;
-    info->llvm_value = llvm_value;
-    info->goo_type = goo_type;
-    info->is_lvalue = 0;
-    info->is_moved = 0;
-    info->is_initialized = 1;
-    
-    return info;
-}
-
-void value_info_free(ValueInfo* info) {
-    if (!info) return;
-    free(info->name);
-    free(info);
-}
-
-ValueInfo* codegen_lookup_value(CodeGenerator* codegen, const char* name) {
-    if (!codegen || !name) return NULL;
-
-    // Search from the end so the most-recently added binding shadows earlier
-    // ones.  This gives correct LIFO (innermost-scope-wins) semantics without
-    // a full scope stack.  It also fixes the multiple-catch-block bug where
-    // each `catch e {}` adds a new entry for `e`; FIFO would always return the
-    // first entry (wrong alloca), whereas LIFO correctly returns the latest.
-    for (size_t i = codegen->value_table_size; i > 0; i--) {
-        ValueInfo* info = codegen->value_table[i - 1];
-        if (info && info->name && strcmp(info->name, name) == 0) {
-            return info;
-        }
-    }
-
-    return NULL;
-}
-
-int codegen_add_value(CodeGenerator* codegen, ValueInfo* info) {
-    if (!codegen || !info) return 0;
-    
-    // Resize table if needed
-    if (codegen->value_table_size >= codegen->value_table_capacity) {
-        size_t new_capacity = codegen->value_table_capacity == 0 ? 16 : codegen->value_table_capacity * 2;
-        ValueInfo** new_table = realloc(codegen->value_table, sizeof(ValueInfo*) * new_capacity);
-        if (!new_table) return 0;
-        
-        codegen->value_table = new_table;
-        codegen->value_table_capacity = new_capacity;
-    }
-    
-    codegen->value_table[codegen->value_table_size++] = info;
-    return 1;
-}
-
 // Function management  
 FunctionInfo* function_info_new(const char* name, LLVMValueRef function, Type* goo_type) {
     // calloc, not malloc: function_info_free() frees arc_release_slots, which
@@ -809,13 +697,6 @@ void codegen_exit_function(CodeGenerator* codegen) {
     codegen->current_function_info = NULL;
 }
 
-// Helper functions
-LLVMValueRef codegen_create_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name) {
-    if (!codegen || !type) return NULL;
-
-    return LLVMBuildAlloca(codegen->builder, type, name);
-}
-
 // Map slot classification (spec 2026-07-04-func-map-values): inline types
 // ride the i64 slot as a cast; everything else (funcvals, strings, floats,
 // structs, slices, interfaces, ...) is heap-boxed and the slot holds the
@@ -929,18 +810,6 @@ LLVMValueRef codegen_map_slot_to_value(CodeGenerator* codegen, LLVMValueRef slot
         return phi;
     }
     return LLVMBuildIntCast2(codegen->builder, slot, vt, /*isSigned=*/0, "map_val");
-}
-
-// Map key kind for goo_map_new_sv: STRING(0) for string keys, INLINE(1) for
-// integer/uint/bool/rune/byte/pointer, STRUCT(2) for a struct key compared
-// via the map's synthesized per-field comparator (goo.structeq.<id>, see
-// codegen_get_or_emit_struct_key_eq below), IFACE(3) for an interface-typed
-// key compared via the runtime's goo_iface_key_eq (Task 2). Matches
-// runtime.h's GOO_MAPKEY_* enum.
-int codegen_map_key_kind(Type* key_type) {
-    if (key_type && key_type->kind == TYPE_INTERFACE) return 3 /*GOO_MAPKEY_IFACE*/;
-    if (key_type && key_type->kind == TYPE_STRUCT) return 2 /*GOO_MAPKEY_STRUCT*/;
-    return (key_type && key_type->kind == TYPE_STRING) ? 0 /*GOO_MAPKEY_STRING*/ : 1 /*INLINE*/;
 }
 
 // Wrap a raw `char*` into the goo string aggregate `{i8*, i64}` via
@@ -1191,45 +1060,6 @@ LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, 
         return LLVMBuildLoad2(codegen->builder, ifty, ip, "ikey_val");
     }
     return codegen_map_slot_to_value(codegen, slot, key_type);
-}
-
-LLVMValueRef codegen_create_entry_alloca(CodeGenerator* codegen, LLVMTypeRef type, const char* name) {
-    if (!codegen || !type || !codegen->current_function_info) return NULL;
-    
-    // Save current position
-    LLVMBasicBlockRef current_block = LLVMGetInsertBlock(codegen->builder);
-    
-    // Move to beginning of entry block
-    LLVMBasicBlockRef entry = codegen->current_function_info->entry_block;
-    if (!entry) {
-        entry = LLVMGetEntryBasicBlock(codegen->current_function);
-    }
-    
-    LLVMValueRef first_instruction = LLVMGetFirstInstruction(entry);
-    if (first_instruction) {
-        LLVMPositionBuilderBefore(codegen->builder, first_instruction);
-    } else {
-        LLVMPositionBuilderAtEnd(codegen->builder, entry);
-    }
-    
-    // Create alloca
-    LLVMValueRef alloca = LLVMBuildAlloca(codegen->builder, type, name);
-    
-    // Restore position
-    if (current_block) {
-        LLVMPositionBuilderAtEnd(codegen->builder, current_block);
-    }
-    
-    return alloca;
-}
-
-// codegen_create_block moved to codegen_context.c. cfctx.c reached in here for
-// it, and that was the other edge.
-
-void codegen_set_insert_point(CodeGenerator* codegen, LLVMBasicBlockRef block) {
-    if (!codegen || !block) return;
-    
-    LLVMPositionBuilderAtEnd(codegen->builder, block);
 }
 
 #endif
