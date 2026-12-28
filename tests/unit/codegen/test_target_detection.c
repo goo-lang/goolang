@@ -5,6 +5,7 @@
 
 // Unit tests for target architecture detection in codegen
 #include "../../../include/codegen.h"
+#include "../../../src/codegen/backend.h"
 #include "../../../include/types.h"
 
 #if LLVM_AVAILABLE

@@ -338,8 +338,11 @@ struct CodeGenerator {
     size_t value_decls_done_capacity;
     // The boxed types and the conversion targets (interface_convert.c).
     struct InterfaceRows* interface_rows;
-    // The call results of the assignments in progress (held_calls.c).
+    // The results of the calls that ran before the code of their expression (held_calls.c).
     struct HeldValue* held;
+    // True while each call in the operands of the expression in progress is held, so an
+    // operand has no calls of its own to run.
+    bool calls_held;
 };
 
 // Function information for code generation
@@ -494,15 +497,6 @@ struct ValueInfo {
 // Code generator creation and destruction
 CodeGenerator* codegen_new(const char* module_name);
 void codegen_free(CodeGenerator* codegen);
-
-// Target configuration
-int codegen_set_target(CodeGenerator* codegen, const char* triple, const char* cpu, const char* features);
-// --target-cpu: set the CPU every target machine is built for. "native" means
-// this machine: its CPU name AND its feature string, as clang's -march=native
-// does, since the name alone can leave out features the host has. Returns 1,
-// or 0 with a diagnostic.
-int codegen_set_target_cpu(CodeGenerator* codegen, const char* cpu);
-int codegen_initialize_target(CodeGenerator* codegen);
 
 // stdlib Phase 0 (Task 4): cross-package symbol mangling. Returns a malloc'd
 // `goo_pkg__<pkg>__<base>` when codegenning a non-main package, or NULL for the
@@ -832,6 +826,8 @@ void codegen_emit_nil_check_cond_pos(CodeGenerator* codegen, LLVMValueRef is_nil
 // LLVMConstInt/LLVMConstReal rebuilds instead of calling this.
 LLVMValueRef codegen_coerce_to_type(CodeGenerator* codegen, LLVMValueRef v,
                                     int src_signed, LLVMTypeRef to);
+// `value`, or 0.0 if it is the LLVM constant -0.0, which no Go constant can be.
+LLVMValueRef codegen_drop_zero_sign(LLVMValueRef value);
 ValueInfo* codegen_generate_slice_index_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_selector_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 ValueInfo* codegen_generate_struct_lit(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
@@ -1128,20 +1124,30 @@ LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val);
 LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checker,
                                      ValueInfo* key_val, Type* key_type);
 
-// Runs the calls in `expr`, a target or a value of an assignment, and holds their
-// results until codegen_drop_held. Do this for each part of the statement, in the
-// order of the source, and before any other code of the statement: Go reads the
-// variables of an assignment, and finds the addresses, after its calls. Returns
-// false after an error.
+// Runs the calls in `expr` and holds their results until codegen_drop_held. Only a
+// statement with more than one expression needs this: Go runs the calls of all of them
+// before it reads a variable or finds an address. Do it for each expression, in the
+// order of the source, and before any other code of the statement. Returns false after
+// an error.
 bool codegen_hold_calls(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 bool codegen_hold_calls_in_list(CodeGenerator* codegen, TypeChecker* checker, ASTNode* list);
+// The same for the operands of `expr`, but not for `expr` itself.
+// codegen_generate_expression calls it for each expression.
+bool codegen_hold_operands(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
+// True when Go runs `expr` in the order of the source, together with the calls.
+bool codegen_runs_in_order(TypeChecker* checker, const ASTNode* expr);
 // Evaluates `expr` now, loads it, and holds the value until codegen_drop_held.
 bool codegen_hold_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-// Evaluates and holds the arguments of a call for which codegen_call_boxes_args is
-// true. The calls run first, in the order of the source, together with the results
-// that Go copies to put them in an interface, such as `a == b`. Then the other
-// arguments are read, so a bad index stops the program before anything is printed.
-bool codegen_hold_boxed_args(CodeGenerator* codegen, TypeChecker* checker, ASTNode* args);
+// Like codegen_hold_calls, for a value that goes into a place of type `place`, which can
+// be NULL. Go copies some values when it puts them in an interface, in the order of the
+// source, so `x == 1` is then evaluated and held here.
+bool codegen_hold_for(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                      const Type* place);
+// Like codegen_hold_calls, for a key of a map of type `map`.
+bool codegen_hold_key(CodeGenerator* codegen, TypeChecker* checker, ASTNode* key,
+                      const Type* map);
+// codegen_hold_for for each argument of a call.
+bool codegen_hold_args(CodeGenerator* codegen, TypeChecker* checker, const CallExprNode* call);
 // A copy of the held result of `expr`, or NULL. The caller frees it.
 ValueInfo* codegen_held_value(const CodeGenerator* codegen, const ASTNode* expr);
 // In a generic function a held value can have the name of a type parameter, and
@@ -1348,19 +1354,12 @@ void* codegen_generate_error_return_stub(CodeGenerator* codegen, void* return_va
 #endif
 
 // Output generation
-int codegen_emit_llvm_ir(CodeGenerator* codegen, const char* filename);
 int codegen_emit_qasm3(CodeGenerator* codegen, TypeChecker* checker,
                        ASTNode* program, const char* filename);
 int codegen_emit_mlir(CodeGenerator* codegen, TypeChecker* checker,
                       ASTNode* program, const char* filename);
 int codegen_emit_sv(CodeGenerator* codegen, TypeChecker* checker,
                     ASTNode* program, const char* filename);
-// Write the module as an object file. With --target, a symbol outside the contract of
-// freestanding.h is an error, and then no file is written.
-int codegen_emit_object_file(CodeGenerator* codegen, const char* filename);
-int codegen_emit_executable(CodeGenerator* codegen, const char* filename);
-int codegen_optimize(CodeGenerator* codegen, int level);
-int codegen_verify_module(CodeGenerator* codegen);
 
 // WebAssembly target support
 #if LLVM_AVAILABLE

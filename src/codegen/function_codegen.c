@@ -2875,9 +2875,14 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
                 Type* key_type = idx_expr->expr->node_type->data.map.key_type;
                 Type* val_type = idx_expr->expr->node_type->data.map.value_type;
 
-                // Evaluate the map pointer and the key expression.
+                // Evaluate the map pointer and the key expression, after their calls.
+                const struct HeldValue* outer = codegen->held;
+                if (!codegen_hold_operands(codegen, checker, var_decl->values)) {
+                    return 0;
+                }
                 ValueInfo* map_val = codegen_generate_expression(codegen, checker, idx_expr->expr);
                 ValueInfo* key_val = codegen_generate_expression(codegen, checker, idx_expr->index);
+                codegen_drop_held(codegen, outer);
                 if (!map_val || !key_val) {
                     codegen_error(codegen, decl->pos, "Failed to evaluate comma-ok map operands");
                     value_info_free(map_val);

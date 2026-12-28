@@ -49,7 +49,7 @@ if [ "${1:-}" = "--self-test" ]; then
 		mkdir -p "$t/tests/stdlib"
 		cp "$ROOT/tests/stdlib/goostd-packages.txt" "$t/tests/stdlib/"
 		cp "$ROOT/src/compiler/goo.c" "$t/src/compiler/"
-		cp "$ROOT/src/codegen/codegen.c" "$t/src/codegen/"
+		cp "$ROOT/src/codegen/backend_link.c" "$t/src/codegen/"
 		cp "$ROOT/src/package/import_resolver.c" "$t/src/package/"
 		cp "$ROOT/Makefile" "$t/"
 	}

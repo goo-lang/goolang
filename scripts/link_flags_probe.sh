@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # --linker / --link-flag passthrough. codegen_emit_executable forks its OWN
-# linker to build a compiled Goo program (src/codegen/codegen.c). Until this
+# linker to build a compiled Goo program (src/codegen/backend_link.c). Until this
 # landed the program name was hardcoded and no flag reached it, so an
 # instrumented libgoo_runtime.a could not link and src/runtime had to opt out
 # of every sanitizer. tools/san/goo_san.bzl now depends on both flags.

@@ -111,6 +111,20 @@ sh_test(
     srcs = ["go_compare_test.py"],
     data = [
         "go_compare.py",
+        "go_compare_shrink.py",
+        "go_compare_slices.py",
+    ],
+)
+
+# Unit test of tools/go_compare_shrink.py, which makes a program that differs
+# smaller. A text in the source stands in for the difference.
+sh_test(
+    name = "go_compare_shrink_test",
+    size = "small",
+    srcs = ["go_compare_shrink_test.py"],
+    data = [
+        "go_compare.py",
+        "go_compare_shrink.py",
         "go_compare_slices.py",
     ],
 )

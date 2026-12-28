@@ -211,6 +211,21 @@ static thread_local int g_expr_gen_depth = 0;
 
 static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 
+LLVMValueRef codegen_drop_zero_sign(LLVMValueRef value) {
+    if (!value || !LLVMIsAConstantFP(value)) { return value; }
+    LLVMBool loses_info = 0;
+    const double number = LLVMConstRealGetDouble(value, &loses_info);
+    return (number == 0.0) ? LLVMConstReal(LLVMTypeOf(value), 0.0) : value;
+}
+
+// A Go constant is an exact number, so it has no negative zero. LLVM computes `-0.0` and
+// `0 * -1.0` as IEEE 754 does. Each expression passes here, so the correction reaches a
+// constant in every context. A later step can still make a zero of a small constant in a
+// float32: see codegen_coerce_to_type.
+//
+// The value of a variable, a call or a composite literal comes from an instruction, so it
+// is no LLVM constant, and `-x` and `-P{0.0}.X` keep their sign as in Go. The fixture
+// negative_zero_const_probe fails if codegen starts to fold one of them.
 ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
     if (!codegen || !checker || !expr) return NULL;
     if (codegen->held) {
@@ -226,8 +241,20 @@ ValueInfo* codegen_generate_expression(CodeGenerator* codegen, TypeChecker* chec
     }
     g_expr_gen_depth++;
     ASTNode** constant = ast_constant_slot(expr);
-    ValueInfo* result = codegen_generate_expression_inner(codegen, checker, (constant && *constant) ? *constant : expr);
+    ASTNode* node = (constant && *constant) ? *constant : expr;
+    // Go runs the calls in the operands before it reads the operands (held_calls.c).
+    const struct HeldValue* outer = codegen->held;
+    const bool outer_calls_held = codegen->calls_held;
+    bool held = true;
+    if (!codegen->calls_held || codegen_runs_in_order(checker, node)) {
+        codegen->calls_held = true;
+        held = codegen_hold_operands(codegen, checker, node);
+    }
+    ValueInfo* result = held ? codegen_generate_expression_inner(codegen, checker, node) : NULL;
+    codegen->calls_held = outer_calls_held;
+    codegen_drop_held(codegen, outer);
     g_expr_gen_depth--;
+    if (result) { result->llvm_value = codegen_drop_zero_sign(result->llvm_value); }
     return result;
 }
 
@@ -536,8 +563,15 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             ASTNode* k = lit->keys;
             ASTNode* v = lit->values;
             while (k && v) {
+                // Go stores each entry before it runs the calls of the next one.
+                const struct HeldValue* outer = codegen->held;
+                if (!codegen_hold_key(codegen, checker, k, expr->node_type) ||
+                    !codegen_hold_calls(codegen, checker, v)) {
+                    return NULL;
+                }
                 ValueInfo* kv = codegen_generate_expression(codegen, checker, k);
                 ValueInfo* vv = codegen_generate_expression(codegen, checker, v);
+                codegen_drop_held(codegen, outer);
                 if (!kv || !vv) return NULL;
                 // Box a concrete key into the map's interface-typed key slot
                 // BEFORE slot-packing (Task 2) — mirrors the value-boxing
@@ -1660,7 +1694,10 @@ static ValueInfo* codegen_generate_compound_assign(CodeGenerator* codegen, TypeC
         IndexExprNode* index = (IndexExprNode*)binary->left;
         const Type* base_type = type_check_expression(checker, index->expr);
         if (base_type && base_type->kind == TYPE_MAP) {
-            return codegen_map_index_rmw(codegen, checker, binary->left, expr);
+            // Go evaluates the value before the key, but only for a map.
+            return codegen_hold_value(codegen, checker, binary->right)
+                ? codegen_map_index_rmw(codegen, checker, binary->left, expr)
+                : NULL;
         }
     }
 
@@ -1752,7 +1789,7 @@ bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
 }
 #endif
 
-static ValueInfo* generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
     return NULL;
@@ -1782,6 +1819,13 @@ static ValueInfo* generate_binary_expr(CodeGenerator* codegen, TypeChecker* chec
                 }
             }
             return value;  // discarded — nothing is stored
+        }
+
+        // Go evaluates the value before it finds the address of the target, so a bad
+        // index in the value stops the program first.
+        if ((binary->left->type != AST_IDENTIFIER) && (binary->right->type != AST_LITERAL) &&
+            !codegen_hold_value(codegen, checker, binary->right)) {
+            return NULL;
         }
 
         // Map element assignment `m[k] = v` has no addressable lvalue — it
@@ -2417,25 +2461,6 @@ static ValueInfo* generate_binary_expr(CodeGenerator* codegen, TypeChecker* chec
 
     return codegen_binary_op_on(codegen, checker, expr, binary->operator, left_val);
 #endif
-}
-
-ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
-#if LLVM_AVAILABLE
-    if (!codegen || !checker || !expr || (expr->type != AST_BINARY_EXPR)) {
-        return NULL;
-    }
-    const BinaryExprNode* binary = (const BinaryExprNode*)expr;
-    if ((binary->operator == TOKEN_ASSIGN) ||
-        (token_compound_base(binary->operator) != TOKEN_UNKNOWN)) {
-        const struct HeldValue* outer = codegen->held;
-        const bool held = codegen_hold_calls(codegen, checker, binary->left) &&
-                          codegen_hold_calls(codegen, checker, binary->right);
-        ValueInfo* result = held ? generate_binary_expr(codegen, checker, expr) : NULL;
-        codegen_drop_held(codegen, outer);
-        return result;
-    }
-#endif
-    return generate_binary_expr(codegen, checker, expr);
 }
 
 #if LLVM_AVAILABLE

@@ -1,7 +1,8 @@
-diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
---- a/src/codegen/codegen.c
-+++ b/src/codegen/codegen.c
-@@ -2505,7 +2505,8 @@
+diff --git a/src/codegen/backend_emit.c b/src/codegen/backend_emit.c
+index 5115b6f6..cf0087b5 100644
+--- a/src/codegen/backend_emit.c
++++ b/src/codegen/backend_emit.c
+@@ -85,7 +85,8 @@ int codegen_optimize(CodeGenerator* codegen, int level) {
      // O0 is the byte-identical contract: skip entirely, no IR mutation,
      // no target machine built. Every fixture compiled without -O must see
      // exactly the same IR as before this function existed.

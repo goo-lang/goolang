@@ -1,0 +1,216 @@
+// More statements that read a variable and call a function that changes it (#686), see
+// read_after_call.goo. The calls oneAll and setAll change each variable from 1 to 2.
+// The program is also a correct Go program, and Go printed the expected output.
+package main
+
+import "fmt"
+
+type node struct{ f, g int }
+
+func (n node) get() int { return n.f }
+
+func (n *node) inc() { n.f++ }
+
+var i int
+var is []int
+var ns []node
+var m map[int]int
+var text string
+var ans []any
+var chans []chan int
+var lls [][]int
+var out = make(chan int, 4)
+
+// calls counts the calls of setAll.
+var calls int
+
+var pkgA = i + setTo(5)
+var pkgB = pkgA + 1
+
+func setTo(k int) int {
+	i = k
+	return 10
+}
+
+func fillAll(k int) {
+	i = k
+	is = []int{k, k, k, k}
+	ns = []node{node{f: k}, node{f: k}}
+	m = map[int]int{1: k, 10: k}
+	text = "\x01\x01"
+	if k == 2 {
+		text = "\x02\x02"
+	}
+	ans = []any{k, k}
+	c := make(chan int, 1)
+	c <- k
+	chans = []chan int{c, c}
+	lls = [][]int{[]int{k}, []int{k}}
+}
+
+func oneAll() int {
+	fillAll(2)
+	return 1
+}
+
+func setAll() int {
+	calls++
+	fillAll(2)
+	return 10
+}
+
+func bit(b bool) int {
+	if b {
+		return 12
+	}
+	return 11
+}
+
+func variadic(vs ...int) int {
+	t := 0
+	for _, v := range vs {
+		t += v
+	}
+	return t
+}
+
+func say(v int) int {
+	fmt.Println("say", v)
+	return v
+}
+
+func pickFn(k int) func(int) {
+	fmt.Println("pickFn", k)
+	return func(v int) { fmt.Println("picked", k, v) }
+}
+
+func lists() [][]int { return [][]int{is, is} }
+
+func see(name string, v ...int) {
+	fmt.Println(name, v)
+	fillAll(1)
+}
+
+func main() {
+	fmt.Println("package variable", pkgA, pkgB, i)
+	fillAll(1)
+	for k, v := range lls[oneAll()] {
+		see("range", k, v)
+	}
+	for k := range lls[oneAll()] {
+		see("range key", k, i)
+	}
+	for _, v := range is[oneAll():] {
+		fmt.Println("range slice expr", v)
+	}
+	fillAll(1)
+	for k, v := range map[int]int{i: setAll()} {
+		see("range map", k, v)
+	}
+	for _, c := range text[oneAll():] {
+		see("range string", int(c))
+	}
+	switch v := ans[oneAll()].(type) {
+	case int:
+		see("type switch", v)
+	default:
+		see("type switch default")
+	}
+	a, ok := ans[oneAll()].(int)
+	see("assert ok", a, bit(ok))
+	b, ok2 := <-chans[oneAll()]
+	see("receive ok", b, bit(ok2))
+	c, ok3 := m[oneAll()]
+	see("map ok", c, bit(ok3))
+	is[oneAll()]++
+	see("increment", is[0], is[1])
+	is[i+oneAll()]++
+	see("increment with a call", is[2], is[3])
+	is[oneAll()] += i
+	see("compound", is[0], is[1])
+	is[i] += setAll()
+	see("compound call", is[0], is[1], is[2])
+	is[i] = setAll()
+	see("assign call", is[0], is[1], is[2])
+	i += setAll()
+	see("compound variable", i)
+	m[i] += setAll()
+	see("compound map", m[1], m[2])
+	m[i] = setAll()
+	see("assign map", m[1], m[2])
+	m[i]++
+	see("increment map", m[1])
+	f := ns[oneAll()].get
+	see("method value", f())
+	ns[oneAll()].inc()
+	see("method on an element", ns[0].f, ns[1].f)
+	ns[i-1].f = setAll()
+	see("field of an element", ns[0].f, ns[1].f)
+	see("variadic", variadic(i, setAll(), i))
+	see("spread", variadic(is[oneAll():]...))
+	d := make([]int, i, i+setAll())
+	see("make", len(d), cap(d))
+	copy(is, is[i:setAll()-7])
+	see("copy", is[0], is[1])
+	delete(m, i-1+setAll())
+	see("delete", len(m))
+	e := text + string(rune(64+oneAll()))
+	see("concat", int(e[0]), int(e[2]))
+	bs := []byte(text + string(rune(64+oneAll())))
+	see("bytes", int(bs[0]), int(bs[2]))
+	g := text == "\x02\x02" && oneAll() == 1
+	see("compare", bit(g))
+	h := bit(text < "\x02" == (setAll() == 10))
+	see("compare call", h)
+	j := func(v int) int { return v + i }(i + setAll())
+	see("literal call", j)
+	k := fmt.Sprintf("%d %d %d", i, setAll(), i)
+	fmt.Println(k)
+	fillAll(1)
+	l := &is[oneAll()]
+	see("address", *l)
+	n1, n2 := &node{f: i, g: setAll()}, i
+	see("two literals", n1.f, n1.g, n2)
+	select {
+	case out <- i + setAll():
+		see("select send", <-out)
+	}
+	select {
+	case v := <-chans[oneAll()]:
+		see("select receive", v)
+	}
+	defer fmt.Println("deferred", i, setAll(), i)
+	fillAll(1)
+	func() {
+		defer ns[oneAll()].inc()
+	}()
+	see("defer method", ns[0].f, ns[1].f)
+	func() {
+		defer pickFn(say(1))(say(2))
+		say(3)
+	}()
+	calls = 0
+	switch i + setAll() {
+	case 3, 4:
+		see("switch 3 or 4")
+	case 12:
+		see("calls in a switch", calls)
+	}
+	o := [3]int{0: i, 2: setAll()}
+	see("keyed", o[0], o[1], o[2])
+	q1 := i
+	q1, i = i+setAll(), q1
+	see("tuple", q1, i)
+	r := i<<uint(setAll()-9) | i
+	see("shift", r)
+	t := lists()[i-1][0] + setAll()
+	see("call and index", t)
+	u := [2][]int{is, []int{setAll()}}
+	see("nested array", u[0][0], u[1][0])
+	var w any = node{f: i, g: setAll()}
+	see("boxed literal", w.(node).f, w.(node).g)
+	x := max(i, 0) + setAll() + min(i, 9)
+	see("max min", x)
+	y := -(i + setAll()) + len(is)*i
+	see("mixed", y)
+}
