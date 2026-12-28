@@ -1063,6 +1063,9 @@ static inline bool type_is_result_list(const Type* t) {
 }
 int type_is_error_result_tuple(const Type* type);
 int type_struct_fields_comparable(const Type* type);
+// Whether `type` is a struct that declares the field `name` itself. A promoted
+// field is a field of the embedded type.
+bool type_struct_has_field(const Type* type, const char* name);
 // The first leaf type that stops `==` on `type`, or NULL when comparable.
 // `*unsupported` is set to 1 when Go allows it but the v1 comparator cannot
 // lower it (an interface). `unsupported` may be NULL.

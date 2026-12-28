@@ -1,0 +1,43 @@
+[arc?] holder__keep: h -> RELEASE_NO_NO_BINDING
+[arc?] holder__keepPtr: h -> RELEASE_NO_NO_BINDING
+[arc?] holder__get: h -> RELEASE_NO_NO_BINDING
+[arc?] holder__read: h -> RELEASE_NO_NO_BINDING
+[arc?] fill: a -> RELEASE_NO_NOT_OWNED
+[arc?] fill: s -> RELEASE_NO_NOT_OWNED
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] fill: i -> RELEASE_NO_LOOP_SCOPE
+[arc?] fill: p -> RELEASE_OK
+[arc] fill: will release p at scope exit (field=-1, dtor=none)
+[arc?] fill: q -> RELEASE_OK
+[arc] fill: will release q at scope exit (field=-1, dtor=none)
+[arc?] fill: r -> RELEASE_OK
+[arc] fill: will release r at scope exit (field=0, dtor=none)
+[arc?] value: p -> RELEASE_NO_ESCAPES
+[arc?] value: h -> RELEASE_NO_ESCAPES
+[arc?] value: g -> RELEASE_OK
+[arc] value: will release g at function exit (field=1, dtor=none)
+[arc?] pointer: p -> RELEASE_NO_ESCAPES
+[arc?] pointer: h -> RELEASE_NO_ESCAPES
+[arc?] pointer: g -> RELEASE_OK
+[arc] pointer: will release g at function exit (field=1, dtor=none)
+[arc?] literal: p -> RELEASE_NO_ESCAPES
+[arc?] literal: g -> RELEASE_OK
+[arc] literal: will release g at function exit (field=1, dtor=none)
+[arc?] result: p -> RELEASE_NO_ESCAPES
+[arc?] result: h -> RELEASE_NO_ESCAPES
+[arc?] result: g -> RELEASE_OK
+[arc] result: will release g at function exit (field=1, dtor=none)
+[arc?] stack: v -> RELEASE_NO_ESCAPES
+[arc?] stack: h -> RELEASE_NO_ESCAPES
+[arc?] stack: g -> RELEASE_OK
+[arc] stack: will release g at function exit (field=1, dtor=none)
+[arc?] bind: h -> RELEASE_NO_NO_BINDING
+[arc?] bind: g -> RELEASE_OK
+[arc] bind: will release g at function exit (field=1, dtor=none)
+[arc?] summary: p -> RELEASE_NO_ESCAPES
+[arc?] nothing: q -> RELEASE_OK
+[arc] nothing: will release q at function exit (field=-1, dtor=none)
+[arc?] nothing: h -> RELEASE_NO_ALIASED
+[arc?] nothing: g -> RELEASE_OK
+[arc] nothing: will release g at function exit (field=1, dtor=none)
+[arc?] check: run -> RELEASE_NO_NO_BINDING

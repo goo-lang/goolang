@@ -483,6 +483,42 @@ static TestRow rows[] = {
         "}\n",
         { { "pass", 2, { false, true }, false, false } }, 1
     },
+    {
+        // The summary of a function must see the call too, or its callers release t.
+        35, "a call in the target of an assignment keeps the parameter",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "func hold(t *T) *int {\n"
+        "    G = t\n"
+        "    return &t.v\n"
+        "}\n"
+        "func store(t *T) {\n"
+        "    *hold(t) = 7\n"
+        "}\n",
+        { { "store", 1, { true }, true, false } }, 1
+    },
+    {
+        // The base of each method value is a struct value.
+        36, "a method value through a pointer or in a holder keeps the parameter",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "type Out struct { in T }\n"
+        "func (t *T) reg() { G = t }\n"
+        "type H struct { p *T }\n"
+        "func (h H) keep() { G = h.p }\n"
+        "func (h *H) read() int { return h.p.v }\n"
+        "func field(o *Out) {\n"
+        "    g := o.in.reg\n"
+        "    g()\n"
+        "}\n"
+        "func holder(h H) {\n"
+        "    g := h.keep\n"
+        "    g()\n"
+        "}\n",
+        { { "field", 1, { true }, true, false }, { "holder", 1, { true }, true, false } }, 2
+    },
 };
 
 // returns_fresh rows (finding C2). A table of their own, because they assert

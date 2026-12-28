@@ -183,8 +183,9 @@ length while the block count holds. The figures in this section are for a progra
   method is promoted through an embedded field (no summary), or its receiver
   type is unknown. A method value taken THROUGH A POINTER (`p := &t; g :=
   p.reg`, `(&t).reg`) is caught by local_escape instead, which marks the
-  base of a function-valued selector on a pointer, since codegen cannot
-  follow p to t. Fixtures tests/arc_uaf/recv_method_value{,_int,_embed,
+  base of a function-valued selector, since codegen cannot follow p to t.
+  See "A method value keeps what its receiver leads to" for a base that is no
+  pointer itself. Fixtures tests/arc_uaf/recv_method_value{,_int,_embed,
   _alias,_paren}.goo, valgrind red before.
   Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
   exit on both builds, and a method value whose method keeps nothing emits
@@ -294,7 +295,36 @@ length while the block count holds. The figures in this section are for a progra
   are refused too, because telling them apart needs a method lookup.
   Measured 2026-12-12 on the census corpus: 3 locals, RELEASE_OK 401 -> 398,
   all in examples/method_value_probe.goo (`pc`, `c2`, `c3`), and no other
-  verdict changes. No use-after-free class is known open as of this fix.
+  verdict changes.
+- **A method value keeps what its receiver leads to (escape_core.c,
+  method_value_may_keep_base).** A call through a local (`g()`) marks nothing, so
+  the method value is marked where it is made. Until 2026-12-28 that was true
+  only for a base that is a pointer. Two shapes read freed memory on main, with a
+  wrong value and no message. In `q := &p.f; g := q.in.keep; g()` the receiver is
+  a struct value in the object of p. In `h := H{p: p}; g := h.keep; g()` it is a
+  copy that holds p. Now each method value marks its base, and everything that
+  the base holds, unless `param_escape_method_keeps_receiver` proves that the
+  method keeps and returns nothing. That proof covers the methods of the analysed
+  package only. It keeps the release of p, and the stack slot of h, for a method
+  that only reads. param_escape itself asks for no proof: the parameter in
+  `func f(h H) { g := h.read; g() }` counts as kept.
+  COSTS: a method that calls another method of its receiver has no proof, because
+  each method call marks its receiver. So with
+  `func (a A) calls() int { return a.size() }`, `g := a.calls` refuses the release
+  of what a holds. One method that keeps its receiver also takes the proof from
+  every method with the same name. Both only leak.
+  Fixtures: `method_value_through_pointer`, `method_value_contents`.
+- **A call in the target of an assignment has the sinks of any other call
+  (escape_core.c, mark_lvalue_parts).** In `*hold(p) = 7`, `*hold(p) += 6`,
+  `*p.num() = 7` and `table(p)["a"] = 1` the call can keep p, and until 2026-12-28
+  no pass looked at it. The same two repairs apply to all three passes: the
+  releases, the summaries of the functions, and the choice of the arena.
+  COSTS: a function that RETURNS an address in its argument marks it, as at every
+  other place, because a summary does not tell the two apart. So
+  `*element(words, 1) = "z"` refuses the release of words. Measured on 1,264
+  programs that compile: one release less, one heap slot more, and no other
+  change. Fixtures: `target_call_keeps`, and for the arena
+  `examples/arena_hidden_address_probe.goo`.
 - **`&s.f` is an address of s when s is a struct VALUE.** `set(&s.f, v)` and
   `p := &s.f; *p = v` change what s holds, so s never reads RELEASE_OK
   (`addr_target`, returns_fresh.c). It counts for the verdict
