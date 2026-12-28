@@ -993,10 +993,6 @@ bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
                                const MapElement* element, LLVMValueRef value, Type* type,
                                Position pos);
 LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, Type* key_type);
-// Wrap a raw `char*` into the goo string aggregate `{i8*, i64}` via
-// goo_string_new. Shared by codegen_map_slot_to_key's STRING arm and the
-// map-range loop's key bind (statement_codegen.c).
-LLVMValueRef codegen_string_from_cstr(CodeGenerator* codegen, LLVMValueRef cptr);
 // Length-exact copy into a fresh goo string; keeps embedded NUL bytes.
 LLVMValueRef codegen_string_from_bytes(CodeGenerator* codegen, LLVMValueRef ptr, LLVMValueRef len);
 LLVMBasicBlockRef codegen_create_block(CodeGenerator* codegen, const char* name);

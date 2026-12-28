@@ -812,31 +812,6 @@ LLVMValueRef codegen_map_slot_to_value(CodeGenerator* codegen, LLVMValueRef slot
     return LLVMBuildIntCast2(codegen->builder, slot, vt, /*isSigned=*/0, "map_val");
 }
 
-// Wrap a raw `char*` into the goo string aggregate `{i8*, i64}` via
-// goo_string_new (copies the bytes, so the binding stays valid independent of
-// the source) — the same construction the map-range loop already used inline
-// for its string key (statement_codegen.c, pre-Task-2). Centralized here so
-// codegen_map_slot_to_key can share it. Falls back to declaring the extern if
-// codegen_declare_runtime_functions hasn't run yet (shouldn't happen in
-// practice, but mirrors the defensive LLVMGetNamedFunction-or-declare pattern
-// used throughout this codebase, e.g. codegen_alloc_local's goo_alloc lookup).
-LLVMValueRef codegen_string_from_cstr(CodeGenerator* codegen, LLVMValueRef cptr) {
-    if (!codegen || !cptr) return NULL;
-    LLVMContextRef ctx = codegen->context;
-    LLVMValueRef mkstr_fn = LLVMGetNamedFunction(codegen->module, "goo_string_new");
-    if (!mkstr_fn) {
-        LLVMTypeRef ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-        LLVMTypeRef i64 = LLVMInt64TypeInContext(ctx);
-        LLVMTypeRef string_type = LLVMStructTypeInContext(ctx, (LLVMTypeRef[]){ ptr_type, i64 }, 2, 0);
-        LLVMTypeRef mkstr_params[] = { ptr_type };
-        LLVMTypeRef mkstr_fn_type = LLVMFunctionType(string_type, mkstr_params, 1, 0);
-        mkstr_fn = LLVMAddFunction(codegen->module, "goo_string_new", mkstr_fn_type);
-    }
-    LLVMValueRef args[1] = { cptr };
-    return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(mkstr_fn),
-                          mkstr_fn, args, 1, "kstr_wrap");
-}
-
 // Copy `len` bytes at `ptr` into a fresh goo string via
 // goo_string_new_with_length (length-exact, so embedded NULs survive, which
 // goo_string_new's strlen would cut).
