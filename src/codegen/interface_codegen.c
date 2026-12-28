@@ -1223,7 +1223,7 @@ ValueInfo* codegen_interface_dispatch(CodeGenerator* codegen, TypeChecker* check
 // resolved (should not happen for a type-checked assertion — the checker's
 // type_interface_satisfied gate already ruled out a non-implementing target).
 // `pos`: the assertion/case expression's own source position — see this
-// function's declaration in codegen.h for why it must be threaded through
+// function's declaration in interfaces.h for why it must be threaded through
 // (review finding on Arc 15 item l: this function cascades into
 // codegen_get_or_emit_type_desc/_fmt exactly like codegen_interface_box
 // does, so `target`'s %v formatter may be synthesized HERE first if this is

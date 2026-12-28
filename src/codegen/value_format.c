@@ -426,7 +426,7 @@ bool codegen_fmt_value_supported(CodeGenerator* codegen, TypeChecker* checker, T
 
 // codegen_fmt_value_to_string: public one-shot entry point onto
 // codegen_build_fmt_value_string (above) for callers outside this file.
-// Declared in interfaces.h. Currently the only cross-file caller is the
+// Declared in interfaces_internal.h. Currently the only cross-file caller is the
 // boxed-`any` %v formatter (codegen_get_or_emit_type_fmt, interface_codegen.c):
 // rather than re-implementing the format of a struct, slice or array a second
 // time for the boxed path, it loads the concrete value
