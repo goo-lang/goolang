@@ -1629,7 +1629,7 @@ static ValueInfo* codegen_build_slice_from_elems_site(CodeGenerator* codegen,
                                                       ASTNode* first_elem,
                                                       Type* slice_type,
                                                       Position pos,
-                                                      ASTNode* alloc_site) {
+                                                      const ASTNode* alloc_site) {
     Type* elem_type = slice_type->data.slice.element_type;
     LLVMTypeRef llvm_elem = codegen_type_to_llvm(codegen, elem_type);
     if (!llvm_elem) {

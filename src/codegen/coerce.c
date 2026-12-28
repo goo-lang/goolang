@@ -12,8 +12,8 @@ LLVMValueRef codegen_coerce_to_type(CodeGenerator* codegen, LLVMValueRef v,
     LLVMTypeRef from = LLVMTypeOf(v);
     if (from == to) return v;
     LLVMTypeKind fk = LLVMGetTypeKind(from), tk = LLVMGetTypeKind(to);
-    int f_is_fp = (fk == LLVMFloatTypeKind || fk == LLVMDoubleTypeKind);
-    int t_is_fp = (tk == LLVMFloatTypeKind || tk == LLVMDoubleTypeKind);
+    const bool f_is_fp = (fk == LLVMFloatTypeKind || fk == LLVMDoubleTypeKind);
+    const bool t_is_fp = (tk == LLVMFloatTypeKind || tk == LLVMDoubleTypeKind);
     if (fk == LLVMIntegerTypeKind && tk == LLVMIntegerTypeKind) {
         unsigned fb = LLVMGetIntTypeWidth(from), tb = LLVMGetIntTypeWidth(to);
         if (fb < tb) return src_signed

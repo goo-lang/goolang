@@ -323,10 +323,10 @@ LLVMValueRef codegen_get_or_emit_type_eq(CodeGenerator* codegen, TypeChecker* ch
     LLVMTypeRef i64 = LLVMInt64TypeInContext(ctx);
     LLVMTypeRef i32 = LLVMInt32TypeInContext(ctx);
 
-    int scalar_kind = (concrete->kind == TYPE_POINTER || type_is_integer(concrete) ||
-                       concrete->kind == TYPE_BOOL || concrete->kind == TYPE_CHAR ||
-                       concrete->kind == TYPE_FLOAT32 || concrete->kind == TYPE_FLOAT64 ||
-                       concrete->kind == TYPE_STRING);
+    const bool scalar_kind = (concrete->kind == TYPE_POINTER || type_is_integer(concrete) ||
+                              concrete->kind == TYPE_BOOL || concrete->kind == TYPE_CHAR ||
+                              concrete->kind == TYPE_FLOAT32 || concrete->kind == TYPE_FLOAT64 ||
+                              concrete->kind == TYPE_STRING);
 
     if (!scalar_kind) {
         // Uncomparable (slice/map/func) or any not-yet-reachable concrete

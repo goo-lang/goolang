@@ -36,7 +36,7 @@ void codegen_arena_pop(CodeGenerator* codegen) {
 // Arena-regions Task 3: the innermost active arena's SSA pointer, or NULL
 // when no `arena{}` block is currently active. codegen_emit_alloc uses this
 // to decide whether to route to goo_arena_alloc or goo_alloc.
-LLVMValueRef codegen_arena_current(CodeGenerator* codegen) {
+LLVMValueRef codegen_arena_current(const CodeGenerator* codegen) {
     if (!codegen || codegen->arena_depth <= 0) return NULL;
     return codegen->arena_stack[codegen->arena_depth - 1];
 }
@@ -51,7 +51,7 @@ LLVMValueRef codegen_arena_current(CodeGenerator* codegen) {
 // path, unchanged. Touches only arena_stack/arena_depth/block_escape, never
 // the builder/module, so it is safe to call on a lightweight CodeGenerator
 // built without codegen_new (see arena_routing_test.c).
-bool codegen_arena_eligible(CodeGenerator* codegen, ASTNode* alloc_site, AllocKind kind) {
+bool codegen_arena_eligible(const CodeGenerator* codegen, const ASTNode* alloc_site, AllocKind kind) {
     return codegen_arena_current(codegen) != NULL
         && kind == ALLOC_KIND_DEFAULT
         && !block_escape_site_escapes(codegen ? codegen->block_escape : NULL, alloc_site);
@@ -63,7 +63,7 @@ bool codegen_arena_eligible(CodeGenerator* codegen, ASTNode* alloc_site, AllocKi
 // With an empty arena stack (true for every program until Task 6 ships
 // `arena{}` syntax) this is byte-identical to the pre-arena goo_alloc-only
 // path (verified by the unchanged golden suite).
-LLVMValueRef codegen_emit_alloc(CodeGenerator* codegen, LLVMValueRef size, AllocKind kind, ASTNode* alloc_site) {
+LLVMValueRef codegen_emit_alloc(CodeGenerator* codegen, LLVMValueRef size, AllocKind kind, const ASTNode* alloc_site) {
     if (!codegen || !size) return NULL;
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
