@@ -124,14 +124,6 @@ static int target_cpu_usable(CodeGenerator* codegen, const char* cpu, const char
             (void)close(fds[1]);
         }
     }
-    if (pid == 0) {
-        // A refused CPU may end in abort(); it must not leave a core file.
-        const struct rlimit no_core = {0, 0};
-        (void)setrlimit(RLIMIT_CORE, &no_core);
-        (void)close(fds[0]);
-        (void)dup2(fds[1], STDERR_FILENO);
-        target_cpu_trial(triple, cpu, features);
-    }
     if (pid > 0) {
         (void)close(fds[1]);
         // Keep the first 255 bytes; drain the rest so the child never blocks.
@@ -160,6 +152,14 @@ static int target_cpu_usable(CodeGenerator* codegen, const char* cpu, const char
         // here. A failed waitpid is no verdict at all, so it refuses too.
         usable = ((waited == pid) && WIFEXITED(status) &&
                   (WEXITSTATUS(status) == 0) && (used == 0U)) ? 1 : 0;
+    }
+    if (pid == 0) {
+        // A refused CPU may end in abort(); it must not leave a core file.
+        const struct rlimit no_core = {0, 0};
+        (void)setrlimit(RLIMIT_CORE, &no_core);
+        (void)close(fds[0]);
+        (void)dup2(fds[1], STDERR_FILENO);
+        target_cpu_trial(triple, cpu, features);
     }
     LLVMDisposeMessage(default_triple);
     if (sys_error != NULL) {
