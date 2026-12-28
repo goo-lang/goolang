@@ -2152,9 +2152,15 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
     LLVMValueRef arr_alloca = codegen_create_entry_alloca(codegen, arr_llvm, "arraylit");
     LLVMValueRef zero = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
 
-    // Zero the whole array first: with keyed elements the assigned indices are
-    // sparse, so unset slots (not just trailing ones) must be zero-valued.
-    for (size_t z = 0; z < n; z++) {
+    // Zero the whole array first: with keyed elements the assigned indices are sparse, so
+    // unset slots (not just trailing ones) must be zero-valued. Without keys, a literal with
+    // n elements sets each slot. It has no zeros, because LLVM needs a time that grows with
+    // the square of the length to remove them.
+    size_t in_order = 0;
+    for (const ASTNode* e = lit->elements; e && (e->type != AST_KEYED_ELEMENT); e = e->next) {
+        in_order++;
+    }
+    for (size_t z = (in_order == n) ? n : 0; z < n; z++) {
         LLVMValueRef idx[2] = { zero, LLVMConstInt(LLVMInt32TypeInContext(codegen->context), z, 0) };
         LLVMValueRef gep = LLVMBuildGEP2(codegen->builder, arr_llvm, arr_alloca, idx, 2, "arr_zero");
         LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_elem), gep);

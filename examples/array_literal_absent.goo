@@ -1,0 +1,37 @@
+package main
+
+import "fmt"
+
+// An element that an array literal does not give is zero, also when other elements are
+// calls. The compiler writes no zeros when the literal gives each element.
+
+var count int
+
+func next() int {
+	count++
+	return count
+}
+
+// full leaves numbers in the memory of its frame.
+func full(v int) int {
+	a := [6]int{v, v, v, v, v, next()}
+	return a[0] + a[4] + a[5]
+}
+
+func absent() {
+	a := [6]int{1: next(), 4: next()}
+	fmt.Println(a[0], a[1], a[2], a[3], a[4], a[5])
+	a = [6]int{next(), next()}
+	fmt.Println(a[0], a[1], a[2], a[3], a[4], a[5])
+	a = [6]int{5: next(), 0: next(), next()}
+	fmt.Println(a[0], a[1], a[2], a[3], a[4], a[5])
+	s := [3]string{1: fmt.Sprint(next())}
+	fmt.Println(s[0]+"|"+s[1]+"|"+s[2], len(s[2]))
+}
+
+func main() {
+	for i := 0; i < 2; i++ {
+		fmt.Println(full(9))
+		absent()
+	}
+}
