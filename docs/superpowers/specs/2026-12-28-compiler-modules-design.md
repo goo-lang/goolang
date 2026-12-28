@@ -51,16 +51,16 @@ stay in `include/` until their module moves.
 ## 4. The cycles
 
 Before this work, 17 files of `src/codegen` were in one cycle. After the leaves there were 16, and
-after `:interfaces` there are 13. But a cycle of files is a coarse fact. At the level of functions,
-the recursive core is only 105 of 533 functions, in 9 files. 415 functions cannot reach it. (The
-count comes from the text of the code, with a name as a call, so a function pointer counts too.)
+after `:interfaces` 13. After `:nullable` there are 12. But a cycle of files is a coarse fact. At
+the level of functions, the recursive core is only 115 of 554 functions, in 9 files. 427 functions
+cannot reach it. (The count comes from the text of the code, with a name as a call, so a function
+pointer counts too.)
 
-`value_scope.c` has no function of the core, and `nullable_codegen.c` has only one:
+`value_scope.c` has no function of the core. The notes for ARC in `statement_codegen.c` keep it in
+the cycle.
 
-| File | What keeps it in the cycle |
-|---|---|
-| `nullable_codegen.c` | one of its functions generates statements; the constructors need only the interfaces |
-| `value_scope.c` | the notes for ARC in `statement_codegen.c` |
+`nullable_codegen.c` was in the cycle because of one function that nothing called. Look for a
+caller before you move a function.
 
 So the next step is not to break the recursion. It is to move the small helpers down. Then whole
 files leave the cycle without a change of their own.
@@ -91,8 +91,9 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:nil_check` | the test for a nil pointer, from `composite_codegen.c` | 60 | done |
 | `:map_key` | the kind of a map key, and `map_key.c` | 180 | done |
 | `:interfaces` | `interface_codegen.c`, `interface_convert.c` and `value_format.c` | 1,970 | done |
-| `:map_slots` | keys and values of a map | 370 | next |
-| `:codegen` | the program driver, then the lowering | 550 | stays |
+| `:nullable` | `nullable_codegen.c`: the value of a `?T` | 180 | done |
+| `:map_slots` | keys and values of a map | 340 | done |
+| `:codegen` | the program driver, then the lowering | 700 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,
 `type_from_ast`) wait until the open PRs that change them are in `main`.

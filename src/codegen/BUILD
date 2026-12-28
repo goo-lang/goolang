@@ -14,10 +14,12 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :equality                                          on :type_mapping
 #   :map_key                                           on :equality
 #   :interfaces                                        interface values, and the %v format
+#   :nullable                                          the value of a ?T, on :interfaces
+#   :map_slots                                         a key or a value of a map, on :nullable
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
-#   :codegen                                           the lowering, 13 files
+#   :codegen                                           the lowering, 12 files
 #
 # C has no namespaces, so a function that a module exports has the prefix of the module.
 #
@@ -262,6 +264,44 @@ goo_cc_library(
     ],
 )
 
+# The value of a nullable type. A value of one interface type that goes into a ?I for another
+# interface I is converted first, so it needs :interfaces.
+goo_cc_library(
+    name = "nullable",
+    srcs = ["nullable_codegen.c"],
+    hdrs = ["nullable.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":coerce",
+        ":interfaces",
+        ":type_mapping",
+        ":values",
+        "//include:codegen_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# How a key and a value of a map go into the i64 slot of the runtime, and back.
+goo_cc_library(
+    name = "map_slots",
+    srcs = ["map_slots.c"],
+    hdrs = ["map_slots.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":alloc",
+        ":codegen_context",
+        ":coerce",
+        ":interfaces",
+        ":nullable",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -275,7 +315,6 @@ goo_cc_library(
         "held_calls.c",
         "lowlevel_codegen.c",
         "monomorphize.c",
-        "nullable_codegen.c",
         "statement_codegen.c",
         "value_scope.c",
     ],
@@ -292,7 +331,9 @@ goo_cc_library(
         ":extern_symbols",
         ":interfaces",
         ":map_key",
+        ":map_slots",
         ":nil_check",
+        ":nullable",
         ":runtime_integration",
         ":symbols",
         ":type_mapping",
