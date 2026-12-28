@@ -536,6 +536,32 @@ goo_valgrind_probe(
     },
 )
 
+# container/list leaks, and this gate holds the number of blocks that stay for one call
+# of each operation. The program says where each block comes from. A number that becomes
+# smaller is a repair: write the new number here.
+goo_valgrind_probe(
+    name = "container_list_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = [
+        "tests/probes/container_list_heap.goo",
+        "freed=0",
+        "new=2",
+        "push_back=2",
+        "push_front=3",
+        "push_pointer=1",
+        "insert=1",
+        "queue=1",
+        "next=1",
+        "prev=1",
+        "move_to_front=1",
+        "move_to_back=0",
+    ],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("container_list_heap.goo", "on", []),
+    },
+)
+
 # The text below came from the Make recipe of this gate, deleted in Task 7.
 # A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
 #

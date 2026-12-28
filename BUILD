@@ -187,6 +187,7 @@ test_suite(
         "//tests/probes:arena_free_probe",
         "//tests/probes:arena_rss_probe",
         "//tests/probes:arena_valgrind_probe",
+        "//tests/probes:container_list_heap_probe",
         "//tests/probes:defer_panic_valgrind_probe",
         "//tests/probes:defer_panic_valgrind_selftest",
         "//tests/probes:arena_valgrind_selftest",
