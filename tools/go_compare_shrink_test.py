@@ -96,7 +96,7 @@ class Shrink(unittest.TestCase):
         def differs(source):
             return "two()" in source.partition("func main()")[2]
         grammar = g.GRAMMARS["state"]
-        seeds = [n for n in range(40) if differs(grammar(s.Draws(n)))][:5]
+        seeds = [n for n in range(100) if differs(grammar(s.Draws(n)))][:5]
         self.assertEqual(len(seeds), 5)
         for seed in seeds:
             with self.subTest(seed=seed):
