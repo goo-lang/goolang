@@ -3731,6 +3731,7 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 
     if (LLVMGetValueKind(info->llvm_value) != LLVMInstructionValueKind) return;
     if (LLVMGetInstructionOpcode(info->llvm_value) != LLVMAlloca) return;
+    if (codegen_object_address_lives_on(codegen, info->name)) return;
     LLVMTypeRef slot_ty = LLVMGetAllocatedType(info->llvm_value);
     if (!slot_ty) return;
 

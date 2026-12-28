@@ -839,6 +839,9 @@ ValueInfo* codegen_generate_mmio_access(CodeGenerator* codegen, TypeChecker* che
 
 // Whether a loop variable with a heap slot needs a new one in each iteration.
 bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* name);
+// Whether an address in the object behind the pointer or slice `name` may be in use
+// after the variable. codegen_arc_note_local refuses such a variable.
+bool codegen_object_address_lives_on(const CodeGenerator* codegen, const char* name);
 
 #if LLVM_AVAILABLE
 // Type mapping functions
