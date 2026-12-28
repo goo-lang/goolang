@@ -27,6 +27,7 @@ goo_cc_library(
         "//include:import_resolver_h",
         "//include:test_discovery_h",
         "//src/errors:diagnostic",
+        "//src/package",
     ],
 )
 

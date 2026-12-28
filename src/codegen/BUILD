@@ -35,13 +35,14 @@ goo_cc_library(
     ],
 )
 
-# Already a leaf before this change, with no outgoing edge inside the package.
-# The coarse target was the only thing hiding that. No source change.
+# The LLVM type of each Goo type.
 goo_cc_library(
     name = "type_mapping",
     srcs = ["type_mapping.c"],
     deps = [
+        ":codegen_context",
         "//include:codegen_h",
+        "//src/types:frontend",
         "//third_party/llvm:llvm_c",
     ],
 )

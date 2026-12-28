@@ -486,6 +486,8 @@ test_suite(
         "//tools:family_ci_test",
         "//tools:go_compare_test",
         "//tools:host_fingerprint_gate",
+        "//tools:module_borders_selftest",
+        "//tools:module_borders_test",
         "//tools:run_probe_selftest",
     ],
 )

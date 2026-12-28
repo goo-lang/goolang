@@ -220,6 +220,8 @@ mapkey-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//t
 match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixture-probe-golden/match-probe.patch
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch
 misra-r3-2-probe	analyser/lint	//tests/probes:misra_r3_2_probe	tools/teeth/analyser/misra-r3-2-probe.patch
+module-borders-selftest	self-test	//tools:module_borders_selftest	tools/teeth/self-test/module-borders-selftest.patch
+module-borders-test	meta-gate	//tools:module_borders_test	tools/teeth/meta-gate/module-borders-test.patch
 mt-scheduler-stress	concurrency stress (C unit)	//tests/concurrency:mt_scheduler_stress	tools/teeth/concurrency/mt-scheduler-stress.patch
 multivar-reject-probe	fixture probe (example)	//tests/probes:multivar_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 named-return-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:named_return_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
