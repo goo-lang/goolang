@@ -48,9 +48,26 @@ stay in `include/` until their module moves.
 
 ## 4. The cycles
 
-Before this work, 17 files of `src/codegen` were in one cycle. A code generator is recursive,
-so a part of that is structural. At the level of functions, five calls hold all cycles between
-files:
+Before this work, 17 files of `src/codegen` were in one cycle, and 16 are after the leaves. But
+a cycle of files is a coarse fact. At the level of functions, the recursive core is only 105 of
+533 functions, in 9 files. 415 functions cannot reach it. (The count comes from the text of the
+code, with a name as a call, so a function pointer counts too.)
+
+Four files of the cycle have no function of the core, and `nullable_codegen.c` has only one:
+
+| File | What keeps it in the cycle |
+|---|---|
+| `map_key.c` | `codegen_map_key_kind` (5 lines, in `codegen.c`) |
+| `interface_convert.c` | only `interface_codegen.c`, so the two are one module |
+| `interface_codegen.c` | `codegen_pkg_mangled_symbol`, `codegen_create_entry_alloca`, `value_info_new`, the nil checks of `composite_codegen.c`, the formatting of a value in `call_codegen.c` |
+| `nullable_codegen.c` | one of its functions generates statements; the constructors need only the interfaces |
+| `value_scope.c` | `codegen_add_value`, and the notes for ARC in `statement_codegen.c` |
+
+So the next step is not to break the recursion. It is to move the small helpers down. Then whole
+files leave the cycle without a change of their own.
+
+What stays is structural, because a code generator is recursive. Five calls hold the cycles
+between files:
 
 - `src/codegen`: `codegen_generate_expression`, `codegen_generate_statement`
 - `src/types`: `type_checker_resolve_pending_decl`, `type_check_expression`,
@@ -70,8 +87,10 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:equality` | `==` of strings, structs and type descriptors | 420 | next |
 | `:alloc` | the arena stack and the routing of an allocation | 80 | next |
 | `:wasm` | imports and exports | 80 | next |
+| `:symbols` | the names of the symbols of a package | 40 | after #725 |
 | `:values` | the value table and the function frame | 200 | after #725 |
-| `:map_slots` | keys and values of a map | 370 | after `:coerce` |
+| `:interfaces` | `interface_codegen.c` and `interface_convert.c` | 1,230 | after `:symbols` |
+| `:map_slots` | keys and values of a map | 370 | after `:interfaces` |
 | `:codegen` | the program driver, then the lowering | 550 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,
