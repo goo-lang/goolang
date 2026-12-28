@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The packages, the tool identity and the flags of the test command must
-      # stay equal to the `bazel test //...` job of bazel.yml, or its action keys
+      # stay equal to the job `bazel tests` of bazel.yml, or its action keys
       # differ and the cache that this job saves gives it no hits.
       - name: Install toolchain
         run: |

@@ -20,10 +20,10 @@ permissions:
 # hours, and the merge queue waits 3 hours for it. A job that reaches its limit is
 # red.
 jobs:
-  test:
+  bazel-tests:
     # ubuntu-24.04, not ubuntu-latest, to match tests.yml.
     runs-on: ubuntu-24.04
-    name: bazel test //...
+    name: bazel tests
     # The longest green run took 72 minutes (60 runs up to 2026-12-27).
     timeout-minutes: 120
     steps:
@@ -150,8 +150,7 @@ jobs:
       # lane, and one cppcheck.sarif (tools/analysis/lane_count_test.sh, in
       # `make lane-count-probe` too). It runs `bazel query` and `bazel build`,
       # so it is a step here and not a sandboxed test. Its self-test proves
-      # that a missing output is refused by name. The second script proves that
-      # the identity of gcc and cppcheck is in each action key.
+      # that a missing output is refused by name.
       - name: Count the analyser lane outputs
         env:
           BAZEL: bazel
@@ -159,13 +158,6 @@ jobs:
         run: |
           ./tools/analysis/lane_count_test.sh --self-test
           ./tools/analysis/lane_count_test.sh
-
-      - name: Prove the tool identity is in the analyser action key
-        env:
-          BAZEL: bazel
-          BAZEL_FLAGS: --config=ci
-          GOO_ANALYSIS_GCC: /usr/bin/gcc-14
-        run: ./tools/analysis/tool_id_test.sh
 
       # Writes a package into the tree, so it is tagged manual and skipped by
       # //... above. It must be run explicitly or it never runs at all, and a
@@ -185,28 +177,100 @@ jobs:
           BAZEL_EXTRA: --test_env=CC_PROBE=/usr/bin/gcc-14
         run: ./tools/verify_probe_teeth.sh
 
-      # The self-tests of the two scripts below. They need no Bazel and run
-      # in no other gate, so they would rot unseen.
+      # The self-tests of the scripts of two other jobs (`family parity` and
+      # `tool proof`). They need no Bazel and run in no other gate, so they
+      # would rot unseen.
       - name: Self-test the family runner and the no-skip probe
         run: |
           ./tools/family_parity.sh --self-test
           ./tools/no_skip_bazel_probe.sh --self-test
 
-      # Two self-test gates that once skipped without valgrind run as Bazel
-      # targets now. With valgrind off the test PATH, each must FAIL, and the
-      # control with valgrind on the PATH must pass.
-      - name: Prove a missing valgrind fails the Bazel self-tests
+  # TWO SLOW PROOFS ABOUT THE TOOLS, each in its own job, so that they run beside
+  # the tests and not after them. They took 303 to 458 s and 258 to 373 s of the
+  # job above (3 runs, 2026-12-27). The setup steps copy the job `bazel tests`.
+  #   tool identity  the identity of gcc and cppcheck is in the key of each
+  #                  analyser action.
+  #   missing tool   a gate whose tool (valgrind, ar, time, qemu) is not on the
+  #                  test PATH must FAIL and not skip, and its control with the
+  #                  tool must pass.
+  tool-proof:
+    runs-on: ubuntu-24.04
+    name: tool proof (${{ matrix.proof }})
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - proof: tool identity
+            command: ./tools/analysis/tool_id_test.sh
+          - proof: missing tool
+            command: ./tools/no_skip_bazel_probe.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install toolchain
+        run: |
+          { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 bison clang valgrind cppcheck python3-jsonschema qemu-user
+          gcc-14 --version | head -1
+          cppcheck --version
+
+      - name: Set the analyser tool identity
+        run: |
+          id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
+          echo "GOO_ANALYSIS_FP=$id" >> "$GITHUB_ENV"
+          echo "analyser tool identity: $id"
+
+      # One setup-bazel step for all jobs: .github/actions/setup-bazel-cached/action.yml
+      - uses: ./.github/actions/setup-bazel-cached
+        with:
+          disk-cache: bazel
+          cache-save: false
+
+      - name: Prove it
         env:
           BAZEL: bazel
+          # tool_id_test.sh reads the first two, no_skip_bazel_probe.sh the last.
+          BAZEL_FLAGS: --config=ci
+          GOO_ANALYSIS_GCC: /usr/bin/gcc-14
           BAZEL_EXTRA: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
-        run: ./tools/no_skip_bazel_probe.sh
+        run: ${{ matrix.command }}
+
+  # THE REQUIRED CHECK `bazel test //...`. The ruleset of main names this job, so it
+  # must be red when a test or a proof is not green. Without it, the two proofs would
+  # block no merge. `if: always()` is necessary: a skipped job counts as passed for a
+  # required check.
+  test:
+    runs-on: ubuntu-24.04
+    name: bazel test //...
+    needs: [bazel-tests, tool-proof]
+    if: always()
+    timeout-minutes: 10
+    steps:
+      - name: Fail unless the tests and both proofs passed
+        env:
+          TESTS_RESULT: ${{ needs.bazel-tests.result }}
+          PROOFS_RESULT: ${{ needs.tool-proof.result }}
+        run: |
+          echo "bazel tests: $TESTS_RESULT, tool proofs: $PROOFS_RESULT"
+          if [ "$TESTS_RESULT" != success ] || [ "$PROOFS_RESULT" != success ]; then
+            echo "::error::the tests ended with '$TESTS_RESULT' and the tool proofs with '$PROOFS_RESULT', not 'success'"
+            exit 1
+          fi
 
   # THE RED CONTROLS OF EVERY FAMILY of tools/families.tsv (tools/family_ci.py,
   # which runs tools/family_parity.sh --bazel-only for each one). The families
   # are divided into 4 parts by their time (tools/family_times.tsv). A part goes
   # on after a failed family. The job `family parity` below judges all parts.
-  # The setup steps copy the `bazel test //...` job.
+  # The setup steps copy the job `bazel tests`.
+  #
+  # ONLY IN THE MERGE QUEUE. The four parts take 60 to 80 runner-minutes, and a pull
+  # request seldom changes a control. A pull request that does must run its family by
+  # hand: tools/family_parity.sh '<family>' --bazel-only.
   family-parity-part:
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     name: family parity (${{ matrix.part }} of 4)
     permissions:
@@ -222,11 +286,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On a pull request and in the merge queue HEAD is a merge commit, and
-          # HEAD^1 is its base.
+          # In the merge queue HEAD is a merge commit, and HEAD^1 is its base.
           fetch-depth: 2
 
-      # The same packages as the `bazel test //...` job, for the same reasons.
+      # The same packages as the job `bazel tests`, for the same reasons.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
@@ -237,7 +300,7 @@ jobs:
           cppcheck --version
           python3 -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
 
-      # The same tool identity step as the `bazel test //...` job.
+      # The same tool identity step as the job `bazel tests`.
       - name: Set the analyser tool identity
         run: |
           id="$(python3 -I tools/analysis/lane.py tool-id --gcc /usr/bin/gcc-14)"
@@ -258,12 +321,9 @@ jobs:
           FP_BAZEL: bazel
           FP_BAZEL_FLAGS: --config=ci --test_env=CC_PROBE=/usr/bin/gcc-14
         run: |
-          base=""
-          case "$GITHUB_EVENT_NAME" in
-            pull_request | merge_group) base="$(git rev-parse --verify HEAD^1)" ;;
-          esac
+          base="$(git rev-parse --verify HEAD^1)"
           python3 -I tools/family_ci.py run --part ${{ matrix.part }} --parts 4 \
-            --out "$RUNNER_TEMP/family-parity" ${base:+--base "$base"}
+            --out "$RUNNER_TEMP/family-parity" --base "$base"
 
       - name: Upload the result of the part
         if: always()
@@ -277,21 +337,21 @@ jobs:
 
   # THE ONE STABLE CHECK NAME of the family parts, so only this job can be a
   # required check. It is red when a part failed, was cancelled or was skipped,
-  # and when a family has no result. `if: always()` is necessary: a skipped job
-  # counts as passed for a required check.
+  # and when a family has no result. In the merge queue `always()` is necessary: a
+  # skipped job counts as passed for a required check. On a pull request that is
+  # correct, because no part runs there.
   family-parity:
     runs-on: ubuntu-24.04
     name: family parity
     timeout-minutes: 60
     needs: family-parity-part
-    if: always()
+    if: always() && github.event_name == 'merge_group'
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On a pull request and in the merge queue HEAD is a merge commit, and
-          # HEAD^1 is its base.
+          # In the merge queue HEAD is a merge commit, and HEAD^1 is its base.
           fetch-depth: 2
 
       - name: Download the results of the parts
@@ -304,12 +364,9 @@ jobs:
       - name: Report each family
         if: always()
         run: |
-          base=""
-          case "$GITHUB_EVENT_NAME" in
-            pull_request | merge_group) base="$(git rev-parse --verify HEAD^1)" ;;
-          esac
+          base="$(git rev-parse --verify HEAD^1)"
           python3 -I tools/family_ci.py report "$RUNNER_TEMP/family-parity" --parts 4 \
-            ${base:+--base "$base"}
+            --base "$base"
 
       - name: Fail unless each part passed
         if: always()
@@ -363,7 +420,7 @@ jobs:
       # gcc here the job goes red on that assertion rather than passing quietly.
       #
       # No libstdc++, zlib or zstd package: the sysroot holds them (see the
-      # `bazel test //...` job).
+      # job `bazel tests`).
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v
@@ -414,7 +471,7 @@ jobs:
       # No libstdc++, zlib or zstd package: the sysroot holds them. Under asan
       # and ubsan the probes link Goo programs with the same downloaded clang
       # (tools/san), and under tsan with the host gcc of the runner image.
-      # qemu-user: as in the `bazel test //...` job.
+      # qemu-user: as in the job `bazel tests`.
       - name: Install toolchain
         run: |
           { sudo grep -l -r 'packages.microsoft.com' /etc/apt/sources.list.d/ || true; } | xargs -r sudo rm -f -v

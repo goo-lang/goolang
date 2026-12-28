@@ -185,7 +185,7 @@ jobs:
   # with the tool and the report of the `family parity` jobs of bazel.yml
   # (tools/family_ci.py). Only this job fails on an expired row of
   # tools/family_quarantine.tsv, so an old row does not block a pull request and
-  # does not stay unseen. The setup steps copy the `bazel test //...` job of
+  # does not stay unseen. The setup steps copy the job `bazel tests` of
   # bazel.yml.
   family-parity:
     runs-on: ubuntu-24.04
@@ -197,7 +197,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The packages of the `bazel test //...` job of bazel.yml, for the same
+      # The packages of the job `bazel tests` of bazel.yml, for the same
       # reasons (gcc-14 for the C-fixture probes, bison for the parser,
       # clang for link_flags_probe, valgrind for the arc_* probes, cppcheck
       # for the analyser lanes, python3-jsonschema for findings_probe).
@@ -474,14 +474,14 @@ jobs:
     runs-on: ubuntu-24.04
     name: verdicts, cached (CI disk cache)
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'verdict'
-    # Same as the `bazel test //...` job of bazel.yml, which has no explicit
-    # timeout. 120 minutes is a bound well above a cold run, so a hung job
-    # does not hold the runner for the 6 hour default.
+    # Same as the job `bazel tests` of bazel.yml. 120 minutes is a bound well
+    # above a cold run, so a hung job does not hold the runner for the 6 hour
+    # default.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The packages of the `bazel test //...` job of bazel.yml (.github/
+      # The packages of the job `bazel tests` of bazel.yml (.github/
       # workflows/bazel.yml, step "Install toolchain"), for the same reasons.
       - name: Install toolchain
         run: |
