@@ -1,0 +1,61 @@
+variable 12
+field 12
+field of a pointer 12
+pointer 12
+element 12
+field of an element 12
+element of an array 12
+element of a map 12
+byte of a string 12
+conversion 12
+minus 12
+struct literal 12
+arithmetic 12
+method 11
+slice expression 13
+assertion 11
+function value 11
+index of a slice 12
+index of a map 12
+index and field 12
+receive 12
+assertion of an element 12
+slice of a variable 12
+receiver 12
+callee 12
+append 12
+call in a call 12
+var 12
+two names 12
+interface 12
+return 12
+return of two values 12
+if 12
+if with a declaration 12
+for 12
+switch 12
+case 12
+send 12
+argument 12
+two arguments 12
+go 12
+defer 12
+and, right 12
+and, left 12
+or, right 12
+or, left 12
+operand of and 11
+and in an operand 12
+or in an operand 12
+slice literal 12
+array literal 12
+struct literal 12
+address of a literal 12
+map literal 11
+element of a map literal 12
+nested literal 12
+local variable 12
+local slice 12
+function literal 12
+call of a literal 12
+generic function 12

@@ -1,0 +1,14 @@
+// Two faults in one compound assignment to an element of a map. Go reads the value
+// before the key, so the index of the value stops the program (#686).
+package main
+
+import "fmt"
+
+func main() {
+	s := []int{1, 2}
+	m := map[int]int{}
+	k, r := 6, 7
+	fmt.Println("start", len(m))
+	m[s[k]] += s[r]
+	fmt.Println("not reached", len(m))
+}
