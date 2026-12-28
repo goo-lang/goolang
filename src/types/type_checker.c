@@ -1245,10 +1245,10 @@ static Type* sync_make_opaque_struct(const TypeChecker* checker, Package* pkg, c
     result->data.struct_type.fields = xcalloc(1, sizeof(StructField));
     if (!result->data.struct_type.fields) { free(result); return NULL; }
     result->data.struct_type.field_count = 1;
-    result->data.struct_type.fields[0].name = str_dup("_state");
+    result->data.struct_type.fields[0].name = xstrdup("_state");
     result->data.struct_type.fields[0].type = opaque_ptr;
     result->data.struct_type.fields[0].offset = 0;
-    result->data.struct_type.name = str_dup(name);
+    result->data.struct_type.name = xstrdup(name);
     result->size = sizeof(void*);
     result->align = sizeof(void*);
     result->owner_package = pkg;
@@ -1389,10 +1389,10 @@ void seed_os_package_exports(const TypeChecker* checker, Package* pkg) {
     ret_t->data.struct_type.field_count = 2;
     ret_t->data.struct_type.name = NULL;
     ret_t->data.struct_type.is_result_list = true;
-    ret_t->data.struct_type.fields[0].name = str_dup("_0");
+    ret_t->data.struct_type.fields[0].name = xstrdup("_0");
     ret_t->data.struct_type.fields[0].type = int_t;
     ret_t->data.struct_type.fields[0].offset = 0;
-    ret_t->data.struct_type.fields[1].name = str_dup("_1");
+    ret_t->data.struct_type.fields[1].name = xstrdup("_1");
     ret_t->data.struct_type.fields[1].type = err_t;
     ret_t->data.struct_type.fields[1].offset = 0;
 
@@ -1499,10 +1499,10 @@ static Type* time_make_time_struct(const TypeChecker* checker, Package* pkg) {
     result->data.struct_type.fields = xcalloc(1, sizeof(StructField));
     if (!result->data.struct_type.fields) { free(result); return NULL; }
     result->data.struct_type.field_count = 1;
-    result->data.struct_type.fields[0].name = str_dup("_nanos");
+    result->data.struct_type.fields[0].name = xstrdup("_nanos");
     result->data.struct_type.fields[0].type = nanos_t;
     result->data.struct_type.fields[0].offset = 0;
-    result->data.struct_type.name = str_dup("Time");
+    result->data.struct_type.name = xstrdup("Time");
     result->size = sizeof(int64_t);
     result->align = sizeof(int64_t);
     result->owner_package = pkg;
@@ -1528,7 +1528,7 @@ static Type* time_make_duration_type(const TypeChecker* checker, Package* pkg) {
     Type* result = type_copy(builtin);
     if (!result) return NULL;
     free(result->name);
-    result->name = str_dup("Duration");
+    result->name = xstrdup("Duration");
     result->owner_package = pkg;
     return result;
 }
