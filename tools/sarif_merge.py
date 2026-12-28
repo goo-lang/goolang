@@ -183,6 +183,12 @@ def mapped_source(rel_path, source_map):
     return None
 
 
+# The property of a merged result that holds the text its fingerprint was made from.
+# The fingerprint names the file, so tools/findings_gate.py needs the text to know a
+# finding that moved to another file.
+LINE_TEXT_PROPERTY = "goo/lineText"
+
+
 def fingerprint(rule_id, rel_path, line_text):
     digest = hashlib.sha256(
         "\x1f".join((rule_id or "", rel_path, line_text)).encode("utf-8")
@@ -247,6 +253,7 @@ def merge(input_paths):
                 fp = dict(fp)
                 fp["goo/v1"] = fingerprint(rule_id, rel_path, line_text)
                 result["fingerprints"] = fp
+                result["properties"] = {**result.get("properties", {}), LINE_TEXT_PROPERTY: line_text}
                 # Strip relatedLocations entries that omit physicalLocation
                 # (e.g., GCC 14 -Wanalyzer-out-of-bounds ASCII-art diagram
                 # notes), which GitHub Code Scanning rejects with
