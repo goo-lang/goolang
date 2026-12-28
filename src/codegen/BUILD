@@ -230,7 +230,6 @@ goo_cc_library(
         ":equality",
         ":type_mapping",
         "//include:codegen_h",
-        "//src/types:frontend",
         "//third_party/llvm:llvm_c",
     ],
 )
