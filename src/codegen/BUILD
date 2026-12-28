@@ -264,8 +264,8 @@ goo_cc_library(
     ],
 )
 
-# The value of a nullable type. A value that goes into a ?I for an interface I is boxed first,
-# so it needs :interfaces.
+# The value of a nullable type. A value of one interface type that goes into a ?I for another
+# interface I is converted first, so it needs :interfaces.
 goo_cc_library(
     name = "nullable",
     srcs = ["nullable_codegen.c"],

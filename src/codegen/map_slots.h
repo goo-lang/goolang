@@ -16,8 +16,9 @@ LLVMValueRef codegen_map_slot_to_value(CodeGenerator* codegen, LLVMValueRef slot
 // on the stack, and the runtime copies it when it inserts the key.
 //
 // Call codegen_box_map_key_if_needed first, at each site that has a key from the source.
-// It boxes a concrete key for a map with an interface key type, and it changes `key_val`.
-// Each other key stays as it is. Returns 0 after a diagnostic at `pos`.
+// A map with an interface key type needs a key of that same type. This function boxes a
+// concrete key, converts a key of another interface type, and puts the result into `key_val`.
+// Each other key stays as it is. Returns 0 after an error.
 int codegen_box_map_key_if_needed(CodeGenerator* codegen, TypeChecker* checker,
                                   ValueInfo* key_val, Type* key_type, Position pos);
 // `key_val` is the result of the key expression. When it is an lvalue (a[i], p.X, s[i]),
