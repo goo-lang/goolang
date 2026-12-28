@@ -5771,9 +5771,11 @@ _SIM_QUANTUM_DATA = [
 
 _SIM_QUANTUM_ENV = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"}
 
+# 256 runs of a simulated program. Under ASan in CI they took 22 to 58 s in 42 runs
+# and more than 60 s in 2 (2026-12-28), so the limit of a small test is too short.
 goo_script_probe(
     name = "sim_quantum_replay_probe",
-    size = "small",
+    size = "medium",
     script = "//:scripts/sim_quantum_probe.sh",
     args = ["replay"],
     data = _SIM_QUANTUM_DATA,
@@ -6002,9 +6004,11 @@ goo_script_probe(
     env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
 )
 
+# Under ASan in CI it took 17 to 52 s in 44 runs (2026-12-28), and a small test may
+# take 60 s.
 goo_script_probe(
     name = "sim_fault_recover",
-    size = "small",
+    size = "medium",
     script = "//:scripts/sim_fault_probe.sh",
     args = ["recover"],
     data = [
