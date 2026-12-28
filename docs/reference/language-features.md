@@ -74,6 +74,35 @@ generics, HKT, type-level programming, protocol-oriented programming) are
 NOT in `bin/goo` (unlinked in P5.6, kept only behind standalone test
 targets) — do not describe them as shipped features.
 
+## Order of evaluation
+
+The Go specification does not set the order of a variable read and a call in one expression.
+Goo follows the Go compiler (`src/codegen/held_calls.c`):
+
+- The calls run first, in the order of the source. Then the variables, fields and elements
+  are read. `x + f()` adds the `x` that `f` leaves.
+- These run in the order of the source, as a call does: a receive, a type assertion, a slice
+  expression, `len`, `append`, `&&`, `||`, and in Goo also `try`, `catch` and `x++` as a
+  value. Their own operands follow the first rule.
+- A statement with more than one expression, for example `return x, f()`, runs all of its
+  calls first. Each entry of a map literal is one unit.
+- Go copies some values in the order of the source when it puts them in an interface:
+  `f(x == 1, g())` with an `any` parameter compares the `x` before `g` changes it. This is
+  true for a value with no address (`a == b`, `T{x}`, `&T{x}`, `m[k]`), but not when it is a
+  string, a slice, or a number of 2, 4 or 8 bytes. A map key that is not a string or such a
+  number has the same rule.
+- Go has two orders for a local variable that goes into an interface, and for a map literal
+  with interface values: one when it inlines the call, and one when it does not. Goo has the
+  second one, that of `go build -gcflags=-l`.
+- When both sides of an assignment fail, the value stops the program and not the target:
+  `s[k] = s[r]` names `r`. In `s[k] += s[r]` it is the target, but not for a map.
+- A tuple assignment evaluates its values before it checks its targets. When two parts of
+  one tuple assignment fail, Go can report the other one: its order depends on the variables
+  that the statement stores into.
+
+Gated by `examples/read_after_*.goo`, `examples/read_into_interface.goo` and
+`examples/fault_order_*.goo`, and by the random programs of `tools/go_compare.py`.
+
 ## Channel directions
 
 `chan<- T` is a send-only channel and `<-chan T` is a receive-only channel, with the

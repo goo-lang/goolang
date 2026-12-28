@@ -1,0 +1,55 @@
+package variable 15 16 5
+range [0 2]
+range key [0 2]
+range slice expr 2
+range slice expr 2
+range slice expr 2
+range map [2 10]
+range string [2]
+type switch [2]
+assert ok [2 12]
+receive ok [2 12]
+map ok [2 12]
+increment [2 3]
+increment with a call [2 3]
+compound [2 4]
+compound call [2 2 12]
+assign call [2 2 10]
+compound variable [12]
+compound map [2 10]
+assign map [2 10]
+increment map [2]
+method value [2]
+method on an element [2 3]
+field of an element [2 10]
+variadic [14]
+spread [6]
+make [2 12]
+copy [2 2]
+delete [2]
+concat [2 65]
+bytes [2 65]
+compare [11]
+compare call [11]
+literal call [14]
+2 10 2
+address [2]
+two literals [2 10 2]
+select send [12]
+select receive [2]
+defer method [2 3]
+say 1
+pickFn 1
+say 2
+say 3
+picked 1 2
+calls in a switch [1]
+keyed [2 0 10]
+tuple [12 1]
+shift [6]
+call and index [11]
+nested array [2 10]
+boxed literal [2 10]
+max min [13]
+mixed [-4]
+deferred 2 10 2

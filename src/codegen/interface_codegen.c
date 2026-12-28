@@ -1,6 +1,8 @@
 #include "codegen.h"
 #include "embedding.h"
 #include "xalloc.h"
+#include "src/codegen/alloc.h"
+#include "src/codegen/equality.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

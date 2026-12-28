@@ -8,6 +8,7 @@
 
 #include "codegen.h"
 #include "goo_assert.h"
+#include "src/codegen/equality.h"
 #include <stdio.h>
 #include <string.h>
 

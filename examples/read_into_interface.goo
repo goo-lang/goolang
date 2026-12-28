@@ -1,0 +1,375 @@
+package main
+
+import "fmt"
+
+// Go copies some values when it puts them in an interface or uses them as a map key, in
+// the order of the source. So `f(x == 1, g())` compares the x before g changes it, and
+// `f(x+1, g())` adds after it. The expected output is that of the Go compiler (#686).
+
+type pair struct {
+	a any
+	n int
+}
+
+type point struct{ x, y int }
+type small struct{ a, b int8 }
+type single struct{ v int }
+type flags struct{ on bool }
+type name struct{ s string }
+type gap struct {
+	a int8
+	b int32
+}
+type large struct{ a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q int }
+
+type taker interface{ take(a any, n int) }
+type reverse struct {
+	n int
+	a any
+}
+type short struct{ a, b int16 }
+type box struct{ e any }
+type held struct{ z int }
+type number int
+type outer struct {
+	held
+	f func(any, int)
+}
+
+func (h held) take(a any, n int)    { see(a, n) }
+func (h *held) keep(a any, n int)   { see(a, n) }
+func (h held) many(k int, a ...any) { fmt.Println(" ", k, a[0], a[1]) }
+func (v number) take(a any, n int)  { see(a, n) }
+
+var i int
+var b int8
+var u uint8
+var ok bool
+var s string
+var pt point
+var sg single
+var nm name
+var gp gap
+var xs []int
+var p *point
+var e any
+var sh short
+var fl flags
+var bp *int8
+var chans map[string]chan int
+var kept chan int
+var funcs map[string]func() int
+var texts map[string]string
+var oks map[string]bool
+var fls map[string]flags
+var pts map[string]point
+var lists map[string]map[string]int
+
+var sent = make(chan pair)
+var steps int
+
+func send(a any, n int) { sent <- pair{a, n} }
+
+func start() {
+	put(1, true, "one")
+}
+
+func put(v int, f bool, t string) {
+	i = v
+	b = int8(v)
+	u = uint8(v)
+	ok = f
+	s = t
+	pt = point{v, v}
+	sg = single{v}
+	nm = name{t}
+	gp = gap{int8(v), int32(v)}
+	xs = []int{v, v}
+	p = &point{v, v}
+	e = v
+	sh = short{int16(v), int16(v)}
+	fl = flags{f}
+	bp = &b
+	chans = map[string]chan int{"k": make(chan int, v)}
+	funcs = map[string]func() int{"k": func() int { return v }}
+	texts = map[string]string{"k": t}
+	oks = map[string]bool{"k": f}
+	fls = map[string]flags{"k": flags{f}}
+	pts = map[string]point{"k": point{v, v}}
+	lists = map[string]map[string]int{"k": map[string]int{"k": v}}
+}
+
+// change gives each variable another value.
+func change() int {
+	put(5, false, "five")
+	return 100
+}
+
+func see(a any, n int)       { fmt.Println(" ", a, n) }
+func many(a ...any)          { fmt.Println(" ", len(a), a[0], a[1]) }
+func ptr(a any, n int)       { fmt.Println(" ", a.(*point).x, n) }
+func list(a any, n int)      { fmt.Println(" ", a.(map[string]int)["k"], n) }
+func mkLarge(v int) large    { return large{a: v} }
+func two() (any, int)        { return i == 1, change() }
+func three() (int, any, int) { return i, u + 1, change() }
+
+func same(a any, n int)   { fmt.Println(" ", a.(chan int) == kept, n) }
+func run(a any, n int)    { fmt.Println(" ", a.(func() int)(), n) }
+func inside(a any, n int) { fmt.Println(" ", a.(box).e.(int), n) }
+func where() *flags       { return &fl }
+
+func values() {
+	fmt.Println("copied before the call")
+	start()
+	see(i == 1, change())
+	start()
+	see(!ok, change())
+	start()
+	see(b+1, change())
+	start()
+	see(uint8(i), change())
+	start()
+	see(s[0], change())
+	start()
+	see(point{i, i}, change())
+	start()
+	see(small{b, b}, change())
+	start()
+	see(flags{ok}, change())
+	start()
+	see([2]int32{int32(i), 7}, change())
+	start()
+	see([1]bool{ok}, change())
+	start()
+	see(oks["k"], change())
+	start()
+	see(pts["k"], change())
+	start()
+	see(fls["k"].on, change())
+	start()
+	see([2]bool{ok, ok}[1], change())
+	start()
+	ptr(&point{i, i}, change())
+	start()
+	list(lists["k"], change())
+	start()
+	kept = chans["k"]
+	same(chans["k"], change())
+	start()
+	run(funcs["k"], change())
+	start()
+	inside(box{e}, change())
+	start()
+	see(xs[1:], change())
+
+	fmt.Println("read after the call")
+	start()
+	see(i, change())
+	start()
+	see(i+1, change())
+	start()
+	see(int16(i), change())
+	start()
+	see(ok, change())
+	start()
+	see(b, change())
+	start()
+	see(s+"!", change())
+	start()
+	see(texts["k"], change())
+	start()
+	see(xs[1], change())
+	start()
+	see(single{i}, change())
+	start()
+	see(name{s}, change())
+	start()
+	see([1]int{i}, change())
+	start()
+	see(pt, change())
+	start()
+	ptr(p, change())
+	start()
+	see(e, change())
+	start()
+	see(*bp, change())
+	start()
+	see(where().on, change())
+}
+
+func places() {
+	fmt.Println("places")
+	h := held{1}
+	start()
+	h.take(i == 1, change())
+	start()
+	h.keep(i == 1, change())
+	start()
+	h.many(3, i == 1, change())
+	start()
+	var t taker = h
+	t.take(i == 1, change())
+	start()
+	number(4).take(i == 1, change())
+	start()
+	o := outer{h, see}
+	o.take(i == 1, change())
+	start()
+	o.f(i == 1, change())
+	start()
+	many(i == 1, change())
+	start()
+	many(change(), i == 1)
+	start()
+	all := []any{i == 1, change()}
+	many(all...)
+	start()
+	q := pair{i == 1, change()}
+	see(q.a, q.n)
+	start()
+	q = pair{n: change(), a: i == 1}
+	see(q.a, q.n)
+	start()
+	q = pair{a: i == 1, n: change()}
+	see(q.a, q.n)
+	start()
+	r := reverse{a: i == 1, n: change()}
+	see(r.a, r.n)
+	start()
+	qs := []pair{{i == 1, change()}}
+	see(qs[0].a, qs[0].n)
+	start()
+	rows := [][]any{{i == 1, change()}}
+	many(rows[0]...)
+	start()
+	a, n := two()
+	see(a, n)
+	start()
+	k, c, m := three()
+	see(c, k+m)
+	start()
+	a, n = i == 1, change()
+	see(a, n)
+	start()
+	func() {
+		defer see(i == 1, change())
+	}()
+	start()
+	func() {
+		defer h.keep(i == 1, change())
+	}()
+	start()
+	go send(i == 1, change())
+	q = <-sent
+	see(q.a, q.n)
+}
+
+func keys() {
+	fmt.Println("keys")
+	start()
+	flagKeys := map[bool]int{i == 1: change()}
+	fmt.Println(" ", flagKeys[true], flagKeys[false])
+	start()
+	byteKeys := map[int8]int{}
+	byteKeys[b+1] = change()
+	fmt.Println(" ", byteKeys[2], byteKeys[6])
+	start()
+	byteKeys[b] = change()
+	fmt.Println(" ", byteKeys[1], byteKeys[5])
+	start()
+	intKeys := map[int]int{}
+	intKeys[i+1] = change()
+	fmt.Println(" ", intKeys[2], intKeys[6])
+	start()
+	largeKeys := map[int]large{}
+	largeKeys[i+1] = mkLarge(change())
+	fmt.Println(" ", largeKeys[2].a, largeKeys[6].a)
+	start()
+	largeKeys[i] = mkLarge(change())
+	fmt.Println(" ", largeKeys[1].a, largeKeys[5].a)
+	start()
+	textKeys := map[string]int{}
+	textKeys[s+"!"] = change()
+	fmt.Println(" ", textKeys["one!"], textKeys["five!"])
+	start()
+	pointKeys := map[point]int{}
+	pointKeys[point{i, i}] = change()
+	fmt.Println(" ", pointKeys[point{1, 1}], pointKeys[point{5, 5}])
+	start()
+	pointKeys = map[point]int{}
+	pointKeys[pt] = change()
+	fmt.Println(" ", pointKeys[point{1, 1}], pointKeys[point{5, 5}])
+	start()
+	singleKeys := map[single]int{}
+	singleKeys[sg] = change()
+	fmt.Println(" ", singleKeys[single{1}], singleKeys[single{5}])
+	start()
+	shortKeys := map[short]int{}
+	shortKeys[sh] = change()
+	fmt.Println(" ", shortKeys[short{1, 1}], shortKeys[short{5, 5}])
+	start()
+	singleLarge := map[single]large{}
+	singleLarge[sg] = mkLarge(change())
+	fmt.Println(" ", singleLarge[single{1}].a, singleLarge[single{5}].a)
+	start()
+	nameKeys := map[name]int{}
+	nameKeys[nm] = change()
+	fmt.Println(" ", nameKeys[name{"one"}], nameKeys[name{"five"}])
+	start()
+	gapKeys := map[gap]int{}
+	gapKeys[gp] = change()
+	fmt.Println(" ", gapKeys[gap{1, 1}], gapKeys[gap{5, 5}])
+	start()
+	anyKeys := map[any]int{}
+	anyKeys[i] = change()
+	fmt.Println(" ", anyKeys[1], anyKeys[5])
+	start()
+	anyKeys = map[any]int{}
+	anyKeys[e] = change()
+	fmt.Println(" ", anyKeys[1], anyKeys[5])
+	start()
+	anyKeys = map[any]int{1: 10, 5: 50}
+	see(anyKeys[i]+change(), 0)
+}
+
+// next returns 10, then 20, and so on, and gives i the same value.
+func next() int {
+	steps++
+	i = steps * 10
+	return i
+}
+
+func restart() {
+	start()
+	steps = 0
+}
+
+func calls() {
+	fmt.Println("calls in the copied value")
+	restart()
+	see(i == next(), next())
+	restart()
+	see(point{i, next()}, next())
+	restart()
+	see([3]int{next(), i, next()}, next())
+	restart()
+	see([2]bool{i == 20, next() == 10}[0], next())
+	restart()
+	ptr(&point{i + next(), 0}, next())
+	restart()
+	fmt.Println(" ", [3]int{next(), i, next()}, next())
+	restart()
+	pointKeys := map[point]int{}
+	pointKeys[point{i, next()}] = next()
+	fmt.Println(" ", pointKeys[point{10, 10}], len(pointKeys))
+	restart()
+	anyKeys := map[any]int{i + next(): next()}
+	fmt.Println(" ", anyKeys[20], len(anyKeys))
+}
+
+func main() {
+	values()
+	places()
+	keys()
+	calls()
+}
