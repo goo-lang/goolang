@@ -12,7 +12,12 @@
 # `control` allocates in each call: its count must grow, or the probe measures
 # nothing. Each KIND in the arguments must not grow.
 #
-# Usage: scripts/heap_growth_probe.sh SRC KIND..., from the root of the tree
+# Some packages leak today, because ARC frees no object that a field holds. For
+# these, KIND=K says that exactly K blocks stay at the exit for each call. A
+# larger number is a new leak. A smaller number is a repair of the compiler: make
+# K smaller, so that the leak cannot come back.
+#
+# Usage: scripts/heap_growth_probe.sh SRC KIND[=K]..., from the root of the tree
 #        scripts/heap_growth_probe.sh --self-test
 # Exit: 0 pass, 1 fail (also without a compiler), 2 wrong arguments or no tree.
 set -uo pipefail
@@ -40,6 +45,7 @@ self_test() {
 #!/usr/bin/env bash
 kind="${*: -2:1}"; n="${*: -1}"
 allocs=7; [ "$kind" = control ] && allocs=$((7 + n))
+left=3; [ "$kind" = keeps ] && { allocs=$((7 + 5 * n)); left=$((3 + 2 * n)); }
 out=$n
 case "$FAKE_CASE" in
     leak) [ "$kind" = second ] && allocs=$((7 + n)) ;;
@@ -47,9 +53,13 @@ case "$FAKE_CASE" in
     blind) allocs=7 ;;
     output) [ "$kind$n" = first10000 ] && out=9999 ;;
     nocount) allocs="" ;;
+    more) [ "$kind$n" = keeps10000 ] && left=$((left + 1)) ;;
+    fewer) [ "$kind$n" = keeps10000 ] && left=$((left - 1)) ;;
+    noleft) left="" ;;
     crash) [ "$kind$n" = first10000 ] && exit 3 ;;
 esac
 echo "$out"
+[ -n "$left" ] && printf "==1==     in use at exit: 9 bytes in %'d blocks\n" "$left" >&2
 [ -n "$allocs" ] && printf "==1==   total heap usage: %'d allocs, 1 frees, 9 bytes allocated\n" "$allocs" >&2
 exit 0
 FAKE
@@ -75,7 +85,12 @@ FAKE
     self_case output 1 "printed '9999', wanted '10000'" x.goo first second
     self_case nocount 1 "valgrind gave no count" x.goo first second
     self_case crash 1 "first 10000 did not run" x.goo first second
+    self_case keep 0 "heap-growth-probe: PASS" x.goo first keeps=2
+    self_case more 1 "keeps: 19801 more blocks stay for 9900 more calls, wanted 19800" x.goo first keeps=2
+    self_case fewer 1 "keeps: 19799 more blocks stay for 9900 more calls, wanted 19800" x.goo first keeps=2
+    self_case noleft 1 "valgrind gave no count" x.goo first keeps=2
     self_case nokind 2 "Usage" x.goo
+    self_case badnumber 2 "Usage" x.goo first=
     if [ "$bad" -ne 0 ]; then echo "heap-growth-probe --self-test: FAIL"; return 1; fi
     echo "heap-growth-probe --self-test: PASS"
 }
@@ -84,10 +99,14 @@ if [ "${1:-}" = "--self-test" ]; then
     exit $?
 fi
 
-if [ "$#" -lt 2 ]; then
-    echo "Usage: $0 SRC KIND..." >&2
+usage() {
+    echo "Usage: $0 SRC KIND[=K]..." >&2
     exit 2
-fi
+}
+[ "$#" -ge 2 ] || usage
+for arg in "${@:2}"; do
+    [[ "$arg" =~ ^[A-Za-z0-9_]+(=[0-9]+)?$ ]] || usage
+done
 SRC="$1"
 shift
 
@@ -100,9 +119,10 @@ get_fixture_bin heap "$WORK/program" "$SRC" on || exit 1
 SMALL=100
 LARGE=$((SMALL * 100))
 
-# The blocks that the program allocates for `$1 $2`.
+# The blocks of the program for `$1 $2`: with $3 = allocated, all that it
+# allocates, and with $3 = kept, those that are in use at the exit.
 blocks() {
-    local out count
+    local out count line
     if ! out="$(valgrind --leak-check=no "$FIXTURE_BIN" "$1" "$2" 2> "$WORK/vg")"; then
         echo "  FAIL: $1 $2 did not run" >&2
         cat "$WORK/vg" >&2
@@ -112,33 +132,50 @@ blocks() {
         echo "  FAIL: $1 $2 printed '$out', wanted '$2'" >&2
         return 1
     fi
-    count="$(sed -n 's/^==[0-9]*== *total heap usage: \([0-9,]*\) allocs.*/\1/p' "$WORK/vg" | tr -d ,)"
+    case "$3" in
+        allocated) line='total heap usage: \([0-9,]*\) allocs' ;;
+        kept) line='in use at exit: [0-9,]* bytes in \([0-9,]*\) blocks' ;;
+    esac
+    count="$(sed -n "s/^==[0-9]*== *$line.*/\\1/p" "$WORK/vg" | tr -d ,)"
     [ -n "$count" ] || { echo "  FAIL: valgrind gave no count" >&2; cat "$WORK/vg" >&2; return 1; }
     echo "$count"
 }
 
-# Sets GROWTH: the blocks that LARGE calls of kind $1 allocate above SMALL calls.
+# Sets GROWTH: the blocks ($2, allocated or kept) of LARGE calls of kind $1 above
+# those of SMALL calls.
 measure() {
     local small large
-    small="$(blocks "$1" "$SMALL")" && large="$(blocks "$1" "$LARGE")" || return 1
+    small="$(blocks "$1" "$SMALL" "$2")" && large="$(blocks "$1" "$LARGE" "$2")" || return 1
     GROWTH=$((large - small))
-    echo "  $1: $small blocks for $SMALL calls, $large for $LARGE"
+    echo "  $1: $small blocks $2 for $SMALL calls, $large for $LARGE"
 }
 
-echo "=== heap-growth-probe: $SRC does not allocate in each call ==="
+CALLS=$((LARGE - SMALL))
+echo "=== heap-growth-probe: $SRC ==="
 fail=0
-if ! measure control; then
+if ! measure control allocated; then
     fail=1
-elif [ "$GROWTH" -lt $((LARGE - SMALL)) ]; then
+elif [ "$GROWTH" -lt "$CALLS" ]; then
     echo "  FAIL: the control does not allocate in each call, so this probe measures nothing"
     fail=1
 fi
-for kind in "$@"; do
-    if ! measure "$kind"; then
-        fail=1
-    elif [ "$GROWTH" -ne 0 ]; then
-        echo "  FAIL: $kind: $GROWTH more blocks for $((LARGE - SMALL)) more calls"
-        fail=1
+for arg in "$@"; do
+    kind="${arg%%=*}"
+    if [ "$kind" = "$arg" ]; then
+        if ! measure "$kind" allocated; then
+            fail=1
+        elif [ "$GROWTH" -ne 0 ]; then
+            echo "  FAIL: $kind: $GROWTH more blocks for $CALLS more calls"
+            fail=1
+        fi
+    else
+        wanted=$((${arg#*=} * CALLS))
+        if ! measure "$kind" kept; then
+            fail=1
+        elif [ "$GROWTH" -ne "$wanted" ]; then
+            echo "  FAIL: $kind: $GROWTH more blocks stay for $CALLS more calls, wanted $wanted"
+            fail=1
+        fi
     fi
 done
 if [ "$fail" -ne 0 ]; then echo "heap-growth-probe: FAIL"; exit 1; fi
