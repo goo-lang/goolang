@@ -232,6 +232,11 @@ static void record_go_call(EscapeCtx* ctx, const ASTNode* call, const TaintSet* 
     }
 }
 
+static bool local_method_drops_receiver(const EscapeCtx* ctx, const Type* recv, const char* name) {
+    const LocalOwner* own = (const LocalOwner*)ctx->owner;
+    return !param_escape_method_keeps_receiver(own->summaries, recv, name);
+}
+
 static const EscapeHooks LOCAL_HOOKS = {
     // seed_local, NOT a plain environment union — a LOCAL is this pass's
     // source, so binding a name must also register it and set its own bit.
@@ -242,6 +247,7 @@ static const EscapeHooks LOCAL_HOOKS = {
     .expr_source_slot = NULL,
     .on_return = NULL,
     .callee_retention = local_callee_retention,
+    .method_drops_receiver = local_method_drops_receiver,
     // TRUE, and that is CONSERVATIVE RATHER THAN CORRECT — see
     // EscapeHooks.defer_is_like_go. This pass's boundary is the FUNCTION, so
     // param_escape's `false` is the precise answer. The value is preserved as

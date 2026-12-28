@@ -696,6 +696,59 @@ static TestRow rows[] = {
         "}\n",
         3, { false, false, true }
     },
+    {
+        // The object must not go to the arena.
+        41, "a call in the target of an assignment keeps the object -> true",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "func hold(t *T) *int {\n"
+        "    G = t\n"
+        "    return &t.v\n"
+        "}\n"
+        "func f() {\n"
+        "    arena {\n"
+        "        p := new(T)\n"
+        "        *hold(p) = 7\n"
+        "    }\n"
+        "}\n",
+        1, { true }
+    },
+    {
+        // The same for the receiver of a method value.
+        42, "a method value on a struct value behind a pointer -> true",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "type Out struct { in T }\n"
+        "func (t *T) reg() { G = t }\n"
+        "func f() {\n"
+        "    arena {\n"
+        "        p := new(Out)\n"
+        "        g := p.in.reg\n"
+        "        g()\n"
+        "    }\n"
+        "}\n",
+        1, { true }
+    },
+    {
+        // CONTROL: param_escape proves that read keeps and returns nothing, so the
+        // object stays in the arena.
+        43, "a method value whose method keeps nothing -> false",
+        "package main\n"
+        "type T struct { v int }\n"
+        "type H struct { p *T }\n"
+        "func (h H) read() int { return h.p.v }\n"
+        "func f() {\n"
+        "    arena {\n"
+        "        p := new(T)\n"
+        "        h := H{p: p}\n"
+        "        g := h.read\n"
+        "        g()\n"
+        "    }\n"
+        "}\n",
+        1, { false }
+    },
 };
 
 
