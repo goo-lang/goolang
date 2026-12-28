@@ -1978,6 +1978,10 @@ static int store_array_elements(CodeGenerator* codegen, TypeChecker* checker, Ar
                               ev->goo_type ? type_is_signed(ev->goo_type) : 1);
         LLVMValueRef idx[2] = { zero, LLVMConstInt(LLVMInt32TypeInContext(codegen->context), (unsigned long long)cur, 0) };
         LLVMValueRef gep = LLVMBuildGEP2(codegen->builder, arr_llvm, arr_alloca, idx, 2, "arr_elem");
+        if (LLVMTypeOf(v) != llvm_elem) {
+            // `nil` is one pointer, but a slice or a function has more words.
+            LLVMBuildStore(codegen->builder, LLVMConstNull(llvm_elem), gep);
+        }
         LLVMBuildStore(codegen->builder, v, gep);
     }
     return 1;

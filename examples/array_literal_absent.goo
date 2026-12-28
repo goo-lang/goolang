@@ -18,6 +18,15 @@ func full(v int) int {
 	return a[0] + a[4] + a[5]
 }
 
+// dirty leaves numbers in a larger part of the stack.
+func dirty(v int) int {
+	a := [80]int{0: next()}
+	for i := range a {
+		a[i] = v
+	}
+	return a[0] + a[79]
+}
+
 func absent() {
 	a := [6]int{1: next(), 4: next()}
 	fmt.Println(a[0], a[1], a[2], a[3], a[4], a[5])
@@ -29,9 +38,31 @@ func absent() {
 	fmt.Println(s[0]+"|"+s[1]+"|"+s[2], len(s[2]))
 }
 
+func list() []int           { return []int{next()} }
+func table() map[string]int { return map[string]int{"a": next()} }
+func action() func() int    { return next }
+func failure() error        { return nil }
+
+// nothing: `nil` is one pointer, but a slice has three words. Each word must be zero.
+func nothing() {
+	a := [3][]int{nil, list(), nil}
+	fmt.Println(len(a[0]), cap(a[0]), len(a[1]), len(a[2]), cap(a[2]))
+	b := [2][2][]int{[2][]int{list(), nil}, [2][]int{nil, list()}}
+	fmt.Println(len(b[0][1]), cap(b[0][1]), len(b[1][0]), cap(b[1][0]))
+	c := [2]map[string]int{table(), nil}
+	d := [2]func() int{action(), nil}
+	e := [2]error{failure(), nil}
+	f := [2]*int{&count, nil}
+	fmt.Println(len(c[0]), len(c[1]), d[1] == nil, e[1] == nil, f[1] == nil)
+}
+
 func main() {
 	for i := 0; i < 2; i++ {
 		fmt.Println(full(9))
 		absent()
+	}
+	for i := 0; i < 2; i++ {
+		fmt.Println(dirty(9))
+		nothing()
 	}
 }
