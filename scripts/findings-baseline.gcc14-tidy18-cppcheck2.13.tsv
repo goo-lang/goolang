@@ -14,7 +14,7 @@
 # IMPROVEMENT. A count above what is recorded here is a REGRESSION and fails
 # the gate. Suppressed rows (docs/misra/findings-suppressions.tsv) never
 # appear here at all. Never edit by hand.
-# 4094 accepted findings, from build/ci/findings.sarif.
+# 4082 accepted findings, from build/findings.sarif.
 Cppcheck	arrayIndexOutOfBoundsCond	src/lexer/token.c	253		Either the condition 'type<TOKEN_COUNT' is redundant or the array 'token_strings[137]' is accessed at index 137, which is out of bounds.	f0d9cd535ec173191eac1a2523305a1d4a4f6b15452c3309bfb296c8a5825be5
 Cppcheck	constParameterPointer	src/codegen/call_codegen.c	3531		Parameter 'expr' can be declared as pointer to const	a27ca86e79b371656798f664a413645c861b0ed2ab9e9689a3ccbb978f97bfae
 Cppcheck	constParameterPointer	src/codegen/call_codegen.c	3679		Parameter 'expr' can be declared as pointer to const	764269900dcc052352035dcdee175b85f838ea3452ad11328334995241203924
@@ -1351,12 +1351,6 @@ Cppcheck	misra-c2012-15.6	src/codegen/codegen.c	925		misra violation (use --rule
 Cppcheck	misra-c2012-15.6	src/codegen/codegen.c	933		misra violation (use --rule-texts=<file> to get proper output)	6cb0b6f6e2a7d1cedac65b2edcfa8552a6a98bdfb4efb9d63967618a789939aa
 Cppcheck	misra-c2012-15.6	src/codegen/codegen.c	960		misra violation (use --rule-texts=<file> to get proper output)	600fb25d15a16bdf318779ef60a0aa7df5c0d9f81276c92ffaa6d72ad69fa427
 Cppcheck	misra-c2012-15.6	src/codegen/codegen.c	979		misra violation (use --rule-texts=<file> to get proper output)	ce66aff0162ccda6d3966469cba9c43b9368c9c13f1d9417f593148a08fbee6e
-Cppcheck	misra-c2012-15.6	src/codegen/coerce.c	13		misra violation (use --rule-texts=<file> to get proper output)	96a1ec469517555cff7d398a80317343f0c98cdf551492df50ded511fc87b83a
-Cppcheck	misra-c2012-15.6	src/codegen/coerce.c	19		misra violation (use --rule-texts=<file> to get proper output)	344efada420fe216073c5beea381003f2ed089f8f95cc6739fb862142d2ef1b7
-Cppcheck	misra-c2012-15.6	src/codegen/coerce.c	22		misra violation (use --rule-texts=<file> to get proper output)	f2663f8b38ea0b32f9090affaa2dd3b236663997aa6675d515e10d85b2c548eb
-Cppcheck	misra-c2012-15.6	src/codegen/coerce.c	25		misra violation (use --rule-texts=<file> to get proper output)	448dde55a281df061b57a3b887dda9edd2737f3d16afe6e5155f12bf6fb7d50d
-Cppcheck	misra-c2012-15.6	src/codegen/coerce.c	30		misra violation (use --rule-texts=<file> to get proper output)	cdaeb6a1de0be10f5bde916cd8eb8a64bbf78d0397bc9444b433a3c11b6dc2b7
-Cppcheck	misra-c2012-15.6	src/codegen/coerce.c	32		misra violation (use --rule-texts=<file> to get proper output)	409f1dd77563a88df01c1c3c36a6a614526fbee85bf0d8a310488fe8dde8db01
 Cppcheck	misra-c2012-15.6	src/codegen/composite_codegen.c	1037		misra violation (use --rule-texts=<file> to get proper output)	b5616e42d277d006741e73a3ad7280d5be23ded736838416fe8679c324083fb3
 Cppcheck	misra-c2012-15.6	src/codegen/composite_codegen.c	1050		misra violation (use --rule-texts=<file> to get proper output)	9dcd983f331fe07f0277cfc428bcaaca2366b7179ce07d28ae5a8f8573d996f5
 Cppcheck	misra-c2012-15.6	src/codegen/composite_codegen.c	114		misra violation (use --rule-texts=<file> to get proper output)	db3555b6d6399f70bcb386f2d6f86521df17c8caa563596ad514a427f65a0aa9
@@ -3603,12 +3597,6 @@ Cppcheck	misra-c2012-9.3	src/types/qir_ownership.c	1021		misra violation (use --
 Cppcheck	misra-c2012-9.3	src/types/qir_ownership.c	979		misra violation (use --rule-texts=<file> to get proper output)	2a2635fa5cd68e195bc34550f52b56227b5ed01707ffcdad0720404a4ad59455
 Cppcheck	misra-c2012-9.5	src/ast/ast.c	7		misra violation (use --rule-texts=<file> to get proper output)	abf8f599dc3c5a8f7f85801a377dc1398b148e12ae7156cc05bbd548da86e5c8
 Cppcheck	misra-c2012-9.5	src/lexer/token.c	7		misra violation (use --rule-texts=<file> to get proper output)	f67e95da3aa2c00b0c1998a63d92ead41b5931e7434bb6a348b07560fe046070
-Cppcheck	misra-config	src/codegen/coerce.c	17		Variable 'LLVMIntegerTypeKind' is unknown	e481c153e4c640442d9ba443df93f53e6042876ec783b6c9ab2674267bf83b19
-Cppcheck	misra-config	src/codegen/coerce.c	25		Variable 'LLVMIntegerTypeKind' is unknown	2f0fd8b66e8c12eaf95317175bcf9b753804fc9cba6294771b7c51928f53305d
-Cppcheck	misra-config	src/codegen/coerce.c	30		Variable 'LLVMDoubleTypeKind' is unknown	50dc56011a899981f3a159dc27b419295cdf1fb0d230197c42e2e0d2ae06d0b1
-Cppcheck	misra-config	src/codegen/coerce.c	30		Variable 'LLVMFloatTypeKind' is unknown	50dc56011a899981f3a159dc27b419295cdf1fb0d230197c42e2e0d2ae06d0b1
-Cppcheck	misra-config	src/codegen/coerce.c	32		Variable 'LLVMDoubleTypeKind' is unknown	f632f50d391124be849e46777c28b6c4d6dae1049adb381d0ccf667dab00239e
-Cppcheck	misra-config	src/codegen/coerce.c	32		Variable 'LLVMFloatTypeKind' is unknown	f632f50d391124be849e46777c28b6c4d6dae1049adb381d0ccf667dab00239e
 Cppcheck	misra-config	src/codegen/composite_codegen.c	1148		Variable 'LLVMIntegerTypeKind' is unknown	eaff018b471354e679d6884a5fb7df34b29c5a2294072ad00c93e7441d471024
 Cppcheck	misra-config	src/codegen/composite_codegen.c	1149		Variable 'LLVMIntegerTypeKind' is unknown	07b90326aafd2988e683509bfd6e5e47c6675decf0cd9466c5e9c901234b843b
 Cppcheck	misra-config	src/codegen/expression_codegen.c	1323		Variable 'LLVMIntegerTypeKind' is unknown	6408ed01a46449c7536feb8d54ba5b5f833fa1fee81ac229f539c97fd93ded88
