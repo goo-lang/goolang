@@ -1929,6 +1929,23 @@ static void free_values(ValueInfo** values, size_t count) {
     free(values);
 }
 
+// Generates one element, with the type that the array needs. The two steps before and after
+// the expression keep a constant element constant, and they need no positioned builder: a
+// `nil` gets the type of the element, and a plain value becomes a nullable value (#718).
+static ValueInfo* generate_array_element(CodeGenerator* codegen, TypeChecker* checker,
+                                         ASTNode* value, Type* elem_type) {
+    if ((type_is_nullable(elem_type) || type_is_nilable_ref_kind(elem_type)) &&
+        value->type == AST_LITERAL && ((LiteralNode*)value)->literal_type == TOKEN_NIL) {
+        return codegen_generate_null_literal(codegen, checker, elem_type);
+    }
+    ValueInfo* ev = codegen_generate_expression(codegen, checker, value);
+    if (ev && !codegen_coerce_arg_to_param(codegen, checker, elem_type, ev, value->pos)) {
+        value_info_free(ev);
+        return NULL;
+    }
+    return ev;
+}
+
 // Stores each element of `lit` in `arr_alloca`. `values` has one entry for each element,
 // in source order. An entry that is not NULL is the value that the caller generated, and
 // this function uses it: a second generation would run the calls of the element again,
@@ -1937,7 +1954,8 @@ static void free_values(ValueInfo** values, size_t count) {
 static int store_array_elements(CodeGenerator* codegen, TypeChecker* checker, ArrayLitNode* lit,
                                 Type* arr_type, LLVMValueRef arr_alloca, ValueInfo** values) {
     size_t n = arr_type->data.array.length;
-    LLVMTypeRef llvm_elem = codegen_type_to_llvm(codegen, arr_type->data.array.element_type);
+    Type* elem_type = arr_type->data.array.element_type;
+    LLVMTypeRef llvm_elem = codegen_type_to_llvm(codegen, elem_type);
     LLVMTypeRef arr_llvm = LLVMArrayType(llvm_elem, (unsigned)n);
     LLVMValueRef zero = LLVMConstInt(LLVMInt32TypeInContext(codegen->context), 0, 0);
 
@@ -1962,15 +1980,11 @@ static int store_array_elements(CodeGenerator* codegen, TypeChecker* checker, Ar
             return 0;
         }
         if (!values[position]) {
-            values[position] = codegen_generate_expression(codegen, checker, value);
+            values[position] = generate_array_element(codegen, checker, value, elem_type);
         }
         ValueInfo* ev = values[position];
         position++;
         if (!ev) return 0;
-        if (!codegen_coerce_arg_to_param(codegen, checker, arr_type->data.array.element_type, ev,
-                                         value->pos)) {
-            return 0;
-        }
         LLVMValueRef v = ev->llvm_value;
         if (ev->is_lvalue && ev->goo_type) {
             LLVMTypeRef et = codegen_type_to_llvm(codegen, ev->goo_type);
@@ -2083,7 +2097,7 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
                     cur += 1;
                 }
                 if (cur < 0 || (uint64_t)cur >= n) { all_const = 0; break; }
-                ValueInfo* ev = codegen_generate_expression(codegen, checker, value);
+                ValueInfo* ev = generate_array_element(codegen, checker, value, elem_type);
                 if (!ev) { all_const = 0; break; }
                 values[position] = ev;
                 position++;
@@ -2140,7 +2154,8 @@ ValueInfo* codegen_generate_array_lit(CodeGenerator* codegen, TypeChecker* check
                         v = LLVMConstReal(llvm_elem, d);
                     }
                 }
-                if (!is_c) { all_const = 0; break; }
+                // LLVMConstArray does not check the types, and a wrong type gives wrong values.
+                if (!is_c || LLVMTypeOf(v) != llvm_elem) { all_const = 0; break; }
                 consts[cur] = v;
             }
             if (all_const) {
