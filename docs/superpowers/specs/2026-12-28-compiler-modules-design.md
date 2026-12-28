@@ -92,8 +92,8 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:map_key` | the kind of a map key, and `map_key.c` | 180 | done |
 | `:interfaces` | `interface_codegen.c`, `interface_convert.c` and `value_format.c` | 1,970 | done |
 | `:nullable` | `nullable_codegen.c`: the value of a `?T` | 180 | done |
-| `:map_slots` | keys and values of a map | 370 | next |
-| `:codegen` | the program driver, then the lowering | 550 | stays |
+| `:map_slots` | keys and values of a map | 340 | done |
+| `:codegen` | the program driver, then the lowering | 700 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,
 `type_from_ast`) wait until the open PRs that change them are in `main`.

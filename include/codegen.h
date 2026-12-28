@@ -900,45 +900,6 @@ LLVMValueRef codegen_get_method_bound_thunk(CodeGenerator* codegen, Type* stripp
                                             Type* method_type, LLVMValueRef named_method_fn,
                                             const char* mangled_name);
 
-// Map values ride an 8-byte runtime slot (i64). Convert a value of the
-// declared map value-type V to the slot (ptrtoint / zext-or-trunc) and back
-// (inttoptr / trunc-or-ext). The type checker guarantees V fits the slot
-// (integer/bool/char/pointer).
-LLVMValueRef codegen_map_value_to_slot(CodeGenerator* codegen, LLVMValueRef value, Type* value_type);
-LLVMValueRef codegen_map_slot_to_value(CodeGenerator* codegen, LLVMValueRef slot, Type* value_type);
-int codegen_map_value_is_inline(Type* value_type);
-
-// Map KEYS ride the same i64 slot, but pack/unpack differently from values:
-// a string key must extract-and-PtrToInt its char* directly rather than
-// going through codegen_map_value_to_slot, which heap-boxes strings (that
-// would make each key a distinct box address and break the runtime's
-// strcmp-based key identity).
-// `key_val` is the ValueInfo produced by generating the key expression, NOT
-// a bare LLVMValueRef: an lvalue key (a[i], p.X, s[i] — index/selector reads
-// always return is_lvalue=1 with llvm_value as the element/field ADDRESS,
-// composite_codegen.c) must be loaded to its rvalue before packing, exactly
-// like every value/RHS site loads its ValueInfo before slot-boxing. Passing
-// the address straight through used to sext/zext a `ptr` (verifier failure)
-// or, for string keys, ExtractValue a raw address (SIGSEGV). Threading the
-// ValueInfo lets this one helper do that load for all 5 call sites.
-// `key_type` may be NULL — falls back to key_val->goo_type.
-// Interface-typed map keys (Task 2): box a concrete key into `key_type` when
-// (and only when) key_type is TYPE_INTERFACE and the key expression's own
-// type isn't already that interface — call this BEFORE codegen_map_key_to_
-// slot at every call site that packs a user-supplied key (assignment,
-// plain/comma-ok read, delete, RMW, map literal entries). See the doc
-// comment at its definition (codegen.c) for why this can't be folded into
-// codegen_map_key_to_slot itself. Mutates `key_val` in place on success;
-// returns 1 (success, including every no-op case) or 0 (failure, already
-// reported via codegen_error at `pos`).
-int codegen_box_map_key_if_needed(CodeGenerator* codegen, TypeChecker* checker,
-                                  ValueInfo* key_val, Type* key_type, Position pos);
-// The map pointer a runtime call needs. A struct field or index result comes
-// back as an lvalue ADDRESS, so load the pointer from it first (C6).
-LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val);
-LLVMValueRef codegen_map_key_to_slot(CodeGenerator* codegen, TypeChecker* checker,
-                                     ValueInfo* key_val, Type* key_type);
-
 // Runs the calls in `expr` and holds their results until codegen_drop_held. Only a
 // statement with more than one expression needs this: Go runs the calls of all of them
 // before it reads a variable or finds an address. Do it for each expression, in the
@@ -992,9 +953,6 @@ bool codegen_map_element(CodeGenerator* codegen, TypeChecker* checker, IndexExpr
 bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
                                const MapElement* element, LLVMValueRef value, Type* type,
                                Position pos);
-LLVMValueRef codegen_map_slot_to_key(CodeGenerator* codegen, LLVMValueRef slot, Type* key_type);
-// Length-exact copy into a fresh goo string; keeps embedded NUL bytes.
-LLVMValueRef codegen_string_from_bytes(CodeGenerator* codegen, LLVMValueRef ptr, LLVMValueRef len);
 LLVMBasicBlockRef codegen_create_block(CodeGenerator* codegen, const char* name);
 void codegen_set_insert_point(CodeGenerator* codegen, LLVMBasicBlockRef block);
 

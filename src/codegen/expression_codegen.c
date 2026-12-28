@@ -6,6 +6,7 @@
 #include "src/codegen/equality.h"
 #include "src/codegen/interfaces.h"
 #include "src/codegen/map_key.h"
+#include "src/codegen/map_slots.h"
 #include "src/codegen/nil_check.h"
 #include "src/codegen/nullable.h"
 #include "src/codegen/symbols.h"

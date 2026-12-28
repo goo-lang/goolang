@@ -15,6 +15,7 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :map_key                                           on :equality
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
+#   :map_slots                                         a key or a value of a map, on :nullable
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
@@ -282,6 +283,25 @@ goo_cc_library(
     ],
 )
 
+# How a key and a value of a map go into the i64 slot of the runtime, and back.
+goo_cc_library(
+    name = "map_slots",
+    srcs = ["map_slots.c"],
+    hdrs = ["map_slots.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":alloc",
+        ":codegen_context",
+        ":coerce",
+        ":interfaces",
+        ":nullable",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -311,6 +331,7 @@ goo_cc_library(
         ":extern_symbols",
         ":interfaces",
         ":map_key",
+        ":map_slots",
         ":nil_check",
         ":nullable",
         ":runtime_integration",
