@@ -1,11 +1,11 @@
-// What the packages sync, os, qir, testing and time export to the type checker: types with methods.
+// What the packages sync, os, qir, testing and time export to the type checker without the signature table.
 #ifndef GOO_TYPES_PACKAGE_EXPORTS_H
 #define GOO_TYPES_PACKAGE_EXPORTS_H
 
 #include "types.h"
 
 // The signature table cannot describe a type with a method set. These functions
-// put such types on `pkg`. goo.c's seed_imported_stdlib_markers calls them for
+// fill the exports of `pkg`. goo.c's seed_imported_stdlib_markers calls them for
 // an import of the main package. type_checker.c's seed_package_own_shim_imports
 // calls them for an import of a vendored or local package.
 void seed_sync_package_exports(const TypeChecker* checker, Package* pkg);

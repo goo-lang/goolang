@@ -7,8 +7,9 @@ load("//tools:defs.bzl", "goo_cc_library")
 #                      tc_fctx, types -- no consumer outside this package
 #   + unit suites      block_escape, local_escape, param_escape,
 #                      release_decision, shim_signatures, terminating_stmt
-#   + codegen/compiler frontend, which is the only thing outside src/types
-#                      that any other package is allowed to name
+#   + compiler         package_exports
+#   + codegen          c_abi
+#   + codegen/compiler frontend
 #
 # Bazel refuses a violation at ANALYSIS time, before anything compiles.
 # //testing/layering:visibility_violation is the deliberate defect that proves
@@ -252,7 +253,7 @@ goo_cc_library(
     ],
 )
 
-# What the shim packages with method sets export. type_checker.c and goo.c use it.
+# What sync, os, qir, testing and time export without the signature table. type_checker.c and goo.c use it.
 goo_cc_library(
     name = "package_exports",
     srcs = ["package_exports.c"],

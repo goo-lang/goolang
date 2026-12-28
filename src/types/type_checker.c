@@ -1260,7 +1260,7 @@ static bool seed_package_own_shim_imports(TypeChecker* checker, ASTNode* imports
     for (ASTNode* imp = imports; imp; imp = imp->next) {
         if (imp->type != AST_IMPORT_SPEC) continue;
         ImportSpecNode* spec = (ImportSpecNode*)imp;
-        // sync/time need the bespoke struct/method export builders above,
+        // sync/time need the bespoke struct/method export builders of package_exports.c,
         // not a bare marker — handled here, ahead of the plain-shim filter
         // below, so a vendored/local package's own `import "sync"` (or
         // "time") resolves inside its own scope exactly like main's does
