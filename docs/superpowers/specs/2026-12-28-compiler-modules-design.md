@@ -57,8 +57,6 @@ These files of the cycle have no function of the core, and `nullable_codegen.c` 
 
 | File | What keeps it in the cycle |
 |---|---|
-| `interface_convert.c` | only `interface_codegen.c`, so the two are one module |
-| `interface_codegen.c` | `codegen_pkg_mangled_symbol`, `codegen_create_entry_alloca`, `value_info_new`, the nil checks of `composite_codegen.c`, the formatting of a value in `call_codegen.c` |
 | `nullable_codegen.c` | one of its functions generates statements; the constructors need only the interfaces |
 | `value_scope.c` | `codegen_add_value`, and the notes for ARC in `statement_codegen.c` |
 
@@ -90,8 +88,8 @@ This is the last step of a package, because each earlier step makes it smaller.
 | `:values` | the value table | 60 | done |
 | `:nil_check` | the test for a nil pointer, from `composite_codegen.c` | 60 | done |
 | `:map_key` | the kind of a map key, and `map_key.c` | 180 | done |
-| `:interfaces` | `interface_codegen.c` and `interface_convert.c` | 1,230 | after `:symbols` |
-| `:map_slots` | keys and values of a map | 370 | after `:interfaces` |
+| `:interfaces` | `interface_codegen.c`, `interface_convert.c` and `value_format.c` | 1,940 | done |
+| `:map_slots` | keys and values of a map | 370 | next |
 | `:codegen` | the program driver, then the lowering | 550 | stays |
 
 The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr`,

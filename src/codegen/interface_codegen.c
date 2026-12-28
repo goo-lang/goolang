@@ -3,6 +3,8 @@
 #include "xalloc.h"
 #include "src/codegen/alloc.h"
 #include "src/codegen/equality.h"
+#include "src/codegen/interfaces.h"
+#include "src/codegen/interfaces_internal.h"
 #include "src/codegen/nil_check.h"
 #include "src/codegen/symbols.h"
 #include "src/codegen/values.h"
@@ -636,7 +638,7 @@ LLVMValueRef codegen_stringer_string(CodeGenerator* codegen, TypeChecker* checke
 // v1 scalar kinds (int/uint widths, bool, float32/64, string) plus
 // value-boxed structs, slices and arrays — those reuse the exact same
 // machinery fmt.Sprintf's %v verb uses (codegen_fmt_value_to_string,
-// call_codegen.c), so a boxed value prints byte-identically to the direct
+// value_format.c), so a boxed value prints byte-identically to the direct
 // print of the same value. A pointer_form concrete, and a kind that the
 // machinery cannot print (a map, a func, a slice of either), falls back to a
 // goo_string copy of the type name — the same "T" / "*T" string
@@ -735,7 +737,7 @@ LLVMValueRef codegen_get_or_emit_type_fmt(CodeGenerator* codegen, TypeChecker* c
     int is_string = !pointer_form && concrete->kind == TYPE_STRING;
     // Task 3 / B5: value-boxed STRUCT concretes reuse the SAME struct %v
     // machinery fmt.Sprintf uses (codegen_fmt_value_to_string ->
-    // codegen_build_fmt_value_string, call_codegen.c) instead of falling
+    // codegen_build_fmt_value_string, value_format.c) instead of falling
     // into the bare-type-name branch below. Scoped to value-boxed structs
     // only: pointer_form is excluded here (a boxed *T reaching this
     // function is a rarer shape not covered by this task's shape matrix —

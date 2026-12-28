@@ -13,10 +13,11 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :equality                                          on :type_mapping
 #   :cfctx, :runtime_integration                       on :codegen_context
 #   :map_key                                           on :equality
+#   :interfaces                                        interface values, and the %v format
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
-#   :codegen                                           the lowering, 15 files
+#   :codegen                                           the lowering, 13 files
 #
 # C has no namespaces, so a function that a module exports has the prefix of the module.
 #
@@ -234,6 +235,33 @@ goo_cc_library(
     ],
 )
 
+# Interface values and the %v format of a value. The two need each other: the format of a
+# value calls its String method, and the descriptor of a type holds its format.
+goo_cc_library(
+    name = "interfaces",
+    srcs = [
+        "interface_codegen.c",
+        "interface_convert.c",
+        "interfaces_internal.h",
+        "value_format.c",
+    ],
+    hdrs = ["interfaces.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":alloc",
+        ":codegen_context",
+        ":equality",
+        ":nil_check",
+        ":symbols",
+        ":type_mapping",
+        ":values",
+        "//include:codegen_h",
+        "//include:embedding_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
 goo_cc_library(
     name = "codegen",
     srcs = [
@@ -245,8 +273,6 @@ goo_cc_library(
         "extern_codegen.c",
         "function_codegen.c",
         "held_calls.c",
-        "interface_codegen.c",
-        "interface_convert.c",
         "lowlevel_codegen.c",
         "monomorphize.c",
         "nullable_codegen.c",
@@ -264,6 +290,7 @@ goo_cc_library(
         ":coerce",
         ":equality",
         ":extern_symbols",
+        ":interfaces",
         ":map_key",
         ":nil_check",
         ":runtime_integration",

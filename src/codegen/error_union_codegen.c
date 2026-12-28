@@ -1,5 +1,6 @@
 #include "codegen.h"
 #include "value_scope.h"
+#include "src/codegen/interfaces.h"
 #include "src/codegen/values.h"
 #include <stdlib.h>
 #include <string.h>

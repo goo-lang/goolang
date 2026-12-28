@@ -1,6 +1,7 @@
 #include "codegen.h"
 #include "goo_assert.h"
 #include "src/codegen/coerce.h"
+#include "src/codegen/interfaces.h"
 #include "src/codegen/values.h"
 #include <stdlib.h>
 #include <string.h>
