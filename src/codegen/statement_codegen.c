@@ -74,9 +74,10 @@ typedef struct {
 // expressions and pointer indirections on the left ... are evaluated" before
 // any store. `i, x[i] = 1, 100` must store into x[0], so the address of every
 // non-identifier target is computed here, before the first store and after the
-// calls of the statement. An identifier's address is its slot, which no store
-// in this statement can move, so it is resolved at its store as before (and
-// emits no IR either way).
+// calls and the values of the statement: a bad index in a value stops the
+// program before a bad index in a target. An identifier's address is its slot,
+// which no store in this statement can move, so it is resolved at its store as
+// before (and emits no IR either way).
 static bool multi_assign_target(CodeGenerator* codegen, TypeChecker* checker, ASTNode* t,
                                 AssignTarget* out) {
     if (t->type == AST_IDENTIFIER) {
@@ -172,12 +173,47 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
                                            ASTNode** rnodes);
 #endif
 
+#if LLVM_AVAILABLE
+static bool hold_assigned_values(CodeGenerator* codegen, TypeChecker* checker,
+                                 const MultiAssignNode* ma) {
+    const ASTNode* target = ma->targets;
+    for (ASTNode* value = ma->values; value; value = value->next) {
+        GOO_ASSERT(target != NULL);
+        if (!codegen_hold_for(codegen, checker, value, target->node_type)) {
+            return false;
+        }
+        target = target->next;
+    }
+    return true;
+}
+
+// The type of result `i` of a function, or NULL.
+static Type* result_type(const Type* results, size_t i) {
+    return (results && (results->kind == TYPE_STRUCT) &&
+            (i < results->data.struct_type.field_count))
+               ? results->data.struct_type.fields[i].type
+               : NULL;
+}
+
+static bool hold_returned_values(CodeGenerator* codegen, TypeChecker* checker, ASTNode* values,
+                                 const Type* results) {
+    size_t i = 0;
+    for (ASTNode* value = values; value; value = value->next) {
+        if (!codegen_hold_for(codegen, checker, value, result_type(results, i))) {
+            return false;
+        }
+        i++;
+    }
+    return true;
+}
+#endif
+
 // Multi-name `a, b, c := v1, v2, v3` / `a, b, c = v1, v2, v3` and the
 // one-value destructure `a, b, c = f()`. Simultaneous-evaluation semantics:
-// the calls run first (see codegen_hold_calls), then the targets are evaluated
-// (see multi_assign_targets),
-// pass 1 evaluates EVERY right-hand side to an rvalue (loading lvalue operands
-// now, before any store), pass 2 binds/stores left to right. So `a, b = b, a`
+// the calls run first (see codegen_hold_calls), pass 1 evaluates EVERY
+// right-hand side to an rvalue (loading lvalue operands now, before any store),
+// then the targets are evaluated (see multi_assign_targets), and pass 2
+// binds/stores left to right. So `a, b = b, a`
 // swaps — both rvalues are read before either target is written.
 int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
@@ -200,7 +236,7 @@ int codegen_generate_multi_assign(CodeGenerator* codegen, TypeChecker* checker, 
     } else {
         const struct HeldValue* outer = codegen->held;
         if (codegen_hold_calls_in_list(codegen, checker, ma->targets) &&
-            codegen_hold_calls_in_list(codegen, checker, ma->values)) {
+            hold_assigned_values(codegen, checker, ma)) {
             ok = codegen_generate_multi_assign_n(codegen, checker, ma, early,
                                                  rvals, rtypes, rnodes);
         }
@@ -240,10 +276,6 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
                                            LLVMValueRef* rvals, Type** rtypes,
                                            ASTNode** rnodes) {
     const ASTNode* stmt = &ma->base;
-    if (!ma->is_short_decl &&
-        !multi_assign_targets(codegen, checker, ma, early)) {
-        return 0;
-    }
 
     // Destructuring assignment `a, b, c = f()`: a SINGLE multi-return value
     // (a struct) spread across the targets. Detected by a values chain shorter
@@ -257,6 +289,10 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
         ValueInfo* rhs = codegen_generate_expression(codegen, checker, ma->values);
         if (!rhs) {
             codegen_error(codegen, stmt->pos, "Failed to evaluate destructure RHS");
+            return 0;
+        }
+        if (!multi_assign_targets(codegen, checker, ma, early)) {
+            value_info_free(rhs);
             return 0;
         }
         size_t i = 0;
@@ -359,6 +395,9 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
         rtypes[n] = vi->goo_type;
         n++;
         value_info_free(vi);
+    }
+    if (!ma->is_short_decl && !multi_assign_targets(codegen, checker, ma, early)) {
+        return 0;
     }
 
     // Pass 2: bind (`:=`) or store (`=`) each target.
@@ -468,9 +507,21 @@ static int codegen_generate_multi_assign_n(CodeGenerator* codegen, TypeChecker* 
 }
 #endif
 
+static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt);
+
 int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
     if (!codegen || !checker || !stmt) return 0;
-    
+
+    // A statement can be in an expression: in a function literal, a catch or a match. Its
+    // own expressions still have calls to run. What it holds is for its own code only.
+    const struct HeldValue* outer = codegen->held;
+    codegen->calls_held = false;
+    const int ok = generate_statement(codegen, checker, stmt);
+    codegen_drop_held(codegen, outer);
+    return ok;
+}
+
+static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
     switch (stmt->type) {
         case AST_BLOCK_STMT:
             return codegen_generate_block_stmt(codegen, checker, stmt);
@@ -615,19 +666,21 @@ int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, AST
             return codegen_generate_asm_stmt(codegen, checker, stmt);
         case AST_ARENA_BLOCK:
             return codegen_generate_arena_stmt(codegen, checker, stmt);
-        case AST_BREAK_STMT:
-            if (codegen->cfctx.loop_depth == 0) { codegen_error(codegen, stmt->pos, "break outside loop"); return 0; }
+        case AST_BREAK_STMT: {
+            const int innermost = codegen->cfctx.loop_depth - 1;
+            if (innermost < 0) { codegen_error(codegen, stmt->pos, "break outside loop"); return 0; }
             // Free the arenas pushed INSIDE the loop we are breaking out of
             // (arena_loop_depth >= this loop's depth), before the branch — an
             // enclosing-loop arena (shallower depth) is left alive.
             codegen_emit_arena_frees(codegen, codegen->cfctx.loop_depth);
             codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_map_iter_ends(codegen, codegen->cfctx.loop_depth - 1, NULL);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[codegen->cfctx.loop_depth - 1]);
+            codegen_emit_map_iter_ends(codegen, innermost, NULL);
+            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[innermost]);
             // Subsequent statements in this block are unreachable; start a fresh
             // block so later codegen has a valid (dead) insertion point.
             codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
             return 1;
+        }
         case AST_CONTINUE_STMT:
             // A NULL continue target means the innermost scope is a break-only
             // switch/select with no enclosing loop — `continue` is illegal there.
@@ -949,7 +1002,7 @@ static LLVMValueRef switch_case_equal(CodeGenerator* codegen, TypeChecker* check
         .operator = TOKEN_EQ,
         .right = value,
     };
-    ValueInfo* result = codegen_generate_binary_expr(codegen, checker, &equal.base);
+    ValueInfo* result = codegen_generate_expression(codegen, checker, &equal.base);
     if (!result) {
         return NULL;
     }
@@ -2242,6 +2295,10 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         if (return_stmt->values->next) {
             Type* function_return_type =
                 codegen->current_function_info ? codegen->current_function_info->goo_type : NULL;
+            if (!hold_returned_values(codegen, checker, return_stmt->values,
+                                      function_return_type)) {
+                return 0;
+            }
             if (!function_return_type || function_return_type->kind != TYPE_STRUCT) {
                 codegen_error(codegen, stmt->pos,
                               "Multi-value return but function return type is not a tuple");
@@ -2257,9 +2314,7 @@ int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                 // an i8* null / scalar that mismatches the {i1,T} slot and emits
                 // malformed IR (crashes the LLVM backend). Mirrors the single-
                 // return nil intercept and composite-literal nullable auto-wrap.
-                Type* field_type = (function_return_type->kind == TYPE_STRUCT &&
-                                    i < function_return_type->data.struct_type.field_count)
-                                   ? function_return_type->data.struct_type.fields[i].type : NULL;
+                Type* field_type = result_type(function_return_type, i);
 
                 if (field_type &&
                     (field_type->kind == TYPE_NULLABLE || type_is_nilable_ref_kind(field_type)) &&
@@ -2937,7 +2992,8 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // function.
     LLVMValueRef* args = NULL;
     size_t argc = 0;
-    if (!codegen_emit_call_args(codegen, checker, call, func_val->goo_type, &args, &argc)) {
+    if (!codegen_hold_args(codegen, checker, call) ||
+        !codegen_emit_call_args(codegen, checker, call, func_val->goo_type, &args, &argc)) {
         value_info_free(func_val);
         return 0;
     }
@@ -2986,17 +3042,16 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     LLVMPositionBuilderAtEnd(codegen->builder, thunk_entry);
 
     LLVMValueRef box_param = LLVMGetParam(thunk_fn, 0);  // i8*
+    // One more than the values: `go f()` has none, and calloc(0) may answer NULL. The
+    // call takes only the first arg_count of them.
+    LLVMValueRef* call_args = xcalloc(box.count + 1U, sizeof(LLVMValueRef));
     // From here the values are the thunk's own loads, not the caller's.
     for (size_t i = 0; i < box.count; i++) {
         LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, box_struct, box_param,
                                                  (unsigned)i, "ld_arg_ptr");
         LLVMTypeRef fty = LLVMStructGetTypeAtIndex(box_struct, (unsigned)i);
-        box.items[i].value = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");
-    }
-    // + 1: `go f()` has no argument, and calloc(0) may answer NULL.
-    LLVMValueRef* call_args = xcalloc(box.arg_count + 1U, sizeof(LLVMValueRef));
-    for (size_t i = 0; i < box.arg_count; i++) {
-        call_args[i] = box.items[i].value;
+        call_args[i] = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");
+        box.items[i].value = call_args[i];
     }
     // Call the real function; any return value is discarded (Go semantics).
     LLVMBuildCall2(codegen->builder, callee_ty, callee, call_args, (unsigned)box.arg_count, "");
@@ -4051,13 +4106,12 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     // non-selector callee the value-classification arm.
     ASTNode* recv_base = NULL;
     ASTNode* callee_expr = NULL;
+    const IdentifierNode* named = codegen_call_ident_callee(call->function);
     if (call->function && call->function->type == AST_SELECTOR_EXPR) {
         ASTNode* base = ((SelectorExprNode*)call->function)->expr;
         if (base && base->node_type && base->node_type->kind != TYPE_PACKAGE)
             recv_base = base;
-    } else if (call->function &&
-               (call->function->type == AST_IDENTIFIER ||
-                (call->type_arg_count > 0 && codegen_call_ident_callee(call->function)))) {
+    } else if (named && ((call->function->type == AST_IDENTIFIER) || (call->type_arg_count > 0))) {
         // Identifier callee (bare `f(...)`, or Task C's explicit-
         // instantiation `f[int](...)`). The `call->type_arg_count > 0`
         // guard on the IndexExpr leg is load-bearing, not redundant: an
@@ -4082,8 +4136,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
         // generic function is never such a local (is_generic is set only
         // for a top-level FuncDecl, declare_function_signature), so this
         // lookup always misses for an explicit-instantiation callee.
-        IdentifierNode* ident = codegen_call_ident_callee(call->function);
-        ValueInfo* cv = codegen_lookup_value(codegen, ident->name);
+        ValueInfo* cv = codegen_lookup_value(codegen, named->name);
         if (cv && cv->goo_type && cv->goo_type->kind == TYPE_FUNCTION)
             callee_expr = call->function;
     } else if (call->function && call->function->node_type &&
@@ -4104,6 +4157,12 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
     if (total && (!vals || !types)) {
         free(vals); free(types);
         codegen_error(codegen, stmt->pos, "out of memory snapshotting defer args");
+        return 0;
+    }
+
+    if (!codegen_hold_calls(codegen, checker, callee_expr ? callee_expr : recv_base) ||
+        !codegen_hold_args(codegen, checker, call)) {
+        free(vals); free(types);
         return 0;
     }
 
@@ -4164,6 +4223,7 @@ static int codegen_generate_defer_stmt_stack(CodeGenerator* codegen, TypeChecker
             if (lt) val = LLVMBuildLoad2(codegen->builder, lt, val, "sdefer_arg");
         }
         value_info_free(av);
+        GOO_ASSERT(idx < total);
         vals[idx] = val; types[idx] = gt; idx++;
     }
 
@@ -4494,7 +4554,7 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
                                                    "select_cases");
 
     // Create basic blocks for each case and the end
-    LLVMBasicBlockRef* case_blocks = malloc(sizeof(LLVMBasicBlockRef) * case_count);
+    LLVMBasicBlockRef* case_blocks = xcalloc(case_count, sizeof(LLVMBasicBlockRef));
     // gofmt-syntax-b Task 4 (P1.10): the receive `recv_space` alloca
     // codegen_setup_select_case builds for each receive case (calloc'd to
     // all-NULL so send cases and the default's unused slot stay NULL — a

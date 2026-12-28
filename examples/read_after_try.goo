@@ -1,0 +1,92 @@
+// A call below try or catch also runs before the variables of its expression are read,
+// as each call does (see read_after_call.goo). The call of set changes x from 1 to 2
+// and gives 10. So 11 shows a read before the call, and 12 a read after it. These forms
+// are Goo only, so the expected output is written by hand.
+package main
+
+import "fmt"
+
+var x int
+var xs []int
+var maybe []?int
+
+type Item enum {
+	Num{v int}
+	None{n int}
+}
+
+var items []Item
+
+func reset() {
+	x = 1
+	xs = []int{1, 1}
+	maybe = []?int{1, 1}
+	items = []Item{None{0}, Num{1}}
+}
+
+func set(ok bool) !int {
+	x = 2
+	xs = []int{2, 2}
+	if !ok {
+		return error("no")
+	}
+	return 10
+}
+
+func one() int {
+	x = 2
+	xs = []int{2, 2}
+	maybe = []?int{2, 2}
+	items = []Item{None{0}, Num{2}}
+	return 1
+}
+
+func show(name string, v int) {
+	fmt.Println(name, v)
+	reset()
+}
+
+func add(a int, b int) int { return a + b }
+
+func tryDecl() !int {
+	v := x + try set(true)
+	return v
+}
+
+func tryReturn() !int {
+	return xs[0] + try set(true)
+}
+
+func tryFails() !int {
+	v := x + try set(false)
+	return v
+}
+
+func main() {
+	reset()
+	a := x + (set(true) catch => 0)
+	show("catch", a)
+	b := xs[1] + (set(false) catch => 10)
+	show("catch of an error", b)
+	c := x + (set(false) catch e {
+		// The body is a statement list with its own calls and reads.
+		w := x*4 + one()
+		w + 1
+	})
+	show("catch with a body", c)
+	d := []int{x, set(true) catch => 0}
+	show("literal", d[0]+d[1])
+	show("argument", add(x, set(true) catch => 0))
+	show("try in a declaration", tryDecl() catch => 0)
+	show("try in a return", tryReturn() catch => 0)
+	show("try with an error", tryFails() catch => 5)
+	if let v = maybe[one()] {
+		show("if let", v+10)
+	}
+	match items[one()] {
+	case Num{v}:
+		show("match", v+10)
+	case None{n}:
+		show("match", n)
+	}
+}

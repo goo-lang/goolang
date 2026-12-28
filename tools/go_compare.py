@@ -69,6 +69,12 @@ type node struct {
 	s    string
 }
 
+// bag has a field that takes any value.
+type bag struct {
+	a any
+	n int
+}
+
 func (n node) get(v int) int { return n.f*2 + v }
 
 func (n *node) bump(v int) int {
@@ -83,6 +89,7 @@ func (n *node) self(v int) *node {
 
 var out = os.Stdout
 var trace int
+var ch = make(chan int, 1)
 
 // note shows when an operand runs.
 func note(v int) int {
@@ -109,6 +116,8 @@ func many(vs ...int) int {
 	}
 	return t
 }
+
+func text(a any, v int) string { return fmt.Sprintf("%v;%d", a, v) }
 
 // at gives an index in 0..n-1.
 func at(v int, n int) int {
@@ -200,7 +209,7 @@ RULES = {
         "<call>", "<call>", "<call>", "<place>", "<place>",
         "(<int> + <int>)", "(<int> - <int>)", "(<int> * 3)", "(-<int>)", "note(<int>)",
         "min(<int>, <int>)", "int(int32(<int>))", "len(<string>)", "len(append(xs, <int>))",
-        "len(xs[at(<int>, len(xs)):])", "node{f: <int>, in: inner{v: <int>}}.f",
+        "len(xs[at(<int>, len(xs)):])", "(node{f: <int>, in: inner{v: <int>}}).f",
         "<node>.get(<int>)", "p.bump(<int>)", "node_at().self(<int>).bump(<int>)",
         "p.self(<int>).self(<int>).f", "pick(<int>)(<int>)", "fs[at(<int>, 2)](<int>)",
         "sum(<int>, <int>, <int>)", "sum(<call>, <int>, <call>)", "many(<int>, <int>)",
@@ -209,6 +218,7 @@ RULES = {
     "node": ["n", "s[at(<int>, len(s))]", "node_at()"],
     "string": [
         "(<string> + <string>)", "word(<int>)", "word(<int>)", "s[at(<int>, len(s))].s",
+        "text(<arg>, <int>)",
     ],
     "bool": [
         "(<int> == <int>)", "(<int> < <int>)", "(<string> == <string>)", "(p != nil)",
@@ -242,6 +252,22 @@ RULES = {
         'fmt.Print(<args>, "\\n")', 'fmt.Printf("%v %v %v\\n", <arg>, <arg>, <arg>)',
         "fmt.Println(fmt.Sprintln(<args>))", 'fmt.Println(fmt.Errorf("%v %v", <arg>, <arg>))',
         "fmt.Fprintln(out, <args>)",
+        # A read and a call in a statement that is not an assignment (#686).
+        "if v := <int>; v != 0 {\nfmt.Println(v)\n}",
+        "if v, w := <int>, <int>; v != w {\nfmt.Println(v, w)\n}",
+        "if <bool> {\nnote(1)\n} else {\nnote(2)\n}",
+        "for x := 0; x < 2 && <bool>; x++ {\nnote(x)\n}",
+        "switch <int> {\ncase <place>, <call>:\nnote(3)\ndefault:\nnote(4)\n}",
+        "fmt.Println(func() int { return <int> }())",
+        "if v, w := func() (int, string) { return <int>, <string> }(); v != 0 {\nfmt.Println(w)\n}",
+        "ch <- <int>\nfmt.Println(<-ch + <int>)",
+        "func() {\ndefer note(<int>)\nnote(<int>)\n}()",
+        # A value that goes into an interface, or a map key, before a call.
+        "if b := (bag{<arg>, <int>}); b.n != 0 {\nfmt.Println(b.a)\n}",
+        "if l := []any{<arg>, <int>, <arg>}; len(l) > 0 {\nfmt.Println(l[0], l[1], l[2])\n}",
+        "for x, y := range map[bool]int{<bool>: <int>} {\nfmt.Println(x, y)\n}",
+        "for x, y := range map[inner]int{inner{v: <int>}: <int>} {\nfmt.Println(x.v, y)\n}",
+        "for x, y := range map[any]int{<int>: <int>} {\nfmt.Println(x, y)\n}",
     ],
 }
 
@@ -307,7 +333,31 @@ def panic_text(go):
     return f"index {index[1]} >= length {index[2]}" if index else None
 
 
-def verdict(go, goo):
+def is_tuple_assignment(statement):
+    """True for `a, b[i] = x, y`, but not for `a, b := x, y`."""
+    statement = " " + re.sub(r'"(\\.|[^"\\])*"', '""', statement) + " "
+    depth, targets = 0, 1
+    for before, char, after in zip(statement, statement[1:], statement[2:]):
+        depth += (char in "([{") - (char in ")]}")
+        if depth == 0 and char == ",":
+            targets += 1
+        if depth == 0 and char == "=":
+            return targets > 1 and before == after == " "
+    return False
+
+
+def stop_in_one_tuple(source, go, goo):
+    """True when both runs stop at a bad index in one tuple assignment. The statement can
+    have more than one bad index. Which one Go names depends on its escape analysis, so
+    Goo does not follow it (docs/reference/language-features.md)."""
+    lines = [re.search(pattern, text) for pattern, text in (
+        (r"\.go:(\d+)", go.stderr), (r"\.goo:(\d+): index \d+ >= length", goo.stderr))]
+    if panic_text(go) is None or None in lines or lines[0][1] != lines[1][1]:
+        return False
+    return is_tuple_assignment(source.splitlines()[int(lines[0][1]) - 1])
+
+
+def verdict(go, goo, source=""):
     """"same", or how the run of the Goo program differs from the run with Go. A panic
     is a result too: the output before it and its cause must be the same."""
     if go.status is None or goo.status is None:
@@ -316,7 +366,7 @@ def verdict(go, goo):
         return f"exit status {goo.status}, with Go {go.status}"
     if go.stdout != goo.stdout:
         return "output"
-    if go.status == 0:
+    if go.status == 0 or stop_in_one_tuple(source, go, goo):
         return "same"
     text = panic_text(go)
     if text is None:
@@ -343,10 +393,11 @@ def compare(source, goo_flags=(), valgrind=False):
         if build.status != 0:
             # A crash of the compiler has no text, but its status names the signal.
             return f"Goo refuses it, status {build.status}: {build.stderr.strip()[:300]}", go
-        result = verdict(go, run([base + ".goo.bin"]))
+        result = verdict(go, run([base + ".goo.bin"]), source)
         if result == "same" and valgrind:
             # The status 99 is never the status of the run with Go.
-            result = verdict(go, run(["valgrind", "-q", "--error-exitcode=99", base + ".goo.bin"]))
+            result = verdict(go, run(["valgrind", "-q", "--error-exitcode=99",
+                                      base + ".goo.bin"]), source)
             result = result if result == "same" else f"with valgrind: {result}"
         return result, go
 
