@@ -11,7 +11,7 @@ docstring, and sarif_merge.py's. Each result also carries its stable
 "goo/v1" fingerprint, which names a new result in the printed output.
 
     findings_gate.py check <sarif> <baseline-prefix> <suppressions.tsv>
-    findings_gate.py write <sarif> <baseline-prefix> <suppressions.tsv>
+    findings_gate.py write <sarif> <baseline-prefix> <suppressions.tsv> [<file>...]
     findings_gate.py annotate <sarif> <suppressions.tsv>
 
 annotate (task 18) rewrites <sarif> in place. A result that a suppression row
@@ -111,6 +111,10 @@ replaces a repaired one, stays RED. The fingerprint holds the file name, so the
 gate makes the fingerprint of the old place again from the line text that
 tools/sarif_merge.py stores. A row of the suppression list names a file, so a
 suppressed finding that moves out of it is new.
+
+After a move, `write SARIF BASELINE SUPPRESSIONS FILE...` takes the rows of the
+named files from the run and leaves the other rows. A complete update would also
+lower every other count, and an open branch can be red after that.
 """
 import collections
 import fnmatch
@@ -426,6 +430,17 @@ def write_baseline(path, keys, sarif_path):
                 f.write("\t".join(tsv_escape(field) for field in k) + "\n")
 
 
+def with_rows_of(files, now_keys, base_keys):
+    """The baseline after an update of `files` only: their rows come from the
+    run, and each other row stays. Also returns the files for which neither
+    side has a row, because a wrong name must not look like an update."""
+    named = set(files)
+    keys = collections.Counter({k: c for k, c in base_keys.items() if k[2] not in named})
+    keys.update({k: c for k, c in now_keys.items() if k[2] in named})
+    known = {k[2] for k in base_keys} | {k[2] for k in now_keys}
+    return keys, sorted(named - known)
+
+
 def check(sarif_path, baseline_prefix, suppressions_path, deviations_dir=None):
     """Returns (rc, lines) -- lines is the full report, ready to print.
 
@@ -489,8 +504,9 @@ def check(sarif_path, baseline_prefix, suppressions_path, deviations_dir=None):
             out.append("    %-16s %-40s %-40s %d -> %d" % (tool, rule, file_, base_c, now_c))
 
     if moved_total:
-        out.append("findings-gate: %d result(s) moved to another file with their code. Run "
-                   "--update-baseline, so that the next change is compared with the new place."
+        out.append("findings-gate: %d result(s) moved to another file with their code. Take the new "
+                   "rows of these files, so that the next change is compared with the new place: "
+                   "tools/findings_gate.py write SARIF BASELINE SUPPRESSIONS OLD_FILE NEW_FILE..."
                    % moved_total)
 
     per_tool_str = ", ".join("%s: %d" % (n, c) for n, c in sorted(per_tool.items()))
@@ -539,9 +555,9 @@ def main(argv):
         print("findings-gate: annotate marked %d result(s) of %s as suppressed (%d suppression row(s))"
               % (marked, argv[1], len(rows)))
         return 0
-    if len(argv) != 4 or argv[0] not in ("check", "write"):
+    if len(argv) < 4 or argv[0] not in ("check", "write") or (argv[0] == "check" and len(argv) != 4):
         sys.exit(__doc__)
-    mode, sarif_path, baseline_prefix, suppressions_path = argv
+    mode, sarif_path, baseline_prefix, suppressions_path = argv[:4]
 
     if mode == "write":
         rows, bad = load_suppressions(suppressions_path)
@@ -552,10 +568,23 @@ def main(argv):
                 print("    line %d: %s (%s)" % (lineno, line, reason))
             return 1
         keys, _, _ = tally(sarif_path)
+        keys = filter_suppressed(keys, rows)
         baseline_path = baseline_file(baseline_prefix, toolchain_signature(sarif_path))
-        write_baseline(baseline_path, filter_suppressed(keys, rows), sarif_path)
-        print("findings-gate: wrote %s -- %d accepted findings (from %s)"
-              % (baseline_path, sum(filter_suppressed(keys, rows).values()), sarif_path))
+        files = argv[4:]
+        if files:
+            base = read_baseline(baseline_path)
+            if not base:
+                print("findings-gate: FAIL -- %s has no rows, so there is nothing to keep. Write all rows first."
+                      % baseline_path)
+                return 1
+            keys, unknown = with_rows_of(files, keys, base)
+            if unknown:
+                print("findings-gate: FAIL -- neither the run nor %s has a finding in: %s"
+                      % (baseline_path, ", ".join(unknown)))
+                return 1
+        write_baseline(baseline_path, keys, sarif_path)
+        print("findings-gate: wrote %s -- %d accepted findings (%s from %s)"
+              % (baseline_path, sum(keys.values()), "%d file(s)" % len(files) if files else "all", sarif_path))
         return 0
 
     rc, lines = check(sarif_path, baseline_prefix, suppressions_path)
@@ -825,6 +854,34 @@ def self_test():
                 print("    ok: %s is %s (%s)" % (name, "RED" if want_rc else "GREEN", want))
             else:
                 print("FAIL: %s: rc=%d, want %d and %r: %r" % (name, rc, want_rc, want, lines))
+                ok = False
+
+        # An update of selected files: after a move, the rows of the two files
+        # come from the run. In the other files the slack stays, and a new
+        # finding does not go in.
+        only_prefix = os.path.join(tmp, "only")
+        only_base = baseline_file(only_prefix, sig)
+        moved_run = stay[:1] + [moved_result("r1", "new.c", "int a;", 9), moved_result("r1", "other.c", "int n;", 3)]
+        for name, before, files, want_rc, want_files in [
+                ("the rows of two files", stay + [old_a] + old_b, ["old.c", "new.c"], 0,
+                 {"new.c": 1, "other.c": 1, "twin.c": 1}),
+                ("a file without a finding", stay + [old_a] + old_b, ["no.c"], 1, None),
+                ("no baseline of this toolchain", None, ["new.c"], 1, None)]:
+            sarif_only = os.path.join(tmp, "only.sarif")
+            if before is None:
+                os.remove(only_base)
+            else:
+                write_sarif(sarif_only, before)
+                write_baseline(only_base, tally(sarif_only)[0], sarif_only)
+            old_rows = read_baseline(only_base)
+            write_sarif(sarif_only, moved_run)
+            rc = main(["write", sarif_only, only_prefix, suppressions_empty] + files)
+            rows_now = read_baseline(only_base)
+            got = dict(collections.Counter(k[2] for k in rows_now))
+            if rc == want_rc and (got == want_files if want_files else rows_now == old_rows):
+                print("    ok: an update of selected files: %s" % name)
+            else:
+                print("FAIL: an update of selected files: %s: rc=%d, rows %r" % (name, rc, got))
                 ok = False
 
         # (d) the SAME sarif, now WITH a suppression naming a record that
