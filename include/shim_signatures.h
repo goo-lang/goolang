@@ -42,6 +42,9 @@ typedef enum {
     SHIM_PARAM_QRESULT,      // qir.Result (seeded in pkg->exports by seed_qir_package_exports)
     // []byte, os.WriteFile's data. Appended last so no earlier tag changes value.
     SHIM_PARAM_BYTE_SLICE,
+    SHIM_PARAM_FLOAT32,
+    SHIM_PARAM_UINT32,
+    SHIM_PARAM_UINT64,
 } ShimParamKind;
 
 // A call's return type. Most shims return a plain builtin/slice; a few
@@ -74,6 +77,9 @@ typedef enum {
     // Appended last so no earlier tag changes value.
     SHIM_RET_BYTES_RESULT,
     SHIM_RET_INT64,          // os.FileSize, qsim: Goo `int` (int64)
+    SHIM_RET_FLOAT32,
+    SHIM_RET_UINT32,
+    SHIM_RET_UINT64,
 } ShimRetKind;
 
 // Returns a fresh type_function() Type* for (package, name)'s call-site

@@ -33,8 +33,18 @@ of them. This is an expected library difference, not a defect (owner decision
 D4, 2026-12-20). A test compares with a tolerance, never bit for bit, unless
 a fixture says that it needs identical bits. A port of Go's algorithms is
 tracked in #552, and that change must update this paragraph. `math` has nine
-functions (`Sqrt`, `Pow`, `Abs`, `Min`, `Max`, `Exp`, `Log`, `Sin`, `Cos`);
+such functions (`Sqrt`, `Pow`, `Abs`, `Min`, `Max`, `Exp`, `Log`, `Sin`, `Cos`);
 `Tanh` and the others are absent (#550).
+
+`math.Float64bits`, `Float64frombits`, `Float32bits` and `Float32frombits` have
+no runtime function. Codegen emits one LLVM `bitcast`, so the bits are exact,
+also those of a NaN, and a call allocates nothing. Goo source cannot read the bits
+of a float, because Goo has no `unsafe.Pointer`.
+
+A package that is copied from Go's library gets a target of
+`scripts/heap_growth_probe.sh`, because the Go source expects a garbage collector
+and Goo has none. The probe counts the blocks that a program allocates for N and
+for 100N calls.
 
 `math/rand` is a third kind: a Goo-AUTHORED package in `goostd/rand` with Go's
 API, NOT vendored source. Its generator is SplitMix64, so a seed gives a

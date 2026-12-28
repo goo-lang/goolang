@@ -177,6 +177,7 @@ goostd-resolver-probe	unit test (C)	//tests/package:resolver_probe	tools/teeth/u
 gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:gpu_kernel_reject_probe	tools/teeth/fixture-probe-generated-source/gpu-kernel-reject-probe.patch
 gpu-kernel-reject-selftest	self-test	//tests/probes:gpu_kernel_reject_selftest	tools/teeth/self-test/gpu-kernel-reject-selftest.patch
 guard-probe	fixture probe (golden)	//tests/probes:guard_probe	tools/teeth/fixture-probe-golden/guard-probe.patch
+heap-growth-selftest	self-test	//tests/probes:heap_growth_selftest	tools/teeth/self-test/heap-growth-selftest.patch
 hermetic-link-probe	script probe	//tests/probes:hermetic_link_probe	tools/teeth/script-probe/hermetic-link-probe.patch
 hermetic-link-selftest	self-test	//tests/probes:hermetic_link_selftest	tools/teeth/self-test/hermetic-link-selftest.patch
 hexesc-probe	fixture probe (golden)	//tests/probes:hexesc_probe	tools/teeth/fixture-probe-golden/hexesc-probe.patch
@@ -218,6 +219,7 @@ map-work-probe	memory-tool probe (valgrind)	//tests/probes:map_work_probe	tools/
 map-work-selftest	self-test	//tests/probes:map_work_selftest	tools/teeth/self-test/map-work-selftest.patch
 mapkey-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:mapkey_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixture-probe-golden/match-probe.patch
+math-float-bits-heap-probe	memory-tool probe (valgrind)	//tests/probes:math_float_bits_heap_probe	tools/teeth/memory-tool-probe-valgrind/math-float-bits-heap-probe.patch
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch
 misra-r3-2-probe	analyser/lint	//tests/probes:misra_r3_2_probe	tools/teeth/analyser/misra-r3-2-probe.patch
 mt-scheduler-stress	concurrency stress (C unit)	//tests/concurrency:mt_scheduler_stress	tools/teeth/concurrency/mt-scheduler-stress.patch
