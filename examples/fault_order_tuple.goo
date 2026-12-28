@@ -1,0 +1,13 @@
+// Two faults in one tuple assignment. Go reads the values before it checks the targets,
+// so the index of the value stops the program (#686).
+package main
+
+import "fmt"
+
+func main() {
+	s := []int{1, 2}
+	k, r, y := 6, 7, 0
+	fmt.Println("start", y)
+	s[k], y = s[r], 1
+	fmt.Println("not reached", s, y)
+}

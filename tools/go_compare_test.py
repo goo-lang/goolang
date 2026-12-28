@@ -69,6 +69,35 @@ GO_PANIC = "panic: runtime error: index out of range [2] with length 3\n"
 GOO_PANIC = "bounds check failed at x.goo:5: index 2 >= length 3\npanic: bounds check failed\n"
 
 
+class TwoFaultsInATuple(unittest.TestCase):
+    """The programs have the statement in line 3."""
+    TUPLE = "package main\n\ns[i].f, xs[2] = a, xs[f(1, 2)]\n"
+    GO = "panic: runtime error: index out of range [2] with length 3\n\n" \
+         "goroutine 1 [running]:\nmain.main()\n\t/tmp/program.go:3 +0x1d\n"
+    GOO = "bounds check failed at /tmp/program.goo:3: index 7 >= length 9\n"
+
+    def verdict(self, source=TUPLE, go=GO, goo=GOO, output=b"a"):
+        return g.verdict(g.Run(2, b"a", go), g.Run(2, output, goo), source)
+
+    def test_either_fault_is_accepted(self):
+        for target in ("s[i].f", "(*p).f", "m[f(1, 2)]", 'm["="]'):
+            source = self.TUPLE.replace("s[i].f", target)
+            self.assertEqual(self.verdict(source=source), "same", target)
+
+    def test_another_statement_is_strict(self):
+        for statement in ("s[i].f = xs[f(1, 2)]", "f(xs[1], xs[2])", "a, b := xs[1], xs[2]",
+                          "xs[f(1, 2)] = 3", "xs[1] += xs[2]", 'g(a, "x, y = 1")'):
+            source = self.TUPLE.replace("s[i].f, xs[2] = a, xs[f(1, 2)]", statement)
+            self.assertNotEqual(self.verdict(source=source), "same", statement)
+
+    def test_the_rest_must_agree(self):
+        self.assertNotEqual(self.verdict(output=b"b"), "same")
+        self.assertNotEqual(self.verdict(goo=self.GOO.replace("goo:3", "goo:4")), "same")
+        self.assertNotEqual(self.verdict(go=self.GO.replace("go:3", "go:1")), "same")
+        self.assertNotEqual(self.verdict(goo="panic: nil pointer\n"), "same")
+        self.assertNotEqual(self.verdict(go="panic: x\n"), "same")
+
+
 class Verdict(unittest.TestCase):
     def test_same(self):
         self.assertEqual(g.verdict(g.Run(0, b"a", ""), g.Run(0, b"a", "note")), "same")

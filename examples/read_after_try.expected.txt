@@ -1,0 +1,10 @@
+catch 12
+catch of an error 12
+catch with a body 12
+literal 12
+argument 12
+try in a declaration 12
+try in a return 12
+try with an error 5
+if let 12
+match 12

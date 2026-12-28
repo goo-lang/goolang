@@ -36,7 +36,6 @@ static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen, TypeChec
 static ValueInfo* codegen_generate_fmt_sprint_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_errorf_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr);
 static ValueInfo* codegen_generate_atoi_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, TypeChecker* checker,
@@ -1056,33 +1055,17 @@ bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
 }
 
 ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
-#if LLVM_AVAILABLE
-    if (!codegen || !checker || !expr || (expr->type != AST_CALL_EXPR)) {
-        return NULL;
-    }
-    const CallExprNode* call = (const CallExprNode*)expr;
-    if (codegen_is_extern_call(call)) {
-        return codegen_generate_extern_call(codegen, checker, expr);
-    }
-    if (codegen_call_boxes_args(checker, call)) {
-        // Go evaluates all the arguments before it formats or prints the first (#536).
-        const struct HeldValue* outer = codegen->held;
-        const bool held = codegen_hold_calls(codegen, checker, call->function) &&
-                          codegen_hold_boxed_args(codegen, checker, call->args);
-        ValueInfo* result = held ? generate_call_expr(codegen, checker, expr) : NULL;
-        codegen_drop_held(codegen, outer);
-        return result;
-    }
-#endif
-    return generate_call_expr(codegen, checker, expr);
-}
-
-static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
     return NULL;
 #else
+    if (!codegen || !checker || !expr || (expr->type != AST_CALL_EXPR)) {
+        return NULL;
+    }
     CallExprNode* call = (CallExprNode*)expr;
+    if (codegen_is_extern_call(call)) {
+        return codegen_generate_extern_call(codegen, checker, expr);
+    }
 
     // Check for built-in functions first
     if (call->function->type == AST_IDENTIFIER) {
