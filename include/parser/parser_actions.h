@@ -215,8 +215,11 @@ ASTNode* struct_field_new(ASTNode* name_ident, ASTNode* type);
 // `[]`, and the typed `[]T{...}` forms (incl. trailing-comma/empty variants).
 ASTNode* slice_lit_new(ASTNode* elements, ASTNode* elem_type);
 
-// slice_lit: the 3 arms producing an ArrayLitNode — `[N]T{...}` (incl.
-// trailing-comma/empty variants).
+// array_type and open_array_type: `[N]T`, and `[...]T` with a NULL length.
+ASTNode* array_type_new(ASTNode* length, ASTNode* element_type, Position pos);
+
+// slice_lit: the 6 arms producing an ArrayLitNode — `[N]T{...}` and
+// `[...]T{...}` (incl. trailing-comma/empty variants).
 ASTNode* array_lit_new(ASTNode* elements, ASTNode* array_type);
 
 // struct_lit: the empty-body arm `Ident{}`. No struct_lit_inits to extract

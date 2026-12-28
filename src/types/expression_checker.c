@@ -640,8 +640,11 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
                 type_error(checker, expr->pos, "array literal: unknown element type");
                 return NULL;
             }
-            uint64_t n = 0;
-            if (!at->length || !goo_fold_const_int_ctx(checker, at->length, &n)) {
+            // `[...]T{e...}`: the elements give the length. Codegen gives LLVM a
+            // length of 32 bits, so a larger index is out of bounds.
+            const bool open = at->length == NULL;
+            uint64_t n = UINT32_MAX;
+            if (!open && !goo_fold_const_int_ctx(checker, at->length, &n)) {
                 type_error(checker, expr->pos,
                            "array literal: length must be a constant expression");
                 return NULL;
@@ -719,6 +722,15 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
                                (long long)cur, type_to_string(et), type_to_string(want));
                     return NULL;
                 }
+            }
+            if (open) {
+                // Each later reader resolves the type node again, so the node gets
+                // the length that the elements give.
+                char length[24];
+                snprintf(length, sizeof(length), "%llu", (unsigned long long)max_idx_plus1);
+                at->length = (ASTNode*)ast_literal_new(TOKEN_INT, length, at->base.pos);
+                if (!at->length) { return NULL; }
+                n = max_idx_plus1;
             }
             Type* arr = type_array(want, (size_t)n);
             // Fix round 4: mark a comptime-length literal's type so
@@ -2663,6 +2675,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
         case TOKEN_XOR_ASSIGN:
         case TOKEN_LSHIFT_ASSIGN:
         case TOKEN_RSHIFT_ASSIGN:
+        case TOKEN_AND_NOT_ASSIGN:
             if ((binary->operator == TOKEN_DIV_ASSIGN || binary->operator == TOKEN_MOD_ASSIGN) &&
                 is_const_zero(checker, binary->right)) {
                 type_error(checker, expr->pos, "division by zero");
@@ -3792,6 +3805,26 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
 // fmt.Fprint writer check inside this function needs it.
 static int type_has_write_method(TypeChecker* checker, Type* t);
 
+// A package can be part source and part shim (math, strings). Its source calls a shim
+// function with the bare name, as Go's source does: `Float64bits(x)` in package math is
+// `math.Float64bits(x)`. The import path is the qualifier, because an alias of the
+// program (`import m "math"`) can be the name of a local variable in the package.
+static void qualify_own_shim_call(TypeChecker* checker, CallExprNode* call) {
+    const Package* pkg = checker->current_package;
+    if (!pkg || !call->function || call->function->type != AST_IDENTIFIER) { return; }
+    IdentifierNode* ident = (IdentifierNode*)call->function;
+    if (!shim_signature_is_known_call(pkg->import_path, ident->name) ||
+        type_checker_lookup_variable(checker, ident->name) ||
+        type_checker_resolve_pending_decl(checker, ident->name, ident->base.pos) != 0) {
+        return;
+    }
+    SelectorExprNode* selector = (SelectorExprNode*)xmalloc(sizeof(SelectorExprNode));
+    *selector = (SelectorExprNode){
+        .base = {.type = AST_SELECTOR_EXPR, .pos = ident->base.pos}, .expr = (ASTNode*)ident, .selector = ident->name};
+    ident->name = xstrdup(pkg->import_path);
+    call->function = (ASTNode*)selector;
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
@@ -3823,6 +3856,8 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         call->comptime_value_args = NULL;
         call->comptime_value_arg_count = 0;
     }
+
+    qualify_own_shim_call(checker, call);
 
     // A C function has its own rules, also when its name is that of a builtin.
     const Variable* extern_function = type_check_extern_callee(checker, call->function);

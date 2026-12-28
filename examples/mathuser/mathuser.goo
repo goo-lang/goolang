@@ -1,0 +1,10 @@
+// Package mathuser imports math with its own name, also when the main program uses an alias.
+package mathuser
+
+import "math"
+
+const Limit = math.MaxInt8
+
+func Clamp(x float64) float64 { return math.Max(math.Min(x, Limit), math.Floor(-2.5)) + math.Pi }
+
+func Next(x float64) uint64 { return math.Float64bits(math.Nextafter(x, 9)) + 1 }

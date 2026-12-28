@@ -723,7 +723,8 @@ typedef struct {
 // Array type
 typedef struct {
     ASTNode base;
-    struct ASTNode* length;     // Array length expression
+    struct ASTNode* length;     // Array length expression. NULL for `[...]T`
+                                // until the checker sees the literal
     struct ASTNode* element_type;
 } ArrayTypeNode;
 

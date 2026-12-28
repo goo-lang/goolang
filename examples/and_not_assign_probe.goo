@@ -1,0 +1,85 @@
+// `x &^= y` clears in x each bit that is set in y, as `x = x &^ y`.
+package main
+
+import "fmt"
+
+type flags uint8
+
+const (
+	read flags = 1 << iota
+	change
+	run
+)
+
+type box struct {
+	bits uint32
+	next *box
+}
+
+var total uint64 = 0xFFFF
+
+func index(n *int) int {
+	*n = *n + 1
+	return 1
+}
+
+func main() {
+	a := 0xFF
+	a &^= 0x0F
+	fmt.Println(a)
+	a &^= a
+	fmt.Println(a)
+
+	var i8 int8 = -1
+	i8 &^= 0x70
+	var u8 uint8 = 255
+	u8 &^= 1 << 7
+	var i64 int64 = -1
+	i64 &^= 1<<62 | 1
+	var u64 uint64 = 0xFFFFFFFFFFFFFFFF
+	u64 &^= 0xFF << 56
+	fmt.Println(i8, u8, i64, u64)
+
+	f := read | change | run
+	f &^= change
+	fmt.Println(f, f&change == 0, f&run != 0)
+
+	total &^= 0xF0
+	fmt.Println(total)
+
+	b := box{bits: 0xF0F0, next: &box{bits: 7}}
+	b.bits &^= 0xF000
+	b.next.bits &^= 2
+	fmt.Println(b.bits, b.next.bits)
+
+	p := &b.bits
+	*p &^= 0xF0
+	fmt.Println(b.bits)
+
+	// The index is calculated one time.
+	calls := 0
+	s := []int{7, 7, 7}
+	s[index(&calls)] &^= 5
+	arr := [3]uint16{9, 9, 9}
+	arr[2] &^= 8
+	m := map[string]int{"k": 15}
+	m["k"] &^= 6
+	fmt.Println(s, calls, arr, m["k"])
+
+	// In the post statement of a loop, and without spaces.
+	n := 0
+	for x := 0xFF; x != 0; x &^= x & -x {
+		n++
+	}
+	y := 12
+	y&^=4
+	fmt.Println(n, y, 12&^4, 12& ^4)
+
+	// The right side is one operand of the operator, whatever its precedence.
+	z := 0xFF
+	z &^= 0x0F ^ 0x03 + 1
+	fmt.Println(z)
+	g := func() { z &^= 2 }
+	g()
+	fmt.Println(z)
+}

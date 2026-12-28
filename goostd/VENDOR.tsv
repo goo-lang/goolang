@@ -1,2 +1,4 @@
 cmp	-	package	go1.27.4
 cmp	-	unshipped	vendored by S0.4; the S1 cmp task ships it
+math	-	package	go1.27.4
+math	const.go	override	Goo has no hexadecimal float and rounds each step of a float constant: four limits are decimal, and Log10E is its value

@@ -1054,6 +1054,43 @@ bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
     return true;
 }
 
+// math.Float64bits and its three companions: a value and the integer with the same
+// bits. Goo source cannot read the bits of a float, because it has no unsafe.Pointer.
+typedef struct {
+    const char* name;
+    TypeKind from;
+    TypeKind to;
+} FloatBitsCall;
+
+static const FloatBitsCall* find_float_bits_call(const char* name) {
+    static const FloatBitsCall calls[] = {
+        { "Float64bits",     TYPE_FLOAT64, TYPE_UINT64 },
+        { "Float64frombits", TYPE_UINT64,  TYPE_FLOAT64 },
+        { "Float32bits",     TYPE_FLOAT32, TYPE_UINT32 },
+        { "Float32frombits", TYPE_UINT32,  TYPE_FLOAT32 },
+    };
+    for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
+        if (strcmp(name, calls[i].name) == 0) {
+            return &calls[i];
+        }
+    }
+    return NULL;
+}
+
+static ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
+                                           const ASTNode* expr, const FloatBitsCall* bits) {
+    ASTNode* arg = ((const CallExprNode*)expr)->args;
+    Type* from = type_checker_get_builtin(checker, bits->from);
+    Type* to = type_checker_get_builtin(checker, bits->to);
+    LLVMValueRef value = NULL;
+    if (!codegen_emit_fixed_call_arg(codegen, checker, arg, from,
+                                     codegen_type_to_llvm(codegen, from), &value)) {
+        return NULL;
+    }
+    value = LLVMBuildBitCast(codegen->builder, value, codegen_type_to_llvm(codegen, to), "bits");
+    return value_info_new(NULL, value, to);
+}
+
 ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -1921,10 +1958,13 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
             // the same "fmt" arms as an unaliased `fmt.Println(...)`.
             // codegen_generate_pkg_selector_call just below is deliberately
             // NOT switched to this: it looks up a SOURCE package's mangled
-            // `goo_pkg__<name>__<sel>` symbol, keyed by the package's own
-            // declared name (not its import path — those differ for a
+            // `goo_pkg__<name>__<sel>` symbol, keyed by the name of the
+            // registered package (not its import path — those differ for a
             // nested import like "unicode/utf8" -> "utf8"), a distinct
-            // identity from the shim table's canonical-import-path key.
+            // identity from the shim table's canonical-import-path key. That
+            // name is not the use-site identifier either: main's `import m
+            // "math"` gives the symbols of math the name `m`, and another
+            // package still writes `math.Max`.
             const char* dispatch_pkg = type_checker_pkg_dispatch_name(checker, pkg->name);
             // stdlib Phase 0 (Task 5): a call into a source-compiled package
             // (exports emitted as goo_pkg__<pkg>__<name>) routes here FIRST. If
@@ -1932,8 +1972,10 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
             // arms below (the per-symbol FALLBACK, left untouched).
             {
                 int handled = 0;
+                const Variable* marker = type_checker_lookup_variable(checker, pkg->name);
+                const char* symbol_pkg = marker && marker->package ? marker->package->name : pkg->name;
                 ValueInfo* pv = codegen_generate_pkg_selector_call(
-                    codegen, checker, expr, pkg->name, sel->selector, &handled);
+                    codegen, checker, expr, symbol_pkg, sel->selector, &handled);
                 if (handled) return pv;
             }
             if (strcmp(dispatch_pkg, "fmt") == 0 && strcmp(sel->selector, "Println") == 0) {
@@ -2201,6 +2243,12 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
                     return codegen_generate_stdlib_call(codegen, checker, expr, "goo_far_close_after_peer", TYPE_VOID, 0);
                 }
             }
+            if (strcmp(dispatch_pkg, "math") == 0) {
+                const FloatBitsCall* bits = find_float_bits_call(sel->selector);
+                if (bits) {
+                    return generate_float_bits_call(codegen, checker, expr, bits);
+                }
+            }
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Sqrt") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_sqrt", TYPE_FLOAT64, 0);
@@ -2238,14 +2286,6 @@ ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* check
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Abs") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_abs", TYPE_FLOAT64, 0);
-            }
-            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Min") == 0) {
-                return codegen_generate_stdlib_call(codegen, checker, expr,
-                                                    "goo_math_min", TYPE_FLOAT64, 0);
-            }
-            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Max") == 0) {
-                return codegen_generate_stdlib_call(codegen, checker, expr,
-                                                    "goo_math_max", TYPE_FLOAT64, 0);
             }
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Exp") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,

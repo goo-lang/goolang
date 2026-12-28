@@ -50,11 +50,13 @@ fixedbugs/bug180.go
 fixedbugs/bug185.go
 fixedbugs/bug19403.go
 fixedbugs/bug199.go
+fixedbugs/bug202.go
 fixedbugs/bug207.go
 fixedbugs/bug221.go
 fixedbugs/bug236.go
 fixedbugs/bug237.go
 fixedbugs/bug253.go
+fixedbugs/bug259.go
 fixedbugs/bug261.go
 fixedbugs/bug265.go
 fixedbugs/bug269.go
@@ -64,6 +66,7 @@ fixedbugs/bug281.go
 fixedbugs/bug293.go
 fixedbugs/bug296.go
 fixedbugs/bug314.go
+fixedbugs/bug317.go
 fixedbugs/bug321.go
 fixedbugs/bug341.go
 fixedbugs/bug346.go
@@ -102,6 +105,7 @@ fixedbugs/issue18994.go
 fixedbugs/issue19710.go
 fixedbugs/issue20530.go
 fixedbugs/issue20811.go
+fixedbugs/issue21687.go
 fixedbugs/issue21808.go
 fixedbugs/issue22683.go
 fixedbugs/issue23188.go
@@ -193,6 +197,7 @@ func7.go
 func8.go
 helloworld.go
 if.go
+initcomma.go
 int_lit.go
 intcvt.go
 mapclear.go

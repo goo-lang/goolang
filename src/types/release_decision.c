@@ -928,6 +928,7 @@ static bool is_assign_operator(TokenType op) {
         case TOKEN_XOR_ASSIGN:
         case TOKEN_LSHIFT_ASSIGN:
         case TOKEN_RSHIFT_ASSIGN:
+        case TOKEN_AND_NOT_ASSIGN:
             return true;
         default:
             return false;

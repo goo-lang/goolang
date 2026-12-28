@@ -86,6 +86,7 @@ goo_script_probe(
         "@llvm_toolchain_llvm//:bin/clang",
         "@llvm_toolchain_llvm//:bin/ld.lld",
         "@llvm_toolchain_llvm//:bin/lld",
+        "//goostd:files",
     ],
     env = {
         "HERMETIC_CLANG": "$(rootpath @llvm_toolchain_llvm//:bin/clang)",
@@ -512,6 +513,29 @@ goo_valgrind_probe(
     },
 )
 
+# math.Float64bits and its companions allocate nothing. The copy of a package of
+# Go's library gets a target like this one, with its own program.
+goo_valgrind_probe(
+    name = "math_float_bits_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = ["tests/probes/math_float_bits_heap.goo", "round64", "round32"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("math_float_bits_heap.goo", "on", []),
+    },
+)
+
+# The functions of goostd/math, copied from Go's library, allocate nothing.
+goo_valgrind_probe(
+    name = "math_exact_heap_probe",
+    script = "//:scripts/heap_growth_probe.sh",
+    args = ["tests/probes/math_exact_heap.goo", "round", "parts", "two", "special"],
+    data = ["//:scripts/prebuilt_fixture.sh"],
+    fixtures = {
+        "heap": ("math_exact_heap.goo", "on", []),
+    },
+)
+
 # The text below came from the Make recipe of this gate, deleted in Task 7.
 # A MULTI-ASSIGN TARGET GETS NO STORE RELEASE — closed 2026-08-02.
 #
@@ -823,6 +847,7 @@ goo_valgrind_probe(
         "arc_release",
         "arena_valgrind",
         "defer_panic_valgrind",
+        "heap_growth",
         "map_work",
     ]
 ]
@@ -4045,12 +4070,24 @@ goo_reject_probe(
     src = "//tests/probes/fixtures:const-index-reject-probe/cir_oob.goo",
     stderr_contains = "out of bounds",
 )
+goo_reject_probe(
+    name = "const_index_reject_probe__cir_open_index",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_open_index.goo",
+    stderr_contains = "out of bounds",
+)
+goo_reject_probe(
+    name = "const_index_reject_probe__cir_open_type",
+    src = "//tests/probes/fixtures:const-index-reject-probe/cir_open_type.goo",
+    stderr_contains = "unexpected '...'",
+)
 test_suite(
     name = "const_index_reject_probe",
     tests = [
         ":const_index_reject_probe__cir_neg",
         ":const_index_reject_probe__cir_ok",
         ":const_index_reject_probe__cir_oob",
+        ":const_index_reject_probe__cir_open_index",
+        ":const_index_reject_probe__cir_open_type",
     ],
 )
 
@@ -4750,7 +4787,10 @@ goo_script_probe(
     name = "quantum_emit_probe",
     size = "small",
     script = "//:scripts/quantum_emit_probe.sh",
-    data = ["//tests/quantum_emit:fixtures"],
+    data = [
+        "//goostd:files",
+        "//tests/quantum_emit:fixtures",
+    ],
     env = {"GOO_BIN": "$(rootpath //tools/san:goo)"},
 )
 
@@ -4837,6 +4877,26 @@ goo_script_probe(
         "//third_party:go_pristine",
         "//tools:goo_reserved.py",
     ],
+    needs_compiler = False,
+)
+
+# `goo test` on each library package that has tests, in goostd/ and in
+# tests/stdlib/. The coverage gate below counts the symbols in those files.
+goo_script_probe(
+    name = "package_test_probe",
+    size = "small",
+    script = "//:scripts/package_test_probe.sh",
+    data = [
+        "//goostd:files",
+        "//tests/stdlib:package_tests",
+    ],
+)
+
+goo_script_probe(
+    name = "package_test_selftest",
+    size = "small",
+    script = "//:scripts/package_test_probe.sh",
+    args = ["--self-test"],
     needs_compiler = False,
 )
 
