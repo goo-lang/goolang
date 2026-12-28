@@ -158,8 +158,6 @@ static const ShimSignature SHIM_TABLE[] = {
     { "math", "Sqrt", SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Pow",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
     { "math", "Abs",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
-    { "math", "Min",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
-    { "math", "Max",  SHIM_RET_FLOAT64, PARAMS_FLOAT64_FLOAT64, NPARAMS(PARAMS_FLOAT64_FLOAT64), 0, 1, 0 },
     { "math", "Exp",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Log",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
     { "math", "Sin",  SHIM_RET_FLOAT64, PARAMS_FLOAT64,         NPARAMS(PARAMS_FLOAT64), 0, 1, 0 },
@@ -302,6 +300,13 @@ static const ShimSignature* shim_signature_find(const char* package, const char*
 
 int shim_signature_is_known_call(const char* package, const char* name) {
     return shim_signature_find(package, name) != NULL;
+}
+
+int shim_signature_has_package(const char* package) {
+    for (size_t i = 0; package && i < SHIM_TABLE_COUNT; i++) {
+        if (strcmp(SHIM_TABLE[i].pkg, package) == 0) { return 1; }
+    }
+    return 0;
 }
 
 int shim_signature_is_non_retaining(const char* package, const char* name) {

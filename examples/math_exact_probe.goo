@@ -1,0 +1,84 @@
+// The exact functions of math come from the source of Go. Each result is printed as
+// bits, so a different sign of zero or a different last bit is visible.
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+var one = []struct {
+	name string
+	f    func(float64) float64
+}{
+	{"Floor", func(x float64) float64 { return math.Floor(x) }},
+	{"Ceil", func(x float64) float64 { return math.Ceil(x) }},
+	{"Trunc", func(x float64) float64 { return math.Trunc(x) }},
+	{"Round", func(x float64) float64 { return math.Round(x) }},
+	{"RoundToEven", func(x float64) float64 { return math.RoundToEven(x) }},
+	{"Logb", func(x float64) float64 { return math.Logb(x) }},
+}
+
+var two = []struct {
+	name string
+	f    func(float64, float64) float64
+}{
+	{"Mod", func(x, y float64) float64 { return math.Mod(x, y) }},
+	{"Remainder", func(x, y float64) float64 { return math.Remainder(x, y) }},
+	{"Dim", func(x, y float64) float64 { return math.Dim(x, y) }},
+	{"Max", func(x, y float64) float64 { return math.Max(x, y) }},
+	{"Min", func(x, y float64) float64 { return math.Min(x, y) }},
+	{"Copysign", func(x, y float64) float64 { return math.Copysign(x, y) }},
+	{"Nextafter", func(x, y float64) float64 { return math.Nextafter(x, y) }},
+}
+
+func show(r float64) {
+	if math.IsNaN(r) {
+		fmt.Print(" ", "NaN")
+		return
+	}
+	fmt.Print(" ", math.Float64bits(r))
+}
+
+func main() {
+	zero := 0.0
+	values := []float64{0, -zero, 0.5, -0.5, 1.5, 2.5, -2.5, 1e300, -1e-310, 4503599627370497.5,
+		math.MaxFloat64, math.SmallestNonzeroFloat64, math.Inf(1), math.Inf(-1), math.NaN(),
+		math.Copysign(0, -1), 7.25, -3}
+	for _, t := range one {
+		fmt.Print(t.name)
+		for _, v := range values {
+			show(t.f(v))
+		}
+		fmt.Println()
+	}
+	for _, t := range two {
+		fmt.Print(t.name)
+		for _, a := range values {
+			for _, b := range values {
+				show(t.f(a, b))
+			}
+		}
+		fmt.Println()
+	}
+	for _, v := range values {
+		w, f := math.Modf(v)
+		m, e := math.Frexp(v)
+		fmt.Println(math.Float64bits(w), math.Float64bits(f), math.Float64bits(m), e, math.Signbit(v),
+			math.IsInf(v, 0), math.IsInf(v, 1), math.Float64bits(math.Ldexp(v, 3)), math.Float64bits(math.Ldexp(v, -1070)),
+			math.Ilogb(v), math.Float64bits(math.FMA(v, 1.25, -3)))
+	}
+	for i := -330; i < 312; i += 7 {
+		fmt.Print(" ", math.Float64bits(math.Pow10(i)))
+	}
+	fmt.Println()
+	fmt.Println(math.Float32bits(math.Nextafter32(1.5, 2)), math.Float32bits(math.Nextafter32(0, -1)))
+	fmt.Println(math.MaxInt8, math.MinInt16, math.MaxInt32, math.MinInt64, math.MaxInt64, uint64(math.MaxUint64), math.MaxInt)
+	constants := []float64{math.E, math.Pi, math.Phi, math.Sqrt2, math.SqrtE,
+		math.SqrtPi, math.SqrtPhi, math.Ln2, math.Log2E, math.Ln10,
+		math.Log10E, math.MaxFloat32, math.SmallestNonzeroFloat32, math.MaxFloat64, math.SmallestNonzeroFloat64}
+	for _, c := range constants {
+		show(c)
+	}
+	fmt.Println()
+}

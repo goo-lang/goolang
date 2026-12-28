@@ -434,8 +434,6 @@ double goo_math_exp(double x);
 double goo_math_log(double x);
 double goo_math_pow(double x, double y);
 double goo_math_abs(double x);
-double goo_math_min(double x, double y);
-double goo_math_max(double x, double y);
 
 // General map `map[K]V` (M2-general-maps, extended for non-string keys).
 // Both key and value travel as 8-byte slots (`int64_t`): the key slot holds

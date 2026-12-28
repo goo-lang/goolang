@@ -1,5 +1,6 @@
 #include "init_order.h"
 #include "types.h"
+#include "shim_signatures.h"
 #include "extern_check.h"
 #include "comptime.h"
 #include "embedding.h"
@@ -1234,7 +1235,10 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
 // seed_time_package_exports, in package_exports.c) rather than a bare
 // marker, so seed_package_own_shim_imports below special-cases them before
 // ever consulting this table. Keep in sync with is_stdlib_shim_import
-// (src/compiler/goo.c) for the entries this list DOES cover.
+// (src/compiler/goo.c) for the entries this list DOES cover. `math` is here and not
+// there: goostd/math has source, so the driver compiles it first, and the marker of an
+// importer then finds the registered package. Without the entry, `import m "math"` in
+// the main program would take the name `math` away from each package.
 static bool type_checker_is_plain_shim_import(const char* path) {
     static const char* const shim[] = {"fmt", "os", "math", "errors", "far", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
@@ -1323,6 +1327,17 @@ static bool seed_package_own_shim_imports(TypeChecker* checker, ASTNode* imports
     return true;
 }
 
+static void seed_unaliased_shim_markers(TypeChecker* checker, const ASTNode* imports) {
+    for (const ASTNode* node = imports; node; node = node->next) {
+        const ImportSpecNode* spec = (const ImportSpecNode*)node;
+        if (node->type != AST_IMPORT_SPEC || !spec->path || spec->alias ||
+            !type_checker_is_plain_shim_import(spec->path)) {
+            continue;
+        }
+        type_checker_seed_package_marker(checker, spec->path, type_checker_find_package(checker, spec->path));
+    }
+}
+
 // stdlib Phase 0 (Task 4): type-check one imported package in its own scope,
 // then publish its exported (A-Z) top-level symbols into pkg->exports.
 //
@@ -1342,6 +1357,11 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // clears current_package, so the push/pop must always balance.
     checker->current_package = pkg;
     scope_push(checker);
+    // For qualify_own_shim_call (expression_checker.c). The code generator checks some
+    // expressions again, and only this scope is still there then.
+    if (shim_signature_has_package(pkg->import_path)) {
+        type_checker_seed_package_marker(checker, pkg->import_path, pkg);
+    }
 
     for (size_t i = 0; i < program_count; i++) {
         if (!programs[i] || programs[i]->type != AST_PROGRAM) {
@@ -1473,18 +1493,16 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     package_export_filter(checker->current_scope, pkg->exports, pkg);
     pkg->methods = package_methods(checker->current_scope);
 
-    // The file scopes are released here, before codegen runs, and deliberately
-    // NOT re-seeded as a union into the package scope. Codegen does re-enter the
-    // checker for some expressions, so re-seeding looked necessary — it is not.
-    // Measured, not assumed: with the union removed, a package function calling
-    // fmt.Println compiles and runs, examples/pkg_shim_share_probe (a package
-    // importing sync and time) passes, and far-halo-probe (goostd/lanes, which
-    // needs its own `import "far"`) passes. A package-qualified selector
-    // resolves through stdlib_package_lookup by name at codegen time, not
-    // through this scope chain. Re-seeding would have been dead code carrying a
-    // false claim.
+    // The file scopes are released here, before codegen runs. Codegen checks some
+    // expressions again, and a selector of a shim function resolves by name then. An
+    // export of a package that also has source (math.Max) needs the marker, and the main
+    // program can have given the global marker another name (`import m "math"`). So the
+    // package scope gets the marker of each import with no alias.
     PKG_FILE_SCOPE_CLEANUP();
 #undef PKG_FILE_SCOPE_CLEANUP
+    for (size_t i = 0; i < program_count; i++) {
+        seed_unaliased_shim_markers(checker, ((const ProgramNode*)programs[i])->imports);
+    }
     return checker->error_count == 0;
 }
 
