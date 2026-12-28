@@ -187,7 +187,9 @@ LLVMValueRef codegen_map_handle(CodeGenerator* codegen, ValueInfo* map_val) {
 int codegen_box_map_key_if_needed(CodeGenerator* codegen, TypeChecker* checker,
                                   ValueInfo* key_val, Type* key_type, Position pos) {
     if (!key_val || !key_type || key_type->kind != TYPE_INTERFACE) return 1;
-    if (!codegen_needs_interface_box(codegen, key_type, key_val->goo_type)) return 1;
+    if (!codegen_needs_interface_box(codegen, key_type, key_val->goo_type)) {
+        return 1;
+    }
 
     LLVMValueRef raw = key_val->llvm_value;
     if (key_val->is_lvalue) {
