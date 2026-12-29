@@ -517,6 +517,313 @@ int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, AST
     return ok;
 }
 
+// `v` of `if let v = expr`, in the then branch: field 1 of the nullable `raw`.
+static void bind_if_let_value(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                              LLVMValueRef raw, Type* inner_type) {
+    const IfLetStmtNode* il = (const IfLetStmtNode*)stmt;
+    LLVMTypeRef inner_llvm = codegen_type_to_llvm(codegen, inner_type);
+    LLVMValueRef val = LLVMBuildExtractValue(codegen->builder, raw, 1, il->var_name);
+    LLVMValueRef alloca_v = codegen_alloc_local(codegen, inner_llvm, il->var_name);
+    LLVMBuildStore(codegen->builder, val, alloca_v);
+    ValueInfo* vi = value_info_new(il->var_name, alloca_v, inner_type);
+    vi->is_lvalue = 1;
+    vi->is_initialized = 1;
+    vscope_add(codegen, vi);
+    Variable* tv = variable_new(il->var_name, inner_type, stmt->pos);
+    if (tv) {
+        tv->is_initialized = 1;
+        scope_add_variable(checker->current_scope, tv);
+    }
+}
+
+// Desugar `if let v = expr { … } [else { … }]` to:
+//   evaluate expr (TYPE_NULLABLE struct {i1 has_value, T value})
+//   br has_value, .then, .else_or_skip
+//   .then: alloca v; v = ExtractValue 1; codegen then_stmt
+//   .else: codegen else_stmt if present
+//   .exit
+static int generate_if_let_stmt(CodeGenerator* codegen, TypeChecker* checker,
+                                const ASTNode* stmt) {
+    const IfLetStmtNode* il = (const IfLetStmtNode*)stmt;
+    ValueInfo* nv = codegen_generate_expression(codegen, checker, il->nullable_expr);
+    if (!nv) {
+        return 0;
+    }
+    LLVMValueRef raw = nv->llvm_value;
+    if (nv->is_lvalue && nv->goo_type) {
+        LLVMTypeRef lt = codegen_type_to_llvm(codegen, nv->goo_type);
+        if (lt) {
+            raw = LLVMBuildLoad2(codegen->builder, lt, raw, "il_load");
+        }
+    }
+    LLVMValueRef has_value = codegen_nullable_has_value(codegen, raw);
+    LLVMBasicBlockRef then_bb = codegen_create_block(codegen, "iflet.then");
+    LLVMBasicBlockRef else_bb = codegen_create_block(codegen, "iflet.else");
+    LLVMBasicBlockRef exit_bb = codegen_create_block(codegen, "iflet.exit");
+    LLVMBuildCondBr(codegen->builder, has_value, then_bb, else_bb);
+
+    codegen_set_insert_point(codegen, then_bb);
+    Type* inner_type = nv->goo_type ? nv->goo_type->data.nullable.base_type : NULL;
+    scope_push(checker);
+    if (il->var_name && inner_type) {
+        bind_if_let_value(codegen, checker, stmt, raw, inner_type);
+    }
+    int then_ok =
+        il->then_stmt ? codegen_generate_statement(codegen, checker, il->then_stmt) : 1;
+    scope_pop(checker);
+    // Only add the branch if the then block didn't already emit a
+    // terminator (e.g. `return` inside `if let q = p { return ... }`
+    // adds a ret, and a second br would be "terminator in middle of BB").
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, exit_bb);
+    }
+
+    codegen_set_insert_point(codegen, else_bb);
+    int else_ok =
+        il->else_stmt ? codegen_generate_statement(codegen, checker, il->else_stmt) : 1;
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, exit_bb);
+    }
+
+    codegen_set_insert_point(codegen, exit_bb);
+    // If both branches terminated (e.g. both `return`), exit_bb has no
+    // predecessors — no br instructions jump to it.  Emit `unreachable`
+    // so the block is well-formed for the LLVM verifier.  The normal
+    // fall-through case (at least one branch without a terminator) adds
+    // a `br exit_bb`, giving exit_bb a predecessor, so this guard is a
+    // no-op in that case.
+    if (!LLVMGetFirstUse(LLVMBasicBlockAsValue(exit_bb))) {
+        LLVMBuildUnreachable(codegen->builder);
+    }
+    value_info_free(nv);
+    return then_ok && else_ok;
+}
+
+// gofmt-syntax-b Task 1: `L: stmt`. Stash the name in
+// pending_label so a wrapped for/switch/select/type-switch's OWN
+// push (cfctx_push_loop/cfctx_push_break_scope) tags its
+// frame with it; then generate the wrapped statement normally.
+// Any OTHER statement shape (not itself a construct that
+// pushes) just leaves pending_label unconsumed — cleared
+// unconditionally below so it can never leak onto some later,
+// unrelated sibling statement's push.
+//
+// gofmt-syntax-b Task 2 (P1.6): every label also gets (or
+// reuses) a real LLVMBasicBlockRef via
+// cfctx_get_or_create_goto_block, so any `goto` in the
+// function — forward or backward — has a branch target. LLVM
+// blocks have no implicit fallthrough, so if the current block
+// hasn't already terminated (this label directly follows an
+// ordinary statement, not a goto/return/break), link it in
+// with an explicit `br` before moving the insertion point.
+static int generate_label_stmt(CodeGenerator* codegen, TypeChecker* checker,
+                               const ASTNode* stmt) {
+    const LabelStmtNode* label = (const LabelStmtNode*)stmt;
+    LLVMBasicBlockRef label_bb = cfctx_get_or_create_goto_block(codegen, label->name);
+    if (!label_bb) {
+        codegen_error(codegen, stmt->pos, "too many labels in one function (max 64)");
+        return 0;
+    }
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, label_bb);
+    }
+    codegen_set_insert_point(codegen, label_bb);
+    codegen->cfctx.pending_label = label->name;
+    int ok = label->stmt ? codegen_generate_statement(codegen, checker, label->stmt) : 1;
+    codegen->cfctx.pending_label = NULL;
+    return ok;
+}
+
+static int generate_break_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    const int innermost = codegen->cfctx.loop_depth - 1;
+    if (innermost < 0) {
+        codegen_error(codegen, stmt->pos, "break outside loop");
+        return 0;
+    }
+    // Free the arenas pushed INSIDE the loop we are breaking out of
+    // (arena_loop_depth >= this loop's depth), before the branch — an
+    // enclosing-loop arena (shallower depth) is left alive.
+    scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    codegen_emit_map_iter_ends(codegen, innermost, NULL);
+    LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[innermost]);
+    // Subsequent statements in this block are unreachable; start a fresh
+    // block so later codegen has a valid (dead) insertion point.
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
+    return 1;
+}
+
+static int generate_continue_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    // A NULL continue target means the innermost scope is a break-only
+    // switch/select with no enclosing loop — `continue` is illegal there.
+    if (codegen->cfctx.loop_depth == 0 ||
+        codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1] == NULL) {
+        codegen_error(codegen, stmt->pos, "continue outside loop");
+        return 0;
+    }
+    // Free the arenas pushed inside this loop iteration before jumping
+    // to the loop post/condition; the next iteration re-creates them.
+    scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    LLVMBuildBr(codegen->builder,
+                codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1]);
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
+    return 1;
+}
+
+// gofmt-syntax-b Task 1: `break L` — walk the break-scope stack
+// top-down (innermost first, matching Go's "nearest enclosing
+// labeled statement" rule) for a frame tagged with L. Unlike
+// bare `break`, a labeled break may match ANY frame kind (loop
+// OR switch/select/type-switch) at ANY depth, not just the
+// innermost — cfctx_find_label (codegen_cfctx.h) is that walk.
+static int generate_break_label_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    const BreakLabelStmtNode* bl = (const BreakLabelStmtNode*)stmt;
+    int target = cfctx_find_label(&codegen->cfctx, bl->label);
+    if (target < 0) {
+        codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing",
+                      bl->label);
+        return 0;
+    }
+    // Free every arena pushed at or inside the target frame — same
+    // formula as bare `break` (which passes loop_depth, i.e. the
+    // target-plus-one for the innermost frame); generalized to
+    // target+1 for an arbitrary enclosing frame.
+    scope_exit_free_arenas(codegen, target + 1);
+    codegen_emit_loop_scope_releases(codegen, target + 1);
+    codegen_emit_map_iter_ends(codegen, target, NULL);
+    LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[target]);
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
+    return 1;
+}
+
+// gofmt-syntax-b Task 1: `continue L` — same stack walk as
+// `break L`, but restricted to loop_is_loop==1 frames: Go only
+// lets `continue` target an enclosing FOR, never a switch/
+// select even if that construct happens to carry the label —
+// cfctx_find_loop_label (codegen_cfctx.h) is that restricted walk.
+static int generate_continue_label_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    const ContinueLabelStmtNode* cl = (const ContinueLabelStmtNode*)stmt;
+    int target = cfctx_find_loop_label(&codegen->cfctx, cl->label);
+    if (target < 0) {
+        codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing",
+                      cl->label);
+        return 0;
+    }
+    scope_exit_free_arenas(codegen, target + 1);
+    codegen_emit_loop_scope_releases(codegen, target + 1);
+    // `continue L` keeps loop L, and so its iterator, alive. A plain
+    // `continue` above ends nothing for the same reason.
+    codegen_emit_map_iter_ends(codegen, target + 1, NULL);
+    LLVMBuildBr(codegen->builder, codegen->cfctx.loop_continue_bb[target]);
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
+    return 1;
+}
+
+// arena-goto fix: free every arena this goto EXITS before the
+// branch, exactly like break/continue above. Unlike those,
+// goto has no loop-depth relationship to its target at all —
+// only arena LEXICAL nesting matters — so the free count comes
+// from the target label's arena-nesting depth, computed at
+// type-check time (type_check_statement's AST_GOTO_STMT case,
+// type_checker.c) and looked up here by name from the SAME
+// checker->tc_fctx.goto_label_names table that case walks. The checker
+// has already proven that depth's arena-chain is a prefix of
+// this goto's own (else it rejected the program with "goto
+// into arena block is not supported" before codegen ever
+// ran), so every arena from that depth up to the goto's
+// current codegen->arena_depth is safe to free and none of
+// them are shared with the label's continuation.
+static int goto_target_arena_depth(const TypeChecker* checker, const char* label) {
+    if (!checker || !label) {
+        return 0;
+    }
+    for (size_t i = 0; i < checker->tc_fctx.goto_label_count; i++) {
+        if (checker->tc_fctx.goto_label_names[i] &&
+            strcmp(checker->tc_fctx.goto_label_names[i], label) == 0) {
+            return (int)checker->tc_fctx.goto_label_arena_depth[i];
+        }
+    }
+    return 0;
+}
+
+// gofmt-syntax-b Task 2 (P1.6): `goto L`. The type checker has
+// already proven L is declared somewhere in this function
+// (positioned "undefined label" error otherwise, well before
+// codegen runs) — get or (for a goto that lexically precedes
+// its label, i.e. a backward jump) create L's block and branch
+// to it unconditionally.
+static int generate_goto_stmt(CodeGenerator* codegen, const TypeChecker* checker,
+                              const ASTNode* stmt) {
+    const GotoStmtNode* got = (const GotoStmtNode*)stmt;
+    scope_exit_free_arenas_to_depth(codegen, goto_target_arena_depth(checker, got->label));
+    // A `goto` leaving a loop releases every loop-scoped local at or
+    // inside the innermost scope it departs.
+    //
+    // A BACKWARD goto INSIDE its own iteration would be wrong here: it
+    // passes the same depth, releases this iteration's locals, and then
+    // jumps to a label that may still read one. That is unreachable for
+    // a different and stronger reason than this arm -- release_decision
+    // has no arm for a label or a goto, so BOTH fall to its `default:`
+    // and mark the whole function unreadable. Every local in a function
+    // containing a goto therefore reads RELEASE_NO_UNKNOWN and no
+    // release site exists to emit.
+    //
+    // MEASURED, not assumed, and an earlier comment here asserted a
+    // WRONG reason: it claimed condition 6 marks a local that a later
+    // statement reads. Condition 6 marks STORES, and a read is not a
+    // store. Pinned by the release_decision row for a goto function --
+    // if that walk ever learns labels, this arm needs the real fix.
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    codegen_emit_map_iter_ends(codegen, 0, got->label);
+    LLVMBasicBlockRef target = cfctx_get_or_create_goto_block(codegen, got->label);
+    if (!target) {
+        codegen_error(codegen, stmt->pos, "too many labels in one function (max 64)");
+        return 0;
+    }
+    LLVMBuildBr(codegen->builder, target);
+    // Fresh dead-code continuation block, SAME pattern as break/
+    // continue above — NOT the block-level terminated-block skip
+    // this task's own design note initially assumed. Probed and
+    // rejected: `codegen_generate_block_stmt`'s guard does not
+    // merely skip the dead statements after a goto, it `break`s
+    // the whole statement-list loop, so any LABEL textually
+    // following the goto in the same block (the ordinary forward-
+    // goto shape, e.g. `goto Skip; ...; Skip: ...`) would never get
+    // positioned at all — an unreachable, unterminated orphan
+    // block, an LLVM verifier failure. Giving the dead tail its own
+    // insertion point lets that later AST_LABEL_STMT run normally
+    // and correctly reuse/position the real target block.
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.goto"));
+    return 1;
+}
+
+// gofmt-syntax-b Task 3 (P1.7): `fallthrough` — br to the
+// CURRENT case body's fallthrough target, pushed by
+// codegen_generate_switch_stmt (statement_codegen.c) around
+// each clause body's emission; top of stack is always the
+// innermost/currently-emitting case body. The type checker
+// (type_check_switch_like_body) has already proven this is
+// legal — final statement of a non-last expression-switch
+// clause — before codegen ever runs; the guards below are
+// defensive only (mirrors cfctx_push_loop's "too deep"
+// convention, codegen_cfctx.h).
+static int generate_fallthrough_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    if (codegen->cfctx.fallthrough_depth == 0 ||
+        codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth - 1] == NULL) {
+        codegen_error(codegen, stmt->pos, "fallthrough has no target");
+        return 0;
+    }
+    LLVMBuildBr(codegen->builder,
+                codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth - 1]);
+    // Same dead-code-continuation pattern as break/continue/goto
+    // above — fallthrough is a terminator, so subsequent (illegal,
+    // per the type checker) statements in this clause body still
+    // get a valid, if dead, insertion point.
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.fallthrough"));
+    return 1;
+}
+
 static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
     switch (stmt->type) {
         case AST_BLOCK_STMT:
@@ -534,114 +841,10 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
             return codegen_generate_multi_assign(codegen, checker, stmt);
         case AST_IF_STMT:
             return codegen_generate_if_stmt(codegen, checker, stmt);
-        case AST_IF_LET_STMT: {
-            // Desugar `if let v = expr { … } [else { … }]` to:
-            //   evaluate expr (TYPE_NULLABLE struct {i1 has_value, T value})
-            //   br has_value, .then, .else_or_skip
-            //   .then: alloca v; v = ExtractValue 1; codegen then_stmt
-            //   .else: codegen else_stmt if present
-            //   .exit
-            // Declarations are hoisted to the top of the block so the
-            // CompCert build (C99-strict, no mid-block decls) accepts.
-            IfLetStmtNode* il;
-            ValueInfo* nv;
-            LLVMValueRef raw;
-            LLVMValueRef has_value;
-            LLVMBasicBlockRef then_bb;
-            LLVMBasicBlockRef else_bb;
-            LLVMBasicBlockRef exit_bb;
-            Type* inner_type;
-            int then_ok;
-            int else_ok;
-
-            il = (IfLetStmtNode*)stmt;
-            nv = codegen_generate_expression(codegen, checker, il->nullable_expr);
-            if (!nv) return 0;
-            raw = nv->llvm_value;
-            if (nv->is_lvalue && nv->goo_type) {
-                LLVMTypeRef lt = codegen_type_to_llvm(codegen, nv->goo_type);
-                if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "il_load");
-            }
-            has_value = codegen_nullable_has_value(codegen, raw);
-            then_bb = codegen_create_block(codegen, "iflet.then");
-            else_bb = codegen_create_block(codegen, "iflet.else");
-            exit_bb = codegen_create_block(codegen, "iflet.exit");
-            LLVMBuildCondBr(codegen->builder, has_value, then_bb, else_bb);
-
-            codegen_set_insert_point(codegen, then_bb);
-            inner_type = nv->goo_type ? nv->goo_type->data.nullable.base_type : NULL;
-            scope_push(checker);
-            if (il->var_name && inner_type) {
-                LLVMTypeRef inner_llvm = codegen_type_to_llvm(codegen, inner_type);
-                LLVMValueRef val = LLVMBuildExtractValue(codegen->builder, raw, 1, il->var_name);
-                LLVMValueRef alloca_v = codegen_alloc_local(codegen, inner_llvm, il->var_name);
-                LLVMBuildStore(codegen->builder, val, alloca_v);
-                ValueInfo* vi = value_info_new(il->var_name, alloca_v, inner_type);
-                vi->is_lvalue = 1; vi->is_initialized = 1;
-                vscope_add(codegen, vi);
-                {
-                    Variable* tv = variable_new(il->var_name, inner_type, stmt->pos);
-                    if (tv) { tv->is_initialized = 1; scope_add_variable(checker->current_scope, tv); }
-                }
-            }
-            then_ok = il->then_stmt ? codegen_generate_statement(codegen, checker, il->then_stmt) : 1;
-            scope_pop(checker);
-            // Only add the branch if the then block didn't already emit a
-            // terminator (e.g. `return` inside `if let q = p { return ... }`
-            // adds a ret, and a second br would be "terminator in middle of BB").
-            if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-                LLVMBuildBr(codegen->builder, exit_bb);
-
-            codegen_set_insert_point(codegen, else_bb);
-            else_ok = il->else_stmt ? codegen_generate_statement(codegen, checker, il->else_stmt) : 1;
-            if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-                LLVMBuildBr(codegen->builder, exit_bb);
-
-            codegen_set_insert_point(codegen, exit_bb);
-            // If both branches terminated (e.g. both `return`), exit_bb has no
-            // predecessors — no br instructions jump to it.  Emit `unreachable`
-            // so the block is well-formed for the LLVM verifier.  The normal
-            // fall-through case (at least one branch without a terminator) adds
-            // a `br exit_bb`, giving exit_bb a predecessor, so this guard is a
-            // no-op in that case.
-            if (!LLVMGetFirstUse(LLVMBasicBlockAsValue(exit_bb)))
-                LLVMBuildUnreachable(codegen->builder);
-            value_info_free(nv);
-            return then_ok && else_ok;
-        }
-        case AST_LABEL_STMT: {
-            // gofmt-syntax-b Task 1: `L: stmt`. Stash the name in
-            // pending_label so a wrapped for/switch/select/type-switch's OWN
-            // push (cfctx_push_loop/cfctx_push_break_scope) tags its
-            // frame with it; then generate the wrapped statement normally.
-            // Any OTHER statement shape (not itself a construct that
-            // pushes) just leaves pending_label unconsumed — cleared
-            // unconditionally below so it can never leak onto some later,
-            // unrelated sibling statement's push.
-            //
-            // gofmt-syntax-b Task 2 (P1.6): every label also gets (or
-            // reuses) a real LLVMBasicBlockRef via
-            // cfctx_get_or_create_goto_block, so any `goto` in the
-            // function — forward or backward — has a branch target. LLVM
-            // blocks have no implicit fallthrough, so if the current block
-            // hasn't already terminated (this label directly follows an
-            // ordinary statement, not a goto/return/break), link it in
-            // with an explicit `br` before moving the insertion point.
-            LabelStmtNode* label = (LabelStmtNode*)stmt;
-            LLVMBasicBlockRef label_bb = cfctx_get_or_create_goto_block(codegen, label->name);
-            if (!label_bb) {
-                codegen_error(codegen, stmt->pos, "too many labels in one function (max 64)");
-                return 0;
-            }
-            if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
-                LLVMBuildBr(codegen->builder, label_bb);
-            }
-            codegen_set_insert_point(codegen, label_bb);
-            codegen->cfctx.pending_label = label->name;
-            int ok = label->stmt ? codegen_generate_statement(codegen, checker, label->stmt) : 1;
-            codegen->cfctx.pending_label = NULL;
-            return ok;
-        }
+        case AST_IF_LET_STMT:
+            return generate_if_let_stmt(codegen, checker, stmt);
+        case AST_LABEL_STMT:
+            return generate_label_stmt(codegen, checker, stmt);
         case AST_FOR_STMT:
             return codegen_generate_for_stmt(codegen, checker, stmt);
         case AST_RETURN_STMT:
@@ -662,178 +865,18 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
             return codegen_generate_asm_stmt(codegen, checker, stmt);
         case AST_ARENA_BLOCK:
             return codegen_generate_arena_stmt(codegen, checker, stmt);
-        case AST_BREAK_STMT: {
-            const int innermost = codegen->cfctx.loop_depth - 1;
-            if (innermost < 0) { codegen_error(codegen, stmt->pos, "break outside loop"); return 0; }
-            // Free the arenas pushed INSIDE the loop we are breaking out of
-            // (arena_loop_depth >= this loop's depth), before the branch — an
-            // enclosing-loop arena (shallower depth) is left alive.
-            scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_map_iter_ends(codegen, innermost, NULL);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[innermost]);
-            // Subsequent statements in this block are unreachable; start a fresh
-            // block so later codegen has a valid (dead) insertion point.
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
-            return 1;
-        }
+        case AST_BREAK_STMT:
+            return generate_break_stmt(codegen, stmt);
         case AST_CONTINUE_STMT:
-            // A NULL continue target means the innermost scope is a break-only
-            // switch/select with no enclosing loop — `continue` is illegal there.
-            if (codegen->cfctx.loop_depth == 0 ||
-                codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1] == NULL) {
-                codegen_error(codegen, stmt->pos, "continue outside loop"); return 0;
-            }
-            // Free the arenas pushed inside this loop iteration before jumping
-            // to the loop post/condition; the next iteration re-creates them.
-            scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1]);
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
-            return 1;
-        case AST_BREAK_LABEL_STMT: {
-            // gofmt-syntax-b Task 1: `break L` — walk the break-scope stack
-            // top-down (innermost first, matching Go's "nearest enclosing
-            // labeled statement" rule) for a frame tagged with L. Unlike
-            // bare `break`, a labeled break may match ANY frame kind (loop
-            // OR switch/select/type-switch) at ANY depth, not just the
-            // innermost — cfctx_find_label (codegen_cfctx.h) is that walk.
-            BreakLabelStmtNode* bl = (BreakLabelStmtNode*)stmt;
-            int target = cfctx_find_label(&codegen->cfctx, bl->label);
-            if (target < 0) {
-                codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing", bl->label);
-                return 0;
-            }
-            // Free every arena pushed at or inside the target frame — same
-            // formula as bare `break` (which passes loop_depth, i.e. the
-            // target-plus-one for the innermost frame); generalized to
-            // target+1 for an arbitrary enclosing frame.
-            scope_exit_free_arenas(codegen, target + 1);
-            codegen_emit_loop_scope_releases(codegen, target + 1);
-            codegen_emit_map_iter_ends(codegen, target, NULL);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[target]);
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
-            return 1;
-        }
-        case AST_CONTINUE_LABEL_STMT: {
-            // gofmt-syntax-b Task 1: `continue L` — same stack walk as
-            // `break L`, but restricted to loop_is_loop==1 frames: Go only
-            // lets `continue` target an enclosing FOR, never a switch/
-            // select even if that construct happens to carry the label —
-            // cfctx_find_loop_label (codegen_cfctx.h) is that restricted walk.
-            ContinueLabelStmtNode* cl = (ContinueLabelStmtNode*)stmt;
-            int target = cfctx_find_loop_label(&codegen->cfctx, cl->label);
-            if (target < 0) {
-                codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing", cl->label);
-                return 0;
-            }
-            scope_exit_free_arenas(codegen, target + 1);
-            codegen_emit_loop_scope_releases(codegen, target + 1);
-            // `continue L` keeps loop L, and so its iterator, alive. A plain
-            // `continue` above ends nothing for the same reason.
-            codegen_emit_map_iter_ends(codegen, target + 1, NULL);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_continue_bb[target]);
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
-            return 1;
-        }
-        case AST_GOTO_STMT: {
-            // gofmt-syntax-b Task 2 (P1.6): `goto L`. The type checker has
-            // already proven L is declared somewhere in this function
-            // (positioned "undefined label" error otherwise, well before
-            // codegen runs) — get or (for a goto that lexically precedes
-            // its label, i.e. a backward jump) create L's block and branch
-            // to it unconditionally.
-            //
-            // arena-goto fix: free every arena this goto EXITS before the
-            // branch, exactly like break/continue above. Unlike those,
-            // goto has no loop-depth relationship to its target at all —
-            // only arena LEXICAL nesting matters — so the free count comes
-            // from the target label's arena-nesting depth, computed at
-            // type-check time (type_check_statement's AST_GOTO_STMT case,
-            // type_checker.c) and looked up here by name from the SAME
-            // checker->tc_fctx.goto_label_names table that case walks. The checker
-            // has already proven that depth's arena-chain is a prefix of
-            // this goto's own (else it rejected the program with "goto
-            // into arena block is not supported" before codegen ever
-            // ran), so every arena from that depth up to the goto's
-            // current codegen->arena_depth is safe to free and none of
-            // them are shared with the label's continuation.
-            GotoStmtNode* got = (GotoStmtNode*)stmt;
-            int target_arena_depth = 0;
-            if (checker && got->label) {
-                for (size_t i = 0; i < checker->tc_fctx.goto_label_count; i++) {
-                    if (checker->tc_fctx.goto_label_names[i] &&
-                        strcmp(checker->tc_fctx.goto_label_names[i], got->label) == 0) {
-                        target_arena_depth = (int)checker->tc_fctx.goto_label_arena_depth[i];
-                        break;
-                    }
-                }
-            }
-            scope_exit_free_arenas_to_depth(codegen, target_arena_depth);
-            // A `goto` leaving a loop releases every loop-scoped local at or
-            // inside the innermost scope it departs.
-            //
-            // A BACKWARD goto INSIDE its own iteration would be wrong here: it
-            // passes the same depth, releases this iteration's locals, and then
-            // jumps to a label that may still read one. That is unreachable for
-            // a different and stronger reason than this arm -- release_decision
-            // has no arm for a label or a goto, so BOTH fall to its `default:`
-            // and mark the whole function unreadable. Every local in a function
-            // containing a goto therefore reads RELEASE_NO_UNKNOWN and no
-            // release site exists to emit.
-            //
-            // MEASURED, not assumed, and an earlier comment here asserted a
-            // WRONG reason: it claimed condition 6 marks a local that a later
-            // statement reads. Condition 6 marks STORES, and a read is not a
-            // store. Pinned by the release_decision row for a goto function --
-            // if that walk ever learns labels, this arm needs the real fix.
-            codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_map_iter_ends(codegen, 0, got->label);
-            LLVMBasicBlockRef target = cfctx_get_or_create_goto_block(codegen, got->label);
-            if (!target) {
-                codegen_error(codegen, stmt->pos, "too many labels in one function (max 64)");
-                return 0;
-            }
-            LLVMBuildBr(codegen->builder, target);
-            // Fresh dead-code continuation block, SAME pattern as break/
-            // continue above — NOT the block-level terminated-block skip
-            // this task's own design note initially assumed. Probed and
-            // rejected: `codegen_generate_block_stmt`'s guard does not
-            // merely skip the dead statements after a goto, it `break`s
-            // the whole statement-list loop, so any LABEL textually
-            // following the goto in the same block (the ordinary forward-
-            // goto shape, e.g. `goto Skip; ...; Skip: ...`) would never get
-            // positioned at all — an unreachable, unterminated orphan
-            // block, an LLVM verifier failure. Giving the dead tail its own
-            // insertion point lets that later AST_LABEL_STMT run normally
-            // and correctly reuse/position the real target block.
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.goto"));
-            return 1;
-        }
+            return generate_continue_stmt(codegen, stmt);
+        case AST_BREAK_LABEL_STMT:
+            return generate_break_label_stmt(codegen, stmt);
+        case AST_CONTINUE_LABEL_STMT:
+            return generate_continue_label_stmt(codegen, stmt);
+        case AST_GOTO_STMT:
+            return generate_goto_stmt(codegen, checker, stmt);
         case AST_FALLTHROUGH_STMT:
-            // gofmt-syntax-b Task 3 (P1.7): `fallthrough` — br to the
-            // CURRENT case body's fallthrough target, pushed by
-            // codegen_generate_switch_stmt (statement_codegen.c) around
-            // each clause body's emission; top of stack is always the
-            // innermost/currently-emitting case body. The type checker
-            // (type_check_switch_like_body) has already proven this is
-            // legal — final statement of a non-last expression-switch
-            // clause — before codegen ever runs; the guards below are
-            // defensive only (mirrors cfctx_push_loop's "too deep"
-            // convention, codegen_cfctx.h).
-            if (codegen->cfctx.fallthrough_depth == 0 ||
-                codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth - 1] == NULL) {
-                codegen_error(codegen, stmt->pos, "fallthrough has no target");
-                return 0;
-            }
-            LLVMBuildBr(codegen->builder,
-                        codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth - 1]);
-            // Same dead-code-continuation pattern as break/continue/goto
-            // above — fallthrough is a terminator, so subsequent (illegal,
-            // per the type checker) statements in this clause body still
-            // get a valid, if dead, insertion point.
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.fallthrough"));
-            return 1;
+            return generate_fallthrough_stmt(codegen, stmt);
         case AST_COMPTIME_BLOCK: {
             // M11-block-dispatch: `comptime { ... }` blocks produce no
             // runtime code in the MVP scope. The type checker already
