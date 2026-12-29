@@ -50,7 +50,6 @@ release_plan_analyze	120
 scan_expr	130
 scan_stmts	180
 type_check_binary_expr	180
-type_check_call_expr	810
 type_check_collect_goto_labels	110
 type_check_comparison_op	130
 type_check_const_decl	140
@@ -68,5 +67,4 @@ type_check_switch_stmt	120
 type_check_unary_expr	120
 type_check_var_decl	230
 type_checker_add_builtin_functions	120
-type_from_ast	480
 walk_stmts	180

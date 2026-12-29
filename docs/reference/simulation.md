@@ -135,6 +135,10 @@ production runtime. The design is
 - **The short demo** `demos/replay/` finds a deadlock that a normal test almost
   never shows, replays it from its seed, and tries the repaired code. Gated by
   `//tests/probes:sim_replay_demo_probe`, which runs the demo's own script.
+- **The grid demo** `demos/grid/` runs one coordinator over TCP and in the
+  simulator. `--fault=late` finds a tile that is lost, and one seed replays it.
+  Gated by `//tests/probes:sim_grid_demo_probe` and
+  `//tests/probes:grid_live_probe`.
 - **The demo** `demos/hybrid_replay/` (a parallel VQE for H2, 100 seeds take
   about 13 s on the development machine) replays from one seed. See its
   README. Gated by the five `sim_quantum_*` probes above and

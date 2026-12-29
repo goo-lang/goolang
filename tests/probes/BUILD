@@ -1334,6 +1334,7 @@ goo_script_probe(
     script = "//:scripts/release_package_probe.sh",
     data = [
         "//:probe_scripts",
+        "//:release_docs",
         "//tools/san:plain_runtime_sim_archive",
         "//goostd:files",
         "//tests/stdlib:tables",
@@ -6013,6 +6014,40 @@ goo_script_probe(
         "//src/runtime:goo_runtime_sim_archive",
     ],
     env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# The grid demo. The first script checks each claim of demos/grid/README.md about
+# the simulator: a lost tile that needs a late message, its replay with an
+# identical trace, and the repair of one line.
+goo_script_probe(
+    name = "sim_grid_demo_probe",
+    # medium: three runs of 500 seeds, about 20 s with three CPUs.
+    size = "medium",
+    script = "//demos/grid:run_demo.sh",
+    # notsan: the normal test links the NNG objects, as sim_far_contract.
+    # noasan: 100 s with 32 CPUs, and the nightly job runs each sim_ target 20
+    # times. sim_far_world and sim_fault_probe run the same simulator under asan.
+    tags = ["cpu:3", "noasan", "notsan"],
+    data = [
+        "//demos/grid:packages",
+        "//goostd:files",
+        "//src/runtime:goo_runtime_sim_archive",
+    ],
+    env = {"GOO_RUNTIME_SIM": "$(rootpath //src/runtime:goo_runtime_sim_archive)"},
+)
+
+# The second script runs the grid as processes over TCP on the loopback of the
+# sandbox. It kills a worker, pauses one, and compares the pictures.
+goo_script_probe(
+    name = "grid_live_probe",
+    size = "medium",
+    script = "//demos/grid:run_live.sh",
+    args = ["--check"],
+    tags = ["cpu:8"],
+    data = [
+        "//demos/grid:packages",
+        "//goostd:files",
+    ],
 )
 
 # Package far under --sim. The contract compares the model of the network with

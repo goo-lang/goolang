@@ -1,0 +1,68 @@
+package grid
+
+// The states of a tile.
+const (
+	free  = 0
+	given = 1
+	done  = 2
+)
+
+// Draw gives the tiles 0 to tiles-1 to the workers and collects the results. A
+// worker that does not answer within limitMs loses its tile to another worker.
+// Draw calls show after each result. It returns when no tile is left, or when
+// each worker is gone.
+func Draw(n Net, peers int, tiles int, limitMs int, show func(p *Picture)) *Picture {
+	picture := newPicture()
+	state := make([]int, tiles)
+	owner := make([]int, tiles) // the worker that has the tile
+	since := make([]int, tiles) // when it got the tile
+	idle := make([]bool, peers)
+	region := make([]int, peers)
+	alive := peers
+	left := tiles
+	for left > 0 && alive > 0 {
+		event, peer, msg := n.Next(5)
+		kind, tile, pixels := Unpack(msg)
+		if event == Gone {
+			alive--
+			idle[peer] = false
+		} else if event == Arrived && kind == KindReady {
+			idle[peer] = true
+			region[peer] = tile
+		} else if event == Arrived && kind == KindDone && tile < tiles {
+			idle[peer] = true
+			left-- // THE BUG: a tile that comes two times counts two times
+			state[tile] = done
+			picture.Pixels[tile] = pixels
+			picture.Region[tile] = region[peer]
+			show(picture)
+		}
+
+		// A tile is free again when its worker is gone or too slow.
+		for t := 0; t < tiles; t++ {
+			lost := event == Gone && owner[t] == peer
+			if state[t] == given && (lost || nowMs()-since[t] > limitMs) {
+				state[t] = free
+			}
+		}
+
+		// Each idle worker gets the next free tile.
+		next := 0
+		for w := 0; w < peers; w++ {
+			for next < tiles && state[next] != free {
+				next++
+			}
+			if idle[w] && next < tiles {
+				state[next] = given
+				owner[next] = w
+				since[next] = nowMs()
+				idle[w] = false
+				n.Send(w, Pack(KindWork, next, 0))
+			}
+		}
+	}
+	for w := 0; w < peers; w++ {
+		n.Send(w, Pack(KindStop, 0, 0))
+	}
+	return picture
+}

@@ -1,0 +1,136 @@
+package tcp
+
+import "testing"
+
+extern "C" func socketpair(domain int32, kind int32, proto int32, fds *int32) int32
+
+// Kind 3, tile 255 and all 36 bits of the pixels: the biggest message.
+const biggest = 70368744177663
+
+// pairs gives the coordinator's side of some connections, and the other ends.
+func pairs(t *testing.T, peers int) (*Conns, []int32) {
+	near := []int32{}
+	far := []int32{}
+	for i := 0; i < peers; i++ {
+		fds := make([]int32, 2)
+		if socketpair(1, 1, 0, &fds[0]) != 0 {
+			t.Fatalf("no socket pair")
+		}
+		near = append(near, fds[0])
+		far = append(far, fds[1])
+	}
+	return FromFds(near), far
+}
+
+func write(t *testing.T, fd int32, bytes []uint8) {
+	if n := send(fd, &bytes[0], uint64(len(bytes)), 0); int(n) != len(bytes) {
+		t.Fatalf("wrote %d of %d bytes", n, len(bytes))
+	}
+}
+
+func expect(t *testing.T, c *Conns, kind int, peer int, msg int) {
+	k, p, m := c.Next(10)
+	if k != kind || p != peer || m != msg {
+		t.Errorf("want kind %d, peer %d, message %d, got %d, %d, %d", kind, peer, msg, k, p, m)
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	c, far := pairs(t, 3)
+	other := FromFds([]int32{far[1]})
+	other.Send(0, biggest)
+	expect(t, c, 1, 1, biggest)
+	c.Send(1, 42)
+	expect(t, other, 1, 0, 42)
+}
+
+func TestSplitMessage(t *testing.T) {
+	c, far := pairs(t, 2)
+	write(t, far[0], []uint8{1, 2, 0})
+	write(t, far[1], []uint8{9, 0, 0, 0, 0, 0, 0, 0})
+	expect(t, c, 1, 1, 9)
+	write(t, far[0], []uint8{0, 0, 0, 0, 0})
+	expect(t, c, 1, 0, 513)
+}
+
+func TestTwoMessagesInOneWrite(t *testing.T) {
+	c, far := pairs(t, 1)
+	write(t, far[0], []uint8{7, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0})
+	expect(t, c, 1, 0, 7)
+	expect(t, c, 1, 0, 8)
+	expect(t, c, 0, 0, 0)
+}
+
+// The next message starts in the middle of a write.
+func TestRestAndNextInOneWrite(t *testing.T) {
+	c, far := pairs(t, 1)
+	write(t, far[0], []uint8{7, 1, 0})
+	expect(t, c, 0, 0, 0)
+	write(t, far[0], []uint8{0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0})
+	expect(t, c, 1, 0, 263)
+	expect(t, c, 1, 0, 8)
+}
+
+// A busy coordinator must not serve the first peers only.
+func TestPeersTakeTurns(t *testing.T) {
+	c, far := pairs(t, 3)
+	for i := 0; i < 3; i++ {
+		write(t, far[i], []uint8{1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0})
+	}
+	for msg := 1; msg < 3; msg++ {
+		for i := 0; i < 3; i++ {
+			expect(t, c, 1, i, msg)
+		}
+	}
+}
+
+// A process that dies with unread data resets its connection.
+func TestResetIsGone(t *testing.T) {
+	c, far := pairs(t, 1)
+	c.Send(0, 5)
+	close(far[0])
+	expect(t, c, 2, 0, 0)
+	expect(t, c, 0, 0, 0)
+}
+
+// The kernel gives the number of a closed socket to the next one.
+func TestGoneSocketIsNotReadAgain(t *testing.T) {
+	c, far := pairs(t, 1)
+	close(far[0])
+	expect(t, c, 2, 0, 0)
+	next, other := pairs(t, 1)
+	write(t, other[0], []uint8{3, 0, 0, 0, 0, 0, 0, 0})
+	expect(t, c, 0, 0, 0)
+	expect(t, next, 1, 0, 3)
+}
+
+func TestGoneOnce(t *testing.T) {
+	c, far := pairs(t, 2)
+	write(t, far[1], []uint8{7, 0, 0})
+	close(far[1])
+	c.Send(1, 5) // no error and no signal, although nobody can read it
+	expect(t, c, 0, 0, 0) // the part of a message
+	expect(t, c, 2, 1, 0)
+	if c.Open() != 1 {
+		t.Errorf("want 1 open connection, got %d", c.Open())
+	}
+	expect(t, c, 0, 0, 0)
+	c.Send(1, 5)
+	write(t, far[0], []uint8{3, 0, 0, 0, 0, 0, 0, 0})
+	expect(t, c, 1, 0, 3)
+}
+
+func TestQuiet(t *testing.T) {
+	c, _ := pairs(t, 2)
+	expect(t, c, 0, 0, 0)
+}
+
+func TestListenNamesThePort(t *testing.T) {
+	fd := Listen(70000) catch e {
+		if e.Error() != "cannot listen on 127.0.0.1:70000: the port must be 1 to 65535" {
+			t.Errorf("got %s", e.Error())
+		}
+		return
+	}
+	t.Errorf("port 70000 gave the socket %d", fd)
+}
