@@ -11,7 +11,6 @@ codegen_emit_fmt_value	240
 codegen_emit_lvalue_address	150
 codegen_generate_array_lit	130
 codegen_generate_catch_expr_impl	130
-codegen_generate_expression_inner	260
 codegen_generate_func_lit	170
 codegen_generate_function_decl	240
 codegen_generate_index_expr	170
@@ -37,7 +36,6 @@ map_token_to_bison	200
 qasm3_handle_call	190
 qasm3_walk_stmt	210
 qir_check_expr	190
-qir_walk_stmt	310
 release_plan_analyze	120
 scan_expr	130
 scan_stmts	180
