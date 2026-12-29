@@ -4,10 +4,8 @@
 #   python3 -I tools/function_length.py --known tools/function_length_known.tsv --tighten $(git ls-files 'src/*.c')
 ast_node_free_one	490
 build_thunk	140
-codegen_build_fmt_value_string	250
 codegen_build_slice_from_elems_site	160
 codegen_emit_executable	230
-codegen_emit_fmt_value	240
 codegen_emit_lvalue_address	150
 codegen_generate_array_lit	130
 codegen_generate_catch_expr_impl	130
