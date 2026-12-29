@@ -566,6 +566,99 @@ static Token* lexer_operator_token(Lexer* lexer, const LexerOperator* op, Positi
     return token_new(op->type, op->text, length, pos);
 }
 
+static Token* lexer_string_token(Lexer* lexer, Position pos) {
+    size_t length;
+    char* text = lexer_read_string(lexer, &length);
+    if (!text) {
+        const char* why = lexer->literal_error ? lexer->literal_error
+                                               : "unterminated string";
+        return token_new(TOKEN_ERROR, why, strlen(why), pos);
+    }
+    Token* token = token_new(TOKEN_STRING, text, length, pos);
+    free(text);
+    return token;
+}
+
+// Go spec raw string literal: content between backticks is taken literally —
+// backslashes are ordinary data, never an escape introducer (`\n` here is
+// backslash+n, two bytes, not a newline). May span multiple lines; those
+// interior newlines are content and never reach lexer_newline (the whole literal
+// is consumed in this one call), so they cannot trigger ASI — this token still
+// ends as TOKEN_STRING, matching a regular string, so prev_token_type is
+// value-ending afterward exactly like `"..."` is.
+static Token* lexer_raw_string_token(Lexer* lexer, Position pos) {
+    size_t length;
+    char* text = lexer_read_raw_string(lexer, &length);
+    if (!text) {
+        return token_new(TOKEN_ERROR, "unterminated raw string", 24, pos);
+    }
+    Token* token = token_new(TOKEN_STRING, text, length, pos);
+    free(text);
+    return token;
+}
+
+// A rune literal is an untyped integer constant (rune = int32 = `int` today):
+// emit it as TOKEN_INT carrying the decimal value, so it flows through the
+// existing int path (parser INT_LITERAL rule, TYPE_INT32, arithmetic,
+// fmt.Println). Emitting an int token rather than a distinct CHAR_LITERAL
+// grammar terminal means the parser conflict count is unaffected. v1 supports
+// single-byte ASCII runes + common escapes; multi-byte UTF-8 runes are deferred.
+static Token* lexer_rune_token(Lexer* lexer, Position pos) {
+    size_t length;
+    char* body = lexer_read_char_literal(lexer, &length);
+    long rune_val;
+    const char* rune_err = NULL;
+    const int decoded = body && lexer_decode_char_value(body, length, &rune_val, &rune_err);
+    free(body);
+    if (!decoded) {
+        const char* why = rune_err ? rune_err
+                        : lexer->literal_error ? lexer->literal_error
+                        : "invalid character literal";
+        return token_new(TOKEN_ERROR, why, strlen(why), pos);
+    }
+    char int_str[16];
+    int n = snprintf(int_str, sizeof(int_str), "%ld", rune_val);
+    return token_new(TOKEN_INT, int_str, (size_t)n, pos);
+}
+
+static Token* lexer_number_token(Lexer* lexer, Position pos) {
+    size_t length;
+    int is_float;
+    char* number = lexer_read_number(lexer, &length, &is_float);
+    if (!number) {
+        return token_new(TOKEN_ERROR, "invalid number", 14, pos);
+    }
+    const char* bad = lexer_number_error(number, is_float);
+    Token* token = bad
+        ? token_new(TOKEN_ERROR, bad, strlen(bad), pos)
+        : token_new(is_float ? TOKEN_FLOAT : TOKEN_INT, number, length, pos);
+    free(number);
+    return token;
+}
+
+static Token* lexer_identifier_token(Lexer* lexer, Position pos) {
+    size_t length;
+    char* identifier = lexer_read_identifier(lexer, &length);
+    if (!identifier) {
+        return token_new(TOKEN_ERROR, "invalid identifier", 18, pos);
+    }
+    TokenType type = token_is_keyword(identifier) ?
+                     token_keyword_type(identifier) : TOKEN_IDENT;
+    Token* token = token_new(type, identifier, length, pos);
+    free(identifier);
+    return token;
+}
+
+// A byte that starts no token. It is the literal of the token (instead of NULL)
+// so the diagnostic can name it — e.g. `#` — rather than printing an
+// empty/placeholder string.
+static Token* lexer_unknown_token(Lexer* lexer, Position pos) {
+    const char unknown_ch[2] = { lexer->ch, '\0' };
+    Token* token = token_new(TOKEN_UNKNOWN, unknown_ch, 1, pos);
+    lexer_read_char(lexer);
+    return token;
+}
+
 Token* lexer_next_token(Lexer* lexer) {
     // A loop and not recursion: a long run of blank lines or of comments
     // overflowed the stack.
@@ -597,107 +690,27 @@ Token* lexer_next_token(Lexer* lexer) {
             }
 
             case '"':
-                {
-                    size_t length;
-                    char* string_literal = lexer_read_string(lexer, &length);
-                    if (string_literal) {
-                        token = token_new(TOKEN_STRING, string_literal, length, current_pos);
-                        free(string_literal);
-                    } else {
-                        const char* why = lexer->literal_error ? lexer->literal_error
-                                                               : "unterminated string";
-                        token = token_new(TOKEN_ERROR, why, strlen(why), current_pos);
-                    }
-                }
+                token = lexer_string_token(lexer, current_pos);
                 break;
 
             case '`':
-                {
-                    // Go spec raw string literal: content between backticks is
-                    // taken literally — backslashes are ordinary data, never an
-                    // escape introducer (`\n` here is backslash+n, two bytes,
-                    // not a newline). May span multiple lines; those interior
-                    // newlines are content and never reach lexer_newline
-                    // (the whole literal is consumed in this one call), so they
-                    // cannot trigger ASI — this token still ends as TOKEN_STRING,
-                    // matching a regular string, so prev_token_type is
-                    // value-ending afterward exactly like `"..."` is.
-                    size_t length;
-                    char* raw_literal = lexer_read_raw_string(lexer, &length);
-                    if (raw_literal) {
-                        token = token_new(TOKEN_STRING, raw_literal, length, current_pos);
-                        free(raw_literal);
-                    } else {
-                        token = token_new(TOKEN_ERROR, "unterminated raw string", 24, current_pos);
-                    }
-                }
+                token = lexer_raw_string_token(lexer, current_pos);
                 break;
 
             case '\'':
-                {
-                    size_t length;
-                    char* char_literal = lexer_read_char_literal(lexer, &length);
-                    long rune_val;
-                    const char* rune_err = NULL;
-                    if (char_literal && lexer_decode_char_value(char_literal, length, &rune_val, &rune_err)) {
-                        // A rune literal is an untyped integer constant (rune = int32
-                        // = `int` today): emit it as TOKEN_INT carrying the decimal
-                        // value, so it flows through the existing int path (parser
-                        // INT_LITERAL rule, TYPE_INT32, arithmetic, fmt.Println).
-                        // Emitting an int token rather than a distinct CHAR_LITERAL
-                        // grammar terminal means the parser conflict count is
-                        // unaffected. v1 supports single-byte ASCII runes + common
-                        // escapes; multi-byte UTF-8 runes are deferred.
-                        char int_str[16];
-                        int n = snprintf(int_str, sizeof(int_str), "%ld", rune_val);
-                        token = token_new(TOKEN_INT, int_str, (size_t)n, current_pos);
-                    } else {
-                        const char* why = rune_err ? rune_err
-                                        : lexer->literal_error ? lexer->literal_error
-                                        : "invalid character literal";
-                        token = token_new(TOKEN_ERROR, why, strlen(why), current_pos);
-                    }
-                    if (char_literal) free(char_literal);
-                }
+                token = lexer_rune_token(lexer, current_pos);
                 break;
 
             default: {
                 const LexerOperator* op = lexer_find_operator(lexer);
                 if (lexer_is_letter(lexer->ch)) {
-                    size_t length;
-                    char* identifier = lexer_read_identifier(lexer, &length);
-                    if (identifier) {
-                        TokenType type = token_is_keyword(identifier) ? 
-                                       token_keyword_type(identifier) : TOKEN_IDENT;
-                        token = token_new(type, identifier, length, current_pos);
-                        free(identifier);
-                    } else {
-                        token = token_new(TOKEN_ERROR, "invalid identifier", 18, current_pos);
-                    }
+                    token = lexer_identifier_token(lexer, current_pos);
                 } else if (lexer_is_digit(lexer->ch)) {
-                    size_t length;
-                    int is_float;
-                    char* number = lexer_read_number(lexer, &length, &is_float);
-                    const char* bad = number ? lexer_number_error(number, is_float) : NULL;
-                    if (number && bad) {
-                        token = token_new(TOKEN_ERROR, bad, strlen(bad), current_pos);
-                        free(number);
-                    } else if (number) {
-                        TokenType type = is_float ? TOKEN_FLOAT : TOKEN_INT;
-                        token = token_new(type, number, length, current_pos);
-                        free(number);
-                    } else {
-                        token = token_new(TOKEN_ERROR, "invalid number", 14, current_pos);
-                    }
+                    token = lexer_number_token(lexer, current_pos);
                 } else if (op) {
                     token = lexer_operator_token(lexer, op, current_pos);
                 } else {
-                    // Capture the offending byte as the token's literal (instead of
-                    // NULL) so the P0.4 gate below can name it in the diagnostic —
-                    // e.g. `#` — rather than printing an empty/placeholder string.
-                    char unknown_ch[2] = { lexer->ch, '\0' };
-                    token = token_new(TOKEN_UNKNOWN, unknown_ch, 1, current_pos);
-                    lexer_read_char(lexer);
+                    token = lexer_unknown_token(lexer, current_pos);
                 }
                 break;
             }
