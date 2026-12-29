@@ -3080,6 +3080,24 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
     return false;
 }
 
+// string(x) where x is ANY integer kind (Task 2, port unblocker). The
+// checker has already validated x (any integer kind, including
+// TYPE_CHAR) and stamped TYPE_STRING on expr->node_type — see the
+// "string(x)" arm in expression_checker.c, placed ahead of ITS
+// generic numeric-conversion gate for the same reason this arm is
+// placed ahead of the generic numeric-conversion codegen below.
+// Unlike a numeric conversion, the target width isn't the operand's
+// final representation: the runtime helper goo_string_from_rune
+// does the real work (UTF-8-encodes the value as a Unicode code
+// point), so this lowering only widens/narrows the operand to the
+// i32 that helper expects (codegen_numeric_convert, reused from the
+// numeric-conversion path below) and calls it. Scope: rune/byte->
+// string ONLY — []byte(s)/string([]byte) are out of scope and never
+// reach here (the checker rejects a non-integer/non-char source).
+//
+// Mirror the checker's shadowing gate (see the numeric-conversion
+// comment below for the rationale): a user `func string(...)` makes
+// `string(x)` an ordinary call, not a conversion.
 static ValueInfo* lower_string_conversion(CodeGenerator* codegen, TypeChecker* checker,
                                           CallExprNode* call) {
     ValueInfo* src = codegen_generate_expression(codegen, checker, call->args);
@@ -3261,74 +3279,46 @@ static ValueInfo* lower_append(CodeGenerator* codegen, TypeChecker* checker, AST
     return value_info_new(NULL, result, slice_t);
 }
 
-static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                                  CallExprNode* call, ValueInfo** result) {
-    IdentifierNode* func_name = (IdentifierNode*)call->function;
-    if (strcmp(func_name->name, "make_chan") == 0) {
-        *result = codegen_generate_make_chan_call(codegen, checker, expr);
-        return true;
+// Builtin numeric type conversion `T(x)` (F2). The type checker has
+// already validated the single numeric/char argument and stamped the
+// target type on expr->node_type. Evaluate the operand and emit the
+// appropriate cast.
+//
+// Mirror the checker's shadowing gate: Go permits a user symbol to
+// shadow a predeclared type name, so `func int(n int) int` makes
+// `int(5)` a CALL, not a conversion. The name alone is not enough to
+// decide — consult the symbol table (call_codegen_name_is_user_
+// shadowed above: a non-builtin hit means the name is shadowed). At
+// codegen time every top-level function lives in the (persisted)
+// global scope regardless of source order, so this needs no
+// forward-reference fallback: fall through to the ordinary call path
+// instead of silently converting. Without this, `int(5)` printed 5
+// (conversion) rather than 105 (the user's function) — a silent
+// miscompile of code that is legal in Go.
+static ValueInfo* lower_numeric_conversion(CodeGenerator* codegen, TypeChecker* checker,
+                                           ASTNode* expr, CallExprNode* call) {
+    Type* target = expr->node_type;
+    if (!target) {
+        codegen_error(codegen, expr->pos, "conversion: missing resolved target type");
+        return NULL;
     }
-    // string(x) where x is ANY integer kind (Task 2, port unblocker). The
-    // checker has already validated x (any integer kind, including
-    // TYPE_CHAR) and stamped TYPE_STRING on expr->node_type — see the
-    // "string(x)" arm in expression_checker.c, placed ahead of ITS
-    // generic numeric-conversion gate for the same reason this arm is
-    // placed ahead of the generic numeric-conversion codegen below.
-    // Unlike a numeric conversion, the target width isn't the operand's
-    // final representation: the runtime helper goo_string_from_rune
-    // does the real work (UTF-8-encodes the value as a Unicode code
-    // point), so this lowering only widens/narrows the operand to the
-    // i32 that helper expects (codegen_numeric_convert, reused from the
-    // numeric-conversion path below) and calls it. Scope: rune/byte->
-    // string ONLY — []byte(s)/string([]byte) are out of scope and never
-    // reach here (the checker rejects a non-integer/non-char source).
-    //
-    // Mirror the checker's shadowing gate (see the numeric-conversion
-    // comment below for the rationale): a user `func string(...)` makes
-    // `string(x)` an ordinary call, not a conversion.
-    if (strcmp(func_name->name, "string") == 0 && call->args && !call->args->next
-        && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        *result = lower_string_conversion(codegen, checker, call);
-        return true;
+    ValueInfo* src = codegen_generate_expression(codegen, checker, call->args);
+    if (!src) return NULL;
+    LLVMValueRef sval = src->llvm_value;
+    if (src->is_lvalue && src->goo_type) {
+        LLVMTypeRef st = codegen_type_to_llvm(codegen, src->goo_type);
+        if (st) sval = LLVMBuildLoad2(codegen->builder, st, sval, "conv_load");
     }
-    // Builtin numeric type conversion `T(x)` (F2). The type checker has
-    // already validated the single numeric/char argument and stamped the
-    // target type on expr->node_type. Evaluate the operand and emit the
-    // appropriate cast.
-    //
-    // Mirror the checker's shadowing gate: Go permits a user symbol to
-    // shadow a predeclared type name, so `func int(n int) int` makes
-    // `int(5)` a CALL, not a conversion. The name alone is not enough to
-    // decide — consult the symbol table (call_codegen_name_is_user_
-    // shadowed above: a non-builtin hit means the name is shadowed). At
-    // codegen time every top-level function lives in the (persisted)
-    // global scope regardless of source order, so this needs no
-    // forward-reference fallback: fall through to the ordinary call path
-    // instead of silently converting. Without this, `int(5)` printed 5
-    // (conversion) rather than 105 (the user's function) — a silent
-    // miscompile of code that is legal in Go.
-    if (is_builtin_conv_name(func_name->name) && call->args && !call->args->next
-        && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        Type* target = expr->node_type;
-        if (!target) {
-            codegen_error(codegen, expr->pos, "conversion: missing resolved target type");
-            *result = NULL;
-            return true;
-        }
-        ValueInfo* src = codegen_generate_expression(codegen, checker, call->args);
-        if (!src) { *result = NULL; return true; }
-        LLVMValueRef sval = src->llvm_value;
-        if (src->is_lvalue && src->goo_type) {
-            LLVMTypeRef st = codegen_type_to_llvm(codegen, src->goo_type);
-            if (st) sval = LLVMBuildLoad2(codegen->builder, st, sval, "conv_load");
-        }
-        LLVMTypeRef to_l = codegen_type_to_llvm(codegen, target);
-        if (!to_l) { value_info_free(src); *result = NULL; return true; }
-        LLVMValueRef out = codegen_numeric_convert(codegen, sval, src->goo_type, target, to_l);
-        value_info_free(src);
-        *result = value_info_new(NULL, out, target);
-        return true;
-    }
+    LLVMTypeRef to_l = codegen_type_to_llvm(codegen, target);
+    if (!to_l) { value_info_free(src); return NULL; }
+    LLVMValueRef out = codegen_numeric_convert(codegen, sval, src->goo_type, target, to_l);
+    value_info_free(src);
+    return value_info_new(NULL, out, target);
+}
+
+static bool lower_named_conversion(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                   CallExprNode* call, const IdentifierNode* func_name,
+                                   ValueInfo** result) {
     // Conversion to a NAMED non-struct type: `IntSlice(xs)`, `MyInt(n)`.
     // The checker admitted it and stamped the named target on the node
     // (see its named-type conversion arm), so the only question here is
@@ -3373,6 +3363,27 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
             return true;
         }
     }
+    return false;
+}
+
+static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                  CallExprNode* call, ValueInfo** result) {
+    IdentifierNode* func_name = (IdentifierNode*)call->function;
+    if (strcmp(func_name->name, "make_chan") == 0) {
+        *result = codegen_generate_make_chan_call(codegen, checker, expr);
+        return true;
+    }
+    if (strcmp(func_name->name, "string") == 0 && call->args && !call->args->next
+        && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
+        *result = lower_string_conversion(codegen, checker, call);
+        return true;
+    }
+    if (is_builtin_conv_name(func_name->name) && call->args && !call->args->next
+        && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
+        *result = lower_numeric_conversion(codegen, checker, expr, call);
+        return true;
+    }
+    if (lower_named_conversion(codegen, checker, expr, call, func_name, result)) return true;
     if (strcmp(func_name->name, "new") == 0) {
         // new(T) -> heap-allocated *T. The type checker stored the result
         // type (*T) on the node; allocate sizeof(T) and return the raw
