@@ -440,6 +440,24 @@ static int lexer_skip_comment(Lexer* lexer) {
     return 1;
 }
 
+// Each '(' and '{' pushes an entry on the ASI stack (see include/lexer.h
+// asi_ctx). member_lines is true for a bracket whose lines are members: a '{'
+// after `struct` or `interface`, or a '(' after `var`, which opens a grouped var
+// block. All other brackets (call args, parenthesized expressions, const/import
+// groups, func param lists) push a no-emit (0) entry.
+static void lexer_open_bracket(Lexer* lexer, int member_lines) {
+    if (lexer->asi_depth >= 0 && lexer->asi_depth < (int)sizeof(lexer->asi_ctx)) {
+        lexer->asi_ctx[lexer->asi_depth] = member_lines ? 1 : 0;
+    }
+    lexer->asi_depth++;
+}
+
+static void lexer_close_bracket(Lexer* lexer) {
+    if (lexer->asi_depth > 0) {
+        lexer->asi_depth--;
+    }
+}
+
 Token* lexer_next_token(Lexer* lexer) {
     // A loop and not recursion: a long run of blank lines or of comments
     // overflowed the stack.
@@ -473,36 +491,23 @@ Token* lexer_next_token(Lexer* lexer) {
             // Single character tokens
             case '(':
                 token = token_new(TOKEN_LPAREN, "(", 1, current_pos);
-                // Var-group-scoped ASI: a '(' immediately following `var` opens a
-                // grouped var block (`var ( ... )`), sharing the same depth stack
-                // as struct/interface '{' (see include/lexer.h asi_ctx). All
-                // other '(' (call args, parenthesized expressions, const/import
-                // groups, func param lists) push a no-emit (0) entry.
-                if (lexer->asi_depth >= 0 && lexer->asi_depth < (int)sizeof(lexer->asi_ctx)) {
-                    lexer->asi_ctx[lexer->asi_depth] =
-                        (lexer->prev_token_type == TOKEN_VAR) ? 1 : 0;
-                }
-                lexer->asi_depth++;
+                lexer_open_bracket(lexer, lexer->prev_token_type == TOKEN_VAR);
                 lexer_read_char(lexer);
                 break;
             case ')':
                 token = token_new(TOKEN_RPAREN, ")", 1, current_pos);
-                if (lexer->asi_depth > 0) lexer->asi_depth--;
+                lexer_close_bracket(lexer);
                 lexer_read_char(lexer);
                 break;
             case '{':
                 token = token_new(TOKEN_LBRACE, "{", 1, current_pos);
-                if (lexer->asi_depth >= 0 && lexer->asi_depth < (int)sizeof(lexer->asi_ctx)) {
-                    lexer->asi_ctx[lexer->asi_depth] =
-                        (lexer->prev_token_type == TOKEN_STRUCT ||
-                         lexer->prev_token_type == TOKEN_INTERFACE) ? 1 : 0;
-                }
-                lexer->asi_depth++;
+                lexer_open_bracket(lexer, lexer->prev_token_type == TOKEN_STRUCT ||
+                                          lexer->prev_token_type == TOKEN_INTERFACE);
                 lexer_read_char(lexer);
                 break;
             case '}':
                 token = token_new(TOKEN_RBRACE, "}", 1, current_pos);
-                if (lexer->asi_depth > 0) lexer->asi_depth--;
+                lexer_close_bracket(lexer);
                 lexer_read_char(lexer);
                 break;
             case '[':
