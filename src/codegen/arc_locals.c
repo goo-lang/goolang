@@ -38,8 +38,12 @@ bool codegen_arc_release_object(CodeGenerator* codegen, LLVMValueRef obj, const 
     LLVMTypeRef one_ptr_ty = LLVMFunctionType(void_ty, &ptr_ty, 1, 0);
     if (!dtor) {
         LLVMValueRef rel = LLVMGetNamedFunction(codegen->module, "goo_release");
-        if (!rel) rel = LLVMAddFunction(codegen->module, "goo_release", one_ptr_ty);
-        if (!rel) return false;
+        if (!rel) {
+            rel = LLVMAddFunction(codegen->module, "goo_release", one_ptr_ty);
+        }
+        if (!rel) {
+            return false;
+        }
         LLVMBuildCall2(codegen->builder, one_ptr_ty, rel, &obj, 1, "");
         return true;
     }
@@ -51,10 +55,16 @@ bool codegen_arc_release_object(CodeGenerator* codegen, LLVMValueRef obj, const 
     LLVMTypeRef relw_params[] = { ptr_ty, LLVMPointerType(one_ptr_ty, 0) };
     LLVMTypeRef relw_ty = LLVMFunctionType(void_ty, relw_params, 2, 0);
     LLVMValueRef dfn = LLVMGetNamedFunction(codegen->module, dtor);
-    if (!dfn) dfn = LLVMAddFunction(codegen->module, dtor, one_ptr_ty);
+    if (!dfn) {
+        dfn = LLVMAddFunction(codegen->module, dtor, one_ptr_ty);
+    }
     LLVMValueRef relw = LLVMGetNamedFunction(codegen->module, "goo_release_with");
-    if (!relw) relw = LLVMAddFunction(codegen->module, "goo_release_with", relw_ty);
-    if (!dfn || !relw) return false;
+    if (!relw) {
+        relw = LLVMAddFunction(codegen->module, "goo_release_with", relw_ty);
+    }
+    if (!dfn || !relw) {
+        return false;
+    }
     LLVMValueRef args[] = { obj, dfn };
     LLVMBuildCall2(codegen->builder, relw_ty, relw, args, 2, "");
     return true;
@@ -439,7 +449,8 @@ static bool codegen_arc_zero_slot(CodeGenerator* codegen, LLVMValueRef slot, LLV
 // or string can be a VIEW, and then the 16 bytes before its pointer are data of
 // the program. Only a caller with an ownership proof (the release plan) may
 // use the pointer to reach a header.
-static bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, Type* goo_type, int* field_out) {
+static bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, const Type* goo_type,
+                                            int* field_out) {
     if (!value_ty || !field_out) return false;
 
     if (LLVMGetTypeKind(value_ty) == LLVMPointerTypeKind) {
@@ -537,7 +548,9 @@ static bool codegen_arc_classify_heap_field(LLVMTypeRef value_ty, Type* goo_type
 // The GOO_ARC_DEBUG line of one binding, with the verdict that decides its slot.
 static void arc_debug_verdict(const CodeGenerator* codegen, const char* fn,
                               const char* name, ReleaseVerdict verdict) {
-    if (!getenv("GOO_ARC_DEBUG")) return;
+    if (!getenv("GOO_ARC_DEBUG")) {
+        return;
+    }
     // THE REASON SET IS ON THIS LINE ON PURPOSE. `RELEASE_NO_ESCAPES` does
     // not distinguish "a map-key store marked it" from "it leaves the
     // function", and those two want OPPOSITE actions -- that conflation is
@@ -560,9 +573,13 @@ static void arc_debug_verdict(const CodeGenerator* codegen, const char* fn,
 
 void codegen_arc_note_param(const CodeGenerator* codegen, const ValueInfo* info) {
 #if LLVM_AVAILABLE
-    if (!codegen || !codegen->release_plan || !info || !info->name) return;
+    if (!codegen || !codegen->release_plan || !info || !info->name) {
+        return;
+    }
     const FunctionInfo* fi = codegen->current_function_info;
-    if (!fi || !fi->name) return;
+    if (!fi || !fi->name) {
+        return;
+    }
     // Not a question for the plan. It answers by name, so for a parameter that a
     // local shadows it gives the verdict of the local.
     arc_debug_verdict(codegen, fi->name, info->name, RELEASE_NO_NO_BINDING);
@@ -576,7 +593,9 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 #if LLVM_AVAILABLE
     if (!codegen || !codegen->release_plan || !info || !info->name || !info->llvm_value) return;
     FunctionInfo* fi = codegen->current_function_info;
-    if (!fi || !fi->name) return;
+    if (!fi || !fi->name) {
+        return;
+    }
 
     // WHY THIS PRINTS BEFORE THE BAIL. Two different modules can refuse the
     // same local, and until this line they were indistinguishable from the
@@ -591,13 +610,17 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
     arc_debug_verdict(codegen, fi->name, info->name,
                       release_plan_verdict(codegen->release_plan, codegen_plan_key(codegen), info->name));
 
-    if (!release_plan_should_release(codegen->release_plan, codegen_plan_key(codegen), info->name)) return;
+    if (!release_plan_should_release(codegen->release_plan, codegen_plan_key(codegen), info->name)) {
+        return;
+    }
 
     if (LLVMGetValueKind(info->llvm_value) != LLVMInstructionValueKind) return;
     if (LLVMGetInstructionOpcode(info->llvm_value) != LLVMAlloca) return;
     // Fail closed: with no answer there is no release, which is a leak.
     if (!codegen->object_address_lives_on ||
-        codegen->object_address_lives_on(codegen, info->name)) return;
+        codegen->object_address_lives_on(codegen, info->name)) {
+        return;
+    }
     LLVMTypeRef slot_ty = LLVMGetAllocatedType(info->llvm_value);
     if (!slot_ty) return;
 
