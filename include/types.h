@@ -1346,25 +1346,7 @@ typedef struct {
     int sign;
 } GooConstInt;
 
-// Go untyped-int-constant representability machinery (type_checker.c): an
-// untyped integer constant (a bare literal, a unary-minus over one, or
-// constant arithmetic recursively built from those) unifies with a
-// DIFFERENTLY-KINDED integer target iff its folded value is representable
-// there — the rule `return 300` (int8 fn), `case 300:` (int8 tag), and
-// `ch <- 300` (chan int8) all share. Originally `static` to type_checker.c
-// (return_stmt's and switch_stmt's own gates live in that TU); promoted
-// here, unchanged, for Task 1 (chan-send representability, correctness-
-// followups arc 3) so expression_checker.c's type_check_channel_send_op can
-// reuse the identical gate instead of forking a copy — see that function's
-// call site and type_check_switch_stmt's doc comment (type_checker.c) for
-// the full case tables and the negated/bare_literal conjunction rationale.
-// The range test and its two shape tests are in src/types/const_range.h.
-int untyped_const_is_int_expr(ASTNode* node);
-
-// Gives an untyped constant that a variable shifts (`1 << n`) the integer type
-// `expected` of its context. Returns 1 when it did so, 0 when `value` has no
-// such form, and -1 after a diagnostic.
-int untyped_const_adapt_shift(TypeChecker* checker, ASTNode* value, Type* expected);
+// The type of an untyped constant is in src/types/untyped_const.h.
 
 // Whether `value`, of type `type`, is an integer of another width than `target`
 // (or than the base type of a `?T` target) and is not a constant that fits.
@@ -1374,63 +1356,12 @@ int untyped_const_adapt_shift(TypeChecker* checker, ASTNode* value, Type* expect
 // fit (reported here).
 int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target);
 
-// Stamp an untyped-int-constant-rooted expression subtree (is_untyped_int_
-// const_expr's exact shape) to `target` at every level, so codegen emits the
-// constant at the unified target's width. Only call AFTER int_const_fits_
-// expected has confirmed representability — see type_check_switch_stmt
-// (type_checker.c) for the full rationale; promoted alongside the
-// predicates above for the same cross-TU reuse (Task 1).
-void untyped_const_stamp_int(TypeChecker* checker, ASTNode* node, Type* target);
-// Give an integer constant that fits `target` the literal of its result (see
-// ast_constant_slot), so that no part of it is computed in the width of `target`.
-// False if `value` is no such constant or if its exact value is unknown. Each path that
-// makes a constant narrow calls this one, also an argument of a C function.
-bool untyped_const_store_int(TypeChecker* checker, ASTNode* value, Type* target);
-
-// Correctness arc 4 (j): the shared chan-send representability gate — the
-// arc-3 literal gate deduped from its two send-sink copies and extended to
-// const-IDENTIFIER-bearing constant expressions (admission = "the checker-
-// aware folder folds it", closing the `const k = 300; ch <- k` fail-open).
-// Returns 0 = not applicable (caller falls through to its type_compatible
-// check), 1 = representable and handled (literal-only shapes stamped),
-// -1 = rejected (diagnostic already reported). See the definition
-// (type_checker.c) for the negated/bare_literal reconstruction rules.
-int untyped_const_gate_send(TypeChecker* checker, ASTNode* value_expr,
-                             Type* value_type, Type* elem_type);
-
-// Arc 5 (h): the shared screen->fold->reconstruct->fit core behind every
-// ident-aware constant sink (the chan-send gate above; the typed-const and
-// var decl gates). Returns 0 = not applicable (not a foldable constant /
-// non-integer target / comptime-param-tainted — caller falls back to its
-// ordinary path), 1 = folded value fits `target`, -1 = overflow (the
-// "constant %lld overflows %s" diagnostic already emitted at expr's
-// position). See the definition (type_checker.c) for the negated/
-// bare_literal reconstruction rules per shape class.
-int untyped_const_check_int_fits(TypeChecker* checker, ASTNode* expr,
-                              Type* target);
-
 // The type node of the `type name ...` declaration of the unit that is checked now,
 // or NULL.
 struct ASTNode* type_checker_declared_type_node(const TypeChecker* checker, const char* name);
 // A declaration of a program can take the name of a builtin such as len or close:
 // remove the builtin from the current scope.
 void type_checker_evict_builtin(TypeChecker* checker, const char* name);
-// Adapt a constant initializer to the declared type. 0 after a diagnostic.
-int untyped_const_adapt_initializer(TypeChecker* checker, ASTNode* value, Type* declared);
-// An untyped integer constant in the variable part of a C call has 32 bits. 0: `value`
-// is no untyped integer constant. 1: it has 32 bits now. -1: too large, reported.
-int untyped_const_adapt_to_word(TypeChecker* checker, ASTNode* value);
-// The other exports of the untyped-constant code; see the definitions.
-int untyped_const_is_int_rooted(TypeChecker* checker, ASTNode* n, int for_float_context);
-int untyped_const_is_float_rooted(ASTNode* n);
-int untyped_const_adapt_int(TypeChecker* checker, ASTNode* n, Type* target, int negated, int checkable);
-int untyped_const_adapt_float(TypeChecker* checker, ASTNode* n, Type* target, int negated);
-Type* untyped_const_float_of_context(Type* t);
-bool untyped_const_is_for_float(TypeChecker* checker, ASTNode* n, const Type* type, const Type* other);
-Type* untyped_const_to_float(TypeChecker* checker, ASTNode* value, Type* type, Type* context);
-int untyped_const_adapt_float_case(TypeChecker* checker, ASTNode* case_expr, Type* tag_type);
-int untyped_const_adapt_named_shift(TypeChecker* checker, ASTNode* value, Type* expected);
-int untyped_const_is_zero(TypeChecker* checker, ASTNode* node);
 
 // Comptime value params Task 3 (fix round 2): does `t` contain a TYPE_ARRAY
 // anywhere in its structure (through nested arrays, slices, pointers,

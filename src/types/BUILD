@@ -310,6 +310,22 @@ goo_cc_library(
     ],
 )
 
+# An untyped constant gets the type of its context.
+goo_cc_library(
+    name = "untyped_const",
+    srcs = ["untyped_const.c"],
+    hdrs = ["untyped_const.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":const_fold",
+        ":const_range",
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+        "//src/ast",
+    ],
+)
+
 # The type rules of the binary operators.
 goo_cc_library(
     name = "operator_types",
@@ -397,6 +413,7 @@ goo_cc_library(
         ":tc_fctx",
         ":terminating_stmt",
         ":types",
+        ":untyped_const",
         "//include:c_abi_h",
         "//include:comptime_h",
         "//include:diagnostic_h",
