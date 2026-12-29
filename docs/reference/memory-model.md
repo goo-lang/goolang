@@ -329,7 +329,7 @@ length while the block count holds. The figures in this section are for a progra
   copy that holds p. Now each method value marks its base, and everything that
   the base holds, unless `param_escape_method_keeps_receiver` proves that the
   method keeps and returns nothing. That proof covers the methods of the analysed
-  package only. It keeps the release of p, and the stack slot of h, for a method
+  file only. It keeps the release of p, and the stack slot of h, for a method
   that only reads. param_escape itself asks for no proof: the parameter in
   `func f(h H) { g := h.read; g() }` counts as kept.
   COSTS: a method that calls another method of its receiver has no proof, because
