@@ -2153,6 +2153,66 @@ static bool lower_fmt_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
     return false;
 }
 
+static ValueInfo* lower_testing_run(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                    CallExprNode* call) {
+    // testing.Run(name string, fn func(*T)). `fn` is a Goo function
+    // VALUE — the universal fat pointer {fn_ptr, env_ptr}, called as
+    // fn_ptr(env, args...). Both halves are extracted and passed
+    // separately, because the runtime is what performs the call:
+    // handing it only fn_ptr would put the test pointer in the
+    // thunk's env parameter instead of its argument.
+    if (!call->args || !call->args->next) {
+        codegen_error(codegen, expr->pos, "internal: testing.Run needs (name, func)");
+        return NULL;
+    }
+    ValueInfo* nv = codegen_generate_expression(codegen, checker, call->args);
+    if (!nv) return NULL;
+    LLVMValueRef name_val = nv->llvm_value;
+    if (nv->is_lvalue && nv->goo_type) {
+        LLVMTypeRef nt = codegen_type_to_llvm(codegen, nv->goo_type);
+        if (nt) name_val = LLVMBuildLoad2(codegen->builder, nt, name_val, "trun.name");
+    }
+    value_info_free(nv);
+
+    ValueInfo* fv = codegen_generate_expression(codegen, checker, call->args->next);
+    if (!fv) return NULL;
+    LLVMValueRef fnval = fv->llvm_value;
+    if (fv->is_lvalue && fv->goo_type) {
+        LLVMTypeRef ft = codegen_type_to_llvm(codegen, fv->goo_type);
+        if (ft) fnval = LLVMBuildLoad2(codegen->builder, ft, fnval, "trun.fnv");
+    }
+    value_info_free(fv);
+    LLVMValueRef fn_ptr  = LLVMBuildExtractValue(codegen->builder, fnval, 0, "trun.fn");
+    LLVMValueRef env_ptr = LLVMBuildExtractValue(codegen->builder, fnval, 1, "trun.env");
+
+    LLVMContextRef tctx = codegen->context;
+    LLVMTypeRef tvoid = LLVMVoidTypeInContext(tctx);
+    LLVMTypeRef tptr  = LLVMPointerType(LLVMInt8TypeInContext(tctx), 0);
+    LLVMTypeRef tstr  = codegen_get_basic_type(codegen, TYPE_STRING);
+    LLVMTypeRef rparams[] = { tstr, tptr, tptr };
+    LLVMTypeRef rty = LLVMFunctionType(tvoid, rparams, 3, 0);
+    LLVMValueRef rfn = LLVMGetNamedFunction(codegen->module, "goo_testing_run");
+    if (!rfn) rfn = LLVMAddFunction(codegen->module, "goo_testing_run", rty);
+    LLVMValueRef rargs[] = { name_val, fn_ptr, env_ptr };
+    LLVMBuildCall2(codegen->builder, rty, rfn, rargs, 3, "");
+    return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+}
+
+static bool lower_testing_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call, const SelectorExprNode* sel,
+                               const char* dispatch_pkg, ValueInfo** result) {
+    if (strcmp(dispatch_pkg, "testing") == 0 && strcmp(sel->selector, "Summary") == 0) {
+        *result = codegen_generate_stdlib_call(codegen, checker, expr,
+                                            "goo_testing_summary", TYPE_VOID, 0);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "testing") == 0 && strcmp(sel->selector, "Run") == 0) {
+        *result = lower_testing_run(codegen, checker, expr, call);
+        return true;
+    }
+    return false;
+}
+
     // Stdlib package calls. The type checker resolves these against a
     // hardcoded symbol table (see stdlib_package_lookup); codegen routes
     // each known call to its runtime backing. This is the deliberate
@@ -2172,56 +2232,7 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
         if (handled) { *result = pv; return true; }
     }
     if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
-    if (strcmp(dispatch_pkg, "testing") == 0 && strcmp(sel->selector, "Summary") == 0) {
-        *result = codegen_generate_stdlib_call(codegen, checker, expr,
-                                            "goo_testing_summary", TYPE_VOID, 0);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "testing") == 0 && strcmp(sel->selector, "Run") == 0) {
-        // testing.Run(name string, fn func(*T)). `fn` is a Goo function
-        // VALUE — the universal fat pointer {fn_ptr, env_ptr}, called as
-        // fn_ptr(env, args...). Both halves are extracted and passed
-        // separately, because the runtime is what performs the call:
-        // handing it only fn_ptr would put the test pointer in the
-        // thunk's env parameter instead of its argument.
-        if (!call->args || !call->args->next) {
-            codegen_error(codegen, expr->pos, "internal: testing.Run needs (name, func)");
-            *result = NULL;
-            return true;
-        }
-        ValueInfo* nv = codegen_generate_expression(codegen, checker, call->args);
-        if (!nv) { *result = NULL; return true; }
-        LLVMValueRef name_val = nv->llvm_value;
-        if (nv->is_lvalue && nv->goo_type) {
-            LLVMTypeRef nt = codegen_type_to_llvm(codegen, nv->goo_type);
-            if (nt) name_val = LLVMBuildLoad2(codegen->builder, nt, name_val, "trun.name");
-        }
-        value_info_free(nv);
-
-        ValueInfo* fv = codegen_generate_expression(codegen, checker, call->args->next);
-        if (!fv) { *result = NULL; return true; }
-        LLVMValueRef fnval = fv->llvm_value;
-        if (fv->is_lvalue && fv->goo_type) {
-            LLVMTypeRef ft = codegen_type_to_llvm(codegen, fv->goo_type);
-            if (ft) fnval = LLVMBuildLoad2(codegen->builder, ft, fnval, "trun.fnv");
-        }
-        value_info_free(fv);
-        LLVMValueRef fn_ptr  = LLVMBuildExtractValue(codegen->builder, fnval, 0, "trun.fn");
-        LLVMValueRef env_ptr = LLVMBuildExtractValue(codegen->builder, fnval, 1, "trun.env");
-
-        LLVMContextRef tctx = codegen->context;
-        LLVMTypeRef tvoid = LLVMVoidTypeInContext(tctx);
-        LLVMTypeRef tptr  = LLVMPointerType(LLVMInt8TypeInContext(tctx), 0);
-        LLVMTypeRef tstr  = codegen_get_basic_type(codegen, TYPE_STRING);
-        LLVMTypeRef rparams[] = { tstr, tptr, tptr };
-        LLVMTypeRef rty = LLVMFunctionType(tvoid, rparams, 3, 0);
-        LLVMValueRef rfn = LLVMGetNamedFunction(codegen->module, "goo_testing_run");
-        if (!rfn) rfn = LLVMAddFunction(codegen->module, "goo_testing_run", rty);
-        LLVMValueRef rargs[] = { name_val, fn_ptr, env_ptr };
-        LLVMBuildCall2(codegen->builder, rty, rfn, rargs, 3, "");
-        *result = value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
-        return true;
-    }
+    if (lower_testing_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "Exit") == 0) {
         *result = codegen_generate_stdlib_call(codegen, checker, expr,
                                             "goo_exit", TYPE_VOID, 0);
