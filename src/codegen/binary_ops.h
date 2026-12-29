@@ -13,8 +13,9 @@
 void binary_op_fit_int_literal(CodeGenerator* codegen,
                                ASTNode* left_ast, ValueInfo* left,
                                ASTNode* right_ast, ValueInfo* right);
-// Give a float32 and a float64 operand one width: the width of the typed operand if the other
-// one is an untyped constant, else the wider one.
+// Give a float32 and a float64 operand one width. If exactly one of them is an expression of
+// literals (`2.5`, `-(1 + 0.5)`), it gets the width of the other one. Else the narrower one is
+// extended. A named constant is not such an expression.
 void binary_op_fit_float_widths(CodeGenerator* codegen,
                                 ASTNode* left_ast, ValueInfo* left,
                                 ASTNode* right_ast, ValueInfo* right);
@@ -45,7 +46,8 @@ LLVMValueRef binary_op_string_cmp(CodeGenerator* codegen,
 LLVMValueRef binary_op_struct_eq(CodeGenerator* codegen, TypeChecker* checker,
                                  Type* type, LLVMValueRef l, LLVMValueRef r,
                                  int want_equal, Position pos);
-// `==` of the values in two nullables that both hold one.
+// `==` of two payloads of the type `payload_type`: from two nullables, or from a nullable and a
+// plain value. The caller handles nil.
 LLVMValueRef binary_op_nullable_payload_eq(CodeGenerator* codegen, const Type* payload_type,
                                            LLVMValueRef a, LLVMValueRef b, ASTNode* expr);
 
