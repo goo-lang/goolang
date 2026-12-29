@@ -1979,24 +1979,138 @@ static ValueInfo* lower_strings_join(CodeGenerator* codegen, TypeChecker* checke
     return value_info_new(NULL, result, type_checker_get_builtin(checker, TYPE_STRING));
 }
 
-    // Stdlib package calls. The type checker resolves these against a
-    // hardcoded symbol table (see stdlib_package_lookup); codegen routes
-    // each known call to its runtime backing. This is the deliberate
-    // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
-    // so package method calls become direct runtime intrinsic emits.
-static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                               CallExprNode* call, SelectorExprNode* sel, ValueInfo** result) {
-    const char* dispatch_pkg = sel->package_path;
-    // stdlib Phase 0 (Task 5): a call into a source-compiled package
-    // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
-    // no such symbol exists we fall through to the hardcoded stdlib shim
-    // arms below (the per-symbol FALLBACK, left untouched).
-    {
-        int handled = 0;
-        ValueInfo* pv = codegen_generate_pkg_selector_call(
-            codegen, checker, expr, sel, &handled);
-        if (handled) { *result = pv; return true; }
+static ValueInfo* lower_fmt_fprint(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                   const SelectorExprNode* sel) {
+    CallExprNode* fcall = (CallExprNode*)expr;
+    ASTNode* writer = fcall->args;
+    if (!writer) {
+        codegen_error(codegen, expr->pos,
+                      "fmt.%s: missing writer argument", sel->selector);
+        return NULL;
     }
+
+    // A shallow copy whose arg list SKIPS the writer, handed to the
+    // existing lowering. Those functions read call->args and
+    // expr->pos and never inspect call->function, which is the same
+    // property that lets t.Errorf reuse Sprintf. Fprintf's format
+    // is args[1] here, so it becomes args[0] of the copy — exactly
+    // what Sprintf's literal-format check expects.
+    CallExprNode tail = *fcall;
+    tail.args = writer->next;
+    ASTNode* tail_expr = (ASTNode*)&tail;
+
+    ValueInfo* msg =
+        (strcmp(sel->selector, "Fprintf") == 0)
+            ? codegen_generate_sprintf_call(codegen, checker, tail_expr)
+        : (strcmp(sel->selector, "Fprintln") == 0)
+            ? codegen_generate_fmt_sprintln_call(codegen, checker, tail_expr)
+            : codegen_generate_fmt_sprint_call(codegen, checker, tail_expr);
+    if (!msg) return NULL;
+
+    // Lower to `w.Write([]byte(<formatted>))`.
+    //
+    // This is the whole reason the C shim never learns to dispatch
+    // a Goo method: the formatting stays in the existing Sprint
+    // lowering above, and the WRITE becomes an ordinary interface
+    // dispatch on the Goo side, where codegen_interface_dispatch
+    // already works. The writer used to be a compile-time constant
+    // file descriptor; now any io.Writer is accepted and the
+    // implementation is whatever the value holds.
+    ValueInfo* wv = codegen_generate_expression(codegen, checker, writer);
+    if (!wv) { value_info_free(msg); return NULL; }
+    LLVMValueRef wval = wv->llvm_value;
+    Type* wtype = wv->goo_type;
+    if (wv->is_lvalue && wtype) {
+        LLVMTypeRef wl = codegen_type_to_llvm(codegen, wtype);
+        if (wl) wval = LLVMBuildLoad2(codegen->builder, wl, wval, "fp.w");
+    }
+
+    // The formatted message is a Goo string {ptr, len}; Write wants
+    // a []byte {ptr, len, cap}. Same bytes, one field wider — build
+    // the slice header directly instead of routing through a
+    // string-to-[]byte conversion that would copy.
+    LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+    LLVMValueRef sptr = LLVMBuildExtractValue(codegen->builder, msg->llvm_value, 0, "fp.ptr");
+    LLVMValueRef slen = LLVMBuildExtractValue(codegen->builder, msg->llvm_value, 1, "fp.len");
+    Type* byte_t = type_checker_get_builtin(checker, TYPE_UINT8);
+    Type* bytes_t = type_slice(byte_t);
+    LLVMTypeRef bytes_llvm = codegen_type_to_llvm(codegen, bytes_t);
+    LLVMValueRef buf = LLVMGetUndef(bytes_llvm);
+    buf = LLVMBuildInsertValue(codegen->builder, buf, sptr, 0, "fp.b.ptr");
+    buf = LLVMBuildInsertValue(codegen->builder, buf,
+                               LLVMBuildZExtOrBitCast(codegen->builder, slen, i64t, "fp.b.len"),
+                               1, "fp.b.len2");
+    buf = LLVMBuildInsertValue(codegen->builder, buf,
+                               LLVMBuildZExtOrBitCast(codegen->builder, slen, i64t, "fp.b.cap"),
+                               2, "fp.b.cap2");
+
+    ValueInfo* wres = NULL;
+    if (wtype && wtype->kind == TYPE_INTERFACE) {
+        LLVMValueRef dargs[] = { buf };
+        wres = codegen_interface_dispatch(codegen, checker, wval, wtype,
+                                          "Write", dargs, 1, expr);
+    } else {
+        // A CONCRETE writer — os.Stdout is *os.File, and a program
+        // may pass its own type directly. Call its Write, resolved
+        // exactly like any other method symbol.
+        //
+        // Boxing into io.Writer first would be tidier in principle,
+        // but it would make `fmt.Fprintln(os.Stdout, ...)` require
+        // an `import "io"` to have happened somewhere — Go asks for
+        // no such thing, and the checker's writer test is
+        // structural for the same reason.
+        const Type* wbase = (wtype && wtype->kind == TYPE_POINTER)
+                          ? wtype->data.pointer.pointee_type : wtype;
+        const char* wtn = wbase ? type_receiver_name(wbase) : NULL;
+        char* wmangled = wtn ? type_method_mangled_name(wtn, "Write") : NULL;
+        LLVMValueRef wfn = NULL;
+        Variable* wmv = NULL;
+        if (wmangled) {
+            Package* wowner = type_receiver_owner_package(wbase);
+            if (wowner) {
+                char* wsym = codegen_pkg_mangled_symbol(wowner->import_path, wmangled);
+                if (wsym) { wfn = LLVMGetNamedFunction(codegen->module, wsym); free(wsym); }
+            } else {
+                wfn = LLVMGetNamedFunction(codegen->module, wmangled);
+            }
+            wmv = type_checker_lookup_method(checker, wbase, "Write", wmangled);
+            // Seeded shim method (os.File.Write): no compiled
+            // function exists, so emit its adapter — the same
+            // helper the interface thunk builder uses.
+            if (!wfn && wmv && wmv->type) {
+                Package* wowner2 = type_receiver_owner_package(wbase);
+                if (wowner2 && wowner2->import_path)
+                    wfn = codegen_get_or_emit_shim_method_adapter(
+                        codegen, wowner2->import_path, wtn, "Write", wmv->type);
+            }
+            free(wmangled);
+        }
+        if (!wfn) {
+            codegen_error(codegen, expr->pos,
+                          "fmt.%s: cannot resolve the writer's Write method",
+                          sel->selector);
+            value_info_free(wv); value_info_free(msg); return NULL;
+        }
+        // Value receiver declared but a pointer in hand (or the
+        // reverse) is already settled by the checker; pass what we
+        // have, which for *os.File is the runtime global's address.
+        LLVMValueRef cargs[] = { wval, buf };
+        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(wfn), wfn,
+                       cargs, 2, "");
+        wres = value_info_new(NULL, NULL,
+                              type_checker_get_builtin(checker, TYPE_VOID));
+    }
+    value_info_free(wv);
+    value_info_free(msg);
+    if (!wres) return NULL;
+    value_info_free(wres);   // Go's Fprint* result is discarded here
+    return value_info_new(NULL, NULL,
+                          type_checker_get_builtin(checker, TYPE_VOID));
+}
+
+static bool lower_fmt_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                           const SelectorExprNode* sel, const char* dispatch_pkg,
+                           ValueInfo** result) {
     if (strcmp(dispatch_pkg, "fmt") == 0 && strcmp(sel->selector, "Println") == 0) {
         // fmt.Println(arg) ≡ println(arg) for now (single-arg subset).
         *result = codegen_generate_println_call(codegen, checker, expr);
@@ -2033,134 +2147,31 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
         (strcmp(sel->selector, "Fprint") == 0 ||
          strcmp(sel->selector, "Fprintln") == 0 ||
          strcmp(sel->selector, "Fprintf") == 0)) {
-        CallExprNode* fcall = (CallExprNode*)expr;
-        ASTNode* writer = fcall->args;
-        if (!writer) {
-            codegen_error(codegen, expr->pos,
-                          "fmt.%s: missing writer argument", sel->selector);
-            *result = NULL;
-            return true;
-        }
-
-        // A shallow copy whose arg list SKIPS the writer, handed to the
-        // existing lowering. Those functions read call->args and
-        // expr->pos and never inspect call->function, which is the same
-        // property that lets t.Errorf reuse Sprintf. Fprintf's format
-        // is args[1] here, so it becomes args[0] of the copy — exactly
-        // what Sprintf's literal-format check expects.
-        CallExprNode tail = *fcall;
-        tail.args = writer->next;
-        ASTNode* tail_expr = (ASTNode*)&tail;
-
-        ValueInfo* msg =
-            (strcmp(sel->selector, "Fprintf") == 0)
-                ? codegen_generate_sprintf_call(codegen, checker, tail_expr)
-            : (strcmp(sel->selector, "Fprintln") == 0)
-                ? codegen_generate_fmt_sprintln_call(codegen, checker, tail_expr)
-                : codegen_generate_fmt_sprint_call(codegen, checker, tail_expr);
-        if (!msg) { *result = NULL; return true; }
-
-        // Lower to `w.Write([]byte(<formatted>))`.
-        //
-        // This is the whole reason the C shim never learns to dispatch
-        // a Goo method: the formatting stays in the existing Sprint
-        // lowering above, and the WRITE becomes an ordinary interface
-        // dispatch on the Goo side, where codegen_interface_dispatch
-        // already works. The writer used to be a compile-time constant
-        // file descriptor; now any io.Writer is accepted and the
-        // implementation is whatever the value holds.
-        ValueInfo* wv = codegen_generate_expression(codegen, checker, writer);
-        if (!wv) { value_info_free(msg); *result = NULL; return true; }
-        LLVMValueRef wval = wv->llvm_value;
-        Type* wtype = wv->goo_type;
-        if (wv->is_lvalue && wtype) {
-            LLVMTypeRef wl = codegen_type_to_llvm(codegen, wtype);
-            if (wl) wval = LLVMBuildLoad2(codegen->builder, wl, wval, "fp.w");
-        }
-
-        // The formatted message is a Goo string {ptr, len}; Write wants
-        // a []byte {ptr, len, cap}. Same bytes, one field wider — build
-        // the slice header directly instead of routing through a
-        // string-to-[]byte conversion that would copy.
-        LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
-        LLVMValueRef sptr = LLVMBuildExtractValue(codegen->builder, msg->llvm_value, 0, "fp.ptr");
-        LLVMValueRef slen = LLVMBuildExtractValue(codegen->builder, msg->llvm_value, 1, "fp.len");
-        Type* byte_t = type_checker_get_builtin(checker, TYPE_UINT8);
-        Type* bytes_t = type_slice(byte_t);
-        LLVMTypeRef bytes_llvm = codegen_type_to_llvm(codegen, bytes_t);
-        LLVMValueRef buf = LLVMGetUndef(bytes_llvm);
-        buf = LLVMBuildInsertValue(codegen->builder, buf, sptr, 0, "fp.b.ptr");
-        buf = LLVMBuildInsertValue(codegen->builder, buf,
-                                   LLVMBuildZExtOrBitCast(codegen->builder, slen, i64t, "fp.b.len"),
-                                   1, "fp.b.len2");
-        buf = LLVMBuildInsertValue(codegen->builder, buf,
-                                   LLVMBuildZExtOrBitCast(codegen->builder, slen, i64t, "fp.b.cap"),
-                                   2, "fp.b.cap2");
-
-        ValueInfo* wres = NULL;
-        if (wtype && wtype->kind == TYPE_INTERFACE) {
-            LLVMValueRef dargs[] = { buf };
-            wres = codegen_interface_dispatch(codegen, checker, wval, wtype,
-                                              "Write", dargs, 1, expr);
-        } else {
-            // A CONCRETE writer — os.Stdout is *os.File, and a program
-            // may pass its own type directly. Call its Write, resolved
-            // exactly like any other method symbol.
-            //
-            // Boxing into io.Writer first would be tidier in principle,
-            // but it would make `fmt.Fprintln(os.Stdout, ...)` require
-            // an `import "io"` to have happened somewhere — Go asks for
-            // no such thing, and the checker's writer test is
-            // structural for the same reason.
-            const Type* wbase = (wtype && wtype->kind == TYPE_POINTER)
-                              ? wtype->data.pointer.pointee_type : wtype;
-            const char* wtn = wbase ? type_receiver_name(wbase) : NULL;
-            char* wmangled = wtn ? type_method_mangled_name(wtn, "Write") : NULL;
-            LLVMValueRef wfn = NULL;
-            Variable* wmv = NULL;
-            if (wmangled) {
-                Package* wowner = type_receiver_owner_package(wbase);
-                if (wowner) {
-                    char* wsym = codegen_pkg_mangled_symbol(wowner->import_path, wmangled);
-                    if (wsym) { wfn = LLVMGetNamedFunction(codegen->module, wsym); free(wsym); }
-                } else {
-                    wfn = LLVMGetNamedFunction(codegen->module, wmangled);
-                }
-                wmv = type_checker_lookup_method(checker, wbase, "Write", wmangled);
-                // Seeded shim method (os.File.Write): no compiled
-                // function exists, so emit its adapter — the same
-                // helper the interface thunk builder uses.
-                if (!wfn && wmv && wmv->type) {
-                    Package* wowner2 = type_receiver_owner_package(wbase);
-                    if (wowner2 && wowner2->import_path)
-                        wfn = codegen_get_or_emit_shim_method_adapter(
-                            codegen, wowner2->import_path, wtn, "Write", wmv->type);
-                }
-                free(wmangled);
-            }
-            if (!wfn) {
-                codegen_error(codegen, expr->pos,
-                              "fmt.%s: cannot resolve the writer's Write method",
-                              sel->selector);
-                value_info_free(wv); value_info_free(msg); *result = NULL; return true;
-            }
-            // Value receiver declared but a pointer in hand (or the
-            // reverse) is already settled by the checker; pass what we
-            // have, which for *os.File is the runtime global's address.
-            LLVMValueRef cargs[] = { wval, buf };
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(wfn), wfn,
-                           cargs, 2, "");
-            wres = value_info_new(NULL, NULL,
-                                  type_checker_get_builtin(checker, TYPE_VOID));
-        }
-        value_info_free(wv);
-        value_info_free(msg);
-        if (!wres) { *result = NULL; return true; }
-        value_info_free(wres);   // Go's Fprint* result is discarded here
-        *result = value_info_new(NULL, NULL,
-                              type_checker_get_builtin(checker, TYPE_VOID));
+        *result = lower_fmt_fprint(codegen, checker, expr, sel);
         return true;
     }
+    return false;
+}
+
+    // Stdlib package calls. The type checker resolves these against a
+    // hardcoded symbol table (see stdlib_package_lookup); codegen routes
+    // each known call to its runtime backing. This is the deliberate
+    // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
+    // so package method calls become direct runtime intrinsic emits.
+static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call, SelectorExprNode* sel, ValueInfo** result) {
+    const char* dispatch_pkg = sel->package_path;
+    // stdlib Phase 0 (Task 5): a call into a source-compiled package
+    // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
+    // no such symbol exists we fall through to the hardcoded stdlib shim
+    // arms below (the per-symbol FALLBACK, left untouched).
+    {
+        int handled = 0;
+        ValueInfo* pv = codegen_generate_pkg_selector_call(
+            codegen, checker, expr, sel, &handled);
+        if (handled) { *result = pv; return true; }
+    }
+    if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
     if (strcmp(dispatch_pkg, "testing") == 0 && strcmp(sel->selector, "Summary") == 0) {
         *result = codegen_generate_stdlib_call(codegen, checker, expr,
                                             "goo_testing_summary", TYPE_VOID, 0);
