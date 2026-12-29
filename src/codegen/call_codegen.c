@@ -2581,6 +2581,125 @@ static bool lower_errors_call(CodeGenerator* codegen, TypeChecker* checker, ASTN
     return false;
 }
 
+static ValueInfo* lower_time_sleep(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                   CallExprNode* call) {
+    // Duration IS int64 nanoseconds (Go parity), so the argument
+    // needs only the usual lvalue-load, no conversion.
+    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_time_sleep_ns");
+    if (!fn) {
+        LLVMTypeRef params[] = { LLVMInt64TypeInContext(codegen->context) };
+        LLVMTypeRef fn_type = LLVMFunctionType(
+            LLVMVoidTypeInContext(codegen->context), params, 1, 0);
+        fn = LLVMAddFunction(codegen->module, "goo_time_sleep_ns", fn_type);
+    }
+    if (!call->args) {
+        codegen_error(codegen, expr->pos, "time.Sleep: expected a Duration argument");
+        return NULL;
+    }
+    ValueInfo* dv = codegen_generate_expression(codegen, checker, call->args);
+    if (!dv) return NULL;
+    LLVMValueRef d = dv->llvm_value;
+    if (dv->is_lvalue && dv->goo_type) {
+        LLVMTypeRef dt = codegen_type_to_llvm(codegen, dv->goo_type);
+        if (dt) d = LLVMBuildLoad2(codegen->builder, dt, d, "sleep.d_load");
+    }
+    value_info_free(dv);
+    LLVMValueRef sleep_args[] = { d };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, sleep_args, 1, "");
+    return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+}
+
+static ValueInfo* lower_time_after(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                   CallExprNode* call) {
+    // goo_time_after(i64 ns) -> goo_channel_t*. The runtime makes a
+    // capacity-1 channel and spawns the timer goroutine; nothing
+    // about select changes, because the result IS an ordinary
+    // channel and `case <-time.After(d)` takes the ordinary receive
+    // path. See goo_time_after's comment (src/runtime/time_shim.c)
+    // for why this is a real channel rather than goo_select's
+    // timeout_ns.
+    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_time_after");
+    if (!fn) {
+        LLVMTypeRef params[] = { LLVMInt64TypeInContext(codegen->context) };
+        LLVMTypeRef fn_type = LLVMFunctionType(
+            LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0),
+            params, 1, 0);
+        fn = LLVMAddFunction(codegen->module, "goo_time_after", fn_type);
+    }
+    if (!call->args) {
+        codegen_error(codegen, expr->pos, "time.After: expected a Duration argument");
+        return NULL;
+    }
+    ValueInfo* dv = codegen_generate_expression(codegen, checker, call->args);
+    if (!dv) return NULL;
+    LLVMValueRef d = dv->llvm_value;
+    if (dv->is_lvalue && dv->goo_type) {
+        LLVMTypeRef dt = codegen_type_to_llvm(codegen, dv->goo_type);
+        if (dt) d = LLVMBuildLoad2(codegen->builder, dt, d, "after.d_load");
+    }
+    value_info_free(dv);
+    Type* chan_type = expr->node_type;
+    if (!chan_type) {
+        codegen_error(codegen, expr->pos,
+                      "internal: time.After missing resolved channel type");
+        return NULL;
+    }
+    LLVMValueRef after_args[] = { d };
+    LLVMValueRef ch = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn),
+                                     fn, after_args, 1, "time.after_ch");
+    return value_info_new(NULL, ch, chan_type);
+}
+
+static ValueInfo* lower_time_now(CodeGenerator* codegen, ASTNode* expr) {
+    // goo_time_unix_ns() int64 -> wrap into the single-field
+    // Time struct {i64 _nanos}. expr->node_type is already the
+    // checker-resolved Time struct type (the package-export
+    // lookup stamped it) — reuse it rather than re-deriving,
+    // mirroring os.Args's use of expr->node_type above.
+    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_time_unix_ns");
+    if (!fn) {
+        LLVMTypeRef fn_type = LLVMFunctionType(
+            LLVMInt64TypeInContext(codegen->context), NULL, 0, 0);
+        fn = LLVMAddFunction(codegen->module, "goo_time_unix_ns", fn_type);
+    }
+    LLVMValueRef nanos = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn),
+                                        fn, NULL, 0, "time.now_ns");
+    Type* time_type = expr->node_type;
+    if (!time_type) {
+        codegen_error(codegen, expr->pos, "internal: time.Now missing resolved Time type");
+        return NULL;
+    }
+    LLVMTypeRef time_llvm = codegen_type_to_llvm(codegen, time_type);
+    if (!time_llvm) return NULL;
+    LLVMValueRef time_val = LLVMGetUndef(time_llvm);
+    time_val = LLVMBuildInsertValue(codegen->builder, time_val, nanos, 0, "time.now_val");
+    return value_info_new(NULL, time_val, time_type);
+}
+
+static bool lower_time_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                            CallExprNode* call, const SelectorExprNode* sel,
+                            const char* dispatch_pkg, ValueInfo** result) {
+    // P4.6 (packages-C, C1): time.Sleep(Duration) / time.Now() Time —
+    // plain package-level function calls (no receiver), so they
+    // belong with the package calls, NOT with the method-call
+    // intercept in lower_shim_type_method_call (that's for t.UnixNano()
+    // only). Declare-on-first-use, same lazy pattern as every other
+    // runtime call of the call lowering.
+    if (strcmp(dispatch_pkg, "time") == 0 && strcmp(sel->selector, "Sleep") == 0) {
+        *result = lower_time_sleep(codegen, checker, expr, call);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "time") == 0 && strcmp(sel->selector, "After") == 0) {
+        *result = lower_time_after(codegen, checker, expr, call);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "time") == 0 && strcmp(sel->selector, "Now") == 0) {
+        *result = lower_time_now(codegen, expr);
+        return true;
+    }
+    return false;
+}
+
     // Stdlib package calls. The type checker resolves these against a
     // hardcoded symbol table (see stdlib_package_lookup); codegen routes
     // each known call to its runtime backing. This is the deliberate
@@ -2611,109 +2730,7 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
         *result = lower_strings_join(codegen, checker, expr, call);
         return true;
     }
-    // P4.6 (packages-C, C1): time.Sleep(Duration) / time.Now() Time —
-    // plain package-level function calls (no receiver), so they
-    // belong in this if-chain alongside fmt/os/math/strings, NOT the
-    // method-call intercept further below (that's for t.UnixNano()
-    // only). Declare-on-first-use, same lazy pattern as every other
-    // runtime call this function emits.
-    if (strcmp(dispatch_pkg, "time") == 0 && strcmp(sel->selector, "Sleep") == 0) {
-        // Duration IS int64 nanoseconds (Go parity), so the argument
-        // needs only the usual lvalue-load, no conversion.
-        LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_time_sleep_ns");
-        if (!fn) {
-            LLVMTypeRef params[] = { LLVMInt64TypeInContext(codegen->context) };
-            LLVMTypeRef fn_type = LLVMFunctionType(
-                LLVMVoidTypeInContext(codegen->context), params, 1, 0);
-            fn = LLVMAddFunction(codegen->module, "goo_time_sleep_ns", fn_type);
-        }
-        if (!call->args) {
-            codegen_error(codegen, expr->pos, "time.Sleep: expected a Duration argument");
-            *result = NULL;
-            return true;
-        }
-        ValueInfo* dv = codegen_generate_expression(codegen, checker, call->args);
-        if (!dv) { *result = NULL; return true; }
-        LLVMValueRef d = dv->llvm_value;
-        if (dv->is_lvalue && dv->goo_type) {
-            LLVMTypeRef dt = codegen_type_to_llvm(codegen, dv->goo_type);
-            if (dt) d = LLVMBuildLoad2(codegen->builder, dt, d, "sleep.d_load");
-        }
-        value_info_free(dv);
-        LLVMValueRef sleep_args[] = { d };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, sleep_args, 1, "");
-        *result = value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "time") == 0 && strcmp(sel->selector, "After") == 0) {
-        // goo_time_after(i64 ns) -> goo_channel_t*. The runtime makes a
-        // capacity-1 channel and spawns the timer goroutine; nothing
-        // about select changes, because the result IS an ordinary
-        // channel and `case <-time.After(d)` takes the ordinary receive
-        // path. See goo_time_after's comment (src/runtime/time_shim.c)
-        // for why this is a real channel rather than goo_select's
-        // timeout_ns.
-        LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_time_after");
-        if (!fn) {
-            LLVMTypeRef params[] = { LLVMInt64TypeInContext(codegen->context) };
-            LLVMTypeRef fn_type = LLVMFunctionType(
-                LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0),
-                params, 1, 0);
-            fn = LLVMAddFunction(codegen->module, "goo_time_after", fn_type);
-        }
-        if (!call->args) {
-            codegen_error(codegen, expr->pos, "time.After: expected a Duration argument");
-            *result = NULL;
-            return true;
-        }
-        ValueInfo* dv = codegen_generate_expression(codegen, checker, call->args);
-        if (!dv) { *result = NULL; return true; }
-        LLVMValueRef d = dv->llvm_value;
-        if (dv->is_lvalue && dv->goo_type) {
-            LLVMTypeRef dt = codegen_type_to_llvm(codegen, dv->goo_type);
-            if (dt) d = LLVMBuildLoad2(codegen->builder, dt, d, "after.d_load");
-        }
-        value_info_free(dv);
-        Type* chan_type = expr->node_type;
-        if (!chan_type) {
-            codegen_error(codegen, expr->pos,
-                          "internal: time.After missing resolved channel type");
-            *result = NULL;
-            return true;
-        }
-        LLVMValueRef after_args[] = { d };
-        LLVMValueRef ch = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn),
-                                         fn, after_args, 1, "time.after_ch");
-        *result = value_info_new(NULL, ch, chan_type);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "time") == 0 && strcmp(sel->selector, "Now") == 0) {
-        // goo_time_unix_ns() int64 -> wrap into the single-field
-        // Time struct {i64 _nanos}. expr->node_type is already the
-        // checker-resolved Time struct type (the package-export
-        // lookup stamped it) — reuse it rather than re-deriving,
-        // mirroring os.Args's use of expr->node_type above.
-        LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_time_unix_ns");
-        if (!fn) {
-            LLVMTypeRef fn_type = LLVMFunctionType(
-                LLVMInt64TypeInContext(codegen->context), NULL, 0, 0);
-            fn = LLVMAddFunction(codegen->module, "goo_time_unix_ns", fn_type);
-        }
-        LLVMValueRef nanos = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn),
-                                            fn, NULL, 0, "time.now_ns");
-        Type* time_type = expr->node_type;
-        if (!time_type) {
-            codegen_error(codegen, expr->pos, "internal: time.Now missing resolved Time type");
-            *result = NULL;
-            return true;
-        }
-        LLVMTypeRef time_llvm = codegen_type_to_llvm(codegen, time_type);
-        if (!time_llvm) { *result = NULL; return true; }
-        LLVMValueRef time_val = LLVMGetUndef(time_llvm);
-        time_val = LLVMBuildInsertValue(codegen->builder, time_val, nanos, 0, "time.now_val");
-        *result = value_info_new(NULL, time_val, time_type);
-        return true;
-    }
+    if (lower_time_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     // Phase 7 M1: Quantum Intermediate Representation (QIR 1.0 Adaptive Profile)
     // package calls (`import "qir"`). `qir.Qubit` and `qir.Result` are
     // 1-field structs `{ ptr _state }`, so extracting field 0 yields
