@@ -19,6 +19,7 @@ bool const_int_less(GooConstInt a, GooConstInt b);
 // `op v` and `l op r`, where `op` is a token such as TOKEN_MINUS. They return false, and *out
 // does not change, if the operation has no constant result: a division by 0, a negative shift
 // count, a / % or >> of a value with an unknown sign, or a token that is no operator here.
+// A result out of range is still a result: they return true, and const_int_known(*out) is false.
 bool const_int_unary(int op, GooConstInt v, GooConstInt* out);
 bool const_int_binary(int op, GooConstInt l, GooConstInt r, GooConstInt* out);
 

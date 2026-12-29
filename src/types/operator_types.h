@@ -4,6 +4,9 @@
 // Each function reports an error at `pos` and returns NULL if the operator does not accept the
 // two types. It sees types only. expression_checker.c adapts an untyped constant to the type
 // of the other operand first.
+//
+// The result is one of the two operand types or a built-in type of the checker, so the caller
+// does not free it.
 #ifndef GOO_TYPES_OPERATOR_TYPES_H
 #define GOO_TYPES_OPERATOR_TYPES_H
 
