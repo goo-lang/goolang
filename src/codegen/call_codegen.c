@@ -3590,6 +3590,173 @@ static ValueInfo* lower_error_builtin(CodeGenerator* codegen, TypeChecker* check
     return value_info_new(NULL, error_val, result_type);
 }
 
+static ValueInfo* lower_len(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                            CallExprNode* call) {
+    // len(arg) — extract field 1 (the length) from a slice or
+    // string struct. Both share the `{ ptr, i64 }` layout, so
+    // a single InsertValue path covers them. Array len could
+    // be constant-folded; deferred until needed.
+    ValueInfo* arg = codegen_generate_operand_in_place(codegen, checker, call->args);
+    if (!arg) return NULL;
+    // Array: len is the static element count (a compile-time constant).
+    // An array is a raw [N x T] value, not a {ptr,len} aggregate, so
+    // there is no header field to extract — and we return before the
+    // load below so a large array is never materialized just to be
+    // discarded.
+    if (arg->goo_type && arg->goo_type->kind == TYPE_ARRAY) {
+        LLVMValueRef n = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
+                                      (unsigned long long)arg->goo_type->data.array.length, 0);
+        value_info_free(arg);
+        return value_info_new(NULL, n, type_checker_get_builtin(checker, TYPE_INT64));
+    }
+    LLVMValueRef raw = arg->llvm_value;
+    if (arg->is_lvalue && arg->goo_type) {
+        LLVMTypeRef lt = codegen_type_to_llvm(codegen, arg->goo_type);
+        if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "len_load");
+    }
+    // TYPE_MAP lowers to an opaque i8* (GooMapSV*), not the
+    // {ptr,len,cap}/{ptr,len} aggregate slices/strings share —
+    // ExtractValue below would segfault on it. Route through the
+    // runtime entry-count helper instead.
+    if (arg->goo_type && arg->goo_type->kind == TYPE_MAP) {
+        LLVMValueRef len_fn = LLVMGetNamedFunction(codegen->module, "goo_map_len_sv");
+        if (!len_fn) {
+            codegen_error(codegen, expr->pos, "len: goo_map_len_sv unavailable");
+            value_info_free(arg);
+            return NULL;
+        }
+        LLVMValueRef map_len = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(len_fn),
+                                              len_fn, &raw, 1, "map_len");
+        value_info_free(arg);
+        return value_info_new(NULL, map_len, type_checker_get_builtin(checker, TYPE_INT64));
+    }
+    // Go: len returns `int` (i64 here) — the slice header already
+    // stores the length as i64, so no truncation.
+    LLVMValueRef len64 = LLVMBuildExtractValue(codegen->builder, raw, 1, "len");
+    value_info_free(arg);
+    return value_info_new(NULL, len64, type_checker_get_builtin(checker, TYPE_INT64));
+}
+
+static ValueInfo* lower_clear(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                              CallExprNode* call) {
+    // clear(m) / clear(s) -> void (Go 1.21). Map: one
+    // goo_map_clear_sv pass (its own dedicated runtime routine,
+    // sibling to goo_map_delete_sv). Slice: memset the backing
+    // store over exactly `len` elements — NOT `cap`; Go leaves any
+    // extra capacity beyond len untouched — the header itself
+    // (data/len/cap) is never rewritten, so this is a value clear,
+    // not a truncation.
+    ValueInfo* arg = codegen_generate_expression(codegen, checker, call->args);
+    if (!arg) return NULL;
+    LLVMValueRef raw = arg->llvm_value;
+    if (arg->is_lvalue && arg->goo_type) {
+        LLVMTypeRef at = codegen_type_to_llvm(codegen, arg->goo_type);
+        if (at) raw = LLVMBuildLoad2(codegen->builder, at, raw, "clear_load");
+    }
+    if (arg->goo_type && arg->goo_type->kind == TYPE_MAP) {
+        LLVMValueRef clear_fn = LLVMGetNamedFunction(codegen->module, "goo_map_clear_sv");
+        if (!clear_fn) {
+            codegen_error(codegen, expr->pos, "clear: goo_map_clear_sv unavailable");
+            value_info_free(arg);
+            return NULL;
+        }
+        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(clear_fn), clear_fn, &raw, 1, "");
+        value_info_free(arg);
+        return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+    }
+    // TYPE_SLICE — the only other kind the checker admits.
+    LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, raw, 0, "clear_data");
+    LLVMValueRef len  = LLVMBuildExtractValue(codegen->builder, raw, 1, "clear_len");
+    LLVMTypeRef clear_elem_llvm = codegen_type_to_llvm(codegen, arg->goo_type->data.slice.element_type);
+    LLVMValueRef elem_size = LLVMSizeOf(clear_elem_llvm);
+    LLVMValueRef total_bytes = LLVMBuildMul(codegen->builder, len, elem_size, "clear_bytes");
+    LLVMValueRef zero_byte = LLVMConstInt(LLVMInt8TypeInContext(codegen->context), 0, 0);
+    LLVMBuildMemSet(codegen->builder, data, zero_byte, total_bytes, 1);
+    value_info_free(arg);
+    return value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+}
+
+static ValueInfo* lower_cap(CodeGenerator* codegen, TypeChecker* checker, CallExprNode* call) {
+    // cap(slice) — extract field 2 (capacity) from the 3-field slice
+    // header. Mirrors len() but reads field 2 instead of field 1.
+    ValueInfo* arg = codegen_generate_operand_in_place(codegen, checker, call->args);
+    if (!arg) return NULL;
+    // Array: cap == len == the static element count (a compile-time
+    // constant); no {ptr,len,cap} header to extract. Return before the
+    // load so a large array is never materialized.
+    if (arg->goo_type && arg->goo_type->kind == TYPE_ARRAY) {
+        LLVMValueRef n = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
+                                      (unsigned long long)arg->goo_type->data.array.length, 0);
+        value_info_free(arg);
+        return value_info_new(NULL, n, type_checker_get_builtin(checker, TYPE_INT64));
+    }
+    LLVMValueRef raw = arg->llvm_value;
+    if (arg->is_lvalue && arg->goo_type) {
+        LLVMTypeRef lt = codegen_type_to_llvm(codegen, arg->goo_type);
+        if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "cap_load");
+    }
+    // Go: cap returns `int` (i64 here) — no truncation.
+    LLVMValueRef cap64 = LLVMBuildExtractValue(codegen->builder, raw, 2, "cap");
+    value_info_free(arg);
+    return value_info_new(NULL, cap64, type_checker_get_builtin(checker, TYPE_INT64));
+}
+
+static ValueInfo* lower_copy(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                             CallExprNode* call) {
+    // copy(dst, src) -> int (Go-exact: min(len(dst), len(src))
+    // elements moved via memmove — overlap-safe). dst is always a
+    // slice (typecheck-enforced); src is a slice OR, when dst's
+    // element is byte, a string. copy() never resizes dst, so unlike
+    // append() there is no slot/pointer indirection needed — just
+    // extract each side's raw {data,len} and hand them straight to
+    // goo_slice_copy_raw.
+    LLVMValueRef copy_fn = LLVMGetNamedFunction(codegen->module, "goo_slice_copy_raw");
+    if (!copy_fn) {
+        codegen_error(codegen, expr->pos, "goo_slice_copy_raw not found in module");
+        return NULL;
+    }
+
+    ValueInfo* dv = codegen_generate_expression(codegen, checker, call->args);
+    if (!dv) return NULL;
+    Type* dst_t = dv->goo_type;
+    if (!dst_t || dst_t->kind != TYPE_SLICE) {
+        codegen_error(codegen, expr->pos, "copy: missing resolved destination slice type");
+        value_info_free(dv);
+        return NULL;
+    }
+    LLVMTypeRef dst_llvm = codegen_type_to_llvm(codegen, dst_t);
+    LLVMValueRef dst_raw = dv->llvm_value;
+    if (dv->is_lvalue) dst_raw = LLVMBuildLoad2(codegen->builder, dst_llvm, dst_raw, "copy_dst_load");
+    value_info_free(dv);
+    LLVMValueRef dst_data = LLVMBuildExtractValue(codegen->builder, dst_raw, 0, "copy_dst_data");
+    LLVMValueRef dst_len  = LLVMBuildExtractValue(codegen->builder, dst_raw, 1, "copy_dst_len");
+
+    ValueInfo* sv2 = codegen_generate_expression(codegen, checker, call->args->next);
+    if (!sv2) return NULL;
+    Type* src_t = sv2->goo_type;
+    LLVMValueRef src_raw = sv2->llvm_value;
+    if (sv2->is_lvalue && src_t) {
+        LLVMTypeRef st = codegen_type_to_llvm(codegen, src_t);
+        if (st) src_raw = LLVMBuildLoad2(codegen->builder, st, src_raw, "copy_src_load");
+    }
+    LLVMValueRef src_data, src_len;
+    if (src_t && src_t->kind == TYPE_STRING) {
+        src_data = LLVMBuildExtractValue(codegen->builder, src_raw, 0, "copy_src_str_ptr");
+        src_len  = LLVMBuildExtractValue(codegen->builder, src_raw, 1, "copy_src_str_len");
+    } else {
+        src_data = LLVMBuildExtractValue(codegen->builder, src_raw, 0, "copy_src_slice_data");
+        src_len  = LLVMBuildExtractValue(codegen->builder, src_raw, 1, "copy_src_slice_len");
+    }
+    value_info_free(sv2);
+
+    LLVMTypeRef copy_elem_llvm = codegen_type_to_llvm(codegen, dst_t->data.slice.element_type);
+    LLVMValueRef elem_size = LLVMSizeOf(copy_elem_llvm);
+    LLVMValueRef args[] = { dst_data, dst_len, src_data, src_len, elem_size };
+    LLVMValueRef n = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(copy_fn),
+                                    copy_fn, args, 5, "copy_n");
+    return value_info_new(NULL, n, type_checker_get_builtin(checker, TYPE_INT64));
+}
+
 static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                   CallExprNode* call, ValueInfo** result) {
     IdentifierNode* func_name = (IdentifierNode*)call->function;
@@ -3626,52 +3793,7 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
     }
     if (strcmp(func_name->name, "len") == 0 && call->args
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        // len(arg) — extract field 1 (the length) from a slice or
-        // string struct. Both share the `{ ptr, i64 }` layout, so
-        // a single InsertValue path covers them. Array len could
-        // be constant-folded; deferred until needed.
-        ValueInfo* arg = codegen_generate_operand_in_place(codegen, checker, call->args);
-        if (!arg) { *result = NULL; return true; }
-        // Array: len is the static element count (a compile-time constant).
-        // An array is a raw [N x T] value, not a {ptr,len} aggregate, so
-        // there is no header field to extract — and we return before the
-        // load below so a large array is never materialized just to be
-        // discarded.
-        if (arg->goo_type && arg->goo_type->kind == TYPE_ARRAY) {
-            LLVMValueRef n = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
-                                          (unsigned long long)arg->goo_type->data.array.length, 0);
-            value_info_free(arg);
-            *result = value_info_new(NULL, n, type_checker_get_builtin(checker, TYPE_INT64));
-            return true;
-        }
-        LLVMValueRef raw = arg->llvm_value;
-        if (arg->is_lvalue && arg->goo_type) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, arg->goo_type);
-            if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "len_load");
-        }
-        // TYPE_MAP lowers to an opaque i8* (GooMapSV*), not the
-        // {ptr,len,cap}/{ptr,len} aggregate slices/strings share —
-        // ExtractValue below would segfault on it. Route through the
-        // runtime entry-count helper instead.
-        if (arg->goo_type && arg->goo_type->kind == TYPE_MAP) {
-            LLVMValueRef len_fn = LLVMGetNamedFunction(codegen->module, "goo_map_len_sv");
-            if (!len_fn) {
-                codegen_error(codegen, expr->pos, "len: goo_map_len_sv unavailable");
-                value_info_free(arg);
-                *result = NULL;
-                return true;
-            }
-            LLVMValueRef map_len = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(len_fn),
-                                                  len_fn, &raw, 1, "map_len");
-            value_info_free(arg);
-            *result = value_info_new(NULL, map_len, type_checker_get_builtin(checker, TYPE_INT64));
-            return true;
-        }
-        // Go: len returns `int` (i64 here) — the slice header already
-        // stores the length as i64, so no truncation.
-        LLVMValueRef len64 = LLVMBuildExtractValue(codegen->builder, raw, 1, "len");
-        value_info_free(arg);
-        *result = value_info_new(NULL, len64, type_checker_get_builtin(checker, TYPE_INT64));
+        *result = lower_len(codegen, checker, expr, call);
         return true;
     }
     if (strcmp(func_name->name, "close") == 0 && call->args
@@ -3754,70 +3876,12 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
     }
     if (strcmp(func_name->name, "clear") == 0 && call->args
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        // clear(m) / clear(s) -> void (Go 1.21). Map: one
-        // goo_map_clear_sv pass (its own dedicated runtime routine,
-        // sibling to goo_map_delete_sv). Slice: memset the backing
-        // store over exactly `len` elements — NOT `cap`; Go leaves any
-        // extra capacity beyond len untouched — the header itself
-        // (data/len/cap) is never rewritten, so this is a value clear,
-        // not a truncation.
-        ValueInfo* arg = codegen_generate_expression(codegen, checker, call->args);
-        if (!arg) { *result = NULL; return true; }
-        LLVMValueRef raw = arg->llvm_value;
-        if (arg->is_lvalue && arg->goo_type) {
-            LLVMTypeRef at = codegen_type_to_llvm(codegen, arg->goo_type);
-            if (at) raw = LLVMBuildLoad2(codegen->builder, at, raw, "clear_load");
-        }
-        if (arg->goo_type && arg->goo_type->kind == TYPE_MAP) {
-            LLVMValueRef clear_fn = LLVMGetNamedFunction(codegen->module, "goo_map_clear_sv");
-            if (!clear_fn) {
-                codegen_error(codegen, expr->pos, "clear: goo_map_clear_sv unavailable");
-                value_info_free(arg);
-                *result = NULL;
-                return true;
-            }
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(clear_fn), clear_fn, &raw, 1, "");
-            value_info_free(arg);
-            *result = value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
-            return true;
-        }
-        // TYPE_SLICE — the only other kind the checker admits.
-        LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, raw, 0, "clear_data");
-        LLVMValueRef len  = LLVMBuildExtractValue(codegen->builder, raw, 1, "clear_len");
-        LLVMTypeRef clear_elem_llvm = codegen_type_to_llvm(codegen, arg->goo_type->data.slice.element_type);
-        LLVMValueRef elem_size = LLVMSizeOf(clear_elem_llvm);
-        LLVMValueRef total_bytes = LLVMBuildMul(codegen->builder, len, elem_size, "clear_bytes");
-        LLVMValueRef zero_byte = LLVMConstInt(LLVMInt8TypeInContext(codegen->context), 0, 0);
-        LLVMBuildMemSet(codegen->builder, data, zero_byte, total_bytes, 1);
-        value_info_free(arg);
-        *result = value_info_new(NULL, NULL, type_checker_get_builtin(checker, TYPE_VOID));
+        *result = lower_clear(codegen, checker, expr, call);
         return true;
     }
     if (strcmp(func_name->name, "cap") == 0 && call->args
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        // cap(slice) — extract field 2 (capacity) from the 3-field slice
-        // header. Mirrors len() but reads field 2 instead of field 1.
-        ValueInfo* arg = codegen_generate_operand_in_place(codegen, checker, call->args);
-        if (!arg) { *result = NULL; return true; }
-        // Array: cap == len == the static element count (a compile-time
-        // constant); no {ptr,len,cap} header to extract. Return before the
-        // load so a large array is never materialized.
-        if (arg->goo_type && arg->goo_type->kind == TYPE_ARRAY) {
-            LLVMValueRef n = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
-                                          (unsigned long long)arg->goo_type->data.array.length, 0);
-            value_info_free(arg);
-            *result = value_info_new(NULL, n, type_checker_get_builtin(checker, TYPE_INT64));
-            return true;
-        }
-        LLVMValueRef raw = arg->llvm_value;
-        if (arg->is_lvalue && arg->goo_type) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, arg->goo_type);
-            if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "cap_load");
-        }
-        // Go: cap returns `int` (i64 here) — no truncation.
-        LLVMValueRef cap64 = LLVMBuildExtractValue(codegen->builder, raw, 2, "cap");
-        value_info_free(arg);
-        *result = value_info_new(NULL, cap64, type_checker_get_builtin(checker, TYPE_INT64));
+        *result = lower_cap(codegen, checker, call);
         return true;
     }
     if (strcmp(func_name->name, "append") == 0 && call->args && call->args->next
@@ -3827,60 +3891,7 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
     }
     if (strcmp(func_name->name, "copy") == 0 && call->args && call->args->next
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
-        // copy(dst, src) -> int (Go-exact: min(len(dst), len(src))
-        // elements moved via memmove — overlap-safe). dst is always a
-        // slice (typecheck-enforced); src is a slice OR, when dst's
-        // element is byte, a string. copy() never resizes dst, so unlike
-        // append() there is no slot/pointer indirection needed — just
-        // extract each side's raw {data,len} and hand them straight to
-        // goo_slice_copy_raw.
-        LLVMValueRef copy_fn = LLVMGetNamedFunction(codegen->module, "goo_slice_copy_raw");
-        if (!copy_fn) {
-            codegen_error(codegen, expr->pos, "goo_slice_copy_raw not found in module");
-            *result = NULL;
-            return true;
-        }
-
-        ValueInfo* dv = codegen_generate_expression(codegen, checker, call->args);
-        if (!dv) { *result = NULL; return true; }
-        Type* dst_t = dv->goo_type;
-        if (!dst_t || dst_t->kind != TYPE_SLICE) {
-            codegen_error(codegen, expr->pos, "copy: missing resolved destination slice type");
-            value_info_free(dv);
-            *result = NULL;
-            return true;
-        }
-        LLVMTypeRef dst_llvm = codegen_type_to_llvm(codegen, dst_t);
-        LLVMValueRef dst_raw = dv->llvm_value;
-        if (dv->is_lvalue) dst_raw = LLVMBuildLoad2(codegen->builder, dst_llvm, dst_raw, "copy_dst_load");
-        value_info_free(dv);
-        LLVMValueRef dst_data = LLVMBuildExtractValue(codegen->builder, dst_raw, 0, "copy_dst_data");
-        LLVMValueRef dst_len  = LLVMBuildExtractValue(codegen->builder, dst_raw, 1, "copy_dst_len");
-
-        ValueInfo* sv2 = codegen_generate_expression(codegen, checker, call->args->next);
-        if (!sv2) { *result = NULL; return true; }
-        Type* src_t = sv2->goo_type;
-        LLVMValueRef src_raw = sv2->llvm_value;
-        if (sv2->is_lvalue && src_t) {
-            LLVMTypeRef st = codegen_type_to_llvm(codegen, src_t);
-            if (st) src_raw = LLVMBuildLoad2(codegen->builder, st, src_raw, "copy_src_load");
-        }
-        LLVMValueRef src_data, src_len;
-        if (src_t && src_t->kind == TYPE_STRING) {
-            src_data = LLVMBuildExtractValue(codegen->builder, src_raw, 0, "copy_src_str_ptr");
-            src_len  = LLVMBuildExtractValue(codegen->builder, src_raw, 1, "copy_src_str_len");
-        } else {
-            src_data = LLVMBuildExtractValue(codegen->builder, src_raw, 0, "copy_src_slice_data");
-            src_len  = LLVMBuildExtractValue(codegen->builder, src_raw, 1, "copy_src_slice_len");
-        }
-        value_info_free(sv2);
-
-        LLVMTypeRef copy_elem_llvm = codegen_type_to_llvm(codegen, dst_t->data.slice.element_type);
-        LLVMValueRef elem_size = LLVMSizeOf(copy_elem_llvm);
-        LLVMValueRef args[] = { dst_data, dst_len, src_data, src_len, elem_size };
-        LLVMValueRef n = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(copy_fn),
-                                        copy_fn, args, 5, "copy_n");
-        *result = value_info_new(NULL, n, type_checker_get_builtin(checker, TYPE_INT64));
+        *result = lower_copy(codegen, checker, expr, call);
         return true;
     }
     if ((strcmp(func_name->name, "min") == 0 || strcmp(func_name->name, "max") == 0) && call->args
