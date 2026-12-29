@@ -659,89 +659,89 @@ static Token* lexer_unknown_token(Lexer* lexer, Position pos) {
     return token;
 }
 
+// The token at the position of the lexer. The newlines and the comments are
+// handled before.
+static Token* lexer_scan_token(Lexer* lexer, Position pos) {
+    if (lexer->ch == 0) {
+        return token_new(TOKEN_EOF, NULL, 0, pos);
+    }
+    if (lexer->ch == '"') {
+        return lexer_string_token(lexer, pos);
+    }
+    if (lexer->ch == '`') {
+        return lexer_raw_string_token(lexer, pos);
+    }
+    if (lexer->ch == '\'') {
+        return lexer_rune_token(lexer, pos);
+    }
+    if (lexer_is_letter(lexer->ch)) {
+        return lexer_identifier_token(lexer, pos);
+    }
+    if (lexer_is_digit(lexer->ch)) {
+        return lexer_number_token(lexer, pos);
+    }
+    const LexerOperator* op = lexer_find_operator(lexer);
+    if (op) {
+        return lexer_operator_token(lexer, op, pos);
+    }
+    return lexer_unknown_token(lexer, pos);
+}
+
+// Surface lexical errors so the Bison bridge's silent skip of TOKEN_ERROR /
+// TOKEN_UNKNOWN cannot drop a malformed or unrecognized token (e.g. '', '\z', an
+// unterminated 'a, or a stray '#') and let the surrounding program compile to a
+// running binary. We record the error (and print a positioned diagnostic); the
+// type checker refuses to emit code while the count is non-zero, which is the
+// actual "rejected cleanly" gate. TOKEN_UNKNOWN only comes from
+// lexer_unknown_token, for a byte that is neither a letter, digit, nor any
+// recognized punctuation — there is no legitimate Goo construct that lexes to it
+// (a `#` inside a string literal, for instance, is consumed byte-for-byte by
+// lexer_read_string).
+static void lexer_report_error(const Token* token) {
+    if (!token || (token->type != TOKEN_ERROR && token->type != TOKEN_UNKNOWN)) {
+        return;
+    }
+    goo_lexer_error_count++;
+    const char* filename = token->pos.filename ? token->pos.filename : "<input>";
+    if (token->type == TOKEN_ERROR) {
+        fprintf(stderr, "%s:%d:%d: error: %s\n",
+                filename, token->pos.line, token->pos.column,
+                token->literal ? token->literal : "lexical error");
+    } else {
+        fprintf(stderr, "%s:%d:%d: error: unknown token '%s'\n",
+                filename, token->pos.line, token->pos.column,
+                token->literal ? token->literal : "?");
+    }
+}
+
 Token* lexer_next_token(Lexer* lexer) {
     // A loop and not recursion: a long run of blank lines or of comments
     // overflowed the stack.
     for (;;) {
-        Token* token = NULL;
-
         lexer_skip_whitespace(lexer);
         if (lexer_skip_comment(lexer)) {
             continue;
         }
         Position current_pos = lexer->pos;
 
-        switch (lexer->ch) {
-            case 0:
-                // Go ends the last statement here as at a newline, so a file needs no
-                // newline at its end.
-                if (token_ends_value(lexer->prev_token_type)) {
-                    return lexer_semicolon(lexer, current_pos);
-                }
-                token = token_new(TOKEN_EOF, NULL, 0, current_pos);
-                break;
-
-            case '\n': {
-                Token* semicolon = lexer_newline(lexer);
-                if (semicolon) {
-                    return semicolon;
-                }
-                continue;
+        if (lexer->ch == '\n') {
+            Token* semicolon = lexer_newline(lexer);
+            if (semicolon) {
+                return semicolon;
             }
-
-            case '"':
-                token = lexer_string_token(lexer, current_pos);
-                break;
-
-            case '`':
-                token = lexer_raw_string_token(lexer, current_pos);
-                break;
-
-            case '\'':
-                token = lexer_rune_token(lexer, current_pos);
-                break;
-
-            default: {
-                const LexerOperator* op = lexer_find_operator(lexer);
-                if (lexer_is_letter(lexer->ch)) {
-                    token = lexer_identifier_token(lexer, current_pos);
-                } else if (lexer_is_digit(lexer->ch)) {
-                    token = lexer_number_token(lexer, current_pos);
-                } else if (op) {
-                    token = lexer_operator_token(lexer, op, current_pos);
-                } else {
-                    token = lexer_unknown_token(lexer, current_pos);
-                }
-                break;
-            }
+            continue;
+        }
+        // Go ends the last statement at the end of the input as at a newline, so
+        // a file needs no newline at its end.
+        if (lexer->ch == 0 && token_ends_value(lexer->prev_token_type)) {
+            return lexer_semicolon(lexer, current_pos);
         }
 
-        // Surface lexical errors so the Bison bridge's silent skip of TOKEN_ERROR /
-        // TOKEN_UNKNOWN cannot drop a malformed or unrecognized token (e.g. '',
-        // '\z', an unterminated 'a, or a stray '#') and let the surrounding
-        // program compile to a running binary. We record the error (and print a
-        // positioned diagnostic); the type checker refuses to emit code while the
-        // count is non-zero, which is the actual "rejected cleanly" gate.
-        // TOKEN_UNKNOWN is only ever produced by the `default` case above, for a
-        // byte that is neither a letter, digit, nor any recognized punctuation —
-        // there is no legitimate Goo construct that lexes to it (a `#` inside a
-        // string literal, for instance, is consumed byte-for-byte by
-        // lexer_read_string and never reaches this switch).
-        if (token && token->type == TOKEN_ERROR) {
-            goo_lexer_error_count++;
-            fprintf(stderr, "%s:%d:%d: error: %s\n",
-                    token->pos.filename ? token->pos.filename : "<input>",
-                    token->pos.line, token->pos.column,
-                    token->literal ? token->literal : "lexical error");
-        } else if (token && token->type == TOKEN_UNKNOWN) {
-            goo_lexer_error_count++;
-            fprintf(stderr, "%s:%d:%d: error: unknown token '%s'\n",
-                    token->pos.filename ? token->pos.filename : "<input>",
-                    token->pos.line, token->pos.column,
-                    token->literal ? token->literal : "?");
+        Token* token = lexer_scan_token(lexer, current_pos);
+        lexer_report_error(token);
+        if (token) {
+            lexer->prev_token_type = token->type; // for newline-driven ASI
         }
-
-        if (token) lexer->prev_token_type = token->type; // for newline-driven ASI
         return token;
     }
 }
