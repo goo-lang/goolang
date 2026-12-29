@@ -2303,28 +2303,9 @@ static bool lower_far_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
     return false;
 }
 
-    // Stdlib package calls. The type checker resolves these against a
-    // hardcoded symbol table (see stdlib_package_lookup); codegen routes
-    // each known call to its runtime backing. This is the deliberate
-    // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
-    // so package method calls become direct runtime intrinsic emits.
-static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                               CallExprNode* call, SelectorExprNode* sel, ValueInfo** result) {
-    const char* dispatch_pkg = sel->package_path;
-    // stdlib Phase 0 (Task 5): a call into a source-compiled package
-    // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
-    // no such symbol exists we fall through to the hardcoded stdlib shim
-    // arms below (the per-symbol FALLBACK, left untouched).
-    {
-        int handled = 0;
-        ValueInfo* pv = codegen_generate_pkg_selector_call(
-            codegen, checker, expr, sel, &handled);
-        if (handled) { *result = pv; return true; }
-    }
-    if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
-    if (lower_testing_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
-    if (lower_os_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
-    if (lower_far_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
+static bool lower_math_or_qsim_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                    const SelectorExprNode* sel, const char* dispatch_pkg,
+                                    ValueInfo** result) {
     if (strcmp(dispatch_pkg, "math") == 0) {
         const FloatBitsCall* bits = find_float_bits_call(sel->selector);
         if (bits) {
@@ -2386,6 +2367,32 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
                                             "goo_math_log", TYPE_FLOAT64, 0);
         return true;
     }
+    return false;
+}
+
+    // Stdlib package calls. The type checker resolves these against a
+    // hardcoded symbol table (see stdlib_package_lookup); codegen routes
+    // each known call to its runtime backing. This is the deliberate
+    // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
+    // so package method calls become direct runtime intrinsic emits.
+static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call, SelectorExprNode* sel, ValueInfo** result) {
+    const char* dispatch_pkg = sel->package_path;
+    // stdlib Phase 0 (Task 5): a call into a source-compiled package
+    // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
+    // no such symbol exists we fall through to the hardcoded stdlib shim
+    // arms below (the per-symbol FALLBACK, left untouched).
+    {
+        int handled = 0;
+        ValueInfo* pv = codegen_generate_pkg_selector_call(
+            codegen, checker, expr, sel, &handled);
+        if (handled) { *result = pv; return true; }
+    }
+    if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
+    if (lower_testing_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
+    if (lower_os_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
+    if (lower_far_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
+    if (lower_math_or_qsim_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
     if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Contains") == 0) {
         *result = codegen_generate_stdlib_call(codegen, checker, expr,
                                             "goo_strings_contains", TYPE_BOOL, 1);
