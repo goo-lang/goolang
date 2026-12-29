@@ -61,7 +61,10 @@ The test also changed the design in five places:
 
 - **The time limit must be longer than a normal round trip.** With 45 ms the bug appeared
   with no fault, and as often with no dead worker. Then the story "a fault causes it" is
-  false. With 100 ms, no seed fails without a fault.
+  false. With 100 ms, no seed of 500 failed without a fault, but that was luck. The red
+  control of the gate showed it: with late messages that are not late, seed 207 still lost a
+  tile. More seeds gave 2 failures of 3,000 at 100 ms, 0 of 6,000 at 150 ms and 0 of 7,000 at
+  200 ms. So the demo uses 200 ms. With `late`, 17 of 500 seeds lose a tile.
 - **The dead worker is not the cause of the lost tile.** The late message is. The README
   must say so, and must not suggest that the kill causes the bug.
 - **`far` does not report a dead peer.** A receive waits on. So the coordinator needs a time

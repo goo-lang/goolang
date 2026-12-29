@@ -4,8 +4,11 @@ import "testing"
 
 // Five workers draw 40 tiles, and worker 2 dies after 60 ms. The coordinator
 // must give its tile to another worker, so the picture must be complete.
+//
+// The limit for a tile is 200 ms. With 100 ms, 2 of 3000 simulated schedules
+// were so slow that a tile came two times although no message was late.
 func TestPictureIsComplete(t *testing.T) {
-	picture := drawWithFar(5, 40, 100, 5, 2, 60)
+	picture := drawWithFar(5, 40, 200, 5, 2, 60)
 	for i := 0; i < 40; i++ {
 		if picture.Pixels[i] < 0 {
 			t.Errorf("tile %d is lost", i)

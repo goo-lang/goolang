@@ -15,7 +15,7 @@
 - Start the branch `feat/grid-demo` from an `origin/main` that contains #648. Both change `BUILD`, `tests/probes/BUILD`, `tools/families.tsv`, `README.md` and `docs/reference/simulation.md`.
 - The picture has 64 x 48 pixels, 8 shades and 256 tiles of 4 x 3 pixels.
 - One message is one number of at most 53 bits, because `far` carries a `float64`.
-- In the test: the first 40 tiles only, 5 workers, a limit of 100 ms for each tile, 5 ms for each tile, and worker 2 dies after 60 ms. With 256 tiles the bug showed on 409 of 500 seeds, which is not a rare failure.
+- In the test: the first 40 tiles only, 5 workers, a limit of 200 ms for each tile (100 ms at first, see the spec), 5 ms for each tile, and worker 2 dies after 60 ms. With 256 tiles the bug showed on 409 of 500 seeds, which is not a rare failure.
 - `--fault=late` is the only fault. No other fault, no reconnection, no second coordinator.
 - `tcp` listens on 127.0.0.1 only. It has no authentication.
 - No claim about speed or memory. The README does not say that the killed worker causes the bug.
@@ -112,7 +112,7 @@ It stands before the line that marks the tile as done, so that this one-line rep
 
 ```goo
 func TestPictureIsComplete(t *testing.T) {
-	picture := drawWithFar(5, 40, 100, 5, 2, 60) // workers, tiles, limitMs, tileMs, worker that dies, after ms
+	picture := drawWithFar(5, 40, 200, 5, 2, 60) // workers, tiles, limitMs, tileMs, worker that dies, after ms
 	for i := 0; i < 40; i++ {
 		if picture.Pixels[i] < 0 {
 			t.Errorf("tile %d is lost", i)
