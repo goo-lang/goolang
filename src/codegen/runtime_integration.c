@@ -743,104 +743,7 @@ LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen) {
         add_runtime_function(codegen, "goo_utf8_decode", i32_type, params, 4);
     }
 
-    // WebAssembly-specific runtime functions
-    if (codegen->is_wasm_target) {
-        // JavaScript interop functions
-        // void js_console_log(const char* message)
-        {
-            LLVMTypeRef params[] = { ptr_type };
-            add_runtime_function(codegen, "js_console_log", void_type, params, 1);
-        }
-        
-        // void* js_create_object()
-        {
-            add_runtime_function(codegen, "js_create_object", ptr_type, NULL, 0);
-        }
-        
-        // void js_set_property(void* obj, const char* key, void* value)
-        {
-            LLVMTypeRef params[] = { ptr_type, ptr_type, ptr_type };
-            add_runtime_function(codegen, "js_set_property", void_type, params, 3);
-        }
-        
-        // void* js_get_property(void* obj, const char* key)
-        {
-            LLVMTypeRef params[] = { ptr_type, ptr_type };
-            add_runtime_function(codegen, "js_get_property", ptr_type, params, 2);
-        }
-        
-        // DOM manipulation functions
-        // void* dom_get_element_by_id(const char* id)
-        {
-            LLVMTypeRef params[] = { ptr_type };
-            add_runtime_function(codegen, "dom_get_element_by_id", ptr_type, params, 1);
-        }
-        
-        // void dom_add_event_listener(void* element, const char* event, void* callback)
-        {
-            LLVMTypeRef params[] = { ptr_type, ptr_type, ptr_type };
-            add_runtime_function(codegen, "dom_add_event_listener", void_type, params, 3);
-        }
-        
-        // WebAssembly memory management
-        // i32 wasm_memory_grow(i32 delta)
-        {
-            LLVMTypeRef params[] = { i32_type };
-            add_runtime_function(codegen, "wasm_memory_grow", i32_type, params, 1);
-        }
-        
-        // i32 wasm_memory_size()
-        {
-            add_runtime_function(codegen, "wasm_memory_size", i32_type, NULL, 0);
-        }
-        
-        // Async/await transformation helpers for single-threaded WASM
-        // void* js_create_promise(void* executor)
-        {
-            LLVMTypeRef params[] = { ptr_type };
-            add_runtime_function(codegen, "js_create_promise", ptr_type, params, 1);
-        }
-        
-        // void js_resolve_promise(void* promise, void* value)
-        {
-            LLVMTypeRef params[] = { ptr_type, ptr_type };
-            add_runtime_function(codegen, "js_resolve_promise", void_type, params, 2);
-        }
-        
-        // void js_reject_promise(void* promise, void* error)
-        {
-            LLVMTypeRef params[] = { ptr_type, ptr_type };
-            add_runtime_function(codegen, "js_reject_promise", void_type, params, 2);
-        }
-    }
-    
     return NULL;
-}
-
-LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name) {
-    if (!codegen || !name) return NULL;
-    
-    for (size_t i = 0; i < runtime_function_count; i++) {
-        if (strcmp(runtime_functions[i].name, name) == 0) {
-            return runtime_functions[i].function;
-        }
-    }
-    
-    return NULL;
-}
-
-LLVMValueRef codegen_call_runtime_function(CodeGenerator* codegen, const char* name, 
-                                          LLVMValueRef* args, unsigned arg_count) {
-    if (!codegen || !name) return NULL;
-    
-    LLVMValueRef func = codegen_get_runtime_function(codegen, name);
-    if (!func) {
-        codegen_error(codegen, (Position){0}, "Runtime function '%s' not found", name);
-        return NULL;
-    }
-    
-    return LLVMBuildCall2(codegen->builder, LLVMGetElementType(LLVMTypeOf(func)), 
-                         func, args, arg_count, "");
 }
 
 #else
@@ -848,21 +751,6 @@ LLVMValueRef codegen_call_runtime_function(CodeGenerator* codegen, const char* n
 // Stubs for when LLVM is not available
 int codegen_declare_runtime_functions(CodeGenerator* codegen) {
     (void)codegen;
-    return 0;
-}
-
-int codegen_get_runtime_function(CodeGenerator* codegen, const char* name) {
-    (void)codegen;
-    (void)name;
-    return 0;
-}
-
-int codegen_call_runtime_function(CodeGenerator* codegen, const char* name, 
-                                  void* args, unsigned arg_count) {
-    (void)codegen;
-    (void)name;
-    (void)args;
-    (void)arg_count;
     return 0;
 }
 

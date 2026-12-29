@@ -959,15 +959,9 @@ LLVMValueRef codegen_error_union_get_error(CodeGenerator* codegen, LLVMValueRef 
 // Runtime function declarations
 #if LLVM_AVAILABLE
 LLVMValueRef codegen_declare_runtime_functions(CodeGenerator* codegen);
-LLVMValueRef codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-LLVMValueRef codegen_call_runtime_function(CodeGenerator* codegen, const char* name,
-                                          LLVMValueRef* args, unsigned arg_count);
 
 #else
 int codegen_declare_runtime_functions(CodeGenerator* codegen);
-int codegen_get_runtime_function(CodeGenerator* codegen, const char* name);
-int codegen_call_runtime_function(CodeGenerator* codegen, const char* name, 
-                                  void* args, unsigned arg_count);
 #endif
 
 // Channel operation helpers
