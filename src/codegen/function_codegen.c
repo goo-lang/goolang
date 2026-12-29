@@ -2644,7 +2644,7 @@ static bool error_arm_is_fresh_message(const ASTNode* value) {
 // Returns the declared type that type_node has in this comptime instance, or
 // NULL after a message.
 static Type* annotated_instance_type(CodeGenerator* codegen, TypeChecker* checker,
-                                     ASTNode* decl, ASTNode* type_node) {
+                                     const ASTNode* decl, ASTNode* type_node) {
     Type* fresh = type_from_ast(checker, type_node);
     // Fix round 3 (minor 3): a failed re-derivation is a HARD
     // codegen failure, not a fall-back to the placeholder type.
@@ -2740,7 +2740,7 @@ static Type* inferred_instance_type(CodeGenerator* codegen, TypeChecker* checker
 // across instances.
 static Type* comptime_instance_var_type(CodeGenerator* codegen, TypeChecker* checker,
                                         ASTNode* decl, Type* var_type) {
-    if (codegen->active_comptime_value_n <= 0 || !goo_type_contains_comptime_array(var_type)) {
+    if (codegen->active_comptime_value_n == 0 || !goo_type_contains_comptime_array(var_type)) {
         return var_type;
     }
     VarDeclNode* var_decl = (VarDeclNode*)decl;
@@ -3065,7 +3065,7 @@ static bool generate_comma_ok_map(CodeGenerator* codegen, TypeChecker* checker,
 
 // Returns the interface value that `x.(T)` reads, or NULL after a message.
 static LLVMValueRef load_assert_operand(CodeGenerator* codegen, TypeChecker* checker,
-                                        const VarDeclSite* site, Type* iface_type) {
+                                        const VarDeclSite* site, const Type* iface_type) {
     TypeAssertNode* ta = (TypeAssertNode*)site->node->values;
     ValueInfo* iv = codegen_generate_expression(codegen, checker, ta->expr);
     if (!iv) {
@@ -3368,7 +3368,7 @@ static void bind_struct_field(CodeGenerator* codegen, TypeChecker* checker,
 // struct's fields.
 static bool check_struct_destructure(CodeGenerator* codegen, TypeChecker* checker,
                                      const VarDeclSite* site, int* result) {
-    VarDeclNode* var_decl = site->node;
+    const VarDeclNode* var_decl = site->node;
     if (var_decl->name_count <= 1 || site->type->kind != TYPE_STRUCT ||
         !var_decl->values || site->type->data.struct_type.field_count < var_decl->name_count) {
         return false;
@@ -3471,7 +3471,7 @@ static LLVMValueRef create_global_var(CodeGenerator* codegen, TypeChecker* check
 
 // Queues a module-scope initializer for goo.global_init. Returns 0 after a
 // message.
-static int queue_global_initializer(CodeGenerator* codegen, TypeChecker* checker,
+static int queue_global_initializer(CodeGenerator* codegen, const TypeChecker* checker,
                                     const VarDeclSite* site, const VarStorage* storage) {
     if (checker->current_package) {
         // Defensive boundary (see global_init_should_defer's
