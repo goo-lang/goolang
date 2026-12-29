@@ -135,14 +135,14 @@ bool const_range_is_finite(double d) {
 // the INT-literal pipeline's LLONG_MAX clamp (task-3 report). No probe
 // exercises that extreme.
 static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool negated) {
-    if (!lit || !target) return true; // defensive; callers only invoke on numeric targets
+    if (!lit || !target) { return true; }  // defensive; callers only invoke on numeric targets
 
     if (lit->literal_type == TOKEN_INT) {
         errno = 0;
         unsigned long long v = strtoull(lit->value, NULL, 0);
-        if (errno == ERANGE) return false;
-        if (type_is_float(target)) return true; // int-into-float: never rejected for magnitude
-        if (!type_is_integer(target)) return true; // defensive
+        if (errno == ERANGE) { return false; }
+        if (type_is_float(target)) { return true; }  // int-into-float: never rejected for magnitude
+        if (!type_is_integer(target)) { return true; }  // defensive
 
         if (type_is_signed(target)) {
             unsigned long long max;
@@ -154,7 +154,9 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
             }
             return negated ? v <= max + 1 : v <= max;
         }
-        if (negated) return v == 0; // "-0" only; any other negative magnitude can't be unsigned
+        if (negated) {  // "-0" only; any other negative magnitude can't be unsigned
+            return v == 0;
+        }
         unsigned long long max;
         switch (target->kind) {
             case TYPE_UINT8:  max = (unsigned long long)UINT8_MAX;  break;
@@ -167,20 +169,20 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
 
     if (lit->literal_type == TOKEN_FLOAT) {
         double v = strtod(lit->value, NULL);
-        if (target->kind == TYPE_FLOAT32) return float32_is_finite((float)v);
+        if (target->kind == TYPE_FLOAT32) { return float32_is_finite((float)v); }
         // Finiteness, NOT errno: the actual overflow shape here is the text
         // "inf" (parser-side saturation, no ERANGE) — see const_range_is_finite's
         // doc comment. A hypothetical direct out-of-range numeric string
         // would ALSO land here as strtod's +-HUGE_VAL (= +-inf), so the one
         // test covers both; strtod underflow returns a finite value and is
         // correctly accepted (Go allows constants that round to zero).
-        if (target->kind == TYPE_FLOAT64) return const_range_is_finite(v);
-        if (!type_is_integer(target)) return true; // defensive
+        if (target->kind == TYPE_FLOAT64) { return const_range_is_finite(v); }
+        if (!type_is_integer(target)) { return true; }  // defensive
 
         // Task 2: FLOAT literal meeting an INTEGER conversion target — see
         // this function's doc comment above for the magnitude-vs-
         // integrality split and the +-2^63 bound rationale.
-        if (!const_range_is_finite(v)) return false; // saturated "inf" fits no integer target
+        if (!const_range_is_finite(v)) { return false; }  // saturated "inf" fits no integer target
         double signed_v = negated ? -v : v;
         if (type_is_signed(target)) {
             switch (target->kind) {
@@ -198,7 +200,7 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
         // false and it falls through to the max comparisons below (contrast
         // the INT-literal arm's `v == 0` check, whose integer negation has
         // no signed zero to exploit).
-        if (signed_v < 0.0) return false;
+        if (signed_v < 0.0) { return false; }
         switch (target->kind) {
             case TYPE_UINT8:  return signed_v <= UINT8_MAX;
             case TYPE_UINT16: return signed_v <= UINT16_MAX;
@@ -221,7 +223,7 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
 // var-decl, a struct field, a call argument, or a binary-expr operand.
 int const_range_check_literal(TypeChecker* checker, const LiteralNode* lit,
                                 const Type* target, bool negated, Position pos) {
-    if (literal_fits_type(lit, target, negated)) return 1;
+    if (literal_fits_type(lit, target, negated)) { return 1; }
     type_error(checker, pos, "constant %s%s overflows %s",
                negated ? "-" : "", lit->value, type_to_string(target));
     return 0;
@@ -260,7 +262,7 @@ static bool literal_is_integral(const LiteralNode* lit, bool negated) {
 // integral.
 static int check_literal_integral(TypeChecker* checker, const LiteralNode* lit,
                                    bool negated, Position pos) {
-    if (literal_is_integral(lit, negated)) return 1;
+    if (literal_is_integral(lit, negated)) { return 1; }
     type_error(checker, pos, "constant %s%s truncated to integer",
                negated ? "-" : "", lit->value);
     return 0;
@@ -314,24 +316,27 @@ static int check_literal_integral(TypeChecker* checker, const LiteralNode* lit,
 // deviation. An arbitrary-precision-constants task inherits this case.
 int const_range_check_conversion(TypeChecker* checker, ASTNode* n,
                                           Type* target, bool negated) {
-    if (!n || !target || !type_is_numeric(target)) return 1;
+    if (!n || !target || !type_is_numeric(target)) { return 1; }
     if (n->type == AST_LITERAL) {
         LiteralNode* lit = (LiteralNode*)n;
         if (lit->literal_type == TOKEN_INT || lit->literal_type == TOKEN_FLOAT) {
-            if (!const_range_check_literal(checker, lit, target, negated, n->pos))
-                return 0; // overflow — reported; ORDER: overflow before integrality
-            if (lit->literal_type == TOKEN_FLOAT && type_is_integer(target))
+            // The range check comes before the integral check, and it reports its own error.
+            if (!const_range_check_literal(checker, lit, target, negated, n->pos)) { return 0; }
+            if (lit->literal_type == TOKEN_FLOAT && type_is_integer(target)) {
                 return check_literal_integral(checker, lit, negated, n->pos);
+            }
             return 1;
         }
         return 1; // char literal etc. — not range-checked here
     }
     if (n->type == AST_UNARY_EXPR) {
         UnaryExprNode* u = (UnaryExprNode*)n;
-        if (u->operator == TOKEN_MINUS)
+        if (u->operator == TOKEN_MINUS) {
             return const_range_check_conversion(checker, u->operand, target, !negated);
-        if (u->operator == TOKEN_PLUS)
+        }
+        if (u->operator == TOKEN_PLUS) {
             return const_range_check_conversion(checker, u->operand, target, negated);
+        }
         return 1; // `^`-rooted excluded (task-3 deviation); other unaries aren't constants
     }
     return 1; // runtime value / binop / nested conversion: legal truncation
@@ -482,7 +487,7 @@ int const_range_int_fits(uint64_t raw, const Type* expected, int negated,
         // identical bit-pattern range (`0 - 5`) stays on the ordinary
         // sval-range path below instead of being wrongly rejected — see the
         // case table above.
-        if (bare_literal && raw > (uint64_t)INT64_MAX) return 0;
+        if (bare_literal && raw > (uint64_t)INT64_MAX) { return 0; }
         switch (expected->kind) {
             case TYPE_INT8:  return sval >= INT8_MIN  && sval <= INT8_MAX;
             case TYPE_INT16: return sval >= INT16_MIN && sval <= INT16_MAX;
