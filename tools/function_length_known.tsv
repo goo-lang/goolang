@@ -27,7 +27,6 @@ codegen_generate_var_decl	470
 codegen_get_or_emit_type_fmt	160
 collect_generic_calls	180
 compile_file	440
-comptime_instantiate	120
 declare_function_signature	160
 defer_prepass_walk	150
 discover_stmt	140
