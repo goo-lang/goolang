@@ -81,11 +81,14 @@ fixedbugs/bug178.go
 fixedbugs/bug180.go
 fixedbugs/bug184.go
 fixedbugs/bug185.go
+fixedbugs/bug187.go
 fixedbugs/bug194.go
 fixedbugs/bug19403.go
 fixedbugs/bug196.go
 fixedbugs/bug199.go
 fixedbugs/bug201.go
+fixedbugs/bug202.go
+fixedbugs/bug203.go
 fixedbugs/bug204.go
 fixedbugs/bug206.go
 fixedbugs/bug207.go
@@ -101,6 +104,7 @@ fixedbugs/bug253.go
 fixedbugs/bug254.go
 fixedbugs/bug257.go
 fixedbugs/bug258.go
+fixedbugs/bug259.go
 fixedbugs/bug260.go
 fixedbugs/bug261.go
 fixedbugs/bug262.go
@@ -119,6 +123,7 @@ fixedbugs/bug303.go
 fixedbugs/bug311.go
 fixedbugs/bug312.go
 fixedbugs/bug314.go
+fixedbugs/bug317.go
 fixedbugs/bug320.go
 fixedbugs/bug321.go
 fixedbugs/bug328.go
@@ -243,6 +248,7 @@ fixedbugs/issue20811.go
 fixedbugs/issue21048.go
 fixedbugs/issue21317.go
 fixedbugs/issue21576.go
+fixedbugs/issue21687.go
 fixedbugs/issue21808.go
 fixedbugs/issue21879.go
 fixedbugs/issue21887.go
@@ -517,6 +523,8 @@ helloworld.go
 if.go
 indirect.go
 init1.go
+initcomma.go
+initialize.go
 inline_literal.go
 int_lit.go
 intcvt.go
@@ -528,10 +536,12 @@ mapclear.go
 maplinear.go
 method3.go
 method5.go
+named.go
 newexpr.go
 nil.go
 nilptr2.go
 nosplit.go
+peano.go
 printbig.go
 range4.go
 recover1.go

@@ -1,0 +1,78 @@
+// main reads a constant of each kind from an imported package (issue #695). A float and a
+// bool had no value there. Go printed the expected output.
+package main
+
+import (
+	"fmt"
+
+	"constother"
+	"constvalue"
+)
+
+const Third = 42.5
+const twice = constvalue.Planck * 2
+const unity = constvalue.Third * 3
+const inexact = !constvalue.Exact
+
+var global = constvalue.Third
+var globalFlag = constvalue.Many
+var table = []float64{constvalue.Third, constvalue.Circle, constvalue.Negative}
+
+type reading struct {
+	value float64
+	exact bool
+}
+
+func double(x float64) float64         { return x * 2 }
+func narrow(x float32) float32         { return x }
+func not(b bool) bool                  { return !b }
+func area(h constvalue.Metres) float64 { return float64(h * h) }
+func result() (float64, bool)          { return constvalue.Planck, constvalue.Exact }
+func boxed(value interface{}) string   { return fmt.Sprint(value) }
+
+// A parameter with the name of the package hides it.
+type hiding struct {
+	Third float64
+	Exact bool
+}
+
+func hidden(constvalue hiding) { fmt.Println(constvalue.Third, constvalue.Exact) }
+
+func main() {
+	hidden(hiding{7.5, false})
+	fmt.Println(constvalue.Planck, constvalue.Third, constvalue.Half, constvalue.Tenth, constvalue.Whole, constvalue.Circle, constvalue.Negative)
+	fmt.Println(constvalue.Height, constvalue.Slope, constvalue.Ready, constvalue.High)
+	fmt.Println(constvalue.Exact, constvalue.Loose, constvalue.Many)
+	fmt.Println(constvalue.Atoms, constvalue.Offset, uint64(constvalue.Mask), constvalue.Letter, constvalue.Name)
+	fmt.Println(twice, unity, inexact, global, globalFlag, table[0], table[1], table[2])
+
+	fmt.Println(constother.Third, constother.Exact, constother.Atoms, constother.Name, constother.Double, constother.Copy, Third, constvalue.Local())
+
+	a := constvalue.Planck
+	b := constvalue.Planck * 2
+	c := constvalue.Half
+	d := constvalue.Exact
+	var e float32 = constvalue.Third
+	var f float64 = constvalue.Atoms
+	fmt.Println(a, b, c, d, e, f, a == constvalue.Value(), constvalue.Many == constvalue.Set())
+
+	if constvalue.Exact && !constvalue.Loose {
+		fmt.Println("exact")
+	}
+	switch constvalue.Exact {
+	case true:
+		fmt.Println("case true")
+	}
+	for i := 0; constvalue.Many && i < 1; i++ {
+		fmt.Println("loop")
+	}
+
+	fmt.Println(double(constvalue.Third), narrow(constvalue.Third), narrow(constvalue.Half), not(constvalue.Exact), area(constvalue.Height))
+	r := reading{constvalue.Third, constvalue.Exact}
+	v, ok := result()
+	m := map[bool]float64{constvalue.Exact: constvalue.Negative}
+	p := &reading{value: constvalue.Whole}
+	fmt.Println(r.value, r.exact, v, ok, m[true], p.value, boxed(constvalue.Half), boxed(constvalue.Loose))
+	x := 3.0
+	fmt.Println(x*constvalue.Third, constvalue.Third*x, x > constvalue.Third, c+constvalue.Tenth, constvalue.Height*2, d == constvalue.Exact)
+}

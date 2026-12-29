@@ -3,6 +3,15 @@
 #include "embedding.h"
 #include "goo_assert.h"
 #include "runtime.h"
+#include "src/codegen/alloc.h"
+#include "src/codegen/coerce.h"
+#include "src/codegen/interfaces.h"
+#include "src/codegen/map_key.h"
+#include "src/codegen/map_slots.h"
+#include "src/codegen/nil_check.h"
+#include "src/codegen/nullable.h"
+#include "src/codegen/symbols.h"
+#include "src/codegen/values.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -29,7 +38,6 @@ static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen, TypeChec
 static ValueInfo* codegen_generate_fmt_sprint_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_fmt_sprintln_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_errorf_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
-static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_os_write_file(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr);
 static ValueInfo* codegen_generate_atoi_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr);
 static ValueInfo* codegen_generate_string_result_call(CodeGenerator* codegen, TypeChecker* checker,
@@ -47,11 +55,6 @@ static ValueInfo* codegen_generate_far_result_call(CodeGenerator* codegen, TypeC
                                                     int arg_is_string);
 
 #if LLVM_AVAILABLE
-// Given a loaded `error` value {i1 has_value, i8* handle}, produce the goo_string
-// to display: "<nil>" when nil, else goo_error_message(handle). Shared by
-// fmt.Println's error case and the %v verb (defined below, near fmt_emit_segments).
-static LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMValueRef err_loaded, Position pos);
-
 // fmt.Println value formatter (struct/pointer-to-struct formatting task):
 // recursive per-value dispatch, extracted from the Println arg loop so
 // TYPE_STRUCT and pointer-to-struct can recurse into it. See its definition
@@ -59,26 +62,6 @@ static LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMVal
 static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
                                    LLVMValueRef val, Type* ty, int depth, Position pos,
                                    int stringer_ok);
-
-// The formatters walk the types at compile time, and a type can contain itself.
-#define FMT_MAX_DEPTH 6
-
-// Go's fmt can call a method on a struct field only when the field is exported,
-// because it reaches the value through reflection. An embedded field takes the
-// exported-ness of its type name.
-static int fmt_field_exported(const char* name) {
-    return name != NULL && name[0] >= 'A' && name[0] <= 'Z';
-}
-
-// fmt.Sprintf %v value formatter: the string-building counterpart to
-// codegen_emit_fmt_value above. Same recursive dispatch/shape (struct,
-// pointer-to-struct, depth cap) but CONCATENATES into a goo_string
-// accumulator (via goo_string_concat) instead of calling goo_print. See its
-// definition (right after codegen_emit_fmt_value) for the full contract.
-static LLVMValueRef codegen_build_fmt_value_string(CodeGenerator* codegen, TypeChecker* checker,
-                                                    LLVMValueRef acc, LLVMValueRef val,
-                                                    Type* ty, int depth, Position pos,
-                                                    int stringer_ok);
 #endif
 
 // Defined in expression_codegen.c: storage address of an addressable
@@ -100,11 +83,6 @@ static ValueInfo* codegen_generate_sync_method_call(CodeGenerator* codegen, Type
 static ValueInfo* codegen_generate_time_method_call(CodeGenerator* codegen, TypeChecker* checker,
                                                      ASTNode* expr, CallExprNode* call,
                                                      SelectorExprNode* msel, Type* recv_type);
-// Defined far below (near the fmt helpers); forward-declared because the
-// testing intercept above needs it.
-static LLVMValueRef fmt_sprintf_lit(CodeGenerator* codegen, LLVMTypeRef string_llvm,
-                                    const char* text);
-
 // `goo test`: lower a *testing.T method call (Error/Log/Fail) to the
 // goo_testing_* runtime — see its definition below for the receiver contract.
 static ValueInfo* codegen_generate_testing_method_call(CodeGenerator* codegen, TypeChecker* checker,
@@ -1078,34 +1056,55 @@ bool codegen_emit_call_args(CodeGenerator* codegen, TypeChecker* checker,
     return true;
 }
 
-ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
-#if LLVM_AVAILABLE
-    if (!codegen || !checker || !expr || (expr->type != AST_CALL_EXPR)) {
-        return NULL;
+// math.Float64bits and its three companions: a value and the integer with the same
+// bits. Goo source cannot read the bits of a float, because it has no unsafe.Pointer.
+typedef struct {
+    const char* name;
+    TypeKind from;
+    TypeKind to;
+} FloatBitsCall;
+
+static const FloatBitsCall* find_float_bits_call(const char* name) {
+    static const FloatBitsCall calls[] = {
+        { "Float64bits",     TYPE_FLOAT64, TYPE_UINT64 },
+        { "Float64frombits", TYPE_UINT64,  TYPE_FLOAT64 },
+        { "Float32bits",     TYPE_FLOAT32, TYPE_UINT32 },
+        { "Float32frombits", TYPE_UINT32,  TYPE_FLOAT32 },
+    };
+    for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
+        if (strcmp(name, calls[i].name) == 0) {
+            return &calls[i];
+        }
     }
-    const CallExprNode* call = (const CallExprNode*)expr;
-    if (codegen_is_extern_call(call)) {
-        return codegen_generate_extern_call(codegen, checker, expr);
-    }
-    if (codegen_call_boxes_args(checker, call)) {
-        // Go evaluates all the arguments before it formats or prints the first (#536).
-        const struct HeldValue* outer = codegen->held;
-        const bool held = codegen_hold_calls(codegen, checker, call->function) &&
-                          codegen_hold_boxed_args(codegen, checker, call->args);
-        ValueInfo* result = held ? generate_call_expr(codegen, checker, expr) : NULL;
-        codegen_drop_held(codegen, outer);
-        return result;
-    }
-#endif
-    return generate_call_expr(codegen, checker, expr);
+    return NULL;
 }
 
-static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
+static ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* checker,
+                                           const ASTNode* expr, const FloatBitsCall* bits) {
+    ASTNode* arg = ((const CallExprNode*)expr)->args;
+    Type* from = type_checker_get_builtin(checker, bits->from);
+    Type* to = type_checker_get_builtin(checker, bits->to);
+    LLVMValueRef value = NULL;
+    if (!codegen_emit_fixed_call_arg(codegen, checker, arg, from,
+                                     codegen_type_to_llvm(codegen, from), &value)) {
+        return NULL;
+    }
+    value = LLVMBuildBitCast(codegen->builder, value, codegen_type_to_llvm(codegen, to), "bits");
+    return value_info_new(NULL, value, to);
+}
+
+ValueInfo* codegen_generate_call_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
     return NULL;
 #else
+    if (!codegen || !checker || !expr || (expr->type != AST_CALL_EXPR)) {
+        return NULL;
+    }
     CallExprNode* call = (CallExprNode*)expr;
+    if (codegen_is_extern_call(call)) {
+        return codegen_generate_extern_call(codegen, checker, expr);
+    }
 
     // Check for built-in functions first
     if (call->function->type == AST_IDENTIFIER) {
@@ -1961,10 +1960,13 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             // the same "fmt" arms as an unaliased `fmt.Println(...)`.
             // codegen_generate_pkg_selector_call just below is deliberately
             // NOT switched to this: it looks up a SOURCE package's mangled
-            // `goo_pkg__<name>__<sel>` symbol, keyed by the package's own
-            // declared name (not its import path — those differ for a
+            // `goo_pkg__<name>__<sel>` symbol, keyed by the name of the
+            // registered package (not its import path — those differ for a
             // nested import like "unicode/utf8" -> "utf8"), a distinct
-            // identity from the shim table's canonical-import-path key.
+            // identity from the shim table's canonical-import-path key. That
+            // name is not the use-site identifier either: main's `import m
+            // "math"` gives the symbols of math the name `m`, and another
+            // package still writes `math.Max`.
             const char* dispatch_pkg = type_checker_pkg_dispatch_name(checker, pkg->name);
             // stdlib Phase 0 (Task 5): a call into a source-compiled package
             // (exports emitted as goo_pkg__<pkg>__<name>) routes here FIRST. If
@@ -1972,8 +1974,10 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             // arms below (the per-symbol FALLBACK, left untouched).
             {
                 int handled = 0;
+                const Variable* marker = type_checker_lookup_variable(checker, pkg->name);
+                const char* symbol_pkg = marker && marker->package ? marker->package->name : pkg->name;
                 ValueInfo* pv = codegen_generate_pkg_selector_call(
-                    codegen, checker, expr, pkg->name, sel->selector, &handled);
+                    codegen, checker, expr, symbol_pkg, sel->selector, &handled);
                 if (handled) return pv;
             }
             if (strcmp(dispatch_pkg, "fmt") == 0 && strcmp(sel->selector, "Println") == 0) {
@@ -2038,8 +2042,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
                 // lowering above, and the WRITE becomes an ordinary interface
                 // dispatch on the Goo side, where codegen_interface_dispatch
                 // already works. The writer used to be a compile-time constant
-                // file descriptor, so this arm emitted a direct call to
-                // goo_fwrite_string; now any io.Writer is accepted and the
+                // file descriptor; now any io.Writer is accepted and the
                 // implementation is whatever the value holds.
                 ValueInfo* wv = codegen_generate_expression(codegen, checker, writer);
                 if (!wv) { value_info_free(msg); return NULL; }
@@ -2196,7 +2199,7 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             }
             if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "FileSize") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
-                                                    "goo_sys_file_size", TYPE_INT32, 0);
+                                                    "goo_sys_file_size", TYPE_INT64, 0);
             }
             if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "ReadFile") == 0) {
                 if (!call->args) {
@@ -2242,6 +2245,12 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
                     return codegen_generate_stdlib_call(codegen, checker, expr, "goo_far_close_after_peer", TYPE_VOID, 0);
                 }
             }
+            if (strcmp(dispatch_pkg, "math") == 0) {
+                const FloatBitsCall* bits = find_float_bits_call(sel->selector);
+                if (bits) {
+                    return generate_float_bits_call(codegen, checker, expr, bits);
+                }
+            }
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Sqrt") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_sqrt", TYPE_FLOAT64, 0);
@@ -2279,14 +2288,6 @@ static ValueInfo* generate_call_expr(CodeGenerator* codegen, TypeChecker* checke
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Abs") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
                                                     "goo_math_abs", TYPE_FLOAT64, 0);
-            }
-            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Min") == 0) {
-                return codegen_generate_stdlib_call(codegen, checker, expr,
-                                                    "goo_math_min", TYPE_FLOAT64, 0);
-            }
-            if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Max") == 0) {
-                return codegen_generate_stdlib_call(codegen, checker, expr,
-                                                    "goo_math_max", TYPE_FLOAT64, 0);
             }
             if (strcmp(dispatch_pkg, "math") == 0 && strcmp(sel->selector, "Exp") == 0) {
                 return codegen_generate_stdlib_call(codegen, checker, expr,
@@ -4178,10 +4179,9 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
             LLVMGetTypeKind(LLVMTypeOf(val)) == LLVMIntegerTypeKind) {
             val = LLVMBuildSIToFP(codegen->builder, val, param_types[pi], "sitofp");
         }
-        // Coerce an integer arg to the runtime param's width. Now that untyped
-        // literals default to i64, a literal like the offset in
-        // os.ReadByte(path, 0) must narrow to a runtime fn's i32 param (and a
-        // narrow value widens with the arg's signedness).
+        // Coerce an integer arg to the runtime param's width. Untyped literals
+        // default to i64, so a literal must narrow to a runtime fn's i32 param
+        // (and a narrow value widens with the arg's signedness).
         else if (pi < param_count &&
                  LLVMGetTypeKind(param_types[pi]) == LLVMIntegerTypeKind &&
                  LLVMGetTypeKind(LLVMTypeOf(val)) == LLVMIntegerTypeKind) {
@@ -4259,14 +4259,6 @@ static ValueInfo* codegen_generate_stdlib_call(CodeGenerator* codegen, TypeCheck
 // is non-deterministic and not needed here.
 //
 // Returns 1 on success, 0 after emitting a source-located codegen_error.
-
-// The precision a float is printed at: 32 for float32 (widened to double at the
-// call), else 64. goo_format_float uses it to pick the shortest text that reads
-// back as the same value at that precision.
-static LLVMValueRef fmt_float_bits(CodeGenerator* codegen, TypeKind kind) {
-    return LLVMConstInt(LLVMInt32TypeInContext(codegen->context),
-                        kind == TYPE_FLOAT32 ? 32 : 64, 0);
-}
 
 static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
                                    LLVMValueRef val, Type* declared, int depth, Position pos,
@@ -4580,412 +4572,6 @@ static int codegen_emit_fmt_value(CodeGenerator* codegen, TypeChecker* checker,
     return 1;
 }
 
-// fmt_sprintf_lit: build a literal goo_string_t {data, len} from a C string
-// constant. Used by codegen_build_fmt_value_string for the punctuation it
-// concatenates around struct/pointer values ("{", "}", "&", " ", "<nil>",
-// "..."). Mirrors the literal-chunk construction fmt_emit_segments does for
-// each literal format-string chunk (~line 2589-2598 below).
-static LLVMValueRef fmt_sprintf_lit(CodeGenerator* codegen, LLVMTypeRef string_llvm, const char* s) {
-    LLVMValueRef ptr = LLVMBuildGlobalStringPtr(codegen->builder, s, "sp_lit");
-    LLVMValueRef len = LLVMConstInt(LLVMInt64TypeInContext(codegen->context), strlen(s), 0);
-    LLVMValueRef str = LLVMGetUndef(string_llvm);
-    str = LLVMBuildInsertValue(codegen->builder, str, ptr, 0, "sp_lit_ptr");
-    str = LLVMBuildInsertValue(codegen->builder, str, len, 1, "sp_lit_len");
-    return str;
-}
-
-// codegen_build_fmt_value_string: fmt.Sprintf %v value formatter (struct /
-// pointer-to-struct formatting task). String-building counterpart to
-// codegen_emit_fmt_value directly above: identical recursive per-kind
-// dispatch (error/string/int/uint/bool/float/interface/struct/pointer-to-
-// struct) and the same depth>6 termination cap (required for the same
-// reason — a self-referential struct type recurses over TYPES at codegen
-// time, not a bounded runtime value, so without the cap the compiler itself
-// would never terminate on `type Node struct { next *Node }`). The
-// difference: instead of calling goo_print for side effects, each case
-// concatenates its piece onto a goo_string accumulator via
-// goo_string_concat and returns the new accumulator.
-//
-// This is also why pointer-to-struct needs a phi where codegen_emit_fmt_value
-// didn't: printing has no data dependency between the nil/non-nil arms (both
-// just emit side-effecting print calls and fall through to a shared
-// continuation block), but building a STRING value does — the result differs
-// per arm, so the cont block must phi the two arms' produced accumulators.
-//
-// Returns the new accumulator goo_string, or NULL after emitting a
-// source-located codegen_error.
-static LLVMValueRef codegen_build_fmt_value_string(CodeGenerator* codegen, TypeChecker* checker,
-                                                    LLVMValueRef acc, LLVMValueRef val,
-                                                    Type* declared, int depth, Position pos,
-                                                    int stringer_ok) {
-    Type* ty = codegen_instance_type(codegen, declared);
-    LLVMValueRef concat_fn = LLVMGetNamedFunction(codegen->module, "goo_string_concat");
-    if (!concat_fn) {
-        codegen_error(codegen, pos, "goo_string_concat function not found in module");
-        return NULL;
-    }
-    LLVMTypeRef string_llvm = codegen_get_basic_type(codegen, TYPE_STRING);
-
-    // Recursion cap (REQUIRED, see codegen_emit_fmt_value's doc comment
-    // above for why): mirrors that cap exactly so Sprintf agrees with
-    // Println/Printf on where a deeply-nested/self-referential type gets
-    // truncated.
-    if (depth > FMT_MAX_DEPTH) {
-        LLVMValueRef dots = fmt_sprintf_lit(codegen, string_llvm, "...");
-        LLVMValueRef cargs[] = { acc, dots };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs, 2, "sp_acc");
-    }
-
-    TypeKind kind = (ty ? ty->kind : TYPE_VOID);
-
-    // Stringer rule (see codegen_emit_fmt_value for stringer_ok).
-    if (stringer_ok) {
-        LLVMValueRef sdisp = codegen_stringer_string(codegen, checker, val, ty, pos);
-        if (sdisp) {
-            LLVMValueRef sargs[] = { acc, sdisp };
-            return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                                  concat_fn, sargs, 2, "sp_acc");
-        }
-    }
-
-    if (type_is_error(ty)) {
-        LLVMValueRef disp = codegen_error_display_string(codegen, val, pos);
-        if (!disp) return NULL;
-        LLVMValueRef cargs[] = { acc, disp };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs, 2, "sp_acc");
-    } else if (kind == TYPE_STRING) {
-        LLVMValueRef cargs[] = { acc, val };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs, 2, "sp_acc");
-    } else if (kind == TYPE_INT8 || kind == TYPE_INT16 || kind == TYPE_INT32 || kind == TYPE_INT64) {
-        LLVMValueRef int_fn = LLVMGetNamedFunction(codegen->module, "goo_int_to_string");
-        if (!int_fn) { codegen_error(codegen, pos, "goo_int_to_string not found in module"); return NULL; }
-        LLVMValueRef widened = LLVMBuildSExt(codegen->builder, val,
-                                             LLVMInt64TypeInContext(codegen->context), "sext");
-        LLVMValueRef sargs[] = { widened };
-        LLVMValueRef s = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(int_fn),
-                                        int_fn, sargs, 1, "sp_int");
-        LLVMValueRef cargs[] = { acc, s };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs, 2, "sp_acc");
-    } else if (kind == TYPE_UINT8 || kind == TYPE_UINT16 || kind == TYPE_UINT32 || kind == TYPE_UINT64) {
-        LLVMValueRef uint_fn = LLVMGetNamedFunction(codegen->module, "goo_uint_to_string");
-        if (!uint_fn) { codegen_error(codegen, pos, "goo_uint_to_string not found in module"); return NULL; }
-        LLVMValueRef widened = LLVMBuildZExt(codegen->builder, val,
-                                             LLVMInt64TypeInContext(codegen->context), "zext");
-        LLVMValueRef sargs[] = { widened };
-        LLVMValueRef s = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(uint_fn),
-                                        uint_fn, sargs, 1, "sp_uint");
-        LLVMValueRef cargs[] = { acc, s };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs, 2, "sp_acc");
-    } else if (kind == TYPE_BOOL) {
-        LLVMValueRef bool_fn = LLVMGetNamedFunction(codegen->module, "goo_bool_to_string");
-        if (!bool_fn) { codegen_error(codegen, pos, "goo_bool_to_string not found in module"); return NULL; }
-        LLVMValueRef widened = LLVMBuildZExt(codegen->builder, val,
-                                             LLVMInt32TypeInContext(codegen->context), "zext");
-        LLVMValueRef sargs[] = { widened };
-        LLVMValueRef s = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(bool_fn),
-                                        bool_fn, sargs, 1, "sp_bool");
-        LLVMValueRef cargs[] = { acc, s };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs, 2, "sp_acc");
-    } else if (kind == TYPE_FLOAT32 || kind == TYPE_FLOAT64) {
-        LLVMValueRef float_fn = LLVMGetNamedFunction(codegen->module, "goo_float_to_string");
-        if (!float_fn) { codegen_error(codegen, pos, "goo_float_to_string not found in module"); return NULL; }
-        LLVMValueRef widened = (kind == TYPE_FLOAT32)
-            ? LLVMBuildFPExt(codegen->builder, val,
-                             LLVMDoubleTypeInContext(codegen->context), "fpext")
-            : val;
-        LLVMValueRef sargs[] = { widened, fmt_float_bits(codegen, kind) };
-        LLVMValueRef s = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(float_fn),
-                                        float_fn, sargs, 2, "sp_float");
-        LLVMValueRef cargs[] = { acc, s };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs, 2, "sp_acc");
-    } else if (kind == TYPE_INTERFACE) {
-        LLVMValueRef vtab = LLVMBuildExtractValue(codegen->builder, val, 0, "ifvt");
-        LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, val, 1, "ifdata");
-        LLVMValueRef fmtcall = LLVMGetNamedFunction(codegen->module, "goo_iface_format");
-        if (!fmtcall) { codegen_error(codegen, pos, "goo_iface_format not found"); return NULL; }
-        LLVMValueRef fargs[] = { vtab, data };
-        LLVMValueRef s = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fmtcall),
-                                        fmtcall, fargs, 2, "ifstr");
-        LLVMValueRef cargs[] = { acc, s };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs, 2, "sp_acc");
-    } else if (kind == TYPE_STRUCT) {
-        // "{" field0 " " field1 ... "}" — Go-style struct formatting,
-        // threaded through the accumulator (same shape as
-        // codegen_emit_fmt_value's TYPE_STRUCT case, but concatenating
-        // instead of printing).
-        LLVMValueRef brace_open = fmt_sprintf_lit(codegen, string_llvm, "{");
-        LLVMValueRef oargs[] = { acc, brace_open };
-        acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                             concat_fn, oargs, 2, "sp_acc");
-
-        size_t fcount = ty->data.struct_type.field_count;
-        StructField* fields = ty->data.struct_type.fields;
-        for (size_t i = 0; i < fcount; i++) {
-            if (i > 0) {
-                LLVMValueRef sp = fmt_sprintf_lit(codegen, string_llvm, " ");
-                LLVMValueRef spargs[] = { acc, sp };
-                acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                                     concat_fn, spargs, 2, "sp_acc");
-            }
-            LLVMValueRef fv = LLVMBuildExtractValue(codegen->builder, val, (unsigned)i, "fmt_struct_field");
-            acc = codegen_build_fmt_value_string(codegen, checker, acc, fv, fields[i].type, depth + 1, pos,
-                                              fmt_field_exported(fields[i].name));
-            if (!acc) return NULL;
-        }
-
-        LLVMValueRef brace_close = fmt_sprintf_lit(codegen, string_llvm, "}");
-        LLVMValueRef cargs2[] = { acc, brace_close };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs2, 2, "sp_acc");
-    } else if (kind == TYPE_POINTER && ty->data.pointer.pointee_type &&
-               ty->data.pointer.pointee_type->kind == TYPE_STRUCT) {
-        // Pointer-to-struct: nil check -> "<nil>", else "&" + the pointee
-        // struct's own formatting. Unlike codegen_emit_fmt_value's twin
-        // case, the two arms here produce DIFFERENT VALUES (not just side
-        // effects), so the cont block needs a phi over the two arms'
-        // accumulators.
-        LLVMValueRef null_ptr = LLVMConstNull(LLVMTypeOf(val));
-        LLVMValueRef is_null = LLVMBuildICmp(codegen->builder, LLVMIntEQ, val, null_ptr, "fmt_ptr_isnull");
-        LLVMBasicBlockRef nil_bb    = codegen_create_block(codegen, "spfmt.nil");
-        LLVMBasicBlockRef nonnil_bb = codegen_create_block(codegen, "spfmt.nonnil");
-        LLVMBasicBlockRef cont_bb   = codegen_create_block(codegen, "spfmt.cont");
-        LLVMBuildCondBr(codegen->builder, is_null, nil_bb, nonnil_bb);
-
-        codegen_set_insert_point(codegen, nil_bb);
-        LLVMValueRef nil_lit = fmt_sprintf_lit(codegen, string_llvm, "<nil>");
-        LLVMValueRef nargs[] = { acc, nil_lit };
-        LLVMValueRef acc_nil = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                                              concat_fn, nargs, 2, "sp_acc_nil");
-        // Capture the block we're actually leaving from — flushing the
-        // chunk above can't branch, so this is still nil_bb here, but we
-        // capture it the same way as the non-nil arm below for symmetry
-        // and so a future edit that adds control flow to this arm can't
-        // silently invalidate the phi's incoming block.
-        LLVMBasicBlockRef nil_end = LLVMGetInsertBlock(codegen->builder);
-        LLVMBuildBr(codegen->builder, cont_bb);
-
-        codegen_set_insert_point(codegen, nonnil_bb);
-        LLVMValueRef amp_lit = fmt_sprintf_lit(codegen, string_llvm, "&");
-        LLVMValueRef aargs[] = { acc, amp_lit };
-        LLVMValueRef acc1 = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                                           concat_fn, aargs, 2, "sp_acc_amp");
-
-        Type* pointee = ty->data.pointer.pointee_type;
-        LLVMTypeRef struct_llvm = codegen_type_to_llvm(codegen, pointee);
-        if (!struct_llvm) {
-            codegen_error(codegen, pos, "fmt.Sprintf: cannot lower pointee struct type");
-            return NULL;
-        }
-        LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, struct_llvm, val, "fmt_ptr_load");
-        LLVMValueRef acc_nn = codegen_build_fmt_value_string(codegen, checker, acc1, loaded,
-                                                              pointee, depth + 1, pos, 0);
-        if (!acc_nn) return NULL;
-        // Captured AFTER the recursive call, NOT nonnil_bb: recursing into
-        // a nested struct/pointer field can itself append basic blocks
-        // (e.g. a nested pointer field runs this same nil-check), so the
-        // block the builder is actually in now is the true predecessor for
-        // the phi below — using nonnil_bb here would build a phi with a
-        // stale/wrong incoming block and fail the LLVM verifier.
-        LLVMBasicBlockRef nn_end = LLVMGetInsertBlock(codegen->builder);
-        LLVMBuildBr(codegen->builder, cont_bb);
-
-        codegen_set_insert_point(codegen, cont_bb);
-        LLVMValueRef phi = LLVMBuildPhi(codegen->builder, string_llvm, "sp_ptr_phi");
-        LLVMValueRef incoming_vals[]   = { acc_nil, acc_nn };
-        LLVMBasicBlockRef incoming_blocks[] = { nil_end, nn_end };
-        LLVMAddIncoming(phi, incoming_vals, incoming_blocks, 2);
-        return phi;
-    } else if (kind == TYPE_SLICE) {
-        // Same shape as codegen_emit_fmt_value's TYPE_SLICE arm (dynamic
-        // runtime length -> a real IR loop, not the struct arm's unrolled
-        // C loop), but threading a STRING ACCUMULATOR instead of printing.
-        // The accumulator is carried through the loop via an alloca +
-        // load/store (matching this file's index-variable convention,
-        // e.g. the range loop's idx_alloca) rather than a loop-carried
-        // phi: the recursive call below can itself open new basic blocks
-        // (a nested slice/struct/pointer element), which would leave a
-        // phi's incoming-block bookkeeping stale — exactly the failure
-        // mode the pointer-to-struct arm's nn_end comment above warns
-        // about. A store-then-branch from "wherever the recursive call
-        // left the builder" sidesteps that class of bug entirely.
-        LLVMValueRef bracket_open = fmt_sprintf_lit(codegen, string_llvm, "[");
-        LLVMValueRef boargs[] = { acc, bracket_open };
-        acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                             concat_fn, boargs, 2, "sp_acc");
-
-        Type* elem_type = ty->data.slice.element_type;
-        LLVMTypeRef llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
-        if (!llvm_elem) {
-            codegen_error(codegen, pos, "fmt.Sprintf: cannot lower slice element type");
-            return NULL;
-        }
-        LLVMValueRef data_ptr = LLVMBuildExtractValue(codegen->builder, val, 0, "sp_slice_data");
-        LLVMValueRef len64 = LLVMBuildExtractValue(codegen->builder, val, 1, "sp_slice_len");
-
-        LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
-        LLVMValueRef idx_alloca = codegen_create_entry_alloca(codegen, i32, "sp_slice_i");
-        LLVMBuildStore(codegen->builder, LLVMConstInt(i32, 0, 0), idx_alloca);
-        LLVMValueRef acc_alloca = codegen_create_entry_alloca(codegen, string_llvm, "sp_slice_acc");
-        LLVMBuildStore(codegen->builder, acc, acc_alloca);
-
-        LLVMBasicBlockRef cond_bb = codegen_create_block(codegen, "spfmt.slice.cond");
-        LLVMBasicBlockRef body_bb = codegen_create_block(codegen, "spfmt.slice.body");
-        LLVMBasicBlockRef post_bb = codegen_create_block(codegen, "spfmt.slice.post");
-        LLVMBasicBlockRef exit_bb = codegen_create_block(codegen, "spfmt.slice.exit");
-        LLVMBuildBr(codegen->builder, cond_bb);
-
-        codegen_set_insert_point(codegen, cond_bb);
-        LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i32, idx_alloca, "sp_slice_i_ld");
-        LLVMValueRef i64w = LLVMBuildSExt(codegen->builder, i_loaded,
-                                          LLVMInt64TypeInContext(codegen->context), "sp_slice_i64");
-        LLVMValueRef loop_cond = LLVMBuildICmp(codegen->builder, LLVMIntSLT, i64w, len64, "sp_slice_cond");
-        LLVMBuildCondBr(codegen->builder, loop_cond, body_bb, exit_bb);
-
-        codegen_set_insert_point(codegen, body_bb);
-        LLVMValueRef is_first = LLVMBuildICmp(codegen->builder, LLVMIntEQ, i_loaded,
-                                              LLVMConstInt(i32, 0, 0), "sp_slice_first");
-        LLVMValueRef sep_space = fmt_sprintf_lit(codegen, string_llvm, " ");
-        LLVMValueRef sep_empty = fmt_sprintf_lit(codegen, string_llvm, "");
-        LLVMValueRef sep = LLVMBuildSelect(codegen->builder, is_first, sep_empty, sep_space, "sp_slice_sep");
-        LLVMValueRef cur = LLVMBuildLoad2(codegen->builder, string_llvm, acc_alloca, "sp_slice_acc_ld");
-        LLVMValueRef separgs[] = { cur, sep };
-        LLVMValueRef with_sep = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                                               concat_fn, separgs, 2, "sp_slice_acc_sep");
-
-        LLVMValueRef indices[] = { i_loaded };
-        LLVMValueRef elem_ptr = LLVMBuildGEP2(codegen->builder, llvm_elem, data_ptr, indices, 1, "sp_slice_elem_ptr");
-        LLVMValueRef elem_val = LLVMBuildLoad2(codegen->builder, llvm_elem, elem_ptr, "sp_slice_elem");
-        LLVMValueRef with_elem = codegen_build_fmt_value_string(codegen, checker, with_sep, elem_val,
-                                                                 elem_type, depth + 1, pos, 1);
-        if (!with_elem) return NULL;
-        LLVMBuildStore(codegen->builder, with_elem, acc_alloca);
-        LLVMBuildBr(codegen->builder, post_bb);
-
-        codegen_set_insert_point(codegen, post_bb);
-        LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_loaded, LLVMConstInt(i32, 1, 0), "sp_slice_inc");
-        LLVMBuildStore(codegen->builder, i_next, idx_alloca);
-        LLVMBuildBr(codegen->builder, cond_bb);
-
-        codegen_set_insert_point(codegen, exit_bb);
-        LLVMValueRef acc_final = LLVMBuildLoad2(codegen->builder, string_llvm, acc_alloca, "sp_slice_acc_final");
-        LLVMValueRef bracket_close = fmt_sprintf_lit(codegen, string_llvm, "]");
-        LLVMValueRef bcargs[] = { acc_final, bracket_close };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, bcargs, 2, "sp_acc");
-    } else if (kind == TYPE_ARRAY) {
-        // Static length: unrolled exactly like the struct arm above (same
-        // reasoning as codegen_emit_fmt_value's TYPE_ARRAY arm — `val` is
-        // already a loaded [N x T] aggregate, not an address).
-        LLVMValueRef bracket_open = fmt_sprintf_lit(codegen, string_llvm, "[");
-        LLVMValueRef boargs[] = { acc, bracket_open };
-        acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                             concat_fn, boargs, 2, "sp_acc");
-
-        size_t n = ty->data.array.length;
-        Type* elem_type = ty->data.array.element_type;
-        for (size_t i = 0; i < n; i++) {
-            if (i > 0) {
-                LLVMValueRef sp = fmt_sprintf_lit(codegen, string_llvm, " ");
-                LLVMValueRef spargs[] = { acc, sp };
-                acc = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                                     concat_fn, spargs, 2, "sp_acc");
-            }
-            LLVMValueRef ev = LLVMBuildExtractValue(codegen->builder, val, (unsigned)i, "sp_array_elem");
-            acc = codegen_build_fmt_value_string(codegen, checker, acc, ev, elem_type, depth + 1, pos, 1);
-            if (!acc) return NULL;
-        }
-
-        LLVMValueRef bracket_close = fmt_sprintf_lit(codegen, string_llvm, "]");
-        LLVMValueRef cargs2[] = { acc, bracket_close };
-        return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(concat_fn),
-                              concat_fn, cargs2, 2, "sp_acc");
-    } else {
-        codegen_error(codegen, pos,
-                      "fmt.Sprintf: %%v: unsupported argument type (only string, integer, "
-                      "bool, float, struct, pointer-to-struct, slice, and array "
-                      "are supported in v1)");
-        return NULL;
-    }
-}
-
-// Must accept what codegen_build_fmt_value_string (above) formats, in the same
-// order of cases, and refuse what it gives an error for.
-static bool fmt_supported(CodeGenerator* codegen, TypeChecker* checker, Type* ty, int depth,
-                          bool stringer_ok) {
-    Type* t = codegen_instance_type(codegen, ty);
-    if (!t) {
-        return false;
-    }
-    if ((depth > FMT_MAX_DEPTH) || type_is_error(t)) {
-        return true;
-    }
-    if (stringer_ok && codegen_has_stringer(checker, t)) {
-        return true;
-    }
-    switch (t->kind) {
-        case TYPE_STRING:
-        case TYPE_BOOL:
-        case TYPE_INTERFACE:
-            return true;
-        case TYPE_SLICE:
-            return fmt_supported(codegen, checker, t->data.slice.element_type, depth + 1, true);
-        case TYPE_ARRAY:
-            return fmt_supported(codegen, checker, t->data.array.element_type, depth + 1, true);
-        case TYPE_POINTER: {
-            Type* pointee = t->data.pointer.pointee_type;
-            return pointee && (pointee->kind == TYPE_STRUCT) &&
-                   fmt_supported(codegen, checker, pointee, depth + 1, false);
-        }
-        case TYPE_STRUCT: {
-            bool supported = true;
-            for (size_t i = 0; supported && (i < t->data.struct_type.field_count); i++) {
-                const StructField* field = &t->data.struct_type.fields[i];
-                supported = fmt_supported(codegen, checker, field->type, depth + 1,
-                                          fmt_field_exported(field->name));
-            }
-            return supported;
-        }
-        default:
-            return type_is_numeric(t);
-    }
-}
-
-bool codegen_fmt_value_supported(CodeGenerator* codegen, TypeChecker* checker, Type* ty) {
-    return fmt_supported(codegen, checker, ty, 0, true);
-}
-
-// codegen_fmt_value_to_string: public one-shot entry point onto
-// codegen_build_fmt_value_string (above) for callers outside this file.
-// Declared in codegen.h. Currently the only cross-file caller is the
-// boxed-`any` %v formatter (codegen_get_or_emit_type_fmt, interface_codegen.c):
-// rather than re-implementing the format of a struct, slice or array a second
-// time for the boxed path, it loads the concrete value
-// out of the interface's heap-boxed `data` and routes it through the EXACT
-// SAME recursive struct/pointer-to-struct/slice/array %v machinery
-// fmt.Sprintf's own %v verb already uses below (line ~4203) — byte-identical
-// output to the unboxed concrete print of the same value follows for free,
-// since it is the same code emitting it.
-//
-// Seeds an empty accumulator (mirrors every top-level call site's own
-// `fmt_sprintf_lit(..., "")`-then-concat start, e.g. codegen_generate_
-// sprintf_call below) and threads `val`/`ty` through unchanged. Returns the
-// resulting goo_string, or NULL after codegen_build_fmt_value_string (or the
-// TYPE_STRING lookup here) has already emitted a source-located codegen_error.
-LLVMValueRef codegen_fmt_value_to_string(CodeGenerator* codegen, TypeChecker* checker,
-                                         LLVMValueRef val, Type* ty, Position pos) {
-    LLVMTypeRef string_llvm = codegen_get_basic_type(codegen, TYPE_STRING);
-    if (!string_llvm) return NULL;
-    LLVMValueRef acc0 = fmt_sprintf_lit(codegen, string_llvm, "");
-    return codegen_build_fmt_value_string(codegen, checker, acc0, val, ty, 0, pos, 1);
-}
 #endif
 
 ValueInfo* codegen_generate_println_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
@@ -5184,25 +4770,6 @@ ValueInfo* codegen_generate_print_call(CodeGenerator* codegen, TypeChecker* chec
 }
 
 #if LLVM_AVAILABLE
-// Given a loaded `error` value {i1 has_value, i8* handle}, produce the goo_string
-// to display: "<nil>" when nil, else goo_error_message(handle). Shared by
-// fmt.Println's error case and the %v verb. Returns NULL (after emitting a
-// codegen_error) if a required runtime symbol is missing.
-static LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMValueRef err_loaded, Position pos) {
-    LLVMValueRef has_value = codegen_nullable_has_value(codegen, err_loaded);
-    LLVMValueRef handle  = LLVMBuildExtractValue(codegen->builder, err_loaded, 1, "edisp.handle");
-    LLVMValueRef msgfn = LLVMGetNamedFunction(codegen->module, "goo_error_message");
-    if (!msgfn) { codegen_error(codegen, pos, "goo_error_message not found in module"); return NULL; }
-    LLVMValueRef cargs[] = { handle };
-    LLVMValueRef msg = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(msgfn), msgfn, cargs, 1, "edisp.msg");
-    LLVMTypeRef str_llvm = codegen_get_basic_type(codegen, TYPE_STRING);
-    LLVMValueRef nil_ptr = LLVMBuildGlobalStringPtr(codegen->builder, "<nil>", "edisp.nilstr");
-    LLVMValueRef nil_str = LLVMGetUndef(str_llvm);
-    nil_str = LLVMBuildInsertValue(codegen->builder, nil_str, nil_ptr, 0, "edisp.nil.data");
-    nil_str = LLVMBuildInsertValue(codegen->builder, nil_str,
-        LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 5, 0), 1, "edisp.nil.len");
-    return LLVMBuildSelect(codegen->builder, has_value, msg, nil_str, "edisp.result");
-}
 #endif
 
 // fmt_emit_segments: shared format-string walker used by Printf (sprintf_mode=0)
@@ -5214,7 +4781,7 @@ static LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMVal
 // Parameters:
 //   c            — the active CodeGenerator
 //   tc           — the active TypeChecker
-//   fmt_str      — the already-escape-processed format string (from LiteralNode->value)
+//   format       — the format string literal, with its escapes already processed
 //   args         — the ASTNode list of verb arguments (format arg NOT included)
 //   sprintf_mode — 0 for Printf, 1 for Sprintf
 //   out_str      — (sprintf_mode=1 only) receives the built goo_string_t
@@ -5225,7 +4792,7 @@ static LLVMValueRef codegen_error_display_string(CodeGenerator* codegen, LLVMVal
 // Returns 1 on success, 0 after codegen_error on any mismatch.
 #if LLVM_AVAILABLE
 static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
-                              const char* fmt_str, ASTNode* args,
+                              const LiteralNode* format, ASTNode* args,
                               int sprintf_mode, LLVMValueRef* out_str,
                               LLVMValueRef* wrap_out,
                               Position call_pos) {
@@ -5281,7 +4848,8 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
         acc = LLVMBuildInsertValue(c->builder, acc, zero64, 1, "sp_acc_len");
     }
 
-    size_t fmt_len = strlen(fmt_str);
+    const char* fmt_str = format->value;
+    const size_t fmt_len = format->length;  // not strlen: a zero byte is ordinary text
     // chunk accumulates consecutive literal (non-verb) characters.
     // Escapes are already processed by the lexer so this is pure byte-copy.
     char* chunk = malloc(fmt_len + 1);
@@ -5297,32 +4865,23 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
     int ok = 1;
 
     for (size_t i = 0; i <= fmt_len && ok; i++) {
-        char ch = (i < fmt_len) ? fmt_str[i] : '\0';
+        const bool at_end = i == fmt_len;
 
         // Accumulate non-verb characters into the current literal chunk.
-        if (ch != '%' && ch != '\0') {
-            chunk[chunk_len++] = ch;
+        if (!at_end && fmt_str[i] != '%') {
+            chunk[chunk_len++] = fmt_str[i];
             continue;
         }
 
         // Flush the current literal chunk (if any).
         if (chunk_len > 0) {
-            chunk[chunk_len] = '\0';
+            LLVMValueRef text = codegen_const_string_value(c, chunk, chunk_len);
             if (!sprintf_mode) {
-                // Printf: emit goo_print(cstr)
-                LLVMValueRef cstr = LLVMBuildGlobalStringPtr(c->builder, chunk, "pf_chunk");
-                LLVMValueRef pargs[] = { cstr };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_fn),
-                               print_fn, pargs, 1, "");
+                LLVMValueRef pargs[] = { text };
+                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
+                               print_str_fn, pargs, 1, "");
             } else {
-                // Sprintf: build a goo_string_t from the literal chunk and concat.
-                LLVMValueRef cstr = LLVMBuildGlobalStringPtr(c->builder, chunk, "sp_chunk");
-                LLVMValueRef clen = LLVMConstInt(LLVMInt64TypeInContext(c->context),
-                                                  chunk_len, 0);
-                LLVMValueRef chunk_str = LLVMGetUndef(string_llvm);
-                chunk_str = LLVMBuildInsertValue(c->builder, chunk_str, cstr, 0, "");
-                chunk_str = LLVMBuildInsertValue(c->builder, chunk_str, clen, 1, "");
-                LLVMValueRef cargs[] = { acc, chunk_str };
+                LLVMValueRef cargs[] = { acc, text };
                 acc = LLVMBuildCall2(c->builder,
                                      LLVMGlobalGetValueType(concat_fn),
                                      concat_fn, cargs, 2, "sp_acc");
@@ -5330,9 +4889,9 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
             chunk_len = 0;
         }
 
-        if (ch == '\0') break;  // end of format string
+        if (at_end) break;
 
-        // ch == '%': consume the verb character.
+        // A '%': consume the verb character.
         i++;
         if (i >= fmt_len) {
             codegen_error(c, call_pos,
@@ -5808,11 +5367,11 @@ static ValueInfo* codegen_generate_printf_call(CodeGenerator* codegen,
         return NULL;
     }
 
-    const char* fmt_str = ((LiteralNode*)fmt_arg)->value;
+    const LiteralNode* format = (const LiteralNode*)fmt_arg;
 
     // Walk the format string, emitting print calls for each segment.
     // Pass fmt_arg->next so the walker sees only the verb arguments.
-    if (!fmt_emit_segments(codegen, checker, fmt_str, fmt_arg->next, 0, NULL, NULL, expr->pos)) {
+    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 0, NULL, NULL, expr->pos)) {
         return NULL;
     }
 
@@ -5846,11 +5405,11 @@ static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen,
         return NULL;
     }
 
-    const char* fmt_str = ((LiteralNode*)fmt_arg)->value;
+    const LiteralNode* format = (const LiteralNode*)fmt_arg;
 
     // Walk the format string, accumulating a goo_string_t in sprintf_mode=1.
     LLVMValueRef result = NULL;
-    if (!fmt_emit_segments(codegen, checker, fmt_str, fmt_arg->next, 1, &result, NULL, expr->pos)) {
+    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 1, &result, NULL, expr->pos)) {
         return NULL;
     }
 
@@ -6046,10 +5605,10 @@ static ValueInfo* codegen_generate_errorf_call(CodeGenerator* codegen,
         codegen_error(codegen, expr->pos, "fmt.Errorf: format must be a string literal");
         return NULL;
     }
-    const char* fmt_str = ((LiteralNode*)fmt_arg)->value;
+    const LiteralNode* format = (const LiteralNode*)fmt_arg;
     LLVMValueRef msg_str = NULL;
     LLVMValueRef cause = NULL;
-    if (!fmt_emit_segments(codegen, checker, fmt_str, fmt_arg->next, 1, &msg_str, &cause, expr->pos)) {
+    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 1, &msg_str, &cause, expr->pos)) {
         return NULL;
     }
     LLVMValueRef handle;

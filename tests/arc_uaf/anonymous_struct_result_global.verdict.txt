@@ -6,4 +6,8 @@
 [arc?] churn: n -> RELEASE_NO_NO_BINDING
 [arc?] churn: total -> RELEASE_NO_NOT_OWNED
 [arc?] churn: i -> RELEASE_NO_LOOP_SCOPE
-[arc?] churn: tmp -> RELEASE_NO_NOT_OWNED
+[arc?] churn: tmp -> RELEASE_OK
+[arc] churn: tmp owns its elements (stride=16)
+[arc] churn: will release tmp at scope exit (field=0, dtor=none)
+[arc] churn: releases the array a self-append of tmp replaced
+[arc] churn: releases the array a self-append of tmp replaced

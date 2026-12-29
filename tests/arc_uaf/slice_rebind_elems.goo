@@ -1,0 +1,87 @@
+package main
+
+import "fmt"
+
+// A slice variable gets a new array, and the array has elements that something
+// else owns. An append of a fresh value must not let the function free them.
+
+type Node struct{ n int }
+
+var keptName string
+var keptNode *Node
+
+func names() []string { return []string{keptName} }
+func nodes() []*Node  { return []*Node{keptNode} }
+
+func assignedLiteral(s string) int {
+	xs := []string{}
+	xs = []string{s}
+	xs = append(xs, s+"1")
+	return len(xs)
+}
+
+func assignedPointer(p *Node) int {
+	xs := []*Node{}
+	xs = []*Node{p}
+	xs = append(xs, &Node{n: 1})
+	return len(xs)
+}
+
+func secondDeclaration(s string) int {
+	n := 0
+	{
+		xs := []string{}
+		xs = append(xs, s+"1")
+		n += len(xs)
+	}
+	{
+		xs := []string{s}
+		xs = append(xs, s+"2")
+		n += len(xs)
+	}
+	return n
+}
+
+func parallel(s string) int {
+	xs, n := []string{}, 0
+	xs, n = []string{s}, 4
+	xs = append(xs, s+"1")
+	return len(xs) + n
+}
+
+func boundCall(s string) int {
+	xs := names()
+	xs = append(xs, s+"1")
+	return len(xs)
+}
+
+func assignedCall() int {
+	xs := []*Node{}
+	xs = nodes()
+	xs = append(xs, &Node{n: 2})
+	return len(xs)
+}
+
+// New objects take the place of memory that a wrong release freed.
+func churn() int {
+	k := 0
+	for i := 0; i < 20; i++ {
+		s := fmt.Sprint("other-", i)
+		p := &Node{n: 100 + i}
+		k += len(s) + p.n
+	}
+	return k
+}
+
+func main() {
+	one := 1
+	s := fmt.Sprint("name-", one)
+	keptName = fmt.Sprint("kept-", one)
+	p := &Node{n: 7}
+	keptNode = &Node{n: 8}
+	for i := 0; i < 2; i++ {
+		fmt.Println(assignedLiteral(s), secondDeclaration(s), parallel(s), boundCall(s))
+		fmt.Println(assignedPointer(p), assignedCall(), churn())
+		fmt.Println(s, keptName, p.n, keptNode.n)
+	}
+}

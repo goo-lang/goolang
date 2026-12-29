@@ -292,11 +292,11 @@ void goo_print(const char* message);
 void goo_println(const char* message);
 void goo_print_string(goo_string_t str);
 void goo_println_string(goo_string_t str);
-// fmt.Fprint/Fprintln/Fprintf lower to this: the string is already formatted by
-// the reused Sprint lowering, so this only picks the stream. fd is 1 (stdout)
-// or 2 (stderr) — os.Stdout / os.Stderr, which the checker restricts the
-// fmt.Fprint family to.
-void goo_fwrite_string(int64_t fd, goo_string_t str);
+// Write all n bytes of p to fd, also after a short write or a signal, and wait
+// while a non-blocking fd is full. Returns the count written, which is less than
+// n only if write(2) stopped making progress, or -errno on failure. The one write
+// loop of the runtime: the print functions, os.File.Write and os.WriteFile use it.
+int64_t goo_fd_write_all(int fd, const char* p, int64_t n);
 
 // `goo test` runtime (src/runtime/testing.c). testing.Run takes the test
 // FUNCTION as a value so the frame belongs to the runtime — that is what makes
@@ -378,8 +378,8 @@ goo_string_t goo_os_getenv(const char* name, int64_t name_len);
 
 // os.ReadByte / os.FileSize: scalar results, -errno on failure (-EINVAL for
 // a name with a NUL byte). The path is (pointer, length), as above.
-int goo_sys_read_byte(const char* path, int64_t path_len, int offset);
-int goo_sys_file_size(const char* path, int64_t path_len);
+int goo_sys_read_byte(const char* path, int64_t path_len, int64_t offset);
+int64_t goo_sys_file_size(const char* path, int64_t path_len);
 
 // os.ReadFile(path) -> ![]byte / os.ReadLine() -> !string (P4.8). Same
 // ok-flag + out-param shape as goo_string_to_int above (mirrored deliberately
@@ -434,8 +434,6 @@ double goo_math_exp(double x);
 double goo_math_log(double x);
 double goo_math_pow(double x, double y);
 double goo_math_abs(double x);
-double goo_math_min(double x, double y);
-double goo_math_max(double x, double y);
 
 // General map `map[K]V` (M2-general-maps, extended for non-string keys).
 // Both key and value travel as 8-byte slots (`int64_t`): the key slot holds

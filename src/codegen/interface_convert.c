@@ -1,6 +1,8 @@
 #include "codegen.h"
 #include "goo_assert.h"
 #include "xalloc.h"
+#include "src/codegen/interfaces.h"
+#include "src/codegen/interfaces_internal.h"
 #include <stdlib.h>
 #include <string.h>
 

@@ -1,0 +1,201 @@
+package main
+
+import (
+	"container/list"
+	"fmt"
+	"os"
+	"strconv"
+)
+
+// A program of scripts/heap_growth_probe.sh: `container_list_heap KIND N` makes N calls of
+// one operation of container/list and prints N. The probe counts the blocks that stay.
+//
+// The list is Go's own source, and it relies on a garbage collector. ARC does not free an
+// object that a field holds, so each element stays, also after Remove. The cycle of the
+// elements is not the cause: a chain with only `next` leaks each node too. These blocks
+// stay today, and the numbers in tests/probes/BUILD count them:
+//
+//   - the list and each element are one block
+//   - a value in an `any` is one more block, but a pointer needs none
+//
+// Next, Prev and the two moves make no object, so nothing stays.
+
+type item struct {
+	a int
+	b int
+}
+
+// control allocates in each call. freed does too, and ARC frees its block, so a zero of
+// this program is a real zero.
+func throughAddress(x int) int {
+	p := &x
+	return *p
+}
+
+func control(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		if throughAddress(i) == i {
+			count++
+		}
+	}
+	return count
+}
+
+func local(i int) int {
+	t := &item{a: i, b: 1}
+	return t.b
+}
+
+func freed(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		count += local(i)
+	}
+	return count
+}
+
+func newList(n int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		l := list.New()
+		count += 1 - l.Len()
+	}
+	return count
+}
+
+func pushBack(n int) int {
+	l := list.New()
+	for i := 0; i < n; i++ {
+		l.PushBack(i)
+	}
+	return l.Len()
+}
+
+func pushFront(n int) int {
+	l := list.New()
+	for i := 0; i < n; i++ {
+		l.PushFront(i)
+	}
+	return l.Len()
+}
+
+func pushPointer(n int) int {
+	l := list.New()
+	t := &item{a: 1, b: 2}
+	for i := 0; i < n; i++ {
+		l.PushBack(t)
+	}
+	return l.Len()
+}
+
+func insert(n int) int {
+	l := list.New()
+	t := &item{a: 1, b: 2}
+	first := l.PushBack(t)
+	for i := 0; i < n; i++ {
+		l.InsertAfter(t, first)
+	}
+	return l.Len() - 1
+}
+
+// queue is the worst case: the list stays short, and the memory grows with each call.
+func queue(n int) int {
+	l := list.New()
+	t := &item{a: 1, b: 2}
+	count := 0
+	for i := 0; i < n; i++ {
+		l.PushBack(t)
+		l.Remove(l.Front())
+		count += 1 - l.Len()
+	}
+	return count
+}
+
+func three() *list.List {
+	l := list.New()
+	t := &item{a: 1, b: 2}
+	l.PushBack(t)
+	l.PushBack(t)
+	l.PushBack(t)
+	return l
+}
+
+func next(n int) int {
+	l := three()
+	count := 0
+	for i := 0; i < n; i++ {
+		if l.Front().Next() != nil {
+			count++
+		}
+	}
+	return count
+}
+
+func prev(n int) int {
+	l := three()
+	count := 0
+	for i := 0; i < n; i++ {
+		if l.Back().Prev() != nil {
+			count++
+		}
+	}
+	return count
+}
+
+func moveToFront(n int) int {
+	l := three()
+	count := 0
+	for i := 0; i < n; i++ {
+		l.MoveToFront(l.Back())
+		count += l.Len() - 2
+	}
+	return count
+}
+
+func moveToBack(n int) int {
+	l := three()
+	count := 0
+	for i := 0; i < n; i++ {
+		l.MoveToBack(l.Front())
+		count += l.Len() - 2
+	}
+	return count
+}
+
+func main() {
+	n, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		fmt.Println("bad count")
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "control":
+		fmt.Println(control(n))
+	case "freed":
+		fmt.Println(freed(n))
+	case "new":
+		fmt.Println(newList(n))
+	case "push_back":
+		fmt.Println(pushBack(n))
+	case "push_front":
+		fmt.Println(pushFront(n))
+	case "push_pointer":
+		fmt.Println(pushPointer(n))
+	case "insert":
+		fmt.Println(insert(n))
+	case "queue":
+		fmt.Println(queue(n))
+	case "next":
+		fmt.Println(next(n))
+	case "prev":
+		fmt.Println(prev(n))
+	case "move_to_front":
+		fmt.Println(moveToFront(n))
+	case "move_to_back":
+		fmt.Println(moveToBack(n))
+	default:
+		fmt.Println("unknown kind")
+		os.Exit(2)
+	}
+}

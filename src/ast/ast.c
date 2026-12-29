@@ -709,6 +709,7 @@ ASTNode* ast_type_clone(const ASTNode* node) {
             c->element_type = ast_type_clone(s->element_type);
             c->pattern = s->pattern;
             c->endpoint = s->endpoint ? xstrdup(s->endpoint) : NULL;
+            c->direction = s->direction;
             return (ASTNode*)c;
         }
         case AST_POINTER_TYPE: {

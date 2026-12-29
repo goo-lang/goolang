@@ -8,6 +8,8 @@
 
 #include "codegen.h"
 #include "goo_assert.h"
+#include "src/codegen/equality.h"
+#include "src/codegen/map_key.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -138,6 +140,18 @@ static LLVMValueRef struct_key_hash(CodeGenerator* codegen, Type* type, LLVMValu
         LLVMPositionBuilderAtEnd(codegen->builder, saved);
     }
     return fn;
+}
+
+// Map key kind for goo_map_new_sv: STRING(0) for string keys, INLINE(1) for
+// integer/uint/bool/rune/byte/pointer, STRUCT(2) for a struct key compared
+// via the map's synthesized per-field comparator (goo.structeq.<id>, see
+// codegen_get_or_emit_struct_key_eq in equality.c), IFACE(3) for an interface-typed
+// key compared via the runtime's goo_iface_key_eq (Task 2). Matches
+// runtime.h's GOO_MAPKEY_* enum.
+int codegen_map_key_kind(Type* key_type) {
+    if (key_type && key_type->kind == TYPE_INTERFACE) return 3 /*GOO_MAPKEY_IFACE*/;
+    if (key_type && key_type->kind == TYPE_STRUCT) return 2 /*GOO_MAPKEY_STRUCT*/;
+    return (key_type && key_type->kind == TYPE_STRING) ? 0 /*GOO_MAPKEY_STRING*/ : 1 /*INLINE*/;
 }
 
 LLVMValueRef codegen_emit_map_new(CodeGenerator* codegen, TypeChecker* checker, Type* key_type, Position pos) {

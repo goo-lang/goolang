@@ -80,7 +80,7 @@ static Type* crossing_type(TypeChecker* checker, ASTNode* node, const char* what
         return NULL;
     }
     const bool is_string_param = is_param && (type->kind == TYPE_STRING);
-    if (!is_string_param && !c_abi_is_scalar(type)) {
+    if (!is_string_param && !c_abi_is_scalar(type) && !c_abi_is_float(type)) {
         type_error(checker, node->pos, "extern \"C\": %s has type %s, which cannot cross a C call", what,
                    type_to_string(type));
         return NULL;
@@ -360,17 +360,13 @@ static bool check_variadic_argument(TypeChecker* checker, ASTNode* arg, size_t n
         case TYPE_UINT8:
         case TYPE_UINT16:
         case TYPE_UINT32:
+        case TYPE_FLOAT32:
+        case TYPE_FLOAT64:
         case TYPE_POINTER:
         case TYPE_UNKNOWN:  // nil
             return true;
         case TYPE_STRING:
             return check_c_string(checker, arg, number);
-        case TYPE_FLOAT32:
-        case TYPE_FLOAT64:
-            type_error(checker, arg->pos,
-                       "extern \"C\": argument %zu has type %s, and a float cannot cross a C call. Use int32 or int64.",
-                       number, type_to_string(type));
-            return false;
         case TYPE_INT64:
         case TYPE_UINT64: {
             const int constant = adapt_untyped_int_to_word(checker, arg);

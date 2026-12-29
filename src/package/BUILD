@@ -5,6 +5,7 @@ goo_cc_library(
     name = "package",
     srcs = ["import_resolver.c"],
     visibility = [
+        "//src/compiler:__pkg__",
         "//src/types:__pkg__",
         "//tests/package:__pkg__",
     ],

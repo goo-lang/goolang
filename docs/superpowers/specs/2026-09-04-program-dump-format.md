@@ -263,7 +263,7 @@ unhandled `ASTNodeType` aborts (Invariant 3).
 | `ARRAY_TYPE` | `length` (child — an expression node, see the unstamped-shapes table), `element_type` (child) |
 | `SLICE_TYPE` | `element_type` (child) |
 | `MAP_TYPE` | `key_type` (child), `value_type` (child) |
-| `CHAN_TYPE` | `element_type` (child), `pattern` (str, one of `CHAN_PATTERN_BASIC`/`_PUB`/`_SUB`/`_REQ`/`_REP`/`_PUSH`/`_PULL`), `endpoint` (str or null) |
+| `CHAN_TYPE` | `element_type` (child), `pattern` (str, one of `CHAN_PATTERN_BASIC`/`_PUB`/`_SUB`/`_REQ`/`_REP`/`_PUSH`/`_PULL`), `endpoint` (str or null), `direction` (str, `CHANNEL_SEND_ONLY` or `CHANNEL_RECEIVE_ONLY`; absent for a channel with both directions) |
 | `FUNC_TYPE` | `params` (list), `return_type` (child) |
 | `INTERFACE_TYPE` | `methods` (list) |
 | `STRUCT_TYPE` | `fields` (list), `is_result_tuple` (bool) |
@@ -315,7 +315,7 @@ followed by kind-specific fields:
 | `ARRAY` | `element` (type id), `length` (int), `comptime_length` (bool) |
 | `SLICE` | `element` (type id) |
 | `MAP` | `key` (type id), `value` (type id) |
-| `CHANNEL` | `element` (type id), `pattern` (str), `endpoint` (str or null) |
+| `CHANNEL` | `element` (type id), `pattern` (str), `endpoint` (str or null), `direction` (str, `CHANNEL_SEND_ONLY` or `CHANNEL_RECEIVE_ONLY`; absent for a channel with both directions) |
 | `FUNCTION` | `params` (list<type id>), `return` (type id), `is_variadic` (bool), `has_comptime_params` (bool) |
 | `POINTER` | `pointee` (type id) |
 | `REFERENCE` | `referenced` (type id), `is_mutable` (bool) |

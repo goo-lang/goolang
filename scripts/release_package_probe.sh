@@ -4,7 +4,7 @@
 #
 # THIS IS THE FIRST AUTOMATED EXECUTION OF resolver tier 2. `goo_gooroot_dir()`
 # (src/package/import_resolver.c:49) and `goo_runtime_archive_path()`
-# (src/codegen/codegen.c) both look at `<exe-dir>/../lib/...`, and nothing in
+# (src/codegen/backend_link.c) both look at `<exe-dir>/../lib/...`, and nothing in
 # the tree has ever built that layout: the dev tree keeps goostd/ at the root,
 # so it resolves through tier 3. The whole distribution design in ADR 0006
 # rests on tier 2 working.
@@ -12,7 +12,7 @@
 # THREE THINGS THIS PROBE MUST NOT GET WRONG, each measured rather than assumed:
 #
 #   1. The test program MUST import a vendored goostd package. A `fmt`-only
-#      hello-world compiles and runs with lib/goostd DELETED, because the eight
+#      hello-world compiles and runs with lib/goostd DELETED, because the
 #      shim packages (is_stdlib_shim_import, src/compiler/goo.c) are inside
 #      bin/goo and never call goo_gooroot_dir(). The obvious probe passes
 #      forever while testing nothing.

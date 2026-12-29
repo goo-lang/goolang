@@ -327,6 +327,12 @@ typedef struct EscapeHooks {
                              const bool** out_escapes, size_t* out_count,
                              bool* out_return_escapes);
 
+    // Is it proven that the method `name` of the type `recv` neither keeps nor
+    // returns its receiver, nor a pointer in it? NULL means "never proven".
+    // param_escape leaves it NULL: a method value on a parameter is rare, and the
+    // safe answer costs only a release in the caller.
+    bool (*method_drops_receiver)(const EscapeCtx* ctx, const Type* recv, const char* name);
+
     // Does a `defer f(x)` mark x escaping the way `go f(x)` does?
     //
     // FALSE at FUNCTION granularity (param_escape): a deferred call runs as

@@ -1,8 +1,8 @@
-diff --git a/src/codegen/codegen.c b/src/codegen/codegen.c
-index 2b6692cb..bd8f0471 100644
---- a/src/codegen/codegen.c
-+++ b/src/codegen/codegen.c
-@@ -2029,6 +2029,16 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
+diff --git a/src/codegen/backend_link.c b/src/codegen/backend_link.c
+index 9f3a33b6..2922ef49 100644
+--- a/src/codegen/backend_link.c
++++ b/src/codegen/backend_link.c
+@@ -249,6 +249,16 @@ int codegen_emit_executable(CodeGenerator* codegen, const char* filename) {
      for (size_t i = 0; i < codegen->link_flag_count; i++) {
          argv[argn++] = codegen->link_flags[i];
      }

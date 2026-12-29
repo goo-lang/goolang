@@ -25,7 +25,7 @@ import time
 PASS, FAIL, QUARANTINED, BROKEN = "PASS", "FAIL", "QUARANTINED", "BROKEN ON MAIN"
 STATES = (PASS, FAIL, QUARANTINED, BROKEN)
 # The events that test a change before it is on main, so a base commit exists.
-# On a push to main a red gate is always a failure.
+# On any other event, for example the nightly, a red gate is always a failure.
 COMPARED_EVENTS = ("pull_request", "merge_group")
 MAX_QUARANTINE_DAYS = 14
 TAIL_LINES = 15

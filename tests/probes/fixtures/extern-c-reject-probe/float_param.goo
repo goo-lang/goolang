@@ -1,7 +1,0 @@
-// want: parameter 'x' has type float64, which cannot cross a C call
-package main
-
-extern "C" func f(x float64)
-
-func main() {
-}

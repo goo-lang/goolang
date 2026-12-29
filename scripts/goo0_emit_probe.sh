@@ -13,7 +13,7 @@
 #     and its stdout, stderr and exit code equal stage 1's.
 #
 # Stage 1's build is `stage1 emit NAME.goo`, then clang at the level under
-# test, then the gcc link bin/goo uses (codegen.c: -no-pie, the runtime
+# test, then the gcc link bin/goo uses (backend_link.c: -no-pie, the runtime
 # archive, -lm -lpthread). -O2 catches IR that works only unoptimised.
 # Stage 1 itself is built as scripts/goo0_stage1_probe.sh builds it.
 #

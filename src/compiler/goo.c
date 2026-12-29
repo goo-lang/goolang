@@ -31,6 +31,9 @@ static const char kTestMainName[] = "_testmain.goo";
 static const Position kNoPos = {0};
 #include "codegen.h"
 #include "freestanding.h"
+#include "src/codegen/backend.h"
+#include "src/codegen/interfaces.h"
+#include "src/types/package_exports.h"
 // #include "errors/error.h"  // TODO: Update to use new error API
 #include "runtime.h"
 #include "import_resolver.h"
@@ -1089,6 +1092,8 @@ static bool is_stdlib_shim_import(const char* path) {
     // so those resolve via its exports; the codegen/type-check shim path stays a
     // per-symbol FALLBACK for the functions still implemented as shims
     // (Contains/ToUpper/Split/Join) — resolution is exports-first, then shim.
+    // `math` is the same: goostd/math/ has the exact functions, and the shim keeps
+    // the functions of the C library.
     //
     // P4.4: normalize first so a nested spelling of a (currently hypothetical)
     // shim alias can never slip past this comparison — a no-op today since
@@ -1099,7 +1104,7 @@ static bool is_stdlib_shim_import(const char* path) {
     // P4.6: "time" joins sync as a method-aware bespoke shim (Duration/Time
     // synthesized below, no GOOROOT source dir) — same reasoning as sync's
     // own entry.
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
+    static const char* const shim[] = {"fmt", "os", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }
@@ -1116,8 +1121,8 @@ static bool is_stdlib_shim_import(const char* path) {
 // exports scope on the seeded Package is harmless for fmt/os/math/errors.
 // P4.7: sync is the one shim package whose exports scope is NOT left empty
 // — seed_sync_package_exports/seed_time_package_exports (src/types/
-// type_checker.c, shared with that file's own-import seeding path) populate
-// it — because sync exports TYPES with METHODS, which stdlib_package_lookup's
+// package_exports.c, shared with type_checker.c's own-import seeding path)
+// populate it — because sync exports TYPES with METHODS, which stdlib_package_lookup's
 // per-symbol table cannot model (it only ever returns a bare Type for a
 // (package, name) pair, never a method set). Returns false on OOM.
 static bool seed_imported_stdlib_markers(TypeChecker* checker, ASTNode* imports) {

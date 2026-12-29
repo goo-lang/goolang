@@ -6,6 +6,7 @@
 // vscope_exit writes it back under the same guard every call site used to
 // apply itself, and vscope_add forwards straight to codegen_add_value.
 #include "value_scope.h"
+#include "src/codegen/values.h"
 
 #if LLVM_AVAILABLE
 

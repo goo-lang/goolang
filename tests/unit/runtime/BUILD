@@ -64,6 +64,17 @@ goo_cc_test(
     ],
 )
 
+goo_cc_test(
+    name = "print_test",
+    size = "small",
+    srcs = ["print_test.c"],
+    deps = [
+        "//include:runtime_h",
+        "//src/runtime:core",
+        "//tests/unit:goo_check",
+    ],
+)
+
 # The map runtime against a plain model: random operations, the iteration order,
 # and changes in a range loop. The sanitizer configs run it too.
 goo_cc_test(

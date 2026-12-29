@@ -510,7 +510,14 @@ ChanTypeNode* ast_chan_type_new(ASTNode* element_type, ChannelPattern pattern, P
     node->element_type = element_type;
     node->pattern = pattern;
     node->endpoint = NULL;
+    node->direction = CHANNEL_BOTH;
     
+    return node;
+}
+
+ChanTypeNode* ast_directed_chan_type_new(ASTNode* element_type, ChannelDirection direction, Position pos) {
+    ChanTypeNode* node = ast_chan_type_new(element_type, CHAN_PATTERN_BASIC, pos);
+    node->direction = direction;
     return node;
 }
 

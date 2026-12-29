@@ -1,0 +1,9 @@
+// Go 1.27.5: invalid operation: in == out (mismatched types <-chan int and chan<- int).
+package main
+
+func main() {
+	c := make(chan int, 1)
+	var in <-chan int = c
+	var out chan<- int = c
+	println(in == out)
+}
