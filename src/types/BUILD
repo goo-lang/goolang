@@ -259,7 +259,10 @@ goo_cc_library(
     name = "package_exports",
     srcs = ["package_exports.c"],
     hdrs = ["package_exports.h"],
-    visibility = ["//src/compiler:__pkg__"],
+    visibility = [
+        "//src/compiler:__pkg__",
+        "//tests/unit/types:__pkg__",
+    ],
     deps = [
         ":tc_context",
         ":types",

@@ -710,6 +710,11 @@ typedef struct {
     struct ASTNode* expr;
     char* selector;
     struct ASTNode* constant;  // see ast_constant_slot
+    // The import path of the package that `expr` names, set by the type checker.
+    // NULL when `expr` is anything else. The text of `expr` does not say this:
+    // `strings` can be a variable, an alias, or a user package. Borrowed from the
+    // Package, which the type checker owns.
+    const char* package_path;
     // The FuncDecl of the method that the selector resolves to. The type checker sets it.
     // NULL for a field, a package member, a method of an interface and a type parameter,
     // and for a method with no declaration. Borrowed from the program.
