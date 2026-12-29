@@ -1,0 +1,4 @@
+minimum: 1
+removed: 5 len 3
+1 2 3 
+05:orange 04:pear 03:banana 02:apple 
