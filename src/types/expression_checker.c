@@ -14,7 +14,7 @@
 // after it, as MISRA C:2012 22.8 and 22.9 require. `*clamped` reports ERANGE
 // and may be NULL when the caller needs only the value, which is the same
 // value a bare strtod call returns.
-static double literal_strtod(const char* text, bool* clamped) {
+double const_range_parse_float(const char* text, bool* clamped) {
     bool range_error = false;
     errno = 0;
     double v = strtod(text, NULL);
@@ -27,7 +27,7 @@ static double literal_strtod(const char* text, bool* clamped) {
     return v;
 }
 
-// strtoull on a literal's text, with the same errno handling as literal_strtod.
+// strtoull on a literal's text, with the same errno handling as const_range_parse_float.
 static unsigned long long literal_strtoull(const char* text, bool* clamped) {
     bool range_error = false;
     errno = 0;
@@ -1388,7 +1388,7 @@ Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
     return var->type;
 }
 
-static bool float64_is_finite(double d);
+bool const_range_is_finite(double d);
 
 Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_LITERAL) return NULL;
@@ -1408,7 +1408,7 @@ Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
         type_error(checker, expr->pos, "integer constant overflow");
     }
     if (lit->literal_type == TOKEN_FLOAT && lit->value &&
-        !float64_is_finite(literal_strtod(lit->value, NULL))) {
+        !const_range_is_finite(const_range_parse_float(lit->value, NULL))) {
         type_error(checker, expr->pos, "floating-point constant overflow");
     }
 
@@ -1603,7 +1603,7 @@ static bool float32_is_finite(float f) {
 // that lexer-side saturation — Goo has no infinity literal syntax — so a
 // non-finite parse result here always means the source constant overflowed
 // float64.
-static bool float64_is_finite(double d) {
+bool const_range_is_finite(double d) {
     uint64_t bits;
     memcpy(&bits, &d, sizeof(bits));
     return (bits & 0x7FF0000000000000ull) != 0x7FF0000000000000ull;
@@ -1612,7 +1612,7 @@ static bool float64_is_finite(double d) {
 // Task 3 (constant representability): does literal `lit`'s value, under
 // `negated` (an odd number of enclosing unary MINUS — see
 // adapt_untyped_int_operand's doc comment), fit representably in `target`?
-// Pure predicate — emits nothing; check_literal_range (below) is the sole
+// Pure predicate — emits nothing; const_range_check_literal (below) is the sole
 // caller and owns the "constant %s overflows %s" diagnostic, so every
 // rejection is worded identically regardless of which call site triggered it.
 //
@@ -1648,7 +1648,7 @@ static bool float64_is_finite(double d) {
 // double -> parser.y's shortest-round-tripping %g loop, task 1), so a
 // float64-overflowing source constant like 1e309 arrives as the TEXT "inf"
 // (atof saturated it), which strtod parses back to +inf with NO ERANGE —
-// see float64_is_finite's doc comment for why the finiteness of the parsed
+// see const_range_is_finite's doc comment for why the finiteness of the parsed
 // VALUE, not errno, is the overflow signal for both float widths. A
 // float64 target fits iff the parsed double is finite. A float32 target
 // fits iff the value survives a (float) narrowing cast finite — overflow
@@ -1660,10 +1660,10 @@ static bool float64_is_finite(double d) {
 // FLOAT literal into an INTEGER target (task 2, e.g. `int8(200.0)`): this
 // is the MAGNITUDE half of the check — does the value fit the target's
 // numeric range at all — kept here so "constant 200 overflows int8" uses
-// the same diagnostic (check_literal_range, below) as every other
+// the same diagnostic (const_range_check_literal, below) as every other
 // overflow case. The separate INTEGRALITY half (`int(3.5)` — value fits
 // but has a fractional part) lives in check_literal_integral, called from
-// check_conversion_operand_range ONLY after this function accepts, so an
+// const_range_check_conversion ONLY after this function accepts, so an
 // integral-but-overflowing value like 200.0 into int8 gets the overflow
 // message, never the truncation one (Go agrees — see that function's doc
 // comment for the ordering rationale). `negated` DOES matter here (unlike
@@ -1716,18 +1716,18 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
         double v = strtod(lit->value, NULL);
         if (target->kind == TYPE_FLOAT32) return float32_is_finite((float)v);
         // Finiteness, NOT errno: the actual overflow shape here is the text
-        // "inf" (parser-side saturation, no ERANGE) — see float64_is_finite's
+        // "inf" (parser-side saturation, no ERANGE) — see const_range_is_finite's
         // doc comment. A hypothetical direct out-of-range numeric string
         // would ALSO land here as strtod's +-HUGE_VAL (= +-inf), so the one
         // test covers both; strtod underflow returns a finite value and is
         // correctly accepted (Go allows constants that round to zero).
-        if (target->kind == TYPE_FLOAT64) return float64_is_finite(v);
+        if (target->kind == TYPE_FLOAT64) return const_range_is_finite(v);
         if (!type_is_integer(target)) return true; // defensive
 
         // Task 2: FLOAT literal meeting an INTEGER conversion target — see
         // this function's doc comment above for the magnitude-vs-
         // integrality split and the +-2^63 bound rationale.
-        if (!float64_is_finite(v)) return false; // saturated "inf" fits no integer target
+        if (!const_range_is_finite(v)) return false; // saturated "inf" fits no integer target
         double signed_v = negated ? -v : v;
         if (type_is_signed(target)) {
             switch (target->kind) {
@@ -1766,7 +1766,7 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
 // diagnostic site for every adapter/bridge call below, so "constant 300
 // overflows int8" reads identically regardless of whether it came from a
 // var-decl, a struct field, a call argument, or a binary-expr operand.
-static int check_literal_range(TypeChecker* checker, const LiteralNode* lit,
+int const_range_check_literal(TypeChecker* checker, const LiteralNode* lit,
                                 const Type* target, bool negated, Position pos) {
     if (literal_fits_type(lit, target, negated)) return 1;
     type_error(checker, pos, "constant %s%s overflows %s",
@@ -1779,7 +1779,7 @@ static int check_literal_range(TypeChecker* checker, const LiteralNode* lit,
 // literal_fits_type — that function's extended TOKEN_FLOAT-into-integer-
 // target arm is the MAGNITUDE half of "does this float constant convert to
 // this integer type"; this is the INTEGRALITY half.
-// check_conversion_operand_range (below) calls this ONLY after
+// const_range_check_conversion (below) calls this ONLY after
 // literal_fits_type has already accepted, so the SIGN-APPLIED value is
 // always finite AND within [-2^63, 2^63) here (that function's doc comment
 // derives the bound) — which is exactly what makes the `(long long)`
@@ -1792,7 +1792,7 @@ static int check_literal_range(TypeChecker* checker, const LiteralNode* lit,
 // past LLONG_MAX, so casting it un-negated would be UB (x86 cvttsd2si
 // saturates to LLONG_MAX, failing the round-trip compare and rejecting a
 // legal Go program). No <math.h> trunc()/floor() needed either, consistent
-// with this file's ccomp <math.h> avoidance (see float64_is_finite's doc
+// with this file's ccomp <math.h> avoidance (see const_range_is_finite's doc
 // comment for why).
 static bool literal_is_integral(const LiteralNode* lit, bool negated) {
     double v = strtod(lit->value, NULL);
@@ -1802,7 +1802,7 @@ static bool literal_is_integral(const LiteralNode* lit, bool negated) {
 
 // Emits "constant <text> truncated to integer" (mirroring Go's own
 // rejection of e.g. `int(3.5)`; a `-` prefix on the literal text when
-// negated, matching check_literal_range's convention) and returns 0 when
+// negated, matching const_range_check_literal's convention) and returns 0 when
 // literal_is_integral rejects; returns 1 (no error) when the value is
 // integral.
 static int check_literal_integral(TypeChecker* checker, const LiteralNode* lit,
@@ -1842,7 +1842,7 @@ static int check_literal_integral(TypeChecker* checker, const LiteralNode* lit,
 // ("constant 3.5 truncated to integer", Go-conformant) while `int(2.0)`
 // stays legal (integral value) and a runtime `int(x)` (x float) stays
 // legal truncation, same asymmetry as the overflow check above. ORDER
-// MATTERS: check_literal_range (overflow/magnitude) runs FIRST and
+// MATTERS: const_range_check_literal (overflow/magnitude) runs FIRST and
 // short-circuits on failure, so an integral-but-overflowing value like
 // `int8(200.0)` gets the OVERFLOW message, never the truncation one (Go
 // agrees) — and it's also what keeps check_literal_integral's `(long
@@ -1859,13 +1859,13 @@ static int check_literal_integral(TypeChecker* checker, const LiteralNode* lit,
 // consequence of the atof-at-lex constant pipeline, shared by every
 // consumer of the literal text; recorded with the stamp-and-compute
 // deviation. An arbitrary-precision-constants task inherits this case.
-static int check_conversion_operand_range(TypeChecker* checker, ASTNode* n,
+int const_range_check_conversion(TypeChecker* checker, ASTNode* n,
                                           Type* target, bool negated) {
     if (!n || !target || !type_is_numeric(target)) return 1;
     if (n->type == AST_LITERAL) {
         LiteralNode* lit = (LiteralNode*)n;
         if (lit->literal_type == TOKEN_INT || lit->literal_type == TOKEN_FLOAT) {
-            if (!check_literal_range(checker, lit, target, negated, n->pos))
+            if (!const_range_check_literal(checker, lit, target, negated, n->pos))
                 return 0; // overflow — reported; ORDER: overflow before integrality
             if (lit->literal_type == TOKEN_FLOAT && type_is_integer(target))
                 return check_literal_integral(checker, lit, negated, n->pos);
@@ -1876,9 +1876,9 @@ static int check_conversion_operand_range(TypeChecker* checker, ASTNode* n,
     if (n->type == AST_UNARY_EXPR) {
         UnaryExprNode* u = (UnaryExprNode*)n;
         if (u->operator == TOKEN_MINUS)
-            return check_conversion_operand_range(checker, u->operand, target, !negated);
+            return const_range_check_conversion(checker, u->operand, target, !negated);
         if (u->operator == TOKEN_PLUS)
-            return check_conversion_operand_range(checker, u->operand, target, negated);
+            return const_range_check_conversion(checker, u->operand, target, negated);
         return 1; // `^`-rooted excluded (task-3 deviation); other unaries aren't constants
     }
     return 1; // runtime value / binop / nested conversion: legal truncation
@@ -1898,7 +1898,7 @@ static int check_conversion_operand_range(TypeChecker* checker, ASTNode* n,
 // guaranteed no shift, /, or % exists anywhere in the subtree, so those
 // arms simply never fire on a float target.
 //
-// Task 3: a literal leaf is now range-checked (check_literal_range) against
+// Task 3: a literal leaf is now range-checked (const_range_check_literal) against
 // `target` before being stamped, honoring `negated`/`checkable` (see this
 // file's top-of-file doc comment on the forward declarations for both
 // parameters' semantics). Returns 0 the moment a checked literal doesn't
@@ -1928,7 +1928,7 @@ static int adapt_untyped_int_rec(TypeChecker* checker, ASTNode* n, Type* target,
     if (!n) return 1;
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_INT) {
         if (checkable &&
-            !check_literal_range(checker, (LiteralNode*)n, target, negated, n->pos))
+            !const_range_check_literal(checker, (LiteralNode*)n, target, negated, n->pos))
             return 0;
         n->node_type = target;
         return 1;
@@ -1999,10 +1999,10 @@ static bool constant_fits(const GooConstInt* value, Type* target) {
     if (value->sign == GOO_CONST_SIGN_UNKNOWN) {
         // A part left the 64 bits of the folder, so `bits` can be wrong. Refuse only
         // what no reading of them permits.
-        return value->bits > (uint64_t)INT64_MAX || int_const_fits_expected(value->bits, target, 0, 0);
+        return value->bits > (uint64_t)INT64_MAX || const_range_int_fits(value->bits, target, 0, 0);
     }
     const bool is_negative = value->sign == GOO_CONST_NEG;
-    return int_const_fits_expected(value->bits, target, is_negative, !is_negative) != 0;
+    return const_range_int_fits(value->bits, target, is_negative, !is_negative) != 0;
 }
 
 // Name the expression as well as its value, because the value is nowhere in the source.
@@ -2120,7 +2120,7 @@ static int is_untyped_float_rooted(ASTNode* n) {
 //
 // Task 3: `negated` mirrors adapt_untyped_int_operand's (flipped only at
 // unary MINUS, unchanged at PLUS/binop legs); a float literal leaf is
-// range-checked via check_literal_range before stamping (float has no `^`,
+// range-checked via const_range_check_literal before stamping (float has no `^`,
 // so there is no `checkable` parameter to thread here — every float literal
 // this function reaches is always checkable). An int-rooted binop side
 // dispatches to adapt_untyped_int_operand with checkable=1 (that function's
@@ -2131,7 +2131,7 @@ static int adapt_untyped_float_operand(TypeChecker* checker, ASTNode* n, Type* t
                                         int negated) {
     if (!n) return 1;
     if (n->type == AST_LITERAL && ((LiteralNode*)n)->literal_type == TOKEN_FLOAT) {
-        if (!check_literal_range(checker, (LiteralNode*)n, target, negated, n->pos))
+        if (!const_range_check_literal(checker, (LiteralNode*)n, target, negated, n->pos))
             return 0;
         n->node_type = target;
         return 1;
@@ -2311,7 +2311,7 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
 // { case 2.5: }`, n an int) needs an adapter, because the constant can be
 // integral (`case 2.0:`). Go's rule for a float CONSTANT meeting an integer context is
 // the conversion rule (`int(2.5)`'s rule): magnitude must fit AND the value
-// must be integral — reuse check_conversion_operand_range (the exact check
+// must be integral — reuse const_range_check_conversion (the exact check
 // a conversion already gets) instead of duplicating it, then stamp the case
 // subtree to the tag's width so codegen emits an integer constant in place
 // of a float one.
@@ -2332,7 +2332,7 @@ int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value) {
 int adapt_switch_case_float_into_int(TypeChecker* checker, ASTNode* case_expr,
                                       Type* tag_type) {
     if (!case_expr || !tag_type || !is_untyped_float_rooted(case_expr)) return 0;
-    if (!check_conversion_operand_range(checker, case_expr, tag_type, 0))
+    if (!const_range_check_conversion(checker, case_expr, tag_type, 0))
         return -1; // overflow or truncation — diagnostic already emitted
     stamp_int_const_expr_type(checker, case_expr, tag_type);
     return 1;
@@ -2411,7 +2411,7 @@ static int is_const_zero(TypeChecker* checker, ASTNode* node) {
             return (literal_strtoull(lit->value, NULL) == 0u);
         }
         if (lit->literal_type == TOKEN_FLOAT) {
-            return (literal_strtod(lit->value, NULL) == 0.0);
+            return (const_range_parse_float(lit->value, NULL) == 0.0);
         }
     }
     if (node->type == AST_UNARY_EXPR) {
@@ -4041,9 +4041,9 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 // (`int8(200)`, `byte(300)`) to runtime-variable form, which
                 // preserves their SExt/ZExt/Trunc codegen coverage (same
                 // instructions, same output) without tripping this check.
-                // See check_conversion_operand_range's doc comment for the
+                // See const_range_check_conversion's doc comment for the
                 // exact checked shapes and the `^`/binop exclusions.
-                if (!check_conversion_operand_range(checker, call->args,
+                if (!const_range_check_conversion(checker, call->args,
                                                     conv_target, false)
                     || adapt_int_shift(checker, call->args, conv_target) < 0) {
                     return NULL; // error already emitted
@@ -4108,7 +4108,7 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 // `MyInt8(300)` cannot slip through where `int8(300)` is
                 // rejected.
                 if (type_is_numeric(named) &&
-                    (!check_conversion_operand_range(checker, call->args, named, false)
+                    (!const_range_check_conversion(checker, call->args, named, false)
                      || adapt_int_shift(checker, call->args, named) < 0)) {
                     return NULL; // error already emitted
                 }

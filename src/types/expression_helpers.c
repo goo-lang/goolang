@@ -145,7 +145,7 @@ int goo_const_int_needs_uint64(const GooConstInt* c, ASTNode* expr) {
     }
     // An unknown sign is the old ambiguity: only a negative-rooted shape
     // keeps the signed default.
-    if (c->sign == GOO_CONST_SIGN_UNKNOWN && is_negated_int_const_expr(expr)) {
+    if (c->sign == GOO_CONST_SIGN_UNKNOWN && const_range_is_negated(expr)) {
         return 0;
     }
     return 1;
