@@ -150,6 +150,8 @@ fpga-equiv-selftest	self-test	//tests/probes:fpga_equiv_selftest	tools/teeth/sel
 freestanding-probe	script probe (freestanding)	//tests/probes:freestanding_probe	tools/teeth/freestanding/freestanding-probe.patch
 frontend-diff-selftest	self-test	//tests/probes:frontend_diff_selftest	tools/teeth/self-test/frontend-diff-selftest.patch
 funcnil-abort-probe	fixture probe (example)	//tests/probes:funcnil_abort_probe	tools/teeth/fixture-probe-example/run.sh
+function-length-selftest	self-test	//tools:function_length_selftest	tools/teeth/self-test/function-length-selftest.patch
+function-length-test	meta-gate	//tools:function_length_test	tools/teeth/meta-gate/function-length-test.patch
 funcval-nilcmp-probe	fixture probe (example)	//tests/probes:funcval_nilcmp_probe	tools/teeth/fixture-probe-example/run.sh
 gen-probe-targets-test	meta-gate	//tools:gen_probe_targets_test	tools/teeth/meta-gate/gen-probe-targets-test.patch
 generics-bound-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:generics_bound_reject_probe	tools/teeth/fixture-probe-generated-source/generics-bound-reject-probe.patch
