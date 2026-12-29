@@ -1,0 +1,98 @@
+// coord gives the tiles of the picture to the workers and shows the result:
+//
+//	coord PORT WORKERS LIMIT_MS FILE [plain]
+//
+// It writes the picture to FILE as digits. With 0 workers it draws alone. With
+// plain it shows no picture and no colours. The progress goes to standard error.
+//
+// Exit: 0 the picture is complete, 1 a tile is missing, 2 it cannot start.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+
+	"./grid"
+	"./tcp"
+)
+
+func main() {
+	plain := len(os.Args) == 6 && os.Args[5] == "plain"
+	if len(os.Args) != 5 && !plain {
+		stop("usage: coord PORT WORKERS LIMIT_MS FILE [plain]")
+	}
+	port := argument(1)
+	workers := argument(2)
+	limitMs := argument(3)
+	if workers == 0 {
+		finish(grid.DrawAlone(), 1, plain)
+		return
+	}
+
+	listener := tcp.Listen(port) catch e {
+		stop(e.Error())
+	}
+	fmt.Fprintln(os.Stderr, "listening on 127.0.0.1:"+strconv.Itoa(port))
+	conns := tcp.Accept(listener, workers, 10000) catch e {
+		stop(e.Error())
+	}
+	if !plain {
+		fmt.Print("\x1b[2J")
+	}
+	last := 0
+	picture := grid.Draw(conns, workers, grid.Tiles, limitMs, func(p *grid.Picture) {
+		// A slow terminal must not hold the workers, so not each tile gets a frame.
+		now := int(time.Now().UnixNano() / 1000000)
+		if !plain && now-last >= 40 {
+			last = now
+			draw(p)
+		}
+		drawn := grid.Tiles - p.Missing()
+		if drawn%64 == 0 {
+			fmt.Fprintln(os.Stderr, drawn, "of 256 tiles")
+		}
+	})
+	finish(picture, conns.Open(), plain)
+}
+
+func draw(p *grid.Picture) {
+	os.Stdout.Write(grid.Frame(p))
+	fmt.Println(grid.Legend(p, true))
+}
+
+// finish shows the picture, writes the file and ends the program.
+func finish(picture *grid.Picture, open int, plain bool) {
+	if plain {
+		fmt.Println(grid.Legend(picture, false))
+	} else {
+		draw(picture)
+	}
+	err := os.WriteFile(os.Args[4], []byte(grid.Text(picture)), 420)
+	if err != nil {
+		stop("cannot write " + os.Args[4] + ": " + err.Error())
+	}
+	missing := picture.Missing()
+	if missing == 0 {
+		fmt.Println("the picture is complete")
+		return
+	}
+	if open == 0 {
+		fmt.Println("no worker is left")
+	}
+	fmt.Println("missing tiles:", missing)
+	os.Exit(1)
+}
+
+func argument(i int) int {
+	n := strconv.Atoi(os.Args[i]) catch e {
+		stop("not a number: " + os.Args[i])
+	}
+	return n
+}
+
+func stop(why string) {
+	fmt.Fprintln(os.Stderr, "coord:", why)
+	os.Exit(2)
+}

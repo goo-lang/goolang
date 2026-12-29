@@ -1,0 +1,92 @@
+package grid
+
+import (
+	"strings"
+	"testing"
+)
+
+const biggest = 68719476735 // 36 bits, all set
+
+func TestPackKeepsEachField(t *testing.T) {
+	msg := Pack(3, 255, biggest)
+	kind, tile, pixels := Unpack(msg)
+	if kind != 3 || tile != 255 || pixels != biggest {
+		t.Errorf("got kind %d, tile %d, pixels %d", kind, tile, pixels)
+	}
+	if int(float64(msg)) != msg {
+		t.Errorf("a float64 does not hold %d", msg)
+	}
+}
+
+func TestRender(t *testing.T) {
+	// A separate program in Python gave the numbers of this test.
+	if got := Render(138); got != 0 {
+		t.Errorf("tile 138 is inside the set, got %d", got)
+	}
+	if got := Render(0); got != 9817068105 {
+		t.Errorf("each pixel of tile 0 has shade 1, got %d", got)
+	}
+	if got := Render(72); got != 30709795752 {
+		t.Errorf("tile 72 is on the edge, got %d", got)
+	}
+	sum := 0
+	for i := 0; i < Tiles; i++ {
+		got := Render(i)
+		if got < 0 || got > biggest {
+			t.Errorf("tile %d does not fit in 36 bits: %d", i, got)
+		}
+		sum += got
+	}
+	if sum != 4853261127219 {
+		t.Errorf("the sum of all tiles is wrong: %d", sum)
+	}
+}
+
+func fullPicture() *Picture {
+	p := newPicture()
+	for i := 0; i < Tiles; i++ {
+		p.Pixels[i] = Render(i)
+		p.Region[i] = i % 5
+	}
+	return p
+}
+
+func TestText(t *testing.T) {
+	p := fullPicture()
+	lines := strings.Split(Text(p), "\n")
+	if len(lines) != 49 || lines[48] != "" {
+		t.Fatalf("want 48 lines that end with a new line, got %d parts", len(lines))
+	}
+	for y := 0; y < 48; y++ {
+		if len(lines[y]) != 64 {
+			t.Fatalf("line %d has %d characters", y, len(lines[y]))
+		}
+		for x := 0; x < 64; x++ {
+			if lines[y][x] < '0' || lines[y][x] > '7' {
+				t.Errorf("line %d is wrong: %s", y, lines[y])
+				break
+			}
+		}
+	}
+	// The same Python program gave these two lines.
+	if want := "1111111111112222222222222222222222222233333333333222222222222222"; lines[0] != want {
+		t.Errorf("line 0:\ngot  %s\nwant %s", lines[0], want)
+	}
+	if want := "1111133334333444446060000000000000000000000000000000007433333322"; lines[23] != want {
+		t.Errorf("line 23:\ngot  %s\nwant %s", lines[23], want)
+	}
+}
+
+func TestMissingTile(t *testing.T) {
+	p := fullPicture()
+	if p.Missing() != 0 {
+		t.Errorf("a full picture has %d missing tiles", p.Missing())
+	}
+	p.Pixels[0] = -1
+	if p.Missing() != 1 {
+		t.Errorf("want 1 missing tile, got %d", p.Missing())
+	}
+	if n := strings.Count(Text(p), "?"); n != 12 {
+		t.Errorf("want 12 unknown pixels, got %d", n)
+	}
+}
