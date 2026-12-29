@@ -545,7 +545,8 @@ static void bind_if_let_value(CodeGenerator* codegen, TypeChecker* checker, cons
 static int generate_if_let_stmt(CodeGenerator* codegen, TypeChecker* checker,
                                 const ASTNode* stmt) {
     const IfLetStmtNode* il = (const IfLetStmtNode*)stmt;
-    ValueInfo* nv = codegen_generate_expression(codegen, checker, il->nullable_expr);
+    ASTNode* nullable = il->nullable_expr;
+    ValueInfo* nv = codegen_generate_expression(codegen, checker, nullable);
     if (!nv) {
         return 0;
     }
@@ -568,8 +569,8 @@ static int generate_if_let_stmt(CodeGenerator* codegen, TypeChecker* checker,
     if (il->var_name && inner_type) {
         bind_if_let_value(codegen, checker, stmt, raw, inner_type);
     }
-    int then_ok =
-        il->then_stmt ? codegen_generate_statement(codegen, checker, il->then_stmt) : 1;
+    ASTNode* then_stmt = il->then_stmt;
+    int then_ok = then_stmt ? codegen_generate_statement(codegen, checker, then_stmt) : 1;
     scope_pop(checker);
     // Only add the branch if the then block didn't already emit a
     // terminator (e.g. `return` inside `if let q = p { return ... }`
@@ -579,8 +580,8 @@ static int generate_if_let_stmt(CodeGenerator* codegen, TypeChecker* checker,
     }
 
     codegen_set_insert_point(codegen, else_bb);
-    int else_ok =
-        il->else_stmt ? codegen_generate_statement(codegen, checker, il->else_stmt) : 1;
+    ASTNode* else_stmt = il->else_stmt;
+    int else_ok = else_stmt ? codegen_generate_statement(codegen, checker, else_stmt) : 1;
     if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
         LLVMBuildBr(codegen->builder, exit_bb);
     }
@@ -629,7 +630,8 @@ static int generate_label_stmt(CodeGenerator* codegen, TypeChecker* checker,
     }
     codegen_set_insert_point(codegen, label_bb);
     codegen->cfctx.pending_label = label->name;
-    int ok = label->stmt ? codegen_generate_statement(codegen, checker, label->stmt) : 1;
+    ASTNode* labelled = label->stmt;
+    int ok = labelled ? codegen_generate_statement(codegen, checker, labelled) : 1;
     codegen->cfctx.pending_label = NULL;
     return ok;
 }
@@ -2056,7 +2058,7 @@ typedef struct {
 // the body is visible to later iterations. The loop then runs
 // as the array case. Returns the array type, or NULL for another range type.
 static Type* range_through_pointer(CodeGenerator* codegen, const ForStmtNode* for_stmt,
-                                  const Type* range_type, LLVMValueRef raw) {
+                                   const Type* range_type, LLVMValueRef raw) {
     if (!range_type || range_type->kind != TYPE_POINTER ||
         !range_type->data.pointer.pointee_type ||
         range_type->data.pointer.pointee_type->kind != TYPE_ARRAY) {
