@@ -3763,19 +3763,329 @@ int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
 #endif
 }
 
+#if LLVM_AVAILABLE
+// The LLVM values of one select statement, one slot per case.
+typedef struct {
+    size_t case_count;
+    LLVMValueRef cases_array;       // the goo_select_case_t table
+    LLVMBasicBlockRef* case_blocks;
+    // gofmt-syntax-b Task 4 (P1.10): the receive `recv_space` alloca
+    // codegen_setup_select_case builds for each receive case (calloc'd to
+    // all-NULL so send cases and the default's unused slot stay NULL — a
+    // binding can only exist on a receive case, enforced in the type
+    // checker). The dispatch loop reads back through this array to
+    // copy the ALREADY-RECEIVED value into the bound name/lvalue — goo_select
+    // has already performed the one and only receive by the time any case
+    // block runs, so this is a plain load, never a second goo_chan_recv.
+    LLVMValueRef* recv_spaces;
+    LLVMBasicBlockRef default_block; // NULL when there is no default case
+    LLVMBasicBlockRef end_block;
+    int has_default;
+} SelectTable;
+
+// `goo_select(cases, case_count, timeout_ns)`.
+static LLVMValueRef emit_goo_select(CodeGenerator* codegen, LLVMValueRef cases,
+                                    unsigned long long case_count, unsigned long long timeout_ns,
+                                    const char* result_name) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMValueRef select_func = codegen_get_select_function(codegen);
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    LLVMTypeRef i64_ty = LLVMInt64TypeInContext(ctx);
+    LLVMTypeRef param_types[] = {
+        void_ptr_type,   // goo_select_case_t* cases
+        i64_ty,          // size_t num_cases
+        i64_ty           // int64_t timeout_ns
+    };
+    LLVMTypeRef func_type = LLVMFunctionType(LLVMInt32TypeInContext(ctx), param_types, 3, 0);
+    LLVMValueRef args[] = { cases, LLVMConstInt(i64_ty, case_count, 0),
+                            LLVMConstInt(i64_ty, timeout_ns, 0) };
+    return LLVMBuildCall2(codegen->builder, func_type, select_func, args, 3, result_name);
+}
+
+// The block of the default case, and its inactive slot.
+static void select_default_case(CodeGenerator* codegen, SelectTable* table, size_t case_index) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
+    table->has_default = 1;
+    table->default_block =
+        LLVMAppendBasicBlockInContext(ctx, codegen->current_function, "select_default");
+    table->case_blocks[case_index] = table->default_block;
+
+    // Mark this slot inactive: goo_select skips cases whose channel is
+    // NULL, so the default never counts as "ready" during polling.
+    LLVMValueRef d_idx = LLVMConstInt(LLVMInt64TypeInContext(ctx), case_index, 0);
+    LLVMValueRef d_slot = LLVMBuildGEP2(codegen->builder, select_case_type, table->cases_array,
+                                        &d_idx, 1, "default_slot");
+    LLVMValueRef d_chan = LLVMBuildStructGEP2(codegen->builder, select_case_type, d_slot, 0,
+                                              "default_chan_field");
+    LLVMBuildStore(codegen->builder,
+                   LLVMConstNull(LLVMPointerType(LLVMInt8TypeInContext(ctx), 0)), d_chan);
+}
+
+// Make the block of each case, and fill its slot of the table.
+static bool select_prepare_cases(CodeGenerator* codegen, TypeChecker* checker, ASTNode* cases,
+                                 SelectTable* table) {
+    ASTNode* case_node = cases;
+    size_t case_index = 0;
+    while (case_node && case_index < table->case_count) {
+        SelectCaseNode* select_case = (SelectCaseNode*)case_node;
+
+        if (select_case->comm == NULL) {
+            if (table->has_default) {
+                codegen_error(codegen, case_node->pos,
+                              "Select statement can only have one default case");
+                return false;
+            }
+            select_default_case(codegen, table, case_index);
+        } else {
+            // Regular case
+            char case_name[40];  // "select_case_" plus a 20-digit size_t plus NUL
+            snprintf(case_name, sizeof(case_name), "select_case_%zu", case_index);
+            table->case_blocks[case_index] = LLVMAppendBasicBlockInContext(
+                codegen->context, codegen->current_function, case_name);
+
+            // Setup select case data
+            if (!codegen_setup_select_case(codegen, checker, table->cases_array, case_index,
+                                           select_case, &table->recv_spaces[case_index])) {
+                return false;
+            }
+        }
+
+        case_node = case_node->next;
+        case_index++;
+    }
+    return true;
+}
+
+// Call goo_select to determine which case is ready, and switch on the result.
+static void select_dispatch(CodeGenerator* codegen, const ASTNode* cases,
+                            const SelectTable* table) {
+    // We pass the FULL case count (the default's slot is skipped at runtime via
+    // its NULL channel) so the returned index lines up with case_blocks[].
+    // timeout encodes blocking
+    // policy: 0 => non-blocking because a default is present (fire it if nothing
+    // is ready); -1 => block until a case becomes ready.
+    LLVMValueRef selected_case = emit_goo_select(
+        codegen, table->cases_array, table->case_count,
+        table->has_default ? 0ULL : (unsigned long long)(-1LL), "selected_case");
+
+    // Create switch based on the result. -1 (nothing ready, default present) and
+    // any unmatched value fall through to the default (or end) block.
+    LLVMValueRef switch_inst = LLVMBuildSwitch(
+        codegen->builder, selected_case,
+        table->has_default ? table->default_block : table->end_block,
+        (unsigned)table->case_count);
+
+    size_t case_index = 0;
+    const ASTNode* case_node = cases;
+    while (case_node && case_index < table->case_count) {
+        const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+
+        if (select_case->comm != NULL) {
+            // Regular case - add to switch (full-list index matches the runtime).
+            LLVMValueRef case_val =
+                LLVMConstInt(LLVMInt32TypeInContext(codegen->context), case_index, 0);
+            LLVMAddCase(switch_inst, case_val, table->case_blocks[case_index]);
+        }
+
+        case_node = case_node->next;
+        case_index++;
+    }
+}
+
+// `case name := <-ch`: a fresh alloca, scoped to this case body (mirrors
+// the if-let / multi-assign short-decl binding pattern elsewhere in this
+// file). The value table is truncated back after the body, so this binding
+// does not leak into a later case or past the select.
+static void select_declare_binding(CodeGenerator* codegen, TypeChecker* checker,
+                                   const ASTNode* case_node, LLVMValueRef loaded,
+                                   Type* elem_type) {
+    const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+    LLVMValueRef slot = codegen_alloc_local(codegen, LLVMTypeOf(loaded), select_case->bind_name);
+    LLVMBuildStore(codegen->builder, loaded, slot);
+    ValueInfo* vi = value_info_new(select_case->bind_name, slot, elem_type);
+    vi->is_lvalue = 1;
+    vi->is_initialized = 1;
+    vscope_add(codegen, vi);
+    // Keep the checker scope equal, as every other binding
+    // does. Without it, a later re-check of the name finds an
+    // outer variable or nothing.
+    Variable* cv = variable_new(select_case->bind_name, elem_type, case_node->pos);
+    if (cv) {
+        cv->is_initialized = 1;
+        scope_add_variable(checker->current_scope, cv);
+    }
+}
+
+// `case name = <-ch`: store into the existing variable's alloca. The
+// type checker already proved bind_name is a declared,
+// type-compatible variable in an enclosing scope.
+static bool select_assign_binding(CodeGenerator* codegen, TypeChecker* checker,
+                                  const ASTNode* case_node, LLVMValueRef loaded,
+                                  Type* elem_type) {
+    const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+    ValueInfo* existing = codegen_lookup_value(codegen, select_case->bind_name);
+    if (!existing || !existing->is_lvalue) {
+        codegen_error(codegen, case_node->pos,
+                      "select case: '%s' is not an assignable variable",
+                      select_case->bind_name);
+        return false;
+    }
+    ValueInfo received = {.llvm_value = loaded, .goo_type = elem_type};
+    if (!fit_value_to_slot(codegen, checker, existing->goo_type, NULL, &received,
+                           case_node->pos)) {
+        return false;
+    }
+    LLVMBuildStore(codegen->builder, received.llvm_value, existing->llvm_value);
+    return true;
+}
+
+// gofmt-syntax-b Task 4 (P1.10): copy the already-received value into
+// the bound name/lvalue BEFORE the body runs. goo_select has already
+// performed the ONE AND ONLY receive for this case (`recv_space` is the
+// buffer codegen_setup_select_case wrote it into) — this
+// is a plain load + store/alloca, never a second goo_chan_recv (the
+// P0.1 miscompile class). `recv_space` is NULL for every
+// case that arc's pre-existing fixtures exercised (no bind_name), so
+// this is a no-op for them.
+static bool select_bind_received(CodeGenerator* codegen, TypeChecker* checker,
+                                 const ASTNode* case_node, LLVMValueRef recv_space) {
+    const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+    if (!select_case->bind_name || !recv_space) {
+        return true;
+    }
+    // `_` is a discard, like every other short-decl form (mirrors
+    // the type checker's skip-declare-for-`_`) — the receive
+    // already happened via goo_select; nothing further to bind.
+    if (select_case->is_declare && strcmp(select_case->bind_name, "_") == 0) {
+        return true;
+    }
+    Type* elem_type = select_case->comm->node_type;
+    LLVMTypeRef elem_llvm = elem_type
+        ? codegen_type_to_llvm(codegen, elem_type)
+        // mirrors select_recv_operand's own i32 fallback
+        : LLVMInt32TypeInContext(codegen->context);
+    LLVMValueRef loaded =
+        LLVMBuildLoad2(codegen->builder, elem_llvm, recv_space, "select_bind_load");
+    if (select_case->is_declare) {
+        select_declare_binding(codegen, checker, case_node, loaded, elem_type);
+        return true;
+    }
+    return select_assign_binding(codegen, checker, case_node, loaded, elem_type);
+}
+
+// Generate one case block. After a failure the value table keeps its entries.
+static bool select_case_body(CodeGenerator* codegen, TypeChecker* checker,
+                             const ASTNode* case_node, const SelectTable* table,
+                             size_t case_index) {
+    const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+    LLVMPositionBuilderAtEnd(codegen->builder, table->case_blocks[case_index]);
+
+    // Case scope: a `:=` bind must not outlive this case's body —
+    // neither past the select (if it shadows an outer variable) nor into
+    // a later case's body of the same select (codegen emits every case
+    // block regardless of which one runs at runtime, so an untruncated
+    // value table lets a later case's lookup see an earlier case's
+    // never-stored alloca). Snapshot the high-water mark now and
+    // truncate back after the body, same mechanism as the match-arm
+    // teardown in composite_codegen.c and the block-stmt teardown
+    // in this file — the type checker already guarantees no legal
+    // cross-case reference to this binding exists, so truncation alone
+    // (no explicit lookup needed) is safe.
+    size_t pre_case_vt_size = vscope_enter(codegen);
+
+    scope_push(checker);
+    if (!select_bind_received(codegen, checker, case_node, table->recv_spaces[case_index])) {
+        scope_pop(checker);
+        return false;
+    }
+    const int body_ok = generate_scoped_statements(codegen, checker, select_case->body);
+    scope_pop(checker);
+    if (!body_ok) {
+        return false;
+    }
+
+    // Branch to end, unless the body already terminated (e.g. return/break).
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, table->end_block);
+    }
+
+    // Restore the value table: this case's `:=` bind (if any) must not
+    // be visible to the next case's bind/body codegen, nor after the
+    // select once the last case is done.
+    vscope_exit(codegen, pre_case_vt_size);
+    return true;
+}
+
+static bool select_case_bodies(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                               const SelectTable* table) {
+    // `break` inside a select case must terminate the SELECT (Go semantics),
+    // not the enclosing loop. Push a break-only scope targeting end_block;
+    // `continue` still threads through to the enclosing loop (or errors if none).
+    if (!cfctx_push_break_scope(&codegen->cfctx, table->end_block)) {
+        codegen_error(codegen, stmt->pos, "select nested too deeply for break handling");
+        return false;
+    }
+
+    size_t case_index = 0;
+    const ASTNode* case_node = ((const SelectStmtNode*)stmt)->cases;
+    while (case_node && case_index < table->case_count) {
+        if (!select_case_body(codegen, checker, case_node, table, case_index)) {
+            cfctx_pop(&codegen->cfctx);
+            return false;
+        }
+        case_node = case_node->next;
+        case_index++;
+    }
+    cfctx_pop(&codegen->cfctx);
+    return true;
+}
+
+// A select with at least one case.
+static int select_with_cases(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                             size_t case_count) {
+    ASTNode* cases = ((const SelectStmtNode*)stmt)->cases;
+    // Create array of select cases (one slot per case; the default case's slot
+    // is marked inactive with a NULL channel so the runtime skips it). All types
+    // are built in codegen->context — the same fix M7 applied to channels.
+    SelectTable table = {.case_count = case_count};
+    LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
+    table.cases_array = codegen_create_entry_alloca(
+        codegen, LLVMArrayType(select_case_type, (unsigned)case_count), "select_cases");
+
+    // Create basic blocks for each case and the end
+    table.case_blocks = xcalloc(case_count, sizeof(LLVMBasicBlockRef));
+    table.recv_spaces = calloc(case_count, sizeof(LLVMValueRef));
+    table.end_block = LLVMAppendBasicBlockInContext(codegen->context, codegen->current_function,
+                                                    "select_end");
+
+    int ok = 0;
+    if (select_prepare_cases(codegen, checker, cases, &table)) {
+        select_dispatch(codegen, cases, &table);
+        if (select_case_bodies(codegen, checker, stmt, &table)) {
+            // Position builder at end block
+            LLVMPositionBuilderAtEnd(codegen->builder, table.end_block);
+            ok = 1;
+        }
+    }
+    free(table.case_blocks);
+    free(table.recv_spaces);
+    return ok;
+}
+#endif
+
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available for select statements");
     return 0;
 #else
-    if (!codegen || !checker || !stmt || stmt->type != AST_SELECT_STMT) return 0;
-
-    LLVMContextRef ctx = codegen->context;
-    SelectStmtNode* select_stmt = (SelectStmtNode*)stmt;
+    if (!codegen || !checker || !stmt || stmt->type != AST_SELECT_STMT) {
+        return 0;
+    }
 
     // Count the number of cases
     size_t case_count = 0;
-    ASTNode* case_node = select_stmt->cases;
+    const ASTNode* case_node = ((const SelectStmtNode*)stmt)->cases;
     while (case_node) {
         case_count++;
         case_node = case_node->next;
@@ -3786,266 +4096,15 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         // negative timeout parks the caller and never returns, so no select
         // table or case block is built. A default-only select has one slot
         // (case_count == 1), so it never reaches this branch.
-        LLVMValueRef block_fn = codegen_get_select_function(codegen);
-        LLVMTypeRef bp = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-        LLVMTypeRef bi64 = LLVMInt64TypeInContext(ctx);
-        LLVMTypeRef bparams[] = { bp, bi64, bi64 };
-        LLVMTypeRef bfty = LLVMFunctionType(LLVMInt32TypeInContext(ctx), bparams, 3, 0);
-        LLVMValueRef bargs[] = { LLVMConstNull(bp), LLVMConstInt(bi64, 0, 0),
-                                 LLVMConstInt(bi64, (unsigned long long)(-1LL), 0) };
-        LLVMBuildCall2(codegen->builder, bfty, block_fn, bargs, 3, "select_block_forever");
+        LLVMTypeRef bp = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+        emit_goo_select(codegen, LLVMConstNull(bp), 0, (unsigned long long)(-1LL),
+                        "select_block_forever");
         return 1;
     }
 
     // The empty-select branch above returned, so every path here has a case slot.
     GOO_ASSERT(case_count > 0);
-
-    // Create array of select cases (one slot per case; the default case's slot
-    // is marked inactive with a NULL channel so the runtime skips it). All types
-    // are built in codegen->context — the same fix M7 applied to channels.
-    LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
-    LLVMValueRef cases_array = codegen_create_entry_alloca(codegen,
-                                                   LLVMArrayType(select_case_type, (unsigned)case_count),
-                                                   "select_cases");
-
-    // Create basic blocks for each case and the end
-    LLVMBasicBlockRef* case_blocks = xcalloc(case_count, sizeof(LLVMBasicBlockRef));
-    // gofmt-syntax-b Task 4 (P1.10): the receive `recv_space` alloca
-    // codegen_setup_select_case builds for each receive case (calloc'd to
-    // all-NULL so send cases and the default's unused slot stay NULL — a
-    // binding can only exist on a receive case, enforced in the type
-    // checker). The dispatch loop below reads back through this array to
-    // copy the ALREADY-RECEIVED value into the bound name/lvalue — goo_select
-    // has already performed the one and only receive by the time any case
-    // block runs, so this is a plain load, never a second goo_chan_recv.
-    LLVMValueRef* recv_spaces = calloc(case_count, sizeof(LLVMValueRef));
-    LLVMBasicBlockRef default_block = NULL;
-    LLVMBasicBlockRef end_block = LLVMAppendBasicBlockInContext(ctx, codegen->current_function, "select_end");
-
-    // Generate case blocks
-    case_node = select_stmt->cases;
-    size_t case_index = 0;
-    int has_default = 0;
-    
-    while (case_node && case_index < case_count) {
-        SelectCaseNode* select_case = (SelectCaseNode*)case_node;
-        
-        if (select_case->comm == NULL) {
-            // Default case
-            if (has_default) {
-                codegen_error(codegen, case_node->pos, "Select statement can only have one default case");
-                free(case_blocks);
-                free(recv_spaces);
-                return 0;
-            }
-            has_default = 1;
-            default_block = LLVMAppendBasicBlockInContext(ctx, codegen->current_function, "select_default");
-            case_blocks[case_index] = default_block;
-
-            // Mark this slot inactive: goo_select skips cases whose channel is
-            // NULL, so the default never counts as "ready" during polling.
-            LLVMValueRef d_idx = LLVMConstInt(LLVMInt64TypeInContext(ctx), case_index, 0);
-            LLVMValueRef d_slot = LLVMBuildGEP2(codegen->builder, select_case_type, cases_array,
-                                                &d_idx, 1, "default_slot");
-            LLVMValueRef d_chan = LLVMBuildStructGEP2(codegen->builder, select_case_type, d_slot, 0,
-                                                      "default_chan_field");
-            LLVMBuildStore(codegen->builder,
-                           LLVMConstNull(LLVMPointerType(LLVMInt8TypeInContext(ctx), 0)), d_chan);
-        } else {
-            // Regular case
-            char case_name[40];  // "select_case_" plus a 20-digit size_t plus NUL
-            snprintf(case_name, sizeof(case_name), "select_case_%zu", case_index);
-            case_blocks[case_index] = LLVMAppendBasicBlockInContext(ctx, codegen->current_function, case_name);
-
-            // Setup select case data
-            if (!codegen_setup_select_case(codegen, checker, cases_array, case_index, select_case,
-                                            &recv_spaces[case_index])) {
-                free(case_blocks);
-                free(recv_spaces);
-                return 0;
-            }
-        }
-        
-        case_node = case_node->next;
-        case_index++;
-    }
-    
-    // Call goo_select to determine which case is ready. We pass the FULL case
-    // count (the default's slot is skipped at runtime via its NULL channel) so
-    // the returned index lines up with case_blocks[]. timeout encodes blocking
-    // policy: 0 => non-blocking because a default is present (fire it if nothing
-    // is ready); -1 => block until a case becomes ready.
-    LLVMValueRef select_func = codegen_get_select_function(codegen);
-    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-    LLVMTypeRef i64_ty = LLVMInt64TypeInContext(ctx);
-    LLVMTypeRef param_types[] = {
-        void_ptr_type,   // goo_select_case_t* cases
-        i64_ty,          // size_t num_cases
-        i64_ty           // int64_t timeout_ns
-    };
-    LLVMTypeRef func_type = LLVMFunctionType(LLVMInt32TypeInContext(ctx), param_types, 3, 0);
-
-    LLVMValueRef case_count_val = LLVMConstInt(i64_ty, case_count, 0);
-    LLVMValueRef timeout_val = LLVMConstInt(i64_ty,
-                                            has_default ? 0ULL : (unsigned long long)(-1LL), 0);
-
-    LLVMValueRef args[] = { cases_array, case_count_val, timeout_val };
-    LLVMValueRef selected_case = LLVMBuildCall2(codegen->builder, func_type, select_func, args, 3, "selected_case");
-
-    // Create switch based on the result. -1 (nothing ready, default present) and
-    // any unmatched value fall through to the default (or end) block.
-    LLVMValueRef switch_inst = LLVMBuildSwitch(codegen->builder, selected_case,
-                                               has_default ? default_block : end_block,
-                                               (unsigned)case_count);
-
-    // Add cases to switch
-    case_index = 0;
-    case_node = select_stmt->cases;
-    while (case_node && case_index < case_count) {
-        SelectCaseNode* select_case = (SelectCaseNode*)case_node;
-
-        if (select_case->comm != NULL) {
-            // Regular case - add to switch (full-list index matches the runtime).
-            LLVMValueRef case_val = LLVMConstInt(LLVMInt32TypeInContext(ctx), case_index, 0);
-            LLVMAddCase(switch_inst, case_val, case_blocks[case_index]);
-        }
-
-        case_node = case_node->next;
-        case_index++;
-    }
-    
-    // `break` inside a select case must terminate the SELECT (Go semantics),
-    // not the enclosing loop. Push a break-only scope targeting end_block;
-    // `continue` still threads through to the enclosing loop (or errors if none).
-    if (!cfctx_push_break_scope(&codegen->cfctx, end_block)) {
-        codegen_error(codegen, stmt->pos, "select nested too deeply for break handling");
-        free(case_blocks);
-        free(recv_spaces);
-        return 0;
-    }
-
-    // Generate code for each case block
-    case_index = 0;
-    case_node = select_stmt->cases;
-    while (case_node && case_index < case_count) {
-        SelectCaseNode* select_case = (SelectCaseNode*)case_node;
-
-        LLVMPositionBuilderAtEnd(codegen->builder, case_blocks[case_index]);
-
-        // Case scope: a `:=` bind above must not outlive this case's body —
-        // neither past the select (if it shadows an outer variable) nor into
-        // a later case's body of the same select (codegen emits every case
-        // block regardless of which one runs at runtime, so an untruncated
-        // value table lets a later case's lookup see an earlier case's
-        // never-stored alloca). Snapshot the high-water mark now and
-        // truncate back after the body, same mechanism as the match-arm
-        // teardown in composite_codegen.c and the block-stmt teardown above
-        // in this file — the type checker already guarantees no legal
-        // cross-case reference to this binding exists, so truncation alone
-        // (no explicit lookup needed) is safe.
-        size_t pre_case_vt_size = vscope_enter(codegen);
-
-        // gofmt-syntax-b Task 4 (P1.10): copy the already-received value into
-        // the bound name/lvalue BEFORE the body runs. goo_select has already
-        // performed the ONE AND ONLY receive for this case (recv_spaces[case_
-        // index] is the buffer codegen_setup_select_case wrote it into) — this
-        // is a plain load + store/alloca, never a second goo_chan_recv (the
-        // P0.1 miscompile class). recv_spaces[case_index] is NULL for every
-        // case this arc's pre-existing fixtures exercise (no bind_name), so
-        // this block is a no-op for them.
-        scope_push(checker);
-        if (select_case->bind_name && recv_spaces[case_index]) {
-            // `_` is a discard, like every other short-decl form (mirrors
-            // the type checker's skip-declare-for-`_` above) — the receive
-            // already happened via goo_select; nothing further to bind.
-            if (!(select_case->is_declare && strcmp(select_case->bind_name, "_") == 0)) {
-                Type* elem_type = select_case->comm->node_type;
-                LLVMTypeRef elem_llvm = elem_type
-                    ? codegen_type_to_llvm(codegen, elem_type)
-                    // mirrors codegen_setup_select_case's own i32 fallback
-                    : LLVMInt32TypeInContext(ctx);
-                LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, elem_llvm,
-                                                     recv_spaces[case_index], "select_bind_load");
-                if (select_case->is_declare) {
-                    // `:=` — fresh alloca, scoped to this case body (mirrors
-                    // the if-let / multi-assign short-decl binding pattern
-                    // elsewhere in this file). The value table is truncated
-                    // back to pre_case_vt_size after the body below, so this
-                    // binding does not leak into a later case or past the
-                    // select.
-                    LLVMValueRef slot = codegen_alloc_local(codegen, elem_llvm, select_case->bind_name);
-                    LLVMBuildStore(codegen->builder, loaded, slot);
-                    ValueInfo* vi = value_info_new(select_case->bind_name, slot, elem_type);
-                    vi->is_lvalue = 1;
-                    vi->is_initialized = 1;
-                    vscope_add(codegen, vi);
-                    // Keep the checker scope equal, as every other binding
-                    // does. Without it, a later re-check of the name finds an
-                    // outer variable or nothing.
-                    Variable* cv = variable_new(select_case->bind_name, elem_type, case_node->pos);
-                    if (cv) {
-                        cv->is_initialized = 1;
-                        scope_add_variable(checker->current_scope, cv);
-                    }
-                } else {
-                    // `=` — store into the existing variable's alloca. The
-                    // type checker already proved bind_name is a declared,
-                    // type-compatible variable in an enclosing scope.
-                    ValueInfo* existing = codegen_lookup_value(codegen, select_case->bind_name);
-                    if (!existing || !existing->is_lvalue) {
-                        codegen_error(codegen, case_node->pos,
-                                     "select case: '%s' is not an assignable variable",
-                                     select_case->bind_name);
-                        scope_pop(checker);
-                        cfctx_pop(&codegen->cfctx);
-                        free(case_blocks);
-                        free(recv_spaces);
-                        return 0;
-                    }
-                    ValueInfo received = {.llvm_value = loaded, .goo_type = elem_type};
-                    if (!fit_value_to_slot(codegen, checker, existing->goo_type, NULL, &received,
-                                           case_node->pos)) {
-                        scope_pop(checker);
-                        cfctx_pop(&codegen->cfctx);
-                        free(case_blocks);
-                        free(recv_spaces);
-                        return 0;
-                    }
-                    LLVMBuildStore(codegen->builder, received.llvm_value, existing->llvm_value);
-                }
-            }
-        }
-
-        const int body_ok = generate_scoped_statements(codegen, checker, select_case->body);
-        scope_pop(checker);
-        if (!body_ok) {
-            cfctx_pop(&codegen->cfctx);
-            free(case_blocks);
-            free(recv_spaces);
-            return 0;
-        }
-
-        // Branch to end, unless the body already terminated (e.g. return/break).
-        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
-            LLVMBuildBr(codegen->builder, end_block);
-        }
-
-        // Restore the value table: this case's `:=` bind (if any) must not
-        // be visible to the next case's bind/body codegen, nor after the
-        // select once we exit this loop on the last case.
-        vscope_exit(codegen, pre_case_vt_size);
-
-        case_node = case_node->next;
-        case_index++;
-    }
-    cfctx_pop(&codegen->cfctx);
-
-    // Position builder at end block
-    LLVMPositionBuilderAtEnd(codegen->builder, end_block);
-
-    free(case_blocks);
-    free(recv_spaces);
-    return 1;
+    return select_with_cases(codegen, checker, stmt, case_count);
 #endif
 }
 
