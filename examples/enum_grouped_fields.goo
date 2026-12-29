@@ -1,0 +1,38 @@
+// The fields of an enum variant can share one type: `P{a, b int}` has the two fields a
+// and b, as a struct has (#766).
+package main
+
+import "fmt"
+
+type Shape enum {
+	P{a, b int}
+	Q{r int}
+	Mixed{name string, x, y, z int, ok bool}
+	Small{lo, hi int8, wide int64}
+}
+
+func area(s Shape) int {
+	match s {
+	case P{a, b}: return a * b
+	case Q{r}: return r
+	case Mixed{name, x, y, z, ok}:
+		if ok {
+			return len(name) + x*100 + y*10 + z
+		}
+		return 0
+	case Small{lo, hi, wide}: return int(lo) + int(hi) + int(wide)
+	}
+	return -1
+}
+
+func main() {
+	fmt.Println(area(P{a: 3, b: 4}))
+	fmt.Println(area(P{b: 5, a: 2}))
+	fmt.Println(area(Q{r: 7}))
+	fmt.Println(area(Mixed{name: "abc", x: 1, y: 2, z: 3, ok: true}))
+	fmt.Println(area(Small{lo: 1, hi: 2, wide: 40}))
+	shapes := []Shape{P{a: 1, b: 9}, Q{r: 2}, P{a: 6, b: 7}}
+	for _, s := range shapes {
+		fmt.Println(area(s))
+	}
+}
