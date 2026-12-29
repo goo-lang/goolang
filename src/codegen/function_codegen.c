@@ -2640,6 +2640,127 @@ static bool error_arm_is_fresh_message(const ASTNode* value) {
 }
 #endif
 
+#if LLVM_AVAILABLE
+// Returns the declared type that type_node has in this comptime instance, or
+// NULL after a message.
+static Type* annotated_instance_type(CodeGenerator* codegen, TypeChecker* checker,
+                                     ASTNode* decl, ASTNode* type_node) {
+    Type* fresh = type_from_ast(checker, type_node);
+    // Fix round 3 (minor 3): a failed re-derivation is a HARD
+    // codegen failure, not a fall-back to the placeholder type.
+    // type_from_ast already emitted the real, positioned diagnostic
+    // (e.g. "array length must be non-negative" for a negative
+    // comptime instance value) — but on the CHECKER's error counter,
+    // which codegen success doesn't consult; continuing with the
+    // placeholder previously emitted a placeholder-sized binary
+    // with exit 0 despite the printed error.
+    if (!fresh) {
+        codegen_error(codegen, decl->pos,
+            "cannot instantiate declared type for this comptime instance");
+        return NULL;
+    }
+    return fresh;
+}
+
+// Returns the type that an inferred declaration has in this comptime instance,
+// or NULL after a message.
+//
+// Fix round 5 (C-r4): an INFERRED declaration (`c := a`) has no
+// AST type node anywhere — neither an annotation nor an
+// array-literal RHS — so without this step
+// `c`'s alloca silently kept the template-cached PLACEHOLDER
+// type while `a` (already re-derived) carried the real length:
+// compiled clean, bounds-panicked at runtime on the first
+// c[1] access. Resolve the RHS expression's type against the
+// mirror scope instead: an identifier RHS resolves to the
+// mirror Variable's already-re-derived type, and a general
+// expression re-checks against the same instance-bound scope
+// (the established codegen re-invocation pattern). Chained
+// inference (`d := c`) works because each fixed decl registers
+// its mirror Variable and ValueInfo with the re-derived type.
+// Scoped to single-name decls (multi-name destructures
+// never bind a whole comptime-length array to one name — their
+// node_type is a struct/error-union, which the contains-array
+// gate of the caller already filters out; the guard is belt and
+// braces). Same hard-fail contract as the annotation branch:
+// never fall back to the placeholder.
+static Type* inferred_instance_type(CodeGenerator* codegen, TypeChecker* checker,
+                                      ASTNode* decl) {
+    VarDeclNode* var_decl = (VarDeclNode*)decl;
+    Type* fresh = type_check_expression(checker, var_decl->values);
+    if (!fresh || !goo_type_contains_array(fresh)) {
+        codegen_error(codegen, decl->pos,
+            "cannot resolve inferred type for this comptime instance");
+        return NULL;
+    }
+    return fresh;
+}
+
+// Returns the type of the declaration in the function that codegen emits now:
+// var_type itself, or a new one in a comptime instance. NULL means that a
+// message was given.
+//
+// Comptime value params Task 3 (generalized in fix round 2): `decl->
+// node_type` was resolved ONCE during the template body-check pass
+// (type_check_function_decl), with any comptime parameter bound to
+// Step 3's PLACEHOLDER value — so an array length depending on it
+// (`var buf [n]int`, `var m [2][n]int`, `buf := [n]int{}`) is baked
+// into this cached Type with the placeholder, shared by every
+// monomorphized instance of this function since they all codegen from
+// the SAME template AST node (this exact VarDeclNode). Whenever a
+// comptime instance is active (active_comptime_value_n > 0 — set by
+// codegen_generate_comptime_function_instance, monomorphize.c, which
+// rebinds each comptime param's mirror Variable to THIS instance's
+// concrete value in codegen_generate_function_decl's param loop, before
+// the body is walked), re-derive the FULL declared type fresh from its
+// AST type node via type_from_ast against the checker's CURRENT scope:
+// its AST_ARRAY_TYPE case folds every length (at every nesting depth)
+// with goo_fold_const_int_ctx, which now resolves the comptime param to
+// this instance's literal. This is the array-length analogue of
+// codegen_type_to_llvm's TYPE_PARAM substitution (type_mapping.c),
+// which re-resolves a generic template's types per instance for the
+// exact same "one shared cached Type, many instances" reason. Round 1's
+// narrower version rebuilt only the OUTERMOST length of an explicit
+// `[expr]elem` annotation — `var m [2][n]int` kept its placeholder
+// INNER length and `buf := [n]int{}` (no annotation; the type rides on
+// the literal, handled in codegen_generate_array_lit) got nothing, both
+// compiling clean and then bounds-panicking at runtime. Gated (fix
+// round 6, C-r5) on the cached type containing a comptime_length-FLAGGED
+// array (goo_type_contains_comptime_array) — NOT just any array: an
+// unflagged array's template resolution was never placeholder-tainted
+// (its length doesn't reference the comptime param), and re-deriving it
+// here against the MIRROR scope split-brained under a block-local
+// `const n = 3` shadowing the param — the checker had resolved the
+// shadow, the mirror-scope re-derivation resolved the PARAM (the mirror
+// pre-registers params before any body statement, so at re-derivation
+// time the shadow may not even exist yet in the mirror chain). A
+// flagged array's length references the param by construction, so its
+// mirror-scope resolution is exactly right. The new type goes only to
+// the caller's local, never to decl->node_type: the template node is shared
+// across instances.
+static Type* comptime_instance_var_type(CodeGenerator* codegen, TypeChecker* checker,
+                                        ASTNode* decl, Type* var_type) {
+    if (codegen->active_comptime_value_n <= 0 || !goo_type_contains_comptime_array(var_type)) {
+        return var_type;
+    }
+    VarDeclNode* var_decl = (VarDeclNode*)decl;
+    ASTNode* type_node = var_decl->type;
+    // Short decl with the type riding on an array literal
+    // (`buf := [n]int{}`): re-derive from the literal's own type node.
+    if (!type_node && var_decl->values &&
+        var_decl->values->type == AST_ARRAY_LITERAL) {
+        type_node = ((ArrayLitNode*)var_decl->values)->array_type;
+    }
+    if (type_node) {
+        return annotated_instance_type(codegen, checker, decl, type_node);
+    }
+    if (var_decl->values && var_decl->name_count == 1) {
+        return inferred_instance_type(codegen, checker, decl);
+    }
+    return var_type;
+}
+#endif
+
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, decl->pos, "LLVM support not available");
@@ -2656,98 +2777,10 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
         return 0;
     }
 
-    // Comptime value params Task 3 (generalized in fix round 2): `decl->
-    // node_type` was resolved ONCE during the template body-check pass
-    // (type_check_function_decl), with any comptime parameter bound to
-    // Step 3's PLACEHOLDER value — so an array length depending on it
-    // (`var buf [n]int`, `var m [2][n]int`, `buf := [n]int{}`) is baked
-    // into this cached Type with the placeholder, shared by every
-    // monomorphized instance of this function since they all codegen from
-    // the SAME template AST node (this exact VarDeclNode). Whenever a
-    // comptime instance is active (active_comptime_value_n > 0 — set by
-    // codegen_generate_comptime_function_instance, monomorphize.c, which
-    // rebinds each comptime param's mirror Variable to THIS instance's
-    // concrete value in codegen_generate_function_decl's param loop, before
-    // the body is walked), re-derive the FULL declared type fresh from its
-    // AST type node via type_from_ast against the checker's CURRENT scope:
-    // its AST_ARRAY_TYPE case folds every length (at every nesting depth)
-    // with goo_fold_const_int_ctx, which now resolves the comptime param to
-    // this instance's literal. This is the array-length analogue of
-    // codegen_type_to_llvm's TYPE_PARAM substitution (type_mapping.c),
-    // which re-resolves a generic template's types per instance for the
-    // exact same "one shared cached Type, many instances" reason. Round 1's
-    // narrower version rebuilt only the OUTERMOST length of an explicit
-    // `[expr]elem` annotation — `var m [2][n]int` kept its placeholder
-    // INNER length and `buf := [n]int{}` (no annotation; the type rides on
-    // the literal, handled in codegen_generate_array_lit) got nothing, both
-    // compiling clean and then bounds-panicking at runtime. Gated (fix
-    // round 6, C-r5) on the cached type containing a comptime_length-FLAGGED
-    // array (goo_type_contains_comptime_array) — NOT just any array: an
-    // unflagged array's template resolution was never placeholder-tainted
-    // (its length doesn't reference the comptime param), and re-deriving it
-    // here against the MIRROR scope split-brained under a block-local
-    // `const n = 3` shadowing the param — the checker had resolved the
-    // shadow, the mirror-scope re-derivation resolved the PARAM (the mirror
-    // pre-registers params before any body statement, so at re-derivation
-    // time the shadow may not even exist yet in the mirror chain). A
-    // flagged array's length references the param by construction, so its
-    // mirror-scope resolution is exactly right. Only the LOCAL var_type is
-    // replaced, never decl->node_type: the template node is shared across
-    // instances.
-    if (codegen->active_comptime_value_n > 0 && goo_type_contains_comptime_array(var_type)) {
-        ASTNode* type_node = var_decl->type;
-        // Short decl with the type riding on an array literal
-        // (`buf := [n]int{}`): re-derive from the literal's own type node.
-        if (!type_node && var_decl->values &&
-            var_decl->values->type == AST_ARRAY_LITERAL) {
-            type_node = ((ArrayLitNode*)var_decl->values)->array_type;
-        }
-        if (type_node) {
-            Type* fresh = type_from_ast(checker, type_node);
-            // Fix round 3 (minor 3): a failed re-derivation is a HARD
-            // codegen failure, not a fall-back to the placeholder type.
-            // type_from_ast already emitted the real, positioned diagnostic
-            // (e.g. "array length must be non-negative" for a negative
-            // comptime instance value) — but on the CHECKER's error counter,
-            // which codegen success doesn't consult; continuing with the
-            // placeholder previously emitted a placeholder-sized binary
-            // with exit 0 despite the printed error.
-            if (!fresh) {
-                codegen_error(codegen, decl->pos,
-                    "cannot instantiate declared type for this comptime instance");
-                return 0;
-            }
-            var_type = fresh;
-        } else if (var_decl->values && var_decl->name_count == 1) {
-            // Fix round 5 (C-r4): an INFERRED declaration (`c := a`) has no
-            // AST type node anywhere — neither an annotation nor an
-            // array-literal RHS — so the branches above never fired and
-            // `c`'s alloca silently kept the template-cached PLACEHOLDER
-            // type while `a` (already re-derived) carried the real length:
-            // compiled clean, bounds-panicked at runtime on the first
-            // c[1] access. Resolve the RHS expression's type against the
-            // mirror scope instead: an identifier RHS resolves to the
-            // mirror Variable's already-re-derived type, and a general
-            // expression re-checks against the same instance-bound scope
-            // (the established codegen re-invocation pattern). Chained
-            // inference (`d := c`) works because each fixed decl registers
-            // its mirror Variable and ValueInfo with the re-derived type
-            // below. Scoped to single-name decls (multi-name destructures
-            // never bind a whole comptime-length array to one name — their
-            // node_type is a struct/error-union, which the contains-array
-            // gate above already filters out; the guard is belt and
-            // braces). Same hard-fail contract as the annotation branch:
-            // never fall back to the placeholder.
-            Type* fresh = type_check_expression(checker, var_decl->values);
-            if (!fresh || !goo_type_contains_array(fresh)) {
-                codegen_error(codegen, decl->pos,
-                    "cannot resolve inferred type for this comptime instance");
-                return 0;
-            }
-            var_type = fresh;
-        }
+    var_type = comptime_instance_var_type(codegen, checker, decl, var_type);
+    if (!var_type) {
+        return 0;
     }
-
 
     // Go-style error-union destructure `n, err := <!T>` — evaluate the !T
     // once, then bind name0 to the unwrapped value arm and name1 to a `?error`
