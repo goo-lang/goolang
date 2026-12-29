@@ -12,10 +12,13 @@
 // The key of the current function in the release plan, or NULL if the plan does not have it.
 const char* codegen_plan_key(const CodeGenerator* codegen);
 
-// T4: record `info`'s slot for release at function exit, if the release plan
-// approves it. Called from vscope_add, the single point every local binding
-// passes through. A no-op when there is no plan (GOO_ARC_RELEASE=0), when the
-// slot is not a pointer-typed alloca, or when the plan refuses the name.
+// T4: record `info`'s slot for release, if the release plan approves it. The
+// release is at the end of the iteration for a local that a loop declares, and at
+// function exit for each other local. Called from vscope_add, the single point
+// every local binding passes through. A no-op when there is no plan
+// (GOO_ARC_RELEASE=0), when the plan refuses the name, when an address in the
+// object can live longer than the variable, or when the slot is not an alloca
+// whose shape has a known heap pointer (codegen_arc_classify_heap_field).
 void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info);
 
 // The same point for a parameter or a named result, called from

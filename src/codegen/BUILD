@@ -16,10 +16,12 @@ load("//tools:defs.bzl", "goo_cc_library")
 #   :interfaces                                        interface values, and the %v format
 #   :nullable                                          the value of a ?T, on :interfaces
 #   :map_slots                                         a key or a value of a map, on :nullable
+#   :arc_locals                                        the release of the objects of locals
+#   :value_scope                                       the scope of a local, on :arc_locals
 #   :backend                                           module -> IR, object, executable
 #   :freestanding                                      --target
 #   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
-#   :codegen                                           the lowering, 12 files
+#   :codegen                                           the lowering, 11 files
 #
 # C has no namespaces, so a function that a module exports has the prefix of the module.
 #
