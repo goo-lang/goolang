@@ -188,11 +188,11 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
             switch (target->kind) {
                 case TYPE_INT8:  return signed_v >= (double)INT8_MIN  && signed_v <= (double)INT8_MAX;
                 case TYPE_INT16: return signed_v >= (double)INT16_MIN && signed_v <= (double)INT16_MAX;
-                case TYPE_INT32: return signed_v >= (double)INT32_MIN && signed_v <= (double)INT32_MAX;
+                case TYPE_INT32: return signed_v >= -2147483648.0 && signed_v <= (double)INT32_MAX;
                 default: // int / int64 — exact +-2^63 bound (INT64_MAX itself
                          // isn't exactly representable as a double; see the
                          // doc comment above)
-                    return signed_v >= (double)INT64_MIN && signed_v < -(double)INT64_MIN;
+                    return signed_v >= -9223372036854775808.0 && signed_v < 9223372036854775808.0;
             }
         }
         // Any strictly negative value can't be unsigned. "-0.0" is fine but
@@ -207,7 +207,7 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
             case TYPE_UINT32: return signed_v <= (double)UINT32_MAX;
             default: // uint / uint64 — deliberately narrower than the true
                      // range; see the doc comment above
-                return signed_v < -(double)INT64_MIN;
+                return signed_v < 9223372036854775808.0;
         }
     }
 
