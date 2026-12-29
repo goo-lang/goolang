@@ -809,7 +809,7 @@ bool codegen_loop_var_needs_new_slot(const CodeGenerator* codegen, const char* n
 // AST_ARENA_BLOCK, AST_LABEL_STMT, and CatchExprNode.catch_body were all
 // missing). Two defenses exist: (1) any NEW node type that carries a
 // statement list, a wrapped statement, or expression children MUST be added
-// to this switch, and (2) codegen_generate_defer_stmt_stack re-checks the
+// to this switch, and (2) defer_place_env (statement_codegen.c) re-checks the
 // real loop frames of cfctx and refuses an inline env inside a loop — an
 // "internal" error, never a silent miscompile — so a future gap here
 // surfaces at compile time.

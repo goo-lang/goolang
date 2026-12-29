@@ -302,18 +302,12 @@ Token* token_copy(const Token* token) {
     return token_new(token->type, token->literal, token->length, token->pos);
 }
 
-int token_is_keyword(const char* literal) {
-    for (const KeywordEntry* entry = keywords; entry->keyword; entry++) {
-        if (strcmp(literal, entry->keyword) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
+// The token type of a keyword, or TOKEN_IDENT. The lexer asks for each name in the
+// source, and most names are no keyword, so the first character is compared before
+// the call of strcmp.
 TokenType token_keyword_type(const char* literal) {
     for (const KeywordEntry* entry = keywords; entry->keyword; entry++) {
-        if (strcmp(literal, entry->keyword) == 0) {
+        if (entry->keyword[0] == literal[0] && strcmp(literal, entry->keyword) == 0) {
             return entry->type;
         }
     }
