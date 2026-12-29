@@ -632,6 +632,145 @@ static Type* type_check_slice_lit(TypeChecker* checker, ASTNode* expr) {
     return st;
 }
 
+// What the walk of the elements of an array literal knows: the element type,
+// the declared length, and the indexes that it saw.
+typedef struct {
+    Type* want;
+    uint64_t length;        // a placeholder if comptime_len is set
+    bool comptime_len;
+    int64_t cur;            // last assigned index
+    uint64_t max_idx_plus1; // highest index + 1 seen
+} ArrayElements;
+
+// The declared length of `[N]T`, or UINT32_MAX for `[...]T`: there the elements
+// give the length, and codegen gives LLVM a length of 32 bits, so a larger
+// index is out of bounds. False after a message.
+static bool check_array_length(TypeChecker* checker, const ASTNode* expr,
+                               ArrayTypeNode* at, uint64_t* length) {
+    *length = UINT32_MAX;
+    if (at->length != NULL && !goo_fold_const_int_ctx(checker, at->length, length)) {
+        type_error(checker, expr->pos,
+                   "array literal: length must be a constant expression");
+        return false;
+    }
+    // The same rejection as in type_from_ast: a negative length that wraps to a
+    // size_t hangs the compiler later.
+    if ((int64_t)*length < 0) {
+        type_error(checker, expr->pos,
+                   "array length must be non-negative");
+        return false;
+    }
+    return true;
+}
+
+// Checks one element, keyed (`index: value`, a sparse Go table) or bare. A keyed
+// element puts its value at the constant index, and a bare one at the previous
+// index + 1. Codegen fills the gaps with zero. False after a message.
+static bool check_array_element(TypeChecker* checker, ASTNode* e, ArrayElements* elements) {
+    ASTNode* value = e;
+    if (e->type == AST_KEYED_ELEMENT) {
+        KeyedElementNode* ke = (KeyedElementNode*)e;
+        uint64_t k = 0;
+        if (!goo_fold_const_int(ke->key, &k)) {
+            type_error(checker, e->pos,
+                       "array literal: element index must be a "
+                       "constant integer expression");
+            return false;
+        }
+        elements->cur = (int64_t)k;
+        value = ke->value;
+    } else {
+        elements->cur += 1;
+    }
+    const int64_t cur = elements->cur;
+    // A comptime length is a placeholder here, so it gives no bound.
+    if (cur < 0 || (!elements->comptime_len && (uint64_t)cur >= elements->length)) {
+        type_error(checker, e->pos,
+                   "array literal: index %lld out of bounds for "
+                   "length %llu",
+                   (long long)cur, (unsigned long long)elements->length);
+        return false;
+    }
+    if ((uint64_t)cur + 1 > elements->max_idx_plus1) {
+        elements->max_idx_plus1 = (uint64_t)cur + 1;
+    }
+
+    // An elided composite value `{...}` gets the declared element type, so that
+    // the struct literal checker can resolve it.
+    if (value->type == AST_STRUCT_LITERAL &&
+        ((StructLiteralNode*)value)->type_name == NULL) {
+        value->node_type = elements->want;
+    }
+    Type* et = type_check_expression(checker, value);
+    if (!et) {
+        return false;
+    }
+    // The element adaption and range check of check_slice_elements:
+    // `[2]int8{300, 5}` is refused as `[]int8{300}` is.
+    et = adapt_field_init_value(checker, value, elements->want, et);
+    if (!et) {
+        return false;
+    }
+    if (!type_compatible(et, elements->want)) {
+        type_error(checker, e->pos,
+                   "array literal element at index %lld: cannot use "
+                   "%s as %s",
+                   (long long)cur, type_to_string(et), type_to_string(elements->want));
+        return false;
+    }
+    return true;
+}
+
+// `[N]T{e...}`: the element type comes from the declared array type, and N is
+// folded. Each element must be compatible with T (codegen coerces widths).
+static Type* type_check_array_lit(TypeChecker* checker, ASTNode* expr) {
+    ArrayLitNode* lit = (ArrayLitNode*)expr;
+    ArrayTypeNode* at = (ArrayTypeNode*)lit->array_type;
+    if (!at || at->base.type != AST_ARRAY_TYPE) {
+        return NULL;
+    }
+    ArrayElements elements = { .cur = -1 };
+    elements.want = type_from_ast(checker, at->element_type);
+    if (!elements.want) {
+        type_error(checker, expr->pos, "array literal: unknown element type");
+        return NULL;
+    }
+    const bool open = at->length == NULL;
+    if (!check_array_length(checker, expr, at, &elements.length)) {
+        return NULL;
+    }
+    // In the template body of a comptime function the length of `[n]int{1, 2}`
+    // is a placeholder. A bound check against it refuses a length that the user
+    // did not write. codegen_generate_array_lit sizes the array of each instance
+    // from the real value. The element types are still checked here.
+    elements.comptime_len = goo_expr_references_comptime_param(checker, at->length);
+    for (ASTNode* e = lit->elements; e; e = e->next) {
+        if (!check_array_element(checker, e, &elements)) {
+            return NULL;
+        }
+    }
+    uint64_t n = elements.length;
+    if (open) {
+        // Each later reader resolves the type node again, so the node gets the
+        // length that the elements give.
+        char length[24];
+        snprintf(length, sizeof(length), "%llu", (unsigned long long)elements.max_idx_plus1);
+        at->length = (ASTNode*)ast_literal_new(TOKEN_INT, length, at->base.pos);
+        if (!at->length) {
+            return NULL;
+        }
+        n = elements.max_idx_plus1;
+    }
+    Type* arr = type_array(elements.want, (size_t)n);
+    // The mark goes with the Type, so that the check of a constant index also
+    // waits for the instance, and no message shows the placeholder length.
+    if (arr && elements.comptime_len) {
+        type_array_mark_comptime(arr, at->length);
+    }
+    expr->node_type = arr;
+    return arr;
+}
+
 static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
     
     switch (expr->type) {
@@ -664,121 +803,8 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
             return type_check_slice_lit(checker, expr);
         case AST_STRUCT_LITERAL:
             return type_check_struct_literal(checker, expr);
-        case AST_ARRAY_LITERAL: {
-            // `[N]T{e...}`: element type T from the declared array type, length
-            // N const-folded; each element must be compatible with T (codegen
-            // coerces widths), and at most N elements (Go zero-fills the rest).
-            ArrayLitNode* lit = (ArrayLitNode*)expr;
-            ArrayTypeNode* at = (ArrayTypeNode*)lit->array_type;
-            if (!at || at->base.type != AST_ARRAY_TYPE) return NULL;
-            Type* want = type_from_ast(checker, at->element_type);
-            if (!want) {
-                type_error(checker, expr->pos, "array literal: unknown element type");
-                return NULL;
-            }
-            // `[...]T{e...}`: the elements give the length. Codegen gives LLVM a
-            // length of 32 bits, so a larger index is out of bounds.
-            const bool open = at->length == NULL;
-            uint64_t n = UINT32_MAX;
-            if (!open && !goo_fold_const_int_ctx(checker, at->length, &n)) {
-                type_error(checker, expr->pos,
-                           "array literal: length must be a constant expression");
-                return NULL;
-            }
-            // Fix round 3 (minor 3): negative length — same clean rejection
-            // as type_from_ast's AST_ARRAY_TYPE case (a wrapped size_t hung
-            // the compiler downstream).
-            if ((int64_t)n < 0) {
-                type_error(checker, expr->pos,
-                           "array length must be non-negative");
-                return NULL;
-            }
-            // Fix round 3 (minor 1): when the length derives from a comptime
-            // parameter (`[n]int{1, 2}` inside a comptime function's
-            // TEMPLATE body), `n` here is Step 3's PLACEHOLDER — validating
-            // the element count against it produced a placeholder-derived
-            // rejection ("index 1 out of bounds for length 1") for a length
-            // the user never wrote. Defer count-vs-length validation to
-            // instance time: codegen's re-derivation
-            // (codegen_generate_array_lit, composite_codegen.c) sizes the
-            // instance's array from the REAL value, and its const fast path
-            // zero-fills/places elements against that real length. Element
-            // TYPE checking below is unaffected — only the index bound is
-            // skipped for comptime-length literals.
-            int comptime_len = goo_expr_references_comptime_param(checker, at->length);
-            // Elements may be keyed (`index: value`, a sparse Go table like
-            // utf8 acceptRanges) or bare. A keyed element places its value at
-            // the const index; an unkeyed element continues at previous + 1
-            // (Go semantics). Gaps are zero-filled by codegen.
-            int64_t cur = -1;               // last assigned index
-            uint64_t max_idx_plus1 = 0;     // highest index + 1 seen
-            for (ASTNode* e = lit->elements; e; e = e->next) {
-                ASTNode* value = e;
-                if (e->type == AST_KEYED_ELEMENT) {
-                    KeyedElementNode* ke = (KeyedElementNode*)e;
-                    uint64_t k = 0;
-                    if (!goo_fold_const_int(ke->key, &k)) {
-                        type_error(checker, e->pos,
-                                   "array literal: element index must be a "
-                                   "constant integer expression");
-                        return NULL;
-                    }
-                    cur = (int64_t)k;
-                    value = ke->value;
-                } else {
-                    cur += 1;
-                }
-                if (cur < 0 || (!comptime_len && (uint64_t)cur >= n)) {
-                    type_error(checker, e->pos,
-                               "array literal: index %lld out of bounds for "
-                               "length %llu",
-                               (long long)cur, (unsigned long long)n);
-                    return NULL;
-                }
-                if ((uint64_t)cur + 1 > max_idx_plus1) max_idx_plus1 = (uint64_t)cur + 1;
-
-                // Elided composite value `{...}`: thread the declared array
-                // element type in so the struct-literal checker can resolve it.
-                if (value->type == AST_STRUCT_LITERAL &&
-                    ((StructLiteralNode*)value)->type_name == NULL) {
-                    value->node_type = want;
-                }
-                Type* et = type_check_expression(checker, value);
-                if (!et) return NULL;
-                // Task 3b: same element adaptation + range check as
-                // check_slice_elements — this loop is a separate path (keyed/
-                // sparse array support) but the identical one-hook shape, so
-                // `[2]int8{300, 5}` rejects like `[]int8{300}` does.
-                et = adapt_field_init_value(checker, value, want, et);
-                if (!et) return NULL;
-                if (!type_compatible(et, want)) {
-                    type_error(checker, e->pos,
-                               "array literal element at index %lld: cannot use "
-                               "%s as %s",
-                               (long long)cur, type_to_string(et), type_to_string(want));
-                    return NULL;
-                }
-            }
-            if (open) {
-                // Each later reader resolves the type node again, so the node gets
-                // the length that the elements give.
-                char length[24];
-                snprintf(length, sizeof(length), "%llu", (unsigned long long)max_idx_plus1);
-                at->length = (ASTNode*)ast_literal_new(TOKEN_INT, length, at->base.pos);
-                if (!at->length) { return NULL; }
-                n = max_idx_plus1;
-            }
-            Type* arr = type_array(want, (size_t)n);
-            // Fix round 4: mark a comptime-length literal's type so
-            // const-INDEX validation (type_check_index_expr) defers to
-            // instance time too, exactly like the count-vs-length deferral
-            // above — the flag rides the Type to every consumer. Round 6
-            // (M-r5c): the shared marker also rewrites the display name so
-            // diagnostics never show the placeholder length.
-            if (arr && comptime_len) type_array_mark_comptime(arr, at->length);
-            expr->node_type = arr;
-            return arr;
-        }
+        case AST_ARRAY_LITERAL:
+            return type_check_array_lit(checker, expr);
         case AST_MATCH_EXPR:
             return type_check_match_expr(checker, expr);
         case AST_FUNC_LIT:
