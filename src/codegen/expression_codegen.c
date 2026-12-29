@@ -1381,6 +1381,291 @@ bool codegen_map_element_store(CodeGenerator* codegen, TypeChecker* checker,
 }
 #endif
 
+#if LLVM_AVAILABLE
+// Blank identifier `_` as a plain-assignment target (F1): `_ = rhs`
+// evaluates the RHS for its side effects but stores nowhere. Intercept
+// before lvalue resolution (which has no storage for `_`).
+static bool check_blank_assign(CodeGenerator* codegen, TypeChecker* checker,
+                               BinaryExprNode* binary, ValueInfo** result) {
+    if (!binary->left || binary->left->type != AST_IDENTIFIER ||
+        strcmp(((const IdentifierNode*)binary->left)->name, "_") != 0) {
+        return false;
+    }
+    *result = NULL;
+    ValueInfo* value = codegen_generate_expression(codegen, checker, binary->right);
+    if (!value) { return true; }
+    if (value->is_lvalue && value->goo_type) {
+        LLVMTypeRef vt = codegen_type_to_llvm(codegen, value->goo_type);
+        if (vt) {
+            value->llvm_value = LLVMBuildLoad2(codegen->builder, vt, value->llvm_value, "rval");
+            value->is_lvalue = 0;
+        }
+    }
+    *result = value;  // discarded — nothing is stored
+    return true;
+}
+
+// Map element assignment `m[k] = v` has no addressable lvalue — it
+// lowers to a goo_map_set_sv call. Intercept before lvalue resolution
+// (which rejects map index targets). Only the map case is handled
+// here; array/slice index assignment falls through to the GEP path.
+static bool check_map_assign(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                             ValueInfo** result) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+    if (binary->left->type != AST_INDEX_EXPR) { return false; }
+    IndexExprNode* idx = (IndexExprNode*)binary->left;
+    Type* base_t = type_check_expression(checker, idx->expr);
+    if (!base_t || base_t->kind != TYPE_MAP) { return false; }
+    *result = NULL;
+    MapElement element;
+    if (!codegen_map_element(codegen, checker, idx, base_t, &element)) {
+        return true;
+    }
+    ValueInfo* vv = codegen_generate_expression(codegen, checker, binary->right);
+    if (vv && vv->is_lvalue && vv->goo_type) {
+        LLVMTypeRef vt = codegen_type_to_llvm(codegen, vv->goo_type);
+        if (vt) {
+            vv->llvm_value = LLVMBuildLoad2(codegen->builder, vt, vv->llvm_value, "rval");
+            vv->is_lvalue = 0;
+        }
+    }
+    if (vv && !codegen_map_element_store(codegen, checker, &element, vv->llvm_value,
+                                         vv->goo_type, expr->pos)) {
+        value_info_free(vv);
+        vv = NULL;
+    }
+    *result = vv;  // assignment evaluates to the stored value
+    return true;
+}
+
+// Reassignment to a `?T` lvalue (e.g. `b = nil`, `c = 7`). The raw
+// store path below would write an i8* null (for nil) or a bare scalar
+// (for a value) into the {i1,T} nullable slot, corrupting the tag.
+// Route both cases through the shared nullable helpers instead.
+static ValueInfo* codegen_assign_nullable(CodeGenerator* codegen, TypeChecker* checker,
+                                          ASTNode* expr, const ValueInfo* target) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+    // nil literal: intercept BEFORE evaluating the RHS, since the
+    // generic nil path emits an i8* null of the wrong LLVM type.
+    // NOTE: for an identifier target, `target` is the live value-table
+    // entry (codegen_emit_lvalue_address returns it directly), so it
+    // must NOT be freed here — mirroring the non-nullable store path
+    // below, which also never frees `target`.
+    if (binary->right->type == AST_LITERAL &&
+        ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL) {
+        ValueInfo* nil_val = codegen_generate_null_literal(codegen, checker, target->goo_type);
+        if (!nil_val) { return NULL; }
+        LLVMBuildStore(codegen->builder, nil_val->llvm_value, target->llvm_value);
+        ValueInfo* ret = value_info_new(NULL, nil_val->llvm_value, target->goo_type);
+        value_info_free(nil_val);
+        return ret;
+    }
+    // Non-nil RHS: evaluate, load if lvalue, then auto-wrap to the
+    // target's nullable type via the shared assignment helper.
+    ValueInfo* value = codegen_generate_expression(codegen, checker, binary->right);
+    if (!value) { return NULL; }
+    if (value->is_lvalue && value->goo_type) {
+        LLVMTypeRef vt = codegen_type_to_llvm(codegen, value->goo_type);
+        if (vt) {
+            value->llvm_value = LLVMBuildLoad2(codegen->builder, vt, value->llvm_value, "rval");
+            value->is_lvalue = 0;
+        }
+    }
+    codegen_generate_nullable_assignment(codegen, checker, target->llvm_value,
+                                         value->llvm_value, target->goo_type,
+                                         value->goo_type, expr->pos);
+    return value;
+}
+
+// Reassignment of a bare nil literal to a pointer/slice/map/channel/
+// function lvalue (P2.2 option A: e.g. `p = nil`, `s = nil`,
+// `f = nil`). Not just a var-decl init — Go code commonly clears an
+// existing pointer/slice/func this way. Intercept BEFORE the generic
+// RHS path below: the untyped nil fallback (codegen_generate_expression
+// with no expected-type context) produces a bare scalar null, which
+// matches a pointer/map/chan store by LLVM-opaque-pointer coincidence
+// but is the WRONG shape for slice ({ptr,len,cap}) and func
+// ({fn,env}) — an aggregate store target fed a scalar fails LLVM
+// verification. Mirrors the ?T intercept in codegen_assign_nullable.
+static ValueInfo* codegen_assign_nil_reference(CodeGenerator* codegen, TypeChecker* checker,
+                                               const ValueInfo* target) {
+    ValueInfo* nil_val = codegen_generate_null_literal(codegen, checker, target->goo_type);
+    if (!nil_val) { return NULL; }
+    LLVMBuildStore(codegen->builder, nil_val->llvm_value, target->llvm_value);
+    ValueInfo* ret = value_info_new(NULL, nil_val->llvm_value, target->goo_type);
+    value_info_free(nil_val);
+    return ret;
+}
+
+// Fix round 5 (M-r4): instance-time enforcement of the array-length
+// compatibility the checker DEFERRED for a comptime-length array
+// assignment (type_check_assignment_op's comptime_len_deferred —
+// see there). Both goo_types here are the instance's re-derived
+// REAL types, so a genuine length mismatch at THIS instance is a
+// clean, instance-named compile failure instead of an invalid-IR
+// store of a differently-sized aggregate. Matching lengths store
+// like any ordinary whole-array assignment. Gated on the
+// comptime_length flag (either side) — an ordinary mismatched
+// array assignment never reaches codegen (the checker rejected it).
+static bool codegen_check_comptime_array_length(CodeGenerator* codegen, const ASTNode* expr,
+                                                const ValueInfo* target,
+                                                const ValueInfo* value) {
+    bool mismatch = target->goo_type && value->goo_type &&
+        target->goo_type->kind == TYPE_ARRAY &&
+        value->goo_type->kind == TYPE_ARRAY &&
+        (target->goo_type->data.array.comptime_length ||
+         value->goo_type->data.array.comptime_length) &&
+        target->goo_type->data.array.length != value->goo_type->data.array.length;
+    if (!mismatch) { return true; }
+    codegen_error(codegen, expr->pos,
+        "cannot assign [%zu]-length array to [%zu]-length array in comptime instance '%s'",
+        value->goo_type->data.array.length,
+        target->goo_type->data.array.length,
+        codegen->symbol_override ? codegen->symbol_override : "?");
+    return false;
+}
+
+// T4: free what the slot holds before this store drops it. A no-op
+// unless the plan approved this exact slot, and the caller has already
+// evaluated the RHS, so `s = s + "x"` has its fresh concat in hand before the
+// old buffer goes. See codegen_arc_release_before_store.
+//
+// EXCEPT A SELF-APPEND, which is not a rebind: the result keeps every
+// element the slot holds. A release-before-store would walk and free
+// elements the new array still holds -- measured on
+// bench/daemon/daemon.goo before this guard (when append still
+// realloc'd): 7 invalid reads and a program that printed nothing.
+// Only the replaced ARRAY can go, and only when the append moved it
+// and the plan approved the slot. That approval includes condition 7
+// for a self-appended local, which is what makes this free sound --
+// see codegen_arc_release_replaced_buffer.
+static void codegen_release_before_assign(CodeGenerator* codegen, BinaryExprNode* binary,
+                                          LLVMValueRef slot, LLVMValueRef sval) {
+    if (binary->left && binary->left->type == AST_IDENTIFIER &&
+        release_decision_is_self_append(((IdentifierNode*)binary->left)->name,
+                                        binary->right)) {
+        codegen_arc_release_replaced_buffer(codegen, slot, sval,
+                                            ((IdentifierNode*)binary->left)->name);
+    } else {
+        codegen_arc_release_before_store(codegen, slot);
+    }
+}
+
+// The store of a value that is not a nil special case. Returns the stored value.
+static ValueInfo* codegen_assign_value(CodeGenerator* codegen, TypeChecker* checker,
+                                       ASTNode* expr, const ValueInfo* target) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+    // Generate the right side value. If it is itself an lvalue (e.g.
+    // `a[i] = b[j]` or `x = s.y`), dereference it to the scalar value
+    // before storing — mirroring the auto-load consumers do elsewhere.
+    ValueInfo* value = codegen_generate_expression(codegen, checker, binary->right);
+    if (!value) { return NULL; }
+    if (value->is_lvalue && value->goo_type) {
+        LLVMTypeRef vt = codegen_type_to_llvm(codegen, value->goo_type);
+        if (vt) {
+            value->llvm_value = LLVMBuildLoad2(codegen->builder, vt, value->llvm_value, "rval");
+            value->is_lvalue = 0;
+        }
+    }
+
+    if (!codegen_check_comptime_array_length(codegen, expr, target, value)) {
+        value_info_free(value);
+        return NULL;
+    }
+
+    // Box a concrete implementer into an interface-typed lvalue's
+    // {vtable, data} value (mirrors var-decl init / call-arg boxing).
+    // Another interface type needs a conversion, the same one does not.
+    LLVMValueRef sval = value->llvm_value;
+    if (codegen_needs_interface_box(codegen, target->goo_type, value->goo_type)) {
+        LLVMValueRef boxed = codegen_interface_box(codegen, checker,
+                                                   target->goo_type,
+                                                   value->goo_type,
+                                                   value->llvm_value, expr->pos);
+        if (!boxed) {
+            codegen_error(codegen, expr->pos,
+                          "failed to box value into interface on assignment");
+            return NULL;
+        }
+        sval = boxed;
+    }
+
+    // Coerce a mismatched-width RHS (int or float) to the target
+    // variable's width before storing. A mixed-width binary op widens to
+    // its larger operand, so `x = x & int64Const` (x uint32) yields an
+    // i64 — storing that into the i32 slot would write 8 bytes over a
+    // 4-byte alloca and corrupt the stack. The float counterpart: `g :=
+    // float32(2.5); var y float64; y = g * 2.0` — the constant-adapts
+    // binop rule (Task 3) keeps the product at float32, so storing it
+    // into the float64 slot needs an FPExt. Before this fix the block
+    // was int-only, so the float case silently wrote a 4-byte float
+    // pattern into an 8-byte double slot (a failure-mode downgrade from
+    // the binop fix: it used to be a loud verifier type mismatch).
+    // Delegate to the shared width-coercion helper (int<->int,
+    // int->float, float<->float); it no-ops on kinds it doesn't handle
+    // (aggregates, pointers, already-matching types), so it's safe to
+    // call unconditionally here. Assignments are always statements, so
+    // the builder is guaranteed positioned.
+    if (target->goo_type && value->goo_type) {
+        LLVMTypeRef tt = codegen_type_to_llvm(codegen, target->goo_type);
+        if (tt) {
+            sval = codegen_coerce_to_type(codegen, sval,
+                                          type_is_signed(value->goo_type), tt);
+        }
+    }
+
+    codegen_release_before_assign(codegen, binary, target->llvm_value, sval);
+
+    // Store the value into the target's address.
+    LLVMBuildStore(codegen->builder, sval, target->llvm_value);
+
+    // Return the stored value
+    return value;
+}
+
+// `target = value`. Each form of target that needs no address goes first.
+static ValueInfo* codegen_generate_assign(CodeGenerator* codegen, TypeChecker* checker,
+                                          ASTNode* expr) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+    ValueInfo* result = NULL;
+    if (check_blank_assign(codegen, checker, binary, &result)) { return result; }
+
+    // Go evaluates the value before it finds the address of the target, so a bad
+    // index in the value stops the program first.
+    if ((binary->left->type != AST_IDENTIFIER) && (binary->right->type != AST_LITERAL) &&
+        !codegen_hold_value(codegen, checker, binary->right)) {
+        return NULL;
+    }
+
+    if (check_map_assign(codegen, checker, expr, &result)) { return result; }
+
+    // Resolve the assignment target's address. Three lvalue forms are
+    // supported; each yields a ValueInfo whose llvm_value is a pointer to
+    // the storage location (is_lvalue == 1):
+    //   - identifier  -> the variable's alloca (codegen_lookup_value)
+    //   - field s.x   -> a struct GEP (codegen_generate_selector_expr)
+    //   - index a[i]  -> an element GEP (codegen_generate_index_expr)
+    // The selector/index read paths already compute and return these GEPs
+    // unloaded, so assignment reuses them directly.
+    ValueInfo* target = codegen_emit_lvalue_address(codegen, checker, binary->left);
+    if (!target || !target->is_lvalue) {
+        codegen_error(codegen, expr->pos,
+                      "Assignment target must be an addressable lvalue "
+                      "(identifier, field, or index)");
+        return NULL;
+    }
+    if (target->goo_type && target->goo_type->kind == TYPE_NULLABLE) {
+        return codegen_assign_nullable(codegen, checker, expr, target);
+    }
+    if (target->goo_type && type_is_nilable_ref_kind(target->goo_type) &&
+        binary->right->type == AST_LITERAL &&
+        ((const LiteralNode*)binary->right)->literal_type == TOKEN_NIL) {
+        return codegen_assign_nil_reference(codegen, checker, target);
+    }
+    return codegen_assign_value(codegen, checker, expr, target);
+}
+#endif
+
 ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -1394,244 +1679,10 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
         return codegen_generate_compound_assign(codegen, checker, expr);
     }
 
-    // Special handling for assignment
     if (binary->operator == TOKEN_ASSIGN) {
-        // Blank identifier `_` as a plain-assignment target (F1): `_ = rhs`
-        // evaluates the RHS for its side effects but stores nowhere. Intercept
-        // before lvalue resolution (which has no storage for `_`).
-        if (binary->left && binary->left->type == AST_IDENTIFIER &&
-            strcmp(((IdentifierNode*)binary->left)->name, "_") == 0) {
-            ValueInfo* value = codegen_generate_expression(codegen, checker, binary->right);
-            if (!value) return NULL;
-            if (value->is_lvalue && value->goo_type) {
-                LLVMTypeRef vt = codegen_type_to_llvm(codegen, value->goo_type);
-                if (vt) {
-                    value->llvm_value = LLVMBuildLoad2(codegen->builder, vt, value->llvm_value, "rval");
-                    value->is_lvalue = 0;
-                }
-            }
-            return value;  // discarded — nothing is stored
-        }
-
-        // Go evaluates the value before it finds the address of the target, so a bad
-        // index in the value stops the program first.
-        if ((binary->left->type != AST_IDENTIFIER) && (binary->right->type != AST_LITERAL) &&
-            !codegen_hold_value(codegen, checker, binary->right)) {
-            return NULL;
-        }
-
-        // Map element assignment `m[k] = v` has no addressable lvalue — it
-        // lowers to a goo_map_set_sv call. Intercept before lvalue resolution
-        // (which rejects map index targets). Only the map case is handled
-        // here; array/slice index assignment falls through to the GEP path.
-        if (binary->left->type == AST_INDEX_EXPR) {
-            IndexExprNode* idx = (IndexExprNode*)binary->left;
-            Type* base_t = type_check_expression(checker, idx->expr);
-            if (base_t && base_t->kind == TYPE_MAP) {
-                MapElement element;
-                if (!codegen_map_element(codegen, checker, idx, base_t, &element)) {
-                    return NULL;
-                }
-                ValueInfo* vv = codegen_generate_expression(codegen, checker, binary->right);
-                if (vv && vv->is_lvalue && vv->goo_type) {
-                    LLVMTypeRef vt = codegen_type_to_llvm(codegen, vv->goo_type);
-                    if (vt) {
-                        vv->llvm_value = LLVMBuildLoad2(codegen->builder, vt, vv->llvm_value, "rval");
-                        vv->is_lvalue = 0;
-                    }
-                }
-                if (vv && !codegen_map_element_store(codegen, checker, &element, vv->llvm_value,
-                                                     vv->goo_type, expr->pos)) {
-                    value_info_free(vv);
-                    vv = NULL;
-                }
-                return vv;  // assignment evaluates to the stored value
-            }
-        }
-
-        // Resolve the assignment target's address. Three lvalue forms are
-        // supported; each yields a ValueInfo whose llvm_value is a pointer to
-        // the storage location (is_lvalue == 1):
-        //   - identifier  -> the variable's alloca (codegen_lookup_value)
-        //   - field s.x   -> a struct GEP (codegen_generate_selector_expr)
-        //   - index a[i]  -> an element GEP (codegen_generate_index_expr)
-        // The selector/index read paths already compute and return these GEPs
-        // unloaded, so assignment reuses them directly.
-        ValueInfo* target = codegen_emit_lvalue_address(codegen, checker, binary->left);
-        if (!target || !target->is_lvalue) {
-            codegen_error(codegen, expr->pos,
-                          "Assignment target must be an addressable lvalue "
-                          "(identifier, field, or index)");
-            return NULL;
-        }
-
-        // Reassignment to a `?T` lvalue (e.g. `b = nil`, `c = 7`). The raw
-        // store path below would write an i8* null (for nil) or a bare scalar
-        // (for a value) into the {i1,T} nullable slot, corrupting the tag.
-        // Route both cases through the shared nullable helpers instead.
-        if (target->goo_type && target->goo_type->kind == TYPE_NULLABLE) {
-            // nil literal: intercept BEFORE evaluating the RHS, since the
-            // generic nil path emits an i8* null of the wrong LLVM type.
-            // NOTE: for an identifier target, `target` is the live value-table
-            // entry (codegen_emit_lvalue_address returns it directly), so it
-            // must NOT be freed here — mirroring the non-nullable store path
-            // below, which also never frees `target`.
-            if (binary->right->type == AST_LITERAL &&
-                ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL) {
-                ValueInfo* nil_val = codegen_generate_null_literal(codegen, checker, target->goo_type);
-                if (!nil_val) return NULL;
-                LLVMBuildStore(codegen->builder, nil_val->llvm_value, target->llvm_value);
-                ValueInfo* ret = value_info_new(NULL, nil_val->llvm_value, target->goo_type);
-                value_info_free(nil_val);
-                return ret;
-            }
-            // Non-nil RHS: evaluate, load if lvalue, then auto-wrap to the
-            // target's nullable type via the shared assignment helper.
-            ValueInfo* value = codegen_generate_expression(codegen, checker, binary->right);
-            if (!value) return NULL;
-            if (value->is_lvalue && value->goo_type) {
-                LLVMTypeRef vt = codegen_type_to_llvm(codegen, value->goo_type);
-                if (vt) {
-                    value->llvm_value = LLVMBuildLoad2(codegen->builder, vt, value->llvm_value, "rval");
-                    value->is_lvalue = 0;
-                }
-            }
-            codegen_generate_nullable_assignment(codegen, checker, target->llvm_value,
-                                                 value->llvm_value, target->goo_type,
-                                                 value->goo_type, expr->pos);
-            return value;
-        }
-
-        // Reassignment of a bare nil literal to a pointer/slice/map/channel/
-        // function lvalue (P2.2 option A: e.g. `p = nil`, `s = nil`,
-        // `f = nil`). Not just a var-decl init — Go code commonly clears an
-        // existing pointer/slice/func this way. Intercept BEFORE the generic
-        // RHS path below: the untyped nil fallback (codegen_generate_expression
-        // with no expected-type context) produces a bare scalar null, which
-        // matches a pointer/map/chan store by LLVM-opaque-pointer coincidence
-        // but is the WRONG shape for slice ({ptr,len,cap}) and func
-        // ({fn,env}) — an aggregate store target fed a scalar fails LLVM
-        // verification. Mirrors the ?T intercept immediately above.
-        if (target->goo_type && type_is_nilable_ref_kind(target->goo_type) &&
-            binary->right->type == AST_LITERAL &&
-            ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL) {
-            ValueInfo* nil_val = codegen_generate_null_literal(codegen, checker, target->goo_type);
-            if (!nil_val) return NULL;
-            LLVMBuildStore(codegen->builder, nil_val->llvm_value, target->llvm_value);
-            ValueInfo* ret = value_info_new(NULL, nil_val->llvm_value, target->goo_type);
-            value_info_free(nil_val);
-            return ret;
-        }
-
-        // Generate the right side value. If it is itself an lvalue (e.g.
-        // `a[i] = b[j]` or `x = s.y`), dereference it to the scalar value
-        // before storing — mirroring the auto-load consumers do elsewhere.
-        ValueInfo* value = codegen_generate_expression(codegen, checker, binary->right);
-        if (!value) return NULL;
-        if (value->is_lvalue && value->goo_type) {
-            LLVMTypeRef vt = codegen_type_to_llvm(codegen, value->goo_type);
-            if (vt) {
-                value->llvm_value = LLVMBuildLoad2(codegen->builder, vt, value->llvm_value, "rval");
-                value->is_lvalue = 0;
-            }
-        }
-
-        // Fix round 5 (M-r4): instance-time enforcement of the array-length
-        // compatibility the checker DEFERRED for a comptime-length array
-        // assignment (type_check_assignment_op's comptime_len_deferred —
-        // see there). Both goo_types here are the instance's re-derived
-        // REAL types, so a genuine length mismatch at THIS instance is a
-        // clean, instance-named compile failure instead of an invalid-IR
-        // store of a differently-sized aggregate. Matching lengths store
-        // like any ordinary whole-array assignment. Gated on the
-        // comptime_length flag (either side) — an ordinary mismatched
-        // array assignment never reaches codegen (the checker rejected it).
-        if (target->goo_type && value->goo_type &&
-            target->goo_type->kind == TYPE_ARRAY &&
-            value->goo_type->kind == TYPE_ARRAY &&
-            (target->goo_type->data.array.comptime_length ||
-             value->goo_type->data.array.comptime_length) &&
-            target->goo_type->data.array.length != value->goo_type->data.array.length) {
-            codegen_error(codegen, expr->pos,
-                "cannot assign [%zu]-length array to [%zu]-length array in comptime instance '%s'",
-                value->goo_type->data.array.length,
-                target->goo_type->data.array.length,
-                codegen->symbol_override ? codegen->symbol_override : "?");
-            value_info_free(value);
-            return NULL;
-        }
-
-        // Box a concrete implementer into an interface-typed lvalue's
-        // {vtable, data} value (mirrors var-decl init / call-arg boxing).
-        // Another interface type needs a conversion, the same one does not.
-        LLVMValueRef sval = value->llvm_value;
-        if (codegen_needs_interface_box(codegen, target->goo_type, value->goo_type)) {
-            LLVMValueRef boxed = codegen_interface_box(codegen, checker,
-                                                       target->goo_type,
-                                                       value->goo_type,
-                                                       value->llvm_value, expr->pos);
-            if (!boxed) {
-                codegen_error(codegen, expr->pos,
-                              "failed to box value into interface on assignment");
-                return NULL;
-            }
-            sval = boxed;
-        }
-
-        // Coerce a mismatched-width RHS (int or float) to the target
-        // variable's width before storing. A mixed-width binary op widens to
-        // its larger operand, so `x = x & int64Const` (x uint32) yields an
-        // i64 — storing that into the i32 slot would write 8 bytes over a
-        // 4-byte alloca and corrupt the stack. The float counterpart: `g :=
-        // float32(2.5); var y float64; y = g * 2.0` — the constant-adapts
-        // binop rule (Task 3) keeps the product at float32, so storing it
-        // into the float64 slot needs an FPExt. Before this fix the block
-        // was int-only, so the float case silently wrote a 4-byte float
-        // pattern into an 8-byte double slot (a failure-mode downgrade from
-        // the binop fix: it used to be a loud verifier type mismatch).
-        // Delegate to the shared width-coercion helper (int<->int,
-        // int->float, float<->float); it no-ops on kinds it doesn't handle
-        // (aggregates, pointers, already-matching types), so it's safe to
-        // call unconditionally here. Assignments are always statements, so
-        // the builder is guaranteed positioned.
-        if (target->goo_type && value->goo_type) {
-            LLVMTypeRef tt = codegen_type_to_llvm(codegen, target->goo_type);
-            if (tt) {
-                sval = codegen_coerce_to_type(codegen, sval,
-                                              type_is_signed(value->goo_type), tt);
-            }
-        }
-
-        // T4: free what the slot holds before this store drops it. A no-op
-        // unless the plan approved this exact slot, and the RHS above is already
-        // evaluated, so `s = s + "x"` has its fresh concat in hand before the
-        // old buffer goes. See codegen_arc_release_before_store.
-        //
-        // EXCEPT A SELF-APPEND, which is not a rebind: the result keeps every
-        // element the slot holds. A release-before-store would walk and free
-        // elements the new array still holds -- measured on
-        // bench/daemon/daemon.goo before this guard (when append still
-        // realloc'd): 7 invalid reads and a program that printed nothing.
-        // Only the replaced ARRAY can go, and only when the append moved it
-        // and the plan approved the slot. That approval includes condition 7
-        // for a self-appended local, which is what makes this free sound --
-        // see codegen_arc_release_replaced_buffer.
-        if (binary->left && binary->left->type == AST_IDENTIFIER &&
-            release_decision_is_self_append(((IdentifierNode*)binary->left)->name,
-                                            binary->right)) {
-            codegen_arc_release_replaced_buffer(codegen, target->llvm_value, sval,
-                                                ((IdentifierNode*)binary->left)->name);
-        } else {
-            codegen_arc_release_before_store(codegen, target->llvm_value);
-        }
-
-        // Store the value into the target's address.
-        LLVMBuildStore(codegen->builder, sval, target->llvm_value);
-
-        // Return the stored value
-        return value;
+        return codegen_generate_assign(codegen, checker, expr);
     }
-    
+
     // Special handling for channel send (<-)
     if (binary->operator == TOKEN_ARROW) {
         return codegen_generate_channel_send(codegen, checker, expr);
