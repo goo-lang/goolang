@@ -81,8 +81,9 @@ The compiler writes the entry function last, when it knows the whole module.
   variable. The body holds what `main` holds today, with the global initialisers and `init()`.
 
 In the second mode each line of Goo code runs on a goroutine. So there is no state in which `main` has
-a goroutine object and no scheduler. The compiler decides after it removes the unused functions. If
-it does not, a program that only imports `lanes` gets the second mode without need.
+a goroutine object and no scheduler. The compiler decides from the functions that `main` can reach in
+the IR before the optimiser. So the mode is the same at each `-O` level, and a program that only
+imports `lanes` does not get the second mode. This step reads the IR and does not change it.
 
 A C program that uses the runtime directly (the tests in `tests/concurrency`) does not call
 `goo_run_main`. Its threads stay threads, and the thread form of each wait stays for them.
@@ -121,16 +122,28 @@ There is one kind of token and one ready queue, so no other rule changes. The th
 **The tick.** One monitor thread waits on its own condition variable with the scheduler mutex. So a
 wake of it needs no second lock.
 
-- It sleeps with no time limit while no case 1 or 2 is possible.
-- Two events wake it from that sleep: a push to the ready queue while no token is free and `main` is
-  ready or runs, and a start of `main` while the ready queue is not empty.
-- An event signals it only if it sleeps with no time limit. A monitor that ticks needs no signal.
-- It then ticks each 10 ms while `main` is ready, or while `main` runs and a goroutine is ready.
+- **The condition.** The monitor must tick each 10 ms if `tokens_total` is equal to `GOMAXPROCS`, and
+  `main` is ready, or `main` runs and the ready queue is not empty.
+- The scheduler tests this condition at the end of each hold of its mutex that can make it true: the
+  push, the pop, and the return from a foreign call. If the condition is true and the monitor sleeps
+  with no time limit, the scheduler wakes it.
+- A tick that finds the condition false goes to sleep with no time limit.
+- A monitor that ticks needs no signal.
 - "Did not change for one full tick" compares a counter that each start of a goroutine increases. A
   push reads no clock.
 
 So a program that waits uses no CPU time. A fast exchange pays for a maximum of 100 ticks in each
 second, and for a maximum of one wake for each tick.
+
+**Yield.** `goo_yield` has no effect for `main`, as today. `goo_qsim_sample` calls it. If `main` gave
+its place away there, it could keep the extra token and wait for ever. Another correct form is that a
+yield ends the grant, but it costs `main` up to two ticks.
+
+**How these rules were checked.** The first text of this part had a list of events in place of the
+condition, and it had three sequences that hang. A small model found them. It tries each order of the
+steps for 1 to 3 workers and up to 4 goroutines, at most 60,000 states. With the condition it finds no
+hang. Without grant 1 or without grant 2 it finds one, so it can fail. The model has no time, no
+deadlock report and no simulator. The SPIN model of step 2 must confirm the rules.
 
 ### The end of the program
 
@@ -171,11 +184,16 @@ of the steps changes. A seed is only valid for the release that printed it.
 - No gate compares a recorded run: a search of the scripts and tests found none. The gates want a
   verdict for each seed of a range. A control that needs a defect to appear in a range can need
   another range.
-- Some documents name a seed, for example the replay demo and the grid demo. Each of them must name
-  the release, or get a new seed in the same PR.
+- These documents depend on the order of the steps: `README.md`, `demos/replay/README.md` and
+  `demos/grid/README.md`. They name seeds, step numbers, and counts such as "447 pass and 53 deadlock".
+  Each number must name the release, or get a new value in the same PR.
+- The time limit of 200 ms in the grid demo comes from runs with no fault. Run 3,000 seeds with no
+  fault again after the change.
 - The replay line gets the number of the schedule rules, for example `--schedule=2`. A compiler with
   other rules then refuses the replay and does not show another run. This part is small, and it can
   come before the rest.
+- The header of the trace names the mode of `main`. A change of the program can change the mode, for
+  example the first `extern "C"` declaration. This line then explains why the run is different.
 
 ### C code
 
@@ -184,8 +202,7 @@ Libraries for windows and OpenGL need the first thread. A program cannot call th
 standard library has one, so no program gets this mode by accident.
 
 - **The rule reads the source, and not the calls.** One declaration in one package of the program is
-  sufficient, also if no code calls the function. So the removal of unused functions cannot change
-  the mode.
+  sufficient, also if no code calls the function.
 - **The cost:** a program with C code gets no faster exchange and no deadlock report.
   `docs/reference/scheduler.md` must say so.
 - **Under `--sim`** a program that gets its first `extern "C"` declaration also gets another run for
@@ -212,8 +229,13 @@ Each step is one PR, for review only, with its red control.
 - `//tests/concurrency/...` and `//tests/sim/...`, 20 runs each, with no cached result.
 - AddressSanitizer, UndefinedBehaviorSanitizer and valgrind on the fixtures. The `T.Fatal` fixture
   must give no warning of AddressSanitizer about `longjmp`.
-- A fixture for each hang that the review found in the drafts: `main` that parks many times with no
-  grant, and `main` that starts while another goroutine is ready and a third one is in `os.ReadLine`.
+- A fixture for each hang that the reviews found in the drafts, with one worker:
+  - `main` parks many times with no grant.
+  - `main` starts while another goroutine is ready and a third one is in `os.ReadLine`.
+  - `main` is ready while a goroutine that loops takes the token of the one in `os.ReadLine`.
+  - `main` returns from `os.ReadLine` and calculates, while a goroutine is ready.
+  - `main` samples a qubit while two goroutines loop.
+- A program with a `go` statement that never runs has the same mode at `-O0` to `-O3`.
 - Three red controls: without grant 1, program a must hang. Without grant 2, program b must print
   last. Without the check at the end of a goroutine, a program must hang whose last goroutine ends
   while `main` waits on a `WaitGroup`.
