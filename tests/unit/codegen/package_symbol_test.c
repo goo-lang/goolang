@@ -7,6 +7,7 @@
 
 #include "codegen.h"
 #include "goo_check.h"
+#include "src/codegen/symbols.h"
 #include <stdlib.h>
 #include <string.h>
 

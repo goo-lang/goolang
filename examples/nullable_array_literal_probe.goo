@@ -1,0 +1,268 @@
+// Issue #718: an array literal of a nullable type lost its values when all its elements
+// were constants, or it crashed the compiler. The slice literal was correct.
+package main
+
+import "fmt"
+
+const seven = 7
+
+type box struct{ v [2]?int }
+type point struct{ x int }
+
+func two() int { return 2 }
+
+func whole(p ?int) {
+	if let v = p {
+		fmt.Print(" ", v)
+	} else {
+		fmt.Print(" nil")
+	}
+}
+
+func text(p ?string) {
+	if let v = p {
+		fmt.Print(" '", v, "'")
+	} else {
+		fmt.Print(" nil")
+	}
+}
+
+func flag(p ?bool) {
+	if let v = p {
+		fmt.Print(" ", v)
+	} else {
+		fmt.Print(" nil")
+	}
+}
+
+func real(p ?float64) {
+	if let v = p {
+		fmt.Print(" ", v)
+	} else {
+		fmt.Print(" nil")
+	}
+}
+
+func narrow(p ?int32) {
+	if let v = p {
+		fmt.Print(" ", v)
+	} else {
+		fmt.Print(" nil")
+	}
+}
+
+func half(p ?float32) {
+	if let v = p {
+		fmt.Print(" ", v)
+	} else {
+		fmt.Print(" nil")
+	}
+}
+
+func byteValue(p ?uint8) {
+	if let v = p {
+		fmt.Print(" ", v)
+	} else {
+		fmt.Print(" nil")
+	}
+}
+
+var global0 = [2]?int{1, 2}
+var global1 = [4]?int{0, 1, 3, 7}
+var global2 = [2]?int{nil, 1}
+var global3 = [2]?int{nil, nil}
+var global4 = [3]?int{2: 1}
+var global5 = [3]?int{1}
+var global6 = [2]?int{-1, seven}
+var global7 = [2]?string{"p", "q"}
+var global8 = [2]?string{nil, ""}
+var global9 = [3]?bool{true, false, nil}
+var global10 = [2]?float64{1.5, 2}
+var global11 = [2]?int32{1, -2}
+var global12 = [2]?float32{1.5, 2}
+var global13 = [2]?uint8{1, 255}
+var globalNested = [2][2]?int{[2]?int{1, nil}, [2]?int{nil, 2}}
+var globalBox = box{[2]?int{1, nil}}
+var globalSlice = [][2]?int{[2]?int{1, nil}}
+
+// Go accepts these arrays, and they had the same defect.
+var globalSlices = [2][]int{nil, nil}
+var globalMaps = [2]map[string]int{nil, nil}
+var globalPointers = [2]*point{nil, nil}
+var globalFunctions = [2]func() int{nil, nil}
+
+func main() {
+	local0 := [2]?int{1, 2}
+	fmt.Print("[2]?int{1, 2}:")
+	whole(local0[0])
+	whole(local0[1])
+	fmt.Print(" |")
+	whole(global0[0])
+	whole(global0[1])
+	fmt.Println()
+	local1 := [4]?int{0, 1, 3, 7}
+	fmt.Print("[4]?int{0, 1, 3, 7}:")
+	whole(local1[0])
+	whole(local1[1])
+	whole(local1[2])
+	whole(local1[3])
+	fmt.Print(" |")
+	whole(global1[0])
+	whole(global1[1])
+	whole(global1[2])
+	whole(global1[3])
+	fmt.Println()
+	local2 := [2]?int{nil, 1}
+	fmt.Print("[2]?int{nil, 1}:")
+	whole(local2[0])
+	whole(local2[1])
+	fmt.Print(" |")
+	whole(global2[0])
+	whole(global2[1])
+	fmt.Println()
+	local3 := [2]?int{nil, nil}
+	fmt.Print("[2]?int{nil, nil}:")
+	whole(local3[0])
+	whole(local3[1])
+	fmt.Print(" |")
+	whole(global3[0])
+	whole(global3[1])
+	fmt.Println()
+	local4 := [3]?int{2: 1}
+	fmt.Print("[3]?int{2: 1}:")
+	whole(local4[0])
+	whole(local4[1])
+	whole(local4[2])
+	fmt.Print(" |")
+	whole(global4[0])
+	whole(global4[1])
+	whole(global4[2])
+	fmt.Println()
+	local5 := [3]?int{1}
+	fmt.Print("[3]?int{1}:")
+	whole(local5[0])
+	whole(local5[1])
+	whole(local5[2])
+	fmt.Print(" |")
+	whole(global5[0])
+	whole(global5[1])
+	whole(global5[2])
+	fmt.Println()
+	local6 := [2]?int{-1, seven}
+	fmt.Print("[2]?int{-1, seven}:")
+	whole(local6[0])
+	whole(local6[1])
+	fmt.Print(" |")
+	whole(global6[0])
+	whole(global6[1])
+	fmt.Println()
+	local7 := [2]?string{"p", "q"}
+	fmt.Print("[2]?string{p, q}:")
+	text(local7[0])
+	text(local7[1])
+	fmt.Print(" |")
+	text(global7[0])
+	text(global7[1])
+	fmt.Println()
+	local8 := [2]?string{nil, ""}
+	fmt.Print("[2]?string{nil, empty}:")
+	text(local8[0])
+	text(local8[1])
+	fmt.Print(" |")
+	text(global8[0])
+	text(global8[1])
+	fmt.Println()
+	local9 := [3]?bool{true, false, nil}
+	fmt.Print("[3]?bool{true, false, nil}:")
+	flag(local9[0])
+	flag(local9[1])
+	flag(local9[2])
+	fmt.Print(" |")
+	flag(global9[0])
+	flag(global9[1])
+	flag(global9[2])
+	fmt.Println()
+	local10 := [2]?float64{1.5, 2}
+	fmt.Print("[2]?float64{1.5, 2}:")
+	real(local10[0])
+	real(local10[1])
+	fmt.Print(" |")
+	real(global10[0])
+	real(global10[1])
+	fmt.Println()
+	local11 := [2]?int32{1, -2}
+	fmt.Print("[2]?int32{1, -2}:")
+	narrow(local11[0])
+	narrow(local11[1])
+	fmt.Print(" |")
+	narrow(global11[0])
+	narrow(global11[1])
+	fmt.Println()
+	local12 := [2]?float32{1.5, 2}
+	fmt.Print("[2]?float32{1.5, 2}:")
+	half(local12[0])
+	half(local12[1])
+	fmt.Print(" |")
+	half(global12[0])
+	half(global12[1])
+	fmt.Println()
+	local13 := [2]?uint8{1, 255}
+	fmt.Print("[2]?uint8{1, 255}:")
+	byteValue(local13[0])
+	byteValue(local13[1])
+	fmt.Print(" |")
+	byteValue(global13[0])
+	byteValue(global13[1])
+	fmt.Println()
+
+	nested := [2][2]?int{[2]?int{1, nil}, [2]?int{nil, 2}}
+	inBox := box{[2]?int{1, nil}}
+	inSlice := [][2]?int{[2]?int{1, nil}}
+	inMap := map[string][2]?int{"a": [2]?int{1, nil}}
+	fmt.Print("nested:")
+	whole(nested[0][0])
+	whole(nested[0][1])
+	whole(nested[1][0])
+	whole(nested[1][1])
+	whole(globalNested[0][0])
+	whole(globalNested[0][1])
+	whole(globalNested[1][0])
+	whole(globalNested[1][1])
+	fmt.Println()
+	fmt.Print("struct, slice and map:")
+	whole(inBox.v[0])
+	whole(inBox.v[1])
+	whole(globalBox.v[0])
+	whole(globalBox.v[1])
+	whole(inSlice[0][0])
+	whole(inSlice[0][1])
+	whole(globalSlice[0][0])
+	whole(globalSlice[0][1])
+	whole(inMap["a"][0])
+	whole(inMap["a"][1])
+	fmt.Println()
+
+	x := 5
+	var given ?int = 6
+	mixed := [5]?int{1, two(), nil, x, given}
+	fmt.Print("with values that are not constants:")
+	for i := 0; i < 5; i++ {
+		whole(mixed[i])
+	}
+	fmt.Println()
+	mixed = [5]?int{9, 8, 7}
+	fmt.Print("after an assignment:")
+	for i := 0; i < 5; i++ {
+		whole(mixed[i])
+	}
+	fmt.Println()
+
+	slices := [2][]int{nil, nil}
+	maps := [2]map[string]int{nil, nil}
+	pointers := [2]*point{nil, nil}
+	functions := [2]func() int{nil, nil}
+	channels := [2]chan int{nil, nil}
+	keyed := [3][]int{1: nil}
+	fmt.Println("nil:", slices[1] == nil, len(slices[1]), maps[1] == nil, pointers[1] == nil, functions[1] == nil, channels[1] == nil, keyed[2] == nil)
+	fmt.Println("nil in package variables:", globalSlices[1] == nil, len(globalSlices[1]), globalMaps[1] == nil, globalPointers[1] == nil, globalFunctions[1] == nil)
+}

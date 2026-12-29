@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+
+var prefix = "c"
+var sizes = map[string]int{"ch1": 5}
+
+func word(n int) string { return fmt.Sprint("h", n) }
+
+// A print makes the calls of its arguments first and keeps the results. The array
+// literal generated its first element two times (issue #717), so both copies used the
+// result of word, and both released it. The key of the map lookup shows it.
+func held() {
+	fmt.Println([2]int{sizes[prefix+word(1)], 0})
+	fmt.Println([2]int{0, sizes[prefix+word(2)]}, [1][1]int{[1]int{sizes[prefix+word(1)]}})
+}
+
+func main() {
+	held()
+}

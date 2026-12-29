@@ -129,6 +129,7 @@ struct Type {
             Type* element_type;
             ChannelPattern pattern;
             char* endpoint;  // Optional network endpoint
+            ChannelDirection direction;
         } channel;
         
         // Function type
@@ -439,8 +440,7 @@ typedef struct Variable {
     struct Package* owner_pkg;
     // The string twin of the integer cache above, set by type_check_const_decl
     // when the RHS folds through goo_fold_const_string_ctx. A later const reads
-    // it to fold `Hello + World`, and code generation reads it to emit `pkg.K`
-    // for a string const, which has no global in the importing module.
+    // it to fold `Hello + World`.
     // const_string_value is OWNED (variable_free frees it), holds
     // const_string_len bytes plus a NUL, and may contain NUL bytes.
     int has_const_string_value;
@@ -450,6 +450,10 @@ typedef struct Variable {
     // The copy has no decl_node, so this flag is the only way a reader of
     // `pkg.Name` can tell a variable from a constant (#517).
     int is_package_var;
+    // Set on the EXPORT COPY of a constant when its package is generated: the
+    // LLVMValueRef that the package itself uses for the constant. An importer has
+    // no other source for the value of `pkg.K`. The LLVM context owns it.
+    void* emitted_constant;
 } Variable;
 
 // Closures Task 2: cap on simultaneously-open func-literal nesting tracked by
@@ -757,7 +761,7 @@ typedef struct TcFunctionContext {
     // arena_stack cap (codegen.h) since that is what ultimately emits the
     // frees this chain drives; nesting past it silently stops being
     // recorded (same "silently drop past the fixed depth" convention as
-    // codegen_arena_push, codegen.c), not a hard error.
+    // codegen_arena_push, alloc.c), not a hard error.
     void* arena_chain[16];
     size_t arena_chain_depth;
 
@@ -944,6 +948,8 @@ Type* type_array(Type* element_type, size_t length);
 Type* type_slice(Type* element_type);
 Type* type_map(Type* key_type, Type* value_type);
 Type* type_channel(Type* element_type, ChannelPattern pattern);
+// `chan<- T` or `<-chan T`. With CHANNEL_BOTH the same as type_channel.
+Type* type_directed_channel(Type* element_type, ChannelDirection direction);
 Type* type_function(Type** param_types, size_t param_count, Type* return_type);
 
 // The signature a method selector yields in VALUE position: `method_type`
@@ -1063,6 +1069,9 @@ static inline bool type_is_result_list(const Type* t) {
 }
 int type_is_error_result_tuple(const Type* type);
 int type_struct_fields_comparable(const Type* type);
+// Whether `type` is a struct that declares the field `name` itself. A promoted
+// field is a field of the embedded type.
+bool type_struct_has_field(const Type* type, const char* name);
 // The first leaf type that stops `==` on `type`, or NULL when comparable.
 // `*unsupported` is set to 1 when Go allows it but the v1 comparator cannot
 // lower it (an interface). `unsupported` may be NULL.
@@ -1143,7 +1152,7 @@ Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name);
 // own leading letter (package_export_filter's check) is not sufficient here.
 // `mangled_name` is always the BARE "T__m" string, never package-symbol-
 // prefixed — callers needing the prefixed LLVM symbol derive it separately
-// (see codegen_pkg_mangled_symbol, codegen.h) with
+// (see codegen_pkg_mangled_symbol, symbols.h) with
 // type_receiver_owner_package.
 // Whether another package can use a declaration with this name.
 bool name_is_exported(const char* name);
@@ -1233,18 +1242,6 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
 // package's functions from codegen and drop their parameters.
 int type_check_package(TypeChecker* checker, Package* pkg,
                        ASTNode** programs, size_t program_count);
-// P4.6/P4.7: give the sync and time shim packages their struct and method exports.
-// imported_package (type_checker.c) calls them. The second call does nothing.
-void seed_sync_package_exports(const TypeChecker* checker, Package* pkg);
-// `goo test`: testing.T plus Run/Summary. Bespoke like sync (a type with a
-// method set) and impossible in SHIM_TABLE (no func ParamKind for Run's callback).
-void seed_testing_package_exports(const TypeChecker* checker, Package* pkg);
-void seed_time_package_exports(const TypeChecker* checker, Package* pkg);
-// os.File plus its Write method. Bespoke for the same reason as sync: a TYPE
-// with a method set, which stdlib_package_lookup cannot model. Write's
-// implementation is a codegen-emitted adapter, not a Goo function.
-void seed_os_package_exports(const TypeChecker* checker, Package* pkg);
-void seed_qir_package_exports(const TypeChecker* checker, Package* pkg);
 Type* type_check_expression(TypeChecker* checker, ASTNode* expr);
 int type_check_statement(TypeChecker* checker, ASTNode* stmt);
 int type_check_declaration(TypeChecker* checker, ASTNode* decl);
@@ -1322,6 +1319,10 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
 // value_expr above.
 Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type* value_type, ASTNode* value_expr, Position pos);
 Type* type_check_channel_receive_op(TypeChecker* checker, Type* channel_type, Position pos);
+// The direction of `channel` permits a send, or a receive. If not, they report an error:
+// `use` is the verb, for example "send to" or "close".
+bool type_check_can_send(TypeChecker* checker, const Type* channel, const char* use, Position pos);
+bool type_check_can_receive(TypeChecker* checker, const Type* channel, const char* use, Position pos);
 Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // `value_expr` is the RHS expression node (Fix 2: supplies a captured

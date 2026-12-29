@@ -12,6 +12,7 @@
 
 #include "ast.h"
 #include "types.h"
+#include "src/types/package_exports.h"
 #include "../goo_check.h"
 #include <string.h>
 

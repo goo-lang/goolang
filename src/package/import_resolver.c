@@ -22,7 +22,7 @@ static char* str_dup(const char* str) {
     return dup;
 }
 
-// Mirrors goo_runtime_archive_path()'s precedence (src/codegen/codegen.c),
+// Mirrors goo_runtime_archive_path()'s precedence (src/codegen/backend_link.c),
 // with one extra tier: env var -> exe-relative installed layout -> exe-
 // relative dev-tree layout -> cwd-relative fallback. Here the target is a
 // directory (GOOROOT), not a single archive file, so the fallback stays a

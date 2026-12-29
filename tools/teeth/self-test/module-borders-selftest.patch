@@ -1,0 +1,13 @@
+diff --git a/tools/module_borders.py b/tools/module_borders.py
+index 2a15844b..687ca8e5 100755
+--- a/tools/module_borders.py
++++ b/tools/module_borders.py
+@@ -101,7 +101,7 @@ def hidden_uses(targets):
+             owner = owners.get(symbol)  # None: libc, LLVM or a sanitizer
+             if owner:
+                 uses += 1
+-                if owner not in reach:
++                if False:  # RED CONTROL of module-borders-selftest: no use is hidden.
+                     hidden[label, owner].add(symbol)
+     return hidden, uses
+ 

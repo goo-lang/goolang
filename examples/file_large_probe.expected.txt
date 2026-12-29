@@ -1,0 +1,17 @@
+absent -2 -2
+size 0 true
+size 2147483647 true
+size 2147483648 true
+size 3000000000 true
+size 4294967296 true
+size 5000000000 true
+offset 5 65
+offset 200 66
+offset 2147483647 67
+offset 2147483648 68
+offset 3000000000 69
+offset 4294967301 70
+constant offset 70
+no such byte -1 -22 -22
+half 2500000000
+boxed int64 int64

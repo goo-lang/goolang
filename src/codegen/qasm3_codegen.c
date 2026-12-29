@@ -573,6 +573,7 @@ static int qasm3_is_store_op(TokenType op) {
         case TOKEN_XOR_ASSIGN:
         case TOKEN_LSHIFT_ASSIGN:
         case TOKEN_RSHIFT_ASSIGN:
+        case TOKEN_AND_NOT_ASSIGN:
             return 1;
         default:
             return 0;

@@ -14,7 +14,10 @@ load("//tools:defs.bzl", "goo_cc_library")
 goo_cc_library(
     name = "token",
     srcs = ["token.c"],
-    visibility = ["//src/ast:__pkg__"],
+    visibility = [
+        "//src/ast:__pkg__",
+        "//tests/unit/lexer:__pkg__",
+    ],
     deps = ["//include:token_h"],
 )
 
@@ -32,7 +35,10 @@ goo_cc_library(
 # The name the rest of the tree already uses.
 cc_library(
     name = "lexer",
-    visibility = ["//src/parser:__pkg__"],
+    visibility = [
+        "//src/parser:__pkg__",
+        "//src/types:__pkg__",
+    ],
     deps = [
         ":lexer_impl",
         ":token",

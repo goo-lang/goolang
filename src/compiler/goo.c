@@ -31,6 +31,8 @@ static const char kTestMainName[] = "_testmain.goo";
 static const Position kNoPos = {0};
 #include "codegen.h"
 #include "freestanding.h"
+#include "src/codegen/backend.h"
+#include "src/codegen/interfaces.h"
 // #include "errors/error.h"  // TODO: Update to use new error API
 #include "runtime.h"
 #include "import_resolver.h"

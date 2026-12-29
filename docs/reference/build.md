@@ -151,8 +151,15 @@ docs/superpowers/specs/2026-11-27-bazel-verify-core-design.md):
 - `examples/random_*.goo` are generated programs whose expected output Go printed.
   They pin the order in which operands are read in assignments and prints.
   `python3 tools/go_compare.py search` compares new random programs with Go and
-  names the seeds that differ (it needs `go` and `bin/goo`). After the repair of
-  such a defect, `python3 tools/go_compare.py add <seed>` stores its program.
+  names the seeds that differ (it needs `go` and `bin/goo`). For the first three
+  programs that differ, it also writes a smaller program that differs in the same
+  way, `<grammar>_<seed>.small.goo`. `--grammar slices` makes programs whose slices
+  share elements, which find memory that is freed too early. After the repair of a
+  defect, `python3 tools/go_compare.py add <seed>` stores its program.
+- `nightly.yml` runs both searches with new seeds each night, and it runs the tests
+  that depend on time 20 times each under the address sanitizer. To run one of these
+  jobs on a branch: `gh workflow run nightly.yml --ref <branch> -f jobs=random-programs`
+  (or `jobs=timing-tests`).
 - `make verify-core` - Full probe net, no CompCert required. Authoritative
   ccomp-free gate; safe for pre-push on a Linux machine that has the required
   tools and allows unprivileged user namespaces (the hermetic sandbox).
@@ -219,3 +226,21 @@ later front-end swap is measured by — and is itself gated by
 checker's diagnostic strings live in `catalogue/diagnostics.tsv`, kept
 equal to the source by `//tests/probes:diagnostics_drift_probe`, because the Haskell
 front end matches reject fixtures on verbatim stderr text.
+
+## Module borders
+
+One Bazel target of `//src` is one module, and its `deps` name the modules that it calls. Three
+checks hold this:
+
+- Bazel refuses a cycle in `deps`.
+- `layering_check` (`--config=layering`, a CI job) refuses the header of a target that `deps` does
+  not name. It reads `#include` lines, so it does not see a call to a function that a shared header
+  declares. `include/codegen.h` declares functions of many targets.
+- `//tools:module_borders_test` reads the symbols of the object files. A target that uses a symbol
+  of another target must reach that target through `deps`. When it is red, add the target to `deps`.
+  If Bazel then reports a cycle, move the code or pass the function in as a parameter.
+
+`tools/module_borders_known.tsv` lists the pairs that broke the rule when the gate arrived and that
+`deps` cannot name, because each one is a cycle of calls. The gate also fails on a row that is not
+necessary or that is not a cycle. The simulator archive is not in the gate, because its targets get
+one of two OS layers when the archive is made.

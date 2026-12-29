@@ -49,7 +49,7 @@ if [ "${1:-}" = "--self-test" ]; then
 		mkdir -p "$t/tests/stdlib"
 		cp "$ROOT/tests/stdlib/goostd-packages.txt" "$t/tests/stdlib/"
 		cp "$ROOT/src/compiler/goo.c" "$t/src/compiler/"
-		cp "$ROOT/src/codegen/codegen.c" "$t/src/codegen/"
+		cp "$ROOT/src/codegen/backend_link.c" "$t/src/codegen/"
 		cp "$ROOT/src/types/type_checker.c" "$t/src/types/"
 		cp "$ROOT/src/package/import_resolver.c" "$t/src/package/"
 		cp "$ROOT/Makefile" "$t/"
@@ -171,22 +171,22 @@ else
 	[ "$unclassified" -eq 0 ] && note "goostd: $shipped shipped, $fixture fixtures, $unshipped unshipped, 0 unclassified"
 fi
 
-# --- 2. The shim package set, which ADR 0006 states as nine names, and ten since the
-# 2026-12-12 note that adds qsim. These
+# --- 2. The shim package set, which ADR 0006 states in its notes: `qsim` came on
+# 2026-12-12, and `math` left on 2026-12-28. These
 # short-circuit before the resolver, so a fetched package can never shadow
 # them -- a fact sub-project B's design depends on.
-EXPECTED_SHIMS='"fmt", "os", "math", "errors", "sync", "time", "far", "testing", "qir", "qsim"'
+EXPECTED_SHIMS='"fmt", "os", "errors", "sync", "time", "far", "testing", "qir", "qsim"'
 # EXACT comparison, not `grep -qF`. The first version of this check used a
 # substring match, and its own self-test caught the hole: adding an extra shim
 # leaves the prefix string present as a substring, so an ADDITION -- the
 # likeliest change of all -- passed silently.
 ACTUAL_SHIMS="$(sed -n 's/.*static const char\* const shim\[\] = {\(.*\)};.*/\1/p' "$ROOT/src/types/type_checker.c" | head -1)"
 if [ "$ACTUAL_SHIMS" != "$EXPECTED_SHIMS" ]; then
-	bad "the shim list in type_checker.c no longer matches the ten names ADR 0006 states"
+	bad "the shim list in type_checker.c no longer matches the nine names ADR 0006 states"
 	note "expected: $EXPECTED_SHIMS"
 	note "found   : ${ACTUAL_SHIMS:-<no shim[] initialiser found>}"
 else
-	note "shim set: the documented ten, exactly"
+	note "shim set: the documented nine, exactly"
 fi
 
 # --- 3. /proc/self/exe lives in exactly two files. ADR 0006 names extracting

@@ -1,0 +1,9 @@
+// want: argument 1 has type float64, and the parameter has type int32
+package main
+
+extern "C" func abs(n int32) int32
+
+func main() {
+	x := 3.0
+	abs(x)
+}

@@ -1,0 +1,23 @@
+// The compiler emits a call of the C function memcmp for == on a struct with a string.
+// The program can declare the same C function, and it can have names of other C functions.
+package main
+
+import "fmt"
+
+extern "C" func memcmp(a string, b string, n uint64) int32
+
+extern "C" func strlen(s string) uint64
+
+type key struct {
+	a, b string
+}
+
+func write(x int) int { return x + 1 }
+
+func main() {
+	k := key{"a", "b"}
+	fmt.Println(k == key{"a", "b"}, k == key{"a", "c"}, k == key{"a", "bb"})
+	fmt.Println(memcmp("abc", "abc", 3), memcmp("abd", "abc", 3) > 0, strlen("four"), write(1))
+	m := map[key]int{k: 5}
+	fmt.Println(m[key{"a", "b"}], m[key{"b", "a"}])
+}

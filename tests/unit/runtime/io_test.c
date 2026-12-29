@@ -75,7 +75,7 @@ static const char* label(const char* fmt, ...) {
 }
 
 int main(void) {
-    goo_check_expect(21);
+    goo_check_expect(22);
 
     // -----------------------------------------------------------------
     goo_check_row(0, "goo_os_write_file refuses a NULL path or NULL data with an error");
@@ -201,7 +201,7 @@ int main(void) {
         goo_check(mid == 'C', label("read_byte(offset 2) = %d, want %d ('C')", mid, (int)'C'));
         int last = goo_sys_read_byte(p, (int64_t)strlen(p), 4);
         goo_check(last == 'E', label("read_byte(offset 4) = %d, want %d ('E')", last, (int)'E'));
-        int at_len = goo_sys_read_byte(p, (int64_t)strlen(p), (int)strlen(content));
+        int at_len = goo_sys_read_byte(p, (int64_t)strlen(p), (int64_t)strlen(content));
         goo_check(at_len == -1,
                   label("read_byte(offset == length) = %d, want -1 (past end of file)", at_len));
         int far = goo_sys_read_byte(p, (int64_t)strlen(p), 999);
@@ -217,27 +217,27 @@ int main(void) {
     // -----------------------------------------------------------------
     goo_check_row(6, "goo_sys_file_size reports the byte count, 0 for an empty file, and an error for NULL or missing paths");
     {
-        int null_sz = goo_sys_file_size(NULL, 0);
-        goo_check(null_sz == -EINVAL, label("file_size(NULL) = %d, want %d", null_sz, -EINVAL));
+        int64_t null_sz = goo_sys_file_size(NULL, 0);
+        goo_check(null_sz == -EINVAL, label("file_size(NULL) = %lld, want %d", (long long)null_sz, -EINVAL));
 
         char pm[512];
         tmp_path(pm, sizeof pm, "row6_missing.txt");
-        int miss_sz = goo_sys_file_size(pm, (int64_t)strlen(pm));
-        goo_check(miss_sz == -ENOENT, label("file_size(missing) = %d, want %d", miss_sz, -ENOENT));
+        int64_t miss_sz = goo_sys_file_size(pm, (int64_t)strlen(pm));
+        goo_check(miss_sz == -ENOENT, label("file_size(missing) = %lld, want %d", (long long)miss_sz, -ENOENT));
 
         char pe[512];
         tmp_path(pe, sizeof pe, "row6_empty.txt");
         write_fixture(pe, "", 0);
-        int empty_sz = goo_sys_file_size(pe, (int64_t)strlen(pe));
-        goo_check(empty_sz == 0, label("file_size(empty file) = %d, want 0", empty_sz));
+        int64_t empty_sz = goo_sys_file_size(pe, (int64_t)strlen(pe));
+        goo_check(empty_sz == 0, label("file_size(empty file) = %lld, want 0", (long long)empty_sz));
         unlink(pe);
 
         char p[512];
         tmp_path(p, sizeof p, "row6.txt");
         const char* content = "twelve bytes";
         write_fixture(p, content, strlen(content));
-        int sz = goo_sys_file_size(p, (int64_t)strlen(p));
-        goo_check((size_t)sz == strlen(content), label("file_size = %d, want %zu", sz, strlen(content)));
+        int64_t sz = goo_sys_file_size(p, (int64_t)strlen(p));
+        goo_check((size_t)sz == strlen(content), label("file_size = %lld, want %zu", (long long)sz, strlen(content)));
         unlink(p);
     }
 
@@ -521,8 +521,8 @@ int main(void) {
         // A substring of a longer path: the buffer continues past the length.
         char longer[600];
         (void)snprintf(longer, sizeof longer, "%s-not-this-file", p);
-        int sz = goo_sys_file_size(longer, (int64_t)strlen(p));
-        goo_check(sz == 3, label("file_size of a path prefix = %d, want 3", sz));
+        int64_t sz = goo_sys_file_size(longer, (int64_t)strlen(p));
+        goo_check(sz == 3, label("file_size of a path prefix = %lld, want 3", (long long)sz));
         int b = goo_sys_read_byte(longer, (int64_t)strlen(p), 1);
         goo_check(b == 'b', label("read_byte of a path prefix = %d, want %d", b, 'b'));
 
@@ -531,11 +531,43 @@ int main(void) {
         memcpy(with_nul, p, strlen(p));
         with_nul[strlen(p)] = '\0';
         with_nul[strlen(p) + 1] = 'x';
-        int nul_sz = goo_sys_file_size(with_nul, (int64_t)strlen(p) + 2);
-        goo_check(nul_sz == -EINVAL, label("file_size with a NUL byte = %d, want %d", nul_sz, -EINVAL));
+        int64_t nul_sz = goo_sys_file_size(with_nul, (int64_t)strlen(p) + 2);
+        goo_check(nul_sz == -EINVAL, label("file_size with a NUL byte = %lld, want %d", (long long)nul_sz, -EINVAL));
         goo_string_t out;
         int rc = goo_os_read_file(with_nul, (int64_t)strlen(p) + 2, &out);
         goo_check(rc == 0, label("read_file with a NUL byte = %d, want 0", rc));
+        unlink(p);
+    }
+
+    // -----------------------------------------------------------------
+    goo_check_row(21, "a file of 2 GiB or more keeps its size, and an offset above 2 GiB reads its own byte (issue #708)");
+    {
+        char p[512];
+        tmp_path(p, sizeof p, "row21.bin");
+        const int64_t len = (int64_t)strlen(p);
+        write_fixture(p, "", 0);
+        // Sparse, so the file uses almost no disk space.
+        static const int64_t sizes[] = { 2147483647LL, 2147483648LL, 3000000000LL, 4294967296LL, 5000000000LL };
+        for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+            goo_check(truncate(p, sizes[i]) == 0, label("truncate to %lld failed", (long long)sizes[i]));
+            const int64_t got = goo_sys_file_size(p, len);
+            goo_check(got == sizes[i], label("file_size = %lld, want %lld", (long long)got, (long long)sizes[i]));
+        }
+
+        // A different byte at each offset, so a read at an incorrect offset shows.
+        static const int64_t offsets[] = { 5, 2147483648LL, 3000000000LL, 4294967301LL };
+        const char marks[] = "ABCD";
+        const int fd = open(p, O_WRONLY);
+        for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+            goo_check(pwrite(fd, &marks[i], 1, offsets[i]) == 1, label("pwrite at %lld failed", (long long)offsets[i]));
+        }
+        close(fd);
+        for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+            const int got = goo_sys_read_byte(p, len, offsets[i]);
+            goo_check(got == marks[i], label("read_byte(%lld) = %d, want %d", (long long)offsets[i], got, marks[i]));
+        }
+        const int negative = goo_sys_read_byte(p, len, -4294967291LL);
+        goo_check(negative == -EINVAL, label("read_byte(-4294967291) = %d, want %d", negative, -EINVAL));
         unlink(p);
     }
 

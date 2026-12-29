@@ -1,0 +1,123 @@
+package main
+
+import "fmt"
+
+// Each function gives a `var xs []T` an array that something else also uses. A
+// release at the end of the function, or at an append, would free it too early.
+
+var kept []int
+
+func set(p *[]int, v []int) { *p = v }
+
+func fromParameter(v []int) int {
+	var xs []int
+	xs = v
+	return len(xs)
+}
+
+func throughAddress(v []int) int {
+	var xs []int
+	set(&xs, v)
+	return len(xs)
+}
+
+// The array is the function's own, and one of its strings is not.
+func borrowedElement(s string) int {
+	var xs []string
+	xs = []string{s}
+	xs = append(xs, s+"1")
+	return len(xs)
+}
+
+func viewOfOld() int {
+	var xs []int
+	xs = append(xs, 7)
+	old := xs[:1]
+	xs = append(xs, 8)
+	xs = append(xs, 9)
+	return old[0] + len(xs)
+}
+
+func returned(n int) []int {
+	var xs []int
+	xs = append(xs, n)
+	return xs
+}
+
+func outlivesIteration() int {
+	var last []int
+	for i := 0; i < 3; i++ {
+		var xs []int
+		xs = append(xs, i+20)
+		last = xs
+	}
+	return last[0]
+}
+
+// The goroutine stores the slice, and it is read after the function ends.
+func keep(xs []int, c chan int) {
+	kept = xs
+	c <- 1
+}
+
+func goKeeps(c chan int) {
+	var xs []int
+	xs = append(xs, 31)
+	go keep(xs, c)
+	<-c
+}
+
+// The goroutine runs after the function returned, and it reads the variable.
+func goCaptures(gate chan int, c chan int) {
+	var xs []int
+	xs = append(xs, 41)
+	go func() {
+		<-gate
+		c <- xs[0]
+	}()
+}
+
+func received(c chan []int) int {
+	var xs []int
+	select {
+	case xs = <-c:
+	}
+	return xs[0]
+}
+
+func churn() int {
+	n := 0
+	for i := 0; i < 20; i++ {
+		var xs []int
+		xs = append(xs, 99)
+		n += len(xs)
+	}
+	return n
+}
+
+func main() {
+	v := []int{1, 2, 3}
+	fmt.Println(fromParameter(v), throughAddress(v), churn(), v[0])
+	fmt.Println(viewOfOld(), outlivesIteration())
+	one := 1
+	name := fmt.Sprint("name-", one)
+	fmt.Println(borrowedElement(name), borrowedElement(name))
+	other := fmt.Sprint("else-", one)
+	fmt.Println(name, other)
+	r := returned(50)
+	fmt.Println(churn(), r[0])
+
+	c := make(chan int)
+	goKeeps(c)
+	fmt.Println(churn(), kept[0])
+
+	gate := make(chan int)
+	goCaptures(gate, c)
+	fmt.Println(churn())
+	gate <- 1
+	fmt.Println(<-c)
+
+	cs := make(chan []int, 1)
+	cs <- v
+	fmt.Println(received(cs), churn(), v[0])
+}

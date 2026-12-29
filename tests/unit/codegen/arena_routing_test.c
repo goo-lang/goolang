@@ -26,6 +26,7 @@
 #include "param_escape.h"
 #include "block_escape.h"
 #include "codegen.h"
+#include "src/codegen/alloc.h"
 #include "../goo_check.h"
 #include <stdio.h>
 #include <string.h>

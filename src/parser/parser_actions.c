@@ -858,6 +858,18 @@ ASTNode* slice_lit_new(ASTNode* elements, ASTNode* elem_type) {
     return (ASTNode*)lit;
 }
 
+ASTNode* array_type_new(ASTNode* length, ASTNode* element_type, Position pos) {
+    ArrayTypeNode* array = (ArrayTypeNode*)xmalloc(sizeof(ArrayTypeNode));
+    array->base.type = AST_ARRAY_TYPE;
+    array->base.pos = pos;
+    array->base.node_type = NULL;
+    array->base.next = NULL;
+    array->base.tail = NULL;
+    array->length = length;
+    array->element_type = element_type;
+    return (ASTNode*)array;
+}
+
 ASTNode* array_lit_new(ASTNode* elements, ASTNode* array_type) {
     ArrayLitNode* lit = (ArrayLitNode*)xmalloc(sizeof(ArrayLitNode));
     lit->base.type = AST_ARRAY_LITERAL;

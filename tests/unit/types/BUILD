@@ -19,6 +19,7 @@ goo_cc_test(
         "//include:types_h",
         "//src/parser",
         "//src/types:frontend",
+        "//src/types:package_exports",
         "//src/types:release_decision",
         "//tests/unit:goo_check",
     ],
@@ -40,6 +41,7 @@ goo_cc_test(
         "//include:types_h",
         "//src/parser",
         "//src/types:frontend",
+        "//src/types:package_exports",
         "//src/types:local_escape",
         "//src/types:param_escape",
         "//src/types:returns_fresh",
@@ -64,6 +66,7 @@ goo_cc_test(
         "//src/parser",
         "//src/types:block_escape",
         "//src/types:frontend",
+        "//src/types:package_exports",
         "//src/types:param_escape",
         "//tests/unit:goo_check",
     ],
@@ -141,6 +144,7 @@ goo_cc_test(
         "//include:types_h",
         "//src/parser",
         "//src/types:frontend",
+        "//src/types:package_exports",
         "//src/types:local_escape",
         "//tests/unit:goo_check",
     ],
@@ -179,6 +183,20 @@ goo_cc_test(
         "//include:types_h",
         # frontend calls into the lexer without depending on it: the package
         # cycle named at the top of this file.
+        "//src/parser",
+        "//src/types:frontend",
+        "//tests/unit:goo_check",
+    ],
+)
+
+# Each pair of channel directions: equality, conversion, identity and text.
+goo_cc_test(
+    name = "channel_direction_test",
+    size = "small",
+    srcs = ["channel_direction_test.c"],
+    linkstatic = True,
+    deps = [
+        "//include:types_h",
         "//src/parser",
         "//src/types:frontend",
         "//tests/unit:goo_check",

@@ -58,6 +58,10 @@ typedef struct ParamEscapeSummary {
 typedef struct ParamEscapeResult {
     ParamEscapeSummary* summaries;   // one per user-defined function/method
     size_t count;
+    char* package_name;              // owned; the package of the analysed program, or NULL
+    // The imported package of the analysed program, which the code generator sets. NULL
+    // for the entry package. Two packages can have one name, so the name is not sufficient.
+    const struct Package* package;
     // The fixpoint hit its cap and every summary is a fail-closed guess.
     // returns_fresh_compute then proves nothing.
     bool fail_closed;
@@ -82,6 +86,19 @@ const ParamEscapeSummary* param_escape_lookup(const ParamEscapeResult* result, c
 const ParamEscapeSummary* param_escape_lookup_bare_call(const ParamEscapeResult* result,
                                                         const char* fn);
 bool param_escape_param_escapes(const ParamEscapeResult* result, const char* fn, size_t param_idx);
+
+// May the method `name`, called on a receiver of type `recv`, keep or return its
+// receiver, or a pointer in it? The summaries are keyed by the bare name of a
+// method, so the answer covers every method with that name. True for each case
+// that they cannot describe: a type of another package, a type parameter, and an
+// interface.
+//
+// `recv` must be the type that DECLARES the method. The checker makes that true for
+// a promoted method, because it rewrites `s.m` to `s.Inner.m` (embed_wrap_base,
+// expression_checker.c). With the outer type, a harmless method that shares the
+// name would be a false proof for a method of an embedded type.
+bool param_escape_method_keeps_receiver(const ParamEscapeResult* result, const struct Type* recv,
+                                        const char* name);
 
 // Is every value that a bare call `fn()` returns fresh memory? Only a summary
 // with no receiver can match, because a bare call never calls a method. The
