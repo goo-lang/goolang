@@ -9,6 +9,7 @@
 #include "lane_ownership.h"
 #include "ownership_checker.h"
 #include "returns_fresh.h"
+#include "src/types/const_fold.h"
 #include <stdlib.h>
 #include <string.h>
 

@@ -7,6 +7,7 @@
 #include "codegen.h"
 #include "comptime.h"
 #include "diagnostic.h"
+#include "src/types/const_fold.h"
 #include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>

@@ -13,6 +13,7 @@
 #include "src/codegen/symbols.h"
 #include "src/codegen/values.h"
 #include "src/codegen/wasm.h"
+#include "src/types/const_fold.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

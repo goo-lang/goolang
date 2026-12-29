@@ -6,6 +6,7 @@
 #include "embedding.h"
 #include "lane_ownership.h"
 #include "qir_ownership.h"
+#include "src/types/const_fold.h"
 #include "src/types/const_range.h"
 #include "src/types/operator_types.h"
 #include "src/types/package_exports.h"

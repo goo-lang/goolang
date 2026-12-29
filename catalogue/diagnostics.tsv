@@ -82,6 +82,7 @@ e5a0286b	expression_checker.c	array literal: index %lld out of bounds for length
 e1aee7ce	expression_checker.c	array literal: unknown element type
 51237c76	expression_checker.c	call to %s: not enough arguments (have %zu, want at least %zu)
 2a7fc57c	expression_checker.c	call to %s: wrong number of arguments (have %zu, want %zu)
+c34fde40	expression_checker.c	cannot assign to a non-addressable expression
 5e432fae	expression_checker.c	cannot capture '%s' in a closure: declared via a form not yet supported for capture (multi-value ':=', an if-let binding, or a for-range loop variable) — bind it with a plain 'name := value' first
 221cd220	expression_checker.c	cannot capture loop variable '%s' in a closure (per-iteration capture semantics not yet supported; copy it to a local first: %s := %s)
 e37dbf08	expression_checker.c	cannot convert %s to %s
@@ -172,9 +173,6 @@ becfcd8f	expression_checker.c	type parameter %s (constraint %s) has no method '%
 ae5d1e4f	expression_checker.c	type used as value
 6ce08d33	expression_checker.c	used as value
 e7bb72b0	expression_checker.c	wrong number of arguments to %s: expected %zu, got %zu
-38cc90a8	expression_helpers.c	Cannot assign %s to %s
-4808b903	expression_helpers.c	cannot assign to a non-addressable expression
-95d4666f	expression_helpers.c	used as value
 c58b3aeb	extern_check.c	'%s' already declared
 e67c47ed	extern_check.c	extern \"C\": %s %s %s, and C %s has 32 bits. Use %s%s32 or %s%s64.
 63f9b3ff	extern_check.c	extern \"C\": %s has type %s, which cannot cross a C call

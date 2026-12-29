@@ -121,7 +121,7 @@ SHIM_SRC="src/types/shim_signatures.c"
 # Sections 3/4/5 below grep this file.
 SEED_SRC="src/types/package_exports.c"
 EXPR_CHECKER="src/types/expression_checker.c"
-MATH_CONST_SRC="src/types/expression_helpers.c"
+MATH_CONST_SRC="src/types/const_fold.c"
 EXAMPLES_DIR="examples"
 
 for f in "$SHIM_SRC" "$SEED_SRC" "$EXPR_CHECKER" "$MATH_CONST_SRC"; do

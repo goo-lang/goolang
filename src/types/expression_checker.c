@@ -2,6 +2,7 @@
 #include "types.h"
 #include "extern_check.h"
 #include "embedding.h"
+#include "src/types/const_fold.h"
 #include "src/types/const_range.h"
 #include "src/types/operator_types.h"
 #include "shim_signatures.h"  // P4.1: declarative stdlib-shim call signatures

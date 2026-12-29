@@ -7,6 +7,7 @@
 #include "goo_assert.h"
 #include "src/codegen/extern_symbols.h"
 #include "src/codegen/values.h"
+#include "src/types/const_fold.h"
 #include "xalloc.h"
 
 #include <stdint.h>

@@ -4,6 +4,7 @@
 
 #include "c_abi.h"
 #include "nonretaining.h"
+#include "src/types/const_fold.h"
 
 #include <stdint.h>
 #include <stdlib.h>

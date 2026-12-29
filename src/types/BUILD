@@ -294,6 +294,22 @@ goo_cc_library(
     ],
 )
 
+# The value of a constant expression. It calls up only through TypeChecker.resolve_pending_decl.
+goo_cc_library(
+    name = "const_fold",
+    srcs = ["const_fold.c"],
+    hdrs = ["const_fold.h"],
+    visibility = ["//src/codegen:__pkg__"],
+    deps = [
+        ":const_int",
+        ":const_range",
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+        "//src/ast",
+    ],
+)
+
 # The type rules of the binary operators.
 goo_cc_library(
     name = "operator_types",
@@ -348,7 +364,6 @@ goo_cc_library(
     name = "frontend",
     srcs = [
         "expression_checker.c",
-        "expression_helpers.c",
         "extern_check.c",
         "init_order.c",
         "lane_ownership.c",
@@ -364,6 +379,7 @@ goo_cc_library(
     deps = [
         ":block_escape",
         ":c_abi",
+        ":const_fold",
         ":const_int",
         ":const_range",
         ":embedding",
