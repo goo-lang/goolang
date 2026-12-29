@@ -350,6 +350,16 @@ own_test_files() {
     done < <(find "$1" -maxdepth 1 \( -name '*_test.go' -o -name '*_test.goo' \) 2>/dev/null)
 }
 
+# symbol_files PATTERN [OWN_DIR OWN_PATTERN]: every file that covers a symbol which is not a
+# method. The tests of the package itself count also when a fixture covers the symbol. Without
+# them, `emit` names that fixture as the sole caller of a symbol that has two.
+symbol_files() {
+    {
+        covering_files "$1"
+        [ -z "${2:-}" ] || own_test_files "$2" "$3"
+    } | sort -u
+}
+
 # method_files IMPORT_PATH PATTERN [OWN_DIR] [TYPE]: the method rule. A file
 # covers a method only when it also shows the receiver package: an import of
 # "IMPORT_PATH", or a location under OWN_DIR (the package's own tests). When
@@ -407,10 +417,7 @@ record() {
     if [ "$REC_KIND" = method ]; then
         files="$(method_files "$REC_IPATH" "$pattern" "$own_dir" "$REC_TYPE")"
     else
-        files="$(covering_files "$pattern")"
-        if [ -z "$files" ] && [ -n "$own_dir" ]; then
-            files="$(own_test_files "$own_dir" "$own_pattern")"
-        fi
+        files="$(symbol_files "$pattern" "$own_dir" "$own_pattern")"
     fi
     if [ -z "$files" ]; then
         missing+=("$label")
@@ -630,8 +637,7 @@ for entry in $GOOSTD_PKG_DIRS; do
                 | sed -E "s/^${decl} //")"
             while IFS= read -r tname; do
                 [ -z "$tname" ] && continue
-                tfiles="$(covering_files "\\b${pkg}\\.${tname}\\b")"
-                [ -z "$tfiles" ] && tfiles="$(own_test_files "$dir" "\\b${tname}\\b")"
+                tfiles="$(symbol_files "\\b${pkg}\\.${tname}\\b" "$dir" "\\b${tname}\\b")"
                 [ -z "$tfiles" ] && continue
                 emit "$ekind" "$ipath" "$tname" "" "$tfiles"
             done <<< "$tnames"
