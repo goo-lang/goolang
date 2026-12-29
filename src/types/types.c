@@ -189,6 +189,60 @@ void type_array_mark_comptime(Type* t, ASTNode* length_expr) {
     t->name = name;
 }
 
+// Comptime value params Task 3 (fix round 2): see the header doc comment.
+// Recurses through the wrapper kinds whose inner type a local declaration
+// can nest an array under; every other kind is a no-array leaf. (Function
+// types are deliberately not recursed: a comptime param cannot appear in a
+// function TYPE's array lengths — declare_function_signature resolves
+// signatures before any param binding exists, so such a length was already
+// rejected at declaration.)
+int goo_type_contains_array(const Type* t) {
+    while (t) {
+        switch (t->kind) {
+            case TYPE_ARRAY:
+                return 1;
+            case TYPE_SLICE:
+                t = t->data.slice.element_type;
+                break;
+            case TYPE_POINTER:
+                t = t->data.pointer.pointee_type;
+                break;
+            case TYPE_NULLABLE:
+                t = t->data.nullable.base_type;
+                break;
+            default:
+                return 0;
+        }
+    }
+    return 0;
+}
+
+// Comptime value params (fix round 6, C-r5): see the header doc comment.
+// Unlike goo_type_contains_array above, this walk must descend into array
+// ELEMENTS — `[2][n]int` carries the flag only on the INNER array type.
+int goo_type_contains_comptime_array(const Type* t) {
+    while (t) {
+        switch (t->kind) {
+            case TYPE_ARRAY:
+                if (t->data.array.comptime_length) return 1;
+                t = t->data.array.element_type;
+                break;
+            case TYPE_SLICE:
+                t = t->data.slice.element_type;
+                break;
+            case TYPE_POINTER:
+                t = t->data.pointer.pointee_type;
+                break;
+            case TYPE_NULLABLE:
+                t = t->data.nullable.base_type;
+                break;
+            default:
+                return 0;
+        }
+    }
+    return 0;
+}
+
 Type* type_slice(Type* element_type) {
     if (!element_type) return NULL;
     
