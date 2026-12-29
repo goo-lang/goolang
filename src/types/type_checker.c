@@ -5800,6 +5800,186 @@ static Type* slice_type_from_ast(TypeChecker* checker, const ASTNode* type_node)
     return type_slice(element_type);
 }
 
+// Grouped fields `X, Y T` are one VarDeclNode with name_count>1 but yield one
+// struct field per name, so count names, not VarDeclNodes.
+static size_t count_struct_field_names(const ASTNode* fields) {
+    size_t count = 0;
+    for (const ASTNode* f = fields; f; f = f->next) {
+        if (f->type == AST_VAR_DECL) {
+            count += ((const VarDeclNode*)f)->name_count;
+        }
+    }
+    return count;
+}
+
+// Named-result ABI (P3-5): a parser-synthesized result tuple with a
+// SINGLE field is `func f() (r int)` — the common Go named-result
+// form (`(err error)`, `(n int)`). Collapse it to the field's scalar
+// type so callers see a plain scalar (not a 1-field aggregate) and an
+// explicit `return n+1` type-checks against the scalar. The name is
+// still bound as an in-scope local by the AST_STRUCT_TYPE walks in
+// type_check_function_decl / function_codegen (they key off the AST
+// node, which stays a struct). A >=2-field tuple keeps its struct ABI.
+static bool check_single_result_tuple(TypeChecker* checker, const StructTypeNode* st,
+                                      size_t count, Type** result) {
+    if (!st->is_result_tuple || count != 1) {
+        return false;
+    }
+    for (const ASTNode* f = st->fields; f; f = f->next) {
+        if (f->type != AST_VAR_DECL) {
+            continue;
+        }
+        const VarDeclNode* fd = (const VarDeclNode*)f;
+        *result = fd->type ? type_from_ast(checker, fd->type) : NULL;
+        return true;
+    }
+    return false;
+}
+
+// Embedded member: must be a named type or a pointer to
+// one. A named INTERFACE counts (Go's `struct { io.Reader }`
+// — the method set is promoted and dispatches dynamically
+// through the field), but its declared name lives in
+// data.interface.name rather than the generic Type.name
+// that the fallback below reads, so it needs its own arm.
+static bool embedded_field_is_valid(TypeChecker* checker, const VarDeclNode* fd,
+                                    const Type* ft, Position pos) {
+    const Type* base_t = ft;
+    int embed_via_ptr = 0;
+    if (base_t->kind == TYPE_POINTER) {
+        base_t = base_t->data.pointer.pointee_type;
+        embed_via_ptr = 1;
+    }
+    // Go rejects `struct { *I }` outright: a pointer to an
+    // interface has no method set to promote, since methods
+    // belong to the interface and not to a pointer to it.
+    // Caught in review — unwrapping the pointer BEFORE the
+    // interface arm below would otherwise accept it silently,
+    // and the promotion walk would then dereference a pointer
+    // to a fat pointer as though it were the fat pointer.
+    // Wording is Go's own.
+    if (embed_via_ptr && base_t && base_t->kind == TYPE_INTERFACE) {
+        type_error(checker, pos,
+                   "embedded field type cannot be a pointer to an interface");
+        return false;
+    }
+    // The grammar gives an embedded field a type NAME, so a struct here
+    // is always a declared one. Its own name is absent until its
+    // declaration is complete: the struct comes later in the source, or
+    // it is the struct that is being declared (`type T struct { *T }`).
+    // A struct that holds itself by value is refused at the end of the
+    // declaration (holds_by_value).
+    int named = base_t &&
+        (base_t->kind == TYPE_STRUCT ||
+         (base_t->kind == TYPE_INTERFACE && base_t->data.interface.name) ||
+         base_t->name);
+    if (!named) {
+        type_error(checker, pos,
+                   "embedded field '%s' must be a named type or pointer to a named type",
+                   fd->names[0]);
+        return false;
+    }
+    return true;
+}
+
+// The type of one field declaration of a struct, or NULL after a message.
+static Type* struct_field_decl_type(TypeChecker* checker, const VarDeclNode* fd, Position pos) {
+    if (fd->name_count == 0) {
+        type_error(checker, pos,
+                   "internal: struct field with no name survived parsing");
+        return NULL;
+    }
+    Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
+    if (!ft) {
+        return NULL;
+    }
+    if (fd->is_embedded && !embedded_field_is_valid(checker, fd, ft, pos)) {
+        return NULL;
+    }
+    return ft;
+}
+
+// Fills the fields of `result`, which has room for one field for each name,
+// and sets its size and alignment. Returns false after a message.
+static bool lay_out_struct_fields(TypeChecker* checker, Type* result, const ASTNode* fields) {
+    size_t idx = 0;
+    size_t total_size = 0;
+    size_t max_align = 1;
+    for (const ASTNode* f = fields; f; f = f->next) {
+        if (f->type != AST_VAR_DECL) {
+            continue;
+        }
+        const VarDeclNode* fd = (const VarDeclNode*)f;
+        Type* ft = struct_field_decl_type(checker, fd, f->pos);
+        if (!ft) {
+            return false;
+        }
+        // One StructField per name. Grouped fields `X, Y T` share the
+        // single `ft` type here — the same way two separate `int`
+        // fields already share type_from_ast's result. Each name still
+        // gets its own offset so the layout is identical to writing the
+        // fields out one per line.
+        for (size_t k = 0; k < fd->name_count; k++) {
+            result->data.struct_type.fields[idx].name = xstrdup(fd->names[k]);
+            result->data.struct_type.fields[idx].type = ft;
+            result->data.struct_type.fields[idx].offset = total_size;
+            result->data.struct_type.fields[idx].is_embedded = fd->is_embedded;
+            total_size += ft->size ? ft->size : 8;
+            idx++;
+        }
+        if (ft->align > max_align) {
+            max_align = ft->align;
+        }
+    }
+    result->size = total_size;
+    result->align = max_align;
+    return true;
+}
+
+static bool struct_field_names_are_unique(TypeChecker* checker, const Type* result,
+                                          Position pos) {
+    size_t count = result->data.struct_type.field_count;
+    for (size_t a = 0; a < count; a++) {
+        for (size_t b = a + 1; b < count; b++) {
+            if (strcmp(result->data.struct_type.fields[a].name,
+                       result->data.struct_type.fields[b].name) == 0) {
+                type_error(checker, pos,
+                           "duplicate field name '%s' in struct",
+                           result->data.struct_type.fields[a].name);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Build a TYPE_STRUCT directly. The struct's fields chain
+// is a list of VarDeclNode entries (one per field), since
+// the parser reuses VarDeclNode for struct fields (same
+// shape as a func parameter — name + type, no value).
+static Type* struct_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const StructTypeNode* st = (const StructTypeNode*)type_node;
+    size_t count = count_struct_field_names(st->fields);
+    Type* single = NULL;
+    if (check_single_result_tuple(checker, st, count, &single)) {
+        return single;
+    }
+    Type* result = type_new(TYPE_STRUCT);
+    if (!result) {
+        return NULL;
+    }
+    result->data.struct_type.field_count = count;
+    result->data.struct_type.is_result_list = st->is_result_tuple != 0;
+    result->data.struct_type.fields = count ? calloc(count, sizeof(StructField)) : NULL;
+    if (!lay_out_struct_fields(checker, result, st->fields) ||
+        !struct_field_names_are_unique(checker, result, type_node->pos)) {
+        free(result->data.struct_type.fields);
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
 // Helper function to convert AST type nodes to Type structures
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
@@ -5816,137 +5996,8 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
         case AST_SLICE_TYPE:
             return slice_type_from_ast(checker, type_node);
 
-        case AST_STRUCT_TYPE: {
-            // Build a TYPE_STRUCT directly. The struct's fields chain
-            // is a list of VarDeclNode entries (one per field), since
-            // the parser reuses VarDeclNode for struct fields (same
-            // shape as a func parameter — name + type, no value).
-            StructTypeNode* st = (StructTypeNode*)type_node;
-            size_t count = 0;
-            for (ASTNode* f = st->fields; f; f = f->next) {
-                // Grouped fields `X, Y T` are one VarDeclNode with
-                // name_count>1 but yield one struct field per name, so
-                // count names, not VarDeclNodes.
-                if (f->type == AST_VAR_DECL) count += ((VarDeclNode*)f)->name_count;
-            }
-            // Named-result ABI (P3-5): a parser-synthesized result tuple with a
-            // SINGLE field is `func f() (r int)` — the common Go named-result
-            // form (`(err error)`, `(n int)`). Collapse it to the field's scalar
-            // type so callers see a plain scalar (not a 1-field aggregate) and an
-            // explicit `return n+1` type-checks against the scalar. The name is
-            // still bound as an in-scope local by the AST_STRUCT_TYPE walks in
-            // type_check_function_decl / function_codegen (they key off the AST
-            // node, which stays a struct). A >=2-field tuple keeps its struct ABI.
-            if (st->is_result_tuple && count == 1) {
-                for (ASTNode* f = st->fields; f; f = f->next) {
-                    if (f->type != AST_VAR_DECL) continue;
-                    VarDeclNode* fd = (VarDeclNode*)f;
-                    return fd->type ? type_from_ast(checker, fd->type) : NULL;
-                }
-            }
-            Type* result = type_new(TYPE_STRUCT);
-            if (!result) return NULL;
-            result->data.struct_type.field_count = count;
-            result->data.struct_type.is_result_list = st->is_result_tuple != 0;
-            result->data.struct_type.fields = count ? calloc(count, sizeof(StructField)) : NULL;
-            size_t idx = 0;
-            size_t total_size = 0;
-            size_t max_align = 1;
-            for (ASTNode* f = st->fields; f; f = f->next) {
-                if (f->type != AST_VAR_DECL) continue;
-                VarDeclNode* fd = (VarDeclNode*)f;
-                if (fd->name_count == 0) {
-                    type_error(checker, f->pos,
-                               "internal: struct field with no name survived parsing");
-                    free(result->data.struct_type.fields);
-                    free(result);
-                    return NULL;
-                }
-                Type* ft = fd->type ? type_from_ast(checker, fd->type) : NULL;
-                if (!ft) {
-                    free(result->data.struct_type.fields);
-                    free(result);
-                    return NULL;
-                }
-                if (fd->is_embedded) {
-                    // Embedded member: must be a named type or a pointer to
-                    // one. A named INTERFACE counts (Go's `struct { io.Reader }`
-                    // — the method set is promoted and dispatches dynamically
-                    // through the field), but its declared name lives in
-                    // data.interface.name rather than the generic Type.name
-                    // that the fallback below reads, so it needs its own arm.
-                    Type* base_t = ft;
-                    int embed_via_ptr = 0;
-                    if (base_t->kind == TYPE_POINTER) {
-                        base_t = base_t->data.pointer.pointee_type;
-                        embed_via_ptr = 1;
-                    }
-                    // Go rejects `struct { *I }` outright: a pointer to an
-                    // interface has no method set to promote, since methods
-                    // belong to the interface and not to a pointer to it.
-                    // Caught in review — unwrapping the pointer BEFORE the
-                    // interface arm below would otherwise accept it silently,
-                    // and the promotion walk would then dereference a pointer
-                    // to a fat pointer as though it were the fat pointer.
-                    // Wording is Go's own.
-                    if (embed_via_ptr && base_t && base_t->kind == TYPE_INTERFACE) {
-                        type_error(checker, f->pos,
-                                   "embedded field type cannot be a pointer to an interface");
-                        free(result->data.struct_type.fields);
-                        free(result);
-                        return NULL;
-                    }
-                    // The grammar gives an embedded field a type NAME, so a struct here
-                    // is always a declared one. Its own name is absent until its
-                    // declaration is complete: the struct comes later in the source, or
-                    // it is the struct that is being declared (`type T struct { *T }`).
-                    // A struct that holds itself by value is refused at the end of the
-                    // declaration (holds_by_value).
-                    int named = base_t &&
-                        (base_t->kind == TYPE_STRUCT ||
-                         (base_t->kind == TYPE_INTERFACE && base_t->data.interface.name) ||
-                         base_t->name);
-                    if (!named) {
-                        type_error(checker, f->pos,
-                                   "embedded field '%s' must be a named type or pointer to a named type",
-                                   fd->names[0]);
-                        free(result->data.struct_type.fields);
-                        free(result);
-                        return NULL;
-                    }
-                }
-                // One StructField per name. Grouped fields `X, Y T` share the
-                // single `ft` type here — the same way two separate `int`
-                // fields already share type_from_ast's result. Each name still
-                // gets its own offset so the layout is identical to writing the
-                // fields out one per line.
-                for (size_t k = 0; k < fd->name_count; k++) {
-                    result->data.struct_type.fields[idx].name = xstrdup(fd->names[k]);
-                    result->data.struct_type.fields[idx].type = ft;
-                    result->data.struct_type.fields[idx].offset = total_size;
-                    result->data.struct_type.fields[idx].is_embedded = fd->is_embedded;
-                    total_size += ft->size ? ft->size : 8;
-                    idx++;
-                }
-                if (ft->align > max_align) max_align = ft->align;
-            }
-            for (size_t a = 0; a < idx; a++) {
-                for (size_t b = a + 1; b < idx; b++) {
-                    if (strcmp(result->data.struct_type.fields[a].name,
-                               result->data.struct_type.fields[b].name) == 0) {
-                        type_error(checker, type_node->pos,
-                                   "duplicate field name '%s' in struct",
-                                   result->data.struct_type.fields[a].name);
-                        free(result->data.struct_type.fields);
-                        free(result);
-                        return NULL;
-                    }
-                }
-            }
-            result->size = total_size;
-            result->align = max_align;
-            return result;
-        }
+        case AST_STRUCT_TYPE:
+            return struct_type_from_ast(checker, type_node);
 
         case AST_ENUM_TYPE: {
             EnumTypeNode* en = (EnumTypeNode*)type_node;
