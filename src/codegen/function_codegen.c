@@ -2350,15 +2350,16 @@ static void bind_named_results(CodeGenerator* codegen, TypeChecker* checker, con
     ASTNode* const result_list = result_list_fields(emission->decl->return_type);
     if (!result_list) { return; }
     size_t cap = 0;
-    for (ASTNode* f = result_list; f; f = f->next) {
+    for (const ASTNode* f = result_list; f; f = f->next) {
         if (f->type == AST_VAR_DECL) { cap++; }
     }
     NamedResult* results = xcalloc(cap ? cap : 1U, sizeof(*results));
     size_t nnamed = 0;
     for (ASTNode* f = result_list; f; f = f->next) {
         if (f->type != AST_VAR_DECL) { continue; }
-        if (bind_named_result(codegen, checker, (VarDeclNode*)f, &results[nnamed])) {
-            nnamed++;
+        NamedResult bound;
+        if (bind_named_result(codegen, checker, (VarDeclNode*)f, &bound)) {
+            results[nnamed++] = bound;
         }
     }
     emission->func_info->named_results = results;
