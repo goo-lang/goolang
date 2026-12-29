@@ -152,10 +152,10 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
                 case TYPE_INT32: max = (unsigned long long)INT32_MAX; break;
                 default:         max = (unsigned long long)INT64_MAX; break; // int / int64
             }
-            return negated ? v <= max + 1 : v <= max;
+            return negated ? v <= max + 1ULL : v <= max;
         }
         if (negated) {  // "-0" only; any other negative magnitude can't be unsigned
-            return v == 0;
+            return v == 0ULL;
         }
         unsigned long long max;
         switch (target->kind) {
@@ -186,9 +186,9 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
         double signed_v = negated ? -v : v;
         if (type_is_signed(target)) {
             switch (target->kind) {
-                case TYPE_INT8:  return signed_v >= INT8_MIN  && signed_v <= INT8_MAX;
-                case TYPE_INT16: return signed_v >= INT16_MIN && signed_v <= INT16_MAX;
-                case TYPE_INT32: return signed_v >= INT32_MIN && signed_v <= INT32_MAX;
+                case TYPE_INT8:  return signed_v >= (double)INT8_MIN  && signed_v <= (double)INT8_MAX;
+                case TYPE_INT16: return signed_v >= (double)INT16_MIN && signed_v <= (double)INT16_MAX;
+                case TYPE_INT32: return signed_v >= (double)INT32_MIN && signed_v <= (double)INT32_MAX;
                 default: // int / int64 — exact +-2^63 bound (INT64_MAX itself
                          // isn't exactly representable as a double; see the
                          // doc comment above)
@@ -202,9 +202,9 @@ static bool literal_fits_type(const LiteralNode* lit, const Type* target, bool n
         // no signed zero to exploit).
         if (signed_v < 0.0) { return false; }
         switch (target->kind) {
-            case TYPE_UINT8:  return signed_v <= UINT8_MAX;
-            case TYPE_UINT16: return signed_v <= UINT16_MAX;
-            case TYPE_UINT32: return signed_v <= UINT32_MAX;
+            case TYPE_UINT8:  return signed_v <= (double)UINT8_MAX;
+            case TYPE_UINT16: return signed_v <= (double)UINT16_MAX;
+            case TYPE_UINT32: return signed_v <= (double)UINT32_MAX;
             default: // uint / uint64 — deliberately narrower than the true
                      // range; see the doc comment above
                 return signed_v < -(double)INT64_MIN;
