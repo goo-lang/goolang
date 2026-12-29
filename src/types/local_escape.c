@@ -232,6 +232,11 @@ static void record_go_call(EscapeCtx* ctx, const ASTNode* call, const TaintSet* 
     }
 }
 
+static bool local_method_drops_receiver(const EscapeCtx* ctx, const ASTNode* decl) {
+    const LocalOwner* own = (const LocalOwner*)ctx->owner;
+    return !param_escape_method_keeps_receiver(own->summaries, decl);
+}
+
 static const EscapeHooks LOCAL_HOOKS = {
     // seed_local, NOT a plain environment union — a LOCAL is this pass's
     // source, so binding a name must also register it and set its own bit.
@@ -242,6 +247,7 @@ static const EscapeHooks LOCAL_HOOKS = {
     .expr_source_slot = NULL,
     .on_return = NULL,
     .callee_retention = local_callee_retention,
+    .method_drops_receiver = local_method_drops_receiver,
     // TRUE, and that is CONSERVATIVE RATHER THAN CORRECT — see
     // EscapeHooks.defer_is_like_go. This pass's boundary is the FUNCTION, so
     // param_escape's `false` is the precise answer. The value is preserved as
@@ -543,34 +549,32 @@ const LocalEscapeSummary* local_escape_find_summary(const LocalEscapeResult* res
     return NULL;
 }
 
-// Every miss answers true -- see the header.
-bool local_escape_may_hold(const LocalEscapeSummary* summary,
-                           const char* holder, const char* source) {
-    if (!summary || !holder || !source || !summary->holds) {
-        return true;
+size_t local_escape_local_index(const LocalEscapeSummary* summary, const char* local) {
+    if (!summary || !local) {
+        return ESCAPE_NO_SLOT;
     }
-    size_t h = summary_local_index(summary, holder);
-    size_t s = summary_local_index(summary, source);
-    if (h == ESCAPE_NO_SLOT || s == ESCAPE_NO_SLOT) {
-        return true;
-    }
-    return summary->holds[(h * summary->local_count) + s];
+    return summary_local_index(summary, local);
 }
 
 // Every miss answers true -- see the header.
-bool local_escape_go_call_holds(const LocalEscapeSummary* summary,
-                                const ASTNode* call, const char* local) {
-    if (!summary || !call || !local) {
+bool local_escape_may_hold_at(const LocalEscapeSummary* summary, size_t holder, size_t source) {
+    if (!summary || !summary->holds || holder == ESCAPE_NO_SLOT || source == ESCAPE_NO_SLOT) {
         return true;
     }
-    size_t j = summary_local_index(summary, local);
-    if (j == ESCAPE_NO_SLOT) {
+    GOO_ASSERT(holder < summary->local_count && source < summary->local_count);
+    return summary->holds[(holder * summary->local_count) + source];
+}
+
+bool local_escape_may_hold(const LocalEscapeSummary* summary,
+                           const char* holder, const char* source) {
+    return local_escape_may_hold_at(summary, local_escape_local_index(summary, holder),
+                                    local_escape_local_index(summary, source));
+}
+
+// Every miss answers true -- see the header.
+bool local_escape_go_call_holds(const LocalEscapeSummary* summary, size_t go_call, size_t local) {
+    if (!summary || go_call >= summary->go_call_count || local >= summary->local_count) {
         return true;
     }
-    for (size_t k = 0; k < summary->go_call_count; k++) {
-        if (summary->go_calls[k].call == call) {
-            return summary->go_calls[k].held[j];
-        }
-    }
-    return true;
+    return summary->go_calls[go_call].held[local];
 }

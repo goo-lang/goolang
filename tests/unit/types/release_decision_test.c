@@ -22,6 +22,7 @@
 #include "types.h"
 #include "release_decision.h"
 #include "../goo_check.h"
+#include "seed_imports.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -2187,6 +2188,314 @@ static TestRow rows[] = {
         "}\n",
         "f", { { "z", RELEASE_NO_ARENA } }, 1
     },
+    {
+        // The direct call of row 80. The table says that qir.Alloc keeps no
+        // argument, and that proves nothing here: a qubit handle has no header.
+        161, "q := qir.Alloc() -> not owned",
+        "package main\n"
+        "import \"qir\"\n"
+        "func f() {\n"
+        "    q := qir.Alloc()\n"
+        "    qir.H(q)\n"
+        "}\n",
+        "f", { { "q", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // A FIELD OF A STRUCT VALUE is part of the variable's own slot, so its
+        // address is an address of the variable: the callee puts the CALLER's v
+        // into s.
+        142, "s := T{f: d}; slot(&s.f, PARAMETER) -> s ADDR_TAKEN",
+        "package main\n"
+        "type in struct { n int }\n"
+        "type T struct {\n"
+        "    f []int\n"
+        "    i in\n"
+        "    q *in\n"
+        "}\n"
+        "func slot(p *[]int, v []int) { *p = v }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f(v []int) int {\n"
+        "    d := []int{1, 2}\n"
+        "    s := T{f: d}\n"
+        "    slot(&s.f, v)\n"
+        "    return len(s.f)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // The same with a field inside a field.
+        143, "s := T{}; put(&s.i.n, 3) -> s ADDR_TAKEN",
+        "package main\n"
+        "type in struct { n int }\n"
+        "type T struct {\n"
+        "    f []int\n"
+        "    i in\n"
+        "    q *in\n"
+        "}\n"
+        "func slot(p *[]int, v []int) { *p = v }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f() int {\n"
+        "    s := T{}\n"
+        "    put(&s.i.n, 3)\n"
+        "    return s.i.n\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // CONTROL: `&p.f` through a POINTER local points into the object, and
+        // not into the slot of p. A write through it cannot change which object
+        // p owns, so p keeps its release. A rule that counts it leaks each object
+        // of `for { p := &T{}; read(&p.n) }`.
+        144, "p := &T{}; put(&p.i.n, 3) -> p OK",
+        "package main\n"
+        "type in struct { n int }\n"
+        "type T struct {\n"
+        "    f []int\n"
+        "    i in\n"
+        "    q *in\n"
+        "}\n"
+        "func slot(p *[]int, v []int) { *p = v }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f() int {\n"
+        "    p := &T{}\n"
+        "    put(&p.i.n, 3)\n"
+        "    return p.i.n\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
+    {
+        // CONTROL: a pointer FIELD ends the chain in the same way: the address
+        // is in the object that s.q points to.
+        145, "s := T{q: b}; put(&s.q.n, 3) -> s OK",
+        "package main\n"
+        "type in struct { n int }\n"
+        "type T struct {\n"
+        "    f []int\n"
+        "    i in\n"
+        "    q *in\n"
+        "}\n"
+        "func slot(p *[]int, v []int) { *p = v }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f(b *in) int {\n"
+        "    s := T{q: b}\n"
+        "    put(&s.q.n, 3)\n"
+        "    return s.q.n\n"
+        "}\n",
+        "f", { { "s", RELEASE_OK } }, 1
+    },
+    {
+        // An INDEX in the chain keeps its answer, also when a pointer follows:
+        // the slice can own its elements, and the address is in one of them.
+        146, "xs := []*T{&T{}}; put(&xs[0].n, 3) -> xs ADDR_TAKEN",
+        "package main\n"
+        "type T struct { n int }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func f() int {\n"
+        "    xs := []*T{&T{}}\n"
+        "    put(&xs[0].n, 3)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // NO COST FOR A CONSTRUCTOR. The field address of s says nothing about p,
+        // and the caller still owns the object that p names.
+        147, "p, s := mk(), and mk takes &s.n of its struct result -> p OK",
+        "package main\n"
+        "type T struct { n int }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func mk() (*T, T) {\n"
+        "    p := &T{}\n"
+        "    s := T{}\n"
+        "    put(&s.n, 3)\n"
+        "    return p, s\n"
+        "}\n"
+        "func f() int {\n"
+        "    p, s := mk()\n"
+        "    return p.n + s.n\n"
+        "}\n",
+        "f", { { "p", RELEASE_OK } }, 1
+    },
+    {
+        // The result of mk is still a fresh value, so it is not an alias of its
+        // argument, and the rebound string keeps its releases.
+        148, "h := mk(s), mk takes &r.n of its struct result; s rebound -> s OK",
+        "package main\n"
+        "type T struct { n int }\n"
+        "func put(p *int, v int) { *p = v }\n"
+        "func mk(x string) T {\n"
+        "    r := T{}\n"
+        "    put(&r.n, len(x))\n"
+        "    return r\n"
+        "}\n"
+        "func f(a string) int {\n"
+        "    s := a + \"1\"\n"
+        "    h := mk(s)\n"
+        "    s = a + \"2\"\n"
+        "    return h.n + len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_OK } }, 1
+    },
+    {
+        // KNOWN LIMIT, a safe leak. Both variables named s share one record, so the
+        // field address of the first one refuses the second one too.
+        149, "read(&s.n) of a struct s, and s := &T{} in another block -> s refused",
+        "package main\n"
+        "type T struct { n int }\n"
+        "func read(p *int) int { return *p }\n"
+        "func f() int {\n"
+        "    t := 0\n"
+        "    {\n"
+        "        s := T{n: 1}\n"
+        "        t = t + read(&s.n)\n"
+        "    }\n"
+        "    {\n"
+        "        s := &T{n: 2}\n"
+        "        t = t + s.n\n"
+        "    }\n"
+        "    return t\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // A DECLARATION WITH NO VALUE HOLDS NOTHING, so it is as good a start as
+        // `xs := []int{}`. The release of a nil slice does nothing.
+        150, "var xs []int, then xs self-appends -> xs OK",
+        "package main\n"
+        "func f() int {\n"
+        "    var xs []int\n"
+        "    xs = append(xs, 1)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // The same for a named slice type, and with a value from make.
+        151, "type L []int; var xs L; xs = make([]int, 3) -> xs OK",
+        "package main\n"
+        "type L []int\n"
+        "func f() int {\n"
+        "    var xs L\n"
+        "    xs = make([]int, 3)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // In a loop, each iteration declares a new slice and releases it.
+        152, "for { var xs []int; self-append } -> xs OK",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    t := 0\n"
+        "    for i := 0; i < n; i++ {\n"
+        "        var xs []int\n"
+        "        xs = append(xs, i)\n"
+        "        t += len(xs)\n"
+        "    }\n"
+        "    return t\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK } }, 1
+    },
+    {
+        // THE DANGEROUS SHAPE: the array is the CALLER's.
+        153, "var xs []int; xs = PARAMETER -> xs NOT_OWNED",
+        "package main\n"
+        "func f(v []int) int {\n"
+        "    var xs []int\n"
+        "    xs = v\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // The append frees the array that ys still reads.
+        154, "var xs []int; ys := xs; xs self-appends -> xs ALIASED",
+        "package main\n"
+        "func f() int {\n"
+        "    var xs []int\n"
+        "    xs = append(xs, 1)\n"
+        "    ys := xs\n"
+        "    xs = append(xs, 2)\n"
+        "    return len(xs) + ys[0]\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ALIASED } }, 1
+    },
+    {
+        155, "var xs []int; set(&xs, PARAMETER) -> xs ADDR_TAKEN",
+        "package main\n"
+        "func set(p *[]int, v []int) { *p = v }\n"
+        "func f(v []int) int {\n"
+        "    var xs []int\n"
+        "    set(&xs, v)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ADDR_TAKEN } }, 1
+    },
+    {
+        // A receive that stores into the declared slice gives it a value that no
+        // binding describes.
+        156, "var xs []int; case xs = <-c -> xs NOT_OWNED",
+        "package main\n"
+        "func f(c chan []int) int {\n"
+        "    var xs []int\n"
+        "    select {\n"
+        "    case xs = <-c:\n"
+        "    }\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // A goroutine keeps the slice after f returns.
+        157, "var xs []int; go keep(xs), keep stores it -> xs ESCAPES",
+        "package main\n"
+        "var g []int\n"
+        "func keep(v []int) { g = v }\n"
+        "func f() int {\n"
+        "    var xs []int\n"
+        "    xs = append(xs, 1)\n"
+        "    go keep(xs)\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // A closure reads the variable itself, so it is address-taken.
+        158, "var xs []int; go func() { use(xs) }() -> xs ESCAPES",
+        "package main\n"
+        "func use(v []int) int { return len(v) }\n"
+        "func f() int {\n"
+        "    var xs []int\n"
+        "    xs = append(xs, 1)\n"
+        "    go func() { use(xs) }()\n"
+        "    return len(xs)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_NO_ESCAPES } }, 1
+    },
+    {
+        // CONTROL: only slices changed. A string starts as "" in the same way, and
+        // it still waits for its own row.
+        159, "var s string; s = s + PARAMETER -> s NOT_OWNED",
+        "package main\n"
+        "func f(a string) int {\n"
+        "    var s string\n"
+        "    s = s + a\n"
+        "    return len(s)\n"
+        "}\n",
+        "f", { { "s", RELEASE_NO_NOT_OWNED } }, 1
+    },
+    {
+        // Each name of the declaration gets the value, not only the first.
+        160, "var xs, ys []int; both grow -> both OK",
+        "package main\n"
+        "func f(n int) int {\n"
+        "    var xs, ys []int\n"
+        "    xs = append(xs, n)\n"
+        "    ys = append(ys, n)\n"
+        "    return len(xs) + len(ys)\n"
+        "}\n",
+        "f", { { "xs", RELEASE_OK }, { "ys", RELEASE_OK } }, 2
+    },
 };
 
 // =============================================================================
@@ -2693,10 +3002,7 @@ static ElemRow elem_rows[] = {
         // daemon's shape, so a rule that refuses it costs real reclamation for
         // no safety.
         //
-        // No shim here, on purpose: this harness has no shim packages, so a
-        // strings.Split p and its w would have no type, and the call rule
-        // fails closed on a missing type. The real compiler types them; the
-        // corpus count (7 owning slices, unchanged) is the check for that.
+        // No shim here, on purpose: row 6 has the slice that a shim makes.
         21, "q appends fresh values built from p's elements -> p still owns",
         "package main\n"
         "func up(w string) string {\n"
@@ -2818,8 +3124,8 @@ static ElemRow elem_rows[] = {
         "f", "p", false
     },
     {
-        // THE ALLOWLIST IS BY NAME, so a PARAMETER named strings must stop it:
-        // its Join is any method at all, and may write the slice.
+        // The allowlist is for the PACKAGE strings. A parameter of that name is
+        // not the package: its Join is any method at all, and may write the slice.
         29, "strings.Join(p, sep) where strings is a PARAMETER -> p does NOT own",
         "package main\n"
         "type J struct {\n"
@@ -2847,6 +3153,287 @@ static ElemRow elem_rows[] = {
         "    p := []string{s + \"1\", s + \"2\"}\n"
         "    go show(p[1])\n"
         "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // THE PATH DECIDES, not the name before the dot (#657). An alias of the
+        // standard package has the facts of rows 6 and 27.
+        61, "st.Split and st.Join of `import st \"strings\"` -> p owns its elements",
+        "package main\n"
+        "import st \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := st.Split(s, \",\")\n"
+        "    q := st.Join(p, \"-\")\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // SOUNDNESS, the other direction of row 61. This Split can return a
+        // slice that the package keeps.
+        62, "strings.Split of `import strings \"p/mine\"` -> p does NOT own",
+        "package main\n"
+        "import strings \"p/mine\"\n"
+        "func f(s string) int {\n"
+        "    p := strings.Split(s, \",\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // SOUNDNESS. This Join can write the slice, as in row 29.
+        63, "strings.Join(p, s) of `import strings \"p/mine\"` -> p does NOT own",
+        "package main\n"
+        "import strings \"p/mine\"\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    q := strings.Join(p, s)\n"
+        "    return len(p) + len(q)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The path of the argument names p itself, and no other local holds p.
+        31, "put([][]string{p}, PARAMETER) -> p does NOT own its elements",
+        "package main\n"
+        "func put(a [][]string, v string) { a[0][0] = v }\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    put([][]string{p}, s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A path that expr_names_local cannot read counts as naming p.
+        32, "fill(e.([]string), PARAMETER), e holds p -> p does NOT own its elements",
+        "package main\n"
+        "func fill(a []string, v string) { a[0] = v }\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"1\", s + \"2\"}\n"
+        "    var e interface{} = p\n"
+        "    fill(e.([]string), s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // EACH VALUE COUNTS, not only the first (#698). The caller owns s.
+        50, "p = []string{PARAMETER} after p := []string{} -> p does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = []string{s}\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // No fact says who owns the elements of a Goo callee's slice (#698).
+        51, "p := g(), then a fresh append -> p does NOT own (the elements of g are unknown)",
+        "package main\n"
+        "var kept string\n"
+        "func g() []string { return []string{kept} }\n"
+        "func f(s string) int {\n"
+        "    p := g()\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The same value through an assignment.
+        52, "p = g() after p := []string{} -> p does NOT own",
+        "package main\n"
+        "var kept string\n"
+        "func g() []string { return []string{kept} }\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = g()\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // Two declarations of one name share one record, so both values count.
+        53, "a second p := []string{PARAMETER} in another block -> p does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    n := 0\n"
+        "    {\n"
+        "        p := []string{}\n"
+        "        p = append(p, s + \"1\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    {\n"
+        "        p := []string{s}\n"
+        "        p = append(p, s + \"2\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    return n\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A parallel assignment binds p too.
+        54, "p, n = []string{PARAMETER}, 1 -> p does NOT own",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    n := 0\n"
+        "    p, n = []string{s}, 1\n"
+        "    p = append(p, s + \"1\")\n"
+        "    p = append(p, strings.Repeat(\"a\", n))\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // CONTROL. The value of the assignment is readable, and its elements are fresh.
+        55, "p = []string{fresh}, then a fresh append -> owns its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = []string{s + \"1\"}\n"
+        "    p = append(p, s + \"2\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // KNOWN LIMIT, a safe leak. The type argument of make reads as a path that
+        // nobody can name, so no slice of the function owns its elements.
+        56, "p = make([]string, 0), then a fresh append -> p does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = make([]string, 0)\n"
+        "    p = append(p, s + \"2\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // CONTROL. The table says that the caller owns each part of a Split.
+        57, "p = strings.Split(..), then a fresh append -> owns its elements",
+        "package main\n"
+        "import \"strings\"\n"
+        "func f(s string) int {\n"
+        "    p := []string{}\n"
+        "    p = strings.Split(s, \",\")\n"
+        "    p = append(p, s + \"2\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // CONTROL. nil brings no element.
+        58, "p = nil, then a fresh append -> owns its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    p := []string{s + \"0\"}\n"
+        "    p = nil\n"
+        "    p = append(p, s + \"2\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        // A range loop binds p, and the walk records NULL for a value that it cannot
+        // name. The elements belong to the slice that the loop reads.
+        59, "for _, p := range PARAMETER, then a fresh append -> p does NOT own",
+        "package main\n"
+        "func f(all [][]string, s string) int {\n"
+        "    n := 0\n"
+        "    for _, p := range all {\n"
+        "        p = append(p, s + \"1\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    return n\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A select assigns a received value, which the record keeps as a flag
+        // (has_unsafe_value) and not as a value.
+        60, "select { case p = <-c: }, then a fresh append -> p does NOT own",
+        "package main\n"
+        "func f(c chan []string, s string) int {\n"
+        "    p := []string{}\n"
+        "    select {\n"
+        "    case p = <-c:\n"
+        "    }\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // A declaration with no value has no elements, so the appends decide.
+        40, "var p []string; appends of fresh strings -> owns its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    var p []string\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", true
+    },
+    {
+        41, "var p []string; append of a PARAMETER -> does NOT own its elements",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    var p []string\n"
+        "    p = append(p, s)\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        // The declaration brings no element, and the literal brings a borrowed one.
+        42, "var p []string; p = []string{PARAMETER}; a fresh append -> p does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    var p []string\n"
+        "    p = []string{s}\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        43, "var p []string; p = g(); a fresh append -> p does NOT own",
+        "package main\n"
+        "var kept string\n"
+        "func g() []string { return []string{kept} }\n"
+        "func f(s string) int {\n"
+        "    var p []string\n"
+        "    p = g()\n"
+        "    p = append(p, s + \"1\")\n"
+        "    return len(p)\n"
+        "}\n",
+        "f", "p", false
+    },
+    {
+        44, "var p []string in one block, p := []string{PARAMETER} in the next -> does NOT own",
+        "package main\n"
+        "func f(s string) int {\n"
+        "    n := 0\n"
+        "    {\n"
+        "        var p []string\n"
+        "        p = append(p, s + \"1\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    {\n"
+        "        p := []string{s}\n"
+        "        p = append(p, s + \"2\")\n"
+        "        n = n + len(p)\n"
+        "    }\n"
+        "    return n\n"
         "}\n",
         "f", "p", false
     },
@@ -2987,7 +3574,10 @@ int main(void) {
         goo_check(parse_rc == 0 && ast_root != NULL, ctx);
         if (parse_rc != 0 || !ast_root) continue;
         TypeChecker* checker = type_checker_new();
-        if (checker) type_check_program(checker, ast_root);  // rc ignored, as the siblings do
+        if (checker) {
+            seed_imports(checker, ast_root);
+            type_check_program(checker, ast_root);  // rc ignored, as the siblings do
+        }
 
         ReleasePlan* plan = release_plan_analyze(ast_root);
         goo_check(plan != NULL, "release_plan_analyze returned a plan");
@@ -3036,7 +3626,10 @@ int main(void) {
         goo_check(parse_rc == 0 && ast_root != NULL, ctx);
         if (parse_rc != 0 || !ast_root) continue;
         TypeChecker* checker = type_checker_new();
-        if (checker) type_check_program(checker, ast_root);
+        if (checker) {
+            seed_imports(checker, ast_root);
+            type_check_program(checker, ast_root);
+        }
 
         ReleasePlan* plan = release_plan_analyze(ast_root);
         goo_check(plan != NULL, "release_plan_analyze returned a plan");
@@ -3092,7 +3685,10 @@ int main(void) {
         goo_check(parse_rc == 0 && ast_root != NULL, ctx);
         if (parse_rc != 0 || !ast_root) continue;
         TypeChecker* checker = type_checker_new();
-        if (checker) type_check_program(checker, ast_root);
+        if (checker) {
+            seed_imports(checker, ast_root);
+            type_check_program(checker, ast_root);
+        }
 
         ReleasePlan* plan = release_plan_analyze(ast_root);
         goo_check(plan != NULL, "release_plan_analyze returned a plan");
@@ -3129,7 +3725,10 @@ int main(void) {
         goo_check(parse_rc == 0 && ast_root != NULL, ctx);
         if (parse_rc != 0 || !ast_root) continue;
         TypeChecker* checker = type_checker_new();
-        if (checker) type_check_program(checker, ast_root);
+        if (checker) {
+            seed_imports(checker, ast_root);
+            type_check_program(checker, ast_root);
+        }
 
         ReleasePlan* plan = release_plan_analyze(ast_root);
         const ASTNode* call = nth_go_call(ast_root, "f", row->call);

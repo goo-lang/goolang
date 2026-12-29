@@ -129,6 +129,7 @@ struct Type {
             Type* element_type;
             ChannelPattern pattern;
             char* endpoint;  // Optional network endpoint
+            ChannelDirection direction;
         } channel;
         
         // Function type
@@ -270,7 +271,7 @@ struct Type {
     // scope is torn down right after it is checked+codegen'd (see
     // compile_resolved_packages in goo.c), so main's scope chain never sees
     // it directly — and codegen mangles the emitted call/thunk symbol as
-    // goo_pkg__<pkg>__T__m to match the DEFINITION side, which already
+    // goo_pkg__<path>__T__m to match the DEFINITION side, which already
     // prefixes every package method this way (function_codegen.c). NOT
     // owned: points into TypeChecker.packages, which is freed only after
     // codegen completes (every type_checker_free call site follows codegen;
@@ -428,7 +429,7 @@ typedef struct Variable {
     // package's `exports` scope (package_export_filter), the Package that owns
     // that function — so the comptime monomorphizer (comptime_instantiate,
     // monomorphize.c) can package-qualify the instance symbol
-    // (goo_pkg__<pkg>__<base>__n<v>) and a user `func Fill` never shares an
+    // (goo_pkg__<path>__<base>__n<v>) and a user `func Fill` never shares an
     // instance with `cpkg.Fill`. NULL for every non-export Variable, including
     // a package's OWN inner-scope function Variable (which scope_pop frees
     // after the package's codegen) — the seed-recording guard in
@@ -439,8 +440,7 @@ typedef struct Variable {
     struct Package* owner_pkg;
     // The string twin of the integer cache above, set by type_check_const_decl
     // when the RHS folds through goo_fold_const_string_ctx. A later const reads
-    // it to fold `Hello + World`, and code generation reads it to emit `pkg.K`
-    // for a string const, which has no global in the importing module.
+    // it to fold `Hello + World`.
     // const_string_value is OWNED (variable_free frees it), holds
     // const_string_len bytes plus a NUL, and may contain NUL bytes.
     int has_const_string_value;
@@ -450,6 +450,10 @@ typedef struct Variable {
     // The copy has no decl_node, so this flag is the only way a reader of
     // `pkg.Name` can tell a variable from a constant (#517).
     int is_package_var;
+    // Set on the EXPORT COPY of a constant when its package is generated: the
+    // LLVMValueRef that the package itself uses for the constant. An importer has
+    // no other source for the value of `pkg.K`. The LLVM context owns it.
+    void* emitted_constant;
 } Variable;
 
 // Closures Task 2: cap on simultaneously-open func-literal nesting tracked by
@@ -757,7 +761,7 @@ typedef struct TcFunctionContext {
     // arena_stack cap (codegen.h) since that is what ultimately emits the
     // frees this chain drives; nesting past it silently stops being
     // recorded (same "silently drop past the fixed depth" convention as
-    // codegen_arena_push, codegen.c), not a hard error.
+    // codegen_arena_push, alloc.c), not a hard error.
     void* arena_chain[16];
     size_t arena_chain_depth;
 
@@ -915,12 +919,18 @@ struct TypeChecker {
     // (src/types/init_order.c). NULL outside that check.
     struct InitOrder* init_order;
 
+    // The imports of each file of the package that the checker checks now, or NULL
+    // (file_scopes_open in type_checker.c).
+    struct FileScopes* files;
+
     // The number of names made for the results of `g(f())`.
     unsigned result_name_count;
 
-    // Code generation runs, and checks some nodes again. Its scope can lack a
-    // binding that the first check had, and a lookup then finds an outer constant
-    // of the same name. So only the first check attaches a constant to a node.
+    // The check of the current package is over, and code generation checks some nodes
+    // again. Its scope can lack a binding that the first check had: a lookup then finds
+    // an outer constant of the same name, or no import of the file. So only the first
+    // check writes the answer of a lookup into a node. type_check_package and
+    // type_check_program_files clear this at their start and set it at their end.
     bool in_codegen;
 };
 
@@ -938,6 +948,8 @@ Type* type_array(Type* element_type, size_t length);
 Type* type_slice(Type* element_type);
 Type* type_map(Type* key_type, Type* value_type);
 Type* type_channel(Type* element_type, ChannelPattern pattern);
+// `chan<- T` or `<-chan T`. With CHANNEL_BOTH the same as type_channel.
+Type* type_directed_channel(Type* element_type, ChannelDirection direction);
 Type* type_function(Type** param_types, size_t param_count, Type* return_type);
 
 // The signature a method selector yields in VALUE position: `method_type`
@@ -1057,6 +1069,9 @@ static inline bool type_is_result_list(const Type* t) {
 }
 int type_is_error_result_tuple(const Type* type);
 int type_struct_fields_comparable(const Type* type);
+// Whether `type` is a struct that declares the field `name` itself. A promoted
+// field is a field of the embedded type.
+bool type_struct_has_field(const Type* type, const char* name);
 // The first leaf type that stops `==` on `type`, or NULL when comparable.
 // `*unsupported` is set to 1 when Go allows it but the v1 comparator cannot
 // lower it (an interface). `unsupported` may be NULL.
@@ -1083,19 +1098,17 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
 Variable* type_checker_seed_package_marker(TypeChecker* checker,
                                            const char* name, Package* package);
 
-// Task B (alias imports): the single choke point for resolving a package-
-// qualified selector's dispatch key. `ident_name` is the SOURCE-LEVEL text
-// used at the use site (e.g. "f" in `f.Println(...)` after `import f
-// "fmt"`) — resolve it to the package marker's canonical import_path
-// (Package->import_path, set once from the import declaration and immune
-// to whatever alias spelling the call site uses) so shim-table lookups
-// (stdlib_package_lookup, shim_signature_*, and every codegen `pkg->name`
-// strcmp against a hardcoded shim name) key off the package's REAL identity
-// instead of the alias. Falls back to `ident_name` unchanged when no
-// marker/package is found (non-package identifiers, or a lookup miss) —
-// every unaliased call site is a no-op through here, since import_path ==
-// the bare name in that case anyway.
-const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ident_name);
+// The package that `name` means at one node, or NULL when it is not the name of an
+// imported package there. A name belongs to one file, and two files can give it to two
+// packages, so only the check of the node can answer. It writes the import path to
+// `*path`, which is a field of the node. Codegen gets the answer from `*path`.
+Package* type_checker_named_package(TypeChecker* checker, const char* name, const char** path);
+
+// type_checker_named_package for the base of `base.member`.
+Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* selector);
+
+// True for an import path with no Goo source: the compiler knows the package.
+bool type_checker_is_shim_import(const char* path);
 
 // Scope management
 Scope* scope_new(Scope* parent);
@@ -1139,7 +1152,7 @@ Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name);
 // own leading letter (package_export_filter's check) is not sufficient here.
 // `mangled_name` is always the BARE "T__m" string, never package-symbol-
 // prefixed — callers needing the prefixed LLVM symbol derive it separately
-// (see codegen_pkg_mangled_symbol, codegen.h) with
+// (see codegen_pkg_mangled_symbol, symbols.h) with
 // type_receiver_owner_package.
 // Whether another package can use a declaration with this name.
 bool name_is_exported(const char* name);
@@ -1229,21 +1242,6 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
 // package's functions from codegen and drop their parameters.
 int type_check_package(TypeChecker* checker, Package* pkg,
                        ASTNode** programs, size_t program_count);
-// P4.6/P4.7, moved to type_checker.c under P6 M2-B1 Task 10: populate the
-// sync/time shim packages' bespoke struct+method exports on `pkg`. Called
-// from BOTH goo.c's seed_imported_stdlib_markers (main's own import) and
-// type_checker.c's seed_package_own_shim_imports (a vendored/local
-// package's own import) — see either call site's doc comment.
-void seed_sync_package_exports(const TypeChecker* checker, Package* pkg);
-// `goo test`: testing.T plus Run/Summary. Bespoke like sync (a type with a
-// method set) and impossible in SHIM_TABLE (no func ParamKind for Run's callback).
-void seed_testing_package_exports(const TypeChecker* checker, Package* pkg);
-void seed_time_package_exports(const TypeChecker* checker, Package* pkg);
-// os.File plus its Write method. Bespoke for the same reason as sync: a TYPE
-// with a method set, which stdlib_package_lookup cannot model. Write's
-// implementation is a codegen-emitted adapter, not a Goo function.
-void seed_os_package_exports(const TypeChecker* checker, Package* pkg);
-void seed_qir_package_exports(const TypeChecker* checker, Package* pkg);
 Type* type_check_expression(TypeChecker* checker, ASTNode* expr);
 int type_check_statement(TypeChecker* checker, ASTNode* stmt);
 int type_check_declaration(TypeChecker* checker, ASTNode* decl);
@@ -1312,8 +1310,6 @@ Type* type_check_try_expr(TypeChecker* checker, ASTNode* expr);
 Type* type_check_catch_expr(TypeChecker* checker, ASTNode* expr);
 
 // Expression helper functions
-Type* type_check_arithmetic_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
-Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
 // `value_expr` is the RHS expression node (Task 1, correctness-followups arc
 // 3: needed to detect an untyped-int-constant send and representability-gate
 // it against the channel's element type — see the definition's doc comment);
@@ -1321,8 +1317,10 @@ Type* type_check_comparison_op(TypeChecker* checker, Type* left_type, Type* righ
 // value_expr above.
 Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type* value_type, ASTNode* value_expr, Position pos);
 Type* type_check_channel_receive_op(TypeChecker* checker, Type* channel_type, Position pos);
-Type* type_check_logical_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
-Type* type_check_bitwise_op(TypeChecker* checker, Type* left_type, Type* right_type, TokenType op, Position pos);
+// The direction of `channel` permits a send, or a receive. If not, they report an error:
+// `use` is the verb, for example "send to" or "close".
+bool type_check_can_send(TypeChecker* checker, const Type* channel, const char* use, Position pos);
+bool type_check_can_receive(TypeChecker* checker, const Type* channel, const char* use, Position pos);
 // `value_expr` is the RHS expression node (Fix 2: supplies a captured
 // comptime-parameterized function's declared name for its rejection
 // diagnostic — see reject_comptime_function_value); pass NULL if unavailable.
@@ -1404,7 +1402,7 @@ int goo_math_const(const char* name, double* out);
 // point for cross-package const machinery: the checker-aware folder's
 // selector arm, the shared representability core's shape reconstruction,
 // and codegen's package-const materialization all route through it.
-Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr);
+Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr);
 
 // Go untyped-int-constant representability machinery (type_checker.c): an
 // untyped integer constant (a bare literal, a unary-minus over one, or

@@ -11,7 +11,7 @@ docstring, and sarif_merge.py's. Each result also carries its stable
 "goo/v1" fingerprint, which names a new result in the printed output.
 
     findings_gate.py check <sarif> <baseline-prefix> <suppressions.tsv>
-    findings_gate.py write <sarif> <baseline-prefix> <suppressions.tsv>
+    findings_gate.py write <sarif> <baseline-prefix> <suppressions.tsv> [<file>...]
     findings_gate.py annotate <sarif> <suppressions.tsv>
 
 annotate (task 18) rewrites <sarif> in place. A result that a suppression row
@@ -101,6 +101,20 @@ result), but they are used ONLY to NAME which specific results are new in a
 regression's printed output -- never as part of the comparison itself.
 Editing one finding's text now correctly stays GREEN, because the
 (tool, rule, file) count does not move.
+
+MOVED CODE. When a function goes to another file, its findings go with it: one
+file falls and the other one rises. moved_results() takes such a result out of
+the rise when a baseline row of another file has the same tool, rule, message
+and line text, that row is gone now, and the count of that file fell. Each row
+and each step of a fall pays for one result, so a copy, or a new finding that
+replaces a repaired one, stays RED. The fingerprint holds the file name, so the
+gate makes the fingerprint of the old place again from the line text that
+tools/sarif_merge.py stores. A row of the suppression list names a file, so a
+suppressed finding that moves out of it is new.
+
+After a move, `write SARIF BASELINE SUPPRESSIONS FILE...` takes the rows of the
+named files from the run and leaves the other rows. A complete update would also
+lower every other count, and an open branch can be red after that.
 """
 import collections
 import fnmatch
@@ -111,7 +125,11 @@ import subprocess
 import sys
 import tempfile
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from sarif_merge import LINE_TEXT_PROPERTY, fingerprint  # noqa: E402
+
+REPO_ROOT = os.path.dirname(HERE)
 JUSTIFICATION_RE = re.compile(r"^(D-\d+|defect:[^:\s]+:.+)$")
 DEVIATIONS_DIR = os.path.join(REPO_ROOT, "docs", "misra", "deviations")
 UPDATE_COMMAND = "scripts/findings_probe.sh --update-baseline"
@@ -179,7 +197,7 @@ def tsv_unescape(field):
 
 
 def tally(sarif_path):
-    """Returns (keys, per_tool) where keys is a Counter of
+    """Returns (keys, per_tool, texts) where keys is a Counter of
     (tool, rule, file, startLine, startColumn, message, fingerprint)
     7-tuples, one count for each DISTINCT result (FIX ROUND 2 / N1: not one
     for each distinct fingerprint; FIX ROUND 3: the same tuple from another
@@ -188,7 +206,7 @@ def tally(sarif_path):
     absent startLine or startColumn is "". It gives the per-(tool,rule,file)
     COUNTS and the fingerprints that name new results in check()'s output.
     per_tool is a {tool_name: raw_result_count} Counter, for the verdict
-    line.
+    line. texts gives the line text of each key, for moved_results().
 
     FIX ROUND 1 (M6): a tool's entry is registered on EVERY run, even one
     with zero results (`per_tool[tool] += 0` still creates the Counter key)
@@ -199,6 +217,7 @@ def tally(sarif_path):
         doc = json.load(f)
     keys = collections.Counter()
     per_tool = collections.Counter()
+    texts = {}
     for run in doc.get("runs", []):
         tool = run.get("tool", {}).get("driver", {}).get("name", "unknown")
         per_tool[tool] += 0
@@ -212,9 +231,11 @@ def tally(sarif_path):
             column = str(region.get("startColumn", ""))
             message = result.get("message", {}).get("text", "")
             fp = result.get("fingerprints", {}).get("goo/v1", "")
-            keys[(tool, rule, file_, line, column, message, fp)] = 1
+            key = (tool, rule, file_, line, column, message, fp)
+            keys[key] = 1
+            texts[key] = result.get("properties", {}).get(LINE_TEXT_PROPERTY, "")
             per_tool[tool] += 1
-    return keys, per_tool
+    return keys, per_tool, texts
 
 
 def group_by_triple(keys):
@@ -226,6 +247,45 @@ def group_by_triple(keys):
     for (tool, rule, file_, _line, _column, _message, fp), n in keys.items():
         grouped[(tool, rule, file_)][fp] += n
     return grouped
+
+
+def moved_results(now_keys, base_keys, texts):
+    """{(tool, rule, file): Counter of fingerprints}: the results that came to each
+    file from another one. See MOVED CODE in the module docstring. A result without a
+    line text is never one of them: nothing shows that it is the same code. When a
+    result fits two old files, the first one pays. That choice can refuse a move, and it
+    never accepts more results than the old files lost."""
+    now_groups, base_groups = group_by_triple(now_keys), group_by_triple(base_keys)
+
+    def rise(triple):
+        return (sum(now_groups.get(triple, {}).values())
+                - sum(base_groups.get(triple, {}).values()))
+
+    def rows(keys):
+        # A result without its line and column, which a move changes.
+        return collections.Counter(
+            (tool, rule, file_, message, fp)
+            for (tool, rule, file_, _line, _column, message, fp) in keys.elements())
+
+    gone = rows(base_keys) - rows(now_keys)
+    fall = {triple: -rise(triple) for triple in sorted(base_groups) if rise(triple) < 0}
+    moved = collections.defaultdict(collections.Counter)
+    for key in sorted(now_keys):
+        tool, rule, file_, _line, _column, message, fp = key
+        triple, text = (tool, rule, file_), texts.get(key, "")
+        came = now_groups[triple][fp] - base_groups.get(triple, {}).get(fp, 0)
+        if not text or moved[triple][fp] >= came:
+            continue
+        if sum(moved[triple].values()) >= rise(triple):
+            continue
+        for (old_tool, old_rule, old_file), left in fall.items():
+            old_row = (tool, rule, old_file, message, fingerprint(rule, old_file, text))
+            if (old_tool, old_rule) == (tool, rule) and left > 0 and gone[old_row] > 0:
+                gone[old_row] -= 1
+                fall[(tool, rule, old_file)] -= 1
+                moved[triple][fp] += 1
+                break
+    return moved
 
 
 def load_suppressions(path, deviations_dir=None):
@@ -370,6 +430,17 @@ def write_baseline(path, keys, sarif_path):
                 f.write("\t".join(tsv_escape(field) for field in k) + "\n")
 
 
+def with_rows_of(files, now_keys, base_keys):
+    """The baseline after an update of `files` only: their rows come from the
+    run, and each other row stays. Also returns the files for which neither
+    side has a row, because a wrong name must not look like an update."""
+    named = set(files)
+    keys = collections.Counter({k: c for k, c in base_keys.items() if k[2] not in named})
+    keys.update({k: c for k, c in now_keys.items() if k[2] in named})
+    known = {k[2] for k in base_keys} | {k[2] for k in now_keys}
+    return keys, sorted(named - known)
+
+
 def check(sarif_path, baseline_prefix, suppressions_path, deviations_dir=None):
     """Returns (rc, lines) -- lines is the full report, ready to print.
 
@@ -388,7 +459,7 @@ def check(sarif_path, baseline_prefix, suppressions_path, deviations_dir=None):
             out.append("    line %d: %s (%s)" % (lineno, line, reason))
         return 1, out
 
-    now_keys, per_tool = tally(sarif_path)
+    now_keys, per_tool, texts = tally(sarif_path)
     signature = toolchain_signature(sarif_path)
     baseline_path = baseline_file(baseline_prefix, signature)
     if not os.path.isfile(baseline_path):
@@ -409,15 +480,20 @@ def check(sarif_path, baseline_prefix, suppressions_path, deviations_dir=None):
     now_triples = group_by_triple(now_f)
     base_triples = group_by_triple(base_f)
 
+    moved = moved_results(now_f, base_f, texts)
+    moved_total = sum(sum(fps.values()) for fps in moved.values())
     regressions, improvements = [], []
     new_total = 0
     for triple in sorted(set(now_triples) | set(base_triples)):
         now_fps = now_triples.get(triple, collections.Counter())
         base_fps = base_triples.get(triple, collections.Counter())
+        moved_fps = moved.get(triple, collections.Counter())
         now_c, base_c = sum(now_fps.values()), sum(base_fps.values())
-        if now_c > base_c:
-            new_total += now_c - base_c
-            regressions.append((triple, base_c, now_c, sorted((now_fps - base_fps).elements())))
+        new_c = now_c - base_c - sum(moved_fps.values())
+        if new_c > 0:
+            new_total += new_c
+            regressions.append((triple, base_c, now_c,
+                                sorted((now_fps - base_fps - moved_fps).elements())))
         elif now_c < base_c:
             improvements.append((triple, base_c, now_c, sorted((base_fps - now_fps).elements())))
 
@@ -427,16 +503,22 @@ def check(sarif_path, baseline_prefix, suppressions_path, deviations_dir=None):
         for (tool, rule, file_), base_c, now_c, fps in improvements[:10]:
             out.append("    %-16s %-40s %-40s %d -> %d" % (tool, rule, file_, base_c, now_c))
 
+    if moved_total:
+        out.append("findings-gate: %d result(s) moved to another file with their code. Take the new "
+                   "rows of these files, so that the next change is compared with the new place: "
+                   "tools/findings_gate.py write SARIF BASELINE SUPPRESSIONS OLD_FILE NEW_FILE..."
+                   % moved_total)
+
     per_tool_str = ", ".join("%s: %d" % (n, c) for n, c in sorted(per_tool.items()))
-    # distinct = accepted + suppressed + new. Every term counts DISTINCT
+    # distinct = accepted + suppressed + moved + new. Every term counts DISTINCT
     # results (round 3); the raw total is printed beside it so the dedupe shows.
     raw = sum(per_tool.values())
     distinct = sum(now_keys.values())
     suppressed = distinct - sum(now_f.values())
-    accepted = distinct - suppressed - new_total
-    verdict = ("%s: %d findings (%s), %d distinct = %d accepted + %d suppressed + %d new, "
+    accepted = distinct - suppressed - moved_total - new_total
+    verdict = ("%s: %d findings (%s), %d distinct = %d accepted + %d suppressed + %d moved + %d new, "
                "toolchain %s, baseline %s (%d rows)"
-               % (sarif_path, raw, per_tool_str, distinct, accepted, suppressed, new_total,
+               % (sarif_path, raw, per_tool_str, distinct, accepted, suppressed, moved_total, new_total,
                   signature, baseline_path, sum(base_keys.values())))
 
     if regressions:
@@ -473,9 +555,9 @@ def main(argv):
         print("findings-gate: annotate marked %d result(s) of %s as suppressed (%d suppression row(s))"
               % (marked, argv[1], len(rows)))
         return 0
-    if len(argv) != 4 or argv[0] not in ("check", "write"):
+    if len(argv) < 4 or argv[0] not in ("check", "write") or (argv[0] == "check" and len(argv) != 4):
         sys.exit(__doc__)
-    mode, sarif_path, baseline_prefix, suppressions_path = argv
+    mode, sarif_path, baseline_prefix, suppressions_path = argv[:4]
 
     if mode == "write":
         rows, bad = load_suppressions(suppressions_path)
@@ -485,11 +567,24 @@ def main(argv):
             for lineno, line, reason in bad:
                 print("    line %d: %s (%s)" % (lineno, line, reason))
             return 1
-        keys, _ = tally(sarif_path)
+        keys, _, _ = tally(sarif_path)
+        keys = filter_suppressed(keys, rows)
         baseline_path = baseline_file(baseline_prefix, toolchain_signature(sarif_path))
-        write_baseline(baseline_path, filter_suppressed(keys, rows), sarif_path)
-        print("findings-gate: wrote %s -- %d accepted findings (from %s)"
-              % (baseline_path, sum(filter_suppressed(keys, rows).values()), sarif_path))
+        files = argv[4:]
+        if files:
+            base = read_baseline(baseline_path)
+            if not base:
+                print("findings-gate: FAIL -- %s has no rows, so there is nothing to keep. Write all rows first."
+                      % baseline_path)
+                return 1
+            keys, unknown = with_rows_of(files, keys, base)
+            if unknown:
+                print("findings-gate: FAIL -- neither the run nor %s has a finding in: %s"
+                      % (baseline_path, ", ".join(unknown)))
+                return 1
+        write_baseline(baseline_path, keys, sarif_path)
+        print("findings-gate: wrote %s -- %d accepted findings (%s from %s)"
+              % (baseline_path, sum(keys.values()), "%d file(s)" % len(files) if files else "all", sarif_path))
         return 0
 
     rc, lines = check(sarif_path, baseline_prefix, suppressions_path)
@@ -563,7 +658,7 @@ def self_test():
         write_sarif(sarif_dup, [result("r1", "a.c", "fp1", 1), result("r1", "a.c", "fp1", 2),
                                 result("r1", "a.c", "fp1", 3)])
         rc, lines = run_check(sarif_dup, suppressions_empty)
-        if rc == 1 and "1 -> 3" in "\n".join(lines) and "1 accepted + 0 suppressed + 2 new" in lines[-1]:
+        if rc == 1 and "1 -> 3" in "\n".join(lines) and "1 accepted + 0 suppressed + 0 moved + 2 new" in lines[-1]:
             print("    ok: three results with one fingerprint against a baseline of one are RED")
         else:
             print("FAIL: duplicate-fingerprint results were not counted (rc=%d): %r" % (rc, lines))
@@ -591,7 +686,7 @@ def self_test():
         write_sarif(sarif_sameline, [result("r1", "a.c", "fp1", 1, 1, "x"),
                                      result("r1", "a.c", "fp1", 1, 9, "unused parameter 'pos'")])
         rc, lines = run_check(sarif_sameline, suppressions_empty)
-        if rc == 1 and "1 -> 2" in "\n".join(lines) and "1 accepted + 0 suppressed + 1 new" in lines[-1]:
+        if rc == 1 and "1 -> 2" in "\n".join(lines) and "1 accepted + 0 suppressed + 0 moved + 1 new" in lines[-1]:
             print("    ok: a second finding on the same line, with another column and message, is RED")
         else:
             print("FAIL: a second finding on the same line was merged into the first (rc=%d): %r" % (rc, lines))
@@ -701,6 +796,93 @@ def self_test():
             print("FAIL: a schema-invalid file did not fail validation (rc=%d): %s%s"
                   % (proc.returncode, proc.stdout, proc.stderr))
             ok = False
+
+        # MOVED CODE. A finding that leaves one file and appears in another one, with
+        # the same rule, message and line text, is not new.
+        def moved_result(rule, file_, text, line=1, msg="x"):
+            r = result(rule, file_, fingerprint(rule, file_, text), line, 1, msg)
+            r["properties"] = {LINE_TEXT_PROPERTY: text}
+            return r
+
+        def row(rule, file_, text, line=1, msg="x"):
+            return ("GNU C23", rule, file_, str(line), "1", msg, fingerprint(rule, file_, text))
+
+        move_prefix = os.path.join(tmp, "moves")
+        write_baseline(baseline_file(move_prefix, sig), collections.Counter({
+            row("r1", "old.c", "int a;", 1): 1, row("r1", "old.c", "int b;", 2): 1,
+            row("r1", "old.c", "int b;", 3): 1, row("r1", "other.c", "int c;", 1): 1,
+            row("r1", "twin.c", "int b;", 1): 1,
+            row("r3", "old.c", ""): 1}), "seed")
+        whole_file = moved_result("r3", "old.c", "")
+        twin = moved_result("r1", "twin.c", "int b;", 1)
+        stay = [moved_result("r1", "other.c", "int c;", 1), whole_file, twin]
+        old_a = moved_result("r1", "old.c", "int a;", 1)
+        old_b = [moved_result("r1", "old.c", "int b;", n) for n in (2, 3)]
+        move_cases = [
+            # (name, results, rc, moved, new)
+            ("nothing moved", stay + [old_a] + old_b, 0, 0, 0),
+            ("one finding moved to a new file", stay + old_b + [moved_result("r1", "new.c", "int a;", 9)], 0, 1, 0),
+            ("two equal lines moved to two files",
+             stay + [old_a, moved_result("r1", "new.c", "int b;", 1), moved_result("r1", "new2.c", "int b;", 1)], 0, 2, 0),
+            ("one more copy of an equal line in the same file",
+             stay + old_b + [old_a, moved_result("r1", "other.c", "int c;", 2)], 1, 0, 1),
+            ("one finding moved to a file that has an equal line",
+             stay + old_b[:1] + [old_a, moved_result("r1", "twin.c", "int b;", 5)], 0, 1, 0),
+            ("a copy: the old place still has it",
+             stay + [old_a] + old_b + [moved_result("r1", "new.c", "int a;", 9)], 1, 0, 1),
+            ("one line moved and is in two new places",
+             stay + old_b + [moved_result("r1", "new.c", "int a;", 1), moved_result("r1", "new2.c", "int a;", 1)], 1, 1, 1),
+            ("a new finding, and another one was repaired",
+             stay + old_b + [moved_result("r1", "new.c", "int z;", 9)], 1, 0, 1),
+            ("the same text with another rule",
+             stay + old_b + [moved_result("r2", "new.c", "int a;", 9)], 1, 0, 1),
+            ("the same text with another message",
+             stay + old_b + [moved_result("r1", "new.c", "int a;", 9, "y")], 1, 0, 1),
+            ("one finding moved, and the old file has a new one",
+             stay + old_b + [moved_result("r1", "old.c", "int n;", 7), moved_result("r1", "new.c", "int a;", 9)], 1, 0, 1),
+            ("one finding moved, and the new file has a new one",
+             stay + old_b + [moved_result("r1", "new.c", "int a;", 9), moved_result("r1", "new.c", "int n;", 7)], 1, 1, 1),
+            ("a finding with no line text is in another file",
+             [r for r in stay if r is not whole_file] + [old_a] + old_b + [moved_result("r3", "new.c", "")], 1, 0, 1),
+        ]
+        for name, results, want_rc, want_moved, want_new in move_cases:
+            sarif_move = os.path.join(tmp, "move.sarif")
+            write_sarif(sarif_move, results)
+            rc, lines = check(sarif_move, move_prefix, suppressions_empty, devs)
+            want = "%d moved + %d new" % (want_moved, want_new)
+            if rc == want_rc and want in lines[-1]:
+                print("    ok: %s is %s (%s)" % (name, "RED" if want_rc else "GREEN", want))
+            else:
+                print("FAIL: %s: rc=%d, want %d and %r: %r" % (name, rc, want_rc, want, lines))
+                ok = False
+
+        # An update of selected files: after a move, the rows of the two files
+        # come from the run. In the other files the slack stays, and a new
+        # finding does not go in.
+        only_prefix = os.path.join(tmp, "only")
+        only_base = baseline_file(only_prefix, sig)
+        moved_run = stay[:1] + [moved_result("r1", "new.c", "int a;", 9), moved_result("r1", "other.c", "int n;", 3)]
+        for name, before, files, want_rc, want_files in [
+                ("the rows of two files", stay + [old_a] + old_b, ["old.c", "new.c"], 0,
+                 {"new.c": 1, "other.c": 1, "twin.c": 1}),
+                ("a file without a finding", stay + [old_a] + old_b, ["no.c"], 1, None),
+                ("no baseline of this toolchain", None, ["new.c"], 1, None)]:
+            sarif_only = os.path.join(tmp, "only.sarif")
+            if before is None:
+                os.remove(only_base)
+            else:
+                write_sarif(sarif_only, before)
+                write_baseline(only_base, tally(sarif_only)[0], sarif_only)
+            old_rows = read_baseline(only_base)
+            write_sarif(sarif_only, moved_run)
+            rc = main(["write", sarif_only, only_prefix, suppressions_empty] + files)
+            rows_now = read_baseline(only_base)
+            got = dict(collections.Counter(k[2] for k in rows_now))
+            if rc == want_rc and (got == want_files if want_files else rows_now == old_rows):
+                print("    ok: an update of selected files: %s" % name)
+            else:
+                print("FAIL: an update of selected files: %s: rc=%d, rows %r" % (name, rc, got))
+                ok = False
 
         # (d) the SAME sarif, now WITH a suppression naming a record that
         # exists (D-01) -> only r1 is compared, already in the baseline -> GREEN.

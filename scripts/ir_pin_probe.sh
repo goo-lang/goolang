@@ -92,7 +92,7 @@
 # examples/lanes_monomorphize_probe.goo calls lanes.Partition with two
 # distinct comptime counts (2 and 4) on two different backing arrays; the
 # emitted symbols are package-mangled
-# (`goo_pkg__lanes__Partition__n<value>` — codegen.c's package-mangling
+# (`goo_pkg__lanes__Partition__n<value>` — symbols.c's package-mangling
 # composed with monomorphize.c's `__n<value>` comptime-instance suffix; see
 # goostd/cpkg's `goo_pkg__cpkg__Fill__n4` precedent, monomorphize.c:793).
 # Symbol spelling verified empirically against build/lm_ir.ll before this

@@ -503,15 +503,43 @@ fi
 # whose reason is empty or whose kind is not unshipped accepts nothing.
 D="$TMP/p"
 fresh_copy "$D"
-mkdir -p "$D/goostd/container/heap"
-printf 'package heap\n\nfunc Foo() {}\n' > "$D/goostd/container/heap/heap.go"
+mkdir -p "$D/goostd/container/absent"
+printf 'package absent\n\nfunc Foo() {}\n' > "$D/goostd/container/absent/absent.go"
 printf 'container\t-\tunshipped\tparent only\n' >> "$D/goostd/VENDOR.tsv"
 out=$(coverage_in "$D")
-expect_msg "(p) a parent-only row does not accept container/heap" $? "$out" 'FAIL\[goostd-dir\] goostd/container/heap'
+expect_msg "(p) a parent-only row does not accept container/absent" $? "$out" 'FAIL\[goostd-dir\] goostd/container/absent'
 sed -i '/^container\t/d' "$D/goostd/VENDOR.tsv"
-printf 'container/heap\t-\tunshipped\t\n' >> "$D/goostd/VENDOR.tsv"
+printf 'container/absent\t-\tunshipped\t\n' >> "$D/goostd/VENDOR.tsv"
 out=$(coverage_in "$D")
-expect_msg "(p) an unshipped row with no reason accepts nothing" $? "$out" 'FAIL\[goostd-dir\] goostd/container/heap'
+expect_msg "(p) an unshipped row with no reason accepts nothing" $? "$out" 'FAIL\[goostd-dir\] goostd/container/absent'
+
+# (q) a test in the package itself is a caller too. The fault adds such a test for a
+# symbol that one golden fixture covers. That fixture is then not the sole caller, and
+# (a) and (i) must not choose it: the count stays the same without it.
+D="$TMP/q"
+fresh_copy "$D"
+# sole_in DIR: the import path and the name of each symbol with one caller, a golden
+# fixture, in a package that has a directory of its own below goostd/.
+sole_in() {
+	python3 "$1/scripts/stdlib-coverage.py" --counts --sole-callers 2>/dev/null |
+		awk -F'\t' '$1=="SOLE" && $4 ~ /^examples\// {print $2 "\t" $3}' |
+		while IFS=$'\t' read -r ipath name; do
+			if [ -d "$1/goostd/$ipath" ]; then printf '%s\t%s\n' "$ipath" "$name"; fi
+		done
+}
+row=$(sole_in "$D" | sed -n 1p)
+if [ -z "$row" ]; then
+	bad "(q) no golden fixture is the only caller of a goostd symbol; cannot build the fault"
+else
+	ipath=${row%%$'\t'*}
+	name=${row##*$'\t'}
+	printf 'package %s\n\nfunc zzOwn() { %s() }\n' "${ipath##*/}" "$name" > "$D/goostd/$ipath/zz_own_test.goo"
+	if sole_in "$D" | grep -qxF -- "$row"; then
+		bad "(q) $ipath.$name has a test in its own package, but a golden fixture is named as its only caller"
+	else
+		echo "self-test ok: (q) a test in the package itself counts as a caller of $ipath.$name"
+	fi
+fi
 
 if [ "$FAILS" -ne 0 ]; then
 	echo "stdlib-api-ratchet-selftest: FAIL ($FAILS)"

@@ -1,10 +1,13 @@
 #include "init_order.h"
 #include "types.h"
+#include "shim_signatures.h"
 #include "extern_check.h"
 #include "comptime.h"
 #include "embedding.h"
 #include "lane_ownership.h"
 #include "qir_ownership.h"
+#include "src/types/operator_types.h"
+#include "src/types/package_exports.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -211,19 +214,6 @@ void type_checker_free(TypeChecker* checker) {
     free(checker);
 }
 
-// See types.h doc comment. Single choke point: every shim-dispatch strcmp
-// site (checker AND codegen) resolves its package identity through here
-// instead of comparing the use-site identifier text directly, so `import f
-// "fmt"` dispatches identically to a bare `import "fmt"`.
-const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ident_name) {
-    if (!checker || !ident_name) return ident_name;
-    Variable* marker = type_checker_lookup_variable(checker, ident_name);
-    if (marker && marker->package && marker->package->import_path) {
-        return marker->package->import_path;
-    }
-    return ident_name;
-}
-
 // Create a package namespace and push it onto the registry, or return the
 // EXISTING namespace when this import path is already registered. Strings are
 // copied (str_dup); the exports scope starts empty and is filled by the caller
@@ -232,8 +222,7 @@ const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ide
 // Interning by import path is Go semantics — one package instance per path —
 // and it is load-bearing for the shim packages that export TYPES. Minting a
 // second Package for "sync"/"time" (which happened whenever both main and a
-// vendored/local package imported one: seed_imported_stdlib_markers in goo.c
-// and seed_package_own_shim_imports below each called this) ran the bespoke
+// vendored/local package imported one) ran the bespoke
 // seeders twice, minting a SECOND Type* for Mutex/Time. codegen's struct
 // cache is keyed on Type* POINTER identity (codegen_get_struct_type,
 // type_mapping.c), so the second Type* missed the cache and called
@@ -248,11 +237,8 @@ const char* type_checker_pkg_dispatch_name(TypeChecker* checker, const char* ide
 // guards (`if (scope_lookup_variable(pkg->exports, "Mutex")) return;`) fire,
 // so the second seeding call is a clean no-op with no second Type*.
 //
-// The returned Package keeps its FIRST-registered `name`; that is correct for
-// aliases, because per-scope binding is done separately by each caller via
-// type_checker_seed_package_marker(checker, short_name, p). A package has one
-// canonical name; `import t "time"` is a per-file binding of `t` to this same
-// instance, exactly as in Go.
+// `name` is the name in the package clause. An alias is not a name of the package:
+// bind_file_imports puts it into the scope of the file that has the import.
 Package* type_checker_add_package(TypeChecker* checker, const char* import_path, const char* name) {
     if (!checker || !import_path || !name) return NULL;
 
@@ -829,7 +815,13 @@ struct DeclUnit {
     UnitDecl* decls;        // every top-level declaration, files in order
     size_t count;
     Scope* scope;           // the package-level scope of the unit
-    Scope** file_scopes;    // per-file import scopes of a package; NULL for main
+};
+
+// The files of the unit, and for each file a scope with the packages that it imports.
+struct FileScopes {
+    ASTNode** programs;
+    Scope** scopes;
+    size_t count;
 };
 
 // Does `decl` bind `name` at package level in a way a bare identifier can
@@ -925,9 +917,7 @@ static int unit_check_decl(TypeChecker* checker, struct DeclUnit* unit, size_t i
         checker->selector_call_position = 0;
     }
     checker->current_scope = unit->scope;
-    if (unit->file_scopes) {
-        unit->scope->parent = unit->file_scopes[entry->file];
-    }
+    unit->scope->parent = checker->files->scopes[entry->file];
 
     const ASTNode* saved_user = init_order_enter(checker, entry->decl);
     int ok = (entry->decl->type == AST_FUNC_DECL)
@@ -1000,6 +990,24 @@ static Type* type_of_name(TypeChecker* checker, const char* name, Position pos) 
     return declared;
 }
 
+static const Variable* scope_own_variable(const Scope* scope, const char* name);
+
+// The package of the type name `type`, which can be in a file that the checker does not
+// check now: a constant of one file can call a comptime function of another.
+static const Package* imported_in_file_of(TypeChecker* checker, const BasicTypeNode* type) {
+    if (type->package_path || !checker->files) {
+        return type_checker_find_package(checker, type->package_path);
+    }
+    for (size_t i = 0; i < checker->files->count; i++) {
+        const char* filename = checker->files->programs[i]->pos.filename;
+        if (filename && type->base.pos.filename && (strcmp(filename, type->base.pos.filename) == 0)) {
+            const Variable* import = scope_own_variable(checker->files->scopes[i], type->package);
+            return import ? import->package : NULL;
+        }
+    }
+    return NULL;
+}
+
 // The ComptimeTypeResolver of a type checker. The answer is the type that the name
 // has in the package of the function, not at the constant that is evaluated. It
 // prints nothing: the check of the function body reports a bad name.
@@ -1012,8 +1020,8 @@ static TypeKind comptime_declared_kind(void* env, ASTNode* type_node) {
 
     Scope* scope = checker->comptime_scope;
     if (package) {
-        const Variable* marker = scope_lookup_variable(scope, package);
-        scope = (marker && marker->package) ? marker->package->exports : NULL;
+        const Package* imported = imported_in_file_of(checker, (const BasicTypeNode*)type_node);
+        scope = imported ? imported->exports : NULL;
     } else {
         const Type* predeclared = predeclared_type(checker, name);
         if (predeclared) return predeclared->kind;
@@ -1056,13 +1064,11 @@ int type_checker_resolve_pending_decl(TypeChecker* checker, const char* name,
 // The signature pass of one unit: every type, const and var declaration in
 // full and every function signature, over ALL files. The types come first. The
 // types, and then the others, are in source order except where a use pulls a
-// later declaration forward. `file_scopes` is the per-file import scope array of
-// a package, or NULL for main.
+// later declaration forward.
 static int check_unit_signatures(TypeChecker* checker, ASTNode** programs,
-                                 size_t program_count, Scope** file_scopes) {
+                                 size_t program_count) {
     struct DeclUnit unit = {0};
     unit.scope = checker->current_scope;
-    unit.file_scopes = file_scopes;
     for (size_t i = 0; i < program_count; i++) {
         for (const ASTNode* d = ((ProgramNode*)programs[i])->decls; d; d = d->next) {
             unit.count++;
@@ -1134,6 +1140,10 @@ int type_check_program(TypeChecker* checker, ASTNode* program) {
     return type_check_program_files(checker, &program, 1);
 }
 
+static int check_entry_files(TypeChecker* checker, ASTNode** programs, size_t program_count);
+static int file_scopes_open(TypeChecker* checker, ASTNode** programs, size_t count);
+static void file_scopes_close(TypeChecker* checker, Scope* unit_scope, Scope* parent);
+
 int type_check_program_files(TypeChecker* checker, ASTNode** programs,
                              size_t program_count) {
     if (!checker || !programs || program_count == 0) return 0;
@@ -1157,6 +1167,23 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
         }
     }
 
+    // The entry package has its declarations in the scope of the builtins, so the
+    // imports of the current file go above that scope.
+    Scope* scope = checker->current_scope;
+    Scope* parent = scope->parent;
+    checker->in_codegen = false;
+    int ok = file_scopes_open(checker, programs, program_count);
+    if (ok) {
+        ok = check_entry_files(checker, programs, program_count);
+    }
+    file_scopes_close(checker, scope, parent);
+    checker->in_codegen = true;
+    return ok;
+}
+
+static int check_entry_files(TypeChecker* checker, ASTNode** programs, size_t program_count) {
+    Scope* scope = checker->current_scope;
+
     // Same rule as type_check_package: EVERY pass runs over ALL files before the
     // next pass starts, so a declaration in one file of the entry package is
     // visible to every other file regardless of filename order.
@@ -1179,6 +1206,7 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     // ordering this pre-pass exists to break.
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
+        scope->parent = checker->files->scopes[i];
         if (!declare_type_shells(checker, prog->decls)) return 0;
     }
 
@@ -1193,9 +1221,10 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     if (!init_order_begin(checker, programs, program_count)) {
         return 0;
     }
-    if (!check_unit_signatures(checker, programs, program_count, NULL)) return 0;
+    if (!check_unit_signatures(checker, programs, program_count)) return 0;
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
+        scope->parent = checker->files->scopes[i];
         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
             if (decl->type == AST_FUNC_DECL) {
                 if (!type_check_function_decl(checker, decl)) return 0;
@@ -1214,6 +1243,7 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     // type-checked (see docs/superpowers/specs/2026-07-11-p6-lanes-m1-spike-
     // findings.md Section 2.0). Per file: the walk is over one AST at a time.
     for (size_t i = 0; i < program_count; i++) {
+        scope->parent = checker->files->scopes[i];
         if (!lane_ownership_check_program(checker, programs[i])) return 0;
         if (!qir_ownership_check_program(checker, programs[i])) {
             return 0;
@@ -1226,525 +1256,129 @@ int type_check_program_files(TypeChecker* checker, ASTNode** programs,
     return checker->error_count == 0;
 }
 
-// P4.7 (packages-B, B3): mint a synthesized TYPE_STRUCT for sync.Mutex /
-// sync.WaitGroup — a single opaque-pointer field (zero-value NULL), so
-// `var mu sync.Mutex` allocas 8 zeroed bytes and is usable immediately
-// (Go's zero-value contract; see src/runtime/sync_shim.c for the lazy-init
-// runtime side). owner_package is stamped directly here (this Type is
-// never reached via type_check_type_decl, the ordinary stamping site — see
-// that function's own owner_package comment) so B2's cross-package method
-// resolution (type_checker_lookup_method / type_receiver_owner_package)
-// treats it exactly like a real source-package exported struct: zero new
-// checker logic needed beyond this seeding.
-static Type* sync_make_opaque_struct(const TypeChecker* checker, Package* pkg, const char* name) {
-    Type* opaque_ptr = type_pointer(type_checker_get_builtin(checker, TYPE_INT8));
-    if (!opaque_ptr) return NULL;
-
-    Type* result = type_new(TYPE_STRUCT);
-    if (!result) return NULL;
-    result->data.struct_type.fields = xcalloc(1, sizeof(StructField));
-    if (!result->data.struct_type.fields) { free(result); return NULL; }
-    result->data.struct_type.field_count = 1;
-    result->data.struct_type.fields[0].name = str_dup("_state");
-    result->data.struct_type.fields[0].type = opaque_ptr;
-    result->data.struct_type.fields[0].offset = 0;
-    result->data.struct_type.name = str_dup(name);
-    result->size = sizeof(void*);
-    result->align = sizeof(void*);
-    result->owner_package = pkg;
-    return result;
-}
-
-// Register `name` -> `type` as an exported TYPE in pkg->exports. is_builtin=1
-// mirrors type_check_type_decl's own discriminator (type_checker.c), which
-// B1's type_from_ast AST_BASIC_TYPE arm requires before resolving an export
-// as a type name (guards against a same-named VALUE export shadowing it —
-// see that arm's doc comment).
-static void sync_export_type(Package* pkg, const char* name, Type* type) {
-    Variable* v = variable_new(name, type, (Position){0, 0, 0, "sync"});
-    if (!v) return;
-    v->is_builtin = 1;
-    v->is_initialized = 1;
-    if (!scope_add_variable(pkg->exports, v)) variable_free(v);
-}
-
-// Register a method Variable "T__method" directly in pkg->exports, under
-// B2's cross-package mangled-name convention (type_checker_lookup_method
-// falls back to owner->exports keyed on exactly this name once a lookup in
-// the current scope chain misses — true for every sync method call, since
-// main's scope chain never held these Variables in the first place).
-// is_builtin=0: the call-signature-check gate in type_check_call_expr
-// demands `!m->is_builtin`, mirroring an ordinary user-defined method's
-// Variable (type_check_function_decl never sets is_builtin either).
-// Receiver is always a pointer (*Mutex / *WaitGroup) — every sync method
-// mutates shared state, matching Go's sync package.
-// `is_variadic` marks the built function Type variadic. With only the spliced
-// receiver in param_types, `declared` at the call checker's arity gate is 0, so
-// min_args is 0 and ANY argument count is admitted and left unchecked — the same
-// effect fmt's Println rows get, reached differently because a method always has
-// at least the receiver and so can never have the NULL param_types those rows
-// rely on. testing.T's methods use it: their arguments are consumed by the
-// codegen intercept, not by the signature.
-static void sync_export_method(Package* pkg, Type* recv_struct, const char* method_name,
-                                Type** param_types, size_t param_count, Type* return_type,
-                                int is_variadic) {
-    char* mangled = type_method_mangled_name(recv_struct->data.struct_type.name, method_name);
-    if (!mangled) return;
-
-    Type* recv_ptr = type_pointer(recv_struct);
-    size_t total = param_count + 1;
-    Type** all_params = malloc(sizeof(Type*) * total);
-    if (!all_params) { free(mangled); return; }
-    all_params[0] = recv_ptr;
-    for (size_t i = 0; i < param_count; i++) all_params[i + 1] = param_types[i];
-    Type* func_type = type_function(all_params, total, return_type);
-    if (func_type) func_type->data.function.is_variadic = is_variadic;
-    free(all_params);
-
-    Variable* v = variable_new(mangled, func_type, (Position){0, 0, 0, "sync"});
-    free(mangled);
-    if (!v) return;
-    v->is_initialized = 1;
-    if (!scope_add_variable(pkg->exports, v)) variable_free(v);
-}
-
-// Populate the sync package's exports: types Mutex/WaitGroup plus their
-// method set (Mutex.Lock/Unlock, WaitGroup.Add/Done/Wait — the roadmap's
-// P4.7 acceptance surface). Non-static (declared in types.h): called from
-// BOTH goo.c's seed_imported_stdlib_markers (main's own `import "sync"`)
-// and this file's seed_package_own_shim_imports below (a vendored/local
-// package's own `import "sync"` — P6 M2-B1 Task 10). Idempotence guard: a
-// package can reach this seeding from at most one of those two call sites
-// in practice (each Package* is seeded once, keyed by import path via
-// type_checker_add_package), but the guard makes double-seeding a same
-// Package* harmless rather than relying on that invariant — cheap
-// insurance against a duplicate Mutex/WaitGroup export if a future caller
-// ever seeds the same Package* twice.
-void seed_sync_package_exports(const TypeChecker* checker, Package* pkg) {
-    if (scope_lookup_variable(pkg->exports, "Mutex")) return;
-
-    Type* void_t = type_checker_get_builtin(checker, TYPE_VOID);
-    Type* int_t = type_checker_get_builtin(checker, TYPE_INT64);  // Go "int"
-
-    Type* mutex_t = sync_make_opaque_struct(checker, pkg, "Mutex");
-    Type* wg_t = sync_make_opaque_struct(checker, pkg, "WaitGroup");
-    if (!mutex_t || !wg_t) return;
-
-    sync_export_type(pkg, "Mutex", mutex_t);
-    sync_export_type(pkg, "WaitGroup", wg_t);
-
-    sync_export_method(pkg, mutex_t, "Lock", NULL, 0, void_t, 0);
-    sync_export_method(pkg, mutex_t, "Unlock", NULL, 0, void_t, 0);
-
-    Type* add_params[] = { int_t };
-    sync_export_method(pkg, wg_t, "Add", add_params, 1, void_t, 0);
-    sync_export_method(pkg, wg_t, "Done", NULL, 0, void_t, 0);
-    sync_export_method(pkg, wg_t, "Wait", NULL, 0, void_t, 0);
-}
-
-// `os` exports a TYPE WITH A METHOD SET (File.Write), which is the same reason
-// sync and testing are bespoke: stdlib_package_lookup returns a bare Type for a
-// (package, name) pair and cannot model a method set, and shim_signatures.c's
-// SHIM_TABLE has no way to express a receiver.
-//
-// The struct mirrors sync's opaque shape, with ONE difference that matters: the
-// single field is the file DESCRIPTOR, and the runtime agrees that it sits at
-// offset 0 (struct goo_os_file, src/runtime/io.c). No Goo program can name the
-// field, so the fd stays as private as it was when os.Stdout was a bare int64 —
-// what changes is that it now has a method set and a stable address.
-//
-// os.File.Write is NOT backed by a Goo function. Its implementation is a
-// codegen-emitted adapter carrying this exact signature, which calls the scalar
-// runtime goo_os_file_write and packs the (int, error) result. The adapter is
-// named with the ordinary mangled package symbol, so every existing consumer —
-// the direct method-call path and the interface thunk builder alike — resolves
-// it with no special case. See codegen_get_or_emit_shim_method_adapter.
-void seed_os_package_exports(const TypeChecker* checker, Package* pkg) {
-    if (scope_lookup_variable(pkg->exports, "File")) return;
-
-    Type* file_t = sync_make_opaque_struct(checker, pkg, "File");
-    if (!file_t) return;
-    sync_export_type(pkg, "File", file_t);
-
-    // Write(p []byte) (int, error) — Go's exact signature. The tuple result is
-    // a real multi-value return, the same shape a user function written
-    // `func f() (int, error)` produces, so `n, err := w.Write(p)` destructures
-    // through the ordinary path.
-    Type* byte_t = type_checker_get_builtin(checker, TYPE_UINT8);
-    Type* bytes_t = type_slice(byte_t);
-    Type* int_t = type_checker_get_builtin(checker, TYPE_INT64);   // Go "int"
-    Type* err_t = type_checker_error_type(checker);
-    if (!bytes_t || !int_t || !err_t) return;
-
-    // A multi-value result is an ANONYMOUS struct whose fields carry the
-    // parser's synthetic `_0`, `_1` names — the same shape
-    // declare_function_signature builds for `func f() (int, error)` and the
-    // same shape the comma-ok arms synthesize. Building it by hand here rather
-    // than inventing a tuple type is what lets `n, err := w.Write(p)`
-    // destructure through the ordinary path with no new case anywhere.
-    Type* ret_t = type_new(TYPE_STRUCT);
-    if (!ret_t) return;
-    ret_t->data.struct_type.fields = xcalloc(2, sizeof(StructField));
-    if (!ret_t->data.struct_type.fields) { free(ret_t); return; }
-    ret_t->data.struct_type.field_count = 2;
-    ret_t->data.struct_type.name = NULL;
-    ret_t->data.struct_type.is_result_list = true;
-    ret_t->data.struct_type.fields[0].name = str_dup("_0");
-    ret_t->data.struct_type.fields[0].type = int_t;
-    ret_t->data.struct_type.fields[0].offset = 0;
-    ret_t->data.struct_type.fields[1].name = str_dup("_1");
-    ret_t->data.struct_type.fields[1].type = err_t;
-    ret_t->data.struct_type.fields[1].offset = 0;
-
-    Type* params[] = { bytes_t };
-    sync_export_method(pkg, file_t, "Write", params, 1, ret_t, 0);
-}
-
-// Phase 7 M1 (Quantum QIR): seed the `qir` package's two opaque handle types,
-// `qir.Qubit` and `qir.Result`. Both are single-field opaque structs (`_state`
-// pointer at offset 0) stamped with `owner_package = pkg` so type identity and
-// `--emit-program` JSON serialization treat them identically to `sync.Mutex`
-// and `os.File`. All `qir.*` functions live in `src/types/shim_signatures.c`,
-// which looks up these exact `Type*` pointers out of `pkg->exports` to preserve
-// pointer identity across annotations and call signatures.
-void seed_qir_package_exports(const TypeChecker* checker, Package* pkg) {
-    if (scope_lookup_variable(pkg->exports, "Qubit")) {
-        return;
-    }
-
-    Type* qubit_t = sync_make_opaque_struct(checker, pkg, "Qubit");
-    Type* result_t = sync_make_opaque_struct(checker, pkg, "Result");
-    if (!qubit_t || !result_t) {
-        return;
-    }
-
-    sync_export_type(pkg, "Qubit", qubit_t);
-    sync_export_type(pkg, "Result", result_t);
-}
-
-// `goo test`: the testing package's exports. A bespoke shim for the same reason
-// sync is one — it exports a TYPE WITH A METHOD SET, which
-// stdlib_package_lookup's per-symbol table cannot model (it returns a bare Type
-// for a (package, name) pair, never a method set).
-//
-// It also CANNOT live in shim_signatures.c's SHIM_TABLE: ShimParamKind is a
-// closed enum (STRING/INT64/FLOAT64/ERROR/STRING_SLICE) with no func kind, and
-// testing.Run takes func(*T). This path builds real Type*, so a func-typed
-// parameter is an ordinary type_function — which is exactly why the design uses
-// it.
-// Defined below, beside seed_time_package_exports. Forward-declared because
-// this function sits next to its sync sibling for readability rather than after
-// the helper it borrows. Named `shim_` not `time_`: it exports a package-level
-// function for ANY bespoke shim, and testing uses it too — a name that implies
-// one package is what made the stdlib-coverage scanner attribute testing.Run to
-// `time`.
-static void shim_export_func(Package* pkg, const char* name, Type** param_types,
-                             size_t param_count, Type* return_type);
-
-void seed_testing_package_exports(const TypeChecker* checker, Package* pkg) {
-    if (scope_lookup_variable(pkg->exports, "T")) return;
-
-    Type* void_t   = type_checker_get_builtin(checker, TYPE_VOID);
-    Type* string_t = type_checker_get_builtin(checker, TYPE_STRING);
-
-    // Opaque one-pointer struct, exactly like sync.Mutex: the runtime owns the
-    // real per-test state and Goo only ever passes *T around.
-    Type* t_ty = sync_make_opaque_struct(checker, pkg, "T");
-    if (!t_ty) return;
-    sync_export_type(pkg, "T", t_ty);
-
-    // Run(name string, fn func(*T)) — the func-typed parameter that rules out
-    // the SHIM_TABLE route. Passing the test as a VALUE is what lets the runtime
-    // own its frame, which is what makes t.Fatal able to stop a test at all.
-    Type* tp_ty = type_pointer(t_ty);
-    Type* fn_params[] = { tp_ty };
-    Type* fn_ty = type_function(fn_params, 1, void_t);
-    Type* run_params[] = { string_t, fn_ty };
-    shim_export_func(pkg, "Run", run_params, 2, void_t);
-    shim_export_func(pkg, "Summary", NULL, 0, void_t);
-
-    // Methods are declared with ZERO fixed params: their arguments are consumed
-    // by the codegen intercept (call_codegen.c), the same way the variadic fmt
-    // rows are left unchecked here.
-    sync_export_method(pkg, t_ty, "Error", NULL, 0, void_t, 1);
-    // The -f variants: their FORMAT plus arguments are consumed by the codegen
-    // intercept, which hands the whole call to fmt.Sprintf's own lowering.
-    sync_export_method(pkg, t_ty, "Errorf", NULL, 0, void_t, 1);
-    sync_export_method(pkg, t_ty, "Logf",   NULL, 0, void_t, 1);
-    sync_export_method(pkg, t_ty, "Log",   NULL, 0, void_t, 1);
-    sync_export_method(pkg, t_ty, "Fail",  NULL, 0, void_t, 0);
-    // Fatal/Fatalf/FailNow: Error/Errorf/Fail plus a stop. The stop happens in
-    // the runtime, which owns the test's call frame.
-    sync_export_method(pkg, t_ty, "Fatal",   NULL, 0, void_t, 1);
-    sync_export_method(pkg, t_ty, "Fatalf",  NULL, 0, void_t, 1);
-    sync_export_method(pkg, t_ty, "FailNow", NULL, 0, void_t, 0);
-}
-
-// P4.6 (packages-C, C1): mint the Time struct — a single int64 field holding
-// wall-clock nanoseconds since the Unix epoch. Unlike sync's opaque-pointer
-// field (lazy runtime init required — a zero-filled pthread_mutex_t is not
-// portably valid), a plain int64 IS its own valid zero value: `var t
-// time.Time` zero-values to nanos=0 and is immediately meaningful (the Unix
-// epoch), so no lazy-init machinery is needed on the runtime side at all —
-// see src/runtime/time_shim.c, which is a stateless wrap of the platform
-// clock primitives. owner_package is stamped directly here for the same
-// reason sync_make_opaque_struct stamps it: this Type never passes through
-// type_check_type_decl, the ordinary stamping site.
-static Type* time_make_time_struct(const TypeChecker* checker, Package* pkg) {
-    Type* nanos_t = type_checker_get_builtin(checker, TYPE_INT64);
-    if (!nanos_t) return NULL;
-
-    Type* result = type_new(TYPE_STRUCT);
-    if (!result) return NULL;
-    result->data.struct_type.fields = xcalloc(1, sizeof(StructField));
-    if (!result->data.struct_type.fields) { free(result); return NULL; }
-    result->data.struct_type.field_count = 1;
-    result->data.struct_type.fields[0].name = str_dup("_nanos");
-    result->data.struct_type.fields[0].type = nanos_t;
-    result->data.struct_type.fields[0].offset = 0;
-    result->data.struct_type.name = str_dup("Time");
-    result->size = sizeof(int64_t);
-    result->align = sizeof(int64_t);
-    result->owner_package = pkg;
-    return result;
-}
-
-// P4.6 (packages-C, C1): mint the Duration type — Go's `type Duration
-// int64` — via the same named-type clone type_check_type_decl uses for an
-// ordinary user `type MyInt int` (type_checker.c: clone the shared int64
-// builtin singleton rather than mutate it in place, since every other int64
-// value in the program shares that singleton pointer). This gives
-// time.Duration a genuinely distinct Type (so diagnostics print "Duration",
-// and `time.Duration` resolves as a real type name via the same
-// is_builtin=1 export mechanism sync.Mutex uses) while staying int64-KIND
-// compatible for every arithmetic/argument check downstream — those compare
-// operand KIND and WIDTH only (type_check_arithmetic_op,
-// expression_checker.c's numeric argument-compatibility gate), never name
-// identity, which is exactly the effect Go's untyped-constant rule gives
-// `50 * time.Millisecond`.
-static Type* time_make_duration_type(const TypeChecker* checker, Package* pkg) {
-    Type* builtin = type_checker_get_builtin(checker, TYPE_INT64);
-    if (!builtin) return NULL;
-    Type* result = type_copy(builtin);
-    if (!result) return NULL;
-    free(result->name);
-    result->name = str_dup("Duration");
-    result->owner_package = pkg;
-    return result;
-}
-
-// Register `name` -> `type` as an exported TYPE in pkg->exports — same
-// contract as sync_export_type (is_builtin=1 is what lets B1's
-// type_from_ast AST_BASIC_TYPE arm resolve `time.Duration`/`time.Time` as
-// type names, not a same-named value export).
-static void time_export_type(Package* pkg, const char* name, Type* type) {
-    Variable* v = variable_new(name, type, (Position){0, 0, 0, "time"});
-    if (!v) return;
-    v->is_builtin = 1;
-    v->is_initialized = 1;
-    if (!scope_add_variable(pkg->exports, v)) variable_free(v);
-}
-
-// Register a package-level VALUE member (Nanosecond/Microsecond/Millisecond/
-// Second) — is_builtin stays 0, unlike time_export_type above: these names
-// resolve as ordinary VALUES (mirrors math.Pi/os.Args), never as type names,
-// so they must not satisfy the type_from_ast is_builtin=1 gate that
-// time_export_type's Duration/Time exports rely on.
-static void time_export_value(Package* pkg, const char* name, Type* type) {
-    Variable* v = variable_new(name, type, (Position){0, 0, 0, "time"});
-    if (!v) return;
-    v->is_initialized = 1;
-    if (!scope_add_variable(pkg->exports, v)) variable_free(v);
-}
-
-// Register a plain package-level function Variable (Sleep, Now — no
-// receiver splicing, unlike a method). expression_checker.c's package-
-// function-call arm resolves these straight out of pkg->exports by
-// identity, same mechanism as a real source-compiled package's exports.
-static void shim_export_func(Package* pkg, const char* name, Type** param_types,
-                              size_t param_count, Type* return_type) {
-    Type* func_type = type_function(param_types, param_count, return_type);
-    if (!func_type) return;
-    Variable* v = variable_new(name, func_type, (Position){0, 0, 0, "time"});
-    if (!v) return;
-    v->is_initialized = 1;
-    if (!scope_add_variable(pkg->exports, v)) variable_free(v);
-}
-
-// Register a method Variable "T__method" under B2's cross-package mangled-
-// name convention, exactly like sync_export_method, EXCEPT the receiver is
-// a VALUE (`recv_struct` itself), not `type_pointer(recv_struct)` — Go: all
-// of time.Time's methods (UnixNano included) are value receivers, since
-// Time is an immutable value type, unlike every sync primitive (which
-// mutates shared state through a pointer receiver).
-static void time_export_method(Package* pkg, Type* recv_struct, const char* method_name,
-                                Type** param_types, size_t param_count, Type* return_type) {
-    char* mangled = type_method_mangled_name(recv_struct->data.struct_type.name, method_name);
-    if (!mangled) return;
-
-    size_t total = param_count + 1;
-    Type** all_params = malloc(sizeof(Type*) * total);
-    if (!all_params) { free(mangled); return; }
-    all_params[0] = recv_struct;
-    for (size_t i = 0; i < param_count; i++) all_params[i + 1] = param_types[i];
-    Type* func_type = type_function(all_params, total, return_type);
-    free(all_params);
-
-    Variable* v = variable_new(mangled, func_type, (Position){0, 0, 0, "time"});
-    free(mangled);
-    if (!v) return;
-    v->is_initialized = 1;
-    if (!scope_add_variable(pkg->exports, v)) variable_free(v);
-}
-
-// Populate the time package's exports: types Duration/Time, functions
-// Sleep(Duration)/Now() Time, method Time.UnixNano() int64, and the four
-// Duration constants. Mirrors seed_sync_package_exports's structure but
-// every export here is a plain package-level symbol (no receiver splicing)
-// except UnixNano, and UnixNano's receiver is a VALUE (Go: `func (t Time)
-// UnixNano() int64`) rather than sync's uniform pointer receiver — see
-// time_export_method's doc comment. Non-static (declared in types.h) and
-// idempotence-guarded for the same reason seed_sync_package_exports is —
-// see that function's doc comment.
-void seed_time_package_exports(const TypeChecker* checker, Package* pkg) {
-    if (scope_lookup_variable(pkg->exports, "Duration")) return;
-
-    Type* void_t = type_checker_get_builtin(checker, TYPE_VOID);
-    Type* int64_t_ty = type_checker_get_builtin(checker, TYPE_INT64);
-
-    Type* duration_t = time_make_duration_type(checker, pkg);
-    Type* time_t_ty = time_make_time_struct(checker, pkg);
-    if (!duration_t || !time_t_ty) return;
-
-    time_export_type(pkg, "Duration", duration_t);
-    time_export_type(pkg, "Time", time_t_ty);
-
-    Type* sleep_params[] = { duration_t };
-    shim_export_func(pkg, "Sleep", sleep_params, 1, void_t);
-    shim_export_func(pkg, "Now", NULL, 0, time_t_ty);
-
-    // time.After(Duration) <-chan Time. Go's return is a RECEIVE-ONLY channel;
-    // this checker has no directional channel type, so it is an ordinary
-    // `chan Time`. The difference only shows if a program sends to the result,
-    // which Go rejects and this accepts — a divergence worth the simplicity
-    // until directional channels exist, and recorded here rather than silently.
-    //
-    // CHAN_PATTERN_BASIC is the pattern make(chan T) uses
-    // (expression_checker.c:2510), so a `case <-time.After(d)` arm reaches the
-    // ordinary select receive path with no special case anywhere.
-    Type* after_params[] = { duration_t };
-    shim_export_func(pkg, "After", after_params, 1,
-                     type_channel(time_t_ty, CHAN_PATTERN_BASIC));
-
-    time_export_method(pkg, time_t_ty, "UnixNano", NULL, 0, int64_t_ty);
-
-    // Duration constants (Go: Nanosecond=1, Microsecond=1e3, Millisecond=1e6,
-    // Second=1e9). Only the TYPE is seeded here — expression_checker.c's
-    // generic package-export lookup resolves `time.Millisecond` to this
-    // Duration Type with no further checker changes needed (same path Sleep/
-    // Now use). The actual constant VALUE is emitted by a codegen intercept
-    // (composite_codegen.c, math.Pi's pattern) since there is no general
-    // codegen path for an arbitrary package-level exported value member.
-    time_export_value(pkg, "Nanosecond", duration_t);
-    time_export_value(pkg, "Microsecond", duration_t);
-    time_export_value(pkg, "Millisecond", duration_t);
-    time_export_value(pkg, "Second", duration_t);
-}
-
-// P6 M2-B1 (Task 4): plain stdlib-shim import paths a VENDORED SOURCE
-// package's own body may `import` directly (goostd/lanes needs `import
-// "far"`). sync/time are handled separately, NOT via this list: they need
-// bespoke struct/method exports (seed_sync_package_exports/
-// seed_time_package_exports, defined above in this file) rather than a bare
-// marker, so seed_package_own_shim_imports below special-cases them before
-// ever consulting this table. Keep in sync with is_stdlib_shim_import
-// (src/compiler/goo.c) for the entries this list DOES cover.
-static bool type_checker_is_plain_shim_import(const char* path) {
-    static const char* const shim[] = {"fmt", "os", "math", "errors", "far", "qsim"};
+// `strings` and `math` are not in the list: goostd has source for them, and the shim
+// keeps only a part of their functions.
+bool type_checker_is_shim_import(const char* path) {
+    static const char* const shim[] = {"fmt", "os", "errors", "sync", "time", "far", "testing", "qir", "qsim"};
     for (size_t i = 0; i < sizeof(shim) / sizeof(shim[0]); i++) {
         if (strcmp(path, shim[i]) == 0) return true;
     }
     return false;
 }
 
-// P6 M2-B1 (Task 4): seed a TYPE_PACKAGE marker for each plain stdlib-shim
-// package THIS package's own import list names, into the scope
-// type_check_package just pushed for it. Without this, a vendored source
-// package's `import "far"` (or fmt/os/math/errors) never registers `far` as
-// an identifier in ITS OWN scope — goo.c's seed_imported_stdlib_markers only
-// ever seeds markers from the ENTRY (main) file's imports, so a shim used
-// exclusively by a vendored package (never referenced by main directly)
-// previously type-errored as "Undefined variable" regardless of its own
-// `import` line. Scoped to just-this-package's pushed scope (not the shared
-// global scope goo.c seeds main's markers into), so importing "far" in one
-// vendored package does NOT leak visibility of `far` into main or any
-// sibling package that never imported it itself — the same per-file import
-// hygiene Go requires.
-static bool seed_package_own_shim_imports(TypeChecker* checker, ASTNode* imports) {
-    for (ASTNode* imp = imports; imp; imp = imp->next) {
-        if (imp->type != AST_IMPORT_SPEC) continue;
-        ImportSpecNode* spec = (ImportSpecNode*)imp;
-        // sync/time need the bespoke struct/method export builders above,
-        // not a bare marker — handled here, ahead of the plain-shim filter
-        // below, so a vendored/local package's own `import "sync"` (or
-        // "time") resolves inside its own scope exactly like main's does
-        // (P6 M2-B1 Task 10; see type_checker_is_plain_shim_import's doc
-        // comment for why these two are excluded from that table).
-        if (spec->path && strcmp(spec->path, "testing") == 0) {
-            const char* short_name = spec->alias ? spec->alias : spec->path;
-            Package* p = type_checker_add_package(checker, spec->path, short_name);
-            if (!p) return false;
-            seed_testing_package_exports(checker, p);
-            type_checker_seed_package_marker(checker, short_name, p);
-            continue;
-        }
-        // os joined this list when os.File gained a method set (the io arc).
-        // A vendored package that writes through os.Stdout needs File seeded
-        // into ITS OWN scope, exactly like sync — main happening to import os
-        // as well must not be what makes it work (the masked-false-positive
-        // shape recorded in the M2-B1 Task-0 spike note).
-        if (spec->path && strcmp(spec->path, "os") == 0) {
-            const char* short_name = spec->alias ? spec->alias : spec->path;
-            Package* p = type_checker_add_package(checker, spec->path, short_name);
-            if (!p) return false;
-            seed_os_package_exports(checker, p);
-            type_checker_seed_package_marker(checker, short_name, p);
-            continue;
-        }
-        if (spec->path && strcmp(spec->path, "qir") == 0) {
-            const char* short_name = spec->alias ? spec->alias : spec->path;
-            Package* p = type_checker_add_package(checker, spec->path, short_name);
-            if (!p) return false;
-            seed_qir_package_exports(checker, p);
-            type_checker_seed_package_marker(checker, short_name, p);
-            continue;
-        }
-        if (spec->path && (strcmp(spec->path, "sync") == 0 ||
-                           strcmp(spec->path, "time") == 0)) {
-            const char* short_name = spec->alias ? spec->alias : spec->path;
-            Package* p = type_checker_add_package(checker, spec->path, short_name);
-            if (!p) return false;
-            if (strcmp(spec->path, "sync") == 0)
-                seed_sync_package_exports(checker, p);
-            else
-                seed_time_package_exports(checker, p);
-            type_checker_seed_package_marker(checker, short_name, p);
-            continue;
-        }
-        if (!spec->path || !type_checker_is_plain_shim_import(spec->path)) continue;
-        const char* short_name = spec->alias ? spec->alias : spec->path;
-        Package* p = type_checker_add_package(checker, spec->path, short_name);
-        if (!p) {
-            return false;
-        }
-        // Mirrors goo.c's seed_imported_stdlib_markers: a NULL return here
-        // means only "duplicate import of this name" (harmless — the first
-        // marker already covers it) or OOM (already unrecoverable via other
-        // allocations in this same loop), never a reason to abort the
-        // package on its own.
-        type_checker_seed_package_marker(checker, short_name, p);
+// The package that an import names, or NULL when the driver did not compile it (a
+// caller without the driver, such as a unit test, resolves no source package).
+//
+// A shim package has an empty exports scope, because the table of shim_signatures.c
+// knows its functions. That table cannot spell a type with methods, so the packages
+// that have one also get exports. The seeders do nothing the second time.
+static Package* imported_package(TypeChecker* checker, const ImportSpecNode* spec) {
+    if (spec->package_path) {
+        return type_checker_find_package(checker, spec->package_path);
     }
-    return true;
+    if (!spec->path || !type_checker_is_shim_import(spec->path)) {
+        return NULL;
+    }
+    Package* package = type_checker_add_package(checker, spec->path, spec->path);
+    if (strcmp(spec->path, "sync") == 0) {
+        seed_sync_package_exports(checker, package);
+    } else if (strcmp(spec->path, "time") == 0) {
+        seed_time_package_exports(checker, package);
+    } else if (strcmp(spec->path, "os") == 0) {
+        seed_os_package_exports(checker, package);
+    } else if (strcmp(spec->path, "testing") == 0) {
+        seed_testing_package_exports(checker, package);
+    } else if (strcmp(spec->path, "qir") == 0) {
+        seed_qir_package_exports(checker, package);
+    } else {
+        // The signature table has every name of the other packages.
+    }
+    return package;
+}
+
+static const Variable* scope_own_variable(const Scope* scope, const char* name);
+
+// Puts the packages that one file imports into the scope of that file, under the
+// names that the file gives them.
+static int bind_file_imports(TypeChecker* checker, Scope* file_scope, const ASTNode* imports) {
+    Scope* saved_scope = checker->current_scope;
+    checker->current_scope = file_scope;
+    int ok = 1;
+    for (const ASTNode* imp = imports; ok && imp; imp = imp->next) {
+        const ImportSpecNode* spec = (const ImportSpecNode*)imp;
+        Package* package = (imp->type == AST_IMPORT_SPEC) ? imported_package(checker, spec) : NULL;
+        const char* name = spec->alias ? spec->alias : (package ? package->name : NULL);
+        if (!package || (strcmp(name, "_") == 0)) {
+            continue;
+        }
+        const Variable* bound = scope_own_variable(file_scope, name);
+        if (!bound) {
+            type_checker_seed_package_marker(checker, name, package);
+        } else if (bound->package != package) {
+            type_error(checker, imp->pos, "'%s' names two imported packages in this file: \"%s\" and \"%s\"",
+                       name, bound->package->import_path, package->import_path);
+            ok = 0;
+        } else {
+            // The file imports one package two times.
+        }
+    }
+    checker->current_scope = saved_scope;
+    return ok;
+}
+
+// Go does not let a package declare a name that one of its files gives to an import.
+// Without this check the declaration hides the import, in every file.
+static int check_import_names(TypeChecker* checker, const Scope* file_scope, ASTNode** programs, size_t count) {
+    for (const Variable* import = file_scope->variables; import; import = import->next) {
+        for (size_t i = 0; i < count; i++) {
+            for (const ASTNode* decl = ((ProgramNode*)programs[i])->decls; decl; decl = decl->next) {
+                const bool is_type = (decl->type == AST_TYPE_DECL) && ((const TypeDeclNode*)decl)->name &&
+                                     (strcmp(((const TypeDeclNode*)decl)->name, import->name) == 0);
+                if (is_type || decl_binds_name(decl, import->name)) {
+                    type_error(checker, decl->pos, "'%s' is declared here, and it is also the name of the import \"%s\"",
+                               import->name, import->package->import_path);
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+// Makes one scope for each file of a unit, with the imports of that file. Imports are
+// per file, as Go requires: file A must not reach a package that only file B imports,
+// and two files can give one name to two packages.
+//
+// The scope of a file is the PARENT of the current scope, which is the scope of the
+// unit. The check of each file puts its own scope there. As a child it would receive
+// the declarations of the file, and it would be found after those of the unit.
+static int file_scopes_open(TypeChecker* checker, ASTNode** programs, size_t count) {
+    struct FileScopes* files = xcalloc(1, sizeof(*files));
+    files->programs = programs;
+    files->scopes = xcalloc(count, sizeof(Scope*));
+    files->count = count;
+    checker->files = files;
+    for (size_t i = 0; i < count; i++) {
+        files->scopes[i] = scope_new(checker->current_scope->parent);
+        if (!files->scopes[i] ||
+            !bind_file_imports(checker, files->scopes[i], ((ProgramNode*)programs[i])->imports) ||
+            !check_import_names(checker, files->scopes[i], programs, count)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Puts `parent` back above the scope of the unit, and frees the scopes of the files.
+static void file_scopes_close(TypeChecker* checker, Scope* unit_scope, Scope* parent) {
+    unit_scope->parent = parent;
+    struct FileScopes* files = checker->files;
+    checker->files = NULL;
+    for (size_t i = 0; i < files->count; i++) {
+        scope_free(files->scopes[i]);
+    }
+    free(files->scopes);
+    free(files);
 }
 
 // stdlib Phase 0 (Task 4): type-check one imported package in its own scope,
@@ -1765,7 +1399,13 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // and current_package set — the caller unconditionally scope_pop()s and
     // clears current_package, so the push/pop must always balance.
     checker->current_package = pkg;
+    checker->in_codegen = false;
     scope_push(checker);
+    // For qualify_own_shim_call (expression_checker.c). The code generator checks some
+    // expressions again, and only this scope is still there then.
+    if (shim_signature_has_package(pkg->import_path)) {
+        type_checker_seed_package_marker(checker, pkg->import_path, pkg);
+    }
 
     for (size_t i = 0; i < program_count; i++) {
         if (!programs[i] || programs[i]->type != AST_PROGRAM) {
@@ -1782,62 +1422,15 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // resolve_package_dir sorted first. Running the passes per-file instead
     // would make cross-file resolution depend on filename order.
 
-    // P6 M2-B1 Task 4 + multi-file arc: imports are scoped PER FILE, as Go
-    // requires — file A must not reach a package only file B imported.
-    //
-    // The chain is INVERTED from the obvious nesting. A file scope is made the
-    // PARENT of the package scope, not a child:
-    //
-    //     global -> file-import scope (swapped per file) -> package scope
-    //
-    // A child file scope would have been wrong twice over: every top-level
-    // declaration targets checker->current_scope (34 sites in this file alone),
-    // so declarations would land in whichever file scope happened to be current;
-    // and a marker in the package scope would be found BEFORE the file scope on
-    // every lookup, which defeats the hygiene rule completely. As a parent, the
-    // package scope keeps receiving all declarations, and a lookup falls through
-    // to exactly one file's imports. Switching files is a single pointer write.
-    //
-    // pkg_parent is restored before this function returns. That is load-bearing,
-    // not tidiness: scope_pop sets current_scope = old_scope->parent, so leaving
-    // a file scope attached would strand the CALLER one scope away from global
-    // after its single scope_pop (the LIFETIME CONTRACT in types.h).
+    // Each pass puts the scope of the current file above the package scope (see
+    // file_scopes_open). pkg_parent must be back before this function returns: the
+    // caller's scope_pop goes to the parent.
     Scope* pkg_scope = checker->current_scope;
     Scope* pkg_parent = pkg_scope->parent;
-
-    Scope** file_scopes = calloc(program_count, sizeof(Scope*));
-    if (!file_scopes) return 0;
-    for (size_t i = 0; i < program_count; i++) {
-        file_scopes[i] = scope_new(pkg_parent);
-        if (!file_scopes[i]) {
-            for (size_t j = 0; j < i; j++) scope_free(file_scopes[j]);
-            free(file_scopes);
-            return 0;
-        }
-        // seed_package_own_shim_imports seeds into checker->current_scope
-        // (via type_checker_seed_package_marker), so point that at the file
-        // scope for the duration of the seeding and put it straight back.
-        ProgramNode* prog = (ProgramNode*)programs[i];
-        checker->current_scope = file_scopes[i];
-        bool seeded = seed_package_own_shim_imports(checker, prog->imports);
-        checker->current_scope = pkg_scope;
-        if (!seeded) {
-            for (size_t j = 0; j <= i; j++) scope_free(file_scopes[j]);
-            free(file_scopes);
-            return 0;  // scope/current_package left set; caller aborts the build
-        }
+    if (!file_scopes_open(checker, programs, program_count)) {
+        file_scopes_close(checker, pkg_scope, pkg_parent);
+        return 0;  // scope/current_package left set; caller aborts the build
     }
-
-// Every pass below runs under the CURRENT file's imports. Restores the
-// package scope's real parent and releases the file scopes on the way out,
-// so no early return can strand either.
-#define PKG_FILE_SCOPE_CLEANUP()                                   \
-    do {                                                            \
-        pkg_scope->parent = pkg_parent;                             \
-        for (size_t fs = 0; fs < program_count; fs++)               \
-            scope_free(file_scopes[fs]);                            \
-        free(file_scopes);                                          \
-    } while (0)
 
     // Mirror type_check_program's comptime pre-pass so an intra-package
     // `is_comptime` const RHS can resolve forward-declared calls.
@@ -1851,9 +1444,9 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // files first, so a signature in a.go can name a type declared in b.go.
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
-        pkg_scope->parent = file_scopes[i];
+        pkg_scope->parent = checker->files->scopes[i];
         if (!declare_type_shells(checker, prog->decls)) {
-            PKG_FILE_SCOPE_CLEANUP();
+            file_scopes_close(checker, pkg_scope, pkg_parent);
             return 0;  // scope/current_package left set; caller aborts the build
         }
     }
@@ -1866,17 +1459,17 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // argument applies across file boundaries, which is why each of these two
     // loops completes over every file before the next one starts.
     if (!init_order_begin(checker, programs, program_count) ||
-        !check_unit_signatures(checker, programs, program_count, file_scopes)) {
-        PKG_FILE_SCOPE_CLEANUP();
+        !check_unit_signatures(checker, programs, program_count)) {
+        file_scopes_close(checker, pkg_scope, pkg_parent);
         return 0;  // scope/current_package left set; caller aborts
     }
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
-        pkg_scope->parent = file_scopes[i];
+        pkg_scope->parent = checker->files->scopes[i];
         for (ASTNode* decl = prog->decls; decl; decl = decl->next) {
             if (decl->type == AST_FUNC_DECL) {
                 if (!type_check_function_decl(checker, decl)) {
-                    PKG_FILE_SCOPE_CLEANUP();
+                    file_scopes_close(checker, pkg_scope, pkg_parent);
                     return 0;  // scope/current_package left set; caller aborts
                 }
             }
@@ -1884,7 +1477,7 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     }
 
     if (!init_order_finish(checker)) {
-        PKG_FILE_SCOPE_CLEANUP();
+        file_scopes_close(checker, pkg_scope, pkg_parent);
         return 0;  // scope/current_package left set; caller aborts
     }
 
@@ -1897,18 +1490,10 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     package_export_filter(checker->current_scope, pkg->exports, pkg);
     pkg->methods = package_methods(checker->current_scope);
 
-    // The file scopes are released here, before codegen runs, and deliberately
-    // NOT re-seeded as a union into the package scope. Codegen does re-enter the
-    // checker for some expressions, so re-seeding looked necessary — it is not.
-    // Measured, not assumed: with the union removed, a package function calling
-    // fmt.Println compiles and runs, examples/pkg_shim_share_probe (a package
-    // importing sync and time) passes, and far-halo-probe (goostd/lanes, which
-    // needs its own `import "far"`) passes. A package-qualified selector
-    // resolves through stdlib_package_lookup by name at codegen time, not
-    // through this scope chain. Re-seeding would have been dead code carrying a
-    // false claim.
-    PKG_FILE_SCOPE_CLEANUP();
-#undef PKG_FILE_SCOPE_CLEANUP
+    // Codegen has no file scopes. A node that names a package keeps the import path
+    // that this check found (type_checker_named_package).
+    file_scopes_close(checker, pkg_scope, pkg_parent);
+    checker->in_codegen = true;
     return checker->error_count == 0;
 }
 
@@ -2137,7 +1722,7 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) 
     // code resolves to the function's EXPORT COPY, which package_export_filter
     // now stamps with `func_decl_node` (the template, living on the surviving
     // PkgGraph AST) and `owner_pkg` (for package-qualified instance mangling,
-    // `goo_pkg__<pkg>__<base>__n<v>` — comptime_instantiate, monomorphize.c),
+    // `goo_pkg__<path>__<base>__n<v>` — comptime_instantiate, monomorphize.c),
     // so the main-pass monomorphizer resolves and emits the instance without
     // touching the torn-down package scope; (b) a SAME-package INTERNAL comptime
     // call — whose bare-name callee is the inner-scope Variable that scope_pop
@@ -3589,7 +3174,7 @@ int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
 // (#517). The walk reads identifiers and package selectors under unary and
 // binary operators only. A call is left to the paths that fold it or refuse
 // it, because `len(a)` of an array variable is a constant in Go.
-static const ASTNode* const_value_reads_variable(TypeChecker* checker, const ASTNode* expr) {
+static const ASTNode* const_value_reads_variable(TypeChecker* checker, ASTNode* expr) {
     if (!expr) {
         return NULL;
     }
@@ -3612,9 +3197,9 @@ static const ASTNode* const_value_reads_variable(TypeChecker* checker, const AST
             return (exported && exported->is_package_var) ? expr : NULL;
         }
         case AST_UNARY_EXPR:
-            return const_value_reads_variable(checker, ((const UnaryExprNode*)expr)->operand);
+            return const_value_reads_variable(checker, ((UnaryExprNode*)expr)->operand);
         case AST_BINARY_EXPR: {
-            const BinaryExprNode* b = (const BinaryExprNode*)expr;
+            BinaryExprNode* b = (BinaryExprNode*)expr;
             const ASTNode* left = const_value_reads_variable(checker, b->left);
             return left ? left : const_value_reads_variable(checker, b->right);
         }
@@ -4781,6 +4366,10 @@ int type_check_for_stmt(TypeChecker* checker, ASTNode* stmt) {
                 scope_pop(checker);
                 return 0;
             }
+            if (!type_check_can_receive(checker, range_type, "range over", for_stmt->range_expr->pos)) {
+                scope_pop(checker);
+                return 0;
+            }
             elem_type = range_type->data.channel.element_type;
             if (!elem_type) {
                 type_error(checker, for_stmt->range_expr->pos,
@@ -5935,11 +5524,11 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
 #undef SWITCH_DUP_CASE_MAX_VALUES
 
 // go and defer make a value of the function, and a C function has none.
-static bool reject_extern_statement(TypeChecker* checker, const ASTNode* call, const char* statement) {
+static bool reject_extern_statement(TypeChecker* checker, ASTNode* call, const char* statement) {
     if (call->type != AST_CALL_EXPR) {
         return true;
     }
-    const Variable* function = type_check_extern_callee(checker, ((const CallExprNode*)call)->function);
+    const Variable* function = type_check_extern_callee(checker, ((CallExprNode*)call)->function);
     if (!function) {
         return true;
     }
@@ -6128,6 +5717,8 @@ int type_check_select_stmt(TypeChecker* checker, ASTNode* stmt) {
                 } else if (chan_t->kind != TYPE_CHANNEL) {
                     type_error(checker, send->left->pos,
                                "select send requires a channel, got %s", type_to_string(chan_t));
+                    ok = 0;
+                } else if (!type_check_can_send(checker, chan_t, "send to", send->left->pos)) {
                     ok = 0;
                 } else {
                     Type* val_t = type_check_expression(checker, send->right);
@@ -6469,25 +6060,22 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             // type_check_selector_expr (expression_checker.c), but for a
             // TYPE position instead of an expression position.
             if (basic->package) {
-                Variable* pkg_marker = type_checker_lookup_variable(checker, basic->package);
-                if (!pkg_marker || !pkg_marker->type || pkg_marker->type->kind != TYPE_PACKAGE) {
+                Package* package = type_checker_named_package(checker, basic->package, &basic->package_path);
+                if (!package) {
                     type_error(checker, type_node->pos, "Unknown package '%s'", basic->package);
                     return NULL;
                 }
                 // A hardcoded stdlib-shim package (fmt, os, math, errors) is
                 // seeded with a real Package* but an EMPTY exports scope (no
                 // source was ever type-checked into it — see
-                // seed_imported_stdlib_markers/is_stdlib_shim_import in
-                // goo.c) — so the lookup below cleanly misses for every shim
+                // imported_package) — so the lookup below cleanly misses for every shim
                 // symbol and falls through to the same "no exported type"
                 // diagnostic, rather than crashing. A source package's
                 // exports scope only ever holds CAPITALISED top-level names
                 // (package_export_filter), so a lowercase `basic->name`
                 // (`shapes.point`) also misses here and gets the identical
                 // diagnostic — no separate "unexported" message is needed.
-                Variable* exp = pkg_marker->package
-                    ? scope_lookup_variable(pkg_marker->package->exports, basic->name)
-                    : NULL;
+                Variable* exp = scope_lookup_variable(package->exports, basic->name);
                 // Guard against a VALUE export (an exported package-level
                 // var/const, or a function) silently resolving as a type —
                 // e.g. `var x shapes.Version` where Version is `var Version
@@ -7105,7 +6693,8 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
             ChanTypeNode* chan = (ChanTypeNode*)type_node;
             Type* element_type = type_from_ast(checker, chan->element_type);
             if (!element_type) return NULL;
-            return type_channel(element_type, chan->pattern);
+            return (chan->direction == CHANNEL_BOTH) ? type_channel(element_type, chan->pattern)
+                                                     : type_directed_channel(element_type, chan->direction);
         }
         
         case AST_POINTER_TYPE: {

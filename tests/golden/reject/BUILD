@@ -62,6 +62,8 @@ _REJECT_PKG_DIRS = {
     "iface_unexported_method_reject": ["rejmarkpkg"],
     "init_cycle_pkg_reject": ["rejinitcycle"],
     "iface_unexported_value_reject": ["rejmarkpkg"],
+    "import_name_declared_reject": ["samepkg"],
+    "import_two_packages_reject": ["samepkg"],
     "multifile_diag_position_reject": ["multifilebad"],
     "multifile_import_hygiene_reject": ["hygienepkg"],
     "pkg_const_call_arg_overflow_reject": ["rejconstpkg"],

@@ -332,13 +332,18 @@ static int qasm3_operand(Qasm3Ctx* ctx, ASTNode* expr, Position fallback,
 static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt);
 static void qasm3_walk_body(Qasm3Ctx* ctx, ASTNode* body);
 
+// True for a selector on the package with this import path. The type checker found the
+// package. The name before the dot can be an alias, a variable or a user package.
+static bool is_package_member(const SelectorExprNode* sel, const char* path) {
+    return sel->package_path && (strcmp(sel->package_path, path) == 0);
+}
+
 static void qasm3_handle_call(Qasm3Ctx* ctx, CallExprNode* call, const char* lhs_name) {
     if (!call || !call->function) return;
 
     if (call->function->type == AST_SELECTOR_EXPR) {
-        SelectorExprNode* sel = (SelectorExprNode*)call->function;
-        if (sel->expr && sel->expr->type == AST_IDENTIFIER &&
-            strcmp(((IdentifierNode*)sel->expr)->name, "qir") == 0) {
+        const SelectorExprNode* sel = (const SelectorExprNode*)call->function;
+        if (is_package_member(sel, "qir")) {
             const char* op = sel->selector;
             if (strcmp(op, "Alloc") == 0) {
                 int64_t q = qasm3_alloc_qubit(ctx);
@@ -573,6 +578,7 @@ static int qasm3_is_store_op(TokenType op) {
         case TOKEN_XOR_ASSIGN:
         case TOKEN_LSHIFT_ASSIGN:
         case TOKEN_RSHIFT_ASSIGN:
+        case TOKEN_AND_NOT_ASSIGN:
             return 1;
         default:
             return 0;
@@ -669,14 +675,10 @@ static int qasm3_scan_call(Qasm3Ctx* ctx, CallExprNode* call) {
     GOO_ASSERT(call != NULL);
     ASTNode* fn = call->function;
     if (fn && fn->type == AST_SELECTOR_EXPR) {
-        SelectorExprNode* sel = (SelectorExprNode*)fn;
-        if (sel->expr && sel->expr->type == AST_IDENTIFIER && sel->selector) {
-            const char* pkg = ((IdentifierNode*)sel->expr)->name;
-            const bool is_qir = (strcmp(pkg, "qir") == 0);
-            if ((is_qir && strcmp(sel->selector, "ReadResult") == 0) ||
-                strcmp(pkg, "fmt") == 0) {
-                return qasm3_scan_list(ctx, call->args);
-            }
+        const SelectorExprNode* sel = (const SelectorExprNode*)fn;
+        const bool is_read = is_package_member(sel, "qir") && (strcmp(sel->selector, "ReadResult") == 0);
+        if (is_read || is_package_member(sel, "fmt")) {
+            return qasm3_scan_list(ctx, call->args);
         }
         return 0;
     }
@@ -870,8 +872,8 @@ static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
             if (ifs->condition && ifs->condition->type == AST_CALL_EXPR) {
                 CallExprNode* c = (CallExprNode*)ifs->condition;
                 if (c->function && c->function->type == AST_SELECTOR_EXPR) {
-                    SelectorExprNode* sel = (SelectorExprNode*)c->function;
-                    if (sel->selector && strcmp(sel->selector, "ReadResult") == 0) {
+                    const SelectorExprNode* sel = (const SelectorExprNode*)c->function;
+                    if (is_package_member(sel, "qir") && strcmp(sel->selector, "ReadResult") == 0) {
                         int64_t bit = 0;
                         if (!qasm3_operand(ctx, c->args, c->base.pos, QASM3_VAR_RESULT, &bit)) return;
                         size_t saved_len = ctx->len;
@@ -932,7 +934,7 @@ static void qasm3_walk_stmt(Qasm3Ctx* ctx, ASTNode* stmt) {
             if (ifs->condition && ifs->condition->type == AST_CALL_EXPR) {
                 CallExprNode* mc = (CallExprNode*)ifs->condition;
                 if (mc->function && mc->function->type == AST_SELECTOR_EXPR &&
-                    ((SelectorExprNode*)mc->function)->selector != NULL &&
+                    is_package_member((SelectorExprNode*)mc->function, "qir") &&
                     strcmp(((SelectorExprNode*)mc->function)->selector, "MeasureReset") == 0) {
                     if (qasm3_scan_classical(ctx, ifs->then_stmt) &&
                         qasm3_scan_classical(ctx, ifs->else_stmt)) {

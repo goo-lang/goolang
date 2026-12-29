@@ -1,0 +1,10 @@
+--- a/goostd/container/list/list.go
++++ b/goostd/container/list/list.go
+@@ -111,6 +111,7 @@ func (l *List) remove(e *Element) {
+ 	e.next = nil // avoid memory leaks
+ 	e.prev = nil // avoid memory leaks
+ 	e.list = nil
++	l.root.Value = &Element{} // mutation: one more block for each Remove
+ 	l.len--
+ }
+ 

@@ -74,23 +74,102 @@ generics, HKT, type-level programming, protocol-oriented programming) are
 NOT in `bin/goo` (unlinked in P5.6, kept only behind standalone test
 targets) — do not describe them as shipped features.
 
+## Imports and package names
+
+The name of a package is not unique in a program. Its import path is.
+
+- An import binds a name in its own file only. Two files can give one name to two
+  packages. A second package with the same name in one file, and a declaration with the
+  name of an import, are errors, as in Go.
+- `p`, `./p` and `.//p/` are one package, and so are `unicode/utf8` and `utf8`. A user
+  directory with the path of a standard package keeps its `./`: `./strings`.
+- The checker writes the import path into each node that names a package, and code
+  generation reads only that path (`type_checker_named_package`). A pass that compares the
+  name before a dot, or `Package.name`, takes one package for another (#654, #657, #659).
+- A symbol is `goo_pkg__<import path>__<name>` (`codegen_pkg_mangled_symbol`). A `_` in the
+  path that could look like the separator is `%5f`, and `%` is `%25`.
+
+## Order of evaluation
+
+The Go specification does not set the order of a variable read and a call in one expression.
+Goo follows the Go compiler (`src/codegen/held_calls.c`):
+
+- The calls run first, in the order of the source. Then the variables, fields and elements
+  are read. `x + f()` adds the `x` that `f` leaves.
+- These run in the order of the source, as a call does: a receive, a type assertion, a slice
+  expression, `len`, `append`, `&&`, `||`, and in Goo also `try`, `catch` and `x++` as a
+  value. Their own operands follow the first rule.
+- A statement with more than one expression, for example `return x, f()`, runs all of its
+  calls first. Each entry of a map literal is one unit.
+- Go copies some values in the order of the source when it puts them in an interface:
+  `f(x == 1, g())` with an `any` parameter compares the `x` before `g` changes it. This is
+  true for a value with no address (`a == b`, `T{x}`, `&T{x}`, `m[k]`), but not when it is a
+  string, a slice, or a number of 2, 4 or 8 bytes. A map key that is not a string or such a
+  number has the same rule.
+- Go has two orders for a local variable that goes into an interface, and for a map literal
+  with interface values: one when it inlines the call, and one when it does not. Goo has the
+  second one, that of `go build -gcflags=-l`.
+- When both sides of an assignment fail, the value stops the program and not the target:
+  `s[k] = s[r]` names `r`. In `s[k] += s[r]` it is the target, but not for a map.
+- A tuple assignment evaluates its values before it checks its targets. When two parts of
+  one tuple assignment fail, Go can report the other one: its order depends on the variables
+  that the statement stores into.
+
+Gated by `examples/read_after_*.goo`, `examples/read_into_interface.goo` and
+`examples/fault_order_*.goo`, and by the random programs of `tools/go_compare.py`.
+
+## Channel directions
+
+`chan<- T` is a send-only channel and `<-chan T` is a receive-only channel, with the
+rules of Go. Only the checker knows a direction: the runtime has one kind of channel.
+
+- A `chan T` converts to a channel with one direction where a value gets a type: an
+  assignment, an argument, a result, a field, or an element. The reverse is an error, and
+  so is `[]chan T` for `[]<-chan T`.
+- A receive or a `range` needs a channel that is not send-only. A send or `close` needs a
+  channel that is not receive-only.
+- `<-` belongs to the leftmost `chan`: `chan <-chan T` is `chan<- (chan T)`. Write
+  `chan (<-chan T)` for the other type. Goo accepts parentheses only around the element
+  of a channel, and not around other types.
+- The direction is a part of the type in an interface value, a type switch and a method
+  signature.
+- `time.After` gives `<-chan time.Time`.
+- Not supported: a conversion with parentheses, `(<-chan T)(c)`. Assign the channel to a
+  variable of that type.
+- A type parameter gets its type from the first argument, and a later argument does not
+  convert: `f(r, c)` is refused for `func f[T any](a, b T)` if `r` is a `<-chan int` and
+  `c` is a `chan int`. Assign `c` to a `<-chan int` first.
+
+Gated by `examples/chan_directions.goo`, `tests/golden/reject/chan_*` and
+`//tests/unit/types:channel_direction_test`.
+
 ## `extern "C"`
 
 `extern "C" func toupper(c int32) int32` declares a C function. `extern` stays an
 ordinary identifier, and `gofmt` rejects such a file. The rules are in
 `src/types/extern_check.c`, and the code is in `src/codegen/extern_codegen.c`.
 
-- The types that cross are the integers with a fixed width, `bool`, `*T`, and named types
-  over these. `size_t` is a type of an extern declaration only: `uint64` in Goo, with the
-  width of a pointer at the call. A value that does not fit panics.
+- The types that cross are the integers with a fixed width, `float32`, `float64`, `bool`,
+  `*T`, and named types over these. `size_t` is a type of an extern declaration only:
+  `uint64` in Goo, with the width of a pointer at the call. A value that does not fit panics.
   `int`, and a pointer to it, is refused, because C `int` has 32 bits. The checker does
   not look into a struct, or at a pointer in the variable part: an `int` there has 64 bits.
 - A `string` parameter takes only a constant string.
-- `args ...any` makes a C variadic call. A constant has 32 bits. `int` and `int64` are one
-  type in the checker, so a 64-bit value is written `int64(x)` or `uint64(x)`.
+- `args ...any` makes a C variadic call. An integer constant has 32 bits. `int` and `int64`
+  are one type in the checker, so a 64-bit value is written `int64(x)` or `uint64(x)`. Each
+  float is a `double` there, also a `float32`, as in C.
+- **Goo does not read a C header.** Each parameter and the result must have the width and the
+  kind of the C function. With `float32` for a C `double`, or an integer for a float, the
+  call compiles and the value is wrong, with no message.
+- For BLAS, declare the `cblas_` functions. A Fortran function with a `REAL` result, such as
+  `sdot_`, returns a C `float` from one Fortran compiler and a `double` from another.
+- A kernel target (`--target`) refuses a float in an extern declaration and in the variable
+  part. Goo has soft floats there. On i386, C returns a float in a floating-point register,
+  and soft floats do not use one.
 - The symbol is the C name, also in an imported package. A C function can only be called.
 - A pointer that goes to C escapes, and Goo does not release a result of C. In a
   freestanding object, take the address of a package variable: a local that escapes needs
   the heap.
 - C runs outside the scheduler: a C function that blocks holds its worker thread, and
-  `--sim` neither orders nor replays what it does.
+  `--sim` neither orders nor replays what it does. One seed gives one schedule of the Goo
+  part. A library with its own threads, or with another result in each run, still differs.

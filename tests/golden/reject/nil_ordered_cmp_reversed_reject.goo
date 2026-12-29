@@ -3,7 +3,7 @@
 // already safe by the fallback's asymmetry, and identifies `nil < p` as the
 // actual new-code risk: type_compatible's nil-assignability arm (types.c)
 // could in principle let this slip through the generic comparison fallback
-// if the ordered-comparison guard (expression_helpers.c) ever regressed.
+// if the ordered-comparison guard (operator_types.c) ever regressed.
 // Go: "invalid operation: nil < p (operator < not defined on untyped nil)".
 // This fixture is the regression pin nil_ordered_cmp_reject.goo (forward
 // direction only) was missing.

@@ -137,6 +137,7 @@ static void ast_node_free_one(ASTNode* node) {
             ImportSpecNode* imp = (ImportSpecNode*)node;
             free(imp->path);
             free(imp->alias);
+            free(imp->package_path);
             break;
         }
         case AST_FUNC_DECL: {
@@ -685,6 +686,7 @@ ASTNode* ast_type_clone(const ASTNode* node) {
             // via reinterpret_grouped_names) keeps its `pkg.Type` identity
             // instead of silently degrading to an unqualified lookup.
             c->package = s->package ? xstrdup(s->package) : NULL;
+            c->package_path = s->package_path;
             return (ASTNode*)c;
         }
         case AST_SLICE_TYPE: {
@@ -709,6 +711,7 @@ ASTNode* ast_type_clone(const ASTNode* node) {
             c->element_type = ast_type_clone(s->element_type);
             c->pattern = s->pattern;
             c->endpoint = s->endpoint ? xstrdup(s->endpoint) : NULL;
+            c->direction = s->direction;
             return (ASTNode*)c;
         }
         case AST_POINTER_TYPE: {

@@ -41,6 +41,7 @@ static ASTNode* make_embedded_field(ASTNode* pkg_node, ASTNode* ident_node,
     basic->package = pkg_node
         ? strdup(((IdentifierNode*)pkg_node)->name)
         : NULL;
+    basic->package_path = NULL;
     ASTNode* ty = (ASTNode*)basic;
     if (is_pointer) {
         PointerTypeNode* ptr = (PointerTypeNode*)malloc(sizeof(PointerTypeNode));
@@ -164,13 +165,17 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 // Operators and punctuation
 %token PLUS "'+'" MINUS "'-'" MULTIPLY "'*'" DIVIDE "'/'" MODULO "'%'"
 %token ASSIGN "'='" SHORT_ASSIGN "':='" PLUS_ASSIGN "'+='" MINUS_ASSIGN "'-='" MUL_ASSIGN "'*='" DIV_ASSIGN "'/='" MOD_ASSIGN "'%='"
-%token AND_ASSIGN "'&='" OR_ASSIGN "'|='" XOR_ASSIGN "'^='" LSHIFT_ASSIGN "'<<='" RSHIFT_ASSIGN "'>>='"
+%token AND_ASSIGN "'&='" OR_ASSIGN "'|='" XOR_ASSIGN "'^='" LSHIFT_ASSIGN "'<<='" RSHIFT_ASSIGN "'>>='" AND_NOT_ASSIGN "'&^='"
 %token EQ "'=='" NE "'!='" LT "'<'" LE "'<='" GT "'>'" GE "'>='"
 %token AND "'&&'" OR "'||'" NOT "logical not"
 %token BIT_AND "'&'" BIT_OR "'|'" BIT_XOR "'^'" BIT_NOT "'~'" LSHIFT "'<<'" RSHIFT "'>>'"
 %token AND_NOT "'&^'"  // &^  (Go bit-clear / and-not)
 %token INCREMENT "'++'" DECREMENT "'--'"
 %token ARROW "'<-'"
+// `chan` and `<-` in sequence, in either order: the lexer bridge joins them
+// (join_channel_arrow). `chan <-chan T` is a send-only channel in Go, and the parser
+// cannot decide that with one token of lookahead.
+%token CHAN_SEND "'chan<-'" CHAN_RECEIVE "'<-chan'"
 
 // Goo Extension Operators
 %token BANG "'!'" QUESTION "'?'" TRY_OP "try operator" CATCH_OP "catch operator" DEREF "'@'"
@@ -221,7 +226,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 %type <node> parallel_reduce_expr barrier_call atomic_expr thread_local_decl
 %type <node> expression primary_expr unary_expr postfix_expr binary_expr
 %type <node> call_expr index_expr selector_expr
-%type <node> type type_name array_type slice_type map_type chan_type
+%type <node> type type_name array_type open_array_type slice_type map_type chan_type chan_element
 %type <node> type_call_arg
 %type <node> func_type pointer_type reference_type unsafe_ptr_type
 %type <node> struct_type struct_field_list struct_field field_name_tail
@@ -245,7 +250,7 @@ static ASTNode* make_grouped_field(ASTNode* first, ASTNode* tail, ASTNode* type)
 // Operator precedence (lowest to highest)
 %left COMMA
 %right TRY CATCH  // Try/catch expressions (low precedence)
-%right ASSIGN SHORT_ASSIGN PLUS_ASSIGN MINUS_ASSIGN MUL_ASSIGN DIV_ASSIGN MOD_ASSIGN AND_ASSIGN OR_ASSIGN XOR_ASSIGN LSHIFT_ASSIGN RSHIFT_ASSIGN
+%right ASSIGN SHORT_ASSIGN PLUS_ASSIGN MINUS_ASSIGN MUL_ASSIGN DIV_ASSIGN MOD_ASSIGN AND_ASSIGN OR_ASSIGN XOR_ASSIGN LSHIFT_ASSIGN RSHIFT_ASSIGN AND_NOT_ASSIGN
 %right QUESTION COLON  // Ternary operator (if we add it)
 // Binary operator precedence matches Go exactly (go.dev/ref/spec#Operator_precedence),
 // lowest to highest. Getting this right is a hard requirement for compiling real
@@ -1262,6 +1267,7 @@ simple_stmt:
     | expression XOR_ASSIGN expression    { $$ = compound_assign_stmt($1, TOKEN_XOR_ASSIGN, $3, POS(@$)); }
     | expression LSHIFT_ASSIGN expression { $$ = compound_assign_stmt($1, TOKEN_LSHIFT_ASSIGN, $3, POS(@$)); }
     | expression RSHIFT_ASSIGN expression { $$ = compound_assign_stmt($1, TOKEN_RSHIFT_ASSIGN, $3, POS(@$)); }
+    | expression AND_NOT_ASSIGN expression { $$ = compound_assign_stmt($1, TOKEN_AND_NOT_ASSIGN, $3, POS(@$)); }
     // Assignment and short declaration with two or more names on the left:
     // `a, b = b, a`, `s[i], s[j] = s[j], s[i]`, `a, b, c := 1, 2, 3`,
     // `x, ok, s := f()`. Targets are full expressions, so the LHS shares the
@@ -2320,7 +2326,8 @@ call_expr:
 // slice_type/chan_type are the type forms make() needs (make(chan T[, n])
 // mirrors make([]T, n)'s capacity-arg shape); other type forms (struct_type,
 // ...) are deliberately not included here. CHAN is not in primary_expr's
-// first set (no expression production starts with it), so this addition is
+// first set (no expression production starts with it, nor with CHAN_SEND or
+// CHAN_RECEIVE), so this addition is
 // disjoint from make()'s ordinary-call alternatives on the first token —
 // unlike map_type/slice_type, which need the LALR lookahead split described
 // above.
@@ -2796,6 +2803,17 @@ slice_lit:
     | array_type LBRACE RBRACE {
         $$ = array_lit_new(NULL, $1);
     }
+    /* `[...]T{e...}`: open_array_type is no `type`, so `var a [...]int` stays a
+       syntax error, as it is an error in Go. */
+    | open_array_type LBRACE composite_elem_list RBRACE {
+        $$ = array_lit_new($3, $1);
+    }
+    | open_array_type LBRACE composite_elem_list COMMA RBRACE {
+        $$ = array_lit_new($3, $1);
+    }
+    | open_array_type LBRACE RBRACE {
+        $$ = array_lit_new(NULL, $1);
+    }
     ;
 
 /* The VALUE of a typed array/slice composite-literal element: either an
@@ -2856,6 +2874,7 @@ type_name:
         IdentifierNode* ident = (IdentifierNode*)$1;
         basic->name = strdup(ident->name);
         basic->package = NULL;
+        basic->package_path = NULL;
         ast_node_free($1);
         $$ = (ASTNode*)basic;
     }
@@ -2875,6 +2894,7 @@ type_name:
         IdentifierNode* pkg_ident = (IdentifierNode*)$1;
         IdentifierNode* name_ident = (IdentifierNode*)$3;
         basic->package = strdup(pkg_ident->name);
+        basic->package_path = NULL;
         basic->name = strdup(name_ident->name);
         ast_node_free($1);
         ast_node_free($3);
@@ -2883,17 +2903,12 @@ type_name:
     ;
 
 array_type:
-    LBRACKET expression RBRACKET type {
-        ArrayTypeNode* array = (ArrayTypeNode*)malloc(sizeof(ArrayTypeNode));
-        array->base.type = AST_ARRAY_TYPE;
-        array->base.pos = POS(@$);
-        array->base.node_type = NULL;
-        array->base.next = NULL;
-        array->base.tail = NULL;
-        array->length = $2;
-        array->element_type = $4;
-        $$ = (ASTNode*)array;
-    }
+    LBRACKET expression RBRACKET type { $$ = array_type_new($2, $4, POS(@$)); }
+    ;
+
+/* The checker finds the length from the elements (AST_ARRAY_LITERAL). */
+open_array_type:
+    LBRACKET ELLIPSIS RBRACKET type { $$ = array_type_new(NULL, $4, POS(@$)); }
     ;
 
 slice_type:
@@ -2928,7 +2943,7 @@ map_type:
     ;
 
 chan_type:
-    CHAN type {
+    CHAN chan_element {
         ChanTypeNode* chan = ast_chan_type_new($2, CHAN_PATTERN_BASIC, POS(@$));
         $$ = (ASTNode*)chan;
     }
@@ -2936,6 +2951,19 @@ chan_type:
         ChanTypeNode* chan = ast_chan_type_new($3, (ChannelPattern)$1, POS(@$));
         $$ = (ASTNode*)chan;
     }
+    | CHAN_SEND chan_element {
+        $$ = (ASTNode*)ast_directed_chan_type_new($2, CHANNEL_SEND_ONLY, POS(@$));
+    }
+    | CHAN_RECEIVE chan_element {
+        $$ = (ASTNode*)ast_directed_chan_type_new($2, CHANNEL_RECEIVE_ONLY, POS(@$));
+    }
+    ;
+
+// The parentheses let a program write `chan (<-chan T)`. No type begins with `(`, so
+// they cause no conflict here.
+chan_element:
+    type { $$ = $1; }
+    | LPAREN type RPAREN { $$ = $2; }
     ;
 
 chan_pattern:

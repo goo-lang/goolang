@@ -17,6 +17,7 @@
 #include "types.h"
 #include "local_escape.h"
 #include "../goo_check.h"
+#include "seed_imports.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -304,7 +305,7 @@ static TestRow rows[] = {
         //
         // That zero looked wrong against PR #255, whose headline was the
         // map-key sink, so it was checked: assign_to_lvalue handles the WRITE
-        // `m[k] = v` through mark_lvalue_subscripts (sink #2b) and never routes
+        // `m[k] = v` through mark_lvalue_parts (sink #2b) and never routes
         // through this arm. This arm is the READ, `v := xs[i]`, and nothing
         // exercised it.
         //
@@ -329,7 +330,7 @@ static TestRow rows[] = {
         //
         // WHAT CHANGED. escape_expr_taint's AST_INDEX_EXPR arm no longer unions
         // the INDEX's taint into a READ's result. On a WRITE the key is still
-        // marked, from the lvalue side, by mark_lvalue_subscripts, when the map
+        // marked, from the lvalue side, by mark_lvalue_parts, when the map
         // keeps it (rows 31, 39 and 75).
         //
         // WHY IT IS SOUND. `m[k]` yields the STORED VALUE. No expression makes
@@ -526,7 +527,7 @@ static TestRow rows[] = {
         // is a box that points at the string, so a released `k` dangles inside
         // a live map.
         //
-        // mark_lvalue_subscripts runs AFTER the subtraction and on its own
+        // mark_lvalue_parts runs AFTER the subtraction and on its own
         // path, so `k` is marked by the key sink and not by rhs_taint. A
         // subtraction written over the whole assignment instead of over
         // rhs_taint alone turns this row red. The key was a string before issue
@@ -1311,6 +1312,128 @@ static TestRow rows[] = {
                { .name = "b", .expected_escapes = true,
                  .expected_reasons = ESCAPE_REASON_SUBSCRIPT_STORE, .check_reasons = true } }, 2
     },
+    {
+        // A call in the TARGET of an assignment has the same sinks as any other call.
+        78, "*hold(p) = 7, hold stores its parameter -> CALL_RETAIN",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "func hold(t *T) *int {\n"
+        "    G = t\n"
+        "    return &t.v\n"
+        "}\n"
+        "func f() {\n"
+        "    p := &T{v: 1}\n"
+        "    *hold(p) = 7\n"
+        "}\n",
+        "f", { { "p", true, ESCAPE_REASON_CALL_RETAIN, true } }, 1
+    },
+    {
+        // The other two forms that assign.
+        79, "*hold(p) += 6 and *hold(q), x = 7, 1 -> CALL_RETAIN",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "func hold(t *T) *int {\n"
+        "    G = t\n"
+        "    return &t.v\n"
+        "}\n"
+        "func f() int {\n"
+        "    p := &T{v: 1}\n"
+        "    q := &T{v: 1}\n"
+        "    x := 0\n"
+        "    *hold(p) += 6\n"
+        "    *hold(q), x = 7, 1\n"
+        "    return x\n"
+        "}\n",
+        "f", { { "p", true, ESCAPE_REASON_CALL_RETAIN, true },
+               { "q", true, ESCAPE_REASON_CALL_RETAIN, true } }, 2
+    },
+    {
+        // CONTROL: the walk of a target must not mark the variables in it.
+        80, "a store through a pointer, with no call -> false",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "type Out struct { in T }\n"
+        "func (t *T) reg() { G = t }\n"
+        "func f() {\n"
+        "    p := &Out{}\n"
+        "    q := &p.in\n"
+        "    p.in.v = 1\n"
+        "    *q = T{v: 2}\n"
+        "}\n",
+        "f", { { "p", false, 0, true } }, 1
+    },
+    {
+        // The base of the method value is a struct VALUE, behind the pointer q.
+        81, "q := &p.in; g := q.in.reg; g() -> p escapes",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "type Out struct { in T }\n"
+        "func (t *T) reg() { G = t }\n"
+        "type Top struct { mid Out }\n"
+        "func f() {\n"
+        "    p := &Top{}\n"
+        "    q := &p.mid\n"
+        "    g := q.in.reg\n"
+        "    g()\n"
+        "}\n",
+        "f", { { "p", true, ESCAPE_REASON_CALLEE_VALUE, true } }, 1
+    },
+    {
+        // The receiver is a copy, and the copy holds p.
+        82, "h := H{p: p}; g := h.keep; g() -> p escapes",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "type H struct { p *T }\n"
+        "func (h H) keep() { G = h.p }\n"
+        "func (h *H) read() int { return h.p.v }\n"
+        "func f() {\n"
+        "    p := &T{v: 1}\n"
+        "    h := H{p: p}\n"
+        "    g := h.keep\n"
+        "    g()\n"
+        "}\n",
+        "f", { { "p", true, ESCAPE_REASON_CALLEE_VALUE, true } }, 1
+    },
+    {
+        // CONTROL: param_escape proves that read keeps and returns nothing, so h stays on
+        // the stack and p can be released.
+        83, "g := h.read; g(), read keeps nothing -> false",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "type H struct { p *T }\n"
+        "func (h H) keep() { G = h.p }\n"
+        "func (h *H) read() int { return h.p.v }\n"
+        "func f() int {\n"
+        "    p := &T{v: 1}\n"
+        "    h := H{p: p}\n"
+        "    g := h.read\n"
+        "    return g()\n"
+        "}\n",
+        "f", { { "p", false, 0, true }, { "h", false, 0, true } }, 2
+    },
+    {
+        // CONTROL: the read of a field binds no receiver.
+        84, "g := b.fn, a function in a FIELD -> false",
+        "package main\n"
+        "type T struct { v int }\n"
+        "var G *T\n"
+        "type B struct { fn func()\n"
+        " p *T }\n"
+        "func nop() { }\n"
+        "func f() {\n"
+        "    p := &T{v: 1}\n"
+        "    b := B{fn: nop, p: p}\n"
+        "    g := b.fn\n"
+        "    g()\n"
+        "}\n",
+        "f", { { "p", false, 0, true } }, 1
+    },
 };
 
 
@@ -1403,6 +1526,7 @@ int main(void) {
         // fail type-checking, which must not stop the analysis.
         TypeChecker* checker = type_checker_new();
         if (checker) {
+            seed_imports(checker, ast_root);
             type_check_program(checker, ast_root);
         }
 

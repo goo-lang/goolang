@@ -1,0 +1,2 @@
+# Presence makes a definite leak a valgrind error (scripts/arc_uaf_probe.sh).
+# Each string of this program belongs to one slice, so a leak is an element release that is missing.

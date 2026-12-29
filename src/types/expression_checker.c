@@ -2,6 +2,7 @@
 #include "types.h"
 #include "extern_check.h"
 #include "embedding.h"
+#include "src/types/operator_types.h"
 #include "shim_signatures.h"  // P4.1: declarative stdlib-shim call signatures
 #include "comptime.h"  // comptime_context_lookup_func: order-independent func registry
 #include <stdlib.h>
@@ -640,8 +641,11 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
                 type_error(checker, expr->pos, "array literal: unknown element type");
                 return NULL;
             }
-            uint64_t n = 0;
-            if (!at->length || !goo_fold_const_int_ctx(checker, at->length, &n)) {
+            // `[...]T{e...}`: the elements give the length. Codegen gives LLVM a
+            // length of 32 bits, so a larger index is out of bounds.
+            const bool open = at->length == NULL;
+            uint64_t n = UINT32_MAX;
+            if (!open && !goo_fold_const_int_ctx(checker, at->length, &n)) {
                 type_error(checker, expr->pos,
                            "array literal: length must be a constant expression");
                 return NULL;
@@ -719,6 +723,15 @@ static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
                                (long long)cur, type_to_string(et), type_to_string(want));
                     return NULL;
                 }
+            }
+            if (open) {
+                // Each later reader resolves the type node again, so the node gets
+                // the length that the elements give.
+                char length[24];
+                snprintf(length, sizeof(length), "%llu", (unsigned long long)max_idx_plus1);
+                at->length = (ASTNode*)ast_literal_new(TOKEN_INT, length, at->base.pos);
+                if (!at->length) { return NULL; }
+                n = max_idx_plus1;
             }
             Type* arr = type_array(want, (size_t)n);
             // Fix round 4: mark a comptime-length literal's type so
@@ -1025,13 +1038,15 @@ Type* type_check_struct_literal(TypeChecker* checker, ASTNode* expr) {
         // Task 11: `pkg.T{...}`. Resolve the pair exactly as the type
         // position `var x pkg.T` does (type_from_ast's AST_BASIC_TYPE arm),
         // so the unknown-package, unexported and value-member diagnostics
-        // stay the same. The stack node is read-only for that arm.
+        // stay the same.
         BasicTypeNode qualified = {0};
         qualified.base.type = AST_BASIC_TYPE;
         qualified.base.pos = expr->pos;
         qualified.name = lit->type_name;
         qualified.package = lit->type_package;
+        qualified.package_path = lit->package_path;
         named_type = type_from_ast(checker, (ASTNode*)&qualified);
+        lit->package_path = qualified.package_path;
         if (!named_type) {
             return NULL;
         }
@@ -1298,6 +1313,10 @@ static IdentBinding binding_of_scope(const Scope* found) {
 Type* type_check_identifier(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_IDENTIFIER) return NULL;
 
+    if (checker->in_codegen && expr->node_type && (expr->node_type->kind == TYPE_PACKAGE)) {
+        return expr->node_type;  // the scope of the file with this name is closed
+    }
+
     IdentifierNode* ident = (IdentifierNode*)expr;
 
     // Closures Task 2: resolve via our own scope walk (mirrors
@@ -1477,7 +1496,7 @@ Type* type_check_literal(TypeChecker* checker, ASTNode* expr) {
 // This one function replaces what used to be two near-identical ones
 // (is_untyped_int_rooted / is_untyped_int_rooted_non_shift) merged via this
 // flag — both were static, same-file helpers, so there was never a header-
-// edit reason to keep them apart. expression_codegen.c's
+// edit reason to keep them apart. binary_ops.c's
 // is_int_rooted_float_context duplicates the for_float_context=1 shape of
 // this function (cross-referenced by comment, not shared through a header
 // edit) — change them together.
@@ -1502,7 +1521,7 @@ static bool is_constant_int(TypeChecker* checker, ASTNode* n) {
 }
 
 // `const k = 1`, not `const k int = 1`: only the first takes the type of its context.
-static bool is_untyped_int_const(TypeChecker* checker, const ASTNode* n) {
+static bool is_untyped_int_const(TypeChecker* checker, ASTNode* n) {
     if (checker == NULL) { return false; }
     const Variable* var = NULL;
     if (n->type == AST_IDENTIFIER) {
@@ -2066,7 +2085,7 @@ static int adapt_untyped_int_operand(TypeChecker* checker, ASTNode* n, Type* tar
 // excluded via the int-rooted side test above, falling through to a clean
 // rejection instead of a silently wrong value.
 //
-// expression_codegen.c's is_float_literal_node duplicates this exact shape
+// binary_ops.c's is_float_literal_node duplicates this exact shape
 // (cross-referenced by comment rather than shared through a header edit —
 // see task-2 brief for the rationale) — change them together.
 static int is_untyped_float_rooted(ASTNode* n) {
@@ -2663,6 +2682,7 @@ Type* type_check_binary_expr(TypeChecker* checker, ASTNode* expr) {
         case TOKEN_XOR_ASSIGN:
         case TOKEN_LSHIFT_ASSIGN:
         case TOKEN_RSHIFT_ASSIGN:
+        case TOKEN_AND_NOT_ASSIGN:
             if ((binary->operator == TOKEN_DIV_ASSIGN || binary->operator == TOKEN_MOD_ASSIGN) &&
                 is_const_zero(checker, binary->right)) {
                 type_error(checker, expr->pos, "division by zero");
@@ -3346,6 +3366,14 @@ static Type* type_check_generic_call_core(TypeChecker* checker, ASTNode* expr,
             }
         }
 
+        // A channel converts to one with a single direction here too, as in an
+        // assignment. All directions have the same representation, so the code
+        // generation passes the value as it is.
+        if (pt && (pt->kind == TYPE_CHANNEL) && (at->kind == TYPE_CHANNEL) &&
+            !type_contains_type_param(pt) && type_compatible(at, pt)) {
+            continue;
+        }
+
         at = adapt_constant_to_float(checker, a, at, pt);
         if (!at) {
             free(bindings);
@@ -3784,6 +3812,26 @@ static Type* type_check_minmax_call(TypeChecker* checker, ASTNode* expr,
 // fmt.Fprint writer check inside this function needs it.
 static int type_has_write_method(TypeChecker* checker, Type* t);
 
+// A package can be part source and part shim (math, strings). Its source calls a shim
+// function with the bare name, as Go's source does: `Float64bits(x)` in package math is
+// `math.Float64bits(x)`. The import path is the qualifier, because an alias of the
+// program (`import m "math"`) can be the name of a local variable in the package.
+static void qualify_own_shim_call(TypeChecker* checker, CallExprNode* call) {
+    const Package* pkg = checker->current_package;
+    if (!pkg || !call->function || call->function->type != AST_IDENTIFIER) { return; }
+    IdentifierNode* ident = (IdentifierNode*)call->function;
+    if (!shim_signature_is_known_call(pkg->import_path, ident->name) ||
+        type_checker_lookup_variable(checker, ident->name) ||
+        type_checker_resolve_pending_decl(checker, ident->name, ident->base.pos) != 0) {
+        return;
+    }
+    SelectorExprNode* selector = (SelectorExprNode*)xmalloc(sizeof(SelectorExprNode));
+    *selector = (SelectorExprNode){
+        .base = {.type = AST_SELECTOR_EXPR, .pos = ident->base.pos}, .expr = (ASTNode*)ident, .selector = ident->name};
+    ident->name = xstrdup(pkg->import_path);
+    call->function = (ASTNode*)selector;
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
@@ -3814,6 +3862,15 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         free(call->comptime_value_args);
         call->comptime_value_args = NULL;
         call->comptime_value_arg_count = 0;
+    }
+
+    qualify_own_shim_call(checker, call);
+
+    // For the escape and release analyses, which read one file and see no scope.
+    // Never cleared: codegen checks some calls again, with other scopes.
+    if (call->function && (call->function->type == AST_IDENTIFIER) &&
+        name_is_user_shadowed(checker, ((const IdentifierNode*)call->function)->name)) {
+        call->callee_is_declared = true;
     }
 
     // A C function has its own rules, also when its name is that of a builtin.
@@ -4370,6 +4427,9 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                            "close: argument must be a channel, got %s", type_to_string(chan_t));
                 return NULL;
             }
+            if (!type_check_can_send(checker, chan_t, "close", expr->pos)) {
+                return NULL;
+            }
             expr->node_type = checker->builtin_types[TYPE_VOID];
             return checker->builtin_types[TYPE_VOID];
         }
@@ -4582,14 +4642,8 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
             (strcmp(wsel->selector, "Fprint") == 0 ||
              strcmp(wsel->selector, "Fprintln") == 0 ||
              strcmp(wsel->selector, "Fprintf") == 0)) {
-            // Resolve through the package marker so an alias import
-            // (`import f "fmt"`) dispatches on the canonical path.
-            Variable* wpm = type_checker_lookup_variable(
-                checker, ((IdentifierNode*)wsel->expr)->name);
-            const char* wpkg = (wpm && wpm->package && wpm->package->import_path)
-                ? wpm->package->import_path
-                : ((IdentifierNode*)wsel->expr)->name;
-            if (strcmp(wpkg, "fmt") == 0) {
+            const Package* wpkg = type_checker_selector_package(checker, wsel);
+            if (wpkg && strcmp(wpkg->import_path, "fmt") == 0) {
                 ASTNode* w = call->args;
                 if (!w) {
                     type_error(checker, expr->pos,
@@ -4767,12 +4821,10 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 // exports scope to THIS func_type (identity) — true for source
                 // exports, false for shim lookups (which are not in exports).
                 // recv_offset=0: package functions carry no spliced receiver.
-                IdentifierNode* pkg_ident = (IdentifierNode*)sel->expr;
-                Variable* pkg_marker =
-                    type_checker_lookup_variable(checker, pkg_ident->name);
-                if (pkg_marker && pkg_marker->package) {
+                Package* package = type_checker_selector_package(checker, sel);
+                if (package) {
                     Variable* exp = scope_lookup_variable(
-                        pkg_marker->package->exports, sel->selector);
+                        package->exports, sel->selector);
                     if (exp && exp->type == func_type) {
                         check_signature = 1;
                         recv_offset = 0;
@@ -4789,13 +4841,8 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
                 // before flipping check_signature on; no re-lookup of the
                 // Type itself, and no Variable to record as checked_callee
                 // (shim functions never have comptime params to walk).
-                // Task B (alias imports): dispatch on the resolved package's
-                // canonical import_path, matching type_check_selector_expr —
-                // see that call site's comment.
-                const char* dispatch_pkg = (pkg_marker && pkg_marker->package && pkg_marker->package->import_path)
-                    ? pkg_marker->package->import_path : pkg_ident->name;
-                if (!check_signature &&
-                    shim_signature_is_known_call(dispatch_pkg, sel->selector)) {
+                if (!check_signature && package &&
+                    shim_signature_is_known_call(package->import_path, sel->selector)) {
                     check_signature = 1;
                     recv_offset = 0;
                     callee_name = sel->selector;
@@ -5526,6 +5573,15 @@ static Type* stdlib_package_lookup(TypeChecker* checker,
     return shim_signature_lookup(checker, package, name);
 }
 
+// For the escape analyses, which see no scope. Codegen checks a generic body again for each
+// instance, and `x.m` can then be a method of another type. No declaration is right for all
+// of them, so a second answer that differs from the first gives NULL.
+static void record_method_decl(SelectorExprNode* selector, const Variable* method) {
+    const bool checked_before = selector->base.node_type != NULL;
+    const bool changed = checked_before && selector->method_decl != method->func_decl_node;
+    selector->method_decl = changed ? NULL : method->func_decl_node;
+}
+
 // Struct embedding desugar: rewrite `o.X` into `(o.Hop1.Hop2).X` in place, so
 // every downstream consumer (lvalue addressing, method receiver auto-address,
 // pointer auto-deref) sees only constructs that already ship. Promotion in Go
@@ -5541,6 +5597,8 @@ static ASTNode* embed_wrap_base(ASTNode* base, const EmbedResult* r, Position po
         s->expr = base;
         s->selector = xstrdup(r->path[i]);
         s->constant = NULL;
+        s->package_path = NULL;
+        s->method_decl = NULL;
         base = (ASTNode*)s;
     }
     return base;
@@ -5555,6 +5613,9 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) return NULL;
 
     SelectorExprNode* selector = (SelectorExprNode*)expr;
+    if (!checker->in_codegen) {
+        selector->package_path = NULL;   // this check of the node decides
+    }
 
     // P3.6 (method values): capture-and-clear the call-position flag the
     // caller (type_check_call_expr) set for us, immediately. Cleared before
@@ -5600,9 +5661,9 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
         // against `func Double(int) int` and gets real argument checking. The
         // hardcoded stdlib shim (below) stays the per-symbol FALLBACK for shim
         // packages, whose markers carry an empty exports scope.
-        Variable* pkg_marker = type_checker_lookup_variable(checker, pkg_ident->name);
-        if (pkg_marker && pkg_marker->package) {
-            Variable* exp = scope_lookup_variable(pkg_marker->package->exports,
+        Package* package = type_checker_selector_package(checker, selector);
+        if (package) {
+            Variable* exp = scope_lookup_variable(package->exports,
                                                   selector->selector);
             if (exp && exp->type && exp->type->kind == TYPE_FUNCTION && exp->type->data.function.extern_decl) {
                 type_error(checker, expr->pos, "extern \"C\": '%s' can only be called", selector->selector);
@@ -5614,17 +5675,9 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
             }
         }
 
-        // Task B (alias imports): dispatch on the package's canonical
-        // import_path (pkg_marker->package), not the use-site identifier —
-        // `f.Println` after `import f "fmt"` must resolve exactly like
-        // `fmt.Println`. pkg_marker was already resolved just above; a
-        // shim package's marker always carries a Package* (seeded by
-        // seed_imported_stdlib_markers), so this only falls back to the
-        // raw identifier for a non-package selector base (already handled
-        // by the TYPE_PACKAGE guard) or a defensive NULL.
-        const char* dispatch_pkg = (pkg_marker && pkg_marker->package && pkg_marker->package->import_path)
-            ? pkg_marker->package->import_path : pkg_ident->name;
-        Type* fn_type = stdlib_package_lookup(checker, dispatch_pkg, selector->selector);
+        // The table of the shims goes by import path, so `import f "fmt"` and a user
+        // package with the name `fmt` both find the correct function.
+        Type* fn_type = package ? stdlib_package_lookup(checker, package->import_path, selector->selector) : NULL;
         if (fn_type) {
             expr->node_type = fn_type;
             return fn_type;
@@ -5669,6 +5722,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
             free(mangled);
             if (m && m->type && m->type->kind == TYPE_FUNCTION) {
                 init_order_use(checker, m);
+                record_method_decl(selector, m);
                 if (is_call_callee) {
                     // Existing method-CALL path, byte-for-byte unchanged:
                     // the receiver stays spliced as params[0] — see
@@ -5683,7 +5737,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
                 // runtime wrappers keyed off the CALL SITE's receiver
                 // expression (call_codegen.c) — there is no goo_pkg__sync__
                 // symbol for a bound thunk to close over (sync has no Goo
-                // source body; see is_stdlib_shim_import). Reject method
+                // source body; see type_checker_is_shim_import). Reject method
                 // VALUES here, mirroring the interface method-value scope
                 // cut above, rather than let this reach codegen and either
                 // crash or bind the wrong thing. Rejection (not a thunk
@@ -5804,6 +5858,7 @@ Type* type_check_selector_expr(TypeChecker* checker, ASTNode* expr) {
         free(mangled);
         if (m && m->type && m->type->kind == TYPE_FUNCTION) {
             init_order_use(checker, m);
+            record_method_decl(selector, m);
             if (is_call_callee) {
                 expr->node_type = m->type;
                 return m->type;
@@ -6002,6 +6057,22 @@ Type* type_check_catch_expr(TypeChecker* checker, ASTNode* expr) {
 }
 
 // Channel operation type checking
+bool type_check_can_send(TypeChecker* checker, const Type* channel, const char* use, Position pos) {
+    if (channel->data.channel.direction != CHANNEL_RECEIVE_ONLY) {
+        return true;
+    }
+    type_error(checker, pos, "Cannot %s a receive-only channel (%s)", use, type_to_string(channel));
+    return false;
+}
+
+bool type_check_can_receive(TypeChecker* checker, const Type* channel, const char* use, Position pos) {
+    if (channel->data.channel.direction != CHANNEL_SEND_ONLY) {
+        return true;
+    }
+    type_error(checker, pos, "Cannot %s a send-only channel (%s)", use, type_to_string(channel));
+    return false;
+}
+
 Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type* value_type, ASTNode* value_expr, Position pos) {
     if (!checker || !channel_type || !value_type) return NULL;
 
@@ -6013,6 +6084,9 @@ Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type*
     // Left operand must be a channel
     if (channel_type->kind != TYPE_CHANNEL) {
         type_error(checker, pos, "Cannot send to non-channel type %s", type_to_string(channel_type));
+        return NULL;
+    }
+    if (!type_check_can_send(checker, channel_type, "send to", pos)) {
         return NULL;
     }
 
@@ -6051,6 +6125,9 @@ Type* type_check_channel_receive_op(TypeChecker* checker, Type* channel_type, Po
     // Operand must be a channel
     if (channel_type->kind != TYPE_CHANNEL) {
         type_error(checker, pos, "Cannot receive from non-channel type %s", type_to_string(channel_type));
+        return NULL;
+    }
+    if (!type_check_can_receive(checker, channel_type, "receive from", pos)) {
         return NULL;
     }
 

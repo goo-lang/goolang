@@ -1,0 +1,59 @@
+// File 2: the callers. It declares none of the names, so an analysis of this
+// file alone takes each call for the builtin, which keeps nothing.
+package builtinnames
+
+type U struct{ n int }
+
+var other *U
+
+func (u *U) keep() { other = u }
+
+func (t *T) keep() { len(t) }
+
+// clobber writes over the stack that the last call used.
+func clobber() int {
+	var a [64]int
+	for i := range a {
+		a[i] = 900 + i
+	}
+	return a[7]
+}
+
+func toLen(n int) {
+	var t T
+	t.v[0] = n
+	len(&t)
+}
+
+func toByte(n int) {
+	var t T
+	t.v[0] = n
+	byte(&t)
+}
+
+func toAppend(n int) {
+	var t T
+	t.v[0] = n
+	append(&t, n)
+}
+
+func throughMethod(n int) {
+	var t T
+	t.v[0] = n
+	t.keep()
+}
+
+func Run(show func(name string, n int)) {
+	toLen(1)
+	clobber()
+	show("len", kept.v[0])
+	toByte(2)
+	clobber()
+	show("byte", kept.v[0])
+	toAppend(3)
+	clobber()
+	show("append", kept.v[0])
+	throughMethod(4)
+	clobber()
+	show("len in a method", kept.v[0])
+}

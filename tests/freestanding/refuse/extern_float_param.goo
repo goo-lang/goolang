@@ -1,0 +1,4 @@
+// want: extern "C": a float64 cannot cross a C call for the target
+package refused
+
+extern "C" func set_scale(x float64)

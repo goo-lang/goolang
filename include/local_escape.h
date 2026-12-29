@@ -168,10 +168,16 @@ const LocalEscapeSummary* local_escape_find_summary(const LocalEscapeResult* res
 bool local_escape_may_hold(const LocalEscapeSummary* summary,
                            const char* holder, const char* source);
 
-// May an argument of this `go` call hold a value that `local` was bound to?
-// `call` is the call node of the `go` statement. FAILS CLOSED like the lookups
-// above: a call or a local that is not recorded answers TRUE.
-bool local_escape_go_call_holds(const LocalEscapeSummary* summary,
-                                const ASTNode* call, const char* local);
+// The same question in two parts, for a caller that asks it for many pairs of
+// locals. The index of a name costs a search, so such a caller finds the index
+// of each name one time. ESCAPE_NO_SLOT means an unknown name or no summary, and
+// local_escape_may_hold_at answers TRUE for it.
+size_t local_escape_local_index(const LocalEscapeSummary* summary, const char* local);
+bool local_escape_may_hold_at(const LocalEscapeSummary* summary, size_t holder, size_t source);
+
+// May an argument of the `go` call summary->go_calls[go_call] hold a value that
+// the local at index `local` was bound to? FAILS CLOSED like the lookups above:
+// a call or a local that is not recorded answers TRUE.
+bool local_escape_go_call_holds(const LocalEscapeSummary* summary, size_t go_call, size_t local);
 
 #endif // LOCAL_ESCAPE_H

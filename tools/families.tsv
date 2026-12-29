@@ -77,6 +77,7 @@ conststr-nul-probe	fixture probe (golden)	//tests/probes:conststr_nul_probe	tool
 conststr-probe	fixture probe (golden)	//tests/probes:conststr_probe	tools/teeth/fixture-probe-golden/conststr-probe.patch
 consttrunc-reject-probe	fixture probe (example)	//tests/probes:consttrunc_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 constuint8-reject-probe	fixture probe (example)	//tests/probes:constuint8_reject_probe	tools/teeth/fixture-probe-example/reject.sh
+container-list-heap-probe	memory-tool probe (valgrind)	//tests/probes:container_list_heap_probe	tools/teeth/memory-tool-probe-valgrind/container-list-heap-probe.patch
 continue-probe	fixture probe (golden)	//tests/probes:continue_probe	tools/teeth/fixture-probe-golden/continue-probe.patch
 conv-probe	fixture probe (golden)	//tests/probes:conv_probe	tools/teeth/fixture-probe-golden/conv-probe.patch
 conv-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:conv_reject_probe	tools/teeth/fixture-probe-generated-source/conv-reject-probe.patch
@@ -100,6 +101,7 @@ doc-claims-probe	meta-gate	//tests/probes:doc_claims_probe	tools/teeth/meta-gate
 embed-ambiguous-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_ambiguous_reject_probe	tools/teeth/fixture-probe-generated-source/embed-ambiguous-reject-probe.patch
 embed-badtype-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_badtype_reject_probe	tools/teeth/fixture-probe-generated-source/embed-badtype-reject-probe.patch
 embed-dup-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_dup_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
+extern-c-float-probe	script probe (extern C)	//tests/probes:extern_c_float_probe	tools/teeth/extern-c/extern-c-float-probe.patch
 extern-c-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:extern_c_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-enum-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_enum_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 embed-iface-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:embed_iface_probe	tools/teeth/fixture-probe-generated-source/embed-iface-probe.patch
@@ -175,7 +177,9 @@ goostd-quantum-test-probe	script probe (sim regression)	//tests/probes:goostd_qu
 goostd-resolver-probe	unit test (C)	//tests/package:resolver_probe	tools/teeth/unit-test/goostd-resolver-probe.patch
 gpu-kernel-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:gpu_kernel_reject_probe	tools/teeth/fixture-probe-generated-source/gpu-kernel-reject-probe.patch
 gpu-kernel-reject-selftest	self-test	//tests/probes:gpu_kernel_reject_selftest	tools/teeth/self-test/gpu-kernel-reject-selftest.patch
+grid-live-probe	script probe (grid live)	//tests/probes:grid_live_probe	tools/teeth/grid-live/grid-live-probe.patch
 guard-probe	fixture probe (golden)	//tests/probes:guard_probe	tools/teeth/fixture-probe-golden/guard-probe.patch
+heap-growth-selftest	self-test	//tests/probes:heap_growth_selftest	tools/teeth/self-test/heap-growth-selftest.patch
 hermetic-link-probe	script probe	//tests/probes:hermetic_link_probe	tools/teeth/script-probe/hermetic-link-probe.patch
 hermetic-link-selftest	self-test	//tests/probes:hermetic_link_selftest	tools/teeth/self-test/hermetic-link-selftest.patch
 hexesc-probe	fixture probe (golden)	//tests/probes:hexesc_probe	tools/teeth/fixture-probe-golden/hexesc-probe.patch
@@ -217,8 +221,12 @@ map-work-probe	memory-tool probe (valgrind)	//tests/probes:map_work_probe	tools/
 map-work-selftest	self-test	//tests/probes:map_work_selftest	tools/teeth/self-test/map-work-selftest.patch
 mapkey-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:mapkey_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 match-probe	fixture probe (golden)	//tests/probes:match_probe	tools/teeth/fixture-probe-golden/match-probe.patch
+math-exact-heap-probe	memory-tool probe (valgrind)	//tests/probes:math_exact_heap_probe	tools/teeth/memory-tool-probe-valgrind/math-exact-heap-probe.patch
+math-float-bits-heap-probe	memory-tool probe (valgrind)	//tests/probes:math_float_bits_heap_probe	tools/teeth/memory-tool-probe-valgrind/math-float-bits-heap-probe.patch
 methods-probe	fixture probe (golden)	//tests/probes:methods_probe	tools/teeth/fixture-probe-golden/methods-probe.patch
 misra-r3-2-probe	analyser/lint	//tests/probes:misra_r3_2_probe	tools/teeth/analyser/misra-r3-2-probe.patch
+module-borders-selftest	self-test	//tools:module_borders_selftest	tools/teeth/self-test/module-borders-selftest.patch
+module-borders-test	meta-gate	//tools:module_borders_test	tools/teeth/meta-gate/module-borders-test.patch
 mt-scheduler-stress	concurrency stress (C unit)	//tests/concurrency:mt_scheduler_stress	tools/teeth/concurrency/mt-scheduler-stress.patch
 multivar-reject-probe	fixture probe (example)	//tests/probes:multivar_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 named-return-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:named_return_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
@@ -239,6 +247,8 @@ opt-differs-selftest	self-test	//tests/probes:opt_differs_selftest	tools/teeth/s
 osargs-probe	fixture probe (golden)	//tests/probes:osargs_probe	tools/teeth/fixture-probe-golden/osargs-probe.patch
 outoftree-probe	fixture probe (generated, out-of-tree)	//tests/probes:outoftree_probe	tools/teeth/fixture-probe-generated-out-of-tree/outoftree-probe.patch
 outoftree-selftest	self-test	//tests/probes:outoftree_selftest	tools/teeth/self-test/outoftree-selftest.patch
+package-test-probe	script probe	//tests/probes:package_test_probe	tools/teeth/script-probe/package-test-probe.patch
+package-test-selftest	self-test	//tests/probes:package_test_selftest	tools/teeth/self-test/package-test-selftest.patch
 panic-abort-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:panic_abort_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 parallel-select-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_select_soak_probe	tools/teeth/concurrency/parallel-select-soak-probe.patch
 parallel-soak-probe	concurrency soak (fixture)	//tests/concurrency:parallel_soak_probe	tools/teeth/concurrency/parallel-soak-probe.patch
@@ -270,6 +280,8 @@ reldir-import-probe	fixture probe (generated multi-file)	//tests/probes:reldir_i
 release-decision-teeth	mutation teeth	-	-
 release-decision-test	unit test binary	//tests/unit/types:release_decision_test	tools/teeth/unit-test/release-decision-test.patch
 release-package-probe	script probe	//tests/probes:release_package_probe	tools/teeth/script-probe/release-package-probe.patch
+release-plan-scaling-probe	script probe	//tests/probes:release_plan_scaling_probe	tools/teeth/script-probe/release-plan-scaling-probe.patch
+release-plan-scaling-selftest	self-test	//tests/probes:release_plan_scaling_selftest	tools/teeth/self-test/release-plan-scaling-selftest.patch
 repro-build-probe	script probe	-	-
 return-mismatch-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_mismatch_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 return-type-erru-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:return_type_erru_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
@@ -289,6 +301,7 @@ sim-false-deadlock-probe	concurrency probe (deterministic sim)	//tests/sim:sim_f
 sim-false-deadlock-selftest	self-test	//tests/probes:sim_false_deadlock_selftest	tools/teeth/self-test/sim-false-deadlock-selftest.patch
 sim-far-probe	script probe (sim far)	//tests/probes:sim_far_probe	tools/teeth/sim-far/sim-far-probe.patch
 sim-fault-probe	script probe (sim fault)	//tests/probes:sim_fault_probe	tools/teeth/sim-fault/sim-fault-probe.patch
+sim-grid-demo-probe	script probe (sim grid demo)	//tests/probes:sim_grid_demo_probe	tools/teeth/sim-grid-demo/sim-grid-demo-probe.patch
 sim-park-probe	parking probe (deterministic sim)	//tests/sim:sim_park_probe	tools/teeth/parking/early-unlock.patch
 sim-quantum-hash-probe	sim-quantum hash probe	//tests/probes:sim_quantum_hash_probe	tools/teeth/sim-quantum/sim-quantum-hash-probe.patch
 sim-quantum-kernel-probe	sim-quantum kernel probe	//tests/probes:sim_quantum_kernel_probe	tools/teeth/sim-quantum/sim-quantum-kernel-probe.patch
@@ -299,6 +312,7 @@ sim-quantum-schedule-probe	sim-quantum schedule probe	//tests/probes:sim_quantum
 sim-quantum-seed-probe	sim-quantum seed probe	//tests/probes:sim_quantum_seed_probe	tools/teeth/sim-quantum/sim-quantum-seed-probe.patch
 sim-quantum-selftest	self-test	//tests/probes:sim_quantum_selftest	tools/teeth/self-test/sim-quantum-selftest.patch
 sim-regression-selftest	self-test (sim regression)	//tests/probes:sim_regression_selftest	tools/teeth/self-test/sim-regression-selftest.patch
+sim-replay-demo-probe	script probe (sim replay demo)	//tests/probes:sim_replay_demo_probe	tools/teeth/sim-replay-demo/sim-replay-demo-probe.patch
 sim-sched-test	unit test binary	//tests/sim:sim_sched_test	tools/teeth/unit-test/sim-sched-test.patch
 sim-stack-guard-probe	script probe (sim regression)	//tests/probes:sim_stack_guard_probe	tools/teeth/sim-guard/sim-stack-guard-probe.patch
 slice-expr-bounds-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:slice_expr_bounds_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
@@ -337,11 +351,11 @@ test-golden	whole-corpus run	//examples:test_golden	tools/teeth/whole-corpus-run
 test-golden-o2	whole-corpus run	//examples:test_golden_o2	tools/teeth/whole-corpus-run/test-golden-o2.patch
 test-golden-poison	whole-corpus run	//examples:test_golden_poison	tools/teeth/whole-corpus-run/test-golden-poison.patch
 test-golden-reject	whole-corpus run	//tests/golden/reject:test_golden_reject	tools/teeth/whole-corpus-run/test-golden-reject.patch
+token-names-test	unit test binary	//tests/unit/lexer:token_names_test	tools/teeth/unit-test/token-names-test.patch
 try-nonerru-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:try_nonerru_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 typeassert-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:typeassert_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 typeswitch-reject-probe	fixture probe (generated source: reject/abort/behaviour)	//tests/probes:typeswitch_reject_probe	tools/teeth/fixture-probe-generated-source/syntax-error.sh
 unbuffered-probe	fixture probe (golden)	//tests/probes:unbuffered_probe	tools/teeth/fixture-probe-golden/unbuffered-probe.patch
-v2-bootstrap-pilot	behaviour probe	-	-
 variadic-range-reject-probe	fixture probe (example)	//tests/probes:variadic_range_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 variadic-reject-probe	fixture probe (example)	//tests/probes:variadic_reject_probe	tools/teeth/fixture-probe-example/reject.sh
 vendor-drift-probe	meta-gate	//tests/probes:vendor_drift_probe	tools/teeth/meta-gate/vendor-drift-probe.patch

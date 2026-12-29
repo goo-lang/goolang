@@ -1,0 +1,11 @@
+// Go 1.27.5: cannot range over out: receive from send-only channel chan<- int.
+package main
+
+func use(out chan<- int) {
+	for range out {
+	}
+}
+
+func main() {
+	use(make(chan int, 1))
+}

@@ -1,0 +1,46 @@
+// A program can import two packages with one name (#654).
+//
+// The symbol of a function had only the last part of the import path. So `a/util` and
+// `b/util` shared `goo_pkg__util__New`, and each call went to the package that the
+// compiler saw first. The name was also visible in every file, and the first import
+// decided its meaning. The values here differ in each package: constants, a package
+// variable, methods, the layout of T, type assertions and a comptime function.
+//
+// Expected output: Go 1.27.5, without the word `comptime` in `Fill`,
+// and with `var` in place of `comptime const`.
+package main
+
+import (
+	"./samename/a/util"
+	"./samename/mid"
+	"fmt"
+
+	v "./samename/b/util"
+)
+
+type stringer interface{ String() string }
+
+func last[E any](first, second E) E {
+	pair := []E{first, second}
+	return pair[1]
+}
+
+func main() {
+	t := util.New(5)
+	t.Add(1)
+	var s stringer = t
+	fmt.Println(t.String(), s.String(), t.N, util.Count(), util.K, util.Name)
+	fmt.Println(mid.Run())
+	fmt.Println(mid.Other())
+	fmt.Println(util.Count(), v.Count())
+
+	fmt.Println(util.Is(t), util.Is(mid.Box()), mid.Is(t), mid.Is(mid.Box()))
+	fmt.Println(util.Secret(t), util.Secret(mid.Box()), mid.Secret(t), mid.Secret(mid.Box()))
+	_, ok := mid.Box().(util.T)
+	_, both := mid.Box().(v.T)
+	fmt.Println(ok, both)
+
+	fmt.Println(last(t, util.New(7)).String(), last(v.New(1), v.New(9)).String())
+	fmt.Println(util.Fill(4, 10), v.Fill(4, 10))
+	fmt.Println(mid.Fits())
+}

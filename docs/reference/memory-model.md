@@ -155,6 +155,18 @@ length while the block count holds. The figures in this section are for a progra
   `param_escape` summary says the receiver or result escapes, or the function
   has a `go` statement, or no verdict applies (a parameter, a function
   literal). A `go` statement alone, with no address taken, promotes nothing.
+  `&p.f` with a pointer p and `&s[i]` with a slice s take no address of p or s:
+  the storage is in the object behind it, so p or s stays on the stack
+  (`escape_root_local`). Until 2026-12-28 they promoted p or s, which leaked one
+  block for each call.
+  THE OLD PROMOTION ALSO HID WRONG VERDICTS. ARC releases no promoted slot, and
+  the plan read RELEASE_OK for an object that a method still held:
+  `*p.f.m() = v`, or `q := &p.f; g := q.in.m; g()` beside a `go` statement
+  (`tests/arc_uaf/addr_through_pointer_kept.goo`). `local_escape` sees these
+  addresses now (`mark_lvalue_parts`, `method_value_may_keep_base`). Codegen still
+  refuses the release in the same cases (`codegen_object_address_lives_on`) as a
+  second barrier. MEASURED 2026-12-28: without it, no release changes in 1,895
+  programs, and 327 programs that keep addresses stay clean under valgrind.
   The slot is allocated at the declaration, so a loop gets one block for each
   iteration, and no release path frees it (a fact about the code).
   MEASURED 2026-11-24: the daemon (no `&`) has 0 block delta, 4,003 blocks on
@@ -163,6 +175,28 @@ length while the block count holds. The figures in this section are for a progra
   pointer-receiver and `go` triggers use the same allocation path and were NOT
   measured separately.
   docs/adr/0005-measurements/2026-11-24-addr-promotion.md.
+  **The summary of a method is found by its declaration, never by its name**
+  (#656, 2026-12-26). The analysis covers one file at a time. A method of another
+  file or of another package has no summary there, so its receiver goes to the
+  heap. The lookup used the bare name before, and a method of the same name on a
+  different type answered for it: with `T.reg` in one file and `U.reg` in the
+  other, `t.reg()` left a dangling pointer to `t`. In one file, the methods of a
+  name no longer share one answer. Fixture: examples/method_two_files.goo.
+  **The name `len` is not always the builtin** (#656). A program can declare a
+  function named `len`, `cap`, `append`, `byte` and so on. The escape and release
+  rules for a builtin apply only when `CallExprNode.callee_is_declared` is false.
+  The type checker sets it, because an analysis of one file does not see a
+  declaration in another. Fixtures: examples/builtin_name_two_files.goo and
+  tests/arc_uaf/builtin_name_callee.goo.
+  **The facts of a standard function are found by the path of its package**
+  (#657, 2026-12-26). The table in `shim_signatures.c` says that `fmt.Println`
+  keeps no argument and that `strings.Split` gives new memory. The analyses read
+  `SelectorExprNode.package_path`, which the type checker writes, and never the
+  name before the dot. A user package can have the name or the alias `strings`,
+  and its functions can keep what they get. The standard package can have an alias
+  too, and it keeps its facts. A selector with no path gets the safe answer.
+  Fixtures: examples/pkg_named_strings.goo, examples/pkg_alias_fmt.goo and
+  tests/arc_uaf/std_package_alias.goo.
   **A pointer-receiver METHOD VALUE is promoted like the call it stands for**
   (fix/method-value-promote, 2026-12-12). `f := t.reg; f()` with
   `func (t *T) reg() { G = t }` left G pointing at a dead stack slot on main:
@@ -173,8 +207,9 @@ length while the block count holds. The figures in this section are for a progra
   method is promoted through an embedded field (no summary), or its receiver
   type is unknown. A method value taken THROUGH A POINTER (`p := &t; g :=
   p.reg`, `(&t).reg`) is caught by local_escape instead, which marks the
-  base of a function-valued selector on a pointer, since codegen cannot
-  follow p to t. Fixtures tests/arc_uaf/recv_method_value{,_int,_embed,
+  base of a function-valued selector, since codegen cannot follow p to t.
+  See "A method value keeps what its receiver leads to" for a base that is no
+  pointer itself. Fixtures tests/arc_uaf/recv_method_value{,_int,_embed,
   _alias,_paren}.goo, valgrind red before.
   Cost: none measured. examples/method_value_probe.goo holds 7 blocks at
   exit on both builds, and a method value whose method keeps nothing emits
@@ -284,14 +319,64 @@ length while the block count holds. The figures in this section are for a progra
   are refused too, because telling them apart needs a method lookup.
   Measured 2026-12-12 on the census corpus: 3 locals, RELEASE_OK 401 -> 398,
   all in examples/method_value_probe.goo (`pc`, `c2`, `c3`), and no other
-  verdict changes. No use-after-free class is known open as of this fix.
-- **LATENT: `&s.f` with no index is not an address of s.** `set(&s.f, v)`
-  and `p := &s.f; *p = v` leave s RELEASE_OK (reviewed and measured
-  2026-12-12). Harmless TODAY only because no release frees a struct's
-  fields: a value struct literal is never released, and `s := &S{...}`
-  is released with `dtor=none` (valgrind clean on both). The day a struct
-  release frees its string, slice or map fields, this frees the caller's v.
-  Extend `addr_root_name` (returns_fresh.c) before or with that change.
+  verdict changes.
+- **A method value keeps what its receiver leads to (escape_core.c,
+  method_value_may_keep_base).** A call through a local (`g()`) marks nothing, so
+  the method value is marked where it is made. Until 2026-12-28 that was true
+  only for a base that is a pointer. Two shapes read freed memory on main, with a
+  wrong value and no message. In `q := &p.f; g := q.in.keep; g()` the receiver is
+  a struct value in the object of p. In `h := H{p: p}; g := h.keep; g()` it is a
+  copy that holds p. Now each method value marks its base, and everything that
+  the base holds, unless `param_escape_method_keeps_receiver` proves that the
+  method keeps and returns nothing. That proof covers the methods of the analysed
+  file only. It keeps the release of p, and the stack slot of h, for a method
+  that only reads. param_escape itself asks for no proof: the parameter in
+  `func f(h H) { g := h.read; g() }` counts as kept.
+  COSTS: a method that calls another method of its receiver has no proof, because
+  each method call marks its receiver. So with
+  `func (a A) calls() int { return a.size() }`, `g := a.calls` refuses the release
+  of what a holds. This only leaks.
+  Until 2026-12-29 the proof went by the name of the method. The analysis covers one
+  file, so a harmless method of the same name there was a proof for a method that
+  another file declares, and an `arena` freed an object that the method kept (#656).
+  Now `SelectorExprNode.method_decl` names the declaration, and a method that the file
+  does not declare has no proof.
+  Fixtures: `method_value_through_pointer`, `method_value_contents`,
+  `method_value_arena`.
+- **A call in the target of an assignment has the sinks of any other call
+  (escape_core.c, mark_lvalue_parts).** In `*hold(p) = 7`, `*hold(p) += 6`,
+  `*p.num() = 7` and `table(p)["a"] = 1` the call can keep p, and until 2026-12-28
+  no pass looked at it. The same two repairs apply to all three passes: the
+  releases, the summaries of the functions, and the choice of the arena.
+  COSTS: a function that RETURNS an address in its argument marks it, as at every
+  other place, because a summary does not tell the two apart. So
+  `*element(words, 1) = "z"` refuses the release of words. Measured on 1,264
+  programs that compile: one release less, one heap slot more, and no other
+  change. Fixtures: `target_call_keeps`, and for the arena
+  `examples/arena_hidden_address_probe.goo`.
+- **`&s.f` is an address of s when s is a struct VALUE.** `set(&s.f, v)` and
+  `p := &s.f; *p = v` change what s holds, so s never reads RELEASE_OK
+  (`addr_target`, returns_fresh.c). It counts for the verdict
+  of s only: a constructor that fills `&s.f` of its result still returns a fresh
+  object, and its caller keeps its releases. Through a pointer,
+  `&p.f` or `&s.q.f`, the address is in the object and not in the variable. It
+  does not count, and p keeps its release: a rule that counts it leaks each
+  object of `for { p := &T{}; read(&p.n) }`.
+  COSTS: verdicts are for a name, so a different variable s in another block of
+  the function is refused too and leaks. No program of the repository has this.
+  STILL LATENT for the fields of `*p`: `p := &S{f: d}; set(&p.f, v)` puts the
+  caller's v into the object, and p is released with `dtor=none`. The day that
+  release frees the fields too, it frees v. Such a change must refuse the
+  fields of a p that has a field address taken.
+- **`var xs []T` starts as an owned slice**, the same as `xs := []T{}`: a
+  release of the nil slice does nothing. The record holds the declaration
+  itself as the first value (`declares_nil_slice`, release_decision.c). A NULL
+  value still means "not readable" and refuses, because a `select` or a type
+  switch binds a real value that way.
+  LIMITS: only slices do this. `var s string`, `var p *T` and `var m map[K]V`
+  still read NOT_OWNED after an assignment. And `returns_fresh` does not know
+  the declaration, so the caller of a function that returns its `var out []T`
+  does not release the result. `out := []T{}` has no such limit.
 - **A slice owns its elements only if nothing else can write its array.**
   The exit walk of a slice's elements (`owns_elems`) frees every slot, so a
   value any other path put there is freed with it. Until fix/arc-elem-store
@@ -304,6 +389,10 @@ length while the block count holds. The figures in this section are for a progra
   `b.f[0] = v`; and a callee that writes its argument, `fill(xs, v)`.
   release_decision now records every such write, finding calls and appends
   through returns_fresh_calls, the same complete scan condition 8 uses.
+  `mark_shared_elems` visits each local that can write such an array one time.
+  Do not ask about each write again for each slice: that made
+  a function with 400 variables compile for more than a minute (#694), and
+  `release_plan_scaling_probe` holds the cost.
   WHAT IT COSTS: passing a slice to ANY callee refuses its element
   ownership, because no summary says what a callee does to a slice's
   elements. The exceptions are `len`, `cap` and `strings.Join`, each with a
@@ -315,6 +404,17 @@ length while the block count holds. The figures in this section are for a progra
   all of xs (RELEASE_NO_ADDR_TAKEN, or RELEASE_NO_ALIASED for a named
   holder), not only its elements, because a self-append that outgrows the
   array would free memory the pointer still names.
+- **Each value that a slice variable receives must bring owned elements**
+  (`bound_elems_are_owned`, release_decision.c). Until #698 only the elements of
+  the FIRST literal counted, so `xs = []string{s}` or `xs := g()` and then an
+  append of a fresh value freed s, or the elements of g. nil, a literal with
+  fresh elements and a shim with a `returns_owned_elems` row are readable. Any
+  other value answers false. Fixtures: tests/arc_uaf/slice_rebind_elems.goo and
+  the leak control slice_rebind_owned.goo.
+  WHAT IT COSTS: a Goo callee that returns fresh elements, followed by an append,
+  leaks them (`xs := nodes(n); xs = append(xs, &T{})`), because no summary says
+  who owns the elements of a result. Measured 2026-12-26: no program of the
+  repository changes (IR identical for 1,255).
 - **No local of a METHOD is released.** The release plan is keyed by the
   bare function name and codegen asks for a method as `Type__name`, so a
   method never finds an entry. Until fix/arc-registry-method-key the

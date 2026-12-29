@@ -112,6 +112,25 @@ Variable* type_checker_lookup_method(TypeChecker* checker, const Type* recv_type
     return type_checker_lookup_variable(checker, mangled_name);
 }
 
+Package* type_checker_named_package(TypeChecker* checker, const char* name, const char** path) {
+    if (checker->in_codegen) {
+        return type_checker_find_package(checker, *path);
+    }
+    const Variable* found = type_checker_lookup_variable(checker, name);
+    const bool is_package = found && found->type && (found->type->kind == TYPE_PACKAGE);
+    Package* package = is_package ? found->package : NULL;
+    *path = package ? package->import_path : NULL;
+    return package;
+}
+
+Package* type_checker_selector_package(TypeChecker* checker, SelectorExprNode* selector) {
+    if (!selector->expr || (selector->expr->type != AST_IDENTIFIER)) {
+        return NULL;
+    }
+    const char* name = ((const IdentifierNode*)selector->expr)->name;
+    return type_checker_named_package(checker, name, &selector->package_path);
+}
+
 // Linear search of the package registry by canonical import path.
 Package* type_checker_find_package(TypeChecker* checker, const char* import_path) {
     if (!checker || !import_path) {

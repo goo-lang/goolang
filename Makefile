@@ -139,8 +139,8 @@ TEST_DEMOS_DIR = $(TESTDIR)/demos
 LEXER_SRCS = $(SRCDIR)/lexer/lexer.c $(SRCDIR)/lexer/token.c
 PARSER_SRCS = $(SRCDIR)/parser/parser.tab.c $(SRCDIR)/parser/lexer_bridge.c $(SRCDIR)/parser/parser_state.c $(SRCDIR)/parser/parser_errors.c $(SRCDIR)/parser/parser_actions.c
 AST_SRCS = $(SRCDIR)/ast/ast.c $(SRCDIR)/ast/ast_constructors.c $(SRCDIR)/ast/json_writer.c
-TYPES_SRCS = $(SRCDIR)/types/types.c $(SRCDIR)/types/type_identity.c $(SRCDIR)/types/type_checker.c $(SRCDIR)/types/tc_context.c $(SRCDIR)/types/expression_checker.c $(SRCDIR)/types/tc_fctx.c $(SRCDIR)/types/embedding.c $(SRCDIR)/types/expression_helpers.c $(SRCDIR)/types/ownership_checker.c $(SRCDIR)/types/escape_core.c $(SRCDIR)/types/param_escape.c $(SRCDIR)/types/nonretaining.c $(SRCDIR)/types/block_escape.c $(SRCDIR)/types/local_escape.c $(SRCDIR)/types/returns_fresh.c $(SRCDIR)/types/release_decision.c $(SRCDIR)/types/terminating_stmt.c $(SRCDIR)/types/eval_order.c $(SRCDIR)/types/c_abi.c $(SRCDIR)/types/extern_check.c $(SRCDIR)/types/init_order.c $(SRCDIR)/types/shim_signatures.c $(SRCDIR)/types/lane_ownership.c $(SRCDIR)/types/qir_ownership.c
-CODEGEN_SRCS = $(SRCDIR)/codegen/codegen.c $(SRCDIR)/codegen/codegen_context.c $(SRCDIR)/codegen/cfctx.c $(SRCDIR)/codegen/value_scope.c $(SRCDIR)/codegen/type_mapping.c $(SRCDIR)/codegen/function_codegen.c $(SRCDIR)/codegen/statement_codegen.c $(SRCDIR)/codegen/expression_codegen.c $(SRCDIR)/codegen/call_codegen.c $(SRCDIR)/codegen/composite_codegen.c $(SRCDIR)/codegen/lowlevel_codegen.c $(SRCDIR)/codegen/error_union_codegen.c $(SRCDIR)/codegen/nullable_codegen.c $(SRCDIR)/codegen/interface_codegen.c $(SRCDIR)/codegen/interface_convert.c $(SRCDIR)/codegen/map_key.c $(SRCDIR)/codegen/held_calls.c $(SRCDIR)/codegen/freestanding.c $(SRCDIR)/codegen/extern_codegen.c $(SRCDIR)/codegen/runtime_integration.c $(SRCDIR)/codegen/monomorphize.c $(SRCDIR)/codegen/qasm3_codegen.c
+TYPES_SRCS = $(SRCDIR)/types/types.c $(SRCDIR)/types/type_identity.c $(SRCDIR)/types/type_checker.c $(SRCDIR)/types/package_exports.c $(SRCDIR)/types/tc_context.c $(SRCDIR)/types/expression_checker.c $(SRCDIR)/types/tc_fctx.c $(SRCDIR)/types/embedding.c $(SRCDIR)/types/expression_helpers.c $(SRCDIR)/types/const_int.c $(SRCDIR)/types/operator_types.c $(SRCDIR)/types/ownership_checker.c $(SRCDIR)/types/escape_core.c $(SRCDIR)/types/param_escape.c $(SRCDIR)/types/nonretaining.c $(SRCDIR)/types/block_escape.c $(SRCDIR)/types/local_escape.c $(SRCDIR)/types/returns_fresh.c $(SRCDIR)/types/release_decision.c $(SRCDIR)/types/terminating_stmt.c $(SRCDIR)/types/eval_order.c $(SRCDIR)/types/c_abi.c $(SRCDIR)/types/extern_check.c $(SRCDIR)/types/init_order.c $(SRCDIR)/types/shim_signatures.c $(SRCDIR)/types/lane_ownership.c $(SRCDIR)/types/qir_ownership.c
+CODEGEN_SRCS = $(SRCDIR)/codegen/codegen.c $(SRCDIR)/codegen/codegen_context.c $(SRCDIR)/codegen/cfctx.c $(SRCDIR)/codegen/value_scope.c $(SRCDIR)/codegen/type_mapping.c $(SRCDIR)/codegen/function_codegen.c $(SRCDIR)/codegen/statement_codegen.c $(SRCDIR)/codegen/expression_codegen.c $(SRCDIR)/codegen/call_codegen.c $(SRCDIR)/codegen/composite_codegen.c $(SRCDIR)/codegen/lowlevel_codegen.c $(SRCDIR)/codegen/error_union_codegen.c $(SRCDIR)/codegen/nullable_codegen.c $(SRCDIR)/codegen/interface_codegen.c $(SRCDIR)/codegen/interface_convert.c $(SRCDIR)/codegen/value_format.c $(SRCDIR)/codegen/map_key.c $(SRCDIR)/codegen/map_slots.c $(SRCDIR)/codegen/arc_locals.c $(SRCDIR)/codegen/binary_ops.c $(SRCDIR)/codegen/symbols.c $(SRCDIR)/codegen/values.c $(SRCDIR)/codegen/nil_check.c $(SRCDIR)/codegen/held_calls.c $(SRCDIR)/codegen/freestanding.c $(SRCDIR)/codegen/extern_codegen.c $(SRCDIR)/codegen/extern_symbols.c $(SRCDIR)/codegen/coerce.c $(SRCDIR)/codegen/wasm.c $(SRCDIR)/codegen/alloc.c $(SRCDIR)/codegen/equality.c $(SRCDIR)/codegen/backend_target.c $(SRCDIR)/codegen/backend_emit.c $(SRCDIR)/codegen/backend_link.c $(SRCDIR)/codegen/backend_freestanding.c $(SRCDIR)/codegen/runtime_functions.c $(SRCDIR)/codegen/monomorphize.c $(SRCDIR)/codegen/qasm3_codegen.c $(SRCDIR)/codegen/scope_exit.c
 RUNTIME_SRCS = $(SRCDIR)/runtime/runtime.c $(SRCDIR)/runtime/float_format.c $(SRCDIR)/runtime/platform.c $(SRCDIR)/runtime/goo_os_posix.c $(SRCDIR)/runtime/concurrency.c $(SRCDIR)/runtime/channels.c $(SRCDIR)/runtime/sync.c $(SRCDIR)/runtime/sync_shim.c $(SRCDIR)/runtime/time_shim.c $(SRCDIR)/runtime/testing.c $(SRCDIR)/runtime/deadlock.c $(SRCDIR)/runtime/arena.c $(SRCDIR)/runtime/defer.c $(SRCDIR)/runtime/qir_sim.c $(SRCDIR)/runtime/qsim.c
 ERROR_SRCS = $(SRCDIR)/errors/error.c $(SRCDIR)/errors/diagnostic.c
 # Only import_resolver.c from package/ is part of the compiler. The rest of
@@ -177,7 +177,7 @@ OBJS = $(SRC_OBJS) $(TEST_FRAMEWORK_OBJ)
 # with its header included nowhere. Channels, select and close are probe-gated
 # and work, so their type checking happens on another path. Kept in TYPES_SRCS
 # for the standalone test targets.
-GOO_TYPES_SRCS = $(SRCDIR)/types/types.c $(SRCDIR)/types/type_identity.c $(SRCDIR)/types/type_checker.c $(SRCDIR)/types/tc_context.c $(SRCDIR)/types/expression_checker.c $(SRCDIR)/types/tc_fctx.c $(SRCDIR)/types/embedding.c $(SRCDIR)/types/expression_helpers.c $(SRCDIR)/types/escape_core.c $(SRCDIR)/types/param_escape.c $(SRCDIR)/types/nonretaining.c $(SRCDIR)/types/block_escape.c $(SRCDIR)/types/local_escape.c $(SRCDIR)/types/returns_fresh.c $(SRCDIR)/types/release_decision.c $(SRCDIR)/types/terminating_stmt.c $(SRCDIR)/types/eval_order.c $(SRCDIR)/types/c_abi.c $(SRCDIR)/types/extern_check.c $(SRCDIR)/types/init_order.c $(SRCDIR)/types/shim_signatures.c $(SRCDIR)/types/ownership_checker.c $(SRCDIR)/types/lane_ownership.c $(SRCDIR)/types/qir_ownership.c
+GOO_TYPES_SRCS = $(SRCDIR)/types/types.c $(SRCDIR)/types/type_identity.c $(SRCDIR)/types/type_checker.c $(SRCDIR)/types/package_exports.c $(SRCDIR)/types/tc_context.c $(SRCDIR)/types/expression_checker.c $(SRCDIR)/types/tc_fctx.c $(SRCDIR)/types/embedding.c $(SRCDIR)/types/expression_helpers.c $(SRCDIR)/types/const_int.c $(SRCDIR)/types/operator_types.c $(SRCDIR)/types/escape_core.c $(SRCDIR)/types/param_escape.c $(SRCDIR)/types/nonretaining.c $(SRCDIR)/types/block_escape.c $(SRCDIR)/types/local_escape.c $(SRCDIR)/types/returns_fresh.c $(SRCDIR)/types/release_decision.c $(SRCDIR)/types/terminating_stmt.c $(SRCDIR)/types/eval_order.c $(SRCDIR)/types/c_abi.c $(SRCDIR)/types/extern_check.c $(SRCDIR)/types/init_order.c $(SRCDIR)/types/shim_signatures.c $(SRCDIR)/types/ownership_checker.c $(SRCDIR)/types/lane_ownership.c $(SRCDIR)/types/qir_ownership.c
 # P5.6 quarantine, extended 2026-08-08 by the coverage measurement.
 # ergonomic_errors.c took ZERO branches across all 810 fixtures, and a static
 # check found no caller anywhere in src/ for any of its entry points. It depends
@@ -458,115 +458,6 @@ $(LEGACY_RUNTIME_LIB): $(RUNTIME_OBJS) $(NNG_LIB) Makefile
 # suites + tests/cli/cli_test.sh assert the same pipeline end-to-end with
 # real expected-output and exit-code checks.)
 
-# V1 CompCert-compatibility audit: prints counts for the non-CompCert-
-# friendly constructs catalogued in docs/COMPCERT_AUDIT.md. Static check
-# only — doesn't run ccomp. Exits 0 (informational regression metric).
-ccomp-audit:
-	@echo "=== Goo C-source CompCert compatibility audit ==="
-	@echo "Build flag (Makefile:2):    $$(grep -E '^CFLAGS' Makefile | head -1)"
-	@echo "LLVM C API call sites:      $$(grep -rE '\bLLVMBuild|\bLLVMConst|\bLLVMType|\bLLVMAdd|\bLLVMGet' src/ 2>/dev/null | wc -l | tr -d ' ')"
-	@echo "_Atomic declarations:       $$(grep -rE '_Atomic|_Thread_local' src/ include/ 2>/dev/null | wc -l | tr -d ' ')"
-	@echo "<stdatomic.h> includes:     $$(grep -rE '<stdatomic\.h>|<threads\.h>' src/ include/ 2>/dev/null | wc -l | tr -d ' ')"
-	@echo "__attribute__ uses:         $$(grep -rE '__attribute__' src/ include/ 2>/dev/null | wc -l | tr -d ' ')"
-	@echo "__builtin_ uses:            $$(grep -rE '__builtin_' src/ include/ 2>/dev/null | wc -l | tr -d ' ')"
-	@echo "(typeof(...)){} sites:      $$(grep -rE '\(typeof\(' src/ 2>/dev/null | wc -l | tr -d ' ')"
-	@echo "C23 nullptr keyword:        $$(grep -rE '\bnullptr\b' src/ include/ 2>/dev/null | wc -l | tr -d ' ')"
-	@echo ""
-	@echo "Full report: docs/COMPCERT_AUDIT.md"
-
-# V2-bootstrap-pilot: build examples/tinygoo_v2.goo with bin/goo-ccomp
-# (CompCert-built compiler), run it to emit LLVM IR, link with clang,
-# verify the resulting binary prints the expected string. Proves the
-# chain Goo source → ccomp-built compiler → IR emitter → clang →
-# working executable.
-v2-bootstrap-pilot: ccomp-build
-	@mkdir -p build/v2
-	@$(BINDIR)/goo-ccomp -o build/v2/tinygoo examples/tinygoo_v2.goo
-	@build/v2/tinygoo > build/v2/tinygoo.ll
-	@clang -o build/v2/tiny build/v2/tinygoo.ll 2>/dev/null
-	@actual="`./build/v2/tiny`"; \
-	  expected="hello from tinygoo v2"; \
-	  if [ "$$actual" = "$$expected" ]; then \
-	    echo "v2-bootstrap-pilot: PASS  (Goo→ccomp-built→IR emitter→clang→'$$actual')"; \
-	  else \
-	    echo "v2-bootstrap-pilot: FAIL"; \
-	    echo "  expected: $$expected"; \
-	    echo "  got:      $$actual"; \
-	    exit 1; \
-	  fi
-
-# V1 empirical CompCert survey: try ccomp -c against every .c file in
-# src/ (excluding src/package/ which is excluded from the gcc build
-# too) and report pass/fail counts. Requires ccomp installed via
-# `opam install coq-compcert`. Prints failing files for follow-up.
-CCOMP ?= ccomp
-CCOMP_LLVM_INC := $(shell /opt/homebrew/opt/llvm/bin/llvm-config --includedir 2>/dev/null || llvm-config --includedir 2>/dev/null || echo /opt/homebrew/include)
-# -D_POSIX_C_SOURCE: -std=c99 hides POSIX symbols (struct timespec, CLOCK_*),
-#   which the gcc build gets via _XOPEN_SOURCE in runtime.h; expose them here too.
-# -finline-asm: let CompCert accept the inline asm in <cpuid.h> (hardware probe).
-CCOMP_CFLAGS = -Iinclude -I/opt/homebrew/include -I$(CCOMP_LLVM_INC) -std=c99 -fstruct-passing -include include/ccomp_shim.h -include include/xalloc.h -D_POSIX_C_SOURCE=200809L -finline-asm -DLLVM_AVAILABLE=1 -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS
-
-# V1-ccomp-link: build bin/goo-ccomp from CompCert .o files. The
-# resulting binary is the Goo compiler compiled through CompCert
-# (verified-C-compiler) end-to-end. LLVM, libpthread, libm, libcurl,
-# libjson-c, libz remain trusted external deps.
-CCOMP_LLVM_LIB := $(shell /opt/homebrew/opt/llvm/bin/llvm-config --libdir 2>/dev/null || llvm-config --libdir 2>/dev/null || echo /opt/homebrew/lib)
-CCOMP_LDLIBS = -lm -lpthread -ljson-c -lcurl -lz -L/opt/homebrew/lib -L$(CCOMP_LLVM_LIB) -lLLVM-22
-CCOMP_ESSENTIAL_SRCS = $(LEXER_SRCS) $(PARSER_SRCS) $(AST_SRCS) $(TYPES_SRCS) $(CODEGEN_SRCS) $(RUNTIME_SRCS) $(ERROR_SRCS) $(IDE_SRCS) $(COMPTIME_SRCS) $(PACKAGE_SRCS) $(COMPILER_SRCS)
-
-ccomp-build:
-	@command -v $(CCOMP) >/dev/null || (echo "ccomp not installed — see V1-ccomp-install" && exit 1)
-	@mkdir -p build/ccomp $(BINDIR)
-	@echo "Compiling Goo compiler under CompCert..."
-	@rm -rf build/ccomp/obj && mkdir -p build/ccomp/obj
-	@for f in $(CCOMP_ESSENTIAL_SRCS); do \
-	  obj=build/ccomp/obj/`echo "$$f" | tr '/' '_' | sed 's/\.c$$/.o/'`; \
-	  $(CCOMP) -c "$$f" $(CCOMP_CFLAGS) $(GOO_VERSION_DEFINE) -o "$$obj" 2>/dev/null || (echo "ccomp compile failed: $$f" && exit 1); \
-	done
-	@echo "Linking bin/goo-ccomp..."
-	@# Link only the essential objects (build/ccomp/obj), never the survey's
-	@# build/ccomp/*.o, which includes peripheral files that don't build here.
-	@$(CCOMP) build/ccomp/obj/*.o -o $(BINDIR)/goo-ccomp $(CCOMP_LDLIBS)
-	@echo "ccomp-build: $(BINDIR)/goo-ccomp built"
-
-# V1-ccomp-link gate: build goo-ccomp, run baseline_probe through it,
-# diff against the clang-built expected output. PASS iff identical.
-ccomp-link: ccomp-build
-	@mkdir -p build
-	@$(BINDIR)/goo-ccomp -o build/probe_via_ccomp examples/baseline_probe.goo >/dev/null 2>&1 || (echo "ccomp-link: FAIL — goo-ccomp couldn't compile baseline_probe" && exit 1)
-	@build/probe_via_ccomp > build/probe_via_ccomp.actual.txt
-	@if diff -u examples/baseline_probe.expected.txt build/probe_via_ccomp.actual.txt >/dev/null; then \
-	  count=`wc -l < build/probe_via_ccomp.actual.txt | tr -d ' '`; \
-	  echo "ccomp-link: PASS ($$count constructs, identical to clang-built goo)"; \
-	else \
-	  echo "ccomp-link: FAIL — output differs from clang-built goo"; \
-	  diff -u examples/baseline_probe.expected.txt build/probe_via_ccomp.actual.txt; \
-	  exit 1; \
-	fi
-
-ccomp-survey:
-	@command -v $(CCOMP) >/dev/null || (echo "ccomp not installed — see V1-ccomp-install" && exit 1)
-	@mkdir -p build/ccomp
-	@find src -name "*.c" -not -path "*/package/*" 2>/dev/null | sort > build/ccomp/files.txt
-	@total=0; pass=0; rm -f build/ccomp/fail.txt; \
-	while IFS= read -r f; do \
-	  total=$$((total+1)); \
-	  obj=build/ccomp/`echo "$$f" | tr '/' '_' | sed 's/\.c$$/.o/'`; \
-	  if $(CCOMP) -c "$$f" $(CCOMP_CFLAGS) -o "$$obj" >/dev/null 2>&1; then \
-	    pass=$$((pass+1)); \
-	  else \
-	    echo "$$f" >> build/ccomp/fail.txt; \
-	  fi; \
-	done < build/ccomp/files.txt; \
-	echo "ccomp-survey: PASS $$pass / $$total"; \
-	if [ -s build/ccomp/fail.txt ]; then \
-	  echo "FAIL list (first error each):"; \
-	  while IFS= read -r f; do \
-	    err=`$(CCOMP) -c "$$f" $(CCOMP_CFLAGS) -o /dev/null 2>&1 | grep -E "error:|unsupported" | head -1`; \
-	    echo "  $$f → $$err"; \
-	  done < build/ccomp/fail.txt; \
-	fi
-
 # Default-thread-count resolver: GOMAXPROCS/NCPU policy, clamped to [1,16].
 # M8d: goo_yield correctness under real multi-threading.
 yield-stress: $(RUNTIME_LIB)
@@ -815,15 +706,10 @@ m12-probe: $(COMPILER) $(RUNTIME_LIB)
 # new gate is promoted in; do not add a second literal list anywhere else
 # (verify-core below derives from it, so a second list would drift).
 #
-# ccomp-gated: v2-bootstrap-pilot depends on ccomp-build, which requires
-# an opam CompCert switch. It is the only target in VERIFY_ALL_DEPS that
-# does — verified via `make -n verify 2>&1 | grep -i ccomp`.
-#
 # comptime-probe joined the net once M11 closed (commits 605acaf,
 # 47b5ca2, d7bc61c); m10-probe joined as M10-probe-gate-v2 once
 # struct literals shipped (commit 1adab3c) — same promotion pattern.
 VERIFY_ALL_DEPS := \
-    v2-bootstrap-pilot \
     yield-stress \
     release-decision-teeth \
     escape-teeth \
@@ -845,10 +731,9 @@ VERIFY_ALL_DEPS := \
     podman-image-probe
 
 # verify-core = VERIFY_ALL_DEPS minus the heavy-toolchain set. This is the
-# authoritative ccomp-free, podman-free gate: green on any machine, no
-# CompCert / opam switch and no container runtime required. Use it for
-# pre-push everywhere; use `verify` (below) only where the CompCert
-# bootstrap pilot toolchain and podman are both set up.
+# authoritative podman-free gate: green on any machine, no container runtime
+# required. Use it for pre-push everywhere; use `verify` (below) only where
+# podman is set up.
 #
 # stdlib-api-ratchet-selftest needs no toolchain. It is heavy in TIME: about
 # 225 s. It reads every probe script, so a one-line script edit would rerun it,
@@ -856,10 +741,9 @@ VERIFY_ALL_DEPS := \
 # verify-nightly and verify only.
 #
 # Gates that need a toolchain verify-core deliberately does not assume:
-# v2-bootstrap-pilot needs an opam CompCert switch, repro-build-probe and
-# podman-image-probe both need podman. All three belong in `verify`, never
-# in `verify-core`.
-HEAVY_DEPS       := v2-bootstrap-pilot repro-build-probe podman-image-probe stdlib-api-ratchet-selftest
+# repro-build-probe and podman-image-probe both need podman. Both belong in
+# `verify`, never in `verify-core`.
+HEAVY_DEPS       := repro-build-probe podman-image-probe stdlib-api-ratchet-selftest
 VERIFY_CORE_DEPS := $(filter-out $(HEAVY_DEPS),$(VERIFY_ALL_DEPS))
 
 # verify-core has two halves. A gate is in the BAZEL half when its row in
@@ -870,16 +754,10 @@ VERIFY_CORE_DEPS := $(filter-out $(HEAVY_DEPS),$(VERIFY_ALL_DEPS))
 VERIFY_BAZEL_GATES := $(shell awk -F'\t' '$$1 != "gate" && $$3 != "-" && $$4 != "-" {print $$1}' tools/families.tsv)
 VERIFY_MAKE_DEPS   := $(filter-out $(VERIFY_BAZEL_GATES),$(VERIFY_CORE_DEPS))
 
-# verify-nightly = VERIFY_ALL_DEPS minus the CompCert bootstrap pilot. It is
-# what `verify` runs, less the one gate whose toolchain this project does not
-# install in CI: CompCert's licence permits non-commercial and research use
-# only, so installing it on a runner is a licence decision for the owner. The
-# set includes the podman reproducible-build gates, the sanitizer gates
-# (obj-header-tsan, far-transport-asan). The analyser lanes are Bazel actions
-# now (//tests/probes:findings_probe, in //:verify_core). Derived from
-# VERIFY_ALL_DEPS, so it cannot drift.
-NIGHTLY_EXCLUDED := v2-bootstrap-pilot
-VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
+# verify-nightly is the name that .github/workflows/nightly.yml runs. It is the
+# same set as `verify`: the podman reproducible-build gates and the sanitizer
+# gates (obj-header-tsan, far-transport-asan) too. The analyser lanes are Bazel
+# actions now (//tests/probes:findings_probe, in //:verify_core).
 
 .PHONY: verify verify-core verify-nightly
 
@@ -892,9 +770,7 @@ VERIFY_NIGHTLY_DEPS := $(filter-out $(NIGHTLY_EXCLUDED),$(VERIFY_ALL_DEPS))
 # are proved by tools/no_skip_bazel_probe.sh.
 verify verify-core verify-nightly: export GOO_PROBE_NO_SKIP = 1
 
-verify-nightly: verify-core-bazel $(VERIFY_NIGHTLY_DEPS)
-	@echo ""
-	@echo "verify-nightly: ALL GREEN GATES PASSED (no CompCert pilot)"
+verify-nightly: verify
 
 # Exits non-zero on any failure. Use this on cross-cutting changes;
 # use individual targets when iterating on a specific area.
@@ -910,7 +786,7 @@ verify-nightly: verify-core-bazel $(VERIFY_NIGHTLY_DEPS)
 # them first: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0.
 verify-core: verify-core-bazel verify-core-make
 	@echo ""
-	@echo "verify-core: ALL GREEN GATES PASSED (ccomp-free)"
+	@echo "verify-core: ALL GREEN GATES PASSED"
 
 .PHONY: verify-core-bazel verify-core-make
 # The targets that compile C read CC_PROBE (.bazelrc:72 sets /usr/bin/gcc).
@@ -1337,7 +1213,7 @@ GOO_COV      = $(BINDIR)/goo-cov
 # $(CC), because that carries $(CCACHE) and this build must bypass it (above).
 COV_CC      ?= gcc
 
-# Flat object dir with mangled names, following the ccomp-build rule above.
+# Flat object dir with mangled names.
 # This keeps the instrumented objects (and the .gcno/.gcda beside them) out of
 # build/, so a coverage build can never be linked into bin/goo by accident.
 $(GOO_COV): $(GOO_SRCS) $(COMPILER_SRCS) | $(BINDIR)

@@ -1,0 +1,66 @@
+package main
+
+import "fmt"
+
+// The address of a field or an element behind a pointer or a slice is not an
+// address of the variable. A variable that moved to the heap for it was never
+// freed, one block for each call. With .leakcheck, such a block is RED.
+
+type inner struct {
+	x int
+	y int
+}
+
+type obj struct {
+	pad  int
+	v    int
+	w    [3]int
+	in   inner
+	next *obj
+}
+
+// The object stays reachable, so only a lost slot is a leak.
+var top *obj
+var row []inner
+
+func param(p *obj) *int { return &p.v }
+
+func (p *obj) receiver() *int { return &p.in.y }
+
+func element(p *obj) *int { return &p.w[2] }
+
+func second(p *obj) *int { return &p.next.v }
+
+func slice(s []inner) *int { return &s[1].y }
+
+func inField(p obj) *int { return &p.next.v }
+
+func (i *inner) add(n int) { i.x = i.x + n }
+
+func method(p *obj, s []inner) {
+	p.in.add(1)
+	s[1].add(1)
+}
+
+func local() int {
+	sum := 0
+	for i := 0; i < 5; i++ {
+		p := &obj{pad: 1, v: i}
+		q := &p.v
+		sum = sum + *q
+	}
+	return sum
+}
+
+func main() {
+	top = &obj{v: 1, w: [3]int{0, 0, 2}, in: inner{y: 3}}
+	top.next = &obj{v: 4}
+	row = []inner{inner{x: 0, y: 0}, inner{x: 0, y: 5}}
+	n := 0
+	for i := 0; i < 100; i++ {
+		n = n + *param(top) + *top.receiver() + *element(top)
+		n = n + *second(top) + *slice(row) + *inField(*top) + local()
+		method(top, row)
+	}
+	fmt.Println(n, top.in.x, row[1].x)
+}

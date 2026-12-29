@@ -1,17 +1,33 @@
 load("//tools:defs.bzl", "goo_cc_library")
 
-# Makefile:85 CODEGEN_SRCS. The first target in this repo to take
-# //third_party/llvm:llvm_c.
+# Makefile CODEGEN_SRCS. This package is the whole LLVM surface of the compiler apart from
+# src/compiler/goo.c.
 #
-# All 15 reach LLVM: 14 include codegen.h or codegen_cfctx.h directly, and
-# value_scope.c reaches it through include/value_scope.h. That is the whole
-# LLVM surface of the compiler apart from src/compiler/goo.c.
-# The two helpers that were closing cycles. See codegen_context.c's header for
-# why these two and not the other 29 that codegen.c exports.
+# THE MODULES, from the bottom. Each target is one module: hdrs is its interface, a header in
+# srcs is private to it, and deps names the modules that it calls. Bazel refuses a cycle in deps,
+# and layering_check refuses the header of a target that deps does not name. Neither sees a call
+# to a function that codegen.h declares: nm on the archives shows those.
 #
-# Measured with nm, 2026-08-30: cfctx.c reached into codegen.c for exactly
-# codegen_create_block, and runtime_integration.c for exactly codegen_error.
-# Moving the pair frees both files and takes the cycle from 14 to 12.
+#   :codegen_context, :extern_symbols, :coerce, :wasm, :runtime_functions,
+#   :alloc, :symbols, :values, :nil_check              the leaves
+#   :type_mapping, :cfctx                              on :codegen_context
+#   :equality                                          on :type_mapping
+#   :map_key                                           on :equality
+#   :binary_ops                                        the parts of a binary operation, on :equality
+#   :interfaces                                        interface values, and the %v format
+#   :nullable                                          the value of a ?T, on :interfaces
+#   :map_slots                                         a key or a value of a map, on :nullable
+#   :arc_locals                                        the release of the objects of locals
+#   :value_scope                                       the scope of a local, on :arc_locals
+#   :scope_exit                                        the cleanup before a jump, on :arc_locals
+#   :backend                                           module -> IR, object, executable
+#   :freestanding                                      --target
+#   :qasm3                                             --emit-qasm3, --emit-mlir, --emit-sv
+#   :codegen                                           the lowering, 11 files
+#
+# C has no namespaces, so a function that a module exports has the prefix of the module.
+#
+# Helpers on CodeGenerator that decide nothing: diagnostics, blocks and stack slots.
 goo_cc_library(
     name = "codegen_context",
     srcs = ["codegen_context.c"],
@@ -23,13 +39,14 @@ goo_cc_library(
     ],
 )
 
-# Already a leaf before this change, with no outgoing edge inside the package.
-# The coarse target was the only thing hiding that. No source change.
+# The LLVM type of each Goo type.
 goo_cc_library(
     name = "type_mapping",
     srcs = ["type_mapping.c"],
     deps = [
+        ":codegen_context",
         "//include:codegen_h",
+        "//src/types:frontend",
         "//third_party/llvm:llvm_c",
     ],
 )
@@ -44,13 +61,315 @@ goo_cc_library(
     ],
 )
 
+# A leaf: the names and the types of the runtime library. runtime_functions.def is the table, and
+# the C compiler compares each row with the headers of the runtime.
 goo_cc_library(
-    name = "runtime_integration",
-    srcs = ["runtime_integration.c"],
+    name = "runtime_functions",
+    srcs = ["runtime_functions.c"],
+    hdrs = ["runtime_functions.h"],
+    textual_hdrs = ["runtime_functions.def"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//include:qsim_h",
+        "//include:runtime_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# A leaf: the table of the extern "C" names. Its header is beside the code, so one label
+# gives the interface and the implementation.
+goo_cc_library(
+    name = "extern_symbols",
+    srcs = ["extern_symbols.c"],
+    hdrs = ["extern_symbols.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# From a finished LLVM module to LLVM IR, an object file or an executable. backend.h is its
+# interface. backend_internal.h is in srcs, so layering_check refuses it in any other target.
+goo_cc_library(
+    name = "backend",
+    srcs = [
+        "backend_emit.c",
+        "backend_freestanding.c",
+        "backend_internal.h",
+        "backend_link.c",
+        "backend_target.c",
+    ],
+    hdrs = ["backend.h"],
+    visibility = ["//src/compiler:__pkg__"],
     deps = [
         ":codegen_context",
+        ":extern_symbols",
         "//include:codegen_h",
-        "//include:runtime_h",
+        "//include:diagnostic_h",
+        "//include:freestanding_h",
+        "//src/errors:diagnostic",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The target table of --target and the passes that make a module freestanding.
+goo_cc_library(
+    name = "freestanding",
+    srcs = ["freestanding.c"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":backend",
+        ":codegen_context",
+        ":extern_symbols",
+        "//include:c_abi_h",
+        "//include:codegen_h",
+        "//include:freestanding_h",
+        "//src/types:c_abi",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# Writes text from the syntax tree. It makes no LLVM value and calls no lowering code.
+goo_cc_library(
+    name = "qasm3",
+    srcs = ["qasm3_codegen.c"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        "//include:codegen_h",
+        "//include:comptime_h",
+        "//include:diagnostic_h",
+        "//src/comptime",
+        "//src/errors:diagnostic",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# Leaves of the lowering code. They call nothing that is recursive.
+goo_cc_library(
+    name = "coerce",
+    srcs = ["coerce.c"],
+    hdrs = ["coerce.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "wasm",
+    srcs = ["wasm.c"],
+    hdrs = ["wasm.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "alloc",
+    srcs = ["alloc.c"],
+    hdrs = ["alloc.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        "//include:codegen_h",
+        "//include:block_escape_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "equality",
+    srcs = ["equality.c"],
+    hdrs = ["equality.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":type_mapping",
+        "//include:codegen_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# Leaves too: the small helpers that other modules of the lowering code share.
+goo_cc_library(
+    name = "symbols",
+    srcs = ["symbols.c"],
+    hdrs = ["symbols.h"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "values",
+    srcs = ["values.c"],
+    hdrs = ["values.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+goo_cc_library(
+    name = "nil_check",
+    srcs = ["nil_check.c"],
+    hdrs = ["nil_check.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# How a map treats its key type. It hashes a struct key and calls :equality to compare one.
+goo_cc_library(
+    name = "map_key",
+    srcs = ["map_key.c"],
+    hdrs = ["map_key.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":equality",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# Interface values and the %v format of a value. The two need each other: the format of a
+# value calls its String method, and the descriptor of a type holds its format.
+goo_cc_library(
+    name = "interfaces",
+    srcs = [
+        "interface_codegen.c",
+        "interface_convert.c",
+        "interfaces_internal.h",
+        "value_format.c",
+    ],
+    hdrs = ["interfaces.h"],
+    visibility = ["//src/compiler:__pkg__"],
+    deps = [
+        ":alloc",
+        ":codegen_context",
+        ":equality",
+        ":nil_check",
+        ":symbols",
+        ":type_mapping",
+        ":values",
+        "//include:codegen_h",
+        "//include:embedding_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The value of a nullable type. A value of one interface type that goes into a ?I for another
+# interface I is converted first, so it needs :interfaces.
+goo_cc_library(
+    name = "nullable",
+    srcs = ["nullable_codegen.c"],
+    hdrs = ["nullable.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":coerce",
+        ":interfaces",
+        ":type_mapping",
+        ":values",
+        "//include:codegen_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# How a key and a value of a map go into the i64 slot of the runtime, and back.
+goo_cc_library(
+    name = "map_slots",
+    srcs = ["map_slots.c"],
+    hdrs = ["map_slots.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":alloc",
+        ":codegen_context",
+        ":coerce",
+        ":interfaces",
+        ":nullable",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The release of the heap objects that the locals of a function own (ARC). It asks the escape
+# pre-pass of :codegen one question, through a pointer in CodeGenerator.
+goo_cc_library(
+    name = "arc_locals",
+    srcs = ["arc_locals.c"],
+    hdrs = ["arc_locals.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:escape_core_h",
+        "//include:release_decision_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The cleanup when control leaves a scope: arenas, map iterators, deferred calls and releases.
+goo_cc_library(
+    name = "scope_exit",
+    srcs = ["scope_exit.c"],
+    hdrs = ["scope_exit.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":arc_locals",
+        "//include:codegen_h",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The operands of a binary operation, and the operations that need more than one instruction.
+goo_cc_library(
+    name = "binary_ops",
+    srcs = ["binary_ops.c"],
+    hdrs = ["binary_ops.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":codegen_context",
+        ":coerce",
+        ":equality",
+        ":type_mapping",
+        "//include:codegen_h",
+        "//include:types_h",
+        "//src/types:frontend",
+        "//third_party/llvm:llvm_c",
+    ],
+)
+
+# The scope of a local: the mark in the value table, and the note for its release.
+goo_cc_library(
+    name = "value_scope",
+    srcs = ["value_scope.c"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":arc_locals",
+        ":values",
+        "//include:codegen_h",
         "//third_party/llvm:llvm_c",
     ],
 )
@@ -64,33 +383,41 @@ goo_cc_library(
         "error_union_codegen.c",
         "expression_codegen.c",
         "extern_codegen.c",
-        "freestanding.c",
         "function_codegen.c",
         "held_calls.c",
-        "interface_codegen.c",
-        "interface_convert.c",
         "lowlevel_codegen.c",
-        "map_key.c",
         "monomorphize.c",
-        "nullable_codegen.c",
-        "qasm3_codegen.c",
         "statement_codegen.c",
-        "value_scope.c",
     ],
     visibility = [
         "//src/compiler:__pkg__",
         "//tests/unit/codegen:__pkg__",
     ],
     deps = [
+        ":alloc",
+        ":arc_locals",
+        ":binary_ops",
         ":cfctx",
         ":codegen_context",
-        ":runtime_integration",
+        ":coerce",
+        ":equality",
+        ":extern_symbols",
+        ":interfaces",
+        ":map_key",
+        ":map_slots",
+        ":nil_check",
+        ":nullable",
+        ":runtime_functions",
+        ":scope_exit",
+        ":symbols",
         ":type_mapping",
+        ":value_scope",
+        ":values",
+        ":wasm",
         "//include:block_escape_h",
         "//include:c_abi_h",
         "//include:codegen_h",
         "//include:comptime_h",
-        "//include:diagnostic_h",
         "//include:embedding_h",
         "//include:extern_codegen_h",
         "//include:freestanding_h",
@@ -102,7 +429,6 @@ goo_cc_library(
         "//src/ast",
         "//src/comptime",
         "//src/errors",
-        "//src/errors:diagnostic",
         "//src/parser",
         "//src/types:c_abi",
         "//src/types:frontend",

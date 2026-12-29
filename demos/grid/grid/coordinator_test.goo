@@ -1,0 +1,84 @@
+package grid
+
+import "testing"
+
+type step struct {
+	kind int
+	peer int
+	msg  int
+}
+
+// scriptedNet plays a fixed list of events and keeps what was sent.
+type scriptedNet struct {
+	steps []step
+	sent  []step
+}
+
+func (n *scriptedNet) Send(peer int, msg int) {
+	n.sent = append(n.sent, step{kind: 0, peer: peer, msg: msg})
+}
+
+func (n *scriptedNet) Next(ms int) (int, int, int) {
+	if len(n.steps) == 0 {
+		panic("the coordinator waits, but the script has no more events")
+	}
+	s := n.steps[0]
+	n.steps = n.steps[1:]
+	return s.kind, s.peer, s.msg
+}
+
+const never = 1000000 // a time limit in ms that no test reaches
+
+func TestTileOfGoneWorkerGoesToTheNext(t *testing.T) {
+	n := &scriptedNet{steps: []step{
+		step{kind: Arrived, peer: 0, msg: Pack(KindReady, 3, 0)},
+		step{kind: Arrived, peer: 1, msg: Pack(KindReady, 4, 0)},
+		step{kind: Gone, peer: 0, msg: 0},
+		step{kind: Arrived, peer: 1, msg: Pack(KindDone, 0, 77)},
+	}}
+	shown := 0
+	p := Draw(n, 2, 1, never, func(p *Picture) { shown++ })
+	if p.Pixels[0] != 77 || p.Region[0] != 4 {
+		t.Errorf("want pixels 77 of region 4, got %d of region %d", p.Pixels[0], p.Region[0])
+	}
+	if shown != 1 {
+		t.Errorf("want 1 picture shown, got %d", shown)
+	}
+	want := []step{
+		step{peer: 0, msg: Pack(KindWork, 0, 0)},
+		step{peer: 1, msg: Pack(KindWork, 0, 0)},
+		step{peer: 0, msg: Pack(KindStop, 0, 0)},
+		step{peer: 1, msg: Pack(KindStop, 0, 0)},
+	}
+	if len(n.sent) != len(want) {
+		t.Fatalf("want %d messages, got %d", len(want), len(n.sent))
+	}
+	for i := 0; i < len(want); i++ {
+		if n.sent[i].peer != want[i].peer || n.sent[i].msg != want[i].msg {
+			t.Errorf("message %d: got %d to peer %d", i, n.sent[i].msg, n.sent[i].peer)
+		}
+	}
+}
+
+func TestDrawEndsWhenEachWorkerIsGone(t *testing.T) {
+	n := &scriptedNet{steps: []step{
+		step{kind: Arrived, peer: 0, msg: Pack(KindReady, 0, 0)},
+		step{kind: Gone, peer: 0, msg: 0},
+		step{kind: Gone, peer: 1, msg: 0},
+	}}
+	p := Draw(n, 2, 1, never, func(p *Picture) {})
+	if p.Pixels[0] != -1 {
+		t.Errorf("nobody drew tile 0, got %d", p.Pixels[0])
+	}
+}
+
+func TestUnknownTileIsIgnored(t *testing.T) {
+	n := &scriptedNet{steps: []step{
+		step{kind: Arrived, peer: 0, msg: Pack(KindDone, 200, 5)},
+		step{kind: Arrived, peer: 0, msg: Pack(KindDone, 0, 77)},
+	}}
+	p := Draw(n, 1, 1, never, func(p *Picture) {})
+	if p.Pixels[0] != 77 || p.Pixels[200] != -1 {
+		t.Errorf("got %d and %d", p.Pixels[0], p.Pixels[200])
+	}
+}

@@ -7,8 +7,9 @@ load("//tools:defs.bzl", "goo_cc_library")
 #                      tc_fctx, types -- no consumer outside this package
 #   + unit suites      block_escape, local_escape, param_escape,
 #                      release_decision, shim_signatures, terminating_stmt
-#   + codegen/compiler frontend, which is the only thing outside src/types
-#                      that any other package is allowed to name
+#   + compiler         package_exports
+#   + codegen          c_abi
+#   + codegen/compiler frontend
 #
 # Bazel refuses a violation at ANALYSIS time, before anything compiles.
 # //testing/layering:visibility_violation is the deliberate defect that proves
@@ -56,6 +57,7 @@ goo_cc_library(
     srcs = ["nonretaining.c"],
     visibility = ["//visibility:private"],
     deps = [
+        ":shim_signatures",
         "//include:nonretaining_h",
         "//include:shim_signatures_h",
     ],
@@ -175,12 +177,12 @@ goo_cc_library(
         "type_identity.c",
         "types.c",
     ],
-    visibility = ["//visibility:private"],
+    visibility = ["//src/comptime:__pkg__"],
     deps = [
         "//include:comptime_h",
         "//include:diagnostic_h",
         "//include:types_h",
-        "//src/comptime",
+        "//src/comptime:comptime_value",
         "//src/errors:diagnostic",
     ],
 )
@@ -252,6 +254,44 @@ goo_cc_library(
     ],
 )
 
+# What sync, os, qir, testing and time export without the signature table. type_checker.c uses it.
+goo_cc_library(
+    name = "package_exports",
+    srcs = ["package_exports.c"],
+    hdrs = ["package_exports.h"],
+    visibility = ["//tests/unit/types:__pkg__"],
+    deps = [
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+    ],
+)
+
+# The arithmetic of an integer constant. It uses nothing of this package but the type GooConstInt.
+goo_cc_library(
+    name = "const_int",
+    srcs = ["const_int.c"],
+    hdrs = ["const_int.h"],
+    visibility = ["//tests/unit/types:__pkg__"],
+    deps = [
+        "//include:token_h",
+        "//include:types_h",
+    ],
+)
+
+# The type rules of the binary operators.
+goo_cc_library(
+    name = "operator_types",
+    srcs = ["operator_types.c"],
+    hdrs = ["operator_types.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+    ],
+)
+
 # The full front-end type checker: Makefile:119 GOO_TYPES_SRCS, minus the five
 # units already declared above as their own libraries, which are picked up as
 # deps instead. Splitting them out is deliberate -- it is the fine-grained
@@ -309,11 +349,14 @@ goo_cc_library(
     deps = [
         ":block_escape",
         ":c_abi",
+        ":const_int",
         ":embedding",
         ":escape_core",
         ":eval_order",
         ":local_escape",
         ":nonretaining",
+        ":operator_types",
+        ":package_exports",
         ":param_escape",
         ":release_decision",
         ":returns_fresh",
@@ -339,6 +382,7 @@ goo_cc_library(
         "//src/comptime",
         "//src/errors",
         "//src/errors:diagnostic",
+        "//src/lexer",
         "//src/package",
     ],
 )

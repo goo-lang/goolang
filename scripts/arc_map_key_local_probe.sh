@@ -98,7 +98,7 @@ for line in text.splitlines():
         continue
     if pending is None:
         continue
-    if re.search(r"^\s*by 0x[0-9A-Fa-f]+: counted \(", line):
+    if re.search(r"^\s*by 0x[0-9A-Fa-f]+: goo_main\.counted \(", line):
         total += pending
         records += 1
         pending = None

@@ -1,0 +1,13 @@
+// File 1 of the package of examples/method_value_arena.goo: the type whose
+// methods keep the pointer in their receiver.
+package methodvaluefiles
+
+type T struct{ v [4]int }
+
+type Holder struct{ p *T }
+
+var kept *T
+
+func (h Holder) keep() { kept = h.p }
+
+func (h Holder) read() int { return h.p.v[0] }

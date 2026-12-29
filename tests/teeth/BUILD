@@ -9,8 +9,8 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 #
 # `manual`, because the second line is a FAIL by design and `bazel test //...`
 # must stay green. The default config therefore never runs it. The CI job
-# `bazel test (hermetic sandbox)` runs it under --config=hermetic, and a PASS
-# there is the evidence that the config still blocks the escape. A green
+# `verify-core` (tests.yml) runs it in both directions, and a PASS under
+# --config=hermetic is the evidence that the config still blocks the escape. A green
 # `bazel test //...` says nothing about this target.
 #
 # No nested bazel runs here: a nested bazel inside a sandbox contends on the

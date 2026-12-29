@@ -76,7 +76,7 @@ build() {
     local out; out="$("$W/$name")" || fail "'$name' exited $?"
     [ "$out" = "1e+06" ] || fail "'$name' printed '$out', want Go's 1e+06"
     "$OBJDUMP" -d --no-show-raw-insn "$W/$name" > "$W/$name.dis" || fail "objdump of '$name' failed"
-    awk '/<axpy>:/,/^$/' "$W/$name.dis" > "$W/$name.axpy"
+    awk '/<goo_main\.axpy>:/,/^$/' "$W/$name.dis" > "$W/$name.axpy"
     [ -s "$W/$name.axpy" ] || fail "no axpy symbol in '$name'"
     grep -c 'ymm' "$W/$name.axpy" || true
 }

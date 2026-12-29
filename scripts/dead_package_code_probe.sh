@@ -16,8 +16,8 @@
 # external — which would be invisible, because the program would still run
 # correctly, only slower and larger.
 #
-# ASSERTS, so it belongs in verify-core. This is a property of the emitted IR,
-# not a timing, so it is stable on any machine.
+# ASSERTS, so it belongs in verify-core. It reads the emitted IR and the symbols
+# of the default executable, not a timing, so it is stable on any machine.
 
 set -u
 
@@ -77,4 +77,20 @@ echo "  total functions defined in the -O2 IR: $total_defs"
 # The pre-fix number was 30. Anything near that means linkage regressed.
 [ "$total_defs" -le 8 ] || fail "too many functions in the IR ($total_defs > 8) — package linkage has regressed to external"
 
-echo "dead-package-code-probe: PASS (no unreachable package function survived, $total_defs definitions total)"
+# The default build, with no -O. The IR text of --emit-llvm keeps every function, because
+# a build without -O shows the IR as codegen made it. The object file must not have them:
+# LLVM spent more than half of the compile time on them.
+"$COMPILER" -o "$WORKDIR/one0" "$WORKDIR/one.goo" >/dev/null 2>&1 || fail "default build failed"
+got="$("$WORKDIR/one0")"
+[ "$got" = "ababab" ] || fail "wrong output of the default build: got '$got', expected 'ababab'"
+symbols="$(nm "$WORKDIR/one0")" || fail "nm cannot read the default build"
+grep -q ' goo_pkg__strings__Repeat$' <<<"$symbols" || fail "nm does not show strings.Repeat, so it cannot show an unused function"
+for sym in $DEAD; do
+    if grep -q " ${sym}\$" <<<"$symbols"; then
+        echo "  SURVIVED in the default build: $sym"
+        survivors=$((survivors + 1))
+    fi
+done
+[ "$survivors" -eq 0 ] || fail "$survivors unreachable package function(s) are in the default build"
+
+echo "dead-package-code-probe: PASS (no unreachable package function survived, $total_defs definitions total at -O2)"
