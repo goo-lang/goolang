@@ -2797,46 +2797,52 @@ static void qualify_own_shim_call(TypeChecker* checker, CallExprNode* call) {
     call->function = (ASTNode*)selector;
 }
 
+// Comptime value params: comptime_value_args/comptime_value_arg_count
+// are zeroed at every parser.y CallExprNode construction site (see
+// ast.h's field doc comment for the ownership contract), and
+// type_check_call_expr owns them thereafter. It is NOT called exactly
+// once per call node: codegen re-invokes it on the same CallExprNode
+// (call_codegen.c's method-call return-type recomputation and defer
+// re-emission paths), and recapturing there would clobber the values
+// captured on the first pass with a re-evaluation against whatever
+// scope codegen currently has mirrored.
+// `node_type` is the first-visit discriminator: reliably NULL at
+// parse time (every construction site zeroes base.node_type) and set
+// at the end of type_check_call_expr's successful main path — so node_type
+// != NULL means the values were already captured by an earlier full check
+// and the capture/record sites (gated on the returned flag) must leave
+// them untouched.
+static bool reset_comptime_capture(CallExprNode* call) {
+    bool first_visit = (call->base.node_type == NULL);
+    if (first_visit) {
+        // Fields are zeroed from birth, so this free is unconditionally
+        // safe: a true first visit frees NULL (no-op); a re-attempt after
+        // a FAILED first check (node_type still NULL) frees that attempt's
+        // partial capture instead of orphaning it.
+        free(call->comptime_value_args);
+        call->comptime_value_args = NULL;
+        call->comptime_value_arg_count = 0;
+    }
+    return first_visit;
+}
+
+// For the escape and release analyses, which read one file and see no scope.
+// Never cleared: codegen checks some calls again, with other scopes.
+static void mark_declared_callee(TypeChecker* checker, CallExprNode* call) {
+    if (call->function && (call->function->type == AST_IDENTIFIER) &&
+        name_is_user_shadowed(checker, ((const IdentifierNode*)call->function)->name)) {
+        call->callee_is_declared = true;
+    }
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
     CallExprNode* call = (CallExprNode*)expr;
 
-    // Comptime value params: comptime_value_args/comptime_value_arg_count
-    // are zeroed at every parser.y CallExprNode construction site (fix
-    // round 3 — see ast.h's field doc comment for the ownership contract),
-    // and this function owns them thereafter. It is NOT called exactly
-    // once per call node: codegen re-invokes it on the same CallExprNode
-    // (call_codegen.c's method-call return-type recomputation and defer
-    // re-emission paths), and recapturing there would clobber the values
-    // captured on the first pass with a re-evaluation against whatever
-    // scope codegen currently has mirrored (fix round 1, finding 4).
-    // `expr->node_type` is the first-visit discriminator: reliably NULL at
-    // parse time (every construction site zeroes base.node_type) and set
-    // at the end of this function's successful main path — so node_type !=
-    // NULL means the values were already captured by an earlier full check
-    // and the capture/record sites below (gated on this same flag) must
-    // leave them untouched.
-    int comptime_first_check = (expr->node_type == NULL);
-    if (comptime_first_check) {
-        // Fields are zeroed from birth, so this free is unconditionally
-        // safe: a true first visit frees NULL (no-op); a re-attempt after
-        // a FAILED first check (node_type still NULL) frees that attempt's
-        // partial capture instead of orphaning it (closes fix round 2's
-        // residual transient leak completely).
-        free(call->comptime_value_args);
-        call->comptime_value_args = NULL;
-        call->comptime_value_arg_count = 0;
-    }
-
+    bool comptime_first_check = reset_comptime_capture(call);
     qualify_own_shim_call(checker, call);
-
-    // For the escape and release analyses, which read one file and see no scope.
-    // Never cleared: codegen checks some calls again, with other scopes.
-    if (call->function && (call->function->type == AST_IDENTIFIER) &&
-        name_is_user_shadowed(checker, ((const IdentifierNode*)call->function)->name)) {
-        call->callee_is_declared = true;
-    }
+    mark_declared_callee(checker, call);
 
     // A C function has its own rules, also when its name is that of a builtin.
     const Variable* extern_function = type_check_extern_callee(checker, call->function);
