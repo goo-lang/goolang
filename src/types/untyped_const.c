@@ -71,6 +71,10 @@ int untyped_const_is_int_expr(ASTNode* node) {
     return 0;
 }
 
+static bool is_bitwise_op(TokenType op) {
+    return op == TOKEN_BIT_AND || op == TOKEN_BIT_OR || op == TOKEN_BIT_XOR || op == TOKEN_AND_NOT;
+}
+
 // Is `n` an untyped-integer-constant-rooted operand — a bare int literal, a
 // unary -/+/^ through to one, a shift whose (recursively) left operand is one
 // (integer contexts only), or an arithmetic binop where BOTH sides are
@@ -88,12 +92,12 @@ int untyped_const_is_int_expr(ASTNode* node) {
 // `(1<<2)+3`, or the `1/2` in `(1/2)+3`) excludes the WHOLE expression:
 //
 //   for_float_context=0 (integer target: the int-int width block and the
-//   call-arg adaptation pass, both below): shifts allowed, arithmetic ops
+//   call-arg adaptation pass, both in expression_checker.c): shifts allowed, arithmetic ops
 //   {+,-,*,/,%} and bitwise ops {&,|,^,&^} allowed — everything stays integer-typed, so every shape
 //   Go permits in an untyped int constant is safe to stamp.
 //
 //   for_float_context=1 (float target: the cross-kind block in
-//   type_check_binary_expr and untyped_const_is_float_rooted's binop leg, both
+//   type_check_binary_expr, and untyped_const_is_float_rooted's binop leg
 //   below): NO shift leg — a shift must NEVER be stamped to a float type
 //   (a shift's operands are integer-only, LLVM `shl`/`ashr` have no float
 //   form, and Go itself doesn't let a shift float-adapt in a mixed
@@ -110,17 +114,8 @@ int untyped_const_is_int_expr(ASTNode* node) {
 //   the operator's own check (a clean "incompatible types"-class rejection
 //   — stricter than Go for the / and % cases, wrong-value-proof).
 //
-// This one function replaces what used to be two near-identical ones
-// (untyped_const_is_int_rooted / is_untyped_int_rooted_non_shift) merged via this
-// flag — both were static, same-file helpers, so there was never a header-
-// edit reason to keep them apart. binary_ops.c's
-// is_int_rooted_float_context duplicates the for_float_context=1 shape of
-// this function (cross-referenced by comment, not shared through a header
-// edit) — change them together.
-static bool is_bitwise_op(TokenType op) {
-    return op == TOKEN_BIT_AND || op == TOKEN_BIT_OR || op == TOKEN_BIT_XOR || op == TOKEN_AND_NOT;
-}
-
+// is_int_rooted_float_context in binary_ops.c duplicates the
+// for_float_context=1 shape of this function. Change them together.
 //
 // A constant that contains a bitwise op is NOT rooted: `600/3 | 0` fits a uint8,
 // and its leaf 600 does not. The callers check and convert its value as a whole.

@@ -4932,7 +4932,7 @@ static bool check_switch_pair(TypeChecker* checker, Type* tag, Type* value, Posi
 // only, matching goo_fold_const_int's own literal-only reach:
 //   - STRING case duplicates (`case "a" + "b":` vs `case "ab":`) are NOT
 //     detected here even though a value-level folder exists
-//     (goo_fold_const_string, const_fold.c) — extending it would
+//     (goo_fold_const_string_ctx, const_fold.c) — extending it would
 //     need its own collision table (string equality, not integer identity)
 //     and its own diagnostic shape, both outside this task's explicit
 //     ask (the `%lld`-valued "duplicate case value" message below). Go

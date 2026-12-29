@@ -58,12 +58,9 @@ GooUntypedKind goo_fold_untyped_const(TypeChecker* checker, ASTNode* expr, doubl
 // concatenation. Enables package/local `const` string tables built by `+`
 // (e.g. the math/bits len8tab), which otherwise lower to a runtime
 // goo_string_concat call that is not a compile-time constant.
-int goo_fold_const_string(ASTNode* expr, char** out, size_t* out_len);
-
-// Checker-aware sibling of goo_fold_const_string, as goo_fold_const_int_ctx is
-// of goo_fold_const_int: an identifier or a `pkg.K` selector that names a
-// string const folds to its cached bytes (Variable.const_string_value). With a
-// NULL checker it is goo_fold_const_string.
+// An identifier or a `pkg.K` selector that names a string const folds to its
+// cached bytes (Variable.const_string_value). With a NULL checker only literals
+// fold.
 int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, size_t* out_len);
 
 // Arc 12 (p): resolve a `pkg.K` selector expression to the imported

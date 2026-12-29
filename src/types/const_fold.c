@@ -538,15 +538,6 @@ ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos) 
     return negation;
 }
 
-// Fold a compile-time string constant — string literals joined by `+` — into a
-// freshly malloc'd byte buffer (see header). Recurses over `+` binary nodes and
-// concatenates the decoded bytes, preserving embedded NULs via each literal's
-// stored length. Returns 0 (and allocates nothing kept) for any non-string-
-// literal-concatenation node, so callers fall back to ordinary codegen.
-int goo_fold_const_string(ASTNode* expr, char** out, size_t* out_len) {
-    return goo_fold_const_string_ctx(NULL, expr, out, out_len);
-}
-
 // A malloc'd copy of `len` bytes with a NUL after them, or NULL.
 static char* const_string_dup(const char* bytes, size_t len) {
     char* buf = (char*)malloc(len + (size_t)1);

@@ -313,7 +313,7 @@ static int is_builtin_conv_name(const char* name) {
 }
 
 // fix/builtin-shadow-seeding (task 8 contingency): mirror of
-// expression_checker.c's name_is_user_shadowed, scoped to what codegen
+// tc_context.c's name_is_user_shadowed, scoped to what codegen
 // actually needs. type_checker_lookup_variable is a bare
 // scope_lookup_variable wrapper — it does NOT exclude is_builtin entries.
 // len/cap/append/copy/close/delete/clear/min/max are seeded ONCE into the

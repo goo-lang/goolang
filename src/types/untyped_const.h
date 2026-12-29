@@ -1,6 +1,6 @@
 // An untyped constant gets a type: the type of its context, if its value fits that type.
-// Each function stamps the type on the nodes of the constant, so that codegen computes it
-// in that type. A function with a failure result reports its own diagnostic.
+// A function that adapts or checks a constant stamps the type on its nodes, so that codegen
+// computes it in that type, and reports its own diagnostic. The `is_` questions change nothing.
 #ifndef GOO_TYPES_UNTYPED_CONST_H
 #define GOO_TYPES_UNTYPED_CONST_H
 
