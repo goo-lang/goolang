@@ -1692,12 +1692,12 @@ static bool collect_tests(Compilation* c, TestList* tests) {
 // expects. Verified against a plain `goo build` with no test mode
 // involved — a pre-existing defect this rename neither causes nor
 // worsens. Ledgered separately.
-static bool rename_program_main(const Compilation* c) {
-    for (size_t fi = 0; fi < c->nfiles; fi++) {
-        if (!c->asts[fi] || c->asts[fi]->type != AST_PROGRAM) {
+static bool rename_program_main(ASTNode* const* asts, size_t nfiles) {
+    for (size_t fi = 0; fi < nfiles; fi++) {
+        if (!asts[fi] || asts[fi]->type != AST_PROGRAM) {
             continue;
         }
-        for (ASTNode* d = ((ProgramNode*)c->asts[fi])->decls; d; d = d->next) {
+        for (ASTNode* d = ((ProgramNode*)asts[fi])->decls; d; d = d->next) {
             if (d->type != AST_FUNC_DECL) {
                 continue;
             }
@@ -1793,7 +1793,7 @@ static bool make_test_program(Compilation* c) {
     }
 
     TestList tests = {0};
-    if (!collect_tests(c, &tests) || !rename_program_main(c)) {
+    if (!collect_tests(c, &tests) || !rename_program_main(c->asts, c->nfiles)) {
         return false;
     }
 
@@ -1826,7 +1826,7 @@ static bool make_test_program(Compilation* c) {
 // Program dump, parse stage: every file as parsed, no types, no plan.
 // The compilation stops here, as for --dump-packages; the differential gates
 // compare this output between front ends (scripts/frontend_diff.sh).
-static bool write_parse_dump(const Compilation* c) {
+static bool write_parse_dump(Compilation* c) {
     const CompilerOptions* options = c->options;
     const char** dump_names = calloc(c->nfiles, sizeof(char*));
     if (!dump_names) {
@@ -1889,7 +1889,7 @@ static bool make_code_generator(Compilation* c) {
 // runs, and main's codegen is byte-identical to the no-import path.
 // (The entry ASTs are already in c->asts, so the walk clobbering global
 // ast_root while parsing sub-packages is harmless.)
-static bool compile_imported_packages(const Compilation* c) {
+static bool compile_imported_packages(Compilation* c) {
     PkgGraph pkg_graph;
     memset(&pkg_graph, 0, sizeof(pkg_graph));
     pkg_graph.source_dir = c->source_dir;
@@ -1932,7 +1932,7 @@ static bool make_checker(Compilation* c) {
 // cross-package selector like `mypkg.Double(21)` resolves against the real
 // exported signature published into pkg->exports. With no non-shim
 // imports the package compilation is a no-op and this stays byte-identical.
-static bool check_program(const Compilation* c) {
+static bool check_program(Compilation* c) {
     if (!type_check_program_files(c->checker, c->asts, c->nfiles)) {
         return false;
     }
@@ -1951,7 +1951,7 @@ static bool check_program(const Compilation* c) {
 // Program dump, typed stage: every file as checked, type ids + one
 // release plan per file. The compilation stops here -- the dump needs
 // no LLVM and no output file.
-static bool write_typed_dump(const Compilation* c) {
+static bool write_typed_dump(Compilation* c) {
     const CompilerOptions* options = c->options;
     const char** dump_names = calloc(c->nfiles, sizeof(char*));
     if (!dump_names) {
@@ -1991,7 +1991,7 @@ static bool write_typed_dump(const Compilation* c) {
 }
 
 // Phase 4: generates the code of the entry package into c->codegen.
-static bool generate_code(const Compilation* c) {
+static bool generate_code(Compilation* c) {
     if (c->options->verbose) {
         printf("Phase 4: Code generation...\n");
     }
@@ -2023,7 +2023,7 @@ static bool generate_code(const Compilation* c) {
 }
 
 #if LLVM_AVAILABLE
-static bool write_executable(const Compilation* c) {
+static bool write_executable(Compilation* c) {
     const CompilerOptions* options = c->options;
     if (!codegen_emit_executable(c->codegen, options->output_file)) {
         return false;
@@ -2040,7 +2040,7 @@ static bool write_executable(const Compilation* c) {
 #endif
 
 // The optimiser, then the one output that the options select.
-static bool write_output(const Compilation* c) {
+static bool write_output(Compilation* c) {
 #if LLVM_AVAILABLE
     const CompilerOptions* options = c->options;
     CodeGenerator* codegen = c->codegen;
