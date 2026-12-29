@@ -64,7 +64,7 @@ bool const_range_is_finite(double d) {
 // Task 3 (constant representability): does literal `lit`'s value, under
 // `negated` (an odd number of enclosing unary MINUS — see
 // untyped_const_adapt_int's doc comment in
-// expression_checker.c), fit representably in `target`?
+// untyped_const.c), fit representably in `target`?
 // Pure predicate — emits nothing; const_range_check_literal (below) is the sole
 // caller and owns the "constant %s overflows %s" diagnostic, so every
 // rejection is worded identically regardless of which call site triggered it.
@@ -344,8 +344,8 @@ int const_range_check_conversion(TypeChecker* checker, ASTNode* n,
 
 // Genuinely negative-rooted, per the AST SHAPE, not the fold's sign: is
 // `node` a top-level unary MINUS? Sibling to untyped_const_is_int_expr in
-// type_checker.c, to const_range_check_conversion above and to the `negated`
-// convention of expression_checker.c's untyped_const_adapt_int,
+// untyped_const.c, to const_range_check_conversion above and to the `negated`
+// convention of untyped_const_adapt_int,
 // but deliberately shallower
 // — it does NOT recurse through nested unary or binary structure the way
 // those adapters do, because it exists for exactly one purpose: telling

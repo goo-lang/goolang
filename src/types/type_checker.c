@@ -5114,8 +5114,8 @@ int type_check_switch_stmt(TypeChecker* checker, ASTNode* stmt) {
             // unguarded, this fell through to type_check_comparison_op
             // (which accepts a float-vs-int comparison) and codegen's
             // switch lowering built an ICmp with a float operand, crashing
-            // the LLVM verifier. Bridges into expression_checker.c's
-            // conversion-operand range check so the diagnostic and
+            // the LLVM verifier. untyped_const_adapt_float_case uses the
+            // conversion-operand range check, so the diagnostic and
             // representability rule match int(2.5)'s own rejection.
             // Tri-state: 0 = e is not float-rooted, fall through to the
             // ordinary comparison-op path below; >0 = fits, stamped to

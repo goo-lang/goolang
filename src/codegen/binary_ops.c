@@ -78,9 +78,8 @@ void binary_op_cast_operand(CodeGenerator* codegen, ValueInfo* operand, Type* op
     operand->goo_type = operation;
 }
 
-// Codegen-local duplicate of expression_checker.c's static
-// untyped_const_is_int_rooted called with for_float_context=1 (checker-internal,
-// not exported via a header edit per the task-2 brief — change them
+// Codegen-local duplicate of untyped_const_is_int_rooted
+// (untyped_const.c) called with for_float_context=1 (checker-internal — change them
 // together). Is `node` an untyped-integer-constant-rooted AST operand,
 // judged for a FLOAT adaptation target: a bare int literal, a unary -/+/^
 // through to one, or a {+,-,*} binop where BOTH sides are (recursively)
@@ -139,10 +138,9 @@ static int is_int_rooted_float_context(const ASTNode* node) {
 // rule produces for arithmetic (not comparison) ops, reported rather than
 // papered over.
 //
-// Codegen-local duplicate of expression_checker.c's static
-// untyped_const_is_float_rooted (checker-internal, not exported via a header edit
-// per the task-2 brief — cross-referenced by this comment rather than shared
-// through include/types.h — change them together). Is `node` an untyped-
+// Codegen-local duplicate of untyped_const_is_float_rooted
+// (untyped_const.c, checker-internal — cross-referenced by this comment rather than
+// shared through a header — change them together). Is `node` an untyped-
 // float-constant-rooted AST operand: a bare float literal, a unary -/+
 // through to one, or an arithmetic binop (+,-,*,/) where each side is
 // float-rooted OR float-context int-rooted (is_int_rooted_float_context
@@ -181,7 +179,7 @@ static int is_float_literal_node(const ASTNode* node) {
 }
 
 // With the checker now adapting an untyped float literal's stamped type to
-// match its typed operand (expression_checker.c's
+// match its typed operand (untyped_const.c's
 // untyped_const_is_float_rooted/untyped_const_adapt_float, run before this
 // codegen pass), codegen_generate_literal already emits the
 // literal at the RIGHT width in the common literal-vs-typed case — so by

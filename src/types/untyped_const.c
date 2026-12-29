@@ -7,17 +7,14 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-// Forward declarations: the untyped-constant rootedness predicates and
-// adapters are defined below (near type_check_binary_expr, their primary
-// call site — see the doc comments there for the full design), but
-// type_check_struct_literal's field-init sink (task 3) needs them earlier
-// in this file, at struct-literal-loop scope.
+// An untyped constant gets a type (untyped_const.h). The rootedness predicates say if an
+// expression can take the type of its context, and the adapters give it that type.
 //
-// Task 3 (constant representability): the adapters now RANGE-CHECK a
+// Task 3 (constant representability): the adapters RANGE-CHECK a
 // literal against its stamp target before stamping it (see
 // literal_fits_type's doc comment in const_range.c), so they can fail — return 0 (a
 // type_error was already emitted) instead of silently truncating/wrapping.
-// Every caller below must propagate that failure (return NULL/0) rather
+// Every caller must propagate that failure (return NULL/0) rather
 // than proceed to codegen with a partially-adapted tree. `negated` tracks
 // whether the node being adapted sits under an odd number of enclosing
 // unary MINUS operators (threaded through the SAME recursion legs #101
@@ -535,13 +532,6 @@ Type* untyped_const_to_float(TypeChecker* checker, ASTNode* value, Type* type, T
 // (untyped_const_adapt_int/untyped_const_adapt_float) rather than
 // duplicating it.
 //
-// Declared non-static and NOT forward-declared at the top of this file
-// (unlike the struct-literal-loop predicates/adapters) because it has
-// exactly one external caller, in a different translation unit:
-// type_checker.c forward-declares its own `extern` prototype locally rather
-// than pulling in a header change, per this task's "no header/parser
-// changes" constraint — see the task-3 report for the full rationale.
-//
 // Returns 1 on success (adapted-and-in-range, or nothing adaptable — a
 // typed variable/call/conversion RHS, or a non-numeric declared type, is
 // left untouched exactly as before), 0 on a range violation (the adapter
@@ -621,19 +611,14 @@ int untyped_const_adapt_to_word(TypeChecker* checker, ASTNode* value) {
 // subtree to the tag's width so codegen emits an integer constant in place
 // of a float one.
 //
-// Tri-state, mirroring untyped_const_check_int_fits's contract (this file's
-// other cross-TU bridge with the same "does this gate even apply" question):
+// Tri-state, mirroring untyped_const_check_int_fits's contract (the
+// other bridge with the same "does this gate even apply" question):
 // 0 when `case_expr` is not float-rooted (gate doesn't apply — caller falls
 // back to its ordinary type_check_comparison_op path so a genuine kind
 // mismatch like a string case still rejects there); 1 when it is float-
 // rooted and fits (stamped); -1 when it is float-rooted but rejected (a
 // positioned diagnostic was already emitted by check_conversion_operand_
 // range, e.g. "constant 2.5 truncated to integer").
-//
-// Declared non-static and NOT forward-declared at the top of this file —
-// same convention as untyped_const_adapt_initializer just above: one external
-// caller, in type_checker.c, which forward-declares its own `extern`
-// prototype rather than a header change.
 int untyped_const_adapt_float_case(TypeChecker* checker, ASTNode* case_expr,
                                       Type* tag_type) {
     if (!case_expr || !tag_type || !untyped_const_is_float_rooted(case_expr)) return 0;
@@ -669,14 +654,10 @@ int untyped_const_adapt_named_shift(TypeChecker* checker, ASTNode* value, Type* 
 // Retype an untyped-int-constant-rooted case expression — is_untyped_int_
 // const_expr's exact shape (a bare literal, a unary MINUS through to one, or
 // a binary op whose sides are both recursively const-rooted) — to `target`
-// at EVERY level, not just the leaf literal. Mirrors expression_checker.c's
-// untyped_const_adapt_int (that function is `static` to its own file and
-// wired only into binary-expr checking, so this is a same-shape companion
-// kept local rather than a header edit for this one call site — same
-// rationale as this file's pre-existing untyped_const_is_int_expr
-// staying local instead of reaching into expression_checker.c). Only ever
+// at EVERY level, not just the leaf literal. It is the same-shape companion of
+// untyped_const_adapt_int. Only ever
 // called AFTER const_range_int_fits has
-// confirmed representability (see type_check_switch_stmt below), so no
+// confirmed representability (see type_check_switch_stmt, type_checker.c), so no
 // range check happens here — pure stamping. codegen_generate_literal reads
 // node_type off exactly the literal leaf to pick the emitted constant's
 // LLVM width (see expression_codegen.c's TOKEN_INT arm), so stamping the
@@ -708,7 +689,7 @@ void untyped_const_stamp_int(TypeChecker* checker, ASTNode* node, Type* target) 
 // Correctness arc 4 (j): the shared chan-send representability gate, deduped
 // from the two send sinks that each carried an inline copy of arc 3's
 // literal-only gate (type_check_channel_send_op in expression_checker.c and
-// the select-comm send path in type_check_select_stmt below) — and extended
+// the select-comm send path in type_check_select_stmt, type_checker.c) — and extended
 // to close the const-IDENTIFIER fail-open both copies shared: their
 // untyped_const_is_int_expr admission is an AST-shape predicate that never
 // matches AST_IDENTIFIER, so `const k = 300; ch <- k` into a chan int8 fell

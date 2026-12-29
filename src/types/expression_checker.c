@@ -5054,7 +5054,7 @@ Type* type_check_channel_send_op(TypeChecker* checker, Type* channel_type, Type*
     // check below, which treats any two integer kinds as compatible — so
     // codegen materialized the constant at its own width and the runtime
     // silently truncated on receive (300 -> 44). Gate through the shared
-    // representability helper (untyped_const_gate_send, type_checker.c —
+    // representability helper (untyped_const_gate_send, untyped_const.c —
     // see its doc comment for the case classes and the negated/bare_literal
     // reconstruction). Same-kind sends and non-constant values need no gate —
     // they flow through type_compatible below unchanged.

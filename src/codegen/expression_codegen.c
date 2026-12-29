@@ -880,7 +880,7 @@ ValueInfo* codegen_generate_literal(CodeGenerator* codegen, const TypeChecker* c
             // Arc 14 (f): an INTEGRAL float literal used as a switch case
             // against an integer tag (`case 2.0:` on an int tag) is stamped
             // to the tag's INTEGER type by untyped_const_adapt_float_case
-            // (expression_checker.c) via untyped_const_stamp_int — the
+            // (untyped_const.c) via untyped_const_stamp_int — the
             // exact mirror image of the TOKEN_INT arm's `nt && type_is_
             // float(nt)` case above (an int-literal case on a float tag).
             // const_range_check_conversion has already confirmed the
@@ -901,7 +901,7 @@ ValueInfo* codegen_generate_literal(CodeGenerator* codegen, const TypeChecker* c
             // above): when type-checking retyped this literal to float32
             // (e.g. `g * 2.0` with g float32 — see
             // untyped_const_is_float_rooted/untyped_const_adapt_float in
-            // expression_checker.c), emit the constant at THAT width so
+            // untyped_const.c), emit the constant at THAT width so
             // codegen's computed type matches what the checker stamped.
             // Unadapted literals default to float64 (Go's untyped-float
             // default type), the path below.
