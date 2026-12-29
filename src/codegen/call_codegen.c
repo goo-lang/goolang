@@ -419,9 +419,9 @@ static LLVMValueRef codegen_numeric_convert(CodeGenerator* codegen, LLVMValueRef
 // slice element, or a chained call's return value) evaluates through the
 // ordinary expression path and yields the universal `{ fn_ptr, env_ptr }`
 // pair — callers must extract and indirect-call it (see
-// codegen_generate_call_expr's direct-vs-indirect gate below).
+// lower_function_call's direct-vs-indirect gate below).
 //
-// Used by BOTH codegen_generate_call_expr (this file) and
+// Used by BOTH lower_function_call (this file) and
 // codegen_generate_go_stmt (statement_codegen.c). The go-statement use is
 // what keeps `go f(...)`'s arg-boxing path from EVER seeing a function
 // VALUE: a go target is, by construction, only ever a bare unshadowed
@@ -1083,51 +1083,51 @@ static ValueInfo* generate_float_bits_call(CodeGenerator* codegen, TypeChecker* 
 }
 
 #if LLVM_AVAILABLE
-    // Function-generics Task 10 (Part B — call rewiring): a generic call
-    // site (call->type_arg_count > 0, stamped by type_check_generic_call in
-    // expression_checker.c only when the callee resolves to a generic
-    // Variable) must dispatch to its MONOMORPHIZED INSTANCE symbol, never
-    // the template's own bare name — codegen_generate_declaration
-    // (codegen.c) skips emitting the generic template itself (Task 4), so
-    // e.g. `Id` was never registered in this module; only instances like
-    // `Id__int64` were, by codegen_monomorphize's worklist (Part A,
-    // monomorphize.c) which ran to completion BEFORE any function body
-    // (including this one) was emitted. This takes precedence over the
-    // ordinary bare-name resolution below.
-    //
-    // type_substitute resolves each call->type_args[i] through
-    // codegen->active_subst/active_subst_n: identity when this call site is
-    // itself concrete (e.g. a call inside main — active_subst is NULL,
-    // active_subst_n is 0, so the TYPE_PARAM case's bounds check never
-    // fires and every arg is returned unchanged), or a full recursive
-    // rewrite (TYPE_PARAM -> the enclosing instance's concrete binding, and
-    // composite shapes like TYPE_SLICE/TYPE_POINTER/TYPE_FUNCTION rewritten
-    // element-wise) when this call is being emitted INSIDE a generic body
-    // that codegen_generate_function_instance is currently stamping (Part
-    // A's nested-call discovery always pre-stamps that nested callee before
-    // this body is ever emitted, so the instance looked up below is
-    // guaranteed to already exist — this path only looks it up, it never
-    // stamps). This MUST be the same recursive substitution Part A's
-    // mono_instantiate uses to stamp the nested instance's mangled name
-    // (monomorphize.c) — the single-level codegen_resolve_type only
-    // rewrites a bare top-level TYPE_PARAM, so a composite type-arg like
-    // `[]T` would keep its unbound element (`[]T` instead of `[]int`) and
-    // mangle to a symbol Part A never stamped.
-    // Comptime+generic composition (sub-project 2, Task 3): a call site can
-    // carry BOTH axes at once (call->type_arg_count > 0 AND
-    // call->comptime_value_arg_count > 0), e.g. `kernel[int64](4, arr)` where
-    // `kernel` is declared `func kernel[T](comptime n int, arr [n]T)`. That
-    // combined instance was stamped by the monomorphizer under
-    // codegen_mangle_combined_instance's name (types first, then `__n<v>`
-    // segments — monomorphize.c), NOT under either single-axis mangling, so
-    // it must be looked up FIRST, before either single-axis branch below gets
-    // a chance to mangle-and-miss (a per-type-only or per-value-only lookup
-    // against a combined symbol always fails, which is exactly the
-    // `Undefined identifier` regression this three-way replaces). This is a
-    // genuine three-way dispatch (if / else-if / else-if): combined, then
-    // generic-only, then comptime-only — never more than one branch can fire
-    // for a given call, so `func_val` is unambiguous going into the fallback
-    // below.
+// Function-generics Task 10 (Part B — call rewiring): a generic call
+// site (call->type_arg_count > 0, stamped by type_check_generic_call in
+// expression_checker.c only when the callee resolves to a generic
+// Variable) must dispatch to its MONOMORPHIZED INSTANCE symbol, never
+// the template's own bare name — codegen_generate_declaration
+// (codegen.c) skips emitting the generic template itself (Task 4), so
+// e.g. `Id` was never registered in this module; only instances like
+// `Id__int64` were, by codegen_monomorphize's worklist (Part A,
+// monomorphize.c) which ran to completion BEFORE any function body
+// (including this one) was emitted. This takes precedence over the
+// ordinary bare-name resolution in lower_function_call.
+//
+// type_substitute resolves each call->type_args[i] through
+// codegen->active_subst/active_subst_n: identity when this call site is
+// itself concrete (e.g. a call inside main — active_subst is NULL,
+// active_subst_n is 0, so the TYPE_PARAM case's bounds check never
+// fires and every arg is returned unchanged), or a full recursive
+// rewrite (TYPE_PARAM -> the enclosing instance's concrete binding, and
+// composite shapes like TYPE_SLICE/TYPE_POINTER/TYPE_FUNCTION rewritten
+// element-wise) when this call is being emitted INSIDE a generic body
+// that codegen_generate_function_instance is currently stamping (Part
+// A's nested-call discovery always pre-stamps that nested callee before
+// this body is ever emitted, so the instance looked up below is
+// guaranteed to already exist — this path only looks it up, it never
+// stamps). This MUST be the same recursive substitution Part A's
+// mono_instantiate uses to stamp the nested instance's mangled name
+// (monomorphize.c) — the single-level codegen_resolve_type only
+// rewrites a bare top-level TYPE_PARAM, so a composite type-arg like
+// `[]T` would keep its unbound element (`[]T` instead of `[]int`) and
+// mangle to a symbol Part A never stamped.
+// Comptime+generic composition (sub-project 2, Task 3): a call site can
+// carry BOTH axes at once (call->type_arg_count > 0 AND
+// call->comptime_value_arg_count > 0), e.g. `kernel[int64](4, arr)` where
+// `kernel` is declared `func kernel[T](comptime n int, arr [n]T)`. That
+// combined instance was stamped by the monomorphizer under
+// codegen_mangle_combined_instance's name (types first, then `__n<v>`
+// segments — monomorphize.c), NOT under either single-axis mangling, so
+// it must be looked up FIRST, before either single-axis branch below gets
+// a chance to mangle-and-miss (a per-type-only or per-value-only lookup
+// against a combined symbol always fails, which is exactly the
+// `Undefined identifier` regression this three-way replaces). This is a
+// genuine three-way dispatch (if / else-if / else-if): combined, then
+// generic-only, then comptime-only — never more than one branch can fire
+// for a given call, so `func_val` is unambiguous going into the fallback
+// in lower_function_call.
 static bool resolve_instance_callee(CodeGenerator* codegen, TypeChecker* checker,
                                     const CallExprNode* call, ValueInfo** instance) {
     ValueInfo* func_val = NULL;
@@ -1793,11 +1793,11 @@ static bool lower_shim_type_method_call(CodeGenerator* codegen, TypeChecker* che
     return false;
 }
 
-    // Method call: `recv.method(args)` where recv is a (pointer-to-)struct
-    // value. Lowered to a direct call to the mangled function "T__method"
-    // with the receiver prepended as the first argument. Non-method
-    // selectors (unmatched packages) leave fn NULL and fall through to the
-    // generic path below.
+// Method call: `recv.method(args)` where recv is a (pointer-to-)struct
+// value. Lowered to a direct call to the mangled function "T__method"
+// with the receiver prepended as the first argument. Non-method
+// selectors (unmatched packages) leave fn NULL and fall through to the
+// generic path in lower_function_call.
 static bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                               CallExprNode* call, ValueInfo** result) {
     SelectorExprNode* msel = (SelectorExprNode*)call->function;
@@ -1900,7 +1900,7 @@ static bool lower_method_call(CodeGenerator* codegen, TypeChecker* checker, ASTN
     // embedding-resolve BFS the interface-thunk codegen already uses
     // (interface_codegen.c's build_thunk) to find the owning type, and
     // remember the hop path in `promo` so the receiver-address
-    // construction below can walk it with GEPs (mirroring build_thunk's
+    // construction in emit_method_receiver can walk it with GEPs (mirroring build_thunk's
     // own hop-walking loop) instead of the ordinary single-level
     // receiver logic.
     EmbedResult promo;
@@ -3045,11 +3045,11 @@ static bool lower_qir_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode
     return false;
 }
 
-    // Stdlib package calls. The type checker resolves these against a
-    // hardcoded symbol table (see stdlib_package_lookup); codegen routes
-    // each known call to its runtime backing. This is the deliberate
-    // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
-    // so package method calls become direct runtime intrinsic emits.
+// Stdlib package calls. The type checker resolves these against a
+// hardcoded symbol table (see stdlib_package_lookup); codegen routes
+// each known call to its runtime backing. This is the deliberate
+// shortcut for M7-stdlib-expansion: no multi-file compilation yet,
+// so package method calls become direct runtime intrinsic emits.
 static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
                                CallExprNode* call, SelectorExprNode* sel, ValueInfo** result) {
     const char* dispatch_pkg = sel->package_path;
