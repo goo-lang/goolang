@@ -2761,6 +2761,208 @@ static Type* comptime_instance_var_type(CodeGenerator* codegen, TypeChecker* che
 }
 #endif
 
+#if LLVM_AVAILABLE
+// One variable declaration while codegen emits it. type is the type in this
+// function instance, which can differ from decl->node_type.
+typedef struct {
+    ASTNode* decl;
+    VarDeclNode* node;
+    Type* type;
+} VarDeclSite;
+
+// name0 of `n, err := <!T>` = unwrapped value arm (mirrors catch/try:
+// ExtractValue 1 then 0).
+static void bind_error_union_value(CodeGenerator* codegen, TypeChecker* checker,
+                                   const VarDeclSite* site, ValueInfo* rhs,
+                                   LLVMValueRef is_error) {
+    VarDeclNode* var_decl = site->node;
+    Type* value_type = site->type->data.error_union.value_type;
+    const char* nm0 = var_decl->names[0];
+    LLVMValueRef value = codegen_error_union_get_value(codegen, rhs->llvm_value);
+    LLVMTypeRef value_llvm = codegen_type_to_llvm(codegen, value_type);
+    // Go semantics: name0 is the zero value when the union holds an error.
+    // The error arm leaves the value slot undef (the error constructor only
+    // writes the error slot), so `n, err := Atoi("bad")` must read 0 for n,
+    // not poison. select(is_error, zero(T), value) — mirrors the err_ptr
+    // select of name1 and the spec's preferred form for the value arm.
+    value = LLVMBuildSelect(codegen->builder, is_error,
+        LLVMConstNull(value_llvm), value, "val_zero_on_err");
+    // Closures Task 2: is_captured is a single flag on the shared
+    // VarDeclNode covering both destructured names — if EITHER n or err
+    // is captured, promote both (safe over-promotion via the same
+    // uniformity trick; see codegen_alloc_local_promoted).
+    LLVMValueRef val_alloca = codegen_alloc_local_promoted(codegen, value_llvm, nm0, var_decl->is_captured);
+    LLVMBuildStore(codegen->builder, value, val_alloca);
+    ValueInfo* vi0 = value_info_new(nm0, val_alloca, value_type);
+    vi0->is_lvalue = 1;
+    vi0->is_initialized = 1;
+    vscope_add(codegen, vi0);
+    Variable* tv0 = variable_new(nm0, value_type, site->decl->pos);
+    if (tv0) {
+        tv0->is_initialized = 1;
+        tv0->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
+        scope_add_variable(checker->current_scope, tv0);
+    }
+}
+
+// The error now holds a copy of the message, so release a fresh one. A NULL
+// release plan is the GOO_ARC_RELEASE=0 kill switch, which emits no release
+// at all.
+static void release_boxed_message(CodeGenerator* codegen, const VarDeclSite* site,
+                                  LLVMValueRef arm) {
+    if (!codegen->release_plan || !error_arm_is_fresh_message(site->node->values)) {
+        return;
+    }
+    LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
+    LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
+    if (!rel_fn) {
+        rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
+    }
+    GOO_ASSERT(rel_fn != NULL);  // the call needs the callee
+    // Field 0 is the data pointer only of the {data, length} string
+    // shape that default_arm promised; anything else is a bug here.
+    GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
+    LLVMValueRef msg_data = LLVMBuildExtractValue(codegen->builder, arm, 0, "err.msg.data");
+    LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &msg_data, 1, "");
+}
+
+// Returns the i8* handle of the error arm of the union, or NULL after a
+// message. Codegen is in the block that runs only for an error.
+//
+// Box the arm only when it is string-shaped (goo_string_t {i8*, i64}).
+// That's true both when error_type == NULL (falls back to the default
+// TYPE_STRING, per codegen_get_error_union_type/type_mapping.c:272-277)
+// AND when error_type is explicitly the builtin TYPE_STRING — which is
+// what strconv.Atoi's `!int` return actually carries (expression_checker.c
+// ~1243: `type_error_union(int_t, err_t)` with err_t = builtin TYPE_STRING,
+// not NULL). Checking only `== NULL` misclassifies that real case as
+// "non-default" and segfaults destructure_error_msg_probe (the marker
+// path replaces the boxed message, so .Error() dereferences inttoptr(1)
+// as if it were a goo_error). A genuinely non-string explicit error arm
+// (e.g. a custom !T error type — not constructible in current v1 syntax)
+// isn't a goo_string, so codegen_error_union_get_error/goo_error_from_string
+// would build invalid IR for it; keep a non-null marker instead (spec
+// Task 5's promised degradation): `err != nil` still holds, .Error()
+// yields "" (no message).
+static LLVMValueRef box_error_arm(CodeGenerator* codegen, const VarDeclSite* site,
+                                  ValueInfo* rhs) {
+    Type* err_arm_type = site->type->data.error_union.error_type;
+    int default_arm = (err_arm_type == NULL) || (err_arm_type->kind == TYPE_STRING);
+    if (!default_arm) {
+        // Explicit non-string error arm: not goo_string, can't box a message in v1.
+        // Keep a non-null marker so `err != nil` holds; .Error() yields "" (no message).
+        LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+        return LLVMBuildIntToPtr(codegen->builder,
+            LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 1, 0), i8pt, "err_marker");
+    }
+    LLVMValueRef arm = codegen_error_union_get_error(codegen, rhs->llvm_value);
+    LLVMValueRef from_str = LLVMGetNamedFunction(codegen->module, "goo_error_from_string");
+    if (!from_str) {
+        codegen_error(codegen, site->decl->pos, "goo_error_from_string not found in module");
+        return NULL;
+    }
+    LLVMValueRef fargs[] = { arm };
+    LLVMValueRef boxed = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(from_str),
+                                        from_str, fargs, 1, "err.boxed");
+    release_boxed_message(codegen, site, arm);
+    return boxed;
+}
+
+// Returns the pointer that `err` holds: null, or the boxed message when
+// is_error. NULL means that a message was given.
+static LLVMValueRef build_error_pointer(CodeGenerator* codegen, const VarDeclSite* site,
+                                        ValueInfo* rhs, LLVMValueRef is_error) {
+    LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+
+    // Branch: box the union's goo_string error arm only when is_error (keeps the
+    // common success path allocation-free). PHI the resulting i8* handle.
+    LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
+    LLVMBasicBlockRef box_bb   = LLVMAppendBasicBlockInContext(codegen->context, fn, "err.box");
+    LLVMBasicBlockRef merge_bb = LLVMAppendBasicBlockInContext(codegen->context, fn, "err.box.merge");
+    LLVMBasicBlockRef entry_bb = LLVMGetInsertBlock(codegen->builder);
+    LLVMBuildCondBr(codegen->builder, is_error, box_bb, merge_bb);
+
+    codegen_set_insert_point(codegen, box_bb);
+    LLVMValueRef boxed = box_error_arm(codegen, site, rhs);
+    if (!boxed) {
+        return NULL;
+    }
+    LLVMBuildBr(codegen->builder, merge_bb);
+    LLVMBasicBlockRef box_exit = LLVMGetInsertBlock(codegen->builder);
+
+    // merge_bb: PHI null (success) vs boxed (error).
+    codegen_set_insert_point(codegen, merge_bb);
+    LLVMValueRef err_ptr = LLVMBuildPhi(codegen->builder, i8pt, "err_ptr");
+    LLVMValueRef null_ptr = LLVMConstNull(i8pt);
+    LLVMAddIncoming(err_ptr, &null_ptr, &entry_bb, 1);
+    LLVMAddIncoming(err_ptr, &boxed, &box_exit, 1);
+    return err_ptr;
+}
+
+// name1 of `n, err := <!T>` = ?error {i1 has_value, i8*}. nil ⟺ !is_error, so
+// the has_value flag IS is_error, and `err != nil` (which lowers to
+// has_value) is true exactly when is_error is true. Returns 0 after a message.
+static int bind_error_union_error(CodeGenerator* codegen, TypeChecker* checker,
+                                  const VarDeclSite* site, ValueInfo* rhs,
+                                  LLVMValueRef is_error) {
+    VarDeclNode* var_decl = site->node;
+    const char* nm1 = var_decl->names[1];
+    Type* err_type = type_checker_error_type(checker);
+    LLVMTypeRef err_llvm = codegen_type_to_llvm(codegen, err_type);
+    LLVMValueRef err_ptr = build_error_pointer(codegen, site, rhs, is_error);
+    if (!err_ptr) {
+        return 0;
+    }
+
+    LLVMValueRef err_val = LLVMGetUndef(err_llvm);
+    err_val = LLVMBuildInsertValue(codegen->builder, err_val, is_error, 0, "err.has_value");
+    err_val = LLVMBuildInsertValue(codegen->builder, err_val, err_ptr, 1, "err.ptr");
+    LLVMValueRef err_alloca = codegen_alloc_local_promoted(codegen, err_llvm, nm1, var_decl->is_captured);
+    LLVMBuildStore(codegen->builder, err_val, err_alloca);
+    ValueInfo* vi1 = value_info_new(nm1, err_alloca, err_type);
+    vi1->is_lvalue = 1;
+    vi1->is_initialized = 1;
+    vscope_add(codegen, vi1);
+    Variable* tv1 = variable_new(nm1, err_type, site->decl->pos);
+    if (tv1) {
+        tv1->is_initialized = 1;
+        tv1->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
+        scope_add_variable(checker->current_scope, tv1);
+    }
+    return 1;
+}
+
+// Go-style error-union destructure `n, err := <!T>` — evaluate the !T
+// once, then bind name0 to the unwrapped value arm and name1 to a `?error`
+// ({i1 has_value, i8*}) that is nil exactly when the union holds no error.
+// Must run before the generic struct-destructure: a !T is a 2-field
+// {i1 is_error, union} aggregate, and ExtractValue'ing its raw fields would
+// hand the is_error flag to name0 and the union payload to name1.
+static bool check_error_union_destructure(CodeGenerator* codegen, TypeChecker* checker,
+                                          const VarDeclSite* site, int* result) {
+    VarDeclNode* var_decl = site->node;
+    if (var_decl->name_count != 2 || !var_decl->is_short_decl ||
+        site->type->kind != TYPE_ERROR_UNION || !var_decl->values) {
+        return false;
+    }
+    ValueInfo* rhs = codegen_generate_expression(codegen, checker, var_decl->values);
+    if (!rhs) {
+        codegen_error(codegen, site->decl->pos, "Failed to generate !T destructure RHS");
+        *result = 0;
+        return true;
+    }
+
+    // is_error flag (struct index 0) drives both the value arm and the
+    // ?error nil polarity.
+    LLVMValueRef is_error = codegen_error_union_is_error(codegen, rhs->llvm_value);
+    bind_error_union_value(codegen, checker, site, rhs, is_error);
+    *result = bind_error_union_error(codegen, checker, site, rhs, is_error);
+    value_info_free(rhs);
+    return true;
+}
+#endif
+
 int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* decl) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, decl->pos, "LLVM support not available");
@@ -2782,144 +2984,10 @@ int codegen_generate_var_decl(CodeGenerator* codegen, TypeChecker* checker, ASTN
         return 0;
     }
 
-    // Go-style error-union destructure `n, err := <!T>` — evaluate the !T
-    // once, then bind name0 to the unwrapped value arm and name1 to a `?error`
-    // ({i1 has_value, i8*}) that is nil exactly when the union holds no error.
-    // Must precede the generic struct-destructure: a !T is a 2-field
-    // {i1 is_error, union} aggregate, and ExtractValue'ing its raw fields would
-    // hand the is_error flag to name0 and the union payload to name1.
-    if (var_decl->name_count == 2 && var_decl->is_short_decl &&
-        var_type->kind == TYPE_ERROR_UNION && var_decl->values) {
-        ValueInfo* rhs = codegen_generate_expression(codegen, checker, var_decl->values);
-        if (!rhs) {
-            codegen_error(codegen, decl->pos, "Failed to generate !T destructure RHS");
-            return 0;
-        }
-
-        // is_error flag (struct index 0) drives both the value arm and the
-        // ?error nil polarity.
-        LLVMValueRef is_error = codegen_error_union_is_error(codegen, rhs->llvm_value);
-
-        // name0 = unwrapped value arm (mirrors catch/try: ExtractValue 1 then 0).
-        Type* value_type = var_type->data.error_union.value_type;
-        const char* nm0 = var_decl->names[0];
-        LLVMValueRef value = codegen_error_union_get_value(codegen, rhs->llvm_value);
-        LLVMTypeRef value_llvm = codegen_type_to_llvm(codegen, value_type);
-        // Go semantics: name0 is the zero value when the union holds an error.
-        // The error arm leaves the value slot undef (the error constructor only
-        // writes the error slot), so `n, err := Atoi("bad")` must read 0 for n,
-        // not poison. select(is_error, zero(T), value) — mirrors the err_ptr
-        // select below and the spec's preferred form for the value arm.
-        value = LLVMBuildSelect(codegen->builder, is_error,
-            LLVMConstNull(value_llvm), value, "val_zero_on_err");
-        // Closures Task 2: is_captured is a single flag on the shared
-        // VarDeclNode covering both destructured names — if EITHER n or err
-        // is captured, promote both (safe over-promotion via the same
-        // uniformity trick; see codegen_alloc_local_promoted).
-        LLVMValueRef val_alloca = codegen_alloc_local_promoted(codegen, value_llvm, nm0, var_decl->is_captured);
-        LLVMBuildStore(codegen->builder, value, val_alloca);
-        ValueInfo* vi0 = value_info_new(nm0, val_alloca, value_type);
-        vi0->is_lvalue = 1;
-        vi0->is_initialized = 1;
-        vscope_add(codegen, vi0);
-        Variable* tv0 = variable_new(nm0, value_type, decl->pos);
-        if (tv0) {
-            tv0->is_initialized = 1;
-            tv0->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
-            scope_add_variable(checker->current_scope, tv0);
-        }
-
-        // name1 = ?error {i1 has_value, i8*}. nil ⟺ !is_error, so the
-        // has_value flag IS is_error, and `err != nil` (which lowers to
-        // has_value) is true exactly when is_error is true.
-        const char* nm1 = var_decl->names[1];
-        Type* err_type = type_checker_error_type(checker);
-        LLVMTypeRef err_llvm = codegen_type_to_llvm(codegen, err_type);
-        LLVMTypeRef i8pt = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-
-        // Branch: box the union's goo_string error arm only when is_error (keeps the
-        // common success path allocation-free). PHI the resulting i8* handle.
-        LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
-        LLVMBasicBlockRef box_bb   = LLVMAppendBasicBlockInContext(codegen->context, fn, "err.box");
-        LLVMBasicBlockRef merge_bb = LLVMAppendBasicBlockInContext(codegen->context, fn, "err.box.merge");
-        LLVMBasicBlockRef entry_bb = LLVMGetInsertBlock(codegen->builder);
-        LLVMBuildCondBr(codegen->builder, is_error, box_bb, merge_bb);
-
-        // box_bb: extract the error arm goo_string and box it — but only when
-        // the union's error arm is string-shaped (goo_string_t {i8*, i64}).
-        // That's true both when error_type == NULL (falls back to the default
-        // TYPE_STRING, per codegen_get_error_union_type/type_mapping.c:272-277)
-        // AND when error_type is explicitly the builtin TYPE_STRING — which is
-        // what strconv.Atoi's `!int` return actually carries (expression_checker.c
-        // ~1243: `type_error_union(int_t, err_t)` with err_t = builtin TYPE_STRING,
-        // not NULL). Checking only `== NULL` misclassifies that real case as
-        // "non-default" and segfaults destructure_error_msg_probe (the marker
-        // path replaces the boxed message, so .Error() dereferences inttoptr(1)
-        // as if it were a goo_error). A genuinely non-string explicit error arm
-        // (e.g. a custom !T error type — not constructible in current v1 syntax)
-        // isn't a goo_string, so codegen_error_union_get_error/goo_error_from_string
-        // would build invalid IR for it; keep a non-null marker instead (spec
-        // Task 5's promised degradation): `err != nil` still holds, .Error()
-        // yields "" (no message).
-        Type* err_arm_type = var_type->data.error_union.error_type;
-        int default_arm = (err_arm_type == NULL) || (err_arm_type->kind == TYPE_STRING);
-        codegen_set_insert_point(codegen, box_bb);
-        LLVMValueRef boxed;
-        if (default_arm) {
-            LLVMValueRef arm = codegen_error_union_get_error(codegen, rhs->llvm_value);
-            LLVMValueRef from_str = LLVMGetNamedFunction(codegen->module, "goo_error_from_string");
-            if (!from_str) { codegen_error(codegen, decl->pos, "goo_error_from_string not found in module"); value_info_free(rhs); return 0; }
-            LLVMValueRef fargs[] = { arm };
-            boxed = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(from_str), from_str, fargs, 1, "err.boxed");
-            // The error now holds a copy of the message. A NULL release plan is
-            // the GOO_ARC_RELEASE=0 kill switch, which emits no release at all.
-            if (codegen->release_plan && error_arm_is_fresh_message(var_decl->values)) {
-                LLVMTypeRef rel_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), &i8pt, 1, 0);
-                LLVMValueRef rel_fn = LLVMGetNamedFunction(codegen->module, "goo_release");
-                if (!rel_fn) {
-                    rel_fn = LLVMAddFunction(codegen->module, "goo_release", rel_ty);
-                }
-                GOO_ASSERT(rel_fn != NULL);  // the call below needs the callee
-                // Field 0 is the data pointer only of the {data, length} string
-                // shape that default_arm promised; anything else is a bug here.
-                GOO_ASSERT(LLVMGetTypeKind(LLVMTypeOf(arm)) == LLVMStructTypeKind);
-                LLVMValueRef msg_data = LLVMBuildExtractValue(codegen->builder, arm, 0, "err.msg.data");
-                LLVMBuildCall2(codegen->builder, rel_ty, rel_fn, &msg_data, 1, "");
-            }
-        } else {
-            // Explicit non-string error arm: not goo_string, can't box a message in v1.
-            // Keep a non-null marker so `err != nil` holds; .Error() yields "" (no message).
-            boxed = LLVMBuildIntToPtr(codegen->builder,
-                LLVMConstInt(LLVMInt64TypeInContext(codegen->context), 1, 0), i8pt, "err_marker");
-        }
-        LLVMBuildBr(codegen->builder, merge_bb);
-        LLVMBasicBlockRef box_exit = LLVMGetInsertBlock(codegen->builder);
-
-        // merge_bb: PHI null (success) vs boxed (error).
-        codegen_set_insert_point(codegen, merge_bb);
-        LLVMValueRef err_ptr = LLVMBuildPhi(codegen->builder, i8pt, "err_ptr");
-        LLVMValueRef null_ptr = LLVMConstNull(i8pt);
-        LLVMAddIncoming(err_ptr, &null_ptr, &entry_bb, 1);
-        LLVMAddIncoming(err_ptr, &boxed, &box_exit, 1);
-
-        LLVMValueRef err_val = LLVMGetUndef(err_llvm);
-        err_val = LLVMBuildInsertValue(codegen->builder, err_val, is_error, 0, "err.has_value");
-        err_val = LLVMBuildInsertValue(codegen->builder, err_val, err_ptr, 1, "err.ptr");
-        LLVMValueRef err_alloca = codegen_alloc_local_promoted(codegen, err_llvm, nm1, var_decl->is_captured);
-        LLVMBuildStore(codegen->builder, err_val, err_alloca);
-        ValueInfo* vi1 = value_info_new(nm1, err_alloca, err_type);
-        vi1->is_lvalue = 1;
-        vi1->is_initialized = 1;
-        vscope_add(codegen, vi1);
-        Variable* tv1 = variable_new(nm1, err_type, decl->pos);
-        if (tv1) {
-            tv1->is_initialized = 1;
-            tv1->decl_node = (struct ASTNode*)var_decl;  // Closures Task 2
-            scope_add_variable(checker->current_scope, tv1);
-        }
-
-        value_info_free(rhs);
-        return 1;
+    VarDeclSite site = { decl, var_decl, var_type };
+    int result = 0;
+    if (check_error_union_destructure(codegen, checker, &site, &result)) {
+        return result;
     }
 
     // Multi-LHS short var decl `a, b := f()` — evaluate RHS once,
