@@ -5306,6 +5306,162 @@ static void format_percent(FormatSink* sink) {
     format_sink_string(sink, pct_str);
 }
 
+// FormatArg: the evaluated argument of one verb, and where it is in the source.
+typedef struct {
+    ValueInfo* val;
+    TypeKind kind;  // TYPE_VOID when the value has no type
+    Position pos;
+} FormatArg;
+
+// Gives a bool value to the sink as "true" or "false".
+static void format_bool_value(FormatSink* sink, const FormatArg* arg) {
+    LLVMValueRef w = LLVMBuildZExt(sink->c->builder, arg->val->llvm_value,
+                                   LLVMInt32TypeInContext(sink->c->context), "zext");
+    LLVMValueRef args[] = { w };
+    const FormatValue how = { sink->print_bool_fn, sink->bool_to_str_fn, "sp_bool" };
+    format_sink_value(sink, &how, args, 1);
+}
+
+// Interface value: {vtable,data} -> goo_iface_format (runtime helper: nil vtable
+// -> "<nil>", else vtable[0]=desc, desc.fmt_fn(data)) — same extraction as the
+// Println arm for an interface.
+static bool format_interface(FormatSink* sink, const FormatArg* arg) {
+    CodeGenerator* c = sink->c;
+    LLVMValueRef ival = arg->val->llvm_value;   // {ptr vtable, ptr data}
+    LLVMValueRef vtab = LLVMBuildExtractValue(c->builder, ival, 0, "ifvt");
+    LLVMValueRef data = LLVMBuildExtractValue(c->builder, ival, 1, "ifdata");
+
+    LLVMValueRef fmtcall = LLVMGetNamedFunction(c->module, "goo_iface_format");
+    if (!fmtcall) {
+        codegen_error(c, arg->pos, "goo_iface_format not found");
+        return false;
+    }
+    LLVMValueRef fargs[] = { vtab, data };
+    LLVMValueRef str = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(fmtcall),
+                                      fmtcall, fargs, 2, "ifstr");
+    format_sink_string(sink, str);
+    return true;
+}
+
+// %d — decimal integer, signed or unsigned as Go prints it. An unsigned value is
+// zero-extended and printed unsigned: through the signed printer the uint64
+// maximum would read as -1.
+static bool format_verb_d(FormatSink* sink, const FormatArg* arg) {
+    CodeGenerator* c = sink->c;
+    const TypeKind kind = arg->kind;
+    const bool is_unsigned = (kind == TYPE_UINT8) || (kind == TYPE_UINT16) ||
+                             (kind == TYPE_UINT32) || (kind == TYPE_UINT64);
+    const bool is_signed = (kind == TYPE_INT8) || (kind == TYPE_INT16) ||
+                           (kind == TYPE_INT32) || (kind == TYPE_INT64);
+    if (!is_signed && !is_unsigned) {
+        codegen_error(c, arg->pos,
+                      sink->to_string ? "fmt.Sprintf: %%d requires an integer argument"
+                                      : "fmt.Printf: %%d requires an integer argument");
+        return false;
+    }
+    LLVMTypeRef i64 = LLVMInt64TypeInContext(c->context);
+    LLVMValueRef w = is_unsigned
+                         ? LLVMBuildZExt(c->builder, arg->val->llvm_value, i64, "zext")
+                         : LLVMBuildSExt(c->builder, arg->val->llvm_value, i64, "sext");
+    FormatValue how = { sink->print_int_fn, sink->int_to_str_fn, "sp_int" };
+    if (is_unsigned) {
+        how.print_fn = LLVMGetNamedFunction(c->module, "goo_print_uint");
+        how.to_string_fn = LLVMGetNamedFunction(c->module, "goo_uint_to_string");
+        if (!how.print_fn || !how.to_string_fn) {
+            codegen_error(c, arg->pos,
+                          "fmt: goo_print_uint or goo_uint_to_string not found in module");
+            return false;
+        }
+    }
+    LLVMValueRef args[] = { w };
+    format_sink_value(sink, &how, args, 1);
+    return true;
+}
+
+// %s — string (length-aware, safe for substrings). An interface argument is also
+// accepted (v1: routed through goo_iface_format identically to %v — no
+// Stringer/%!s(...) semantics yet).
+static bool format_verb_s(FormatSink* sink, const FormatArg* arg) {
+    if (arg->kind == TYPE_INTERFACE) {
+        return format_interface(sink, arg);
+    }
+    if (arg->kind != TYPE_STRING) {
+        codegen_error(sink->c, arg->pos,
+                      sink->to_string ? "fmt.Sprintf: %%s requires a string argument"
+                                      : "fmt.Printf: %%s requires a string argument");
+        return false;
+    }
+    format_sink_string(sink, arg->val->llvm_value);
+    return true;
+}
+
+// %f — floating-point
+static bool format_verb_f(FormatSink* sink, const FormatArg* arg) {
+    CodeGenerator* c = sink->c;
+    const TypeKind kind = arg->kind;
+    if (kind != TYPE_FLOAT32 && kind != TYPE_FLOAT64) {
+        codegen_error(c, arg->pos,
+                      sink->to_string ? "fmt.Sprintf: %%f requires a float argument"
+                                      : "fmt.Printf: %%f requires a float argument");
+        return false;
+    }
+    LLVMValueRef w = (kind == TYPE_FLOAT32)
+        ? LLVMBuildFPExt(c->builder, arg->val->llvm_value,
+                         LLVMDoubleTypeInContext(c->context), "fpext")
+        : arg->val->llvm_value;
+    // %f is six digits after the point, as in Go.
+    LLVMValueRef format_fn = LLVMGetNamedFunction(c->module, "goo_format_float");
+    if (!format_fn) {
+        codegen_error(c, arg->pos, "goo_format_float not found in module");
+        return false;
+    }
+    LLVMTypeRef i32t = LLVMInt32TypeInContext(c->context);
+    LLVMValueRef f_args[] = { w, LLVMConstInt(i32t, 'f', 0), LLVMConstInt(i32t, 6, 0),
+                              fmt_float_bits(c, kind) };
+    LLVMValueRef f_str = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(format_fn),
+                                        format_fn, f_args, 4, "pf_float");
+    format_sink_string(sink, f_str);
+    return true;
+}
+
+// %t — boolean ("true"/"false")
+static bool format_verb_t(FormatSink* sink, const FormatArg* arg) {
+    if (arg->kind != TYPE_BOOL) {
+        codegen_error(sink->c, arg->pos,
+                      sink->to_string ? "fmt.Sprintf: %%t requires a bool argument"
+                                      : "fmt.Printf: %%t requires a bool argument");
+        return false;
+    }
+    format_bool_value(sink, arg);
+    return true;
+}
+
+// %w — wrap an error (fmt.Errorf only). Renders the wrapped error's message like
+// %v AND records its handle as the cause via wrap_out.
+static bool format_verb_w(FormatSink* sink, const FormatArg* arg) {
+    CodeGenerator* c = sink->c;
+    if (!sink->wrap_out) {
+        codegen_error(c, arg->pos, "fmt: %%w is only valid in fmt.Errorf");
+        return false;
+    }
+    if (!type_is_error(arg->val->goo_type)) {
+        codegen_error(c, arg->pos, "fmt.Errorf: %%w requires an error argument");
+        return false;
+    }
+    if (*sink->wrap_out) {
+        codegen_error(c, arg->pos, "fmt.Errorf: multiple %%w not supported (v1)");
+        return false;
+    }
+    LLVMValueRef disp = codegen_error_display_string(c, arg->val->llvm_value, arg->pos);
+    if (!disp) {
+        return false;
+    }
+    format_sink_string(sink, disp);
+    // Record the wrapped error's handle (field 1 of the loaded nullable) as the cause.
+    *sink->wrap_out = LLVMBuildExtractValue(c->builder, arg->val->llvm_value, 1, "w.cause");
+    return true;
+}
+
 // fmt_emit_segments: the format-string walker of fmt.Printf, fmt.Sprintf and
 // fmt.Errorf. The text goes to the sink: Printf prints each piece, and the other
 // two leave the built goo_string_t in sink->acc.
@@ -5411,121 +5567,18 @@ static bool fmt_emit_segments(FormatSink* sink, const LiteralNode* format, ASTNo
             }
         }
 
+        const FormatArg arg = { arg_val, kind, arg_cursor->pos };
         if (verb == 'd') {
-            // %d — decimal integer, signed or unsigned as Go prints it. An
-            // unsigned value is zero-extended and printed unsigned: through
-            // the signed printer the uint64 maximum would read as -1.
-            const bool is_unsigned = (kind == TYPE_UINT8) || (kind == TYPE_UINT16) ||
-                                     (kind == TYPE_UINT32) || (kind == TYPE_UINT64);
-            const bool is_signed = (kind == TYPE_INT8) || (kind == TYPE_INT16) ||
-                                   (kind == TYPE_INT32) || (kind == TYPE_INT64);
-            if (!is_signed && !is_unsigned) {
-                codegen_error(c, arg_cursor->pos,
-                              sprintf_mode ? "fmt.Sprintf: %%d requires an integer argument"
-                                           : "fmt.Printf: %%d requires an integer argument");
-                value_info_free(arg_val);
-                ok = 0;
-                break;
-            }
-            LLVMTypeRef i64 = LLVMInt64TypeInContext(c->context);
-            LLVMValueRef w = is_unsigned
-                                 ? LLVMBuildZExt(c->builder, arg_val->llvm_value, i64, "zext")
-                                 : LLVMBuildSExt(c->builder, arg_val->llvm_value, i64, "sext");
-            LLVMValueRef dec_print_fn = sink->print_int_fn;
-            LLVMValueRef dec_str_fn = sink->int_to_str_fn;
-            if (is_unsigned) {
-                dec_print_fn = LLVMGetNamedFunction(c->module, "goo_print_uint");
-                dec_str_fn = LLVMGetNamedFunction(c->module, "goo_uint_to_string");
-                if (!dec_print_fn || !dec_str_fn) {
-                    codegen_error(c, arg_cursor->pos,
-                                  "fmt: goo_print_uint or goo_uint_to_string not found in module");
-                    value_info_free(arg_val);
-                    ok = 0;
-                    break;
-                }
-            }
-            LLVMValueRef args[] = { w };
-            const FormatValue how = { dec_print_fn, dec_str_fn, "sp_int" };
-            format_sink_value(sink, &how, args, 1);
+            if (!format_verb_d(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
 
         } else if (verb == 's') {
-            // %s — string (length-aware, safe for substrings). An interface
-            // argument is also accepted (v1: routed through goo_iface_format
-            // identically to %v — no Stringer/%!s(...) semantics yet).
-            if (kind == TYPE_INTERFACE) {
-                LLVMValueRef ival = arg_val->llvm_value;   // {ptr vtable, ptr data}
-                LLVMValueRef vtab = LLVMBuildExtractValue(c->builder, ival, 0, "ifvt");
-                LLVMValueRef data = LLVMBuildExtractValue(c->builder, ival, 1, "ifdata");
-
-                LLVMValueRef fmtcall = LLVMGetNamedFunction(c->module, "goo_iface_format");
-                if (!fmtcall) {
-                    codegen_error(c, arg_cursor->pos, "goo_iface_format not found");
-                    value_info_free(arg_val);
-                    ok = 0;
-                    break;
-                }
-                LLVMValueRef fargs[] = { vtab, data };
-                LLVMValueRef s = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(fmtcall),
-                                                fmtcall, fargs, 2, "ifstr");
-                format_sink_string(sink, s);
-                value_info_free(arg_val);
-                arg_cursor = arg_cursor->next;
-                continue;
-            }
-            if (kind != TYPE_STRING) {
-                codegen_error(c, arg_cursor->pos,
-                              sprintf_mode ? "fmt.Sprintf: %%s requires a string argument"
-                                           : "fmt.Printf: %%s requires a string argument");
-                value_info_free(arg_val);
-                ok = 0;
-                break;
-            }
-            format_sink_string(sink, arg_val->llvm_value);
+            if (!format_verb_s(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
 
         } else if (verb == 'f') {
-            // %f — floating-point
-            if (kind != TYPE_FLOAT32 && kind != TYPE_FLOAT64) {
-                codegen_error(c, arg_cursor->pos,
-                              sprintf_mode ? "fmt.Sprintf: %%f requires a float argument"
-                                           : "fmt.Printf: %%f requires a float argument");
-                value_info_free(arg_val);
-                ok = 0;
-                break;
-            }
-            LLVMValueRef w = (kind == TYPE_FLOAT32)
-                ? LLVMBuildFPExt(c->builder, arg_val->llvm_value,
-                                  LLVMDoubleTypeInContext(c->context), "fpext")
-                : arg_val->llvm_value;
-            // %f is six digits after the point, as in Go.
-            LLVMValueRef format_fn = LLVMGetNamedFunction(c->module, "goo_format_float");
-            if (!format_fn) {
-                codegen_error(c, arg_cursor->pos, "goo_format_float not found in module");
-                value_info_free(arg_val);
-                ok = 0;
-                break;
-            }
-            LLVMTypeRef i32t = LLVMInt32TypeInContext(c->context);
-            LLVMValueRef f_args[] = { w, LLVMConstInt(i32t, 'f', 0), LLVMConstInt(i32t, 6, 0),
-                                      fmt_float_bits(c, kind) };
-            LLVMValueRef f_str = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(format_fn),
-                                                format_fn, f_args, 4, "pf_float");
-            format_sink_string(sink, f_str);
+            if (!format_verb_f(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
 
         } else if (verb == 't') {
-            // %t — boolean ("true"/"false")
-            if (kind != TYPE_BOOL) {
-                codegen_error(c, arg_cursor->pos,
-                              sprintf_mode ? "fmt.Sprintf: %%t requires a bool argument"
-                                           : "fmt.Printf: %%t requires a bool argument");
-                value_info_free(arg_val);
-                ok = 0;
-                break;
-            }
-            LLVMValueRef w = LLVMBuildZExt(c->builder, arg_val->llvm_value,
-                                            LLVMInt32TypeInContext(c->context), "zext");
-            LLVMValueRef args[] = { w };
-            const FormatValue how = { sink->print_bool_fn, sink->bool_to_str_fn, "sp_bool" };
-            format_sink_value(sink, &how, args, 1);
+            if (!format_verb_t(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
 
         } else if (verb == 'v') {
             // %v — default format: dispatch on arg kind, matching Println's dispatch.
@@ -5546,11 +5599,7 @@ static bool fmt_emit_segments(FormatSink* sink, const LiteralNode* format, ASTNo
                 const FormatValue how = { sink->print_int_fn, sink->int_to_str_fn, "sp_int" };
                 format_sink_value(sink, &how, args, 1);
             } else if (kind == TYPE_BOOL) {
-                LLVMValueRef w = LLVMBuildZExt(c->builder, arg_val->llvm_value,
-                                                LLVMInt32TypeInContext(c->context), "zext");
-                LLVMValueRef args[] = { w };
-                const FormatValue how = { sink->print_bool_fn, sink->bool_to_str_fn, "sp_bool" };
-                format_sink_value(sink, &how, args, 1);
+                format_bool_value(sink, &arg);
             } else if (kind == TYPE_FLOAT32 || kind == TYPE_FLOAT64) {
                 LLVMValueRef w = (kind == TYPE_FLOAT32)
                     ? LLVMBuildFPExt(c->builder, arg_val->llvm_value,
@@ -5560,24 +5609,7 @@ static bool fmt_emit_segments(FormatSink* sink, const LiteralNode* format, ASTNo
                 const FormatValue how = { sink->print_float_fn, sink->float_to_str_fn, "sp_float" };
                 format_sink_value(sink, &how, args, 2);
             } else if (kind == TYPE_INTERFACE) {
-                // Interface value: {vtable,data} -> goo_iface_format (runtime
-                // helper: nil vtable -> "<nil>", else vtable[0]=desc,
-                // desc.fmt_fn(data)) — same extraction as Task 2's Println arm.
-                LLVMValueRef ival = arg_val->llvm_value;   // {ptr vtable, ptr data}
-                LLVMValueRef vtab = LLVMBuildExtractValue(c->builder, ival, 0, "ifvt");
-                LLVMValueRef data = LLVMBuildExtractValue(c->builder, ival, 1, "ifdata");
-
-                LLVMValueRef fmtcall = LLVMGetNamedFunction(c->module, "goo_iface_format");
-                if (!fmtcall) {
-                    codegen_error(c, arg_cursor->pos, "goo_iface_format not found");
-                    value_info_free(arg_val);
-                    ok = 0;
-                    break;
-                }
-                LLVMValueRef fargs[] = { vtab, data };
-                LLVMValueRef s = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(fmtcall),
-                                                fmtcall, fargs, 2, "ifstr");
-                format_sink_string(sink, s);
+                if (!format_interface(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
             } else if (kind == TYPE_STRUCT ||
                        (kind == TYPE_POINTER && arg_val->goo_type &&
                         arg_val->goo_type->data.pointer.pointee_type &&
@@ -5618,25 +5650,7 @@ static bool fmt_emit_segments(FormatSink* sink, const LiteralNode* format, ASTNo
             }
 
         } else if (verb == 'w') {
-            // %w — wrap an error (fmt.Errorf only). Renders the wrapped error's
-            // message like %v AND records its handle as the cause via wrap_out.
-            if (!sink->wrap_out) {
-                codegen_error(c, arg_cursor->pos, "fmt: %%w is only valid in fmt.Errorf");
-                value_info_free(arg_val); ok = 0; break;
-            }
-            if (!type_is_error(arg_val->goo_type)) {
-                codegen_error(c, arg_cursor->pos, "fmt.Errorf: %%w requires an error argument");
-                value_info_free(arg_val); ok = 0; break;
-            }
-            if (*sink->wrap_out) {
-                codegen_error(c, arg_cursor->pos, "fmt.Errorf: multiple %%w not supported (v1)");
-                value_info_free(arg_val); ok = 0; break;
-            }
-            LLVMValueRef disp = codegen_error_display_string(c, arg_val->llvm_value, arg_cursor->pos);
-            if (!disp) { value_info_free(arg_val); ok = 0; break; }
-            format_sink_string(sink, disp);
-            // Record the wrapped error's handle (field 1 of the loaded nullable) as the cause.
-            *sink->wrap_out = LLVMBuildExtractValue(c->builder, arg_val->llvm_value, 1, "w.cause");
+            if (!format_verb_w(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
 
         } else {
             codegen_error(c, call_pos,
