@@ -2213,26 +2213,9 @@ static bool lower_testing_call(CodeGenerator* codegen, TypeChecker* checker, AST
     return false;
 }
 
-    // Stdlib package calls. The type checker resolves these against a
-    // hardcoded symbol table (see stdlib_package_lookup); codegen routes
-    // each known call to its runtime backing. This is the deliberate
-    // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
-    // so package method calls become direct runtime intrinsic emits.
-static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
-                               CallExprNode* call, SelectorExprNode* sel, ValueInfo** result) {
-    const char* dispatch_pkg = sel->package_path;
-    // stdlib Phase 0 (Task 5): a call into a source-compiled package
-    // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
-    // no such symbol exists we fall through to the hardcoded stdlib shim
-    // arms below (the per-symbol FALLBACK, left untouched).
-    {
-        int handled = 0;
-        ValueInfo* pv = codegen_generate_pkg_selector_call(
-            codegen, checker, expr, sel, &handled);
-        if (handled) { *result = pv; return true; }
-    }
-    if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
-    if (lower_testing_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
+static bool lower_os_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                          CallExprNode* call, const SelectorExprNode* sel, const char* dispatch_pkg,
+                          ValueInfo** result) {
     if (strcmp(dispatch_pkg, "os") == 0 && strcmp(sel->selector, "Exit") == 0) {
         *result = codegen_generate_stdlib_call(codegen, checker, expr,
                                             "goo_exit", TYPE_VOID, 0);
@@ -2272,6 +2255,30 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
                                                     "goo_os_read_line", NULL);
         return true;
     }
+    return false;
+}
+
+    // Stdlib package calls. The type checker resolves these against a
+    // hardcoded symbol table (see stdlib_package_lookup); codegen routes
+    // each known call to its runtime backing. This is the deliberate
+    // shortcut for M7-stdlib-expansion: no multi-file compilation yet,
+    // so package method calls become direct runtime intrinsic emits.
+static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call, SelectorExprNode* sel, ValueInfo** result) {
+    const char* dispatch_pkg = sel->package_path;
+    // stdlib Phase 0 (Task 5): a call into a source-compiled package
+    // (exports emitted as goo_pkg__<path>__<name>) routes here FIRST. If
+    // no such symbol exists we fall through to the hardcoded stdlib shim
+    // arms below (the per-symbol FALLBACK, left untouched).
+    {
+        int handled = 0;
+        ValueInfo* pv = codegen_generate_pkg_selector_call(
+            codegen, checker, expr, sel, &handled);
+        if (handled) { *result = pv; return true; }
+    }
+    if (lower_fmt_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
+    if (lower_testing_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
+    if (lower_os_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     // M2-B1: far transport shims. Listen/Dial/RecvF64 are !T results
     // (codegen_generate_far_result_call, ReadFile-arm style single-
     // arg check); SendF64 and the two closes are plain void calls, so they reuse
