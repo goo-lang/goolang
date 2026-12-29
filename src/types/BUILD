@@ -279,6 +279,19 @@ goo_cc_library(
     ],
 )
 
+# The type rules of the binary operators.
+goo_cc_library(
+    name = "operator_types",
+    srcs = ["operator_types.c"],
+    hdrs = ["operator_types.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":tc_context",
+        ":types",
+        "//include:types_h",
+    ],
+)
+
 # The full front-end type checker: Makefile:119 GOO_TYPES_SRCS, minus the five
 # units already declared above as their own libraries, which are picked up as
 # deps instead. Splitting them out is deliberate -- it is the fine-grained
@@ -342,6 +355,7 @@ goo_cc_library(
         ":eval_order",
         ":local_escape",
         ":nonretaining",
+        ":operator_types",
         ":package_exports",
         ":param_escape",
         ":release_decision",
