@@ -6313,7 +6313,8 @@ static bool add_interface_method(TypeChecker* checker, const FuncDeclNode* fn,
         // paths do this — the other error paths of an interface
         // type leak the list and are deliberately left untouched.
         free_interface_methods(list->head);
-        list->head = list->tail = NULL;
+        list->head = NULL;
+        list->tail = NULL;
         return false;
     }
 
