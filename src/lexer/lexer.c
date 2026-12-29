@@ -59,7 +59,7 @@ void lexer_free(Lexer* lexer) {
 // previous shape here) was wrong twice over: it made every column one too
 // large, and it moved line/column onto the NEXT line the moment ch became
 // '\n' — so any position captured while ch == '\n', which is exactly what
-// the ASI path in lexer_next_token does, described the newline's successor
+// the ASI path in lexer_newline does, described the newline's successor
 // rather than the newline itself. That second effect is why simply seeding
 // column at 0 does not work: it turns the same captured position into
 // column 0, which is not a valid 1-based column.
@@ -333,6 +333,83 @@ static size_t utf8_encode(uint32_t cp, char* out) {
     return 4;
 }
 
+// The semicolon that automatic semicolon insertion (ASI) puts in the input.
+static Token* lexer_semicolon(Lexer* lexer, Position pos) {
+    lexer->prev_token_type = TOKEN_SEMICOLON;
+    return token_new(TOKEN_SEMICOLON, ";", 1, pos);
+}
+
+// Keyword terminators (unconditional). Go always ends the statement after these
+// keywords; their operand (a return expression, a break/continue label) must sit
+// on the same line, so a newline here is unambiguously a boundary. This is
+// separate from the value-ending rule because `return` <nl> `expr` has an
+// identifier (not an operator/bracket) starting line 2, which a next-char guard
+// would not catch.
+static int lexer_is_terminator_keyword(TokenType t) {
+    return t == TOKEN_RETURN || t == TOKEN_BREAK ||
+           t == TOKEN_CONTINUE || t == TOKEN_FALLTHROUGH;
+}
+
+// Generalized rule-1 ASI (P5.10). Go's actual rule: a newline after a
+// value-ending token terminates the statement, period. This replaced the old
+// hazard-targeted guard (insert only before continuation ops / `(` `[` `.` /
+// `<-`) when the grammar moved to Go-shaped SEMICOLON-terminated statement
+// lists — the parser now NEEDS the terminator between any two statements, so the
+// lexer supplies it at every value-ending newline. Two deliberate exceptions,
+// both pinned by golden fixtures (Goo is more lenient than Go here — Go would
+// insert and then reject):
+//   ')'  — a multi-line call's closing paren may follow the last argument
+//          without a trailing comma (asi_multiline_probe).
+//   '}'  — a composite literal's closing brace may follow the last element
+//          without a trailing comma, and a block's final statement needs no
+//          terminator (the grammar's final_stmt arm consumes the bare form).
+// EOF (ch == 0) deliberately gets the semicolon: the top-level decl arms carry
+// member-attached trailing-SEMICOLON tolerance.
+// Two more pinned Goo leniencies survive from the old targeted rule (both are
+// loud Go errors, tolerated here by fixtures):
+//   `...`  — a spread flowing onto its own line (`sum(a` <nl> `...)`,
+//            asi_spread_probe). There is no `..` operator in Goo, so the
+//            two-char peek is unambiguous.
+//   `else` — an else on the line after the closing `}` (asi_else_probe).
+//            Word-boundary checked so an identifier merely STARTING with "else"
+//            still gets the terminator.
+static int lexer_newline_ends_statement(Lexer* lexer) {
+    return token_ends_value(lexer->prev_token_type) &&
+           lexer->ch != ')' && lexer->ch != '}' &&
+           !(lexer->ch == '.' && lexer_peek_char(lexer) == '.') &&
+           !lexer_line_starts_with_else(lexer);
+}
+
+// Struct/interface-body and var-group ASI (embedding; method specs; grouped var
+// specs): inside a struct body, interface body, or `var ( ... )` group, a
+// newline after a value-ending token ends the member — Go's semicolon rule
+// scoped to these bodies, so a 1-token embedded field (`Base`), a void method
+// spec (`Inc()`), or a result-less func-typed var spec (`f func(int)`) stops at
+// the line break instead of absorbing the next line's token (e.g. a following
+// method/spec name mistaken for a return type via func_result's
+// identifier-starting FIRST set).
+static int lexer_newline_ends_member(const Lexer* lexer) {
+    return lexer->asi_depth > 0 &&
+           lexer->asi_depth <= (int)sizeof(lexer->asi_ctx) &&
+           lexer->asi_ctx[lexer->asi_depth - 1] &&
+           token_ends_value(lexer->prev_token_type);
+}
+
+// Consumes the newline at the position of the lexer. Returns the semicolon that
+// ASI puts there, or NULL when the newline has no token. Newlines are skipped
+// unless one of these rules applies.
+static Token* lexer_newline(Lexer* lexer) {
+    Position pos = lexer->pos;
+    lexer_read_char(lexer); // consume '\n'
+    lexer_skip_whitespace(lexer); // the rules look at the next line's first char
+    if (lexer_is_terminator_keyword(lexer->prev_token_type) ||
+        lexer_newline_ends_statement(lexer) ||
+        lexer_newline_ends_member(lexer)) {
+        return lexer_semicolon(lexer, pos);
+    }
+    return NULL;
+}
+
 Token* lexer_next_token(Lexer* lexer) {
     Token* token = NULL;
     Position current_pos = lexer->pos;
@@ -355,91 +432,19 @@ Token* lexer_next_token(Lexer* lexer) {
             // Go ends the last statement here as at a newline, so a file needs no
             // newline at its end.
             if (token_ends_value(lexer->prev_token_type)) {
-                lexer->prev_token_type = TOKEN_SEMICOLON;
-                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
+                return lexer_semicolon(lexer, current_pos);
             }
             token = token_new(TOKEN_EOF, NULL, 0, current_pos);
             break;
             
-        case '\n':
-            // Targeted automatic semicolon insertion. Newlines are normally
-            // skipped (the grammar tolerates statements without semicolons when
-            // the next token can't continue the previous one). But when the
-            // previous token ends a value AND the next line begins with a
-            // binary-operator char, the parser would greedily join them
-            // (e.g. `p := &x` <nl> `*p = v` -> `&x * p`). Insert a semicolon in
-            // exactly that case so the statement terminates at the newline.
-            lexer_read_char(lexer); // consume '\n'
-            while (lexer->ch == ' ' || lexer->ch == '\t' || lexer->ch == '\r') {
-                lexer_read_char(lexer);
+        case '\n': {
+            Token* semicolon = lexer_newline(lexer);
+            if (semicolon) {
+                return semicolon;
             }
-            // Part 1 — keyword terminators (unconditional). Go always ends the
-            // statement after these keywords; their operand (a return
-            // expression, a break/continue label) must sit on the same line, so
-            // a newline here is unambiguously a boundary. This is separate from
-            // the value-ending guard below because `return` <nl> `expr` has an
-            // identifier (not an operator/bracket) starting line 2, which the
-            // next-char guard would not catch.
-            if (lexer->prev_token_type == TOKEN_RETURN ||
-                lexer->prev_token_type == TOKEN_BREAK ||
-                lexer->prev_token_type == TOKEN_CONTINUE ||
-                lexer->prev_token_type == TOKEN_FALLTHROUGH) {
-                lexer->prev_token_type = TOKEN_SEMICOLON;
-                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-            }
-            // Part 2 — generalized rule-1 ASI (P5.10). Go's actual rule: a
-            // newline after a value-ending token terminates the statement,
-            // period. This replaced the old hazard-targeted guard (insert
-            // only before continuation ops / `(` `[` `.` / `<-`) when the
-            // grammar moved to Go-shaped SEMICOLON-terminated statement
-            // lists — the parser now NEEDS the terminator between any two
-            // statements, so the lexer supplies it at every value-ending
-            // newline. Two deliberate exceptions, both pinned by golden
-            // fixtures (Goo is more lenient than Go here — Go would insert
-            // and then reject):
-            //   ')'  — a multi-line call's closing paren may follow the last
-            //          argument without a trailing comma (asi_multiline_probe).
-            //   '}'  — a composite literal's closing brace may follow the last
-            //          element without a trailing comma, and a block's final
-            //          statement needs no terminator (the grammar's final_stmt
-            //          arm consumes the bare form).
-            // EOF (ch == 0) deliberately gets the semicolon: the top-level
-            // decl arms carry member-attached trailing-SEMICOLON tolerance.
-            // Two more pinned Goo leniencies survive from the old targeted
-            // rule (both are loud Go errors, tolerated here by fixtures):
-            //   `...`  — a spread flowing onto its own line (`sum(a` <nl>
-            //            `...)`, asi_spread_probe). There is no `..` operator
-            //            in Goo, so the two-char peek is unambiguous.
-            //   `else` — an else on the line after the closing `}`
-            //            (asi_else_probe). Word-boundary checked so an
-            //            identifier merely STARTING with "else" still gets
-            //            the terminator.
-            if (token_ends_value(lexer->prev_token_type) &&
-                lexer->ch != ')' && lexer->ch != '}' &&
-                !(lexer->ch == '.' && lexer_peek_char(lexer) == '.') &&
-                !lexer_line_starts_with_else(lexer)) {
-                lexer->prev_token_type = TOKEN_SEMICOLON;
-                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-            }
-            // Struct/interface-body and var-group ASI (embedding; method
-            // specs; grouped var specs): inside a struct body, interface
-            // body, or `var ( ... )` group, a newline after a value-ending
-            // token ends the member — Go's semicolon rule scoped to these
-            // bodies, so a 1-token embedded field (`Base`), a void method
-            // spec (`Inc()`), or a result-less func-typed var spec (`f
-            // func(int)`) stops at the line break instead of absorbing the
-            // next line's token (e.g. a following method/spec name mistaken
-            // for a return type via func_result's identifier-starting FIRST
-            // set).
-            if (lexer->asi_depth > 0 &&
-                lexer->asi_depth <= (int)sizeof(lexer->asi_ctx) &&
-                lexer->asi_ctx[lexer->asi_depth - 1] &&
-                token_ends_value(lexer->prev_token_type)) {
-                lexer->prev_token_type = TOKEN_SEMICOLON;
-                return token_new(TOKEN_SEMICOLON, ";", 1, current_pos);
-            }
-            continue; // otherwise just get the next token (was: tail recursion)
-            
+            continue;
+        }
+
         // Single character tokens
         case '(':
             token = token_new(TOKEN_LPAREN, "(", 1, current_pos);
@@ -567,7 +572,7 @@ Token* lexer_next_token(Lexer* lexer) {
                     lexer_read_char(lexer);
                 }
                 // P0-5: iterate rather than tail-recurse over skipped comments,
-                // mirroring the newline path above (P0-3). A run of consecutive
+                // mirroring the newline path (P0-3). A run of consecutive
                 // `//` comments previously recursed once per comment (`return
                 // lexer_next_token(lexer)`), overflowing the stack on large
                 // inputs (400,000 comment lines -> SIGSEGV). `continue` re-enters
@@ -595,7 +600,7 @@ Token* lexer_next_token(Lexer* lexer) {
                 // recurse fix, same prev_token_type preservation. A block
                 // comment may itself span newlines (e.g. `/* line1\nline2 */`);
                 // those interior newlines are consumed silently by the skip loop
-                // above and never reach the '\n' case's ASI logic — this matches
+                // above and never reach lexer_newline's ASI rules — this matches
                 // the pre-existing recursive behavior exactly (the recursive
                 // call also started scanning fresh AFTER the closing `*/`, never
                 // seeing the interior newlines as lexer_next_token input), so a
@@ -790,7 +795,7 @@ Token* lexer_next_token(Lexer* lexer) {
                 // taken literally — backslashes are ordinary data, never an
                 // escape introducer (`\n` here is backslash+n, two bytes,
                 // not a newline). May span multiple lines; those interior
-                // newlines are content and never reach the '\n' case above
+                // newlines are content and never reach lexer_newline
                 // (the whole literal is consumed in this one call), so they
                 // cannot trigger ASI — this token still ends as TOKEN_STRING,
                 // matching a regular string, so prev_token_type is
