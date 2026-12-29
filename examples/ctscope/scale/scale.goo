@@ -1,0 +1,64 @@
+package scale
+
+const K = 10
+
+const Unit = "scale"
+
+var offset = 3
+
+type pair struct {
+	a int
+	b int
+}
+
+func (p pair) sum() int { return p.a + p.b }
+
+func help(x int) int { return x + 1 }
+
+func sq(x int) int { return x * x }
+
+func Plain(n int, x int) int { return n*x + K }
+
+func Const(comptime n int, x int) int { return n*x + K }
+
+func Text(comptime n int) string { return Unit }
+
+func Var(comptime n int) int {
+	offset = offset + n
+	return offset
+}
+
+func Func(comptime n int) int { return help(n) }
+
+func Type(comptime n int) int {
+	p := pair{n, K}
+	return p.sum()
+}
+
+func Array(comptime n int) int {
+	var xs [K]int
+	for i := range xs {
+		xs[i] = n
+	}
+	return len(xs) * xs[0]
+}
+
+func Closure(comptime n int) int {
+	f := func(x int) int { return help(x) + K }
+	return f(n)
+}
+
+func Value(comptime n int) int {
+	f := help
+	return f(n)
+}
+
+func Deferred(comptime n int) (r int) {
+	defer func() { r = r + help(K) }()
+	return n
+}
+
+func Evaluated(comptime n int) int {
+	comptime const c int = sq(5)
+	return c + n
+}

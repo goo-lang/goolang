@@ -1,0 +1,47 @@
+// A comptime function of an imported package uses the names of its own package (#672).
+// The compiler made the instance in the scope of main, so a constant, a variable, a
+// function or a type of main with the same name was used, with no message.
+//
+// Go has no comptime. Each expected value is the value of the same function without
+// the comptime parameter.
+package main
+
+import (
+	"fmt"
+
+	"./ctscope/scale"
+	second "./ctscope/other/scale"
+)
+
+const K = 77
+
+const K2 = 7000
+
+const Unit = "main"
+
+var offset = 900
+
+type pair struct {
+	s string
+}
+
+func (p pair) sum() string { return p.s }
+
+func help(x int) int { return -1 }
+
+func other(x int) int { return -2 }
+
+func sq(x int) int { return 0 }
+
+func Local(comptime n int, x int) int { return n*x + K }
+
+func main() {
+	fmt.Println(scale.Plain(4, 10), scale.Const(4, 10), Local(4, 10))
+	fmt.Println(second.Const(4, 10), second.Func(1), scale.Func(1), help(1))
+	fmt.Println(scale.Text(1), Unit)
+	fmt.Println(scale.Var(1), scale.Var(2), offset)
+	fmt.Println(scale.Type(1), pair{"main"}.sum())
+	fmt.Println(scale.Array(2), scale.Closure(1), scale.Value(1), scale.Deferred(1))
+	fmt.Println(scale.Evaluated(1), sq(5))
+	fmt.Println(scale.OtherFile(25), other(1), K2)
+}
