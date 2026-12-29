@@ -145,8 +145,8 @@ static ValueInfo* codegen_binary_op_on(CodeGenerator* codegen, TypeChecker* chec
 // BinaryExprNode with a compound operator (`m[k] += e`). Returns an rvalue, or
 // NULL on error (a source-located error has already been emitted).
 //
-// Mirrors the `m[k] = v` fast path (this file, TOKEN_ASSIGN's AST_INDEX_EXPR
-// arm) for the map/key/value plumbing, and the plain read fast path
+// Mirrors the `m[k] = v` fast path (check_map_assign in this file)
+// for the map/key/value plumbing, and the plain read fast path
 // (composite_codegen.c's codegen_generate_index_expr TYPE_MAP arm) for the
 // get+slot_to_value half. Map values are never addressable (see
 // codegen_emit_lvalue_address's AST_INDEX_EXPR arm, which still rejects
@@ -501,7 +501,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             // value. Postfix semantics. The operand's storage ADDRESS is
             // resolved via codegen_emit_lvalue_address — the SAME helper
             // `x = v` / `s.field = v` / `a[i] = v` assignment uses
-            // (expression_codegen.c's TOKEN_ASSIGN arm) — so identifier,
+            // (expression_codegen.c's codegen_generate_assign) — so identifier,
             // selector, and index operands are all handled uniformly here
             // and `a[i]++` inherits whatever GEP/bounds behavior `a[i] = x`
             // already has (same code path, not a re-walk).
@@ -515,7 +515,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
             // route to the read-modify-write helper BEFORE resolving an
             // lvalue address — mirrors the `m[k] = v` fast path's map
             // detection (type_check_expression + TYPE_MAP) in the
-            // TOKEN_ASSIGN arm of codegen_generate_binary_expr.
+            // check_map_assign.
             if (p->operand->type == AST_INDEX_EXPR) {
                 IndexExprNode* pidx = (IndexExprNode*)p->operand;
                 const Type* pbase_t = type_check_expression(checker, pidx->expr);
@@ -1666,6 +1666,383 @@ static ValueInfo* codegen_generate_assign(CodeGenerator* codegen, TypeChecker* c
 }
 #endif
 
+#if LLVM_AVAILABLE
+// Special handling for nullable == nil / nil == nullable.
+// We must NOT evaluate the nil side: codegen_generate_null_literal
+// without a context type emits an i8* null, which is the wrong LLVM
+// type to compare against a { i1, T } nullable struct. Instead, detect
+// the pattern here, evaluate ONLY the nullable operand, then read its
+// has_value flag directly.
+static bool check_nil_nullable(CodeGenerator* codegen, TypeChecker* checker,
+                               BinaryExprNode* binary, ValueInfo** result) {
+    ASTNode* nullable_node = NULL;
+
+    // Determine which side is the nil literal and which is nullable.
+    bool right_is_nil = (binary->right->type == AST_LITERAL &&
+                         ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL);
+    bool left_is_nil  = (binary->left->type == AST_LITERAL &&
+                         ((LiteralNode*)binary->left)->literal_type == TOKEN_NIL);
+
+    if (right_is_nil) {
+        // Run the type checker on the left to confirm it is ?T.
+        Type* lt = type_check_expression(checker, binary->left);
+        if (lt && type_is_nullable(lt)) {
+            nullable_node = binary->left;
+        }
+    } else if (left_is_nil) {
+        // nil == ?T form
+        Type* rt = type_check_expression(checker, binary->right);
+        if (rt && type_is_nullable(rt)) {
+            nullable_node = binary->right;
+        }
+    }
+
+    if (!nullable_node) { return false; }
+    *result = NULL;
+    // Evaluate only the nullable operand.
+    ValueInfo* nv = codegen_generate_expression(codegen, checker, nullable_node);
+    if (!nv) { return true; }
+
+    // Auto-load if the result is an lvalue (e.g. identifier/selector).
+    if (nv->is_lvalue && nv->goo_type) {
+        LLVMTypeRef nt = codegen_type_to_llvm(codegen, nv->goo_type);
+        if (nt) {
+            nv->llvm_value = LLVMBuildLoad2(codegen->builder, nt, nv->llvm_value, "nullable_load");
+            nv->is_lvalue = 0;
+        }
+    }
+
+    // Read the has_value flag (struct index 0) via the header-declared helpers.
+    LLVMValueRef value;
+
+    if (binary->operator == TOKEN_EQ) {
+        // a == nil  →  !has_value
+        value = codegen_check_nullable_null(codegen, nv->llvm_value);
+    } else {
+        // a != nil  →  has_value
+        value = codegen_nullable_has_value(codegen, nv->llvm_value);
+    }
+
+    Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
+    value_info_free(nv);
+    *result = value_info_new(NULL, value, bool_type);
+    return true;
+}
+
+// funcval == nil / nil == funcval (queue #3). A function value is the fat
+// pointer { i8* fn_ptr, i8* env }; its zero value has a null fn_ptr. Mirror
+// check_nil_nullable: do NOT evaluate the nil side (a bare i8* null is
+// the wrong shape to compare against the pair struct) — evaluate only the
+// funcval operand and compare its fn-ptr word (field 0) against null. The
+// env word is deliberately ignored (a nil funcval has no closure).
+static bool check_nil_funcval(CodeGenerator* codegen, TypeChecker* checker,
+                              BinaryExprNode* binary, ValueInfo** result) {
+    bool right_is_nil = (binary->right->type == AST_LITERAL &&
+                         ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL);
+    bool left_is_nil  = (binary->left->type == AST_LITERAL &&
+                         ((LiteralNode*)binary->left)->literal_type == TOKEN_NIL);
+
+    ASTNode* funcval_node = NULL;
+    if (right_is_nil) {
+        Type* lt = type_check_expression(checker, binary->left);
+        if (lt && lt->kind == TYPE_FUNCTION) { funcval_node = binary->left; }
+    } else if (left_is_nil) {
+        Type* rt = type_check_expression(checker, binary->right);
+        if (rt && rt->kind == TYPE_FUNCTION) { funcval_node = binary->right; }
+    }
+
+    if (!funcval_node) { return false; }
+    *result = NULL;
+    ValueInfo* fv = codegen_generate_expression(codegen, checker, funcval_node);
+    if (!fv) { return true; }
+
+    // Auto-load if the operand is an lvalue (e.g. a plain identifier),
+    // yielding the { i8*, i8* } pair value itself.
+    if (fv->is_lvalue && fv->goo_type) {
+        LLVMTypeRef ft = codegen_type_to_llvm(codegen, fv->goo_type);
+        if (ft) {
+            fv->llvm_value = LLVMBuildLoad2(codegen->builder, ft, fv->llvm_value, "funcval_load");
+            fv->is_lvalue = 0;
+        }
+    }
+
+    LLVMValueRef fn_ptr = LLVMBuildExtractValue(codegen->builder, fv->llvm_value, 0, "funcval_fnptr");
+    LLVMTypeRef i8ptr = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMValueRef null_ptr = LLVMConstPointerNull(i8ptr);
+    LLVMValueRef value = LLVMBuildICmp(codegen->builder,
+        binary->operator == TOKEN_EQ ? LLVMIntEQ : LLVMIntNE,
+        fn_ptr, null_ptr, "funcval_nilcmp");
+
+    Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
+    value_info_free(fv);
+    *result = value_info_new(NULL, value, bool_type);
+    return true;
+}
+
+// pointer/slice/map/chan == nil / nil == ... (P2.2 option A). Mirrors
+// check_nil_funcval: do NOT evaluate the nil side (an untyped nil
+// has no expected-type context here, so codegen_generate_expression
+// would emit a generic i8* null of the wrong shape for a slice) —
+// evaluate only the reference-kind operand and test its nil-ness
+// directly. Pointer/map/chan lower to a bare LLVM pointer, so a
+// straight icmp-eq-null suffices; slice lowers to {ptr,len,cap}, so
+// extract field 0 (the backing pointer) first — Go defines `s == nil`
+// as "the backing array pointer is nil", independent of len/cap (an
+// empty-but-non-nil slice, e.g. `[]int{}`, is != nil).
+static bool check_nil_reference(CodeGenerator* codegen, TypeChecker* checker,
+                                BinaryExprNode* binary, ValueInfo** result) {
+    bool right_is_nil = (binary->right->type == AST_LITERAL &&
+                         ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL);
+    bool left_is_nil  = (binary->left->type == AST_LITERAL &&
+                         ((LiteralNode*)binary->left)->literal_type == TOKEN_NIL);
+
+    ASTNode* refkind_node = NULL;
+    if (right_is_nil) {
+        Type* lt = type_check_expression(checker, binary->left);
+        if (lt && (lt->kind == TYPE_POINTER || lt->kind == TYPE_SLICE ||
+                   lt->kind == TYPE_MAP || lt->kind == TYPE_CHANNEL)) {
+            refkind_node = binary->left;
+        }
+    } else if (left_is_nil) {
+        Type* rt = type_check_expression(checker, binary->right);
+        if (rt && (rt->kind == TYPE_POINTER || rt->kind == TYPE_SLICE ||
+                   rt->kind == TYPE_MAP || rt->kind == TYPE_CHANNEL)) {
+            refkind_node = binary->right;
+        }
+    }
+
+    if (!refkind_node) { return false; }
+    *result = NULL;
+    ValueInfo* rv = codegen_generate_expression(codegen, checker, refkind_node);
+    if (!rv) { return true; }
+
+    // Auto-load if the operand is an lvalue (e.g. a plain identifier).
+    if (rv->is_lvalue && rv->goo_type) {
+        LLVMTypeRef rt2 = codegen_type_to_llvm(codegen, rv->goo_type);
+        if (rt2) {
+            rv->llvm_value = LLVMBuildLoad2(codegen->builder, rt2, rv->llvm_value, "refkind_load");
+            rv->is_lvalue = 0;
+        }
+    }
+
+    LLVMValueRef ptr_word = (rv->goo_type && rv->goo_type->kind == TYPE_SLICE)
+        ? LLVMBuildExtractValue(codegen->builder, rv->llvm_value, 0, "slice_ptr")
+        : rv->llvm_value;
+    LLVMTypeRef i8ptr = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMValueRef null_ptr = LLVMConstPointerNull(i8ptr);
+    LLVMValueRef value = LLVMBuildICmp(codegen->builder,
+        binary->operator == TOKEN_EQ ? LLVMIntEQ : LLVMIntNE,
+        ptr_word, null_ptr, "refkind_nilcmp");
+
+    Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
+    value_info_free(rv);
+    *result = value_info_new(NULL, value, bool_type);
+    return true;
+}
+
+// iface == nil / nil == iface (RTTI follow-up). An interface value is the
+// pair { ptr vtable, ptr data }; its nil (zero) value has both words null.
+// Mirror the nullable/funcval paths: do NOT evaluate the nil side (a bare
+// i8* null is the wrong shape to compare against the pair) — evaluate only
+// the interface operand and test BOTH words against null, matching the
+// type-switch `case nil:` test (statement_codegen.c) so `x == nil` and
+// `switch x.(type){case nil:}` agree.
+static bool check_nil_interface(CodeGenerator* codegen, TypeChecker* checker,
+                                BinaryExprNode* binary, ValueInfo** result) {
+    bool right_is_nil = (binary->right->type == AST_LITERAL &&
+                         ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL);
+    bool left_is_nil  = (binary->left->type == AST_LITERAL &&
+                         ((LiteralNode*)binary->left)->literal_type == TOKEN_NIL);
+
+    ASTNode* iface_node = NULL;
+    if (right_is_nil) {
+        Type* lt = type_check_expression(checker, binary->left);
+        if (lt && lt->kind == TYPE_INTERFACE) { iface_node = binary->left; }
+    } else if (left_is_nil) {
+        Type* rt = type_check_expression(checker, binary->right);
+        if (rt && rt->kind == TYPE_INTERFACE) { iface_node = binary->right; }
+    }
+
+    if (!iface_node) { return false; }
+    *result = NULL;
+    ValueInfo* iv = codegen_generate_expression(codegen, checker, iface_node);
+    if (!iv) { return true; }
+
+    // Auto-load if the operand is an lvalue (e.g. a plain identifier),
+    // yielding the { ptr, ptr } pair value itself.
+    if (iv->is_lvalue && iv->goo_type) {
+        LLVMTypeRef it = codegen_type_to_llvm(codegen, iv->goo_type);
+        if (it) {
+            iv->llvm_value = LLVMBuildLoad2(codegen->builder, it, iv->llvm_value, "iface_load");
+            iv->is_lvalue = 0;
+        }
+    }
+
+    LLVMValueRef vt   = LLVMBuildExtractValue(codegen->builder, iv->llvm_value, 0, "iface_vt");
+    LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, iv->llvm_value, 1, "iface_data");
+    LLVMTypeRef i8ptr = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMValueRef null_ptr = LLVMConstPointerNull(i8ptr);
+    LLVMIntPredicate pred = (binary->operator == TOKEN_EQ) ? LLVMIntEQ : LLVMIntNE;
+    LLVMValueRef vt_cmp   = LLVMBuildICmp(codegen->builder, pred, vt, null_ptr, "iface_vtcmp");
+    LLVMValueRef data_cmp = LLVMBuildICmp(codegen->builder, pred, data, null_ptr, "iface_datacmp");
+    // == nil: both words null (AND). != nil: either non-null (OR) — De
+    // Morgan of the == form, so the two operators stay consistent.
+    LLVMValueRef value = (binary->operator == TOKEN_EQ)
+        ? LLVMBuildAnd(codegen->builder, vt_cmp, data_cmp, "iface_niseq")
+        : LLVMBuildOr(codegen->builder, vt_cmp, data_cmp, "iface_nisne");
+
+    Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
+    value_info_free(iv);
+    *result = value_info_new(NULL, value, bool_type);
+    return true;
+}
+
+// The two loaded operands of a comparison with a nullable side, and the types that
+// the checker recorded for them before codegen evaluated them.
+typedef struct {
+    ValueInfo* lv;
+    ValueInfo* rv;
+    Type* lt;
+    Type* rt;
+} NullableCompare;
+
+// ?a == ?b. Returns the i1, or NULL after a message.
+static LLVMValueRef codegen_nullable_pair_eq(CodeGenerator* codegen, const NullableCompare* c,
+                                             const ASTNode* expr) {
+    LLVMValueRef l_null = codegen_check_nullable_null(codegen, c->lv->llvm_value);
+    LLVMValueRef r_null = codegen_check_nullable_null(codegen, c->rv->llvm_value);
+    LLVMValueRef l_payload = LLVMBuildExtractValue(codegen->builder, c->lv->llvm_value, 1, "nulleq.lpayload");
+    LLVMValueRef r_payload = LLVMBuildExtractValue(codegen->builder, c->rv->llvm_value, 1, "nulleq.rpayload");
+    Type* l_base = c->lt->data.nullable.base_type;
+    Type* r_base = c->rt->data.nullable.base_type;
+
+    binary_op_widen_narrower(codegen, &l_payload, type_is_signed(l_base),
+                             &r_payload, type_is_signed(r_base));
+    // Widening may have swapped which side is now the wider
+    // LLVM type; either base's Goo kind is equally valid for
+    // binary_op_nullable_payload_eq's kind dispatch (the checker
+    // already required the same category).
+    LLVMValueRef payload_eq = binary_op_nullable_payload_eq(codegen, l_base, l_payload, r_payload, expr);
+    if (!payload_eq) { return NULL; }
+
+    LLVMValueRef both_nil = LLVMBuildAnd(codegen->builder, l_null, r_null, "nulleq.bothnil");
+    LLVMValueRef l_notnull = LLVMBuildNot(codegen->builder, l_null, "nulleq.lnotnull");
+    LLVMValueRef r_notnull = LLVMBuildNot(codegen->builder, r_null, "nulleq.rnotnull");
+    LLVMValueRef neither_nil = LLVMBuildAnd(codegen->builder, l_notnull, r_notnull, "nulleq.neithernil");
+    LLVMValueRef value_eq = LLVMBuildAnd(codegen->builder, neither_nil, payload_eq, "nulleq.valueeq");
+    return LLVMBuildOr(codegen->builder, both_nil, value_eq, "nulleq.result");
+}
+
+// T == ?b / ?a == T (mixed order, symmetric). Returns the i1, or NULL after a message.
+static LLVMValueRef codegen_nullable_plain_eq(CodeGenerator* codegen, const NullableCompare* c,
+                                              const ASTNode* expr) {
+    const bool left_nullable = c->lt && type_is_nullable(c->lt);
+    const ValueInfo* nv = left_nullable ? c->lv : c->rv;
+    const ValueInfo* pv = left_nullable ? c->rv : c->lv;
+    Type* nullable_type = left_nullable ? c->lt : c->rt;
+    Type* plain_type = left_nullable ? c->rt : c->lt;
+    Type* payload_type = nullable_type->data.nullable.base_type;
+
+    LLVMValueRef n_null = codegen_check_nullable_null(codegen, nv->llvm_value);
+    LLVMValueRef n_payload = LLVMBuildExtractValue(codegen->builder, nv->llvm_value, 1, "nulleq.npayload");
+    LLVMValueRef p_value = pv->llvm_value;
+
+    binary_op_widen_narrower(codegen, &n_payload, type_is_signed(payload_type),
+                             &p_value, plain_type && type_is_signed(plain_type));
+
+    LLVMValueRef payload_eq = binary_op_nullable_payload_eq(codegen, payload_type, n_payload, p_value, expr);
+    if (!payload_eq) { return NULL; }
+
+    LLVMValueRef n_notnull = LLVMBuildNot(codegen->builder, n_null, "nulleq.nnotnull");
+    return LLVMBuildAnd(codegen->builder, n_notnull, payload_eq, "nulleq.result");
+}
+
+// ?a == ?b / T == ?b / ?a == T (T3, P2.5): tag-aware nullable equality,
+// any operand order. Neither operand is a bare nil literal here (the
+// check_nil_nullable already returned for that shape), so BOTH sides
+// need evaluating — unlike in the nil-literal special cases, there is no "wrong LLVM shape" side to avoid touching.
+// Semantics (checker-enforced, mirrored exactly):
+//   ?a == ?b  =>  (both nil) || (neither nil && payload(a)==payload(b))
+//   t == ?b   =>  !nil(b) && t == payload(b)      (symmetric for ?a==t)
+// `!=` is computed as the negation of `==`, matching the design's
+// "!= is the negation" rule and every other nil-comparison arm's
+// want_equal-then-negate shape.
+static bool check_nullable_equality(CodeGenerator* codegen, TypeChecker* checker,
+                                    ASTNode* expr, ValueInfo** result) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+    // Read the checker's recording (binary->{left,right}->node_type)
+    // rather than re-invoking type_check_expression, mirroring the
+    // CHANGE-TOGETHER invariant that codegen_binary_op_on applies to
+    // `expr->node_type` itself (see the comment at its
+    // `result_type = expr->node_type`). This isn't
+    // optional here the way it's a hygiene nicety there: EVERY == / !=
+    // in the program reaches this unconditional check (unlike the
+    // nil-literal arms, which only re-check a side already known
+    // non-literal from the AST shape), and type_check_literal
+    // unconditionally resets a literal's node_type to its untyped
+    // default on every call — re-invoking it here on an operand like
+    // the `3` in `g != 3` (g float32) would silently undo the cross-kind
+    // FLOAT32 adaptation type_check_binary_expr already stamped during
+    // the one true pass, handing codegen_generate_literal a stale INT64
+    // and producing a mismatched `fcmp float, i64` the LLVM verifier
+    // rejects. node_type is guaranteed populated here: the whole
+    // program type-checks before codegen ever runs.
+    Type* lt = binary->left->node_type;
+    Type* rt = binary->right->node_type;
+    bool left_nullable = lt && type_is_nullable(lt);
+    bool right_nullable = rt && type_is_nullable(rt);
+
+    if (!left_nullable && !right_nullable) { return false; }
+    *result = NULL;
+    ValueInfo* lv = codegen_generate_expression(codegen, checker, binary->left);
+    if (!lv) { return true; }
+    if (lv->is_lvalue && lv->goo_type) {
+        LLVMTypeRef llt = codegen_type_to_llvm(codegen, lv->goo_type);
+        if (llt) {
+            lv->llvm_value = LLVMBuildLoad2(codegen->builder, llt, lv->llvm_value, "nulleq.lload");
+            lv->is_lvalue = 0;
+        }
+    }
+    ValueInfo* rv = codegen_generate_expression(codegen, checker, binary->right);
+    if (!rv) { value_info_free(lv); return true; }
+    if (rv->is_lvalue && rv->goo_type) {
+        LLVMTypeRef rlt = codegen_type_to_llvm(codegen, rv->goo_type);
+        if (rlt) {
+            rv->llvm_value = LLVMBuildLoad2(codegen->builder, rlt, rv->llvm_value, "nulleq.rload");
+            rv->is_lvalue = 0;
+        }
+    }
+
+    const NullableCompare operands = {lv, rv, lt, rt};
+    LLVMValueRef eq_result = left_nullable && right_nullable
+        ? codegen_nullable_pair_eq(codegen, &operands, expr)
+        : codegen_nullable_plain_eq(codegen, &operands, expr);
+    if (!eq_result) { value_info_free(lv); value_info_free(rv); return true; }
+
+    LLVMValueRef value = (binary->operator == TOKEN_EQ)
+        ? eq_result
+        : LLVMBuildNot(codegen->builder, eq_result, "nulleq.ne");
+
+    Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
+    value_info_free(lv);
+    value_info_free(rv);
+    *result = value_info_new(NULL, value, bool_type);
+    return true;
+}
+
+// The forms of == and != that do not evaluate both operands as plain values. The
+// order is part of the behaviour: a nil literal is tested before the nullable form.
+static bool check_equality_form(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                ValueInfo** result) {
+    BinaryExprNode* binary = (BinaryExprNode*)expr;
+    return check_nil_nullable(codegen, checker, binary, result) ||
+        check_nil_funcval(codegen, checker, binary, result) ||
+        check_nil_reference(codegen, checker, binary, result) ||
+        check_nil_interface(codegen, checker, binary, result) ||
+        check_nullable_equality(codegen, checker, expr, result);
+}
+#endif
+
 ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, expr->pos, "LLVM support not available");
@@ -1688,338 +2065,9 @@ ValueInfo* codegen_generate_binary_expr(CodeGenerator* codegen, TypeChecker* che
         return codegen_generate_channel_send(codegen, checker, expr);
     }
 
-    // Special handling for nullable == nil / nil == nullable.
-    // We must NOT evaluate the nil side: codegen_generate_null_literal
-    // without a context type emits an i8* null, which is the wrong LLVM
-    // type to compare against a { i1, T } nullable struct. Instead, detect
-    // the pattern here, evaluate ONLY the nullable operand, then read its
-    // has_value flag directly.
     if (binary->operator == TOKEN_EQ || binary->operator == TOKEN_NE) {
-        ASTNode* nullable_node = NULL;
-
-        // Determine which side is the nil literal and which is nullable.
-        bool right_is_nil = (binary->right->type == AST_LITERAL &&
-                             ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL);
-        bool left_is_nil  = (binary->left->type == AST_LITERAL &&
-                             ((LiteralNode*)binary->left)->literal_type == TOKEN_NIL);
-
-        if (right_is_nil) {
-            // Run the type checker on the left to confirm it is ?T.
-            Type* lt = type_check_expression(checker, binary->left);
-            if (lt && type_is_nullable(lt)) {
-                nullable_node = binary->left;
-            }
-        } else if (left_is_nil) {
-            // nil == ?T form
-            Type* rt = type_check_expression(checker, binary->right);
-            if (rt && type_is_nullable(rt)) {
-                nullable_node = binary->right;
-            }
-        }
-
-        if (nullable_node) {
-            // Evaluate only the nullable operand.
-            ValueInfo* nv = codegen_generate_expression(codegen, checker, nullable_node);
-            if (!nv) return NULL;
-
-            // Auto-load if the result is an lvalue (e.g. identifier/selector).
-            if (nv->is_lvalue && nv->goo_type) {
-                LLVMTypeRef nt = codegen_type_to_llvm(codegen, nv->goo_type);
-                if (nt) {
-                    nv->llvm_value = LLVMBuildLoad2(codegen->builder, nt, nv->llvm_value, "nullable_load");
-                    nv->is_lvalue = 0;
-                }
-            }
-
-            // Read the has_value flag (struct index 0) via the header-declared helpers.
-            LLVMValueRef result;
-
-            if (binary->operator == TOKEN_EQ) {
-                // a == nil  →  !has_value
-                result = codegen_check_nullable_null(codegen, nv->llvm_value);
-            } else {
-                // a != nil  →  has_value
-                result = codegen_nullable_has_value(codegen, nv->llvm_value);
-            }
-
-            Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
-            value_info_free(nv);
-            return value_info_new(NULL, result, bool_type);
-        }
-    }
-
-    // funcval == nil / nil == funcval (queue #3). A function value is the fat
-    // pointer { i8* fn_ptr, i8* env }; its zero value has a null fn_ptr. Mirror
-    // the nullable path above: do NOT evaluate the nil side (a bare i8* null is
-    // the wrong shape to compare against the pair struct) — evaluate only the
-    // funcval operand and compare its fn-ptr word (field 0) against null. The
-    // env word is deliberately ignored (a nil funcval has no closure).
-    if (binary->operator == TOKEN_EQ || binary->operator == TOKEN_NE) {
-        bool right_is_nil = (binary->right->type == AST_LITERAL &&
-                             ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL);
-        bool left_is_nil  = (binary->left->type == AST_LITERAL &&
-                             ((LiteralNode*)binary->left)->literal_type == TOKEN_NIL);
-
-        ASTNode* funcval_node = NULL;
-        if (right_is_nil) {
-            Type* lt = type_check_expression(checker, binary->left);
-            if (lt && lt->kind == TYPE_FUNCTION) funcval_node = binary->left;
-        } else if (left_is_nil) {
-            Type* rt = type_check_expression(checker, binary->right);
-            if (rt && rt->kind == TYPE_FUNCTION) funcval_node = binary->right;
-        }
-
-        if (funcval_node) {
-            ValueInfo* fv = codegen_generate_expression(codegen, checker, funcval_node);
-            if (!fv) return NULL;
-
-            // Auto-load if the operand is an lvalue (e.g. a plain identifier),
-            // yielding the { i8*, i8* } pair value itself.
-            if (fv->is_lvalue && fv->goo_type) {
-                LLVMTypeRef ft = codegen_type_to_llvm(codegen, fv->goo_type);
-                if (ft) {
-                    fv->llvm_value = LLVMBuildLoad2(codegen->builder, ft, fv->llvm_value, "funcval_load");
-                    fv->is_lvalue = 0;
-                }
-            }
-
-            LLVMValueRef fn_ptr = LLVMBuildExtractValue(codegen->builder, fv->llvm_value, 0, "funcval_fnptr");
-            LLVMTypeRef i8ptr = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-            LLVMValueRef null_ptr = LLVMConstPointerNull(i8ptr);
-            LLVMValueRef result = LLVMBuildICmp(codegen->builder,
-                binary->operator == TOKEN_EQ ? LLVMIntEQ : LLVMIntNE,
-                fn_ptr, null_ptr, "funcval_nilcmp");
-
-            Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
-            value_info_free(fv);
-            return value_info_new(NULL, result, bool_type);
-        }
-    }
-
-    // pointer/slice/map/chan == nil / nil == ... (P2.2 option A). Mirrors
-    // the funcval block above: do NOT evaluate the nil side (an untyped nil
-    // has no expected-type context here, so codegen_generate_expression
-    // would emit a generic i8* null of the wrong shape for a slice) —
-    // evaluate only the reference-kind operand and test its nil-ness
-    // directly. Pointer/map/chan lower to a bare LLVM pointer, so a
-    // straight icmp-eq-null suffices; slice lowers to {ptr,len,cap}, so
-    // extract field 0 (the backing pointer) first — Go defines `s == nil`
-    // as "the backing array pointer is nil", independent of len/cap (an
-    // empty-but-non-nil slice, e.g. `[]int{}`, is != nil).
-    if (binary->operator == TOKEN_EQ || binary->operator == TOKEN_NE) {
-        bool right_is_nil = (binary->right->type == AST_LITERAL &&
-                             ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL);
-        bool left_is_nil  = (binary->left->type == AST_LITERAL &&
-                             ((LiteralNode*)binary->left)->literal_type == TOKEN_NIL);
-
-        ASTNode* refkind_node = NULL;
-        if (right_is_nil) {
-            Type* lt = type_check_expression(checker, binary->left);
-            if (lt && (lt->kind == TYPE_POINTER || lt->kind == TYPE_SLICE ||
-                       lt->kind == TYPE_MAP || lt->kind == TYPE_CHANNEL)) {
-                refkind_node = binary->left;
-            }
-        } else if (left_is_nil) {
-            Type* rt = type_check_expression(checker, binary->right);
-            if (rt && (rt->kind == TYPE_POINTER || rt->kind == TYPE_SLICE ||
-                       rt->kind == TYPE_MAP || rt->kind == TYPE_CHANNEL)) {
-                refkind_node = binary->right;
-            }
-        }
-
-        if (refkind_node) {
-            ValueInfo* rv = codegen_generate_expression(codegen, checker, refkind_node);
-            if (!rv) return NULL;
-
-            // Auto-load if the operand is an lvalue (e.g. a plain identifier).
-            if (rv->is_lvalue && rv->goo_type) {
-                LLVMTypeRef rt2 = codegen_type_to_llvm(codegen, rv->goo_type);
-                if (rt2) {
-                    rv->llvm_value = LLVMBuildLoad2(codegen->builder, rt2, rv->llvm_value, "refkind_load");
-                    rv->is_lvalue = 0;
-                }
-            }
-
-            LLVMValueRef ptr_word = (rv->goo_type && rv->goo_type->kind == TYPE_SLICE)
-                ? LLVMBuildExtractValue(codegen->builder, rv->llvm_value, 0, "slice_ptr")
-                : rv->llvm_value;
-            LLVMTypeRef i8ptr = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-            LLVMValueRef null_ptr = LLVMConstPointerNull(i8ptr);
-            LLVMValueRef result = LLVMBuildICmp(codegen->builder,
-                binary->operator == TOKEN_EQ ? LLVMIntEQ : LLVMIntNE,
-                ptr_word, null_ptr, "refkind_nilcmp");
-
-            Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
-            value_info_free(rv);
-            return value_info_new(NULL, result, bool_type);
-        }
-    }
-
-    // iface == nil / nil == iface (RTTI follow-up). An interface value is the
-    // pair { ptr vtable, ptr data }; its nil (zero) value has both words null.
-    // Mirror the nullable/funcval paths: do NOT evaluate the nil side (a bare
-    // i8* null is the wrong shape to compare against the pair) — evaluate only
-    // the interface operand and test BOTH words against null, matching the
-    // type-switch `case nil:` test (statement_codegen.c) so `x == nil` and
-    // `switch x.(type){case nil:}` agree.
-    if (binary->operator == TOKEN_EQ || binary->operator == TOKEN_NE) {
-        bool right_is_nil = (binary->right->type == AST_LITERAL &&
-                             ((LiteralNode*)binary->right)->literal_type == TOKEN_NIL);
-        bool left_is_nil  = (binary->left->type == AST_LITERAL &&
-                             ((LiteralNode*)binary->left)->literal_type == TOKEN_NIL);
-
-        ASTNode* iface_node = NULL;
-        if (right_is_nil) {
-            Type* lt = type_check_expression(checker, binary->left);
-            if (lt && lt->kind == TYPE_INTERFACE) iface_node = binary->left;
-        } else if (left_is_nil) {
-            Type* rt = type_check_expression(checker, binary->right);
-            if (rt && rt->kind == TYPE_INTERFACE) iface_node = binary->right;
-        }
-
-        if (iface_node) {
-            ValueInfo* iv = codegen_generate_expression(codegen, checker, iface_node);
-            if (!iv) return NULL;
-
-            // Auto-load if the operand is an lvalue (e.g. a plain identifier),
-            // yielding the { ptr, ptr } pair value itself.
-            if (iv->is_lvalue && iv->goo_type) {
-                LLVMTypeRef it = codegen_type_to_llvm(codegen, iv->goo_type);
-                if (it) {
-                    iv->llvm_value = LLVMBuildLoad2(codegen->builder, it, iv->llvm_value, "iface_load");
-                    iv->is_lvalue = 0;
-                }
-            }
-
-            LLVMValueRef vt   = LLVMBuildExtractValue(codegen->builder, iv->llvm_value, 0, "iface_vt");
-            LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, iv->llvm_value, 1, "iface_data");
-            LLVMTypeRef i8ptr = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
-            LLVMValueRef null_ptr = LLVMConstPointerNull(i8ptr);
-            LLVMIntPredicate pred = (binary->operator == TOKEN_EQ) ? LLVMIntEQ : LLVMIntNE;
-            LLVMValueRef vt_cmp   = LLVMBuildICmp(codegen->builder, pred, vt, null_ptr, "iface_vtcmp");
-            LLVMValueRef data_cmp = LLVMBuildICmp(codegen->builder, pred, data, null_ptr, "iface_datacmp");
-            // == nil: both words null (AND). != nil: either non-null (OR) — De
-            // Morgan of the == form, so the two operators stay consistent.
-            LLVMValueRef result = (binary->operator == TOKEN_EQ)
-                ? LLVMBuildAnd(codegen->builder, vt_cmp, data_cmp, "iface_niseq")
-                : LLVMBuildOr(codegen->builder, vt_cmp, data_cmp, "iface_nisne");
-
-            Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
-            value_info_free(iv);
-            return value_info_new(NULL, result, bool_type);
-        }
-    }
-
-    // ?a == ?b / T == ?b / ?a == T (T3, P2.5): tag-aware nullable equality,
-    // any operand order. Neither operand is a bare nil literal here (the
-    // nullable-vs-nil block above already returned for that shape), so
-    // BOTH sides need evaluating — unlike the nil-literal special cases
-    // above, there is no "wrong LLVM shape" side to avoid touching.
-    // Semantics (checker-enforced, mirrored exactly):
-    //   ?a == ?b  =>  (both nil) || (neither nil && payload(a)==payload(b))
-    //   t == ?b   =>  !nil(b) && t == payload(b)      (symmetric for ?a==t)
-    // `!=` is computed as the negation of `==`, matching the design's
-    // "!= is the negation" rule and every other nil-comparison arm's
-    // want_equal-then-negate shape above.
-    if (binary->operator == TOKEN_EQ || binary->operator == TOKEN_NE) {
-        // Read the checker's recording (binary->{left,right}->node_type)
-        // rather than re-invoking type_check_expression, mirroring the
-        // CHANGE-TOGETHER invariant this function already applies to
-        // `expr->node_type` itself (see the comment further below, at the
-        // generic path's `result_type = expr->node_type`). This isn't
-        // optional here the way it's a hygiene nicety there: EVERY == / !=
-        // in the program reaches this unconditional check (unlike the
-        // nil-literal arms above, which only re-check a side already known
-        // non-literal from the AST shape), and type_check_literal
-        // unconditionally resets a literal's node_type to its untyped
-        // default on every call — re-invoking it here on an operand like
-        // the `3` in `g != 3` (g float32) would silently undo the cross-kind
-        // FLOAT32 adaptation type_check_binary_expr already stamped during
-        // the one true pass, handing codegen_generate_literal a stale INT64
-        // and producing a mismatched `fcmp float, i64` the LLVM verifier
-        // rejects. node_type is guaranteed populated here: the whole
-        // program type-checks before codegen ever runs.
-        Type* lt = binary->left->node_type;
-        Type* rt = binary->right->node_type;
-        bool left_nullable = lt && type_is_nullable(lt);
-        bool right_nullable = rt && type_is_nullable(rt);
-
-        if (left_nullable || right_nullable) {
-            ValueInfo* lv = codegen_generate_expression(codegen, checker, binary->left);
-            if (!lv) return NULL;
-            if (lv->is_lvalue && lv->goo_type) {
-                LLVMTypeRef llt = codegen_type_to_llvm(codegen, lv->goo_type);
-                if (llt) {
-                    lv->llvm_value = LLVMBuildLoad2(codegen->builder, llt, lv->llvm_value, "nulleq.lload");
-                    lv->is_lvalue = 0;
-                }
-            }
-            ValueInfo* rv = codegen_generate_expression(codegen, checker, binary->right);
-            if (!rv) { value_info_free(lv); return NULL; }
-            if (rv->is_lvalue && rv->goo_type) {
-                LLVMTypeRef rlt = codegen_type_to_llvm(codegen, rv->goo_type);
-                if (rlt) {
-                    rv->llvm_value = LLVMBuildLoad2(codegen->builder, rlt, rv->llvm_value, "nulleq.rload");
-                    rv->is_lvalue = 0;
-                }
-            }
-
-            LLVMValueRef eq_result = NULL;
-
-            if (left_nullable && right_nullable) {
-                LLVMValueRef l_null = codegen_check_nullable_null(codegen, lv->llvm_value);
-                LLVMValueRef r_null = codegen_check_nullable_null(codegen, rv->llvm_value);
-                LLVMValueRef l_payload = LLVMBuildExtractValue(codegen->builder, lv->llvm_value, 1, "nulleq.lpayload");
-                LLVMValueRef r_payload = LLVMBuildExtractValue(codegen->builder, rv->llvm_value, 1, "nulleq.rpayload");
-                Type* l_base = lt->data.nullable.base_type;
-                Type* r_base = rt->data.nullable.base_type;
-
-                binary_op_widen_narrower(codegen, &l_payload, type_is_signed(l_base),
-                                         &r_payload, type_is_signed(r_base));
-                // Widening may have swapped which side is now the wider
-                // LLVM type; either base's Goo kind is equally valid for
-                // binary_op_nullable_payload_eq's kind dispatch (the checker
-                // already required the same category).
-                LLVMValueRef payload_eq = binary_op_nullable_payload_eq(codegen, l_base, l_payload, r_payload, expr);
-                if (!payload_eq) { value_info_free(lv); value_info_free(rv); return NULL; }
-
-                LLVMValueRef both_nil = LLVMBuildAnd(codegen->builder, l_null, r_null, "nulleq.bothnil");
-                LLVMValueRef l_notnull = LLVMBuildNot(codegen->builder, l_null, "nulleq.lnotnull");
-                LLVMValueRef r_notnull = LLVMBuildNot(codegen->builder, r_null, "nulleq.rnotnull");
-                LLVMValueRef neither_nil = LLVMBuildAnd(codegen->builder, l_notnull, r_notnull, "nulleq.neithernil");
-                LLVMValueRef value_eq = LLVMBuildAnd(codegen->builder, neither_nil, payload_eq, "nulleq.valueeq");
-                eq_result = LLVMBuildOr(codegen->builder, both_nil, value_eq, "nulleq.result");
-            } else {
-                // T == ?b / ?a == T (mixed order, symmetric).
-                ValueInfo* nv = left_nullable ? lv : rv;
-                ValueInfo* pv = left_nullable ? rv : lv;
-                Type* nullable_type = left_nullable ? lt : rt;
-                Type* plain_type = left_nullable ? rt : lt;
-                Type* payload_type = nullable_type->data.nullable.base_type;
-
-                LLVMValueRef n_null = codegen_check_nullable_null(codegen, nv->llvm_value);
-                LLVMValueRef n_payload = LLVMBuildExtractValue(codegen->builder, nv->llvm_value, 1, "nulleq.npayload");
-                LLVMValueRef p_value = pv->llvm_value;
-
-                binary_op_widen_narrower(codegen, &n_payload, type_is_signed(payload_type),
-                                         &p_value, plain_type && type_is_signed(plain_type));
-
-                LLVMValueRef payload_eq = binary_op_nullable_payload_eq(codegen, payload_type, n_payload, p_value, expr);
-                if (!payload_eq) { value_info_free(lv); value_info_free(rv); return NULL; }
-
-                LLVMValueRef n_notnull = LLVMBuildNot(codegen->builder, n_null, "nulleq.nnotnull");
-                eq_result = LLVMBuildAnd(codegen->builder, n_notnull, payload_eq, "nulleq.result");
-            }
-
-            LLVMValueRef result = (binary->operator == TOKEN_EQ)
-                ? eq_result
-                : LLVMBuildNot(codegen->builder, eq_result, "nulleq.ne");
-
-            Type* bool_type = type_checker_get_builtin(checker, TYPE_BOOL);
-            value_info_free(lv);
-            value_info_free(rv);
-            return value_info_new(NULL, result, bool_type);
-        }
+        ValueInfo* result = NULL;
+        if (check_equality_form(codegen, checker, expr, &result)) { return result; }
     }
 
     // P1-5: short-circuit && / ||. Must run BEFORE the eager operand
