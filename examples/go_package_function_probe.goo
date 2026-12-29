@@ -1,0 +1,75 @@
+// A go statement runs a function of a package. The arguments have their values from the
+// time of the go statement, and they live longer than the function that starts the
+// goroutine.
+package main
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Line sends each text that it gets, so main can wait for the goroutine.
+type Line struct {
+	c chan string
+}
+
+func (l Line) Write(p []byte) (int, error) {
+	l.c <- string(p)
+	return len(p), nil
+}
+
+func start(l Line, name string, n int) {
+	xs := []int{n, n + 1}
+	text := strings.Repeat(name, 2)
+	go fmt.Fprintln(l, text, xs, n)
+	n = 100
+	text = "changed"
+}
+
+func generic[T any](l Line, v T) {
+	go fmt.Fprintln(l, "generic", v)
+}
+
+func main() {
+	l := Line{make(chan string)}
+
+	go fmt.Fprintln(l, "hello", 1, 2.5, true)
+	fmt.Print(<-l.c)
+
+	x := 5
+	go fmt.Fprintf(l, "x %d %s 100%%\n", x, "text")
+	x = 6
+	fmt.Print(<-l.c)
+
+	for i := 0; i < 3; i++ {
+		start(l, "ab", i)
+		fmt.Print(<-l.c)
+	}
+
+	generic(l, 7)
+	fmt.Print(<-l.c)
+	generic(l, "seven")
+	fmt.Print(<-l.c)
+
+	sum := 0
+	for i := 0; i < 100; i++ {
+		go fmt.Fprint(l, "x")
+	}
+	for i := 0; i < 100; i++ {
+		sum += len(<-l.c)
+	}
+	fmt.Println(sum, x)
+
+	ys := []int{3, 1, 2}
+	go sort.Ints(ys)
+	for i := 0; i < 1000 && !sort.IntsAreSorted(ys); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	fmt.Println(ys)
+
+	// Nothing says when this print is complete, so main gives it a long time.
+	go fmt.Println("println", x)
+	time.Sleep(500 * time.Millisecond)
+}
