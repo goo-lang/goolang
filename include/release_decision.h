@@ -59,7 +59,7 @@
 //      at FUNCTION exit frees the value held at that instant -- one of N -- and
 //      leaks the rest. That is a placement defect, not an ownership one, and
 //      codegen now releases such a local at ITERATION end instead
-//      (codegen_emit_loop_scope_releases, statement_codegen.c). What remains is
+//      (codegen_emit_loop_scope_releases, arc_locals.c). What remains is
 //      the question condition 6 answers.
 //
 //      "Bound once" also rules out RE-ASSIGNMENT, which is a separate hazard and
@@ -87,7 +87,7 @@
 // through __atomic_fetch_sub WROTE, through garbage. That was a LIVE BUG,
 // reachable through a plain `if` (PR #265).
 //
-// codegen_arc_zero_slot (src/codegen/statement_codegen.c) now stores NULL into
+// codegen_arc_zero_slot (src/codegen/arc_locals.c) now stores NULL into
 // every release candidate's slot immediately after its alloca, and goo_release is
 // a no-op on NULL, so the premise is gone. The guarantee is FAIL-CLOSED: codegen
 // records no release site at all unless that store was emitted.

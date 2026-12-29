@@ -31,7 +31,7 @@ int vscope_add(CodeGenerator* codegen, ValueInfo* info) {
     // place where an approved local's slot is still live and its name still known.
     // The function body is a block statement, so vscope_exit truncates the table
     // before any exit path runs -- reading the table at exit found only the
-    // parameters. See codegen_arc_note_local (statement_codegen.c).
+    // parameters. See codegen_arc_note_local (arc_locals.c).
     if (ok) codegen_arc_note_local(codegen, info);
     return ok;
 }

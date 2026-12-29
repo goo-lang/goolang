@@ -67,8 +67,8 @@ bool codegen_arc_release_object(CodeGenerator* codegen, LLVMValueRef obj, const 
 // ORDERING IS A SOUNDNESS RULE, NOT A PREFERENCE. Releases run AFTER the deferred
 // calls, because Go's deferred functions run before the function returns and can
 // read a local through a closure. Release first and such a defer reads freed
-// memory. That ordering is enforced STRUCTURALLY below rather than by convention:
-// this is called from the one wrapper every exit path already goes through, so a
+// memory. That ordering is enforced STRUCTURALLY rather than by convention: this is
+// called from codegen_emit_deferred_calls, which every exit path goes through, so a
 // ninth exit path cannot be added that releases too early.
 //
 // The return VALUE is computed before this runs (codegen_generate_return_stmt
@@ -384,16 +384,12 @@ void codegen_arc_release_before_store(CodeGenerator* codegen, LLVMValueRef slot)
 // only on the taken one, and an LLVM alloca is undef. Before this, releasing such
 // a slot read -- and through __atomic_fetch_sub WROTE -- through garbage, which
 // condition 5 had to refuse outright. goo_release is a no-op on NULL, so zeroing
-// the slot turns that refusal into reclamation. Same trick as
-// defer_entry_store_zero above, which solved the identical problem for a defer
-// placed in a branch that is never taken.
+// the slot turns that refusal into reclamation.
 //
-// POSITION IS A CORRECTNESS RULE, NOT A PREFERENCE, and it differs from
-// defer_entry_store_zero on purpose. That helper stores before the entry block's
-// TERMINATOR, which is safe for a defer flag because the flag's real store always
-// happens later, in another block. A LOCAL IS NOT LIKE THAT: a function-scope
-// local is declared IN the entry block, so its initialising store is in the entry
-// block too -- and at the moment this runs the entry block has NO terminator yet,
+// POSITION IS A CORRECTNESS RULE, NOT A PREFERENCE. A store before the entry
+// block's TERMINATOR is wrong here. A function-scope local is declared IN the
+// entry block, so its initialising store is in the entry block too -- and at the
+// moment this runs the entry block has NO terminator yet,
 // so "before the terminator" degrades to "at the end", i.e. AFTER that store.
 //
 // MEASURED, by building exactly that variant: `p := new(int)` was zeroed straight
@@ -755,7 +751,7 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 // labelled form passes target + 1, and end-of-body passes its own depth.
 //
 // NOT the function-exit path. `return` goes through codegen_emit_deferred_calls
-// above, which passes 0 and also runs the defers first. Calling this on a
+// (statement_codegen.c), which passes 0 and also runs the defers first. Calling this on a
 // return would release before the defers, which is the ordering that wrapper
 // exists to prevent.
 void codegen_emit_loop_scope_releases(CodeGenerator* codegen, int min_loop_depth) {
