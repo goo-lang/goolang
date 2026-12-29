@@ -6,6 +6,13 @@
 // The types are those of the C prototype, and PTR(T) is T*. runtime_functions.c does not
 // compile when a row and the header of the runtime differ. No include guard: that file
 // reads the rows twice.
+//
+// RUNTIME_FAILURE adds noreturn, cold and nounwind. Nothing checks that choice: use it only
+// for a function that never returns.
+//
+// To add a function: put its prototype in a header that runtime_functions.c includes, then
+// add a row. A new C type that is not a pointer also needs an enumerator in AbiType and an
+// entry in `types`, both in runtime_functions.c.
 
 // The program and `goo test`.
 RUNTIME_FUNCTION(goo_init, void, int, PTR(char*))

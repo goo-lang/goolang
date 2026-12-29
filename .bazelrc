@@ -123,7 +123,7 @@ build:layering --features=layering_check
 # --per_file_copt was tried first and abandoned: its regex is matched against a
 # string this build does not document, and three plausible patterns silently
 # instrumented src/runtime anyway while a fourth over-matched
-# src/codegen/runtime_integration.c. A per-target copt is checkable by reading
+# src/codegen/runtime_integration.c (now runtime_functions.c). A per-target copt is checkable by reading
 # the BUILD file, and `-fno-sanitize=all` comes after the global flag so it wins.
 # ---------------------------------------------------------------------------
 build:san-base --copt=-fno-omit-frame-pointer
