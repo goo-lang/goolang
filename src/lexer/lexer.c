@@ -664,9 +664,7 @@ static Token* lexer_identifier_token(Lexer* lexer, Position pos) {
     if (!identifier) {
         return token_new(TOKEN_ERROR, "invalid identifier", 18, pos);
     }
-    TokenType type = token_is_keyword(identifier) ?
-                     token_keyword_type(identifier) : TOKEN_IDENT;
-    Token* token = token_new(type, identifier, length, pos);
+    Token* token = token_new(token_keyword_type(identifier), identifier, length, pos);
     free(identifier);
     return token;
 }

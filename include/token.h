@@ -218,7 +218,6 @@ const char* token_type_string(TokenType type);
 Token* token_new(TokenType type, const char* literal, size_t length, Position pos);
 void token_free(Token* token);
 Token* token_copy(const Token* token);
-int token_is_keyword(const char* literal);
 TokenType token_keyword_type(const char* literal);
 
 #endif // TOKEN_H
