@@ -116,10 +116,6 @@ struct CodeGenerator {
     char* target_triple;
     char* target_cpu;
     char* target_features;
-    
-    // WebAssembly-specific configuration
-    int wasm_configured;
-    int is_wasm_target;
 
     // Deferred global initializers awaiting evaluation in goo.global_init()
     // (Task 2 / var-init cluster). Growable array; see DeferredGlobalInit.

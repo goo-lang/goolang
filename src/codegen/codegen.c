@@ -10,7 +10,6 @@
 #include "src/codegen/interfaces.h"
 #include "src/codegen/runtime_functions.h"
 #include "src/codegen/values.h"
-#include "src/codegen/wasm.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -119,10 +118,6 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->link_flags = NULL;
     codegen->link_flag_count = 0;
 
-    // WebAssembly configuration
-    codegen->wasm_configured = 0;
-    codegen->is_wasm_target = 0;
-
     // Deferred global initializers (Task 2 / var-init cluster) — empty
     // until codegen_generate_var_decl's module-scope path defers one.
     codegen->deferred_global_inits = NULL;
@@ -151,14 +146,7 @@ CodeGenerator* codegen_new(const char* module_name __attribute__((unused))) {
     codegen->active_comptime_value_n = 0;
 
     runtime_functions_declare(codegen);
-    
-    // Configure WebAssembly-specific features if targeting WASM
-    if (codegen->target_triple && strstr(codegen->target_triple, "wasm32")) {
-        codegen->is_wasm_target = 1;
-        codegen_declare_wasm_runtime_functions(codegen);
-        codegen_configure_wasm_concurrency(codegen);
-    }
-    
+
     return codegen;
 #else
     // calloc as in the LLVM branch above, so the two branches agree: a field
