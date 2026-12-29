@@ -91,7 +91,7 @@ bool codegen_arc_release_object(CodeGenerator* codegen, LLVMValueRef obj, const 
 // release -- a lost reclamation, never an unsafe one. Each exit path emits its
 // own releases and exactly one path runs, so nothing is released twice.
 //
-// `min_loop_depth` selects WHICH sites, by the formula codegen_emit_arena_frees
+// `min_loop_depth` selects WHICH sites, by the formula scope_exit_free_arenas
 // already uses: release every site whose declaration loop depth is >=
 // min_loop_depth. Function exit passes 0 and takes them all. A `break` or
 // `continue` passes the depth of the loop it leaves and takes only that loop's
@@ -768,13 +768,13 @@ void codegen_arc_note_local(CodeGenerator* codegen, ValueInfo* info) {
 // Release the loop-scoped locals of the loop being LEFT, at an iteration
 // boundary rather than a function exit.
 //
-// `min_loop_depth` names that loop exactly as codegen_emit_arena_frees's does,
+// `min_loop_depth` names that loop exactly as scope_exit_free_arenas's does,
 // and the two are called from the same places for the same reason: a
 // `break`/`continue` passes cfctx.loop_depth to take only the loop it exits, a
 // labelled form passes target + 1, and end-of-body passes its own depth.
 //
 // NOT the function-exit path. `return` goes through codegen_emit_deferred_calls
-// (statement_codegen.c), which passes 0 and also runs the defers first. Calling this on a
+// (scope_exit.c), which passes 0 and also runs the defers first. Calling this on a
 // return would release before the defers, which is the ordering that wrapper
 // exists to prevent.
 void codegen_emit_loop_scope_releases(CodeGenerator* codegen, int min_loop_depth) {
