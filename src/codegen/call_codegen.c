@@ -2567,7 +2567,7 @@ static ValueInfo* lower_errors_unwrap(CodeGenerator* codegen, TypeChecker* check
     return value_info_new(NULL, uw_err_val, uw_err_type);
 }
 
-static bool lower_errors_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+static bool lower_errors_call(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* expr,
                               CallExprNode* call, const SelectorExprNode* sel,
                               const char* dispatch_pkg, ValueInfo** result) {
     if (strcmp(dispatch_pkg, "errors") == 0 && strcmp(sel->selector, "New") == 0) {
