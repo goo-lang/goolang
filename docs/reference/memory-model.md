@@ -329,9 +329,14 @@ length while the block count holds. The figures in this section are for a progra
   COSTS: a method that calls another method of its receiver has no proof, because
   each method call marks its receiver. So with
   `func (a A) calls() int { return a.size() }`, `g := a.calls` refuses the release
-  of what a holds. One method that keeps its receiver also takes the proof from
-  every method with the same name. Both only leak.
-  Fixtures: `method_value_through_pointer`, `method_value_contents`.
+  of what a holds. This only leaks.
+  Until 2026-12-29 the proof went by the name of the method. The analysis covers one
+  file, so a harmless method of the same name there was a proof for a method that
+  another file declares, and an `arena` freed an object that the method kept (#656).
+  Now `SelectorExprNode.method_decl` names the declaration, and a method that the file
+  does not declare has no proof.
+  Fixtures: `method_value_through_pointer`, `method_value_contents`,
+  `method_value_arena`.
 - **A call in the target of an assignment has the sinks of any other call
   (escape_core.c, mark_lvalue_parts).** In `*hold(p) = 7`, `*hold(p) += 6`,
   `*p.num() = 7` and `table(p)["a"] = 1` the call can keep p, and until 2026-12-28

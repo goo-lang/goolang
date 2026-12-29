@@ -710,6 +710,10 @@ typedef struct {
     struct ASTNode* expr;
     char* selector;
     struct ASTNode* constant;  // see ast_constant_slot
+    // The FuncDecl of the method that the selector resolves to. The type checker sets it.
+    // NULL for a field, a package member, a method of an interface and a type parameter,
+    // and for a method with no declaration. Borrowed from the program.
+    const struct ASTNode* method_decl;
 } SelectorExprNode;
 
 // Basic type

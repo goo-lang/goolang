@@ -93,6 +93,7 @@ _GOLDEN_PKG_DIRS = {
     "iface_target_wide": ["ifacewide"],
     "math_alias_probe": ["mathuser"],
     "method_two_files": ["methodfiles"],
+    "method_value_arena": ["methodvaluefiles"],
     "multifile_probe": ["multifile"],
     "phase4_capstone_probe": ["p4pkg"],
     "package_const_value_probe": ["constother", "constvalue"],

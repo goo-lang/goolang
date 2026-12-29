@@ -280,19 +280,6 @@ static void escape_walk_loop(ForStmtNode* s) {
     g_escape.in_loop_init = outer_init;
 }
 
-// Does `method` keep or return its receiver? param_escape answers for a method of
-// the FILE being emitted: parameter 0 is the receiver, and return_escapes covers
-// `return t`. A method of another file or of another package, and a runtime method
-// with no declaration, has no summary here and answers true. The lookup must not
-// go by name: the name of a method says nothing about its type (#656).
-static bool escape_method_keeps_receiver(const Variable* method) {
-    const CodeGenerator* cg = g_escape.codegen;
-    const ParamEscapeSummary* summary =
-        param_escape_of_decl(cg ? cg->param_escape : NULL, method->func_decl_node);
-    return !summary || (summary->param_count == 0U) || summary->escapes[0]
-        || summary->return_escapes;
-}
-
 // `x.m()` or `x.m` where m has a pointer receiver and `x` is an addressable
 // VALUE: Go takes `&x` with no `&` in the source, so the explicit-`&` walk
 // cannot see it. C1: `t.reg()` with `func (t *T) reg() { G = t }` dangled.
@@ -343,7 +330,10 @@ static void escape_note_receiver(SelectorExprNode* sel, bool called, bool runs_l
         if (mv->type->data.function.param_count == 0U) { return; }
         const Type* rp = mv->type->data.function.param_types[0];
         if (!rp || rp->kind != TYPE_POINTER) { return; }  // a value receiver copies
-        const bool keeps = runs_later || escape_method_keeps_receiver(mv);
+        const bool keeps =
+            runs_later || param_escape_method_keeps_receiver(
+                              g_escape.codegen ? g_escape.codegen->param_escape : NULL,
+                              mv->func_decl_node);
         if (!called) { escape_add(root, keeps); return; }
         if (keeps) { escape_add(root, true); }
         return;

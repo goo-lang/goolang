@@ -1,0 +1,55 @@
+// File 2: a type whose methods have the same names and keep nothing, and the
+// functions that use the methods of file 1 as values.
+package methodvaluefiles
+
+type U struct{ n int }
+
+func (u *U) keep() { u.n++ }
+
+func (u *U) read() int { return u.n }
+
+func inArena(n int) {
+	arena {
+		p := &T{}
+		p.v[0] = n
+		h := Holder{p: p}
+		f := h.keep
+		f()
+	}
+}
+
+// clobber takes the memory that the last arena gave back, and writes over it.
+func clobber() int {
+	sum := 0
+	arena {
+		q := &T{}
+		q.v[0] = 900
+		sum = q.v[0]
+	}
+	return sum
+}
+
+// Kept gives the value that the method kept, after the arena is gone.
+func Kept(n int) int {
+	inArena(n)
+	if clobber() != 900 {
+		return -1
+	}
+	return kept.v[0]
+}
+
+func Read(n int) int {
+	p := &T{}
+	p.v[0] = n
+	h := Holder{p: p}
+	f := h.read
+	return f()
+}
+
+func Counter() int {
+	u := U{}
+	f := u.keep
+	f()
+	f()
+	return u.read()
+}

@@ -817,7 +817,7 @@ static bool method_value_may_keep_base(const EscapeCtx* ctx, const SelectorExprN
     if (base && base->kind == TYPE_POINTER) { return true; }
     if (type_struct_has_field(base, sel->selector)) { return false; }
     return !ctx->hooks->method_drops_receiver ||
-           !ctx->hooks->method_drops_receiver(ctx, base, sel->selector);
+           !ctx->hooks->method_drops_receiver(ctx, sel->method_decl);
 }
 
 static TaintSet expr_taint_untyped(EscapeCtx* ctx, ASTNode* expr) {
