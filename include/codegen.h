@@ -94,6 +94,8 @@ struct CodeGenerator {
     // function boundaries and produce "Referring to an instruction
     // in another function" verifier errors on later lookups.
     size_t value_table_function_start;
+    // The value tables of the imported packages (src/codegen/package_values.c). Owned.
+    struct PackageValues* package_values;
     
     // Type cache for LLVM types
     LLVMTypeRef* type_cache;

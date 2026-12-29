@@ -267,10 +267,8 @@ struct Type {
     // type declared in main and for anonymous/builtin types. A method call
     // or method-value bind on a package-owned receiver uses this to find the
     // mangled method Variable in the DECLARING package's exports scope
-    // (type_checker_lookup_method, type_checker.c) — the package's own body
-    // scope is torn down right after it is checked+codegen'd (see
-    // compile_resolved_packages in goo.c), so main's scope chain never sees
-    // it directly — and codegen mangles the emitted call/thunk symbol as
+    // (type_checker_lookup_method, tc_context.c) — the scope of the package is
+    // never in main's scope chain (package_scope.h) — and codegen mangles the emitted call/thunk symbol as
     // goo_pkg__<path>__T__m to match the DEFINITION side, which already
     // prefixes every package method this way (function_codegen.c). NOT
     // owned: points into TypeChecker.packages, which is freed only after
@@ -431,11 +429,9 @@ typedef struct Variable {
     // monomorphize.c) can package-qualify the instance symbol
     // (goo_pkg__<path>__<base>__n<v>) and a user `func Fill` never shares an
     // instance with `cpkg.Fill`. NULL for every non-export Variable, including
-    // a package's OWN inner-scope function Variable (which scope_pop frees
-    // after the package's codegen) — the seed-recording guard in
+    // the Variable of a function in Package.scope — the seed-recording guard in
     // expression_checker.c reads exactly this NULL to reject a same-package
-    // internal comptime call whose inner-scope callee would dangle before the
-    // main-pass monomorphizer runs. Not owned — the Package is owned by
+    // internal comptime call, whose instance would get the names of main. Not owned — the Package is owned by
     // TypeChecker.packages. Tail-appended per the no-header-deps convention.
     struct Package* owner_pkg;
     // The string twin of the integer cache above, set by type_check_const_decl
@@ -524,11 +520,14 @@ typedef struct Package {
     char** owned_file_names;
     size_t owned_file_name_count;
 
-    // Copies of every method declaration, also of the ones that `exports`
-    // leaves out (`box__Get`, `T__hidden`). NULL for a shim package, whose
-    // methods are all in `exports`. type_checker_lookup_method reads it only
-    // under TypeChecker.all_methods_visible.
-    Scope* methods;
+    // Every declaration of the package, also the ones that `exports` leaves out. The code
+    // of the package sees them when the package is compiled, and again when a call of
+    // another package makes an instance of a comptime function. type_checker_lookup_method
+    // also reads this under TypeChecker.all_methods_visible. NULL for a shim package. Owned.
+    Scope* scope;
+    // The functions of the package that comptime can call. While the package is current,
+    // this holds those of the package around it (type_checker_enter_package). Owned.
+    struct ComptimeFuncTable* comptime_functions;
 } Package;
 
 // Forward declarations for enhanced interface system
@@ -808,6 +807,9 @@ void tc_fctx_reset(TcFunctionContext* ctx);
 // Type checker state
 struct TypeChecker {
     Scope* current_scope;
+    // The builtins as an imported package sees them. The entry package has its own copy,
+    // because its `func max` takes the place of the builtin there. Owned.
+    Scope* import_builtins;
     int next_scope_id;
     Type** builtin_types;   // Array of builtin types
     
@@ -1140,10 +1142,9 @@ Variable* type_checker_lookup_variable(TypeChecker* checker, const char* name);
 // package's exports scope is the ONLY source consulted (Go: methods on a
 // package's type can only be defined in that package) — a bare current-scope
 // hit would be a same-named MAIN type's method silently hijacking dispatch
-// (review-fix CRITICAL; see pkg_method_hijack_probe). The package's own body
-// scope is torn down right after it is checked+codegen'd (compile_resolved_
-// packages, goo.c), so main's scope chain never legitimately holds these
-// methods. Intra-package (owner == current_package) and main-owned (owner
+// (review-fix CRITICAL; see pkg_method_hijack_probe). The scope of the package
+// is never in main's scope chain (package_scope.h), so main never legitimately
+// finds these methods there. Intra-package (owner == current_package) and main-owned (owner
 // NULL) receivers resolve in the current scope chain as always. The exports
 // path demands `method_name` itself start with an uppercase letter (Go's
 // per-identifier export rule): the combined mangled name can start uppercase
@@ -1222,24 +1223,16 @@ int type_check_program(TypeChecker* checker, ASTNode* program);
 int type_check_program_files(TypeChecker* checker, ASTNode** programs,
                              size_t program_count);
 
-// stdlib Phase 0 (Task 4): type-check one imported package's body. Sets
-// checker->current_package = pkg, pushes a fresh package scope, runs the same
-// declaration loop as type_check_program, then publishes the package's A-Z
-// top-level symbols into pkg->exports via package_export_filter.
+// Type-checks the body of one imported package, which must be the current package
+// (type_checker_enter_package). It runs the same declaration loop as type_check_program,
+// and then publishes the A-Z top-level symbols of the package into pkg->exports.
 //
-// `programs` holds ONE PROGRAM AST PER FILE (multi-file-packages arc); a
-// package is the union of its files, so every pass below runs over ALL files
-// before the next pass starts. That ordering is what it means for a package to
-// be the compilation unit: a signature in a.go may name a type declared in
-// b.go, and a body in b.go may call a function declared in a.go, regardless of
-// which file the resolver happened to sort first.
+// `programs` holds one AST for each file. A package is the union of its files, so every
+// pass runs over all files before the next pass starts: a signature in a.go can name a
+// type of b.go, and a body in b.go can call a function of a.go, in each order of the files.
 //
-// LIFETIME CONTRACT (asymmetric BY DESIGN): on success this returns with the
-// package scope STILL PUSHED and current_package STILL SET. The caller codegens
-// the package while that scope is live (codegen recovers each function's
-// signature by looking it up under its bare name in this scope) and only then
-// calls scope_pop() and clears current_package. Popping here would hide the
-// package's functions from codegen and drop their parameters.
+// Codegen finds the signature of a function under its bare name in the scope of the
+// package. So the caller keeps the package current until its code is generated.
 int type_check_package(TypeChecker* checker, Package* pkg,
                        ASTNode** programs, size_t program_count);
 Type* type_check_expression(TypeChecker* checker, ASTNode* expr);
