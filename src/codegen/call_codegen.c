@@ -5546,6 +5546,128 @@ static bool format_verb_w(FormatSink* sink, const FormatArg* arg) {
     return true;
 }
 
+// One verb of the format string with its argument.
+static bool format_verb(FormatSink* sink, char verb, const FormatArg* arg) {
+    // %v and %s call String() on a Stringer (Go's handleMethods).
+    if (verb == 'v' || verb == 's') {
+        LLVMValueRef sdisp = codegen_stringer_string(sink->c, sink->tc, arg->val->llvm_value,
+                                                     arg->val->goo_type, arg->pos);
+        if (sdisp) {
+            format_sink_string(sink, sdisp);
+            return true;
+        }
+    }
+    if (verb == 'd') {
+        return format_verb_d(sink, arg);
+    }
+    if (verb == 's') {
+        return format_verb_s(sink, arg);
+    }
+    if (verb == 'f') {
+        return format_verb_f(sink, arg);
+    }
+    if (verb == 't') {
+        return format_verb_t(sink, arg);
+    }
+    if (verb == 'v') {
+        return format_verb_v(sink, arg);
+    }
+    if (verb == 'w') {
+        return format_verb_w(sink, arg);
+    }
+    codegen_error(sink->c, sink->call_pos,
+                  sink->to_string
+                  ? "fmt.Sprintf: unknown format verb '%%%c'"
+                  : "fmt.Printf: unknown format verb '%%%c'",
+                  verb);
+    return false;
+}
+
+// Evaluates the argument of one verb, and gives its text to the sink.
+static bool format_argument(FormatSink* sink, char verb, ASTNode* node) {
+    CodeGenerator* c = sink->c;
+    ValueInfo* arg_val = codegen_generate_expression(c, sink->tc, node);
+    if (!arg_val) {
+        return false;
+    }
+
+    // Load through lvalue (field/index selectors arrive as address + is_lvalue).
+    if (arg_val->is_lvalue && arg_val->goo_type) {
+        LLVMTypeRef at = codegen_type_to_llvm(c, arg_val->goo_type);
+        if (at) {
+            arg_val->llvm_value = LLVMBuildLoad2(c->builder, at,
+                                                 arg_val->llvm_value, "pf_load");
+            arg_val->is_lvalue = 0;
+        }
+    }
+
+    const FormatArg arg = {
+        .val = arg_val,
+        .kind = arg_val->goo_type ? arg_val->goo_type->kind : TYPE_VOID,
+        .pos = node->pos,
+    };
+    const bool ok = format_verb(sink, verb, &arg);
+    value_info_free(arg_val);
+    return ok;
+}
+
+// Walks the format string and gives each piece to the sink. *cursor is the next
+// argument for a verb. chunk has room for the whole format string.
+static bool format_walk(FormatSink* sink, const LiteralNode* format,
+                        ASTNode** cursor, char* chunk) {
+    const char* fmt_str = format->value;
+    const size_t fmt_len = format->length;  // not strlen: a zero byte is ordinary text
+    size_t chunk_len = 0;  // literal (non-verb) characters not yet given to the sink
+
+    for (size_t i = 0; i <= fmt_len; i++) {
+        const bool at_end = i == fmt_len;
+
+        // Accumulate non-verb characters into the current literal chunk.
+        // Escapes are already processed by the lexer so this is pure byte-copy.
+        if (!at_end && fmt_str[i] != '%') {
+            chunk[chunk_len++] = fmt_str[i];
+            continue;
+        }
+
+        format_flush(sink, chunk, chunk_len);
+        chunk_len = 0;
+
+        if (at_end) {
+            break;
+        }
+
+        // A '%': consume the verb character.
+        i++;
+        if (i >= fmt_len) {
+            codegen_error(sink->c, sink->call_pos,
+                          sink->to_string
+                          ? "fmt.Sprintf: trailing '%%' with no verb at end of format string"
+                          : "fmt.Printf: trailing '%%' with no verb at end of format string");
+            return false;
+        }
+        const char verb = fmt_str[i];
+
+        if (verb == '%') {
+            format_percent(sink);
+            continue;
+        }
+
+        // Every other verb consumes one argument from the caller's list.
+        if (!*cursor) {
+            codegen_error(sink->c, sink->call_pos,
+                          sink->to_string
+                          ? "fmt.Sprintf: too few arguments for format string"
+                          : "fmt.Printf: too few arguments for format string");
+            return false;
+        }
+        if (!format_argument(sink, verb, *cursor)) {
+            return false;
+        }
+        *cursor = (*cursor)->next;
+    }
+    return true;
+}
+
 // fmt_emit_segments: the format-string walker of fmt.Printf, fmt.Sprintf and
 // fmt.Errorf. The text goes to the sink: Printf prints each piece, and the other
 // two leave the built goo_string_t in sink->acc.
@@ -5557,142 +5679,28 @@ static bool format_verb_w(FormatSink* sink, const FormatArg* arg) {
 //
 // Returns false after codegen_error on any mismatch.
 static bool fmt_emit_segments(FormatSink* sink, const LiteralNode* format, ASTNode* args) {
-    CodeGenerator* c = sink->c;
-    TypeChecker* tc = sink->tc;
-    const bool sprintf_mode = sink->to_string;
-    const Position call_pos = sink->call_pos;
-
     if (!format_sink_open(sink)) {
         return false;
     }
 
-    const char* fmt_str = format->value;
-    const size_t fmt_len = format->length;  // not strlen: a zero byte is ordinary text
-    // chunk accumulates consecutive literal (non-verb) characters.
-    // Escapes are already processed by the lexer so this is pure byte-copy.
-    char* chunk = malloc(fmt_len + 1);
+    char* chunk = malloc(format->length + 1);
     if (!chunk) {
-        codegen_error(c, call_pos,
-                      sprintf_mode ? "fmt.Sprintf: out of memory"
-                                   : "fmt.Printf: out of memory");
+        codegen_error(sink->c, sink->call_pos,
+                      sink->to_string ? "fmt.Sprintf: out of memory"
+                                      : "fmt.Printf: out of memory");
         return false;
     }
-    size_t chunk_len = 0;
-
     ASTNode* arg_cursor = args;  // next verb argument to consume
-    int ok = 1;
-
-    for (size_t i = 0; i <= fmt_len && ok; i++) {
-        const bool at_end = i == fmt_len;
-
-        // Accumulate non-verb characters into the current literal chunk.
-        if (!at_end && fmt_str[i] != '%') {
-            chunk[chunk_len++] = fmt_str[i];
-            continue;
-        }
-
-        format_flush(sink, chunk, chunk_len);
-        chunk_len = 0;
-
-        if (at_end) break;
-
-        // A '%': consume the verb character.
-        i++;
-        if (i >= fmt_len) {
-            codegen_error(c, call_pos,
-                          sprintf_mode
-                          ? "fmt.Sprintf: trailing '%%' with no verb at end of format string"
-                          : "fmt.Printf: trailing '%%' with no verb at end of format string");
-            ok = 0;
-            break;
-        }
-        char verb = fmt_str[i];
-
-        if (verb == '%') {
-            // %% → emit a literal '%'.
-            format_percent(sink);
-            continue;
-        }
-
-        // Every other verb consumes one argument from the caller's list.
-        if (!arg_cursor) {
-            codegen_error(c, call_pos,
-                          sprintf_mode
-                          ? "fmt.Sprintf: too few arguments for format string"
-                          : "fmt.Printf: too few arguments for format string");
-            ok = 0;
-            break;
-        }
-
-        ValueInfo* arg_val = codegen_generate_expression(c, tc, arg_cursor);
-        if (!arg_val) { ok = 0; break; }
-
-        // Load through lvalue (field/index selectors arrive as address + is_lvalue).
-        if (arg_val->is_lvalue && arg_val->goo_type) {
-            LLVMTypeRef at = codegen_type_to_llvm(c, arg_val->goo_type);
-            if (at) {
-                arg_val->llvm_value = LLVMBuildLoad2(c->builder, at,
-                                                      arg_val->llvm_value, "pf_load");
-                arg_val->is_lvalue = 0;
-            }
-        }
-
-        TypeKind kind = arg_val->goo_type ? arg_val->goo_type->kind : TYPE_VOID;
-
-        // %v and %s call String() on a Stringer (Go's handleMethods).
-        if (verb == 'v' || verb == 's') {
-            LLVMValueRef sdisp = codegen_stringer_string(c, tc, arg_val->llvm_value,
-                                                         arg_val->goo_type, arg_cursor->pos);
-            if (sdisp) {
-                format_sink_string(sink, sdisp);
-                value_info_free(arg_val);
-                arg_cursor = arg_cursor->next;
-                continue;
-            }
-        }
-
-        const FormatArg arg = { arg_val, kind, arg_cursor->pos };
-        if (verb == 'd') {
-            if (!format_verb_d(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
-
-        } else if (verb == 's') {
-            if (!format_verb_s(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
-
-        } else if (verb == 'f') {
-            if (!format_verb_f(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
-
-        } else if (verb == 't') {
-            if (!format_verb_t(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
-
-        } else if (verb == 'v') {
-            if (!format_verb_v(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
-
-        } else if (verb == 'w') {
-            if (!format_verb_w(sink, &arg)) { value_info_free(arg_val); ok = 0; break; }
-
-        } else {
-            codegen_error(c, call_pos,
-                          sprintf_mode
-                          ? "fmt.Sprintf: unknown format verb '%%%c'"
-                          : "fmt.Printf: unknown format verb '%%%c'",
-                          verb);
-            value_info_free(arg_val);
-            ok = 0;
-            break;
-        }
-
-        value_info_free(arg_val);
-        arg_cursor = arg_cursor->next;
-    }
-
+    const bool ok = format_walk(sink, format, &arg_cursor, chunk);
     free(chunk);
-
-    if (!ok) return false;
+    if (!ok) {
+        return false;
+    }
 
     // Reject excess arguments not consumed by any verb.
     if (arg_cursor) {
-        codegen_error(c, arg_cursor->pos,
-                      sprintf_mode
+        codegen_error(sink->c, arg_cursor->pos,
+                      sink->to_string
                       ? "fmt.Sprintf: too many arguments for format string"
                       : "fmt.Printf: too many arguments for format string");
         return false;
