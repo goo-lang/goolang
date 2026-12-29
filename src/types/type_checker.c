@@ -6002,14 +6002,17 @@ static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, ASTNode*
         if (!ft) {
             return false;
         }
-        payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[0]);
-        payload->data.struct_type.fields[fidx].type = ft;
-        payload->data.struct_type.fields[fidx].offset = off;
-        off += ft->size ? ft->size : 8;
+        // Grouped fields `a, b int` are one node with two names, as in a struct (#766).
+        for (size_t k = 0; k < fd->name_count; k++) {
+            payload->data.struct_type.fields[fidx].name = xstrdup(fd->names[k]);
+            payload->data.struct_type.fields[fidx].type = ft;
+            payload->data.struct_type.fields[fidx].offset = off;
+            off += ft->size ? ft->size : 8;
+            fidx++;
+        }
         if (ft->align > palign) {
             palign = ft->align;
         }
-        fidx++;
     }
     payload->size = off;
     payload->align = palign;
@@ -6020,12 +6023,7 @@ static bool lay_out_variant_fields(TypeChecker* checker, Type* payload, ASTNode*
 // as struct_type_from_ast). NULL on failure, with nothing left allocated
 // for the payload itself.
 static Type* variant_payload_type(TypeChecker* checker, EnumVariantNode* vn) {
-    size_t fcount = 0;
-    for (const ASTNode* f = vn->fields; f; f = f->next) {
-        if (f->type == AST_VAR_DECL) {
-            fcount++;
-        }
-    }
+    size_t fcount = count_struct_field_names(vn->fields);
     Type* payload = type_new(TYPE_STRUCT);
     if (!payload) {
         return NULL;
