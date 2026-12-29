@@ -1,5 +1,5 @@
 // Registers the packages that a fixture imports, as the driver does before it
-// type-checks a program (seed_imported_stdlib_markers in src/compiler/goo.c).
+// type-checks a program (bind_file_imports in src/types/type_checker.c).
 //
 // type_check_program alone does not know `fmt` or `strings`. It reports an error
 // for each package call and records no SelectorExprNode.package_path, so the

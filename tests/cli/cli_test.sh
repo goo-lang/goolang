@@ -156,6 +156,33 @@ func f() int {
 var D = f()
 EOF2
 
+# The two files of main give the name `util` to two packages. An import belongs to its
+# file, so each file must call its own package.
+mkdir -p "$WORK/importscope/one/util" "$WORK/importscope/two/util"
+cat > "$WORK/importscope/a.go" <<'EOF2'
+package main
+
+import (
+	"./one/util"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(util.F(), other())
+}
+EOF2
+cat > "$WORK/importscope/b.go" <<'EOF2'
+package main
+
+import "./two/util"
+
+func other() int {
+	return util.F()
+}
+EOF2
+printf 'package util\n\nfunc F() int { return 1 }\n' > "$WORK/importscope/one/util/util.go"
+printf 'package util\n\nfunc F() int { return 2 }\n' > "$WORK/importscope/two/util/util.go"
+
 # The initialisation order across the files of main. The first variable is in
 # the FIRST file, and it depends, through a function body in that file, on a
 # variable of the SECOND file. Go initialises c, then b, then a.
@@ -547,10 +574,20 @@ check dir-body-order-build     0     ""            empty                sh -c "c
 check dir-body-order-run       0     $'c\nb\na\n2'  empty                "$WORK/bodyorder/bodyorder"
 check dir-init-order-build     0     ""            empty                sh -c "cd '$WORK/initorder' && '$COMPILER' build ."
 check dir-init-order-run       0     "7"           empty                "$WORK/initorder/initorder"
+check dir-import-scope-build   0     ""            empty                sh -c "cd '$WORK/importscope' && '$COMPILER' build ."
+check dir-import-scope-run     0     "1 2"         empty                "$WORK/importscope/importscope"
 check dir-method-files-build   0     ""            empty                sh -c "cd '$WORK/methodfiles' && '$COMPILER' build ."
 check dir-method-files-run     0     $'1\n2\n3\n4\n2' empty             "$WORK/methodfiles/methodfiles"
 check dir-builtin-files-build  0     ""            empty                sh -c "cd '$WORK/builtinfiles' && '$COMPILER' build ."
 check dir-builtin-files-run    0     $'1 2\nword 3\n4' empty            env GOO_ARC_POISON=1 "$WORK/builtinfiles/builtinfiles"
+
+# Two packages with the same name each declare a type T. The program dump gives each
+# type its own entry. It keyed a named type by the package name, so the two were one.
+mkdir -p "$WORK/dumpnames/a/util" "$WORK/dumpnames/b/util"
+printf 'package util\n\ntype T struct{ A int }\n\nfunc New() T { return T{1} }\n' > "$WORK/dumpnames/a/util/util.goo"
+printf 'package util\n\ntype T struct{ B string }\n\nfunc New() T { return T{"x"} }\n' > "$WORK/dumpnames/b/util/util.goo"
+printf 'package main\n\nimport (\n\ta "./a/util"\n\tb "./b/util"\n\t"fmt"\n)\n\nfunc main() {\n\tfmt.Println(a.New().A, b.New().B)\n}\n' > "$WORK/dumpnames/main.goo"
+check dump-same-name-types     0     "2"           empty                sh -c "cd '$WORK/dumpnames' && '$COMPILER' --emit-program main.goo | grep -c '\"kind\": \"STRUCT\"'"
 check dir-no-sources           1     ""            "no buildable source files" "$COMPILER" build "$WORK/emptydir"
 # `goo test` on a package with no _test files: Go prints a no-tests line and
 # exits 0 rather than treating it as an error.

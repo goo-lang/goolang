@@ -1,0 +1,8 @@
+// A user package with the name of a standard package that has no Goo source.
+package errors
+
+type E struct{ Code int }
+
+func New(code int) E { return E{code} }
+
+func Is(e E, code int) bool { return e.Code == code }

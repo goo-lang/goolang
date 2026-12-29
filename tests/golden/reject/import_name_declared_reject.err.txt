@@ -1,0 +1,1 @@
+'util' is declared here, and it is also the name of the import "samepkg/a/util"

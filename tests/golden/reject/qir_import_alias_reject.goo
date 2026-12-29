@@ -1,0 +1,10 @@
+// The linear rule for a qubit also applies under an import alias.
+package main
+
+import q "qir"
+
+func main() {
+	bit := q.Alloc()
+	q.FreeZero(bit)
+	q.FreeZero(bit)
+}
