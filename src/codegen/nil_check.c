@@ -23,7 +23,7 @@ void codegen_emit_nil_check_cond_pos(CodeGenerator* codegen, LLVMValueRef is_nil
                                      Position pos) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_nil_deref_fail");
     // Same known footgun as bounds: no symbol -> unguarded (best-effort).
-    // codegen_declare_runtime_functions always declares it.
+    // runtime_functions_declare always declares it.
     if (!fn) return;
 
     LLVMValueRef cur_fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
