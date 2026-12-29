@@ -763,7 +763,7 @@ static int generate_goto_stmt(CodeGenerator* codegen, const TypeChecker* checker
     // A BACKWARD goto INSIDE its own iteration would be wrong here: it
     // passes the same depth, releases this iteration's locals, and then
     // jumps to a label that may still read one. That is unreachable for
-    // a different and stronger reason than this arm -- release_decision
+    // a different and stronger reason than this function -- release_decision
     // has no arm for a label or a goto, so BOTH fall to its `default:`
     // and mark the whole function unreadable. Every local in a function
     // containing a goto therefore reads RELEASE_NO_UNKNOWN and no
@@ -773,7 +773,7 @@ static int generate_goto_stmt(CodeGenerator* codegen, const TypeChecker* checker
     // WRONG reason: it claimed condition 6 marks a local that a later
     // statement reads. Condition 6 marks STORES, and a read is not a
     // store. Pinned by the release_decision row for a goto function --
-    // if that walk ever learns labels, this arm needs the real fix.
+    // if that walk ever learns labels, this function needs the real fix.
     codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
     codegen_emit_map_iter_ends(codegen, 0, got->label);
     LLVMBasicBlockRef target = cfctx_get_or_create_goto_block(codegen, got->label);
@@ -1333,8 +1333,8 @@ static LLVMValueRef type_switch_bound_value(CodeGenerator* codegen, const TypeSw
 
 // Declare `v` of `switch v := x.(type)` for the clause `c`.
 //
-// Mirror `v` to the type-checker's OWN scope (parallels the
-// for-range loops above) — NOT just codegen's value
+// Mirror `v` to the type-checker's OWN scope (parallels
+// declare_range_vars) — NOT just codegen's value
 // table. codegen_generate_call_expr re-invokes type_check_call_expr
 // during method-call codegen (to re-derive recv_offset etc., which
 // isn't persisted between passes), and that re-check resolves the
@@ -2055,7 +2055,7 @@ typedef struct {
 // as the array's own address, so nothing is copied and a write in
 // the body is visible to later iterations. The loop then runs
 // as the array case. Returns the array type, or NULL for another range type.
-static Type* ranged_pointee_array(CodeGenerator* codegen, const ForStmtNode* for_stmt,
+static Type* range_through_pointer(CodeGenerator* codegen, const ForStmtNode* for_stmt,
                                   const Type* range_type, LLVMValueRef raw) {
     if (!range_type || range_type->kind != TYPE_POINTER ||
         !range_type->data.pointer.pointee_type ||
@@ -2361,10 +2361,9 @@ static int range_over_value(CodeGenerator* codegen, TypeChecker* checker, ASTNod
                                                range_val->goo_type);
     }
 
-    Type* ptr_arr = ranged_pointee_array(codegen, for_stmt, range_type, raw);
-    // F7: range over a string iterates its bytes — the value var is an
-    // int32 rune (v1 byte-wise), so the backing i8 byte is zero-extended
-    // into it in the body. Slices/arrays use their element type.
+    Type* ptr_arr = range_through_pointer(codegen, for_stmt, range_type, raw);
+    // A range over a string reads its bytes and decodes one rune for each
+    // iteration (decode_range_rune). Slices/arrays use their element type.
     RangeSeq seq = {0};
     seq.is_string = range_type && range_type->kind == TYPE_STRING;
     if (ptr_arr != NULL || (range_type && range_type->kind == TYPE_ARRAY)) {
@@ -3233,7 +3232,8 @@ static int go_function_value(CodeGenerator* codegen, const ASTNode* stmt,
 // Evaluate the call arguments (in the caller's block), with the conversions
 // of a plain call. Each one is a value, taken now (Go semantics). A variadic
 // pack is on the heap, because the goroutine can live longer than this
-// function. The caller owns box->items, also after a failure.
+// function. The box also keeps the objects that only this statement holds, with one
+// more reference each. The caller owns box->items, also after a failure.
 static bool go_collect_box(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
                            const ValueInfo* func_val, GoBox* box) {
     const GoStmtNode* go_stmt = (const GoStmtNode*)stmt;
@@ -4459,7 +4459,7 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
                               SelectCaseNode* select_case,
                               LLVMValueRef* out_recv_space) {
     // Get pointer to the case struct in the array. cases_array is a pointer to
-    // the first select_case_type element (from LLVMBuildArrayAlloca), so the
+    // the first select_case_type element (from codegen_create_entry_alloca), so the
     // i-th case is a single-index GEP — NOT a two-index [0, i] which would
     // wrongly select field i of element 0.
     LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
