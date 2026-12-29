@@ -203,7 +203,7 @@ goo_cc_library(
     name = "symbols",
     srcs = ["symbols.c"],
     hdrs = ["symbols.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//tests/unit/codegen:__pkg__"],
     deps = [
         "//include:codegen_h",
         "//third_party/llvm:llvm_c",

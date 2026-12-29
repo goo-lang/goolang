@@ -71,7 +71,7 @@ int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, s
 // point for cross-package const machinery: the checker-aware folder's
 // selector arm, the shared representability core's shape reconstruction,
 // and codegen's package-const materialization all route through it.
-Variable* goo_lookup_pkg_const(TypeChecker* checker, const ASTNode* expr);
+Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr);
 
 // Comptime value params (fix round 3/4): does `expr` contain any identifier
 // that resolves, in checker's CURRENT scope, to a comptime PARAMETER

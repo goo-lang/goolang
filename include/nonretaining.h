@@ -63,10 +63,10 @@
 // or a package selector whose shim row sets `non_retaining`. False for
 // everything else, including a NULL node. Pure, and does not mutate the AST.
 //
-// Answers by NAME alone, so a caller must first rule out that the selector's
-// base is a local — a variable called `strings` is not the strings package.
-// escape_core.c's selector_base_is_local is that guard, pinned by
-// param_escape row 23.
+// A builtin is found by its NAME alone, so a caller must first rule out a
+// declaration of that name. A package call is found by the package that the
+// type checker recorded (SelectorExprNode.package_path), so a program that was
+// not type-checked gets false for each package call.
 bool goo_callee_is_non_retaining(const ASTNode* call_function);
 
 // Is `name` a builtin that the answer above knows by its name?

@@ -503,15 +503,15 @@ fi
 # whose reason is empty or whose kind is not unshipped accepts nothing.
 D="$TMP/p"
 fresh_copy "$D"
-mkdir -p "$D/goostd/container/heap"
-printf 'package heap\n\nfunc Foo() {}\n' > "$D/goostd/container/heap/heap.go"
+mkdir -p "$D/goostd/container/absent"
+printf 'package absent\n\nfunc Foo() {}\n' > "$D/goostd/container/absent/absent.go"
 printf 'container\t-\tunshipped\tparent only\n' >> "$D/goostd/VENDOR.tsv"
 out=$(coverage_in "$D")
-expect_msg "(p) a parent-only row does not accept container/heap" $? "$out" 'FAIL\[goostd-dir\] goostd/container/heap'
+expect_msg "(p) a parent-only row does not accept container/absent" $? "$out" 'FAIL\[goostd-dir\] goostd/container/absent'
 sed -i '/^container\t/d' "$D/goostd/VENDOR.tsv"
-printf 'container/heap\t-\tunshipped\t\n' >> "$D/goostd/VENDOR.tsv"
+printf 'container/absent\t-\tunshipped\t\n' >> "$D/goostd/VENDOR.tsv"
 out=$(coverage_in "$D")
-expect_msg "(p) an unshipped row with no reason accepts nothing" $? "$out" 'FAIL\[goostd-dir\] goostd/container/heap'
+expect_msg "(p) an unshipped row with no reason accepts nothing" $? "$out" 'FAIL\[goostd-dir\] goostd/container/absent'
 
 # (q) a test in the package itself is a caller too. The fault adds such a test for a
 # symbol that one golden fixture covers. That fixture is then not the sole caller, and

@@ -41,6 +41,7 @@ static ASTNode* make_embedded_field(ASTNode* pkg_node, ASTNode* ident_node,
     basic->package = pkg_node
         ? strdup(((IdentifierNode*)pkg_node)->name)
         : NULL;
+    basic->package_path = NULL;
     ASTNode* ty = (ASTNode*)basic;
     if (is_pointer) {
         PointerTypeNode* ptr = (PointerTypeNode*)malloc(sizeof(PointerTypeNode));
@@ -2873,6 +2874,7 @@ type_name:
         IdentifierNode* ident = (IdentifierNode*)$1;
         basic->name = strdup(ident->name);
         basic->package = NULL;
+        basic->package_path = NULL;
         ast_node_free($1);
         $$ = (ASTNode*)basic;
     }
@@ -2892,6 +2894,7 @@ type_name:
         IdentifierNode* pkg_ident = (IdentifierNode*)$1;
         IdentifierNode* name_ident = (IdentifierNode*)$3;
         basic->package = strdup(pkg_ident->name);
+        basic->package_path = NULL;
         basic->name = strdup(name_ident->name);
         ast_node_free($1);
         ast_node_free($3);

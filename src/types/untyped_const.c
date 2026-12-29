@@ -133,7 +133,7 @@ static bool is_constant_int(TypeChecker* checker, ASTNode* n) {
 }
 
 // `const k = 1`, not `const k int = 1`: only the first takes the type of its context.
-static bool is_untyped_int_const(TypeChecker* checker, const ASTNode* n) {
+static bool is_untyped_int_const(TypeChecker* checker, ASTNode* n) {
     if (checker == NULL) { return false; }
     const Variable* var = NULL;
     if (n->type == AST_IDENTIFIER) {

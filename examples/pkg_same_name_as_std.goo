@@ -1,0 +1,31 @@
+// A user package with the name of a standard package, in a program that uses both (#654).
+//
+// `strings.Join` of the user package called the Join of the standard package. ARC knew
+// that the user function was the callee, but its body never ran, so First gave "none".
+// With the imports in the other order, the standard call went to the user package, and
+// a later read used freed memory. The poison run shows such a read.
+//
+// Expected output: Go 1.27.5.
+package main
+
+import (
+	"./samename/errors"
+	"./samename/strings"
+	"./samename/usestd"
+	"fmt"
+
+	near "./strings"
+	std "strings"
+)
+
+func use(text string) string {
+	words := std.Split(text, " ")
+	return strings.Join(words, "!") + std.Join(words, "/")
+}
+
+func main() {
+	fmt.Println(use("one two"), usestd.Words("a-b"), usestd.Upper("u"))
+	fmt.Println(strings.First(), std.HasPrefix("ab", "a"))
+	e := errors.New(3)
+	fmt.Println(errors.Is(e, 3), errors.Is(e, 4), usestd.Same(), near.Join(4))
+}

@@ -1,0 +1,49 @@
+// A variable, a parameter or a field can have the name of a standard package (#659).
+//
+// Codegen looked only at the name before the dot. So `strings.Join` of a parameter
+// called the standard Join, and `os.Args` of a parameter gave the arguments of the
+// process. This file imports none of the packages whose names it uses, but for fmt.
+//
+// Expected output: Go 1.27.5.
+package main
+
+import "fmt"
+
+type List struct{ words []string }
+
+func (l *List) Join(words []string, sep string) string {
+	l.words = words
+	return "method" + sep
+}
+
+func (l List) Contains(n *int) bool { return len(l.words) == *n }
+
+type Args struct{ Args []int }
+
+type Circle struct{ Pi int }
+
+type Printer struct{ n int }
+
+func (p Printer) Println(n int) int { return p.n + n }
+
+var strconv = List{[]string{"a", "b", "c"}}
+
+func join(strings *List) string { return strings.Join([]string{"a", "b"}, "!") }
+
+func count(os Args) int { return len(os.Args) }
+
+func pi(math Circle) int { return math.Pi }
+
+func printer() int {
+	fmt := Printer{2}
+	return fmt.Println(5)
+}
+
+func main() {
+	var l List
+	fmt.Println(join(&l), len(l.words))
+	fmt.Println(count(Args{[]int{1, 2, 3}}), pi(Circle{7}), printer())
+	three := 3
+	strings := &strconv
+	fmt.Println(strconv.Contains(&three), strings.Contains(&three))
+}

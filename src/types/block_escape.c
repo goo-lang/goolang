@@ -506,9 +506,9 @@ static bool block_callee_retention(EscapeCtx* ctx, const char* name,
     return true;
 }
 
-static bool block_method_drops_receiver(const EscapeCtx* ctx, const Type* recv, const char* name) {
+static bool block_method_drops_receiver(const EscapeCtx* ctx, const ASTNode* decl) {
     const BlockOwner* own = (const BlockOwner*)ctx->owner;
-    return !param_escape_method_keeps_receiver(own->summaries, recv, name);
+    return !param_escape_method_keeps_receiver(own->summaries, decl);
 }
 
 static const EscapeHooks BLOCK_HOOKS = {
