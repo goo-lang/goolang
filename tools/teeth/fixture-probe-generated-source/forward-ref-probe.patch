@@ -25,5 +25,5 @@ index 52f58dfe..25aedd1d 100644
 +                if (!declare_function_signature(checker, (FuncDeclNode*)decl) ||
 +                    !type_check_function_decl(checker, decl)) {
                      file_scopes_close(checker, pkg_scope, pkg_parent);
-                     return 0;  // scope/current_package left set; caller aborts
+                     return 0;
                  }

@@ -1,0 +1,9 @@
+package scale
+
+const K = 500
+
+func help(x int) int { return x + 5000 }
+
+func Const(comptime n int, x int) int { return n*x + K }
+
+func Func(comptime n int) int { return help(n) }

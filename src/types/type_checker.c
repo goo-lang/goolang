@@ -116,6 +116,7 @@ void type_checker_free(TypeChecker* checker) {
     if (!checker) return;
 
     scope_free(checker->current_scope);
+    scope_free(checker->import_builtins);
     free(checker->value_decl_order);   // the array only: the nodes are borrowed
     init_order_discard(checker);       // a failed check leaves its unit open
 
@@ -157,7 +158,8 @@ void type_checker_free(TypeChecker* checker) {
         free(pkg->import_path);
         free(pkg->name);
         scope_free(pkg->exports);
-        scope_free(pkg->methods);
+        scope_free(pkg->scope);
+        comptime_func_table_free(pkg->comptime_functions);
         // P6 M1: the package's per-file ASTs, whose ownership
         // compile_resolved_packages transferred here (empty if the graph still
         // owns them). Freed last, after the exports scope whose Variables'
@@ -255,7 +257,8 @@ Package* type_checker_add_package(TypeChecker* checker, const char* import_path,
     pkg->import_path = str_dup(import_path);
     pkg->name = str_dup(name);
     pkg->exports = scope_new(NULL);
-    pkg->methods = NULL;
+    pkg->scope = NULL;
+    pkg->comptime_functions = NULL;
     pkg->state = 0;  // unvisited
     // P6 M1: all set by compile_resolved_packages on success (one AST and one
     // source path per file).
@@ -279,12 +282,8 @@ Package* type_checker_add_package(TypeChecker* checker, const char* import_path,
 // `owner_pkg` (== `owner`). The FuncDeclNode back-reference is what lets a
 // `pkg.Fill(4, ...)` selector call — which resolves to THIS export copy as its
 // callee (expression_checker.c) — capture its comptime argument and record a
-// monomorphization seed that survives to main-pass codegen: the package's own
-// inner-scope Fill Variable is freed by scope_pop (goo.c) right after the
-// package is codegen'd, but this export copy lives on the Package's `exports`
-// scope (TypeChecker-owned) and the FuncDeclNode it points at lives on the
-// PkgGraph AST, so both outlast the package scope teardown. `owner_pkg` then
-// package-qualifies the instance symbol at monomorphization time. For a
+// seed for the monomorphizer. `owner_pkg` then package-qualifies the symbol of the
+// instance, and names the package in whose scope its body is generated. For a
 // non-function export `func_decl_node` is NULL (a no-op copy); `owner_pkg` is
 // set on every export uniformly (only ever read for function seeds).
 void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* owner) {
@@ -325,27 +324,6 @@ void package_export_filter(Scope* pkg_scope, Scope* exports, struct Package* own
     }
 }
 
-// The scope of a package is freed after the codegen of the package. See
-// Package.methods for who needs these copies later.
-static Scope* package_methods(const Scope* pkg_scope) {
-    Scope* methods = scope_new(NULL);
-    if (!methods) {
-        return NULL;
-    }
-    for (Variable* v = pkg_scope->variables; v; v = v->next) {
-        const bool is_method = v->name && v->type && (v->type->kind == TYPE_FUNCTION) &&
-                               (strstr(v->name, "__") != NULL);
-        if (!is_method) {
-            continue;
-        }
-        Variable* copy = variable_new(v->name, v->type, v->declared_pos);
-        if (copy && !scope_add_variable(methods, copy)) {
-            variable_free(copy);
-        }
-    }
-    return methods;
-}
-
 void type_checker_init_builtins(TypeChecker* checker) {
     if (!checker) return;
     
@@ -373,6 +351,12 @@ void type_checker_init_builtins(TypeChecker* checker) {
 
     // Add built-in functions to the global scope
     type_checker_add_builtin_functions(checker);
+
+    Scope* const entry = checker->current_scope;
+    checker->import_builtins = scope_new(NULL);
+    checker->current_scope = checker->import_builtins;
+    type_checker_add_builtin_functions(checker);
+    checker->current_scope = entry;
 }
 
 // type_checker_get_builtin and type_checker_error_type moved to tc_context.c.
@@ -1388,23 +1372,14 @@ static void file_scopes_close(TypeChecker* checker, Scope* unit_scope, Scope* pa
 // stdlib Phase 0 (Task 4): type-check one imported package in its own scope,
 // then publish its exported (A-Z) top-level symbols into pkg->exports.
 //
-// See the LIFETIME CONTRACT note on the declaration in types.h: on success this
-// leaves the package scope pushed and current_package set so the caller can
-// codegen the package (with cross-package name mangling) before tearing the
-// scope down. This deliberately mirrors type_check_program's decl loop rather
-// than calling it, because we must NOT re-run the lexer-error guard (already
-// checked for the whole build) and must run inside the pushed package scope.
+// This mirrors the declaration loop of type_check_program and does not call it: the
+// lexer-error guard must not run again (it already ran for the whole build).
 int type_check_package(TypeChecker* checker, Package* pkg,
                        ASTNode** programs, size_t program_count) {
     if (!checker || !pkg || !programs || program_count == 0) return 0;
 
-    // Push the package scope and set current_package FIRST, before any failable
-    // work, so that EVERY return past this point leaves exactly one scope pushed
-    // and current_package set — the caller unconditionally scope_pop()s and
-    // clears current_package, so the push/pop must always balance.
-    checker->current_package = pkg;
+    GOO_ASSERT(checker->current_package == pkg);
     checker->in_codegen = false;
-    scope_push(checker);
     // For qualify_own_shim_call (expression_checker.c). The code generator checks some
     // expressions again, and only this scope is still there then.
     if (shim_signature_has_package(pkg->import_path)) {
@@ -1427,13 +1402,13 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // would make cross-file resolution depend on filename order.
 
     // Each pass puts the scope of the current file above the package scope (see
-    // file_scopes_open). pkg_parent must be back before this function returns: the
-    // caller's scope_pop goes to the parent.
+    // file_scopes_open). pkg_parent must be back before this function returns: codegen
+    // has no file scopes.
     Scope* pkg_scope = checker->current_scope;
     Scope* pkg_parent = pkg_scope->parent;
     if (!file_scopes_open(checker, programs, program_count)) {
         file_scopes_close(checker, pkg_scope, pkg_parent);
-        return 0;  // scope/current_package left set; caller aborts the build
+        return 0;
     }
 
     // Mirror type_check_program's comptime pre-pass so an intra-package
@@ -1451,7 +1426,7 @@ int type_check_package(TypeChecker* checker, Package* pkg,
         pkg_scope->parent = checker->files->scopes[i];
         if (!declare_type_shells(checker, prog->decls)) {
             file_scopes_close(checker, pkg_scope, pkg_parent);
-            return 0;  // scope/current_package left set; caller aborts the build
+            return 0;
         }
     }
 
@@ -1465,7 +1440,7 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     if (!init_order_begin(checker, programs, program_count) ||
         !check_unit_signatures(checker, programs, program_count)) {
         file_scopes_close(checker, pkg_scope, pkg_parent);
-        return 0;  // scope/current_package left set; caller aborts
+        return 0;
     }
     for (size_t i = 0; i < program_count; i++) {
         ProgramNode* prog = (ProgramNode*)programs[i];
@@ -1474,7 +1449,7 @@ int type_check_package(TypeChecker* checker, Package* pkg,
             if (decl->type == AST_FUNC_DECL) {
                 if (!type_check_function_decl(checker, decl)) {
                     file_scopes_close(checker, pkg_scope, pkg_parent);
-                    return 0;  // scope/current_package left set; caller aborts
+                    return 0;
                 }
             }
         }
@@ -1482,7 +1457,7 @@ int type_check_package(TypeChecker* checker, Package* pkg,
 
     if (!init_order_finish(checker)) {
         file_scopes_close(checker, pkg_scope, pkg_parent);
-        return 0;  // scope/current_package left set; caller aborts
+        return 0;
     }
 
     // Publish the package's exported (capitalised) top-level symbols so
@@ -1492,7 +1467,6 @@ int type_check_package(TypeChecker* checker, Package* pkg,
     // Ahead of the cleanup below, while no file scope is attached to confuse it.
     pkg_scope->parent = pkg_parent;
     package_export_filter(checker->current_scope, pkg->exports, pkg);
-    pkg->methods = package_methods(checker->current_scope);
 
     // Codegen has no file scopes. A node that names a package keeps the import path
     // that this check found (type_checker_named_package).
@@ -1721,18 +1695,13 @@ static int declare_function_signature(TypeChecker* checker, FuncDeclNode* func) 
 
     // P6 M1 (comptime-wall lift): comptime parameters on a package function
     // ARE now supported (the DECLARATION wall that used to reject them here is
-    // gone). The three lifetime fronts the original wall guarded against are
-    // each resolved: (a)/(c) a `pkg.Fill(4, ...)` selector call from importing
+    // gone): (a) a `pkg.Fill(4, ...)` selector call from importing
     // code resolves to the function's EXPORT COPY, which package_export_filter
-    // now stamps with `func_decl_node` (the template, living on the surviving
-    // PkgGraph AST) and `owner_pkg` (for package-qualified instance mangling,
-    // `goo_pkg__<path>__<base>__n<v>` — comptime_instantiate, monomorphize.c),
-    // so the main-pass monomorphizer resolves and emits the instance without
-    // touching the torn-down package scope; (b) a SAME-package INTERNAL comptime
-    // call — whose bare-name callee is the inner-scope Variable that scope_pop
-    // frees before the main-pass worklist runs — is still rejected, but now
-    // precisely at the recording site (expression_checker.c, gated on the
-    // callee's NULL owner_pkg) rather than by banning the declaration outright.
+    // stamps with `func_decl_node` (the template) and `owner_pkg`, so
+    // comptime_instantiate (monomorphize.c) gives the instance the symbol
+    // `goo_pkg__<path>__<base>__n<v>` and the scope of its own package; (b) a
+    // SAME-package INTERNAL comptime call is still rejected, at the recording
+    // site (expression_checker.c, gated on the callee's NULL owner_pkg).
     // The runtime-arg-across-packages wall (`must be a compile-time constant`)
     // is unchanged: it fires at the call site (type_check_capture_comptime_arg),
     // not here.
