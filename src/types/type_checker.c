@@ -2773,20 +2773,29 @@ static Type* comma_ok_pair_type(TypeChecker* checker, Type* value_type) {
     return pair;
 }
 
+// The type that the declaration names, or NULL in `*declared_type` if it names
+// none. False after a message.
+static bool check_declared_type(TypeChecker* checker, VarDeclNode* var_decl, Type** declared_type) {
+    if (!var_decl->type) {
+        return true;
+    }
+    *declared_type = type_from_ast(checker, var_decl->type);
+    if (!*declared_type) {
+        type_error(checker, var_decl->base.pos, "Invalid type in variable declaration");
+        return false;
+    }
+    return true;
+}
+
 int type_check_var_decl(TypeChecker* checker, ASTNode* decl) {
     if (!checker || !decl || decl->type != AST_VAR_DECL) return 0;
 
     VarDeclNode* var_decl = (VarDeclNode*)decl;
     if (var_decl->is_short_decl && var_decl->name_count > 1U) { short_decl_split_reuse(checker, var_decl); }
 
-    // Get declared type
     Type* declared_type = NULL;
-    if (var_decl->type) {
-        declared_type = type_from_ast(checker, var_decl->type);
-        if (!declared_type) {
-            type_error(checker, var_decl->base.pos, "Invalid type in variable declaration");
-            return 0;
-        }
+    if (!check_declared_type(checker, var_decl, &declared_type)) {
+        return 0;
     }
 
     // Check initial values
