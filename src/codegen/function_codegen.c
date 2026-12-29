@@ -2064,6 +2064,69 @@ static bool create_function_info(CodeGenerator* codegen, const TypeChecker* chec
     return true;
 }
 
+// os.Args (Task 4): stash the OS-provided argc/argv — read straight off
+// main's two synthetic LLVM params (codegen_append_entry_main_params;
+// never Goo locals) — before ANY user or global-init code runs,
+// so os.Args is available even from a global initializer. This is
+// the first instruction in main's body; global-init (next) runs after it.
+static void call_os_args_init(CodeGenerator* codegen, const FunctionEmission* emission) {
+    LLVMValueRef args_init_fn = LLVMGetNamedFunction(codegen->module, "goo_os_args_init");
+    if (!args_init_fn) { return; }
+    LLVMValueRef argc_param = LLVMGetParam(emission->function, (unsigned)(emission->param_count - 2));
+    LLVMValueRef argv_param = LLVMGetParam(emission->function, (unsigned)(emission->param_count - 1));
+    LLVMValueRef init_args[] = { argc_param, argv_param };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(args_init_fn),
+                   args_init_fn, init_args, 2, "");
+}
+
+// Task 2 / var-init cluster: evaluate deferred (non-constant) global
+// initializers before any user code runs — must run ahead of the escape
+// pre-pass (which emits no IR, so ordering against it doesn't
+// matter) and everything else user-authored. The symbol only exists if
+// a package-level var initializer was deferred (codegen_defer_global_init
+// creates the prototype at the first one, and every const and var
+// declaration is generated before this body) — main's
+// own prologue never creates it, only looks it up, so a program with no
+// such initializer emits no call and no goo.global_init at all. (goo_init
+// in runtime_functions.def is a separate, still-unrelated symbol: it is
+// declared but never called from codegen.)
+static void call_global_init(CodeGenerator* codegen) {
+    LLVMValueRef global_init_fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
+    if (!global_init_fn) { return; }
+    LLVMTypeRef void_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
+    LLVMBuildCall2(codegen->builder, void_ty, global_init_fn, NULL, 0, "");
+}
+
+// Creates the entry block, enters the function and generates all that must come
+// before the first statement of the body.
+static void open_function(CodeGenerator* codegen, TypeChecker* checker, const FunctionEmission* emission) {
+    FuncDeclNode* func_decl = emission->decl;
+    FunctionInfo* func_info = emission->func_info;
+    func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, emission->function, "entry");
+
+    // Enter function scope
+    codegen_enter_function(codegen, func_info);
+    codegen_set_insert_point(codegen, func_info->entry_block);
+
+    if (emission->is_entry_main) {
+        if (!codegen->emit_qir) {
+            call_os_args_init(codegen, emission);
+        }
+        call_global_init(codegen);
+    }
+
+    // P3.4: decide (and, if needed, set up) this function's static/stack
+    // defer fork before any body statement is generated (a defer statement
+    // checks func_info->has_defer) and while the entry block is
+    // still the insert point (the frame's zero-store must precede every
+    // possible exit site, including the global-init call and os.Args
+    // prologue above — harmless either way since those never call defer).
+    codegen_setup_defer_frame(codegen, func_info, func_decl->body);
+
+    // M8b/C1: compute which locals' addresses may outlive this frame.
+    escape_prepass_compute(codegen, checker, func_decl->body, func_decl);
+}
+
 // Generates the function of `emission->decl`. 0 means that a step failed.
 static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionEmission* emission) {
     FuncDeclNode* func_decl = emission->decl;
@@ -2077,61 +2140,9 @@ static int emit_function(CodeGenerator* codegen, TypeChecker* checker, FunctionE
     FunctionInfo* func_info = emission->func_info;
     Type* return_type = emission->return_type;
     LLVMTypeRef llvm_return_type = emission->llvm_return_type;
-    const bool is_entry_main = emission->is_entry_main;
     const Type* func_type_info = emission->signature;
 
-    // Create entry basic block
-    func_info->entry_block = LLVMAppendBasicBlockInContext(codegen->context, function, "entry");
-    
-    // Enter function scope
-    codegen_enter_function(codegen, func_info);
-    codegen_set_insert_point(codegen, func_info->entry_block);
-
-    // os.Args (Task 4): stash the OS-provided argc/argv — read straight off
-    // main's two synthetic LLVM params (codegen_append_entry_main_params
-    // above; never Goo locals) — before ANY user or global-init code runs,
-    // so os.Args is available even from a global initializer. This is now
-    // the first instruction in main's body; global-init (next) runs after it.
-    if (is_entry_main && !codegen->emit_qir) {
-        LLVMValueRef args_init_fn = LLVMGetNamedFunction(codegen->module, "goo_os_args_init");
-        if (args_init_fn) {
-            LLVMValueRef argc_param = LLVMGetParam(function, (unsigned)(emission->param_count - 2));
-            LLVMValueRef argv_param = LLVMGetParam(function, (unsigned)(emission->param_count - 1));
-            LLVMValueRef init_args[] = { argc_param, argv_param };
-            LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(args_init_fn),
-                           args_init_fn, init_args, 2, "");
-        }
-    }
-
-    // Task 2 / var-init cluster: evaluate deferred (non-constant) global
-    // initializers before any user code runs — must run ahead of the escape
-    // pre-pass below (which emits no IR, so ordering against it doesn't
-    // matter) and everything else user-authored. The symbol only exists if
-    // a package-level var initializer was deferred (codegen_defer_global_init
-    // creates the prototype at the first one, and every const and var
-    // declaration is generated before this body) — main's
-    // own prologue never creates it, only looks it up, so a program with no
-    // such initializer emits no call and no goo.global_init at all. (goo_init
-    // in runtime_functions.def is a separate, still-unrelated symbol: it is
-    // declared but never called from codegen.)
-    if (is_entry_main) {
-        LLVMValueRef global_init_fn = LLVMGetNamedFunction(codegen->module, "goo.global_init");
-        if (global_init_fn) {
-            LLVMTypeRef void_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context), NULL, 0, 0);
-            LLVMBuildCall2(codegen->builder, void_ty, global_init_fn, NULL, 0, "");
-        }
-    }
-
-    // P3.4: decide (and, if needed, set up) this function's static/stack
-    // defer fork before any body statement is generated (a defer statement
-    // checks func_info->has_defer) and while the entry block is
-    // still the insert point (the frame's zero-store must precede every
-    // possible exit site, including the global-init call and os.Args
-    // prologue above — harmless either way since those never call defer).
-    codegen_setup_defer_frame(codegen, func_info, func_decl->body);
-
-    // M8b/C1: compute which locals' addresses may outlive this frame.
-    escape_prepass_compute(codegen, checker, func_decl->body, func_decl);
+    open_function(codegen, checker, emission);
 
     // Mirror the type-checker scope so re-invocations of type_check_*
     // from inside codegen (e.g. type_check_binary_expr at
