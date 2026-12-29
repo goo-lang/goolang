@@ -517,6 +517,315 @@ int codegen_generate_statement(CodeGenerator* codegen, TypeChecker* checker, AST
     return ok;
 }
 
+// `v` of `if let v = expr`, in the then branch: field 1 of the nullable `raw`.
+static void bind_if_let_value(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                              LLVMValueRef raw, Type* inner_type) {
+    const IfLetStmtNode* il = (const IfLetStmtNode*)stmt;
+    LLVMTypeRef inner_llvm = codegen_type_to_llvm(codegen, inner_type);
+    LLVMValueRef val = LLVMBuildExtractValue(codegen->builder, raw, 1, il->var_name);
+    LLVMValueRef alloca_v = codegen_alloc_local(codegen, inner_llvm, il->var_name);
+    LLVMBuildStore(codegen->builder, val, alloca_v);
+    ValueInfo* vi = value_info_new(il->var_name, alloca_v, inner_type);
+    vi->is_lvalue = 1;
+    vi->is_initialized = 1;
+    vscope_add(codegen, vi);
+    Variable* tv = variable_new(il->var_name, inner_type, stmt->pos);
+    if (tv) {
+        tv->is_initialized = 1;
+        scope_add_variable(checker->current_scope, tv);
+    }
+}
+
+// Desugar `if let v = expr { … } [else { … }]` to:
+//   evaluate expr (TYPE_NULLABLE struct {i1 has_value, T value})
+//   br has_value, .then, .else_or_skip
+//   .then: alloca v; v = ExtractValue 1; codegen then_stmt
+//   .else: codegen else_stmt if present
+//   .exit
+static int generate_if_let_stmt(CodeGenerator* codegen, TypeChecker* checker,
+                                const ASTNode* stmt) {
+    const IfLetStmtNode* il = (const IfLetStmtNode*)stmt;
+    ASTNode* nullable = il->nullable_expr;
+    ValueInfo* nv = codegen_generate_expression(codegen, checker, nullable);
+    if (!nv) {
+        return 0;
+    }
+    LLVMValueRef raw = nv->llvm_value;
+    if (nv->is_lvalue && nv->goo_type) {
+        LLVMTypeRef lt = codegen_type_to_llvm(codegen, nv->goo_type);
+        if (lt) {
+            raw = LLVMBuildLoad2(codegen->builder, lt, raw, "il_load");
+        }
+    }
+    LLVMValueRef has_value = codegen_nullable_has_value(codegen, raw);
+    LLVMBasicBlockRef then_bb = codegen_create_block(codegen, "iflet.then");
+    LLVMBasicBlockRef else_bb = codegen_create_block(codegen, "iflet.else");
+    LLVMBasicBlockRef exit_bb = codegen_create_block(codegen, "iflet.exit");
+    LLVMBuildCondBr(codegen->builder, has_value, then_bb, else_bb);
+
+    codegen_set_insert_point(codegen, then_bb);
+    Type* inner_type = nv->goo_type ? nv->goo_type->data.nullable.base_type : NULL;
+    scope_push(checker);
+    if (il->var_name && inner_type) {
+        bind_if_let_value(codegen, checker, stmt, raw, inner_type);
+    }
+    ASTNode* then_stmt = il->then_stmt;
+    int then_ok = then_stmt ? codegen_generate_statement(codegen, checker, then_stmt) : 1;
+    scope_pop(checker);
+    // Only add the branch if the then block didn't already emit a
+    // terminator (e.g. `return` inside `if let q = p { return ... }`
+    // adds a ret, and a second br would be "terminator in middle of BB").
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, exit_bb);
+    }
+
+    codegen_set_insert_point(codegen, else_bb);
+    ASTNode* else_stmt = il->else_stmt;
+    int else_ok = else_stmt ? codegen_generate_statement(codegen, checker, else_stmt) : 1;
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, exit_bb);
+    }
+
+    codegen_set_insert_point(codegen, exit_bb);
+    // If both branches terminated (e.g. both `return`), exit_bb has no
+    // predecessors — no br instructions jump to it.  Emit `unreachable`
+    // so the block is well-formed for the LLVM verifier.  The normal
+    // fall-through case (at least one branch without a terminator) adds
+    // a `br exit_bb`, giving exit_bb a predecessor, so this guard is a
+    // no-op in that case.
+    if (!LLVMGetFirstUse(LLVMBasicBlockAsValue(exit_bb))) {
+        LLVMBuildUnreachable(codegen->builder);
+    }
+    value_info_free(nv);
+    return then_ok && else_ok;
+}
+
+// gofmt-syntax-b Task 1: `L: stmt`. Stash the name in
+// pending_label so a wrapped for/switch/select/type-switch's OWN
+// push (cfctx_push_loop/cfctx_push_break_scope) tags its
+// frame with it; then generate the wrapped statement normally.
+// Any OTHER statement shape (not itself a construct that
+// pushes) just leaves pending_label unconsumed — cleared
+// unconditionally below so it can never leak onto some later,
+// unrelated sibling statement's push.
+//
+// gofmt-syntax-b Task 2 (P1.6): every label also gets (or
+// reuses) a real LLVMBasicBlockRef via
+// cfctx_get_or_create_goto_block, so any `goto` in the
+// function — forward or backward — has a branch target. LLVM
+// blocks have no implicit fallthrough, so if the current block
+// hasn't already terminated (this label directly follows an
+// ordinary statement, not a goto/return/break), link it in
+// with an explicit `br` before moving the insertion point.
+static int generate_label_stmt(CodeGenerator* codegen, TypeChecker* checker,
+                               const ASTNode* stmt) {
+    const LabelStmtNode* label = (const LabelStmtNode*)stmt;
+    LLVMBasicBlockRef label_bb = cfctx_get_or_create_goto_block(codegen, label->name);
+    if (!label_bb) {
+        codegen_error(codegen, stmt->pos, "too many labels in one function (max 64)");
+        return 0;
+    }
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, label_bb);
+    }
+    codegen_set_insert_point(codegen, label_bb);
+    codegen->cfctx.pending_label = label->name;
+    ASTNode* labelled = label->stmt;
+    int ok = labelled ? codegen_generate_statement(codegen, checker, labelled) : 1;
+    codegen->cfctx.pending_label = NULL;
+    return ok;
+}
+
+static int generate_break_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    const int innermost = codegen->cfctx.loop_depth - 1;
+    if (innermost < 0) {
+        codegen_error(codegen, stmt->pos, "break outside loop");
+        return 0;
+    }
+    // Free the arenas pushed INSIDE the loop we are breaking out of
+    // (arena_loop_depth >= this loop's depth), before the branch — an
+    // enclosing-loop arena (shallower depth) is left alive.
+    scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    codegen_emit_map_iter_ends(codegen, innermost, NULL);
+    LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[innermost]);
+    // Subsequent statements in this block are unreachable; start a fresh
+    // block so later codegen has a valid (dead) insertion point.
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
+    return 1;
+}
+
+static int generate_continue_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    // A NULL continue target means the innermost scope is a break-only
+    // switch/select with no enclosing loop — `continue` is illegal there.
+    if (codegen->cfctx.loop_depth == 0 ||
+        codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1] == NULL) {
+        codegen_error(codegen, stmt->pos, "continue outside loop");
+        return 0;
+    }
+    // Free the arenas pushed inside this loop iteration before jumping
+    // to the loop post/condition; the next iteration re-creates them.
+    scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    LLVMBuildBr(codegen->builder,
+                codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1]);
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
+    return 1;
+}
+
+// gofmt-syntax-b Task 1: `break L` — walk the break-scope stack
+// top-down (innermost first, matching Go's "nearest enclosing
+// labeled statement" rule) for a frame tagged with L. Unlike
+// bare `break`, a labeled break may match ANY frame kind (loop
+// OR switch/select/type-switch) at ANY depth, not just the
+// innermost — cfctx_find_label (codegen_cfctx.h) is that walk.
+static int generate_break_label_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    const BreakLabelStmtNode* bl = (const BreakLabelStmtNode*)stmt;
+    int target = cfctx_find_label(&codegen->cfctx, bl->label);
+    if (target < 0) {
+        codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing",
+                      bl->label);
+        return 0;
+    }
+    // Free every arena pushed at or inside the target frame — same
+    // formula as bare `break` (which passes loop_depth, i.e. the
+    // target-plus-one for the innermost frame); generalized to
+    // target+1 for an arbitrary enclosing frame.
+    scope_exit_free_arenas(codegen, target + 1);
+    codegen_emit_loop_scope_releases(codegen, target + 1);
+    codegen_emit_map_iter_ends(codegen, target, NULL);
+    LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[target]);
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
+    return 1;
+}
+
+// gofmt-syntax-b Task 1: `continue L` — same stack walk as
+// `break L`, but restricted to loop_is_loop==1 frames: Go only
+// lets `continue` target an enclosing FOR, never a switch/
+// select even if that construct happens to carry the label —
+// cfctx_find_loop_label (codegen_cfctx.h) is that restricted walk.
+static int generate_continue_label_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    const ContinueLabelStmtNode* cl = (const ContinueLabelStmtNode*)stmt;
+    int target = cfctx_find_loop_label(&codegen->cfctx, cl->label);
+    if (target < 0) {
+        codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing",
+                      cl->label);
+        return 0;
+    }
+    scope_exit_free_arenas(codegen, target + 1);
+    codegen_emit_loop_scope_releases(codegen, target + 1);
+    // `continue L` keeps loop L, and so its iterator, alive. A plain
+    // `continue` above ends nothing for the same reason.
+    codegen_emit_map_iter_ends(codegen, target + 1, NULL);
+    LLVMBuildBr(codegen->builder, codegen->cfctx.loop_continue_bb[target]);
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
+    return 1;
+}
+
+// arena-goto fix: free every arena this goto EXITS before the
+// branch, exactly like break/continue above. Unlike those,
+// goto has no loop-depth relationship to its target at all —
+// only arena LEXICAL nesting matters — so the free count comes
+// from the target label's arena-nesting depth, computed at
+// type-check time (type_check_statement's AST_GOTO_STMT case,
+// type_checker.c) and looked up here by name from the SAME
+// checker->tc_fctx.goto_label_names table that case walks. The checker
+// has already proven that depth's arena-chain is a prefix of
+// this goto's own (else it rejected the program with "goto
+// into arena block is not supported" before codegen ever
+// ran), so every arena from that depth up to the goto's
+// current codegen->arena_depth is safe to free and none of
+// them are shared with the label's continuation.
+static int goto_target_arena_depth(const TypeChecker* checker, const char* label) {
+    if (!checker || !label) {
+        return 0;
+    }
+    for (size_t i = 0; i < checker->tc_fctx.goto_label_count; i++) {
+        if (checker->tc_fctx.goto_label_names[i] &&
+            strcmp(checker->tc_fctx.goto_label_names[i], label) == 0) {
+            return (int)checker->tc_fctx.goto_label_arena_depth[i];
+        }
+    }
+    return 0;
+}
+
+// gofmt-syntax-b Task 2 (P1.6): `goto L`. The type checker has
+// already proven L is declared somewhere in this function
+// (positioned "undefined label" error otherwise, well before
+// codegen runs) — get or (for a goto that lexically precedes
+// its label, i.e. a backward jump) create L's block and branch
+// to it unconditionally.
+static int generate_goto_stmt(CodeGenerator* codegen, const TypeChecker* checker,
+                              const ASTNode* stmt) {
+    const GotoStmtNode* got = (const GotoStmtNode*)stmt;
+    scope_exit_free_arenas_to_depth(codegen, goto_target_arena_depth(checker, got->label));
+    // A `goto` leaving a loop releases every loop-scoped local at or
+    // inside the innermost scope it departs.
+    //
+    // A BACKWARD goto INSIDE its own iteration would be wrong here: it
+    // passes the same depth, releases this iteration's locals, and then
+    // jumps to a label that may still read one. That is unreachable for
+    // a different and stronger reason than this function -- release_decision
+    // has no arm for a label or a goto, so BOTH fall to its `default:`
+    // and mark the whole function unreadable. Every local in a function
+    // containing a goto therefore reads RELEASE_NO_UNKNOWN and no
+    // release site exists to emit.
+    //
+    // MEASURED, not assumed, and an earlier comment here asserted a
+    // WRONG reason: it claimed condition 6 marks a local that a later
+    // statement reads. Condition 6 marks STORES, and a read is not a
+    // store. Pinned by the release_decision row for a goto function --
+    // if that walk ever learns labels, this function needs the real fix.
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    codegen_emit_map_iter_ends(codegen, 0, got->label);
+    LLVMBasicBlockRef target = cfctx_get_or_create_goto_block(codegen, got->label);
+    if (!target) {
+        codegen_error(codegen, stmt->pos, "too many labels in one function (max 64)");
+        return 0;
+    }
+    LLVMBuildBr(codegen->builder, target);
+    // Fresh dead-code continuation block, SAME pattern as break/
+    // continue above — NOT the block-level terminated-block skip
+    // this task's own design note initially assumed. Probed and
+    // rejected: `codegen_generate_block_stmt`'s guard does not
+    // merely skip the dead statements after a goto, it `break`s
+    // the whole statement-list loop, so any LABEL textually
+    // following the goto in the same block (the ordinary forward-
+    // goto shape, e.g. `goto Skip; ...; Skip: ...`) would never get
+    // positioned at all — an unreachable, unterminated orphan
+    // block, an LLVM verifier failure. Giving the dead tail its own
+    // insertion point lets that later AST_LABEL_STMT run normally
+    // and correctly reuse/position the real target block.
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.goto"));
+    return 1;
+}
+
+// gofmt-syntax-b Task 3 (P1.7): `fallthrough` — br to the
+// CURRENT case body's fallthrough target, pushed by
+// codegen_generate_switch_stmt (statement_codegen.c) around
+// each clause body's emission; top of stack is always the
+// innermost/currently-emitting case body. The type checker
+// (type_check_switch_like_body) has already proven this is
+// legal — final statement of a non-last expression-switch
+// clause — before codegen ever runs; the guards below are
+// defensive only (mirrors cfctx_push_loop's "too deep"
+// convention, codegen_cfctx.h).
+static int generate_fallthrough_stmt(CodeGenerator* codegen, const ASTNode* stmt) {
+    if (codegen->cfctx.fallthrough_depth == 0 ||
+        codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth - 1] == NULL) {
+        codegen_error(codegen, stmt->pos, "fallthrough has no target");
+        return 0;
+    }
+    LLVMBuildBr(codegen->builder,
+                codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth - 1]);
+    // Same dead-code-continuation pattern as break/continue/goto
+    // above — fallthrough is a terminator, so subsequent (illegal,
+    // per the type checker) statements in this clause body still
+    // get a valid, if dead, insertion point.
+    codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.fallthrough"));
+    return 1;
+}
+
 static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
     switch (stmt->type) {
         case AST_BLOCK_STMT:
@@ -534,114 +843,10 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
             return codegen_generate_multi_assign(codegen, checker, stmt);
         case AST_IF_STMT:
             return codegen_generate_if_stmt(codegen, checker, stmt);
-        case AST_IF_LET_STMT: {
-            // Desugar `if let v = expr { … } [else { … }]` to:
-            //   evaluate expr (TYPE_NULLABLE struct {i1 has_value, T value})
-            //   br has_value, .then, .else_or_skip
-            //   .then: alloca v; v = ExtractValue 1; codegen then_stmt
-            //   .else: codegen else_stmt if present
-            //   .exit
-            // Declarations are hoisted to the top of the block so the
-            // CompCert build (C99-strict, no mid-block decls) accepts.
-            IfLetStmtNode* il;
-            ValueInfo* nv;
-            LLVMValueRef raw;
-            LLVMValueRef has_value;
-            LLVMBasicBlockRef then_bb;
-            LLVMBasicBlockRef else_bb;
-            LLVMBasicBlockRef exit_bb;
-            Type* inner_type;
-            int then_ok;
-            int else_ok;
-
-            il = (IfLetStmtNode*)stmt;
-            nv = codegen_generate_expression(codegen, checker, il->nullable_expr);
-            if (!nv) return 0;
-            raw = nv->llvm_value;
-            if (nv->is_lvalue && nv->goo_type) {
-                LLVMTypeRef lt = codegen_type_to_llvm(codegen, nv->goo_type);
-                if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "il_load");
-            }
-            has_value = codegen_nullable_has_value(codegen, raw);
-            then_bb = codegen_create_block(codegen, "iflet.then");
-            else_bb = codegen_create_block(codegen, "iflet.else");
-            exit_bb = codegen_create_block(codegen, "iflet.exit");
-            LLVMBuildCondBr(codegen->builder, has_value, then_bb, else_bb);
-
-            codegen_set_insert_point(codegen, then_bb);
-            inner_type = nv->goo_type ? nv->goo_type->data.nullable.base_type : NULL;
-            scope_push(checker);
-            if (il->var_name && inner_type) {
-                LLVMTypeRef inner_llvm = codegen_type_to_llvm(codegen, inner_type);
-                LLVMValueRef val = LLVMBuildExtractValue(codegen->builder, raw, 1, il->var_name);
-                LLVMValueRef alloca_v = codegen_alloc_local(codegen, inner_llvm, il->var_name);
-                LLVMBuildStore(codegen->builder, val, alloca_v);
-                ValueInfo* vi = value_info_new(il->var_name, alloca_v, inner_type);
-                vi->is_lvalue = 1; vi->is_initialized = 1;
-                vscope_add(codegen, vi);
-                {
-                    Variable* tv = variable_new(il->var_name, inner_type, stmt->pos);
-                    if (tv) { tv->is_initialized = 1; scope_add_variable(checker->current_scope, tv); }
-                }
-            }
-            then_ok = il->then_stmt ? codegen_generate_statement(codegen, checker, il->then_stmt) : 1;
-            scope_pop(checker);
-            // Only add the branch if the then block didn't already emit a
-            // terminator (e.g. `return` inside `if let q = p { return ... }`
-            // adds a ret, and a second br would be "terminator in middle of BB").
-            if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-                LLVMBuildBr(codegen->builder, exit_bb);
-
-            codegen_set_insert_point(codegen, else_bb);
-            else_ok = il->else_stmt ? codegen_generate_statement(codegen, checker, il->else_stmt) : 1;
-            if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-                LLVMBuildBr(codegen->builder, exit_bb);
-
-            codegen_set_insert_point(codegen, exit_bb);
-            // If both branches terminated (e.g. both `return`), exit_bb has no
-            // predecessors — no br instructions jump to it.  Emit `unreachable`
-            // so the block is well-formed for the LLVM verifier.  The normal
-            // fall-through case (at least one branch without a terminator) adds
-            // a `br exit_bb`, giving exit_bb a predecessor, so this guard is a
-            // no-op in that case.
-            if (!LLVMGetFirstUse(LLVMBasicBlockAsValue(exit_bb)))
-                LLVMBuildUnreachable(codegen->builder);
-            value_info_free(nv);
-            return then_ok && else_ok;
-        }
-        case AST_LABEL_STMT: {
-            // gofmt-syntax-b Task 1: `L: stmt`. Stash the name in
-            // pending_label so a wrapped for/switch/select/type-switch's OWN
-            // push (cfctx_push_loop/cfctx_push_break_scope) tags its
-            // frame with it; then generate the wrapped statement normally.
-            // Any OTHER statement shape (not itself a construct that
-            // pushes) just leaves pending_label unconsumed — cleared
-            // unconditionally below so it can never leak onto some later,
-            // unrelated sibling statement's push.
-            //
-            // gofmt-syntax-b Task 2 (P1.6): every label also gets (or
-            // reuses) a real LLVMBasicBlockRef via
-            // cfctx_get_or_create_goto_block, so any `goto` in the
-            // function — forward or backward — has a branch target. LLVM
-            // blocks have no implicit fallthrough, so if the current block
-            // hasn't already terminated (this label directly follows an
-            // ordinary statement, not a goto/return/break), link it in
-            // with an explicit `br` before moving the insertion point.
-            LabelStmtNode* label = (LabelStmtNode*)stmt;
-            LLVMBasicBlockRef label_bb = cfctx_get_or_create_goto_block(codegen, label->name);
-            if (!label_bb) {
-                codegen_error(codegen, stmt->pos, "too many labels in one function (max 64)");
-                return 0;
-            }
-            if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
-                LLVMBuildBr(codegen->builder, label_bb);
-            }
-            codegen_set_insert_point(codegen, label_bb);
-            codegen->cfctx.pending_label = label->name;
-            int ok = label->stmt ? codegen_generate_statement(codegen, checker, label->stmt) : 1;
-            codegen->cfctx.pending_label = NULL;
-            return ok;
-        }
+        case AST_IF_LET_STMT:
+            return generate_if_let_stmt(codegen, checker, stmt);
+        case AST_LABEL_STMT:
+            return generate_label_stmt(codegen, checker, stmt);
         case AST_FOR_STMT:
             return codegen_generate_for_stmt(codegen, checker, stmt);
         case AST_RETURN_STMT:
@@ -662,178 +867,18 @@ static int generate_statement(CodeGenerator* codegen, TypeChecker* checker, ASTN
             return codegen_generate_asm_stmt(codegen, checker, stmt);
         case AST_ARENA_BLOCK:
             return codegen_generate_arena_stmt(codegen, checker, stmt);
-        case AST_BREAK_STMT: {
-            const int innermost = codegen->cfctx.loop_depth - 1;
-            if (innermost < 0) { codegen_error(codegen, stmt->pos, "break outside loop"); return 0; }
-            // Free the arenas pushed INSIDE the loop we are breaking out of
-            // (arena_loop_depth >= this loop's depth), before the branch — an
-            // enclosing-loop arena (shallower depth) is left alive.
-            scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_map_iter_ends(codegen, innermost, NULL);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[innermost]);
-            // Subsequent statements in this block are unreachable; start a fresh
-            // block so later codegen has a valid (dead) insertion point.
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
-            return 1;
-        }
+        case AST_BREAK_STMT:
+            return generate_break_stmt(codegen, stmt);
         case AST_CONTINUE_STMT:
-            // A NULL continue target means the innermost scope is a break-only
-            // switch/select with no enclosing loop — `continue` is illegal there.
-            if (codegen->cfctx.loop_depth == 0 ||
-                codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1] == NULL) {
-                codegen_error(codegen, stmt->pos, "continue outside loop"); return 0;
-            }
-            // Free the arenas pushed inside this loop iteration before jumping
-            // to the loop post/condition; the next iteration re-creates them.
-            scope_exit_free_arenas(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_continue_bb[codegen->cfctx.loop_depth - 1]);
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
-            return 1;
-        case AST_BREAK_LABEL_STMT: {
-            // gofmt-syntax-b Task 1: `break L` — walk the break-scope stack
-            // top-down (innermost first, matching Go's "nearest enclosing
-            // labeled statement" rule) for a frame tagged with L. Unlike
-            // bare `break`, a labeled break may match ANY frame kind (loop
-            // OR switch/select/type-switch) at ANY depth, not just the
-            // innermost — cfctx_find_label (codegen_cfctx.h) is that walk.
-            BreakLabelStmtNode* bl = (BreakLabelStmtNode*)stmt;
-            int target = cfctx_find_label(&codegen->cfctx, bl->label);
-            if (target < 0) {
-                codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing", bl->label);
-                return 0;
-            }
-            // Free every arena pushed at or inside the target frame — same
-            // formula as bare `break` (which passes loop_depth, i.e. the
-            // target-plus-one for the innermost frame); generalized to
-            // target+1 for an arbitrary enclosing frame.
-            scope_exit_free_arenas(codegen, target + 1);
-            codegen_emit_loop_scope_releases(codegen, target + 1);
-            codegen_emit_map_iter_ends(codegen, target, NULL);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_break_bb[target]);
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.break"));
-            return 1;
-        }
-        case AST_CONTINUE_LABEL_STMT: {
-            // gofmt-syntax-b Task 1: `continue L` — same stack walk as
-            // `break L`, but restricted to loop_is_loop==1 frames: Go only
-            // lets `continue` target an enclosing FOR, never a switch/
-            // select even if that construct happens to carry the label —
-            // cfctx_find_loop_label (codegen_cfctx.h) is that restricted walk.
-            ContinueLabelStmtNode* cl = (ContinueLabelStmtNode*)stmt;
-            int target = cfctx_find_loop_label(&codegen->cfctx, cl->label);
-            if (target < 0) {
-                codegen_error(codegen, stmt->pos, "label '%s' not defined or not enclosing", cl->label);
-                return 0;
-            }
-            scope_exit_free_arenas(codegen, target + 1);
-            codegen_emit_loop_scope_releases(codegen, target + 1);
-            // `continue L` keeps loop L, and so its iterator, alive. A plain
-            // `continue` above ends nothing for the same reason.
-            codegen_emit_map_iter_ends(codegen, target + 1, NULL);
-            LLVMBuildBr(codegen->builder, codegen->cfctx.loop_continue_bb[target]);
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.continue"));
-            return 1;
-        }
-        case AST_GOTO_STMT: {
-            // gofmt-syntax-b Task 2 (P1.6): `goto L`. The type checker has
-            // already proven L is declared somewhere in this function
-            // (positioned "undefined label" error otherwise, well before
-            // codegen runs) — get or (for a goto that lexically precedes
-            // its label, i.e. a backward jump) create L's block and branch
-            // to it unconditionally.
-            //
-            // arena-goto fix: free every arena this goto EXITS before the
-            // branch, exactly like break/continue above. Unlike those,
-            // goto has no loop-depth relationship to its target at all —
-            // only arena LEXICAL nesting matters — so the free count comes
-            // from the target label's arena-nesting depth, computed at
-            // type-check time (type_check_statement's AST_GOTO_STMT case,
-            // type_checker.c) and looked up here by name from the SAME
-            // checker->tc_fctx.goto_label_names table that case walks. The checker
-            // has already proven that depth's arena-chain is a prefix of
-            // this goto's own (else it rejected the program with "goto
-            // into arena block is not supported" before codegen ever
-            // ran), so every arena from that depth up to the goto's
-            // current codegen->arena_depth is safe to free and none of
-            // them are shared with the label's continuation.
-            GotoStmtNode* got = (GotoStmtNode*)stmt;
-            int target_arena_depth = 0;
-            if (checker && got->label) {
-                for (size_t i = 0; i < checker->tc_fctx.goto_label_count; i++) {
-                    if (checker->tc_fctx.goto_label_names[i] &&
-                        strcmp(checker->tc_fctx.goto_label_names[i], got->label) == 0) {
-                        target_arena_depth = (int)checker->tc_fctx.goto_label_arena_depth[i];
-                        break;
-                    }
-                }
-            }
-            scope_exit_free_arenas_to_depth(codegen, target_arena_depth);
-            // A `goto` leaving a loop releases every loop-scoped local at or
-            // inside the innermost scope it departs.
-            //
-            // A BACKWARD goto INSIDE its own iteration would be wrong here: it
-            // passes the same depth, releases this iteration's locals, and then
-            // jumps to a label that may still read one. That is unreachable for
-            // a different and stronger reason than this arm -- release_decision
-            // has no arm for a label or a goto, so BOTH fall to its `default:`
-            // and mark the whole function unreadable. Every local in a function
-            // containing a goto therefore reads RELEASE_NO_UNKNOWN and no
-            // release site exists to emit.
-            //
-            // MEASURED, not assumed, and an earlier comment here asserted a
-            // WRONG reason: it claimed condition 6 marks a local that a later
-            // statement reads. Condition 6 marks STORES, and a read is not a
-            // store. Pinned by the release_decision row for a goto function --
-            // if that walk ever learns labels, this arm needs the real fix.
-            codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-            codegen_emit_map_iter_ends(codegen, 0, got->label);
-            LLVMBasicBlockRef target = cfctx_get_or_create_goto_block(codegen, got->label);
-            if (!target) {
-                codegen_error(codegen, stmt->pos, "too many labels in one function (max 64)");
-                return 0;
-            }
-            LLVMBuildBr(codegen->builder, target);
-            // Fresh dead-code continuation block, SAME pattern as break/
-            // continue above — NOT the block-level terminated-block skip
-            // this task's own design note initially assumed. Probed and
-            // rejected: `codegen_generate_block_stmt`'s guard does not
-            // merely skip the dead statements after a goto, it `break`s
-            // the whole statement-list loop, so any LABEL textually
-            // following the goto in the same block (the ordinary forward-
-            // goto shape, e.g. `goto Skip; ...; Skip: ...`) would never get
-            // positioned at all — an unreachable, unterminated orphan
-            // block, an LLVM verifier failure. Giving the dead tail its own
-            // insertion point lets that later AST_LABEL_STMT run normally
-            // and correctly reuse/position the real target block.
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.goto"));
-            return 1;
-        }
+            return generate_continue_stmt(codegen, stmt);
+        case AST_BREAK_LABEL_STMT:
+            return generate_break_label_stmt(codegen, stmt);
+        case AST_CONTINUE_LABEL_STMT:
+            return generate_continue_label_stmt(codegen, stmt);
+        case AST_GOTO_STMT:
+            return generate_goto_stmt(codegen, checker, stmt);
         case AST_FALLTHROUGH_STMT:
-            // gofmt-syntax-b Task 3 (P1.7): `fallthrough` — br to the
-            // CURRENT case body's fallthrough target, pushed by
-            // codegen_generate_switch_stmt (statement_codegen.c) around
-            // each clause body's emission; top of stack is always the
-            // innermost/currently-emitting case body. The type checker
-            // (type_check_switch_like_body) has already proven this is
-            // legal — final statement of a non-last expression-switch
-            // clause — before codegen ever runs; the guards below are
-            // defensive only (mirrors cfctx_push_loop's "too deep"
-            // convention, codegen_cfctx.h).
-            if (codegen->cfctx.fallthrough_depth == 0 ||
-                codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth - 1] == NULL) {
-                codegen_error(codegen, stmt->pos, "fallthrough has no target");
-                return 0;
-            }
-            LLVMBuildBr(codegen->builder,
-                        codegen->cfctx.fallthrough_target_bb[codegen->cfctx.fallthrough_depth - 1]);
-            // Same dead-code-continuation pattern as break/continue/goto
-            // above — fallthrough is a terminator, so subsequent (illegal,
-            // per the type checker) statements in this clause body still
-            // get a valid, if dead, insertion point.
-            codegen_set_insert_point(codegen, codegen_create_block(codegen, "after.fallthrough"));
-            return 1;
+            return generate_fallthrough_stmt(codegen, stmt);
         case AST_COMPTIME_BLOCK: {
             // M11-block-dispatch: `comptime { ... }` blocks produce no
             // runtime code in the MVP scope. The type checker already
@@ -1133,6 +1178,315 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 #endif
 }
 
+#if LLVM_AVAILABLE
+// The values of one type switch.
+typedef struct {
+    Type* iface_type;              // of the operand
+    LLVMValueRef iface_val;        // the operand, evaluated once
+    LLVMValueRef data;             // field 1 of iface_val, extracted once
+    LLVMValueRef zero_iface;       // for `case nil:`; NULL if the type cannot be lowered
+    LLVMBasicBlockRef* body_blocks;
+    // Interface-target RTTI, Task 3: for a single-type clause whose case
+    // type is itself an interface (`case Speaker:`), the match-building loop
+    // builds the bound `v` value (codegen_interface_target_match's
+    // `built` {vtable,data} out-param) at the SAME time it builds the match
+    // bit — there is no separate unbox step the way a concrete case has one.
+    // That `built` value must survive from the match loop into the second
+    // (body-emitting) loop, so it's stashed here per-clause. Only
+    // populated for single-type interface clauses; NULL (unused) for every
+    // concrete/nil/multi-type clause.
+    LLVMValueRef* built_vals;
+    LLVMBasicBlockRef default_body; // NULL when there is no default clause
+    LLVMBasicBlockRef merge_block;
+} TypeSwitch;
+
+// Evaluate the operand of the type switch.
+static bool type_switch_operand(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                const Type* iface_type, LLVMValueRef* out) {
+    ValueInfo* iv = codegen_generate_expression(codegen, checker, expr);
+    if (!iv) {
+        return false;
+    }
+    LLVMValueRef iface_val = iv->llvm_value;
+    // Same is_lvalue-load idiom as AST_TYPE_ASSERT's operand handling
+    // (expression_codegen.c) and codegen_interface_dispatch's call site.
+    if (iv->is_lvalue) {
+        LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
+        if (ity) {
+            iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "tsw.operand");
+        }
+    }
+    value_info_free(iv);
+    *out = iface_val;
+    return true;
+}
+
+// The match bit of `case nil:`. A nil interface compares the WHOLE value
+// (vtable AND data both null), not just data, since a non-nil interface could
+// (in principle) box a value whose heap data pointer coincides with NULL only
+// if the vtable were also NULL, which never happens for a real boxed value.
+static LLVMValueRef type_switch_nil_match(CodeGenerator* codegen, const TypeSwitch* sw,
+                                          Position pos) {
+    if (!sw->zero_iface) {
+        codegen_error(codegen, pos, "internal: cannot lower nil interface compare");
+        return NULL;
+    }
+    LLVMValueRef vt_have =
+        LLVMBuildExtractValue(codegen->builder, sw->iface_val, 0, "tsw.vt");
+    LLVMValueRef zero_vt =
+        LLVMBuildExtractValue(codegen->builder, sw->zero_iface, 0, "tsw.zvt");
+    LLVMValueRef zero_data =
+        LLVMBuildExtractValue(codegen->builder, sw->zero_iface, 1, "tsw.zdata");
+    LLVMValueRef vt_eq =
+        LLVMBuildICmp(codegen->builder, LLVMIntEQ, vt_have, zero_vt, "tsw.vteq");
+    LLVMValueRef data_eq =
+        LLVMBuildICmp(codegen->builder, LLVMIntEQ, sw->data, zero_data, "tsw.deq");
+    return LLVMBuildAnd(codegen->builder, vt_eq, data_eq, "tsw.nileq");
+}
+
+// The match bit of the case type `t` of clause number `index`. NULL after a
+// diagnostic.
+static LLVMValueRef type_switch_match(CodeGenerator* codegen, TypeChecker* checker,
+                                      const TypeSwitch* sw, const ASTNode* clause_node,
+                                      size_t index, const ASTNode* t) {
+    if (t->type == AST_LITERAL && ((const LiteralNode*)t)->literal_type == TOKEN_NIL) {
+        return type_switch_nil_match(codegen, sw, t->pos);
+    }
+    Type* case_type = codegen_instance_type(codegen, t->node_type);
+    if (!case_type) {
+        codegen_error(codegen, t->pos, "internal: type switch case missing resolved type");
+        return NULL;
+    }
+    if (case_type->kind != TYPE_INTERFACE) {
+        LLVMValueRef match = codegen_interface_assert_match(
+            codegen, checker, sw->iface_val, sw->iface_type, case_type, NULL, t->pos);
+        if (!match) {
+            codegen_error(codegen, t->pos, "internal: cannot build type switch vtable compare");
+        }
+        return match;
+    }
+    // Interface-target RTTI, Task 3: `case Speaker:` routes
+    // through the conversion table (interface_convert.c)
+    // instead of the concrete-target vtable-pointer compare —
+    // it also hands back the built (T,Speaker) interface
+    // value that IS `v` on a match, so stash it for the
+    // body-emitting loop (only meaningful when this is
+    // the clause's sole case type — see single_type_case in
+    // type_switch_bind).
+    LLVMValueRef built = NULL;
+    LLVMValueRef match =
+        codegen_interface_target_match(codegen, sw->iface_val, case_type, &built);
+    if (!match) {
+        codegen_error(codegen, t->pos,
+            "internal: cannot build type switch interface-target match");
+        return NULL;
+    }
+    const TypeCaseNode* clause = (const TypeCaseNode*)clause_node;
+    if (clause->types == t && t->next == NULL) {
+        sw->built_vals[index] = built;
+    }
+    return match;
+}
+
+// The ordered chain of tests. The default clause is tested last.
+static bool type_switch_tests(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* cases,
+                              const TypeSwitch* sw) {
+    size_t i = 0;
+    for (const ASTNode* c = cases; c; c = c->next, i++) {
+        const TypeCaseNode* clause = (const TypeCaseNode*)c;
+        if (!clause->types) {
+            continue;  // default tested last
+        }
+        for (const ASTNode* t = clause->types; t; t = t->next) {
+            LLVMValueRef match = type_switch_match(codegen, checker, sw, c, i, t);
+            if (!match) {
+                return false;
+            }
+            LLVMBasicBlockRef next_test = codegen_create_block(codegen, "tsw.test");
+            LLVMBuildCondBr(codegen->builder, match, sw->body_blocks[i], next_test);
+            codegen_set_insert_point(codegen, next_test);
+        }
+    }
+    // Fell through every test: go to default body, else merge.
+    LLVMBuildBr(codegen->builder, sw->default_body ? sw->default_body : sw->merge_block);
+    return true;
+}
+
+// What `v` holds in clause number `index`. NULL after a diagnostic.
+static LLVMValueRef type_switch_bound_value(CodeGenerator* codegen, const TypeSwitch* sw,
+                                            const ASTNode* c, size_t index, int single_type_case,
+                                            Type* bind_type) {
+    if (single_type_case && bind_type->kind == TYPE_INTERFACE) {
+        if (!sw->built_vals[index]) {
+            codegen_error(codegen, c->pos,
+                "internal: missing built interface-target value for type switch case");
+        }
+        return sw->built_vals[index];
+    }
+    if (single_type_case) {
+        LLVMValueRef unboxed = codegen_interface_assert_unbox(codegen, bind_type, sw->data);
+        if (!unboxed) {
+            codegen_error(codegen, c->pos, "internal: cannot unbox type switch case value");
+        }
+        return unboxed;
+    }
+    return sw->iface_val;  // multi-type/default/nil: v stays the interface value
+}
+
+// Declare `v` of `switch v := x.(type)` for the clause `c`.
+//
+// Mirror `v` to the type-checker's OWN scope (parallels
+// declare_range_vars) — NOT just codegen's value
+// table. codegen_generate_call_expr re-invokes type_check_call_expr
+// during method-call codegen (to re-derive recv_offset etc., which
+// isn't persisted between passes), and that re-check resolves the
+// receiver via checker->current_scope, independent of codegen's own
+// value table. Without this, `v.Method()` inside a case body fails
+// typecheck's identifier resolution ("Undefined variable 'v'")
+// even though `v.Field` (which never re-invokes the checker) works
+// fine — verified live: the first version of the type switch only
+// registered `v` in codegen's value table and broke exactly this
+// way on a method-call probe.
+static bool type_switch_bind(CodeGenerator* codegen, TypeChecker* checker, const char* vname,
+                             const ASTNode* c, const TypeSwitch* sw, size_t index) {
+    const TypeCaseNode* clause = (const TypeCaseNode*)c;
+    size_t case_type_count = 0;
+    for (const ASTNode* t = clause->types; t; t = t->next) {
+        case_type_count++;
+    }
+    // Single-type case (and not `case nil:`, which has no Type* to
+    // bind) narrows `v` to that case's own type — unboxed to the
+    // concrete value for a concrete case, or (Task 3) the ALREADY-
+    // BUILT target-interface value stashed in built_vals[index] for an
+    // interface case, since codegen_interface_target_match built
+    // that value as part of the match test itself (no separate
+    // unbox step exists for an interface target). Multi-type/
+    // default/nil keeps `v` at the operand's interface type —
+    // mirrors type_check_type_switch_stmt's identical rule exactly.
+    int single_type_case = (case_type_count == 1 && clause->types &&
+                            clause->types->type != AST_LITERAL);
+    Type* bind_type = single_type_case
+        ? codegen_instance_type(codegen, clause->types->node_type) : sw->iface_type;
+    LLVMTypeRef bind_llvm = codegen_type_to_llvm(codegen, bind_type);
+    if (!bind_llvm) {
+        codegen_error(codegen, c->pos, "internal: cannot lower type switch bind type");
+        return false;
+    }
+    LLVMValueRef bound_val =
+        type_switch_bound_value(codegen, sw, c, index, single_type_case, bind_type);
+    if (!bound_val) {
+        return false;
+    }
+    LLVMValueRef slot = codegen_alloc_local(codegen, bind_llvm, vname);
+    LLVMBuildStore(codegen->builder, bound_val, slot);
+    ValueInfo* vi = value_info_new(vname, slot, bind_type);
+    if (vi) {
+        vi->is_lvalue = 1;
+        vi->is_initialized = 1;
+        vscope_add(codegen, vi);
+    }
+    Variable* cv = variable_new(vname, bind_type, c->pos);
+    if (cv) {
+        cv->is_initialized = 1;
+        scope_add_variable(checker->current_scope, cv);
+    }
+    return true;
+}
+
+// Generate one clause body. After a failure the value table keeps its entries.
+static bool type_switch_body(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                             const ASTNode* c, const TypeSwitch* sw, size_t index) {
+    const TypeSwitchNode* tsw = (const TypeSwitchNode*)stmt;
+    codegen_set_insert_point(codegen, sw->body_blocks[index]);
+
+    scope_push(checker);
+    const size_t clause_mark = vscope_enter(codegen);
+    if (tsw->bind_name) {
+        const char* vname = ((const IdentifierNode*)tsw->bind_name)->name;
+        if (!type_switch_bind(codegen, checker, vname, c, sw, index)) {
+            scope_pop(checker);
+            return false;
+        }
+    }
+
+    if (!generate_scoped_statements(codegen, checker, ((const TypeCaseNode*)c)->body)) {
+        scope_pop(checker);
+        return false;
+    }
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, sw->merge_block);
+    }
+    vscope_exit(codegen, clause_mark);
+    scope_pop(checker);
+    return true;
+}
+
+static bool type_switch_bodies(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                               const TypeSwitch* sw) {
+    // `break` inside a case must terminate the SWITCH (Go semantics), matching
+    // the plain switch's break-scope convention above.
+    if (!cfctx_push_break_scope(&codegen->cfctx, sw->merge_block)) {
+        codegen_error(codegen, stmt->pos, "type switch nested too deeply for break handling");
+        return false;
+    }
+
+    size_t i = 0;
+    for (const ASTNode* c = ((const TypeSwitchNode*)stmt)->cases; c; c = c->next, i++) {
+        if (!type_switch_body(codegen, checker, stmt, c, sw, i)) {
+            cfctx_pop(&codegen->cfctx);
+            return false;
+        }
+    }
+    cfctx_pop(&codegen->cfctx);
+    return true;
+}
+
+// Make the block of each clause, then the values that the tests share.
+static void type_switch_prepare(CodeGenerator* codegen, const ASTNode* cases, TypeSwitch* sw) {
+    size_t i = 0;
+    for (const ASTNode* c = cases; c; c = c->next, i++) {
+        sw->body_blocks[i] = codegen_create_block(codegen, "tsw.case");
+        if (((const TypeCaseNode*)c)->types == NULL) {
+            sw->default_body = sw->body_blocks[i];
+        }
+    }
+
+    // Extracted once (see the comment of codegen_generate_type_switch_stmt);
+    // reused for every case's unbox.
+    sw->data = LLVMBuildExtractValue(codegen->builder, sw->iface_val, 1, "tsw.data");
+
+    // Zero interface value {NULL,NULL} for `case nil:`.
+    LLVMTypeRef iface_llvm = codegen_type_to_llvm(codegen, sw->iface_type);
+    sw->zero_iface = iface_llvm ? LLVMConstNull(iface_llvm) : NULL;
+}
+
+// A type switch with at least one clause. Owns the two arrays of `sw`.
+static int type_switch_with_clauses(CodeGenerator* codegen, TypeChecker* checker,
+                                    const ASTNode* stmt, size_t clause_count, TypeSwitch* sw) {
+    const ASTNode* cases = ((const TypeSwitchNode*)stmt)->cases;
+    sw->body_blocks = malloc(sizeof(LLVMBasicBlockRef) * clause_count);
+    if (!sw->body_blocks) {
+        return 0;
+    }
+    sw->built_vals = calloc(clause_count, sizeof(LLVMValueRef));
+    if (!sw->built_vals) {
+        free(sw->body_blocks);
+        return 0;
+    }
+    type_switch_prepare(codegen, cases, sw);
+
+    int ok = 0;
+    if (type_switch_tests(codegen, checker, cases, sw) &&
+        type_switch_bodies(codegen, checker, stmt, sw)) {
+        codegen_set_insert_point(codegen, sw->merge_block);
+        ok = 1;
+    }
+    free(sw->body_blocks);
+    free(sw->built_vals);
+    return ok;
+}
+#endif
+
 // Type switch lowering (Task 3 of type assertions): `switch [v :=] x.(type)
 // { case T1: … case Tn, Tm: … default: … }` desugars to an ordered chain of
 // vtable-pointer-identity compares, exactly mirroring
@@ -1148,7 +1502,7 @@ int codegen_generate_switch_stmt(CodeGenerator* codegen, TypeChecker* checker, A
 // 1) is ALSO extracted exactly once here and reused for every case's
 // unbox — it is the SAME raw pointer regardless of which case ends up
 // matching (only the unbox TARGET type differs per case), so every call
-// below passes `data_out = NULL` to codegen_interface_assert_match and
+// passes `data_out = NULL` to codegen_interface_assert_match and
 // unboxes through this cached `data` instead of letting the helper
 // re-derive it per case. What is NOT hoisted: assert_match's internal
 // `vt_have` (interface field 0) extraction — avoiding that would mean
@@ -1163,249 +1517,32 @@ int codegen_generate_type_switch_stmt(CodeGenerator* codegen, TypeChecker* check
     codegen_error(codegen, stmt->pos, "LLVM support not available for type switch statements");
     return 0;
 #else
-    if (!codegen || !checker || !stmt || stmt->type != AST_TYPE_SWITCH) return 0;
+    if (!codegen || !checker || !stmt || stmt->type != AST_TYPE_SWITCH) {
+        return 0;
+    }
 
     TypeSwitchNode* tsw = (TypeSwitchNode*)stmt;
-    Type* iface_type = tsw->expr->node_type;
-    if (!iface_type) {
+    TypeSwitch sw = {.iface_type = tsw->expr->node_type};
+    if (!sw.iface_type) {
         codegen_error(codegen, stmt->pos,
                       "internal: type switch operand missing resolved type");
         return 0;
     }
-
-    ValueInfo* iv = codegen_generate_expression(codegen, checker, tsw->expr);
-    if (!iv) return 0;
-    LLVMValueRef iface_val = iv->llvm_value;
-    // Same is_lvalue-load idiom as AST_TYPE_ASSERT's operand handling
-    // (expression_codegen.c) and codegen_interface_dispatch's call site.
-    if (iv->is_lvalue) {
-        LLVMTypeRef ity = codegen_type_to_llvm(codegen, iface_type);
-        if (ity) iface_val = LLVMBuildLoad2(codegen->builder, ity, iface_val, "tsw.operand");
-    }
-    value_info_free(iv);
-
-    LLVMBasicBlockRef merge_block = codegen_create_block(codegen, "tsw.merge");
-
-    size_t clause_count = 0;
-    for (ASTNode* c = tsw->cases; c; c = c->next) clause_count++;
-    if (clause_count == 0) {
-        LLVMBuildBr(codegen->builder, merge_block);
-        codegen_set_insert_point(codegen, merge_block);
-        return 1;
-    }
-
-    LLVMBasicBlockRef* body_blocks = malloc(sizeof(LLVMBasicBlockRef) * clause_count);
-    if (!body_blocks) return 0;
-    // Interface-target RTTI, Task 3: for a single-type clause whose case
-    // type is itself an interface (`case Speaker:`), the match-building loop
-    // below builds the bound `v` value (codegen_interface_target_match's
-    // `built` {vtable,data} out-param) at the SAME time it builds the match
-    // bit — there is no separate unbox step the way a concrete case has one.
-    // That `built` value must survive from the match loop into the second
-    // (body-emitting) loop below, so it's stashed here per-clause. Only
-    // populated for single-type interface clauses; NULL (unused) for every
-    // concrete/nil/multi-type clause.
-    LLVMValueRef* built_vals = calloc(clause_count, sizeof(LLVMValueRef));
-    if (!built_vals) { free(body_blocks); return 0; }
-    LLVMBasicBlockRef default_body = NULL;
-    size_t i = 0;
-    for (ASTNode* c = tsw->cases; c; c = c->next, i++) {
-        body_blocks[i] = codegen_create_block(codegen, "tsw.case");
-        if (((TypeCaseNode*)c)->types == NULL) default_body = body_blocks[i];
-    }
-
-    // Extracted once (see header comment); reused for every case's unbox.
-    LLVMValueRef data = LLVMBuildExtractValue(codegen->builder, iface_val, 1, "tsw.data");
-
-    // Zero interface value {NULL,NULL} for `case nil:` — a nil interface
-    // compares the WHOLE value (vtable AND data both null), not just data,
-    // since a non-nil interface could (in principle) box a value whose
-    // heap data pointer coincides with NULL only if the vtable were also
-    // NULL, which never happens for a real boxed value.
-    LLVMTypeRef iface_llvm = codegen_type_to_llvm(codegen, iface_type);
-    LLVMValueRef zero_iface = iface_llvm ? LLVMConstNull(iface_llvm) : NULL;
-
-    i = 0;
-    for (ASTNode* c = tsw->cases; c; c = c->next, i++) {
-        TypeCaseNode* clause = (TypeCaseNode*)c;
-        if (!clause->types) continue;  // default tested last
-        for (ASTNode* t = clause->types; t; t = t->next) {
-            LLVMValueRef match;
-            int is_nil = (t->type == AST_LITERAL && ((LiteralNode*)t)->literal_type == TOKEN_NIL);
-            if (is_nil) {
-                if (!zero_iface) {
-                    codegen_error(codegen, t->pos, "internal: cannot lower nil interface compare");
-                    free(body_blocks);
-                    free(built_vals);
-                    return 0;
-                }
-                LLVMValueRef vt_have = LLVMBuildExtractValue(codegen->builder, iface_val, 0, "tsw.vt");
-                LLVMValueRef zero_vt = LLVMBuildExtractValue(codegen->builder, zero_iface, 0, "tsw.zvt");
-                LLVMValueRef zero_data = LLVMBuildExtractValue(codegen->builder, zero_iface, 1, "tsw.zdata");
-                LLVMValueRef vt_eq = LLVMBuildICmp(codegen->builder, LLVMIntEQ, vt_have, zero_vt, "tsw.vteq");
-                LLVMValueRef data_eq = LLVMBuildICmp(codegen->builder, LLVMIntEQ, data, zero_data, "tsw.deq");
-                match = LLVMBuildAnd(codegen->builder, vt_eq, data_eq, "tsw.nileq");
-            } else {
-                Type* case_type = codegen_instance_type(codegen, t->node_type);
-                if (!case_type) {
-                    codegen_error(codegen, t->pos, "internal: type switch case missing resolved type");
-                    free(body_blocks);
-                    free(built_vals);
-                    return 0;
-                }
-                if (case_type->kind == TYPE_INTERFACE) {
-                    // Interface-target RTTI, Task 3: `case Speaker:` routes
-                    // through the conversion table (interface_convert.c)
-                    // instead of the concrete-target vtable-pointer compare —
-                    // it also hands back the built (T,Speaker) interface
-                    // value that IS `v` on a match, so stash it for the
-                    // body-emitting loop below (only meaningful when this is
-                    // the clause's sole case type — see that loop's
-                    // single_concrete check).
-                    LLVMValueRef built = NULL;
-                    match = codegen_interface_target_match(codegen, iface_val, case_type, &built);
-                    if (!match) {
-                        codegen_error(codegen, t->pos,
-                            "internal: cannot build type switch interface-target match");
-                        free(body_blocks);
-                        free(built_vals);
-                        return 0;
-                    }
-                    if (clause->types == t && t->next == NULL) {
-                        built_vals[i] = built;
-                    }
-                } else {
-                    match = codegen_interface_assert_match(codegen, checker, iface_val,
-                                                           iface_type, case_type, NULL, t->pos);
-                    if (!match) {
-                        codegen_error(codegen, t->pos, "internal: cannot build type switch vtable compare");
-                        free(body_blocks);
-                        free(built_vals);
-                        return 0;
-                    }
-                }
-            }
-            LLVMBasicBlockRef next_test = codegen_create_block(codegen, "tsw.test");
-            LLVMBuildCondBr(codegen->builder, match, body_blocks[i], next_test);
-            codegen_set_insert_point(codegen, next_test);
-        }
-    }
-    // Fell through every test: go to default body, else merge.
-    LLVMBuildBr(codegen->builder, default_body ? default_body : merge_block);
-
-    // `break` inside a case must terminate the SWITCH (Go semantics), matching
-    // the plain switch's break-scope convention above.
-    if (!cfctx_push_break_scope(&codegen->cfctx, merge_block)) {
-        codegen_error(codegen, stmt->pos, "type switch nested too deeply for break handling");
-        free(body_blocks);
-        free(built_vals);
+    if (!type_switch_operand(codegen, checker, tsw->expr, sw.iface_type, &sw.iface_val)) {
         return 0;
     }
+    sw.merge_block = codegen_create_block(codegen, "tsw.merge");
 
-    i = 0;
-    for (ASTNode* c = tsw->cases; c; c = c->next, i++) {
-        TypeCaseNode* clause = (TypeCaseNode*)c;
-        codegen_set_insert_point(codegen, body_blocks[i]);
-
-        // Mirror `v` to the type-checker's OWN scope (parallels the
-        // for-range arms above, e.g. ~line 922) — NOT just codegen's value
-        // table. codegen_generate_call_expr re-invokes type_check_call_expr
-        // during method-call codegen (to re-derive recv_offset etc., which
-        // isn't persisted between passes), and that re-check resolves the
-        // receiver via checker->current_scope, independent of codegen's own
-        // value table. Without this, `v.Method()` inside a case body fails
-        // typecheck's identifier resolution ("Undefined variable 'v'")
-        // even though `v.Field` (which never re-invokes the checker) works
-        // fine — verified live: the first version of this function only
-        // registered `v` in codegen's value table and broke exactly this
-        // way on a method-call probe.
-        scope_push(checker);
-        const size_t clause_mark = vscope_enter(codegen);
-        if (tsw->bind_name) {
-            const char* vname = ((IdentifierNode*)tsw->bind_name)->name;
-            size_t case_type_count = 0;
-            for (ASTNode* t = clause->types; t; t = t->next) case_type_count++;
-            // Single-type case (and not `case nil:`, which has no Type* to
-            // bind) narrows `v` to that case's own type — unboxed to the
-            // concrete value for a concrete case, or (Task 3) the ALREADY-
-            // BUILT target-interface value stashed in built_vals[i] for an
-            // interface case, since codegen_interface_target_match built
-            // that value as part of the match test itself (no separate
-            // unbox step exists for an interface target). Multi-type/
-            // default/nil keeps `v` at the operand's interface type —
-            // mirrors type_check_type_switch_stmt's identical rule exactly.
-            int single_type_case = (case_type_count == 1 && clause->types &&
-                                    clause->types->type != AST_LITERAL);
-            Type* bind_type = single_type_case
-                ? codegen_instance_type(codegen, clause->types->node_type) : iface_type;
-            LLVMTypeRef bind_llvm = codegen_type_to_llvm(codegen, bind_type);
-            if (!bind_llvm) {
-                codegen_error(codegen, c->pos, "internal: cannot lower type switch bind type");
-                scope_pop(checker);
-                cfctx_pop(&codegen->cfctx);
-                free(body_blocks);
-                free(built_vals);
-                return 0;
-            }
-            LLVMValueRef bound_val;
-            if (single_type_case && bind_type->kind == TYPE_INTERFACE) {
-                bound_val = built_vals[i];
-                if (!bound_val) {
-                    codegen_error(codegen, c->pos,
-                        "internal: missing built interface-target value for type switch case");
-                    scope_pop(checker);
-                    cfctx_pop(&codegen->cfctx);
-                    free(body_blocks);
-                    free(built_vals);
-                    return 0;
-                }
-            } else if (single_type_case) {
-                bound_val = codegen_interface_assert_unbox(codegen, bind_type, data);
-                if (!bound_val) {
-                    codegen_error(codegen, c->pos, "internal: cannot unbox type switch case value");
-                    scope_pop(checker);
-                    cfctx_pop(&codegen->cfctx);
-                    free(body_blocks);
-                    free(built_vals);
-                    return 0;
-                }
-            } else {
-                bound_val = iface_val;  // multi-type/default/nil: v stays the interface value
-            }
-            LLVMValueRef slot = codegen_alloc_local(codegen, bind_llvm, vname);
-            LLVMBuildStore(codegen->builder, bound_val, slot);
-            ValueInfo* vi = value_info_new(vname, slot, bind_type);
-            if (vi) {
-                vi->is_lvalue = 1;
-                vi->is_initialized = 1;
-                vscope_add(codegen, vi);
-            }
-            Variable* cv = variable_new(vname, bind_type, c->pos);
-            if (cv) {
-                cv->is_initialized = 1;
-                scope_add_variable(checker->current_scope, cv);
-            }
-        }
-
-        if (!generate_scoped_statements(codegen, checker, clause->body)) {
-            scope_pop(checker);
-            cfctx_pop(&codegen->cfctx);
-            free(body_blocks);
-            free(built_vals);
-            return 0;
-        }
-        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
-            LLVMBuildBr(codegen->builder, merge_block);
-        }
-        vscope_exit(codegen, clause_mark);
-        scope_pop(checker);
+    size_t clause_count = 0;
+    for (const ASTNode* c = tsw->cases; c; c = c->next) {
+        clause_count++;
     }
-    cfctx_pop(&codegen->cfctx);
-
-    codegen_set_insert_point(codegen, merge_block);
-    free(body_blocks);
-    free(built_vals);
-    return 1;
+    if (clause_count == 0) {
+        LLVMBuildBr(codegen->builder, sw.merge_block);
+        codegen_set_insert_point(codegen, sw.merge_block);
+        return 1;
+    }
+    return type_switch_with_clauses(codegen, checker, stmt, clause_count, &sw);
 #endif
 }
 
@@ -1892,276 +2029,442 @@ static int codegen_generate_int_range_loop(CodeGenerator* codegen, TypeChecker* 
     return body_ok;
 }
 
-static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
-#if !LLVM_AVAILABLE
-    codegen_error(codegen, stmt->pos, "LLVM support not available");
-    return 0;
-#else
-    if (!codegen || !checker || !stmt || stmt->type != AST_FOR_STMT) return 0;
+#if LLVM_AVAILABLE
+// ---- `for k[, v] := range seq` over a slice, an array or a string ----
 
-    ForStmtNode* for_stmt = (ForStmtNode*)stmt;
+// What the loop reads.
+typedef struct {
+    LLVMValueRef data;     // the address of element 0 (of the array, or of its copy)
+    LLVMValueRef len;      // i64
+    Type* elem_type;       // NULL when the range type gives none
+    LLVMTypeRef llvm_elem; // NULL when elem_type has no LLVM type
+    bool is_string;
+} RangeSeq;
 
-    // For-range: desugar `for k[, v] := range expr { ... }` to an
-    // indexed loop. Evaluate the range expression once, get its
-    // length, then loop k from 0..len. If value_name is set, load
-    // the element via the slice's underlying pointer + GEP.
-    if (for_stmt->range_expr) {
-        // Evaluate range expression once. An array stays in place here; only a
-        // loop with a value variable copies it (below).
-        ValueInfo* range_val = codegen_generate_operand_in_place(codegen, checker,
-                                                                 for_stmt->range_expr);
-        if (!range_val) return 0;
-        // Auto-load if lvalue — EXCEPT for TYPE_ARRAY. An array lowers to a
-        // raw LLVM [N x T] value, not a {ptr,len} struct like slices/strings,
-        // so loading it here would discard the address we need for the GEP
-        // below and load the (possibly large) aggregate for nothing; the
-        // TYPE_ARRAY branch reads range_val->llvm_value directly instead.
-        LLVMValueRef raw = range_val->llvm_value;
-        if (range_val->is_lvalue && range_val->goo_type
-            && range_val->goo_type->kind != TYPE_ARRAY) {
-            LLVMTypeRef lt = codegen_type_to_llvm(codegen, range_val->goo_type);
-            if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "range_load");
+// The slots and blocks of the loop.
+typedef struct {
+    LLVMValueRef counter; // hidden i64 index; for a string, the byte offset
+    LLVMValueRef width;   // string only: the byte width of the current rune
+    LLVMValueRef rune;    // string only: the decoded rune
+    LLVMBasicBlockRef preheader;
+    LLVMBasicBlockRef cond;
+    LLVMBasicBlockRef body;
+    LLVMBasicBlockRef post;
+    LLVMBasicBlockRef exit;
+} RangeLoop;
+
+// Pointer to array: `raw` is the (auto-loaded) pointer. It is used
+// as the array's own address, so nothing is copied and a write in
+// the body is visible to later iterations. The loop then runs
+// as the array case. Returns the array type, or NULL for another range type.
+static Type* range_through_pointer(CodeGenerator* codegen, const ForStmtNode* for_stmt,
+                                   const Type* range_type, LLVMValueRef raw) {
+    if (!range_type || range_type->kind != TYPE_POINTER ||
+        !range_type->data.pointer.pointee_type ||
+        range_type->data.pointer.pointee_type->kind != TYPE_ARRAY) {
+        return NULL;
+    }
+    Type* ptr_arr = range_type->data.pointer.pointee_type;
+    // A nil pointer ranges len times with the key only, but reading
+    // a value through it panics (Go). An empty array reads nothing.
+    if (for_stmt->value_name && ptr_arr->data.array.length > 0U) {
+        codegen_emit_nil_check(codegen, raw, for_stmt->range_expr);
+    }
+    return ptr_arr;
+}
+
+// Arrays are a raw [N x T] aggregate — the iteration count is
+// the STATIC length (never read from the value), and the "data
+// pointer" is the array's own address, not an extracted field.
+// `ptr_arr` is the array type when `raw` is a pointer to an array, else NULL.
+static void array_range_seq(CodeGenerator* codegen, const ForStmtNode* for_stmt,
+                            const ValueInfo* range_val, Type* ptr_arr, LLVMValueRef raw,
+                            RangeSeq* seq) {
+    Type* arr_type = ptr_arr ? ptr_arr : range_val->goo_type;
+    seq->elem_type = arr_type->data.array.element_type;
+    seq->llvm_elem = seq->elem_type ? codegen_type_to_llvm(codegen, seq->elem_type) : NULL;
+    seq->len = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
+                            (unsigned long long)arr_type->data.array.length, 0);
+    if (ptr_arr || (range_val->is_lvalue && !for_stmt->value_name)) {
+        // `raw` is the address of the array. With no value variable
+        // the loop reads no element, so it needs no copy.
+        seq->data = raw;
+        return;
+    }
+    // The loop reads from its own array. Go ranges over a copy, so
+    // a store in the body does not change the values that it reads.
+    // An rvalue (`[3]int{...}`) has no address until it is here.
+    LLVMTypeRef arr_llvm = codegen_type_to_llvm(codegen, arr_type);
+    seq->data = codegen_create_entry_alloca(codegen, arr_llvm, "range_arr_tmp");
+    if (range_val->is_lvalue) {
+        LLVMBuildMemCpy(codegen->builder, seq->data, 1, raw, 1, LLVMSizeOf(arr_llvm));
+    } else {
+        LLVMBuildStore(codegen->builder, raw, seq->data);
+    }
+}
+
+// Extract data pointer (field 0) and length (field 1) — both
+// slices and strings share this layout.
+static void slice_range_seq(CodeGenerator* codegen, const TypeChecker* checker,
+                            const Type* range_type, LLVMValueRef raw, RangeSeq* seq) {
+    seq->data = LLVMBuildExtractValue(codegen->builder, raw, 0, "range_data");
+    seq->len = LLVMBuildExtractValue(codegen->builder, raw, 1, "range_len");
+
+    if (range_type && range_type->kind == TYPE_SLICE) {
+        seq->elem_type = range_type->data.slice.element_type;
+        seq->llvm_elem = seq->elem_type ? codegen_type_to_llvm(codegen, seq->elem_type) : NULL;
+    } else if (seq->is_string) {
+        seq->elem_type = type_checker_get_builtin(checker, TYPE_INT32);
+        seq->llvm_elem = LLVMInt32TypeInContext(codegen->context);
+    }
+}
+
+// The counter of the loop, and for a string the two slots of the decoder.
+static void alloc_range_slots(CodeGenerator* codegen, const TypeChecker* checker, bool is_string,
+                              RangeLoop* loop) {
+    // The key is Go's `int` (64-bit): i64, matching TYPE_INT64 in the
+    // checker. The rune value and its width stay i32.
+    LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
+    LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+    // Invariant: the i64 key slot must match the checker's `int`.
+    GOO_ASSERT(type_checker_get_builtin(checker, TYPE_INT64) != NULL);
+    // A hidden counter drives the loop. The key variable is a separate
+    // slot, refreshed from the counter at each iteration start, so a
+    // write to the key in the body cannot change the iteration count
+    // (Go 1.22 per-iteration variable). For a string, the counter is the
+    // byte offset and the key is the offset of the current rune.
+    loop->counter = codegen_alloc_local(codegen, i64t, "range_i");
+    LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), loop->counter);
+
+    // Rune-aware string range (Go semantics): each iteration decodes the
+    // UTF-8 rune at the current byte index and advances by its byte width,
+    // NOT by 1. `width` carries the width from the body to the post
+    // (increment) block; `rune` receives the decoded rune. Both are
+    // needed even when the value var is unused (`for i := range s`) because
+    // the byte-index advance still depends on the rune width.
+    if (is_string) {
+        loop->width = codegen_alloc_local(codegen, i32, "range_w");
+        loop->rune = codegen_alloc_local(codegen, i32, "range_rune");
+    }
+}
+
+// Mirror loop vars to type-checker scope.
+static void declare_range_vars(TypeChecker* checker, const ForStmtNode* for_stmt,
+                               Type* elem_type, Position pos) {
+    if (for_stmt->key_name) {
+        Variable* kv = variable_new(for_stmt->key_name,
+                                    type_checker_get_builtin(checker, TYPE_INT64), pos);
+        if (kv) {
+            kv->is_initialized = 1;
+            scope_add_variable(checker->current_scope, kv);
         }
-
-        // Map range diverges immediately: `raw` here is a bare GooMapSV*
-        // pointer (see type_mapping.c TYPE_MAP), not the {ptr,len}
-        // aggregate the extractvalue calls below assume, so it gets its
-        // own loop skeleton rather than falling through.
-        if (range_val->goo_type && range_val->goo_type->kind == TYPE_MAP) {
-            int ok = codegen_generate_map_range_loop(codegen, checker, for_stmt, stmt,
-                                                      raw, range_val->goo_type);
-            value_info_free(range_val);
-            return ok;
+    }
+    if (for_stmt->value_name && elem_type) {
+        Variable* vv = variable_new(for_stmt->value_name, elem_type, pos);
+        if (vv) {
+            vv->is_initialized = 1;
+            scope_add_variable(checker->current_scope, vv);
         }
+    }
+}
 
-        // Channel range diverges immediately too — `raw` here is the
-        // channel's opaque pointer (already auto-loaded above, same as the
-        // map case), not a {ptr,len} aggregate.
-        if (range_val->goo_type && range_val->goo_type->kind == TYPE_CHANNEL) {
-            int ok = codegen_generate_channel_range_loop(codegen, checker, for_stmt, stmt,
-                                                          raw, range_val->goo_type);
-            value_info_free(range_val);
-            return ok;
+// Makes the blocks, enters the condition block and emits `i < len`.
+// Returns the loaded index and leaves the builder in the body block.
+static LLVMValueRef open_range_loop(CodeGenerator* codegen, LLVMValueRef len64, RangeLoop* loop) {
+    loop->cond = codegen_create_block(codegen, "range.cond");
+    loop->body = codegen_create_block(codegen, "range.body");
+    // Dedicated increment block so `continue` re-runs the index bump before
+    // re-testing the condition (branching straight to cond would skip the
+    // increment and loop forever).
+    loop->post = codegen_create_block(codegen, "range.post");
+    loop->exit = codegen_create_block(codegen, "range.exit");
+
+    loop->preheader = LLVMGetInsertBlock(codegen->builder);
+    LLVMBuildBr(codegen->builder, loop->cond);
+    // cond: i < len  (compare in i64 to match len)
+    codegen_set_insert_point(codegen, loop->cond);
+    LLVMValueRef i_loaded = LLVMBuildLoad2(
+        codegen->builder, LLVMInt64TypeInContext(codegen->context), loop->counter, "i");
+    LLVMValueRef cond_v =
+        LLVMBuildICmp(codegen->builder, LLVMIntSLT, i_loaded, len64, "range_cond");
+    LLVMBuildCondBr(codegen->builder, cond_v, loop->body, loop->exit);
+    codegen_set_insert_point(codegen, loop->body);
+    return i_loaded;
+}
+
+// Rune-aware (Go): decode the UTF-8 rune at data[i]. Always run
+// (even with no value var) because the post block advances i by the
+// returned byte width. width -> loop->width; rune -> value var.
+static bool decode_range_rune(CodeGenerator* codegen, const RangeSeq* seq, const RangeLoop* loop,
+                              LLVMValueRef i, LLVMValueRef val_alloca, Position pos) {
+    LLVMValueRef dec = LLVMGetNamedFunction(codegen->module, "goo_utf8_decode");
+    if (!dec) {
+        codegen_error(codegen, pos, "goo_utf8_decode missing");
+        return false;
+    }
+    LLVMValueRef args[4] = { seq->data, seq->len, i, loop->rune };
+    LLVMValueRef width = LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(dec), dec, args,
+                                        4, "rune_w");
+    LLVMBuildStore(codegen->builder, width, loop->width);
+    if (val_alloca) {
+        LLVMValueRef r = LLVMBuildLoad2(
+            codegen->builder, LLVMInt32TypeInContext(codegen->context), loop->rune, "rune");
+        LLVMBuildStore(codegen->builder, r, val_alloca);
+    }
+    return true;
+}
+
+// The start of an iteration: makes the key and value variables and fills them.
+static bool bind_range_iteration(CodeGenerator* codegen, const TypeChecker* checker,
+                                 const ASTNode* stmt, const RangeSeq* seq, const RangeLoop* loop,
+                                 LLVMValueRef i_loaded) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    LLVMValueRef key_slot = bind_range_var(
+        codegen, for_stmt->key_name, type_checker_get_builtin(checker, TYPE_INT64),
+        LLVMInt64TypeInContext(codegen->context), loop->preheader);
+    GOO_ASSERT(loop->counter != NULL &&
+               (for_stmt->key_name == NULL || key_slot != loop->counter));
+    LLVMValueRef val_alloca = NULL;
+    if (seq->llvm_elem && seq->elem_type) {
+        val_alloca = bind_range_var(codegen, for_stmt->value_name, seq->elem_type, seq->llvm_elem,
+                                    loop->preheader);
+    }
+    if (seq->is_string) {
+        if (!decode_range_rune(codegen, seq, loop, i_loaded, val_alloca, stmt->pos)) {
+            return false;
         }
+    } else if (val_alloca && seq->llvm_elem) {
+        // Slice/array: load the element directly.
+        LLVMValueRef indices[] = { i_loaded };
+        LLVMValueRef elem_ptr = LLVMBuildGEP2(codegen->builder, seq->llvm_elem, seq->data,
+                                              indices, 1, "elem_ptr");
+        LLVMValueRef elem_val =
+            LLVMBuildLoad2(codegen->builder, seq->llvm_elem, elem_ptr, "elem");
+        LLVMBuildStore(codegen->builder, elem_val, val_alloca);
+    }
+    if (key_slot) {
+        LLVMBuildStore(codegen->builder, i_loaded, key_slot);
+    }
+    return true;
+}
 
-        // Integer range diverges too: no data pointer or length to extract.
-        if (range_val->goo_type && type_is_integer(range_val->goo_type)) {
-            int ok = codegen_generate_int_range_loop(codegen, checker, for_stmt, stmt,
-                                                      raw, range_val->goo_type);
-            value_info_free(range_val);
-            return ok;
-        }
+// The body in its loop context. Returns false when the context cannot be
+// pushed; `body_ok` is the success of the body.
+static bool range_loop_body(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                            const RangeLoop* loop, int* body_ok) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    // break exits to loop->exit; continue jumps to loop->post (the increment block).
+    if (!cfctx_push_loop(&codegen->cfctx, loop->exit, loop->post)) {
+        codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
+        return false;
+    }
+    if (for_stmt->body) {
+        *body_ok = codegen_generate_statement(codegen, checker, for_stmt->body);
+    }
+    // THE FALL-THROUGH ITERATION END, and the path that does nearly all the
+    // reclaiming: break/continue are the exceptions, this is the rule.
+    // BEFORE cfctx_pop, because cfctx.loop_depth is what names this loop.
+    // Skipped on a terminated block, which a `return`-last body leaves.
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    cfctx_pop(&codegen->cfctx);
+    // Only branch to the post block if the body didn't already terminate
+    // (e.g. a bare `return` as the loop body's last statement) — otherwise
+    // we'd emit a second terminator and produce invalid IR.
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, loop->post);
+    }
+    return true;
+}
 
-        // Pointer to array: `raw` is the (auto-loaded) pointer. It is used
-        // as the array's own address, so nothing is copied and a write in
-        // the body is visible to later iterations. The code below then runs
-        // as the array case.
-        Type* ptr_arr = NULL;
-        if (range_val->goo_type && range_val->goo_type->kind == TYPE_POINTER
-            && range_val->goo_type->data.pointer.pointee_type
-            && range_val->goo_type->data.pointer.pointee_type->kind == TYPE_ARRAY) {
-            ptr_arr = range_val->goo_type->data.pointer.pointee_type;
-            // A nil pointer ranges len times with the key only, but reading
-            // a value through it panics (Go). An empty array reads nothing.
-            if (for_stmt->value_name && ptr_arr->data.array.length > 0U) {
-                codegen_emit_nil_check(codegen, raw, for_stmt->range_expr);
-            }
-        }
+// post: advance the byte index. A string range advances by the decoded
+// rune's byte WIDTH (Go semantics); slices/arrays advance by 1.
+static void advance_range_loop(CodeGenerator* codegen, bool is_string, const RangeLoop* loop) {
+    LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
+    codegen_set_insert_point(codegen, loop->post);
+    LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, i64t, loop->counter, "i_inc");
+    LLVMValueRef step = LLVMConstInt(i64t, 1, 0);
+    if (is_string) {
+        LLVMValueRef w32 = LLVMBuildLoad2(
+            codegen->builder, LLVMInt32TypeInContext(codegen->context), loop->width, "range_step");
+        step = LLVMBuildSExt(codegen->builder, w32, i64t, "range_step64");
+    }
+    LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_now, step, "i_next");
+    LLVMBuildStore(codegen->builder, i_next, loop->counter);
+    LLVMBuildBr(codegen->builder, loop->cond);
+}
 
-        // F7: range over a string iterates its bytes — the value var is an
-        // int32 rune (v1 byte-wise), so the backing i8 byte is zero-extended
-        // into it in the body below. Slices/arrays use their element type.
-        int is_string_range = range_val->goo_type
-                           && range_val->goo_type->kind == TYPE_STRING;
-        int is_array_range = ptr_arr != NULL
-                           || (range_val->goo_type
-                               && range_val->goo_type->kind == TYPE_ARRAY);
-        Type* elem_type = NULL;
-        LLVMTypeRef llvm_elem = NULL;
-        LLVMValueRef data_ptr;
-        LLVMValueRef len64;
+// The indexed loop over `seq`, with its own type-checker scope.
+static int codegen_generate_indexed_range_loop(CodeGenerator* codegen, TypeChecker* checker,
+                                               const ASTNode* stmt, const RangeSeq* seq) {
+    RangeLoop loop = {0};
+    alloc_range_slots(codegen, checker, seq->is_string, &loop);
 
-        if (is_array_range) {
-            // Arrays are a raw [N x T] aggregate — the iteration count is
-            // the STATIC length (never read from the value), and the "data
-            // pointer" is the array's own address, not an extracted field.
-            Type* arr_type = ptr_arr ? ptr_arr : range_val->goo_type;
-            elem_type = arr_type->data.array.element_type;
-            llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
-            len64 = LLVMConstInt(LLVMInt64TypeInContext(codegen->context),
-                                 (unsigned long long)arr_type->data.array.length, 0);
-            if (ptr_arr || (range_val->is_lvalue && !for_stmt->value_name)) {
-                // `raw` is the address of the array. With no value variable
-                // the loop reads no element, so it needs no copy.
-                data_ptr = raw;
-            } else {
-                // The loop reads from its own array. Go ranges over a copy, so
-                // a store in the body does not change the values that it reads.
-                // An rvalue (`[3]int{...}`) has no address until it is here.
-                LLVMTypeRef arr_llvm = codegen_type_to_llvm(codegen, arr_type);
-                data_ptr = codegen_create_entry_alloca(codegen, arr_llvm, "range_arr_tmp");
-                if (range_val->is_lvalue) {
-                    LLVMBuildMemCpy(codegen->builder, data_ptr, 1, raw, 1, LLVMSizeOf(arr_llvm));
-                } else {
-                    LLVMBuildStore(codegen->builder, raw, data_ptr);
-                }
-            }
-        } else {
-            // Extract data pointer (field 0) and length (field 1) — both
-            // slices and strings share this layout.
-            data_ptr = LLVMBuildExtractValue(codegen->builder, raw, 0, "range_data");
-            len64 = LLVMBuildExtractValue(codegen->builder, raw, 1, "range_len");
+    scope_push(checker);
+    declare_range_vars(checker, (const ForStmtNode*)stmt, seq->elem_type, stmt->pos);
 
-            if (range_val->goo_type && range_val->goo_type->kind == TYPE_SLICE) {
-                elem_type = range_val->goo_type->data.slice.element_type;
-                llvm_elem = elem_type ? codegen_type_to_llvm(codegen, elem_type) : NULL;
-            } else if (is_string_range) {
-                elem_type = type_checker_get_builtin(checker, TYPE_INT32);
-                llvm_elem = LLVMInt32TypeInContext(codegen->context);
-            }
-        }
-
-        // Allocate index var; register it in scope under key_name.
-        // The key is Go's `int` (64-bit): i64, matching TYPE_INT64 in the
-        // checker. The rune value and its width stay i32.
-        LLVMTypeRef i32 = LLVMInt32TypeInContext(codegen->context);
-        LLVMTypeRef i64t = LLVMInt64TypeInContext(codegen->context);
-        // Invariant: the i64 key slot must match the checker's `int`.
-        GOO_ASSERT(type_checker_get_builtin(checker, TYPE_INT64) != NULL);
-        // A hidden counter drives the loop. The key variable is a separate
-        // slot, refreshed from the counter at each iteration start, so a
-        // write to the key in the body cannot change the iteration count
-        // (Go 1.22 per-iteration variable). For a string, the counter is the
-        // byte offset and the key is the offset of the current rune.
-        LLVMValueRef idx_alloca = codegen_alloc_local(codegen, i64t, "range_i");
-        LLVMBuildStore(codegen->builder, LLVMConstInt(i64t, 0, 0), idx_alloca);
-
-        // Rune-aware string range (Go semantics): each iteration decodes the
-        // UTF-8 rune at the current byte index and advances by its byte width,
-        // NOT by 1. width_alloca carries the width from the body to the post
-        // (increment) block; rune_slot receives the decoded rune. Both are
-        // needed even when the value var is unused (`for i := range s`) because
-        // the byte-index advance still depends on the rune width.
-        LLVMValueRef width_alloca = NULL, rune_slot = NULL;
-        if (is_string_range) {
-            width_alloca = codegen_alloc_local(codegen, i32, "range_w");
-            rune_slot = codegen_alloc_local(codegen, i32, "range_rune");
-        }
-
-        // Mirror loop vars to type-checker scope.
-        scope_push(checker);
-        if (for_stmt->key_name) {
-            Variable* kv = variable_new(for_stmt->key_name,
-                                       type_checker_get_builtin(checker, TYPE_INT64), stmt->pos);
-            if (kv) { kv->is_initialized = 1; scope_add_variable(checker->current_scope, kv); }
-        }
-        if (for_stmt->value_name && elem_type) {
-            Variable* vv = variable_new(for_stmt->value_name, elem_type, stmt->pos);
-            if (vv) { vv->is_initialized = 1; scope_add_variable(checker->current_scope, vv); }
-        }
-
-        LLVMBasicBlockRef rcond = codegen_create_block(codegen, "range.cond");
-        LLVMBasicBlockRef rbody = codegen_create_block(codegen, "range.body");
-        // Dedicated increment block so `continue` re-runs the index bump before
-        // re-testing the condition (branching straight to rcond would skip the
-        // increment and loop forever).
-        LLVMBasicBlockRef rpost = codegen_create_block(codegen, "range.post");
-        LLVMBasicBlockRef rexit = codegen_create_block(codegen, "range.exit");
-
-        LLVMBasicBlockRef preheader = LLVMGetInsertBlock(codegen->builder);
-        LLVMBuildBr(codegen->builder, rcond);
-        // cond: i < len  (compare in i64 to match len)
-        codegen_set_insert_point(codegen, rcond);
-        LLVMValueRef i_loaded = LLVMBuildLoad2(codegen->builder, i64t, idx_alloca, "i");
-        LLVMValueRef i64_widened = i_loaded;
-        LLVMValueRef cond_v = LLVMBuildICmp(codegen->builder, LLVMIntSLT, i64_widened, len64, "range_cond");
-        LLVMBuildCondBr(codegen->builder, cond_v, rbody, rexit);
-
-        // body: optionally load element, then run body
-        codegen_set_insert_point(codegen, rbody);
-        LLVMValueRef key_slot = bind_range_var(codegen, for_stmt->key_name,
-                                               type_checker_get_builtin(checker, TYPE_INT64), i64t,
-                                               preheader);
-        GOO_ASSERT(idx_alloca != NULL && (for_stmt->key_name == NULL || key_slot != idx_alloca));
-        LLVMValueRef val_alloca = (llvm_elem && elem_type)
-            ? bind_range_var(codegen, for_stmt->value_name, elem_type, llvm_elem, preheader) : NULL;
-        if (is_string_range) {
-            // Rune-aware (Go): decode the UTF-8 rune at data_ptr[i]. Always run
-            // (even with no value var) because the post block advances i by the
-            // returned byte width. width -> width_alloca; rune -> value var.
-            LLVMValueRef dec = LLVMGetNamedFunction(codegen->module, "goo_utf8_decode");
-            if (!dec) { codegen_error(codegen, stmt->pos, "goo_utf8_decode missing"); scope_pop(checker); value_info_free(range_val); return 0; }
-            LLVMValueRef args[4] = { data_ptr, len64, i64_widened, rune_slot };
-            LLVMValueRef width = LLVMBuildCall2(codegen->builder,
-                                                LLVMGlobalGetValueType(dec), dec, args, 4, "rune_w");
-            LLVMBuildStore(codegen->builder, width, width_alloca);
-            if (val_alloca) {
-                LLVMValueRef r = LLVMBuildLoad2(codegen->builder, i32, rune_slot, "rune");
-                LLVMBuildStore(codegen->builder, r, val_alloca);
-            }
-        } else if (val_alloca && llvm_elem) {
-            // Slice/array: load the element directly.
-            LLVMValueRef indices[] = { i_loaded };
-            LLVMValueRef elem_ptr = LLVMBuildGEP2(codegen->builder, llvm_elem,
-                                                  data_ptr, indices, 1, "elem_ptr");
-            LLVMValueRef elem_val = LLVMBuildLoad2(codegen->builder, llvm_elem, elem_ptr, "elem");
-            LLVMBuildStore(codegen->builder, elem_val, val_alloca);
-        }
-        if (key_slot) {
-            LLVMBuildStore(codegen->builder, i_loaded, key_slot);
-        }
-        // break exits to rexit; continue jumps to rpost (the increment block).
-        if (!cfctx_push_loop(&codegen->cfctx, rexit, rpost)) {
-            codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
-            scope_pop(checker);
-            value_info_free(range_val);
-            return 0;
-        }
-        int body_ok = 1;
-        if (for_stmt->body) {
-            body_ok = codegen_generate_statement(codegen, checker, for_stmt->body);
-        }
-        // THE FALL-THROUGH ITERATION END, and the path that does nearly all the
-        // reclaiming: break/continue are the exceptions, this is the rule.
-        // BEFORE cfctx_pop, because cfctx.loop_depth is what names this loop.
-        // Skipped on a terminated block, which a `return`-last body leaves.
-        codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-        cfctx_pop(&codegen->cfctx);
-        // Only branch to the post block if the body didn't already terminate
-        // (e.g. a bare `return` as the loop body's last statement) — otherwise
-        // we'd emit a second terminator and produce invalid IR.
-        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-            LLVMBuildBr(codegen->builder, rpost);
-
-        // post: advance the byte index. A string range advances by the decoded
-        // rune's byte WIDTH (Go semantics); slices/arrays advance by 1.
-        codegen_set_insert_point(codegen, rpost);
-        LLVMValueRef i_now = LLVMBuildLoad2(codegen->builder, i64t, idx_alloca, "i_inc");
-        LLVMValueRef step = LLVMConstInt(i64t, 1, 0);
-        if (is_string_range) {
-            LLVMValueRef w32 = LLVMBuildLoad2(codegen->builder, i32, width_alloca, "range_step");
-            step = LLVMBuildSExt(codegen->builder, w32, i64t, "range_step64");
-        }
-        LLVMValueRef i_next = LLVMBuildAdd(codegen->builder, i_now, step, "i_next");
-        LLVMBuildStore(codegen->builder, i_next, idx_alloca);
-        LLVMBuildBr(codegen->builder, rcond);
-
-        codegen_set_insert_point(codegen, rexit);
+    LLVMValueRef i_loaded = open_range_loop(codegen, seq->len, &loop);
+    if (!bind_range_iteration(codegen, checker, stmt, seq, &loop, i_loaded)) {
         scope_pop(checker);
-        value_info_free(range_val);
-        return body_ok;
+        return 0;
+    }
+    int body_ok = 1;
+    if (!range_loop_body(codegen, checker, stmt, &loop, &body_ok)) {
+        scope_pop(checker);
+        return 0;
+    }
+    advance_range_loop(codegen, seq->is_string, &loop);
+
+    codegen_set_insert_point(codegen, loop.exit);
+    scope_pop(checker);
+    return body_ok;
+}
+
+// The value of the range expression.
+static LLVMValueRef load_range_operand(CodeGenerator* codegen, const ValueInfo* range_val) {
+    // Auto-load if lvalue — EXCEPT for TYPE_ARRAY. An array lowers to a
+    // raw LLVM [N x T] value, not a {ptr,len} struct like slices/strings,
+    // so loading it here would discard the address we need for the GEP
+    // and load the (possibly large) aggregate for nothing; the
+    // TYPE_ARRAY branch reads range_val->llvm_value directly instead.
+    LLVMValueRef raw = range_val->llvm_value;
+    if (range_val->is_lvalue && range_val->goo_type && range_val->goo_type->kind != TYPE_ARRAY) {
+        LLVMTypeRef lt = codegen_type_to_llvm(codegen, range_val->goo_type);
+        if (lt) {
+            raw = LLVMBuildLoad2(codegen->builder, lt, raw, "range_load");
+        }
+    }
+    return raw;
+}
+
+// Selects the loop for the type of the range expression.
+static int range_over_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt,
+                            const ValueInfo* range_val, LLVMValueRef raw) {
+    ForStmtNode* for_stmt = (ForStmtNode*)stmt;
+    const Type* range_type = range_val->goo_type;
+
+    // Map range diverges immediately: `raw` here is a bare GooMapSV*
+    // pointer (see type_mapping.c TYPE_MAP), not the {ptr,len}
+    // aggregate the extractvalue calls of slice_range_seq assume, so it
+    // gets its own loop skeleton rather than falling through.
+    if (range_type && range_type->kind == TYPE_MAP) {
+        return codegen_generate_map_range_loop(codegen, checker, for_stmt, stmt, raw,
+                                               range_val->goo_type);
+    }
+    // Channel range diverges immediately too — `raw` here is the
+    // channel's opaque pointer (already auto-loaded, same as the
+    // map case), not a {ptr,len} aggregate.
+    if (range_type && range_type->kind == TYPE_CHANNEL) {
+        return codegen_generate_channel_range_loop(codegen, checker, for_stmt, stmt, raw,
+                                                   range_val->goo_type);
+    }
+    // Integer range diverges too: no data pointer or length to extract.
+    if (range_type && type_is_integer(range_type)) {
+        return codegen_generate_int_range_loop(codegen, checker, for_stmt, stmt, raw,
+                                               range_val->goo_type);
     }
 
+    Type* ptr_arr = range_through_pointer(codegen, for_stmt, range_type, raw);
+    // A range over a string reads its bytes and decodes one rune for each
+    // iteration (decode_range_rune). Slices/arrays use their element type.
+    RangeSeq seq = {0};
+    seq.is_string = range_type && range_type->kind == TYPE_STRING;
+    if (ptr_arr != NULL || (range_type && range_type->kind == TYPE_ARRAY)) {
+        array_range_seq(codegen, for_stmt, range_val, ptr_arr, raw, &seq);
+    } else {
+        slice_range_seq(codegen, checker, range_type, raw, &seq);
+    }
+    return codegen_generate_indexed_range_loop(codegen, checker, stmt, &seq);
+}
+
+// For-range: desugar `for k[, v] := range expr { ... }` to an
+// indexed loop. Evaluate the range expression once, get its
+// length, then loop k from 0..len. If value_name is set, load
+// the element via the slice's underlying pointer + GEP.
+static int codegen_generate_range_stmt(CodeGenerator* codegen, TypeChecker* checker,
+                                       ASTNode* stmt) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    // Evaluate range expression once. An array stays in place here; only a
+    // loop with a value variable copies it (array_range_seq).
+    ValueInfo* range_val =
+        codegen_generate_operand_in_place(codegen, checker, for_stmt->range_expr);
+    if (!range_val) {
+        return 0;
+    }
+    LLVMValueRef raw = load_range_operand(codegen, range_val);
+    int ok = range_over_value(codegen, checker, stmt, range_val, raw);
+    value_info_free(range_val);
+    return ok;
+}
+
+// ---- The three-clause loop, `for init; cond; post` ----
+
+// Ends the condition block.
+static bool branch_on_loop_condition(CodeGenerator* codegen, TypeChecker* checker,
+                                     ASTNode* condition_expr, LLVMBasicBlockRef body_block,
+                                     LLVMBasicBlockRef exit_block) {
+    if (!condition_expr) {
+        // Infinite loop
+        LLVMBuildBr(codegen->builder, body_block);
+        return true;
+    }
+    ValueInfo* condition = codegen_generate_expression(codegen, checker, condition_expr);
+    if (!condition) {
+        return false;
+    }
+    // Auto-load lvalue conditions (bare field selectors) — same as the if path.
+    LLVMValueRef cond_val = condition->llvm_value;
+    if (condition->is_lvalue && condition->goo_type) {
+        LLVMTypeRef ct = codegen_type_to_llvm(codegen, condition->goo_type);
+        if (ct) {
+            cond_val = LLVMBuildLoad2(codegen->builder, ct, cond_val, "cond_load");
+        }
+    }
+    LLVMBuildCondBr(codegen->builder, cond_val, body_block, exit_block);
+    value_info_free(condition);
+    return true;
+}
+
+// Push the loop context so break/continue inside the body resolve to this
+// loop's exit (break) and post/increment (continue) blocks. continue targets
+// post_block so the increment runs before the condition is re-tested.
+static bool three_clause_body(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                              LLVMBasicBlockRef exit_block, LLVMBasicBlockRef post_block) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    if (!cfctx_push_loop(&codegen->cfctx, exit_block, post_block)) {
+        codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
+        return false;
+    }
+    if (for_stmt->body) {
+        if (!codegen_generate_statement(codegen, checker, for_stmt->body)) {
+            cfctx_pop(&codegen->cfctx);
+            return false;
+        }
+    }
+    // The fall-through iteration end. See range_loop_body for why this
+    // precedes cfctx_pop.
+    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
+    cfctx_pop(&codegen->cfctx);
+    // Skip the post-block branch if the body already terminated (e.g. a bare
+    // `return` last statement) to avoid a second terminator / invalid IR.
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, post_block);
+    }
+    return true;
+}
+
+static int codegen_generate_three_clause_loop(CodeGenerator* codegen, TypeChecker* checker,
+                                              const ASTNode* stmt) {
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
     // Create basic blocks
     LLVMBasicBlockRef init_block = codegen_create_block(codegen, "for.init");
     LLVMBasicBlockRef cond_block = codegen_create_block(codegen, "for.cond");
     LLVMBasicBlockRef body_block = codegen_create_block(codegen, "for.body");
     LLVMBasicBlockRef post_block = codegen_create_block(codegen, "for.post");
     LLVMBasicBlockRef exit_block = codegen_create_block(codegen, "for.exit");
-    
+
     // Jump to init block
     LLVMBuildBr(codegen->builder, init_block);
-    
+
     // Generate init block
     codegen_set_insert_point(codegen, init_block);
     const size_t first_header_var = codegen->value_table_size;
@@ -2173,53 +2476,20 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
     const size_t header_var_end = codegen->value_table_size;
     LLVMBasicBlockRef init_end = LLVMGetInsertBlock(codegen->builder);
     LLVMBuildBr(codegen->builder, cond_block);
-    
+
     // Generate condition block
     codegen_set_insert_point(codegen, cond_block);
     loop_slots_enter_iteration(codegen, first_header_var, header_var_end, init_end);
-    if (for_stmt->condition) {
-        ValueInfo* condition = codegen_generate_expression(codegen, checker, for_stmt->condition);
-        if (!condition) {
-            return 0;
-        }
-
-        // Auto-load lvalue conditions (bare field selectors) — same as the if path.
-        LLVMValueRef cond_val = condition->llvm_value;
-        if (condition->is_lvalue && condition->goo_type) {
-            LLVMTypeRef ct = codegen_type_to_llvm(codegen, condition->goo_type);
-            if (ct) cond_val = LLVMBuildLoad2(codegen->builder, ct, cond_val, "cond_load");
-        }
-
-        LLVMBuildCondBr(codegen->builder, cond_val, body_block, exit_block);
-        value_info_free(condition);
-    } else {
-        // Infinite loop
-        LLVMBuildBr(codegen->builder, body_block);
-    }
-    
-    // Generate body block. Push the loop context so break/continue inside the
-    // body resolve to this loop's exit (break) and post/increment (continue)
-    // blocks. continue targets post_block so the increment runs before the
-    // condition is re-tested.
-    codegen_set_insert_point(codegen, body_block);
-    if (!cfctx_push_loop(&codegen->cfctx, exit_block, post_block)) {
-        codegen_error(codegen, stmt->pos, "loop nesting too deep (max 32)");
+    if (!branch_on_loop_condition(codegen, checker, for_stmt->condition, body_block,
+                                  exit_block)) {
         return 0;
     }
-    if (for_stmt->body) {
-        if (!codegen_generate_statement(codegen, checker, for_stmt->body)) {
-            cfctx_pop(&codegen->cfctx);
-            return 0;
-        }
+
+    // Generate body block
+    codegen_set_insert_point(codegen, body_block);
+    if (!three_clause_body(codegen, checker, stmt, exit_block, post_block)) {
+        return 0;
     }
-    // The fall-through iteration end. See the range loop above for why this
-    // precedes cfctx_pop.
-    codegen_emit_loop_scope_releases(codegen, codegen->cfctx.loop_depth);
-    cfctx_pop(&codegen->cfctx);
-    // Skip the post-block branch if the body already terminated (e.g. a bare
-    // `return` last statement) to avoid a second terminator / invalid IR.
-    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder)))
-        LLVMBuildBr(codegen->builder, post_block);
 
     // Generate post block
     codegen_set_insert_point(codegen, post_block);
@@ -2231,11 +2501,29 @@ static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* c
     }
     loop_slots_close_iteration(codegen, first_header_var, header_var_end, cond_block);
     LLVMBuildBr(codegen->builder, cond_block);
-    
+
     // Continue with exit block
     codegen_set_insert_point(codegen, exit_block);
-    
+
     return 1;
+}
+#endif
+
+static int codegen_generate_for_stmt_impl(CodeGenerator* codegen, TypeChecker* checker,
+                                          ASTNode* stmt) {
+#if !LLVM_AVAILABLE
+    codegen_error(codegen, stmt->pos, "LLVM support not available");
+    return 0;
+#else
+    if (!codegen || !checker || !stmt || stmt->type != AST_FOR_STMT) {
+        return 0;
+    }
+
+    const ForStmtNode* for_stmt = (const ForStmtNode*)stmt;
+    if (for_stmt->range_expr) {
+        return codegen_generate_range_stmt(codegen, checker, stmt);
+    }
+    return codegen_generate_three_clause_loop(codegen, checker, stmt);
 #endif
 }
 
@@ -2273,318 +2561,370 @@ static LLVMValueRef forwarded_results(CodeGenerator* codegen, TypeChecker* check
     return results;
 }
 
+#if LLVM_AVAILABLE
+// The declared result type of the function that codegen is in, or NULL.
+static Type* current_return_type(const CodeGenerator* codegen) {
+    return codegen->current_function_info ? codegen->current_function_info->goo_type : NULL;
+}
+
+// A bare `nil` for a `?T` slot, or (P2.2 option A) for a slot whose type is a bare
+// pointer, slice, map, channel or function. Without the slot type it is lowered as a
+// void* null, which does not match the slot, and module verification fails.
+static bool is_typed_nil(const Type* type, const ASTNode* value) {
+    return type && (type->kind == TYPE_NULLABLE || type_is_nilable_ref_kind(type)) &&
+           value->type == AST_LITERAL && ((const LiteralNode*)value)->literal_type == TOKEN_NIL;
+}
+
+// One slot of the result tuple.
+typedef struct {
+    Type* type;             // the declared type of the slot
+    LLVMTypeRef tuple_type; // the LLVM type of the whole tuple
+    unsigned index;
+} TupleSlot;
+
+// Make `raw` fit a nullable or interface slot.
+static bool adapt_to_slot(CodeGenerator* codegen, TypeChecker* checker, Type* slot_type,
+                          const ValueInfo* vv, Position pos, LLVMValueRef* raw) {
+    // Auto-wrap a bare `T` into a `?T` slot (e.g. `return 1, x` where
+    // the field is nullable and x is a bare value).
+    if (slot_type && slot_type->kind == TYPE_NULLABLE && vv->goo_type &&
+        vv->goo_type->kind != TYPE_NULLABLE) {
+        *raw = codegen_create_nullable_with_value(codegen, slot_type, *raw, vv->goo_type);
+        if (!*raw) {
+            return false;
+        }
+    }
+    // Box a concrete return value into an interface-typed return
+    // field. Without this the raw concrete bits land in an
+    // interface-shaped slot (empty/garbage output, or a verifier
+    // failure for the variable form). Mirrors the nullable
+    // auto-wrap above and the map/assignment interface-box arms.
+    if (codegen_needs_interface_box(codegen, slot_type, vv->goo_type)) {
+        LLVMValueRef boxed =
+            codegen_interface_box(codegen, checker, slot_type, vv->goo_type, *raw, pos);
+        if (!boxed) {
+            codegen_error(codegen, pos, "failed to box concrete return value into interface");
+            return false;
+        }
+        *raw = boxed;
+    }
+    return true;
+}
+
+// The value of a slot whose expression is not a typed nil.
+static bool tuple_value(CodeGenerator* codegen, TypeChecker* checker, ASTNode* v,
+                        const TupleSlot* slot, LLVMValueRef* out) {
+    ValueInfo* vv = codegen_generate_expression(codegen, checker, v);
+    if (!vv) {
+        return false;
+    }
+    LLVMValueRef raw = vv->llvm_value;
+    if (vv->is_lvalue && vv->goo_type) {
+        LLVMTypeRef lt = codegen_type_to_llvm(codegen, vv->goo_type);
+        if (lt) {
+            raw = LLVMBuildLoad2(codegen->builder, lt, raw, "ret_load");
+        }
+    }
+    if (!adapt_to_slot(codegen, checker, slot->type, vv, v->pos, &raw)) {
+        value_info_free(vv);
+        return false;
+    }
+    // Width-coerce a plain number to the result slot. An untyped
+    // integer constant is generated as i64 and a float constant as
+    // double, so `return 'A', 0` from a `(rune, int)` function
+    // produced `ret { i32, i64 } { i64 65, i64 0 }` — element 0
+    // declared i32, constant i64. That is not valid LLVM IR:
+    // `opt -passes=verify` rejects it, and at -O2 the backend
+    // aborted with "Cannot emit physreg copy instruction" on some
+    // shapes. goostd/utf8 returns `RuneError, 0` from a
+    // `(rune, int)` function, so EVERY program importing strings
+    // carried it. int8/int16/int32/rune/float32 were all affected;
+    // bool already worked, which is why nothing caught it.
+    //
+    // codegen_coerce_to_type is the single owner of this rule (its
+    // own doc comment lists the four sites that previously
+    // re-broke it) — this was a fifth site that never adopted it.
+    // It returns the value unchanged for matching types, pointers
+    // and aggregates, so the nullable and interface arms of
+    // adapt_to_slot are unaffected. Runs AFTER them on purpose: both
+    // already produce a value whose type matches the slot.
+    LLVMTypeRef slot_ty = LLVMStructGetTypeAtIndex(slot->tuple_type, slot->index);
+    if (slot_ty) {
+        int src_signed = vv->goo_type ? type_is_signed(vv->goo_type) : 1;
+        raw = codegen_coerce_to_type(codegen, raw, src_signed, slot_ty);
+    }
+    *out = raw;
+    value_info_free(vv);
+    return true;
+}
+
+// Evaluate one result and put it into its slot of the tuple `*agg`.
+static bool return_tuple_field(CodeGenerator* codegen, TypeChecker* checker, ASTNode* v,
+                               const TupleSlot* slot, LLVMValueRef* agg) {
+    // The tuple slot's declared type. A nullable slot (e.g. `error`
+    // is ?*int8, so `(int, error)` has a nullable 2nd field) needs a
+    // context-typed value: a bare `nil`/value lowered without it is
+    // an i8* null / scalar that mismatches the {i1,T} slot and emits
+    // malformed IR (crashes the LLVM backend). Mirrors the single-
+    // return nil intercept and composite-literal nullable auto-wrap.
+    if (is_typed_nil(slot->type, v)) {
+        ValueInfo* nil_vi = codegen_generate_null_literal(codegen, checker, slot->type);
+        if (!nil_vi) {
+            return false;
+        }
+        *agg = LLVMBuildInsertValue(codegen->builder, *agg, nil_vi->llvm_value, slot->index,
+                                    "ret_field");
+        value_info_free(nil_vi);
+        return true;
+    }
+
+    LLVMValueRef raw = NULL;
+    if (!tuple_value(codegen, checker, v, slot, &raw)) {
+        return false;
+    }
+    *agg = LLVMBuildInsertValue(codegen->builder, *agg, raw, slot->index, "ret_field");
+    return true;
+}
+
+// Multi-value return: `return a, b` parses as values=[a]->next=b.
+// Build an anonymous struct via LLVMBuildInsertValue, then ret that
+// struct. The function's declared return type is already a TYPE_STRUCT
+// (anonymous, from the parser's multi_return_type_list rule).
+static int return_several(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt) {
+    const ReturnStmtNode* return_stmt = (const ReturnStmtNode*)stmt;
+    Type* function_return_type = current_return_type(codegen);
+    if (!hold_returned_values(codegen, checker, return_stmt->values, function_return_type)) {
+        return 0;
+    }
+    if (!function_return_type || function_return_type->kind != TYPE_STRUCT) {
+        codegen_error(codegen, stmt->pos,
+                      "Multi-value return but function return type is not a tuple");
+        return 0;
+    }
+    LLVMTypeRef ret_llvm = codegen_type_to_llvm(codegen, function_return_type);
+    LLVMValueRef agg = LLVMGetUndef(ret_llvm);
+    unsigned i = 0;
+    for (ASTNode* v = return_stmt->values; v; v = v->next, i++) {
+        TupleSlot slot = {result_type(function_return_type, i), ret_llvm, i};
+        if (!return_tuple_field(codegen, checker, v, &slot, &agg)) {
+            return 0;
+        }
+    }
+    codegen_emit_return(codegen, agg);
+    return 1;
+}
+
+// Auto-load an lvalue: a selector/index returns the field address, which
+// must be dereferenced to the value before it is used as one.
+static void load_lvalue_in_place(CodeGenerator* codegen, ValueInfo* value, const char* name) {
+    if (value->is_lvalue && value->goo_type) {
+        LLVMTypeRef type = codegen_type_to_llvm(codegen, value->goo_type);
+        if (type) {
+            value->llvm_value =
+                LLVMBuildLoad2(codegen->builder, type, value->llvm_value, name);
+            value->is_lvalue = 0;
+        }
+    }
+}
+
+// The one returned value in the form of the declared return type: error union,
+// nullable, forwarded results or interface. NULL if it cannot be made.
+static LLVMValueRef adapt_returned_value(CodeGenerator* codegen, TypeChecker* checker,
+                                         Type* function_return_type,
+                                         const ValueInfo* return_value, Position pos) {
+    LLVMValueRef final_return_value = return_value->llvm_value;
+    if (function_return_type) {
+        final_return_value = codegen_generate_error_return(
+            codegen, return_value->llvm_value, return_value->goo_type, function_return_type);
+    }
+
+    // Nullable auto-wrap: `return Point{...}` inside a `?Point` function.
+    // When the function's declared return type is ?T (TYPE_NULLABLE) and the
+    // actual return value has the inner type T (not already nullable), wrap it
+    // in an {has_value=1, value} aggregate — same InsertValue pattern used in
+    // var_decl for `var hit ?int = 42`. This is the core ABI fix for M4 Task 3:
+    // the {i1, BigStruct} wrapper struct is what LLVM's backend sees as the
+    // "large" return type (>16 bytes on x86-64), so fixing the wrapper here
+    // makes the by-pointer return convention apply to the correct aggregate.
+    if (function_return_type && function_return_type->kind == TYPE_NULLABLE &&
+        return_value->goo_type && return_value->goo_type->kind != TYPE_NULLABLE) {
+        // Delegate to the shared nullable-wrap helper (the same one
+        // the multi-value return, call-arg, and struct/array-literal
+        // wrap sites use) instead of reimplementing the InsertValue
+        // pair inline. The helper's coercion covers both narrow->wide
+        // int widening (what the old inline SExt guard here handled)
+        // and cross-kind int->float coercion (which the old guard
+        // did not) — fixes `return n` (typed int) into a ?float64
+        // return slot, which crashed the LLVM verifier the same way
+        // the var-decl path did before it was routed through this
+        // helper. A `return` always executes inside a function body,
+        // so the builder is guaranteed positioned here.
+        final_return_value = codegen_create_nullable_with_value(
+            codegen, function_return_type, final_return_value, return_value->goo_type);
+    }
+
+    final_return_value = forwarded_results(codegen, checker, function_return_type,
+                                           return_value->goo_type, final_return_value, pos);
+    if (!final_return_value) {
+        return NULL;
+    }
+
+    // Interface return-boxing (P4-5): `return Sq{...}` from a function whose
+    // declared return type is an interface — box the concrete value into the
+    // {vtable, data} interface value before returning it.
+    if (codegen_needs_interface_box(codegen, function_return_type, return_value->goo_type)) {
+        return codegen_interface_box(codegen, checker, function_return_type,
+                                     return_value->goo_type, final_return_value, pos);
+    }
+    return final_return_value;
+}
+
+// Integer width coercion: match the return value to the function's
+// declared LLVM return type. Widening (`return 0` as i32 from an i64
+// function) always applies. Narrowing (`return 1` from an int8
+// function) is only reachable for an untyped integer CONSTANT that
+// the checker has already confirmed is representable at the target
+// width (Go representability rule) — a non-constant narrowing return,
+// or a constant that doesn't fit, is rejected before codegen (see the
+// int_const_coerce gate and its int_const_fits_expected range check in
+// type_check_return_stmt) — so here we rebuild the constant at the
+// target width rather than emit a Trunc on a runtime value. Mirrors
+// var_decl's narrowing/widening const path.
+static LLVMValueRef fit_return_width(CodeGenerator* codegen, LLVMValueRef value,
+                                     const Type* from) {
+    LLVMValueRef cur_fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
+    LLVMTypeRef fn_ret = LLVMGetReturnType(LLVMGlobalGetValueType(cur_fn));
+    LLVMTypeRef val_ty = LLVMTypeOf(value);
+    if (LLVMGetTypeKind(val_ty) != LLVMIntegerTypeKind ||
+        LLVMGetTypeKind(fn_ret) != LLVMIntegerTypeKind) {
+        return value;
+    }
+    unsigned from_bits = LLVMGetIntTypeWidth(val_ty);
+    unsigned to_bits = LLVMGetIntTypeWidth(fn_ret);
+    int is_signed = from ? type_is_signed(from) : 1;
+    if (from_bits < to_bits) {
+        // Arc 10 (o): extend by the VALUE's own signedness — an
+        // unconditional SExt turned a uint8 const 200 returned
+        // from an int16 function into -56. Mirrors the
+        // narrowing arm's convention below (default signed when
+        // no goo_type is attached).
+        return is_signed ? LLVMBuildSExt(codegen->builder, value, fn_ret, "ret_sext")
+                          : LLVMBuildZExt(codegen->builder, value, fn_ret, "ret_zext");
+    }
+    if (from_bits > to_bits && LLVMIsConstant(value)) {
+        unsigned long long raw = is_signed ? (unsigned long long)LLVMConstIntGetSExtValue(value)
+                                           : LLVMConstIntGetZExtValue(value);
+        return LLVMConstInt(fn_ret, raw, is_signed);
+    }
+    if (from_bits > to_bits) {
+        // Arc 10 (o): a checker-admitted narrowing return that
+        // did NOT materialize as an LLVM constant — a const
+        // identifier codegen resolves through its slot load.
+        // The checker's shared-core gate only admits values
+        // representable at the target width, so the Trunc is
+        // exact; every other narrowing shape is still rejected
+        // before codegen.
+        return LLVMBuildTrunc(codegen->builder, value, fn_ret, "ret_trunc");
+    }
+    return value;
+}
+
+// `return x` with one value.
+static int return_one(CodeGenerator* codegen, TypeChecker* checker, ASTNode* value) {
+    // Get function return type early — needed for the nil-return
+    // intercept below (before the expression is evaluated).
+    Type* function_return_type = current_return_type(codegen);
+
+    // Nil-return intercept: generate the correct {has_value=0, zero_value}
+    // struct (or bare zero value) and return it directly — same pattern as
+    // var_decl's `var b ?T = nil` fix.
+    if (is_typed_nil(function_return_type, value)) {
+        ValueInfo* nil_vi =
+            codegen_generate_null_literal(codegen, checker, function_return_type);
+        if (!nil_vi) {
+            return 0;
+        }
+        codegen_emit_return(codegen, nil_vi->llvm_value);
+        value_info_free(nil_vi);
+        return 1;
+    }
+
+    ValueInfo* return_value = codegen_generate_expression(codegen, checker, value);
+    if (!return_value) {
+        return 0;
+    }
+    // Without the load, `return p.x` emits `ret ptr`.
+    load_lvalue_in_place(codegen, return_value, "retval");
+    LLVMValueRef final_return_value = adapt_returned_value(
+        codegen, checker, function_return_type, return_value, value->pos);
+    if (!final_return_value) {
+        value_info_free(return_value);
+        return 0;
+    }
+    codegen_emit_return(codegen,
+                        fit_return_width(codegen, final_return_value, return_value->goo_type));
+    value_info_free(return_value);
+    return 1;
+}
+
+// Named return parameters (P3-5): `func f() (x int, y int) { ...; return }`
+// returns what the named results hold. As in Go, a local that hides a
+// result makes a bare return an error, because it looks like the result.
+static int return_named_results(CodeGenerator* codegen, const FunctionInfo* fi, Position pos) {
+    for (size_t i = 0; i < fi->named_result_count; i++) {
+        const NamedResult* result = &fi->named_results[i];
+        const ValueInfo* visible = codegen_lookup_value(codegen, result->name);
+        if (strcmp(result->name, "_") != 0 &&
+            (!visible || visible->llvm_value != result->slot)) {
+            codegen_error(codegen, pos, "named result '%s' not in scope for bare return",
+                          result->name);
+            return 0;
+        }
+    }
+    codegen_emit_return(codegen, NULL);
+    return 1;
+}
+
+// `return` with no value.
+static int return_bare(CodeGenerator* codegen, Position pos) {
+    LLVMValueRef cur_fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
+    LLVMTypeRef fn_ret = LLVMGetReturnType(LLVMGlobalGetValueType(cur_fn));
+
+    const FunctionInfo* fi = codegen->current_function_info;
+    if (fi && fi->named_result_count > 0) {
+        return return_named_results(codegen, fi, pos);
+    }
+
+    // Otherwise: if the enclosing function has a non-void LLVM signature
+    // (e.g. the entry-point main, lowered to `i32 @main`), return a zero of
+    // that type so the IR stays well-typed; otherwise a plain void return.
+    codegen_emit_deferred_calls(codegen);
+    if (LLVMGetTypeKind(fn_ret) != LLVMVoidTypeKind) {
+        LLVMBuildRet(codegen->builder, LLVMConstNull(fn_ret));
+    } else {
+        LLVMBuildRetVoid(codegen->builder);
+    }
+    return 1;
+}
+#endif
+
 int codegen_generate_return_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available");
     return 0;
 #else
-    if (!codegen || !checker || !stmt || stmt->type != AST_RETURN_STMT) return 0;
-    
-    ReturnStmtNode* return_stmt = (ReturnStmtNode*)stmt;
-    
-    if (return_stmt->values) {
-        // Multi-value return: `return a, b` parses as values=[a]->next=b.
-        // Detect 2+ values and build an anonymous struct via
-        // LLVMBuildInsertValue, then ret that struct. The function's
-        // declared return type is already a TYPE_STRUCT (anonymous,
-        // from the parser's multi_return_type_list rule).
-        if (return_stmt->values->next) {
-            Type* function_return_type =
-                codegen->current_function_info ? codegen->current_function_info->goo_type : NULL;
-            if (!hold_returned_values(codegen, checker, return_stmt->values,
-                                      function_return_type)) {
-                return 0;
-            }
-            if (!function_return_type || function_return_type->kind != TYPE_STRUCT) {
-                codegen_error(codegen, stmt->pos,
-                              "Multi-value return but function return type is not a tuple");
-                return 0;
-            }
-            LLVMTypeRef ret_llvm = codegen_type_to_llvm(codegen, function_return_type);
-            LLVMValueRef agg = LLVMGetUndef(ret_llvm);
-            size_t i = 0;
-            for (ASTNode* v = return_stmt->values; v; v = v->next, i++) {
-                // The tuple slot's declared type. A nullable slot (e.g. `error`
-                // is ?*int8, so `(int, error)` has a nullable 2nd field) needs a
-                // context-typed value: a bare `nil`/value lowered without it is
-                // an i8* null / scalar that mismatches the {i1,T} slot and emits
-                // malformed IR (crashes the LLVM backend). Mirrors the single-
-                // return nil intercept and composite-literal nullable auto-wrap.
-                Type* field_type = result_type(function_return_type, i);
-
-                if (field_type &&
-                    (field_type->kind == TYPE_NULLABLE || type_is_nilable_ref_kind(field_type)) &&
-                    v->type == AST_LITERAL &&
-                    ((LiteralNode*)v)->literal_type == TOKEN_NIL) {
-                    ValueInfo* nil_vi = codegen_generate_null_literal(codegen, checker, field_type);
-                    if (!nil_vi) return 0;
-                    agg = LLVMBuildInsertValue(codegen->builder, agg, nil_vi->llvm_value, (unsigned)i, "ret_field");
-                    value_info_free(nil_vi);
-                    continue;
-                }
-
-                ValueInfo* vv = codegen_generate_expression(codegen, checker, v);
-                if (!vv) return 0;
-                LLVMValueRef raw = vv->llvm_value;
-                if (vv->is_lvalue && vv->goo_type) {
-                    LLVMTypeRef lt = codegen_type_to_llvm(codegen, vv->goo_type);
-                    if (lt) raw = LLVMBuildLoad2(codegen->builder, lt, raw, "ret_load");
-                }
-                // Auto-wrap a bare `T` into a `?T` slot (e.g. `return 1, x` where
-                // the field is nullable and x is a bare value).
-                if (field_type && field_type->kind == TYPE_NULLABLE &&
-                    vv->goo_type && vv->goo_type->kind != TYPE_NULLABLE) {
-                    raw = codegen_create_nullable_with_value(codegen, field_type, raw, vv->goo_type);
-                    if (!raw) {
-                        value_info_free(vv);
-                        return 0;
-                    }
-                }
-                // Box a concrete return value into an interface-typed return
-                // field. Without this the raw concrete bits land in an
-                // interface-shaped slot (empty/garbage output, or a verifier
-                // failure for the variable form). Mirrors the nullable
-                // auto-wrap above and the map/assignment interface-box arms.
-                if (codegen_needs_interface_box(codegen, field_type, vv->goo_type)) {
-                    LLVMValueRef boxed = codegen_interface_box(codegen, checker,
-                                                               field_type,
-                                                               vv->goo_type, raw, v->pos);
-                    if (!boxed) {
-                        codegen_error(codegen, v->pos,
-                                      "failed to box concrete return value into interface");
-                        value_info_free(vv);
-                        return 0;
-                    }
-                    raw = boxed;
-                }
-                // Width-coerce a plain number to the result slot. An untyped
-                // integer constant is generated as i64 and a float constant as
-                // double, so `return 'A', 0` from a `(rune, int)` function
-                // produced `ret { i32, i64 } { i64 65, i64 0 }` — element 0
-                // declared i32, constant i64. That is not valid LLVM IR:
-                // `opt -passes=verify` rejects it, and at -O2 the backend
-                // aborted with "Cannot emit physreg copy instruction" on some
-                // shapes. goostd/utf8 returns `RuneError, 0` from a
-                // `(rune, int)` function, so EVERY program importing strings
-                // carried it. int8/int16/int32/rune/float32 were all affected;
-                // bool already worked, which is why nothing caught it.
-                //
-                // codegen_coerce_to_type is the single owner of this rule (its
-                // own doc comment lists the four sites that previously
-                // re-broke it) — this was a fifth site that never adopted it.
-                // It returns the value unchanged for matching types, pointers
-                // and aggregates, so the nullable and interface arms above are
-                // unaffected. Runs AFTER them on purpose: both already produce
-                // a value whose type matches the slot.
-                LLVMTypeRef slot_ty = LLVMStructGetTypeAtIndex(ret_llvm, (unsigned)i);
-                if (slot_ty) {
-                    int src_signed = vv->goo_type ? type_is_signed(vv->goo_type) : 1;
-                    raw = codegen_coerce_to_type(codegen, raw, src_signed, slot_ty);
-                }
-                agg = LLVMBuildInsertValue(codegen->builder, agg, raw, (unsigned)i, "ret_field");
-                value_info_free(vv);
-            }
-            codegen_emit_return(codegen, agg);
-            return 1;
-        }
-
-        // Get function return type early — needed for nullable nil-return
-        // intercept below (before the expression is evaluated).
-        Type* function_return_type = NULL;
-        if (codegen->current_function_info && codegen->current_function_info->goo_type) {
-            function_return_type = codegen->current_function_info->goo_type;
-        }
-
-
-        // Nil-return intercept: `return nil` inside a `?T` function, OR
-        // (P2.2 option A) a function whose return type is a bare pointer/
-        // slice/map/channel/function. Without this, codegen_generate_
-        // null_literal produces a void* null pointer (no expected-type
-        // context), which mismatches the `{i1, T}` nullable return type (or
-        // a slice/func's aggregate return type) and fails module
-        // verification. Intercept here, generate the correct
-        // {has_value=0, zero_value} struct (or bare zero value), and return it
-        // directly — same pattern as var_decl's `var b ?T = nil` fix.
-#if LLVM_AVAILABLE
-        if (function_return_type &&
-            (function_return_type->kind == TYPE_NULLABLE ||
-             type_is_nilable_ref_kind(function_return_type)) &&
-            return_stmt->values->type == AST_LITERAL &&
-            ((LiteralNode*)return_stmt->values)->literal_type == TOKEN_NIL) {
-            ValueInfo* nil_vi = codegen_generate_null_literal(codegen, checker, function_return_type);
-            if (!nil_vi) return 0;
-            codegen_emit_return(codegen, nil_vi->llvm_value);
-            value_info_free(nil_vi);
-            return 1;
-        }
-#endif
-
-        // Single value return — original path.
-        ValueInfo* return_value = codegen_generate_expression(codegen, checker, return_stmt->values);
-        if (!return_value) {
-            return 0;
-        }
-
-        // Auto-load an lvalue result (e.g. `return p.x`): a selector/index
-        // returns the field address, which must be dereferenced to the scalar
-        // value before being returned, or the function emits `ret ptr`.
-#if LLVM_AVAILABLE
-        if (return_value->is_lvalue && return_value->goo_type) {
-            LLVMTypeRef rvt = codegen_type_to_llvm(codegen, return_value->goo_type);
-            if (rvt) {
-                return_value->llvm_value = LLVMBuildLoad2(codegen->builder, rvt, return_value->llvm_value, "retval");
-                return_value->is_lvalue = 0;
-            }
-        }
-#endif
-
-        // Handle error union returns
-#if LLVM_AVAILABLE
-        LLVMValueRef final_return_value = return_value->llvm_value;
-        if (function_return_type) {
-            final_return_value = codegen_generate_error_return(codegen, return_value->llvm_value,
-                                                             return_value->goo_type, function_return_type);
-        }
-
-        // Nullable auto-wrap: `return Point{...}` inside a `?Point` function.
-        // When the function's declared return type is ?T (TYPE_NULLABLE) and the
-        // actual return value has the inner type T (not already nullable), wrap it
-        // in an {has_value=1, value} aggregate — same InsertValue pattern used in
-        // var_decl for `var hit ?int = 42`. This is the core ABI fix for M4 Task 3:
-        // the {i1, BigStruct} wrapper struct is what LLVM's backend sees as the
-        // "large" return type (>16 bytes on x86-64), so fixing the wrapper here
-        // makes the by-pointer return convention apply to the correct aggregate.
-        if (function_return_type && function_return_type->kind == TYPE_NULLABLE &&
-            return_value->goo_type && return_value->goo_type->kind != TYPE_NULLABLE) {
-            // Delegate to the shared nullable-wrap helper (the same one
-            // the multi-value return, call-arg, and struct/array-literal
-            // wrap sites use) instead of reimplementing the InsertValue
-            // pair inline. The helper's coercion covers both narrow->wide
-            // int widening (what the old inline SExt guard here handled)
-            // and cross-kind int->float coercion (which the old guard
-            // did not) — fixes `return n` (typed int) into a ?float64
-            // return slot, which crashed the LLVM verifier the same way
-            // the var-decl path did before it was routed through this
-            // helper. A `return` always executes inside a function body,
-            // so the builder is guaranteed positioned here.
-            final_return_value = codegen_create_nullable_with_value(
-                codegen, function_return_type, final_return_value, return_value->goo_type);
-        }
-
-        final_return_value = forwarded_results(codegen, checker, function_return_type,
-                                               return_value->goo_type, final_return_value,
-                                               return_stmt->values->pos);
-        if (!final_return_value) {
-            value_info_free(return_value);
-            return 0;
-        }
-
-        // Interface return-boxing (P4-5): `return Sq{...}` from a function whose
-        // declared return type is an interface — box the concrete value into the
-        // {vtable, data} interface value before returning it.
-        if (codegen_needs_interface_box(codegen, function_return_type, return_value->goo_type)) {
-            LLVMValueRef boxed = codegen_interface_box(codegen, checker, function_return_type,
-                                                       return_value->goo_type, final_return_value,
-                                                       return_stmt->values->pos);
-            if (!boxed) { value_info_free(return_value); return 0; }
-            final_return_value = boxed;
-        }
-
-        // Integer width coercion: match the return value to the function's
-        // declared LLVM return type. Widening (`return 0` as i32 from an i64
-        // function) always applies. Narrowing (`return 1` from an int8
-        // function) is only reachable for an untyped integer CONSTANT that
-        // the checker has already confirmed is representable at the target
-        // width (Go representability rule) — a non-constant narrowing return,
-        // or a constant that doesn't fit, is rejected before codegen (see the
-        // int_const_coerce gate and its int_const_fits_expected range check in
-        // type_check_return_stmt) — so here we rebuild the constant at the
-        // target width rather than emit a Trunc on a runtime value. Mirrors
-        // var_decl's narrowing/widening const path.
-        {
-            LLVMValueRef cur_fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
-            LLVMTypeRef fn_ret = LLVMGetReturnType(LLVMGlobalGetValueType(cur_fn));
-            LLVMTypeRef val_ty = LLVMTypeOf(final_return_value);
-            if (LLVMGetTypeKind(val_ty) == LLVMIntegerTypeKind &&
-                LLVMGetTypeKind(fn_ret) == LLVMIntegerTypeKind) {
-                unsigned from_bits = LLVMGetIntTypeWidth(val_ty);
-                unsigned to_bits   = LLVMGetIntTypeWidth(fn_ret);
-                if (from_bits < to_bits) {
-                    // Arc 10 (o): extend by the VALUE's own signedness — an
-                    // unconditional SExt turned a uint8 const 200 returned
-                    // from an int16 function into -56. Mirrors the
-                    // narrowing arm's convention below (default signed when
-                    // no goo_type is attached).
-                    int widen_sext = return_value->goo_type
-                                   ? type_is_signed(return_value->goo_type) : 1;
-                    final_return_value = widen_sext
-                        ? LLVMBuildSExt(codegen->builder, final_return_value,
-                                        fn_ret, "ret_sext")
-                        : LLVMBuildZExt(codegen->builder, final_return_value,
-                                        fn_ret, "ret_zext");
-                } else if (from_bits > to_bits && LLVMIsConstant(final_return_value)) {
-                    int use_sext = return_value->goo_type
-                                 ? type_is_signed(return_value->goo_type) : 1;
-                    unsigned long long raw = use_sext
-                        ? (unsigned long long)LLVMConstIntGetSExtValue(final_return_value)
-                        : LLVMConstIntGetZExtValue(final_return_value);
-                    final_return_value = LLVMConstInt(fn_ret, raw, use_sext);
-                } else if (from_bits > to_bits) {
-                    // Arc 10 (o): a checker-admitted narrowing return that
-                    // did NOT materialize as an LLVM constant — a const
-                    // identifier codegen resolves through its slot load.
-                    // The checker's shared-core gate only admits values
-                    // representable at the target width, so the Trunc is
-                    // exact; every other narrowing shape is still rejected
-                    // before codegen.
-                    final_return_value = LLVMBuildTrunc(codegen->builder, final_return_value,
-                                                        fn_ret, "ret_trunc");
-                }
-            }
-        }
-
-        codegen_emit_return(codegen, final_return_value);
-#else
-        codegen_generate_error_return(codegen, return_value->llvm_value,
-                                    return_value->goo_type, function_return_type);
-#endif
-        value_info_free(return_value);
-    } else {
-        // Bare return.
-        LLVMValueRef cur_fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(codegen->builder));
-        LLVMTypeRef fn_ret = LLVMGetReturnType(LLVMGlobalGetValueType(cur_fn));
-
-        // Named return parameters (P3-5): `func f() (x int, y int) { ...; return }`
-        // returns what the named results hold. As in Go, a local that hides a
-        // result makes a bare return an error, because it looks like the result.
-        const FunctionInfo* fi = codegen->current_function_info;
-        if (fi && fi->named_result_count > 0) {
-            for (size_t i = 0; i < fi->named_result_count; i++) {
-                const NamedResult* result = &fi->named_results[i];
-                const ValueInfo* visible = codegen_lookup_value(codegen, result->name);
-                if (strcmp(result->name, "_") != 0 && (!visible || visible->llvm_value != result->slot)) {
-                    codegen_error(codegen, stmt->pos,
-                                  "named result '%s' not in scope for bare return",
-                                  result->name);
-                    return 0;
-                }
-            }
-            codegen_emit_return(codegen, NULL);
-            return 1;
-        }
-
-        // Otherwise: if the enclosing function has a non-void LLVM signature
-        // (e.g. the entry-point main, lowered to `i32 @main`), return a zero of
-        // that type so the IR stays well-typed; otherwise a plain void return.
-        codegen_emit_deferred_calls(codegen);
-        if (LLVMGetTypeKind(fn_ret) != LLVMVoidTypeKind) {
-            LLVMBuildRet(codegen->builder, LLVMConstNull(fn_ret));
-        } else {
-            LLVMBuildRetVoid(codegen->builder);
-        }
+    if (!codegen || !checker || !stmt || stmt->type != AST_RETURN_STMT) {
+        return 0;
     }
 
-    return 1;
+    ReturnStmtNode* return_stmt = (ReturnStmtNode*)stmt;
+    if (!return_stmt->values) {
+        return return_bare(codegen, stmt->pos);
+    }
+    if (return_stmt->values->next) {
+        return return_several(codegen, checker, stmt);
+    }
+    return return_one(codegen, checker, return_stmt->values);
 #endif
 }
 
@@ -2684,15 +3024,356 @@ static bool go_box_retain_held(CodeGenerator* codegen, const ASTNode* call, GoBo
 }
 #endif
 
+#if LLVM_AVAILABLE
+// ---- The instance that a `go` call of a specialized function targets ----
+
+// The type arguments of `call` under the substitution that codegen is in. The
+// caller frees the array. NULL if it cannot be allocated.
+static Type** go_concrete_type_args(CodeGenerator* codegen, const CallExprNode* call) {
+    Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
+    if (!concrete_args) {
+        return NULL;
+    }
+    for (size_t i = 0; i < call->type_arg_count; i++) {
+        concrete_args[i] = type_substitute(call->type_args[i],
+            codegen->active_subst, codegen->active_subst_n);
+    }
+    return concrete_args;
+}
+
+// The function value of the instance `inst` of the generic function `name`.
+static ValueInfo* go_instance_value(TypeChecker* checker, const char* name, LLVMValueRef inst,
+                                    Type** concrete_args, size_t count) {
+    Variable* gvar = type_checker_lookup_variable(checker, name);
+    Type* concrete_sig = gvar ? type_substitute(gvar->type, concrete_args, count) : NULL;
+    return value_info_new(name, inst, concrete_sig);
+}
+
+// Type arguments and comptime values. `*out` stays NULL if there is no instance.
+static bool go_combined_instance(CodeGenerator* codegen, TypeChecker* checker,
+                                 const CallExprNode* call, const IdentifierNode* gid,
+                                 ValueInfo** out) {
+    Type** concrete_args = go_concrete_type_args(codegen, call);
+    if (!concrete_args) {
+        return false;
+    }
+    char* sym = codegen_mangle_combined_instance(gid->name, concrete_args,
+        call->type_arg_count, call->comptime_value_args,
+        call->comptime_value_arg_count);
+    LLVMValueRef inst = sym ? LLVMGetNamedFunction(codegen->module, sym) : NULL;
+    free(sym);
+    if (inst) {
+        *out = go_instance_value(checker, gid->name, inst, concrete_args, call->type_arg_count);
+    }
+    free(concrete_args);
+    return true;
+}
+
+// Type arguments only. `*out` stays NULL if there is no instance.
+static bool go_generic_instance(CodeGenerator* codegen, TypeChecker* checker,
+                                const CallExprNode* call, const IdentifierNode* gid,
+                                ValueInfo** out) {
+    Type** concrete_args = go_concrete_type_args(codegen, call);
+    if (!concrete_args) {
+        return false;
+    }
+    char* sym = codegen_mangle_instance(gid->name, concrete_args, call->type_arg_count);
+    LLVMValueRef inst = LLVMGetNamedFunction(codegen->module, sym);
+    free(sym);
+    if (inst) {
+        *out = go_instance_value(checker, gid->name, inst, concrete_args, call->type_arg_count);
+    }
+    free(concrete_args);
+    return true;
+}
+
+// Comptime value params Task 3 (fix round 2): `go fill(4, 10)` must
+// dispatch to the monomorphized instance symbol (`fill__n4`), never the
+// bare name — a plain comptime-param function's template is never
+// emitted under its bare name, so codegen_resolve_callee would
+// fail with a misleading "Undefined identifier 'fill'". The go
+// statement's call was type-checked (type_check_go_stmt), so
+// comptime_value_args is established and captured per ast.h's
+// invariant. The instance value is a real LLVM function
+// (LLVMIsAFunction holds), so the arg-boxing/thunk path handles
+// it like any other direct top-level callee — the comptime argument
+// stays an ordinary boxed parameter at the call boundary (it is a
+// constant only INSIDE the specialized body). Returns NULL if there is
+// no instance.
+static ValueInfo* go_comptime_instance(CodeGenerator* codegen, TypeChecker* checker,
+                                       const CallExprNode* call) {
+    const IdentifierNode* cid = (const IdentifierNode*)call->function;
+    char* csym = codegen_mangle_comptime_instance(cid->name,
+        call->comptime_value_args, call->comptime_value_arg_count);
+    LLVMValueRef inst = csym ? LLVMGetNamedFunction(codegen->module, csym) : NULL;
+    free(csym);
+    if (!inst) {
+        return NULL;
+    }
+    Variable* cvar = type_checker_lookup_variable(checker, cid->name);
+    return value_info_new(cid->name, inst, cvar ? cvar->type : NULL);
+}
+
+// Comptime+generic composition (sub-project 2, Task 3): `go` targets a
+// monomorphized instance's mangled symbol exactly like an ordinary call
+// site (codegen_generate_call_expr, call_codegen.c) — a template is
+// never emitted under its bare name for ANY axis that specializes it, so
+// codegen_resolve_callee would misreport "Undefined identifier".
+// This mirrors call_codegen's three-way (combined / generic-only /
+// comptime-only) byte-for-byte, one call-site type over: the generic-only
+// case is NEW here (pre-existing gap — `go GenericFn(...)` previously had
+// no rewiring at all, only the comptime-only case existed), added
+// as required substrate for the combined case. `call->function` is
+// guaranteed non-NULL by the AST_CALL_EXPR check of the caller, but each
+// branch still guards it defensively like the pre-existing comptime-only
+// arm did.
+// `*out` stays NULL when the call names no instance. False on an
+// allocation failure.
+static bool go_resolve_instance(CodeGenerator* codegen, TypeChecker* checker,
+                                const CallExprNode* call, ValueInfo** out) {
+    const IdentifierNode* gid = codegen_call_ident_callee(call->function);
+    if (call->type_arg_count > 0 && call->comptime_value_arg_count > 0 && gid) {
+        return go_combined_instance(codegen, checker, call, gid, out);
+    }
+    if (call->type_arg_count > 0 && gid) {
+        return go_generic_instance(codegen, checker, call, gid, out);
+    }
+    if (call->comptime_value_arg_count > 0 && call->function &&
+        call->function->type == AST_IDENTIFIER) {
+        *out = go_comptime_instance(codegen, checker, call);
+    }
+    return true;
+}
+
+// ---- The spawn ----
+
+// `void(*)(void*)`, the entry that the runtime goo_go demands.
+static LLVMTypeRef go_thunk_type(LLVMContextRef ctx) {
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    return LLVMFunctionType(LLVMVoidTypeInContext(ctx), &void_ptr_type, 1, 0);
+}
+
+// `goo_go(entry, arg)`.
+static void emit_goo_go(CodeGenerator* codegen, LLVMValueRef entry, LLVMValueRef arg) {
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMTypeRef thunk_ty = go_thunk_type(codegen->context);
+    LLVMTypeRef goo_go_params[] = { LLVMPointerType(thunk_ty, 0), void_ptr_type };
+    LLVMTypeRef goo_go_type = LLVMFunctionType(void_ptr_type, goo_go_params, 2, 0);
+    LLVMValueRef goo_go_func = LLVMGetNamedFunction(codegen->module, "goo_go");
+    if (!goo_go_func) {
+        goo_go_func = LLVMAddFunction(codegen->module, "goo_go", goo_go_type);
+    }
+    LLVMValueRef spawn_args[] = { entry, arg };
+    LLVMBuildCall2(codegen->builder, goo_go_type, goo_go_func, spawn_args, 2, "");
+}
+
+// Task 3: `go <zero-arg VOID function value>()`. The universal
+// fat-pointer pair `{fn_ptr, env_ptr}` (call_codegen.c's
+// representation for every non-direct function value, including a
+// func literal's captured closure) is EXACTLY the runtime's
+// required `void(*)(void*)` goroutine-thunk shape whenever the
+// callee takes zero arguments and returns nothing: extract fn_ptr/
+// env_ptr and spawn `goo_go(fn_ptr, env_ptr)` directly — no boxing,
+// no per-call-site thunk synthesis needed (unlike the named-
+// function path, which exists to ADAPT an arbitrary
+// signature to that same shape). A captured variable's slot was
+// already heap-promoted at its declaration site (Task 2), so it
+// safely outlives this frame across the goroutine boundary.
+//
+// Go itself discards a go-statement's call result, so a non-void
+// callee is rejected rather than silently dropping the value (see
+// also `go vet`'s unused-result-style diagnostics for discarded
+// calls). An argument-carrying value/literal target is a distinct,
+// separately out-of-scope case (needs either boxing this
+// representation's env alongside the arg box, or wrapping in an
+// adapter thunk) — rejected with its own message; capturing the
+// values into the closure instead is the workaround today.
+static int go_function_value(CodeGenerator* codegen, const ASTNode* stmt,
+                             const CallExprNode* call, const ValueInfo* func_val) {
+    if (call->args) {
+        codegen_error(codegen, stmt->pos,
+                      "go with argument-carrying function values is not "
+                      "yet supported; capture the values instead");
+        return 0;
+    }
+
+    Type* callee_type = func_val->goo_type;
+    if (!callee_type || callee_type->kind != TYPE_FUNCTION ||
+        !callee_type->data.function.return_type ||
+        callee_type->data.function.return_type->kind != TYPE_VOID) {
+        codegen_error(codegen, stmt->pos,
+                      "go: only void-returning function values are "
+                      "supported (the result would be discarded)");
+        return 0;
+    }
+
+    // codegen_generate_selector_expr / codegen_generate_index_expr (and
+    // an identifier naming a local var/param) return a func-typed
+    // field/element/slot as its ADDRESS (is_lvalue=1) — load the pair
+    // through the goo type before extracting, mirroring the general
+    // indirect-call site (call_codegen.c). A func literal's value
+    // (is_lvalue=0, the common `go func(){...}()` shape) is already the
+    // pair itself and needs no load.
+    LLVMValueRef pair_val = func_val->llvm_value;
+    if (func_val->is_lvalue) {
+        LLVMTypeRef pair_ty = codegen_type_to_llvm(codegen, callee_type);
+        if (!pair_ty) {
+            codegen_error(codegen, stmt->pos,
+                          "internal: cannot lower go target's function-value type");
+            return 0;
+        }
+        pair_val = LLVMBuildLoad2(codegen->builder, pair_ty, pair_val, "go_funcval_load");
+    }
+
+    LLVMValueRef fn_ptr  = LLVMBuildExtractValue(codegen->builder, pair_val, 0, "go_funcval_fn");
+    LLVMValueRef env_ptr = LLVMBuildExtractValue(codegen->builder, pair_val, 1, "go_funcval_env");
+    emit_goo_go(codegen, fn_ptr, env_ptr);
+    return 1;
+}
+
+// Evaluate the call arguments (in the caller's block), with the conversions
+// of a plain call. Each one is a value, taken now (Go semantics). A variadic
+// pack is on the heap, because the goroutine can live longer than this
+// function. The box also keeps the objects that only this statement holds, with one
+// more reference each. The caller owns box->items, also after a failure.
+static bool go_collect_box(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                           const ValueInfo* func_val, GoBox* box) {
+    const GoStmtNode* go_stmt = (const GoStmtNode*)stmt;
+    CallExprNode* call = (CallExprNode*)go_stmt->call;
+    LLVMValueRef* args = NULL;
+    size_t argc = 0;
+    if (!codegen_hold_args(codegen, checker, call) ||
+        !codegen_emit_call_args(codegen, checker, call, func_val->goo_type, &args, &argc)) {
+        return false;
+    }
+    for (size_t i = 0; i < argc; i++) {
+        go_box_push(box, args[i], NULL);
+    }
+    free(args);
+    box->arg_count = box->count;
+    if (!go_box_retain_held(codegen, go_stmt->call, box)) {
+        codegen_error(codegen, stmt->pos,
+                      "internal: cannot retain the arguments of a go statement");
+        return false;
+    }
+    return true;
+}
+
+// Heap-box the values. Returns null when there is nothing to carry, and then
+// leaves `*box_struct` as it was.
+static LLVMValueRef go_box_store(CodeGenerator* codegen, const GoBox* box,
+                                 LLVMTypeRef* box_struct) {
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+    LLVMValueRef boxed = LLVMConstNull(void_ptr_type);
+    if (box->count == 0) {
+        return boxed;
+    }
+    *box_struct = go_box_struct_type(codegen->context, box);
+
+    LLVMValueRef box_size = LLVMSizeOf(*box_struct);  // i64 target-size constant
+    boxed = codegen_emit_alloc(codegen, box_size, ALLOC_KIND_DEFAULT, NULL);
+
+    for (size_t i = 0; i < box->count; i++) {
+        LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, *box_struct, boxed,
+                                                 (unsigned)i, "go_arg_ptr");
+        LLVMBuildStore(codegen->builder, box->items[i].value, field);
+    }
+    return boxed;
+}
+
+// In the thunk: load the values from the box and call the real function. The
+// values in `box` become the thunk's own loads, not the caller's.
+static void go_thunk_call(CodeGenerator* codegen, LLVMValueRef callee, LLVMValueRef box_param,
+                          LLVMTypeRef box_struct, GoBox* box) {
+    // One more than the values: `go f()` has none, and calloc(0) may answer NULL. The
+    // call takes only the first arg_count of them.
+    LLVMValueRef* call_args = xcalloc(box->count + 1U, sizeof(LLVMValueRef));
+    for (size_t i = 0; i < box->count; i++) {
+        LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, box_struct, box_param,
+                                                 (unsigned)i, "ld_arg_ptr");
+        LLVMTypeRef fty = LLVMStructGetTypeAtIndex(box_struct, (unsigned)i);
+        call_args[i] = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");
+        box->items[i].value = call_args[i];
+    }
+    // Call the real function; any return value is discarded (Go semantics).
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(callee), callee, call_args,
+                   (unsigned)box->arg_count, "");
+    free(call_args);
+}
+
+// In the thunk, after the call: drop the held references and free the box.
+static void go_thunk_cleanup(CodeGenerator* codegen, LLVMValueRef box_param, const GoBox* box) {
+    // The function kept nothing (ESCAPE_REASON_GO_SHARED), so the goroutine's
+    // references end here. A failed release is a leak, never a free too many.
+    for (size_t i = box->arg_count; i < box->count; i++) {
+        (void)codegen_arc_release_object(codegen, box->items[i].value, box->items[i].dtor);
+    }
+
+    if (box->count > 0) {
+        LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+        LLVMTypeRef free_ty = LLVMFunctionType(LLVMVoidTypeInContext(codegen->context),
+                                               &void_ptr_type, 1, 0);
+        LLVMValueRef free_fn = LLVMGetNamedFunction(codegen->module, "goo_free");
+        if (!free_fn) {
+            free_fn = LLVMAddFunction(codegen->module, "goo_free", free_ty);
+        }
+        LLVMBuildCall2(codegen->builder, free_ty, free_fn, &box_param, 1, "");
+    }
+}
+
+// Emit the per-call-site thunk in its own function, saving/restoring the
+// shared builder's insert position so the caller's IR stream is untouched.
+static LLVMValueRef go_emit_thunk(CodeGenerator* codegen, LLVMValueRef callee,
+                                  LLVMTypeRef box_struct, GoBox* box) {
+    static unsigned thunk_counter = 0;
+    char thunk_name[32];
+    snprintf(thunk_name, sizeof(thunk_name), "__goo_thunk_%u", thunk_counter++);
+
+    LLVMValueRef thunk_fn = LLVMAddFunction(codegen->module, thunk_name,
+                                            go_thunk_type(codegen->context));
+    LLVMSetLinkage(thunk_fn, LLVMInternalLinkage);
+
+    LLVMBasicBlockRef saved_block = LLVMGetInsertBlock(codegen->builder);
+    LLVMBasicBlockRef thunk_entry =
+        LLVMAppendBasicBlockInContext(codegen->context, thunk_fn, "entry");
+    LLVMPositionBuilderAtEnd(codegen->builder, thunk_entry);
+
+    LLVMValueRef box_param = LLVMGetParam(thunk_fn, 0);  // i8*
+    go_thunk_call(codegen, callee, box_param, box_struct, box);
+    go_thunk_cleanup(codegen, box_param, box);
+    LLVMBuildRetVoid(codegen->builder);
+
+    // Back to the caller's block to emit the spawn.
+    LLVMPositionBuilderAtEnd(codegen->builder, saved_block);
+    return thunk_fn;
+}
+
+// A direct top-level function: box the arguments, and spawn a thunk that calls it.
+static int go_named_function(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                             const ValueInfo* func_val) {
+    GoBox box = {0};
+    if (!go_collect_box(codegen, checker, stmt, func_val, &box)) {
+        free(box.items);
+        return 0;
+    }
+    LLVMTypeRef box_struct = NULL;
+    LLVMValueRef boxed = go_box_store(codegen, &box, &box_struct);
+    LLVMValueRef thunk_fn = go_emit_thunk(codegen, func_val->llvm_value, box_struct, &box);
+    free(box.items);
+    emit_goo_go(codegen, thunk_fn, boxed);
+    return 1;
+}
+#endif
+
 int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available for go statements");
     return 0;
 #else
-    if (!codegen || !checker || !stmt || stmt->type != AST_GO_STMT) return 0;
-    
-    GoStmtNode* go_stmt = (GoStmtNode*)stmt;
-    
+    if (!codegen || !checker || !stmt || stmt->type != AST_GO_STMT) {
+        return 0;
+    }
+
     // `go f(a, b)` lowers to: heap-box the evaluated arguments into an anonymous
     // struct, generate a per-call-site thunk `void __goo_thunk_N(i8*)` that
     // unboxes the args, calls the real function, releases the references that the
@@ -2701,97 +3382,17 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // uniform void(*)(void*) entry, so the thunk adapts the user function's
     // arbitrary signature. All LLVM types are built in codegen->context (the
     // same context fix M7 applied to channels) so the module verifies.
-    LLVMContextRef ctx = codegen->context;
-
+    GoStmtNode* go_stmt = (GoStmtNode*)stmt;
     if (go_stmt->call->type != AST_CALL_EXPR) {
         codegen_error(codegen, stmt->pos, "Go statement must contain a function call");
         return 0;
     }
-
     CallExprNode* call = (CallExprNode*)go_stmt->call;
 
-    // Comptime+generic composition (sub-project 2, Task 3): `go` targets a
-    // monomorphized instance's mangled symbol exactly like an ordinary call
-    // site (codegen_generate_call_expr, call_codegen.c) — a template is
-    // never emitted under its bare name for ANY axis that specializes it, so
-    // codegen_resolve_callee below would misreport "Undefined identifier".
-    // This mirrors call_codegen's three-way (combined / generic-only /
-    // comptime-only) byte-for-byte, one call-site type over: the generic-only
-    // case is NEW here (pre-existing gap — `go GenericFn(...)` previously had
-    // no rewiring at all, only the comptime-only case below existed), added
-    // as required substrate for the combined case. `call->function` is
-    // guaranteed non-NULL by the AST_CALL_EXPR check above, but each branch
-    // still guards it defensively like the pre-existing comptime-only arm did.
     ValueInfo* func_val = NULL;
-    IdentifierNode* gid_base = codegen_call_ident_callee(call->function);
-    if (call->type_arg_count > 0 && call->comptime_value_arg_count > 0 &&
-        gid_base) {
-        IdentifierNode* gid = gid_base;
-        Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-        if (!concrete_args) return 0;
-        for (size_t i = 0; i < call->type_arg_count; i++) {
-            concrete_args[i] = type_substitute(call->type_args[i],
-                codegen->active_subst, codegen->active_subst_n);
-        }
-        char* sym = codegen_mangle_combined_instance(gid->name, concrete_args,
-            call->type_arg_count, call->comptime_value_args,
-            call->comptime_value_arg_count);
-        LLVMValueRef inst = sym ? LLVMGetNamedFunction(codegen->module, sym) : NULL;
-        free(sym);
-        if (inst) {
-            Variable* gvar = type_checker_lookup_variable(checker, gid->name);
-            Type* concrete_sig = gvar
-                ? type_substitute(gvar->type, concrete_args, call->type_arg_count)
-                : NULL;
-            func_val = value_info_new(gid->name, inst, concrete_sig);
-        }
-        free(concrete_args);
-    } else if (call->type_arg_count > 0 && gid_base) {
-        IdentifierNode* gid = gid_base;
-        Type** concrete_args = malloc(sizeof(Type*) * call->type_arg_count);
-        if (!concrete_args) return 0;
-        for (size_t i = 0; i < call->type_arg_count; i++) {
-            concrete_args[i] = type_substitute(call->type_args[i],
-                codegen->active_subst, codegen->active_subst_n);
-        }
-        char* sym = codegen_mangle_instance(gid->name, concrete_args, call->type_arg_count);
-        LLVMValueRef inst = LLVMGetNamedFunction(codegen->module, sym);
-        free(sym);
-        if (inst) {
-            Variable* gvar = type_checker_lookup_variable(checker, gid->name);
-            Type* concrete_sig = gvar
-                ? type_substitute(gvar->type, concrete_args, call->type_arg_count)
-                : NULL;
-            func_val = value_info_new(gid->name, inst, concrete_sig);
-        }
-        free(concrete_args);
-    } else if (call->comptime_value_arg_count > 0 && call->function &&
-               call->function->type == AST_IDENTIFIER) {
-        // Comptime value params Task 3 (fix round 2): `go fill(4, 10)` must
-        // dispatch to the monomorphized instance symbol (`fill__n4`), never the
-        // bare name — a plain comptime-param function's template is never
-        // emitted under its bare name, so codegen_resolve_callee below would
-        // fail with a misleading "Undefined identifier 'fill'". The go
-        // statement's call was type-checked (type_check_go_stmt), so
-        // comptime_value_args is established and captured per ast.h's
-        // invariant. The instance value is a real LLVM function
-        // (LLVMIsAFunction holds), so the arg-boxing/thunk path below handles
-        // it like any other direct top-level callee — the comptime argument
-        // stays an ordinary boxed parameter at the call boundary (it is a
-        // constant only INSIDE the specialized body). Reached only when the
-        // combined branch above did NOT fire (call->type_arg_count == 0
-        // here), by construction of this if/else-if/else-if chain.
-        IdentifierNode* cid = (IdentifierNode*)call->function;
-        char* csym = codegen_mangle_comptime_instance(cid->name,
-            call->comptime_value_args, call->comptime_value_arg_count);
-        LLVMValueRef inst = csym ? LLVMGetNamedFunction(codegen->module, csym) : NULL;
-        free(csym);
-        if (inst) {
-            Variable* cvar = type_checker_lookup_variable(checker, cid->name);
-            func_val = value_info_new(cid->name, inst, cvar ? cvar->type : NULL);
-        }
+    if (!go_resolve_instance(codegen, checker, call, &func_val)) {
+        return 0;
     }
-
     // Resolve the target function value and its type. Task 2 (universal
     // fat-pointer function values): MUST go through codegen_resolve_callee
     // (call_codegen.c), NOT codegen_generate_expression directly. A bare
@@ -2800,207 +3401,34 @@ int codegen_generate_go_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNo
     // requires it. Calling codegen_generate_expression directly would hit
     // codegen_generate_identifier's fat-pointer VALUE-wrapping fallback for
     // ANY bare function name, breaking every `go namedFunc(...)` golden.
-    // This keeps the arg-boxing path below byte-for-byte unchanged for the
+    // This keeps the arg-boxing path byte-for-byte unchanged for the
     // one shape it supports; anything else still yields a function VALUE
     // and is still cleanly rejected by the LLVMIsAFunction check (pre-Task-2
     // this could crash instead — see the Task 2 report's crash-site #1).
     if (!func_val) {
         func_val = codegen_resolve_callee(codegen, checker, call->function);
     }
-    if (!func_val) return 0;
+    if (!func_val) {
+        return 0;
+    }
     LLVMValueRef callee = func_val->llvm_value;
 
-    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-
-    // M8 restriction (relaxed by Task 3 below): a direct top-level function
-    // target calls unconditionally unchanged via the arg-boxing/thunk path
-    // that follows this if/else. Anything else — a func literal or a local
+    // M8 restriction (relaxed by Task 3): a direct top-level function
+    // target calls unconditionally unchanged via the arg-boxing/thunk path.
+    // Anything else — a func literal or a local
     // variable/param/selector/index holding a function VALUE — is handled
-    // by the shape-equivalence spawn below instead of being rejected
+    // by the shape-equivalence spawn instead of being rejected
     // outright (bound methods still fall through to codegen_resolve_
     // callee's own "not found" error before ever reaching here — see the
     // task report).
+    int ok;
     if (!callee || !LLVMIsAFunction(callee)) {
-        // Task 3: `go <zero-arg VOID function value>()`. The universal
-        // fat-pointer pair `{fn_ptr, env_ptr}` (call_codegen.c's
-        // representation for every non-direct function value, including a
-        // func literal's captured closure) is EXACTLY the runtime's
-        // required `void(*)(void*)` goroutine-thunk shape whenever the
-        // callee takes zero arguments and returns nothing: extract fn_ptr/
-        // env_ptr and spawn `goo_go(fn_ptr, env_ptr)` directly — no boxing,
-        // no per-call-site thunk synthesis needed (unlike the named-
-        // function path below, which exists to ADAPT an arbitrary
-        // signature to that same shape). A captured variable's slot was
-        // already heap-promoted at its declaration site (Task 2), so it
-        // safely outlives this frame across the goroutine boundary.
-        //
-        // Go itself discards a go-statement's call result, so a non-void
-        // callee is rejected rather than silently dropping the value (see
-        // also `go vet`'s unused-result-style diagnostics for discarded
-        // calls). An argument-carrying value/literal target is a distinct,
-        // separately out-of-scope case (needs either boxing this
-        // representation's env alongside the arg box, or wrapping in an
-        // adapter thunk) — rejected with its own message; capturing the
-        // values into the closure instead is the workaround today.
-        if (call->args) {
-            codegen_error(codegen, stmt->pos,
-                          "go with argument-carrying function values is not "
-                          "yet supported; capture the values instead");
-            value_info_free(func_val);
-            return 0;
-        }
-
-        Type* callee_type = func_val->goo_type;
-        if (!callee_type || callee_type->kind != TYPE_FUNCTION ||
-            !callee_type->data.function.return_type ||
-            callee_type->data.function.return_type->kind != TYPE_VOID) {
-            codegen_error(codegen, stmt->pos,
-                          "go: only void-returning function values are "
-                          "supported (the result would be discarded)");
-            value_info_free(func_val);
-            return 0;
-        }
-
-        // codegen_generate_selector_expr / codegen_generate_index_expr (and
-        // an identifier naming a local var/param) return a func-typed
-        // field/element/slot as its ADDRESS (is_lvalue=1) — load the pair
-        // through the goo type before extracting, mirroring the general
-        // indirect-call site (call_codegen.c). A func literal's value
-        // (is_lvalue=0, the common `go func(){...}()` shape) is already the
-        // pair itself and needs no load.
-        LLVMValueRef pair_val = callee;
-        if (func_val->is_lvalue) {
-            LLVMTypeRef pair_ty = codegen_type_to_llvm(codegen, callee_type);
-            if (!pair_ty) {
-                codegen_error(codegen, stmt->pos,
-                              "internal: cannot lower go target's function-value type");
-                value_info_free(func_val);
-                return 0;
-            }
-            pair_val = LLVMBuildLoad2(codegen->builder, pair_ty, pair_val, "go_funcval_load");
-        }
-
-        LLVMValueRef fn_ptr  = LLVMBuildExtractValue(codegen->builder, pair_val, 0, "go_funcval_fn");
-        LLVMValueRef env_ptr = LLVMBuildExtractValue(codegen->builder, pair_val, 1, "go_funcval_env");
-
-        // Same `void(*)(void*)` thunk type the named-function path below
-        // builds for goo_go's first parameter — built independently here
-        // (LLVM literal function types are uniqued per-context, so this is
-        // the identical LLVMTypeRef either way) since this branch returns
-        // before reaching that shared declaration.
-        LLVMTypeRef thunk_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &void_ptr_type, 1, 0);
-        LLVMTypeRef goo_go_params[] = { LLVMPointerType(thunk_ty, 0), void_ptr_type };
-        LLVMTypeRef goo_go_type = LLVMFunctionType(void_ptr_type, goo_go_params, 2, 0);
-        LLVMValueRef goo_go_func = LLVMGetNamedFunction(codegen->module, "goo_go");
-        if (!goo_go_func) goo_go_func = LLVMAddFunction(codegen->module, "goo_go", goo_go_type);
-
-        LLVMValueRef spawn_args[] = { fn_ptr, env_ptr };
-        LLVMBuildCall2(codegen->builder, goo_go_type, goo_go_func, spawn_args, 2, "");
-
-        value_info_free(func_val);
-        return 1;
+        ok = go_function_value(codegen, stmt, call, func_val);
+    } else {
+        ok = go_named_function(codegen, checker, stmt, func_val);
     }
-    LLVMTypeRef callee_ty = LLVMGlobalGetValueType(callee);
-
-    // Evaluate the call arguments (in the caller's block), with the conversions
-    // of a plain call. Each one is a value, taken now (Go semantics). A variadic
-    // pack is on the heap, because the goroutine can live longer than this
-    // function.
-    LLVMValueRef* args = NULL;
-    size_t argc = 0;
-    if (!codegen_hold_args(codegen, checker, call) ||
-        !codegen_emit_call_args(codegen, checker, call, func_val->goo_type, &args, &argc)) {
-        value_info_free(func_val);
-        return 0;
-    }
-    GoBox box = {0};
-    for (size_t i = 0; i < argc; i++) {
-        go_box_push(&box, args[i], NULL);
-    }
-    free(args);
-    box.arg_count = box.count;
-    if (!go_box_retain_held(codegen, go_stmt->call, &box)) {
-        codegen_error(codegen, stmt->pos,
-                      "internal: cannot retain the arguments of a go statement");
-        free(box.items);
-        value_info_free(func_val);
-        return 0;
-    }
-
-    // Heap-box them. boxed stays null when there is nothing to carry.
-    LLVMValueRef boxed = LLVMConstNull(void_ptr_type);
-    LLVMTypeRef box_struct = NULL;
-    if (box.count > 0) {
-        box_struct = go_box_struct_type(ctx, &box);
-
-        LLVMValueRef box_size = LLVMSizeOf(box_struct);  // i64 target-size constant
-        boxed = codegen_emit_alloc(codegen, box_size, ALLOC_KIND_DEFAULT, NULL);
-
-        for (size_t i = 0; i < box.count; i++) {
-            LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, box_struct, boxed,
-                                                     (unsigned)i, "go_arg_ptr");
-            LLVMBuildStore(codegen->builder, box.items[i].value, field);
-        }
-    }
-
-    // Emit the per-call-site thunk in its own function, saving/restoring the
-    // shared builder's insert position so the caller's IR stream is untouched.
-    static unsigned thunk_counter = 0;
-    char thunk_name[32];
-    snprintf(thunk_name, sizeof(thunk_name), "__goo_thunk_%u", thunk_counter++);
-
-    LLVMTypeRef thunk_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &void_ptr_type, 1, 0);
-    LLVMValueRef thunk_fn = LLVMAddFunction(codegen->module, thunk_name, thunk_ty);
-    LLVMSetLinkage(thunk_fn, LLVMInternalLinkage);
-
-    LLVMBasicBlockRef saved_block = LLVMGetInsertBlock(codegen->builder);
-    LLVMBasicBlockRef thunk_entry = LLVMAppendBasicBlockInContext(ctx, thunk_fn, "entry");
-    LLVMPositionBuilderAtEnd(codegen->builder, thunk_entry);
-
-    LLVMValueRef box_param = LLVMGetParam(thunk_fn, 0);  // i8*
-    // One more than the values: `go f()` has none, and calloc(0) may answer NULL. The
-    // call takes only the first arg_count of them.
-    LLVMValueRef* call_args = xcalloc(box.count + 1U, sizeof(LLVMValueRef));
-    // From here the values are the thunk's own loads, not the caller's.
-    for (size_t i = 0; i < box.count; i++) {
-        LLVMValueRef field = LLVMBuildStructGEP2(codegen->builder, box_struct, box_param,
-                                                 (unsigned)i, "ld_arg_ptr");
-        LLVMTypeRef fty = LLVMStructGetTypeAtIndex(box_struct, (unsigned)i);
-        call_args[i] = LLVMBuildLoad2(codegen->builder, fty, field, "ld_arg");
-        box.items[i].value = call_args[i];
-    }
-    // Call the real function; any return value is discarded (Go semantics).
-    LLVMBuildCall2(codegen->builder, callee_ty, callee, call_args, (unsigned)box.arg_count, "");
-    free(call_args);
-
-    // The function kept nothing (ESCAPE_REASON_GO_SHARED), so the goroutine's
-    // references end here. A failed release is a leak, never a free too many.
-    for (size_t i = box.arg_count; i < box.count; i++) {
-        (void)codegen_arc_release_object(codegen, box.items[i].value, box.items[i].dtor);
-    }
-
-    if (box.count > 0) {
-        LLVMTypeRef free_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &void_ptr_type, 1, 0);
-        LLVMValueRef free_fn = LLVMGetNamedFunction(codegen->module, "goo_free");
-        if (!free_fn) free_fn = LLVMAddFunction(codegen->module, "goo_free", free_ty);
-        LLVMBuildCall2(codegen->builder, free_ty, free_fn, &box_param, 1, "");
-    }
-    free(box.items);
-    LLVMBuildRetVoid(codegen->builder);
-
-    // Back to the caller's block to emit the spawn.
-    LLVMPositionBuilderAtEnd(codegen->builder, saved_block);
-
-    LLVMTypeRef goo_go_params[] = { LLVMPointerType(thunk_ty, 0), void_ptr_type };
-    LLVMTypeRef goo_go_type = LLVMFunctionType(void_ptr_type, goo_go_params, 2, 0);
-    LLVMValueRef goo_go_func = LLVMGetNamedFunction(codegen->module, "goo_go");
-    if (!goo_go_func) goo_go_func = LLVMAddFunction(codegen->module, "goo_go", goo_go_type);
-
-    LLVMValueRef spawn_args[] = { thunk_fn, boxed };
-    LLVMBuildCall2(codegen->builder, goo_go_type, goo_go_func, spawn_args, 2, "");
-
     value_info_free(func_val);
-    return 1;
+    return ok;
 #endif
 }
 
@@ -3472,19 +3900,330 @@ int codegen_generate_defer_stmt(CodeGenerator* codegen, TypeChecker* checker, AS
 #endif
 }
 
+#if LLVM_AVAILABLE
+// The LLVM values of one select statement, one slot per case.
+typedef struct {
+    size_t case_count;
+    LLVMValueRef cases_array;       // the goo_select_case_t table
+    LLVMBasicBlockRef* case_blocks;
+    // gofmt-syntax-b Task 4 (P1.10): the receive `recv_space` alloca
+    // codegen_setup_select_case builds for each receive case (calloc'd to
+    // all-NULL so send cases and the default's unused slot stay NULL — a
+    // binding can only exist on a receive case, enforced in the type
+    // checker). The dispatch loop reads back through this array to
+    // copy the ALREADY-RECEIVED value into the bound name/lvalue — goo_select
+    // has already performed the one and only receive by the time any case
+    // block runs, so this is a plain load, never a second goo_chan_recv.
+    LLVMValueRef* recv_spaces;
+    LLVMBasicBlockRef default_block; // NULL when there is no default case
+    LLVMBasicBlockRef end_block;
+    int has_default;
+} SelectTable;
+
+// `goo_select(cases, case_count, timeout_ns)`.
+static LLVMValueRef emit_goo_select(CodeGenerator* codegen, LLVMValueRef cases,
+                                    unsigned long long case_count, unsigned long long timeout_ns,
+                                    const char* result_name) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMValueRef select_func = codegen_get_select_function(codegen);
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    LLVMTypeRef i64_ty = LLVMInt64TypeInContext(ctx);
+    LLVMTypeRef param_types[] = {
+        void_ptr_type,   // goo_select_case_t* cases
+        i64_ty,          // size_t num_cases
+        i64_ty           // int64_t timeout_ns
+    };
+    LLVMTypeRef func_type = LLVMFunctionType(LLVMInt32TypeInContext(ctx), param_types, 3, 0);
+    LLVMValueRef args[] = { cases, LLVMConstInt(i64_ty, case_count, 0),
+                            LLVMConstInt(i64_ty, timeout_ns, 0) };
+    return LLVMBuildCall2(codegen->builder, func_type, select_func, args, 3, result_name);
+}
+
+// The block of the default case, and its inactive slot.
+static void select_default_case(CodeGenerator* codegen, SelectTable* table, size_t case_index) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
+    table->has_default = 1;
+    table->default_block =
+        LLVMAppendBasicBlockInContext(ctx, codegen->current_function, "select_default");
+    table->case_blocks[case_index] = table->default_block;
+
+    // Mark this slot inactive: goo_select skips cases whose channel is
+    // NULL, so the default never counts as "ready" during polling.
+    LLVMValueRef d_idx = LLVMConstInt(LLVMInt64TypeInContext(ctx), case_index, 0);
+    LLVMValueRef d_slot = LLVMBuildGEP2(codegen->builder, select_case_type, table->cases_array,
+                                        &d_idx, 1, "default_slot");
+    LLVMValueRef d_chan = LLVMBuildStructGEP2(codegen->builder, select_case_type, d_slot, 0,
+                                              "default_chan_field");
+    LLVMBuildStore(codegen->builder,
+                   LLVMConstNull(LLVMPointerType(LLVMInt8TypeInContext(ctx), 0)), d_chan);
+}
+
+// Make the block of each case, and fill its slot of the table.
+static bool select_prepare_cases(CodeGenerator* codegen, TypeChecker* checker, ASTNode* cases,
+                                 SelectTable* table) {
+    ASTNode* case_node = cases;
+    size_t case_index = 0;
+    while (case_node && case_index < table->case_count) {
+        SelectCaseNode* select_case = (SelectCaseNode*)case_node;
+
+        if (select_case->comm == NULL) {
+            if (table->has_default) {
+                codegen_error(codegen, case_node->pos,
+                              "Select statement can only have one default case");
+                return false;
+            }
+            select_default_case(codegen, table, case_index);
+        } else {
+            // Regular case
+            char case_name[40];  // "select_case_" plus a 20-digit size_t plus NUL
+            snprintf(case_name, sizeof(case_name), "select_case_%zu", case_index);
+            table->case_blocks[case_index] = LLVMAppendBasicBlockInContext(
+                codegen->context, codegen->current_function, case_name);
+
+            // Setup select case data
+            if (!codegen_setup_select_case(codegen, checker, table->cases_array, case_index,
+                                           select_case, &table->recv_spaces[case_index])) {
+                return false;
+            }
+        }
+
+        case_node = case_node->next;
+        case_index++;
+    }
+    return true;
+}
+
+// Call goo_select to determine which case is ready, and switch on the result.
+static void select_dispatch(CodeGenerator* codegen, const ASTNode* cases,
+                            const SelectTable* table) {
+    // We pass the FULL case count (the default's slot is skipped at runtime via
+    // its NULL channel) so the returned index lines up with case_blocks[].
+    // timeout encodes blocking
+    // policy: 0 => non-blocking because a default is present (fire it if nothing
+    // is ready); -1 => block until a case becomes ready.
+    LLVMValueRef selected_case = emit_goo_select(
+        codegen, table->cases_array, table->case_count,
+        table->has_default ? 0ULL : (unsigned long long)(-1LL), "selected_case");
+
+    // Create switch based on the result. -1 (nothing ready, default present) and
+    // any unmatched value fall through to the default (or end) block.
+    LLVMValueRef switch_inst = LLVMBuildSwitch(
+        codegen->builder, selected_case,
+        table->has_default ? table->default_block : table->end_block,
+        (unsigned)table->case_count);
+
+    size_t case_index = 0;
+    const ASTNode* case_node = cases;
+    while (case_node && case_index < table->case_count) {
+        const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+
+        if (select_case->comm != NULL) {
+            // Regular case - add to switch (full-list index matches the runtime).
+            LLVMValueRef case_val =
+                LLVMConstInt(LLVMInt32TypeInContext(codegen->context), case_index, 0);
+            LLVMAddCase(switch_inst, case_val, table->case_blocks[case_index]);
+        }
+
+        case_node = case_node->next;
+        case_index++;
+    }
+}
+
+// `case name := <-ch`: a fresh alloca, scoped to this case body (mirrors
+// the if-let / multi-assign short-decl binding pattern elsewhere in this
+// file). The value table is truncated back after the body, so this binding
+// does not leak into a later case or past the select.
+static void select_declare_binding(CodeGenerator* codegen, TypeChecker* checker,
+                                   const ASTNode* case_node, LLVMValueRef loaded,
+                                   Type* elem_type) {
+    const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+    LLVMValueRef slot = codegen_alloc_local(codegen, LLVMTypeOf(loaded), select_case->bind_name);
+    LLVMBuildStore(codegen->builder, loaded, slot);
+    ValueInfo* vi = value_info_new(select_case->bind_name, slot, elem_type);
+    vi->is_lvalue = 1;
+    vi->is_initialized = 1;
+    vscope_add(codegen, vi);
+    // Keep the checker scope equal, as every other binding
+    // does. Without it, a later re-check of the name finds an
+    // outer variable or nothing.
+    Variable* cv = variable_new(select_case->bind_name, elem_type, case_node->pos);
+    if (cv) {
+        cv->is_initialized = 1;
+        scope_add_variable(checker->current_scope, cv);
+    }
+}
+
+// `case name = <-ch`: store into the existing variable's alloca. The
+// type checker already proved bind_name is a declared,
+// type-compatible variable in an enclosing scope.
+static bool select_assign_binding(CodeGenerator* codegen, TypeChecker* checker,
+                                  const ASTNode* case_node, LLVMValueRef loaded,
+                                  Type* elem_type) {
+    const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+    ValueInfo* existing = codegen_lookup_value(codegen, select_case->bind_name);
+    if (!existing || !existing->is_lvalue) {
+        codegen_error(codegen, case_node->pos,
+                      "select case: '%s' is not an assignable variable",
+                      select_case->bind_name);
+        return false;
+    }
+    ValueInfo received = {.llvm_value = loaded, .goo_type = elem_type};
+    if (!fit_value_to_slot(codegen, checker, existing->goo_type, NULL, &received,
+                           case_node->pos)) {
+        return false;
+    }
+    LLVMBuildStore(codegen->builder, received.llvm_value, existing->llvm_value);
+    return true;
+}
+
+// gofmt-syntax-b Task 4 (P1.10): copy the already-received value into
+// the bound name/lvalue BEFORE the body runs. goo_select has already
+// performed the ONE AND ONLY receive for this case (`recv_space` is the
+// buffer codegen_setup_select_case wrote it into) — this
+// is a plain load + store/alloca, never a second goo_chan_recv (the
+// P0.1 miscompile class). `recv_space` is NULL for every
+// case that arc's pre-existing fixtures exercised (no bind_name), so
+// this is a no-op for them.
+static bool select_bind_received(CodeGenerator* codegen, TypeChecker* checker,
+                                 const ASTNode* case_node, LLVMValueRef recv_space) {
+    const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+    if (!select_case->bind_name || !recv_space) {
+        return true;
+    }
+    // `_` is a discard, like every other short-decl form (mirrors
+    // the type checker's skip-declare-for-`_`) — the receive
+    // already happened via goo_select; nothing further to bind.
+    if (select_case->is_declare && strcmp(select_case->bind_name, "_") == 0) {
+        return true;
+    }
+    Type* elem_type = select_case->comm->node_type;
+    LLVMTypeRef elem_llvm = elem_type
+        ? codegen_type_to_llvm(codegen, elem_type)
+        // mirrors select_recv_operand's own i32 fallback
+        : LLVMInt32TypeInContext(codegen->context);
+    LLVMValueRef loaded =
+        LLVMBuildLoad2(codegen->builder, elem_llvm, recv_space, "select_bind_load");
+    if (select_case->is_declare) {
+        select_declare_binding(codegen, checker, case_node, loaded, elem_type);
+        return true;
+    }
+    return select_assign_binding(codegen, checker, case_node, loaded, elem_type);
+}
+
+// Generate one case block. After a failure the value table keeps its entries.
+static bool select_case_body(CodeGenerator* codegen, TypeChecker* checker,
+                             const ASTNode* case_node, const SelectTable* table,
+                             size_t case_index) {
+    const SelectCaseNode* select_case = (const SelectCaseNode*)case_node;
+    LLVMPositionBuilderAtEnd(codegen->builder, table->case_blocks[case_index]);
+
+    // Case scope: a `:=` bind must not outlive this case's body —
+    // neither past the select (if it shadows an outer variable) nor into
+    // a later case's body of the same select (codegen emits every case
+    // block regardless of which one runs at runtime, so an untruncated
+    // value table lets a later case's lookup see an earlier case's
+    // never-stored alloca). Snapshot the high-water mark now and
+    // truncate back after the body, same mechanism as the match-arm
+    // teardown in composite_codegen.c and the block-stmt teardown
+    // in this file — the type checker already guarantees no legal
+    // cross-case reference to this binding exists, so truncation alone
+    // (no explicit lookup needed) is safe.
+    size_t pre_case_vt_size = vscope_enter(codegen);
+
+    scope_push(checker);
+    if (!select_bind_received(codegen, checker, case_node, table->recv_spaces[case_index])) {
+        scope_pop(checker);
+        return false;
+    }
+    const int body_ok = generate_scoped_statements(codegen, checker, select_case->body);
+    scope_pop(checker);
+    if (!body_ok) {
+        return false;
+    }
+
+    // Branch to end, unless the body already terminated (e.g. return/break).
+    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
+        LLVMBuildBr(codegen->builder, table->end_block);
+    }
+
+    // Restore the value table: this case's `:=` bind (if any) must not
+    // be visible to the next case's bind/body codegen, nor after the
+    // select once the last case is done.
+    vscope_exit(codegen, pre_case_vt_size);
+    return true;
+}
+
+static bool select_case_bodies(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                               const SelectTable* table) {
+    // `break` inside a select case must terminate the SELECT (Go semantics),
+    // not the enclosing loop. Push a break-only scope targeting end_block;
+    // `continue` still threads through to the enclosing loop (or errors if none).
+    if (!cfctx_push_break_scope(&codegen->cfctx, table->end_block)) {
+        codegen_error(codegen, stmt->pos, "select nested too deeply for break handling");
+        return false;
+    }
+
+    size_t case_index = 0;
+    const ASTNode* case_node = ((const SelectStmtNode*)stmt)->cases;
+    while (case_node && case_index < table->case_count) {
+        if (!select_case_body(codegen, checker, case_node, table, case_index)) {
+            cfctx_pop(&codegen->cfctx);
+            return false;
+        }
+        case_node = case_node->next;
+        case_index++;
+    }
+    cfctx_pop(&codegen->cfctx);
+    return true;
+}
+
+// A select with at least one case.
+static int select_with_cases(CodeGenerator* codegen, TypeChecker* checker, const ASTNode* stmt,
+                             size_t case_count) {
+    ASTNode* cases = ((const SelectStmtNode*)stmt)->cases;
+    // Create array of select cases (one slot per case; the default case's slot
+    // is marked inactive with a NULL channel so the runtime skips it). All types
+    // are built in codegen->context — the same fix M7 applied to channels.
+    SelectTable table = {.case_count = case_count};
+    LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
+    table.cases_array = codegen_create_entry_alloca(
+        codegen, LLVMArrayType(select_case_type, (unsigned)case_count), "select_cases");
+
+    // Create basic blocks for each case and the end
+    table.case_blocks = xcalloc(case_count, sizeof(LLVMBasicBlockRef));
+    table.recv_spaces = calloc(case_count, sizeof(LLVMValueRef));
+    table.end_block = LLVMAppendBasicBlockInContext(codegen->context, codegen->current_function,
+                                                    "select_end");
+
+    int ok = 0;
+    if (select_prepare_cases(codegen, checker, cases, &table)) {
+        select_dispatch(codegen, cases, &table);
+        if (select_case_bodies(codegen, checker, stmt, &table)) {
+            // Position builder at end block
+            LLVMPositionBuilderAtEnd(codegen->builder, table.end_block);
+            ok = 1;
+        }
+    }
+    free(table.case_blocks);
+    free(table.recv_spaces);
+    return ok;
+}
+#endif
+
 int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, ASTNode* stmt) {
 #if !LLVM_AVAILABLE
     codegen_error(codegen, stmt->pos, "LLVM support not available for select statements");
     return 0;
 #else
-    if (!codegen || !checker || !stmt || stmt->type != AST_SELECT_STMT) return 0;
-
-    LLVMContextRef ctx = codegen->context;
-    SelectStmtNode* select_stmt = (SelectStmtNode*)stmt;
+    if (!codegen || !checker || !stmt || stmt->type != AST_SELECT_STMT) {
+        return 0;
+    }
 
     // Count the number of cases
+    SelectStmtNode* select_stmt = (SelectStmtNode*)stmt;
     size_t case_count = 0;
-    ASTNode* case_node = select_stmt->cases;
+    const ASTNode* case_node = select_stmt->cases;
     while (case_node) {
         case_count++;
         case_node = case_node->next;
@@ -3495,266 +4234,15 @@ int codegen_generate_select_stmt(CodeGenerator* codegen, TypeChecker* checker, A
         // negative timeout parks the caller and never returns, so no select
         // table or case block is built. A default-only select has one slot
         // (case_count == 1), so it never reaches this branch.
-        LLVMValueRef block_fn = codegen_get_select_function(codegen);
-        LLVMTypeRef bp = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-        LLVMTypeRef bi64 = LLVMInt64TypeInContext(ctx);
-        LLVMTypeRef bparams[] = { bp, bi64, bi64 };
-        LLVMTypeRef bfty = LLVMFunctionType(LLVMInt32TypeInContext(ctx), bparams, 3, 0);
-        LLVMValueRef bargs[] = { LLVMConstNull(bp), LLVMConstInt(bi64, 0, 0),
-                                 LLVMConstInt(bi64, (unsigned long long)(-1LL), 0) };
-        LLVMBuildCall2(codegen->builder, bfty, block_fn, bargs, 3, "select_block_forever");
+        LLVMTypeRef bp = LLVMPointerType(LLVMInt8TypeInContext(codegen->context), 0);
+        emit_goo_select(codegen, LLVMConstNull(bp), 0, (unsigned long long)(-1LL),
+                        "select_block_forever");
         return 1;
     }
 
     // The empty-select branch above returned, so every path here has a case slot.
     GOO_ASSERT(case_count > 0);
-
-    // Create array of select cases (one slot per case; the default case's slot
-    // is marked inactive with a NULL channel so the runtime skips it). All types
-    // are built in codegen->context — the same fix M7 applied to channels.
-    LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
-    LLVMValueRef cases_array = codegen_create_entry_alloca(codegen,
-                                                   LLVMArrayType(select_case_type, (unsigned)case_count),
-                                                   "select_cases");
-
-    // Create basic blocks for each case and the end
-    LLVMBasicBlockRef* case_blocks = xcalloc(case_count, sizeof(LLVMBasicBlockRef));
-    // gofmt-syntax-b Task 4 (P1.10): the receive `recv_space` alloca
-    // codegen_setup_select_case builds for each receive case (calloc'd to
-    // all-NULL so send cases and the default's unused slot stay NULL — a
-    // binding can only exist on a receive case, enforced in the type
-    // checker). The dispatch loop below reads back through this array to
-    // copy the ALREADY-RECEIVED value into the bound name/lvalue — goo_select
-    // has already performed the one and only receive by the time any case
-    // block runs, so this is a plain load, never a second goo_chan_recv.
-    LLVMValueRef* recv_spaces = calloc(case_count, sizeof(LLVMValueRef));
-    LLVMBasicBlockRef default_block = NULL;
-    LLVMBasicBlockRef end_block = LLVMAppendBasicBlockInContext(ctx, codegen->current_function, "select_end");
-
-    // Generate case blocks
-    case_node = select_stmt->cases;
-    size_t case_index = 0;
-    int has_default = 0;
-    
-    while (case_node && case_index < case_count) {
-        SelectCaseNode* select_case = (SelectCaseNode*)case_node;
-        
-        if (select_case->comm == NULL) {
-            // Default case
-            if (has_default) {
-                codegen_error(codegen, case_node->pos, "Select statement can only have one default case");
-                free(case_blocks);
-                free(recv_spaces);
-                return 0;
-            }
-            has_default = 1;
-            default_block = LLVMAppendBasicBlockInContext(ctx, codegen->current_function, "select_default");
-            case_blocks[case_index] = default_block;
-
-            // Mark this slot inactive: goo_select skips cases whose channel is
-            // NULL, so the default never counts as "ready" during polling.
-            LLVMValueRef d_idx = LLVMConstInt(LLVMInt64TypeInContext(ctx), case_index, 0);
-            LLVMValueRef d_slot = LLVMBuildGEP2(codegen->builder, select_case_type, cases_array,
-                                                &d_idx, 1, "default_slot");
-            LLVMValueRef d_chan = LLVMBuildStructGEP2(codegen->builder, select_case_type, d_slot, 0,
-                                                      "default_chan_field");
-            LLVMBuildStore(codegen->builder,
-                           LLVMConstNull(LLVMPointerType(LLVMInt8TypeInContext(ctx), 0)), d_chan);
-        } else {
-            // Regular case
-            char case_name[40];  // "select_case_" plus a 20-digit size_t plus NUL
-            snprintf(case_name, sizeof(case_name), "select_case_%zu", case_index);
-            case_blocks[case_index] = LLVMAppendBasicBlockInContext(ctx, codegen->current_function, case_name);
-
-            // Setup select case data
-            if (!codegen_setup_select_case(codegen, checker, cases_array, case_index, select_case,
-                                            &recv_spaces[case_index])) {
-                free(case_blocks);
-                free(recv_spaces);
-                return 0;
-            }
-        }
-        
-        case_node = case_node->next;
-        case_index++;
-    }
-    
-    // Call goo_select to determine which case is ready. We pass the FULL case
-    // count (the default's slot is skipped at runtime via its NULL channel) so
-    // the returned index lines up with case_blocks[]. timeout encodes blocking
-    // policy: 0 => non-blocking because a default is present (fire it if nothing
-    // is ready); -1 => block until a case becomes ready.
-    LLVMValueRef select_func = codegen_get_select_function(codegen);
-    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-    LLVMTypeRef i64_ty = LLVMInt64TypeInContext(ctx);
-    LLVMTypeRef param_types[] = {
-        void_ptr_type,   // goo_select_case_t* cases
-        i64_ty,          // size_t num_cases
-        i64_ty           // int64_t timeout_ns
-    };
-    LLVMTypeRef func_type = LLVMFunctionType(LLVMInt32TypeInContext(ctx), param_types, 3, 0);
-
-    LLVMValueRef case_count_val = LLVMConstInt(i64_ty, case_count, 0);
-    LLVMValueRef timeout_val = LLVMConstInt(i64_ty,
-                                            has_default ? 0ULL : (unsigned long long)(-1LL), 0);
-
-    LLVMValueRef args[] = { cases_array, case_count_val, timeout_val };
-    LLVMValueRef selected_case = LLVMBuildCall2(codegen->builder, func_type, select_func, args, 3, "selected_case");
-
-    // Create switch based on the result. -1 (nothing ready, default present) and
-    // any unmatched value fall through to the default (or end) block.
-    LLVMValueRef switch_inst = LLVMBuildSwitch(codegen->builder, selected_case,
-                                               has_default ? default_block : end_block,
-                                               (unsigned)case_count);
-
-    // Add cases to switch
-    case_index = 0;
-    case_node = select_stmt->cases;
-    while (case_node && case_index < case_count) {
-        SelectCaseNode* select_case = (SelectCaseNode*)case_node;
-
-        if (select_case->comm != NULL) {
-            // Regular case - add to switch (full-list index matches the runtime).
-            LLVMValueRef case_val = LLVMConstInt(LLVMInt32TypeInContext(ctx), case_index, 0);
-            LLVMAddCase(switch_inst, case_val, case_blocks[case_index]);
-        }
-
-        case_node = case_node->next;
-        case_index++;
-    }
-    
-    // `break` inside a select case must terminate the SELECT (Go semantics),
-    // not the enclosing loop. Push a break-only scope targeting end_block;
-    // `continue` still threads through to the enclosing loop (or errors if none).
-    if (!cfctx_push_break_scope(&codegen->cfctx, end_block)) {
-        codegen_error(codegen, stmt->pos, "select nested too deeply for break handling");
-        free(case_blocks);
-        free(recv_spaces);
-        return 0;
-    }
-
-    // Generate code for each case block
-    case_index = 0;
-    case_node = select_stmt->cases;
-    while (case_node && case_index < case_count) {
-        SelectCaseNode* select_case = (SelectCaseNode*)case_node;
-
-        LLVMPositionBuilderAtEnd(codegen->builder, case_blocks[case_index]);
-
-        // Case scope: a `:=` bind above must not outlive this case's body —
-        // neither past the select (if it shadows an outer variable) nor into
-        // a later case's body of the same select (codegen emits every case
-        // block regardless of which one runs at runtime, so an untruncated
-        // value table lets a later case's lookup see an earlier case's
-        // never-stored alloca). Snapshot the high-water mark now and
-        // truncate back after the body, same mechanism as the match-arm
-        // teardown in composite_codegen.c and the block-stmt teardown above
-        // in this file — the type checker already guarantees no legal
-        // cross-case reference to this binding exists, so truncation alone
-        // (no explicit lookup needed) is safe.
-        size_t pre_case_vt_size = vscope_enter(codegen);
-
-        // gofmt-syntax-b Task 4 (P1.10): copy the already-received value into
-        // the bound name/lvalue BEFORE the body runs. goo_select has already
-        // performed the ONE AND ONLY receive for this case (recv_spaces[case_
-        // index] is the buffer codegen_setup_select_case wrote it into) — this
-        // is a plain load + store/alloca, never a second goo_chan_recv (the
-        // P0.1 miscompile class). recv_spaces[case_index] is NULL for every
-        // case this arc's pre-existing fixtures exercise (no bind_name), so
-        // this block is a no-op for them.
-        scope_push(checker);
-        if (select_case->bind_name && recv_spaces[case_index]) {
-            // `_` is a discard, like every other short-decl form (mirrors
-            // the type checker's skip-declare-for-`_` above) — the receive
-            // already happened via goo_select; nothing further to bind.
-            if (!(select_case->is_declare && strcmp(select_case->bind_name, "_") == 0)) {
-                Type* elem_type = select_case->comm->node_type;
-                LLVMTypeRef elem_llvm = elem_type
-                    ? codegen_type_to_llvm(codegen, elem_type)
-                    // mirrors codegen_setup_select_case's own i32 fallback
-                    : LLVMInt32TypeInContext(ctx);
-                LLVMValueRef loaded = LLVMBuildLoad2(codegen->builder, elem_llvm,
-                                                     recv_spaces[case_index], "select_bind_load");
-                if (select_case->is_declare) {
-                    // `:=` — fresh alloca, scoped to this case body (mirrors
-                    // the if-let / multi-assign short-decl binding pattern
-                    // elsewhere in this file). The value table is truncated
-                    // back to pre_case_vt_size after the body below, so this
-                    // binding does not leak into a later case or past the
-                    // select.
-                    LLVMValueRef slot = codegen_alloc_local(codegen, elem_llvm, select_case->bind_name);
-                    LLVMBuildStore(codegen->builder, loaded, slot);
-                    ValueInfo* vi = value_info_new(select_case->bind_name, slot, elem_type);
-                    vi->is_lvalue = 1;
-                    vi->is_initialized = 1;
-                    vscope_add(codegen, vi);
-                    // Keep the checker scope equal, as every other binding
-                    // does. Without it, a later re-check of the name finds an
-                    // outer variable or nothing.
-                    Variable* cv = variable_new(select_case->bind_name, elem_type, case_node->pos);
-                    if (cv) {
-                        cv->is_initialized = 1;
-                        scope_add_variable(checker->current_scope, cv);
-                    }
-                } else {
-                    // `=` — store into the existing variable's alloca. The
-                    // type checker already proved bind_name is a declared,
-                    // type-compatible variable in an enclosing scope.
-                    ValueInfo* existing = codegen_lookup_value(codegen, select_case->bind_name);
-                    if (!existing || !existing->is_lvalue) {
-                        codegen_error(codegen, case_node->pos,
-                                     "select case: '%s' is not an assignable variable",
-                                     select_case->bind_name);
-                        scope_pop(checker);
-                        cfctx_pop(&codegen->cfctx);
-                        free(case_blocks);
-                        free(recv_spaces);
-                        return 0;
-                    }
-                    ValueInfo received = {.llvm_value = loaded, .goo_type = elem_type};
-                    if (!fit_value_to_slot(codegen, checker, existing->goo_type, NULL, &received,
-                                           case_node->pos)) {
-                        scope_pop(checker);
-                        cfctx_pop(&codegen->cfctx);
-                        free(case_blocks);
-                        free(recv_spaces);
-                        return 0;
-                    }
-                    LLVMBuildStore(codegen->builder, received.llvm_value, existing->llvm_value);
-                }
-            }
-        }
-
-        const int body_ok = generate_scoped_statements(codegen, checker, select_case->body);
-        scope_pop(checker);
-        if (!body_ok) {
-            cfctx_pop(&codegen->cfctx);
-            free(case_blocks);
-            free(recv_spaces);
-            return 0;
-        }
-
-        // Branch to end, unless the body already terminated (e.g. return/break).
-        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(codegen->builder))) {
-            LLVMBuildBr(codegen->builder, end_block);
-        }
-
-        // Restore the value table: this case's `:=` bind (if any) must not
-        // be visible to the next case's bind/body codegen, nor after the
-        // select once we exit this loop on the last case.
-        vscope_exit(codegen, pre_case_vt_size);
-
-        case_node = case_node->next;
-        case_index++;
-    }
-    cfctx_pop(&codegen->cfctx);
-
-    // Position builder at end block
-    LLVMPositionBuilderAtEnd(codegen->builder, end_block);
-
-    free(case_blocks);
-    free(recv_spaces);
-    return 1;
+    return select_with_cases(codegen, checker, stmt, case_count);
 #endif
 }
 
@@ -3797,12 +4285,175 @@ LLVMValueRef codegen_get_select_function(CodeGenerator* codegen) {
 #endif
 
 #if LLVM_AVAILABLE
+// The channel operand of a select case, as the channel pointer. NULL on failure.
+static ValueInfo* select_channel_operand(CodeGenerator* codegen, TypeChecker* checker,
+                                         ASTNode* operand, const char* load_name) {
+    ValueInfo* channel_val = codegen_generate_expression(codegen, checker, operand);
+    if (!channel_val) {
+        return NULL;
+    }
+    // Task #9: auto-load an lvalue channel operand — a struct-field
+    // or index selector (`case b.ch <- v:`, `case v := <-b.ch:`) returns the
+    // channel's storage ADDRESS, not the pointer value goo_select expects.
+    // Same guard as the plain paths (codegen_generate_channel_send and
+    // codegen_generate_channel_recv, lowlevel_codegen.c).
+    load_lvalue_in_place(codegen, channel_val, load_name);
+    return channel_val;
+}
+
+// A send value that has no address: store it in a slot of the element type.
+static bool select_send_temp(CodeGenerator* codegen, TypeChecker* checker,
+                             Position pos, const ValueInfo* channel_val,
+                             ValueInfo* value_val, LLVMValueRef* data_ptr) {
+    // Determine the alloca type from the channel's declared
+    // element type — same as the plain-send path
+    // (codegen_generate_channel_send in lowlevel_codegen.c).
+    // Using LLVMTypeOf(value_val->llvm_value) is wrong: a loaded
+    // int32 field (or a literal 42) may arrive as i32 while the
+    // channel's element type is i64. goo_select memcpys elem_size
+    // bytes from the pointer; if the alloca is narrower, that is
+    // a stack-overread (UB). Use the channel's element LLVM type
+    // instead and widen/truncate integer values to match.
+    Type* chan_goo_s = channel_val->goo_type;
+    Type* elem_goo_s = (chan_goo_s && chan_goo_s->kind == TYPE_CHANNEL)
+                       ? chan_goo_s->data.channel.element_type : NULL;
+    if (!codegen_coerce_arg_to_param(codegen, checker, elem_goo_s, value_val, pos)) {
+        return false;
+    }
+    LLVMTypeRef elem_llvm_s = elem_goo_s
+        ? codegen_type_to_llvm(codegen, elem_goo_s)
+        : LLVMTypeOf(value_val->llvm_value);  // fallback: keep value's own type
+
+    // Coerce the value to match the channel's element width —
+    // int<->int (SExt/ZExt/Trunc), int->float, and float<->float
+    // (FPExt/FPTrunc) — via the shared width-coercion helper
+    // (codegen_coerce_to_type). Signedness signal (matters for
+    // the int<->int arm only): the Goo type of the value being
+    // sent; fall back to the channel's element type when none is
+    // attached — same as the plain-send path
+    // (codegen_generate_channel_send in lowlevel_codegen.c).
+    Type* widen_ty = value_val->goo_type ? value_val->goo_type : elem_goo_s;
+    int use_sext = widen_ty ? type_is_signed(widen_ty) : 1;
+    LLVMValueRef send_value =
+        codegen_coerce_to_type(codegen, value_val->llvm_value, use_sext, elem_llvm_s);
+
+    // Store value temporarily
+    LLVMValueRef temp_alloca =
+        codegen_create_entry_alloca(codegen, elem_llvm_s, "temp_send_value");
+    LLVMBuildStore(codegen->builder, send_value, temp_alloca);
+    *data_ptr = temp_alloca;
+    return true;
+}
+
+// Channel send: ch <- value. False when an operand fails.
+static bool select_send_operand(CodeGenerator* codegen, TypeChecker* checker,
+                                ASTNode* comm, LLVMValueRef* channel, LLVMValueRef* data_ptr) {
+    BinaryExprNode* binary = (BinaryExprNode*)comm;
+    if (binary->operator != TOKEN_ARROW) {
+        return true;
+    }
+
+    // Generate channel and value
+    ValueInfo* channel_val =
+        select_channel_operand(codegen, checker, binary->left, "select_send_chan_load");
+    if (!channel_val) {
+        return false;
+    }
+    *channel = channel_val->llvm_value;
+
+    ValueInfo* value_val = codegen_generate_expression(codegen, checker, binary->right);
+    if (!value_val) {
+        return false;
+    }
+
+    // Auto-load lvalue send values (a field selector returns the
+    // field's ADDRESS) — same as the plain-send path
+    // (codegen_generate_channel_send in lowlevel_codegen.c):
+    // loading here snapshots the value at evaluation time and
+    // avoids memcpy'ing extra bytes from adjacent memory when the
+    // field is narrower than the channel element.
+    load_lvalue_in_place(codegen, value_val, "send_load");
+
+    // Get pointer to the value
+    bool ok = true;
+    if (value_val->is_lvalue) {
+        *data_ptr = value_val->llvm_value;
+    } else {
+        ok = select_send_temp(codegen, checker, comm->pos, channel_val, value_val, data_ptr);
+    }
+
+    value_info_free(channel_val);
+    value_info_free(value_val);
+    return ok;
+}
+
+// Channel receive: <-ch. False when the channel operand fails.
+static bool select_recv_operand(CodeGenerator* codegen, TypeChecker* checker,
+                                ASTNode* comm, LLVMValueRef* channel, LLVMValueRef* data_ptr) {
+    UnaryExprNode* unary = (UnaryExprNode*)comm;
+    if (unary->operator != TOKEN_ARROW) {
+        return true;
+    }
+
+    ValueInfo* channel_val =
+        select_channel_operand(codegen, checker, unary->operand, "select_recv_chan_load");
+    if (!channel_val) {
+        return false;
+    }
+    *channel = channel_val->llvm_value;
+
+    // Allocate space for the received value sized to the channel's
+    // element type (not a hardcoded i32, which truncates int64/structs).
+    LLVMTypeRef recv_ty = LLVMInt32TypeInContext(codegen->context);  // fallback
+    const Type* chan_goo = channel_val->goo_type;
+    if (chan_goo && chan_goo->kind == TYPE_CHANNEL && chan_goo->data.channel.element_type) {
+        LLVMTypeRef et = codegen_type_to_llvm(codegen, chan_goo->data.channel.element_type);
+        if (et) {
+            recv_ty = et;
+        }
+    }
+    *data_ptr = codegen_create_entry_alloca(codegen, recv_ty, "recv_space");
+
+    value_info_free(channel_val);
+    return true;
+}
+
+// Set the three fields of the goo_select_case_t at `case_ptr`.
+static void select_fill_slot(CodeGenerator* codegen, LLVMValueRef case_ptr, LLVMValueRef channel,
+                             LLVMValueRef data_ptr, int is_send) {
+    LLVMContextRef ctx = codegen->context;
+    LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
+    // Cast pointers to void*
+    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
+    channel = LLVMBuildBitCast(codegen->builder, channel, void_ptr_type, "channel_void_ptr");
+    data_ptr = LLVMBuildBitCast(codegen->builder, data_ptr, void_ptr_type, "data_void_ptr");
+
+    // case_ptr->channel = channel
+    LLVMValueRef channel_field_ptr = LLVMBuildStructGEP2(
+        codegen->builder, select_case_type, case_ptr, 0, "channel_field");
+    LLVMBuildStore(codegen->builder, channel, channel_field_ptr);
+
+    // case_ptr->data = data_ptr
+    LLVMValueRef data_field_ptr =
+        LLVMBuildStructGEP2(codegen->builder, select_case_type, case_ptr, 1, "data_field");
+    LLVMBuildStore(codegen->builder, data_ptr, data_field_ptr);
+
+    // case_ptr->is_send = is_send. The struct field is i32 (matching C `int`),
+    // so the constant must be i32 — storing an i1 here would write only one byte
+    // and leave the upper three bytes as uninitialized garbage, which the
+    // runtime would read as a nonzero (and wrong) is_send.
+    LLVMValueRef is_send_field_ptr = LLVMBuildStructGEP2(
+        codegen->builder, select_case_type, case_ptr, 2, "is_send_field");
+    LLVMValueRef is_send_val = LLVMConstInt(LLVMInt32TypeInContext(ctx), is_send, 0);
+    LLVMBuildStore(codegen->builder, is_send_val, is_send_field_ptr);
+}
+
 // Helper function to setup select case data
 //
 // gofmt-syntax-b Task 4 (P1.10): out_recv_space, when non-NULL, receives the
-// `recv_space` alloca built below for a RECEIVE case (untouched for a send
-// case or the default's inactive slot) — the dispatch loop in
-// codegen_generate_select_stmt reads it back to copy the already-received
+// `recv_space` alloca of a RECEIVE case (untouched for a send
+// case or the default's inactive slot) — select_bind_received
+// reads it back to copy the already-received
 // value into a select-case value binding, without ever calling
 // goo_chan_recv a second time.
 int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
@@ -3810,181 +4461,45 @@ int codegen_setup_select_case(CodeGenerator* codegen, TypeChecker* checker,
                               SelectCaseNode* select_case,
                               LLVMValueRef* out_recv_space) {
     // Get pointer to the case struct in the array. cases_array is a pointer to
-    // the first select_case_type element (from LLVMBuildArrayAlloca), so the
+    // the first select_case_type element (from codegen_create_entry_alloca), so the
     // i-th case is a single-index GEP — NOT a two-index [0, i] which would
     // wrongly select field i of element 0.
-    LLVMContextRef ctx = codegen->context;
     LLVMTypeRef select_case_type = codegen_get_select_case_type(codegen);
-    LLVMValueRef elem_index = LLVMConstInt(LLVMInt64TypeInContext(ctx), case_index, 0);
+    LLVMValueRef elem_index =
+        LLVMConstInt(LLVMInt64TypeInContext(codegen->context), case_index, 0);
     LLVMValueRef case_ptr = LLVMBuildGEP2(codegen->builder, select_case_type, cases_array,
                                           &elem_index, 1, "case_ptr");
-    
+
     // Parse the communication operation
-    if (!select_case->comm) return 0;
-    
+    if (!select_case->comm) {
+        return 0;
+    }
+
     LLVMValueRef channel = NULL;
     LLVMValueRef data_ptr = NULL;
     int is_send = 0;
-    
+
     // Determine if this is a send or receive operation
     if (select_case->comm->type == AST_BINARY_EXPR) {
-        // Channel send: ch <- value
-        BinaryExprNode* binary = (BinaryExprNode*)select_case->comm;
-        if (binary->operator == TOKEN_ARROW) {
-            is_send = 1;
-            
-            // Generate channel and value
-            ValueInfo* channel_val = codegen_generate_expression(codegen, checker, binary->left);
-            if (!channel_val) return 0;
-
-            // Task #9: auto-load an lvalue channel operand — a struct-field
-            // or index selector (`case b.ch <- v:`) returns the channel's
-            // storage ADDRESS, not the pointer value goo_select expects.
-            // Same guard as the plain-send path (codegen_generate_channel_
-            // send, lowlevel_codegen.c).
-            if (channel_val->is_lvalue && channel_val->goo_type) {
-                LLVMTypeRef ct = codegen_type_to_llvm(codegen, channel_val->goo_type);
-                if (ct) {
-                    channel_val->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
-                                                             channel_val->llvm_value, "select_send_chan_load");
-                    channel_val->is_lvalue = 0;
-                }
-            }
-            channel = channel_val->llvm_value;
-
-            ValueInfo* value_val = codegen_generate_expression(codegen, checker, binary->right);
-            if (!value_val) return 0;
-
-            // Auto-load lvalue send values (a field selector returns the
-            // field's ADDRESS) — same as the plain-send path
-            // (codegen_generate_channel_send in lowlevel_codegen.c):
-            // loading here snapshots the value at evaluation time and
-            // avoids memcpy'ing extra bytes from adjacent memory when the
-            // field is narrower than the channel element.
-            if (value_val->is_lvalue && value_val->goo_type) {
-                LLVMTypeRef vt = codegen_type_to_llvm(codegen, value_val->goo_type);
-                if (vt) {
-                    value_val->llvm_value = LLVMBuildLoad2(codegen->builder, vt,
-                                                           value_val->llvm_value, "send_load");
-                    value_val->is_lvalue = 0;
-                }
-            }
-
-            // Get pointer to the value
-            if (value_val->is_lvalue) {
-                data_ptr = value_val->llvm_value;
-            } else {
-                // Determine the alloca type from the channel's declared
-                // element type — same as the plain-send path
-                // (codegen_generate_channel_send in lowlevel_codegen.c).
-                // Using LLVMTypeOf(value_val->llvm_value) is wrong: a loaded
-                // int32 field (or a literal 42) may arrive as i32 while the
-                // channel's element type is i64. goo_select memcpys elem_size
-                // bytes from the pointer; if the alloca is narrower, that is
-                // a stack-overread (UB). Use the channel's element LLVM type
-                // instead and widen/truncate integer values to match.
-                Type* chan_goo_s = channel_val->goo_type;
-                Type* elem_goo_s = (chan_goo_s && chan_goo_s->kind == TYPE_CHANNEL)
-                                   ? chan_goo_s->data.channel.element_type : NULL;
-                if (!codegen_coerce_arg_to_param(codegen, checker, elem_goo_s, value_val,
-                                                 select_case->comm->pos)) {
-                    value_info_free(channel_val);
-                    value_info_free(value_val);
-                    return 0;
-                }
-                LLVMTypeRef elem_llvm_s = elem_goo_s
-                    ? codegen_type_to_llvm(codegen, elem_goo_s)
-                    : LLVMTypeOf(value_val->llvm_value);  // fallback: keep value's own type
-
-                // Coerce the value to match the channel's element width —
-                // int<->int (SExt/ZExt/Trunc), int->float, and float<->float
-                // (FPExt/FPTrunc) — via the shared width-coercion helper
-                // (codegen_coerce_to_type). Signedness signal (matters for
-                // the int<->int arm only): the Goo type of the value being
-                // sent; fall back to the channel's element type when none is
-                // attached — same as the plain-send path
-                // (codegen_generate_channel_send in lowlevel_codegen.c).
-                Type* widen_ty = value_val->goo_type ? value_val->goo_type : elem_goo_s;
-                int use_sext = widen_ty ? type_is_signed(widen_ty) : 1;
-                LLVMValueRef send_value = codegen_coerce_to_type(codegen, value_val->llvm_value,
-                                                                  use_sext, elem_llvm_s);
-
-                // Store value temporarily
-                LLVMValueRef temp_alloca = codegen_create_entry_alloca(codegen, elem_llvm_s, "temp_send_value");
-                LLVMBuildStore(codegen->builder, send_value, temp_alloca);
-                data_ptr = temp_alloca;
-            }
-            
-            value_info_free(channel_val);
-            value_info_free(value_val);
+        is_send = 1;
+        if (!select_send_operand(codegen, checker, select_case->comm, &channel, &data_ptr)) {
+            return 0;
         }
     } else if (select_case->comm->type == AST_UNARY_EXPR) {
-        // Channel receive: <-ch
-        UnaryExprNode* unary = (UnaryExprNode*)select_case->comm;
-        if (unary->operator == TOKEN_ARROW) {
-            is_send = 0;
-            
-            // Generate channel
-            ValueInfo* channel_val = codegen_generate_expression(codegen, checker, unary->operand);
-            if (!channel_val) return 0;
-
-            // Task #9: same auto-load guard as the send arm above (and
-            // codegen_generate_channel_recv, lowlevel_codegen.c) — a
-            // struct-field or index channel operand (`case v := <-b.ch:`)
-            // is an lvalue (the field's address), not the channel pointer.
-            if (channel_val->is_lvalue && channel_val->goo_type) {
-                LLVMTypeRef ct = codegen_type_to_llvm(codegen, channel_val->goo_type);
-                if (ct) {
-                    channel_val->llvm_value = LLVMBuildLoad2(codegen->builder, ct,
-                                                             channel_val->llvm_value, "select_recv_chan_load");
-                    channel_val->is_lvalue = 0;
-                }
-            }
-            channel = channel_val->llvm_value;
-
-            // Allocate space for the received value sized to the channel's
-            // element type (not a hardcoded i32, which truncates int64/structs).
-            LLVMTypeRef recv_ty = LLVMInt32TypeInContext(ctx);  // fallback
-            Type* chan_goo = channel_val->goo_type;
-            if (chan_goo && chan_goo->kind == TYPE_CHANNEL &&
-                chan_goo->data.channel.element_type) {
-                LLVMTypeRef et = codegen_type_to_llvm(codegen, chan_goo->data.channel.element_type);
-                if (et) recv_ty = et;
-            }
-            data_ptr = codegen_create_entry_alloca(codegen, recv_ty, "recv_space");
-            if (out_recv_space) *out_recv_space = data_ptr;
-
-            value_info_free(channel_val);
+        if (!select_recv_operand(codegen, checker, select_case->comm, &channel, &data_ptr)) {
+            return 0;
+        }
+        if (data_ptr && out_recv_space) {
+            *out_recv_space = data_ptr;
         }
     }
-    
+
     if (!channel || !data_ptr) {
         codegen_error(codegen, select_case->comm->pos, "Invalid channel operation in select case");
         return 0;
     }
-    
-    // Cast pointers to void*
-    LLVMTypeRef void_ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
-    channel = LLVMBuildBitCast(codegen->builder, channel, void_ptr_type, "channel_void_ptr");
-    data_ptr = LLVMBuildBitCast(codegen->builder, data_ptr, void_ptr_type, "data_void_ptr");
-    
-    // Set the case fields
-    // case_ptr->channel = channel
-    LLVMValueRef channel_field_ptr = LLVMBuildStructGEP2(codegen->builder, select_case_type, case_ptr, 0, "channel_field");
-    LLVMBuildStore(codegen->builder, channel, channel_field_ptr);
-    
-    // case_ptr->data = data_ptr
-    LLVMValueRef data_field_ptr = LLVMBuildStructGEP2(codegen->builder, select_case_type, case_ptr, 1, "data_field");
-    LLVMBuildStore(codegen->builder, data_ptr, data_field_ptr);
-    
-    // case_ptr->is_send = is_send. The struct field is i32 (matching C `int`),
-    // so the constant must be i32 — storing an i1 here would write only one byte
-    // and leave the upper three bytes as uninitialized garbage, which the
-    // runtime would read as a nonzero (and wrong) is_send.
-    LLVMValueRef is_send_field_ptr = LLVMBuildStructGEP2(codegen->builder, select_case_type, case_ptr, 2, "is_send_field");
-    LLVMValueRef is_send_val = LLVMConstInt(LLVMInt32TypeInContext(ctx), is_send, 0);
-    LLVMBuildStore(codegen->builder, is_send_val, is_send_field_ptr);
-    
+
+    select_fill_slot(codegen, case_ptr, channel, data_ptr, is_send);
     return 1;
 }
 
