@@ -976,7 +976,10 @@ static Type* type_of_name(TypeChecker* checker, const char* name, Position pos) 
     bool failed = false;
     Type* declared = find_declared_type(checker, name, &failed);
     if (!declared && !failed) {
-        if (type_checker_lookup_variable(checker, name)) {
+        // A name with is_builtin can be a declared function type (#769), so do not say
+        // that it is not a type.
+        const Variable* value = type_checker_lookup_variable(checker, name);
+        if (value && !value->is_builtin) {
             type_error(checker, pos, "'%s' is not a type", name);
         } else {
             type_error(checker, pos, "Unknown type '%s'", name);
