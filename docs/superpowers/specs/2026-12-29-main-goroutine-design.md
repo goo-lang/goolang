@@ -1,8 +1,7 @@
 # Main as a goroutine
 
-Status: design for review, 2026-12-29. Issue #685. The owner made two of the three decisions at the
-end of this page, and one part is open. No scheduler code exists, and none follows before the owner
-approves this page.
+Status: design for review, 2026-12-29. Issue #685. The owner made the three decisions at the end
+of this page. No scheduler code exists, and none follows before the owner approves its start.
 
 ## Problem
 
@@ -55,7 +54,7 @@ delay of 10 to 20 ms when every worker is busy.
 
 | Option | For | Against |
 |---|---|---|
-| **A. `main` is a goroutine from its start, with a stack of the size of `ulimit -s`, and only in a program that can start a goroutine (recommended)** | Full gain. Two clean modes: a program with no goroutine does not change at all. All workers stay equal | `main` can continue on another OS thread. Needs the monitor below |
+| **A. `main` is a goroutine from its start, with a stack of the size of `ulimit -s`, and only in a program that can start a goroutine and declares no C function (selected)** | Full gain. Two clean modes: a program with no goroutine does not change at all. All workers stay equal | `main` can continue on another OS thread. Needs the monitor below |
 | B. `main` keeps the process stack, and its thread becomes a worker at the first `go` statement | No second stack | `main` changes its kind while it runs. Each wait before the first `go` statement, the first park, the worker slots and the shutdown need special cases |
 | C. `main` stays a thread and spins for some µs before it sleeps | Small. No change of behaviour, stack or simulator | Uses CPU time while it waits. Does not repair program d. No gain on one CPU. The gain is not measured |
 | D. `main` is a goroutine that only the first OS thread may run | C libraries that need the first thread continue to work | With more workers, a wake of `main` needs the kernel again, so the default setting gains little |
@@ -73,10 +72,11 @@ Option C is the realistic second choice. If the stop rule below ends option A, m
 
 The compiler writes the entry function last, when it knows the whole module.
 
-- **No goroutine is possible:** the module calls neither `goo_go` nor `goo_time_after`. No other
-  function starts a goroutine. The entry is the one of today. `main` is a thread, and nothing in this
-  page applies to the program.
-- **A goroutine is possible:** the C function `main` calls `goo_run_main(argc, argv, body)`. This
+- **`main` is a thread, as today.** This is the mode if no goroutine is possible, or if the program
+  declares an `extern "C"` function. No goroutine is possible if the module calls neither `goo_go`
+  nor `goo_time_after`, because no other function starts one. The entry is the one of today, and
+  nothing in this page applies to the program.
+- **`main` is a goroutine.** This is the mode of all other programs. The C function `main` calls `goo_run_main(argc, argv, body)`. This
   function starts the scheduler, makes a goroutine for `body`, and waits for ever on a condition
   variable. The body holds what `main` holds today, with the global initialisers and `init()`.
 
@@ -179,11 +179,18 @@ of the steps changes. A seed is only valid for the release that printed it.
 
 ### C code
 
-A C function that `main` calls through `extern "C"` runs on a worker thread, and after a wait on
-another one. Goroutines have this property today, and `main` does not. Libraries for windows and
-OpenGL need the first thread. Go has `runtime.LockOSThread` for them. This change adds the limit to
-`docs/reference/scheduler.md`. A lock function is a later feature. A program with no goroutine keeps
-the first thread.
+Libraries for windows and OpenGL need the first thread. A program cannot call them without an
+`extern "C"` declaration, and this declaration keeps `main` on the first thread. No package of the
+standard library has one, so no program gets this mode by accident.
+
+- **The rule reads the source, and not the calls.** One declaration in one package of the program is
+  sufficient, also if no code calls the function. So the removal of unused functions cannot change
+  the mode.
+- **The cost:** a program with C code gets no faster exchange and no deadlock report.
+  `docs/reference/scheduler.md` must say so.
+- **Under `--sim`** a program that gets its first `extern "C"` declaration also gets another run for
+  each seed.
+- Go has `runtime.LockOSThread` for this need. Such a function can remove the cost later.
 
 ## Order of the work
 
@@ -194,7 +201,8 @@ Each step is one PR, for review only, with its red control.
    `main`, each in a program that also starts a goroutine.
 2. **The model.** `main` and the monitor in the SPIN model.
 3. **The monitor.** `tokens_total` and the grant rules, with a C test. No program uses them yet.
-4. **The entry.** `goo_run_main` and the two modes. Programs a, b and c stay green.
+4. **The entry.** `goo_run_main` and the two modes. Programs a, b and c stay green. A fixture with an
+   `extern "C"` function checks that `main` is on the first thread before and after a wait.
 5. **The report.** Program d ends with status 2 and the message.
 6. **Documents.** `scheduler.md`, `simulation.md`, and each document with a seed.
 
@@ -221,18 +229,20 @@ Stop after step 4 and report, if one of these is true:
 
 ## Decisions of the owner, 2026-12-29
 
-1. `main` stays on the first OS thread, so C libraries for windows and OpenGL continue to work. **One
-   part is open, see below.**
+1. Option A. `main` stays on the first OS thread in a program that declares an `extern "C"` function,
+   so C libraries for windows and OpenGL continue to work.
 2. Each seed can give a new run after this change. The change comes after the first public release.
 3. The replay line shows the version of the schedule rules. A compiler with other rules refuses the
    seed with a clear message.
 
-### The open part of decision 1
+These decisions are about the design. The start of the scheduler code needs its own approval.
 
-The decision also says that the first thread runs other goroutines while `main` waits. These two
-parts together cause a hang. The scheduler cannot interrupt a goroutine, and `main` cannot move. If a
-goroutine loops for ever on the first thread, `main` never continues, with each number of workers.
-Program a ends today and in Go.
+### Why `extern "C"` selects the mode
+
+The first form of decision 1 kept `main` on the first thread in each program and let that thread run
+other goroutines while `main` waits. These two parts together cause a hang. The scheduler cannot
+interrupt a goroutine, and `main` cannot move. If a goroutine loops for ever on the first thread,
+`main` never continues, with each number of workers. Program a ends today and in Go.
 
 A test with the runtime of today shows it. A goroutine with the work of `main` shared one worker with
 a goroutine that loops. The program did not end. With a loop that ends, it did.
@@ -241,9 +251,4 @@ a goroutine that loops. The program did not end. With a loop that ends, it did.
 |---|---|---|---|
 | 1. The first thread runs only `main` | safe | ends | as slow as today |
 | 2. The first thread also runs other goroutines | safe | can hang | fast |
-| **3. `main` stays on the first thread only in a program that declares an `extern "C"` function (recommended)** | safe | ends | fast in each program with no `extern "C"`, as today in the others |
-
-Form 3 needs no new part of the scheduler. The compiler already selects one of two modes, and a
-declaration of a C function selects the mode of today. A program cannot call a C library without this
-declaration, and no package of the standard library has one. The cost is that a program with C code
-gets no faster exchange and no deadlock report. A lock function as in Go can remove this limit later.
+| **3. `main` stays on the first thread only in a program that declares an `extern "C"` function (selected)** | safe | ends | fast in each program with no `extern "C"`, as today in the others |
