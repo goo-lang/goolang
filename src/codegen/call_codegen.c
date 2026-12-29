@@ -5177,80 +5177,153 @@ ValueInfo* codegen_generate_print_call(CodeGenerator* codegen, TypeChecker* chec
 #if LLVM_AVAILABLE
 #endif
 
-// fmt_emit_segments: shared format-string walker used by Printf (sprintf_mode=0)
-// and Sprintf (sprintf_mode=1).  For Printf mode it emits
-// goo_print/goo_print_string/goo_print_int/goo_print_bool/goo_print_float calls
-// for each literal text chunk and format verb.  For Sprintf mode it accumulates
-// a goo_string_t result via goo_string_concat and writes it to *out_str.
+#if LLVM_AVAILABLE
+// FormatSink: what one Printf, Sprintf or Errorf call gives its text to, with the
+// runtime functions of that mode. Printf prints each piece. The other two add
+// each piece to acc with goo_string_concat.
+typedef struct {
+    CodeGenerator* c;
+    TypeChecker* tc;
+    bool to_string;          // false for Printf, true for Sprintf and Errorf
+    Position call_pos;       // for a message that no argument owns
+    LLVMValueRef* wrap_out;  // non-NULL only for fmt.Errorf: enables %w, receives the cause
+    // Printf mode only.
+    LLVMValueRef print_fn;
+    LLVMValueRef print_str_fn;
+    LLVMValueRef print_int_fn;
+    LLVMValueRef print_bool_fn;
+    LLVMValueRef print_float_fn;
+    // Sprintf mode only.
+    LLVMValueRef concat_fn;
+    LLVMValueRef int_to_str_fn;
+    LLVMValueRef float_to_str_fn;
+    LLVMValueRef bool_to_str_fn;
+    LLVMTypeRef string_llvm;
+    LLVMValueRef acc;        // the goo_string_t built so far
+} FormatSink;
+
+// Finds the runtime functions of the sink's mode, and makes the empty accumulator.
+static bool format_sink_open(FormatSink* sink) {
+    CodeGenerator* c = sink->c;
+    if (!sink->to_string) {
+        // Collect needed runtime functions for Printf once up front.
+        sink->print_fn       = LLVMGetNamedFunction(c->module, "goo_print");
+        sink->print_str_fn   = LLVMGetNamedFunction(c->module, "goo_print_string");
+        sink->print_int_fn   = LLVMGetNamedFunction(c->module, "goo_print_int");
+        sink->print_bool_fn  = LLVMGetNamedFunction(c->module, "goo_print_bool");
+        sink->print_float_fn = LLVMGetNamedFunction(c->module, "goo_print_float");
+
+        if (!sink->print_fn || !sink->print_str_fn || !sink->print_int_fn ||
+            !sink->print_bool_fn || !sink->print_float_fn) {
+            codegen_error(c, sink->call_pos,
+                          "fmt.Printf: required runtime print functions not found in module");
+            return false;
+        }
+        return true;
+    }
+
+    // Collect to_string helpers and concat for Sprintf.
+    sink->concat_fn       = LLVMGetNamedFunction(c->module, "goo_string_concat");
+    sink->int_to_str_fn   = LLVMGetNamedFunction(c->module, "goo_int_to_string");
+    sink->float_to_str_fn = LLVMGetNamedFunction(c->module, "goo_float_to_string");
+    sink->bool_to_str_fn  = LLVMGetNamedFunction(c->module, "goo_bool_to_string");
+
+    if (!sink->concat_fn || !sink->int_to_str_fn || !sink->float_to_str_fn || !sink->bool_to_str_fn) {
+        codegen_error(c, sink->call_pos,
+                      "fmt.Sprintf: required runtime to_string functions not found in module");
+        return false;
+    }
+
+    // Initialize accumulator to an empty goo_string_t { "", 0 }.
+    sink->string_llvm = codegen_get_basic_type(c, TYPE_STRING);
+    LLVMValueRef empty_ptr = LLVMBuildGlobalStringPtr(c->builder, "", "sp_empty");
+    LLVMValueRef zero64 = LLVMConstInt(LLVMInt64TypeInContext(c->context), 0, 0);
+    sink->acc = LLVMGetUndef(sink->string_llvm);
+    sink->acc = LLVMBuildInsertValue(c->builder, sink->acc, empty_ptr, 0, "sp_acc_ptr");
+    sink->acc = LLVMBuildInsertValue(c->builder, sink->acc, zero64, 1, "sp_acc_len");
+    return true;
+}
+
+// Gives one goo_string to the sink.
+static void format_sink_string(FormatSink* sink, LLVMValueRef text) {
+    if (!sink->to_string) {
+        LLVMValueRef pargs[] = { text };
+        LLVMBuildCall2(sink->c->builder, LLVMGlobalGetValueType(sink->print_str_fn),
+                       sink->print_str_fn, pargs, 1, "");
+        return;
+    }
+    LLVMValueRef cargs[] = { sink->acc, text };
+    sink->acc = LLVMBuildCall2(sink->c->builder, LLVMGlobalGetValueType(sink->concat_fn),
+                            sink->concat_fn, cargs, 2, "sp_acc");
+}
+
+// FormatValue: the two runtime functions for one kind of value, and the name of
+// the string that the second one returns.
+typedef struct {
+    LLVMValueRef print_fn;
+    LLVMValueRef to_string_fn;
+    const char* name;
+} FormatValue;
+
+// Gives one value that is not a string to the sink: Printf prints it, and the
+// other modes make a string of it first.
+static void format_sink_value(FormatSink* sink, const FormatValue* how,
+                              LLVMValueRef* args, unsigned nargs) {
+    if (!sink->to_string) {
+        LLVMBuildCall2(sink->c->builder, LLVMGlobalGetValueType(how->print_fn),
+                       how->print_fn, args, nargs, "");
+        return;
+    }
+    LLVMValueRef str = LLVMBuildCall2(sink->c->builder,
+                                      LLVMGlobalGetValueType(how->to_string_fn),
+                                      how->to_string_fn, args, nargs, how->name);
+    format_sink_string(sink, str);
+}
+
+// Gives the literal text before a verb to the sink. Escapes are already processed.
+static void format_flush(FormatSink* sink, const char* chunk, size_t len) {
+    if (len == 0) {
+        return;
+    }
+    format_sink_string(sink, codegen_const_string_value(sink->c, chunk, len));
+}
+
+// %% gives a literal '%' to the sink.
+static void format_percent(FormatSink* sink) {
+    CodeGenerator* c = sink->c;
+    if (!sink->to_string) {
+        LLVMValueRef cstr = LLVMBuildGlobalStringPtr(c->builder, "%", "pf_pct");
+        LLVMValueRef pargs[] = { cstr };
+        LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(sink->print_fn),
+                       sink->print_fn, pargs, 1, "");
+        return;
+    }
+    LLVMValueRef cstr = LLVMBuildGlobalStringPtr(c->builder, "%", "sp_pct");
+    LLVMValueRef one64 = LLVMConstInt(LLVMInt64TypeInContext(c->context), 1, 0);
+    LLVMValueRef pct_str = LLVMGetUndef(sink->string_llvm);
+    pct_str = LLVMBuildInsertValue(c->builder, pct_str, cstr, 0, "");
+    pct_str = LLVMBuildInsertValue(c->builder, pct_str, one64, 1, "");
+    format_sink_string(sink, pct_str);
+}
+
+// fmt_emit_segments: the format-string walker of fmt.Printf, fmt.Sprintf and
+// fmt.Errorf. The text goes to the sink: Printf prints each piece, and the other
+// two leave the built goo_string_t in sink->acc.
 //
 // Parameters:
-//   c            — the active CodeGenerator
-//   tc           — the active TypeChecker
-//   format       — the format string literal, with its escapes already processed
-//   args         — the ASTNode list of verb arguments (format arg NOT included)
-//   sprintf_mode — 0 for Printf, 1 for Sprintf
-//   out_str      — (sprintf_mode=1 only) receives the built goo_string_t
-//   wrap_out     — non-NULL only for fmt.Errorf; enables the %w verb and
-//                  receives the wrapped error's handle (the cause) if seen
-//   call_pos     — source position of the call site, used for non-arg error messages
+//   sink   — the sink, with c, tc, to_string, call_pos and wrap_out set
+//   format — the format string literal, with its escapes already processed
+//   args   — the ASTNode list of verb arguments (format arg NOT included)
 //
-// Returns 1 on success, 0 after codegen_error on any mismatch.
-#if LLVM_AVAILABLE
-static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
-                              const LiteralNode* format, ASTNode* args,
-                              int sprintf_mode, LLVMValueRef* out_str,
-                              LLVMValueRef* wrap_out,
-                              Position call_pos) {
+// Returns false after codegen_error on any mismatch.
+static bool fmt_emit_segments(FormatSink* sink, const LiteralNode* format, ASTNode* args) {
+    CodeGenerator* c = sink->c;
+    TypeChecker* tc = sink->tc;
+    const bool sprintf_mode = sink->to_string;
+    const Position call_pos = sink->call_pos;
 
-    // -- Printf-mode runtime functions --
-    LLVMValueRef print_fn       = NULL;
-    LLVMValueRef print_str_fn   = NULL;
-    LLVMValueRef print_int_fn   = NULL;
-    LLVMValueRef print_bool_fn  = NULL;
-    LLVMValueRef print_float_fn = NULL;
-
-    // -- Sprintf-mode runtime functions + accumulator --
-    LLVMValueRef concat_fn       = NULL;
-    LLVMValueRef int_to_str_fn   = NULL;
-    LLVMValueRef float_to_str_fn = NULL;
-    LLVMValueRef bool_to_str_fn  = NULL;
-    LLVMTypeRef  string_llvm     = NULL;
-    LLVMValueRef acc             = NULL;  // current accumulated goo_string_t
-
-    if (!sprintf_mode) {
-        // Collect needed runtime functions for Printf once up front.
-        print_fn       = LLVMGetNamedFunction(c->module, "goo_print");
-        print_str_fn   = LLVMGetNamedFunction(c->module, "goo_print_string");
-        print_int_fn   = LLVMGetNamedFunction(c->module, "goo_print_int");
-        print_bool_fn  = LLVMGetNamedFunction(c->module, "goo_print_bool");
-        print_float_fn = LLVMGetNamedFunction(c->module, "goo_print_float");
-
-        if (!print_fn || !print_str_fn || !print_int_fn ||
-            !print_bool_fn || !print_float_fn) {
-            codegen_error(c, call_pos,
-                          "fmt.Printf: required runtime print functions not found in module");
-            return 0;
-        }
-    } else {
-        // Collect to_string helpers and concat for Sprintf.
-        concat_fn       = LLVMGetNamedFunction(c->module, "goo_string_concat");
-        int_to_str_fn   = LLVMGetNamedFunction(c->module, "goo_int_to_string");
-        float_to_str_fn = LLVMGetNamedFunction(c->module, "goo_float_to_string");
-        bool_to_str_fn  = LLVMGetNamedFunction(c->module, "goo_bool_to_string");
-
-        if (!concat_fn || !int_to_str_fn || !float_to_str_fn || !bool_to_str_fn) {
-            codegen_error(c, call_pos,
-                          "fmt.Sprintf: required runtime to_string functions not found in module");
-            return 0;
-        }
-
-        // Initialize accumulator to an empty goo_string_t { "", 0 }.
-        string_llvm = codegen_get_basic_type(c, TYPE_STRING);
-        LLVMValueRef empty_ptr = LLVMBuildGlobalStringPtr(c->builder, "", "sp_empty");
-        LLVMValueRef zero64 = LLVMConstInt(LLVMInt64TypeInContext(c->context), 0, 0);
-        acc = LLVMGetUndef(string_llvm);
-        acc = LLVMBuildInsertValue(c->builder, acc, empty_ptr, 0, "sp_acc_ptr");
-        acc = LLVMBuildInsertValue(c->builder, acc, zero64, 1, "sp_acc_len");
+    if (!format_sink_open(sink)) {
+        return false;
     }
 
     const char* fmt_str = format->value;
@@ -5262,7 +5335,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
         codegen_error(c, call_pos,
                       sprintf_mode ? "fmt.Sprintf: out of memory"
                                    : "fmt.Printf: out of memory");
-        return 0;
+        return false;
     }
     size_t chunk_len = 0;
 
@@ -5278,21 +5351,8 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
             continue;
         }
 
-        // Flush the current literal chunk (if any).
-        if (chunk_len > 0) {
-            LLVMValueRef text = codegen_const_string_value(c, chunk, chunk_len);
-            if (!sprintf_mode) {
-                LLVMValueRef pargs[] = { text };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
-                               print_str_fn, pargs, 1, "");
-            } else {
-                LLVMValueRef cargs[] = { acc, text };
-                acc = LLVMBuildCall2(c->builder,
-                                     LLVMGlobalGetValueType(concat_fn),
-                                     concat_fn, cargs, 2, "sp_acc");
-            }
-            chunk_len = 0;
-        }
+        format_flush(sink, chunk, chunk_len);
+        chunk_len = 0;
 
         if (at_end) break;
 
@@ -5310,22 +5370,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
 
         if (verb == '%') {
             // %% → emit a literal '%'.
-            if (!sprintf_mode) {
-                LLVMValueRef cstr = LLVMBuildGlobalStringPtr(c->builder, "%", "pf_pct");
-                LLVMValueRef pargs[] = { cstr };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_fn),
-                               print_fn, pargs, 1, "");
-            } else {
-                LLVMValueRef cstr = LLVMBuildGlobalStringPtr(c->builder, "%", "sp_pct");
-                LLVMValueRef one64 = LLVMConstInt(LLVMInt64TypeInContext(c->context), 1, 0);
-                LLVMValueRef pct_str = LLVMGetUndef(string_llvm);
-                pct_str = LLVMBuildInsertValue(c->builder, pct_str, cstr, 0, "");
-                pct_str = LLVMBuildInsertValue(c->builder, pct_str, one64, 1, "");
-                LLVMValueRef cargs[] = { acc, pct_str };
-                acc = LLVMBuildCall2(c->builder,
-                                     LLVMGlobalGetValueType(concat_fn),
-                                     concat_fn, cargs, 2, "sp_acc");
-            }
+            format_percent(sink);
             continue;
         }
 
@@ -5359,15 +5404,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
             LLVMValueRef sdisp = codegen_stringer_string(c, tc, arg_val->llvm_value,
                                                          arg_val->goo_type, arg_cursor->pos);
             if (sdisp) {
-                if (!sprintf_mode) {
-                    LLVMValueRef pargs[] = { sdisp };
-                    LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
-                                   print_str_fn, pargs, 1, "");
-                } else {
-                    LLVMValueRef cargs[] = { acc, sdisp };
-                    acc = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(concat_fn),
-                                         concat_fn, cargs, 2, "sp_acc");
-                }
+                format_sink_string(sink, sdisp);
                 value_info_free(arg_val);
                 arg_cursor = arg_cursor->next;
                 continue;
@@ -5394,8 +5431,8 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
             LLVMValueRef w = is_unsigned
                                  ? LLVMBuildZExt(c->builder, arg_val->llvm_value, i64, "zext")
                                  : LLVMBuildSExt(c->builder, arg_val->llvm_value, i64, "sext");
-            LLVMValueRef dec_print_fn = print_int_fn;
-            LLVMValueRef dec_str_fn = int_to_str_fn;
+            LLVMValueRef dec_print_fn = sink->print_int_fn;
+            LLVMValueRef dec_str_fn = sink->int_to_str_fn;
             if (is_unsigned) {
                 dec_print_fn = LLVMGetNamedFunction(c->module, "goo_print_uint");
                 dec_str_fn = LLVMGetNamedFunction(c->module, "goo_uint_to_string");
@@ -5407,20 +5444,9 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                     break;
                 }
             }
-            if (!sprintf_mode) {
-                LLVMValueRef pargs[] = { w };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(dec_print_fn),
-                               dec_print_fn, pargs, 1, "");
-            } else {
-                LLVMValueRef s_args[] = { w };
-                LLVMValueRef s = LLVMBuildCall2(c->builder,
-                                                LLVMGlobalGetValueType(dec_str_fn),
-                                                dec_str_fn, s_args, 1, "sp_int");
-                LLVMValueRef cargs[] = { acc, s };
-                acc = LLVMBuildCall2(c->builder,
-                                     LLVMGlobalGetValueType(concat_fn),
-                                     concat_fn, cargs, 2, "sp_acc");
-            }
+            LLVMValueRef args[] = { w };
+            const FormatValue how = { dec_print_fn, dec_str_fn, "sp_int" };
+            format_sink_value(sink, &how, args, 1);
 
         } else if (verb == 's') {
             // %s — string (length-aware, safe for substrings). An interface
@@ -5441,16 +5467,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                 LLVMValueRef fargs[] = { vtab, data };
                 LLVMValueRef s = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(fmtcall),
                                                 fmtcall, fargs, 2, "ifstr");
-                if (!sprintf_mode) {
-                    LLVMValueRef pargs[] = { s };
-                    LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
-                                   print_str_fn, pargs, 1, "");
-                } else {
-                    LLVMValueRef cargs[] = { acc, s };
-                    acc = LLVMBuildCall2(c->builder,
-                                         LLVMGlobalGetValueType(concat_fn),
-                                         concat_fn, cargs, 2, "sp_acc");
-                }
+                format_sink_string(sink, s);
                 value_info_free(arg_val);
                 arg_cursor = arg_cursor->next;
                 continue;
@@ -5463,17 +5480,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                 ok = 0;
                 break;
             }
-            if (!sprintf_mode) {
-                LLVMValueRef pargs[] = { arg_val->llvm_value };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
-                               print_str_fn, pargs, 1, "");
-            } else {
-                // %s: the arg is already a goo_string_t — concat directly.
-                LLVMValueRef cargs[] = { acc, arg_val->llvm_value };
-                acc = LLVMBuildCall2(c->builder,
-                                     LLVMGlobalGetValueType(concat_fn),
-                                     concat_fn, cargs, 2, "sp_acc");
-            }
+            format_sink_string(sink, arg_val->llvm_value);
 
         } else if (verb == 'f') {
             // %f — floating-point
@@ -5502,17 +5509,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                                       fmt_float_bits(c, kind) };
             LLVMValueRef f_str = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(format_fn),
                                                 format_fn, f_args, 4, "pf_float");
-            if (!sprintf_mode) {
-                LLVMValueRef pargs[] = { f_str };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
-                               print_str_fn, pargs, 1, "");
-            } else {
-                LLVMValueRef s = f_str;
-                LLVMValueRef cargs[] = { acc, s };
-                acc = LLVMBuildCall2(c->builder,
-                                     LLVMGlobalGetValueType(concat_fn),
-                                     concat_fn, cargs, 2, "sp_acc");
-            }
+            format_sink_string(sink, f_str);
 
         } else if (verb == 't') {
             // %t — boolean ("true"/"false")
@@ -5526,20 +5523,9 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
             }
             LLVMValueRef w = LLVMBuildZExt(c->builder, arg_val->llvm_value,
                                             LLVMInt32TypeInContext(c->context), "zext");
-            if (!sprintf_mode) {
-                LLVMValueRef pargs[] = { w };
-                LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_bool_fn),
-                               print_bool_fn, pargs, 1, "");
-            } else {
-                LLVMValueRef s_args[] = { w };
-                LLVMValueRef s = LLVMBuildCall2(c->builder,
-                                                LLVMGlobalGetValueType(bool_to_str_fn),
-                                                bool_to_str_fn, s_args, 1, "sp_bool");
-                LLVMValueRef cargs[] = { acc, s };
-                acc = LLVMBuildCall2(c->builder,
-                                     LLVMGlobalGetValueType(concat_fn),
-                                     concat_fn, cargs, 2, "sp_acc");
-            }
+            LLVMValueRef args[] = { w };
+            const FormatValue how = { sink->print_bool_fn, sink->bool_to_str_fn, "sp_bool" };
+            format_sink_value(sink, &how, args, 1);
 
         } else if (verb == 'v') {
             // %v — default format: dispatch on arg kind, matching Println's dispatch.
@@ -5549,81 +5535,30 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                 // case (Task 4), shared via codegen_error_display_string.
                 LLVMValueRef disp = codegen_error_display_string(c, arg_val->llvm_value, arg_cursor->pos);
                 if (!disp) { value_info_free(arg_val); ok = 0; break; }
-                if (!sprintf_mode) {
-                    LLVMValueRef pargs[] = { disp };
-                    LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
-                                   print_str_fn, pargs, 1, "");
-                } else {
-                    LLVMValueRef cargs[] = { acc, disp };
-                    acc = LLVMBuildCall2(c->builder,
-                                         LLVMGlobalGetValueType(concat_fn),
-                                         concat_fn, cargs, 2, "sp_acc");
-                }
+                format_sink_string(sink, disp);
             } else if (kind == TYPE_STRING) {
-                if (!sprintf_mode) {
-                    LLVMValueRef pargs[] = { arg_val->llvm_value };
-                    LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
-                                   print_str_fn, pargs, 1, "");
-                } else {
-                    LLVMValueRef cargs[] = { acc, arg_val->llvm_value };
-                    acc = LLVMBuildCall2(c->builder,
-                                         LLVMGlobalGetValueType(concat_fn),
-                                         concat_fn, cargs, 2, "sp_acc");
-                }
+                format_sink_string(sink, arg_val->llvm_value);
             } else if (kind == TYPE_INT8 || kind == TYPE_INT16 ||
                        kind == TYPE_INT32 || kind == TYPE_INT64) {
                 LLVMValueRef w = LLVMBuildSExt(c->builder, arg_val->llvm_value,
                                                 LLVMInt64TypeInContext(c->context), "sext");
-                if (!sprintf_mode) {
-                    LLVMValueRef pargs[] = { w };
-                    LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_int_fn),
-                                   print_int_fn, pargs, 1, "");
-                } else {
-                    LLVMValueRef s_args[] = { w };
-                    LLVMValueRef s = LLVMBuildCall2(c->builder,
-                                                    LLVMGlobalGetValueType(int_to_str_fn),
-                                                    int_to_str_fn, s_args, 1, "sp_int");
-                    LLVMValueRef cargs[] = { acc, s };
-                    acc = LLVMBuildCall2(c->builder,
-                                         LLVMGlobalGetValueType(concat_fn),
-                                         concat_fn, cargs, 2, "sp_acc");
-                }
+                LLVMValueRef args[] = { w };
+                const FormatValue how = { sink->print_int_fn, sink->int_to_str_fn, "sp_int" };
+                format_sink_value(sink, &how, args, 1);
             } else if (kind == TYPE_BOOL) {
                 LLVMValueRef w = LLVMBuildZExt(c->builder, arg_val->llvm_value,
                                                 LLVMInt32TypeInContext(c->context), "zext");
-                if (!sprintf_mode) {
-                    LLVMValueRef pargs[] = { w };
-                    LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_bool_fn),
-                                   print_bool_fn, pargs, 1, "");
-                } else {
-                    LLVMValueRef s_args[] = { w };
-                    LLVMValueRef s = LLVMBuildCall2(c->builder,
-                                                    LLVMGlobalGetValueType(bool_to_str_fn),
-                                                    bool_to_str_fn, s_args, 1, "sp_bool");
-                    LLVMValueRef cargs[] = { acc, s };
-                    acc = LLVMBuildCall2(c->builder,
-                                         LLVMGlobalGetValueType(concat_fn),
-                                         concat_fn, cargs, 2, "sp_acc");
-                }
+                LLVMValueRef args[] = { w };
+                const FormatValue how = { sink->print_bool_fn, sink->bool_to_str_fn, "sp_bool" };
+                format_sink_value(sink, &how, args, 1);
             } else if (kind == TYPE_FLOAT32 || kind == TYPE_FLOAT64) {
                 LLVMValueRef w = (kind == TYPE_FLOAT32)
                     ? LLVMBuildFPExt(c->builder, arg_val->llvm_value,
                                       LLVMDoubleTypeInContext(c->context), "fpext")
                     : arg_val->llvm_value;
-                if (!sprintf_mode) {
-                    LLVMValueRef pargs[] = { w, fmt_float_bits(c, kind) };
-                    LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_float_fn),
-                                   print_float_fn, pargs, 2, "");
-                } else {
-                    LLVMValueRef s_args[] = { w, fmt_float_bits(c, kind) };
-                    LLVMValueRef s = LLVMBuildCall2(c->builder,
-                                                    LLVMGlobalGetValueType(float_to_str_fn),
-                                                    float_to_str_fn, s_args, 2, "sp_float");
-                    LLVMValueRef cargs[] = { acc, s };
-                    acc = LLVMBuildCall2(c->builder,
-                                         LLVMGlobalGetValueType(concat_fn),
-                                         concat_fn, cargs, 2, "sp_acc");
-                }
+                LLVMValueRef args[] = { w, fmt_float_bits(c, kind) };
+                const FormatValue how = { sink->print_float_fn, sink->float_to_str_fn, "sp_float" };
+                format_sink_value(sink, &how, args, 2);
             } else if (kind == TYPE_INTERFACE) {
                 // Interface value: {vtable,data} -> goo_iface_format (runtime
                 // helper: nil vtable -> "<nil>", else vtable[0]=desc,
@@ -5642,16 +5577,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                 LLVMValueRef fargs[] = { vtab, data };
                 LLVMValueRef s = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(fmtcall),
                                                 fmtcall, fargs, 2, "ifstr");
-                if (!sprintf_mode) {
-                    LLVMValueRef pargs[] = { s };
-                    LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(print_str_fn),
-                                   print_str_fn, pargs, 1, "");
-                } else {
-                    LLVMValueRef cargs[] = { acc, s };
-                    acc = LLVMBuildCall2(c->builder,
-                                         LLVMGlobalGetValueType(concat_fn),
-                                         concat_fn, cargs, 2, "sp_acc");
-                }
+                format_sink_string(sink, s);
             } else if (kind == TYPE_STRUCT ||
                        (kind == TYPE_POINTER && arg_val->goo_type &&
                         arg_val->goo_type->data.pointer.pointee_type &&
@@ -5664,9 +5590,9 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                 // counterpart (codegen_build_fmt_value_string) since that
                 // helper PRINTS rather than accumulating a goo_string.
                 if (sprintf_mode) {
-                    acc = codegen_build_fmt_value_string(c, tc, acc, arg_val->llvm_value,
+                    sink->acc = codegen_build_fmt_value_string(c, tc, sink->acc, arg_val->llvm_value,
                                                           arg_val->goo_type, 0, arg_cursor->pos, 1);
-                    if (!acc) {
+                    if (!sink->acc) {
                         value_info_free(arg_val);
                         ok = 0;
                         break;
@@ -5694,7 +5620,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
         } else if (verb == 'w') {
             // %w — wrap an error (fmt.Errorf only). Renders the wrapped error's
             // message like %v AND records its handle as the cause via wrap_out.
-            if (!wrap_out) {
+            if (!sink->wrap_out) {
                 codegen_error(c, arg_cursor->pos, "fmt: %%w is only valid in fmt.Errorf");
                 value_info_free(arg_val); ok = 0; break;
             }
@@ -5702,16 +5628,15 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                 codegen_error(c, arg_cursor->pos, "fmt.Errorf: %%w requires an error argument");
                 value_info_free(arg_val); ok = 0; break;
             }
-            if (*wrap_out) {
+            if (*sink->wrap_out) {
                 codegen_error(c, arg_cursor->pos, "fmt.Errorf: multiple %%w not supported (v1)");
                 value_info_free(arg_val); ok = 0; break;
             }
             LLVMValueRef disp = codegen_error_display_string(c, arg_val->llvm_value, arg_cursor->pos);
             if (!disp) { value_info_free(arg_val); ok = 0; break; }
-            LLVMValueRef cargs[] = { acc, disp };
-            acc = LLVMBuildCall2(c->builder, LLVMGlobalGetValueType(concat_fn), concat_fn, cargs, 2, "sp_acc");
+            format_sink_string(sink, disp);
             // Record the wrapped error's handle (field 1 of the loaded nullable) as the cause.
-            *wrap_out = LLVMBuildExtractValue(c->builder, arg_val->llvm_value, 1, "w.cause");
+            *sink->wrap_out = LLVMBuildExtractValue(c->builder, arg_val->llvm_value, 1, "w.cause");
 
         } else {
             codegen_error(c, call_pos,
@@ -5730,7 +5655,7 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
 
     free(chunk);
 
-    if (!ok) return 0;
+    if (!ok) return false;
 
     // Reject excess arguments not consumed by any verb.
     if (arg_cursor) {
@@ -5738,11 +5663,10 @@ static int fmt_emit_segments(CodeGenerator* c, TypeChecker* tc,
                       sprintf_mode
                       ? "fmt.Sprintf: too many arguments for format string"
                       : "fmt.Printf: too many arguments for format string");
-        return 0;
+        return false;
     }
 
-    if (sprintf_mode) *out_str = acc;
-    return 1;
+    return true;
 }
 #endif  /* LLVM_AVAILABLE */
 
@@ -5776,7 +5700,8 @@ static ValueInfo* codegen_generate_printf_call(CodeGenerator* codegen,
 
     // Walk the format string, emitting print calls for each segment.
     // Pass fmt_arg->next so the walker sees only the verb arguments.
-    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 0, NULL, NULL, expr->pos)) {
+    FormatSink sink = { .c = codegen, .tc = checker, .to_string = false, .call_pos = expr->pos };
+    if (!fmt_emit_segments(&sink, format, fmt_arg->next)) {
         return NULL;
     }
 
@@ -5813,12 +5738,12 @@ static ValueInfo* codegen_generate_sprintf_call(CodeGenerator* codegen,
     const LiteralNode* format = (const LiteralNode*)fmt_arg;
 
     // Walk the format string, accumulating a goo_string_t in sprintf_mode=1.
-    LLVMValueRef result = NULL;
-    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 1, &result, NULL, expr->pos)) {
+    FormatSink sink = { .c = codegen, .tc = checker, .to_string = true, .call_pos = expr->pos };
+    if (!fmt_emit_segments(&sink, format, fmt_arg->next)) {
         return NULL;
     }
 
-    return value_info_new(NULL, result, type_checker_get_builtin(checker, TYPE_STRING));
+    return value_info_new(NULL, sink.acc, type_checker_get_builtin(checker, TYPE_STRING));
 #endif
 }
 
@@ -6011,11 +5936,13 @@ static ValueInfo* codegen_generate_errorf_call(CodeGenerator* codegen,
         return NULL;
     }
     const LiteralNode* format = (const LiteralNode*)fmt_arg;
-    LLVMValueRef msg_str = NULL;
     LLVMValueRef cause = NULL;
-    if (!fmt_emit_segments(codegen, checker, format, fmt_arg->next, 1, &msg_str, &cause, expr->pos)) {
+    FormatSink sink = { .c = codegen, .tc = checker, .to_string = true, .call_pos = expr->pos,
+                        .wrap_out = &cause };
+    if (!fmt_emit_segments(&sink, format, fmt_arg->next)) {
         return NULL;
     }
+    LLVMValueRef msg_str = sink.acc;
     LLVMValueRef handle;
     if (cause) {
         LLVMValueRef wrap_fn = LLVMGetNamedFunction(codegen->module, "goo_error_wrap");
