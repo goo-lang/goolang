@@ -2835,6 +2835,84 @@ static void mark_declared_callee(TypeChecker* checker, CallExprNode* call) {
     }
 }
 
+// Task C: explicit generic instantiation `f[T](...)` parses as
+// CallExpr(IndexExpr(f, T), args) — Go's own grammar shape (no parser work;
+// see the goo-grammar tripwire). Recognize it BEFORE check_callee, whose
+// type_check_expression(checker, call->function) would otherwise recurse into
+// type_check_index_expr and type-check the bracketed TYPE as a VALUE
+// expression — a bare type name like `int` has no Variable binding, so that
+// path failed with "Undefined variable 'int'" (the manifest-documented gap
+// this task closes).
+//
+// Disambiguation safety: this fires only when the index base identifier
+// resolves to a Variable that is a FUNCTION — an ordinary index expression
+// `arr[i]()` (calling an element of a function-slice) can never satisfy that,
+// since `arr` there is a TYPE_SLICE/TYPE_ARRAY/TYPE_MAP Variable, not
+// TYPE_FUNCTION — so this is a purely syntactic dispatch with zero risk of
+// misclassifying real indexing. type_from_ast (inside
+// type_check_generic_call_explicit) is only ever invoked once this gate has
+// already confirmed the base names a function, so a genuine index expression
+// never reaches it and never risks a spurious "Unknown type" diagnostic on its
+// index operand.
+static bool check_explicit_instance(TypeChecker* checker, CallExprNode* call, ASTNode* expr,
+                                    Type** result) {
+    if (!call->function || call->function->type != AST_INDEX_EXPR) {
+        return false;
+    }
+    const IndexExprNode* idx_expr = (const IndexExprNode*)call->function;
+    if (!idx_expr->expr || idx_expr->expr->type != AST_IDENTIFIER) {
+        return false;
+    }
+    const IdentifierNode* base_ident = (const IdentifierNode*)idx_expr->expr;
+    Variable* base_var = type_checker_lookup_variable(checker, base_ident->name);
+    if (base_var && base_var->is_generic) {
+        init_order_use(checker, base_var);
+        *result = type_check_generic_call_explicit(checker, expr, call, base_var, base_ident->name,
+                                                   idx_expr->index);
+        return true;
+    }
+    // A NON-generic function indexed (`notGeneric[int](...)`): Go's own
+    // grammar shape again, but there is no generic instantiation to perform.
+    // Reject cleanly here, with a single diagnostic regardless of what the
+    // bracketed content happens to be — rather than falling through to the
+    // ordinary index-expr path, which gives an inconsistent diagnostic
+    // depending on the bracket's content (a bare type name like `int` fails as
+    // "Undefined variable"; a real in-scope value fails later as "Cannot index
+    // type function(...)").
+    if (base_var && base_var->type && base_var->type->kind == TYPE_FUNCTION) {
+        type_error(checker, expr->pos,
+                   "%s is not generic; it cannot be explicitly "
+                   "instantiated with a type argument",
+                   base_ident->name);
+        *result = NULL;
+        return true;
+    }
+    return false;
+}
+
+// A type in call-argument position (map_type/slice_type/chan_type — the
+// grammar alternative added for `make(...)`) only means something when the
+// callee is the `make` builtin. Any other callee with one (e.g.
+// `foo(map[string]int)`, `foo(chan int)`) is rejected here with a clean,
+// specific diagnostic. Without this guard the argument would fall through to
+// the generic type_check_expression() call of check_call_argument, whose
+// switch has no case for AST_MAP_TYPE/AST_SLICE_TYPE/AST_CHAN_TYPE and would
+// instead emit the far less useful "Unknown expression type".
+// Returns true when it gave the message.
+static bool reject_type_argument(TypeChecker* checker, const CallExprNode* call,
+                                 const ASTNode* expr) {
+    if (!call->args || (call->args->type != AST_MAP_TYPE && call->args->type != AST_SLICE_TYPE &&
+                        call->args->type != AST_CHAN_TYPE)) {
+        return false;
+    }
+    if (call->function && call->function->type == AST_IDENTIFIER &&
+        strcmp(((const IdentifierNode*)call->function)->name, "make") == 0) {
+        return false;
+    }
+    type_error(checker, expr->pos, "type used as value");
+    return true;
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
@@ -2850,73 +2928,12 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         return type_check_extern_call(checker, expr, extern_function);
     }
 
-    // Task C: explicit generic instantiation `f[T](...)` parses as
-    // CallExpr(IndexExpr(f, T), args) — Go's own grammar shape, unchanged
-    // here (no parser work; see the goo-grammar tripwire). Recognize it
-    // BEFORE the ordinary callee check further down (`func_type =
-    // type_check_expression(checker, call->function)`), which would
-    // otherwise recurse into type_check_index_expr and type-check the
-    // bracketed TYPE as a VALUE expression — a bare type name like `int`
-    // has no Variable binding, so that path failed with "Undefined
-    // variable 'int'" (the manifest-documented gap this task closes).
-    //
-    // Disambiguation safety: this block fires only when the index base
-    // identifier resolves to a Variable that is a FUNCTION — an ordinary
-    // index expression `arr[i]()` (calling an element of a function-slice)
-    // can never satisfy that, since `arr` there is a TYPE_SLICE/TYPE_ARRAY/
-    // TYPE_MAP Variable, not TYPE_FUNCTION — so this is a purely syntactic
-    // dispatch with zero risk of misclassifying real indexing.
-    // type_from_ast (inside type_check_generic_call_explicit) is only ever
-    // invoked once this gate has already confirmed the base names a
-    // function, so a genuine index expression never reaches it and never
-    // risks a spurious "Unknown type" diagnostic on its index operand.
-    if (call->function && call->function->type == AST_INDEX_EXPR) {
-        IndexExprNode* idx_expr = (IndexExprNode*)call->function;
-        if (idx_expr->expr && idx_expr->expr->type == AST_IDENTIFIER) {
-            IdentifierNode* base_ident = (IdentifierNode*)idx_expr->expr;
-            Variable* base_var = type_checker_lookup_variable(checker, base_ident->name);
-            if (base_var && base_var->is_generic) {
-                init_order_use(checker, base_var);
-                return type_check_generic_call_explicit(checker, expr, call,
-                                                         base_var, base_ident->name,
-                                                         idx_expr->index);
-            }
-            // A NON-generic function indexed (`notGeneric[int](...)`): Go's
-            // own grammar shape again, but there is no generic
-            // instantiation to perform. Reject cleanly here, with a single
-            // diagnostic regardless of what the bracketed content happens
-            // to be — rather than falling through to the ordinary
-            // index-expr path, which gives an inconsistent diagnostic
-            // depending on the bracket's content (a bare type name like
-            // `int` fails as "Undefined variable"; a real in-scope value
-            // fails later as "Cannot index type function(...)").
-            if (base_var && base_var->type && base_var->type->kind == TYPE_FUNCTION) {
-                type_error(checker, expr->pos,
-                           "%s is not generic; it cannot be explicitly "
-                           "instantiated with a type argument",
-                           base_ident->name);
-                return NULL;
-            }
-        }
+    Type* result = NULL;
+    if (check_explicit_instance(checker, call, expr, &result)) {
+        return result;
     }
-
-    // A type in call-argument position (map_type/slice_type/chan_type — the
-    // grammar alternative added for `make(...)`) only means something when
-    // the callee is the `make` builtin. Any other callee reaching here with
-    // one (e.g. `foo(map[string]int)`, `foo(chan int)`) is rejected here
-    // with a clean, specific diagnostic. Without this guard the argument
-    // would fall through to the generic type_check_expression() call in the
-    // argument-checking loop below, whose switch has no case for
-    // AST_MAP_TYPE/AST_SLICE_TYPE/AST_CHAN_TYPE and would instead emit the
-    // far less useful "Unknown expression type".
-    if (call->args && (call->args->type == AST_MAP_TYPE || call->args->type == AST_SLICE_TYPE
-                        || call->args->type == AST_CHAN_TYPE)) {
-        int callee_is_make = call->function && call->function->type == AST_IDENTIFIER &&
-                              strcmp(((IdentifierNode*)call->function)->name, "make") == 0;
-        if (!callee_is_make) {
-            type_error(checker, expr->pos, "type used as value");
-            return NULL;
-        }
+    if (reject_type_argument(checker, call, expr)) {
+        return NULL;
     }
 
     // Special handling for make_chan
