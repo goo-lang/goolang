@@ -6103,6 +6103,295 @@ static Type* enum_type_from_ast(TypeChecker* checker, const ASTNode* type_node) 
     return result;
 }
 
+// The method list of an interface type that is being built, in source order.
+typedef struct {
+    InterfaceMethod* head;
+    InterfaceMethod* tail;
+    size_t count;
+} InterfaceMethodList;
+
+static void append_interface_method(InterfaceMethodList* list, InterfaceMethod* im) {
+    if (list->tail) {
+        list->tail->next = im;
+    } else {
+        list->head = im;
+    }
+    list->tail = im;
+    list->count++;
+}
+
+// Frees the list nodes and their names. A method's function Type is
+// shared/checker-owned and is never freed here.
+static void free_interface_methods(InterfaceMethod* head) {
+    while (head) {
+        InterfaceMethod* next_im = head->next;
+        free(head->name);
+        free(head);
+        head = next_im;
+    }
+}
+
+// Embedded interface `Reader`: resolve the name to a
+// TYPE_INTERFACE and union its methods into this set.
+// Resolution uses the same named-type lookup as a normal
+// type reference, so the embedded interface can be
+// declared after this one. Duplicate method names are
+// caught by method_names_are_unique; the shared function
+// Type is reused, as add_interface_method also does.
+static bool add_embedded_interface(TypeChecker* checker, const ASTNode* m,
+                                   InterfaceMethodList* list) {
+    const IdentifierNode* emb = (const IdentifierNode*)m;
+    bool failed = false;
+    const Type* et = find_declared_type(checker, emb->name, &failed);
+    if (!et) {
+        if (!failed) {
+            type_error(checker, m->pos,
+                       "undeclared embedded interface '%s'", emb->name);
+        }
+        return false;
+    }
+    if (et->kind != TYPE_INTERFACE) {
+        type_error(checker, m->pos,
+                   "embedded type '%s' is not an interface", emb->name);
+        return false;
+    }
+    for (const InterfaceMethod* sm = et->data.interface.methods; sm; sm = sm->next) {
+        InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
+        im->name = xstrdup(sm->name);
+        im->type = sm->type;
+        im->package = sm->package;
+        im->next = NULL;
+        append_interface_method(list, im);
+    }
+    return true;
+}
+
+// Comptime-value params gap-fix: an interface method's
+// per-argument comptime check is never reached at a call
+// site — type_check_call_expr's is_comptime_param lookup
+// walks a concrete callee Variable's func_decl_node, which
+// an InterfaceMethod (no Variable) never has, so a comptime
+// parameter here would silently behave as an ordinary
+// runtime int for every implementer's call. Reject it here,
+// at interface-type build time, instead.
+static bool interface_params_are_runtime(TypeChecker* checker, const ASTNode* params) {
+    for (const ASTNode* p = params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        if (((const VarDeclNode*)p)->is_comptime_param) {
+            type_error(checker, p->pos,
+                "comptime parameters are not supported on interface methods");
+            return false;
+        }
+    }
+    return true;
+}
+
+// A variadic parameter must be the LAST one (Go: "can only use
+// ... with final parameter in list"). Checked BEFORE the
+// signature is built, mirroring declare_function_signature's
+// identical guard: an earlier variadic param would otherwise be
+// wrapped into a slice at a non-final position while
+// is_variadic claims the LAST slot is the packed one, so every
+// arity computation downstream (which reads
+// param_types[param_count-1]) would silently read the wrong
+// slot. Expressed as "is any AST_VAR_DECL still to come?"
+// rather than index arithmetic because the parameter count of
+// interface_method_type counts NAMES, not nodes, after the
+// `i, j int` fan-out.
+static bool interface_variadic_is_final(TypeChecker* checker, const ASTNode* params) {
+    for (const ASTNode* p = params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        if (!((const VarDeclNode*)p)->is_variadic_param) {
+            continue;
+        }
+        for (const ASTNode* q = p->next; q; q = q->next) {
+            if (q->type == AST_VAR_DECL) {
+                type_error(checker, p->pos,
+                           "variadic parameter must be the final parameter");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Fills `ptypes`, which has room for `pcount` types, one for each parameter
+// name. Returns false when a type does not resolve.
+static bool fill_interface_param_types(TypeChecker* checker, const ASTNode* params,
+                                       Type** ptypes, size_t pcount, int* is_variadic) {
+    size_t pidx = 0;
+    for (const ASTNode* p = params; p; p = p->next) {
+        if (p->type != AST_VAR_DECL) {
+            continue;
+        }
+        const VarDeclNode* pd = (const VarDeclNode*)p;
+        Type* pt = pd->type ? type_from_ast(checker, pd->type) : NULL;
+        if (!pt) {
+            return false;
+        }
+        // #105 variadic model: the declared `...T` stores the
+        // ELEMENT type T, and the signature's slot must be []T with
+        // is_variadic on the function Type — the exact same wrap the
+        // three OTHER AST-param-walks in the checker apply
+        // (declare_function_signature, function_type_from_ast
+        // below, and type_check_func_lit in
+        // expression_checker.c). This walk was the only one missing
+        // it, so an interface method's variadic param stayed a bare
+        // T while every correct impl carried []T — no impl could
+        // satisfy the interface ("signature mismatch"), and any
+        // call that got past that was arity-checked as if the
+        // variadic slot took exactly one argument. Kept in lockstep
+        // by cross-reference rather than shared code, following
+        // type_check_func_lit's own precedent: the four walks
+        // diverge in their unresolvable-type fallback, their
+        // comptime-param rejection, and (here only) the name_count
+        // fan-out. Wrapping before that fan-out is safe — the
+        // grammar's `identifier ELLIPSIS type` arm binds exactly
+        // one name, so a variadic node never fans out.
+        if (pd->is_variadic_param) {
+            pt = type_slice(pt);
+            *is_variadic = 1;
+        }
+        // One declared type may cover several names (`i, j int`).
+        size_t n = pd->name_count ? pd->name_count : 1;
+        for (size_t k = 0; k < n && pidx < pcount; k++) {
+            ptypes[pidx++] = pt;
+        }
+    }
+    return true;
+}
+
+// Puts the function Type of one method signature in `*method_type`. Returns
+// false when a parameter type or the return type does not resolve.
+static bool interface_method_type(TypeChecker* checker, const FuncDeclNode* fn,
+                                  Type** method_type) {
+    size_t pcount = 0;
+    for (const ASTNode* p = fn->params; p; p = p->next) {
+        if (p->type == AST_VAR_DECL) {
+            pcount += ((const VarDeclNode*)p)->name_count
+                          ? ((const VarDeclNode*)p)->name_count : 1;
+        }
+    }
+    Type** ptypes = pcount ? calloc(pcount, sizeof(Type*)) : NULL;
+    int is_variadic = 0;
+    if (!fill_interface_param_types(checker, fn->params, ptypes, pcount, &is_variadic)) {
+        free(ptypes);
+        return false;
+    }
+
+    Type* ret = fn->return_type
+                    ? type_from_ast(checker, fn->return_type)
+                    : type_checker_get_builtin(checker, TYPE_VOID);
+    if (!ret) {
+        free(ptypes);
+        return false;
+    }
+
+    Type* method_fn = type_function(ptypes, pcount, ret);
+    if (method_fn) {
+        method_fn->data.function.is_variadic = is_variadic;
+    }
+    free(ptypes);  // type_function copies what it needs
+    *method_type = method_fn;
+    return true;
+}
+
+// Adds one declared method of the interface to `list`. Returns false on
+// failure. After a refused parameter, the list is freed and left empty.
+static bool add_interface_method(TypeChecker* checker, const FuncDeclNode* fn,
+                                 InterfaceMethodList* list) {
+    if (!interface_params_are_runtime(checker, fn->params) ||
+        !interface_variadic_is_final(checker, fn->params)) {
+        // Fix round 3 (minor 4): free the InterfaceMethod
+        // list partially built for EARLIER members of this
+        // interface before erroring out (names are strdup'd
+        // and list nodes calloc'd). Only the refused-parameter
+        // paths do this — the other error paths of an interface
+        // type leak the list and are deliberately left untouched.
+        free_interface_methods(list->head);
+        list->head = list->tail = NULL;
+        return false;
+    }
+
+    Type* method_fn = NULL;
+    if (!interface_method_type(checker, fn, &method_fn)) {
+        return false;
+    }
+
+    // Build the InterfaceMethod inline (mirrors the struct/enum
+    // cases building their types via type_new rather than pulling in
+    // the concept/protocol subsystem helpers).
+    InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
+    im->name = xstrdup(fn->name);
+    im->type = method_fn;
+    im->package = name_is_exported(fn->name) ? NULL : checker->current_package;
+    im->next = NULL;
+    append_interface_method(list, im);
+    return true;
+}
+
+// Reject duplicate method names, whether directly declared or
+// pulled in by embedding. Go 1.14+ permits identical duplicates
+// from separate embeds; v1 rejects any name clash — a deliberate
+// simplification (see design), loosenable later.
+static bool method_names_are_unique(TypeChecker* checker, const InterfaceMethod* head,
+                                    Position pos) {
+    for (const InterfaceMethod* a = head; a; a = a->next) {
+        for (const InterfaceMethod* b = a->next; b; b = b->next) {
+            if (strcmp(a->name, b->name) == 0) {
+                type_error(checker, pos,
+                           "duplicate method '%s' in interface", a->name);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// P4-2: build a TYPE_INTERFACE from the method-signature list. Each
+// method is a bodyless FuncDeclNode (name + params + return_type);
+// turn it into an InterfaceMethod carrying a function Type so P4-3/4-4
+// can check satisfaction and dispatch.
+static Type* interface_type_from_ast(TypeChecker* checker, const ASTNode* type_node) {
+    const InterfaceTypeNode* it = (const InterfaceTypeNode*)type_node;
+    InterfaceMethodList list = {0};
+
+    for (const ASTNode* m = it->methods; m; m = m->next) {
+        if (m->type == AST_IDENTIFIER) {
+            if (!add_embedded_interface(checker, m, &list)) {
+                return NULL;
+            }
+            continue;
+        }
+        if (m->type != AST_FUNC_DECL) {
+            continue;
+        }
+        if (!add_interface_method(checker, (const FuncDeclNode*)m, &list)) {
+            return NULL;
+        }
+    }
+
+    if (!method_names_are_unique(checker, list.head, type_node->pos)) {
+        return NULL;
+    }
+
+    // Empty interface (`interface {}`) is valid — every type satisfies it.
+    Type* result = type_new(TYPE_INTERFACE);
+    if (!result) {
+        return NULL;
+    }
+    result->data.interface.methods = sort_interface_methods(list.head);
+    result->data.interface.method_count = list.count;
+    result->data.interface.name = NULL;  // stamped by type_decl if named
+    result->data.interface.is_synthesized = 0;
+    result->data.interface.source_concept = NULL;
+    return result;
+}
+
 // Helper function to convert AST type nodes to Type structures
 Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
     if (!checker || !type_node) return NULL;
@@ -6125,206 +6414,8 @@ Type* type_from_ast(TypeChecker* checker, ASTNode* type_node) {
         case AST_ENUM_TYPE:
             return enum_type_from_ast(checker, type_node);
 
-        case AST_INTERFACE_TYPE: {
-            // P4-2: build a TYPE_INTERFACE from the method-signature list. Each
-            // method is a bodyless FuncDeclNode (name + params + return_type);
-            // turn it into an InterfaceMethod carrying a function Type so P4-3/4-4
-            // can check satisfaction and dispatch.
-            InterfaceTypeNode* it = (InterfaceTypeNode*)type_node;
-            InterfaceMethod* head = NULL;
-            InterfaceMethod* tail = NULL;
-            size_t method_count = 0;
-
-            for (ASTNode* m = it->methods; m; m = m->next) {
-                if (m->type == AST_IDENTIFIER) {
-                    // Embedded interface `Reader`: resolve the name to a
-                    // TYPE_INTERFACE and union its methods into this set.
-                    // Resolution uses the same named-type lookup as a normal
-                    // type reference, so the embedded interface can be
-                    // declared after this one. Duplicate method names are
-                    // caught by the scan after this loop; the shared function
-                    // Type is reused, as the direct-method arm below also does.
-                    IdentifierNode* emb = (IdentifierNode*)m;
-                    bool failed = false;
-                    const Type* et = find_declared_type(checker, emb->name, &failed);
-                    if (!et) {
-                        if (!failed) {
-                            type_error(checker, m->pos,
-                                       "undeclared embedded interface '%s'", emb->name);
-                        }
-                        return NULL;
-                    }
-                    if (et->kind != TYPE_INTERFACE) {
-                        type_error(checker, m->pos,
-                                   "embedded type '%s' is not an interface", emb->name);
-                        return NULL;
-                    }
-                    for (InterfaceMethod* sm = et->data.interface.methods; sm; sm = sm->next) {
-                        InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
-                        im->name = xstrdup(sm->name);
-                        im->type = sm->type;
-                        im->package = sm->package;
-                        im->next = NULL;
-                        if (tail) tail->next = im; else head = im;
-                        tail = im;
-                        method_count++;
-                    }
-                    continue;
-                }
-                if (m->type != AST_FUNC_DECL) continue;
-                FuncDeclNode* fn = (FuncDeclNode*)m;
-
-                // Comptime-value params gap-fix: an interface method's
-                // per-argument comptime check is never reached at a call
-                // site — type_check_call_expr's is_comptime_param lookup
-                // walks a concrete callee Variable's func_decl_node, which
-                // an InterfaceMethod (no Variable) never has, so a comptime
-                // parameter here would silently behave as an ordinary
-                // runtime int for every implementer's call. Reject it here,
-                // at interface-type build time, instead.
-                for (ASTNode* p = fn->params; p; p = p->next) {
-                    if (p->type != AST_VAR_DECL) continue;
-                    if (((VarDeclNode*)p)->is_comptime_param) {
-                        type_error(checker, p->pos,
-                            "comptime parameters are not supported on interface methods");
-                        // Fix round 3 (minor 4): free the InterfaceMethod
-                        // list partially built for EARLIER members of this
-                        // interface before erroring out (names are strdup'd
-                        // and list nodes calloc'd above; the method's
-                        // function Type is shared/checker-owned, never freed
-                        // here). Scoped to THIS branch's error path only —
-                        // the sibling pre-existing error paths leak
-                        // identically and are deliberately left untouched.
-                        while (head) {
-                            InterfaceMethod* next_im = head->next;
-                            free(head->name);
-                            free(head);
-                            head = next_im;
-                        }
-                        return NULL;
-                    }
-                }
-
-                // A variadic parameter must be the LAST one (Go: "can only use
-                // ... with final parameter in list"). Checked BEFORE the
-                // signature is built, mirroring declare_function_signature's
-                // identical guard: an earlier variadic param would otherwise be
-                // wrapped into a slice at a non-final position while
-                // is_variadic claims the LAST slot is the packed one, so every
-                // arity computation downstream (which reads
-                // param_types[param_count-1]) would silently read the wrong
-                // slot. Expressed as "is any AST_VAR_DECL still to come?"
-                // rather than index arithmetic because pcount below counts
-                // NAMES, not nodes, after the `i, j int` fan-out.
-                for (ASTNode* p = fn->params; p; p = p->next) {
-                    if (p->type != AST_VAR_DECL) continue;
-                    if (!((VarDeclNode*)p)->is_variadic_param) continue;
-                    int has_later_param = 0;
-                    for (ASTNode* q = p->next; q; q = q->next) {
-                        if (q->type == AST_VAR_DECL) { has_later_param = 1; break; }
-                    }
-                    if (has_later_param) {
-                        type_error(checker, p->pos,
-                                   "variadic parameter must be the final parameter");
-                        while (head) {
-                            InterfaceMethod* next_im = head->next;
-                            free(head->name);
-                            free(head);
-                            head = next_im;
-                        }
-                        return NULL;
-                    }
-                }
-
-                size_t pcount = 0;
-                for (ASTNode* p = fn->params; p; p = p->next) {
-                    if (p->type == AST_VAR_DECL) {
-                        pcount += ((VarDeclNode*)p)->name_count
-                                      ? ((VarDeclNode*)p)->name_count : 1;
-                    }
-                }
-                Type** ptypes = pcount ? calloc(pcount, sizeof(Type*)) : NULL;
-                size_t pidx = 0;
-                int is_variadic = 0;
-                for (ASTNode* p = fn->params; p; p = p->next) {
-                    if (p->type != AST_VAR_DECL) continue;
-                    VarDeclNode* pd = (VarDeclNode*)p;
-                    Type* pt = pd->type ? type_from_ast(checker, pd->type) : NULL;
-                    if (!pt) { free(ptypes); return NULL; }
-                    // #105 variadic model: the declared `...T` stores the
-                    // ELEMENT type T, and the signature's slot must be []T with
-                    // is_variadic on the function Type — the exact same wrap the
-                    // three OTHER AST-param-walks in the checker apply
-                    // (declare_function_signature, type_from_ast's
-                    // AST_FUNC_TYPE arm below, and type_check_func_lit in
-                    // expression_checker.c). This arm was the only one missing
-                    // it, so an interface method's variadic param stayed a bare
-                    // T while every correct impl carried []T — no impl could
-                    // satisfy the interface ("signature mismatch"), and any
-                    // call that got past that was arity-checked as if the
-                    // variadic slot took exactly one argument. Kept in lockstep
-                    // by cross-reference rather than shared code, following
-                    // type_check_func_lit's own precedent: the four walks
-                    // diverge in their unresolvable-type fallback, their
-                    // comptime-param rejection, and (here only) the name_count
-                    // fan-out. Wrapping before that fan-out is safe — the
-                    // grammar's `identifier ELLIPSIS type` arm binds exactly
-                    // one name, so a variadic node never fans out.
-                    if (pd->is_variadic_param) {
-                        pt = type_slice(pt);
-                        is_variadic = 1;
-                    }
-                    // One declared type may cover several names (`i, j int`).
-                    size_t n = pd->name_count ? pd->name_count : 1;
-                    for (size_t k = 0; k < n && pidx < pcount; k++) ptypes[pidx++] = pt;
-                }
-
-                Type* ret = fn->return_type
-                                ? type_from_ast(checker, fn->return_type)
-                                : type_checker_get_builtin(checker, TYPE_VOID);
-                if (!ret) { free(ptypes); return NULL; }
-
-                Type* method_fn = type_function(ptypes, pcount, ret);
-                if (method_fn) method_fn->data.function.is_variadic = is_variadic;
-                free(ptypes);  // type_function copies what it needs
-
-                // Build the InterfaceMethod inline (mirrors the struct/enum
-                // cases building their types via type_new rather than pulling in
-                // the concept/protocol subsystem helpers).
-                InterfaceMethod* im = xcalloc(1, sizeof(InterfaceMethod));
-                im->name = xstrdup(fn->name);
-                im->type = method_fn;
-                im->package = name_is_exported(fn->name) ? NULL : checker->current_package;
-                im->next = NULL;
-                if (tail) tail->next = im; else head = im;
-                tail = im;
-                method_count++;
-            }
-
-            // Reject duplicate method names, whether directly declared or
-            // pulled in by embedding. Go 1.14+ permits identical duplicates
-            // from separate embeds; v1 rejects any name clash — a deliberate
-            // simplification (see design), loosenable later.
-            for (InterfaceMethod* a = head; a; a = a->next) {
-                for (InterfaceMethod* b = a->next; b; b = b->next) {
-                    if (strcmp(a->name, b->name) == 0) {
-                        type_error(checker, type_node->pos,
-                                   "duplicate method '%s' in interface", a->name);
-                        return NULL;
-                    }
-                }
-            }
-
-            // Empty interface (`interface {}`) is valid — every type satisfies it.
-            Type* result = type_new(TYPE_INTERFACE);
-            if (!result) return NULL;
-            result->data.interface.methods = sort_interface_methods(head);
-            result->data.interface.method_count = method_count;
-            result->data.interface.name = NULL;  // stamped by type_decl if named
-            result->data.interface.is_synthesized = 0;
-            result->data.interface.source_concept = NULL;
-            return result;
-        }
+        case AST_INTERFACE_TYPE:
+            return interface_type_from_ast(checker, type_node);
 
         case AST_MAP_TYPE: {
             MapTypeNode* map = (MapTypeNode*)type_node;
