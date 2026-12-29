@@ -85,7 +85,7 @@ func Listen(port int) !int32 {
 	a := address(port)
 	if bind(fd, &a[0], 16) != 0 || listen(fd, 16) != 0 {
 		close(fd)
-		return error(fmt.Sprintf("cannot listen on 127.0.0.1:%d: another program uses the port", port))
+		return error(fmt.Sprintf("cannot listen on 127.0.0.1:%d: the port is in use or not permitted", port))
 	}
 	return fd
 }

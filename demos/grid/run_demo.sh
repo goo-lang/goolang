@@ -4,8 +4,8 @@
 #
 # Usage: demos/grid/run_demo.sh
 #
-# It is also the gate //tests/probes:sim_grid_demo_probe, so the README of this
-# demo cannot claim more than the compiler does.
+# It is also the gate //tests/probes:sim_grid_demo_probe, which checks the results
+# of the simulator that the README of this demo shows.
 #
 # Exit: 0 each step gave its result, 1 a step did not, 2 a tool is missing.
 set -uo pipefail
@@ -27,6 +27,7 @@ SEEDS=500
 [ -x "$GOO" ] || { echo "run_demo: no compiler at $GOO (run make lexer first)" >&2; exit 2; }
 # Not /tmp: the traces need about 1.2 GB, and /tmp is memory on many computers.
 WORK="$(mktemp -d "${TEST_TMPDIR:-${TMPDIR:-/var/tmp}}/grid.XXXXXX")" || exit 2
+export TMPDIR="$WORK" # goo keeps its programs there, so an interrupt leaves none
 # Each run in the background is a process group, so this also ends its children.
 clean() {
 	local group
@@ -58,6 +59,11 @@ each_seed_passes() {
 	echo "   $(grep "^sim: $SEEDS seeds: " "$WORK/$2.out")"
 }
 
+grep -q 'left-- // THE BUG:' "$PACKAGE/coordinator.goo" || {
+	echo "run_demo: FAIL: coordinator.goo has no line with THE BUG. Undo the repair with:"
+	echo "    git checkout demos/grid/grid/coordinator.goo"
+	exit 1
+}
 cp -r "$PACKAGE" "$WORK/copy"
 sed -i 's|left-- // THE BUG:.*|if state[tile] != done { left-- }|' "$WORK/copy/coordinator.goo"
 diff "$PACKAGE/coordinator.goo" "$WORK/copy/coordinator.goo" >"$WORK/repair.out"

@@ -1,6 +1,6 @@
 # Grid demo: replay a distributed failure from one seed
 
-Status: approved 2026-12-29. No demo code exists yet. Changed after the approval: the two
+Status: approved and built 2026-12-29 in `demos/grid/`. Changed after the approval: the two
 versions `lost` and `fixed` are now one package and a one-line repair (see "Design").
 
 ## Why

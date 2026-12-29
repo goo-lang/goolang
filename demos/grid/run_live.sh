@@ -31,7 +31,7 @@ WORK="$(mktemp -d)" || exit 2
 # signal when it continues.
 clean() {
 	local p
-	for p in $(jobs -p); do kill -TERM "$p" && kill -CONT "$p"; done
+	for p in $(jobs -pr); do kill -TERM "$p" && kill -CONT "$p"; done
 	wait
 } 2>/dev/null
 trap 'clean; rm -rf "$WORK"' EXIT
@@ -65,7 +65,7 @@ start() {
 		fi
 		COORD=$!
 		wait_for "$COORD" "$WORK/$name.err" '^listening' && break
-		[ -z "${PORT:-}" ] && grep -q 'another program uses the port' "$WORK/$name.err" || break
+		[ -z "${PORT:-}" ] && grep -q 'the port is in use' "$WORK/$name.err" || break
 	done
 	grep -q '^listening' "$WORK/$name.err" || { cat "$WORK/$name.err" >&2; exit 2; }
 	WORKERS=()
@@ -137,6 +137,11 @@ ends_with() {
 complete() { cmp "$WORK/reference.txt" "$WORK/$1.txt" || fail "$1: the picture is wrong"; }
 tiles_of() { sed -n "s/.*$2 \([0-9]*\).*/\1/p" "$WORK/$1.out"; }
 
+grep -q 'left-- // THE BUG:' "$DEMO/grid/coordinator.goo" || {
+	echo "run_live: FAIL: coordinator.goo has no line with THE BUG. Undo the repair with:"
+	echo "    git checkout demos/grid/grid/coordinator.goo"
+	exit 1
+}
 echo "unit: the tests of package tcp pass"
 "$GOO" test "$DEMO/tcp" >"$WORK/unit.out" 2>&1 || fail "unit: $(cat "$WORK/unit.out")"
 
@@ -178,11 +183,20 @@ pause_frankfurt pause 64 128
 ends_with pause 0
 complete pause
 
+echo "picture: a terminal gets whole frames and the names in colour"
+start picture "$WORK/coord" 5000 5 >"$WORK/picture.out"
+ends_with picture 0
+complete picture
+blocks="$(grep -o '▀' "$WORK/picture.out" | wc -l)"
+[ "$blocks" -ge 3072 ] && [ $((blocks % 1536)) -eq 0 ] ||
+	fail "picture: $blocks characters, wanted two or more frames of 1536"
+grep -q $'\x1b\[38;2;150;90;240mFrankfurt [0-9]' "$WORK/picture.out" || fail "picture: no Frankfurt in its colour"
+
 echo "port_in_use: a second coordinator names the port"
 start first "$WORK/coord" 5000 20 plain
 timeout 30 "$WORK/coord" "$port" 5 5000 "$WORK/second.txt" plain >"$WORK/second.out" 2>&1
 rc=$?
-[ "$rc" -eq 2 ] && grep -q "127.0.0.1:$port: another program uses the port" "$WORK/second.out" ||
+[ "$rc" -eq 2 ] && grep -q "127.0.0.1:$port: the port is in use" "$WORK/second.out" ||
 	fail "port_in_use: exit $rc: $(cat "$WORK/second.out")"
 ends_with first 0
 

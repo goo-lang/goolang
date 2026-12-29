@@ -49,16 +49,31 @@ Now let some messages come late:
 
 ## Replay it
 
-Run the printed command as many times as you want. It loses the same tile each
-time, and `goo-sim-traces/72.trace` holds the same events each time.
+Run the replay command as many times as you want. It loses the same tile each time,
+and `goo-sim-traces/72.trace` holds the same events each time. The output prints it
+with `goo`, so put `bin/` before it when `goo` is not in your `PATH`:
 
     bin/goo test --sim --seeds=1 --first-seed=72 --fault=late demos/grid/grid
 
-## Repair it
+## The bug is real
 
-A result comes so late that the coordinator already gave the tile to another
-worker. Then both workers send a result for the same tile. The coordinator counts
-results, so it counts this tile two times and stops one tile too early.
+The killed worker does not cause the lost tile. A late result does. A result comes
+so late that the coordinator already gave the tile to another worker. Then both
+workers send a result for the same tile. The coordinator counts results, so it
+counts this tile two times and stops one tile too early.
+
+That occurs over TCP too, for example when a computer sleeps and wakes up. This
+command pauses the Frankfurt worker with `kill -STOP` for longer than the time
+limit of a tile, and later continues it with `kill -CONT`:
+
+    demos/grid/run_live.sh --pause
+
+One tile of the picture stays black:
+
+    Sydney 56, Singapore 58, Frankfurt 26, New York 58, San Francisco 57
+    missing tiles: 1
+
+## Repair it
 
 In `demos/grid/grid/coordinator.goo`, find the line with `THE BUG`:
 
@@ -73,27 +88,15 @@ All 500 seeds pass now, also with late messages:
     $ bin/goo test --sim --seeds=500 --fault=late demos/grid/grid
     sim: 500 seeds: 500 pass
 
-`demos/grid/run_demo.sh` does all these steps on a copy, in about 20 seconds, and
-checks each result. It needs 1.2 GB in `/var/tmp` while it runs. Your own runs of
-500 seeds write 400 MB of traces to `goo-sim-traces`. You can delete that
-directory.
+`demos/grid/run_live.sh --pause` gives a complete picture now. To get the bug back,
+undo your change:
 
-## The bug is real
+    git checkout demos/grid/grid/coordinator.goo
 
-The killed worker does not cause the lost tile. A late result does, and that
-occurs over TCP too, for example when a computer sleeps and wakes up. This command
-pauses the Frankfurt worker with `kill -STOP`, and later continues it with
-`kill -CONT`:
-
-    demos/grid/run_live.sh --pause
-
-One tile of the picture stays black:
-
-    Sydney 56, Singapore 58, Frankfurt 26, New York 58, San Francisco 57
-    missing tiles: 1
-
-The script had to stop a worker at the right moment to show that. The simulator
-found the bug with no such help.
+`demos/grid/run_demo.sh` does the steps with the simulator on a copy and checks
+each result. It needs 20 s with three free CPUs, up to 60 s with one, and 1.2 GB in
+`/var/tmp` while it runs. Your own runs of 500 seeds write 400 MB of traces to
+`goo-sim-traces`. You can delete that directory.
 
 ## How it works
 
@@ -104,9 +107,14 @@ connect them with the package `tcp`, which calls the C socket functions.
 
 ## What is certain, and what is not
 
-- The gate `//tests/probes:sim_grid_demo_probe` runs `run_demo.sh`, and
-  `//tests/probes:grid_live_probe` runs `run_live.sh --check`. They fail when a
-  result of this page is no longer true, except for the numbers.
+- The gate `//tests/probes:sim_grid_demo_probe` runs `run_demo.sh`. It proves that
+  the normal test and 500 seeds with no fault pass, that some seeds with late
+  messages lose a tile, that one seed gives the same loss and the same trace two
+  times, and that all 500 seeds pass after the repair.
+- The gate `//tests/probes:grid_live_probe` runs `run_live.sh --check`. It proves
+  that the picture over TCP is complete after `kill -9`, that a paused worker makes
+  the coordinator lose a tile, and that the repaired coordinator loses none. It
+  counts the characters of the picture, but it does not look at the picture.
 - The seed 72, the tile 31 and the numbers 483 and 17 are from one build of the
   compiler (2026-12-29). A different build can give different ones.
 - The simulator tests the coordinator and the worker. It does not test the package
@@ -119,12 +127,13 @@ connect them with the package `tcp`, which calls the C socket functions.
 - The repaired version is correct for late messages, and not for lost ones.
   Nothing sends a message again, and no worker connects again. With
   `--fault=loss`, `disconnect` or `split`, 10 to 17 of 200 seeds wait until the
-  time limit of the simulator.
+  time limit of the simulator (2026-12-29). No gate holds these numbers.
 - When the coordinator dies, the picture is lost.
 - The regions are only names and colours. All processes run on your computer, and
   the coordinator listens on 127.0.0.1 only, because it does not ask a worker who
   it is.
-- Go has separate projects for such tests, for example gosim and detsim. In Goo
-  the simulator is a flag of `goo test`.
+- Go can do a part of this. `testing/synctest` gives a test a fake clock, but no
+  seed that selects the schedule, and no network. Separate projects, for example
+  gosim and detsim, simulate more. In Goo the simulator is a flag of `goo test`.
 
 `demos/replay` is a shorter example, with a deadlock between two locks.

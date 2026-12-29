@@ -6017,7 +6017,9 @@ goo_script_probe(
     size = "medium",
     script = "//demos/grid:run_demo.sh",
     # notsan: the normal test links the NNG objects, as sim_far_contract.
-    tags = ["cpu:3", "notsan"],
+    # noasan: 100 s with 32 CPUs, and the nightly job runs each sim_ target 20
+    # times. sim_far_world and sim_fault_probe run the same simulator under asan.
+    tags = ["cpu:3", "noasan", "notsan"],
     data = [
         "//demos/grid:packages",
         "//goostd:files",
