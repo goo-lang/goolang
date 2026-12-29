@@ -1,0 +1,22 @@
+// Package bank moves money between two accounts, and it can hang.
+package bank
+
+import "sync"
+
+type account struct {
+	id      int
+	mu      sync.Mutex
+	balance int
+}
+
+// THE BUG: transfer locks the accounts in the order of its arguments. Two
+// transfers in opposite directions can each hold one lock and wait for the
+// other one for ever.
+func transfer(from *account, to *account, amount int) {
+	from.mu.Lock()
+	to.mu.Lock()
+	from.balance -= amount
+	to.balance += amount
+	to.mu.Unlock()
+	from.mu.Unlock()
+}
