@@ -348,22 +348,19 @@ goo_cc_library(
 # shim_signatures.c is inside a // comment; the includes are types.h,
 # comptime.h, embedding.h and lane_ownership.h.
 #
-# THE REMAINING FIVE ARE MEASURED, not assumed. expression_checker and
-# type_checker trade 16 symbols one way and 5 the other, which is the spine of
-# the cycle. The thin edges were checked one at a time, 2026-08-30:
+# WHAT STILL CALLS IN A CIRCLE, measured with nm on the objects, 2026-12-29.
+# expression_checker and type_checker call each other: 13 symbols one way and 4
+# the other. That is the spine. extern_check, lane_ownership, ownership_checker
+# and qir_ownership are in the same circle. So are param_escape and
+# returns_fresh, through is_synthetic_result_name (tools/module_borders_known.tsv),
+# and local_escape, which is between them.
 #
-#   expression_helpers -> type_checker   TWO symbols, and only one is cheap.
-#     reject_comptime_function_value calls type_error and type_to_string,
-#     both of which are in :types already, so it would move cleanly.
-#     check_interface_assign calls report_comptime_method_not_satisfied and
-#     type_interface_satisfied, BOTH still in type_checker.c, so moving it
-#     re-closes the edge it was meant to cut. Cutting one of the two leaves
-#     the edge, so neither is worth taking alone.
+# The constant fold is not in it. expression_helpers.c is now :const_fold. Its
+# four calls into the checker went: type_check_assignment_op moved up to
+# expression_checker.c, name_is_user_shadowed moved down to :tc_context, and the
+# pending declaration is a pointer, TypeChecker.resolve_pending_decl.
 #
-#   ownership_checker -> expression_checker   type_check_expression, which is
-#     the recursive-descent entry point and cannot move.
-#
-# So this cycle is the type checker's own mutual recursion, not an accessor
+# So this circle is the type checker's own mutual recursion, not an accessor
 # that leaked. The tc_context extraction already took the part that was.
 # The rules of a C call, which the checker and codegen share. A leaf.
 goo_cc_library(
