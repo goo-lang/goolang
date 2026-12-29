@@ -3703,6 +3703,130 @@ static bool reject_type_argument(TypeChecker* checker, const CallExprNode* call,
     return true;
 }
 
+// The type of the callee expression.
+//
+// P3.6 (method values): if the callee is a selector expression, tell
+// type_check_selector_expr that ITS result feeds this call directly —
+// it must keep splicing the receiver into params[0] (the existing wire
+// format the recv_offset arity/arg-type logic of the call check depends
+// on, unchanged). Every OTHER selector — a value position like
+// `f := c.get`, a function argument, a struct field initializer — never
+// sets this flag and gets the receiver-STRIPPED type instead (see
+// type_check_selector_expr's method-lookup arm). Cleared right after so
+// it doesn't leak into unrelated selector checks of the argument loop
+// (each argument is independently call-position-neutral: an argument that
+// is itself a method selector in non-call position, e.g. `f(c.get)`, must
+// also be stripped).
+static Type* check_callee(TypeChecker* checker, const CallExprNode* call) {
+    bool selector_callee = call->function && call->function->type == AST_SELECTOR_EXPR;
+    if (selector_callee) {
+        checker->selector_call_position = 1;
+    }
+    Type* func_type = type_check_expression(checker, call->function);
+    if (selector_callee) {
+        checker->selector_call_position = 0;
+    }
+    return func_type;
+}
+
+// error.Error() -> string (Phase 6 Task 3). `e.Error` resolves (via the
+// selector special case) to TYPE_STRING, so the TYPE_FUNCTION check of the
+// callee would reject the call. Recognize it here using the receiver type
+// already computed during check_callee (no re-evaluation — avoids double
+// type-checking/double-diagnostics).
+static bool check_error_method_call(TypeChecker* checker, const CallExprNode* call, ASTNode* expr,
+                                    Type* func_type, Type** result) {
+    if (call->function->type != AST_SELECTOR_EXPR || func_type->kind != TYPE_STRING) {
+        return false;
+    }
+    const SelectorExprNode* esel = (const SelectorExprNode*)call->function;
+    const Type* erecv_t = esel->expr->node_type;
+    if (!type_is_error(erecv_t) || strcmp(esel->selector, "Error") != 0) {
+        return false;
+    }
+    if (call->args) {
+        type_error(checker, expr->pos, "error.Error() takes no arguments");
+        *result = NULL;
+        return true;
+    }
+    expr->node_type = func_type; // string
+    *result = func_type;
+    return true;
+}
+
+// The writer of an fmt.Fprint call, and the format of fmt.Fprintf. Returns false
+// when the call ends here.
+//
+// The writer test is STRUCTURAL, not "does it satisfy io.Writer". Go does
+// not make `fmt.Fprintln(os.Stdout, ...)` require an `import "io"`, so
+// neither can this. When a program DOES import io, an io.Writer value
+// arrives here as an interface and passes on its declared Write.
+static bool check_writer_arguments(TypeChecker* checker, const CallExprNode* call,
+                                   const ASTNode* expr, const char* function) {
+    ASTNode* w = call->args;
+    if (!w) {
+        type_error(checker, expr->pos,
+                   "fmt.%s: missing writer argument", function);
+        return false;
+    }
+    Type* wt = type_check_expression(checker, w);
+    if (!wt) {
+        return false;
+    }
+    if (!type_has_write_method(checker, wt)) {
+        type_error(checker, w->pos,
+                   "fmt.%s: %s is not a writer "
+                   "(needs a Write([]byte) (int, error) method)",
+                   function, type_to_string(wt));
+        return false;
+    }
+    if (strcmp(function, "Fprintf") == 0) {
+        ASTNode* f = w->next;
+        Type* ft = f ? type_check_expression(checker, f) : NULL;
+        if (!f || !ft || ft->kind != TYPE_STRING) {
+            type_error(checker, f ? f->pos : expr->pos,
+                       "fmt.Fprintf: the format must be a string");
+            return false;
+        }
+    }
+    return true;
+}
+
+// The fmt.Fprint family takes a WRITER, checked HERE rather than with the
+// signature of the callee.
+//
+// The signature checks are gated on `!skip_variadic_builtin`, and the Fprint
+// rows now declare ZERO fixed params (ShimParamKind is a closed enum of scalar
+// kinds and cannot spell an interface), which puts them in exactly that
+// skip class. Leaving the check there made a shim-table edit silently
+// disable a checker diagnostic and hand the job to codegen — caught only by
+// the golden-reject fixture, which is the rule that no backend noise
+// reaches users.
+//
+// Returns true when the writer check ended the call: the result is then void.
+static bool check_print_writer(TypeChecker* checker, const CallExprNode* call,
+                               const ASTNode* expr, Type** result) {
+    if (call->function->type != AST_SELECTOR_EXPR) {
+        return false;
+    }
+    SelectorExprNode* wsel = (SelectorExprNode*)call->function;
+    if (!wsel->expr || wsel->expr->type != AST_IDENTIFIER || !wsel->selector ||
+        (strcmp(wsel->selector, "Fprint") != 0 &&
+         strcmp(wsel->selector, "Fprintln") != 0 &&
+         strcmp(wsel->selector, "Fprintf") != 0)) {
+        return false;
+    }
+    const Package* wpkg = type_checker_selector_package(checker, wsel);
+    if (!wpkg || strcmp(wpkg->import_path, "fmt") != 0) {
+        return false;
+    }
+    if (check_writer_arguments(checker, call, expr, wsel->selector)) {
+        return false;
+    }
+    *result = type_checker_get_builtin(checker, TYPE_VOID);
+    return true;
+}
+
 Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
     if (!checker || !expr || expr->type != AST_CALL_EXPR) return NULL;
 
@@ -3730,105 +3854,27 @@ Type* type_check_call_expr(TypeChecker* checker, ASTNode* expr) {
         return result;
     }
 
-    // Check function expression.
-    //
-    // P3.6 (method values): if the callee is a selector expression, tell
-    // type_check_selector_expr that ITS result feeds this call directly —
-    // it must keep splicing the receiver into params[0] (the existing wire
-    // format the recv_offset arity/arg-type logic below this point depends
-    // on, unchanged). Every OTHER selector — a value position like
-    // `f := c.get`, a function argument, a struct field initializer — never
-    // sets this flag and gets the receiver-STRIPPED type instead (see
-    // type_check_selector_expr's method-lookup arm). Cleared right after so
-    // it doesn't leak into unrelated selector checks later in this
-    // function's own argument loop (each argument is independently
-    // call-position-neutral: an argument that is itself a method selector
-    // in non-call position, e.g. `f(c.get)`, must also be stripped).
-    int selector_callee = call->function && call->function->type == AST_SELECTOR_EXPR;
-    if (selector_callee) checker->selector_call_position = 1;
-    Type* func_type = type_check_expression(checker, call->function);
-    if (selector_callee) checker->selector_call_position = 0;
-    if (!func_type) return NULL;
-
-    // error.Error() -> string (Phase 6 Task 3). `e.Error` resolves (via the
-    // selector special case) to TYPE_STRING, so the generic TYPE_FUNCTION
-    // check below would reject the call. Recognize it here using the receiver
-    // type already computed during the call->function check above (no
-    // re-evaluation — avoids double type-checking/double-diagnostics).
-    if (call->function->type == AST_SELECTOR_EXPR && func_type->kind == TYPE_STRING) {
-        SelectorExprNode* esel = (SelectorExprNode*)call->function;
-        Type* erecv_t = esel->expr->node_type;
-        if (type_is_error(erecv_t) &&
-            strcmp(esel->selector, "Error") == 0) {
-            if (call->args) {
-                type_error(checker, expr->pos, "error.Error() takes no arguments");
-                return NULL;
-            }
-            expr->node_type = func_type; // string
-            return func_type;
-        }
+    Type* func_type = check_callee(checker, call);
+    if (!func_type) {
+        return NULL;
     }
-
+    if (check_error_method_call(checker, call, expr, func_type, &result)) {
+        return result;
+    }
     if (func_type->kind != TYPE_FUNCTION) {
         // P2.8 cascade suppression: a poisoned callee (bound by a failed
         // declaration, e.g. the rejected `f := i.m` interface method value)
         // already carries its diagnostic — propagate silently instead of
         // stringifying "<poisoned>" into a second one.
-        if (type_is_poison(func_type)) return func_type;
+        if (type_is_poison(func_type)) {
+            return func_type;
+        }
         type_error(checker, expr->pos,
                   "Cannot call non-function type %s", type_to_string(func_type));
         return NULL;
     }
-    
-    // The fmt.Fprint family takes a WRITER, checked HERE rather than inside
-    // the selector block below.
-    //
-    // That block is gated on `!skip_variadic_builtin`, and the Fprint rows now
-    // declare ZERO fixed params (ShimParamKind is a closed enum of scalar kinds
-    // and cannot spell an interface), which puts them in exactly that
-    // skip class. Leaving the check there made a shim-table edit silently
-    // disable a checker diagnostic and hand the job to codegen — caught only by
-    // the golden-reject fixture, which is the rule that no backend noise
-    // reaches users.
-    //
-    // The writer test is STRUCTURAL, not "does it satisfy io.Writer". Go does
-    // not make `fmt.Fprintln(os.Stdout, ...)` require an `import "io"`, so
-    // neither can this. When a program DOES import io, an io.Writer value
-    // arrives here as an interface and passes on its declared Write.
-    if (call->function->type == AST_SELECTOR_EXPR) {
-        SelectorExprNode* wsel = (SelectorExprNode*)call->function;
-        if (wsel->expr && wsel->expr->type == AST_IDENTIFIER && wsel->selector &&
-            (strcmp(wsel->selector, "Fprint") == 0 ||
-             strcmp(wsel->selector, "Fprintln") == 0 ||
-             strcmp(wsel->selector, "Fprintf") == 0)) {
-            const Package* wpkg = type_checker_selector_package(checker, wsel);
-            if (wpkg && strcmp(wpkg->import_path, "fmt") == 0) {
-                ASTNode* w = call->args;
-                if (!w) {
-                    type_error(checker, expr->pos,
-                               "fmt.%s: missing writer argument", wsel->selector);
-                    return type_checker_get_builtin(checker, TYPE_VOID);
-                }
-                Type* wt = type_check_expression(checker, w);
-                if (!wt) return type_checker_get_builtin(checker, TYPE_VOID);
-                if (!type_has_write_method(checker, wt)) {
-                    type_error(checker, w->pos,
-                               "fmt.%s: %s is not a writer "
-                               "(needs a Write([]byte) (int, error) method)",
-                               wsel->selector, type_to_string(wt));
-                    return type_checker_get_builtin(checker, TYPE_VOID);
-                }
-                if (strcmp(wsel->selector, "Fprintf") == 0) {
-                    ASTNode* f = w->next;
-                    Type* ft = f ? type_check_expression(checker, f) : NULL;
-                    if (!f || !ft || ft->kind != TYPE_STRING) {
-                        type_error(checker, f ? f->pos : expr->pos,
-                                   "fmt.Fprintf: the format must be a string");
-                        return type_checker_get_builtin(checker, TYPE_VOID);
-                    }
-                }
-            }
-        }
+    if (check_print_writer(checker, call, expr, &result)) {
+        return result;
     }
 
     // Decide whether to validate arity/arg types against the callee's
