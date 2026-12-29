@@ -25,7 +25,8 @@ PACKAGE="$ROOT/demos/grid/grid"
 SEEDS=500
 
 [ -x "$GOO" ] || { echo "run_demo: no compiler at $GOO (run make lexer first)" >&2; exit 2; }
-WORK="$(mktemp -d)" || exit 2
+# Not /tmp: the traces need about 1.2 GB, and /tmp is memory on many computers.
+WORK="$(mktemp -d "${TEST_TMPDIR:-${TMPDIR:-/var/tmp}}/grid.XXXXXX")" || exit 2
 # Each run in the background is a process group, so this also ends its children.
 clean() {
 	local group

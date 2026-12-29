@@ -74,7 +74,9 @@ All 500 seeds pass now, also with late messages:
     sim: 500 seeds: 500 pass
 
 `demos/grid/run_demo.sh` does all these steps on a copy, in about 20 seconds, and
-checks each result.
+checks each result. It needs 1.2 GB in `/var/tmp` while it runs. Your own runs of
+500 seeds write 400 MB of traces to `goo-sim-traces`. You can delete that
+directory.
 
 ## The bug is real
 
