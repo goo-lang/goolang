@@ -11,14 +11,14 @@
 // If exactly one operand is an integer literal and the widths differ, give the literal the
 // type of the other operand. Two typed operands do not change. Not for a shift.
 void binary_op_fit_int_literal(CodeGenerator* codegen,
-                               ASTNode* left_ast, ValueInfo* left,
-                               ASTNode* right_ast, ValueInfo* right);
+                               const ASTNode* left_ast, ValueInfo* left,
+                               const ASTNode* right_ast, ValueInfo* right);
 // Give a float32 and a float64 operand one width. If exactly one of them is an expression of
 // literals (`2.5`, `-(1 + 0.5)`), it gets the width of the other one. Else the narrower one is
 // extended. A named constant is not such an expression.
 void binary_op_fit_float_widths(CodeGenerator* codegen,
-                                ASTNode* left_ast, ValueInfo* left,
-                                ASTNode* right_ast, ValueInfo* right);
+                                const ASTNode* left_ast, ValueInfo* left,
+                                const ASTNode* right_ast, ValueInfo* right);
 // Convert an integer operand to the integer type `operation`.
 void binary_op_cast_operand(CodeGenerator* codegen, ValueInfo* operand, Type* operation);
 // Extend the narrower of two integers, or of two floats, to the type of the other one.
@@ -38,17 +38,17 @@ LLVMValueRef binary_op_signed_divrem(CodeGenerator* codegen, LLVMValueRef left,
 // `want_equal` selects == or !=.
 LLVMValueRef binary_op_string_eq(CodeGenerator* codegen,
                                  LLVMValueRef a, LLVMValueRef b,
-                                 int want_equal, ASTNode* expr);
+                                 int want_equal, const ASTNode* expr);
 // `pred` is the signed predicate of <, <=, > or >=.
 LLVMValueRef binary_op_string_cmp(CodeGenerator* codegen,
                                   LLVMValueRef a, LLVMValueRef b,
-                                  LLVMIntPredicate pred, ASTNode* expr);
+                                  LLVMIntPredicate pred, const ASTNode* expr);
 LLVMValueRef binary_op_struct_eq(CodeGenerator* codegen, TypeChecker* checker,
                                  Type* type, LLVMValueRef l, LLVMValueRef r,
                                  int want_equal, Position pos);
 // `==` of two payloads of the type `payload_type`: from two nullables, or from a nullable and a
 // plain value. The caller handles nil.
 LLVMValueRef binary_op_nullable_payload_eq(CodeGenerator* codegen, const Type* payload_type,
-                                           LLVMValueRef a, LLVMValueRef b, ASTNode* expr);
+                                           LLVMValueRef a, LLVMValueRef b, const ASTNode* expr);
 
 #endif

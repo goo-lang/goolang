@@ -38,8 +38,8 @@ static int is_int_literal_node(const ASTNode* node) {
 // untyped literals adapt; two mismatched typed variables are left alone (that
 // mismatch is a type error surfaced earlier, not silently coerced here).
 void binary_op_fit_int_literal(CodeGenerator* codegen,
-                               ASTNode* left_ast, ValueInfo* left,
-                               ASTNode* right_ast, ValueInfo* right) {
+                               const ASTNode* left_ast, ValueInfo* left,
+                               const ASTNode* right_ast, ValueInfo* right) {
     if (!left || !right || !left->goo_type || !right->goo_type) return;
     if (!type_is_integer(left->goo_type) || !type_is_integer(right->goo_type))
         return;
@@ -193,8 +193,8 @@ static int is_float_literal_node(const ASTNode* node) {
 // AST-untypedness predicate (vs. LLVMIsConstant) is what keeps a typed
 // `float32(0.1)` conversion OUT of the "may adapt" path in that comparison.
 void binary_op_fit_float_widths(CodeGenerator* codegen,
-                                ASTNode* left_ast, ValueInfo* left,
-                                ASTNode* right_ast, ValueInfo* right) {
+                                const ASTNode* left_ast, ValueInfo* left,
+                                const ASTNode* right_ast, ValueInfo* right) {
     if (!left || !right || !left->goo_type || !right->goo_type) return;
     if (!type_is_float(left->goo_type) || !type_is_float(right->goo_type)) return;
     LLVMTypeRef lt = LLVMTypeOf(left->llvm_value);
@@ -238,7 +238,7 @@ void binary_op_fit_float_widths(CodeGenerator* codegen,
 // source-located error) if the runtime symbol is missing.
 LLVMValueRef binary_op_string_eq(CodeGenerator* codegen,
                                  LLVMValueRef a, LLVMValueRef b,
-                                 int want_equal, ASTNode* expr) {
+                                 int want_equal, const ASTNode* expr) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_string_eq");
     if (!fn) {
         codegen_error(codegen, expr->pos, "goo_string_eq not found in module");
@@ -257,7 +257,7 @@ LLVMValueRef binary_op_string_eq(CodeGenerator* codegen,
 // < / <= / > / >= respectively.
 LLVMValueRef binary_op_string_cmp(CodeGenerator* codegen,
                                   LLVMValueRef a, LLVMValueRef b,
-                                  LLVMIntPredicate pred, ASTNode* expr) {
+                                  LLVMIntPredicate pred, const ASTNode* expr) {
     LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_string_cmp");
     if (!fn) {
         codegen_error(codegen, expr->pos, "goo_string_cmp not found in module");
@@ -368,7 +368,7 @@ void binary_op_widen_narrower(CodeGenerator* codegen,
 // int/float/bool/string/pointer (type_nullable_payload_supports_equality);
 // any other kind is unreachable for a program that passed type checking.
 LLVMValueRef binary_op_nullable_payload_eq(CodeGenerator* codegen, const Type* payload_type,
-                                           LLVMValueRef a, LLVMValueRef b, ASTNode* expr) {
+                                           LLVMValueRef a, LLVMValueRef b, const ASTNode* expr) {
     if (payload_type->kind == TYPE_STRING) {
         return binary_op_string_eq(codegen, a, b, /*want_equal=*/1, expr);
     }
