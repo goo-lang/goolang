@@ -21,7 +21,7 @@
 **Goo** keeps Go's syntax, fast compilation and CSP concurrency. It replaces the garbage collector with reference counting, and it adds a simulator that replays a concurrent program from a seed, error unions, compile-time evaluation and quantum circuits:
 
 - **Exact replay:** `goo test --sim --seeds=500` runs a test under 500 schedules. One seed gives one schedule and one trace, byte for byte, so a deadlock that occurs once in a thousand runs occurs each time that you use its seed. The simulator covers goroutines, channels, locks, timers, the network of package `far` and the sampling of package `quantum`. It does not look for data races on plain memory. The rules are in [simulation.md](docs/reference/simulation.md).
-- **Go superset, in progress:** the goal is that valid Go is valid Goo, with a few [deliberate exceptions](docs/GO_SPEC_CONFORMANCE.md). Goo is not there yet: it compiles and runs [204 of 794 programs](#go-test-corpus-pass-rate) of Go's own tests, and the [known limits](#known-limits) name the everyday Go that it refuses. `.go` and `.goo` files can be in one program.
+- **Go superset, in progress:** the goal is that valid Go is valid Goo, with a few [deliberate exceptions](docs/GO_SPEC_CONFORMANCE.md). Goo is not there yet: it compiles and runs [241 of 794 programs](#go-test-corpus-pass-rate) of Go's own tests, and the [known limits](#known-limits) name the everyday Go that it refuses. `.go` and `.goo` files can be in one program.
 - **No garbage collector:** Automatic Reference Counting (ARC) paired with compile-time parameter, block, and local escape analysis (`src/types/*_escape.c`) elides retain/release traffic on non-escaping values, complemented by lexical `arena {}` regions.
 - **Compile-Time Evaluation (`comptime`):** a `comptime const` can call a function with loops and recursion on numbers, strings and bools, and the call gives an integer. A function can have `comptime` integer parameters, and each value gets its own instance (`func kernel[T any](comptime n int, ...)`). `comptime` refuses arrays, slices, structs, `switch`, `range` and a compare of strings, and a type is not a value.
 - **Type-Safe Error Unions & Nullables:** Explicit `!T` error unions (`try` / `catch`) and `?T` optional types (`if let`) eliminate unchecked `nil` dereferences and boilerplate `if err != nil` chains.
@@ -120,7 +120,9 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **A method of a shim type does not satisfy an interface.** `any(&mu).(Locker)` for a `sync.Mutex` gives `false`, and `var l Locker = &mu` does not compile. The exception is `os.File.Write`.
 - **Everyday Go that the compiler refuses today**, each with an error and not with a wrong result:
   - a type declaration in a function, a generic type (`type Box[T any]`), `init()` and `recover()`
-  - a channel type with a direction (`<-chan int`), a slice of an array (`a[1:3]`) and a slice with three indexes (`s[0:2:3]`)
+  - `append` with more than one element (`append(xs, 2, 3)`), a slice of an array (`a[1:3]`) and a slice with three indexes (`s[0:2:3]`)
+  - `go func(i int) { ... }(i)` (capture the value in place of the argument), `struct{}{}`, and `len` or `cap` of a channel
+  - a type constraint with a list (`int | float64`) or `comparable`, and complex numbers
   - a closure that uses a loop variable (copy it first: `i := i`), and `range` over a function
   - `var a, b = 1, 2`, a composite literal without its type as a map key (`map[K]int{{1, 2}: 3}`), and an embedded field on one line (`struct{ A }`)
   - each verb of `fmt.Printf` except `%v`, `%d`, `%s`, `%t`, `%f` and `%%`, and each width, precision and flag (`%5d`, `%.2f`, `%+v`)
@@ -128,27 +130,35 @@ These limits come from `docs/reference/` and the open GitHub issues. They hold t
 - **`bin/goo` links with the host C toolchain**, so a program needs `gcc` on `PATH` and glibc 2.38 or later.
 - **The Task #22-era type-system frameworks** (constraint inference, concept generics, HKT, type-level programming) are not in `bin/goo`.
 
-Open defects, on 2026-12-26 (each links to its issue):
+These open defects surprise a Go programmer most. Each one occurs on `main` on 2026-12-29. The [issue list](https://github.com/goo-lang/goolang/issues) has all open defects.
 
-**The compiler crashes or emits invalid IR**
+**The compiler crashes**
 
-- [#539](https://github.com/goo-lang/goolang/issues/539): `catch` on an element of a slice of error unions crashes the compiler.
-- [#544](https://github.com/goo-lang/goolang/issues/544): `==` on two `interface{}` values fails in code generation.
-- [#543](https://github.com/goo-lang/goolang/issues/543): a typed `float32` constant emits invalid IR.
+- [#539](https://github.com/goo-lang/goolang/issues/539): `catch` on an element of a slice of error unions.
+- [#704](https://github.com/goo-lang/goolang/issues/704): a package-level constant with `&&` or `||`, in a program that imports a package.
+- [#758](https://github.com/goo-lang/goolang/issues/758): a call of a local function variable with the name `println`, `print` or `panic`.
 
-**A program compiles or runs differently from Go**
+**A program compiles and gives a different result from Go**
 
-- [#531](https://github.com/goo-lang/goolang/issues/531): a typed constant expression that overflows compiles and wraps.
 - [#646](https://github.com/goo-lang/goolang/issues/646): an operation or an assignment with two integer types compiles, and can cut the value (`int8 + int64`).
-- [#548](https://github.com/goo-lang/goolang/issues/548): a bare call that drops an `!T` result compiles. It must be a compile error.
-- [#553](https://github.com/goo-lang/goolang/issues/553): `n, _ = strconv.Atoi(s)` is refused (multiple assignment from an `!T` result).
-- [#554](https://github.com/goo-lang/goolang/issues/554): package `main` can use an unexported field of a goostd struct.
-- [#587](https://github.com/goo-lang/goolang/issues/587): the compiler refuses more forms of legal Go. The issue has the list.
-- [#588](https://github.com/goo-lang/goolang/issues/588): the compiler accepts four forms of illegal Go.
+- [#531](https://github.com/goo-lang/goolang/issues/531): a typed constant expression that overflows compiles and wraps.
+- [#721](https://github.com/goo-lang/goolang/issues/721): constant expressions are not exact (`0.1 + 0.2 == 0.3` is false).
 - [#590](https://github.com/goo-lang/goolang/issues/590): an untyped constant with `1 << 63` gives a wrong signed value.
-- [#593](https://github.com/goo-lang/goolang/issues/593): a program cannot use an exported variable of an imported package.
-- [#603](https://github.com/goo-lang/goolang/issues/603): a private constant of an imported package hides a function of the program.
+- [#767](https://github.com/goo-lang/goolang/issues/767): `new(n)` with a variable `n` gives a pointer to zero.
+- [#687](https://github.com/goo-lang/goolang/issues/687): a type with an `Error` method is not an `error` for a type assertion.
+- [#705](https://github.com/goo-lang/goolang/issues/705): `fmt.Println(xs...)` prints the slice with brackets.
+- [#690](https://github.com/goo-lang/goolang/issues/690): `math/rand` gives the same values in every run.
+- [#548](https://github.com/goo-lang/goolang/issues/548): a bare call that drops an `!T` result compiles. It must be a compile error.
 - [#524](https://github.com/goo-lang/goolang/issues/524): a local `comptime const` reads the package-level `comptime const` of the same name.
+- [#588](https://github.com/goo-lang/goolang/issues/588): the compiler accepts some forms of illegal Go. The issue has the list.
+
+**The compiler refuses a program that Go accepts**
+
+- [#544](https://github.com/goo-lang/goolang/issues/544): `==` on two `interface{}` values.
+- [#553](https://github.com/goo-lang/goolang/issues/553): `n, _ = strconv.Atoi(s)` (multiple assignment from an `!T` result).
+- [#593](https://github.com/goo-lang/goolang/issues/593): an exported variable of an imported package.
+- [#603](https://github.com/goo-lang/goolang/issues/603): a function of the program with the name of a private constant of an imported package.
+- [#587](https://github.com/goo-lang/goolang/issues/587): more forms of legal Go. The issue has the list.
 
 **Runtime and scheduler**
 
@@ -161,7 +171,7 @@ Open defects, on 2026-12-26 (each links to its issue):
 - [#547](https://github.com/goo-lang/goolang/issues/547): `strings.ToUpper` and `strings.ToLower` change ASCII letters only.
 - [#550](https://github.com/goo-lang/goolang/issues/550): `math.Tanh` is absent.
 - [#552](https://github.com/goo-lang/goolang/issues/552): `math.Log`, `Exp`, `Sin`, `Cos` and `Pow` follow the C library, not the bits of Go.
-- [#555](https://github.com/goo-lang/goolang/issues/555): each `lanes.Run` call leaves about 104 blocks in use.
+- [#555](https://github.com/goo-lang/goolang/issues/555): each `lanes.Run` call leaves heap blocks in use, so a loop of calls uses more and more memory.
 
 ---
 
@@ -378,14 +388,14 @@ The gate `superset_probe` compiles programs of the Go distribution's own test su
 
 | Level | What passes | Programs |
 | :--- | :--- | :---: |
-| L1 parse | `bin/goo --emit-ast-json` exits 0 | 562 / 794 (70.8%) |
-| L2 compile | `bin/goo -o prog` exits 0 and writes a program | 214 / 794 (27.0%) |
-| L3 run | the program exits 0 within 10 s with no stdin, and its stdout equals the `.out` file when one exists (45 programs have one) | 204 / 794 (25.7%) |
+| L1 parse | `bin/goo --emit-ast-json` exits 0 | 574 / 794 (72.3%) |
+| L2 compile | `bin/goo -o prog` exits 0 and writes a program | 245 / 794 (30.9%) |
+| L3 run | the program exits 0 within 10 s with no stdin, and its stdout equals the `.out` file when one exists (45 programs have one) | 241 / 794 (30.4%) |
 
-So **Goo compiles and runs correctly 204 of the 794 programs (25.7%)**. Most of these programs check themselves and panic on a wrong result, so L3 means "exit 0", not "output compared", for the 749 programs without a `.out` file. The table counts `fixedbugs/issue34395.go` as a failure, because that program did not finish compiling when the table was measured. It compiles and runs after the repair of issue #615. The corpus is not filtered further. Reproduce the numbers with:
+So **Goo compiles and runs correctly 241 of the 794 programs (30.4%)**. Most of these programs check themselves and panic on a wrong result, so L3 means "exit 0", not "output compared", for the 749 programs without a `.out` file. The corpus is not filtered further. Reproduce the numbers with:
 
 ```bash
-tools/bazel_local.sh test //tests/probes:superset_probe --test_output=all   # last line: superset-probe: PASS (L1 562/794, L2 214/794, L3 204/794 ...)
+tools/bazel_local.sh test //tests/probes:superset_probe --test_output=all   # last line: superset-probe: PASS (L1 574/794, L2 245/794, L3 241/794 ...)
 ```
 
 The probe is a ratchet: a program that stops passing fails the gate, and `tests/superset/pass-L{1,2,3}.txt` list the programs recorded as passing (a lower bound until someone runs `--update`).
