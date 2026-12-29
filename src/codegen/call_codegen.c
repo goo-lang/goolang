@@ -2370,6 +2370,67 @@ static bool lower_math_or_qsim_call(CodeGenerator* codegen, TypeChecker* checker
     return false;
 }
 
+static ValueInfo* lower_strings_split(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                                      CallExprNode* call) {
+    // void goo_strings_split(goo_slice_t* out, s, s_len, sep, sep_len)
+    // The []string result returns through an out-pointer: a 3-field
+    // slice can't cross the C ABI by value from hand-emitted IR.
+    // Spill a result slot, call, then load the populated slice.
+    Type* ret_type = expr->node_type;
+    if (!ret_type || ret_type->kind != TYPE_SLICE || !call->args || !call->args->next) {
+        codegen_error(codegen, expr->pos, "strings.Split: expected (string, string) -> []string");
+        return NULL;
+    }
+    LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_strings_split");
+    if (!fn) { codegen_error(codegen, expr->pos, "goo_strings_split not found in module"); return NULL; }
+    LLVMValueRef s_ptr = NULL;
+    LLVMValueRef s_len = NULL;
+    LLVMValueRef sep_ptr = NULL;
+    LLVMValueRef sep_len = NULL;
+    if (!codegen_arg_as_ptr_len(codegen, checker, call->args, &s_ptr, &s_len)) {
+        return NULL;
+    }
+    if (!codegen_arg_as_ptr_len(codegen, checker, call->args->next, &sep_ptr, &sep_len)) {
+        return NULL;
+    }
+    LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, ret_type);
+    LLVMValueRef out = codegen_create_entry_alloca(codegen, slice_llvm, "split_out");
+    LLVMValueRef args[] = { out, s_ptr, s_len, sep_ptr, sep_len };
+    LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 5, "");
+    LLVMValueRef slice_val = LLVMBuildLoad2(codegen->builder, slice_llvm, out, "split_slice");
+    return value_info_new(NULL, slice_val, ret_type);
+}
+
+static bool lower_strings_call(CodeGenerator* codegen, TypeChecker* checker, ASTNode* expr,
+                               CallExprNode* call, const SelectorExprNode* sel,
+                               const char* dispatch_pkg, ValueInfo** result) {
+    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Contains") == 0) {
+        *result = codegen_generate_stdlib_call(codegen, checker, expr,
+                                            "goo_strings_contains", TYPE_BOOL, 1);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "ToUpper") == 0) {
+        *result = codegen_generate_stdlib_call(codegen, checker, expr,
+                                            "goo_strings_to_upper", TYPE_STRING, 0);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "ToLower") == 0) {
+        *result = codegen_generate_stdlib_call(codegen, checker, expr,
+                                            "goo_strings_to_lower", TYPE_STRING, 0);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "TrimSpace") == 0) {
+        *result = codegen_generate_stdlib_call(codegen, checker, expr,
+                                            "goo_strings_trim_space", TYPE_STRING, 0);
+        return true;
+    }
+    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Split") == 0) {
+        *result = lower_strings_split(codegen, checker, expr, call);
+        return true;
+    }
+    return false;
+}
+
     // Stdlib package calls. The type checker resolves these against a
     // hardcoded symbol table (see stdlib_package_lookup); codegen routes
     // each known call to its runtime backing. This is the deliberate
@@ -2393,59 +2454,7 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
     if (lower_os_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     if (lower_far_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     if (lower_math_or_qsim_call(codegen, checker, expr, sel, dispatch_pkg, result)) return true;
-    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Contains") == 0) {
-        *result = codegen_generate_stdlib_call(codegen, checker, expr,
-                                            "goo_strings_contains", TYPE_BOOL, 1);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "ToUpper") == 0) {
-        *result = codegen_generate_stdlib_call(codegen, checker, expr,
-                                            "goo_strings_to_upper", TYPE_STRING, 0);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "ToLower") == 0) {
-        *result = codegen_generate_stdlib_call(codegen, checker, expr,
-                                            "goo_strings_to_lower", TYPE_STRING, 0);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "TrimSpace") == 0) {
-        *result = codegen_generate_stdlib_call(codegen, checker, expr,
-                                            "goo_strings_trim_space", TYPE_STRING, 0);
-        return true;
-    }
-    if (strcmp(dispatch_pkg, "strings") == 0 && strcmp(sel->selector, "Split") == 0) {
-        // void goo_strings_split(goo_slice_t* out, s, s_len, sep, sep_len)
-        // The []string result returns through an out-pointer: a 3-field
-        // slice can't cross the C ABI by value from hand-emitted IR.
-        // Spill a result slot, call, then load the populated slice.
-        Type* ret_type = expr->node_type;
-        if (!ret_type || ret_type->kind != TYPE_SLICE || !call->args || !call->args->next) {
-            codegen_error(codegen, expr->pos, "strings.Split: expected (string, string) -> []string");
-            *result = NULL;
-            return true;
-        }
-        LLVMValueRef fn = LLVMGetNamedFunction(codegen->module, "goo_strings_split");
-        if (!fn) { codegen_error(codegen, expr->pos, "goo_strings_split not found in module"); *result = NULL; return true; }
-        LLVMValueRef s_ptr = NULL;
-        LLVMValueRef s_len = NULL;
-        LLVMValueRef sep_ptr = NULL;
-        LLVMValueRef sep_len = NULL;
-        if (!codegen_arg_as_ptr_len(codegen, checker, call->args, &s_ptr, &s_len)) {
-            *result = NULL;
-            return true;
-        }
-        if (!codegen_arg_as_ptr_len(codegen, checker, call->args->next, &sep_ptr, &sep_len)) {
-            *result = NULL;
-            return true;
-        }
-        LLVMTypeRef slice_llvm = codegen_type_to_llvm(codegen, ret_type);
-        LLVMValueRef out = codegen_create_entry_alloca(codegen, slice_llvm, "split_out");
-        LLVMValueRef args[] = { out, s_ptr, s_len, sep_ptr, sep_len };
-        LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(fn), fn, args, 5, "");
-        LLVMValueRef slice_val = LLVMBuildLoad2(codegen->builder, slice_llvm, out, "split_slice");
-        *result = value_info_new(NULL, slice_val, ret_type);
-        return true;
-    }
+    if (lower_strings_call(codegen, checker, expr, call, sel, dispatch_pkg, result)) return true;
     if (strcmp(dispatch_pkg, "strconv") == 0 && strcmp(sel->selector, "Itoa") == 0) {
         *result = codegen_generate_stdlib_call(codegen, checker, expr,
                                             "goo_int_to_string", TYPE_STRING, 0);
