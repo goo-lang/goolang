@@ -146,9 +146,14 @@ static void key_add(char* key, long long id) {
 
 static long long type_id(Type* t);   // forward: the key builder below recurses through it
 
-// Builds the malloc'd structural key for `t`. Separators are ':', which no
-// Goo identifier or package name contains, so no escaping is needed for any
-// key this compiler's own type names can produce.
+// Two packages can have the same name, so only the import path tells their types apart.
+static const char* owner_key(const Type* t) {
+    return t->owner_package ? t->owner_package->import_path : "";
+}
+
+// Builds the malloc'd structural key for `t`. Separators are ':', which no Goo
+// identifier contains. An import path is the last part of a key. So no escaping
+// is needed for any key that this compiler can produce.
 static char* type_key(Type* t) {
     StrBuf sb; sb_init(&sb);
     sb_append(&sb, type_kind_name(t->kind));   // aborts by name for the 4 attic kinds
@@ -156,7 +161,7 @@ static char* type_key(Type* t) {
         case TYPE_STRUCT:
             if (t->data.struct_type.name) {
                 sb_append(&sb, ":"); sb_append(&sb, t->data.struct_type.name);
-                sb_append(&sb, ":"); sb_append(&sb, t->owner_package ? t->owner_package->name : "");
+                sb_append(&sb, ":"); sb_append(&sb, owner_key(t));
             } else {
                 sb_append(&sb, ":ANON");
                 for (size_t i = 0; i < t->data.struct_type.field_count; i++) {
@@ -169,7 +174,7 @@ static char* type_key(Type* t) {
         case TYPE_ENUM:
             if (t->data.enum_type.name) {
                 sb_append(&sb, ":"); sb_append(&sb, t->data.enum_type.name);
-                sb_append(&sb, ":"); sb_append(&sb, t->owner_package ? t->owner_package->name : "");
+                sb_append(&sb, ":"); sb_append(&sb, owner_key(t));
             } else {
                 // Every AST_ENUM_TYPE body is reached only through a named
                 // `type X enum {...}` declaration (type_check_type_decl
@@ -188,7 +193,7 @@ static char* type_key(Type* t) {
         case TYPE_INTERFACE:
             if (t->data.interface.name) {
                 sb_append(&sb, ":"); sb_append(&sb, t->data.interface.name);
-                sb_append(&sb, ":"); sb_append(&sb, t->owner_package ? t->owner_package->name : "");
+                sb_append(&sb, ":"); sb_append(&sb, owner_key(t));
             } else {
                 sb_append(&sb, ":ANON");
                 for (InterfaceMethod* m = t->data.interface.methods; m; m = m->next) {
