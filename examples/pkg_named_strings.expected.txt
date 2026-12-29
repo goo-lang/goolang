@@ -1,0 +1,6 @@
+true 1
+1 word 2
+8 shared 3
+8 shared 3
+trimmedword 5 shared 3
+- word 6

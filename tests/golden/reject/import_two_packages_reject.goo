@@ -1,0 +1,14 @@
+// Two imports of one file cannot give one name to two packages (#654). The compiler
+// took the first import, and each use of the second one called the wrong package.
+//
+// Go 1.27.5: util redeclared in this block.
+package main
+
+import (
+	"./samepkg/a/util"
+	"./samepkg/b/util"
+)
+
+func main() {
+	println(util.F())
+}

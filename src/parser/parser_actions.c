@@ -221,6 +221,7 @@ static ASTNode* clone_const_type(const ASTNode* n) {
     basic->base.tail = NULL;
     basic->name = xstrdup(src->name);
     basic->package = src->package ? xstrdup(src->package) : NULL;
+    basic->package_path = src->package_path;
     return (ASTNode*)basic;
 }
 
@@ -675,6 +676,7 @@ ASTNode* call_expr_new(ASTNode* function, ASTNode* args, int has_spread) {
     call->comptime_value_args = NULL;   // Comptime value params (fix round 3)
     call->comptime_value_arg_count = 0;
     call->make_len_known = false;
+    call->callee_is_declared = false;
     call->make_len = 0U;
     return (ASTNode*)call;
 }
@@ -715,6 +717,8 @@ ASTNode* selector_expr_new(ASTNode* expr, ASTNode* ident_node) {
     selector->expr = expr;
     selector->selector = xstrdup(ident->name);
     selector->constant = NULL;
+    selector->package_path = NULL;
+    selector->method_decl = NULL;
     ast_node_free(ident_node);
     return (ASTNode*)selector;
 }

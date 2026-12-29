@@ -618,7 +618,7 @@ static ValueInfo* codegen_generate_expression_inner(CodeGenerator* codegen, Type
 
 // Resolve a bare identifier to its module-level (non-local) function global,
 // if any. A function is emitted under the symbol of codegen_symbol_name
-// (goo_pkg__<pkg>__<name>, or goo_main.<name>), so a reference must resolve that
+// (goo_pkg__<path>__<name>, or goo_main.<name>), so a reference must resolve that
 // symbol FIRST; the bare name is the fallback for main itself, for an object of
 // --target and for runtime/shim symbols.
 // (Without this, any package whose functions call each other — every real
