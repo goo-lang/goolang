@@ -28,6 +28,6 @@ int const_range_check_conversion(TypeChecker* checker, ASTNode* n, Type* target,
 int const_range_is_negated(ASTNode* node);
 int const_range_is_bare_int(ASTNode* node);
 // Is the folded 64-bit value `raw` in the range of the integer type `expected`?
-int const_range_int_fits(uint64_t raw, Type* expected, int negated, int bare_literal);
+int const_range_int_fits(uint64_t raw, const Type* expected, int negated, int bare_literal);
 
 #endif // GOO_TYPES_CONST_RANGE_H

@@ -463,7 +463,7 @@ int const_range_is_bare_int(ASTNode* node) {
 // unreachable in practice, but is called out here for completeness) would
 // likewise not be flagged by `bare_literal` and would fall through to the
 // ordinary sval range checks below.
-int const_range_int_fits(uint64_t raw, Type* expected, int negated,
+int const_range_int_fits(uint64_t raw, const Type* expected, int negated,
                              int bare_literal) {
     int64_t sval = (int64_t)raw;
     if (type_is_signed(expected)) {
