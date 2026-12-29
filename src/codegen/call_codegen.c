@@ -3130,10 +3130,6 @@ static bool lower_package_call(CodeGenerator* codegen, TypeChecker* checker, AST
 // numeric-conversion path below) and calls it. Scope: rune/byte->
 // string ONLY — []byte(s)/string([]byte) are out of scope and never
 // reach here (the checker rejects a non-integer/non-char source).
-//
-// Mirror the checker's shadowing gate (see the numeric-conversion
-// comment below for the rationale): a user `func string(...)` makes
-// `string(x)` an ordinary call, not a conversion.
 static ValueInfo* lower_string_conversion(CodeGenerator* codegen, TypeChecker* checker,
                                           CallExprNode* call) {
     ValueInfo* src = codegen_generate_expression(codegen, checker, call->args);
@@ -3970,6 +3966,8 @@ static bool lower_identifier_call(CodeGenerator* codegen, TypeChecker* checker, 
         *result = codegen_generate_make_chan_call(codegen, checker, expr);
         return true;
     }
+    // As in the checker, a user `func string(...)` makes `string(x)` an ordinary call and
+    // not a conversion.
     if (strcmp(func_name->name, "string") == 0 && call->args && !call->args->next
         && !call_codegen_name_is_user_shadowed(checker, func_name->name)) {
         *result = lower_string_conversion(codegen, checker, call);
