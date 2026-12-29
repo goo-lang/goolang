@@ -3410,8 +3410,7 @@ static Type* check_close_call(TypeChecker* checker, CallExprNode* call, ASTNode*
 // call reaches THIS message instead of "Undefined variable
 // 'recover'". Returning NULL routes `r := recover()` through the
 // failed-declaration path, which poisons r (P2.8) — no cascade.
-static Type* check_recover_call(TypeChecker* checker, CallExprNode* call, ASTNode* expr) {
-    (void)call; // every form of the call is rejected
+static Type* check_recover_call(TypeChecker* checker, const ASTNode* expr) {
     type_error(checker, expr->pos,
                "recover() is not supported in v1; panics terminate the program "
                "(use !T error unions for recoverable errors)");
@@ -3540,7 +3539,6 @@ static const BuiltinCall builtin_calls[] = {
     {"len", true, check_len_call},
     {"cap", true, check_cap_call},
     {"close", true, check_close_call},
-    {"recover", false, check_recover_call},
     {"delete", true, check_delete_call},
     {"clear", true, check_clear_call},
     {"min", true, check_min_call},
@@ -3609,6 +3607,12 @@ static bool check_builtin_call(TypeChecker* checker, CallExprNode* call, ASTNode
     if (check_string_conversion(checker, call, expr, name, result) ||
         check_basic_conversion(checker, call, expr, name, result) ||
         check_named_conversion(checker, call, expr, name, result)) {
+        return true;
+    }
+    // Not in the table: every form of the call is rejected, so it reads neither
+    // the call nor writes the node.
+    if (strcmp(name, "recover") == 0) {
+        *result = check_recover_call(checker, expr);
         return true;
     }
     for (size_t i = 0; i < sizeof(builtin_calls) / sizeof(builtin_calls[0]); i++) {
@@ -3906,8 +3910,8 @@ static bool resolve_identifier_callee(TypeChecker* checker, CallExprNode* call, 
 // selector checker does and demanding it yields THIS func_type. This
 // precision avoids over-rejecting a function-valued field call (which has no
 // receiver to offset).
-static void resolve_method_callee(TypeChecker* checker, const SelectorExprNode* sel, Type* st,
-                                  const Type* func_type, CalleeSignature* sig) {
+static void resolve_method_callee(TypeChecker* checker, const SelectorExprNode* sel,
+                                  const Type* st, const Type* func_type, CalleeSignature* sig) {
     const char* tn = type_receiver_name(st);
     if (!tn) {
         return;
