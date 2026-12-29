@@ -3516,7 +3516,7 @@ goo_fixture(
 # truncation — that asymmetry is Go's, and conv_probe.goo's runtime-variable
 # SExt/Trunc lines lock the legal side. Go-conformant (go run rejects with
 # "constant 300 overflows int8"). See examples/constconv_reject.goo and
-# check_conversion_operand_range in expression_checker.c.
+# const_range_check_conversion in const_range.c.
 #
 # constconv-reject-probe: b := int8(300) constant conversion must reject (Go-conformant)
 goo_fixture(
@@ -3567,8 +3567,8 @@ goo_fixture(
 # float64 = 1e309` compiled and printed inf — the first task-3 commit's
 # errno-based float64 check was dead because the lexer/parser pipeline
 # hands the checker the TEXT "inf", which strtod parses without ERANGE; see
-# examples/constf64_reject.goo and float64_is_finite's doc comment in
-# expression_checker.c). Go-conformant (go run rejects with "... overflows
+# examples/constf64_reject.goo and const_range_is_finite's doc comment in
+# const_range.c). Go-conformant (go run rejects with "... overflows
 # float64" too).
 # Since audit item M7 the lexer refuses 1e309 itself ("floating-point constant
 # overflow"), before the checker can print "overflows float64". Go accepts
@@ -3589,7 +3589,7 @@ goo_fixture(
 # before this fix). Unlike constdiv/constmod/baremod above (deliberately
 # STRICTER than Go), this rejection is Go-CONFORMANT — go run rejects the
 # same program with "... overflows int8" too. See examples/constint8_reject.goo
-# and literal_fits_type's doc comment in expression_checker.c.
+# and literal_fits_type's doc comment in const_range.c.
 #
 # constint8-reject-probe: var b int8 = 300 must reject (Go-conformant)
 goo_fixture(
@@ -3630,11 +3630,11 @@ goo_fixture(
 # Rationale, moved from the deleted Make recipe:
 # var-init-cluster review-fix negative gate: a constant that overflows the
 # BASE type behind a NULLABLE declared type must be REJECTED (`var gz ?int8
-# = 300` compiled and printed 44 before this fix — adapt_var_decl_initializer
+# = 300` compiled and printed 44 before this fix — untyped_const_adapt_initializer
 # bailed on any TYPE_NULLABLE declared type since it isn't itself numeric, so
 # the range check never saw the literal). Go-conformant (go run rejects the
 # unwrapped equivalent with "constant 300 overflows int8" too). See
-# examples/constnul_reject.goo and adapt_var_decl_initializer's doc comment
+# examples/constnul_reject.goo and untyped_const_adapt_initializer's doc comment
 # in expression_checker.c. The accept side (boundary + negation through a
 # nullable declared type) lives in nullable_adapt_probe.goo.
 #
@@ -3655,10 +3655,10 @@ goo_fixture(
 # legal — that asymmetry is Go's, same shape as constconv-reject-probe's
 # overflow case above. Go-conformant: go run rejects (current toolchain
 # wording differs — "cannot convert 3.5 (untyped float constant) to type
-# int" — Goo's own diagnostic vocabulary continues check_literal_range's
+# int" — Goo's own diagnostic vocabulary continues const_range_check_literal's
 # "constant %s overflows %s" sibling wording instead; see task-2 report).
 # See examples/consttrunc_reject.goo and check_literal_integral /
-# check_conversion_operand_range in expression_checker.c.
+# const_range_check_conversion in const_range.c.
 #
 # consttrunc-reject-probe: a := int(3.5) constant conversion must reject (Go-conformant)
 goo_fixture(
@@ -3920,7 +3920,7 @@ goo_fixture(
 # Task 2 (variadic ...T params): the #102 narrow-integer range-check net must
 # fire for a variadic ELEMENT type at the call-site PACK, not just for an
 # ordinary fixed parameter. `small(300)` into `func small(bs ...int8)` routes
-# through the same is_untyped_int_rooted/adapt_untyped_int_operand path a
+# through the same untyped_const_is_int_rooted/untyped_const_adapt_int path a
 # non-variadic int8 param already uses (expression_checker.c's call-arg
 # loop, keyed off the variadic param's element type once the fixed prefix is
 # exhausted) — this is what proves that reuse actually happened instead of

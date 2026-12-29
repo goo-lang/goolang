@@ -1,4 +1,6 @@
+#include "src/types/const_fold.h"
 #include "src/types/const_int.h"
+#include "src/types/const_range.h"
 #include "types.h"
 #include <errno.h>
 #include <stdbool.h>
@@ -6,7 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Helper functions for expression type checking
+// The value of a constant expression (const_fold.h). The fold is below the checker, so it
+// reaches a declaration that is not checked yet through TypeChecker.resolve_pending_decl.
 
 static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out);
 
@@ -61,7 +64,8 @@ static bool ci_fold_minmax(TypeChecker* checker, CallExprNode* call, GooConstInt
 // checked at once then, as in type_check_identifier.
 static const Variable* declared_value(TypeChecker* checker, const IdentifierNode* ident) {
     const Variable* var = type_checker_lookup_variable(checker, ident->name);
-    if (!var && (type_checker_resolve_pending_decl(checker, ident->name, ident->base.pos) > 0)) {
+    if (!var && checker->resolve_pending_decl &&
+        (checker->resolve_pending_decl(checker, ident->name, ident->base.pos) > 0)) {
         var = type_checker_lookup_variable(checker, ident->name);
     }
     return var;
@@ -75,12 +79,17 @@ static bool ci_fold(TypeChecker* checker, ASTNode* expr, GooConstInt* out) {
     }
     switch (expr->type) {
         case AST_LITERAL: {
-            LiteralNode* lit = (LiteralNode*)expr;
+            const LiteralNode* lit = (const LiteralNode*)expr;
             if (lit->literal_type != TOKEN_INT) {
                 return false;
             }
             // A literal past 2^64 saturates to MaxUint64, as before.
-            *out = const_int_make(strtoull(lit->value, NULL, 0), GOO_CONST_NONNEG);
+            errno = 0;
+            uint64_t bits = strtoull(lit->value, NULL, 0);
+            if (errno == ERANGE) {
+                bits = UINT64_MAX;
+            }
+            *out = const_int_make(bits, GOO_CONST_NONNEG);
             return true;
         }
         case AST_IDENTIFIER: {
@@ -145,64 +154,10 @@ int goo_const_int_needs_uint64(const GooConstInt* c, ASTNode* expr) {
     }
     // An unknown sign is the old ambiguity: only a negative-rooted shape
     // keeps the signed default.
-    if (c->sign == GOO_CONST_SIGN_UNKNOWN && is_negated_int_const_expr(expr)) {
+    if (c->sign == GOO_CONST_SIGN_UNKNOWN && const_range_is_negated(expr)) {
         return 0;
     }
     return 1;
-}
-
-// Comptime value params Task 3 (fix round 2): see the header doc comment.
-// Recurses through the wrapper kinds whose inner type a local declaration
-// can nest an array under; every other kind is a no-array leaf. (Function
-// types are deliberately not recursed: a comptime param cannot appear in a
-// function TYPE's array lengths — declare_function_signature resolves
-// signatures before any param binding exists, so such a length was already
-// rejected at declaration.)
-int goo_type_contains_array(const Type* t) {
-    while (t) {
-        switch (t->kind) {
-            case TYPE_ARRAY:
-                return 1;
-            case TYPE_SLICE:
-                t = t->data.slice.element_type;
-                break;
-            case TYPE_POINTER:
-                t = t->data.pointer.pointee_type;
-                break;
-            case TYPE_NULLABLE:
-                t = t->data.nullable.base_type;
-                break;
-            default:
-                return 0;
-        }
-    }
-    return 0;
-}
-
-// Comptime value params (fix round 6, C-r5): see the header doc comment.
-// Unlike goo_type_contains_array above, this walk must descend into array
-// ELEMENTS — `[2][n]int` carries the flag only on the INNER array type.
-int goo_type_contains_comptime_array(const Type* t) {
-    while (t) {
-        switch (t->kind) {
-            case TYPE_ARRAY:
-                if (t->data.array.comptime_length) return 1;
-                t = t->data.array.element_type;
-                break;
-            case TYPE_SLICE:
-                t = t->data.slice.element_type;
-                break;
-            case TYPE_POINTER:
-                t = t->data.pointer.pointee_type;
-                break;
-            case TYPE_NULLABLE:
-                t = t->data.nullable.base_type;
-                break;
-            default:
-                return 0;
-        }
-    }
-    return 0;
 }
 
 // Comptime value params (fix round 4): see the header doc comment. Promoted
@@ -210,7 +165,7 @@ int goo_type_contains_comptime_array(const Type* t) {
 // when type_from_ast (type_checker.c) became its third consumer — the
 // comptime_length stamping on array types.
 int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr) {
-    if (!expr) return 0;
+    if (!expr) { return 0; }
     switch (expr->type) {
         case AST_IDENTIFIER: {
             Variable* v = type_checker_lookup_variable(checker,
@@ -239,7 +194,7 @@ int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr) {
 // selector whose base variable coincidentally exists — returns NULL
 // because a struct-typed base Variable never carries ->package.
 Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr) {
-    if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) return NULL;
+    if (!checker || !expr || expr->type != AST_SELECTOR_EXPR) { return NULL; }
     SelectorExprNode* sel = (SelectorExprNode*)expr;
     Package* package = type_checker_selector_package(checker, sel);
     return package ? scope_lookup_variable(package->exports, sel->selector) : NULL;
@@ -263,7 +218,7 @@ int goo_fold_const_int_ctx(TypeChecker* checker, ASTNode* expr, uint64_t* out) {
     return 1;
 }
 
-// Float sibling of goo_fold_const_int_ctx (see types.h). An integer-valued
+// Float sibling of goo_fold_const_int_ctx (see const_fold.h). An integer-valued
 // const resolves through its cached integer, read as signed, so `const n = 2`
 // works as an angle. Every arm returns 0 rather than a guess: --emit-qasm3
 // refuses an angle that does not fold, and a wrong constant is worse than a
@@ -576,15 +531,6 @@ ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos) 
     return negation;
 }
 
-// Fold a compile-time string constant — string literals joined by `+` — into a
-// freshly malloc'd byte buffer (see header). Recurses over `+` binary nodes and
-// concatenates the decoded bytes, preserving embedded NULs via each literal's
-// stored length. Returns 0 (and allocates nothing kept) for any non-string-
-// literal-concatenation node, so callers fall back to ordinary codegen.
-int goo_fold_const_string(ASTNode* expr, char** out, size_t* out_len) {
-    return goo_fold_const_string_ctx(NULL, expr, out, out_len);
-}
-
 // A malloc'd copy of `len` bytes with a NUL after them, or NULL.
 static char* const_string_dup(const char* bytes, size_t len) {
     char* buf = (char*)malloc(len + (size_t)1);
@@ -599,7 +545,7 @@ static char* const_string_dup(const char* bytes, size_t len) {
 }
 
 int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, size_t* out_len) {
-    if (!expr || !out || !out_len) return 0;
+    if (!expr || !out || !out_len) { return 0; }
     switch (expr->type) {
         case AST_IDENTIFIER:
         case AST_SELECTOR_EXPR: {
@@ -624,11 +570,11 @@ int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, s
             return 1;
         }
         case AST_LITERAL: {
-            LiteralNode* lit = (LiteralNode*)expr;
-            if (lit->literal_type != TOKEN_STRING) return 0;
-            char* buf = (char*)malloc(lit->length + 1);
-            if (!buf) return 0;
-            if (lit->length > 0) memcpy(buf, lit->value, lit->length);
+            const LiteralNode* lit = (const LiteralNode*)expr;
+            if (lit->literal_type != TOKEN_STRING) { return 0; }
+            char* buf = (char*)malloc(lit->length + 1U);
+            if (!buf) { return 0; }
+            if (lit->length > 0U) { memcpy(buf, lit->value, lit->length); }
             buf[lit->length] = '\0';
             *out = buf;
             *out_len = lit->length;
@@ -636,15 +582,15 @@ int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, s
         }
         case AST_BINARY_EXPR: {
             BinaryExprNode* b = (BinaryExprNode*)expr;
-            if (b->operator != TOKEN_PLUS) return 0; // only concatenation folds
+            if (b->operator != TOKEN_PLUS) { return 0; }  // only concatenation folds
             char *lbuf = NULL, *rbuf = NULL;
             size_t llen = 0, rlen = 0;
-            if (!goo_fold_const_string_ctx(checker, b->left, &lbuf, &llen)) return 0;
+            if (!goo_fold_const_string_ctx(checker, b->left, &lbuf, &llen)) { return 0; }
             if (!goo_fold_const_string_ctx(checker, b->right, &rbuf, &rlen)) { free(lbuf); return 0; }
-            char* buf = (char*)malloc(llen + rlen + 1);
+            char* buf = (char*)malloc(llen + rlen + 1U);
             if (!buf) { free(lbuf); free(rbuf); return 0; }
-            if (llen > 0) memcpy(buf, lbuf, llen);
-            if (rlen > 0) memcpy(buf + llen, rbuf, rlen);
+            if (llen > 0U) { memcpy(buf, lbuf, llen); }
+            if (rlen > 0U) { memcpy(buf + llen, rbuf, rlen); }
             buf[llen + rlen] = '\0';
             free(lbuf);
             free(rbuf);
@@ -655,78 +601,4 @@ int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, s
         default:
             return 0;
     }
-}
-
-Type* type_check_assignment_op(TypeChecker* checker, ASTNode* target, Type* target_type, Type* value_type, ASTNode* value_expr, Position pos) {
-    if (!checker || !target || !target_type || !value_type) return NULL;
-
-    if (value_type->kind == TYPE_VOID) {
-        type_error(checker, value_expr ? value_expr->pos : pos, "used as value");
-        return NULL;
-    }
-
-    // Fix 2 (comptime-param functions are not first-class values): `f = fill`
-    // (f a func-typed variable) would rebind f to a Variable with no
-    // func_decl_node — the SAME silent bypass adapt_var_decl_initializer's
-    // sibling check guards against for `var f ... = fill`. Checked before the
-    // ordinary compatibility logic below since a function type is never
-    // numeric/interface and would otherwise just fall through the
-    // type_compatible check unremarked.
-    if (!reject_comptime_function_value(checker, value_expr, value_type, pos,
-                                        "used as a value")) {
-        return NULL;
-    }
-
-    // The grammar accepts any expression as an assignment LHS; enforce
-    // addressability here. Lvalues are identifiers, index, selector, and deref
-    // (`*p`, parsed as AST_UNARY_EXPR with TOKEN_MULTIPLY).
-    if (target->type != AST_IDENTIFIER && target->type != AST_INDEX_EXPR &&
-        target->type != AST_SELECTOR_EXPR &&
-        !(target->type == AST_UNARY_EXPR &&
-          ((UnaryExprNode*)target)->operator == TOKEN_MULTIPLY)) {
-        type_error(checker, pos, "cannot assign to a non-addressable expression");
-        return NULL;
-    }
-
-    // An interface-typed target accepts a concrete implementer and an interface
-    // that has its methods (check_interface_assign emits its own diagnostic).
-    // Mirrors the var-decl init path so `s = Sq{}` / `t = s` behave like
-    // `var s Shape = …`.
-    if (target_type->kind == TYPE_INTERFACE) {
-        if (!check_interface_assign(checker, value_type, target_type, pos)) {
-            return NULL;
-        }
-        return target_type;
-    }
-
-    // Check that value is compatible with target
-    if (!type_compatible(value_type, target_type)) {
-        // Fix round 5 (M-r4): whole-array assignment where EITHER side is a
-        // comptime-length array (`b = a` with a: [n]int, or a2 = b) — the
-        // template-time length here is the placeholder, so the length
-        // comparison is meaningless until instance time; `[1]int64 vs
-        // [4]int64` falsely rejected a valid program. Defer exactly the
-        // LENGTH: element types must still match now (type_equals — Go's
-        // array-assignment rule), and codegen's assignment path enforces
-        // the real per-instance lengths (instance-named rejection on a
-        // genuine mismatch — see codegen_generate_assignment's array arm).
-        // Ordinary array assignments (no comptime_length on either side)
-        // reject here exactly as before.
-        int comptime_len_deferred =
-            value_type && target_type &&
-            value_type->kind == TYPE_ARRAY && target_type->kind == TYPE_ARRAY &&
-            (value_type->data.array.comptime_length ||
-             target_type->data.array.comptime_length) &&
-            type_equals(value_type->data.array.element_type,
-                        target_type->data.array.element_type);
-        if (!comptime_len_deferred) {
-            type_error(checker, pos, "Cannot assign %s to %s",
-                      type_to_string(value_type), type_to_string(target_type));
-            return NULL;
-        }
-    }
-    
-    // TODO: Check that target is assignable (lvalue)
-    
-    return target_type;
 }

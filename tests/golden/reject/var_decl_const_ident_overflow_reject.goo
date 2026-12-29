@@ -1,5 +1,5 @@
 // Correctness arc 5 (h) sibling: var decls DO range-check literal shapes
-// (adapt_untyped_int_operand -> check_literal_range rejects
+// (untyped_const_adapt_int -> const_range_check_literal rejects
 // `var v int8 = 300`) but a CONST IDENTIFIER is not a literal leaf, so
 // `var v int8 = a` fell through to the any-int type_compatible and codegen
 // truncated the store — this printed 44. The ident-bearing shapes now route

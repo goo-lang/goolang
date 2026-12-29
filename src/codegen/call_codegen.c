@@ -12,6 +12,7 @@
 #include "src/codegen/nullable.h"
 #include "src/codegen/symbols.h"
 #include "src/codegen/values.h"
+#include "src/types/const_fold.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -303,7 +304,7 @@ static int is_builtin_conv_name(const char* name) {
 }
 
 // fix/builtin-shadow-seeding (task 8 contingency): mirror of
-// expression_checker.c's name_is_user_shadowed, scoped to what codegen
+// tc_context.c's name_is_user_shadowed, scoped to what codegen
 // actually needs. type_checker_lookup_variable is a bare
 // scope_lookup_variable wrapper — it does NOT exclude is_builtin entries.
 // len/cap/append/copy/close/delete/clear/min/max are seeded ONCE into the
@@ -886,7 +887,7 @@ static ValueInfo* codegen_emit_variadic_pack(CodeGenerator* codegen, TypeChecker
 //   2. evaluate the argument expression (exactly once).
 //   3. comptime array-length enforcement, for the length compatibility the
 //      checker DEFERRED on a comptime-length array argument
-//      (type_check_call_expr's comptime_len_deferred): a genuine mismatch at
+//      (check_plain_argument's comptime_len_deferred): a genuine mismatch at
 //      THIS instance is a clean instance-named failure rather than invalid IR
 //      passing a differently-sized aggregate.
 //   4. nullable auto-wrap then interface box (codegen_coerce_arg_to_param).

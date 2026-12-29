@@ -9,7 +9,7 @@
 // see type_checker_is_shim_import in type_checker.c). This replaces the old
 // param-less `type_function(NULL, 0, ret)` stubs in stdlib_package_lookup
 // (expression_checker.c) with REAL parameter lists, so the ordinary call
-// checker (check_signature) can validate arity and argument types for a
+// checker (CalleeSignature.check) can validate arity and argument types for a
 // shim call exactly as it already does for a source-package export — see
 // shim_signature_is_known_call's doc comment for the hook.
 //
@@ -107,7 +107,7 @@ Type* shim_signature_lookup(TypeChecker* checker, const char* package, const cha
 // export TYPE_PACKAGE arm at expression_checker.c:~3609): when a package
 // selector's export-scope lookup misses (true for every shim symbol, whose
 // seeded Package carries an empty exports scope), re-check here before
-// giving up on check_signature — this makes shim calls get real arity/
+// giving up on the signature check — this makes shim calls get real arity/
 // arg-type checking without a marker on Type or the AST node, reusing the
 // table as the single source of truth for "is this shim callee real."
 int shim_signature_is_known_call(const char* package, const char* name);

@@ -31,8 +31,10 @@
 //
 // The whole file depends on src/types/types.c and on no other file in this
 // package. scope_lookup_variable, type_receiver_owner_package, type_nullable
-// and type_pointer are all defined there.
+// and type_pointer are all defined there. Outside the package it uses only
+// src/comptime/comptime_value.c, for comptime_context_lookup_func.
 #include "types.h"
+#include "comptime.h"  // comptime_context_lookup_func: order-independent func registry
 #include <stdlib.h>
 #include <string.h>
 
@@ -142,4 +144,43 @@ Package* type_checker_find_package(TypeChecker* checker, const char* import_path
         }
     }
     return NULL;
+}
+
+// Does a user-declared symbol shadow the predeclared type `name`? Go permits
+// shadowing predeclared identifiers, so a value or function named `int`/`byte`
+// makes `int(x)` an ordinary reference/call, not a conversion. Two sources:
+//   1. scope_lookup_variable — a variable, or a top-level function declared
+//      *before* this use (functions are registered in scope as decls are
+//      processed in order).
+//   2. comptime_context_lookup_func — every top-level function, bound in the
+//      program pre-pass regardless of source order, so a *forward*-declared
+//      `func int(...)` is honored too. Methods (receiver != NULL) belong to a
+//      type's method set and do NOT shadow the conversion, so they are
+//      excluded — otherwise a method coincidentally named `int` would
+//      over-reject legitimate `int(x)` conversions.
+// Codegen mirrors this via type_checker_lookup_variable so the two stages agree
+// (avoids the silent miscompile where the checker calls through but codegen
+// still converts).
+int name_is_user_shadowed(TypeChecker* checker, const char* name) {
+    if (!checker || !name) { return 0; }
+    // fix/builtin-shadow-seeding: exclude is_builtin matches. Type-conversion
+    // names (int/string/...) are never registered in scope at all, so any
+    // scope_lookup_variable hit for those was already guaranteed to be a real
+    // user variable/function. But the nine call-builtins (len/cap/append/...)
+    // this arc newly gates through this same helper ARE unconditionally
+    // pre-seeded into the global scope as is_builtin Variables
+    // (type_checker_add_builtin_functions) — without this check, an
+    // UNSHADOWED len/cap/append/... would "find itself" via scope_lookup_
+    // variable and be misreported as user-shadowed, skipping the builtin
+    // arm's real type checking for every ordinary (non-shadowing) call.
+    const Variable* existing = scope_lookup_variable(checker->current_scope, name);
+    if (existing && !existing->is_builtin) { return 1; }
+    if (checker->comptime_type_ctx && checker->comptime_type_ctx->comptime_ctx) {
+        ASTNode* fn = comptime_context_lookup_func(
+            checker->comptime_type_ctx->comptime_ctx, name);
+        if (fn && fn->type == AST_FUNC_DECL && !((FuncDeclNode*)fn)->receiver) {
+            return 1;
+        }
+    }
+    return 0;
 }

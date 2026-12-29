@@ -153,7 +153,7 @@ struct Type {
             // func_decl_node back-reference (a fresh Variable — e.g. a var,
             // a parameter, an interface method slot — has none), so
             // type_check_call_expr's per-argument comptime-constant check
-            // (which walks checked_callee->func_decl_node) can never fire
+            // (which walks the callee's func_decl_node) can never fire
             // again for that alias: a runtime value silently reaches the
             // comptime slot. New Type structs are calloc/memset-zeroed
             // (type_new), so every OTHER creation site defaults this to 0
@@ -934,6 +934,11 @@ struct TypeChecker {
     // check writes the answer of a lookup into a node. type_check_package and
     // type_check_program_files clear this at their start and set it at their end.
     bool in_codegen;
+
+    // type_checker_resolve_pending_decl, set by type_checker_new. It is a pointer
+    // because the fold of a constant is below the checker: a direct call makes a
+    // cycle. NULL means that no declaration is pending.
+    int (*resolve_pending_decl)(TypeChecker* checker, const char* name, Position use_pos);
 };
 
 // Type creation functions
@@ -1319,12 +1324,7 @@ bool type_check_can_receive(TypeChecker* checker, const Type* channel, const cha
 // diagnostic — see reject_comptime_function_value); pass NULL if unavailable.
 Type* type_check_assignment_op(TypeChecker* checker, ASTNode* target, Type* target_type, Type* value_type, ASTNode* value_expr, Position pos);
 
-// Fold an integer constant expression at 128-bit precision (see
-// expression_helpers.c). Returns 1 and sets *out on success; 0 if the
-// expression is not a pure compile-time integer constant. Used by const-decl
-// type-checking and codegen so masks like `1<<32 - 1` / `1<<64 - 1` evaluate to
-// their true value instead of a width-truncated LLVM shift.
-int goo_fold_const_int(ASTNode* expr, uint64_t* out);
+// The fold of a constant expression is in src/types/const_fold.h.
 
 // A folded integer constant with its sign (GOO_CONST_* below). Go untyped integer constants are
 // arbitrary precision, and this representation covers [-2^63, 2^64): the
@@ -1343,82 +1343,7 @@ typedef struct {
     int sign;
 } GooConstInt;
 
-// Fold with Go's signed constant semantics (division truncates toward zero,
-// the remainder takes the dividend's sign, >> on a negative value is
-// arithmetic). `checker` may be NULL, which gives the context-free folder.
-// goo_fold_const_int and goo_fold_const_int_ctx return the `bits` of this.
-int goo_fold_const_int_signed(TypeChecker* checker, ASTNode* expr,
-                              GooConstInt* out);
-// A new literal of `value`, below a minus if it is negative, with the type `type`.
-ASTNode* goo_int_literal_of(const GooConstInt* value, Type* type, Position pos);
-
-// Does the folded value need uint64 as its default type (a value above
-// INT64_MAX)? When the sign is UNKNOWN, falls back to the old rule that a
-// negative-rooted expression stays int64.
-int goo_const_int_needs_uint64(const GooConstInt* c, ASTNode* expr);
-
-// Checker-aware sibling of goo_fold_const_int: additionally resolves
-// AST_IDENTIFIER by looking the name up in checker's scope chain and using
-// its cached Variable->const_int_value (set by type_check_const_decl), and
-// recurses through unary/binary operators WITH that same context so a
-// const-expression built on a const-identifier (`[N+1]int`) folds too. Falls
-// back to goo_fold_const_int for literals and anything else it doesn't
-// special-case. Introduced for fix/const-array-length (array-length
-// resolution); the original context-free goo_fold_const_int above is
-// unchanged and keeps its existing (non-identifier) call sites.
-int goo_fold_const_int_ctx(TypeChecker* checker, ASTNode* expr, uint64_t* out);
-
-// Float sibling of goo_fold_const_int_ctx. Returns 1 and sets *out for a float
-// or integer literal, an identifier or `pkg.K` selector bound to a const (a
-// `comptime const` too) whose initializer folded, unary + and -, and binary
-// + - * /. Returns 0 for anything else, for a division by zero and for a
-// non-finite result, so a caller never sees a value that the source did not
-// give.
-int goo_fold_const_float_ctx(TypeChecker* checker, ASTNode* expr, double* out);
-// Folds an untyped constant expression with the rules of Go: `7 / 2` is the
-// integer 3, `7 / 2.0` is 3.5. Returns the kind of the constant and sets *out to
-// its value as float64. GOO_UNTYPED_NONE when a part has a type (a variable, a
-// call, `const k int = 3`), or when the value has no finite float64 form.
-typedef enum { GOO_UNTYPED_NONE, GOO_UNTYPED_INT, GOO_UNTYPED_FLOAT } GooUntypedKind;
-GooUntypedKind goo_fold_untyped_const(TypeChecker* checker, ASTNode* expr, double* out);
-// A new float literal that parses to exactly `value`. Its text is the short form
-// where possible, because a diagnostic shows it: 1e+39, not 9.9999999999999994e+38.
-ASTNode* goo_float_literal_of(double value, Position pos);
-// 1 and *out set when name is a float constant of Go's math package (Pi, E, Sqrt2, Phi, Ln2).
-int goo_math_const(const char* name, double* out);
-
-// Arc 12 (p): resolve a `pkg.K` selector expression to the imported
-// package's exported Variable, or NULL when the shape doesn't match
-// (not a selector, base not an identifier, base not an imported-package
-// marker, or no such export). The returned Variable is owned by the
-// package's exports scope — callers read, never free. Single resolution
-// point for cross-package const machinery: the checker-aware folder's
-// selector arm, the shared representability core's shape reconstruction,
-// and codegen's package-const materialization all route through it.
-Variable* goo_lookup_pkg_const(TypeChecker* checker, ASTNode* expr);
-
-// Go untyped-int-constant representability machinery (type_checker.c): an
-// untyped integer constant (a bare literal, a unary-minus over one, or
-// constant arithmetic recursively built from those) unifies with a
-// DIFFERENTLY-KINDED integer target iff its folded value is representable
-// there — the rule `return 300` (int8 fn), `case 300:` (int8 tag), and
-// `ch <- 300` (chan int8) all share. Originally `static` to type_checker.c
-// (return_stmt's and switch_stmt's own gates live in that TU); promoted
-// here, unchanged, for Task 1 (chan-send representability, correctness-
-// followups arc 3) so expression_checker.c's type_check_channel_send_op can
-// reuse the identical gate instead of forking a copy — see that function's
-// call site and type_check_switch_stmt's doc comment (type_checker.c) for
-// the full case tables and the negated/bare_literal conjunction rationale.
-int is_untyped_int_const_expr(ASTNode* node);
-int is_negated_int_const_expr(ASTNode* node);
-int is_bare_int_literal(ASTNode* node);
-int int_const_fits_expected(uint64_t raw, Type* expected, int negated,
-                             int bare_literal);
-
-// Gives an untyped constant that a variable shifts (`1 << n`) the integer type
-// `expected` of its context. Returns 1 when it did so, 0 when `value` has no
-// such form, and -1 after a diagnostic.
-int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected);
+// The type of an untyped constant is in src/types/untyped_const.h.
 
 // Whether `value`, of type `type`, is an integer of another width than `target`
 // (or than the base type of a `?T` target) and is not a constant that fits.
@@ -1428,52 +1353,12 @@ int adapt_int_shift(TypeChecker* checker, ASTNode* value, Type* expected);
 // fit (reported here).
 int int_width_mismatch(TypeChecker* checker, ASTNode* value, const Type* type, Type* target);
 
-// Stamp an untyped-int-constant-rooted expression subtree (is_untyped_int_
-// const_expr's exact shape) to `target` at every level, so codegen emits the
-// constant at the unified target's width. Only call AFTER int_const_fits_
-// expected has confirmed representability — see type_check_switch_stmt
-// (type_checker.c) for the full rationale; promoted alongside the
-// predicates above for the same cross-TU reuse (Task 1).
-void stamp_int_const_expr_type(TypeChecker* checker, ASTNode* node, Type* target);
-// Give an integer constant that fits `target` the literal of its result (see
-// ast_constant_slot), so that no part of it is computed in the width of `target`.
-// False if `value` is no such constant or if its exact value is unknown. Each path that
-// makes a constant narrow calls this one, also an argument of a C function.
-bool store_int_constant(TypeChecker* checker, ASTNode* value, Type* target);
-
-// Correctness arc 4 (j): the shared chan-send representability gate — the
-// arc-3 literal gate deduped from its two send-sink copies and extended to
-// const-IDENTIFIER-bearing constant expressions (admission = "the checker-
-// aware folder folds it", closing the `const k = 300; ch <- k` fail-open).
-// Returns 0 = not applicable (caller falls through to its type_compatible
-// check), 1 = representable and handled (literal-only shapes stamped),
-// -1 = rejected (diagnostic already reported). See the definition
-// (type_checker.c) for the negated/bare_literal reconstruction rules.
-int chan_send_const_int_gate(TypeChecker* checker, ASTNode* value_expr,
-                             Type* value_type, Type* elem_type);
-
-// Arc 5 (h): the shared screen->fold->reconstruct->fit core behind every
-// ident-aware constant sink (the chan-send gate above; the typed-const and
-// var decl gates). Returns 0 = not applicable (not a foldable constant /
-// non-integer target / comptime-param-tainted — caller falls back to its
-// ordinary path), 1 = folded value fits `target`, -1 = overflow (the
-// "constant %lld overflows %s" diagnostic already emitted at expr's
-// position). See the definition (type_checker.c) for the negated/
-// bare_literal reconstruction rules per shape class.
-int check_const_int_expr_fits(TypeChecker* checker, ASTNode* expr,
-                              Type* target);
-
 // The type node of the `type name ...` declaration of the unit that is checked now,
 // or NULL.
 struct ASTNode* type_checker_declared_type_node(const TypeChecker* checker, const char* name);
 // A declaration of a program can take the name of a builtin such as len or close:
 // remove the builtin from the current scope.
 void type_checker_evict_builtin(TypeChecker* checker, const char* name);
-// Adapt a constant initializer to the declared type. 0 after a diagnostic.
-int adapt_var_decl_initializer(TypeChecker* checker, ASTNode* value, Type* declared);
-// An untyped integer constant in the variable part of a C call has 32 bits. 0: `value`
-// is no untyped integer constant. 1: it has 32 bits now. -1: too large, reported.
-int adapt_untyped_int_to_word(TypeChecker* checker, ASTNode* value);
 
 // Comptime value params Task 3 (fix round 2): does `t` contain a TYPE_ARRAY
 // anywhere in its structure (through nested arrays, slices, pointers,
@@ -1506,35 +1391,9 @@ int goo_type_contains_comptime_array(const Type* t);
 // this instead of setting the flag directly.
 void type_array_mark_comptime(Type* t, ASTNode* length_expr);
 
-// Comptime value params (fix round 3/4): does `expr` contain any identifier
-// that resolves, in checker's CURRENT scope, to a comptime PARAMETER
-// (Variable whose decl_node is a VarDeclNode with is_comptime_param)?
-// Recurses through the same expression shapes goo_fold_const_int_ctx folds.
-// Three consumers: the comptime-argument capture site (expression_checker.c
-// — keeps the const folder away from the enclosing param's placeholder),
-// the array-literal checker (defer count-vs-length validation to instance
-// time), and type_from_ast's AST_ARRAY_TYPE case (stamp
-// Type.data.array.comptime_length so const-index validation defers too).
-int goo_expr_references_comptime_param(TypeChecker* checker, ASTNode* expr);
-
 // 1 if a variable or a function of the program hides the builtin `name`, so a
 // call through the name is not a call of the builtin.
 int name_is_user_shadowed(TypeChecker* checker, const char* name);
-
-// Fold a compile-time string constant — string literals joined by `+` — into a
-// freshly malloc'd byte buffer. On success returns 1, writes *out (the buffer,
-// which the caller must free) and *out_len (the byte length, embedded NULs
-// preserved). Returns 0 for anything that is not a pure string-literal
-// concatenation. Enables package/local `const` string tables built by `+`
-// (e.g. the math/bits len8tab), which otherwise lower to a runtime
-// goo_string_concat call that is not a compile-time constant.
-int goo_fold_const_string(ASTNode* expr, char** out, size_t* out_len);
-
-// Checker-aware sibling of goo_fold_const_string, as goo_fold_const_int_ctx is
-// of goo_fold_const_int: an identifier or a `pkg.K` selector that names a
-// string const folds to its cached bytes (Variable.const_string_value). With a
-// NULL checker it is goo_fold_const_string.
-int goo_fold_const_string_ctx(TypeChecker* checker, ASTNode* expr, char** out, size_t* out_len);
 
 // Give `var` its own copy of the `len` bytes at `bytes` as its cached string
 // const value. Returns 0 when the allocation fails, and then `var` has no

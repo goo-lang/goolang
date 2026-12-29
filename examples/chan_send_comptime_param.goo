@@ -1,5 +1,5 @@
 // Correctness arc 4 (j), review fix: constant expressions over a COMPTIME
-// VALUE PARAM must not be judged by chan_send_const_int_gate. Inside the
+// VALUE PARAM must not be judged by untyped_const_gate_send. Inside the
 // template body the param is a Variable with a PLACEHOLDER const_int_value
 // (1, bound purely for type-validity — see type_check_const_decl's comptime
 // param binding), so goo_fold_const_int_ctx folds `1000000 / n` to 1000000

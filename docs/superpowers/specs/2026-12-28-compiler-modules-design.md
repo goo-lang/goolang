@@ -78,6 +78,8 @@ between files:
   `check_pending_type`
 
 When a lower module calls these through a pointer in its context, no cycle between files stays.
+`:const_fold` does this for `type_checker_resolve_pending_decl`: it calls
+`TypeChecker.resolve_pending_decl`, which `type_checker_new` sets.
 This is the last step of a package, because each earlier step makes it smaller.
 
 ## 5. The modules of `src/codegen/codegen.c`
@@ -117,6 +119,9 @@ The three largest functions (`codegen_generate_call_expr`, `type_check_call_expr
 | `:package_scope` | the current package, its scope and its comptime functions | 45 | done |
 | `:const_int` | the arithmetic of integer constants, from `expression_helpers.c` | 270 | done |
 | `:operator_types` | the type rules of the binary operators, from `expression_helpers.c` | 380 | done |
+| `:const_range` | does a constant fit the range of its type, from `expression_checker.c` and `type_checker.c` | 510 | done |
+| `:const_fold` | the value of a constant expression, the former `expression_helpers.c` | 620 | done |
+| `:untyped_const` | an untyped constant gets the type of its context, from `expression_checker.c` and `type_checker.c` | 850 | done |
 
 `:package_exports` uses only `:types` and `:tc_context` of this package, so it is in no cycle.
 (`nm` on the objects shows this.)

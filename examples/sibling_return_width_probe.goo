@@ -22,7 +22,7 @@
 //
 // boundaryU64pow63/boundaryU64max (fix round 2, correctness-burndown arc):
 // regression pin for a real bug found in re-review of the round-1 commit —
-// int_const_fits_expected applied a blanket `sval < 0` rejection before its
+// const_range_int_fits applied a blanket `sval < 0` rejection before its
 // width switch, but goo_fold_const_int folds 64-bit MODULARLY (documented at
 // its definition), so a uint64 constant >= 2^63 (its top bit set) folds to
 // the SAME bit pattern as a small negative int64 — `18446744073709551615`
