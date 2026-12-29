@@ -2,6 +2,7 @@
 #include "types.h"
 #include "extern_check.h"
 #include "embedding.h"
+#include "src/types/operator_types.h"
 #include "shim_signatures.h"  // P4.1: declarative stdlib-shim call signatures
 #include "comptime.h"  // comptime_context_lookup_func: order-independent func registry
 #include <stdlib.h>

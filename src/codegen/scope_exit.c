@@ -34,16 +34,16 @@
 // from also taking the fall-through free (so no arena is freed twice).
 void scope_exit_free_arenas(CodeGenerator* codegen, int min_loop_depth) {
 #if LLVM_AVAILABLE
-    if (!codegen || codegen->arena_depth <= 0) return;
+    if (!codegen || codegen->arena_depth <= 0) { return; }
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
     LLVMTypeRef free_fn_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_type, 1, 0);
     LLVMValueRef free_fn = LLVMGetNamedFunction(codegen->module, "goo_arena_free");
-    if (!free_fn) free_fn = LLVMAddFunction(codegen->module, "goo_arena_free", free_fn_ty);
+    if (!free_fn) { free_fn = LLVMAddFunction(codegen->module, "goo_arena_free", free_fn_ty); }
     for (int i = codegen->arena_depth - 1; i >= 0; i--) {
-        if (codegen->arena_loop_depth[i] < min_loop_depth) continue;
+        if (codegen->arena_loop_depth[i] < min_loop_depth) { continue; }
         LLVMValueRef arena = codegen->arena_stack[i];
-        if (arena) LLVMBuildCall2(codegen->builder, free_fn_ty, free_fn, &arena, 1, "");
+        if (arena) { LLVMBuildCall2(codegen->builder, free_fn_ty, free_fn, &arena, 1, ""); }
     }
 #else
     (void)codegen; (void)min_loop_depth;
@@ -67,15 +67,17 @@ void scope_exit_free_arenas(CodeGenerator* codegen, int min_loop_depth) {
 // re-validate arena identity, only the depth bound.
 void scope_exit_free_arenas_to_depth(CodeGenerator* codegen, int target_arena_depth) {
 #if LLVM_AVAILABLE
-    if (!codegen || target_arena_depth < 0 || codegen->arena_depth <= target_arena_depth) return;
+    if (!codegen || target_arena_depth < 0 || codegen->arena_depth <= target_arena_depth) {
+        return;
+    }
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_type = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
     LLVMTypeRef free_fn_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_type, 1, 0);
     LLVMValueRef free_fn = LLVMGetNamedFunction(codegen->module, "goo_arena_free");
-    if (!free_fn) free_fn = LLVMAddFunction(codegen->module, "goo_arena_free", free_fn_ty);
+    if (!free_fn) { free_fn = LLVMAddFunction(codegen->module, "goo_arena_free", free_fn_ty); }
     for (int i = codegen->arena_depth - 1; i >= target_arena_depth; i--) {
         LLVMValueRef arena = codegen->arena_stack[i];
-        if (arena) LLVMBuildCall2(codegen->builder, free_fn_ty, free_fn, &arena, 1, "");
+        if (arena) { LLVMBuildCall2(codegen->builder, free_fn_ty, free_fn, &arena, 1, ""); }
     }
 #else
     (void)codegen; (void)target_arena_depth;
@@ -225,7 +227,7 @@ void codegen_emit_map_iter_ends(CodeGenerator* codegen, int from_frame, const ch
 
 static void emit_deferred_calls_only(CodeGenerator* codegen) {
 #if LLVM_AVAILABLE
-    if (!codegen) return;
+    if (!codegen) { return; }
     // Free the arenas this return is leaving BEFORE running defers. Defers'
     // arguments escaped to the heap (a defer inside an arena block marks its
     // args escaping — see block_escape.c), so they never point into these
@@ -234,19 +236,19 @@ static void emit_deferred_calls_only(CodeGenerator* codegen) {
     // exits the whole function, so it frees ALL active arenas (min_loop_depth 0).
     scope_exit_free_arenas(codegen, 0);
     FunctionInfo* fi = codegen->current_function_info;
-    if (!fi) return;
+    if (!fi) { return; }
 
     // Every exit path emits the SAME single call, however many defers THIS
     // dynamic execution pushed: goo_defer_run is a no-op on a frame with no
     // entries, and it unlinks the frame from the goroutine's chain (#528).
     // A function with no `defer` has no frame and emits nothing.
-    if (!fi->has_defer) return;
-    if (!fi->defer_frame) return;  // defensive: has_defer set but no frame was allocated
+    if (!fi->has_defer) { return; }
+    if (!fi->defer_frame) { return; }  // defensive: has_defer set but no frame was allocated
     LLVMContextRef ctx = codegen->context;
     LLVMTypeRef ptr_ty = LLVMPointerType(LLVMInt8TypeInContext(ctx), 0);
     LLVMTypeRef run_ty = LLVMFunctionType(LLVMVoidTypeInContext(ctx), &ptr_ty, 1, 0);
     LLVMValueRef run_fn = LLVMGetNamedFunction(codegen->module, "goo_defer_run");
-    if (!run_fn) run_fn = LLVMAddFunction(codegen->module, "goo_defer_run", run_ty);
+    if (!run_fn) { run_fn = LLVMAddFunction(codegen->module, "goo_defer_run", run_ty); }
     LLVMBuildCall2(codegen->builder, run_ty, run_fn, &fi->defer_frame, 1, "");
 #else
     (void)codegen;
