@@ -24,6 +24,16 @@
 // earlier in this file than the definition.
 static Type* adapt_field_init_value(TypeChecker* checker, ASTNode* v, Type* field_type, Type* vt);
 
+// An elided composite value `{...}` in a slice, array or map literal has no type
+// of its own. The declared element type goes on the node, so that
+// type_check_struct_literal can resolve it.
+static void stamp_elided_literal(ASTNode* value, Type* declared) {
+    if (value->type == AST_STRUCT_LITERAL &&
+        ((StructLiteralNode*)value)->type_name == NULL) {
+        value->node_type = declared;
+    }
+}
+
 // Validate each element of a slice composite literal against the declared
 // element type. Returns 1 on success; emits a type_error and returns 0 on the
 // first incompatible element. Shared by the anonymous []T{} path and the named
@@ -43,12 +53,7 @@ static int check_slice_elements(TypeChecker* checker, ASTNode* elements,
                        "(use an array literal `[N]T{...}`)");
             return 0;
         }
-        // Elided composite element `{...}`: thread the declared element type
-        // into the literal so type_check_struct_literal can resolve it.
-        if (e->type == AST_STRUCT_LITERAL &&
-            ((StructLiteralNode*)e)->type_name == NULL) {
-            e->node_type = want_elem;
-        }
+        stamp_elided_literal(e, want_elem);
         Type* et = type_check_expression(checker, e);
         if (!et) return 0;
         // Task 3b: adapt an untyped numeric-rooted element to the declared
@@ -500,13 +505,7 @@ static bool check_map_key(TypeChecker* checker, ASTNode* key, Type* want_key, si
 // Checks value number `index` of a map literal against the declared value type.
 // False after a message.
 static bool check_map_value(TypeChecker* checker, ASTNode* value, Type* want_val, size_t index) {
-    // An elided composite value `{...}` (`map[string]P{"p": {X: 1}}`) gets the
-    // declared value type, so that type_check_struct_literal can resolve it.
-    // check_slice_elements does the same for slice and array elements.
-    if (value->type == AST_STRUCT_LITERAL &&
-        ((StructLiteralNode*)value)->type_name == NULL) {
-        value->node_type = want_val;
-    }
+    stamp_elided_literal(value, want_val); // map[string]P{"p": {X: 1}}
     Type* vt = type_check_expression(checker, value);
     if (!vt) {
         return false;
@@ -695,12 +694,7 @@ static bool check_array_element(TypeChecker* checker, ASTNode* e, ArrayElements*
         elements->max_idx_plus1 = (uint64_t)cur + 1;
     }
 
-    // An elided composite value `{...}` gets the declared element type, so that
-    // the struct literal checker can resolve it.
-    if (value->type == AST_STRUCT_LITERAL &&
-        ((StructLiteralNode*)value)->type_name == NULL) {
-        value->node_type = elements->want;
-    }
+    stamp_elided_literal(value, elements->want);
     Type* et = type_check_expression(checker, value);
     if (!et) {
         return false;
@@ -772,7 +766,6 @@ static Type* type_check_array_lit(TypeChecker* checker, ASTNode* expr) {
 }
 
 static Type* type_check_expression_inner(TypeChecker* checker, ASTNode* expr) {
-    
     switch (expr->type) {
         case AST_IDENTIFIER:
             return type_check_identifier(checker, expr);
